@@ -77,7 +77,8 @@ async function inscricoesQueCalaram(
  * envio, não só na rota de inscrição: vale para toda linha gravada, qualquer
  * que seja a origem. O conteúdo segue a opção da empresa sobre o que aparece
  * com a tela bloqueada (`./tela-bloqueada.ts`). Inscrição morta (404/410) é
- * apagada.
+ * apagada. Todo envio deixa um `push.entrega` em `event_log` (ver
+ * `registrarEntrega`): é por ele que se audita se o aviso saiu.
  */
 async function enviarAsInscricoes(
   admin: Admin,
@@ -85,14 +86,129 @@ async function enviarAsInscricoes(
   inscricoes: Inscricao[],
   payload: PushPayload,
   papelMinimo?: Role,
+  /** Para quem o aviso era, quando quem chama já sabe — o log diz quem ficou sem. */
+  alvo?: ReadonlyArray<string>,
 ): Promise<{ sent: number; gone: number }> {
+  const entrega: EntregaDoPush = {
+    inscricoes: inscricoes.length,
+    sent: 0,
+    gone: 0,
+    failed: 0,
+    falhas: [],
+    pulo: null,
+    usuarios: [...new Set([...(alvo ?? []), ...inscricoes.map((i) => i.user_id)])],
+  };
+  const resultado = await enviarERegistrar(admin, organizationId, inscricoes, payload, papelMinimo, entrega);
+  await registrarEntrega(admin, organizationId, payload, entrega);
+  return resultado;
+}
+
+/** Uma falha de envio, para o log: o código HTTP do serviço de push e o motivo curto. */
+type FalhaDoPush = { status: number; motivo: string; servico: string };
+
+/**
+ * O que aconteceu com UM envio do funil — gravado em `event_log` como
+ * `push.entrega` (já nasce `done`: é registro, ninguém consome). É o log de
+ * auditoria de "o aviso saiu?": quantas inscrições, quantas o serviço aceitou
+ * (`sent`), quantas estavam mortas (`gone`, 404/410, apagadas) e as falhas com o
+ * motivo. Sem título nem corpo: só tag, tipo e quem eram os destinatários.
+ */
+type EntregaDoPush = {
+  inscricoes: number;
+  sent: number;
+  gone: number;
+  failed: number;
+  falhas: FalhaDoPush[];
+  /** Por que nada saiu antes de tentar (sem inscrição, sem vínculo, calado...). */
+  pulo: string | null;
+  usuarios: string[];
+};
+
+export const EVENTO_DE_ENTREGA_DO_PUSH = "push.entrega";
+
+/** A conversa do aviso, quando a tag aponta uma (`msg:<id>`, `msg-new:<id>`, `mention:<id>`). */
+function conversaDaTag(tag: string | undefined): string | null {
+  if (!tag) return null;
+  const [prefixo, id] = tag.split(":");
+  if ((prefixo === "msg" || prefixo === "msg-new" || prefixo === "mention") && id && /^[0-9a-f-]{36}$/i.test(id)) {
+    return id;
+  }
+  return null;
+}
+
+function servicoDoEndpoint(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return "invalido";
+  }
+}
+
+/** Falha de gravação do log não derruba o aviso: o push já saiu ou já falhou. */
+async function registrarEntrega(
+  admin: Admin,
+  organizationId: string,
+  payload: PushPayload,
+  entrega: EntregaDoPush,
+): Promise<void> {
+  try {
+    // `conversation_id` no payload: a policy de `event_log`
+    // (`fn_evento_visivel_ao_atendente`) esconde do atendente a linha de uma
+    // conversa que ele não pode abrir — o log não fura a visibilidade.
+    const conversa = conversaDaTag(payload.tag);
+    const { error } = await admin.from("event_log").insert({
+      organization_id: organizationId,
+      event_type: "push.entrega",
+      entity_kind: "push",
+      status: "done",
+      payload: {
+        ...(conversa ? { conversation_id: conversa } : {}),
+        tag: payload.tag ?? null,
+        tipo: payload.tipo ?? null,
+        usuarios: entrega.usuarios,
+        inscricoes: entrega.inscricoes,
+        sent: entrega.sent,
+        gone: entrega.gone,
+        failed: entrega.failed,
+        falhas: entrega.falhas.slice(0, 10),
+        pulo: entrega.pulo,
+      },
+    });
+    if (error) logger.warn("push_entrega_log_falhou", { detail: error.message });
+  } catch (err) {
+    logger.warn("push_entrega_log_falhou", { detail: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+async function enviarERegistrar(
+  admin: Admin,
+  organizationId: string,
+  inscricoes: Inscricao[],
+  payload: PushPayload,
+  papelMinimo: Role | undefined,
+  entrega: EntregaDoPush,
+): Promise<{ sent: number; gone: number }> {
+  if (inscricoes.length === 0) {
+    entrega.pulo = "sem_inscricao";
+    return NADA;
+  }
   const conhecidas = inscricoes.filter((i) => ehServicoDePushConhecido(i.endpoint));
-  if (conhecidas.length === 0) return NADA;
+  if (conhecidas.length === 0) {
+    entrega.pulo = "servico_desconhecido";
+    return NADA;
+  }
   const membros = await membrosAtivos(admin, organizationId, papelMinimo);
-  if (!membros) return NADA;
+  if (!membros) {
+    entrega.pulo = "membros_ilegiveis";
+    return NADA;
+  }
   const caladas = payload.tipo ? await inscricoesQueCalaram(admin, organizationId, payload.tipo) : null;
-  const rows = conhecidas.filter((i) => membros.has(i.user_id) && !caladas?.has(i.id));
-  if (rows.length === 0) return NADA;
+  const ativas = conhecidas.filter((i) => membros.has(i.user_id));
+  const rows = ativas.filter((i) => !caladas?.has(i.id));
+  if (rows.length === 0) {
+    entrega.pulo = ativas.length === 0 ? "sem_vinculo_ou_papel" : "tipo_calado";
+    return NADA;
+  }
 
   const { modo, idioma } = await lerTelaBloqueada(admin, organizationId);
   const body = JSON.stringify(redigirParaATelaBloqueada(payload, modo, idioma));
@@ -112,6 +228,12 @@ async function enviarAsInscricoes(
         sent += 1;
       } catch (err) {
         const status = (err as { statusCode?: number }).statusCode;
+        const corpo = (err as { body?: unknown }).body;
+        entrega.falhas.push({
+          status: status ?? 0,
+          motivo: String(typeof corpo === "string" && corpo ? corpo : err instanceof Error ? err.message : err).slice(0, 200),
+          servico: servicoDoEndpoint(row.endpoint),
+        });
         if (status === 404 || status === 410) {
           gone += 1;
           await admin
@@ -121,11 +243,14 @@ async function enviarAsInscricoes(
             .eq("organization_id", organizationId);
           return;
         }
+        entrega.failed += 1;
         logger.warn("web_push_send_failed", { status: status ?? 0 });
       }
     }),
   );
 
+  entrega.sent = sent;
+  entrega.gone = gone;
   return { sent, gone };
 }
 
@@ -161,7 +286,8 @@ export async function enviarPushDaOrg(
   const linhas = quem.excetoUsuario
     ? ((data ?? []) as Inscricao[]).filter((l) => l.user_id !== quem.excetoUsuario)
     : ((data ?? []) as Inscricao[]);
-  return enviarAsInscricoes(admin, organizationId, linhas, payload, quem.papelMinimo);
+  const alvo = quem.soUsuario ? [quem.soUsuario] : quem.soUsuarios;
+  return enviarAsInscricoes(admin, organizationId, linhas, payload, quem.papelMinimo, alvo);
 }
 
 export async function enviarPushAoUsuario(

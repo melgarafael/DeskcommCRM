@@ -24,6 +24,15 @@
  *    silêncio e abre o aviso `handoff` da Central, que vai ao celular por
  *    `central.aviso_criado` (`./push-dos-avisos.ts`). Dali em diante o silêncio
  *    deixa o comando em "aguardando" e as mensagens seguintes caem na regra 3.
+ *    EXCEÇÃO — a CONVERSA NOVA não cala: quem vende precisa saber que chegou
+ *    alguém, mesmo que a IA vá atender. "Nova" é a mensagem que não tem
+ *    NENHUMA mensagem antes dela na conversa, de nenhum lado
+ *    (`opcoes.mensagem`, ver `ehAPrimeiraDaConversa`): a resposta a uma
+ *    campanha ou prospecção (a empresa falou primeiro) segue calada, e numa
+ *    rajada só a primeira avisa. Ela segue as regras 3 a 5 e volta marcada
+ *    `iaCalaria`, para o push sair com som mesmo com o app aberto (o aviso da
+ *    página não conhece a exceção). Só as mensagens do meio da triagem ficam
+ *    caladas. Conversa REABERTA (cliente que volta) não conta como nova.
  * 3. Sem atendente, com dono de negócio aberto → o dono e os administradores,
  *    como na regra 1.
  * 4. Sem responsável, com distribuição automática (modo efetivo do canal
@@ -78,9 +87,12 @@ import { carregarRegraDoNumero } from "@/lib/routing/worker";
 import { availabilityScheduleSchema, routingConfigSchema } from "@/lib/schemas/routing";
 
 export type DestinatariosDaMensagem =
-  | { tipo: "todos" }
-  | { tipo: "restrito"; userIds: string[] }
+  | { tipo: "todos"; iaCalaria?: boolean }
+  | { tipo: "restrito"; userIds: string[]; iaCalaria?: boolean }
   | { tipo: "ninguem" };
+
+/** A mensagem que chegou: o id e o `created_at` (o mesmo do evento que ela emitiu). */
+export type MensagemQueChegou = { id: string; criadaEm: string };
 
 export interface FatosDaAtribuicao {
   /** `conversations.assigned_to_user_id`. */
@@ -161,6 +173,7 @@ export async function carregarDestinatariosDaMensagem(
   conversationId: string,
   contactId: string | null = null,
   agora: Date = new Date(),
+  opcoes: { mensagem?: MensagemQueChegou | null } = {},
 ): Promise<DestinatariosDaMensagem | null> {
   const conv = (await (db
     .from("conversations")
@@ -177,9 +190,16 @@ export async function carregarDestinatariosDaMensagem(
   const contato = contactId ?? conv.data.contact_id;
   // Sem atendente, a IA vem antes do dono do negócio (regra 2): conversando
   // com ela, ninguém é avisado, e nem o negócio precisa ser lido.
+  let iaCalaria = false;
   if (!conv.data.assigned_to_user_id && (await iaConduz(db, organizationId, conversationId, conv.data, contato, agora))) {
-    return { tipo: "ninguem" };
+    // A exceção da conversa nova só é lida aqui, quando a IA calaria.
+    if (!opcoes.mensagem || !(await ehAPrimeiraDaConversa(db, organizationId, conversationId, opcoes.mensagem))) {
+      return { tipo: "ninguem" };
+    }
+    iaCalaria = true;
   }
+  const marcar = (d: DestinatariosDaMensagem): DestinatariosDaMensagem =>
+    iaCalaria && d.tipo !== "ninguem" ? { ...d, iaCalaria: true } : d;
   if (!conv.data.assigned_to_user_id && contato) {
     const leads = await (db
       .from("crm_leads")
@@ -193,12 +213,14 @@ export async function carregarDestinatariosDaMensagem(
 
   // Sem responsável: a fila. Os admins só são lidos quando há responsável.
   if (responsaveisDaConversa({ atribuidoA: conv.data.assigned_to_user_id, donosDeNegocioAberto: donos }).length === 0) {
-    return destinatariosDaMensagem({
-      atribuidoA: null,
-      donosDeNegocioAberto: [],
-      admins: [],
-      filaDistribuida: await filaDistribuida(db, organizationId, conv.data.channel_session_id, agora),
-    });
+    return marcar(
+      destinatariosDaMensagem({
+        atribuidoA: null,
+        donosDeNegocioAberto: [],
+        admins: [],
+        filaDistribuida: await filaDistribuida(db, organizationId, conv.data.channel_session_id, agora),
+      }),
+    );
   }
   const admins = await (db
     .from("user_organizations")
@@ -208,11 +230,39 @@ export async function carregarDestinatariosDaMensagem(
     .is("revoked_at", null) as Resultado<Array<{ user_id: string }>>);
   if (admins.error) throw new Error(admins.error.message);
 
-  return destinatariosDaMensagem({
-    atribuidoA: conv.data.assigned_to_user_id,
-    donosDeNegocioAberto: donos,
-    admins: (admins.data ?? []).map((a) => a.user_id),
-  });
+  return marcar(
+    destinatariosDaMensagem({
+      atribuidoA: conv.data.assigned_to_user_id,
+      donosDeNegocioAberto: donos,
+      admins: (admins.data ?? []).map((a) => a.user_id),
+    }),
+  );
+}
+
+/**
+ * A mensagem é a PRIMEIRA da conversa? Nenhuma mensagem antes dela, de nenhum
+ * lado (`created_at` menor que o dela, que é o mesmo do evento: o evento nasce
+ * na mesma transação do INSERT). Olhar o lado e a ordem é o que segura os dois
+ * casos ruins: a resposta a uma campanha (a empresa falou antes) e a rajada
+ * ("oi" e "tudo bem?" gravados juntos: só o "oi" é o primeiro). Falha de
+ * leitura LANÇA, como as outras leituras desta função.
+ */
+async function ehAPrimeiraDaConversa(
+  db: LeitorDeAtribuicao,
+  organizationId: string,
+  conversationId: string,
+  mensagem: MensagemQueChegou,
+): Promise<boolean> {
+  const antes = await (db
+    .from("messages")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("conversation_id", conversationId)
+    .neq("id", mensagem.id)
+    .lt("created_at", mensagem.criadaEm)
+    .limit(1) as Resultado<Array<{ id: string }>>);
+  if (antes.error) throw new Error(antes.error.message);
+  return (antes.data ?? []).length === 0;
 }
 
 interface ConversaLida {

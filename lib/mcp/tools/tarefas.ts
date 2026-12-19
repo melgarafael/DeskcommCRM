@@ -11,6 +11,7 @@ import { z } from "zod";
 import { audit } from "@/lib/audit";
 import { portaDaAplicacao } from "@/lib/db";
 import { registraAtividadeDaTarefa } from "@/lib/tarefas/atividade";
+import { avisarResponsavelDaTarefaNova } from "@/lib/tarefas/aviso-de-tarefa-nova";
 import { conferirDemanda } from "@/lib/tarefas/demanda";
 import { criarProximaSemDerrubar } from "@/lib/tarefas/recorrencia";
 import { conferirResponsavel } from "@/lib/tarefas/responsavel";
@@ -159,6 +160,15 @@ export const crmCreateTask: McpToolDefinition<typeof createInputShape> = {
         actor: ctx.actor,
       });
     }
+
+    // 6. O responsável fica sabendo no aparelho (`aviso-de-tarefa-nova.ts`).
+    await avisarResponsavelDaTarefaNova({
+      organizationId: ctx.organizationId,
+      tarefaId: data.id,
+      titulo: data.title,
+      responsavel: data.assigned_to,
+      criadoPor: ctx.actor.type === "user" ? (ctx.actor.id as string) : null,
+    });
 
     return { task: data };
   },

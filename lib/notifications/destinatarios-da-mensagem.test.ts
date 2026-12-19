@@ -92,6 +92,7 @@ function stub(tabelas: Record<string, Resposta | ((filtros: Filtro[]) => Respost
         in: (c: string, v: unknown) => (registro.filtros.push(["in", c, v]), q),
         neq: (c: string, v: unknown) => (registro.filtros.push(["neq", c, v]), q),
         gte: (c: string, v: unknown) => (registro.filtros.push(["gte", c, v]), q),
+        lt: (c: string, v: unknown) => (registro.filtros.push(["lt", c, v]), q),
         order: (c: string, o: unknown) => (registro.filtros.push(["order", c, o]), q),
         limit: (n: number) => (registro.filtros.push(["limit", "", n]), q),
         maybeSingle: async () => responder(),
@@ -376,6 +377,55 @@ describe("carregarDestinatariosDaMensagem — fila, plantão e IA", () => {
     expect(contato).toContainEqual(["eq", "id", "ct-1"]);
     expect(contato).toContainEqual(["eq", "organization_id", "org-1"]);
     expect(tabelasLidas(consultas)).not.toContain("attendant_availability");
+  });
+
+  describe("(iii-a') conversa NOVA com a IA no ar", () => {
+    const IA_NO_AR = {
+      conversations: { data: { ...SEM_DONO, ...ELEGIVEL, status: "ai_handling" } },
+      crm_leads: { data: [] },
+      contacts: { data: { force_human: false, is_blocked: false } },
+      ai_agents: { data: [AGENTE_NO_AR] },
+      ai_agent_versions: { data: [VERSAO_NO_NUMERO] },
+      organizations: { data: { settings: {} } },
+    };
+    const MSG = { id: "m-1", criadaEm: "2026-12-18T19:00:00Z" };
+
+    it("primeira mensagem da conversa: não cala, segue a fila e volta marcada iaCalaria", async () => {
+      const { db, consultas } = stub({ ...IA_NO_AR, messages: { data: [] } });
+      const d = await carregarDestinatariosDaMensagem(db, "org-1", "conv-1", null, new Date(), { mensagem: MSG });
+      expect(d).toMatchObject({ iaCalaria: true });
+      expect(d?.tipo).not.toBe("ninguem");
+      const msgs = consultas.find((c) => c.tabela === "messages")!.filtros;
+      expect(msgs).toContainEqual(["eq", "organization_id", "org-1"]);
+      expect(msgs).toContainEqual(["eq", "conversation_id", "conv-1"]);
+      expect(msgs).toContainEqual(["neq", "id", "m-1"]);
+      expect(msgs).toContainEqual(["lt", "created_at", MSG.criadaEm]);
+      // De nenhum lado: a resposta a campanha (a empresa falou antes) não é nova.
+      expect(msgs.some((f) => f[1] === "direction")).toBe(false);
+    });
+
+    it("já houve mensagem antes (campanha, rajada, meio da triagem): ninguém", async () => {
+      const { db } = stub({ ...IA_NO_AR, messages: { data: [{ id: "m-0" }] } });
+      expect(
+        await carregarDestinatariosDaMensagem(db, "org-1", "conv-1", null, new Date(), { mensagem: MSG }),
+      ).toEqual({ tipo: "ninguem" });
+    });
+
+    it("sem a mensagem (rota do app): regra de sempre, nem lê messages", async () => {
+      const { db, consultas } = stub({ ...IA_NO_AR, messages: { data: [] } });
+      expect(await carregarDestinatariosDaMensagem(db, "org-1", "conv-1")).toEqual({ tipo: "ninguem" });
+      expect(consultas.some((c) => c.tabela === "messages")).toBe(false);
+    });
+
+    it("conversa sem IA: não lê messages", async () => {
+      const { db, consultas } = stub({
+        conversations: { data: { assigned_to_user_id: "u-ana", contact_id: "ct-1", is_group: false } },
+        user_organizations: { data: [{ user_id: ADMIN }] },
+      });
+      const d = await carregarDestinatariosDaMensagem(db, "org-1", "conv-1", null, new Date(), { mensagem: MSG });
+      expect(d).toEqual({ tipo: "restrito", userIds: ["u-ana", ADMIN] });
+      expect(consultas.some((c) => c.tabela === "messages")).toBe(false);
+    });
   });
 
   it.each([

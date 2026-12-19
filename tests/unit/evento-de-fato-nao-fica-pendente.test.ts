@@ -159,6 +159,12 @@ const NASCE_DONE_NA_ORIGEM: Record<string, { onde: string[]; porque: string }> =
       "inserido com `status='done'` no mesmo statement (o turno do Operador é registro " +
       "por decisão explícita, documentada no cabeçalho do módulo).",
   },
+  "push.entrega": {
+    onde: ["lib/notifications/web_push.ts"],
+    porque:
+      "inserido pelo supabase-js com `status: \"done\"` no mesmo objeto: é o log de " +
+      "auditoria de cada envio do funil de push (sent, falhas e motivo), e ninguém o consome.",
+  },
   "voice_call.ended": {
     onde: ["lib/wacalls/events-bridge.ts"],
     porque:
@@ -419,11 +425,19 @@ describe("evento-fato (registro) não fica `pending`", () => {
         // escrevendo `'done'` NO MESMO statement. Sem `done`, o tipo vira
         // exatamente o defeito da issue — linha `pending` sem dono — e a
         // declaração aqui passaria a ser uma anistia.
-        const achado = onde.some((f) =>
-          new RegExp(
-            `insert\\s+into\\s+event_log[\\s\\S]{0,300}?'${escaparParaRegex(tipo)}'[\\s\\S]{0,120}?'done'`,
-          ).test(readFileSync(join(RAIZ, f), "utf8")),
-        );
+        // Duas formas, sempre no MESMO statement: SQL (`insert into event_log
+        // ... 'tipo' ... 'done'`) e o insert do supabase-js
+        // (`from("event_log").insert({ event_type: "tipo", ... status: "done"`).
+        const achado = onde.some((f) => {
+          const texto = readFileSync(join(RAIZ, f), "utf8");
+          const tipoRe = escaparParaRegex(tipo);
+          return (
+            new RegExp(`insert\\s+into\\s+event_log[\\s\\S]{0,300}?'${tipoRe}'[\\s\\S]{0,120}?'done'`).test(texto) ||
+            new RegExp(
+              `from\\("event_log"\\)\\s*\\.insert\\(\\{[^}]*?event_type:\\s*"${tipoRe}"[^}]*?status:\\s*"done"`,
+            ).test(texto)
+          );
+        });
         expect(achado, `${tipo} já não nasce 'done' em ${onde.join(" / ")} — ${porque}`).toBe(true);
       }
     });

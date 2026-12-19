@@ -29,13 +29,11 @@
 import type { Db } from "@/lib/db";
 
 import { audit } from "@/lib/audit";
-import { logger } from "@/lib/logger";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
-import { truncar } from "@/lib/notifications/push_payload";
-import { enviarPushAoUsuario } from "@/lib/notifications/web_push";
+import { avisarResponsavelDaTarefaNova } from "@/lib/tarefas/aviso-de-tarefa-nova";
 import { registraAtividadeDaTarefa } from "@/lib/tarefas/atividade";
 import type { MotivoSemPrazo } from "@/lib/tarefas/prazo-relativo";
-import { HREF_MINHAS_TAREFAS, PRIORIDADES_DA_TAREFA, type PrioridadeDaTarefa } from "@/lib/tarefas/tipos";
+import { PRIORIDADES_DA_TAREFA, type PrioridadeDaTarefa } from "@/lib/tarefas/tipos";
 import type { TaskSourceKind } from "@/lib/tarefas/vocabulario-de-origem";
 
 /**
@@ -422,22 +420,14 @@ export async function criarTarefaInterna(
     actor: { type: "webhook_source", id: pedido.origem },
   });
 
-  if (assignedTo) {
-    try {
-      await enviarPushAoUsuario(pedido.organizationId, assignedTo, {
-        title: "Nova tarefa",
-        body: truncar(titulo),
-        tag: `task:${tarefaId}`,
-        href: HREF_MINHAS_TAREFAS,
-      });
-    } catch (err) {
-      logger.warn("task_push_failed", {
-        organization_id: pedido.organizationId,
-        task_id: tarefaId,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
+  // O mesmo push das outras portas (`aviso-de-tarefa-nova.ts`). Quem criou é a
+  // regra, não uma pessoa: o responsável sempre recebe.
+  await avisarResponsavelDaTarefaNova({
+    organizationId: pedido.organizationId,
+    tarefaId,
+    titulo,
+    responsavel: assignedTo,
+  });
 
   return { ok: true, tarefa_id: tarefaId, assigned_to: assignedTo };
 }

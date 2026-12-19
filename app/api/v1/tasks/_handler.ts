@@ -31,6 +31,7 @@ import { seSetoresDesligado } from "@/lib/atendimento/setores-modulo";
 import { fusoDaOrganizacao } from "@/lib/automation/cron-de-data";
 import { portaDaAplicacao } from "@/lib/db";
 import { registraAtividadeDaTarefa } from "@/lib/tarefas/atividade";
+import { avisarResponsavelDaTarefaNova } from "@/lib/tarefas/aviso-de-tarefa-nova";
 import { conferirDemanda } from "@/lib/tarefas/demanda";
 import {
   anexarNegocioDaTarefa,
@@ -481,6 +482,15 @@ export async function criarTarefaHandler(
       tarefa,
       tipo: "task_created",
       actor: ctx.actor,
+    });
+
+    // O responsável fica sabendo no aparelho (`aviso-de-tarefa-nova.ts`).
+    await avisarResponsavelDaTarefaNova({
+      organizationId: ctx.organization_id,
+      tarefaId: tarefa.id,
+      titulo: tarefa.title,
+      responsavel: tarefa.assigned_to,
+      criadoPor: pessoaDoAtor(ctx.actor),
     });
 
     // A tarefa já está gravada: se a junção do negócio falhar, a resposta sai

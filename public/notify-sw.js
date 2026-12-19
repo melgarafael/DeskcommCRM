@@ -91,6 +91,18 @@ self.addEventListener("push", (event) => {
       // som: esta substitui aquela, calada. Fora disso, toca.
       let aVista = false;
       let lendo = false;
+      // `msg-new` (conversa nova que a IA calaria, `push.handler.ts`) não é
+      // aviso local — toca com o app aberto —, mas fecha como o `msg` quando a
+      // pessoa já está lendo a conversa.
+      if (tag.split(":")[0] === "msg-new") {
+        try {
+          const clientes = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+          const conversa = tag.split(":")[1];
+          lendo = Boolean(conversa) && clientes.some((c) => lendoAConversa(c, conversa));
+        } catch {
+          lendo = false;
+        }
+      }
       if (PREFIXOS_COM_AVISO_LOCAL.includes(tag.split(":")[0])) {
         try {
           const clientes = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

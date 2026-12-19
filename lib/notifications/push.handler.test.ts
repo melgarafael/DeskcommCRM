@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DestinatariosDaMensagem } from "./destinatarios-da-mensagem";
 import type { PushPayload } from "./push_payload";
 
 // `state.vapidPronto` é mutável de propósito: os testes de grupo abaixo
@@ -27,7 +28,7 @@ const enviarPushAQuemVeAConversaMock = vi.fn(
 const carregarDestinatariosMock = vi.fn(
   async (
     ..._args: unknown[]
-  ): Promise<{ tipo: "todos" } | { tipo: "restrito"; userIds: string[] } | { tipo: "ninguem" } | null> => ({
+  ): Promise<DestinatariosDaMensagem | null> => ({
     tipo: "todos",
   }),
 );
@@ -241,7 +242,7 @@ describe("webPushInboundHandler", () => {
       expect(userIds).toEqual(["u-ana", "u-admin"]);
       expect(payload).toMatchObject({ body: "oi" });
       // A decisão é pedida para a conversa e a org DO EVENTO.
-      expect(carregarDestinatariosMock.mock.calls[0]!.slice(1)).toEqual(["org1", "conv-1", null]);
+      expect(carregarDestinatariosMock.mock.calls[0]!.slice(1, 4)).toEqual(["org1", "conv-1", null]);
     });
 
     it("falha ao decidir → cai para todos os que podem ver (aviso a mais incomoda; a menos perde cliente)", async () => {
@@ -260,6 +261,27 @@ describe("webPushInboundHandler", () => {
       expect(enviarPushAQuemVeAConversaMock).toHaveBeenCalledTimes(1);
       // Sem conversa nem há o que perguntar.
       expect(carregarDestinatariosMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("passa a mensagem que chegou (id e hora do evento) para a decisão", async () => {
+      carregarDestinatariosMock.mockResolvedValueOnce({ tipo: "todos" });
+      await webPushInboundHandler.handle({ ...inboundRow({ message_id: "m-1" }), created_at: "2026-12-18T19:00:00Z" });
+      expect(carregarDestinatariosMock.mock.calls[0]![5]).toEqual({
+        mensagem: { id: "m-1", criadaEm: "2026-12-18T19:00:00Z" },
+      });
+    });
+
+    it("conversa nova que a IA calaria: tag própria (toca com o app aberto) e detail marcado", async () => {
+      carregarDestinatariosMock.mockResolvedValueOnce({ tipo: "restrito", userIds: ["u-ari"], iaCalaria: true });
+      const result = await webPushInboundHandler.handle({ ...inboundRow({ message_id: "m-1" }), created_at: "2026-12-18T19:00:00Z" });
+      expect(result).toMatchObject({ status: "ok", detail: "sent:1;restrito:1;conversa_nova" });
+      expect(enviarPushAQuemVeAConversaMock.mock.calls[0]![2]).toMatchObject({ tag: "msg-new:conv-1" });
+    });
+
+    it("conversa comum: tag msg de sempre", async () => {
+      carregarDestinatariosMock.mockResolvedValueOnce({ tipo: "restrito", userIds: ["u-ari"] });
+      await webPushInboundHandler.handle(inboundRow({ message_id: "m-1" }));
+      expect(enviarPushAQuemVeAConversaMock.mock.calls[0]![2]).toMatchObject({ tag: "msg:conv-1" });
     });
 
     it("a IA conduz ('ninguem') → nenhum push, sem ler o contato", async () => {
