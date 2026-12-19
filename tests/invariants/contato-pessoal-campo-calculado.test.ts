@@ -6,6 +6,7 @@ import {
   GOV_AGENT_A,
   GOV_AGENT_B,
   GOV_CONTACT_1,
+  GOV_CONV_UNASSIGNED,
   GOV_ORG,
   GOV_SESSION,
   lastLine,
@@ -158,6 +159,8 @@ describe("campo calculado contato_pessoal (#6473)", () => {
     expect(sql(`select has_function_privilege('service_role', 'public.contato_pessoal(public.conversations)', 'EXECUTE');`)).toBe("t");
     expect(sql(`select has_function_privilege('anon', 'public.contato_pessoal(public.conversations)', 'EXECUTE');`)).toBe("f");
     expect(sql(`select has_function_privilege('anon', 'public.contato_dono_pessoal(public.conversations)', 'EXECUTE');`)).toBe("f");
+    expect(sql(`select has_function_privilege('anon', 'public.contato_pessoal(public.crm_leads)', 'EXECUTE');`)).toBe("f");
+    expect(sql(`select has_function_privilege('anon', 'public.contato_pessoal(public.voice_calls)', 'EXECUTE');`)).toBe("f");
   });
 
   // O `pgComoSupabase` é o adaptador que roda o código de rotas contra o Postgres
@@ -214,23 +217,37 @@ describe("campo calculado contato_pessoal (#6473)", () => {
 /**
  * Quem pergunta é da organização da linha (regra da 0149 para definer que
  * recebe a organização pela linha). As quatro funções são `security definer`
- * e recebem a LINHA inteira: a resposta verdadeira vai a membro da organização
- * dela (e a service_role / conexão direta, como nos casos acima); para quem é
- * de outra organização a resposta é CONSTANTE — `true` e `null` —, seja o
+ * e recebem a LINHA inteira: a resposta verdadeira vai a membro ATIVO da
+ * organização dela (e a service_role / conexão direta, como nos casos acima),
+ * e só para uma linha que EXISTE na tabela com o mesmo id, organização e
+ * contato. Fora disso a resposta é CONSTANTE — `true` e `null` —, seja o
  * contato pessoal ou não.
  *
- * SABOTAGEM: tirar a conferência de quem pergunta de qualquer uma das quatro
- * funções faz o caso "de outra organização" devolver `false` para o contato
- * comum e o uuid do dono para o pessoal.
+ * As linhas "reais" abaixo são cópias literais de linhas do banco, como o
+ * PostgREST as passa ao campo calculado; as "fabricadas" são montadas à mão,
+ * como quem chama pelo /rpc poderia montar.
+ *
+ * SABOTAGEM: tirar a conferência de quem pergunta faz o caso "de outra
+ * organização" (e o do vínculo revogado) devolver `false` para o contato comum
+ * e o uuid do dono para o pessoal; voltar a checagem de papel para lista negra
+ * (`not in ('authenticated','anon')`) faz o papel inesperado receber a
+ * verdade; tirar a conferência de existência da linha faz a linha fabricada
+ * responder.
  */
 describe("o campo calculado só responde a quem é da organização da linha", () => {
   const ORG_FORA = "cccccccc-0000-4000-8000-0000000000f1";
   const USUARIO_FORA = "cccccccc-1111-4000-8000-0000000000f1";
+  const USUARIO_REVOGADO = "cccccccc-1111-4000-8000-0000000000f2";
+  const PAPEL_INESPERADO = "papel_inesperado_pessoal";
+  const ID_INEXISTENTE = "cccccccc-9999-4000-8000-0000000000f1";
   let pessoalDeA = "";
+  let pessoalDeB = "";
 
   beforeAll(() => {
     sql(`
       insert into auth.users (id, email) values ('${USUARIO_FORA}', 'pessoal-fora@invariant.test')
+        on conflict do nothing;
+      insert into auth.users (id, email) values ('${USUARIO_REVOGADO}', 'pessoal-revogado@invariant.test')
         on conflict do nothing;
       insert into public.organizations (id, slug, legal_name, display_name)
         values ('${ORG_FORA}', 'pessoal-fora', 'Pessoal Fora', 'Pessoal Fora')
@@ -238,43 +255,112 @@ describe("o campo calculado só responde a quem é da organização da linha", (
       insert into public.user_organizations (user_id, organization_id, role, accepted_at)
         values ('${USUARIO_FORA}', '${ORG_FORA}', 'admin', now())
         on conflict do nothing;
+      insert into public.user_organizations (user_id, organization_id, role, accepted_at, revoked_at)
+        values ('${USUARIO_REVOGADO}', '${GOV_ORG}', 'admin', now(), now())
+        on conflict do nothing;
+      -- Um papel que não é nenhum dos que o PostgREST usa, mas herda authenticated.
+      do $p$ begin
+        create role ${PAPEL_INESPERADO} nologin inherit;
+      exception when duplicate_object then null; end $p$;
+      grant authenticated to ${PAPEL_INESPERADO};
     `);
-    pessoalDeA = sql(`
-      select id from public.contacts
-       where organization_id = '${GOV_ORG}' and is_personal and personal_owner_user_id = '${GOV_AGENT_A}'
-       order by id limit 1;
-    `);
+    const pessoalDe = (dono: string) =>
+      sql(`
+        select id from public.contacts
+         where organization_id = '${GOV_ORG}' and is_personal and personal_owner_user_id = '${dono}'
+         order by id limit 1;
+      `);
+    pessoalDeA = pessoalDe(GOV_AGENT_A);
+    pessoalDeB = pessoalDe(GOV_AGENT_B);
   });
 
-  /** A linha forjada como o PostgREST montaria de um JSON: organização + contato. */
-  const linha = (tabela: string, contato: string) =>
-    `json_populate_record(null::public.${tabela}, json_build_object('organization_id', '${GOV_ORG}', 'contact_id', '${contato}'))`;
+  /** Cópia literal de uma linha que existe no banco (o que o PostgREST passa). */
+  const linhaReal = (tabela: string, contato: string | null) => {
+    const literal = sql(`
+      select quote_literal(x::text) from public.${tabela} x
+       where x.organization_id = '${GOV_ORG}'
+         and x.contact_id is not distinct from ${contato === null ? "null" : `'${contato}'::uuid`}
+       order by x.id limit 1;
+    `);
+    expect(literal, `${tabela}: linha real com contato ${contato}`).toMatch(/^'\(/);
+    return `${literal}::public.${tabela}`;
+  };
 
-  const perguntaComo = (usuario: string, expressao: string) =>
+  /** Linha montada à mão, como quem chama pelo /rpc poderia montar. */
+  const linhaFabricada = (tabela: string, id: string, contato: string) =>
+    `json_populate_record(null::public.${tabela}, json_build_object('id', '${id}', 'organization_id', '${GOV_ORG}', 'contact_id', '${contato}'))`;
+
+  const perguntaComo = (usuario: string, expressao: string, papel = "authenticated") =>
     lastLine(
       sql(`
-        set role authenticated;
+        set role ${papel};
         select set_config('request.jwt.claims', '{"sub":"${usuario}","role":"authenticated"}', false);
         select coalesce((${expressao})::text, 'null');
       `),
     );
 
-  it("membro da organização recebe a verdade (controle)", () => {
+  /** Contato comum de cada tabela: conversa do seed; negócio/chamada sem contato. */
+  const comum = (tabela: string) => (tabela === "conversations" ? GOV_CONTACT_1 : null);
+
+  it("membro da organização recebe a verdade na linha real (controle)", () => {
     expect(pessoalDeA).toMatch(/^[0-9a-f-]{36}$/);
-    expect(perguntaComo(GOV_AGENT_A, `public.contato_pessoal(${linha("conversations", pessoalDeA)})`)).toBe("true");
-    expect(perguntaComo(GOV_AGENT_A, `public.contato_pessoal(${linha("conversations", GOV_CONTACT_1)})`)).toBe("false");
-    expect(perguntaComo(GOV_AGENT_A, `public.contato_dono_pessoal(${linha("conversations", pessoalDeA)})`)).toBe(GOV_AGENT_A);
+    for (const tabela of ["conversations", "crm_leads", "voice_calls"]) {
+      expect(perguntaComo(GOV_AGENT_A, `public.contato_pessoal(${linhaReal(tabela, pessoalDeA)})`), tabela).toBe("true");
+      expect(perguntaComo(GOV_AGENT_A, `public.contato_pessoal(${linhaReal(tabela, comum(tabela))})`), tabela).toBe("false");
+    }
+    expect(perguntaComo(GOV_AGENT_A, `public.contato_dono_pessoal(${linhaReal("conversations", pessoalDeA)})`)).toBe(GOV_AGENT_A);
   });
 
   it.each(["conversations", "crm_leads", "voice_calls"])(
     "de outra organização, %s responde o mesmo para contato pessoal e comum",
     (tabela) => {
-      expect(perguntaComo(USUARIO_FORA, `public.contato_pessoal(${linha(tabela, pessoalDeA)})`)).toBe("true");
-      expect(perguntaComo(USUARIO_FORA, `public.contato_pessoal(${linha(tabela, GOV_CONTACT_1)})`)).toBe("true");
+      expect(perguntaComo(USUARIO_FORA, `public.contato_pessoal(${linhaReal(tabela, pessoalDeA)})`)).toBe("true");
+      expect(perguntaComo(USUARIO_FORA, `public.contato_pessoal(${linhaReal(tabela, comum(tabela))})`)).toBe("true");
     },
   );
 
   it("de outra organização, o dono do pessoal não sai", () => {
-    expect(perguntaComo(USUARIO_FORA, `public.contato_dono_pessoal(${linha("conversations", pessoalDeA)})`)).toBe("null");
+    expect(perguntaComo(USUARIO_FORA, `public.contato_dono_pessoal(${linhaReal("conversations", pessoalDeA)})`)).toBe("null");
+  });
+
+  it.each(["conversations", "crm_leads", "voice_calls"])(
+    "com o vínculo revogado, %s responde fechado",
+    (tabela) => {
+      expect(perguntaComo(USUARIO_REVOGADO, `public.contato_pessoal(${linhaReal(tabela, comum(tabela))})`)).toBe("true");
+      if (tabela === "conversations") {
+        expect(perguntaComo(USUARIO_REVOGADO, `public.contato_dono_pessoal(${linhaReal(tabela, pessoalDeA)})`)).toBe("null");
+      }
+    },
+  );
+
+  it.each(["conversations", "crm_leads", "voice_calls"])(
+    "papel fora da lista branca, %s responde fechado",
+    (tabela) => {
+      expect(perguntaComo(USUARIO_FORA, `public.contato_pessoal(${linhaReal(tabela, comum(tabela))})`, PAPEL_INESPERADO)).toBe("true");
+      if (tabela === "conversations") {
+        expect(
+          perguntaComo(USUARIO_FORA, `public.contato_dono_pessoal(${linhaReal(tabela, pessoalDeA)})`, PAPEL_INESPERADO),
+        ).toBe("null");
+      }
+    },
+  );
+
+  it.each(["conversations", "crm_leads", "voice_calls"])(
+    "linha fabricada em %s (id inexistente) responde fechado, mesmo a membro",
+    (tabela) => {
+      expect(perguntaComo(GOV_AGENT_A, `public.contato_pessoal(${linhaFabricada(tabela, ID_INEXISTENTE, GOV_CONTACT_1)})`)).toBe("true");
+      if (tabela === "conversations") {
+        expect(
+          perguntaComo(GOV_AGENT_A, `public.contato_dono_pessoal(${linhaFabricada(tabela, ID_INEXISTENTE, pessoalDeB)})`),
+        ).toBe("null");
+      }
+    },
+  );
+
+  it("linha com id real e contato trocado responde fechado, mesmo a membro", () => {
+    expect(pessoalDeB).toMatch(/^[0-9a-f-]{36}$/);
+    expect(
+      perguntaComo(GOV_AGENT_A, `public.contato_dono_pessoal(${linhaFabricada("conversations", GOV_CONV_UNASSIGNED, pessoalDeB)})`),
+    ).toBe("null");
   });
 });

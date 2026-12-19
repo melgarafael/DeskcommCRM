@@ -41,10 +41,13 @@
 --
 -- Definer que recebe a organização pela linha confere quem pergunta (regra da
 -- 0149, a mesma de `fn_contact_visivel_por_dono`). A resposta verdadeira vai a
--- quem não fala como usuário (`service_role`, worker com conexão direta), a
--- membro ativo da organização da linha e a platform admin (suporte incluído);
--- para qualquer outro a função falha FECHADO: `contato_pessoal` diz `true`
--- (esconde) e `contato_dono_pessoal` diz `null`. A busca no contato também
+-- quem não fala como usuário — lista BRANCA de papéis: `service_role` e `none`
+-- (psql, migration, pg_cron, worker com conexão direta; o PostgREST sempre faz
+-- SET ROLE, então nunca chega como `none`) —, a membro ativo da organização da
+-- linha e a platform admin (suporte incluído); e só quando a linha recebida
+-- EXISTE na tabela com o mesmo id, organização e contato (uma linha montada à
+-- mão no /rpc não serve). Para qualquer outro caso a função falha FECHADO:
+-- `contato_pessoal` diz `true` (esconde) e `contato_dono_pessoal` diz `null`. A busca no contato também
 -- amarra `k.organization_id` à organização da linha. A conferência é um
 -- `exists` no índice único de `user_organizations (user_id, organization_id)`:
 -- `fn_user_org_ids()` por linha custou 70× mais na medição (120 mil conversas).
@@ -63,11 +66,14 @@ create or replace function public.contato_pessoal(c public.conversations)
   set search_path = public
 as $$
   select case
-    when current_setting('role') not in ('authenticated', 'anon')
+    when exists (select 1 from public.conversations x
+                  where x.id = c.id and x.organization_id = c.organization_id
+                    and x.contact_id is not distinct from c.contact_id)
+     and (current_setting('role') in ('none', 'service_role')
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = c.organization_id
                     and u.revoked_at is null)
-      or public.fn_is_platform_admin()
+      or public.fn_is_platform_admin())
     then coalesce((select k.is_personal from public.contacts k
                     where k.id = c.contact_id and k.organization_id = c.organization_id), false)
     else true
@@ -88,11 +94,14 @@ create or replace function public.contato_dono_pessoal(c public.conversations)
   set search_path = public
 as $$
   select case
-    when current_setting('role') not in ('authenticated', 'anon')
+    when exists (select 1 from public.conversations x
+                  where x.id = c.id and x.organization_id = c.organization_id
+                    and x.contact_id is not distinct from c.contact_id)
+     and (current_setting('role') in ('none', 'service_role')
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = c.organization_id
                     and u.revoked_at is null)
-      or public.fn_is_platform_admin()
+      or public.fn_is_platform_admin())
     then (select k.personal_owner_user_id from public.contacts k
            where k.id = c.contact_id and k.organization_id = c.organization_id and k.is_personal)
   end
@@ -112,11 +121,14 @@ create or replace function public.contato_pessoal(l public.crm_leads)
   set search_path = public
 as $$
   select case
-    when current_setting('role') not in ('authenticated', 'anon')
+    when exists (select 1 from public.crm_leads x
+                  where x.id = l.id and x.organization_id = l.organization_id
+                    and x.contact_id is not distinct from l.contact_id)
+     and (current_setting('role') in ('none', 'service_role')
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = l.organization_id
                     and u.revoked_at is null)
-      or public.fn_is_platform_admin()
+      or public.fn_is_platform_admin())
     then coalesce((select k.is_personal from public.contacts k
                     where k.id = l.contact_id and k.organization_id = l.organization_id), false)
     else true
@@ -137,11 +149,14 @@ create or replace function public.contato_pessoal(v public.voice_calls)
   set search_path = public
 as $$
   select case
-    when current_setting('role') not in ('authenticated', 'anon')
+    when exists (select 1 from public.voice_calls x
+                  where x.id = v.id and x.organization_id = v.organization_id
+                    and x.contact_id is not distinct from v.contact_id)
+     and (current_setting('role') in ('none', 'service_role')
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = v.organization_id
                     and u.revoked_at is null)
-      or public.fn_is_platform_admin()
+      or public.fn_is_platform_admin())
     then coalesce((select k.is_personal from public.contacts k
                     where k.id = v.contact_id and k.organization_id = v.organization_id), false)
     else true

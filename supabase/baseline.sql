@@ -32933,8 +32933,10 @@ notify pgrst, 'reload schema';
 -- escopo estrito de contatos poderia ter o contato alheio oculto pela RLS e o
 -- coalesce voltaria false (fail-open). Só devolve booleano/uuid escalar.
 -- Definer que recebe a organização pela linha confere quem pergunta (regra da
--- 0149): responde de verdade a service_role/conexão direta, a membro ativo da
--- organização da linha e a platform admin; para os demais falha fechado
+-- 0149): responde de verdade a service_role/conexão direta (lista branca de
+-- papéis: service_role e none), a membro ativo da organização da linha e a
+-- platform admin, e só se a linha recebida existe na tabela com o mesmo id,
+-- organização e contato; para os demais falha fechado
 -- (`contato_pessoal` = true, `contato_dono_pessoal` = null).
 -- Antes da varredura de anon, como toda função nova do apêndice.
 create or replace function public.contato_pessoal(c public.conversations)
@@ -32945,11 +32947,14 @@ create or replace function public.contato_pessoal(c public.conversations)
   set search_path = public
 as $$
   select case
-    when current_setting('role') not in ('authenticated', 'anon')
+    when exists (select 1 from public.conversations x
+                  where x.id = c.id and x.organization_id = c.organization_id
+                    and x.contact_id is not distinct from c.contact_id)
+     and (current_setting('role') in ('none', 'service_role')
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = c.organization_id
                     and u.revoked_at is null)
-      or public.fn_is_platform_admin()
+      or public.fn_is_platform_admin())
     then coalesce((select k.is_personal from public.contacts k
                     where k.id = c.contact_id and k.organization_id = c.organization_id), false)
     else true
@@ -32970,11 +32975,14 @@ create or replace function public.contato_dono_pessoal(c public.conversations)
   set search_path = public
 as $$
   select case
-    when current_setting('role') not in ('authenticated', 'anon')
+    when exists (select 1 from public.conversations x
+                  where x.id = c.id and x.organization_id = c.organization_id
+                    and x.contact_id is not distinct from c.contact_id)
+     and (current_setting('role') in ('none', 'service_role')
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = c.organization_id
                     and u.revoked_at is null)
-      or public.fn_is_platform_admin()
+      or public.fn_is_platform_admin())
     then (select k.personal_owner_user_id from public.contacts k
            where k.id = c.contact_id and k.organization_id = c.organization_id and k.is_personal)
   end
@@ -32994,11 +33002,14 @@ create or replace function public.contato_pessoal(l public.crm_leads)
   set search_path = public
 as $$
   select case
-    when current_setting('role') not in ('authenticated', 'anon')
+    when exists (select 1 from public.crm_leads x
+                  where x.id = l.id and x.organization_id = l.organization_id
+                    and x.contact_id is not distinct from l.contact_id)
+     and (current_setting('role') in ('none', 'service_role')
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = l.organization_id
                     and u.revoked_at is null)
-      or public.fn_is_platform_admin()
+      or public.fn_is_platform_admin())
     then coalesce((select k.is_personal from public.contacts k
                     where k.id = l.contact_id and k.organization_id = l.organization_id), false)
     else true
@@ -33019,11 +33030,14 @@ create or replace function public.contato_pessoal(v public.voice_calls)
   set search_path = public
 as $$
   select case
-    when current_setting('role') not in ('authenticated', 'anon')
+    when exists (select 1 from public.voice_calls x
+                  where x.id = v.id and x.organization_id = v.organization_id
+                    and x.contact_id is not distinct from v.contact_id)
+     and (current_setting('role') in ('none', 'service_role')
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = v.organization_id
                     and u.revoked_at is null)
-      or public.fn_is_platform_admin()
+      or public.fn_is_platform_admin())
     then coalesce((select k.is_personal from public.contacts k
                     where k.id = v.contact_id and k.organization_id = v.organization_id), false)
     else true
