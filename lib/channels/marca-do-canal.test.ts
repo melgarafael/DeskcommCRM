@@ -30,6 +30,7 @@ const CANAIS = [
   "tiktok",
   "youtube",
   "webchat",
+  "sms",
 ] as const;
 
 /** Lê o bloco cujo seletor está SOZINHO na linha — `includes` pegaria variantes. */

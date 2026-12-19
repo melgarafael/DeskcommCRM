@@ -81,6 +81,7 @@ import {
   type AutomationRuleRow,
 } from "@/hooks/webhooks/useAutomationRules";
 import { usePipelines, usePipelineStages, useWebhookSources } from "@/hooks/webhooks/useWebhookSources";
+import { useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import {
   TRIGGER_LABELS,
   ACTION_LABELS,
@@ -272,6 +273,14 @@ export const CURATED_FIELDS: Record<TriggerEvent, CuratedField[]> = {
   // funil (via etapa/tags) e tags do contato.
   "lead.silent_for": LEAD_FIELDS,
   "lead.stage_stale": [...LEAD_FIELDS, STAGE_FIELD],
+  // #5354 — a faixa (anterior e nova) é o GATILHO, não condição: virar
+  // condição seria a regra "só quando vira quente" escrita como
+  // `band_nova = quente`, e isso pertence ao `trigger_config` da #5354 (filtro
+  // da faixa de destino), não à lista de campos. Como condição valem os campos
+  // do negócio, hidratados no contexto como em qualquer gatilho de lead. A
+  // nota como condição (#5355) é dos fluxos de follow-up (#5410), não das
+  // regras de automação: aqui ela ainda não está disponível.
+  "lead.score_band_changed": LEAD_FIELDS,
   // #1749 — "negócio alterado". A condição própria do gatilho é "o campo X está
   // entre os nomes que a edição mudou"; os VALORES do negócio nunca viajam no
   // evento, e para filtrar pelo valor ATUAL valem os campos do lead (hidratados
@@ -305,6 +314,31 @@ export const CURATED_FIELDS: Record<TriggerEvent, CuratedField[]> = {
   "instagram.comment": [
     { value: "event.text", label: "Texto do comentário", op: "contains" },
     { value: "contact.tags", label: "Tags do contato", op: "contains", lista: true },
+  ],
+  "order.created": [
+    { value: "event.is_pix_pending", label: "PIX pendente (true/false)", op: "eq" },
+    { value: "event.payment_method", label: "Forma de pagamento", op: "eq" },
+    { value: "event.provider", label: "Plataforma", op: "eq" },
+    ...CONTACT_FIELDS,
+  ],
+  "order.paid": [
+    { value: "event.payment_method", label: "Forma de pagamento", op: "eq" },
+    { value: "event.provider", label: "Plataforma", op: "eq" },
+    ...CONTACT_FIELDS,
+  ],
+  "order.payment_refused": [
+    { value: "event.payment_method", label: "Forma de pagamento", op: "eq" },
+    { value: "event.provider", label: "Plataforma", op: "eq" },
+    ...CONTACT_FIELDS,
+  ],
+  "order.tracking_updated": [
+    { value: "event.tracking_code", label: "Código de rastreio", op: "eq" },
+    { value: "event.provider", label: "Plataforma", op: "eq" },
+    ...CONTACT_FIELDS,
+  ],
+  "cart.abandoned": [
+    { value: "event.provider", label: "Plataforma", op: "eq" },
+    ...CONTACT_FIELDS,
   ],
 };
 
@@ -625,6 +659,15 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
   const ehGatilhoDeNovoContato = triggerEvent === "lead.created";
   const ehGatilhoDoAniversario = triggerEvent === "contact.birthday";
   const ehGatilhoDoComentario = triggerEvent === GATILHO_COMENTARIO;
+  // #6317 — o gatilho de comentário só dispara se a assinatura do canal social
+  // pedir `comment.received`. A rota `/api/v1/channel-sessions` entrega, só para
+  // o canal social, a marca derivada da metadata (`webhook_social_desatualizado`);
+  // conexão criada antes do #6283 fica marcada até alguém clicar em
+  // "Ressincronizar webhook" em Conexões › Redes sociais. Só consulta nos
+  // gatilhos de comentário: nos outros a lista não é necessária.
+  const { data: sessoesDosCanais } = useChannelSessions({ enabled: ehGatilhoDoComentario });
+  const temConexaoSocialDesatualizada =
+    (sessoesDosCanais ?? []).some((canal) => canal.webhook_social_desatualizado === true);
   const camposDeData = camposDeDataDoNegocio(
     (pipelinesRes?.data ?? []).find((p) => p.id === configDaData.pipeline_id)?.settings ?? null,
   );
@@ -868,7 +911,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                 <SelectValue placeholder={t("Escolha o gatilho")} />
               </SelectTrigger>
               <SelectContent>
-                {TRIGGER_EVENTS.filter((ev) => gatilhoOferecido(ev, capacidadesLigadas, triggerEvent)).map((ev) => (
+                {TRIGGER_EVENTS.filter((ev) => gatilhoOferecido(ev, capacidadesLigadas, triggerEvent, modulosLigados)).map((ev) => (
                   <SelectItem key={ev} value={ev}>
                     {t(TRIGGER_LABELS[ev])}
                   </SelectItem>
@@ -970,6 +1013,17 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                 schema — uma regra sem palavra responderia até a reclamação. */}
             {ehGatilhoDoComentario ? (
               <div className="space-y-3 rounded-sm border border-border p-3">
+                {temConexaoSocialDesatualizada ? (
+                  <p
+                    role="note"
+                    className="rounded-md border border-destructive p-3 text-sm text-destructive"
+                  >
+                    <strong>{t("Ressincronize o webhook para receber comentários.")}</strong>{" "}
+                    {t(
+                      "Abra Conexões › Redes sociais e clique em “Ressincronizar webhook”.",
+                    )}
+                  </p>
+                ) : null}
                 <p className="text-sm text-muted-foreground">
                   {t(
                     "A automação roda quando alguém comentar um destes posts com uma destas palavras. Acentos e maiúsculas não importam.",

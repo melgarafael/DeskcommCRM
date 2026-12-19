@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pedidoComTamanho } from "@/tests/helpers/pedido-com-tamanho";
 
@@ -8,12 +9,14 @@ import { hashCpf } from "@/lib/contacts/cpf";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import type { PerfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { PERFIS_DO_PAIS } from "@/lib/legal/perfil-do-pais";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { POST } from "./route";
 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -24,6 +27,9 @@ interface Resumo {
   total_linhas: number;
   imported: number;
   skipped_duplicates: number;
+  tagged_existing?: number;
+  tags_added?: number;
+  entraram_na_lista?: number;
   errors: Array<{ linha: number; motivo: string }>;
 }
 
@@ -42,6 +48,7 @@ const URI_TOO_LONG = { data: null, error: { message: "URI too long" } };
 function banco(opcoes: {
   existentes?: Array<{
     id?: string;
+    tags?: string[];
     phone_number?: string;
     email_normalized?: string;
     organization_id?: string;
@@ -111,6 +118,14 @@ function banco(opcoes: {
         tentativas.push(linha);
         return consulta;
       }),
+      // #6227 — o UPDATE da etiqueta no contato que já existia (#5296): o
+      // `.select("id")` terminal devolve a ficha gravada, e a RPC de evento
+      // sai pelo client de SERVIÇO (dublê à parte).
+      update: vi.fn(() => ({
+        eq: vi.fn().mockReturnThis(),
+        is: vi.fn().mockReturnThis(),
+        select: vi.fn(async () => ({ data: [{ id: "contato-atualizado" }], error: null })),
+      })),
       single: vi.fn(async () => ({
         data: { id: `contato-${tentativas.length}` },
         error: opcoes.falhas?.[tentativas.length - 1] ?? null,
@@ -122,13 +137,23 @@ function banco(opcoes: {
   return { tentativas, rpc, from };
 }
 
-async function importar(linhas: string[]): Promise<Resumo> {
+async function importar(
+  linhas: string[],
+  opcoes: { tag?: string; acrescentarEtiquetas?: boolean } = {},
+): Promise<Resumo> {
+  // A coluna `tags` só existe nos testes da leva/opção de etiqueta (#5296,
+  // #6227): os demais mantêm o cabeçalho de três colunas de sempre.
+  const cabecalho = opcoes.tag !== undefined || opcoes.acrescentarEtiquetas
+    ? "nome,telefone,email,tags"
+    : "nome,telefone,email";
   const form = new FormData();
   form.set("file", new File(
-    [["nome,telefone,email", ...linhas].join("\n")],
+    [[cabecalho, ...linhas].join("\n")],
     "contatos.csv",
     { type: "text/csv" },
   ));
+  if (opcoes.tag) form.set("tag", opcoes.tag);
+  if (opcoes.acrescentarEtiquetas) form.set("acrescentar_etiquetas", "true");
   const resposta = await POST(await pedidoComTamanho("http://localhost/api/v1/contacts/import", {
     method: "POST",
     body: form,
@@ -400,9 +425,14 @@ describe("POST /api/v1/contacts/import — a planilha segue o PAÍS da organiza�
     expect(status).toBe(200);
     expect(corpo.data).toEqual({ total_linhas: 1, imported: 1, skipped_duplicates: 0, errors: [] });
     // O documento não é gravado em claro: o que prova o valor (e a normalização
-    // do país) é o hash — `hashCpf("123456789XI000")`, com o valor já em
-    // maiúsculas e sem o que não é dígito nem letra.
-    expect(db.tentativas[0]).toMatchObject({ cpf_hash: hashCpf("123456789XI000") });
+    // do país) é o texto que vai à cifra e o hash dele, com o valor já em
+    // maiúsculas e sem o que não é dígito nem letra. Este teste afirmava
+    // `hashCpf("123456789XI000")`, que é o hash de `123456789000`: as letras
+    // sumiam e o teste não via (#5285).
+    expect(db.rpc).toHaveBeenCalledWith("encrypt_cpf", { p_plaintext: "123456789XI000" });
+    expect(db.tentativas[0]).toMatchObject({
+      cpf_hash: createHash("sha256").update("123456789XI000").digest("hex"),
+    });
     expect(db.rpc).toHaveBeenCalledWith("emit_event", expect.objectContaining({
       p_payload: expect.objectContaining({ has_cpf: true }),
     }));
@@ -546,5 +576,102 @@ describe("POST /api/v1/contacts/import — planilha no teto de linhas (#5617)", 
       expect(c.eq).toHaveBeenCalledWith("organization_id", ORG);
       if (tabela === "contacts") expect(c.is).toHaveBeenCalledWith("is_merged_into", null);
     }
+  });
+});
+
+describe("POST /api/v1/contacts/import — quem ENTROU na lista (#6227)", () => {
+  // O resumo da tela Nova campanha dizia "0 contatos desta planilha entraram
+  // nesta lista" para a leva que só etiquetou contatos que JÁ existiam — o
+  // operador ia reimportar uma importação que funcionou. O campo novo conta
+  // quem GANHOU a etiqueta da leva, novos e antigos, e a repetição da MESMA
+  // planilha conta zero.
+  const TAG = "leva-6227";
+
+  beforeEach(() => {
+    // O evento `contact.tag_added` sai pelo client de SERVIÇO (#5296).
+    vi.mocked(createAdminClient).mockReturnValue({
+      rpc: vi.fn(async () => ({ error: null })),
+    } as never);
+  });
+
+  it("contato novo entra na lista; o que já existia e ganhou a etiqueta da leva também", async () => {
+    const db = banco({
+      existentes: [{ id: "contato-antigo", phone_number: "+5521999997777", tags: ["vip"] }],
+    });
+    const resumo = await importar(
+      [`Bruno,${PHONE},,`, `Carla,+5521999997777,,vip`],
+      { tag: TAG, acrescentarEtiquetas: true },
+    );
+
+    expect(resumo).toEqual({
+      total_linhas: 2,
+      imported: 1,
+      skipped_duplicates: 0,
+      tagged_existing: 1,
+      tags_added: 1,
+      entraram_na_lista: 2,
+      errors: [],
+    });
+    expect(db.tentativas).toHaveLength(1);
+  });
+
+  it("repetir a MESMA planilha conta zero: a etiqueta da leva já estava em todos", async () => {
+    banco({
+      existentes: [{ id: "contato-antigo", phone_number: PHONE, tags: [TAG, "vip"] }],
+    });
+    const resumo = await importar([`Ana,${PHONE},,vip`], { tag: TAG, acrescentarEtiquetas: true });
+
+    // "sem novidade": a ficha já tinha as duas etiquetas da planilha.
+    expect(resumo).toEqual({
+      total_linhas: 1,
+      imported: 0,
+      skipped_duplicates: 1,
+      tagged_existing: 0,
+      tags_added: 0,
+      entraram_na_lista: 0,
+      errors: [],
+    });
+  });
+
+  it("quem já tinha a etiqueta da leva e recebeu OUTRA não entra de novo", async () => {
+    banco({
+      existentes: [{ id: "contato-antigo", email_normalized: "ana@example.com", tags: [TAG] }],
+    });
+    const resumo = await importar(
+      ["Ana,,ana@example.com,fidelidade"],
+      { tag: TAG, acrescentarEtiquetas: true },
+    );
+
+    // Ganhou "fidelidade" (tagged_existing 1), mas a lista ele já frequentava.
+    expect(resumo).toEqual({
+      total_linhas: 1,
+      imported: 0,
+      skipped_duplicates: 0,
+      tagged_existing: 1,
+      tags_added: 1,
+      entraram_na_lista: 0,
+      errors: [],
+    });
+  });
+
+  it("sem a opção de acrescentar, o que já existia NÃO entra; o novo entra", async () => {
+    banco({ existentes: [{ id: "contato-antigo", phone_number: PHONE, tags: [] }] });
+    const resumo = await importar([`Bruno,+5521999998888,,`, `Ana,${PHONE},,`], { tag: TAG });
+
+    expect(resumo).toEqual({
+      total_linhas: 2,
+      imported: 1,
+      skipped_duplicates: 1,
+      entraram_na_lista: 1,
+      errors: [],
+    });
+  });
+
+  it("sem etiqueta da leva o campo nem aparece — o resumo fica byte a byte o de antes", async () => {
+    banco();
+    const resumo = await importar([`Bruno,${PHONE},`]);
+
+    expect(resumo).toEqual({ total_linhas: 1, imported: 1, skipped_duplicates: 0, errors: [] });
+    expect(resumo).not.toHaveProperty("entraram_na_lista");
   });
 });

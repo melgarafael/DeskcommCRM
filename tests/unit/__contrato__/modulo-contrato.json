@@ -159,6 +159,7 @@
       "POST /api/v1/ai/followups/enrollments/[id]/cancel",
       "POST /api/v1/ai/followups/enrollments/[id]/pause",
       "POST /api/v1/ai/followups/enrollments/[id]/snooze",
+      "POST /api/v1/ai/followups/enrollments/bulk",
       "POST /api/v1/ai/followups/promises/[id]/cancel",
       "POST /api/v1/ai/inbox/resolve-all",
       "POST /api/v1/ai/knowledge/busca",
@@ -697,7 +698,7 @@
         {
           "nome": "testRunSchema",
           "origem": "@/lib/ai/agents/validation",
-          "hash": "41e23329e62f2637"
+          "hash": "0866ce10cc536a4d"
         }
       ],
       "resposta": []
@@ -833,6 +834,16 @@
           "nome": "bodySchema",
           "origem": "local",
           "hash": "73230f00a52c30ee"
+        }
+      ],
+      "resposta": []
+    },
+    "/api/v1/ai/followups/enrollments/bulk": {
+      "corpo": [
+        {
+          "nome": "inscricaoEmLoteSchema",
+          "origem": "local",
+          "hash": "acbb3d154d122388"
         }
       ],
       "resposta": []
@@ -1207,7 +1218,7 @@
         {
           "nome": "listConversationsQuerySchema",
           "origem": "@/lib/schemas",
-          "hash": "f305ef4191df4bf6"
+          "hash": "f84120ef8f9ac93b"
         }
       ],
       "resposta": []

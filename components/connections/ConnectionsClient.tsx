@@ -66,10 +66,12 @@ import { canalDesativado } from "@/lib/channels/desativado";
 import { lerEstadoDoCanal } from "@/lib/channels/estado";
 import { fonteDeTemplates } from "@/lib/channels/templates-fonte";
 import { useT } from "@/hooks/i18n/useT";
+import type { AceiteDoRiscoNoQrNaTela } from "@/lib/instalacao/aceite-do-risco-no-qr";
 import { AgendaDePausa } from "@/components/connections/AgendaDePausa";
 import { RenomearConexao } from "./RenomearConexao";
 import { DefeitoDoNumero, numeroComDefeito } from "./DefeitoDoNumero";
 import { DialogoDeNumeroRestrito } from "./DialogoDeNumeroRestrito";
+import { ConfirmarPausaDoCanal } from "./ConfirmarPausaDoCanal";
 import { CODIGO_NUMERO_RESTRITO } from "@/lib/channels/restricao-na-reconexao";
 
 type Variant = "success" | "warning" | "error" | "neutral";
@@ -265,8 +267,10 @@ export function ConnectionsClient({
   wahaConfigured,
   qrInicial,
   aoFecharQrInicial,
+  aceiteDoRiscoNoQr,
 }: {
   wahaConfigured: boolean;
+  aceiteDoRiscoNoQr?: AceiteDoRiscoNoQrNaTela;
   /**
    * Sessão que chega pedindo QR pela URL (`/app/connections?qr=<id>`), vinda da
    * faixa de conexão caída. Abre o diálogo de pareamento direto, sem passar
@@ -313,6 +317,8 @@ export function ConnectionsClient({
   const [antiBanId, setAntiBanId] = useState<string | null>(null);
   const [gruposId, setGruposId] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<ChannelSession | null>(null);
+  /** Canal esperando a confirmação de pausa (#6217). Retomar não passa por aqui. */
+  const [pausaParaConfirmar, setPausaParaConfirmar] = useState<ChannelSession | null>(null);
   /** Recusa por número restrito (#5892): o que a rota disse e o que confirmar refaz. */
   const [restricaoPendente, setRestricaoPendente] = useState<{
     ate: string | null;
@@ -884,7 +890,9 @@ export function ConnectionsClient({
                         ? `${t("Retomar")} ${channelLabel(c, t)}`
                         : `${t("Pausar")} ${channelLabel(c, t)}`
                     }
-                    onClick={() => void handleToggleDisabled(c)}
+                    onClick={() =>
+                      pausado ? void handleToggleDisabled(c) : setPausaParaConfirmar(c)
+                    }
                   >
                     {busyId === c.id ? (
                       <CircleNotch size={14} className="animate-spin" aria-hidden />
@@ -947,11 +955,26 @@ export function ConnectionsClient({
         />
       )}
 
+      {pausaParaConfirmar && (
+        <ConfirmarPausaDoCanal
+          aberto
+          nomeDoCanal={channelLabel(pausaParaConfirmar, t)}
+          ocupado={busyId === pausaParaConfirmar.id}
+          onCancelar={() => setPausaParaConfirmar(null)}
+          onConfirmar={() => {
+            const alvo = pausaParaConfirmar;
+            setPausaParaConfirmar(null);
+            void handleToggleDisabled(alvo);
+          }}
+        />
+      )}
+
       {qr && (
         <QrDialog
           sessionId={qr.sessionId}
           title={qr.title}
           wahaConfigured={wahaConfigured}
+          aceiteDoRiscoNoQr={aceiteDoRiscoNoQr}
           onClose={fecharQr}
           onConnected={handleConnected}
           onForcePair={forcePair}
@@ -1142,6 +1165,7 @@ function QrDialog({
   sessionId,
   title,
   wahaConfigured,
+  aceiteDoRiscoNoQr,
   onClose,
   onConnected,
   onForcePair,
@@ -1149,6 +1173,7 @@ function QrDialog({
   sessionId: string;
   title: string;
   wahaConfigured: boolean;
+  aceiteDoRiscoNoQr?: AceiteDoRiscoNoQrNaTela;
   onClose: () => void;
   onConnected: () => void;
   onForcePair: (sessionId: string) => Promise<void>;
@@ -1221,7 +1246,7 @@ function QrDialog({
         </DialogHeader>
         <div className="flex min-h-[16rem] flex-col items-center justify-center gap-3 py-2">
           {status === "SCAN_QR_CODE" ? (
-            <PairingOptions key={sessionId} sessionId={sessionId} qr={
+            <PairingOptions key={sessionId} sessionId={sessionId} aceiteDoRiscoNoQr={aceiteDoRiscoNoQr} onCancelar={onClose} qr={
             // Sem `key={tick}`: trocar só o src reaproveita o mesmo <img>, e o
             // browser segura o frame anterior até decodificar o novo. Remontar o
             // elemento a cada refresh é o que causaria o flash branco.

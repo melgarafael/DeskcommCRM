@@ -37,7 +37,7 @@ import { leComentarios, SOCIAL_NETWORKS } from "./social/catalog";
  * direta por webhook. Mas o comentário lido de um vídeo vira conversa na Inbox
  * (#5756), e `conversations.channel` precisa aceitar `youtube`. A derivação lê
  * `inbox || comentarios`: cada rede entra pelo motivo que declarou, e a migration
- * 9733 acrescenta `youtube` ao mesmo CHECK que o invariante confere.
+ * 9769 acrescenta `youtube` ao mesmo CHECK que o invariante confere.
  *
  * Ou seja: a divergência deixa de ser possível em silêncio. Ou as duas listas
  * andam juntas, ou o CI reprova.
@@ -66,6 +66,8 @@ import { leComentarios, SOCIAL_NETWORKS } from "./social/catalog";
 export const CANAIS_DE_CONVERSA = [
   "whatsapp",
   "telegram",
+  // SMS (#4415): canal próprio, não rede do catálogo do parceiro.
+  "sms",
   "webchat",
   ...SOCIAL_NETWORKS.filter((rede) => rede.inbox || leComentarios(rede.id)).map(
     (rede) => rede.id,

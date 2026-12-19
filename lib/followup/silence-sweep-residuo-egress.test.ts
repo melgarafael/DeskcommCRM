@@ -53,7 +53,12 @@ function fakeAdmin(tabelas: Record<string, Linha[]>) {
       {
         get(_target, prop) {
           if (prop === "then") {
-            return (resolve: (value: unknown) => unknown) => resolve({ data: linhas(tabela, eq), error: null });
+            // #6458: o total EXATO acompanha a resposta (`count: 'exact'`) — org
+            // inteira numa página encerra a leitura de conversas na 1ª chamada.
+            return (resolve: (value: unknown) => unknown) => {
+              const lidas = linhas(tabela, eq);
+              resolve({ data: lidas, error: null, count: lidas.length });
+            };
           }
           if (prop === "single" || prop === "maybeSingle") {
             return async () => ({ data: linhas(tabela, eq)[0] ?? null, error: null });
@@ -97,6 +102,8 @@ function conversa(opts: {
 }) {
   return {
     id: opts.conversationId,
+    // Carimbado porque a leitura por keyset (#6458) ordena por (`created_at`, `id`).
+    created_at: opts.inbound,
     service_revision: 1,
     current_demanda_id: null,
     demandas: null,

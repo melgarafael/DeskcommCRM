@@ -4,6 +4,7 @@ import { logger } from "@/lib/logger";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
 import { calculaBucketsAtuais, type EstadoCalculado } from "@/lib/leads/risk-seed";
+import { lerPaginadoEmLotes } from "@/lib/supabase/pagina";
 import { propoeReativacao } from "@/lib/leads/reactivation";
 import type { RiskBucket } from "@/lib/leads/risk-radar";
 import type { ActivityType } from "@/lib/leads/activity-vocabulary";
@@ -86,13 +87,35 @@ export async function observaTravessias(
 ): Promise<ResultadoDaObservacao> {
   const atuais = await calculaBucketsAtuais(admin, organizationId, now);
 
-  const { data: gravados, error } = await admin
-    .from("crm_lead_risk_states")
-    .select("lead_id, bucket")
-    .eq("organization_id", organizationId);
-  if (error) throw new Error(`observador de risco: ${error.message}`);
+  // ⛔ LÊ SÓ OS ESTADOS DOS NEGÓCIOS DE `atuais`, em lotes de ids, com o fim
+  // provado. Sem `.range()` o PostgREST devolve no máximo `max_rows` (1000)
+  // linhas, caladas: os estados que ficavam de fora pareciam "novos" e o worker
+  // regravava o esfriamento deles a CADA rodada (medido em produção: ~1.600
+  // `lead_cooled` por hora nos mesmos leads, rodando a cada 15 min).
+  //
+  // Por id, e não a tabela inteira da organização: `crm_lead_risk_states` só
+  // cresce (ganho/perda não apaga a linha), e um teto contado sobre o histórico
+  // faria a org com muitos negócios já fechados falhar em toda rodada. O
+  // `anterior` só é consultado para os ids de `atuais`, então o resultado é o
+  // mesmo e o tamanho da leitura fica preso aos negócios abertos.
+  const lidos = await lerPaginadoEmLotes<EstadoGravado>(
+    atuais.map((e) => e.leadId),
+    (lote, inicio, fim, contar) =>
+      admin
+        .from("crm_lead_risk_states")
+        .select("lead_id, bucket", contar ? { count: "exact" } : undefined)
+        .eq("organization_id", organizationId)
+        .in("lead_id", lote)
+        .order("lead_id", { ascending: true })
+        .range(inicio, fim),
+  );
+  if (lidos.erro) throw new Error(`observador de risco: ${lidos.erro}`);
+  // Comparar contra lista cortada é exatamente o defeito: para e grita.
+  if (lidos.truncado) {
+    throw new Error("observador de risco: leitura dos estados gravados não chegou ao fim");
+  }
   const anterior = new Map<string, RiskBucket>(
-    ((gravados ?? []) as EstadoGravado[]).map((g) => [g.lead_id, g.bucket]),
+    lidos.linhas.map((g) => [g.lead_id, g.bucket]),
   );
 
   const r: ResultadoDaObservacao = {

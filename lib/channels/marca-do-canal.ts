@@ -25,6 +25,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import {
   ChatCircle,
+  ChatText,
   InstagramLogo,
   MessengerLogo,
   TelegramLogo,
@@ -41,7 +42,8 @@ export type CanalConhecido =
   | "telegram"
   | "tiktok"
   | "youtube"
-  | "webchat";
+  | "webchat"
+  | "sms";
 
 export interface MarcaDeCanal {
   /** `unknown` é o fallback: sem ícone, cor neutra, rótulo genérico. */
@@ -116,6 +118,14 @@ const MARCAS: Record<CanalConhecido, MarcaDeCanal> = {
     rotulo: "Chat no site",
     cor: "var(--color-canal-webchat)",
     Icone: ChatCircle,
+  },
+  // SMS (#4415): não é marca de ninguém — o ícone é o balão de texto genérico,
+  // e o rótulo é igual em todo idioma.
+  sms: {
+    id: "sms",
+    rotulo: "SMS",
+    cor: "var(--color-canal-sms)",
+    Icone: ChatText,
   },
 };
 

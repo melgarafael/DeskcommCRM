@@ -757,9 +757,12 @@ describe("quem pede uma pessoa ou pede para parar", () => {
     await esperaAtendimento(await responder("chama a GERÊNCIA"));
   });
 
-  it("a palavra da tela vale até dentro de um menu: é escolha de quem opera o agente", async () => {
+  // Até a #6390 a palavra da tela valia dentro de um menu. Pelo doc 520 ela passou a ficar sob a
+  // mesma guarda contra robô da regra própria do agente: o menu que contém a palavra é do robô
+  // do outro lado, e o modelo atende. Quem pede a palavra fora de menu segue passando (caso acima).
+  it("a palavra da tela dentro do menu do robô do outro lado não passa a conversa: o modelo atende", async () => {
     await publicar({ palavrasDePassagem: ["atendente"] });
-    await esperaPedido(await responder(MENU), "requested_human");
+    await esperaAtendimento(await responder(MENU));
   });
 
   it.each([

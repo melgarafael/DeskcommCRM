@@ -263,7 +263,7 @@ describe("a terceira aba do funil (Lista)", () => {
     expect(screen.getByTestId("lista-do-funil")).toBeTruthy();
     // A página 1 é o que a lista pede ao montar; sem `?page=` a lista não é
     // paginada — é o quadro com outra cara.
-    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 1, {});
+    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 1, {}, 50);
     expect(screen.getByText("Negócio A")).toBeTruthy();
     expect(screen.getByText("Negócio B")).toBeTruthy();
   });
@@ -272,9 +272,17 @@ describe("a terceira aba do funil (Lista)", () => {
     montar();
 
     await userEvent.click(screen.getByTestId("visao-lista"));
-    await userEvent.click(screen.getByRole("button", { name: "Próxima" }));
+    await userEvent.click(screen.getByRole("button", { name: "Próxima página" }));
 
-    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 2, {});
+    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 2, {}, 50);
+  });
+
+  it("permite mudar quantos negócios são pedidos por página", async () => {
+    montar();
+    await userEvent.click(screen.getByTestId("visao-lista"));
+    await userEvent.click(screen.getByRole("combobox", { name: "Itens por página" }));
+    await userEvent.click(await screen.findByRole("option", { name: "20" }));
+    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 1, {}, 20);
   });
 
   it("⭐ a tela diz a página ATUAL, e não promete um total exato", async () => {
@@ -299,7 +307,7 @@ describe("a terceira aba do funil (Lista)", () => {
 
     await userEvent.click(screen.getByTestId("visao-lista"));
 
-    expect(screen.queryByRole("button", { name: "Próxima" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Próxima página" })).toBeNull();
   });
 
   it("voltar para o Quadro desmonta a lista (a visão é um olhar, não uma pilha)", async () => {

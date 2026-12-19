@@ -38,9 +38,13 @@ export const configuracaoDoServicoSchema = z.object({
   requires_confirmation: z.boolean().optional(),
   booking_mode: z.enum(MODOS_DE_RESERVA),
   service_capacity: inteiro(1, 100_000).nullish(),
+  /** Cota de vagas por DIA do serviço (#5369). Ausente preserva a que está no banco. */
+  teto_de_vagas_por_dia: inteiro(1, 100_000).nullish(),
   service_timezone: z.string().refine(fusoValido, "Escolha um fuso válido."),
   destination_calendar_id: uuid.nullish(),
   service_publication_mode: z.enum(["none", "service", "professional"]).default("none"),
+  /** Opção por serviço: ligada, cada evento opaco de agenda Google consome uma vaga; desligada, bloqueia como antes. */
+  google_event_uses_slot: z.boolean().default(false),
   professionals: z.array(uuid).max(100).refine((v) => new Set(v).size === v.length),
   resources: z.array(z.object({ resource_id: uuid, units: inteiro(1, 100_000) })).max(50)
     .refine((v) => new Set(v.map((r) => r.resource_id)).size === v.length),

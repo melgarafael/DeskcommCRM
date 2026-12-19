@@ -39,6 +39,13 @@ import { ParProvedorModeloInvalidoError, validarParProvedorModelo } from '@/lib/
 import { decidirQuedaDoProvedor, decidirQuedaDoModeloDeReserva, type MotivoDaQueda } from '@/lib/ai/pontos/reserva-da-assinatura';
 import { scrubMessage } from '@/lib/sentry/scrub';
 import { identificarConteudoBloqueado } from './conteudo-bloqueado';
+import {
+  LlmBudgetExceededError,
+  LlmEnderecoExigeChaveDaEmpresaError,
+  limitarMensagemDoProvedor,
+  normalizarErroDoProvedor,
+  redigirSegredoDoProvedor,
+} from './erro-do-provedor';
 
 import type { Logger } from '../../obs/logger';
 import { ehPontoDoAssistente } from '@/lib/assistente-gerencial/pontos';
@@ -102,27 +109,7 @@ export type { ModelMessage, ToolSet } from 'ai';
 export type { LlmEdgeConfig } from './credentials';
 export { llmEdgeConfigFromEnv, LlmNotConfiguredError } from './credentials';
 
-/** Teto mensal da org esgotado — runs recusados ANTES do provider (zero tokens). */
-export class LlmBudgetExceededError extends Error {
-  override readonly name = 'llm_budget_exceeded';
-  /**
-   * Veto PERMANENTE de negócio, não incidente de sistema — tentar de novo daqui
-   * a um minuto dá o mesmo resultado, porque o gasto não diminui sozinho.
-   *
-   * Quem lê isto é a fila (`workers/agent-worker/main.ts`), para mandar o job
-   * ao `cancelJob` em vez do `failJob`: sem isso, um bloqueio produz N conversas
-   * × `max_attempts` tentativas e N alertas CRÍTICOS `job_dead` sem dedup,
-   * afogando o único `budget_exceeded` — que é o alerta que explica. O
-   * REPONTAMENTO da fila é da onda seguinte; o rótulo entra aqui, com o erro.
-   */
-  readonly terminal = true;
-  /** `motivo` só muda no teto do PLANO (`MOTIVO_TETO_DO_PLANO`); o padrão é o do orçamento da org. */
-  constructor(
-    motivo = 'orçamento mensal de IA da organização atingido — chamada recusada antes de sair byte para o provedor; ajuste o teto em Uso de IA › Orçamento, desligue a proteção, ou aguarde a virada do mês (agent_inbox_items kind=budget_exceeded)',
-  ) {
-    super(motivo);
-  }
-}
+export { LlmBudgetExceededError, LlmEnderecoExigeChaveDaEmpresaError } from './erro-do-provedor';
 
 /**
  * A ASSINATURA FALHOU E NÃO HÁ PARA ONDE CAIR (#3371) — a conversa vai para uma
@@ -170,34 +157,6 @@ export class LlmModelNotEnabledError extends Error {
   override readonly name = 'llm_model_not_enabled';
   constructor(model: string) {
     super(`modelo não habilitado para a org (enabled_models): ${model}`);
-  }
-}
-
-/**
- * Endereço próprio escolhido pela ORGANIZAÇÃO + chave da INSTALAÇÃO: a chamada
- * é recusada antes de sair byte (decisão 22-a do dono do produto).
- *
- * A mensagem é a instrução, numa linha só, porque é ela que chega a quem opera
- * por três caminhos: a tela de Execuções (via `llm_calls.error_message`), o
- * ensaio do agente (que mostra o erro na tela) e o `job_dead` da fila, que
- * guarda a primeira linha de `last_error` no corpo do aviso.
- *
- * NÃO é `terminal`, e isso é escolha: `terminal` manda a fila cancelar o job
- * sem retry, e a fila só pode fazer isso com segurança porque o orçamento tem
- * a escolta de handoff em `runAgentTurn` — este erro não tem. Sem a escolta, o
- * job cancelado deixaria a conversa sem resposta e sem ninguém. Como erro
- * comum, ele segue o mesmo caminho dos irmãos de configuração
- * (`LlmNotConfiguredError`, `LlmModelNotEnabledError`): a fila tenta de novo
- * com espera crescente — quem corrigir a configuração nesse intervalo tem a
- * conversa respondida — e, esgotadas as tentativas, o `job_dead` leva esta
- * frase como motivo.
- */
-export class LlmEnderecoExigeChaveDaEmpresaError extends Error {
-  override readonly name = 'llm_endereco_exige_chave_da_empresa';
-  constructor() {
-    super(
-      'o endereço de IA configurado para esta empresa só é usado com a chave dela, e ela não tem chave cadastrada para este provedor — a chave da instalação não é enviada a endereço escolhido pela empresa; cadastre a chave da empresa em Agente de IA › Provedores, ou tire o endereço próprio para voltar ao provedor padrão da instalação',
-    );
   }
 }
 
@@ -338,7 +297,7 @@ export function tetoDeSaidaDaOrganizacao(params: Record<string, unknown>): numbe
 }
 
 /** Provedores em que `reasoning: 'none'` foi conferido contra a API real (#2904). */
-const PROVEDORES_COM_RACIOCINIO_NENHUM_MEDIDO: ReadonlySet<string> = new Set(['anthropic', 'openai']);
+export const PROVEDORES_COM_RACIOCINIO_NENHUM_MEDIDO: ReadonlySet<string> = new Set(['anthropic', 'openai']);
 
 export interface RunModelCallInput {
   tenantId: string;
@@ -1652,7 +1611,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   const desfechoDaAssinatura = async (
     falha: unknown,
   ): Promise<
-    | { acao: "tentar_reserva"; config: OrgLlmConfig }
+    | { acao: "tentar_reserva"; config: OrgLlmConfig; motivo: MotivoDaQueda }
     | { acao: "passar_para_humano"; motivo: MotivoDaQueda }
     | null
   > => {
@@ -1682,7 +1641,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
         provider: decisaoDaQueda.provedorDeReserva,
         credentialId: null,
       });
-      return { acao: "tentar_reserva", config: configDaReserva };
+      return { acao: "tentar_reserva", config: configDaReserva, motivo: decisaoDaQueda.motivo };
     } catch {
       // A reserva existia na pergunta e sumiu na resolução (revogou no meio da
       // chamada). Errar com o erro ORIGINAL é dizer a verdade ao operador.
@@ -1854,6 +1813,18 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   const erroDaAssinaturaQueCaiu = (): ReturnType<typeof normalizarErro> | null => erroDaAssinatura;
 
   /**
+   * POR QUE a chamada caiu na reserva da assinatura (#6304).
+   *
+   * A linha de sucesso de `llm_calls` já dizia qual provedor respondeu, mas não
+   * dizia que a chamada tinha caído da assinatura nem por quê — o motivo
+   * (`limite_de_uso`, `token_expirado`…) morria no `warn`. Fica ao lado do
+   * erro da assinatura, atribuído no mesmo `catch` aninhado; por isso também é
+   * lido por função, pelo mesmo motivo de estreitamento de tipo.
+   */
+  let motivoDaQuedaDaAssinatura: MotivoDaQueda | null = null;
+  const motivoDaQuedaQueCaiu = (): MotivoDaQueda | null => motivoDaQuedaDaAssinatura;
+
+  /**
    * Os campos do erro da assinatura para o log — o MESMO trio no aviso da queda
    * e no log da falha final. É função, e não expressão no call site, porque o
    * `catch` do `try` de dentro não estreita o tipo deste `let` lá fora (o TS lê
@@ -1905,18 +1876,24 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
         // #4610: a queda troca `config` pela reserva e a falha que sobe é a DELA;
         // o erro ORIGINAL da assinatura fica guardado para o registro.
         erroDaAssinatura = normalizarErro(falhaDoPrincipal);
+        motivoDaQuedaDaAssinatura = desfecho?.motivo ?? null;
         deps.log?.warn('llm: assinatura indisponível — chamada caiu na reserva', {
           organization_id: input.tenantId,
           purpose,
           provider: reserva.provider,
           model,
-          origem_da_escolha: decisao.origem,
+          origem_da_escolha: 'reserva_da_assinatura',
+          motivo_da_queda: desfecho?.motivo ?? null,
           // Os dois lados do aviso: QUEM caiu, com status e mensagem (redigida),
           // e QUEM assumiu. Só o segundo existia — e é por isso que o aviso
           // apontava para o lugar errado.
           ...camposDaAssinaturaQueCaiu(),
         });
         result = await chamarCom(reserva, fabricaDaReserva);
+        // #6304: só depois que a reserva RESPONDEU a linha de sucesso recebe a
+        // origem própria e o motivo da queda. Se a reserva também falhar, a
+        // linha de erro continua com a origem de antes e carrega o motivo junto.
+        origem = 'reserva_da_assinatura';
       } else {
         // #4600: a assinatura não tem para onde cair, ou não é ela quem falhou.
         // A reserva configurada é o único degrau — e é UMA tentativa.
@@ -1967,6 +1944,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       // A assinatura caiu antes desta falha: a linha conta as DUAS, senão o
       // operador troca a chave que não era a causa (#4610).
       erroDaAssinatura,
+      motivoDaQueda: motivoDaQuedaQueCaiu(),
     }).catch(() => {
       // O log da falha não pode causar uma segunda falha.
     });
@@ -2160,9 +2138,9 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_cents, latency_ms,
         status, origem_da_escolha, agent_id,
         passos, entrada_do_primeiro_passo, chars_sistema, chars_ferramentas, chars_mensagens,
-        partes_de_midia, prefixo_hash, cache_write_1h_tokens, preview_run_id)
+        partes_de_midia, prefixo_hash, cache_write_1h_tokens, motivo_da_queda, preview_run_id)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'ok', $14, $15,
-        $16, $17, $18, $19, $20, $21, $22, $23, $24)
+        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
      returning id`,
     [
       input.tenantId,
@@ -2192,7 +2170,12 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       // Provedor sem a divisão (nenhum passo com `cache_creation`) grava nulo —
       // "não medido", nunca 0. Os outros escritores de `llm_calls` também.
       usage.cacheWrite1hTokens ?? null,
+      // #6304: a linha de sucesso da queda na reserva da assinatura guarda por
+      // que a assinatura saiu (`limite_de_uso`, `token_expirado`…). Nula fora
+      // da queda — inclusive quando a reserva nunca foi acionada.
+      motivoDaQuedaQueCaiu(),
       // #4426: na prévia, o run que guarda a pergunta e a resposta do teste.
+      // Fica como ÚLTIMA coluna do INSERT: é a chave que a soma do fechamento usa.
       input.previewRunId ?? null,
     ],
   );
@@ -2207,6 +2190,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     // confirma o que aconteceu e um que explica uma configuração que não
     // pegou. Vira coluna em llm_calls na frente de logs.
     origem_da_escolha: origem,
+    ...(motivoDaQuedaQueCaiu() !== null ? { motivo_da_queda: motivoDaQuedaQueCaiu() } : {}),
     ...usage,
     cost_cents: cost,
     // Só quando o preço NÃO veio da tabela estática do motor: diz de qual caminho
@@ -2293,94 +2277,15 @@ function comCausaDaPrincipal(falhaDaReserva: unknown, falhaDaPrincipal: unknown)
  * "por que o funcionário não responde" teria uma classificação própria, e as
  * duas telas dariam nomes diferentes ao mesmo erro do provedor.
  */
-/**
- * O status HTTP de uma falha do provedor, inclusive quando ela chega EMBRULHADA.
- *
- * O `generateText` tenta de novo sozinho (`maxRetries`, padrão 2) as falhas
- * retentáveis — justamente 429 e 5xx — e, ao desistir, lança um `RetryError`
- * SEM `statusCode`: o status mora em `lastError` (e em `errors[]`). Ler só o
- * topo devolvia `null` para cota e provedor fora, e com isso a reserva de
- * modelo configurada nunca assumia nesses dois casos (prova de tela do #4617)
- * e a tela de Execuções mostrava 503 como "erro desconhecido".
- */
-function statusHttpDoErro(err: unknown, profundidade = 0): number | null {
-  if (!err || typeof err !== 'object' || profundidade > 3) return null;
-  const e = err as {
-    statusCode?: unknown;
-    status?: unknown;
-    lastError?: unknown;
-    errors?: unknown;
-    cause?: unknown;
-  };
-  if (typeof e.statusCode === 'number') return e.statusCode;
-  if (typeof e.status === 'number') return e.status;
-  if (e.lastError) return statusHttpDoErro(e.lastError, profundidade + 1);
-  if (Array.isArray(e.errors) && e.errors.length > 0) {
-    return statusHttpDoErro(e.errors[e.errors.length - 1], profundidade + 1);
-  }
-  if (e.cause) return statusHttpDoErro(e.cause, profundidade + 1);
-  return null;
-}
-
 export function normalizarErro(err: unknown): {
   error_code: string;
   error_message: string;
   http_status: number | null;
 } {
-  const bloqueio = identificarConteudoBloqueado(err);
-  if (bloqueio) return { error_code: 'conteudo_bloqueado', error_message: bloqueio.message, http_status: bloqueio.statusCode ?? null };
-  const bruto = err instanceof Error ? err.message : String(err);
-  const status = statusHttpDoErro(err);
-
-  // O único erro deste seam que NÃO vem do provedor: a recusa é NOSSA, e é
-  // deliberada. Casada pela CLASSE e não por regex, porque aqui não há três
-  // grafias de fornecedor para reconciliar — há um objeto que nós mesmos
-  // construímos. Sem este ramo a tela de Execuções mostraria "Não conseguimos
-  // classificar esta falha" no caso mais bem explicado do produto.
-  if (err instanceof LlmBudgetExceededError) {
-    return { error_code: 'orcamento_esgotado', error_message: redigirMensagemDoProvedor(bruto), http_status: null };
-  }
-  // A outra recusa nossa: endereço da empresa com a chave da instalação.
-  if (err instanceof LlmEnderecoExigeChaveDaEmpresaError) {
-    return {
-      error_code: 'endereco_exige_chave_da_empresa',
-      error_message: redigirMensagemDoProvedor(bruto),
-      http_status: null,
-    };
-  }
-
-  let codigo = 'erro_desconhecido';
-  if (status === 401 || status === 403 || /unauthor|invalid.*api.?key|authentication|incorrect api key/i.test(bruto)) {
-    codigo = 'credencial_recusada';
-  } else if (status === 404 || /model.*not.*found|does not exist/i.test(bruto)) {
-    codigo = 'modelo_inexistente';
-  } else if (status === 429 || /rate.?limit|quota|insufficient.*credit|credit balance is too low|no credits remaining/i.test(bruto)) {
-    // A Anthropic diz "sem crédito" com 400 ("Your credit balance is too low…"),
-    // o mesmo status de um pedido malformado — só a frase distingue. Sem ela a
-    // tela de Execuções mostrava "erro desconhecido" no caso mais fácil de
-    // resolver (recarregar). A espera pela recarga é da fila: `espera-de-saldo.ts`.
-    codigo = 'limite_ou_saldo';
-  } else if ((status !== null && status >= 500) || /timeout|ECONNREFUSED|fetch failed|network/i.test(bruto)) {
-    codigo = 'provedor_indisponivel';
-  } else if (/tool|function.?call/i.test(bruto)) {
-    codigo = 'modelo_sem_ferramentas';
-  }
-
-  return {
-    error_code: codigo,
-    // Redigida E truncada. O comentário anterior dizia "sem
-    // prompt/resposta/chave" e o único tratamento era o `slice` — a garantia
-    // estava escrita e não existia, que é pior que não existir e ninguém
-    // achar que existe.
-    //
-    // A mensagem crua do provedor vai para `llm_calls.error_message`, sai no
-    // JSON de `GET /api/v1/ai/runs` e é renderizada na tela de Execuções para
-    // qualquer `manager` da organização. Um endpoint OpenAI-compatível
-    // apontado por `base_url` — caminho que o painel de provedores abre — pode
-    // ecoar no corpo de erro o header de autorização ou o prompt recebido.
-    error_message: redigirMensagemDoProvedor(bruto),
-    http_status: typeof status === 'number' ? status : null,
-  };
+  // #6305: a regra pura (corpo da recusa, status, redação de segredo e teto)
+  // mora em `erro-do-provedor.ts`; aqui entra só a metade que conhece o
+  // `scrubMessage` (PII de titular), somada à redação de segredo.
+  return normalizarErroDoProvedor(err, redigirMensagemDoProvedor);
 }
 
 /**
@@ -2388,22 +2293,11 @@ export function normalizarErro(err: unknown): {
  * dado do titular. Trunca DEPOIS de redigir — cortar antes deixaria meia chave
  * passar, e meia chave ainda identifica de quem ela é.
  *
- * Os padrões de chave (`sk-…`, `Bearer …`) vêm daqui e não do
- * `lib/sentry/scrub.ts` porque lá o alvo é PII de titular; os dois se somam.
+ * Os padrões de chave (`sk-…`, `Bearer …`) vêm de `erro-do-provedor.ts` e não
+ * do `lib/sentry/scrub.ts` porque lá o alvo é PII de titular; os dois se somam.
  */
 export function redigirMensagemDoProvedor(bruto: string): string {
-  const semSegredo = bruto
-    // Chaves de API dos provedores que este produto fala: `sk-ant-…`,
-    // `sk-or-v1-…`, `sk-proj-…`, `sk-…`, e as do Google (`AIza…`).
-    .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, '[CHAVE]')
-    .replace(/\bAIza[A-Za-z0-9_-]{10,}/g, '[CHAVE]')
-    // A do Jev (`apikey_<hex>_<hex>`), que não tem `sk-` e aparece solta.
-    .replace(/\bapikey_[A-Za-z0-9_]{16,}/g, '[CHAVE]')
-    // O header inteiro, em qualquer caixa, com ou sem `Authorization:` na
-    // frente — é assim que ele costuma aparecer ecoado num corpo de erro.
-    .replace(/\b[Bb]earer\s+[A-Za-z0-9._-]{8,}/g, 'Bearer [CHAVE]')
-    .replace(/\b(x-api-key|api[-_]?key|authorization)\b\s*[:=]\s*\S+/gi, '$1: [CHAVE]');
-  return scrubMessage(semSegredo).slice(0, 500);
+  return limitarMensagemDoProvedor(scrubMessage(redigirSegredoDoProvedor(bruto)));
 }
 
 /**
@@ -2459,6 +2353,8 @@ async function registrarFalha(
      * de fato encerrou o turno, com o provedor que a linha carrega).
      */
     erroDaAssinatura?: ReturnType<typeof normalizarErro> | null;
+    /** Por que a assinatura caiu, quando a reserva também falhou (#6304). */
+    motivoDaQueda?: MotivoDaQueda | null;
   },
 ): Promise<void> {
   const { error_code, error_message, http_status } = normalizarErro(d.erro);
@@ -2475,8 +2371,8 @@ async function registrarFalha(
        (organization_id, contact_id, job_id, variant_id, purpose, provider, model,
         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_cents, latency_ms,
         status, error_code, error_message, http_status, origem_da_escolha, agent_id,
-        preview_run_id)
-     values ($1, $2, $3, $4, $5, $6, $7, $15, $16, $17, $18, $19, $8, 'erro', $9, $10, $11, $12, $13, $14)`,
+        motivo_da_queda, preview_run_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $15, $16, $17, $18, $19, $8, 'erro', $9, $10, $11, $12, $13, $20, $14)`,
     [
       d.input.tenantId,
       d.input.leadId ?? null,
@@ -2500,6 +2396,7 @@ async function registrarFalha(
       uso?.cacheReadTokens ?? 0,
       uso?.cacheWriteTokens ?? 0,
       uso?.costCents ?? null,
+      d.motivoDaQueda ?? null,
     ],
   );
 }

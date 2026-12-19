@@ -407,9 +407,20 @@ describe("DELETE — desfaz só o que é nosso", () => {
       avatar_storage_path: doCron,
     };
 
-    await DELETE(reqDelete(), PARAMS);
+    const res = await DELETE(reqDelete(), PARAMS);
 
     expect(REMOCOES).toHaveLength(0);
+    // #6287 — "Atualizar foto do WhatsApp": o caminho FICA (a ficha segue com a
+    // foto até o cron trocá-la) e o carimbo vira o mais
+    // antigo possível, não nulo: a varredura pega o contato e a versão da ficha
+    // muda sem cair nas iniciais.
+    expect(UPDATES[0]).toMatchObject({
+      avatar_storage_path: doCron,
+      avatar_source: "whatsapp",
+      avatar_updated_at: new Date(0).toISOString(),
+    });
+    const corpo = (await res.json()) as { data: { avatar_storage_path: string | null } };
+    expect(corpo.data.avatar_storage_path).toBe(doCron);
   });
 
   it("contato de outra organização é 404", async () => {

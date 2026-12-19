@@ -7,10 +7,12 @@ import { lerLimiteEstourado } from "@/lib/cobranca/limites";
 import { fecharAvisoDePausaDoCanalArquivado } from "@/lib/channels/central-de-pausa";
 import { resolverSaudeDaConexaoRemovida } from "@/lib/channels/health";
 import { logger } from "@/lib/logger";
-import { EVENTO_DE_COMENTARIO } from "../zernio/comentario";
 import { inboxSupported, leComentarios, SOCIAL_PROVIDER } from "./catalog";
 import { listSocialAccounts, socialRequest, SocialError } from "./client";
+import { EVENTOS_DO_WEBHOOK_SOCIAL, assinaturaTemOsEventos } from "./eventos-do-webhook";
 import { identidadeDoCanalSocial } from "./youtube/identidade";
+
+export { EVENTOS_DO_WEBHOOK_SOCIAL };
 
 export async function readSocialIntegration(db: SupabaseClient, org: string) {
   const { data, error } = await db
@@ -144,32 +146,6 @@ export async function socialChannels(db: SupabaseClient, org: string) {
     metadata: row.metadata as Record<string, unknown>,
   }));
 }
-/**
- * Os eventos que a assinatura de cada canal social recebe. O comentário de post
- * (`comment.received`, #6283) entra para a automação de comentário (#4075,
- * #6281): sem ele na assinatura, o provedor nunca entrega o evento e a regra não
- * dispara numa conta real.
- */
-export const EVENTOS_DO_WEBHOOK_SOCIAL = [
-  "message.received",
-  "message.sent",
-  "message.delivered",
-  "message.read",
-  "message.failed",
-  EVENTO_DE_COMENTARIO,
-] as const;
-
-/**
- * A assinatura deste canal já foi criada com a lista atual? Só o CRM sabe: a
- * listagem `webhooks/settings` não prova quais eventos uma assinatura tem (o
- * repo só lê `_id`, `url` e `isActive` dela), então a marca é a que o próprio
- * CRM gravou ao criar. Ausente = assinatura anterior ao #6283.
- */
-function assinaturaTemOsEventos(metadata: Record<string, unknown> | null | undefined): boolean {
-  const gravados = metadata?.social_webhook_events;
-  return Array.isArray(gravados) && EVENTOS_DO_WEBHOOK_SOCIAL.every((e) => gravados.includes(e));
-}
-
 async function criarAssinatura(key: string, w: { name: string; url: string; secret: string }) {
   return z
     .object({ webhook: z.object({ _id: z.string() }) })

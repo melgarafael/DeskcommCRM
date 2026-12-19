@@ -230,7 +230,18 @@ export function ConversationHeader({
    * por OUTRA pessoa também (é o gesto de reatribuir). O que sai é só o botão
    * que não faz nada.
    */
-  const podeAssumir = isOpen && !isMineAssigned;
+  //
+  // E a conversa de OUTRA pessoa chega aqui com status `claimed` — é o que a
+  // própria `fn_conversation_assign` grava ao assumir —, não `open`. Com só
+  // `isOpen`, o "gesto de reatribuir" descrito acima nunca aparecia: o vendedor
+  // não conseguia pegar a conversa que estava com a recepção, e "Transferir
+  // para…" tira quem clica da lista (é para passar a OUTRA pessoa). A rota
+  // `claim` já aceita esse caso pelo `expected_assignee`; faltava o botão.
+  const deOutraPessoa =
+    conversation.assigned_to_user_id != null &&
+    !isMineAssigned &&
+    !["closed", "archived", "resolved"].includes(status);
+  const podeAssumir = (isOpen || deOutraPessoa) && !isMineAssigned;
 
   // Marcar/desmarcar pessoal (spec 21, etapa 15 — botão no cabeçalho).
   //

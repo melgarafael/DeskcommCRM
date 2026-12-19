@@ -12,6 +12,11 @@
 @source "../lib";
 @source "../hooks";
 
+/* Teste que mora ao lado do componente também fica de fora, pelo mesmo motivo de
+   `tests/`: um exemplo de classe num comentário de teste virou `env(...)`, CSS
+   inválido, e o `pnpm dev` respondia 500 em toda tela. */
+@source not "../**/*.test.{ts,tsx}";
+
 /* Escuro por atributo, não por classe. Equivale ao `darkMode: ["class",
    "[data-theme='dark']"]` do v3: a forma de duas casas do v3 NÃO acumula com
    `.dark` — ela SUBSTITUI o seletor padrão, e o produto inteiro liga o tema
@@ -63,6 +68,7 @@
   --color-canal-webchat: #6d28d9;
   --color-canal-tiktok: #111111;
   --color-canal-youtube: #c4302b;
+  --color-canal-sms: #b45309;
 
   /* Accent — Sage (11 stops) */
   --color-accent-50: #f3f6f1;
@@ -347,6 +353,7 @@
   --color-canal-webchat: #6d28d9;
   --color-canal-tiktok: #111111;
   --color-canal-youtube: #c4302b;
+  --color-canal-sms: #b45309;
   --color-accent: var(--color-accent-600);
   --color-accent-fg: #ffffff;
   --color-accent-soft: var(--color-accent-100);
@@ -445,6 +452,7 @@
   --color-canal-webchat: #a78bfa;
   --color-canal-tiktok: #f1f1f2;
   --color-canal-youtube: #ff4e45;
+  --color-canal-sms: #fbbf24;
 
   /* Accent stays same hex stops; default shifts up for dark contrast */
   --color-accent-50: #f3f6f1;
@@ -833,6 +841,15 @@
     cursor: default;
   }
 
+  /* Checkbox e radio nativos saem azuis do navegador, fora da paleta. O token
+     `--color-accent` acompanha a marca da instalação e o tema (claro/escuro),
+     então a caixa marcada ganha a cor da marca sem tocar nas ocorrências.
+     Camada base: qualquer `accent-*` de classe continua vencendo. */
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-accent);
+  }
+
   html {
     color-scheme: light;
     /* SEM overflow aqui, de propósito (#5215). Com `overflow` no `<html>`, o
@@ -987,6 +1004,12 @@
    bloco — não precisa do `colorMode` do React Flow (que no SSR nasceria
    `light` e divergiria do `data-theme` já pintado pelo script do layout). */
 .react-flow {
+  /* O @xyflow 13 aplica `color-scheme: dark` sob `[data-theme='dark']`, e os
+     `light-dark()` padrão dele passam a resolver para o lado escuro: o fundo saía
+     #141414 e os pontos #555, fora dos tokens (prova pela tela do #5121). Na v12
+     o fundo ficava transparente sobre o `bg-background` do canvas. */
+  --xy-background-color: transparent;
+  --xy-background-pattern-color: var(--color-border-strong);
   --xy-controls-button-background-color: var(--color-surface);
   --xy-controls-button-background-color-hover: var(--color-surface-elevated);
   --xy-controls-button-color: var(--color-text);

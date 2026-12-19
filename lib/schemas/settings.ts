@@ -377,8 +377,49 @@ export const customFieldSchema = z.object({
    * é a régua única dos dois caminhos.
    */
   ia_pode_ler: z.boolean().optional(),
+  /**
+   * "A IA PREENCHE ESTE CAMPO" (issue #5317) — a marca que autoriza o assistente
+   * a GRAVAR neste campo do negócio a partir da conversa.
+   *
+   * Sem `.default(false)`, pela mesma razão de `ia_pode_ler`: a tela regrava
+   * `fields` inteiro e gravar a chave em toda definição existente mudaria a
+   * forma do funil no primeiro salvamento. Quem lê só o `true` EXPLÍCITO —
+   * `campoPreenchivelPelaIa` em `lib/leads/campos-do-funil.ts`.
+   *
+   * A marca é mais forte que `ia_pode_ler` e o liga junto (o modelo precisa ver
+   * o que já existe para não sobrescrever): `campoLiberadoParaIa` aceita as
+   * duas. Desligar `ia_pode_ler` continua desligando as duas — a leitura é
+   * pré-requisito da escrita.
+   */
+  ia_preenche: z.boolean().optional(),
+  /**
+   * "QUANDO E COMO PREENCHER" (issue #5317) — a orientação do dono do funil para
+   * o campo marcado com `ia_preenche`. Vai ao modelo junto da chave; sem ela o
+   * modelo deduz a regra do rótulo, que é o que a issue mediu falhando.
+   */
+  ia_preenche_quando: z.string().max(500).optional(),
 });
 export type CustomFieldDef = z.infer<typeof customFieldSchema>;
+
+/**
+ * Aplica a caixa "A IA pode ler este campo" (#4669 / #5317).
+ *
+ * Desmarcar apaga também `ia_preenche` e `ia_preenche_quando`: a leitura é
+ * pré-requisito da escrita, e deixar a marca de preenchimento para trás faria
+ * `campoLiberadoParaIa` continuar liberando o valor ao modelo com a tela
+ * dizendo "Desligado, o valor fica só no card" (#5456, item 2).
+ */
+export function aplicarIaPodeLer(
+  campo: CustomFieldDef,
+  ligado: boolean,
+): CustomFieldDef {
+  if (ligado) return { ...campo, ia_pode_ler: true };
+  const semLeitura = { ...campo };
+  delete semLeitura.ia_pode_ler;
+  delete semLeitura.ia_preenche;
+  delete semLeitura.ia_preenche_quando;
+  return semLeitura;
+}
 
 /**
  * A COTA DE CAMPOS DO NEGÓCIO por funil (issues #3111 e #4780).
@@ -614,6 +655,15 @@ export const pipelineConfigPatchSchema = z.object({
    * janela antiga gravada quando alguém desmarcasse a opção.
    */
   reabrir_perdido_dias: z.number().int().min(0).max(DIAS_MAXIMO_PARA_REABRIR).optional(),
+  /**
+   * O CLIENTE QUE VOLTA (A16): quando um negócio nasce por RETOMADA neste funil
+   * (`source = 'retomada'`), a conversa do contato, calada desde uma passagem
+   * para humano, volta ao automático e o agente da etapa assume. Desligado (a
+   * chave ausente, que é todo funil de hoje) nada muda. Bloco e não booleano solto
+   * para a tela e a leitura (`devolverConversaNaRetomada`) terem onde somar
+   * outras decisões da retomada sem mexer no formato.
+   */
+  retomada: z.object({ devolver_conversa: z.boolean() }).strict().optional(),
   /**
    * OS ATALHOS DO CARD (issue #3487) — os botões que abrem outro sistema com o
    * dado do cliente: `tel:` para o softphone do PABX, `https://…?cliente={{erp_id}}`

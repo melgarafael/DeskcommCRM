@@ -23,7 +23,7 @@
  * inalterado — é o requisito explícito de preservar o comportamento atual.
  */
 import type { MappedLead } from "@/lib/webhooks/inbound";
-import { ehChaveDeAnuncio, normalizePhoneBR } from "@/lib/webhooks/inbound";
+import { ehChaveDeAnuncio, normalizePhoneBR, valorDaChaveDeAnuncio } from "@/lib/webhooks/inbound";
 
 interface RespondiRawAnswer {
   answer: unknown;
@@ -240,8 +240,10 @@ export function mapRespondiPayload(payload: RespondiPayload): RespondiMapped {
     if (matchedTitles.has(title)) continue;
     if (typeof value !== "string" || !value.trim()) continue;
     const chave = title.toLowerCase();
-    if (chave.startsWith("utm_") || ehChaveDeAnuncio(chave)) {
-      source_metadata[chave] = value.trim();
+    if (chave.startsWith("utm_")) source_metadata[chave] = value.trim();
+    else if (ehChaveDeAnuncio(chave)) {
+      const valorDeAnuncio = valorDaChaveDeAnuncio(chave, value.trim());
+      if (valorDeAnuncio !== null) source_metadata[chave] = valorDeAnuncio;
     } else {
       custom_fields[`respondi_q_${slugifyQuestion(title)}`] = value.trim();
     }

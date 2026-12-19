@@ -87,7 +87,7 @@ describe("turno: detecção, retry limitado e falha terminal visível", () => {
   it("o desfecho terminal abre caso humano visível com causa própria", () => {
     // A condição única de escala vem logo acima do desfecho.
     expect(turno).toContain(
-      "if (silencioSemRazaoLegitima && (saidaTruncada || correcaoTruncou || correcaoTentouEnviar || tetoNaCorrecao)) {",
+      "if (silencioSemRazaoLegitima && (saidaTruncada || correcaoTruncou || correcaoTentouEnviar || tetoNaCorrecao || correcaoSemDesfecho)) {",
     );
     const i = turno.indexOf("output_truncated_recovered_failed");
     // Até o marco seguinte, não um número de caracteres: cada causa nova traz o

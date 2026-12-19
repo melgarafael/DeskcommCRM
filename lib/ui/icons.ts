@@ -112,6 +112,7 @@ export {
   InstagramLogo,
   MessengerLogo,
   TelegramLogo,
+  ChatText,
   TiktokLogo,
   YoutubeLogo,
   Phone,

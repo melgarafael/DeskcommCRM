@@ -45,8 +45,6 @@ import {
   troncoDaOrganizacao,
   troncoSalvoDaOrganizacao,
 } from "@/lib/voip/tronco-da-organizacao";
-import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
-import { excluirContatosPessoais } from "@/lib/contacts/excluir-pessoais";
 
 export const dynamic = "force-dynamic";
 
@@ -118,30 +116,56 @@ export async function GET(req: NextRequest): Promise<Response> {
     return fail("validation_failed", "Query inválida.", 422, { requestId, details: parsed.error.flatten() });
   }
   const q = parsed.data;
+  // O status apresentado é derivado de status + end_reason, após a consulta.
+  // Não ofereça um total paginado incorreto para esse filtro.
+  if (q.page !== undefined && q.status) {
+    return fail("validation_failed", "O filtro de status não está disponível na paginação.", 422, {
+      requestId,
+    });
+  }
 
   const supabase = authz.supabase;
   let query = supabase
     .from("voice_calls")
-    .select(LIST_COLS)
+    .select(LIST_COLS, q.page !== undefined ? { count: "exact" } : undefined)
     .eq("organization_id", organizationId)
-    .eq("provider", "sip")
-    .order("started_at", { ascending: false })
-    .limit(q.limit);
+    .eq("provider", "sip");
+  if (q.page !== undefined) {
+    const inicio = (q.page - 1) * q.limit;
+    query = query
+      .order("started_at", { ascending: q.order_dir === "asc", nullsFirst: false })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + q.limit - 1);
+  } else {
+    query = query.order("started_at", { ascending: false }).limit(q.limit);
+  }
 
   // Chamada de pessoal fica ESCONDIDA (spec 21, etapa 14): some do histórico e
   // só volta ao desmarcar. A de bloqueado continua aparecendo como recusada
-  // (`contact_blocked` → `canceled` em `mapStatusParaApi`) — por isso o filtro
-  // é só de pessoal, pela mesma primitiva de ids da lista do inbox.
-  //
-  // A EXCLUSÃO é a régua única (`excluirContatosPessoais`): `not in` sozinho
-  // descartaria também a chamada sem contato (`NULL NOT IN (...)` = NULL), que
-  // é o caso de todo número que ainda não virou contato (#6013).
-  const pessoais = await idsDeContatosPessoais(supabase, organizationId);
-  query = excluirContatosPessoais(query, pessoais);
+  // (`contact_blocked` → `canceled` em `mapStatusParaApi`). O corte é o campo
+  // calculado `contato_pessoal` (migration 9765): o `coalesce` preserva a
+  // chamada sem contato (contact_id NULL), caso de todo número que ainda não
+  // virou contato (#6013), sem lista de ids na URL/limite.
+  query = query.eq("contato_pessoal", false);
 
   if (q.direction) query = query.eq("direction", q.direction);
 
-  const { data, error } = await query;
+  const { data, error, count } = await query;
+  if (q.page !== undefined && error?.code === "PGRST103") {
+    let contagem = supabase
+      .from("voice_calls")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", organizationId)
+      .eq("provider", "sip")
+      .eq("contato_pessoal", false);
+    if (q.direction) contagem = contagem.eq("direction", q.direction);
+    const { count: total, error: falha } = await contagem;
+    if (falha || total === null)
+      return fail("internal_error", falha?.message ?? "Falha ao contar chamadas.", 500, {
+        requestId,
+      });
+    return ok([], { requestId, meta: { total, page: q.page, page_size: q.limit } });
+  }
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
   const rows = (data ?? []).map((row) => {
@@ -168,7 +192,12 @@ export async function GET(req: NextRequest): Promise<Response> {
   // banco) — aplicado aqui em vez de no query builder acima.
   const filtered = q.status ? rows.filter((r) => r.status === q.status) : rows;
 
-  return ok(filtered, { requestId });
+  return ok(filtered, {
+    requestId,
+    ...(q.page !== undefined
+      ? { meta: { total: count ?? 0, page: q.page, page_size: q.limit } }
+      : {}),
+  });
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
