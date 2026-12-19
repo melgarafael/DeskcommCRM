@@ -98,8 +98,9 @@ const h = vi.hoisted(() => {
           maybeSingle: async () => resposta(),
           single: async () => resposta(),
           // `await admin.from(...).update(...).eq(...).eq(...)` — a cadeia é thenable.
+          // O update sob guarda de estado (`.select("id")`) devolve a linha que gravou.
           then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
-            Promise.resolve({ data: null, error: null }).then(res, rej),
+            Promise.resolve({ data: [{ id: PEDIDO }], error: null }).then(res, rej),
         };
         return cadeia;
       },

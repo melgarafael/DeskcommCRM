@@ -634,6 +634,11 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
 
   lte(coluna: string, valor: unknown): this { this.filtros.push(["<=", coluna, valor]); return this; }
   or(expressao: string): this { this.ous.push(ouTemporal(expressao)); return this; }
+  /** `.in(coluna, lista)` na ESCRITA — a guarda de estado da rota do art. 12.º (só pedido aberto). */
+  in(coluna: string, valores: unknown): this {
+    this.filtros.push(["= any", coluna, listaDoPostgrest(valores)]);
+    return this;
+  }
 
   /**
    * `.is()` na ESCRITA — o caminho que motivou a peça.
@@ -682,6 +687,7 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
       if (op === "is not") return `${colunaSql(c)} is not ${literalDeIs(v)}`;
       valores.push(v);
       if (op === "not = any") return `not (${colunaSql(c)} = any($${valores.length}))`;
+      if (op === "= any") return `${colunaSql(c)} = any($${valores.length})`;
       return `${colunaSql(c)} ${op} $${valores.length}`;
     });
     for (const ou of this.ous) {
