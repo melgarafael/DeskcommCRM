@@ -17834,5 +17834,17 @@
   "Comentário público do YouTube": "Commentaire public YouTube",
   "Conecte o canal para ler os comentários dos vídeos. Mensagens diretas desta rede não entram na caixa de entrada.": "Connectez la chaîne pour lire les commentaires des vidéos. Les messages directs de ce réseau n'entrent pas dans la boîte de réception.",
   "Comentário público do YouTube não volta ao automático: a IA não tem como responder por mensagem direta. A conversa continua com a equipe.": "Un commentaire public YouTube ne repasse pas en automatique : l'IA ne peut pas répondre par message direct. La conversation reste avec l'équipe.",
-  "Conversa encerrada. A IA não voltou: comentário público do YouTube não recebe mensagem direta, e a conversa continua com a equipe.": "Conversation fermée. L'IA n'est pas revenue : un commentaire public YouTube ne reçoit pas de message direct, et la conversation reste avec l'équipe."
+  "Conversa encerrada. A IA não voltou: comentário público do YouTube não recebe mensagem direta, e a conversa continua com a equipe.": "Conversation fermée. L'IA n'est pas revenue : un commentaire public YouTube ne reçoit pas de message direct, et la conversation reste avec l'équipe.",
+  "Falta o seu aceite": "Votre accord manque",
+  "O que ela pede:": "Ce qu'elle demande :",
+  "Enquanto você não aceitar, ela não responde ao cliente.": "Tant que vous n'acceptez pas, elle ne répond pas au client.",
+  "Autorizar": "Autoriser",
+  "Peça a um administrador da organização para autorizar.": "Demandez à un administrateur de l'organisation d'autoriser.",
+  "Responde ao cliente no seu lugar, com aceite próprio.": "Répond au client à votre place, avec son propre accord.",
+  "Responde ao cliente no seu lugar e passa a conversa para uma pessoa, com aceite próprio.": "Répond au client à votre place et transmet la conversation à une personne, avec son propre accord.",
+  "Passa a conversa para uma pessoa, com aceite próprio.": "Transmet la conversation à une personne, avec son propre accord.",
+  "Usa somente o contexto já selecionado desta conversa, com aceite separado e opcional.": "Utilise uniquement le contexte déjà sélectionné de cette conversation, avec un accord séparé et facultatif.",
+  "Contexto opcional desta conversa": "Contexte facultatif de cette conversation",
+  "Sem esta autorização, a coleta usa apenas as respostas atuais do cliente.": "Sans cette autorisation, la collecte utilise uniquement les réponses actuelles du client.",
+  "Autorizar contexto desta conversa": "Autoriser le contexte de cette conversation"
 }

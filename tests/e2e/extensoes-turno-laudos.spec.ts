@@ -66,8 +66,21 @@ test("TL01–TL07: aceite do turno e laudos atravessam UI, banco, handler e SDKs
   const concluidos: string[] = [];
   const erroBrowser: string[] = [];
   const rodadas: Array<{ caso: string; provedor: string; chamadas_sdk: number; chamadas_db: number; bolhas: number }> = [];
-  page.on("pageerror", () => erroBrowser.push("pageerror"));
-  page.on("console", (msg) => { if (msg.type() === "error") erroBrowser.push("console.error"); });
+  // O 404 do avatar de contato sem foto é rejeição HTTP conhecida, e o Chromium a ecoa como
+  // "Failed to load resource" no console. Mesmo filtro de `extensoes-declarativas.spec.ts`:
+  // só passa o erro de console cuja URL e status batem com uma rejeição registrada.
+  const avataresSemFoto = new Set<string>();
+  page.on("response", (r) => {
+    if (r.status() === 404 && /\/api\/v1\/contacts\/[^/]+\/avatar(?:\?|$)/.test(r.url())) avataresSemFoto.add(r.url());
+  });
+  page.on("pageerror", (e) => erroBrowser.push(`pageerror: ${e.message.slice(0, 200)} @ ${page.url()}`));
+  const errosDeConsole: Array<{ texto: string; url: string }> = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errosDeConsole.push({ texto: msg.text(), url: msg.location().url });
+  });
+  // Filtra no fim: a ordem entre o evento de resposta e o de console não é garantida.
+  const consoleInesperado = () => errosDeConsole.filter((e) =>
+    !(e.texto.includes("Failed to load resource") && e.texto.includes("404") && avataresSemFoto.has(e.url)));
   const fotografar = async (caso: typeof CASOS[number]) => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
     await page.screenshot({ path: `${EVIDENCIA}/${caso.imagem}`, fullPage: true });
@@ -289,6 +302,7 @@ test("TL01–TL07: aceite do turno e laudos atravessam UI, banco, handler e SDKs
       expect((await turnos!.atividades(reativada)).at(-1)).toMatchObject({ type: "extension_turn_returned", payload: { motivo: "revisao_alterada" } });
       concluidos.push("TL07");
     });
+    erroBrowser.push(...consoleInesperado().map(() => "console.error"));
     expect(erroBrowser).toEqual([]);
     expect(concluidos).toEqual(CASOS.map((x) => x.id));
   } finally {

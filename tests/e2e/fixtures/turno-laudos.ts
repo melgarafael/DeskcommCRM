@@ -37,6 +37,12 @@ export async function criarTurnosDoLaudo(atores: AtoresDasExtensoes, registry: I
   const falhasHttp: string[] = [];
   const alvo = new URL(wahaUrl);
   const servidor = createServer(async (req, res) => {
+    // O adaptador WAHA confere se o número existe antes de enviar.
+    if (req.method === "GET" && (req.url ?? "").startsWith("/api/contacts/check-exists")) {
+      const pedido = new URL(req.url ?? "/", "http://receptor.local");
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ numberExists: true, chatId: `${pedido.searchParams.get("phone")}@c.us` })); return;
+    }
     if (ehVistoAzul(req.url) || /\/(?:startTyping|stopTyping)(?:\?|$)/.test(req.url ?? "")) {
       res.setHeader("content-type", "application/json"); res.end("{}"); return;
     }
@@ -99,9 +105,12 @@ export async function criarTurnosDoLaudo(atores: AtoresDasExtensoes, registry: I
       const conversa = await inserir("conversations", {
         organization_id: org, contact_id: contato, channel_session_id: canal,
         status: "ai_handling", is_group: false,
+        // A conversa real nasce com o atendimento carimbado (fn_service_begin); sem isso a
+        // saída semeada antes do 1º inbound fica fora da janela do contexto do turno.
+        service_started_at: new Date(Date.now() - 60_000).toISOString(),
       });
       const agente = await inserir("ai_agents", {
-        organization_id: org, name: "Agente sintético do laudo", operation_mode: "automatic",
+        organization_id: org, name: `Agente sintético do laudo ${randomUUID().slice(0, 8)}`, // ai_agents_name_unique operation_mode: "automatic",
         system_prompt: "Use somente fatos confirmados. Não diagnostique nem prometa resultado de laudo.",
       });
       const versao = await inserir("ai_agent_versions", {

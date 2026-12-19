@@ -81,13 +81,17 @@ function contato(isBlocked: boolean) {
 }
 
 /** O mínimo que a abertura real consulta; o resto cai em `rows: []` (zero extensões ativas). */
-function poolDaConversa(opts: { isBlocked?: boolean } = {}) {
+function poolDaConversa(opts: { isBlocked?: boolean; inbound?: Record<string, unknown> } = {}) {
   const consultas: string[] = [];
   const pool = {
     query: vi.fn(async (sql: string) => {
       consultas.push(sql);
       if (/from contacts where organization_id = \$1 and id = \$2/.test(sql)) {
         return { rows: [contato(opts.isBlocked ?? false)] };
+      }
+      // A linha do job (`loadInboundForJob`): só quando o caso a pede.
+      if (opts.inbound && /select type, body, media_url, media_storage_path, media_derived_text, metadata\s+from messages/.test(sql)) {
+        return { rows: [{ media_url: null, media_storage_path: null, media_derived_text: null, metadata: {}, ...opts.inbound }] };
       }
       if (sql.includes("playbook_pointers")) {
         return { rows: [{ layer: "platform", version_id: "v1", content: "plataforma" }] };
@@ -178,6 +182,19 @@ describe("turno REAL — zero extensões de turno: o turno é o da main", () => 
       conversationId: CONVERSA,
       messageId: MENSAGEM,
     });
+  });
+});
+
+describe("turno REAL — o gancho recebe o TIPO da mensagem do job (#3063)", () => {
+  // `textoQueOFluxoLe` decide mídia pelo tipo; se a ligação passar `tipo: null`, a foto volta a
+  // ser lida pelo corpo composto (`[image]`) e vira valor de campo. Este caso vigia a ligação.
+  it.each([
+    [{ type: "image", body: null, media_url: "https://midia.local/foto.jpg" }, "image", "[image]"],
+    [{ type: "text", body: "Maria Silva" }, "text", "Maria Silva"],
+  ] as const)("mensagem %j chega ao gancho com tipo %s", async (inbound, tipo, texto) => {
+    await expect(turno(poolDaConversa({ inbound }).pool, logFalso())).rejects.toThrow(/config LLM/);
+    const [, entrada] = mocks.gancho.mock.calls[0] as [unknown, Record<string, unknown>];
+    expect(entrada).toMatchObject({ tipo, texto, messageId: MENSAGEM });
   });
 });
 
