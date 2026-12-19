@@ -81,13 +81,40 @@ async function tryNuvemshopCallback(
   return { called: false, status: "not_implemented" };
 }
 
+type PedidoParaLimpar = { id: string; payload: Record<string, unknown> | null };
+
+/**
+ * A forma da cascata do contato para um pedido: valores, status e datas ficam;
+ * o vínculo com a pessoa sai. Lança no primeiro erro.
+ */
+async function limparPedidos(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  pedidos: Iterable<PedidoParaLimpar>,
+): Promise<void> {
+  for (const { id, payload } of pedidos) {
+    const { error } = await admin
+      .from("orders")
+      .update({
+        payload: payloadSemDadoPessoal(payload ?? {}),
+        customer_external_id: null,
+        contact_id: null,
+        is_anonymized: true,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("organization_id", orgId)
+      .eq("id", id);
+    if (error) throw new Error(`orders_redact_failed: ${error.message}`);
+  }
+}
+
 /**
  * Pedidos da Nuvemshop que pertencem ao titular de um `customers/redact`: os
  * que a loja lista em `orders_to_redact` e os gravados com o id dele na loja.
  * A cascata do contato só alcança pedido com `contact_id`, e o pedido que
  * chegou antes de o contato existir fica com `contact_id` nulo (o worker de
- * pedidos não cria contato). Mesma forma da cascata: valores, status e datas
- * ficam; o vínculo com a pessoa sai.
+ * pedidos não cria contato). Sem filtro por `is_anonymized`: um pedido já
+ * anonimizado que voltou a ganhar vínculo é limpo de novo.
  */
 async function anonimizarPedidosDaLoja(
   admin: ReturnType<typeof createAdminClient>,
@@ -105,37 +132,49 @@ async function anonimizarPedidosDaLoja(
       .from("orders")
       .select("id, payload")
       .eq("organization_id", orgId)
-      .eq("external_provider", "nuvemshop")
-      .eq("is_anonymized", false);
+      .eq("external_provider", "nuvemshop");
   const consultas = [
     ...(externalCustomerId ? [daLoja().eq("customer_external_id", externalCustomerId)] : []),
     ...(listados.length > 0 ? [daLoja().in("external_id", listados)] : []),
   ];
 
-  const pedidos = new Map<string, Record<string, unknown>>();
+  const pedidos = new Map<string, PedidoParaLimpar>();
   for (const consulta of consultas) {
     const { data, error } = await consulta;
     if (error) throw new Error(`orders_lookup_failed: ${error.message}`);
-    for (const p of (data ?? []) as { id: string; payload: Record<string, unknown> | null }[]) {
-      pedidos.set(p.id, p.payload ?? {});
+    for (const p of (data ?? []) as PedidoParaLimpar[]) pedidos.set(p.id, p);
+  }
+  await limparPedidos(admin, orgId, pedidos.values());
+  return pedidos.size;
+}
+
+/**
+ * Todo pedido da organização que ainda tem vínculo com pessoa ou não foi
+ * anonimizado, em lotes. Cada lote limpo sai dos três filtros, então a
+ * próxima leitura começa do zero sem deslocamento. Lança no primeiro erro.
+ */
+async function anonimizarPedidosDaOrganizacao(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+): Promise<number> {
+  const lote = () => admin.from("orders").select("id, payload").eq("organization_id", orgId);
+  const filtros = [
+    () => lote().eq("is_anonymized", false),
+    () => lote().not("customer_external_id", "is", null),
+    () => lote().not("contact_id", "is", null),
+  ];
+  let total = 0;
+  for (const filtro of filtros) {
+    while (true) {
+      const { data, error } = await filtro().limit(TENANT_BATCH_SIZE);
+      if (error) throw new Error(`orders_lookup_failed: ${error.message}`);
+      const pedidos = (data ?? []) as PedidoParaLimpar[];
+      if (pedidos.length === 0) break;
+      await limparPedidos(admin, orgId, pedidos);
+      total += pedidos.length;
     }
   }
-
-  for (const [id, payload] of pedidos) {
-    const { error } = await admin
-      .from("orders")
-      .update({
-        payload: payloadSemDadoPessoal(payload),
-        customer_external_id: null,
-        contact_id: null,
-        is_anonymized: true,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("organization_id", orgId)
-      .eq("id", id);
-    if (error) throw new Error(`orders_redact_failed: ${error.message}`);
-  }
-  return pedidos.size;
+  return total;
 }
 
 export async function processLgpdRedact(event: EventRow): Promise<HandlerResult> {
@@ -596,11 +635,28 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
         if (rows.length < TENANT_BATCH_SIZE) break;
       }
 
+      // Os pedidos da loja saem antes da virada para 'redacted': pedido sem
+      // `contact_id` não passa pela cascata do contato.
+      let pedidosLimpos = 0;
+      let pedidosFalharam = false;
+      try {
+        pedidosLimpos = await anonimizarPedidosDaOrganizacao(admin, orgId);
+      } catch (err) {
+        pedidosFalharam = true;
+        logger.warn("[lgpd-redact-worker] tenant orders redact failed", {
+          request_id: shortId(requestId),
+          organization_id: orgId,
+          error_hash: sha256(err instanceof Error ? err.message : String(err)),
+        });
+      }
+
       // Tenant fully processed → flip organizations.status='redacted'.
-      const { error: orgUpdateErr } = await admin
-        .from("organizations")
-        .update({ status: "redacted", redacted_at: new Date().toISOString() })
-        .eq("id", orgId);
+      const { error: orgUpdateErr } = pedidosFalharam
+        ? { error: null }
+        : await admin
+            .from("organizations")
+            .update({ status: "redacted", redacted_at: new Date().toISOString() })
+            .eq("id", orgId);
 
       if (orgUpdateErr) {
         logger.warn("[lgpd-redact-worker] organizations status update failed", {
@@ -612,7 +668,8 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
       const callback = await tryNuvemshopCallback(orgId, req.request_payload ?? {});
 
       const failedCount = progress.failed_contacts.length;
-      const finalStatus = failedCount > 0 ? "pending_review" : "completed";
+      const parcial = failedCount > 0 || pedidosFalharam;
+      const finalStatus = parcial ? "pending_review" : "completed";
 
       await admin
         .from("lgpd_requests")
@@ -624,11 +681,13 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
             processed: progress.processed,
             failed_contacts_count: failedCount,
             aggregate_counts: aggregate,
+            orders_unlinked: pedidosLimpos,
+            ...(pedidosFalharam ? { orders_failed: true } : {}),
             callback_status: callback.status,
-            organization_status: "redacted",
+            organization_status: pedidosFalharam ? null : "redacted",
           },
           cascaded_to: aggregate,
-          error_message: failedCount > 0 ? "partial_failure" : null,
+          error_message: parcial ? "partial_failure" : null,
         })
         .eq("organization_id", orgId)
         .eq("id", requestId);
@@ -657,9 +716,10 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           processed: progress.processed,
           failed_count: failedCount,
           aggregate_counts: aggregate,
+          orders_unlinked: pedidosLimpos,
           callback_status: callback.status,
           attempts: nextAttempts,
-          partial_failure: failedCount > 0,
+          partial_failure: parcial,
         },
         bypassedRls: true,
       });
@@ -673,8 +733,8 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
 
       return {
         consumer_key: "lgpd-redact-worker.v1",
-        status: failedCount > 0 ? "error" : "ok",
-        detail: failedCount > 0 ? "partial_failure" : "tenant_completed",
+        status: parcial ? "error" : "ok",
+        detail: parcial ? "partial_failure" : "tenant_completed",
       };
     }
 

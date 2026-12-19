@@ -251,6 +251,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
   private filtros: Array<[string, string, unknown]> = [];
   private ordem: { coluna: string; asc: boolean } | null = null;
   private teto: number | null = null;
+  private salto: number | null = null;
   /** Uma cláusula por `.or()` — o PostgREST conjunta chamadas seguidas com AND. */
   private ous: Array<ReturnType<typeof ouTemporal>> = [];
   private fkReversa: ReadonlyMap<string, string> = new Map();
@@ -352,6 +353,20 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
   }
 
   /**
+   * `range(de, ate)` — inclusivo nas duas pontas, como o PostgREST. Nasceu pelo
+   * ramo `tenant` do worker de redact, que pagina os contatos assim. Os números
+   * entram no SQL como texto, então só inteiro não negativo passa.
+   */
+  range(de: number, ate: number): this {
+    if (!Number.isInteger(de) || !Number.isInteger(ate) || de < 0 || ate < de) {
+      return naoImplementado(`range(${de}, ${ate})`);
+    }
+    this.salto = de;
+    this.teto = ate - de + 1;
+    return this;
+  }
+
+  /**
    * `in` — QUINTA vez que o `naoImplementado` se paga, e desta vez o estouro
    * veio de um PR de contribuidor: a cascata de LGPD passou a cancelar a régua
    * do contato anonimizado com `.in("status", STATUS_DA_REGUA_VIVA)`
@@ -400,6 +415,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     if (onde.length > 0) texto += ` where ${onde.join(" and ")}`;
     if (this.ordem && !contagem) texto += ` order by "${this.ordem.coluna}" ${this.ordem.asc ? "asc" : "desc"}`;
     if (this.teto !== null && !contagem) texto += ` limit ${this.teto}`;
+    if (this.salto !== null && !contagem) texto += ` offset ${this.salto}`;
     return { texto, valores };
   }
 
@@ -483,13 +499,28 @@ async function valoresDeEscrita(pool: pg.Pool, tabela: string, linha: Record<str
   });
 }
 
+/**
+ * `upsert(linha, { onConflict })` como o PostgREST faz com `merge-duplicates`:
+ * na colisão, atualiza SÓ as colunas que vieram na linha; as demais ficam.
+ * Nasceu pelo worker de pedidos da Nuvemshop. Sem `onConflict` o PostgREST usa
+ * a chave primária; isso, e `ignoreDuplicates`, ainda não estão aqui.
+ */
+function noConflito(conflito: readonly string[], chaves: readonly string[]): string {
+  const valida = (c: string) => (/^[a-z_][a-z0-9_]*$/.test(c) ? `"${c}"` : naoImplementado(`onConflict '${c}'`));
+  const alvo = conflito.map(valida).join(", ");
+  const resto = chaves.filter((k) => !conflito.includes(k)).map((k) => `${valida(k)} = excluded.${valida(k)}`);
+  return resto.length > 0 ? ` on conflict (${alvo}) do update set ${resto.join(", ")}` : ` on conflict (${alvo}) do nothing`;
+}
+
 class InsercaoPg<T> implements PromiseLike<RespostaFalsa<null>> {
   private colunasDeVolta: string | null = null;
 
+  /** `conflito` só no upsert: as colunas do `onConflict`. */
   constructor(
     private readonly pool: pg.Pool,
     private readonly tabela: string,
     private readonly linha: Record<string, unknown>,
+    private readonly conflito: readonly string[] | null = null,
   ) {}
 
   select(colunas = "*"): this {
@@ -503,6 +534,7 @@ class InsercaoPg<T> implements PromiseLike<RespostaFalsa<null>> {
     const marcas = chaves.map((_, i) => `$${i + 1}`).join(", ");
     const texto =
       `insert into public."${this.tabela}" (${chaves.map((k) => `"${k}"`).join(", ")}) values (${marcas})` +
+      (this.conflito ? noConflito(this.conflito, chaves) : "") +
       (this.colunasDeVolta ? ` returning ${colunasSql(this.colunasDeVolta)}` : "");
     return { texto, valores };
   }
@@ -741,7 +773,10 @@ export function pgComoSupabase(pool: pg.Pool): SupabaseClient {
         update: (patch: Record<string, unknown>, opcoes?: { count?: "exact" }) =>
           new AtualizacaoPg(pool, tabela, patch, opcoes),
         delete: () => naoImplementado("delete"),
-        upsert: () => naoImplementado("upsert"),
+        upsert: (linha: Record<string, unknown>, opcoes?: { onConflict?: string; ignoreDuplicates?: boolean }) =>
+          !opcoes?.onConflict || opcoes.ignoreDuplicates
+            ? naoImplementado(`upsert(${JSON.stringify(opcoes ?? {})})`)
+            : new InsercaoPg(pool, tabela, linha, opcoes.onConflict.split(",").map((c) => c.trim())),
       };
     },
     rpc: (nome: string, args: Record<string, unknown> = {}) => chamarRpc(pool, nome, args),

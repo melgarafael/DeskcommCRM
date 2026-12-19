@@ -525,3 +525,38 @@ describe("o que NÃO está implementado estoura", () => {
     expect(() => db.from("crm_pipelines").select("id").neq("id", "x")).toThrow(/não está implementado/);
   });
 });
+
+describe("upsert e range — nasceram pelo redact de LGPD da Nuvemshop", () => {
+  it("`upsert` insere e, na colisão do `onConflict`, atualiza só as colunas enviadas", async () => {
+    const chave = { organization_id: ORG, external_provider: "nuvemshop", external_id: "adaptador-1" };
+    const primeiro = await db
+      .from("orders")
+      .upsert({ ...chave, status: "paid", ordered_at: "2026-12-01T00:00:00Z", total_cents: 100, currency: "USD", payload: {} }, {
+        onConflict: "organization_id,external_provider,external_id",
+      });
+    expect(primeiro.error).toBeNull();
+    const segundo = await db
+      .from("orders")
+      .upsert({ ...chave, status: "paid", ordered_at: "2026-12-01T00:00:00Z", total_cents: 250, payload: {} }, {
+        onConflict: "organization_id,external_provider,external_id",
+      });
+    expect(segundo.error).toBeNull();
+
+    const { rows } = await pool.query(
+      "select total_cents::int as total_cents, currency from orders where organization_id = $1 and external_id = 'adaptador-1'",
+      [ORG],
+    );
+    expect(rows).toEqual([{ total_cents: 250, currency: "USD" }]);
+  });
+
+  it("`range(de, ate)` é inclusivo nas duas pontas, como o PostgREST", async () => {
+    const { data } = await db
+      .from("crm_pipelines")
+      .select("name")
+      .eq("organization_id", ORG)
+      .in("name", ["Alfa", "Bravo", "Zulu"])
+      .order("name", { ascending: true })
+      .range(1, 2);
+    expect((data as Array<{ name: string }>).map((x) => x.name)).toEqual(["Bravo", "Zulu"]);
+  });
+});
