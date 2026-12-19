@@ -16046,5 +16046,14 @@
   "Usa somente o contexto já selecionado desta conversa, com aceite separado e opcional.": "Uses only the context already selected from this conversation, with a separate, optional approval.",
   "Contexto opcional desta conversa": "Optional context from this conversation",
   "Sem esta autorização, a coleta usa apenas as respostas atuais do cliente.": "Without this authorization, the collection uses only the customer's current replies.",
-  "Autorizar contexto desta conversa": "Authorize context from this conversation"
+  "Autorizar contexto desta conversa": "Authorize context from this conversation",
+  "Não foi possível buscar pacientes.": "Could not search patients.",
+  "Pacientes do Feegow": "Feegow patients",
+  "Busque pelo CPF, telefone com DDD ou dia do aniversário.": "Search by CPF, phone with area code or birthday.",
+  "Telefone com DDD": "Phone with area code",
+  "Data do aniversário": "Birthday date",
+  "Buscar pacientes": "Search patients",
+  "Salve a conexão na aba Configuração para buscar pacientes.": "Save the connection in the Configuration tab to search patients.",
+  "Nenhum paciente encontrado.": "No patients found.",
+  "ID no Feegow": "Feegow ID"
 }
