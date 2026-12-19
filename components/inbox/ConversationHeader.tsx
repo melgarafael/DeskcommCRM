@@ -59,6 +59,7 @@ import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { useEnderecoDaResposta } from "@/hooks/inbox/useEnderecoDaResposta";
 import { rotuloDoCanalDaConversa } from "@/lib/channels/estado";
+import { conversaSemMensagemDireta } from "@/lib/inbox/travas-do-composer";
 
 interface Props {
   conversation: ConversationWithContact;
@@ -389,7 +390,9 @@ export function ConversationHeader({
    * ninguém pediu para reabrir. Oferecer uma ação que não deveria acontecer é
    * pior que não oferecer nenhuma.
    */
-  const podeDevolver = travaVigente;
+  // Conversa sem mensagem direta (comentário do YouTube) não volta ao
+  // automático: a IA não tem por onde responder ali.
+  const podeDevolver = travaVigente && !conversaSemMensagemDireta(conversation);
   /**
    * PAUSAR só aparece quando pausar é um gesto DIFERENTE de assumir.
    *
@@ -465,6 +468,11 @@ export function ConversationHeader({
           <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-[10px]">
             {t(STATUS_LABEL[status] ?? status)}
           </Badge>
+          {conversation.metadata?.origem_da_conversa === "comentario_do_youtube" && (
+            <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-[10px]">
+              {t("Comentário público do YouTube")}
+            </Badge>
+          )}
           {/* Ao lado do estado, não escondido num painel: a pergunta "dá para
               escrever agora?" se faz ANTES de digitar, não depois de receber um
               `failed` com um código de cinco dígitos. */}

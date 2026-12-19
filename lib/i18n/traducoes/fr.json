@@ -17818,5 +17818,21 @@
   "Você não tem permissão para agendar a atualização.": "Vous n'avez pas l'autorisation de planifier la mise à jour.",
   "Você não tem permissão para cancelar o agendamento da atualização.": "Vous n'avez pas l'autorisation d'annuler la planification de la mise à jour.",
   "Versão {versao} agendada para {quando}.": "Version {versao} planifiée pour le {quando}.",
-  "Ela não começa mais sozinha: escolha um novo horário ou cancele o agendamento.": "Elle ne démarrera plus d'elle-même : choisissez un nouvel horaire ou annulez la planification."
+  "Ela não começa mais sozinha: escolha um novo horário ou cancele o agendamento.": "Elle ne démarrera plus d'elle-même : choisissez un nouvel horaire ou annulez la planification.",
+  "Conectar canal para comentários": "Connecter la chaîne pour les commentaires",
+  "Remover canal": "Retirer la chaîne",
+  "Canal conectado. Leia os comentários de um vídeo abaixo: cada comentário vira uma conversa na Inbox com a IA desligada, e responder em público fica com gerente ou administrador.": "Chaîne connectée. Lisez les commentaires d'une vidéo ci-dessous : chaque commentaire devient une conversation dans la boîte de réception avec l'IA désactivée, et la réponse publique est réservée aux managers et aux administrateurs.",
+  "Cole o link ou o id do vídeo": "Collez le lien ou l'identifiant de la vidéo",
+  "Link ou id do vídeo do YouTube": "Lien ou identifiant de la vidéo YouTube",
+  "Ler comentários do vídeo": "Lire les commentaires de la vidéo",
+  "Lendo…": "Lecture…",
+  "Comentários lidos": "Commentaires lus",
+  "Novas conversas na Inbox": "Nouvelles conversations dans la boîte de réception",
+  "Já existentes": "Déjà existantes",
+  "Cada comentário vira uma conversa na Inbox com a IA desligada. Responder em público fica com gerente ou administrador.": "Chaque commentaire devient une conversation dans la boîte de réception avec l'IA désactivée. La réponse publique est réservée aux managers et aux administrateurs.",
+  "Comentário público do YouTube não recebe mensagem direta. A resposta pública fica com gerente ou administrador.": "Un commentaire public YouTube ne reçoit pas de message direct. La réponse publique est réservée aux managers et aux administrateurs.",
+  "Comentário público do YouTube": "Commentaire public YouTube",
+  "Conecte o canal para ler os comentários dos vídeos. Mensagens diretas desta rede não entram na caixa de entrada.": "Connectez la chaîne pour lire les commentaires des vidéos. Les messages directs de ce réseau n'entrent pas dans la boîte de réception.",
+  "Comentário público do YouTube não volta ao automático: a IA não tem como responder por mensagem direta. A conversa continua com a equipe.": "Un commentaire public YouTube ne repasse pas en automatique : l'IA ne peut pas répondre par message direct. La conversation reste avec l'équipe.",
+  "Conversa encerrada. A IA não voltou: comentário público do YouTube não recebe mensagem direta, e a conversa continua com a equipe.": "Conversation fermée. L'IA n'est pas revenue : un commentaire public YouTube ne reçoit pas de message direct, et la conversation reste avec l'équipe."
 }

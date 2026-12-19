@@ -47,6 +47,12 @@ type Account = {
   username: string;
   active: boolean;
   inbox_supported: boolean;
+  /**
+   * A rede tem leitura de COMENTÁRIO (YouTube)? É o que oferece "Conectar canal
+   * para comentários" no lugar de "Receber no atendimento" — o canal nasce para
+   * ler conversa pública e não recebe mensagem direta (#5756).
+   */
+  comentarios_supported?: boolean;
   channel: {
     id: string;
     status: string;
@@ -58,6 +64,8 @@ type Account = {
     status_efetivo?: string;
     webhook?: Webhook | null;
     display_name: string | null;
+    /** Canal de comentário: só leitura, sem webhook e sem caixa de entrada. */
+    canal_de_comentarios?: boolean;
     metadata?: Record<string, unknown> | null;
   } | null;
 };
@@ -67,7 +75,12 @@ type Account = {
  * operador clicar em "Ressincronizar webhook" (#6317).
  */
 function conexaoSemEventosDeComentario(account: Account): boolean {
-  return account.channel != null && !assinaturaTemOsEventos(account.channel.metadata);
+  // Canal de comentário (YouTube) não assina webhook: lê o vídeo sob demanda.
+  return (
+    account.channel != null &&
+    account.channel.canal_de_comentarios !== true &&
+    !assinaturaTemOsEventos(account.channel.metadata)
+  );
 }
 /**
  * O nome que alguém DIGITOU em Renomear, ou nada. A conexão nasce com
@@ -148,6 +161,7 @@ export function RedesSociaisClient() {
   );
   const [excluding, setExcluding] = useState<Orphaned | null>(null);
   const [confirmandoDesvincular, setConfirmandoDesvincular] = useState(false);
+  const [videosDoCanal, setVideosDoCanal] = useState<Record<string, string>>({});
   /** Conta esperando a confirmação de pausa (#6217). Retomar não passa por aqui. */
   const [pausaParaConfirmar, setPausaParaConfirmar] = useState<Account | null>(null);
   const load = () => query.refetch();
@@ -233,6 +247,15 @@ export function RedesSociaisClient() {
               : "O webhook já apontava para este endereço.",
           ),
         );
+        await load();
+      } else if (body.action === "comments") {
+        const total = Number(result.data.total ?? 0);
+        const novas = Number(result.data.novas ?? 0);
+        const duplicadas = Number(result.data.duplicadas ?? 0);
+        toast.success(
+          `${t("Comentários lidos")}: ${total}. ${t("Novas conversas na Inbox")}: ${novas}. ${t("Já existentes")}: ${duplicadas}.`,
+        );
+        setVideosDoCanal((current) => ({ ...current, [id]: "" }));
         await load();
       } else if (body.action === "disconnect") {
         toast.success(
@@ -437,7 +460,7 @@ export function RedesSociaisClient() {
                   >
                     {t("Verificar conexão")}
                   </Button>
-                  {account.channel && (
+                  {account.channel && !account.channel.canal_de_comentarios && (
                     <Button
                       variant="outline"
                       disabled={!!busy}
@@ -463,12 +486,25 @@ export function RedesSociaisClient() {
                         {t("Receber no atendimento")}
                       </Button>
                     )}
-                  {account.channel && (
+                  {/* Rede que só lê comentário (YouTube): mesma ação de conexão,
+                      rótulo que não promete caixa de entrada (#5756). */}
+                  {account.comentarios_supported && !account.inbox_supported &&
+                    (!account.channel || account.channel.status !== "WORKING") && (
+                      <Button
+                        disabled={!!busy || !account.active}
+                        onClick={() =>
+                          void perform(account.id, { action: "inbox", account_id: account.id })
+                        }
+                      >
+                        {t("Conectar canal para comentários")}
+                      </Button>
+                    )}
+                  {account.channel && !account.channel.canal_de_comentarios && (
                     <Button asChild variant="outline">
                       <Link href="/app/inbox">{t("Abrir atendimento")}</Link>
                     </Button>
                   )}
-                  {account.channel && (
+                  {account.channel && !account.channel.canal_de_comentarios && (
                     <Button
                       variant={
                         account.channel.webhook?.status === "webhook_desalinhado"
@@ -494,7 +530,9 @@ export function RedesSociaisClient() {
                       disabled={!!busy}
                       onClick={() => setRemoving({ account, removeAccount: false })}
                     >
-                      {t("Remover do atendimento")}
+                      {account.channel.canal_de_comentarios
+                        ? t("Remover canal")
+                        : t("Remover do atendimento")}
                     </Button>
                   )}
                   <Button
@@ -511,40 +549,88 @@ export function RedesSociaisClient() {
                   </p>
                 )}
                 {account.channel ? (
-                  <>
-                    {account.channel.webhook && account.channel.webhook.status !== "alinhado" ? (
-                      <AvisoDoWebhook webhook={account.channel.webhook} />
-                    ) : (
+                  account.channel.canal_de_comentarios ? (
+                    <>
                       <p className="text-sm">
-                        {account.channel.status === "WORKING"
-                          ? t(
-                              "Recebimento configurado. Novas mensagens entram na caixa de entrada.",
-                            )
-                          : t(
-                              "O recebimento precisa de atenção. Confira a conexão antes de atender.",
-                            )}
+                        {t(
+                          "Canal conectado. Leia os comentários de um vídeo abaixo: cada comentário vira uma conversa na Inbox com a IA desligada, e responder em público fica com gerente ou administrador.",
+                        )}
                       </p>
-                    )}
-                    {conexaoSemEventosDeComentario(account) && (
-                      <p
-                        role="note"
-                        className="rounded-md border border-destructive p-3 text-sm text-destructive"
-                      >
-                        {t("Ressincronize o webhook para receber comentários.")}
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <Input
+                          value={videosDoCanal[account.channel?.id ?? ""] ?? ""}
+                          onChange={(e) =>
+                            setVideosDoCanal((current) => ({
+                              ...current,
+                              [account.channel?.id ?? ""]: e.target.value,
+                            }))
+                          }
+                          placeholder={t("Cole o link ou o id do vídeo")}
+                          aria-label={t("Link ou id do vídeo do YouTube")}
+                        />
+                        <Button
+                          variant="outline"
+                          disabled={
+                            !!busy ||
+                            !(videosDoCanal[account.channel?.id ?? ""] ?? "").trim().length
+                          }
+                          onClick={() =>
+                            void perform(account.id, {
+                              action: "comments",
+                              account_id: account.id,
+                              video_id: (videosDoCanal[account.channel?.id ?? ""] ?? "").trim(),
+                            })
+                          }
+                        >
+                          {busy === account.id ? t("Lendo…") : t("Ler comentários do vídeo")}
+                        </Button>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {t(
+                          "Cada comentário vira uma conversa na Inbox com a IA desligada. Responder em público fica com gerente ou administrador.",
+                        )}
                       </p>
-                    )}
-                    <ChannelAiAccess channelId={account.channel.id} phoneTesting={false} socialTesting={account.inbox_supported} />
-                    {account.inbox_supported && <FunilDeEntradaDoNumero channelId={account.channel.id} />}
-                  </>
+                    </>
+                  ) : (
+                    <>
+                      {account.channel.webhook && account.channel.webhook.status !== "alinhado" ? (
+                        <AvisoDoWebhook webhook={account.channel.webhook} />
+                      ) : (
+                        <p className="text-sm">
+                          {account.channel.status === "WORKING"
+                            ? t(
+                                "Recebimento configurado. Novas mensagens entram na caixa de entrada.",
+                              )
+                            : t(
+                                "O recebimento precisa de atenção. Confira a conexão antes de atender.",
+                              )}
+                        </p>
+                      )}
+                      {conexaoSemEventosDeComentario(account) && (
+                        <p
+                          role="note"
+                          className="rounded-md border border-destructive p-3 text-sm text-destructive"
+                        >
+                          {t("Ressincronize o webhook para receber comentários.")}
+                        </p>
+                      )}
+                      <ChannelAiAccess channelId={account.channel.id} phoneTesting={false} socialTesting={account.inbox_supported} />
+                      {account.inbox_supported && <FunilDeEntradaDoNumero channelId={account.channel.id} />}
+                    </>
+                  )
                 ) : (
                   <p className="text-xs text-muted-foreground">
                     {account.inbox_supported
                       ? t(
                           "Ative para receber novas conversas. A IA começa pausada para evitar respostas duplicadas com outras automações.",
                         )
-                      : t(
-                          "Conta disponível no provedor. O atendimento por mensagens desta rede ainda não está integrado ao CRM.",
-                        )}
+                      : account.comentarios_supported
+                        ? t(
+                            "Conecte o canal para ler os comentários dos vídeos. Mensagens diretas desta rede não entram na caixa de entrada.",
+                          )
+                        : t(
+                            "Conta disponível no provedor. O atendimento por mensagens desta rede ainda não está integrado ao CRM.",
+                          )}
                   </p>
                 )}
               </Card>
