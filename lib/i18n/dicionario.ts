@@ -25500,6 +25500,7 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível buscar pacientes.": { es: "No se pudo buscar a los pacientes." },
   "ID no Feegow": { es: "ID en Feegow" },
   "Novas consultas são feitas no Feegow.": { es: "Las nuevas citas se programan en Feegow." },
+  "Os horários desta clínica ficam no Feegow.": { es: "Los horarios de esta clínica se consultan en Feegow." },
   "Abrir agenda Feegow": { es: "Abrir la agenda de Feegow" },
   "Consulte a equipe responsável pela agenda da clínica.": { es: "Consulta con el equipo responsable de la agenda de la clínica." },
   "Consultar locais de atendimento": { es: "Consultar consultorios" },
