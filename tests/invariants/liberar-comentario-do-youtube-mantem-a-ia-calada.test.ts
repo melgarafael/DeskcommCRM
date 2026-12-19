@@ -4,11 +4,13 @@
  *
  * `fn_conversation_assign` (o "Liberar") limpa `bot_silenced_until` na própria
  * RPC quando a conversa nunca foi escalada. Num comentário público do YouTube a
- * IA não tem por onde responder, e a rota recoloca o silêncio. O defeito que
- * este arquivo mata: recolocar com o client do REQUEST. Com
- * `visibility_mode = 'own'`, a conversa liberada deixa de ser visível para o
- * agente que a liberou, a RLS recusa o patch, e a rota devolvia 500 com a
- * liberação já gravada e a IA religada — falha aberta.
+ * IA não tem por onde responder, e desde a migration 9770 quem mantém o silêncio
+ * é o gatilho `trg_silencio_da_conversa_sem_mensagem_direta`, na mesma escrita.
+ * O defeito que este arquivo nasceu para matar: a rota recolocava o silêncio com
+ * o client do REQUEST e, com `visibility_mode = 'own'`, a conversa liberada
+ * deixa de ser visível para o agente que a liberou, a RLS recusava o patch, e a
+ * rota devolvia 500 com a liberação já gravada e a IA religada — falha aberta.
+ * A rota não recoloca mais nada; o caso fica como prova de ponta a ponta.
  *
  * Por que é prova de BANCO: a premissa é RLS real. O client do request aqui é
  * um pool conectado como `authenticated`, com o JWT do agente; o admin é o pool
