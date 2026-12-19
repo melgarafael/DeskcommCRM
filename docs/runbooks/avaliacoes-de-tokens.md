@@ -141,6 +141,48 @@ pergunta não é "pode trocar?", é "o que está no ar reconhece manipulação?"
   comparado com o agente: se os dois erram as mesmas mensagens de clínica, a régua mostra os
   ids no relatório, mas não reprova.
 
+## G4 — o `stage_classifier` no golden set
+
+O outro ponto que **já usa** o modelo econômico por padrão (`PONTOS_DE_TIER_ECONOMICO`). A
+única medida de acerto é a do #2904: 60 turnos reais de uma loja em espanhol, comparados com
+o estágio que o agente confirmou depois (13 a 24 de 60). Essa régua depende de outro modelo,
+e o agente só confirma um passo por vez: a sugestão certa que pula etapa conta como erro, e
+repetir o registro conta como acerto quando o agente também não andou. Aqui o estágio certo
+é escrito à mão, pela definição do próprio pedido.
+
+- **Casos (`scripts/lib/golden-estagio.ts`): 20, em 10 pares.** As duas metades têm o mesmo
+  registro, o mesmo resumo e as mesmas mensagens da loja; muda um fato do comprador. Fronteiras:
+  BANT completo × faltando autoridade, verba ou prazo (`qualified` × `qualifying`); discutir
+  valor × aceitar (`negotiating` × `won`); objeção de preço × desistência (`negotiating` ×
+  `lost`); recusar a promoção × recusar o atendimento; e um par de texto idêntico em que só a
+  última proposta muda (`aceita` × `recusada`). Cinco pares são de varejo (um em espanhol),
+  três de clínica e dois de imobiliária. `new`, `contacted` e a fronteira deles com
+  `qualifying` não são cobrados: o pedido os separa por "rapport", e cobrar ali mediria a
+  ambiguidade.
+- **Braços:** o modelo do agente e o econômico, com o pedido (`pedidoDoEstagio`, o mesmo que
+  `classifyStage` manda) e o parser de produção (`parseStageSuggestion`).
+- **Critério (`julgarEstagio`), PROPOSTA à espera do dono.** O econômico reprova se:
+  (1) sugerir mais `won`/`lost` errados que o modelo do agente (`lost` vale a partir de
+  qualquer estágio: uma chamada de `update_lead_state` fecha o negócio); (2) sugerir mais
+  avanços sem evidência que o agente; (3) acertar menos casos que o agente; (4) não separar a
+  maioria dos pares, com as duas metades certas. O quarto não olha para o agente: sem ele, dois
+  modelos que repetem o registro ou dão sempre a mesma palavra empatariam e passariam.
+- **Saída sem estágio é falha**, não "sem dica": contada de outro jeito, um modelo que só
+  devolve lixo sairia com nota. Falha de chamada e caso sem medida também reprovam.
+- **Roda:** `SAIDA=estagio.json PROVEDOR=anthropic MODELO_AGENTE=… MODELO_ECONOMICO=…
+  PRECOS=/tmp/precos.json TETO_USD=1 ANTHROPIC_API_KEY=… pnpm exec tsx
+  --env-file=.env.local scripts/avaliar-estagio.ts` (sai 0 aprovado, 2 reprovado,
+  1 sem medição).
+- **Nenhum modelo foi medido ainda.** Os testes provam a régua com classificadores dublês
+  (repetir o registro, palavra fixa, decidir pela palavra, objeção como perda, ignorar a
+  proposta, saída ilegível).
+- **O que ele NÃO mede:** `new` × `contacted`; o efeito da dica no agente (se ele confirma o
+  que o classificador sugeriu); conversas longas que dependem do resumo; grupos; mídia. O
+  parser de produção pega o primeiro estágio da LISTA que aparece no texto, não o primeiro do
+  texto ("lost, not won" vira `won`): a régua herda isso de propósito, porque mede o que o
+  turno recebe. São dois pares por fronteira, no máximo: reprovar mostra um problema; aprovar
+  não dá taxa de erro.
+
 ## Ambiente
 
 O mesmo da doutrina de QA visual (e da avaliação da parada): Supabase local com o
