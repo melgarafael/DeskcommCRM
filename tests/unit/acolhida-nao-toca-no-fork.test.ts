@@ -3,10 +3,13 @@
  *
  * ## O que está sendo vigiado, e por que este arquivo existe
  *
- * `.github/workflows/acolhida.yml` roda em `pull_request_target`. Esse gatilho é a
- * única maneira de comentar num PR de fork — o `GITHUB_TOKEN` de `pull_request` em
- * fork é read-only — e ele vem com o preço: o job roda no contexto da BASE, com os
- * SEGREDOS do repositório e com permissão de escrita, disparado por quem é de fora.
+ * `.github/workflows/acolhida.yml` roda num evento privilegiado. Ele nasceu em
+ * `pull_request_target` — a única maneira de comentar num PR de fork, já que o
+ * `GITHUB_TOKEN` de `pull_request` em fork é read-only — e migrou para
+ * `workflow_run` quando o GitHub passou a bloquear `pull_request_target` em
+ * repositório público por policy padrão (#5946). Os dois rodam no contexto da
+ * BASE: arquivo da `main`, os SEGREDOS do repositório e permissão de escrita,
+ * num evento cujo conteúdo é escolhido por quem é de fora.
  *
  * Todo o desenho daquele arquivo é uma única aposta: o job não encosta em NADA que
  * venha do PR. As quatro propriedades abaixo são essa aposta escrita como gate.
@@ -25,8 +28,10 @@
  *      existir: `${{ github.event.pull_request.title }}` num `run:` é execução de
  *      comando, não leitura de string. A asserção é sobre a linha CRUA, comentário
  *      de shell incluído — o Actions interpola lá também.
- *   4. O gatilho é só `opened`. `synchronize`/`reopened` fariam a acolhida chegar a
- *      cada push, e ampliariam a janela em que um workflow privilegiado dispara.
+ *   4. O gatilho é um só: `workflow_run` do `ci` concluído. Trocar de evento não
+ *      pode reabrir por outro lado a janela que o `opened` fechava — nada de
+ *      `synchronize`/`reopened`, e a repetição (o `ci` conclui mais de uma vez por
+ *      PR) fica contida pela âncora da triagem, não por um gatilho mais estreito.
  *
  * ## O instrumento, e por que ele começa por um controle positivo
  *
@@ -201,15 +206,41 @@ describe("acolhida: um workflow privilegiado que não toca no código do fork", 
     ).toEqual([]);
   });
 
-  it("dispara só em `opened`, e só em `pull_request_target`", () => {
-    expect(mapeamento("on", 0)).toEqual(["pull_request_target:", "types: [opened]"]);
+  it("dispara só em `workflow_run` do `ci` concluído — o evento que a policy padrão permite", () => {
+    expect(mapeamento("on", 0)).toEqual([
+      "workflow_run:",
+      "workflows: [ci]",
+      "types: [completed]",
+    ]);
+
+    // `pull_request_target` está BLOQUEADO pela policy padrão do GitHub em
+    // repositório público (#5946): o run termina em `startup_failure`, sem job
+    // nenhum, e a acolhida morre em silêncio. Voltar a ele sem uma Actions event
+    // policy — que é decisão de administrador, não deste arquivo — é reabrir o
+    // defeito.
+    expect(EFETIVAS.join("\n")).not.toContain("pull_request_target:");
   });
 
-  it("só acolhe PR de fork, e não fala pelos forks deste repositório", () => {
-    const condicao = EFETIVAS.filter((l) => /^ {4}if:/.test(l)).join("");
+  it("só acolhe PR de fork vindo de `pull_request`, e não fala pelos forks deste repositório", () => {
+    // O `if:` pode ser escalar dobrado (`>-`) com a expressão nas linhas
+    // seguintes. Recolher a continuação é o que impede a asserção de olhar só a
+    // primeira linha e passar por vacuidade — os gates deste repo seguem esse
+    // mesmo cuidado em `gatilho-dos-jobs-de-entrega.test.ts`.
+    const i = EFETIVAS.findIndex((l) => /^ {4}if:/.test(l));
+    expect(i, "o job tem `if:` na altura do job (4 espaços)").toBeGreaterThanOrEqual(0);
+
+    const partes = [EFETIVAS[i]!.replace(/^ {4}if:/, "")];
+    for (let j = i + 1; j < EFETIVAS.length && /^ {6,}\S/.test(EFETIVAS[j]!); j++) {
+      partes.push(EFETIVAS[j]!);
+    }
+    const condicao = partes.join(" ").replace(/\s+/g, " ");
+
     expect(condicao).toContain(
-      "github.event.pull_request.head.repo.full_name != github.repository",
+      "github.event.workflow_run.head_repository.full_name != github.repository",
     );
+    // Sem esta, todo `ci` de `push` na `main` acorda o job — e ele comentaria num
+    // PR que não é deste run —, e PR interno receberia boas-vindas de robô.
+    expect(condicao).toContain("github.event.workflow_run.event == 'pull_request'");
     // Este arquivo vai para a `main` de um produto self-host: sem a guarda de dono,
     // o fork de cada pessoa herda um bot que fala pela gente no repositório dela.
     expect(condicao).toContain("github.repository_owner == 'melgarafael'");

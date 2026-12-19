@@ -42,12 +42,34 @@
 # "parece ótimo!" postado antes de medir é a semente do carimbo, e carimbo é
 # pior que silêncio — porque lava. Toda frase daqui é sobre o PROCESSO.
 #
+# ## Por que o gatilho é `workflow_run` e não `pull_request_target` (#5946)
+#
+# Este workflow nasceu em `pull_request_target`, que é o gatilho desenhado para
+# exatamente este caso: comentar num PR de fork, onde o `GITHUB_TOKEN` de
+# `pull_request` é somente-leitura. Ele parou de funcionar em 2026-12-02, quando
+# o GitHub passou a aplicar a policy padrão de eventos: em repositório público,
+# `pull_request_target` é BLOQUEADO a menos que um administrador crie uma Actions
+# event policy que o permita. Daí em diante todo run deste arquivo terminou em
+# `startup_failure` — nenhum job nasce, e a anotação do run diz, com estas
+# palavras:
+#
+#   GitHub restricts `pull_request_target` on public repositories by default.
+#   To allow the event trigger, configure an Actions policy.
+#
+# `workflow_run` é o gatilho privilegiado que a policy padrão NÃO bloqueia: ele
+# também roda no contexto da BASE — arquivo da `main`, token com escrita, e quem
+# é de fora escolhe apenas o commit que o dispara — e por isso continua servindo
+# aqui. O preço está medido e declarado abaixo, em "O que este evento não
+# entrega"; o que ele NÃO muda é a aposta de segurança, que é a mesma.
+#
 # ## A parte perigosa, e ela decide o desenho inteiro
 #
-# `pull_request_target` roda no contexto da BASE: com os segredos do repositório
-# e com permissão de escrita, num evento disparado por quem é de fora. É um
-# vetor de escalada conhecido, e a única defesa que não depende de vigilância é
-# o job não encostar em nada que venha do PR:
+# `workflow_run` roda no contexto da BASE: com os segredos do repositório e com
+# permissão de escrita, num evento cujo conteúdo vem de um PR de quem é de fora
+# (o `head_sha` é do fork, e os docs do GitHub apontam `workflow_run` como lugar
+# de "pwn request" pelos mesmos motivos que o `pull_request_target`). A única
+# defesa que não depende de vigilância é o job não encostar em nada que venha do
+# PR:
 #
 #   1. ZERO CHECKOUT, e zero `uses:`. Este job não baixa uma linha de código —
 #      nem do fork, nem da base, nem de action de terceiro. Sem `actions/checkout`
@@ -61,11 +83,39 @@
 #      repositório, que muda fora do repo, num clique, sem PR.
 #   3. NENHUM DADO DO PR DENTRO DE `run:`. Título, corpo e nome de branch são
 #      texto escolhido por quem abriu o PR; interpolados por `${{ }}` viram
-#      CÓDIGO no shell antes de o shell existir. O único dado que este job usa é
-#      o login, e ele entra por `env:` e é citado com aspas — nunca por `${{ }}`
-#      no corpo do `run:`.
+#      CÓDIGO no shell antes de o shell existir. Os únicos dados que este job usa
+#      são o número do PR e o login, e eles entram por `env:` e são citados com
+#      aspas — nunca por `${{ }}` no corpo do `run:`.
 #   4. O texto fixo vai por heredoc COM ASPAS (`<<'MD'`). Sem as aspas, as crases
 #      da própria prosa (`` `gh pr checks` ``) viram substituição de comando.
+#
+# ## O que este evento NÃO entrega (e o que depende de administrador)
+#
+# `workflow_run` dispara quando um run de OUTRO workflow TERMINA, não quando o PR
+# abre. Então:
+#
+#   - a acolhida chega quando o `ci` do PR termina, não no instante do `opened`.
+#     Para quem já contribuiu, isso é minutos depois de abrir;
+#   - e para quem NUNCA contribuiu, o `ci` fica em `action_required` até uma
+#     pessoa liberar — então a acolhida chega DEPOIS da liberação. O parágrafo do
+#     texto que fala em "parados esperando liberação" vira história contada na
+#     hora errada, e não existe evento que resolva isso sem policy;
+#   - `workflows: [ci]` abaixo é acoplamento por NOME: renomear `ci.yml` cala a
+#     acolhida em silêncio (o `workflow_run` de um workflow que não existe
+#     simplesmente não dispara). Se o `ci` mudar de nome, mude aqui junto.
+#
+# Restaurar a acolhida no instante do `opened`, inclusive para quem nunca
+# contribuiu, exige uma destas duas coisas, e as duas são de ADMINISTRADOR:
+#
+#   1. criar uma Actions event policy que permita `pull_request_target` para este
+#      arquivo — Settings → Actions → Policies, ou
+#      `POST /repos/{owner}/{repo}/actions/policies` com
+#      `allowed_events: ["pull_request_target"]` e `workflow_path` apontando para
+#      este arquivo; ou
+#   2. aceitar o atraso descrito acima.
+#
+# Este arquivo NÃO faz a (1): policy é configuração de repositório, não código, e
+# um workflow que se auto-habilita mente sobre quem decidiu.
 #
 # ## Por que o texto apresenta `--required` como atalho PARCIAL
 #
@@ -96,7 +146,7 @@
 #     automatizá-lo o remove justamente para a população que ele protege;
 #   - exigiria `actions: write` aqui dentro, inflando este workflow de "sabe
 #     comentar" para "sabe aprovar e re-executar workflow" — num arquivo
-#     `pull_request_target`, que já é o alvo mais valioso do repositório;
+#     `workflow_run`, que roda com o token da base e é alvo do mesmo jeito;
 #   - e rodaria em `opened`, antes de qualquer humano ter visto o diff.
 #
 # Então a acolhida só AVISA que os runs estão parados. Quem tria libera com:
@@ -105,10 +155,13 @@
 name: acolhida
 
 on:
-  # `opened` e só. `synchronize`/`reopened` re-disparariam a acolhida a cada push
-  # do contribuidor — e a boa-vinda que chega quatro vezes é ruído, não acolhida.
-  pull_request_target:
-    types: [opened]
+  # `workflow_run` do `ci`, e só. Não é o gatilho ideal — é o que a policy padrão
+  # do GitHub deixa passar num repositório público (ver o cabeçalho). `types:
+  # [completed]` sem filtro de `conclusion` de propósito: PR cujo `ci` foi
+  # cancelado por um push novo também é PR de gente que merece resposta.
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
 
 permissions:
   pull-requests: write
@@ -120,8 +173,13 @@ jobs:
   # mantenedores que nunca concordaram com ele, e apontando um gate de merge que
   # não é o dela. É `repository_owner` e não `repository` porque renomear o
   # repositório não deve calar a acolhida; mudar de dono deve.
+  # `workflow_run.event == 'pull_request'` é o que separa o run de PR do run de
+  # `push` na `main` (o `ci` dispara nos dois) — sem ela, um merge acordaria este
+  # job. E a comparação de `head_repository` é a mesma guarda de fork de antes,
+  # agora no campo que o `workflow_run` oferece: PR interno não recebe boas-vindas
+  # de robô.
   acolher:
-    if: github.repository_owner == 'melgarafael' && github.event.pull_request.head.repo.full_name != github.repository
+    if: github.repository_owner == 'melgarafael' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -129,16 +187,43 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          LOGIN: ${{ github.event.pull_request.user.login }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
         run: |
           set -euo pipefail
+
+          # O `workflow_run` NÃO traz o número do PR quando o head é de fork: o
+          # campo `pull_requests` chega vazio, e fork é exatamente o caso que este
+          # job aceita. Então o caminho normal é resolver pelo SHA do head — o run
+          # do `ci` guarda o commit que o disparou, e o commit aponta para o PR
+          # aberto que o contém. Sem PR, não há o que acolher: sai em silêncio, sem
+          # vermelho, porque `ci` de branch sem PR também termina.
+          if [ -z "${PR}" ]; then
+            PR="$(gh api "repos/${REPO}/commits/${SHA}/pulls" \
+              --jq 'first(.[] | select(.state == "open") | .number) // empty')"
+          fi
+          if [ -z "${PR}" ]; then
+            echo "nenhum PR aberto para o commit ${SHA} — nada a acolher"
+            exit 0
+          fi
+
+          # Entre o `opened` e o fim do `ci` passa tempo, e quem desiste nos
+          # primeiros minutos pode ter fechado o PR — foi o que aconteceu com o
+          # #588, em 36 segundos. Acolher PR fechado é ruído no histórico de quem
+          # já foi embora, então este job desiste em silêncio.
+          ESTADO="$(gh api "repos/${REPO}/pulls/${PR}" --jq '.state')"
+          if [ "${ESTADO}" != "open" ]; then
+            echo "o PR #${PR} está ${ESTADO} — nada a postar"
+            exit 0
+          fi
 
           # IDEMPOTÊNCIA REAL, e ela não é sobre re-execução: um humano pode ter
           # acolhido antes (ou já ter dado o veredito). A triagem carimba TODO
           # comentário com a âncora invisível `triagem-de-pr:v1:pass=N`; achar
           # qualquer uma delas significa que a conversa já começou, e a boa-vinda
-          # do robô chegaria depois da pessoa.
+          # do robô chegaria depois da pessoa. Vale mais neste evento do que
+          # valia no `opened`: o `ci` de um mesmo PR termina mais de uma vez
+          # (push novo, re-execução), e só a primeira passada deve postar.
           #
           # Falha aqui ABORTA de propósito. Se a listagem não respondeu, não
           # sabemos se já há acolhida — e postar no escuro duplica. Vermelho
@@ -151,9 +236,13 @@ jobs:
           fi
 
           # O login é o ÚNICO dado do PR que entra no texto, e ele entra como
-          # valor, não como código. O GitHub restringe login a alfanumérico com
-          # hífen interno, no máximo 39 caracteres; qualquer coisa fora disso não
-          # é um login, e vira saudação sem nome em vez de virar conteúdo.
+          # valor, não como código. A fonte é a API, não o payload do evento:
+          # `head_actor` do `workflow_run` é quem disparou o run, que não é
+          # necessariamente quem assinou o PR. O GitHub restringe login a
+          # alfanumérico com hífen interno, no máximo 39 caracteres; qualquer
+          # coisa fora disso não é um login, e vira saudação sem nome em vez de
+          # virar conteúdo.
+          LOGIN="$(gh api "repos/${REPO}/pulls/${PR}" --jq '.user.login')"
           SAUDACAO="Recebido — obrigado por isto."
           if printf '%s' "${LOGIN}" | grep -qE '^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$'; then
             SAUDACAO="Recebido, @${LOGIN} — obrigado por isto."

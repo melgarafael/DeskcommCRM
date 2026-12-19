@@ -263,13 +263,16 @@ const GATILHO_ESPERADO: Record<string, { condicao: string | null; efeito: string
   "acolhida.yml::acolher": {
     condicao:
       "github.repository_owner == 'melgarafael' && " +
-      "github.event.pull_request.head.repo.full_name != github.repository",
+      "github.event.workflow_run.event == 'pull_request' && " +
+      "github.event.workflow_run.head_repository.full_name != github.repository",
     efeito:
       "Este job posta a acolhida automática em PR de fork — a resposta em minutos que existe " +
-      "porque três contribuidores fecharam o próprio PR achando que tinham errado. As duas " +
+      "porque três contribuidores fecharam o próprio PR achando que tinham errado. As três " +
       "condições são deliberadas e cada uma barra um caminho: sem a de fork, PR interno recebe " +
       "boas-vindas de robô; sem a de dono, o fork de cada self-hoster herda um bot que fala pela " +
-      "gente no repositório dele, prometendo um prazo que ninguém lá concordou em cumprir.",
+      "gente no repositório dele, prometendo um prazo que ninguém lá concordou em cumprir; e sem " +
+      "a de evento, todo `ci` de `push` na `main` acorda o job e ele comentaria num PR que não é " +
+      "daquele run (#5946).",
   },
   "relogio.yml::tick": {
     condicao: "vars.RELOGIO_LIGADO == '1' || github.event_name == 'workflow_dispatch'",
