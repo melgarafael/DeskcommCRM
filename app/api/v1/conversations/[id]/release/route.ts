@@ -20,6 +20,9 @@ import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import type { Conversation } from "@/lib/types/messaging";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { patchDaConversa } from "@/lib/conversations/patch-da-conversa";
+import { conversaSemMensagemDireta } from "@/lib/inbox/travas-do-composer";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +63,34 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   }
 
   const conv = row as unknown as Conversation;
+
+  // Liberar NÃO passa por `devolverAtendimentoAoAgente`: o `fn_conversation_assign`
+  // limpa `bot_silenced_until` sozinho quando não houve escalação. Numa conversa
+  // sem mensagem direta (comentário do YouTube, #5756) a IA não tem por onde
+  // responder, então o silêncio volta na hora. Nada emite turno entre as duas
+  // escritas (`ai.handoff_resolved` só nasce na devolução, que este caminho não
+  // chama). Se regravar falhar, a resposta diz — não é sucesso calado.
+  if (conversaSemMensagemDireta(conv as { metadata?: Record<string, unknown> | null })) {
+    const calada = await patchDaConversa(supabase, {
+      organizationId: authz.org.orgId,
+      conversationId: conv.id,
+      colunas: { bot_silenced_until: "infinity" },
+    });
+    if (!calada.ok) {
+      logger.error("[conversations.release] comentário do YouTube liberado sem o silêncio da IA", {
+        conversation_id: conv.id,
+        organization_id: authz.org.orgId,
+        motivo: calada.motivo,
+        requestId,
+      });
+      return fail(
+        "internal_error",
+        t("A conversa foi liberada, mas não consegui manter a IA desligada neste comentário do YouTube. Use Pausar o automático na conversa."),
+        500,
+        { requestId },
+      );
+    }
+  }
 
   await audit({
     action: "conversation.released",

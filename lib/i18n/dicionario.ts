@@ -17854,6 +17854,15 @@ export const DICIONARIO: Traducoes = {
     es: "El comentario público de YouTube no recibe mensaje directo. La respuesta pública queda con gerente o administrador.",
   },
   "Comentário público do YouTube": { es: "Comentario público de YouTube" },
+  "Comentário público do YouTube não volta ao automático: a IA não tem como responder por mensagem direta. A conversa continua com a equipe.": {
+    es: "El comentario público de YouTube no vuelve al automático: la IA no puede responder por mensaje directo. La conversación sigue con el equipo.",
+  },
+  "Conversa encerrada. A IA não voltou: comentário público do YouTube não recebe mensagem direta, e a conversa continua com a equipe.": {
+    es: "Conversación cerrada. La IA no volvió: el comentario público de YouTube no recibe mensaje directo, y la conversación sigue con el equipo.",
+  },
+  "A conversa foi liberada, mas não consegui manter a IA desligada neste comentário do YouTube. Use Pausar o automático na conversa.": {
+    es: "La conversación se liberó, pero no pude mantener la IA desactivada en este comentario de YouTube. Usa Pausar el automático en la conversación.",
+  },
   "Conecte o canal para ler os comentários dos vídeos. Mensagens diretas desta rede não entram na caixa de entrada.": {
     es: "Conecta el canal para leer los comentarios de los vídeos. Los mensajes directos de esta red no entran en la bandeja de entrada.",
   },
