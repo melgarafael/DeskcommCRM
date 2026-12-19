@@ -97610,6 +97610,46 @@ revoke execute on function public.fn_esvaziar_conteudo_de_eventos_processados(in
 revoke execute on function public.fn_esvaziar_conteudo_de_eventos_processados(int,int) from authenticated;
 grant  execute on function public.fn_esvaziar_conteudo_de_eventos_processados(int,int) to service_role;
 
+-- ---- idempotência dos webhooks LGPD do Nuvemshop (migration 9763, issue #6446) ----
+-- Espelho de supabase/migrations/20261218224523_9763_nuvemshop_lgpd_idempotencia.sql.
+-- O índice não nasce sobre linhas que já o violam, e o `update.sh` reaplica
+-- este arquivo num banco COM dados: quem teve reentregas gravadas (o defeito
+-- da #6446) tem linhas repetidas da mesma chave. Sem a limpeza antes, o
+-- `create unique index` falharia em TODO update, com um ERROR que o kit não
+-- reconhece como benigno. Fica a linha mais antiga de cada chave (a primeira
+-- entrega, a que o pedido LGPD seguiu). Guardado por `pg_indexes`: com o
+-- índice já criado não há repetição possível, e a tabela não é varrida de
+-- novo a cada update. Não há drop: não é troca de restrição.
+do $nuvemshop_lgpd$
+begin
+  if not exists (select 1 from pg_indexes
+                 where schemaname = 'public'
+                   and indexname = 'uniq_webhook_events_log_nuvemshop') then
+    with duplicatas as (
+      select id,
+             row_number() over (
+               partition by organization_id, provider, event_type, external_id
+               order by received_at asc, id asc
+             ) as entrega
+      from public.webhook_events_log
+      where provider = 'nuvemshop'
+        and organization_id is not null
+        and event_type is not null
+        and external_id is not null
+    )
+    delete from public.webhook_events_log
+    where id in (select id from duplicatas where entrega > 1);
+
+    create unique index if not exists uniq_webhook_events_log_nuvemshop
+      on public.webhook_events_log (organization_id, provider, event_type, external_id)
+      where provider = 'nuvemshop';
+  end if;
+end
+$nuvemshop_lgpd$;
+
+comment on index public.uniq_webhook_events_log_nuvemshop is
+  'Idempotência dos webhooks LGPD do Nuvemshop (#6446): a reentrega de linha `processed` na janela é ack (200); com a entrega anterior em curso, 503; fora disso refaz o trabalho na mesma linha.';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
