@@ -64,7 +64,8 @@ O pacote de exemplo que usa o gancho é
 `extensoes/exemplos/deskcomm/inbox-em-trilho-1.0.0.json`: um card que explica o
 arranjo e a disposição `inbox-em-trilho`, desligada de fábrica. Ele é o
 consumidor real que a ADR-0005 (D10) exige, é validado pelo schema do host em
-`tests/unit/layout-de-extensao-gancho.test.ts` e é o pacote da prova pela tela.
+`tests/unit/layout-de-extensao-gancho.test.ts` e foi o pacote instalado na prova pela
+tela de 18/12 (catálogo local admitido pela tela; resultado registrado no PR #6488).
 Fica fora de `extensoes/pacotes/` (o catálogo oficial) porque um host anterior a
 este contrato recusa o catálogo inteiro ao ver a permissão `layout.apply`.
 

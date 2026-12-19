@@ -245,9 +245,9 @@ partida de quem ainda não mexeu no arranjo da tela); e cada disposição nova e
 fica **fora** do catálogo oficial de propósito: o host recusa o catálogo INTEIRO quando uma entrada
 pede permissão que ele não conhece (`permissionsSchema` em `lib/extensions/manifest.ts`), então
 publicar `layout.apply` no catálogo derrubaria a loja de toda instalação anterior a este contrato.
-Entrar no catálogo oficial pede antes uma leitura tolerante a permissão desconhecida. A permissão `layout.apply` fica
-no vocabulário para sempre: retirá-la quebraria pacote publicado (versão maior). Ponto substituível
-aberto de tela do núcleo continua recusado. Contrato em
+Entrar no catálogo oficial pede antes uma leitura tolerante a permissão desconhecida. A permissão
+`layout.apply` fica no vocabulário para sempre: retirá-la quebraria pacote publicado (versão maior).
+Ponto substituível aberto de tela do núcleo continua recusado. Contrato em
 [`docs/layouts-de-extensao.md`](../layouts-de-extensao.md).
 
 ### D8 — Distribuição: catálogo revisado, artefato pinado, atualização nunca automática
