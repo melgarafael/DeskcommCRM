@@ -699,7 +699,8 @@ async function janelaAberta(
   if (!decisao.allow) return { aberta: false, motivo: `canal_${decisao.code}` };
   return {
     aberta: true,
-    limiteDoNumero: linha.daily_message_limit ?? null,
+    // Oficial: sem teto do numero barrando o disparo (decisao 19/12/2026).
+    limiteDoNumero: null,
     enviadosHoje: estado.sentToday,
     fuso: k.knobs.timezone,
   };
