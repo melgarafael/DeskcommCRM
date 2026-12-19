@@ -87,7 +87,10 @@ const corpo = (
       : {}),
     ...(opcoes.lancamento !== undefined ? { event_launch_ts: opcoes.lancamento } : {}),
     customer: { id: opcoes.cliente ?? 456, email: "titular@daloja.com.br" },
-    orders_requested: [1, 2],
+    // Nome do campo na documentação da Nuvemshop para `customers/redact`
+    // (resources/webhook, "Required Webhooks"). O `orders_requested` é do
+    // `customers/data_request`.
+    orders_to_redact: [213, 3415, 21515],
   });
 
 const pedido = (corpoTexto = corpo()) =>
@@ -143,7 +146,11 @@ describe("webhook LGPD customer/redact do Nuvemshop", () => {
       organizationId: ORG,
       requestType: "redact",
       externalCustomerId: "456",
-      payload: { webhook_log_id: "linha-1", store_id: String(LOJA) },
+      payload: {
+        webhook_log_id: "linha-1",
+        store_id: String(LOJA),
+        orders_to_redact: [213, 3415, 21515],
+      },
     });
     expect(emits()).toHaveLength(1);
     expect(emits()[0]!.args).toMatchObject({

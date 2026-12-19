@@ -525,3 +525,47 @@ describe("o que NÃO está implementado estoura", () => {
     expect(() => db.from("crm_pipelines").select("id").neq("id", "x")).toThrow(/não está implementado/);
   });
 });
+
+describe("upsert — nasceu pelo redact de LGPD da Nuvemshop", () => {
+  it("`upsert` insere e, na colisão do `onConflict`, atualiza só as colunas enviadas", async () => {
+    const chave = { organization_id: ORG, external_provider: "nuvemshop", external_id: "adaptador-1" };
+    const primeiro = await db
+      .from("orders")
+      .upsert({ ...chave, status: "paid", ordered_at: "2026-12-01T00:00:00Z", total_cents: 100, currency: "USD", payload: {} }, {
+        onConflict: "organization_id,external_provider,external_id",
+      });
+    expect(primeiro.error).toBeNull();
+    const segundo = await db
+      .from("orders")
+      .upsert({ ...chave, status: "paid", ordered_at: "2026-12-01T00:00:00Z", total_cents: 250, payload: {} }, {
+        onConflict: "organization_id,external_provider,external_id",
+      });
+    expect(segundo.error).toBeNull();
+
+    const { rows } = await pool.query(
+      "select total_cents::int as total_cents, currency from orders where organization_id = $1 and external_id = 'adaptador-1'",
+      [ORG],
+    );
+    expect(rows).toEqual([{ total_cents: 250, currency: "USD" }]);
+  });
+});
+
+describe("limites do PostgREST, opcionais — nasceram pelo redact de LGPD da Nuvemshop", () => {
+  const limitado = pgComoSupabase(pool, { maxLinhas: 2, maxItensNoIn: 2 });
+
+  it("`maxLinhas` corta a resposta em silêncio, sem erro", async () => {
+    const { data, error } = await limitado.from("crm_pipelines").select("name").eq("organization_id", ORG);
+    expect(error).toBeNull();
+    expect(data).toHaveLength(2);
+  });
+
+  it("`.in()` acima de `maxItensNoIn` vira `{error}` 414", async () => {
+    const { data, error } = await limitado
+      .from("crm_pipelines")
+      .select("name")
+      .eq("organization_id", ORG)
+      .in("name", ["Alfa", "Bravo", "Zulu"]);
+    expect(data).toBeNull();
+    expect(error?.code).toBe("414");
+  });
+});

@@ -263,6 +263,18 @@ function ouTemporal(expressao: string): { coluna: string; operador: string; valo
   return { coluna: m[1]!, operador: m[2] === "lt" ? "<" : "<=", valor: m[3]! };
 }
 
+/**
+ * Limites que o PostgREST impõe e o Postgres direto não: `maxLinhas` é o teto
+ * de linhas por resposta (`db-max-rows`, 1000 no Supabase), que corta EM
+ * SILÊNCIO; `maxItensNoIn` aproxima o limite de tamanho da URL, que um `.in()`
+ * longo estoura. Sem eles, código que esquece de paginar passa no teste.
+ * Opcionais: quem não pede mede como antes.
+ */
+export interface LimitesDoPostgrest {
+  maxLinhas?: number;
+  maxItensNoIn?: number;
+}
+
 class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
   /** [operador, coluna, valor] — o operador entra porque `.lt`/`.gt` existem. */
   private filtros: Array<[string, string, unknown]> = [];
@@ -277,6 +289,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     private readonly tabela: string,
     private readonly colunas: string,
     private readonly opcoes?: { count?: "exact"; head?: boolean },
+    private readonly limites: LimitesDoPostgrest = {},
   ) {}
 
   eq(coluna: string, valor: unknown): this {
@@ -427,11 +440,16 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     if (aliasLinha) texto += " linha";
     if (onde.length > 0) texto += ` where ${onde.join(" and ")}`;
     if (this.ordem && !contagem) texto += ` order by "${this.ordem.coluna}" ${this.ordem.asc ? "asc" : "desc"}`;
-    if (this.teto !== null && !contagem) texto += ` limit ${this.teto}`;
+    const teto = Math.min(this.teto ?? Infinity, this.limites.maxLinhas ?? Infinity);
+    if (Number.isFinite(teto) && !contagem) texto += ` limit ${teto}`;
     return { texto, valores };
   }
 
   private async linhas(): Promise<{ rows: T[]; error: ErroPg | null }> {
+    const maxIn = this.limites.maxItensNoIn;
+    if (maxIn !== undefined && this.filtros.some(([op, , v]) => op.endsWith("= any") && (v as unknown[]).length > maxIn)) {
+      return { rows: [], error: { message: "URI Too Long", code: "414" } };
+    }
     this.fkReversa = await fksReversas(this.pool, this.tabela, this.colunas);
     const { texto, valores } = this.montar();
     try {
@@ -511,13 +529,28 @@ async function valoresDeEscrita(pool: pg.Pool, tabela: string, linha: Record<str
   });
 }
 
+/**
+ * `upsert(linha, { onConflict })` como o PostgREST faz com `merge-duplicates`:
+ * na colisão, atualiza SÓ as colunas que vieram na linha; as demais ficam.
+ * Nasceu pelo worker de pedidos da Nuvemshop. Sem `onConflict` o PostgREST usa
+ * a chave primária; isso, e `ignoreDuplicates`, ainda não estão aqui.
+ */
+function noConflito(conflito: readonly string[], chaves: readonly string[]): string {
+  const valida = (c: string) => (/^[a-z_][a-z0-9_]*$/.test(c) ? `"${c}"` : naoImplementado(`onConflict '${c}'`));
+  const alvo = conflito.map(valida).join(", ");
+  const resto = chaves.filter((k) => !conflito.includes(k)).map((k) => `${valida(k)} = excluded.${valida(k)}`);
+  return resto.length > 0 ? ` on conflict (${alvo}) do update set ${resto.join(", ")}` : ` on conflict (${alvo}) do nothing`;
+}
+
 class InsercaoPg<T> implements PromiseLike<RespostaFalsa<null>> {
   private colunasDeVolta: string | null = null;
 
+  /** `conflito` só no upsert: as colunas do `onConflict`. */
   constructor(
     private readonly pool: pg.Pool,
     private readonly tabela: string,
     private readonly linha: Record<string, unknown>,
+    private readonly conflito: readonly string[] | null = null,
   ) {}
 
   select(colunas = "*"): this {
@@ -531,6 +564,7 @@ class InsercaoPg<T> implements PromiseLike<RespostaFalsa<null>> {
     const marcas = chaves.map((_, i) => `$${i + 1}`).join(", ");
     const texto =
       `insert into public."${this.tabela}" (${chaves.map((k) => `"${k}"`).join(", ")}) values (${marcas})` +
+      (this.conflito ? noConflito(this.conflito, chaves) : "") +
       (this.colunasDeVolta ? ` returning ${colunasSql(this.colunasDeVolta)}` : "");
     return { texto, valores };
   }
@@ -760,16 +794,20 @@ async function chamarRpc(
  * tipo real tem dezenas de membros que este objeto não tem, e listá-los como
  * `undefined` só esconderia a mesma verdade com mais texto.
  */
-export function pgComoSupabase(pool: pg.Pool): SupabaseClient {
+export function pgComoSupabase(pool: pg.Pool, limites: LimitesDoPostgrest = {}): SupabaseClient {
   return {
     from(tabela: string) {
       return {
-        select: (colunas = "*", opcoes?: { count?: "exact"; head?: boolean }) => new ConsultaPg(pool, tabela, colunas, opcoes),
+        select: (colunas = "*", opcoes?: { count?: "exact"; head?: boolean }) =>
+          new ConsultaPg(pool, tabela, colunas, opcoes, limites),
         insert: (linha: Record<string, unknown>) => new InsercaoPg(pool, tabela, linha),
         update: (patch: Record<string, unknown>, opcoes?: { count?: "exact" }) =>
           new AtualizacaoPg(pool, tabela, patch, opcoes),
         delete: () => naoImplementado("delete"),
-        upsert: () => naoImplementado("upsert"),
+        upsert: (linha: Record<string, unknown>, opcoes?: { onConflict?: string; ignoreDuplicates?: boolean }) =>
+          !opcoes?.onConflict || opcoes.ignoreDuplicates
+            ? naoImplementado(`upsert(${JSON.stringify(opcoes ?? {})})`)
+            : new InsercaoPg(pool, tabela, linha, opcoes.onConflict.split(",").map((c) => c.trim())),
       };
     },
     rpc: (nome: string, args: Record<string, unknown> = {}) => chamarRpc(pool, nome, args),

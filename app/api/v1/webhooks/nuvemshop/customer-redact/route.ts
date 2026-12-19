@@ -55,7 +55,8 @@ interface NuvemshopCustomerRedactPayload {
     phone?: string | null;
     [k: string]: unknown;
   };
-  orders_requested?: Array<number | string>;
+  /** Pedidos do titular, como a Nuvemshop documenta o `customers/redact`. */
+  orders_to_redact?: Array<number | string>;
   [k: string]: unknown;
 }
 
@@ -240,7 +241,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         // Store customer object for worker — PII stays here, not in audit log
         customer: body.customer ?? null,
         store_id: storeId,
-        orders_requested: body.orders_requested ?? [],
+        orders_to_redact: body.orders_to_redact ?? [],
         webhook_log_id: webhookLogId,
         // Non-sensitive headers for traceability
         x_request_id: req.headers.get("x-request-id") ?? null,
