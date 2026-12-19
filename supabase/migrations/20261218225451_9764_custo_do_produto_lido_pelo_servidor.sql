@@ -17,8 +17,9 @@
 -- na MESMA migration (e no mesmo bloco do baseline),
 --     grant select (<coluna>) on public.catalog_products to authenticated;
 -- Exceção: coluna de custo ou de outro dado restrito ao gestor fica SEM o
--- grant, e entra na lista de exceções da cerca
--- `tests/unit/coluna-nova-do-catalogo-tem-grant.test.ts`.
+-- grant, e entra na lista de exclusão deste bloco (`array[...]` abaixo) e em
+-- `RESTRITAS_AO_GESTOR` da cerca `tests/unit/coluna-nova-do-catalogo-tem-grant.test.ts`.
+-- Fora do array, a reaplicação deste bloco pelo update.sh concederia a coluna.
 do $$
 declare
   colunas text;
@@ -32,7 +33,9 @@ begin
    where a.attrelid = 'public.catalog_products'::regclass
      and a.attnum > 0
      and not a.attisdropped
-     and a.attname <> 'custo_cents';
+     -- Coluna restrita ao gestor entra NESTA lista (e em RESTRITAS_AO_GESTOR da
+     -- cerca): este bloco roda a cada update.sh e concede todo o resto.
+     and a.attname <> all (array['custo_cents']);
   revoke select on public.catalog_products from authenticated;
   execute format('grant select (%s) on public.catalog_products to authenticated', colunas);
 end $$;
