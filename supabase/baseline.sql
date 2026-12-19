@@ -90040,6 +90040,15 @@ grant execute on function public.fn_attendant_metrics(uuid, timestamptz, timesta
 -- banco pelos campos calculados `contato_pessoal`/`contato_dono_pessoal` (9765)
 -- a partir de p_usuario — sem listas de ids. Com etiqueta escolhida a rota NÃO
 -- usa esta função (a régua do marcador não é reescrita em SQL).
+--
+-- A 9765 tirou `p_pessoais`/`p_pessoais_visiveis` (16 -> 14 parâmetros). Para
+-- quem ATUALIZA, o `create or replace` abaixo não substitui a assinatura antiga:
+-- cria uma segunda, e a chamada nomeada da rota passa a responder "function ...
+-- is not unique". O `drop` da antiga vem antes; na instalação nova é no-op.
+drop function if exists public.fn_inbox_contagens(
+  uuid, uuid, uuid, uuid, boolean, uuid, uuid[], text[], boolean, text[], text[],
+  uuid[], uuid[], uuid[], uuid[], integer
+);
 
 create or replace function public.fn_inbox_contagens(
   p_org uuid,
