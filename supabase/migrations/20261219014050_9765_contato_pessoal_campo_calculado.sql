@@ -179,7 +179,7 @@ with base as materialized (
                        and b.comando = any(p_comandos)) as n_fila,
     count(*) filter (where not b.pessoal_excluida and b.do_atendente and b.pref_ok
                        and b.comando = any(p_comandos)) as n_fila_mapa,
-    count(*) filter (where not b.pessoal_excluida and b.do_setor and b.pref_ok
+    count(*) filter (where not b.pessoal_excluida and b.do_setor and b.do_atendente and b.pref_ok
                        and b.comando = 'automatico') as n_automatico,
     count(*) filter (where not b.pessoal_excluida and b.do_setor and b.minha
                        and not (b.status = any(p_terminais))) as n_mine,
