@@ -8,6 +8,50 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.162.0] — 2026-12-19
+
+### Adicionado
+
+- **Extensões podem pedir autorização explícita para conduzir uma coleta na conversa** A organização autoriza separadamente o envio de mensagens e a passagem para uma
+  pessoa. Sem esse aceite, o atendimento segue pela IA. Uma coleta em andamento é
+  encerrada quando a extensão muda de versão, é reconfigurada ou deixa de estar
+  ativa; reativar não reaproveita respostas de uma coleta antiga. A linha do tempo
+  registra quando a extensão assume e devolve a conversa, sem copiar as respostas.
+
+  A extensão Consulta de laudos encaminha patologia diretamente à equipe e pergunta
+  só os dados pendentes de biópsia ou radiologia. Pode aproveitar uma categoria já
+  presente nas mensagens enviadas na mesma conversa, se a organização autorizar essa
+  leitura separadamente. Sem essa autorização, usa as respostas atuais. Ela não
+  consulta resultados nem informa prazo ou status de exame.
+
+  Contribuições de @webtecnica e Surya (@sprakashsurya-debug) no #3474 e de
+  @guptasp82-jpg no #3063, a partir da #3076; adaptado no #5578.
+
+### Alterado
+
+- **Foto, áudio ou documento no meio da coleta de uma extensão repetem a pergunta e não apagam as respostas** Quando o cliente manda uma mídia enquanto a extensão está coletando dados (por
+  exemplo, a foto do laudo na hora em que a pergunta era o nome do paciente), a
+  pergunta pendente é repetida e as respostas já dadas continuam guardadas. A mídia
+  nunca vira o valor de um campo e nunca começa uma coleta. Se o cliente insistir
+  sem responder, a conversa passa para a equipe com o que já foi coletado. A decisão
+  usa o tipo da mensagem, e não o texto que o sistema monta para a mídia.
+
+  O critério veio da análise de @guptasp82-jpg no #3063 e no #3076. O fluxo da
+  extensão é trabalho de @webtecnica, Surya (@sprakashsurya-debug), @guptasp82-jpg
+  e @melgarafael nos pedidos #3474, #3477 e #5578.
+
+### Corrigido
+
+- **A busca de telefone respeita o intervalo de três dias quando o número já está em outra ficha** Quando o canal informava um número já cadastrado em outra ficha, o sistema repetia a consulta a cada 30 minutos e atrasava a busca dos demais contatos. Agora ele registra a tentativa, aguarda três dias para consultar a ficha de novo e conta esses casos separadamente das consultas sem resposta.
+
+  Contribuição de @webinstudio-plugins (#6652, a partir do relato de @hudson-souza-mkt na #6606).
+
+- **A atualização preserva a compatibilidade das extensões já instaladas** Os pacotes já publicados continuam sendo aceitos. A Consulta de laudos declara
+  o contrato novo de que precisa, sem mudar os três pacotes anteriores nem suas
+  autorizações. A instalação continua separada do aceite de cada organização.
+
+- **Pedido de exclusão em revisão pode ser reprocessado, e a nova tentativa inclui os contatos que falharam** Quando a exclusão de uma loja inteira falhava em algum contato por um motivo passageiro, as novas tentativas automáticas não voltavam a esse contato, e o pedido acabava marcado como falho sem dizer por quê. Agora cada tentativa percorre de novo os contatos que ainda não foram excluídos, e o pedido que chega ao limite de tentativas continua em revisão com o motivo original. Na tela do pedido, o botão de aprovação passa a aparecer também para pedidos de exclusão em revisão, para refazer o processamento; um pedido aprovado que esgota as tentativas volta à revisão em vez de ficar marcado como falho. A exclusão de loja inteira alcança só os contatos que já existiam quando o pedido chegou.
+
 ## [1.161.0] — 2026-12-19
 
 ### Adicionado
@@ -24423,7 +24467,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.161.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.162.0...HEAD
+[1.162.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.161.0...v1.162.0
 [1.161.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.160.1...v1.161.0
 [1.160.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.160.0...v1.160.1
 [1.160.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.159.0...v1.160.0
