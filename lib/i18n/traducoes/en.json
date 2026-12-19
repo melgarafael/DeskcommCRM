@@ -15986,5 +15986,15 @@
   "Você não tem permissão para agendar a atualização.": "You don't have permission to schedule the update.",
   "Você não tem permissão para cancelar o agendamento da atualização.": "You don't have permission to cancel the scheduled update.",
   "Versão {versao} agendada para {quando}.": "Version {versao} scheduled for {quando}.",
-  "Ela não começa mais sozinha: escolha um novo horário ou cancele o agendamento.": "It will no longer start on its own: choose a new time or cancel the schedule."
+  "Ela não começa mais sozinha: escolha um novo horário ou cancele o agendamento.": "It will no longer start on its own: choose a new time or cancel the schedule.",
+  "Não foi possível cadastrar o hotel.": "Could not register the hotel.",
+  "Hotel cadastrado": "Hotel registered",
+  "Endereço que o sistema do hotel chama:": "Address the hotel's system calls:",
+  "Abrir o hotel": "Open the hotel",
+  "Cadastrar hotel": "Register hotel",
+  "Nome do hotel": "Hotel name",
+  "O horário da cidade do hotel, como America/Sao_Paulo.": "The time zone of the hotel's city, like America/Sao_Paulo.",
+  "Número de WhatsApp do hotel": "Hotel WhatsApp number",
+  "É por ele que saem as mensagens prontas da estadia. Dá para escolher depois.": "Ready-made stay messages are sent from it. You can choose it later.",
+  "Cadastrando…": "Registering…"
 }
