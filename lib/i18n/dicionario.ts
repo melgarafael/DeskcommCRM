@@ -19829,6 +19829,8 @@ export const DICIONARIO: Traducoes = {
   "Atualize os dados desta empresa.": { es: "Actualiza los datos de esta empresa." },
   "Empresa atualizada": { es: "Empresa actualizada" },
   "Contatos da empresa": { es: "Contactos de la empresa" },
+  "Cliente que volta: devolver a conversa à IA e passar ao agente da etapa": { es: "Cliente que vuelve: devolver la conversación a la IA y pasarla al agente de la etapa" },
+  "Ligado, quando um negócio é retomado (Retomar como novo negócio) e a conversa do contato está calada sem ninguém no comando, inclusive a que a IA passou para a equipe, ela volta ao automático e o agente da etapa assume. Contato marcado como sempre atendimento humano, ou que recusou o atendimento automatizado, nunca é devolvido. Desligado, a conversa segue como está até alguém devolver.": { es: "Activado, cuando se retoma un negocio (Retomar como nuevo negocio) y la conversación del contacto está en silencio sin nadie al mando, incluida la que la IA pasó al equipo, vuelve al automático y el agente de la etapa asume. Un contacto marcado como siempre atención humana, o que rechazó la atención automatizada, nunca se devuelve. Desactivado, la conversación sigue como está hasta que alguien la devuelva." },
   "Adicionar contato": { es: "Añadir contacto" },
   "Vincular contato": { es: "Vincular contacto" },
   // O vínculo do NEGÓCIO feito e desfeito pelo dossiê (#852). Separado do
