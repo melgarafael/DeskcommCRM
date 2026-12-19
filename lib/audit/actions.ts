@@ -1416,6 +1416,8 @@ export const AUDIT_ACTIONS = [
   // #3198, fatia 3: o contato da prospecção virou (ou foi ligado a) uma Empresa.
   "contacts.company_linked",
   "imports.companies_people",
+  // A24: o administrador desfez uma importação (metadata: só contagens e o que ficou, nunca nomes).
+  "imports.undone",
   // A chave de Mapas da organização (0504, Agente de IA › Provedores): gravada ou
   // trocada, e removida. O metadata diz O QUE mudou — nunca a chave.
   "ai.maps_credential_saved",
