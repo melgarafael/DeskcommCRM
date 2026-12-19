@@ -46,13 +46,22 @@ interface Props {
 
 export function AnotacoesDoCliente({ contactId, usuarioId, podeEditar }: Props) {
   const t = useT();
-  const { data, isLoading } = useContact(contactId);
+  const { data, isLoading, refetch } = useContact(contactId);
   const atualizar = useUpdateContact(contactId);
   const [editando, setEditando] = useState(false);
   const [texto, setTexto] = useState("");
   const [salvando, setSalvando] = useState(false);
 
   const anotacao = lerDiagnostico(data?.data?.custom_fields).observacoes ?? "";
+
+  /*
+   * O contato ANONIMIZADO não aceita escrita — o `PATCH` devolve 403 e o
+   * `custom_fields` dele já foi zerado pelo gatilho da LGPD. Oferecer lápis aí
+   * seria um botão que só sabe falhar; a leitura continua, dizendo o que há
+   * (nada). Quem chama só responde por papel e suporte: a anonimização é dado
+   * da FICHA, e é este componente quem a lê.
+   */
+  const podeEscrever = podeEditar && data?.data?.is_anonymized !== true;
 
   function abrir() {
     setTexto(anotacao);
@@ -91,7 +100,7 @@ export function AnotacoesDoCliente({ contactId, usuarioId, podeEditar }: Props) 
     <section data-testid="inbox-anotacoes" className="min-w-0">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-xs font-semibold text-text">{t("Anotações do cliente")}</h3>
-        {podeEditar && !editando && anotacao && (
+        {podeEscrever && !editando && anotacao && (
           <button
             type="button"
             onClick={abrir}
@@ -107,6 +116,13 @@ export function AnotacoesDoCliente({ contactId, usuarioId, podeEditar }: Props) 
 
       {isLoading ? (
         <Skeleton className="mt-2 h-14 w-full" />
+      ) : !data?.data ? (
+        <div className="mt-2 space-y-2">
+          <p role="alert" className="text-xs text-error-fg">{t("Erro ao carregar contato.")}</p>
+          <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
+            {t("Tentar novamente")}
+          </Button>
+        </div>
       ) : editando ? (
         <div className="mt-2 space-y-2">
           <Textarea
@@ -141,7 +157,7 @@ export function AnotacoesDoCliente({ contactId, usuarioId, podeEditar }: Props) 
         >
           {anotacao}
         </p>
-      ) : podeEditar ? (
+      ) : podeEscrever ? (
         <Button
           size="sm"
           variant="outline"

@@ -22,7 +22,8 @@ import { adiamentoPorRitmo } from "@/lib/followup/ritmo-do-texto-fixo";
 import type { EnrollmentRow } from "@/lib/followup/node-handlers";
 import { completeTurnForEnrollment, type TurnBridgeAdminClient } from "@/lib/followup/turn-bridge";
 import { logger } from "@/lib/logger";
-import { classificarMidiaComLegenda, type TipoDeMidiaComLegenda } from "@/lib/messaging/media/midia-com-legenda";
+import { aplicarEnviarComo, type TipoDaMidiaEnviada } from "@/lib/messaging/media/enviar-como";
+import { resolverMidiaDoPasso } from "@/lib/followup/midia-do-passo";
 import { recusaDeMidiaForaDaJanela } from "@/lib/messaging/media/recusa-de-midia-fora-da-janela";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
 
@@ -136,28 +137,46 @@ export async function enviarTextoFixoPendente(
       // (#2972: imagem, vídeo, áudio ou documento). A classificação é
       // CONFIGURAÇÃO: o que não é um arquivo identificável não vira envio, e
       // retry não conserta — o job fecha com o motivo em vez de ficar re-tentando.
+      // #5277 (item 1) — a régua é UMA nos DOIS caminhos de envio: a URL colada
+      // (`fixed_media_url`, como antes) e o arquivo subido pela tela
+      // (`fixed_media_storage_path`, assinado AQUI, na hora do envio). Recusa
+      // não é "manda só o texto": o job fecha com o motivo em vez de re-tentar.
       const mediaUrl =
         typeof payload.fixed_media_url === "string" && payload.fixed_media_url.trim()
           ? payload.fixed_media_url.trim()
           : null;
-      let midia: { type: TipoDeMidiaComLegenda; mime: string } | null = null;
-      if (mediaUrl) {
-        const classificada = classificarMidiaComLegenda(mediaUrl);
-        if (!classificada.ok) {
+      const mediaStoragePath =
+        typeof payload.fixed_media_storage_path === "string" && payload.fixed_media_storage_path.trim()
+          ? payload.fixed_media_storage_path.trim()
+          : null;
+      let midia: { type: TipoDaMidiaEnviada; mime: string; comoNotaDeVideo?: true } | null = null;
+      let urlDaMidia: string | null = mediaUrl;
+      if (mediaUrl !== null || mediaStoragePath !== null) {
+        const resolvida = await resolverMidiaDoPasso(job.organization_id as string, {
+          media_url: mediaUrl ?? undefined,
+          media_storage_path: mediaStoragePath ?? undefined,
+        });
+        if (!resolvida.ok) {
           logger.warn("[followup] texto fixo com mídia recusada", {
             organization_id: job.organization_id,
             enrollment_id: enrollmentId,
-            motivo: classificada.motivo,
+            motivo: resolvida.motivo,
           });
           // O desfecho VOLTA para o enrollment como `skipped` com o motivo, igual ao
           // caminho do worker (`runFlowDrivenTurn`): fechar só o job deixava o nó de
           // ação em recheck até o dead-man matar a inscrição com
           // `action_turn_never_completed`, um motivo falso no lugar deste.
-          await completeTurnForEnrollment(ponte, job.organization_id, enrollmentId, nodeId, { kind: "skipped", reason: classificada.motivo }, undefined, job.id, jobClaim);
-          await settle(job.organization_id, job.id, jobClaim.acquired_at, true, classificada.motivo);
+          await completeTurnForEnrollment(ponte, job.organization_id, enrollmentId, nodeId, { kind: "skipped", reason: resolvida.motivo }, undefined, job.id, jobClaim);
+          await settle(job.organization_id, job.id, jobClaim.acquired_at, true, resolvida.motivo);
           continue;
         }
-        midia = { type: classificada.type, mime: classificada.mime };
+        if (resolvida.midia !== null) {
+          // Figurinha / nota de vídeo: a mesma régua do caminho do worker
+          // (`aplicarEnviarComo`); o canal decide no handler.
+          const escolha = aplicarEnviarComo(resolvida.midia.type, resolvida.midia.mime, payload.fixed_enviar_como);
+          midia = { mime: resolvida.midia.mime, ...escolha };
+          urlDaMidia = resolvida.midia.url;
+        }
       }
       // GATE DE ELEGIBILIDADE — este envio inline BYPASSA `executarTurnoDoAgente`
       // (é o atalho "sem cron e sem agent-worker"), então precisa da checagem
@@ -400,7 +419,7 @@ export async function enviarTextoFixoPendente(
         // Com mídia: o `body` é a LEGENDA e o `type` diz ao canal o que é o arquivo
         // (imagem × PDF). Sem mídia: `type: "text"`, como sempre saiu daqui.
         (midia
-          ? {conversation_id:conversationId,type:midia.type,body,media_url:mediaUrl,media_mime:midia.mime,metadata:{idempotency_key:key}}
+          ? {conversation_id:conversationId,type:midia.type,body,media_url:urlDaMidia,media_mime:midia.mime,...(midia.comoNotaDeVideo?{como_nota_de_video:true}:{}),metadata:{idempotency_key:key}}
           : {conversation_id:conversationId,type:"text",body,metadata:{idempotency_key:key}}) as Parameters<typeof sendMessageHandler>[2],
       ));
       if(resultado.kind!=="sent" && resultado.kind!=="already_sent") throw new Error(`message_${resultado.kind}`);

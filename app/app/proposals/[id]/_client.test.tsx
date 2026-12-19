@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/lib/api/client";
@@ -67,7 +67,46 @@ describe("ProposalEditorClient — desfecho do envio (D3)", () => {
       },
     });
     render(<ProposalEditorClient id="p1" podeEditar={true} />);
-    expect(await screen.findByText("A definir")).toBeInTheDocument();
+    // O subtotal é dentro da linha do item; o Total do rodapé tem teste próprio.
+    const linha = (await screen.findByDisplayValue("Item a definir")).closest("tr");
+    expect(linha).not.toBeNull();
+    expect(within(linha!).getByText("A definir")).toBeInTheDocument();
+    expect(within(linha!).queryByText(/R\$/)).not.toBeInTheDocument();
+  });
+
+  it("Total com item sem preço mostra 'A definir', nunca R$ 0,00 (mesma regra do PDF e do painel)", async () => {
+    responderProposta({
+      data: {
+        ...PROPOSTA_BASE,
+        status: "rascunho",
+        ultima_falha_envio: null,
+        itens: [
+          { id: "i1", product_id: null, descricao: "Item a definir", quantidade: 1, preco_unitario_cents: null, desconto_cents: 0, position: 1000 },
+        ],
+      },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    const rotuloTotal = await screen.findByText("Total");
+    expect(rotuloTotal.parentElement).toHaveTextContent("A definir");
+    expect(rotuloTotal.parentElement).not.toHaveTextContent(/R\$/);
+  });
+
+  it("Total com um item precificado e outro sem preço também mostra 'A definir', não a soma parcial", async () => {
+    responderProposta({
+      data: {
+        ...PROPOSTA_BASE,
+        status: "rascunho",
+        ultima_falha_envio: null,
+        itens: [
+          { id: "i1", product_id: null, descricao: "Item com preço", quantidade: 1, preco_unitario_cents: 10000, desconto_cents: 0, position: 1000 },
+          { id: "i2", product_id: null, descricao: "Item sem preço", quantidade: 1, preco_unitario_cents: null, desconto_cents: 0, position: 2000 },
+        ],
+      },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    const rotuloTotal = await screen.findByText("Total");
+    expect(rotuloTotal.parentElement).toHaveTextContent("A definir");
+    expect(rotuloTotal.parentElement).not.toHaveTextContent(/100,00/);
   });
 
   it("adicionar item manual novo: nasce com preço vazio ('A definir'), não com R$ 0,00", async () => {
@@ -288,6 +327,40 @@ describe("ProposalEditorClient — o que realmente sai no PATCH", () => {
     vi.mocked(apiClient.post).mockReset();
   });
 
+  it("keeps edits made during a save and persists them before sending the next revision", async () => {
+    rascunhoComItens([ITEM_DE_REFERENCIA]);
+    const pending = Promise.withResolvers<void>();
+    const patch = vi
+      .mocked(apiClient.patch)
+      .mockImplementationOnce(async () => {
+        await pending.promise;
+        return { data: { id: "p1", revision: 2, total_cents: 500000 } } as never;
+      })
+      .mockResolvedValue({ data: { id: "p1", revision: 3, total_cents: 510000 } } as never);
+    const post = vi.mocked(apiClient.post).mockResolvedValue({ data: {} } as never);
+
+    render(<ProposalEditorClient id="p1" podeEditar />);
+    fireEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+    expect(patch).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByDisplayValue("Site institucional"), { target: { value: "Website" } });
+    fireEvent.click(screen.getByRole("button", { name: /item à mão/i }));
+    fireEvent.change(screen.getAllByPlaceholderText("Descrição")[1]!, { target: { value: "Hosting" } });
+    fireEvent.change(screen.getAllByPlaceholderText("A definir")[1]!, { target: { value: "100" } });
+    pending.resolve();
+
+    await screen.findByRole("button", { name: "Salvar" });
+    expect(screen.getByDisplayValue("Website")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Hosting")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar ao cliente" }));
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(patch).toHaveBeenCalledTimes(2);
+    expect(patch).toHaveBeenCalledBefore(post);
+    expect(patch.mock.calls[1]?.[1]).toMatchObject({
+      revision: 2,
+      itens: [{ descricao: "Website" }, { descricao: "Hosting", preco_unitario_cents: 10000 }],
+    });
+  });
+
   it("linha em branco (sem descrição e sem preço) é DESCARTADA: o PATCH não a leva", async () => {
     // A linha existe porque alguém clicou "+ Item à mão" e não escreveu nada.
     // Mandá-la é jogar fora a gravação inteira por um resíduo de formulário.
@@ -301,6 +374,7 @@ describe("ProposalEditorClient — o que realmente sai no PATCH", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Salvar$/ }));
 
     await waitFor(() => expect(patch).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getAllByPlaceholderText("Descrição")).toHaveLength(1));
     const gravado = patch.mock.calls[0]![1] as { itens: Array<{ descricao: string }> };
     expect(gravado.itens).toHaveLength(1);
     expect(gravado.itens[0]!.descricao).toBe("Site institucional");
@@ -411,5 +485,188 @@ describe("ProposalEditorClient — Enviar envia o que está NA TELA", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/recarregue antes de editar/i);
     expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProposalEditorClient — descartar e total", () => {
+  it("descartar pede confirmação no modal do sistema; cancelar não apaga", async () => {
+    const apagar = vi.fn().mockRejectedValue(new Error("parou aqui"));
+    Object.assign(apiClient, { delete: apagar });
+    const nativo = vi.spyOn(window, "confirm");
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Descartar rascunho" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancelar" }));
+    expect(apagar).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Descartar rascunho" }));
+    const modal = await screen.findByRole("alertdialog");
+    fireEvent.click(within(modal).getByRole("button", { name: "Descartar rascunho" }));
+    await waitFor(() => expect(apagar).toHaveBeenCalledWith("/api/v1/proposals/p1"));
+    expect(nativo).not.toHaveBeenCalled();
+  });
+
+  it("sem itens, o total zerado não aparece", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    await screen.findByDisplayValue("Proposta X");
+    expect(screen.queryByText("Total")).not.toBeInTheDocument();
+  });
+});
+
+describe("ProposalEditorClient — margem bruta (só no editor)", () => {
+  const PRODUTO = "77777777-7777-4777-8777-777777777777";
+  const deCatalogo = {
+    id: "i1",
+    product_id: PRODUTO,
+    descricao: "Licença",
+    quantidade: 2,
+    preco_unitario_cents: 10000,
+    desconto_cents: 0,
+    position: 1000,
+    preco_catalogo_atual_cents: 10000,
+    custo_catalogo_cents: 6000,
+  };
+
+  it("gestor vê receita, custo e margem: 2 × R$ 100 com custo R$ 60 dá R$ 80,00 · 40,0%", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens: [deCatalogo] } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} podeVerMargem={true} />);
+    const bloco = await screen.findByTestId("margem-da-proposta");
+    expect(bloco).toHaveTextContent(/80,00 · 40,0%/);
+    expect(bloco).toHaveTextContent(/200,00/);
+    expect(bloco).toHaveTextContent(/120,00/);
+    expect(bloco).not.toHaveTextContent("parcial");
+  });
+
+  it("desconto na linha muda a margem na hora: R$ 50 de desconto dá R$ 30,00 · 20,0%", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens: [deCatalogo] } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} podeVerMargem={true} />);
+    const linha = (await screen.findByDisplayValue("Licença")).closest("tr")!;
+    const [, , desconto] = within(linha).getAllByRole("spinbutton");
+    fireEvent.change(desconto!, { target: { value: "50" } });
+    expect(screen.getByTestId("margem-da-proposta")).toHaveTextContent(/30,00 · 20,0%/);
+  });
+
+  it("item à mão deixa a margem PARCIAL e calculada só sobre os itens com custo, nunca 100%", async () => {
+    responderProposta({
+      data: {
+        ...PROPOSTA_BASE,
+        status: "rascunho",
+        ultima_falha_envio: null,
+        itens: [
+          deCatalogo,
+          { id: "i2", product_id: null, descricao: "Instalação", quantidade: 1, preco_unitario_cents: 10000, desconto_cents: 0, position: 2000 },
+        ],
+      },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} podeVerMargem={true} />);
+    const bloco = await screen.findByTestId("margem-da-proposta");
+    expect(bloco).toHaveTextContent("Margem bruta (parcial)");
+    expect(bloco).toHaveTextContent(/80,00 · 40,0%/);
+    expect(bloco).toHaveTextContent(/1 de 2 itens/);
+    expect(bloco).not.toHaveTextContent("100,0%");
+  });
+
+  it("produto sem custo cadastrado: nenhum percentual inventado", async () => {
+    responderProposta({
+      data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens: [{ ...deCatalogo, custo_catalogo_cents: null }] },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} podeVerMargem={true} />);
+    const bloco = await screen.findByTestId("margem-da-proposta");
+    expect(bloco).toHaveTextContent("Nenhum item tem custo cadastrado no catálogo.");
+    expect(bloco).not.toHaveTextContent("%");
+  });
+
+  it("desconto do tamanho do preço: margem negativa em reais e percentual indefinido", async () => {
+    responderProposta({
+      data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens: [{ ...deCatalogo, desconto_cents: 20000 }] },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} podeVerMargem={true} />);
+    const bloco = await screen.findByTestId("margem-da-proposta");
+    expect(bloco).toHaveTextContent(/-R\$\s?120,00 · —/);
+    expect(bloco).toHaveTextContent("Sem receita depois dos descontos: não há percentual.");
+    expect(bloco).not.toHaveTextContent(/NaN|Infinity|∞/);
+  });
+
+  describe("a frase diz POR QUE cada item ficou fora da conta", () => {
+    const aDefinir = { ...deCatalogo, id: "i2", descricao: "Suporte", preco_unitario_cents: null, position: 2000 };
+    const emDolar = {
+      ...deCatalogo,
+      id: "i3",
+      descricao: "Plugin",
+      custo_catalogo_cents: null,
+      custo_catalogo_outra_moeda: true,
+      position: 3000,
+    };
+    const aMao = { id: "i4", product_id: null, descricao: "Instalação", quantidade: 1, preco_unitario_cents: 10000, desconto_cents: 0, position: 4000 };
+
+    async function blocoCom(itens: unknown[]) {
+      responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens } });
+      render(<ProposalEditorClient id="p1" podeEditar={true} podeVerMargem={true} />);
+      return screen.findByTestId("margem-da-proposta");
+    }
+
+    it("item com custo e preço 'A definir': o que falta é o preço", async () => {
+      const bloco = await blocoCom([deCatalogo, aDefinir]);
+      expect(bloco).toHaveTextContent("Calculada só sobre 1 de 2 itens. Fora da conta: 1 com preço a definir.");
+      expect(bloco).toHaveTextContent(/80,00 · 40,0%/);
+      expect(bloco).not.toHaveTextContent("custo cadastrado");
+    });
+
+    it("único item com preço 'A definir': nenhum item entra, pelo preço", async () => {
+      const bloco = await blocoCom([aDefinir]);
+      expect(bloco).toHaveTextContent("Nenhum item entra na conta: 1 com preço a definir.");
+      expect(bloco).not.toHaveTextContent("Nenhum item tem custo cadastrado");
+    });
+
+    it("produto em outra moeda vindo da leitura: o motivo é a moeda", async () => {
+      const bloco = await blocoCom([deCatalogo, emDolar]);
+      expect(bloco).toHaveTextContent("Calculada só sobre 1 de 2 itens. Fora da conta: 1 em outra moeda.");
+    });
+
+    it("motivos misturados, cada um com a sua contagem", async () => {
+      const bloco = await blocoCom([deCatalogo, aMao, aDefinir, emDolar]);
+      expect(bloco).toHaveTextContent("Margem bruta (parcial)");
+      expect(bloco).toHaveTextContent(
+        "Calculada só sobre 1 de 4 itens. Fora da conta: 1 sem custo cadastrado, 1 com preço a definir, 1 em outra moeda.",
+      );
+      expect(bloco).toHaveTextContent(/80,00 · 40,0%/);
+    });
+
+    it("produto em dólar adicionado pela busca: a frase diz a moeda, não falta de custo", async () => {
+      const proposta = { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens: [deCatalogo] };
+      get.mockImplementation(async (url: string) => {
+        if (url.includes("/settings/proposal-templates")) return { data: [{ slug: "site_institucional", nome: "Site institucional" }] };
+        if (url.startsWith("/api/v1/products")) {
+          return {
+            data: [
+              { id: "88888888-8888-4888-8888-888888888888", codigo: "US-1", nome: "Plugin US", descricao: "", marca: "", categoria: "", preco_cents: 2000, moeda: "USD", custo_cents: 900 },
+            ],
+          };
+        }
+        return { data: proposta };
+      });
+      render(<ProposalEditorClient id="p1" podeEditar={true} podeVerMargem={true} />);
+      await screen.findByDisplayValue("Licença");
+      fireEvent.change(screen.getByPlaceholderText("Buscar produto no catálogo…"), { target: { value: "plugin" } });
+      fireEvent.click(await screen.findByText("Plugin US"));
+      const bloco = screen.getByTestId("margem-da-proposta");
+      expect(bloco).toHaveTextContent("Calculada só sobre 1 de 2 itens. Fora da conta: 1 em outra moeda.");
+      expect(bloco).not.toHaveTextContent("custo cadastrado");
+    });
+
+    it("só falta de custo continua com a frase de antes", async () => {
+      const bloco = await blocoCom([deCatalogo, aMao]);
+      expect(bloco).toHaveTextContent("Calculada só sobre 1 de 2 itens: os outros não têm custo cadastrado.");
+    });
+  });
+
+  it("quem não vê custo (abaixo de gestor) não vê margem, mesmo se o custo chegasse", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens: [deCatalogo] } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    await screen.findByDisplayValue("Licença");
+    expect(screen.queryByTestId("margem-da-proposta")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Margem bruta/)).not.toBeInTheDocument();
   });
 });

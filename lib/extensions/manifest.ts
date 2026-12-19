@@ -15,6 +15,11 @@ import { ExtensionError } from "./errors";
 import { fluxoDoTurnoSchema, type FluxoDoTurno } from "./fluxo-do-turno";
 import { parseStrictJson } from "./strict-json";
 import {
+  esquemaDaContribuicaoDeLayout,
+  LAYOUTS_DE_EXTENSAO,
+  type LayoutDeExtensao,
+} from "./layout";
+import {
   esquemaDaContribuicaoDeTema,
   PALETAS_DE_TEMA,
   type PaletaDeTema,
@@ -44,6 +49,8 @@ export type ExtensionConfiguration = {
   show_description: boolean;
   /** A paleta de tema escolhida (opcional) — o "qual paleta" da organização. */
   theme?: PaletaDeTema;
+  /** A disposição de tela escolhida (opcional) — o "qual layout" da organização (#5977). */
+  layout?: LayoutDeExtensao;
 };
 
 /** Um objeto que o módulo DECLARA. O host é quem compila isto em tabela (ADR-0005, D3). */
@@ -108,6 +115,8 @@ export type ExtensionManifest = {
      * é a permissão nomeada que o #3456 não tinha, e sem ela o manifesto é incompatível.
      */
     turn_flow?: FluxoDoTurno;
+    /** Uma disposição opcional de tela, de lista fechada do host (#5977). */
+    layout?: { id: LayoutDeExtensao };
   };
 };
 
@@ -231,6 +240,8 @@ export const configurationSchema = z
     show_description: z.boolean(),
     // A paleta escolhida pela organização. Ausente = quem nunca escolheu tema.
     theme: z.enum(PALETAS_DE_TEMA).optional(),
+    // A disposição escolhida pela organização. Ausente = padrão do produto.
+    layout: z.enum(LAYOUTS_DE_EXTENSAO).optional(),
   })
   .strict();
 
@@ -363,6 +374,7 @@ const manifestSchema: z.ZodType<ExtensionManifest> = z
         // O fluxo do turno. O schema é o do vocabulário, e não uma cópia: uma cópia aqui
         // aceitaria um campo que o host recusa na hora de dirigir a conversa.
         turn_flow: fluxoDoTurnoSchema.optional(),
+        layout: esquemaDaContribuicaoDeLayout.optional(),
       })
       .strict(),
   })
@@ -399,11 +411,12 @@ const manifestSchema: z.ZodType<ExtensionManifest> = z
       }
       if (
         manifest.contributions.crm_cards !== undefined ||
-        manifest.contributions.theme !== undefined
+        manifest.contributions.theme !== undefined ||
+        manifest.contributions.layout !== undefined
       ) {
         context.addIssue({
           code: "custom",
-          message: "perfil conectado não contribui card nem tema",
+          message: "perfil conectado não contribui card, tema nem layout",
         });
       }
       return;
@@ -721,6 +734,14 @@ export function checkCompatibility(subject: CompatibilitySubject): Compatibility
   if (
     subject.contributions?.theme !== undefined &&
     !declaradas.has("theme.apply")
+  ) {
+    return incompatible("permission_unsupported");
+  }
+  // Mesma cobertura para o layout: declarar disposição sem a permissão que a
+  // anuncia esconderia da tela de aceite o que a extensão muda.
+  if (
+    subject.contributions?.layout !== undefined &&
+    !declaradas.has("layout.apply")
   ) {
     return incompatible("permission_unsupported");
   }

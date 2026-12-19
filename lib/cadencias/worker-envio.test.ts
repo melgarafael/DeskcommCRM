@@ -21,7 +21,16 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")
 const DESTINATARIO = id(90);
 
 /** Fake só da borda Supabase; exercita o motor, inclusive a ordem dos efeitos. */
-function bancada(opcoes: { consentimento?: boolean; pendente?: string; falhaAoAvancar?: boolean; passos?: Passo[] } = {}) {
+function bancada(opcoes: {
+  consentimento?: boolean;
+  pendente?: string;
+  falhaAoAvancar?: boolean;
+  passos?: Passo[];
+  failFirstRead?: "contacts" | "crm_leads";
+  leadStatus?: "open" | "won";
+  missingEmail?: boolean;
+} = {}) {
+  let failedRead = false;
   const inscricao: Record<string, unknown> = { id: id(1), organization_id: id(2), cadence_id: id(3), lead_id: id(4), contact_id: id(5), passo_atual_id: null, ultimo_email_em: null, ultimo_email_passo_id: null, aberturas: 0, aberturas_ultimo_email: 0, emails_enviados: 0, tentativas: 0, inscrito_por: null, rastreio_consentido: opcoes.consentimento ?? false, envio_pendente_passo_id: opcoes.pendente ?? null, status: "ativa", proximo_em: agora.toISOString(), processando_ate: null };
   const eventos: Record<string, unknown>[] = [];
   const tarefas: Record<string, unknown>[] = [];
@@ -32,9 +41,13 @@ function bancada(opcoes: { consentimento?: boolean; pendente?: string; falhaAoAv
     let insercao: Record<string, unknown> | null = null;
     const filtros: [string, unknown][] = [];
     const executar = () => {
+      if (tabela === opcoes.failFirstRead && !failedRead) {
+        failedRead = true;
+        return { data: null, error: { code: "57014", message: "synthetic timeout" } };
+      }
       if (tabela === "email_cadences") return { data: { id: id(3), status: "ativa", passos: opcoes.passos ?? [email], configuracao: configuracaoPadrao() }, error: null };
-      if (tabela === "contacts") return { data: { email: "pessoa@synthetic.test", name: "Pessoa Sintética", display_name: "Pessoa Sintética", is_anonymized: false }, error: null };
-      if (tabela === "crm_leads") return { data: { owner_user_id: null, status: "open" }, error: null };
+      if (tabela === "contacts") return { data: { email: opcoes.missingEmail ? null : "pessoa@synthetic.test", name: "Pessoa Sintética", display_name: "Pessoa Sintética", is_anonymized: false }, error: null };
+      if (tabela === "crm_leads") return { data: { owner_user_id: null, status: opcoes.leadStatus ?? "open" }, error: null };
       if (tabela === "crm_tasks") { if (insercao) tarefas.push(insercao); return { data: { ...insercao, id: id(6) }, error: null }; }
       if (tabela === "email_cadence_events") { if (insercao) eventos.push(insercao); return { data: null, error: null }; }
       if (tabela === "email_cadence_enrollments") {
@@ -90,6 +103,38 @@ beforeEach(() => {
   mocks.modulo.mockResolvedValue(true); mocks.empresa.mockResolvedValue(true); mocks.enviar.mockResolvedValue({ ok: true, via: "smtp" });
 });
 describe("efeitos do worker de cadências", () => {
+  it.each(["contacts", "crm_leads"] as const)("retries a failed %s read before deciding whether to send", async (table) => {
+    const b = bancada({ failFirstRead: table, leadStatus: table === "crm_leads" ? "won" : "open" });
+    const retryAt = new Date(agora.getTime() + 5 * 60_000);
+    const first = await processarCadencias(b.admin, agora, "synthetic");
+
+    expect(first).toMatchObject({ falhas: 1, paradas: 0, emailsEnviados: 0 });
+    expect(mocks.enviar).not.toHaveBeenCalled();
+    expect(b.inscricao).toMatchObject({
+      status: "ativa", tentativas: 1, proximo_em: retryAt.toISOString(),
+      processamento_id: null, envio_pendente_passo_id: null, passo_atual_id: null,
+    });
+    expect(b.eventos.map((event) => event.tipo)).toEqual(["email_falhou"]);
+
+    const retry = await processarCadencias(b.admin, retryAt, "synthetic-retry");
+    if (table === "crm_leads") {
+      expect(retry.paradas).toBe(1);
+      expect(b.inscricao.motivo_parada).toBe("ganho_ou_perdido");
+      expect(mocks.enviar).not.toHaveBeenCalled();
+    } else {
+      expect(retry.emailsEnviados).toBe(1);
+      expect(mocks.enviar).toHaveBeenCalledTimes(1);
+      expect(b.inscricao.status).toBe("concluida");
+    }
+  });
+
+  it("still stops when the contact was read successfully and has no email", async () => {
+    const b = bancada({ missingEmail: true });
+    const result = await processarCadencias(b.admin, agora, "synthetic");
+    expect(result).toMatchObject({ falhas: 0, paradas: 1, emailsEnviados: 0 });
+    expect(b.inscricao).toMatchObject({ status: "parada", motivo_parada: "sem_email" });
+    expect(mocks.enviar).not.toHaveBeenCalled();
+  });
   it("espera de um dia útil iniciada sexta à noite usa a segunda no fuso da cadência", async () => {
     expect(configuracaoPadrao().fuso).toBe("America/Sao_Paulo");
     const sextaLocal = new Date("2026-11-14T01:30:00.000Z"); // sexta 13/11, 22h30 em São Paulo

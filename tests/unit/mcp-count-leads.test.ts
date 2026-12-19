@@ -32,7 +32,6 @@ import type { McpContext } from "@/lib/mcp/types";
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PIPE = "44444444-4444-4444-8444-444444444444";
 const STAGE = "55555555-5555-4555-8555-555555555551";
-const PESSOAL = "99999999-9999-4999-8999-999999999999";
 const CONTATO_TURNO = "88888888-8888-4888-8888-888888888888";
 
 interface Call {
@@ -40,6 +39,7 @@ interface Call {
   opts: Record<string, unknown> | undefined;
   eqs: Record<string, unknown>;
   nots: Array<[string, string, string]>;
+  ors: string[];
   orders: string[];
 }
 
@@ -49,7 +49,6 @@ function makeCtx(
   counts: Counts,
   opts: {
     error?: string;
-    pessoais?: string[];
     contatoDoTurno?: string;
     /** Etapas devolvidas pela tabela `crm_stages`, na ordem do quadro. */
     etapas?: string[];
@@ -59,7 +58,7 @@ function makeCtx(
 ): { ctx: McpContext; calls: Call[] } {
   const calls: Call[] = [];
   const from = (table: string) => {
-    const call: Call = { table, opts: undefined, eqs: {}, nots: [], orders: [] };
+    const call: Call = { table, opts: undefined, eqs: {}, nots: [], ors: [], orders: [] };
     calls.push(call);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const chain: any = {
@@ -75,6 +74,10 @@ function makeCtx(
         call.nots.push([col, op, val]);
         return chain;
       },
+      or: (expr: string) => {
+        call.ors.push(expr);
+        return chain;
+      },
       limit: () => chain,
       order: (col: string) => {
         call.orders.push(col);
@@ -84,12 +87,6 @@ function makeCtx(
         if (table === "crm_stages") {
           return Promise.resolve({
             data: (opts.etapas ?? []).map((id) => ({ id })),
-            error: null,
-          }).then(res);
-        }
-        if (table === "contacts") {
-          return Promise.resolve({
-            data: (opts.pessoais ?? []).map((id) => ({ id })),
             error: null,
           }).then(res);
         }
@@ -156,15 +153,18 @@ describe("crm_count_leads", () => {
     }
   });
 
-  it("contato pessoal fica de fora, como na listagem", async () => {
-    const { ctx, calls } = makeCtx({ all: 5, open: 5 }, { pessoais: [PESSOAL] });
+  it("contato pessoal fica de fora via campo calculado, como na listagem", async () => {
+    const { ctx, calls } = makeCtx({ all: 5, open: 5 });
     await crmCountLeads.handler({}, ctx);
+    // Novo contrato (migration 9765): cada contagem vai com
+    // `.eq("contato_pessoal", false)`; acabou o `.or(contact_id.is.null,...)`
+    // com lista de ids e a consulta prévia de contacts.
     for (const c of soLeads(calls)) {
-      expect(c.nots).toEqual([["contact_id", "in", `(${PESSOAL})`]]);
+      expect(c.eqs.contato_pessoal).toBe(false);
+      expect(c.nots).toEqual([]);
+      expect(c.ors).toEqual([]);
     }
-    // e a busca dos pessoais também é da organização certa
-    const contatos = calls.find((c) => c.table === "contacts");
-    expect(contatos?.eqs).toMatchObject({ organization_id: ORG, is_personal: true });
+    expect(calls.some((c) => c.table === "contacts")).toBe(false);
   });
 
   it("em conversa de atendimento conta só o contato do turno", async () => {
@@ -235,13 +235,15 @@ describe("crm_count_leads", () => {
         {
           etapas: [S1],
           porEtapa: { [S1]: 1 },
-          pessoais: [PESSOAL],
           contatoDoTurno: CONTATO_TURNO,
         },
       );
       await crmCountLeads.handler({ pipeline_id: PIPE, por_etapa: true }, ctx);
       for (const c of soLeads(calls)) {
-        expect(c.nots).toEqual([["contact_id", "in", `(${PESSOAL})`]]);
+        // O corte de pessoal é o eq do campo calculado, em toda contagem
+        // (total, status e cada etapa); o escopo do turno é o eq contact_id.
+        expect(c.eqs.contato_pessoal).toBe(false);
+        expect(c.ors).toEqual([]);
         expect(c.eqs.contact_id).toBe(CONTATO_TURNO);
       }
     });

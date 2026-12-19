@@ -169,6 +169,8 @@ export function montarInstalada({
       // manifesto que o host recusou (a mesma razão pela qual a paleta gravada continua
       // preservada no vínculo — a tela só não a edita por aqui).
       theme_palette: null,
+      // Sem `contributions.layout` legível não há disposição a oferecer.
+      layout_offered: null,
       // Sem manifesto legível não há perfil, e a tela não oferece o interruptor.
       profile: null,
       compatible: false,
@@ -194,6 +196,9 @@ export function montarInstalada({
     // `contributions.theme` fica sem campo. O manifesto já passou pelo contrato desta
     // versão em `lerManifestoAdmitido`, então o valor é uma paleta conhecida.
     theme_palette: leitura.manifest.contributions.theme?.palette ?? null,
+    // Mesma regra do tema: o que o manifesto declara, e nada mais. O campo da
+    // tela nasce daqui em vez de uma lista fixa de disposições.
+    layout_offered: leitura.manifest.contributions.layout?.id ?? null,
     profile: leitura.manifest.profile,
     compatible: compatibility.compatible,
     compatibility_reason: compatibility.compatible ? null : MOTIVO_API_INCOMPATIVEL,

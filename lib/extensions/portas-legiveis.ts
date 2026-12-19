@@ -27,6 +27,9 @@ const NOME_DA_PORTA: Record<ExtensionPermission, string> = {
   // label próprio impede que o `Record` exaustivo deixe de compilar e que a
   // tela de aceite silencie sobre um acesso que está declarado.
   "theme.apply": "Seu tema na tela",
+  // `layout.apply` também não abre tela: muda a disposição da tela escolhida
+  // (issue #5977). Mesmo motivo do tema para ter nome próprio aqui.
+  "layout.apply": "Sua disposição na tela",
   // `dados.proprios` também não abre tela: o módulo GUARDA fichas próprias na instalação. O nome
   // está aqui para o `Record` exaustivo e para quem lista as concessões uma a uma; a frase da tela
   // o trata à parte, porque "abre" e "guarda" não são a mesma promessa.

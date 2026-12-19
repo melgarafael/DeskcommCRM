@@ -3,7 +3,10 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import type { AgendaExterna } from "@/lib/agenda/agenda-externa";
 import { apiClient } from "@/lib/api/client";
+import { ApiErrorCodes } from "@/lib/api/errors";
+import { ApiError } from "@/lib/api/types";
 
 /**
  * O que `/api/v1/agenda/horarios-livres` devolve — e três dos cinco campos
@@ -49,6 +52,36 @@ export interface HorariosLivresFiltro {
   duracao_minutos?: number;
 }
 
+// A agenda pode mudar enquanto a página está aberta. A recusa esperada
+// é um resultado de leitura, não uma falha com toast ou retentativa.
+export async function consultarHorariosLivres(
+  filtro: HorariosLivresFiltro,
+): Promise<HorariosLivresResposta | { agendaExterna: AgendaExterna }> {
+  const qs = new URLSearchParams({
+    event_type_id: filtro.event_type_id,
+    de: filtro.de,
+    ate: filtro.ate,
+  });
+  if (filtro.owner_user_id) qs.set("owner_user_id", filtro.owner_user_id);
+  if (filtro.duracao_minutos) qs.set("duracao_minutos", String(filtro.duracao_minutos));
+  try {
+    const resposta = await apiClient.get<{ data: HorariosLivresResposta } | HorariosLivresResposta>(
+      `/api/v1/agenda/horarios-livres?${qs.toString()}`,
+    );
+    return "data" in resposta ? resposta.data : resposta;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 422) {
+      if (err.code === ApiErrorCodes.agenda_feegow_context_required) {
+        return { agendaExterna: "feegow" };
+      }
+      if (err.code === ApiErrorCodes.agenda_amigo_context_required) {
+        return { agendaExterna: "amigo" };
+      }
+    }
+    throw err;
+  }
+}
+
 /**
  * `enabled` desligado enquanto não houver tipo de agendamento: sem ele a rota
  * responde 422, e um 422 previsível não deve virar toast de erro na cara de
@@ -59,20 +92,8 @@ export function useHorariosLivres(filtro: HorariosLivresFiltro | null) {
     queryKey: ["agenda", "horarios-livres", filtro],
     enabled: filtro !== null,
     queryFn: async () => {
-      const qs = new URLSearchParams({
-        event_type_id: filtro!.event_type_id,
-        de: filtro!.de,
-        ate: filtro!.ate,
-      });
-      if (filtro!.owner_user_id) qs.set("owner_user_id", filtro!.owner_user_id);
-      if (filtro!.duracao_minutos) qs.set("duracao_minutos", String(filtro!.duracao_minutos));
       try {
-        const r = await apiClient.get<{ data: HorariosLivresResposta }>(
-          `/api/v1/agenda/horarios-livres?${qs.toString()}`,
-        );
-        // `ok()` embrulha em `data` — desembrulhar aqui evita que cada tela
-        // repita o caminho e erre em uma delas.
-        return (r as unknown as { data: HorariosLivresResposta }).data ?? (r as unknown as HorariosLivresResposta);
+        return await consultarHorariosLivres(filtro!);
       } catch (err) {
         showApiError(err);
         throw err;

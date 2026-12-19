@@ -648,7 +648,7 @@ function temTraducao(idioma: Idioma): (chave: string) => boolean {
  * ficam como estão.
  */
 const COMPLETOS_ALEM_DO_ESPANHOL = IDIOMAS_VISIVEIS.filter(
-  // Com só pt-BR/es visíveis, inferir um type guard estreitaria o array a never[].
+  // Com pt-BR/es como únicos `completo` (o inglês é `telas_principais`), inferir um type guard estreitaria o array a never[].
   (idioma): boolean => idioma.nivel === "completo" && idioma.codigo !== "pt-BR" && idioma.codigo !== "es",
 ).map((idioma) => idioma.codigo);
 
@@ -1043,13 +1043,6 @@ const DADO_DO_OPERADOR_CONGELADO: { arquivo: string; expressao: string; motivo: 
     arquivo: "app/app/prospecting/_client.tsx",
     expressao: "label",
     motivo: "par do array as const literal declarado nas linhas 636-639",
-  },
-  {
-    arquivo: "app/app/settings/conversoes/_linksRastreaveis.tsx",
-    expressao: "h",
-    motivo:
-      "cabeçalho de tabela: o array já sai traduzido na linha 138 e o t(h) é a segunda passagem pelo " +
-      "dicionário sobre o mesmo valor",
   },
   {
     arquivo: "app/app/settings/tenant/financeiro/_client.tsx",

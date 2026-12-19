@@ -13,15 +13,33 @@
  *  7. escrita fora do consentido, e poder separado (`conversations:write`, `config:write`), seguem
  *     recusados COM motivo, e a TENTATIVA vai para o audit (`authz.denied`) com token e módulo.
  */
+import { generateKeyPairSync } from "node:crypto";
+
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requireRole } from "@/lib/auth/require-role";
 import type { AuthUser } from "@/lib/auth/types";
+import { emitirJwtDeContexto } from "@/lib/modulo/jwt-de-contexto";
 
 import { resolveAuthDual } from "./auth-dual";
+import { esquecerAtribuicoesDoModulo, metadataDaAtribuicaoDoModulo } from "@/lib/audit/atribuicao-do-modulo";
 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
+
+const chave = vi.hoisted(() => ({ pem: "" }));
+
+vi.mock("@/lib/modulo/jwt-de-contexto", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/modulo/jwt-de-contexto")>(
+    "@/lib/modulo/jwt-de-contexto",
+  );
+  return {
+    ...actual,
+    verificarJwtDeContexto: (jwt: string, esperado: Parameters<typeof actual.verificarJwtDeContexto>[1]) =>
+      actual.verificarJwtDeContexto(jwt, { chavePem: chave.pem, ...esperado }),
+  };
+});
+
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({ session: true })) }));
 
@@ -37,6 +55,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       const c: Record<string, unknown> = {};
       c.select = () => c;
       c.eq = () => c;
+      c.is = () => c;
       c.maybeSingle = async () => ({ data: banco.linhas[tabela] ?? null, error: null });
       return c;
     },
@@ -53,17 +72,37 @@ const { validateBearerToken } = await import("@/lib/mcp/auth");
 const { audit } = await import("@/lib/audit");
 
 const ORG = "22222222-2222-4222-8222-222222222222";
+const PESSOA = "33333333-3333-4333-8333-333333333333";
 const TOKEN = "aaaaaaaa-1111-4111-8111-111111111111";
 const INST = "cccccccc-3333-4333-8333-333333333333";
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 
 const OPCOES = { requestId: "req-1", resource: "contacts", role: "viewer" as const, scope: "mcp:read" };
 
-function req(metodo: string, caminho: string) {
+function req(metodo: string, caminho: string, contexto?: string) {
   return new NextRequest(`http://localhost${caminho}`, {
     method: metodo,
-    headers: { authorization: "Bearer dsk_abc_def" },
+    headers: {
+      authorization: "Bearer dsk_abc_def",
+      ...(contexto !== undefined ? { "x-module-context": contexto } : {}),
+    },
   });
+}
+
+function novaChavePem(): string {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  return privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+}
+
+/** JWT de contexto REAL: só o relógio e a chave do host são de teste. */
+async function jwt(): Promise<string> {
+  const emitido = await emitirJwtDeContexto({
+    pessoaId: PESSOA,
+    organizationId: ORG,
+    installationId: INST,
+    chavePem: chave.pem,
+  });
+  return emitido!.jwt;
 }
 
 /**
@@ -88,7 +127,11 @@ const AREAS_DECLARADAS = [
   "area.configuracao.leitura",
 ];
 
-function pacote(consentidas: string[], declaradas: string[] = AREAS_DECLARADAS) {
+function pacote(
+  consentidas: string[],
+  declaradas: string[] = AREAS_DECLARADAS,
+  papelDaPessoa: string | null = null,
+) {
   banco.linhas = {
     api_tokens: { extension_installation_id: INST, module_slug: "acme/comanda", revoked_at: null },
     extension_installations: {
@@ -105,6 +148,7 @@ function pacote(consentidas: string[], declaradas: string[] = AREAS_DECLARADAS) 
       },
     },
     organization_extensions: { enabled: true, consented_areas: consentidas },
+    user_organizations: papelDaPessoa ? { role: papelDaPessoa } : null,
   };
 }
 
@@ -116,6 +160,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   banco.consultas.length = 0;
   banco.linhas = {};
+  chave.pem = chave.pem || novaChavePem();
+  esquecerAtribuicoesDoModulo();
 });
 
 describe("resolveAuthDual — token de módulo", () => {
@@ -370,5 +416,90 @@ describe("resolveAuthDual — sem módulo, nada muda", () => {
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.via).toBe("session");
     expect(banco.consultas).toEqual([]);
+  });
+});
+
+/**
+ * ATRIBUIÇÃO DO MÓDULO PARA O AUDIT DA MESMA REQUISIÇÃO (#5306).
+ *
+ * O rastro do módulo não é montado rota por rota: `resolveAuthDual` registra a atribuição (token,
+ * módulo e pessoa do JWT) na ESCRITA de módulo aprovada, e o escritor de audit a colhe pelo
+ * `requestId`. Estes casos provam o ponto de registro: a escrita aprovada registra, e leitura,
+ * ator humano, escrita recusada e token comum não registram.
+ */
+describe("atribuição do módulo na escrita aprovada", () => {
+  const escrita = {
+    requestId: "req-atribuicao",
+    resource: "contacts",
+    role: "agent" as const,
+    scope: "mcp:write",
+  };
+
+  it("escrita de módulo APROVADA registra token, módulo e pessoa do JWT", async () => {
+    moduloAutenticado();
+    pacote(["area.contatos.escrita"], AREAS_DECLARADAS, "manager");
+    const r = await resolveAuthDual(req("POST", "/api/v1/contacts", await jwt()), escrita);
+    expect(r.ok).toBe(true);
+
+    expect(metadataDaAtribuicaoDoModulo(escrita.requestId, TOKEN)).toEqual({
+      actor_api_token_id: TOKEN,
+      module: "acme/comanda",
+      person_id: PESSOA,
+    });
+  });
+
+  it("o GET do mesmo módulo não registra nada (colheita é da escrita)", async () => {
+    moduloAutenticado();
+    pacote(["area.contatos.leitura"], AREAS_DECLARADAS, "manager");
+    const r = await resolveAuthDual(
+      req("GET", "/api/v1/contacts", await jwt()),
+      { ...escrita, role: "viewer", scope: "mcp:read" },
+    );
+    expect(r.ok).toBe(true);
+    expect(metadataDaAtribuicaoDoModulo(escrita.requestId, TOKEN)).toEqual({});
+  });
+
+  it("ator humano (sessão) não registra atribuição de módulo", async () => {
+    const user = {
+      id: USER_ID,
+      email: "a@example.com",
+      full_name: null,
+      avatar_url: null,
+      is_platform_admin: false,
+      idioma: "pt-BR" as const,
+      organizations: [{ organization_id: ORG, organization_name: "Org", role: "agent" }],
+    } as AuthUser;
+    vi.mocked(requireRole).mockResolvedValue({ ok: true, user, org: { orgId: ORG, role: "agent" } } as never);
+    const r = await resolveAuthDual(
+      new NextRequest("http://localhost/api/v1/contacts", { method: "POST" }),
+      escrita,
+    );
+    expect(r.ok).toBe(true);
+    expect(metadataDaAtribuicaoDoModulo(escrita.requestId, null)).toEqual({});
+  });
+
+  it("escrita RECUSADA não registra: a atribuição nasce só do que foi aprovado", async () => {
+    moduloAutenticado();
+    pacote(["area.contatos.leitura"], AREAS_DECLARADAS, "manager");
+    const r = await resolveAuthDual(req("POST", "/api/v1/contacts", await jwt()), escrita);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(await codigoDe(r.response)).toBe("module_area_not_granted");
+    expect(metadataDaAtribuicaoDoModulo(escrita.requestId, TOKEN)).toEqual({});
+  });
+
+  it("token comum (não módulo) não registra atribuição, mesmo escrevendo", async () => {
+    vi.mocked(validateBearerToken).mockResolvedValue({
+      organizationId: ORG,
+      role: "agent",
+      actor: { type: "api_token", id: "tok-2", role: "agent" },
+      apiTokenId: "tok-2",
+      scopes: ["mcp:read", "mcp:write"],
+    });
+    const r = await resolveAuthDual(req("POST", "/api/v1/messages"), {
+      ...escrita,
+      resource: "messages",
+    });
+    expect(r.ok).toBe(true);
+    expect(metadataDaAtribuicaoDoModulo(escrita.requestId, "tok-2")).toEqual({});
   });
 });

@@ -251,6 +251,21 @@ describe("aceite de turno no banco real", () => {
     expect(check.rows).toEqual([{ convalidated: true }]);
   }, 300_000);
 
+  it("o layout da 9767 sobrevive ao aceite do turno: as 34 permissões e o configure revalidando os dois", async () => {
+    // A 9767 (layout, #5977) e esta frente redefinem as MESMAS duas funções. A que vier por último
+    // no baseline apagava a outra sem conflito de texto; aqui o banco aplicado responde pelas duas.
+    const validas = async (lista: unknown[]) => (await rpc("permissoes_validas", [JSON.stringify(lista)])) as boolean;
+    expect(await validas(["layout.apply", "theme.apply", "turn.send", "turn.handoff", "turn.context"])).toBe(true);
+    const id = (await install()).installation_id;
+    const layout = { density: "comfortable", show_description: true, layout: "inbox-em-trilho" };
+    await expect(configure(id, 0, true, permissions, orgA, adminA, { ...layout, layout: "outro" }))
+      .rejects.toThrow("extension_invalid_input");
+    await expect(configure(id, 0, true, null, orgA, adminA, layout)).rejects.toThrow("extension_permission_not_accepted");
+    await configure(id, 0, true, permissions, orgA, adminA, layout);
+    const row = (await pool.query("select configuration->>'layout' layout, accepted_permissions from public.organization_extensions where organization_id=$1 and installation_id=$2", [orgA, id])).rows[0];
+    expect(row).toEqual({ layout: "inbox-em-trilho", accepted_permissions: permissions });
+  });
+
   it("a assinatura nova de configurar não é RPC pública e a antiga não sobrevive", async () => {
     const signature = "public.fn_extensions_configure(uuid,uuid,uuid,uuid,integer,boolean,jsonb,jsonb)";
     for (const role of ["anon", "authenticated"]) {

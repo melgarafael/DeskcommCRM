@@ -60,6 +60,7 @@ import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
 import { autorizaCron } from "@/lib/auth/cron-auth";
+import { chatIdDoContato, type ContatoDaFoto } from "@/lib/contacts/chat-id-do-contato";
 
 export const dynamic = "force-dynamic";
 
@@ -70,38 +71,10 @@ const REFRESH_AFTER_DAYS = 7;
 /** Foto de perfil do WhatsApp é pequena; acima disto é resposta errada. */
 const MAX_BYTES = 2 * 1024 * 1024;
 
-interface ContactRow {
+interface ContactRow extends ContatoDaFoto {
   id: string;
   organization_id: string;
-  wa_identity: string | null;
-  wa_lid: string | null;
-  phone_number: string | null;
   avatar_storage_path: string | null;
-}
-
-/**
- * Identidade do contato → o chatId que o adapter espera.
- *
- * A ORDEM daqui é a de `resolveWahaChatId` (lib/waha/send.ts) e de `chatIdOf`
- * (session-reconciler) DEPOIS do passo que só eles têm: o número da última
- * mensagem recebida (Spec 31, B4). Aquele passo é do ENVIO — responder pelo
- * número por onde a pessoa escreveu; aqui a foto é a DA FICHA, então este cron
- * segue no principal de propósito. Do `wa_lid` em diante a ordem é a mesma:
- * `wa_lid` primeiro, `wa_identity` depois, telefone por último. Esta função só
- * lia `wa_identity` — que é GERADA com o telefone antes
- * do lid (migration 0122). Num número BR cujo wa_id não tem o nono dígito, isso
- * produzia `55AA9BBBBCCCC@c.us`, endereço inexistente: o provider devolvia
- * `profilePictureURL: null`, o job carimbava "sem foto" e o avatar nunca vinha.
- * O lid não depende do telefone, por isso vem na frente.
- */
-function chatIdDoContato(c: ContactRow): string | null {
-  if (c.wa_lid) return `${c.wa_lid}@lid`;
-  if (c.wa_identity?.startsWith("lid:")) return `${c.wa_identity.slice(4)}@lid`;
-  if (c.wa_identity?.startsWith("phone:")) {
-    return `${c.wa_identity.slice(6).replace(/\D/g, "")}@c.us`;
-  }
-  if (c.phone_number) return `${c.phone_number.replace(/\D/g, "")}@c.us`;
-  return null;
 }
 
 type SessaoComEstado = ChannelSessionRef & { status: string | null; archived_at: string | null };
@@ -126,17 +99,36 @@ async function handle(req: NextRequest): Promise<Response> {
 
   // Nunca buscados (null) OU buscados há mais de REFRESH_AFTER_DAYS.
   //
+  // Alvo: pessoa com identidade do WhatsApp OU o contato do grupo
+  // (`kind = 'whatsapp_group'`), que nasce sem `wa_identity`/`wa_lid`/telefone
+  // e só tem `source_metadata.group_chat_id`. Antes o filtro era
+  // `.not("wa_identity", "is", null)`, e o grupo nunca entrava na varredura: a
+  // foto dele nunca era baixada. Cada alvo entra combinado com o vencimento
+  // numa árvore `or` só, no mesmo formato que a consulta já usava.
+  //
   // `is_anonymized` fora é OBRIGATÓRIO, não otimização: sem esse filtro, um
   // contato anonimizado por pedido LGPD voltaria a ser varrido no refresh
   // seguinte e o cron BAIXARIA O ROSTO DELE DE NOVO — reintroduzindo, sozinho e
   // periodicamente, o dado pessoal que acabara de ser apagado. A anonimização é
   // declarada irreversível no produto; esta linha é o que sustenta isso.
+  const alvos = [`wa_identity.not.is.null`, `kind.eq.whatsapp_group`];
+  const vencimentos = [`avatar_updated_at.is.null`, `avatar_updated_at.lt.${cutoff}`];
+  const filtroDaVarredura = alvos
+    .flatMap((alvo) => vencimentos.map((vencimento) => `and(${alvo},${vencimento})`))
+    .join(",");
   const { data: contatos, error: queryError } = await admin
     .from("contacts")
-    .select("id, organization_id, wa_identity, wa_lid, phone_number, avatar_storage_path")
-    .not("wa_identity", "is", null)
+    .select(
+      "id, organization_id, wa_identity, wa_lid, phone_number, avatar_storage_path, kind, source_metadata",
+    )
+    .or(filtroDaVarredura)
     .eq("is_anonymized", false)
-    .or(`avatar_updated_at.is.null,avatar_updated_at.lt.${cutoff}`)
+    // Foto colocada pela EQUIPE fora da varredura (migration 9663). Sem este
+    // filtro o refresh reescreveria `avatar_storage_path` — o caminho é estável
+    // por contato, com upsert — e a imagem que alguém escolheu de propósito
+    // sumiria sozinha, dias depois, sem ninguém ter pedido. A origem é o que
+    // separa "o WhatsApp não tem foto" de "a decisão foi outra".
+    .eq("avatar_source", "whatsapp")
     .order("avatar_updated_at", { ascending: true, nullsFirst: true })
     .limit(SCAN_LIMIT);
 

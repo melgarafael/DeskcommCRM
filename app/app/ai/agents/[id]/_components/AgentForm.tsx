@@ -196,6 +196,8 @@ type Props = (EditProps | CreateProps) & {
    * para dizer algo importante.
    */
   funis?: FunilDaResposta[];
+  /** Funis ARQUIVADOS que seguem marcados no agente (#6594) — ver `FunisDoAgente`. */
+  funisArquivadosMarcados?: FunilDaResposta[];
   /** Quanto de cada funil o assistente sabe percorrer (spec 17 passo 4). */
   cobertura?: CoberturaPorFunil;
   /**
@@ -254,7 +256,7 @@ interface FormState {
   reply_min_interval_ms: number | null;
   followup: FollowupValue;
   voz_enabled: boolean;
-  voz_quando: "nunca" | "espelhar" | "sempre" | "quando_pede";
+  voz_quando: "nunca" | "espelhar" | "sempre" | "quando_pede" | "agente_decide";
   // Papel OPERADOR (spec 16 §3.2) — o que mexe no sistema depois da conversa.
   operator_enabled: boolean;
   /** "" = herda o modelo do Conversador (vira null no payload). */
@@ -1358,6 +1360,7 @@ export function AgentForm(props: Props) {
           ) : null}
           <FunisDoAgente
             funis={funis}
+            arquivados={props.funisArquivadosMarcados}
             cobertura={props.cobertura}
             numeros={numerosDoAgente(
               [form.channel_session_id, ...(props.numerosDoRoteador ?? [])],
@@ -1488,6 +1491,11 @@ export function AgentForm(props: Props) {
                   agentId={props.mode === "edit" ? props.agent.id : undefined}
                   modoInicial={
                     props.mode === "edit" ? (props.agent.config ?? {}).knowledge_mode : undefined
+                  }
+                  consultaObrigatoriaInicial={
+                    props.mode === "edit"
+                      ? (props.agent.config ?? {}).consultar_base_sempre
+                      : undefined
                   }
                   disabled={disabled}
                 />
@@ -1964,6 +1972,9 @@ export function AgentForm(props: Props) {
                       <SelectItem value="quando_pede">
                         {t("Quando o cliente mandar ou pedir áudio")}
                       </SelectItem>
+                      <SelectItem value="agente_decide">
+                        {t("O agente decide quando falar")}
+                      </SelectItem>
                       <SelectItem value="sempre">{t("Sempre")}</SelectItem>
                       <SelectItem value="nunca">
                         {t("Nunca (desligado, sem apagar a configuração)")}
@@ -1974,6 +1985,13 @@ export function AgentForm(props: Props) {
                     <p className="text-xs text-muted-foreground">
                       {t(
                         "Responde em áudio quando o cliente manda áudio, pede áudio por escrito ou avisa que não consegue ler. Quem pede para continuar no texto segue recebendo texto.",
+                      )}
+                    </p>
+                  ) : null}
+                  {form.voz_quando === "agente_decide" ? (
+                    <p className="text-xs text-muted-foreground">
+                      {t(
+                        "O agente escolhe a cada resposta: fala em explicações, acolhimento e respostas a áudio; responde em texto em links, números para copiar, saudações e confirmações curtas. Quem manda áudio continua recebendo áudio.",
                       )}
                     </p>
                   ) : null}
@@ -2020,6 +2038,9 @@ export function AgentForm(props: Props) {
               agentId={props.mode === "edit" ? props.agent.id : undefined}
               modoInicial={
                 props.mode === "edit" ? (props.agent.config ?? {}).knowledge_mode : undefined
+              }
+              consultaObrigatoriaInicial={
+                props.mode === "edit" ? (props.agent.config ?? {}).consultar_base_sempre : undefined
               }
               disabled={disabled}
             />

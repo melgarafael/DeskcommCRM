@@ -802,14 +802,18 @@ describe("o ramo do token em tarefas, demandas e chamadas", () => {
     expect(chamada?.args).toMatchObject({ p_org: ORG_A, p_actor: PESSOA_DA_SESSAO });
   });
 
-  it("GET /api/v1/calls: as duas consultas (chamadas e contatos pessoais) filtram a organização do token", async () => {
+  it("GET /api/v1/calls: a consulta de chamadas filtra a organização do token e o corte pessoal no campo calculado", async () => {
     const { res, texto, falso } = await comoToken(LISTA_DE_CHAMADAS);
 
     expect(res.status, texto).toBe(200);
+    // #6473: acabou a consulta prévia de ids de pessoais em `contacts`; o corte
+    // é o eq `contato_pessoal = false` direto em `voice_calls` (migration 9765),
+    // sem lista de ids nem limite. Só a tabela de chamadas é tocada.
     const tabelasTocadas = falso.cadeias.map((c) => c.tabela).sort();
-    expect(tabelasTocadas).toEqual(["contacts", "voice_calls"]);
+    expect(tabelasTocadas).toEqual(["voice_calls"]);
     for (const cadeia of falso.cadeias) {
       expect(cadeia.filtros).toContainEqual(["organization_id", ORG_A]);
+      expect(cadeia.filtros).toContainEqual(["contato_pessoal", false]);
     }
   });
 });

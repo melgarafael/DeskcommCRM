@@ -108,12 +108,13 @@ async function carregarFonte(
   sourceId: string,
 ): Promise<FonteRow | null> {
   const admin = createAdminClient();
-  const { data } = await admin
+  const { data, error } = await admin
     .from("ai_knowledge_sources")
     .select(COLUNAS_DA_FONTE)
     .eq("id", sourceId)
     .eq("organization_id", organizationId)
     .maybeSingle();
+  if (error) throw new Error(`knowledge_source_read_failed: ${error.code}`);
   return (data as FonteRow | null) ?? null;
 }
 
@@ -601,7 +602,7 @@ async function fonteDoEvento(row: EventRow): Promise<{
   //
   // `product_id` segue no payload de propósito: o log do turno diz qual edição
   // disparou a carga.
-  return { fonte, ...(fonte ? {} : { motivo: "fonte_de_catalogo_indisponivel" }) };
+  return { fonte };
 }
 
 /**
@@ -611,16 +612,17 @@ async function fonteDoEvento(row: EventRow): Promise<{
  * coluna NOT NULL — todo trecho de catálogo era recusado pelo banco, e o
  * `console.warn` de cada recusa era a única evidência.
  */
-async function garantirFonteDeCatalogo(organizationId: string): Promise<FonteRow | null> {
+async function garantirFonteDeCatalogo(organizationId: string): Promise<FonteRow> {
   const admin = createAdminClient();
 
-  const { data: existente } = await admin
+  const { data: existente, error: readError } = await admin
     .from("ai_knowledge_sources")
     .select(COLUNAS_DA_FONTE)
     .eq("organization_id", organizationId)
     .eq("source_type", "catalogo")
     .eq("is_active", true)
     .maybeSingle();
+  if (readError) throw new Error(`catalog_source_read_failed: ${readError.code}`);
   if (existente) return existente as FonteRow;
 
   const { data: criada, error } = await admin
@@ -638,10 +640,7 @@ async function garantirFonteDeCatalogo(organizationId: string): Promise<FonteRow
     .select(COLUNAS_DA_FONTE)
     .single();
 
-  if (error) {
-    console.warn("[rag-indexer] não consegui criar a fonte de catálogo:", error.message);
-    return null;
-  }
+  if (error || !criada) throw new Error(`catalog_source_create_failed: ${error?.code ?? "missing_row"}`);
   return criada as FonteRow;
 }
 

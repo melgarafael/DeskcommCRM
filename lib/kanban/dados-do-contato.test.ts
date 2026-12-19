@@ -122,3 +122,29 @@ describe("anexarDadosDoContato — o que o card do funil recebe do contato", () 
     expect(leads[0]?.contact_has_avatar).toBeUndefined();
   });
 });
+
+describe("anexarDadosDoContato — o nome do contato no card (`contact_label`)", () => {
+  it("⭐ o rótulo vem de `name`, depois de `display_name`", () => {
+    const comNome = anexarDadosDoContato([lead("l1", "c1")], [contato("c1", { name: "Ana Souza", display_name: "ana_s" })]);
+    expect(comNome[0]!.contact_label).toBe("Ana Souza");
+    const soDisplay = anexarDadosDoContato([lead("l1", "c1")], [contato("c1", { name: null, display_name: "Ana (Loja)" })]);
+    expect(soDisplay[0]!.contact_label).toBe("Ana (Loja)");
+  });
+
+  it("identificador técnico não vira rótulo", () => {
+    const r = anexarDadosDoContato([lead("l1", "c1")], [contato("c1", { name: "Contato 5431", display_name: "x@lid" })]);
+    expect(r[0]!.contact_label).toBeUndefined();
+  });
+
+  it("contato anonimizado não tem rótulo", () => {
+    const r = anexarDadosDoContato([lead("l1", "c1")], [contato("c1", { name: "Ana", is_anonymized: true })]);
+    expect(r[0]!.contact_label).toBeUndefined();
+  });
+
+  it("o nome da agenda do celular nunca vaza para o card", () => {
+    const linha = { ...contato("c1", { name: null, display_name: null }), address_book_name: "Ana da Agenda" };
+    const r = anexarDadosDoContato([lead("l1", "c1")], [linha]);
+    expect(JSON.stringify(r)).not.toContain("Ana da Agenda");
+  });
+});
+

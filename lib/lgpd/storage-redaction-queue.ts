@@ -2,9 +2,8 @@
  * Storage redaction queue — drains `storage_redaction_queue` rows enqueued by
  * the cascade RPC and removes the underlying objects from Supabase Storage.
  *
- * Idempotent: rows are claimed by status transition pending → processing
- * (we set processed_at + attempts++) and finalized to deleted | failed |
- * skipped. Re-runs ignore terminal rows.
+ * Reads pending rows and records each removal outcome. A later tick can retry
+ * a pending row if recording its outcome fails after the object was removed.
  */
 
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -63,80 +62,51 @@ export async function drainStorageRedactionQueue(
     stats.attempted++;
     const nextAttempts = row.attempts + 1;
 
-    // Todo enfileiramento passa por aqui: a régua fica num ponto só.
+    let status: "deleted" | "skipped" | "pending" | "failed" = "deleted";
+    let errorMessage: string | null = null;
+
     if (!isMediaPathInOrganization(row.object_path, row.organization_id)) {
-      await admin
-        .from("storage_redaction_queue")
-        .update({
-          status: "skipped",
-          attempts: nextAttempts,
-          processed_at: new Date().toISOString(),
-          error_message: "path_outside_organization",
-        })
-        .eq("id", row.id);
-      stats.skipped++;
+      status = "skipped";
+      errorMessage = "path_outside_organization";
       logger.warn("[lgpd-redact-worker] caminho fora da organização; não removido", {
         queue_id: row.id,
         organization_id: row.organization_id,
       });
-      continue;
-    }
-
-    try {
-      const { error: removeErr } = await admin.storage
-        .from(row.bucket)
-        .remove([row.object_path]);
-
-      if (removeErr) {
-        // Treat "not found" as deleted (idempotent / object already gone).
-        const msg = removeErr.message ?? "";
-        const notFound = /not\s+found|not_found|no such/i.test(msg);
-        if (notFound) {
-          await admin
-            .from("storage_redaction_queue")
-            .update({
-              status: "skipped",
-              attempts: nextAttempts,
-              processed_at: new Date().toISOString(),
-              error_message: "object_not_found",
-            })
-            .eq("id", row.id);
-          stats.skipped++;
-          continue;
+    } else {
+      try {
+        const { error: removeErr } = await admin.storage.from(row.bucket).remove([row.object_path]);
+        if (removeErr) {
+          if (!/not\s+found|not_found|no such/i.test(removeErr.message ?? "")) {
+            throw new Error(removeErr.message || "storage_remove_failed");
+          }
+          status = "skipped";
+          errorMessage = "object_not_found";
         }
-        throw new Error(msg || "storage_remove_failed");
+      } catch (err) {
+        const terminal = nextAttempts >= MAX_ATTEMPTS;
+        status = terminal ? "failed" : "pending";
+        errorMessage = (err instanceof Error ? err.message : String(err)).slice(0, 500);
+        logger.warn("[lgpd-redact-worker] media remove failed", {
+          queue_id: row.id,
+          organization_id: row.organization_id,
+          attempts: nextAttempts,
+          terminal,
+        });
       }
-
-      await admin
-        .from("storage_redaction_queue")
-        .update({
-          status: "deleted",
-          attempts: nextAttempts,
-          processed_at: new Date().toISOString(),
-          error_message: null,
-        })
-        .eq("id", row.id);
-      stats.deleted++;
-    } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
-      const terminal = nextAttempts >= MAX_ATTEMPTS;
-      await admin
-        .from("storage_redaction_queue")
-        .update({
-          status: terminal ? "failed" : "pending",
-          attempts: nextAttempts,
-          processed_at: terminal ? new Date().toISOString() : null,
-          error_message: detail.slice(0, 500),
-        })
-        .eq("id", row.id);
-      if (terminal) stats.failed++;
-      logger.warn("[lgpd-redact-worker] media remove failed", {
-        queue_id: row.id,
-        organization_id: row.organization_id,
-        attempts: nextAttempts,
-        terminal,
-      });
     }
+
+    const { error: writeError } = await admin
+      .from("storage_redaction_queue")
+      .update({
+        status,
+        attempts: nextAttempts,
+        processed_at: status === "pending" ? null : new Date().toISOString(),
+        error_message: errorMessage,
+      })
+      .eq("organization_id", row.organization_id)
+      .eq("id", row.id);
+    if (writeError) throw new Error(`storage_redaction_queue_write_failed: ${writeError.message}`);
+    if (status !== "pending") stats[status]++;
   }
 
   return stats;

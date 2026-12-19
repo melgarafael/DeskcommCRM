@@ -162,12 +162,14 @@ traz o head do #3477 (`f90b15eba`) por merge, com a `main` como primeiro pai. O 
 mudou em relação ao texto acima:
 
 - **Migration.** As propostas 0798/0800 (nunca aplicadas na `main`) viraram uma só,
-  `supabase/migrations/20261204150100_9640_extensoes_permissao_de_turno.sql`. O
-  vocabulário fechado tem **33 nomes** (as 8 de antes, as 22 `area.*` da spec 33 e
-  as 3 de turno), e `fn_extensions_configure` parte da última definição da `main`
-  (com a reserva e a revogação do token do módulo conectado, 9441). O espelho fica
-  acima da cascata da 9243, que por sua vez fica logo acima da varredura de `anon`
-  (0116), o último bloco do baseline que cria função.
+  `supabase/migrations/20261219142619_9771_extensoes_permissao_de_turno.sql`. O
+  vocabulário fechado tem **34 nomes** (as 9 de antes, com o `layout.apply` da 9767,
+  as 22 `area.*` da spec 33 e as 3 de turno), e `fn_extensions_configure` parte da
+  última definição da `main` (9767: a reserva e a revogação do token do módulo
+  conectado, da 9441, e a validação de `configuration.layout`). Era a 9640 até
+  19/12; foi renumerada para rodar DEPOIS da 9767, que redefine as mesmas funções.
+  O espelho fica logo acima da varredura de `anon` (0116), o último bloco do
+  baseline que cria função.
 - **Aceite.** A `main` criou `lib/extensions/consentimento.ts` para o consentimento
   por ÁREA do módulo conectado. A política do aceite de TURNO mora agora em
   `lib/extensions/aceite-do-turno.ts` (antes `consentimento.ts` do #3477).

@@ -26,7 +26,12 @@ import type pg from 'pg';
 import type { Logger } from '../obs/logger';
 import type { Queryable } from '../queue/queue';
 import type { ProviderRegistry } from '../edge/llm/providers';
-import { LlmBudgetExceededError, runModelCall, type LlmEdgeConfig } from '../edge/llm/run-model-call';
+import {
+  LlmBudgetExceededError,
+  runModelCall,
+  type LlmEdgeConfig,
+  type RunModelCallInput,
+} from '../edge/llm/run-model-call';
 import type { LlmResolveOverride } from '../edge/llm/credentials';
 import type { LeadContext } from '../edge/crm/get-lead-context';
 import { LEAD_STAGES, type LeadStage } from './lead-state';
@@ -106,16 +111,39 @@ export function buildClassifierMessage(
 }
 
 /**
+ * O que o classificador pede ao modelo, num lugar só: a produção e o golden set
+ * (`scripts/avaliar-estagio.ts`) usam esta função, para a avaliação medir o pedido
+ * que o turno manda.
+ */
+export function pedidoDoEstagio(context: LeadContext, currentStage: LeadStage, resumo: string | null = null) {
+  return {
+    // Uma palavra não precisa de raciocínio, e o cliente espera por ele: este
+    // classificador roda ANTES da resposta. Medido em 60 turnos reais
+    // (14/10/2026), espera p50/p90 no modelo econômico de cada provedor:
+    // gpt-6-luna 1,7 s/3,5 s → 0,9 s/1,3 s; claude-haiku-5-5 2,0 s/3,7 s →
+    // 0,9 s/1,0 s (pensava ~240 tokens antes da palavra). Acerto contra o
+    // estágio que o agente confirmou depois: luna 15 → 20 de 60, haiku 5.5
+    // 24 → 18 — os dois acima do claude-haiku-4-5, que não pensa (13).
+    reasoning: 'none' as const,
+    messages: [{ role: 'user' as const, content: buildClassifierMessage(context, currentStage, resumo) }],
+  } satisfies Pick<RunModelCallInput, 'reasoning' | 'messages'>;
+}
+
+/** Um estágio como palavra solta, com a negação (`not`/`não`/`nao`) que vier logo antes. */
+const ESTAGIO_NO_TEXTO = new RegExp(`(?:\\b(not|não|nao)\\s+)?\\b(${LEAD_STAGES.join('|')})\\b`, 'g');
+
+/**
  * Extrai o estágio sugerido do texto do modelo (tolerante a prosa/pontuação em volta):
- * o PRIMEIRO estágio de LEAD_STAGES que aparece como palavra. Sem estágio reconhecível →
- * null (sem sugestão neste turno) — SEM ecoar o texto do modelo (pode carregar PII).
+ * o estágio que aparece PRIMEIRO NO TEXTO, como palavra. Até aqui valia o primeiro da
+ * lista LEAD_STAGES, e "lost, not won" virava `won` porque `won` vem antes na lista.
+ * Estágio negado logo antes ("not won", "não won") é pulado: a resposta "not won, lost"
+ * sugere `lost`. Só essas três negações contam — "no" fica de fora porque, em português,
+ * "está no won" afirma o estágio. Sem estágio reconhecível → null (sem sugestão neste
+ * turno) — SEM ecoar o texto do modelo (pode carregar PII).
  */
 export function parseStageSuggestion(text: string): LeadStage | null {
-  const norm = text.toLowerCase();
-  for (const stage of LEAD_STAGES) {
-    if (new RegExp(`\\b${stage}\\b`).test(norm)) {
-      return stage;
-    }
+  for (const [, negacao, stage] of text.toLowerCase().matchAll(ESTAGIO_NO_TEXTO)) {
+    if (negacao === undefined) return stage as LeadStage;
   }
   return null;
 }
@@ -148,7 +176,14 @@ export function parseStageSuggestion(text: string): LeadStage | null {
 export async function classifyStage(
   db: pg.Pool,
   cfg: LlmEdgeConfig,
-  ids: { tenantId: string; leadId: string | null; jobId?: string },
+  ids: {
+    tenantId: string;
+    leadId: string | null;
+    jobId?: string;
+    /** Dono e elo com `ai_agent_runs` herdados do turno (#4664). */
+    agentId?: string | null;
+    previewRunId?: string | null;
+  },
   args: {
     context: LeadContext;
     currentStage: LeadStage;
@@ -168,20 +203,14 @@ export async function classifyStage(
         tenantId: ids.tenantId,
         leadId: ids.leadId,
         ...(ids.jobId !== undefined ? { jobId: ids.jobId } : {}),
+        // Sem estes dois, a chamada do classificador na prévia nasce órfã: não
+        // aparece na aba do agente nem entra na soma do run (#4664).
+        agentId: ids.agentId ?? null,
+        previewRunId: ids.previewRunId ?? null,
         purpose: 'stage_classifier',
-        // Uma palavra não precisa de raciocínio, e o cliente espera por ele: este
-        // classificador roda ANTES da resposta. Medido em 60 turnos reais
-        // (14/10/2026), espera p50/p90 no modelo econômico de cada provedor:
-        // gpt-6-luna 1,7 s/3,5 s → 0,9 s/1,3 s; claude-haiku-5-5 2,0 s/3,7 s →
-        // 0,9 s/1,0 s (pensava ~240 tokens antes da palavra). Acerto contra o
-        // estágio que o agente confirmou depois: luna 15 → 20 de 60, haiku 5.5
-        // 24 → 18 — os dois acima do claude-haiku-4-5, que não pensa (13).
-        reasoning: 'none',
         ...(args.model !== undefined ? { model: args.model } : {}),
         ...(args.llmOverride !== undefined ? { llmOverride: args.llmOverride } : {}),
-        messages: [
-          { role: 'user', content: buildClassifierMessage(args.context, args.currentStage, args.resumo ?? null) },
-        ],
+        ...pedidoDoEstagio(args.context, args.currentStage, args.resumo ?? null),
       },
       { registry: deps.registry, log: deps.log },
     );

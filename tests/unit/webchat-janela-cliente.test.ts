@@ -398,6 +398,23 @@ describe("janela no DOM", () => {
     expect(temTexto("Informe seu nome.")).toBe(true);
   });
 
+  it("campo com erro fica marcado aria-invalid, e a marca sai quando o erro é corrigido", async () => {
+    await abrirJanela(roteador().fn);
+    botao("Aceitar e continuar").click();
+    await esperarTudo();
+    enviarColeta();
+    await esperarTudo();
+
+    const nome = document.querySelector('input[name="nome"]') as HTMLInputElement;
+    expect(nome.getAttribute("aria-invalid")).toBe("true");
+    expect(document.querySelector('input[name="telefone"]')!.hasAttribute("aria-invalid")).toBe(false);
+
+    nome.value = "Maria";
+    enviarColeta();
+    await esperarTudo();
+    expect(nome.hasAttribute("aria-invalid")).toBe(false);
+  });
+
   it("campo oculto não aparece no formulário de coleta", async () => {
     await abrirJanela(roteador().fn);
     botao("Aceitar e continuar").click();

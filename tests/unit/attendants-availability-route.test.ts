@@ -57,16 +57,22 @@ function sessao(papel: Role) {
 }
 
 /** Dublê do admin client: responde por tabela e serve o auth.admin do nome. */
-function fazerAdmin(porTabela: Record<string, unknown[]>) {
+function fazerAdmin(porTabela: Record<string, unknown[]>, maxRows = Infinity) {
   const from = (tabela: string) => {
+    let intervalo: [number, number] | null = null;
+    const listas: Array<[string, string[]]> = [];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const chain: any = {
       select: () => chain,
       eq: () => chain,
       is: () => chain,
-      in: () => chain,
-      then: (res: (v: unknown) => unknown) =>
-        Promise.resolve({ data: porTabela[tabela] ?? [], error: null }).then(res),
+      in: (coluna: string, valores: string[]) => { listas.push([coluna, valores]); return chain; },
+      order: () => chain,
+      range: (inicio: number, fim: number) => { intervalo = [inicio, fim]; return chain; },
+      then: (res: (v: unknown) => unknown) => {
+        const linhas = (porTabela[tabela] ?? []).filter((linha) => listas.every(([col, valores]) => !(col in (linha as object)) || valores.includes((linha as Record<string, string>)[col]!)));
+        return Promise.resolve({ data: intervalo ? linhas.slice(intervalo[0], Math.min(intervalo[1] + 1, intervalo[0] + maxRows)) : linhas, error: null }).then(res);
+      },
     };
     return chain;
   };
@@ -127,6 +133,32 @@ async function chamar() {
 }
 
 describe("GET /api/v1/attendants/availability", () => {
+  it("não corta os membros, a disponibilidade ou a carga ao passar de mil linhas", async () => {
+    sessao("agent");
+    const membros = Array.from({ length: 1001 }, (_, i) => ({ user_id: `user-${String(i).padStart(4, "0")}`, role: "agent" }));
+    const disponibilidade = membros.map((m) => ({ ...EQUIPE.attendant_availability[0]!, user_id: m.user_id }));
+    const conversas = Array.from({ length: 1001 }, (_, i) => ({ id: `c-${i}`, assigned_to_user_id: membros[0]!.user_id }));
+    vi.mocked(createAdminClient).mockReturnValue(fazerAdmin({ user_organizations: membros, attendant_availability: disponibilidade, conversations: conversas }) as unknown as ReturnType<typeof createAdminClient>);
+    const res = await chamar();
+    const body = (await res.json()) as { data: Array<{ user_id: string; current_load: number; is_available: boolean }> };
+    expect(body.data).toHaveLength(1001);
+    expect(body.data[0]?.current_load).toBe(1001);
+    expect(body.data[1000]?.is_available).toBe(true);
+  });
+
+  it("não corta os setores quando a instalação usa max_rows abaixo de mil", async () => {
+    sessao("agent");
+    const setores = Array.from({ length: 5 }, (_, i) => ({ user_id: ANA, sector_id: `setor-${i}` }));
+    vi.mocked(createAdminClient).mockReturnValue(
+      fazerAdmin({ ...EQUIPE, attendant_sector_members: setores }, 2) as unknown as ReturnType<
+        typeof createAdminClient
+      >,
+    );
+    const res = await chamar();
+    const body = (await res.json()) as { data: Array<{ user_id: string; sector_ids: string[] }> };
+    expect(body.data.find((m) => m.user_id === ANA)?.sector_ids).toHaveLength(5);
+  });
+
   it("devolve exatamente os campos que o painel de atendimento consome", async () => {
     sessao("agent");
     vi.mocked(createAdminClient).mockReturnValue(
@@ -164,6 +196,7 @@ describe("GET /api/v1/attendants/availability", () => {
         "is_available",
         "last_heartbeat_at",
         "name",
+        "online_any_time",
         "present",
         "role",
         "schedule",

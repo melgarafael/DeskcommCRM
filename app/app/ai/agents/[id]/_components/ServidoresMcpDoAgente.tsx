@@ -63,6 +63,7 @@ const MENSAGEM_DO_ERRO: Record<ErroDaAcao, string> = {
   unauthenticated: "Sua sessão expirou. Entre de novo para continuar.",
   forbidden_tenant: "Não foi possível identificar a empresa ativa desta sessão.",
   forbidden_role: "Só administradores gerenciam os servidores MCP do agente.",
+  mfa_required: "Confirme o código do aplicativo de verificação para continuar.",
   validation_failed: "Confira os campos: algum valor não foi aceito.",
   agente_inexistente: "Este agente não foi encontrado.",
   servidor_inexistente: "Este servidor não existe mais.",

@@ -138,6 +138,20 @@ Aba **Planos**:
 - Plano negociado com um só cliente: **Esconder das empresas**. Ele ganha o selo "Só você
   atribui", e a empresa não o vê nem o escolhe.
 
+### Página de vendas e link de cadastro
+
+O caminho que já funciona: a página de vendas fica no domínio principal
+(`https://SEUDOMINIO.com`) e o CRM num subdomínio (`https://crm.SEUDOMINIO.com`). Em cada
+plano, o botão da página de vendas aponta para o cadastro já com o plano escolhido, pelo
+endereço absoluto do CRM: `/signup?plano=ID_DO_PLANO`.
+
+Para pegar esse link sem abrir o banco, use **Copiar link de cadastro**, ao lado de cada plano
+em **Cobrança › Planos**. O botão copia o endereço absoluto do cadastro com o id daquele plano
+(o mesmo que o botão do site usa). O botão só aparece em plano oferecido às empresas e não
+arquivado, que são os únicos que o cadastro aceita. Quem abre o link cai em `/signup` com o plano já marcado no
+seletor; o próprio `?plano=` escolhe a moeda do plano, então não é preciso juntar `?moeda=` —
+`/signup?moeda=USD` continua servindo para filtrar pela moeda sem escolher plano.
+
 ## Testar e publicar
 
 1. Crie uma empresa de teste com outro e-mail seu e, em **Plano de cobrança**, escolha um plano.
@@ -270,6 +284,38 @@ linha por empresa que paga, com **Copiar link de pagamento**.
 
 **Desligar** a cobrança faz os limites dos planos deixarem de valer e libera as empresas
 suspensas por falta de pagamento (a tela mostra quantas). Nada é cancelado no provedor.
+
+## Programa de indicação
+
+Quem revende pode deixar as próprias **empresas-clientes** indicarem o sistema e ganhar
+comissão por isso. O link é de cada empresa-cliente, não da instalação: cada uma tem o seu
+endereço, e quem se cadastra por ele nasce ligado a quem indicou.
+
+- **O link.** É `SEU-ENDERECO/signup?indica=CODIGO`, onde o código é `IND` mais 10 caracteres
+  derivados da empresa que indica. Não há nada a cadastrar nem tabela nova: o link sai do
+  próprio cadastro da empresa (`lib/cobranca/indicacao.ts`, `linkDeIndicacao`) e aparece para
+  ela em Configurações › Plano e cobrança, com a cobrança ligada. Quem indica repassa o link;
+  quem chega por ele cria a conta no caminho de cadastro de sempre.
+- **A atribuição.** No cadastro da empresa nova fica gravado `settings.indicacao` (código, a
+  empresa que indicou e a data) no momento em que ela nasce, e só com o módulo **Cobrança**
+  ligado na instalação. **O primeiro toque manda**: um segundo link, ou um recadastro, não
+  troca a empresa que indicou. Indicação de empresa suspensa não vale; quem revende confere
+  as indicações antes de pagar.
+- **A comissão.** Só **assinatura paga** rende: estado ativo **e** com pagamento já recebido.
+  Teste grátis, atraso e cancelamento aparecem na lista com zero — a pessoa vê a indicação
+  dela sem o sistema prometer o que não entrou. O padrão é **20% do preço do plano**; o valor
+  é calculado em centavos e somado **por moeda** (real, dólar e euro não se misturam).
+- **O pagamento da comissão fica fora do sistema.** O DeskcommCRM calcula o **a receber** de
+  cada indicador (`relatorioDoIndicador`) e o mostra na tela da empresa-cliente, com as
+  empresas que ela indicou, se a assinatura de cada uma está paga e a comissão — sem o dono
+  de nenhuma empresa. A relação completa (indicadora, indicada, o dono de cada uma, se a
+  assinatura está paga e a comissão) fica na aba **Indicações** da área de cobrança, só para
+  quem revende. Pagar é do revendedor, que confere ali antes de pagar. Cada indicação gravada
+  também entra no registro de auditoria do cadastro (`tenant.created_by_signup`).
+
+Quem chega pelo link **criando a conta com o Google** não leva a indicação: o código não
+atravessa a ida e volta do provedor de login. Para valer, o cadastro tem de ser o de e-mail.
+Uma empresa que já existia não ganha indicação retroativa — a atribuição é do nascimento.
 
 ## Nota fiscal
 

@@ -117,11 +117,11 @@ tabela do §0: medir em **Settings → Usage**, limpar o que dá (§0.4), ou sub
 | 3 | **Autohospedar** o Supabase | a cota deixa de existir; o custo vira a VPS | instalação nova é um comando; migração com dados é à mão, pelo [runbook de migração](migrar-para-supabase-local.md) |
 
 **1. Limpar — custo zero, e o que exatamente sai.** O cron `data-retention` roda às 04h40
-(`docker/scheduler/entrypoint.sh:184`) e poda as tabelas que crescem sozinhas; o que ele apaga e as
+(`docker/scheduler/entrypoint.sh:192`) e poda as tabelas que crescem sozinhas; o que ele apaga e as
 alavancas (`JOB_QUEUE_RETENTION_DAYS`, `AUDIT_LOG_RETENTION_DAYS`, as de telemetria de IA) estão em
 §4.1 e §4.2. Para o storage há dois crons, e eles trabalham em par:
 
-- `media-retention`, às 05h20 (`docker/scheduler/entrypoint.sh:188`), enfileira o arquivo de mensagem
+- `media-retention`, às 05h20 (`docker/scheduler/entrypoint.sh:196`), enfileira o arquivo de mensagem
   mais velho que `organizations.media_retention_days` — padrão **365** dias, piso **30**
   (`supabase/migrations/20260926200200_0432_poda_de_midia.sql:35`) — e o órfão de conversa apagada;
   a rodada enfileira até 10 mil arquivos (`app/api/v1/cron/media-retention/route.ts:39-41`);
@@ -345,8 +345,11 @@ mesmo cron e com o piso também dentro do banco:
 
 O traço do turno tem um [leitor técnico pela API](../specs/leitor-tecnico-do-traco-do-turno.md), restrito a gerentes da organização. Ele explicita o limite consultável e projeta recibos sem mensagens livres de erro. É uma entrega parcial: a tela permanece na issue #3201; uma lista vazia não prova que houve expurgo.
 
-`event_log` não tem poda, de propósito: é o livro-razão que impede os gatilhos
-de tempo de reenviarem WhatsApp.
+`event_log` não tem poda de LINHA, de propósito: é o livro-razão que impede os
+gatilhos de tempo de reenviarem WhatsApp. O conteúdo do evento já processado,
+sim: aos 14 dias, sem variável de ambiente, as chaves de conteúdo saem do
+`payload` e ficam as que os gatilhos conferem. Para ver a lista em vigor:
+`grep -n 'v_chaves text' supabase/baseline.sql | tail -1`.
 
 O piso do audit não é sugestão de estilo: ele mora **dentro** de
 `fn_expurgar_auditoria_vencida`, então nem quem tem a chave de serviço apaga

@@ -58,6 +58,11 @@ describe("Agentes: o termo casa também com a descrição (#4593)", () => {
     expect(achados("SEGUNDA VIA")).toEqual(["Financeiro"]);
   });
 
+  it("«pre vendas» — as duas palavras, em separado — acha pela descrição (#4593)", () => {
+    expect(achados("pre vendas")).toEqual(["Kelly"]);
+    expect(achados("vendas pre")).toEqual(["Kelly"]);
+  });
+
   it("termo que existe no nome continua encontrando", () => {
     expect(achados("kelly")).toEqual(["Kelly"]);
     expect(achados("financeiro")).toEqual(["Financeiro"]);

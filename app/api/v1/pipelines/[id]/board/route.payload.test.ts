@@ -24,6 +24,9 @@ import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+// O portão do módulo Empresas e pessoas pergunta à INSTALAÇÃO (cliente admin): aqui ele fica desligado, e o
+// teste de custo prova que o quadro sem B2B não lê empresa nenhuma.
+vi.mock("@/lib/kanban/empresa-no-card-ligada", () => ({ empresaNoCardLigada: vi.fn(async () => false) }));
 vi.mock("@/lib/auth/server", () => ({
   loadAuthUser: vi.fn(async () => ({
     id: "11111111-1111-4111-8111-111111111111",
@@ -236,8 +239,10 @@ describe("GET /board — o payload do card (fatia 1 do #3945)", () => {
     // o caso com proposta está em `route-proxima-acao.test.ts`.
     expect(porTabela("crm_leads")).toBe(1);
     expect(porTabela("conversations")).toBe(1);
-    // Duas leituras de `contacts`, e as duas são UMA por quadro: a dos contatos
-    // pessoais (que o card não lista) e a dos marcadores/telefone do card.
-    expect(porTabela("contacts")).toBe(2);
+    // Uma leitura de `contacts`, feita em lote por quadro: a dos
+    // marcadores/telefone do card. #6473 removeu a segunda leitura (ids de
+    // contatos pessoais): o corte agora é o campo calculado `contato_pessoal`
+    // aplicado na própria query de `crm_leads`, sem consulta prévia a contacts.
+    expect(porTabela("contacts")).toBe(1);
   });
 });

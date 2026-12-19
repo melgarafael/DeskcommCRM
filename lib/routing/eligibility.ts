@@ -74,6 +74,33 @@ export function localMoment(now: Date, timezone: string): { dow: number; hhmm: s
   return { dow, hhmm };
 }
 
+/** "HH:MM" → minuto do dia (0–1440). */
+function minutoDoDia(hhmm: string): number {
+  const [h, m] = hhmm.split(":");
+  return Number(h) * 60 + Number(m);
+}
+
+/**
+ * O minuto em que a janela FECHA (exclusivo). `24:00` e `23:59` valem 1440, a
+ * meia-noite seguinte (#6584).
+ *
+ * `24:00` é a forma explícita, que a API aceita. `23:59` é a que a tela grava:
+ * o `<input type="time">` não escreve 24:00, então "o dia inteiro" chega aqui
+ * como 00:00–23:59. Lido ao pé da letra, com fim exclusivo, isso tirava do
+ * plantão e do roteamento, entre 23:59:00 e 23:59:59, quem atende o dia todo —
+ * e abria esse buraco em todo turno noturno dividido (22:00–23:59 + 00:00–06:00).
+ *
+ * Ler `23:59` como fim do dia conserta quem JÁ salvou assim sem pedir que edite
+ * nada. O custo é um minuto: uma janela 08:00–23:59 passa a cobrir também o
+ * último minuto do dia. Qualquer outro fim continua exclusivo — 18:00 fecha às
+ * 18:00. A agenda lê pela MESMA regra (`horariosLivres` e, no banco,
+ * `fn_calendar_service_person_available`), senão o selo e a agenda diriam
+ * coisas diferentes da mesma jornada.
+ */
+export function minutoDoFimDaJanela(fim: string): number {
+  return fim === "23:59" ? 1440 : minutoDoDia(fim);
+}
+
 /**
  * `now` cai dentro de alguma janela do schedule?
  * `windows` vazio (default do DB `{}`) = sem restrição de horário ⇒ true (24/7);
@@ -87,7 +114,10 @@ export function isWithinSchedule(
   if (windows.length === 0) return true;
   const timezone = schedule?.timezone || "America/Sao_Paulo";
   const { dow, hhmm } = localMoment(now, timezone);
-  return windows.some((w) => w.dow === dow && hhmm >= w.start && hhmm < w.end);
+  const minuto = minutoDoDia(hhmm);
+  return windows.some(
+    (w) => w.dow === dow && minuto >= minutoDoDia(w.start) && minuto < minutoDoFimDaJanela(w.end),
+  );
 }
 
 /**
@@ -111,10 +141,15 @@ export function isWithinSchedule(
  * diziam — a tela lia presença e o roteador lia a jornada.
  */
 export function estaDePlantao(
-  input: { isAvailable: boolean; schedule?: Pick<AvailabilitySchedule, "timezone" | "windows"> | null },
+  input: {
+    isAvailable: boolean;
+    schedule?: Pick<AvailabilitySchedule, "timezone" | "windows"> | null;
+    /** `true` = recebe conversa online a qualquer hora (A29, parte 2): a jornada não vale. */
+    onlineAnyTime?: boolean;
+  },
   now: Date,
 ): boolean {
-  return input.isAvailable && isWithinSchedule(input.schedule ?? null, now);
+  return input.isAvailable && (input.onlineAnyTime === true || isWithinSchedule(input.schedule ?? null, now));
 }
 
 /**
@@ -170,14 +205,21 @@ export interface AttendantEligibilityInput {
   capacityUnlimited?: boolean;
   /** Conversas abertas atribuídas ao atendente (carga atual). */
   currentLoad: number;
+  /**
+   * `true` = recebe conversa online a qualquer hora (A29, parte 2): a jornada
+   * publicada serve à Agenda (visitas) e NÃO restringe o roteamento desta pessoa.
+   * Ausente/`false` é o de sempre (a jornada restringe). A chave `isAvailable`
+   * continua mandando.
+   */
+  onlineAnyTime?: boolean;
   schedule?: Pick<AvailabilitySchedule, "timezone" | "windows"> | null;
 }
 
-/** disponível ∧ com folga (carga < capacidade, ou sem limite) ∧ dentro do horário (§5). */
+/** disponível ∧ com folga (carga < capacidade, ou sem limite) ∧ dentro do horário (§5), ou a qualquer hora se a pessoa optou. */
 export function isAttendantEligible(input: AttendantEligibilityInput, now: Date): boolean {
   return (
     input.isAvailable &&
     (input.capacityUnlimited === true || input.currentLoad < input.capacity) &&
-    isWithinSchedule(input.schedule ?? null, now)
+    (input.onlineAnyTime === true || isWithinSchedule(input.schedule ?? null, now))
   );
 }

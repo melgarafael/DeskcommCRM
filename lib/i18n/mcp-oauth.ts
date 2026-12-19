@@ -31,6 +31,16 @@ export const TEXTOS_MCP_OAUTH = {
   "Também criar e alterar contatos, negócios, agenda, tarefas e automações, como um administrador.": {
     es: "También crear y modificar contactos, negocios, agenda, tareas y automatizaciones, como un administrador.",
   },
+  "Também gravar a ficha direto e comandar o atendimento": {
+    es: "También guardar la ficha directamente y controlar la atención",
+  },
+  'Gravar a ficha direto só vale junto de "Ler e alterar".': {
+    es: 'Guardar la ficha directamente solo vale junto con "Leer y modificar".',
+  },
+  "Grava a ficha do cliente na hora, sem proposta para confirmar, e deixa pausar, retomar, encerrar e reabrir o atendimento das conversas.":
+    {
+      es: "Guarda la ficha del cliente al instante, sin propuesta que confirmar, y permite pausar, retomar, cerrar y reabrir la atención de las conversaciones.",
+    },
   "E enviar mensagens de WhatsApp e materiais diretamente aos seus clientes, em nome da empresa.": {
     es: "Y enviar mensajes de WhatsApp y materiales directamente a tus clientes, en nombre de la empresa.",
   },

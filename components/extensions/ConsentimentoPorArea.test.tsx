@@ -57,6 +57,7 @@ function conectada(overrides: Partial<InstalledExtensionView> = {}): InstalledEx
     revision: 3,
     configuration: { density: "comfortable", show_description: true },
     theme_palette: null,
+    layout_offered: null,
     compatible: true,
     compatibility_reason: null,
     installation_revision: 1,

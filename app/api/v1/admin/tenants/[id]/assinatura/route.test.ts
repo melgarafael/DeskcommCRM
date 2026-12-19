@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { argumentos, bancoFalso, filtros, operacao, valorDoFiltro, type BancoFalso, type Cadeia, type Resposta } from "@/tests/helpers/banco-falso-da-cobranca";
+import { argumentos, bancoFalso, comoAReativacao, filtros, operacao, valorDoFiltro, type BancoFalso, type Cadeia, type Resposta } from "@/tests/helpers/banco-falso-da-cobranca";
 
 const h = vi.hoisted(() => ({
   ator: "aaaaaaaa-0000-4000-8000-000000000001",
@@ -94,7 +94,7 @@ beforeEach(() => {
     escrita: null,
     rpc: { data: { changed: true } },
   };
-  h.banco = bancoFalso(responder, () => m.rpc);
+  h.banco = bancoFalso(responder, () => comoAReativacao(m.org, m.rpc));
 });
 
 describe.each([
@@ -219,11 +219,11 @@ describe("PATCH — trocar plano (§7e; PR 2 sem provedor)", () => {
 });
 
 describe("DELETE — tornar isenta (PR 2: sem lerSituacao)", () => {
-  it("sem provedor: apaga com o filtro de provedor no próprio DELETE; org ativa não chama reativação", async () => {
+  it("sem provedor: apaga com o filtro de provedor no próprio DELETE; org ativa: a função decide e nada reativa", async () => {
     const res = await DELETE(pedido("DELETE"), ctx());
     expect((await res.json()).data).toEqual({ changed: true, reativada: false });
     expect(filtros(escritas()[0]!)).toEqual([["eq", "organization_id", TENANT], ["is", "provedor", null]]);
-    expect(h.banco.rpcs).toEqual([]);
+    expect(h.banco.rpcs).toEqual([{ nome: "fn_reativar_organizacao", args: { p_org: TENANT, p_kind_exigido: "cobranca", p_ator: h.ator } }]);
     expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({
       action: "cobranca.isencao_definida", metadata: { plano_id: BASICO.id, reativada: false },
     }));
@@ -236,7 +236,7 @@ describe("DELETE — tornar isenta (PR 2: sem lerSituacao)", () => {
   it("suspensa administrativa: isenta, mas a suspensão fica", async () => {
     m.org = { id: TENANT, status: "suspended", suspended_kind: "administrativa" };
     expect((await (await DELETE(pedido("DELETE"), ctx())).json()).data).toEqual({ changed: true, reativada: false });
-    expect(h.banco.rpcs).toEqual([]);
+    expect(h.banco.rpcs).toEqual([{ nome: "fn_reativar_organizacao", args: { p_org: TENANT, p_kind_exigido: "cobranca", p_ator: h.ator } }]);
   });
   it("com provedor e assinatura viva lá: 409 assinatura_viva_no_provedor, nada apagado nem reativado", async () => {
     m.assinatura = { ...m.assinatura, provedor: "stripe", provedor_cliente_id: "cus_1" };

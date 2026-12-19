@@ -36,6 +36,7 @@ import { erroComNomeDoResponsavel } from "@/lib/agenda/erro-de-responsavel";
 import { ancoraAoFecharPainel } from "@/lib/agenda/ancora-depois-de-marcar";
 import { ancoraLocalDoDia } from "@/lib/agenda/semana-semente";
 import { dataDeParede, diaLocalISO, partesNoFuso } from "@/lib/agenda/fuso";
+import { ApiError } from "@/lib/api/types";
 import { janelaDoMesVisivel } from "@/lib/agenda/janela-do-mes-visivel";
 import type { EscolhaDaCamada } from "@/lib/agenda/preferencia-da-camada";
 import { definirCamadaDatasDosNegocios } from "@/app/actions/settings/definirCamadaDatasDosNegocios";
@@ -45,9 +46,12 @@ import { resolverResponsavelDoPainel } from "@/lib/agenda/responsavel-do-painel"
 import { useVinculoDaMarcacao } from "@/lib/agenda/vinculo-da-marcacao";
 import { Button } from "@/components/ui/button";
 import { PainelDeMarcacao } from "@/components/agenda/PainelDeMarcacao";
+import { OrientacaoDaAgendaExterna } from "@/components/agenda/OrientacaoDaAgendaExterna";
+import type { AgendaExterna } from "@/lib/agenda/agenda-externa";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useAgendamentos } from "@/hooks/agenda/useAgendamentos";
 import { useFechamentosDaGrade } from "@/hooks/agenda/useFechamentosDaGrade";
+import { useBloqueiosDaGrade } from "@/hooks/agenda/useBloqueiosDaGrade";
 import { useHorariosLivres } from "@/hooks/agenda/useHorariosLivres";
 import { useMarcarAgendamento } from "@/hooks/agenda/useMarcarAgendamento";
 import {
@@ -110,6 +114,8 @@ export function AgendaClient({
   tiposIniciais,
   agendamentosIniciais,
   podeMarcar,
+  agendaExterna = null,
+  podeAbrirFeegow = false,
   funisComDatas,
   escolhaDaCamada,
 }: {
@@ -141,6 +147,16 @@ export function AgendaClient({
     nome: string;
     duracaoMin: number;
     donoId: string | null;
+    /**
+     * QUEM ATENDE ESTE TIPO (#5291) — ids de `calendar_service_professionals`,
+     * servidos por `page.tsx` na primeira pintura.
+     *
+     * Opcional de propósito: tipo sem ninguém configurado chega com lista vazia
+     * (ou sem a chave), e aí o Quadro desenha a organização inteira — que é o
+     * comportamento de antes. Ler vazio como "ninguém atende" apagaria o quadro
+     * de toda instalação anterior ao serviço.
+     */
+    profissionais?: string[];
     servicoColetivo?: boolean;
     /**
      * Qualquer serviço (`service_enabled`), individual ou coletivo. Nele a
@@ -165,6 +181,8 @@ export function AgendaClient({
    * fechar. Esconder aqui é cortesia: quem decide segue sendo a rota.
    */
   podeMarcar: boolean;
+  agendaExterna?: AgendaExterna | null;
+  podeAbrirFeegow?: boolean;
   /**
    * Os funis que declaram campo de data do negócio — a matéria-prima da camada
    * "Datas dos negócios" (#3221), resolvida no servidor.
@@ -362,6 +380,27 @@ export function AgendaClient({
     (remarcandoId ? tiposIniciais.find((t) => t.id === tipoDaRemarcacaoId) : undefined) ??
     tipoSelecionado;
   /**
+   * SERVIÇO EXIGE CLIENTE — e a tela precisava dizer isso (#5661).
+   *
+   * `fn_calendar_service_book` recusa com `service_contact_not_found` quando o
+   * corpo chega sem contato (`baseline.sql`, `if contact is null …`). Num tipo
+   * comum isso não existe: "Compromisso pessoal, sem cliente" é estado legítimo.
+   *
+   * No serviço, a tela abria o campo vazio, aceitava o horário e só descobria a
+   * recusa no Confirmar — com a frase genérica. Medido no fio: quem DIGITOU um
+   * nome sem clicar em "Criar" via o nome no campo, sem contato nenhum
+   * selecionado, e a reserva falhava sem explicar.
+   *
+   * A recusa local NÃO substitui a do banco (que continua sendo a autoridade):
+   * ela evita o caminho em que a pessoa escolhe o horário para ouvir "faltou o
+   * cliente". Remarcar fica de fora: ali o contato já é do compromisso, e o
+   * PATCH não passa pelo `book`.
+   */
+  const servicoSemCliente = Boolean(tipo?.servico) && !remarcandoId && !contactId;
+  const fraseServicoSemCliente = t(
+    "Este é um serviço: a reserva precisa de um cliente salvo. Escolha na lista ou crie o contato — um nome digitado e não salvo não conta.",
+  );
+  /**
    * ESCOLHER O TIPO GRAVA NA URL — a outra metade do `useState` acima.
    *
    * `window.history.replaceState` e não `router.replace`, pela razão medida na
@@ -455,12 +494,39 @@ export function AgendaClient({
   // comentário que afirma o contrário é o defeito de novo.
   const { data: pessoas = [] } = usePessoasDaAgenda();
 
+  /**
+   * O QUADRO, COM TIPO ESCOLHIDO, SÓ DESENHA QUEM ATENDE AQUELE TIPO (#5291).
+   *
+   * `pessoas` é a lista da ORGANIZAÇÃO inteira — `/api/v1/agenda/pessoas` é o
+   * piso `agent`, e numa empresa com vendas e pós-venda no mesmo CNPJ ela traz
+   * vendedor, gerente e administrador. Desenhar todos no Quadro da oficina é o
+   * defeito que a issue relata: quem não tem agenda de serviço ocupava linha.
+   *
+   * A regra: o tipo escolhido em "Horários livres de" diz quem está habilitado
+   * (`calendar_service_professionals`). Lista VAZIA não restringe — organização
+   * anterior ao serviço não tem linha naquela tabela e continua vendo o quadro
+   * de sempre. Só o Quadro usa esta lista; a grade de Dia/Semana/Mês continua
+   * com as colunas de todo mundo, e o filtro de pessoas (`isolada`) continua
+   * mandando por cima dela.
+   */
+  const habilitadosNoTipo = React.useMemo(() => {
+    const ids = tipoSelecionado?.profissionais ?? [];
+    return ids.length > 0 ? new Set(ids) : null;
+  }, [tipoSelecionado]);
+  const pessoasDoQuadro = React.useMemo(
+    () => (habilitadosNoTipo ? pessoas.filter((p) => habilitadosNoTipo.has(p.id)) : pessoas),
+    [pessoas, habilitadosNoTipo],
+  );
+
   // O QUADRO SÓ APARECE COM DOIS OU MAIS PROFISSIONAIS COM AGENDA (doc 307). A
-  // conta sai da MESMA lista do filtro de pessoas. Se a escolha "quadro" ficar
-  // órfã — a equipe encolheu com a tela aberta, ou a lista ainda não chegou —,
-  // a tela mostra a visão padrão em vez de um quadro de uma linha só. A escolha
-  // não é apagada: quando a lista volta a ter dois, o quadro volta sozinho.
-  const temQuadro = quadroDisponivel(pessoas.length);
+  // conta sai da MESMA lista do filtro de pessoas — e, com um tipo escolhido,
+  // da lista FILTRADA por ele: um consultor só habilitado no tipo faria do
+  // quadro a visão Dia deitada, que é o que o doc 307 recusa. Se a escolha
+  // "quadro" ficar órfã — a equipe encolheu com a tela aberta, o tipo mudou, ou
+  // a lista ainda não chegou —, a tela mostra a visão padrão em vez de um
+  // quadro de uma linha só. A escolha não é apagada: quando a lista volta a ter
+  // dois, o quadro volta sozinho.
+  const temQuadro = quadroDisponivel(pessoasDoQuadro.length);
   const visao: VisaoDaAgenda =
     visaoEscolhida === "quadro" && !temQuadro ? "semana" : visaoEscolhida;
 
@@ -512,7 +578,6 @@ export function AgendaClient({
   // A consulta de horários mora MAIS ABAIXO (#3709): ela precisa da duração do
   // compromisso que está sendo remarcado, que só existe depois da lista de
   // agendamentos. Movê-la para lá é o que permite a lista e o PATCH concordarem.
-
 
   // OS AGENDAMENTOS SÃO REAIS, e agora TAMBÉM se atualizam sem recarregar.
   //
@@ -597,8 +662,8 @@ export function AgendaClient({
   // "a consulta falhou" em "publicou, só não tem vaga" — dias travados e aviso
   // nenhum, que é exatamente o que uma instalação fresca produz (a rota devolve
   // 422 porque ninguém está em `attendant_availability`).
-  const { data: horarios, isError: horariosFalharam } = useHorariosLivres(
-    marcando && tipo
+  const { data: disponibilidade, isError: horariosFalharam } = useHorariosLivres(
+    !agendaExterna && marcando && tipo
       ? {
           event_type_id: tipo.id,
           // O PROFISSIONAL ISOLADO MANDA NA CONSULTA (#4186). Sem isto, isolar a
@@ -621,6 +686,10 @@ export function AgendaClient({
         }
       : null,
   );
+  const horarios = disponibilidade && "slots" in disponibilidade ? disponibilidade : undefined;
+  const agendaExternaDoPainel =
+    agendaExterna ??
+    (disponibilidade && "agendaExterna" in disponibilidade ? disponibilidade.agendaExterna : null);
 
   const horariosPorDia = React.useMemo(() => {
     const mapa: Record<string, Array<{ instante: string; rotulo: string }>> = {};
@@ -668,7 +737,9 @@ export function AgendaClient({
       agendamentos
         .filter((a) => a.situacao !== "cancelled")
         .map((a) =>
-          a.tipoId && tiposDeServico.has(a.tipoId) && !a.duracaoFixa ? { ...a, duracaoFixa: true } : a,
+          a.tipoId && tiposDeServico.has(a.tipoId) && !a.duracaoFixa
+            ? { ...a, duracaoFixa: true }
+            : a,
         ),
     [agendamentos, tiposDeServico],
   );
@@ -678,10 +749,17 @@ export function AgendaClient({
   // parecer fechada sem estar.
   const { data: fechamentosVivos } = useFechamentosDaGrade(recorteDaGrade, fusoDaAgenda);
   const fechamentosDaGrade = React.useMemo(
-    () =>
-      (fechamentosVivos ?? []).filter((f) => isolada === null || f.responsavelId === isolada),
+    () => (fechamentosVivos ?? []).filter((f) => isolada === null || f.responsavelId === isolada),
     [fechamentosVivos, isolada],
   );
+
+  // O que trava um SERVIÇO sem travar a pessoa (#5852): bloqueio de serviço,
+  // bloqueio de recurso (aparelho locado) e o ocupado das "Agendas que bloqueiam
+  // este serviço". A leitura é a do MOTOR (`fn_agenda_bloqueios_do_servico`), e
+  // ela NÃO passa pelo filtro de profissional: não tem dono, e o laser fora do ar
+  // continua fora do ar para quem quer que esteja isolado na grade. Filtrar por
+  // pessoa aqui esconderia justamente o que a issue pediu para mostrar.
+  const { data: bloqueiosVivos } = useBloqueiosDaGrade(recorteDaGrade);
 
   /**
    * O que é ACIONÁVEL — o que a lista "Próximos" pode oferecer botão para fazer.
@@ -719,7 +797,9 @@ export function AgendaClient({
       data-fuso={fusoDeApresentacao ?? "organizacao"}
       className="flex h-full flex-col gap-4 p-6"
     >
-      {tiposIniciais.some((tipo) => tipo.servicoColetivo) && <ReservasColetivas today={hojeNaOrganizacao} zone={fusoDaAgenda} canWrite={podeMarcar}/>}
+      {tiposIniciais.some((tipo) => tipo.servicoColetivo) && (
+        <ReservasColetivas today={hojeNaOrganizacao} zone={fusoDaAgenda} canWrite={podeMarcar} />
+      )}
       {/*
         Em Suspense porque `useSearchParams` obriga: sem a fronteira, o Next
         reprova o build da rota. Fallback nulo porque a ausência do aviso é o
@@ -745,7 +825,9 @@ export function AgendaClient({
 
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight">{tituloDaAgenda ?? t("Agendamentos")}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {tituloDaAgenda ?? t("Agendamentos")}
+          </h1>
           <p className="text-sm text-muted-foreground">
             {t("O que está marcado, com quem, e quem atende — seu e da equipe.")}
           </p>
@@ -1050,6 +1132,18 @@ export function AgendaClient({
                   conversationId={conversationId}
                   onChange={(contact, conversation) => escolherVinculo({ contact, conversation })}
                 />
+                {/* O aviso mora AO LADO do campo que precisa ser corrigido, e não
+                    no fim do painel: num serviço, "Compromisso pessoal, sem
+                    cliente" não é uma escolha válida (#5661). */}
+                {servicoSemCliente ? (
+                  <p
+                    data-testid="servico-exige-cliente"
+                    role="status"
+                    className="mt-2 rounded-sm border border-warning/40 bg-warning-bg p-2.5 text-xs leading-4 text-text"
+                  >
+                    {fraseServicoSemCliente}
+                  </p>
+                ) : null}
               </div>
             ) : null}
             {tiposIniciais.length > 1 && (
@@ -1091,7 +1185,9 @@ export function AgendaClient({
                   onChange={setResponsaveis}
                   aviso={
                     tipo.servicoColetivo
-                      ? t("Sessão coletiva: quem abre a sessão define a equipe; quem entra depois fica com a mesma.")
+                      ? t(
+                          "Sessão coletiva: quem abre a sessão define a equipe; quem entra depois fica com a mesma.",
+                        )
                       : undefined
                   }
                 />
@@ -1127,7 +1223,9 @@ export function AgendaClient({
                   aria-describedby="ajuda-do-titulo"
                 />
                 <p id="ajuda-do-titulo" className="mt-1 text-xs text-text-muted">
-                  {t("Aparece na agenda e também para o cliente, no lembrete e no convite. Em branco, usa o nome do tipo de agendamento.")}
+                  {t(
+                    "Aparece na agenda e também para o cliente, no lembrete e no convite. Em branco, usa o nome do tipo de agendamento.",
+                  )}
                 </p>
               </div>
             ) : null}
@@ -1210,7 +1308,7 @@ export function AgendaClient({
                         className={cn(
                           "inline-flex min-h-11 cursor-pointer items-center rounded-full border px-3 py-1 text-xs lg:min-h-0",
                           marcada
-                            ? "border-border-strong bg-surface-elevated"
+                            ? "border-border-control bg-surface-elevated"
                             : "border-border bg-surface",
                           cheio && "cursor-not-allowed opacity-50",
                         )}
@@ -1255,7 +1353,18 @@ export function AgendaClient({
               </>
             ) : null}
           </div>
-          {tipo && (
+          {agendaExternaDoPainel && (
+            <p
+              role="status"
+              className="rounded-sm border border-border bg-surface-elevated px-3 py-2 text-sm text-text-muted"
+            >
+              <OrientacaoDaAgendaExterna
+                agenda={agendaExternaDoPainel}
+                podeAbrirFeegow={podeAbrirFeegow}
+              />
+            </p>
+          )}
+          {!agendaExternaDoPainel && tipo && (
             <div className="mt-4 shrink-0">
               <PainelDeMarcacao
                 // O mês que abre é o da organização, como a grade ao lado.
@@ -1360,6 +1469,24 @@ export function AgendaClient({
                   if (emailConvidadoInvalido) {
                     return Promise.reject(new Error(t("e-mail do convidado inválido")));
                   }
+                  // SERVIÇO SEM CLIENTE (#5661): recusa AQUI, com o motivo, em
+                  // vez de gastar o POST para receber `service_contact_not_found`
+                  // do banco — que é a autoridade, mas chegava como frase
+                  // genérica. `ApiError` de propósito: é o tipo que o painel
+                  // mostra ao lado do horário (`recusa-da-marcacao`); um `Error`
+                  // cairia no "Não foi marcado. Tente de novo.", que esconde a
+                  // causa de novo.
+                  if (servicoSemCliente) {
+                    return Promise.reject(
+                      new ApiError(
+                        422,
+                        "service_contact_not_found",
+                        undefined,
+                        "",
+                        fraseServicoSemCliente,
+                      ),
+                    );
+                  }
                   // `|| undefined` e não a string vazia: campo em branco tem de
                   // ficar FORA do corpo, senão o PATCH leria "" como "apague o
                   // convidado" e desconvidaria alguém a cada remarcação.
@@ -1424,9 +1551,7 @@ export function AgendaClient({
                       // vai: quem marcou e depois trocou para um serviço não vê
                       // mais os botões, e a rota recusaria a lista.
                       team_guest_user_ids:
-                        convidadosDaEquipe.length && !tipo.servico
-                          ? convidadosDaEquipe
-                          : undefined,
+                        convidadosDaEquipe.length && !tipo.servico ? convidadosDaEquipe : undefined,
                       // O principal nunca vai na lista (o banco recusa). Vazio fica
                       // FORA do corpo: é o caminho de sempre.
                       responsible_user_ids: (() => {
@@ -1459,7 +1584,9 @@ export function AgendaClient({
                       throw erroComNomeDoResponsavel(
                         err,
                         pessoas,
-                        t("{nome} não está disponível neste horário. Escolha outro horário ou retire essa pessoa de Quem conduz."),
+                        t(
+                          "{nome} não está disponível neste horário. Escolha outro horário ou retire essa pessoa de Quem conduz.",
+                        ),
                       );
                     });
                 }}
@@ -1689,16 +1816,24 @@ export function AgendaClient({
           `AgendaInterativa`; aqui fica só o que esta tela já sabia. */}
       <AgendaInterativa
         fuso={fusoDaAgenda}
+        agendaExterna={agendaExterna}
+        podeAbrirFeegow={podeAbrirFeegow}
         visao={visao}
         ancora={ancora}
         agora={new Date()}
         pessoas={pessoas}
+        pessoasDoQuadro={pessoasDoQuadro}
         agendamentos={agendamentosDaGrade}
         ocupacao={ocupacaoDaGrade}
         fechamentos={fechamentosDaGrade}
+        bloqueios={bloqueiosVivos ?? []}
         recorte={recorteDaGrade}
         tipos={tiposIniciais.map((t) => ({ id: t.id, nome: t.nome, duracaoMin: t.duracaoMin }))}
-        tipo={tipoSelecionado ? { id: tipoSelecionado.id, duracaoMin: tipoSelecionado.duracaoMin } : null}
+        tipo={
+          tipoSelecionado
+            ? { id: tipoSelecionado.id, duracaoMin: tipoSelecionado.duracaoMin }
+            : null
+        }
         // O filtro governa também a disponibilidade que a grade pinta (#4186):
         // com a Ana isolada, os blocos "livres" são os da jornada dela.
         donoId={isolada}

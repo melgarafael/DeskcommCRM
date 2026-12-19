@@ -2,7 +2,8 @@
 
 import { MemberInterfaceDialog } from "@/components/team/MemberInterfaceDialog";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Paginacao } from "@/components/ui/paginacao";
 import { toast } from "sonner";
 
 import { useT } from "@/hooks/i18n/useT";
@@ -65,6 +66,22 @@ export function TeamMembersClient({ currentUserId, canManage, interfaceDaEmpresa
   const revoke = useRevokeMember();
   const reativar = useReactivateMember();
 
+  const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(20);
+  const [ordemNome, setOrdemNome] = useState<"original" | "asc" | "desc">("original");
+  const members = useMemo(() => {
+    const lista = data?.data ?? [];
+    if (ordemNome === "original") return lista;
+    return [...lista].sort((a, b) => {
+      const comparacao = rotuloDoMembro(a, t).localeCompare(rotuloDoMembro(b, t), undefined, {
+        sensitivity: "base",
+      });
+      return ordemNome === "asc" ? comparacao : -comparacao;
+    });
+  }, [data, ordemNome, t]);
+  const paginaAtual = Math.min(pagina, Math.max(1, Math.ceil(members.length / tamanho)));
+  const membrosVisiveis = members.slice((paginaAtual - 1) * tamanho, paginaAtual * tamanho);
+
   const [interfaceMember, setInterfaceMember] = useState<TeamMember | null>(null);
   const [revokeDialog, setRevokeDialog] = useState<TeamMember | null>(null);
 
@@ -74,18 +91,47 @@ export function TeamMembersClient({ currentUserId, canManage, interfaceDaEmpresa
   if (isError) {
     return <p className="text-sm text-destructive">{t("Erro ao carregar membros.")}</p>;
   }
-  const members = data?.data ?? [];
   if (members.length === 0) {
     return <p className="text-sm text-muted-foreground">{t("Nenhum membro ativo.")}</p>;
   }
 
   return (
     <>
+      <Button
+        variant="outline"
+        className="w-full justify-between md:hidden"
+        aria-label={`${t("Ordenar por")} ${t("Membro")}`}
+        onClick={() => {
+          setOrdemNome(ordemNome === "asc" ? "desc" : "asc");
+          setPagina(1);
+        }}
+      >
+        {t("Ordenar por")} {t("Membro")}{" "}
+        {ordemNome === "asc" ? "↑" : ordemNome === "desc" ? "↓" : "↕"}
+      </Button>
       <div className="rounded-md border">
         <Table className="max-md:block">
           <TableHeader className="max-md:hidden">
             <TableRow>
-              <TableHead>{t("Membro")}</TableHead>
+              <TableHead
+                aria-sort={
+                  ordemNome === "original"
+                    ? "none"
+                    : ordemNome === "asc"
+                      ? "ascending"
+                      : "descending"
+                }
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrdemNome(ordemNome === "asc" ? "desc" : "asc");
+                    setPagina(1);
+                  }}
+                >
+                  {t("Membro")} {ordemNome === "asc" ? "↑" : ordemNome === "desc" ? "↓" : "↕"}
+                </button>
+              </TableHead>
               <TableHead>{t("Papel")}</TableHead>
               <TableHead>{t("Interface")}</TableHead>
               <TableHead>{t("Status")}</TableHead>
@@ -94,15 +140,13 @@ export function TeamMembersClient({ currentUserId, canManage, interfaceDaEmpresa
             </TableRow>
           </TableHeader>
           <TableBody className="max-md:block">
-            {members.map((m) => (
+            {membrosVisiveis.map((m) => (
               <TableRow
                 key={m.user_id}
                 className="max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:px-4 max-md:py-2"
               >
                 <TableCell className="max-md:basis-full max-md:p-0 max-md:wrap-anywhere">
-                  <div className="font-medium">
-                    {rotuloDoMembro(m, t)}
-                  </div>
+                  <div className="font-medium">{rotuloDoMembro(m, t)}</div>
                   {m.email ? <div className="text-xs text-muted-foreground">{m.email}</div> : null}
                 </TableCell>
                 <TableCell className="max-md:p-0">
@@ -224,6 +268,20 @@ export function TeamMembersClient({ currentUserId, canManage, interfaceDaEmpresa
           </TableBody>
         </Table>
       </div>
+
+      {members.length > 20 && (
+        <Paginacao
+          pagina={paginaAtual}
+          totalDePaginas={Math.max(1, Math.ceil(members.length / tamanho))}
+          total={members.length}
+          tamanho={tamanho}
+          onPagina={setPagina}
+          onTamanho={(n) => {
+            setTamanho(n);
+            setPagina(1);
+          }}
+        />
+      )}
 
       {interfaceMember && (
         <MemberInterfaceDialog

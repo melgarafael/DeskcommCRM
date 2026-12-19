@@ -8,10 +8,7 @@ import { useSectors } from "@/hooks/team/useSectors";
 import { roleAtLeast } from "@/lib/auth/types";
 import { useBulkConversations, type AcaoEmLote } from "@/hooks/inbox/useBulkConversations";
 import { useSelecaoEmLote } from "@/hooks/inbox/useSelecaoEmLote";
-import { estadoDaJanela } from "@/lib/channels/janela";
-import { recusaNotaDeVoz } from "@/lib/channels/capabilities";
-import { motivoDaJanelaFechada, motivoDoContato } from "@/lib/inbox/motivo-do-envio-bloqueado";
-import { composerBloqueadoAteAssumir } from "@/lib/inbox/bloqueio-ate-assumir";
+import { travasDoComposer } from "@/lib/inbox/travas-do-composer";
 import { JanelaFechadaAviso } from "@/components/inbox/JanelaFechadaAviso";
 import { NumeroForaDoAr } from "@/components/inbox/NumeroForaDoAr";
 import { useClaimConversation } from "@/hooks/inbox/useClaimConversation";
@@ -19,6 +16,7 @@ import { useCloseConversation } from "@/hooks/inbox/useCloseConversation";
 import { useMarkAsRead } from "@/hooks/inbox/useMarkAsRead";
 import { gravarFiltrosLembrados, lerFiltrosLembrados } from "@/lib/inbox/filtros-lembrados";
 import {
+  useContatosDaBusca,
   useConversationsRealtime,
   type ConversationsFilters,
   type ConversationWithContact,
@@ -26,7 +24,9 @@ import {
 import { useConversation, isNotFound } from "@/hooks/inbox/useConversation";
 import { useParticipantesDaConversa } from "@/hooks/inbox/useParticipantesDaConversa";
 import { filtrarListaProtegida, useRecuperacaoDaConversa } from "@/hooks/inbox/useRecuperacaoDaConversa";
+import { useTrocaDeOrganizacaoDaConversa } from "@/hooks/inbox/useTrocaDeOrganizacaoDaConversa";
 import { ConversationList } from "./ConversationList";
+import { CoresDosCanaisProvider } from "@/hooks/channels/useCoresDosCanais";
 import { BarraDeAcoesEmLote } from "./BarraDeAcoesEmLote";
 import { InboxFilters, type InboxFiltersValue, type InboxTab } from "./InboxFilters";
 import { ChatThread } from "./ChatThread";
@@ -34,7 +34,12 @@ import { Composer, type ComposerHandle, type RascunhoDoComposer } from "./Compos
 import { ConversationHeader } from "./ConversationHeader";
 import { BotaoIniciarConversa } from "./PainelIniciarConversa";
 import { RetentionNotice } from "./RetentionNotice";
+import { AvisoDeRitmo } from "./AvisoDeRitmo";
+import { VagaDoAssistente } from "@/components/assistente-gerencial/VagaDoAssistente";
 import { CRMSidePanel } from "./CRMSidePanel";
+import { ColunaDaInbox } from "./ColunaDaInbox";
+import { gradeDoDesktop } from "@/lib/inbox/hierarquia-da-inbox";
+import { disposicaoDaTela, type LayoutDeExtensao } from "@/lib/extensions/layout";
 import type { ModuloDaLateral } from "@/lib/inbox/modulos-da-lateral";
 import type { AbaDaPessoa } from "@/lib/inbox/abas-da-inbox";
 import type { Message as ConversationMensagem } from "@/lib/types/messaging";
@@ -127,8 +132,10 @@ const MARCA_DO_INBOX = "inboxProfundidade";
  * Abrir a partir da lista empilha uma entrada com profundidade 1; abrir outra
  * conversa a partir dessa soma 1 (o "Transferir para outro número", o aviso de
  * número fora do ar, o j/k). Voltar anda a profundidade inteira para trás, e o
- * `popstate` devolve a lista pelo efeito de `idNaUrl` — o gesto do sistema e o
- * botão "‹ Conversas" passam a concordar.
+ * `popstate` devolve a lista lendo o `location` do navegador (ver o efeito
+ * `aoAndarNaHistoria`, mais abaixo: o `useSearchParams` só alcança a URL nova
+ * depois do RSC, e o gesto não pode esperar o servidor) — o gesto do sistema e
+ * o botão "‹ Conversas" passam a concordar.
  *
  * Sem marca (deep-link, clique no aviso) voltar troca a entrada no lugar, e
  * trocar de conversa também: a pilha não cresce, e o gesto do sistema não
@@ -236,6 +243,11 @@ export function tabToFilter(
       // marcar alguém.
       return { pessoais: true };
     case "all":
+      // #5619 — a aba Todas é o fluxo VIVO, não o arquivo. A conversa dada como
+      // perdida e arquivada pela automação some daqui e fica em "Arquivadas"
+      // (com o botão Reabrir). `exclude_finished` não serve: ele esconderia
+      // também as fechadas, que continuam sendo histórico de atendimento.
+      return { exclude_archived: true };
     default:
       return {};
   }
@@ -281,8 +293,6 @@ function armazenamentoDoNavegador(): Storage | null {
  * da esquerda (`Sidebar`, o trilho de `w-16`), só que em 44px: aqui não há
  * rótulo nem contador, só o controle.
  */
-const LARGURA_DO_TRILHO_DO_PAINEL = "2.75rem";
-
 interface InboxLayoutProps {
   initialSelectedId?: string | null;
   /** Rascunho sugerido por integração (issue #1611) — `null` é o caso comum. */
@@ -291,8 +301,18 @@ interface InboxLayoutProps {
    * O painel do contato começa recolhido? Vem do cookie lido no SERVIDOR
    * (`app/app/inbox/page.tsx`), como `sidebar_collapsed` no layout da casca: é o
    * que evita o painel nascer aberto e pular para trilho depois da hidratação.
+   *
+   * `undefined` = a pessoa nunca escolheu (cookie ausente) — só aí a disposição
+   * da extensão decide. Quem abriu ou recolheu pelo botão manda (#5977).
    */
   painelRecolhidoInicial?: boolean;
+  /**
+   * A disposição de layout escolhida pela organização numa extensão (#5977).
+   * `null` = nenhuma (o padrão do produto). Vem do SERVIDOR (`app/app/inbox/page.tsx`)
+   * pelo mesmo motivo do recolhido: o primeiro paint já nasce na disposição.
+   * Não troca cor nenhuma — só a forma como as colunas da Inbox se apresentam.
+   */
+  layoutDeExtensao?: LayoutDeExtensao | null;
   /**
    * Quais módulos da lateral do contato aparecem, e em que ordem (#3008).
    *
@@ -317,7 +337,8 @@ export function InboxLayout(props: InboxLayoutProps = {}) {
 function InboxNoEscopo({
   initialSelectedId = null,
   rascunho = null,
-  painelRecolhidoInicial = false,
+  painelRecolhidoInicial,
+  layoutDeExtensao = null,
   modulosDaLateral,
   abasDaInbox,
 }: InboxLayoutProps = {}) {
@@ -443,7 +464,12 @@ function InboxNoEscopo({
    * esquerda (`toggleSidebar`). O estado local dá o retorno IMEDIATO do clique —
    * sem ele o painel só reagiria depois da volta ao servidor.
    */
-  const [painelRecolhido, setPainelRecolhido] = useState(painelRecolhidoInicial);
+  const [painelRecolhido, setPainelRecolhido] = useState(
+    // A escolha da PESSOA vence a da empresa: o layout da extensão só é o ponto
+    // de partida de quem ainda não mexeu no botão (doc 535, opção A).
+    painelRecolhidoInicial ??
+      disposicaoDaTela(layoutDeExtensao, "inbox") === "inbox-em-trilho",
+  );
   const alternarPainelDoContato = useCallback(() => {
     const proximo = !painelRecolhido;
     setPainelRecolhido(proximo);
@@ -542,6 +568,9 @@ function InboxNoEscopo({
       search: buscaValeConsulta(filterValue.search)
         ? filterValue.search
         : undefined,
+      // Com busca, a lista é o bloco MENSAGENS (#6569): o contato que casou pelo
+      // nome ou telefone vem à parte, em cima (`useContatosDaBusca`).
+      busca_em: buscaValeConsulta(filterValue.search) ? "mensagem" : undefined,
       channel_session_id: filterValue.channel_session_id,
       // A FILA (#3876): o seletor da barra vira o mesmo `sector_id` que a rota
       // lê. Sem esta linha o controle existiria e a lista não mudaria — a
@@ -596,6 +625,8 @@ function InboxNoEscopo({
   // We need the selected conversation object for header / composer / side panel.
   // Source it from the same query the list uses to avoid an extra request.
   const listaBruta = useConversationsRealtime(filters, orgId, !filaEsperaOFatoDaOrg);
+  // O bloco CONTATOS da busca (#6569). Só consulta com busca ativa.
+  const contatosBrutos = useContatosDaBusca(filters, !!orgId && !filaEsperaOFatoDaOrg);
   const conversaRef = useRef<HTMLDivElement | null>(null);
   const guardarAncora = useCallback(() => {
     const scroller = conversaRef.current?.querySelector<HTMLElement>("[data-paginas-do-historico]");
@@ -624,13 +655,33 @@ function InboxNoEscopo({
   const dadosDaLista = useMemo(() => filtrarListaProtegida(listaBruta.data, linhaPermitida),
     [listaBruta.data, linhaPermitida]);
   const listQ = { ...listaBruta, data: dadosDaLista };
+  // A MESMA régua de proteção da lista vale para o bloco de contatos.
+  const dadosDosContatos = useMemo(
+    () => (filters.search ? filtrarListaProtegida(contatosBrutos.data, linhaPermitida) : undefined),
+    [filters.search, contatosBrutos.data, linhaPermitida],
+  );
+  const contatosQ = { ...contatosBrutos, data: dadosDosContatos };
+  /** Os dois blocos, contatos primeiro, sem repetir conversa. */
+  const todasDaTela = useMemo(() => {
+    const vistas = new Set<string>();
+    const todas: ConversationWithContact[] = [];
+    for (const c of [
+      ...(dadosDosContatos?.pages.flatMap((p) => p.data) ?? []),
+      ...(dadosDaLista?.pages.flatMap((p) => p.data) ?? []),
+    ]) {
+      if (vistas.has(c.id)) continue;
+      vistas.add(c.id);
+      todas.push(c);
+    }
+    return todas;
+  }, [dadosDosContatos, dadosDaLista]);
   const recuperando = estado === "verificando" || estado === "falhou";
   const acessoEncerrado = estado === "sem-acesso" || estado === "sessao-expirada";
   if (acessoEncerrado && rascunhoVivo) setRascunhoVivo(null);
-  const inList = useMemo(() => {
-    const all = dadosDaLista?.pages.flatMap((p) => p.data) ?? [];
-    return all.find((c) => c.id === selectedId) ?? null;
-  }, [dadosDaLista, selectedId]);
+  const inList = useMemo(
+    () => todasDaTela.find((c) => c.id === selectedId) ?? null,
+    [todasDaTela, selectedId],
+  );
 
   // Deep-link para conversa fora do filtro atual (ou fora do escopo do agent):
   // busca única RLS-scoped. 404/vazio ⇒ inacessível ⇒ estado vazio claro (GAP D),
@@ -693,11 +744,49 @@ function InboxNoEscopo({
     setEncaminhando(null);
   }, [selectedId, acessoEncerrado]);
 
+  /**
+   * O GESTO DO SISTEMA NÃO ESPERA O SERVIDOR (#5619, medido no e2e A-5).
+   *
+   * `idNaUrl` vem de `useSearchParams()`, e o Next aplica a troca de URL do
+   * `popstate` numa TRANSIÇÃO: até o RSC da rota chegar, o valor conhecido pelo
+   * componente continua o ANTIGO. Medido no CI do #5619: depois do gesto de
+   * voltar, a conversa seguia aberta (a lista fica `max-md:invisible` enquanto
+   * há `selectedId`) até o servidor responder — e o e2e `atender-pelo-celular`
+   * A-5, que é a guarda do gesto, reprovou com a linha "hidden" e
+   * `aria-current="true"` por 5s. Numa máquina com o RSC lento isso é a pessoa
+   * voltando e ficando presa na conversa.
+   *
+   * O `location` do navegador, esse, já está CERTO no instante do `popstate` —
+   * é ele que a barra de endereço mostra. Ler dali devolve a lista no GESTO, sem
+   * depender de o Next ter processado a volta. Vale para a frente também
+   * (`popstate` cobre as duas direções): quem lê é sempre a URL de destino.
+   */
+  const trocarSelecaoRef = useRef(trocarSelecao);
+  useEffect(() => {
+    trocarSelecaoRef.current = trocarSelecao;
+  }, [trocarSelecao]);
+  useEffect(() => {
+    const aoAndarNaHistoria = () => {
+      const id = new URL(window.location.href).searchParams.get("id");
+      if (ultimoIdNaUrl.current === id) return;
+      // Marca ANTES de trocar: o efeito abaixo, que roda quando o `searchParams`
+      // alcança a mesma URL, encontra a marca e não repete a troca.
+      ultimoIdNaUrl.current = id;
+      trocarSelecaoRef.current(id);
+    };
+    window.addEventListener("popstate", aoAndarNaHistoria);
+    return () => window.removeEventListener("popstate", aoAndarNaHistoria);
+  }, []);
+
   useEffect(() => {
     if (ultimoIdNaUrl.current === idNaUrl) return;
     ultimoIdNaUrl.current = idNaUrl;
-    trocarSelecao(idNaUrl);
-  }, [idNaUrl, trocarSelecao]);
+    // Pelo REF, e não pela identidade de `trocarSelecao`: esta função nasce de
+    // novo a cada `selectedId`, e com ela na lista de dependências o efeito
+    // rodaria de novo carregando o `idNaUrl` AINDA velho — reabrindo a conversa
+    // que o `popstate` acabou de fechar.
+    trocarSelecaoRef.current(idNaUrl);
+  }, [idNaUrl]);
 
   useLayoutEffect(() => {
     if (estado === "sessao-expirada") rascunhosPorConversa.current.clear();
@@ -720,6 +809,14 @@ function InboxNoEscopo({
   const participaDoAtendimento = participantes.data?.some((p) => p.user_id === user.id) === true;
   const selectionNotFound =
     estado === "sem-acesso" || (needsFetch && !single.isPending && !single.data && isNotFound(single.error));
+  /**
+   * O PUSH DE OUTRA EMPRESA (#5886): antes de acusar "fora do seu acesso", a
+   * tela pergunta se a conversa é de outra organização da qual a pessoa é
+   * membro — e, sendo, a empresa ativa troca (o mesmo caminho do seletor) e a
+   * página recarrega no mesmo link. A mensagem de erro fica só para quem
+   * realmente não é membro.
+   */
+  const trocandoDeOrganizacao = useTrocaDeOrganizacaoDaConversa(selectionNotFound ? selectedId : null);
 
   const colunas = colunasDoCelular(Boolean(selectedId) || estado === "sessao-expirada");
   // O teclado do celular, medido só com conversa aberta (ver `colunasDoCelular`).
@@ -736,10 +833,7 @@ function InboxNoEscopo({
   // um POST que reusa o caminho de envio do Inbox (ver o hook).
   const encaminhar = useEncaminharMensagem();
   // As conversas já carregadas são o universo de destinos — sem busca nova.
-  const conversasDaLista = useMemo(
-    () => dadosDaLista?.pages.flatMap((p) => p.data) ?? [],
-    [dadosDaLista],
-  );
+  const conversasDaLista = todasDaTela;
 
   // LOTE (#2484, F1): a seleção múltipla e a barra de ações da Inbox. A
   // permissão de ESCRITA continua sendo a do `usePermission` — quem tem
@@ -783,7 +877,26 @@ function InboxNoEscopo({
   // `null`, e sem isso o botão de voltar não teria o que chamar.
   //
   const handleSelect = useCallback((id: string | null) => {
+    // A main barra a linha fora do que a recuperação liberou (linhaPermitida):
+    // sem esse portão, clicar numa conversa de outra organização a abriria.
     if (id === selectedId || (id && !linhaPermitida(id))) return;
+    // Sem isto, escolher "responder" numa conversa e trocar para outra levaria
+    // a citação junto — e a resposta sairia citando mensagem de outro cliente.
+    setRespondendo(null);
+    // O mesmo vale para o encaminhamento: o destino não pode sobreviver à
+    // troca de conversa.
+    setEncaminhando(null);
+    // ─── ABRIR JÁ NO TRECHO ENCONTRADO (#1355) ────────────────────────────
+    //
+    // Quando a linha veio de um casamento no TEXTO de uma mensagem, o fio abre
+    // com a busca do #1793 no mesmo termo: ela destaca as ocorrências e rola até
+    // a primeira. É o mais perto de "abrir na mensagem" que o fio suporta sem
+    // paginar em torno de uma mensagem — ele só conhece as páginas carregadas —,
+    // e o termo continua valendo quando as antigas forem carregadas.
+    if (id && filters.search) {
+      const daBusca = conversasDaLista.find((c) => c.id === id)?.busca_em_mensagem;
+      if (daBusca) setBusca({ conversaId: id, termo: filters.search });
+    }
     // ?id= é o formato já usado pelos atalhos do CRM. A History API mantém a
     // seleção instantânea sem pedir um novo Server Component a cada clique.
     const params = new URLSearchParams(searchParams.toString());
@@ -796,8 +909,17 @@ function InboxNoEscopo({
     if (navegarNoInbox(query ? `${pathname}?${query}` : pathname, selectedId, id) === "trocou") {
       trocarSelecao(id);
     }
-  }, [selectedId, searchParams, pathname, linhaPermitida, trocarSelecao]);
+  }, [selectedId, searchParams, pathname, linhaPermitida, trocarSelecao, conversasDaLista, filters.search]);
   const handleVisibleChange = useCallback((ids: string[]) => setVisibleIds(ids), []);
+  const marcarLeitura = useCallback(
+    (id: string, naoLida: boolean) => {
+      // A conversa aberta é marcada como lida sozinha (`useMarkAsRead`): sem
+      // fechá-la, o "não lida" duraria um segundo e meio.
+      if (naoLida && id === selectedId) handleSelect(null);
+      lote.mutate({ ids: [id], action: naoLida ? "mark-unread" : "mark-read" });
+    },
+    [lote, selectedId, handleSelect],
+  );
   const handleFocusReply = useCallback(() => composerRef.current?.focus(), []);
   const handleClaim = useCallback(() => {
     if (!selectedConversation) return;
@@ -829,20 +951,22 @@ function InboxNoEscopo({
   // Reusa o `blockedReason` que já existe (contato bloqueado/anonimizado) em vez
   // de um segundo mecanismo de bloqueio: dois caminhos para desabilitar o mesmo
   // composer divergem, e o segundo esquece de cobrir o áudio ou o anexo.
-  const janela = estadoDaJanela(
-    selectedConversation?.channel_sessions?.provider ?? null,
-    selectedConversation?.last_inbound_at ?? null,
-    agoraJanela,
-  );
+  //
+  // A conta inteira (janela, contato, suporte, trava até assumir, microfone,
+  // menção) mora em `lib/inbox/travas-do-composer.ts`: o chat flutuante do funil
+  // monta o MESMO compositor e chama a MESMA função — uma cópia aqui e outra lá
+  // seria o funil deixando sair o que o Inbox barra.
+  const travas = travasDoComposer(selectedConversation, {
+    agora: agoraJanela,
+    t,
+    usuarioId: user.id,
+    suporteSomenteLeitura: supportReadonly,
+    bloquearAteAssumir: activeOrg?.interface_settings?.bloquearAteAssumir,
+    participaDoAtendimento,
+  });
   // Os textos moram em lib/inbox/motivo-do-envio-bloqueado.ts: o "Enviar link"
   // da videochamada desabilita na mesma conversa e mostra o MESMO motivo.
-  const motivoDaJanela = motivoDaJanelaFechada(
-    janela,
-    selectedConversation?.channel_sessions?.provider,
-    t,
-  );
-
-  const blockedReason = motivoDoContato(selectedConversation?.contacts, t);
+  const motivoDaJanela = travas.janelaFechada;
 
   /* ─── DIVISÓRIAS ARRASTÁVEIS (#2579) ────────────────────────────────────
    *
@@ -938,14 +1062,14 @@ function InboxNoEscopo({
   const estiloDaGrade: CSSProperties | undefined =
     faixa && larguras
       ? {
-          gridTemplateColumns: painelRecolhido && faixa.temFicha
-            ? // Recolhido: a ficha sai da conta e o trilho do painel entra no
-              // lugar dela. A largura AJUSTADA da ficha não se perde — ela volta
-              // inteira quando o painel reabre.
-              `${larguras.lista}px minmax(0,1fr) ${LARGURA_DO_TRILHO_DO_PAINEL}`
-            : faixa.temFicha
-              ? `${larguras.lista}px minmax(0,1fr) ${larguras.ficha}px`
-              : `${larguras.lista}px minmax(0,1fr)`,
+          // A regra das trilhas mora em `hierarquia-da-inbox.ts` (#5472):
+          // recolhido, a ficha sai da conta e o trilho do painel entra no lugar
+          // dela. A largura AJUSTADA da ficha não se perde — ela volta inteira
+          // quando o painel reabre.
+          gridTemplateColumns: gradeDoDesktop(larguras, {
+            temFicha: faixa.temFicha,
+            painelRecolhido,
+          }),
         }
       : undefined;
 
@@ -1054,6 +1178,9 @@ function InboxNoEscopo({
   // deixava. Margem de 2px não é margem, é sorte.
   return (
     <OpenConversationProvider conversationId={selectedId}>
+    {/* #5469: a cor de cada número nasce UMA vez por tela (aqui) e desce por
+        contexto para a lista, o cabeçalho e os filtros. */}
+    <CoresDosCanaisProvider>
     <div
       ref={gradeRef}
       className={cn(
@@ -1089,6 +1216,7 @@ function InboxNoEscopo({
        */
       data-realtime-status={listQ.realtimeStatus}
       data-refetch-divergencias={listQ.seguranca?.divergencias ?? 0}
+      data-layout-de-extensao={disposicaoDaTela(layoutDeExtensao, "inbox") ?? undefined}
     >
       {/*
         NO CELULAR, UMA COISA POR VEZ.
@@ -1103,8 +1231,9 @@ function InboxNoEscopo({
         classe condicional é resolvida pelo CSS, na primeira pintura, e some no
         `md` — onde as duas colunas cabem juntas e a regra não se aplica.
       */}
-      <div
+      <ColunaDaInbox
         ref={listaRef}
+        coluna="lista"
         className={cn(
           /* A reserva do botão flutuante "Nova conversa" (#5465) mora DENTRO
              da rolagem (ConversationList), no fim do conteúdo. Aqui ela virava
@@ -1171,6 +1300,7 @@ function InboxNoEscopo({
         <div className="min-h-0 flex-1 overflow-hidden">
           <ConversationList
             listQuery={listQ}
+            contatosDaBusca={filters.search ? contatosQ : undefined}
             filters={filters}
             selectedId={selectedId}
             onSelect={handleSelect}
@@ -1179,18 +1309,29 @@ function InboxNoEscopo({
             onLimparFiltros={limparFiltrosAuxiliares}
             selecionados={selecao.selecionados}
             onAlternarSelecao={podeAgirEmLote ? selecao.alternar : undefined}
+            // Toque longo no cartão (#5589): entra no modo seleção já marcando
+            // a conversa tocada. Não desmarca ao repetir o gesto numa linha que
+            // já está marcada — o toque longo é porta de ENTRADA, não alternador.
+            onToqueLongoSelecao={
+              podeAgirEmLote
+                ? (id) => {
+                    if (!selecao.selecionados.has(id)) selecao.alternar(id);
+                  }
+                : undefined
+            }
             onSelecionarTodosVisiveis={
               podeAgirEmLote
                 ? () =>
                     selecao.selecionarTodos(
-                      (dadosDaLista?.pages.flatMap((p) => p.data) ?? []).map((c) => c.id).filter(podeAgir),
+                      todasDaTela.map((c) => c.id).filter(podeAgir),
                     )
                 : undefined
             }
             podeMarcarExemplo={podeMarcarExemplo}
+            onMarcarLeitura={podeAgirEmLote ? marcarLeitura : undefined}
           />
         </div>
-      </div>
+      </ColunaDaInbox>
 
       {/*
         AS DUAS COLUNAS DECIDEM PELO MESMO DADO — `selectedId`, não o objeto.
@@ -1204,13 +1345,16 @@ function InboxNoEscopo({
         escondido — deixando o dono numa tela vazia, sem sequer o botão de
         voltar, porque ele morava dentro do ramo da conversa carregada.
       */}
-      <div
+      <ColunaDaInbox
         ref={conversaRef}
+        coluna="conversa"
         data-teclado-aberto={tecladoAberto ? "" : undefined}
-        className={cn(
-          "h-full min-h-0 min-w-0 flex-col md:flex group/conversa",
-          colunas.conversa,
-        )}
+        /* `h-full min-h-0 min-w-0` fica escrito AQUI, e não só no
+           `ColunaDaInbox` (#5472): é a coluna que o #1802 aponta, e a régua de
+           `tests/unit/inbox-texto-longo-nao-empurra-a-coluna.test.ts` lê este
+           arquivo. `cn`/`twMerge` descarta a repetição com a base do
+           componente — o DOM sai com a classe uma vez só. */
+        className={cn("h-full min-h-0 min-w-0 flex-col md:flex group/conversa", colunas.conversa)}
       >
         {/*
           A barra do celular vive FORA do ramo da conversa carregada: o caminho
@@ -1230,6 +1374,9 @@ function InboxNoEscopo({
               {t("Conversas")}
             </Button>
             <div className="flex-1" />
+            {/* A camada da conversa cobre o botão flutuante do Assistente: a
+                entrada dele no celular é esta vaga (#6111). Vazia sem Assistente. */}
+            <VagaDoAssistente />
             {selectedConversation && (
               <Button
                 variant="ghost"
@@ -1265,7 +1412,7 @@ function InboxNoEscopo({
           <Sheet open={fichaAberta} onOpenChange={setFichaAberta}>
             <SheetContent
               side="right"
-              className="w-[min(22rem,90vw)] overflow-y-auto p-0"
+              className="w-[min(22rem,90vw)] overflow-x-hidden overflow-y-auto overscroll-x-none p-0 [touch-action:pan-y_pinch-zoom]"
               onCloseAutoFocus={(e) => {
                 e.preventDefault();
                 portaDaFicha.current?.focus();
@@ -1346,6 +1493,10 @@ function InboxNoEscopo({
               />
             </div>
             <RetentionNotice conversationId={selectedConversation.id} />
+            {/* #5893: o volume de conversas NOVAS da conexão. Fica colada no
+                composer de propósito — é ali que a próxima conversa nova vai
+                nascer, e é ali que a decisão de abrir mais uma acontece. */}
+            <AvisoDeRitmo conversationId={selectedConversation.id} />
             {selectedConversation.contacts?.id && (
               <NumeroForaDoAr
                 key={`numero:${selectedConversation.id}`}
@@ -1384,7 +1535,9 @@ function InboxNoEscopo({
           </div>
         ) : selectionNotFound ? (
           <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
-            {t("Conversa não encontrada ou fora do seu acesso.")}
+            {trocandoDeOrganizacao
+              ? t("Verificando o acesso à conversa…")
+              : t("Conversa não encontrada ou fora do seu acesso.")}
           </div>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
@@ -1398,26 +1551,22 @@ function InboxNoEscopo({
               key={rascunhoVivo ? `rascunho:${rascunhoVivo.conversationId}` : `composer:${editor.versao}`}
               ref={composerRef}
               conversationId={conversaDoComposer}
+              // #5879: o `@` da resposta menciona participantes só em grupo de
+              // canal que sabe mencionar — pergunta à capacidade, nunca ao nome.
+              mencaoNoGrupo={travas.mencaoNoGrupo}
               suspenso={recuperando}
               rascunhoGuardado={editor.id === conversaDoComposer ? editor.rascunho : null}
-              agendamentoLigado={
-                Boolean(selectedConversation?.contacts?.id && selectedConversation?.channel_session_id) && !supportReadonly
-              }
-              blockedReason={supportReadonly ? "Acompanhamento somente leitura" : blockedReason}
+              agendamentoLigado={travas.agendamentoLigado}
+              blockedReason={travas.blockedReason}
               janelaFechada={motivoDaJanela}
-              disabled={selectedConversation?.status === "closed"}
+              disabled={travas.disabled}
               // A CAIXA TRAVADA ATÉ ASSUMIR (#3012) — a opção é da ORGANIZAÇÃO e
               // chega pela mesma preferência que o menu (`interface_settings` em
               // `useAuth`). Desligada (o padrão) ninguém vê diferença: com ela
               // fora, a expressão é `false` em todo estado. Assumir a conversa
               // muda `assigned_to_user_id` e o compositor libera sozinho, porque
               // a decisão é recalculada a cada render sobre a conversa atual.
-              aguardandoAssumir={composerBloqueadoAteAssumir({
-                ligada: activeOrg?.interface_settings?.bloquearAteAssumir === true,
-                donoDaConversa: selectedConversation?.assigned_to_user_id ?? null,
-                atendenteId: user.id,
-                participanteAtivo: participaDoAtendimento,
-              })}
+              aguardandoAssumir={travas.aguardandoAssumir}
               contactName={selectedConversation?.contacts?.name ?? null}
               contactDisplayName={selectedConversation?.contacts?.display_name}
               respondendo={respondendo}
@@ -1433,7 +1582,7 @@ function InboxNoEscopo({
               onAbrirConversa={handleSelect}
               // O microfone some no canal que recusa a nota de voz que ele grava
               // (Instagram/Facebook): a pergunta é à capability, nunca ao provider.
-              recusaNotaDeVoz={recusaNotaDeVoz(selectedConversation?.channel_sessions?.provider)}
+              recusaNotaDeVoz={travas.recusaNotaDeVoz}
               // O aviso é DA conversa da URL: trocar de conversa dentro da inbox
               // não pode deixar um texto sugerido no campo de outra pessoa.
               rascunho={rascunhoVivo}
@@ -1442,16 +1591,20 @@ function InboxNoEscopo({
               }
             />
         )}
-      </div>
+      </ColunaDaInbox>
 
-      <div data-testid="ficha-em-coluna" className="hidden h-full min-h-0 min-w-0 xl:block">
+      <ColunaDaInbox
+        coluna="ficha"
+        data-testid="ficha-em-coluna"
+        className="hidden min-w-0 xl:block"
+      >
         {!recuperando && <CRMSidePanel
           conversation={selectedConversation}
           recolhido={painelRecolhido}
           onAlternarRecolhido={alternarPainelDoContato}
           modulosIniciais={modulosDaLateral}
         />}
-      </div>
+      </ColunaDaInbox>
 
       {/*
         AS DUAS DIVISÓRIAS (#2579) — só a partir do `md`, quando as colunas
@@ -1545,6 +1698,7 @@ function InboxNoEscopo({
         }}
       />
     </div>
+    </CoresDosCanaisProvider>
     </OpenConversationProvider>
   );
 }

@@ -124,7 +124,7 @@ export function MidiaGoogleAds({ hoje, carregar, atribuicao, contas, podeGerenci
             <label>
               <span>{t("Conta de anúncios")}</span>
               <select
-                className="min-h-9 max-w-full cursor-pointer rounded-md border border-border-strong bg-surface px-3 py-1 text-[13px] text-text"
+                className="min-h-9 max-w-full cursor-pointer rounded-md border border-border-control bg-surface px-3 py-1 text-[13px] text-text"
                 value={customerId}
                 onChange={(e) => setEscolha(e.target.value)}
               >
@@ -139,7 +139,7 @@ export function MidiaGoogleAds({ hoje, carregar, atribuicao, contas, podeGerenci
           <label>
             <span>{t("Período")}</span>
             <select
-              className="min-h-9 cursor-pointer rounded-md border border-border-strong bg-surface px-3 py-1 text-[13px] text-text"
+              className="min-h-9 cursor-pointer rounded-md border border-border-control bg-surface px-3 py-1 text-[13px] text-text"
               value={dias}
               onChange={(e) => setDias(Number(e.target.value))}
             >
@@ -152,7 +152,7 @@ export function MidiaGoogleAds({ hoje, carregar, atribuicao, contas, podeGerenci
           </label>
           <button
             type="button"
-            className="min-h-9 cursor-pointer rounded-md border border-border-strong bg-surface px-3 py-1 text-[13px] font-semibold text-accent hover:bg-accent-soft disabled:cursor-wait disabled:opacity-60"
+            className="min-h-9 cursor-pointer rounded-md border border-border-control bg-surface px-3 py-1 text-[13px] font-semibold text-accent hover:bg-accent-soft disabled:cursor-wait disabled:opacity-60"
             onClick={() => setRevisao((r) => r + 1)}
             disabled={!resultado}
           >

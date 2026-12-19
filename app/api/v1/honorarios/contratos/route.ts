@@ -14,10 +14,13 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { lerPaginaNumerada } from "@/lib/api/pagina-numerada";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -56,11 +59,25 @@ export async function GET(req: NextRequest): Promise<Response> {
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
+  // #5178 — o módulo de TABELA pergunta pela EMPRESA: instalação ligada E a
+  // empresa não desligou (`settings.honorarios.ativa`). Desligado = 404, a mesma
+  // resposta do módulo não instalado.
+  if (!(await moduloDaEmpresaLigado(createAdminClient(), authz.organizationId, "honorarios"))) {
+    return fail("not_found", "Not found.", 404, { requestId });
+  }
   const teto = await tetoDeEscritaDoToken(authz, "honorarios_contratos_listar", requestId);
   if (teto) return teto;
 
   const url = new URL(req.url);
   const leadId = url.searchParams.get("lead_id");
+  // Com `page`, a página pedida e o total (o rodapé da tela). Sem `page`, o
+  // contrato antigo — os 200 mais recentes — que token e MCP já consomem.
+  const pagina = lerPaginaNumerada(url.searchParams);
+  if (pagina && !pagina.success)
+    return fail("validation_failed", "Paginação inválida.", 422, { requestId });
+  const modoPagina = pagina?.success === true;
+  const paginaPedida = modoPagina ? pagina.data.page : 1;
+  const porPagina = modoPagina ? pagina.data.per_page : 20;
 
   const supabase = authz.supabase;
   // #4845 — a lista é da EMPRESA ATIVA, e o `lead_id` NÃO substitui isto: o id do
@@ -71,13 +88,39 @@ export async function GET(req: NextRequest): Promise<Response> {
     .from("honorarios_contratos")
     .select(
       "id, lead_id, modelo, valor_fixo_cents, percentual_exito, repasse_advogado_pct, created_at",
+      modoPagina ? { count: "exact" } : undefined,
     )
     .eq("organization_id", authz.organizationId)
     .order("created_at", { ascending: false })
-    .limit(200);
+    // `id` desempata: dois contratos no mesmo instante não trocam de página.
+    .order("id", { ascending: false });
+  q = modoPagina
+    ? q.range((paginaPedida - 1) * porPagina, paginaPedida * porPagina - 1)
+    : q.limit(200);
   if (leadId) q = q.eq("lead_id", leadId);
 
-  const { data, error } = await q;
+  const { data, error, count } = await q;
+  if (modoPagina && error?.code === "PGRST103") {
+    let contagem = supabase
+      .from("honorarios_contratos")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", authz.organizationId);
+    if (leadId) contagem = contagem.eq("lead_id", leadId);
+    const { count: total, error: erroContagem } = await contagem;
+    if (erroContagem || total === null)
+      return fail("internal_error", erroContagem?.message ?? "Erro ao contar contratos.", 500, {
+        requestId,
+      });
+    return ok([], {
+      requestId,
+      meta: {
+        total,
+        page: paginaPedida,
+        per_page: porPagina,
+        total_pages: Math.max(1, Math.ceil(total / porPagina)),
+      },
+    });
+  }
   if (error) {
     if (moduloNaoInstalado(error)) {
       return fail("module_not_installed", MODULO_NAO_INSTALADO, 409, { requestId });
@@ -85,6 +128,18 @@ export async function GET(req: NextRequest): Promise<Response> {
     return fail("internal_error", error.message, 500, { requestId });
   }
 
+  if (modoPagina) {
+    const total = count ?? 0;
+    return ok(data ?? [], {
+      requestId,
+      meta: {
+        total,
+        page: paginaPedida,
+        per_page: porPagina,
+        total_pages: Math.max(1, Math.ceil(total / porPagina)),
+      },
+    });
+  }
   return ok(data ?? [], { requestId });
 }
 
@@ -95,6 +150,12 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const authz = await requireRole("manager", { requestId, resource: "honorarios_contratos" });
   if (!authz.ok) return authz.response;
+  // #5178 — o módulo de TABELA pergunta pela EMPRESA: instalação ligada E a
+  // empresa não desligou (`settings.honorarios.ativa`). Desligado = 404, a mesma
+  // resposta do módulo não instalado.
+  if (!(await moduloDaEmpresaLigado(createAdminClient(), authz.org.orgId, "honorarios"))) {
+    return fail("not_found", "Not found.", 404, { requestId });
+  }
 
   const lido = criarSchema.safeParse(await req.json().catch(() => ({})));
   if (!lido.success) {

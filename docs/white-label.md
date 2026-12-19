@@ -117,8 +117,11 @@ A fronteira, que é deliberada:
 | Dentro do sistema (`/app/...`), depois de entrar | A da **organização**, se ela tiver; senão, a da instalação |
 | E-mails de acesso (confirmação de conta, recuperação de senha) | A da **instalação** |
 | Convite de time, e-mails de LGPD | A da **organização** que enviou |
+| Tela de consentimento da OpenAI (IA › Credenciais › Conectar a assinatura do ChatGPT) | A da **organização**, se ela tiver; senão, a da instalação |
 
 O motivo de o login ficar de fora não é limitação: **antes de a pessoa entrar, o sistema não sabe de qual organização ela é.** Pintar o login com a cor de alguma delas seria escolher uma no escuro.
+
+**O nome sugerido no login da assinatura do ChatGPT também segue a marca** — e continua sendo só sugestão. O campo “Nome” da tela de consentimento da OpenAI abre com o nome da sua marca (o da organização, se ela tiver um; senão, o da instalação), e quem conecta pode trocá-lo ali mesmo antes de continuar. O painel de conexão mostra o nome que vai aparecer e avisa que ele é editável.
 
 Isso não torna a instalação dedicada obsoleta — ver a comparação abaixo, que continua valendo por infra, isolamento e discurso de venda.
 
@@ -132,7 +135,6 @@ Sendo direto, para você não descobrir na frente do cliente. Cada linha traz a 
 - **O relatório de LGPD do titular não leva a sua marca — e isso é de propósito.** Ver a seção própria abaixo.
 - **O alarme de orçamento de IA** ainda sai com a nossa marca. É o único vazamento conhecido, e ele fica: hoje esse alarme não tem agendamento nenhum ligado, então consertar a marca dele não mudaria nada que alguém veja. Sai quando o alarme ganhar cron de verdade.
 - **Dois nomes técnicos não mudam**: o cabeçalho `X-Deskcomm-Signature` dos webhooks de saída e o cookie de sessão. O primeiro é contrato com sistemas de terceiros que já conferem esse nome; renomear derrubaria integração de cliente **em silêncio** — o receptor não dá erro, apenas deixa de reconhecer.
-- **O nome sugerido no login da assinatura do ChatGPT.** Em IA › Credenciais › Conectar a assinatura do ChatGPT, a tela de consentimento da OpenAI vem com o campo “Nome” preenchido com “DeskcommCRM”. É só uma sugestão: quem conecta pode trocar pelo nome da sua marca no próprio campo, antes de continuar. O painel de conexão avisa isso logo abaixo do link.
 
 ---
 
@@ -207,6 +209,19 @@ Mesmo assim, os dois modelos servem a propósitos diferentes:
 | **Melhor para** | Revender com a marca do cliente | Sua própria operação atendendo várias contas |
 
 Se o seu cliente pergunta "onde ficam meus dados?", a instalação dedicada tem a resposta mais simples de dar — e de defender.
+
+### Parceiro com carteira própria (o nível entre você e o cliente)
+
+Existe um nível intermediário entre o administrador da instalação e o cliente, e ele **não** é um `platform_admin` com menos poder: é uma **organização habilitada como agência**. Quem administra essa organização cria as organizações dos próprios clientes e entra nelas para administrar, sem enxergar as suas organizações nem as de outra agência.
+
+O módulo `agencias` nasce **desligado** (`lib/instalacao/modulos.ts`, chave `MODULO_AGENCIAS`). Desligado, a tela não existe, as rotas respondem 404 e o banco recusa (`fn_agencias_ligado`). Com ele ligado, você habilita a organização em **Admin Plataforma → Tenants → [organização]** (`app/admin/(protected)/tenants/[id]/page.tsx`), define o **limite de clientes** e escolhe se esses clientes entram no acordo comercial da agência.
+
+- **O que ela vê.** Só a própria carteira: `Configurações → Empresa → Organizações clientes` (`app/app/settings/organizacoes/page.tsx`) lista os vínculos daquela agência, e a policy `agencia_clientes_leitura` não devolve linha de outra.
+- **O que ela cria.** `fn_agencia_criar_cliente` cria a organização, o vínculo com a agência e o recibo da criação na mesma transação, dentro do limite. Com cobrança ativa, só cria se você marcou os clientes como inclusos.
+- **Como ela entra.** Não vira membro: abre uma sessão de até uma hora (`fn_agencia_abrir_cliente`) com o nome da agência na auditoria (`agency.session_started`), e o vínculo não pode virar convite, membership ou token permanente (`fn_agencia_barrar_acesso_permanente`).
+- **A prova.** `tests/invariants/agencias.test.ts` prova, pelo caminho de autenticação que a produção usa, que a agência não lê a organização alheia nem abre cliente de outra agência.
+
+**O que esse nível não faz:** não fatura os clientes do parceiro (a cobrança do revendedor é outra coisa, [ADR-0004](adr/0004-cobranca-do-revendedor.md)); não entrega a organização criada a um responsável — a criação não pede e-mail, então a organização nasce sem ninguém com login, e convidar quem vai usá-la é um passo à parte; não dá domínio próprio por organização; e não é hierarquia de vários níveis (uma agência não cria outra agência, `agencia_cliente_nao_pode_ser_agencia`). Para operar a carteira com saúde, modelo de agente e aceite por cliente, o que existe é a administração da plataforma — o console de agência ainda é [rascunho](specs/19-spec-console-de-agencia.md).
 
 ---
 

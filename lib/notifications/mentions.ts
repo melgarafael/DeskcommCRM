@@ -154,6 +154,25 @@ export function embutirMencoes(texto: string, mencoes: readonly MencaoEscolhida[
   return aplicarMencoes(texto, mencoes).texto;
 }
 
+/**
+ * A MESMA troca por posição de `embutirMencoes`, com outro token (#5879).
+ *
+ * A menção em grupo do WhatsApp não grava `@[Nome](mencao:id)`: o corpo que
+ * sai leva `@<dígitos>`. O que não muda é a decisão de QUAL `@Nome` pertence a
+ * qual escolha — posição guardada, nome mais longo primeiro, homônimos —, e é
+ * por isso que esta função reaproveita `aplicarMencoes` em vez de ter a sua.
+ * Devolve também as escolhas que de fato acharam lugar no texto: quem apagou o
+ * `@Nome` não é mencionado.
+ */
+export function embutirMencoesCom(
+  texto: string,
+  mencoes: readonly MencaoEscolhida[],
+  montar: (mencao: MencaoEscolhida) => string,
+): { texto: string; encontradas: MencaoEscolhida[] } {
+  const { texto: saida, encontradas } = aplicarMencoes(texto, mencoes, montar);
+  return { texto: saida, encontradas: mencoes.filter((m) => encontradas.has(m)) };
+}
+
 /** A troca de UMA ocorrência: o `@Nome` que estava em `[inicio, fim)`. */
 interface Faixa {
   inicio: number;
@@ -175,7 +194,11 @@ interface Faixa {
  * uma a uma no mesmo `saida` deslocaria os índices das seguintes (o token é
  * maior que o nome), e a segunda troca cairia no lugar errado.
  */
-function aplicarMencoes(texto: string, mencoes: readonly MencaoEscolhida[]) {
+function aplicarMencoes(
+  texto: string,
+  mencoes: readonly MencaoEscolhida[],
+  montar: (mencao: MencaoEscolhida) => string = montarMencao,
+) {
   const encontradas = new Set<MencaoEscolhida>();
   const ocupadas: Faixa[] = [];
   const trocas: Array<{ faixa: Faixa; token: string; mencao: MencaoEscolhida }> = [];
@@ -201,7 +224,7 @@ function aplicarMencoes(texto: string, mencoes: readonly MencaoEscolhida[]) {
     const faixa = faixaDaEscolha(mencao, texto, ocupadas) ?? faixaDoRotulo(nome, texto, ocupadas);
     if (!faixa) continue; // apagou ou reescreveu o nome: deixa como está
     ocupadas.push(faixa);
-    trocas.push({ faixa, token: montarMencao(mencao), mencao });
+    trocas.push({ faixa, token: montar(mencao), mencao });
     encontradas.add(mencao);
   }
 

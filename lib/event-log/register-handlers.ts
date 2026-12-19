@@ -11,7 +11,9 @@ import { aiResponseHandler } from "@/workers/ai-response-worker.handler";
 import { aiSentimentHandler } from "@/workers/ai-sentiment-worker.handler";
 import { aiHandoffFromSentimentHandler } from "@/workers/ai-handoff-from-sentiment.handler";
 import { ragIndexerHandler } from "@/workers/rag-indexer.handler";
+import { lojaIntegradaOrderHandler } from "@/workers/loja-integrada-order.handler";
 import { nuvemshopOrderHandler } from "@/workers/nuvemshop-order.handler";
+import { yampiOrderHandler } from "@/workers/yampi-order.handler";
 import { lgpdExportHandler } from "@/workers/lgpd-export-worker.handler";
 import { lgpdRedactHandler } from "@/workers/lgpd-redact-worker.handler";
 import { automationRulesHandler } from "@/lib/automation/engine.handler";
@@ -33,6 +35,8 @@ import { conversaoDeNascimentoMetaHandler } from "@/lib/conversoes/nascimento-me
 import { conversaoDeCliqueMetaHandler } from "@/lib/conversoes/clique-meta.handler";
 import { conversaoDeVendaHandler } from "@/lib/conversoes/envio.handler";
 import { avisoDeEtapaHandler } from "@/lib/leads/aviso-de-etapa.handler";
+import { agenteDaEtapaHandler } from "@/lib/leads/agente-da-etapa.handler";
+import { clienteQueVoltaHandler } from "@/lib/leads/cliente-que-volta.handler";
 import { avisoAoDonoDaCarteira } from "@/lib/carteira/aviso-ao-dono";
 import { comandaDoGanhoHandler } from "@/lib/financeiro/comanda-do-ganho.handler";
 import { avisoDeCasoAoSuporteHandler } from "@/lib/escalacao/aviso-ao-suporte.handler";
@@ -62,6 +66,10 @@ export function ensureHandlersRegistered(): void {
   registerHandler(aiSentimentHandler);
   registerHandler(aiHandoffFromSentimentHandler);
   registerHandler(ragIndexerHandler);
+  // #5315 — o pedido que o webhook da Loja Integrada recebe vira linha em
+  // `orders`. Escrita curta no banco, antes do indexador e de qualquer rede de
+  // terceiro.
+  registerHandler(lojaIntegradaOrderHandler);
   registerHandler(lgpdExportHandler);
   registerHandler(lgpdRedactHandler);
   registerHandler(automationRulesHandler);
@@ -77,6 +85,12 @@ export function ensureHandlersRegistered(): void {
   // Escrita curta no banco (um item na Central), vizinha do gatilho de etapa
   // que consome o mesmo evento.
   registerHandler(avisoDeEtapaHandler);
+  // A15: a etapa escolhe QUEM fala — passa a conversa para o agente da etapa quando o
+  // turno que moveu o card já terminou (ver o cabeçalho do handler).
+  registerHandler(agenteDaEtapaHandler);
+  // A16: o negócio nascido por retomada (`lead.created`) devolve a conversa calada ao automático e
+  // passa ao agente da etapa. Opt-in por funil (`settings.retomada.devolver_conversa`).
+  registerHandler(clienteQueVoltaHandler);
   // Aviso ao vendedor dono (#2591): escrita curta no banco (uma tarefa com
   // push ao responsável), ao lado do outro consumidor que só escreve, e antes
   // de tudo que sai por rede de terceiro.
@@ -105,6 +119,7 @@ export function ensureHandlersRegistered(): void {
   // rápida). O intervalo mínimo por loja está em
   // `lib/nuvemshop/limite-de-requisicoes.ts`.
   registerHandler(nuvemshopOrderHandler);
+  registerHandler(yampiOrderHandler);
   // Os consumidores dos canais (ex.: o pino que entrou sem coordenadas).
   for (const consumidor of CONSUMIDORES_DOS_CANAIS) registerHandler(consumidor);
   registerHandler(webPushInboundHandler);

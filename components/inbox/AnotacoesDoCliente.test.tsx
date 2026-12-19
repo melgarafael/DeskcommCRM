@@ -13,10 +13,17 @@ const estado = vi.hoisted(() => ({
   campos: {} as Record<string, unknown>,
   relido: {} as Record<string, unknown>,
   atualizar: vi.fn(),
+  failed: false,
+  refetch: vi.fn(),
 }));
 
 vi.mock("@/hooks/contacts/useContact", () => ({
-  useContact: () => ({ data: { data: { custom_fields: estado.campos } }, isLoading: false }),
+  useContact: () => ({
+    data: estado.failed ? undefined : { data: { custom_fields: estado.campos } },
+    isLoading: false,
+    isError: estado.failed,
+    refetch: estado.refetch,
+  }),
 }));
 vi.mock("@/hooks/contacts/useUpdateContact", () => ({
   useUpdateContact: () => ({ mutateAsync: estado.atualizar, isPending: false }),
@@ -33,12 +40,36 @@ const CONTATO = "44444444-4444-4444-8444-444444444444";
 const USUARIO = "55555555-5555-4555-8555-555555555555";
 
 beforeEach(() => {
+  estado.failed = false;
+  estado.refetch.mockClear();
   estado.campos = {};
   estado.relido = {};
   estado.atualizar.mockReset().mockResolvedValue({});
 });
 
 describe("Anotações do cliente", () => {
+  it.each([true, false])("retries a failed contact read before treating a note as empty (can edit: %s)", (canEdit) => {
+    estado.failed = true;
+    const notes = () => <AnotacoesDoCliente contactId={CONTATO} usuarioId={USUARIO} podeEditar={canEdit} />;
+    const { rerender } = render(notes());
+
+    expect(screen.queryByTestId("adicionar-anotacao")).toBeNull();
+    expect(screen.queryByText("Nenhuma anotação sobre este cliente.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+    expect(estado.refetch).toHaveBeenCalledOnce();
+
+    estado.failed = false;
+    estado.campos = { diag_observacoes: "Deliver after 2 p.m." };
+    rerender(notes());
+    expect(screen.getByTestId("anotacao-do-cliente")).toHaveTextContent("Deliver after 2 p.m.");
+    if (canEdit) {
+      fireEvent.click(screen.getByTestId("editar-anotacao"));
+      expect(screen.getByTestId("texto-da-anotacao")).toHaveValue("Deliver after 2 p.m.");
+    } else {
+      expect(screen.queryByTestId("editar-anotacao")).toBeNull();
+    }
+  });
+
   it("sem anotação: quem edita vê o botão; quem só lê vê o aviso", () => {
     const { unmount } = render(<AnotacoesDoCliente contactId={CONTATO} usuarioId={USUARIO} podeEditar />);
     expect(screen.getByTestId("adicionar-anotacao")).toBeTruthy();

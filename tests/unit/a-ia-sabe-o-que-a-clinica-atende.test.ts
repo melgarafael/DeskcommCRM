@@ -83,6 +83,8 @@ function tipo(over: Partial<TipoDeAtendimento> = {}): TipoDeAtendimento {
     levarDadosDoNegocio: false,
     lembreteAntecedenciaMin: 1440,
     lembreteDegrausExtras: [],
+    // #5291: quem atende o tipo — vazio = nenhum recorte (organização legada).
+    professionals: [],
     lembreteDegrausSemLink: [],
     lembreteMensagem: null,
     lembreteMensagens: {},

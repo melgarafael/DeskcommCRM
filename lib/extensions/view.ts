@@ -1,4 +1,5 @@
 /** Contrato de apresentação; não importa cliente de banco nem configuração do servidor. */
+import type { LayoutDeExtensao } from "./layout";
 import type { CatalogEntry, ExtensionConfiguration, ExtensionManifest } from "./manifest";
 import type { ExtensionPermission } from "./capacidades";
 import type { PaletaDeTema } from "./tema";
@@ -76,6 +77,12 @@ export interface InstalledExtensionView {
    * o manifesto declarou — `temaAplicavel`, `lib/extensions/tema.ts`).
    */
   theme_palette: PaletaDeTema | null;
+  /**
+   * A disposição que o MANIFESTO desta versão declara em `contributions.layout`.
+   * `null` = a extensão não oferece layout: a tela não mostra o campo e o gancho
+   * não aplica nada (`layoutAplicavel`, `lib/extensions/layout.ts`).
+   */
+  layout_offered: LayoutDeExtensao | null;
   compatible: boolean;
   compatibility_reason: string | null;
   /** Revisão da INSTALAÇÃO (a precondição de atualizar, desfazer e remover). */

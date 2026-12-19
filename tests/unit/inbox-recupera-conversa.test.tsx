@@ -62,7 +62,11 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({ user: { id: "atendente", role: "admin" }, activeOrg: { orgId } }),
   usePermission: () => true,
 }));
-vi.mock("@/hooks/inbox/useConversationsRealtime", () => ({ useConversationsRealtime: () => lista }));
+vi.mock("@/hooks/inbox/useConversationsRealtime", () => ({
+  useConversationsRealtime: () => lista,
+  // O bloco CONTATOS da busca (#6569): sem busca na tela, não há bloco.
+  useContatosDaBusca: () => ({ data: undefined, isPending: false, hasNextPage: false }),
+}));
 vi.mock("@/hooks/inbox/useMarkAsRead", () => ({ useMarkAsRead: lida }));
 vi.mock("@/components/inbox/ConversationList", () => ({
   ConversationList: ({ listQuery, onSelect, onVisibleChange }: {
@@ -348,4 +352,36 @@ describe("Inbox depois de reassinar as participações (#4508)", () => {
     expect(screen.getByRole("textbox", { name: "Resposta" })).toHaveValue("Rascunho de B");
   });
 
+});
+
+/**
+ * O GESTO DO SISTEMA DEVOLVE A LISTA SEM ESPERAR O ROTEADOR (#5619).
+ *
+ * `idNaUrl` sai de `useSearchParams()`, e o Next só aplica a troca de URL do
+ * `popstate` depois do RSC da rota — numa máquina carregada o e2e
+ * `atender-pelo-celular` A-5 viu a conversa seguir aberta (`hidden`,
+ * `aria-current="true"`) até o servidor responder. O `location` já está certo no
+ * gesto, e é ele que o Inbox passa a ler.
+ *
+ * Aqui o roteador é o dublê de `next/navigation`, que NÃO re-renderiza sozinho:
+ * quem fecha a conversa neste teste é o ouvinte de `popstate` lendo a barra de
+ * endereço. Sem ele a tela fica na conversa para sempre — é a medida do defeito.
+ */
+describe("gesto de voltar do sistema", () => {
+  it("fecha a conversa pelo location do navegador, sem o roteador processar a volta", async () => {
+    window.history.pushState(null, "", `/app/inbox?filter=all&id=${id}`);
+    montar();
+    expect(await screen.findByRole("heading", { name: "Nome da lista antiga" })).toBeVisible();
+
+    await act(async () => {
+      window.history.back();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "Nome da lista antiga" })).toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: "Abrir Nome da lista antiga" })).toBeVisible();
+    expect(window.location.search).not.toContain("id=");
+  });
 });

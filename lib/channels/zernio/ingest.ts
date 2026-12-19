@@ -1117,7 +1117,7 @@ export async function aplicarEdicaoZernio(
 
 /** A identidade que a DM entrega, na forma que `contact_identities` grava. */
 function identidadeDaDm(
-  social: SocialMessage,
+  social: Pick<SocialMessage, "platform" | "participantId">,
 ): { canal: CanalDeIdentidade; identificador: string } | null {
   if (!ehCanalDeIdentidade(social.platform)) return null;
   const identificador = normalizarIdentificador(social.platform, social.participantId);
@@ -1143,28 +1143,17 @@ function identidadeDaDm(
  * assume que a rede não repete o id de participante entre duas contas; se
  * repetir, a tabela ganha a coluna da conta e o unique passa a incluí-la.
  */
-async function contatoDaRedeSocial(
+export async function contatoDaRedeSocial(
   admin: SupabaseClient,
   org: string,
   identity: string,
   name: string | null,
-  social: SocialMessage,
+  social: Pick<SocialMessage, "platform" | "participantId">,
 ): Promise<string> {
   const perfil = identidadeDaDm(social);
   if (perfil) {
-    const { data, error } = await admin
-      .from("contact_identities")
-      .select("contact_id, contacts!inner(id)")
-      .eq("organization_id", org)
-      .eq("canal", perfil.canal)
-      .eq("identificador", perfil.identificador)
-      // A fusão reponta a linha, mas a ficha MESCLADA continua não sendo alvo
-      // (o mesmo motivo de `upsertSocialContact` logo abaixo).
-      .is("contacts.is_merged_into", null)
-      .maybeSingle();
-    if (error) throw new Error("social_identity_lookup_failed");
-    const dono = (data as { contact_id?: unknown } | null)?.contact_id;
-    if (typeof dono === "string") return dono;
+    const dono = await donoDaIdentidade(admin, org, perfil);
+    if (dono) return dono;
   }
 
   const contactId = await upsertSocialContact(admin, org, identity, name);
@@ -1189,6 +1178,57 @@ async function contatoDaRedeSocial(
     }
   }
   return contactId;
+}
+
+/** A ficha VIVA dona da identidade em `contact_identities`, ou `null`. */
+async function donoDaIdentidade(
+  admin: SupabaseClient,
+  org: string,
+  perfil: { canal: CanalDeIdentidade; identificador: string },
+): Promise<string | null> {
+  const { data, error } = await admin
+    .from("contact_identities")
+    .select("contact_id, contacts!inner(id)")
+    .eq("organization_id", org)
+    .eq("canal", perfil.canal)
+    .eq("identificador", perfil.identificador)
+    // A fusão reponta a linha, mas a ficha MESCLADA continua não sendo alvo
+    // (o mesmo motivo de `upsertSocialContact` logo abaixo).
+    .is("contacts.is_merged_into", null)
+    .maybeSingle();
+  if (error) throw new Error("social_identity_lookup_failed");
+  const dono = (data as { contact_id?: unknown } | null)?.contact_id;
+  return typeof dono === "string" ? dono : null;
+}
+
+/**
+ * A ficha que JÁ existe para quem escreveu pela rede social, SÓ LENDO — nunca
+ * cria. As mesmas duas buscas de `contatoDaRedeSocial`, na mesma ordem.
+ *
+ * Quem usa é o comentário (#4075, doc 496 2-A): o comentário que não casa
+ * regra nenhuma só fica guardado quando a pessoa já é contato; criar a ficha
+ * ali faria de todo comentário de desconhecido um dado pessoal sem uso.
+ */
+export async function fichaExistenteDaRedeSocial(
+  admin: SupabaseClient,
+  org: string,
+  identity: string,
+  social: Pick<SocialMessage, "platform" | "participantId">,
+): Promise<string | null> {
+  const perfil = identidadeDaDm(social);
+  if (perfil) {
+    const dono = await donoDaIdentidade(admin, org, perfil);
+    if (dono) return dono;
+  }
+  const { data, error } = await admin
+    .from("contacts")
+    .select("id")
+    .eq("organization_id", org)
+    .eq("social_identity", identity)
+    .is("is_merged_into", null)
+    .maybeSingle();
+  if (error) throw new Error("social_contact_lookup_failed");
+  return (data as { id?: string } | null)?.id ?? null;
 }
 
 /** Concurrent first messages share a database uniqueness constraint. */

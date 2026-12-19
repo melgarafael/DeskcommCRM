@@ -21,6 +21,23 @@ describe("primeiraOcorrencia", () => {
   });
 });
 
+describe("scheduled messages across daylight saving transitions", () => {
+  it("keeps the daily message on the intended day when Santiago skips midnight", () => {
+    const daily = regra({ recorrencia: "diaria", inicio: "2026-09-05T00:30", tz: "America/Santiago" });
+    const next = proximaOcorrenciaDepois(daily, primeiraOcorrencia(daily));
+    // September 6 starts at 01:00. Shift 00:30 to 01:30, then resume at 00:30.
+    expect(iso(next)).toBe("2026-09-06T04:30:00.000Z");
+    expect(iso(proximaOcorrenciaDepois(daily, next!))).toBe("2026-09-07T03:30:00.000Z");
+  });
+
+  it("uses only the first 01:30 when Lisbon turns its clocks back", () => {
+    const daily = regra({ recorrencia: "diaria", inicio: "2026-10-25T01:30", tz: "Europe/Lisbon" });
+    const first = new Date("2026-10-25T00:30:00Z");
+    expect(primeiraOcorrencia(daily)).toEqual(first);
+    expect(iso(proximaOcorrenciaDepois(daily, first))).toBe("2026-10-26T01:30:00.000Z");
+  });
+});
+
 describe("proximaOcorrenciaDepois", () => {
   it("semanal avança 7 dias a partir da âncora", () => {
     const r = regra({ recorrencia: "semanal" });

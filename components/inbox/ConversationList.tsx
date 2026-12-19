@@ -1,7 +1,8 @@
 "use client";
-import { ehAFila } from "@/lib/inbox/comando-da-conversa";
-import { useEffect, useMemo, useCallback } from "react";
+import { ehAFila, esperaDaConversa } from "@/lib/inbox/comando-da-conversa";
+import { Fragment, useEffect, useMemo, useCallback } from "react";
 import { useT } from "@/hooks/i18n/useT";
+import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -9,6 +10,7 @@ import { Check } from "@/lib/ui/icons";
 import { useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useConversasComMencao } from "@/hooks/inbox/useConversasComMencao";
 import { desmarcarConversaMencionada } from "@/lib/notifications/mencao-na-lista";
+import { mesmoDiaDaLista, rotuloDoDiaDaLista } from "@/lib/inbox/dias-da-lista";
 
 import { useAutomaticoAtivo } from "@/hooks/ai/useAutomaticoAtivo";
 import { useMarcarComoExemplo } from "@/hooks/inbox/useMarcarComoExemplo";
@@ -23,6 +25,13 @@ import type {
   ConversationWithContact,
 } from "@/hooks/inbox/useConversationsRealtime";
 
+/**
+ * O rótulo de cada bloco da busca (#6569), no tom do separador de dia. Não é
+ * `sticky`: o separador de dia do celular já é, e dois rótulos presos no topo
+ * se sobreporiam.
+ */
+const CABECALHO_DO_BLOCO = "px-4 pb-1 pt-3 text-xs font-medium text-text-muted";
+
 interface ListResponse {
   data: ConversationWithContact[];
   meta?: { cursor?: string | null; has_more?: boolean };
@@ -32,6 +41,13 @@ interface Props {
   /** Query já montada no pai — evita duplicar subscription Realtime + refetch. */
   listQuery: Pick<UseInfiniteQueryResult<InfiniteData<ListResponse>, Error>,
     "data" | "error" | "fetchNextPage" | "hasNextPage" | "isError" | "isFetchingNextPage" | "isPending" | "refetch">;
+  /**
+   * O bloco CONTATOS da busca (#6569): conversas cujo contato casou pelo nome ou
+   * telefone, desenhadas ANTES de `listQuery`, que com busca traz só o que casou
+   * pelo texto das mensagens. Ausente = a lista de sempre, num bloco só.
+   */
+  contatosDaBusca?: Pick<UseInfiniteQueryResult<InfiniteData<ListResponse>, Error>,
+    "data" | "fetchNextPage" | "hasNextPage" | "isFetchingNextPage" | "isPending">;
   filters: ConversationsFilters;
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -48,16 +64,25 @@ interface Props {
   onAlternarSelecao?: (id: string) => void;
   onSelecionarTodosVisiveis?: () => void;
   /**
+   * Entrar no modo seleção por TOQUE LONGO no cartão (#5589). O gesto mora na
+   * linha; a decisão de marcar mora no layout, que é quem conhece a seleção.
+   * Ausente (computador ou sem permissão de lote) = a linha não reage ao toque.
+   */
+  onToqueLongoSelecao?: (id: string) => void;
+  /**
    * Quem a rota `usable-for-rag` aceita (atendente para cima, ou admin de
    * plataforma fora do suporte). Sem isto a linha mostra o selo e não o
    * controle: o leitor veria um botão que só devolve 403.
    */
   podeMarcarExemplo?: boolean;
   podeAgirNaLinha?: (id: string) => boolean;
+  /** Botão direito na linha. Ver `ConversationListItem`. */
+  onMarcarLeitura?: (id: string, naoLida: boolean) => void;
 }
 
 export function ConversationList({
   listQuery: q,
+  contatosDaBusca,
   filters,
   selectedId,
   onSelect,
@@ -66,10 +91,13 @@ export function ConversationList({
   selecionados,
   onAlternarSelecao,
   onSelecionarTodosVisiveis,
+  onToqueLongoSelecao,
   podeMarcarExemplo = false,
   podeAgirNaLinha,
+  onMarcarLeitura,
 }: Props) {
   const t = useT();
+  const localeDaData = useLocaleDeData();
   /**
    * As conversas com menção pendente (#2372).
    *
@@ -116,10 +144,29 @@ export function ConversationList({
   // Sem filtro de cliente: TODO filtro é parâmetro do schema e roda no banco.
   // `clientFilter` era o mecanismo que permitia um filtro existir fora do contrato
   // — e foi por ele que "Não lidos" virou ilha, fora da cerca que vigia os demais.
-  const items = useMemo(
+  const daLista = useMemo(
     () => (q.data?.pages.flatMap((p) => p.data) ?? []) as ConversationWithContact[],
     [q.data],
   );
+  /**
+   * A BUSCA EM DOIS BLOCOS (#6569): primeiro quem casou pelo CONTATO, depois
+   * quem casou pelo TEXTO. A rota já exclui do segundo o contato do primeiro; o
+   * filtro aqui cobre a corrida entre as duas leituras (uma conversa que trocou
+   * de bloco entre uma resposta e outra) para a mesma linha nunca aparecer duas
+   * vezes.
+   */
+  const contatos = useMemo(
+    () => (contatosDaBusca?.data?.pages.flatMap((p) => p.data) ?? []) as ConversationWithContact[],
+    [contatosDaBusca?.data],
+  );
+  const mensagens = useMemo(() => {
+    if (contatos.length === 0) return daLista;
+    const jaNosContatos = new Set(contatos.map((c) => c.id));
+    return daLista.filter((c) => !jaNosContatos.has(c.id));
+  }, [contatos, daLista]);
+  /** O que está na tela, na ordem da tela: navegação, seleção e vazio leem isto. */
+  const items = useMemo(() => [...contatos, ...mensagens], [contatos, mensagens]);
+  const emBlocos = Boolean(contatosDaBusca);
 
   // Notify parent of currently-visible IDs (for j/k nav). Must use effect
   // (not render-time call) — invoking onVisibleChange during render triggers
@@ -178,7 +225,7 @@ export function ConversationList({
   // caía no vazio por AUSÊNCIA e a tela dizia "Sem conversas por aqui" — caixa
   // vazia em vez de "está vindo". `isPending` continua falso no refetch (há
   // dado), então a regra do #2366 segue de pé: sem dado é primeira carga.
-  if (q.isPending && items.length === 0) {
+  if ((q.isPending || contatosDaBusca?.isPending) && items.length === 0) {
     return (
       <div className="space-y-3 p-3">
         {[1, 2, 3, 4, 5].map((i) => (
@@ -239,6 +286,35 @@ export function ConversationList({
     );
   }
 
+  /**
+   * Uma linha da lista. Os dois blocos da busca (#6569) desenham pelo MESMO
+   * cartão; só a posição na Fila é do bloco de baixo.
+   */
+  const linha = (c: ConversationWithContact, posicaoNaFila: number | undefined) => {
+    const podeAgir = podeAgirNaLinha?.(c.id) ?? true;
+    return (
+      <ConversationListItem
+        conversation={c}
+        ocultarPrevia={!podeAgir}
+        isSelected={c.id === selectedId}
+        onSelect={abrirConversa}
+        mencionado={mencionadas.has(c.id)}
+        termoDaBusca={filters.search ?? ""}
+        queuePosition={posicaoNaFila}
+        mostrarCanal={maisDeUmCanal}
+        mostrarAtendente={mostrarAtendente}
+        mostrarAutomatico={mostrarAutomatico}
+        automaticoDaOrg={automaticoDaOrg.data}
+        selecionado={selecionados?.has(c.id)}
+        onAlternarSelecao={podeAgir ? onAlternarSelecao : undefined}
+        onAlternarExemplo={podeAgir && podeMarcarExemplo ? alternarExemplo : undefined}
+        onMarcarLeitura={podeAgir ? onMarcarLeitura : undefined}
+        onToqueLongo={podeAgir ? onToqueLongoSelecao : undefined}
+        emModoSelecao={!!selecionados && selecionados.size > 0}
+      />
+    );
+  };
+
   return (
     <div className="flex h-full flex-col">
       {/*
@@ -284,7 +360,12 @@ export function ConversationList({
           `env(safe-area-inset-bottom)` e a barra medida por
           `--rodape-ocupado` também a inclui, então sem essa soma o último
           cartão ficava sob o botão em iPhone de tela cheia. */}
-      <div className="flex-1 overflow-y-auto max-md:pb-[calc(4rem_+_env(safe-area-inset-bottom,0px))]">
+      <div
+        // `data-selecionando`: com alguma conversa marcada, as caixas de todos
+        // os cartões ficam à vista (#5472, "ou no modo seleção").
+        data-selecionando={selecionados && selecionados.size > 0 ? "" : undefined}
+        className="group/lista flex-1 overflow-y-auto max-md:pb-[calc(4rem_+_env(safe-area-inset-bottom,0px))]"
+      >
         {/* Vazio por FILTRO: fica DENTRO do return, nunca como `return` precoce —
             e por isso o bloco do `hasNextPage` abaixo continua sendo alcancado. */}
         {items.length === 0 && filtrosAtivos.length > 0 && (
@@ -306,7 +387,16 @@ export function ConversationList({
             está na tela. Some com a lista vazia — oferecer "selecionar todas"
             quando não há nenhuma é botão de mentira. */}
         {onAlternarSelecao && items.length > 0 && (
-          <div className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5">
+          <div
+            // A linha fixa em cima de toda a lista era o segundo peso de
+            // formulário da coluna (#5472). Ela continua no DOM e ocupa o
+            // mesmo espaço; só aparece com o ponteiro sobre a lista, com o
+            // foco dentro dela ou com uma seleção em curso. O toque em si
+            // deixou de revelá-la no CELULAR no #5589: lá quem entra no modo é
+            // o toque longo no cartão, e é `data-selecionando` que a traz. O
+            // tablet (`md:` para cima, sem hover) segue vendo-a (#5472).
+            className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/lista:opacity-100 md:pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100"
+          >
             <button
               type="button"
               role="checkbox"
@@ -328,26 +418,62 @@ export function ConversationList({
             <span className="text-xs text-text-muted">{t("Selecionar todas")}</span>
           </div>
         )}
-        {items.map((c, i) => {
-          const podeAgir = podeAgirNaLinha?.(c.id) ?? true;
-          return <ConversationListItem
-            key={c.id}
-            conversation={c}
-            ocultarPrevia={!podeAgir}
-            isSelected={c.id === selectedId}
-            onSelect={abrirConversa}
-            mencionado={mencionadas.has(c.id)}
-            // Na ordem "Mais recentes" o índice não é a posição na fila: o
-            // número "1º" diria que quem acabou de chegar é o próximo a ser atendido.
-            queuePosition={isQueue && filters.ordem_fila !== "recentes" ? i + 1 : undefined}
-            mostrarCanal={maisDeUmCanal}
-            mostrarAtendente={mostrarAtendente}
-            mostrarAutomatico={mostrarAutomatico}
-            automaticoDaOrg={automaticoDaOrg.data}
-            selecionado={selecionados?.has(c.id)}
-            onAlternarSelecao={podeAgir ? onAlternarSelecao : undefined}
-            onAlternarExemplo={podeAgir && podeMarcarExemplo ? alternarExemplo : undefined}
-          />;
+        {emBlocos && contatos.length > 0 && (
+          <h3 data-testid="busca-bloco-contatos" className={CABECALHO_DO_BLOCO}>
+            {t("Contatos")}
+          </h3>
+        )}
+        {contatos.map((c) => (
+          <Fragment key={c.id}>{linha(c, undefined)}</Fragment>
+        ))}
+        {contatosDaBusca?.hasNextPage && (
+          <div className="flex justify-center p-3">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => contatosDaBusca.fetchNextPage()}
+              disabled={contatosDaBusca.isFetchingNextPage}
+            >
+              {contatosDaBusca.isFetchingNextPage ? t("Carregando…") : t("Carregar mais")}
+            </Button>
+          </div>
+        )}
+        {emBlocos && contatos.length > 0 && mensagens.length > 0 && (
+          <h3 data-testid="busca-bloco-mensagens" className={CABECALHO_DO_BLOCO}>
+            {t("Mensagens")}
+          </h3>
+        )}
+        {mensagens.map((c, i) => {
+          /**
+           * O SEPARADOR DE DIA (#5589) entra ANTES do primeiro cartão de cada
+           * dia — e só abaixo do `md`. O computador já tem a hora na linha e
+           * não ganha a faixa: a fatia é do celular, por decisão da issue.
+           *
+           * O dia é o da MESMA régua que ordena a lista: na Fila, a espera
+           * (`awaiting_since`, ordem do handler); nas demais, `last_message_at`.
+           * Agrupar a Fila pela última mensagem repetiria "Hoje"/"Ontem"
+           * intercalados, porque ela não está ordenada por essa coluna.
+           */
+          const diaDaOrdem = (x: ConversationWithContact) =>
+            isQueue ? esperaDaConversa(x) : x.last_message_at;
+          const diaDaLinha = diaDaOrdem(c);
+          const anterior = mensagens[i - 1];
+          const abreOutroDia = !mesmoDiaDaLista(diaDaLinha, anterior ? diaDaOrdem(anterior) : undefined);
+          return (
+            <Fragment key={c.id}>
+              {abreOutroDia && (
+                <div
+                  data-testid={`separador-de-dia-${c.id}`}
+                  className="sticky top-0 z-10 bg-surface/95 px-4 py-1 text-xs font-medium text-text-muted md:hidden"
+                >
+                  {rotuloDoDiaDaLista(diaDaLinha, localeDaData, undefined, t)}
+                </div>
+              )}
+              {/* Na ordem "Mais recentes" o índice não é a posição na fila: o
+                  número "1º" diria que quem acabou de chegar é o próximo a ser atendido. */}
+              {linha(c, isQueue && filters.ordem_fila !== "recentes" ? i + 1 : undefined)}
+            </Fragment>
+          );
         })}
         {q.hasNextPage && (
           <div className="flex justify-center p-3">

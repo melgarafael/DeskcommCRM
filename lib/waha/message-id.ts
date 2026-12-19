@@ -39,6 +39,24 @@ export function bareWaMessageId(id: string): string {
 }
 
 /**
+ * Decompõe um id de mensagem WAHA em chat e id da MENSAGEM.
+ *
+ * Em grupo o id pode trazer um 4.º segmento, o participante:
+ * `{fromMe}_{grupo@g.us}_{msg}_{participante}`. Ali o último `_` aponta para o
+ * JID de quem reagiu/enviou, e `bareWaMessageId` o devolveria como se fosse o id
+ * da mensagem. Aqui o id da mensagem é o 2.º segmento depois do chat.
+ */
+export function partesDoIdDeMensagem(id: string): { chat: string | null; mensagem: string } {
+  const partes = id.split('_');
+  const chatDoGrupo = partes[1];
+  const mensagemDoGrupo = partes[2];
+  if (partes.length === 4 && chatDoGrupo !== undefined && mensagemDoGrupo !== undefined && chatDoGrupo.includes('@')) {
+    return { chat: chatDoGrupo, mensagem: mensagemDoGrupo };
+  }
+  return { chat: chatIdFromWaMessageId(id), mensagem: bareWaMessageId(id) };
+}
+
+/**
  * A forma em que o ENVIO grava `messages.external_id` — a MESMA string que o
  * eco grava, senão o `unique (organization_id, external_id)` nunca recusa a
  * segunda linha (#196).

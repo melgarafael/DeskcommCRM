@@ -245,16 +245,16 @@ describe("perfil connected: service_origin só vale como origem exata", () => {
   });
 });
 
-describe("perfil connected: o vocabulário de permissões do banco tem as 33", () => {
+describe("perfil connected: o vocabulário de permissões do banco tem as 34", () => {
   const validas = async (lista: unknown[]) =>
     (await rpc("permissoes_validas", [JSON.stringify(lista)])) as boolean;
 
-  it("o TypeScript tem 33 e o banco aceita as 33 de uma vez", async () => {
-    expect(EXTENSION_PERMISSIONS).toHaveLength(33);
+  it("o TypeScript tem 34 e o banco aceita as 34 de uma vez", async () => {
+    expect(EXTENSION_PERMISSIONS).toHaveLength(34);
     expect(await validas([...EXTENSION_PERMISSIONS])).toBe(true);
   });
 
-  it("uma 27ª permissão é recusada, tanto desconhecida quanto repetida", async () => {
+  it("uma 35ª permissão é recusada, tanto desconhecida quanto repetida", async () => {
     expect(await validas([...EXTENSION_PERMISSIONS, "area.contatos.apagar"])).toBe(false);
     expect(await validas([...EXTENSION_PERMISSIONS, "navigation.tasks"])).toBe(false);
   });

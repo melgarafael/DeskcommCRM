@@ -43,6 +43,11 @@ export const EXTENSION_PERMISSIONS = [
   // O consentimento para um tema de extensão pintar o produto — mostrado na
   // MESMA tela que lista as demais permissões antes de alguém aceitar a extensão.
   "theme.apply",
+  // A disposição da tela (issue #5977): o pacote pede UMA variante fechada de
+  // layout ao host, sem CSS nem código próprio. Entra na mesma tela de
+  // consentimento porque mudar a disposição da Inbox é uma mudança visível
+  // para quem aceita a extensão.
+  "layout.apply",
   // A concessão de um módulo de DADOS: ele guarda fichas próprias, declaradas no manifesto e
   // compiladas pelo host. Entra na lista porque aparece na MESMA tela de consentimento das outras —
   // um pacote de dados não pede porta de navegação, e dar-lhe uma que ele não usa só para caber na

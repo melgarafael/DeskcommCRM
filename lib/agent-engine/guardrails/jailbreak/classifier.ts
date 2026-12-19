@@ -22,7 +22,7 @@ import { traduzir } from '@/lib/i18n/dicionario';
 import { preencher } from '@/lib/i18n/idioma-do-aviso';
 import { fatosDaOrganizacao } from '../../agent/fatos-da-organizacao';
 import type { ProviderRegistry } from '../../edge/llm/providers';
-import { LlmBudgetExceededError, runModelCall, type LlmEdgeConfig } from '../../edge/llm/run-model-call';
+import { LlmBudgetExceededError, runModelCall, type LlmEdgeConfig, type RunModelCallInput } from '../../edge/llm/run-model-call';
 import type { LlmResolveOverride } from '../../edge/llm/credentials';
 import { extrairObjetoJsonDoTexto } from '@/lib/agent-engine/texto/extrair-json-do-texto';
 
@@ -80,6 +80,21 @@ function buildJailbreakMessage(message: string): string {
 }
 
 /**
+ * O que o classificador pede ao modelo, num lugar só: a produção e o golden set
+ * (`scripts/avaliar-manipulacao.ts`) usam esta função, para a avaliação medir o
+ * pedido que o turno manda.
+ */
+export function pedidoDaManipulacao(message: string) {
+  return {
+    // Roda junto do classificador de estágio, ANTES da resposta, e devolve um
+    // JSON de uma linha: o mesmo motivo de `reasoning: 'none'` que lá
+    // (`stage-classifier.ts`, com a medição).
+    reasoning: 'none' as const,
+    messages: [{ role: 'user' as const, content: buildJailbreakMessage(message) }],
+  } satisfies Pick<RunModelCallInput, 'reasoning' | 'messages'>;
+}
+
+/**
  * Extrai {flag, level, reason} do texto do modelo (tolerante a code-fence/prosa em volta
  * do JSON). Saída não-parseável ou nível desconhecido → degrada para "none" (advisório: o
  * classificador NUNCA bloqueia por falha de parse do auxiliar), marcado `falhou`.
@@ -128,7 +143,14 @@ export function parseJailbreakClassification(text: string): JailbreakClassificat
 export async function classifyJailbreak(
   db: pg.Pool,
   cfg: LlmEdgeConfig,
-  ids: { tenantId: string; leadId?: string | null; jobId?: string },
+  ids: {
+    tenantId: string;
+    leadId?: string | null;
+    jobId?: string;
+    /** Dono e elo com `ai_agent_runs` herdados do turno (#4664). */
+    agentId?: string | null;
+    previewRunId?: string | null;
+  },
   args: { message: string; model?: string; llmOverride?: LlmResolveOverride },
   deps: { registry?: ProviderRegistry; log: Logger },
 ): Promise<JailbreakClassification> {
@@ -141,14 +163,14 @@ export async function classifyJailbreak(
         tenantId: ids.tenantId,
         ...(ids.leadId != null ? { leadId: ids.leadId } : {}),
         ...(ids.jobId !== undefined ? { jobId: ids.jobId } : {}),
+        // Sem estes dois, a chamada do detector na prévia nasce órfã: não
+        // aparece na aba do agente nem entra na soma do run (#4664).
+        agentId: ids.agentId ?? null,
+        previewRunId: ids.previewRunId ?? null,
         purpose: 'jailbreak_detect',
-        // Roda junto do classificador de estágio, ANTES da resposta, e devolve um
-        // JSON de uma linha: o mesmo motivo de `reasoning: 'none'` que lá
-        // (`stage-classifier.ts`, com a medição).
-        reasoning: 'none',
         ...(args.model !== undefined ? { model: args.model } : {}),
         ...(args.llmOverride !== undefined ? { llmOverride: args.llmOverride } : {}),
-        messages: [{ role: 'user', content: buildJailbreakMessage(args.message) }],
+        ...pedidoDaManipulacao(args.message),
       },
       { registry: deps.registry, log: deps.log },
     );
