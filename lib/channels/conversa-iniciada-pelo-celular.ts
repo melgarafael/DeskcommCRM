@@ -60,6 +60,12 @@ export async function marcarConversaIniciadaPeloCelular(
  * mesma para sempre: sem isto, o contato que voltar sozinho meses depois de o
  * card ser fechado abriria outro card como `whatsapp_operador`. Best-effort: o
  * card já nasceu, e a falha só deixa a origem da próxima demanda imprecisa.
+ *
+ * Sai quando o card nasce (pela resposta do contato ou pela fala do celular,
+ * se a conexão voltou para `na_hora`) e quando a resposta reabre o perdido
+ * recente — sempre DEPOIS do fato, nunca antes da RPC. Limite conhecido: quando
+ * o nascimento é recusado por outro motivo (card criado à mão antes da resposta,
+ * pós-venda), a marca fica até o próximo card que nascer nesta conversa.
  */
 export async function desmarcarConversaIniciadaPeloCelular(
   db: SupabaseClient,

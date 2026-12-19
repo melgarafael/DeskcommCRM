@@ -735,6 +735,12 @@ export async function garantirLeadDaConversa(
     stageIdDeEntrada: destino.stageId,
   });
   if (reaberto) {
+    // #6462: o card que a marca do celular esperava é este, que voltou a
+    // `aberto`. Sem tirar a marca aqui, a próxima demanda da conversa nasceria
+    // como do operador.
+    if (decisaoDaConexao.iniciadaPeloCelular) {
+      await desmarcarConversaIniciadaPeloCelular(db, organizationId, conversationId);
+    }
     logger.info("[nascimento-do-lead] negócio perdido reaberto — a conversa é a mesma demanda", {
       organization_id: organizationId,
       contact_id: contactId,

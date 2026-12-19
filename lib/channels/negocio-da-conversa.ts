@@ -87,8 +87,9 @@ export type PortaDaConversa = "entrada" | "celular";
  * `aguardandoResposta` (#6462): a fala do operador pelo celular foi adiada
  * porque a conexão está em `quando_responder` — não é a chave principal dizendo
  * "não" (esse caso é `cria: false` sem esta marca). `iniciadaPeloCelular`: a
- * conversa começou pelo celular e o card está nascendo agora, na resposta do
- * contato — a origem do negócio tem de dizer isso.
+ * conversa tem a marca de que começou pelo celular e o card vai nascer agora —
+ * na resposta do contato, a origem do negócio tem de dizer isso; em qualquer
+ * porta, a marca sai quando o card nascer ou o perdido reabrir.
  */
 export type DecisaoDaConexao =
   | {
@@ -142,10 +143,10 @@ export async function conversaAbreNegocio(
     db
       .from("conversations")
       // Embutida (many-to-one) numa ida só ao banco, e pela COLUNA da chave
-    // estrangeira (`channel_sessions:channel_session_id`), que é a forma que o
-    // resto do repo já usa no caminho de envio — e a que o dublê de `pg` dos
-    // invariantes entende (`tests/pg-como-supabase.ts`).
-    //
+      // estrangeira (`channel_sessions:channel_session_id`), que é a forma que o
+      // resto do repo já usa no caminho de envio — e a que o dublê de `pg` dos
+      // invariantes entende (`tests/pg-como-supabase.ts`).
+      //
       // As DUAS chaves da conexão (#4670 e #6462) e o `metadata` da conversa (a
       // marca de que ela começou pelo celular) vêm na MESMA leitura: o caminho
       // quente da ingestão não paga ida a mais para decidir a porta do celular.
@@ -185,8 +186,11 @@ export async function conversaAbreNegocio(
 
   // Na resposta do contato, a conversa que começou pelo celular mantém a marca
   // para o card nascer com origem `whatsapp_operador` (ver
-  // `lib/channels/conversa-iniciada-pelo-celular.ts`).
-  const iniciadaPeloCelular = porta === "entrada" && conversaIniciadaPeloCelular(conversa?.metadata);
+  // `lib/channels/conversa-iniciada-pelo-celular.ts`). Vale em QUALQUER porta:
+  // se a conexão voltou para `na_hora` e o operador falou de novo antes da
+  // resposta, o card nasce pelo celular (a origem já é a do operador) e a marca
+  // tem de sair do mesmo jeito.
+  const iniciadaPeloCelular = conversaIniciadaPeloCelular(conversa?.metadata);
   return {
     cria: true,
     ...(iniciadaPeloCelular ? { iniciadaPeloCelular: true as const } : {}),

@@ -49,6 +49,8 @@ vi.mock("@/lib/campanhas/origem-do-lead", () => ({
   marcaDaOrigem: vi.fn(() => ({ source: "campanha", source_metadata: {} })),
 }));
 const { atividadeEmitida } = vi.hoisted(() => ({ atividadeEmitida: vi.fn() }));
+const { reabrirPerdido } = vi.hoisted(() => ({ reabrirPerdido: vi.fn(async (): Promise<unknown> => null) }));
+vi.mock("@/lib/leads/reabrir-perdido", () => ({ reabrirPerdidoRecente: reabrirPerdido }));
 vi.mock("@/lib/leads/activity-emitter", () => ({
   emitLeadActivity: async (_db: unknown, entrada: Record<string, unknown>) => {
     atividadeEmitida(entrada);
@@ -86,6 +88,8 @@ interface Cena {
   metadata: Record<string, unknown> | null;
   /** Simula banco sem a coluna nova (migration pendente). */
   semColunaNova?: boolean;
+  /** O que `fn_nascer_lead_*` devolve: id (nasceu), `null` (outro card venceu a corrida) ou erro. */
+  rpcNasce?: { data: string | null; error: { message: string } | null };
   rpcs: Array<{ nome: string; args: Record<string, unknown> }>;
   atividades: Array<Record<string, unknown>>;
 }
@@ -164,7 +168,7 @@ function adminFake(c: Cena) {
     rpc: async (fn: string, args?: Record<string, unknown>) => {
       c.rpcs.push({ nome: fn, args: args ?? {} });
       if (fn === "fn_nascer_lead_da_conversa" || fn === "fn_nascer_lead_da_mensagem") {
-        return { data: "lead-novo", error: null };
+        return c.rpcNasce ?? { data: "lead-novo", error: null };
       }
       // `fn_conversation_patch` (#6122): aplica no `metadata` da cena o que o
       // banco aplicaria — grava as chaves pedidas e remove as listadas.
@@ -282,6 +286,57 @@ describe("#6462 · a resposta do contato mantém a origem do operador", () => {
     expect(nascimentos(c)[1]!.args).toMatchObject({ p_source: "whatsapp" });
   });
 
+  it("ORDEM: a marca só sai DEPOIS de o card nascer — RPC que devolve NULL ou erro deixa a marca", async () => {
+    // NULL é a segunda mensagem achando o card que a primeira criou (corrida);
+    // erro é o banco recusando. Nos dois o card desta mensagem NÃO nasceu, e a
+    // marca ainda espera o card que vai nascer por ela.
+    const desfechos = [
+      { rpc: { data: null, error: null }, motivo: "ja_existe" },
+      { rpc: { data: null, error: { message: "falha simulada" } }, motivo: "erro" },
+    ] as const;
+    for (const { rpc, motivo } of desfechos) {
+      const c = novaCena({ modo: "quando_responder", metadata: { iniciada_pelo_celular: true }, rpcNasce: rpc });
+
+      const r = await garantirLeadDaConversa(adminFake(c), dados(ORIGEM_DO_WHATSAPP));
+
+      expect(r, motivo).toMatchObject({ criado: false, motivo });
+      expect(c.metadata, motivo).toEqual({ iniciada_pelo_celular: true });
+      expect(c.rpcs.filter((x) => x.nome === "fn_conversation_patch"), motivo).toHaveLength(0);
+    }
+  });
+
+  it("a marca sai também quando o card nasce pela fala do celular em `na_hora` (a conexão voltou ao padrão)", async () => {
+    // A marca foi gravada enquanto a conexão estava em `quando_responder`; o
+    // admin voltou para `na_hora` e o operador falou de novo antes de o contato
+    // responder. O card nasce agora, pelo celular: a marca já não espera nada.
+    const c = novaCena({ modo: "na_hora", metadata: { iniciada_pelo_celular: true } });
+
+    const r = await garantirLeadDaConversa(adminFake(c), dados(ORIGEM_DO_WHATSAPP_OPERADOR));
+
+    expect(r).toMatchObject({ criado: true });
+    expect(nascimentos(c)[0]!.args).toMatchObject({ p_source: "whatsapp_operador" });
+    expect(c.metadata).toEqual({});
+  });
+
+  it("a marca sai também quando a resposta REABRE o perdido recente em vez de nascer card", async () => {
+    // #4076: com a reabertura ligada no funil, a resposta do contato devolve o
+    // card perdido a `aberto`. É esse o card que a marca esperava.
+    reabrirPerdido.mockResolvedValueOnce({
+      leadId: "lead-perdido",
+      stageId: "etapa-1",
+      dias: 3,
+      etapaDaPerda: "etapa-2",
+      perdidoEm: "2026-12-18T10:00:00Z",
+    });
+    const c = novaCena({ modo: "quando_responder", metadata: { iniciada_pelo_celular: true } });
+
+    const r = await garantirLeadDaConversa(adminFake(c), dados(ORIGEM_DO_WHATSAPP));
+
+    expect(r).toMatchObject({ criado: false, motivo: "reaberto", leadId: "lead-perdido" });
+    expect(nascimentos(c)).toHaveLength(0);
+    expect(c.metadata).toEqual({});
+  });
+
   it("CONTROLE: sem a marca, a resposta do contato nasce com a origem normal (`whatsapp`)", async () => {
     const c = novaCena({ modo: "quando_responder", metadata: null });
 
@@ -327,12 +382,17 @@ describe("#6462 · o DDL nasce invisível e com o vocabulário fechado", () => {
     expect(baseline).toMatch(
       /add column if not exists conversa_pelo_celular_cria_negocio text not null default 'na_hora';/,
     );
-    // O espelho fica FORA da janela do invariante `lgpd-alcanca-fichas-fundidas`
-    // (mesma regra do teste da #4670).
-    const janelaInicio = baseline.indexOf("-- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243)");
-    const janelaFim = baseline.indexOf("-- ---- VARREDURA anon:");
+    // O espelho entra ANTES da VARREDURA anon, a posição padrão do apêndice.
+    const varredura = baseline.indexOf("-- ---- VARREDURA anon:");
     const posicao = baseline.indexOf("add column if not exists conversa_pelo_celular_cria_negocio");
     expect(posicao, "o espelho tem de estar no baseline").toBeGreaterThan(-1);
-    expect(posicao < janelaInicio || posicao > janelaFim, "espelho FORA da janela do invariante").toBe(true);
+    expect(posicao, "espelho antes da VARREDURA anon").toBeLessThan(varredura);
+    // A restrição nasce num `do` guardado por `pg_constraint`, sem `drop` solto:
+    // o `update.sh` reaplica o apêndice sem ON_ERROR_STOP e em autocommit, e um
+    // `add` que falhasse depois do `drop` deixaria a coluna sem guarda.
+    expect(baseline).not.toMatch(/drop constraint if exists channel_sessions_conversa_pelo_celular_modo_valido/);
+    expect(baseline).toMatch(
+      /if not exists \(\s*select 1 from pg_constraint\s+where conname = 'channel_sessions_conversa_pelo_celular_modo_valido'/,
+    );
   });
 });
