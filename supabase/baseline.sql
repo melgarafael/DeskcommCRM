@@ -98174,6 +98174,41 @@ grant execute on function public.fn_system_update_dispatch_schedule(text) to ser
 
 notify pgrst, 'reload schema';
 
+-- ---- a conexão decide se a conversa iniciada pelo celular cria negócio na hora ou quando o contato responder (migration 9766) ----
+-- Espelho da 9766 (issue #6462); o porquê inteiro está no cabeçalho da migration.
+-- Coluna com CHECK ao lado da chave principal (#4670): `na_hora` (DEFAULT, e o
+-- estado de toda instalação de antes) = a primeira fala do operador pelo celular
+-- abre o card, como desde a #2448; `quando_responder` = a fala do operador não
+-- cria card, e ele nasce pelo caminho normal na primeira mensagem do contato,
+-- com origem `whatsapp_operador` (marcador em `conversations.metadata`).
+-- A conversa recebida (anúncio, orgânico) não muda por nenhum dos dois valores;
+-- a chave principal continua valendo por cima.
+--
+-- ⚠️ `default 'na_hora'` é o que torna a atualização invisível. Reaplicável: a
+-- coluna por `add column if not exists`, e a restrição num bloco `do` que só a
+-- cria quando ela ainda não existe. Sem `drop constraint` solto: o `update.sh`
+-- reaplica o apêndice sem ON_ERROR_STOP e em autocommit, e um `add` que falhasse
+-- depois do `drop` deixaria a coluna sem guarda (lição do #2670).
+alter table public.channel_sessions
+  add column if not exists conversa_pelo_celular_cria_negocio text not null default 'na_hora';
+
+do $conversa_pelo_celular$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'channel_sessions_conversa_pelo_celular_modo_valido'
+       and conrelid = 'public.channel_sessions'::regclass
+  ) then
+    alter table public.channel_sessions
+      add constraint channel_sessions_conversa_pelo_celular_modo_valido
+      check (conversa_pelo_celular_cria_negocio in ('na_hora', 'quando_responder'));
+  end if;
+end
+$conversa_pelo_celular$;
+
+comment on column public.channel_sessions.conversa_pelo_celular_cria_negocio is
+  'Issue #6462: a conversa iniciada pelo celular desta conexão cria negócio na hora? na_hora (DEFAULT, e o estado de toda instalação de antes) = sim, a primeira fala do operador pelo celular abre o card, como desde a #2448. quando_responder = a fala do operador não faz nascer card; o contato, a conversa e o Inbox seguem, e o card nasce pelo caminho normal na primeira mensagem do contato (origem whatsapp_operador). A conversa recebida (anúncio, orgânico) não é afetada por nenhum dos valores; a chave conversa_nova_cria_negocio continua valendo por cima.';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
