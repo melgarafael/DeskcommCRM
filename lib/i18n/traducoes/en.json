@@ -16024,5 +16024,14 @@
   "Comentário público do YouTube": "Public YouTube comment",
   "Conecte o canal para ler os comentários dos vídeos. Mensagens diretas desta rede não entram na caixa de entrada.": "Connect the channel to read the comments on your videos. Direct messages from this network do not enter the inbox.",
   "Comentário público do YouTube não volta ao automático: a IA não tem como responder por mensagem direta. A conversa continua com a equipe.": "A public YouTube comment does not go back to automatic: the AI cannot reply by direct message. The conversation stays with the team.",
-  "Conversa encerrada. A IA não voltou: comentário público do YouTube não recebe mensagem direta, e a conversa continua com a equipe.": "Conversation closed. The AI did not come back: a public YouTube comment does not receive direct messages, and the conversation stays with the team."
+  "Conversa encerrada. A IA não voltou: comentário público do YouTube não recebe mensagem direta, e a conversa continua com a equipe.": "Conversation closed. The AI did not come back: a public YouTube comment does not receive direct messages, and the conversation stays with the team.",
+  "Não foi possível buscar pacientes.": "Could not search patients.",
+  "Pacientes do Feegow": "Feegow patients",
+  "Busque pelo CPF, telefone com DDD ou dia do aniversário.": "Search by CPF, phone with area code or birthday.",
+  "Telefone com DDD": "Phone with area code",
+  "Data do aniversário": "Birthday date",
+  "Buscar pacientes": "Search patients",
+  "Salve a conexão na aba Configuração para buscar pacientes.": "Save the connection in the Configuration tab to search patients.",
+  "Nenhum paciente encontrado.": "No patients found.",
+  "ID no Feegow": "Feegow ID"
 }
