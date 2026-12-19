@@ -24,6 +24,9 @@ export function channelBrand(
       // não teria como dizer de onde veio (#4094).
       if (session.social_platform === "telegram") return "telegram";
       if (session.social_platform === "tiktok") return "tiktok";
+      // Comentário do YouTube vira conversa na Inbox (#5756); sem esta linha o
+      // logo e o aviso cairiam no genérico de um canal que o produto conhece.
+      if (session.social_platform === "youtube") return "youtube";
       return "unknown";
     default:
       return "unknown";

@@ -17835,6 +17835,37 @@ export const DICIONARIO: Traducoes = {
   "Configure a integração primeiro.": { es: "Configura la integración primero." },
   "Não foi possível recuperar a assinatura da conexão.": { es: "No se pudo recuperar la suscripción de la conexión." },
   "Receber no atendimento": { es: "Recibir en atención" },
+  "Conectar canal para comentários": { es: "Conectar canal para comentarios" },
+  "Remover canal": { es: "Quitar canal" },
+  "Canal conectado. Leia os comentários de um vídeo abaixo: cada comentário vira uma conversa na Inbox com a IA desligada, e responder em público fica com gerente ou administrador.": {
+    es: "Canal conectado. Lee los comentarios de un vídeo abajo: cada comentario se convierte en una conversación en la bandeja de entrada con la IA desactivada, y responder en público queda con gerente o administrador.",
+  },
+  "Cole o link ou o id do vídeo": { es: "Pega el enlace o el id del vídeo" },
+  "Link ou id do vídeo do YouTube": { es: "Enlace o id del vídeo de YouTube" },
+  "Ler comentários do vídeo": { es: "Leer comentarios del vídeo" },
+  "Lendo…": { es: "Leyendo…" },
+  "Comentários lidos": { es: "Comentarios leídos" },
+  "Novas conversas na Inbox": { es: "Nuevas conversaciones en la bandeja de entrada" },
+  "Já existentes": { es: "Ya existentes" },
+  "Cada comentário vira uma conversa na Inbox com a IA desligada. Responder em público fica com gerente ou administrador.": {
+    es: "Cada comentario se convierte en una conversación en la bandeja de entrada con la IA desactivada. Responder en público queda con gerente o administrador.",
+  },
+  "Comentário público do YouTube não recebe mensagem direta. A resposta pública fica com gerente ou administrador.": {
+    es: "El comentario público de YouTube no recibe mensaje directo. La respuesta pública queda con gerente o administrador.",
+  },
+  "Comentário público do YouTube": { es: "Comentario público de YouTube" },
+  "Comentário público do YouTube não volta ao automático: a IA não tem como responder por mensagem direta. A conversa continua com a equipe.": {
+    es: "El comentario público de YouTube no vuelve al automático: la IA no puede responder por mensaje directo. La conversación sigue con el equipo.",
+  },
+  "Conversa encerrada. A IA não voltou: comentário público do YouTube não recebe mensagem direta, e a conversa continua com a equipe.": {
+    es: "Conversación cerrada. La IA no volvió: el comentario público de YouTube no recibe mensaje directo, y la conversación sigue con el equipo.",
+  },
+  "A conversa foi liberada, mas não consegui manter a IA desligada neste comentário do YouTube. Use Pausar o automático na conversa.": {
+    es: "La conversación se liberó, pero no pude mantener la IA desactivada en este comentario de YouTube. Usa Pausar el automático en la conversación.",
+  },
+  "Conecte o canal para ler os comentários dos vídeos. Mensagens diretas desta rede não entram na caixa de entrada.": {
+    es: "Conecta el canal para leer los comentarios de los vídeos. Los mensajes directos de esta red no entran en la bandeja de entrada.",
+  },
   "Remover do atendimento": { es: "Quitar de la atención" },
   "Desconectar conta": { es: "Desconectar cuenta" },
   "Desconectar esta conta?": { es: "¿Desconectar esta cuenta?" },

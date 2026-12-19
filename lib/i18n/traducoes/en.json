@@ -16008,5 +16008,22 @@
   "O critério da etapa vai até {teto} caracteres.": "The stage criterion is limited to {teto} characters.",
   "Ex.: entra aqui quando o cliente aprova o orçamento e pede o link de pagamento.": "E.g.: it lands here when the customer approves the quote and asks for the payment link.",
   "Critério da etapa (quando um negócio entra aqui)": "Stage criterion (when a deal lands here)",
-  "O assistente lê este texto para decidir quando mover o negócio para esta etapa.": "The assistant reads this text to decide when to move the deal to this stage."
+  "O assistente lê este texto para decidir quando mover o negócio para esta etapa.": "The assistant reads this text to decide when to move the deal to this stage.",
+  "Conectar canal para comentários": "Connect channel for comments",
+  "Remover canal": "Remove channel",
+  "Canal conectado. Leia os comentários de um vídeo abaixo: cada comentário vira uma conversa na Inbox com a IA desligada, e responder em público fica com gerente ou administrador.": "Channel connected. Read the comments on a video below: each comment becomes a conversation in the Inbox with the AI turned off, and replying in public is left to a manager or administrator.",
+  "Cole o link ou o id do vídeo": "Paste the video link or ID",
+  "Link ou id do vídeo do YouTube": "YouTube video link or ID",
+  "Ler comentários do vídeo": "Read video comments",
+  "Lendo…": "Reading…",
+  "Comentários lidos": "Comments read",
+  "Novas conversas na Inbox": "New conversations in the Inbox",
+  "Já existentes": "Already existing",
+  "Cada comentário vira uma conversa na Inbox com a IA desligada. Responder em público fica com gerente ou administrador.": "Each comment becomes a conversation in the Inbox with the AI turned off. Replying in public is left to a manager or administrator.",
+  "Comentário público do YouTube não recebe mensagem direta. A resposta pública fica com gerente ou administrador.": "A public YouTube comment does not receive direct messages. The public reply is left to a manager or administrator.",
+  "Comentário público do YouTube": "Public YouTube comment",
+  "Conecte o canal para ler os comentários dos vídeos. Mensagens diretas desta rede não entram na caixa de entrada.": "Connect the channel to read the comments on your videos. Direct messages from this network do not enter the inbox.",
+  "Comentário público do YouTube não volta ao automático: a IA não tem como responder por mensagem direta. A conversa continua com a equipe.": "A public YouTube comment does not go back to automatic: the AI cannot reply by direct message. The conversation stays with the team.",
+  "Conversa encerrada. A IA não voltou: comentário público do YouTube não recebe mensagem direta, e a conversa continua com a equipe.": "Conversation closed. The AI did not come back: a public YouTube comment does not receive direct messages, and the conversation stays with the team.",
+  "A conversa foi liberada, mas não consegui manter a IA desligada neste comentário do YouTube. Use Pausar o automático na conversa.": "The conversation was released, but I could not keep the AI turned off on this YouTube comment. Use Pause automatic in the conversation."
 }
