@@ -4,14 +4,15 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 /**
- * Minimização (migration 9768): o pedido de exclusão JÁ concluído não guarda o
- * contato do titular. A rota `customer-redact` gravava em
+ * Minimização (migration 9768): o pedido de exclusão JÁ fechado (`completed` ou
+ * `failed`) não guarda o contato do titular. A rota `customer-redact` gravava em
  * `request_payload.customer` o objeto como veio da Nuvemshop (e-mail, telefone,
  * documento); a limpeza dos pedidos antigos reduz esse objeto a `{ id }`.
  *
  * Roda o bloco do apêndice do `baseline.sql` (o que o `update.sh` do clone
  * reaplica) e a migration, cada um sobre linhas sujas recém-gravadas. Os
- * controles provam o recorte: pedido em curso e pedido de dados ficam como estão.
+ * controles provam o recorte: pedido aberto (em curso ou em revisão) e pedido de
+ * dados ficam como estão.
  */
 
 const container = process.env.TEST_DB_CONTAINER;
@@ -26,7 +27,7 @@ function sql(script: string): string {
   ).trim();
 }
 
-const MARCA = "-- ---- pedido de exclusão concluído guarda só o id do titular na loja (migration 9768) ----";
+const MARCA = "-- ---- pedido de exclusão fechado guarda só o id do titular na loja (migration 9768) ----";
 
 function blocoDoBaseline(): string {
   const baseline = readFileSync(join(process.cwd(), "supabase/baseline.sql"), "utf8");
@@ -55,6 +56,8 @@ const PEDIDOS = {
   concluidoSemId: "09768000-1111-4000-8000-000000000002",
   emCurso: "09768000-1111-4000-8000-000000000003",
   dadosConcluido: "09768000-1111-4000-8000-000000000004",
+  falhou: "09768000-1111-4000-8000-000000000005",
+  emRevisao: "09768000-1111-4000-8000-000000000006",
 } as const;
 
 function gravarSujos(): void {
@@ -69,7 +72,9 @@ function gravarSujos(): void {
       ${linha(PEDIDOS.concluido, "redact", "completed", SUJO)},
       ${linha(PEDIDOS.concluidoSemId, "redact", "completed", { ...SUJO, customer: { email: "sem.id@exemplo.test" } })},
       ${linha(PEDIDOS.emCurso, "redact", "received", SUJO)},
-      ${linha(PEDIDOS.dadosConcluido, "data_request", "completed", SUJO)};
+      ${linha(PEDIDOS.dadosConcluido, "data_request", "completed", SUJO)},
+      ${linha(PEDIDOS.falhou, "redact", "failed", SUJO)},
+      ${linha(PEDIDOS.emRevisao, "redact", "pending_review", SUJO)};
   `);
 }
 
@@ -88,22 +93,24 @@ beforeAll(() => {
 describe.each([
   ["bloco do baseline (update.sh)", blocoDoBaseline],
   ["migration 9768", migration],
-])("%s: pedido de exclusão concluído guarda só o id do titular", (_nome, fonte) => {
+])("%s: pedido de exclusão fechado guarda só o id do titular", (_nome, fonte) => {
   beforeAll(() => {
     gravarSujos();
     sql(fonte());
   });
 
-  it("⭐ o concluído perde e-mail, telefone e documento e mantém o id e o resto do payload", () => {
+  it("⭐ o concluído e o que falhou perdem e-mail, telefone e documento e mantêm o id e o resto do payload", () => {
     expect(payload(PEDIDOS.concluido)).toEqual({ ...SUJO, customer: { id: 4242 } });
+    expect(payload(PEDIDOS.falhou)).toEqual({ ...SUJO, customer: { id: 4242 } });
   });
 
   it("o concluído sem id no customer fica com customer nulo", () => {
     expect(payload(PEDIDOS.concluidoSemId)).toEqual({ ...SUJO, customer: null });
   });
 
-  it("controle: o pedido em curso e o pedido de dados ficam como estão", () => {
+  it("controle: o pedido em curso, o em revisão e o pedido de dados ficam como estão", () => {
     expect(payload(PEDIDOS.emCurso)).toEqual(SUJO);
+    expect(payload(PEDIDOS.emRevisao)).toEqual(SUJO);
     expect(payload(PEDIDOS.dadosConcluido)).toEqual(SUJO);
   });
 

@@ -98345,12 +98345,12 @@ $conversa_pelo_celular$;
 comment on column public.channel_sessions.conversa_pelo_celular_cria_negocio is
   'Issue #6462: a conversa iniciada pelo celular desta conexão cria negócio na hora? na_hora (DEFAULT, e o estado de toda instalação de antes) = sim, a primeira fala do operador pelo celular abre o card, como desde a #2448. quando_responder = a fala do operador não faz nascer card; o contato, a conversa e o Inbox seguem, e o card nasce pelo caminho normal na primeira mensagem do contato (origem whatsapp_operador). A conversa recebida (anúncio, orgânico) não é afetada por nenhum dos valores; a chave conversa_nova_cria_negocio continua valendo por cima.';
 
--- ---- pedido de exclusão concluído guarda só o id do titular na loja (migration 9768) ----
+-- ---- pedido de exclusão fechado guarda só o id do titular na loja (migration 9768) ----
 -- Espelho da 9768; o porquê está no cabeçalho da migration. A rota
 -- `customer-redact` não grava mais o documento, e o worker reduz `customer` a
--- `{ id }` ao fechar o pedido; aqui os pedidos `redact` JÁ concluídos perdem o
--- resto do objeto (e-mail, telefone, documento). Reaplicada a cada `update.sh`,
--- alcança também o pedido antigo que concluir depois.
+-- `{ id }` no update que fecha o pedido; aqui os pedidos `redact` JÁ fechados
+-- (`completed`, `failed`) perdem o resto do objeto (e-mail, telefone,
+-- documento). Reaplicada a cada `update.sh`.
 -- Idempotente: a linha já reduzida não casa o filtro.
 update public.lgpd_requests
    set request_payload = jsonb_set(
@@ -98360,7 +98360,7 @@ update public.lgpd_requests
               then jsonb_build_object('id', request_payload->'customer'->'id')
               else 'null'::jsonb end)
  where request_type = 'redact'
-   and status = 'completed'
+   and status in ('completed', 'failed')
    -- CASE, não AND: o SQL não garante a ordem do AND, e `- 'id'` num
    -- `customer` nulo (o que a própria limpeza grava) é erro.
    and case when jsonb_typeof(request_payload->'customer') = 'object'

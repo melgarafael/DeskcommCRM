@@ -374,14 +374,14 @@ describe("minimização: o pedido de exclusão não guarda o contato do titular"
 
     expect((await pedido(corpoCompleto(TITULAR))).status).toBe(200);
 
-    expect(h.acharContato).toHaveBeenCalledWith(ORG, "456", TITULAR.email, TITULAR.phone);
+    expect(h.acharContato).toHaveBeenCalledWith(ORG, "456", TITULAR.email);
     expect(h.criarPedido.mock.calls[0]![0]).toMatchObject({ contactId: "contato-1" });
     expect(payloadGravado().customer).toEqual({ id: 456 });
     const texto = JSON.stringify(payloadGravado());
     for (const dado of [TITULAR.email, "98888", TITULAR.identification]) expect(texto).not.toContain(dado);
   });
 
-  it("⭐ contato NÃO achado: guarda id, e-mail e telefone para o worker tentar de novo, e nunca o documento", async () => {
+  it("⭐ contato NÃO achado: guarda id, e-mail e telefone enquanto o pedido está aberto, e nunca o documento", async () => {
     expect((await pedido(corpoCompleto(TITULAR))).status).toBe(200);
 
     expect(h.criarPedido.mock.calls[0]![0]).toMatchObject({ contactId: null });
@@ -389,13 +389,11 @@ describe("minimização: o pedido de exclusão não guarda o contato do titular"
     expect(JSON.stringify(payloadGravado())).not.toContain(TITULAR.identification);
   });
 
-  it("sem id na loja: procura pelo e-mail e pelo telefone mesmo assim", async () => {
-    h.acharContato.mockResolvedValue({ id: "contato-1" });
+  it("sem id na loja: a busca não muda (só por id), e e-mail e telefone ficam sem o documento", async () => {
+    await pedido(corpoCompleto({ email: TITULAR.email, phone: TITULAR.phone, identification: TITULAR.identification }));
 
-    await pedido(corpoCompleto({ email: TITULAR.email, phone: TITULAR.phone }));
-
-    expect(h.acharContato).toHaveBeenCalledWith(ORG, null, TITULAR.email, TITULAR.phone);
-    expect(h.criarPedido.mock.calls[0]![0]).toMatchObject({ contactId: "contato-1", externalCustomerId: null });
-    expect(payloadGravado().customer).toBeNull();
+    expect(h.acharContato).not.toHaveBeenCalled();
+    expect(h.criarPedido.mock.calls[0]![0]).toMatchObject({ contactId: null, externalCustomerId: null });
+    expect(payloadGravado().customer).toEqual({ email: TITULAR.email, phone: TITULAR.phone });
   });
 });

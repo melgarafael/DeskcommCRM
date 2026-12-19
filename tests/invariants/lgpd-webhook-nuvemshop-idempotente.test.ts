@@ -215,67 +215,111 @@ describe("webhooks LGPD da Nuvemshop — a reentrega não duplica o pedido", () 
     expect(segunda.body.data).toEqual({ received: true, idempotent: true });
   });
 
-  // Minimização (migration 9768), de ponta a ponta com o worker real. Roda
+  // Minimização (migration 9768), de ponta a ponta com o worker real. Rodam
   // depois da contagem acima, que é a única que olha ORG_REDACT.
-  it("customer/redact sem contato achado: e-mail e telefone ficam enquanto o pedido está aberto e saem quando ele conclui", async () => {
-    const TITULAR = {
-      id: 7009,
-      email: "titular.minimo@exemplo.test",
-      phone: "+55 (11) 98888-7777",
-      identification: "123.456.789-09",
-    };
+  const titularMinimo = (id: number) => ({
+    id,
+    email: `titular.${id}@exemplo.test`,
+    phone: "+55 (11) 98888-7777",
+    identification: "123.456.789-09",
+  });
+  async function lerPedido(pedidoId: string) {
+    const { rows } = await pool.query<{ status: string; request_payload: Record<string, unknown> }>(
+      "select status, request_payload from public.lgpd_requests where organization_id = $1 and id = $2",
+      [ORG_REDACT, pedidoId],
+    );
+    return rows[0]!;
+  }
+  const rodarWorker = (pedidoId: string) =>
+    processLgpdRedact({
+      id: `ev-${pedidoId}-${Date.now()}`,
+      organization_id: ORG_REDACT,
+      event_type: "lgpd.redact_received",
+      entity_kind: "lgpd_request",
+      entity_id: pedidoId,
+      payload: { request_id: pedidoId, scope: "contact" },
+      metadata: {},
+      consumed_by: [],
+      attempts: 0,
+    } as unknown as EventRow);
+  async function pedidoSemContato(titular: ReturnType<typeof titularMinimo>): Promise<string> {
     const res = await entregar("customer-redact", postCustomerRedact, {
       store_id: STORE_REDACT,
-      event_id: "minimizacao-9768",
-      customer: TITULAR,
+      event_id: `minimizacao-9768-${titular.id}`,
+      customer: titular,
       orders_to_redact: [9001],
     });
     expect(res.status).toBe(200);
     const pedidoId = res.body.data?.request_id as string;
-    const lerPedido = async () =>
-      (
-        await pool.query<{ status: string; request_payload: Record<string, unknown> }>(
-          "select status, request_payload from public.lgpd_requests where organization_id = $1 and id = $2",
-          [ORG_REDACT, pedidoId],
-        )
-      ).rows[0]!;
-    const rodarWorker = () =>
-      processLgpdRedact({
-        id: `ev-${Date.now()}`,
-        organization_id: ORG_REDACT,
-        event_type: "lgpd.redact_received",
-        entity_kind: "lgpd_request",
-        entity_id: pedidoId,
-        payload: { request_id: pedidoId, scope: "contact" },
-        metadata: {},
-        consumed_by: [],
-        attempts: 0,
-      } as unknown as EventRow);
-
     // Sem contato no CRM: o documento nunca entra; e-mail e telefone ficam.
-    const criado = await lerPedido();
-    expect(criado.request_payload.customer).toEqual({ id: 7009, email: TITULAR.email, phone: TITULAR.phone });
-    expect(JSON.stringify(criado.request_payload)).not.toContain(TITULAR.identification);
+    const criado = await lerPedido(pedidoId);
+    expect(criado.request_payload.customer).toEqual({ id: titular.id, email: titular.email, phone: titular.phone });
+    expect(JSON.stringify(criado.request_payload)).not.toContain(titular.identification);
+    return pedidoId;
+  }
+  async function contatoDaLoja(idNaLoja: number): Promise<string> {
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into public.contacts (organization_id, name, display_name, source, source_metadata)
+       values ($1, 'Titular', 'Titular', 'nuvemshop', jsonb_build_object('nuvemshop_customer_id', $2::text))
+       returning id`,
+      [ORG_REDACT, String(idNaLoja)],
+    );
+    return rows[0]!.id;
+  }
+  const semContatoDoTitular = (payload: Record<string, unknown>, titular: ReturnType<typeof titularMinimo>) => {
+    expect(payload.customer).toEqual({ id: titular.id });
+    expect(payload.orders_to_redact).toEqual([9001]);
+    const texto = JSON.stringify(payload);
+    for (const dado of [titular.email, "98888", titular.identification]) expect(texto).not.toContain(dado);
+  };
+
+  it("customer/redact sem contato achado: e-mail e telefone ficam enquanto o pedido está aberto e saem quando ele conclui", async () => {
+    const titular = titularMinimo(7009);
+    const pedidoId = await pedidoSemContato(titular);
 
     // Ainda sem contato: `pending_review`, e os identificadores seguem lá.
-    await rodarWorker();
-    const emRevisao = await lerPedido();
+    await rodarWorker(pedidoId);
+    const emRevisao = await lerPedido(pedidoId);
     expect(emRevisao.status).toBe("pending_review");
-    expect(emRevisao.request_payload.customer).toEqual(criado.request_payload.customer);
+    expect(emRevisao.request_payload.customer).toEqual({ id: titular.id, email: titular.email, phone: titular.phone });
 
-    // O contato aparece só com o e-mail: a nova tentativa o acha por ele, conclui
-    // e o pedido fica só com o id.
-    await pool.query(
-      "insert into public.contacts (organization_id, name, display_name, email) values ($1, 'Titular', 'Titular', $2)",
-      [ORG_REDACT, TITULAR.email],
-    );
-    await rodarWorker();
-    const concluido = await lerPedido();
+    // O contato da loja aparece (a busca é a de sempre, pelo id na loja): o
+    // worker conclui e o pedido fica só com o id.
+    await contatoDaLoja(titular.id);
+    await rodarWorker(pedidoId);
+    const concluido = await lerPedido(pedidoId);
     expect(concluido.status).toBe("completed");
-    expect(concluido.request_payload.customer).toEqual({ id: 7009 });
-    expect(concluido.request_payload.orders_to_redact).toEqual([9001]);
-    const texto = JSON.stringify(concluido.request_payload);
-    for (const dado of [TITULAR.email, "98888", TITULAR.identification]) expect(texto).not.toContain(dado);
+    semContatoDoTitular(concluido.request_payload, titular);
+  });
+
+  it("customer/redact cuja cascata lança até esgotar as tentativas: ao virar `failed`, o pedido fica só com o id", async () => {
+    const titular = titularMinimo(7010);
+    const pedidoId = await pedidoSemContato(titular);
+    const contato = await contatoDaLoja(titular.id);
+    await pool.query(`
+      create or replace function public.fn_falha_9768() returns trigger language plpgsql as $$
+      begin raise exception 'cascata_quebrada_9768'; end $$`);
+    await pool.query(
+      `create trigger trg_falha_9768 before update on public.contacts
+       for each row when (old.id = '${contato}'::uuid) execute function public.fn_falha_9768()`,
+    );
+    try {
+      // Tentativas 1 e 2: voltam a `received`, e e-mail e telefone seguem lá.
+      for (const tentativa of [1, 2]) {
+        expect((await rodarWorker(pedidoId)).detail).toBe("redact_failed_will_retry");
+        const aberto = await lerPedido(pedidoId);
+        expect([tentativa, aberto.status]).toEqual([tentativa, "received"]);
+        expect(aberto.request_payload.customer).toEqual({ id: titular.id, email: titular.email, phone: titular.phone });
+      }
+      // Tentativa 3: `failed`, terminal.
+      expect((await rodarWorker(pedidoId)).detail).toBe("redact_failed_terminal");
+      const falhou = await lerPedido(pedidoId);
+      expect(falhou.status).toBe("failed");
+      semContatoDoTitular(falhou.request_payload, titular);
+    } finally {
+      await pool.query("drop trigger if exists trg_falha_9768 on public.contacts");
+      await pool.query("drop function if exists public.fn_falha_9768()");
+    }
   });
 
   it("customer/data_request: a reentrega é idempotente, mas outro data_request.id é pedido novo", async () => {

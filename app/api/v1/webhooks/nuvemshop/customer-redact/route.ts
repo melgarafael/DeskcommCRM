@@ -220,15 +220,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     typeof body.customer?.phone === "string" ? body.customer.phone : null;
 
   let contactId: string | null = null;
-  if (customerId || customerEmail || customerPhone) {
-    const contact = await findContactByExternalId(orgId, customerId, customerEmail, customerPhone);
+  if (customerId) {
+    const contact = await findContactByExternalId(orgId, customerId, customerEmail);
     contactId = contact?.id ?? null;
   }
 
   // Minimização: com o contato achado, o pedido guarda só o id na loja. Sem
-  // contato, e-mail e telefone ficam para o worker tentar de novo enquanto o
-  // pedido está aberto; ele os tira ao concluir (migration 9768 limpa os
-  // antigos). Documento e o resto do objeto nunca são gravados.
+  // contato, e-mail e telefone ficam enquanto o pedido está aberto; o worker os
+  // tira no update que fecha o pedido (`completed`/`failed`), e a migration 9768
+  // limpa os antigos. Documento e o resto do objeto nunca são gravados.
   const identificadores = {
     ...(customerId !== null ? { id: body.customer?.id } : {}),
     ...(contactId === null && customerEmail !== null ? { email: customerEmail } : {}),
