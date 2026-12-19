@@ -12,6 +12,7 @@ import type { ChannelProvider } from "@/lib/channels/types";
 import { ProspectingError } from "@/lib/prospecting/provider";
 import {
   campaignConfigSchema,
+  incluiFraseDeSaida,
   prospectingInputSchema,
   type CampaignConfig,
   type Prospect,
@@ -252,9 +253,13 @@ export async function POST(req: NextRequest) {
       result = { configured: true };
     } else if (body.action === "search")
       result = await createSearch(pool, admin, org, body.request_id, body.search);
-    else if (body.action === "start")
+    else if (body.action === "start") {
       result = await activateCampaign(pool, admin, org, body.id, body.config);
-    else if (body.action === "pause") {
+      // Campanha que sai SEM a frase de saída (#5819) deixa na trilha quem
+      // aceitou o risco e quando: a linha já traz o ator e o created_at.
+      if (!incluiFraseDeSaida(body.config))
+        auditMetadata = { operation: body.action, sem_frase_de_saida: true };
+    } else if (body.action === "pause") {
       // Pause does not wait for the worker lock; the delivery guard sees it before sending.
       // #4830/#4847: a rota aceita TAMBÉM a campanha que a janela pausou
       // (`status='paused'` com a marca), gravando `pausada_pela_janela=false` —

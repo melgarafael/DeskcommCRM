@@ -371,12 +371,19 @@ describe("(4) a reserva da saída continua acontecendo no MESMO envio de antes",
 });
 
 describe("o caminho de envio lê o texto da CAMPANHA, não o do modelo", () => {
-  it("o worker passa `cfg.texto_da_saida` para o `comSaida` da 1ª bolha", () => {
+  it("o worker usa o texto da CAMPANHA na 1ª bolha, pela decisão única", () => {
     const worker = fs.readFileSync(path.join(RAIZ, "lib/prospecting/worker.ts"), "utf8");
     expect(
       worker,
       "o modo `first_message` não usa o texto configurado da campanha",
-    ).toMatch(/comSaida\([^)]*cfg\.texto_da_saida/);
+    ).toMatch(/baloes\[0\]\s*=\s*corpoDaPrimeiraMensagem\(baloes\[0\]!,\s*cfg,/);
+    // A decisão única (que o worker, a prévia e o contexto consultam) é quem
+    // entrega `config.texto_da_saida` ao `comSaida` — e só com a frase ligada.
+    const decisao = fs.readFileSync(
+      path.join(RAIZ, "lib/prospecting/saida-da-abordagem.ts"),
+      "utf8",
+    );
+    expect(decisao).toMatch(/comSaida\(texto,\s*locale,\s*config\.texto_da_saida\)/);
     expect(worker).not.toMatch(/generated\.texto\s*\+\s*["'`]/);
   });
 });
@@ -453,6 +460,23 @@ describe("(5) a palavra não pode ir escondida por formatação", () => {
     );
     // E NADA foi gravado: a campanha não inicia com um texto que o cliente lê apagado.
     expect(escritas).toEqual([]);
+  });
+
+  it("com a frase DESLIGADA, o texto riscado não trava o salvar — ele não vai em mensagem nenhuma (#5819)", async () => {
+    const { db } = bancoDoSalvar();
+    const riscado = { ...BASE, texto_da_saida: "Se não quiser mais, responda ~PARAR~." };
+    // Controle: ligada, o MESMO texto é recusado ao salvar.
+    await expect(
+      validateConfig(db, ORG, campaignConfigSchema.parse(riscado), { aoGravar: true }),
+    ).rejects.toBeInstanceOf(ProspectingError);
+    await expect(
+      validateConfig(
+        db,
+        ORG,
+        campaignConfigSchema.parse({ ...riscado, incluir_frase_de_saida: false }),
+        { aoGravar: true },
+      ),
+    ).resolves.toBeDefined();
   });
 
   it("o ENVIO e a RETOMADA aceitam a campanha já salva com o texto riscado — não pausam", async () => {

@@ -16,6 +16,7 @@ import {
   type TradutorDeTexto,
 } from "@/lib/prospecting/site-classify";
 import { usaFichaDigital, type OfertaDaCampanha } from "./schema";
+import { aberturaSoCumprimenta } from "./saida-da-abordagem";
 import type { PreviaSalva } from "./previa";
 import { linhaDoTelefone, sinaisDaEmpresa } from "./sinais-da-empresa";
 import {
@@ -692,8 +693,9 @@ export const LINHA_DA_FONTE_AGENTE =
  * INSTRUÇÃO e DADOS da primeira mensagem — a decisão única que o envio (`worker.ts`) e a
  * prévia (`previa-gerar.ts`) chamam, para o par tela×envio não divergir.
  *
- * - `exit_offer` diferente de `first_message`: só cumprimenta; sem estratégia, sem auditoria
- *   e sem rascunho (o de sempre).
+ * - `exit_offer` diferente de `first_message` COM a frase ligada: só cumprimenta; sem
+ *   estratégia, sem auditoria e sem rascunho (o de sempre). Com
+ *   `incluir_frase_de_saida = false` (#5819) a abertura é normal e o modo não se aplica.
  * - Sem ficha digital (`usaFichaDigital`, #4829): sem estratégia, sem os fatos da ficha e
  *   sem rascunho guardado.
  * - `fonte_da_abordagem = "agente"`: sem estratégia e sem `Auditoria`/`Detalhe`, com a linha
@@ -709,6 +711,7 @@ export function entradasDaAbordagem(args: {
     instruction: string;
     qualification: string;
     exit_offer?: "first_message" | "second_message";
+    incluir_frase_de_saida?: boolean | null;
     fonte_da_abordagem?: "estrategia" | "agente";
     usar_ficha_digital?: boolean | null;
   };
@@ -723,7 +726,10 @@ export function entradasDaAbordagem(args: {
   comContextoDaEquipe: boolean;
   semFichaDigital: boolean;
 } {
-  const soCumprimenta = (args.config.exit_offer ?? "first_message") !== "first_message";
+  // A saída DESLIGADA (#5819) devolve a abordagem normal: sem frase na abertura e
+  // sem a restrição de "só cumprimenta" — desligar não pode reintroduzir exigência
+  // por outro caminho. Quem decide é `aberturaSoCumprimenta`.
+  const soCumprimenta = aberturaSoCumprimenta(args.config);
   const peloAgente = args.config.fonte_da_abordagem === "agente";
   const semFichaDigital = !usaFichaDigital(args.config);
   const dados = soCumprimenta
