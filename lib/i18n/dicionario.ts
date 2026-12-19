@@ -13672,6 +13672,8 @@ export const DICIONARIO: Traducoes = {
   "Quem atende": { es: "Quién atiende" },
   "O que se pode marcar, quanto dura e quem atende. É isto que a tela de marcar e o agente de IA oferecem ao cliente.": { es: "Qué citas se pueden agendar, cuánto duran y quién las atiende. Es lo que la pantalla de agenda y el agente de IA ofrecen al cliente." },
   "Avisar o cliente antes do compromisso, pelo WhatsApp": { es: "Avisar al cliente antes de la cita, por WhatsApp" },
+  "Perguntar ao cliente se vai comparecer": { es: "Preguntar al cliente si va a asistir" },
+  "O lembrete leva os botões \"Confirmo\" e \"Não vou poder ir\". No \"Confirmo\", a conversa e a demanda abertas pelo toque voltam a encerrar, sem acordar a IA; no \"Não vou poder ir\", a demanda fica aberta com a equipe e o atendimento segue.": { es: "El recordatorio lleva los botones \"Confirmo\" y \"No voy a poder ir\". En \"Confirmo\", la conversación y la demanda abiertas por el toque vuelven a cerrarse, sin despertar a la IA; en \"No voy a poder ir\", la demanda queda abierta con el equipo y la atención continúa." },
   "Lançamentos do período": { es: "Movimientos del período" },
   "Data": { es: "Fecha" },
   "Já pago": { es: "Ya pagado" },
