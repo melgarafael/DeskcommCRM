@@ -9,6 +9,8 @@
  * 3. Todos os baldes (`overdue`, `critical`, `warning`, `ok`, incluindo
  *    `due_at = null`) paginam e contam corretamente, inclusive quando há mais
  *    de 1.000 candidatos em `warning`/`ok`.
+ * 4. Linhas de outra organização não entram na página nem no `total`, em
+ *    nenhuma das três consultas (varredura, contagem e página).
  */
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,6 +35,7 @@ interface LgpdRow {
 }
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
+const OUTRA_ORG_ID = "22222222-2222-4222-8222-222222222222";
 
 const dbState = vi.hoisted(() => ({
   rows: [] as LgpdRow[],
@@ -351,6 +354,62 @@ describe("GET /api/v1/lgpd/requests — paginação com filtro de SLA (#6581)", 
     expect(bodyOk.data).toHaveLength(3);
     expect(bodyOk.meta).toEqual({ total: 3, page: 1, limit: 20, has_more: false });
     expect(dbState.queryCount).toBe(2);
+  });
+
+  it("linhas de outra organização não entram na página nem no total, em nenhum balde", async () => {
+    dbState.rows = [
+      ...Array.from({ length: 30 }, (_, i) =>
+        makeRow(i + 1, {
+          received_at: "2026-09-01T12:00:00.000Z",
+          due_at: `2026-10-0${(i % 9) + 1}T00:00:00.000Z`,
+        }),
+      ),
+      ...Array.from({ length: 5 }, (_, i) =>
+        makeRow(100 + i, {
+          received_at: "2026-10-09T12:00:00.000Z",
+          due_at: "2026-10-25T00:00:00.000Z",
+        }),
+      ),
+      // Outra organização: vencidas com prazo ANTERIOR às nossas (ordenam primeiro
+      // na página), OK, e candidatos de warning acima de um lote de varredura.
+      ...Array.from({ length: 4 }, (_, i) =>
+        makeRow(5000 + i, {
+          organization_id: OUTRA_ORG_ID,
+          received_at: "2026-09-01T12:00:00.000Z",
+          due_at: "2026-09-20T00:00:00.000Z",
+        }),
+      ),
+      ...Array.from({ length: 3 }, (_, i) =>
+        makeRow(6000 + i, {
+          organization_id: OUTRA_ORG_ID,
+          received_at: "2026-10-09T12:00:00.000Z",
+          due_at: "2026-10-25T00:00:00.000Z",
+        }),
+      ),
+      ...Array.from({ length: 1005 }, (_, i) =>
+        makeRow(7000 + i, {
+          organization_id: OUTRA_ORG_ID,
+          received_at: "2026-10-01T00:00:00.000Z",
+          due_at: "2026-10-13T00:00:00.000Z",
+        }),
+      ),
+    ];
+
+    const casos: Array<[string, number, number]> = [
+      ["sla_bucket=ok", 5, 5],
+      ["sla_bucket=overdue", 20, 30],
+      ["", 20, 35],
+    ];
+    for (const [filtro, linhas, total] of casos) {
+      const res = await GET(
+        new NextRequest(`http://localhost/api/v1/lgpd/requests?${filtro}&page=1&limit=20`),
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data).toHaveLength(linhas);
+      expect(body.data.every((r: LgpdRow) => r.organization_id === ORG_ID)).toBe(true);
+      expect(body.meta.total).toBe(total);
+    }
   });
 
   it("propaga erro do banco como 500 internal_error", async () => {
