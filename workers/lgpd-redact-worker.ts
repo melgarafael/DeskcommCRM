@@ -35,6 +35,7 @@ import { avisarTitularAposApagamento } from "@/lib/lgpd/aviso-apos-apagar";
 import { emitirAtestadoDeAnonimizacao, type AtestadoEmitido } from "@/lib/lgpd/emitir-atestado";
 import { cascadeRedactContact } from "@/lib/lgpd/redact-cascade";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { payloadSemDadoPessoal } from "@/workers/nuvemshop-order-worker";
 
 const MAX_ATTEMPTS = 3;
 const TENANT_BATCH_SIZE = 100;
@@ -78,6 +79,63 @@ async function tryNuvemshopCallback(
     has_store_id: typeof payload["store_id"] !== "undefined",
   });
   return { called: false, status: "not_implemented" };
+}
+
+/**
+ * Pedidos da Nuvemshop que pertencem ao titular de um `customers/redact`: os
+ * que a loja lista em `orders_to_redact` e os gravados com o id dele na loja.
+ * A cascata do contato só alcança pedido com `contact_id`, e o pedido que
+ * chegou antes de o contato existir fica com `contact_id` nulo (o worker de
+ * pedidos não cria contato). Mesma forma da cascata: valores, status e datas
+ * ficam; o vínculo com a pessoa sai.
+ */
+async function anonimizarPedidosDaLoja(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  externalCustomerId: string | null,
+  requestPayload: Record<string, unknown> | null | undefined,
+): Promise<number> {
+  const bruto = requestPayload?.["orders_to_redact"];
+  const listados = (Array.isArray(bruto) ? bruto : [])
+    .filter((v): v is string | number => typeof v === "string" || typeof v === "number")
+    .map(String);
+
+  const daLoja = () =>
+    admin
+      .from("orders")
+      .select("id, payload")
+      .eq("organization_id", orgId)
+      .eq("external_provider", "nuvemshop")
+      .eq("is_anonymized", false);
+  const consultas = [
+    ...(externalCustomerId ? [daLoja().eq("customer_external_id", externalCustomerId)] : []),
+    ...(listados.length > 0 ? [daLoja().in("external_id", listados)] : []),
+  ];
+
+  const pedidos = new Map<string, Record<string, unknown>>();
+  for (const consulta of consultas) {
+    const { data, error } = await consulta;
+    if (error) throw new Error(`orders_lookup_failed: ${error.message}`);
+    for (const p of (data ?? []) as { id: string; payload: Record<string, unknown> | null }[]) {
+      pedidos.set(p.id, p.payload ?? {});
+    }
+  }
+
+  for (const [id, payload] of pedidos) {
+    const { error } = await admin
+      .from("orders")
+      .update({
+        payload: payloadSemDadoPessoal(payload),
+        customer_external_id: null,
+        contact_id: null,
+        is_anonymized: true,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("organization_id", orgId)
+      .eq("id", id);
+    if (error) throw new Error(`orders_redact_failed: ${error.message}`);
+  }
+  return pedidos.size;
 }
 
 export async function processLgpdRedact(event: EventRow): Promise<HandlerResult> {
@@ -187,6 +245,14 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
         contactId = found?.id ?? null;
       }
 
+      // Antes do desvio sem contato: o pedido da loja existe com ou sem ficha.
+      const pedidosDaLoja = await anonimizarPedidosDaLoja(
+        admin,
+        orgId,
+        req.external_customer_id,
+        req.request_payload,
+      );
+
       if (!contactId) {
         // L-03: no local footprint — request stays as record but nothing to anonymise.
         await admin
@@ -194,7 +260,7 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           .update({
             status: "pending_review",
             error_message: "no_local_footprint",
-            result: { reason: "no_local_footprint" },
+            result: { reason: "no_local_footprint", orders_unlinked: pedidosDaLoja },
           })
           .eq("organization_id", orgId)
           .eq("id", requestId);
@@ -281,7 +347,7 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           .update({
             status: "completed",
             completed_at: new Date().toISOString(),
-            result: { already_anonymized: true, contact_id: contactId },
+            result: { already_anonymized: true, contact_id: contactId, orders_unlinked: pedidosDaLoja },
             error_message: null,
             cascaded_to: {},
           })
@@ -404,6 +470,7 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           result: {
             contact_id: contactId,
             cascaded_to: cascade.counts,
+            orders_unlinked: pedidosDaLoja,
             media_queued: cascade.mediaPaths.length,
             callback_status: callback.status,
             // O aviso do art. 12.º é prova do cumprimento, não enfeite: a razão
