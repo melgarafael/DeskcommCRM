@@ -46,8 +46,6 @@ export interface FiltrosDaPassada {
   /** O conjunto de comandos que a aba Fila pede (`comandosDaFila`). */
   comandos: readonly string[];
   desativados: readonly string[];
-  pessoais: readonly string[];
-  pessoaisVisiveis: readonly string[];
   /** Filas da organização, para o mapa do seletor (#3876). */
   setores: readonly string[];
   /** `TETO_DAS_PASTAS` — o número que vira "99+" no badge. */
@@ -104,8 +102,8 @@ export function parametrosDaPassada(filtros: FiltrosDaPassada): Record<string, u
     p_encerrados: [...STATUS_ENCERRADOS_LISTA],
     p_terminais: [...CONVERSATION_TERMINAL_STATUSES],
     p_desativados: [...filtros.desativados],
-    p_pessoais: [...filtros.pessoais],
-    p_pessoais_visiveis: [...filtros.pessoaisVisiveis],
+    // O corte de pessoal e o dono da aba Pessoal são decididos no banco via
+    // campos calculados (migration 9765) a partir de p_usuario; sem listas de ids.
     p_setores: [...filtros.setores],
     p_teto: filtros.teto,
   };
