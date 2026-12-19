@@ -1,0 +1,158 @@
+import { beforeAll, describe, expect, it } from "vitest";
+
+import {
+  GOV_AGENT_A,
+  GOV_AGENT_B,
+  GOV_ORG,
+  GOV_SESSION,
+  seedGov,
+  sql,
+} from "./gov-helpers";
+
+/**
+ * O PESSOAL DECIDE NO BANCO, SEM TETO DE QUANTIDADE (issue #6473, migration 9765).
+ *
+ * Antes, a visibilidade saía de uma lista finita de ids (`.limit(500)` + corte
+ * por bytes da URL ~135): acima do teto o pessoal vazava nas abas. Aqui a regra
+ * é um campo calculado por tabela (`contato_pessoal` / `contato_dono_pessoal`),
+ * então o predicado vale para qualquer quantidade.
+ *
+ * Este arquivo prova, contra o Postgres do baseline:
+ *  - com 2.003 contatos pessoais (1.000 de A, 1.000 de B, 3 sem dono), nenhum
+ *    deles passa pelo predicado de trabalho `contato_pessoal = false`;
+ *  - a aba Pessoal (`contato_pessoal = true AND contato_dono_pessoal = <ator>`)
+ *    devolve SÓ os do dono, e o sem dono não casa com ninguém;
+ *  - linha SEM contato (conversation/lead/call) vira `false` e continua aparecendo;
+ *  - o mesmo corte vale para `crm_leads` e `voice_calls`;
+ *  - a função está concedida a authenticated/service_role e revogada de anon.
+ *
+ * SABOTAGEM: apagar as funções (ou trocar `coalesce(...,false)` por o flag
+ * cru) derruba os casos de existência e de linha sem contato; remover o
+ * `and k.is_personal` da função de dono faz o sem-dono/flag errado vazar.
+ */
+
+const POR_DONO = 1_000;
+const SEM_DONO = 3;
+const TOTAL_PESSOAIS = POR_DONO * 2 + SEM_DONO; // 2003 (> 500, o teto antigo)
+
+beforeAll(() => {
+  seedGov();
+
+  // 1.000 pessoais de A, 1.000 de B, 3 sem dono — em conjuntos determinísticos.
+  sql(`
+    insert into public.contacts (id, organization_id, display_name, is_personal, personal_owner_user_id)
+    select gen_random_uuid(), '${GOV_ORG}', 'Pessoal A ' || g, true, '${GOV_AGENT_A}'
+      from generate_series(1, ${POR_DONO}) g;
+    insert into public.contacts (id, organization_id, display_name, is_personal, personal_owner_user_id)
+    select gen_random_uuid(), '${GOV_ORG}', 'Pessoal B ' || g, true, '${GOV_AGENT_B}'
+      from generate_series(1, ${POR_DONO}) g;
+    insert into public.contacts (id, organization_id, display_name, is_personal, personal_owner_user_id)
+    select gen_random_uuid(), '${GOV_ORG}', 'Pessoal sem dono ' || g, true, null
+      from generate_series(1, ${SEM_DONO}) g;
+
+    -- Uma conversa por contato pessoal (o predicado tem de segurar todas).
+    -- Obs.: conversations.contact_id e NOT NULL; o caso "sem contato" existe
+    -- só em crm_leads/voice_calls, cobertos abaixo.
+    insert into public.conversations (id, organization_id, contact_id, channel_session_id, status)
+    select gen_random_uuid(), c.organization_id, c.id, '${GOV_SESSION}', 'open'
+      from public.contacts c
+     where c.organization_id = '${GOV_ORG}' and c.is_personal = true;
+
+    -- Um negócio por contato pessoal + um negócio sem contato.
+    insert into public.crm_leads (id, organization_id, pipeline_id, stage_id, title, contact_id)
+    select gen_random_uuid(), c.organization_id,
+           'cccccccc-5555-4000-8000-000000000001',
+           'cccccccc-5555-4000-8000-000000000002',
+           'Lead pessoal', c.id
+      from public.contacts c
+     where c.organization_id = '${GOV_ORG}' and c.is_personal = true;
+    insert into public.crm_leads (id, organization_id, pipeline_id, stage_id, title, contact_id)
+    values (gen_random_uuid(), '${GOV_ORG}',
+            'cccccccc-5555-4000-8000-000000000001',
+            'cccccccc-5555-4000-8000-000000000002',
+            'Lead sem contato', null);
+
+    -- Uma chamada por contato pessoal + uma chamada sem contato.
+    insert into public.voice_calls
+      (id, organization_id, channel_session_id, contact_id, wacalls_call_id, direction, peer_phone, status)
+    select gen_random_uuid(), c.organization_id, '${GOV_SESSION}', c.id,
+           'wacall-pessoal-' || c.id::text, 'inbound', '5511999990000', 'ended'
+      from public.contacts c
+     where c.organization_id = '${GOV_ORG}' and c.is_personal = true;
+    insert into public.voice_calls
+      (id, organization_id, channel_session_id, contact_id, wacalls_call_id, direction, peer_phone, status)
+    values (gen_random_uuid(), '${GOV_ORG}', '${GOV_SESSION}', null,
+            'wacall-sem-contato-1', 'inbound', '5511999990001', 'ended');
+  `);
+});
+
+describe("campo calculado contato_pessoal (#6473)", () => {
+  it("existe nas três tabelas e o dono só para conversations", () => {
+    expect(sql(`select to_regprocedure('public.contato_pessoal(public.conversations)') is not null;`)).toBe("t");
+    expect(sql(`select to_regprocedure('public.contato_pessoal(public.crm_leads)') is not null;`)).toBe("t");
+    expect(sql(`select to_regprocedure('public.contato_pessoal(public.voice_calls)') is not null;`)).toBe("t");
+    expect(sql(`select to_regprocedure('public.contato_dono_pessoal(public.conversations)') is not null;`)).toBe("t");
+  });
+
+  it("tem mais de 500 pessoais e dois donos com 1000 cada", () => {
+    expect(sql(`select count(*) from public.contacts where organization_id='${GOV_ORG}' and is_personal=true;`)).toBe(String(TOTAL_PESSOAIS));
+    expect(sql(`select count(*) from public.contacts where organization_id='${GOV_ORG}' and is_personal=true and personal_owner_user_id='${GOV_AGENT_A}';`)).toBe(String(POR_DONO));
+    expect(sql(`select count(*) from public.contacts where organization_id='${GOV_ORG}' and is_personal=true and personal_owner_user_id='${GOV_AGENT_B}';`)).toBe(String(POR_DONO));
+  });
+
+  it("predicado de trabalho nas conversations: nenhum pessoal vaza, sem-contato fica", () => {
+    const vazando = sql(`
+      select count(*) from public.conversations c
+       where c.organization_id='${GOV_ORG}' and public.contato_pessoal(c) = true;
+    `);
+    expect(vazando).toBe(String(TOTAL_PESSOAIS)); // todas as pessoais são marcadas
+
+    const visiveis = sql(`
+      select count(*) from public.conversations c
+       where c.organization_id='${GOV_ORG}' and public.contato_pessoal(c) = false;
+    `);
+    // 3 conversas do seedGov, todas com contatos não-pessoais (contact_id NOT NULL).
+    expect(visiveis).toBe("3");
+  });
+
+  it("aba Pessoal: cada dono vê só os seus; sem dono não casa com ninguém", () => {
+    const deA = sql(`
+      select count(*) from public.conversations c
+       where c.organization_id='${GOV_ORG}' and public.contato_pessoal(c)=true
+         and public.contato_dono_pessoal(c)='${GOV_AGENT_A}';
+    `);
+    const deB = sql(`
+      select count(*) from public.conversations c
+       where c.organization_id='${GOV_ORG}' and public.contato_pessoal(c)=true
+         and public.contato_dono_pessoal(c)='${GOV_AGENT_B}';
+    `);
+    expect(deA).toBe(String(POR_DONO));
+    expect(deB).toBe(String(POR_DONO));
+
+    const orfaosComDonoNulo = sql(`
+      select count(*) from public.conversations c
+       where c.organization_id='${GOV_ORG}' and public.contato_pessoal(c)=true
+         and public.contato_dono_pessoal(c) is null;
+    `);
+    expect(orfaosComDonoNulo).toBe(String(SEM_DONO));
+  });
+
+  it("o mesmo corte vale para crm_leads e voice_calls, preservando sem-contato", () => {
+    const leadsPessoais = sql(`select count(*) from public.crm_leads l where l.organization_id='${GOV_ORG}' and public.contato_pessoal(l)=true;`);
+    const leadsVisiveis = sql(`select count(*) from public.crm_leads l where l.organization_id='${GOV_ORG}' and public.contato_pessoal(l)=false;`);
+    expect(leadsPessoais).toBe(String(TOTAL_PESSOAIS));
+    expect(leadsVisiveis).toBe("2"); // GOV_LEAD do seed (sem contact) + lead sem contato
+
+    const callsPessoais = sql(`select count(*) from public.voice_calls v where v.organization_id='${GOV_ORG}' and public.contato_pessoal(v)=true;`);
+    const callsVisiveis = sql(`select count(*) from public.voice_calls v where v.organization_id='${GOV_ORG}' and public.contato_pessoal(v)=false;`);
+    expect(callsPessoais).toBe(String(TOTAL_PESSOAIS));
+    expect(callsVisiveis).toBe("1"); // chamada sem contato
+  });
+
+  it("EXECUTE concedido a authenticated/service_role e revogado de anon", () => {
+    expect(sql(`select has_function_privilege('authenticated', 'public.contato_pessoal(public.conversations)', 'EXECUTE');`)).toBe("t");
+    expect(sql(`select has_function_privilege('service_role', 'public.contato_pessoal(public.conversations)', 'EXECUTE');`)).toBe("t");
+    expect(sql(`select has_function_privilege('anon', 'public.contato_pessoal(public.conversations)', 'EXECUTE');`)).toBe("f");
+    expect(sql(`select has_function_privilege('anon', 'public.contato_dono_pessoal(public.conversations)', 'EXECUTE');`)).toBe("f");
+  });
+});

@@ -181,7 +181,10 @@ const lista = (valores: string[] | undefined, tipo: string) =>
   valores && valores.length > 0 ? `'{${valores.join(",")}}'::${tipo}[]` : `'{}'::${tipo}[]`;
 
 /** A condição da aba, escrita como a rota montava — `.eq` por auxiliar. */
-function whereVelho(f: Filtros, opcoes: { comSetor?: boolean; comAtendente?: boolean } = {}) {
+function whereVelho(
+  f: Filtros,
+  opcoes: { comSetor?: boolean; comAtendente?: boolean; excluirPessoal?: boolean } = {},
+) {
   const partes = [`c.organization_id = '${f.org ?? ORG}'`];
   if (f.canal) partes.push(`c.channel_session_id = '${f.canal}'`);
   if (opcoes.comSetor !== false && f.setor) partes.push(`c.sector_id = '${f.setor}'`);
@@ -192,8 +195,10 @@ function whereVelho(f: Filtros, opcoes: { comSetor?: boolean; comAtendente?: boo
   if (f.desativados?.length) {
     partes.push(`not (c.channel_session_id = any(${lista(f.desativados, "uuid")}))`);
   }
-  if (f.pessoais?.length) {
-    partes.push(`not coalesce(c.contact_id = any(${lista(f.pessoais, "uuid")}), false)`);
+  // Contrato 9765: o pessoal é decidido no banco pelo campo calculado, não por
+  // lista de ids. As abas de trabalho excluem TODO pessoal (inclusive o próprio).
+  if (opcoes.excluirPessoal !== false) {
+    partes.push("not public.contato_pessoal(c)");
   }
   return partes.join(" and ");
 }
@@ -232,12 +237,10 @@ function contagensVelhas(f: Filtros): string {
         (select 1 from public.conversations c where ${b} and c.status = 'archived' limit ${f.teto ?? TETO}) s) as archived,
       (select count(*) >= ${f.teto ?? TETO} from
         (select 1 from public.conversations c where ${b} and c.status = 'archived' limit ${f.teto ?? TETO}) s) as archived_truncada,
-      ${
-        f.visiveis?.length
-          ? `(select count(*) from public.conversations c
-               where ${whereVelho({ ...f, pessoais: [] })} and c.contact_id = any(${lista(f.visiveis, "uuid")}))`
-          : "0"
-      } as pessoal
+      (select count(*) from public.conversations c
+        where ${whereVelho(f, { excluirPessoal: false })}
+          and public.contato_pessoal(c)
+          and public.contato_dono_pessoal(c) = '${usuario}') as pessoal
   `;
 }
 
@@ -250,7 +253,7 @@ function contagensNovas(f: Filtros): string {
     ${lista(f.participadas, "uuid")}, ${lista(f.comandos, "text")},
     ${f.prefiltro === false ? "false" : "true"},
     '${ENCERRADOS}'::text[], '${TERMINAIS}'::text[],
-    ${lista(f.desativados, "uuid")}, ${lista(f.pessoais, "uuid")}, ${lista(f.visiveis, "uuid")},
+    ${lista(f.desativados, "uuid")},
     '{${SETOR_1},${SETOR_2}}'::uuid[], ${f.teto ?? TETO})::text as placar`;
 }
 
@@ -341,7 +344,7 @@ beforeAll(() => {
 describe("a passada única devolve os MESMOS números (#4325, causa 1)", () => {
   it("a função existe, é INVOKER e não abre para `anon`", () => {
     const assinatura =
-      "public.fn_inbox_contagens(uuid,uuid,uuid,uuid,boolean,uuid,uuid[],text[],boolean,text[],text[],uuid[],uuid[],uuid[],uuid[],integer)";
+      "public.fn_inbox_contagens(uuid,uuid,uuid,uuid,boolean,uuid,uuid[],text[],boolean,text[],text[],uuid[],uuid[],integer)";
     const linha = sql(`
       select prosecdef::text || '|' ||
              has_function_privilege('authenticated', '${assinatura}', 'execute')::text || '|' ||
@@ -424,15 +427,16 @@ describe("as bordas que o badge já prometia (#4451, #4434)", () => {
     // Cada um vê o SEU: a lista de visíveis é o que separa, e ela vem do TS.
     expect(doAgente.pessoal).toBe(1);
     expect(doColega.pessoal).toBe(1);
-    // E o pessoal não soma na aba "Todas" de nenhum dos dois.
-    const semPessoal = comparar({
-      nome: "sem pessoal",
+    // Contrato 9765: sem lista de ids no TS, o RPC deriva o dono do banco a
+    // partir de p_usuario. AGENTE é dono de um pessoal, então a contagem é 1
+    // (e o pessoal do colega continua fora de `all`).
+    const semLista = comparar({
+      nome: "sem lista de ids",
       usuario: AGENTE,
       comandos: COMANDOS_SEM_AUTOMATICO,
-      pessoais: [PESSOAL_DO_AGENTE, PESSOAL_DO_COLEGA],
     }).novo;
-    expect(semPessoal.pessoal).toBe(0);
-    expect(semPessoal.all).toBe(doAgente.all);
+    expect(semLista.pessoal).toBe(1);
+    expect(semLista.all).toBe(doAgente.all);
   });
 });
 
