@@ -43,6 +43,7 @@ import {
   type ConversaEmHandoff,
 } from "@/lib/escalacao/devolucao-automatica";
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
+import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { autorizaCron } from "@/lib/auth/cron-auth";
@@ -334,6 +335,26 @@ export async function devolverHandoffsVencidos(
     // log próprio e o shape do retorno fica igual.
     if (r.erro === "contato_sempre_humano") {
       logger.info("[handoff-devolucao] devolução recusada: contato é sempre atendimento humano", {
+        conversation_id: conversa.id,
+        organization_id: conversa.organization_id,
+        requestId,
+      });
+      continue;
+    }
+    // Mesma régua: o titular recusou o atendimento automatizado. O contato fica
+    // com a equipe, e isso não é falha da rodada.
+    if (r.erro === RECUSA_DO_ATENDIMENTO_AUTOMATIZADO) {
+      logger.info("[handoff-devolucao] devolução recusada: o titular recusou o atendimento automatizado", {
+        conversation_id: conversa.id,
+        organization_id: conversa.organization_id,
+        requestId,
+      });
+      continue;
+    }
+    // Comentário do YouTube (#5756): sem mensagem direta, a IA não tem por onde
+    // responder. A conversa segue com a equipe; não é falha da rodada.
+    if (r.erro === "conversa_sem_mensagem_direta") {
+      logger.info("[handoff-devolucao] devolução recusada: conversa sem mensagem direta", {
         conversation_id: conversa.id,
         organization_id: conversa.organization_id,
         requestId,

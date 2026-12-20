@@ -31,7 +31,7 @@ import { crmStartConversationAndSend } from "@/lib/mcp/tools/start-conversation"
  *   "ficha recusa" cai (vaza telefone/e-mail ao assistente externo).
  * - Tirar o diagnóstico de 404 da conversa/histórico/lead: o modelo recebe
  *   "não encontrado" para o que existe e o caso do motivo cai.
- * - Tirar o `.not("contact_id", ...)` do `listLeadsHandler`: o negócio de
+ * - Tirar o `.eq("contato_pessoal", false)` do `listLeadsHandler`: o negócio de
  *   pessoal volta à lista e o caso da lista cai.
  * - Tirar a checagem de `openSharedContactConversation`: a rota
  *   `open-with-contact` volta a abrir conversa para pessoal.
@@ -407,9 +407,9 @@ describe("listLeadsHandler e countLeadsHandler excluem pessoal mantendo negócio
         then: (ok: (v: unknown) => unknown) => unknown;
       } = {
         eq: (col, val) => {
-          if (col === "status") {
-            filtrosLocais.push((r) => r.status === val);
-          }
+          // Filtro de verdade: o novo corte `.eq("contato_pessoal", false)`
+          // (e organization_id/status) tem que excluir as linhas da fixture.
+          filtrosLocais.push((r) => r[col] === val);
           return q;
         },
         in: () => q,
@@ -458,6 +458,7 @@ describe("listLeadsHandler e countLeadsHandler excluem pessoal mantendo negócio
                       id: "lead-p",
                       organization_id: ORG,
                       contact_id: CONTATO_PESSOAL,
+                      contato_pessoal: true,
                       status: "open",
                       created_at: "2026-10-01T00:00:00.000Z",
                     },
@@ -465,6 +466,7 @@ describe("listLeadsHandler e countLeadsHandler excluem pessoal mantendo negócio
                       id: "lead-ok",
                       organization_id: ORG,
                       contact_id: CONTATO_LIVRE,
+                      contato_pessoal: false,
                       status: "open",
                       created_at: "2026-10-02T00:00:00.000Z",
                     },
@@ -472,6 +474,8 @@ describe("listLeadsHandler e countLeadsHandler excluem pessoal mantendo negócio
                       id: "lead-sem-contato",
                       organization_id: ORG,
                       contact_id: null,
+                      // Coalesce do campo calculado 9765: linha sem contato é false.
+                      contato_pessoal: false,
                       status: "open",
                       created_at: "2026-10-03T00:00:00.000Z",
                     },
@@ -499,7 +503,6 @@ describe("listLeadsHandler e countLeadsHandler excluem pessoal mantendo negócio
     expect(r.by_status).toEqual({ open: 2, won: 0, lost: 0 });
   });
 });
-
 describe("abrir conversa com pessoal recusa antes de nascer (tool + ponto único + rota)", () => {
   function bancoAbertura() {
     return {
@@ -576,18 +579,21 @@ describe("envio e chamadas: herança e cercas no código", () => {
     expect(src).toMatch(/forbidden/);
   });
 
-  it("as TRÊS leituras escondem pessoal pela mesma régua — e sem `not in` puro (#6013)", () => {
+  it("as TRÊS leituras escondem pessoal pela mesma régua do campo calculado", () => {
     for (const partes of [
       ["app", "api", "v1", "calls", "route.ts"],
       ["app", "api", "v1", "voice", "calls", "history", "route.ts"],
       ["app", "api", "v1", "leads", "_handler.ts"],
     ] as Array<string[]>) {
       const src = semComentarios(fonte(...partes));
-      expect(src).toMatch(/idsDeContatosPessoais/);
-      // A exclusão é a régua única (`excluirContatosPessoais` → `contact_id.is.null
-      // OR not in`) — `not("contact_id", "in", …)` sozinho descarta a linha sem
-      // contato (`NULL NOT IN (...)` = NULL) e é o defeito do #6013.
-      expect(src).toMatch(/excluirContatosPessoais\(/);
+      // Novo contrato (migration 9765): as três emitem `.eq("contato_pessoal",
+      // false)` direto na consulta, sem lista de ids (`idsDeContatosPessoais`)
+      // nem helper de exclusão em memória (`excluirContatosPessoais`).
+      expect(src).toMatch(/\.eq\("contato_pessoal", false\)/);
+      expect(src).not.toMatch(/idsDeContatosPessoais/);
+      expect(src).not.toMatch(/excluirContatosPessoais\(/);
+      // A regra do #6013 não voltou: não pode haver `not("contact_id", "in"`
+      // puro, que descartaria a linha sem contato (NULL NOT IN = NULL).
       expect(src).not.toMatch(/\.not\(\s*"contact_id"/);
     }
   });

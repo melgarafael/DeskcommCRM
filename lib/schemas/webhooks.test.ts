@@ -475,3 +475,48 @@ describe("create_task: atribuir_a aceita o dono da carteira (A32)", () => {
     expect(regra("dono_do_contato").success).toBe(false);
   });
 });
+
+describe("create_task: anexar_a_pendente sobrevive ao salvar a regra (#5357)", () => {
+  const regra = (extra: Record<string, unknown> = {}) =>
+    createAutomationRuleSchema.safeParse({
+      name: "Ligar",
+      trigger_event: "lead.created",
+      actions: [
+        {
+          type: "create_task",
+          config: {
+            titulo: "Ligar",
+            vence_em_dias: 1,
+            atribuir_a: "dono_do_lead",
+            prioridade: "medium",
+            ...extra,
+          },
+        },
+      ],
+    });
+
+  it("⭐ a ida e volta preserva anexar_a_pendente: true e não inventa a chave quando ausente", () => {
+    const comOpcao = regra({ anexar_a_pendente: true });
+    expect(comOpcao.success).toBe(true);
+    if (comOpcao.success) {
+      const acao = comOpcao.data.actions[0];
+      expect(acao!.type).toBe("create_task");
+      if (acao!.type === "create_task") {
+        expect(acao!.config.anexar_a_pendente).toBe(true);
+      }
+    }
+
+    const semOpcao = regra();
+    expect(semOpcao.success).toBe(true);
+    if (semOpcao.success) {
+      const acao = semOpcao.data.actions[0];
+      if (acao!.type === "create_task") {
+        expect("anexar_a_pendente" in acao!.config).toBe(false);
+      }
+    }
+  });
+
+  it("recusa anexar_a_pendente que não é booleano", () => {
+    expect(regra({ anexar_a_pendente: "sim" }).success).toBe(false);
+  });
+});

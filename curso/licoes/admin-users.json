@@ -459,7 +459,7 @@
           "id": "p3",
           "titulo": "O que a pessoa fez por último",
           "texto": "O último quadro, \"Audit recente\", lista as últimas ações dessa pessoa que ficaram registradas no sistema, até 50, da mais nova para a mais antiga. Cada linha traz o código da ação (por exemplo, \"platform_admin.users_listed\" é abrir ou filtrar esta lista de pessoas) e o dia e a hora. Na foto, a ficha da Helena, que usa o sistema todo dia, rolada até o fim. Quem ainda não fez nada que fique registrado, como a Marina, aparece com \"Nenhuma entrada de auditoria encontrada para este usuário.\"",
-          "dica": "Para ver o registro completo de todas as ações do servidor, use \"Audit\" no menu do Admin. Lá, cole o código da conta (o que aparece no alto desta ficha) no filtro \"Actor (user ID)\" para ver só o que esta pessoa fez.",
+          "dica": "Para ver o registro completo de todas as ações do servidor, use \"Audit\" no menu do Admin. Lá, cole o código da conta (o que aparece no alto desta ficha) no filtro \"Ator (ID do usuário)\" para ver só o que esta pessoa fez.",
           "rota": "/admin/users",
           "antes": [
             {

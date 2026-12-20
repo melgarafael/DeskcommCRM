@@ -27,6 +27,7 @@ import {
   lerTextoDoAvisoForaDoHorario,
 } from './aviso-fora-do-horario';
 import { lerFiltroDePalavraChave } from './palavra-chave-do-gatilho';
+import { lerReacaoAbreTurno } from './reacao-abre-turno';
 import { lerModoDeConhecimento } from './modo-de-conhecimento';
 import {
   avaliarPublico,
@@ -234,6 +235,10 @@ export interface PublishedAgentConfig {
    * coluna nova, nenhuma migration.
    */
   publico?: PublicoDoAgente | null;
+  /** Áudio do cliente passa a conversa para a equipe sem mensagem — `pausa-por-audio.ts`. */
+  pausarEmAudio?: boolean;
+  /** Reação do cliente à última mensagem do agente abre um turno (#6519). */
+  reacaoAbreTurno?: boolean;
   /**
    * A voz PRÓPRIA deste agente (`ai_agents.config.voz_voice_id`, #4228), em
    * `voice_id` do ElevenLabs. `null` = herda a voz da organização — mesma
@@ -457,6 +462,8 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
     // Mesma leitura defensiva de `janelaDeAtendimento`: lista torta ⇒ `null`
     // (atende todo mundo), nunca uma mordaça acidental.
     publico: lerPublicoDoGatilho(r.trigger_config),
+    pausarEmAudio: (r.trigger_config as { pausar_em_audio?: unknown } | null)?.pausar_em_audio === true,
+    reacaoAbreTurno: lerReacaoAbreTurno(r.trigger_config),
     // Leitura defensiva: jsonb livre. Texto vazio/espaço, número ou objeto ⇒
     // `null` (herda a voz da organização), nunca um id torto indo à ElevenLabs.
     vozVoiceId: lerVozDoAgente(cfg.voz_voice_id),
@@ -594,7 +601,21 @@ export async function escolherAgenteDoNumero(
        -- published_version_id preenchido + não arquivado. Pausar NÃO despublica
        -- (grava só paused_at): o pausado vem aqui, e o turno sai no pausedAt.
        and v.status = 'published'
-       and v.channel_session_id = $2
+       -- O número PRINCIPAL da versão, mais os que ela declarou em
+       -- ai_agent_version_channels (0665). O vínculo adicional nasce da
+       -- herança da conexão nova (#4013): a versão publicada que atende o
+       -- telefone passa a atender também a conexão por onde ele voltou, sem
+       -- tirar nada da conexão antiga.
+       and (
+         v.channel_session_id = $2
+         or exists (
+           select 1
+             from ai_agent_version_channels vc
+            where vc.organization_id = a.organization_id
+              and vc.agent_version_id = v.id
+              and vc.channel_session_id = $2
+         )
+       )
      -- Quem está NO AR vem antes de qualquer pausado: sem isto um pausado de
      -- prioridade maior calava o número inteiro, com outro agente publicado nele
      -- (produção, 2026-10-05). O pausado segue vindo quando é o único: null

@@ -689,6 +689,8 @@ idioma_da_instalacao() {  # idioma_da_instalacao [.env do app]
     2)       printf 'es' ;;
     en|en-*) printf 'en' ;;
     3)       printf 'en' ;;
+    fr|fr-*) printf 'fr' ;;
+    4)       printf 'fr' ;;
     *)       printf 'pt-BR' ;;
   esac
 }
@@ -703,9 +705,11 @@ assunto_do_email_de_acesso() {  # assunto_do_email_de_acesso <confirmation|recov
   case "$modelo:$idioma" in
     confirmation:es) frase="Confirma tu correo" ;;
     confirmation:en) frase="Confirm your email" ;;
+    confirmation:fr) frase="Confirmez votre e-mail" ;;
     confirmation:*)  frase="Confirme seu e-mail" ;;
     recovery:es)     frase="Restablecer tu contraseña" ;;
     recovery:en)     frase="Reset your password" ;;
+    recovery:fr)     frase="Réinitialiser votre mot de passe" ;;
     recovery:*)      frase="Redefinir sua senha" ;;
     *) return 1 ;;
   esac
@@ -751,7 +755,7 @@ gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <htt
   # O IDIOMA segue o `.env` do app (#4302): corpo em espanhol com assunto em
   # português é o meio-e-mail que a issue descreve. A única exceção ao "valor
   # presente manda" é a semente que este próprio kit gravou em português antes
-  # deste conserto: numa instalação hoje em espanhol ou inglês ela é reescrita,
+  # deste conserto: numa instalação hoje em outro idioma ela é reescrita,
   # e o que o operador digitou (qualquer outro texto) continua intocado.
   idioma="$(idioma_da_instalacao "$env_app")"
   for chave in GOTRUE_MAILER_SUBJECTS_CONFIRMATION GOTRUE_MAILER_SUBJECTS_RECOVERY; do
@@ -4149,6 +4153,20 @@ janela_aberta() {  # janela_aberta [valor]
   hora="${agora%%:*}"; minuto="${agora##*:}"
   if janela_contem "$normalizada" "$minuto" "$hora"; then return 0; fi
   return 1
+}
+
+# Puro: motivo agregado para o pedido NÃO executar agora (#5562). A janela
+# fechada tem precedência; dentro dela, vale o motivo que o app mediu (uso
+# recente, atendimento em andamento, dados indisponíveis). Vazio = pode rodar.
+motivo_de_espera_atualizacao() {  # motivo_de_espera_atualizacao <janela_rc> <motivo_do_app>
+  local janela_rc="${1-}" motivo="${2-}"
+  case "$motivo" in '' | null | nenhum) motivo='' ;; esac
+  if [ "$janela_rc" = 1 ]; then
+    printf 'fora_da_janela\n'
+    return 0
+  fi
+  if [ -n "$motivo" ]; then printf '%s\n' "$motivo"; fi
+  return 0
 }
 
 # Puro: quantos minutos faltam, a partir de <hora>:<minuto>, para a próxima
