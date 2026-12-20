@@ -28,6 +28,7 @@ import { useTrocaDeOrganizacaoDaConversa } from "@/hooks/inbox/useTrocaDeOrganiz
 import { ConversationList } from "./ConversationList";
 import { CoresDosCanaisProvider } from "@/hooks/channels/useCoresDosCanais";
 import { BarraDeAcoesEmLote } from "./BarraDeAcoesEmLote";
+import { EtiquetarConversasEmLote } from "./EtiquetarConversasEmLote";
 import { InboxFilters, type InboxFiltersValue, type InboxTab } from "./InboxFilters";
 import { ChatThread } from "./ChatThread";
 import { Composer, type ComposerHandle, type RascunhoDoComposer } from "./Composer";
@@ -846,6 +847,16 @@ function InboxNoEscopo({
     (user.is_platform_admin && !user.support) || roleAtLeast(activeOrg?.role, "agent");
   const selecao = useSelecaoEmLote();
   const lote = useBulkConversations();
+  // O "Etiquetar" do lote age no CONTATO de cada conversa marcada (a etiqueta
+  // que a linha mostra é a dele), sem repetir quem tem mais de uma conversa.
+  const contatosDoLote = [
+    ...new Set(
+      conversasDaLista
+        .filter((c) => selecao.selecionados.has(c.id) && podeAgir(c.id))
+        .map((c) => c.contact_id)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
 
   const rodarLote = useCallback(
     (action: AcaoEmLote, toUserId?: string, reason?: string) => {
@@ -1260,6 +1271,14 @@ function InboxNoEscopo({
             onDevolverAoAutomatico={() => rodarLote("reactivate-bot")}
             onTransferir={(toUserId, reason) => rodarLote("transfer", toUserId, reason)}
             onLimpar={selecao.limpar}
+            etiquetar={
+              <EtiquetarConversasEmLote
+                contatos={contatosDoLote}
+                orgId={activeOrg?.orgId ?? null}
+                pendente={lote.isPending}
+                onFeito={selecao.limpar}
+              />
+            }
           />
         )}
         {filterValue.tab === "unassigned" && (
