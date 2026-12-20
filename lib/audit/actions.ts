@@ -289,6 +289,10 @@ export const AUDIT_ACTIONS = [
   "lgpd.redact_completed",
   "lgpd.redact_failed",
   "lgpd.tenant_redacted",
+  // A organização que o `store/redact` antigo deixou `redacted` voltou ao estado
+  // de antes (migration 9774, doc 564). Uma linha por organização, sem ator; o
+  // metadata diz o status restaurado e que os contatos anonimizados não voltam.
+  "lgpd.store_redact_org_restored",
   "lgpd.consent_changed",
   "lgpd.art12_notice_sent",
   "lgpd.manually_approved",
