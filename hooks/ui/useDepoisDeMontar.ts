@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { UseQueryResult } from "@tanstack/react-query";
 
 /** Loja que nunca muda: o valor não vem de fora, vem de ONDE a leitura acontece. */
 const semAssinatura = () => () => {};
@@ -23,4 +24,49 @@ const noServidor = () => false;
  */
 export function useDepoisDeMontar(): boolean {
   return useSyncExternalStore(semAssinatura, noCliente, noServidor);
+}
+
+/**
+ * A consulta como o SERVIDOR a vê, até a árvore montar.
+ *
+ * A casca (`app/app/layout.tsx`) busca canais, avisos, casos, versão e tarefas
+ * antes de a página hidratar. Quando a resposta chegava primeiro, a página lia o
+ * cache já cheio no render da hidratação e montava outra árvore que a do HTML —
+ * React #418, três vezes no mesmo dia (#6555, #6697, #6743), sempre por um
+ * consumidor novo que não sabia que precisava da marca. A marca mora aqui, no
+ * hook que a casca compartilha, e não em cada tela: quem consome não tem como
+ * esquecê-la. Vigiado por `tests/unit/hidratacao-hooks-da-casca-com-a-marca.test.ts`.
+ *
+ * Antes de montar devolve o que o SSR devolve para uma consulta sem cache:
+ * `pending`, sem dado, sem erro, e carregando se (e só se) ela está habilitada —
+ * uma consulta desligada no servidor não carrega, e a tela que mostra "sem
+ * permissão" não pode virar esqueleto na hidratação. Na navegação pelo cliente
+ * `useDepoisDeMontar` já é `true` no primeiro render: nada pisca.
+ */
+export function useConsultaDepoisDeMontar<TData, TError>(
+  consulta: UseQueryResult<TData, TError>,
+  habilitada: boolean,
+): UseQueryResult<TData, TError> {
+  const montado = useDepoisDeMontar();
+  if (montado) return consulta;
+  return {
+    ...consulta,
+    data: undefined,
+    dataUpdatedAt: 0,
+    error: null,
+    isError: false,
+    isFetched: false,
+    isFetchedAfterMount: false,
+    isFetching: habilitada,
+    fetchStatus: habilitada ? "fetching" : "idle",
+    isLoading: habilitada,
+    isInitialLoading: habilitada,
+    isLoadingError: false,
+    isPending: true,
+    isPlaceholderData: false,
+    isRefetchError: false,
+    isRefetching: false,
+    isSuccess: false,
+    status: "pending",
+  };
 }
