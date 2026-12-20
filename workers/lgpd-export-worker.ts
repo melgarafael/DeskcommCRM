@@ -221,7 +221,9 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
     })
     .eq("organization_id", orgId)
     .eq("id", requestId)
-    .neq("status", "completed")
+    // `refused` também: uma recusa (#6680) entre a leitura acima e este claim
+    // não pode ser reaberta — o dado sairia para quem a empresa recusou.
+    .not("status", "in", "(completed,refused)")
     .or(`export_claimed_at.is.null,export_claimed_at.lt.${limiteDaReivindicacao}`)
     .select("id");
 

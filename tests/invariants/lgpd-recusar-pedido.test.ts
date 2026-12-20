@@ -23,9 +23,24 @@ const h = vi.hoisted(() => ({
   audit: [] as Array<{ action: string; organizationId?: string; metadata?: Record<string, unknown> }>,
   orgAtual: "",
   papel: "admin" as "viewer" | "agent" | "manager" | "admin",
+  /** Roda depois de cada leitura do pedido pelo worker: a janela entre a leitura e o claim. */
+  depoisDeLer: null as null | (() => Promise<void>),
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => database }));
+vi.mock("@/lib/lgpd/repository", async (orig) => {
+  const real = await orig<typeof import("@/lib/lgpd/repository")>();
+  return {
+    ...real,
+    findLgpdRequest: vi.fn(async (...args: Parameters<typeof real.findLgpdRequest>) => {
+      const lido = await real.findLgpdRequest(...args);
+      const gancho = h.depoisDeLer;
+      h.depoisDeLer = null;
+      if (gancho) await gancho();
+      return lido;
+    }),
+  };
+});
 vi.mock("@/lib/audit", () => ({
   audit: vi.fn(async (a: { action: string; metadata?: Record<string, unknown> }) => {
     h.audit.push(a);
@@ -64,6 +79,7 @@ import type { EventRow } from "@/lib/event-log/dispatcher";
 import { POST as recusar } from "@/app/api/v1/lgpd/requests/[id]/refuse/route";
 import { POST as aprovar } from "@/app/api/v1/lgpd/requests/[id]/approve/route";
 import { processLgpdRedact } from "@/workers/lgpd-redact-worker";
+import { processLgpdExport } from "@/workers/lgpd-export-worker";
 
 const ORG = "97810000-0000-4000-8000-000000000001";
 const VIZINHA = "97810000-0000-4000-8000-000000000002";
@@ -159,6 +175,7 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
+  h.depoisDeLer = null;
   h.audit.length = 0;
   h.orgAtual = ORG;
   h.papel = "admin";
@@ -377,5 +394,33 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
       { external_id: "p1", is_anonymized: true },
       { external_id: "p2", is_anonymized: false },
     ]);
+  });
+
+  it("a recusa que cai entre a leitura e o claim da exportação não é reaberta: o dado não sai", async () => {
+    h.orgAtual = ORG;
+    const id = await pedido({ tipo: "data_request" });
+    // A recusa chega depois de o worker ler o pedido `received` e antes do claim.
+    h.depoisDeLer = async () => {
+      await pool.query("update lgpd_requests set status = 'refused', completed_at = now() where id = $1", [id]);
+    };
+
+    const r = await processLgpdExport({
+      id: randomUUID(),
+      organization_id: ORG,
+      event_type: "lgpd.data_request_received",
+      entity_kind: "lgpd_request",
+      entity_id: id,
+      payload: { request_id: id, manually_approved: true, approved_by: "u1" },
+      metadata: {},
+      consumed_by: [],
+      attempts: 0,
+    } as unknown as EventRow);
+
+    expect(r.status).toBe("skipped");
+    const { rows } = await pool.query(
+      "select status, attempts, export_claimed_at from lgpd_requests where id = $1",
+      [id],
+    );
+    expect(rows[0]).toEqual({ status: "refused", attempts: 0, export_claimed_at: null });
   });
 });
