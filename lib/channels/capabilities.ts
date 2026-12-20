@@ -442,6 +442,13 @@ export const CHANNEL_PROVIDER_TWILIO: ChannelProvider = "twilio";
 export const CHANNEL_PROVIDER_EMAIL: ChannelProvider = "email";
 
 /**
+ * Providers cujo id é palavra comum do português ("me passa seu email"). O detector
+ * de vocabulário interno do agente não os trata como vazamento: barrá-los calaria
+ * frase de atendimento em toda instalação, com o canal ligado ou não.
+ */
+export const PROVIDERS_COM_NOME_DE_PALAVRA_COMUM: readonly string[] = [CHANNEL_PROVIDER_EMAIL];
+
+/**
  * O provider em que o NÚMERO é a conexão: pareado por QR, a linha só vira
  * conexão quando um aparelho lê o código. A linha morta (`FAILED`/`STOPPED`)
  * sem número, ali, é QR que ninguém leu e não ocupa a vaga do plano (#3416);
