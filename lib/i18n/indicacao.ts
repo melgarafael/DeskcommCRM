@@ -46,8 +46,14 @@ export const TEXTOS_INDICACAO = {
   "Data do pagamento": { es: "Fecha del pago" },
   "Marcar como pago": { es: "Marcar como pagado" },
   "Mês já pago": { es: "Mes ya pagado" },
-  "Este mês já foi marcado como pago; o registro não é duplicado.": {
-    es: "Este mes ya fue marcado como pagado; el registro no se duplica.",
+  "Este mês já foi marcado como pago nesta moeda; o registro não é duplicado.": {
+    es: "Este mes ya fue marcado como pagado en esta moneda; el registro no se duplica.",
+  },
+  Estornar: { es: "Anular pago" },
+  Estornado: { es: "Anulado" },
+  "Repasse estornado.": { es: "Pago anulado." },
+  "Indicadora excluída — o histórico continua visível.": {
+    es: "Indicadora eliminada: el historial sigue visible.",
   },
   "Informe um valor maior que zero.": { es: "Informa un valor mayor que cero." },
   "Repasse registrado.": { es: "Pago registrado." },

@@ -49,7 +49,9 @@ function FormularioDeRepasse({
   });
   const [pagoEm, setPagoEm] = useState(hoje);
   const [ocupado, setOcupado] = useState(false);
-  const jaPago = grupo.repasses.find((r) => r.competencia === competencia);
+  const jaPago = grupo.repasses.find(
+    (r) => r.estornadoEm === null && r.competencia === competencia && r.moeda === moeda,
+  );
 
   function trocarMoeda(nova: string) {
     setMoeda(nova);
@@ -139,10 +141,35 @@ function FormularioDeRepasse({
       </form>
       {jaPago ? (
         <p className="text-xs text-muted-foreground">
-          {t("Este mês já foi marcado como pago; o registro não é duplicado.")}
+          {t("Este mês já foi marcado como pago nesta moeda; o registro não é duplicado.")}
         </p>
       ) : null}
     </div>
+  );
+}
+
+function BotaoDeEstornar({ repasse, idioma }: { repasse: RepasseDaIndicacao; idioma: Idioma }) {
+  const t = (texto: string) => traduzir(texto, idioma);
+  const router = useRouter();
+  const [ocupado, setOcupado] = useState(false);
+
+  async function estornar() {
+    setOcupado(true);
+    try {
+      await apiClient.patch("/api/v1/admin/cobranca/indicacoes/repasses", { id: repasse.id });
+      toast.success(t("Repasse estornado."));
+      router.refresh();
+    } catch (err) {
+      showApiError(err);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  return (
+    <Button type="button" variant="outline" size="sm" disabled={ocupado} onClick={() => void estornar()}>
+      {t("Estornar")}
+    </Button>
   );
 }
 
@@ -170,17 +197,22 @@ export function IndicacoesDaCobranca({
   idioma: Idioma;
 }) {
   const t = (texto: string) => traduzir(texto, idioma);
-  if (!indicacoes) {
+  if (!indicacoes && !repasses) {
     return <p className="text-sm text-muted-foreground">{t("Não foi possível carregar as indicações agora.")}</p>;
   }
-  if (indicacoes.length === 0) {
+  const lista = indicacoes ?? [];
+  const data = formatadorDeData(idioma, null, { dateStyle: "short" });
+  const grupos = agruparPorIndicadora(lista, repasses ?? []);
+  if (lista.length === 0 && grupos.length === 0) {
     return <p className="text-sm text-muted-foreground">{t("Nenhuma indicação registrada ainda.")}</p>;
   }
-  const data = formatadorDeData(idioma, null, { dateStyle: "short" });
-  const grupos = agruparPorIndicadora(indicacoes, repasses ?? []);
 
   return (
     <div className="space-y-6">
+      {indicacoes === null ? (
+        <p className="text-sm text-muted-foreground">{t("Não foi possível carregar as indicações agora.")}</p>
+      ) : null}
+      {lista.length > 0 ? (
       <div className="space-y-3">
         <p className="text-sm text-muted-foreground">
           {t("Cada linha é uma empresa que nasceu pelo link de outra. Quem revende confere antes de pagar.")}
@@ -200,7 +232,7 @@ export function IndicacoesDaCobranca({
               </tr>
             </thead>
             <tbody>
-              {indicacoes.map((linha) => {
+              {lista.map((linha) => {
                 const link = linkDeIndicacao(base, linha.indicadora.id);
                 const { comissao } = linha;
                 return (
@@ -220,6 +252,7 @@ export function IndicacoesDaCobranca({
           </table>
         </div>
       </div>
+      ) : null}
 
       <section className="space-y-3" aria-label={t("Repasses por indicadora")}>
         <h2 className="text-base font-semibold">{t("Repasses por indicadora")}</h2>
@@ -228,10 +261,14 @@ export function IndicacoesDaCobranca({
         ) : null}
         {grupos.map((grupo) => {
           const aPagar = grupo.aPagar.map((r) => formatCents(r.comissaoCents, r.moeda)).join(" · ");
-          const pagoNesteMes = grupo.repasses.find((r) => r.competencia === competenciaAtual);
+          const pagoNesteMes = grupo.repasses
+            .filter((r) => r.estornadoEm === null && r.competencia === competenciaAtual)
+            .map((r) => formatCents(r.valorCents, r.moeda))
+            .join(" · ");
           const totalPago = grupo.totalPago.map((r) => formatCents(r.valorCents, r.moeda)).join(" · ");
+          const chave = `${grupo.indicadora.id || "excluida"}-${grupo.indicadora.nome}`;
           return (
-            <article key={grupo.indicadora.id} className="space-y-3 rounded-lg border p-4">
+            <article key={chave} className="space-y-3 rounded-lg border p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h3 className="font-semibold">{grupo.indicadora.nome}</h3>
@@ -244,9 +281,7 @@ export function IndicacoesDaCobranca({
                   </div>
                   <div>
                     <dt className="text-xs text-muted-foreground">{t("Já pago neste mês")}</dt>
-                    <dd className="font-semibold">
-                      {pagoNesteMes ? formatCents(pagoNesteMes.valorCents, pagoNesteMes.moeda) : "—"}
-                    </dd>
+                    <dd className="font-semibold">{pagoNesteMes || "—"}</dd>
                   </div>
                   <div>
                     <dt className="text-xs text-muted-foreground">{t("Total já pago")}</dt>
@@ -261,23 +296,34 @@ export function IndicacoesDaCobranca({
                 ) : (
                   <ul className="space-y-1 text-sm">
                     {grupo.repasses.map((repasse) => (
-                      <li key={repasse.id} className="flex flex-wrap gap-x-2">
+                      <li key={repasse.id} className="flex flex-wrap items-center gap-x-2">
                         <span className="font-medium">{repasse.competencia}</span>
                         <span>{formatCents(repasse.valorCents, repasse.moeda)}</span>
                         <span className="text-muted-foreground">
                           {t("Pago em")} {data.format(new Date(`${repasse.pagoEm}T12:00:00Z`))}
                         </span>
+                        {repasse.estornadoEm === null ? (
+                          <BotaoDeEstornar repasse={repasse} idioma={idioma} />
+                        ) : (
+                          <span className="text-xs font-medium text-muted-foreground">{t("Estornado")}</span>
+                        )}
                       </li>
                     ))}
                   </ul>
                 )}
               </div>
-              <FormularioDeRepasse
-                grupo={grupo}
-                competenciaAtual={competenciaAtual}
-                hoje={hoje}
-                idioma={idioma}
-              />
+              {grupo.indicadoraCadastrada && grupo.indicadora.id ? (
+                <FormularioDeRepasse
+                  grupo={grupo}
+                  competenciaAtual={competenciaAtual}
+                  hoje={hoje}
+                  idioma={idioma}
+                />
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {t("Indicadora excluída — o histórico continua visível.")}
+                </p>
+              )}
             </article>
           );
         })}

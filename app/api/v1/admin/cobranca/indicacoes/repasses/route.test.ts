@@ -26,7 +26,7 @@ vi.mock("@/lib/audit", () => ({ audit: h.audit }));
 
 import { EscritaDePlatformAdminNegada } from "@/lib/auth/requirePlatformAdmin";
 
-import { POST } from "./route";
+import { PATCH, POST } from "./route";
 
 const INDICADORA = "0b7c1f2e-1111-4a2b-9c3d-4e5f60718293";
 const REPASSE_ID = "cccccccc-3333-4333-8333-333333333333";
@@ -40,16 +40,19 @@ const CORPO = {
 const LINHA = {
   id: REPASSE_ID,
   organization_id: INDICADORA,
+  indicadora_nome: "Indicadora",
   competencia: "2026-12",
   valor_cents: 998,
   moeda: "BRL",
   pago_em: "2026-12-10",
   marcado_por: "aaaaaaaa-0000-4000-8000-000000000001",
+  estornado_em: null,
+  estornado_por: null,
   created_at: "2026-12-10T12:00:00.000Z",
 };
-const pedido = (body: unknown) =>
+const pedido = (body: unknown, method = "POST") =>
   new NextRequest("http://localhost/api/v1/admin/cobranca/indicacoes/repasses", {
-    method: "POST",
+    method,
     body: JSON.stringify(body),
     headers: { "content-type": "application/json" },
   });
@@ -62,7 +65,7 @@ beforeEach(() => {
     platformAdmin: { user_id: h.ator, scope: "full", mfa_required: false },
   });
   h.banco = bancoFalso((c) => {
-    if (c.tabela === "organizations") return { data: { id: INDICADORA } } as Resposta;
+    if (c.tabela === "organizations") return { data: { id: INDICADORA, display_name: "Indicadora" } } as Resposta;
     if (c.tabela === "indicacao_repasses" && operacao(c) === "insert") return { data: LINHA } as Resposta;
     return { data: null } as Resposta;
   });
@@ -78,6 +81,7 @@ describe("POST /api/v1/admin/cobranca/indicacoes/repasses", () => {
     const insercao = h.banco.cadeias.find((c) => c.tabela === "indicacao_repasses" && operacao(c) === "insert");
     expect(argumentos(insercao!, "insert")?.[0]).toEqual({
       organization_id: INDICADORA,
+      indicadora_nome: "Indicadora",
       competencia: "2026-12",
       valor_cents: 998,
       moeda: "BRL",
@@ -170,5 +174,93 @@ describe("POST /api/v1/admin/cobranca/indicacoes/repasses", () => {
     const res = await POST(pedido(CORPO));
     expect(res.status).toBe(500);
     expect(h.audit).not.toHaveBeenCalled();
+  });
+});
+
+describe("PATCH /api/v1/admin/cobranca/indicacoes/repasses — estorno auditado", () => {
+  it("⭐ estorna a linha sem apagar: grava estornado_em/estornado_por e audita cobranca.indicacao_estornada", async () => {
+    const estornada = { ...LINHA, estornado_em: "2026-12-20T10:00:00.000Z", estornado_por: h.ator };
+    h.banco = bancoFalso((c) => {
+      if (c.tabela === "indicacao_repasses" && operacao(c) === "update") return { data: estornada } as Resposta;
+      return { data: null } as Resposta;
+    });
+
+    const res = await PATCH(pedido({ id: REPASSE_ID }, "PATCH"));
+
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.data).toMatchObject({
+      id: REPASSE_ID,
+      estornadoEm: "2026-12-20T10:00:00.000Z",
+      estornadoPor: h.ator,
+      ja_estornado: false,
+    });
+
+    const update = h.banco.cadeias.find((c) => c.tabela === "indicacao_repasses" && operacao(c) === "update");
+    expect(argumentos(update!, "update")?.[0]).toMatchObject({ estornado_por: h.ator });
+    expect(typeof (argumentos(update!, "update")?.[0] as { estornado_em: string }).estornado_em).toBe("string");
+    expect(argumentos(update!, "eq")).toEqual(["id", REPASSE_ID]);
+    expect(argumentos(update!, "is")).toEqual(["estornado_em", null]);
+    expect(h.banco.cadeias.some((c) => operacao(c) === "delete")).toBe(false);
+    expect(h.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "cobranca.indicacao_estornada",
+        actorUserId: h.ator,
+        actingAsPlatformAdmin: true,
+        bypassedRls: true,
+        resourceType: "indicacao_repasse",
+        resourceId: REPASSE_ID,
+        metadata: {
+          indicador_organization_id: INDICADORA,
+          competencia: "2026-12",
+          valor_cents: 998,
+          moeda: "BRL",
+          pago_em: "2026-12-10",
+        },
+      }),
+    );
+  });
+
+  it("⭐ repetir o estorno devolve 200 ja_estornado=true sem auditar de novo", async () => {
+    const jaEstornada = { ...LINHA, estornado_em: "2026-12-19T10:00:00.000Z", estornado_por: "outro-ator" };
+    h.banco = bancoFalso((c) => {
+      if (c.tabela === "indicacao_repasses" && operacao(c) === "update") return { data: null } as Resposta;
+      if (c.tabela === "indicacao_repasses") return { data: jaEstornada } as Resposta;
+      return { data: null } as Resposta;
+    });
+
+    const res = await PATCH(pedido({ id: REPASSE_ID }, "PATCH"));
+
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.data).toMatchObject({ id: REPASSE_ID, ja_estornado: true, estornadoPor: "outro-ator" });
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it("repasse inexistente → 404 e nada auditado", async () => {
+    h.banco = bancoFalso(() => ({ data: null }) as Resposta);
+    const res = await PATCH(pedido({ id: REPASSE_ID }, "PATCH"));
+    expect(res.status).toBe(404);
+    expect((await res.json()).error.code).toBe("not_found");
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["id não é uuid", { id: "nao-e-uuid" }],
+    ["corpo sem id", {}],
+  ])("%s → 400, nada gravado nem auditado", async (_caso, corpo) => {
+    const res = await PATCH(pedido(corpo, "PATCH"));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("validation_failed");
+    expect(h.banco.cadeias).toEqual([]);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it("support_readonly → 403 forbidden_scope e o banco nem é tocado", async () => {
+    h.escrita.mockRejectedValueOnce(new EscritaDePlatformAdminNegada("forbidden_scope", "somente leitura"));
+    const res = await PATCH(pedido({ id: REPASSE_ID }, "PATCH"));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe("forbidden_scope");
+    expect(h.banco.cadeias).toEqual([]);
   });
 });

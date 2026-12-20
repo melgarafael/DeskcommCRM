@@ -2,10 +2,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ post: vi.fn(), refresh: vi.fn(), showApiError: vi.fn() }));
+const h = vi.hoisted(() => ({ post: vi.fn(), patch: vi.fn(), refresh: vi.fn(), showApiError: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: h.refresh }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
-vi.mock("@/lib/api/client", () => ({ apiClient: { post: h.post, patch: vi.fn() } }));
+vi.mock("@/lib/api/client", () => ({ apiClient: { post: h.post, patch: h.patch } }));
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: h.showApiError }));
 
 import { IndicacoesDaCobranca } from "@/app/admin/(protected)/cobranca/_indicacoes";
@@ -39,19 +39,22 @@ const repasseNovembro: RepasseDaIndicacao[] = [
   {
     id: "r-1",
     indicadorOrganizationId: INDICADORA,
+    indicadoraNome: "Indicadora",
     competencia: "2026-11",
     valorCents: 998,
     moeda: "BRL",
     pagoEm: "2026-12-05",
     marcadoPor: ATOR,
+    estornadoEm: null,
+    estornadoPor: null,
     createdAt: "2026-12-05T10:00:00Z",
   },
 ];
 
-function montar(repasses: RepasseDaIndicacao[] | null) {
+function montar(repasses: RepasseDaIndicacao[] | null, lista: IndicacaoDaLista[] = indicacoes) {
   return render(
     <IndicacoesDaCobranca
-      indicacoes={indicacoes}
+      indicacoes={lista}
       repasses={repasses}
       hoje="2026-12-17"
       competenciaAtual="2026-12"
@@ -64,6 +67,7 @@ function montar(repasses: RepasseDaIndicacao[] | null) {
 beforeEach(() => {
   vi.clearAllMocks();
   h.post.mockResolvedValue({ data: { id: "r-novo", ja_existia: false } });
+  h.patch.mockResolvedValue({ data: { id: "r-1", ja_estornado: false } });
 });
 afterEach(cleanup);
 
@@ -125,5 +129,81 @@ describe("aba Indicações — marcar repasse e ver histórico", () => {
     montar(null);
     expect(screen.getByText("Não foi possível carregar os repasses agora.")).toBeInTheDocument();
     expect(screen.getByText("Empresa Indicada")).toBeInTheDocument();
+  });
+
+  it("⭐ mês pago em real não bloqueia o mesmo mês em dólar: a moeda faz parte da chave", async () => {
+    const u = userEvent.setup();
+    const repasseDezembroBRL: RepasseDaIndicacao = {
+      ...repasseNovembro[0]!,
+      id: "r-2",
+      competencia: "2026-12",
+      pagoEm: "2026-12-17",
+    };
+    montar([...repasseNovembro, repasseDezembroBRL]);
+
+    expect(screen.getByRole("button", { name: "Mês já pago" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Moeda"), { target: { value: "USD" } });
+    const botao = await screen.findByRole("button", { name: "Marcar como pago" });
+    expect(botao).toBeEnabled();
+
+    await u.type(screen.getByLabelText("Valor pago"), "10,00");
+    await u.click(botao);
+    await waitFor(() =>
+      expect(h.post).toHaveBeenCalledWith("/api/v1/admin/cobranca/indicacoes/repasses", {
+        indicador_organization_id: INDICADORA,
+        competencia: "2026-12",
+        valor_cents: 1000,
+        moeda: "USD",
+        pago_em: "2026-12-17",
+      }),
+    );
+  });
+
+  it("⭐ estornar chama a rota com o id da linha e mantém o histórico", async () => {
+    const u = userEvent.setup();
+    montar(repasseNovembro);
+
+    const botao = screen.getByRole("button", { name: "Estornar" });
+    await u.click(botao);
+
+    await waitFor(() =>
+      expect(h.patch).toHaveBeenCalledWith("/api/v1/admin/cobranca/indicacoes/repasses", { id: "r-1" }),
+    );
+    expect(h.refresh).toHaveBeenCalled();
+    expect(screen.getByText("2026-11")).toBeInTheDocument();
+  });
+
+  it("lançamento estornado aparece marcado e não oferece novo estorno", () => {
+    montar([
+      {
+        ...repasseNovembro[0]!,
+        estornadoEm: "2026-12-18T10:00:00Z",
+        estornadoPor: ATOR,
+      },
+    ]);
+
+    expect(screen.getByText("Estornado")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Estornar" })).not.toBeInTheDocument();
+    expect(screen.getByText("2026-11")).toBeInTheDocument();
+  });
+
+  it("⭐ repasse de indicadora excluída continua visível pelo nome guardado, sem formulário", () => {
+    montar(
+      [
+        {
+          ...repasseNovembro[0]!,
+          id: "r-excluida",
+          indicadorOrganizationId: null,
+          indicadoraNome: "Empresa Excluída",
+          competencia: "2026-12",
+        },
+      ],
+      [],
+    );
+
+    expect(screen.getByText("Empresa Excluída")).toBeInTheDocument();
+    expect(screen.getByText("Indicadora excluída — o histórico continua visível.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Marcar como pago" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Estornar" })).toBeInTheDocument();
   });
 });

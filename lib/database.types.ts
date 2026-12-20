@@ -6119,10 +6119,13 @@ export type Database = {
         Row: {
           competencia: string;
           created_at: string;
+          estornado_em: string | null;
+          estornado_por: string | null;
           id: string;
-          organization_id: string;
-          marcado_por: string;
+          indicadora_nome: string;
+          marcado_por: string | null;
           moeda: string;
+          organization_id: string | null;
           pago_em: string;
           valor_cents: number;
         };
@@ -6130,20 +6133,26 @@ export type Database = {
         Insert: {
           competencia: string;
           created_at?: string;
+          estornado_em?: string | null;
+          estornado_por?: string | null;
           id?: string;
-          organization_id: string;
-          marcado_por: string;
+          indicadora_nome: string;
+          marcado_por?: string | null;
           moeda?: string;
+          organization_id?: string | null;
           pago_em: string;
           valor_cents: number;
         };
         Update: {
           competencia?: string;
           created_at?: string;
+          estornado_em?: string | null;
+          estornado_por?: string | null;
           id?: string;
-          organization_id?: string;
-          marcado_por?: string;
+          indicadora_nome?: string;
+          marcado_por?: string | null;
           moeda?: string;
+          organization_id?: string | null;
           pago_em?: string;
           valor_cents?: number;
         };
