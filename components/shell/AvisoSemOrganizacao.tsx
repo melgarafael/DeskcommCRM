@@ -20,11 +20,14 @@ import type { Idioma } from "@/lib/i18n/idiomas";
  * `organizations` selecionada) cai neste mesmo aviso. Para ele o link não é
  * saída: `/get-started` cria OUTRA organização em vez de escolher a que já
  * existe, e a frase que manda "configure sua organização ou aceite um convite"
- * não corresponde ao que ele pode fazer. O seletor "Selecionar org" do topo
- * (`TenantSwitcher`) é a porta certa — ele é renderizado para platform admin
- * mesmo com uma única organização. Quem recebe `podeEscolherOrg` lê o caminho
- * do seletor; o restante da frase antiga e o link continuam para o usuário
- * comum, que de fato precisa da recuperação do primeiro acesso.
+ * `is_platform_admin` não corresponde ao que ele pode fazer. O seletor do topo
+ * NÃO é a porta para esse caso: `TenantSwitcher` lista só `user.organizations`
+ * (os vínculos da pessoa, `lib/auth/server.ts`), e o platform admin sem
+ * membership abre o menu vazio, com "Gerenciar organizações" → `/admin/tenants`
+ * como único item. Quem recebe `podeEscolherOrg` lê que não pertence a nenhuma
+ * organização e recebe o link direto para `/admin/tenants`; o restante da frase
+ * antiga e o link continuam para o usuário comum, que de fato precisa da
+ * recuperação do primeiro acesso.
  */
 export function AvisoSemOrganizacao({
   idioma,
@@ -39,12 +42,17 @@ export function AvisoSemOrganizacao({
   return (
     <div className={className}>
       {podeEscolherOrg ? (
-        <p>
-          {traduzir(
-            "Você não tem nenhuma organização ativa. Escolha a organização no seletor do topo.",
-            idioma,
-          )}
-        </p>
+        <>
+          <p>
+            {traduzir(
+              "Você não pertence a nenhuma organização. Abra “Gerenciar organizações” para escolher ou criar uma.",
+              idioma,
+            )}
+          </p>
+          <Link className="text-primary underline underline-offset-4" href="/admin/tenants">
+            {traduzir("Gerenciar organizações", idioma)}
+          </Link>
+        </>
       ) : (
         <>
           <p>
