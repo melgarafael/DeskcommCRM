@@ -42,7 +42,7 @@ function migration(): string {
 }
 
 const ORG = (n: number) => `97740000-0000-4000-8000-00000000000${n}`;
-const [A, B, C, D, E, F, G] = [1, 2, 3, 4, 5, 6, 7].map(ORG);
+const A = ORG(1), B = ORG(2), C = ORG(3), D = ORG(4), E = ORG(5), F = ORG(6), G = ORG(7);
 
 /** Pedido de LGPD de escopo tenant, terminado: recebido há 2 dias, concluído há 1. */
 const pedido = (org: string, tipo: string, status = "completed") => `
@@ -91,8 +91,8 @@ function aplicar(bloco: string, vezes: number): Record<string, string> {
   const casos: Record<string, string> = {};
   for (const linha of saida.split("\n")) {
     if (!linha.startsWith("CASO=")) continue;
-    const [, n, valor] = linha.split("=");
-    casos[n!] = valor!;
+    const [, n = "", valor = ""] = linha.split("=");
+    casos[n] = valor;
   }
   if (Object.keys(casos).length !== 7) throw new Error(`esperava 7 casos na saída do psql:\n${saida}`);
   return casos;
