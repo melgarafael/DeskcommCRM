@@ -107,7 +107,7 @@ export function ApproveButton({ requestId, requestType, status, titular, motivo 
             className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
           >
             {t(
-              "Aprovar apaga os pedidos da Nuvemshop e desconecta a loja NESTA empresa. Se a loja foi reinstalada aqui recentemente, o aviso provavelmente é da instalação anterior: não aprove.",
+              "Aprovar anonimiza os pedidos da Nuvemshop e desconecta a loja NESTA empresa. Se a loja foi reinstalada aqui recentemente, o aviso provavelmente é da instalação anterior: não aprove.",
             )}
           </p>
         )}

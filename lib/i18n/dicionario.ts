@@ -12934,8 +12934,8 @@ export const DICIONARIO: Traducoes = {
   "A loja foi conectada ou mudou de empresa perto da chegada deste aviso. Ele pode ser da instalação anterior, e nada foi apagado.": {
     es: "La tienda se conectó o cambió de empresa cerca de la llegada de este aviso. Puede ser de la instalación anterior, y no se eliminó nada.",
   },
-  "Aprovar apaga os pedidos da Nuvemshop e desconecta a loja NESTA empresa. Se a loja foi reinstalada aqui recentemente, o aviso provavelmente é da instalação anterior: não aprove.": {
-    es: "Aprobar elimina los pedidos de Nuvemshop y desconecta la tienda en ESTA empresa. Si la tienda se reinstaló aquí recientemente, el aviso probablemente es de la instalación anterior: no apruebes.",
+  "Aprovar anonimiza os pedidos da Nuvemshop e desconecta a loja NESTA empresa. Se a loja foi reinstalada aqui recentemente, o aviso provavelmente é da instalação anterior: não aprove.": {
+    es: "Aprobar anonimiza los pedidos de Nuvemshop y desconecta la tienda en ESTA empresa. Si la tienda se reinstaló aquí recientemente, el aviso probablemente es de la instalación anterior: no apruebes.",
   },
   "Aprovar exclusão dos dados da loja": { es: "Aprobar eliminación de los datos de la tienda" },
   "Ao confirmar, os pedidos que vieram da Nuvemshop são anonimizados e a integração é desconectada, com o token de acesso apagado (irreversível). Os contatos, os pedidos de outras lojas e a organização continuam como estão.": {

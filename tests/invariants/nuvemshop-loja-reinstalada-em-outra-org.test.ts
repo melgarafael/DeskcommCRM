@@ -251,7 +251,10 @@ async function reinstalar(statusAntigo = "healthy"): Promise<{ antiga: string; n
 /**
  * Uma linha `nuvemshop.store_released_to_other_org` de 2 dias atrás, direto na
  * tabela (a auditoria é dublê neste arquivo). `servico` é o `bypassed_rls` que
- * o callback grava; um usuário logado escreveria `false`.
+ * o callback grava. O filtro da trava reduz o ruído (linha sem a marca ou sem
+ * organização não conta), mas não prova a origem: um membro logado consegue
+ * gravar `bypassed_rls = true` na própria organização, e uma linha forjada
+ * assim só segura o pedido em revisão.
  */
 async function auditarLiberacao(
   loja: string,
@@ -439,7 +442,7 @@ describe("Nuvemshop: a trava do store/redact perto de uma troca de organização
   });
 
   it.each([
-    ["escrita por um usuário logado (sem bypassed_rls)", { servico: false, comOrganizacao: true }],
+    ["sem bypassed_rls", { servico: false, comOrganizacao: true }],
     ["sem organização", { servico: true, comOrganizacao: false }],
   ] as const)("uma linha de liberação %s não aciona a trava", async (_rotulo, forma) => {
     const [org, loja] = [await novaOrg(), novaLoja()];

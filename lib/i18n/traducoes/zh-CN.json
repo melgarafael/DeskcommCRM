@@ -3875,7 +3875,7 @@
   "Ao confirmar, todos os dados pessoais do titular serão anonimizados (irreversível). O histórico de timestamps é preservado.": "确认后，数据主体的所有个人数据将被匿名化（不可逆）。时间戳历史记录会保留。",
   "Aprovar exclusão (loja)": "批准删除（店铺）",
   "A loja foi conectada ou mudou de empresa perto da chegada deste aviso. Ele pode ser da instalação anterior, e nada foi apagado.": "此通知到达前不久，店铺刚刚连接或更换了公司。它可能来自之前的安装，没有删除任何内容。",
-  "Aprovar apaga os pedidos da Nuvemshop e desconecta a loja NESTA empresa. Se a loja foi reinstalada aqui recentemente, o aviso provavelmente é da instalação anterior: não aprove.": "批准将删除 Nuvemshop 订单，并断开店铺在本公司的连接。如果店铺最近在这里重新安装，此通知很可能来自之前的安装：请勿批准。",
+  "Aprovar anonimiza os pedidos da Nuvemshop e desconecta a loja NESTA empresa. Se a loja foi reinstalada aqui recentemente, o aviso provavelmente é da instalação anterior: não aprove.": "批准将匿名化 Nuvemshop 订单，并断开店铺在本公司的连接。如果店铺最近在这里重新安装，此通知很可能来自之前的安装：请勿批准。",
   "Aprovar exclusão dos dados da loja": "批准删除店铺数据",
   "Ao confirmar, os pedidos que vieram da Nuvemshop são anonimizados e a integração é desconectada, com o token de acesso apagado (irreversível). Os contatos, os pedidos de outras lojas e a organização continuam como estão.": "确认后，来自 Nuvemshop 的订单将被匿名化，集成将断开并删除访问令牌（不可逆）。联系人、其他店铺的订单以及该组织保持不变。",
   "Aprovação registrada — request mudou para processing": "批准已记录 — 请求已变为 processing",

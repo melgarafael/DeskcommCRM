@@ -128,9 +128,11 @@ export async function liberarLojaDeOutrasEmpresas(
  * `recebidoEm` ATÉ AGORA, sem teto: uma reconexão feita depois da chegada,
  * inclusive entre a chegada e o processamento, também trava.
  *  - uma liberação da loja auditada (`nuvemshop.store_released_to_other_org`),
- *    em qualquer organização, gravada pelo cliente de serviço com organização
- *    (`bypassed_rls` e `organization_id`): é como o callback a grava, e uma
- *    linha escrita por outro caminho não aciona a trava;
+ *    em qualquer organização, com `bypassed_rls` e `organization_id`, que é como
+ *    o callback a grava. O filtro reduz o ruído, mas NÃO prova a origem: hoje
+ *    um membro logado consegue gravar `bypassed_rls = true` na própria
+ *    organização. Uma linha forjada só segura o pedido em revisão, sem apagar
+ *    nem vazar nada;
  *  - ou a conexão da integração de `orgId` com essa loja (`last_sync_at`, que
  *    só o OAuth grava).
  * Com qualquer uma, o aviso pode ser reentrega da instalação anterior e o

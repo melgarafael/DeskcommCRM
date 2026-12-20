@@ -48,7 +48,7 @@ describe("ApproveButton: onde o operador aprova ou reprocessa", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Aprovar exclusão (loja)" }));
     const alerta = within(await screen.findByRole("alertdialog")).getByRole("alert");
-    expect(alerta.textContent).toContain("desconecta a loja NESTA empresa");
+    expect(alerta.textContent).toContain("anonimiza os pedidos da Nuvemshop e desconecta a loja NESTA empresa");
     expect(alerta.textContent).toContain("provavelmente é da instalação anterior");
   });
 
