@@ -148,6 +148,17 @@ const LEITURAS_LEGITIMAS: ReadonlyArray<{
   motivo: string;
 }> = [
   {
+    arquivo: "lib/channels/email/connect.ts",
+    funcao: "enderecoAtivoEmOutraSessao",
+    filtros: ["provider", "email_address", "archived_at"],
+    motivo:
+      "Pergunta feita ANTES de gravar: 'esta caixa já está ativa em OUTRA sessão ou " +
+      "empresa?'. O índice único da caixa ativa só recusa no INSERT e não diz onde " +
+      "desconectar; a resposta aqui é sim/não e nada da outra conexão sai. Filtrar " +
+      "por organization_id deixaria a consulta responder 'livre' para a caixa que já " +
+      "atende em outra empresa e a conexão nova passaria a disputar o mesmo endereço.",
+  },
+  {
     arquivo: "lib/channels/bot/connect.ts",
     funcao: "roboLigadoEmOutraConexao",
     filtros: ["provider", "telegram_bot_id", "archived_at"],

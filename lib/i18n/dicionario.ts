@@ -26291,6 +26291,46 @@ export const DICIONARIO: Traducoes = {
   "Ainda não dá para dizer se algo está travando: {motivos}. Volte aqui depois que seu agente tiver atendido.": { es: "Aún no se puede decir si algo está atascado: {motivos}. Vuelve aquí después de que tu agente haya atendido." },
   "Nada travando neste período: {partes}.": { es: "Nada atascado en este período: {partes}." },
   "Uma ressalva: {motivos} — sobre isso não dá para dizer nem que está bem nem que está mal.": { es: "Una salvedad: {motivos} — sobre eso no se puede decir ni que está bien ni que está mal." },
+  "A caixa de e-mail foi conectada.": { es: "La casilla de correo fue conectada." },
+  "Caixa de e-mail desconectada.": { es: "Casilla de correo desconectada." },
+  "A conta Resend da organização não está configurada. Peça a quem administra a empresa para conectar a conta antes de conectar a caixa.": {
+    es: "La cuenta Resend de la organización no está configurada. Pide a quien administra la empresa que conecte la cuenta antes de conectar la casilla.",
+  },
+  "Conectar a caixa de e-mail": { es: "Conectar la casilla de correo" },
+  "Endereço da caixa": { es: "Dirección de la casilla" },
+  "Informe o endereço da caixa de e-mail e o segredo do webhook que o painel do provedor mostra.": {
+    es: "Informa la dirección de la casilla de correo y el secreto del webhook que muestra el panel del proveedor.",
+  },
+  "O segredo de assinatura do webhook (começa com whsec_).": {
+    es: "El secreto de firma del webhook (empieza con whsec_).",
+  },
+  "Informe um endereço de caixa válido (ex.: atendimento@suaempresa.com).": {
+    es: "Informa una dirección de casilla válida (ej.: atencion@tuempresa.com).",
+  },
+  "Cole o segredo do webhook que começa com whsec_.": { es: "Pega el secreto del webhook que empieza con whsec_." },
+  "A conta Resend da organização não está configurada. Peça a quem administra a empresa para conectar a conta antes.": {
+    es: "La cuenta Resend de la organización no está configurada. Pide a quien administra la empresa que conecte la cuenta antes.",
+  },
+  "Não foi possível ler a conta de e-mail agora. Tente de novo.": {
+    es: "No fue posible leer la cuenta de correo ahora. Inténtalo de nuevo.",
+  },
+  "Esta caixa já está conectada em outra sessão ou empresa. Desconecte-a lá antes de conectar de novo.": {
+    es: "Esta casilla ya está conectada en otra sesión o empresa. Desconéctala allí antes de conectar de nuevo.",
+  },
+  "Não foi possível cifrar o segredo do webhook; nada foi gravado.": {
+    es: "No fue posible cifrar el secreto del webhook; no se guardó nada.",
+  },
+  "Não foi possível conferir a caixa agora. Tente de novo.": {
+    es: "No fue posible comprobar la casilla ahora. Inténtalo de nuevo.",
+  },
+  "Nenhuma caixa de e-mail está conectada.": { es: "Ninguna casilla de correo está conectada." },
+  "Não foi possível gravar a conexão da caixa. Tente de novo.": {
+    es: "No fue posible guardar la conexión de la casilla. Inténtalo de nuevo.",
+  },
+  "Não foi possível conectar a caixa de e-mail.": { es: "No fue posible conectar la casilla de correo." },
+  "Informe o endereço da caixa e o segredo do webhook.": {
+    es: "Informa la dirección de la casilla y el secreto del webhook.",
+  },
 };
 
 /**

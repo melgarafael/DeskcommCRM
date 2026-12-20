@@ -6,6 +6,7 @@ import { ROLE_RANK } from "@/lib/auth/types";
 import { supportWriteError } from "@/lib/impersonate/support";
 import { ConexoesShell } from "@/components/connections/ConexoesShell";
 import { ROTULO_DO_CANAL as ROTULO_DO_ROBO } from "@/lib/channels/bot/connect";
+import { ROTULO_DO_CANAL as ROTULO_DO_EMAIL } from "@/lib/channels/email/connect";
 import { canalGraphParceiroLigado, GRAPH_PARTNER_LABEL } from "@/lib/channels/graph-parceiro/credentials";
 import { lerConfiguracaoDoAceiteDoRiscoNoQr } from "@/lib/instalacao/aceite-do-risco-no-qr-servidor";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -64,6 +65,7 @@ export default async function ConnectionsPage() {
         bot={roboLigado ? { label: ROTULO_DO_ROBO } : null}
         sms={smsLigado}
         chat={chatLigado ? { label: traduzir("Chat no site", idioma) } : null}
+        email={{ label: traduzir(ROTULO_DO_EMAIL, idioma) }}
         aceiteDoRiscoNoQr={aceiteDoRiscoNoQr}
       />
     </div>
