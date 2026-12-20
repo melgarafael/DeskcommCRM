@@ -3,10 +3,11 @@
  *
  * ## O que está sendo vigiado, e por que este arquivo existe
  *
- * `.github/workflows/acolhida.yml` roda em `pull_request_target`. Esse gatilho é a
- * única maneira de comentar num PR de fork — o `GITHUB_TOKEN` de `pull_request` em
- * fork é read-only — e ele vem com o preço: o job roda no contexto da BASE, com os
- * SEGREDOS do repositório e com permissão de escrita, disparado por quem é de fora.
+ * `.github/workflows/acolhida.yml` comenta em PR de fork — o `GITHUB_TOKEN` de
+ * `pull_request` em fork é read-only, então o job roda no contexto da BASE, com
+ * permissão de escrita, lendo dados escritos por quem é de fora. Até 2026-12-02 o
+ * gatilho era `pull_request_target`; o GitHub passou a bloqueá-lo por padrão em
+ * repositório público (todo run em `startup_failure`), e ele virou um cron.
  *
  * Todo o desenho daquele arquivo é uma única aposta: o job não encosta em NADA que
  * venha do PR. As quatro propriedades abaixo são essa aposta escrita como gate.
@@ -25,8 +26,8 @@
  *      existir: `${{ github.event.pull_request.title }}` num `run:` é execução de
  *      comando, não leitura de string. A asserção é sobre a linha CRUA, comentário
  *      de shell incluído — o Actions interpola lá também.
- *   4. O gatilho é só `opened`. `synchronize`/`reopened` fariam a acolhida chegar a
- *      cada push, e ampliariam a janela em que um workflow privilegiado dispara.
+ *   4. O gatilho é só o RELÓGIO (e o disparo manual). Nenhum evento que quem é de
+ *      fora consegue provocar — `pull_request_target` incluído — põe este job de pé.
  *
  * ## O instrumento, e por que ele começa por um controle positivo
  *
@@ -132,7 +133,7 @@ describe("acolhida: um workflow privilegiado que não toca no código do fork", 
     // ela vive em `env:`, que é o lugar seguro. Se nem essa fosse vista, a
     // asserção "nenhuma em `run:`" não estaria medindo nada.
     const emEnv = mapeamento("env", 8).filter((l) => l.includes("${{"));
-    expect(emEnv.length, "interpolações lidas no bloco `env:` do passo").toBeGreaterThanOrEqual(4);
+    expect(emEnv.length, "interpolações lidas no bloco `env:` do passo").toBeGreaterThanOrEqual(2);
   });
 
   it("não baixa uma linha de código: nenhum `uses:`, nenhum `ref:`", () => {
@@ -143,7 +144,7 @@ describe("acolhida: um workflow privilegiado que não toca no código do fork", 
     expect(
       usos,
       [
-        "Este job roda em `pull_request_target`: contexto da base, com segredos e escrita.",
+        "Este job roda no contexto da base, com escrita, e lê dados de PR de fora.",
         "Ele não pode baixar NADA — nem `actions/checkout` (que traria a árvore do fork),",
         "nem action de terceiro (que roda com o mesmo token). Zero `uses:` é a aposta inteira.",
       ].join("\n"),
@@ -201,17 +202,24 @@ describe("acolhida: um workflow privilegiado que não toca no código do fork", 
     ).toEqual([]);
   });
 
-  it("dispara só em `opened`, e só em `pull_request_target`", () => {
-    expect(mapeamento("on", 0)).toEqual(["pull_request_target:", "types: [opened]"]);
+  it("dispara só pelo relógio ou à mão — nunca por evento que quem é de fora provoca", () => {
+    // `pull_request_target` está bloqueado por padrão em repositório público desde
+    // 2026-12-02 (todo run em `startup_failure`, 0 jobs). Voltar a ele cala a
+    // acolhida de novo; `pull_request` comenta com token read-only e falha calado.
+    expect(mapeamento("on", 0)).toEqual([
+      "schedule:",
+      '- cron: "*/15 * * * *"',
+      "workflow_dispatch:",
+    ]);
   });
 
   it("só acolhe PR de fork, e não fala pelos forks deste repositório", () => {
-    const condicao = EFETIVAS.filter((l) => /^ {4}if:/.test(l)).join("");
-    expect(condicao).toContain(
-      "github.event.pull_request.head.repo.full_name != github.repository",
-    );
+    // O filtro de fork mora no `select` da listagem — com cron não há
+    // `github.event.pull_request` para comparar no `if:`.
+    expect(textoDosRuns).toContain('select((.head.repo.full_name // \\"\\") != \\"${REPO}\\")');
     // Este arquivo vai para a `main` de um produto self-host: sem a guarda de dono,
     // o fork de cada pessoa herda um bot que fala pela gente no repositório dela.
+    const condicao = EFETIVAS.filter((l) => /^ {4}if:/.test(l)).join("");
     expect(condicao).toContain("github.repository_owner == 'melgarafael'");
   });
 
