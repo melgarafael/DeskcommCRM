@@ -51,7 +51,8 @@ test.describe("a Agenda como o dono do produto a usa", () => {
     await expect(page).toHaveURL(/\/app\/agenda/, { timeout: ESPERA });
     // Escopado no `<main>` porque o CLIQUE escapa da espera da revelação, que só
     // embrulha goto/reload/goBack/goForward (`helpers/test.ts`). Medido no run
-    // 50608182233 da `main`: o `goto("/app")` volta, a página se redireciona
+    // 50608182233 da `main` (antes de 2026-12-20, quando /app ainda respondia
+    // 200): o `goto("/app")` volta, a página se redireciona
     // para `/app/inbox` por carga de documento, o clique cai nela antes da
     // hidratação e vira navegação NATIVA para `/app/agenda` — com streaming e a
     // cópia do servidor ainda em `<div hidden id="S:1">`, fora do `<main>`.
