@@ -698,7 +698,7 @@ export const TEMPLATES: readonly Template[] = [
     fonteTitulo: "inter",
     forma: {
       raios: ["10px", "14px", "18px", "24px"],
-      menuRecuoY: "6px", menuRecuoX: "8px", menuRaio: "26px", menuRaioItem: "14px", menuDesfoque: "24px",
+      menuRecuoY: "6px", menuRecuoX: "8px", menuRaio: "22px", menuRaioItem: "999px", menuDesfoque: "24px",
       indicadorLargura: "0px", conteudoRespiro: "8px", conteudoRaio: "28px",
       tituloPeso: "700", tituloEspaco: "-0.03em",
     },
