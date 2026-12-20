@@ -1104,8 +1104,18 @@ export async function sendMessageHandler(
     origemDoEmissor === "ai" && idDoAgente !== null
       ? await nomeDoAgenteDeIA(supabase, ctx.organization_id, idDoAgente)
       : null;
+  // #6541: o atendente pode pedir, por mensagem, para sair SEM assinatura
+  // (chave Pix, cupom, código de rastreio que o cliente precisa copiar
+  // inteiro). O campo só vale para origem humana: mensagem da IA é assinada
+  // pela regra da organização e ignora `sem_assinatura` de propósito.
+  const semAssinaturaDoAtendente =
+    input.sem_assinatura === true && origemDoEmissor === "user";
   let assinatura: string | null = null;
-  if (!ehInstitucional && (origemDoEmissor === "user" || origemDoEmissor === "ai")) {
+  if (
+    !ehInstitucional &&
+    !semAssinaturaDoAtendente &&
+    (origemDoEmissor === "user" || origemDoEmissor === "ai")
+  ) {
     const { data: orgAssinatura } = await supabase
       .from("organizations")
       .select("settings")

@@ -157,6 +157,49 @@ describe("a assinatura sai pela cadeia de envio, sem poluir messages.body", () =
     expect(capturas.inserts.messages!.at(-1)?.["body"]).toBe("oi");
   });
 
+  // #6541: a opção por mensagem vence a configuração ligada — o texto sai
+  // exatamente como foi escrito (chave Pix, cupom, código de rastreio).
+  it("humano com config ligada e sem_assinatura: true sai sem prefixo", async () => {
+    mockedNomes.mockResolvedValue(new Map([[USER, "carlos gaban"]]));
+    vi.stubEnv("ZERNIO_ACCOUNT_ID", CONTA);
+    vi.stubEnv("ZERNIO_API_KEY", "sk_env");
+    const fetchMock = respostaOk();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const cupom = "CUPOM-ABC-123";
+    const { supabase, capturas } = dubleDe(
+      conversaCompleta({ providerConversationId: THREAD }),
+      { assinatura_mensagens: { humanos: true, ia: false, nome_ia: "Assistente Virtual" } },
+    );
+    await sendMessageHandler(supabase, ctx, texto({ body: cupom, sem_assinatura: true }));
+
+    expect(mensagemEnviadoNaRede(fetchMock)).toEqual(
+      expect.objectContaining({ message: cupom }),
+    );
+    expect(capturas.inserts.messages!.at(-1)?.["body"]).toBe(cupom);
+    // O campo é só do pedido: não vira coluna nem metadata na linha gravada.
+    expect(capturas.inserts.messages!.at(-1)?.["metadata"]).not.toHaveProperty("sem_assinatura");
+  });
+
+  // Sem o campo (o caminho de quem não usa a opção), a assinatura continua.
+  it("humano com config ligada sem o campo continua assinado", async () => {
+    mockedNomes.mockResolvedValue(new Map([[USER, "carlos gaban"]]));
+    vi.stubEnv("ZERNIO_ACCOUNT_ID", CONTA);
+    vi.stubEnv("ZERNIO_API_KEY", "sk_env");
+    const fetchMock = respostaOk();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { supabase } = dubleDe(
+      conversaCompleta({ providerConversationId: THREAD }),
+      { assinatura_mensagens: { humanos: true, ia: false, nome_ia: "Assistente Virtual" } },
+    );
+    await sendMessageHandler(supabase, ctx, texto({ body: "CUPOM-ABC-123" }));
+
+    expect(mensagemEnviadoNaRede(fetchMock)).toEqual(
+      expect.objectContaining({ message: "*Carlos Gaban*\nCUPOM-ABC-123" }),
+    );
+  });
+
   // #6441: o cliente copia a mensagem inteira para o aplicativo do banco. Com o
   // nome na primeira linha o código não cola. O exemplo é o do manual do Banco
   // Central; a regra mora em `aplicarAssinatura`, e aqui se prova o caminho.
@@ -218,6 +261,36 @@ describe("a assinatura sai pela cadeia de envio, sem poluir messages.body", () =
 
   // WAHA, não zernio: o zernio passa pela janela de 24 h, que recusa texto livre
   // da IA sem inbound recente — e o que se mede aqui é só a assinatura.
+  it("#6541 · sem_assinatura no envio da IA é ignorado: a IA continua assinada", async () => {
+    vi.stubEnv("WAHA_API_BASE_URL", "http://waha.teste");
+    vi.stubEnv("WAHA_API_KEY", "chave-de-teste");
+    const fetchMock = vi.fn(async (url: string | URL) => ({
+      ok: true,
+      status: 200,
+      json: async () => String(url).includes("/api/contacts/check-exists")
+        ? { numberExists: true, chatId: "595991733685@c.us" }
+        : { id: "true_595991733685@c.us_3EB0AAAA" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const iaCtx: HandlerCtx = {
+      organization_id: ORG,
+      actor: { type: "ai_agent", id: AGENTE, role: "manager" },
+      requestId: "req-3b",
+    };
+    const { supabase, capturas } = dubleDe(conversaCompleta({ provider: "waha" }), {
+      assinatura_mensagens: { humanos: true, ia: true, nome_ia: "Assistente Virtual" },
+    });
+    await sendMessageHandler(supabase, iaCtx, texto({ sem_assinatura: true }));
+
+    const sendText = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/api/sendText"));
+    const corpo = JSON.parse(
+      (sendText?.[1] as { body?: string } | undefined)?.body ?? "{}",
+    ) as { text?: string };
+    expect(corpo.text).toBe(["*Assistente Virtual*", "oi"].join("\n"));
+    expect(capturas.inserts.messages!.at(-1)?.["body"]).toBe("oi");
+  });
+
   it.each([
     ["DESLIGADO (padrão): a IA assina com o Nome da IA, mesmo com o nome do agente lido", false, "*Assistente Virtual*\noi"],
     ["LIGADO: a IA assina com o nome do agente que enviou", true, "*Bia da Locação*\noi"],
