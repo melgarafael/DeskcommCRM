@@ -1,6 +1,6 @@
 import { InterfaceRefresh } from "@/hooks/auth/InterfaceRefresh";
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import {
   exigirProvaDeMfa,
   isMfaEnrolled,
@@ -13,6 +13,7 @@ import { clientePelaAgendaLigado, clientePelaVendaLigado } from "@/lib/schemas/s
 import { AuthProvider } from "@/hooks/auth/AuthProvider";
 import { ProvedorDeCoresDasEtiquetas } from "@/components/tags/CoresDasEtiquetas";
 import { AssistenteFlutuante } from "@/components/assistente-gerencial/AssistenteFlutuante";
+import { homeDaInterface } from "@/lib/navigation/interface";
 import { AppShell } from "./_components/AppShell";
 import { EstiloDaMarcaDaOrganizacao } from "./_components/EstiloDaMarcaDaOrganizacao";
 import { EstiloDoTemaDaExtensao } from "./_components/EstiloDoTemaDaExtensao";
@@ -366,6 +367,33 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // de quem a política obriga a cadastrar; isto, de quem JÁ tem fator e ainda
   // não o provou nesta sessão — com ou sem política.
   await exigirProvaDeMfa();
+
+  // A entrada `/app` redireciona AQUI, e não só em `page.tsx`: a página vive
+  // dentro do Suspense de `loading.tsx`, e um `redirect()` ali sai DEPOIS de o
+  // Next ter respondido 200 com a casca — vira redireção no navegador, segundo
+  // documento, e as chamadas do primeiro são abortadas. O layout fica fora
+  // dessa fronteira, então aqui ainda dá 307. Depois de todas as guardas acima,
+  // para nenhuma delas (onboarding, suspensão, MFA) ser pulada.
+  //
+  // SÓ na carga de documento, que o navegador marca com `Sec-Fetch-Dest:
+  // document` (Fetch Metadata). Num pedido RSC — navegação do cliente, prefetch,
+  // e o `redirect("/app")` de uma Server Action, que o Next busca por dentro — o
+  // redirect no layout entrou em laço: medido depois do login, 1.346 pedidos a
+  // `/app/inbox` abortados com `ERR_INSUFFICIENT_RESOURCES` (provável: o roteador
+  // reusa nas rotas irmãs o layout que guardou com o redirect). Filtrar pelo
+  // cabeçalho `rsc` NÃO bastou — a resposta da Server Action seguiu trazendo o
+  // redirect do layout e o laço continuou. Fora da carga de documento, quem
+  // redireciona segue sendo `page.tsx`, como antes.
+  const pedido = await headers();
+  if (pedido.get("x-pathname") === "/app" && pedido.get("sec-fetch-dest") === "document") {
+    redirect(
+      homeDaInterface(
+        activeOrg?.interface_settings,
+        user.is_platform_admin && !user.support,
+        activeOrg?.role ?? null,
+      ),
+    );
+  }
 
   // Read sidebar collapsed state SSR to avoid flash.
   const store = await cookies();
