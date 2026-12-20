@@ -65,7 +65,7 @@ export default async function AvisoDeCasoPage() {
         </h1>
         <p className="text-sm text-muted-foreground">
           {traduzir(
-            "Escolha um número da equipe para receber uma mensagem toda vez que o assistente travar e precisar de uma pessoa.",
+            "Escolha a conexão que envia os avisos e o número da equipe que os recebe.",
             idioma,
           )}
         </p>

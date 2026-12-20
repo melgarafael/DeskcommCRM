@@ -45,6 +45,8 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // O visto azul por id de mensagem (#5015): o NOWEB sem store só marca assim.
     marcaLidasPorMensagem: true,
     confirmaAckPorMensagem: true,
+    figurinha: true,
+    notaDeVideo: true,
   },
   // Hetero-restrição: não me banem, mas a Meta me proíbe e me cobra.
   meta_cloud: {
@@ -74,6 +76,8 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     reportaConversao: false,
     marcaLidasPorMensagem: false,
     confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
   },
   // Mesma hetero-restrição do canal oficial, por baixo: é um BSP: a WABA é da
   // Meta, os templates são aprovados pela Meta e a janela de 24h é da Meta. O
@@ -140,6 +144,8 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     reportaConversao: false,
     marcaLidasPorMensagem: false,
     confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
   },
   zernio: {
     freeformOutsideWindow: false,
@@ -170,6 +176,8 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     reportaConversao: true,
     marcaLidasPorMensagem: false,
     confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
   },
   // Parceiro homologado pela Meta que espelha a Cloud API (recorte do #1130):
   // a WABA, a janela de 24h e o custo são da Meta. O parceiro muda o TRANSPORTE
@@ -205,6 +213,8 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     reportaConversao: false,
     marcaLidasPorMensagem: false,
     confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
   },
   /**
    * Bot do Telegram (Bot API, o robô do @BotFather — issue #3440).
@@ -262,6 +272,8 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     reportaConversao: false,
     marcaLidasPorMensagem: false,
     confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
   },
   /**
    * Chat no site (Spec 36, F1): o widget no próprio site da empresa.
@@ -290,6 +302,57 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     reportaConversao: false,
     marcaLidasPorMensagem: false,
     confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
+  },
+  // SMS (#4415). Não há janela de 24h nem modelo aprovado: texto livre a
+  // qualquer hora, e o que a regra dos EUA exige (registro do remetente, A2P
+  // 10DLC) é feito no fornecedor ANTES de conectar — o número chega pronto.
+  //
+  // `banRisk: false`: o risco aqui não é ban por padrão de uso de um aparelho,
+  // é filtro de operadora por conteúdo e volume, que o fornecedor enfileira e
+  // reporta como recusa (`remetente_nao_registrado`, `desacelerar` em
+  // `lib/channels/sms/twilio.ts`). Throttle/warm-up/cap do WhatsApp por QR não
+  // protegeriam nada. Horário comercial e fuso continuam armados (invariante 3:
+  // cortesia não é anti-ban).
+  //
+  // `costPerMessage: false` até existir medição. O fornecedor cobra cada parte
+  // de 160 caracteres (70 com emoji), nas duas direções, mas nesta fatia o CRM
+  // não grava em quantas partes uma mensagem saiu nem quanto custou, e a matriz
+  // não promete o que ninguém mede. A conta de partes já existe e tem teste
+  // (`partesDoSms`, `lib/channels/sms/twilio.ts`); a fatia que gravar o custo
+  // passa a chamá-la no envio e liga a flag.
+  twilio: {
+    freeformOutsideWindow: true,
+    requiresTemplates: false,
+    canManageTemplates: false,
+    banRisk: false,
+    minIntervalMs: null,
+    // Sem nota de voz no SMS: o adapter recusa tudo que não é texto (fatia 1).
+    // "none" faz o agente com voz ligada responder em texto, em vez de
+    // sintetizar um áudio que o adapter recusaria (o mesmo caso do Telegram).
+    voiceNote: "none",
+    groups: "none",
+    costPerMessage: false,
+    alteraMensagemEnviada: false,
+    podeReagir: false,
+    transmissao: false,
+    phonebook: false,
+    // Etiqueta é recurso do WhatsApp; SMS não tem nada parecido.
+    whatsappLabels: false,
+    statusUpdates: false,
+    // Sem ponte de conversão no fornecedor de SMS: a venda de um lead que veio
+    // por SMS sai pela conexão direta (conjunto de dados e token), como no QR.
+    reportaConversao: false,
+    // SMS não tem confirmação de leitura: não há o que marcar como lido.
+    marcaLidasPorMensagem: false,
+    // A entrega do SMS chega pelo aviso de status do fornecedor e carimba
+    // `delivered_at` (`lib/channels/sms/status.ts`), como nos canais oficiais;
+    // o `ack` por mensagem fica nulo, e o sinal de envio sem ack não o conta.
+    confirmaAckPorMensagem: false,
+    // O adapter de SMS só envia texto (fatia 1): nem figurinha, nem nota de vídeo.
+    figurinha: false,
+    notaDeVideo: false,
   },
   // Canal de chat da OLX (issue #2927, fatia 1). O que a documentação do
   // vendedor mostra é um chat de TEXTO: sem mídia e sem definição aprovada, o
@@ -337,6 +400,9 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // id de mensagem — `false` é a leitura deste canal, não um default herdado.
     whatsappLabels: false,
     confirmaAckPorMensagem: false,
+    // Chat só de texto nos dois sentidos: nem figurinha, nem nota de vídeo.
+    figurinha: false,
+    notaDeVideo: false,
     // O visto azul por id de mensagem (#5015) NÃO existe neste canal: a API
     // pública do chat (`developers.olx.com.br/chat`) publica o webhook de
     // entrada e o `POST /autoservice/v1/chat/send`, e nenhum endpoint de
@@ -374,6 +440,13 @@ export const CHANNEL_PROVIDER_ZERNIO: ChannelProvider = "zernio";
  * pergunta se há entrada aceita a reprocessar SEM escrever o nome do canal.
  */
 export const CANAIS_QUE_RESPONDEM_ANTES: readonly string[] = [CHANNEL_PROVIDER_ZERNIO];
+/**
+ * Os canais cuja linha `received` e aceita no arquivo de webhook o
+ * `webhook-replay` retoma: os que respondem antes, e o oficial da Meta, que
+ * arquiva a entrega com mensagem antes de processar (#6301). O piso ocioso do
+ * cron lê esta lista para saber se há linha a retomar.
+ */
+export const CANAIS_RETOMADOS_PELO_REPLAY: readonly string[] = [...CANAIS_QUE_RESPONDEM_ANTES, CHANNEL_PROVIDER_META];
 /** Parceiro que espelha a Cloud API — canal opcional da instalação, desligado por padrão. */
 export const CHANNEL_PROVIDER_DATAFY: ChannelProvider = "datafy";
 /** Chat da OLX (issue #2927) — canal de mensagem por thread própria, só texto. */
@@ -382,6 +455,8 @@ export const CHANNEL_PROVIDER_OLX: ChannelProvider = "olx";
 export const CHANNEL_PROVIDER_WACALLS: ChannelProvider = "wacalls";
 /** Bot do Telegram (Bot API, #3440) — canal de mensagem sem telefone. */
 export const CHANNEL_PROVIDER_TELEGRAM: ChannelProvider = "telegram";
+/** SMS (#4415) — o fornecedor; a conversa que ele abre é `channel = 'sms'`. */
+export const CHANNEL_PROVIDER_TWILIO: ChannelProvider = "twilio";
 
 /**
  * O provider em que o NÚMERO é a conexão: pareado por QR, a linha só vira
@@ -454,6 +529,7 @@ export const PROVIDERS_DE_MENSAGEM = [
   // Também fora de `PROVIDERS_DE_TELEFONE`: endereça por thread/conta, não por
   // telefone. Ver `PROVIDERS_SEM_CAMPANHA` — livre na conversa, sem campanha.
   "olx",
+  "twilio",
   // Chat no site (Spec 36): texto livre na conversa aberta pelo visitante. Sem
   // telefone, pela mesma razão do Telegram.
   "webchat",
@@ -484,6 +560,7 @@ export const PROVIDERS_DE_TELEFONE = [
   "meta_cloud",
   "zernio",
   "datafy",
+  "twilio",
 ] as const satisfies readonly Exclude<(typeof PROVIDERS_DE_MENSAGEM)[number], "zernio_social" | "telegram" | "webchat">[];
 
 /**
@@ -579,10 +656,17 @@ export function canalConhecidoSemMensagem(provider: string | null | undefined): 
  * quem iniciar contato em lista. Texto livre fora da janela é verdade para a
  * resposta, não para a campanha.
  *
+ * O SMS (#4415) entra pelo mesmo motivo de produto: o dono decidiu que a
+ * campanha por SMS não entra na primeira fatia do canal (doc 366, PR #4574),
+ * como fez com o Telegram. O SMS manda texto a qualquer hora, e a conversa, a
+ * IA, os follow-ups e as automações continuam usando isso; só a campanha fica
+ * de fora. Criar uma campanha por uma conexão de SMS é recusado por
+ * `decidirConteudo` ("Este canal não envia campanhas.", 409).
+ *
  * O chat no site (Spec 36) pelo mesmo motivo: só responde a quem está na página
  * e abriu a conversa; não há a quem disparar em massa.
  */
-const PROVIDERS_SEM_CAMPANHA = ["telegram", "olx", "webchat"] as const satisfies readonly ProviderDeMensagem[];
+const PROVIDERS_SEM_CAMPANHA = ["telegram", "olx", "twilio", "webchat"] as const satisfies readonly ProviderDeMensagem[];
 
 /**
  * O canal de campanha por E-MAIL (#3441, fatia E2a).
@@ -712,4 +796,22 @@ export function capabilitiesOf(provider: ChannelProvider): ChannelCapabilities {
  */
 export function ingestaoLeCitacaoDoAviso(provider: string | null | undefined): boolean {
   return provider === "waha";
+}
+
+/**
+ * Figurinha e nota de vídeo do canal (`lib/messaging/media/enviar-como.ts`).
+ * Fail-closed como as vizinhas: provider fora da matriz, ou que não transporta
+ * mensagem, não entrega nenhuma das duas — e aí o arquivo sai como imagem ou
+ * vídeo comum, nunca como recusa.
+ */
+export function capacidadesDeMidiaDoCanal(
+  provider: string | null | undefined,
+): Pick<ChannelCapabilities, "figurinha" | "notaDeVideo"> {
+  if (!transportaMensagem(provider)) return { figurinha: false, notaDeVideo: false };
+  try {
+    const caps = capabilitiesOf(provider as ProviderDeMensagem);
+    return { figurinha: caps.figurinha, notaDeVideo: caps.notaDeVideo };
+  } catch {
+    return { figurinha: false, notaDeVideo: false };
+  }
 }

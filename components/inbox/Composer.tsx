@@ -2,16 +2,24 @@
 import { useT } from "@/hooks/i18n/useT";
 import {
   forwardRef,
+  useCallback,
   useImperativeHandle,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
 } from "react";
-import { PaperPlaneTilt } from "@/lib/ui/icons";
+import { CaretDown, PaperPlaneTilt } from "@/lib/ui/icons";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { AttachMenu } from "@/components/inbox/composer/AttachMenu";
 import { AttachmentPreviewDialog, type AttachmentPreviewHandle } from "@/components/inbox/composer/AttachmentPreviewDialog";
 import { ContactPickerDialog } from "@/components/inbox/composer/ContactPickerDialog";
@@ -64,6 +72,10 @@ import {
 import { cn } from "@/lib/utils";
 import { resolveSharedContact } from "@/lib/messaging/contact-card";
 import { BarraDeRecursos } from "@/components/inbox/composer/BarraDeRecursos";
+import {
+  rotuloDoPlaceholder,
+  useLarguraUtilDoCampo,
+} from "@/components/inbox/composer/rotulo-do-placeholder";
 import { type Recurso } from "@/lib/inbox/recursos";
 import { lerRespostaRapidaGravada } from "@/lib/inbox/resposta-rapida";
 import type { Message } from "@/lib/types/messaging";
@@ -214,6 +226,14 @@ interface Props {
    * Vem de fora porque é o `InboxLayout` que conhece o canal da conversa.
    */
   recusaNotaDeVoz?: boolean;
+  /**
+   * A organização assina as mensagens dos atendentes (`assinatura_mensagens.humanos`).
+   * Só com `true` aparece o menu «Enviar sem assinatura» (#6541): com a
+   * assinatura desligada — o padrão de fábrica — nada é assinado e a opção
+   * prometeria uma diferença que não existe. Vem do servidor, pela página da
+   * Inbox; quem não passa (ligação, chat do funil) fica sem o menu.
+   */
+  assinaHumanos?: boolean;
 }
 
 export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
@@ -240,11 +260,26 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     usuarioId = null,
     onAbrirConversa,
     recusaNotaDeVoz = false,
+    assinaHumanos = false,
   },
   ref,
 ) {
   const t = useT();
-  const [text, setText] = useState(rascunhoGuardado?.texto ?? initialDraft);
+  const [text, setTextEstado] = useState(rascunhoGuardado?.texto ?? initialDraft);
+  /**
+   * Espelho SÍNCRONO do campo (#6262).
+   *
+   * Uma falha de envio pode chegar antes de o React confirmar o `setText("")`
+   * do `handleSubmit` (e o mock síncrono dos testes é justamente esse caso).
+   * Ler o DOM ou o estado defasado duplicaria o texto restaurado; o ref
+   * acompanha cada `setText` na hora, inclusive os funcionais.
+   */
+  const textoAtual = useRef(text);
+  function setText(valor: string | ((atual: string) => string)): void {
+    const proximo = typeof valor === "function" ? valor(textoAtual.current) : valor;
+    textoAtual.current = proximo;
+    setTextEstado(proximo);
+  }
   const previewRef = useRef<AttachmentPreviewHandle | null>(null);
   const enviandoAnexos = useRef(false);
   // O aviso some no primeiro ENVIO: depois do clique o rascunho foi usado, e
@@ -348,7 +383,32 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   useEffect(() => {
     onDraftChange?.(text, mode);
   }, [text, mode, onDraftChange]);
+  // Both the Inbox and the floating chat can select a new quote while a send is pending.
+  const currentReply = useRef(respondendo);
+  useLayoutEffect(() => {
+    currentReply.current = respondendo;
+  }, [respondendo]);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
+  // O campo entra no estado pelo callback ref para o hook que mede a área útil
+  // voltar a medir quando o textarea (condicional) monta ou remonta (#6181).
+  const [campoDoRotulo, setCampoDoRotulo] = useState<HTMLTextAreaElement | null>(null);
+  const amarrarCampo = useCallback((no: HTMLTextAreaElement | null) => {
+    taRef.current = no;
+    setCampoDoRotulo(no);
+  }, []);
+  /**
+   * #6262 — FILA DE RESTAURAÇÃO dos envios sobrepostos.
+   *
+   * Cada envio recebe a sua ordem de submissão. Quando um deles falha, o texto
+   * entra nesta fila e o campo é recomposto na ordem de ENVIO (não na ordem em
+   * que as respostas chegaram) acima do rascunho que já está sendo digitado.
+   * Assim A e B que falham voltam como `A\nB\nC` nas duas ordens de resposta, e
+   * o texto de um envio aceito nunca entra na fila. A fila é zerada a cada novo
+   * envio porque o que já foi restaurado no campo vira parte do texto enviado.
+   */
+  const proximoEnvio = useRef(0);
+  const restauracao = useRef<Array<{ ordem: number; texto: string; mencoes: MencaoEscolhida[] }>>([]);
+  const mencoesRestauradas = useRef<MencaoEscolhida[]>([]);
   const send = useSendMessage();
   const upload = useUploadMedia();
   const createNote = useCreateNote();
@@ -606,7 +666,38 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     });
   }
 
-  function handleSubmit() {
+  /**
+   * Devolve ao campo o texto de UM envio que falhou, mantendo os que já
+   * falharam em ordem de submissão e o rascunho atual por último (#6262).
+   */
+  function restaurarEnvioFalho(entrada: {
+    ordem: number;
+    texto: string;
+    mencoes: MencaoEscolhida[];
+  }): string {
+    const anteriores = restauracao.current;
+    const prefixoAnterior = anteriores.map((item) => item.texto).join("\n");
+    const atual = textoAtual.current;
+    // O prefixo só é reconstruído se o campo ainda o traz INTACTO, até a quebra
+    // de linha: editado ou apagado, o texto da pessoa vale como está e a falha
+    // nova entra na frente dele, sem ressuscitar nem partir o que ela mexeu.
+    const intacto =
+      !prefixoAnterior ||
+      atual === prefixoAnterior ||
+      atual.startsWith(`${prefixoAnterior}\n`);
+    const rascunho = intacto ? atual.slice(prefixoAnterior.length).replace(/^\n/, "") : atual;
+    const novas = intacto
+      ? [...anteriores, entrada].sort((a, b) => a.ordem - b.ordem)
+      : [entrada, ...anteriores];
+    restauracao.current = novas;
+    const prefixoNovo = intacto ? novas.map((item) => item.texto).join("\n") : entrada.texto;
+    const restaurado = rascunho ? `${prefixoNovo}\n${rascunho}` : prefixoNovo;
+    setText(restaurado);
+    requestAnimationFrame(() => autoresize());
+    return restaurado;
+  }
+
+  function handleSubmit(semAssinatura = false) {
     const legivel = text.trim();
     if (!legivel || (mode === "note" ? isDisabled : envioBarrado)) return;
 
@@ -633,18 +724,18 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
         ? embutirMencoes(legivel, mencoes)
         : interpolateTemplate(doGrupo.corpo, contato, instanteDoCompositor());
 
+    // Cada envio desta remessa tem a sua ordem na fila de restauração (#6262);
+    // o que já voltou ao campo segue junto no texto que está saindo agora.
+    const ordem = proximoEnvio.current++;
+    restauracao.current = [];
+    mencoesRestauradas.current = [];
+
     setText("");
     // #4148: o clique no "Enviar" deixa o foco no BOTÃO, e este mesmo commit o
     // troca pelo gravador (campo vazio) — o foco cai no `body`. Devolvê-lo ao
     // campo é o que permite a segunda mensagem sem clicar na caixa.
     devolverFocoAoCampo();
 
-    // Se a pessoa já começou a próxima resposta, preserve os dois textos.
-    const restaurar = (current: string) => (current ? `${legivel}\n${current}` : legivel);
-    const restoreOnError = () => {
-      setText(restaurar);
-      requestAnimationFrame(() => autoresize());
-    };
     // As escolhas DESTA nota, guardadas no envio: o campo segue editável
     // durante o envio, e a 1ª tecla poda `mencoes` contra um texto que já não
     // tem o `@Nome` enviado. Sem isto, o retry voltava sem o id e saía como
@@ -656,18 +747,26 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
         { conversation_id: conversationId, body: corpo },
         {
           onError: () => {
-            restoreOnError();
-            // Na FRENTE das atuais: o texto enviado volta antes do novo, e o
-            // `embutirMencoes` pareia ocorrência e escolha por ordem.
-            const restaurado = restaurar(taRef.current?.value ?? "");
+            const filaAnterior = mencoesRestauradas.current;
+            const restaurado = restaurarEnvioFalho({
+              ordem,
+              texto: legivel,
+              mencoes: mencoesEnviadas,
+            });
+            // Na ORDEM DA FILA: o texto restaurado voltou antes do rascunho, e
+            // o `embutirMencoes` pareia ocorrência e escolha por ordem.
+            const daFila = restauracao.current.flatMap((item) =>
+              item.mencoes.map(({ id, nome }) => ({ id, nome })),
+            );
+            mencoesRestauradas.current = daFila;
             setMencoes((atual) =>
               podarMencoes(restaurado, [
                 // Sem `inicio`: o texto restaurado passou pelas edições feitas
                 // DURANTE o envio, e a posição guardada não acompanha esse
                 // texto. Sem posição a poda volta a decidir por presença e a
                 // ordem é a de escolha — o contrato de antes da #2463.
-                ...mencoesEnviadas.map(({ id, nome }) => ({ id, nome })),
-                ...atual.filter((m) => !mencoesEnviadas.includes(m)),
+                ...daFila,
+                ...atual.filter((m) => !filaAnterior.includes(m)),
               ]),
             );
           },
@@ -681,6 +780,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
       );
       return;
     }
+    const clearSubmittedQuote = () => {
+      if (respondendo && currentReply.current === respondendo) onCancelarResposta?.();
+    };
     send.mutate(
       {
         conversation_id: conversationId,
@@ -688,15 +790,16 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
         type: "text",
         ...(respondendo ? { reply_to_message_id: respondendo.id } : {}),
         ...(doGrupo.mentions.length > 0 ? { mentions: doGrupo.mentions } : {}),
+        // #6541: só viaja quando o atendente escolheu a opção; o envio comum
+        // mantém o corpo de hoje byte a byte.
+        ...(semAssinatura ? { sem_assinatura: true } : {}),
       },
       {
         onSuccess: () => {
           // As menções DESTA mensagem saem da lista; a da próxima, escolhida
           // enquanto esta estava no ar, fica (o mesmo cuidado da nota).
           if (mencaoNaResposta) setMencoes((atual) => atual.filter((m) => !mencoesEnviadas.includes(m)));
-          // A citação vale para UMA mensagem. Mantê-la depois do envio faria a
-          // próxima frase sair citando algo que o atendente já respondeu.
-          onCancelarResposta?.();
+          clearSubmittedQuote();
           consumirRascunhoEnviado();
           // #3732: a trava da conversa que continua cai quando o envio volta a
           // ser aceito (o número mudou, ou alguém mexeu na conversa).
@@ -710,7 +813,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
         // atendente", a faixa diz PARA ONDE IR e trava a caixa — a frase
         // sozinha mandava transferir uma conversa que já é de quem está aqui.
         onError: (erro) => {
-          restoreOnError();
+          restaurarEnvioFalho({ ordem, texto: legivel, mencoes: [] });
           // #4787: a citada foi apagada DEPOIS de escolhida. O servidor recusou
           // (`citacao_apagada`) — e a citação não tem como ficar: sem tirá-la,
           // todo Enter seguinte levaria a mesma recusa e a resposta ficaria
@@ -719,7 +822,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           // O aviso com o motivo é o toast da rota, que já saiu no onError de
           // `useSendMessage` — aqui não se inventa uma segunda frase.
           if (erro instanceof ApiError && erro.code === "citacao_apagada") {
-            onCancelarResposta?.();
+            clearSubmittedQuote();
           }
           const aviso = erro instanceof ApiError ? avisoDaContinua(erro.code, erro.details) : null;
           if (aviso) setContinua({ conversationId, ...aviso });
@@ -1089,6 +1192,10 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   }
 
   const mostrarEnviar = Boolean(text.trim()) || mode === "note" || recusaNotaDeVoz;
+  // O rótulo sai da área útil REAL do campo, observada com `ResizeObserver`
+  // (#6181): a 320/375/390 a linha do compositor deixa 70/125/140px úteis.
+  // Ver `rotulo-do-placeholder`.
+  const larguraUtilDoCampo = useLarguraUtilDoCampo(campoDoRotulo);
   if (blockedReason && !suspenso) {
     return (
       <div className="border-t border-border bg-muted/40 px-4 py-3 text-center text-xs text-muted-foreground">
@@ -1274,7 +1381,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
         {respondendo && mode === "reply" && (
           <div className="mb-1 flex items-start gap-2 rounded-md border-l-2 border-primary bg-muted/60 px-2 py-1.5">
             <div className="min-w-0 flex-1">
-              <div className="text-[11px] font-medium text-primary">
+              <div className="text-xs font-medium text-primary">
                 {respondendo.direction === "outbound" ? t("Você") : t("Cliente")}
               </div>
               <div className="line-clamp-2 text-xs text-muted-foreground">
@@ -1419,7 +1526,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           <div className="flex min-w-0 grow basis-[8.25rem] items-end gap-2">
           {!suspenso && <>
           <textarea
-            ref={taRef}
+            ref={amarrarCampo}
             value={text}
             onChange={(e) => {
               setText(e.target.value);
@@ -1462,7 +1569,11 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             placeholder={
               mode === "note"
                 ? t("Escreva uma nota interna… (só o time vê)")
-                : t("Escreva uma mensagem…")
+                : rotuloDoPlaceholder(
+                    t("Escreva uma mensagem…"),
+                    t("Mensagem…"),
+                    larguraUtilDoCampo,
+                  )
             }
             title={
               mode === "note"
@@ -1496,12 +1607,39 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               type="button"
               size="icon"
               className="shrink-0"
-              onClick={handleSubmit}
+              onClick={() => handleSubmit()}
               disabled={(mode === "note" ? isDisabled : envioBarrado) || !text.trim()}
               aria-label={t("Enviar")}
             >
               <PaperPlaneTilt size={16} weight="fill" aria-hidden />
             </Button>
+          )}
+          {assinaHumanos && mostrarEnviar && mode === "reply" && (
+            /* #6541: o menu é a porta da opção "Enviar sem assinatura" no
+               botão de enviar. Fica como gatilho próprio (não dentro do
+               Enviar) porque o clique principal continua mandando a mensagem
+               com um toque; a largura de 24px + margem negativa cancela o vão
+               do grupo e cabe na linha apertada do #6134. */
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="secondary"
+                  className="-ml-2 w-6 shrink-0 px-0 lg:w-6"
+                  aria-label={t("Opções de envio")}
+                  title={t("Opções de envio")}
+                  disabled={envioBarrado || !text.trim()}
+                >
+                  <CaretDown size={14} weight="bold" aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" side="top">
+                <DropdownMenuItem onSelect={() => handleSubmit(true)}>
+                  {t("Enviar sem assinatura")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           </>}
           {active && !mostrarEnviar && (

@@ -102,9 +102,13 @@ vi.mock("@/lib/supabase/admin", () => ({
         };
       }
       if (tabela !== "platform_meta_app") {
-        // A rota também escreve status de mensagem/modelo depois de ingerir;
-        // este arquivo só exercita o caminho de entrada.
-        return { update: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ eq: async () => ({}) }) }) }) }) };
+        // A rota também escreve status de mensagem/modelo depois de ingerir, e
+        // arquiva a entrega com mensagem antes de processar (#6301); este
+        // arquivo só exercita o caminho de entrada.
+        return {
+          insert: async () => ({ error: null }),
+          update: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ eq: async () => ({}) }) }) }) }),
+        };
       }
       return {
         select: () => ({

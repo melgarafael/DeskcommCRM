@@ -60,8 +60,8 @@ function produto(over: Partial<Produto> = {}): Produto {
   };
 }
 
-function tela(produtos: Produto[], podeEditar = true, capacidadeLigada = false) {
-  return render(
+function productList(produtos: Produto[], podeEditar = true, capacidadeLigada = false) {
+  return (
     <ProdutosClient
       inicial={produtos}
       total={produtos.length}
@@ -72,8 +72,12 @@ function tela(produtos: Produto[], podeEditar = true, capacidadeLigada = false) 
       podeEditar={podeEditar}
       capacidadeLigada={capacidadeLigada}
       textos={TEXTOS}
-    />,
+    />
   );
+}
+
+function tela(produtos: Produto[], podeEditar = true, capacidadeLigada = false) {
+  return render(productList(produtos, podeEditar, capacidadeLigada));
 }
 
 const semIdioma = (s: string) => s;
@@ -166,6 +170,47 @@ describe("a seção da apresentação pela IA segue a chave da empresa", () => {
     telaComChave(true);
     abrirEdicao();
     expect(screen.getByTestId("apresentacao-ia")).toBeTruthy();
+  });
+});
+
+describe("refreshing the catalog while a product is being edited", () => {
+  const original = produto({ controla_estoque: true, quantidade: 8 });
+  const imported = { ...original, origem: "planilha", preco_cents: 31990, quantidade: 2 };
+
+  function openEditor() {
+    const { rerender } = tela([original]);
+    fireEvent.click(screen.getByTestId("editar-IP15"));
+    return (updated: Produto) => rerender(productList([updated]));
+  }
+
+  it.each([
+    { field: "descricao", value: "New description", patch: { descricao: "New description" } },
+    { field: "preco", value: "299,90", patch: { preco_cents: 29990 } },
+  ])("sends only the intentional $field change after an import", async ({ field, value, patch }) => {
+    const refresh = openEditor();
+    fireEvent.change(screen.getByTestId(`edicao-${field}`), { target: { value } });
+    refresh(imported);
+    fireEvent.click(screen.getByTestId("salvar-edicao"));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(apiClient.patch).toHaveBeenCalledWith(`/api/v1/products/${original.id}`, patch);
+  });
+
+  it("does not revert imported prices or stock when the draft is untouched", () => {
+    const refresh = openEditor();
+    refresh(imported);
+    fireEvent.click(screen.getByTestId("salvar-edicao"));
+
+    expect(apiClient.patch).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith("Nada para alterar.");
+  });
+
+  it("switches to read-only if the refreshed product comes from an integration", () => {
+    const refresh = openEditor();
+    refresh({ ...original, origem: "nuvemshop" });
+
+    expect(screen.getByTestId("aviso-sincronizado").textContent).toContain("nuvemshop");
+    expect(screen.queryByTestId("salvar-edicao")).toBeNull();
   });
 });
 

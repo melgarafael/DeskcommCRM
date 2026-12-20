@@ -35,5 +35,6 @@ export function useParticipacoesRealtime(
     } : undefined,
     onChange,
     enabled: !!userId && !!orgId,
+    queryKeys: [["conversations"], ["conversation-counts"]],
   });
 }

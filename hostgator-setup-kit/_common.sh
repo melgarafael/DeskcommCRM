@@ -678,13 +678,19 @@ BASE_INTERNA_DO_APP="http://app:3000"
 # de `GOTRUE_MAILER_SUBJECTS_*`, e quem grava essa chave é este kit. Enquanto
 # ela era português fixo, uma instalação em espanhol recebia « Confirma tu
 # correo » no corpo e « Confirme seu e-mail » na caixa de entrada — meio e-mail
-# traduzido, que é o defeito relatado na issue.
+# traduzido, que é o defeito relatado na issue. O mesmo valia para o inglês
+# (#6284): `idioma_da_instalacao` e o `case` do assunto não conheciam `en` e
+# tudo o que não era `es` caía em português.
 idioma_da_instalacao() {  # idioma_da_instalacao [.env do app]
   local env_app="${1:-${PROJECT_DIR:-$PWD}/.env}" valor
   valor="$(valor_do_env "$env_app" APP_LOCALE)"
   case "$valor" in
     es|es-*) printf 'es' ;;
     2)       printf 'es' ;;
+    en|en-*) printf 'en' ;;
+    3)       printf 'en' ;;
+    fr|fr-*) printf 'fr' ;;
+    4)       printf 'fr' ;;
     *)       printf 'pt-BR' ;;
   esac
 }
@@ -698,8 +704,12 @@ assunto_do_email_de_acesso() {  # assunto_do_email_de_acesso <confirmation|recov
   local modelo="$1" idioma="$2" marca="${3:-}" frase
   case "$modelo:$idioma" in
     confirmation:es) frase="Confirma tu correo" ;;
+    confirmation:en) frase="Confirm your email" ;;
+    confirmation:fr) frase="Confirmez votre e-mail" ;;
     confirmation:*)  frase="Confirme seu e-mail" ;;
     recovery:es)     frase="Restablecer tu contraseña" ;;
+    recovery:en)     frase="Reset your password" ;;
+    recovery:fr)     frase="Réinitialiser votre mot de passe" ;;
     recovery:*)      frase="Redefinir sua senha" ;;
     *) return 1 ;;
   esac
@@ -745,8 +755,8 @@ gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <htt
   # O IDIOMA segue o `.env` do app (#4302): corpo em espanhol com assunto em
   # português é o meio-e-mail que a issue descreve. A única exceção ao "valor
   # presente manda" é a semente que este próprio kit gravou em português antes
-  # deste conserto: numa instalação hoje em espanhol ela é reescrita, e o que o
-  # operador digitou (qualquer outro texto) continua intocado.
+  # deste conserto: numa instalação hoje em outro idioma ela é reescrita,
+  # e o que o operador digitou (qualquer outro texto) continua intocado.
   idioma="$(idioma_da_instalacao "$env_app")"
   for chave in GOTRUE_MAILER_SUBJECTS_CONFIRMATION GOTRUE_MAILER_SUBJECTS_RECOVERY; do
     case "$chave" in
@@ -757,7 +767,7 @@ gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <htt
     semente_pt="$(assunto_do_email_de_acesso "$modelo" pt-BR)"
     atual="$(valor_do_env "$env_sb" "$chave")"
     if [ -n "$atual" ]; then
-      if [ "$idioma" = "es" ] && [ "$atual" = "$semente_pt" ]; then
+      if [ "$idioma" != "pt-BR" ] && [ "$atual" = "$semente_pt" ]; then
         set_env_var "$env_sb" "$chave" "$semente"
       fi
       continue
@@ -4001,6 +4011,7 @@ _date_da_janela() { TZ="${SYSTEM_UPDATE_WINDOW_TZ:-$SYSTEM_UPDATE_WINDOW_TZ_PADR
 _item_cron() {
   local item="${1-}" min="$2" max="$3" passo="" n
   case "$item" in
+    */) return 1 ;;
     */*) passo="${item#*/}"; item="${item%%/*}" ;;
   esac
   case "$item" in
@@ -4034,7 +4045,8 @@ _item_cron() {
 _campo_cron_valido() {
   local campo="${1-}" min="$2" max="$3" item
   local -a itens=()
-  [ -n "$campo" ] || return 1
+  # Bash read drops the empty item after a trailing comma.
+  case "$campo" in ''|*,) return 1 ;; esac
   IFS=',' read -r -a itens <<<"$campo" || return 1
   [ "${#itens[@]}" -ge 1 ] || return 1
   for item in "${itens[@]}"; do
@@ -4141,6 +4153,20 @@ janela_aberta() {  # janela_aberta [valor]
   hora="${agora%%:*}"; minuto="${agora##*:}"
   if janela_contem "$normalizada" "$minuto" "$hora"; then return 0; fi
   return 1
+}
+
+# Puro: motivo agregado para o pedido NÃO executar agora (#5562). A janela
+# fechada tem precedência; dentro dela, vale o motivo que o app mediu (uso
+# recente, atendimento em andamento, dados indisponíveis). Vazio = pode rodar.
+motivo_de_espera_atualizacao() {  # motivo_de_espera_atualizacao <janela_rc> <motivo_do_app>
+  local janela_rc="${1-}" motivo="${2-}"
+  case "$motivo" in '' | null | nenhum) motivo='' ;; esac
+  if [ "$janela_rc" = 1 ]; then
+    printf 'fora_da_janela\n'
+    return 0
+  fi
+  if [ -n "$motivo" ]; then printf '%s\n' "$motivo"; fi
+  return 0
 }
 
 # Puro: quantos minutos faltam, a partir de <hora>:<minuto>, para a próxima

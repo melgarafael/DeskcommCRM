@@ -129,6 +129,15 @@ export const ENTIDADE_ESPERADA_POR_GATILHO = {
   // NÃO carrega valor de campo — e a condição por campo (#1749) foi desenhada
   // sobre os nomes justamente para manter isso (§9: nenhuma PII nova no evento).
   "lead.updated": "crm_lead",
+  // A FAIXA DA NOTA MUDOU (#5354). Não nasce de ação de ninguém: nasce do
+  // recálculo da nota, em `lib/leads/score-writer.ts`, no ponto em que ele já
+  // compara a faixa anterior para carimbar `ai_probability_band_since`. Um
+  // evento por MUDANÇA — recálculo que devolve a mesma faixa não emite, senão
+  // o gatilho seria "a nota foi recalculada" e a regra dispararia a cada turno.
+  // A entidade é o negócio dono da nota (`crm_lead`), como nos demais gatilhos
+  // de lead; a faixa anterior, a nova e a nota viajam no payload
+  // (`lib/automation/gatilho-de-faixa.ts`).
+  "lead.score_band_changed": "crm_lead",
   // A LIGAÇÃO RECEBIDA QUE NINGUÉM ATENDEU (#4365). Nasce do worker de voz
   // (`workers/voice-agent`, via `lib/voip/evento-de-ligacao-perdida.ts`), que é
   // quem encerra a linha `ringing` como `timeout`. A entidade é o CONTATO — é
@@ -198,6 +207,14 @@ export const ENTIDADE_ESPERADA_POR_GATILHO = {
   // com esta palavra" mora em `trigger_config` e é aplicado por
   // `lib/automation/recorte-do-gatilho.ts`.
   "instagram.comment": "contact",
+  // Eventos de e-commerce/checkout (Yampi, Nuvemshop, etc.) com entidade `contact`
+  // para hidratar `context.contact` e `context.lead` no motor de automação:
+  // permitem recuperar PIX pendente, abandonar carrinho e avisar etapa/rastreio no WhatsApp.
+  "order.created": "contact",
+  "order.paid": "contact",
+  "order.payment_refused": "contact",
+  "order.tracking_updated": "contact",
+  "cart.abandoned": "contact",
 } as const;
 
 export type GatilhoDeAutomacao = keyof typeof ENTIDADE_ESPERADA_POR_GATILHO;
@@ -359,6 +376,37 @@ function recusarLacoDeLead(
 ): void {
   if (!acoesQueFechamLaco(regra.trigger_event, regra.actions).length) return;
   ctx.addIssue({ code: "custom", path: ["actions"], message: MENSAGEM_DO_LACO_DE_LEAD });
+}
+
+/**
+ * A ação `reply_private_comment` só existe no gatilho de comentário (#5932).
+ *
+ * Ela depende de `comment_id`, `post_id` e `channel_session_id` no payload —
+ * ids que só o `instagram.comment` carrega. Oferecê-la em outro gatilho daria
+ * uma regra que salva e falha em TODA execução com `evento_sem_comentario`;
+ * pior, a tela a mostraria como uma opção válida. A recusa é na porta, como o
+ * laço do #1528.
+ *
+ * Vale também para a ação escondida dentro de um `ai_decide`: o `tiposDeAcao`
+ * desce nas opções, então a escolha da IA não vira uma porta dos fundos.
+ */
+export const MENSAGEM_DA_RESPOSTA_PRIVADA_FORA_DO_COMENTARIO =
+  "A ação “Responder no privado a quem comentou” só existe no gatilho de comentário do Instagram: troque o gatilho ou retire a ação.";
+
+export function acoesForaDoGatilhoDaRespostaPrivada(
+  triggerEvent: string | undefined,
+  actions: readonly { type: string; config?: Record<string, unknown> }[] | undefined,
+): string[] {
+  if (!triggerEvent || triggerEvent === GATILHO_COMENTARIO) return [];
+  return tiposDeAcao(actions).filter((tipo) => tipo === "reply_private_comment");
+}
+
+function recusarRespostaPrivadaForaDoComentario(
+  regra: { trigger_event?: string; actions?: readonly { type: string; config?: Record<string, unknown> }[] },
+  ctx: z.RefinementCtx,
+): void {
+  if (!acoesForaDoGatilhoDaRespostaPrivada(regra.trigger_event, regra.actions).length) return;
+  ctx.addIssue({ code: "custom", path: ["actions"], message: MENSAGEM_DA_RESPOSTA_PRIVADA_FORA_DO_COMENTARIO });
 }
 
 /**
@@ -711,6 +759,17 @@ const acoesFixas = [
       }
     }),
   }),
+  // #5932 — a resposta privada a quem comentou. Só o TEXTO é configuração: a
+  // conta que responde é a que recebeu o comentário (o executor a resolve pela
+  // linha, nunca por um id escrito na regra). O teto de 1000 é o mesmo de uma
+  // instrução de IA; o Instagram aceita mais, mas uma DM de automação com mais
+  // de 1000 caracteres é quase sempre um modelo colado errado.
+  z.object({
+    type: z.literal("reply_private_comment"),
+    config: z.object({
+      template: z.string().trim().min(1).max(1000),
+    }),
+  }),
   z.object({
     type: z.literal("add_tag"),
     config: z.object({
@@ -832,6 +891,13 @@ const acoesFixas = [
         z.object({ usuario_id: z.string().uuid() }),
       ]),
       prioridade: z.enum(["low", "medium", "high", "urgent"]),
+      /**
+       * ANEXAR À TAREFA PENDENTE DO MESMO NEGÓCIO (#5357). Desligado por
+       * padrão: ausente/`false` mantém a criação de uma linha nova; `true`
+       * acrescenta título e origem à pendente do mesmo negócio. Sem a chave
+       * aqui o Zod descarta o valor ao salvar a regra.
+       */
+      anexar_a_pendente: z.boolean().optional(),
     }),
   }),
   // A PESQUISA DE SATISFAÇÃO PELA AUTOMAÇÃO (núcleo, PR da hotelaria): abre o
@@ -926,10 +992,24 @@ export const acaoAlvoSchema = z.discriminatedUnion("type", [...acoesFixas]);
  * executa nada, ação sem id não é escolhível, e nenhum dos dois diz em
  * português o que aquela opção significa.
  */
+export const MENSAGEM_DA_RESPOSTA_PRIVADA_DENTRO_DA_DECISAO =
+  "A ação “Responder no privado a quem comentou” não pode ficar dentro de uma decisão da IA: use-a como ação direta da regra.";
+
 export const opcaoDoAiDecideSchema = z.object({
   id: z.string().min(1).max(60),
   rotulo: z.string().min(1).max(120),
   acao: acaoAlvoSchema,
+}).superRefine((opcao, ctx) => {
+  // O recorte do #5932 só suporta a ação DIRETA: o executor lê a posição do
+  // topo, não a opção escolhida pela IA. Recusar na porta é melhor que salvar
+  // uma regra que sempre para em `regra_sem_acao`.
+  if (opcao.acao.type === "reply_private_comment") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["acao", "type"],
+      message: MENSAGEM_DA_RESPOSTA_PRIVADA_DENTRO_DA_DECISAO,
+    });
+  }
 });
 
 export const aiDecideSchema = z.object({
@@ -1082,6 +1162,7 @@ export const createAutomationRuleSchema = z
   .superRefine(recusarLimitePorContatoTorto)
   .superRefine(recusarAntecedenciaTorta)
   .superRefine(recusarLacoDeLead)
+  .superRefine(recusarRespostaPrivadaForaDoComentario)
   .superRefine(recusarCampoAlteradoForaDoGatilho);
 
 /**
@@ -1274,7 +1355,10 @@ export const updateAutomationRuleSchema = z
   .superRefine(exigirConfigDaEstadia)
   // Só vê o laço quando o PATCH traz gatilho E ações; o PATCH parcial é
   // conferido contra a regra gravada na rota.
-  .superRefine(recusarLacoDeLead);
+  .superRefine(recusarLacoDeLead)
+  // Mesma regra da criação: a ação só serve ao comentário. O PATCH parcial
+  // (só gatilho ou só ações) é conferido com o par MESCLADO na rota.
+  .superRefine(recusarRespostaPrivadaForaDoComentario);
 
 export type CreateWebhookSourceInput = z.infer<typeof createWebhookSourceSchema>;
 export type UpdateWebhookSourceInput = z.infer<typeof updateWebhookSourceSchema>;

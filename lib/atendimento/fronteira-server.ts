@@ -105,6 +105,11 @@ export function setExecutionAgentOperation(context: AgentOperationContext): void
  * (`camposDaRetomadaDaConversa`, #5568), então o sinal é o mesmo do botão, do
  * token e do cron. Devolução anterior ao claim não conta: o turno nasceu
  * depois dela, já com a conversa de volta para a IA.
+ *
+ * #6117: a devolução grava esta marca ANTES de soltar `force_human`. Lida junto
+ * com a guarda do bloco acima, a ordem diz o seguinte — enquanto a trava está de
+ * pé o turno é barrado por ela; no instante em que ela cai, a marca já existe e
+ * quem barra é esta régua. Não há janela em que as duas estejam abertas.
  */
 export async function requireCurrentAutonomousTurn(
   db: Queryable,

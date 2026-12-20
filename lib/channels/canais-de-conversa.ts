@@ -1,4 +1,4 @@
-import { SOCIAL_NETWORKS } from "./social/catalog";
+import { leComentarios, SOCIAL_NETWORKS } from "./social/catalog";
 
 /**
  * O QUE PODE SER GRAVADO EM `conversations.channel`.
@@ -10,7 +10,8 @@ import { SOCIAL_NETWORKS } from "./social/catalog";
  *   1. `SOCIAL_NETWORKS[].inbox` — em TypeScript, decide se uma rede pode ter
  *      atendimento no CRM. Hoje: Instagram, Facebook e TikTok.
  *   2. `conversations_channel_check` — no banco, decide o que a coluna aceita.
- *      Hoje: `whatsapp`, `instagram`, `facebook`, `telegram`, `webchat`, `tiktok`.
+ *      Hoje: `whatsapp`, `instagram`, `facebook`, `telegram`, `webchat`, `tiktok`,
+ *      `youtube`.
  *
  * `lib/channels/zernio/ingest.ts` grava a plataforma **crua** na coluna
  * (`.update({ channel: input.socialMessage.platform })`). Marcar `inbox: true`
@@ -29,6 +30,14 @@ import { SOCIAL_NETWORKS } from "./social/catalog";
  * rede nova muda ESTE símbolo, e o invariante
  * `vocabulario-banco-x-typescript` reprova até que a migration correspondente
  * acrescente o valor ao CHECK.
+ *
+ * ## `youtube` entra pela segunda pergunta do catálogo
+ *
+ * `inbox: false` continua sendo a verdade do YouTube: ele NÃO recebe mensagem
+ * direta por webhook. Mas o comentário lido de um vídeo vira conversa na Inbox
+ * (#5756), e `conversations.channel` precisa aceitar `youtube`. A derivação lê
+ * `inbox || comentarios`: cada rede entra pelo motivo que declarou, e a migration
+ * 9769 acrescenta `youtube` ao mesmo CHECK que o invariante confere.
  *
  * Ou seja: a divergência deixa de ser possível em silêncio. Ou as duas listas
  * andam juntas, ou o CI reprova.
@@ -65,8 +74,12 @@ export const CANAIS_DE_CONVERSA = [
   "whatsapp",
   "telegram",
   "olx",
+  // SMS (#4415): canal próprio, não rede do catálogo do parceiro.
+  "sms",
   "webchat",
-  ...SOCIAL_NETWORKS.filter((rede) => rede.inbox).map((rede) => rede.id),
+  ...SOCIAL_NETWORKS.filter((rede) => rede.inbox || leComentarios(rede.id)).map(
+    (rede) => rede.id,
+  ),
 ] as const satisfies readonly string[];
 
 export type CanalDeConversa = (typeof CANAIS_DE_CONVERSA)[number];

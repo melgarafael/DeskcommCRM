@@ -5,11 +5,12 @@
  * `crm_draft_proposal`; sem esta distinção, toda instalação nova via na tela do
  * agente um aviso falso, com o nome interno e um botão "Desligar".
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
+import { TOOLS_FEEGOW } from "@/lib/mcp/tools/catalogo/feegow";
 import { ToolPicker } from "@/app/app/ai/agents/[id]/_components/ToolPicker";
 
 const api = vi.hoisted(() => ({ get: vi.fn() }));
@@ -42,11 +43,11 @@ afterEach(() => {
   client.clear();
 });
 
-function abrir(value: string[]) {
+function abrir(value: string[], onChange: (value: string[]) => void = () => undefined) {
   return render(
     <IdiomaProvider locale="pt-BR">
       <QueryClientProvider client={client}>
-        <ToolPicker value={value} onChange={() => undefined} />
+        <ToolPicker value={value} onChange={onChange} />
       </QueryClientProvider>
     </IdiomaProvider>,
   );
@@ -66,5 +67,23 @@ describe("ToolPicker — capacidade desligada pela organização", () => {
     abrir(["crm_search_contacts", "crm_que_nao_existe"]);
     await waitFor(() => expect(screen.getByTestId("capacidades-orfas")).toBeTruthy());
     expect(screen.queryByTestId("capacidades-desligadas-pela-organizacao")).toBeNull();
+  });
+
+  it("mostra o pacote Feegow só com as ferramentas servidas e reserva a marcação individual", async () => {
+    const onChange = vi.fn();
+    abrir([], onChange);
+    const atender = await screen.findByTestId("switch-pacote-atender");
+    await waitFor(() => expect(atender).toBeEnabled());
+    expect(screen.queryByTestId("pacote-agenda_feegow")).toBeNull();
+
+    const tools = TOOLS_FEEGOW.map((tool) => ({
+      ...BUSCA, id: tool.name, rotulo: tool.rotulo, risco: tool.risco, pacotes: tool.pacotes,
+    }));
+    api.get.mockResolvedValue({ data: { tools: [BUSCA, ...tools], desligadas_pela_organizacao: [] } });
+    await client.invalidateQueries({ queryKey: ["mcp", "tools"] });
+
+    fireEvent.click(await screen.findByTestId("switch-pacote-agenda_feegow"));
+    expect(onChange).toHaveBeenCalledWith(tools.filter((tool) => tool.risco !== "critico").map((tool) => tool.id));
+    expect(screen.getByTestId("criticas-agenda_feegow").textContent).toContain("Marcar consulta no Feegow");
   });
 });

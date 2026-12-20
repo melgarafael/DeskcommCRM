@@ -115,6 +115,15 @@ test("crio um tipo COM responsável, e ele passa a ser marcável na Agenda", asy
 
   await page.getByTestId("abrir-novo-tipo").click();
   await expect(page.getByTestId("form-novo-tipo")).toBeVisible();
+  // Start from the keyboard so :focus-visible applies to native selects too.
+  await page.getByTestId("novo-tipo-categoria").press("Shift+Tab");
+  for (const id of ["nome", "categoria", "duracao", "local", "dono"]) {
+    const field = page.getByTestId(`novo-tipo-${id}`);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveCSS("outline-style", "solid");
+    await expect(field).toHaveClass(/\bborder-border-control\b/);
+    await page.keyboard.press("Tab");
+  }
   await page.getByTestId("novo-tipo-nome").fill(nome);
   await page.getByTestId("novo-tipo-categoria").selectOption("retorno");
   await page.getByTestId("novo-tipo-duracao").fill("15");

@@ -22,6 +22,12 @@ export interface BusinessHoursValue {
   end: string;
   weekdays: number[];
   /**
+   * Horário próprio por dia da semana (#6313), opcional. Chave = dia (0=domingo
+   * … 6=sábado). Dia ausente usa `start`/`end`. `end <= start` termina no dia
+   * seguinte e pertence ao dia em que começa (`00:00–00:00` = dia inteiro).
+   */
+  horario_por_dia?: Record<string, { start: string; end: string }> | null;
+  /**
    * Aviso de fora do horário (#1926) — texto fixo enviado NA HORA quando o
    * cliente escreve fora da janela, uma vez por contato por período fechado.
    * Ausente/vazio = sem aviso (comportamento de antes).
@@ -65,6 +71,10 @@ export interface TriggerValue {
   concurrency: "one_per_conversation" | "one_per_contact";
   /** Retomar ao devolver — ausente = desligado (o padrão). */
   resume_on_handback?: boolean;
+  /** Parar sem responder quando chegar áudio — ausente = desligado. */
+  pausar_em_audio?: boolean;
+  /** Reação do cliente à última mensagem do agente abre um turno — ausente = desligado. */
+  reacao_abre_turno?: boolean;
 }
 
 interface Props {
@@ -309,6 +319,30 @@ const WEEKDAYS = [
   { id: 6, label: "Sáb" },
 ];
 
+type HorarioPorDia = Record<string, { start: string; end: string }>;
+
+/** Horário que a grade mostra para um dia: próprio, se houver; senão o padrão. */
+function horarioDoDiaNaTela(
+  bh: BusinessHoursValue,
+  dia: number,
+): { start: string; end: string; ativo: boolean } {
+  const proprio = bh.horario_por_dia?.[String(dia)];
+  if (proprio) return { ...proprio, ativo: true };
+  return { start: bh.start, end: bh.end, ativo: bh.weekdays.includes(dia) };
+}
+
+/** Monta o business_hours removendo `horario_por_dia` quando não há exceção nenhuma. */
+function businessHoursCom(
+  bh: BusinessHoursValue,
+  weekdays: number[],
+  porDia: HorarioPorDia,
+): BusinessHoursValue {
+  const { horario_por_dia: _anterior, ...resto } = bh;
+  return Object.keys(porDia).length > 0
+    ? { ...resto, weekdays, horario_por_dia: porDia }
+    : { ...resto, weekdays };
+}
+
 export function TriggerEditor({ value, onChange, disabled, organizationTimezone, funis }: Props) {
   const t = useT();
   const defaultTimezone = organizationTimezone ?? FUSO_PADRAO;
@@ -337,11 +371,35 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
     patchFilters({ business_hours: { ...bh, ...p } });
   }
 
-  function toggleWeekday(d: number) {
+  function setDiaAtivo(dia: number, ativo: boolean) {
     if (!bh) return;
-    const has = bh.weekdays.includes(d);
-    const next = has ? bh.weekdays.filter((x) => x !== d) : [...bh.weekdays, d].sort();
-    patchBh({ weekdays: next });
+    const porDia: HorarioPorDia = { ...(bh.horario_por_dia ?? {}) };
+    let weekdays = bh.weekdays.filter((x) => x !== dia);
+    if (ativo) weekdays = [...weekdays, dia].sort((a, b) => a - b);
+    else delete porDia[String(dia)];
+    patchFilters({ business_hours: businessHoursCom(bh, weekdays, porDia) });
+  }
+
+  function setHorarioDoDia(dia: number, campo: "start" | "end", valor: string) {
+    if (!bh) return;
+    const atual = horarioDoDiaNaTela(bh, dia);
+    const proximo = { start: atual.start, end: atual.end, [campo]: valor };
+    const porDia: HorarioPorDia = { ...(bh.horario_por_dia ?? {}) };
+    const weekdays = bh.weekdays.includes(dia)
+      ? [...bh.weekdays]
+      : [...bh.weekdays, dia].sort((a, b) => a - b);
+    if (proximo.start === bh.start && proximo.end === bh.end) {
+      delete porDia[String(dia)];
+    } else {
+      porDia[String(dia)] = { start: proximo.start, end: proximo.end };
+    }
+    patchFilters({ business_hours: businessHoursCom(bh, weekdays, porDia) });
+  }
+
+  /** Atalho: todos os 7 dias ligados no par padrão, sem exceção por dia. */
+  function mesmoHorarioEmTodosOsDias() {
+    if (!bh) return;
+    patchFilters({ business_hours: businessHoursCom(bh, WEEKDAYS.map((d) => d.id), {}) });
   }
 
   return (
@@ -516,6 +574,42 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
         </p>
       </div>
 
+      <div className="space-y-1 rounded-md border border-border/60 p-3">
+        <div className="flex items-center gap-2">
+          <Switch
+            checked={value.pausar_em_audio === true}
+            onCheckedChange={(v) => onChange({ ...value, pausar_em_audio: v })}
+            disabled={disabled}
+            id="pausar_em_audio"
+          />
+          <Label htmlFor="pausar_em_audio">{t("Parar sem responder quando o cliente mandar áudio")}</Label>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "Ao chegar um áudio, o agente não envia nenhuma mensagem e a conversa fica para a equipe. Para a IA voltar, clique em Devolver ao automático.",
+          )}
+        </p>
+      </div>
+
+      <div className="space-y-1 rounded-md border border-border/60 p-3">
+        <div className="flex items-center gap-2">
+          <Switch
+            checked={value.reacao_abre_turno === true}
+            onCheckedChange={(v) => onChange({ ...value, reacao_abre_turno: v })}
+            disabled={disabled}
+            id="reacao_abre_turno"
+          />
+          <Label htmlFor="reacao_abre_turno">
+            {t("Abrir um turno quando o cliente reagir à última mensagem do agente")}
+          </Label>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "Só funciona no WhatsApp oficial: num número conectado por QR Code, ligar não faz nada. Quando o cliente reagir (👍, 👎…) à última mensagem que o agente enviou, a IA recebe a reação como texto e pode continuar a conversa. Reação a mensagem antiga, reação removida e reação a mensagem da equipe continuam apenas registradas, sem turno. Respeita atendimento humano, horário e as demais regras do agente.",
+          )}
+        </p>
+      </div>
+
       <div className="space-y-1">
         <Label>{t("Quantos atendimentos ao mesmo tempo")}</Label>
         <Select
@@ -576,29 +670,92 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
                 />
               </div>
             </div>
-            <div>
-              <Label className="mb-1 block">{t("Dias")}</Label>
-              <div className="flex flex-wrap gap-1">
+            <p className="text-xs text-muted-foreground">
+              {t("Início e fim valem para os dias sem horário próprio abaixo.")}
+            </p>
+            {bh.end <= bh.start ? (
+              <p className="text-xs text-amber-600" data-testid="bh_aviso_par_invertido">
+                {t(
+                  "Início e fim daqui não podem passar da meia-noite. Enquanto o fim não vier depois do início, o agente fica sem restrição de horário, mesmo com horários por dia definidos abaixo. Corrija este par e configure a virada no dia em que ela começa, na grade abaixo.",
+                )}
+              </p>
+            ) : null}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label>{t("Horário por dia da semana")}</Label>
+                <button
+                  type="button"
+                  onClick={mesmoHorarioEmTodosOsDias}
+                  disabled={disabled}
+                  className="rounded-md border border-border/60 px-2 py-1 text-xs text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {t("Mesmo horário em todos os dias")}
+                </button>
+              </div>
+              {/* `@container`: a linha decide pela largura DESTA caixa, não da janela.
+                  Dois campos de hora lado a lado pedem ~380px; no celular a caixa
+                  tem ~240 e o "Fim" saía do cartão. Abaixo de 24rem, empilha. */}
+              <div className="@container space-y-2">
                 {WEEKDAYS.map((d) => {
-                  const active = bh.weekdays.includes(d.id);
+                  const horario = horarioDoDiaNaTela(bh, d.id);
+                  // Só horário PRÓPRIO vira a meia-noite. O Início/Fim do topo
+                  // invertido é recusado pelo motor (#6313, ponto 2): dizer
+                  // "termina no dia seguinte" ali seria prometer o que não acontece.
+                  const terminaNoDiaSeguinte =
+                    bh.horario_por_dia?.[String(d.id)] !== undefined && horario.end <= horario.start;
                   return (
-                    <button
-                      key={d.id}
-                      type="button"
-                      onClick={() => toggleWeekday(d.id)}
-                      disabled={disabled}
-                      className={`rounded-md border px-2 py-1 text-xs ${
-                        active
-                          ? "border-primary bg-primary/10 text-primary"
-                          : "border-border/60 text-muted-foreground"
-                      } disabled:cursor-not-allowed disabled:opacity-50`}
-                    >
-                      {t(d.label)}
-                    </button>
+                    <div key={d.id} className="space-y-1" data-testid={`bh_dia_${d.id}`}>
+                      <div className="grid grid-cols-[auto_1fr] items-center gap-2 @min-[24rem]:grid-cols-[auto_2.5rem_1fr_1fr]">
+                        <Switch
+                          id={`bh_dia_${d.id}`}
+                          checked={horario.ativo}
+                          onCheckedChange={(v) => setDiaAtivo(d.id, v)}
+                          disabled={disabled}
+                        />
+                        <Label htmlFor={`bh_dia_${d.id}`} className="text-xs">
+                          {t(d.label)}
+                        </Label>
+                        <span aria-hidden className="text-xs text-muted-foreground @min-[24rem]:hidden">
+                          {t("Início")}
+                        </span>
+                        <Input
+                          id={`bh_inicio_${d.id}`}
+                          type="time"
+                          value={horario.start}
+                          aria-label={t("Início")}
+                          onChange={(e) => setHorarioDoDia(d.id, "start", e.target.value)}
+                          disabled={disabled || !horario.ativo}
+                        />
+                        <span aria-hidden className="text-xs text-muted-foreground @min-[24rem]:hidden">
+                          {t("Fim")}
+                        </span>
+                        <Input
+                          id={`bh_fim_${d.id}`}
+                          type="time"
+                          value={horario.end}
+                          aria-label={t("Fim")}
+                          onChange={(e) => setHorarioDoDia(d.id, "end", e.target.value)}
+                          disabled={disabled || !horario.ativo}
+                        />
+                      </div>
+                      {horario.ativo && terminaNoDiaSeguinte ? (
+                        <p
+                          className="text-xs text-amber-600"
+                          data-testid={`bh_termina_no_dia_seguinte_${d.id}`}
+                        >
+                          {t("termina no dia seguinte")}
+                        </p>
+                      ) : null}
+                    </div>
                   );
                 })}
               </div>
             </div>
+            <p className="text-xs text-muted-foreground" data-testid="bh_aviso_janela_de_resposta">
+              {t(
+                "O agente só responde dentro da janela de resposta do número. Ela herda a janela de disparo (7h às 22h); para atender à noite ou no fim de semana, ajuste Conexões → Janela de resposta (horário local) para 0 e 24.",
+              )}
+            </p>
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <Switch

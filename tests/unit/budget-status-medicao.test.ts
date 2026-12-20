@@ -262,6 +262,15 @@ describe("o furo de medição é medido, não presumido", () => {
       }
     });
 
+    it("chamada na reserva da assinatura SEM preço ACENDE: a reserva é a chave OpenAI paga por token (#6304)", async () => {
+      // Sem preço, o gasto da reserva fica fora do teto — é exatamente o furo
+      // que este aviso existe para mostrar. A origem própria não a isenta.
+      expect(
+        await avisa(semCusto({ origem_da_escolha: "reserva_da_assinatura" })),
+        "a linha da reserva da assinatura sem preço não acendeu o aviso",
+      ).toBe(true);
+    });
+
     it("transcrição pelo modelo da organização (degrau 4) SEM preço ACENDE: é LLM cobrado por token", async () => {
       // Excluir o `purpose` inteiro apagava o aviso justamente aqui: o gasto
       // desse áudio não entra na soma do teto, e o card dizia que entrava.

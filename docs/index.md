@@ -85,7 +85,7 @@ Detalham schema SQL e payloads exatos. **Consulte antes de modelar qualquer cois
 | [`specs/17`](specs/17-spec-indice-de-atrito.md) | **Índice de Atrito** — medir o propósito (menor atrito p/ os dois lados), não a atividade |
 | [`specs/18`](specs/18-spec-voice-calls-wacalls.md) | Chamada de voz WhatsApp (WaCalls) — rascunho, sem sub-PRD dedicado |
 | [`specs/extensoes-declarativas-v1.md`](specs/extensoes-declarativas-v1.md) | **Extensões declarativas v1** — pacote JSON estrito, catálogo admitido pelo dono da instalação, ativação por organização, guia no hub CRM |
-| [`integracao/webhooks-de-saida.md`](integracao/webhooks-de-saida.md) | Webhook de saída do lado de quem recebe: cabeçalhos, assinatura com carimbo de tempo, id de entrega, exemplos em Node e Python |
+| [`integracao/webhooks-de-saida.md`](integracao/webhooks-de-saida.md) | Webhook de saída do lado de quem recebe: cabeçalhos, assinatura com carimbo de tempo, id de entrega, exemplos em Node e Python, itens do negócio ganho (`lead.won`) e o esboço de um receptor de impressão (depende da #4860) |
 | [`integracao/mcp-oauth-por-contato.md`](integracao/mcp-oauth-por-contato.md) | Servidores MCP por agente com OAuth por contato: cadastro, link de autorização na conversa, escrita delegada, revogação e LGPD |
 | [`integracao/hotelaria-adaptadores.md`](integracao/hotelaria-adaptadores.md) | Hotelaria: ligar qualquer PMS pela conexão universal (webhook + tradutor) e construir um adaptador (contrato, kit de conformidade, exemplo Cloudbeds); mapa em [`architecture/hotelaria.architecture.json`](architecture/hotelaria.architecture.json) |
 | [`specs/RECONCILIATION-LOG.md`](specs/RECONCILIATION-LOG.md) | Log de reconciliação entre specs |
@@ -224,3 +224,8 @@ anterior à v1.0.0; regenere (`/graphify .`) antes de confiar em detalhe fino.
 - [Contratos e limites documentados](research/2026-11-06-amigo-api.md)
 - [Evidências e limites da validação local](research/2026-11-07-amigo-api-validation.md)
 - [Mapa de integração](architecture/amigo-api.architecture.json)
+
+### Feegow
+
+- [Configuração e operação do módulo piloto](feegow-api.md)
+- [Mapa de integração](architecture/feegow-api.architecture.json)

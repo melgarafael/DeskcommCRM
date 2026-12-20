@@ -54,6 +54,7 @@ import { resolverAgenteDaConversa, type CandidatoDeAgente } from "@/lib/ai/agent
 import { ehMensagemInstitucional } from "@/lib/messaging/modo-de-envio";
 import { instanteDoBanco } from "@/lib/tempo/agora";
 
+import { TIPOS_QUE_NAO_SAO_FALA_FILTRO } from "./devolucao-ao-rodizio";
 import { ultimaFalaEDaEquipe, type MensagemParaRegua } from "./fala-da-equipe";
 import {
   lerPendenciaNaPausa,
@@ -74,9 +75,10 @@ export type MotivoParaNaoRetomar =
   /** A conversa não tem mensagem nenhuma. */
   | "sem_mensagens"
   /**
-   * A última fala é do cliente e o turno dela RODOU (é a que causou a passagem,
-   * ou o turno de resposta normal cuida), ou é da própria IA/automação (já houve
-   * quem falasse depois da equipe).
+   * A última fala é do cliente e não ficou pendente (é a que causou a passagem, ou
+   * o turno de resposta normal cuida), ou é da própria IA/automação (já houve quem
+   * falasse depois da equipe). Pendente é a que tem marcador: o turno dela foi
+   * pulado na pausa, ou cancelado na fila quando alguém assumiu (#6249).
    */
   | "ultima_fala_nao_e_da_equipe"
   /**
@@ -324,6 +326,11 @@ export function createSupabaseRetomadaAoDevolverDb(admin: SupabaseClient): Retom
         .select("direction, sent_via, metadata, created_at")
         .eq("organization_id", orgId)
         .eq("conversation_id", conversationId)
+        // Reação e aviso de sistema não são fala, de nenhum dos lados (#6303): um 👍
+        // depois do orçamento ou da mensagem pendente a escondia, e a devolução
+        // ficava calada. A régua é a do rodízio (`devolucao-ao-rodizio.ts`); o
+        // turno de retomada confere com a mesma (`runRetomadaAoDevolver`).
+        .not("type", "in", TIPOS_QUE_NAO_SAO_FALA_FILTRO)
         .order("sent_at", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(20);
@@ -414,6 +421,20 @@ export function opcaoDoAgenteDaConversa(
   agentes: readonly AgenteComVersao[],
   conversa: { channelSessionId: string; activeAgentId: string | null },
 ): boolean | null {
+  return opcaoDoAgenteDaConversaCom(agentes, conversa, lerRetomarAoDevolver);
+}
+
+/**
+ * A mesma pergunta de "quem atende?", com o LEITOR da opção injetado — para
+ * opções irmãs no `trigger_config` (ex.: `reacao_abre_turno`, #6519) reusarem a
+ * régua sem escrever uma quarta resolução de agente. `null` = ninguém atende
+ * (ou quem atende está em modo assistido, que não retoma nem abre turno).
+ */
+export function opcaoDoAgenteDaConversaCom(
+  agentes: readonly AgenteComVersao[],
+  conversa: { channelSessionId: string; activeAgentId: string | null },
+  lerOpcao: (triggerConfig: unknown) => boolean,
+): boolean | null {
   const versaoDe = (a: AgenteComVersao): VersaoDoAgente | null =>
     (Array.isArray(a.versao) ? a.versao[0] : a.versao) ?? null;
   const versoesPublicadasNaSessao = agentes
@@ -430,5 +451,5 @@ export function opcaoDoAgenteDaConversa(
   if (agente === null || agente.operation_mode === "assisted") return null;
   const versao = versaoDe(agente);
   if (versao === null || versao.status !== "published") return null;
-  return lerRetomarAoDevolver(versao.trigger_config);
+  return lerOpcao(versao.trigger_config);
 }

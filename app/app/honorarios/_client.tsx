@@ -147,7 +147,9 @@ export function Honorarios({ podeGerenciar }: { podeGerenciar: boolean }) {
         ) : null}
       </section>
 
-      {selecionado ? <Parcelas contratoId={selecionado} podeGerenciar={podeGerenciar} /> : null}
+      {selecionado ? (
+        <Parcelas key={selecionado} contratoId={selecionado} podeGerenciar={podeGerenciar} />
+      ) : null}
     </div>
   );
 }

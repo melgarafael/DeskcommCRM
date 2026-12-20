@@ -82,6 +82,7 @@ export const ApiErrorCodes = {
   // paciente/unidade/médico; o resultado lá não foi confirmado; a mudança pedida
   // não existe na API deles; a conexão não pôde ser lida.
   agenda_amigo_context_required: "agenda_amigo_context_required",
+  agenda_feegow_context_required: "agenda_feegow_context_required",
   agenda_amigo_unconfirmed: "agenda_amigo_unconfirmed",
   agenda_amigo_unsupported_change: "agenda_amigo_unsupported_change",
   agenda_provider_unavailable: "agenda_provider_unavailable",
@@ -192,6 +193,7 @@ export const ApiErrorCodes = {
   copia_aberta_no_funil: "copia_aberta_no_funil",
   duplicate_external_id: "duplicate_external_id",
   event_gone: "event_gone", // resend de run cujo event_log original foi apagado (on delete set null)
+  event_content_expired: "event_content_expired", // resend/disparo de run cujo evento já teve o conteúdo esvaziado pela retenção
   // Doc 301 = B: o disparo do que ficou parado no assistido caiu fora da janela de envio
   // (ou no limite do dia); nada saiu, o aviso volta a ficar aberto.
   dispatch_postponed: "dispatch_postponed",

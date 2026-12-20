@@ -53,15 +53,21 @@ const MARCA = "serper:";
  */
 const CONECTIVO: Record<Idioma, string> = {
   "pt-BR": "em",
+  "pt-PT": "em",
   es: "en",
   en: "in",
+  fr: "à",
 };
 
 /** O `hl` que a Serper entende para cada idioma da casa. */
 const HL: Record<Idioma, string> = {
   "pt-BR": "pt-br",
+  // `pt-pt` existe no Google; sem a linha, a busca de uma organização portuguesa
+  // sairia com `hl` brasileiro e traria o rótulo da empresa em pt-BR.
+  "pt-PT": "pt-pt",
   es: "es",
   en: "en",
+  fr: "fr",
 };
 
 interface BuscaCodificada {

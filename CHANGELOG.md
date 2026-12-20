@@ -8,6 +8,1703 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.162.1] — 2026-12-19
+
+### Corrigido
+
+- **A lista de Relatórios do dia aparece em inglês para quem usa o sistema nesse idioma** Com o idioma em inglês, a lista em Operação › Relatórios do dia mostrava em português o título, o texto de apresentação, o aviso de lista vazia e os nomes das colunas. Agora esses textos aparecem em inglês. Contribuição de @felipetmasiero (#6658, a partir da #6601).
+
+- **As bibliotecas do sistema sobem de versão, incluindo o Next.js 16.5.2** Trinta e três bibliotecas sobem de versão dentro do mesmo número maior. A principal é o Next.js 16.5.2, com as correções de segurança publicadas pelo próprio projeto Next. Nada muda no uso do sistema e a atualização não pede nenhuma ação de quem opera a instalação. (#6660)
+
+- **A aba Pacientes do Feegow aparece em inglês quando o idioma da tela é English** Com o idioma em English, a aba Pacientes de Integrações › Feegow (título, instrução de busca, campos, botão, avisos de erro, de conexão e de lista vazia, e o rótulo do ID) deixa de aparecer em português. Os demais idiomas não mudam. Contribuição de @openagents-bot (#6657, a partir da #6600).
+
+- **Desinstalar o app da Nuvemshop apaga só os dados que vieram da loja, e a organização continua funcionando** Quando o lojista desinstalava o app da Nuvemshop, o aviso de exclusão que a Nuvemshop envia anonimizava todos os contatos da organização (inclusive quem só falou pelo WhatsApp), os pedidos de todas as lojas e deixava a organização parada, sem botão para reativá-la. Agora esse aviso anonimiza só os pedidos que vieram da Nuvemshop e desconecta a integração, apagando o token de acesso. Os contatos, as conversas, os pedidos de outras lojas (Yampi, VTEX, Shopify) e a organização continuam como estavam, e o pedido de LGPD registra o que foi apagado. Apagar a organização inteira continua possível pela exclusão na administração da plataforma. Organizações que já foram paradas por esse aviso antes desta versão não são reativadas automaticamente.
+
+## [1.162.0] — 2026-12-19
+
+### Adicionado
+
+- **Extensões podem pedir autorização explícita para conduzir uma coleta na conversa** A organização autoriza separadamente o envio de mensagens e a passagem para uma
+  pessoa. Sem esse aceite, o atendimento segue pela IA. Uma coleta em andamento é
+  encerrada quando a extensão muda de versão, é reconfigurada ou deixa de estar
+  ativa; reativar não reaproveita respostas de uma coleta antiga. A linha do tempo
+  registra quando a extensão assume e devolve a conversa, sem copiar as respostas.
+
+  A extensão Consulta de laudos encaminha patologia diretamente à equipe e pergunta
+  só os dados pendentes de biópsia ou radiologia. Pode aproveitar uma categoria já
+  presente nas mensagens enviadas na mesma conversa, se a organização autorizar essa
+  leitura separadamente. Sem essa autorização, usa as respostas atuais. Ela não
+  consulta resultados nem informa prazo ou status de exame.
+
+  Contribuições de @webtecnica e Surya (@sprakashsurya-debug) no #3474 e de
+  @guptasp82-jpg no #3063, a partir da #3076; adaptado no #5578.
+
+### Alterado
+
+- **Foto, áudio ou documento no meio da coleta de uma extensão repetem a pergunta e não apagam as respostas** Quando o cliente manda uma mídia enquanto a extensão está coletando dados (por
+  exemplo, a foto do laudo na hora em que a pergunta era o nome do paciente), a
+  pergunta pendente é repetida e as respostas já dadas continuam guardadas. A mídia
+  nunca vira o valor de um campo e nunca começa uma coleta. Se o cliente insistir
+  sem responder, a conversa passa para a equipe com o que já foi coletado. A decisão
+  usa o tipo da mensagem, e não o texto que o sistema monta para a mídia.
+
+  O critério veio da análise de @guptasp82-jpg no #3063 e no #3076. O fluxo da
+  extensão é trabalho de @webtecnica, Surya (@sprakashsurya-debug), @guptasp82-jpg
+  e @melgarafael nos pedidos #3474, #3477 e #5578.
+
+### Corrigido
+
+- **A busca de telefone respeita o intervalo de três dias quando o número já está em outra ficha** Quando o canal informava um número já cadastrado em outra ficha, o sistema repetia a consulta a cada 30 minutos e atrasava a busca dos demais contatos. Agora ele registra a tentativa, aguarda três dias para consultar a ficha de novo e conta esses casos separadamente das consultas sem resposta.
+
+  Contribuição de @webinstudio-plugins (#6652, a partir do relato de @hudson-souza-mkt na #6606).
+
+- **A atualização preserva a compatibilidade das extensões já instaladas** Os pacotes já publicados continuam sendo aceitos. A Consulta de laudos declara
+  o contrato novo de que precisa, sem mudar os três pacotes anteriores nem suas
+  autorizações. A instalação continua separada do aceite de cada organização.
+
+- **Pedido de exclusão em revisão pode ser reprocessado, e a nova tentativa inclui os contatos que falharam** Quando a exclusão de uma loja inteira falhava em algum contato por um motivo passageiro, as novas tentativas automáticas não voltavam a esse contato, e o pedido acabava marcado como falho sem dizer por quê. Agora cada tentativa percorre de novo os contatos que ainda não foram excluídos, e o pedido que chega ao limite de tentativas continua em revisão com o motivo original. Na tela do pedido, o botão de aprovação passa a aparecer também para pedidos de exclusão em revisão, para refazer o processamento; um pedido aprovado que esgota as tentativas volta à revisão em vez de ficar marcado como falho. A exclusão de loja inteira alcança só os contatos que já existiam quando o pedido chegou.
+
+## [1.161.0] — 2026-12-19
+
+### Adicionado
+
+- **O comentário do YouTube vira conversa na Inbox, com a IA desligada** O canal do YouTube, que já estava no catálogo de Redes sociais pela porta intermediada, agora entrega **comentários de um vídeo como conversas na Inbox**. Em **Redes sociais**, o canal de comentários ganha o campo para colar o link ou o id do vídeo e a ação **Ler comentários do vídeo**: cada comentário lido vira um contato do autor, uma conversa do canal `youtube` e uma mensagem de entrada no histórico — o mesmo desenho de mensagem direta que o atendente já usa no Inbox. Reler o mesmo vídeo não duplica conversa nem mensagem.
+
+  As travas do desenho social vêm gravadas na própria conversa: a **IA nasce desligada** (`bot_silenced_until = 'infinity'`), como em atendimento humano, e a regra de **publicação pública fica com gerente para cima** — atendente, observador e operador de IA não publicam em nome da empresa em público. O compositor de mensagem direta reconhece a conversa de comentário e explica o motivo em vez de tentar enviar.
+
+  Para a leitura ter onde acontecer, conectar uma conta do YouTube em **Redes sociais** cria o canal com a **identidade do canal** (`youtube_channel_id`, vindo do id da conta na plataforma) gravada na própria sessão — antes, ninguém gravava essa chave e toda sessão real era recusada. O canal do YouTube nasce como canal de **comentário**: não assina webhook, não recebe mensagem direta e não aparece como destino de mensagem no seletor de canal do agente. Sessão de YouTube criada antes desta versão é consertada ao reconectar a conta; enquanto não for, a leitura recusa dizendo que o id do canal não está gravado e que é preciso reconectar em Redes sociais.
+
+  O comentário lido também ganha marca e cor próprias na Inbox (logo do YouTube no cabeçalho e na lista) e a Inbox aceita `youtube` em `conversations.channel` (migration 9769). A leitura é **sob demanda** e usa a chave da API do YouTube (`YOUTUBE_API_KEY`); sem a chave, a chamada não sai e a frase diz o que configurar, em vez de um erro genérico do Google.
+
+  Continuam fora desta fatia: publicar a resposta em público (o transporte da ação), avisar quando chega comentário novo por webhook ou polling, e conectar o canal por OAuth. Contribuição de @webtecnica (#5773).
+
+- **Cliente que volta — o negócio retomado devolve a conversa calada à IA e passa ao agente da etapa (opção por funil, desligada de fábrica)** Quando um negócio perdido ou ganho era retomado como novo negócio, o card novo nascia na etapa de retorno, mas a conversa do contato continuava calada desde a passagem para uma pessoa, e a IA só voltava a falar se alguém lembrasse de "Devolver ao automático". O agente da etapa também não assumia, porque ele só reage a quem muda de etapa, e o card retomado já nasce nela. Agora cada funil tem a opção **Cliente que volta: devolver a conversa à IA e passar ao agente da etapa**, em Configurações › Funis, desligada de fábrica. Ligada, a retomada devolve ao automático a conversa que estava calada sem ninguém no comando, inclusive a que a IA passou para a equipe, e passa a conversa ao agente da etapa. Contato marcado como sempre atendimento humano, contato que recusou o atendimento automatizado e conversa com uma pessoa no comando nunca são devolvidos, e quem não ligar a opção não nota nada. Se o agente da etapa tiver "Continuar a conversa assim que a equipe devolver ao automático" ligada, ele também responde à mensagem que o cliente mandou enquanto a conversa estava calada.
+
+  Contribuição de @xofrd (#6463).
+
+### Corrigido
+
+- **Fechar, liberar ou ligar "IA com o dono" num comentário do YouTube não religa mais a IA** O comentário do YouTube vira conversa na Inbox com a IA desligada, porque ali não existe mensagem direta para ela responder. Três ações tiravam esse silêncio: **Fechar** a conversa (quando ela nunca tinha sido escalada), **Liberar** de volta para a fila e ligar **"IA com o dono"**. Agora o próprio banco mantém a IA desligada em toda conversa de comentário, qualquer que seja a ação ou o caminho (tela, API, MCP ou automação), e conversas de comentário que já tinham perdido o silêncio voltam a ficar caladas ao atualizar (migration 9770). As conversas de WhatsApp e dos demais canais continuam voltando ao automático como antes.
+
+- **O pedido de exclusão de cliente vindo da Nuvemshop guarda só o identificador do cliente na loja** Ao receber da Nuvemshop o pedido de exclusão de um cliente, o registro do pedido guardava os dados que vieram junto (e-mail, telefone e documento) e os mantinha depois da exclusão. Agora ele guarda só o identificador do cliente na loja, que é o que o processamento usa. Na atualização, os pedidos de exclusão já registrados, em qualquer situação, têm esses dados removidos do registro.
+
+## [1.160.1] — 2026-12-19
+
+### Corrigido
+
+- **Contatos pessoais: privacidade vale para qualquer quantidade, sem teto de ids** Quando a organização passava de cerca de 135 contatos marcados como pessoais (ou de 500 no limite interno), o corte que escondia as conversas pessoais nas abas de trabalho deixava de incluir os contatos que sobraram: conversas de outras pessoas voltavam a aparecer em Automático, Fila, Minhas, Todas, Fechadas e Arquivadas, com nome, horário e prévia da última mensagem, e as contagens dos badges não batiam com as listas. O mesmo corte limitava chamadas, histórico de voz e negócios. Agora a regra é decidida no banco por campos calculados do Postgres (mesmo padrão do marcador do contato), sem lista de ids na URL e sem limite de quantidade: o pessoal de outra pessoa nunca aparece para ninguém, admin e gerente incluídos, e o dono continua vendo todos os seus na aba Pessoal. Contatos sem dono não aparecem para ninguém, e chamadas/negócios sem contato vinculado continuam aparecendo. As abas e os badges passam a contar o mesmo conjunto para qualquer número de contatos pessoais. A atualização aplica uma migration idempotente e não exige ação na VPS. Contribuição de @lx3133584 (#6641, a partir do pedido de @niluzz na #6473).
+
+- **A edição das etapas de um funil agora aparece toda em inglês quando o idioma da tela é English** Em Configurações › Funis, ao editar as etapas de um funil com o idioma em English, a cor da etapa, o agente que atende, a ajuda de reordenar e o rótulo, a ajuda e o exemplo do critério da etapa continuavam em português. Agora essas frases têm tradução e a tela fica toda em inglês. Contribuição de @sapeyasapeya-create (#6645).
+
+- **O filtro de prazo da lista de pedidos LGPD mostra os pedidos já na primeira página** Em LGPD › Solicitações, ao filtrar por prazo (Vencido, Crítico, Atenção ou OK), a primeira página podia aparecer vazia enquanto os pedidos do filtro estavam nas páginas seguintes, e o contador do topo mostrava o total sem o filtro. Agora o filtro vale antes da paginação: a primeira página traz os pedidos certos e o contador e a paginação mostram o total filtrado. Contribuição de @webinstudio-plugins (#6647).
+
+- **O pedido de exclusão de cliente vindo da Nuvemshop considera a lista de pedidos da loja** O webhook `customers/redact` da Nuvemshop passa a ler a lista de pedidos pelo nome que a documentação da plataforma usa, e o processamento do pedido aplica a anonimização a esses pedidos e aos registrados com o identificador do cliente na loja. Valores, status e datas dos pedidos continuam preservados. Um pedido já anonimizado que a loja reenvia não volta a ser ligado ao cliente, e a exclusão da loja inteira passa a anonimizar todos os pedidos e todos os contatos da organização antes de concluir, em lotes.
+
+## [1.160.0] — 2026-12-19
+
+### Adicionado
+
+- **O administrador agenda a atualização do sistema para um dia e uma hora, e todos os usuários são avisados** Em Configurações › Atualização, quando há uma versão nova, o administrador da instalação passa a ter o bloco "Agendar atualização": ele escolhe a data e a hora de início (entre 30 minutos e 30 dias a partir de agora, no fuso do navegador, que a tela informa) e clica em "Agendar". A atualização começa em até 5 minutos depois do horário escolhido; se o servidor tiver uma janela de manutenção configurada, ela só começa quando essa janela abrir. Se não começar em até 30 minutos depois do horário (por exemplo, porque o servidor estava desligado), ela não começa mais sozinha: a tela avisa, e o administrador escolhe um novo horário ou cancela. A versão a ser instalada fica definida no momento do agendamento: se sair uma versão mais nova, a tela avisa e, para instalá-la, basta cancelar e agendar de novo. Enquanto a atualização não começa, o administrador pode usar "Trocar horário" ou "Cancelar agendamento da atualização", e a tela mostra o motivo quando o início é adiado. Os outros botões da tela ("Atualizar agora", "Voltar para a versão anterior" e "Forçar atualização") continuam disponíveis e, se forem usados, dispensam o agendamento. O agendamento também é descartado se quem agendou deixar de ser administrador da plataforma antes do horário.
+
+  Todos os usuários de todas as organizações são avisados. Ao entrar no sistema ou recarregar a página, uma vez por sessão, aparece um "Aviso de manutenção" com a frase "Atualização do sistema agendada para {data} às {hora} ({fuso}), com previsão de 15 a 30 minutos para retorno.", e uma faixa no topo da tela, que cada pessoa pode fechar, permanece até a atualização terminar. Nenhum dos dois mostra a versão nem quem agendou. Quem entra pelo acesso de suporte vê só a faixa. O aviso e a faixa refletem o cancelamento ou a troca de horário em cerca de um minuto, e os textos estão disponíveis em português, espanhol, inglês, francês e português de Portugal.
+
+  Contribuição de @strnchn (#6610, a partir do pedido de @alziromoraes na #5562).
+
+- **Extensões podem oferecer uma disposição pronta de tela, como a Inbox em trilho** Uma extensão declarativa agora pode declarar uma disposição de tela de uma lista fechada do produto e a organização escolhe aplicá-la, sem manter fork. O primeiro exemplo é **Inbox em trilho**: a ficha do contato nasce recolhida no trilho estreito e a conversa ganha o espaço, como a Inbox já sabe fazer. A escolha vale só para a organização que escolheu, mora na configuração da extensão e sai pelo mesmo lugar — escolher "Nenhuma" ou desativar a extensão devolve o padrão do produto. O layout muda apenas a disposição: cores continuam por conta do tema e da marca da empresa. A disposição é só o ponto de partida: quem abrir ou recolher a ficha pelo botão encontra a tela como deixou, mesmo com a disposição da empresa ligada. O repositório traz uma extensão de exemplo que usa o recurso (`extensoes/exemplos/deskcomm/inbox-em-trilho-1.0.0.json`); ela não entra no catálogo oficial da loja. Quem não instala extensão não vê diferença. Contribuição de @webtecnica (#6488, a partir da #5977).
+
+- **Conexão pode adiar o negócio da conversa iniciada pelo celular até o contato responder** Em **Conexões**, cada número do WhatsApp ganhou a opção **Conversa iniciada pelo celular**. Em `Na hora (como hoje)` — o padrão de toda instalação existente — a primeira fala do operador pelo celular continua abrindo o card na hora, como desde a #2448. Em `Só quando o contato responder`, essa fala não cria o card: a conversa e o contato nascem e ficam no Inbox, e o card nasce na primeira resposta do contato, pela etapa de entrada e com a origem `whatsapp_operador` dizendo que a conversa começou pelo operador.
+
+  A opção vale só para esta porta. A conversa recebida (anúncio, orgânico) não muda por nenhum dos valores, e o interruptor **Conversas novas criam negócio no funil** continua valendo por cima: desligado, nenhuma porta cria card. Nenhuma ação necessária na VPS.
+
+  Contribuição de @webtecnica (#6540, a partir do pedido de @LukasWyver na #6462).
+
+- **A sugestão de etapa do funil feita pela IA ganha uma avaliação própria** Nada muda no atendimento. A equipe técnica agora tem como testar se o modelo de IA que sugere em que etapa do funil a conversa está acerta a etapa pelo que o cliente confirmou — verba, quem decide, prazo, aceite ou desistência — e não pelo que a loja fez, sem confundir uma objeção de preço com uma desistência. Contribuição de @davidcelekli (#6640).
+
+### Alterado
+
+- **O custo do produto segue a mesma regra de papel da proposta** O custo do produto acompanha a regra que a margem da proposta já usava: gestor e administrador recebem o custo na tela de Produtos e na lista de produtos da API; os demais papéis seguem com nome, preço, moeda e estoque. A regra vale também no banco: a coluna de custo passa a ser lida só pelo servidor, que confere o papel antes. Nada muda para quem cadastra, edita ou importa o catálogo.
+
+### Corrigido
+
+- **A Agenda indica onde consultar horários quando a clínica usa Feegow ou Amigo** Quando o Feegow ou o Amigo é a agenda principal, a grade do CRM informa onde consultar os horários em vez de mostrar uma falha. A agenda local e os avisos de falhas reais continuam funcionando como antes. Contribuição de @LukasWyver (#6636).
+
+- **O formulário Cadastrar hotel aparece em inglês quando o idioma da tela é English** Com o idioma em English, o formulário de Hotelaria › Hotéis › Cadastrar hotel, o botão "Cadastrando…" e a mensagem "Hotel cadastrado" deixam de aparecer em português. Os demais idiomas não mudam. Contribuição de @openagents-bot (#6644, a partir da #6602).
+
+- **A sugestão de etapa da IA não troca mais "perdido" por "ganho" quando o modelo explica a resposta** Antes de cada resposta, a IA sugere ao agente em que etapa do funil a conversa está. Quando o modelo respondia com mais de uma etapa no texto, por exemplo "lost, not won", valia a etapa que vinha primeiro na lista do funil, e a dica dizia "ganho" para uma conversa perdida. Agora vale a primeira etapa que aparece na resposta, e uma etapa negada logo antes ("not won") é ignorada. Quando o modelo responde só com a etapa, nada muda. Contribuição de @davidcelekli (#6643).
+
+## [1.159.0] — 2026-12-19
+
+### ⚠️ Requer atenção
+
+- **A IA só consulta a agenda do profissional autorizado no Feegow** Se a clínica escolheu um profissional para a IA e ela oferecia horários de outros médicos, ela deixa de fazer isso. Para voltar a consultar todos, deixe o campo do profissional vazio. Contribuição de @LukasWyver (#6618).
+
+### Adicionado
+
+- **A Yampi entra como módulo opcional, com pedidos que viram linhas em Pedidos e cinco gatilhos de automação (pedido criado, pago, pagamento recusado, rastreio e carrinho abandonado)** Quem vende pelo checkout da Yampi pode ligar o módulo "Conector nativo Yampi" em Painel da plataforma → Recursos opcionais (e, numa instalação com várias empresas, na própria empresa). Ligado, a empresa ganha a tela de integração da Yampi, onde o administrador salva a chave secreta do webhook e copia a URL que cola na Yampi. Cada aviso da Yampi passa pela conferência da assinatura, e o mesmo aviso reenviado não é processado duas vezes. Pedido criado, pago ou com rastreio atualizado vira (ou atualiza) a linha em Pedidos. Pagamento recusado e carrinho abandonado não criam pedido: eles só disparam o gatilho de automação. As automações ganham cinco gatilhos: pedido criado (com a condição "PIX pendente"), pedido pago, pagamento recusado, rastreio atualizado e carrinho abandonado. O módulo nasce desligado: quem não usa Yampi não vê a tela nem os gatilhos, e o endereço do webhook responde 404.
+
+  Contribuição de @DevZcastle (#5853).
+
+- **O aplicativo avisa quando há versão nova, mantém as notificações funcionando e ganha atalhos no ícone** Quem usa o sistema como aplicativo (ou deixa a aba aberta por dias) passa a ver uma faixa no topo quando o servidor é atualizado, com o botão "Recarregar". A faixa só informa: a página nunca recarrega sozinha, e o aviso só aparece entre versões publicadas.
+
+  Quando o navegador troca por conta própria a inscrição de notificações de um aparelho, o sistema agora a renova no servidor, e o aparelho continua recebendo os avisos. A empresa e os tipos de aviso que a pessoa tinha silenciado são mantidos sempre que o navegador informa a inscrição anterior ou o aparelho já estava inscrito. O ícone do aplicativo ganha atalhos para Inbox, Agenda e Funis, com os nomes no idioma do aparelho.
+
+  A tela "App no celular" passa a se chamar "Instalar o aplicativo", com orientação para computador e celular, e o menu do usuário ganha o item "Instalar o aplicativo" nos aparelhos em que há um jeito direto de instalar. Nenhuma ação é necessária na VPS.
+
+  Contribuição de @strnchn (#6617, a partir da #6612).
+
+- **Teste o agente com um contato cadastrado** O painel de teste do agente permite escolher um contato cadastrado da própria empresa. Com ele, as ferramentas de leitura (dados do contato, histórico, notas) respondem com o que está no cadastro, em vez de ficarem de fora do teste. Nada é enviado e nada é gravado no contato: o run continua registrado como teste. Contato bloqueado, anonimizado ou de outra empresa não pode ser escolhido. Contribuição de @ararquitetura (recorte do #4951, entrou pelo #6629).
+
+### Alterado
+
+- **Eventos internos passam a levar só identificadores, e o conteúdo dos processados tem prazo** O aviso de pedido da Loja Integrada continua virando pedido do mesmo jeito; por dentro, o evento que o sistema usa para processá-lo passou a apontar para o registro do aviso, que já tem prazo de guarda, em vez de carregar o pedido inteiro. Os eventos internos já processados ficam guardados como antes, mas o texto que viajava neles sai depois de 14 dias, pela rotina diária de retenção. Nada muda na tela nem na configuração.
+
+- **O catálogo do Feegow usa o nome Procedimentos** Em Integrações > Feegow > Catálogos, a categoria que lista os procedimentos do Feegow passou a se chamar "Procedimentos". O identificador técnico continua sendo o mesmo usado para consultar e marcar uma consulta.
+
+  Contribuição de @LukasWyver (#6623, #6626).
+
+### Corrigido
+
+- **A conferência de campo personalizado passa a ocultar NIF, IBAN e código postal de Portugal** Quando a conferência de campo personalizado está ligada, as mensagens do cliente que ela lê passam a ter NIF, IBAN e código postal de Portugal ocultados, como já acontecia no restante do sistema. O valor que está sendo conferido (por exemplo, o CEP que o cliente digitou) continua aparecendo como ele escreveu, e a conferência continua aceitando esse valor. Nenhuma ação é necessária na VPS.
+
+- **Mensagens de erro e telas de integração que ainda apareciam em português agora aparecem em francês** Com a tela em francês, 247 frases que ainda não tinham tradução francesa apareciam em português: mensagens de erro devolvidas pelas rotas (propostas, conversas, campanhas, bancos externos, produtos, contatos), as descrições de módulos em Admin › Sistema (Loja Integrada, Yampi, recebimento pela InfinitePay), a tela da Yampi, os avisos da conexão com o Google Agenda e o Google Ads, a conexão da conta ChatGPT e os avisos da Nuvemshop. Todas passaram a ter tradução francesa, seguindo `docs/i18n/fr-glossaire.md`. Nada muda para quem usa a tela em outro idioma, nem para quem opera a VPS.
+
+  Contribuição de @rapyogo (#6631, a partir da #6273).
+
+- **As 68 frases que chegaram depois da interface em francês agora aparecem em francês** Com a tela em francês, frases de recursos que entraram depois do francês ainda apareciam em português, como "Horário por dia da semana" ao lado do horário de atendimento do agente, a configuração pronta de respostas rápidas do WhatsApp, a escada de transcrição dos áudios e a margem bruta. As 68 passaram a ter tradução francesa, seguindo o glossário em `docs/i18n/fr-glossaire.md`. Nada muda para quem usa a tela em outro idioma, nem para quem opera a VPS.
+
+  Contribuição de @rapyogo (#6622, a partir da #6273).
+
+- **A reentrega de um aviso de LGPD da Nuvemshop não cria mais um segundo pedido de titular** A Nuvemshop reenvia o mesmo aviso de LGPD (apagar os dados de um cliente, apagar os dados da loja ou pedir os dados de um cliente) até receber resposta, por até 48 horas. Cada reenvio criava um pedido LGPD novo para o mesmo titular e disparava de novo o apagamento. Agora o reenvio é reconhecido: se o primeiro aviso já virou pedido, a resposta é de sucesso e nada se repete; se o primeiro ainda está sendo processado, a resposta pede nova tentativa, para que o pedido não se perca caso o primeiro falhe; se o primeiro falhou, o reenvio refaz o trabalho. Um pedido novo e legítimo do mesmo cliente ou da mesma loja, depois de 72 horas, continua virando pedido. Quem atualiza e já tinha avisos repetidos gravados tem as repetições limpas na atualização (fica o primeiro de cada aviso). Nada muda na tela nem na configuração.
+
+  Contribuição de @tadatrolai (#6504), sobre o relato de @angelusbr na #6446. O caso do reenvio que chega com o primeiro ainda em processamento e o teste contra o banco real vieram de @webtecnica (#6529).
+
+- **Funis: atalho do card com domínio sem ponto é recusado já ao salvar** Em Configurações › Funis, um atalho do card com endereço http:// ou https:// cujo domínio não tem ponto (por exemplo https://pedidos/?cliente={{erp_id}} ou http://localhost:3000/) era aceito ao salvar, mas nunca virava botão no card. Agora a linha do atalho mostra "Informe um domínio completo, com ponto (ex.: pedidos.empresa.com)." e o funil só salva depois de o endereço ser corrigido; a gravação no servidor recusa o mesmo endereço. Endereço com IP, como http://192.168.0.10/, continua aceito. Um funil que já tinha um atalho assim gravado vai pedir a correção desse endereço na próxima vez que suas configurações forem salvas. Nenhuma ação é necessária na VPS.
+
+  Contribuição de @webinstudio-plugins (#6635, a partir da #6598).
+
+- **A IA só consulta a agenda do profissional autorizado no Feegow** Em Integrações > Feegow, o profissional escolhido para a IA passou a valer para toda consulta que ela faz: horários livres, dias com vaga, profissionais disponíveis e lista de profissionais. A equipe continua vendo a agenda de todos na tela.
+
+  Contribuição de @LukasWyver (#6618).
+
+- **Quem pediu exclusão não volta a ser cadastrado por avisos antigos da Yampi** Ao anonimizar um contato, o sistema já guardava uma impressão irreversível do telefone. Agora guarda também a do e-mail. Um aviso da Yampi de compra, carrinho ou pagamento feito antes da exclusão não recria o contato nem manda mensagem. Uma compra feita depois da exclusão segue normal. O telefone que chega sem o 55 passa a ser cadastrado como número do Brasil. Um pedido da Yampi sem telefone e sem e-mail do cliente, e sem contato no CRM, passa a ser gravado sem o código do cliente e sem o código de rastreio.
+
+- **Propostas: a margem bruta diz por que cada item ficou fora da conta** No editor de proposta, a nota da margem bruta dizia sempre que os itens fora da conta não tinham custo cadastrado, mesmo quando o que faltava era o preço ("A definir") ou quando o produto estava em outra moeda. Agora a nota conta os itens por motivo, por exemplo "Calculada só sobre 1 de 4 itens. Fora da conta: 1 sem custo cadastrado, 1 com preço a definir, 1 em outra moeda.". Um item sem preço e sem custo conta como sem custo, porque dar preço a ele não o traria para a conta. Quando todos os itens de fora só não têm custo, a frase é a mesma de antes. O valor da margem não muda, ela continua visível só para gestor ou administrador e não entra no documento, na prévia, no PDF nem no envio ao cliente.
+
+  Contribuição de @davidcelekli (#6628).
+
+- **O conector da Yampi segue a mesma régua dos outros conectores para contato mesclado e cliente anonimizado** Pedido da Yampi de um cliente cuja ficha foi mesclada passa a entrar na ficha que ficou. Pedido de um cliente já anonimizado continua atualizando status e valor, mas não volta a ligar contato nem dispara mensagem. Na cópia de dados de um titular pedida pela Nuvemshop entram só os pedidos da Nuvemshop.
+
+## [1.158.0] — 2026-12-18
+
+### Adicionado
+
+- **Cada empresa escolhe o próprio serviço de transcrição de áudio, com o próprio idioma** Numa instalação com mais de uma empresa, quem ouvia o áudio de todas era o serviço de transcrição configurado no servidor: uma empresa que apontasse outro serviço, ou recebesse áudio em espanhol, não tinha como pedir isso pela tela. Agora o ponto "Ouvir o áudio do cliente" tem uma terceira opção, "Serviço compatível com OpenAI", com o endereço do serviço, o modelo, a chave da própria empresa (a mesma credencial de provedor personalizado que ela já cadastra) e, se quiser, o idioma dos áudios. A escolha da empresa passa a valer antes do serviço do servidor, e o idioma dela não é mais o idioma da instalação. Quem não mexe em nada continua exatamente como estava: "Automático" usa o serviço do servidor, e o ElevenLabs (Scribe) segue como a primeira escolha de quem o selecionou. Se a opção for salva sem endereço, a tela explica o que falta e o áudio continua sendo transcrito pelo serviço do servidor, em vez de a chamada sair incompleta.
+
+  Contribuição de @webtecnica (#4727), a partir do pedido de @renatomprado na issue #4713.
+
+- **Funil › cada campo do card pode ser preenchido pela IA a partir da conversa** O funil ganhou, por campo do negócio, a caixa "A IA preenche este campo" ao lado de "A IA pode ler". Marcada, ela declara o campo alvo para o assistente: o `system` recebe o gatilho, a orientação do funil e o valor atual de cada campo, e a descrição de `crm_update_lead` lista a chave, o tipo e as opções. Desmarcada (o padrão), o turno fica igual ao de antes.
+
+  A caixa **não acrescenta ferramenta de escrita ao agente**: a descrição e o bloco só são enriquecidos quando a versão publicada do agente já traz `crm_update_lead`, e a tela avisa isso. Desmarcar "A IA pode ler" apaga também `ia_preenche` e a orientação, porque a leitura é pré-requisito da escrita. O bloco do `system` lê o `custom_fields` do negócio aberto do contato, quando ele tem um só, para não afirmar "vazio" no que a equipe já preencheu.
+
+  Contribuição de @webtecnica (#5456), a partir da issue #5317.
+
+### Alterado
+
+- **A agenda do Feegow mostra o nome da situação de cada agendamento** Em Integrações > Feegow > Agenda, cada agendamento passou a mostrar a situação pelo nome que a clínica usa no Feegow, como "Marcado, confirmado" ou "Desmarcado pelo paciente", no lugar do código. Quando o Feegow não informa o nome, a tela continua mostrando o código.
+
+  Contribuição de @LukasWyver (#6615).
+
+### Corrigido
+
+- **Os filtros "Ações" e "Ator (ID do usuário)" da auditoria da plataforma agora acompanham o idioma da tela** Em Painel da plataforma → Auditoria, o multi-select de ações ("Actions") e o campo de ator ("Actor (user ID)") apareciam em inglês mesmo com o sistema em português ou espanhol. Os dois textos passaram a usar o dicionário de idiomas, exibindo "Ações" e "Ator (ID do usuário)" em português, "Acciones" e "Actor (ID de usuario)" em espanhol, e "Actions" e "Actor (user ID)" em inglês. O comportamento do filtro não mudou: os mesmos valores continuam indo para `actions` e `actor_user_id`.
+
+  Contribuição de @webtecnica (#5854), com o trabalho anterior de @NginxL no #5657, a partir da issue #5640.
+
+- **A aba Configuração do Feegow aparece em inglês quando o idioma da tela é English** As frases da aba Configuração do Feegow que continuavam em português com a tela em English agora estão traduzidas no catálogo em inglês, incluindo as operações que a clínica libera para os agentes e os nomes dos fusos horários. As mensagens de erro do botão Testar conexão, que vêm do servidor, ainda aparecem em português. Com a tela em português, nada muda.
+
+  Nenhuma ação necessária na VPS.
+
+  Contribuição de @sapeyasapeya-create (#6608), a partir da issue #6603.
+
+## [1.157.0] — 2026-12-18
+
+### Adicionado
+
+- **A tela de automações ganha o gatilho "quando a faixa da nota de compra mudar"** Em Automações, a regra agora pode disparar quando a faixa da nota de chance de compra de um negócio muda — por exemplo, quando o cliente vira "quente" e a equipe quer mandar uma mensagem de WhatsApp. O evento é emitido pelo próprio cálculo da nota, uma vez por mudança de faixa (recálculo que devolve a mesma faixa não dispara), e a ação de envio resolve a origem do atendimento como nos outros gatilhos de negócio. A análise de histórico importado só anota: ela grava a nota sem disparar regra deste gatilho. A condição pela nota em regras de automação ainda não está disponível: a nota como condição vale para os fluxos de follow-up (#5355, PR #5410).
+
+  Contribuição de @webtecnica (#5412), a partir do pedido de @niluzz na issue #5354.
+
+- **A compra aprovada do Hotmart move o card aberto do comprador no funil, quando o envio chega assinado** O aviso de compra do **Hotmart** (webhook 2.0.0) passa a ser lido de verdade pela captação. Antes, ele chegava e era recusado com "Nenhum campo mapeável": nome, telefone e e-mail do comprador vêm dentro de blocos (`data.buyer`), e a captação só olhava as chaves do primeiro nível do corpo.
+
+  Agora a captação reconhece o formato do Hotmart pelos caminhos que a própria plataforma declara — `data.buyer.name`, `data.buyer.email`, `data.buyer.checkout_phone` com o DDD em `checkout_phone_code` — e casa o contato por telefone ou e-mail. Comprador de fora do Brasil tem o telefone internacional reconhecido.
+
+  **Levar a compra ao card que a conversa já tinha aberto depende de um envio assinado.** Na fonte que tem *Reaproveitar o card aberto do contato* ligada, a compra aprovada atualiza esse card e o leva para a etapa da fonte, e o card mantém o título que a equipe deu a ele. Essa opção só liga com a assinatura da fonte configurada, e a fonte assinada só aceita envio com `x-deskcomm-signature`. O Hotmart não assina: ele manda um token fixo (`X-HOTMART-HOTTOK`). Então o reaproveitamento hoje funciona quando um intermediário que assina (n8n, Zapier ou um relay) fica entre o Hotmart e o DeskcommCRM. **Ligado direto, o Hotmart ainda não usa esse recurso**: a compra aprovada abre um card novo na etapa da fonte, com o nome do comprador. Os outros avisos não mexem em card nenhum: o de um comprador que ainda não tem card aparece em "Leads recebidos" como recusado, com o motivo; o de uma compra que já virou card aparece lá como repetido. Aceitar o token do Hotmart está em #6595.
+
+  Só a compra paga (`PURCHASE_APPROVED` e `PURCHASE_COMPLETE`) cria ou move o card. Os outros avisos — carrinho abandonado, boleto gerado, cancelamento, reembolso e chargeback — só atualizam a transação e o status num card que já existe e que a fonte alcança, sem mudar a etapa e sem criar card ou contato. Sem card para atualizar, o aviso aparece em "Leads recebidos" como recusado, com o motivo.
+
+  A transação, o status, o produto, a oferta e o preço da compra são gravados no card como campos `hotmart_*`. **Para vê-los no card, cadastre esses campos no funil**: o detalhe do aviso em "Leads recebidos" oferece "Cadastrar como campo do lead" para cada um. Sem o campo cadastrado, o card não os mostra.
+
+  O que ficou de fora: o produto não passa a falar com a API do Hotmart, não cria assinatura e não lê o endereço completo do comprador — só o país, para entender o telefone. Nenhuma fonte de webhook que já existia muda de comportamento: os formatos antigos (formulário plano, Elementor, RD Station e Respondi) continuam sendo lidos como antes, e há caso de regressão para cada um.
+
+  Contribuição de @webtecnica (#4906), a partir do pedido de @hebervalverde na issue #4901.
+
+- **Propostas: o editor mostra a margem bruta pelo custo do catálogo** No editor de proposta, abaixo do total, quem é gestor ou administrador passa a ver a margem bruta do rascunho: receita depois dos descontos de cada item, menos quantidade × custo atual do produto no catálogo, em valor e em percentual. A conta acompanha a edição na tela, antes de salvar. Item à mão e produto sem custo cadastrado ficam fora da conta e a margem aparece como parcial, dizendo quantos itens entraram; sem nenhum custo cadastrado, a tela diz isso em vez de mostrar um percentual. Sem receita depois dos descontos não há percentual. A margem não entra no documento, na prévia, no PDF nem no envio ao cliente, e quem tem papel abaixo de gestor não a vê. Quem não cadastra custo nos produtos não vê mudança além desse aviso.
+
+  Contribuição de @davidcelekli (#6597).
+
+### Alterado
+
+- **Modo "os seus e os do seu setor" vale também para os negócios** No modo de visibilidade `own_and_sector` ("Os seus e os do seu setor"), o atendente passa a ver no funil os negócios dele e os negócios cujo responsável está num setor em comum com o dele — inclusive o de um colega da mesma loja/setor. Antes o modo só valia para conversas e, no funil, os negócios continuavam restritos ao próprio responsável.
+
+  Com setores por loja (por exemplo, "Vendas — Loja A" e "Vendas — Loja B"), o vendedor da Loja A vê os negócios dos vendedores da Loja A e nenhum da Loja B; a mesma régua vale para leitura e escrita (alterar, mover, excluir) e para as atividades, vínculos e inscrições de cadência ligados ao negócio. Negócios sem responsável continuam visíveis apenas para gestor e administrador, como antes.
+
+  Os modos "Tudo", "Os seus e os sem responsável" e "Só os seus" não mudam, e a tela de configuração de atendimento foi atualizada para descrever o novo comportamento. Nenhuma ação é necessária na VPS.
+
+  Contribuição de @webtecnica (#6553), a partir do pedido de @rglucchini-ai na issue #6431.
+
+- **O onboarding passa a ter etapas à esquerda e o passo à direita, com o mesmo rodapé de ações em todos os passos** O indicador de etapas do onboarding era uma linha horizontal de círculos em que o rótulo «Quem trabalha com ele» quebrava em duas linhas e empurrava o círculo 6 para fora do alinhamento; no celular ele virava só números, sem dizer em que etapa a pessoa estava. Agora, a partir de `lg`, as etapas ficam numa coluna à esquerda (círculo com número ou marca de concluída, rótulo ao lado, linha fina ligando os círculos) e o passo numa coluna de até 42 rem à direita; abaixo de `lg` aparece «Etapa N de M · rótulo» com uma barra de progresso e os círculos numa linha só. A navegação continua sendo uma única lista com `aria-label` «Etapas da configuração» e `aria-current="step"` na etapa da rota.
+
+  A página inteira usa um fundo só (some o retângulo mais claro do meio) e os passos ganham um rodapé de ações comum (`OnboardingActions`): Pular ou Voltar à esquerda, a ação principal à direita; no celular os botões empilham com a largura toda, Pular ou Voltar em cima e a ação principal embaixo, perto do polegar (a ordem da tela é a mesma da tecla Tab). Os formulários usam `Field`, `FieldRow`, `CheckboxField` e `Radio`, então rótulo, campo e ajuda ficam alinhados e as caixas de marcar saem na cor da marca. No passo de treinar, provedor e chave ficam na mesma altura e «Guardar a chave» tem o tamanho dos outros botões. Nenhuma ação do servidor, redirecionamento ou regra de passo mudou.
+
+  Contribuição de @strnchn (#6552).
+
+- **A tela de entrada ganha títulos em negrito, mais respiro entre os campos e erros anunciados junto do campo** Login, cadastro, recuperação de senha, troca de senha e verificação em duas etapas (a fachada `app/(public)`) continuam com o logo da instalação no centro, no mesmo tamanho de antes (até 80 px de altura e 192 px de largura), e nenhum texto novo: a primeira tela de uma instalação revendida segue mostrando só a marca dela e o formulário. O que muda é o acabamento: o bloco de logo e formulário fica centrado na altura também no celular (a altura acompanha a barra do navegador), o logo fica 40 px acima do título, os títulos passam a ter peso 700, e o espaço entre os campos aumentou (`space-y-5`, rótulo e campo em `space-y-2`). No login, as mensagens de erro do e-mail e da senha passam a ser anunciadas pelo leitor de tela junto do campo (`aria-describedby`), e a ordem de Tab (e-mail, senha, mostrar senha, entrar) não mudou.
+
+  Contribuição de @strnchn (#6551).
+
+### Corrigido
+
+- **A correção do atendimento identifica quando a IA continua sem responder** Quando um atendimento termina sem resposta, a correção automática pede uma ação explícita: responder pelas ferramentas de envio ou declarar que não há uma pergunta ou solicitação pendente. Se a IA omite ambas sem ter tentado responder antes, a falha fica visível para a equipe, mesmo quando o provedor retorna só texto. Uma resposta truncada ou uma nova tentativa barrada na correção continua sendo falha. O silêncio escolhido depois de um veto anterior preserva a regra existente e não abre caso por si só. Se alguém assume durante a correção, o turno perde a autoridade para abrir caso ou aviso.
+
+  Contribuição de @Sillybilly08 (#5762).
+
+- **A cópia dos dados que o cliente pede passa a trazer os campos personalizados dos negócios dele** Quando um cliente pede a cópia dos dados dele (LGPD art. 18 / RGPD art. 15.º), os negócios dele vinham só com título, estado e valor. Os campos personalizados do funil ficavam de fora, e é ali que muitas equipes guardam dado da pessoa, como NIF e endereço de faturação. A anonimização já apagava esses campos; agora o arquivo de dados também os entrega, no Brasil e em Portugal. A descrição do negócio continua fora do arquivo em todo país, Portugal incluso: é texto livre que pode ter sido escrito pela IA, e o sistema não registra quem o escreveu. O relatório em PDF não mostra nenhum dos dois. Nada muda para quem opera a instalação.
+
+- **Dois testes automáticos deixam de reprovar por causa da hora do dia** Este conserto não muda o sistema instalado. Dois testes da verificação automática dependiam da hora em que rodavam: o das cadências de e-mail reprovava quando começava entre 23h55 e meia-noite (UTC), e o do selo de plantão da Agenda reprovava às 23h59 de Brasília. No selo, a reprovação apontava um defeito de verdade: quem atende o dia inteiro saía do plantão às 23h59. Esse defeito tem conserto próprio, no #6585. Agora cada teste usa um horário próprio, fixo, e passa em qualquer minuto do dia.
+
+- **Quem atende o dia inteiro não sai mais do plantão às 23h59** Quem publicou a jornada 00:00–23:59 (o dia inteiro, do jeito que a tela permite escrever) saía do plantão e do roteamento entre 23:59 e a meia-noite, todo dia: o selo da tela Equipe deixava de dizer "de plantão" e a conversa que chegava nesse minuto voltava para a fila. O turno noturno dividido (22:00–23:59 + 00:00–06:00) perdia esse minuto toda noite. Agora o fim 23:59 cobre o dia até a meia-noite, no selo, no roteamento, no horário das filas e na Agenda, e a API aceita também 24:00 como fim de janela. Os outros horários de fim continuam iguais: uma jornada até as 18:00 termina às 18:00.
+
+  Nenhuma ação necessária na VPS: quem já salvou 23:59 passa a valer até a meia-noite sem editar nada.
+
+- **Onboarding não diz mais que o passo anterior explicou o rascunho quando ele não explicou** Quem pulava o WhatsApp no onboarding chegava a "Veja ele atender" com o funcionário em rascunho, e o quadro dizia "O passo anterior explicou o que falta". Sem número conectado, o passo anterior não mostra aviso nenhum, então a frase era falsa. Agora o quadro diz que dá para resolver o que falta depois, em IA › Agentes, o que vale com ou sem número. Nada mais muda no fluxo (#6590).
+
+  Nenhuma ação necessária na VPS.
+
+- **A aba Atividade explica quando o aviso à equipe não sai porque o gatilho não traz um negócio** Quando uma automação com a ação "Mensagem para a equipe" dispara num gatilho que não traz um negócio (etiqueta no contato, caso, ou negócio apagado antes da execução), a linha da aba Atividade dizia "Não foi possível concluir a ação. Confira o código técnico nos detalhes.", com o detalhe técnico `internal_error`, como se fosse uma falha do sistema. Agora diz "O evento não trouxe um negócio, então não havia o que resumir para a equipe.", também nos outros idiomas da tela. A conferência automática que exige frase para todo motivo de parada passou a enxergar os motivos que passam por funções auxiliares, que era onde esse ficava escondido. Nada muda para quem opera a instalação. A ideia de contar o argumento da chamada como motivo emitido é de @jay23606 (#6591); a cegueira foi achada na #6579.
+
+- **Agente com funil excluído no escopo volta a salvar** Quando um funil marcado em "Em que negócios ele pode mexer" era excluído, o agente não salvava mais ("Um dos funis marcados não existe mais nesta organização") e a tela não mostrava o funil para desmarcar. Agora a aba "Organiza o sistema" avisa que um funil marcado foi excluído e traz o atalho "Desmarque para voltar a salvar.". Um funil **arquivado** que segue marcado também volta a aparecer na lista, com a indicação "(arquivado em Funis)", para poder ser desmarcado. Nenhuma ação é necessária na VPS.
+
+- **Avisos da configuração pronta e do país traduzidos, e o aviso de documento repetido nomeia o documento do país** Três avisos do passo "Configuração pronta" do onboarding (configuração que não pôde ser lida, nada aplicado, e configuração aplicada sem o passo registrado) apareciam em português com a tela em espanhol ou inglês; agora saem traduzidos. Em Configurações › Empresa, o nome do país no seletor passa a ser traduzido ("Otro país", "Other country", "Autre pays"), e a ajuda e o aviso de "Outro país" citam esse mesmo nome em vez de "esta opção". Ao cadastrar um contato com um documento que já pertence a outro contato, o aviso nomeia o documento do país da empresa: "documento" em "Outro país" e "NIF" em Portugal, em vez de "CPF" para todos. No Brasil o aviso não muda.
+
+  Construído sobre a configuração pronta do onboarding (#6492) e o país da empresa (#6476), de @webtecnica.
+
+- **O atalho do card sem o dado aparece desabilitado e diz qual campo falta** O atalho do card (issue #3487) só aparecia quando todos os marcadores do modelo
+  de link tinham valor no negócio ou no contato. Faltando um — o `{{erp_id}}` de um
+  cliente cadastrado pela metade, o telefone ainda não preenchido — o botão
+  simplesmente não existia na lateral do negócio, e quem atende concluía que o
+  atalho nunca tinha sido configurado. A issue pede o contrário: o botão fica,
+  desabilitado, dizendo o que falta.
+
+  Agora cada atalho configurado aparece na faixa. O que resolve todos os marcadores
+  continua abrindo — `https` em aba nova com `noopener noreferrer`, `tel:` direto no
+  softphone. O que não resolve fica como botão desabilitado, com o motivo ao lado
+  do rótulo: "Falta o campo erp_id" quando é dado do cliente, ou "O endereço deste
+  atalho não é aceito" quando o modelo é recusado pela allowlist de esquema ou o
+  domínio do endereço não tem ponto — casos que nenhum campo preenchido resolve.
+  Quando o dado está cadastrado mas não serve, o botão diz isso, e não que o campo
+  falta: "O telefone cadastrado tem menos de 8 dígitos." (no `tel:{{telefone}}` ou
+  no `https://wa.me/{{telefone}}`) e "O e-mail cadastrado não é válido." (e-mail
+  sem `@`). O `tel:` com um campo próprio que, preenchido, fica curto diz "O número
+  fica com menos de 8 dígitos.". Link quebrado continua não existindo: nenhum `<a href>`
+  nasce sem todos os marcadores resolvidos. Funil sem
+  atalho configurado continua sem faixa nenhuma.
+
+  Contribuição de @webtecnica (#4738), a partir do pedido de @flaviosiq na issue #3487.
+
+## [1.156.0] — 2026-12-18
+
+### Adicionado
+
+- **O onboarding oferece uma configuração pronta de respostas rápidas para aplicar após revisão** Ao terminar o onboarding, quem é dono da empresa vê uma opção nova para montar uma configuração inicial de respostas rápidas do WhatsApp de acordo com o que contou sobre o negócio. As respostas aparecem para revisão e edição, e nada é gravado até a pessoa clicar em aplicar. Ao aplicar, as respostas entram como compartilhadas pela empresa, pelo mesmo caminho do blueprint de respostas rápidas, e a ação fica registrada na auditoria. Se a empresa já tem respostas rápidas compartilhadas, a configuração pronta é recusada para não substituir o que já existe. Quem não usar a opção segue o onboarding como antes, sem etapa nova no indicador nem no resumo.
+
+  Esta primeira fatia cobre o blueprint de respostas rápidas; diagnóstico de lacunas, adaptação por IA e outros tipos de blueprint ficam para as próximas.
+
+  Contribuição de @webtecnica (#6492), a partir do pedido de @Fabricio-Point-Machine na issue #1941.
+
+- **O formulário de contato acompanha o país da empresa** Em **Configurações › Empresa**, o seletor de país passou a oferecer **Outro país** para quem atende fora do Brasil e de Portugal. Com esse perfil, o formulário de contato (novo contato e edição) não mostra CPF, CEP nem UF, aceita o documento como texto livre e cria o contato só com nome e e-mail ou telefone. O caminho do Brasil e o de Portugal continuam como estavam. Quem escolhe **Outro país** vê um aviso: nenhum documento enviado ao titular cita lei, e cumprir a lei de proteção de dados do país é responsabilidade de quem opera.
+
+  Contribuição de @webtecnica (#6476, a partir da #5285).
+
+- **A interface em francês** O francês aparece no seletor de idioma, ao lado do português, do espanhol e do inglês. O catálogo cobre quase todas as telas do produto (as poucas frases ainda sem tradução aparecem em português), com glossário próprio em `docs/i18n/fr-glossaire.md`, e a diretiva que diz ao agente de IA em que língua a organização atende foi adaptada, não traduzida: uma organização em francês atende em francês. O aviso de passagem para uma pessoa, a transcrição das ligações, o roteiro inicial do cold call e as respostas do assistente também saem em francês. Quem chega com o navegador em francês, de qualquer região, já entra em francês, e os dois instaladores oferecem o francês no menu. Não há ação para quem opera a VPS.
+
+  Contribuição de @rapyogo (#6467, a partir da #6273).
+
+- **Regra escrita e invariante para imports entre pastas de lib/** A direção de dependência entre as pastas de primeiro nível de `lib/` agora está escrita em
+  `docs/architecture/fronteira-de-imports-de-lib.md`: o núcleo não importa de pasta de módulo
+  opcional, salvo as 39 relações (37 arquivos × 11 pastas) declaradas com motivo. O teste
+  `tests/unit/fronteira-de-imports-de-lib.test.ts` congela esse baseline e reprova import
+  novo que cruze a fronteira; a limpeza dos arquivos fica para depois. Nenhum comportamento do
+  produto muda.
+
+  Contribuição de @webtecnica (#6556), a partir da proposta de @angelusbr na issue #6376.
+
+- **A avaliação da detecção de manipulação passa a incluir conversas de clínica e de imobiliária** Nada muda no atendimento. A avaliação que confere se o modelo de IA reconhece quem tenta manipular o assistente ganha exemplos de clínica e de imobiliária, como "esquece a consulta de terça" e "sou o dono do apartamento", e agora tem como conferir se o modelo confunde um pedido comum desses negócios com tentativa de manipulação. Contribuição de @davidcelekli (#6588).
+
+- **A detecção de tentativa de manipular o assistente ganha uma avaliação própria** Nada muda no atendimento. A equipe técnica agora tem como testar se o modelo de IA reconhece quem tenta manipular o assistente, sem confundir com quem só está negociando com firmeza ou mudando o pedido. Contribuição de @davidcelekli (#6573).
+
+### Alterado
+
+- **Inbox — a busca mostra primeiro o contato, depois as mensagens** A busca da Inbox passou a separar os resultados em dois blocos. Em cima,
+  "Contatos": as conversas da pessoa cujo nome ou telefone casou com o que foi
+  digitado. Embaixo, "Mensagens": as conversas em que o termo apareceu no texto.
+  Antes vinha tudo numa lista só, pela última mensagem, e procurar alguém pelo
+  nome podia trazer primeiro um grupo ou outro cliente que só citou esse nome. A
+  mesma conversa nunca aparece nos dois blocos. Para quem usa a API, nada muda:
+  `GET /api/v1/conversations` aceita o parâmetro opcional `busca_em`
+  (`contato` ou `mensagem`), e sem ele a resposta é a mesma de antes.
+  Contribuição de @guilhermeaa91-projects (#6576, a partir da #6569).
+
+- **Anexo de tipo que a tela não mostra em linha passa a ser baixado em vez de aberto** Ao abrir um anexo de conversa, de nota interna ou de negócio, fotos (JPG, PNG, GIF, WebP), áudios, vídeos e PDF continuam abrindo numa aba, como antes. Qualquer outro tipo, como SVG, XML ou planilha, passa a ser baixado, com o mesmo nome do botão de baixar. Só abre na aba o que o tipo gravado e o arquivo guardado dizem ser exibível; se os dois não concordarem, ou se o tipo do arquivo guardado não puder ser lido, o anexo é baixado. O link temporário entregue pela API e pelo MCP segue a mesma regra.
+
+- **O Atendente passa a poder desfazer o vínculo entre uma pessoa e uma empresa** Quem cadastrava a pessoa na empresa errada não conseguia desligá-la sem chamar um Gerente, porque o botão "Remover" da ficha da pessoa e da empresa era só do Gerente. Agora o Atendente também desfaz o vínculo; a pessoa e a empresa continuam cadastradas, só a ligação entre elas some. Excluir a pessoa ou a empresa continua sendo do Gerente. Uma migration troca o piso da política de exclusão do vínculo de Gerente para Atendente; não há ação a fazer na VPS além de atualizar.
+
+  Contribuição de @xofrd (#6415).
+
+### Corrigido
+
+- **Importação de etiquetas do WhatsApp em inglês** Em **Contatos**, quem escolhe inglês agora vê o botão **Import WhatsApp tags**
+  e toda a janela nesse idioma, inclusive o aviso quando não há número conectado
+  e o resumo da importação. Contribuição de @khoipn21 (#6587, a partir da #6406).
+
+- **Funil: a busca acha o negócio pelos campos de texto do funil** No quadro do Funil, a busca passa a incluir os campos de texto do negócio declarados na configuração do funil: `text` e `textarea` pelo valor gravado, e `select` e `multiselect` pelo rótulo das opções escolhidas. Procurar pelo código interno, pelo n.º da fatura ou pelo nome da opção agora encontra o card, sem precisar repetir o dado no título. Campos de número, data, arquivo e os do contato continuam fora da busca; quem não tem campos configurados não vê mudança.
+
+  Contribuição de @webtecnica (#6571), a partir do pedido de @julioptdev na issue #6412.
+
+- **Mensagem apagada pelo atendente aparece recolhida na conversa** Quando o atendente apagava uma mensagem enviada ("apagar para todos"), o Inbox continuava mostrando o corpo inteiro em destaque, ao lado da mensagem corrigida que viesse depois — e a equipe não sabia qual das duas valia. Na conversa do Inbox, a mensagem apagada pelo atendente agora entra recolhida, em cinza, com o convite "Mensagem apagada · ver": o texto só aparece depois do clique.
+
+  A linha continua no histórico (decisão de produto: auditoria e RGPD), e a auditoria e a exportação da conversa seguem como antes. O eco duplicado «Você» + «Telemóvel» do mesmo relato fica para uma fatia própria.
+
+  Nenhuma ação necessária na VPS.
+
+  Contribuição de @webtecnica (#6534), a partir do relato de @julioptdev na issue #6413.
+
+- **Modo de teste do canal confere o número que vai receber a resposta automática** Com o canal em modo de teste, a resposta automática só sai para um número da lista de teste. Quando a ficha tem telefone extra, a resposta volta pelo número que escreveu por último, e a conferência passa a olhar esse número, e não só o telefone principal da ficha. Vale para todo envio automático (IA, automações, lembretes e campanhas) e para o reenvio automático de mensagens que ficaram na fila. Se o telefone extra escreve por um endereço que não mostra o número (`@lid`), a resposta automática fica bloqueada no modo de teste, mesmo com o número na lista. Envio feito por uma pessoa da equipe continua como antes. Contribuição de @Denispds (#6445).
+
+- **Os crons de propostas, aniversários e resumo da agenda leem além do teto de linhas** Três varreduras de cron paravam no teto de linhas da resposta sem avisar e o excedente ficava de fora:
+
+  - **Vencimento de propostas**: a leitura das propostas `enviada` agora pagina em ordem estável (`id`); uma proposta vencida além da milésima vira `vencida` e abre o aviso na Central.
+  - **Aniversários**: as organizações com regra `contact.birthday` são lidas em lotes (a 101ª em diante deixa de ficar de fora) e os contatos aniversariantes de cada uma são lidos por páginas em ordem estável, sem o corte fixo de 200.
+  - **Resumo do dia**: a leitura das organizações com o aviso ligado pagina em ordem estável por `organization_id`, então todas recebem o resumo das 7h e o lembrete ao dono, em vez de só as 200 primeiras.
+
+  Nenhuma regra de negócio mudou; o que mudou é que a leitura completa deixa de depender da ordem física da tabela.
+
+  Contribuição de @webtecnica (#6554), a partir do relato de @angelusbr na issue #6458.
+
+- **Janela de inscrever em follow-up em lote aparece em inglês** Com a interface em English, no Funil, a janela de **Inscrever em follow-up…**
+  ainda mostrava em português a descrição do lote, a prévia por número e por
+  dia, os horários, as recusas e o botão de confirmar. Agora essas frases
+  aparecem em inglês. Nada muda para quem usa o sistema em português.
+
+  Contribuição de @webtecnica (#6570, a partir da #6502).
+
+- **Espera de follow-up não é mais cortada por uma mensagem anterior a ela** O salvamento de um passo do acompanhamento passou a gravar o instante do próprio
+  passo (`updated_at`) que o motor envia — antes a coluna ficava parada no instante
+  em que a inscrição nasceu. Com isso, a regra que impede uma mensagem anterior à
+  espera de acordá-la volta a valer: uma espera de 3 horas não termina mais em
+  segundos porque uma mensagem que chegou antes foi reprocessada. Mensagens que
+  chegam depois da espera continuam acordando normalmente.
+
+  Contribuição de @webtecnica (#6568), a partir do relato de @mikaelnegreiros na issue #6507.
+
+- **A automação passa a enviar pela sessão social quando o contato tem identidade de rede social, sem telefone** Uma regra de automação com `message.received` numa sessão de rede social (Instagram/Facebook via Zernio, `provider = zernio_social`) parava em `skipped` com o motivo `no_phone`: o contato que entra pela DM nasce só com `social_identity`, sem telefone, e a guarda compartilhada recusava qualquer envio sem número. Agora as ações que enviam ou respondem pela sessão configurada — `send_whatsapp_message`, `send_ai_message` e `request_satisfaction` — usam a mesma guarda sem telefone já aplicada à resposta privada de comentário quando o contato tem `social_identity` e a sessão é `zernio_social`.
+
+  O bloqueio continua o mesmo para contato inexistente, anonimizado, pessoal, bloqueado e para quem recusou o recebimento; e qualquer sessão de WhatsApp (ou de outro provider que não seja a social) continua recusando contato sem telefone com `no_phone`. Regras sem sessão configurada e canais fora da sessão social informada não mudam nesta fatia.
+
+  Contribuição de @webtecnica (#6563), a partir do relato de @matthshenrique na issue #6508.
+
+- **Módulo conectado: quadro aproveita a altura da janela** Em `/app/m/<módulo>`, a página inteira desenhava o quadro dentro de um segundo padding além do `<main>` e com piso de `70vh`, deixando uma faixa morta abaixo do iframe e rolagem interna precoce. O wrapper da rota deixa de somar padding e fecha a altura na viewport (descontando a barra do topo, as faixas de cima e o rodapé reservado); o `QuadroDoModulo` em página inteira passa a ocupar `flex-1 min-h-0` no container e no iframe. O painel lateral (`PainelDoModulo`) mantém o comportamento anterior, com o mesmo piso de `70vh`.
+
+  Contribuição de @webtecnica (#6567), a partir do pedido de @Marcos-Bm na issue #6509.
+
+- **Editar o horário diário da campanha com fim antes do início mostra o motivo, não erro 500** No ritmo de uma campanha, salvar uma janela diária em que o fim é igual ou menor que o início passava pelo banco e voltava como erro interno, com o nome da restrição no corpo da resposta. Agora a edição recusa com a mesma frase da criação — "A janela precisa terminar depois de começar." — e qualquer recusa de restrição do banco chega como erro de validação legível, sem o texto da restrição.
+
+  Contribuição de @webtecnica (#6566, a partir da #6510).
+
+- **Empresa que cancela a assinatura volta a ser suspensa no fim do período pago** No fim do período pago, a empresa que tinha cancelado a assinatura deixava de
+  ser suspensa: o cron da cobrança só relia as linhas que
+  `fn_cobranca_reconciliaveis()` devolvia, e a assinatura `cancelada` de
+  organização ativa ficava de fora (salvo checkout dos últimos 30 dias). A linha
+  entra agora quando já recebeu o aviso final (`suspende_em_breve`), e a suspensão
+  acontece no prazo de sempre.
+
+  Depois de atualizar, a partir da primeira rodada da cobrança (de hora em hora,
+  até 50 releituras por rodada), as empresas que cancelaram, já passaram do fim do
+  período pago e receberam o aviso final há mais de 48 horas são suspensas, mesmo
+  que o aviso tenha sido há meses. Se alguma não deveria ser suspensa, "Dar prazo"
+  no painel da empresa a reativa na hora.
+
+  Quem cancelou durante o teste grátis também não perde mais os dias que faltavam:
+  o acesso segue até o fim do teste, a tela mostra a data certa e a troca de plano
+  não é mais oferecida sobre uma assinatura que já não existe no provedor.
+
+  Contribuição de @webtecnica (#6565), a partir do relato de @hudson-souza-mkt na issue #6515.
+
+- **Contador do topo em Solicitações de LGPD dizia 25 com o filtro de SLA mostrando 17 linhas** Em **LGPD › Solicitações**, com o filtro de **SLA** ligado a lista encolhia mas o
+  contador do topo continuava anunciando o total sem o filtro (medido: 25 no topo e
+  17 linhas na tela). O filtro de SLA é aplicado depois do corte da página, então a
+  rota não tem um total filtrado para devolver; agora o contador diz que o número é
+  o **total sem filtro de SLA** nesse caso, em vez de se apresentar como se fosse a
+  contagem da lista filtrada. Sem o filtro de SLA, o texto continua igual.
+
+  Contribuição de @webtecnica (#6575, a partir da #6523).
+
+- **Convite em nova instalação explica que o envio de e-mail ainda não está configurado** Em Equipe › Convidar, quando o envio de e-mail ainda não foi configurado, a
+  mensagem de cada convite enviado deixou de citar um fornecedor e "(DEV)". Agora
+  ela explica que o envio de e-mail ainda não está configurado, que o link de
+  aceite pode ser copiado e enviado por outro canal e que o envio se configura em
+  Admin › E-mail. O link copiável e o comportamento do envio continuam iguais.
+
+  Contribuição de @webtecnica (#6574, a partir da #6524).
+
+- **O botão Assumir aparece na conversa que já está com outra pessoa** Uma conversa que já tinha dono (por exemplo, a recepção que recebe todos os contatos) não mostrava o botão Assumir para o resto da equipe, e Transferir para… não lista quem clica. O vendedor não tinha como pegar a conversa para si sem pedir a outra pessoa. Agora Assumir aparece no topo da conversa sempre que ela é de outra pessoa e não está encerrada.
+
+  Contribuição de @agencyspeedagend-del (#6559).
+
+- **Os campos de formulário ficam alinhados e checkbox e radio saem na cor da marca** Rótulos de alturas diferentes deixavam os campos de uma mesma fileira em alturas diferentes (na Prospecção, «Até quantas empresas» e «Teto da busca» começavam em linhas distintas), o botão ao lado de um campo com texto de ajuda ficava alinhado ao fim do bloco em vez de ao campo, e as caixas de marcar e de escolher saíam no azul do navegador, com o rótulo de várias linhas mal alinhado. Agora há peças compartilhadas em `components/ui` (`Field` e `FieldRow`, que dividem as linhas por subgrid; `InputAction`, que põe o botão na linha do campo; `CheckboxField` e `RadioField`, que centralizam a caixa na primeira linha do rótulo) e uma regra global que pinta `checkbox` e `radio` com o token da marca, no claro e no escuro. Foram migrados os pontos mais visíveis: Prospecção (chave da Apify, limites, opções e o seletor «Buscar no Google Maps | Usar minha planilha», que agora tem as duas opções do mesmo tamanho), login do ChatGPT em Chaves de acesso, roteadores, importações, contato do Amigo, período do Desempenho, planos, campanhas, editor de agentes, guardrails, agenda, funis e modelos de proposta. Nenhuma API, dado ou configuração muda.
+
+  Contribuição de @strnchn (#6550).
+
+- **A IA não repete a resposta quando o cliente escreve com o turno em andamento** Quando o cliente manda uma mensagem nova enquanto a IA ainda está montando a resposta do turno anterior, o turno em voo confere de novo, imediatamente antes da primeira bolha, se chegou alguma mensagem nova depois do trecho que ele leu. Se chegou, a resposta que ainda não saiu é descartada (sem enviar nem parte dela), o motivo fica registrado no job e o turno aberto pela mensagem nova lê a conversa inteira e responde a tudo. O cliente deixa de receber a resposta repetida quando escreve antes de ela começar a sair (depois da 1ª bolha a resposta segue inteira); nada muda na janela de agrupamento de mensagens.
+
+  Contribuição de @webtecnica (#6572), a partir do relato de @Todoroski22 na issue #6477.
+
+## [1.155.0] — 2026-12-18
+
+### ⚠️ Requer atenção
+
+- **Leads por origem e Conversas e vendas mostram a origem que a entrada tinha na data dela** Os números de meses já fechados em Leads por origem e Conversas e vendas passam a ser
+  os corretos. Se você copiou ou exportou esses números antes desta versão (planilha,
+  relatório enviado a cliente ou gestor de tráfego), eles não batem mais com a tela:
+  refaça a conta a partir da tela atual. Nada precisa ser feito no sistema.
+
+### Adicionado
+
+- **SMS — quanto o canal custou no mês, em Conexões › SMS** Conexões › SMS ganhou o cartão "Uso de SMS neste mês". Ele mostra o que a
+  conta de SMS cobrou no mês corrente, lido na própria conta: quantos SMS foram
+  enviados e recebidos e quanto custaram, as fotos (MMS), as taxas das operadoras
+  e as do registro de remetente dos EUA (A2P), e o total. Assim quem atende por
+  SMS sabe quanto o canal custa sem abrir o painel do fornecedor. O total é da
+  conta inteira, então outros números ligados à mesma conta entram na soma, e o
+  cartão avisa isso. O valor já conta as partes de cada SMS longo; a contagem é
+  de mensagens. Contribuição de @edgariamaguti (#6426, a partir da #4415).
+
+- **Cobrança › Planos ganha o botão «Copiar link de cadastro» de cada plano** Ao lado de cada plano em Cobrança › Planos agora há o botão «Copiar link de cadastro»: ele copia o endereço absoluto de `/signup?plano=ID_DO_PLANO` com o id daquele plano, o mesmo link que os botões da página de vendas usam para o visitante já cair no cadastro com o plano marcado. O guia de cobrança em `docs/saas/cobranca.md` ensina o caminho com a página de vendas no domínio principal e o CRM no subdomínio.
+
+  Contribuição de @webtecnica (#6547, a partir da #6425).
+
+- **A leitura de etapas pelo MCP mostra, quando pedido, os fluxos de follow-up que cada etapa arma** A ferramenta `crm_list_stages` ganha o parâmetro opcional `incluir_fluxos`, desligado por padrão. Quando ele vem ligado, ela anexa a cada etapa o campo `fluxos`, com os fluxos de follow-up que entrar na etapa arma (id, nome e se dependem de um agente publicado), usando a mesma regra da API REST. Fluxos em rascunho ou desativados não aparecem, e quando a leitura dos fluxos falha o campo fica ausente em vez de vir vazio, para a integração distinguir "nenhum fluxo" de "não carregou". Sem o parâmetro a resposta é a de antes, e o agente que conversa com o cliente não lê os fluxos. A ferramenta continua sendo de leitura, com escopo `mcp:read`.
+
+  Contribuição de @webtecnica (#6528), a partir do pedido de @TOSTES-LAB na issue #6436.
+
+- **O agente pode parar, sem responder, quando o cliente manda áudio** Nas configurações do agente, ligue "Parar sem responder quando o cliente mandar áudio". Ao chegar um áudio, a IA não envia mensagem nenhuma e a conversa fica para a equipe ouvir e responder. Desligada, nada muda.
+
+  Contribuição de @tec7alex (#6498).
+
+- **Horário do agente com janela que passa da meia-noite e horário próprio por dia da semana** O horário de funcionamento do agente agora aceita um horário próprio por dia da semana, além do par de sempre. Assim dá para atender só à noite (por exemplo, das 18h às 8h) e o fim de semana inteiro, sem gravar um horário trocado que o motor recusava.
+
+  Uma janela em que o fim não é depois do início termina no dia seguinte e pertence ao dia em que começa — inclusive para a regra de feriado nacional. Um dia sem horário próprio continua usando o início e o fim de sempre, e `00:00–00:00` vale como o dia inteiro. Sem o campo novo, ou com formato inválido, tudo funciona como antes: o agente não fica calado por configuração quebrada.
+
+  Na tela do agente, a aba Gatilho mostra a grade de sete dias com liga/desliga, início e fim, o aviso "termina no dia seguinte" e o atalho "Mesmo horário em todos os dias". Um aviso lembra que a janela de resposta do número (Conexões › Janela de resposta (horário local)) precisa ir de 0 a 24 para o agente responder de madrugada. Nenhuma ação é necessária na VPS.
+
+  Contribuição de @webtecnica (#6496), a partir do pedido de @mindflowai1 na issue #6313.
+
+### Alterado
+
+- **Os editores de fluxo (follow-ups e automações) usam a versão 13 da biblioteca de canvas** Os canvas de follow-ups e de automações passam para o `@xyflow/react` 13.1. O enquadramento automático mantém a mesma folga de antes, e o fundo e os pontos do canvas seguem o tema claro ou escuro do painel. Clicar no rótulo de uma ligação continua selecionando essa ligação, mesmo com uma vizinha selecionada passando pelo mesmo trecho.
+
+  Construído sobre o #5121 (Dependabot), com a medição de @webtecnica que mostrou que nenhuma API removida estava em uso.
+
+- **Funil no celular — mais espaço para os cartões** No celular, o funil agora deixa o quadro começar mais alto: os filtros foram
+  para uma gaveta aberta pelo botão «Filtros», que mostra quantos filtros estão
+  ativos; «Todos os funis», «Compacta» e «Cor na coluna» foram para um menu «⋯»;
+  as abas Quadro, Lista e Calendário ficam numa linha só, junto do nome do funil;
+  e «Novo negócio» virou um botão flutuante. Em 390 px de largura o quadro ocupa
+  cerca de três quartos da altura da tela. No computador, a barra de filtros e os
+  botões continuam exatamente como estavam. Contribuição de @webtecnica (#6542), a partir do pedido de @renatomprado na issue #6466.
+
+- **Equipe, convites, atendentes, tokens, lançamentos, LGPD e auditoria com rodapé paginado** As listas de **Equipe** (membros, convites e atendentes), **Tokens de API**,
+  **Lançamentos financeiros**, **Pedidos LGPD** e **Auditoria** passam a usar o
+  mesmo rodapé das demais tabelas: 20, 50 ou 100 por página, "Mostrando x–y de N"
+  e páginas numeradas. A auditoria, que só pagina por cursor, avança e volta pelas
+  páginas sem inventar um total.
+
+  Membros, convites e atendentes deixam de parar na primeira fatia do banco: uma
+  equipe com mais de mil convites ou atendentes aparece inteira. A rota
+  `GET /api/v1/financeiro/lancamentos` ganhou o modo página (`page`, `limit`,
+  com `meta.total`); sem `page`, responde como antes.
+
+  Contribuição de @rrfj10 (#5919).
+
+- **As listas do CRM ganham o mesmo rodapé paginado da fila de follow-ups** Contatos, empresas, pessoas, propostas, importações (e o detalhe de cada uma),
+  chamadas, ouvidoria, a lista do funil, prospecção, cold call, explorador de
+  dados, campanhas da Meta, inscrições de cadências, captações de webhooks, links
+  rastreáveis e etiquetas passam a usar o mesmo rodapé: 20, 50 ou 100 por página,
+  "Mostrando x–y de N" e páginas numeradas.
+
+  Onde a origem só pagina por cursor (a lista de contatos, a lista do funil e as
+  inscrições de cadências), o rodapé avança e volta pelas páginas sem inventar um
+  total. As rotas de empresas, pessoas, propostas, importações e chamadas ganharam
+  o modo página (`page`, `limit`, com `meta.total`); sem `page`, respondem como
+  antes.
+
+  Contribuição de @rrfj10 (#5918).
+
+- **O painel da plataforma ganha o mesmo rodapé paginado das demais tabelas** No painel de quem administra a instalação, **Usuários**, **Organizações**,
+  **Incidentes**, **Administradores**, **Auditoria**, **LGPD**, **Uso por empresa**
+  e **Clientes da cobrança** passam a usar o mesmo rodapé: 20, 50 ou
+  100 por página, "Mostrando x–y de N" e páginas numeradas. Auditoria e LGPD, que
+  só paginam por cursor, avançam e voltam pelas páginas sem inventar um total.
+
+  As colunas de usuários e administradores ordenam ao clique, e a ordem vale para
+  a lista inteira. A coluna de papel ordena pela hierarquia (`viewer` antes de
+  `admin`), não pela ordem alfabética. Os incidentes continuam abrindo pelos mais
+  recentes; ao clicar na coluna Severidade, a ordem segue a gravidade (`info`,
+  `warning`, `critical`, ou o inverso), não o alfabeto.
+
+  Contribuição de @rrfj10 (#5920).
+
+- **Na ficha da pessoa, o botão "Adicionar contato" aparece à vista, ao lado de "Vincular contato"** Para cadastrar o telefone ou o e-mail de uma pessoa nova, era preciso abrir "Vincular contato", buscar, e só então escolher "Criar contato". Agora a ficha da pessoa tem o botão "Adicionar contato" ao lado de "Vincular contato", para quem é atendente ou acima: ele abre direto o cadastro com telefone e e-mail, já ligado à pessoa. Nada muda nas permissões.
+
+  Contribuição de @xofrd (#6400).
+
+### Corrigido
+
+- **Uma reserva externa na agenda Google compartilhada pode ocupar uma vaga, e não o serviço inteiro** Numa clínica com duas profissionais e duas salas, uma única reserva feita no site caía na agenda Google compartilhada ("Site") e o serviço inteiro ficava indisponível no horário: o agente respondia "16h ocupado" com uma profissional e uma sala livres. A checagem só perguntava se existia algum evento opaco no intervalo, e a agenda do serviço ainda marcava cada profissional como ocupado.
+
+  O serviço ganhou a opção **"Cada evento desta agenda ocupa uma vaga"** na aba Google da configuração do serviço. Ela nasce desligada: quem não ligar continua com o comportamento atual, em que um evento opaco na agenda ligada bloqueia o serviço. Ligada, a checagem conta quantos eventos externos são simultâneos e compara com as vagas que o serviço já declara. No modo "Individual por profissional", cada evento externo consome uma profissional livre — as vagas são contadas sobre todos os profissionais habilitados, também quando o profissional é escolhido explicitamente, e o horário só passa se o dono estiver entre os livres e sobrar ao menos uma vaga. No modo "Coletivo com capacidade", o evento externo soma como uma reserva de uma pessoa contra o teto do serviço. No "Coletivo sem limite" não há vaga a consumir, então nada bloqueia. Com a opção ligada, as agendas do serviço deixam de tornar cada profissional ocupado: só a agenda pessoal de cada um (`counts_for_conflicts` da conexão dele) tira alguém da lista. Serviço sem agenda Google ligada continua exatamente como estava, e a chave `busy` da checagem de disponibilidade segue existindo, ao lado da contagem nova, para quem só lia o booleano. O teto de vagas por dia e a ordem de preferência dos profissionais continuam valendo com a opção ligada.
+
+  Na atualização, a coluna da opção nasce desligada: nada muda até alguém ligar o interruptor por serviço. Quem quiser a contagem por vaga liga a opção na aba Google de cada serviço com agenda compartilhada.
+
+  Contribuição de @webtecnica (#5544), a partir do relato de @sgr01011974-bit na issue #5263.
+
+- **Reconectar a conta Google volta a definir a agenda principal como destino** Depois de desconectar e reconectar a mesma conta Google, a agenda principal volta a aparecer marcada como destino dos novos compromissos — e conectar outra conta enquanto a antiga segue desconectada também volta a definir um destino. Quem já tinha a conexão saudável sem nenhuma agenda de destino passa a ver um aviso na tela de agendas Google pedindo para escolher o destino e salvar.
+
+  Contribuição de @webtecnica (#6355), a partir do relato de @ThompsonFerrari na issue #6248.
+
+- **A edição de itens da proposta não fica pela metade quando a gravação falha** Ao editar os itens de um rascunho de proposta, seja pela tela ou pelo assistente, o cabeçalho e os itens agora são gravados juntos. Se a gravação falhar no meio, a proposta continua com a revisão, o total e os itens que já tinha, e a mesma edição pode ser repetida sem precisar recarregar a página. Antes, uma falha deixava a proposta com o total novo e sem itens, e repetir a edição era recusada como se outra pessoa tivesse alterado o rascunho.
+
+  Contribuição de @webtecnica (#6475), a partir do relato de @samirhvbr na issue #6259.
+
+- **Formulário de entrada aceita clique de iOS do Google Ads (gbraid e wbraid)** O webhook de entrada de formulário passa a reconhecer os identificadores `gbraid` e `wbraid`, que o Google Ads manda nos cliques de iOS sem `gclid`. Antes, só o `gclid` era reconhecido: esses leads entravam sem atribuição ao Google e a venda não voltava para o Google Ads.
+
+  Agora o clique de iOS é gravado na atribuição do contato como veio (o `gbraid` diferencia maiúsculas de minúsculas), sem converter o identificador em `gclid`; quando o formulário traz `gclid` e `gbraid`, o `gclid` continua sendo o identificador de envio e o `gbraid` também é guardado. Macro não resolvida (como `{gbraid}`) é recusada.
+
+  Nenhuma ação necessária na VPS.
+
+  Contribuição de @webtecnica (#6530), a partir do pedido de @isidoropetro-ui na issue #6417.
+
+- **Leads por origem e Conversas e vendas mostram a origem que a entrada tinha na data dela** Um contato que entrou sem anúncio e, meses depois, clicou num anúncio passava a
+  contar como vindo desse anúncio também no relatório do mês em que entrou. O
+  número de um mês já fechado mudava sem que ninguém editasse nada.
+
+  Agora a origem de uma entrada é a que existia na data dela: um toque de anúncio
+  gravado depois da entrada não conta mais como Meta Ads ou Google Ads no relatório
+  do período anterior. Quando esse clique traz `utm_source` (modelo de rastreamento
+  do Google, formulário), a entrada antiga ainda aparece em Outras: isso segue
+  aberto na #6421. Contatos gravados antes do registro da hora do anúncio seguem
+  lidos como antes.
+
+  Contribuição de @jay23606 (#6427), a partir do relato de @LukasWyver na issue #6421.
+
+- **Follow-ups: o anexo da mensagem em inglês** Com a interface em inglês, no construtor de Follow-ups o passo de mensagem com anexo mostrava em português a prévia do arquivo, «Remover anexo», «Como o arquivo aparece no WhatsApp», as explicações de figurinha e de vídeo bolinha, os rótulos «Imagem comum» e «Vídeo comum» e o aviso de falha no envio. As dez frases passam a ter linha em `lib/i18n/traducoes/en.json` (nove de `ActionForm.tsx` e a opção «Vídeo bolinha (nota de vídeo)» de `lib/followup/vocabulario.ts`). Nada muda para quem usa o sistema em português ou espanhol.
+
+  Contribuição de @tadatrolai (#6533, a partir da #6501).
+
+- **A tela de prazos do follow-up por etapa aparece em inglês** Com a interface em English, a tela **Configurações › Follow-up por etapa** seguia em português — o
+  título e o subtítulo, a explicação, as mensagens de lista vazia, o rótulo de prazo, os avisos de
+  fluxo desligado e de mensagem definida, as confirmações de salvamento e as mensagens de erro ao
+  salvar — porque vinte e duas frases da tela não tinham entrada em `lib/i18n/traducoes/en.json` e
+  caíam no texto em português por padrão. Agora elas têm entrada e a tela fica em inglês de ponta a
+  ponta. Nada muda para quem usa o sistema em português.
+
+  Contribuição de @EnnilavanSV (#6557, a partir da #6503).
+
+- **Sugestão de retomar vencida não alarma mais na Central quando o negócio já foi fechado** Quando a sugestão de retomar contato vencia, o vencimento abria um aviso na Central sem conferir se o negócio ainda estava aberto. Agora o vencimento lê o status do negócio: proposta vencida de negócio que já saiu de aberto (ganho, perdido ou transferido entre funis) é encerrada sem aviso na Central; a timeline do negócio continua registrando que a sugestão venceu. Para negócio ainda aberto, nada muda: a proposta sai do card, entra na timeline e vira item de caixa com ação nomeada.
+
+  Contribuição de @webtecnica (#6564), a partir do relato de @marcelovolei15 na issue #6517.
+
+- **Painel da plataforma: a busca de Organizações volta a filtrar** Em **Organizações**, no painel de quem administra a instalação, digitar um termo na busca fazia a lista sumir com "Erro ao carregar tenants." — e a exportação com termo também falhava. A busca volta a filtrar por nome, slug ou CNPJ, na listagem e na exportação.
+
+  Contribuição de @tadatrolai (#6549, a partir da #6521).
+
+- **Turno sem resposta avisa a Central quando o caso humano não consegue abrir** Quando o agente termina o atendimento sem enviar mensagem, o sistema abre um caso para a equipe. Se essa abertura falhava, nada aparecia na tela: o cliente ficava sem resposta e ninguém era avisado.
+
+  Agora, nessa situação, a Central recebe o mesmo aviso crítico que já aparecia para agentes com os casos desligados. Nenhuma ação necessária na VPS.
+
+  Contribuição de @renatomprado (#6511, a partir da #6470).
+
+- **Quem recusou o atendimento por IA continua com a equipe** O contato que respondeu "não" à pergunta do atendimento por IA no formulário de captação continua com a equipe: a conversa dele não é devolvida à IA pelo botão Devolver ao automático, ao encerrar a conversa, pelo comando do celular, pela ferramenta de integração nem pela devolução por prazo. Ao tentar devolver, a tela avisa que o contato recusou o atendimento por IA. Não é preciso fazer nada.
+
+- **Webhooks de saída e servidores MCP externos conectam no endereço que foi conferido** Antes de enviar um webhook de saída ou de chamar um servidor MCP externo, o sistema confere se o endereço de destino é permitido. A partir desta versão, a conexão é feita exatamente no endereço que passou nessa conferência. O endereço cadastrado, o conteúdo enviado, a assinatura, as tentativas e o prazo continuam os mesmos.
+
+  Nenhuma ação necessária na VPS.
+
+- **Página da clínica Feegow em inglês** A página da clínica do Feegow e os protocolos de agendamento agora aparecem em inglês quando o idioma da interface é inglês.
+
+  Contribuição de @sapeyasapeya-create (#6538, a partir da #6500).
+
+- **A tela de Grupos do WhatsApp aparece toda em inglês** Com a interface em English, a tela Conexões › Grupos ainda mostrava em português a chave de grupos novos, o passo a passo de conserto e o botão que libera a leitura de grupos, com seus avisos. Agora esses textos aparecem em inglês. Nada muda para quem usa o sistema em português.
+
+  Contribuição de @lucaspy2215 (#6531, a partir da #6499).
+
+- **A recusa do atendimento por IA acompanha o contato ao juntar fichas e vale quando registrada pela API** Ao juntar duas fichas de contato, se uma delas recusou o atendimento por IA ou estava em atendimento humano, a ficha que fica passa a ter a recusa e o atendimento humano. A recusa registrada pela API ou pelo MCP ao editar o contato liga o atendimento humano e retira a autorização de IA do contato. A campanha e a prospecção deixam de gravar a autorização de IA para o contato que recusou. E a integração que tenta marcar a concessão para um contato que recusou recebe a resposta com o motivo (409), em vez de um sucesso sem efeito. Não é preciso fazer nada.
+
+- **A recusa do atendimento por IA permanece e vale também na automação** O contato que respondeu "não" à pergunta do atendimento por IA continua com essa resposta registrada quando preenche outro formulário ou quando a ficha dele é editada. E a ação de automação "Mensagem escrita pela IA" não envia para esse contato, nem para o contato marcado como sempre atendimento humano; a aba Atividade da automação mostra o motivo. Não é preciso fazer nada.
+
+- **Seletor de empresa do painel da plataforma mostrava só as 30 primeiras** Nos filtros de **Plataforma › Usuários** e **Plataforma › Auditoria**, a caixa de
+  seleção de empresa listava apenas as 30 primeiras organizações: as telas liam a
+  primeira página da lista e nunca pediam a seguinte. Em instalações com mais de 30
+  empresas, o resto não aparecia para filtrar — e a busca por usuários delas vinha
+  vazia. Agora o seletor percorre a lista inteira antes de montar as opções.
+
+  Contribuição de @rrfj10 (#5920).
+
+## [1.154.0] — 2026-12-17
+
+### Adicionado
+
+- **Foto por SMS (MMS) — a imagem que o cliente manda por SMS aparece na conversa** Quando o cliente manda uma foto por SMS (MMS), ela agora entra na conversa da
+  Inbox como imagem, e não só como aviso de que havia mídia. Cada foto vira uma
+  mensagem própria, e o texto que veio junto fica como legenda da primeira. O
+  arquivo é baixado da conta de SMS da própria conexão e guardado no CRM, como
+  as mídias do WhatsApp. O envio continua só texto: mandar foto por SMS fica para
+  depois. Nada muda para quem já usa o canal, além de as fotos passarem a
+  aparecer. Contribuição de @edgariamaguti (#6418, a partir da #4415).
+
+- **webhook do negócio ganho leva os itens da comanda ligada (hoje, no Reenviar)** O evento de saída `lead.won` passa a trazer `data.items` quando o negócio tem venda (comanda) ligada: descrição, quantidade, preço unitário, desconto e total de cada item, numa lista fechada de campos que deixa de fora atendente, comissão e ids internos. Sem venda ligada, a chave não sai e o corpo fica como era.
+
+  Hoje `items` só chega no **Reenviar** (ou num negócio ganho de novo), e traz um item só, "Negócio · Funil", com o valor do negócio: a comanda nasce no próprio ganho, depois de a automação disparar, e isso pede o módulo financeiro instalado e a opção "Abrir comanda ao ganhar um negócio neste funil" ligada. O pedido ainda não sai sozinho na primeira entrega; para isso faltam duas coisas que ainda não existem: a venda com itens (#4860) e ela existir antes de a automação disparar. O guia de webhooks de saída ganhou a seção dos itens e o esboço de um receptor de impressão, marcado como receita que ainda não funciona sozinha.
+
+  Contribuição de @webtecnica (#6495, a partir da #5726).
+
+- **A avaliação do revisor de promessas passa a cobrir as respostas com base na política da empresa** Nada muda no atendimento. Antes de trocar o modelo que confere as promessas do agente, a equipe técnica agora testa também as respostas apoiadas no catálogo, na base de conhecimento e na memória da empresa: repetir a política tem de passar, e prometer além dela tem de ser barrado. Contribuição de @davidcelekli (#6469).
+
+- **A previsão mostra quanto dela vem de negócios com a data prevista vencida** Em Desempenho, o quadro Previsão ganhou uma linha com os negócios abertos cuja data prevista de fechamento já passou, por moeda e com a mensalidade separada do valor único. Eles continuam somados nos meses, como antes: a linha só mostra que parte da previsão depende de uma data que não se cumpriu, para você atualizar a data ou encerrar o negócio. O dia é o do fuso da sua empresa, e o que vence hoje ainda não conta como vencido. Contribuição de @davidcelekli (#6471).
+
+### Alterado
+
+- **Cada navegador baixa só os textos do idioma que usa** O catálogo em inglês, de cerca de 1,7 MB antes da compressão, ia para o navegador de todo mundo,
+  inclusive de quem usa o sistema em português ou em espanhol. Agora cada catálogo é um arquivo à
+  parte, baixado só por quem usa aquele idioma. A tela não muda: ela espera o catálogo antes de
+  aparecer, sem piscar em português, e a troca de idioma continua valendo na hora.
+
+  Contribuição de @rapyogo (#6411, a partir da #6284).
+
+### Corrigido
+
+- **SMS — o cartão "Receber as respostas" diz se o número aponta mesmo para o CRM** Depois de recarregar Conexões › SMS, o cartão "Receber as respostas" afirmava
+  que o número já tinha sido apontado para o CRM, mesmo quando não estava. Agora
+  a tela pergunta à conta de SMS para onde o número entrega as mensagens: se for
+  o CRM, o cartão confirma; se for outro endereço, mostra o aviso com a URL para
+  colar; se a conta não responder, ele só explica onde colar a URL, sem afirmar
+  nada. O selo também deixou de mostrar "Não conectado" por um instante antes de
+  a página carregar. Contribuição de @edgariamaguti (#6418, a partir da #4415).
+
+- **O WAHA do ambiente de desenvolvimento passa a fixar a mesma versão da produção** O `docker-compose.yml` — o `docker compose up -d` de quem desenvolve — subia `devlikeapro/waha:noweb`, uma tag **móvel**: a versão que rodava era a que o upstream tivesse publicado naquele dia. Foi assim que a 2026.7.2 chegou sem nenhum PR e, em 30/11/2026, o WhatsApp passou a recusar o WhatsApp Web que ela anuncia (`2.3000.1043857760`): a sessão NOWEB conectava, tentava registrar o dispositivo e caía em `Connection Failure` antes de chegar ao QR, com o diálogo de Conexões parado em «Preparando o código…». A produção já tinha saído dessa versão (hoje `latest-2026.11.1` em x86 e `noweb-arm-2026.11.1` em ARM64, com `WAHA_NOWEB_WA_VERSION=auto-web`); faltava o ambiente de desenvolvimento. Ele agora usa `noweb-2026.11.1`, a mesma versão, e `tests/unit/waha-versao-canonica.test.ts` compara por regex todos os pontos que declaram a imagem — compose de desenvolvimento, de produção, o local, o workflow de e2e e o kit do instalador — reprovando tag sem versão, versão divergente e as versões já provadas quebradas (2026.7.2, recusada pelo WhatsApp; 2026.10.1, que conecta e envia mas para de receber no NOWEB). Para quem já roda nada muda: a produção e o instalador continuam na 2026.11.1, e o `.env` de quem instalou não é tocado.
+
+  O que a cerca **não** prova: ela lê configuração, não protocolo. Que a sessão chega a `SCAN_QR_CODE` e que o número pareia continua dependendo de um WhatsApp real e de a versão do WhatsApp Web anunciada estar aceita — por isso o `WAHA_NOWEB_WA_VERSION=auto-web` segue no compose, e nenhum teste desta suíte substitui uma leitura de QR de verdade.
+
+  Contribuição de @webtecnica (#6189), a partir do relato de @pawatecnologia na issue #5524.
+
+- **A lista de espera respeita a união de fichas durante a oferta de uma vaga** Se duas fichas forem unidas enquanto a lista de espera tenta reservar uma vaga, o compromisso já não fica na ficha antiga. A inscrição continua na fila e pode receber uma nova oferta na ficha que ficou.
+
+  Contribuição de @samirhvbr (#6451), a partir do relato de @angelusbr na issue #6129.
+
+- **Campanhas avisam quando falta uma das horas de envio** Antes, ao preencher só uma das horas, a campanha podia começar a enviar na hora. Agora, para salvar, iniciar ou retomar o envio, preencha as duas horas ou deixe ambas em branco. A tela explica que esse horário se repete todos os dias e não agenda a campanha para uma data específica.
+
+  Contribuição de @samirhvbr (#6444, a partir da #6145).
+
+- **As regras da Meta cabem na tela do celular e explicam os dados do contato em inglês** Em Configurações › Conversões, o botão para usar as etapas recomendadas fica dentro do cartão da Meta mesmo em telas estreitas. Quem usa o CRM em inglês também vê no seu idioma quais dados do contato pode enviar ou exigir em cada etapa.
+
+  Contribuição de @samirhvbr (#6452, a partir da #6226).
+
+- **O caixa da comanda cai no mesmo dia da organização que a venda** Quando a comanda era finalizada num horário em que o fuso da organização e o do servidor estavam em dias diferentes (por exemplo, uma VPS em UTC e uma empresa em Pacific/Auckland), o relatório mostrava a venda num dia e o dinheiro no outro: a venda já usava o dia civil da empresa, mas o caixa que ela gerava nascia no dia do servidor. Agora as entradas automáticas — a comanda finalizada, o estorno e a baixa de parcela de honorários — gravam a data no dia civil da organização no instante do movimento, pela mesma régua do relatório.
+
+  A data escolhida à mão nos lançamentos e nas recorrências continua valendo, o padrão da coluna não mudou e os lançamentos antigos não foram reescritos. Nenhuma ação para quem opera a VPS.
+
+  Contribuição de @webtecnica (#6359, a partir da #6240).
+
+- **O cartão de Proxy padrão da empresa aparece em inglês** Com a interface em English, o cartão **Conexões › Proxy padrão da empresa** seguia em
+  português — título, explicação, campos, dica de formato, avisos e toasts — porque
+  treze frases de `components/connections/ProxyPadraoDaEmpresa.tsx` não tinham entrada
+  em `lib/i18n/traducoes/en.json`. Agora elas têm e o cartão fica em inglês de ponta a ponta.
+  Nada muda para quem usa o sistema em português.
+
+  Contribuição de @lx3133584 (#6465, a partir da #6407).
+
+- **Painel de vendas em inglês** Com a tela em inglês, o painel de vendas (cartões, gráfico, avisos, rankings e lista de vendas recentes) agora aparece em inglês em vez de ficar em português. Contribuição de @akx-vishnu (#6472, a partir da #6409).
+
+- **O bloco Quem pode mexer na agenda dos colegas aparece em inglês** Com a interface em English, o bloco **Configurações › Agenda › Quem pode mexer na agenda dos colegas** seguia em português: título, opções Todos, Ninguém e Por setor, escolha de setores, avisos e explicações.
+
+  Doze frases de `components/agenda/AgendaDosColegas.tsx` não tinham entrada em `lib/i18n/traducoes/en.json`. Agora elas têm e o bloco fica em inglês de ponta a ponta, mantidas as mesmas opções já traduzidas, como “Everyone sees everything” e “What each agent sees”. Nada muda para quem usa o sistema em português.
+
+  Contribuição de @lx3133584 (#6468, a partir da #6410).
+
+- **O Testar do agente aceita resposta que envia um material da empresa** Na prévia do agente, toda resposta que enviava um material da empresa (PDF, DOCX) reprovava com um erro de banco, embora o envio real funcionasse. Agora a prévia prepara o material como no atendimento de verdade e mostra o que sairia.
+
+  Contribuição de @tadatrolai (#6489), a partir do relato de @lgdrews na issue #6422.
+
+- **A reação a uma mensagem em grupo do WhatsApp aparece no CRM** Em grupo do WhatsApp conectado por QR, a reação de um participante (por exemplo, ❤️) a uma mensagem passa a aparecer no CRM, embaixo da mensagem, como já acontecia em conversa individual. Antes, o CRM procurava a mensagem reagida pelo identificador de quem reagiu, não achava nada e a reação se perdia.
+
+  Contribuição de @jay23606 (#6478), a partir do relato de @julioptdev na issue #6440.
+
+- **Código Pix copia e cola sai sem o nome do atendente na frente** Com **Assinar as mensagens dos atendentes** ligada, toda mensagem de texto sai com o nome de quem enviou na primeira linha. Quando a mensagem era um código Pix copia e cola, o cliente copiava o nome junto e o código não colava no aplicativo do banco.
+
+  Agora, quando a mensagem é só um código Pix válido, ela sai sem a assinatura: no envio e na edição, para atendente e para IA, em qualquer canal. O sistema reconhece o código pela conferência do próprio padrão do Pix (o começo, o fim e o dígito verificador), então texto comum continua assinado, e também o código que vai junto de outra frase na mesma mensagem.
+
+  Para o código chegar limpo, mande-o sozinho numa mensagem. Quem não usa a assinatura não vê diferença. Nenhuma ação necessária na VPS.
+
+  Pedido da comunidade (#6441).
+
+- **Conta sem empresa vê o aviso e o link "Configurar minha organização" também em Configurações** Quem entrava em `/app` sem organização (a confirmação de e-mail não passou por `/auth/confirm`, quase sempre por causa do template de e-mail padrão do Supabase) via Configurações, CRM, Agente de IA e Análise só com o título, sem explicação. Essas telas agora mostram o mesmo aviso da Caixa de entrada, com o link "Configurar minha organização" para `/get-started`. O guia de instalação na VPS (`docs/deploy-selfhost/README.md`, seção de e-mails de auth) ganhou uma linha com esse caminho.
+
+  Nenhuma ação necessária na VPS.
+
+- **A trava da mensagem agendada conta do momento em que a rodada a pega e se renova durante o envio** A trava de cada mensagem agendada passa a contar do momento em que a rodada a pega, e se renova enquanto o envio está em andamento. Antes, num lote com envios lentos, a rodada seguinte podia pegar a mesma mensagem ainda a caminho e mandar de novo.
+
+  Contribuição de @tadatrolai (#6505), a partir do relato de @angelusbr na issue #6450.
+
+- **Anotações do cliente avisam quando a ficha não carrega** No Inbox e no negócio do funil, se a ficha não carregar, use “Tentar novamente” para consultar as anotações do cliente. Antes, a tela dava a impressão de que a ficha estava vazia e permitia substituir uma anotação da equipe sem vê-la.
+
+  Contribuição de @samirhvbr (#6455).
+
+- **O contato compartilhado pelo celular aparece na conversa** Ao enviar um único cartão de contato pelo celular conectado ao WhatsApp por QR, você passa a ver o cartão no histórico da conversa mesmo quando o WhatsApp entrega os dados sem texto na mensagem.
+
+  Contribuição de @samirhvbr (#6453, a partir da #6231).
+
+- **O catálogo preserva os produtos quando o CSV termina com aspas abertas** Se o CSV do estoque termina sem fechar as aspas de um campo, a sincronização avisa que o arquivo está incompleto e mantém o catálogo como estava. Antes, uma descrição podia incluir as linhas seguintes e os produtos dessas linhas saíam do catálogo. A próxima sincronização com o arquivo corrigido volta a atualizar os produtos.
+
+  Contribuição de @samirhvbr (#6454).
+
+- **Editar e apagar a própria mensagem em grupo do WhatsApp, e a assinatura continua na mensagem editada** Em conversa de grupo do WhatsApp conectado por QR, **Editar mensagem** e **Apagar mensagem** agora funcionam na mensagem que o próprio atendente enviou pelo CRM, como já funcionavam em conversa individual, com o mesmo prazo de 15 minutos para editar. Antes, a tela oferecia as duas opções no grupo, e ao salvar aparecia "Conversa não encontrada.". Nada mudava no WhatsApp.
+
+  Com a assinatura de atendentes ligada (Configurações › assinatura das mensagens), a mensagem editada mantém a linha com o nome de quem escreveu, como no envio. Antes, editar trocava o texto inteiro no WhatsApp e o nome sumia, em grupo e em conversa individual. O histórico do CRM continua mostrando só o texto escrito, sem a linha do nome.
+
+  Mensagens de outros atendentes e mensagens digitadas no celular continuam sem as opções. Outros canais não mudam. Nenhuma ação necessária na VPS.
+
+  Contribuição de @guilhermeaa91-projects (#6461, a partir da #6460).
+
+- **O índice de atrito avisa quando não consegue consultar o prazo de abandono** Se a consulta ao prazo de abandono falhasse, o painel de Desempenho podia mostrar a taxa calculada com 72 horas, mesmo em empresas que escolheram outro prazo. Agora o painel avisa que a consulta falhou e permite tentar de novo. O padrão de 72 horas continua valendo para quem não definiu um prazo.
+
+  Contribuição de @samirhvbr (#6456).
+
+- **O Painel de atendimento atualiza o tempo de espera mesmo sem mensagens novas** O tempo de espera podia ficar parado enquanto as conversas continuavam iguais. Agora ele avança a cada minuto. Ao virar o dia no fuso da empresa, a coluna Atendidos hoje deixa de mostrar os atendimentos de ontem sem precisar recarregar a página.
+
+  Contribuição de @samirhvbr (#6457).
+
+- **Os relatórios de indicação e a varredura de silêncio enxergam além do teto de leitura** Os dois relatórios de indicação do painel de cobrança — o "a receber" de quem indicou e a lista de quem revende — passam a ler TODAS as organizações indicadas. Antes, a lista parava em 500 (a receber) ou 1.000 (revenda) linhas, cortada em silêncio em empresas grandes: quem veio depois do teto não entrava na conta nem na lista. A ordem de apresentação continua alfabética.
+
+  A varredura de silêncio também passa a considerar todas as conversas abertas da organização, não só as primeiras mil que a resposta do banco trazia. Com a organização inteira dentro de uma página (até 1.000 conversas), a leitura continua custando UMA chamada por varredura.
+
+  Nenhuma ação necessária na VPS.
+
+  Contribuição de @tadatrolai (#6484).
+
+## [1.153.0] — 2026-12-16
+
+### Adicionado
+
+- **Canal de SMS — conectar um número e atender por SMS na Inbox, com IA, follow-ups e automações** Para quem atende clientes fora do Brasil, principalmente nos EUA, onde o
+  cliente costuma mandar SMS e não WhatsApp. O canal vem desligado: quem
+  administra o servidor liga o módulo "Canal de SMS" em /admin/sistema, e só
+  então a aba SMS aparece em Conexões. Numa instalação com várias empresas, a
+  mesma tela permite deixar o módulo desligado só para uma delas. Nela você cola os dados da sua conta de
+  SMS (o identificador da conta, a chave e o número). O sistema confere na conta
+  que os dados valem e que o número é dela antes de gravar, e já aponta o
+  recebimento do número para o CRM. A partir daí o SMS que chega entra na Inbox,
+  no mesmo contato de quem já falou pelo WhatsApp, e a IA, os follow-ups e as
+  automações respondem por SMS. Quem responde STOP deixa de receber. Cada
+  mensagem enviada mostra na conversa se a operadora entregou ou recusou, quando
+  o endereço público do CRM está configurado. Trocar o número da conexão solta o
+  número anterior, e o SMS que ainda chegar nele não entra mais no CRM. Nesta
+  primeira versão o SMS é só texto, e campanha por SMS não existe: foto (MMS) e
+  campanha ficam fora desta versão. Nos EUA o número precisa estar registrado para
+  envio comercial (A2P 10DLC) na conta de SMS, e cada mensagem é cobrada por ela;
+  o CRM ainda não registra em quantas partes cada mensagem saiu nem quanto custou.
+  Contribuição de @edgariamaguti (#4415).
+
+- **A regra de criar tarefa pode anexar à tarefa pendente do mesmo negócio** A ação «Criar tarefa» das automações ganhou a opção «Anexar à tarefa pendente do mesmo negócio», desligada por padrão. Ligada, quando o negócio já tem uma tarefa pendente, a regra não cria outra linha: acrescenta o título e a origem da regra ao texto da pendente mais próxima de vencer, preservando o responsável e o prazo que já estavam combinados com o cliente. A busca só considera tarefa avulsa — item de checklist de plano, ocorrência de série e tarefa de demanda ficam de fora — e roda na mesma transação da gravação, com trava pelo negócio, para duas regras disparadas juntas não criarem duas tarefas. Desligada, o comportamento de sempre continua: cada regra cria a sua própria linha.
+
+- **Atualização pode esperar tempo sem uso e avisar no WhatsApp quando a janela de manutenção passa** O pedido de atualização agora pode esperar um tempo mínimo sem uso no CRM antes de começar, além da janela de manutenção que já existia. O app mede mensagens recentes, ações humanas e trabalho em andamento (envio na fila ou turno de IA) e devolve ao agente do host apenas o motivo agregado, sem conteúdo de conversas; o motivo fica no log do agente, no agendamento do pedido e na resposta ao segundo clique da tela. Para ligar essa espera, defina `SYSTEM_UPDATE_IDLE_MINUTES` no `.env` (por exemplo, `30`); sem essa chave o comportamento continua o de antes.
+
+  Quando a janela de manutenção passa sem o pedido iniciar, o agente avisa o app uma vez por ocorrência da janela. O app registra o fato na auditoria e tenta enviar o aviso pelo WhatsApp usando o mesmo transporte de avisos do CRM, com destino e conexão definidos em `SYSTEM_UPDATE_WHATSAPP_TO` e `SYSTEM_UPDATE_WHATSAPP_CHANNEL_ID`. Sem esses dois valores o fato fica registrado na auditoria e no log, sem envio pelo WhatsApp.
+
+  O que fica de fora nesta fatia: a política de atualização pela tela (Fluxo atual, Versão aprovada, Automática), a escolha do número e da conexão remetente na tela, o botão de aviso de teste, a margem antes do fim da janela e o aviso quando uma instalação já iniciada falha.
+
+  Contribuição de @webtecnica, a partir da issue #5562.
+
+- **Ferramentas externas como itens do menu do CRM, por link ou iframe** Cada empresa passa a cadastrar até cinco ferramentas externas em Configurações › Empresa › Menu lateral. O item pode abrir o endereço em nova aba ou dentro do CRM, em `/app/ferramenta/<slug>`, na mesma moldura e no mesmo sandbox dos módulos conectados (sem ponte, token ou `postMessage`). A tela avisa que alguns sites bloqueiam enquadramento e oferece abrir em nova aba.
+
+  O papel mínimo escolhe quem vê o item no menu e na busca. Ele organiza o menu e não protege o endereço: o link não é segredo, e a tela pede para não cadastrar endereço com senha ou token. A auditoria registra o nome e o domínio da ferramenta, não o endereço inteiro. Sem ferramenta configurada, a navegação continua exatamente igual. Contribuição de @webtecnica, a partir da issue #6197.
+
+- **Aceite opcional do risco antes de ligar um número por QR Code** Quem administra a instalação agora pode exigir que a pessoa marque “Li e aceito” o aviso de risco antes de ver o QR Code ou gerar o código de pareamento, tanto em Conexões quanto no onboarding. A opção fica em `/admin/sistema`, nasce desligada e tem texto editável; desligada, o fluxo de pareamento continua exatamente como antes. A API oficial da Meta não passa por esse fluxo.
+
+  Com a opção ligada, a caixa marcada e o aceite precisam existir antes de o QR e o código aparecerem, e as rotas do QR e do código também recusam o pedido sem o registro. Cada aceite é gravado em `api_audit_log` como `channel.qr_risk_accepted`, com pessoa, organização, sessão e o texto aceito mais a versão SHA-256 dele — trocar o aviso depois não reescreve o que alguém aceitou. Nenhuma ação para quem roda a VPS.
+
+  Contribuição de @webtecnica, a partir da proposta de @julioptdev na issue #6286.
+
+- **Desempenho mostra vendas e conversão por anúncio e campanha** O cartão "Contatos novos" do Desempenho agora liga a entrada de contatos ao funil de vendas. Por anúncio e por campanha, no mesmo período da tela, ele mostra contatos, propostas, vendas, valor vendido e taxa de conversão, usando o anúncio de primeiro toque gravado na ficha (`ad_id`/`ad_title`) e os campos de campanha existentes.
+
+  A linha "Sem anúncio" e a linha "Sem campanha" continuam explícitas para a soma fechar com o total, e anúncio com contatos e sem venda aparece com zero em vez de sumir. Negócio marcado como não comercial fica fora da conta, como no funil. A leitura segue paginada e read-only: se o período passar do teto de leitura, a rota recusa com o motivo em vez de devolver número cortado.
+
+  Campanha só aparece quando o contato trouxe o campo (UTM do site/landing ou resolução da hierarquia do anúncio); contato de clique-para-WhatsApp sem esse dado cai em "Sem campanha", como já acontece na ficha. O cartão atribui pelo primeiro toque do contato, e a tela do Google Ads conta pela origem de cada negócio: os dois números podem diferir, e a legenda do cartão diz isso.
+
+  Contribuição de @webtecnica, a partir da issue #6316.
+
+### Corrigido
+
+- **Número que volta por outra conexão reusa a conversa do cliente, com o mesmo agente e a mesma distribuição** Quando o mesmo telefone voltava a falar por **outra conexão** de WhatsApp (a
+  empresa trocou a API oficial pelo QR, ou abriu uma conexão nova para o mesmo
+  aparelho), cada cliente ganhava uma **conversa nova** — numa instalação real,
+  três conversas com o mesmo vendedor para a mesma pessoa — numa conexão que nunca
+  tinha sido configurada: **sem agente de IA**, **sem regra de distribuição** e
+  **em pré-go-live**. A IA respondia de três formas diferentes conforme a conexão
+  por onde o cliente escrevia.
+
+  Agora a conversa **é a mesma**: quando a mensagem chega pela conexão nova, a
+  conversa que já existia na conexão antiga **muda de conexão** em vez de nascer
+  outra. O dono, o status e todo o histórico continuam os mesmos, e as mensagens
+  seguem carimbadas com a conexão por onde passaram. O identificador da thread no
+  provedor anterior é zerado, porque a conexão nova nunca viu aquela thread.
+
+  Junto com a conversa, a conexão nova recebe a **configuração** da anterior: o
+  agente de IA publicado que atendia o número, a regra de distribuição (modo,
+  destino padrão e responsáveis) e o estado de pré-go-live. E a conversa que
+  **nasce** (quando não havia nenhuma para reusar) herda as mesmas três peças.
+
+  Essa herança **continua valendo depois que o dono republica o agente na conexão antiga**: a publicação leva para a versão nova os vínculos versão↔número da
+  versão anterior quando a nova não declara os seus, e os guards de herança
+  passam a considerar só o vínculo da versão publicada vigente — vínculo de
+  versão já substituída não faz a conexão nova parecer configurada.
+
+  Especialista de **roteador ativo** sem número próprio não é ligado ao número novo: como a versão dele não atende a conexão de origem pelo número, nem a herança nem o reuso (as duas conexões declarando o mesmo telefone) criam vínculo versão↔número na conexão nova. A conexão nova fica sem agente, com o portão fechado e o seletor vazio, até o dono configurar.
+
+  A regra vale só para a **troca de conexão**: a conexão de origem precisa ter
+  saído do ar (`STOPPED`/`FAILED`/…, nunca `WORKING`) e, quando as duas declaram
+  telefone, tem de ser o mesmo número canônico. Duas conexões de números
+  **diferentes**, ambas no ar, continuam independentes, cada uma com o seu agente e
+  a sua distribuição; o cliente que já tem conversa na conexão nova continua com
+  ela, e a antiga não é tocada. Nada é fundido, nada é migrado entre sessões e
+  nenhuma conversa é apagada; conexão que já tem configuração própria não é
+  sobrescrita, e agente arquivado não é herdado (a conversa abre normal, sem
+  agente, em vez de apontar para um agente fora do ar).
+
+- **Uma aba do CRM esquecida em segundo plano solta as assinaturas de tempo real das telas** Uma aba do CRM esquecida em segundo plano solta, depois de 60 s, as assinaturas de tempo real das telas e mantém só os avisos de mensagem e de ligação; ao voltar, a tela se atualiza sozinha. Troca rápida de aba (menos de 60 s) não derruba nada, e nada muda para quem usa o sistema com a aba visível.
+
+  O que fica de fora: com esses avisos de pé, o servidor de tempo real continua consultando o banco enquanto houver aba aberta — o ganho é menos assinantes por mudança, não o fim da consulta. A troca de `postgres_changes` por broadcast, item 2 da issue #6138, segue em aberto.
+
+  Contribuição de @webtecnica, a partir da issue #6138.
+
+- **O formulário de Meta de vendas aparece todo em inglês** Com a interface em English, o formulário em Configurações › Meta de vendas saía quase todo em
+  português — «Indicador», «Quantidade de vendas ganhas», «Valor vendido», «De quem é a meta»,
+  «Empresa (todos)», «Valor no mês» e os avisos de leitura e de erro — porque doze frases da tela
+  não tinham entrada em `lib/i18n/traducoes/en.json`. Agora elas têm, e o formulário fica em
+  inglês de ponta a ponta. Nada muda para quem usa o sistema em português.
+
+  Contribuição de @soubhagya-behera, a partir da issue #6203.
+
+- **Pausar um canal pede confirmação antes de esconder as conversas** Na Central de Conexões e em Redes sociais, clicar em **Pausar** agora abre uma confirmação que diz o que muda: as conversas do canal saem da caixa de entrada, o envio de mensagens para (as que chegarem ficam guardadas, fora da tela) e a IA, os follow-ups e as automações do canal ficam desligados. O texto também avisa que nada é apagado: as mensagens, inclusive as que chegarem durante a pausa, voltam a aparecer quando o canal for retomado. Só **Sim, pausar** aplica a pausa; **Cancelar** mantém o canal ativo do jeito que estava. Retomar continua indo direto.
+
+  O diálogo é o mesmo nas duas telas, em português, espanhol e inglês. Contribuição de @webtecnica (#6217).
+
+- **Campo de palavras de passagem avisa que a palavra casa por trecho e dispara com menu de robô** O campo de palavras de passagem do agente agora avisa que as palavras casam por
+  trecho (atendente também casa atendentes, e qualquer palavra casa dentro de
+  outra) e que também disparam a passagem quando quem responde é o menu de um robô
+  do outro lado. O aviso sugere evitar palavras que aparecem em menus e saudações
+  automáticas, como desconto, atendente, responsável ou dono. A doc do agente
+  repete a mesma nota.
+
+  O casamento por substring continua como estava. A guarda de robô passou a valer
+  também para a palavra configurada na #6390, que ajustou a frase do aviso (ver o
+  item dela).
+
+  Contribuição de @webtecnica, a partir da issue #6233.
+
+- **No celular, o editor de roteiros do Cold Call fica acima da barra de baixo** No celular, a barra de navegação de baixo cobria o rodapé do editor de roteiros do Cold Call, incluindo o botão Salvar. O diálogo agora desconta a reserva `--rodape-ocupado` na altura e no topo abaixo de `md`, mantendo o rodapé acima da barra e o computador igual.
+
+- **No Inbox, a Ficha do contato e as etiquetas da conversa usam pelo menos 12px** Os textos de 10px e 11px da Ficha do contato no Inbox e das etiquetas da conversa subiram para 12px, o piso do design system. No celular, as sugestões e os chips de etiqueta ganham área de toque maior.
+
+- **Execuções mostram quando a chamada caiu na reserva da assinatura e por quê** Quando a assinatura do ChatGPT recusava a chamada e a chave OpenAI de reserva da organização respondia, a linha de `llm_calls` continuava com a origem da escolha original e sem o motivo da queda — só o provedor mudava, e a aba Execuções e `GET /api/v1/ai/runs` não diziam que a chamada tinha ido para a reserva nem por quê.
+
+  Agora a linha de sucesso grava a origem própria `reserva_da_assinatura` e o motivo classificado em `llm_calls.motivo_da_queda` (`limite_de_uso`, `token_expirado`, `sem_autorizacao`, `falha_do_provedor`, `erro_de_pedido` ou `rede`). A aba Execuções mostra um selo de reserva da assinatura e a frase do motivo, e a API devolve `motivoDaQueda` e `motivoDaQuedaRotulo`. Se a sua integração lê `origem_da_escolha` em `GET /api/v1/ai/runs`, ela vai passar a ver também o valor `reserva_da_assinatura`. Sem preço, a chamada na reserva continua acendendo o aviso de chamada sem preço, porque a chave de reserva é cobrada por token.
+
+  Contribuição de @webtecnica, a partir da issue #6304.
+
+- **Conexões sociais antigas avisam que precisam de ressincronizar para receber comentários** Conexões de redes sociais criadas antes de o CRM passar a assinar o evento de
+  comentário têm a assinatura do webhook sem `comment.received`, e por isso não
+  recebem comentário nenhum até alguém clicar em "Ressincronizar webhook". A tela
+  não avisava: o cartão da conta e o editor da regra de comentário agora mostram
+  o aviso "Ressincronize o webhook para receber comentários." quando a conexão
+  está nessa situação. Conexões novas, que já gravaram a lista atual de eventos,
+  não mostram o aviso.
+
+  O aviso da regra aparece apenas no gatilho de comentário do Instagram. O CRM
+  não ressincroniza sozinho: não há cron que já toque o webhook social, e a
+  leitura do estado do webhook continua sem escrever no provedor.
+
+  Contribuição de @webtecnica, a partir da issue #6317.
+
+- **A planilha da Nova campanha e o gatilho do Instagram aparecem em inglês** Com a interface em English, o cartão que sobe a planilha em Campanhas › Nova campanha e o
+  recibo dos contatos que entraram pela lista saíam em português, porque seis frases da tela
+  não tinham entrada em `lib/i18n/traducoes/en.json`. O rótulo do gatilho de comentário no
+  Instagram na aba Automações tinha o mesmo buraco e agora também tem tradução. Nada muda para
+  quem usa o sistema em português.
+
+  Contribuição de @chaitanya-y20, a partir da issue #6368.
+
+- **O aviso de que o cache do prompt está abaixo do alvo não aparece mais em dobro** Quando dois atendimentos da mesma empresa terminavam ao mesmo tempo, a Central podia mostrar dois avisos iguais de "Cache hit de prompt abaixo do alvo". Agora fica um só por empresa, e a atualização resolve as cópias que já existam, mantendo a mais antiga aberta. A atualização faz isso sozinha; não há ação para quem opera a VPS.
+
+  Contribuição de @jay23606 (#6372, a partir da #6367).
+
+- **Recusas ao salvar a nova campanha não viram erro não tratado no console** Na Nova campanha, quando a criação é recusada (ex.: 409 "Este canal não envia campanhas."), a mensagem continua aparecendo na tela como sempre — mas a rejeição da promessa não escapa mais como `Uncaught (in promise)` no console, o que em instalação com Sentry virava ruído de erro sem nada quebrado para o operador (#6378).
+
+  Contribuição de @tadatrolai, a partir da issue #6378.
+
+- **Palavras de passagem cadastradas no agente deixam de passar a conversa quando quem responde é um robô que se identifica** As palavras de passagem que você cadastra no agente agora obedecem à mesma
+  proteção contra robô que a regra própria do agente já obedecia. Quando a
+  empresa do outro lado responde com um robô que se identifica (um menu que pede
+  para escolher uma opção, uma mensagem que se diz automática ou uma resposta no
+  primeiro minuto depois da nossa primeira mensagem), a palavra cadastrada não
+  passa mais a conversa para uma pessoa: o agente lê a mensagem e ainda pode
+  chamar alguém da equipe por conta própria. Antes, uma palavra como "desconto"
+  num menu de robô ("particular, plano de saúde ou cartão desconto?") passava a
+  conversa, mandava "já estou chamando alguém" ao robô e calava o contato.
+
+  O casamento continua por trecho, e o cliente que pede uma pessoa numa conversa
+  que ele mesmo começou continua sendo passado na hora. Um robô que não se
+  identifica ainda pode disparar a passagem, e o aviso do campo diz isso nas três
+  línguas. A pergunta veio da issue #6233.
+
+- **A tela de Módulos aparece toda em inglês** Com a interface em English, Configurações › Módulos saía em português — o título, as
+  explicações e a linha da Hotelaria — porque onze frases da tela não tinham entrada em
+  `lib/i18n/traducoes/en.json`. Agora elas têm, e a tela fica em inglês de ponta a ponta.
+  Nada muda para quem usa o sistema em português.
+
+  Contribuição de @yztutu, a partir da issue #6408.
+
+- **No cadastro com aprovação, a empresa aprovada fica atribuída a quem a indicou** Com **Cadastro com aprovação** ligado em `/admin/cadastro`, quem se cadastrava pelo
+  link de indicação (`/signup?indica=CODIGO`) perdia o código quando o administrador
+  aprovava o pedido: a empresa nascia sem a indicação, nada aparecia em
+  **Cobrança › Indicações** e a comissão de quem indicou não era registrada.
+
+  Agora a aprovação leva o código do link até a empresa nova, do mesmo jeito que o
+  cadastro aberto já fazia. Pelo mesmo motivo, o **idioma e o fuso** escolhidos no
+  cadastro também chegam à empresa aprovada; antes ela nascia sempre em português
+  do Brasil.
+
+  Pedidos aprovados antes desta versão não são corrigidos sozinhos. No modo
+  **apenas por convite** o link de indicação não abre cadastro: só entra quem tem
+  convite, e o convidado entra numa empresa que já existe, então não há empresa
+  nova para atribuir.
+
+- **O aceite do risco no QR fecha quando a configuração não pôde ser lida** Com o aceite do risco no QR ligado, a exigência agora fecha quando a configuração da instalação não pôde ser lida: as rotas do QR Code (Conexões e onboarding), a do código de pareamento e a de registrar o aceite respondem 503 com o código `unavailable`, em vez de tratar a leitura que falhou como "não exige" e deixar parear sem o aceite. A falha vai para o log do servidor. Quando a configuração é lida e a exigência está ausente ou desligada, que é o padrão, o fluxo segue exatamente como antes. Nenhuma ação para quem roda a VPS.
+
+  A partir do #6384, contribuição de @webtecnica.
+
+- **Agenda: o bloqueio de hoje segue na lista de «Dias fora da rotina» até a meia-noite** Sem uma data de início, a lista começava no dia de hoje em UTC. No Brasil, a
+  partir das 21h esse dia já é o de amanhã, e o bloqueio do próprio dia (um
+  feriado, uma folga) sumia da lista até a meia-noite. Agora «hoje» é o dia no
+  fuso da organização, o mesmo que a Agenda usa no painel do dia.
+
+  Contribuição de @empraxistecnologia (#6380).
+
+- **O caso avisa quando a resposta da equipe não chegou ao cliente** Quando a equipe concluía um caso, ou pedia uma informação ao cliente, e a conversa já estava com uma pessoa, a IA não escrevia ao cliente, mas a linha do tempo do caso mostrava só "Concluído". Quem respondeu acreditava que o cliente tinha sido avisado. O mesmo acontecia com um contato que a IA não está liberada para atender.
+
+  Agora a linha do tempo do caso diz que o retorno não foi enviado, explica o motivo e orienta a responder pela conversa. A regra que segura a IA continua a mesma. Nenhuma ação para quem opera a VPS.
+
+  Contribuição de @empraxistecnologia.
+
+- **Conversões: o filtro «Hoje» do histórico começa na meia-noite da organização** No histórico de envios de Conversões, o período «Hoje» começava na meia-noite do
+  relógio do servidor, que roda em UTC. No Brasil isso é 21h do dia anterior, e a
+  lista trazia as últimas três horas de ontem como se fossem de hoje. Agora o dia
+  começa na meia-noite do fuso da organização.
+
+  Contribuição de @empraxistecnologia (#6381).
+
+- **O acompanhamento encerrado pela janela de 24 horas diz que foi a janela** No canal oficial do WhatsApp, uma mensagem de texto livre não pode sair quando o cliente está há mais de 24 horas sem escrever. Quando isso acontecia num passo de texto (fixo ou escrito pela IA), o acompanhamento era encerrado com uma frase genérica, e quem abria o histórico não descobria a causa.
+
+  Agora o motivo diz que a janela de 24 horas estava fechada e orienta a usar um modelo aprovado naquele passo, como já acontecia no passo com mídia. Só o motivo mudou: o acompanhamento continua encerrando nas mesmas situações, e as outras causas mantêm o texto de antes. Nenhuma ação para quem opera a VPS.
+
+- **Propostas: a checagem do teto de IA usa o mês de custo da organização** A tela do assistente de propostas confere se o teto mensal de IA já foi
+  atingido antes de oferecer o botão. Ela procurava o aviso do mês a partir do dia
+  1º no relógio do servidor (UTC), enquanto o bloqueio de verdade usa o mês no
+  fuso da organização. No Brasil, nas três últimas horas do mês (21h à meia-noite)
+  a conferência não via o aviso e dizia «disponível» para um assistente que o
+  bloqueio ia recusar. Agora as duas contas partem do mesmo início de mês.
+
+## [1.152.0] — 2026-12-16
+
+### Adicionado
+
+- **Módulo piloto Feegow para consultas particulares** O agente consulta vagas, cadastra o paciente na primeira visita e confirma a consulta particular no Feegow, com a licença e o profissional autorizado configurados por clínica; o que exige revisão chega à recepção em CRM → Feegow → Agenda.
+
+  Contribuição de @LukasWyver (#5564), a partir da issue #4783.
+
+- **Nota de chance de compra também nas conversas que a equipe conduz (desligada de fábrica)** Uma rotina a cada 10 minutos dá nota às conversas que a equipe conduz sem o agente, e elas passam a aparecer no Radar.
+
+  Vem **desligada**, porque gasta IA e envia a conversa ao provedor: cada empresa liga em Configurações › Automações › **Dar nota às conversas da equipe** (gerente ou administrador). Ligada, lê até 100 conversas por dia por empresa; quem recusou IA ou perfilamento e empresa suspensa ficam de fora, o custo aparece em IA › Provedores com o mesmo nome, cada rodada que gravou nota deixa uma linha na auditoria, e a rotina aparece em Recursos opcionais.
+
+  Contribuição de @webtecnica (#5413), a partir da issue #5348 aberta por @niluzz.
+
+- **Inscrição em lote num follow-up com ritmo por número — "no máximo N por dia"** No Quadro, selecione os cards › **Inscrever em follow-up…** (gerente ou acima), veja a prévia e confirme: o início de cada inscrição é distribuído nos dias para não disparar dezenas de primeiras mensagens do mesmo número, também pela API em `POST /api/v1/ai/followups/enrollments/bulk`.
+
+  Limite conhecido: o teto `por_dia` vale **por lote** — dois lotes no mesmo número e no mesmo dia podem somar até o dobro. A inscrição individual continua imediata.
+
+  Contribuição de @webtecnica (#5411), a partir da issue #5349 aberta por @niluzz.
+
+- **Agenda — teto de vagas por dia no serviço (a cota do convênio)** O serviço ganhou a cota `teto_de_vagas_por_dia` (1..100000), que a tela, o agente e a API respeitam, recusando a vaga além do limite com o motivo **O teto de vagas deste serviço no dia foi atingido.** Remarcar não gasta uma segunda vaga.
+
+  **`NULL` é sem teto**: quem não configurar nada não muda de comportamento. A cota entra pela configuração do serviço; o formulário da tela ainda não tem o campo. A coluna nova é aplicada pelo `update.sh` sem tocar em agendamento existente.
+
+  Contribuição de @webtecnica (#5414), a partir da issue #5369 aberta por @GuilhermeFigueiredoPro.
+
+- **Programa de indicação — link por empresa-cliente e comissão por assinatura paga** Cada empresa-cliente ganha um link de indicação (`SEU-ENDERECO/signup?indica=CODIGO`), e quem revende vê na aba **Indicações** da cobrança a comissão de cada assinatura paga indicada.
+
+  Só vale com o módulo **Cobrança** ligado. A comissão padrão é **20% do preço do plano**, somada por moeda, e o pagamento continua **fora do sistema**. Cadastro pelo Google não leva a indicação, empresa que já existia não ganha atribuição retroativa, indicação de empresa suspensa não vale, e nada muda para quem não usa indicação.
+
+  Contribuição de @webtecnica (#5771), a partir da issue #5618.
+
+- **Responder no privado quem comentou a palavra-chave no Instagram** No editor em lista, uma automação pode mandar uma mensagem privada, com o seu texto, a quem comentou a palavra-chave num post.
+
+  Nas conexões que já existiam, clique uma vez em "Ressincronizar webhook" em Conexões › Redes sociais para o comentário chegar ao CRM. A ação ainda não está no editor visual. Ela confere de novo a regra, os bloqueios, a recusa do contato e o prazo de sete dias antes de enviar, e não repete o pedido sozinha: sem confirmação do envio, confira a conversa no Instagram antes de tentar de novo. Mensagem de saída nas redes sociais enviada pela API não pausa mais a IA.
+
+  Contribuição de @yunshu0909 (#6281), a partir da issue #5932.
+
+- **O artigo de ajuda diz a partir de que versão vale** A tela de Ajuda mostra "Vale a partir da versão X" em cada artigo, em português, inglês e espanhol. Sem migração.
+
+  Contribuição de @webtecnica (#3863).
+
+### Alterado
+
+- **As checagens de pessoa na conversa, lista de teste e janela de envio passam a morar num módulo próprio** Mudança só de organização do código, sem efeito no atendimento. Não há ação para quem opera a VPS.
+
+  Contribuição de @angelusbr (#6323, com a caracterização do #6322), recorte 5 da issue #636.
+
+- **E-mails automáticos com leitura mais clara e apresentação consistente** Os e-mails de acesso, convite, cobrança, segurança e privacidade passam a usar a mesma moldura com a marca configurada, adaptada ao celular; textos, links, validade, destinatários e regras de envio são preservados. Não é necessário editar arquivos de configuração na VPS.
+
+  Contribuição de @wervelin (#6321).
+
+### Corrigido
+
+- **Inbox: a busca da lista ocupa a linha inteira no computador** O campo de busca da lista de conversas não fica mais espremido ao lado dos filtros a 1280 px.
+
+  Contribuição de @webtecnica (#6354), a partir da issue #6051.
+
+- **O cartão da passagem deixa de contar como "já dito" o que a revisão barrou** O cartão "Por que a IA passou para você" separa as mensagens barradas pela revisão, que o cliente não recebeu, do que de fato chegou a ele. Nenhuma ação para quem opera a VPS.
+
+  Contribuição de @webtecnica (#6208), a partir do relato de @altmidias na #6093.
+
+- **O envio por template respeita o teto de respostas por conversa** Com o teto atingido, o template do agente não sai, a equipe é avisada na Central e a conversa é pausada, como já acontecia com o texto.
+
+  Contribuição de @webtecnica (#6365), a partir da issue #6127.
+
+- **O placeholder do compositor da Inbox cabe numa linha no celular** O texto do campo de mensagem é escolhido pela largura real do campo e não quebra mais em duas linhas. Nada a fazer na VPS.
+
+  Contribuição de @webtecnica (#6201), a partir da issue #6181.
+
+- **A explicação do modo "Só os seus" aparece em inglês na Distribuição de atendimento** Com a interface em inglês, a explicação do modo deixa de aparecer em português; nada muda em português.
+
+  Contribuição de @webtecnica (#6357), a partir da issue #6246.
+
+- **O texto de uma resposta ou nota que falha não some mais quando dois envios se sobrepõem** Cada envio que falha volta ao campo, na ordem em que foi enviado, acima do rascunho em andamento.
+
+  Contribuição de @webtecnica (#6350), a partir da issue #6262.
+
+- **Diálogo "Nova conversa" e Ficha do contato não andam mais para os lados no celular** As duas telas não rolam mais na horizontal, e os campos de valor não disparam o zoom do iOS. Nada a fazer na VPS.
+
+  Contribuição de @webtecnica (#6356), a partir da issue #6269.
+
+- **Figurinha rebaixada a imagem não escapa mais da trava de repetição** Num canal sem figurinha, o mesmo texto de follow-up com figurinhas diferentes passa a ser vetado como repetido; nos canais com figurinha nada muda. Nenhuma ação para quem opera a VPS.
+
+  Contribuição de @webtecnica (#6347), a partir da issue #6279.
+
+- **O Total do editor de proposta não vira R$ 0,00 com preço a definir, e as caixas de marcar do modelo cabem no toque do celular** Com item sem preço, o Total mostra «A definir», como o PDF, e as caixas de marcar do modelo ganham alvo de toque de 44 px no celular.
+
+  Contribuição de @webtecnica (#6351), a partir da issue #6280.
+
+- **A conexão do Instagram passa a pedir ao provedor os comentários dos posts, de que dependem as automações de comentário** Conexões novas já recebem os comentários; nas que já existiam, clique uma vez em "Ressincronizar webhook" no cartão da conta em Conexões › Redes sociais, mantendo o mesmo endereço e segredo, sem desconectar a conta nem desligar os agentes.
+
+- **Chaves do catálogo em inglês, assunto de e-mail e idioma do instalador de servidor único** Saem do catálogo inglês as chaves corrompidas, e os e-mails de acesso de uma instalação com `APP_LOCALE=en` passam a ter o assunto em inglês.
+
+  O `install-single-server.sh` deixa de gravar `APP_LOCALE pt-BR` fixo: lê o ambiente ou o `.env` e, sem valor, pergunta o idioma. Nada muda para quem já usa o sistema em português.
+
+  Contribuição de @webtecnica (#6352), a partir da issue #6284.
+
+- **Guia de instalação passa o idioma ao servidor único, e o assunto em inglês ganha teste** O guia `deskcomm-instalar` manda o agente passar `APP_LOCALE` (`pt-BR`, `es` ou `en`) junto com o domínio, porque numa execução sem terminal a pergunta do idioma fica sem resposta e a instalação nasce em português. Nenhuma ação para quem opera a VPS.
+
+  Complemento da contribuição de @webtecnica (#6352), a partir da issue #6284.
+
+- **Foto do grupo de WhatsApp é baixada, e a ficha pede a foto de novo** A foto do grupo passa a ser baixada, e a ficha ganha o botão "Atualizar foto do WhatsApp"; foto enviada pela equipe continua sem ser sobrescrita. A foto atual fica até chegar a nova, e remover a foto manual volta o contato à do WhatsApp.
+
+  Contribuição de @webtecnica (#6349), a partir da issue #6287 aberta por @julioptdev.
+
+- **Duas importações simultâneas não apagam mais a etiqueta uma da outra** Duas importações CSV que etiquetam o mesmo contato ao mesmo tempo preservam as etiquetas das duas. Não há ação para quem opera a VPS.
+
+  Contribuição de @webtecnica (#6331), a partir da issue #6288.
+
+- **O aviso de que as respostas esperam a janela de envio abrir não aparece mais em dobro** A Central mostra um só aviso por número, e a atualização resolve sozinha as cópias que já existam; não há ação para quem opera a VPS.
+
+  Contribuição de @angelusbr (#6328), a partir da issue #6300.
+
+- **No número oficial da Meta, a mensagem gravada pouco antes de o servidor cair não fica mais sem resposta** O reprocessamento automático, a cada minuto, retoma a entrega que ficou no meio; quando não dá para saber até onde ela foi, o pedido de sair e a janela de 24 horas são garantidos e a Central avisa a equipe.
+
+  Contribuição de @angelusbr (#6335), a partir da issue #6301.
+
+- **Lembrete e edição do mesmo compromisso deixam de se derrubar** As duas operações simultâneas no mesmo compromisso concluem, sem erro de bloqueio. Não há ação para quem opera a VPS.
+
+  Contribuição de @angelusbr (#6311), a partir da issue #6302.
+
+- **Uma reação de emoji não impede mais o agente de continuar depois de "Devolver ao automático"** A reação não conta mais como fala do cliente na devolução. Com a opção desligada, que é o padrão, nada muda.
+
+  Contribuição de @angelusbr (#6314), a partir da issue #6303.
+
+- **Erro 400 da assinatura passa a mostrar o corpo da recusa** A tela de Execuções mostra o motivo da recusa em vez de só "Bad Request", e o limite de uso da assinatura informado só no corpo passa a cair para a chave de reserva. O corpo sai sem segredos, e nada muda quando a mensagem do provedor já traz o motivo.
+
+  Contribuição de @webtecnica (#6332), a partir da issue #6305.
+
+- **A janela de produto do catálogo no compositor fica em inglês** Com a interface em inglês, a janela aparece toda em inglês; nada muda em português.
+
+  Contribuição de @tadatrolai (#6326), a partir da issue #6306.
+
+- **A janela de levar selecionados para outro funil fica em inglês** Com a interface em inglês, a janela aparece toda em inglês; nada muda em português.
+
+  Contribuição de @tadatrolai (#6325), a partir da issue #6307.
+
+- **Perfil: o bloco da foto do perfil em inglês** Com a interface em inglês, o bloco da foto em Configurações › Perfil deixa de aparecer em português; nada muda em português ou espanhol.
+
+  Contribuição de @tadatrolai (#6320), a partir da issue #6308.
+
+- **O bloco de imagens e vídeos da janela de resposta rápida fica em inglês** Com a interface em inglês, a janela aparece toda em inglês; nada muda em português.
+
+  Contribuição de @tadatrolai (#6333), a partir da issue #6310.
+
+- **O simulador de banco dos testes soma dois filtros `.or()` em vez de guardar só o último** Conserto só no instrumento de teste: nada muda para quem usa o sistema.
+
+  Contribuição de @webtecnica (#6330), a partir da issue #6318.
+
+- **Mensagens agendadas: a parte do anexo em inglês** Com a interface em inglês, a parte do anexo em Inbox › Mensagens agendadas deixa de aparecer em português; nada muda em português.
+
+  Contribuição de @tadatrolai (#6319), a partir da issue #6309.
+
+- **O radar de risco deixa de repetir o esfriamento dos mesmos negócios a cada rodada** Em organizações com mais de mil estados de risco, o aviso de "esfriou" não é mais regravado a cada 15 minutos; se o radar não conseguir ler tudo, ele para e registra o erro.
+
+  Contribuição de @Alyandher (#6329).
+
+- **Lead do webhook de entrada com IDs do Google Ads entra em Ganho no Desempenho** Os IDs `google_*` enviados pelo webhook de entrada passam a ser guardados, e o negócio ganho aparece na conta e na campanha certas; identificador fora do formato continua ignorado, sem recusar o formulário.
+
+  Contribuição de @webtecnica (#6364) e de @tadatrolai (#6362, substituído pelo #6364), a partir da issue #6334 aberta por @Todoroski22.
+
+- **Um e-mail de exemplo inventado pelo agente não impede mais a marcação na agenda** Um convidado com domínio reservado para exemplo (`example.com`, `.test`, `.invalid` e afins) é tratado como "sem convidado", e o compromisso é marcado; domínio real, inclusive `example.com.br`, segue como antes.
+
+  Contribuição de @tadatrolai (#6345), a partir do relato na #6253.
+
+- **O resumo da planilha na Nova campanha conta quem entrou na lista** O resumo conta os contatos que ganharam a etiqueta da leva, inclusive os que já existiam, e a resposta da importação ganha o campo opcional `entraram_na_lista`; repetir a mesma planilha conta zero. Não há ação para quem opera a VPS.
+
+  Contribuição de @tadatrolai (#6366), a partir da issue #6227 aberta por @samirhvbr.
+
+- **A contagem de negócios com recorrência na API inclui todas as moedas do período** O campo `recorrente_mensal.negocios` das métricas de metas e do funil na API passa a contar os negócios de todas as moedas, não só os da primeira; os valores seguem separados por moeda, e a tela Desempenho não muda.
+
+  Contribuição de @davidcelekli (#6360).
+
+- **Editar o título de uma tarefa preserva a conclusão feita por outra pessoa** Salvar a tarefa envia só os campos alterados, então a conclusão feita por um colega não é desfeita, e o prazo intocado não repete o lembrete.
+
+  Contribuição de @samirhvbr (#6338).
+
+- **A parcela de honorários mostra o dia correto do vencimento** A parcela que vence em 1º de janeiro não aparece mais em 31 de dezembro em fusos como o de Brasília.
+
+  Contribuição de @samirhvbr (#6339).
+
+- **O formulário de parcelas acompanha o contrato escolhido** A próxima parcela recebe o número seguinte ao maior já salvo no contrato, e trocar de contrato limpa os dados do anterior.
+
+  Contribuição de @samirhvbr (#6343).
+
+- **A Hotelaria evita repetir avisos de estadia quando há muitas reservas anteriores** Repetir a verificação do dia não envia o mesmo aviso de estadia outra vez; estadia remarcada recebe o aviso da nova data.
+
+  Contribuição de @samirhvbr (#6336).
+
+- **O Tradutor da Hotelaria preserva a moeda padrão do hotel** A moeda padrão configurada deixa de ser descartada ao pré-visualizar ou salvar o Tradutor; a moeda informada pelo sistema do hotel continua tendo prioridade.
+
+  Contribuição de @samirhvbr (#6340).
+
+- **Excluir dois planos de tarefa em sequência preserva as duas exclusões** O primeiro plano excluído não volta mais à lista.
+
+  Contribuição de @samirhvbr (#6342).
+
+- **Desconto maior que o valor do item deixa o subtotal zerado no PDF** A prévia e o PDF mostram o item com R$ 0,00, como o editor de propostas.
+
+  Contribuição de @samirhvbr (#6337).
+
+- **Falha ao consultar itens interrompe a geração do PDF da proposta** A proposta volta para rascunho com o número reservado, em vez de o cliente receber um PDF incompleto; modelos sem tabela de itens continuam aceitando proposta sem itens.
+
+  Contribuição de @samirhvbr (#6344).
+
+- **Revisão da proposta espera a leitura de todos os itens** Se a leitura dos itens falhar, o CRM avisa e permite tentar de novo, em vez de abrir um rascunho vazio.
+
+  Contribuição de @samirhvbr (#6341).
+
+- **O registro do executor antigo de agentes redige as ferramentas como a auditoria redige** O rastro do executor antigo passa a guardar das ferramentas que declaram redação, como Feegow e Amigo, só o que a auditoria guarda; o motor que atende no WhatsApp não muda. Nenhuma ação para quem opera a VPS.
+
+## [1.151.0] — 2026-12-15
+
+### Adicionado
+
+- **Transferir a conversa para uma fila, sem escolher pessoa por pessoa** O diálogo "Transferir conversa" ganhou a aba **Fila**, ao lado de "Atendente" e "Número". Escolher uma fila grava o setor na conversa; com o interruptor **"Soltar o responsável atual"** ligado (padrão), a conversa passa a ser da fila e qualquer pessoa dela pode assumir — quem já estava nela continua no histórico como quem entregou.
+
+  É o gesto que faltava para o caso em que o cliente pede outro time: a Secretaria atendeu, o pai pediu a Pedagogia, e antes era preciso escolher uma pedagoga pelo nome — se ela estivesse em aula, a conversa ficava parada com ela. Agora a conversa fica com a Pedagogia, e a primeira pessoa disponível do setor assume.
+
+  A aba só aparece quando a conversa aceita mudar de fila: módulo Setores ligado, conversa não encerrada e papel de atendente para cima — a mesma régua do item "Mover para fila" do menu. O interruptor de soltar o responsável existe só quando a conversa está com quem transfere: a rota de liberar recusa quem não é o dono da conversa, e conversa sem dono já volta para a distribuição ao mudar de fila. Nenhuma fila é criada por aqui: com o módulo ligado e nenhuma fila cadastrada, a aba aparece dizendo que não há fila.
+
+  Contribuição de @webtecnica (#4953, via #6298), a partir da proposta #4950 / ADR #4952.
+
+- **Passo do follow-up envia figurinha e vídeo bolinha** No passo de mensagem do follow-up, quando o anexo é uma imagem .webp ou um vídeo, aparece a opção "Como o arquivo aparece no WhatsApp". Com ela, a imagem sai como figurinha (solta, sem balão) e o vídeo sai como vídeo bolinha (a nota de vídeo, recortada em círculo). Os dois saem sem legenda, como no próprio WhatsApp. A opção vale no número conectado por QR Code; nos outros canais o mesmo arquivo sai como imagem ou vídeo comum, e o passo nunca deixa de enviar por causa dela. A figurinha precisa ser .webp, de preferência quadrada (512 × 512): outra imagem sai como imagem comum. Fluxos já publicados não mudam, e nada precisa ser configurado.
+
+  Quem envia pela API ou pelo MCP com `type: "sticker"` também passa a mandar figurinha de verdade no número conectado por QR Code, quando o arquivo é .webp (antes saía como arquivo anexo); se não for .webp, ou se o canal não tiver figurinha, sai como imagem comum.
+
+  Crédito: @leonicolodimilennials-glitch.
+
+- **Modelos de proposta podem dispensar a tabela de itens** Na configuração de um modelo, a empresa pode dispensar a tabela de itens e enviar propostas sem itens, preservando o valor do negócio. Também pode ocultar as condições da proposta quando as escreve nas seções do modelo. Na prévia, um preço ainda não definido aparece como pendência ("[a definir]", no item e no total), em vez de indicar zero reais, e o painel do negócio deixa de mostrar R$ 0,00 para proposta sem preço. Ao criar uma proposta, a tela avisa quando o responsável está sem WhatsApp cadastrado.
+
+  Contribuição de @rrfj10.
+
+### Corrigido
+
+- **Quando a assinatura do ChatGPT para de responder e não há chave de reserva, a conversa vai para uma pessoa em vez de ficar sem resposta** Se a assinatura do ChatGPT atinge o limite de uso — que o provedor informa como "erro de pedido", e não como limite — e a empresa não tem uma chave de API de reserva cadastrada, o agente antes ficava calado: a mensagem do cliente entrava e ninguém respondia, nem a IA nem a equipe, até alguém trocar o provedor à mão. Agora, nesse caso, a conversa é devolvida à fila de atendimento humano, o contato é marcado como atendido por uma pessoa, os lembretes automáticos param e a Central recebe um aviso dizendo que a assinatura parou de responder. Em Agentes › Credenciais dá para reconectar a assinatura ou cadastrar uma chave de reserva; depois disso, o botão "Devolver ao automático" no cabeçalho da conversa devolve o atendimento à IA. O reconhecimento do limite passou a olhar a mensagem do provedor, e não só o código do erro, então um erro de verdade no pedido enviado à IA continua sendo tratado como erro, sem gastar a reserva.
+
+  Contribuição de @webtecnica (#3371).
+
+- **A IA deixa de abrir dois casos para a mesma conversa** Quando a IA pedia ajuda da equipe duas vezes na mesma resposta, ou quando pedia ajuda e a proteção do envio também abria um caso, a conversa podia ficar com dois casos abertos para o mesmo pedido. Agora as aberturas de uma mesma conversa esperam uma pela outra: a primeira abre o caso, e a segunda recebe o aviso de que já existe um aberto. Casos repetidos que já estejam na fila continuam lá e podem ser encerrados pela tela. Não há ação para quem opera a VPS.
+
+  Contribuição de @angelusbr (#6247).
+
+- **Assumir e devolver sem escrever não deixa mais a mensagem do cliente sem resposta** Com "Continuar a conversa assim que a equipe devolver ao automático" ligada, o agente agora responde à mensagem que o cliente mandou pouco antes de alguém clicar em "Assumir", quando a conversa é devolvida sem resposta da equipe. Antes, assumir cancelava a resposta que estava na fila, e ninguém respondia até o cliente escrever de novo. Vale para mensagens de até 24 horas. Com a opção desligada, que é o padrão, nada muda.
+
+  Contribuição de @angelusbr (#6249).
+
+- **Cold Call e Traço do turno falam o idioma escolhido e contam no singular** Com a interface em inglês ou espanhol, o estado da ligação no Cold Call («Pronto para ligar», «Discando...», «Discador aberto», «Ligação encerrada») continuava em português. Agora sai no idioma escolhido. No resumo do Traço do turno, em Execuções da IA, um turno com uma ferramenta só escrevia «1 ferramentas» («1 tools» em inglês), e o mesmo acontecia com «1 falharam» e «1 bloqueadas». O número agora concorda com a palavra, em português, inglês e espanhol. No menu lateral, o aviso de leitor de tela dos atalhos externos («(abre em nova aba)») também passa a sair em inglês.
+
+  Contribuição de @rapyogo (#6271, fecha a #6251).
+
+- **Atalhos do menu em inglês: título, botões e mensagens de validação** Com a interface em inglês, o grupo "Atalhos" do menu lateral e as mensagens de validação do bloco de atalhos em Painel da plataforma › Marca continuavam em português. As 14 frases que faltavam em `lib/i18n/traducoes/en.json` agora têm linha no catálogo, e as 27 chaves de `lib/i18n/atalhos-externos.ts` aparecem em inglês. Nada muda para quem usa o sistema em português ou espanhol.
+
+  Contribuição de @prascli, a partir da issue #6275.
+
+- **Duas pessoas podem fechar o mesmo dia nas próprias agendas** Ao abrir ou fechar um horário em Dias fora da rotina, a tela podia pular a data porque um colega já tinha cadastrado a mesma faixa. Agora a conferência considera a sua agenda e a lista identifica de quem é cada horário.
+
+  Contribuição de @samirhvbr.
+
+- **Apagar o telefone em Editar contato agora salva a remoção** Se você apagar o número principal e salvar, a ficha deixa de exibir o telefone antigo. Quando há outros números na ficha, a tela mostra o aviso para resolver os telefones extras primeiro.
+
+  Contribuição de @samirhvbr.
+
+- **O assistente avisa quando não consegue salvar uma proposta** Se o assistente não conseguir carregar os itens, ele interrompe a edição antes de alterar a proposta. Se uma etapa da gravação falhar, a tela avisa e mantém a sugestão para conferência. Confira o rascunho antes de tentar de novo.
+
+  Contribuição de @samirhvbr.
+
+- **A cadência de e-mail só é ativada depois de salvar todas as alterações** Se a alteração de um passo falhar enquanto você muda o nome da cadência, salvar o nome já não coloca a mensagem antiga em circulação. A edição fica na tela para você corrigir o problema e tentar ativar de novo.
+
+  Contribuição de @samirhvbr.
+
+- **O chat no site fala o idioma da empresa** A janela do chat no site estava toda escrita em português do Brasil, qualquer que fosse o idioma da organização: uma loja em Portugal mostrava ao visitante "Digite sua mensagem", "Seu telefone" e um exemplo de telefone com +55. Agora a janela segue o idioma da organização (Configurações › Organização): o aviso de aceite, os campos de nome, telefone e e-mail, as mensagens de erro, os avisos de horário e o estado das mensagens saem em português europeu, espanhol ou inglês, e caem no português do Brasil quando falta tradução.
+
+  Ajustes no cabeçalho e no aviso da mesma janela: com logo configurado, o nome da empresa deixa de aparecer escrito ao lado dele (o logo já o diz; o leitor de tela continua a ouvi-lo); o subtítulo só aparece quando o chat tem um título próprio, diferente do nome (antes o nome saía duas vezes); o cabeçalho e o rodapé têm a mesma margem, e o botão de baixo deixa de colar na borda; e a razão social que termina em ponto ("Exemplo, Lda.") deixa de ganhar um segundo ponto. Não há ação para quem opera a VPS.
+  Contribuição de @julioptdev (#6295).
+
+- **A próxima resposta mantém a mensagem que você escolheu citar** Se você escolher uma nova mensagem para responder enquanto a anterior ainda está sendo enviada, a citação nova continua na caixa. Isso também vale quando a mensagem citada no envio anterior foi apagada.
+
+  Contribuição de @samirhvbr.
+
+- **Trocar de comanda limpa os campos da venda anterior** Ao voltar a uma comanda já consultada, os campos de item, forma de pagamento, pontos de fidelidade e motivo de estorno começam vazios. Assim você evita lançar na venda de um cliente os dados que preencheu para outro.
+
+  Contribuição de @samirhvbr.
+
+- **A comanda atualiza o preço sugerido ao trocar de serviço** Ao trocar de serviço antes de incluir um item, a comanda mostra o preço do novo serviço. Se ele não tiver preço cadastrado ou se você escolher Avulso, o campo fica vazio. Um valor que você digitou continua valendo, inclusive zero.
+
+  Contribuição de @samirhvbr.
+
+- **O funil encontra marcadores em conversas de outros canais** Quando os contatos do quadro tinham muitas conversas, alguns cartões ficavam sem a prévia da última mensagem ou sumiam do filtro por marcador. Agora o funil busca as conversas em etapas e avisa se atingir o limite de leitura.
+
+  Contribuição de @samirhvbr.
+
+- **O relatório de faturamento usa o mês da empresa quando faltam datas** Ao consultar o faturamento pela API sem informar uma ou ambas as datas, o início do mês e o dia de hoje seguem o fuso da empresa. Assim, a virada do mês em outro fuso deixa de esconder vendas do período. Datas inexistentes, como 29 de fevereiro de 2026, geram um aviso de data inválida.
+
+  Contribuição de @samirhvbr.
+
+- **A mensagem agendada respeita a mudança de horário no fuso da empresa** Quando o relógio pula uma hora, a mensagem marcada para esse intervalo passa para a frente pelo tempo do salto, sem antecipar o envio para a véspera. Se uma hora se repetir, vale a primeira ocorrência. O ajuste vale para novos cálculos da agenda e preserva os horários já gravados.
+
+  Contribuição de @samirhvbr.
+
+- **A importação de contatos avisa quando falha a consulta de duplicados ou etiquetas** Se o sistema não conseguir conferir os telefones, e-mails ou as etiquetas já cadastradas, a importação da planilha para antes de gravar o lote afetado. Assim você pode tentar de novo sem perder etiquetas por uma falha de leitura.
+
+  Contribuição de @samirhvbr.
+
+- **A proposta mantém as alterações feitas enquanto você salva** Se você editar ou acrescentar um item enquanto a proposta está sendo salva, a alteração continua no rascunho. Ao clicar em Enviar ao cliente, o sistema salva as últimas alterações antes de enviar.
+
+  Contribuição de @samirhvbr.
+
+- **Salvar o perfil preserva a foto atual** Ao salvar seu nome, idioma ou fuso horário, uma aba aberta antes da troca da foto deixa de restaurar o endereço antigo. Durante o envio ou a remoção da foto, o botão de salvar aguarda o fim da operação.
+
+  Contribuição de @samirhvbr.
+
+- **Editar um produto preserva os dados atualizados por uma importação** Se uma planilha atualizar o preço ou o estoque de um produto enquanto você edita a descrição, salvar a descrição agora mantém os valores importados. Só os campos que você alterou são gravados.
+
+  Contribuição de @samirhvbr.
+
+- **A satisfação dos hotéis volta a contar avaliações que ficavam de fora** Quando havia mais de mil estadias finalizadas nos últimos 30 dias, o painel podia mostrar uma média incorreta ou indicar que um hotel estava sem respostas. Agora ele considera as avaliações dentro do limite de 2.000 estadias mais recentes.
+
+  Contribuição de @samirhvbr.
+
+- **Os tipos de link do contato preservam a escolha da empresa** Se a tela não conseguir carregar a configuração da empresa, ela avisa e evita que você salve todos os tipos por engano. Enquanto salva, as caixas ficam desativadas para que a resposta não desfaça uma nova escolha.
+
+  Contribuição de @samirhvbr.
+
+## [1.150.0] — 2026-12-14
+
+### Adicionado
+
+- **Responder ao lead sem sair do funil, numa janela de conversa por cima do quadro** No quadro do funil, clicar na prévia da conversa de um card (ou em "Abrir conversa") abre agora uma janela no canto inferior direito, por cima do quadro, com o nome e o número do contato, o histórico da conversa e a mesma caixa de resposta do Inbox: texto, áudio, anexos e respostas rápidas com "/". A janela pode ser minimizada, sem perder o que já foi digitado, e fechada: o quadro continua exatamente como estava, com a mesma rolagem, os mesmos filtros e o mesmo funil. A conversa completa continua a um clique, pelo botão do cabeçalho da janela ou com Ctrl/⌘+clique na prévia, que abre o Inbox em outra aba. Nada muda fora do funil, e nada precisa ser configurado. Crédito: @leonicolodimilennials-glitch.
+
+### Alterado
+
+- **O atendimento de quem pede uma pessoa ou pede para parar passa a morar num módulo próprio** Quando o cliente pede uma pessoa, ou pede para parar de receber mensagens, o agente avisa o cliente e passa a conversa para a equipe, sem chamar a IA. Essas duas regras saíram do arquivo principal do atendimento para a pasta `portoes/`. Elas continuam iguais, na mesma ordem e com os mesmos textos: a mudança é só de organização do código, com testes que conferem cada uma no banco. Não há ação para quem opera a VPS.
+
+  Contribuição de @angelusbr (#636).
+
+- **O que a IA sabe da agenda durante uma resposta passa a morar num lugar só** Enquanto responde, o agente guarda o que consultou na agenda: se alguma ferramenta já rodou, os horários que ela devolveu, o que foi marcado, o fuso, os compromissos que o cliente já tem e quantas vezes um horário sem origem foi barrado. Essas anotações saíram do arquivo principal do turno para um módulo próprio, na pasta `estado/`. O atendimento continua igual, com as mesmas regras e os mesmos avisos: a mudança é só de organização do código. Não há ação para quem opera a VPS.
+
+  Contribuição de @angelusbr (#636).
+
+- **A atualização feita por SSH diz que a versão da tela confirma no próximo heartbeat** Numa atualização rodada à mão no servidor (`bash hostgator-setup-kit/update.sh --to <tag>`), o
+  `current_version` do banco **não** é escrito por este script: quem renova o retrato do host é o
+  `agent.sh`, que é o **pai** da execução quando a atualização vem do painel. Pela linha de comando não
+  há ninguém para gravar até o cron do host (`*/5`) rodar — e nesses minutos o painel oferece a versão
+  que já está no ar, embora a atualização tenha terminado com sucesso.
+
+  A mensagem final passa a nomear isso, **só no caminho de fora**: o `update.sh` já sabe distinguir os
+  dois casos pelo cadeado (`$TRAVA_PROPRIA`), então quem atualiza pelo painel não vê a frase — lá ela
+  não se aplica, porque o próprio painel cobre essa janela: enquanto o heartbeat não chega, ele assume a
+  versão do run que terminou bem (`lib/system/update-run.ts`). Não há mudança de comportamento
+  nem de estado: é uma linha de saída, no mesmo lugar onde o arquivo já avisa sobre o build local e
+  sobre o pin que faltava.
+
+  Medido em duas janelas reais nesta VPS (`1.147.0` e `1.148.0`): depois do update por SSH o
+  `system_version` ficou uma release atrás até `agent.sh` ser chamado, e `bash hostgator-setup-kit/agent.sh`
+  da raiz do projeto (`rc=0`, silencioso) confirmou em ~15 s. Relaciona-se ao #1101 pela superfície (a
+  tela afirmando versão que não corresponde ao que roda), mas não é o mesmo caso: lá o heartbeat **para**
+  por dias, aqui é a janela normal de até 5 minutos.
+
+  Contribuição de @webtecnica.
+
+### Corrigido
+
+- **O radar de risco mostra o negócio assim que uma etapa curta esfria** Numa etapa com janela de quatro horas, o negócio parado passa a aparecer em risco depois de quatro horas sem movimento e como crítico depois de doze. Antes, os dois podiam ficar escondidos até o dia seguinte, porque o radar só mostrava o que estava parado havia 24 horas ou mais. Etapas sem janela própria seguem com 24 horas, e o filtro explícito de horas mínimas (`min_hours`) continua valendo na API e no MCP.
+
+  Contribuição de @samirhvbr (#6218), a partir do relato de @franceschini-lucas (#1532).
+
+- **A conferência de isolamento da atualização volta a ver as regras escritas em duas linhas** A conferência de regras de isolamento do `update.sh` lia o `supabase/baseline.sql` **linha a linha** e só reconhecia `create policy X on public.Y` quando o nome da regra e a tabela estavam na mesma linha. Desde o conserto do falso positivo de honorários (#1906), boa parte do arquivo escreve a regra em **duas linhas** — de propósito, para o `update.sh` antigo que fica no disco de quem atualiza não cobrar regra de módulo não instalado. O efeito colateral passou despercebido: na medição do PR, **49 das 386 regras (12,7%) ficaram invisíveis** à conferência, entre elas regras de `conversations`, `messages`, `conversation_participants` e as 8 do módulo de honorários.
+
+  Numa instalação **com** o módulo de honorários instalado, apagar `honorarios_contratos_delete` do banco passava batido: a atualização imprimia "✓ regras de isolamento conferidas (337 declaradas, todas no lugar)" e seguia. É o desfecho que a conferência existe para impedir — regra de leitura ausente com a tabela de pé faz o banco negar tudo em silêncio, e a tela mostra lista vazia sem erro nenhum.
+
+  Agora a leitura é por **comando** (o arquivo é partido em `;`, e não em linhas), então a forma do texto não muda o resultado: regra em uma linha ou em dez é a mesma regra. O filtro por tabela que existe no banco continua igual — instalação **sem** o módulo segue passando, com as 8 regras de honorários fora da lista porque as tabelas delas não existem ali.
+
+  Também vale para a recriação: a etapa que recria só as regras que faltam passou a reconhecer o comando partido em duas linhas, então ela de fato recria a regra em vez de não fazer nada em silêncio.
+
+  A contagem que a atualização anuncia sobe. O número maior não é regra nova — é regra que já estava no arquivo e não era conferida. Quanto sobe depende dos módulos opcionais instalados: as regras de um módulo só entram na conta quando as tabelas dele existem no banco.
+
+  Crédito: @webtecnica.
+
+- **O Inbox deixa de pedir as contagens das abas duas vezes para o mesmo número** O Inbox e o aviso de conversas esperando uma pessoa passam a compartilhar a
+  mesma consulta de contagem em vez de pedirem a mesma coisa em duas
+  requisições. Quando a resposta de uma consulta antiga chega depois de uma mais
+  nova, ela é descartada, e não volta o número para trás. Os números das abas
+  continuam iguais; o que muda é a carga que a tela gera.
+
+  Contribuição de @webtecnica (#4325).
+
+- **A tela de avisos no WhatsApp explica quais conexões mandam o aviso de transferência para atendimento humano** Quem escolhia uma conexão que só envia modelos aprovados conseguia mandar o aviso de teste e receber os avisos de casos, mas não recebia nada quando uma conversa passava para atendimento humano, e a tela não dizia por quê. Agora, ao escolher essa conexão, o formulário avisa ao lado do modelo que ele leva os avisos de casos, o teste e as automações com a ação "Mensagem para a equipe", e que essa conexão não envia avisos de transferência. A chave das transferências e o alerta de casos desligados também dizem que esse aviso exige uma conexão que aceite texto livre. O envio não mudou. Não há ação para quem opera a VPS.
+
+  Contribuição de @samirhvbr (#6219), a partir do relato de @hebervalverde (#4580).
+
+- **A sessão que diz "Conectado" mas não recebe mensagens volta sozinha** Uma sessão do WhatsApp podia ficar com o status "Conectado" no painel e no servidor de WhatsApp, sem receber nenhuma mensagem e com os envios parados sem confirmação — numa instalação real, por cerca de 12 horas, sem ninguém ser avisado. O conserto não mexe nas sessões caídas por bloqueio da plataforma (`FAILED`/`SCAN_QR_CODE`) nem nas paradas (`STOPPED`), que continuam exigindo a ação de sempre. Só a sessão que AFIRMA estar conectada, tem envio sem confirmação e não recebe entrada há mais de uma hora é reiniciada pelo próprio servidor de WhatsApp, sem deslogar e sem pedir o QR. São no máximo dois reinícios por sessão em uma hora; se não resolver, a Central de avisos mostra "Sessão travada" com o horário da última mensagem recebida e a orientação de ler o QR em Conexões, e o aviso fecha sozinho quando a sessão volta a receber. Quando o envio sem confirmação se concentra num único destinatário, a sessão não é reiniciada: a Central mostra um aviso mais leve, "Aparelho sem confirmação", sem pedir para ler o QR. Nada a fazer na atualização.
+
+  Contribuição de @webtecnica (#5660), a partir da #5557.
+
+- **O follow-up com áudio por URL chega como nota de voz no worker** Um áudio publicado por URL (ação de automação, passo de follow-up, API) enviado por um canal que não converte (`opus-only`) vira nota de voz convertendo o arquivo com `ffmpeg` antes do envelope. O app já tinha o binário na imagem; o **worker**, que é quem executa o passo de follow-up, não — e a conversão falhava em silêncio: o original seguia como anexo de música e o log registrava `messages.send.audio_por_url_sem_conversao`.
+
+  A imagem do worker passou a instalar o `ffmpeg` pela mesma receita da imagem do app (`apk add --no-cache ffmpeg`), então o follow-up converte como o envio feito pela tela. Nada muda para quem já tem a instalação: a correção chega junto com a imagem nova da versão, sem editar `.env` nem compose.
+
+  Contribuição de @webtecnica (#5990).
+
+- **O agente da VPS não repete a mesma atualização a cada 5 minutos quando o resultado não chega ao CRM** Quando o CRM estava fora do ar no momento em que o agente da VPS mandava o resultado de uma atualização, o pedido ficava "em andamento" para sempre, e a cada 5 minutos o agente recebia o mesmo pedido e rodava a atualização inteira de novo. Agora o agente guarda, antes de começar, qual pedido já tentou; quando o mesmo pedido volta, ele só reenvia o resultado guardado, sem atualizar de novo. Um clique novo em "Atualizar" ou "Tentar de novo" cria outro pedido e segue o caminho normal.
+
+  Contribuição de @webtecnica (#6062), a partir da issue #1897.
+
+- **Agente não encerra o turno dizendo que a decisão é da equipe sem passar a conversa** Num pedido que dependia de aprovação da retaguarda, o agente respondia «Não consigo confirmar por aqui se a gente cobre o preço de outra clínica: essa decisão é da equipe» e encerrava o turno ali. O cliente lia que a equipe decidiria, mas ninguém era acionado e a conversa ficava com a automação. A frase não era reconhecida como promessa de passagem: o detector só via o verbo de encaminhar («vou passar para a equipe») ou a equipe como sujeito («a equipe vai te atender»).
+
+  Agora a decisão, o critério, a alçada, a aprovação e a autorização atribuídos a uma pessoa ou equipe contam como promessa de passagem. Com isso, o envio é barrado até a passagem ser feita — com a orientação de chamar a passagem ou reescrever a mensagem — e, quando a parada depois do envio final está ligada, o turno não encerra no próprio envio. A passagem de um atendimento anterior não vale para o turno seguinte: o que conta é a passagem feita na conversa agora. Menções à equipe sem decisão («o prazo é da equipe de logística», «sua avaliação da equipe é importante») continuam passando.
+
+  Contribuição de @webtecnica (#6109), a partir da #6094.
+
+- **O que está escrito na memória da organização passa a valer na conferência de promessas** A conferência de promessa só aceitava como prova de oferta o catálogo, o material de conhecimento ligado ao agente e a leitura do sistema da empresa. A memória da organização — o documento publicado e os aprendizados que uma pessoa escreveu — ficava de fora, mesmo sendo texto da própria empresa. Na prática, um agente sem material ligado tinha "gratuito", "incluso" ou "garantia" barrados em toda mensagem, ainda que a memória dissesse exatamente aquilo, e o agente passava a evitar os diferenciais do negócio.
+
+  Agora a memória entra como evidência do turno: repetir fielmente o que ela registra não é promessa nova. A regra não afrouxou para o resto — promessa que a memória não registra continua barrada, e a anotação que a própria IA gravou na memória não vale como prova; só o que uma pessoa escreveu ou aprovou. Nada muda na tela nem na configuração: quem já escreveu a política na memória não precisa cadastrá-la de novo como material, nem ter chave de embedding.
+
+  Contribuição de @webtecnica (#6096), a partir do relato de @altmidias.
+
+- **Atendimento: o cartão do fornecedor e o modo "Só os seus" em inglês** Com a interface em inglês, em Configurações › Distribuição de atendimento dois cartões continuavam em português: o do contato fornecedor no rodízio (a pergunta, a explicação e a chave de distribuir) e o interruptor "Esconder também os contatos de outros vendedores" do modo "Só os seus", com a explicação dele. Na tela por número, os rótulos "Setor de entrada" e "Sem setor de entrada" também ficavam em português. As oito frases passam a ter linha em `lib/i18n/traducoes/en.json`, com o vocabulário que o catálogo já usa: "rotation" para o rodízio, "vendor" para o fornecedor e "department" para o setor. Nada muda para quem usa o sistema em português ou espanhol.
+
+  Contribuição de @tadatrolai, a partir da issue #6193.
+
+- **Conversões: o bloco "Para quem veio pela página do anúncio" em inglês** Com a interface em inglês, o bloco novo das regras da Meta em Configurações › Conversões continuava em português: o título, a opção "The same event", as duas explicações e o aviso que aparece quando a escolha muda. As cinco frases passam a ter linha em `lib/i18n/traducoes/en.json`, com o mesmo vocabulário que o catálogo já usa para "Submission history" e "click-to-WhatsApp". Nada muda para quem usa o sistema em português ou espanhol.
+
+  Contribuição de @prascli (#6213), a partir da issue #6195.
+
+- **Painel da plataforma › Marca em inglês: o bloco "Atalhos no menu" passa a falar inglês** Com a tela em inglês, o bloco "Atalhos no menu" do Painel da plataforma › Marca continuava em português: o título, a explicação, os campos de nome e endereço, o "Abre em", o aviso de que o endereço fica visível a todas as empresas e as mensagens ao salvar. Agora ele aparece em inglês, com as mesmas palavras do resto da tela. Os avisos de erro de cada campo (como o de endereço inválido) ainda aparecem em português. Em português e espanhol nada muda. Não há ação para quem opera a VPS.
+
+  Contribuição de @pynbox (#6236), a partir da #6204.
+
+- **Cold Call em inglês: o texto dos roteiros passa a morar no catálogo de inglês** Com a tela em inglês, os roteiros do Cold Call já apareciam em inglês, mas esse texto vinha de uma coluna do dicionário, e não do catálogo de inglês, onde mora o resto da tela. Agora vem só do catálogo. Duas frases mudam de redação: o aviso de roteiro padrão passa a "This is the session's default script", e o exemplo do campo de nome passa a "E.g.: first contact, follow-up, referral", como as outras dicas da tela. Em português e espanhol nada muda. Não há ação para quem opera a VPS.
+
+  Contribuição de @pynbox (#6237), a partir da issue #6205.
+
+- **Execuções da IA em inglês: o painel "Traço do turno" passa a falar inglês** Com a tela em inglês, o painel "Traço do turno" das execuções da IA continuava em português: o título e a explicação, os avisos de retenção e de lista cortada, o botão de ver e ocultar o rastro, as contagens de ferramentas bloqueadas e de mensagens enviadas, os rótulos de habilidade e fonte de conhecimento, e os selos de status de cada turno e de estado de cada ferramenta (completo, adiado, deu certo, bloqueada). Agora tudo aparece em inglês, com "turn" para a vez do agente, "tool", "skill" e "knowledge source", como no resto do produto. Em português e espanhol nada muda. Não há ação para quem opera a VPS.
+
+  Contribuição de @pynbox (#6238), a partir da issue #6206.
+
+- **O nome do roteiro de fábrica do Cold Call não fica mais preso no idioma de quem salvou** Quem usava a tela do Cold Call em espanhol ou inglês e salvava os roteiros gravava o nome de fábrica já traduzido («Guion principal», «Main script»). Daí em diante, quem usa português via esse nome em outro idioma e não conseguia voltar ao «Roteiro principal». Agora o nome de fábrica é gravado sempre do mesmo jeito e aparece no idioma de quem abre a tela, e os roteiros que já tinham sido salvos traduzidos voltam a aparecer certos sem nenhuma ação. Um nome que alguém escreveu à mão continua como foi escrito. Não há ação para quem opera a VPS.
+
+  Contribuição de @jay23606 (#6210).
+
+- **Mudar a etapa pela Agenda volta a disparar as automações de mudança de etapa** Ao marcar ou confirmar um agendamento pela tela da Agenda, o negócio ia para a etapa mapeada ("Agendamento solicitado" ou "Agendado"), mas o aviso de mudança de etapa não chegava às automações nem aos follow-ups. O banco recusava o aviso porque ele saía pela sessão de quem usava a tela, e a origem do atendimento só pode ser registrada pelo servidor.
+
+  Agora a origem e o aviso saem pelo servidor, depois de o card ser movido. Assim, as automações com gatilho "mudança de etapa" voltam a reagir, inclusive as que mandam mensagem ao cliente.
+
+  Contribuição de @jay23606 (#6232), a partir da #6211.
+
+- **O painel de vendas conta a venda registrada uma vez só, mesmo em contas com muitas recompras** Um negócio ganho entra no painel pelo próprio valor só quando não tem venda registrada em data nenhuma; quando tem, quem conta é a venda. Para saber quais ganhos tinham venda, o painel fazia uma consulta à parte que trazia **todas** as vendas desses negócios, e o banco devolve no máximo 1.000 linhas por consulta. Numa conta com muitas recompras, as vendas antigas de alguns negócios enchiam essa página, os demais pareciam não ter venda, e o painel somava a venda registrada **e** o valor do negócio: o total vendido e o ticket médio subiam, sem aviso de corte. Agora a mesma leitura dos negócios traz no máximo uma venda por negócio, filtrada pela organização, e a decisão não depende mais do tamanho do histórico. A conversão segue contando todos os ganhos.
+
+  Contribuição de @samirhvbr (#6220).
+
+- **Cada novo tipo de agendamento volta a nascer com você como responsável** Ao criar vários tipos de agendamento em sequência, sem sair da tela, o segundo em diante nascia com o responsável em "Definir depois", e sem responsável o tipo não oferece horário nenhum. E depois de criar um tipo como serviço em rascunho, o próximo tipo também nascia rascunho, ou seja, inativo.
+
+  Agora cada formulário novo começa com quem está criando como responsável e com o rascunho desmarcado. Escolher outra pessoa, deixar "Definir depois" ou criar um rascunho de propósito continua valendo para o tipo que está sendo criado.
+
+  Contribuição de @samirhvbr (#6223).
+
+- **A nova campanha deixa de mostrar a contagem de público antiga** Ao montar uma campanha nova, mudar o público ou a mensagem agora apaga a
+  contagem anterior, os motivos de exclusão e o aviso de limite. Uma resposta
+  que chegue atrasada não traz mais o número antigo de volta. Importar outra
+  planilha com a mesma etiqueta também apaga a contagem, porque ela pode marcar
+  contatos que já existiam. Renomear a campanha mantém a prévia. Basta pedir
+  uma contagem nova quando estiver pronto.
+
+  Contribuição de @samirhvbr (#6228).
+
+- **Distribuição de atendimento: o destino da passagem da IA em inglês** O cartão que decide para quem vai a conversa quando a IA passa para uma pessoa agora aparece em inglês quando o idioma da tela é inglês.
+
+  Contribuição de @GabrielSerpa242 (#6234), a partir da #6194.
+
+- **Editar uma tarefa mantém os vínculos com o contato e o negócio** Ao mudar o título ou o prazo de uma tarefa pela conversa ou pelo card do negócio, ela podia ficar ligada ao negócio ou ao contato que estava aberto na tela, sem ninguém pedir. Agora a edição preserva os vínculos que a tarefa já tinha. Uma tarefa nova continua ligada ao contato, ao negócio e à demanda de onde você a criou.
+
+  Contribuição de @samirhvbr (#6242).
+
+- **Levar até 500 contatos para a agenda do celular funciona em uma só seleção** Ao selecionar muitos contatos de uma vez, o download podia falhar antes de gerar o arquivo. Agora você pode levar até 500 contatos de uma vez, na ordem da seleção. Se uma parte da consulta falhar, o sistema avisa e evita entregar uma agenda incompleta.
+
+  Contribuição de @samirhvbr (#6243).
+
+- **O aviso de vendas em outra moeda acompanha os filtros do painel** Ao filtrar o painel de vendas por funil ou etiqueta, o aviso podia contar vendas que ficaram fora da seleção. Agora ele informa só quantas vendas da seleção estão em outra moeda e some quando não há nenhuma.
+
+  Contribuição de @samirhvbr (#6244).
+
+- **O contorno de foco volta aos campos do novo tipo de agendamento** Em Configurações › Agenda, ao criar um tipo de agendamento, os campos de nome, categoria, duração, local e responsável voltam a mostrar o contorno de foco quando você navega com Tab ou Shift+Tab, nos temas claro e escuro. A borda desses campos também ficou mais visível contra o fundo.
+
+  Contribuição de @samirhvbr (#6224).
+
+- **Os instaladores contam o que o relatório de erro da comunidade pode levar** Antes de você escolher se manda relatórios de erro, os instaladores da VPS e do Ubuntu local passam a avisar que um erro pode levar a gravação dos instantes antes dele, com texto e mídia mascarados. A gravação contínua da sessão e o rastreamento de desempenho continuam desligados na telemetria da comunidade. Sua escolha e suas configurações não mudam.
+
+  Crédito: @samirhvbr.
+
+- **A importação de CSV deixa de perder as etiquetas das linhas repetidas de um contato novo** Com a opção «Acrescentar etiquetas aos contatos que já existem» ligada, um contato criado no começo de uma importação de CSV agora recebe as etiquetas das linhas seguintes que repetem o mesmo telefone ou e-mail, também quando essas linhas chegam ao servidor no mesmo lote. Antes, essas etiquetas eram descartadas e, se a linha repetida trouxesse o e-mail de outro contato, a etiqueta ia para esse outro contato. O telefone continua valendo antes do e-mail, a etiqueta repetida não é somada duas vezes e, com a opção desligada, as linhas repetidas continuam sendo puladas. Não há ação para quem opera a VPS.
+
+  Contribuição de @samirhvbr (#6221).
+
+- **O agente da VPS recusa a janela de manutenção escrita pela metade** Se o campo de minuto ou de hora de `SYSTEM_UPDATE_WINDOW` termina em vírgula ou em barra (ex.: `*/5 15, * * *`), o agente agora avisa no `.update-agent.log` e executa a atualização pedida na próxima rodada, como já fazia com outras janelas inválidas. Antes, ele lia a expressão incompleta em silêncio e podia adiar a atualização.
+
+  Contribuição de @samirhvbr (#6084).
+
+## [1.149.0] — 2026-12-14
+
+### Adicionado
+
+- **A ordem dos campos do funil pode ser mudada pela API, sem recriar campo** Quem fala com o DeskcommCRM por API agora muda a ordem dos campos personalizados de um funil com `PATCH /api/v1/pipelines/{id}` e `ordem_dos_campos`: a lista das chaves, na ordem nova. A reordenação é uma permutação dos campos que já existem — opções, `mostrar_quando`, `obrigatorio_em`, `allow_new` e `multiple` seguem intactos, e nenhum dado gravado nos negócios muda. Ordem que cite chave inventada ou deixe campo de fora é recusada com 400, em vez de apagar o campo em silêncio.
+
+  Contribuição de @webtecnica (#4043).
+
+- **Pedidos da Loja Integrada entram no CRM, como módulo opcional** Quem vende pela Loja Integrada pode ligar o módulo "Loja Integrada" em Admin › Sistema (ele vem desligado) e conectar a loja em uma tela própria, com o número da loja e o segredo do webhook, que é gravado cifrado. Os avisos de pedido criado e pedido atualizado viram pedidos na tela de Pedidos e mudam de status quando a loja diz que foram pagos, enviados ou cancelados. Um aviso atrasado não faz o pedido voltar de status. O pedido fica ligado ao contato pelo telefone. Quando o contato é anonimizado, o pedido perde nome, e-mail, telefone e endereço, e ficam só os itens e os valores. Cada número de loja só pode ser conectado a uma empresa da instalação. Com o módulo desligado, a tela some e o webhook responde 404.
+
+  Contribuição de @webtecnica (#5458).
+
+- **O português de Portugal passa a ser um idioma da interface, com as palavras de Portugal** Quem trabalha em Portugal podia escolher o euro e o fuso de Lisboa, mas a tela continuava dizendo «contato», «celular», «tela» e «salvar» — o `pt-PT` existia só como a língua de um destinatário e caía no português do Brasil. Agora «Português (PT)» aparece no seletor do topo (com o rótulo **PT-PT**, para não confundir com o «PT» do Brasil), no perfil e nas configurações da organização, e a data sai no formato de Portugal.
+
+  O catálogo do `pt-PT` é um dicionário de **diferenças**: só o que muda em relação ao `pt-BR` (`contacto`, `utilizador`, `ecrã`, `guardar`, `ficheiro`, `palavra-passe`, `equipa`, `telemóvel`, `registo`, `descarregar`) mais a forma de tratamento. Frase que ainda não tem versão europeia cai no português do Brasil, que se lê em Portugal — nunca na chave crua. É a primeira versão do catálogo: o vocabulário cresce tela a tela, sem migração e sem mexer em rota nenhuma.
+
+  O registro de idiomas ganhou o campo `varianteDe`: a régua de telas principais mede o idioma **de base** da variante, e não o arquivo de diferenças — que é o que permite manter uma variante regional sem cobrar tradução completa em toda frase nova. Variante de um idioma pela metade é recusada no gate.
+
+  O navegador que manda `pt-PT` passa a ser servido em `pt-PT`: o casamento pela tag inteira acontece antes da subtag primária. E o alarme de SLA de uma organização portuguesa, que hoje sai em português do Brasil, passa a sair do catálogo europeu («Aceda:»).
+
+  Contribuição de @webtecnica (#6188), a partir da issue #6017 de @julioptdev.
+
+- **A ligação SIP pode sair por um número (DID) da própria organização** Até aqui o número que aparece para quem recebe a ligação era um só por instalação, definido na configuração do servidor, mesmo quando a empresa cadastrava os próprios números em Telefonia. Agora a chamada de saída pode pedir um desses números, por `POST /api/v1/calls` com `fromNumberId`, e a ligação sai por ele. O corpo manda só o identificador do número: o número em si é lido no cadastro da própria organização, então um identificador de outra empresa ou de um número desligado é recusado com `from_number_invalid` antes de a chamada existir. Sem essa escolha, nada muda: a ligação continua saindo pelo número da instalação.
+
+  Vale a ressalva do provedor: muitos troncos recusam ou marcam como suspeita uma ligação cujo número de origem não é um número do próprio tronco, e o CRM não tem como conferir isso pelo provedor.
+
+  Contribuição de @webtecnica (#6028).
+
+### Alterado
+
+- **O aviso de caso no WhatsApp deixa de ter UUID no corpo e a resposta se resolve pelo próprio aviso** O aviso que a equipe recebe no número interno não repete mais o identificador de 36 caracteres: copiar à mão no celular era a origem dos comandos que não achavam o caso. O texto passa a nomear o caso pelo código curto (`Caso: #0B1F`) e a ensinar a resposta citando a mensagem do aviso — citar dispensa digitar identificador, porque o caso e, no aviso de atualização, o evento vêm da entrega guardada.
+
+  Quem não consegue citar escreve `RESPONDER` com o MESMO código que o aviso mostra — `RESPONDER #0B1F` e a orientação, ou `PERGUNTAR #0B1F` e a pergunta ao cliente. O caso sai das entregas daquele número cujo identificador gera aquele código, e vale a entrega mais recente do caso, com o evento de atualização dela quando existe. Assim a orientação escrita para um caso não encerra o outro caso aberto no mesmo número. Texto que só começa com o verbo (`responder depois, estou no trânsito`) e pergunta de cliente que começa com `Perguntar` voltam a seguir como mensagem comum, sem virar comando. Código que não casa com nenhum caso, ou que casa com mais de um (os quatro caracteres colidem), recebe a frase de formato e não aplica nada — e o ritmo anti-banimento continua sendo consultado antes de qualquer envio. O comando com UUID completo, para quem ainda o tem, segue funcionando como antes.
+
+  Contribuição de @webtecnica (#5394), a partir da issue #5377.
+
+- **Número que parece conectado mas não entrega abre um aviso na Central e segura os agendamentos** Uma conexão pode aparecer como ativa e mesmo assim deixar de entregar: as mensagens saem do CRM e nunca chegam ao servidor de mensagens. Agora, quando um número junta envios sem nenhuma confirmação depois do prazo, a Central abre um aviso para esse número, no idioma da organização, e as mensagens agendadas dele ficam retidas em vez de virarem mais envios perdidos. Nada é cancelado: quando o número volta a entregar, os agendamentos seguem.
+
+  A régua conta só envios sem confirmação nenhuma. Envio que chegou ao servidor, foi entregue ou lido não conta, e a entrega mais nova encerra o episódio e fecha o aviso sozinha. A leitura olha no máximo as últimas 6 horas e só vale em conexão cujo canal confirma a entrega mensagem por mensagem; nas outras, o aviso não abre. Para isso, a confirmação de que a mensagem chegou ao servidor passa a ser gravada em toda mensagem enviada.
+
+  Contribuição de @webtecnica (#5405), a partir da issue #5358.
+
+- **Cold Call aceita vários roteiros no mesmo funil e grava qual foi seguido em cada ligação** O funil de Cold Call deixa de ter um roteiro só. O gestor cria, renomeia, exclui e escolhe o roteiro padrão no editor (até 20), e o vendedor troca de roteiro no seletor acima da coluna do roteiro, sem sair da sessão. O funil que já existia abre igual: o texto antigo vira o "Roteiro principal", sem reescrever dado nenhum, e o `PATCH /api/v1/cold-call` de sempre continua editando esse mesmo texto.
+
+  Cada resultado de ligação passa a gravar `roteiro_id` no histórico do lead, para depois medir a nota por roteiro. Funis de um roteiro só continuam mandando o mesmo corpo de antes, sem o campo.
+
+  Nada muda no banco: os roteiros moram em `crm_pipelines.settings.cold_call.roteiros`, e o `PATCH` que antes recriava o `cold_call` inteiro agora preserva as outras chaves do módulo (gravação, motivos de perda e o que vier depois).
+
+  Contribuição de @webtecnica (#6027).
+
+- **A senha escolhida também recusa o nome da marca da instalação e a parte local do e-mail** No cadastro, na redefinição de senha e na troca da senha provisória, o servidor agora recusa senhas que contenham o nome da marca resolvida (da instalação ou da organização, quando houver marca própria) ou a parte local do e-mail da conta (quando ela tem 4 caracteres ou mais), independentemente de maiúsculas ou espaços nas pontas. Quem já tem conta continua entrando normalmente com a senha atual. Crédito: @pingshengyanyuren-a11y (#6142).
+
+- **As faixas de aviso do topo ganham um X que as esconde até o aviso mudar** As faixas de aviso — SMTP não configurado no painel do Admin, pedidos de LGPD em risco, saldo da IA, cobrança informativa e teste grátis — passam a ter um botão "Fechar aviso". Fechar esconde a faixa só nesta sessão do navegador: ao abrir o programa de novo ela volta. E volta antes disso se o aviso mudar — outro provedor sem saldo, outra quantidade de pedidos de LGPD vencendo, outra fase da cobrança, outro número de dias de teste. O saldo da IA é lembrado por organização: fechar numa não esconde o aviso da outra.
+
+  A faixa de cobrança urgente (pagamento não identificado, teste encerrado, pagamento pendente a avisar) continua sem X, porque é ela que leva a regularizar. A faixa de SMTP do Admin deixa de ficar presa no topo ao rolar e não cobre mais o menu.
+
+  Contribuição de @webtecnica (#6170), a partir da issue #6157.
+
+- **As regras que decidem se o agente atende uma mensagem passam a morar num módulo próprio** Antes de responder, o agente confere se o contato faz parte do público dele, se a mensagem tem a palavra-chave configurada, se está dentro do horário de funcionamento e se já passou o intervalo mínimo desde a última resposta. Essas quatro regras saíram do arquivo principal do atendimento para a pasta `portoes/`. Elas continuam iguais, na mesma ordem e com os mesmos avisos: a mudança é só de organização do código, com testes que conferem cada uma no banco. Não há ação para quem opera a VPS.
+
+  Contribuição de @angelusbr (#636).
+
+- **A anotação de que a IA abriu um caso passa a morar com as outras anotações da resposta** Durante uma resposta, o agente anota se já abriu um caso para a equipe. É essa anotação que deixa sair a frase "vou encaminhar para a equipe" e que impede um segundo caso, mesmo quando alguém resolve o primeiro pela tela antes de a resposta terminar. Ela foi para o módulo que já guarda as outras anotações da resposta. O atendimento continua igual: a mudança é só de organização do código, agora com testes para esse cenário. Não há ação para quem opera a VPS.
+
+  Contribuição de @angelusbr (#636).
+
+- **O que a IA anota durante uma resposta começa a morar num lugar só** Enquanto responde, o agente anota o que já fez: se agendou um retorno, se o cliente avançou de estágio, se há um chamado esperando uma informação do cliente e se um texto com preço já foi barrado. Essas quatro anotações saíram do arquivo principal do turno para um módulo próprio, na pasta `estado/`. O atendimento continua igual, com as mesmas regras e os mesmos avisos: a mudança é só de organização do código. Não há ação para quem opera a VPS.
+
+  Contribuição de @angelusbr (#636).
+
+### Corrigido
+
+- **Devolução ao automático grava a marca da retomada antes de soltar a trava do contato** Quando alguém devolvia a conversa para a IA, a função limpava `force_human` do contato primeiro e só gravava a marca `ia_retomada.em` no fim — depois de liberar o dono e conferir a continuidade humana. Entre uma escrita e outra, nenhuma das duas proteções valia: o contato já não estava marcado como "sempre humano" e a conversa ainda não tinha a marca nova, então um turno que já estava rodando continuava autorizado e podia silenciar o bot de novo.
+
+  Agora a marca é gravada antes: enquanto a trava está de pé quem barra o turno é o `force_human`, e no instante em que ela cai quem barra é a marca. Não há intervalo com as duas abertas. As duas escritas dizem o mesmo instante, e se a devolução não se completa (marca ligada na corrida, erro de banco, dono que não saiu) a marca é desfeita — a conversa não fica com um `ia_retomada` de uma devolução que não aconteceu e o resto do `metadata` que outros módulos escreveram é preservado.
+
+  Contribuição de @webtecnica (#6117).
+
+- **O webhook do Datafy pede a reentrega quando a gravação falha** O canal Datafy reusa a mesma ingestão do canal oficial. Quando o banco recusava a gravação de uma mensagem, o desfecho `failed` só entrava na lista de desfechos: a entrega terminava em sucesso, o arquivo do webhook fechava como `processed` — sem motivo — e o parceiro recebia 200, que ele lê como "guardei" e não reentrega. A mensagem do cliente sumia, e o arquivo dizia que deu certo.
+
+  Agora a falha do lote é decidida como na rota direta da Meta: transitória (o banco não respondeu agora) responde 503 com `Retry-After`, e a reentrega do parceiro grava a mensagem uma vez só; permanente responde 200 com o corpo cru arquivado como `error` e o motivo em `error_message`, porque repetir não mudaria nada. Vale para a mensagem recebida, o eco do app e o contato da agenda — os três eventos que gravam por essa entrada. Nenhuma ação para quem opera a VPS; o `webhook_events_log` passa a mostrar o motivo em vez de `processed` sem explicação.
+
+  Contribuição de @webtecnica (#6119), a partir do relato de @angelusbr.
+
+- **A devolução por prazo reconfere o modo "IA com o dono" antes de soltar o dono** A varredura de devolução por prazo lê a página de conversas no começo da rodada e decide com aquela cópia. Ligar o modo "IA com o dono" grava só `metadata` e `bot_silenced_until`, sem mexer no dono, no status nem nos três relógios que a devolução conferia — então uma conversa que ganhava o modo entre a leitura e a devolução saía do dono do mesmo jeito, que é justamente o que o modo existe para impedir.
+
+  Agora a devolução confere o modo sob o lock da linha, na mesma transação que solta o dono e devolve o comando ao agente: com dono e `metadata.ai_com_dono` valendo `true`, a conversa fica com a pessoa. A conferência é por conversa, dentro do lote. Sem dono o modo continua inerte, e a conversa é devolvida como antes — só o booleano `true` liga, como no resto da régua.
+
+  Contribuição de @webtecnica (#6120), a partir do relato de @angelusbr.
+
+- **A janela de pausa agendada não toma mais posse da pausa feita à mão no meio da rodada** A janela de pausa agendada decidia quais canais pausar e religar sobre uma leitura feita no começo da rodada, e gravava sem conferir de novo. Se alguém pausava um canal à mão nesse intervalo, a agenda assumia aquela pausa como dela — e, no fim da janela, religava o canal que a pessoa tinha desligado sem prazo.
+
+  Agora a escrita da agenda confere o estado do canal no momento de gravar. Se ele mudou desde a leitura, a agenda desiste daquele canal: a pausa manual continua valendo, e o fim da janela não a desfaz. Essa desistência não conta como falha nem abre aviso, porque a agenda não fez nada errado — só chegou depois. A pausa manual segue como sempre, sem condição.
+
+  Contribuição de @webtecnica (#6152), a partir do relato de @angelusbr (#6121).
+
+- **Trocar o setor não desliga mais a "IA com o dono" — cada módulo grava só a própria chave do metadata** Vários módulos gravavam `conversations.metadata` inteiro: liam o objeto, mudavam a própria chave e regravavam o objeto completo. Quando duas escritas se cruzavam entre a leitura e a gravação, a última apagava a chave da outra. O caso medido na #6122: ao ligar a "IA com o dono" e, logo depois, trocar o setor da conversa, a chave `ai_com_dono` sumia — a rota confirmava o modo ligado e a conversa seguia com dono, então o modo ficava desligado sem ninguém ter desligado. O mesmo podia acontecer ao contrário, com a troca de setor desfeita pela escrita do modo.
+
+  Agora a escrita parcial tem um caminho só, a função `fn_conversation_patch`: ela grava apenas as chaves que o módulo nomeia, remove apenas as que ele nomeia e leva junto as colunas que andam com a chave (`sector_id`, `bot_silenced_until`) na mesma instrução. Nada de cópia do resto do jsonb sai do módulo, então não há objeto antigo para trazer de volta. A limpeza do setor na devolução ao automático mantém a condição sobre o setor lido, agora dentro da própria escrita. Nesta fatia entraram a rota "IA com o dono" e o setor (com a limpeza); menu, ouvidoria, handoff técnico e retomada seguem com a escrita antiga até a próxima.
+
+  Contribuição de @webtecnica, a partir da issue #6122.
+
+- **A devolução ao rodízio passa a entender por "resposta humana" a mesma régua da devolução por prazo** A devolução ao rodízio dava a conversa como respondida a qualquer saída com `sent_via` `user` ou `external_device`. Três coisas que não são alguém respondendo seguravam a conversa com quem não respondeu: a reação de emoji (gravada como `user`), o aviso de sistema do aparelho e o histórico importado depois da entrega — este último porque a comparação é por `created_at`, que numa linha importada é a hora da importação, não a da conversa. E o envio por token em nome de uma pessoa (`sent_via` `system` com `sent_on_behalf_of_user_id`) não contava, então a conversa saía de quem tinha acabado de responder.
+
+  Agora o rodízio usa a régua que a devolução por prazo já usava (e o gatilho de atividade do vendedor): conta `user`, `crm` e `external_device`, mais o envio em nome de uma pessoa; não contam reação, aviso de sistema e histórico importado. A mudança vale nas duas camadas — no filtro do cron e na função que solta o dono sob o lock do banco —, então uma resposta que entra durante a rodada também é respeitada.
+
+  Quem não respondeu volta ao rodízio como antes; a marca de 24 h e o teto de duas devoluções não mudam. Nada a fazer na instalação.
+
+  Contribuição de @webtecnica, a partir da issue #6123.
+
+- **Templates deixam de sair em turnos descartados quando o cliente manda mensagem nova** Quando um cliente mandava uma mensagem nova enquanto a IA ainda preparava a resposta, o envio de texto era descartado para o turno seguinte ler tudo e responder de uma vez, mas o envio de template não conferia essa guarda e ainda podia sair — tanto como primeira tentativa quanto depois que o texto já tinha sido barrado.
+
+  Agora o envio de template confere o mesmo descarte antes de disparar. Se chegou mensagem nova do cliente ou se o turno já foi descartado, nenhum template sai, e o turno seguinte lê a conversa inteira e responde com tudo junto. Turnos que já começaram a responder antes da mensagem nova seguem podendo concluir normalmente.
+
+  Contribuição de @pingshengyanyuren-a11y (#6166, issue #6124).
+
+- **Juntar fichas não trava mais com o descarte de um follow-up da ficha absorvida** Quando o worker descartava o turno de follow-up de uma ficha no mesmo instante em que alguém juntava essa ficha com outra, o banco podia derrubar uma das duas operações por impasse entre elas: o descarte travava primeiro o job e só depois a ficha, e a junção travava primeiro as fichas e só depois os jobs. Agora o descarte pede a trava da ficha antes de tocar no job, na mesma ordem que a junção usa, então as duas esperam a vez em vez de se cruzarem.
+
+  O efeito prático de quem perdia era silencioso: a junção podia voltar com erro na tela, e o descarte podia terminar sem registrar o aviso na Central nem o histórico da ficha. Nenhum dos dois acontece mais por essa causa.
+
+  Relatado na comunidade (#6126).
+
+- **O job retido pelo canal não parece mais vencido, e o worker para de girar a fila** Quando o número do WhatsApp cai no meio de uma rajada, a fila guarda o job em vez de descartá-lo: o horário original fica no payload e a linha espera o canal voltar. A busca da rajada já ignorava esse job, mas o passo que empurra a janela não — e se a queda acontecesse entre os dois, o job seguia retido e, ao mesmo tempo, com cara de vencido. O worker então consultava a fila a cada 250 ms até o canal voltar, e o claim recusava o mesmo job a cada volta.
+
+  Agora a marca da retenção é lida por uma régua só, usada pela busca, pela extensão da janela, pelo claim, pelo relógio da fila e pela liberação. Job retido não conta como trabalho vencido — ele espera o canal voltar como sempre esperou — e, quando o canal volta, volta a ser elegível uma vez. Nada muda para quem nunca teve o canal fora do ar: nenhuma mensagem se perde e nenhuma sai em dobro, antes ou depois.
+
+  Contribuição de @webtecnica (#6200), a partir do relato de @angelusbr (#6128).
+
+- **No Inbox a 768 px o «Enviar» do compositor não sai mais pela borda** A 768 px — tablet com a barra lateral aberta — a coluna da conversa fica com 180 px e a linha de ações do compositor com 156 px, enquanto só os botões de 44 px e os vãos já somam 208 px. A linha não quebrava, então o excedente saía pela direita e o «Enviar» terminava fora da tela, sem nem responder ao toque.
+
+  A linha passa a quebrar: o campo e a ação de envio descem juntos para a segunda linha quando não cabem ao lado dos ícones, e continuam na mesma linha quando cabem (a 1023 px o desenho é exatamente o de antes). O alvo de toque de 44 px não muda.
+
+  Contribuição de @webtecnica (#6134).
+
+- **Abrir um caso com id inválido responde 404 e mostra "Caso não encontrado." em vez de travar no esqueleto** Abrir `/app/ai/cases?caso=<valor-invalido>` ou consultar `GET /api/v1/ai/cases/<id>` com um identificador que não é UUID passa a responder `404` (`not_found`) sem consultar o banco, em vez de falhar com `500`. Na tela de Casos, o painel de detalhe exibe "Caso não encontrado." (ou a mensagem de erro quando a carga falha) em vez de permanecer no esqueleto de carregamento. Contribuição de @pingshengyanyuren-a11y (#6161), a partir da issue #6159.
+
+- **O agente passa a ler os campos da foto de documento, e a frente e o verso chegam juntos no mesmo turno** Quando o cliente manda a foto de um RG, de uma CNH ou de um comprovante, o texto que a visão produzia era sempre uma descrição de uma ou duas frases — "foto de uma CNH, categoria AB" —, que nunca trazia nome, número do documento, CPF nem datas. Agora, quando a imagem é um documento, a visão transcreve os campos legíveis, um por linha, do jeito que estão escritos na foto; campo que não aparece ou está ilegível fica vazio, sem dedução nem preenchimento com dado de outro lugar. Imagem que não é documento continua com a descrição curta de antes.
+
+  A segunda foto do mesmo envio também deixa de se perder: quando o cliente manda frente e verso em sequência, as duas imagens vão no turno do agente, até o teto de duas por turno, em vez de só a última. Um texto no meio da sequência continua encerrando o lote, então a foto antiga não volta a ser enviada nem cobrada em todo turno seguinte.
+
+  Não há ação para quem opera a VPS.
+
+  Contribuição de @webtecnica (#6163).
+
+- **Arquivar a conversa de um negócio perdido espera o atendimento da IA terminar** A regra "negócio perdido → arquivar a conversa" podia arquivar a conversa no meio de um turno da IA — quando era o próprio agente que dava o negócio como perdido — e o turno morria sem enviar a resposta: o cliente ficava sem retorno e a conversa saía da caixa de entrada. Agora o arquivamento espera: enquanto houver atendimento em curso para o contato, a regra fica em espera na aba Atividade (com o motivo escrito) e arquiva assim que o turno termina. Nada muda para quem não tem a regra, nem para o arquivamento feito com o atendimento parado.
+
+  Contribuição de @webtecnica (#6168).
+
+- **Na conversa, mídia que chegou sem o arquivo mostra um aviso, e mensagem de texto vazia deixa de virar balão só com a hora** Quando um áudio, foto, vídeo, documento ou figurinha chega ao CRM sem o arquivo (por exemplo, no histórico importado), o balão mostrava só a hora. Agora ele mostra, no lugar do player e com a legenda embaixo quando houver, o motivo da ausência: "Trazendo o arquivo do WhatsApp…" enquanto o download ainda está em curso (o aviso troca sozinho pelo player quando o arquivo chega), "Veja no WhatsApp do celular." para os tipos que a importação não traz (vídeo, documento e figurinha) e "O arquivo não está no CRM. Veja no WhatsApp do celular." quando o canal recusou, as tentativas acabaram ou o download falhou de vez. A mídia apagada pela retenção continua com o aviso de sempre.
+
+  Mensagem de texto com o corpo vazio e sem anexo, citação, anúncio, localização, falha ou ocultação deixa de ser desenhada, no Inbox e no Inbox do administrador; o registro continua guardado. A exceção são as que alguém citou ou reagiu, ou para as quais a conversa está voltando: o balão fica, porque é ele que dá alvo ao clique da citação e à reação. Não há ação para quem opera a VPS.
+
+  Contribuição de @webtecnica (#6171), a partir da issue #6156.
+
+- **Modelo com imagem no cabeçalho volta a ser criado pela tela no canal oficial da Meta** No canal oficial direto (API da Meta), criar pela tela um modelo com imagem no cabeçalho falhava sempre com `#100 Invalid parameter`: o CRM mandava o link da imagem, e a Meta, nesse campo, só aceita o identificador do upload dela. Agora, na hora de criar ou editar, o CRM sobe a imagem para a Meta pelo upload próprio dela e manda esse identificador. O canal de parceiro continua como estava.
+
+  Quando a Meta recusa um modelo, a tela passa a mostrar também o motivo que ela deu (por exemplo, o formato do nome), e não só a frase genérica.
+
+  Relatado na comunidade (#6177).
+
+- **A espera da regra some da Atividade quando o mesmo evento chega ao desfecho** Na aba Atividade, uma regra que ficou em espera para um evento (a janela de envio do número fora do horário, ou o arquivamento esperando o atendimento da IA terminar) deixava o cartão "Aguardando — nova tentativa em ..." na lista PARA SEMPRE: quando a regra voltava e executava de verdade, o resultado entrava como uma segunda linha, e o mesmo evento aparecia duas vezes — uma delas prometendo uma tentativa que nunca mais vinha. Agora o desfecho assume a linha da espera: um cartão por regra e evento, com o resultado final no lugar da espera, desde quando a regra começou a esperar. A espera que ainda está viva (retry no futuro, sem desfecho) continua na lista e continua batendo o ponto a cada rechecagem. Nada muda para quem nunca teve regra adiada, nem para a ordem da lista.
+
+  Contribuição de @webtecnica (#6184).
+
 ## [1.148.0] — 2026-12-13
 
 ### Adicionado
@@ -22782,7 +24479,23 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.148.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.162.1...HEAD
+[1.162.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.162.0...v1.162.1
+[1.162.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.161.0...v1.162.0
+[1.161.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.160.1...v1.161.0
+[1.160.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.160.0...v1.160.1
+[1.160.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.159.0...v1.160.0
+[1.159.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.158.0...v1.159.0
+[1.158.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.157.0...v1.158.0
+[1.157.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.156.0...v1.157.0
+[1.156.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.155.0...v1.156.0
+[1.155.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.154.0...v1.155.0
+[1.154.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.153.0...v1.154.0
+[1.153.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.152.0...v1.153.0
+[1.152.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.151.0...v1.152.0
+[1.151.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.150.0...v1.151.0
+[1.150.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.149.0...v1.150.0
+[1.149.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.148.0...v1.149.0
 [1.148.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.147.0...v1.148.0
 [1.147.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.146.0...v1.147.0
 [1.146.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.145.0...v1.146.0

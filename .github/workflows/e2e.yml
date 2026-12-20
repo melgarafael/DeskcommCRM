@@ -1024,6 +1024,7 @@ jobs:
         agenda-google-volta-nao-desloga.spec.ts
         menu-por-empresa-e-a-porta-de-volta.spec.ts
         icone-da-aba.spec.ts
+        extensoes-turno-laudos.spec.ts
       # `moeda-da-organizacao` entrou na PARTE_2 em 2026-09-04, ao lado de
       # `navegacao` — mesmo domínio (Configurações) e a mesma ausência de
       # dependência: sem WAHA, Resend, Nuvemshop ou Redis. Toca a organização
@@ -1411,6 +1412,7 @@ jobs:
       # WAHA nem de vizinha. PREVISÃO, não medida: ~1 min de caso.
       SPECS_PARTE_5: >-
         agencias-organizacoes.spec.ts
+        chat-flutuante-no-funil.spec.ts
         extensoes-da-instalacao.spec.ts
         admin-credencial-google.spec.ts
         atalhos-externos-no-menu.spec.ts
@@ -1653,6 +1655,18 @@ jobs:
       # pelo relógio: a medição e a previsão estão no bloco desta data, no
       # cabeçalho do job. Nenhuma das duas posta no webhook do WAHA nem usa o
       # Graph.
+      #
+      # `codigo-pix-sem-assinatura` entrou em 2026-12-17 (#6441): cria a própria
+      # organização, liga a assinatura dos atendentes pela tela e manda três
+      # mensagens pela caixa do Inbox, lendo o que chega num receptor HTTP no
+      # endereço do WAHA. No fim, apaga a organização e o usuário que criou.
+      # Não posta no webhook do WAHA nem usa o Graph. PREVISÃO, não medida no
+      # CI: ~30 s de caso (um login). Na 8 porque ela já roda specs com esse
+      # arranjo (`encerramento-atendimento`, `respostas-rapidas-conteudos`) e
+      # tem folga medida: nas três rodadas verdes mais recentes, todas de PR, em
+      # 2026-12-17 (runs 49973759270, 49975482356 e 49975327243), preparo de
+      # 311, 337 e 400 s e total do job de 1071, 1104 e 1195 s, contra o
+      # orçamento de 1440 s.
       SPECS_PARTE_8: >-
         paineis-de-origem-e-vendas.spec.ts
         numero-sem-whatsapp.spec.ts
@@ -1673,6 +1687,7 @@ jobs:
         editar-horario-cabe-na-caixa.spec.ts
         agente-novo-e-uso.spec.ts
         capacidades-do-agente.spec.ts
+        codigo-pix-sem-assinatura.spec.ts
 
       # ─── FORA_DO_CI — as que ficaram fora, e o motivo de cada uma ───
       #
@@ -1913,6 +1928,32 @@ jobs:
         run: |
           set -euo pipefail
           docker network create vps-fresca
+
+          # ESPELHO PRIMEIRO, DOCKER HUB DE RESERVA. As três imagens vinham do
+          # Docker Hub sem login (PR de fork não recebe segredo). Em 16/12/2026
+          # o Docker Hub recusou o pull anônimo (`authentication required`) e
+          # esta parte morreu em 11 s, no `redis:7-alpine` (run 49898823057, job
+          # 153779834998). `mirror.gcr.io` é o cache público do Google para o
+          # Docker Hub: mesma tag, mesmo digest (conferido em 17/12/2026 para as
+          # três). A função devolve o endereço do espelho quando ele entrega e o
+          # nome original quando não — aí o `docker run` puxa do Docker Hub,
+          # como sempre puxou. O pin continua sendo o do `env:` acima.
+          pelo_espelho() {
+            local imagem="$1" espelho
+            case "$imagem" in
+              */*) espelho="mirror.gcr.io/$imagem" ;;
+              *) espelho="mirror.gcr.io/library/$imagem" ;;
+            esac
+            if docker pull -q "$espelho" >/dev/null 2>&1; then
+              echo "$espelho"
+            else
+              echo "::warning title=espelho indisponível::mirror.gcr.io não entregou $imagem; o pull cai no Docker Hub" >&2
+              echo "$imagem"
+            fi
+          }
+          REDIS_IMAGE="$(pelo_espelho "$REDIS_IMAGE")"
+          SRH_IMAGE="$(pelo_espelho "$SRH_IMAGE")"
+          WAHA_IMAGE="$(pelo_espelho "$WAHA_IMAGE")"
 
           docker run -d --name redis --network vps-fresca --network-alias redis \
             -p 6379:6379 "$REDIS_IMAGE"

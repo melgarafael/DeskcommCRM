@@ -52,7 +52,7 @@ const pool = new pg.Pool({
   user: "postgres",
   password: "postgres",
   database: "postgres",
-  max: 3,
+  max: 4,
 });
 
 const ORG = "f1a00636-0000-4000-8000-000000000001";
@@ -1297,10 +1297,19 @@ describe("a correção que TENTOU enviar e não conseguiu é falha, não silênc
     expect(await falhas()).toHaveLength(1);
   });
 
-  it("controle: a correção que não tentou nada é silêncio escolhido", async () => {
-    await responder({ oficial: true, passos: [texto("solto"), texto("nada a dizer")] });
+  it("controle: a correção que declara o silêncio é silêncio escolhido", async () => {
+    await responder({ oficial: true, passos: [texto("solto"), chamar("finish_without_reply", { reason: "acknowledgement_only" })] });
     expect(registro("warn", DE_NOVO)).toBeDefined();
     expect(await falhas()).toEqual([]);
+  });
+
+  it("#5762 a correção que só escreve texto, sem enviar nem declarar, é falha", async () => {
+    await responder({ oficial: true, passos: [texto("solto"), texto("nada a dizer")] });
+    expect(registro("warn", DE_NOVO)).toBeDefined();
+    expect(enviados).toBe(0);
+    const avisos = await falhas();
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]!.body).toContain("sem declarar uma decisão válida");
   });
 });
 
@@ -1397,6 +1406,80 @@ describe("promessa de pessoa sem caso (casos ligados)", () => {
     });
     expect(corpos).toEqual([PROMESSA]);
     expect((await casos()).map((c) => c.source)).toEqual(["agent"]);
+  });
+});
+
+/**
+ * Quantas aberturas de caso estão paradas no banco DESTE teste: no INSERT (na chave
+ * estrangeira da conversa) ou na trava da conversa. Outra escrita do turno que pare
+ * na mesma linha não conta. Quem pergunta está dentro de uma transação, então a
+ * foto de `pg_stat_activity` é limpa antes de cada leitura.
+ */
+const ABERTURAS_PRESAS = `select count(*)::int as n from pg_stat_activity
+  where datname = current_database() and wait_event_type = 'Lock'
+    and (query ilike '%insert into agent_cases%'
+      or query = 'select pg_advisory_xact_lock(hashtextextended($1, 0))')`;
+
+/**
+ * As ferramentas de um mesmo passo rodam juntas, então duas aberturas de caso podem
+ * se sobrepor no banco (#6247). Outra transação segura a linha da conversa: cada
+ * abertura para na conferência da chave estrangeira, ou na trava da conversa, e só
+ * com as DUAS paradas a linha é solta. Assim a sobreposição não depende de sorte.
+ */
+describe("duas aberturas de caso no mesmo passo (#6247)", () => {
+  const abrir = (title: string) =>
+    chamar("open_human_case", { title, summary: "quer o plano anual", blocker: "precisa de aprovação", kind: "duvida" });
+  const juntas = (a: ReturnType<typeof chamar>, b: ReturnType<typeof chamar>) => ({ ...a, content: [...a.content, ...b.content] });
+
+  /** Responde o cenário cujo `passo` roda com a conversa segura, e devolve quantas aberturas se sobrepuseram. */
+  async function comSobreposicao(passosAntes: Passo[], passo: Resposta, passosDepois: Passo[]): Promise<number> {
+    const outra = await pool.connect();
+    let vigia: Promise<number> = Promise.resolve(0);
+    const vigiar = async () => {
+      try {
+        for (let i = 0; i < 200; i++) {
+          await outra.query("select pg_stat_clear_snapshot()");
+          const { rows } = await outra.query<{ n: number }>(ABERTURAS_PRESAS);
+          if ((rows[0]?.n ?? 0) >= 2) return rows[0]!.n;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return 0;
+      } finally {
+        await outra.query("rollback");
+      }
+    };
+    try {
+      await responder({
+        semPassagem: true,
+        passos: [
+          ...passosAntes,
+          async () => {
+            await outra.query("begin");
+            await outra.query("select 1 from conversations where id = $1 for update", [CONV_SEM_PASSAGEM]);
+            vigia = vigiar();
+            return passo;
+          },
+          ...passosDepois,
+        ],
+      });
+      return await vigia;
+    } finally {
+      await vigia;
+      outra.release();
+    }
+  }
+
+  it("dois open_human_case: um caso só", async () => {
+    expect(await comSobreposicao([], juntas(abrir("A"), abrir("B")), [enviar(), texto("ok")])).toBe(2);
+    expect(resultados()).toContain("case_already_open");
+    expect((await casos()).map((c) => [c.source, c.status])).toEqual([["agent", "awaiting_human"]]);
+  });
+
+  it("open_human_case e a insistência na promessa: um caso só, de quem chegou primeiro", async () => {
+    const passo = juntas(abrir("A"), dizer(PROMESSA));
+    expect(await comSobreposicao([dizer(PROMESSA)], passo, [dizer(PROMESSA), texto("ok")])).toBe(2);
+    expect((await casos()).map((c) => c.status)).toEqual(["awaiting_human"]);
+    expect(corpos).toEqual([PROMESSA]);
   });
 });
 
@@ -1636,9 +1719,8 @@ describe("o caso que espera resposta do cliente", () => {
 /**
  * O `send_template` confere a resposta obsoleta (#6124): quando o cliente
  * escreveu de novo antes do primeiro envio do turno, nem texto nem template
- * saem. Já o teto de respostas da conversa (#6127) segue em aberto — o caso
- * abaixo não diz que isso está certo, apenas trava o comportamento atual até
- * a decisão da issue.
+ * saem. E o teto de respostas da conversa (#6127) também barra o template: o
+ * `runBeforeSend` do template recebe o mesmo `tetoDeRespostas` do `send_message`.
  */
 describe("send_template: resposta obsoleta (#6124) e teto (#6127)", () => {
   const obsoleta = async () => void (await mensagemDoCliente("espera, mudei de ideia", CONV_OFICIAL, SESSION_OFICIAL));
@@ -1660,11 +1742,11 @@ describe("send_template: resposta obsoleta (#6124) e teto (#6127)", () => {
     expect(corpos).toEqual([]);
   });
 
-  it("#6127: com o teto de respostas atingido, o texto é barrado e o template SAI", async () => {
+  it("#6127: com o teto de respostas atingido, o texto é barrado e o template TAMBÉM é barrado", async () => {
     await tetoDeRespostasAtingido(CONV_OFICIAL, SESSION_OFICIAL);
     await responder({ oficial: true, passos: [enviar(), modeloDeMensagem("Caio"), texto("ok")] });
-    expect(resultados()).toContain("teto_de_respostas");
-    expect(corpos).toEqual(["Oi Caio, tudo certo?"]);
+    expect(resultados().match(/teto_de_respostas/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+    expect(corpos).toEqual([]);
   });
 });
 

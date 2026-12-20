@@ -9,6 +9,8 @@ export const MOTIVOS_DO_SERVICO: Readonly<Record<string, string>> = {
   publication_unavailable: "O calendário de destino não está disponível. Confira a conexão.",
   blocked: "Bloqueado para novas reservas. As reservas existentes permanecem.",
   capacity_reached: "A capacidade deste horário foi atingida.",
+  /** Cota diária do serviço (convênio) já gasta (#5369). */
+  teto_de_vagas_por_dia: "O teto de vagas deste serviço no dia foi atingido.",
   professional_not_eligible: "Este profissional não está habilitado para o serviço.",
   professional_unavailable: "Nenhum profissional habilitado está disponível neste horário.",
   resource_unavailable: "Um recurso necessário está indisponível neste horário.",

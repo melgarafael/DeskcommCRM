@@ -104,6 +104,12 @@ const camposDoEnvio = z.object({
   media_filename: z.string().min(1).max(NOME_DE_ARQUIVO_MAX).optional(),
   media_mime: z.string().optional(),
   media_size_bytes: z.number().int().positive().optional(),
+  /**
+   * Vídeo como NOTA DE VÍDEO (o "vídeo bolinha"). Só vale com `type = 'video'`
+   * e só no canal que declara `notaDeVideo`; fora disso o vídeo sai comum
+   * (`tipoDoEnvioNoCanal`). A figurinha não precisa de campo: é `type = 'sticker'`.
+   */
+  como_nota_de_video: z.boolean().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
   /** Só em `type: "template"`. Nome exato aprovado na Meta. */
   template_name: z.string().min(1).max(512).optional(),
@@ -153,6 +159,16 @@ const camposDoEnvio = z.object({
    * atendimento). Sem default para manter intacto o hash legado de idempotência.
    */
   dispatch_mode: z.enum(["operational", "institutional"]).optional(),
+  /**
+   * Pula a assinatura do atendente SÓ nesta mensagem (#6541).
+   *
+   * Quando `true`, um envio de origem humana sai exatamente como foi escrito,
+   * sem o prefixo `*Nome*`. É a saída para chave Pix, cupom ou código de
+   * rastreio que precisam chegar inteiros e copiáveis. Opcional e sem default
+   * para não mexer no hash de idempotência de quem já integra. Não vale para
+   * mensagem de IA — lá o campo é ignorado de propósito.
+   */
+  sem_assinatura: z.boolean().optional(),
 });
 
 /**
@@ -643,6 +659,21 @@ export const listConversationsQuerySchema = z.object({
       message: `A busca precisa de pelo menos ${PISO_DA_BUSCA} caracteres.`,
     })
     .optional(),
+  /**
+   * ONDE a busca casa (#6569). Só vale junto com `search`.
+   *
+   *   `contato`  — só as conversas cujo CONTATO casou (nome, nome da agenda,
+   *                telefone principal ou extra), pela `fn_contatos_da_busca`.
+   *   `mensagem` — só as que casaram pelo TEXTO (última mensagem ou corpo de
+   *                qualquer mensagem) e cujo contato NÃO casou: as duas
+   *                respostas não se repetem.
+   *
+   * Ausente = as três de uma vez, numa lista só — o comportamento de antes,
+   * para quem chama a API. A Inbox pede as duas separadas para mostrar o
+   * contato primeiro: misturadas, a conversa em que alguém CITOU o nome vinha
+   * acima da conversa da própria pessoa.
+   */
+  busca_em: z.enum(["contato", "mensagem"]).optional(),
   /**
    * Só as conversas DESTE contato — e o filtro é do BANCO, não da página (#2184).
    *

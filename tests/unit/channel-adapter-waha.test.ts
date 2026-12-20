@@ -378,6 +378,29 @@ describe('adapter WAHA — alterar mensagem enviada', () => {
     expect(init.method).toBe('DELETE');
   });
 
+  it('em grupo, a cauda gravada no envio vira o id completo DO GRUPO', async () => {
+    // O envio para grupo grava só a cauda (`3EB0…`); o chat vem do endereço do
+    // grupo que a rota passa. Mensagem própria não precisa do participante.
+    const fetchMock = stubWaha({});
+    await getAdapter('waha').editMessage!({
+      organizationId: ORG, sessionRef: 's', recipient: '120363000000000001@g.us',
+      externalId: '3EB0ABC', text: 'depois',
+    });
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${WAHA_BASE}/api/s/chats/120363000000000001%40g.us/messages/true_120363000000000001%40g.us_3EB0ABC`);
+  });
+
+  it('em grupo, o id completo com participante gravado pelo eco passa intacto', async () => {
+    const fetchMock = stubWaha({});
+    await getAdapter('waha').revokeMessage!({
+      organizationId: ORG, sessionRef: 's', recipient: '120363000000000001@g.us',
+      externalId: 'true_120363000000000001@g.us_3EB0ABC_10000000000001@lid',
+    });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${WAHA_BASE}/api/s/chats/120363000000000001%40g.us/messages/true_120363000000000001%40g.us_3EB0ABC_10000000000001%40lid`);
+    expect(init.method).toBe('DELETE');
+  });
+
   it('sem endereço possível, recusa antes de ir à rede', async () => {
     const fetchMock = stubWaha({});
     await expect(getAdapter('waha').revokeMessage!({

@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { logger } from "@/lib/logger";
 import type { Logger } from "@/lib/agent-engine/obs/logger";
 import { claimOfJob } from "@/lib/agent-engine/queue/claim";
@@ -32,16 +32,31 @@ export async function descartarFollowupObsoleto(
 ): Promise<void> {
   const claim = claimOfJob(job);
   if (!claim || job.kind !== "followup_turn") return;
+  const contatoDoClaim = job.contact_id;
   const tx = await pool.connect();
   try {
     await tx.query("begin");
-    const { rows } = await tx.query(
-      `select id from job_queue where organization_id=$1 and id=$2
+    await travarAContatoAntesDoJob(tx, job.organization_id, contatoDoClaim);
+    const { rows } = await tx.query<{ id: string; contact_id: string | null }>(
+      `select id, contact_id from job_queue where organization_id=$1 and id=$2
          and kind='followup_turn' and status='running' and locked_by=$3
          and locked_at=$4::timestamptz for update`,
       [job.organization_id, job.id, workerId, claim.acquired_at],
     );
-    if (rows.length) {
+    if (rows.length && contatoDoClaim && rows[0]?.contact_id !== contatoDoClaim) {
+      // #6126 — a ficha deste job foi ABSORVIDA entre o claim e o mutex: quem
+      // commitou foi uma fusão, e o mutex que esta transação segura é o da
+      // ficha que saiu de cena. Escrever o rastro aqui seria escrever na
+      // lápide (o aviso e a linha do tempo apontam para `contacts`), e pedir o
+      // mutex da ficha que ficou DEPOIS de travar o job seria inverter de novo
+      // a ordem que esta função acabou de acertar. Não é descarte deste ciclo:
+      // o lease fica como está e o próximo claim — que relê `job_queue` — conta.
+      log.warn("followup_stale_discard_ficha_mesclada", {
+        job_id: job.id,
+        organization_id: job.organization_id,
+        contact_id: contatoDoClaim,
+      });
+    } else if (rows.length) {
       await tx.query(
         `select fn_followup_turno_descartado($1,$2) where public.fn_autonomous_turn_revoked($1,$2)`,
         [job.organization_id, job.id],
@@ -53,7 +68,9 @@ export async function descartarFollowupObsoleto(
       // dedup por conversa garante um só).
       if (descartado) {
         const conversa = conversaDoJob(job);
-        const contato = job.contact_id;
+        // O MESMO contato do mutex (e já conferido contra a linha do job): o
+        // aviso e a linha do tempo escrevem na ficha que esta transação protege.
+        const contato = contatoDoClaim;
         if (conversa && contato) {
           const rastro = await registrarRetornoDescartado(
             tx,
@@ -92,6 +109,49 @@ export async function descartarFollowupObsoleto(
   } finally {
     tx.release();
   }
+}
+
+/**
+ * O MUTEX DA FICHA VEM ANTES DE QUALQUER LINHA (#6126).
+ *
+ * ═══ Qual é a ordem canônica, e por que é esta ═══
+ *
+ * CONTATO (mutex) → CONTATO (linha) → CONVERSA (linha) → JOB. É a ordem de
+ * `fn_mesclar_contatos` (`supabase/baseline.sql`, "Mesmo mutex dos atendimentos,
+ * ANTES de qualquer row lock") e a de `fn_followup_apply_step` (migration 9693,
+ * #6025): `fn_service_lock(organização, contato)` é um advisory POR FICHA, e é
+ * ele — não o `for update` — que serializa duas transações que vão mexer na
+ * mesma ficha. Quem está com o mutex está com a ficha inteira; o outro espera
+ * antes de pegar a primeira linha.
+ *
+ * ═══ O ciclo que faltava fechar aqui ═══
+ *
+ * O descarte travava o job primeiro e só depois pedia o contato, porque é a
+ * linha do tempo (FK para `contacts`) que fecha a transação. A fusão faz o
+ * contrário: segura os CONTATOS e, no repontamento das FKs, pede
+ * `job_queue.contact_id`. Sobre a mesma ficha, as duas fecham o ciclo AB-BA:
+ *
+ *   · o descarte segura o JOB e pede o CONTATO (o `insert` da linha do tempo);
+ *   · a fusão segura o CONTATO e pede o JOB (o `update job_queue set contact_id`).
+ *
+ * O Postgres escolhe a vítima: derrubada, a fusão é desfeita inteira e quem
+ * clicou repete; derrubado o descarte, ele commita sem aviso e sem linha do
+ * tempo — as duas escritas do rastro rodam em savepoint que engole o erro
+ * (`aviso-retorno-descartado.ts`), e sobra só o `warn`. Com o mutex na frente
+ * do `for update`, as duas transações não se cruzam mais: uma espera a outra no
+ * advisory, sem linha nenhuma na mão.
+ *
+ * A releitura do `contact_id` sob o `for update` é o outro lado da #6025: o
+ * contato vem do claim, então uma fusão que commitou ANTES daqui deixa este
+ * mutex na ficha absorvida. Quem chama compara e trata a divergência.
+ */
+async function travarAContatoAntesDoJob(
+  tx: PoolClient,
+  organizacao: string,
+  contato: string | null,
+): Promise<void> {
+  if (!contato) return;
+  await tx.query("select public.fn_service_lock($1::uuid,$2::uuid)", [organizacao, contato]);
 }
 
 /**

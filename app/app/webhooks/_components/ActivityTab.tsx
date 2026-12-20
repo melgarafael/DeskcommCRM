@@ -1,6 +1,7 @@
 "use client";
 
 import { erroTecnicoConhecido, tipoDeErroConhecido } from "@/lib/automation/resultado-para-recibo";
+import { runSoTemRespostaPrivadaIgnorada } from "@/lib/automation/reply-private-comment-motivos";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
@@ -38,6 +39,17 @@ function actionLabel(type: string, t: (texto: string) => string): string {
 
 function relativeCreatedAt(iso: string, locale: Locale): string {
   return formatDistanceToNowStrict(new Date(iso), { addSuffix: true, locale: locale });
+}
+
+/**
+ * O run é um "ignorado" honesto? Só quando a ação é SÓ a resposta privada, tudo
+ * pulou e cada motivo é um desfecho esperado. Um run misto (outra ação falhou,
+ * ou uma resposta privada que falhou) continua com o selo do agregador.
+ */
+export function runFoiIgnorado(
+  run: Pick<AutomationRuleRunRow, "actions_result">,
+): boolean {
+  return runSoTemRespostaPrivadaIgnorada(run.actions_result ?? []);
 }
 
 function statusBadgeVariant(
@@ -210,11 +222,18 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
   live_enrollment_paused:
     "O contato está em outro fluxo pausado por uma pessoa da equipe, e a automação não passa por cima dessa decisão.",
   consent_declined: "O contato não autorizou o recebimento de mensagens de marketing.",
+  /* As duas recusas próprias da mensagem ESCRITA PELA IA
+     (`checarGuardasDeContatoParaIA`, em lib/automation/guarda-do-contato.ts). A
+     primeira chave é o valor de `RECUSA_DO_ATENDIMENTO_AUTOMATIZADO`. */
+  titular_recusou_atendimento_automatizado:
+    "Este contato recusou o atendimento por IA, então a mensagem escrita pela IA não foi enviada. A conversa continua com a equipe.",
+  contato_sempre_humano:
+    "Este contato está marcado como sempre atendimento humano, então a mensagem escrita pela IA não foi enviada.",
   fora_do_pre_go_live:
     "O número deste canal ainda não entrou no pré-go-live, então a mensagem escrita pela IA não sai por ele.",
   numero_de_teste: "Este número está marcado como número de teste do canal.",
   fora_da_lista_de_teste:
-    "Este número está fora da lista de teste do canal, então a mensagem escrita pela IA não sai por ele.",
+    "O canal está em modo de teste e este contato não está na lista de teste. Nada foi enviado.",
   elegibilidade_indeterminada:
     "Não deu para saber se este número pode receber a mensagem da IA: a consulta falhou na hora (rede ou banco), e não é erro de configuração. Tente de novo em alguns minutos.",
   /*
@@ -238,14 +257,10 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
   missing_url: "Esta ação de webhook não tem endereço configurado. Abra a automação e preencha.",
   unknown_action:
     "A regra usa um tipo de ação que esta instalação não tem (pode ter saído em uma atualização). Abra a automação e escolha outra ação.",
-  /* #2974 — a decisão do MOTOR (não de uma ação): a regra tem "no máximo uma
-     vez por contato" e este contato já a executou. Nasce em
-     lib/automation/engine.ts, no run que registra a decisão de não rodar. */
+  /* #2974 — o motor verifica os dois limites na entrada. A resposta privada
+     também os confere após preparar a credencial (#5932). */
   uma_vez_por_contato:
     "Esta automação está configurada para rodar no máximo uma vez por contato, e este contato já passou por ela. Nada foi enviado agora e nada será.",
-  /* #2974, fatia 2 — a MESMA decisão do motor, pela outra régua: a regra tem um
-     intervalo mínimo por contato e este contato passou por ela há menos tempo
-     que isso. Nasce em lib/automation/engine.ts, no run do bloqueio. */
   intervalo_por_contato:
     "Esta automação não repete para o mesmo contato dentro do intervalo configurado, e este contato passou por ela há menos tempo que isso. Nada foi enviado agora; ela volta a valer quando a janela terminar.",
   /* Doc 301 = B — a IA mexeu no modo assistido. Nasce em
@@ -330,6 +345,8 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
    * bloco abaixo.
    */
   sem_numero_de_aviso_cadastrado: "O aviso à equipe não tem número cadastrado. Cadastre-o em Configurações › Avisos.",
+  sem_negocio_no_evento: "O evento não trouxe um negócio, então não havia o que resumir para a equipe.",
+  sem_resumo_para_enviar: "O negócio não tinha nada para resumir, então a equipe não foi avisada.",
   canal_da_equipe_nao_encontrado: "O número cadastrado para avisar a equipe não está mais entre as conexões desta organização.",
   canal_sem_chave: "A conexão do número da equipe está sem credencial. Reconecte o número em Conexões.",
   telefone_da_equipe_invalido: "O telefone cadastrado para avisar a equipe não é válido para este canal. Corrija-o em Configurações › Avisos.",
@@ -381,6 +398,74 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
     "A organização está suspensa ou arquivada, então nenhuma mensagem sai.",
   pergunta_nao_enviada:
     "A pergunta da nota não pôde ser enviada (canal fora do ar ou envio recusado). O pedido foi fechado sem nota.",
+  /* #5932 — a resposta privada ao comentário do Instagram. Os motivos nascem
+     em lib/automation/actions/reply-private-comment.ts (evento, linha,
+     janela, texto) e em lib/channels/social/resposta-privada.ts (sessão,
+     credencial, subcódigos da Meta, 429 e 502). */
+  evento_sem_comentario:
+    "A automação não rodou: o evento que disparou a regra não é um comentário do Instagram, ou veio sem o id do comentário.",
+  regra_nao_encontrada:
+    "A regra desta automação não existe mais nesta empresa. Nada foi enviado.",
+  regra_parada:
+    "A regra foi desativada depois que o comentário chegou. Nada foi enviado; reative a regra para voltar a responder.",
+  regra_sem_acao:
+    "A ação de resposta privada foi removida desta regra. Nada foi enviado.",
+  followup_indisponivel:
+    "Não foi possível verificar o follow-up do contato. Esta ação não enviou a resposta.",
+  agenda_do_contato_indisponivel:
+    "Não foi possível consultar a agenda do contato. Esta ação não enviou a resposta.",
+  historico_da_regra_indisponivel:
+    "Não foi possível verificar o histórico desta regra para o contato. Esta ação não enviou a resposta.",
+  regra_nao_aplicavel:
+    "O comentário deixou de atender ao gatilho ou às condições atuais da regra. Esta ação não enviou a resposta.",
+  data_do_comentario_invalida:
+    "Não foi possível confirmar a data do comentário. Esta ação não enviou a resposta.",
+  regra_indisponivel:
+    "Não foi possível reler a regra agora. Nada foi enviado.",
+  comentario_nao_encontrado:
+    "O comentário não foi encontrado nesta empresa. Nada foi enviado; confira se ele ainda existe no Instagram.",
+  comentario_divergente:
+    "O comentário do evento não confere com o que está gravado (conversa, post ou contato). Nada foi enviado.",
+  comentario_autor_removido:
+    "O autor do comentário foi apagado pela anonimização depois que o comentário entrou na fila. Nada foi enviado.",
+  contato_anonimizado:
+    "O contato foi anonimizado depois que o comentário entrou na fila. Nada foi enviado.",
+  contato_indisponivel:
+    "Não foi possível ler a ficha atual do contato. Nada foi enviado.",
+  org_indisponivel:
+    "Não foi possível verificar se a organização ainda pode operar. Nada foi enviado.",
+  canal_nao_encontrado:
+    "A conta do Instagram que recebeu o comentário não está mais conectada nesta empresa. Nada foi enviado.",
+  conta_arquivada:
+    "A conta do Instagram que recebeu o comentário está arquivada. Desarquive ou reconecte a conta para responder.",
+  canal_desativado:
+    "O canal desta conta está desativado. Nada foi enviado; reative o canal para a automação voltar a responder.",
+  canal_inativo:
+    "A conta do Instagram não está conectada agora. Reconecte em Conexões para a automação voltar a responder.",
+  conta_social_sem_chave:
+    "A conta do Instagram está sem credencial válida. Reconecte em Conexões.",
+  canal_indisponivel:
+    "Não foi possível ler a conta do Instagram agora (rede ou banco). Nada foi enviado. Confira a conexão e a conversa antes de responder.",
+  janela_de_7_dias_expirada:
+    "O prazo de 7 dias para responder a este comentário terminou. Esta ação não enviou a resposta.",
+  comentario_ja_respondido:
+    "Este comentário já recebeu a resposta privada. O Instagram só permite uma por comentário; nada foi enviado de novo.",
+  oportunidade_de_resposta_esgotada:
+    "A resposta privada deste comentário já foi usada (por esta tentativa ou por uma anterior). O Instagram não permite outra, e não dá para confirmar se a anterior chegou. Confira a conversa no Instagram.",
+  limite_do_provedor:
+    "O Instagram limitou os envios desta conta. Esta tentativa não enviou a resposta.",
+  resultado_incerto:
+    "Não houve confirmação do envio. Confira a conversa no Instagram antes de tentar de novo.",
+  falha_do_provedor:
+    "O provedor recusou a resposta privada. Confira a conexão da conta e tente de novo.",
+  comentador_nao_encontrado:
+    "O Instagram não encontrou mais quem comentou. Nada foi enviado.",
+  comentario_nao_elegivel:
+    "O Instagram não permite resposta privada para este comentário (por exemplo, o autor restringiu mensagens). Nada foi enviado.",
+  comentario_recusado:
+    "O autor do comentário recusou receber mensagem privada. Nada foi enviado.",
+  texto_da_resposta_vazio:
+    "A mensagem ficou vazia depois de preencher as variáveis. Nada foi enviado; escreva um texto que não dependa só de um dado que pode faltar.",
 };
 
 /** Os moldes de `explicacaoDoDestino` (lib/automation/actions/assign-owner.ts), por destino. */
@@ -417,6 +502,28 @@ function explicacaoDe(
   const doDetalhe = typeof detail.reason === "string" ? detail.reason : null;
   const doErro = typeof action.error === "string" ? action.error : null;
   const motivo = doDetalhe ?? doErro;
+  if (motivo === "limite_do_provedor") {
+    const segundos = detail.retry_after_seconds;
+    const espera =
+      detail.upstream_status === 429 &&
+      typeof segundos === "number" &&
+      Number.isSafeInteger(segundos) &&
+      segundos >= 0
+        ? t("Aguarde {segundos} segundos antes de tentar de novo.").replace(
+            "{segundos}",
+            String(segundos),
+          )
+        : null;
+    return [
+      t(MOTIVO_DA_PARADA.limite_do_provedor!),
+      espera,
+      t(
+        "Esta chamada não tenta de novo, mas outras ações, regras ou execuções retomadas podem fazer outro pedido.",
+      ),
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
   if (motivo && MOTIVO_DA_PARADA[motivo]) return t(MOTIVO_DA_PARADA[motivo]);
   // Exceção estruturada: o código continua no detalhe para suporte; a leitura
   // principal não pode virar ECONNRESET no lugar de uma frase para quem opera.
@@ -605,24 +712,29 @@ export function ActivityTab() {
         </div>
       ) : (
         <div className="space-y-3">
-          {runs.map((run) => (
-            <Card key={run.id}>
-              <CardHeader className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="truncate text-sm">
-                    {run.automation_rules?.name ?? t("Automação removida")}
-                  </CardTitle>
-                  <Badge variant={statusBadgeVariant(run.status)}>{statusBadgeLabel(run, t)}</Badge>
-                </div>
-                <p className="text-xs text-muted-foreground">{relativeCreatedAt(run.created_at, localeDaData)}</p>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {run.actions_result.map((action, idx) => (
-                  <ActionLine key={idx} action={action} run={run} />
-                ))}
-              </CardContent>
-            </Card>
-          ))}
+          {runs.map((run) => {
+            const ignorado = runFoiIgnorado(run);
+            return (
+              <Card key={run.id}>
+                <CardHeader className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="truncate text-sm">
+                      {run.automation_rules?.name ?? t("Automação removida")}
+                    </CardTitle>
+                    <Badge variant={ignorado ? "info" : statusBadgeVariant(run.status)}>
+                      {ignorado ? t("Ignorado") : statusBadgeLabel(run, t)}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">{relativeCreatedAt(run.created_at, localeDaData)}</p>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  {run.actions_result.map((action, idx) => (
+                    <ActionLine key={idx} action={action} run={run} />
+                  ))}
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       )}
     </div>

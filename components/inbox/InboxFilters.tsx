@@ -773,9 +773,9 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                           a mesma que a lista mostra ao lado — mesma razão do
                           `border-accent`, que é o que faz o filtro ativo se
                           reconhecer de relance. */}
-                      <ChipDeEtiqueta tag={etiquetas[0]!} className="h-5 px-1.5 text-[11px]" />
+                      <ChipDeEtiqueta tag={etiquetas[0]!} className="h-5 px-1.5 text-xs" />
                       {etiquetas.length > 1 && (
-                        <span className="tabular-nums text-[11px]">+{etiquetas.length - 1}</span>
+                        <span className="tabular-nums text-xs">+{etiquetas.length - 1}</span>
                       )}
                     </span>
                   ) : (
@@ -946,8 +946,15 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
             («Filtros», na linha da busca) e o conteúdo (abaixo) dividirem o
             mesmo estado. Ela não desenha nada no DOM. */}
         <Sheet open={filtrosAbertos} onOpenChange={setFiltrosAbertos}>
-          <div className="flex items-center gap-2">
-            <div className="relative min-w-0 flex-1">
+          {/* A BUSCA GANHA A LINHA INTEIRA NO COMPUTADOR (#6051). Dividindo-a
+              com os chips «Não lidos»/«Grupos», a coluna padrão de 272 px
+              deixava ~92 px de campo (18 px úteis com o X do #6047) e «ana»
+              cortava. Com `flex-wrap`, `md:basis-full` na busca e os chips
+              descendo para a linha de baixo, o campo usa toda a largura da
+              coluna; no celular o botão «Filtros» segue ao lado porque o
+              `basis-full` só vale a partir de `md`. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-0 flex-1 md:basis-full">
               <MagnifyingGlass
                 size={15}
                 weight="regular"
@@ -1000,9 +1007,10 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                 </button>
               )}
             </div>
-            {/* No computador os dois chips ficam na linha da busca; no celular
-                eles moram na gaveta (abaixo), porque a linha passa a dividir o
-                espaço com o botão "Filtros" (#5465). */}
+            {/* No computador os dois chips descem para a linha de baixo da
+                busca (#6051); no celular eles moram na gaveta (abaixo),
+                porque a linha passa a dividir o espaço com o botão "Filtros"
+                (#5465). */}
             <div className="hidden shrink-0 items-center gap-2 md:flex">
             {/* Botão pressionável em vez de Switch: o filtro vive na mesma linha
                 da busca, e o Switch com rótulo pedia uma linha inteira só para
@@ -1060,7 +1068,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                 <Funnel size={14} aria-hidden />
                 {t("Filtros")}
                 {filtrosAtivos > 0 && (
-                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-foreground/20 px-1 text-[10px] font-semibold tabular-nums">
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-foreground/20 px-1 text-xs font-semibold tabular-nums">
                     {filtrosAtivos}
                   </span>
                 )}
@@ -1197,7 +1205,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                     // `max-md:shrink` + `min-w-0`: se a tela for estreita
                     // demais até para a largura natural, o rótulo corta com
                     // «…» em vez de empurrar a linha para fora da tela.
-                    "max-md:min-w-0 max-md:shrink max-md:gap-0.5 max-md:text-[11px] max-md:whitespace-nowrap",
+                    "max-md:min-w-0 max-md:shrink max-md:gap-0.5 max-md:text-xs max-md:whitespace-nowrap",
                     foraDaLinha && "max-md:hidden",
                   )}
                 >
@@ -1205,11 +1213,11 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                   {depoisDeMontar && typeof count === "number" && count > 0 && (
                     <span
                       /* Selo, e não número solto (#5465): com o contador em
-                         `text-[11px]` ao lado do rótulo, a linha lia como
+                         `text-xs` ao lado do rótulo, a linha lia como
                          "Automático12" — o mesmo peso visual do nome da aba.
                          O selo separa os dois sem mudar o texto. */
                       data-testid="contador-da-aba"
-                      className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-surface-elevated px-1 text-[10px] font-semibold tabular-nums text-text-subtle"
+                      className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-surface-elevated px-1 text-xs font-semibold tabular-nums text-text-subtle"
                       title={
                         truncada
                           ? t("Mais de 99: esta aba conta o histórico inteiro")
@@ -1265,7 +1273,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                   <>
                     {rotuloDaAba(value.tab)}
                     {depoisDeMontar && typeof contadorDaAtiva === "number" && contadorDaAtiva > 0 && (
-                      <span className="text-[11px] tabular-nums text-text-subtle">{contadorDaAtiva}</span>
+                      <span className="text-xs tabular-nums text-text-subtle">{contadorDaAtiva}</span>
                     )}
                     <CaretDown size={11} aria-hidden />
                   </>
@@ -1293,7 +1301,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                         <DropdownMenuRadioItem key={tab} value={tab} className="text-xs">
                           <span className="flex-1">{rotuloDaAba(tab)}</span>
                           {depoisDeMontar && typeof count === "number" && count > 0 && (
-                            <span className="text-[11px] tabular-nums text-text-subtle">{count}</span>
+                            <span className="text-xs tabular-nums text-text-subtle">{count}</span>
                           )}
                         </DropdownMenuRadioItem>
                       );
@@ -1363,7 +1371,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                         >
                           <span className="flex-1">{rotuloDaAba(aba)}</span>
                           {depoisDeMontar && typeof count === "number" && count > 0 && (
-                            <span className="text-[11px] tabular-nums text-text-subtle">
+                            <span className="text-xs tabular-nums text-text-subtle">
                               {truncada ? `${count}+` : count}
                             </span>
                           )}
@@ -1387,7 +1395,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                         <DropdownMenuRadioItem key={tab} value={tab} className="text-xs">
                           <span className="flex-1">{rotuloDaAba(tab)}</span>
                           {depoisDeMontar && typeof count === "number" && count > 0 && (
-                            <span className="text-[11px] tabular-nums text-text-subtle">{count}</span>
+                            <span className="text-xs tabular-nums text-text-subtle">{count}</span>
                           )}
                         </DropdownMenuRadioItem>
                       );

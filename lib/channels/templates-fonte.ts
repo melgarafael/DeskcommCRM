@@ -55,6 +55,8 @@ const FONTE: Record<ProviderDeMensagem, FonteDeTemplates | null> = {
   // seletor de modelo ali ofereceria solução para um problema que o canal não
   // tem — mesma razão do canal por QR.
   olx: null,
+  // SMS (#4415): texto livre a qualquer hora, sem definição aprovada a listar.
+  twilio: null,
   // Chat no site (Spec 36): texto livre na conversa aberta pelo visitante. Não há
   // definição aprovada a listar.
   webchat: null,

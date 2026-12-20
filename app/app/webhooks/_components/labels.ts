@@ -30,7 +30,10 @@ export type ActionType =
   // fim da consulta): a resposta volta como o gatilho `satisfaction.rated`.
   | "request_satisfaction"
   // #5619 — arquiva a conversa do contato (o funil não é tocado).
-  | "archive_conversation";
+  | "archive_conversation"
+  // #5932 — a DM para quem comentou a palavra-chave no Instagram. Só o texto é
+  // configuração; a conta é a que recebeu o comentário.
+  | "reply_private_comment";
 
 export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   "lead.created": "Quando entrar um contato novo (webhook)",
@@ -77,6 +80,16 @@ export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   // funil) ficam embaixo, na configuração da regra.
   "lead.silent_for": "Quando ficar N dias sem mensagem",
   "lead.stage_stale": "Quando um lead ficar N dias na mesma etapa",
+  // #5354 — a frase diz o FATO (a faixa mudou), e não "a nota foi recalculada":
+  // o recálculo acontece a cada turno e não é acontecimento; a mudança de faixa
+  // é. O filtro da faixa de DESTINO (item 4 da #5354) ainda não existe nas
+  // regras de automação; a nota como condição vale para os fluxos de follow-up
+  // (#5355, PR #5410), não aqui.
+  // O rótulo é curto de propósito: medido em 375 px, a lista do seletor tem a
+  // largura do rótulo mais largo, e a frase inteira ("… da nota de chance de
+  // compra …") empurrava a lista para fora da tela. "Nota de compra" é o nome
+  // que a condição dos fluxos de follow-up já usa ("Faixa da nota de compra").
+  "lead.score_band_changed": "Quando a faixa da nota de compra mudar",
   // #1749 — "negócio alterado". A frase diz o FATO (a edição do negócio) e não
   // "negócio atualizado", que sugeriria qualquer escrita do sistema: o evento
   // nasce só do PATCH de edição do negócio, e o detalhe do que mudou vai na
@@ -110,6 +123,11 @@ export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   // a frase diz o canal e o ato, e o post/palavra ficam na configuração logo
   // abaixo. "Palavra-chave" é o termo que quem compra o produto usa.
   "instagram.comment": "Quando alguém comentar uma palavra-chave num post do Instagram",
+  "order.created": "Quando um pedido for criado no checkout",
+  "order.paid": "Quando um pedido for pago no checkout",
+  "order.payment_refused": "Quando um pagamento for recusado no checkout",
+  "order.tracking_updated": "Quando o rastreio do pedido for atualizado",
+  "cart.abandoned": "Quando um carrinho for abandonado no checkout",
 };
 
 export const ACTION_LABELS: Record<ActionType, string> = {
@@ -144,7 +162,13 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   request_satisfaction: "Pedir nota de 1 a 5 ao cliente",
   // #5619 — a frase diz o GESTO e o alcance: arquiva a conversa, não o card.
   archive_conversation: "Arquivar a conversa do cliente (o negócio não muda de etapa)",
+  // #5932 — "no privado" é o que separa esta ação da resposta pública no post,
+  // que a issue deixou de fora. A frase diz quem recebe ("quem comentou").
+  reply_private_comment: "Responder no privado a quem comentou",
 };
+
+/** O único gatilho que carrega os ids que a resposta privada precisa (#5932). */
+export const GATILHO_DA_RESPOSTA_PRIVADA: TriggerEvent = "instagram.comment";
 
 /**
  * #3881 — ação que só existe com um módulo opcional ligado. O seletor
@@ -154,9 +178,22 @@ export const ACTION_LABELS: Record<ActionType, string> = {
  */
 const MODULO_DA_ACAO: Partial<Record<ActionType, ModuloOpcional>> = { define_sector: "setores" };
 
-export function acaoOferecida(tipo: ActionType, modulosLigados: readonly string[] | undefined): boolean {
+export function acaoOferecida(
+  tipo: ActionType,
+  modulosLigados: readonly string[] | undefined,
+  gatilho?: TriggerEvent | "",
+  capacidadesLigadas?: readonly string[],
+): boolean {
   const modulo = MODULO_DA_ACAO[tipo];
-  return !modulo || (modulosLigados ?? []).includes(modulo);
+  if (modulo && !(modulosLigados ?? []).includes(modulo)) return false;
+  // #5932 — a resposta privada depende dos ids do comentário E de uma conta
+  // social conectada. Sem o gatilho certo (o canvas desta entrega não o passa,
+  // de propósito) ou sem a capacidade, ela não é oferecida. A regra JÁ salva
+  // continua abrindo: o que some é a opção de ADICIONAR.
+  if (tipo === "reply_private_comment") {
+    return gatilho === GATILHO_DA_RESPOSTA_PRIVADA && (capacidadesLigadas ?? []).includes("rede_social");
+  }
+  return true;
 }
 
 /**
@@ -181,11 +218,27 @@ export const CAPACIDADE_DO_GATILHO: Partial<Record<TriggerEvent, CapacidadeDaOrg
   "hotelaria.data_da_estadia": "hotelaria",
 };
 
+export const MODULO_DO_GATILHO: Partial<Record<TriggerEvent, ModuloOpcional>> = {
+  "order.created": "yampi",
+  "order.paid": "yampi",
+  "order.payment_refused": "yampi",
+  "order.tracking_updated": "yampi",
+  "cart.abandoned": "yampi",
+};
+
 export function gatilhoOferecido(
   ev: TriggerEvent,
   capacidadesLigadas: readonly string[] | undefined,
   atual?: string,
+  modulosLigados?: readonly string[] | undefined,
 ): boolean {
   const capacidade = CAPACIDADE_DO_GATILHO[ev];
-  return !capacidade || ev === atual || (capacidadesLigadas ?? []).includes(capacidade);
+  if (capacidade && ev !== atual && !(capacidadesLigadas ?? []).includes(capacidade)) {
+    return false;
+  }
+  const modulo = MODULO_DO_GATILHO[ev];
+  if (modulo && ev !== atual && !(modulosLigados ?? []).includes(modulo)) {
+    return false;
+  }
+  return true;
 }

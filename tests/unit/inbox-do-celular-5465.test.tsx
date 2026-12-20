@@ -175,7 +175,7 @@ describe("faixa de abas — uma linha no celular (#5465)", () => {
     expect(classes, "o contador voltou a ser texto solto: a aba lê como 'Automático12'").toContain(
       "rounded-full",
     );
-    expect(classes).toContain("text-[10px]");
+    expect(classes).toContain("text-xs");
     // O texto não mudou — quem conta continua contando a mesma coisa.
     expect(contador.textContent).toBe("12");
   });

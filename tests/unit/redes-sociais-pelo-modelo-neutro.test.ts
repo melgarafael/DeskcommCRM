@@ -138,14 +138,19 @@ describe("CONTROLE: os canais que já existiam continuam declarados", () => {
     // mudança que o PR faz de propósito, e a fotografia acompanha. `olx` entrou
     // com o chat da OLX (#2927); `webchat` é o chat no site (Spec 36); `tiktok`
     // entrou com o canal de conversa do TikTok (9520).
+    // `youtube` entrou pelo #5756: o comentário lido vira conversa na Inbox;
+    // mensagem direta continua fora (`inbox: false` no catálogo).
+    // `sms` (#4415) é canal próprio também, fora do catálogo do parceiro.
     expect([...CANAIS_DE_CONVERSA]).toEqual([
       "whatsapp",
       "telegram",
       "olx",
+      "sms",
       "webchat",
       "instagram",
       "facebook",
       "tiktok",
+      "youtube",
     ]);
   });
 
@@ -161,6 +166,7 @@ describe("CONTROLE: os canais que já existiam continuam declarados", () => {
       "telegram",
       // O chat da OLX (#2927): canal de mensagem opcional, com matriz própria.
       "olx",
+      "twilio",
       // O chat no site (Spec 36) manda texto livre na conversa, sem telefone.
       "webchat",
     ]);

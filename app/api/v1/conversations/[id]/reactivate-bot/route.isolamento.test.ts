@@ -163,6 +163,18 @@ function clienteFalso(estado: Estado) {
   return {
     from: builder,
     rpc: async (nome: string, params: Linha) => {
+      if (nome === "fn_conversation_patch") {
+        // A marca da retomada é gravada por chave (#6117): o dublê mergeia como a
+        // função e fica fora de `rpcs`, que conta os efeitos de sucesso.
+        const conv = (estado.tabelas.conversations ?? []).find(
+          (c) => c.id === params.p_conversation_id && c.organization_id === params.p_organization_id,
+        );
+        if (!conv) return { data: null, error: null };
+        const metadata: Linha = { ...((conv.metadata as Linha | undefined) ?? {}), ...(params.p_metadata_set as Linha) };
+        for (const chave of params.p_metadata_remove as string[]) delete metadata[chave];
+        conv.metadata = metadata;
+        return { data: { ...conv }, error: null };
+      }
       estado.rpcs.push({ nome, params });
       if (nome === "fn_conversation_assign") {
         // Contrato da função do banco: casa `id` E `organization_id`; sem linha,

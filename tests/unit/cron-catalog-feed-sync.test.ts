@@ -266,13 +266,24 @@ describe("GET /api/v1/cron/catalog-feed-sync — a rodada", () => {
     expect(dados.fontes[0]).not.toHaveProperty("falhou");
   });
 
-  it("keeps existing products active when the XML feed ends midway through the catalog", async () => {
+  it.each([
+    {
+      formato: "xml",
+      texto: `<rss xmlns:g="http://base.google.com/ns/1.0"><channel>
+        <item><g:id>SKU-1</g:id><g:title>Product 1</g:title><g:price>10.00 BRL</g:price></item>
+        <item><g:id>SKU-2`,
+    },
+    {
+      formato: "csv",
+      texto: 'id;nome;preco;descricao\nSKU-1;Product 1;10.00;"Box\nSKU-2;Product 2;19.90;Cable',
+    },
+  ])("keeps both products active when the $formato feed is incomplete", async ({ formato, texto }) => {
     estado.portaoOcioso = false;
     estado.fontes = [{
       id: "fonte",
       organization_id: ORG_ID,
-      url: "https://revenda.example/feed.xml",
-      formato: "xml",
+      url: `https://revenda.example/feed.${formato}`,
+      formato,
       mapeamento: {},
       falhas_seguidas: 0,
     }];
@@ -286,12 +297,7 @@ describe("GET /api/v1/cron/catalog-feed-sync — a rodada", () => {
       quantidade: null,
       ativo: true,
     }));
-    vi.mocked(buscarFeedDaUrl).mockResolvedValue({
-      ok: true,
-      texto: `<rss xmlns:g="http://base.google.com/ns/1.0"><channel>
-        <item><g:id>SKU-1</g:id><g:title>Product 1</g:title><g:price>10.00 BRL</g:price></item>
-        <item><g:id>SKU-2`,
-    });
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({ ok: true, texto });
     const { GET } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
 
     const dados = await dadosDe(await GET(pedido()));

@@ -320,6 +320,14 @@ const schema = z.object({
   // cada chamada — nunca por `env.`, para a troca na tela valer na hora.
   ZERNIO_PLATFORM_API_KEY: z.string().optional().default(""),
 
+  // ─── Comentários do YouTube (#5756) — OPCIONAL ───
+  //
+  // Chave da YouTube Data API v3, só para LER comentários públicos de um vídeo
+  // do canal conectado. Vazia = o botão "Ler comentários do vídeo" explica que
+  // falta esta chave; nada mais muda. Quem lê é `chaveDaApiDoYoutube()` em
+  // `lib/channels/social/youtube/comentarios.ts`, a cada leitura.
+  YOUTUBE_API_KEY: z.string().optional().default(""),
+
   // Upstash Redis
   UPSTASH_REDIS_REST_URL: required("UPSTASH_REDIS_REST_URL"),
   UPSTASH_REDIS_REST_TOKEN: required("UPSTASH_REDIS_REST_TOKEN"),

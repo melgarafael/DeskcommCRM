@@ -155,7 +155,7 @@ const listaDeAssinaturas = z.object({
 
 /**
  * Um estado por canal ativo, casando a assinatura pelo SUFIXO do caminho — o
- * mesmo casamento de `connectSocialInbox`, `apagarAssinaturaSemId` e
+ * mesmo casamento de `connectSocialInbox`, `apagarAssinaturasDoCaminho` e
  * `ressincronizarAssinaturaSocial`.
  *
  * Falha de leitura do provedor NÃO derruba o GET: devolve `nao_verificado` para
