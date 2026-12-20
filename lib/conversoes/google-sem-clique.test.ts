@@ -17,7 +17,10 @@ const ORG = "org-1";
 const CONTATO = "contato-1";
 const TELEFONE = "5511999998888";
 
-function adminComContato(source_metadata: Record<string, unknown>) {
+function adminComContato(
+  source_metadata: Record<string, unknown>,
+  restricao: Record<string, unknown> = {},
+) {
   const contato = {
     phone_number: TELEFONE,
     name: "Ana",
@@ -31,6 +34,7 @@ function adminComContato(source_metadata: Record<string, unknown>) {
     is_personal: false,
     consent: null,
     source_metadata,
+    ...restricao,
   };
   const admin = {
     from(tabela: string) {
@@ -153,6 +157,31 @@ describe("venda Google sem clique", () => {
       );
       expect(leitura).toEqual({ temAtribuicao: false, motivo: "sem_atribuicao" });
     }
+  });
+
+  // O envio sem clique é NOVO: contato restringido fica como na main, sem
+  // atribuição e sem motivo novo — o telefone dele não sai por este caminho.
+  it.each([
+    {
+      caso: "recusou marketing",
+      restricao: { consent: { marketing: { declined_at: "2026-12-01T00:00:00.000Z" } } },
+    },
+    { caso: "bloqueado", restricao: { is_blocked: true } },
+  ])("contato que $caso continua sem atribuição", async ({ restricao }) => {
+    const metadata = {
+      ad_platform: "site",
+      ad_source_id: null,
+      ad_click_source: "site",
+      origem: "site",
+      ...utmsDoGoogle,
+    };
+    const leitura = await lerAtribuicaoDaVenda(
+      adminComContato(metadata, restricao),
+      ORG,
+      CONTATO,
+      { source_metadata: metadata },
+    );
+    expect(leitura).toEqual({ temAtribuicao: false, motivo: "sem_atribuicao" });
   });
 
   it("origem deduzida pelo horário continua fora mesmo com parâmetros do Google", async () => {

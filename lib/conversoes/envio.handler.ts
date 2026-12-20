@@ -44,7 +44,6 @@ import { canalQueReportaConversao } from "@/lib/channels/conversao-pelo-canal";
 import type { ChannelConversionInput, ChannelConversionResult } from "@/lib/channels/types";
 import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { lerCredencial, type DestinoGoogle } from "@/lib/plataformas-de-anuncio/credenciais";
-import { telefoneDoEvento } from "@/lib/plataformas-de-anuncio/google/telefone";
 import { transporteDe, ehPlataformaConhecida } from "@/lib/plataformas-de-anuncio/registry";
 import type {
   ConversaoOffline,
@@ -536,20 +535,6 @@ export async function processarConversao(
     destinoGoogle = { customerId: google.customerId, loginCustomerId: google.loginCustomerId };
     acaoDoGoogle ??= google.conversionActionId;
   }
-  // Origem Google sem clique (navegador apagou gclid/gbraid/wbraid): o evento
-  // sai SÓ com o telefone em hash. Sem telefone válido ou sem o opt-in
-  // `google_send_hashed_phone`, o evento não tem identidade nenhuma para a Data
-  // Manager casar — pula com motivo próprio, visível no Histórico. Um protocolo
-  // já aberto (retry) continua indo para a consulta, que é do transporte.
-  if (
-    plataforma === "google_ads" &&
-    !cliqueDeOrigem &&
-    !registro?.remote_request_id &&
-    telefoneDoEvento(credencial.credencial.google?.enviarTelefone, telefone) === null
-  ) {
-    await registra("skipped", "google_sem_clique_sem_telefone");
-    return ok("skipped", "google_sem_clique_sem_telefone");
-  }
   // O modo de valor é do Google (0436). A Meta exige valor na compra sempre —
   // agora que a decisão dela também passa por aqui, a plataforma é explícita.
   const modoDeValor =
@@ -703,6 +688,24 @@ export async function processarConversao(
     // evento efetivo da regra — mudar a regra depois não rebatiza uma conversão já registrada.
     eventoNaPlataforma: qualificacao?.eventoMeta ? (eventoMetaEfetivo ?? null) : null,
   };
+
+  // Origem Google sem clique (#6272: o navegador apagou gclid/gbraid/wbraid):
+  // sem identificador de clique, o evento só tem a identidade que a montagem do
+  // payload puser nele. A pergunta vai ao MESMO `identificadoresNoEvento` que a
+  // trava de mínimo usa logo abaixo — o opt-in do telefone sozinho não basta,
+  // porque a etapa pode não ter escolhido o telefone (#5391). Vazio = o evento
+  // sairia sem identidade nenhuma para o Google casar: pula com motivo próprio,
+  // visível no Histórico. Um protocolo já aberto (retry) continua indo para a
+  // consulta, que é do transporte.
+  if (
+    plataforma === "google_ads" &&
+    !cliqueDeOrigem &&
+    !registro?.remote_request_id &&
+    transporte.identificadoresNoEvento(credencial.credencial, conversao).length === 0
+  ) {
+    await registra("skipped", "google_sem_clique_sem_telefone");
+    return ok("skipped", "google_sem_clique_sem_telefone");
+  }
 
   // ─── O MÍNIMO DA ETAPA (#5391) ─────────────────────────────────────────────
   //

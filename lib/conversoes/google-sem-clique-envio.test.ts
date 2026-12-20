@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EventRow } from "@/lib/event-log/dispatcher";
+import type * as ConversoesGoogle from "@/lib/plataformas-de-anuncio/google/conversions";
 import { montarEvento } from "@/lib/plataformas-de-anuncio/google/data-manager";
 import type { ConversaoOffline, CredencialDeConversao } from "@/lib/plataformas-de-anuncio/types";
 
@@ -28,12 +29,24 @@ vi.mock("@/lib/conversoes/destinos-venda-google", () => ({
   selecionarDestinoVendaGoogle: () => null,
 }));
 vi.mock("@/lib/plataformas-de-anuncio/credenciais", () => ({ lerCredencial: mocks.credencial }));
-vi.mock("@/lib/plataformas-de-anuncio/registry", () => ({
-  ehPlataformaConhecida: (p: string) => ["google_ads", "meta_ads"].includes(p),
-  transporteDe: () => ({ enviar: mocks.enviar }),
-}));
+// `identificadoresNoEvento` é o REAL do Google: a guarda pergunta à mesma
+// montagem do payload que o transporte usa.
+vi.mock("@/lib/plataformas-de-anuncio/registry", async () => {
+  const { identificadoresNoEventoGoogle } = await vi.importActual<typeof ConversoesGoogle>(
+    "@/lib/plataformas-de-anuncio/google/conversions",
+  );
+  return {
+    ehPlataformaConhecida: (p: string) => ["google_ads", "meta_ads"].includes(p),
+    transporteDe: () => ({
+      enviar: mocks.enviar,
+      identificadoresNoEvento: identificadoresNoEventoGoogle,
+    }),
+  };
+});
 
-const { conversaoDeVendaHandler } = await import("@/lib/conversoes/envio.handler");
+const { conversaoDeVendaHandler, processarConversao } = await import(
+  "@/lib/conversoes/envio.handler"
+);
 
 const ORG = "org";
 const TELEFONE = "5531999998888";
@@ -53,7 +66,10 @@ const row: EventRow = {
   created_at: "2026-12-15T10:00:00.000Z",
 };
 
-function credencialGoogle(enviarTelefone: boolean) {
+function credencialGoogle(
+  enviarTelefone: boolean,
+  api: "data_manager" | "google_ads" = "data_manager",
+) {
   return {
     ok: true,
     credencial: {
@@ -61,7 +77,7 @@ function credencialGoogle(enviarTelefone: boolean) {
       accessToken: "",
       testEventCode: null,
       google: {
-        api: "data_manager",
+        api,
         refreshToken: "r",
         customerId: "1234567890",
         loginCustomerId: null,
@@ -173,4 +189,26 @@ describe("venda Google sem clique", () => {
     });
     expect(mocks.enviar).not.toHaveBeenCalled();
   });
+
+  // A etapa escolhe o que o evento leva (#5391). Escolhido só o e-mail, e sem
+  // e-mail no contato (ou na Data Manager, que não manda e-mail), o opt-in do
+  // telefone não dá identidade nenhuma ao evento: ele não pode sair vazio.
+  it.each(["data_manager", "google_ads"] as const)(
+    "etapa sem clique que escolheu só o e-mail, sem e-mail disponível (%s), pula",
+    async (api) => {
+      mocks.credencial.mockResolvedValue(credencialGoogle(true, api));
+      expect(
+        await processarConversao(row, {
+          ocorridoEm: "2026-12-15T09:00:00.000Z",
+          googleActionId: "99",
+          identificadores: ["em"],
+        }),
+      ).toMatchObject({ status: "skipped", detail: "google_sem_clique_sem_telefone" });
+      expect(mocks.enviar).not.toHaveBeenCalled();
+      expect(registros.QualifiedLead).toMatchObject({
+        status: "skipped",
+        reason: "google_sem_clique_sem_telefone",
+      });
+    },
+  );
 });

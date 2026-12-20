@@ -323,7 +323,10 @@ export async function lerAtribuicao(
   // Sem clique, só uma origem Google explícita pelo sufixo é reportável — e o
   // envio usa o telefone em hash, sem inventar adIdentifiers (o mesmo formato
   // do lead de página da Meta). Sem esse sinal, o comportamento antigo fica.
-  if (origemGoogleSemClique) {
+  // Contato restringido (anonimizado, bloqueado, pessoal ou que recusou
+  // marketing) fica fora deste envio NOVO: sem clique, o telefone é a única
+  // identidade que o liga ao anúncio. Ele cai no `sem_atribuicao` de antes.
+  if (origemGoogleSemClique && !restringido) {
     const conta = idDaContaGoogle.safeParse(origemGoogleSemClique.google_customer_id).data;
     return {
       temAtribuicao: true,
