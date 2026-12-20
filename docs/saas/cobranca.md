@@ -138,6 +138,20 @@ Aba **Planos**:
 - Plano negociado com um só cliente: **Esconder das empresas**. Ele ganha o selo "Só você
   atribui", e a empresa não o vê nem o escolhe.
 
+### Página de vendas e link de cadastro
+
+O caminho que já funciona: a página de vendas fica no domínio principal
+(`https://SEUDOMINIO.com`) e o CRM num subdomínio (`https://crm.SEUDOMINIO.com`). Em cada
+plano, o botão da página de vendas aponta para o cadastro já com o plano escolhido, pelo
+endereço absoluto do CRM: `/signup?plano=ID_DO_PLANO`.
+
+Para pegar esse link sem abrir o banco, use **Copiar link de cadastro**, ao lado de cada plano
+em **Cobrança › Planos**. O botão copia o endereço absoluto do cadastro com o id daquele plano
+(o mesmo que o botão do site usa). O botão só aparece em plano oferecido às empresas e não
+arquivado, que são os únicos que o cadastro aceita. Quem abre o link cai em `/signup` com o plano já marcado no
+seletor; o próprio `?plano=` escolhe a moeda do plano, então não é preciso juntar `?moeda=` —
+`/signup?moeda=USD` continua servindo para filtrar pela moeda sem escolher plano.
+
 ## Testar e publicar
 
 1. Crie uma empresa de teste com outro e-mail seu e, em **Plano de cobrança**, escolha um plano.

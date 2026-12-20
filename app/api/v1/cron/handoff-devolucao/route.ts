@@ -351,6 +351,16 @@ export async function devolverHandoffsVencidos(
       });
       continue;
     }
+    // Comentário do YouTube (#5756): sem mensagem direta, a IA não tem por onde
+    // responder. A conversa segue com a equipe; não é falha da rodada.
+    if (r.erro === "conversa_sem_mensagem_direta") {
+      logger.info("[handoff-devolucao] devolução recusada: conversa sem mensagem direta", {
+        conversation_id: conversa.id,
+        organization_id: conversa.organization_id,
+        requestId,
+      });
+      continue;
+    }
     falhas++;
     logger.error("[handoff-devolucao] devolução falhou", {
       conversation_id: conversa.id,

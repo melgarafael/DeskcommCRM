@@ -26,7 +26,7 @@ import {
 import { ORDEM_DA_ESPERA, ehAFila, comPreFiltroDoComando } from "@/lib/inbox/comando-da-conversa";
 import { aplicarMarcadores } from "@/lib/inbox/marcador-da-conversa";
 import { exigirControleDaConversa } from "@/lib/inbox/controle-da-conversa";
-import { TETO_DE_PESSOAIS, podeVerPessoal } from "@/lib/inbox/pessoal";
+import { podeVerPessoal } from "@/lib/inbox/pessoal";
 
 // O escape da gramática do `or=` mora na régua única (`lib/inbox/termo-de-busca`);
 // continua exportado daqui porque é daqui que os testes o leem desde a #3918.
@@ -112,77 +112,11 @@ const SELECT_COLS = `
   channel_sessions:channel_session_id (phone_number, display_name, provider, social_platform:metadata->>social_platform)
 `;
 
-/**
- * Os ids dos contatos marcados como pessoais na organização (spec 21, etapa 7).
- *
- * A conversa de pessoal some da lista, da busca e das contagens — e `conversations`
- * não tem a coluna, então quem filtra precisa dos ids antes da query principal
- * (a mesma primitiva da busca por contato). Cortados pelo orçamento da URL, como
- * os da busca: pessoal se marca um a um, à mão, então a lista é curta por
- * construção — mas o teto impede o `414` se um dia não for.
- *
- * Exportado porque a rota de contagens (`counts/route.ts`) aplica a MESMA
- * exclusão: badge que conta o que a aba não mostra manda o atendente procurar
- * trabalho que não existe.
- */
-export async function idsDeContatosPessoais(
-  supabase: SB,
-  organizationId: string,
-): Promise<string[]> {
-  const { data } = await supabase
-    .from("contacts")
-    // Service role bypassa RLS: o filtro de organização é manual e obrigatório.
-    .select("id")
-    .eq("organization_id", organizationId)
-    .eq("is_personal", true)
-    .limit(500);
-  return idsQueCabemNaURL((data ?? []).map((c) => (c as { id: string }).id));
-}
-
-/**
- * Os ids do pessoal que ESTE ator pode ver (issue #4434 — a aba Pessoal).
- *
- * ─── Por que existe ────────────────────────────────────────────────────────
- *
- * A spec 21 escondeu o pessoal da operação e, no mesmo gesto, o tornou
- * inalcançável para todos — inclusive para quem marcou. A #4434 separa as duas
- * coisas: esconder da operação continua valendo, mas quem marcou lê e responde
- * o SEU.
- *
- * ─── A régua ═══
- *
- * Só existe UMA entrada: ser o dono da marca (`personal_owner_user_id`). Não há
- * exceção por papel — `admin` e `manager` não leem o pessoal de outra pessoa,
- * porque o dano de uma porta esquecida aqui não é bug de UX: é a conversa de
- * família de alguém aparecendo na tela de outro. Foi por isso que a régua não
- * recebe `role` nem `verTodos`: sem parâmetro, não há como ligar a exceção por
- * engano (o desenho de referência do PR #4187 tinha `admin` vendo tudo — e é
- * exatamente o que a #4434 NÃO aprova).
- *
- * Contato sem dono (marcado antes da migration 9360, ou dono removido) não casa
- * ninguém: fica invisível até alguém marcar de novo e adotar.
- *
- * Ator que não é pessoa (`api_token`/`ai_agent`) nunca casa o dono: o MCP
- * continua sem ver pessoal (spec 21 §6.1, mantida).
- */
-export async function idsDeContatosPessoaisVisiveis(
-  supabase: SB,
-  organizationId: string,
-  userId: string | null,
-): Promise<string[]> {
-  // Sem pessoa não há dono — e `undefined` no `.eq` viraria filtro AUSENTE, que
-  // devolveria o pessoal de toda a organização. Falha fechada, de propósito.
-  if (!userId) return [];
-  const { data } = await supabase
-    .from("contacts")
-    // Service role bypassa RLS: o filtro de organização é manual e obrigatório.
-    .select("id")
-    .eq("organization_id", organizationId)
-    .eq("is_personal", true)
-    .eq("personal_owner_user_id", userId)
-    .limit(TETO_DE_PESSOAIS);
-  return idsQueCabemNaURL((data ?? []).map((c) => (c as { id: string }).id));
-}
+// O corte de contato pessoal agora é decidido no banco pelos campos calculados
+// `contato_pessoal` / `contato_dono_pessoal` (migration 9765), aplicados como
+// `.eq(...)` nas queries de lista/contagem — sem lista de ids com teto ou
+// corte de URL. A régua por ator (link direto/envio) continua em
+// `podeVerPessoal`, reexportada abaixo.
 
 // A régua do pessoal mora em `lib/inbox/pessoal` porque três caminhos a usam
 // (a ficha da conversa aqui, o histórico e o envio em `messages/_handler`).
@@ -305,21 +239,18 @@ export async function listConversationsHandler(
   const atorHumanoId = ctx.actor.type === "user" ? ctx.actor.id : null;
   const querPessoal = q.pessoais === true || q.pessoais === "true";
   if (querPessoal) {
-    const visiveis = await idsDeContatosPessoaisVisiveis(
-      supabase,
-      ctx.organization_id,
-      atorHumanoId,
-    );
-    // Conjunto vazio é RESPOSTA (ninguém marcou nada, ou nada é meu) — e não
-    // pode virar `in ()`, que é SQL inválido no PostgREST e faria a aba Pessoal
-    // responder 500 justamente para quem nunca marcou ninguém.
-    if (visiveis.length === 0) return { conversations: [], cursor: null, has_more: false };
-    query = query.in("contact_id", visiveis);
+    // Sem pessoa não há dono — fail closed: um token de MCP/automação não lista
+    // pessoal nem pedindo o filtro. O campo calculado `contato_dono_pessoal`
+    // (migration 9765) também não casa NULL com ninguém (dono legado sem dono).
+    if (!atorHumanoId) return { conversations: [], cursor: null, has_more: false };
+    query = query
+      .eq("contato_pessoal", true)
+      .eq("contato_dono_pessoal", atorHumanoId);
   } else {
-    const pessoais = await idsDeContatosPessoais(supabase, ctx.organization_id);
-    if (pessoais.length > 0) {
-      query = query.not("contact_id", "in", `(${pessoais.join(",")})`);
-    }
+    // Decisão no banco via campo calculado (migration 9765), sem lista de ids
+    // na URL/limit: vale para qualquer quantidade de pessoais e preserva as
+    // linhas sem contato (coalesce false).
+    query = query.eq("contato_pessoal", false);
   }
 
   // `.in` e não `.eq`: o filtro agora chega como LISTA (um valor vira lista de um,
@@ -616,12 +547,16 @@ export async function listConversationsHandler(
     // pessoal, canal desativado, status, fila, dono, etiqueta — segue valendo
     // inteiro para eles. É o que faz a busca herdar a MESMA régua de
     // visibilidade em vez de reimplementá-la (ver `lib/inbox/busca-em-mensagens`).
-    trechos = await buscarConversasPorTextoDeMensagem(
-      supabase,
-      ctx.organization_id,
-      s,
-      TETO_DE_CONVERSAS_NA_BUSCA_DE_MENSAGENS,
-    );
+    // `busca_em=contato` (#6569) não lê o texto das mensagens: a resposta é só
+    // o ramo do contato, e a busca no corpo é a parte cara da consulta.
+    if (q.busca_em !== "contato") {
+      trechos = await buscarConversasPorTextoDeMensagem(
+        supabase,
+        ctx.organization_id,
+        s,
+        TETO_DE_CONVERSAS_NA_BUSCA_DE_MENSAGENS,
+      );
+    }
     // O ramo de MENSAGEM reserva o próprio teto (40 × 37 B ≈ 1,5 kB) e o
     // contato paga o que sobrar. Sem casamento em mensagem (o caso de hoje, em
     // toda busca por nome), os contatos ficam com o orçamento inteiro — nenhum
@@ -638,18 +573,44 @@ export async function listConversationsHandler(
       ORCAMENTO_DE_IDS_NA_URL - bytesDaListaDeIds(idsDeMensagem),
     );
 
-    const ramos = [`last_message_preview.ilike.*${s}*`];
-    if (idsDeContatoNaURL.length > 0) ramos.push(`contact_id.in.(${idsDeContatoNaURL.join(",")})`);
-    // Ramo de CONTEÚDO: `id.in.(…)`, e não `contact_id` — o casamento é da
-    // conversa, que pode ter qualquer contato (ou nenhum).
-    if (idsDeMensagem.length > 0) ramos.push(`id.in.(${idsDeMensagem.join(",")})`);
-
-    if (ramos.length > 1) {
-      query = query.or(ramos.join(","));
+    // ─── CONTATO E MENSAGEM SEPARADOS (#6569) ─────────────────────────────
+    //
+    // Numa lista só, a conversa em que alguém CITOU "Mariana" (um grupo, outro
+    // cliente) vinha acima da conversa da própria Mariana, porque a ordem é a da
+    // última mensagem. A Inbox pede as duas respostas separadas e mostra o
+    // contato primeiro. Os dois ramos usam os MESMOS ids calculados acima e o
+    // MESMO `WHERE` da lista, então a régua de visibilidade não muda.
+    if (q.busca_em === "contato") {
+      // Nenhum contato casou: a resposta é vazia, e `contact_id.in.()` vazio é
+      // SQL inválido no PostgREST.
+      if (idsDeContatoNaURL.length === 0) return { conversations: [], cursor: null, has_more: false };
+      query = query.in("contact_id", idsDeContatoNaURL);
+    } else if (q.busca_em === "mensagem") {
+      const ramosDeTexto = [`last_message_preview.ilike.*${s}*`];
+      if (idsDeMensagem.length > 0) ramosDeTexto.push(`id.in.(${idsDeMensagem.join(",")})`);
+      // O contato que casou fica de fora: ele já está na resposta de `contato`.
+      // `contact_id.is.null` mantém a conversa sem contato, que o `not.in`
+      // sozinho descartaria (NULL nunca passa num `not in`).
+      const foraDosContatos = `or(contact_id.is.null,contact_id.not.in.(${idsDeContatoNaURL.join(",")}))`;
+      query = query.or(
+        idsDeContatoNaURL.length > 0
+          ? `and(or(${ramosDeTexto.join(",")}),${foraDosContatos})`
+          : ramosDeTexto.join(","),
+      );
     } else {
-      // Sem ids casados, um `contact_id.in.()` vazio é SQL inválido no
-      // PostgREST — a busca por conteúdo segue sozinha, como antes.
-      query = query.ilike("last_message_preview", `%${s}%`);
+      const ramos = [`last_message_preview.ilike.*${s}*`];
+      if (idsDeContatoNaURL.length > 0) ramos.push(`contact_id.in.(${idsDeContatoNaURL.join(",")})`);
+      // Ramo de CONTEÚDO: `id.in.(…)`, e não `contact_id` — o casamento é da
+      // conversa, que pode ter qualquer contato (ou nenhum).
+      if (idsDeMensagem.length > 0) ramos.push(`id.in.(${idsDeMensagem.join(",")})`);
+
+      if (ramos.length > 1) {
+        query = query.or(ramos.join(","));
+      } else {
+        // Sem ids casados, um `contact_id.in.()` vazio é SQL inválido no
+        // PostgREST — a busca por conteúdo segue sozinha, como antes.
+        query = query.ilike("last_message_preview", `%${s}%`);
+      }
     }
   }
 
@@ -1004,21 +965,18 @@ export async function countConversationsHandler(
   ctx: HandlerCtx,
   q: CountConversationsQuery,
 ): Promise<CountConversationsResult> {
-  const [pessoais, desativados] = await Promise.all([
-    idsDeContatosPessoais(supabase, ctx.organization_id),
-    idsDosCanaisDesativados(supabase, ctx.organization_id),
-  ]);
+  // O corte de pessoal vai direto no campo calculado `contato_pessoal`
+  // (migration 9765), sem lista de ids; o ator do MCP nunca vê pessoal.
+  const desativados = await idsDosCanaisDesativados(supabase, ctx.organization_id);
 
   const contar = async (status?: StatusDeConversa): Promise<number> => {
     let query = supabase
       .from("conversations")
       .select("id", { count: "exact", head: true })
-      .eq("organization_id", ctx.organization_id);
+      .eq("organization_id", ctx.organization_id)
+      .eq("contato_pessoal", false);
     if (status) query = query.eq("status", status);
     if (q.contact_id) query = query.eq("contact_id", q.contact_id);
-    if (pessoais.length > 0) {
-      query = query.not("contact_id", "in", `(${pessoais.join(",")})`);
-    }
     if (desativados.length > 0) {
       query = query.not("channel_session_id", "in", `(${desativados.join(",")})`);
     }

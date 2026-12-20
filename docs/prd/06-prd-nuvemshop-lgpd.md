@@ -118,7 +118,7 @@ A camada precisa ser **plugável** (Nuvemshop é a primeira impl) e **resiliente
 | `cart/abandoned` | Cria lead em pipeline "Pedidos", stage "Carrinho abandonado" (target de recovery do chatbot e do operador) |
 | `customer/redact` | LGPD: anonimiza contact + cascade (vide §3.9) |
 | `customer/data_request` | LGPD: gera export estruturado (delegado pro fluxo do Sub-PRD 01 §3.6) |
-| `store/redact` | LGPD: lojista cancelou conta Nuvemshop; redact em massa do tenant inteiro com flag `emergency=true` (vide §3.9) |
+| `store/redact` | LGPD: lojista desinstalou o app; apaga o que veio da loja: anonimiza os pedidos da Nuvemshop daquela loja e desconecta a integração apagando o token; contatos, pedidos de outras lojas e a organização ficam (doc 564). Flag `emergency=true` (vide §3.9) |
 
 **Princípios.**
 - Nuvemshop assina cada webhook; nós verificamos HMAC com secret próprio do tenant (gerado no onboarding, vide Sub-PRD 01 §3.7)
@@ -213,7 +213,7 @@ A camada precisa ser **plugável** (Nuvemshop é a primeira impl) e **resiliente
 **SLAs e alarmes.**
 - `customer/data_request` entregue em **D+7 dias úteis**, alarme em **D+5**
 - `customer/redact` aplicado em **D+15 dias úteis**, alarme em **D+10**
-- `store/redact` é operação grande (todo o tenant); SLA D+15 com flag `emergency=true` no audit e notificação imediata ao super-admin
+- `store/redact` apaga o que veio da loja, não a organização: pedidos da Nuvemshop anonimizados e integração desconectada com o token apagado. SLA D+15 com flag `emergency=true` no audit. A Nuvemshop não cria contato (o pedido só se liga a uma ficha que já existia), então nenhum contato é alcançado; apagar a organização inteira é ato de uma pessoa, pela exclusão na administração da plataforma
 
 **Audit denso obrigatório.** `who_initiated`, `which_customer`, `mode` (anonymize/delete/export), `cascaded_to` (`[contacts:1, conversations:N, messages:M, activities:K, orders:O]`), `confirmed_at`.
 
@@ -224,7 +224,7 @@ A camada precisa ser **plugável** (Nuvemshop é a primeira impl) e **resiliente
 **ACs principais.**
 - `customer/redact` → audit registra início; cascade aplicado em ≤D+15; confirmação à Nuvemshop com timestamp
 - `customer/data_request` → export gerado via fluxo do Sub-PRD 01; SLA D+7 cumprido em ≥99% dos casos
-- `store/redact` → super-admin notificado; redact massivo agendado; `emergency=true` no audit
+- `store/redact` → pedidos da Nuvemshop anonimizados, integração desconectada e token apagado; contatos, pedidos de outras lojas e a organização intactos; `emergency=true` no audit
 - Alarme em D+5/D+10 dispara notificação operacional se job ainda não executou
 
 ### 3.10 Configuração Nuvemshop no admin do tenant
@@ -319,7 +319,7 @@ A integração Nuvemshop + LGPD é considerada **MVP-completa** quando:
 7. ✅ Webhook com HMAC inválido retorna 401 e é logado com `valid_signature=false`
 8. ✅ `customer/redact` aplica cascade (contact + conversations + messages mídia + activities) com audit denso e confirmação à Nuvemshop em ≤D+15
 9. ✅ `customer/data_request` dispara fluxo do Sub-PRD 01 §3.6 e entrega export em ≤D+7
-10. ✅ `store/redact` notifica super-admin imediato e roda redact massivo do tenant com flag `emergency=true`
+10. ✅ `store/redact` anonimiza os pedidos da Nuvemshop da loja e desconecta a integração apagando o token, com flag `emergency=true`; a organização segue operando
 11. ✅ Re-sync manual ("últimos 7 dias") em loja ativa não duplica leads
 12. ✅ Webhook que falhou 8x cai em DLQ visível na UI e pode ser re-processado manualmente
 13. ✅ Token OAuth expirado é detectado em <1h, status do tenant atualiza, admin notificado
