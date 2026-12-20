@@ -28,6 +28,7 @@ import { posicaoDeEntradaNaEtapa } from "@/lib/kanban/entrada-na-etapa";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
 import { moveARecorrenciaNoFecho } from "@/lib/financeiro/recorrencia-do-fecho";
+import { encerraPropostaDeReativacao } from "@/lib/leads/reactivation";
 import {
   camposComAnexo,
   recusaDeCamposObrigatorios,
@@ -381,6 +382,21 @@ export async function registraEncerramentoDemanda(
     userId: ctx.actor.type === "user" ? ctx.actor.id : null,
     origem: "lib/leads/encerramento.encerraDemanda",
     requestId: ctx.requestId,
+  });
+
+  // ── A PROPOSTA DE RETOMADA NÃO SOBREVIVE AO FECHO (#6517) ──────────────────
+  //
+  // Esta é a porta compartilhada de TODOS os fechos (ganho, perda e a troca de
+  // funil com `moved_to_another_pipeline`), então encerrar aqui cobre as mesmas
+  // portas do financeiro sem repetir a regra em cada rota. Proposta `pending`
+  // de negócio fechado só simularia atenção — e, se vencesse, abriria um item
+  // na Central sobre um card que já saiu do quadro.
+  //
+  // Falha BAIXA dentro do próprio helper: o negócio já fechou e o fecho não
+  // pode ser desfeito porque a proposta não foi encerrada.
+  await encerraPropostaDeReativacao(supabase, {
+    organizationId: ctx.organization_id,
+    leadId: input.leadId,
   });
 
   // `fn_crm_lead_close_on_stage` atualiza o status e o trigger de eventos grava

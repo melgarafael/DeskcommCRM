@@ -6,6 +6,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
+import { logger } from "@/lib/logger";
 
 /**
  * A PROPOSTA DE REATIVAÇÃO: nasce quando o negócio esfria, vence sozinha, e o
@@ -101,6 +102,52 @@ export async function propoeReativacao(
   // parecer que o sistema fala sozinho. A proposta aparece no CARD; o que vira
   // linha é a DECISÃO sobre ela — ou a falta dela, no vencimento.
   return { id: (data as { id: string }).id, leadId: input.leadId, expiresAt };
+}
+
+/**
+ * ENCERRA A PROPOSTA VIVA — pelo MOVIMENTO do negócio, não pelo relógio.
+ *
+ * ⚠️ A proposta de retomada nasce do ESFRIAMENTO e só faz sentido enquanto o
+ * negócio continua parado. Quando o negócio volta a andar (`lead_reactivated`)
+ * ou é fechado (ganho, perdido — inclusive a transferência entre funis com
+ * `moved_to_another_pipeline`), a pergunta "retomar?" deixa de existir: manter
+ * a proposta `pending` simula atenção sobre um card que já saiu do quadro, e o
+ * vencimento dela ainda abriria um item na Central (#6517).
+ *
+ * Encerra sem item de caixa e sem linha na timeline: o acontecimento que fecha
+ * a proposta (o retorno ou o desfecho) já tem a SUA linha, e duas linhas para
+ * um movimento só fariam a timeline parecer que o sistema fala sozinho.
+ *
+ * O status é `expired` porque o CHECK da tabela só aceita
+ * pending/accepted/dismissed/expired — um status próprio (`cancelled`) exigiria
+ * migration, fora desta fatia. `decided_at` é obrigatório pelo CHECK de decisão
+ * datada; quem decidiu foi o movimento do negócio, não uma pessoa.
+ *
+ * Falha BAIXA e registrada: o negócio já andou (ou fechou) e derrubar o
+ * movimento por causa da proposta seria pior do que uma proposta pendente.
+ * Devolve `true` quando havia proposta viva para encerrar.
+ */
+export async function encerraPropostaDeReativacao(
+  admin: SupabaseClient,
+  input: { organizationId: string; leadId: string; now?: Date },
+): Promise<boolean> {
+  const now = input.now ?? new Date();
+  const { data, error } = await admin
+    .from("crm_lead_reactivations")
+    .update({ status: "expired", decided_at: now.toISOString() })
+    .eq("organization_id", input.organizationId)
+    .eq("lead_id", input.leadId)
+    .eq("status", "pending") // não atropela quem decidiu no mesmo instante
+    .select("id");
+  if (error) {
+    logger.error("reativacao.encerramento_falhou", {
+      organizationId: input.organizationId,
+      leadId: input.leadId,
+      motivo: error.message,
+    });
+    return false;
+  }
+  return (data ?? []).length > 0;
 }
 
 export interface ResultadoDoVencimento {
