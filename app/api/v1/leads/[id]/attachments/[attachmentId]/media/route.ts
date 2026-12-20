@@ -16,6 +16,7 @@ import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
+import { assinarMidiaParaONavegador } from "@/lib/messaging/media/midia-no-navegador";
 import { isLeadAttachmentPathOwnedBy } from "@/lib/messaging/media/upload-validation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
@@ -60,7 +61,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // Busca o anexo na tabela crm_lead_attachments
   const { data: anexo, error: anexoErr } = await supabase
     .from("crm_lead_attachments")
-    .select("id, storage_path")
+    .select("id, storage_path, mime_type")
     .eq("id", attachmentId)
     .eq("lead_id", leadId)
     .eq("organization_id", organizationId)
@@ -76,16 +77,18 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("not_found", t("Anexo não encontrado."), 404, { requestId });
   }
 
-  const admin = createAdminClient();
-  const { data: signed, error: signErr } = await admin.storage
-    .from(BUCKET)
-    .createSignedUrl(anexo.storage_path, SIGNED_URL_TTL_S);
+  const assinada = await assinarMidiaParaONavegador(
+    createAdminClient().storage.from(BUCKET),
+    anexo.storage_path,
+    SIGNED_URL_TTL_S,
+    { mime: anexo.mime_type },
+  );
 
-  if (signErr || !signed?.signedUrl) {
+  if ("erro" in assinada) {
     return fail("internal_error", t("Erro ao gerar link do arquivo."), 500, { requestId });
   }
 
-  const response = comIdDaRequisicao(NextResponse.redirect(signed.signedUrl, 302), requestId);
+  const response = comIdDaRequisicao(NextResponse.redirect(assinada.url, 302), requestId);
   response.headers.set("X-Request-Id", requestId);
   response.headers.set("Cache-Control", "private, no-store");
   return response;

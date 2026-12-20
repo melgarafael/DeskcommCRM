@@ -158,15 +158,13 @@ describe("busca do inbox — o contato entra no predicado", () => {
     );
   });
 
-  it("⛔ a varredura crua de `contacts` não voltou — o único SELECT lá é o de fichas pessoais", async () => {
+  it("⛔ a varredura crua de `contacts` não voltou; o corte de pessoal vai no campo calculado", async () => {
     // A anonimização é direito do titular, e ficha pessoal não entra na busca do
     // Inbox (spec 21). As duas regras passaram para DENTRO de
     // `fn_contatos_da_busca` — o handler não tem mais como aplicá-las, e é
     // `tests/invariants/fn-contatos-da-busca-usa-o-indice` que as prova no banco.
     // O que se prova aqui é o que o handler NÃO pode voltar a fazer: casar
-    // nome/telefone em `contacts` (é a varredura que a fatia tirou). A única
-    // consulta legítima à tabela é a EXCLUSÃO de fichas pessoais, que roda
-    // sempre, com ou sem busca.
+    // nome/telefone em `contacts` (é a varredura que a fatia tirou).
     const c = await buscar("Maria", [{ id: "contato-maria" }]);
     const consultasEmContacts = c.filter((x) => x.tabela === "contacts");
 
@@ -176,10 +174,17 @@ describe("busca do inbox — o contato entra no predicado", () => {
       "o handler voltou a casar texto em `contacts`: a regra de anonimizado/pessoal " +
         "sairia da função e passaria a depender de disciplina no chamador",
     ).toEqual([]);
+    // 9765: a exclusão de pessoal deixou de ser uma consulta curta em
+    // `contacts` (`org + is_personal + limit` para montar a lista de ids) e
+    // virou o eq do campo calculado na própria query de `conversations`.
     expect(
-      args(c, "contacts", "eq"),
-      "a exclusão de pessoais saiu — conversa de ficha pessoal voltaria à lista",
-    ).toContain("is_personal");
+      c.some((x) => x.tabela === "contacts" && x.metodo === "eq" && x.args[0] === "is_personal"),
+      "voltou a consultar `contacts.is_personal` para montar a lista de ids",
+    ).toBe(false);
+    const corte = c.find(
+      (x) => x.tabela === "conversations" && x.metodo === "eq" && x.args[0] === "contato_pessoal",
+    );
+    expect(corte?.args[1], "a exclusão de pessoal saiu da query principal").toBe(false);
   });
 
   it("telefone com dígitos suficientes também procura o número", async () => {
@@ -203,11 +208,12 @@ describe("busca do inbox — o contato entra no predicado", () => {
     expect(texto, "montou um `in` vazio, que o PostgREST recusa").not.toContain("contact_id.in.()");
   });
 
-  it("sem termo de busca, contatos só é consultado para excluir pessoais", async () => {
-    // Spec 21: a lista exclui conversa de pessoal, e isso exige uma consulta
-    // curta em `contacts` (org + `is_personal` + teto) — mesmo sem busca.
-    // O que continua proibido é consulta DIRIGIDA PELA BUSCA sem termo:
-    // nenhum `or`/`ilike` de nome/telefone.
+  it("sem termo de busca, o corte de pessoal vai no campo calculado, sem consulta em contacts", async () => {
+    // Spec 21 + 9765: a lista exclui conversa de pessoal via
+    // `.eq("contato_pessoal", false)` na query de `conversations` (campo
+    // calculado com coalesce), sem a antiga consulta curta em `contacts`
+    // (org + `is_personal` + teto). O que continua proibido é consulta DIRIGIDA
+    // PELA BUSCA sem termo: nenhum `or`/`ilike` de nome/telefone em contacts.
     const { client, chamadas } = fakeSupabase([]);
     await listConversationsHandler(client, ctx, { limit: 50 } as never);
     const emContatos = chamadas.filter((x) => x.tabela === "contacts");
@@ -215,14 +221,15 @@ describe("busca do inbox — o contato entra no predicado", () => {
     expect(texto, "busca por nome/telefone sem termo").not.toContain("display_name");
     expect(texto, "busca por telefone sem termo").not.toContain("phone_number");
     expect(
-      args(chamadas, "contacts", "eq"),
-      "exclusão sem filtro de organização — service role bypassa RLS",
-    ).toContain("org-1");
-    expect(args(chamadas, "contacts", "eq")).toContain("is_personal");
-    expect(
-      emContatos.some((x) => x.metodo === "limit"),
-      "consulta de exclusão sem teto",
-    ).toBe(true);
+      chamadas.some((x) => x.tabela === "contacts" && x.metodo === "eq" && x.args[0] === "is_personal"),
+      "a antiga consulta de ids pessoais em contacts voltou",
+    ).toBe(false);
+    // O corte novo tem escopo de organização na MESMA query principal.
+    const eqsConversas = chamadas
+      .filter((x) => x.tabela === "conversations" && x.metodo === "eq")
+      .map((x) => [x.args[0], x.args[1]]);
+    expect(eqsConversas).toContainEqual(["organization_id", "org-1"]);
+    expect(eqsConversas).toContainEqual(["contato_pessoal", false]);
   });
 });
 

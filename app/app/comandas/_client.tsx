@@ -249,7 +249,14 @@ export function Comandas({
       </section>
 
       <section className="min-h-0 overflow-y-auto rounded-md border border-border p-3">
-        {!comanda ? (
+        {detalhe.isError ? (
+          <div className="space-y-2">
+            <p role="alert" className="text-sm">{t("Não consegui carregar os dados agora.")}</p>
+            <Button variant="outline" onClick={() => void detalhe.refetch()} disabled={detalhe.isFetching}>
+              {t("Tentar novamente")}
+            </Button>
+          </div>
+        ) : !comanda ? (
           <p className="text-sm text-text-muted">{t("Escolha uma comanda à esquerda.")}</p>
         ) : (
           <div key={comanda.id} className="flex flex-col gap-4">

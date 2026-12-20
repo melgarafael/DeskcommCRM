@@ -159,7 +159,17 @@ export function createHistoryAnalysisHandler(deps: InboundTurnDeps) {
         [job.organization_id, job.contact_id],
       );
       const alvo = resolveActiveLeadForContact(leads);
-      if (alvo.routed) await recalculaScoreDoLead(client, job.organization_id, alvo.leadId);
+      // A nota é gravada SEM emitir `lead.score_band_changed`. Para quem nunca
+      // teve nota, a primeira é uma mudança de faixa ("sem nota" → alguma), e
+      // uma regra deste gatilho com ação de envio mandaria mensagem a cliente
+      // antigo a partir de uma tela que só lê e anota — a condição com que esta
+      // análise foi aprovada (migration 9350: "nenhum gatilho e nenhum envio").
+      // A faixa gravada aqui vira a "anterior"; a próxima mudança ao vivo emite.
+      if (alvo.routed) {
+        await recalculaScoreDoLead(client, job.organization_id, alvo.leadId, undefined, {
+          emitirMudancaDeFaixa: false,
+        });
+      }
       await client.query("commit");
       log.info("histórico analisado sem saída ao cliente", {
         mensagens: rows.length,

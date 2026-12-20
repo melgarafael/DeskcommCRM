@@ -57,6 +57,8 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
   provider_template_language?: string | null;
   provider_template_variables?: Record<string, FonteDaCampanha>;
   intervalo_segundos: number | null;
+  /** A27: com o mínimo, a espera de cada envio varia até este máximo. */
+  intervalo_max_segundos?: number | null;
   janela_inicio_hora: number | null;
   janela_fim_hora: number | null;
   teto_diario: number | null;

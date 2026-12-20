@@ -16,8 +16,6 @@ import { logger } from "@/lib/logger";
 import { requireRole } from "@/lib/auth/require-role";
 import { extractBearer } from "@/lib/mcp/auth";
 import { createClient } from "@/lib/supabase/server";
-import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
-import { excluirContatosPessoais } from "@/lib/contacts/excluir-pessoais";
 
 export const dynamic = "force-dynamic";
 
@@ -69,14 +67,10 @@ async function responderHistory(
     )
     .eq("organization_id", organizationId);
   // Chamada de pessoal some do histórico e só volta ao desmarcar (spec 21,
-  // etapa 14) — a mesma primitiva de ids da lista do inbox. Bloqueado continua
-  // aparecendo (recusada); por isso o filtro é só de pessoal.
-  //
-  // A EXCLUSÃO é a régua única (`excluirContatosPessoais`): `not in` sozinho
-  // descartaria também a chamada sem contato (`NULL NOT IN (...)` = NULL), que
-  // é o caso de todo número que ainda não virou contato (#6013).
-  const pessoais = await idsDeContatosPessoais(db, organizationId);
-  consulta = excluirContatosPessoais(consulta, pessoais);
+  // etapa 14). O corte é o campo calculado `contato_pessoal` (migration 9765):
+  // o `coalesce` preserva a chamada sem contato (contact_id NULL), caso de
+  // todo número que ainda não virou contato (#6013), sem lista de ids.
+  consulta = consulta.eq("contato_pessoal", false);
   if (id) consulta = consulta.eq("id", id);
   const { data, error } = await consulta.order("started_at", { ascending: false }).limit(limit);
 

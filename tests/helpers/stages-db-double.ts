@@ -98,6 +98,13 @@ export interface LeadRow {
   organization_id: string;
   contact_id: string | null;
   /**
+   * #6473 — campo calculado `contato_pessoal(crm_leads)` (migration 9765). O
+   * dublê não exige que o fixture declare: `valorDaColuna` deriva `false` salvo
+   * marcação explícita `true` (coalesce do banco para negócio sem contato ou
+   * contato normal). Caso de negócio pessoal passa `contato_pessoal: true`.
+   */
+  contato_pessoal?: boolean;
+  /**
    * #2032 — a rota `win-rates` lê estes DOIS para medir a etapa ATUAL:
    * `stage_changed_at` é o carimbo da 0071 e `created_at` é a reserva dele.
    * Opcional aqui porque a maioria dos testes não mede tempo de etapa.
@@ -582,8 +589,14 @@ export function makeDb(opts: DbOpts = {}): Registro {
     let desde = 0;
 
     // `a->b->>c` é caminho jsonb do PostgREST: desce o objeto como o banco desceria.
-    const valorDaColuna = (r: Linha, c: string): unknown =>
-      c.split(/->>?/).reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Linha)[k] : undefined), r);
+    const valorDaColuna = (r: Linha, c: string): unknown => {
+      // #6473: `contato_pessoal` é função calculada no banco com coalesce false.
+      // O fixture do quadro em geral não declara a chave; deriva false salvo
+      // marcação explícita, sem adicionar campo à linha (quebraria os snapshots
+      // de igualdade exata que comparam o negócio montado ao respondido).
+      if (c === "contato_pessoal") return r.contato_pessoal === true;
+      return c.split(/->>?/).reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Linha)[k] : undefined), r);
+    };
     const casam = () =>
       (tables[table] ?? [])
         .filter((r) => filtros.every(([c, v]) => valorDaColuna(r, c) === v))

@@ -44,7 +44,12 @@ export const SOCIAL_NETWORKS = [
   { id: "linkedin", label: "LinkedIn", inbox: false, portas: ["intermediada"] },
   { id: "twitter", label: "X", inbox: false, portas: ["intermediada"] },
   { id: "tiktok", label: "TikTok", inbox: true, portas: ["intermediada"] },
-  { id: "youtube", label: "YouTube", inbox: false, portas: ["intermediada"] },
+  // `comentarios: true` — o YouTube NÃO é canal de mensagem direta (`inbox`
+  // continua falso), mas é a rede cuja conversa pública sabemos ler:
+  // comentários de um vídeo (issue #5756). Declarar aqui, e não num `if` da
+  // tela, é o que faz a conexão da conta criar a sessão com a identidade do
+  // canal sem prometer caixa de entrada.
+  { id: "youtube", label: "YouTube", inbox: false, portas: ["intermediada"], comentarios: true },
   { id: "threads", label: "Threads", inbox: false, portas: ["intermediada"] },
   { id: "reddit", label: "Reddit", inbox: false, portas: ["intermediada"] },
   { id: "pinterest", label: "Pinterest", inbox: false, portas: ["intermediada"] },
@@ -59,6 +64,8 @@ export const SOCIAL_NETWORKS = [
   label: string;
   inbox: boolean;
   portas: readonly PortaSocialId[];
+  /** Leitura de comentário público sob demanda — ver `leComentarios`. */
+  comentarios?: boolean;
 }[];
 
 export type SocialPlatform = (typeof SOCIAL_NETWORKS)[number]["id"];
@@ -98,6 +105,23 @@ export const SOCIAL_PROVIDER_LABEL = "Zernio";
 
 export const inboxSupported = (platform: string): boolean =>
   SOCIAL_NETWORKS.some((network) => network.id === platform && network.inbox);
+
+/**
+ * Esta rede tem LEITURA de comentário de conteúdo público?
+ *
+ * `inbox` e `comentarios` são perguntas diferentes: a primeira diz que a rede
+ * entrega mensagem direta por webhook (caixa de entrada); a segunda, que
+ * sabemos buscar conversa pública sob demanda. Hoje só o YouTube responde
+ * `true` à segunda — e é por isso que ele pode ter sessão de canal sem ter
+ * atendimento (ver `./youtube/comentarios.ts`).
+ *
+ * Lido pela FORMA, sem literal de rede espalhado: quem conecta pergunta esta
+ * função em vez de comparar `platform === "youtube"` em cada tela.
+ */
+export function leComentarios(platform: string): boolean {
+  const rede = redeSocial(platform) as { comentarios?: boolean } | undefined;
+  return rede?.comentarios === true;
+}
 
 export function socialMessageId(account: string, id: string): string {
   return `social:${account}:${id}`;
