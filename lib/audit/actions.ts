@@ -1965,6 +1965,15 @@ export const AUDIT_ACTIONS = [
   // `resource_id` é o pedido; metadata `refused_reason` (texto de quem recusou),
   // `request_type` e `status_anterior`.
   "lgpd.request_refused",
+  // O pedido LGPD derivado para a organização que já teve a loja da Nuvemshop
+  // não nasceu (#6680). Registrado na organização de DESTINO, só com ids:
+  // `resource_id` é o ponteiro derivado em `webhook_events_log`; metadata
+  // `store_id`, `external_customer_id`, `event_type` e `motivo`.
+  "lgpd.derived_request_failed",
+  // Na organização de ORIGEM (a que tem a loja hoje): os ids dos pedidos
+  // derivados criados a partir do pedido em `resource_id` (#6680). A
+  // correlação mora só aqui; o destino não recebe o id do pedido de origem.
+  "lgpd.derived_requests_created",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

@@ -130,9 +130,12 @@ export async function liberarLojaDeOutrasEmpresas(
  *
  * O filtro `organization_id <> orgAtual` diz o que a função quer (a loja está
  * em `orgAtual` hoje) e deixa o cruzamento explícito para a régua do cliente
- * de serviço. `bypassed_rls` é a marca do callback; uma linha forjada só
- * aponta uma organização que também vai precisar de pedido do cliente para
- * receber o ponteiro, e o que sai daqui é só id de organização.
+ * de serviço. O que sai daqui é só id de organização.
+ *
+ * Limite declarado (#6680): esta lista é a mesma da trava do `store/redact` e
+ * não é prova de que a organização teve a loja. Por isso o pedido derivado que
+ * nasce a partir dela nunca executa sozinho: espera uma pessoa aprovar ou
+ * recusar na organização de destino.
  */
 export async function organizacoesQueTiveramALoja(
   admin: Admin,
@@ -159,25 +162,37 @@ export async function organizacoesQueTiveramALoja(
 }
 
 /**
- * Esta organização guarda pedido da Nuvemshop daquele cliente? É a pegada
- * local que decide se ela recebe o ponteiro derivado: organização que teve a
- * loja e não tem pedido do titular não recebe nada — o ponteiro existe para
- * chegar a quem ainda tem dado para apagar, não para espalhar aviso.
+ * A pegada do cliente nesta organização: `null` quando ela não guarda pedido
+ * da Nuvemshop daquele cliente — e aí não recebe nada, o ponteiro existe para
+ * chegar a quem ainda tem dado, não para espalhar aviso.
+ *
+ * Quando guarda, `contactId` é o contato que os pedidos DESTA organização
+ * apontam (`orders.contact_id`), só se for um único: nenhum ou mais de um
+ * deixa nulo, e a revisão trabalha pela lista de pedidos. Nada vem da
+ * organização que recebeu o aviso.
  */
-export async function organizacaoGuardaPedidoDoCliente(
+export async function pegadaDoClienteNaOrganizacao(
   admin: Admin,
   orgId: string,
   customerId: string,
-): Promise<boolean> {
+): Promise<{ contactId: string | null } | null> {
+  // ponytail: teto de 1000 pedidos por cliente; acima disso o contato único
+  // pode ser lido só no recorte, e a revisão humana confere de qualquer jeito.
   const { data, error } = await admin
     .from("orders")
-    .select("id")
+    .select("contact_id")
     .eq("organization_id", orgId)
     .eq("external_provider", "nuvemshop")
     .eq("customer_external_id", customerId)
-    .limit(1);
+    .limit(1000);
   if (error) throw new Error(`footprint_lookup_failed: ${error.message}`);
-  return (data ?? []).length > 0;
+  const linhas = (data ?? []) as Array<{ contact_id?: string | null }>;
+  if (linhas.length === 0) return null;
+
+  const contatos = new Set(
+    linhas.map((l) => l.contact_id).filter((c): c is string => typeof c === "string" && c !== ""),
+  );
+  return { contactId: contatos.size === 1 ? [...contatos][0]! : null };
 }
 
 /**

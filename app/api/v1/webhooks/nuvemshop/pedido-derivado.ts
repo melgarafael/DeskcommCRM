@@ -10,34 +10,44 @@
  * Aqui o pedido NÃO é copiado: para cada organização que já teve a loja
  * (`nuvemshop.store_released_to_other_org` na auditoria) e tem pedido com
  * `customer_external_id` igual ao id do cliente na loja, nasce um pedido LGPD
- * próprio, com payload mínimo — só o id do cliente na loja e o id do pedido de
- * origem. Nunca e-mail, telefone ou documento: a organização sem pegada não
- * recebe nada, e a que tem recebe só o ponteiro que o worker dela resolve pelo
- * id, como já faz (`findContactByExternalId`).
+ * próprio, com payload mínimo — só o id do cliente na loja. Nunca e-mail,
+ * telefone ou documento, e nunca o id do pedido da organização de origem: a
+ * correlação fica só na origem. A organização sem pegada não recebe nada.
+ *
+ * O derivado nasce `received` e NÃO executa sozinho: nenhum sinal ao worker na
+ * criação. Uma pessoa da organização de destino aprova
+ * (`/api/v1/lgpd/requests/[id]/approve`, que emite o sinal) ou recusa
+ * (`/refuse`). A lista de organizações anteriores não é prova de que a
+ * organização teve a loja (limite declarado em `organizacoesQueTiveramALoja`).
  *
  * Cada pedido derivado tem o PRÓPRIO ponteiro em `webhook_events_log`
  * (organização antiga + chave externa com sufixo `:derivado`): a reentrega do
  * mesmo aviso não duplica o pedido, mesmo que o ponteiro da organização atual
  * tenha sido reaberto por erro ou por estar fora da janela de reentrega.
  *
- * Este arquivo prepara os alvos e abre o ponteiro de cada um; a gravação do
- * pedido (`createLgpdRequest`), o sinal e a auditoria ficam nas duas rotas de
- * webhook — os únicos chamadores que o gate `so-a-nuvemshop-cria-pedido-de-
- * titular` admite.
+ * Este arquivo prepara os alvos, abre o ponteiro de cada um e registra a falha;
+ * a gravação do pedido (`createLgpdRequest`) e a auditoria do nascimento ficam
+ * nas duas rotas de webhook — os únicos chamadores que o gate
+ * `so-a-nuvemshop-cria-pedido-de-titular` admite.
  */
 
+import { audit } from "@/lib/audit";
+import { logger } from "@/lib/logger";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import {
-  organizacaoGuardaPedidoDoCliente,
   organizacoesQueTiveramALoja,
+  pegadaDoClienteNaOrganizacao,
 } from "@/lib/nuvemshop/loja-em-varias-empresas";
 import {
   abrirCicloLgpd,
+  fecharPonteiroLgpd,
   gravarPonteiroLgpd,
   type LinhaDoPonteiro,
 } from "./ponteiro-lgpd";
 
 type Admin = ReturnType<typeof createAdminClient>;
+
+type EventoDerivado = "customer/redact" | "customer/data_request";
 
 export interface PedidoDerivadoInput {
   admin: Admin;
@@ -46,29 +56,23 @@ export interface PedidoDerivadoInput {
   storeId: string;
   /** Id do cliente na loja (`customer.id`); sem ele não há pegada a procurar. */
   customerId: string | null;
-  eventType: "customer/redact" | "customer/data_request";
+  eventType: EventoDerivado;
   /** Chave externa do aviso de origem, a mesma do ponteiro da organização atual. */
   externalEventId: string;
-  /** Id do pedido LGPD criado na organização que tem a loja hoje. */
-  origemRequestId: string;
 }
 
-/** Um pedido derivado pronto para nascer: destino, payload mínimo e ponteiro. */
+/** Um pedido derivado pronto para nascer: destino, contato local, payload mínimo e ponteiro. */
 export interface PedidoDerivadoAlvo {
   organizationId: string;
+  /** O contato que os pedidos da PRÓPRIA organização de destino apontam, se for um só. */
+  contactId: string | null;
   payload: Record<string, unknown>;
   webhookLogId: string | null;
 }
 
-/** O payload do pedido derivado: só ids, nenhum dado pessoal. */
-export function payloadDerivado(
-  customerId: string,
-  origemRequestId: string,
-): Record<string, unknown> {
-  return {
-    customer: { id: customerId },
-    pedido_origem_id: origemRequestId,
-  };
+/** O payload do pedido derivado: só o id do cliente na loja, nenhum dado pessoal. */
+export function payloadDerivado(customerId: string): Record<string, unknown> {
+  return { customer: { id: customerId } };
 }
 
 /**
@@ -79,8 +83,7 @@ export function payloadDerivado(
 export async function abrirPedidosDerivados(
   input: PedidoDerivadoInput,
 ): Promise<PedidoDerivadoAlvo[]> {
-  const { admin, orgAtual, storeId, customerId, eventType, externalEventId, origemRequestId } =
-    input;
+  const { admin, orgAtual, storeId, customerId, eventType, externalEventId } = input;
 
   if (!customerId) return [];
 
@@ -88,15 +91,16 @@ export async function abrirPedidosDerivados(
   const alvos: PedidoDerivadoAlvo[] = [];
 
   for (const org of origens) {
-    if (!(await organizacaoGuardaPedidoDoCliente(admin, org, customerId))) continue;
+    const pegada = await pegadaDoClienteNaOrganizacao(admin, org, customerId);
+    if (!pegada) continue;
 
-    const payload = payloadDerivado(customerId, origemRequestId);
+    const payload = payloadDerivado(customerId);
     const linha: LinhaDoPonteiro = {
       organization_id: org,
       provider: "nuvemshop",
       http_method: "POST",
       // Nada do aviso original é copiado (headers e corpo trazem o titular):
-      // o ponteiro derivado guarda só os ids que já existem no payload mínimo.
+      // o ponteiro derivado guarda só o payload mínimo.
       headers: {},
       raw_body: JSON.stringify(payload),
       payload_parsed: payload,
@@ -111,8 +115,46 @@ export async function abrirPedidosDerivados(
     const ciclo = await abrirCicloLgpd(admin, linha, await gravarPonteiroLgpd(admin, linha));
     if (ciclo.tipo !== "ciclo") continue;
 
-    alvos.push({ organizationId: org, payload, webhookLogId: ciclo.id });
+    alvos.push({ organizationId: org, contactId: pegada.contactId, payload, webhookLogId: ciclo.id });
   }
 
   return alvos;
+}
+
+/**
+ * O derivado não nasceu. O ponteiro principal fecha `processed` e a Nuvemshop
+ * não reentrega: sem rastro, o pedido perdido não volta nunca. Fica o erro no
+ * logger, a auditoria na organização de destino e o ponteiro derivado `error`.
+ */
+export async function registrarFalhaDoDerivado(
+  admin: Admin,
+  alvo: PedidoDerivadoAlvo,
+  contexto: { storeId: string; customerId: string | null; eventType: EventoDerivado; erro: unknown },
+): Promise<void> {
+  const mensagem = contexto.erro instanceof Error ? contexto.erro.message : String(contexto.erro);
+  logger.error("[lgpd-pedido-derivado] createLgpdRequest failed", {
+    organization_id: alvo.organizationId,
+    event_type: contexto.eventType,
+    webhook_log_id: alvo.webhookLogId,
+    error: mensagem,
+  });
+  await audit({
+    action: "lgpd.derived_request_failed",
+    organizationId: alvo.organizationId,
+    resourceType: "webhook_events_log",
+    resourceId: alvo.webhookLogId,
+    metadata: {
+      source: "nuvemshop",
+      store_id: contexto.storeId,
+      external_customer_id: contexto.customerId,
+      event_type: contexto.eventType,
+      motivo: "lgpd_request_create_failed",
+    },
+  });
+  if (alvo.webhookLogId) {
+    await fecharPonteiroLgpd(admin, alvo.organizationId, alvo.webhookLogId, {
+      ok: false,
+      motivo: "lgpd_request_create_failed",
+    });
+  }
 }

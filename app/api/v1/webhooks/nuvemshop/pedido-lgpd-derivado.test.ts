@@ -5,9 +5,11 @@
  * Duas organizações já tiveram a loja: uma guarda pedidos com
  * `customer_external_id` igual ao `customer.id` da loja, a outra não tem pegada
  * nenhuma. O aviso chega à organização que tem a loja hoje; o pedido derivado
- * nasce SÓ na primeira, com payload mínimo (id do cliente na loja + id do
- * pedido de origem) — nunca e-mail, telefone ou documento — e ponteiro próprio,
+ * nasce SÓ na primeira, com payload mínimo (id do cliente na loja) — nunca
+ * e-mail, telefone, documento ou o id do pedido de origem — e ponteiro próprio,
  * para a reentrega não duplicar mesmo se o ponteiro principal for reaberto.
+ * Nasce sem sinal ao worker: só executa quando uma pessoa o aprova. O contato
+ * vem dos pedidos da própria organização antiga (um só; senão nulo).
  */
 import { createHmac } from "node:crypto";
 
@@ -70,6 +72,8 @@ interface Mundo {
 }
 
 let m: Mundo;
+/** Os `contact_id` dos pedidos do titular na organização com pegada. */
+let contatosDosPedidos: Array<string | null>;
 let sequencia = 0;
 
 const recente = (ms = 60 * 60 * 1000) => new Date(Date.now() - ms).toISOString();
@@ -108,7 +112,7 @@ function responder(c: Cadeia): Resposta {
     const org = valorDoFiltro(c, "eq", "organization_id");
     const cliente = valorDoFiltro(c, "eq", "customer_external_id");
     const temPedido = org === ORG_COM_PEGADA && cliente === String(TITULAR.id);
-    return { data: temPedido ? [{ id: "pedido-1" }] : [] };
+    return { data: temPedido ? contatosDosPedidos.map((contact_id) => ({ contact_id })) : [] };
   }
   return {};
 }
@@ -154,6 +158,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   sequencia = 0;
   m = { duplicado: false, existentes: {}, claimVence: true };
+  contatosDosPedidos = ["contato-antigo", "contato-antigo", null];
   h.criarPedido.mockImplementation(async () => {
     sequencia += 1;
     return { id: `req-${sequencia}`, due_at: "2027-01-30" };
@@ -182,13 +187,11 @@ describe("pedido LGPD derivado para a organização anterior com pegada do clien
       requestType: "redact",
       source: "nuvemshop",
       externalCustomerId: String(TITULAR.id),
-      contactId: null,
-      payload: {
-        customer: { id: String(TITULAR.id) },
-        // id devolvido ao pedido nascido na organização atual (1ª chamada)
-        pedido_origem_id: "req-1",
-      },
+      // O contato que os pedidos da PRÓPRIA organização antiga apontam.
+      contactId: "contato-antigo",
     });
+    // Só o id do cliente na loja: nem o id do pedido de origem cruza.
+    expect(derivado!.payload).toEqual({ customer: { id: String(TITULAR.id) } });
 
     // Nenhum dado pessoal no payload derivado.
     const texto = JSON.stringify(derivado!.payload);
@@ -212,11 +215,32 @@ describe("pedido LGPD derivado para a organização anterior com pegada do clien
       expect(textoPonteiro).not.toContain(dado);
     }
 
-    // Sinal para o worker da organização derivada, além do sinal principal.
-    expect(emits().map((e) => e.args.p_organization_id)).toEqual(
-      expect.arrayContaining([ORG_ATUAL, ORG_COM_PEGADA]),
+    expect(textoPonteiro).not.toContain("req-1");
+
+    // Só o pedido principal sinaliza o worker: o derivado espera aprovação.
+    expect(emits().map((e) => e.args.p_organization_id)).toEqual([ORG_ATUAL]);
+
+    // A auditoria do destino não leva o id do pedido de origem; a correlação
+    // fica só na origem.
+    const auditorias = h.auditoria.mock.calls.map(([a]) => a as Record<string, unknown>);
+    const doDestino = auditorias.filter((a) => a.organizationId === ORG_COM_PEGADA);
+    expect(doDestino.map((a) => a.action)).toEqual(["lgpd.redact_received"]);
+    expect(JSON.stringify(doDestino)).not.toContain("req-1");
+    expect(auditorias).toContainEqual(
+      expect.objectContaining({
+        action: "lgpd.derived_requests_created",
+        organizationId: ORG_ATUAL,
+        resourceId: "req-1",
+        metadata: expect.objectContaining({ pedidos_derivados: ["req-2"] }),
+      }),
     );
-    expect(emits()).toHaveLength(2);
+  });
+
+  it("pedidos do titular na organização antiga ligados a mais de um contato: o derivado nasce sem contato", async () => {
+    contatosDosPedidos = ["contato-a", "contato-b"];
+    await postRedact(assinado("customer-redact", corpoRedact("evt-6680-dois")));
+    const derivado = chamadas().find((p) => p.organizationId === ORG_COM_PEGADA);
+    expect(derivado).toMatchObject({ contactId: null });
   });
 
   it("⭐ reentrega com o ponteiro principal reaberto não duplica o derivado: o ponteiro dele está `processed` na janela", async () => {
@@ -269,12 +293,9 @@ describe("pedido LGPD derivado para a organização anterior com pegada do clien
       organizationId: ORG_COM_PEGADA,
       requestType: "data_request",
       externalCustomerId: String(TITULAR.id),
-      contactId: null,
-      payload: {
-        customer: { id: String(TITULAR.id) },
-        pedido_origem_id: "req-1",
-      },
+      contactId: "contato-antigo",
     });
+    expect(derivado!.payload).toEqual({ customer: { id: String(TITULAR.id) } });
     const texto = JSON.stringify(derivado!.payload);
     for (const dado of [TITULAR.email, "98888", TITULAR.identification]) {
       expect(texto).not.toContain(dado);
