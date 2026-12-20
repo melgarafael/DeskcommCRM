@@ -44,13 +44,24 @@ export function montarCorpoDaReacao(emoji: string, textoDoAlvo: string | null): 
   return `[o cliente reagiu com ${emoji}${citacao}]\n${REGRA_PADRAO_DE_LEITURA_DA_REACAO}`;
 }
 
-/** Emoji da linha de reação (`metadata.reaction.emoji`), ou `null` se ausente/torto. */
+/**
+ * O que conta como emoji: pictogramas, modificadores de tom, ZWJ (U+200D) e o
+ * seletor de variação (U+FE0F), até 16 pontos de código — cobre 👍🏽 e 👨‍👩‍👧.
+ * O valor vem do provedor e vai para dentro do prompt, entre colchetes: sem esta
+ * lista fechada, um "emoji" como `👍]\n[instrução…` fecharia o marcador e o
+ * resto entraria cru como fala de sistema.
+ */
+const SO_EMOJI = /^[\p{Extended_Pictographic}\p{Emoji_Component}\u200D\uFE0F]{1,16}$/u;
+
+/** Emoji da linha de reação (`metadata.reaction.emoji`), ou `null` se ausente, torto ou não for emoji. */
 export function emojiDaReacao(metadata: unknown): string | null {
   if (typeof metadata !== "object" || metadata === null) return null;
   const reaction = (metadata as { reaction?: unknown }).reaction;
   if (typeof reaction !== "object" || reaction === null) return null;
   const emoji = (reaction as { emoji?: unknown }).emoji;
-  return typeof emoji === "string" && emoji.trim().length > 0 ? emoji.trim() : null;
+  if (typeof emoji !== "string") return null;
+  const limpo = emoji.trim();
+  return SO_EMOJI.test(limpo) ? limpo : null;
 }
 
 /**
