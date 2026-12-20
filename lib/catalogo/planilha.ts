@@ -207,9 +207,10 @@ export interface LinhaImportada {
   codigo: string;
   nome: string;
   preco_cents: number;
-  custo_cents: number | null;
-  marca?: string;
-  categoria?: string;
+  /** Missing columns leave existing values alone. Explicitly blank cells still clear them. */
+  custo_cents?: number | null;
+  marca?: string | null;
+  categoria?: string | null;
   /**
    * Só existe quando a planilha TEM a coluna e a empresa ligou o campo (célula
    * vazia vira null). Sem isso a chave some, e reimportar uma planilha antiga
@@ -426,9 +427,9 @@ export function lerPlanilha(
       codigo,
       nome,
       preco_cents,
-      custo_cents,
-      ...(valor("marca") ? { marca: valor("marca") } : {}),
-      ...(valor("categoria") ? { categoria: valor("categoria") } : {}),
+      ...(campos.has("custo") ? { custo_cents } : {}),
+      ...(campos.has("marca") ? { marca: valor("marca") || null } : {}),
+      ...(campos.has("categoria") ? { categoria: valor("categoria") || null } : {}),
       ...(campos.has("capacidade") ? { capacidade: capacidade || null } : {}),
       quantidade,
       controla_estoque: temColunaEstoque,
