@@ -134,6 +134,55 @@ beforeEach(() => {
 });
 
 describe("GET /api/v1/financeiro/comandas/[id] — ler uma comanda", () => {
+  // Model a PostgREST instance with a smaller row cap than the requested page.
+  async function readBill(failedPage?: number, size = 3) {
+    semearComandas();
+    const items = Array.from({ length: size }, (_, id) => ({ id, total_cents: (id + 1) * 1000 }));
+    const offsets: number[] = [];
+    vi.mocked(createClient).mockResolvedValue({
+      from(table: string) {
+        if (table !== "sale_items") return mundo.cliente.from(table);
+        let offset = 0;
+        return {
+          select() { return this; },
+          eq() { return this; },
+          order() { return this; },
+          range(start: number) { offset = start; return this; },
+          then(resolve: (result: unknown) => void) {
+            offsets.push(offset);
+            resolve(offsets.length === failedPage
+              ? { data: null, error: { message: "timeout" } }
+              : { data: items.slice(offset, offset + 2), count: items.length, error: null });
+          },
+        };
+      },
+    } as never);
+    const { GET } = await import("@/app/api/v1/financeiro/comandas/[id]/route");
+    const res = await GET(pedido("POST"), { params: Promise.resolve({ id: COMANDA_DA_A }) });
+    return { res, offsets, body: await res.json() };
+  }
+
+  it("adds every item even when the first page is short", async () => {
+    const { res, offsets, body } = await readBill();
+    expect(res.status).toBe(200);
+    expect(body.data.sale_items).toHaveLength(3);
+    expect(body.data.items_total_cents).toBe(6000);
+    expect(body.data.total_cents).toBe(6000);
+    expect(offsets).toEqual([0, 2]);
+  });
+
+  it("rejects the subtotal when the page limit is reached", async () => {
+    const { res, body } = await readBill(undefined, 11);
+    expect(res.status).toBe(500);
+    expect(body.data).toBeUndefined();
+  });
+
+  it.each([1, 2])("never returns a partial bill if page %i fails", async (page) => {
+    const { res, body } = await readBill(page);
+    expect(res.status).toBe(500);
+    expect(body.data).toBeUndefined();
+  });
+
   it("A não lê a comanda da B: 404, e a resposta não cita o registro alheio", async () => {
     semearComandas();
     const { GET } = await import("@/app/api/v1/financeiro/comandas/[id]/route");
