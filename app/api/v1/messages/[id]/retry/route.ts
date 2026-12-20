@@ -148,7 +148,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   try {
     message = await sendMessageHandler(supabase, {
       organization_id: orgId,
-      actor: { type: "user", id: authz.user.id, role: authz.org.role },
+      actor: { type: "user", id: authz.user.id },
       requestId,
       idioma: authz.user.idioma,
       internalMessageId: id,

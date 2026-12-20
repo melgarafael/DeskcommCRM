@@ -13,7 +13,6 @@ import { assertAgendaEffectSupabase, guardAgendaEffect } from "@/lib/agenda/efei
 import { CHAVE_DO_PULO, retratoDoPulo } from "@/lib/inbox/pulo-da-agenda";
 import { mesmaFronteira, StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 import { assertServiceBoundarySupabase } from "@/lib/atendimento/origem";
-import { recusarVendedorNaRetomadaDaConversa } from "@/lib/atendimento/trava-do-vendedor-na-retomada";
 import {
   currentExecutionAgentOperation,
   currentExecutionBoundary,
@@ -123,6 +122,7 @@ import { nomeDoAgenteDeIA } from "@/lib/messaging/nome-do-agente-de-ia";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { pausarCadenciasPelaFalaHumana } from "@/lib/followup/reactivity";
 import { enderecoDaUltimaRecebida, telefoneDoDestino } from "@/lib/channels/endereco-da-ultima-recebida";
 import { anotarDefeitoDoEnvio, defeitoDoNumero } from "@/lib/channels/health";
 import type { Message } from "@/lib/types/messaging";
@@ -700,7 +700,7 @@ export async function sendMessageHandler(
   // envio com 42703. Sem a coluna, nada está arquivado — e a consulta sem ela é a
   // consulta certa (ver lib/channels/archived).
   const convSelect = (comArchived: boolean) =>
-    `id, organization_id, status, contact_id, channel_session_id, is_group, group_chat_id, bot_silenced_until, assigned_to_user_id, assignee_kind, metadata, last_handoff_at, provider_conversation_id, last_inbound_at, contacts:contact_id(phone_number, wa_identity, wa_lid, social_identity, is_blocked, is_personal, personal_owner_user_id), channel_sessions:channel_session_id(${CHANNEL_SESSION_REF_COLUMNS}, status, metadata${comArchived ? `, ${ARCHIVED_AT}` : ""})`;
+    `id, organization_id, status, contact_id, channel_session_id, is_group, group_chat_id, bot_silenced_until, assigned_to_user_id, assignee_kind, metadata, provider_conversation_id, last_inbound_at, contacts:contact_id(phone_number, wa_identity, wa_lid, social_identity, is_blocked, is_personal, personal_owner_user_id), channel_sessions:channel_session_id(${CHANNEL_SESSION_REF_COLUMNS}, status, metadata${comArchived ? `, ${ARCHIVED_AT}` : ""})`;
   //
   // O filtro por `organization_id` NÃO é redundância com a RLS — é a única
   // proteção que existe na metade dos chamadores. Este handler é a porta de
@@ -754,8 +754,6 @@ export async function sendMessageHandler(
     assignee_kind?: string | null;
     /** `conversations.metadata` — de onde sai o modo "IA com o dono" (#3967). */
     metadata?: unknown;
-    /** Gravado quando a IA faz a passagem para humano — desfaz a marca da retomada. */
-    last_handoff_at?: string | null;
     /** Thread do provider, quando ele endereça por thread própria (migration 0132). */
     provider_conversation_id: string | null;
     /**
@@ -782,30 +780,6 @@ export async function sendMessageHandler(
     channel_sessions: (ChannelSessionRef & { status: string; metadata?: Record<string, unknown> | null; archived_at?: string | null }) | null;
   };
   const c = conv as unknown as Joined;
-
-  // ── TRAVA DO VENDEDOR NA RETOMADA (#6430, fatia 1) ─────────────────────────
-  //
-  // Enquanto a IA conduz a conversa (inscrição de follow-up ativa ou conversa
-  // devolvida ao automático), o vendedor responsável só lê: não envia. Gerente
-  // e administrador continuam podendo assumir; a passagem da IA ao vendedor
-  // (`last_handoff_at`) desfaz a trava. A mesma régua vale para o card.
-  await recusarVendedorNaRetomadaDaConversa(
-    supabase,
-    {
-      organizationId: ctx.organization_id,
-      actor: ctx.actor,
-      requestId: ctx.requestId,
-      idioma: ctx.idioma,
-    },
-    {
-      contactId: c.contact_id,
-      status: c.status,
-      metadata: c.metadata,
-      last_handoff_at: c.last_handoff_at,
-      assignee_kind: c.assignee_kind,
-      assigned_to_user_id: c.assigned_to_user_id,
-    },
-  );
 
   // FIGURINHA E NOTA DE VÍDEO: quem decide é o CANAL desta conversa, antes de a
   // linha existir — a linha grava o que de fato sai. Sem a capacidade, a
@@ -2457,6 +2431,34 @@ export async function sendMessageHandler(
       logger.warn("messages: janela de silêncio de quem não é o dono não gravada", {
         conversation_id: c.id,
         error: erroDoSilencio.message,
+      });
+    }
+  }
+
+  // ── A FALA DO HUMANO PAUSA A CADÊNCIA DAQUELE CONTATO (#6430, decisão A) ──
+  //
+  // Em vez de travar o Atendente enquanto a IA conduz a retomada, quem escreve
+  // ao cliente pelo CRM pausa a cadência viva deste contato — a MESMA regra da
+  // passagem formal da IA (`ai.handoff_triggered` → `paused_handoff`, em
+  // `lib/followup/reactivity.ts`). Vale para gente da equipe: a resposta pela
+  // tela e o envio em nome de uma pessoa (`onBehalfOf`, #3421). A IA, a
+  // automação e o sistema não pausam nada: a cadência é deles.
+  //
+  // A pausa é efeito colateral DEPOIS da mensagem gravada: falha aqui vira
+  // aviso no log, nunca um envio que já aconteceu respondendo erro.
+  if (ctx.actor.type === "user" || ctx.onBehalfOf) {
+    try {
+      await pausarCadenciasPelaFalaHumana(createAdminClient(), {
+        organizationId: ctx.organization_id,
+        contactId: c.contact_id,
+        messageId: message.id,
+      });
+    } catch (erroDaPausa) {
+      logger.warn("messages: cadência do contato não pausada pela fala humana", {
+        organization_id: ctx.organization_id,
+        conversation_id: c.id,
+        message_id: message.id,
+        error: erroDaPausa instanceof Error ? erroDaPausa.message : String(erroDaPausa),
       });
     }
   }

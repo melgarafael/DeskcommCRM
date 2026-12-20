@@ -251,12 +251,7 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
 
     mensagem = await sendMessageHandler(
       admin,
-      {
-        organization_id: authz.org.orgId,
-        actor: { type: "user", id: authz.user.id, role: authz.org.role },
-        requestId,
-        idioma: authz.user.idioma,
-      },
+      { organization_id: authz.org.orgId, actor: { type: "user", id: authz.user.id }, requestId, idioma: authz.user.idioma },
       { conversation_id: conversa.id, type: "document", media_url: signedUrl, media_mime: "application/pdf" },
     );
 

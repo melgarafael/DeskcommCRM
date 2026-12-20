@@ -1,7 +1,6 @@
 import { escritaComMarca, marcaDoAssistido } from "@/lib/automation/parada-no-assistido";
 import { guardServiceEffect } from "@/lib/atendimento/fronteira-server";
 import { observeServiceOrigin } from "@/lib/atendimento/origem";
-import { recusarVendedorNaRetomadaDoCard } from "@/lib/atendimento/trava-do-vendedor-na-retomada";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { armarProximaRevisaoNoCard } from "@/lib/revisao-por-km/no-card";
 import { logger } from "@/lib/logger";
@@ -1652,20 +1651,6 @@ export async function moveLeadHandler(
       traduzir("Lead não encontrado.", ctx.idioma ?? "pt-BR"),
     );
   }
-  // Trava do vendedor na retomada (#6430, fatia 1): enquanto a IA conduz a
-  // conversa do contato, o vendedor responsável só lê o card — não move. A
-  // mesma régua da rota de arrasto, porque este é o escritor de etapa de MCP,
-  // lote, automação e IA.
-  await recusarVendedorNaRetomadaDoCard(
-    supabase,
-    {
-      organizationId: ctx.organization_id,
-      actor: ctx.actor,
-      requestId: ctx.requestId,
-      idioma: ctx.idioma,
-    },
-    (lead as { contact_id?: string | null }).contact_id ?? null,
-  );
   // Mover negócio de pessoal é escrita para fora da operação (spec 21, etapa 12).
   await recusaPessoalNaEscrita(supabase, ctx, (lead as { contact_id?: string | null }).contact_id);
 

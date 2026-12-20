@@ -76,7 +76,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       supabase,
       {
         organization_id: authz.org.orgId,
-        actor: { type: "user", id: authz.user.id, role: authz.org.role },
+        actor: { type: "user", id: authz.user.id },
         requestId,
         idioma: authz.user.idioma,
       },

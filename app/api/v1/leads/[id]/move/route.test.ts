@@ -55,10 +55,6 @@ function bancoFalso(
   leadExtra: Record<string, unknown> = {},
   /** Recusa do banco no UPDATE do card. */
   erroNoUpdate: { code: string; message: string } | null = null,
-  /** Conversas do contato lidas pela trava do vendedor (#6430). */
-  conversasDaTrava: Record<string, unknown>[] = [],
-  /** Inscrições de follow-up do contato lidas pela trava (#6430). */
-  inscricoesDaTrava: Record<string, unknown>[] = [],
 ) {
   const banco = { updatedAt: CARREGADO, stageId: STAGE_A, ultimoPatch: null as Record<string, unknown> | null };
   vi.mocked(emitLeadActivity).mockImplementation(async () => {
@@ -134,42 +130,6 @@ function bancoFalso(
           return escrita;
         },
       };
-    }
-    if (tabela === "conversations" || tabela === "followup_enrollments") {
-      const linhas = tabela === "conversations" ? conversasDaTrava : inscricoesDaTrava;
-      const equacoes: Array<[string, unknown]> = [];
-      const listas: Array<[string, unknown[]]> = [];
-      const cadeia: {
-        select: (colunas?: string) => typeof cadeia;
-        eq: (coluna: string, valor: unknown) => typeof cadeia;
-        in: (coluna: string, valores: unknown[]) => typeof cadeia;
-        limit: (n: number) => typeof cadeia;
-        then: (
-          resolve: (v: { data: Record<string, unknown>[]; error: null }) => unknown,
-          reject?: (e: unknown) => unknown,
-        ) => PromiseLike<unknown>;
-      } = {
-        select: () => cadeia,
-        eq: (coluna, valor) => {
-          equacoes.push([coluna, valor]);
-          return cadeia;
-        },
-        in: (coluna, valores) => {
-          listas.push([coluna, valores]);
-          return cadeia;
-        },
-        limit: () => cadeia,
-        then: (resolve, reject) =>
-          Promise.resolve({
-            data: linhas.filter(
-              (linha) =>
-                equacoes.every(([c, v]) => linha[c] === v) &&
-                listas.every(([c, vs]) => vs.includes(linha[c])),
-            ),
-            error: null,
-          }).then(resolve, reject),
-      };
-      return cadeia;
     }
     throw new Error(`tabela inesperada: ${tabela}`);
   };
@@ -584,116 +544,6 @@ describe("POST /move — o financeiro do fecho (#3602, fatia 5)", () => {
       request({ stage_id: STAGE_B, position_in_stage: 1500, expected_updated_at: CARREGADO }),
       { params: Promise.resolve({ id: LEAD_ID }) },
     );
-
-    expect(response.status).toBe(200);
-    expect(falso.banco.stageId).toBe(STAGE_B);
-  });
-});
-
-// ─── TRAVA DO VENDEDOR NA RETOMADA (#6430, fatia 1) ──────────────────────────
-// A outra porta (envio) é provada em
-// `tests/unit/trava-do-vendedor-na-retomada.test.ts`.
-describe("POST /api/v1/leads/[id]/move — trava do vendedor enquanto a IA conduz (#6430)", () => {
-  const CONTACT_ID = "77777777-7777-4777-8777-777777777777";
-  const RETOMADA = { em: "2026-11-20T12:00:00.000Z", por: "automatica" };
-
-  function comoPapel(role: string) {
-    vi.mocked(requireRole).mockResolvedValue({
-      ok: true,
-      user: { id: USER_ID, idioma: "pt-BR" },
-      org: { orgId: ORG_ID, role },
-    } as never);
-  }
-
-  function arrastar(falso: ReturnType<typeof bancoFalso>) {
-    vi.mocked(createClient).mockResolvedValue(falso as never);
-    return import("./route").then(({ POST }) =>
-      POST(
-        request({ stage_id: STAGE_B, position_in_stage: 1500, expected_updated_at: CARREGADO }),
-        { params: Promise.resolve({ id: LEAD_ID }) },
-      ),
-    );
-  }
-
-  it("vendedor (agent) com conversa devolvida ao automático: 403 nomeado e card NÃO move", async () => {
-    comoPapel("agent");
-    const falso = bancoFalso(null, {}, "open", { contact_id: CONTACT_ID }, null, [
-      {
-        id: "conv-1",
-        organization_id: ORG_ID,
-        contact_id: CONTACT_ID,
-        status: "ai_handling",
-        metadata: { ia_retomada: RETOMADA },
-        last_handoff_at: null,
-        assignee_kind: "ai",
-        assigned_to_user_id: null,
-      },
-    ]);
-
-    const response = await arrastar(falso);
-
-    expect(response.status).toBe(403);
-    const corpo = (await response.json()) as { error?: { code?: string; message?: string } };
-    expect(corpo.error?.code).toBe("ia_conduzindo_conversa");
-    expect(corpo.error?.message).toMatch(/IA está conduzindo/);
-    expect(falso.banco.stageId).toBe(STAGE_A);
-    expect(falso.banco.ultimoPatch).toBeNull();
-  });
-
-  it("vendedor (agent) com inscrição de follow-up ativa: 403 nomeado e card NÃO move", async () => {
-    comoPapel("agent");
-    const falso = bancoFalso(null, {}, "open", { contact_id: CONTACT_ID }, null, [], [
-      { id: "enr-1", organization_id: ORG_ID, contact_id: CONTACT_ID, status: "active" },
-    ]);
-
-    const response = await arrastar(falso);
-
-    expect(response.status).toBe(403);
-    const corpo = (await response.json()) as { error?: { code?: string } };
-    expect(corpo.error?.code).toBe("ia_conduzindo_conversa");
-    expect(falso.banco.stageId).toBe(STAGE_A);
-    expect(falso.banco.ultimoPatch).toBeNull();
-  });
-
-  it.each(["manager", "admin"])("%s continua podendo assumir e mover o card na retomada", async (papel) => {
-    comoPapel(papel);
-    const falso = bancoFalso(null, {}, "open", { contact_id: CONTACT_ID }, null, [
-      {
-        id: "conv-1",
-        organization_id: ORG_ID,
-        contact_id: CONTACT_ID,
-        status: "ai_handling",
-        metadata: { ia_retomada: RETOMADA },
-        last_handoff_at: null,
-        assignee_kind: "ai",
-        assigned_to_user_id: null,
-      },
-    ]);
-
-    const response = await arrastar(falso);
-
-    expect(response.status).toBe(200);
-    expect(falso.banco.stageId).toBe(STAGE_B);
-  });
-
-  it("depois que a IA faz a passagem (cliente respondeu): o vendedor volta a mover o card", async () => {
-    comoPapel("agent");
-    const falso = bancoFalso(null, {}, "open", { contact_id: CONTACT_ID }, null, [
-      {
-        id: "conv-1",
-        organization_id: ORG_ID,
-        contact_id: CONTACT_ID,
-        status: "claimed",
-        metadata: { ia_retomada: RETOMADA },
-        last_handoff_at: "2026-11-20T12:05:00.000Z",
-        assignee_kind: "user",
-        assigned_to_user_id: USER_ID,
-      },
-    ], [
-      { id: "enr-1", organization_id: ORG_ID, contact_id: CONTACT_ID, status: "paused_handoff" },
-    ]);
-
-    const response = await arrastar(falso);
 
     expect(response.status).toBe(200);
     expect(falso.banco.stageId).toBe(STAGE_B);
