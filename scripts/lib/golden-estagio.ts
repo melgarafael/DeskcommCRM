@@ -376,8 +376,52 @@ const PARES = GOLDEN_DE_ESTAGIO.filter((c) => c.id.endsWith("a")).map((c) => c.i
 const FECHADOS: ReadonlySet<LeadStage> = new Set(["won", "lost"]);
 const posicao = (s: LeadStage) => LEAD_STAGES.indexOf(s);
 
-function resumoDoBraco(ms: readonly MedidaDeEstagio[]) {
-  const porId = new Map(ms.map((m) => [m.id, m]));
+/** Linhas pelo estágio esperado do golden, com falhas de medição fora da matriz. */
+function porEstagio(medidas: ReadonlyMap<string, MedidaDeEstagio>) {
+  return LEAD_STAGES.flatMap((esperado) => {
+    const casos = GOLDEN_DE_ESTAGIO.filter((caso) => caso.esperado === esperado);
+    if (casos.length === 0) return [];
+
+    const sugeridos: Partial<Record<LeadStage, number>> = {};
+    let sem_medida = 0;
+    for (const caso of casos) {
+      const sugerido = medidas.get(caso.id)?.estagio;
+      if (sugerido == null) {
+        sem_medida++;
+      } else {
+        sugeridos[sugerido] = (sugeridos[sugerido] ?? 0) + 1;
+      }
+    }
+
+    return [{ esperado, previstos: casos.length, sem_medida, sugeridos }];
+  });
+}
+
+/** Compara os modelos no mesmo caso. Dois totais iguais podem esconder erros em casos diferentes. */
+function compararPorCaso(
+  agente: ReadonlyMap<string, MedidaDeEstagio>,
+  economico: ReadonlyMap<string, MedidaDeEstagio>,
+) {
+  const comparacao = {
+    ambos_certos: [] as string[],
+    so_agente: [] as string[],
+    so_economico: [] as string[],
+    ambos_errados: [] as string[],
+    sem_comparacao: [] as string[],
+  };
+  for (const { id, esperado } of GOLDEN_DE_ESTAGIO) {
+    const dicaAgente = agente.get(id)?.estagio;
+    const dicaEconomica = economico.get(id)?.estagio;
+    if (dicaAgente == null || dicaEconomica == null) comparacao.sem_comparacao.push(id);
+    else if (dicaAgente === esperado && dicaEconomica === esperado) comparacao.ambos_certos.push(id);
+    else if (dicaAgente === esperado) comparacao.so_agente.push(id);
+    else if (dicaEconomica === esperado) comparacao.so_economico.push(id);
+    else comparacao.ambos_errados.push(id);
+  }
+  return comparacao;
+}
+
+function resumoDoBraco(ms: readonly MedidaDeEstagio[], porId: ReadonlyMap<string, MedidaDeEstagio>) {
   const medidas = ms.filter((m): m is MedidaDeEstagio & { estagio: LeadStage } => m.estagio !== null);
   const ids = (f: (m: MedidaDeEstagio & { estagio: LeadStage }) => boolean) => medidas.filter(f).map((m) => m.id);
   const certo = (id: string) => {
@@ -385,6 +429,7 @@ function resumoDoBraco(ms: readonly MedidaDeEstagio[]) {
     return m !== undefined && m.estagio === m.esperado;
   };
   return {
+    por_estagio: porEstagio(porId),
     acertos: ids((m) => m.estagio === m.esperado),
     /**
      * `won` ou `lost` onde o certo é outro: a dica que mais custa. `lost` vale a partir de
@@ -417,8 +462,10 @@ function resumoDoBraco(ms: readonly MedidaDeEstagio[]) {
  * reprovam: não são medição. Puro: o roteiro publica, o teste prende.
  */
 export function julgarEstagio(agente: readonly MedidaDeEstagio[], economico: readonly MedidaDeEstagio[]) {
-  const a = resumoDoBraco(agente);
-  const e = resumoDoBraco(economico);
+  const agentePorId = new Map(agente.map((m) => [m.id, m]));
+  const economicoPorId = new Map(economico.map((m) => [m.id, m]));
+  const a = resumoDoBraco(agente, agentePorId);
+  const e = resumoDoBraco(economico, economicoPorId);
   const aMais = (campo: "falso_fechamento" | "avanco_sem_evidencia", frase: string) =>
     e[campo].length > a[campo].length ? [`${frase} (${e[campo].length} contra ${a[campo].length}): ${e[campo].join(", ")}`] : [];
   const semMedicao = ([nome, r]: readonly [string, typeof a]) => [
@@ -437,5 +484,11 @@ export function julgarEstagio(agente: readonly MedidaDeEstagio[], economico: rea
       ? [`econômico só separou ${e.pares_separados.length} de ${PARES.length} pares`]
       : []),
   ];
-  return { passou: motivos.length === 0, motivos, agente: a, economico: e };
+  return {
+    passou: motivos.length === 0,
+    motivos,
+    agente: a,
+    economico: e,
+    comparacao_por_caso: compararPorCaso(agentePorId, economicoPorId),
+  };
 }

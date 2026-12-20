@@ -240,6 +240,46 @@ describe("controles da régua, do pedido ao veredito", () => {
     expect(julgarEstagio(tudo.slice(1), tudo).motivos).toEqual(["agente sem medida: E01a"]);
   });
 
+  it("separa os erros de won e lost de dois modelos com o mesmo total de acertos", async () => {
+    const v = await julgar(trocando({ E09a: "lost" }), trocando({ E09b: "won" }));
+    expect(v.agente.acertos).toHaveLength(19);
+    expect(v.economico.acertos).toHaveLength(19);
+    expect(v.comparacao_por_caso).toMatchObject({
+      so_agente: ["E09b"],
+      so_economico: ["E09a"],
+      ambos_errados: [],
+      sem_comparacao: [],
+    });
+    expect(v.comparacao_por_caso.ambos_certos).toHaveLength(18);
+    const saida = (braco: typeof v.agente, esperado: LeadStage) =>
+      braco.por_estagio.find((linha) => linha.esperado === esperado)?.sugeridos;
+    expect(saida(v.agente, "won")?.lost).toBe(1);
+    expect(saida(v.economico, "lost")?.won).toBe(1);
+    expect(saida(v.agente, "lost")?.won).toBeUndefined();
+    expect(saida(v.economico, "won")?.lost).toBeUndefined();
+  });
+
+  it("mostra chamadas ausentes ou inválidas fora da matriz e compara apenas casos medidos nos dois braços", async () => {
+    const [agente, economico] = await Promise.all([
+      medir(trocando({ E09b: "won" })),
+      medir((c) => {
+        if (c.id === "E01a") return "sem dica";
+        return c.id === "E09b" ? "won" : c.esperado;
+      }),
+    ]);
+    const v = julgarEstagio(agente, economico.filter((m) => m.id !== "E10b"));
+
+    expect(v.comparacao_por_caso.sem_comparacao).toEqual(["E01a", "E10b"]);
+    expect(v.comparacao_por_caso.ambos_errados).toEqual(["E09b"]);
+    expect(v.comparacao_por_caso.ambos_certos).toHaveLength(17);
+    expect(v.economico.por_estagio.map((linha) => linha.esperado)).not.toContain("new");
+    expect(v.economico.por_estagio.reduce((total, linha) => total + linha.sem_medida, 0)).toBe(2);
+    for (const { previstos, sem_medida, sugeridos } of v.economico.por_estagio) {
+      expect(Object.values(sugeridos).reduce((total, n) => total + n, sem_medida)).toBe(previstos);
+    }
+    expect(v.passou).toBe(false);
+  });
+
   it("usa o parser de produção: a palavra do modelo, com pontuação em volta, vira o estágio", async () => {
     const m = await medirEstagio(caso("E05b"), "duble", async () => "  Lost.\n");
     expect(m).toMatchObject({ estagio: "lost", falha: null });

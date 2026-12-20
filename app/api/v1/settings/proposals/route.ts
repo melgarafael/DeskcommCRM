@@ -50,7 +50,10 @@ export async function GET(req: NextRequest): Promise<Response> {
   const desligado = await seModuloDesligado(requestId, authz.organizationId);
   if (desligado) return desligado;
   const supabase = authz.supabase;
-  const { data } = await supabase.from("organizations").select("settings").eq("id", authz.organizationId).single();
+  const { data, error } = await supabase.from("organizations").select("settings").eq("id", authz.organizationId).single();
+  if (error || !data) {
+    return fail("internal_error", traduzir("Não consegui ler esta configuração agora.", authz.idioma ?? IDIOMA_PADRAO), 500, { requestId });
+  }
   const propostasGravadas = (data?.settings as Record<string, unknown> | null)?.proposals as Record<string, unknown> | null;
   // N2 — o default de `followup_dias` vale também para organização que gravou
   // o objeto ANTES do knob existir (o `??` abaixo só cobriria `proposals`
@@ -83,7 +86,8 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   // (issue #144, ver settings/routing/route.ts). O gate de papel acima
   // continua sendo a protecao real.
   const supabase = createAdminClient();
-  const { data: atual } = await supabase.from("organizations").select("settings").eq("id", authz.organizationId).single();
+  const { data: atual, error: readErr } = await supabase.from("organizations").select("settings").eq("id", authz.organizationId).single();
+  if (readErr || !atual) return fail("internal_error", t("Não consegui ler esta configuração agora."), 500, { requestId });
   const settingsAtual = (atual?.settings as Record<string, unknown> | null) ?? {};
   // N2 — merge raso sobre o `proposals` já gravado (não substituição cega):
   // a tela antiga manda só os 3 campos de sempre; sem isto, cada salvar dela

@@ -28,6 +28,10 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  lojaEmMaisDeUmaEmpresa,
+  recusarLojaEmMaisDeUmaEmpresa,
+} from "@/lib/nuvemshop/loja-em-varias-empresas";
 import { createLgpdRequest, findContactByExternalId } from "@/lib/lgpd/repository";
 import {
   abrirCicloLgpd,
@@ -118,6 +122,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     .eq("store_metadata->>store_id", storeId)
     .maybeSingle();
 
+  if (lojaEmMaisDeUmaEmpresa(lookupErr)) {
+    return recusarLojaEmMaisDeUmaEmpresa(
+      rawBody,
+      req.headers.get("x-linkedstore-hmac-sha256"),
+      storeId,
+      "customer/redact",
+    );
+  }
   if (lookupErr || !integration) {
     console.warn(`[lgpd-customer-redact] tenant not found for store_id=${storeId}`);
     // Intentional 404 — this is a LGPD endpoint; fail-open would be wrong.
