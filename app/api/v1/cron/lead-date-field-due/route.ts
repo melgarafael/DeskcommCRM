@@ -212,15 +212,27 @@ async function handle(req: NextRequest): Promise<Response> {
       // par (regra, negócio). Sem o valor na chave a trava era para sempre —
       // remarcou o casamento, a cobrança de 60 dias depois dele nunca saía.
       const jaEmitidos = new Set<string>();
+      const naoVerificados = new Set<string>();
       for (let i = 0; i < casam.length; i += TAMANHO_DO_LOTE) {
         const lote = casam.slice(i, i + TAMANHO_DO_LOTE).map((l) => l.id as string);
-        const { data: anteriores } = await admin
+        const { data: anteriores, error: erroHistorico } = await admin
           .from("event_log")
           .select("entity_id, payload")
           .eq("organization_id", org)
           .eq("event_type", GATILHO_DE_DATA_DO_FUNIL)
           .eq("payload->>rule_id", regra.id)
           .in("entity_id", lote);
+        if (erroHistorico) {
+          logger.error("[lead-date-field-due] failed to read reminder history", {
+            organization_id: org,
+            rule_id: regra.id,
+            error: erroHistorico.message,
+            requestId,
+          });
+          for (const id of lote) naoVerificados.add(id);
+          pular("consulta_falhou", lote.length);
+          continue;
+        }
         for (const anterior of anteriores ?? []) {
           const valor = (anterior.payload as { valor?: unknown } | null)?.valor;
           const leadId = anterior.entity_id as string;
@@ -236,7 +248,8 @@ async function handle(req: NextRequest): Promise<Response> {
         }
       }
 
-      const novos = casam
+      const verificados = casam.filter((lead) => !naoVerificados.has(lead.id as string));
+      const novos = verificados
         .filter(
           (lead) =>
             !jaEmitidos.has(
@@ -252,7 +265,7 @@ async function handle(req: NextRequest): Promise<Response> {
           id: lead.id as string,
           valor: (lead.custom_fields as CamposDoNegocio)?.[config.campo] ?? null,
         }));
-      if (novos.length < casam.length) pular("ja_emitido", casam.length - novos.length);
+      if (novos.length < verificados.length) pular("ja_emitido", verificados.length - novos.length);
 
       for (const candidato of novos) {
         const { error: erroEvento } = await admin.rpc("emit_event" as never, {

@@ -119,6 +119,7 @@ class MundoFalso {
   readonly consultas: Array<{ tabela: string; caminho: string; valor: unknown }> = [];
   readonly escritas: Array<{ tabela: string; acao: string; dados: Linha }> = [];
   private proximo = 0;
+  failNextHistory = false;
 
   constructor(readonly tabelas: Record<string, Linha[]>) {}
 
@@ -142,7 +143,9 @@ class MundoFalso {
   }
 }
 
-class ConsultaFalsa implements PromiseLike<{ data: Linha[] | null; error: null }> {
+type QueryResult = { data: Linha[] | null; error: { message: string } | null };
+
+class ConsultaFalsa implements PromiseLike<QueryResult> {
   private filtros: Array<(l: Linha) => boolean> = [];
   private teto: number | null = null;
   private acao: "select" | "insert" | "update" = "select";
@@ -219,12 +222,16 @@ class ConsultaFalsa implements PromiseLike<{ data: Linha[] | null; error: null }
   }
 
   then<TResult>(
-    onfulfilled?: ((v: { data: Linha[] | null; error: null }) => TResult | PromiseLike<TResult>) | null,
+    onfulfilled?: ((v: QueryResult) => TResult | PromiseLike<TResult>) | null,
   ): PromiseLike<TResult> {
     return this.executar().then(onfulfilled ?? ((v) => v as unknown as TResult));
   }
 
-  private async executar(): Promise<{ data: Linha[] | null; error: null }> {
+  private async executar(): Promise<QueryResult> {
+    if (this.tabela === "event_log" && this.mundo.failNextHistory) {
+      this.mundo.failNextHistory = false;
+      return { data: null, error: { message: "statement timeout" } };
+    }
     const linhas = this.mundo.linhas(this.tabela);
     if (this.acao === "insert") {
       const nova = { id: this.mundo.novoId(), ...this.dados };
@@ -386,6 +393,18 @@ describe("a varredura da data do funil", () => {
       "o evento não diz para qual regra ele vale: as regras irmãs do mesmo gatilho rodariam todas",
     ).toBe(REGRA_240);
     expect(emitido!.p_organization_id).toBe(ORG);
+  });
+
+  it("skips only the unverified batch when the deal history lookup fails", async () => {
+    mundo.linhas("crm_leads").push(
+      ...Array.from({ length: 100 }, (_, i) => leadDoFunil(`deal-${i}`, CASAMENTO)),
+    );
+    mundo.failNextHistory = true;
+
+    const { data } = await varrer();
+
+    expect(emitidosPeloCron(mundo).map((e) => e.p_entity_id)).toEqual(["deal-99"]);
+    expect(data.pulados).toEqual({ consulta_falhou: 100 });
   });
 
   it("⭐ quem já disparou esta regra não dispara de novo — e o vizinho que não disparou, dispara", async () => {
