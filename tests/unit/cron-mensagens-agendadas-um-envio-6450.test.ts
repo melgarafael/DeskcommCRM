@@ -43,9 +43,10 @@ import { criarDubleDoHandler, type LinhaDoDuble } from "@/tests/helpers/duble-do
  *
  * `queued` também é o estado de um processo que morreu entre o INSERT e o envio.
  * Com este contrato, a rodada seguinte deixa de reenviá-lo sozinha: a ocorrência
- * é fechada apontando para a linha existente, e o reenvio manual (`POST
- * /messages/{id}/retry`, que não usa este flag) continua disponível. É a troca
- * que a issue pede: melhor não sair do que sair duas vezes.
+ * é fechada apontando para a linha existente, e quem a recupera é o vigia do
+ * WAHA (`redriveQueued`); o reenvio manual não alcança mensagem de automação
+ * (lib/messaging/reenvio.ts:82). É a troca que a issue pede: melhor não sair do
+ * que sair duas vezes.
  */
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -511,10 +512,19 @@ describe("mensagens agendadas — um envio por agendamento mesmo com a trava ven
  * O flag que o envio agendado passa ao handler precisa existir e ser honrado:
  * sem ele, o replay de uma linha `queued` volta a chamar o provedor. Este caso
  * isola o handler do resto do caminho — é o contrato que os cenários acima
- * exercitam em conjunto.
+ * exercitam em conjunto. O controle sem o flag guarda o outro lado: o reenvio
+ * manual (`POST /messages/{id}/retry`) grava `queued` e chama o handler com o
+ * mesmo id, e depende de o replay MANDAR.
  */
 describe("sendMessageHandler — replay da mensagem agendada em `queued` (#6450)", () => {
-  it("com o envio agendado, o replay de uma linha `queued` devolve a linha sem chamar o provedor", async () => {
+  const ctxBase = {
+    organization_id: ORG,
+    actor: { type: "webhook_source", id: `scheduled:${AG}` },
+    requestId: `scheduled:${AG}`,
+    internalMessageId: "msg-agendada-queued",
+  } as HandlerCtx;
+
+  function reenviarLinhaQueued(ctx: HandlerCtx) {
     duble = criarDubleDoHandler({
       conversation: conversaDoHandler(),
       mensagensIniciais: [
@@ -534,22 +544,25 @@ describe("sendMessageHandler — replay da mensagem agendada em `queued` (#6450)
     });
     adminAtual = clienteComposto(duble);
     vi.mocked(createAdminClient).mockReturnValue(adminAtual as never);
+    return sendMessageHandler(adminAtual as unknown as Parameters<typeof sendMessageHandler>[0], ctx, {
+      conversation_id: CONV,
+      type: "text",
+      body: "Mensagem agendada",
+    });
+  }
 
-    const ctxBase = {
-      organization_id: ORG,
-      actor: { type: "webhook_source", id: `scheduled:${AG}` },
-      requestId: `scheduled:${AG}`,
-      internalMessageId: "msg-agendada-queued",
-    } as HandlerCtx;
-    const ctxAgendado = { ...ctxBase, envioAgendadoIdempotente: true } as HandlerCtx;
-
-    const mensagem = await sendMessageHandler(
-      adminAtual as unknown as Parameters<typeof sendMessageHandler>[0],
-      ctxAgendado,
-      { conversation_id: CONV, type: "text", body: "Mensagem agendada" },
-    );
+  it("com o envio agendado, o replay de uma linha `queued` devolve a linha sem chamar o provedor", async () => {
+    const mensagem = await reenviarLinhaQueued({ ...ctxBase, envioAgendadoIdempotente: true } as HandlerCtx);
 
     expect(mensagem).toMatchObject({ id: "msg-agendada-queued", status: "queued" });
     expect(banco.estado.chamadasAoProvedor).toBe(0);
+  });
+
+  it("sem o flag, o replay da mesma linha `queued` chama o provedor uma vez (controle do reenvio manual)", async () => {
+    const mensagem = await reenviarLinhaQueued(ctxBase);
+
+    expect(banco.estado.chamadasAoProvedor).toBe(1);
+    expect(mensagem).toMatchObject({ id: "msg-agendada-queued" });
+    expect(mensagem.status).not.toBe("queued");
   });
 });
