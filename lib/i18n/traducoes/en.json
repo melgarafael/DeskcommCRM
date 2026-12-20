@@ -16183,5 +16183,6 @@
   "você ainda não tem nenhum funil montado": "you don't have any pipeline set up yet",
   "Ainda não dá para dizer se algo está travando: {motivos}. Volte aqui depois que seu agente tiver atendido.": "It is not yet possible to say whether something is stuck: {motivos}. Come back after your agent has handled some conversations.",
   "Nada travando neste período: {partes}.": "Nothing stuck in this period: {partes}.",
-  "Uma ressalva: {motivos} — sobre isso não dá para dizer nem que está bem nem que está mal.": "One caveat: {motivos} — about that, it is not possible to say whether it is good or bad."
+  "Uma ressalva: {motivos} — sobre isso não dá para dizer nem que está bem nem que está mal.": "One caveat: {motivos} — about that, it is not possible to say whether it is good or bad.",
+  "Estas etiquetas não existem na organização:": "These labels do not exist in the organization:"
 }

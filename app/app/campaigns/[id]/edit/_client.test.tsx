@@ -105,11 +105,22 @@ vi.mock("@/hooks/campanhas/useDestinoDaCampanha", () => ({
 
 const vocabulario = vi.hoisted(() => ({
   data: ["vip", "cliente ouro", "são paulo"] as string[],
+  // Só a busca completa (`?busca=`) enxerga esta: a leitura sem busca corta em 200.
+  completa: ["antiga"] as string[],
   isError: false,
 }));
 
 vi.mock("@/hooks/contacts/useContactTagVocabulary", () => ({
-  useContactTagVocabulary: (_orgId: string | null, _busca?: string) => vocabulario,
+  useContactTagVocabulary: (_orgId: string | null, busca = "") => {
+    const procurada = busca.trim().toLowerCase();
+    if (procurada === "") return { data: vocabulario.data, isError: false };
+    return {
+      data: [...vocabulario.data, ...vocabulario.completa].filter((tag) =>
+        tag.toLowerCase().includes(procurada),
+      ),
+      isError: false,
+    };
+  },
 }));
 
 function informarEtiqueta(rotulo: string, valor: string) {
@@ -457,5 +468,20 @@ describe("edição do público por etiquetas: seletor de chips (#6404)", () => {
       com_alguma_tag: ["vip"],
       sem_tags: ["cliente novo"],
     });
+  });
+
+  it("nome que não existe aparece no aviso e etiqueta fora das 200 não", async () => {
+    estado.campanha = { ...CAMPANHA_EMAIL, audience_filter: { limite: 100 } };
+    await abrir();
+
+    // "antiga" só a busca completa (`?busca=`) devolve; a lista sem busca não a tem.
+    informarEtiqueta("Com alguma destas etiquetas", "antiga");
+    expect(screen.getByRole("button", { name: "Remover etiqueta antiga" })).toBeInTheDocument();
+    expect(screen.queryByTestId("aviso-etiquetas-desconhecidas")).toBeNull();
+
+    informarEtiqueta("Com alguma destas etiquetas", "fantasma");
+    const aviso = await screen.findByTestId("aviso-etiquetas-desconhecidas");
+    expect(aviso).toHaveTextContent("Estas etiquetas não existem na organização:");
+    expect(aviso).toHaveTextContent("fantasma");
   });
 });

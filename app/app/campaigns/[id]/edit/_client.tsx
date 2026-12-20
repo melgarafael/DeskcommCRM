@@ -40,6 +40,7 @@ import { SeletorDeVariavel } from "@/components/variaveis/SeletorDeVariavel";
 import { temAlgumCriterio, type FiltroDeAudiencia } from "@/lib/campanhas/audiencia";
 
 import { ConteudoDoEmail } from "../../_components/ConteudoDoEmail";
+import { AvisoDeEtiquetasDesconhecidas } from "../../_components/AvisoDeEtiquetasDesconhecidas";
 import { EtiquetasDoPublico, acrescentarPendente } from "../../_components/EtiquetasDoPublico";
 import {
   ModeloDaCampanha,
@@ -444,6 +445,12 @@ export function EditarCampanha({ id }: { id: string }) {
             />
           </div>
         </div>
+        <AvisoDeEtiquetasDesconhecidas
+          comAlgumaTag={comAlgumaTag}
+          semTags={semTags}
+          comAlgumaTagPendente={pendenteComAlgumaTag}
+          semTagsPendente={pendenteSemTags}
+        />
         <div className="flex flex-wrap items-center gap-3">
           <Button
             type="button"
