@@ -31,6 +31,7 @@ const orgAtiva = vi.hoisted(() => ({
 }));
 
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useActiveOrg: () => orgAtiva.atual,
   useAuth: () => ({ activeOrg: null }),
 }));

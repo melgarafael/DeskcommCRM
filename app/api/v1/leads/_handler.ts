@@ -57,6 +57,7 @@ import { ORIGEM_DA_PLANILHA } from "@/lib/leads/planilha";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
+import { faturacaoDoNegocioLigada } from "@/lib/faturacao-do-negocio/modulo";
 import {
   mencionaFaturacao,
   validarFaturacaoDoNegocio,
@@ -914,6 +915,15 @@ export async function createLeadHandler(
   // país só acontece quando o corpo menciona faturação — o caminho comum não
   // paga uma consulta a mais. Recusa com 422 e a frase do país.
   if (mencionaFaturacao(input)) {
+    if (!(await faturacaoDoNegocioLigada())) {
+      throw new ApiError(
+        422,
+        "module_disabled",
+        undefined,
+        ctx.requestId,
+        traduzir("O módulo de faturamento do negócio está desligado.", ctx.idioma ?? "pt-BR"),
+      );
+    }
     const perfil = await perfilDaOrganizacao(supabase, ctx.organization_id);
     const recusa = validarFaturacaoDoNegocio(perfil, input as FaturacaoDoNegocio);
     if (recusa) {
@@ -1263,6 +1273,15 @@ export async function updateLeadHandler(
   // nunca do corpo. O `existing` veio de `select("*")`, então as colunas novas
   // estão lá.
   if (mencionaFaturacao(input)) {
+    if (!(await faturacaoDoNegocioLigada())) {
+      throw new ApiError(
+        422,
+        "module_disabled",
+        undefined,
+        ctx.requestId,
+        traduzir("O módulo de faturamento do negócio está desligado.", ctx.idioma ?? "pt-BR"),
+      );
+    }
     const perfil = await perfilDaOrganizacao(supabase, ctx.organization_id);
     const atual = existing as FaturacaoDoNegocio;
     const recusa = validarFaturacaoDoNegocio(perfil, {

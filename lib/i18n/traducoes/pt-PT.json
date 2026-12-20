@@ -525,5 +525,16 @@
   "A atualização do sistema está em andamento, com previsão de 15 a 30 minutos para retorno.": "A atualização do sistema está em curso, com previsão de 15 a 30 minutos para retorno.",
   "Você não tem permissão para agendar a atualização.": "Não tem permissão para agendar a atualização.",
   "Você não tem permissão para cancelar o agendamento da atualização.": "Não tem permissão para cancelar o agendamento da atualização.",
-  "Ela não começa mais sozinha: escolha um novo horário ou cancele o agendamento.": "Já não começa sozinha: escolha um novo horário ou cancele o agendamento."
+  "Ela não começa mais sozinha: escolha um novo horário ou cancele o agendamento.": "Já não começa sozinha: escolha um novo horário ou cancele o agendamento.",
+  "Razão social": "Firma",
+  "Endereço fiscal": "Morada fiscal",
+  "Endereço de cobrança igual ao de entrega": "Morada de faturação igual à de entrega",
+  "Razão social da empresa": "Firma da empresa",
+  "Endereço fiscal da empresa": "Morada fiscal da empresa",
+  "CNPJ": "NIF/NIPC",
+  "NIPC": "NIF/NIPC",
+  "Informe o CNPJ da empresa para faturar à empresa.": "Informe o NIF/NIPC da empresa para faturar à empresa.",
+  "CNPJ inválido": "NIF/NIPC inválido",
+  "Informe o NIPC da empresa para faturar à empresa.": "Informe o NIF/NIPC da empresa para faturar à empresa.",
+  "NIPC inválido": "NIF/NIPC inválido"
 }

@@ -32,6 +32,7 @@ import {
   validarFaturacaoDoNegocio,
 } from "@/lib/leads/faturacao";
 import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
+import { traduzir } from "@/lib/i18n/dicionario";
 
 type Linha = Record<string, unknown>;
 
@@ -66,6 +67,7 @@ function reiniciaBanco() {
     { user_id: ATENDENTE_PT, organization_id: ORG_PT, role: "agent", revoked_at: null },
     { user_id: ATENDENTE_BR, organization_id: ORG_BR, role: "agent", revoked_at: null },
   ];
+  tabelas.platform_config = [{ chave: "MODULO_FATURACAO_DO_NEGOCIO", valor: "ligado" }];
   tabelas.crm_leads = [
     {
       id: LEAD_PT,
@@ -128,7 +130,12 @@ function consulta(tabela: string) {
       return { data: alvo, error: null };
     }
     // `.in(ids)` (lista) é usado por algumas leituras: o primeiro filtro pode ser uma lista.
-    return { data: linhas()[0] ?? null, error: null };
+    // `modulosLigados` lê `platform_config`/`modulos_instalados` esperando um ARRAY.
+    const data =
+      tabela === "platform_config" || tabela === "modulos_instalados"
+        ? linhas()
+        : (linhas()[0] ?? null);
+    return { data, error: null };
   };
   const q: Record<string, unknown> = {
     select: () => q,
@@ -147,6 +154,8 @@ function consulta(tabela: string) {
     update: (valores: Linha) => ((escrita = { tipo: "update", valores }), q),
     maybeSingle: resolve,
     single: resolve,
+    then: (onFulfilled: (v: unknown) => unknown, onRejected?: (e: unknown) => unknown) =>
+      resolve().then(onFulfilled, onRejected),
   };
   return q;
 }
@@ -275,11 +284,11 @@ describe("schema do negócio — o recorte de faturação", () => {
 });
 
 describe("rótulo e régua do documento pelo perfil do país", () => {
-  it("PT: rótulo «NIF/NIPC» (nunca CNPJ)", () => {
-    expect(rotuloDoNumeroFiscal(perfilDoPais("PT"))).toBe("NIF/NIPC");
+  it("PT: o rótulo é o do perfil do país (NIPC), nunca um vocabulário fixo", () => {
+    expect(rotuloDoNumeroFiscal(perfilDoPais("PT"))).toBe("NIPC");
   });
 
-  it("BR: mantém o vocabulário de hoje", () => {
+  it("BR: o rótulo é o do perfil do país (CNPJ)", () => {
     expect(rotuloDoNumeroFiscal(perfilDoPais("BR"))).toBe("CNPJ");
   });
 
@@ -288,7 +297,17 @@ describe("rótulo e régua do documento pelo perfil do país", () => {
     expect(validarFaturacaoDoNegocio(perfil, faturamentoValido)).toBeNull();
     expect(
       validarFaturacaoDoNegocio(perfil, { ...faturamentoValido, billing_tax_id: NIF_INVALIDO }),
-    ).toEqual({ campo: "billing_tax_id", mensagem: "NIF/NIPC inválido" });
+    ).toEqual({ campo: "billing_tax_id", mensagem: "NIPC inválido" });
+  });
+
+  it("BR: a recusa do número usa o rótulo do perfil (CNPJ), não NIF/NIPC", () => {
+    const perfil = perfilDoPais("BR");
+    expect(
+      validarFaturacaoDoNegocio(perfil, { ...faturamentoValido, billing_tax_id: "" }),
+    ).toEqual({
+      campo: "billing_tax_id",
+      mensagem: "Informe o CNPJ da empresa para faturar à empresa.",
+    });
   });
 
   it("BR: o mesmo NIF inválido em PT passa — o comportamento de hoje não muda", () => {
@@ -301,23 +320,23 @@ describe("rótulo e régua do documento pelo perfil do país", () => {
     ).toBeNull();
   });
 
-  it("empresa exige firma e NIF/NIPC; morada fiscal só quando difere da entrega", () => {
+  it("empresa exige razão social e número fiscal; endereço fiscal só quando difere da entrega", () => {
     const perfil = perfilDoPais("PT");
     expect(
       validarFaturacaoDoNegocio(perfil, { ...faturamentoValido, billing_company_name: "  " }),
     ).toEqual({
       campo: "billing_company_name",
-      mensagem: "Informe a firma da empresa para faturar à empresa.",
+      mensagem: "Informe a razão social da empresa para faturar à empresa.",
     });
     expect(
       validarFaturacaoDoNegocio(perfil, { ...faturamentoValido, billing_tax_id: "" }),
     ).toEqual({
       campo: "billing_tax_id",
-      mensagem: "Informe o NIF/NIPC da empresa para faturar à empresa.",
+      mensagem: "Informe o NIPC da empresa para faturar à empresa.",
     });
     expect(
       validarFaturacaoDoNegocio(perfil, { ...faturamentoValido, billing_address: null }),
-    ).toEqual({ campo: "billing_address", mensagem: "Informe a morada fiscal da empresa." });
+    ).toEqual({ campo: "billing_address", mensagem: "Informe o endereço fiscal da empresa." });
     expect(
       validarFaturacaoDoNegocio(perfil, {
         ...faturamentoValido,
@@ -341,7 +360,7 @@ describe("handler — empresa em Portugal (país PT)", () => {
     ).rejects.toMatchObject({
       status: 422,
       code: "validation_failed",
-      message: "NIF/NIPC inválido",
+      message: "NIPC inválido",
     });
     expect(escritasDeLeads()).toHaveLength(0);
   });
@@ -375,7 +394,7 @@ describe("handler — empresa em Portugal (país PT)", () => {
     ).rejects.toMatchObject({
       status: 422,
       code: "validation_failed",
-      message: "NIF/NIPC inválido",
+      message: "NIPC inválido",
     });
     expect(escritasDeLeads()).toHaveLength(0);
   });
@@ -421,7 +440,7 @@ describe("handler — empresa em Portugal (país PT)", () => {
     ).rejects.toMatchObject({
       status: 422,
       code: "validation_failed",
-      message: "Informe a morada fiscal da empresa.",
+      message: "Informe o endereço fiscal da empresa.",
     });
     expect(escritasDeLeads()).toHaveLength(0);
   });
@@ -441,5 +460,52 @@ describe("handler — empresa no Brasil (país BR): o comportamento de hoje", ()
     ).resolves.toBeTruthy();
     const lido = await getLeadHandler(banco as never, ctxBr, LEAD_BR);
     expect(lido).toMatchObject(payload);
+  });
+});
+
+describe("portão do módulo faturacao_do_negocio na API (desligado, o padrão da instalação)", () => {
+  it("com o módulo desligado, corpo com billing_* é recusado sem gravar no POST e no PATCH", async () => {
+    tabelas.platform_config = [];
+
+    await expect(
+      createLeadHandler(banco as never, ctxPt, novoPt(faturamentoValido)),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: "module_disabled",
+      message: "O módulo de faturamento do negócio está desligado.",
+    });
+    expect(escritasDeLeads()).toHaveLength(0);
+
+    await expect(
+      updateLeadHandler(banco as never, ctxPt, LEAD_PT, { billing_to: "company" } as never),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: "module_disabled",
+      message: "O módulo de faturamento do negócio está desligado.",
+    });
+    expect(escritasDeLeads()).toHaveLength(0);
+  });
+
+  it("controle: sem billing_*, o PATCH comum passa com o módulo desligado", async () => {
+    tabelas.platform_config = [];
+    await expect(
+      updateLeadHandler(banco as never, ctxPt, LEAD_PT, { title: "Só o título" } as never),
+    ).resolves.toBeTruthy();
+  });
+});
+
+describe("vocabulário da faturação: chaves pt-BR, formas de Portugal no catálogo pt-PT", () => {
+  it("o pt-BR mostra a própria chave e o pt-PT traz as formas de Portugal", () => {
+    expect(traduzir("Razão social", "pt-BR")).toBe("Razão social");
+    expect(traduzir("Endereço fiscal", "pt-BR")).toBe("Endereço fiscal");
+    expect(traduzir("Endereço de cobrança igual ao de entrega", "pt-BR")).toBe(
+      "Endereço de cobrança igual ao de entrega",
+    );
+    expect(traduzir("Razão social", "pt-PT")).toBe("Firma");
+    expect(traduzir("Endereço fiscal", "pt-PT")).toBe("Morada fiscal");
+    expect(traduzir("Endereço de cobrança igual ao de entrega", "pt-PT")).toBe(
+      "Morada de faturação igual à de entrega",
+    );
+    expect(traduzir("CNPJ", "pt-PT")).toBe("NIF/NIPC");
   });
 });

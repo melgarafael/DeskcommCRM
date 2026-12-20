@@ -41,6 +41,7 @@ const cenario = vi.hoisted(() => ({
 
 vi.mock("@/components/inbox/TarefasDaDemanda", () => ({ TarefasDaDemanda: () => null }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useAuth: () => ({
     user: { id: "u-eu", role: cenario.papel, support: cenario.suporte, is_platform_admin: false },
     activeOrg: { orgId: ORG, name: "Org", role: cenario.papel },

@@ -18,12 +18,12 @@ interface Props {
 
 /**
  * A FATURAÇÃO DO NEGÓCIO (issue #6420, fatia 1) — a escolha «Faturar a: o
- * próprio contato ou uma empresa» e, quando é empresa, firma, NIF/NIPC e a
- * morada fiscal separada da de entrega.
+ * próprio contato ou uma empresa» e, quando é empresa, razão social, número
+ * fiscal e o endereço fiscal separado do de entrega.
  *
  * O rótulo do documento sai do PERFIL DO PAÍS da organização (o mesmo
- * `perfilDoPais` do contato): em Portugal é «NIF/NIPC», nunca «CNPJ»; no Brasil
- * segue o vocabulário de sempre. A validação de verdade é no servidor
+ * `perfilDoPais` do contato): no Brasil é «CNPJ», em Portugal «NIPC», e o
+ * catálogo pt-PT pode dizer «NIF/NIPC». A validação de verdade é no servidor
  * (`lib/leads/faturacao.ts`), que é quem conhece a organização — aqui a tela
  * só não mente sobre o que se pede.
  *
@@ -35,7 +35,7 @@ export function CamposDeFaturacao({ valores, onChange }: Props) {
   const t = useT();
   const org = useActiveOrg();
   const perfil = perfilDoPais(org?.country);
-  const rotuloDoNumero = rotuloDoNumeroFiscal(perfil);
+  const rotuloDoNumero = t(rotuloDoNumeroFiscal(perfil));
   const faturaEmpresa = valores.billing_to === "company";
   const atualiza = (parcial: Partial<ValoresDeFaturacaoNoFormulario>) =>
     onChange({ ...valores, ...parcial });
@@ -69,7 +69,7 @@ export function CamposDeFaturacao({ valores, onChange }: Props) {
       {faturaEmpresa && (
         <div className="space-y-3" data-testid="campos-de-faturacao-da-empresa">
           <div className="space-y-2">
-            <Label htmlFor="billing_company_name">{t("Firma")}</Label>
+            <Label htmlFor="billing_company_name">{t("Razão social")}</Label>
             <Input
               id="billing_company_name"
               value={valores.billing_company_name}
@@ -93,11 +93,11 @@ export function CamposDeFaturacao({ valores, onChange }: Props) {
                 atualiza({ billing_address_same_as_delivery: e.target.checked })
               }
             />
-            <span>{t("Morada de faturação igual à de entrega")}</span>
+            <span>{t("Endereço de cobrança igual ao de entrega")}</span>
           </label>
           {!valores.billing_address_same_as_delivery && (
             <div className="space-y-2">
-              <Label htmlFor="billing_address">{t("Morada fiscal")}</Label>
+              <Label htmlFor="billing_address">{t("Endereço fiscal")}</Label>
               <Textarea
                 id="billing_address"
                 rows={2}

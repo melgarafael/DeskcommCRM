@@ -116,10 +116,10 @@ export const CAMPOS_ALTERAVEIS_DO_NEGOCIO: Record<
   // A faturação do negócio (#6420, fatia 1): os nomes que o `lead.updated`
   // carrega em `fields` quando a edição mexe nela.
   billing_to: "Faturar a",
-  billing_company_name: "Firma da empresa",
-  billing_tax_id: "NIF/NIPC da empresa",
-  billing_address: "Morada fiscal da empresa",
-  billing_address_same_as_delivery: "Morada de faturação igual à de entrega",
+  billing_company_name: "Razão social da empresa",
+  billing_tax_id: "Número fiscal da empresa",
+  billing_address: "Endereço fiscal da empresa",
+  billing_address_same_as_delivery: "Endereço de cobrança igual ao de entrega",
 };
 
 function ehCampoAlteravelDoNegocio(nome: string): boolean {

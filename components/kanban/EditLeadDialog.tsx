@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
-import { useActiveOrg } from "@/hooks/auth/AuthProvider";
+import { useActiveOrg, useModulosLigados } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import {
   Dialog,
@@ -27,6 +27,7 @@ import { useContactList } from "@/hooks/contacts/useContactList";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { lerRecorrenciaDoFormulario } from "@/lib/leads/valor-recorrente";
 import {
+  MODULO_FATURACAO_DO_NEGOCIO,
   faturacaoParaOFormulario,
   faturacaoParaOPatch,
 } from "@/lib/leads/faturacao";
@@ -70,6 +71,9 @@ function mesesComoTexto(meses: number | null | undefined): string {
 export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) {
   const t = useT();
   const org = useActiveOrg();
+  // O portão da instalação (#6420, fatia 1): sem o módulo ligado, a seção de
+  // faturação não existe na tela — e a API também recusa os campos.
+  const faturacaoLigada = useModulosLigados().includes(MODULO_FATURACAO_DO_NEGOCIO);
   // A moeda do negócio JÁ GRAVADO vence: trocar a moeda da empresa não
   // reescreve o que nasceu antes, e o cartão e o dossiê mostram a persistida.
   const moedaDoValor = lead.currency ?? org?.currency ?? MOEDA_PADRAO;
@@ -320,7 +324,7 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
             </div>
           </div>
 
-          <CamposDeFaturacao valores={faturacao} onChange={setFaturacao} />
+          {faturacaoLigada && <CamposDeFaturacao valores={faturacao} onChange={setFaturacao} />}
 
           <div className="space-y-2">
             {/* A etiqueta do NEGÓCIO (#2979): o MESMO editor do Inbox, gravando
