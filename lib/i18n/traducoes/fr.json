@@ -17871,7 +17871,7 @@
   "Não foi possível encerrar o acompanhamento. Tente novamente.": "Impossible de terminer l'accompagnement. Réessayez.",
   "Não foi possível importar as etiquetas agora.": "Impossible d'importer les étiquettes pour le moment.",
   "Saia do acompanhamento para trocar de organização": "Quittez l'accompagnement pour changer d'organisation",
-  "Escolher a etapa de cada passo": "Choisir l'étape de chaque pas",
+  "Escolher a etapa de cada passo": "Choisir l'étape de chaque étape du service",
   "Abrir a base de conhecimento": "Ouvrir la base de connaissances",
   "Conferir a conexão de IA": "Vérifier la connexion IA",
   "{nomes} é exceção: ele só pode apontar para a etapa de fechamento ou de perda do funil. Se o seu funil não tem essas etapas, isso é com quem instalou o sistema.": "{nomes} est une exception : il ne peut pointer que vers l'étape de clôture ou de perte du pipeline. Si votre pipeline n'a pas ces étapes, cela regarde la personne qui a installé le système.",
