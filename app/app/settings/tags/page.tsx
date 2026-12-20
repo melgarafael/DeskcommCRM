@@ -41,6 +41,7 @@ import { tagDeContatoNovoDaOrg, tagsDaEquipeDaOrg, tagsInternasDaOrg } from "@/l
 import type { LinhaDeVocabulario } from "@/lib/schemas/tags";
 import { createClient } from "@/lib/supabase/server";
 
+import { NovaTag } from "./_nova-tag";
 import { PainelDeTags } from "./_painel";
 import { TagDeContatoNovoForm } from "./_tag-de-contato-novo-form";
 import { TagsInternasForm } from "./_tags-internas-form";
@@ -151,6 +152,12 @@ export default async function TagsPage({
           )}
         </p>
       </CabecalhoDaSubTela>
+
+      {/* #5012 (T1): criar a etiqueta com nome e cor antes do primeiro uso. Fica
+          FORA do bloco da lista: funciona também com o vocabulário vazio ou com
+          a leitura falhando — a escrita tem portão próprio na rota. A lista
+          única de sugestões vem do vocabulário que a tela já leu. */}
+      <NovaTag idioma={idioma} sugestoes={linhas.map((linha) => linha.tag)} />
 
       <form method="get" className="flex max-w-xl items-center gap-2">
         <Input
