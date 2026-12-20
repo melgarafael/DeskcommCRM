@@ -633,6 +633,8 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
   }
 
   lte(coluna: string, valor: unknown): this { this.filtros.push(["<=", coluna, valor]); return this; }
+  /** `.neq()` na ESCRITA — o claim do export worker (`status <> completed/refused`, #6680). */
+  neq(coluna: string, valor: unknown): this { this.filtros.push(["<>", coluna, valor]); return this; }
   or(expressao: string): this { this.ous.push(ouTemporal(expressao)); return this; }
   /** `.in(coluna, lista)` na ESCRITA — a guarda de estado da rota do art. 12.º (só pedido aberto). */
   in(coluna: string, valores: unknown): this {
