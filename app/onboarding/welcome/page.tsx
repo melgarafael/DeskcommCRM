@@ -24,8 +24,8 @@ export default async function WelcomePage() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <h2 className="text-2xl font-semibold tracking-tight">
+      <header className="space-y-1">
+        <h2 className="text-2xl font-bold tracking-tight">
           {traduzir("Boas-vindas ao", idioma)} {marca.nome}
         </h2>
         <p className="text-sm text-muted-foreground">

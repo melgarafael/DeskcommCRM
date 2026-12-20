@@ -54,7 +54,7 @@ export interface HorarioPublicado {
  * lista vazia, e responder "nenhum horário disponível" para quem nunca
  * configurou nada é verdadeiro e inútil.
  */
-export type MotivoDaGradeTravada = "sem-jornada" | "erro" | "sem-vaga";
+export type MotivoDaGradeTravada = "agenda-externa" | "sem-jornada" | "erro" | "sem-vaga";
 
 /**
  * O minuto do dia (desde a meia-noite) que um horário publicado ocupa.

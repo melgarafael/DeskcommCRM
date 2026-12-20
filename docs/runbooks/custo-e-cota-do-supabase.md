@@ -345,8 +345,11 @@ mesmo cron e com o piso também dentro do banco:
 
 O traço do turno tem um [leitor técnico pela API](../specs/leitor-tecnico-do-traco-do-turno.md), restrito a gerentes da organização. Ele explicita o limite consultável e projeta recibos sem mensagens livres de erro. É uma entrega parcial: a tela permanece na issue #3201; uma lista vazia não prova que houve expurgo.
 
-`event_log` não tem poda, de propósito: é o livro-razão que impede os gatilhos
-de tempo de reenviarem WhatsApp.
+`event_log` não tem poda de LINHA, de propósito: é o livro-razão que impede os
+gatilhos de tempo de reenviarem WhatsApp. O conteúdo do evento já processado,
+sim: aos 14 dias, sem variável de ambiente, as chaves de conteúdo saem do
+`payload` e ficam as que os gatilhos conferem. Para ver a lista em vigor:
+`grep -n 'v_chaves text' supabase/baseline.sql | tail -1`.
 
 O piso do audit não é sugestão de estilo: ele mora **dentro** de
 `fn_expurgar_auditoria_vencida`, então nem quem tem a chave de serviço apaga

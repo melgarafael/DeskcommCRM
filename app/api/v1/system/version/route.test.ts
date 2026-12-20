@@ -33,6 +33,15 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
+// A leitura do agendamento é controlada por caso; `agendamentoDaTela` (o recorte que a
+// tela recebe) roda de verdade.
+const agendamento = vi.hoisted(() => ({
+  ler: vi.fn(async (): Promise<unknown> => null),
+}));
+vi.mock("@/lib/system/agendamento", async (original) => ({
+  ...(await original<typeof import("@/lib/system/agendamento")>()),
+  lerAgendamentoAtivo: agendamento.ler,
+}));
 const resend = vi.hoisted(() => ({ configurada: false }));
 vi.mock("@/lib/email/resend", async (original) => ({
   ...(await original<Record<string, unknown>>()),
@@ -1312,5 +1321,76 @@ describe("#4955 — release publicada que ainda não pode ser oferecida", () => 
     expect(data.official_latest_version).toBe("");
     expect(data.pending_release_version).toBeNull();
     expect(data.update_available).toBe(false);
+  });
+});
+
+describe("GET /api/v1/system/version — o agendamento (`schedule`)", () => {
+  async function estado(usuario: typeof OWNER = OWNER) {
+    vi.mocked(loadAuthUser).mockResolvedValue(usuario as never);
+    const { GET } = await import("./route");
+    return (await (await GET(get())).json()).data;
+  }
+  const retrato = (parcial: Record<string, unknown> = {}) => ({
+    agendamento: {
+      id: "ag-1",
+      status: "scheduled",
+      scheduled_at: new Date(Date.now() + 3 * 3_600_000).toISOString(),
+      created_at: new Date().toISOString(),
+      to_version: "1.1.0",
+      deferred_reason: null,
+      run_id: null,
+      ...parcial,
+    },
+    run: null,
+  });
+
+  it("sem agendamento: `schedule` é null", async () => {
+    expect((await estado()).schedule).toBeNull();
+  });
+
+  it("o admin recebe o agendamento com versão travada, motivo do adiamento e os dois sinais", async () => {
+    agendamento.ler.mockResolvedValueOnce(retrato({ deferred_reason: "extension_preparing" }));
+    versionRow.latest_version = "1.2.0";
+    const { schedule } = await estado();
+    expect(schedule).toMatchObject({
+      id: "ag-1",
+      to_version: "1.1.0",
+      status: "scheduled",
+      deferred_reason: "extension_preparing",
+      overdue: false,
+      newer_version_available: true,
+    });
+    expect(Object.keys(schedule).sort()).toEqual([
+      "deferred_reason",
+      "id",
+      "newer_version_available",
+      "overdue",
+      "scheduled_at",
+      "status",
+      "to_version",
+    ]);
+  });
+
+  it("agendamento vencido além da tolerância sem despacho vem como `overdue`", async () => {
+    agendamento.ler.mockResolvedValueOnce(
+      retrato({ scheduled_at: new Date(Date.now() - 45 * 60_000).toISOString() }),
+    );
+    expect((await estado()).schedule.overdue).toBe(true);
+  });
+
+  it("quem não é admin NÃO recebe `schedule` (nem a leitura é feita)", async () => {
+    const data = await estado(MEMBRO as never);
+    expect(data).not.toHaveProperty("schedule");
+    expect(agendamento.ler).not.toHaveBeenCalled();
+  });
+
+  it("falha ao ler o agendamento não derruba a tela da atualização: `schedule` null", async () => {
+    agendamento.ler.mockRejectedValueOnce(
+      new Error('relation "system_update_schedules" does not exist'),
+    );
+    const data = await estado();
+    expect(data.schedule).toBeNull();
+    expect(data.is_owner).toBe(true);
+    expect(data.latest_version).toBe("1.1.0");
   });
 });

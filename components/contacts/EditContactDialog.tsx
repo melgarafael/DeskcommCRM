@@ -440,6 +440,7 @@ export function EditContactDialog({
             valores={endereco}
             onCampo={(campo, valor) => form.setValue(campo, valor, { shouldDirty: true })}
             consultarCep={perfil.codigo === PAIS_PADRAO}
+            perfil={perfil}
             disabled={update.isPending}
           />
           {/*
