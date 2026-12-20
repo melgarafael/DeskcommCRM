@@ -39,18 +39,28 @@ import { cn } from "@/lib/utils";
 export function JanelaSelo({
   provider,
   lastInboundAt,
+  agora: agoraDoPai,
 }: {
   provider: string | null | undefined;
   lastInboundAt: string | null;
+  /**
+   * O instante da tela (#6512): no Inbox vem do layout, que usa o relógio do
+   * servidor na hidratação e o do navegador depois. Sem ele (selo isolado em
+   * teste), o componente mantém o próprio relógio.
+   */
+  agora?: Date;
 }) {
   const t = useT();
   // O relógio do servidor não serve: o que importa é quanto falta AGORA, na
   // máquina de quem lê. `useState` com função para não recalcular a cada render.
-  const [agora, setAgora] = useState(() => new Date());
+  const [agoraProprio, setAgoraProprio] = useState(() => new Date());
   useEffect(() => {
-    const t = setInterval(() => setAgora(new Date()), 30_000);
-    return () => clearInterval(t);
-  }, []);
+    // Quem recebe `agora` por prop já é atualizado pelo dono da tela.
+    if (agoraDoPai) return;
+    const timer = setInterval(() => setAgoraProprio(new Date()), 30_000);
+    return () => clearInterval(timer);
+  }, [agoraDoPai]);
+  const agora = agoraDoPai ?? agoraProprio;
 
   const usaModelos = fonteDeTemplates(provider) !== null;
   const estado = estadoDaJanela(provider, lastInboundAt, agora);
@@ -64,10 +74,12 @@ export function JanelaSelo({
       estado.fechadaHaMs === null
         ? t("O cliente nunca escreveu")
         : `${t("Janela fechada há")} ${formatarDecorrido(estado.fechadaHaMs)}`;
+    // `shrink-0 whitespace-nowrap`, como o selo de estado ao lado: com 12 px o
+    // texto quebrava em 2 linhas dentro do `h-4` e vazava 6 px (prova #6695).
     return (
       <Badge
         variant="outline"
-        className="h-4 border-amber-400 px-1.5 text-[10px] text-amber-700 dark:border-amber-700 dark:text-amber-300"
+        className="h-4 shrink-0 whitespace-nowrap border-amber-400 px-1.5 text-xs text-amber-700 dark:border-amber-700 dark:text-amber-300"
         title={usaModelos ? t(
           "Passaram 24h desde a última mensagem do cliente. Só um modelo aprovado sai daqui — texto livre é recusado pela plataforma.",
         ) : t("Aguarde uma nova mensagem do cliente para reabrir o atendimento nesta rede.")}
@@ -82,7 +94,7 @@ export function JanelaSelo({
     <Badge
       variant="outline"
       className={cn(
-        "h-4 px-1.5 text-[10px]",
+        "h-4 shrink-0 whitespace-nowrap px-1.5 text-xs",
         urgente && "border-amber-400 text-amber-700 dark:border-amber-700 dark:text-amber-300",
       )}
       title={usaModelos ? t("Tempo restante para escrever texto livre. Depois disso, só modelo aprovado.") : t("Tempo restante para responder. Uma nova mensagem do cliente reabre a janela.")}

@@ -5,7 +5,8 @@ import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
+import { OnboardingActions } from "../_components/OnboardingActions";
 import { Textarea } from "@/components/ui/textarea";
 import { marcarTesteFeito, pularTeste } from "@/app/actions/onboarding/marcarTeste";
 
@@ -20,11 +21,9 @@ type Desfecho =
   | { tipo: "resposta"; texto: string }
   | { tipo: "erro"; mensagem: string };
 
-const EXEMPLO = "Oi! Vocês atendem hoje? Queria saber o preço.";
-
 export function TestarClient({ nome, agenteId, versaoId }: Props) {
   const t = useT();
-  const [mensagem, setMensagem] = useState(EXEMPLO);
+  const [mensagem, setMensagem] = useState(() => t("Oi! Vocês atendem hoje? Queria saber o preço."));
   const [desfecho, setDesfecho] = useState<Desfecho | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -94,9 +93,9 @@ export function TestarClient({ nome, agenteId, versaoId }: Props) {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {semAgente && (
-        <div className="rounded-lg border bg-background p-6" role="status">
+        <div className="rounded-lg border bg-surface p-6" role="status">
           <p className="text-sm font-medium">{t("Você ainda não montou seu funcionário.")}</p>
           <p className="mt-1 text-sm text-muted-foreground">
             {t(
@@ -107,22 +106,21 @@ export function TestarClient({ nome, agenteId, versaoId }: Props) {
       )}
 
       {rascunho && (
-        <div className="rounded-lg border bg-background p-6" role="status">
+        <div className="rounded-lg border bg-surface p-6" role="status">
           <p className="text-sm font-medium">
             {funcionario} {t("está como")} <strong>{t("rascunho")}</strong> — {t("ainda não foi para o ar.")}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {t(
-              "Rascunho não responde mensagem, então não há o que ensaiar. O passo anterior explicou o que falta; você pode resolver depois em IA › Agentes.",
+              "Rascunho não responde mensagem, então não há o que ensaiar. Você pode resolver o que falta depois, em IA › Agentes.",
             )}
           </p>
         </div>
       )}
 
       {!semAgente && !rascunho && (
-        <div className="space-y-4 rounded-lg border bg-background p-6">
-          <div className="space-y-2">
-            <Label htmlFor="mensagem">{t("Escreva como se fosse um cliente")}</Label>
+        <div className="space-y-4 rounded-lg border bg-surface p-6">
+          <Field label={t("Escreva como se fosse um cliente")}>
             <Textarea
               id="mensagem"
               value={mensagem}
@@ -130,7 +128,7 @@ export function TestarClient({ nome, agenteId, versaoId }: Props) {
               rows={3}
               maxLength={4000}
             />
-          </div>
+          </Field>
           <div className="flex sm:justify-end">
             <Button
               type="button"
@@ -143,7 +141,7 @@ export function TestarClient({ nome, agenteId, versaoId }: Props) {
           </div>
 
           {desfecho?.tipo === "resposta" && (
-            <div className="space-y-2 rounded-md border bg-muted/40 p-4">
+            <div className="space-y-2 rounded-md border border-border bg-surface-elevated p-4">
               <p className="text-xs uppercase tracking-wider text-muted-foreground">
                 {funcionario} {t("respondeu")}
               </p>
@@ -179,15 +177,18 @@ export function TestarClient({ nome, agenteId, versaoId }: Props) {
         </div>
       )}
 
-      <div className="flex flex-wrap justify-between gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={pending}
-          onClick={() => startTransition(() => void pularTeste())}
-        >
-          {t("Pular")}
-        </Button>
+      <OnboardingActions
+        secondary={
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={pending}
+            onClick={() => startTransition(() => void pularTeste())}
+          >
+            {t("Pular")}
+          </Button>
+        }
+      >
         <Button
           type="button"
           disabled={pending}
@@ -210,7 +211,7 @@ export function TestarClient({ nome, agenteId, versaoId }: Props) {
         >
           {t("Continuar")}
         </Button>
-      </div>
+      </OnboardingActions>
     </div>
   );
 }

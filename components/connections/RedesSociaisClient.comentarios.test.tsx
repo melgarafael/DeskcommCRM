@@ -115,3 +115,47 @@ it("conexão antiga mostra o aviso de ressincronizar para receber comentários; 
     within(cartaoAtual!).queryByText("Ressincronize o webhook para receber comentários."),
   ).toBeNull();
 });
+
+it("canal de comentário do YouTube não mostra o aviso de ressincronizar", async () => {
+  h.get.mockResolvedValue({
+    data: {
+      configured: true,
+      label: "Partner",
+      networks: [{ id: "youtube", label: "YouTube" }],
+      accounts: [
+        {
+          id: "y",
+          platform: "youtube",
+          username: "canal",
+          active: true,
+          inbox_supported: false,
+          comentarios_supported: true,
+          channel: {
+            id: "c-youtube",
+            status: "WORKING",
+            status_efetivo: "WORKING",
+            webhook: null,
+            canal_de_comentarios: true,
+            metadata: { canal_de_comentarios: true },
+          },
+        },
+      ],
+      orphaned_channels: [],
+    },
+  });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <RedesSociaisClient />
+    </QueryClientProvider>,
+  );
+
+  const canal = await screen.findByRole("heading", { name: "canal" });
+  const cartao = canal.closest("[data-conta]") as HTMLElement | null;
+  expect(cartao).not.toBeNull();
+  expect(within(cartao!).getByText("Ler comentários do vídeo")).toBeInTheDocument();
+  expect(
+    within(cartao!).queryByText("Ressincronize o webhook para receber comentários."),
+  ).toBeNull();
+});

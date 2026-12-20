@@ -112,6 +112,18 @@ function comparar(a: unknown, b: unknown): number | null {
   return sa < sb ? -1 : sa > sb ? 1 : 0;
 }
 
+/**
+ * Valor de uma coluna para casamento de filtro, com as colunas CALCULADAS da
+ * migration 9765 (issue #6473) emulado como o banco: `contato_pessoal` é
+ * `coalesce(..., false)` — uma linha de fixture que não declara a chave é
+ * tratada como não-pessoal, e só `true` explícito cai no filtro `= false`.
+ * `contato_dono_pessoal` continua sendo o valor cru (NULL quando ausente).
+ */
+function valorDaColunaFake(linha: Record<string, unknown>, coluna: string): unknown {
+  if (coluna === "contato_pessoal") return linha.contato_pessoal === true;
+  return linha[coluna];
+}
+
 class Cadeia {
   private readonly sales = new AppointmentSales();
   private readonly condicoes: Condicao[] = [];
@@ -177,14 +189,14 @@ class Cadeia {
     if (coluna === "organization_id" || (this.tabela === "organizations" && coluna === "id")) {
       this.filtraOrganizacao = true;
     }
-    return this.filtrar(coluna, valor, (l) => igual(l[coluna], valor));
+    return this.filtrar(coluna, valor, (l) => igual(valorDaColunaFake(l, coluna), valor));
   }
   neq(coluna: string, valor: unknown): this {
     if (this.tabela === "calendar_appointments" && coluna.startsWith("sales.")) {
       this.sales.addFilter(coluna, (value) => !igual(value, valor));
       return this.filtrar(coluna, valor, null);
     }
-    return this.filtrar(coluna, valor, (l) => !igual(l[coluna], valor));
+    return this.filtrar(coluna, valor, (l) => !igual(valorDaColunaFake(l, coluna), valor));
   }
   in(coluna: string, valores: readonly unknown[]): this {
     return this.filtrar(coluna, valores, (l) => valores.some((v) => igual(l[coluna], v)));

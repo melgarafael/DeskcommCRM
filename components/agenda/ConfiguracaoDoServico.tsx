@@ -1,4 +1,5 @@
 "use client";
+import { CheckboxField } from "@/components/ui/checkbox";
 import * as React from "react";
 import { randomId } from "@/lib/random-id";
 import { useRouter } from "next/navigation";
@@ -67,6 +68,7 @@ export function ConfiguracaoDoServico({ typeId, name, pessoas, onClose, onEditTy
       requires_confirmation: s.requires_confirmation,
       booking_mode: s.booking_mode, service_capacity: s.service_capacity, service_timezone: s.service_timezone,
       destination_calendar_id: s.destination_calendar_id, service_publication_mode: s.service_publication_mode,
+      google_event_uses_slot: Boolean(s.google_event_uses_slot),
       professionals: s.professionals, resources: s.resources, calendar_sources: s.calendar_sources, schedule: s.schedule });
   }
   React.useEffect(() => { void Promise.resolve().then(() => load()).catch((e) => { setLoadError(true); showApiError(e); }); }, [typeId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -120,10 +122,22 @@ export function ConfiguracaoDoServico({ typeId, name, pessoas, onClose, onEditTy
     }); }}>
       <fieldset disabled={busy} className="min-w-0 space-y-4 border-0 p-0">
       <div role="tabpanel" id={`${panelId}-service`} aria-labelledby={`${panelId}-tab-service`} data-service-panel="service" hidden={tab !== "service"} className="space-y-4">
-      <label className="flex items-center gap-2"><input type="checkbox" checked={draft.service_enabled} onChange={(e) => change({ service_enabled: e.target.checked })}/>{t("Usar programação de serviço")}</label>
-      {draft.service_enabled && <label className="flex items-center gap-2"><input type="checkbox" checked={draft.is_active !== false} onChange={(e) => change({ is_active: e.target.checked })}/>{t("Ativar reservas deste serviço")}</label>}
+      <CheckboxField
+        checked={draft.service_enabled} onChange={(e) => change({ service_enabled: e.target.checked })}
+        label={t("Usar programação de serviço")}
+      />
+      {draft.service_enabled && (
+        <CheckboxField
+          checked={draft.is_active !== false}
+          onChange={(e) => change({ is_active: e.target.checked })}
+          label={t("Ativar reservas deste serviço")}
+        />
+      )}
       {draft.service_enabled && draft.is_active === false && <p role="status">{t("Rascunho: novas reservas estão desativadas.")}</p>}
-      <label className="flex items-center gap-2"><input type="checkbox" checked={!!draft.requires_confirmation} onChange={(e) => change({ requires_confirmation: e.target.checked })}/>{t("Exigir confirmação humana para este serviço")}</label>
+      <CheckboxField
+        checked={!!draft.requires_confirmation} onChange={(e) => change({ requires_confirmation: e.target.checked })}
+        label={t("Exigir confirmação humana para este serviço")}
+      />
       <p className="text-sm text-text-muted">{t("A reserva ocupa a vaga enquanto aguarda confirmação. Esta opção não envia mensagens.")}</p>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="block space-y-1">{t("Como reservar")}<select aria-label={t("Como reservar")} className={field} data-config-field="booking_mode" value={draft.booking_mode} onChange={(e) => change({ booking_mode: e.target.value as Config["booking_mode"], schedule: e.target.value === "individual" ? draft.schedule.map((r) => ({ ...r, capacity_rule: "inherit", capacity_limit: null })) : draft.schedule })}>
@@ -175,6 +189,8 @@ export function ConfiguracaoDoServico({ typeId, name, pessoas, onClose, onEditTy
         {draft.service_publication_mode === "service" && <label className="block space-y-1">{t("Calendário de destino")}<select aria-label={t("Calendário de destino")} className={field} data-config-field="destination_calendar_id" value={draft.destination_calendar_id ?? ""} onChange={(e) => change({ destination_calendar_id: e.target.value || null })}><option value="">{t("Escolha uma agenda")}</option>{draft.destination_calendar_id && !data.calendars.some((c) => c.id === draft.destination_calendar_id && c.can_write && c.available) && <option data-config-field="destination_calendar_id" value={draft.destination_calendar_id}>{data.calendars.find((c) => c.id === draft.destination_calendar_id)?.name ?? t("Calendário de destino")} · {t("Não disponível")}</option>}{data.calendars.filter((c) => c.can_write && c.available).map((c) => <option key={c.id} value={c.id}>{c.name} · {c.account_email}</option>)}</select></label>}
         <p className="text-sm text-text-muted">{t("As reservas já publicadas mantêm seu destino. Reserva CRM não comprova publicação Google.")}</p>
         <p>{t("Agendas que bloqueiam este serviço")}</p><p className="text-sm text-text-muted">{t("A capacidade é por serviço. Compartilhar um calendário não cria um limite global.")}</p>{data.calendars.filter((c) => draft.calendar_sources.includes(c.id)).map((c) => <label className="flex items-start gap-2" key={c.id}><input type="checkbox" checked onChange={() => change({ calendar_sources: toggle(draft.calendar_sources, c.id) })}/><span className="min-w-0 break-words">{c.name}<small className="block text-text-muted">{c.account_email}{(!c.can_read || !c.available) && ` · ${t("Não disponível")}`}</small></span></label>)}
+        <label className="flex items-center gap-2"><input type="checkbox" disabled={draft.calendar_sources.length === 0} checked={!!draft.google_event_uses_slot} onChange={(e) => { if (draft.calendar_sources.length > 0) change({ google_event_uses_slot: e.target.checked }); }}/>{t("Cada evento desta agenda ocupa uma vaga")}</label>
+        {draft.calendar_sources.length === 0 && <p className="text-sm text-text-muted">{t("Só vale com uma agenda Google ligada ao serviço.")}</p>}
         <details><summary className="cursor-pointer py-2">{t("Outras agendas disponíveis")}</summary><div className="space-y-3 py-2">{data.calendars.filter((c) => c.can_read && c.available && !draft.calendar_sources.includes(c.id)).map((c) => <label className="flex items-start gap-2" key={c.id}><input type="checkbox" checked={false} onChange={() => change({ calendar_sources: toggle(draft.calendar_sources, c.id) })}/><span className="min-w-0 break-words">{c.name}<small className="block text-text-muted">{c.account_email}</small></span></label>)}</div></details>
       </fieldset>
       </div>

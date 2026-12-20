@@ -59,6 +59,7 @@ import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { useEnderecoDaResposta } from "@/hooks/inbox/useEnderecoDaResposta";
 import { rotuloDoCanalDaConversa } from "@/lib/channels/estado";
+import { conversaSemMensagemDireta } from "@/lib/inbox/travas-do-composer";
 
 interface Props {
   conversation: ConversationWithContact;
@@ -83,6 +84,12 @@ interface Props {
   onAbrirFicha?: (porta: HTMLElement) => void;
   /** Se a gaveta está aberta — vira o `aria-expanded` da porta. */
   fichaAberta?: boolean;
+  /**
+   * O instante da tela (#6512), vindo do layout: o selo da janela de 24h e o
+   * botão de vídeo dizem "fechada há…" a partir dele, para o primeiro render
+   * bater com o HTML do servidor. Ausente = relógio local (teste isolado).
+   */
+  agora?: Date;
 }
 
 /**
@@ -148,6 +155,7 @@ export function ConversationHeader({
   botaoBuscaRef,
   onAbrirFicha,
   fichaAberta,
+  agora,
 }: Props) {
   const t = useT();
   const { user, activeOrg } = useAuth();
@@ -230,7 +238,18 @@ export function ConversationHeader({
    * por OUTRA pessoa também (é o gesto de reatribuir). O que sai é só o botão
    * que não faz nada.
    */
-  const podeAssumir = isOpen && !isMineAssigned;
+  //
+  // E a conversa de OUTRA pessoa chega aqui com status `claimed` — é o que a
+  // própria `fn_conversation_assign` grava ao assumir —, não `open`. Com só
+  // `isOpen`, o "gesto de reatribuir" descrito acima nunca aparecia: o vendedor
+  // não conseguia pegar a conversa que estava com a recepção, e "Transferir
+  // para…" tira quem clica da lista (é para passar a OUTRA pessoa). A rota
+  // `claim` já aceita esse caso pelo `expected_assignee`; faltava o botão.
+  const deOutraPessoa =
+    conversation.assigned_to_user_id != null &&
+    !isMineAssigned &&
+    !["closed", "archived", "resolved"].includes(status);
+  const podeAssumir = (isOpen || deOutraPessoa) && !isMineAssigned;
 
   // Marcar/desmarcar pessoal (spec 21, etapa 15 — botão no cabeçalho).
   //
@@ -378,7 +397,9 @@ export function ConversationHeader({
    * ninguém pediu para reabrir. Oferecer uma ação que não deveria acontecer é
    * pior que não oferecer nenhuma.
    */
-  const podeDevolver = travaVigente;
+  // Conversa sem mensagem direta (comentário do YouTube) não volta ao
+  // automático: a IA não tem por onde responder ali.
+  const podeDevolver = travaVigente && !conversaSemMensagemDireta(conversation);
   /**
    * PAUSAR só aparece quando pausar é um gesto DIFERENTE de assumir.
    *
@@ -451,15 +472,21 @@ export function ConversationHeader({
         <div className="flex min-w-0 items-center gap-1.5">
           <ChannelLogo channel={conversation.channel_sessions} size={20} />
           <h2 className="min-w-0 truncate text-sm font-semibold" title={displayName}>{displayName}</h2>
-          <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-[10px]">
+          <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-xs">
             {t(STATUS_LABEL[status] ?? status)}
           </Badge>
+          {conversation.metadata?.origem_da_conversa === "comentario_do_youtube" && (
+            <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-xs">
+              {t("Comentário público do YouTube")}
+            </Badge>
+          )}
           {/* Ao lado do estado, não escondido num painel: a pergunta "dá para
               escrever agora?" se faz ANTES de digitar, não depois de receber um
               `failed` com um código de cinco dígitos. */}
           <JanelaSelo
             provider={conversation.channel_sessions?.provider ?? null}
             lastInboundAt={conversation.last_inbound_at}
+            agora={agora}
           />
           {/* #2383: O CANAL DESTA CONVERSA, NO CABEÇALHO — a acepção que faltava
               da issue: a lista já dizia por onde a conversa entrou, a conversa
@@ -810,6 +837,7 @@ export function ConversationHeader({
               conversationId={conversation.id}
               provider={conversation.channel_sessions?.provider ?? null}
               lastInboundAt={conversation.last_inbound_at}
+              agora={agora}
               bloqueio={motivoDoContato(c, t)}
               encerrada={status === "closed"}
               comoItemDeMenu
@@ -980,7 +1008,7 @@ export function ConversationHeader({
             a mesma cara de uma conversa normal. O testid é contrato:
             `escalacao-ciclo.spec.ts` o clica. */}
         {motivo !== null && (
-          <Badge variant="outline" className="h-4 w-fit max-w-full truncate px-1.5 text-[10px]"
+          <Badge variant="outline" className="h-4 w-fit max-w-full truncate px-1.5 text-xs"
             title={t(ROTULO_DO_MOTIVO[motivo])} data-testid="badge-atendimento-humano">
             {t(ROTULO_DO_MOTIVO[motivo])}
           </Badge>
@@ -990,7 +1018,7 @@ export function ConversationHeader({
             tem a cara de qualquer outra. Com o automático calado por outro
             motivo, quem fala é o selo de cima. */}
         {podeModoIaComDono && modoLigado && motivo === null && (
-          <Badge variant="outline" className="h-4 w-fit max-w-full truncate px-1.5 text-[10px]"
+          <Badge variant="outline" className="h-4 w-fit max-w-full truncate px-1.5 text-xs"
             data-testid="badge-ia-com-o-dono">
             {t("IA com o dono")}
           </Badge>

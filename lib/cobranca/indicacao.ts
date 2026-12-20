@@ -29,14 +29,15 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { PERCENTUAL_PADRAO_BPS } from "@/lib/cobranca/faixa-da-comissao";
 import { ehOperante, STATUS_OPERANTE } from "@/lib/organizacao/operante";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
 /** Prefixo do código. `IND` + 10 hex do UUID. */
 export const PREFIXO_DO_CODIGO = "IND";
 
-/** Comissão padrão: 20% do preço do plano, em pontos-base (2000 = 20%). */
-export const PERCENTUAL_PADRAO_BPS = 2000;
+/** Comissão padrão: 20% do preço do plano, em pontos-base (2000 = 20%). Mora no módulo puro. */
+export { PERCENTUAL_PADRAO_BPS };
 
 const HEX_DO_CODIGO = 10;
 const UUID_SEM_TRACO = /^[0-9a-f]{32}$/;
@@ -205,7 +206,9 @@ export interface ResumoDaComissao {
 /** A comissão de UMA assinatura, arredondada no centavo. */
 export function comissaoCents(precoCents: number, bps: number = PERCENTUAL_PADRAO_BPS): number {
   if (!Number.isFinite(precoCents) || precoCents <= 0) return 0;
-  const pontos = Number.isFinite(bps) && bps > 0 ? bps : PERCENTUAL_PADRAO_BPS;
+  // `0` é um percentual válido (comissão de 0%); só ausência/negativo/lixo cai
+  // no padrão de 20%. Antes `bps > 0` fazia o 0% da tela virar 20%.
+  const pontos = Number.isFinite(bps) && bps >= 0 ? bps : PERCENTUAL_PADRAO_BPS;
   return Math.round((precoCents * pontos) / 10_000);
 }
 
@@ -349,6 +352,103 @@ async function donosPorId(admin: SupabaseClient, ids: Array<string | null | unde
 }
 
 /**
+ * O teto de linhas por resposta do PostgREST (`max_rows` em `supabase/config.toml`).
+ * Uma página maior que isso volta CORTADA em silêncio — por isso o fim só é
+ * provado pela página VAZIA, nunca por uma página curta (#6458, molde de
+ * `lib/campanhas/consulta-de-audiencia.ts`).
+ */
+const PAGINA_DO_POSTGREST = 1000;
+
+/** Cursor de keyset: a última linha LIDA da página anterior. */
+interface CursorDeLeitura {
+  created_at: string;
+  id: string;
+}
+
+/**
+ * O filtro `.or()` do PostgREST para "depois deste cursor", na ordem
+ * (`created_at`, `id`) — o mesmo desenho de `lib/campanhas/consulta-de-audiencia.ts`
+ * e de `lib/agenda/protecao-followup.ts`.
+ */
+function filtroDepoisDoCursor(cursor: CursorDeLeitura): string {
+  return `created_at.gt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.gt.${cursor.id})`;
+}
+
+/**
+ * Comparação ORDINAL, não `localeCompare`: o cursor tem de casar com a ordem de
+ * bytes do `ORDER BY` do Postgres — com timestamp em UTC no formato do PostgREST
+ * e uuid em hex minúsculo, a ordem de bytes é a do banco.
+ */
+function ordinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** O cursor AVANÇOU? Página que repete linhas põe a leitura em laço. */
+function avancou(anterior: CursorDeLeitura, novo: CursorDeLeitura): boolean {
+  return (ordinal(novo.created_at, anterior.created_at) || ordinal(novo.id, anterior.id)) > 0;
+}
+
+/**
+ * A linha de `organizations` com as duas colunas do cursor — `id` é PK e
+ * `created_at` é NOT NULL no `baseline.sql`, então as duas vêm sempre.
+ */
+type LinhaDaOrganizacao = {
+  id: string;
+  created_at: string;
+  display_name?: string | null;
+  created_by?: string | null;
+  settings?: unknown;
+  cobranca_assinaturas?: AssinaturaCrua | AssinaturaCrua[] | null;
+};
+
+/**
+ * Lê `organizations` por keyset em (`created_at`, `id`) até a página VAZIA
+ * (#6458): os dois relatórios deste módulo não têm outro corte por onde
+ * fatiar, e o teto `limit(N)` antigo cortava em silêncio quando a empresa tinha
+ * mais linhas que ele — e o `max_rows` do kit Supabase (1000) corta QUALQUER
+ * resposta, vencendo o `.limit` do client. A ordem de apresentação
+ * (`display_name`) é recomposta em memória por quem chama. Falha fechada:
+ * erro de leitura OU página que repete linhas devolve `null` — o mesmo
+ * contrato de leitura que falhou, e melhor que servir lista pela metade.
+ */
+async function lerOrganizacoesEmPaginas(
+  admin: SupabaseClient,
+  colunas: string,
+  indicador: string | null,
+): Promise<LinhaDaOrganizacao[] | null> {
+  const linhas: LinhaDaOrganizacao[] = [];
+  let cursor: CursorDeLeitura | null = null;
+  for (;;) {
+    let consulta = admin.from("organizations").select(colunas);
+    consulta =
+      indicador !== null
+        ? consulta.eq("settings->indicacao->>indicador_organization_id", indicador)
+        : consulta.not("settings->indicacao->>indicador_organization_id", "is", null);
+    if (cursor) consulta = consulta.or(filtroDepoisDoCursor(cursor));
+    const { data, error } = await consulta
+      .order("created_at")
+      .order("id")
+      .limit(PAGINA_DO_POSTGREST);
+    if (error) return null;
+    const pagina = (data ?? []) as unknown as LinhaDaOrganizacao[];
+    if (pagina.length === 0) return linhas;
+    const ultima = pagina[pagina.length - 1]!;
+    const novo = { created_at: ultima.created_at, id: ultima.id };
+    if (cursor && !avancou(cursor, novo)) return null;
+    cursor = novo;
+    linhas.push(...pagina);
+  }
+}
+
+/**
+ * A ordem de apresentação que o `.order("display_name")` do banco dava —
+ * recomposta em memória depois da leitura por keyset.
+ */
+function ordemPorNome(a: LinhaDaOrganizacao, b: LinhaDaOrganizacao): number {
+  return (a.display_name ?? "").localeCompare(b.display_name ?? "") || ordinal(a.id, b.id);
+}
+
+/**
  * O "a receber" de quem indica: as empresas que nasceram pelo link dele, com a
  * assinatura e o plano de cada uma. Leitura que falha devolve `null` — a tela
  * não mostra comissão inventada.
@@ -358,15 +458,15 @@ export async function relatorioDoIndicador(
   organizacaoId: string,
   opcoes: { bps?: number } = {},
 ): Promise<RelatorioDoIndicador | null> {
-  const { data, error } = await admin
-    .from("organizations")
-    .select(`id, display_name, ${COLUNAS_DA_ASSINATURA}`)
-    .eq("settings->indicacao->>indicador_organization_id", organizacaoId)
-    .order("display_name")
-    .limit(500);
-  if (error) return null;
+  const lidas = await lerOrganizacoesEmPaginas(
+    admin,
+    `id, display_name, created_at, ${COLUNAS_DA_ASSINATURA}`,
+    organizacaoId,
+  );
+  if (!lidas) return null;
+  lidas.sort(ordemPorNome);
 
-  const cruas = ((data ?? []) as LinhaCrua[]).filter((c): c is LinhaCrua & { id: string } => Boolean(c.id));
+  const cruas = lidas.filter((c): c is LinhaDaOrganizacao & { id: string } => Boolean(c.id));
   const assinaturas = cruas.map(assinaturaDaCrua).filter((a): a is AssinaturaIndicada => a !== null);
   const linhas = linhasDaComissao(assinaturas, opcoes.bps);
   return {
@@ -394,24 +494,24 @@ export interface IndicacaoDaLista {
  */
 export async function relatorioDasIndicacoes(
   admin: SupabaseClient,
+  opcoes: { bps?: number } = {},
 ): Promise<IndicacaoDaLista[] | null> {
-  const { data, error } = await admin
-    .from("organizations")
-    .select(`id, display_name, created_by, settings, ${COLUNAS_DA_ASSINATURA}`)
-    .not("settings->indicacao->>indicador_organization_id", "is", null)
-    .order("display_name")
-    .limit(1000);
-  if (error) return null;
+  const lidas = await lerOrganizacoesEmPaginas(
+    admin,
+    `id, display_name, created_by, settings, created_at, ${COLUNAS_DA_ASSINATURA}`,
+    null,
+  );
+  if (!lidas) return null;
+  lidas.sort(ordemPorNome);
 
-  const linhas = (data ?? []) as Array<LinhaCrua & { settings?: unknown }>;
-  const indicacoes = linhas
+  const indicacoes = lidas
     .map((linha) => {
       if (!linha.id) return null;
       const marcador = lerIndicacao(linha.settings);
       if (!marcador) return null;
       return { linha, marcador };
     })
-    .filter((x): x is { linha: LinhaCrua & { id: string }; marcador: IndicacaoGravada } => x !== null);
+    .filter((x): x is { linha: LinhaDaOrganizacao; marcador: IndicacaoGravada } => x !== null);
 
   const idsIndicadoras = [...new Set(indicacoes.map((i) => i.marcador.indicadorOrganizationId))];
   const indicadoras = idsIndicadoras.length
@@ -443,7 +543,10 @@ export async function relatorioDasIndicacoes(
         cruaIndicadora?.created_by,
       ),
       indicada: doNome(linha.id, linha.display_name, linha.created_by),
-      comissao: linhasDaComissao([assinaturaDaCrua(linha)].filter((a): a is AssinaturaIndicada => a !== null))[0] ?? null,
+      comissao: linhasDaComissao(
+        [assinaturaDaCrua(linha)].filter((a): a is AssinaturaIndicada => a !== null),
+        opcoes.bps,
+      )[0] ?? null,
     };
   });
 }

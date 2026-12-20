@@ -198,4 +198,45 @@ describe("adapter do SMS", () => {
       detail: "sem_credencial_para_a_sessao",
     });
   });
+
+  // O download em si (chave, redirecionamento, teto) é provado em
+  // channel-sms-mms.test.ts. Aqui é o FIO: de qual conexão sai a chave, e o que
+  // do pedido chega ao download. Trocar o número ou a organização pedidos a
+  // `conexaoDeSms` baixaria a foto com a conta de outra conexão.
+  it("mídia recebida: baixa pela conexão DESTA organização e DESTE número, com a referência e a dica de tipo do pedido", async () => {
+    const MENSAGEM = "MM" + "a".repeat(32);
+    const MIDIA = "ME" + "1".repeat(32);
+    // Sem content-type na resposta: o tipo que sobra é a dica do pedido.
+    const f = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
+    vi.stubGlobal("fetch", f);
+
+    const r = await adapter.fetchInboundMedia!({
+      organizationId: "org-1",
+      sessionRef: NUMERO_ID,
+      url: `sms-media:${MENSAGEM}/${MIDIA}`,
+      hintMime: "image/jpeg",
+    });
+
+    expect(conexaoDeSms).toHaveBeenCalledTimes(1);
+    expect(conexaoDeSms).toHaveBeenCalledWith(expect.anything(), { organizationId: "org-1", numeroId: NUMERO_ID });
+    expect(f).toHaveBeenCalledTimes(1);
+    expect((f.mock.calls[0] as unknown as [string, RequestInit])[0]).toBe(
+      `https://api.twilio.com/2010-04-01/Accounts/${CONTA}/Messages/${MENSAGEM}/Media/${MIDIA}`,
+    );
+    expect([...r.buffer]).toEqual([1, 2, 3]);
+    expect(r.mime).toBe("image/jpeg");
+  });
+
+  it("mídia recebida sem conexão é notConfigured, sem chamar o fornecedor", async () => {
+    conexaoDeSms.mockResolvedValue(null);
+    const f = responder(200, {});
+    await expect(
+      adapter.fetchInboundMedia!({
+        organizationId: "org-1",
+        sessionRef: NUMERO_ID,
+        url: `sms-media:${"MM" + "a".repeat(32)}/${"ME" + "1".repeat(32)}`,
+      }),
+    ).rejects.toThrow(/^twilio_not_configured:/);
+    expect(f).not.toHaveBeenCalled();
+  });
 });

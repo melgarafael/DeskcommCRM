@@ -70,10 +70,13 @@ const MENSAGENS_LIDAS = 50;
  * em ordem crescente e sem limite, o PostgREST cortaria em 1000 linhas e as
  * "pendentes" de uma conversa longa sairiam das antigas. Falha de leitura
  * devolve lista vazia, e a conferência transforma isso em fail-open
- * (`sem_mensagens_do_turno`), nunca em veto.
+ * (`sem_mensagens_do_turno`), nunca em veto. `valoresConferidos` são os
+ * valores que a IA quer gravar: o trecho igual a um deles sai como o cliente
+ * escreveu (texto ou número; o resto do valor não tem trecho para poupar).
  */
 export async function mensagensPendentesDoTurno(
   ctx: McpContext,
+  valoresConferidos: readonly unknown[] = [],
 ): Promise<{ conversationId: string | null; mensagens: string[] }> {
   const contato = ctx.contatoDoTurno;
   if (!contato) return { conversationId: null, mensagens: [] };
@@ -106,9 +109,13 @@ export async function mensagensPendentesDoTurno(
       const corpo = (m.body?.trim() ? m.body : m.media_derived_text) ?? "";
       if (corpo.trim() !== "") pendentes.unshift(corpo);
     }
-    // Sem os perfis de país (#2418): a pergunta ao Jev leva o valor CRU, e um
-    // `[CEP]` aqui faria a conferência recusar o CEP que o cliente digitou.
-    return { conversationId, mensagens: pendentes.map((m) => scrubMessage(m, { perfisDePais: false })) };
+    // Todos os perfis de país, menos o trecho igual a um valor em conferência
+    // (#2418): a pergunta ao Jev já leva o valor CRU, e um `[CEP]` no lugar dele
+    // faria a conferência recusar o CEP que o cliente digitou.
+    const poupar = valoresConferidos.flatMap((v) =>
+      typeof v === "string" ? [v] : typeof v === "number" && Number.isFinite(v) ? [String(v)] : [],
+    );
+    return { conversationId, mensagens: pendentes.map((m) => scrubMessage(m, { poupar })) };
   } catch {
     return { conversationId: null, mensagens: [] };
   }
@@ -334,7 +341,7 @@ export async function conferirCamposPersonalizados(
       : SEM_CONFERENCIA("desligada");
   }
 
-  const { conversationId, mensagens } = await mensagensPendentesDoTurno(ctx);
+  const { conversationId, mensagens } = await mensagensPendentesDoTurno(ctx, Object.values(restantes));
   const lista: CampoPersonalizado[] = Object.entries(restantes).map(([chave, valor]) => ({
     chave,
     nome: funil.rotulos.get(chave) ?? chave,
