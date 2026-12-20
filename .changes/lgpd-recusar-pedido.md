@@ -8,4 +8,6 @@ Na tela de um pedido LGPD (**LGPD › Solicitações**), quem administra a empre
 
 Só dá para recusar um pedido que nada executou ainda: recebido e nunca processado, ou o aviso de exclusão da loja Nuvemshop retido pela trava de reinstalação recente. Pedido já executado, em andamento ou com tentativa no meio não pode ser recusado. Recusado é estado final: nenhum dado é apagado nem enviado, o aviso de prazo para de alarmar e um evento que já estivesse na fila não processa mais o pedido.
 
+**Ainda não:** quem pediu (o titular) não é avisado da recusa nem do motivo, que fica só na auditoria da empresa. A LGPD pede que o titular saiba as razões; esse aviso vem numa versão seguinte (#6739).
+
 A atualização aplica sozinha a mudança no banco; não há nada a fazer.
