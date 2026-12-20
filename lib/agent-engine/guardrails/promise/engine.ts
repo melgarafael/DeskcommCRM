@@ -15,10 +15,13 @@
  * sem ele, a trava ficava cega para toda organização que cobra em euro — o
  * agente podia prometer `1 €` e nada vetava.
  *
- * Sol peruano (`S/ 249.90`, `S/. 249.90`, `PEN 249.90`, `249.90 soles`) idem,
- * na convenção es-PE: milhar por vírgula, decimal por ponto (`S/ 1,234.50`).
- * O prefixo `S/` e o código `PEN` não levam a flag `i`: `s/` é abreviação de
- * "sem" em pt-BR, e `pen` minúsculo é "pen drive", não moeda.
+ * Sol peruano (`S/ 249.90`, `S/. 249.90`, `PEN 249.90`, `249.90 soles`) idem.
+ * Depois de um prefixo explícito, o número é lido INTEIRO em qualquer convenção
+ * (`S/ 1,50`, `S/ 1.5`, `S/ 1.234,50`): o prefixo já diz que é preço, e ler só
+ * a convenção es-PE deixaria o preço baixo escrito "à brasileira" passar. `s/`
+ * minúsculo conta porque o número é obrigatório logo depois ("12x s/ juros" é
+ * "sem", e não tem número); `PEN` só maiúsculo ("pen drive" não é moeda). Sem
+ * prefixo, o sufixo (`soles`) exige a convenção es-PE estrita.
  */
 
 import { formatCents, parseReaisToCents } from '@/lib/money';
@@ -58,12 +61,11 @@ const MONEY_EU =
   '(?<![\\d.,])(\\d{1,3}(?:[.\\u0020\\u00a0\\u202f]\\d{3})+(?:,\\d{2})?|\\d+(?:,\\d{2})?)(?![.,\\u0020\\u00a0\\u202f]?\\d)';
 const RE_PRICE_EUR_PREFIX = new RegExp(`€\\s*${MONEY_EU}`, 'gi');
 const RE_PRICE_EUR_SUFFIX = new RegExp(`${MONEY_EU}\\s*(?:€|euros?\\b|EUR\\b)`, 'gi');
-// Número monetário es-PE: "1", "249.90", "1,234.50" (milhar ',', decimal '.'). Mesmas
-// bordas do euro: não para no meio de um número (`S/ 1.234,50` não vira `S/ 1.23`), e
-// no sufixo não começa no meio dele. No prefixo, o próprio `S/.` é a borda da esquerda.
-const MONEY_PE = '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{2})?|\\d+(?:\\.\\d{2})?)(?![.,]?\\d)';
-const RE_PRICE_PEN_PREFIX = new RegExp(`(?<![A-Za-z])(?:S\\/\\.?|PEN\\b)\\s*${MONEY_PE}`, 'g');
-const RE_PRICE_PEN_SUFFIX = new RegExp(`(?<![\\d.,])${MONEY_PE}\\s*(?:[Ss]oles\\b|[Ss]ol\\b|SOLES\\b|PEN\\b)`, 'g');
+// Prefixo: o token numérico inteiro, que `parseReaisToCents(…, 'PEN')` desambigua.
+const RE_PRICE_PEN_PREFIX = /(?<![A-Za-z])(?:[Ss]\/\.?|PEN\b)\s*(\d[\d.,]*\d|\d)/g;
+// Sufixo: número es-PE estrito ("249.90", "1,234.50"), sem começar nem parar no meio de outro.
+const RE_PRICE_PEN_SUFFIX =
+  /(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d+(?:\.\d{2})?)(?![.,]?\d)\s*(?:[Ss]oles\b|[Ss]ol\b|SOLES\b|PEN\b)/g;
 // Desconto: exige a palavra "desconto"/"off" adjacente ao percentual (conservador —
 // "100% satisfação" não é desconto).
 const RE_DISCOUNT_PREFIX = /desconto\s+(?:de\s+)?(\d{1,3})\s*(?:%|por\s*cento)/gi;

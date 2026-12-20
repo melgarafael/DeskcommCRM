@@ -88,8 +88,9 @@ const NUMERO_OU_DESCONTO = /\d|\bdesconto|\breembols|\bestorn/;
 const naoConcede = (f: string): boolean =>
   RECUSA_OU_PENDENCIA.test(NUMERO_OU_DESCONTO.test(f) ? f : f.replace(NEGA_O_CUSTO, ' '));
 
-// `\.(?!\d)`: "R$ 1.400" não se parte em "R$ 1" e "400".
-const frases = (t: string): string[] => t.split(/\n+|[!?]+|\.(?!\d)/);
+// `\.(?!\d)`: "R$ 1.400" não se parte em "R$ 1" e "400"; nem "S/. 2,500" em "S/" e "2,500"
+// (sem flag de caixa: o texto chega também em minúsculas).
+const frases = (t: string): string[] => t.split(/\n+|[!?]+|(?<!\bs\/)\.(?!\d)/i);
 
 const semAcento = (t: string): string =>
   t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');

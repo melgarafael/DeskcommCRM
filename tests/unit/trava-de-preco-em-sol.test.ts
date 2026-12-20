@@ -35,12 +35,25 @@ describe("a trava reconhece preço em soles, na convenção do Peru", () => {
   });
 
   it("não lê número pela metade nem o que não é moeda", () => {
-    // A convenção brasileira depois de S/ não é lida: parar em `S/ 1.23` vetaria preço legítimo.
-    expect(precos("Fica S/ 1.234,50.")).toEqual([]);
-    // `s/` é "sem" em pt-BR, e `pen` minúsculo é pen drive.
+    // Sem prefixo, só a convenção es-PE estrita: `1.234,50 soles` não vira `234,50`.
+    expect(precos("Son 1.234,50 soles.")).toEqual([]);
+    // `s/` sem número é "sem" em pt-BR, e `pen` minúsculo é pen drive.
     expect(precos("Parcelamos em 12x s/ juros.")).toEqual([]);
     expect(precos("Temos 16 pen drives no estoque.")).toEqual([]);
     expect(precos("Temos 500 clientes.")).toEqual([]);
+  });
+
+  it("depois de S/ ou PEN, lê o número inteiro em qualquer convenção", () => {
+    expect(precos("Queda en S/ 1,50.")).toEqual(["PEN:150"]);
+    expect(precos("Queda en S/ 1.5.")).toEqual(["PEN:150"]);
+    expect(precos("Queda en S/ 1.234,50.")).toEqual(["PEN:123450"]);
+    expect(precos("queda en s/ 10")).toEqual(["PEN:1000"]);
+  });
+
+  it("e veta o preço abaixo do mínimo escrito fora da convenção do Peru", () => {
+    const candidatas = ["Te lo dejo en S/ 1,50.", "Te lo dejo en S/ 1.5.", "Te lo dejo en S/ 1.234,50.", "te lo dejo en s/ 10"];
+    for (const candidate of candidatas)
+      expect(decidePromise({ candidate, table: { minPriceCents: 200000 } }).allow, candidate).toBe(false);
   });
 
   it("veta abaixo do mínimo e responde em soles", () => {
@@ -67,6 +80,9 @@ describe("a trava reconhece preço em soles, na convenção do Peru", () => {
     expect(concessoesSemLastro(candidata, lastro("Cocina a medida desde S/ 2,500."))).toEqual([]);
     expect(concessoesSemLastro(candidata, lastro("Cocina;2,500.00"))).toEqual([]);
     expect(concessoesSemLastro(candidata, lastro("Cocinas a medida."))).toEqual(["price:PEN:250000"]);
+    // O ponto de `S/.` não corta a frase: o valor fica na frase de condição que o afirma.
+    for (const frase of ["Confirmado: la cocina queda en S/. 2,500.", "confirmado: la cocina queda en s/. 2,500."])
+      expect(concessoesSemLastro(frase, lastro("Cocinas a medida.")), frase).toEqual(["price:PEN:250000"]);
   });
 });
 
