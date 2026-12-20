@@ -15,6 +15,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type * as ModulosReais from "@/lib/instalacao/modulos";
+import { requireAuth } from "@/lib/auth/server";
 
 const { orgMock } = vi.hoisted(() => ({ orgMock: vi.fn() }));
 
@@ -66,6 +67,13 @@ describe("hub aberto por conta sem organização mostra a porta para /get-starte
       screen.getByText(/Você não tem nenhuma organização ativa\. Configure sua organização/),
     ).toBeTruthy();
     expect(screen.getByRole("link", { name: PORTA }).getAttribute("href")).toBe("/get-started");
+  });
+
+  it.each(Object.entries(HUBS))("%s: administrador de plataforma sem organização não vê o convite de criar empresa (#6513)", async (_, Hub) => {
+    vi.mocked(requireAuth).mockResolvedValue({ idioma: "pt-BR", is_platform_admin: true, support: false });
+    orgMock.mockResolvedValue(null);
+    render(await Hub());
+    expect(screen.queryByRole("link", { name: PORTA })).toBeNull();
   });
 
   it.each(Object.entries(HUBS))("%s: CONTROLE — com organização, o aviso não aparece", async (_, Hub) => {
