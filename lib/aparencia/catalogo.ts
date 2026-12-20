@@ -729,7 +729,7 @@ export const TEMPLATES: readonly Template[] = [
         conteudo: "rgb(6 20 13 / 0.6)", conteudoSombra: "0 30px 70px -30px rgb(0 0 0 / 0.8)", topo: "rgb(6 20 13 / 0.72)",
         sombras: sombras("0 0 0", 4),
         menu: {
-          fundo: "rgb(255 255 255 / 0.04)", fundoSolido: "#08170f", texto: "#e6f7ee", textoSuave: "#8fb3a1",
+          fundo: "rgb(8 23 15 / 0.3)", fundoSolido: "#08170f", texto: "#e6f7ee", textoSuave: "#8fb3a1",
           borda: "rgb(255 255 255 / 0.08)",
           ativoFundo: "linear-gradient(135deg, rgb(61 255 138 / 0.2), rgb(34 211 238 / 0.14))",
           ativoFundoSolido: "#123526", ativoTexto: "#ffffff",
