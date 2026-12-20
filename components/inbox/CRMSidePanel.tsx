@@ -483,9 +483,9 @@ function EtiquetasDoNegocio({ tags }: { tags: string[] | null | undefined }) {
   if (!tags || tags.length === 0) return null;
   return (
     <div data-testid="inbox-lead-tags" className="flex flex-wrap items-center gap-1 pt-0.5">
-      <span className="text-[10px] text-muted-foreground">{t("Tags do negócio")}:</span>
+      <span className="text-xs text-muted-foreground">{t("Tags do negócio")}:</span>
       {tags.map((tag) => (
-        <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-[10px]" />
+        <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-xs" />
       ))}
     </div>
   );
@@ -811,9 +811,9 @@ function ValorDoNegocio({
         </Button>
       </div>
       {entendido !== null && (
-        <p className="text-[10px] text-muted-foreground">= {formatValorDoNegocio(entendido, moeda)}</p>
+        <p className="text-xs text-muted-foreground">= {formatValorDoNegocio(entendido, moeda)}</p>
       )}
-      {erro && <p className="text-[10px] text-error-fg">{erro}</p>}
+      {erro && <p className="text-xs text-error-fg">{erro}</p>}
     </div>
   ) : (
     <div className="space-y-0.5">
@@ -992,7 +992,7 @@ function EtapaDoNegocio({
           {t("Etapa do funil")}
         </label>
         {dias !== null && (
-          <span className="text-[11px] text-text-muted" title={t("Dias na etapa atual")} data-testid="inbox-dias-na-etapa">
+          <span className="text-xs text-text-muted" title={t("Dias na etapa atual")} data-testid="inbox-dias-na-etapa">
             {dias === 1 ? t("1 dia") : t("{n} dias").replace("{n}", String(dias))}
           </span>
         )}
@@ -1694,7 +1694,7 @@ export function CRMSidePanel({
           {tags.length > 0 && (
             <div className="flex flex-wrap gap-1">
               {tags.map((tag) => (
-                <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-[10px]" />
+                <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-xs" />
               ))}
             </div>
           )}
@@ -1724,7 +1724,7 @@ export function CRMSidePanel({
             {readonly ? (
               <div className="flex flex-wrap gap-1">
                 {(conversation.tags ?? []).map((tag) => (
-                  <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-[10px]" />
+                  <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-xs" />
                 ))}
               </div>
             ) : (

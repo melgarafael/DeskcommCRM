@@ -66,10 +66,12 @@ import { canalDesativado } from "@/lib/channels/desativado";
 import { lerEstadoDoCanal } from "@/lib/channels/estado";
 import { fonteDeTemplates } from "@/lib/channels/templates-fonte";
 import { useT } from "@/hooks/i18n/useT";
+import type { AceiteDoRiscoNoQrNaTela } from "@/lib/instalacao/aceite-do-risco-no-qr";
 import { AgendaDePausa } from "@/components/connections/AgendaDePausa";
 import { RenomearConexao } from "./RenomearConexao";
 import { DefeitoDoNumero, numeroComDefeito } from "./DefeitoDoNumero";
 import { DialogoDeNumeroRestrito } from "./DialogoDeNumeroRestrito";
+import { ConfirmarPausaDoCanal } from "./ConfirmarPausaDoCanal";
 import { CODIGO_NUMERO_RESTRITO } from "@/lib/channels/restricao-na-reconexao";
 
 type Variant = "success" | "warning" | "error" | "neutral";
@@ -265,8 +267,10 @@ export function ConnectionsClient({
   wahaConfigured,
   qrInicial,
   aoFecharQrInicial,
+  aceiteDoRiscoNoQr,
 }: {
   wahaConfigured: boolean;
+  aceiteDoRiscoNoQr?: AceiteDoRiscoNoQrNaTela;
   /**
    * Sessão que chega pedindo QR pela URL (`/app/connections?qr=<id>`), vinda da
    * faixa de conexão caída. Abre o diálogo de pareamento direto, sem passar
@@ -313,6 +317,8 @@ export function ConnectionsClient({
   const [antiBanId, setAntiBanId] = useState<string | null>(null);
   const [gruposId, setGruposId] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<ChannelSession | null>(null);
+  /** Canal esperando a confirmação de pausa (#6217). Retomar não passa por aqui. */
+  const [pausaParaConfirmar, setPausaParaConfirmar] = useState<ChannelSession | null>(null);
   /** Recusa por número restrito (#5892): o que a rota disse e o que confirmar refaz. */
   const [restricaoPendente, setRestricaoPendente] = useState<{
     ate: string | null;
@@ -884,7 +890,9 @@ export function ConnectionsClient({
                         ? `${t("Retomar")} ${channelLabel(c, t)}`
                         : `${t("Pausar")} ${channelLabel(c, t)}`
                     }
-                    onClick={() => void handleToggleDisabled(c)}
+                    onClick={() =>
+                      pausado ? void handleToggleDisabled(c) : setPausaParaConfirmar(c)
+                    }
                   >
                     {busyId === c.id ? (
                       <CircleNotch size={14} className="animate-spin" aria-hidden />
@@ -947,11 +955,26 @@ export function ConnectionsClient({
         />
       )}
 
+      {pausaParaConfirmar && (
+        <ConfirmarPausaDoCanal
+          aberto
+          nomeDoCanal={channelLabel(pausaParaConfirmar, t)}
+          ocupado={busyId === pausaParaConfirmar.id}
+          onCancelar={() => setPausaParaConfirmar(null)}
+          onConfirmar={() => {
+            const alvo = pausaParaConfirmar;
+            setPausaParaConfirmar(null);
+            void handleToggleDisabled(alvo);
+          }}
+        />
+      )}
+
       {qr && (
         <QrDialog
           sessionId={qr.sessionId}
           title={qr.title}
           wahaConfigured={wahaConfigured}
+          aceiteDoRiscoNoQr={aceiteDoRiscoNoQr}
           onClose={fecharQr}
           onConnected={handleConnected}
           onForcePair={forcePair}
@@ -1138,10 +1161,30 @@ function ExcluirCanalDialog({
   );
 }
 
+/**
+ * Quanto a janela do QR espera a sessão sair de STARTING antes de oferecer a
+ * saída forçada. Curto de propósito: o start normal costuma virar
+ * SCAN_QR_CODE em poucos segundos, e um número já pareado pode ficar parado em
+ * STARTING sem nunca sair de lá — esperar mais só deixa o operador olhando um
+ * spinner sem ter o que clicar.
+ */
+const PRAZO_DO_START_MS = 30_000;
+
+/** Status em que a janela do QR ainda não tem nada a mostrar além do spinner. */
+function aguardandoStart(status: string): boolean {
+  return (
+    status !== "SCAN_QR_CODE" &&
+    status !== "WORKING" &&
+    status !== "FAILED" &&
+    status !== "STOPPED"
+  );
+}
+
 function QrDialog({
   sessionId,
   title,
   wahaConfigured,
+  aceiteDoRiscoNoQr,
   onClose,
   onConnected,
   onForcePair,
@@ -1149,6 +1192,7 @@ function QrDialog({
   sessionId: string;
   title: string;
   wahaConfigured: boolean;
+  aceiteDoRiscoNoQr?: AceiteDoRiscoNoQrNaTela;
   onClose: () => void;
   onConnected: () => void;
   onForcePair: (sessionId: string) => Promise<void>;
@@ -1157,7 +1201,27 @@ function QrDialog({
   const [status, setStatus] = useState<string>("STARTING");
   const [tick, setTick] = useState(0);
   const [pairing, setPairing] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
+  const [chaveEstourada, setChaveEstourada] = useState<string | null>(null);
+  // A confirmação vale para a espera em que foi pedida: com a mesma chave do
+  // prazo, ela some sozinha quando o status muda ou outra tentativa começa.
+  const [chaveConfirmando, setChaveConfirmando] = useState<string | null>(null);
   const done = useRef(false);
+
+  // O prazo é por espera, não por visita à janela: a chave muda quando o status
+  // muda ou quando o botão força outra tentativa, então o estado «estourou» se
+  // reinicia sozinho sem um setState síncrono dentro do efeito. `tentativa`
+  // existe porque no caminho de STARTING o status não muda ao clicar — sem ela
+  // o prazo velho continuaria estourado e a saída apareceria na hora, colada no
+  // spinner da nova tentativa.
+  const chaveDaEspera = `${status}:${tentativa}`;
+  const estourou = aguardandoStart(status) && chaveEstourada === chaveDaEspera;
+
+  useEffect(() => {
+    if (!aguardandoStart(status)) return;
+    const prazo = setTimeout(() => setChaveEstourada(chaveDaEspera), PRAZO_DO_START_MS);
+    return () => clearTimeout(prazo);
+  }, [status, chaveDaEspera]);
 
   useEffect(() => {
     if (!wahaConfigured) return;
@@ -1221,7 +1285,7 @@ function QrDialog({
         </DialogHeader>
         <div className="flex min-h-[16rem] flex-col items-center justify-center gap-3 py-2">
           {status === "SCAN_QR_CODE" ? (
-            <PairingOptions key={sessionId} sessionId={sessionId} qr={
+            <PairingOptions key={sessionId} sessionId={sessionId} aceiteDoRiscoNoQr={aceiteDoRiscoNoQr} onCancelar={onClose} qr={
             // Sem `key={tick}`: trocar só o src reaproveita o mesmo <img>, e o
             // browser segura o frame anterior até decodificar o novo. Remontar o
             // elemento a cada refresh é o que causaria o flash branco.
@@ -1269,6 +1333,62 @@ function QrDialog({
                 ) : (
                   <ArrowsClockwise size={14} aria-hidden />
                 )}
+                {t("Gerar novo QR")}
+              </Button>
+            </div>
+          ) : estourou && chaveConfirmando === chaveDaEspera ? (
+            // O `force` desconecta o número e obriga a escanear de novo, e o
+            // pareamento talvez voltasse sozinho no restart suave do vigia: o
+            // clique que descarta a credencial pede confirmação (issue #6639).
+            <div className="flex flex-col items-center gap-3 text-center">
+              <p className="text-sm">{t("Desconectar este número e gerar um QR novo? Será preciso escanear de novo.")}</p>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pairing}
+                  onClick={() => setChaveConfirmando(null)}
+                >
+                  {t("Cancelar")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={pairing}
+                  onClick={async () => {
+                    setPairing(true);
+                    try {
+                      await onForcePair(sessionId);
+                      setStatus("STARTING");
+                      setTentativa((v) => v + 1);
+                    } catch (err) {
+                      mostrarErroDeConexao(err, "Não foi possível gerar um novo QR.", t);
+                    } finally {
+                      setPairing(false);
+                    }
+                  }}
+                >
+                  {pairing && <CircleNotch size={14} className="animate-spin" aria-hidden />}
+                  {t("Confirmar")}
+                </Button>
+              </div>
+            </div>
+          ) : estourou ? (
+            // A sessão passou do prazo curto sem virar QR, conectar nem falhar.
+            // Em número já pareado o start suave devolve a sessão para STARTING
+            // e ela pode não sair mais de lá: sem esta saída a janela ficava em
+            // «Preparando o código…» para sempre. O `force` (stop + LOGOUT +
+            // start) descarta a credencial e devolve um QR — é o único caminho
+            // que resolve, e aqui ele existe mesmo com o número já pareado,
+            // depois de uma confirmação.
+            <div className="flex flex-col items-center gap-3 text-center">
+              <p className="text-sm text-error-fg">
+                {t(
+                  "A sessão não subiu depois do tempo de espera. Gere um novo QR para tentar outra vez — o número já pareado vai precisar ser escaneado de novo.",
+                )}
+              </p>
+              <Button size="sm" onClick={() => setChaveConfirmando(chaveDaEspera)}>
+                <ArrowsClockwise size={14} aria-hidden />
                 {t("Gerar novo QR")}
               </Button>
             </div>

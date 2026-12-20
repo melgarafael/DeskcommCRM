@@ -44,7 +44,10 @@
  * unitário. O I/O fica em quem chama.
  */
 import { PROVEDORES } from "./provedores";
-import type { DecisaoDeTranscricao } from "@/lib/messaging/media/escada-de-transcricao";
+import {
+  PROVEDOR_DE_SERVICO_COMPATIVEL,
+  type DecisaoDeTranscricao,
+} from "@/lib/messaging/media/escada-de-transcricao";
 import { transcreveAudio } from "@/lib/agent-engine/edge/llm/capabilities";
 import { PONTO_POR_ID, type PontoDeIa } from "./registro";
 
@@ -75,6 +78,13 @@ export type OrigemDaEscolha =
    * mostraria a chamada que falhou e não a que respondeu ao cliente.
    */
   | "reserva_do_modelo"
+  /**
+   * A assinatura do ChatGPT recusou a chamada (limite de uso, login, servidor
+   * ou rede) e a chave de reserva da organização respondeu (#6304). Linha
+   * própria porque a linha de sucesso precisa dizer que a chamada caiu na
+   * reserva — antes só o `provider` mudava e o motivo da queda sumia.
+   */
+  | "reserva_da_assinatura"
   | "padrao_da_organizacao"
   /** O Jev mediu e a nota dele decidiu. Também a linha de falha do clima sem reserva (ver Execuções). */
   | "jev"
@@ -121,6 +131,8 @@ export const EXPLICACAO_DA_ORIGEM: Record<OrigemDaEscolha, string> = {
     "O modelo escolhido para este ponto devolveu o resultado fora do formato duas vezes; a chamada foi repetida no modelo do agente.",
   reserva_do_modelo:
     "O modelo principal não estava disponível (cota, servidor ou tempo esgotado); a reserva configurada no agente respondeu esta chamada.",
+  reserva_da_assinatura:
+    "A assinatura do ChatGPT não respondeu (limite de uso, login ou servidor); a chave de reserva da organização respondeu esta chamada.",
   padrao_da_organizacao: "Usando o padrão da organização.",
   fixo_do_produto: "O produto resolve este ponto sozinho — não há modelo a escolher.",
   // Duas origens, uma por desfecho: a frase única ("se ele está em observação,
@@ -143,6 +155,11 @@ export interface LinhaDeBinding {
   credential_id: string | null;
   model_id: string;
   base_url: string | null;
+  /**
+   * Idioma da ESCUTA deste ponto (#4713). Só o ponto de transcrição lê a
+   * coluna; opcional aqui para quem monta a linha em teste não precisar dela.
+   */
+  languages?: string[] | null;
   is_enabled: boolean;
 }
 
@@ -203,6 +220,12 @@ export interface DecisaoDeBinding {
    * existir voltaria a ser uma falha muda.
    */
   avisos: string[];
+  /**
+   * Idiomas configurados no PONTO (#4713) — hoje só o serviço compatível com
+   * OpenAI do ponto de transcrição tem este campo. `null` = nenhum, e o
+   * serviço detecta sozinho.
+   */
+  languages?: string[] | null;
   /**
    * O que valeria SEM a economia — só quando `origem` é
    * `economico_do_provedor`. O seam tenta este modelo se o econômico falhar:
@@ -540,11 +563,21 @@ export function decidirBinding(entrada: EntradaDaDecisao): DecisaoDeBinding {
         );
       }
     }
+    // O ENDEREÇO e o IDIOMA do ponto (#4713) voltam para a tela quando o
+    // degrau anunciado é o serviço da própria organização: é neles que o
+    // operador edita o que já está gravado. Nos demais degraus não há o que
+    // editar aqui, e devolver um `base_url` de linha antiga deixaria o cartão
+    // mostrando um endereço que ninguém vai usar.
+    const doServicoDaOrganizacao =
+      entrada.binding?.is_enabled === true &&
+      entrada.binding.provider === escada.anuncio.provider &&
+      entrada.binding.provider === PROVEDOR_DE_SERVICO_COMPATIVEL;
     return {
       provider: escada.anuncio.provider,
       modelId: escada.anuncio.modelId,
-      credentialId: null,
-      baseUrl: null,
+      credentialId: doServicoDaOrganizacao ? entrada.binding!.credential_id : null,
+      baseUrl: doServicoDaOrganizacao ? entrada.binding!.base_url : null,
+      languages: doServicoDaOrganizacao ? (entrada.binding!.languages ?? null) : null,
       origem: "fixo_do_produto",
       motivo: escada.motivo,
       avisos,

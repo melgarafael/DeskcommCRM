@@ -116,7 +116,7 @@ export function ClientePelaVenda({
             "Dentro desta janela, a conversa de quem acabou de comprar não abre negócio nenhum — é o \"chegou certinho?\" dos primeiros dias. Zero desliga a janela e o negócio nasce sempre. Nada do que já existe é apagado ou fechado: a janela só decide se um card NOVO nasce.",
           )}
         </p>
-        <div className="mt-2 flex items-end gap-2">
+        <div className="mt-2 flex items-stretch gap-2">
           <Input
             id="pos_venda_dias"
             className="w-24"
@@ -128,6 +128,7 @@ export function ClientePelaVenda({
           <Button
             type="button"
             size="sm"
+            className="h-auto lg:h-auto"
             disabled={isPending || !podeMudar || janelaInvalida || Number(janela) === janelaGravada}
             onClick={() => salvar(valor, Number(janela))}
           >

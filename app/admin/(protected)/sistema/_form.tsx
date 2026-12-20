@@ -457,6 +457,22 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     descricao:
       "Ligado, a tela de conexão entra no hub do CRM e no ⌘K, e a rota de webhook aceita os avisos de pedido da Loja Integrada; pedido criado, pago, enviado ou cancelado vira e atualiza a linha em Pedidos. Desligado, a tela e a porta somem e o webhook responde 404 sem receber nada; a conexão já salva fica guardada para quando o módulo voltar.",
   },
+  {
+    modulo: "canal_sms",
+    id: "modulo-canal-sms",
+    rotulo: "Canal de SMS",
+    descricao:
+      "Ligado, cada empresa ganha em Conexões uma aba para conectar um número de SMS, com a conta e a chave do fornecedor. As mensagens que chegam ao número caem no Inbox, e a resposta sai pelo mesmo número, também pela IA, pelos follow-ups e pelas automações; campanhas não passam por ele. Desligado, a aba some e ninguém conecta um número novo; um número já conectado segue atendendo até a empresa desconectá-lo.",
+    foraDoMenu: "Não cria porta no menu do CRM: ele libera uma aba em",
+    painelEm: "/app/connections",
+  },
+  {
+    modulo: "yampi",
+    id: "modulo-yampi",
+    rotulo: "Conector nativo Yampi",
+    descricao:
+      "Ligado, libera a tela de integração da Yampi, o receptor de webhooks e os gatilhos de pedidos, PIX pendente, pagamento recusado, rastreio e carrinho abandonado nas automações. Desligado, quem não usa Yampi não vê a tela nem os gatilhos, e o receptor recusa webhooks com 404.",
+  },
 ];
 
 /**

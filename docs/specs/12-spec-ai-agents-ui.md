@@ -209,6 +209,23 @@ Na edição da versão, a seção **Follow-up** expõe controles independentes:
 O PATCH envia somente a propriedade alterada dentro de `followup`; o servidor
 preserva as demais propriedades da versão.
 
+### 3.2.2 Palavras que chamam uma pessoa na hora (`handoff_keywords`)
+
+O campo mostra o aviso: **estas palavras casam por trecho** (`atendente` também
+casa `atendentes`, e qualquer palavra casa dentro de outra). **Se quem responde é
+o robô de outra empresa e ele se identifica, o agente lê a mensagem em vez de
+passar a conversa; um robô que não se identifica ainda pode disparar a
+passagem.** Evite palavras comuns em menus e saudações automáticas, como
+`desconto`, `responsável` ou `dono`.
+
+A palavra configurada passa pela mesma guarda de robô que o padrão do engine
+(`ehRespostaDeRobo`, issue 3106; estendida à palavra na #6390, doc 520). O robô
+"se identifica" por uma de três marcas: o pedido é opção de um menu que pede a
+escolha, a mensagem se declara automação, ou a resposta chega até 60 s depois da
+mensagem nossa que abriu a conversa. Ficam de fora o robô sem marca que responde
+depois do primeiro minuto e o menu numerado sem instrução de escolha. O
+casamento continua por substring.
+
 ### 3.3 Validações de form (Zod, sincronizadas com Spec 10)
 
 | Campo | Regra | Mensagem |

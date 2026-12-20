@@ -59,7 +59,9 @@ describe("caminho 1 — alerta no navegador não entrega aviso", () => {
 describe("caminho 2 — realtime do inbox é consequência da lista (etapa 7)", () => {
   it("a lista filtrada não mostra nada quando a invalidação chega", () => {
     const src = semComentarios(fonte("app", "api", "v1", "conversations", "_handler.ts"));
-    expect(src).toMatch(/\.not\("contact_id",\s*"in"/);
+    // 9765: o corte é o eq do campo calculado, não mais `.not("contact_id", "in")`.
+    expect(src).toMatch(/query = query\.eq\("contato_pessoal", false\)/);
+    expect(src).not.toMatch(/\.not\("contact_id",\s*"in"/);
   });
 });
 

@@ -13,6 +13,7 @@ import { Composer } from "@/components/inbox/Composer";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Paginacao } from "@/components/ui/paginacao";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useVoiceCall } from "@/components/voice/VoiceCallContext";
@@ -48,8 +49,7 @@ import {
   type RoteiroDoFunil,
   type RoteirosDoFunil,
 } from "@/lib/cold-call/roteiros";
-import { IDIOMAS } from "@/lib/i18n/idiomas";
-import { traduzir } from "@/lib/i18n/dicionario";
+import { emTodoIdioma } from "@/lib/i18n/em-todo-idioma";
 import { liberarSons, tocarAtendeu, tocarDiscando, tocarEncerrou, tocarRecusada } from "@/lib/cold-call/sons";
 import { GuiaDoColdCall, guiaJaVisto } from "./_guia";
 import {
@@ -57,8 +57,6 @@ import {
   CalendarCheck,
   CalendarPlus,
   CaretDown,
-  CaretLeft,
-  CaretRight,
   ChartBar,
   Check,
   Clock,
@@ -83,7 +81,7 @@ import {
 import { cn } from "@/lib/utils";
 
 // Todas as grafias que o nome de fábrica já teve na tela, em qualquer idioma.
-const NOMES_DE_FABRICA: ReadonlySet<string> = new Set(IDIOMAS.map((i) => traduzir(NOME_DO_ROTEIRO_PRINCIPAL, i)));
+const NOMES_DE_FABRICA: ReadonlySet<string> = new Set(emTodoIdioma(NOME_DO_ROTEIRO_PRINCIPAL));
 
 interface Tentativa {
   resultado: ResultadoDaLigacao | null;
@@ -124,7 +122,6 @@ interface Dados {
 }
 
 const CHAVE = ["cold-call"];
-const POR_PAGINA = 12;
 
 function dataEHora(iso: string, idioma: string): string {
   return new Date(iso).toLocaleString(idioma, { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -363,6 +360,7 @@ function Fila({
   const [busca, setBusca] = useState("");
   const [titular, setTitular] = useState("");
   const [pagina, setPagina] = useState(0);
+  const [tamanho, setTamanho] = useState(20);
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
   const [removendo, setRemovendo] = useState<Lead | null>(null);
   const membros = useTeamMembers({ enabled: podeGerenciar });
@@ -387,9 +385,9 @@ function Fila({
     return filtrarLigacoes(base, busca).filter((l) => !titular || l.responsavel_id === titular);
   }, [busca, etapa, fila, leads, titular]);
 
-  const paginas = Math.max(1, Math.ceil(visiveis.length / POR_PAGINA));
+  const paginas = Math.max(1, Math.ceil(visiveis.length / tamanho));
   const atual = Math.min(pagina, paginas - 1);
-  const daPagina = visiveis.slice(atual * POR_PAGINA, (atual + 1) * POR_PAGINA);
+  const daPagina = visiveis.slice(atual * tamanho, (atual + 1) * tamanho);
   const tudoMarcado = daPagina.length > 0 && daPagina.every((l) => marcados.has(l.id));
 
   const remover = useMutation({
@@ -641,16 +639,10 @@ function Fila({
         )}
 
         {visiveis.length > 0 && (
-          <footer className="flex items-center justify-end gap-2 border-t border-border/60 p-3">
-            <span className="mr-auto pl-1 text-xs tabular-nums text-text-muted">
-              {t("Página")} {atual + 1} {t("de")} {paginas}
-            </span>
-            <Button variant="outline" size="sm" disabled={atual === 0} onClick={() => setPagina(atual - 1)}>
-              <CaretLeft size={14} className="mr-1" aria-hidden /> {t("Anterior")}
-            </Button>
-            <Button variant="outline" size="sm" disabled={atual >= paginas - 1} onClick={() => setPagina(atual + 1)}>
-              {t("Próxima")} <CaretRight size={14} className="ml-1" aria-hidden />
-            </Button>
+          <footer className="space-y-2 border-t border-border/60 p-3">
+            <p className="text-xs text-text-muted">{t("A paginação considera os contatos carregados.")}</p>
+            <Paginacao pagina={atual + 1} totalDePaginas={paginas} total={visiveis.length} tamanho={tamanho}
+              onPagina={(n) => setPagina(n - 1)} onTamanho={(n) => { setTamanho(n); setPagina(0); }} />
           </footer>
         )}
       </section>
@@ -747,7 +739,21 @@ function EditorDoRoteiro({
 
   return (
     <Dialog open onOpenChange={(aberto) => !aberto && aoFechar()}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent
+        className={cn(
+          "max-w-2xl",
+          // No celular a barra de navegação de baixo (`nav[data-barra-inferior]`)
+          // é `fixed z-40` e cobre o rodapé deste diálogo, incluindo o botão
+          // Salvar. A reserva que a casca publica em `--rodape-ocupado`
+          // (`lib/ui/rodape-ocupado.tsx`) já inclui a área segura do iOS: o teto
+          // de altura desconta a faixa e o `top` recua metade dela para o
+          // diálogo continuar centralizado na área livre, o mesmo arranjo que a
+          // janela da conversa faz com `bottom`/`height`. Acima de `md` não há
+          // barra de baixo e nada muda.
+          "max-md:max-h-[calc(100dvh-2rem-var(--rodape-ocupado,0px))]",
+          "max-md:top-[calc(50%_-_var(--rodape-ocupado,0px)/2)]",
+        )}
+      >
         <DialogHeader>
           <DialogTitle>{t("Roteiros de cold call")}</DialogTitle>
         </DialogHeader>

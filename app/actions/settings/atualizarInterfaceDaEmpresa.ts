@@ -11,6 +11,7 @@ import { audit } from "@/lib/audit";
 import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
 import { invalidarOrg } from "@/lib/auth/cache-curto";
 import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
+import { hostDoAtalho } from "@/lib/branding/atalhos-do-menu";
 import {
   interfaceSettingsSchema,
   interfaceTemDestino,
@@ -95,6 +96,26 @@ export async function atualizarBloqueioAteAssumir(ligado: boolean): Promise<Inte
   });
 }
 
+/**
+ * O audit log guarda o NOME e o DOMÍNIO de cada ferramenta externa (#6197), não o
+ * endereço inteiro — a mesma projeção dos atalhos da instalação
+ * (`updateAtalhosDoMenu`). O caminho e a query de um link são do sistema de
+ * terceiro e não precisam morar na trilha de auditoria.
+ */
+function paraAuditoria(settings: InterfaceSettings): Record<string, unknown> {
+  const { ferramentas_externas, ...resto } = settings;
+  if (!ferramentas_externas) return resto;
+  return {
+    ...resto,
+    ferramentas_externas: ferramentas_externas.map((f) => ({
+      nome: f.nome,
+      host: hostDoAtalho(f.url),
+      modo: f.modo,
+      papelMinimo: f.papelMinimo,
+    })),
+  };
+}
+
 function travaGravada(raw: unknown): boolean {
   return typeof raw === "object" && raw !== null && (raw as Record<string, unknown>).bloquearAteAssumir === true;
 }
@@ -152,7 +173,7 @@ async function gravarInterface(
     requestId,
     ip,
     userAgent,
-    metadata: { fields_changed: ["interface_settings"], interface_settings: novo },
+    metadata: { fields_changed: ["interface_settings"], interface_settings: paraAuditoria(novo) },
   });
 
   // Mesmo evento que `updateTenant` publica: quem escuta "a empresa mudou" não

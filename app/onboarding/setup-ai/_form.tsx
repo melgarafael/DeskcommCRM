@@ -6,7 +6,9 @@ import { useT } from "@/hooks/i18n/useT";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
+import { Radio } from "@/components/ui/checkbox";
+import { OnboardingActions } from "../_components/OnboardingActions";
 import { Textarea } from "@/components/ui/textarea";
 import { createDefaultAgent, skipAi } from "@/app/actions/onboarding/createDefaultAgent";
 import type { EstadoDoItem, ItemDaColuna, OndeLigar } from "@/lib/ai/guardrails/lista-de-conferencia";
@@ -154,9 +156,11 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
         });
       }}
     >
-      <div className="space-y-5 rounded-lg border bg-background p-6">
-        <div className="space-y-2">
-          <Label htmlFor="name">{t("Como ele vai se chamar")}</Label>
+      <div className="space-y-5 rounded-lg border bg-surface p-6">
+        <Field
+          label={t("Como ele vai se chamar")}
+          description={t("É o nome que aparece para o seu time. O cliente vê só a conversa.")}
+        >
           <Input
             id="name"
             name="name"
@@ -166,10 +170,7 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
             maxLength={80}
             required
           />
-          <p className="text-xs text-muted-foreground">
-            {t("É o nome que aparece para o seu time. O cliente vê só a conversa.")}
-          </p>
-        </div>
+        </Field>
 
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">{t("O jeito dele falar")}</legend>
@@ -179,16 +180,15 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
                 key={j.id}
                 className={cn(
                   "flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors",
-                  jeito === j.id ? "border-primary bg-primary/5" : "hover:bg-muted/40",
+                  jeito === j.id ? "border-accent bg-accent-soft" : "border-border hover:bg-surface-elevated",
                 )}
               >
-                <input
-                  type="radio"
+                <Radio
                   name="prompt_template"
                   value={j.id}
                   checked={jeito === j.id}
                   onChange={() => setJeito(j.id)}
-                  className="mt-1"
+                  className="mt-0.5"
                 />
                 <span>
                   <span className="block text-sm font-medium">{t(j.titulo)}</span>
@@ -199,8 +199,12 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
           </div>
         </fieldset>
 
-        <div className="space-y-2">
-          <Label htmlFor="regras_da_casa">{t("As regras da casa (opcional)")}</Label>
+        <Field
+          label={t("As regras da casa (opcional)")}
+          description={t(
+              "O que vale para qualquer atendimento aqui. Pode deixar em branco agora e escrever depois — ele aprende com você ao longo do tempo.",
+            )}
+        >
           <Textarea
             id="regras_da_casa"
             name="regras_da_casa"
@@ -214,12 +218,7 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
               t("Sempre chame o cliente pelo primeiro nome.")
             }
           />
-          <p className="text-xs text-muted-foreground">
-            {t(
-              "O que vale para qualquer atendimento aqui. Pode deixar em branco agora e escrever depois — ele aprende com você ao longo do tempo.",
-            )}
-          </p>
-        </div>
+        </Field>
       </div>
 
       {/*
@@ -229,7 +228,7 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
         exatamente essa.
       */}
       <div className="grid gap-3 sm:grid-cols-2">
-        <section className="rounded-lg border bg-background p-4">
+        <section className="rounded-lg border bg-surface p-6">
           <h3 className="text-sm font-medium">{t("O que ele já sabe fazer")}</h3>
           <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
             {capacidades.map((c) => (
@@ -237,7 +236,7 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
             ))}
           </ul>
         </section>
-        <section className="rounded-lg border bg-background p-4">
+        <section className="rounded-lg border bg-surface p-6">
           <h3 className="text-sm font-medium">{t("O que ele nunca faz")}</h3>
           <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
             {conferencias.map((c) => (
@@ -394,8 +393,9 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
         </div>
       )}
 
-      <div className="flex flex-wrap justify-between gap-2">
-        <Button
+      <OnboardingActions
+        secondary={
+          <Button
           type="button"
           variant="ghost"
           disabled={pending}
@@ -403,10 +403,12 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
         >
           {t("Pular")}
         </Button>
+        }
+      >
         <Button type="submit" disabled={pending}>
           {pending ? t("Criando...") : t("Criar e continuar")}
         </Button>
-      </div>
+      </OnboardingActions>
     </form>
   );
 }
