@@ -6639,7 +6639,6 @@ export type Database = {
           merged_at: string | null;
           name: string | null;
           name_lookup_at: string | null;
-          nao_quer_ofertas: boolean;
           organization_id: string;
           person_id: string | null;
           phone_label: string | null;
@@ -6705,7 +6704,6 @@ export type Database = {
           merged_at?: string | null;
           name?: string | null;
           name_lookup_at?: string | null;
-          nao_quer_ofertas?: boolean;
           organization_id: string;
           person_id?: string | null;
           phone_label?: string | null;
@@ -6770,7 +6768,6 @@ export type Database = {
           merged_at?: string | null;
           name?: string | null;
           name_lookup_at?: string | null;
-          nao_quer_ofertas?: boolean;
           organization_id?: string;
           person_id?: string | null;
           phone_label?: string | null;

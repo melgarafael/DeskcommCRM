@@ -34,6 +34,7 @@ import {
 } from '../human-handoff';
 import type { TurnoNoPortao } from './atendimento';
 import { ehPalavraDeOptOutIsolada } from '@/lib/opt-out/deteccao';
+import { recusaRegistrada } from '@/lib/lgpd/recusa-registrada';
 import { textoDaConfirmacaoDeOfertas } from '@/lib/opt-out/saida-de-marketing';
 
 /** O que o turno já tem em memória quando julga os pedidos. Nada aqui é lido do banco. */
@@ -135,9 +136,10 @@ export async function passarQuemPediuPessoa(
  * CRM. Cancela os follow-ups agendados de tabela. Nada disso reverte (regra dura nº 2).
  */
 /**
- * #6433 — o contato já está no estado «não quer ofertas»? Leitura que falha
- * devolve `false` (volta ao caminho conservador de sempre: aviso genérico e
- * passagem a humano), nunca um estado que não foi lido.
+ * #6433 — o contato já está na recusa de marketing (`contacts.consent.marketing`,
+ * a régua única `recusaRegistrada`)? Leitura que falha devolve `false` (volta ao
+ * caminho conservador de sempre: aviso genérico e passagem a humano), nunca um
+ * estado que não foi lido.
  */
 async function contatoJaNaoQuerOfertas(
   pool: TurnoDoPedido['pool'],
@@ -145,11 +147,11 @@ async function contatoJaNaoQuerOfertas(
   leadId: string,
 ): Promise<boolean> {
   try {
-    const { rows } = await pool.query<{ nao_quer_ofertas: boolean }>(
-      'select nao_quer_ofertas from public.contacts where organization_id = $1 and id = $2',
+    const { rows } = await pool.query<{ consent: unknown }>(
+      'select consent from public.contacts where organization_id = $1 and id = $2',
       [tenantId, leadId],
     );
-    return rows[0]?.nao_quer_ofertas === true;
+    return recusaRegistrada(rows[0]?.consent, 'marketing');
   } catch {
     return false;
   }

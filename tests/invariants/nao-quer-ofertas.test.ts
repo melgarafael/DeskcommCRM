@@ -3,8 +3,11 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 
+import { recusaRegistrada } from "@/lib/lgpd/recusa-registrada";
+import { consentComSemInteresse } from "@/lib/lgpd/sem-interesse";
 import {
   aplicarSaidaDeMarketing,
+  provaDeMarketingRespondido,
   textoDaConfirmacaoDeOfertas,
   type BancoDaSaidaDeMarketing,
   type CategoriaDoFluxo,
@@ -21,10 +24,15 @@ import { GOV_ORG, GOV_SESSION, seedGov } from "./gov-helpers";
  * sobre Postgres de verdade, com um adaptador `pg` que faz as MESMAS queries
  * que o adaptador Supabase faz em produção. O que se mede:
  *
- *   * SAIR/PARAR isolado respondido a uma mensagem de Marketing (fluxo sem
- *     marcação = Marketing, o padrão seguro) grava `contacts.nao_quer_ofertas`,
- *     NÃO grava `is_blocked`, encerra o fluxo de Marketing e o sem marcação,
- *     MANTÉM o fluxo de Serviço ativo, e devolve a confirmação;
+ *   * SAIR/PARAR isolado respondido a uma mensagem PROVADA de Marketing (fluxo
+ *     sem marcação = Marketing, o padrão seguro) grava a RECUSA DE MARKETING em
+ *     `contacts.consent.marketing` (a mesma do «sem interesse», origem
+ *     `conversa_de_marketing`), NÃO grava `is_blocked`, encerra o fluxo de
+ *     Marketing e o sem marcação, MANTÉM o fluxo de Serviço ativo, e devolve a
+ *     confirmação;
+ *   * sem a prova (conversa comum, sem a inscrição na última mensagem
+ *     outbound; ou conversa de prospecção), a palavra isolada mantém o
+ *     bloqueio total de hoje;
  *   * o pedido explícito «não me mande mais nada» mantém o bloqueio total de
  *     hoje (`is_blocked`), sem confirmação de «ofertas»;
  *   * a palavra isolada respondida a uma mensagem de Serviço também mantém o
@@ -127,16 +135,26 @@ async function marcarMensagemRespondida(
   );
 }
 
+/** Marca a conversa como de prospecção (`conversations.metadata.prospecting_campaign_id`). */
+async function marcarConversaDeProspeccao(conversationId: string, campanhaId: string): Promise<void> {
+  await pool.query(
+    `update conversations
+        set metadata = jsonb_set(coalesce(metadata, '{}'::jsonb), '{prospecting_campaign_id}', to_jsonb($2::text))
+      where organization_id = $1 and id = $3`,
+    [GOV_ORG, campanhaId, conversationId],
+  );
+}
+
 /** Adaptador `pg` com as MESMAS queries do adaptador Supabase de produção. */
 function bancoDaSaidaDoPg(): BancoDaSaidaDeMarketing {
   return {
     async lerContato(organizationId, contactId) {
       const { rows } = await pool.query<{
         is_blocked: boolean;
-        nao_quer_ofertas: boolean;
+        consent: unknown;
         is_personal: boolean | null;
       }>(
-        `select is_blocked, nao_quer_ofertas, is_personal
+        `select is_blocked, consent, is_personal
            from contacts where organization_id = $1 and id = $2`,
         [organizationId, contactId],
       );
@@ -144,38 +162,65 @@ function bancoDaSaidaDoPg(): BancoDaSaidaDeMarketing {
       if (!linha) return null;
       return {
         is_blocked: linha.is_blocked === true,
-        nao_quer_ofertas: linha.nao_quer_ofertas === true,
+        consent: linha.consent,
         is_personal: linha.is_personal === true,
       };
     },
 
     async categoriaDaConversaRespondida(organizationId, conversationId) {
-      if (!conversationId) return "marketing";
-      const { rows } = await pool.query<{ categoria: string }>(
-        `select p.categoria
-           from messages m
-           join followup_enrollments e
-             on e.organization_id = m.organization_id
-            and e.id::text = m.metadata->>'followup_enrollment_id'
-           join followup_flow_pointers p
-             on p.organization_id = e.organization_id
-            and p.id = e.pointer_id
-          where m.organization_id = $1
-            and m.conversation_id = $2
-            and m.direction = 'outbound'
-            and m.metadata ? 'followup_enrollment_id'
-          order by m.created_at desc
-          limit 1`,
+      if (!conversationId) return null;
+      const { rows } = await pool.query<{
+        conversa_metadata: unknown;
+        mensagem_metadata: { followup_enrollment_id?: unknown } | null;
+        categoria_inscricao: string | null;
+      }>(
+        `select
+           (select metadata from conversations
+             where organization_id = $1 and id = $2) as conversa_metadata,
+           (select metadata from messages
+             where organization_id = $1 and conversation_id = $2 and direction = 'outbound'
+             order by created_at desc limit 1) as mensagem_metadata,
+           (select p.categoria
+              from messages m
+              join followup_enrollments e
+                on e.organization_id = m.organization_id
+               and e.id::text = m.metadata->>'followup_enrollment_id'
+              join followup_flow_pointers p
+                on p.organization_id = e.organization_id
+               and p.id = e.pointer_id
+             where m.organization_id = $1
+               and m.conversation_id = $2
+               and m.direction = 'outbound'
+               and m.metadata ? 'followup_enrollment_id'
+             order by m.created_at desc
+             limit 1) as categoria_inscricao`,
         [organizationId, conversationId],
       );
-      return rows[0]?.categoria === "servico" ? "servico" : "marketing";
+      const linha = rows[0];
+      if (!linha) return null;
+      return provaDeMarketingRespondido({
+        metadataDaConversa: linha.conversa_metadata,
+        enrollmentIdDaMensagem: linha.mensagem_metadata?.followup_enrollment_id,
+        categoriaDoFluxoDaInscricao: linha.categoria_inscricao,
+      });
     },
 
-    async marcarNaoQuerOfertas(organizationId, contactId) {
-      const r = await pool.query(
-        `update contacts set nao_quer_ofertas = true
-          where organization_id = $1 and id = $2`,
+    async registrarRecusaDeMarketing(organizationId, contactId) {
+      const { rows } = await pool.query<{ consent: unknown }>(
+        `select consent from contacts where organization_id = $1 and id = $2`,
         [organizationId, contactId],
+      );
+      // A recusa é a mesma que `registrarSemInteresse` grava (função pura
+      // `consentComSemInteresse`); o adaptador de produção chama o escritor.
+      const novo = consentComSemInteresse(rows[0]?.consent, {
+        agora: new Date().toISOString(),
+        origem: "conversa_de_marketing",
+      });
+      if (!novo) return true; // recusa de marketing já registrada por outra origem
+      const r = await pool.query(
+        `update contacts set consent = $3::jsonb
+          where organization_id = $1 and id = $2`,
+        [organizationId, contactId, JSON.stringify(novo)],
       );
       return (r.rowCount ?? 0) > 0;
     },
@@ -239,13 +284,17 @@ function bancoDaSaidaDoPg(): BancoDaSaidaDeMarketing {
 
 async function estadoDoContato(contactId: string): Promise<{
   is_blocked: boolean;
-  nao_quer_ofertas: boolean;
+  consent: unknown;
 }> {
-  const { rows } = await pool.query<{ is_blocked: boolean; nao_quer_ofertas: boolean }>(
-    `select is_blocked, nao_quer_ofertas from contacts where organization_id = $1 and id = $2`,
+  const { rows } = await pool.query<{ is_blocked: boolean; consent: unknown }>(
+    `select is_blocked, consent from contacts where organization_id = $1 and id = $2`,
     [GOV_ORG, contactId],
   );
   return rows[0]!;
+}
+
+function recusaDeMarketing(consent: unknown): Record<string, unknown> | undefined {
+  return (consent as { marketing?: Record<string, unknown> } | null)?.marketing;
 }
 
 async function statusDaInscricao(enrollmentId: string): Promise<string> {
@@ -257,7 +306,7 @@ async function statusDaInscricao(enrollmentId: string): Promise<string> {
 }
 
 describe("#6433 — «não quer ofertas» no banco real", () => {
-  it("SAIR isolado numa mensagem de Marketing: marca «não quer ofertas», encerra o fluxo sem marcação e confirma; Serviço continua elegível", async () => {
+  it("SAIR isolado numa mensagem de Marketing: grava a recusa em consent.marketing, encerra o fluxo sem marcação e confirma; Serviço continua elegível", async () => {
     const { contactId, conversationId } = await semearContato(GOV_ORG);
     // Fluxo SEM MARCAÇÃO: o padrão seguro é Marketing (#6433).
     const semMarcacao = await semearFluxo("Fluxo sem marcação");
@@ -281,7 +330,12 @@ describe("#6433 — «não quer ofertas» no banco real", () => {
 
     const estado = await estadoDoContato(contactId);
     expect(estado.is_blocked).toBe(false);
-    expect(estado.nao_quer_ofertas).toBe(true);
+    expect(recusaRegistrada(estado.consent, "marketing")).toBe(true);
+    expect(recusaDeMarketing(estado.consent)).toMatchObject({
+      granted: false,
+      motivo: "sem_interesse",
+      origem: "conversa_de_marketing",
+    });
 
     expect(await statusDaInscricao(inscricao)).toBe("cancelled");
 
@@ -298,6 +352,48 @@ describe("#6433 — «não quer ofertas» no banco real", () => {
     );
     expect(eventos).toHaveLength(1);
     expect(eventos[0]?.payload.reason).toBe("nao_quer_ofertas");
+  });
+
+  it("palavra isolada SEM prova (conversa comum, sem a mensagem do fluxo): bloqueia tudo", async () => {
+    const { contactId, conversationId } = await semearContato(GOV_ORG);
+    // Existe uma inscrição viva de Marketing, mas a mensagem respondida NÃO é
+    // a do fluxo (a conversa nem tem outbound): falta a prova.
+    const marketing = await semearFluxo("Fluxo Marketing sem prova");
+    await inscrever(GOV_ORG, contactId, marketing);
+
+    const r = await aplicarSaidaDeMarketing(bancoDaSaidaDoPg(), {
+      organizationId: GOV_ORG,
+      contactId,
+      conversationId,
+      texto: "PARAR",
+    });
+
+    expect(r.acao).toBe("bloqueio_total");
+    expect(r.confirmacao).toBeNull();
+    const estado = await estadoDoContato(contactId);
+    expect(estado.is_blocked).toBe(true);
+    expect(recusaRegistrada(estado.consent, "marketing")).toBe(false);
+  });
+
+  it("palavra isolada em conversa de PROSPECÇÃO: bloqueia tudo, mesmo com inscrição de fluxo marketing", async () => {
+    const { contactId, conversationId } = await semearContato(GOV_ORG);
+    const marketing = await semearFluxo("Fluxo Marketing na prospecção");
+    const inscricao = await inscrever(GOV_ORG, contactId, marketing);
+    await marcarMensagemRespondida(GOV_ORG, contactId, conversationId, inscricao);
+    await marcarConversaDeProspeccao(conversationId, "campanha-1");
+
+    const r = await aplicarSaidaDeMarketing(bancoDaSaidaDoPg(), {
+      organizationId: GOV_ORG,
+      contactId,
+      conversationId,
+      texto: "SAIR",
+    });
+
+    expect(r.acao).toBe("bloqueio_total");
+    expect(r.confirmacao).toBeNull();
+    const estado = await estadoDoContato(contactId);
+    expect(estado.is_blocked).toBe(true);
+    expect(recusaRegistrada(estado.consent, "marketing")).toBe(false);
   });
 
   it("pedido explícito «não me mande mais nada» mantém o bloqueio total de hoje", async () => {
@@ -317,7 +413,7 @@ describe("#6433 — «não quer ofertas» no banco real", () => {
     expect(r.confirmacao).toBeNull();
     const estado = await estadoDoContato(contactId);
     expect(estado.is_blocked).toBe(true);
-    expect(estado.nao_quer_ofertas).toBe(false);
+    expect(recusaRegistrada(estado.consent, "marketing")).toBe(false);
   });
 
   it("palavra isolada respondida a uma mensagem de Serviço mantém o bloqueio total", async () => {
@@ -337,6 +433,6 @@ describe("#6433 — «não quer ofertas» no banco real", () => {
     expect(r.confirmacao).toBeNull();
     const estado = await estadoDoContato(contactId);
     expect(estado.is_blocked).toBe(true);
-    expect(estado.nao_quer_ofertas).toBe(false);
+    expect(recusaRegistrada(estado.consent, "marketing")).toBe(false);
   });
 });

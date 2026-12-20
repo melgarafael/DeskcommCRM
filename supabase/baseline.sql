@@ -98886,17 +98886,12 @@ begin
 end
 $cura_9774$;
 
--- ---- não quer ofertas: consentimento separado do bloqueio total (migration 9751, #6433) ----
+-- ---- não quer ofertas: recusa de marketing separada do bloqueio total (migration 9751, #6433) ----
 -- Espelho de supabase/migrations/20261217170923_9751_nao_quer_ofertas.sql.
--- Aditiva e idempotente; os dois defaults ('false' e 'marketing') são o
--- comportamento de hoje. Não cria função, mas entra ACIMA da VARREDURA anon
--- pelo mesmo motivo de todo apêndice novo.
-alter table public.contacts
-  add column if not exists nao_quer_ofertas boolean not null default false;
-
-comment on column public.contacts.nao_quer_ofertas is
-  'Contato pediu para não receber ofertas (#6433): corta fluxos e modelos de Marketing e mantém confirmações e lembretes de Serviço. O bloqueio total (is_blocked) continua sendo o outro estado. Quem marcou/quando fica na auditoria.';
-
+-- Aditiva e idempotente; o default ('marketing') é o comportamento de hoje.
+-- Sem coluna nova em `contacts`: a recusa vive em `contacts.consent.marketing`
+-- (escritor único, `registrarSemInteresse`). Não cria função, mas entra ACIMA
+-- da VARREDURA anon pelo mesmo motivo de todo apêndice novo.
 alter table public.followup_flow_pointers
   add column if not exists categoria text not null default 'marketing';
 
@@ -98907,7 +98902,7 @@ do $$ begin
 exception when duplicate_object then null; end $$;
 
 comment on column public.followup_flow_pointers.categoria is
-  'Categoria declarada do fluxo de follow-up (#6433): marketing (padrão seguro para fluxo sem marcação) ou servico. Quem tem contacts.nao_quer_ofertas não entra nem permanece em fluxo de marketing.';
+  'Categoria declarada do fluxo de follow-up (#6433): marketing (padrão seguro para fluxo sem marcação) ou servico. Quem tem recusa de marketing em contacts.consent.marketing não entra nem permanece em fluxo de marketing.';
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --

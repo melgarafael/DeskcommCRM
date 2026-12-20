@@ -768,7 +768,9 @@ export function ContactDetailClient({
                       : `${t("Recusa registrada")} `}
                     {recusaDeOfertas?.origem === "conversa_de_prospeccao"
                       ? t("na conversa da prospecção")
-                      : t("pela equipe")}
+                      : recusaDeOfertas?.origem === "conversa_de_marketing"
+                        ? t("na conversa de Marketing")
+                        : t("pela equipe")}
                     {". "}
                     {t("Este contato disse que não tem interesse e não entra em prospecção nem em campanhas.")}
                   </p>

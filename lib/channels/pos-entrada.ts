@@ -929,14 +929,16 @@ export async function aplicarOptOutPendente(admin: Admin, pedido: PedidoDeSaida)
 /**
  * 1 · Quem pediu para sair, sai — pelo estado que o pedido pediu.
  *
- * A partir da #6433 (fatia 1), a palavra isolada (STOP/PARAR/SAIR) numa
- * mensagem de Marketing grava `contacts.nao_quer_ofertas` — corta fluxos e
- * modelos de Marketing e mantém as mensagens de Serviço (confirmação de
- * agendamento, lembrete de revisão, aviso de peça). O pedido explícito de não
- * receber mais nada ("não me mande mais nada") e a palavra respondida a uma
- * mensagem de Serviço continuam gravando o bloqueio total de sempre
- * (`is_blocked`). A decisão e os encerramentos moram em
- * `lib/opt-out/saida-de-marketing.ts`; aqui fica só o audit e os fechamentos
+ * A partir da #6433 (fatia 1), a palavra isolada (STOP/PARAR/SAIR) respondida
+ * a uma mensagem de Marketing PROVADA (fluxo de follow-up de Marketing, fora
+ * de prospecção) grava a RECUSA DE MARKETING em `contacts.consent.marketing`
+ * pelo escritor que já existe (`registrarSemInteresse`, origem
+ * `conversa_de_marketing`): corta fluxos e modelos de Marketing e mantém os
+ * fluxos de Serviço (lembretes de agenda e avisos de Serviço). O pedido
+ * explícito de não receber mais nada ("não me mande mais nada") e a palavra
+ * respondida a uma mensagem de Serviço — ou sem a prova — continuam gravando o
+ * bloqueio total de sempre (`is_blocked`). A decisão e os encerramentos moram
+ * em `lib/opt-out/saida-de-marketing.ts`; aqui fica só o audit e os fechamentos
  * do bloqueio total.
  *
  * `false` = o pedido existe e o estado não foi gravado.
@@ -952,6 +954,7 @@ async function aplicarOptOut(admin: Admin, entrada: PedidoDeSaida): Promise<bool
       conversationId: entrada.conversationId,
       texto: entrada.texto,
       idioma: null,
+      requestId: entrada.requestId ?? null,
     });
   } catch (err) {
     // Falhar em silêncio aqui é o pior desfecho possível do arquivo inteiro:
@@ -972,18 +975,8 @@ async function aplicarOptOut(admin: Admin, entrada: PedidoDeSaida): Promise<bool
   if (resultado.acao === "nenhum" || resultado.acao === "ja_bloqueado") return true;
 
   if (resultado.acao === "nao_quer_ofertas") {
-    await audit({
-      action: "contact.marketing_opt_out",
-      organizationId: entrada.organizationId,
-      resourceType: "contact",
-      requestId: entrada.requestId,
-      metadata: {
-        reason: "stop_keyword",
-        contact_id: entrada.contactId,
-        origem: entrada.origem,
-        encerradas: resultado.encerradas,
-      },
-    });
+    // A auditoria é a do escritor (`lgpd.consent_changed`, com a origem
+    // `conversa_de_marketing`): aqui só fica o log operacional.
     logger.info("pos-entrada: contato marcado como 'não quer ofertas'", {
       organization_id: entrada.organizationId,
       contact_id: entrada.contactId,

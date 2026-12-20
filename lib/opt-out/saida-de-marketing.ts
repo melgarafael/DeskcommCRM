@@ -10,10 +10,13 @@
  *
  * Aqui a decisão separa os dois estados:
  *
- *   * «não quer ofertas» — `contacts.nao_quer_ofertas`: o contato continua
- *     recebendo fluxos de Serviço (e as demais mensagens de serviço), e para de
- *     receber fluxos de Marketing (categoria `marketing`, que é também o padrão
- *     seguro de fluxo sem marcação) e modelos de Marketing;
+ *   * «não quer ofertas» — a RECUSA DE MARKETING em `contacts.consent.marketing`
+ *     (`{ granted: false, declined_at, motivo: "sem_interesse", origem:
+ *     "conversa_de_marketing" }`, gravada pelo escritor que já existe,
+ *     `registrarSemInteresse`): o contato continua recebendo fluxos de Serviço
+ *     (e as demais mensagens de serviço), e para de receber fluxos de Marketing
+ *     (categoria `marketing`, que é também o padrão seguro de fluxo sem
+ *     marcação) e modelos de Marketing;
  *   * «não quer nada» — o bloqueio total de hoje (`is_blocked`): continua
  *     valendo para o pedido explícito de não receber mais nada ("não me mande
  *     mais nada", "pare de me mandar mensagem"…) e para a palavra isolada
@@ -24,6 +27,15 @@
  * outra frase que `ehPedidoDeOptOut` reconhece é pedido explícito e mantém o
  * bloqueio total.
  *
+ * ═══ A PROVA (#6433, desenho do mantenedor) ═══
+ *
+ * A palavra isolada vira «não quer ofertas» SÓ com a prova de que a mensagem
+ * respondida veio de um fluxo de follow-up de Marketing: a última mensagem
+ * outbound leva `metadata.followup_enrollment_id` → inscrição → fluxo cuja
+ * categoria é `marketing`, e a conversa NÃO é de prospecção
+ * (`metadata.prospecting_campaign_id`). Sem essa prova, PARAR continua
+ * bloqueando tudo, como antes (`decidirSaida` recebe `null`).
+ *
  * O botão de opt-out da Meta e a classificação herdada da categoria do modelo
  * aprovado ficam declarados para as próximas fatias: nesta, a categoria é a
  * coluna `followup_flow_pointers.categoria` e o padrão de fluxo sem marcação é
@@ -31,10 +43,13 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { Actor } from "@/lib/api/handlers/types";
 import { STATUS_QUE_A_RECUSA_ALCANCA } from "@/lib/followup/encerrar-pela-recusa";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
+import { campanhaDeProspeccaoDaConversa } from "@/lib/lgpd/sem-interesse";
+import { registrarSemInteresse } from "@/lib/lgpd/registrar-sem-interesse";
 import { ehPalavraDeOptOutIsolada, ehPedidoDeOptOut } from "@/lib/opt-out/deteccao";
 
 /** Vocabulário da coluna `followup_flow_pointers.categoria` (migration 9751). */
@@ -45,7 +60,7 @@ export const CATEGORIA_PADRAO_DO_FLUXO: CategoriaDoFluxo = "marketing";
 
 /** A frase da confirmação, no dicionário (`lib/i18n/dicionario.ts`). */
 export const TEXTO_DA_CONFIRMACAO_DE_OFERTAS =
-  "Pronto: você não vai mais receber ofertas e promoções por aqui. Confirmações e lembretes de serviço continuam chegando. Se preferir não receber mais nada, responda: não me mande mais nada.";
+  "Pronto: você não vai mais receber ofertas e promoções por aqui. Os lembretes de agenda e os avisos de serviço continuam chegando. Se preferir não receber mais nada, responda: não me mande mais nada.";
 
 /** O `cancel_reason` curto que a fila mostra. */
 export const MOTIVO_DO_CANCELAMENTO = "nao_quer_ofertas";
@@ -65,7 +80,8 @@ export interface ResultadoDaSaida {
 
 export interface ContatoDoConsentimento {
   is_blocked: boolean;
-  nao_quer_ofertas: boolean;
+  /** O `contacts.consent` cru: a régua é `recusaRegistrada(consent, "marketing")`. */
+  consent: unknown;
   is_personal?: boolean;
 }
 
@@ -82,11 +98,25 @@ export interface InscricaoVivaDaSaida {
  */
 export interface BancoDaSaidaDeMarketing {
   lerContato(organizationId: string, contactId: string): Promise<ContatoDoConsentimento | null>;
+  /**
+   * A categoria PROVADA da mensagem respondida, ou `null` quando não há prova
+   * (sem inscrição, sem fluxo, conversa de prospecção). `null` = bloqueio total.
+   */
   categoriaDaConversaRespondida(
     organizationId: string,
     conversationId: string | null,
-  ): Promise<CategoriaDoFluxo>;
-  marcarNaoQuerOfertas(organizationId: string, contactId: string, agora: string): Promise<boolean>;
+  ): Promise<CategoriaDoFluxo | null>;
+  /**
+   * Grava a recusa de marketing no `contacts.consent` pelo escritor que já
+   * existe (`registrarSemInteresse`, origem `conversa_de_marketing`).
+   * `false` = a recusa não ficou registrada.
+   */
+  registrarRecusaDeMarketing(
+    organizationId: string,
+    contactId: string,
+    conversationId: string | null,
+    requestId: string | null,
+  ): Promise<boolean>;
   bloquearTotal(organizationId: string, contactId: string, agora: string): Promise<boolean>;
   listarInscricoesVivas(organizationId: string, contactId: string): Promise<InscricaoVivaDaSaida[]>;
   categoriaDoFluxo(organizationId: string, pointerId: string): Promise<CategoriaDoFluxo>;
@@ -110,11 +140,35 @@ export interface PedidoDeSaidaDeMarketing {
   conversationId: string | null;
   texto: string | null | undefined;
   idioma?: string | null;
+  /** Para a linha de auditoria de `lgpd.consent_changed` que o escritor emite. */
+  requestId?: string | null;
 }
 
 /** Categoria segura: só `servico` escapa do Marketing; qualquer outro valor é Marketing. */
 export function categoriaEfetiva(categoria: string | null | undefined): CategoriaDoFluxo {
   return categoria === "servico" ? "servico" : CATEGORIA_PADRAO_DO_FLUXO;
+}
+
+/**
+ * A PROVA de que a mensagem respondida veio de um fluxo de Marketing: a
+ * inscrição da última mensagem outbound → fluxo de categoria `marketing`, e a
+ * conversa NÃO é de prospecção. Sem a prova, `null`: o chamador bloqueia tudo,
+ * como antes da #6433.
+ */
+export function provaDeMarketingRespondido(input: {
+  metadataDaConversa: unknown;
+  enrollmentIdDaMensagem: unknown;
+  /** A categoria do fluxo da inscrição; `null`/`undefined` = inscrição ou fluxo não achados. */
+  categoriaDoFluxoDaInscricao: string | null | undefined;
+}): CategoriaDoFluxo | null {
+  if (campanhaDeProspeccaoDaConversa(input.metadataDaConversa)) return null;
+  if (typeof input.enrollmentIdDaMensagem !== "string" || input.enrollmentIdDaMensagem === "") {
+    return null;
+  }
+  if (input.categoriaDoFluxoDaInscricao === null || input.categoriaDoFluxoDaInscricao === undefined) {
+    return null;
+  }
+  return categoriaEfetiva(input.categoriaDoFluxoDaInscricao);
 }
 
 export function textoDaConfirmacaoDeOfertas(idioma?: string | null): string {
@@ -124,16 +178,16 @@ export function textoDaConfirmacaoDeOfertas(idioma?: string | null): string {
 }
 
 /**
- * A régua pura: palavra isolada em mensagem de Marketing → «não quer ofertas»;
- * pedido explícito (frase com objeto) ou palavra respondida a Serviço →
- * bloqueio total; o resto não é saída.
+ * A régua pura: palavra isolada em mensagem de Marketing PROVADA → «não quer
+ * ofertas»; pedido explícito (frase com objeto), palavra respondida a Serviço
+ * ou sem prova de Marketing → bloqueio total; o resto não é saída.
  */
 export function decidirSaida(input: {
   texto: string | null | undefined;
   categoria: string | null | undefined;
 }): "seguir" | "nao_quer_ofertas" | "bloqueio_total" {
   if (!ehPedidoDeOptOut(input.texto)) return "seguir";
-  if (categoriaEfetiva(input.categoria) === "marketing" && ehPalavraDeOptOutIsolada(input.texto)) {
+  if (input.categoria === "marketing" && ehPalavraDeOptOutIsolada(input.texto)) {
     return "nao_quer_ofertas";
   }
   return "bloqueio_total";
@@ -174,8 +228,16 @@ export async function aplicarSaidaDeMarketing(
     return resultado("bloqueio_total");
   }
 
-  const gravou = await banco.marcarNaoQuerOfertas(pedido.organizationId, pedido.contactId, agora);
-  if (!gravou) throw new Error("nao_quer_ofertas_nao_gravado");
+  // A recusa vai para `contacts.consent.marketing` pelo escritor que já existe
+  // (auditoria `lgpd.consent_changed`, desfazer na aba LGPD). `registrarSemInteresse`
+  // só encerra follow-up de prospecção; os de Marketing são encerrados aqui.
+  const registrou = await banco.registrarRecusaDeMarketing(
+    pedido.organizationId,
+    pedido.contactId,
+    pedido.conversationId,
+    pedido.requestId ?? null,
+  );
+  if (!registrou) throw new Error("recusa_de_marketing_nao_gravada");
 
   let encerradas = 0;
   try {
@@ -220,13 +282,16 @@ export async function aplicarSaidaDeMarketing(
   });
 }
 
+/** Quem age na saída disparada pelo inbound do canal (a mesma origem do `pos-entrada`). */
+const ATOR_DO_CANAL: Actor = { type: "webhook_source", id: "canal-inbound" };
+
 /** O adaptador de produção: o admin Supabase que a ingestão já recebe. */
 export function bancoDaSaidaDoSupabase(admin: SupabaseClient): BancoDaSaidaDeMarketing {
   return {
     async lerContato(organizationId, contactId) {
       const { data, error } = await admin
         .from("contacts")
-        .select("is_blocked, nao_quer_ofertas, is_personal")
+        .select("is_blocked, consent, is_personal")
         .eq("organization_id", organizationId)
         .eq("id", contactId)
         .maybeSingle();
@@ -234,19 +299,30 @@ export function bancoDaSaidaDoSupabase(admin: SupabaseClient): BancoDaSaidaDeMar
       if (!data) return null;
       const linha = data as unknown as {
         is_blocked: boolean;
-        nao_quer_ofertas: boolean;
+        consent: unknown;
         is_personal: boolean | null;
       };
       return {
         is_blocked: linha.is_blocked === true,
-        nao_quer_ofertas: linha.nao_quer_ofertas === true,
+        consent: linha.consent,
         is_personal: linha.is_personal === true,
       };
     },
 
     async categoriaDaConversaRespondida(organizationId, conversationId) {
-      if (!conversationId) return CATEGORIA_PADRAO_DO_FLUXO;
+      if (!conversationId) return null;
       try {
+        const { data: conversa, error: errConversa } = await admin
+          .from("conversations")
+          .select("metadata")
+          .eq("organization_id", organizationId)
+          .eq("id", conversationId)
+          .maybeSingle();
+        if (errConversa) throw new Error(errConversa.message);
+        const metadataDaConversa = (conversa as unknown as { metadata?: unknown } | null)?.metadata;
+        // Conversa de prospecção não é prova de fluxo de Marketing: bloqueio total.
+        if (campanhaDeProspeccaoDaConversa(metadataDaConversa)) return null;
+
         const { data: mensagem, error: errMensagem } = await admin
           .from("messages")
           .select("metadata")
@@ -258,19 +334,21 @@ export function bancoDaSaidaDoSupabase(admin: SupabaseClient): BancoDaSaidaDeMar
           .maybeSingle();
         if (errMensagem) throw new Error(errMensagem.message);
         const metadata = (mensagem as unknown as { metadata?: unknown } | null)?.metadata;
-        if (!metadata || typeof metadata !== "object") return CATEGORIA_PADRAO_DO_FLUXO;
-        const bruto = (metadata as Record<string, unknown>).followup_enrollment_id;
-        if (typeof bruto !== "string" || bruto === "") return CATEGORIA_PADRAO_DO_FLUXO;
+        const enrollmentId =
+          metadata && typeof metadata === "object"
+            ? (metadata as Record<string, unknown>).followup_enrollment_id
+            : null;
+        if (typeof enrollmentId !== "string" || enrollmentId === "") return null;
 
         const { data: inscricao, error: errInscricao } = await admin
           .from("followup_enrollments")
           .select("pointer_id")
           .eq("organization_id", organizationId)
-          .eq("id", bruto)
+          .eq("id", enrollmentId)
           .maybeSingle();
         if (errInscricao) throw new Error(errInscricao.message);
         const pointerId = (inscricao as unknown as { pointer_id?: string | null } | null)?.pointer_id;
-        if (!pointerId) return CATEGORIA_PADRAO_DO_FLUXO;
+        if (!pointerId) return null;
 
         const { data: pointer, error: errPointer } = await admin
           .from("followup_flow_pointers")
@@ -279,31 +357,37 @@ export function bancoDaSaidaDoSupabase(admin: SupabaseClient): BancoDaSaidaDeMar
           .eq("id", pointerId)
           .maybeSingle();
         if (errPointer) throw new Error(errPointer.message);
-        return categoriaEfetiva(
-          (pointer as unknown as { categoria?: string | null } | null)?.categoria,
-        );
+        const categoriaDoFluxoDaInscricao = (
+          pointer as unknown as { categoria?: string | null } | null
+        )?.categoria;
+        return provaDeMarketingRespondido({
+          metadataDaConversa,
+          enrollmentIdDaMensagem: enrollmentId,
+          categoriaDoFluxoDaInscricao,
+        });
       } catch (err) {
-        // Padrão seguro: sem conseguir provar que a mensagem era de Serviço,
-        // ela é tratada como Marketing.
-        logger.warn("nao_quer_ofertas: categoria da mensagem respondida não lida; tratando como Marketing", {
+        // Sem a prova legível, o caminho é o de sempre: bloqueio total.
+        logger.warn("nao_quer_ofertas: prova de Marketing não lida; mantendo o bloqueio total", {
           organization_id: organizationId,
           conversation_id: conversationId,
           detail: err instanceof Error ? err.message.slice(0, 160) : "desconhecido",
         });
-        return CATEGORIA_PADRAO_DO_FLUXO;
+        return null;
       }
     },
 
-    async marcarNaoQuerOfertas(organizationId, contactId) {
-      // Sem `.select()`: é a mesma escrita incondicional do bloqueio total.
-      // O contato já foi lido por `lerContato`; a linha existe.
-      const { error } = await admin
-        .from("contacts")
-        .update({ nao_quer_ofertas: true })
-        .eq("organization_id", organizationId)
-        .eq("id", contactId);
-      if (error) throw new Error(error.message);
-      return true;
+    async registrarRecusaDeMarketing(organizationId, contactId, conversationId, requestId) {
+      const r = await registrarSemInteresse(admin, {
+        organizationId,
+        contactId,
+        origem: "conversa_de_marketing",
+        actor: ATOR_DO_CANAL,
+        requestId: requestId ?? `marketing-opt-out:${contactId}`,
+        ...(conversationId ? { conversationId } : {}),
+      });
+      // `ja_recusado`: a recusa de marketing já estava registrada por outra
+      // origem — o estado que a saída pediu já vale.
+      return r.gravado ? true : r.motivo === "ja_recusado";
     },
 
     async bloquearTotal(organizationId, contactId, agora) {

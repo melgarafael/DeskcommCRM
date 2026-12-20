@@ -207,11 +207,13 @@ const admin = {
             if (tabela === "contacts" && _colunas === "is_personal") {
               return { data: { is_personal: caminhoWaha === "pessoal" }, error: null };
             }
-            if (tabela === "contacts" && _colunas.includes("nao_quer_ofertas")) {
+            if (tabela === "contacts" && _colunas.includes("consent")) {
+              // Sem prova de Marketing (conversa comum, sem inscrição na
+              // mensagem respondida): o contato não tem recusa registrada.
               return {
                 data: {
                   is_blocked: false,
-                  nao_quer_ofertas: false,
+                  consent: null,
                   is_personal: caminhoWaha === "pessoal",
                 },
                 error: null,
@@ -373,15 +375,17 @@ describe("opt-out", () => {
     // sem sair — que é pior que nunca ter prometido, porque ela responde, nada
     // acontece, e conclui que foi ignorada.
     //
-    // #6433: a palavra isolada responde a uma mensagem de Marketing (a
-    // abordagem fria) e grava «não quer ofertas», não o bloqueio total.
+    // #6433 (desenho do mantenedor): a palavra isolada só vira «não quer
+    // ofertas» com a PROVA de que a mensagem respondida veio de um fluxo de
+    // Marketing. Aqui a conversa não tem essa prova — e sem prova PARAR
+    // continua bloqueando tudo, como antes.
     for (const locale of ["pt-BR", "es-AR", "en-US"]) {
       ultimoUpdate = null;
       await rodar({ texto: palavraDeSaida(locale) });
       expect(
         ultimoUpdate,
-        `o rodapé de ${locale} promete "${palavraDeSaida(locale)}" e a ingestão não marcou a saída`,
-      ).toMatchObject({ nao_quer_ofertas: true });
+        `o rodapé de ${locale} promete "${palavraDeSaida(locale)}" e a ingestão não bloqueou`,
+      ).toMatchObject({ is_blocked: true, blocked_reason: "stop_keyword" });
     }
   });
 
@@ -451,13 +455,13 @@ describe("opt-out", () => {
     );
   });
 
-  it("registra a auditoria de «não quer ofertas» na palavra isolada de Marketing", async () => {
+  it("palavra isolada SEM prova de Marketing registra o bloqueio total, não a recusa de marketing", async () => {
     await rodar({ texto: "STOP" });
     expect(audit).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "contact.marketing_opt_out", organizationId: "org-1" }),
+      expect.objectContaining({ action: "contact.blocked", organizationId: "org-1" }),
     );
     expect(audit).not.toHaveBeenCalledWith(
-      expect.objectContaining({ action: "contact.blocked" }),
+      expect.objectContaining({ action: "lgpd.consent_changed" }),
     );
   });
 

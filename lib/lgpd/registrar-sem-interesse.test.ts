@@ -193,6 +193,22 @@ describe("registrarSemInteresse", () => {
     expect(encerraDemandaSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("#6433: a origem conversa_de_marketing grava a mesma recusa e audita com ela", async () => {
+    const r = await registrarSemInteresse(bancoFalso(), {
+      ...PEDIDO,
+      origem: "conversa_de_marketing",
+      conversationId: "conv-mkt",
+    });
+    expect(r).toMatchObject({ gravado: true });
+    const marketing = (estado.contato?.consent as Record<string, Record<string, unknown>>).marketing;
+    expect(marketing).toMatchObject({ granted: false, motivo: "sem_interesse", origem: "conversa_de_marketing" });
+    expect(auditSpy.mock.calls[0]?.[0]?.metadata).toMatchObject({
+      consentimento: "recusado",
+      origem: "conversa_de_marketing",
+      conversation_id: "conv-mkt",
+    });
+  });
+
   /**
    * A frase vai gravada como `reason` da atividade e a linha do tempo a traduz só na
    * leitura, com `t(item.reason)`. Sem a chave no dicionário e no catálogo em inglês,

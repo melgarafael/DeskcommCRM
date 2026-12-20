@@ -61,9 +61,9 @@ import { TEXTOS_PAREAMENTO_DE_VOZ } from "./pareamento-de-voz";
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
-  "Pronto: você não vai mais receber ofertas e promoções por aqui. Confirmações e lembretes de serviço continuam chegando. Se preferir não receber mais nada, responda: não me mande mais nada.": {
-    es: "Listo: ya no vas a recibir más ofertas y promociones por aquí. Las confirmaciones y los recordatorios de servicio siguen llegando. Si prefieres no recibir nada más, responde: no me mandes más nada.",
-    en: "Done: you will no longer receive offers and promotions here. Service confirmations and reminders will keep coming. If you prefer not to receive anything else, reply: do not send me anything else.",
+  "Pronto: você não vai mais receber ofertas e promoções por aqui. Os lembretes de agenda e os avisos de serviço continuam chegando. Se preferir não receber mais nada, responda: não me mande mais nada.": {
+    es: "Listo: ya no vas a recibir más ofertas y promociones por aquí. Los recordatorios de agenda y los avisos de servicio siguen llegando. Si prefieres no recibir nada más, responde: no me mandes más nada.",
+    en: "Done: you will no longer receive offers and promotions here. Agenda reminders and service notices will keep coming. If you prefer not to receive anything else, reply: do not send me anything else.",
   },
   "Categoria do fluxo": { es: "Categoría del flujo", en: "Flow category" },
   "Marketing (ofertas e promoções)": { es: "Marketing (ofertas y promociones)", en: "Marketing (offers and promotions)" },
@@ -14823,6 +14823,7 @@ export const DICIONARIO: Traducoes = {
   "Recusa registrada em": { es: "Rechazo registrado el" },
   "Recusa registrada": { es: "Rechazo registrado" },
   "na conversa da prospecção": { es: "en la conversación de prospección" },
+  "na conversa de Marketing": { es: "en la conversación de Marketing" },
   "pela equipe": { es: "por el equipo" },
   "Este contato disse que não tem interesse e não entra em prospecção nem em campanhas.": { es: "Este contacto dijo que no tiene interés y no entra en prospección ni en campañas." },
   "Desfazer recusa": { es: "Deshacer rechazo" },
