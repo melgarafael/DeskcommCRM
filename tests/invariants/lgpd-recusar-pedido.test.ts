@@ -62,6 +62,7 @@ const database = pgComoSupabase(pool);
 
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { POST as recusar } from "@/app/api/v1/lgpd/requests/[id]/refuse/route";
+import { POST as aprovar } from "@/app/api/v1/lgpd/requests/[id]/approve/route";
 import { processLgpdRedact } from "@/workers/lgpd-redact-worker";
 
 const ORG = "97810000-0000-4000-8000-000000000001";
@@ -130,6 +131,9 @@ afterEach(() => {
 });
 
 afterAll(async () => {
+  await pool.query("drop trigger if exists teste_emit_falha on public.event_log");
+  await pool.query("delete from event_log where organization_id = any($1)", [ORGS]);
+  await pool.query("delete from idempotency_keys where organization_id = any($1)", [ORGS]);
   await pool.query("delete from lgpd_requests where organization_id = any($1)", [ORGS]);
   await pool.query("delete from contacts where organization_id = any($1)", [ORGS]);
   await pool.query("delete from organizations where id = any($1)", [ORGS]);
@@ -246,5 +250,72 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
     expect((await lerPedido(id)).status).toBe("refused");
     const { rows } = await pool.query("select name, is_anonymized from contacts where id = $1", [contato]);
     expect(rows[0]).toEqual({ name: "Titular", is_anonymized: false });
+  });
+
+  it("aprovação cujo evento não sai devolve o pedido sem a marca: recusável, e o evento automático para na trava", async () => {
+    h.orgAtual = ORG;
+    const loja = "loja-9781";
+    const id = await pedido({
+      tipo: "store_redact",
+      status: "pending_review",
+      attempts: 1,
+      errorMessage: "store_redact_reinstalacao_recente",
+      payload: { store_id: loja },
+    });
+    // A loja foi liberada para outra organização há pouco: é o que arma a trava.
+    await pool.query(
+      `insert into public.api_audit_log (organization_id, action, resource_type, metadata, bypassed_rls, created_at)
+       values ($1, 'nuvemshop.store_released_to_other_org', 'tenant_integration', $2::jsonb, true, now() - interval '1 day')`,
+      [VIZINHA, JSON.stringify({ store_id: loja })],
+    );
+    await pool.query(`
+      create or replace function public.teste_emit_falha() returns trigger language plpgsql as $$
+      begin raise exception 'fila fora do ar de proposito'; end $$`);
+    await pool.query(
+      `create trigger teste_emit_falha before insert on public.event_log for each row
+       when (new.entity_id = '${id}'::uuid) execute function public.teste_emit_falha()`,
+    );
+
+    const res = await aprovar(
+      new NextRequest(`http://localhost/api/v1/lgpd/requests/${id}/approve`, {
+        method: "POST",
+        headers: { "Idempotency-Key": randomUUID() },
+        body: JSON.stringify({ approved_reason: "Conferido com a loja, pode seguir." }),
+      }),
+      { params: Promise.resolve({ id }) },
+    );
+    expect(res.status).toBe(503);
+    await pool.query("drop trigger if exists teste_emit_falha on public.event_log");
+
+    // 1. A marca da aprovação não ficou gravada.
+    const { rows } = await pool.query(
+      "select status, attempts, error_message, request_payload from lgpd_requests where id = $1",
+      [id],
+    );
+    expect(rows[0]).toEqual({
+      status: "pending_review",
+      attempts: 1,
+      error_message: "store_redact_reinstalacao_recente",
+      request_payload: { store_id: loja },
+    });
+
+    // 2. O evento automático que estava na fila continua parado na trava.
+    const r = await processLgpdRedact({
+      id: randomUUID(),
+      organization_id: ORG,
+      event_type: "lgpd.redact_received",
+      entity_id: id,
+      entity_kind: "lgpd_request",
+      payload: { request_id: id, scope: "tenant" },
+      metadata: {},
+      consumed_by: [],
+      attempts: 0,
+    } as unknown as EventRow);
+    expect(r.detail).toBe("pending_review_store_redact_reinstalacao_recente");
+
+    // 3. E o pedido segue recusável.
+    h.audit.length = 0;
+    expect((await chamar(id)).status).toBe(200);
+    expect((await lerPedido(id)).status).toBe("refused");
   });
 });

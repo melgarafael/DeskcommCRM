@@ -259,6 +259,10 @@ export async function POST(
         status: request.status,
         attempts: request.attempts,
         error_message: request.error_message,
+        // A marca `aprovacao_manual` sai junto: sem ela gravada, o pedido não
+        // foi aprovado — e com ela, a recusa ficaria barrada e o evento
+        // automático pularia a trava da reinstalação recente (#6680).
+        ...(request.request_type !== "data_request" ? { request_payload: request.request_payload } : {}),
         updated_at: new Date().toISOString(),
       })
       .eq("organization_id", orgId)
