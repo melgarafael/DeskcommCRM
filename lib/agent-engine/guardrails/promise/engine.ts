@@ -14,9 +14,14 @@
  * Euro (`49 €`, `€ 49`, `1 497,00 €`, `49 euros`) entra pelo mesmo critério:
  * sem ele, a trava ficava cega para toda organização que cobra em euro — o
  * agente podia prometer `1 €` e nada vetava.
+ *
+ * Sol peruano (`S/ 249.90`, `S/. 249.90`, `PEN 249.90`, `249.90 soles`) idem,
+ * na convenção es-PE: milhar por vírgula, decimal por ponto (`S/ 1,234.50`).
+ * O prefixo `S/` e o código `PEN` não levam a flag `i`: `s/` é abreviação de
+ * "sem" em pt-BR, e `pen` minúsculo é "pen drive", não moeda.
  */
 
-import { formatCents } from '@/lib/money';
+import { formatCents, parseReaisToCents } from '@/lib/money';
 
 export type PromiseKind = 'price' | 'discount' | 'installments';
 
@@ -25,7 +30,7 @@ export interface DetectedPromise {
   /** preço em centavos; desconto em %; parcelamento em nº de parcelas. */
   value: number;
   /** Moeda que o PRÓPRIO texto escreveu, para o veto responder nela. Ausente = real. */
-  moeda?: 'EUR';
+  moeda?: 'EUR' | 'PEN';
 }
 
 export interface PromiseDecision {
@@ -53,6 +58,12 @@ const MONEY_EU =
   '(?<![\\d.,])(\\d{1,3}(?:[.\\u0020\\u00a0\\u202f]\\d{3})+(?:,\\d{2})?|\\d+(?:,\\d{2})?)(?![.,\\u0020\\u00a0\\u202f]?\\d)';
 const RE_PRICE_EUR_PREFIX = new RegExp(`€\\s*${MONEY_EU}`, 'gi');
 const RE_PRICE_EUR_SUFFIX = new RegExp(`${MONEY_EU}\\s*(?:€|euros?\\b|EUR\\b)`, 'gi');
+// Número monetário es-PE: "1", "249.90", "1,234.50" (milhar ',', decimal '.'). Mesmas
+// bordas do euro: não para no meio de um número (`S/ 1.234,50` não vira `S/ 1.23`), e
+// no sufixo não começa no meio dele. No prefixo, o próprio `S/.` é a borda da esquerda.
+const MONEY_PE = '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{2})?|\\d+(?:\\.\\d{2})?)(?![.,]?\\d)';
+const RE_PRICE_PEN_PREFIX = new RegExp(`(?<![A-Za-z])(?:S\\/\\.?|PEN\\b)\\s*${MONEY_PE}`, 'g');
+const RE_PRICE_PEN_SUFFIX = new RegExp(`(?<![\\d.,])${MONEY_PE}\\s*(?:[Ss]oles\\b|[Ss]ol\\b|SOLES\\b|PEN\\b)`, 'g');
 // Desconto: exige a palavra "desconto"/"off" adjacente ao percentual (conservador —
 // "100% satisfação" não é desconto).
 const RE_DISCOUNT_PREFIX = /desconto\s+(?:de\s+)?(\d{1,3})\s*(?:%|por\s*cento)/gi;
@@ -91,6 +102,9 @@ export function extractPromises(body: string): DetectedPromise[] {
   for (const re of [RE_PRICE_EUR_PREFIX, RE_PRICE_EUR_SUFFIX])
     for (const cents of collect(re, body, (m) => moneyToCents(m[1] ?? '0')))
       out.push({ kind: 'price', value: cents, moeda: 'EUR' });
+  for (const re of [RE_PRICE_PEN_PREFIX, RE_PRICE_PEN_SUFFIX])
+    for (const cents of collect(re, body, (m) => parseReaisToCents(m[1] ?? '', 'PEN') ?? -1))
+      if (cents >= 0) out.push({ kind: 'price', value: cents, moeda: 'PEN' });
   for (const pct of collect(RE_DISCOUNT_PREFIX, body, (m) => Number(m[1])))
     out.push({ kind: 'discount', value: pct });
   for (const pct of collect(RE_DISCOUNT_SUFFIX, body, (m) => Number(m[1])))
@@ -108,7 +122,7 @@ const brl = (cents: number): string =>
   `R$ ${(cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 /** O veto responde na moeda que a mensagem escreveu: "mínimo R$ 39,00" a quem cobra em euro confunde o modelo. */
 const naMoeda = (cents: number, moeda: DetectedPromise['moeda']): string =>
-  moeda === 'EUR' ? formatCents(cents, 'EUR') : brl(cents);
+  moeda ? formatCents(cents, moeda) : brl(cents);
 
 /**
  * Vete quando um valor detectado CONTRADIZ claramente a tabela versionada da org
