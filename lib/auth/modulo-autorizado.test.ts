@@ -9,7 +9,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
-import { HOST_API_VERSION } from "@/lib/extensions/manifest";
+import { HOST_API_VERSION, SUPPORTED_HOST_API_VERSIONS } from "@/lib/extensions/manifest";
+
+// O host aceita mais de uma API (2 e 3, desde o turno do #3477): "acima da faixa do pacote" é abaixo
+// da MENOR que ele ainda lê, e não só abaixo da atual.
+const MENOR_HOST_API = Math.min(...SUPPORTED_HOST_API_VERSIONS);
 
 import { autorizarModulo, MENSAGEM_DA_RECUSA_DO_MODULO, modeloDoCaminho } from "./modulo-autorizado";
 
@@ -244,7 +248,7 @@ describe("autorizarModulo — declarado ∩ consentido", () => {
 
     it("CRM acima da faixa do pacote: module_incompatible, com o token ainda vivo", async () => {
       const b = banco();
-      manifesto(b).host_api = { min: 1, max: HOST_API_VERSION - 1 };
+      manifesto(b).host_api = { min: 1, max: MENOR_HOST_API - 1 };
       expect(await decide(b, "GET", "/api/v1/contacts")).toEqual({
         ok: false,
         codigo: "module_incompatible",
@@ -262,7 +266,7 @@ describe("autorizarModulo — declarado ∩ consentido", () => {
 
     it("voltar à faixa volta a valer na chamada seguinte (sem cache)", async () => {
       const b = banco();
-      manifesto(b).host_api = { min: 1, max: HOST_API_VERSION - 1 };
+      manifesto(b).host_api = { min: 1, max: MENOR_HOST_API - 1 };
       expect((await decide(b, "GET", "/api/v1/contacts")).ok).toBe(false);
       manifesto(b).host_api = { min: 1, max: HOST_API_VERSION };
       expect(await decide(b, "GET", "/api/v1/contacts")).toMatchObject({ ok: true });

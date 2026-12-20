@@ -914,6 +914,16 @@ export const NAV_CATALOG = [
     modulo: "loja_integrada",
   },
   {
+    href: "/app/integrations/yampi",
+    label: "Yampi",
+    description: "Conector nativo de checkout Yampi (pedidos, PIX pendente, rastreio e carrinho abandonado).",
+    icon: "Storefront",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+    modulo: "yampi",
+  },
+  {
     href: "/app/webhooks",
     label: "Webhooks",
     description: "Avise outros sistemas quando algo acontecer aqui dentro.",
@@ -1241,8 +1251,9 @@ export const NAV_CATALOG = [
   },
   {
     href: "/app/settings/aplicativo",
-    label: "App no celular",
-    description: "Instale o sistema na tela de início do celular e receba os avisos.",
+    label: "Instalar o aplicativo",
+    description:
+      "Instale o sistema como aplicativo, no celular ou no computador, e receba os avisos.",
     icon: "DeviceMobile",
     group: "organizacao",
     section: "Sua conta",

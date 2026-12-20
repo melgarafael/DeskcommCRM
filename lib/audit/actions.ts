@@ -70,6 +70,10 @@ export const AUDIT_ACTIONS = [
   "nuvemshop.oauth_failed",
   "nuvemshop.webhook_received",
   "nuvemshop.webhook_invalid_signature",
+  "yampi.connected",
+  "yampi.disconnected",
+  "yampi.webhook_received",
+  "yampi.webhook_invalid_signature",
   "lead.created",
   "lead.updated",
   "lead.deleted",
@@ -285,6 +289,10 @@ export const AUDIT_ACTIONS = [
   "lgpd.redact_completed",
   "lgpd.redact_failed",
   "lgpd.tenant_redacted",
+  // A organização que o `store/redact` antigo deixou `redacted` voltou ao estado
+  // de antes (migration 9774, doc 564). Uma linha por organização, sem ator; o
+  // metadata diz o status restaurado e que os contatos anonimizados não voltam.
+  "lgpd.store_redact_org_restored",
   "lgpd.consent_changed",
   "lgpd.art12_notice_sent",
   "lgpd.manually_approved",
@@ -403,6 +411,10 @@ export const AUDIT_ACTIONS = [
   // Reescreve a URL da assinatura de webhook do canal social pela origem atual
   // (#2863): não arquiva a linha nem cria canal — só reconcilia o endereço.
   "channel.social_webhook_ressincronizado",
+  // Lê os comentários de um vídeo do canal de comentários do YouTube (#5756)
+  // e os grava como conversas na Inbox. A ação é sob demanda e auditada por
+  // conta, vídeo e quantas conversas novas entraram; nada de texto de comentário.
+  "channel.social_comments_read",
   "channel.ai_access_updated",
   // A lista de textos do aparelho que NÃO contam como "uma pessoa assumiu" (por canal).
   "channel.device_messages_ignored_updated",
@@ -654,6 +666,13 @@ export const AUDIT_ACTIONS = [
   "system.update_requested",
   "system.update_finished",
   "system.update_window_missed",
+  // O dono agenda a atualização para uma data e hora, troca o horário ou cancela;
+  // o agendamento pendente some quando alguém atualiza na hora (`update_now`) ou
+  // quando a regra de elegibilidade o torna impossível (`customized`,
+  // `already_installed`). O despacho em si audita `system.update_requested`.
+  "system.update_scheduled",
+  "system.update_schedule_cancelled",
+  "system.update_schedule_dismissed",
   // IA 360 · wave 2 — o retorno agendado deixou de ser exclusividade do motor e
   // virou capacidade configurável. `followup_enrollment.*` é o motor de FLUXOS;
   // estas duas são a PROMESSA avulsa (cron_jobs), que é outra coisa e precisava
@@ -1401,6 +1420,8 @@ export const AUDIT_ACTIONS = [
   // #3198, fatia 3: o contato da prospecção virou (ou foi ligado a) uma Empresa.
   "contacts.company_linked",
   "imports.companies_people",
+  // A24: o administrador desfez uma importação (metadata: só contagens e o que ficou, nunca nomes).
+  "imports.undone",
   // A chave de Mapas da organização (0504, Agente de IA › Provedores): gravada ou
   // trocada, e removida. O metadata diz O QUE mudou — nunca a chave.
   "ai.maps_credential_saved",
@@ -1924,6 +1945,23 @@ export const AUDIT_ACTIONS = [
   "channel.group_join_request_rejected",
   "channel.group_participant_removed",
   "channel.group_membership_approval_changed",
+  // #1941 — o passo OPCIONAL de configuração pronta aplicou o blueprint que a
+  // pessoa aprovou na tela: ator, organização, id do blueprint, quantidade e
+  // títulos aplicados. Quem aplicou o quê fica respondível sem abrir a tabela.
+  "onboarding.blueprint_aplicado",
+  // Pular o passo opcional também é decisão (mesma razão de
+  // `onboarding.quadro_pulado`: sem rastro ninguém explica por que uma
+  // configuração pronta não foi aplicada).
+  "onboarding.blueprint_pulado",
+  // A mesma loja da Nuvemshop está conectada em duas organizações, e um webhook
+  // dela foi recusado com 409 em vez de ir para uma das duas. Sem organização no
+  // topo; metadata: `store_id` e o evento. Ver `lib/nuvemshop/loja-em-varias-empresas.ts`.
+  "nuvemshop.webhook_store_in_multiple_orgs",
+  // A loja foi conectada em OUTRA organização e esta linha a perdeu: número
+  // retirado, credenciais apagadas, status `disconnected`. Registrado na
+  // organização que perdeu a loja, só com ids (`resource_id` é a integração;
+  // metadata `store_id`). A trava do `store/redact` lê esta linha.
+  "nuvemshop.store_released_to_other_org",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
