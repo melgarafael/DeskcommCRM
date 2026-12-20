@@ -566,13 +566,13 @@ export function ConversationListItem({
         {naFila && (
           <div className="mb-1 flex items-center gap-1.5">
             <span
-              className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-soft px-1 text-[10px] font-medium tabular-nums text-accent"
+              className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-soft px-1 text-xs font-medium tabular-nums text-accent"
               aria-label={`${t("Posição")} ${queuePosition} ${t("na fila")}`}
             >
               {queuePosition}
               {localeDaData?.code === "fr" ? (queuePosition === 1 ? "er" : "e") : "º"}
             </span>
-            <span className="text-[11px] text-text-muted">
+            <span className="text-xs text-text-muted">
               {waitingLabel(conversation, t, localeDaData)}
             </span>
           </div>
@@ -597,7 +597,7 @@ export function ConversationListItem({
               mandou cada mensagem dentro do grupo).
             */}
             {conversation.is_group && (
-              <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[10px]">
+              <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-xs">
                 {t("Grupo")}
               </Badge>
             )}
@@ -616,14 +616,14 @@ export function ConversationListItem({
                 variant="default"
                 data-testid="selo-mencionado"
                 title={t("Você foi mencionado")}
-                className="h-4 shrink-0 gap-1 px-1.5 text-[10px] font-normal"
+                className="h-4 shrink-0 gap-1 px-1.5 text-xs font-normal"
               >
                 {t("Mencionado")}
               </Badge>
             )}
           </span>
           <span
-            className="shrink-0 text-[11px] tabular-nums text-text-muted"
+            className="shrink-0 text-xs tabular-nums text-text-muted"
             // O mesmo lugar da tela mostra duas coisas diferentes conforme a aba:
             // na Fila é "desde quando o cliente ESPERA" (a mensagem mais antiga sem
             // resposta — #990), nas outras é "há quanto tempo a conversa mexeu". O
@@ -649,7 +649,7 @@ export function ConversationListItem({
             {truncated}
           </p>
           {unread > 0 && (
-            <span className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-accent px-1.5 text-[10px] font-semibold tabular-nums text-accent-foreground">
+            <span className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold tabular-nums text-accent-foreground">
               {unread}
             </span>
           )}
@@ -671,7 +671,7 @@ export function ConversationListItem({
             empurrava o termo para a 3ª linha, cortada. */}
         {conversation.busca_em_mensagem?.trecho ? (
           <>
-            <span className="mt-0.5 block truncate text-[11px] font-medium text-accent">
+            <span className="mt-0.5 block truncate text-xs font-medium text-accent">
               {t("Encontrado numa mensagem anterior")}:
             </span>
             <p
@@ -703,7 +703,7 @@ export function ConversationListItem({
               <Badge
                 variant="outline"
                 data-testid="selo-exemplo-ia"
-                className="h-4 gap-1 px-1.5 text-[10px] font-normal text-accent"
+                className="h-4 gap-1 px-1.5 text-xs font-normal text-accent"
               >
                 <Sparkle size={10} weight="fill" aria-hidden />
                 {t("Exemplo para a IA")}
@@ -734,7 +734,7 @@ export function ConversationListItem({
                     tag={tag}
                     title={tag}
                     className={cn(
-                      "h-4 min-w-0 max-w-[9rem] inline-block truncate px-1.5 text-[10px] leading-none",
+                      "h-4 min-w-0 max-w-[9rem] inline-block truncate px-1.5 text-xs leading-none",
                       // Do terceiro em diante some no celular: o `+N` abaixo é
                       // quem devolve os nomes.
                       indice >= LIMITE_DE_TAGS_NO_CELULAR && "max-md:hidden",
@@ -744,7 +744,7 @@ export function ConversationListItem({
                 {overflow > 0 && (
                   <span
                     data-testid="tags-a-mais"
-                    className="max-md:hidden text-[10px] text-text-muted"
+                    className="max-md:hidden text-xs text-text-muted"
                     title={hiddenTags.join(", ")}
                   >
                     +{overflow}
@@ -753,7 +753,7 @@ export function ConversationListItem({
                 {overflowNoCelular > 0 && (
                   <span
                     data-testid="tags-a-mais-no-celular"
-                    className="md:hidden text-[10px] text-text-muted"
+                    className="md:hidden text-xs text-text-muted"
                     title={tagsEscondidasNoCelular.join(", ")}
                   >
                     +{overflowNoCelular}
@@ -781,12 +781,12 @@ export function ConversationListItem({
               />
             )}
             {c?.is_blocked && (
-              <Badge variant="destructive" className="h-4 px-1.5 text-[10px]">
+              <Badge variant="destructive" className="h-4 px-1.5 text-xs">
                 {t("Bloqueado")}
               </Badge>
             )}
             {c?.is_anonymized && (
-              <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+              <Badge variant="outline" className="h-4 px-1.5 text-xs">
                 {t("Anonimizado")}
               </Badge>
             )}
