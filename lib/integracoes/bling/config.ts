@@ -17,6 +17,8 @@
  * duas identidades separadas e deixa o casamento estável mesmo se a revenda
  * trocar o SKU na tela do ERP.
  */
+import { PREFIXO_DO_ID_EXTERNO_DO_BLING } from "@/lib/catalogo/prefixos";
+
 export const BLING_API_BASE = "https://api.bling.com.br/Api/v3";
 
 /** Tela de autorização do aplicativo (OAuth 2.0, authorization code). */
@@ -27,8 +29,8 @@ export const BLING_TOKEN_URL = `${BLING_API_BASE}/oauth/token`;
 
 export const BLING_PRODUTOS_URL = `${BLING_API_BASE}/produtos`;
 
-/** Prefixo do `id_externo` — ver comentário do topo. */
-export const BLING_PREFIXO_DO_ID_EXTERNO = "bling:";
+/** Prefixo do `id_externo` — ver comentário do topo e `lib/catalogo/prefixos.ts`. */
+export const BLING_PREFIXO_DO_ID_EXTERNO = PREFIXO_DO_ID_EXTERNO_DO_BLING;
 
 /**
  * O Bling devolve `expires_in: 21600` (6 h). O padrão só vale quando a resposta

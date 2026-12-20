@@ -245,7 +245,7 @@ export async function sincronizarBlingDaOrganizacao(
     const produtos = lista.produtos;
     const vinculados = await adotarProdutosPorSku(admin, orgId, produtos);
 
-    const catalogo = await lerProdutosDoFeed(admin, orgId);
+    const catalogo = await lerProdutosDoFeed(admin, orgId, { origem: "bling" });
     if (!catalogo.ok) throw new Error(catalogo.erro);
 
     const moeda = await moedaDaOrganizacao(admin, orgId);

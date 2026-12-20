@@ -95,6 +95,19 @@ function cadeia(tabela: string) {
     if (op === "is" && valor === null) {
       filtros.push((linha) => linha[coluna] != null);
     }
+    if (op === "like") {
+      const prefixo = String(valor ?? "").replace(/%$/, "");
+      filtros.push(
+        (linha) => !(typeof linha[coluna] === "string" && (linha[coluna] as string).startsWith(prefixo)),
+      );
+    }
+    return passo;
+  };
+  passo.like = (coluna: string, valor: unknown) => {
+    const prefixo = String(valor ?? "").replace(/%$/, "");
+    filtros.push(
+      (linha) => typeof linha[coluna] === "string" && (linha[coluna] as string).startsWith(prefixo),
+    );
     return passo;
   };
   passo.in = (coluna: string, valores: unknown[]) => {
@@ -498,6 +511,50 @@ describe("sincronização do catálogo com o Bling", () => {
       preco_cents: 5550,
       quantidade: 4,
     });
+  });
+
+  it("não desativa produto do feed na mesma organização", async () => {
+    await conectar();
+    estado.produtos = [
+      {
+        id: "feed-1",
+        organization_id: ORG,
+        codigo: "SKU-FEED-1",
+        nome: "Produto do feed",
+        descricao: null,
+        preco_cents: 1990,
+        moeda: "BRL",
+        fotos: null,
+        quantidade: 3,
+        controla_estoque: true,
+        ativo: true,
+        origem: "feed",
+        id_externo: "SKU-FEED-1",
+      },
+    ];
+    const fetchFalso = vi.fn(async () =>
+      respostaJson({
+        data: [
+          {
+            id: 10,
+            codigo: "SKU-10",
+            nome: "Pastilha de freio",
+            preco: 129.9,
+            estoque: { saldoVirtualTotal: 7 },
+          },
+        ],
+      }),
+    );
+
+    const resultado = await sincronizarBlingDaOrganizacao(admin, ORG, {
+      fetchImpl: fetchFalso,
+      agora: AGORA,
+    });
+
+    expect(resultado).toMatchObject({ criados: 1, atualizados: 0, desativados: 0, erros: 0 });
+    const produtoDoFeed = estado.produtos.find((p) => p.id === "feed-1");
+    expect(produtoDoFeed).toMatchObject({ ativo: true, preco_cents: 1990 });
+    expect(estado.produtos.some((p) => p.id_externo === "bling:10")).toBe(true);
   });
 
   it("token recusado não toca no catálogo e marca token_expirado", async () => {
