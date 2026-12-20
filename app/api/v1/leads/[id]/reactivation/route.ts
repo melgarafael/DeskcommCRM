@@ -100,26 +100,41 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
         decided_at: string | null;
         expires_at: string | null;
       };
-      // ⚠️ `expired` TEM DOIS MOTIVOS (#6721). O vencimento (`venceReativacoes`)
+      // ⚠️ `expired` TEM TRÊS MOTIVOS (#6721). O vencimento (`venceReativacoes`)
       // só alcança proposta com `expires_at` no passado e grava `decided_at =
-      // now`; o fecho do negócio (o gatilho do #6718 e o
-      // `encerraPropostaDeReativacao` do #6713) grava `decided_at` antes do
-      // prazo. Por isso `decided_at < expires_at` separa os dois hoje. A regra
-      // vale enquanto todo escritor de `expired` seguir esse padrão — coluna de
-      // motivo pediria migration, fora desta fatia.
+      // now`. Os outros dois gravam `decided_at` ANTES do prazo: o fecho do
+      // negócio (o gatilho do #6718 e o `encerraPropostaDeReativacao` chamado
+      // pelo encerramento) e o RETORNO do cliente (o mesmo
+      // `encerraPropostaDeReativacao`, chamado pelo risk-worker no ramo
+      // `lead_reactivated`, com o negócio ainda aberto). Por isso
+      // `decided_at < expires_at` separa o prazo dos outros dois, e o status do
+      // negócio separa o fecho do retorno. A regra vale enquanto todo escritor
+      // de `expired` seguir esse padrão — coluna de motivo pediria migration,
+      // fora desta fatia.
       const encerradaPeloPrazo =
         !proposta.decided_at ||
         !proposta.expires_at ||
         new Date(proposta.decided_at).getTime() >= new Date(proposta.expires_at).getTime();
+      let motivo = t("decidida");
+      if (proposta.status === "expired") {
+        if (encerradaPeloPrazo) {
+          motivo = t("encerrada pelo prazo");
+        } else {
+          const { data: negocio } = await supabase
+            .from("crm_leads")
+            .select("status")
+            .eq("id", leadId)
+            .eq("organization_id", orgId)
+            .maybeSingle();
+          motivo =
+            (negocio as { status: string } | null)?.status === "open"
+              ? t("encerrada porque o negócio voltou a andar")
+              : t("encerrada porque o negócio fechou");
+        }
+      }
       return fail(
         "reactivation_not_pending",
-        `${t("Esta sugestão já foi")} ${
-          proposta.status !== "expired"
-            ? t("decidida")
-            : encerradaPeloPrazo
-              ? t("encerrada pelo prazo")
-              : t("encerrada porque o negócio fechou")
-        }.`,
+        `${t("Esta sugestão já foi")} ${motivo}.`,
         409,
         { requestId },
       );
