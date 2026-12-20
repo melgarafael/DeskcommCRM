@@ -64,7 +64,11 @@ describe("catálogo datado (#5149) — contrato estrutural", () => {
     expect(comercio).toMatch(/category:\s*"read"/);
     expect(comercio).toMatch(/z\s*\.enum\(PERIODOS_DO_CATALOGO\)/);
     expect(comercio).toMatch(/\.order\("inicio_em"/);
-    expect(comercio).toMatch(/fusoDaOrganizacao/);
+    // O fuso da organização vem de `organizations.timezone` lido no handler
+    // (#5149): o núcleo não importa `lib/propostas/data-no-fuso`, usa a mesma
+    // regra de `lib/tempo/fusos`.
+    expect(comercio).toMatch(/select\("locale, timezone"\)/);
+    expect(comercio).toMatch(/fusoUtilizavel/);
     expect(comercio).toMatch(/rotuloDeItemDatado/);
 
     const registro = ler("lib/mcp/tools/index.ts");

@@ -86,6 +86,10 @@ const INVENTARIO: readonly Declarada[] = [
   { funcao: "carregarServidorMcpExternoDoTurno", origem: "lib/mcp/servidor-externo/carregar.ts", classe: "admin" },
   { funcao: "completarDestinoDoNegocio", origem: "lib/external-db/receitas/destino-pela-referencia.ts", classe: "dual" },
   { funcao: "conferirCamposDoNegocio", origem: "lib/ai/decisao/campo-do-negocio.ts", classe: "admin" },
+  // #5149 — lê `organizations.locale, timezone` com o `ctx.supabase` do handler
+  // de `crm_list_dated_items` para formatar a data no idioma e no fuso da
+  // organização; filtra pelo `organizationId` recebido, sempre o do contexto.
+  { funcao: "configuracaoDaOrganizacao", origem: "lib/mcp/tools/comercio.ts", classe: "admin" },
   { funcao: "contextoDoAdaptador", origem: "lib/hotelaria/propriedade.ts", classe: "dual" },
   { funcao: "countConversationsHandler", origem: "app/api/v1/conversations/_handler.ts", classe: "dual" },
   { funcao: "countLeadsHandler", origem: "app/api/v1/leads/_handler.ts", classe: "dual" },

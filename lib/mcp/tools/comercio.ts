@@ -11,7 +11,7 @@
  */
 import { z } from "zod";
 
-import type { McpToolDefinition } from "../types";
+import type { McpContext, McpToolDefinition } from "../types";
 import { buscarComRelaxamento } from "@/lib/catalogo/busca";
 import {
   PERIODOS_DO_CATALOGO,
@@ -24,7 +24,7 @@ import { moduloLigadoComMemo } from "@/lib/instalacao/modulos";
 import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { IDIOMA_PADRAO, normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 import { formatCents } from "@/lib/money";
-import { fusoDaOrganizacao } from "@/lib/propostas/data-no-fuso";
+import { fusoUtilizavel } from "@/lib/tempo/fusos";
 
 // ---------------------------------------------------------------------------
 // pedidos de um cliente
@@ -485,21 +485,33 @@ const itensDatadosInputShape = {
   limite: z.number().int().min(1).max(100).optional().default(50),
 };
 
-/** O idioma da organização (organizations.locale), degradando para o padrão. */
-async function idiomaDaOrganizacao(
-  db: { from: (tabela: string) => unknown },
+/**
+ * O idioma e o fuso da organização numa leitura só (`organizations.locale`,
+ * `organizations.timezone`), degradando para os padrões. O fuso vem daqui em
+ * vez de `lib/propostas/data-no-fuso`: este arquivo é núcleo e não importa
+ * pasta de módulo opcional; a regra de fuso é a mesma (`fusoUtilizavel`).
+ */
+async function configuracaoDaOrganizacao(
+  db: McpContext["supabase"],
   organizationId: string,
-): Promise<Idioma> {
+): Promise<{ idioma: Idioma; fuso: string }> {
   try {
-    const consulta = db.from("organizations") as {
+    const consulta = db.from("organizations") as unknown as {
       select: (colunas: string) => {
         eq: (coluna: string, valor: string) => { maybeSingle: () => Promise<{ data: unknown }> };
       };
     };
-    const { data } = await consulta.select("locale").eq("id", organizationId).maybeSingle();
-    return normalizarIdioma((data as { locale?: string | null } | null)?.locale ?? null);
+    const { data } = await consulta
+      .select("locale, timezone")
+      .eq("id", organizationId)
+      .maybeSingle();
+    const linha = (data ?? null) as { locale?: string | null; timezone?: string | null } | null;
+    return {
+      idioma: normalizarIdioma(linha?.locale ?? null),
+      fuso: fusoUtilizavel(linha?.timezone),
+    };
   } catch {
-    return IDIOMA_PADRAO;
+    return { idioma: IDIOMA_PADRAO, fuso: fusoUtilizavel(null) };
   }
 }
 
@@ -550,7 +562,7 @@ export const crmListDatedItems: McpToolDefinition<typeof itensDatadosInputShape>
     ) {
       return { error: "Os itens com data do catálogo estão desligados nesta organização." };
     }
-    const fuso = await fusoDaOrganizacao(ctx.supabase, ctx.organizationId);
+    const { fuso, idioma } = await configuracaoDaOrganizacao(ctx.supabase, ctx.organizationId);
     const agora = new Date();
     const resolvido = resolverPeriodoDoCatalogo(
       { periodo: input.periodo, dia: input.dia, de: input.de, ate: input.ate, dias: input.dias },
@@ -596,7 +608,6 @@ export const crmListDatedItems: McpToolDefinition<typeof itensDatadosInputShape>
         })()
       : linhas;
     const topo = filtradas.slice(0, input.limite);
-    const idioma = await idiomaDaOrganizacao(ctx.supabase, ctx.organizationId);
 
     return {
       periodo: resolvido.periodo,

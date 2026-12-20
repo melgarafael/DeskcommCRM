@@ -72,17 +72,25 @@ function montarMundo(
   capacidadesDaLoja.ligadas =
     opcoes.capacidadeLigada === false ? [] : ["capacidade_do_produto"];
   const chamadas: Chamada[] = [];
+  const selecoesDaOrg: string[] = [];
   let colunasOrg = "";
 
   const org = {
     select: (colunas: string) => {
       colunasOrg = colunas;
+      selecoesDaOrg.push(colunas);
       return org;
     },
     eq: () => org,
     maybeSingle: async () => {
       if (colunasOrg.includes("timezone")) {
-        return { data: { timezone: opcoes.timezone ?? "America/Sao_Paulo" }, error: null };
+        return {
+          data: {
+            timezone: opcoes.timezone ?? "America/Sao_Paulo",
+            ...(colunasOrg.includes("locale") ? { locale: opcoes.locale ?? "pt-BR" } : {}),
+          },
+          error: null,
+        };
       }
       return { data: { locale: opcoes.locale ?? "pt-BR" }, error: null };
     },
@@ -108,7 +116,7 @@ function montarMundo(
     },
   } as unknown as McpContext;
 
-  return { ctx, chamadas };
+  return { ctx, chamadas, selecoesDaOrg };
 }
 
 /** Wrapper do handler com o default que o Zod aplicaria ao limite. */
@@ -162,6 +170,20 @@ describe("crm_list_dated_items — os quatro períodos no fuso da organização"
     });
     expect(r.itens[0]?.preco).toContain("50,00");
     expect(r.itens[1]?.quando).toBe("dom 20/12, 18h");
+  });
+
+  it("lê locale e timezone numa consulta só e devolve a data no fuso da organização", async () => {
+    const { ctx, selecoesDaOrg } = montarMundo({
+      locale: "en",
+      timezone: "America/Los_Angeles",
+    });
+    const r = await listar(ctx, { periodo: "fim_de_semana" });
+
+    expect(selecoesDaOrg).toEqual(["locale, timezone"]);
+    expect(r.fuso).toBe("America/Los_Angeles");
+    // 21h em São Paulo é 16h em Los Angeles no dia 19/12: a data sai no fuso da
+    // organização, não em UTC nem no fuso do servidor.
+    expect(r.itens[0]?.quando).toBe("Sat 19/12, 16h");
   });
 
   it("a consulta filtra a janela no fuso, ordena por data e tem teto próprio maior que 20", async () => {
