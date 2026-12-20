@@ -371,12 +371,20 @@ describe("(4) a reserva da saída continua acontecendo no MESMO envio de antes",
 });
 
 describe("o caminho de envio lê o texto da CAMPANHA, não o do modelo", () => {
-  it("o worker passa `cfg.texto_da_saida` para o `comSaida` da 1ª bolha", () => {
+  it("o worker entrega `cfg` ao helper, que passa `config.texto_da_saida` para o `comSaida` da 1ª bolha", () => {
     const worker = fs.readFileSync(path.join(RAIZ, "lib/prospecting/worker.ts"), "utf8");
+    const helper = fs.readFileSync(
+      path.join(RAIZ, "lib/prospecting/saida-da-abordagem.ts"),
+      "utf8",
+    );
     expect(
       worker,
-      "o modo `first_message` não usa o texto configurado da campanha",
-    ).toMatch(/comSaida\([^)]*cfg\.texto_da_saida/);
+      "o modo `first_message` não monta a 1ª bolha com a configuração da campanha",
+    ).toMatch(/baloes\[0\]\s*=\s*corpoDaPrimeiraMensagem\([^)]*cfg/);
+    expect(
+      helper,
+      "o helper da 1ª bolha não usa o texto configurado da campanha",
+    ).toMatch(/comSaida\(\s*texto,\s*locale,\s*config\.texto_da_saida\s*\)/);
     expect(worker).not.toMatch(/generated\.texto\s*\+\s*["'`]/);
   });
 });
