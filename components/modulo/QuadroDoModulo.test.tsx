@@ -178,6 +178,32 @@ describe("module:navigate", () => {
   });
 });
 
+describe("em página inteira (/app/m/[modulo])", () => {
+  it("ocupa a altura da viewport sem o piso de 70vh no container e no iframe", () => {
+    const vista = render(
+      <IdiomaProvider locale="pt-BR">
+        <QuadroDoModulo modulo={MODULO} emPaginaInteira />
+      </IdiomaProvider>,
+    );
+    const moldura = vista.container.firstElementChild as HTMLElement;
+    const iframe = vista.container.querySelector("iframe");
+    expect(iframe).not.toBeNull();
+    expect(moldura.className).not.toContain("min-h-[70vh]");
+    expect(moldura.className).toContain("flex-1");
+    expect(moldura.className).toContain("min-h-0");
+    expect(iframe?.className).not.toContain("min-h-[70vh]");
+    expect(iframe?.className).toContain("flex-1");
+    expect(iframe?.className).toContain("min-h-0");
+  });
+
+  it("no painel lateral o piso de 70vh continua igual", () => {
+    const { container, iframe } = montar();
+    const moldura = container.firstElementChild as HTMLElement;
+    expect(moldura.className).toContain("min-h-[70vh]");
+    expect(iframe.className).toContain("min-h-[70vh]");
+  });
+});
+
 describe("module:request-jwt", () => {
   function respostaDaRota(status: number, corpo: unknown) {
     return vi.fn(async () => new Response(JSON.stringify(corpo), { status }));

@@ -129,7 +129,8 @@ export function linhaDeAssinatura(
  * **Código Pix não é assinado (#6441).** Quando a mensagem é só um código Pix
  * copia e cola, o cliente a copia inteira: com o nome na primeira linha, o
  * código não cola no banco. A regra mora AQUI porque esta função é o único
- * ponto por onde a assinatura entra — no envio e na edição da mensagem.
+ * ponto por onde a assinatura entra — no envio (os dois reenvios passam por
+ * ele) e na edição da mensagem.
  */
 export function aplicarAssinatura(
   assinatura: string | null,
@@ -196,4 +197,28 @@ const NOME_QUE_DESMONTA_A_LINHA = /[*\r\n]/;
  */
 export function semAssinatura(texto: string): string {
   return texto.replace(LINHA_DE_ASSINATURA, "");
+}
+
+/**
+ * A marca, em `messages.metadata`, de que o atendente mandou ESTA mensagem sem
+ * assinatura (#6541) — gravada pelo `sendMessageHandler`, só pelo servidor.
+ *
+ * **Por que a escolha fica gravada.** O #6679 nasceu com `sem_assinatura` só no
+ * pedido, sem nada na linha. Mas três caminhos montam de novo, a partir da
+ * linha, o texto que vai ao canal, e cada um voltava a assinar: a edição
+ * (`app/api/v1/messages/[id]/route.ts`), o botão de reenviar
+ * (`app/api/v1/messages/[id]/retry/route.ts`) e o reenvio automático quando o
+ * canal pede para ir devagar (`lib/messaging/reenvio-desacelerado.handler.ts`).
+ * O cupom mandado sem assinatura e corrigido em seguida sairia com o nome na
+ * frente. Os três leem esta marca com `enviadaSemAssinatura`.
+ */
+export const CHAVE_SEM_ASSINATURA = "sem_assinatura";
+
+/** `true` só quando a linha traz a marca gravada pelo envio (o booleano `true`). */
+export function enviadaSemAssinatura(metadata: unknown): boolean {
+  return (
+    !!metadata &&
+    typeof metadata === "object" &&
+    (metadata as Record<string, unknown>)[CHAVE_SEM_ASSINATURA] === true
+  );
 }
