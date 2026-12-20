@@ -98916,6 +98916,29 @@ create trigger trg_crm_leads_encerra_reativacao_no_fecho
   when (old.status = 'open' and new.status in ('won', 'lost'))
   execute function public.fn_encerra_reativacao_no_fecho_do_negocio();
 
+-- ---- o pedido LGPD pode ser recusado (migration 9781) ----
+-- Espelho da 9781 (motivo no cabeçalho dela): o CHECK de `lgpd_requests.status`
+-- passa a aceitar `refused`. Drop e add no mesmo bloco DO, pulado quando o
+-- CHECK já aceita o valor. Não cria função; fica antes da VARREDURA anon só
+-- por ordem de apêndice.
+do $recusa_9781$
+begin
+  if not exists (
+    select 1
+      from pg_constraint
+     where conrelid = 'public.lgpd_requests'::regclass
+       and conname = 'lgpd_requests_status_check'
+       and pg_get_constraintdef(oid) like '%''refused''%'
+  ) then
+    alter table public.lgpd_requests drop constraint if exists lgpd_requests_status_check;
+    alter table public.lgpd_requests add constraint lgpd_requests_status_check
+      check (status = any (array['received'::text, 'processing'::text, 'completed'::text,
+                                 'failed'::text, 'expired'::text, 'pending_review'::text,
+                                 'refused'::text]));
+  end if;
+end
+$recusa_9781$;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

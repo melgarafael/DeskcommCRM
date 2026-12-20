@@ -27,7 +27,34 @@ export type LgpdRequestStatus =
   | "processing"
   | "completed"
   | "failed"
-  | "pending_review";
+  | "pending_review"
+  /** Uma pessoa recusou o pedido, com motivo (#6680). Terminal: nada mais o processa. */
+  | "refused";
+
+/**
+ * Os estados em que o pedido terminou: não alarma prazo e nenhum worker o
+ * processa. Fonte única para o aviso de prazo e para as guardas dos workers.
+ */
+export const STATUS_ENCERRADOS: readonly LgpdRequestStatus[] = ["completed", "failed", "refused"];
+
+/**
+ * Um pedido pode ser recusado enquanto NADA dele foi executado — a
+ * anonimização é irreversível, e recusar o que já rodou mentiria no registro.
+ *
+ * - `received` sem tentativa: ninguém tocou no dado. Com tentativa, uma passada
+ *   já rodou e falhou no meio (o worker o devolve a `received` para tentar de
+ *   novo), então parte pode estar apagada.
+ * - a trava da reinstalação recente do `store/redact`: o worker para ANTES de
+ *   desconectar ou anonimizar qualquer coisa. É a saída "não é nosso" (#6680).
+ */
+export function podeSerRecusado(pedido: {
+  status: string;
+  attempts: number;
+  error_message: string | null;
+}): boolean {
+  if (pedido.status === "received") return pedido.attempts === 0;
+  return pedido.status === "pending_review" && pedido.error_message === "store_redact_reinstalacao_recente";
+}
 
 export interface LgpdRequest {
   id: string;

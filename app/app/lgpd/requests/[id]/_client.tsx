@@ -15,6 +15,7 @@ import { prazoEmBr } from "@/lib/lgpd/sla";
 import { SlaTimeline } from "./SlaTimeline";
 import { PreviewPanel } from "./PreviewPanel";
 import { ApproveButton } from "./ApproveButton";
+import { RefuseButton } from "./RefuseButton";
 import { AuditTrail } from "./AuditTrail";
 import type { LgpdRequestStatus, LgpdRequestType } from "@/hooks/useLgpdRequests";
 
@@ -36,6 +37,7 @@ const STATUS_LABELS: Record<LgpdRequestStatus, string> = {
   completed: "Concluído",
   failed: "Falhou",
   pending_review: "Revisão pendente",
+  refused: "Recusado",
 };
 
 const STATUS_VARIANT: Record<
@@ -47,6 +49,7 @@ const STATUS_VARIANT: Record<
   completed: "outline",
   failed: "destructive",
   pending_review: "secondary",
+  refused: "outline",
 };
 
 export function LgpdRequestDetail({ id, hrefDaLista = "/app/lgpd/requests" }: Props) {
@@ -152,6 +155,12 @@ export function LgpdRequestDetail({ id, hrefDaLista = "/app/lgpd/requests" }: Pr
           status={request.status}
           titular={titular}
           motivo={request.error_message}
+        />
+        <RefuseButton
+          requestId={request.id}
+          status={request.status}
+          attempts={request.attempts}
+          errorMessage={request.error_message}
         />
       </div>
 

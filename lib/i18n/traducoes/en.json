@@ -16180,5 +16180,15 @@
   "você ainda não tem nenhum funil montado": "you don't have any pipeline set up yet",
   "Ainda não dá para dizer se algo está travando: {motivos}. Volte aqui depois que seu agente tiver atendido.": "It is not yet possible to say whether something is stuck: {motivos}. Come back after your agent has handled some conversations.",
   "Nada travando neste período: {partes}.": "Nothing stuck in this period: {partes}.",
-  "Uma ressalva: {motivos} — sobre isso não dá para dizer nem que está bem nem que está mal.": "One caveat: {motivos} — about that, it is not possible to say whether it is good or bad."
+  "Uma ressalva: {motivos} — sobre isso não dá para dizer nem que está bem nem que está mal.": "One caveat: {motivos} — about that, it is not possible to say whether it is good or bad.",
+  "Recusar solicitação": "Refuse request",
+  "Recuse quando a solicitação não é desta empresa ou não procede. Nenhum dado é apagado nem enviado, o aviso de prazo para e o motivo fica registrado na auditoria.": "Refuse when the request does not belong to this company or is not valid. No data is deleted or sent, the deadline alert stops and the reason is recorded in the audit log.",
+  "Por que esta solicitação está sendo recusada…": "Why is this request being refused…",
+  "Recusando…": "Refusing…",
+  "Confirmar recusa": "Confirm refusal",
+  "Solicitação recusada.": "Request refused.",
+  "Falha ao recusar a solicitação. Tente novamente.": "Failed to refuse the request. Try again.",
+  "Esta solicitação já foi executada ou está em andamento e não pode ser recusada.": "This request has already been executed or is in progress and cannot be refused.",
+  "Solicitação mudou de status durante a recusa.": "The request changed status during the refusal.",
+  "Recusado": "Refused"
 }
