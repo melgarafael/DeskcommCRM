@@ -73,6 +73,8 @@ export interface TriggerValue {
   resume_on_handback?: boolean;
   /** Parar sem responder quando chegar áudio — ausente = desligado. */
   pausar_em_audio?: boolean;
+  /** Reação do cliente à última mensagem do agente abre um turno — ausente = desligado. */
+  reacao_abre_turno?: boolean;
 }
 
 interface Props {
@@ -589,6 +591,25 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
         </p>
       </div>
 
+      <div className="space-y-1 rounded-md border border-border/60 p-3">
+        <div className="flex items-center gap-2">
+          <Switch
+            checked={value.reacao_abre_turno === true}
+            onCheckedChange={(v) => onChange({ ...value, reacao_abre_turno: v })}
+            disabled={disabled}
+            id="reacao_abre_turno"
+          />
+          <Label htmlFor="reacao_abre_turno">
+            {t("Abrir um turno quando o cliente reagir à última mensagem do agente")}
+          </Label>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "Só funciona no WhatsApp oficial: num número conectado por QR Code, ligar não faz nada. Quando o cliente reagir (👍, 👎…) à última mensagem que o agente enviou, a IA recebe a reação como texto e pode continuar a conversa. Reação a mensagem antiga, reação removida e reação a mensagem da equipe continuam apenas registradas, sem turno. Respeita atendimento humano, horário e as demais regras do agente.",
+          )}
+        </p>
+      </div>
+
       <div className="space-y-1">
         <Label>{t("Quantos atendimentos ao mesmo tempo")}</Label>
         <Select
@@ -606,7 +627,10 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
         </Select>
       </div>
 
-      <div className="space-y-2 rounded-md border border-border/60 p-3">
+      {/* `@container`: os três campos do topo decidem pela largura DESTE cartão,
+          não da janela. Em 375/390 px a caixa tem menos de 24rem e a hora em
+          12 h saía cortada ("08:00 A", "Americ"); abaixo de 24rem empilha. */}
+      <div className="@container space-y-2 rounded-md border border-border/60 p-3">
         <div className="flex items-center gap-2">
           <Switch
             checked={!!bh}
@@ -618,12 +642,21 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
         </div>
         {bh ? (
           <div className="space-y-2">
-            <div className="grid grid-cols-3 gap-2">
+            {/* Abaixo de 24rem empilha (uma coluna); na caixa larga, as três
+                colunas de sempre. A hora e o fuso ficam inteiros no celular. */}
+            <div className="grid grid-cols-1 gap-2 @min-[24rem]:grid-cols-3">
               <div className="space-y-1">
                 <Label htmlFor="bh_tz">{t("Fuso horário")}</Label>
+                {/* `title`: o nome inteiro do fuso, sem mexer no desenho. Empilhado, o
+                    campo tem 216 px úteis em 390 e 201 em 375; o maior de
+                    `FUSOS_OFERECIDOS` ("America/Argentina/Buenos_Aires") pede 233 em
+                    16 px. Os 32 px só sairiam do `px-4` do Input, do padding dos
+                    cartões e da página, ou de fonte abaixo de 16 px, que devolve o
+                    zoom de foco do iPhone (ver `components/ui/input.tsx`). */}
                 <Input
                   id="bh_tz"
                   value={bh.timezone}
+                  title={bh.timezone}
                   onChange={(e) => patchBh({ timezone: e.target.value })}
                   disabled={disabled}
                 />
