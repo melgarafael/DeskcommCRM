@@ -115,7 +115,13 @@ create policy tenant_isolation_external_http_tools_write on public.external_http
       and public.fn_role_at_least(organization_id, 'admin')
   );
 
-revoke all on public.external_http_tools from anon;
+-- Privilégio explícito do tamanho do uso (#3140, migration 9037): tabela criada
+-- depois de 30/10/2026 nasce inalcançável pela Data API na Supabase da nuvem sem
+-- `grant` próprio. `authenticated` recebe os comandos que a RLS pressupõe (a
+-- leitura org-scoped e a escrita `for all` com gate de admin); `service_role` as
+-- quatro, que é o que o servidor usa; `anon`, nada.
+revoke all on table public.external_http_tools from anon, authenticated, service_role;
+grant select, insert, update, delete on table public.external_http_tools to authenticated, service_role;
 
 -- View sem o segredo: a lista do cadastro é legível por qualquer membro (saber
 -- que a empresa tem uma ferramenta externa não é segredo), o segredo nunca sai.
@@ -135,3 +141,10 @@ drop trigger if exists trg_external_http_tools_updated_at on public.external_htt
 create trigger trg_external_http_tools_updated_at
   before update on public.external_http_tools
   for each row execute function public.fn_set_updated_at();
+
+-- A tabela nasce depois das chamadas às travas de suporte do baseline: sem esta
+-- chamada, a instalação nova ficaria sem as três `support_write_*` (divergência
+-- real entre instalação e atualização, cobrada por
+-- `baseline-e-cadeia-chegam-ao-mesmo-schema` e
+-- `travas-de-suporte-cobrem-toda-tabela-na-instalacao`).
+do $f$ begin perform public.fn_aplicar_travas_de_suporte(); end $f$;

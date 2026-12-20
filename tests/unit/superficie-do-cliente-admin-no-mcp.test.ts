@@ -80,6 +80,12 @@ const INVENTARIO: readonly Declarada[] = [
   // pelo `organizationId` que recebe de quem chama.
   { funcao: "carregaFluxosPorEtapa", origem: "lib/followup/fluxos-da-etapa.ts", classe: "dual" },
   { funcao: "carregaRadarDeRisco", origem: "lib/leads/radar-de-risco.ts", classe: "dual" },
+  // #2486 — a carga das ferramentas HTTP externas do turno recebe o
+  // `ctx.supabase` (admin no token) da régua do agente; o parâmetro é anotado
+  // `ReturnType<typeof createAdminClient>`, por isso `admin`. Lê o cadastro da
+  // organização filtrando por `organizationId` e só devolve ferramenta quando o
+  // módulo `http_externo` está ligado.
+  { funcao: "carregarFerramentasHttpDoTurno", origem: "lib/external-http-tools/carregar.ts", classe: "admin" },
   { funcao: "carregarPrevisao", origem: "lib/leads/previsao.ts", classe: "dual" },
   { funcao: "carregarRosterDeAtendimento", origem: "lib/escalacao/atendentes.ts", classe: "dual" },
   { funcao: "carregarServidoresDoAgenteNoTurno", origem: "lib/mcp/servidor-externo/do-agente/carregar.ts", classe: "admin" },
