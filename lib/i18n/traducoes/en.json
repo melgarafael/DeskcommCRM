@@ -4746,6 +4746,7 @@
   "Você não tem nenhuma organização ativa. Aceite um convite ou contate o admin.": "You don't have any active organization. Accept an invite or contact the admin.",
   "Você não tem nenhuma organização ativa. Configure sua organização ou aceite um convite.": "You don't have any active organization. Set up your organization or accept an invite.",
   "Configurar minha organização": "Set up my organization",
+  "Você não tem nenhuma organização ativa. Escolha a organização no seletor do topo.": "You don't have any active organization. Choose the organization from the selector at the top.",
   "Campos personalizados": "Custom fields",
   "Campos definidos no funil padrão da organização.": "Fields defined in the organization's default pipeline.",
   "Configure sua organização": "Set up your organization",
