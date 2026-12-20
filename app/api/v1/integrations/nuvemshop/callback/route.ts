@@ -181,8 +181,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   // Reinstalação da MESMA loja em outra organização: a linha que ficou lá com
   // o mesmo número (em qualquer status, porque nada consome o `app/uninstalled`)
   // faria todo webhook da loja casar com duas linhas e ser recusado. Ela é
-  // desconectada, perde as credenciais e guarda o número em
-  // `store_ids_anteriores`. Depois do upsert, e não antes: se a conexão falhar,
+  // desconectada, perde o número e as credenciais, e a organização antiga
+  // recebe o registro na auditoria. Depois do upsert, e não antes: se a conexão falhar,
   // a linha antiga continua sendo a da loja. Falhar aqui não desfaz a conexão,
   // mas não passa calado: vai ao log e à auditoria abaixo.
   let lojasLiberadas: number | null = null;

@@ -10,7 +10,6 @@
  * depois de assumir o pedido e antes de fechá-lo, então o gatilho dispara
  * exatamente na janela que as guardas protegem.
  */
-import type * as ModuloDaLoja from "@/lib/nuvemshop/loja-em-varias-empresas";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import pg from "pg";
@@ -63,13 +62,6 @@ vi.mock("@/lib/audit", () => ({
   }),
 }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
-// O app foi desinstalado da loja: a Nuvemshop responderia 401 ao `GET /store`
-// com o token daqui. O caso da instalação ainda viva tem teste próprio
-// (`nuvemshop-loja-reinstalada-em-outra-org`).
-vi.mock("@/lib/nuvemshop/loja-em-varias-empresas", async (original) => ({
-  ...(await original<typeof ModuloDaLoja>()),
-  situacaoDaInstalacao: async () => "revogada" as const,
-}));
 vi.mock("@sentry/nextjs", () => ({ captureMessage: vi.fn() }));
 vi.mock("@/lib/email/roteador", () => ({
   sendEmail: vi.fn(async () => {

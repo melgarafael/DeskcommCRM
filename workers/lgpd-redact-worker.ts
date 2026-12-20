@@ -35,11 +35,7 @@ import { avisarTitularAposApagamento } from "@/lib/lgpd/aviso-apos-apagar";
 import { emitirAtestadoDeAnonimizacao, type AtestadoEmitido } from "@/lib/lgpd/emitir-atestado";
 import { cascadeRedactContact } from "@/lib/lgpd/redact-cascade";
 import { createAdminClient } from "@/lib/supabase/admin";
-import {
-  empresasAnterioresDaLoja,
-  situacaoDaInstalacao,
-  type EmpresaAnterior,
-} from "@/lib/nuvemshop/loja-em-varias-empresas";
+import { lojaTrocouDeEmpresaRecentemente } from "@/lib/nuvemshop/loja-em-varias-empresas";
 import { payloadSemDadoPessoal } from "@/workers/nuvemshop-order-worker";
 
 const MAX_ATTEMPTS = 3;
@@ -726,46 +722,17 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
       const recebidoEm = new Date(req.received_at).toISOString();
       const storeId = String(req.request_payload?.["store_id"] ?? "");
 
-      // A LOJA AINDA ESTÁ INSTALADA AQUI? O aviso só traz `{store_id}`, e a
+      // TRAVA DA REINSTALAÇÃO RECENTE. O aviso só traz `{store_id}`, e a
       // Nuvemshop reentrega por até 48 h: um `store/redact` da instalação
-      // ANTERIOR, reentregue depois que a loja foi conectada nesta organização,
-      // acharia esta pelo número e a destruiria. Quem responde é a Nuvemshop:
-      // 200 no `GET /store` com o token daqui = o app está instalado aqui, e o
-      // aviso é da instalação anterior. 401/403 = o token foi revogado pela
-      // desinstalação. Erro de rede/5xx = dúvida, e na dúvida nada é destruído.
-      const situacao = await situacaoDaInstalacao(admin, orgId, storeId);
-
-      // As organizações que tiveram a loja antes guardam o que o app recebeu
-      // dela naquela época: o pedido da loja vale para elas também.
-      let anteriores: EmpresaAnterior[] = [];
-      let anterioresFalharam = false;
-      if (situacao !== "incerta") {
-        try {
-          anteriores = await empresasAnterioresDaLoja(admin, storeId, orgId);
-        } catch (err) {
-          anterioresFalharam = true;
-          logger.warn("[lgpd-redact-worker] store redact: previous orgs lookup failed", {
-            request_id: shortId(requestId),
-            organization_id: orgId,
-            error_hash: sha256(err instanceof Error ? err.message : String(err)),
-          });
-        }
-      }
-
-      const motivoDeRevisao =
-        situacao === "incerta"
-          ? "store_redact_installation_unverified"
-          : situacao === "viva" && anteriores.length === 0 && !anterioresFalharam
-            ? "store_redact_app_still_installed"
-            : null;
-      if (motivoDeRevisao) {
+      // ANTERIOR, chegando depois que a loja foi conectada nesta organização,
+      // acharia esta pelo número e a destruiria. Perto de uma troca, nada é
+      // desconectado nem anonimizado: o pedido vai para revisão, e uma pessoa
+      // decide. Quem aprovou na revisão já decidiu, e a trava não volta a parar.
+      if (!aprovadoAMao && (await lojaTrocouDeEmpresaRecentemente(admin, orgId, storeId, recebidoEm))) {
+        const motivo = "store_redact_reinstalacao_recente";
         await admin
           .from("lgpd_requests")
-          .update({
-            status: "pending_review",
-            error_message: motivoDeRevisao,
-            result: { scope: "tenant", reason: motivoDeRevisao, installation: situacao },
-          })
+          .update({ status: "pending_review", error_message: motivo, result: { scope: "tenant", reason: motivo } })
           .eq("organization_id", orgId)
           .eq("id", requestId)
           .eq("status", "processing");
@@ -774,91 +741,45 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           organizationId: orgId,
           resourceType: "lgpd_request",
           resourceId: requestId,
-          metadata: { reason: motivoDeRevisao, installation: situacao, pending_review: true },
+          metadata: { reason: motivo, pending_review: true },
           bypassedRls: true,
         });
         return {
           consumer_key: "lgpd-redact-worker.v1",
           status: "ok",
-          detail: `pending_review_${motivoDeRevisao}`,
+          detail: `pending_review_${motivo}`,
         };
       }
-
-      // Com a instalação viva aqui, esta organização não é tocada: o aviso é
-      // da anterior e vale só para as organizações que tiveram a loja antes.
-      const tocarEstaEmpresa = situacao !== "viva";
 
       // A integração sai primeiro: sem credencial, nenhum pedido novo da loja
       // entra enquanto os antigos são limpos.
       let integracaoDesconectada = false;
       let integracaoFalhou = false;
-      if (tocarEstaEmpresa) {
-        try {
-          integracaoDesconectada = await desconectarNuvemshop(admin, orgId, storeId, recebidoEm);
-        } catch (err) {
-          integracaoFalhou = true;
-          logger.warn("[lgpd-redact-worker] store redact: integration disconnect failed", {
-            request_id: shortId(requestId),
-            organization_id: orgId,
-            error_hash: sha256(err instanceof Error ? err.message : String(err)),
-          });
-        }
+      try {
+        integracaoDesconectada = await desconectarNuvemshop(admin, orgId, storeId, recebidoEm);
+      } catch (err) {
+        integracaoFalhou = true;
+        logger.warn("[lgpd-redact-worker] store redact: integration disconnect failed", {
+          request_id: shortId(requestId),
+          organization_id: orgId,
+          error_hash: sha256(err instanceof Error ? err.message : String(err)),
+        });
       }
 
       let pedidosLimpos = 0;
       let pedidosFalharam = false;
-      if (tocarEstaEmpresa) {
-        try {
-          pedidosLimpos = await anonimizarPedidosDaNuvemshop(admin, orgId, recebidoEm);
-        } catch (err) {
-          pedidosFalharam = true;
-          logger.warn("[lgpd-redact-worker] store redact: orders redact failed", {
-            request_id: shortId(requestId),
-            organization_id: orgId,
-            error_hash: sha256(err instanceof Error ? err.message : String(err)),
-          });
-        }
+      try {
+        pedidosLimpos = await anonimizarPedidosDaNuvemshop(admin, orgId, recebidoEm);
+      } catch (err) {
+        pedidosFalharam = true;
+        logger.warn("[lgpd-redact-worker] store redact: orders redact failed", {
+          request_id: shortId(requestId),
+          organization_id: orgId,
+          error_hash: sha256(err instanceof Error ? err.message : String(err)),
+        });
       }
 
-      // As anteriores. A integração delas já foi desconectada e perdeu as
-      // credenciais quando a loja foi conectada em outro lugar; sobram os
-      // pedidos. Quem conectou OUTRA loja depois fica para revisão humana:
-      // `orders` não diz de qual loja veio cada pedido, e apagar "os da
-      // Nuvemshop" ali levaria os da loja nova junto.
-      let pedidosDasAnteriores = 0;
-      let anterioresParaRevisao = 0;
-      for (const anterior of anteriores) {
-        if (anterior.temOutraLojaAgora) {
-          anterioresParaRevisao += 1;
-          continue;
-        }
-        try {
-          const limpos = await anonimizarPedidosDaNuvemshop(admin, anterior.organizationId, recebidoEm);
-          pedidosDasAnteriores += limpos;
-          await audit({
-            action: "lgpd.tenant_redacted",
-            organizationId: anterior.organizationId,
-            metadata: {
-              scope: "tenant",
-              source: "nuvemshop",
-              store_id: storeId,
-              previous_installation: true,
-              orders_unlinked: limpos,
-            },
-            bypassedRls: true,
-          });
-        } catch (err) {
-          anterioresFalharam = true;
-          logger.warn("[lgpd-redact-worker] store redact: previous org orders redact failed", {
-            request_id: shortId(requestId),
-            organization_id: anterior.organizationId,
-            error_hash: sha256(err instanceof Error ? err.message : String(err)),
-          });
-        }
-      }
-
-      const parcial =
-        integracaoFalhou || pedidosFalharam || anterioresFalharam || anterioresParaRevisao > 0;
+      const parcial = integracaoFalhou || pedidosFalharam;
       const callback = await tryNuvemshopCallback(orgId, req.request_payload ?? {});
       const finalStatus = parcial ? "pending_review" : "completed";
       // A evidência do que foi apagado: os pedidos, a credencial e o que NÃO
@@ -869,13 +790,6 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
         ...(pedidosFalharam ? { orders_failed: true } : {}),
         integration_disconnected: integracaoDesconectada,
         ...(integracaoFalhou ? { integration_failed: true } : {}),
-        // `viva`: a instalação daqui seguiu intacta e o aviso valeu só para as
-        // anteriores. Contagens, nunca os ids delas (são de outras empresas).
-        installation: situacao,
-        previous_installations: anteriores.length,
-        previous_orders_unlinked: pedidosDasAnteriores,
-        ...(anterioresParaRevisao > 0 ? { previous_needs_review: anterioresParaRevisao } : {}),
-        ...(anterioresFalharam ? { previous_failed: true } : {}),
         contacts_redacted: 0,
         organization_status: "active",
         callback_status: callback.status,

@@ -73,8 +73,6 @@ function responder(c: Cadeia): Resposta {
     return { data: null };
   }
   if (c.tabela === "tenant_integrations") {
-    // As organizações que tiveram a loja antes (`store_ids_anteriores`): nenhuma.
-    if (c.passos.some((p) => p.metodo === "contains")) return { data: [] };
     return { data: { id: "int-1", organization_id: ORG, webhook_secret_encrypted: "cript" } };
   }
   return {};

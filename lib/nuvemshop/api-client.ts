@@ -44,21 +44,17 @@ export interface NuvemshopStore {
 interface ApiClientOptions {
   storeId: string;
   accessToken: string;
-  /** Teto de espera por chamada; estourado, vira `network_error` (status 0). */
-  timeoutMs?: number;
 }
 
 export class NuvemshopApiClient {
   private readonly storeId: string;
   private readonly accessToken: string;
-  private readonly timeoutMs: number | undefined;
 
-  constructor({ storeId, accessToken, timeoutMs }: ApiClientOptions) {
+  constructor({ storeId, accessToken }: ApiClientOptions) {
     if (!storeId) throw new Error("NuvemshopApiClient: storeId required");
     if (!accessToken) throw new Error("NuvemshopApiClient: accessToken required");
     this.storeId = storeId;
     this.accessToken = accessToken;
-    this.timeoutMs = timeoutMs;
   }
 
   private url(path: string): string {
@@ -84,7 +80,6 @@ export class NuvemshopApiClient {
         headers: this.headers(),
         body: body !== undefined ? JSON.stringify(body) : undefined,
         cache: "no-store",
-        ...(this.timeoutMs !== undefined ? { signal: AbortSignal.timeout(this.timeoutMs) } : {}),
       });
     } catch (err) {
       throw new NuvemshopApiError(0, "network_error", String((err as Error).message));

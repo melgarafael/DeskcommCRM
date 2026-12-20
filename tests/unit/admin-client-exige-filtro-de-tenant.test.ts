@@ -295,6 +295,17 @@ const CHAVE_SEM_TENANT_LIBERADA: readonly {
       "(`atividade_recente`/`atendimento_em_andamento`), nunca linha nem " +
       "organization_id. A dispensa é restrita a `indicadoresDeUso`.",
   },
+  {
+    arquivo: "lib/nuvemshop/loja-em-varias-empresas.ts",
+    tabela: "api_audit_log",
+    funcao: "lojaTrocouDeEmpresaRecentemente",
+    motivo:
+      "A trava do `store/redact` procura a liberação da loja em QUALQUER " +
+      "organização: a linha `nuvemshop.store_released_to_other_org` mora na " +
+      "organização que PERDEU a loja, nunca na do pedido. Só leitura, por " +
+      "`action` + `store_id`, devolvendo apenas se existe; nada da outra " +
+      "organização sai da função. Chamada pelo worker de LGPD, não por request.",
+  },
 ];
 
 interface Cadeia {

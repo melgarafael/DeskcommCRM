@@ -1,5 +1,5 @@
 /**
- * A MESMA LOJA DA NUVEMSHOP REINSTALADA EM OUTRA ORGANIZAÇÃO (revisão do #6664).
+ * A MESMA LOJA DA NUVEMSHOP RECONECTADA EM OUTRA ORGANIZAÇÃO (revisão do #6664).
  *
  * Os webhooks acham a organização pelo número da loja com `.maybeSingle()`, e o
  * `store_id` da Nuvemshop não tem índice único entre organizações. A linha que
@@ -9,16 +9,14 @@
  *
  * O teste roda o CALLBACK, as ROTAS e o WORKER de LGPD de verdade contra o
  * Postgres do `pnpm test:db` (só o transporte do Supabase é trocado por
- * `pgComoSupabase`; a troca de código com a Nuvemshop, a API da loja, o `state`
- * e a marca são dublês). Mede:
- *  - reinstalação: a linha antiga, em qualquer status, é desconectada, perde as
- *    credenciais e guarda o número em `store_ids_anteriores`, com auditoria na
- *    organização antiga; os avisos da loja passam a cair na nova;
- *  - `customers/redact` e `customers/data_request` criam o pedido nas DUAS;
- *  - `store/redact` com o app ainda instalado na nova (o `GET /store` responde
- *    200) não toca a nova e vale para a antiga; com 401 segue na nova; com erro
- *    de rede vai para revisão sem destruir nada;
- *  - duas CONECTADAS (a corrida): as quatro rotas respondem 409 auditado, e só
+ * `pgComoSupabase`; a troca de código com a Nuvemshop, o registro de webhooks,
+ * o `state` e a marca são dublês). Mede:
+ *  - a liberação: a linha antiga, em qualquer status, é desconectada, perde as
+ *    credenciais e o número, com auditoria na organização antiga;
+ *  - os avisos da loja e os pedidos de cliente vão SÓ para a organização nova;
+ *  - a trava do `store/redact`: perto de uma troca, o pedido vai para revisão
+ *    sem destruir nada; longe dela, o fluxo normal segue;
+ *  - a corrida (duas conectadas): as quatro rotas respondem 409 auditado, e só
  *    para quem assina.
  */
 import { createHmac, randomUUID } from "node:crypto";
@@ -27,7 +25,6 @@ import { NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type * as ModuloApi from "@/lib/nuvemshop/api-client";
 import type * as ModuloOauth from "@/lib/nuvemshop/oauth";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { pgComoSupabase } from "../pg-como-supabase";
@@ -37,8 +34,6 @@ const h = vi.hoisted(() => ({
   orgDoState: "",
   usuario: "",
   lojaDaTroca: "",
-  /** O que a Nuvemshop responde ao `GET /store`: 200, 401 ou erro de rede. */
-  respostaDaLoja: 200 as 200 | 401 | "rede",
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => database }));
@@ -69,22 +64,13 @@ vi.mock("@/lib/nuvemshop/oauth", async (original) => ({
     storeId: h.lojaDaTroca,
   }),
 }));
-vi.mock("@/lib/nuvemshop/api-client", async (original) => {
-  const real = await original<typeof ModuloApi>();
-  return {
-    ...real,
-    NuvemshopApiClient: class {
-      async createWebhook() {
-        return { id: 1 };
-      }
-      async getStore() {
-        if (h.respostaDaLoja === "rede") throw new real.NuvemshopApiError(0, "network_error", "timeout");
-        if (h.respostaDaLoja === 401) throw new real.NuvemshopApiError(401, "unauthorized", "");
-        return { id: 1, name: "Loja" };
-      }
-    },
-  };
-});
+vi.mock("@/lib/nuvemshop/api-client", () => ({
+  NuvemshopApiClient: class {
+    async createWebhook() {
+      return { id: 1 };
+    }
+  },
+}));
 
 if (!process.env.TEST_DB_CONTAINER) {
   throw new Error("TEST_DB_CONTAINER not set — rode via `pnpm test:db` (scripts/test-db.sh)");
@@ -217,13 +203,22 @@ async function avisos(org: string, evento: string): Promise<number> {
   return rows[0]?.n ?? 0;
 }
 
-async function inserirIntegracao(org: string, loja: string, status: string): Promise<void> {
+const DIA_MS = 24 * 60 * 60 * 1000;
+const haDias = (dias: number) => new Date(Date.now() - dias * DIA_MS).toISOString();
+
+/** A conexão da loja; `conectadaEm` é o `last_sync_at` que o OAuth grava. */
+async function inserirIntegracao(
+  org: string,
+  loja: string,
+  status: string,
+  conectadaEm: string | null = null,
+): Promise<void> {
   await pool.query(
     `insert into public.tenant_integrations
        (organization_id, provider, oauth_access_token_encrypted, oauth_refresh_token_encrypted,
-        webhook_secret_encrypted, status, store_metadata)
-     values ($1, 'nuvemshop', $2, $2, $2, $3, $4::jsonb)`,
-    [org, segredoCifrado, status, JSON.stringify({ store_id: loja })],
+        webhook_secret_encrypted, status, store_metadata, last_sync_at)
+     values ($1, 'nuvemshop', $2, $2, $2, $3, $4::jsonb, $5::timestamptz)`,
+    [org, segredoCifrado, status, JSON.stringify({ store_id: loja }), conectadaEm],
   );
 }
 
@@ -253,27 +248,32 @@ async function reinstalar(statusAntigo = "healthy"): Promise<{ antiga: string; n
   return { antiga, nova, loja };
 }
 
-/** O `store/redact` da loja chega pela rota real e o worker o processa. */
-async function storeRedact(loja: string, org: string): Promise<{ detail?: string; pedido: Record<string, unknown> }> {
+/** O `store/redact` da loja chega pela rota real; devolve o id do pedido criado. */
+async function storeRedactPelaRota(loja: string): Promise<string> {
   const res = await postStoreRedact(assinado("store-redact", { store_id: loja, store_name: "Loja" }));
   expect(res.status).toBe(200);
   const { data } = (await res.json()) as { data: { request_id: string } };
+  return data.request_id;
+}
+
+/** O worker processa o pedido `tenant`; devolve o desfecho e a linha do pedido. */
+async function processar(org: string, pedido: string): Promise<{ detail?: string; linha: Record<string, unknown> }> {
   const r = await processLgpdRedact({
     id: randomUUID(),
     organization_id: org,
     event_type: "lgpd.redact_received",
     entity_kind: "lgpd_request",
-    entity_id: data.request_id,
-    payload: { request_id: data.request_id, scope: "tenant", emergency: true },
+    entity_id: pedido,
+    payload: { request_id: pedido, scope: "tenant", emergency: true },
     metadata: {},
     consumed_by: [],
     attempts: 0,
   } as unknown as EventRow);
   const { rows } = await pool.query(
     "select status, error_message, result from public.lgpd_requests where id = $1",
-    [data.request_id],
+    [pedido],
   );
-  return { detail: r.detail, pedido: rows[0] };
+  return { detail: r.detail, linha: rows[0] };
 }
 
 const auditadas = (acao: string) =>
@@ -305,16 +305,15 @@ beforeAll(async () => {
 
 beforeEach(() => {
   h.auditoria.mockClear();
-  h.respostaDaLoja = 200;
 });
 
 afterAll(async () => {
   await pool.end();
 });
 
-describe("Nuvemshop: a mesma loja reinstalada em outra organização", () => {
+describe("Nuvemshop: a mesma loja reconectada em outra organização", () => {
   it.each(["healthy", "token_expired", "disconnected"])(
-    "a linha antiga %s é liberada: desconectada, sem credencial, número em store_ids_anteriores",
+    "a linha antiga %s é liberada: desconectada, sem credencial e sem o número da loja",
     async (statusAntigo) => {
       const { antiga, nova, loja } = await reinstalar(statusAntigo);
 
@@ -325,7 +324,6 @@ describe("Nuvemshop: a mesma loja reinstalada em outra organização", () => {
       const linha = await integracaoDa(antiga);
       expect(linha).toMatchObject({ status: "disconnected", token: "", renovacao: null });
       expect(linha.store_metadata).not.toHaveProperty("store_id");
-      expect(linha.store_metadata).toMatchObject({ store_ids_anteriores: [loja] });
 
       // Auditado na organização ANTIGA, só com ids.
       expect(auditadas("nuvemshop.store_released_to_other_org")).toEqual([
@@ -352,18 +350,18 @@ describe("Nuvemshop: a mesma loja reinstalada em outra organização", () => {
     expect(await avisos(antiga, "order/created")).toBe(0);
   });
 
-  it("o customers/redact cria o pedido nas DUAS organizações, e a reentrega não duplica", async () => {
+  it("o customers/redact vai SÓ para a organização nova, e a reentrega não duplica", async () => {
     const { antiga, nova, loja } = await reinstalar();
     const corpo = { store_id: loja, customer: { id: 501 }, event_id: `redact-${loja}` };
 
     expect((await postCustomerRedact(assinado("customer-redact", corpo))).status).toBe(200);
-    expect([await pedidosLgpd(nova, "redact"), await pedidosLgpd(antiga, "redact")]).toEqual([1, 1]);
+    expect([await pedidosLgpd(nova, "redact"), await pedidosLgpd(antiga, "redact")]).toEqual([1, 0]);
 
     expect((await postCustomerRedact(assinado("customer-redact", corpo))).status).toBe(200);
-    expect([await pedidosLgpd(nova, "redact"), await pedidosLgpd(antiga, "redact")]).toEqual([1, 1]);
+    expect([await pedidosLgpd(nova, "redact"), await pedidosLgpd(antiga, "redact")]).toEqual([1, 0]);
   });
 
-  it("o customers/data_request cria o pedido nas DUAS organizações", async () => {
+  it("o customers/data_request vai SÓ para a organização nova", async () => {
     const { antiga, nova, loja } = await reinstalar();
     const res = await postCustomerDataRequest(
       assinado("customer-data-request", {
@@ -373,76 +371,75 @@ describe("Nuvemshop: a mesma loja reinstalada em outra organização", () => {
       }),
     );
     expect(res.status).toBe(200);
-    expect([await pedidosLgpd(nova, "data_request"), await pedidosLgpd(antiga, "data_request")]).toEqual([1, 1]);
+    expect([await pedidosLgpd(nova, "data_request"), await pedidosLgpd(antiga, "data_request")]).toEqual([1, 0]);
   });
 });
 
-describe("Nuvemshop: store/redact depois da reinstalação", () => {
-  it("o GET /store responde 200: o aviso é da instalação anterior — a nova fica intacta e a antiga é tratada", async () => {
+describe("Nuvemshop: a trava do store/redact perto de uma troca de organização", () => {
+  it("reinstalação recente: o store/redact cai na nova e ela fica intacta, em revisão", async () => {
     const { antiga, nova, loja } = await reinstalar();
     await pedidoDaLoja(antiga);
     await pedidoDaLoja(nova);
-    h.respostaDaLoja = 200;
 
-    const { detail, pedido } = await storeRedact(loja, nova);
+    const { detail, linha } = await processar(nova, await storeRedactPelaRota(loja));
 
-    expect(detail).toBe("tenant_completed");
-    expect(pedido).toMatchObject({
-      status: "completed",
-      result: { installation: "viva", previous_installations: 1, previous_orders_unlinked: 1, orders_unlinked: 0 },
-    });
+    expect(detail).toBe("pending_review_store_redact_reinstalacao_recente");
+    expect(linha).toMatchObject({ status: "pending_review", error_message: "store_redact_reinstalacao_recente" });
     expect(await integracaoDa(nova)).toMatchObject({ status: "healthy", store_metadata: { store_id: loja } });
     expect((await integracaoDa(nova)).token).not.toBe("");
-    expect(await pedidosAnonimizados(nova)).toEqual({ total: 1, anonimizados: 0 });
-    expect(await pedidosAnonimizados(antiga)).toEqual({ total: 1, anonimizados: 1 });
-    expect(auditadas("lgpd.tenant_redacted").map((e) => e["organizationId"])).toEqual([antiga, nova]);
-  });
-
-  it("o GET /store responde 401: o token foi revogado pela desinstalação — segue normalmente na nova", async () => {
-    const { antiga, nova, loja } = await reinstalar();
-    await pedidoDaLoja(antiga);
-    await pedidoDaLoja(nova);
-    h.respostaDaLoja = 401;
-
-    const { detail, pedido } = await storeRedact(loja, nova);
-
-    expect(detail).toBe("tenant_completed");
-    expect(pedido).toMatchObject({ status: "completed", result: { installation: "revogada" } });
-    expect(await integracaoDa(nova)).toMatchObject({ status: "disconnected", token: "" });
-    expect(await pedidosAnonimizados(nova)).toEqual({ total: 1, anonimizados: 1 });
-    expect(await pedidosAnonimizados(antiga)).toEqual({ total: 1, anonimizados: 1 });
-  });
-
-  it("o GET /store dá erro de rede: revisão humana, nada é destruído", async () => {
-    const { antiga, nova, loja } = await reinstalar();
-    await pedidoDaLoja(antiga);
-    await pedidoDaLoja(nova);
-    h.respostaDaLoja = "rede";
-
-    const { detail, pedido } = await storeRedact(loja, nova);
-
-    expect(detail).toBe("pending_review_store_redact_installation_unverified");
-    expect(pedido).toMatchObject({
-      status: "pending_review",
-      error_message: "store_redact_installation_unverified",
-    });
-    expect(await integracaoDa(nova)).toMatchObject({ status: "healthy" });
     expect(await pedidosAnonimizados(nova)).toEqual({ total: 1, anonimizados: 0 });
     expect(await pedidosAnonimizados(antiga)).toEqual({ total: 1, anonimizados: 0 });
   });
 
-  it("200 e nenhuma organização anterior: revisão com motivo próprio, a única instalação fica intacta", async () => {
+  it("a liberação auditada também trava, mesmo com a conexão antiga", async () => {
     const [org, loja] = [await novaOrg(), novaLoja()];
-    expect(await conectarPeloCallback(org, loja)).toBe(200);
+    await inserirIntegracao(org, loja, "healthy", haDias(30));
     await pedidoDaLoja(org);
-    h.respostaDaLoja = 200;
+    // A auditoria real é um dublê aqui: a linha vai direto para a tabela.
+    await pool.query(
+      `insert into public.api_audit_log (organization_id, action, resource_type, metadata, created_at)
+       values ($1, 'nuvemshop.store_released_to_other_org', 'tenant_integration', $2::jsonb, $3::timestamptz)`,
+      [await novaOrg(), JSON.stringify({ store_id: loja }), haDias(2)],
+    );
 
-    const { detail, pedido } = await storeRedact(loja, org);
+    const { detail } = await processar(org, await storeRedactPelaRota(loja));
 
-    expect(detail).toBe("pending_review_store_redact_app_still_installed");
-    expect(pedido).toMatchObject({ status: "pending_review", error_message: "store_redact_app_still_installed" });
+    expect(detail).toBe("pending_review_store_redact_reinstalacao_recente");
     expect(await integracaoDa(org)).toMatchObject({ status: "healthy" });
     expect(await pedidosAnonimizados(org)).toEqual({ total: 1, anonimizados: 0 });
+  });
+
+  it("sem troca recente: o store/redact segue o fluxo normal", async () => {
+    const [org, loja] = [await novaOrg(), novaLoja()];
+    await inserirIntegracao(org, loja, "healthy", haDias(10));
+    await pedidoDaLoja(org);
+
+    const { detail, linha } = await processar(org, await storeRedactPelaRota(loja));
+
+    expect(detail).toBe("tenant_completed");
+    expect(linha).toMatchObject({ status: "completed" });
+    expect(await integracaoDa(org)).toMatchObject({ status: "disconnected", token: "" });
+    expect(await pedidosAnonimizados(org)).toEqual({ total: 1, anonimizados: 1 });
+  });
+
+  it("aprovado na revisão: a trava não para de novo, e o fluxo normal segue", async () => {
+    const { nova, loja } = await reinstalar();
+    await pedidoDaLoja(nova);
+    const pedido = await storeRedactPelaRota(loja);
+    expect((await processar(nova, pedido)).detail).toBe("pending_review_store_redact_reinstalacao_recente");
+
+    // O que a rota de aprovação grava: a marca no pedido e o estado de volta.
+    await pool.query(
+      `update public.lgpd_requests
+          set status = 'processing', attempts = 0,
+              request_payload = request_payload || '{"aprovacao_manual": true}'::jsonb
+        where id = $1`,
+      [pedido],
+    );
+
+    expect((await processar(nova, pedido)).detail).toBe("tenant_completed");
+    expect(await integracaoDa(nova)).toMatchObject({ status: "disconnected", token: "" });
+    expect(await pedidosAnonimizados(nova)).toEqual({ total: 1, anonimizados: 1 });
   });
 });
 

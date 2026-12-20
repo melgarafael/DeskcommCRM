@@ -29,7 +29,6 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
-  empresasAnterioresDaLoja,
   lojaEmMaisDeUmaEmpresa,
   recusarLojaEmMaisDeUmaEmpresa,
 } from "@/lib/nuvemshop/loja-em-varias-empresas";
@@ -193,174 +192,134 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     safeHeaders[key] = value;
   });
 
-  // 5b. Um pedido por organização: a que tem a loja hoje e cada uma que a
-  //     teve antes (`store_ids_anteriores`), porque o pedido da loja cobre o que
-  //     o app recebeu dela em qualquer organização. Cada uma tem o próprio
-  //     ponteiro de idempotência: a reentrega refaz só o que faltou.
-  async function registrarNaEmpresa(orgDestino: string): Promise<DesfechoNaEmpresa> {
-    const linha: LinhaDoPonteiro = {
-      organization_id: orgDestino,
-      provider: "nuvemshop",
-      http_method: "POST",
-      headers: safeHeaders,
-      raw_body: rawBody,
-      payload_parsed: body as unknown as Record<string, unknown>,
-      signature_header: sigHeader ?? null,
-      valid_signature: true,
-      event_type: "customer/redact",
-      external_id: externalEventId,
-      status: "received",
-      attempts: 0,
-    };
+  const linha: LinhaDoPonteiro = {
+    organization_id: orgId,
+    provider: "nuvemshop",
+    http_method: "POST",
+    headers: safeHeaders,
+    raw_body: rawBody,
+    payload_parsed: body as unknown as Record<string, unknown>,
+    signature_header: sigHeader ?? null,
+    valid_signature: true,
+    event_type: "customer/redact",
+    external_id: externalEventId,
+    status: "received",
+    attempts: 0,
+  };
 
-    // Linha `processed` dentro da janela: ack sem refazer. `received` em
-    // andamento: 503 sem refazer. Fora da janela, passada a graça ou `error`:
-    // ciclo novo na MESMA linha (o contrato em ../ponteiro-lgpd.ts explica a
-    // janela e a graça).
-    const ciclo = await abrirCicloLgpd(admin, linha, await gravarPonteiroLgpd(admin, linha));
-    if (ciclo.tipo === "idempotente") {
-      return { tipo: "idempotente" };
-    }
-    if (ciclo.tipo === "em_andamento") {
-      // Outra entrega desta chave está em curso e ainda pode falhar: 503 pede
-      // nova tentativa em vez de encerrar as do Nuvemshop com um 200.
-      return { tipo: "em_andamento" };
-    }
-
-    const webhookLogId: string | null = ciclo.id;
-
-    // 6. Resolve internal contact (L-03: null is valid if contact not in CRM)
-    const customerId =
-      body.customer?.id !== undefined ? String(body.customer.id) : null;
-    const customerEmail =
-      typeof body.customer?.email === "string" ? body.customer.email : null;
-
-    let contactId: string | null = null;
-    if (customerId) {
-      const contact = await findContactByExternalId(orgDestino, customerId, customerEmail);
-      contactId = contact?.id ?? null;
-    }
-
-    // 7. Insert lgpd_requests (SLA = 15 BR business days per L-04)
-    const now = new Date();
-    let requestId: string;
-    let dueAt: string;
-
-    try {
-      const result = await createLgpdRequest({
-        organizationId: orgDestino,
-        requestType: "redact",
-        source: "nuvemshop",
-        contactId,
-        externalCustomerId: customerId,
-        receivedAt: now,
-        slaDays: 15,
-        payload: {
-          // Minimização: só o id na loja. O worker acha o contato por `contact_id`
-          // e `external_customer_id` e não lê e-mail, telefone nem documento;
-          // o e-mail serve só à busca acima, em memória (migration 9768 limpa os antigos).
-          customer: customerId !== null ? { id: body.customer?.id } : null,
-          store_id: storeId,
-          orders_to_redact: body.orders_to_redact ?? [],
-          webhook_log_id: webhookLogId,
-          // Non-sensitive headers for traceability
-          x_request_id: req.headers.get("x-request-id") ?? null,
-        },
-      });
-      requestId = result.id;
-      dueAt = result.due_at;
-    } catch (err) {
-      console.error(`[lgpd-customer-redact] createLgpdRequest failed: ${(err as Error).message}`);
-      if (webhookLogId) {
-        // Linha `error`: a próxima reentrega reprocessa em vez de ack falso.
-        await fecharPonteiroLgpd(admin, orgDestino, webhookLogId, {
-          ok: false,
-          motivo: "lgpd_request_create_failed",
-        });
-      }
-      return { tipo: "erro" };
-    }
-
-    // 8. Emit lgpd.redact_received on event_log for async worker (S-08.05)
-    const { error: emitErr } = await admin.rpc("emit_event", {
-      p_event_type: "lgpd.redact_received",
-      p_entity_kind: "lgpd_request",
-      p_entity_id: requestId,
-      p_payload: {
-        request_id: requestId,
-        organization_id: orgDestino,
-        scope: "contact",
-        emergency: false,
-        external_customer_id: customerId,
-        contact_id: contactId,
-      } as unknown as Record<string, unknown>,
-      p_metadata: { store_id: storeId, due_at: dueAt },
-      p_organization_id: orgDestino,
-    });
-
-    if (emitErr) {
-      console.error(`[lgpd-customer-redact] emit_event failed: ${emitErr.message}`);
-      // Non-blocking — worker can be re-triggered via cron recovery
-    }
-
-    // 9. Audit log — ids only, no raw PII
-    await audit({
-      action: "lgpd.redact_received",
-      organizationId: orgDestino,
-      resourceType: "lgpd_request",
-      resourceId: requestId,
-      metadata: {
-        source: "nuvemshop",
-        store_id: storeId,
-        external_customer_id: customerId,
-        contact_id: contactId,
-        due_at: dueAt,
-        webhook_log_id: webhookLogId,
-      },
-    });
-
-    // Fecha o ponteiro ANTES do ack: o pedido nasceu e o sinal foi emitido —
-    // a reentrega do Nuvemshop passa a reconhecer (`processed`) em vez de
-    // duplicar o pedido.
-    if (webhookLogId) {
-      await fecharPonteiroLgpd(admin, orgDestino, webhookLogId, { ok: true });
-    }
-
-    return { tipo: "criado", requestId };
+  // Linha `processed` dentro da janela: ack sem refazer. `received` em
+  // andamento: 503 sem refazer. Fora da janela, passada a graça ou `error`:
+  // ciclo novo na MESMA linha (o contrato em ../ponteiro-lgpd.ts explica a
+  // janela e a graça).
+  const ciclo = await abrirCicloLgpd(admin, linha, await gravarPonteiroLgpd(admin, linha));
+  if (ciclo.tipo === "idempotente") {
+    return ok({ received: true, idempotent: true });
   }
-
-  let anteriores: string[];
-  try {
-    anteriores = (await empresasAnterioresDaLoja(admin, storeId, orgId)).map(
-      (e) => e.organizationId,
-    );
-  } catch (err) {
-    console.error(`[lgpd-customer-redact] previous orgs lookup failed: ${(err as Error).message}`);
-    return fail("internal_error", "previous_orgs_lookup_failed", 500);
-  }
-  const desfechos: DesfechoNaEmpresa[] = [];
-  for (const destino of [orgId, ...anteriores]) {
-    desfechos.push(await registrarNaEmpresa(destino));
-  }
-  if (desfechos.some((d) => d.tipo === "erro")) {
-    return fail("internal_error", "lgpd_request_create_failed", 500);
-  }
-  if (desfechos.some((d) => d.tipo === "em_andamento")) {
+  if (ciclo.tipo === "em_andamento") {
     // Outra entrega desta chave está em curso e ainda pode falhar: 503 pede
     // nova tentativa em vez de encerrar as do Nuvemshop com um 200.
     return fail("unavailable", "lgpd_delivery_in_progress", 503);
   }
-  const atual = desfechos[0];
-  if (atual?.tipo !== "criado") {
-    return ok({ received: true, idempotent: true });
+
+  const webhookLogId: string | null = ciclo.id;
+
+  // 6. Resolve internal contact (L-03: null is valid if contact not in CRM)
+  const customerId =
+    body.customer?.id !== undefined ? String(body.customer.id) : null;
+  const customerEmail =
+    typeof body.customer?.email === "string" ? body.customer.email : null;
+
+  let contactId: string | null = null;
+  if (customerId) {
+    const contact = await findContactByExternalId(orgId, customerId, customerEmail);
+    contactId = contact?.id ?? null;
+  }
+
+  // 7. Insert lgpd_requests (SLA = 15 BR business days per L-04)
+  const now = new Date();
+  let requestId: string;
+  let dueAt: string;
+
+  try {
+    const result = await createLgpdRequest({
+      organizationId: orgId,
+      requestType: "redact",
+      source: "nuvemshop",
+      contactId,
+      externalCustomerId: customerId,
+      receivedAt: now,
+      slaDays: 15,
+      payload: {
+        // Minimização: só o id na loja. O worker acha o contato por `contact_id`
+        // e `external_customer_id` e não lê e-mail, telefone nem documento;
+        // o e-mail serve só à busca acima, em memória (migration 9768 limpa os antigos).
+        customer: customerId !== null ? { id: body.customer?.id } : null,
+        store_id: storeId,
+        orders_to_redact: body.orders_to_redact ?? [],
+        webhook_log_id: webhookLogId,
+        // Non-sensitive headers for traceability
+        x_request_id: req.headers.get("x-request-id") ?? null,
+      },
+    });
+    requestId = result.id;
+    dueAt = result.due_at;
+  } catch (err) {
+    console.error(`[lgpd-customer-redact] createLgpdRequest failed: ${(err as Error).message}`);
+    if (webhookLogId) {
+      // Linha `error`: a próxima reentrega reprocessa em vez de ack falso.
+      await fecharPonteiroLgpd(admin, orgId, webhookLogId, {
+        ok: false,
+        motivo: "lgpd_request_create_failed",
+      });
+    }
+    return fail("internal_error", "lgpd_request_create_failed", 500);
+  }
+
+  // 8. Emit lgpd.redact_received on event_log for async worker (S-08.05)
+  const { error: emitErr } = await admin.rpc("emit_event", {
+    p_event_type: "lgpd.redact_received",
+    p_entity_kind: "lgpd_request",
+    p_entity_id: requestId,
+    p_payload: {
+      request_id: requestId,
+      organization_id: orgId,
+      scope: "contact",
+      emergency: false,
+      external_customer_id: customerId,
+      contact_id: contactId,
+    } as unknown as Record<string, unknown>,
+    p_metadata: { store_id: storeId, due_at: dueAt },
+    p_organization_id: orgId,
+  });
+
+  if (emitErr) {
+    console.error(`[lgpd-customer-redact] emit_event failed: ${emitErr.message}`);
+    // Non-blocking — worker can be re-triggered via cron recovery
+  }
+
+  // 9. Audit log — ids only, no raw PII
+  await audit({
+    action: "lgpd.redact_received",
+    organizationId: orgId,
+    resourceType: "lgpd_request",
+    resourceId: requestId,
+    metadata: {
+      source: "nuvemshop",
+      store_id: storeId,
+      external_customer_id: customerId,
+      contact_id: contactId,
+      due_at: dueAt,
+      webhook_log_id: webhookLogId,
+    },
+  });
+
+  // Fecha o ponteiro ANTES do ack: o pedido nasceu e o sinal foi emitido —
+  // a reentrega do Nuvemshop passa a reconhecer (`processed`) em vez de
+  // duplicar o pedido.
+  if (webhookLogId) {
+    await fecharPonteiroLgpd(admin, orgId, webhookLogId, { ok: true });
   }
 
   // 10. Return 200 (Nuvemshop requires 200 within 5s or retries)
-  return ok({ received: true, request_id: atual.requestId });
+  return ok({ received: true, request_id: requestId });
 }
-
-type DesfechoNaEmpresa =
-  | { tipo: "criado"; requestId: string }
-  | { tipo: "idempotente" }
-  | { tipo: "em_andamento" }
-  | { tipo: "erro" };
