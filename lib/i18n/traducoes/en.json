@@ -16118,9 +16118,9 @@
   "dia inteiro": "full day",
   "de 00:00 até": "from 00:00 to",
   "Não foi possível ler agora os nomes e resumos deste relatório. Os números e os links continuam valendo.": "Could not read the names and summaries for this report right now. Numbers and links remain valid.",
-  "Conversas novas no dia": "New conversations today",
+  "Conversas novas no dia": "New conversations on the day",
   "A primeira mensagem do cliente nesta conversa chegou neste dia.": "The customer's first message in this conversation arrived on this day.",
-  "Conversas com mensagem do cliente no dia": "Conversations with customer messages today",
+  "Conversas com mensagem do cliente no dia": "Conversations with customer messages on the day",
   "Novas ou antigas: o cliente escreveu pelo menos uma vez neste dia.": "New or existing: the customer wrote at least once on this day.",
   "Algumas listas chegaram ao limite de linhas e não estão inteiras": "Some lists reached the row limit and are not complete",
   "Aguardando uma pessoa": "Waiting for a person",
@@ -16129,7 +16129,7 @@
   "Pedidos de produto": "Product requests",
   "Negócios perdidos": "Lost deals",
   "Negócios em proposta": "Deals in proposal",
-  "Negócios que mudaram de etapa no dia": "Deals that changed stage today",
+  "Negócios que mudaram de etapa no dia": "Deals that changed stage on the day",
   "Falhas de operação": "Operation failures",
   "Mensagens com falha ou presas": "Failed or stuck messages",
   "Mensagens com falha": "Failed messages",
@@ -16138,5 +16138,5 @@
   "Erros da IA": "AI errors",
   "Canais fora do ar": "Offline channels",
   "Nenhum.": "None.",
-  "Avisos abertos na Central": "Open alerts in the Center"
+  "Avisos abertos na Central": "Open alerts in the Notification center"
 }
