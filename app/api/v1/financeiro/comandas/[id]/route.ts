@@ -23,6 +23,7 @@ import { alterarComandaSchema } from "@/lib/financeiro/comanda";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lerPaginado } from "@/lib/supabase/pagina";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -70,15 +71,24 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (error) return fail("internal_error", error.message, 500, { requestId });
   if (!data) return fail("not_found", "Comanda não encontrada.", 404, { requestId });
 
-  const { data: itensDaVenda } = await supabase
-    .from("sale_items")
-    .select(
-      "id, description, quantity, unit_price_cents, discount_cents, total_cents, commission_percent, attendant_user_id, event_type_id, created_at",
-    )
-    .eq("sale_id", id)
-    .eq("organization_id", authz.organizationId);
+  const { linhas: itens, erro, truncado } = await lerPaginado<{ total_cents: number }>(
+    (inicio, fim, contar) =>
+      supabase
+        .from("sale_items")
+        .select(
+          "id, description, quantity, unit_price_cents, discount_cents, total_cents, commission_percent, attendant_user_id, event_type_id, created_at",
+          contar ? { count: "exact" } : undefined,
+        )
+        .eq("sale_id", id)
+        .eq("organization_id", authz.organizationId)
+        .order("created_at")
+        .order("id")
+        .range(inicio, fim),
+  );
+  if (erro || truncado) {
+    return fail("internal_error", "Não consegui carregar os dados agora.", 500, { requestId });
+  }
 
-  const itens = (itensDaVenda ?? []) as Array<{ total_cents: number }>;
   const soma = itens.reduce((acc, i) => acc + Number(i.total_cents), 0);
   return ok(
     {
