@@ -19,6 +19,10 @@ import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { slugToEvent } from "@/lib/nuvemshop/config";
 import { verifyHmac } from "@/lib/nuvemshop/oauth";
+import {
+  lojaEmMaisDeUmaEmpresa,
+  recusarLojaEmMaisDeUmaEmpresa,
+} from "@/lib/nuvemshop/loja-em-varias-empresas";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -72,6 +76,14 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     .eq("store_metadata->>store_id", storeId)
     .maybeSingle();
 
+  if (lojaEmMaisDeUmaEmpresa(lookupErr)) {
+    return recusarLojaEmMaisDeUmaEmpresa(
+      rawBody,
+      req.headers.get("x-linkedstore-hmac-sha256"),
+      storeId,
+      event,
+    );
+  }
   if (lookupErr || !integration) {
     // No tenant matches — could be a stale subscription or test ping. We
     // intentionally return 200 so Nuvemshop stops retrying, but log silently.

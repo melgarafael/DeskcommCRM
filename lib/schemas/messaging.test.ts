@@ -69,6 +69,30 @@ describe("sendMessageSchema", () => {
     expect(r.success).toBe(true);
   });
 
+  it("aceita sem_assinatura opcional sem criar default", () => {
+    const sem = sendMessageSchema.safeParse({
+      conversation_id: "11111111-1111-4111-8111-111111111111",
+      body: "oi",
+    });
+    expect(sem.success).toBe(true);
+    if (sem.success) expect(Object.prototype.hasOwnProperty.call(sem.data, "sem_assinatura")).toBe(false);
+
+    const com = sendMessageSchema.safeParse({
+      conversation_id: "11111111-1111-4111-8111-111111111111",
+      body: "oi",
+      sem_assinatura: true,
+    });
+    expect(com.success).toBe(true);
+    if (com.success) expect(com.data.sem_assinatura).toBe(true);
+
+    const invalido = sendMessageSchema.safeParse({
+      conversation_id: "11111111-1111-4111-8111-111111111111",
+      body: "oi",
+      sem_assinatura: "sim",
+    });
+    expect(invalido.success).toBe(false);
+  });
+
   it("rejeita body acima do limite de 4096", () => {
     const r = sendMessageSchema.safeParse({
       conversation_id: "11111111-1111-4111-8111-111111111111",

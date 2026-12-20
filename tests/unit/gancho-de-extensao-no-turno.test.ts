@@ -90,7 +90,7 @@ function poolDaConversa(opts: { isBlocked?: boolean; inbound?: Record<string, un
         return { rows: [contato(opts.isBlocked ?? false)] };
       }
       // A linha do job (`loadInboundForJob`): só quando o caso a pede.
-      if (opts.inbound && /select type, body, media_url, media_storage_path, media_derived_text, metadata\s+from messages/.test(sql)) {
+      if (opts.inbound && /select type, body, media_url, media_storage_path, media_derived_text, metadata(?:, reply_to_message_id)?\s+from messages/.test(sql)) {
         return { rows: [{ media_url: null, media_storage_path: null, media_derived_text: null, metadata: {}, ...opts.inbound }] };
       }
       if (sql.includes("playbook_pointers")) {

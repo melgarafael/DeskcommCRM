@@ -289,6 +289,10 @@ export const AUDIT_ACTIONS = [
   "lgpd.redact_completed",
   "lgpd.redact_failed",
   "lgpd.tenant_redacted",
+  // A organização que o `store/redact` antigo deixou `redacted` voltou ao estado
+  // de antes (migration 9774, doc 564). Uma linha por organização, sem ator; o
+  // metadata diz o status restaurado e que os contatos anonimizados não voltam.
+  "lgpd.store_redact_org_restored",
   "lgpd.consent_changed",
   "lgpd.art12_notice_sent",
   "lgpd.manually_approved",
@@ -1416,6 +1420,8 @@ export const AUDIT_ACTIONS = [
   // #3198, fatia 3: o contato da prospecção virou (ou foi ligado a) uma Empresa.
   "contacts.company_linked",
   "imports.companies_people",
+  // A24: o administrador desfez uma importação (metadata: só contagens e o que ficou, nunca nomes).
+  "imports.undone",
   // A chave de Mapas da organização (0504, Agente de IA › Provedores): gravada ou
   // trocada, e removida. O metadata diz O QUE mudou — nunca a chave.
   "ai.maps_credential_saved",
@@ -1940,6 +1946,15 @@ export const AUDIT_ACTIONS = [
   // `onboarding.quadro_pulado`: sem rastro ninguém explica por que uma
   // configuração pronta não foi aplicada).
   "onboarding.blueprint_pulado",
+  // A mesma loja da Nuvemshop está conectada em duas organizações, e um webhook
+  // dela foi recusado com 409 em vez de ir para uma das duas. Sem organização no
+  // topo; metadata: `store_id` e o evento. Ver `lib/nuvemshop/loja-em-varias-empresas.ts`.
+  "nuvemshop.webhook_store_in_multiple_orgs",
+  // A loja foi conectada em OUTRA organização e esta linha a perdeu: número
+  // retirado, credenciais apagadas, status `disconnected`. Registrado na
+  // organização que perdeu a loja, só com ids (`resource_id` é a integração;
+  // metadata `store_id`). A trava do `store/redact` lê esta linha.
+  "nuvemshop.store_released_to_other_org",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

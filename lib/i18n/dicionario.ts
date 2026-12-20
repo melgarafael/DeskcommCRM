@@ -1378,6 +1378,10 @@ export const DICIONARIO: Traducoes = {
   "O clique pertence a outra conta do Google Ads. A conversão desta etapa não foi enviada.": {
     es: "El clic pertenece a otra cuenta de Google Ads. No se envió la conversión de esta etapa.",
   },
+  "A origem Google não tem identificador de clique e o evento sairia sem nenhum identificador: o telefone em hash não está ativo na conexão Google, a regra da etapa não envia o telefone ou o contato não tem telefone válido. Ajuste o que faltar e use o botão de reprocessamento.":
+    {
+      es: "El origen Google no tiene identificador de clic y el evento saldría sin ningún identificador: el teléfono en hash no está activo en la conexión de Google, la regla de la etapa no envía el teléfono o el contacto no tiene un teléfono válido. Ajusta lo que falte y usa el botón de reprocesamiento.",
+    },
   "Salvar regras": { es: "Guardar reglas" },
   "Toda etapa ligada precisa de um nome e do ID da ação de conversão.": {
     es: "Toda etapa activada necesita un nombre y el ID de la acción de conversión.",
@@ -3056,6 +3060,9 @@ export const DICIONARIO: Traducoes = {
   },
   Enviar: { es: "Enviar" },
   "Enviar modelo": { es: "Enviar plantilla" },
+  // #6541: menu do botão de enviar do Inbox.
+  "Opções de envio": { es: "Opciones de envío" },
+  "Enviar sem assinatura": { es: "Enviar sin firma" },
   "Escolha um modelo aprovado…": { es: "Elige una plantilla aprobada…" },
 
   // ─── Personalização da lateral do Inbox (#3008) ───
@@ -3991,6 +3998,12 @@ export const DICIONARIO: Traducoes = {
   "Quando alguém da equipe atende, manda a última mensagem (um orçamento, por exemplo) e clica em Devolver ao automático, o agente continua dali na hora, sem esperar o cliente escrever. Ele não fala se o cliente já respondeu, se a conversa tem um follow-up em andamento ou se o contato está marcado para atendimento humano.": {
     es: "Cuando alguien del equipo atiende, envía el último mensaje (un presupuesto, por ejemplo) y hace clic en Devolver al automático, el agente continúa desde ahí al instante, sin esperar a que el cliente escriba. No habla si el cliente ya respondió, si la conversación tiene un seguimiento en curso o si el contacto está marcado para atención humana.",
   },
+  "Abrir um turno quando o cliente reagir à última mensagem do agente": {
+    es: "Abrir un turno cuando el cliente reaccione al último mensaje del agente",
+  },
+  "Só funciona no WhatsApp oficial: num número conectado por QR Code, ligar não faz nada. Quando o cliente reagir (👍, 👎…) à última mensagem que o agente enviou, a IA recebe a reação como texto e pode continuar a conversa. Reação a mensagem antiga, reação removida e reação a mensagem da equipe continuam apenas registradas, sem turno. Respeita atendimento humano, horário e as demais regras do agente.": {
+    es: "Solo funciona en el WhatsApp oficial: en un número conectado por código QR, activarlo no hace nada. Cuando el cliente reaccione (👍, 👎…) al último mensaje que envió el agente, la IA recibe la reacción como texto y puede continuar la conversación. La reacción a un mensaje antiguo, una reacción retirada y la reacción a un mensaje del equipo siguen solo registradas, sin turno. Respeta la atención humana, el horario y las demás reglas del agente.",
+  },
   "Só enviar follow-up nestes horários": { es: "Enviar seguimientos solo en estos horarios" },
   "Mensagem fora do horário (opcional)": { es: "Mensaje fuera del horario (opcional)" },
   "Ex.: Nosso atendimento funciona de segunda a sexta, das 8h às 18h. Recebemos sua mensagem e respondemos no próximo horário de atendimento.": {
@@ -4705,6 +4718,8 @@ export const DICIONARIO: Traducoes = {
     es: "El flujo no pasó la validación. Corrige los nodos resaltados.",
   },
   "Alterações não salvas": { es: "Cambios sin guardar" },
+  "Nós sem conexão:": { es: "Nodos sin conexión:" },
+  "Conexões inválidas:": { es: "Conexiones inválidas:" },
   "Pausar durante handoff": { es: "Pausar durante la transferencia" },
   "Cancelar durante handoff": { es: "Cancelar durante la transferencia" },
   "Permitir durante handoff": { es: "Permitir durante la transferencia" },
@@ -9455,6 +9470,12 @@ export const DICIONARIO: Traducoes = {
   },
   "Gerar novo QR": { es: "Generar nuevo QR" },
   "Preparando o código…": { es: "Preparando el código…" },
+  "A sessão não subiu depois do tempo de espera. Gere um novo QR para tentar outra vez — o número já pareado vai precisar ser escaneado de novo.": {
+    es: "La sesión no se inició después del tiempo de espera. Genera un nuevo QR para intentarlo otra vez — el número ya emparejado tendrá que escanearse de nuevo.",
+  },
+  "Desconectar este número e gerar um QR novo? Será preciso escanear de novo.": {
+    es: "¿Desconectar este número y generar un QR nuevo? Habrá que escanearlo de nuevo.",
+  },
   "Como o cliente vai ver": { es: "Cómo lo verá el cliente" },
   "Preencha o texto para ver a prévia.": { es: "Completa el texto para ver la vista previa." },
   Cabeçalho: { es: "Encabezado" },
@@ -12931,6 +12952,12 @@ export const DICIONARIO: Traducoes = {
     es: "Al confirmar, se anonimizarán todos los datos personales del titular (irreversible). Se conserva el historial de marcas de tiempo.",
   },
   "Aprovar exclusão (loja)": { es: "Aprobar eliminación (tienda)" },
+  "A loja foi conectada ou mudou de empresa perto da chegada deste aviso. Ele pode ser da instalação anterior, e nada foi apagado.": {
+    es: "La tienda se conectó o cambió de empresa cerca de la llegada de este aviso. Puede ser de la instalación anterior, y no se eliminó nada.",
+  },
+  "Aprovar anonimiza os pedidos da Nuvemshop e desconecta a loja NESTA empresa. Se a loja foi reinstalada aqui recentemente, o aviso provavelmente é da instalação anterior: não aprove.": {
+    es: "Aprobar anonimiza los pedidos de Nuvemshop y desconecta la tienda en ESTA empresa. Si la tienda se reinstaló aquí recientemente, el aviso probablemente es de la instalación anterior: no apruebes.",
+  },
   "Aprovar exclusão dos dados da loja": { es: "Aprobar eliminación de los datos de la tienda" },
   "Ao confirmar, os pedidos que vieram da Nuvemshop são anonimizados e a integração é desconectada, com o token de acesso apagado (irreversível). Os contatos, os pedidos de outras lojas e a organização continuam como estão.": {
     es: "Al confirmar, los pedidos que vinieron de Nuvemshop se anonimizan y la integración se desconecta, con el token de acceso eliminado (irreversible). Los contactos, los pedidos de otras tiendas y la organización siguen como están.",
@@ -19898,6 +19925,30 @@ export const DICIONARIO: Traducoes = {
   "Cliente que volta: devolver a conversa à IA e passar ao agente da etapa": { es: "Cliente que vuelve: devolver la conversación a la IA y pasarla al agente de la etapa" },
   "Ligado, quando um negócio é retomado (Retomar como novo negócio) e a conversa do contato está calada sem ninguém no comando, inclusive a que a IA passou para a equipe, ela volta ao automático e o agente da etapa assume. Contato marcado como sempre atendimento humano, ou que recusou o atendimento automatizado, nunca é devolvido. Desligado, a conversa segue como está até alguém devolver.": { es: "Activado, cuando se retoma un negocio (Retomar como nuevo negocio) y la conversación del contacto está en silencio sin nadie al mando, incluida la que la IA pasó al equipo, vuelve al automático y el agente de la etapa asume. Un contacto marcado como siempre atención humana, o que rechazó la atención automatizada, nunca se devuelve. Desactivado, la conversación sigue como está hasta que alguien la devuelva." },
   "Adicionar contato": { es: "Añadir contacto" },
+  "Intervalo máximo (segundos, opcional)": { es: "Intervalo máximo (segundos, opcional)" },
+  "Com o máximo, cada envio espera um tempo entre o mínimo e o máximo, para a lista não sair em ritmo de metrônomo. Em branco, a espera é sempre o mínimo.": { es: "Con el máximo, cada envío espera un tiempo entre el mínimo y el máximo, para que la lista no salga con ritmo de metrónomo. En blanco, la espera es siempre el mínimo." },
+  "Para usar o intervalo máximo, preencha também o mínimo.": { es: "Para usar el intervalo máximo, rellena también el mínimo." },
+  "O intervalo máximo não pode ser menor que o mínimo.": { es: "El intervalo máximo no puede ser menor que el mínimo." },
+  "Desfazer importação": { es: "Deshacer importación" },
+  "Desfazer esta importação?": { es: "¿Deshacer esta importación?" },
+  "Só sai o que esta importação criou e que ainda não foi usado. O que já existia antes, ou teve conversa, negócio ou edição depois, fica.": { es: "Solo se elimina lo que esta importación creó y aún no se usó. Lo que ya existía antes, o tuvo conversación, negocio o edición después, se queda." },
+  "Vão sair": { es: "Se eliminarán" },
+  pessoa: { es: "persona" },
+  "Ficam, e por quê": { es: "Se quedan, y por qué" },
+  "Nada a desfazer neste lote.": { es: "Nada que deshacer en este lote." },
+  "Desfazendo…": { es: "Deshaciendo…" },
+  "Importação desfeita": { es: "Importación deshecha" },
+  "Não foi possível calcular o que seria desfeito.": { es: "No se pudo calcular qué se deshacería." },
+  "Não foi possível desfazer a importação. Nada foi apagado.": { es: "No se pudo deshacer la importación. No se eliminó nada." },
+  "Esta importação já foi desfeita.": { es: "Esta importación ya se deshizo." },
+  "A importação ainda não terminou.": { es: "La importación aún no ha terminado." },
+  "já existia antes desta importação": { es: "ya existía antes de esta importación" },
+  "teve conversa, negócio ou outro registro depois": { es: "tuvo conversación, negocio u otro registro después" },
+  "foi editado depois da importação": { es: "se editó después de la importación" },
+  "ainda tem contato ligado": { es: "todavía tiene un contacto vinculado" },
+  "ainda tem pessoa ligada": { es: "todavía tiene una persona vinculada" },
+  "ganhou um vínculo novo depois": { es: "ganó un vínculo nuevo después" },
+  "foi fundido com outra ficha": { es: "se fusionó con otra ficha" },
   "Vincular contato": { es: "Vincular contacto" },
   // O vínculo do NEGÓCIO feito e desfeito pelo dossiê (#852). Separado do
   // bloco da empresa acima: lá se liga um contato a um cadastro de empresa.
@@ -22940,6 +22991,10 @@ export const DICIONARIO: Traducoes = {
   "contatos selecionados": { es: "contactos seleccionados" },
   "Adicionar etiqueta": { es: "Agregar etiqueta" },
   "Remover etiqueta": { es: "Quitar etiqueta" },
+  Etiquetar: { es: "Etiquetar" },
+  "Etiquetar conversas": { es: "Etiquetar conversaciones" },
+  "Pôr ou tirar": { es: "Poner o quitar" },
+  "A etiqueta vale para os contatos das conversas selecionadas": { es: "La etiqueta se aplica a los contactos de las conversaciones seleccionadas" },
   "Mudar responsável": { es: "Cambiar responsable" },
   "Preencher campo personalizado": { es: "Rellenar campo personalizado" },
   "A etiqueta entra nos contatos selecionados pelo mesmo caminho da edição individual, com auditoria por contato.": {
