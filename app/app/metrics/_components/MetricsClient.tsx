@@ -197,7 +197,7 @@ export function MetricsClient({ canCompare, currentUserId, fuso, funis }: Props)
       ) : (
         <EmptyState
           icon={WarningOctagon}
-          headline="Não consegui carregar o desempenho"
+          headline={t("Não consegui carregar o desempenho")}
           subcopy="Tente novamente ou escolha um período menor."
           primary={{ label: t("Tentar de novo"), onClick: () => void refetch() }}
         />

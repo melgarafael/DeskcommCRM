@@ -39,12 +39,15 @@ function makeDb({
   leads = [],
   stages = [],
   pipelines = [],
+  reactivations = [],
   updateError,
 }: {
   leads?: Row[];
   stages?: Row[];
   /** Linhas de `crm_pipelines` — é de lá que vem o `settings` do funil (#1536). */
   pipelines?: Row[];
+  /** Propostas de reativação — o fecho encerra a viva do negócio (#6517). */
+  reactivations?: Row[];
   /** Simula o `error` que o Postgres devolveria no UPDATE de `crm_leads`. */
   updateError?: { code?: string; message?: string };
 } = {}) {
@@ -53,9 +56,12 @@ function makeDb({
     crm_stages: stages,
     crm_pipelines: pipelines,
     crm_lead_activities: [],
+    crm_lead_reactivations: reactivations,
   };
   const updates: Row[] = [];
   const rpcs: string[] = [];
+  /** Tabelas em que houve INSERT — é por aqui que se prova "sem item na Central". */
+  const insertedInto: string[] = [];
 
   function from(table: string) {
     const filters: Array<[string, unknown]> = [];
@@ -80,6 +86,7 @@ function makeDb({
       insert: (value: Row) => {
         operation = "insert";
         insertRow = value;
+        insertedInto.push(table);
         return builder;
       },
       eq: (column: string, value: unknown) => {
@@ -144,6 +151,7 @@ function makeDb({
     tables,
     updates,
     rpcs,
+    insertedInto,
   };
 }
 
@@ -463,6 +471,66 @@ describe("encerraDemanda", () => {
     await expect(
       encerraDemanda(db.client as never, ctx, { leadId: LEAD, desfecho: "lost", motivo: "price" }),
     ).rejects.toMatchObject({ code: "internal_error", status: 500 });
+  });
+});
+
+// ── A PROPOSTA DE RETOMADA NÃO SOBREVIVE AO FECHO (#6517) ────────────────────
+//
+// O fecho por ganho, por perda e pela troca de funil (`moved_to_another_pipeline`)
+// desfaz a pergunta "retomar?": a proposta viva é encerrada aqui, sem item na
+// Central. Sem esta chamada, a proposta segue `pending` no card depois do fecho
+// e o vencimento ainda abriria alarme sobre um negócio que já saiu do quadro.
+describe("encerraDemanda — proposta de reativação viva (#6517)", () => {
+  const PROPOSTA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const OUTRO_LEAD = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each([
+    ["won", null],
+    ["lost", "price"],
+    ["lost", "moved_to_another_pipeline"],
+  ] as const)(
+    "fecho %s (motivo %s) encerra a proposta pending sem abrir item na Central",
+    async (desfecho, motivo) => {
+      const proposta: Row = {
+        id: PROPOSTA,
+        organization_id: ORG,
+        lead_id: LEAD,
+        status: "pending",
+        decided_at: null,
+        expires_at: "2026-08-01T00:00:00.000Z",
+      };
+      const db = makeDb({
+        leads: [baseLead()],
+        stages: baseStages(),
+        reactivations: [proposta],
+      });
+
+      await encerraDemanda(db.client as never, ctx, { leadId: LEAD, desfecho, motivo });
+
+      expect(proposta.status).toBe("expired");
+      expect(proposta.decided_at).toEqual(expect.any(String));
+      expect(db.insertedInto).not.toContain("agent_inbox_items");
+    },
+  );
+
+  it("proposta de outro negócio não é tocada pelo fecho", async () => {
+    const outra: Row = {
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      organization_id: ORG,
+      lead_id: OUTRO_LEAD,
+      status: "pending",
+      decided_at: null,
+      expires_at: "2026-08-01T00:00:00.000Z",
+    };
+    const db = makeDb({ leads: [baseLead()], stages: baseStages(), reactivations: [outra] });
+
+    await encerraDemanda(db.client as never, ctx, { leadId: LEAD, desfecho: "won" });
+
+    expect(outra.status).toBe("pending");
+    expect(outra.decided_at).toBeNull();
+    expect(db.insertedInto).not.toContain("agent_inbox_items");
   });
 });
 

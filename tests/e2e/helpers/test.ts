@@ -28,6 +28,11 @@
  *
  * O remédio é esperar a revelação terminar, uma vez, aqui — e não `.first()`
  * espalhado, que escolheria às cegas entre a cópia viva e a escondida.
+ *
+ * ⚠️ CLIQUE E REDIRECIONAMENTO NÃO PASSAM POR AQUI. Um clique em link antes da
+ * hidratação vira carga de documento, com a mesma caixa `S:N` — e nenhum método
+ * embrulhado foi chamado (run 50608182233). Depois desse tipo de chegada, escope
+ * o test id de tela em `page.getByRole("main")`: a caixa mora fora do `<main>`.
  */
 import { test as base, type Page } from "@playwright/test";
 
