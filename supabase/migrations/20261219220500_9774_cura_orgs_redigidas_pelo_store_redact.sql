@@ -7,8 +7,12 @@
 --      worker virava a organização mesmo com contato que falhou, e o pedido
 --      ficava em revisão.
 --   3. O `redacted_at` cai entre o `received_at` e o `completed_at` desse
---      pedido: foi aquele worker que gravou. Organização parada à mão, antes
---      de o aviso chegar ou depois de o pedido terminar, fica.
+--      pedido: foi aquele worker que gravou. Organização parada à mão DEPOIS
+--      de o pedido terminar fica. A parada à mão ANTES de o aviso chegar NÃO
+--      é distinguível: o worker antigo regravava `redacted_at` sem olhar o
+--      status, a data cai na janela e a cura a reativa. É o risco residual
+--      aceito (nenhum caminho do produto grava `redacted` à mão, e a cura não
+--      devolve dado nenhum: os contatos seguem anonimizados).
 --   4. Nenhum pedido de escopo `tenant` de outro tipo, em qualquer estado:
 --      quem pediu a exclusão da organização inteira continua apagado.
 --
