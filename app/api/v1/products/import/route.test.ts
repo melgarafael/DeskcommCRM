@@ -18,6 +18,9 @@ import { moduloLigado } from "@/lib/instalacao/modulos";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+// O upsert grava pelo cliente de serviço (migration 9764): o `from` do cliente de
+// serviço (mock mais abaixo) é o do último fake da sessão.
+let ultimoFake: { from: (tabela: string) => unknown } | null = null;
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: vi.fn() }));
 vi.mock("@/lib/instalacao/modulos", () => ({
@@ -79,7 +82,7 @@ function supabaseCom(
         ? { code: "23514", message: "gravação recusada pelo banco" }
         : null,
     });
-  return {
+  const fake = {
     from: (tabela: string) => {
       if (tabela === "organizations") {
         return {
@@ -138,6 +141,8 @@ function supabaseCom(
       };
     },
   };
+  ultimoFake = fake;
+  return fake;
 }
 
 function csv(linhas: string): File {
@@ -161,6 +166,7 @@ beforeEach(() => {
   sonda.uploads.length = 0;
   sonda.removidos.length = 0;
   sonda.guardadas.length = 0;
+  sonda.upsertsPeloServico.length = 0;
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
     user: { id: USER_ID },
@@ -177,6 +183,17 @@ describe("POST /api/v1/products/import — reimportar não pisa a moeda de quem 
 
     expect(upserts).toHaveLength(1);
     expect(upserts[0]![0]).toMatchObject({ codigo: "IP15", moeda: "MXN" });
+  });
+
+  // O upsert lê `excluded.custo_cents`, que a sessão não pode ler (migration 9764).
+  it("o upsert de quem já existe grava pelo cliente de serviço", async () => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["P1"]) as never);
+    const { POST } = await import("./route");
+
+    await POST(await pedido(csv("P1,Produto,10,00")));
+
+    expect(sonda.upsertsPeloServico).toHaveLength(1);
+    expect(sonda.upsertsPeloServico[0]![0]).toMatchObject({ codigo: "P1" });
   });
 
   /**
@@ -412,10 +429,21 @@ const sonda = vi.hoisted(() => ({
   uploads: [] as Array<{ caminho: string; bytes: Uint8Array; opcoes: Record<string, unknown> }>,
   removidos: [] as string[][],
   guardadas: [] as string[],
+  upsertsPeloServico: [] as unknown[][],
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    from: (tabela: string) => {
+      const daSessao = ultimoFake!.from(tabela) as { upsert: (linhas: unknown[]) => unknown };
+      return {
+        ...daSessao,
+        upsert: (linhas: unknown[]) => {
+          sonda.upsertsPeloServico.push(linhas);
+          return daSessao.upsert(linhas);
+        },
+      };
+    },
     storage: {
       from: () => ({
         upload: async (caminho: string, bytes: Uint8Array, opcoes: Record<string, unknown>) => {

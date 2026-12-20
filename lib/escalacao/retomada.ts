@@ -76,6 +76,7 @@ import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
 import { logger } from "@/lib/logger";
 import { autorizarContatoParaIA } from "@/lib/ai/elegibilidade/autorizacao";
+import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO, recusouAtendimentoAutomatizado } from "@/lib/lgpd/recusa-registrada";
 import { limparSetorDaIaNaDevolucao } from "@/lib/atendimento/setor-da-conversa";
 import { patchDaConversa } from "@/lib/conversations/patch-da-conversa";
 import {
@@ -86,6 +87,7 @@ import {
   type QuemDevolveu,
 } from "@/lib/routing/retomada-da-ia";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { conversaSemMensagemDireta } from "@/lib/inbox/travas-do-composer";
 
 import { lerContinuidadeHumana, type ContinuidadeHumana } from "./continuidade";
 
@@ -136,12 +138,24 @@ export type RetomadaFalha =
    */
   | "contato_sempre_humano"
   /**
+   * O titular recusou o atendimento automatizado (`contacts.consent.automated_service`).
+   * Recusa esperada, como a de cima: a conversa continua com a equipe.
+   */
+  | typeof RECUSA_DO_ATENDIMENTO_AUTOMATIZADO
+  /**
    * A leitura da marca permanente falhou. Fail-closed: sem ler `ai_opt_out` não
    * dá para provar que a devolução é segura, então nada é escrito — mesmo
    * custo de um defeito de banco, e nunca o de devolver um contato que pediu
    * para ficar com humano.
    */
-  | "contact_state_unreadable";
+  | "contact_state_unreadable"
+  /**
+   * Conversa sem mensagem direta — o comentário público do YouTube (#5756). A IA
+   * não tem por onde responder ali: o turno gastaria o modelo e o envio seria
+   * recusado no adapter. Recusa esperada, antes de qualquer escrita: a conversa
+   * segue calada e nenhum `ai.handoff_resolved` é emitido.
+   */
+  | "conversa_sem_mensagem_direta";
 
 /**
  * De onde veio a devolução. Ausente = alguém clicou (tela ou tool do agente).
@@ -216,6 +230,13 @@ export async function devolverAtendimentoAoAgente(
   if (input.expectedAssignee !== undefined && conv.assigned_to_user_id !== input.expectedAssignee) {
     return { ok: false, erro: "assignment_conflict" };
   }
+  if (conversaSemMensagemDireta({ metadata: conv.metadata as Record<string, unknown> | null })) {
+    logger.info("[escalacao.retomada] devolução recusada: conversa sem mensagem direta", {
+      conversation_id: input.conversationId,
+      origem: input.origem ? "automatica" : "manual",
+    });
+    return { ok: false, erro: "conversa_sem_mensagem_direta" };
+  }
 
   // (0) A TRAVA PERMANENTE (issue 2379) — ANTES de ler continuidade e, sobretudo,
   // antes de escrever qualquer coisa. `contacts.ai_opt_out` diz que este contato
@@ -228,15 +249,21 @@ export async function devolverAtendimentoAoAgente(
   if (conv.contact_id !== null) {
     const { data: contatoData, error: contatoLeituraErr } = await supabase
       .from("contacts")
-      .select("ai_opt_out, force_human")
+      .select("ai_opt_out, force_human, consent")
       .eq("id", conv.contact_id)
       .eq("organization_id", organizationId)
       .maybeSingle();
     if (contatoLeituraErr) {
       return { ok: false, erro: "contact_state_unreadable", detalhe: contatoLeituraErr.message };
     }
-    const contato = contatoData as { ai_opt_out?: boolean; force_human?: boolean } | null;
+    const contato = contatoData as { ai_opt_out?: boolean; force_human?: boolean; consent?: unknown } | null;
     if (contato?.ai_opt_out === true) return recusarSempreHumano(input, conv.contact_id);
+    // A RECUSA DO TITULAR vale para todo chamador, clicado ou automático: quem
+    // disse não ao atendimento automatizado continua com a equipe. Mesmo ponto e
+    // mesma razão da marca acima — antes de qualquer escrita.
+    if (recusouAtendimentoAutomatizado(contato?.consent)) {
+      return recusarPorRecusaDoTitular(input, conv.contact_id);
+    }
     travaEstavaLigada = contato?.force_human === true;
   }
 
@@ -291,7 +318,7 @@ export async function devolverAtendimentoAoAgente(
       .eq("id", conv.contact_id)
       .eq("organization_id", organizationId)
       .eq("ai_opt_out", false)
-      .select("id")
+      .select("id, consent")
       .maybeSingle();
     if (contatoErr) {
       logger.error("[escalacao.retomada] force_human não foi limpo", {
@@ -306,6 +333,14 @@ export async function devolverAtendimentoAoAgente(
     if (!liberado) {
       await restaurarMarcaDaRetomada(deps, conv, marcaDaRetomada);
       return recusarSempreHumano(input, conv.contact_id);
+    }
+    // A recusa pode ter sido registrada depois da leitura lá de cima. A linha que
+    // a escrita devolve é a de AGORA: havendo recusa, a trava volta (quem registra
+    // a recusa também a liga) e nada mais é escrito.
+    if (recusouAtendimentoAutomatizado((liberado as { consent?: unknown }).consent)) {
+      await restaurarTrava(deps, conv.contact_id, true);
+      await restaurarMarcaDaRetomada(deps, conv, marcaDaRetomada);
+      return recusarPorRecusaDoTitular(input, conv.contact_id);
     }
   }
 
@@ -547,6 +582,18 @@ function recusarSempreHumano(
     origem: input.origem ? "automatica" : "manual",
   });
   return { ok: false, erro: "contato_sempre_humano" };
+}
+
+function recusarPorRecusaDoTitular(
+  input: { conversationId: string; origem?: OrigemDaRetomada },
+  contactId: string,
+): RetomadaResultado {
+  logger.info("[escalacao.retomada] devolução recusada: o titular recusou o atendimento automatizado", {
+    conversation_id: input.conversationId,
+    contact_id: contactId,
+    origem: input.origem ? "automatica" : "manual",
+  });
+  return { ok: false, erro: RECUSA_DO_ATENDIMENTO_AUTOMATIZADO };
 }
 
 /**

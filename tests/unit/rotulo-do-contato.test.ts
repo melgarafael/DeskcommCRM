@@ -263,6 +263,13 @@ describe("a sétima cópia não nasce", () => {
       trecho: "display_name: c.display_name ?? null,",
       motivo: "rótulo do CANAL (channel_sessions) entregue cru pela crm_get_channel_status (#5427); não é nome de contato",
     },
+    {
+      // #6458: o `.order("display_name")` do banco virou comparação em memória —
+      // a leitura pagina por keyset e a ordem volta recomposta por ponteiro.
+      trecho: '(a.display_name ?? "").localeCompare(b.display_name ?? "")',
+      arquivo: "lib/cobranca/indicacao.ts",
+      motivo: "ORDEM de `organizations.display_name` recomposta em memória depois do keyset; não é nome de contato",
+    },
   ];
 
   /**

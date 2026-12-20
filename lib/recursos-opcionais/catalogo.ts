@@ -249,6 +249,11 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     oQueFaz:
       "Cada empresa cadastra ferramentas que chamam APIs externas por HTTP, e o agente só as usa quando escolhidas pelo id http_externo:<slug>.",
   },
+  yampi: {
+    nome: "Conector nativo Yampi",
+    oQueFaz:
+      "Recebe webhooks da Yampi (pedidos, PIX pendente, pagamento recusado, rastreio e carrinho abandonado) e dispara automações no CRM e WhatsApp.",
+  },
 };
 
 /**
