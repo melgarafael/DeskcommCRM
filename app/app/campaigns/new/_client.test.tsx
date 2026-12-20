@@ -7,7 +7,7 @@
  * para o operador. Sem este teste o campo viaja do banco até aqui sem ninguém
  * conferir a última ponta — e a prévia volta a cortar calada.
  */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NovaCampanha } from "./_client";
@@ -29,13 +29,8 @@ const previa = vi.hoisted(() => ({
     legenda: {} as Record<string, string>,
   },
 }));
-const vocabulario = vi.hoisted(() => ({ data: ["vip", "cliente ouro"] as string[] }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: router.push, replace: vi.fn() }) }));
-vi.mock("@/hooks/auth/AuthProvider", () => ({ useOrgIdDaOrgAtiva: () => "org-1" }));
-vi.mock("@/hooks/contacts/useContactTagVocabulary", () => ({
-  useContactTagVocabulary: () => ({ data: vocabulario.data, isError: false }),
-}));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/hooks/campanhas/useCampanhas", () => ({
   useCriarCampanha: () => ({ mutateAsync: criarCampanha.mutateAsync, isPending: false }),
@@ -58,6 +53,21 @@ vi.mock("@/hooks/campanhas/useDestinoDaCampanha", () => ({
 vi.mock("@/components/contacts/ImportContactsDialog", () => ({
   ImportContactsDialog: () => null,
 }));
+
+const vocabulario = vi.hoisted(() => ({
+  data: ["vip", "cliente ouro", "são paulo"] as string[],
+  isError: false,
+}));
+
+vi.mock("@/hooks/contacts/useContactTagVocabulary", () => ({
+  useContactTagVocabulary: (_orgId: string | null, _busca?: string) => vocabulario,
+}));
+
+function informarEtiqueta(rotulo: string, valor: string) {
+  const campo = screen.getByLabelText(rotulo);
+  fireEvent.change(campo, { target: { value: valor } });
+  fireEvent.keyDown(campo, { key: "Enter" });
+}
 
 const AVISO = /bateu o teto de 20\.000 negócios desta prévia/;
 
@@ -127,7 +137,7 @@ describe("a recusa da rota ao salvar não escapa como rejeição não tratada", 
     fireEvent.change(screen.getByLabelText("Nome da campanha"), { target: { value: "Campanha recusada" } });
     fireEvent.change(screen.getByLabelText("Enviar pelo número"), { target: { value: "num-1" } });
     fireEvent.change(screen.getByLabelText("Texto da mensagem"), { target: { value: "Olá!" } });
-    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), { target: { value: "etiqueta" } });
+    informarEtiqueta("Com alguma destas etiquetas", "etiqueta");
 
     // Com o defeito, o flush da cadeia de promessas aqui solta a rejeição não
     // tratada e derruba esta suíte.
@@ -148,7 +158,7 @@ describe("daily sending hours", () => {
     fireEvent.change(screen.getByLabelText("Nome da campanha"), { target: { value: "Demo" } });
     fireEvent.change(screen.getByLabelText("Enviar pelo número"), { target: { value: "num-1" } });
     fireEvent.change(screen.getByLabelText("Texto da mensagem"), { target: { value: "Hello" } });
-    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), { target: { value: "demo" } });
+    informarEtiqueta("Com alguma destas etiquetas", "demo");
   });
 
   it("requires both hours or neither and preserves midnight", async () => {
@@ -176,70 +186,88 @@ describe("daily sending hours", () => {
   });
 });
 
-describe("#6404 — sugestões das etiquetas da organização no público", () => {
+/**
+ * #6404 — o público por etiqueta escolhe chips do vocabulário da organização em
+ * vez de copiar e colar nomes separados por vírgula. O valor SALVO continua a
+ * lista de nomes; o texto livre que ainda não existe continua aceito.
+ */
+describe("público por etiquetas: seletor de chips nas duas pontas (#6404)", () => {
   beforeEach(() => {
-    vocabulario.data = ["vip", "cliente ouro"];
-    canais.data = [{ id: "num-1", display_name: "Número 1" }];
-    criarCampanha.mutateAsync.mockReset().mockResolvedValue({ id: "draft" });
     router.push.mockClear();
+    criarCampanha.mutateAsync.mockReset().mockResolvedValue({ id: "draft" });
+    canais.data = [{ id: "num-1", display_name: "Número 1" }];
   });
 
-  it("os dois campos oferecem as etiquetas da organização por datalist", () => {
+  it("os dois campos são seletor com chips e busca, não input livre", () => {
     render(<NovaCampanha />);
-    for (const rotulo of ["Com alguma destas etiquetas", "Sem nenhuma destas etiquetas"]) {
-      const campo = screen.getByLabelText(rotulo);
-      const listaId = campo.getAttribute("list");
-      expect(listaId).toBeTruthy();
-      const opcoes = Array.from(
-        document.getElementById(listaId!)?.querySelectorAll("option") ?? [],
-      ).map((opcao) => opcao.getAttribute("value"));
-      expect(opcoes).toEqual(["vip", "cliente ouro"]);
+    expect(screen.queryByPlaceholderText("separe por vírgula")).not.toBeInTheDocument();
+    for (const id of ["com-tags", "sem-tags"]) {
+      const campo = screen.getByTestId(`campo-${id}`);
+      expect(within(campo).getByPlaceholderText("Digite para buscar etiquetas…")).toBeInTheDocument();
+      expect(within(campo).getByTestId("sugestao-sao paulo")).toBeInTheDocument();
     }
   });
 
-  it("nome digitado que não existe como etiqueta gera aviso na prévia", () => {
+  it("escolher chip e digitar etiqueta nova salva a mesma lista separada por vírgula", async () => {
     render(<NovaCampanha />);
-    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), {
-      target: { value: "vip, cliente ouro" },
-    });
-    expect(screen.queryByTestId("aviso-etiquetas-desconhecidas")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Nome da campanha"), { target: { value: "Onda 6404" } });
+    fireEvent.change(screen.getByLabelText("Enviar pelo número"), { target: { value: "num-1" } });
+    fireEvent.change(screen.getByLabelText("Texto da mensagem"), { target: { value: "Olá!" } });
 
-    fireEvent.change(screen.getByLabelText("Sem nenhuma destas etiquetas"), {
-      target: { value: "cliente prata" },
-    });
-    const aviso = screen.getByTestId("aviso-etiquetas-desconhecidas");
-    expect(aviso).toHaveTextContent("Estas etiquetas não existem na organização:");
-    expect(aviso).toHaveTextContent("cliente prata");
-    expect(aviso).not.toHaveTextContent("cliente ouro");
-  });
+    const com = screen.getByTestId("campo-com-tags");
+    fireEvent.click(within(com).getByTestId("sugestao-vip"));
+    expect(within(com).getByText("vip")).toBeInTheDocument();
 
-  it("o valor salvo continua a lista separada por vírgula, igual a hoje", async () => {
-    render(<NovaCampanha />);
-    fireEvent.change(screen.getByLabelText("Nome da campanha"), {
-      target: { value: "Campanha com etiquetas" },
-    });
-    fireEvent.change(screen.getByLabelText("Enviar pelo número"), {
-      target: { value: "num-1" },
-    });
-    fireEvent.change(screen.getByLabelText("Texto da mensagem"), {
-      target: { value: "Olá!" },
-    });
-    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), {
-      target: { value: "vip, cliente ouro" },
-    });
-    fireEvent.change(screen.getByLabelText("Sem nenhuma destas etiquetas"), {
-      target: { value: "alumni, inativos" },
-    });
+    informarEtiqueta("Sem nenhuma destas etiquetas", "Cliente Novo");
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Salvar rascunho" }));
     });
-
     expect(criarCampanha.mutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({
         audience_filter: expect.objectContaining({
-          com_alguma_tag: ["vip", "cliente ouro"],
-          sem_tags: ["alumni", "inativos"],
+          com_alguma_tag: ["vip"],
+          sem_tags: ["cliente novo"],
+        }),
+      }),
+    );
+  });
+
+  it("texto digitado sem Enter conta na prévia e no salvar — não some", async () => {
+    render(<NovaCampanha />);
+    fireEvent.change(screen.getByLabelText("Nome da campanha"), { target: { value: "Onda 6404" } });
+    fireEvent.change(screen.getByLabelText("Enviar pelo número"), { target: { value: "num-1" } });
+    fireEvent.change(screen.getByLabelText("Texto da mensagem"), { target: { value: "Olá!" } });
+
+    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), {
+      target: { value: "VIP" },
+    });
+    fireEvent.change(screen.getByLabelText("Sem nenhuma destas etiquetas"), {
+      target: { value: "Cliente Novo" },
+    });
+
+    // Sem Enter ainda é rascunho: não virou chip.
+    expect(screen.queryByRole("button", { name: "Remover etiqueta vip" })).toBeNull();
+
+    previa.mutate.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Ver quantas pessoas" }));
+    expect(previa.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audience_filter: expect.objectContaining({
+          com_alguma_tag: ["vip"],
+          sem_tags: ["cliente novo"],
+        }),
+      }),
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Salvar rascunho" }));
+    });
+    expect(criarCampanha.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audience_filter: expect.objectContaining({
+          com_alguma_tag: ["vip"],
+          sem_tags: ["cliente novo"],
         }),
       }),
     );

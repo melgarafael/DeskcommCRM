@@ -337,9 +337,9 @@ describe("o botão de iniciar conversa vira flutuante (#5465)", () => {
   it("a faixa larga some no celular e o comando fica no botão 'Nova conversa'", () => {
     comQuery(<BotaoIniciarConversa />);
     const faixa = screen.getByRole("button", { name: "Iniciar conversa" });
-    expect(faixa.closest("div")?.className, "a faixa do topo não recolheu: são 52px antes da lista").toContain(
-      "max-md:hidden",
-    );
+    // Auditoria de design (G1): no computador o comando é um ÍCONE na linha da
+    // busca, sem faixa própria; no celular o próprio botão some (`max-md:hidden`).
+    expect(faixa.className, "o botão do computador apareceu no celular").toContain("max-md:hidden");
 
     const fab = screen.getByTestId("nova-conversa-no-celular");
     expect(fab.className.split(/\s+/)).toContain("fixed");

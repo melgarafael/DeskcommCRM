@@ -16308,6 +16308,8 @@
   "empresas. Escolha a conexão e o agente nela.": "entreprises. Choisissez la connexion et l'agent dessus.",
   "encerrada": "clôturée",
   "encerrada pelo prazo": "clôturée à l'échéance",
+  "encerrada porque o negócio fechou": "clôturée car l'affaire a été clôturée",
+  "encerrada porque o negócio voltou a andar": "clôturée car l'affaire est repartie",
   "encerrado passou por esta etapa": "affaire clôturée est passée par cette étape",
   "encerrados passaram por esta etapa": "affaires clôturées sont passées par cette étape",
   "encerramento pendente": "clôture en attente",
@@ -17900,6 +17902,5 @@
   "você ainda não tem nenhum funil montado": "vous n'avez encore aucun pipeline configuré",
   "Ainda não dá para dizer se algo está travando: {motivos}. Volte aqui depois que seu agente tiver atendido.": "Impossible encore de dire si quelque chose bloque : {motivos}. Revenez ici après que votre agent aura traité des conversations.",
   "Nada travando neste período: {partes}.": "Rien de bloqué sur cette période : {partes}.",
-  "Uma ressalva: {motivos} — sobre isso não dá para dizer nem que está bem nem que está mal.": "Une réserve : {motivos} — à ce sujet, impossible de dire si c'est bien ou mal.",
-  "Estas etiquetas não existem na organização:": "Ces étiquettes n'existent pas dans l'organisation :"
+  "Uma ressalva: {motivos} — sobre isso não dá para dizer nem que está bem nem que está mal.": "Une réserve : {motivos} — à ce sujet, impossible de dire si c'est bien ou mal."
 }

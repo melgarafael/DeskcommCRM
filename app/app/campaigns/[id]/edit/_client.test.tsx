@@ -4,7 +4,7 @@
  * salva sem número; WhatsApp continua com os dois ramos de conteúdo. A prévia
  * não perde o aviso de teto (#2402, #2404).
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EditarCampanha } from "./_client";
@@ -75,15 +75,8 @@ const MODELO = {
 };
 
 const navegacao = vi.hoisted(() => ({ push: vi.fn() }));
-const vocabulario = vi.hoisted(() => ({
-  data: ["vip", "cliente ouro", "alumni", "inativos"] as string[],
-}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: navegacao.push, replace: vi.fn() }) }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
-vi.mock("@/hooks/auth/AuthProvider", () => ({ useOrgIdDaOrgAtiva: () => "org-1" }));
-vi.mock("@/hooks/contacts/useContactTagVocabulary", () => ({
-  useContactTagVocabulary: () => ({ data: vocabulario.data, isError: false }),
-}));
 vi.mock("@/hooks/campanhas/useCampanhas", () => ({
   useCampanha: () => ({
     data: estado.campanha,
@@ -109,6 +102,21 @@ vi.mock("@/hooks/campanhas/useDestinoDaCampanha", () => ({
   useEtapas: () => ({ data: [], isLoading: false }),
   useAgentesPublicados: () => ({ data: [], isLoading: false }),
 }));
+
+const vocabulario = vi.hoisted(() => ({
+  data: ["vip", "cliente ouro", "são paulo"] as string[],
+  isError: false,
+}));
+
+vi.mock("@/hooks/contacts/useContactTagVocabulary", () => ({
+  useContactTagVocabulary: (_orgId: string | null, _busca?: string) => vocabulario,
+}));
+
+function informarEtiqueta(rotulo: string, valor: string) {
+  const campo = screen.getByLabelText(rotulo);
+  fireEvent.change(campo, { target: { value: valor } });
+  fireEvent.keyDown(campo, { key: "Enter" });
+}
 
 const AVISO = /bateu o teto de 20\.000 negócios desta prévia/;
 
@@ -381,63 +389,73 @@ describe("edição de campanha de WhatsApp: os dois ramos continuam salvando", (
   });
 });
 
-describe("#6404 — sugestões das etiquetas da organização no público", () => {
-  beforeEach(() => {
-    vocabulario.data = ["vip", "cliente ouro", "alumni", "inativos"];
-  });
-
-  it("os dois campos oferecem as etiquetas da organização por datalist", async () => {
+/**
+ * #6404 — também na edição os dois campos de público são seletor de chips com
+ * busca do vocabulário da organização; o valor salvo continua a lista de nomes
+ * (mesmo formato de antes), e o texto livre desconhecido segue aceito.
+ */
+describe("edição do público por etiquetas: seletor de chips (#6404)", () => {
+  it("os dois campos são seletor com chips e busca, não input livre", async () => {
     await abrir();
-    for (const rotulo of ["Com alguma destas etiquetas", "Sem nenhuma destas etiquetas"]) {
-      const campo = screen.getByLabelText(rotulo);
-      const listaId = campo.getAttribute("list");
-      expect(listaId).toBeTruthy();
-      const opcoes = Array.from(
-        document.getElementById(listaId!)?.querySelectorAll("option") ?? [],
-      ).map((opcao) => opcao.getAttribute("value"));
-      expect(opcoes).toEqual(["vip", "cliente ouro", "alumni", "inativos"]);
+    expect(screen.queryByPlaceholderText("separe por vírgula")).not.toBeInTheDocument();
+    for (const id of ["e-com-tags", "e-sem-tags"]) {
+      const campo = screen.getByTestId(`campo-${id}`);
+      expect(within(campo).getByPlaceholderText("Digite para buscar etiquetas…")).toBeInTheDocument();
+      expect(within(campo).getByTestId("sugestao-sao paulo")).toBeInTheDocument();
     }
   });
 
-  it("nome digitado que não existe como etiqueta gera aviso na prévia", async () => {
+  it("chips carregados, remoção, sugestão e etiqueta nova salvam a lista de sempre", async () => {
+    estado.campanha = {
+      ...CAMPANHA_EMAIL,
+      audience_filter: {
+        com_alguma_tag: ["vip"],
+        sem_tags: ["nao-convidar"],
+        limite: 100,
+      },
+    };
     await abrir();
-    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), {
-      target: { value: "vip, cliente ouro" },
-    });
-    expect(screen.queryByTestId("aviso-etiquetas-desconhecidas")).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Sem nenhuma destas etiquetas"), {
-      target: { value: "cliente prata" },
+    const com = screen.getByTestId("campo-e-com-tags");
+    const sem = screen.getByTestId("campo-e-sem-tags");
+    expect(within(com).getByText("vip")).toBeInTheDocument();
+    expect(within(sem).getByText("nao-convidar")).toBeInTheDocument();
+
+    fireEvent.click(within(com).getByTestId("sugestao-cliente ouro"));
+    fireEvent.click(within(sem).getByRole("button", { name: "Remover etiqueta nao-convidar" }));
+    informarEtiqueta("Sem nenhuma destas etiquetas", "Etiqueta Nova");
+
+    await salvar();
+    expect(corpoSalvo().audience_filter).toMatchObject({
+      com_alguma_tag: ["vip", "cliente ouro"],
+      sem_tags: ["etiqueta nova"],
+      limite: 100,
     });
-    const aviso = screen.getByTestId("aviso-etiquetas-desconhecidas");
-    expect(aviso).toHaveTextContent("Estas etiquetas não existem na organização:");
-    expect(aviso).toHaveTextContent("cliente prata");
-    expect(aviso).not.toHaveTextContent("cliente ouro");
   });
 
-  it("o valor salvo continua a lista separada por vírgula, igual a hoje", async () => {
-    estado.campanha = {
-      ...CAMPANHA_WHATSAPP,
-      channel_session_id: NUMERO,
-      message_body: "Oi",
-      audience_filter: { com_alguma_tag: ["vip"], limite: 100 },
-    };
-    estado.canais = [{ id: NUMERO, display_name: "Número principal" }];
+  it("texto digitado sem Enter entra na prévia e no filtro salvo", async () => {
+    estado.campanha = { ...CAMPANHA_EMAIL, audience_filter: { limite: 100 } };
     await abrir();
 
     fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), {
-      target: { value: "vip, cliente ouro" },
+      target: { value: "VIP" },
     });
     fireEvent.change(screen.getByLabelText("Sem nenhuma destas etiquetas"), {
-      target: { value: "alumni, inativos" },
+      target: { value: "Cliente Novo" },
     });
-    await salvar();
+    // Sem Enter ainda é rascunho: não virou chip.
+    expect(screen.queryByRole("button", { name: "Remover etiqueta vip" })).toBeNull();
 
-    expect(corpoSalvo()).toMatchObject({
-      audience_filter: {
-        com_alguma_tag: ["vip", "cliente ouro"],
-        sem_tags: ["alumni", "inativos"],
-      },
+    fireEvent.click(screen.getByRole("button", { name: "Ver quantas pessoas" }));
+    await waitFor(() => expect(estado.previa.mutate).toHaveBeenCalled());
+    expect(estado.previa.mutate.mock.calls[0]![0]).toMatchObject({
+      audience_filter: { com_alguma_tag: ["vip"], sem_tags: ["cliente novo"] },
+    });
+
+    await salvar();
+    expect(corpoSalvo().audience_filter).toMatchObject({
+      com_alguma_tag: ["vip"],
+      sem_tags: ["cliente novo"],
     });
   });
 });

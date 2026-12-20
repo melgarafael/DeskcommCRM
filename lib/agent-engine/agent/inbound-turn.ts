@@ -344,7 +344,7 @@ import { semConteudoVisivel } from './conteudo-visivel';
 import { formatarParaWhatsApp } from './formato-whatsapp';
 import type { DisclosureMode } from '../guardrails/disclosure/template';
 import { decidePromise } from '../guardrails/promise/engine';
-import { loadPromiseTable } from '../guardrails/promise/table';
+import { loadMoedaDaOrg, loadPromiseTable } from '../guardrails/promise/table';
 import {
   carregarFontesQueProvamOferta,
   criarEvidenciasComerciaisDoTurno,
@@ -4692,6 +4692,8 @@ async function executarTurnoDoAgente(
   // correlacionar tentativa de promessa fora de tabela com o sinal de jailbreak — a
   // detecção NÃO depende do gate estar na cadeia default (a ordem final é da F4-08).
   const promiseTable = (await loadPromiseTable(pool, tenantId))?.table ?? null;
+  // A moeda da org decide quais moedas a trava e o lastro leem (o sol só onde ele é a moeda).
+  const moedaDaOrg = await loadMoedaDaOrg(pool, tenantId);
   // Falha fechada: sem saber o tipo da fonte, nenhum trecho de conhecimento prova
   // oferta, e a conferência de promessa age como agia antes das evidências.
   const fontesQueProvamOferta = await carregarFontesQueProvamOferta(
@@ -5028,6 +5030,7 @@ async function executarTurnoDoAgente(
     lastroDoContexto({
       ...fontesDoLastro,
       tabela: promiseTable,
+      ...(moedaDaOrg !== undefined ? { moedaDaOrg } : {}),
       materialDaOrganizacao: [
         textoDaOrganizacao(playbook.prompt),
         renderOrgMemory(memoriaEscritaPorPessoas(orgMemory)),
@@ -5910,7 +5913,7 @@ async function executarTurnoDoAgente(
           // turno. A detecção é determinística (decidePromise); sem tabela do tenant = no-op.
           if (
             promiseTable !== null &&
-            !decidePromise({ candidate: body, table: promiseTable }).allow
+            !decidePromise({ candidate: body, table: promiseTable, ...(moedaDaOrg !== undefined ? { moedaDaOrg } : {}) }).allow
           ) {
             outOfTablePromiseAttempted = true;
           }

@@ -12490,11 +12490,10 @@ export const DICIONARIO: Traducoes = {
   "Opcional.": { es: "Opcional." },
   // Autocompletar de etiquetas na ficha do contato (issue #2732).
   "Nenhuma etiqueta neste contato.": { es: "Ninguna etiqueta en este contacto." },
+  "Nenhuma etiqueta escolhida.": { es: "Ninguna etiqueta elegida." },
   "Digite para buscar etiquetas…": { es: "Escribe para buscar etiquetas…" },
   "Sugestões de etiquetas": { es: "Sugerencias de etiquetas" },
   "Criar etiqueta": { es: "Crear etiqueta" },
-  // #6404 — o aviso da prévia para nomes que não existem como etiqueta.
-  "Estas etiquetas não existem na organização:": { es: "Estas etiquetas no existen en la organización:" },
   "contato(s) importado(s)": { es: "contacto(s) importado(s)" },
   "linha(s) com problema": { es: "fila(s) con problema" },
   "Não foi possível importar o arquivo.": { es: "No se pudo importar el archivo." },
@@ -16865,6 +16864,8 @@ export const DICIONARIO: Traducoes = {
   "cursor inválido.": { es: "cursor inválido." },
   "draft_graph ausente — monte o fluxo antes de publicar.": { es: "falta draft_graph — arma el flujo antes de publicar." },
   "encerrada pelo prazo": { es: "cerrada por vencimiento del plazo" },
+  "encerrada porque o negócio fechou": { es: "cerrada porque el negocio se cerró" },
+  "encerrada porque o negócio voltou a andar": { es: "cerrada porque el negocio volvió a avanzar" },
   "está de pé quando a parada começar a valer, 72 horas depois de você armá-la.": { es: "está activo cuando la parada entre en vigor, 72 horas después de que la actives." },
   "falha ao ler": { es: "error al leer" },
   "filtros inválidos": { es: "filtros inválidos" },

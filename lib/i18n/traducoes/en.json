@@ -7521,6 +7521,8 @@
   "cursor inválido.": "invalid cursor.",
   "draft_graph ausente — monte o fluxo antes de publicar.": "draft_graph missing — build the flow before publishing.",
   "encerrada pelo prazo": "closed due to deadline",
+  "encerrada porque o negócio fechou": "closed because the deal was closed",
+  "encerrada porque o negócio voltou a andar": "closed because the deal moved forward again",
   "está de pé quando a parada começar a valer, 72 horas depois de você armá-la.": "is in place once the stop takes effect, 72 hours after you set it up.",
   "falha ao ler": "failed to read",
   "filtros inválidos": "invalid filters",
@@ -10533,6 +10535,7 @@
   "Verificando permissão…": "Checking permissions…",
   "Telefone (DDD + número)": "Phone (area code + number)",
   "Nenhuma etiqueta neste contato.": "No labels on this contact.",
+  "Nenhuma etiqueta escolhida.": "No labels chosen.",
   "Digite para buscar etiquetas…": "Type to search labels…",
   "Não foi possível carregar as tags.": "Couldn't load the tags.",
   "Sugestões de etiquetas": "Suggested labels",
@@ -16180,6 +16183,5 @@
   "você ainda não tem nenhum funil montado": "you don't have any pipeline set up yet",
   "Ainda não dá para dizer se algo está travando: {motivos}. Volte aqui depois que seu agente tiver atendido.": "It is not yet possible to say whether something is stuck: {motivos}. Come back after your agent has handled some conversations.",
   "Nada travando neste período: {partes}.": "Nothing stuck in this period: {partes}.",
-  "Uma ressalva: {motivos} — sobre isso não dá para dizer nem que está bem nem que está mal.": "One caveat: {motivos} — about that, it is not possible to say whether it is good or bad.",
-  "Estas etiquetas não existem na organização:": "These labels do not exist in the organization:"
+  "Uma ressalva: {motivos} — sobre isso não dá para dizer nem que está bem nem que está mal.": "One caveat: {motivos} — about that, it is not possible to say whether it is good or bad."
 }
