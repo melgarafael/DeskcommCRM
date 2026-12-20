@@ -12977,7 +12977,6 @@ export const DICIONARIO: Traducoes = {
   "Confirmar aprovação": { es: "Confirmar aprobación" },
   "Recusar solicitação": { es: "Rechazar solicitud" },
   "Recuse quando a solicitação não é desta empresa ou não procede. Nenhum dado é apagado nem enviado, o aviso de prazo para e o motivo fica registrado na auditoria.": { es: "Rechaza cuando la solicitud no es de esta empresa o no procede. No se elimina ni se envía ningún dato, el aviso de plazo se detiene y el motivo queda registrado en la auditoría." },
-  "Motivo": { es: "Motivo" },
   "Por que esta solicitação está sendo recusada…": { es: "Por qué se rechaza esta solicitud…" },
   "Recusando…": { es: "Rechazando…" },
   "Confirmar recusa": { es: "Confirmar rechazo" },
