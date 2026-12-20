@@ -413,7 +413,7 @@ async function logoDaBarra(page: Page): Promise<LogoNaTela | null> {
   // caía num `redirect()` de dentro do Suspense de `loading.tsx`, o Next servia
   // /app com 200 e HTML completo e emitia a redireção depois — o `count()` corria
   // no documento novo ainda vazio e devolvia 0 com a barra CERTA a caminho. Hoje
-  // /app responde 307 (o layout redireciona) e há um documento só; a espera fica,
+  // /app responde 307 na carga de documento (o layout redireciona) e há um só; a espera fica,
   // porque a casca ainda monta depois do `goto` e é ela que torna a leitura segura.
   // Medido no run 32403198687: `queryCount` levou 541ms e voltou 0; 44ms depois
   // o bitmap do logo baixou, e o `test-failed-1.png` mostra a barra com o logo.

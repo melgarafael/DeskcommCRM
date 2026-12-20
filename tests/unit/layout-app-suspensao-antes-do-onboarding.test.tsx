@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const estado = vi.hoisted(() => ({ linha: null as unknown, erro: null as unknown, caminho: null as string | null, rsc: false }));
+const estado = vi.hoisted(() => ({ linha: null as unknown, erro: null as unknown, caminho: null as string | null, documento: false }));
 const adminClient = {
   from: () => ({
     select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: estado.linha, error: estado.erro }) }) }),
@@ -28,7 +28,7 @@ vi.mock("next/headers", () => ({
   headers: async () =>
     new Headers([
       ...(estado.caminho ? [["x-pathname", estado.caminho] as [string, string]] : []),
-      ...(estado.rsc ? [["rsc", "1"] as [string, string]] : []),
+      ...(estado.documento ? [["sec-fetch-dest", "document"] as [string, string]] : []),
     ]),
   cookies: async () => ({ get: () => undefined, getAll: () => [] }),
 }));
@@ -44,7 +44,7 @@ beforeEach(() => {
   estado.linha = { onboarded_at: "2026-01-01", status: "active", settings: null };
   estado.erro = null;
   estado.caminho = null;
-  estado.rsc = false;
+  estado.documento = false;
 });
 
 describe("layout de /app × org parada", () => {
@@ -73,26 +73,28 @@ describe("layout de /app × org parada", () => {
 describe("layout de /app × a entrada /app", () => {
   it("em /app, redireciona para a tela inicial antes de desenhar a casca", async () => {
     estado.caminho = "/app";
+    estado.documento = true;
     const { default: AppLayout } = await import("@/app/app/layout");
     await expect(AppLayout({ children: null })).rejects.toThrow("redirect:/app/inbox");
   });
 
   it("em /app, as guardas vêm antes: org suspensa vai para /account-suspended", async () => {
     estado.caminho = "/app";
+    estado.documento = true;
     estado.linha = { onboarded_at: "2026-01-01", status: "suspended", settings: null };
     const { default: AppLayout } = await import("@/app/app/layout");
     await expect(AppLayout({ children: null })).rejects.toThrow("redirect:/account-suspended");
   });
 
-  it("em /app num pedido RSC, NÃO redireciona: o roteador reusaria o layout em laço", async () => {
+  it("em /app fora da carga de documento (RSC, Server Action), NÃO redireciona: entrava em laço", async () => {
     estado.caminho = "/app";
-    estado.rsc = true;
     const { default: AppLayout } = await import("@/app/app/layout");
     await expect(AppLayout({ children: null })).resolves.toBeTruthy();
   });
 
   it("CONTROLE: em /app/inbox, renderiza a casca", async () => {
     estado.caminho = "/app/inbox";
+    estado.documento = true;
     const { default: AppLayout } = await import("@/app/app/layout");
     await expect(AppLayout({ children: null })).resolves.toBeTruthy();
   });

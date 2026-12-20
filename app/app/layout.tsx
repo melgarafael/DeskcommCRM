@@ -375,13 +375,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // dessa fronteira, então aqui ainda dá 307. Depois de todas as guardas acima,
   // para nenhuma delas (onboarding, suspensão, MFA) ser pulada.
   //
-  // SÓ na carga de documento. Num pedido RSC (navegação do cliente, prefetch, o
-  // `redirect("/app")` de uma Server Action) o roteador guarda este layout e o
-  // REUSA nas rotas irmãs: o redirect gravado nele dispara de novo em
-  // `/app/inbox`, em laço — medido depois do login, 1.346 pedidos abortados com
-  // `ERR_INSUFFICIENT_RESOURCES`. Ali quem redireciona é `page.tsx`, como antes.
+  // SÓ na carga de documento, que o navegador marca com `Sec-Fetch-Dest:
+  // document` (Fetch Metadata). Num pedido RSC — navegação do cliente, prefetch,
+  // e o `redirect("/app")` de uma Server Action, que o Next busca por dentro — o
+  // redirect no layout entrou em laço: medido depois do login, 1.346 pedidos a
+  // `/app/inbox` abortados com `ERR_INSUFFICIENT_RESOURCES` (provável: o roteador
+  // reusa nas rotas irmãs o layout que guardou com o redirect). Filtrar pelo
+  // cabeçalho `rsc` NÃO bastou — a resposta da Server Action seguiu trazendo o
+  // redirect do layout e o laço continuou. Fora da carga de documento, quem
+  // redireciona segue sendo `page.tsx`, como antes.
   const pedido = await headers();
-  if (pedido.get("x-pathname") === "/app" && !pedido.has("rsc")) {
+  if (pedido.get("x-pathname") === "/app" && pedido.get("sec-fetch-dest") === "document") {
     redirect(
       homeDaInterface(
         activeOrg?.interface_settings,
