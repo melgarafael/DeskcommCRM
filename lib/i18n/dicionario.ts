@@ -6676,14 +6676,8 @@ export const DICIONARIO: Traducoes = {
   "o modelo de conversa da organização declara a capacidade audio e transcreve com a própria chave": {
     es: "el modelo de conversación de la organización declara la capacidad audio y transcribe con su propia clave",
   },
-  "a assinatura do ChatGPT da organização ouve os áudios com a própria conta, sem chave de API": {
-    es: "la suscripción de ChatGPT de la organización escucha los audios con su propia cuenta, sin clave de API",
-  },
   "O provedor escolhido não tem leitura de áudio e não há chave de transcrição utilizável: notas de voz do cliente não serão transcritas. Cadastre uma chave da OpenAI ou do ElevenLabs para o agente ouvir áudios.": {
     es: "El proveedor elegido no tiene lectura de audio y no hay una clave de transcripción utilizable: las notas de voz del cliente no se transcribirán. Registra una clave de OpenAI o de ElevenLabs para que el agente escuche audios.",
-  },
-  "O provedor escolhido não tem leitura de áudio. Sem uma chave da OpenAI ou do ElevenLabs para transcrever, notas de voz do cliente não viram texto.": {
-    es: "El proveedor elegido no tiene lectura de audio. Sin una clave de OpenAI o de ElevenLabs para transcribir, las notas de voz del cliente no se convierten en texto.",
   },
   "não consegui resolver o modelo de conversa desta organização e não há chave OpenAI para transcrever": {
     es: "no pude resolver el modelo de conversación de esta organización y no hay clave de OpenAI para transcribir",

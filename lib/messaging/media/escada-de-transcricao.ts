@@ -138,8 +138,6 @@ export const MOTIVOS_DA_TRANSCRICAO = {
   chaveOpenai: "a chave OpenAI desta organização ou instalação usa o padrão de transcrição de sempre",
   modeloDaOrganizacao:
     "o modelo de conversa da organização declara a capacidade audio e transcreve com a própria chave",
-  assinaturaDaOrganizacao:
-    "a assinatura do ChatGPT da organização ouve os áudios com a própria conta, sem chave de API",
   openrouterDaConversa:
     "o provedor de conversa desta organização é a OpenRouter, que transcreve na própria API com a mesma chave",
   semModeloDeConversa:
@@ -490,15 +488,12 @@ export async function decidirTranscricao(entrada: {
     };
   }
 
-  // 4 · Modelo de conversa da organização que declara a capacidade `audio` —
-  //     ou a assinatura do ChatGPT (#6324), reconhecida no registro de
-  //     capacidades e transcrita com a conta conectada.
+  // 4 · Modelo de conversa da organização que declara a capacidade `audio`.
   if (
     conversa?.apiKey &&
     conversa.modelId &&
     transcreveAudio(conversa.provider, conversa.modelId)
   ) {
-    const daAssinatura = (conversa.provider ?? "").toLowerCase() === "openai-assinatura";
     return {
       origem: "modelo_da_organizacao",
       transcriber: transcricaoPeloModelo({
@@ -508,9 +503,7 @@ export async function decidirTranscricao(entrada: {
         baseUrl: conversa.baseUrl ?? null,
         languages: idiomas,
       }),
-      motivo: daAssinatura
-        ? MOTIVOS_DA_TRANSCRICAO.assinaturaDaOrganizacao
-        : MOTIVOS_DA_TRANSCRICAO.modeloDaOrganizacao,
+      motivo: MOTIVOS_DA_TRANSCRICAO.modeloDaOrganizacao,
       // É ESTE anúncio — e não `whisper-1` — que a tela precisa mostrar quando
       // a organização não tem chave OpenAI (#2190).
       anuncio: { provider: conversa.provider, modelId: conversa.modelId },
