@@ -227,11 +227,17 @@ async function outraExecucaoMuda(externalId: string, pedidoLgpdId: string, statu
   );
 }
 
+/**
+ * Nasce um minuto no passado: o corte do `store/redact` é `created_at <= received_at`,
+ * e o worker lê `received_at` como `Date` (milissegundos). Com os dois em `now()`,
+ * um pedido gravado no mesmo milissegundo do pedido LGPD ficava microssegundos
+ * DEPOIS do corte truncado, e o caso falhava por sorteio (CI do #6671).
+ */
 async function pedidoDaLoja(externalId: string, cliente: string, org = ORG) {
   await pool.query(
     `insert into orders (organization_id, external_id, external_provider, customer_external_id,
-                         status, total_cents, ordered_at, payload)
-     values ($1, $2, 'nuvemshop', $3, 'paid', 100, now(), '{}'::jsonb)`,
+                         status, total_cents, ordered_at, payload, created_at)
+     values ($1, $2, 'nuvemshop', $3, 'paid', 100, now(), '{}'::jsonb, now() - interval '1 minute')`,
     [org, externalId, cliente],
   );
 }
@@ -363,6 +369,15 @@ describe("exclusão da loja: o pedido da loja que falhou por motivo passageiro",
        values ($1, 'nuvemshop', '\\xc0ffee'::bytea, 'healthy', '{"store_id":"123"}'::jsonb, '\\x5e'::bytea,
                (select received_at from lgpd_requests where id = $2) + interval '1 minute')`,
       [LOJA_SEGUIU, id],
+    );
+
+    // Reconexão depois da chegada aciona a trava de reinstalação recente (ela
+    // tem teste próprio em `nuvemshop-loja-reinstalada-em-outra-org`). Aqui uma
+    // pessoa já aprovou o pedido na revisão, e o que se mede é o corte por data.
+    await pool.query(
+      `update lgpd_requests set request_payload = request_payload || '{"aprovacao_manual": true}'::jsonb
+        where id = $1`,
+      [id],
     );
 
     expect((await processLgpdRedact(evento(id, LOJA_SEGUIU, "tenant"))).detail).toBe("tenant_completed");

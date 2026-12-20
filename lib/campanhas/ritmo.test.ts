@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { horaLocal, podeMandarAgora, proximaTentativa, type RitmoDaCampanha } from "./ritmo";
+import {
+  conferirIntervalo,
+  esperaDestaVez,
+  horaLocal,
+  podeMandarAgora,
+  proximaTentativa,
+  type RitmoDaCampanha,
+} from "./ritmo";
 
 const FUSO = "America/Sao_Paulo";
 /** 10h em São Paulo (UTC-3). */
@@ -105,5 +112,64 @@ describe("ritmo próprio da campanha", () => {
     expect(intervalo.getTime()).toBeGreaterThan(agora.getTime());
     // Quem espera a janela não precisa ser reconsultado de minuto em minuto.
     expect(janela.getTime()).toBeGreaterThan(intervalo.getTime());
+  });
+});
+
+describe("A27 — a espera varia entre o mínimo e o máximo", () => {
+  const COM_FAIXA: RitmoDaCampanha = { ...SEM_RITMO, intervaloSegundos: 60, intervaloMaxSegundos: 300, semente: "camp-1" };
+  const ultimo = (i: number) => new Date(DEZ_DA_MANHA.getTime() + i * 60_000);
+
+  it("sem máximo (ou máximo menor ou igual ao mínimo), a espera é o mínimo, como sempre foi", () => {
+    expect(esperaDestaVez({ ...SEM_RITMO, intervaloSegundos: 60 }, DEZ_DA_MANHA)).toBe(60);
+    expect(esperaDestaVez({ ...SEM_RITMO, intervaloSegundos: 60, intervaloMaxSegundos: null }, DEZ_DA_MANHA)).toBe(60);
+    expect(esperaDestaVez({ ...SEM_RITMO, intervaloSegundos: 60, intervaloMaxSegundos: 60 }, DEZ_DA_MANHA)).toBe(60);
+    expect(esperaDestaVez({ ...SEM_RITMO, intervaloSegundos: 60, intervaloMaxSegundos: 30 }, DEZ_DA_MANHA)).toBe(60);
+  });
+
+  it("sem mínimo não há espera nenhuma", () => {
+    expect(esperaDestaVez({ ...SEM_RITMO, intervaloMaxSegundos: 300 }, DEZ_DA_MANHA)).toBe(0);
+  });
+
+  it("a espera fica sempre dentro da faixa e cobre a faixa inteira", () => {
+    const vistas = new Set<number>();
+    for (let i = 0; i < 4000; i += 1) {
+      const e = esperaDestaVez(COM_FAIXA, ultimo(i));
+      expect(e).toBeGreaterThanOrEqual(60);
+      expect(e).toBeLessThanOrEqual(300);
+      vistas.add(e);
+    }
+    expect(vistas.has(60) && vistas.has(300)).toBe(true);
+    expect(vistas.size).toBeGreaterThan(200);
+  });
+
+  it("é fixa para o mesmo envio: a rodada de cada minuto vê a mesma espera", () => {
+    const a = esperaDestaVez(COM_FAIXA, ultimo(7));
+    for (let i = 0; i < 20; i += 1) expect(esperaDestaVez(COM_FAIXA, ultimo(7))).toBe(a);
+  });
+
+  it("campanhas diferentes não andam no mesmo compasso", () => {
+    const outra = { ...COM_FAIXA, semente: "camp-2" };
+    const iguais = Array.from({ length: 200 }, (_, i) => esperaDestaVez(COM_FAIXA, ultimo(i)) === esperaDestaVez(outra, ultimo(i))).filter(Boolean).length;
+    expect(iguais).toBeLessThan(20);
+  });
+
+  it("podeMandarAgora usa a espera sorteada, e não o mínimo", () => {
+    const ult = ultimo(3);
+    const espera = esperaDestaVez(COM_FAIXA, ult);
+    expect(espera).toBeGreaterThan(60); // com esta semente e este instante cai acima do mínimo
+    const estado = { ...PARADO, ultimoEnvio: ult };
+    const antes = new Date(ult.getTime() + (espera - 1) * 1000);
+    const depois = new Date(ult.getTime() + espera * 1000);
+    expect(podeMandarAgora(COM_FAIXA, estado, antes, FUSO)).toMatchObject({ pode: false, motivo: "intervalo" });
+    expect(podeMandarAgora(COM_FAIXA, estado, depois, FUSO)).toEqual({ pode: true });
+  });
+
+  it("conferirIntervalo: máximo só com mínimo, e nunca abaixo dele", () => {
+    expect(conferirIntervalo(60, null)).toBeNull();
+    expect(conferirIntervalo(null, null)).toBeNull();
+    expect(conferirIntervalo(60, 60)).toBeNull();
+    expect(conferirIntervalo(60, 300)).toBeNull();
+    expect(conferirIntervalo(null, 300)).toBe("sem_minimo");
+    expect(conferirIntervalo(60, 30)).toBe("abaixo_do_minimo");
   });
 });

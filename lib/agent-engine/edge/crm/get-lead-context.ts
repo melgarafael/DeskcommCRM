@@ -29,6 +29,7 @@ import { countPayloadTokens } from '@/lib/ai/estimativa-de-tokens';
 import { corpoComACitacao, semACitacao } from '../../agent/citacao-da-bolha';
 // #4880 (ponto 2) — o rótulo curto que o modelo devolve em `send_message.citando`.
 import { refDaMensagem } from '../../agent/citacao-do-envio';
+import { marcadorDaReacaoNoHistorico } from '../../agent/reacao-abre-turno';
 export { CHARS_PER_TOKEN, countPayloadTokens } from '@/lib/ai/estimativa-de-tokens';
 
 /** Knobs do payload (env LEAD_CONTEXT_*; defaults documentados no .env.example). */
@@ -628,6 +629,8 @@ export interface CorpoDaMensagemRow {
   media_derived_text: string | null;
   /** Ausente = recebida (a linha do job só lê inbound). Decide o aviso de imagem não vista. */
   direction?: string;
+  /** Só a reação o lê (`metadata.reaction.emoji`); quem não seleciona a coluna recebe o marcador genérico. */
+  metadata?: unknown;
 }
 
 /**
@@ -650,6 +653,9 @@ export interface CorpoDaMensagemRow {
  * `messages` para o prompt passa por aqui, senão a composição volta a divergir.
  */
 export function corpoDaMensagem(m: CorpoDaMensagemRow, verImagens = true): string {
+  // #6519 — a reação não tem corpo; a que abriu turno entra no histórico dos
+  // turnos seguintes e, lida crua, seria uma recebida vazia.
+  if (m.type === 'reaction') return marcadorDaReacaoNoHistorico(m.metadata);
   // Agente que não vê imagens (9108): o aviso, nunca a descrição nem o `[image]`
   // cru. Com `[documento]` o agente já inventou o conteúdo de um PDF que nunca
   // leu (17/09, ver `MARCADOR_NAO_LIDA`); o aviso diz que chegou e que ele não viu.

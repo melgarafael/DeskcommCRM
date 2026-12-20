@@ -28,6 +28,7 @@ import { useTrocaDeOrganizacaoDaConversa } from "@/hooks/inbox/useTrocaDeOrganiz
 import { ConversationList } from "./ConversationList";
 import { CoresDosCanaisProvider } from "@/hooks/channels/useCoresDosCanais";
 import { BarraDeAcoesEmLote } from "./BarraDeAcoesEmLote";
+import { EtiquetarConversasEmLote } from "./EtiquetarConversasEmLote";
 import { InboxFilters, type InboxFiltersValue, type InboxTab } from "./InboxFilters";
 import { ChatThread } from "./ChatThread";
 import { Composer, type ComposerHandle, type RascunhoDoComposer } from "./Composer";
@@ -327,6 +328,12 @@ interface InboxLayoutProps {
    * (`carregarAbasDaInbox`), pela mesma razão dos módulos acima.
    */
   abasDaInbox?: AbaDaPessoa[];
+  /**
+   * A organização assina as mensagens dos atendentes (#6541). Lido no SERVIDOR
+   * porque a configuração da assinatura é rota de gestor — o atendente não a
+   * lê — e só decide se o compositor mostra «Enviar sem assinatura».
+   */
+  assinaHumanos?: boolean;
 }
 
 export function InboxLayout(props: InboxLayoutProps = {}) {
@@ -341,6 +348,7 @@ function InboxNoEscopo({
   layoutDeExtensao = null,
   modulosDaLateral,
   abasDaInbox,
+  assinaHumanos = false,
 }: InboxLayoutProps = {}) {
   const t = useT();
   const { activeOrg, user } = useAuth();
@@ -846,6 +854,16 @@ function InboxNoEscopo({
     (user.is_platform_admin && !user.support) || roleAtLeast(activeOrg?.role, "agent");
   const selecao = useSelecaoEmLote();
   const lote = useBulkConversations();
+  // O "Etiquetar" do lote age no CONTATO de cada conversa marcada (a etiqueta
+  // que a linha mostra é a dele), sem repetir quem tem mais de uma conversa.
+  const contatosDoLote = [
+    ...new Set(
+      conversasDaLista
+        .filter((c) => selecao.selecionados.has(c.id) && podeAgir(c.id))
+        .map((c) => c.contact_id)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
 
   const rodarLote = useCallback(
     (action: AcaoEmLote, toUserId?: string, reason?: string) => {
@@ -1260,6 +1278,14 @@ function InboxNoEscopo({
             onDevolverAoAutomatico={() => rodarLote("reactivate-bot")}
             onTransferir={(toUserId, reason) => rodarLote("transfer", toUserId, reason)}
             onLimpar={selecao.limpar}
+            etiquetar={
+              <EtiquetarConversasEmLote
+                contatos={contatosDoLote}
+                orgId={activeOrg?.orgId ?? null}
+                pendente={lote.isPending}
+                onFeito={selecao.limpar}
+              />
+            }
           />
         )}
         {filterValue.tab === "unassigned" && (
@@ -1583,6 +1609,7 @@ function InboxNoEscopo({
               // O microfone some no canal que recusa a nota de voz que ele grava
               // (Instagram/Facebook): a pergunta é à capability, nunca ao provider.
               recusaNotaDeVoz={travas.recusaNotaDeVoz}
+              assinaHumanos={assinaHumanos}
               // O aviso é DA conversa da URL: trocar de conversa dentro da inbox
               // não pode deixar um texto sugerido no campo de outra pessoa.
               rascunho={rascunhoVivo}

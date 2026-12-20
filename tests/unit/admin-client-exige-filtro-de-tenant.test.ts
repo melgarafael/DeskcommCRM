@@ -295,6 +295,17 @@ const CHAVE_SEM_TENANT_LIBERADA: readonly {
       "(`atividade_recente`/`atendimento_em_andamento`), nunca linha nem " +
       "organization_id. A dispensa é restrita a `indicadoresDeUso`.",
   },
+  {
+    arquivo: "lib/nuvemshop/loja-em-varias-empresas.ts",
+    tabela: "api_audit_log",
+    funcao: "lojaTrocouDeEmpresaRecentemente",
+    motivo:
+      "A trava do `store/redact` cruza organizações por desenho: a linha " +
+      "`nuvemshop.store_released_to_other_org` mora na organização que PERDEU a " +
+      "loja, nunca na do pedido. Só leitura, por `action` + `store_id`, devolvendo " +
+      "apenas se existe; nada da outra organização sai da função. O " +
+      "`.not(\"organization_id\", \"is\", null)` da cadeia reduz ruído e não escopa.",
+  },
 ];
 
 interface Cadeia {
@@ -507,7 +518,14 @@ function analisarFonte(fonte: ts.SourceFile, caminho: string, doTenant: Readonly
         // é o caso que `textoDaDeclaracao` cobre.
         const ultima = passos.length > 0 ? (passos[passos.length - 1] as { chamada: ts.CallExpression }) : null;
         const fim = ultima === null ? no.getEnd() : ultima.chamada.getEnd();
-        const textoDaCadeia = fonte.text.slice(no.getStart(), fim);
+        // `.not("organization_id", "is", null)` diz "a linha tem ALGUMA
+        // organização", não "é desta": não escopa, e o argumento da negação sai
+        // do texto antes de procurar a coluna do tenant.
+        let textoDaCadeia = fonte.text.slice(no.getStart(), fim);
+        for (const negacao of passos.filter((p) => p.metodo === "not")) {
+          const args = negacao.chamada.arguments;
+          textoDaCadeia = textoDaCadeia.replace(fonte.text.slice(args.pos, args.end), "");
+        }
 
         let carregaOTenant = textoDaCadeia.includes(COLUNA_DO_TENANT);
         if (!carregaOTenant) {
@@ -761,6 +779,17 @@ describe("controles da régua: o parâmetro entra e sai pelo TIPO", () => {
       }
     `);
     expect(cadeias).toHaveLength(0);
+  });
+
+  it("`.not(organization_id, is, null)` NÃO carrega o tenant (controle negativo de R3)", () => {
+    const cadeias = analisarTexto(`
+      import type { createAdminClient } from "@/lib/supabase/admin";
+      export async function f(admin: ReturnType<typeof createAdminClient>, loja: string) {
+        await admin.from("coisas").select("id").eq("loja", loja).not("organization_id", "is", null);
+      }
+    `);
+    expect(cadeias).toHaveLength(1);
+    expect(cadeias[0]?.carregaOTenant).toBe(false);
   });
 
   it("acompanha o retorno de um helper local no payload (controle positivo de R1)", () => {
