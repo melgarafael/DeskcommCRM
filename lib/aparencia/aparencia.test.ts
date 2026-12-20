@@ -243,11 +243,11 @@ describe("cssDoTemplate — o CSS que pinta a organização", () => {
     }
   });
 
-  it("menu escuro em template claro troca o logo do revendedor (só nesses cinco)", () => {
+  it("menu escuro em template claro troca o logo do revendedor (só nesses seis)", () => {
     const comTroca = TEMPLATES.filter((t) =>
       cssDoTemplate(t, { escopo: escopoDoTemplate(t.id) })!.includes('[data-logo="escuro"]'),
     ).map((t) => t.id);
-    expect(comTroca.sort()).toEqual(["grafite", "neon", "obsidiana", "safira", "vinho"]);
+    expect(comTroca.sort()).toEqual(["grafite", "jade", "neon", "obsidiana", "safira", "vinho"]);
   });
 
   it("nenhum template vaza: todo seletor carrega o id do próprio template", () => {

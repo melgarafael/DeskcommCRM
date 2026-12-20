@@ -693,7 +693,7 @@ export const TEMPLATES: readonly Template[] = [
     nome: "Jade",
     categoria: "Vidro líquido",
     descricao:
-      "Verde profundo com luz verde e ciano, menu de vidro líquido flutuando e cantos bem arredondados. Minimalista e silencioso, com Inter.",
+      "Menu preto de vidro líquido, conteúdo branco e verde vivo nas ações; no escuro, verde profundo com luz verde e ciano. Cantos bem arredondados e Inter.",
     fonteTexto: "inter",
     fonteTitulo: "inter",
     forma: {
@@ -704,17 +704,20 @@ export const TEMPLATES: readonly Template[] = [
     },
     cores: {
       claro: {
-        fundo: "#f2f7f4", superficie: "#ffffff", elevada: "#eef5f1",
-        texto: "#0b1a13", textoSuave: "#4b6357", textoSutil: "#617a6e", borda: "#dfeae4", bordaForte: "#c8d9d0",
-        acento: "#0a9f52",
-        casca: `radial-gradient(560px 440px at 4% 0%, rgb(61 255 138 / 0.28) 0%, transparent 62%), radial-gradient(640px 480px at 98% 4%, ${tinta(sec("#22d3ee"), 26)} 0%, transparent 62%), #eef6f2`,
-        cascaSutil: `linear-gradient(160deg, #eaf6ef, ${tinta(sec("#22d3ee"), 12)}), #f2f7f4`,
-        conteudo: "rgb(255 255 255 / 0.78)", conteudoSombra: "0 30px 60px -30px rgb(10 60 40 / 0.3)", topo: "rgb(255 255 255 / 0.72)",
-        sombras: sombras("10 60 40", 1.4),
+        fundo: "#f4f7f5", superficie: "#ffffff", elevada: "#f1f5f2",
+        texto: "#0a0f0c", textoSuave: "#4a5a51", textoSutil: "#5f6f66", borda: "#e3e9e5", bordaForte: "#cdd7d1",
+        acento: "#15803d",
+        casca: `radial-gradient(560px 440px at 4% 0%, rgb(61 255 138 / 0.22) 0%, transparent 62%), radial-gradient(640px 480px at 98% 4%, ${tinta(sec("#22d3ee"), 18)} 0%, transparent 62%), #f1f5f2`,
+        cascaSutil: `linear-gradient(160deg, #eef5f0, ${tinta(sec("#22d3ee"), 8)}), #f4f7f5`,
+        conteudo: "#ffffff", conteudoSombra: "0 30px 60px -30px rgb(10 40 25 / 0.28)", topo: "rgb(255 255 255 / 0.8)",
+        sombras: sombras("10 40 25", 1.3),
         menu: {
-          fundo: "rgb(255 255 255 / 0.55)", fundoSolido: "#eef6f2", texto: "#0f2219", textoSuave: "#4f675b",
-          borda: "rgb(255 255 255 / 0.8)", ativoFundo: "#ffffff", ativoFundoSolido: "#ffffff", ativoTexto: "#06703a",
-          brilho: "0 6px 20px -8px rgb(6 112 58 / 0.4)", indicador: "transparent",
+          fundo: "rgb(8 12 10 / 0.9)", fundoSolido: "#0a0e0c", texto: "#f2f7f4", textoSuave: "#9aaba2",
+          borda: "rgb(255 255 255 / 0.06)",
+          ativoFundo: "linear-gradient(135deg, rgb(61 255 138 / 0.18), rgb(34 211 238 / 0.1))",
+          ativoFundoSolido: "#12301f", ativoTexto: "#ffffff",
+          brilho: "inset 0 0 0 1px rgb(61 255 138 / 0.28), 0 0 22px -8px rgb(61 255 138 / 0.45)",
+          indicador: "transparent",
         },
       },
       escuro: {
