@@ -15,8 +15,10 @@
  *      e religar sozinho piora; SCAN_QR_CODE também não — tem gente no celular.
  *   3. REDRIVE: mensagens `sent_via in ('ai','automation','system')` presas em `queued` cuja sessão está
  *      WORKING são reenviadas pelo WAHA (com espaçamento anti-rajada) e marcadas
- *      `sent`. Só linhas ainda `queued` entram, então nada é reenviado duas vezes
- *      pelo mesmo caminho — e, desde 14/09/2026, o eco da mensagem reenviada não
+ *      `sent`. Só entra a linha que ESPERA (`queued_reason` carimbado, sem
+ *      `external_id`), e o vigia a trava tirando o motivo antes de enviar: o
+ *      envio em voo, o que saiu sem ser marcado e o que outro vigia levou não
+ *      são reenviados (#6722) — e, desde 14/09/2026, o eco da mensagem reenviada não
  *      fica duplicado na conversa nem prende a mensagem em `queued` (ver
  *      `markRedriveSent` e `removeRedriveEcho`). Antes esta linha dizia "nunca
  *      duplicadas", e o eco provava o contrário.
@@ -369,6 +371,8 @@ interface QueuedRow {
   phone_number: string | null;
   is_group: boolean;
   group_chat_id: string | null;
+  /** O motivo da espera, devolvido à linha se o reenvio não sair (#6722). */
+  queued_reason: string;
 }
 
 /**
@@ -563,6 +567,29 @@ async function stampExternalIdAfterEcho(
 }
 
 /**
+ * Desfaz a trava de `redriveQueued` quando o envio NÃO saiu: repõe o motivo e a
+ * linha volta a esperar o próximo tique. Só enquanto ela ainda é `queued`.
+ *
+ * BLINDADO: se a escrita falhar, a linha fica `queued` sem motivo — o vigia não
+ * a pega mais e o `recover-stuck-messages` a mostra na Central. Não sair é o
+ * desfecho que a doutrina aceita; sair duas vezes, não (#6722).
+ */
+async function devolverAFila(pool: pg.Pool, m: QueuedRow, log: Logger): Promise<void> {
+  try {
+    await pool.query(
+      `update messages set metadata = metadata || jsonb_build_object('queued_reason', $3::text)
+       where id = $1 and organization_id = $2 and status = 'queued'`,
+      [m.id, m.organization_id, m.queued_reason],
+    );
+  } catch (err) {
+    log.warn('watchdog: a mensagem não saiu e não voltou à fila — fica para a Central', {
+      message_id: m.id,
+      error: (err instanceof Error ? err.message : String(err)).slice(0, 120),
+    });
+  }
+}
+
+/**
  * Reenvia mensagens AI presas em queued com sessão WORKING.
  *
  * `signal` é o do desligamento (#2823) e é OPCIONAL: sem ele o lote anda inteiro
@@ -579,7 +606,8 @@ export async function redriveQueued(
 ): Promise<number> {
   const { rows } = await pool.query<QueuedRow>(
     `select m.id, m.organization_id, m.conversation_id, m.contact_id, m.body, s.waha_session_name,
-            c.wa_identity, c.wa_lid, c.phone_number, v.is_group, v.group_chat_id
+            c.wa_identity, c.wa_lid, c.phone_number, v.is_group, v.group_chat_id,
+            m.metadata->>'queued_reason' as queued_reason
      from messages m
      join channel_sessions s on s.id = m.channel_session_id and s.organization_id = m.organization_id
      join conversations v on v.id = m.conversation_id and v.organization_id = m.organization_id
@@ -600,6 +628,15 @@ export async function redriveQueued(
        -- conta as que ficaram sem resgate é o bloco logo abaixo — silêncio aqui
        -- é o que fez este defeito durar.
        and s.waha_session_name is not null
+       -- ─── Só a linha que ESPERA, nunca a que está saindo (#6722) ─────────
+       --
+       -- O envio normal grava 'queued', chama o provedor e só depois marca
+       -- 'sent'. Sem motivo carimbado, a linha é um envio em voo — ou que saiu
+       -- e não foi marcado —, e reenviá-la é mandar duas vezes. Quem a deixa
+       -- parada de propósito sem chamar o provedor carimba queued_reason.
+       -- Com external_id o provedor já a aceitou.
+       and m.metadata->>'queued_reason' is not null
+       and m.external_id is null
        and m.created_at < now() - make_interval(secs => $1 / 1000.0)
      order by m.created_at
      limit $2`,
@@ -646,6 +683,9 @@ export async function redriveQueued(
     // exatamente isso que o `pnpm typecheck` pegou na primeira versão deste
     // conserto (TS2304: Cannot find name 'jaSaiu').
     let jaSaiu = false;
+    // Só quem TRAVOU devolve: repor o motivo numa linha que outro vigia levou
+    // seria armá-la para um terceiro envio.
+    let travou = false;
     try {
       // A lista pode mudar enquanto a mensagem espera ou entre itens do lote.
       // Este redrive fala direto com o WAHA, portanto também precisa da guarda
@@ -657,13 +697,24 @@ export async function redriveQueued(
         conversation_status?: string | null;
         message_metadata?: unknown;
       }>(
-        `select s.metadata, c.phone_number, public.fn_org_operante(m.organization_id) as operante,
+        // A TRAVA (#6722): tirar o motivo É o claim, atômico no UPDATE — o mesmo
+        // de `reenvio-desacelerado.handler.ts`. Só um vigia leva a linha; o
+        // outro lê zero linhas e segue. Não passa por `sending`: o
+        // `recover-stuck-messages` falha `sending` pela idade de `created_at`, e
+        // a linha que esperou o canal já nasce velha — ele a marcaria `failed`
+        // com o envio no ar. Se o envio não sair, `devolverAFila` repõe o motivo.
+        `with travada as (
+           update messages m set metadata = m.metadata - 'queued_reason'
+           where m.id = $1 and m.organization_id = $2 and m.status = 'queued'
+             and m.external_id is null and m.metadata->>'queued_reason' is not null
+           returning m.id, m.organization_id, m.channel_session_id, m.contact_id, m.conversation_id, m.metadata
+         )
+         select s.metadata, c.phone_number, public.fn_org_operante(m.organization_id) as operante,
                 v.status as conversation_status, m.metadata as message_metadata
-         from messages m
+         from travada m
          join channel_sessions s on s.id = m.channel_session_id and s.organization_id = m.organization_id
          join contacts c on c.id = m.contact_id and c.organization_id = m.organization_id
-         join conversations v on v.id = m.conversation_id and v.organization_id = m.organization_id
-         where m.id = $1 and m.organization_id = $2 and m.status = 'queued'`,
+         join conversations v on v.id = m.conversation_id and v.organization_id = m.organization_id`,
         [m.id, m.organization_id],
       );
       // ABORT DURANTE a espera de elegibilidade (#2823): a releitura terminou e
@@ -671,7 +722,11 @@ export async function redriveQueued(
       // mesma "para entre itens", no ponto em que o item ainda é barato de
       // recusar. Sem esta linha o `fetch` de baixo rodava com o processo já de
       // saída, e o lote continuaria até o fim.
-      if (signal?.aborted) break;
+      travou = acesso.length > 0;
+      if (signal?.aborted) {
+        if (travou) await devolverAFila(pool, m, log);
+        break;
+      }
       const atual = acesso[0];
       if (!atual) continue;
       if (
@@ -738,6 +793,7 @@ export async function redriveQueued(
           message_id: m.id,
           status_code: res.status,
         });
+        await devolverAFila(pool, m, log);
         continue;
       }
       jaSaiu = true;
@@ -778,6 +834,7 @@ export async function redriveQueued(
           message_id: m.id,
           error: erro,
         });
+        if (travou) await devolverAFila(pool, m, log);
       }
     }
     // Espaçamento anti-rajada entre reenvios. ABORTÁVEL (#2823): dormir o
