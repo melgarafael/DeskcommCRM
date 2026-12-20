@@ -649,10 +649,9 @@ export async function redriveQueued(
        -- que saiu e não foi marcado —, e reenviá-la é mandar duas vezes. Quem a
        -- deixa parada de propósito sem chamar o provedor carimba queued_reason.
        -- Com external_id o provedor já a aceitou.
-       -- LIMITE: vale só para o primeiro envio. O replay do handler
-       -- (send-ledger → messages/_handler) reenvia a linha 'queued' com o mesmo
-       -- id SEM tirar o motivo, e ela segue elegível aqui com esse envio no ar.
-       -- Vigia e replay ainda podem colidir — aberto, já existia na main.
+       -- O replay do handler (send-ledger → messages/_handler) trava pelo
+       -- mesmo UPDATE (travarLinhaQueEspera): vigia e replay não levam a
+       -- mesma linha.
        and m.metadata->>'queued_reason' is not null
        and m.external_id is null
        and m.created_at < now() - make_interval(secs => $1 / 1000.0)
