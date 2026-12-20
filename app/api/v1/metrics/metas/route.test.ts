@@ -636,4 +636,70 @@ describe("GET /api/v1/metrics/metas", () => {
     expect(res.status).toBe(422);
     expect(consultas).toHaveLength(0);
   });
+
+  it("lojas: agrupa meta de vendedor por setor, sem contar em dobro quem está em dois setores, com a projeção do painel", async () => {
+    permitido();
+    const V1 = "aaaaaaaa-1111-4111-8111-111111111111";
+    const V2 = "bbbbbbbb-2222-4222-8222-222222222222";
+    const agora = new Date();
+    const inicioDoMes = new Date(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), 1));
+    const fimDoMes = new Date(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth() + 1, 1));
+    const periodoAtual = `${inicioDoMes.toISOString().slice(0, 7)}-01`;
+
+    const dados = setembro();
+    dados.crm_metas = [
+      meta("mv1", { indicador: "valor_vendido", alvo: 100_000, vendedor_id: V1, periodo: periodoAtual }),
+      meta("mv2", { indicador: "valor_vendido", alvo: 50_000, vendedor_id: V2, periodo: periodoAtual }),
+    ];
+    dados.crm_leads = [
+      lead("g1", { owner_user_id: V1, value_cents: 60_000, closed_at: inicioDoMes.toISOString() }),
+      lead("g2", { owner_user_id: V2, value_cents: 90_000, closed_at: inicioDoMes.toISOString() }),
+    ];
+    // V1 está nas DUAS lojas; a regra do modo TV manda ele contar só na
+    // primeira por nome (Loja A). V2 só está na B.
+    dados.attendant_sectors = [
+      { organization_id: ORG_ID, id: "setor-a", name: "Loja A" },
+      { organization_id: ORG_ID, id: "setor-b", name: "Loja B" },
+    ];
+    dados.attendant_sector_members = [
+      { organization_id: ORG_ID, sector_id: "setor-a", user_id: V1 },
+      { organization_id: ORG_ID, sector_id: "setor-b", user_id: V1 },
+      { organization_id: ORG_ID, sector_id: "setor-b", user_id: V2 },
+    ];
+    const { client } = fakeSupabase(dados);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const { status, data } = await chamar(
+      `http://localhost/api/v1/metrics/metas?from=${inicioDoMes.toISOString()}&to=${fimDoMes.toISOString()}`,
+    );
+    expect(status).toBe(200);
+
+    const metas = data.metas as Array<
+      MetaNaResposta & { vendedor_id: string | null; projecao: number | null; indicador: string }
+    >;
+    const lojas = data.lojas as Array<{
+      loja_id: string | null;
+      loja_nome: string | null;
+      indicador: string;
+      alvo: number;
+      realizado: number;
+      projecao: number | null;
+    }>;
+    expect(Array.isArray(lojas)).toBe(true);
+    // Só duas linhas de loja (A e B): V1 não aparece uma segunda vez na B.
+    expect(lojas).toHaveLength(2);
+    const a = lojas.find((l) => l.loja_id === "setor-a")!;
+    const b = lojas.find((l) => l.loja_id === "setor-b")!;
+    expect(a).toMatchObject({ loja_nome: "Loja A", alvo: 100_000, realizado: 60_000, percentual: 60 });
+    expect(b).toMatchObject({ loja_nome: "Loja B", alvo: 50_000, realizado: 90_000, percentual: 180 });
+    // A meta de V1 (100.000) não foi somada duas vezes.
+    expect(lojas.reduce((soma, l) => soma + l.alvo, 0)).toBe(150_000);
+
+    // A projeção de cada loja é a MESMA que o painel «Meta do mês» calcula para
+    // o vendedor daquela loja (`projetarFimDaJanela`), e não a régua antiga.
+    const metaDeV1 = metas.find((m) => m.vendedor_id === V1)!;
+    const metaDeV2 = metas.find((m) => m.vendedor_id === V2)!;
+    expect(a.projecao).toBe(metaDeV1.projecao);
+    expect(b.projecao).toBe(metaDeV2.projecao);
+  });
 });

@@ -1,30 +1,40 @@
 /**
- * A TELA DE TV (#6429, fatia 1) — meta do mês por loja com projeção pelo
- * ritmo, ranking do mês e faixa «Hoje», mais a atualização automática e a
- * garantia de que «Somente leitura» não recebe ação nenhuma.
+ * O «MODO TV» DO DESEMPENHO (#6429, decisão A') — a tela de TV deixou de ser
+ * página própria (`/app/tv` foi removida) e virou um modo de `/app/metrics`,
+ * em tela cheia, com as contas do Desempenho.
  *
- * Cada caso prende uma promessa:
- *   1. os três blocos aparecem com dados de exemplo e números calculados;
- *   2. o intervalo é de 20 s e é limpo no desmonte;
- *   3. «Somente leitura» abre a tela, mas não há botão nem link de ação;
- *   4. os dados de outra organização NÃO entram em bloco nenhum (o filtro de
- *      `organization_id` é provado pelo banco falso, que guarda as duas orgs);
- *   5. papel fora dos papéis humanos é recusado ANTES de qualquer consulta.
+ * Cada caso prende uma promessa do CR:
+ *   1. não existe página `/app/tv`; o modo TV é um modo do Desempenho e o link
+ *      «Abrir modo TV» é a porta;
+ *   2. a meta por loja usa a MESMA projeção do painel «Meta do mês»
+ *      (`projetarFimDaJanela`), não a régua antiga `vendido ÷ dias corridos`;
+ *   3. pessoa em dois setores conta em UM só setor (não conta em dobro);
+ *   4. o componente está em tela cheia, é só leitura (sem botão/campo), avisa
+ *      quando a conta não é «Somente leitura», e atualiza sozinho a cada 20 s;
+ *   5. `lerTelaTv` só lê ranking e «Hoje» — não tem leitura própria de meta;
+ *   6. os dados de outra organização NÃO entram (filtro por `organization_id`),
+ *      e papel fora dos humanos é recusado ANTES de qualquer consulta.
  */
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement, type ReactNode } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { projetarFimDaJanela } from "@/lib/metrics/meta-em-valor";
+import { agruparMetasPorLoja, type SetorComMembros } from "@/lib/metrics/meta-por-loja";
 import { lerTelaTv } from "@/lib/tv/ler-tela-tv";
-import { projetarPeloRitmo, type TelaTvDados } from "@/lib/tv/resumo-tela-tv";
+import type { TelaTvDados } from "@/lib/tv/resumo-tela-tv";
 
-import { TelaTv } from "@/app/app/tv/_components/TelaTv";
+import { AbrirModoTv } from "@/app/app/metrics/_components/AbrirModoTv";
+import { ModoTvDoDesempenho } from "@/app/app/metrics/_components/ModoTvDoDesempenho";
 
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
+const RAIZ = join(__dirname, "..", "..");
 const ORG = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const OUTRA_ORG = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const V1 = "11111111-1111-4111-8111-111111111111";
@@ -32,6 +42,7 @@ const V2 = "22222222-2222-4222-8222-222222222222";
 const V3 = "33333333-3333-4333-8333-333333333333";
 const VX = "99999999-9999-4999-8999-999999999999";
 const AGORA = new Date("2026-12-17T15:00:00.000Z"); // 12:00 em São Paulo
+const JANELA_DO_MES = { from: "2026-12-01T00:00:00.000Z", to: "2027-01-01T00:00:00.000Z" };
 
 function comIdioma(no: ReactNode, locale: "pt-BR" | "es" = "pt-BR") {
   return render(createElement(IdiomaProvider, { locale, children: no }));
@@ -44,28 +55,6 @@ function telaExemplo(patch: Partial<TelaTvDados> = {}): TelaTvDados {
     fuso: "America/Sao_Paulo",
     gerado_em: AGORA.toISOString(),
     moeda: "BRL",
-    metas_por_loja: [
-      {
-        loja_id: "setor-a",
-        loja_nome: "Loja A",
-        indicador: "valor_vendido",
-        alvo: 300_000,
-        vendido: 250_000,
-        percentual: 83,
-        atingida: false,
-        projecao: 455_882,
-      },
-      {
-        loja_id: "setor-b",
-        loja_nome: "Loja B",
-        indicador: "vendas_ganhas",
-        alvo: 4,
-        vendido: 1,
-        percentual: 25,
-        atingida: false,
-        projecao: 2,
-      },
-    ],
     ranking: [
       { posicao: 1, vendedor_id: V2, nome: "Bruno", vendas: 2, centavos: 150_000 },
       { posicao: 2, vendedor_id: V1, nome: "Ana", vendas: 3, centavos: 100_000 },
@@ -74,6 +63,33 @@ function telaExemplo(patch: Partial<TelaTvDados> = {}): TelaTvDados {
     truncado: false,
     ...patch,
   };
+}
+
+function lojasExemplo() {
+  return [
+    {
+      loja_id: "setor-a",
+      loja_nome: "Loja A",
+      indicador: "valor_vendido" as const,
+      alvo: 300_000,
+      realizado: 250_000,
+      percentual: 83,
+      falta: 50_000,
+      atingida: false,
+      projecao: 466_165,
+    },
+    {
+      loja_id: "setor-b",
+      loja_nome: "Loja B",
+      indicador: "vendas_ganhas" as const,
+      alvo: 4,
+      realizado: 1,
+      percentual: 25,
+      falta: 3,
+      atingida: false,
+      projecao: 2,
+    },
+  ];
 }
 
 // ─── Banco falso: aplica filtros de verdade, e guarda as DUAS organizações ───
@@ -90,30 +106,12 @@ interface Resultado {
 }
 
 const TABELAS: Record<string, Linha[]> = {
-  crm_metas: [
-    { organization_id: ORG, vendedor_id: V1, indicador: "valor_vendido", alvo: 100_000, periodo: "2026-12-01" },
-    { organization_id: ORG, vendedor_id: V2, indicador: "valor_vendido", alvo: 200_000, periodo: "2026-12-01" },
-    { organization_id: ORG, vendedor_id: V3, indicador: "vendas_ganhas", alvo: 4, periodo: "2026-12-01" },
-    { organization_id: OUTRA_ORG, vendedor_id: VX, indicador: "valor_vendido", alvo: 99_999_999, periodo: "2026-12-01" },
-    { organization_id: OUTRA_ORG, vendedor_id: VX, indicador: "vendas_ganhas", alvo: 50, periodo: "2026-12-01" },
-  ],
-  attendant_sectors: [
-    { organization_id: ORG, id: "setor-a", name: "Loja A" },
-    { organization_id: ORG, id: "setor-b", name: "Loja B" },
-    { organization_id: OUTRA_ORG, id: "setor-x", name: "Outra Loja" },
-  ],
-  attendant_sector_members: [
-    { organization_id: ORG, sector_id: "setor-a", user_id: V1 },
-    { organization_id: ORG, sector_id: "setor-a", user_id: V2 },
-    { organization_id: ORG, sector_id: "setor-b", user_id: V3 },
-    { organization_id: OUTRA_ORG, sector_id: "setor-x", user_id: VX },
-  ],
   crm_leads: [
     // Loja A: R$ 1.000 + R$ 1.500; um ganho em dólar conta como venda, não soma valor.
     { organization_id: ORG, id: "d1", status: "won", closed_at: "2026-12-10T15:00:00.000Z", owner_user_id: V1, value_cents: 100_000, currency: "BRL", created_at: "2026-12-01T12:00:00.000Z" },
     { organization_id: ORG, id: "d2", status: "won", closed_at: "2026-12-17T14:00:00.000Z", owner_user_id: V2, value_cents: 150_000, currency: "BRL", created_at: "2026-12-10T12:00:00.000Z" },
     { organization_id: ORG, id: "d4", status: "won", closed_at: "2026-12-11T15:00:00.000Z", owner_user_id: V1, value_cents: 50_000, currency: "USD", created_at: "2026-12-05T12:00:00.000Z" },
-    // Loja B: um ganho de valor, para contar no ranking (a meta dela é por quantidade).
+    // Loja B: um ganho de valor, para contar no ranking.
     { organization_id: ORG, id: "d3", status: "won", closed_at: "2026-12-12T15:00:00.000Z", owner_user_id: V3, value_cents: 50_000, currency: "BRL", created_at: "2026-12-02T12:00:00.000Z" },
     // Ganho sem dono: entra no ranking com o rótulo genérico.
     { organization_id: ORG, id: "d5", status: "won", closed_at: "2026-12-16T15:00:00.000Z", owner_user_id: null, value_cents: 70_000, currency: "BRL", created_at: "2026-12-03T12:00:00.000Z" },
@@ -244,7 +242,6 @@ async function lerComFake(role: "viewer" | "agent" | "manager" | "admin" | "ai_o
     role,
     fuso: "America/Sao_Paulo",
     moeda: "BRL",
-    nomeDaOrganizacao: "Empresa Exemplo",
     agora: AGORA,
     nomesDaEquipe: nomes,
   });
@@ -260,21 +257,41 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("TelaTv (componente)", () => {
-  it("renderiza meta do mês por loja com projeção, ranking e faixa «Hoje»", () => {
-    comIdioma(createElement(TelaTv, { tela: telaExemplo() }));
+describe("modo TV dentro do Desempenho (estrutura)", () => {
+  it("não existe página própria /app/tv; o modo é de /app/metrics e tem porta no Desempenho", () => {
+    expect(existsSync(join(RAIZ, "app", "app", "tv"))).toBe(false);
+    const pagina = readFileSync(join(RAIZ, "app", "app", "metrics", "page.tsx"), "utf8");
+    expect(pagina).toContain('modo === "tv"');
+    expect(pagina).toContain("ModoTvDoDesempenho");
+    expect(pagina).toContain("AbrirModoTv");
+  });
 
-    expect(screen.getByText("Tela de TV")).toBeTruthy();
+  it("o link «Abrir modo TV» aponta para /app/metrics?modo=tv", () => {
+    comIdioma(createElement(AbrirModoTv));
+    const link = screen.getByRole("link", { name: "Abrir modo TV" });
+    expect(link.getAttribute("href")).toBe("/app/metrics?modo=tv");
+  });
+});
+
+describe("ModoTvDoDesempenho (componente)", () => {
+  it("renderiza em tela cheia a meta por loja, o ranking e a faixa «Hoje»", () => {
+    comIdioma(createElement(ModoTvDoDesempenho, { tela: telaExemplo(), lojas: lojasExemplo(), papel: "viewer" }));
+
+    const raiz = screen.getByTestId("modo-tv");
+    expect(raiz.getAttribute("data-tela-cheia")).toBe("true");
+    expect(raiz.className).toContain("fixed");
+    expect(raiz.className).toContain("inset-0");
+    expect(screen.getByText("Modo TV")).toBeTruthy();
+
     expect(screen.getByTestId("tv-metas").textContent).toContain("Loja A");
     expect(screen.getByTestId("tv-metas").textContent).toContain("Loja B");
 
-    // O formatador usa espaço inseparável depois do símbolo da moeda.
     const semNbsp = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\u00a0/g, " ");
     const linhaA = document.querySelector('[data-meta-loja="Loja A"]');
     expect(semNbsp(linhaA?.querySelector("[data-meta-vendido]"))).toBe("R$ 2.500,00");
     expect(semNbsp(linhaA?.querySelector("[data-meta-alvo]"))).toBe("R$ 3.000,00");
     expect(semNbsp(linhaA?.querySelector("[data-meta-percentual]"))).toBe("83%");
-    expect(semNbsp(linhaA?.querySelector("[data-meta-projecao]"))).toBe("R$ 4.558,82");
+    expect(semNbsp(linhaA?.querySelector("[data-meta-projecao]"))).toBe("R$ 4.661,65");
 
     const linhaB = document.querySelector('[data-meta-loja="Loja B"]');
     expect(linhaB?.querySelector("[data-meta-vendido]")?.textContent).toBe("1");
@@ -293,13 +310,30 @@ describe("TelaTv (componente)", () => {
     expect(hoje.querySelector('[data-hoje="propostas"]')?.textContent).toContain("4");
     expect(hoje.querySelector('[data-hoje="vendas"]')?.textContent).toContain("5");
 
+    // Só leitura: nenhum botão/campo; o único link é a saída para o Desempenho.
     expect(screen.queryAllByRole("button")).toHaveLength(0);
-    expect(screen.queryAllByRole("link")).toHaveLength(0);
+    expect(document.querySelector("input, select, textarea")).toBeNull();
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]?.getAttribute("href")).toBe("/app/metrics");
+  });
+
+  it("avisa quando a conta não é «Somente leitura» e não avisa no viewer", () => {
+    const vista = comIdioma(
+      createElement(ModoTvDoDesempenho, { tela: telaExemplo(), lojas: lojasExemplo(), papel: "agent" }),
+    );
+    expect(document.querySelector("[data-aviso-papel]")?.textContent).toContain("Somente leitura");
+    vista.unmount();
+
+    comIdioma(createElement(ModoTvDoDesempenho, { tela: telaExemplo(), lojas: lojasExemplo(), papel: "viewer" }));
+    expect(document.querySelector("[data-aviso-papel]")).toBeNull();
   });
 
   it("atualiza sozinha a cada 20 s e limpa o temporizador no desmonte", () => {
     vi.useFakeTimers();
-    const vista = comIdioma(createElement(TelaTv, { tela: telaExemplo() }));
+    const vista = comIdioma(
+      createElement(ModoTvDoDesempenho, { tela: telaExemplo(), lojas: lojasExemplo(), papel: "viewer" }),
+    );
     expect(router.refresh).not.toHaveBeenCalled();
 
     act(() => {
@@ -323,48 +357,105 @@ describe("TelaTv (componente)", () => {
     });
     expect(router.refresh).toHaveBeenCalledTimes(2);
   });
+});
 
-  it("só leitura: papel viewer abre a tela e não recebe nenhum botão de ação", async () => {
-    const { r, consultas } = await lerComFake("viewer");
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(consultas()).toBeGreaterThan(0);
+describe("agruparMetasPorLoja (a conta do modo TV)", () => {
+  it("usa a MESMA projeção do Desempenho (projetarFimDaJanela), não a régua antiga por dias corridos", () => {
+    const setores: SetorComMembros[] = [
+      { id: "setor-a", name: "Loja A", membros: [V1, V2] },
+      { id: "setor-b", name: "Loja B", membros: [V3] },
+    ];
+    const lojas = agruparMetasPorLoja({
+      metas: [
+        { escopo: "vendedor", indicador: "valor_vendido", vendedor_id: V1, alvo: 100_000, realizado: 100_000 },
+        { escopo: "vendedor", indicador: "valor_vendido", vendedor_id: V2, alvo: 200_000, realizado: 150_000 },
+        { escopo: "vendedor", indicador: "vendas_ganhas", vendedor_id: V3, alvo: 4, realizado: 1 },
+      ],
+      setores,
+      janela: JANELA_DO_MES,
+      agora: AGORA,
+      nomeDaOrganizacao: "Empresa Exemplo",
+    });
 
-    comIdioma(createElement(TelaTv, { tela: r.tela }));
-    expect(screen.getByTestId("tela-tv")).toBeTruthy();
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
-    expect(screen.queryAllByRole("link")).toHaveLength(0);
-    expect(document.querySelector("input, select, textarea")).toBeNull();
+    const a = lojas.find((l) => l.loja_nome === "Loja A");
+    expect(a).toMatchObject({ indicador: "valor_vendido", alvo: 300_000, realizado: 250_000, percentual: 83, atingida: false });
+    // 250.000 ÷ fração decorrida do mês (31 dias, 16d15h) = 466.165. A régua
+    // antiga (250.000 ÷ 17 × 31) daria 455.882 — é este número que não pode aparecer.
+    expect(a?.projecao).toBe(466_165);
+    expect(a?.projecao).toBe(projetarFimDaJanela({ realizado: 250_000, janela: JANELA_DO_MES, agora: AGORA }));
+    expect(a?.projecao).not.toBe(455_882);
+
+    const b = lojas.find((l) => l.loja_nome === "Loja B");
+    expect(b).toMatchObject({ indicador: "vendas_ganhas", alvo: 4, realizado: 1, percentual: 25, projecao: 2 });
+  });
+
+  it("pessoa em DOIS setores conta em um só (o primeiro por nome) e não soma em dobro", () => {
+    const metas = [
+      { escopo: "vendedor" as const, indicador: "valor_vendido" as const, vendedor_id: V1, alvo: 100_000, realizado: 60_000 },
+      { escopo: "vendedor" as const, indicador: "valor_vendido" as const, vendedor_id: V2, alvo: 50_000, realizado: 90_000 },
+      { escopo: "vendedor" as const, indicador: "valor_vendido" as const, vendedor_id: V3, alvo: 40_000, realizado: 20_000 },
+    ];
+    // V1 está nas duas lojas; V2 só na A; V3 só na B. A ordem de entrada é a
+    // inversa de propósito: a regra depende do NOME, não da ordem do banco.
+    const setores: SetorComMembros[] = [
+      { id: "setor-b", name: "Loja B", membros: [V3, V1] },
+      { id: "setor-a", name: "Loja A", membros: [V2, V1] },
+    ];
+    const lojas = agruparMetasPorLoja({
+      metas,
+      setores,
+      janela: JANELA_DO_MES,
+      agora: AGORA,
+      nomeDaOrganizacao: "Empresa Exemplo",
+    });
+
+    const a = lojas.find((l) => l.loja_id === "setor-a");
+    const b = lojas.find((l) => l.loja_id === "setor-b");
+    // Loja A (primeira por nome) fica com V1 + V2: 150.000 de alvo, 150.000 de realizado.
+    expect(a).toMatchObject({ alvo: 150_000, realizado: 150_000 });
+    // Loja B fica SÓ com V3: a meta e as vendas de V1 não entram aqui.
+    expect(b).toMatchObject({ alvo: 40_000, realizado: 20_000 });
+    // A soma das lojas é a da empresa: 190.000 de alvo, sem V1 contado duas vezes.
+    expect(lojas.reduce((soma, l) => soma + l.alvo, 0)).toBe(190_000);
+    expect(lojas.reduce((soma, l) => soma + l.realizado, 0)).toBe(170_000);
+  });
+
+  it("sem setor cadastrado a empresa é uma loja só; vendedor fora de setor não desaparece", () => {
+    const metas = [
+      { escopo: "vendedor" as const, indicador: "vendas_ganhas" as const, vendedor_id: V1, alvo: 10, realizado: 2 },
+    ];
+    const umaLoja = agruparMetasPorLoja({
+      metas,
+      setores: [],
+      janela: JANELA_DO_MES,
+      agora: AGORA,
+      nomeDaOrganizacao: "Empresa Exemplo",
+    });
+    expect(umaLoja).toHaveLength(1);
+    expect(umaLoja[0]).toMatchObject({ loja_id: null, loja_nome: "Empresa Exemplo", alvo: 10, realizado: 2 });
+
+    const semLoja = agruparMetasPorLoja({
+      metas,
+      setores: [{ id: "setor-a", name: "Loja A", membros: [V2] }],
+      janela: JANELA_DO_MES,
+      agora: AGORA,
+      nomeDaOrganizacao: "Empresa Exemplo",
+    });
+    expect(semLoja).toHaveLength(1);
+    expect(semLoja[0]).toMatchObject({ loja_id: null, loja_nome: null, alvo: 10, realizado: 2 });
   });
 });
 
 describe("lerTelaTv", () => {
-  it("calcula meta por loja (soma dos vendedores), projeção pelo ritmo, ranking e «Hoje»", async () => {
-    const { r, nomes } = await lerComFake("viewer");
+  it("calcula ranking e «Hoje» e NÃO tem leitura própria de meta (a meta é a do Desempenho)", async () => {
+    const { r, nomes, tabelasLidas } = await lerComFake("viewer");
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     const { tela } = r;
 
-    // A meta de Loja A é R$ 1.000 + R$ 2.000 = R$ 3.000; vendido R$ 2.500
-    // (o ganho em dólar conta como venda, mas não soma no valor em BRL).
-    expect(tela.metas_por_loja).toHaveLength(2);
-    const a = tela.metas_por_loja.find((m) => m.loja_nome === "Loja A");
-    expect(a).toMatchObject({
-      indicador: "valor_vendido",
-      alvo: 300_000,
-      vendido: 250_000,
-      percentual: 83,
-      atingida: false,
-      projecao: 455_882, // 250_000 ÷ 17 dias × 31 dias
-    });
-    const b = tela.metas_por_loja.find((m) => m.loja_nome === "Loja B");
-    expect(b).toMatchObject({
-      indicador: "vendas_ganhas",
-      alvo: 4,
-      vendido: 1,
-      percentual: 25,
-      projecao: 2,
-    });
+    expect("metas_por_loja" in tela).toBe(false);
+    expect(tabelasLidas).not.toContain("crm_metas");
+    expect(tabelasLidas).not.toContain("attendant_sectors");
 
     // Ranking do mês: Bruno (1500), Ana (1000), sem dono (700), Carla (500).
     expect(tela.ranking.map((l) => [l.nome, l.vendas, l.centavos])).toEqual([
@@ -393,11 +484,8 @@ describe("lerTelaTv", () => {
     if (!r.ok) return;
     const texto = JSON.stringify(r.tela);
 
-    // Nenhum valor da outra organização (R$ 999.999,99 / 50 vendas / 1 venda de hoje).
     expect(texto).not.toContain("99999999");
     expect(texto).not.toContain(VX);
-    expect(texto).not.toContain("Outra Loja");
-    expect(r.tela.metas_por_loja.some((m) => m.alvo === 99_999_999 || m.alvo === 50)).toBe(false);
     expect(r.tela.ranking.some((l) => l.vendedor_id === VX)).toBe(false);
     expect(r.tela.hoje.vendas).toBe(1);
     expect(r.tela.hoje.leads_novos).toBe(1);
@@ -416,7 +504,6 @@ describe("lerTelaTv", () => {
         role: papel,
         fuso: "America/Sao_Paulo",
         moeda: "BRL",
-        nomeDaOrganizacao: "Empresa Exemplo",
         agora: AGORA,
       });
       expect(r).toEqual({ ok: false, motivo: "sem_permissao" });
@@ -424,12 +511,4 @@ describe("lerTelaTv", () => {
       expect(banco.tabelasLidas).toEqual([]);
     },
   );
-});
-
-describe("projetarPeloRitmo", () => {
-  it("é vendido do mês até hoje ÷ dias corridos × dias do mês", () => {
-    expect(projetarPeloRitmo({ vendido: 250_000, diasCorridos: 17, diasDoMes: 31 })).toBe(455_882);
-    expect(projetarPeloRitmo({ vendido: 0, diasCorridos: 17, diasDoMes: 31 })).toBe(0);
-    expect(projetarPeloRitmo({ vendido: 10, diasCorridos: 0, diasDoMes: 31 })).toBeNull();
-  });
 });

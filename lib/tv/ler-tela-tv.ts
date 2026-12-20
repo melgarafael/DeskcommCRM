@@ -1,5 +1,14 @@
 /**
- * A LEITURA DA TELA DE TV — todas as consultas que a página `/app/tv` faz.
+ * A LEITURA DO «MODO TV» DO DESEMPENHO — ranking do mês e faixa «Hoje».
+ *
+ * ─── O que NÃO mora aqui ───────────────────────────────────────────────────
+ *
+ * A meta do mês por loja NÃO é lida neste arquivo. Ela vem do Desempenho
+ * (`lib/metrics/metas-do-mes.ts`, a mesma função de GET /api/v1/metrics/metas,
+ * com `agruparMetasPorLoja` e `projetarFimDaJanela`) para a TV e o painel
+ * «Meta do mês» nunca mostrarem números diferentes na mesma hora (#6429, A').
+ * Antes desta fatia a TV tinha a própria leitura de `crm_metas`, setores e
+ * negócios e uma projeção própria (`vendido ÷ dias corridos`); foi removida.
  *
  * ─── Isolamento ────────────────────────────────────────────────────────────
  *
@@ -11,16 +20,14 @@
  *
  * ─── Guarda de leitura ─────────────────────────────────────────────────────
  *
- * Aceita os papeis humanos de leitura (inclusive «Somente leitura"/viewer) e
+ * Aceita os papeis humanos de leitura (inclusive «Somente leitura»/viewer) e
  * recusa papel desconhecido ou `ai_operator` ANTES de qualquer consulta. Não é
- * um gate de escrita: esta fatia não tem nenhuma ação.
+ * um gate de escrita: o modo TV não tem nenhuma ação.
  *
  * ─── Fontes ────────────────────────────────────────────────────────────────
  *
- *   - meta por loja: `crm_metas` (metas de vendedor do mês) + setores de
- *     atendimento (`attendant_sectors`/`attendant_sector_members`) + negócios
- *     ganhos (`crm_leads` status won, `closed_at` na janela do mês);
- *   - ranking: os mesmos negócios ganhos, por responsável;
+ *   - ranking: negócios ganhos (`crm_leads` status won, `closed_at` na janela
+ *     do mês), por responsável;
  *   - «Hoje»: leads novos (`crm_leads.created_at`), passados pela IA
  *     (`passagens_de_atendimento.criado_em`), visitas (`calendar_appointments`
  *     de tipo com categoria `visita`), propostas enviadas
@@ -32,17 +39,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { type Role } from "@/lib/auth/types";
-import { normalizarIndicador } from "@/lib/metrics/meta-em-valor";
 import { dataNoFuso, fusoDoRelatorio, inicioDoDia, janelaDoRelatorio, proximoDia } from "@/lib/relatorios/janela";
 import { lerPaginado } from "@/lib/supabase/pagina";
 import {
   contarVendasNoDia,
-  montarMetasPorLoja,
   montarRankingDoMes,
   podeLerTelaTv,
-  type MetaDeVendedor,
   type NegocioGanhoBruto,
-  type SetorDaEmpresa,
   type TelaTvDados,
 } from "./resumo-tela-tv";
 
@@ -51,26 +54,6 @@ export type FalhaDaTelaTv = "sem_permissao" | "leitura_falhou";
 export type ResultadoDaTelaTv =
   | { ok: true; tela: TelaTvDados }
   | { ok: false; motivo: FalhaDaTelaTv; mensagem?: string };
-
-interface MetaCrua {
-  vendedor_id: string | null;
-  indicador: string;
-  alvo: number | string | null;
-}
-
-interface SetorCru {
-  id: string;
-  name: string;
-}
-
-interface MembroCru {
-  sector_id: string;
-  user_id: string;
-}
-
-function diasDoMes(ano: number, mes: number): number {
-  return new Date(Date.UTC(ano, mes, 0)).getUTCDate();
-}
 
 function textoDeErro(erro: { message?: string } | null | undefined): string {
   return erro?.message ?? "erro desconhecido";
@@ -82,7 +65,6 @@ export async function lerTelaTv(entrada: {
   role: string | null | undefined;
   fuso: string | null | undefined;
   moeda: string | null | undefined;
-  nomeDaOrganizacao: string;
   agora?: Date;
   nomesDaEquipe?: (ids: string[]) => Promise<Map<string, string | null>>;
 }): Promise<ResultadoDaTelaTv> {
@@ -105,56 +87,8 @@ export async function lerTelaTv(entrada: {
     to: inicioDoDia(proximoDia(dia), fuso).toISOString(),
   };
   const moeda = (entrada.moeda?.trim() || "BRL").toUpperCase();
-  const [anoTexto, mesTexto] = mes.split("-");
-  const totalDeDias = diasDoMes(Number(anoTexto), Number(mesTexto));
-  const diasCorridos = Number(dia.slice(8, 10));
 
-  // ─── 1. Metas de vendedor do mês ─────────────────────────────────────────
-  const metasQ = await db
-    .from("crm_metas")
-    .select("vendedor_id, indicador, alvo")
-    .eq("organization_id", orgId)
-    .eq("periodo", periodo);
-  if (metasQ.error) {
-    return { ok: false, motivo: "leitura_falhou", mensagem: `crm_metas: ${textoDeErro(metasQ.error)}` };
-  }
-  const metas: MetaDeVendedor[] = ((metasQ.data ?? []) as MetaCrua[])
-    .filter((m) => typeof m.vendedor_id === "string" && m.vendedor_id !== "")
-    .map((m) => ({
-      vendedor_id: m.vendedor_id as string,
-      indicador: normalizarIndicador(m.indicador),
-      alvo: Number(m.alvo),
-    }))
-    .filter((m) => Number.isFinite(m.alvo) && m.alvo > 0);
-
-  // ─── 2. Setores (as «lojas») e seus membros, se há meta para agrupar ─────
-  let setores: SetorDaEmpresa[] = [];
-  if (metas.length > 0) {
-    const [setoresQ, membrosQ] = await Promise.all([
-      db.from("attendant_sectors").select("id, name").eq("organization_id", orgId),
-      db.from("attendant_sector_members").select("sector_id, user_id").eq("organization_id", orgId),
-    ]);
-    if (setoresQ.error || membrosQ.error) {
-      return {
-        ok: false,
-        motivo: "leitura_falhou",
-        mensagem: `setores: ${textoDeErro(setoresQ.error ?? membrosQ.error)}`,
-      };
-    }
-    const membrosPorSetor = new Map<string, string[]>();
-    for (const m of (membrosQ.data ?? []) as MembroCru[]) {
-      if (!m.sector_id || !m.user_id) continue;
-      const atual = membrosPorSetor.get(m.sector_id) ?? [];
-      atual.push(m.user_id);
-      membrosPorSetor.set(m.sector_id, atual);
-    }
-    setores = ((setoresQ.data ?? []) as SetorCru[])
-      .filter((s) => typeof s.id === "string" && s.id !== "")
-      .map((s) => ({ id: s.id, name: s.name, membros: membrosPorSetor.get(s.id) ?? [] }))
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  }
-
-  // ─── 3. Negócios ganhos do mês, paginados (o mês inteiro, não uma página) ─
+  // ─── 1. Negócios ganhos do mês, paginados (o mês inteiro, não uma página) ─
   const leitura = await lerPaginado<NegocioGanhoBruto>((inicio, fim, contar) =>
     db
       .from("crm_leads")
@@ -176,7 +110,7 @@ export async function lerTelaTv(entrada: {
   }
   const negocios = leitura.linhas;
 
-  // ─── 4. Faixa «Hoje» ─────────────────────────────────────────────────────
+  // ─── 2. Faixa «Hoje» ─────────────────────────────────────────────────────
   const [leadsNovosQ, passagensQ, propostasQ, visitasTiposQ] = await Promise.all([
     db
       .from("crm_leads")
@@ -228,7 +162,7 @@ export async function lerTelaTv(entrada: {
     visitas = visitasQ.count ?? 0;
   }
 
-  // ─── 5. Nomes dos responsáveis do ranking ────────────────────────────────
+  // ─── 3. Nomes dos responsáveis do ranking ────────────────────────────────
   const idsDeVendedores = [
     ...new Set(
       negocios
@@ -254,16 +188,6 @@ export async function lerTelaTv(entrada: {
       fuso,
       gerado_em: agora.toISOString(),
       moeda,
-      metas_por_loja: montarMetasPorLoja({
-        metas,
-        setores,
-        negocios,
-        janela,
-        moeda,
-        nomeDaOrganizacao: entrada.nomeDaOrganizacao,
-        diasCorridos,
-        diasDoMes: totalDeDias,
-      }),
       ranking: montarRankingDoMes({ negocios, janela, moeda, nomes }),
       hoje: {
         leads_novos: leadsNovosQ.count ?? 0,
