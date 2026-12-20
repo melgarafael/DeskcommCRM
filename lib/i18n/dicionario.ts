@@ -7426,7 +7426,6 @@ export const DICIONARIO: Traducoes = {
   "Impersonate indisponível": { es: "Impersonate no disponible" },
   "Acompanhar": { es: "Dar seguimiento" },
   "Leitura comercial": { es: "Lectura comercial" },
-  "Risco": { es: "Riesgo" },
   "Oportunidade": { es: "Oportunidad" },
   "Insuficiente": { es: "Insuficiente" },
   "Acompanhe": { es: "Da seguimiento a" },
