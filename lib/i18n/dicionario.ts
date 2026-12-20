@@ -25811,6 +25811,16 @@ export const DICIONARIO: Traducoes = {
   "Este é o texto mostrado na tela de pareamento. A versão aceita fica guardada na auditoria (SHA-256), então mudar o texto depois não altera o que alguém já aceitou.": { es: "Este es el texto que se muestra en la pantalla de emparejamiento. La versión aceptada queda guardada en la auditoría (SHA-256), así que cambiar el texto después no altera lo que alguien ya aceptó." },
   "Aceite do risco salvo.": { es: "Aceptación del riesgo guardada." },
   "Salvar aceite do risco": { es: "Guardar aceptación del riesgo" },
+  "Ferramentas externas HTTP": { es: "Herramientas externas HTTP" },
+  "Ligado, cada empresa pode cadastrar ferramentas que chamam APIs de outros sistemas por HTTP (cardápio, situação da loja, pedidos) e escolhê-las num agente pelo id http_externo:<slug>. Desligado, a rota de cadastro recusa, a ferramenta não entra no turno e as já cadastradas ficam guardadas.": {
+    es: "Activado, cada empresa puede registrar herramientas que llaman a APIs de otros sistemas por HTTP (menú, situación de la tienda, pedidos) y elegirlas en un agente por el id http_externo:<slug>. Desactivado, la ruta de registro rechaza, la herramienta no entra en el turno y las ya registradas quedan guardadas.",
+  },
+  "Não cria porta no menu do CRM: o cadastro fica na API em /api/v1/external-http-tools e a ferramenta é escolhida no agente.": {
+    es: "No crea una puerta en el menú del CRM: el registro está en la API en /api/v1/external-http-tools y la herramienta se elige en el agente.",
+  },
+  "Cada empresa cadastra ferramentas que chamam APIs externas por HTTP, e o agente só as usa quando escolhidas pelo id http_externo:<slug>.": {
+    es: "Cada empresa registra herramientas que llaman a APIs externas por HTTP, y el agente solo las usa cuando se eligen por el id http_externo:<slug>.",
+  },
 };
 
 /**

@@ -20,6 +20,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
 import { cifrarSegredoHttp, SEGREDO_HTTP_AUSENTE } from "@/lib/external-http-tools/cifra";
+import { httpExternoLigado } from "@/lib/external-http-tools/modulo";
 import { criarFerramentaHttpSchema } from "@/lib/external-http-tools/schemas";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -31,11 +32,22 @@ export const dynamic = "force-dynamic";
 const COLUNAS_SEGURAS =
   "id, organization_id, slug, description, method, url_template, params, auth_type, auth_header, secret_last4, category, enabled, timeout_ms, created_by, created_at, updated_at";
 
+const MODULO_DESLIGADO = "O módulo de ferramentas externas HTTP está desligado nesta instalação.";
+
 export async function GET(): Promise<Response> {
   const requestId = randomUUID();
+  const admin = createAdminClient();
+  // Módulo opcional desligado de fábrica (#2486): desligado, a rota some antes
+  // de autenticar — como o banco externo — e nada do cadastro é listado.
+  if (!(await httpExternoLigado(admin))) {
+    return fail("modulo_desligado", MODULO_DESLIGADO, 422, { requestId });
+  }
   const authz = await requireRole("viewer", { requestId, resource: "external_http_tools" });
   if (!authz.ok) return authz.response;
   const { org: activeOrg } = authz;
+  if (!(await httpExternoLigado(admin, activeOrg.orgId))) {
+    return fail("modulo_desligado", MODULO_DESLIGADO, 422, { requestId });
+  }
 
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -51,14 +63,22 @@ export async function GET(): Promise<Response> {
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
+  const requestId = randomUUID();
+  const admin = createAdminClient();
+  if (!(await httpExternoLigado(admin))) {
+    return fail("modulo_desligado", MODULO_DESLIGADO, 422, { requestId });
+  }
+
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
-  const requestId = randomUUID();
   const authz = await requireRole("admin", { requestId, resource: "external_http_tools" });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { user: authUser, org: activeOrg } = authz;
+  if (!(await httpExternoLigado(admin, activeOrg.orgId))) {
+    return fail("modulo_desligado", MODULO_DESLIGADO, 422, { requestId });
+  }
 
   const limite = await checkRateLimit(`external-http-tools:write:${activeOrg.orgId}`, 30, 60);
   if (!limite.allowed) {
@@ -99,7 +119,6 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const segredo =
     input.auth_type === "none" ? SEGREDO_HTTP_AUSENTE : cifrarSegredoHttp(input.secret ?? "");
-  const admin = createAdminClient();
   const { data: created, error } = await admin
     .from("external_http_tools")
     .insert({

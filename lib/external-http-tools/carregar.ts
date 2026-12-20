@@ -13,6 +13,7 @@ import { logger } from "@/lib/logger";
 
 import { abrirSegredoHttp } from "./cifra";
 import { escolhasHttpExternas } from "./ids";
+import { httpExternoLigado } from "./modulo";
 import { metodoDaLinhaHttp, paramsDaLinhaHttp, problemasDaDefinicaoHttp } from "./schemas";
 import type { AuthHttp, CategoriaHttp, DefinicaoFerramentaHttp } from "./tipos";
 
@@ -46,6 +47,10 @@ export async function carregarFerramentasHttpDoTurno(
 ): Promise<DefinicaoFerramentaHttp[]> {
   const slugs = escolhasHttpExternas(toolIds);
   if (slugs.length === 0) return [];
+
+  // Módulo opcional desligado de fábrica (#2486): sem a chave ligada, o turno
+  // não paga leitura nem decifra segredo — a ferramenta não é anexada.
+  if (!(await httpExternoLigado(supabase, organizationId))) return [];
 
   const { data, error } = await supabase
     .from("external_http_tools")

@@ -51,7 +51,7 @@ import type pg from "pg";
 import { logger } from "@/lib/logger";
 
 /**
- * `banco_externo`, `fluxos_atendimento`, `propostas`, `crm_b2b`, `cobranca`, `login_codex`, `setores`, `avisos`, `conferir_whatsapp`, `mcp_por_agente`, `cold_call`, `status_whatsapp`, `painel_atendimento`, `reservas_de_lugar`, `link_de_pagamento`, `canal_bot`, `canal_webchat`, `campanha_por_email`, `revisao_por_km`, `agencias`, `catalogo_por_feed` e `canal_sms` ligam/desligam por uma linha em `platform_config`
+ * `banco_externo`, `fluxos_atendimento`, `propostas`, `crm_b2b`, `cobranca`, `login_codex`, `setores`, `avisos`, `conferir_whatsapp`, `mcp_por_agente`, `cold_call`, `status_whatsapp`, `painel_atendimento`, `reservas_de_lugar`, `link_de_pagamento`, `canal_bot`, `canal_webchat`, `campanha_por_email`, `revisao_por_km`, `agencias`, `catalogo_por_feed`, `canal_sms` e `http_externo` ligam/desligam por uma linha em `platform_config`
  * (ver o resto deste arquivo). `honorarios`, `financeiro`, `lista_de_espera`, `cadencias`, `ouvidoria`, `amigo`, `catalogo_servicos` e `hotelaria` são MÓDULOS DE TABELA (ADR-0002): a fonte da
  * verdade é `modulos_instalados`, escrita só por `fn_modulo_instalar` (`lib/modulos/service.ts`),
  * nunca por esta tela. Os dois mecanismos convivem na mesma lista porque é isso que
@@ -88,6 +88,13 @@ export const MODULOS_OPCIONAIS = [
   "avisos",
   "conferir_whatsapp",
   "mcp_por_agente",
+  // #2486: ferramenta externa HTTP por organização. Entra DESLIGADA de fábrica
+  // (item 1 do caminho do mantenedor, 17/12): a rota de cadastro, a carga do
+  // turno e a escolha do agente só valem depois que quem administra a instalação
+  // — e a empresa, em `organization_modules` — liga. Sem isto, toda instalação
+  // ganhava na hora uma porta para o agente chamar API de terceiro com segredo
+  // guardado aqui.
+  "http_externo",
   "cold_call",
   "status_whatsapp",
   "painel_atendimento",
@@ -145,6 +152,7 @@ export const MODULOS_OPCIONAIS_POR_FLAG = [
   "avisos",
   "conferir_whatsapp",
   "mcp_por_agente",
+  "http_externo",
   "cold_call",
   "status_whatsapp",
   "painel_atendimento",
@@ -194,6 +202,7 @@ export const MODULOS_POR_EMPRESA = [
   "avisos",
   "conferir_whatsapp",
   "mcp_por_agente",
+  "http_externo",
   "cold_call",
   "catalogo_por_feed",
   "canal_webchat",
@@ -247,6 +256,10 @@ export const CHAVE_DO_MODULO: Record<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]
   // à maioria. Desligado, a seção do agente e a lista da ficha somem, as duas
   // rotas públicas respondem 404 e o turno não monta servidor do agente.
   mcp_por_agente: "MODULO_MCP_POR_AGENTE",
+  // #2486: a ferramenta externa HTTP (API de terceiro chamada pelo agente).
+  // Entra desligada de fábrica; desligada, `app/api/v1/external-http-tools`
+  // recusa com 422 `modulo_desligado` e o turno não anexa ferramenta nenhuma.
+  http_externo: "MODULO_HTTP_EXTERNO",
   // #3933: a fila de ligações ativas (cold call). Discagem ativa é coisa de nicho
   // (régua do núcleo enxuto): quem não prospecta por telefone não carrega a tela
   // nem as rotas. Desligado, a porta some, a tela e as rotas respondem 404.
