@@ -386,11 +386,13 @@ export async function registraEncerramentoDemanda(
 
   // ── A PROPOSTA DE RETOMADA NÃO SOBREVIVE AO FECHO (#6517) ──────────────────
   //
-  // Esta é a porta compartilhada de TODOS os fechos (ganho, perda e a troca de
-  // funil com `moved_to_another_pipeline`), então encerrar aqui cobre as mesmas
-  // portas do financeiro sem repetir a regra em cada rota. Proposta `pending`
-  // de negócio fechado só simularia atenção — e, se vencesse, abriria um item
-  // na Central sobre um card que já saiu do quadro.
+  // Esta é a porta compartilhada dos fechos por botão (/win, /lose), clone,
+  // cold call, transferência entre funis, pós-entrada, pagamento, LGPD e MCP
+  // de retenção. NÃO passam por aqui, e fecham pelo gatilho do banco: o arrasto
+  // no quadro (`leads/[id]/move`), o lote (`leads/bulk`) e o `moveLeadHandler`
+  // (MCP `crm_move_lead_stage`, ações de automação, IA). Neles a proposta segue
+  // `pending` até vencer, e a cerca do #6564 a vence sem item na Central
+  // (#6716). Proposta `pending` de negócio fechado só simularia atenção.
   //
   // Falha BAIXA dentro do próprio helper: o negócio já fechou e o fecho não
   // pode ser desfeito porque a proposta não foi encerrada.
