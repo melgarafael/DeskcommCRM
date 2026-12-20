@@ -4714,6 +4714,8 @@ export const DICIONARIO: Traducoes = {
     es: "El flujo no pasó la validación. Corrige los nodos resaltados.",
   },
   "Alterações não salvas": { es: "Cambios sin guardar" },
+  "Nós sem conexão:": { es: "Nodos sin conexión:" },
+  "Conexões inválidas:": { es: "Conexiones inválidas:" },
   "Pausar durante handoff": { es: "Pausar durante la transferencia" },
   "Cancelar durante handoff": { es: "Cancelar durante la transferencia" },
   "Permitir durante handoff": { es: "Permitir durante la transferencia" },

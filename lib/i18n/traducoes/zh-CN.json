@@ -1063,6 +1063,8 @@
   "Nota (opcional)": "备注（可选）",
   "Fluxo reprovado na validação — corrija os nós destacados.": "流程验证失败 — 请修复高亮的节点。",
   "Alterações não salvas": "未保存的更改",
+  "Nós sem conexão:": "未连接的节点：",
+  "Conexões inválidas:": "无效连接：",
   "Pausar durante handoff": "转接期间暂停",
   "Cancelar durante handoff": "转接期间取消",
   "Permitir durante handoff": "转接期间允许",
