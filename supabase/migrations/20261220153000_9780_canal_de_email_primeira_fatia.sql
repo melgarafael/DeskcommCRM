@@ -1,4 +1,5 @@
 -- canal de e-mail — primeira fatia (issue #1121)
+-- manifest: e-mail nasce como canal (provider email, channel_sessions.email_address, CHECKs e índice único)
 --
 -- O e-mail nasce como canal de atendimento pelo caminho de SAÍDA:
 --
