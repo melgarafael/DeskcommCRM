@@ -73,6 +73,7 @@ import {
   type LeadContextResult,
 } from '../edge/crm/get-lead-context';
 import { semACitacao } from './citacao-da-bolha';
+import { emojiDaReacao, montarCorpoDaReacao } from './reacao-abre-turno';
 // #4880 (ponto 2) — o desfecho da citação pedida pelo modelo, e o rótulo `ref`.
 import {
   decidirCitacaoDoEnvio,
@@ -192,6 +193,7 @@ import { podeExporScheduleFollowup } from '@/lib/followup/callback-policy';
 import {
   avisarLeadDaEscalacao,
   avisarLeadLendoOContato,
+  SEQ_DO_AVISO,
   type AvisoDeEscalacaoIds,
   type AvisoDeEscalacaoOpts,
   type TravasDoCorpoDoModelo,
@@ -252,6 +254,13 @@ import {
 } from './agent-config';
 import { reservaDeModeloDaVersao } from './reserva-do-modelo-da-versao';
 import { garantirPerguntaDoRoteiro, perguntaDoRoteiroPodeSair, prepararRoteiroDoTurno } from './roteiro-no-turno';
+// #3076 — o gancho de extensão: LIDO antes do roteiro, e o turno devolve cedo quando
+// uma extensão com ACEITE assume, conclui ou passa a conversa.
+import {
+  enviarTextoSemModelo,
+  lerFluxosAtivosDaOrganizacao,
+  prepararGanchoDoTurno,
+} from './gancho-de-extensao';
 import { validarRespostaDoFluxo } from './flow-validate';
 import { moduloLigadoComMemo } from '@/lib/instalacao/modulos';
 import {
@@ -1020,9 +1029,11 @@ export async function loadInboundForJob(
   db: Queryable,
   input: { tenantId: string; conversationId: string; inboundMessageId: string },
   verImagens = true,
-): Promise<{ body: string; sender: RemetenteDeGrupo | null } | null> {
-  const result = await db.query<CorpoDaMensagemRow & { metadata: unknown }>(
-    `select type, body, media_url, media_storage_path, media_derived_text, metadata
+): Promise<{ body: string; sender: RemetenteDeGrupo | null; type: string } | null> {
+  const result = await db.query<
+    CorpoDaMensagemRow & { metadata: unknown; reply_to_message_id?: string | null }
+  >(
+    `select type, body, media_url, media_storage_path, media_derived_text, metadata, reply_to_message_id
        from messages
       where organization_id = $1
         and conversation_id = $2
@@ -1033,7 +1044,35 @@ export async function loadInboundForJob(
   );
   const row = result.rows[0];
   if (row === undefined) return null;
-  return { body: corpoDaMensagem(row, verImagens), sender: lerRemetenteDeGrupo(row.metadata) };
+  // #6519 — a reação que abriu turno chega como TEXTO sintético: emoji + texto
+  // da mensagem reagida + a leitura padrão dos emojis. O modelo lê a regra; o
+  // corpo da linha no banco continua nulo (a Inbox não a desenha como fala).
+  if (row.type === "reaction") {
+    const emoji = emojiDaReacao(row.metadata);
+    const replyTo = typeof row.reply_to_message_id === "string" ? row.reply_to_message_id : null;
+    if (emoji !== null && replyTo !== null) {
+      let textoDoAlvo: string | null = null;
+      try {
+        const alvo = await db.query<CorpoDaMensagemRow & { metadata: unknown }>(
+          `select type, body, media_url, media_storage_path, media_derived_text, metadata
+             from messages
+            where organization_id = $1 and conversation_id = $2 and id = $3
+            limit 1`,
+          [input.tenantId, input.conversationId, replyTo],
+        );
+        if (alvo.rows[0] !== undefined) textoDoAlvo = corpoDaMensagem(alvo.rows[0], verImagens);
+      } catch {
+        // O corpo sintético ainda vale com o emoji e a regra; falta só a citação.
+      }
+      return {
+        body: montarCorpoDaReacao(emoji, textoDoAlvo),
+        sender: lerRemetenteDeGrupo(row.metadata),
+        type: row.type,
+      };
+    }
+  }
+  // `type` sai junto: o gancho de extensão decide mídia pelo tipo, nunca pela forma do corpo (#3063).
+  return { body: corpoDaMensagem(row, verImagens), sender: lerRemetenteDeGrupo(row.metadata), type: row.type };
 }
 
 /**
@@ -1053,7 +1092,9 @@ export async function loadInboundForJob(
  * anotação: aí a mensagem nova chega ao modelo pela própria releitura.) A mensagem do job continua presa ao id (ler
  * "a última inbound" abriria de novo a corrida descrita em `loadInboundBodyForJob`).
  *
- * Reação (👍) fica fora: não tem turno próprio no drain nem pede resposta.
+ * Reação (👍) fica fora deste recorte: quando ela abre turno próprio (#6519)
+ * o corpo da reação é o sintético de `loadInboundForJob`, não uma fala do
+ * histórico; reação que não abre turno não pede resposta.
  * Sem anotação (follow-up) a comparação dá `null` e a lista vem vazia.
  */
 export async function loadInboundsVistasDepoisDoJob(
@@ -4193,6 +4234,162 @@ async function executarTurnoDoAgente(
     );
     runLog.info('áudio do cliente — conversa passada para a equipe sem mensagem');
     return;
+  }
+
+  // GANCHO DE EXTENSÃO (#3076) — o ponto onde uma extensão DECLARATIVA, com
+  // CONCESSÃO do dono da organização, pode assumir a conversa. Entra AQUI, e a
+  // posição é o contrato: DEPOIS de tudo que silencia o turno (handoff humano,
+  // conversa não elegível, pausa, pedido de humano, opt-out) e ANTES do roteiro
+  // de atendimento e da IA. O mesmo lugar que o #3063 escolheu.
+  //
+  // Quatro desfechos, e nenhum deles deixa a conversa presa:
+  //   `nao_e_comigo` — o turno segue exatamente como hoje (zero extensões ativas é
+  //                    este caso, sem escrita nenhuma: item 7), inclusive quando a
+  //                    extensão está ativa mas NÃO tem o aceite das permissões de
+  //                    turno — a ativação genérica não autoriza envio nem handoff;
+  //   `assumido`   — a extensão respondeu (bolha já enviada pela cadeia do núcleo):
+  //                  a IA NÃO roda neste turno;
+  //   `concluido`  — a coleta terminou e a conversa voltou para a IA: este turno
+  //                  mandou a despedida e o seguinte é do agente;
+  //   `passado`    — a conversa foi para um humano com os campos coletados: a IA
+  //                  não roda neste turno;
+  //   `ja_tratado` — a mensagem já foi reivindicada num turno anterior: retry é
+  //                  no-op, nem responde de novo.
+  // Ver `gancho-de-extensao.ts` (host) e `lib/extensions/fluxo-do-turno.ts`
+  // (vocabulário declarado pelo pacote).
+  if (!preview && liveJob().kind === 'inbound_turn' && !optedOutThisTurn) {
+    const gancho = await prepararGanchoDoTurno(
+      {
+        pool,
+        log: runLog,
+        fluxos: () => lerFluxosAtivosDaOrganizacao(pool, tenantId, runLog),
+        // Somente mensagens já selecionadas por getLeadContext, com proveniência por linha.
+        // O host só lê com aceite de turn.context e nunca consulta histórico adicional.
+        contextoSelecionado: () => openingContext.context.messages,
+        enviar: async (texto) =>
+          (await enviarTextoSemModelo({
+            pool,
+            log: runLog,
+            tenantId,
+            leadId,
+            conversationId: input.conversationId,
+            channelSessionId: input.channelSessionId,
+            jobId: liveJob().id,
+            jobClaim: claimOfJob(liveJob()),
+            agentOperation,
+            agentId: agentConfig?.agentId ?? null,
+            channel: liveChannel(),
+            texto,
+            optedOutThisTurn,
+            agora: clock(),
+            // Primeira bolha do turno. O ledger do canal deduplica por
+            // `(job_id, seq)`. Sem colisão SÓ nos desfechos que retornam cedo
+            // (`assumido`, `concluido`): neles a IA não roda neste job. Se o
+            // envio lançar depois de a bolha ter saído, o gancho devolve
+            // `nao_e_comigo` e a primeira bolha da IA (seq 1) vira
+            // `already_sent`; o mesmo no replay de um job que caiu depois de
+            // `concluido` apagar o estado, se a mensagem não casar o gatilho
+            // de novo. Esse `already_sent` é desejado, não um defeito: a bolha
+            // do gancho já chegou ao cliente, e a dedup em `(job_id, 1)` é o
+            // que garante UMA resposta por mensagem recebida.
+            seq: 1,
+          })).aceito,
+        passarParaHumano: async ({ campos, aviso }) => {
+          // O aviso ao contato é do PACOTE e sai pela cadeia do núcleo. O
+          // desfecho dele vira LINHA na passagem (c3): "gravado" não é
+          // "avisado", e quem assume precisa saber qual dos dois aconteceu.
+          // `idempotencia` (a mensagem reivindicada) fica de fora de propósito:
+          // `performHumanHandoff` não deduplica por mensagem, e um retry do job
+          // pode gravar duas linhas de passagem. O dedupe é a S2 do #3477, como
+          // parâmetro opcional de `registrarPassagem`.
+          const envioDoAviso = await enviarTextoSemModelo({
+            pool,
+            log: runLog,
+            tenantId,
+            leadId,
+            conversationId: input.conversationId,
+            channelSessionId: input.channelSessionId,
+            jobId: liveJob().id,
+            jobClaim: claimOfJob(liveJob()),
+            agentOperation,
+            agentId: agentConfig?.agentId ?? null,
+            channel: liveChannel(),
+            texto: aviso,
+            optedOutThisTurn,
+            agora: clock(),
+            // `seq: 0`, o mesmo do aviso de escalação do motor: o aviso é a
+            // despedida do turno, não uma fala dele. Se `performHumanHandoff`
+            // lançar depois de o aviso sair, o gancho devolve `nao_e_comigo` e
+            // a IA roda NESTE job: com `seq: 1` a primeira bolha dela voltaria
+            // `already_sent` e nunca chegaria ao cliente. Se a IA ainda
+            // escalar, o aviso dela deduplica contra este, que já prometeu o
+            // mesmo humano.
+            seq: SEQ_DO_AVISO,
+          });
+          await performHumanHandoff(
+            pool,
+            { tenantId, leadId, conversationId: input.conversationId },
+            {
+              reason: 'verificacao_manual',
+              conversationSummary:
+                'Passagem pedida por uma extensão: os campos foram coletados e precisam de verificação humana.',
+              // O caminho (c3): os campos vão na PASSAGEM (lida sob
+              // `fn_can_view_conversation`), nunca no corpo da Central.
+              camposColetados: campos,
+              avisoAoLead: envioDoAviso.aviso,
+              log: runLog,
+            },
+          );
+        },
+        // A TIMELINE (#3076, exigência 6): assumir e devolver são linhas próprias do
+        // vocabulário (`extension_turn_assumed` / `extension_turn_returned`). O
+        // "passar" já emite `handoff_triggered` pelo handoff — três linhas para o
+        // mesmo turno seriam a timeline contando a mesma história três vezes.
+        registrarAtividade: async ({ tipo, extensao, fluxo, motivo }) => {
+          const roteou = await emitAgentActivityForContact({
+            pool,
+            organizationId: tenantId,
+            contactId: leadId,
+            type: tipo,
+            sourceModule: 'extension_turn',
+            sourceId: input.conversationId,
+            ...(agentConfig?.agentId ? { agentId: agentConfig.agentId } : {}),
+            reason:
+              tipo === 'extension_turn_assumed'
+                ? 'Extensão assumiu a conversa'
+                : 'Conversa voltou para o atendimento automático',
+            payload: { extensao, fluxo, motivo, conversation_id: input.conversationId },
+          });
+          if (!roteou.routed) {
+            runLog.warn('atividade de extensão não roteada para um negócio', {
+              motivo: roteou.reason,
+              tipo,
+            });
+          }
+        },
+      },
+      {
+        organizationId: tenantId,
+        contactId: leadId,
+        conversationId: input.conversationId,
+        texto: currentInboundText,
+        tipo: inboundDoJob === null ? null : inboundDoJob.type,
+        messageId: input.inboundMessageId ?? null,
+        agora: clock(),
+      },
+    );
+    if (
+      gancho.tipo === 'assumido' ||
+      gancho.tipo === 'concluido' ||
+      gancho.tipo === 'passado' ||
+      gancho.tipo === 'ja_tratado'
+    ) {
+      runLog.info('turno respondido pelo gancho de extensão — a IA não roda neste turno', {
+        desfecho: gancho.tipo,
+        ...('fluxo' in gancho ? { fluxo: gancho.fluxo } : {}),
+      });
+      return;
+    }
   }
 
   // ROTEIRO DE ATENDIMENTO (módulo opcional `fluxos_atendimento`, #1130). Entra

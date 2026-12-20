@@ -159,6 +159,16 @@ const camposDoEnvio = z.object({
    * atendimento). Sem default para manter intacto o hash legado de idempotência.
    */
   dispatch_mode: z.enum(["operational", "institutional"]).optional(),
+  /**
+   * Pula a assinatura do atendente SÓ nesta mensagem (#6541).
+   *
+   * Quando `true`, um envio de origem humana sai exatamente como foi escrito,
+   * sem o prefixo `*Nome*`. É a saída para chave Pix, cupom ou código de
+   * rastreio que precisam chegar inteiros e copiáveis. Opcional e sem default
+   * para não mexer no hash de idempotência de quem já integra. Não vale para
+   * mensagem de IA — lá o campo é ignorado de propósito.
+   */
+  sem_assinatura: z.boolean().optional(),
 });
 
 /**

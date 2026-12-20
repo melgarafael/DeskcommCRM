@@ -27,6 +27,8 @@ interface ApproveButtonProps {
   status: string;
   /** Nome e destino do envio: quem aprova confere a pessoa ANTES de o dado sair (doc 134). */
   titular?: { nome: string | null; email_destino: string | null };
+  /** O `error_message` do pedido em revisão: decide o alerta de reinstalação recente. */
+  motivo?: string | null;
 }
 
 const VARIANT_LABELS: Record<LgpdRequestType, { button: string; title: string; description: string }> = {
@@ -43,14 +45,14 @@ const VARIANT_LABELS: Record<LgpdRequestType, { button: string; title: string; d
       "Ao confirmar, todos os dados pessoais do titular serão anonimizados (irreversível). O histórico de timestamps é preservado.",
   },
   store_redact: {
-    button: "Aprovar anonimização (tenant)",
-    title: "Aprovar anonimização de tenant",
+    button: "Aprovar exclusão (loja)",
+    title: "Aprovar exclusão dos dados da loja",
     description:
-      "Ao confirmar, os dados pessoais dos contatos que já existiam quando o pedido chegou são anonimizados (irreversível). Concluída a exclusão, a organização deixa de operar.",
+      "Ao confirmar, os pedidos que vieram da Nuvemshop são anonimizados e a integração é desconectada, com o token de acesso apagado (irreversível). Os contatos, os pedidos de outras lojas e a organização continuam como estão.",
   },
 };
 
-export function ApproveButton({ requestId, requestType, status, titular }: ApproveButtonProps) {
+export function ApproveButton({ requestId, requestType, status, titular, motivo }: ApproveButtonProps) {
   const t = useT();
   const [reason, setReason] = useState("");
   const [open, setOpen] = useState(false);
@@ -61,6 +63,10 @@ export function ApproveButton({ requestId, requestType, status, titular }: Appro
   if (status !== "received" && !reprocessa) return null;
 
   const labels = VARIANT_LABELS[requestType];
+  // A trava do `store/redact` segurou o pedido perto de uma troca de empresa:
+  // quem aprova precisa saber que o aviso pode não ser desta instalação.
+  const reinstalacaoRecente =
+    requestType === "store_redact" && motivo === "store_redact_reinstalacao_recente";
   const isValid = reason.trim().length >= 10;
 
   function handleConfirm() {
@@ -94,6 +100,17 @@ export function ApproveButton({ requestId, requestType, status, titular }: Appro
           <AlertDialogTitle>{t(labels.title)}</AlertDialogTitle>
           <AlertDialogDescription>{t(labels.description)}</AlertDialogDescription>
         </AlertDialogHeader>
+
+        {reinstalacaoRecente && (
+          <p
+            role="alert"
+            className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+          >
+            {t(
+              "Aprovar anonimiza os pedidos da Nuvemshop e desconecta a loja NESTA empresa. Se a loja foi reinstalada aqui recentemente, o aviso provavelmente é da instalação anterior: não aprove.",
+            )}
+          </p>
+        )}
 
         {requestType === "data_request" && (
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md border bg-muted/30 px-3 py-2 text-sm">

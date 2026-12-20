@@ -1,5 +1,5 @@
 {
-  "host_api_version": 2,
+  "host_api_version": 3,
   "areas": [
     "contatos",
     "negocios",
@@ -1853,7 +1853,7 @@
         {
           "nome": "configuracaoDeCampanhasSchema",
           "origem": "@/lib/campanhas/configuracao",
-          "hash": "af8d65667f1e2056"
+          "hash": "e4f4dac744d29299"
         }
       ],
       "resposta": []
