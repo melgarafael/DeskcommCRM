@@ -16863,6 +16863,7 @@ export const DICIONARIO: Traducoes = {
   "cursor inválido.": { es: "cursor inválido." },
   "draft_graph ausente — monte o fluxo antes de publicar.": { es: "falta draft_graph — arma el flujo antes de publicar." },
   "encerrada pelo prazo": { es: "cerrada por vencimiento del plazo" },
+  "encerrada porque o negócio fechou": { es: "cerrada porque el negocio se cerró" },
   "está de pé quando a parada começar a valer, 72 horas depois de você armá-la.": { es: "está activo cuando la parada entre en vigor, 72 horas después de que la actives." },
   "falha ao ler": { es: "error al leer" },
   "filtros inválidos": { es: "filtros inválidos" },

@@ -89,16 +89,36 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     // saber que a proposta venceu, senão ela clica de novo achando que falhou.
     const { data: existe } = await supabase
       .from("crm_lead_reactivations")
-      .select("status")
+      .select("status, decided_at, expires_at")
       .eq("id", proposal_id)
       .eq("lead_id", leadId)
       .eq("organization_id", orgId)
       .maybeSingle();
     if (existe) {
+      const proposta = existe as {
+        status: string;
+        decided_at: string | null;
+        expires_at: string | null;
+      };
+      // ⚠️ `expired` TEM DOIS MOTIVOS (#6721). O vencimento (`venceReativacoes`)
+      // só alcança proposta com `expires_at` no passado e grava `decided_at =
+      // now`; o fecho do negócio (o gatilho do #6718 e o
+      // `encerraPropostaDeReativacao` do #6713) grava `decided_at` antes do
+      // prazo. Por isso `decided_at < expires_at` separa os dois hoje. A regra
+      // vale enquanto todo escritor de `expired` seguir esse padrão — coluna de
+      // motivo pediria migration, fora desta fatia.
+      const encerradaPeloPrazo =
+        !proposta.decided_at ||
+        !proposta.expires_at ||
+        new Date(proposta.decided_at).getTime() >= new Date(proposta.expires_at).getTime();
       return fail(
         "reactivation_not_pending",
         `${t("Esta sugestão já foi")} ${
-          (existe as { status: string }).status === "expired" ? t("encerrada pelo prazo") : t("decidida")
+          proposta.status !== "expired"
+            ? t("decidida")
+            : encerradaPeloPrazo
+              ? t("encerrada pelo prazo")
+              : t("encerrada porque o negócio fechou")
         }.`,
         409,
         { requestId },
