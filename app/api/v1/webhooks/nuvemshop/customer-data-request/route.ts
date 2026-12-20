@@ -45,6 +45,7 @@ import {
   gravarPonteiroLgpd,
   type LinhaDoPonteiro,
 } from "../ponteiro-lgpd";
+import { entregarPedidoDerivadoASOrigens } from "../pedido-derivado";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -325,6 +326,26 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       webhook_log_id: webhookLogId,
     },
   });
+
+  // 9b. Organizações que já tiveram a loja e ainda guardam pedidos deste
+  //     cliente recebem um pedido derivado só com ids (issue #6680). O pedido
+  //     principal já nasceu; falha na entrega secundária não derruba o ack.
+  try {
+    await entregarPedidoDerivadoASOrigens({
+      admin,
+      orgAtual: orgId,
+      storeId,
+      customerId,
+      eventType: "customer/data_request",
+      requestType: "data_request",
+      externalEventId,
+      origemRequestId: requestId,
+    });
+  } catch (err) {
+    console.error(
+      `[lgpd-customer-data-request] pedido derivado falhou: ${(err as Error).message}`,
+    );
+  }
 
   // Fecha o ponteiro ANTES do ack: o pedido nasceu — a reentrega do Nuvemshop
   // passa a reconhecer (`processed`) em vez de duplicar o pedido do titular.

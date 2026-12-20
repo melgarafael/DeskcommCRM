@@ -123,6 +123,64 @@ export async function liberarLojaDeOutrasEmpresas(
 }
 
 /**
+ * As organizações que já tiveram esta loja, pela auditoria de liberação
+ * (`nuvemshop.store_released_to_other_org`), sem repetir e sem a que a tem
+ * hoje. Só ids: a linha da auditoria mora em quem PERDEU a loja, então esta
+ * leitura cruza organizações por desenho — como a da trava do `store/redact`.
+ *
+ * O filtro `organization_id <> orgAtual` diz o que a função quer (a loja está
+ * em `orgAtual` hoje) e deixa o cruzamento explícito para a régua do cliente
+ * de serviço. `bypassed_rls` é a marca do callback; uma linha forjada só
+ * aponta uma organização que também vai precisar de pedido do cliente para
+ * receber o ponteiro, e o que sai daqui é só id de organização.
+ */
+export async function organizacoesQueTiveramALoja(
+  admin: Admin,
+  storeId: string,
+  orgAtual: string,
+): Promise<string[]> {
+  const { data, error } = await admin
+    .from("api_audit_log")
+    .select("organization_id")
+    .eq("action", "nuvemshop.store_released_to_other_org")
+    .eq("metadata->>store_id", storeId)
+    .eq("bypassed_rls", true)
+    .neq("organization_id", orgAtual)
+    .limit(100);
+  if (error) throw new Error(`release_lookup_failed: ${error.message}`);
+
+  const orgs = new Set<string>();
+  for (const linha of (data ?? []) as Array<{ organization_id?: string | null }>) {
+    if (typeof linha.organization_id === "string" && linha.organization_id) {
+      orgs.add(linha.organization_id);
+    }
+  }
+  return [...orgs];
+}
+
+/**
+ * Esta organização guarda pedido da Nuvemshop daquele cliente? É a pegada
+ * local que decide se ela recebe o ponteiro derivado: organização que teve a
+ * loja e não tem pedido do titular não recebe nada — o ponteiro existe para
+ * chegar a quem ainda tem dado para apagar, não para espalhar aviso.
+ */
+export async function organizacaoGuardaPedidoDoCliente(
+  admin: Admin,
+  orgId: string,
+  customerId: string,
+): Promise<boolean> {
+  const { data, error } = await admin
+    .from("orders")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("external_provider", "nuvemshop")
+    .eq("customer_external_id", customerId)
+    .limit(1);
+  if (error) throw new Error(`footprint_lookup_failed: ${error.message}`);
+  return (data ?? []).length > 0;
+}
+
+/**
  * A loja trocou de organização (ou foi conectada) perto de quando o
  * `store/redact` chegou? Olha desde `JANELA_DE_REINSTALACAO_MS` antes de
  * `recebidoEm` ATÉ AGORA, sem teto: uma reconexão feita depois da chegada,
