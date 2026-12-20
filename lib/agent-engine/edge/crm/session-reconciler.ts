@@ -60,6 +60,8 @@ export interface WatchdogConfig {
   redriveBatchSize: number;
   /** espaçamento entre redrives (base + jitter) */
   redriveSpacingMs: number;
+  /** prazo do `sendText` do redrive; padrão 15 s. Injetável para o teste do timeout (#6722) */
+  redriveTimeoutMs?: number;
 }
 
 interface WahaSession {
@@ -590,6 +592,18 @@ async function devolverAFila(pool: pg.Pool, m: QueuedRow, log: Logger): Promise<
 }
 
 /**
+ * Erro de conexão que PROVA que o pedido não chegou ao provedor: recusado ou
+ * sem nome resolvido. Timeout e reset depois de conectar não provam nada — o
+ * WAHA pode ter recebido e mandado (#6722).
+ */
+const SEM_CONEXAO = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
+function pedidoNaoChegou(err: unknown): boolean {
+  const causa: unknown = err instanceof Error ? err.cause : undefined;
+  const code = typeof causa === 'object' && causa !== null && 'code' in causa ? causa.code : undefined;
+  return typeof code === 'string' && SEM_CONEXAO.has(code);
+}
+
+/**
  * Reenvia mensagens AI presas em queued com sessão WORKING.
  *
  * `signal` é o do desligamento (#2823) e é OPCIONAL: sem ele o lote anda inteiro
@@ -631,10 +645,14 @@ export async function redriveQueued(
        -- ─── Só a linha que ESPERA, nunca a que está saindo (#6722) ─────────
        --
        -- O envio normal grava 'queued', chama o provedor e só depois marca
-       -- 'sent'. Sem motivo carimbado, a linha é um envio em voo — ou que saiu
-       -- e não foi marcado —, e reenviá-la é mandar duas vezes. Quem a deixa
-       -- parada de propósito sem chamar o provedor carimba queued_reason.
+       -- 'sent'. Sem motivo carimbado, a linha é um PRIMEIRO envio em voo — ou
+       -- que saiu e não foi marcado —, e reenviá-la é mandar duas vezes. Quem a
+       -- deixa parada de propósito sem chamar o provedor carimba queued_reason.
        -- Com external_id o provedor já a aceitou.
+       -- LIMITE: vale só para o primeiro envio. O replay do handler
+       -- (send-ledger → messages/_handler) reenvia a linha 'queued' com o mesmo
+       -- id SEM tirar o motivo, e ela segue elegível aqui com esse envio no ar.
+       -- Vigia e replay ainda podem colidir — aberto, já existia na main.
        and m.metadata->>'queued_reason' is not null
        and m.external_id is null
        and m.created_at < now() - make_interval(secs => $1 / 1000.0)
@@ -686,6 +704,9 @@ export async function redriveQueued(
     // Só quem TRAVOU devolve: repor o motivo numa linha que outro vigia levou
     // seria armá-la para um terceiro envio.
     let travou = false;
+    // A partir do `fetch` o pedido pode ter chegado ao WAHA: só volta à fila
+    // com prova de que não chegou (#6722).
+    let chamouProvedor = false;
     try {
       // A lista pode mudar enquanto a mensagem espera ou entre itens do lote.
       // Este redrive fala direto com o WAHA, portanto também precisa da guarda
@@ -782,18 +803,24 @@ export async function redriveQueued(
         log.info('watchdog: reenvio bloqueado pelo modo de teste', { message_id: m.id });
         continue;
       }
+      chamouProvedor = true;
       const res = await fetch(`${cfg.wahaBaseUrl}/api/sendText`, {
         method: 'POST',
         headers: { 'X-Api-Key': cfg.wahaApiKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({ session: m.waha_session_name, chatId, text: m.body }),
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(cfg.redriveTimeoutMs ?? 15_000),
       });
       if (!res.ok) {
-        log.warn('watchdog: redrive falhou no WAHA — mantida queued para o próximo tick', {
-          message_id: m.id,
-          status_code: res.status,
-        });
-        await devolverAFila(pool, m, log);
+        // 502/504: o gateway pode ter repassado o pedido ao WAHA e perdido a
+        // resposta. Ambíguo, então não volta à fila (#6722).
+        const ambiguo = res.status === 502 || res.status === 504;
+        log.warn(
+          ambiguo
+            ? 'watchdog: redrive sem resposta do WAHA — pode ter saído, fica para a Central'
+            : 'watchdog: redrive falhou no WAHA — mantida queued para o próximo tick',
+          { message_id: m.id, status_code: res.status },
+        );
+        if (!ambiguo) await devolverAFila(pool, m, log);
         continue;
       }
       jaSaiu = true;
@@ -826,6 +853,14 @@ export async function redriveQueued(
         // não chamar isso de transiente e dizer, no nível certo, o que está em
         // risco.
         log.error('watchdog: a mensagem SAIU para o cliente e o banco não registrou — o próximo tick pode reenviar', {
+          message_id: m.id,
+          error: erro,
+        });
+      } else if (chamouProvedor && !pedidoNaoChegou(err)) {
+        // Timeout ou reset depois de conectar: o WAHA pode ter recebido. Sem
+        // motivo a linha não volta ao vigia; o `recover-stuck-messages` a leva à
+        // Central (#6722).
+        log.warn('watchdog: redrive sem resposta do WAHA — pode ter saído, fica para a Central', {
           message_id: m.id,
           error: erro,
         });

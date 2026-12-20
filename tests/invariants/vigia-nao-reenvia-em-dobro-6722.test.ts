@@ -167,6 +167,26 @@ describe("#6722 — o vigia não manda duas vezes a mesma mensagem", () => {
     expect(recebidas(texto)).toBe(0);
   });
 
+  it("timeout: o provedor recebeu e respondeu depois do prazo — dois tiques, o cliente recebe 1 vez", async () => {
+    const texto = "sua nota fiscal foi emitida (resposta depois do prazo)";
+    const id = await linhaQueued(texto, { queued_reason: "channel_session_not_working" });
+    const prazoCurto: WatchdogConfig = { ...cfg(), redriveTimeoutMs: 100 };
+    atrasoMs = 400; // o mock grava o envio na chegada e só responde depois do prazo
+    try {
+      await redriveQueued(pool, prazoCurto, log);
+      await redriveQueued(pool, prazoCurto, log);
+    } finally {
+      atrasoMs = 0;
+    }
+    expect(recebidas(texto), "o vigia reenviou depois de um timeout em que o provedor já tinha recebido").toBe(1);
+    // Parada e sem motivo: quem a leva à Central é o `recover-stuck-messages`.
+    const { rows } = await pool.query<{ status: string; queued_reason: string | null }>(
+      "select status, metadata->>'queued_reason' as queued_reason from messages where id = $1",
+      [id],
+    );
+    expect(rows[0]).toEqual({ status: "queued", queued_reason: null });
+  });
+
   it("CONTROLE: a que esperava o canal (com motivo) sai uma vez — e dois vigias ao mesmo tempo não a dobram", async () => {
     const texto = "bom dia! retomando seu atendimento (esperava o canal)";
     const id = await linhaQueued(texto, { queued_reason: "channel_session_not_working" });
