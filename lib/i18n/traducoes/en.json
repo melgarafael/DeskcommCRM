@@ -1957,6 +1957,8 @@
   "Nota (opcional)": "Note (optional)",
   "Fluxo reprovado na validação — corrija os nós destacados.": "Flow failed validation — fix the highlighted nodes.",
   "Alterações não salvas": "Unsaved changes",
+  "Nós sem conexão:": "Nodes with no connection:",
+  "Conexões inválidas:": "Invalid connections:",
   "Pausar durante handoff": "Pause during handoff",
   "Cancelar durante handoff": "Cancel during handoff",
   "Permitir durante handoff": "Allow during handoff",

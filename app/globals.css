@@ -1064,7 +1064,8 @@
    As alças de ligação (`.react-flow__handle`) ficaram de fora de propósito:
    moram dentro do viewport com zoom (44px de CSS viram 22px a 50%), e uma área
    para fora do nó cobre o vão de 80px entre dois passos, onde passa a aresta
-   que o toque seleciona. */
+   que o toque seleciona. A área de 26px por baixo da bolinha (#6633, acima)
+   vale para todo ponteiro e passa só ~8px do círculo: não chega ao vão. */
 @media (pointer: coarse) {
   .react-flow .react-flow__controls-button {
     width: 44px;

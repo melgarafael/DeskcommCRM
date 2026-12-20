@@ -21,7 +21,7 @@ describe("AvisosDeConexao (#6633)", () => {
   it("mostra na barra o nó sem ligação pelo nome que a pessoa vê", () => {
     render(<AvisosDeConexao graph={GRAFO} />);
     const aviso = screen.getByTestId("avisos-de-conexao");
-    expect(aviso).toHaveTextContent("Nós sem ligação:");
+    expect(aviso).toHaveTextContent("Nós sem conexão:");
     expect(aviso).toHaveTextContent("Espera esquecida");
   });
 

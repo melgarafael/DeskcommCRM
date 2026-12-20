@@ -23,8 +23,8 @@ export function AvisosDeConexao({ graph }: { graph: FlowGraph }) {
   const invalidas = avisos.filter((a) => a.code === "aresta_invalida").length;
 
   const partes = [
-    soltos.length > 0 ? `${t("Nós sem ligação:")} ${soltos.join(", ")}` : null,
-    invalidas > 0 ? `${t("Arestas inválidas:")} ${invalidas}` : null,
+    soltos.length > 0 ? `${t("Nós sem conexão:")} ${soltos.join(", ")}` : null,
+    invalidas > 0 ? `${t("Conexões inválidas:")} ${invalidas}` : null,
   ].filter((parte): parte is string => parte !== null);
   const texto = partes.join(" · ");
 
