@@ -75,9 +75,17 @@ interface RequireRoleOpts {
    * Área do catálogo (`NAV_GROUPS`) que esta rota atende (issue #6239).
    *
    * Só morde no `admin` com `user_organizations.alcance` preenchido: fora da
-   * lista → 403 `forbidden_area`; rota de administrador SEM `area` também é
-   * recusada para quem tem limites (falha fechada, até a rota ganhar área).
+   * lista → 403 `forbidden_area`; rota SEM `area` também é recusada para quem
+   * tem limites (falha fechada, até a rota ganhar área).
    * `agent`, `manager` e o administrador completo (`alcance` nulo) não mudam.
+   *
+   * Decisão de direção (A, mantenedor — 19/12): a recusa vale para QUALQUER
+   * rota sem `area`, e não só para as que exigem `admin`. Enquanto a rota não
+   * declara a área, o administrador com limites não a alcança — inclusive as
+   * rotas de `agent`/`manager`/`viewer`, em que ele fica com menos acesso que
+   * um atendente. É a regra única deste helper; não recortar por `min`.
+   * O teste `admin com lista chamando rota de atendente` em
+   * `tests/unit/alcance-do-administrador-por-area.test.ts` fixa isso.
    */
   area?: AreaDeAlcance;
 }

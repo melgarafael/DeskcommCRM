@@ -13,6 +13,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { POST } from "@/app/api/v1/channels/webchat/girar/route";
+import { POST as convidar } from "@/app/api/v1/team/invite/route";
+import { POST as criarToken } from "@/app/api/v1/settings/api-tokens/route";
 import { AREAS_DE_ALCANCE, alcancaArea } from "@/lib/auth/alcance";
 import { requireRole } from "@/lib/auth/require-role";
 import { loadAuthUser, orgAtivaSemPortao } from "@/lib/auth/server";
@@ -34,7 +36,10 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/channels/webchat/modulo", () => ({ chatNoSiteLigado: vi.fn(async () => false) }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
-vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock("@/lib/audit", () => ({
+  audit: vi.fn(async () => undefined),
+  isServiceRoleConfigured: vi.fn(() => false),
+}));
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 const ORG_ID = "22222222-2222-4222-8222-222222222222";
@@ -143,6 +148,48 @@ describe("requireRole — 403 forbidden_area só para admin com limites", () => 
 
     sessao("agent", ["crm"]);
     expect((await requireRole("agent", { area: "canais" })).ok).toBe(true);
+  });
+
+  it("admin com lista chamando rota de atendente (agent/viewer sem área) → 403 forbidden_area (decisão A)", async () => {
+    // Decisão de direção A (mantenedor, 19/12): a recusa vale para QUALQUER
+    // rota sem área, inclusive as de atendente/leitura, enquanto a rota não
+    // declara a área. Se um dia recortar por `min === "admin"`, este teste cai.
+    sessao("admin", ["atendimento"]);
+    for (const min of ["agent", "viewer"] as const) {
+      const res = await requireRole(min);
+      expect(res.ok).toBe(false);
+      if (res.ok) throw new Error("unreachable");
+      expect(res.response.status).toBe(403);
+      expect((await res.response.json()).error.code).toBe("forbidden_area");
+    }
+  });
+});
+
+describe("ninguém dá mais do que tem — admin com lista fica barrado nas rotas ainda sem área", () => {
+  it("convite de equipe (team/invite, admin sem área) → 403 forbidden_area", async () => {
+    sessao("admin", ["canais"]);
+    const res = await convidar(
+      new NextRequest("http://localhost/api/v1/team/invite", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      }),
+    );
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe("forbidden_area");
+  });
+
+  it("criação de token (settings/api-tokens, admin sem área) → 403 forbidden_area", async () => {
+    sessao("admin", ["canais"]);
+    const res = await criarToken(
+      new NextRequest("http://localhost/api/v1/settings/api-tokens", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      }),
+    );
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe("forbidden_area");
   });
 });
 
