@@ -605,7 +605,7 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
         </div>
         <p className="text-xs text-muted-foreground">
           {t(
-            "Quando o cliente reagir (👍, 👎…) à última mensagem que o agente enviou, a IA recebe a reação como texto e pode continuar a conversa. Reação a mensagem antiga, reação removida e reação a mensagem da equipe continuam apenas registradas, sem turno. Respeita atendimento humano, horário e as demais regras do agente.",
+            "Só funciona no WhatsApp oficial: num número conectado por QR Code, ligar não faz nada. Quando o cliente reagir (👍, 👎…) à última mensagem que o agente enviou, a IA recebe a reação como texto e pode continuar a conversa. Reação a mensagem antiga, reação removida e reação a mensagem da equipe continuam apenas registradas, sem turno. Respeita atendimento humano, horário e as demais regras do agente.",
           )}
         </p>
       </div>

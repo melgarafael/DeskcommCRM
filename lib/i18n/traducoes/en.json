@@ -16086,5 +16086,7 @@
   "Buscar pacientes": "Search patients",
   "Salve a conexão na aba Configuração para buscar pacientes.": "Save the connection in the Configuration tab to search patients.",
   "Nenhum paciente encontrado.": "No patients found.",
-  "ID no Feegow": "Feegow ID"
+  "ID no Feegow": "Feegow ID",
+  "Abrir um turno quando o cliente reagir à última mensagem do agente": "Start a turn when the customer reacts to the agent's last message",
+  "Só funciona no WhatsApp oficial: num número conectado por QR Code, ligar não faz nada. Quando o cliente reagir (👍, 👎…) à última mensagem que o agente enviou, a IA recebe a reação como texto e pode continuar a conversa. Reação a mensagem antiga, reação removida e reação a mensagem da equipe continuam apenas registradas, sem turno. Respeita atendimento humano, horário e as demais regras do agente.": "Only works on the official WhatsApp: on a number connected by QR code, turning it on does nothing. When the customer reacts (👍, 👎…) to the last message the agent sent, the AI receives the reaction as text and can continue the conversation. Reactions to an older message, removed reactions and reactions to a team message are only recorded, with no turn. It respects human handling, business hours and the agent's other rules."
 }

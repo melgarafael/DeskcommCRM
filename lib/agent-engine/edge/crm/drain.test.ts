@@ -1057,6 +1057,50 @@ it('#6519: reação superada por outra inbound mais nova não abre turno', async
 });
 
 /**
+ * #6519 — a reação pulada pela pausa NÃO vira pendência. O marcador da pausa
+ * existe para a devolução responder a mensagem que ficou sem resposta; gravado
+ * com o id de uma reação, a devolução abriria um turno com um 👍 que a equipe
+ * já viu, depois de a pessoa ter atendido.
+ */
+for (const [motivo, opts] of MOTIVOS_DA_PAUSA) {
+  it(`#6519: reação durante a pausa (${motivo}) não deixa turno pendente`, async () => {
+    const calls: string[] = [];
+    const base = poolElegibilidade(calls, { ...opts, ultimaInboundId: EVENTO_REACAO_ID });
+    const consultar = (base as unknown as { query: (sql: string, params?: unknown[]) => unknown }).query;
+    const pool = {
+      query: vi.fn(async (sql: string, params?: unknown[]) => {
+        if (sql.includes('returning e.id')) {
+          calls.push(sql);
+          return { rows: [eventoDeReacao()] };
+        }
+        if (sql.includes('select active_ai_agent_id')) {
+          return { rows: [{ active_ai_agent_id: 'ag1', contact_id: null }] };
+        }
+        if (sql.includes('a.published_version_id') && sql.includes('a.id = $2')) {
+          return { rows: [versaoDoDono({ trigger_config: { reacao_abre_turno: true } })] };
+        }
+        return consultar(sql, params);
+      }),
+    } as unknown as pg.Pool;
+
+    await drainTick(pool, knobs, log);
+
+    // Controle: a reação passou do anti-backlog e da opção do agente e chegou ao
+    // portão — sem isto o teste ficaria verde por ter parado antes.
+    expect(
+      calls.some((s) => s.includes('channel_metadata')),
+      'a reação nem chegou ao portão de elegibilidade',
+    ).toBe(true);
+    expect(calls.some((s) => s.includes('job_queue'))).toBe(false);
+    expect(
+      gravacoesDoMarcador(pool),
+      'a reação da pausa virou pendência — a devolução abriria turno com ela',
+    ).toHaveLength(0);
+    expect(calls.some((s) => s.includes("status = 'done'"))).toBe(true);
+  });
+}
+
+/**
  * #2729 — a segunda camada da regra nº 12: o skip do grupo continua sendo a
  * primeira coisa depois do run-lock, e ele só abre para a chave POR GRUPO
  * `ia_responde = true`. `false`, `null` (linha gravada por uma versão anterior,

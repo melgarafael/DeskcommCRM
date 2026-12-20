@@ -200,6 +200,11 @@ function adminFalso(cenario: Cenario = {}) {
         insert: (linha: Record<string, unknown>) => ({
           select: () => ({
             async maybeSingle() {
+              // O índice único (organization_id, external_id) da tabela: a
+              // reentrega da mesma reação cai no 23505, como no Postgres.
+              if (messages.some((m) => m.organization_id === linha.organization_id && m.external_id === linha.external_id)) {
+                return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
+              }
               rastros.inserts.push(linha);
               const nova = { id: "reacao-1", ...linha } as Linha;
               messages.push(nova);
@@ -354,6 +359,18 @@ describe("reação à última mensagem do agente (#6519)", () => {
 
     expect(outcome).toMatchObject({ status: "ingested" });
     expect(eventosDeDespacho()).toEqual([]);
+  });
+
+  it("reentrega da mesma reação: cai no índice único e não despacha um segundo turno", async () => {
+    const { admin } = adminFalso({ agenteLigado: true });
+    const dono = { organizationId: ORG, channelSessionId: SESSAO };
+
+    expect(await ingestMetaReaction(admin, EVENTO, dono)).toMatchObject({ status: "ingested" });
+    expect(eventosDeDespacho(), "a primeira entrega tinha de abrir o turno").toHaveLength(1);
+
+    expect(await ingestMetaReaction(admin, EVENTO, dono)).toEqual({ status: "duplicate" });
+    expect(rastros.inserts).toHaveLength(1);
+    expect(eventosDeDespacho(), "a reentrega da Meta abriu um segundo turno").toHaveLength(1);
   });
 
   it("agente assistido não abre turno de reação (quem atende é a equipe)", async () => {
