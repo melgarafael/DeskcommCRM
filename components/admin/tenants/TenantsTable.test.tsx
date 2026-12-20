@@ -51,9 +51,15 @@ function montar(...data: AdminTenantRow[]) {
   return render(
     <TenantsTable
       data={data}
-      hasNextPage={false}
-      isFetchingNextPage={false}
-      onLoadMore={() => {}}
+      pagina={1}
+      tamanho={20}
+      total={data.length}
+      totalDePaginas={1}
+      carregando={false}
+      direcao="asc"
+      onOrdenar={() => {}}
+      onPagina={() => {}}
+      onTamanho={() => {}}
     />,
   );
 }
@@ -64,10 +70,7 @@ function montar(...data: AdminTenantRow[]) {
 
 describe("atalhos da linha — os três botões", () => {
   it("aparecem em toda linha, cada um com aria-label e title em português", () => {
-    montar(
-      linha({}),
-      linha({ id: "22222222-2222-4222-8222-222222222222", display_name: "Beta" }),
-    );
+    montar(linha({}), linha({ id: "22222222-2222-4222-8222-222222222222", display_name: "Beta" }));
 
     // Duas linhas × três botões — o "toda linha" da prova 1.
     expect(screen.getAllByLabelText(/^Acompanhar a saúde de /)).toHaveLength(2);
@@ -90,7 +93,10 @@ describe("atalhos da linha — os três botões", () => {
     montar(linha({}));
 
     const acompanhamento = screen.getByLabelText("Acompanhar a saúde de Acme");
-    expect(acompanhamento).toHaveAttribute("href", "/admin/tenants/11111111-1111-4111-8111-111111111111/health");
+    expect(acompanhamento).toHaveAttribute(
+      "href",
+      "/admin/tenants/11111111-1111-4111-8111-111111111111/health",
+    );
 
     const edicao = screen.getByLabelText("Editar os dados de Acme");
     expect(edicao).toHaveAttribute("href", "/admin/tenants/11111111-1111-4111-8111-111111111111");
@@ -227,8 +233,37 @@ describe("suspender sem sair da listagem", () => {
 
     expect(suspender).toHaveBeenCalledTimes(1);
     expect(suspender).toHaveBeenCalledWith(
-      { id: "66666666-6666-4666-8666-666666666666", reason: "CNPJ duplicado na base, revisão manual." },
+      {
+        id: "66666666-6666-4666-8666-666666666666",
+        reason: "CNPJ duplicado na base, revisão manual.",
+      },
       expect.anything(),
     );
+  });
+});
+
+describe("tabela paginada", () => {
+  it("encaminha ordenação e navegação à tela", async () => {
+    const ordenar = vi.fn();
+    const pagina = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <TenantsTable
+        data={[linha({})]}
+        pagina={1}
+        tamanho={20}
+        total={21}
+        totalDePaginas={2}
+        carregando={false}
+        direcao="asc"
+        onOrdenar={ordenar}
+        onPagina={pagina}
+        onTamanho={() => {}}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /Nome/ }));
+    expect(ordenar).toHaveBeenCalledWith("display_name");
+    await user.click(screen.getByRole("button", { name: "Próxima página" }));
+    expect(pagina).toHaveBeenCalledWith(2);
   });
 });

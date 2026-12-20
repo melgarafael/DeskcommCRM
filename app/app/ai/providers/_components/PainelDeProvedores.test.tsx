@@ -9,6 +9,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
+
 import { PainelDeProvedores } from "./PainelDeProvedores";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -925,5 +927,87 @@ describe("PainelDeProvedores — o provedor salvo nunca fica em branco (#5910)",
 
     await waitFor(() => expect(patchDoPadrao).toHaveLength(1));
     expect(patchDoPadrao[0]).toMatchObject({ provider: "deepseek", default_model: "deepseek-chat" });
+  });
+});
+
+/**
+ * #4713 — a terceira opção do menu ("Serviço compatível com OpenAI") tem modelo
+ * LIVRE: o `modelId` dela é só o valor inicial. O seletor precisa mostrá-la com
+ * qualquer modelo gravado ou digitado, e os rótulos do menu passam por `t()`.
+ */
+describe("PainelDeProvedores — o serviço compatível com OpenAI no menu da transcrição (#4713)", () => {
+  function pontoDeTranscricao(efetivo: { provider: string; modelId: string }) {
+    return {
+      ...PROVEDORES.pontos[0]!,
+      id: "transcricao_de_audio",
+      rotulo: "Ouvir o áudio do cliente",
+      papel: "perceber",
+      fixo: {
+        razao: "Transcrição não fala a API de chat.",
+        opcoes: [
+          { provider: "openai", modelId: "whisper-1", rotulo: "Automático" },
+          { provider: "elevenlabs", modelId: "scribe_v1", rotulo: "ElevenLabs (Scribe)" },
+          { provider: "custom", modelId: "whisper-1", rotulo: "Serviço compatível com OpenAI", modeloLivre: true },
+        ],
+      },
+      efetivo: {
+        ...efetivo,
+        credentialId: "cred-custom",
+        baseUrl: "https://gateway.da-organizacao.example/v1",
+        languages: ["es"],
+        origem: "binding",
+        porQue: "escolha da organização",
+      },
+    };
+  }
+
+  function dublarCom(ponto: ReturnType<typeof pontoDeTranscricao>) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const data =
+          url === "/api/v1/ai/jev"
+            ? jev(false)
+            : url === "/api/v1/ai/voz"
+              ? { voiceId: null, vozesDisponiveis: [], temCredencial: false }
+              : {
+                  ...PROVEDORES,
+                  papeis: { perceber: { rotulo: "Ver e ouvir", explicacao: "" } },
+                  pontos: [ponto],
+                  podeEditar: true,
+                };
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }),
+    );
+  }
+
+  it("com outro modelo gravado (whisper-large-v3), o seletor mostra a opção — ao abrir e depois de digitar", async () => {
+    dublarCom(pontoDeTranscricao({ provider: "custom", modelId: "whisper-large-v3" }));
+    montar();
+    fireEvent.click(await screen.findByTestId("avancado-perceber"));
+
+    const seletor = screen.getByTestId("servico-transcricao_de_audio");
+    expect(seletor, "o seletor abriu vazio com o modelo gravado").toHaveTextContent("Serviço compatível com OpenAI");
+
+    fireEvent.change(screen.getByTestId("modelo-servico-transcricao_de_audio"), {
+      target: { value: "whisper-large-v3-turbo" },
+    });
+    expect(seletor, "o seletor esvaziou ao digitar o modelo").toHaveTextContent("Serviço compatível com OpenAI");
+  });
+
+  it("em espanhol, o item do menu sai traduzido", async () => {
+    dublarCom(pontoDeTranscricao({ provider: "custom", modelId: "whisper-1" }));
+    render(
+      <IdiomaProvider locale="es">
+        <QueryClientProvider client={new QueryClient()}>
+          <PainelDeProvedores />
+        </QueryClientProvider>
+      </IdiomaProvider>,
+    );
+    fireEvent.click(await screen.findByTestId("avancado-perceber"));
+
+    const seletor = screen.getByTestId("servico-transcricao_de_audio");
+    expect(seletor, "o rótulo do menu não passou por t()").toHaveTextContent("Servicio compatible con OpenAI");
+    expect(seletor).not.toHaveTextContent("Serviço compatível com OpenAI");
   });
 });
