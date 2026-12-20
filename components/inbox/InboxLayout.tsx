@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition } from "react";
 import { useT } from "@/hooks/i18n/useT";
+import { useAgoraDaTela } from "@/hooks/system/useAgoraDaTela";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth, usePermission } from "@/hooks/auth/AuthProvider";
@@ -28,6 +29,7 @@ import { useTrocaDeOrganizacaoDaConversa } from "@/hooks/inbox/useTrocaDeOrganiz
 import { ConversationList } from "./ConversationList";
 import { CoresDosCanaisProvider } from "@/hooks/channels/useCoresDosCanais";
 import { BarraDeAcoesEmLote } from "./BarraDeAcoesEmLote";
+import { EtiquetarConversasEmLote } from "./EtiquetarConversasEmLote";
 import { InboxFilters, type InboxFiltersValue, type InboxTab } from "./InboxFilters";
 import { ChatThread } from "./ChatThread";
 import { Composer, type ComposerHandle, type RascunhoDoComposer } from "./Composer";
@@ -333,6 +335,16 @@ interface InboxLayoutProps {
    * lê — e só decide se o compositor mostra «Enviar sem assinatura».
    */
   assinaHumanos?: boolean;
+  /**
+   * O instante em que o SERVIDOR pintou a Inbox, em ISO (#6512).
+   *
+   * O primeiro render usa este relógio — não o do navegador — para o HTML do
+   * servidor e a hidratação dizerem a MESMA coisa sobre a janela de 24h e o
+   * "Aguardando há…". Depois de montar, a tela passa a ler o relógio de quem
+   * está olhando (é ele que decide quando a janela vence) e segue atualizando
+   * a cada 30 s. Ausente = uso isolado/teste, começa do relógio local.
+   */
+  agoraInicial?: string | null;
 }
 
 export function InboxLayout(props: InboxLayoutProps = {}) {
@@ -348,6 +360,7 @@ function InboxNoEscopo({
   modulosDaLateral,
   abasDaInbox,
   assinaHumanos = false,
+  agoraInicial = null,
 }: InboxLayoutProps = {}) {
   const t = useT();
   const { activeOrg, user } = useAuth();
@@ -853,6 +866,16 @@ function InboxNoEscopo({
     (user.is_platform_admin && !user.support) || roleAtLeast(activeOrg?.role, "agent");
   const selecao = useSelecaoEmLote();
   const lote = useBulkConversations();
+  // O "Etiquetar" do lote age no CONTATO de cada conversa marcada (a etiqueta
+  // que a linha mostra é a dele), sem repetir quem tem mais de uma conversa.
+  const contatosDoLote = [
+    ...new Set(
+      conversasDaLista
+        .filter((c) => selecao.selecionados.has(c.id) && podeAgir(c.id))
+        .map((c) => c.contact_id)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
 
   const rodarLote = useCallback(
     (action: AcaoEmLote, toUserId?: string, reason?: string) => {
@@ -943,11 +966,11 @@ function InboxNoEscopo({
   // A janela vence SOZINHA com a aba aberta. Sem este relógio, quem deixa o
   // inbox aberto a tarde inteira seguiria com o composer liberado numa conversa
   // que já venceu — e o bloqueio só apareceria no próximo recarregamento.
-  const [agoraJanela, setAgoraJanela] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setAgoraJanela(new Date()), 30_000);
-    return () => clearInterval(t);
-  }, []);
+  // #6512: o primeiro render usa o instante do servidor (`agoraInicial`) e só
+  // depois de hidratar passa a ler o relógio do navegador — antes,
+  // `useState(() => new Date())` punha a hora do cliente no HTML hidratado e o
+  // React recuperava a árvore (#418) quando a distância mudava de faixa.
+  const agoraJanela = useAgoraDaTela(agoraInicial);
 
   // A janela de 24h fecha o composer, e o motivo DIZ há quanto tempo fechou.
   //
@@ -1267,6 +1290,14 @@ function InboxNoEscopo({
             onDevolverAoAutomatico={() => rodarLote("reactivate-bot")}
             onTransferir={(toUserId, reason) => rodarLote("transfer", toUserId, reason)}
             onLimpar={selecao.limpar}
+            etiquetar={
+              <EtiquetarConversasEmLote
+                contatos={contatosDoLote}
+                orgId={activeOrg?.orgId ?? null}
+                pendente={lote.isPending}
+                onFeito={selecao.limpar}
+              />
+            }
           />
         )}
         {filterValue.tab === "unassigned" && (
@@ -1309,6 +1340,7 @@ function InboxNoEscopo({
             listQuery={listQ}
             contatosDaBusca={filters.search ? contatosQ : undefined}
             filters={filters}
+            agora={agoraJanela}
             selectedId={selectedId}
             onSelect={handleSelect}
             onVisibleChange={handleVisibleChange}
@@ -1440,6 +1472,7 @@ function InboxNoEscopo({
             <ConversationHeader
               key={selectedConversation.id}
               conversation={selectedConversation}
+              agora={agoraJanela}
               onAbrirConversa={handleSelect}
               onBuscar={() =>
                 buscaAberta
@@ -1480,6 +1513,7 @@ function InboxNoEscopo({
             <div className="min-h-0 flex-1 overflow-hidden">
               <ChatThread
                 conversationId={selectedConversation.id}
+                agora={agoraJanela}
                 ancoraDaRecuperacao={recuperacao.ancora}
                 onRestaurarAncora={recuperacao.soltarAncora}
                 onFalhaDaLeitura={registrarFalha}

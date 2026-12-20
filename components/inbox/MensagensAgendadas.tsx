@@ -210,7 +210,7 @@ export function MensagensAgendadasBotao({
       >
         <CalendarClock className="size-5" aria-hidden />
         {pendentes ? (
-          <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">
+          <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-primary px-1 text-xs leading-4 text-primary-foreground">
             {pendentes}
           </span>
         ) : null}

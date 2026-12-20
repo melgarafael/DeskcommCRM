@@ -117,6 +117,9 @@ const triggerConfigSchema = z
     resume_on_handback: z.boolean().optional(),
     // Áudio do cliente para a IA sem mensagem (`agent/pausa-por-audio.ts`).
     pausar_em_audio: z.boolean().optional(),
+    // Reação do cliente à última mensagem do agente abre um turno com corpo
+    // sintético (#6519). Opcional e sem default: ausente = desligada.
+    reacao_abre_turno: z.boolean().optional(),
   })
   .strict();
 
