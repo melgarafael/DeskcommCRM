@@ -627,7 +627,10 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
         </Select>
       </div>
 
-      <div className="space-y-2 rounded-md border border-border/60 p-3">
+      {/* `@container`: os três campos do topo decidem pela largura DESTE cartão,
+          não da janela. Em 375/390 px a caixa tem menos de 24rem e a hora em
+          12 h saía cortada ("08:00 A", "Americ"); abaixo de 24rem empilha. */}
+      <div className="@container space-y-2 rounded-md border border-border/60 p-3">
         <div className="flex items-center gap-2">
           <Switch
             checked={!!bh}
@@ -639,7 +642,9 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
         </div>
         {bh ? (
           <div className="space-y-2">
-            <div className="grid grid-cols-3 gap-2">
+            {/* Abaixo de 24rem empilha (uma coluna); na caixa larga, as três
+                colunas de sempre. A hora e o fuso ficam inteiros no celular. */}
+            <div className="grid grid-cols-1 gap-2 @min-[24rem]:grid-cols-3">
               <div className="space-y-1">
                 <Label htmlFor="bh_tz">{t("Fuso horário")}</Label>
                 <Input
