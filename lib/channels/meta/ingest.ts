@@ -1096,12 +1096,18 @@ async function abrirTurnoDaReacaoSeLigado(
 
     const { data: conversa, error: erroConversa } = await admin
       .from("conversations")
-      .select("active_ai_agent_id, channel_session_id")
+      .select("active_ai_agent_id, channel_session_id, status, service_revision, current_demanda_id")
       .eq("organization_id", orgId)
       .eq("id", desfecho.conversationId)
       .maybeSingle();
     if (erroConversa) throw new Error(erroConversa.message ?? "erro");
-    const c = conversa as { active_ai_agent_id?: string | null; channel_session_id?: string | null } | null;
+    const c = conversa as {
+      active_ai_agent_id?: string | null;
+      channel_session_id?: string | null;
+      status?: string | null;
+      service_revision?: number | null;
+      current_demanda_id?: string | null;
+    } | null;
 
     const { data: agentes, error: erroAgentes } = await admin
       .from("ai_agents")
@@ -1119,6 +1125,43 @@ async function abrirTurnoDaReacaoSeLigado(
       lerReacaoAbreTurno,
     );
     if (ligada !== true) return;
+
+    // A FRONTEIRA DO ATENDIMENTO. O `inbound_turn` só roda se a mensagem que o
+    // abriu traz o carimbo do episódio (`fn_job_service_boundary` lê
+    // `messages.service_revision`); sem ele o worker cancela o turno como
+    // `service_boundary_stale` antes do modelo. A recebida de texto ganha o
+    // carimbo do gatilho `fn_demanda_abre_no_inbound`, que pula a reação de
+    // propósito: um gesto não reabre conversa nem abre demanda. Então a reação
+    // que vai abrir turno recebe aqui o carimbo do episódio EM CURSO — o mesmo
+    // que o texto ganha numa conversa aberta — e nunca reabre nada: conversa
+    // encerrada, demanda fechada ou carimbo que não pegou ficam sem turno.
+    if (!c || typeof c.service_revision !== "number" || ["closed", "resolved", "archived"].includes(c.status ?? "")) return;
+    let demandaRevision: number | null = null;
+    if (c.current_demanda_id) {
+      const { data: demanda, error: erroDemanda } = await admin
+        .from("demandas")
+        .select("revision, fechada_em")
+        .eq("organization_id", orgId)
+        .eq("id", c.current_demanda_id)
+        .maybeSingle();
+      if (erroDemanda) throw new Error(erroDemanda.message ?? "erro");
+      const d = demanda as { revision?: number | null; fechada_em?: string | null } | null;
+      if (!d || d.fechada_em || typeof d.revision !== "number") return;
+      demandaRevision = d.revision;
+    }
+    const { data: carimbada, error: erroCarimbo } = await admin
+      .from("messages")
+      .update({
+        service_revision: c.service_revision,
+        demanda_id: c.current_demanda_id ?? null,
+        demanda_revision: demandaRevision,
+      })
+      .eq("organization_id", orgId)
+      .eq("id", desfecho.messageId)
+      .is("service_revision", null)
+      .select("id");
+    if (erroCarimbo) throw new Error(erroCarimbo.message ?? "erro");
+    if (!Array.isArray(carimbada) || carimbada.length !== 1) return;
 
     const { error } = await admin.rpc("emit_event" as never, {
       p_event_type: "ai_agent.dispatch_requested",

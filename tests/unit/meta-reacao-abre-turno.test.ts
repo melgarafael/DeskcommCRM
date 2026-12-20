@@ -36,6 +36,7 @@ vi.mock("@/lib/logger", () => ({
 import { ingestMetaReaction } from "@/lib/channels/meta/ingest";
 import type { ReactionEvent } from "@/lib/channels/meta/webhook";
 import { loadInboundBodyForJob } from "@/lib/agent-engine/agent/inbound-turn";
+import { assertCurrentServiceBoundary, type CurrentServiceBoundary, type ServiceBoundary } from "@/lib/atendimento/fronteira";
 
 const ORG = "org-1";
 const SESSAO = "sessao-1";
@@ -130,7 +131,17 @@ function adminFalso(cenario: Cenario = {}) {
       },
     },
   ];
-  const conversa = { id: CONVERSA, organization_id: ORG, active_ai_agent_id: null, channel_session_id: SESSAO };
+  const conversa = {
+    id: CONVERSA,
+    organization_id: ORG,
+    contact_id: CONTATO,
+    active_ai_agent_id: null,
+    channel_session_id: SESSAO,
+    status: "open",
+    service_revision: 3,
+    current_demanda_id: "demanda-1",
+  };
+  const demandas = [{ id: "demanda-1", organization_id: ORG, contact_id: CONTATO, revision: 2, fechada_em: null }];
 
   const consulta = (fonte: Linha[] | Record<string, unknown>[]) => {
     const filtros: Array<[string, unknown, string]> = [];
@@ -212,6 +223,25 @@ function adminFalso(cenario: Cenario = {}) {
             },
           }),
         }),
+        update: (patch: Record<string, unknown>) => {
+          const cadeia = consulta(messages);
+          const encadeavel = {
+            eq: (coluna: string, valor: unknown) => {
+              cadeia.eq(coluna, valor);
+              return encadeavel;
+            },
+            is: (coluna: string, valor: unknown) => {
+              cadeia.is(coluna, valor);
+              return encadeavel;
+            },
+            select: () => {
+              const alvos = cadeia.casam();
+              for (const linha of alvos) Object.assign(linha, patch);
+              return Promise.resolve({ data: alvos.map((l) => ({ id: l.id })), error: null });
+            },
+          };
+          return encadeavel;
+        },
         delete: () => {
           const cadeia = consulta(messages);
           const encadeavel = {
@@ -232,6 +262,7 @@ function adminFalso(cenario: Cenario = {}) {
     }
     if (tabela === "conversations") return { select: () => consulta([conversa]) };
     if (tabela === "ai_agents") return { select: () => consulta(agentes) };
+    if (tabela === "demandas") return { select: () => consulta(demandas) };
     if (tabela === "channel_sessions") {
       const chain: Record<string, unknown> = {
         select: () => chain,
@@ -253,6 +284,8 @@ function adminFalso(cenario: Cenario = {}) {
       },
     } as unknown as SupabaseClient,
     messages,
+    conversa,
+    demandas,
   };
 }
 
@@ -359,6 +392,50 @@ describe("reação à última mensagem do agente (#6519)", () => {
 
     expect(outcome).toMatchObject({ status: "ingested" });
     expect(eventosDeDespacho()).toEqual([]);
+  });
+
+  it("o turno da reação passa pela fronteira do atendimento (não é cancelado como stale)", async () => {
+    // O worker cancela o `inbound_turn` cuja mensagem não traz o carimbo do
+    // episódio (`service_boundary_stale`). Aqui se monta a fronteira do job como
+    // `fn_job_service_boundary` a monta — a partir da linha da reação, e nula
+    // sem `service_revision` — e a do momento como `readCurrentServiceBoundary`.
+    const { admin, messages, conversa, demandas } = adminFalso({ agenteLigado: true });
+    await ingestMetaReaction(admin, EVENTO, { organizationId: ORG, channelSessionId: SESSAO });
+    expect(eventosDeDespacho(), "a reação não abriu turno").toHaveLength(1);
+
+    const reacao = messages.find((m) => m.id === "reacao-1")!;
+    const doJob: ServiceBoundary | null =
+      typeof reacao.service_revision === "number"
+        ? {
+            organization_id: ORG,
+            contact_id: CONTATO,
+            conversation_id: CONVERSA,
+            service_revision: reacao.service_revision,
+            demanda_id: (reacao.demanda_id as string | null) ?? null,
+            demanda_revision: (reacao.demanda_revision as number | null) ?? null,
+          }
+        : null;
+    const agora: CurrentServiceBoundary = {
+      organization_id: ORG,
+      contact_id: CONTATO,
+      conversation_id: CONVERSA,
+      service_revision: conversa.service_revision,
+      demanda_id: conversa.current_demanda_id,
+      demanda_revision: demandas[0]!.revision,
+      status: conversa.status,
+      demanda_fechada_em: null,
+    };
+    expect(doJob, "a reação ficou sem o carimbo do atendimento").not.toBeNull();
+    expect(() => assertCurrentServiceBoundary(doJob, agora)).not.toThrow();
+  });
+
+  it("conversa encerrada: a reação não é carimbada nem abre turno (um gesto não reabre)", async () => {
+    const { admin, messages, conversa } = adminFalso({ agenteLigado: true });
+    conversa.status = "closed";
+    await ingestMetaReaction(admin, EVENTO, { organizationId: ORG, channelSessionId: SESSAO });
+
+    expect(eventosDeDespacho()).toEqual([]);
+    expect(messages.find((m) => m.id === "reacao-1")?.service_revision).toBeUndefined();
   });
 
   it("reentrega da mesma reação: cai no índice único e não despacha um segundo turno", async () => {
