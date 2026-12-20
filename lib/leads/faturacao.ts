@@ -5,31 +5,38 @@
  * ─── O caso medido ─────────────────────────────────────────────────────────
  *
  * Uma pessoa compra em nome da empresa dela. A fatura tem de sair para a
- * empresa (firma, NIF/NIPC e morada fiscal), e a entrega vai para a morada da
- * pessoa. Até aqui o negócio não tinha onde guardar isso: a saída era escrever
- * os dados fiscais em campos de texto do funil, invisíveis para qualquer régua.
+ * empresa (razão social, número fiscal e endereço fiscal), e a entrega vai para
+ * o endereço da pessoa. Até aqui o negócio não tinha onde guardar isso: a
+ * saída era escrever os dados fiscais em campos de texto do funil, invisíveis
+ * para qualquer régua.
  *
- * ─── Por que a escolha é um campo e não um módulo ──────────────────────────
+ * ─── Módulo opcional, desligado por padrão ─────────────────────────────────
  *
- * O módulo Empresas (`lib/crm-b2b`) é desenhado para o Brasil (`cnpj`, `state`
- * com 2 letras, enriquecimento pela Receita) e pode estar desligado na
- * instalação. A fatia mínima que o autor pediu — «só o 2, com campos simples
- * (firma, NIF, morada fiscal) no negócio» — vive nas colunas
- * `crm_leads.billing_*` (migration 9752), sem depender do módulo.
+ * A faturação do negócio entra como MÓDULO OPCIONAL da instalação
+ * (`faturacao_do_negocio`, ligado em Admin › Sistema), desligado de fábrica: a
+ * maioria das instalações não precisa dos campos fiscais no negócio. O código
+ * dos campos vive nas colunas `crm_leads.billing_*` (migration 9752) e ganha
+ * um portão na tela (`useModulosLigados`) e na API (`moduloLigado` em
+ * `lib/faturacao-do-negocio/modulo.ts`), sem depender do módulo Empresas
+ * (`lib/crm-b2b`, que é desenhado para o Brasil).
  *
  * ─── O país manda no documento ─────────────────────────────────────────────
  *
  * Portugal valida o NIF pelo perfil do país (`lib/legal/perfil-do-pais.ts`,
  * a mesma régua do contato desde a #1033): `DOCUMENTO_PT.valida` confere o
  * dígito de controlo da Autoridade Tributária. O rótulo de tela também vem do
- * perfil: em PT é «NIF/NIPC» (nunca «CNPJ»), no Brasil segue o vocabulário de
- * sempre. Os demais países mantêm o comportamento anterior (sem validação de
- * documento nesta fatia) — o país entra com a sua régua quando o perfil dele
- * for revisado, pela mesma doutrina do #928.
+ * perfil (`empresa.rotuloNumero`): no Brasil é «CNPJ», em Portugal «NIPC» — e
+ * o catálogo pt-PT pode mostrar «NIF/NIPC». Nunca um rótulo fixo. Os demais
+ * países mantêm o comportamento anterior (sem validação de documento nesta
+ * fatia) — o país entra com a sua régua quando o perfil dele for revisado,
+ * pela mesma doutrina do #928.
  */
 import { z } from "zod";
 
 import type { PerfilDoPais } from "@/lib/legal/perfil-do-pais";
+
+/** O módulo opcional da instalação que liga a faturação do negócio (#6420). */
+export const MODULO_FATURACAO_DO_NEGOCIO = "faturacao_do_negocio" as const;
 
 /** Os dois destinos possíveis da fatura. `null`/ausente = o próprio contato (hoje). */
 export const DESTINOS_DE_FATURACAO = ["contact", "company"] as const;
@@ -43,15 +50,15 @@ export type DestinoDeFaturacao = (typeof DESTINOS_DE_FATURACAO)[number];
 export const camposDeFaturacao = {
   /** `contact` = o próprio contato (comportamento de hoje); `company` = os dados abaixo. */
   billing_to: z.enum(DESTINOS_DE_FATURACAO).nullable().optional(),
-  /** A firma (razão social / denominação social) da empresa faturada. */
+  /** A razão social (denominação social) da empresa faturada. */
   billing_company_name: z.string().max(200).nullable().optional(),
-  /** O NIF/NIPC da empresa. Em PT passa pelo `valida` do perfil do país. */
+  /** O número fiscal da empresa: o rótulo sai do perfil do país (CNPJ/NIPC). Em PT passa pelo `valida`. */
   billing_tax_id: z.string().max(30).nullable().optional(),
-  /** A morada fiscal, quando ela difere da morada de entrega. */
+  /** O endereço fiscal, quando difere do endereço de entrega. */
   billing_address: z.string().max(500).nullable().optional(),
   /**
-   * `true` = a morada de faturação é a de entrega (a do contato), e
-   * `billing_address` fica vazio. `false` = a morada fiscal é a digitada.
+   * `true` = o endereço de cobrança é o de entrega (o do contato), e
+   * `billing_address` fica vazio. `false` = o endereço fiscal é o digitado.
    */
   billing_address_same_as_delivery: z.boolean().optional(),
 };
@@ -83,12 +90,11 @@ export function mencionaFaturacao(input: object): boolean {
 /**
  * O rótulo de tela do número fiscal da empresa, pelo país da organização.
  *
- * Em Portugal a fatura de empresa usa o NIF/NIPC («NIF/NIPC», como o próprio
- * caso pede — nunca «CNPJ»). No Brasil o vocabulário é o de sempre, o do
- * perfil (`CNPJ`). País novo traz o seu pelo `empresa.rotuloNumero`.
+ * Vem do perfil do país (`empresa.rotuloNumero`): no Brasil é «CNPJ», em
+ * Portugal «NIPC». Nunca um rótulo fixo: a frase de recusa é a mesma para todo
+ * país, e o que muda é o vocabulário de quem lê.
  */
 export function rotuloDoNumeroFiscal(perfil: PerfilDoPais): string {
-  if (perfil.codigo === "PT") return "NIF/NIPC";
   return perfil.empresa.rotuloNumero;
 }
 
@@ -110,9 +116,10 @@ function preenchido(valor: string | null | undefined): boolean {
  * fatura é do próprio contato, que é o comportamento de hoje e não pode
  * travar um PATCH que só mexe no título.
  *
- * Quando é `company`: firma e NIF/NIPC são obrigatórios; em PT o NIF/NIPC
- * passa pelo `valida` do perfil (a mesma função do contato, #1033); a morada
- * fiscal só é obrigatória quando a pessoa DESMARCA «igual à de entrega».
+ * Quando é `company`: razão social e número fiscal são obrigatórios; em PT o
+ * número passa pelo `valida` do perfil (a mesma função do contato, #1033); o
+ * endereço fiscal só é obrigatório quando a pessoa DESMARCA «igual ao de
+ * entrega».
  *
  * O Brasil não ganha validação de documento nesta fatia (o comportamento de
  * hoje é seguir sem régua de CNPJ no negócio) — a régua local por país entra
@@ -124,23 +131,24 @@ export function validarFaturacaoDoNegocio(
 ): RecusaDeFaturacao | null {
   if (dados.billing_to !== "company") return null;
 
+  const rotulo = rotuloDoNumeroFiscal(perfil);
   if (!preenchido(dados.billing_company_name)) {
     return {
       campo: "billing_company_name",
-      mensagem: "Informe a firma da empresa para faturar à empresa.",
+      mensagem: "Informe a razão social da empresa para faturar à empresa.",
     };
   }
   if (!preenchido(dados.billing_tax_id)) {
     return {
       campo: "billing_tax_id",
-      mensagem: "Informe o NIF/NIPC da empresa para faturar à empresa.",
+      mensagem: `Informe o ${rotulo} da empresa para faturar à empresa.`,
     };
   }
   if (perfil.codigo === "PT" && !perfil.documento.valida((dados.billing_tax_id ?? "").trim())) {
-    return { campo: "billing_tax_id", mensagem: "NIF/NIPC inválido" };
+    return { campo: "billing_tax_id", mensagem: `${rotulo} inválido` };
   }
   if (dados.billing_address_same_as_delivery === false && !preenchido(dados.billing_address)) {
-    return { campo: "billing_address", mensagem: "Informe a morada fiscal da empresa." };
+    return { campo: "billing_address", mensagem: "Informe o endereço fiscal da empresa." };
   }
   return null;
 }

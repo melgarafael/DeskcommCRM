@@ -36,6 +36,7 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: v
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: toastDeErro }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   usePermission: () => false,
   useMoedaDaOrgAtiva: () => null,
 }));

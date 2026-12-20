@@ -21,6 +21,7 @@ const cenario = vi.hoisted(() => ({ get: vi.fn() }));
 
 vi.mock("@/components/inbox/TarefasDaDemanda", () => ({ TarefasDaDemanda: () => null }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useAuth: () => ({
     user: { id: "u-eu", role: "agent", support: null, is_platform_admin: false },
     activeOrg: { orgId: "00000000-0000-4000-8000-0000000005bb", name: "Org", role: "agent" },

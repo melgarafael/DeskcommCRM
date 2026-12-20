@@ -56,6 +56,7 @@ vi.mock("@/lib/api/client", () => ({
 // testes próprios (tarefa-da-demanda-no-inbox, tarefas-da-demanda-no-painel).
 vi.mock("@/components/inbox/TarefasDaDemanda", () => ({ TarefasDaDemanda: () => null }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   // A ficha lê o país da org; o painel, o papel do usuário (podeCriarTarefa).
   useActiveOrg: () => ({ currency: "BRL", country: null, orgId: "org-1" }),
   useAuth: () => ({ user: { support: null }, activeOrg: null }),
