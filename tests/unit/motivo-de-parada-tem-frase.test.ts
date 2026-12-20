@@ -401,4 +401,29 @@ describe("dente da catraca: a fixture prova os dois lados", () => {
     // Definição sem chamador não é emissão: não pode virar exigência de declaração.
     expect(cobrarFrases(varredura, mapa, [], RAIZ).dinamicasSemDeclaracao).toEqual([]);
   });
+
+  it("função exportada chamada só de outro arquivo continua cobrada (#6593)", () => {
+    const varredura = varrerMotivosDeParada({
+      raizDoProjeto: RAIZ,
+      raizes: [`${RAIZ_DAS_FIXTURES}/externa`],
+    });
+    expect(
+      varredura.dinamicas.map((dinamica) => [dinamica.expressao, dinamica.temChamador]),
+      "a função exportada da fixture externa saiu como sem chamador: o chamador dela mora em outro arquivo",
+    ).toEqual([["recusa.reason", true]]);
+
+    expect(
+      cobrarFrases(varredura, mapa, [], RAIZ).dinamicasSemDeclaracao.map((dinamica) => dinamica.expressao),
+      "o motivo dinâmico de uma função exportada passou sem declaração em ORIGENS",
+    ).toEqual(["recusa.reason"]);
+
+    const declaracao: DeclaracaoDeOrigem = {
+      arquivo: `${RAIZ_DAS_FIXTURES}/externa/acao.ts`,
+      expressao: "recusa.reason",
+      porque: "a fixture declara a origem do executor exportado que o registro de outro arquivo chama",
+    };
+    const declarada = cobrarFrases(varredura, mapa, [declaracao], RAIZ);
+    expect(declarada.dinamicasSemDeclaracao).toEqual([]);
+    expect(declarada.declaracoesQuebradas).toEqual([]);
+  });
 });

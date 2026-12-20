@@ -40,8 +40,9 @@ export type Dinamica = {
   linha: number;
   canal: "reason" | "error";
   /**
-   * `false` quando a função que monta o resultado não aparece como valor em
-   * lugar nenhum do arquivo: o objeto literal existe, mas nada o emite (#6593).
+   * `false` quando a função que monta o resultado não é exportada e não aparece
+   * como valor em lugar nenhum do arquivo: o objeto literal existe, mas nada o
+   * emite (#6593).
    */
   temChamador: boolean;
 };
@@ -342,12 +343,17 @@ function ehReferenciaDeValor(no: ts.Identifier): boolean {
  * outro ponto do arquivo? Função declarada e nunca chamada não emite motivo
  * nenhum — o objeto literal existe, mas ninguém chega nele (#6593).
  *
+ * Função EXPORTADA conta como chamada: a varredura lê um arquivo por vez, e o
+ * chamador de uma exportada costuma morar em outro (o registro que importa o
+ * executor). Sem isto, o motivo dinâmico dela deixaria de ser cobrado.
+ *
  * O corpo da própria função não conta: uma função que só se chama continua
  * órfã. Também não contam nome de declaração, import/export nem nome de
  * propriedade — só o uso do identificador como valor (`recusa(...)`,
  * `registerAction({ execute })`, `execute: executeNotifyTeam`).
  */
 function temChamadorNoArquivo(sf: ts.SourceFile, funcao: { nome: string; no: ts.Node }): boolean {
+  if (ehExportada(sf, funcao)) return true;
   let achou = false;
   const visitar = (no: ts.Node): void => {
     if (achou || no === funcao.no) return;
@@ -359,6 +365,40 @@ function temChamadorNoArquivo(sf: ts.SourceFile, funcao: { nome: string; no: ts.
   };
   visitar(sf);
   return achou;
+}
+
+/**
+ * A função sai do arquivo por `export` (na declaração, em `export const x = …`,
+ * em `export { x }` ou em `export default x`)?
+ */
+// ponytail: exportada conta como chamada; se precisar de precisão, procurar o import do nome no repo.
+function ehExportada(sf: ts.SourceFile, funcao: { nome: string; no: ts.Node }): boolean {
+  const temExport = (no: ts.Node): boolean =>
+    ts.canHaveModifiers(no) &&
+    (ts.getModifiers(no) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+  if (ts.isFunctionDeclaration(funcao.no) && temExport(funcao.no)) return true;
+  const declaracao = funcao.no.parent;
+  if (
+    declaracao &&
+    ts.isVariableDeclaration(declaracao) &&
+    ts.isVariableStatement(declaracao.parent.parent) &&
+    temExport(declaracao.parent.parent)
+  ) {
+    return true;
+  }
+  return sf.statements.some(
+    (instrucao) =>
+      (ts.isExportDeclaration(instrucao) &&
+        !instrucao.moduleSpecifier &&
+        instrucao.exportClause !== undefined &&
+        ts.isNamedExports(instrucao.exportClause) &&
+        instrucao.exportClause.elements.some(
+          (elemento) => (elemento.propertyName ?? elemento.name).text === funcao.nome,
+        )) ||
+      (ts.isExportAssignment(instrucao) &&
+        ts.isIdentifier(instrucao.expression) &&
+        instrucao.expression.text === funcao.nome),
+  );
 }
 
 function varrerArquivo(caminho: string, raizDoProjeto: string, saida: Varredura): void {
