@@ -42,6 +42,14 @@ export function useDepoisDeMontar(): boolean {
  * uma consulta desligada no servidor não carrega, e a tela que mostra "sem
  * permissão" não pode virar esqueleto na hidratação. Na navegação pelo cliente
  * `useDepoisDeMontar` já é `true` no primeiro render: nada pisca.
+ *
+ * Proxy, e não `{ ...consulta }`: o resultado do react-query é ele mesmo um
+ * Proxy que anota cada campo LIDO e só re-renderiza quem consome quando um
+ * campo anotado muda (`QueryObserver.trackResult`). O espalhamento lia TODOS os
+ * campos no render da hidratação, e a anotação não se desfaz: quem lê só `data`
+ * passava a renderizar a cada `isFetching` da sondagem. Aqui o campo do estado
+ * do servidor sai da tabela, e o resto é lido — e anotado — só quando quem
+ * consome o lê. Vigiado por `tests/unit/consulta-depois-de-montar-rastreia-so-o-lido.test.tsx`.
  */
 export function useConsultaDepoisDeMontar<TData, TError>(
   consulta: UseQueryResult<TData, TError>,
@@ -49,8 +57,7 @@ export function useConsultaDepoisDeMontar<TData, TError>(
 ): UseQueryResult<TData, TError> {
   const montado = useDepoisDeMontar();
   if (montado) return consulta;
-  return {
-    ...consulta,
+  const doServidor: Readonly<Record<PropertyKey, unknown>> = {
     data: undefined,
     dataUpdatedAt: 0,
     error: null,
@@ -68,5 +75,8 @@ export function useConsultaDepoisDeMontar<TData, TError>(
     isRefetching: false,
     isSuccess: false,
     status: "pending",
-  };
+  } satisfies Partial<UseQueryResult<TData, TError>>;
+  return new Proxy(consulta, {
+    get: (alvo, campo) => (Object.hasOwn(doServidor, campo) ? doServidor[campo] : Reflect.get(alvo, campo)),
+  });
 }
