@@ -289,6 +289,13 @@ describe("o ?qr= só aceita id de canal", () => {
   });
 });
 
+/** As chamadas à reconexão forçada (stop + LOGOUT + start) feitas até aqui. */
+function forcadas() {
+  return postMock.mock.calls.filter(
+    ([, corpo]) => (corpo as { force?: boolean } | undefined)?.force === true,
+  );
+}
+
 describe("Reconectar número já pareado não fica para sempre em «Preparando o código…»", () => {
   it("passado o prazo em STARTING, a janela mostra a saída e o clique força uma vez", async () => {
     vi.useFakeTimers();
@@ -316,18 +323,48 @@ describe("Reconectar número já pareado não fica para sempre em «Preparando o
 
     // Passado o prazo, o texto explica o que houve e o botão existe.
     expect(screen.getByText(/não subiu depois do tempo de espera/)).toBeVisible();
-    const saida = screen.getByRole("button", { name: "Gerar novo QR" });
     await act(async () => {
-      fireEvent.click(saida);
+      fireEvent.click(screen.getByRole("button", { name: "Gerar novo QR" }));
       await vi.advanceTimersByTimeAsync(0);
     });
 
-    // O clique chega à reconexão forçada (stop + LOGOUT + start) uma vez só.
-    const forcadas = postMock.mock.calls.filter(
-      ([, corpo]) => (corpo as { force?: boolean } | undefined)?.force === true,
-    );
-    expect(forcadas).toHaveLength(1);
-    expect(forcadas[0]).toEqual(["/api/v1/channel-sessions/canal-1/reconnect", { force: true }]);
+    // O primeiro clique só pergunta: o force descarta o pareamento (#6639).
+    expect(screen.getByText(/Desconectar este número e gerar um QR novo\?/)).toBeVisible();
+    expect(forcadas()).toHaveLength(0);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    // O Confirmar chega à reconexão forçada (stop + LOGOUT + start) uma vez só.
+    expect(forcadas()).toHaveLength(1);
+    expect(forcadas()[0]).toEqual(["/api/v1/channel-sessions/canal-1/reconnect", { force: true }]);
+  });
+
+  it("Cancelar na confirmação não desconecta o número e volta ao aviso", async () => {
+    vi.useFakeTimers();
+    listagem.data = [canal({ status: "WORKING", phone_number: "5511999999999" })];
+    getPorUrl("STARTING");
+    postMock.mockResolvedValue({});
+
+    render(wrap(<ConnectionsClient wahaConfigured />));
+    fireEvent.click(screen.getByRole("button", { name: "Reconectar" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Gerar novo QR" }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(forcadas(), "o Cancelar chamou a reconexão forçada").toHaveLength(0);
+    expect(screen.queryByText(/Desconectar este número e gerar um QR novo\?/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Gerar novo QR" })).toBeVisible();
   });
 
   it("CONTROLE: SCAN_QR_CODE antes do prazo continua mostrando o QR, sem a saída forçada", async () => {

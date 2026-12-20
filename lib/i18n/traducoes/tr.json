@@ -7895,6 +7895,8 @@
   "Preparando abordagem": "İlk temas hazırlanıyor",
   "Preparando agente…": "Asistan hazırlanıyor…",
   "Preparando o código…": "Kod hazırlanıyor…",
+  "A sessão não subiu depois do tempo de espera. Gere um novo QR para tentar outra vez — o número já pareado vai precisar ser escaneado de novo.": "Oturum bekleme süresi içinde başlamadı. Tekrar denemek için yeni bir QR oluşturun — zaten eşleştirilmiş numaranın yeniden taranması gerekecek.",
+  "Desconectar este número e gerar um QR novo? Será preciso escanear de novo.": "Bu numaranın bağlantısı kesilsin ve yeni bir QR oluşturulsun mu? Yeniden taranması gerekecek.",
   "Preparando rascunho…": "Taslak hazırlanıyor…",
   "Preparando resposta…": "Yanıt hazırlanıyor…",
   "Preparando seu ambiente…": "Ortamınız hazırlanıyor…",

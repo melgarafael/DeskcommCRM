@@ -1203,6 +1203,9 @@ function QrDialog({
   const [pairing, setPairing] = useState(false);
   const [tentativa, setTentativa] = useState(0);
   const [chaveEstourada, setChaveEstourada] = useState<string | null>(null);
+  // A confirmação vale para a espera em que foi pedida: com a mesma chave do
+  // prazo, ela some sozinha quando o status muda ou outra tentativa começa.
+  const [chaveConfirmando, setChaveConfirmando] = useState<string | null>(null);
   const done = useRef(false);
 
   // O prazo é por espera, não por visita à janela: a chave muda quando o status
@@ -1333,40 +1336,59 @@ function QrDialog({
                 {t("Gerar novo QR")}
               </Button>
             </div>
+          ) : estourou && chaveConfirmando === chaveDaEspera ? (
+            // O `force` desconecta o número e obriga a escanear de novo, e o
+            // pareamento talvez voltasse sozinho no restart suave do vigia: o
+            // clique que descarta a credencial pede confirmação (issue #6639).
+            <div className="flex flex-col items-center gap-3 text-center">
+              <p className="text-sm">{t("Desconectar este número e gerar um QR novo? Será preciso escanear de novo.")}</p>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pairing}
+                  onClick={() => setChaveConfirmando(null)}
+                >
+                  {t("Cancelar")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={pairing}
+                  onClick={async () => {
+                    setPairing(true);
+                    try {
+                      await onForcePair(sessionId);
+                      setStatus("STARTING");
+                      setTentativa((v) => v + 1);
+                    } catch (err) {
+                      mostrarErroDeConexao(err, "Não foi possível gerar um novo QR.", t);
+                    } finally {
+                      setPairing(false);
+                    }
+                  }}
+                >
+                  {pairing && <CircleNotch size={14} className="animate-spin" aria-hidden />}
+                  {t("Confirmar")}
+                </Button>
+              </div>
+            </div>
           ) : estourou ? (
             // A sessão passou do prazo curto sem virar QR, conectar nem falhar.
             // Em número já pareado o start suave devolve a sessão para STARTING
             // e ela pode não sair mais de lá: sem esta saída a janela ficava em
             // «Preparando o código…» para sempre. O `force` (stop + LOGOUT +
             // start) descarta a credencial e devolve um QR — é o único caminho
-            // que resolve, e aqui ele existe mesmo com o número já pareado.
+            // que resolve, e aqui ele existe mesmo com o número já pareado,
+            // depois de uma confirmação.
             <div className="flex flex-col items-center gap-3 text-center">
               <p className="text-sm text-error-fg">
                 {t(
                   "A sessão não subiu depois do tempo de espera. Gere um novo QR para tentar outra vez — o número já pareado vai precisar ser escaneado de novo.",
                 )}
               </p>
-              <Button
-                size="sm"
-                disabled={pairing}
-                onClick={async () => {
-                  setPairing(true);
-                  try {
-                    await onForcePair(sessionId);
-                    setStatus("STARTING");
-                    setTentativa((v) => v + 1);
-                  } catch (err) {
-                    mostrarErroDeConexao(err, "Não foi possível gerar um novo QR.", t);
-                  } finally {
-                    setPairing(false);
-                  }
-                }}
-              >
-                {pairing ? (
-                  <CircleNotch size={14} className="animate-spin" aria-hidden />
-                ) : (
-                  <ArrowsClockwise size={14} aria-hidden />
-                )}
+              <Button size="sm" onClick={() => setChaveConfirmando(chaveDaEspera)}>
+                <ArrowsClockwise size={14} aria-hidden />
                 {t("Gerar novo QR")}
               </Button>
             </div>
