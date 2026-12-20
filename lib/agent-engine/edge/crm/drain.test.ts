@@ -975,6 +975,88 @@ it('#2797, controle: um TEXTO mais novo depois da reação continua superando o 
 });
 
 /**
+ * #6519 — reação do cliente à última mensagem do agente abre um turno.
+ *
+ * A opção é do agente (`trigger_config.reacao_abre_turno`, desligada por
+ * padrão). No dreno: evento de reação com a opção ligada enfileira `inbound_turn`
+ * com o id da reação; sem a opção, o evento é consumido sem job. Reação
+ * superada por outra inbound mais nova também não ganha job.
+ */
+const EVENTO_REACAO_ID = '55555555-5555-4555-8555-555555555555';
+
+function eventoDeReacao() {
+  return {
+    ...event,
+    payload: { ...event.payload, inbound_message_id: EVENTO_REACAO_ID, reacao: true },
+    created_at: new Date().toISOString(),
+  };
+}
+
+function poolDaReacao(
+  ligada: boolean,
+  calls: string[],
+  jobs: unknown[][],
+  ultimaInbound?: { id: string },
+) {
+  const base = poolFalso(
+    { type: 'text', media_derived_status: null },
+    calls,
+    { tem_agente: true, tem_roteador: false },
+    { rows: [] },
+    [],
+    versaoDoDono({ trigger_config: { reacao_abre_turno: ligada } }),
+    true,
+  );
+  return {
+    query: vi.fn(async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('returning e.id')) return { rows: [eventoDeReacao()] };
+      if (sql.includes('select id from messages') && sql.includes("direction = 'inbound'")) {
+        calls.push(sql);
+        return { rows: ultimaInbound ? [ultimaInbound] : [] };
+      }
+      if (sql.includes('insert into job_queue')) {
+        calls.push(sql);
+        jobs.push(params);
+        return { rows: [{ id: 'job-da-reacao' }] };
+      }
+      return (base as unknown as pg.Pool).query(sql as never, params as never);
+    }),
+  } as unknown as pg.Pool;
+}
+
+it('#6519: reação com a opção ligada enfileira o inbound_turn do id da reação', async () => {
+  const calls: string[] = [];
+  const jobs: unknown[][] = [];
+  await drainTick(poolDaReacao(true, calls, jobs), knobs, log);
+
+  expect(jobs, 'a reação com a opção ligada não enfileirou turno').toHaveLength(1);
+  expect(jobs[0]?.[2]).toBe('inbound_turn');
+  expect((jobs[0]?.[4] as { inbound_message_id?: string }).inbound_message_id).toBe(EVENTO_REACAO_ID);
+});
+
+it('#6519, controle: reação com a opção desligada é consumida sem job (comportamento de hoje)', async () => {
+  const calls: string[] = [];
+  const jobs: unknown[][] = [];
+  await drainTick(poolDaReacao(false, calls, jobs), knobs, log);
+
+  expect(jobs, 'a reação abriu turno com a opção desligada').toHaveLength(0);
+  expect(calls.some((s) => s.includes("status = 'done'"))).toBe(true);
+});
+
+it('#6519: reação superada por outra inbound mais nova não abre turno', async () => {
+  const calls: string[] = [];
+  const jobs: unknown[][] = [];
+  await drainTick(
+    poolDaReacao(true, calls, jobs, { id: 'texto-mais-novo-depois-da-reacao' }),
+    knobs,
+    log,
+  );
+
+  expect(jobs, 'a reação abriu turno depois de uma inbound mais nova').toHaveLength(0);
+  expect(calls.some((s) => s.includes("status = 'done'"))).toBe(true);
+});
+
+/**
  * #2729 — a segunda camada da regra nº 12: o skip do grupo continua sendo a
  * primeira coisa depois do run-lock, e ele só abre para a chave POR GRUPO
  * `ia_responde = true`. `false`, `null` (linha gravada por uma versão anterior,

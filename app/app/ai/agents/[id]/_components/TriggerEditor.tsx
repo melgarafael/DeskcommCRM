@@ -73,6 +73,8 @@ export interface TriggerValue {
   resume_on_handback?: boolean;
   /** Parar sem responder quando chegar áudio — ausente = desligado. */
   pausar_em_audio?: boolean;
+  /** Reação do cliente à última mensagem do agente abre um turno — ausente = desligado. */
+  reacao_abre_turno?: boolean;
 }
 
 interface Props {
@@ -585,6 +587,25 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
         <p className="text-xs text-muted-foreground">
           {t(
             "Ao chegar um áudio, o agente não envia nenhuma mensagem e a conversa fica para a equipe. Para a IA voltar, clique em Devolver ao automático.",
+          )}
+        </p>
+      </div>
+
+      <div className="space-y-1 rounded-md border border-border/60 p-3">
+        <div className="flex items-center gap-2">
+          <Switch
+            checked={value.reacao_abre_turno === true}
+            onCheckedChange={(v) => onChange({ ...value, reacao_abre_turno: v })}
+            disabled={disabled}
+            id="reacao_abre_turno"
+          />
+          <Label htmlFor="reacao_abre_turno">
+            {t("Abrir um turno quando o cliente reagir à última mensagem do agente")}
+          </Label>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "Quando o cliente reagir (👍, 👎…) à última mensagem que o agente enviou, a IA recebe a reação como texto e pode continuar a conversa. Reação a mensagem antiga, reação removida e reação a mensagem da equipe continuam apenas registradas, sem turno. Respeita atendimento humano, horário e as demais regras do agente.",
           )}
         </p>
       </div>

@@ -43,7 +43,9 @@ import { extrairAtribuicaoMeta } from "../atribuicao-de-anuncio-oficial";
 import { aplicarEfeitosPosEntrada, aplicarOptOutPendente } from "../pos-entrada";
 import { encontrarContatoPorTelefone, encontrarContatoPorTelefoneComAnonimizacao } from "../contato-por-telefone";
 import { marcarConversaComMensagem } from "../marcar-conversa";
-import { gravarReacaoDeMensagem } from "../reacao";
+import { gravarReacaoDeMensagem, type DesfechoDaReacao } from "../reacao";
+import { lerReacaoAbreTurno, reacaoQualificaContraAlvo } from "@/lib/agent-engine/agent/reacao-abre-turno";
+import { opcaoDoAgenteDaConversaCom, type AgenteComVersao } from "@/lib/escalacao/retomada-ao-devolver";
 import { canonicalPhoneBR, phoneLookupVariants } from "../phone-variants";
 import type { ChannelTenantScope } from "../types";
 import { nomeDeArquivoLimpo } from "@/lib/messaging/media/nome-de-arquivo";
@@ -1048,9 +1050,103 @@ export async function ingestMetaReaction(
   // `gravada` e `removida` são a mesma entrega vista pelos dois lados. A
   // remoção apagou uma linha, então não há `messageId` a reportar — `""` é o
   // valor que o chamador já trata como "sem mensagem" nos outros caminhos.
+  if (desfecho.status === "gravada" && e.emoji) {
+    await abrirTurnoDaReacaoSeLigado(admin, orgId, sessao.id, desfecho);
+  }
   return {
     status: "ingested",
     messageId: desfecho.status === "gravada" ? (desfecho.messageId ?? "") : "",
     conversationId: desfecho.conversationId,
   };
+}
+
+/**
+ * #6519 — com a opção do agente ligada, a reação à ÚLTIMA mensagem do agente
+ * (IA) abre um turno como se fosse um texto. Nada aqui pode derrubar a
+ * ingestão: a reação já está gravada e a falha de leitura vira log.
+ *
+ * A decisão é toda fail-closed: sem alvo legível, alvo que não é outbound da
+ * IA, alvo que não é a última mensagem enviada, ou agente que não atende esta
+ * conversa/está assistido ⇒ fica só o registro, o comportamento de antes.
+ */
+async function abrirTurnoDaReacaoSeLigado(
+  admin: Admin,
+  orgId: string,
+  sessionId: string,
+  desfecho: Extract<DesfechoDaReacao, { status: "gravada" }>,
+): Promise<void> {
+  const alvo = desfecho.alvo;
+  if (!desfecho.messageId || !alvo || !desfecho.contactId) return;
+  if (alvo.direction !== "outbound" || alvo.sentVia !== "ai" || alvo.type === "reaction") return;
+  try {
+    const { data: ultima, error: erroUltima } = await admin
+      .from("messages")
+      .select("id")
+      .eq("organization_id", orgId)
+      .eq("conversation_id", desfecho.conversationId)
+      .eq("direction", "outbound")
+      .neq("type", "reaction")
+      .order("sent_at", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (erroUltima) throw new Error(erroUltima.message ?? "erro");
+    const ultimoEnviadoId = (ultima as { id?: string } | null)?.id ?? null;
+    if (!reacaoQualificaContraAlvo(alvo, ultimoEnviadoId)) return;
+
+    const { data: conversa, error: erroConversa } = await admin
+      .from("conversations")
+      .select("active_ai_agent_id, channel_session_id")
+      .eq("organization_id", orgId)
+      .eq("id", desfecho.conversationId)
+      .maybeSingle();
+    if (erroConversa) throw new Error(erroConversa.message ?? "erro");
+    const c = conversa as { active_ai_agent_id?: string | null; channel_session_id?: string | null } | null;
+
+    const { data: agentes, error: erroAgentes } = await admin
+      .from("ai_agents")
+      .select(
+        "id, channel, kind, is_active, paused_at, operation_mode, published_version_id, archived_at, priority, created_at, " +
+          "versao:ai_agent_versions!ai_agents_published_version_id_fkey(status, channel_session_id, trigger_config)",
+      )
+      .eq("organization_id", orgId)
+      .is("archived_at", null);
+    if (erroAgentes) throw new Error(erroAgentes.message ?? "erro");
+
+    const ligada = opcaoDoAgenteDaConversaCom(
+      (agentes ?? []) as unknown as AgenteComVersao[],
+      { channelSessionId: c?.channel_session_id ?? sessionId, activeAgentId: c?.active_ai_agent_id ?? null },
+      lerReacaoAbreTurno,
+    );
+    if (ligada !== true) return;
+
+    const { error } = await admin.rpc("emit_event" as never, {
+      p_event_type: "ai_agent.dispatch_requested",
+      p_entity_kind: "message",
+      p_entity_id: desfecho.messageId,
+      p_payload: {
+        organization_id: orgId,
+        conversation_id: desfecho.conversationId,
+        contact_id: desfecho.contactId,
+        channel_session_id: c?.channel_session_id ?? sessionId,
+        inbound_message_id: desfecho.messageId,
+        reacao: true,
+      },
+      p_metadata: { source: "meta.reaction", request_id: null },
+      p_organization_id: orgId,
+    } as never);
+    if (error) {
+      logger.warn("meta.ingest: emit ai_agent.dispatch_requested da reação falhou", {
+        organization_id: orgId,
+        message_id: desfecho.messageId,
+        detail: error.message.slice(0, 160),
+      });
+    }
+  } catch (err) {
+    logger.warn("meta.ingest: reação não abriu turno — leitura falhou", {
+      organization_id: orgId,
+      message_id: desfecho.messageId,
+      detail: err instanceof Error ? err.message.slice(0, 160) : "unknown",
+    });
+  }
 }

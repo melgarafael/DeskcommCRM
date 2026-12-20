@@ -73,6 +73,7 @@ import {
   type LeadContextResult,
 } from '../edge/crm/get-lead-context';
 import { semACitacao } from './citacao-da-bolha';
+import { montarCorpoDaReacao } from './reacao-abre-turno';
 // #4880 (ponto 2) — o desfecho da citação pedida pelo modelo, e o rótulo `ref`.
 import {
   decidirCitacaoDoEnvio,
@@ -1029,8 +1030,10 @@ export async function loadInboundForJob(
   input: { tenantId: string; conversationId: string; inboundMessageId: string },
   verImagens = true,
 ): Promise<{ body: string; sender: RemetenteDeGrupo | null; type: string } | null> {
-  const result = await db.query<CorpoDaMensagemRow & { metadata: unknown }>(
-    `select type, body, media_url, media_storage_path, media_derived_text, metadata
+  const result = await db.query<
+    CorpoDaMensagemRow & { metadata: unknown; reply_to_message_id?: string | null }
+  >(
+    `select type, body, media_url, media_storage_path, media_derived_text, metadata, reply_to_message_id
        from messages
       where organization_id = $1
         and conversation_id = $2
@@ -1041,8 +1044,44 @@ export async function loadInboundForJob(
   );
   const row = result.rows[0];
   if (row === undefined) return null;
+  // #6519 — a reação que abriu turno chega como TEXTO sintético: emoji + texto
+  // da mensagem reagida + a leitura padrão dos emojis. O modelo lê a regra; o
+  // corpo da linha no banco continua nulo (a Inbox não a desenha como fala).
+  if (row.type === "reaction") {
+    const emoji = emojiDaReacao(row.metadata);
+    const replyTo = typeof row.reply_to_message_id === "string" ? row.reply_to_message_id : null;
+    if (emoji !== null && replyTo !== null) {
+      let textoDoAlvo: string | null = null;
+      try {
+        const alvo = await db.query<CorpoDaMensagemRow & { metadata: unknown }>(
+          `select type, body, media_url, media_storage_path, media_derived_text, metadata
+             from messages
+            where organization_id = $1 and conversation_id = $2 and id = $3
+            limit 1`,
+          [input.tenantId, input.conversationId, replyTo],
+        );
+        if (alvo.rows[0] !== undefined) textoDoAlvo = corpoDaMensagem(alvo.rows[0], verImagens);
+      } catch {
+        // O corpo sintético ainda vale com o emoji e a regra; falta só a citação.
+      }
+      return {
+        body: montarCorpoDaReacao(emoji, textoDoAlvo),
+        sender: lerRemetenteDeGrupo(row.metadata),
+        type: row.type,
+      };
+    }
+  }
   // `type` sai junto: o gancho de extensão decide mídia pelo tipo, nunca pela forma do corpo (#3063).
   return { body: corpoDaMensagem(row, verImagens), sender: lerRemetenteDeGrupo(row.metadata), type: row.type };
+}
+
+/** Emoji da linha de reação (`metadata.reaction.emoji`), ou `null` se ausente/torto. */
+function emojiDaReacao(metadata: unknown): string | null {
+  if (typeof metadata !== "object" || metadata === null) return null;
+  const reaction = (metadata as { reaction?: unknown }).reaction;
+  if (typeof reaction !== "object" || reaction === null) return null;
+  const emoji = (reaction as { emoji?: unknown }).emoji;
+  return typeof emoji === "string" && emoji.trim().length > 0 ? emoji.trim() : null;
 }
 
 /**
@@ -1062,7 +1101,9 @@ export async function loadInboundForJob(
  * anotação: aí a mensagem nova chega ao modelo pela própria releitura.) A mensagem do job continua presa ao id (ler
  * "a última inbound" abriria de novo a corrida descrita em `loadInboundBodyForJob`).
  *
- * Reação (👍) fica fora: não tem turno próprio no drain nem pede resposta.
+ * Reação (👍) fica fora deste recorte: quando ela abre turno próprio (#6519)
+ * o corpo da reação é o sintético de `loadInboundForJob`, não uma fala do
+ * histórico; reação que não abre turno não pede resposta.
  * Sem anotação (follow-up) a comparação dá `null` e a lista vem vazia.
  */
 export async function loadInboundsVistasDepoisDoJob(
