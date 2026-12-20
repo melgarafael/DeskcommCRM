@@ -81,6 +81,24 @@ describe("na organização em sol, a trava lê o preço em soles", () => {
     expect(veta(candidata, "PEN")).toBe(true);
   });
 
+  /**
+   * Escapes medidos na revisão do head 1d320ef83: o `_` do itálico do WhatsApp casava o
+   * `\w` da borda, a trava de letra colada valia também para `S/`, e `k`/`mil` não
+   * multiplicavam. O piso aqui é S/ 10,000, para que `S/ 2k` e `S/ 5mil` sejam veto.
+   */
+  it.each([
+    ["_S/ 1,50_", "PEN:150"],
+    ["_99 soles_", "PEN:9900"],
+    ["S/ 2k", "PEN:200000"],
+    ["S/ 5mil", "PEN:500000"],
+    ["S/1,50x2", "PEN:150"],
+    ["S/ 1,50c/u", "PEN:150"],
+    ["Total.S/ 1,50", "PEN:150"],
+  ])("lê e veta %s", (candidata, preco) => {
+    expect(precos(candidata, "PEN")).toEqual([preco]);
+    expect(decidePromise({ candidate: candidata, table: { minPriceCents: 1_000_000 }, moedaDaOrg: "PEN" }).allow).toBe(false);
+  });
+
   it("e não lê URL nem número colado em letra, nem na org em sol", () => {
     expect(precos("Baixe em dropbox.com/s/9x8y7z", "PEN")).toEqual([]);
     // Só dígitos depois do `/s/`: quem barra é a borda antes do `s`, não a letra colada.

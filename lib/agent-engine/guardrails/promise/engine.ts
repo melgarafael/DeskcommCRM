@@ -62,12 +62,19 @@ const MONEY_EU =
   '(?<![\\d.,])(\\d{1,3}(?:[.\\u0020\\u00a0\\u202f]\\d{3})+(?:,\\d{2})?|\\d+(?:,\\d{2})?)(?![.,\\u0020\\u00a0\\u202f]?\\d)';
 const RE_PRICE_EUR_PREFIX = new RegExp(`€\\s*${MONEY_EU}`, 'gi');
 const RE_PRICE_EUR_SUFFIX = new RegExp(`${MONEY_EU}\\s*(?:€|euros?\\b|EUR\\b)`, 'gi');
-// O token numérico inteiro, que `parseReaisToCents(…, 'PEN')` desambigua. Antes do
-// prefixo, nada de letra, `/` ou `.` colado (URL: `dropbox.com/s/9x8`); depois do número,
-// nada de letra colada (`PEN 32GB`). `PEN` e `SOL` só maiúsculos: "pen drive" não é moeda.
-const RE_PRICE_PEN_PREFIX = /(?<![\w/.])(?:[Ss]\s?\/\.?|PEN)\s*(\d[\d.,]*\d|\d)(?![\d.,]*[A-Za-z])/g;
+// O token numérico inteiro, que `parseReaisToCents(…, 'PEN')` desambigua, e o grupo 2 é o
+// multiplicador ("S/ 2k", "5 mil soles"). As bordas olham LETRA ou DÍGITO (`\p{L}\p{N}`),
+// nunca `\w`: o `_` do itálico do WhatsApp ("_S/ 1,50_") não pode esconder o preço.
+//   - Antes de `S/` e `PEN`: nem letra, nem dígito, nem `/` (URL: `loja.pe/s/12345`).
+//     O ponto não barra: "Total.S/ 1,50" é preço.
+//   - Depois do número, letra colada só barra o código `PEN` ("PEN 32GB" é pen drive); em
+//     `S/`, o que vem colado é unidade ("S/ 1,50c/u", "S/1,50x2") e o preço vale.
+//   - `PEN` e `SOL` só maiúsculos: "pen drive" não é moeda.
+const RE_PRICE_PEN_SIMBOLO = /(?<![\p{L}\p{N}/])[Ss]\s?\/\.?\s*(\d[\d.,]*\d|\d)(\s*(?:mil|k)(?![\p{L}\p{N}]))?/gu;
+const RE_PRICE_PEN_CODIGO =
+  /(?<![\p{L}\p{N}/])PEN\s*(\d[\d.,]*\d|\d)(?:(\s*(?:mil|k))(?![\p{L}\p{N}])|(?![\d.,]*\p{L}))/gu;
 const RE_PRICE_PEN_SUFFIX =
-  /(?<![\w.,])(\d[\d.,]*\d|\d)\s*(?:(?:[Nn]uevos\s+|NUEVOS\s+)?(?:[Ss]ol(?:es)?|SOL(?:ES)?)\b|PEN\b|[Ss]\s?\/\.?)/g;
+  /(?<![\p{L}\p{N}.,])(\d[\d.,]*\d|\d)(\s*(?:mil|k))?\s*(?:(?:(?:[Nn]uevos|NUEVOS)\s+)?(?:[Ss]ol(?:es)?|SOL(?:ES)?)|PEN)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}.,])(\d[\d.,]*\d|\d)\s*[Ss]\s?\/\.?/gu;
 // Desconto: exige a palavra "desconto"/"off" adjacente ao percentual (conservador —
 // "100% satisfação" não é desconto).
 const RE_DISCOUNT_PREFIX = /desconto\s+(?:de\s+)?(\d{1,3})\s*(?:%|por\s*cento)/gi;
@@ -107,8 +114,11 @@ export function extractPromises(body: string, moedaDaOrg?: string): DetectedProm
     for (const cents of collect(re, body, (m) => moneyToCents(m[1] ?? '0')))
       out.push({ kind: 'price', value: cents, moeda: 'EUR' });
   if (moedaDaOrg === 'PEN')
-    for (const re of [RE_PRICE_PEN_PREFIX, RE_PRICE_PEN_SUFFIX])
-      for (const cents of collect(re, body, (m) => parseReaisToCents(m[1] ?? '', 'PEN') ?? -1))
+    for (const re of [RE_PRICE_PEN_SIMBOLO, RE_PRICE_PEN_CODIGO, RE_PRICE_PEN_SUFFIX])
+      for (const cents of collect(re, body, (m) => {
+        const c = parseReaisToCents(m[1] ?? m[3] ?? '', 'PEN');
+        return c === null ? -1 : m[2] ? c * 1000 : c;
+      }))
         if (cents >= 0) out.push({ kind: 'price', value: cents, moeda: 'PEN' });
   for (const pct of collect(RE_DISCOUNT_PREFIX, body, (m) => Number(m[1])))
     out.push({ kind: 'discount', value: pct });
