@@ -15,6 +15,58 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 describe("test:shell", () => {
+  it.each([
+    ["v1.90.0", "origin"],
+    ["", "https://github.com/example/upstream.git"],
+  ])("prepares both kit tags before workers start with local release %s", (local, remote) => {
+    const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+    const kitStep = ci.indexOf("- name: Kit self-host (bash)");
+    expect(kitStep).toBeGreaterThan(0);
+    expect(ci.slice(0, kitStep)).toMatch(
+      /if: matrix\.parte == 9\s+env:\s+GH_TOKEN: \$\{\{ github\.token \}\}\s+run: bash scripts\/conferir-isolamento-do-kit\.sh --prepare-releases >> "\$GITHUB_ENV"/,
+    );
+
+    // Simulate a shallow checkout with neither tag and no network access.
+    const output = execFileSync(
+      "bash",
+      [
+        "-c",
+        `
+          exec 3>&1
+          gh() {
+            case "$*" in
+              "repo view"*) echo example/upstream ;;
+              "release view -R example/upstream "*) echo v1.91.0 ;;
+              "release view"*) echo "$LOCAL_RELEASE" ;;
+              *) return 1 ;;
+            esac
+          }
+          git() {
+            shift 2 # -C <root>
+            case "$1 $2" in
+              "rev-parse -q") return 1 ;;
+              "rev-parse --is-shallow-repository") echo true ;;
+              "fetch -q") echo "$*" >&3 ;;
+              "show "*) echo "update.sh" ;;
+              *) return 1 ;;
+            esac
+          }
+          source "$0" --prepare-releases
+        `,
+        "scripts/conferir-isolamento-do-kit.sh",
+      ],
+      {
+        encoding: "utf8",
+        env: { NODE_ENV: "test", PATH: process.env.PATH, GH_TOKEN: "fixture", LOCAL_RELEASE: local },
+      },
+    );
+    const release = local || "v1.91.0";
+    for (const tag of [release, "v1.63.0"]) {
+      expect(output).toContain(`${remote} +refs/tags/${tag}:refs/tags/${tag}`);
+    }
+    expect(output).toContain(`CONFERENCIA_KIT_RELEASE=${release}\n`);
+  });
+
   it("roda os validadores do instalador", () => {
     const pkg = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as {
       scripts: Record<string, string>;

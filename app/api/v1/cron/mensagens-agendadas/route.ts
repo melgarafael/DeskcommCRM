@@ -48,6 +48,7 @@ import { resolverConversaConectada, avaliarSaudeDoNumero } from "@/lib/agendamen
 import { dentroDaJanelaDoAnexo, prepararAnexoParaConversa } from "@/lib/agendamento-mensagem/anexo-na-troca";
 import { proximoDaSerie } from "@/lib/agendamento-mensagem/serie";
 import type { RegraDeRecorrencia } from "@/lib/agendamento-mensagem/recorrencia";
+import { comLeaseVivo } from "@/lib/agent-engine/queue/lease-vivo";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +56,12 @@ const LOTE = 50;
 const COLUNAS =
   "id, organization_id, conversation_id, contact_id, channel_session_id, created_by_user_id, body, media_storage_path, media_filename, media_mime, media_size_bytes, scheduled_at, se_desconectado, recorrencia, intervalo_dias, inicio_local, termino_local, tz";
 const TRAVA_S = 300;
+// A batida segue a convenção do lease-vivo: um terço da trava entre batidas,
+// teto de três travas — a última batida carimba até 4×TRAVA do claim e, depois
+// do teto, a trava vence no ritmo normal (envio travado não segura a linha
+// para sempre; o comportamento volta a ser o de antes).
+const INTERVALO_DA_BATIDA_MS = (TRAVA_S / 3) * 1000;
+const TETO_DA_BATIDA_MS = TRAVA_S * 3 * 1000;
 
 interface LinhaDevida extends AgendamentoParaEnvio {
   conversation_id: string;
@@ -136,19 +143,52 @@ async function handle(req: NextRequest): Promise<Response> {
 
   for (const candidata of candidatas ?? []) {
     if (!ehOperante(statusDaOrgEmbutida(candidata.organizations))) continue;
-    const trava = new Date(agora.getTime() + TRAVA_S * 1000).toISOString();
+    // A trava conta do MOMENTO DO CLAIM (#6450), não da abertura da rodada: as
+    // linhas da frente do lote podem levar minutos (envio lento, anexo a copiar)
+    // e, com a trava carimbada da hora da rodada, a linha de trás já nascia
+    // vencida — a rodada seguinte reclamava o envio que ainda estava a caminho.
+    const momentoDoClaim = new Date();
+    const trava = new Date(momentoDoClaim.getTime() + TRAVA_S * 1000).toISOString();
     const { data: reservada } = await admin
       .from("mensagens_agendadas")
       .update({ claimed_until: trava })
       .eq("id", candidata.id)
       .eq("status", "agendada")
-      .or(`claimed_until.is.null,claimed_until.lt.${agora.toISOString()}`)
+      .or(`claimed_until.is.null,claimed_until.lt.${momentoDoClaim.toISOString()}`)
       .select(COLUNAS);
     // As colunas vêm do CLAIM, não da leitura da fila: uma edição feita entre as
     // duas não pode sair com o texto antigo.
     let ag = (reservada?.[0] ?? null) as LinhaDevida | null;
     if (!ag) continue;
     resumo.processadas++;
+    // O id do claim não muda: as closures abaixo (batida, envio) capturam o valor,
+    // e o TypeScript não deixa um `let` reatribuído descer estreitado para elas.
+    const idDoClaim = ag.id;
+
+    // A batida da trava (#6450): enquanto o envio roda, a trava se renova a si
+    // mesma com compare-and-set no valor que este claim gravou. Se outra rodada
+    // reclamou a linha, o CAS falha e a batida para — nunca por cima da trava
+    // de quem claimou depois. Se este processo morre, a batida morre junto e a
+    // trava vence no ritmo de antes: a linha volta para a fila, como sempre.
+    let travaAtual = trava;
+    const renovarTrava = async (): Promise<boolean> => {
+      const batida = new Date();
+      const proxima = new Date(batida.getTime() + TRAVA_S * 1000).toISOString();
+      const { data: renovada, error: erroDaBatida } = await admin
+        .from("mensagens_agendadas")
+        .update({ claimed_until: proxima })
+        .eq("id", idDoClaim)
+        .eq("claimed_until", travaAtual)
+        .eq("status", "agendada")
+        .select("id");
+      // Falha do banco não é trava perdida: o cliente devolve `error` em vez de
+      // lançar, e `false` aqui encerraria a batida de vez. Lançando, a batida
+      // registra a falha e tenta de novo no tique seguinte.
+      if (erroDaBatida) throw erroDaBatida;
+      if ((renovada?.length ?? 0) === 0) return false;
+      travaAtual = proxima;
+      return true;
+    };
 
     // Série: a régua decide se segue para a próxima ocorrência. Envio único: não há próxima.
     // Sem recorrência gravada (ou "nenhuma") é envio único: nunca série por engano.
@@ -223,7 +263,19 @@ async function handle(req: NextRequest): Promise<Response> {
             resumo.esperando++;
             continue;
           }
-          const desfecho = await encaminharAgendamento(admin, ag);
+          // O envio roda dentro da batida: captura a linha já estreitada para a
+          // closure — o envio vê exatamente a linha que este claim preparou.
+          const linhaDoEnvio = ag;
+          const desfecho = await comLeaseVivo(
+            {
+              renovar: renovarTrava,
+              intervaloMs: INTERVALO_DA_BATIDA_MS,
+              tetoMs: TETO_DA_BATIDA_MS,
+              log: logger,
+              jobId: ag.id,
+            },
+            () => encaminharAgendamento(admin, linhaDoEnvio),
+          );
           // Org parada no meio do envio: não grava desfecho. O agendamento fica como
           // estava e a rota volta a ele quando a org for operante de novo.
           if (desfecho.desfecho === "org_parada") {
@@ -240,7 +292,11 @@ async function handle(req: NextRequest): Promise<Response> {
 
     const motivoDaOcorrencia = final.status === "encaminhada" ? null : final.motivo;
     const proximo = serie
-      ? proximoDaSerie(regraDaLinha(ag), agora, { status: final.status, motivo: motivoDaOcorrencia })
+      ? proximoDaSerie(regraDaLinha(ag), agora, {
+          status: final.status,
+          motivo: motivoDaOcorrencia,
+          scheduled_at: ag.scheduled_at,
+        })
       : null;
     const agoraIso = new Date().toISOString();
 

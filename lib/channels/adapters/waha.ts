@@ -111,7 +111,11 @@ async function envioComRestricaoClassificada<T>(fazer: () => Promise<T>): Promis
 function enderecoDaMensagem(input: { recipient: string | null; externalId: string }) {
   const client = getWahaClient();
   if (!client) throw new Error("waha_not_configured");
-  const chatId = chatIdFromWaMessageId(input.externalId) ?? input.recipient;
+  // O id de GRUPO pode ter um 4º segmento, o participante
+  // (`true_<grupo>@g.us_<msg>_<participante>`), e `chatIdFromWaMessageId` devolve
+  // então `<grupo>@g.us_<msg>` colados. O chat é o primeiro trecho: nenhum chat
+  // tem `_` (ver `bareWaMessageId`).
+  const chatId = chatIdFromWaMessageId(input.externalId)?.split("_")[0] ?? input.recipient;
   if (!chatId) throw new Error("recipient_unavailable");
   return { client, chatId, messageId: idCompletoDaMensagem(input.externalId, chatId) };
 }
@@ -308,6 +312,18 @@ export const wahaAdapter: ChannelAdapter = {
   }): Promise<void> {
     const { client, chatId, messageId } = enderecoDaMensagem(input);
     await client.deleteMessage(input.sessionRef, chatId, messageId);
+  },
+
+  /**
+   * O restart que NÃO desloga (#5557): a credencial mora no volume do
+   * transporte, então a sessão sobe de novo sem novo pareamento. É o gesto do
+   * vigia para a sessão que diz `WORKING` e está muda; QUANDO fazê-lo é do
+   * vigia, não daqui — este método só sabe COMO.
+   */
+  async restartSession(input: { sessionRef: string }): Promise<void> {
+    const client = getWahaClient();
+    if (!client) throw new Error("waha_not_configured");
+    await client.restartSession(input.sessionRef);
   },
 
   /**

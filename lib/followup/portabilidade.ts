@@ -635,8 +635,13 @@ export function nomeDoImportado(original: string, ocupados: Iterable<string>): s
 // `Record<Idioma, …>`: idioma novo promovido no registro obriga a escolher o locale aqui.
 const LOCALE_DO_ZOD: Record<Idioma, () => { localeError: z.core.$ZodErrorMap }> = {
   "pt-BR": z.locales.pt,
+  // O Zod não separa as duas normas do português: `pt` é o locale que ele tem, e
+  // as mensagens genéricas ("Invalid UUID") são poucas e neutras. Escolher `pt`
+  // aqui é o que impede a variante de sair em inglês (#6017).
+  "pt-PT": z.locales.pt,
   es: z.locales.es,
   en: z.locales.en,
+  fr: z.locales.fr,
 };
 
 /**

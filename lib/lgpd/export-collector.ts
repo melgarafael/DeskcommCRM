@@ -6,6 +6,7 @@
  * (admin client bypasses RLS). PII is NEVER logged — only ids and counts.
  */
 
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { agenteAtende } from "@/lib/ai/agents/no-ar";
 import {
@@ -156,6 +157,16 @@ export interface LeadRow {
   pipeline_id: string;
   stage_id: string;
   title: string | null;
+  /**
+   * Os campos personalizados do negócio (#6578): a anonimização os apaga
+   * (`fn_lgpd_cascade_redact_contact`, passo 5) e é ali que o operador guarda
+   * NIF e morada de faturação, então saem na cópia dele (só no `data.json`). A
+   * descrição NÃO é buscada: é texto livre que a equipe ou a IA (por token)
+   * escreve, sem registro de quem, e sairia da cópia em todo país (doc 110, 1A;
+   * `CAMPOS_DA_EQUIPE` segue de guarda). `lost_reason` não entra: é a avaliação
+   * da equipe sobre a venda, e a cascata não a trata como dado dele.
+   */
+  custom_fields: Record<string, unknown>;
   status: string;
   value_cents: number | null;
   currency: string | null;
@@ -905,6 +916,15 @@ export interface ExportPayload {
   cadencias_eventos?: { id: string; enrollment_id: string; tipo: string; created_at: string }[];
   /** Módulo `amigo` (#4227): o vínculo do titular com o cadastro de paciente no sistema da clínica. */
   amigo_vinculos?: { connection_id: string; patient_id: number; lead_id: string | null }[];
+  feegow_cadastros?: { paciente_id: number | null }[];
+  feegow_recibos?: {
+    dia: string;
+    horario: string;
+    fuso: string | null;
+    estado: string;
+    protocolo: number | null;
+    criado_em: string;
+  }[];
   /** Módulo `hotelaria` (migration 9636): as reservas do titular nos hotéis da empresa. */
   hotelaria_reservas?: HotelariaReservaRow[];
   /** Módulo `hotelaria`: a amostra do PMS em captura, só quando o titular aparece nela. */
@@ -1700,7 +1720,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   if (contactId) {
     const { data, error } = await admin
       .from("crm_leads")
-      .select("id, pipeline_id, stage_id, title, status, value_cents, currency, created_at")
+      .select("id, pipeline_id, stage_id, title, custom_fields, status, value_cents, currency, created_at")
       .eq("organization_id", organizationId)
       .eq("contact_id", contactId)
       .order("created_at", { ascending: false })
@@ -1856,6 +1876,40 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
+  // As tabelas opcionais existem após a instalação, inclusive se o módulo for suspenso.
+  let feegow: Pick<ExportPayload, "feegow_cadastros" | "feegow_recibos"> = {};
+  if (contactId) {
+    const { data: modulo, error: erroModulo } = await admin
+      .from("modulos_instalados")
+      .select("modulo")
+      .eq("modulo", "feegow")
+      .maybeSingle();
+    if (erroModulo) throw new Error("feegow_export_module_read_failed");
+    if (modulo) {
+      // O catálogo gerado não inclui tabelas provisionadas sob demanda.
+      const banco = admin as unknown as SupabaseClient;
+      const [cadastros, recibos] = await Promise.all([
+        banco
+          .from("feegow_cadastros")
+          .select("paciente_id")
+          .eq("organization_id", organizationId)
+          .eq("contact_id", contactId)
+          .limit(500),
+        banco
+          .from("feegow_recibos")
+          .select("dia, horario, fuso, estado, protocolo, criado_em")
+          .eq("organization_id", organizationId)
+          .eq("contact_id", contactId)
+          .order("criado_em", { ascending: false })
+          .limit(500),
+      ]);
+      if (cadastros.error || recibos.error) throw new Error("feegow_export_load_failed");
+      conferirTeto("feegow_cadastros", cadastros.data, 500);
+      conferirTeto("feegow_recibos", recibos.data, 500);
+      feegow = { feegow_cadastros: cadastros.data, feegow_recibos: recibos.data };
+    }
+  }
+
   // Módulo `hotelaria` (migration 9636), pelo mesmo caminho de amigo: o REGISTRO
   // diz se o módulo existe; ausente, a chave nem aparece e a tabela nem é
   // consultada. Suspenso também exporta. O hóspede não é copiado na reserva (a
@@ -1912,7 +1966,14 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     if (contactId) {
       q = q.eq("contact_id", contactId);
     } else if (externalCustomerId) {
-      q = q.eq("customer_external_id", externalCustomerId);
+      // O id externo do pedido de LGPD é o do cliente na NUVEMSHOP (só os
+      // webhooks dela abrem pedido com ele; o contato acima é resolvido pela
+      // mesma chave). Outros conectores gravam o id do cliente DELES na mesma
+      // coluna, e números iguais em plataformas diferentes são pessoas
+      // diferentes: sem o provedor no filtro, a cópia traria pedido de outro
+      // cliente. Filtrar aqui, e não prefixar o valor, deixa as linhas já
+      // gravadas como estão.
+      q = q.eq("external_provider", "nuvemshop").eq("customer_external_id", externalCustomerId);
     }
     const { data, error } = await q;
     if (error) {
@@ -3014,6 +3075,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     // (inclusive suspenso), entrega suas seções, mesmo sem linhas do titular.
     ...(cadenciasInstaladas ? { cadencias_inscricoes, cadencias_eventos } : {}),
     ...(amigoInstalado ? { amigo_vinculos } : {}),
+    ...feegow,
     ...(hotelariaInstalada ? { hotelaria_reservas, hotelaria_amostras } : {}),
     orders,
     activities,

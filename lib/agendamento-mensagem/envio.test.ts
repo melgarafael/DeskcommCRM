@@ -67,6 +67,9 @@ function admin() {
         };
         return query;
       }
+      if (table === "mensagens_agendadas_envios") {
+        return { insert: async () => ({ error: null }) };
+      }
       if (table !== "mensagens_agendadas") throw new Error(`Unexpected table: ${table}`);
       let patch: Record<string, unknown> | null = null;
       const filters: Record<string, unknown> = {};
@@ -140,6 +143,27 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.useRealTimers());
+
+describe("daily messages when Santiago skips midnight", () => {
+  it.each([
+    // The old conversion put September 6 at 23:30 on September 5. Do not send it again at 01:30.
+    ["2026-09-06T03:30:00+00:00", "2026-09-07T03:30:00.000Z"],
+    // A delayed September 5 send processed at the same instant must keep September 6.
+    ["2026-09-05T04:30:00+00:00", "2026-09-06T04:30:00.000Z"],
+  ])("advances from the stored occurrence %s to %s", async (scheduledAt, next) => {
+    vi.setSystemTime(new Date("2026-09-06T03:30:00Z"));
+    Object.assign(appointment, {
+      tz: "America/Santiago",
+      inicio_local: "2026-09-05T00:30",
+      recorrencia: "diaria",
+      scheduled_at: scheduledAt,
+    });
+
+    expect((await tick()).status).toBe(200);
+    expect(sendMessageHandler).toHaveBeenCalledOnce();
+    expect(appointment).toMatchObject({ status: "agendada", scheduled_at: next });
+  });
+});
 
 describe("scheduled messages and connection lookup failures", () => {
   it.each(["cancelar", "esperar"])(

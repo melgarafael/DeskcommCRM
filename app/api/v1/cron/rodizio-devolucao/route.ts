@@ -7,12 +7,14 @@
  * Para cada organização que ligou o prazo em
  * `settings.routing.unanswered_return_minutes`, varre as conversas que têm dono
  * e cujo ÚLTIMO evento de atribuição veio do RODÍZIO (`reason = 'routing'`).
- * Passado o prazo desde essa entrega sem NENHUMA mensagem humana na conversa
- * (`sent_via` `user`, do inbox, ou `external_device`, do celular), solta o dono
- * — a conversa volta para a fila — e marca `conversations.metadata` para que
- * aquela pessoa não receba ESTA conversa de novo por 24 h. Quem reentrega é o
- * `routing-worker`, que lê a mesma marca e a respeita
- * (`filtrarCandidatosExcluidos`, em `lib/routing/worker.ts`).
+ * Passado o prazo desde essa entrega sem NENHUMA resposta humana na conversa
+ * (`sent_via` `user`/`crm`/`external_device`, ou envio em nome de uma pessoa),
+ * solta o dono — a conversa volta para a fila — e marca `conversations.metadata`
+ * para que aquela pessoa não receba ESTA conversa de novo por 24 h. Quem
+ * reentrega é o `routing-worker`, que lê a mesma marca e a respeita
+ * (`filtrarCandidatosExcluidos`, em `lib/routing/worker.ts`). Reação, aviso de
+ * sistema e histórico importado NÃO são resposta (#6123): a régua é a mesma da
+ * 9698, nas duas camadas.
  *
  * A regra pura (quem vence, o que fica de fora, e por quê) mora em
  * `lib/escalacao/devolucao-ao-rodizio.ts`. Aqui só há I/O e a ordem das
@@ -70,9 +72,12 @@ import { recursoOcioso } from "@/lib/cron/piso-ocioso";
 import {
   avaliarEntregaAoRodizio,
   CHAVE_DA_DEVOLUCAO_AO_RODIZIO,
+  FORA_DO_HISTORICO_IMPORTADO,
   houveRespostaHumanaDepoisDaEntrega,
   lerPrazoDeDevolucaoAoRodizioMinutos,
   registrarDevolucaoAoRodizio,
+  SENT_VIA_DA_EQUIPE,
+  TIPOS_QUE_NAO_SAO_FALA_FILTRO,
   type ConversaEntregueAoRodizio,
   type MarcasDeDevolucaoAoRodizio,
 } from "@/lib/escalacao/devolucao-ao-rodizio";
@@ -148,30 +153,71 @@ async function ultimoEventoPorConversa(
  * entrega" é da regra pura (`houveRespostaHumanaDepoisDaEntrega`) — assim só há
  * uma definição de "respondeu" no repositório. `lido: false` (erro de banco) é
  * fail-closed: sem ler, não se devolve.
+ *
+ * A régua é a MESMA da `fn_conversation_return_to_ai` (9698) e do gatilho
+ * `trg_mensagem_do_vendedor_e_atividade` (0686) — as duas devoluções não podem
+ * discordar sobre o que é uma resposta (#6123):
+ *
+ *   (sent_via in ('user','crm','external_device') or sent_on_behalf_of_user_id is not null)
+ *   and type not in ('reaction','system')
+ *   and coalesce(metadata->>'historico_importado','') <> 'true'
+ *
+ * "Quem enviou" é uma DISJUNÇÃO, e o envio em nome de uma pessoa chega com
+ * `sent_via = 'system'`: um filtro `in` sozinho não a expressa. As duas metades
+ * vão em DUAS leituras, uma por lado da disjunção, e vale a mais nova — aninhar
+ * `and`/`or` numa expressão de texto do PostgREST erraria calado para "não
+ * respondeu". A função no banco (9717) faz o `exists` único: é ela quem decide
+ * sob o lock, quando esta leitura já ficou velha.
  */
 async function ultimaRespostaHumana(
   admin: SupabaseClient,
   organizationId: string,
   conversationId: string,
 ): Promise<{ lido: boolean; em: string | null }> {
-  const { data, error } = await admin
+  // As duas leituras compartilham o que é AND na régua: saída, sem reação nem
+  // aviso de sistema, fora do acervo importado.
+  const pelaEquipe = admin
     .from("messages")
     .select("created_at")
     .eq("organization_id", organizationId)
     .eq("conversation_id", conversationId)
     .eq("direction", "outbound")
-    .in("sent_via", ["user", "external_device"])
+    .in("sent_via", [...SENT_VIA_DA_EQUIPE])
+    .not("type", "in", TIPOS_QUE_NAO_SAO_FALA_FILTRO)
+    .or(FORA_DO_HISTORICO_IMPORTADO)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (error) {
+
+  const emNomeDe = admin
+    .from("messages")
+    .select("created_at")
+    .eq("organization_id", organizationId)
+    .eq("conversation_id", conversationId)
+    .eq("direction", "outbound")
+    .not("sent_on_behalf_of_user_id", "is", null)
+    .not("type", "in", TIPOS_QUE_NAO_SAO_FALA_FILTRO)
+    .or(FORA_DO_HISTORICO_IMPORTADO)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const [equipe, emNome] = await Promise.all([pelaEquipe, emNomeDe]);
+  const erro = equipe.error ?? emNome.error;
+  if (erro) {
     logger.warn("[rodizio-devolucao] não consegui ler a última resposta humana", {
       conversation_id: conversationId,
-      error: error.message,
+      error: erro.message,
     });
     return { lido: false, em: null };
   }
-  return { lido: true, em: (data as { created_at: string } | null)?.created_at ?? null };
+  const datas = [equipe.data, emNome.data]
+    .map((linha) => (linha as { created_at: string } | null)?.created_at)
+    .filter((data): data is string => typeof data === "string");
+  // A mais nova das duas, comparada em epoch: o PostgREST devolve ISO, mas dois
+  // fusos escritos de formas diferentes quebrariam um `>` de texto.
+  const em = datas.sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
+  return { lido: true, em };
 }
 
 /**

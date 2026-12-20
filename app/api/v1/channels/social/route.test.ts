@@ -18,6 +18,7 @@ const h = vi.hoisted(() => {
     unlink: vi.fn(),
     resync: vi.fn(),
     estados: vi.fn(),
+    ingest: vi.fn(),
   };
 });
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: h.role }));
@@ -38,6 +39,10 @@ vi.mock("@/lib/channels/social/store", () => ({
 vi.mock("@/lib/channels/social/client", async (original) => ({
   ...(await original<typeof SocialClient>()),
   listSocialAccounts: h.accounts,
+}));
+vi.mock("@/lib/channels/social/ingest", () => ({
+  FalhaAoGravarConversaDeComentario: class FalhaAoGravarConversaDeComentario extends Error {},
+  ingerirComentariosDoVideo: h.ingest,
 }));
 // O cálculo do estado tem suíte própria; a rota é provada com ele dublado.
 vi.mock("@/lib/channels/social/estado-do-webhook", () => ({
@@ -194,4 +199,72 @@ it("ressincroniza o webhook sob o tenant confiável, com a origem atual, e audit
     }),
   );
   expect((await call({ action: "resync" })).status).toBe(400);
+});
+it("lê os comentários de um vídeo no canal do YouTube e audita o desfecho", async () => {
+  h.channels.mockResolvedValue([
+    {
+      id: "ch-yt",
+      accountId: "a".repeat(24),
+      display_name: "youtube · canal",
+      status: "WORKING",
+      metadata: {
+        social_platform: "youtube",
+        canal_de_comentarios: true,
+        youtube_channel_id: "UCcanal",
+      },
+    },
+  ]);
+  h.ingest.mockResolvedValue({
+    status: "lido",
+    videoId: "dQw4w9WgXcQ",
+    total: 2,
+    novas: 1,
+    duplicadas: 1,
+    proximoToken: null,
+    comentarios: [],
+  });
+  const response = await call({
+    action: "comments",
+    account_id: "a".repeat(24),
+    video_id: "https://youtu.be/dQw4w9WgXcQ",
+  });
+  expect(response.status).toBe(200);
+  expect(h.ingest).toHaveBeenCalledWith(
+    {},
+    { organizationId: "trusted", sessaoId: "ch-yt", videoId: "dQw4w9WgXcQ" },
+  );
+  expect(h.audit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "channel.social_comments_read",
+      organizationId: "trusted",
+      metadata: expect.objectContaining({ operation: "comments", total: 2, novas: 1 }),
+    }),
+  );
+});
+it("recusa a leitura de comentários em canal que não é o canal de comentários do YouTube", async () => {
+  h.channels.mockResolvedValue([
+    {
+      id: "ch-ig",
+      accountId: "a".repeat(24),
+      display_name: "instagram · brand",
+      status: "WORKING",
+      metadata: { social_platform: "instagram" },
+    },
+  ]);
+  const response = await call({
+    action: "comments",
+    account_id: "a".repeat(24),
+    video_id: "dQw4w9WgXcQ",
+  });
+  expect(response.status).toBe(422);
+  expect(h.ingest).not.toHaveBeenCalled();
+});
+it("recusa link de vídeo inválido sem chamar o leitor", async () => {
+  const response = await call({
+    action: "comments",
+    account_id: "a".repeat(24),
+    video_id: "https://example.com/nao-e-video",
+  });
+  expect(response.status).toBe(422);
+  expect(h.ingest).not.toHaveBeenCalled();
 });

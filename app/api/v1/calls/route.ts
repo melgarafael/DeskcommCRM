@@ -34,9 +34,17 @@ import { createCallSchema, listCallsQuerySchema } from "@/lib/schemas/calls";
 import { validateRequest } from "@/lib/schemas/_validate";
 import { createClient } from "@/lib/supabase/server";
 import { originateCall } from "@/lib/voip/ariClient";
-import { TRONCO_NAO_CONFIGURADO, troncoDaOrganizacao } from "@/lib/voip/tronco-da-organizacao";
-import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
-import { excluirContatosPessoais } from "@/lib/contacts/excluir-pessoais";
+import {
+  NUMERO_DE_SAIDA_EXIGE_TRONCO_DA_ORGANIZACAO,
+  NUMERO_DE_SAIDA_INVALIDO,
+  numeroElegivel,
+  numerosDaOrganizacao,
+} from "@/lib/voip/numero-de-saida";
+import {
+  TRONCO_NAO_CONFIGURADO,
+  troncoDaOrganizacao,
+  troncoSalvoDaOrganizacao,
+} from "@/lib/voip/tronco-da-organizacao";
 
 export const dynamic = "force-dynamic";
 
@@ -108,30 +116,56 @@ export async function GET(req: NextRequest): Promise<Response> {
     return fail("validation_failed", "Query inválida.", 422, { requestId, details: parsed.error.flatten() });
   }
   const q = parsed.data;
+  // O status apresentado é derivado de status + end_reason, após a consulta.
+  // Não ofereça um total paginado incorreto para esse filtro.
+  if (q.page !== undefined && q.status) {
+    return fail("validation_failed", "O filtro de status não está disponível na paginação.", 422, {
+      requestId,
+    });
+  }
 
   const supabase = authz.supabase;
   let query = supabase
     .from("voice_calls")
-    .select(LIST_COLS)
+    .select(LIST_COLS, q.page !== undefined ? { count: "exact" } : undefined)
     .eq("organization_id", organizationId)
-    .eq("provider", "sip")
-    .order("started_at", { ascending: false })
-    .limit(q.limit);
+    .eq("provider", "sip");
+  if (q.page !== undefined) {
+    const inicio = (q.page - 1) * q.limit;
+    query = query
+      .order("started_at", { ascending: q.order_dir === "asc", nullsFirst: false })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + q.limit - 1);
+  } else {
+    query = query.order("started_at", { ascending: false }).limit(q.limit);
+  }
 
   // Chamada de pessoal fica ESCONDIDA (spec 21, etapa 14): some do histórico e
   // só volta ao desmarcar. A de bloqueado continua aparecendo como recusada
-  // (`contact_blocked` → `canceled` em `mapStatusParaApi`) — por isso o filtro
-  // é só de pessoal, pela mesma primitiva de ids da lista do inbox.
-  //
-  // A EXCLUSÃO é a régua única (`excluirContatosPessoais`): `not in` sozinho
-  // descartaria também a chamada sem contato (`NULL NOT IN (...)` = NULL), que
-  // é o caso de todo número que ainda não virou contato (#6013).
-  const pessoais = await idsDeContatosPessoais(supabase, organizationId);
-  query = excluirContatosPessoais(query, pessoais);
+  // (`contact_blocked` → `canceled` em `mapStatusParaApi`). O corte é o campo
+  // calculado `contato_pessoal` (migration 9765): o `coalesce` preserva a
+  // chamada sem contato (contact_id NULL), caso de todo número que ainda não
+  // virou contato (#6013), sem lista de ids na URL/limite.
+  query = query.eq("contato_pessoal", false);
 
   if (q.direction) query = query.eq("direction", q.direction);
 
-  const { data, error } = await query;
+  const { data, error, count } = await query;
+  if (q.page !== undefined && error?.code === "PGRST103") {
+    let contagem = supabase
+      .from("voice_calls")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", organizationId)
+      .eq("provider", "sip")
+      .eq("contato_pessoal", false);
+    if (q.direction) contagem = contagem.eq("direction", q.direction);
+    const { count: total, error: falha } = await contagem;
+    if (falha || total === null)
+      return fail("internal_error", falha?.message ?? "Falha ao contar chamadas.", 500, {
+        requestId,
+      });
+    return ok([], { requestId, meta: { total, page: q.page, page_size: q.limit } });
+  }
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
   const rows = (data ?? []).map((row) => {
@@ -158,7 +192,12 @@ export async function GET(req: NextRequest): Promise<Response> {
   // banco) — aplicado aqui em vez de no query builder acima.
   const filtered = q.status ? rows.filter((r) => r.status === q.status) : rows;
 
-  return ok(filtered, { requestId });
+  return ok(filtered, {
+    requestId,
+    ...(q.page !== undefined
+      ? { meta: { total: count ?? 0, page: q.page, page_size: q.limit } }
+      : {}),
+  });
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
@@ -229,6 +268,40 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
   }
 
+  // Número de saída (caller ID). Até aqui era sempre o da INSTALAÇÃO, em
+  // `VOIP_DEFAULT_CALLER_ID`, mesmo com a organização cadastrando os próprios
+  // DIDs. Quem liga pode pedir um número da organização (`fromNumberId`); o
+  // número em si nunca vem do corpo — sai de `phone_numbers`, com o escopo da
+  // organização, e número inativo ou de outra organização é recusado ANTES de
+  // criar a linha em `voice_calls` (nenhuma chamada órfã, nenhum originate).
+  // Sem pedido, o env continua valendo: instalação que já configurou o caller
+  // ID por env não muda de comportamento.
+  let callerId = process.env.VOIP_DEFAULT_CALLER_ID;
+  let numeroDeSaidaId: string | null = null;
+  if (input.fromNumberId) {
+    // Só no tronco da própria organização. No da instalação (fallback do env)
+    // o pedido é recusado e o caller ID segue sendo o do operador.
+    if ((await troncoSalvoDaOrganizacao(supabase, activeOrg.orgId)) !== trunkEndpoint) {
+      const r = NUMERO_DE_SAIDA_EXIGE_TRONCO_DA_ORGANIZACAO;
+      return fail(r.code, r.message, r.status, { requestId });
+    }
+    const numeros = await numerosDaOrganizacao(supabase, activeOrg.orgId);
+    if (!numeros) {
+      return fail("internal_error", "Falha ao ler os números da organização.", 500, { requestId });
+    }
+    const escolhido = numeroElegivel(numeros, input.fromNumberId);
+    if (!escolhido) {
+      return fail(
+        NUMERO_DE_SAIDA_INVALIDO.code,
+        NUMERO_DE_SAIDA_INVALIDO.message,
+        NUMERO_DE_SAIDA_INVALIDO.status,
+        { requestId },
+      );
+    }
+    callerId = escolhido.number;
+    numeroDeSaidaId = escolhido.id;
+  }
+
   // Gerado ANTES do insert e passado como `channelId` pro ARI (originateCall):
   // fecha a race entre o worker recebendo StasisStart (via WebSocket, processo
   // separado) e este handler gravando asterisk_channel_id DEPOIS que o ARI
@@ -261,7 +334,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   try {
     const channel = await originateCall({
       toNumber: input.toNumber,
-      fromNumber: process.env.VOIP_DEFAULT_CALLER_ID,
+      fromNumber: callerId,
       trunkEndpoint,
       callerLabel: input.mode,
       channelId,
@@ -274,7 +347,12 @@ export async function POST(req: NextRequest): Promise<Response> {
       resourceType: "voice_calls",
       resourceId: callRow.id,
       requestId,
-      metadata: { direction: "outbound", mode: input.mode, to_number: input.toNumber },
+      metadata: {
+        direction: "outbound",
+        mode: input.mode,
+        to_number: input.toNumber,
+        ...(numeroDeSaidaId ? { from_number_id: numeroDeSaidaId } : {}),
+      },
     });
 
     return ok({ callId: callRow.id, channelId: channel.id }, { status: 201, requestId });

@@ -25,6 +25,8 @@ import { autoriaDaMudanca } from "@/lib/operacao/autoria";
 import type { Conditions } from "@/lib/automation/conditions";
 import { updateAutomationRuleSchema } from "@/lib/schemas";
 import {
+  MENSAGEM_DA_RESPOSTA_PRIVADA_FORA_DO_COMENTARIO,
+  acoesForaDoGatilhoDaRespostaPrivada,
   acoesQueFechamLaco,
   condicoesQueSoExistemNoNegocioAlterado,
   MENSAGEM_DO_CAMPO_ALTERADO_FORA_DO_GATILHO,
@@ -63,7 +65,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   if (!parsed.success) {
     return fail("invalid_request", t("Dados inválidos."), 400, {
       requestId,
-      details: parsed.error.flatten(),
+      details: parsed.error.flatten((issue) => t(issue.message)),
     });
   }
 
@@ -103,6 +105,24 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     ).length
   ) {
     return fail("invalid_request", t(MENSAGEM_DO_LACO_DE_LEAD), 400, { requestId });
+  }
+
+  // #5932 — o PATCH parcial pode trocar SÓ o gatilho (deixando a ação) ou SÓ
+  // as ações (deixando o gatilho). O schema só vê o par quando os dois vêm
+  // juntos; aqui a régua é a do par MESCLADO, a mesma da criação. Sem isto, a
+  // regra antiga salva e passa a falhar em toda execução com
+  // `evento_sem_comentario`.
+  if (
+    (parsed.data.trigger_event !== undefined || parsed.data.actions !== undefined) &&
+    acoesForaDoGatilhoDaRespostaPrivada(
+      parsed.data.trigger_event ?? gravada.trigger_event,
+      parsed.data.actions ?? gravada.actions ?? [],
+    ).length
+  ) {
+    return fail("invalid_request", t(MENSAGEM_DA_RESPOSTA_PRIVADA_FORA_DO_COMENTARIO), 400, {
+      requestId,
+      details: { campo: "actions" },
+    });
   }
 
   // ── A ETAPA DE PERDA EXIGE MOTIVO — RECUSADA NO CADASTRO (#4297) ───────────

@@ -74,7 +74,8 @@ async function simular(c: Cenario): Promise<Resumo> {
       if (sql.includes('update job_queue set run_after')) {
         const job = fila.find((j) => j.id === params[0]);
         if (job !== undefined && job.status === 'pending') job.runAfter = Date.parse(String(params[1]));
-        return { rows: [] };
+        // `rowCount` do UPDATE real: 1 quando a linha andou (#6128).
+        return { rows: [], rowCount: job === undefined ? 0 : 1 };
       }
       if (!sql.includes('select id, payload, created_at, run_after from job_queue')) {
         throw new Error(`consulta inesperada: ${sql}`);

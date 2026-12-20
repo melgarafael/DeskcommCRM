@@ -10,6 +10,8 @@ import {
   type ExtensionManifest,
 } from "./manifest";
 import type { InstalledExtensionView, PreviousVersionView } from "./view";
+import { aceitePendente } from "./aceite-do-turno";
+import type { ExtensionPermission } from "./capacidades";
 
 export const MOTIVO_API_INCOMPATIVEL =
   "Esta extensão não é compatível com a API disponível nesta instalação.";
@@ -108,6 +110,8 @@ export function montarInstalada({
         revision: number;
         configuration: ExtensionConfiguration;
         deactivated_by_removal_at: string | null;
+        /** O aceite do dono da organização (#3076); nulo/ausente = nada aceito. */
+        accepted_permissions?: string[] | null;
         consented_areas?: string[];
       }
     | undefined;
@@ -115,6 +119,19 @@ export function montarInstalada({
   activeOrganizations?: number | null;
 }): InstalledExtensionView {
   const leitura = artifact && catalog ? lerManifestoAdmitido(artifact) : null;
+  // O ACEITE (o que o dono concedeu) e a PENDÊNCIA (o que a versão vigente exige e ele ainda não
+  // aceitou) andam juntos na view porque, separados, cada um mente: só `permissions` diria que a
+  // extensão responde ao cliente; só `accepted_permissions` esconderia o que falta aceitar.
+  const aceitas: ExtensionPermission[] = [...(binding?.accepted_permissions ?? [])] as ExtensionPermission[];
+  const manifestoLegivel = leitura?.ok ? leitura.manifest : null;
+  const pendentes: readonly ExtensionPermission[] =
+    manifestoLegivel === null || manifestoLegivel.contributions.turn_flow === undefined
+      ? []
+      : aceitePendente({
+          declaradas: manifestoLegivel.permissions,
+          aceitas,
+          fluxo: manifestoLegivel.contributions.turn_flow,
+        });
   const comum = {
     id: item.id,
     catalog_id: item.catalog_id,
@@ -124,6 +141,8 @@ export function montarInstalada({
     version: item.version,
     // O contrato v1 só admite esta permissão, na admissão do catálogo e no parser.
     permissions: ["navigation.tasks"] as ExtensionManifest["permissions"],
+    accepted_permissions: aceitas,
+    pending_permissions: [...pendentes],
     enabled: binding?.enabled ?? false,
     revision: binding?.revision ?? 0,
     installation_revision: item.revision,
@@ -150,6 +169,8 @@ export function montarInstalada({
       // manifesto que o host recusou (a mesma razão pela qual a paleta gravada continua
       // preservada no vínculo — a tela só não a edita por aqui).
       theme_palette: null,
+      // Sem `contributions.layout` legível não há disposição a oferecer.
+      layout_offered: null,
       // Sem manifesto legível não há perfil, e a tela não oferece o interruptor.
       profile: null,
       compatible: false,
@@ -175,6 +196,9 @@ export function montarInstalada({
     // `contributions.theme` fica sem campo. O manifesto já passou pelo contrato desta
     // versão em `lerManifestoAdmitido`, então o valor é uma paleta conhecida.
     theme_palette: leitura.manifest.contributions.theme?.palette ?? null,
+    // Mesma regra do tema: o que o manifesto declara, e nada mais. O campo da
+    // tela nasce daqui em vez de uma lista fixa de disposições.
+    layout_offered: leitura.manifest.contributions.layout?.id ?? null,
     profile: leitura.manifest.profile,
     compatible: compatibility.compatible,
     compatibility_reason: compatibility.compatible ? null : MOTIVO_API_INCOMPATIVEL,

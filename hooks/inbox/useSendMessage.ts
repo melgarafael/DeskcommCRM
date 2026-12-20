@@ -35,6 +35,8 @@ interface SendArgs {
   reply_to_message_id?: string;
   /** Quem a mensagem menciona num grupo (#5879): o JID de cada participante. */
   mentions?: string[];
+  /** #6541: envia esta mensagem sem o prefixo da assinatura do atendente. */
+  sem_assinatura?: boolean;
   metadata?: Record<string, unknown>;
 }
 
@@ -82,7 +84,7 @@ export function useSendMessage() {
    */
   const chaves = useRef(new Map<string, { chave: string; falhouEm: number }>());
 
-  return useMutation({
+  const envio = useMutation({
     mutationFn: async (input: SendArgs) => {
       const identidade = identidadeDoEnvio(input);
       const anterior = chaves.current.get(identidade);
@@ -213,4 +215,31 @@ export function useSendMessage() {
       });
     },
   });
+  /**
+   * #6262 — os callbacks passados ao `mutate` pertencem ao OBSERVER, e o
+   * TanStack Query v5 só executa os da ÚLTIMA chamada quando dois envios se
+   * sobrepõem. Aqui cada chamada tem o seu `mutateAsync` e dispara os próprios
+   * `onSuccess`/`onError`/`onSettled`: o que falhou continua restaurável mesmo
+   * depois de outro envio ter saído. Os callbacks do hook (`onSuccess`,
+   * `onError`) continuam no `useMutation` e rodam para toda mutação.
+   */
+  return {
+    ...envio,
+    mutate: (
+      entrada: SendArgs,
+      opcoes?: Parameters<typeof envio.mutate>[1],
+    ) => {
+      const contexto = { client: qc, meta: undefined };
+      void envio.mutateAsync(entrada).then(
+        (dados) => {
+          opcoes?.onSuccess?.(dados, entrada, undefined, contexto);
+          opcoes?.onSettled?.(dados, null, entrada, undefined, contexto);
+        },
+        (erro) => {
+          opcoes?.onError?.(erro, entrada, undefined, contexto);
+          opcoes?.onSettled?.(undefined, erro, entrada, undefined, contexto);
+        },
+      );
+    },
+  };
 }

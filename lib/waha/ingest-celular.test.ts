@@ -14,6 +14,7 @@ vi.mock("@/lib/escalacao/atendimento-manual", async (importOriginal) => {
 
 import { audit } from "@/lib/audit";
 import { pausarIaPorAtendimentoManual } from "@/lib/escalacao/atendimento-manual";
+import { conferirContratoWaha, lerRoteamentoWaha } from "@/lib/waha/envelope";
 import { dispatchWahaEvent, parseChatId, type WahaEnvelope, type WahaPayload } from "@/lib/waha/ingest";
 
 const pausa = vi.mocked(pausarIaPorAtendimentoManual);
@@ -354,6 +355,49 @@ describe("mensagem digitada no celular do dono (fromMe)", () => {
     expect(contato, "o contato do cliente nem foi criado").toBeDefined();
     expect(contato!.args.p_notify, "outbound batizou o cliente com o nome do operador").toBeNull();
   });
+});
+
+describe("single-contact phone echoes (#6231)", () => {
+  const phone = {
+    id: "true_5511900000001@c.us_3EB0ABC123",
+    from: "5511900000001@c.us",
+    fromMe: true,
+    hasMedia: false,
+  };
+  const vcard = "BEGIN:VCARD\nVERSION:3.0\nFN:Test Contact\nTEL:+5511900000002\nEND:VCARD";
+
+  it.each(["", undefined])("stores one contact on redelivery with body %j", async (body) => {
+    const { admin, messages } = bancoDeMentira();
+    const raw = envelope({ ...phone, body, _data: { message: { contactMessage: { vcard } } } });
+    const routed = lerRoteamentoWaha(JSON.stringify(raw));
+    const event = routed.ok ? conferirContratoWaha(routed.envelope) : routed;
+    if (!event.ok) throw new Error(event.motivo);
+
+    await dispatchWahaEvent(admin as never, SESSION as never, event.envelope, "first");
+    await dispatchWahaEvent(admin as never, SESSION as never, event.envelope, "retry");
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      external_id: "3EB0ABC123",
+      type: "contact",
+      body: vcard,
+      direction: "outbound",
+      sent_via: "external_device",
+    });
+  });
+
+  it.each([{ messageContextInfo: {} }, { contactMessage: {} }, { contactMessage: { vcard: {} } }])(
+    "ignores an empty or unreadable payload %j",
+    async (message) => {
+      const { admin, messages, rpcs } = bancoDeMentira();
+      const event = envelope({ ...phone, body: "", _data: { message } });
+
+      await dispatchWahaEvent(admin as never, SESSION as never, event, "empty");
+
+      expect(messages).toEqual([]);
+      expect(rpcs).toEqual([]);
+    },
+  );
 });
 
 describe("controles — o que tem que continuar sendo descartado", () => {

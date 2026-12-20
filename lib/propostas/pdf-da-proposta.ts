@@ -19,6 +19,7 @@ import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import {
   montarDocumentoDaProposta,
+  type DocumentoDaProposta,
   type PropostaParaDocumento,
 } from "./documento/documento-da-proposta";
 import { renderDocumentoPdf } from "./documento/pdf-do-documento";
@@ -49,8 +50,10 @@ export interface OpcoesDoPdfDaProposta {
   permitirPendencias?: boolean;
 }
 
-/** `ok: false` traz o motivo JÁ TRADUZIDO: quem chama só o escreve no 422. */
-export type PdfDaProposta = { ok: true; buffer: Buffer } | { ok: false; motivo: string };
+/** The preview and send handlers can use the translated reason directly. */
+export type PdfDaProposta =
+  | { ok: true; buffer: Buffer; documento: DocumentoDaProposta }
+  | { ok: false; code: "internal_error" | "validation_failed"; motivo: string };
 
 interface ItemDaPropostaParaPdf {
   descricao: string;
@@ -78,13 +81,16 @@ export async function montarPdfDaProposta(
 ): Promise<PdfDaProposta> {
   const t = opcoes.t;
 
-  const { data: itens } = await admin
+  const { data: itens, error: itemsError } = await admin
     .from("crm_proposal_items")
     .select("*")
     .eq("organization_id", orgId)
     .eq("proposal_id", proposta.id)
     .order("position");
-  const listaDeItens = (itens ?? []) as unknown as ItemDaPropostaParaPdf[];
+  if (itemsError || !itens) {
+    return { ok: false, code: "internal_error", motivo: t("Não foi possível carregar os itens da proposta.") };
+  }
+  const listaDeItens = itens as unknown as ItemDaPropostaParaPdf[];
 
   const { data: contatoParaDoc } = proposta.template_slug && proposta.contact_id
     ? await admin
@@ -100,11 +106,12 @@ export async function montarPdfDaProposta(
   // consegue ver na tela, e a mesma recusa serve ao envio e à prévia (C1 da
   // spec de 27/09).
   if (!documento) {
-    return { ok: false, motivo: t("Escolha e confirme o modelo da proposta antes de enviar.") };
+    return { ok: false, code: "validation_failed", motivo: t("Escolha e confirme o modelo da proposta antes de enviar.") };
   }
   if (!opcoes.permitirPendencias && documento.camposFaltando.length > 0) {
     return {
       ok: false,
+      code: "validation_failed",
       motivo: t("Faltam {n} campo(s) do documento antes de enviar: {lista}. Abra a proposta e preencha.")
         .replace("{n}", String(documento.camposFaltando.length))
         .replace("{lista}", documento.camposFaltando.map((c) => t(c.rotulo)).join(", ")),
@@ -162,9 +169,8 @@ export async function montarPdfDaProposta(
   const itensDoPdf = listaDeItens.map((it) => ({
     descricao: it.descricao,
     quantidade: it.quantidade,
-    // `?? 0` só fecha o tipo: no `@react-pdf` a conta é a mesma com `null`
-    // (a trava de `pricing_status` já recusou o item sem preço antes daqui).
-    precoUnitarioCents: it.preco_unitario_cents ?? 0,
+    // null segue null: a prévia monta com item sem preço, e o PDF escreve "[a definir]".
+    precoUnitarioCents: it.preco_unitario_cents,
     descontoCents: it.desconto_cents,
     imagemUrl: it.product_id ? (imagensPorProduto.get(it.product_id) ?? null) : null,
   }));
@@ -177,12 +183,13 @@ export async function montarPdfDaProposta(
     destinatario: { nome: rotuloDoContato(contato, t) },
     secoes: documento.secoes,
     itens: itensDoPdf,
+    mostrarItens: documento.modelo.mostrarItens ?? true,
     totalCents: proposta.total_cents,
     moeda: proposta.moeda,
     validUntil: proposta.valid_until,
-    condicoes: proposta.condicoes,
+    condicoes: documento.modelo.mostrarCondicoes === false ? null : proposta.condicoes,
     marca: { app_name: marca.appName, accent_hex: marca.accentHex, logoUrl: marca.logoUrl },
     ...(opcoes.previa ? { previa: true } : {}),
   });
-  return { ok: true, buffer };
+  return { ok: true, buffer, documento };
 }

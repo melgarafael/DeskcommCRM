@@ -16,14 +16,18 @@ import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { reportarEnvio, type MensagemEnviada } from "@/lib/automation/desfecho-do-envio";
-import { checarGuardasDeContato } from "@/lib/automation/guarda-do-contato";
+import { checarGuardasDeContatoNaSessao } from "@/lib/automation/guarda-do-contato";
 import { classificarMidiaComLegenda, type TipoDeMidiaComLegenda } from "@/lib/messaging/media/midia-com-legenda";
 import { recusaDeMidiaForaDaJanela } from "@/lib/messaging/media/recusa-de-midia-fora-da-janela";
 import { mensagemDeErro } from "@/lib/automation/actions/erro-legivel";
 
 async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): Promise<string | null> {
   const escolha = lerEscolhaNoEnvio(config);
-  const contato = checarGuardasDeContato(ctx);
+  const sessionId = typeof config.channel_session_id === "string" ? config.channel_session_id : null;
+  // A guarda lê o provider da sessão configurada: sessão social + contato com
+  // `social_identity` usa a guarda sem telefone; qualquer outra sessão segue
+  // exigindo telefone (#6508).
+  const contato = await checarGuardasDeContatoNaSessao(ctx, sessionId);
   // ═══ A GUARDA DO CONTATO VEM ANTES DA ESPERA (#4365) ═══
   //
   // Contato que a ação recusaria de qualquer jeito (bloqueado, sem telefone,
@@ -44,7 +48,6 @@ async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): P
   const decisao = decidirNoEnvio(protection, escolha);
   if (decisao.acao === "adiar") return decisao.reavaliar_em;
   if (decisao.acao === "pular") ctx.anotarPuloPelaAgenda?.(decisao.appointment_id);
-  const sessionId = typeof config.channel_session_id === "string" ? config.channel_session_id : null;
   if (!sessionId) return null; // config inválida falha no execute, não adia
 
   // A janela vem dos knobs DO NÚMERO (fuso do tenant, domingo configurável) —
@@ -80,7 +83,10 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   }
   // Guardas compartilhadas com send_ai_message — ver guarda-do-contato.ts
   // (existe/bloqueado/telefone/consentimento, este último um gate FIXO).
-  const guarda = checarGuardasDeContato(ctx);
+  // A sessão escolhe a guarda: só a sessão social aceita contato com
+  // `social_identity` e sem telefone; WhatsApp e demais providers seguem
+  // exigindo telefone (#6508).
+  const guarda = await checarGuardasDeContatoNaSessao(ctx, sessionId);
   if (!guarda.ok) return { type: "send_whatsapp_message", status: "skipped", detail: { reason: guarda.reason } };
   const contact = guarda.contact;
 

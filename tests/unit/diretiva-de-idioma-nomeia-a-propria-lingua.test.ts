@@ -22,6 +22,12 @@ import { IDIOMAS } from "@/lib/i18n/idiomas";
 const ATENDE_EM: Record<string, RegExp> = {
   es: /atiende en español/,
   en: /serves customers in English/,
+  // A variante europeia não é "português (Brasil)": a diretiva diz a norma do
+  // atendimento, e uma organização de Portugal atende em português de Portugal
+  // (#6017). Sem esta linha, o `pt-PT` cairia no português brasileiro — que é
+  // legível, mas diz ao modelo a norma errada.
+  "pt-PT": /atende em português \(Portugal\)/,
+  fr: /sert ses clients en français/,
 };
 
 describe("a diretiva de idioma nomeia a língua da própria organização", () => {

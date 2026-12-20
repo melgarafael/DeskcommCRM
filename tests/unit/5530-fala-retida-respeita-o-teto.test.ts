@@ -217,8 +217,9 @@ describe("#5530 — a fiação: a fala retida recebe o MESMO teto do send_messag
     expect(travas!.getText()).toMatch(/tetoDeRespostas\s*:/);
   });
 
-  it("send_message e a fala retida resolvem o teto pela MESMA função", () => {
+  it("send_message, a fala retida e send_template resolvem o teto pela MESMA função", () => {
     expect(fonte.match(/const tetoDoTurnoDeResposta = /g) ?? []).toHaveLength(1);
-    expect(fonte.match(/await tetoDoTurnoDeResposta\(\)/g) ?? []).toHaveLength(2);
+    // #6127: o `send_template` também passa pelo teto de respostas por conversa.
+    expect(fonte.match(/await tetoDoTurnoDeResposta\(\)/g) ?? []).toHaveLength(3);
   });
 });
