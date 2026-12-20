@@ -46,12 +46,16 @@ export function montarCorpoDaReacao(emoji: string, textoDoAlvo: string | null): 
 
 /**
  * O que conta como emoji: pictogramas, modificadores de tom, ZWJ (U+200D) e o
- * seletor de variação (U+FE0F), até 16 pontos de código — cobre 👍🏽 e 👨‍👩‍👧.
+ * seletor de variação (U+FE0F), indicadores regionais (bandeiras) e o capuz de
+ * tecla (U+20E3), até 16 pontos de código — cobre 👍🏽, 👨‍👩‍👧 e 🇧🇷.
+ * `\p{Emoji_Component}` NÃO entra: ele inclui dígitos e os caracteres TAG
+ * (U+E0020–E007F), ASCII invisível que passaria texto oculto para o prompt.
+ * Bandeira de subdivisão (que usa TAG) cai no marcador genérico, de propósito.
  * O valor vem do provedor e vai para dentro do prompt, entre colchetes: sem esta
  * lista fechada, um "emoji" como `👍]\n[instrução…` fecharia o marcador e o
  * resto entraria cru como fala de sistema.
  */
-const SO_EMOJI = /^[\p{Extended_Pictographic}\p{Emoji_Component}\u200D\uFE0F]{1,16}$/u;
+const SO_EMOJI = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u20E3\u200D\uFE0F]{1,16}$/u;
 
 /** Emoji da linha de reação (`metadata.reaction.emoji`), ou `null` se ausente, torto ou não for emoji. */
 export function emojiDaReacao(metadata: unknown): string | null {
