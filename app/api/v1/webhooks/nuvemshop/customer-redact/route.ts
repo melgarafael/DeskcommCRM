@@ -39,7 +39,7 @@ import {
   gravarPonteiroLgpd,
   type LinhaDoPonteiro,
 } from "../ponteiro-lgpd";
-import { entregarPedidoDerivadoASOrigens } from "../pedido-derivado";
+import { abrirPedidosDerivados } from "../pedido-derivado";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -317,17 +317,84 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // 9b. Organizações que já tiveram a loja e ainda guardam pedidos deste
   //     cliente recebem um pedido derivado só com ids (issue #6680). O pedido
   //     principal já nasceu; falha na entrega secundária não derruba o ack.
+  //     A criação fica neste arquivo de propósito: o gate
+  //     `so-a-nuvemshop-cria-pedido-de-titular` só admite os 3 webhooks.
   try {
-    await entregarPedidoDerivadoASOrigens({
+    const alvos = await abrirPedidosDerivados({
       admin,
       orgAtual: orgId,
       storeId,
       customerId,
       eventType: "customer/redact",
-      requestType: "redact",
       externalEventId,
       origemRequestId: requestId,
     });
+    for (const alvo of alvos) {
+      try {
+        const derivado = await createLgpdRequest({
+          organizationId: alvo.organizationId,
+          requestType: "redact",
+          source: "nuvemshop",
+          // O worker resolve a ficha pelo id externo, como já faz no fluxo normal.
+          contactId: null,
+          externalCustomerId: customerId,
+          receivedAt: new Date(),
+          slaDays: 15,
+          payload: alvo.payload,
+        });
+
+        const { error: emitErr } = await admin.rpc("emit_event", {
+          p_event_type: "lgpd.redact_received",
+          p_entity_kind: "lgpd_request",
+          p_entity_id: derivado.id,
+          p_payload: {
+            request_id: derivado.id,
+            organization_id: alvo.organizationId,
+            scope: "contact",
+            emergency: false,
+            external_customer_id: customerId,
+            contact_id: null,
+            pedido_origem_id: requestId,
+          } as unknown as Record<string, unknown>,
+          p_metadata: { store_id: storeId, due_at: derivado.due_at },
+          p_organization_id: alvo.organizationId,
+        });
+        if (emitErr) {
+          console.error(`[lgpd-pedido-derivado] emit_event failed: ${emitErr.message}`);
+        }
+
+        await audit({
+          action: "lgpd.redact_received",
+          organizationId: alvo.organizationId,
+          resourceType: "lgpd_request",
+          resourceId: derivado.id,
+          metadata: {
+            source: "nuvemshop",
+            store_id: storeId,
+            external_customer_id: customerId,
+            contact_id: null,
+            due_at: derivado.due_at,
+            pedido_origem_id: requestId,
+            webhook_log_id: alvo.webhookLogId,
+            derivado: true,
+          },
+        });
+
+        if (alvo.webhookLogId) {
+          await fecharPonteiroLgpd(admin, alvo.organizationId, alvo.webhookLogId, { ok: true });
+        }
+      } catch (err) {
+        console.error(
+          `[lgpd-pedido-derivado] createLgpdRequest failed for org=${alvo.organizationId}: ${(err as Error).message}`,
+        );
+        if (alvo.webhookLogId) {
+          await fecharPonteiroLgpd(admin, alvo.organizationId, alvo.webhookLogId, {
+            ok: false,
+            motivo: "lgpd_request_create_failed",
+          });
+        }
+      }
+    }
   } catch (err) {
     console.error(
       `[lgpd-customer-redact] pedido derivado falhou: ${(err as Error).message}`,
