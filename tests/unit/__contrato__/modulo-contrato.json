@@ -400,6 +400,7 @@
       "GET /api/v1/leads/[id]/timeline",
       "GET /api/v1/leads/at-risk",
       "GET /api/v1/leads/import",
+      "GET /api/v1/leads/leitura-comercial",
       "GET /api/v1/leads/proposals",
       "GET /api/v1/leads/reactivations",
       "GET /api/v1/pipelines/[id]/board",
@@ -1384,6 +1385,16 @@
           "nome": "querySchema",
           "origem": "local",
           "hash": "6a8036181242e911"
+        }
+      ],
+      "resposta": []
+    },
+    "/api/v1/leads/leitura-comercial": {
+      "corpo": [
+        {
+          "nome": "querySchema",
+          "origem": "local",
+          "hash": "02e54bc7f1dfc4c2"
         }
       ],
       "resposta": []
