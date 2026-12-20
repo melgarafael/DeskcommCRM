@@ -52,7 +52,15 @@ import { EncaminharDialog } from "./EncaminharDialog";
 import { useEncaminharMensagem } from "@/hooks/inbox/useEncaminharMensagem";
 import { OpenConversationProvider } from "@/hooks/notifications/OpenConversationContext";
 // ADR-05: ícone de feature sai do mapa canônico, nunca do pacote direto.
-import { CaretLeft, ChatCircle, IdentificationCard, MagnifyingGlass, X } from "@/lib/ui/icons";
+import {
+  CaretLeft,
+  ChatCircle,
+  ClockCounterClockwise,
+  Hourglass,
+  IdentificationCard,
+  MagnifyingGlass,
+  X,
+} from "@/lib/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
@@ -1272,8 +1280,18 @@ function InboxNoEscopo({
           colunas.lista,
         )}
       >
-        <BotaoIniciarConversa />
+        {/* CELULAR DEITADO (altura curta): o cabeçalho da lista rola dentro de
+            ~45% da altura, para a lista de conversas continuar à vista. Em
+            tela alta a regra não existe — nada muda no computador nem no
+            celular em pé.
+
+            Em CSS e não em JS (`useMediaQuery` decidiria depois da hidratação
+            e pisaria a altura antes de acertar): a régua é a mesma do
+            cabeçalho da conversa, `(max-height: 600px) and (pointer: coarse)`.
+            Com ponteiro fino (notebook de janela baixa) nada muda. */}
+        <div className="shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:max-h-[45%] [@media(max-height:600px)_and_(pointer:coarse)]:overflow-y-auto">
         <InboxFilters
+          acaoDaBusca={<BotaoIniciarConversa />}
           value={filterValue}
           onChange={setFilterValue}
           filas={filasDaOrganizacao?.data ?? []}
@@ -1302,39 +1320,56 @@ function InboxNoEscopo({
         )}
         {filterValue.tab === "unassigned" && (
           <div
-            className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-1.5 text-xs"
+            className="@container flex flex-nowrap items-center gap-1 border-b border-border px-3 py-px text-xs"
             role="group"
             aria-label={t("Ordem da fila")}
             data-testid="ordem-da-fila"
           >
-            <span className="mr-1 text-text-muted">{t("Ordem:")}</span>
+            {/* AUDITORIA DE DESIGN (G2): numa linha só, e o rótulo "Ordem:" sai
+                da vista — o próprio grupo já se chama "Ordem da fila" para o
+                leitor de tela, e o texto "mr-1" gastava a largura que faltava
+                na coluna de 272 px.
+
+                Os dois rótulos juntos medem ~300 px e não cabem em 272 px: a
+                opção ATIVA mostra o texto inteiro e a outra vira ícone (o nome
+                acessível e a dica continuam inteiros, via `aria-label`/`title`).
+                Em contêiner com ≥ 21rem (336 px) — hoje a coluna vai até 300 px,
+                então é a régua para quando a lista tiver mais espaço — os dois
+                textos aparecem. */}
+            <span className="sr-only">{t("Ordem:")}</span>
             {(
               [
-                ["recentes", t("Mais recentes")],
-                ["espera", t("Esperando há mais tempo")],
+                ["recentes", t("Mais recentes"), ClockCounterClockwise],
+                ["espera", t("Esperando há mais tempo"), Hourglass],
               ] as const
-            ).map(([valor, rotulo]) => (
+            ).map(([valor, rotulo, Icone]) => (
               <button
                 key={valor}
                 type="button"
                 aria-pressed={ordemDaFila === valor}
+                aria-label={rotulo}
+                title={rotulo}
                 data-testid={`ordem-da-fila-${valor}`}
                 onClick={() => escolherOrdemDaFila(valor)}
                 className={cn(
-                  // Mesma altura de toque dos chips "Não lidos"/"Grupos" (32 px);
-                  // o rótulo não quebra — quem quebra é a faixa, entre os botões.
-                  "h-8 shrink-0 whitespace-nowrap rounded-full px-3 transition-colors",
+                  // Mesma altura dos chips "Não lidos"/"Grupos" (32 px); o
+                  // rótulo nunca quebra de linha.
+                  "inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 transition-colors",
                   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                   ordemDaFila === valor
                     ? "bg-accent-soft font-medium text-accent"
                     : "text-text-muted hover:bg-surface-elevated hover:text-text",
                 )}
               >
-                {rotulo}
+                <Icone size={14} aria-hidden />
+                <span className={ordemDaFila === valor ? undefined : "hidden @[21rem]:inline"}>
+                  {rotulo}
+                </span>
               </button>
             ))}
           </div>
         )}
+        </div>
         <div className="min-h-0 flex-1 overflow-hidden">
           <ConversationList
             listQuery={listQ}
