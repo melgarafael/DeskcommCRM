@@ -857,6 +857,8 @@
   "Agendar um retorno para o cliente": "Müşteri için geri dönüş planla",
   "Agendar uma conversa": "Bir konuşma planla",
   "Agendas que bloqueiam este serviço": "Bu hizmeti engelleyen takvimler",
+  "Cada evento desta agenda ocupa uma vaga": "Bu takvimdeki her etkinlik bir yer tutar",
+  "Só vale com uma agenda Google ligada ao serviço.": "Yalnızca hizmete bağlı bir Google takvimi olduğunda geçerlidir.",
   "Agent arquivado.": "Asistan arşivlendi.",
   "Agent ativo": "Aktif asistan",
   "Agent criado.": "Asistan oluşturuldu.",

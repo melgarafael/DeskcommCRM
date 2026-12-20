@@ -12480,6 +12480,8 @@
   "Admin da plataforma": "Platform admin",
   "Afastar": "Zoom out",
   "Agendas que bloqueiam este serviço": "Calendars that block this service",
+  "Cada evento desta agenda ocupa uma vaga": "Each event on this calendar takes up a slot",
+  "Só vale com uma agenda Google ligada ao serviço.": "Only applies when a Google calendar is linked to this service.",
   "Agente com contexto caro": "Agent with expensive context",
   "Agente esperado": "Expected agent",
   "Agente por número do remetente": "Agent by sender number",
