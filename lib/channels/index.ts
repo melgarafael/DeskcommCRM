@@ -3,6 +3,7 @@
  * pede o adapter do provider da conversa e o descritor de capabilities.
  */
 import { datafyAdapter } from "./adapters/datafy";
+import { emailAdapter } from "./adapters/email";
 import { metaCloudAdapter } from "./adapters/meta-cloud";
 import { telegramAdapter } from "./adapters/telegram";
 import { webchatAdapter } from "./adapters/webchat";
@@ -25,6 +26,7 @@ const ADAPTERS: Record<ProviderDeMensagem, ChannelAdapter | null> = {
   telegram: telegramAdapter,
   twilio: twilioAdapter,
   webchat: webchatAdapter,
+  email: emailAdapter,
 };
 
 /**

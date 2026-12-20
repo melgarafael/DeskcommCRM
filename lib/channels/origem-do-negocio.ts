@@ -69,8 +69,16 @@ export const ORIGEM_DO_SMS: OrigemDoNascimento = {
   motivo: "primeira mensagem recebida por SMS",
 };
 
+/** E-mail de atendimento (#1121): canal próprio, fora do catálogo de redes. */
+export const ORIGEM_DO_EMAIL: OrigemDoNascimento = {
+  rotulo: "E-mail",
+  source: "email",
+  motivo: "primeira mensagem recebida por e-mail",
+};
+
 export function origemDoNegocioPeloCanal(canal: string | null | undefined): OrigemDoNascimento {
   if (canal === "sms") return ORIGEM_DO_SMS;
+  if (canal === "email") return ORIGEM_DO_EMAIL;
   // O bot do Telegram não está no catálogo do parceiro (lá o Telegram é rede do
   // intermediário, com `inbox: false`), então ele tem origem própria e
   // explícita — o mesmo cuidado que fez o Instagram parar de virar `whatsapp`.

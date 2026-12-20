@@ -32,7 +32,13 @@ export type ChannelSessionRef =
    * canal para o widget. Ela é pública por desenho — o que autentica o visitante
    * é o token de sessão, não esta chave.
    */
-  | { provider: "webchat"; webchat_public_key: string };
+  | { provider: "webchat"; webchat_public_key: string }
+  /**
+   * E-mail de atendimento (#1121): o ENDEREÇO da caixa conectada identifica a
+   * sessão no provider — é o `From:`/`Reply-To:` do envio e é por ele que a
+   * ingestão reconhece a conexão. Não é segredo.
+   */
+  | { provider: "email"; email_address: string };
 
 /**
  * Colunas que um `select` do PostgREST precisa trazer para `resolveSessionRef`
@@ -40,7 +46,7 @@ export type ChannelSessionRef =
  * nomeia coluna de provider, e ela some da feature junto com a decisão.
  */
 export const CHANNEL_SESSION_REF_COLUMNS =
-  "provider, waha_session_name, meta_phone_number_id, zernio_account_id, datafy_phone_number_id, telegram_bot_id, webchat_public_key, twilio_phone_number_sid";
+  "provider, waha_session_name, meta_phone_number_id, zernio_account_id, datafy_phone_number_id, telegram_bot_id, webchat_public_key, twilio_phone_number_sid, email_address";
 
 export function resolveSessionRef(session: ChannelSessionRef): string {
   switch (session.provider) {
@@ -63,6 +69,9 @@ export function resolveSessionRef(session: ChannelSessionRef): string {
     // widget carrega e a rota pública confere contra a linha.
     case "webchat":
       return session.webchat_public_key;
+    // O e-mail de atendimento endereça pela própria caixa (migration nova da #1121).
+    case "email":
+      return session.email_address;
     // O `accountId` que o provider devolve ao conectar a WABA. NÃO é o
     // phone_number_id da Meta: quem intermedeia guarda o número por dentro e
     // endereça pelo id dele. Mandar o id da Meta aqui responde 404.

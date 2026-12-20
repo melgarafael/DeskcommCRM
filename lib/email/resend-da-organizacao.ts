@@ -54,6 +54,18 @@ interface SendArgsDaConta {
   text?: string;
   replyTo?: string;
   fromName?: string;
+  /**
+   * Sobrescreve o endereço de `From:` desta mensagem (a caixa conectada do
+   * canal `email`, #1121). Ausente, vale o `fromEmail` da conta — o
+   * comportamento que a automação já usava.
+   */
+  fromEmail?: string;
+  /**
+   * Cabeçalhos adicionais do envio — o canal `email` (#1121) põe aqui
+   * `In-Reply-To`/`References` para a resposta cair no fio certo. Nunca vem do
+   * texto do usuário: o chamador monta a partir de ids do provedor.
+   */
+  headers?: Record<string, string>;
   tags?: { name: string; value: string }[];
 }
 
@@ -325,7 +337,7 @@ export async function enviarPelaContaDaOrganizacao(
   // O MESMO `fromAddress` da Resend da plataforma: valida o endereço (recusa
   // cabeçalho injetável) e monta `nome <endereço>`. Só muda de ONDE vem o
   // endereço — o da organização, não o de `RESEND_FROM_EMAIL`.
-  const from = fromAddress(conta.fromEmail, args.fromName);
+  const from = fromAddress(args.fromEmail ?? conta.fromEmail, args.fromName);
   if (!from) return { ok: false, error: "not_configured" };
   const client = new Resend(conta.apiKey);
   try {
@@ -336,6 +348,7 @@ export async function enviarPelaContaDaOrganizacao(
       html: args.html,
       text: args.text,
       replyTo: args.replyTo,
+      headers: args.headers,
       tags: args.tags,
     });
     if (error) {

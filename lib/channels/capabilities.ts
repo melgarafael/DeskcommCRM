@@ -322,6 +322,46 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
   // não promete o que ninguém mede. A conta de partes já existe e tem teste
   // (`partesDoSms`, `lib/channels/sms/twilio.ts`); a fatia que gravar o custo
   // passa a chamá-la no envio e liga a flag.
+  /**
+   * E-mail de atendimento (issue #1121, fatia T1).
+   *
+   * Texto livre a qualquer hora: não existe janela de 24h nem modelo aprovado
+   * pela plataforma — o que limita é a reputação do domínio, que é política da
+   * conta de envio, não uma janela do provedor. Por isso `freeformOutsideWindow:
+   * true`, `requiresTemplates: false`, `canManageTemplates: false`.
+   *
+   * `banRisk: false`: o risco de reputação de um domínio é tratado no provedor
+   * (domínio verificado e eventos de entrega), não é o bloqueio de número por QR
+   * que o throttle/warm-up do WhatsApp existe para evitar.
+   *
+   * `minIntervalMs: null`: não há intervalo mínimo documentado pela plataforma
+   * entre mensagens ao mesmo destinatário; o limite que existe é de taxa da
+   * CONTA (por segundo/dia), outro eixo.
+   *
+   * `voiceNote: "none"` e `groups: "none"` porque o adapter desta fatia só
+   * envia texto e o canal não tem grupo: o e-mail é conversa 1:1.
+   */
+  email: {
+    freeformOutsideWindow: true,
+    requiresTemplates: false,
+    canManageTemplates: false,
+    banRisk: false,
+    minIntervalMs: null,
+    voiceNote: "none",
+    groups: "none",
+    costPerMessage: false,
+    alteraMensagemEnviada: false,
+    podeReagir: false,
+    transmissao: false,
+    phonebook: false,
+    whatsappLabels: false,
+    statusUpdates: false,
+    reportaConversao: false,
+    marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
+  },
   twilio: {
     freeformOutsideWindow: true,
     requiresTemplates: false,
@@ -398,6 +438,8 @@ export const CHANNEL_PROVIDER_WACALLS: ChannelProvider = "wacalls";
 export const CHANNEL_PROVIDER_TELEGRAM: ChannelProvider = "telegram";
 /** SMS (#4415) — o fornecedor; a conversa que ele abre é `channel = 'sms'`. */
 export const CHANNEL_PROVIDER_TWILIO: ChannelProvider = "twilio";
+/** E-mail de atendimento (#1121) — o endereço do contato é o e-mail normalizado. */
+export const CHANNEL_PROVIDER_EMAIL: ChannelProvider = "email";
 
 /**
  * O provider em que o NÚMERO é a conexão: pareado por QR, a linha só vira
@@ -470,6 +512,9 @@ export const PROVIDERS_DE_MENSAGEM = [
   // Chat no site (Spec 36): texto livre na conversa aberta pelo visitante. Sem
   // telefone, pela mesma razão do Telegram.
   "webchat",
+  // E-mail de atendimento (#1121): o endereço é o e-mail normalizado do
+  // contato, então fica fora de `PROVIDERS_DE_TELEFONE` como o Telegram.
+  "email",
 ] as const satisfies readonly ProviderDeMensagem[];
 
 /**

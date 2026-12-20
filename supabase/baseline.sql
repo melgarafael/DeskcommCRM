@@ -9552,6 +9552,11 @@ alter table public.channel_sessions
   add column if not exists twilio_phone_number_sid text,
   add column if not exists twilio_account_sid text;
 
+-- email (migration 9780, canal de e-mail — issue #1121) — a caixa conectada da
+-- organização, nullable e antes das constraints que a referenciam.
+alter table public.channel_sessions
+  add column if not exists email_address text;
+
 -- webchat (migration 9471, chat no site — Spec 36 F1): a chave pública e as origens
 -- nascem ANTES das constraints abaixo. A função das origens também, porque o CHECK
 -- de `webchat_allowed_origins` a referencia.
@@ -9588,8 +9593,9 @@ alter table public.channel_sessions
 alter table public.channel_sessions
   add constraint channel_sessions_provider_check
   -- 'wacalls' (0233), 'zernio_social' (0368), 'datafy' (0387), 'telegram'
-  -- (9342), 'webchat' (9471) e 'twilio' (9732) somados AQUI — UM bloco só.
-  check (provider = any (array['waha'::text, 'meta_cloud'::text, 'zernio'::text, 'wacalls'::text, 'zernio_social'::text, 'datafy'::text, 'telegram'::text, 'twilio'::text, 'webchat'::text]));
+  -- (9342), 'webchat' (9471), 'twilio' (9732) e 'email' (9780) somados AQUI —
+  -- UM bloco só.
+  check (provider = any (array['waha'::text, 'meta_cloud'::text, 'zernio'::text, 'wacalls'::text, 'zernio_social'::text, 'datafy'::text, 'telegram'::text, 'twilio'::text, 'webchat'::text, 'email'::text]));
 end
 $x$;
 
@@ -9612,7 +9618,11 @@ alter table public.channel_sessions
     -- SMS (migration 9732): endereça pelo id do número no fornecedor.
     (provider = 'twilio'     and twilio_phone_number_sid is not null) or
     -- Chat no site (9471): endereça pela chave pública do widget.
-    (provider = 'webchat'    and webchat_public_key   is not null)
+    (provider = 'webchat'    and webchat_public_key   is not null) or
+    -- E-mail (migration 9780, #1121): endereça pela caixa conectada. Sem o
+    -- endereço, o envio não tem From: nem Reply-To: e a sessão não se
+    -- identifica no provider.
+    (provider = 'email'      and email_address        is not null)
   );
 end
 $x$;
@@ -14884,7 +14894,12 @@ alter table public.webhook_events_log
     'loja_integrada',
     -- (migration 9760, #5853) o conector nativo da Yampi: o receptor grava a
     -- trilha do aviso com provider = 'yampi'.
-    'yampi'
+    'yampi',
+    -- (migration 9780, #1121) o e-mail de atendimento: a trilha do webhook de
+    -- entrada nascerá com provider = 'email'. A rota ainda não aceita o canal
+    -- (transporte de entrada é fatia posterior da issue); o valor entra agora
+    -- para o vocabulário não abrir outra migration quando a rota chegar.
+    'email'
   ));
 
 -- ---- a marca da instalação sai do .env e vai para o banco (migration 0155) ----
@@ -35866,7 +35881,7 @@ do $x$
 begin
 alter table public.conversations drop constraint if exists conversations_channel_check;
 alter table public.conversations add constraint conversations_channel_check
-  check (channel in ('whatsapp', 'instagram', 'facebook', 'telegram', 'sms', 'webchat', 'tiktok', 'youtube'));
+  check (channel in ('whatsapp', 'instagram', 'facebook', 'telegram', 'sms', 'webchat', 'tiktok', 'youtube', 'email'));
 end
 $x$;
 
@@ -107110,3 +107125,27 @@ begin
   revoke select on public.catalog_products from authenticated;
   execute format('grant select (%s) on public.catalog_products to authenticated', colunas);
 end $$;
+
+-- ---- canal de e-mail, primeira fatia (migration 9780, issue #1121) ----
+-- O vocabulário (`channel_sessions.provider`, `channel_sessions_provider_ref_check`,
+-- `webhook_events_log_provider_check` e `conversations_channel_check`) e a
+-- coluna foram somados nos blocos ÚNICOS de cada constraint, lá em cima; este
+-- bloco só acrescenta o índice e os comentários. Os `comment on` vão guiados
+-- por `to_regclass`: um clone cujo `channel_sessions` não exista não pode
+-- derrubar a atualização inteira por causa de um comentário.
+create unique index if not exists channel_sessions_email_address_org_ativo_unique
+  on public.channel_sessions (organization_id, email_address)
+  where archived_at is null and email_address is not null;
+
+do $canal_de_email$
+begin
+  if to_regclass('public.channel_sessions') is not null then
+    comment on column public.channel_sessions.email_address is
+      'E-mail da caixa conectada (canal email, #1121). É o From:/Reply-To: do envio pela conta Resend da organização e o sessionRef do provider. Espelhado em lib/channels/session-ref.ts.';
+    comment on index public.channel_sessions_email_address_org_ativo_unique is
+      'Um endereço de e-mail ativo por organização (#1121): duas sessões com a mesma caixa disputariam o webhook de entrada.';
+  end if;
+end
+$canal_de_email$;
+
+notify pgrst, 'reload schema';

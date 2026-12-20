@@ -140,11 +140,14 @@ describe("CONTROLE: os canais que já existiam continuam declarados", () => {
     // `youtube` entrou pelo #5756: o comentário lido vira conversa na Inbox;
     // mensagem direta continua fora (`inbox: false` no catálogo).
     // `sms` (#4415) é canal próprio também, fora do catálogo do parceiro.
+    // `email` (#1121) é canal próprio, com provider `email` e e-mail normalizado
+    // do contato como endereço.
     expect([...CANAIS_DE_CONVERSA]).toEqual([
       "whatsapp",
       "telegram",
       "sms",
       "webchat",
+      "email",
       "instagram",
       "facebook",
       "tiktok",
@@ -165,6 +168,9 @@ describe("CONTROLE: os canais que já existiam continuam declarados", () => {
       "twilio",
       // O chat no site (Spec 36) manda texto livre na conversa, sem telefone.
       "webchat",
+      // O e-mail de atendimento (#1121) é provider de mensagem com capabilities
+      // próprias; o endereço é o e-mail normalizado do contato.
+      "email",
     ]);
     for (const provider of PROVIDERS_DE_MENSAGEM) {
       const caps = capabilitiesOf(provider);

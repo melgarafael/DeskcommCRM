@@ -44,7 +44,15 @@ export type ChannelProvider =
    * empresa. Sem telefone e sem rede por trás — o endereço é o `visitante_id` da
    * conversa. Ver `./adapters/webchat.ts` e a ausência dele em `PROVIDERS_DE_TELEFONE`.
    */
-  | "webchat";
+  | "webchat"
+  /**
+   * E-mail de atendimento (issue #1121, fatia T1). O endereço é o e-mail
+   * NORMALIZADO do contato (`contacts.email_normalized`/`contacts.email`), e
+   * por isso ele fica FORA de `PROVIDERS_DE_TELEFONE`, como o Telegram e o
+   * webchat: quem tem um número na mão não alcança ninguém por e-mail. Ver
+   * `./adapters/email.ts`.
+   */
+  | "email";
 
 /**
  * Os providers que transportam MENSAGEM — o subconjunto sobre o qual a matriz
@@ -246,6 +254,13 @@ export interface RecipientInput {
    * segue pela regra de sempre (`waLid`, depois o principal).
    */
   ultimoRecebidoChatId?: string | null;
+  /**
+   * E-mail do contato (`contacts.email_normalized`, ou `contacts.email` quando
+   * o normalizado não existe). Só o canal `email` o usa: o endereço de um
+   * contato de e-mail não é telefone nem handle social. Opcional para os
+   * adapters existentes seguirem iguais.
+   */
+  email?: string | null | undefined;
 }
 
 /** Contato compartilhado (vcard) — só `kind: "contact"`. */
@@ -374,6 +389,13 @@ export interface OutboundEnvelope extends ChannelTenantScope {
    * store ligado. Canal que não marca leitura ignora o campo.
    */
   readExternalIds?: string[];
+  /**
+   * Assunto do e-mail que esta mensagem responde/abre (canal `email`). O
+   * chamador o lê do título/assunto da conversa; quando não há, o adapter usa
+   * o literal `(sem assunto)` — e-mail sem assunto é raro, mas o provedor
+   * exige um. Opcional: os demais canais não usam.
+   */
+  subject?: string | null;
 }
 
 /**

@@ -18,7 +18,18 @@ import {
   type ProviderDeMensagem,
 } from "@/lib/channels/capabilities";
 
-const PROVIDERS = ["waha", "meta_cloud", "zernio", "zernio_social", "datafy", "telegram", "twilio", "webchat"] as const satisfies readonly ProviderDeMensagem[];
+const PROVIDERS = [
+  "waha",
+  "meta_cloud",
+  "zernio",
+  "zernio_social",
+  "datafy",
+  "telegram",
+  "twilio",
+  "webchat",
+  // E-mail de atendimento (#1121): provider de MENSAGEM, com capabilities na matriz.
+  "email",
+] as const satisfies readonly ProviderDeMensagem[];
 
 /**
  * Esquecer um provider aqui passa a ser erro de COMPILAÇÃO.

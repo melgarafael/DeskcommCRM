@@ -83,7 +83,7 @@ async function alterar(req: NextRequest, ctx: Ctx, acao: "edit" | "revoke"): Pro
   const [{ data: session }, { data: contact }] = await Promise.all([
     supabase.from("channel_sessions").select(`${CHANNEL_SESSION_REF_COLUMNS}, archived_at`)
       .eq("id", message.channel_session_id).eq("organization_id", authz.org.orgId).maybeSingle(),
-    supabase.from("contacts").select("phone_number, wa_identity, wa_lid")
+    supabase.from("contacts").select("phone_number, wa_identity, wa_lid, email, email_normalized")
       .eq("id", conversation.contact_id).eq("organization_id", authz.org.orgId).maybeSingle(),
   ]);
   // O canal decide se sabe alterar: a rota testa a presença do método, nunca
@@ -117,7 +117,8 @@ async function alterar(req: NextRequest, ctx: Ctx, acao: "edit" | "revoke"): Pro
     recipient: adapter.resolveRecipient({
       isGroup: conversation.is_group, groupChatId: conversation.group_chat_id,
       phoneNumber: contact?.phone_number,
-      waIdentity: contact?.wa_identity, waLid: contact?.wa_lid, ultimoRecebidoChatId,
+      waIdentity: contact?.wa_identity, waLid: contact?.wa_lid,
+      email: contact?.email_normalized ?? contact?.email, ultimoRecebidoChatId,
     }),
   };
   // A ASSINATURA VOLTA NA EDIÇÃO. O envio põe `*Nome*\n` na frente do texto
