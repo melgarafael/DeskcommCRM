@@ -17,6 +17,7 @@ import {
   type IdentificadoresGoogle,
 } from "@/lib/plataformas-de-anuncio/google/identificadores";
 import { idDaContaGoogle } from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
+import { ehOrigemGoogleSemClique } from "@/lib/plataformas-de-anuncio/google/origem-sem-clique";
 import { fbcDoCliqueDaPagina } from "@/lib/plataformas-de-anuncio/meta/fbc";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -136,9 +137,8 @@ export async function lerAtribuicao(
 
   if (error) throw new Error("Não foi possível ler a origem do contato.");
   if (!linha) return { temAtribuicao: false, motivo: "sem_contato" };
-  let metadata = negocioDaEtapaGoogle
-    ? negocioDaEtapaGoogle.source_metadata
-    : linha.source_metadata;
+  const metadataDoNegocio = negocioDaEtapaGoogle?.source_metadata;
+  let metadata = negocioDaEtapaGoogle ? metadataDoNegocio : linha.source_metadata;
   let googleDoContatoLegado = false;
   if (venda) {
     const origemDoNegocio = registroDeMetadata(metadata);
@@ -196,9 +196,40 @@ export async function lerAtribuicao(
   const fbp = typeof meta.fbp === "string" && meta.fbp.trim() !== "" ? meta.fbp.trim() : null;
   const restringido = contatoRestringido(linha);
 
+  // Origem Google sem clique (#6272): navegador apagou `gclid`/`gbraid`/`wbraid`,
+  // mas o sufixo da campanha ainda diz que o lead veio do Google. Só sinais
+  // explícitos do sufixo valem (`google_campaign_id`/`google_adgroup_id`/
+  // `google_ad_id` ou `utm_source=google` + `utm_medium=cpc`); origem deduzida
+  // por horário e `google_customer_id`/`utm_source` sozinhos ficam de fora. Na
+  // venda, o negócio (lead) manda: o primeiro toque Google do contato não
+  // atribui recompra — a queda para o contato só vale quando o lead não tem
+  // carimbo Google e o contato não é o legado de clique.
+  const metaDoNegocio = registroDeMetadata(metadataDoNegocio);
+  const origemGoogleSemCliqueDe = (
+    origem: Record<string, unknown>,
+  ): Record<string, unknown> | null => {
+    if (origem.origem_inferida_por === "horario") return null;
+    const plataforma =
+      typeof origem.ad_platform === "string" ? origem.ad_platform.trim().toLowerCase() : null;
+    if (plataforma !== null && plataforma !== "google_ads" && plataforma !== "site") return null;
+    return ehOrigemGoogleSemClique(origem) ? origem : null;
+  };
+  const origemGoogleSemClique = clique
+    ? null
+    : venda
+      ? (origemGoogleSemCliqueDe(metaDoNegocio) ??
+        (googleDoContatoLegado ? null : origemGoogleSemCliqueDe(meta)))
+      : origemGoogleSemCliqueDe(meta);
+  const googleSemClique = origemGoogleSemClique !== null;
+
+  // Origem Google NÃO cai no ramo da Meta mesmo que a estampa tenha
+  // `ad_click_source: "site"`: o ramo de página reporta com `fbc`/`fbp` e é
+  // exclusivo da Meta (#6272).
   const daPagina =
-    meta.ad_click_source === "site" ||
-    (!clique && meta.ad_platform === "site" && utmDaMeta(meta.utm_source));
+    !googleSemClique &&
+    meta.ad_platform !== "google_ads" &&
+    (meta.ad_click_source === "site" ||
+      (!clique && meta.ad_platform === "site" && utmDaMeta(meta.utm_source)));
 
   // O retrato que acompanha a atribuição. Só o ramo Meta de página/ref (não
   // restringido) lê IP e navegador em par do clique casado mais recente com
@@ -285,6 +316,23 @@ export async function lerAtribuicao(
         ...(fbcDoEnvio || fbpDoEnvio
           ? { identidadeDoNavegador: { fbc: fbcDoEnvio, fbp: fbpDoEnvio } }
           : {}),
+      },
+    };
+  }
+
+  // Sem clique, só uma origem Google explícita pelo sufixo é reportável — e o
+  // envio usa o telefone em hash, sem inventar adIdentifiers (o mesmo formato
+  // do lead de página da Meta). Sem esse sinal, o comportamento antigo fica.
+  if (origemGoogleSemClique) {
+    const conta = idDaContaGoogle.safeParse(origemGoogleSemClique.google_customer_id).data;
+    return {
+      temAtribuicao: true,
+      atribuicao: {
+        plataforma: "google_ads",
+        ...(conta ? { contaGoogleDoClique: conta } : {}),
+        cliqueDeOrigem: "",
+        telefone,
+        dadosDoContato: montarDadosDoContato(),
       },
     };
   }

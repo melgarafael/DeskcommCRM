@@ -1378,6 +1378,10 @@ export const DICIONARIO: Traducoes = {
   "O clique pertence a outra conta do Google Ads. A conversão desta etapa não foi enviada.": {
     es: "El clic pertenece a otra cuenta de Google Ads. No se envió la conversión de esta etapa.",
   },
+  "A origem Google não tem identificador de clique e o envio do telefone em hash não está ativo (ou o contato não tem telefone válido). Ative o telefone em hash na conexão Google ou complete o telefone do contato e use o botão de reprocessamento.":
+    {
+      es: "El origen Google no tiene identificador de clic y el envío del teléfono en hash no está activo (o el contacto no tiene un teléfono válido). Activa el teléfono en hash en la conexión de Google o completa el teléfono del contacto y usa el botón de reprocesamiento.",
+    },
   "Salvar regras": { es: "Guardar reglas" },
   "Toda etapa ligada precisa de um nome e do ID da ação de conversão.": {
     es: "Toda etapa activada necesita un nombre y el ID de la acción de conversión.",

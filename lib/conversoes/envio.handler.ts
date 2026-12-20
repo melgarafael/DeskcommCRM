@@ -44,6 +44,7 @@ import { canalQueReportaConversao } from "@/lib/channels/conversao-pelo-canal";
 import type { ChannelConversionInput, ChannelConversionResult } from "@/lib/channels/types";
 import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { lerCredencial, type DestinoGoogle } from "@/lib/plataformas-de-anuncio/credenciais";
+import { telefoneDoEvento } from "@/lib/plataformas-de-anuncio/google/telefone";
 import { transporteDe, ehPlataformaConhecida } from "@/lib/plataformas-de-anuncio/registry";
 import type {
   ConversaoOffline,
@@ -534,6 +535,20 @@ export async function processarConversao(
     else apiGoogle = google.api ?? "google_ads";
     destinoGoogle = { customerId: google.customerId, loginCustomerId: google.loginCustomerId };
     acaoDoGoogle ??= google.conversionActionId;
+  }
+  // Origem Google sem clique (navegador apagou gclid/gbraid/wbraid): o evento
+  // sai SÓ com o telefone em hash. Sem telefone válido ou sem o opt-in
+  // `google_send_hashed_phone`, o evento não tem identidade nenhuma para a Data
+  // Manager casar — pula com motivo próprio, visível no Histórico. Um protocolo
+  // já aberto (retry) continua indo para a consulta, que é do transporte.
+  if (
+    plataforma === "google_ads" &&
+    !cliqueDeOrigem &&
+    !registro?.remote_request_id &&
+    telefoneDoEvento(credencial.credencial.google?.enviarTelefone, telefone) === null
+  ) {
+    await registra("skipped", "google_sem_clique_sem_telefone");
+    return ok("skipped", "google_sem_clique_sem_telefone");
   }
   // O modo de valor é do Google (0436). A Meta exige valor na compra sempre —
   // agora que a decisão dela também passa por aqui, a plataforma é explícita.
