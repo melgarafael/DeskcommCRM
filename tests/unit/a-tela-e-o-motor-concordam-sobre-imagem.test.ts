@@ -46,6 +46,7 @@ describe("a capacidade em vigor é a do motor", () => {
     // envelhece — que é exatamente o defeito que ele veio resolver.
     for (const [p, m] of [
       ["openai", "gpt-5.6-sol"],
+      ["openai-assinatura", "gpt-5.6-sol"],
       ["anthropic", "claude-sonnet-5"],
       ["google", "gemini-3-pro"],
     ] as const) {

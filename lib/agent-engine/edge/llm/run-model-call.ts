@@ -18,10 +18,11 @@ import { guardServiceTools } from "@/lib/atendimento/fronteira-server";
  */
 import { createHash } from 'node:crypto';
 
-import { generateText, stepCountIs, streamText, type ModelMessage, type StopCondition, type ToolSet } from 'ai';
+import { generateText, stepCountIs, type ModelMessage, type StopCondition, type ToolSet } from 'ai';
 import type pg from 'pg';
 import { z } from 'zod';
 
+import { chamarAssinaturaEmStream } from '@/lib/agent-engine/edge/llm/assinatura-em-stream';
 import { PROVEDOR_POR_ASSINATURA } from '@/lib/ai/pontos/provedores';
 import { chamarComRetryUnicoEm401 } from '@/lib/ai/pontos/renovacao-da-assinatura';
 import { avisarIaFora, fecharAvisoDaIaForaPelaChamada, sincronizarAvisoDaAssinatura } from '@/lib/ai/credenciais/aviso-da-assinatura';
@@ -1355,61 +1356,11 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     if (cfgUsada.provider === PROVEDOR_POR_ASSINATURA) {
       // SIWC exige Responses API em streaming e store:false. A assinatura
       // também não aceita opções de amostragem/teto de saída que generateText
-      // adiciona ao payload. Consumimos o stream completo aqui para preservar
-      // o contrato síncrono do motor e capturar responseMessages dos tool calls.
-      // O AI SDK devolve um `NoOutputGeneratedError` genérico quando o stream
-      // só contém um erro. Guardamos o evento original para preservar status e
-      // mensagem do provedor — a classificação e a reserva precisam reconhecer
-      // 401/429, e a tela de Execuções precisa explicar a falha real.
-      let erroOriginalDoStream: unknown = null;
-      const streamed = streamText({
-        ...opcoesBase,
-        providerOptions: { openai: { store: false } },
-        onError: ({ error }) => {
-          erroOriginalDoStream = error;
-        },
-      });
-      let text: string;
-      let usage: Awaited<typeof streamed.usage>;
-      let response: Awaited<typeof streamed.response>;
-      let steps: Awaited<typeof streamed.steps>;
-      let responseMessages: Awaited<typeof streamed.responseMessages>;
-      let toolCalls: Awaited<typeof streamed.toolCalls>;
-      // `finishReason` ('stop' | 'length' | 'tool-calls' | ...). O
-      // ramo da assinatura monta o resultado à mão, então sem ele aqui o campo
-      // FALTARIA no runtime (generateText devolve sozinho) e a detecção de
-      // saída truncada ('length') cegaria exatamente no provedor de assinatura.
-      let finishReason: Awaited<typeof streamed.finishReason>;
-      try {
-        [text, usage, response, steps, responseMessages, toolCalls, finishReason] = await Promise.all([
-          streamed.text,
-          streamed.usage,
-          streamed.response,
-          streamed.steps,
-          streamed.responseMessages,
-          // Lido por quem pede UMA ferramenta (propostas, valor da conversa).
-          streamed.toolCalls,
-          streamed.finishReason,
-        ]);
-      } catch (erroDoSdk) {
-        throw erroOriginalDoStream ?? erroDoSdk;
-      }
-      // `responseMessages` NO NÍVEL DE CIMA, e não só dentro de `response`
-      // (#2657): o motor lê o campo em inbound-turn.ts
-      // (`turn.result.responseMessages`) e é ele que a chamada de fechamento
-      // re-serializa. Sem ele o turno quebrava com `e is not iterable` 100 ms
-      // DEPOIS de a resposta já ter saído — o modelo respondia, o cliente não
-      // recebia. O satisfies é a régua: o compilador passa a cobrir cada campo
-      // que o motor consome, que é o que o cast anterior escondia.
-      const resultadoDoStream = {
-        text,
-        usage,
-        response: { ...response, messages: responseMessages },
-        responseMessages,
-        steps,
-        toolCalls,
-        finishReason,
-      } satisfies ResultadoDoModeloDoSeam;
+      // adiciona ao payload. O contrato mora em `chamarAssinaturaEmStream` — o
+      // MESMO caminho que a visão do worker usa (#6296). Consumimos o stream
+      // completo lá para preservar o contrato síncrono do motor e capturar
+      // responseMessages dos tool calls; aqui só segue o cast do SDK.
+      const resultadoDoStream = (await chamarAssinaturaEmStream(opcoesBase)) satisfies ResultadoDoModeloDoSeam;
       return resultadoDoStream as unknown as Awaited<ReturnType<typeof generateText>>;
     }
 

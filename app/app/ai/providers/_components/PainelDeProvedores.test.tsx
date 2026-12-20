@@ -943,7 +943,10 @@ describe("PainelDeProvedores — visão do modelo do ponto (#6296)", () => {
     avisos: [],
   };
 
-  function dublar(efetivo: { provider: string; modelId: string }) {
+  function dublar(
+    efetivo: { provider: string; modelId: string },
+    opcoes: { origem?: string; padrao?: { provider: string; defaultModel: string } } = {},
+  ) {
     const data = {
       ...PROVEDORES,
       pontos: [
@@ -953,8 +956,8 @@ describe("PainelDeProvedores — visão do modelo do ponto (#6296)", () => {
             ...efetivo,
             credentialId: null,
             baseUrl: null,
-            origem: "escolha",
-            porQue: "escolha",
+            origem: opcoes.origem ?? "escolha",
+            porQue: opcoes.origem === "padrao_da_organizacao" ? "padrão da empresa" : "escolha",
           },
         },
       ],
@@ -996,7 +999,7 @@ describe("PainelDeProvedores — visão do modelo do ponto (#6296)", () => {
           input_price_per_million_cents: 1,
         },
       ],
-      padrao: { provider: efetivo.provider, defaultModel: efetivo.modelId },
+      padrao: opcoes.padrao ?? { provider: efetivo.provider, defaultModel: efetivo.modelId },
       podeEditar: true,
     };
     vi.stubGlobal(
@@ -1029,6 +1032,29 @@ describe("PainelDeProvedores — visão do modelo do ponto (#6296)", () => {
     fireEvent.click(await screen.findByTestId("avancado-entender"));
     await screen.findByTestId("ponto-visao_de_imagem");
     expect(screen.queryByTestId("aviso-visao-visao_de_imagem")).toBeNull();
+  });
+
+  it("o cartão do padrão avisa quando o ponto de imagem HERDA um padrão sem visão", async () => {
+    dublar({ provider: "deepseek", modelId: "deepseek-chat" }, { origem: "padrao_da_organizacao" });
+    montar();
+    const padrao = await screen.findByTestId("cartao-do-padrao");
+    const aviso = await within(padrao).findByTestId("aviso-visao-padrao");
+    expect(aviso).toHaveAttribute("role", "alert");
+    expect(aviso).toHaveTextContent("não enxerga imagens");
+    expect(within(padrao).getByTestId("salvar-padrao")).toBeTruthy();
+  });
+
+  it("o cartão do padrão NÃO avisa quando o ponto de imagem usa outro modelo com visão", async () => {
+    // Padrão sem visão, mas "Ver a imagem do cliente" aponta para um modelo que
+    // vê: avisar aqui seria aviso falso (#6296).
+    dublar(
+      { provider: "openai-assinatura", modelId: "gpt-5.6-sol" },
+      { origem: "escolha", padrao: { provider: "deepseek", defaultModel: "deepseek-chat" } },
+    );
+    montar();
+    const padrao = await screen.findByTestId("cartao-do-padrao");
+    await waitFor(() => expect(within(padrao).getByTestId("padrao-provider")).toHaveTextContent("DeepSeek"));
+    expect(within(padrao).queryByTestId("aviso-visao-padrao")).toBeNull();
   });
 });
 

@@ -424,7 +424,13 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
   const modeloEscolhido = dados.modelos.find(
     (m) => m.provider === provider && m.model_id === modelId,
   );
-  const algumPontoLeImagem = dados.pontos.some((p) => p.exige.imagem === true);
+  // Só o ponto de imagem que HOJE herda o padrão sente a escolha desta caixa.
+  // Um ponto que lê imagem e foi apontado para um modelo com visão continua
+  // vendo: avisar aqui por causa dele seria aviso falso — a lição do cabeçalho
+  // de `a-tela-e-o-motor-concordam-sobre-imagem` (#6296).
+  const algumPontoDeImagemHerdaOPadrao = dados.pontos.some(
+    (p) => p.exige.imagem === true && p.efetivo.origem === "padrao_da_organizacao",
+  );
 
   async function salvar() {
     setSalvando(true);
@@ -552,7 +558,7 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
         )}
       </div>
 
-      {algumPontoLeImagem && <AvisoDeVisao modelo={modeloEscolhido} testId="padrao" />}
+      {algumPontoDeImagemHerdaOPadrao && <AvisoDeVisao modelo={modeloEscolhido} testId="padrao" />}
 
       {provider === "custom" && modelId.trim() !== "" && (
         <div className="mt-3">
