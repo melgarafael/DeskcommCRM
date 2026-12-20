@@ -1274,9 +1274,10 @@ function InboxNoEscopo({
             celular em pé.
 
             Em CSS e não em JS (`useMediaQuery` decidiria depois da hidratação
-            e pisaria a altura antes de acertar): `max-height: 600px` é a régua
-            de celular deitado usada no cabeçalho da conversa. */}
-        <div className="shrink-0 [@media(max-height:600px)]:max-h-[45%] [@media(max-height:600px)]:overflow-y-auto">
+            e pisaria a altura antes de acertar): a régua é a mesma do
+            cabeçalho da conversa, `(max-height: 600px) and (pointer: coarse)`.
+            Com ponteiro fino (notebook de janela baixa) nada muda. */}
+        <div className="shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:max-h-[45%] [@media(max-height:600px)_and_(pointer:coarse)]:overflow-y-auto">
         <InboxFilters
           acaoDaBusca={<BotaoIniciarConversa />}
           value={filterValue}

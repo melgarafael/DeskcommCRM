@@ -519,14 +519,20 @@ describe("ConversationHeader — por qual número a resposta sai (Spec 31, B2)",
 });
 
 
-describe("celular deitado (max-height: 600px) — o que sai da barra entra no menu", () => {
-  /** `matchMedia` do jsdom não existe: o dublê só responde à pergunta de altura. */
-  function comAlturaCurta(curta: boolean) {
+describe("celular deitado (max-height: 600px e pointer: coarse) — o que sai da barra entra no menu", () => {
+  /**
+   * `matchMedia` do jsdom não existe: o dublê avalia cada condição da
+   * pergunta (`(a) and (b)`) contra uma tela de altura `curta` e ponteiro
+   * `ponteiro`. Condição que ele não conhece responde "não".
+   */
+  function comAlturaCurta(curta: boolean, ponteiro: "coarse" | "fine" = "coarse") {
     Object.defineProperty(window, "matchMedia", {
       writable: true,
       configurable: true,
       value: (query: string) => ({
-        matches: curta && query.includes("max-height: 600px"),
+        matches: query.split(" and ").every((c) =>
+          c.trim() === "(max-height: 600px)" ? curta : c.trim() === `(pointer: ${ponteiro})`,
+        ),
         media: query,
         onchange: null,
         addEventListener: () => {},
@@ -562,5 +568,14 @@ describe("celular deitado (max-height: 600px) — o que sai da barra entra no me
     expect(within(menu).getByTestId("acao-transferir-menu")).toBeTruthy();
     expect(within(menu).getByTestId("acao-fechar-menu")).toBeTruthy();
     expect(within(menu).getByTestId("buscar-na-conversa-menu")).toBeTruthy();
+  });
+
+  it("no computador com janela baixa (ponteiro fino), a barra fica inteira", () => {
+    // Notebook com escala de 150 %: ~600 px úteis, mas mouse. Não é celular deitado.
+    comAlturaCurta(true, "fine");
+    render(<ConversationHeader conversation={conversa("open")} onBuscar={() => {}} />);
+    expect(screen.getByTestId("acao-transferir")).toBeTruthy();
+    expect(screen.getByTestId("acao-fechar")).toBeTruthy();
+    expect(screen.getByTestId("buscar-na-conversa")).toBeTruthy();
   });
 });

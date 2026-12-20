@@ -183,6 +183,22 @@ describe("Toque — 44 px onde o dedo erra, e celular deitado com teto", () => {
 
   it("no celular deitado o cabeçalho da lista rola dentro de 45 % da altura", () => {
     const layout = fonte("components/inbox/InboxLayout.tsx");
-    expect(layout).toContain("[@media(max-height:600px)]:max-h-[45%] [@media(max-height:600px)]:overflow-y-auto");
+    expect(layout).toContain(
+      "[@media(max-height:600px)_and_(pointer:coarse)]:max-h-[45%] [@media(max-height:600px)_and_(pointer:coarse)]:overflow-y-auto",
+    );
+  });
+
+  it("o modo deitado pede dedo: toda régua de altura curta leva `pointer: coarse`", () => {
+    // Só a altura pegava também o notebook com janela baixa (escala de 150 %,
+    // zoom): ~600 px úteis, ponteiro fino, e a barra da conversa perdia
+    // Transferir/Fechar. Cada `(max-height: 600px)` — no matchMedia e nas
+    // variantes do Tailwind — tem de vir junto com `(pointer: coarse)`.
+    for (const arquivo of ["components/inbox/ConversationHeader.tsx", "components/inbox/InboxLayout.tsx"]) {
+      const src = fonte(arquivo);
+      const todas = src.match(/\(max-height: ?600px\)/g) ?? [];
+      const comDedo = src.match(/\(max-height: ?600px\)(?: and |_and_)\(pointer: ?coarse\)/g) ?? [];
+      expect(todas.length, arquivo).toBeGreaterThan(0);
+      expect(comDedo.length, arquivo).toBe(todas.length);
+    }
   });
 });

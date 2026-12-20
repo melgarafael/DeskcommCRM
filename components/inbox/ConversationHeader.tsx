@@ -142,23 +142,28 @@ function haDialogoAberto(): boolean {
 }
 
 /**
- * CELULAR DEITADO (altura curta, `max-height: 600px`): a barra do chat guarda só
+ * CELULAR DEITADO (altura curta E dedo, `(max-height: 600px) and (pointer: coarse)`):
+ * a barra do chat guarda só
  * o essencial e o resto vai para o menu ⋯, e o cabeçalho perde as linhas que
  * não são identidade.
  *
  * `useSyncExternalStore` e não `useEffect` + `useState`: a primeira pintura já
  * sai certa (o `getServerSnapshot` diz "não"), sem efeito depois da hidratação
  * — o mesmo motivo de o layout não usar `useMediaQuery` em JS.
+ *
+ * `pointer: coarse` e não só a altura: um notebook com escala de 150 % ou
+ * zoom fica com ~600 px úteis no navegador, e a altura sozinha tirava dele
+ * Transferir/Fechar da barra. Ponteiro fino = barra inteira, como antes.
  */
 function useAlturaCurta(): boolean {
   return useSyncExternalStore(
     (aoMudar) => {
       if (typeof window === "undefined" || !window.matchMedia) return () => {};
-      const mq = window.matchMedia("(max-height: 600px)");
+      const mq = window.matchMedia("(max-height: 600px) and (pointer: coarse)");
       mq.addEventListener("change", aoMudar);
       return () => mq.removeEventListener("change", aoMudar);
     },
-    () => (typeof window !== "undefined" && !!window.matchMedia ? window.matchMedia("(max-height: 600px)").matches : false),
+    () => (typeof window !== "undefined" && !!window.matchMedia ? window.matchMedia("(max-height: 600px) and (pointer: coarse)").matches : false),
     () => false,
   );
 }
@@ -476,7 +481,7 @@ export function ConversationHeader({
     // fileira que rola na horizontal — a mesma régua de não esconder ação, sem
     // pagar em altura. `py-2` pelo mesmo motivo: cada pixel de altura ali é
     // tirado da conversa.
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-background px-3 py-2 md:gap-3 md:px-4 md:py-3 [@media(max-height:600px)]:py-1 [@media(max-height:600px)]:md:py-1">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-background px-3 py-2 md:gap-3 md:px-4 md:py-3 [@media(max-height:600px)_and_(pointer:coarse)]:py-1 [@media(max-height:600px)_and_(pointer:coarse)]:md:py-1">
       {/* FAIXA DA CARTEIRA (#2591, regra 2): "este cliente pertence à carteira de
           A". `w-full` a põe numa linha própria acima da identidade, sem disputar
           espaço com a barra de ações — a faixa só existe quando o dono é OUTRA
@@ -548,7 +553,7 @@ export function ConversationHeader({
         {phone && (
           // No celular o telefone sai: cada linha do cabeçalho é altura tirada
           // do fio, e o número continua na Ficha.
-          <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground max-md:hidden [@media(max-height:600px)]:hidden">
+          <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground max-md:hidden [@media(max-height:600px)_and_(pointer:coarse)]:hidden">
             <Phone size={11} weight="regular" aria-hidden /> {phone}
           </p>
         )}
@@ -562,7 +567,7 @@ export function ConversationHeader({
           // inteiro: o `title` é onde ele continua legível quando o corte
           // acontece.
           <p
-            className="mt-0.5 min-w-0 truncate text-xs text-muted-foreground max-md:hidden [@media(max-height:600px)]:hidden"
+            className="mt-0.5 min-w-0 truncate text-xs text-muted-foreground max-md:hidden [@media(max-height:600px)_and_(pointer:coarse)]:hidden"
             data-testid="resposta-sai-por"
             title={`${t("A resposta sai por:")} ${phoneForDisplay(endereco.phone_number)}`}
           >
@@ -583,8 +588,8 @@ export function ConversationHeader({
           máscara apaga a borda direita para dizer que a fileira rola, e o `pr-8`
           deixa o último botão fora da máscara quando rolado até o fim. Tudo
           `max-md:` — no computador encolher a janela não é teclado. */}
-      <div className="flex min-w-0 flex-col items-end gap-1 [@media(max-height:600px)]:w-full [@media(max-height:600px)]:items-stretch max-md:w-full max-md:items-stretch max-md:group-data-[teclado-aberto]/conversa:hidden">
-      <div data-testid="barra-de-acoes-do-chat" className="flex min-w-0 flex-wrap items-center gap-1.5 [@media(max-height:600px)]:flex-nowrap [@media(max-height:600px)]:overflow-x-auto [@media(max-height:600px)]:[&>*]:shrink-0 max-md:flex-nowrap max-md:overflow-x-auto max-md:pb-1 max-md:pr-8 max-md:[&>*]:shrink-0 max-md:[mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)]">
+      <div className="flex min-w-0 flex-col items-end gap-1 [@media(max-height:600px)_and_(pointer:coarse)]:w-full [@media(max-height:600px)_and_(pointer:coarse)]:items-stretch max-md:w-full max-md:items-stretch max-md:group-data-[teclado-aberto]/conversa:hidden">
+      <div data-testid="barra-de-acoes-do-chat" className="flex min-w-0 flex-wrap items-center gap-1.5 [@media(max-height:600px)_and_(pointer:coarse)]:flex-nowrap [@media(max-height:600px)_and_(pointer:coarse)]:overflow-x-auto [@media(max-height:600px)_and_(pointer:coarse)]:[&>*]:shrink-0 max-md:flex-nowrap max-md:overflow-x-auto max-md:pb-1 max-md:pr-8 max-md:[&>*]:shrink-0 max-md:[mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)]">
         {/* Primeira da barra e sem rótulo escrito: é ferramenta de LEITURA, não
             ação de atendimento, e não muda de lugar com o estado da conversa.
             Só o ícone porque a barra já quebrou a caixa útil em 1280px uma vez
