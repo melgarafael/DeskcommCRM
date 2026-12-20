@@ -1690,6 +1690,8 @@
   "Aprovar a prévia de cada empresa antes do primeiro contato": "Approuver l'aperçu de chaque entreprise avant le premier contact",
   "Aprovar anonimização": "Approuver l'anonymisation",
   "Aprovar exclusão (loja)": "Approuver la suppression (boutique)",
+  "A loja foi conectada ou mudou de empresa perto da chegada deste aviso. Ele pode ser da instalação anterior, e nada foi apagado.": "La boutique a été connectée ou a changé d'entreprise peu avant l'arrivée de cet avis. Il peut venir de l'installation précédente, et rien n'a été supprimé.",
+  "Aprovar anonimiza os pedidos da Nuvemshop e desconecta a loja NESTA empresa. Se a loja foi reinstalada aqui recentemente, o aviso provavelmente é da instalação anterior: não aprove.": "Approuver anonymise les commandes Nuvemshop et déconnecte la boutique dans CETTE entreprise. Si la boutique a été réinstallée ici récemment, l'avis vient probablement de l'installation précédente : n'approuvez pas.",
   "Aprovar anonimização de contato": "Approuver l'anonymisation d'un contact",
   "Aprovar exclusão dos dados da loja": "Approuver la suppression des données de la boutique",
   "Aprovar cria a empresa e torna quem pediu administrador dela.": "Approuver crée l'entreprise et fait de la personne qui l'a demandée son administrateur.",
