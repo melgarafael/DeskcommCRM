@@ -80,6 +80,11 @@ export function FormularioDoPercentualDeIndicacao({
             "Percentual inteiro de 0 a 100, sobre o preço do plano pago. Vale para a instalação inteira e para os dois painéis de indicação. Sem valor gravado, vale 20%.",
           )}
         </p>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "O novo percentual vale para todas as indicações, inclusive as que já existiam: o \"a receber\" é calculado na hora, e o sistema não guarda a comissão de meses anteriores.",
+          )}
+        </p>
       </div>
       <Button disabled={pendente || !valido} onClick={() => void salvar()}>
         {t("Salvar percentual")}
