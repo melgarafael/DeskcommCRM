@@ -507,7 +507,12 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
     channels != null &&
     !channels.some((c) => c.id === value.channel_session_id);
   // Alternador só aparece com 2+ números — com um só não há o que alternar.
-  const showChannelSwitch = (channels?.length ?? 0) >= 2 || filtroForaDaLista;
+  // `depoisDeMontar` pela mesma razão do badge (#3736): a lista de números vem
+  // por react-query e o SSR nunca a tem. O shell busca a mesma consulta antes de
+  // o Inbox hidratar; quando ela chegava primeiro, o seletor nascia num render
+  // comparado com um HTML sem ele (React #418).
+  const showChannelSwitch =
+    depoisDeMontar && ((channels?.length ?? 0) >= 2 || filtroForaDaLista);
   /**
    * O SELETOR NÃO PODE SUMIR DEBAIXO DO MENU ABERTO — NEM COM O FILTRO
    * APLICADO (#1336).
@@ -773,9 +778,9 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                           a mesma que a lista mostra ao lado — mesma razão do
                           `border-accent`, que é o que faz o filtro ativo se
                           reconhecer de relance. */}
-                      <ChipDeEtiqueta tag={etiquetas[0]!} className="h-5 px-1.5 text-[11px]" />
+                      <ChipDeEtiqueta tag={etiquetas[0]!} className="h-5 px-1.5 text-xs" />
                       {etiquetas.length > 1 && (
-                        <span className="tabular-nums text-[11px]">+{etiquetas.length - 1}</span>
+                        <span className="tabular-nums text-xs">+{etiquetas.length - 1}</span>
                       )}
                     </span>
                   ) : (
@@ -1068,7 +1073,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                 <Funnel size={14} aria-hidden />
                 {t("Filtros")}
                 {filtrosAtivos > 0 && (
-                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-foreground/20 px-1 text-[10px] font-semibold tabular-nums">
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-foreground/20 px-1 text-xs font-semibold tabular-nums">
                     {filtrosAtivos}
                   </span>
                 )}
@@ -1205,7 +1210,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                     // `max-md:shrink` + `min-w-0`: se a tela for estreita
                     // demais até para a largura natural, o rótulo corta com
                     // «…» em vez de empurrar a linha para fora da tela.
-                    "max-md:min-w-0 max-md:shrink max-md:gap-0.5 max-md:text-[11px] max-md:whitespace-nowrap",
+                    "max-md:min-w-0 max-md:shrink max-md:gap-0.5 max-md:text-xs max-md:whitespace-nowrap",
                     foraDaLinha && "max-md:hidden",
                   )}
                 >
@@ -1213,11 +1218,11 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                   {depoisDeMontar && typeof count === "number" && count > 0 && (
                     <span
                       /* Selo, e não número solto (#5465): com o contador em
-                         `text-[11px]` ao lado do rótulo, a linha lia como
+                         `text-xs` ao lado do rótulo, a linha lia como
                          "Automático12" — o mesmo peso visual do nome da aba.
                          O selo separa os dois sem mudar o texto. */
                       data-testid="contador-da-aba"
-                      className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-surface-elevated px-1 text-[10px] font-semibold tabular-nums text-text-subtle"
+                      className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-surface-elevated px-1 text-xs font-semibold tabular-nums text-text-subtle"
                       title={
                         truncada
                           ? t("Mais de 99: esta aba conta o histórico inteiro")
@@ -1273,7 +1278,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                   <>
                     {rotuloDaAba(value.tab)}
                     {depoisDeMontar && typeof contadorDaAtiva === "number" && contadorDaAtiva > 0 && (
-                      <span className="text-[11px] tabular-nums text-text-subtle">{contadorDaAtiva}</span>
+                      <span className="text-xs tabular-nums text-text-subtle">{contadorDaAtiva}</span>
                     )}
                     <CaretDown size={11} aria-hidden />
                   </>
@@ -1301,7 +1306,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                         <DropdownMenuRadioItem key={tab} value={tab} className="text-xs">
                           <span className="flex-1">{rotuloDaAba(tab)}</span>
                           {depoisDeMontar && typeof count === "number" && count > 0 && (
-                            <span className="text-[11px] tabular-nums text-text-subtle">{count}</span>
+                            <span className="text-xs tabular-nums text-text-subtle">{count}</span>
                           )}
                         </DropdownMenuRadioItem>
                       );
@@ -1371,7 +1376,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                         >
                           <span className="flex-1">{rotuloDaAba(aba)}</span>
                           {depoisDeMontar && typeof count === "number" && count > 0 && (
-                            <span className="text-[11px] tabular-nums text-text-subtle">
+                            <span className="text-xs tabular-nums text-text-subtle">
                               {truncada ? `${count}+` : count}
                             </span>
                           )}
@@ -1395,7 +1400,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                         <DropdownMenuRadioItem key={tab} value={tab} className="text-xs">
                           <span className="flex-1">{rotuloDaAba(tab)}</span>
                           {depoisDeMontar && typeof count === "number" && count > 0 && (
-                            <span className="text-[11px] tabular-nums text-text-subtle">{count}</span>
+                            <span className="text-xs tabular-nums text-text-subtle">{count}</span>
                           )}
                         </DropdownMenuRadioItem>
                       );

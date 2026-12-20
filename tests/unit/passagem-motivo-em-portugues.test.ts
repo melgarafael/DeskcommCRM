@@ -8,6 +8,7 @@ import {
   FRASE_DO_MOTIVO,
   FRASE_DO_MOTIVO_DO_AVISO,
   FRASE_DO_PORQUE_DO_AVISO,
+  linhaDoAvisoAoCliente,
   MOTIVOS_DA_PASSAGEM,
   MOTIVOS_DO_AVISO,
 } from "@/lib/escalacao/passagem";
@@ -190,6 +191,21 @@ describe("o motivo da passagem tem frase em português", () => {
       semEspanhol,
       "estas frases da passagem não têm entrada `es` em lib/i18n/dicionario.ts",
     ).toEqual([]);
+  });
+
+  it("#6498 — a passagem calada pela opção de áudio diz o motivo na Central, não \"motivo desconhecido\"", () => {
+    // O agente configurado para parar sem responder em áudio declara
+    // `porque: 'opcao_audio_sem_aviso'`. Sem frase para o código, quem abre o
+    // aviso lê "motivo desconhecido" para uma escolha feita na tela do agente.
+    const igual = (texto: string): string => texto;
+    const linha = linhaDoAvisoAoCliente({ avisado: false }, igual, "opcao_audio_sem_aviso");
+    expect(linha).toContain("O cliente NÃO foi avisado");
+    expect(linha).toContain("O agente está configurado para não responder quando chega áudio");
+    expect(linha).not.toContain("motivo desconhecido");
+    // CONTROLE: código sem frase continua dizendo a verdade disponível.
+    expect(linhaDoAvisoAoCliente({ avisado: false }, igual, "codigo_que_ninguem_cadastrou")).toContain(
+      "motivo desconhecido",
+    );
   });
 
   it("CONTROLE DE PLATAFORMA: o par arquivo→código é o mesmo no Windows e no Linux", () => {

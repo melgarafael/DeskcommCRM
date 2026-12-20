@@ -35,6 +35,8 @@ interface SendArgs {
   reply_to_message_id?: string;
   /** Quem a mensagem menciona num grupo (#5879): o JID de cada participante. */
   mentions?: string[];
+  /** #6541: envia esta mensagem sem o prefixo da assinatura do atendente. */
+  sem_assinatura?: boolean;
   metadata?: Record<string, unknown>;
 }
 

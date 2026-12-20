@@ -10,15 +10,22 @@
  * número que ainda não virou contato, negócio sem contato) sumia junto, a
  * partir do primeiro contato pessoal da organização.
  *
- * O dublê abaixo aplica a expressão com a semântica REAL do Postgres (o `not`
- * puro descarta o nulo; o `contact_id.is.null OR not in (...)` o mantém) — um
- * dublê que só guardasse a string ficaria verde com o defeito no lugar.
+ * Com a migration 9765 o corte passou a ser o campo calculado
+ * `contato_pessoal` (coalesce false na linha sem contato) aplicado como
+ * `.eq("contato_pessoal", false)` direto na consulta — sem lista de ids na
+ * URL, sem `.limit(500)`. O dublê abaixo aplica o eq sobre a chave
+ * `contato_pessoal` de cada linha, com a mesma semântica do campo calculado:
+ * linha sem contato carrega `contato_pessoal: false` e sobrevive; a pessoal
+ * carrega `true` e cai. Um dublê que só guardasse a string ficaria verde com
+ * o filtro ausente no lugar — por isso o eq filtra de verdade e os casos
+ * abaixo provam a partição.
  *
  * ─── SABOTAGEM (prova no CI) ───────────────────────────────────────────────
- * - Voltar qualquer um dos três para `query.not("contact_id", "in", …)`: os
- *   casos "sem contato continua" e "as três concordam" caem naquele lugar.
- * - Deixar os três divergentes (um com `or`, outro sem): o caso de concordância
- *   cai mesmo com os três "verdes" isoladamente.
+ * - Voltar qualquer um dos três para não emitir `.eq("contato_pessoal", false)`:
+ *   os casos "pessoal some" caem naquele lugar (a linha `contato_pessoal:
+ *   true` passa pelo dublê).
+ * - Deixar os três divergentes (um com o eq, outro sem): o caso de
+ *   concordância cai mesmo com os três "verdes" isoladamente.
  * Linha para reverter: `app/api/v1/calls/route.ts`,
  * `app/api/v1/voice/calls/history/route.ts`, `app/api/v1/leads/_handler.ts`.
  */
@@ -48,21 +55,24 @@ const PESSOAL_2 = "33333333-3333-4333-8333-333333333334";
 const NORMAL = "44444444-4444-4444-8444-444444444444";
 
 type Linha = Record<string, unknown>;
+type FiltroEq = { tabela: string; coluna: string; valor: unknown };
 
 /**
  * `from(tabela)` com o MÍNIMO que as três leituras usam, aplicando os filtros
- * como o PostgREST/Postgres aplicam — inclusive a parte que interessa aqui:
- * `contact_id not in (...)` com `contact_id` nulo NÃO casa.
+ * como o PostgREST/Postgres aplicam. O corte de pessoal é o eq
+ * `contato_pessoal = false` sobre o campo calculado: o dublê filtra pela
+ * chave da linha, então a fixture tem que declarar `contato_pessoal` em cada
+ * linha (a linha sem contato vem `false` pelo coalesce da migration).
  */
-function bancoFalso(opcoes: { chamadas: Linha[]; leads: Linha[]; pessoais: string[] }) {
-  let chamadasOr: string[] = [];
-  let chamadasNot: string[] = [];
+function bancoFalso(opcoes: { chamadas: Linha[]; leads: Linha[] }) {
+  const filtrosEq: FiltroEq[] = [];
 
   function cadeia(tabela: string, dados: Linha[]) {
     let atuais = [...dados];
     const q: Record<string, unknown> = {
       select: () => q,
       eq: (col: string, val: unknown) => {
+        filtrosEq.push({ tabela, coluna: col, valor: val });
         atuais = atuais.filter((r) => r[col] === val);
         return q;
       },
@@ -73,27 +83,7 @@ function bancoFalso(opcoes: { chamadas: Linha[]; leads: Linha[]; pessoais: strin
         atuais = atuais.slice(0, n);
         return q;
       },
-      not: (col: string, op: string, valor: string) => {
-        chamadasNot.push(`${tabela}.${col} ${op} ${valor}`);
-        if (col === "contact_id" && op === "in") {
-          const ids = new Set(valor.replace(/[()]/g, "").split(",").filter(Boolean));
-          // SQL: NULL NOT IN (...) = NULL → a linha sai.
-          atuais = atuais.filter((r) => r.contact_id != null && !ids.has(String(r.contact_id)));
-        }
-        return q;
-      },
-      or: (expr: string) => {
-        chamadasOr.push(`${tabela}:${expr}`);
-        const semContato = expr.includes("contact_id.is.null");
-        const m = expr.match(/contact_id\.not\.in\.\(([^)]*)\)/);
-        if (m) {
-          const ids = new Set((m[1] ?? "").split(",").filter(Boolean));
-          atuais = atuais.filter(
-            (r) => !ids.has(String(r.contact_id)) && (r.contact_id != null || semContato),
-          );
-        }
-        return q;
-      },
+      range: () => q,
       then: (ok: (v: unknown) => unknown) =>
         Promise.resolve({ data: atuais, count: atuais.length, error: null }).then(ok),
     };
@@ -103,43 +93,33 @@ function bancoFalso(opcoes: { chamadas: Linha[]; leads: Linha[]; pessoais: strin
   return {
     cliente: {
       from(tabela: string) {
-        if (tabela === "contacts") {
-          return {
-            select: () => {
-              const q: Record<string, unknown> = {
-                eq: () => q,
-                limit: async () => ({
-                  data: opcoes.pessoais.map((id) => ({ id })),
-                  error: null,
-                }),
-              };
-              return q;
-            },
-          };
-        }
         return {
           // Devolve `data` e `count` juntos: a lista lê `data`, a contagem
           // (`head: true`) lê `count` — e a linha nula do PostgREST não existe
           // aqui porque o que se mede é QUAIS linhas passam pelos filtros.
-          select: () => cadeia(tabela, tabela === "voice_calls" ? opcoes.chamadas : opcoes.leads),
+          select: () =>
+            cadeia(tabela, tabela === "voice_calls" ? opcoes.chamadas : opcoes.leads),
         };
       },
     } as never,
-    chamadasOr: () => chamadasOr,
-    chamadasNot: () => chamadasNot,
-    limparFiltros: () => {
-      chamadasOr = [];
-      chamadasNot = [];
-    },
+    filtrosEq: () => [...filtrosEq],
+    filtrosPessoal: () => filtrosEq.filter((f) => f.coluna === "contato_pessoal"),
   };
 }
 
+/**
+ * Fixture com a semântica do campo calculado 9765:
+ * - linha sem contact_id → `contato_pessoal: false` (coalesce preserva);
+ * - contact de pessoa marcada pessoal → `contato_pessoal: true`;
+ * - contact normal → `contato_pessoal: false`.
+ */
 const CHAMADAS: Linha[] = [
   {
     id: "c-sem-contato",
     organization_id: ORG,
     provider: "sip",
     contact_id: null,
+    contato_pessoal: false,
     direction: "inbound",
     peer_phone: "+5511900000013",
     status: "ended",
@@ -151,6 +131,7 @@ const CHAMADAS: Linha[] = [
     organization_id: ORG,
     provider: "sip",
     contact_id: PESSOAL,
+    contato_pessoal: true,
     direction: "inbound",
     peer_phone: "+5511900000014",
     status: "ended",
@@ -162,6 +143,7 @@ const CHAMADAS: Linha[] = [
     organization_id: ORG,
     provider: "sip",
     contact_id: NORMAL,
+    contato_pessoal: false,
     direction: "inbound",
     peer_phone: "+5511900000015",
     status: "ended",
@@ -175,6 +157,7 @@ const LEADS: Linha[] = [
     id: "l-sem-contato",
     organization_id: ORG,
     contact_id: null,
+    contato_pessoal: false,
     status: "open",
     created_at: "2026-12-11T12:00:00.000Z",
   },
@@ -182,6 +165,7 @@ const LEADS: Linha[] = [
     id: "l-de-pessoal",
     organization_id: ORG,
     contact_id: PESSOAL,
+    contato_pessoal: true,
     status: "open",
     created_at: "2026-12-11T12:01:00.000Z",
   },
@@ -189,6 +173,7 @@ const LEADS: Linha[] = [
     id: "l-de-normal",
     organization_id: ORG,
     contact_id: NORMAL,
+    contato_pessoal: false,
     status: "open",
     created_at: "2026-12-11T12:02:00.000Z",
   },
@@ -243,30 +228,42 @@ beforeEach(() => {
 
 describe("com 1 contato pessoal, a chamada SEM contato continua no histórico", () => {
   it("GET /api/v1/calls: sem-contato e normal aparecem; o de pessoal não", async () => {
-    const banco = bancoFalso({ chamadas: CHAMADAS, leads: LEADS, pessoais: [PESSOAL] });
+    const banco = bancoFalso({ chamadas: CHAMADAS, leads: LEADS });
     expect(await lerChamadas(banco)).toEqual(["c-de-normal", "c-sem-contato"]);
+    expect(banco.filtrosPessoal()).toContainEqual({
+      tabela: "voice_calls",
+      coluna: "contato_pessoal",
+      valor: false,
+    });
   });
 
   it("GET /api/v1/voice/calls/history: o MESMO conjunto da rota de chamadas", async () => {
-    const banco = bancoFalso({ chamadas: CHAMADAS, leads: LEADS, pessoais: [PESSOAL] });
+    const banco = bancoFalso({ chamadas: CHAMADAS, leads: LEADS });
     expect(await lerHistorico(banco)).toEqual(["c-de-normal", "c-sem-contato"]);
+    expect(banco.filtrosPessoal()).toContainEqual({
+      tabela: "voice_calls",
+      coluna: "contato_pessoal",
+      valor: false,
+    });
   });
 
   it("negócios (#6012, agora pela régua única): mesma regra — pessoal some, sem-contato fica", async () => {
-    const banco = bancoFalso({ chamadas: CHAMADAS, leads: LEADS, pessoais: [PESSOAL] });
+    const banco = bancoFalso({ chamadas: CHAMADAS, leads: LEADS });
     expect(await lerNegocios(banco)).toEqual({
       ids: ["l-de-normal", "l-sem-contato"],
       total: 2,
     });
+    // lista e contagem emitam o mesmo corte. `countLeadsHandler` sem status
+    // corre 4 contagens (total + open/won/lost) + 1 da lista = 5 eqs.
+    const cortes = banco.filtrosPessoal();
+    expect(cortes.filter((f) => f.tabela === "crm_leads")).toHaveLength(5);
+    expect(cortes.every((f) => f.valor === false)).toBe(true);
   });
 
   it("as TRÊS leituras concordam no mesmo conjunto (pessoal fora, nulo dentro)", async () => {
-    const pessoais = [PESSOAL];
-    const chamadas = await lerChamadas(bancoFalso({ chamadas: CHAMADAS, leads: LEADS, pessoais }));
-    const historico = await lerHistorico(
-      bancoFalso({ chamadas: CHAMADAS, leads: LEADS, pessoais }),
-    );
-    const negocios = await lerNegocios(bancoFalso({ chamadas: CHAMADAS, leads: LEADS, pessoais }));
+    const chamadas = await lerChamadas(bancoFalso({ chamadas: CHAMADAS, leads: LEADS }));
+    const historico = await lerHistorico(bancoFalso({ chamadas: CHAMADAS, leads: LEADS }));
+    const negocios = await lerNegocios(bancoFalso({ chamadas: CHAMADAS, leads: LEADS }));
     // Mesma partição do fixture: {sem contato, normal} dentro; {pessoal} fora.
     expect(chamadas).toEqual(historico);
     expect(chamadas).toEqual(["c-de-normal", "c-sem-contato"]);
@@ -282,6 +279,7 @@ describe("com VÁRIOS pessoais, todos somem e o sem-contato fica", () => {
       organization_id: ORG,
       provider: "sip",
       contact_id: PESSOAL_2,
+      contato_pessoal: true,
       direction: "inbound",
       peer_phone: "+5511900000016",
       status: "ended",
@@ -295,22 +293,22 @@ describe("com VÁRIOS pessoais, todos somem e o sem-contato fica", () => {
       id: "l-de-pessoal-2",
       organization_id: ORG,
       contact_id: PESSOAL_2,
+      contato_pessoal: true,
       status: "open",
       created_at: "2026-12-11T12:03:00.000Z",
     },
   ];
 
   it("calls, histórico e negócios continuam concordando", async () => {
-    const pessoais = [PESSOAL, PESSOAL_2];
-    expect(await lerChamadas(bancoFalso({ chamadas, leads, pessoais }))).toEqual([
+    expect(await lerChamadas(bancoFalso({ chamadas, leads }))).toEqual([
       "c-de-normal",
       "c-sem-contato",
     ]);
-    expect(await lerHistorico(bancoFalso({ chamadas, leads, pessoais }))).toEqual([
+    expect(await lerHistorico(bancoFalso({ chamadas, leads }))).toEqual([
       "c-de-normal",
       "c-sem-contato",
     ]);
-    expect(await lerNegocios(bancoFalso({ chamadas, leads, pessoais }))).toEqual({
+    expect(await lerNegocios(bancoFalso({ chamadas, leads }))).toEqual({
       ids: ["l-de-normal", "l-sem-contato"],
       total: 2,
     });
@@ -318,24 +316,36 @@ describe("com VÁRIOS pessoais, todos somem e o sem-contato fica", () => {
 });
 
 describe("organização SEM contato pessoal: resultado idêntico ao de hoje", () => {
-  it("as três devolvem tudo, e nenhuma delas emite filtro de pessoal", async () => {
-    const bancoChamadas = bancoFalso({ chamadas: CHAMADAS, leads: LEADS, pessoais: [] });
+  // Mesmas linhas, mas nenhuma delas marcada pessoal no campo calculado.
+  const chamadasSemPessoal = CHAMADAS.map((r) => ({ ...r, contato_pessoal: false }));
+  const leadsSemPessoal = LEADS.map((r) => ({ ...r, contato_pessoal: false }));
+
+  it("as três devolvem tudo e continuam emitindo o eq contato_pessoal=false", async () => {
+    // Com o campo calculado o corte é sempre aplicado (é barato e empurra o
+    // predicado para o banco); o que muda é que nenhuma linha é excluída
+    // quando não há pessoal. A afirmação antiga de "não emitir filtro" não
+    // existe mais no contrato.
+    const bancoChamadas = bancoFalso({ chamadas: chamadasSemPessoal, leads: leadsSemPessoal });
     expect(await lerChamadas(bancoChamadas)).toEqual([
       "c-de-normal",
       "c-de-pessoal",
       "c-sem-contato",
     ]);
-    expect(bancoChamadas.chamadasNot()).toEqual([]);
-    expect(bancoChamadas.chamadasOr().filter((e) => e.includes("contact_id"))).toEqual([]);
+    expect(bancoChamadas.filtrosPessoal()).toEqual([
+      { tabela: "voice_calls", coluna: "contato_pessoal", valor: false },
+    ]);
 
-    const bancoHistorico = bancoFalso({ chamadas: CHAMADAS, leads: LEADS, pessoais: [] });
+    const bancoHistorico = bancoFalso({ chamadas: chamadasSemPessoal, leads: leadsSemPessoal });
     expect(await lerHistorico(bancoHistorico)).toEqual([
       "c-de-normal",
       "c-de-pessoal",
       "c-sem-contato",
     ]);
+    expect(bancoHistorico.filtrosPessoal()).toEqual([
+      { tabela: "voice_calls", coluna: "contato_pessoal", valor: false },
+    ]);
 
-    const bancoLeads = bancoFalso({ chamadas: CHAMADAS, leads: LEADS, pessoais: [] });
+    const bancoLeads = bancoFalso({ chamadas: chamadasSemPessoal, leads: leadsSemPessoal });
     expect(await lerNegocios(bancoLeads)).toEqual({
       ids: ["l-de-normal", "l-de-pessoal", "l-sem-contato"],
       total: 3,

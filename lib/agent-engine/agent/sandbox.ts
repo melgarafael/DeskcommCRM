@@ -4,6 +4,7 @@ import { runAgentPreview, type InboundTurnDeps } from "./inbound-turn";
 import { newPreviewResult, scenarioContext } from "./preview";
 import type { LeadContextMessage } from "../edge/crm/get-lead-context";
 import { trimTranscriptToBudget } from "./compaction";
+import type { ContatoAutorizadoDoTeste } from "@/lib/ai/agents/contato-do-teste";
 
 /** Uma mensagem anterior do teste — o que o admin digitou e o que a IA respondeu. */
 export interface TesteHistoryMessage {
@@ -28,6 +29,8 @@ export async function testAgentVersion(
      */
     history?: TesteHistoryMessage[];
     sampleContact?: { name?: string; phone?: string };
+    /** Contato resolvido pelo servidor (org da sessão); a amostra acima não autoriza leitura. */
+    authorizedContact?: ContatoAutorizadoDoTeste;
     /** Etiquetas simuladas (spec 27, fatia 3): entram no matcher de skills desta prévia. */
     sampleTags?: string[];
     channelId: string | null;
@@ -73,14 +76,23 @@ export async function testAgentVersion(
   const orcado = trimTranscriptToBudget(naJanela, agent.historyTokenWindow);
   const mensagensDoContexto = orcado.length > 0 ? orcado : [novaMensagem];
 
-  const context = scenarioContext(mensagensDoContexto, input.sampleContact);
+  const context = scenarioContext(
+    mensagensDoContexto,
+    input.authorizedContact
+      ? {
+          name: input.authorizedContact.name ?? undefined,
+          phone: input.authorizedContact.phone_number ?? undefined,
+        }
+      : input.sampleContact,
+  );
+  if (input.authorizedContact) context.context.lead_id = input.authorizedContact.id;
   await runAgentPreview(deps, pool, {
     kind: "sandbox",
     organizationId: input.organizationId,
     runId: input.runId,
     agent,
     context,
-    contactId: null,
+    contactId: input.authorizedContact?.id ?? null,
     channelId: input.channelId,
     tags: input.sampleTags,
     result,

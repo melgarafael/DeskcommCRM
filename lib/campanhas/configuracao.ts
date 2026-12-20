@@ -37,6 +37,7 @@ export const configuracaoDeCampanhasSchema = z.object({
   atribuicao_horas: z.number().int().min(1).max(720).default(ATRIBUICAO_PADRAO_HORAS),
   /** Ritmo que toda campanha NOVA já nasce sugerindo. `null` = herda o número. */
   intervalo_segundos: z.number().int().min(1).max(86_400).nullable().default(null),
+  intervalo_max_segundos: z.number().int().min(1).max(86_400).nullable().default(null),
   janela_inicio_hora: z.number().int().min(0).max(23).nullable().default(null),
   janela_fim_hora: z.number().int().min(1).max(24).nullable().default(null),
   teto_diario: z.number().int().min(1).max(10_000).nullable().default(null),
@@ -48,6 +49,7 @@ export type ConfiguracaoDeCampanhas = z.infer<typeof configuracaoDeCampanhasSche
 export const CONFIGURACAO_PADRAO: ConfiguracaoDeCampanhas = {
   atribuicao_horas: ATRIBUICAO_PADRAO_HORAS,
   intervalo_segundos: null,
+  intervalo_max_segundos: null,
   janela_inicio_hora: null,
   janela_fim_hora: null,
   teto_diario: null,
