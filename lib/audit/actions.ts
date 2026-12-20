@@ -1942,6 +1942,10 @@ export const AUDIT_ACTIONS = [
   // `onboarding.quadro_pulado`: sem rastro ninguém explica por que uma
   // configuração pronta não foi aplicada).
   "onboarding.blueprint_pulado",
+  // A mesma loja da Nuvemshop está conectada em duas organizações, e um webhook
+  // dela foi recusado com 409 em vez de ir para uma das duas. Sem organização no
+  // topo; metadata: `store_id` e o evento. Ver `lib/nuvemshop/loja-em-varias-empresas.ts`.
+  "nuvemshop.webhook_store_in_multiple_orgs",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
