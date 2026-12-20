@@ -38,7 +38,7 @@ import {
 import { logger } from "@/lib/logger";
 import { conferirModeloDaCampanha } from "./modelo-da-conexao";
 import type { ModeloPreparado } from "./preparacao";
-import { renderizar } from "./renderizador";
+import { renderizarComoNoEnvio } from "./renderizador";
 import { encerrarTransmissao } from "./transmissao";
 import type { ModoDaMensagem, StatusDaCampanha, VelocidadeDaCampanha } from "./tipos";
 
@@ -677,7 +677,10 @@ export async function testarAcao(
       body: textoDoModeloParaAConversa(modelo.definicao, r.values),
     };
   } else {
-    const render = renderizar(
+    // As MESMAS duas passadas do envio real: a preparação troca as variáveis e congela o corpo; o
+    // envio sorteia as opções e resolve a saudação. Numa passada só, `{Oi {{primeiro_nome}}|Olá}`
+    // chegava ao contato de teste com as chaves.
+    const render = renderizarComoNoEnvio(
       c.message_body ?? "",
       { nome: nomeDoContato(linha), ...campos },
       { agora, fuso },

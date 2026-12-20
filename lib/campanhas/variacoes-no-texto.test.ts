@@ -4,8 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { aplicarVariacoes, contarVariacoes } from "@/lib/campanhas/variacoes-no-texto";
-import { renderizar } from "@/lib/campanhas/renderizador";
+import { aplicarVariacoes } from "@/lib/campanhas/variacoes-no-texto";
+import { renderizar, renderizarComoNoEnvio } from "@/lib/campanhas/renderizador";
 
 const QUANDO = { agora: new Date("2026-12-19T15:00:00.000Z"), fuso: "America/Sao_Paulo" };
 
@@ -49,7 +49,6 @@ describe("aplicarVariacoes", () => {
     ["chave aberta", "{a|b"],
   ])("não varia: %s", (_nome, texto) => {
     expect(aplicarVariacoes(texto, "x")).toBe(texto);
-    expect(contarVariacoes(texto)).toBe(0);
   });
 
   it("varia ao lado de uma variável sem confundir as duas", () => {
@@ -57,9 +56,6 @@ describe("aplicarVariacoes", () => {
     expect(r === 'olá {{primeiro_nome|"aluno"}}!' || r === 'oi {{primeiro_nome|"aluno"}}!').toBe(true);
   });
 
-  it("conta os grupos que variam", () => {
-    expect(contarVariacoes("{a|b} {c|d|e} {x} {{y}}")).toBe(2);
-  });
 });
 
 describe("renderizar com variação", () => {
@@ -90,5 +86,49 @@ describe("renderizar com variação", () => {
   it("a variável sem valor continua pulando a pessoa", () => {
     const r = renderizar("{olá|oi} {{nome}}", { nome: null }, QUANDO, "dest-1");
     expect(r.faltando).toEqual(["nome"]);
+  });
+});
+
+describe("A26 — o dado do contato não mexe nas variações, nos dois caminhos", () => {
+  const MODELO = "{Oi {{primeiro_nome}}|Olá}, tudo bem?";
+  // Preparação (congela o corpo com os valores blindados) e envio (sorteia), como em `rodada.ts`.
+  const envioReal = (nome: string, semente: string) => {
+    const congelado = renderizar(MODELO, { nome }).texto;
+    return renderizar(congelado, { nome }, QUANDO, semente).texto;
+  };
+  // O envio de teste (`acoes.ts`) usa `renderizarComoNoEnvio`, sem semente.
+  const envioDeTeste = (nome: string) => renderizarComoNoEnvio(MODELO, { nome }, QUANDO).texto;
+
+  const saidas = (f: (i: number) => string) => {
+    const vistas = new Set<string>();
+    for (let i = 0; i < 300; i += 1) vistas.add(f(i));
+    return [...vistas].sort();
+  };
+
+  it("variável dentro da opção varia, no envio real e no de teste", () => {
+    const esperado = ["Oi Ana, tudo bem?", "Olá, tudo bem?"].sort();
+    expect(saidas((i) => envioReal("Ana", `d${i}`))).toEqual(esperado);
+    expect(saidas(() => envioDeTeste("Ana"))).toEqual(esperado);
+  });
+
+  it("'Ana|Bia' não vira uma terceira opção: a barra do nome sai literal", () => {
+    const esperado = ["Oi Ana|Bia, tudo bem?", "Olá, tudo bem?"].sort();
+    expect(saidas((i) => envioReal("Ana|Bia", `d${i}`))).toEqual(esperado);
+    expect(saidas(() => envioDeTeste("Ana|Bia"))).toEqual(esperado);
+  });
+
+  it("chave no nome (aberta, fechada ou um grupo inteiro) fica literal e não quebra a variação", () => {
+    for (const nome of ["A{na", "Ana}", "{João|Zé}", "}{|"]) {
+      const esperado = [`Oi ${nome}, tudo bem?`, "Olá, tudo bem?"].sort();
+      expect(saidas((i) => envioReal(nome, `d${i}`))).toEqual(esperado);
+      expect(saidas(() => envioDeTeste(nome))).toEqual(esperado);
+    }
+  });
+
+  it("o texto sem variável dentro continua variando como antes", () => {
+    const congelado = renderizar("{olá|oi}, {{primeiro_nome}}!", { nome: "Ana|Bia" }).texto;
+    const vistas = new Set<string>();
+    for (let i = 0; i < 100; i += 1) vistas.add(renderizar(congelado, { nome: "Ana|Bia" }, QUANDO, `d${i}`).texto);
+    expect([...vistas].sort()).toEqual(["oi, Ana|Bia!", "olá, Ana|Bia!"]);
   });
 });

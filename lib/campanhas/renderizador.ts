@@ -132,6 +132,24 @@ export function renderizar(
   };
 }
 
+/**
+ * As MESMAS duas passadas do envio real, numa chamada só: a preparação troca as variáveis (e
+ * congela o corpo); o envio sorteia as opções `{a|b}` e resolve a saudação. É o que o envio de
+ * TESTE usa, para chegar ao contato de teste o que o envio real mandaria. `faltando` vem da
+ * primeira passada, que é a que olha o cadastro.
+ */
+export function renderizarComoNoEnvio(
+  template: string,
+  valores: ValoresDoDestinatario,
+  quando: { agora: Date; fuso: string },
+  semente?: string,
+): TextoRenderizado {
+  const preparado = renderizar(template, valores);
+  if (preparado.faltando.length > 0) return preparado;
+  const enviado = renderizar(preparado.texto, { nome: valores.nome }, quando, semente);
+  return { ...enviado, desconhecidas: preparado.desconhecidas };
+}
+
 /** `lead.gancho` → `lead`; `{{lead}}` (sem campo) → `null`, que é token desconhecido. */
 function raizDeCampo(bruto: string): string | null {
   const ponto = bruto.indexOf(".");

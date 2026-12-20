@@ -211,6 +211,9 @@ const CHAVES_DE_PROTOTIPO: ReadonlySet<string> = new Set(["__proto__", "construc
 
 /** Marca invisível (word joiner) depois de `{` — a segunda passada não a lê como token. */
 export const CHAVE_BLINDADA = "{\u2060";
+/** A mesma marca depois de `|` e de `}`: o dado do contato não abre nem divide uma variação `{a|b}` (A26). */
+export const BARRA_BLINDADA = "|\u2060";
+export const FECHA_BLINDADA = "}\u2060";
 
 /**
  * ABERTURA de bloco condicional: `{{#campo}}` (#4339). Sem grupo de reserva e
@@ -320,7 +323,12 @@ export function resolverVariaveis(
   // pedaço também não pode sobrar — " chegou" não é frase.
   if (removeu) saida = saida.replace(/^\s+/, "");
   if (saida.includes(BLOCO_REMOVIDO)) saida = textoSemLinhaDoBlocoRemovido(saida);
-  if (opcoes.desblindarValores) saida = saida.replaceAll(CHAVE_BLINDADA, "{");
+  if (opcoes.desblindarValores) {
+    saida = saida
+      .replaceAll(CHAVE_BLINDADA, "{")
+      .replaceAll(BARRA_BLINDADA, "|")
+      .replaceAll(FECHA_BLINDADA, "}");
+  }
 
   return {
     texto: saida,
@@ -332,7 +340,12 @@ export function resolverVariaveis(
 
 function prepararValor(valor: string, opcoes: OpcoesDaResolucao): string {
   const formatado = opcoes.formatarValor ? opcoes.formatarValor(valor) : valor;
-  return opcoes.blindarValores ? formatado.replaceAll("{", CHAVE_BLINDADA) : formatado;
+  return opcoes.blindarValores
+    ? formatado
+        .replaceAll("{", CHAVE_BLINDADA)
+        .replaceAll("|", BARRA_BLINDADA)
+        .replaceAll("}", FECHA_BLINDADA)
+    : formatado;
 }
 
 /**
