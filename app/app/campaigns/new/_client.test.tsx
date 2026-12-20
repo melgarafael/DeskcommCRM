@@ -232,4 +232,44 @@ describe("público por etiquetas: seletor de chips nas duas pontas (#6404)", () 
       }),
     );
   });
+
+  it("texto digitado sem Enter conta na prévia e no salvar — não some", async () => {
+    render(<NovaCampanha />);
+    fireEvent.change(screen.getByLabelText("Nome da campanha"), { target: { value: "Onda 6404" } });
+    fireEvent.change(screen.getByLabelText("Enviar pelo número"), { target: { value: "num-1" } });
+    fireEvent.change(screen.getByLabelText("Texto da mensagem"), { target: { value: "Olá!" } });
+
+    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), {
+      target: { value: "VIP" },
+    });
+    fireEvent.change(screen.getByLabelText("Sem nenhuma destas etiquetas"), {
+      target: { value: "Cliente Novo" },
+    });
+
+    // Sem Enter ainda é rascunho: não virou chip.
+    expect(screen.queryByRole("button", { name: "Remover etiqueta vip" })).toBeNull();
+
+    previa.mutate.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Ver quantas pessoas" }));
+    expect(previa.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audience_filter: expect.objectContaining({
+          com_alguma_tag: ["vip"],
+          sem_tags: ["cliente novo"],
+        }),
+      }),
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Salvar rascunho" }));
+    });
+    expect(criarCampanha.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audience_filter: expect.objectContaining({
+          com_alguma_tag: ["vip"],
+          sem_tags: ["cliente novo"],
+        }),
+      }),
+    );
+  });
 });

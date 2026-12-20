@@ -27,6 +27,17 @@
  * digitar um nome que ainda não existe e confirmar (Enter ou "Criar etiqueta")
  * cria a etiqueta, como o campo de texto livre fazia. O teto é o do schema do
  * filtro (`filtroDeAudienciaSchema`), 10 etiquetas por campo.
+ *
+ * ─── O texto digitado e não confirmado TAMBÉM conta ─────────────────────────
+ *
+ * O campo antigo era um `<Input>` cujo valor ERA o filtro: quem digitava e ia
+ * direto para Prévia ou Salvar levava o texto, sem precisar de Enter. Aqui o
+ * rascunho mora no `draft` do `EtiquetasDoContato` até virar chip, então sem
+ * uma porta ele sumiria em silêncio (o mesmo defeito do PR #2831 na ficha do
+ * contato). A porta é `onPendente`: o campo avisa o que o texto viraria se o
+ * Enter fosse apertado — a etiqueta existente, pela mesma grafia, ou a nova —,
+ * e quem monta a tela junta isso à lista de chips com `etiquetasDoFiltro` /
+ * `acrescentarPendente`, tanto na prévia quanto no salvar.
  */
 import { useMemo, useState } from "react";
 
@@ -34,6 +45,7 @@ import { EtiquetasDoContato } from "@/components/contacts/EtiquetasDoContato";
 import { useOrgIdDaOrgAtiva } from "@/hooks/auth/AuthProvider";
 import { useContactTagVocabulary } from "@/hooks/contacts/useContactTagVocabulary";
 import { useT } from "@/hooks/i18n/useT";
+import { chaveDeComparacaoDeEtiqueta } from "@/lib/contacts/etiquetas";
 
 /** O teto de etiquetas de cada campo em `filtroDeAudienciaSchema`. */
 const MAXIMO_NO_PUBLICO = 10;
@@ -46,6 +58,12 @@ interface Props {
   onChange: (bruto: string) => void;
   /** Rótulo acessível do campo e das sugestões (o mesmo do `<Label>`). */
   rotulo: string;
+  /**
+   * O que o texto AINDA digitado viraria se o Enter fosse apertado agora (a
+   * etiqueta existente ou a nova), ou `null` quando não há o que gravar. A tela
+   * usa isto no filtro da prévia e no salvar para o rascunho não sumir.
+   */
+  onPendente?: (tag: string | null) => void;
 }
 
 function listar(bruto: string): string[] {
@@ -55,7 +73,31 @@ function listar(bruto: string): string[] {
     .filter(Boolean);
 }
 
-export function EtiquetasDoPublico({ id, value, onChange, rotulo }: Props) {
+/**
+ * Junta à lista do filtro o texto digitado e ainda NÃO confirmado (`onPendente`),
+ * sem repetir pela chave de comparação. `null` devolve a lista como está.
+ */
+export function acrescentarPendente(
+  lista: readonly string[],
+  pendente: string | null,
+): string[] {
+  if (pendente === null) return [...lista];
+  const chave = chaveDeComparacaoDeEtiqueta(pendente);
+  if (chave === "") return [...lista];
+  if (lista.some((t) => chaveDeComparacaoDeEtiqueta(t) === chave)) return [...lista];
+  return [...lista, pendente];
+}
+
+/**
+ * A lista efetiva do filtro: os chips escolhidos MAIS o texto digitado e não
+ * confirmado. É o que a tela usa na prévia e no salvar — o comportamento do
+ * `<Input>` antigo, em que o valor do campo era o filtro.
+ */
+export function etiquetasDoFiltro(bruto: string, pendente: string | null): string[] {
+  return acrescentarPendente(listar(bruto), pendente);
+}
+
+export function EtiquetasDoPublico({ id, value, onChange, rotulo, onPendente }: Props) {
   const t = useT();
   const orgId = useOrgIdDaOrgAtiva();
   const [busca, setBusca] = useState("");
@@ -78,6 +120,7 @@ export function EtiquetasDoPublico({ id, value, onChange, rotulo }: Props) {
         rotuloCampo={rotulo}
         placeholder={t("Digite para buscar etiquetas…")}
         maximo={MAXIMO_NO_PUBLICO}
+        onPendente={onPendente}
       />
     </div>
   );

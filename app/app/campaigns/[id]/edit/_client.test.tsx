@@ -432,4 +432,30 @@ describe("edição do público por etiquetas: seletor de chips (#6404)", () => {
       limite: 100,
     });
   });
+
+  it("texto digitado sem Enter entra na prévia e no filtro salvo", async () => {
+    estado.campanha = { ...CAMPANHA_EMAIL, audience_filter: { limite: 100 } };
+    await abrir();
+
+    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), {
+      target: { value: "VIP" },
+    });
+    fireEvent.change(screen.getByLabelText("Sem nenhuma destas etiquetas"), {
+      target: { value: "Cliente Novo" },
+    });
+    // Sem Enter ainda é rascunho: não virou chip.
+    expect(screen.queryByRole("button", { name: "Remover etiqueta vip" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ver quantas pessoas" }));
+    await waitFor(() => expect(estado.previa.mutate).toHaveBeenCalled());
+    expect(estado.previa.mutate.mock.calls[0]![0]).toMatchObject({
+      audience_filter: { com_alguma_tag: ["vip"], sem_tags: ["cliente novo"] },
+    });
+
+    await salvar();
+    expect(corpoSalvo().audience_filter).toMatchObject({
+      com_alguma_tag: ["vip"],
+      sem_tags: ["cliente novo"],
+    });
+  });
 });

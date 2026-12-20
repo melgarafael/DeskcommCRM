@@ -40,7 +40,7 @@ import { SeletorDeVariavel } from "@/components/variaveis/SeletorDeVariavel";
 import { temAlgumCriterio, type FiltroDeAudiencia } from "@/lib/campanhas/audiencia";
 
 import { ConteudoDoEmail } from "../../_components/ConteudoDoEmail";
-import { EtiquetasDoPublico } from "../../_components/EtiquetasDoPublico";
+import { EtiquetasDoPublico, acrescentarPendente } from "../../_components/EtiquetasDoPublico";
 import {
   ModeloDaCampanha,
   variaveisIncompletas,
@@ -77,19 +77,26 @@ function montarFiltroComBase(
     semTags: string;
     semInteracao: string;
     limite: string;
+    /** O texto ainda digitado nos campos de etiquetas, sem Enter. */
+    comAlgumaTagPendente: string | null;
+    semTagsPendente: string | null;
   },
 ): Record<string, unknown> {
   const original = atual.original;
   return {
     ...base,
-    com_alguma_tag:
+    com_alguma_tag: acrescentarPendente(
       original === null || atual.comAlgumaTag === original.comAlgumaTag
         ? ((base.com_alguma_tag as string[] | undefined) ?? [])
         : listar(atual.comAlgumaTag),
-    sem_tags:
+      atual.comAlgumaTagPendente,
+    ),
+    sem_tags: acrescentarPendente(
       original === null || atual.semTags === original.semTags
         ? ((base.sem_tags as string[] | undefined) ?? [])
         : listar(atual.semTags),
+      atual.semTagsPendente,
+    ),
     sem_interacao_ha_dias:
       original === null || atual.semInteracao === original.semInteracao
         ? ((base.sem_interacao_ha_dias as number | null | undefined) ?? null)
@@ -114,6 +121,10 @@ export function EditarCampanha({ id }: { id: string }) {
   const [liaRef, setLiaRef] = useState("");
   const [comAlgumaTag, setComAlgumaTag] = useState("");
   const [semTags, setSemTags] = useState("");
+  // O texto AINDA digitado nos campos de etiquetas, sem Enter: conta na prévia e
+  // no salvar, como o `<Input>` antigo em que o valor do campo era o filtro.
+  const [pendenteComAlgumaTag, setPendenteComAlgumaTag] = useState<string | null>(null);
+  const [pendenteSemTags, setPendenteSemTags] = useState<string | null>(null);
   const [semInteracao, setSemInteracao] = useState("");
   const [limite, setLimite] = useState("100");
   const [texto, setTexto] = useState("");
@@ -190,8 +201,19 @@ export function EditarCampanha({ id }: { id: string }) {
         semTags,
         semInteracao,
         limite,
+        comAlgumaTagPendente: pendenteComAlgumaTag,
+        semTagsPendente: pendenteSemTags,
       }),
-    [filtroBase, original, comAlgumaTag, semTags, semInteracao, limite],
+    [
+      filtroBase,
+      original,
+      comAlgumaTag,
+      semTags,
+      semInteracao,
+      limite,
+      pendenteComAlgumaTag,
+      pendenteSemTags,
+    ],
   );
 
   const temCriterio = temAlgumCriterio(filtro);
@@ -295,7 +317,10 @@ export function EditarCampanha({ id }: { id: string }) {
       comAlgumaTag !== original.comAlgumaTag ||
       semTags !== original.semTags ||
       semInteracao !== original.semInteracao ||
-      limite !== original.limite
+      limite !== original.limite ||
+      // Só o rascunho digitado (sem Enter) já muda o filtro e precisa viajar.
+      pendenteComAlgumaTag !== null ||
+      pendenteSemTags !== null
     ) {
       corpo.audience_filter = filtroAtual;
     }
@@ -384,6 +409,7 @@ export function EditarCampanha({ id }: { id: string }) {
               id="e-com-tags"
               value={comAlgumaTag}
               onChange={setComAlgumaTag}
+              onPendente={setPendenteComAlgumaTag}
               rotulo={t("Com alguma destas etiquetas")}
             />
           </div>
@@ -393,6 +419,7 @@ export function EditarCampanha({ id }: { id: string }) {
               id="e-sem-tags"
               value={semTags}
               onChange={setSemTags}
+              onPendente={setPendenteSemTags}
               rotulo={t("Sem nenhuma destas etiquetas")}
             />
           </div>
@@ -426,7 +453,7 @@ export function EditarCampanha({ id }: { id: string }) {
               const fresca = await campanha.refetch();
               const filtroAtual = montarFiltroComBase(
                 (fresca.data?.audience_filter ?? filtroBase) as Partial<FiltroDeAudiencia>,
-                { original, comAlgumaTag, semTags, semInteracao, limite },
+                { original, comAlgumaTag, semTags, semInteracao, limite, comAlgumaTagPendente: pendenteComAlgumaTag, semTagsPendente: pendenteSemTags },
               );
               previa.mutate({
                 audience_filter: filtroAtual,
@@ -575,7 +602,7 @@ export function EditarCampanha({ id }: { id: string }) {
             const fresca = await campanha.refetch();
             const filtroAtual = montarFiltroComBase(
               (fresca.data?.audience_filter ?? filtroBase) as Partial<FiltroDeAudiencia>,
-              { original, comAlgumaTag, semTags, semInteracao, limite },
+              { original, comAlgumaTag, semTags, semInteracao, limite, comAlgumaTagPendente: pendenteComAlgumaTag, semTagsPendente: pendenteSemTags },
             );
             try {
               await salvar.mutateAsync(corpoDaEdicao(filtroAtual));
