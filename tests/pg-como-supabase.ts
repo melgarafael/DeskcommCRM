@@ -400,6 +400,16 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     return this;
   }
 
+  /**
+   * `.contains(coluna, objeto)` numa coluna JSONB: o `cs` do PostgREST, que vira
+   * `@>`. Nasceu pela busca das organizações que já tiveram uma loja da
+   * Nuvemshop (`store_ids_anteriores`). Array de coluna `text[]` não está aqui.
+   */
+  contains(coluna: string, valor: Record<string, unknown> | unknown[]): this {
+    this.filtros.push(["@>", coluna, JSON.stringify(valor)]);
+    return this;
+  }
+
   /** Presentes para ESTOURAR: o código que os usar precisa de implementação real. */
   neq(): never {
     return naoImplementado("neq");

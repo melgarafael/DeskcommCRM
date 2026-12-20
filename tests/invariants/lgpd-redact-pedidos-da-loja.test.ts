@@ -10,6 +10,7 @@
  * rota `customer-redact` grava a partir do corpo documentado pela Nuvemshop
  * (resources/webhook, "Required Webhooks": `orders_to_redact`).
  */
+import type * as ModuloDaLoja from "@/lib/nuvemshop/loja-em-varias-empresas";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -20,6 +21,13 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => database }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/email/roteador", () => ({ sendEmail: vi.fn(async () => ({ ok: true, id: "m1" })) }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+// O app foi desinstalado da loja: a Nuvemshop responderia 401 ao `GET /store`
+// com o token daqui. O caso da instalação ainda viva tem teste próprio
+// (`nuvemshop-loja-reinstalada-em-outra-org`).
+vi.mock("@/lib/nuvemshop/loja-em-varias-empresas", async (original) => ({
+  ...(await original<typeof ModuloDaLoja>()),
+  situacaoDaInstalacao: async () => "revogada" as const,
+}));
 // A loja: só o transporte da API é trocado; o worker de pedidos e o banco são os reais.
 const loja = vi.hoisted(() => ({ corpo: {} as Record<string, unknown> }));
 vi.mock("@/lib/nuvemshop/credenciais", () => ({

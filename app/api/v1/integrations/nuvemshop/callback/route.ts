@@ -178,9 +178,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return await voltarParaATela(`/app/integrations/nuvemshop?error=db_upsert_failed`, req);
   }
 
-  // Reinstalação da MESMA loja em outra organização: a linha desconectada que
-  // ficou lá com o mesmo número faria todo webhook da loja casar com duas
-  // linhas e ser recusado. Depois do upsert, e não antes: se a conexão falhar,
+  // Reinstalação da MESMA loja em outra organização: a linha que ficou lá com
+  // o mesmo número (em qualquer status, porque nada consome o `app/uninstalled`)
+  // faria todo webhook da loja casar com duas linhas e ser recusado. Ela é
+  // desconectada, perde as credenciais e guarda o número em
+  // `store_ids_anteriores`. Depois do upsert, e não antes: se a conexão falhar,
   // a linha antiga continua sendo a da loja. Falhar aqui não desfaz a conexão,
   // mas não passa calado: vai ao log e à auditoria abaixo.
   let lojasLiberadas: number | null = null;
@@ -243,8 +245,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     metadata: {
       store_id: storeId,
       scopes,
-      // Quantas linhas desconectadas de OUTRAS organizações perderam o número
-      // da loja; `null` quando a liberação falhou.
+      // Quantas linhas de OUTRAS organizações perderam o número da loja;
+      // `null` quando a liberação falhou.
       lojas_liberadas: lojasLiberadas,
       webhooks_registered: Object.entries(subscriptions)
         .filter(([, v]) => v.id !== null)
