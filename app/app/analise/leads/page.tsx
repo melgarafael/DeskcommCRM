@@ -86,7 +86,7 @@ export default async function LeadsPorOrigem({ searchParams }: {
   }
   let cliques: CliquesDeAnuncioDoPeriodo | undefined;
   try {
-    cliques = await consultarCliquesDeAnuncioDoPeriodo(org.orgId, janelaDoRelatorio(de, ate, fuso));
+    cliques = await consultarCliquesDeAnuncioDoPeriodo(org.orgId, janelaDoRelatorio(de, ate, fuso), origem);
   } catch (erro) {
     logger.error("entradas_por_anuncio.consulta_falhou", { erro: erro instanceof Error ? erro.message : String(erro) });
   }
@@ -97,12 +97,15 @@ export default async function LeadsPorOrigem({ searchParams }: {
   const tag = tagDeIdioma(user.idioma);
   const data = new Intl.DateTimeFormat(tag, { dateStyle: "short", timeStyle: "short", timeZone: fuso });
   const numero = new Intl.NumberFormat(tag);
-  const linhasDeClique = cliques
-    ? cliques.linhas.filter((linha) => origem === "todas" || linha.origem === origem)
-    : [];
-  const totalDeCliques =
-    (cliques?.totais.meta ?? 0) + (cliques?.totais.google ?? 0) + (cliques?.totais.outras ?? 0);
+  const linhasDeClique = cliques ? cliques.linhas : [];
   const origensDeClique = ["meta", "google", "outras"] as const;
+  const totalDeCliques = !cliques
+    ? 0
+    : origem === "todas"
+      ? cliques.totais.meta + cliques.totais.google + cliques.totais.outras
+      : origem === "sem_origem"
+        ? 0
+        : cliques.totais[origem];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-1 pb-6">
@@ -176,7 +179,7 @@ export default async function LeadsPorOrigem({ searchParams }: {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
               <div>
                 <h2 className="font-semibold">{t("Entradas por anúncio")}</h2>
-                <p className="text-xs text-muted-foreground">{t("Cliques de anúncio que viraram conversa no período, pela data do clique. Contato novo e contato que já existia contam igual.")}</p>
+                <p className="text-xs text-muted-foreground">{t("Cliques de anúncio que viraram conversa no período. Contato novo e contato que já existia contam igual.")}</p>
               </div>
               <span className="text-xs text-muted-foreground">{numero.format(totalDeCliques)} {t("no filtro")} · {fuso}</span>
             </div>
@@ -190,6 +193,13 @@ export default async function LeadsPorOrigem({ searchParams }: {
                     </div>
                   ))}
                 </dl>
+                {totalDeCliques > linhasDeClique.length && (
+                  <p className="border-b px-4 py-2 text-xs text-muted-foreground">
+                    {t("Mostrando {mostradas} de {total} entradas por anúncio.")
+                      .replace("{mostradas}", numero.format(linhasDeClique.length))
+                      .replace("{total}", numero.format(totalDeCliques))}
+                  </p>
+                )}
                 {linhasDeClique.length ? (
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[640px] text-left text-sm">

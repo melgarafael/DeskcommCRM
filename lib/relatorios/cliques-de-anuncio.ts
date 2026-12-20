@@ -16,14 +16,21 @@
  *   `captured_at` e o contato — inclusive contato que já existia.
  * - O clique do Google (`google_ads_click_refs`, migration 0306) nasce na
  *   landing page (`created_at`) e só conta quando consumido por uma mensagem
- *   (`matched_at` preenchido, `contact_id` preenchido). A data é a do CLIQUE
- *   (`created_at`), não a do consumo.
+ *   (`matched_at` preenchido, `contact_id` preenchido). O PERÍODO é o do
+ *   consumo (`matched_at`): um clique de novembro que só vira conversa em
+ *   dezembro entra em dezembro, e um mês fechado não cresce depois. A coluna
+ *   continua mostrando a data do clique (`created_at`).
  * - Canal que não entrega o identificador do clique (conexão por QR sem o
  *   identificador CTWA)
  *   cai no caminho de reserva: mensagem recebida que traz dado de anúncio em
  *   `metadata.anuncio`, contada UMA por conversa por dia. O que já entrou como
  *   clique rastreado na mesma conversa/dia fica de fora, para não contar duas
- *   vezes a mesma entrada.
+ *   vezes a mesma entrada. Nesse caminho a origem é a do nascimento do contato
+ *   SÓ quando o contato nasceu nesta conversa (o carimbo de primeiro toque é do
+ *   mesmo evento). Quando o contato já existia, a origem do nascimento não diz
+ *   nada sobre o anúncio que o trouxe de volta: `metadata.anuncio` não guarda a
+ *   plataforma, então a reentrada entra em «Outras origens» em vez de herdar a
+ *   origem antiga da ficha.
  *
  * ## Contato novo e contato antigo contam igual
  *
@@ -46,6 +53,12 @@ import { origemDoContatoSql, type Origem } from "./conversas-e-vendas";
 import type { JanelaDoRelatorio } from "./janela";
 
 export type OrigemDeClique = Exclude<Origem, "sem_origem">;
+
+/**
+ * Teto de linhas devolvidas para a tabela. Os totais por origem continuam
+ * inteiros; a tela diz quantas linhas está mostrando do total do filtro.
+ */
+export const TETO_DE_ENTRADAS = 100;
 
 export interface LinhaDeCliqueDeAnuncio {
   chave: string;
@@ -103,7 +116,7 @@ const tabelaDeCliquesSql = `with cliques_meta as (
     on c.organization_id = g.organization_id and c.id = g.contact_id
   where g.organization_id = $1
     and g.matched_at is not null
-    and g.created_at >= $2 and g.created_at < $3
+    and g.matched_at >= $2 and g.matched_at < $3
     and not c.is_anonymized and c.is_merged_into is null
 ), reserva_bruta as (
   select m.id,
@@ -148,7 +161,9 @@ const tabelaDeCliquesSql = `with cliques_meta as (
     'mensagem:' || id::text as chave,
     contact_id as contato_id,
     nome,
-    case when origem_do_contato = 'sem_origem' then 'outras' else origem_do_contato end as origem,
+    case when ja_era_contato then 'outras'
+      when origem_do_contato = 'sem_origem' then 'outras'
+      else origem_do_contato end as origem,
     clique_em,
     ja_era_contato,
     anuncio,
@@ -179,7 +194,12 @@ select
       'campanha', campanha,
       'conjunto', conjunto
     ) order by clique_em desc, chave)
-    from entradas
+    from (
+      select * from entradas
+      where $5 = 'todas' or origem = $5
+      order by clique_em desc, chave
+      limit $6
+    ) limitadas
   ), '[]'::jsonb) as linhas,
   coalesce((
     select jsonb_object_agg(origem, total)
@@ -187,18 +207,21 @@ select
   ), '{}'::jsonb) as totais`;
 
 /**
- * Cliques de anúncio que viraram conversa na janela, pela data do clique.
+ * Cliques de anúncio que viraram conversa na janela.
  * Parâmetros: $1 organização, $2 início ISO, $3 fim ISO (semiaberto), $4 fuso
- * da organização (para o dia civil do caminho de reserva).
+ * da organização (para o dia civil do caminho de reserva), $5 filtro de origem
+ * (`todas` ou uma origem; só afeta as linhas, não os totais), $6 teto de linhas.
  */
 export async function consultarCliquesDeAnuncioDoPeriodo(
   orgId: string,
   janela: JanelaDoRelatorio,
+  origem: OrigemDeClique | "todas" = "todas",
+  teto: number = TETO_DE_ENTRADAS,
 ): Promise<CliquesDeAnuncioDoPeriodo> {
   const dados = await queryOne<{
     linhas: LinhaDeCliqueDeAnuncio[];
     totais: Partial<Record<OrigemDeClique, number>>;
-  }>(tabelaDeCliquesSql, [orgId, janela.from, janela.to, janela.tz]);
+  }>(tabelaDeCliquesSql, [orgId, janela.from, janela.to, janela.tz, origem, teto]);
   if (!dados) throw new Error("A consulta de entradas por anúncio não retornou os agregados");
   return {
     linhas: dados.linhas,

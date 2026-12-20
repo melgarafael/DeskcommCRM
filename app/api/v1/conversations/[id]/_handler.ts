@@ -41,6 +41,7 @@ import { ApiError } from "@/lib/api/types";
 import { pedirSatisfacaoAoEncerrar } from "@/lib/atendimento/satisfacao";
 import { logger } from "@/lib/logger";
 import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
+import { conversaSemMensagemDireta } from "@/lib/inbox/travas-do-composer";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { roleAtLeast } from "@/lib/auth/types";
 import {
@@ -232,7 +233,7 @@ export interface ResultadoDaRetomada {
   /** `false` quando uma pessoa segura a conversa ou o contato está travado. */
   automacao_liberada: boolean;
   /** `null` quando liberou; senão, o que segura o automático. */
-  motivo_bloqueio: "responsavel_humano" | "contato_sempre_humano" | null;
+  motivo_bloqueio: "responsavel_humano" | "contato_sempre_humano" | "conversa_sem_mensagem_direta" | null;
   continuidade?: {
     houve_atendimento_humano: boolean;
     resumo: string | null;
@@ -337,6 +338,15 @@ export async function retomarIaHandler(
           "Este contato recusou o atendimento por IA. A conversa continua com a equipe.",
         );
       }
+      if (resultado.erro === "conversa_sem_mensagem_direta") {
+        throw new ApiError(
+          409,
+          "state_conflict",
+          undefined,
+          ctx.requestId,
+          "Comentário público do YouTube não volta ao automático: a IA não tem como responder por mensagem direta. A conversa continua com a equipe.",
+        );
+      }
       if (resultado.erro === "contact_state_unreadable") {
         throw new ApiError(
           500,
@@ -368,6 +378,12 @@ export async function retomarIaHandler(
   }
 
   // ── TOKEN: só o silêncio sai; a marca da retomada entra junto (#5568) ─────
+  // Exceção: conversa sem mensagem direta (comentário do YouTube) não perde o
+  // silêncio — a IA não tem por onde responder ali. Mesma régua de
+  // `devolverAtendimentoAoAgente`; a resposta diz que o automático não voltou.
+  if (conversaSemMensagemDireta(conv as { metadata?: Record<string, unknown> | null })) {
+    return { automacao_liberada: false, motivo_bloqueio: "conversa_sem_mensagem_direta" };
+  }
   const { data: contato, error: contatoErr } = await supabase
     .from("contacts")
     .select("force_human, ai_opt_out")
@@ -590,7 +606,8 @@ export async function fecharConversaHandler(
       if (
         !resultado.ok &&
         resultado.erro !== "contato_sempre_humano" &&
-        resultado.erro !== RECUSA_DO_ATENDIMENTO_AUTOMATIZADO
+        resultado.erro !== RECUSA_DO_ATENDIMENTO_AUTOMATIZADO &&
+        resultado.erro !== "conversa_sem_mensagem_direta"
       ) {
         // A recusa esperada (marca permanente ou recusa do titular) não é notícia; o resto é
         // falha de banco no meio do gesto e precisa de rastro — o fechamento já

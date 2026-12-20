@@ -186,3 +186,110 @@ it("caminho de reserva conta mensagem com anúncio uma vez por conversa por dia,
     cliente.release();
   }
 });
+
+it("clique do Google conta no mês do consumo (matched_at), não no mês do clique", async () => {
+  cliente = await pool.connect();
+  try {
+    await cliente.query("begin");
+    const org = randomUUID();
+    const contato = randomUUID();
+    await cliente.query(`insert into public.organizations (id, slug, display_name, legal_name, status, currency)
+      values ($1::uuid, $1::uuid::text, 'Google Virada QA', 'Google Virada QA', 'active', 'MXN')`, [org]);
+    await cliente.query(`insert into public.contacts (id, organization_id, name, created_at, source_metadata)
+      values ($1, $2, 'Clique de Novembro', '2026-10-01T12:00:00Z', '{}')`, [contato, org]);
+    await cliente.query(`insert into public.google_ads_click_refs
+      (organization_id, token, gclid, query_raw, created_at, matched_at, contact_id) values
+      ($1, 'TOKEN-VIRADA', 'gclid-virada', '{}'::jsonb,
+       '2026-11-30T12:00:00Z', '2026-12-01T12:00:00Z', $2)`, [org, contato]);
+
+    const novembro = janelaDoRelatorio("2026-11-01", "2026-11-30", "America/Mexico_City");
+    const emNovembro = await consultarCliquesDeAnuncioDoPeriodo(org, novembro);
+    expect(emNovembro.totais).toEqual({ meta: 0, google: 0, outras: 0 });
+    expect(emNovembro.linhas).toEqual([]);
+
+    const dezembro = janelaDoRelatorio("2026-12-01", "2026-12-31", "America/Mexico_City");
+    const emDezembro = await consultarCliquesDeAnuncioDoPeriodo(org, dezembro);
+    expect(emDezembro.totais).toEqual({ meta: 0, google: 1, outras: 0 });
+    const linha = emDezembro.linhas.find((l) => l.contato_id === contato);
+    expect(linha).toMatchObject({ origem: "google" });
+    expect(linha?.clique_em).toMatch(/^2026-11-30T12:00:00/);
+  } finally {
+    await cliente.query("rollback");
+    cliente.release();
+  }
+});
+
+it("caminho de reserva: reentrada de contato antigo não herda a origem do nascimento", async () => {
+  cliente = await pool.connect();
+  try {
+    await cliente.query("begin");
+    const org = randomUUID();
+    const canal = randomUUID();
+    const contatoAntigo = randomUUID();
+    const contatoNovo = randomUUID();
+    const convAntigo = randomUUID();
+    const convNovo = randomUUID();
+    const mAntigo = randomUUID();
+    const mNovo = randomUUID();
+    const carimboMeta = (quando: string) =>
+      JSON.stringify({ ad_platform: "meta_ads", ad_captured_at: quando });
+
+    await cliente.query(`insert into public.organizations (id, slug, display_name, legal_name, status, currency)
+      values ($1::uuid, $1::uuid::text, 'Reserva Origem QA', 'Reserva Origem QA', 'active', 'MXN')`, [org]);
+    await cliente.query(`insert into public.contacts (id, organization_id, name, created_at, source_metadata) values
+      ($1, $3, 'Contato Antigo de Anúncio', '2026-10-01T12:00:00Z', $4::jsonb),
+      ($2, $3, 'Contato Novo de Anúncio', '2026-12-10T10:00:00Z', $5::jsonb)`,
+    [contatoAntigo, contatoNovo, org, carimboMeta("2026-10-01T12:00:00.000Z"), carimboMeta("2026-12-10T10:00:00.000Z")]);
+    await cliente.query(`insert into public.channel_sessions
+      (id, organization_id, provider, webchat_public_key, webhook_secret_encrypted)
+      values ($1::uuid, $2, 'webchat', $1::uuid::text, 'qa')`, [canal, org]);
+    await cliente.query(`insert into public.conversations
+      (id, organization_id, channel_session_id, contact_id, channel, created_at) values
+      ($1, $3, $4, $5, 'webchat', '2026-12-10T12:00:00Z'),
+      ($2, $3, $4, $6, 'webchat', '2026-12-10T10:00:00Z')`,
+    [convAntigo, convNovo, org, canal, contatoAntigo, contatoNovo]);
+    const anuncio = JSON.stringify({ anuncio: { titulo: "Anúncio de Retorno", ad_id: "ad-retorno" } });
+    await cliente.query(`insert into public.messages
+      (id, organization_id, contact_id, conversation_id, channel_session_id, external_id,
+       type, direction, status, created_at, metadata) values
+      ($1, $3, $4, $5, $6, 'ret-antigo', 'text', 'inbound', 'received', '2026-12-10T12:00:00Z', $7::jsonb),
+      ($2, $3, $8, $9, $6, 'ret-novo', 'text', 'inbound', 'received', '2026-12-10T10:00:01Z', $7::jsonb)`,
+    [mAntigo, mNovo, org, contatoAntigo, convAntigo, canal, anuncio, contatoNovo, convNovo]);
+
+    const dezembro = janelaDoRelatorio("2026-12-01", "2026-12-31", "America/Mexico_City");
+    const resultado = await consultarCliquesDeAnuncioDoPeriodo(org, dezembro);
+    expect(resultado.totais).toEqual({ meta: 1, google: 0, outras: 1 });
+    expect(resultado.linhas.find((l) => l.contato_id === contatoAntigo)).toMatchObject({
+      origem: "outras",
+      ja_era_contato: true,
+    });
+    expect(resultado.linhas.find((l) => l.contato_id === contatoNovo)).toMatchObject({
+      origem: "meta",
+      ja_era_contato: false,
+    });
+  } finally {
+    await cliente.query("rollback");
+    cliente.release();
+  }
+});
+
+it("respeita o teto de linhas e o filtro de origem sem mexer nos totais", async () => {
+  cliente = await pool.connect();
+  try {
+    await cliente.query("begin");
+    const { org } = await semearDezembro();
+    const dezembro = janelaDoRelatorio("2026-12-01", "2026-12-31", "America/Mexico_City");
+    const limitadas = await consultarCliquesDeAnuncioDoPeriodo(org, dezembro, "todas", 2);
+    expect(limitadas.totais).toEqual({ meta: 2, google: 1, outras: 0 });
+    expect(limitadas.linhas).toHaveLength(2);
+    expect(limitadas.linhas.map((l) => l.origem)).toEqual(["meta", "meta"]);
+
+    const soGoogle = await consultarCliquesDeAnuncioDoPeriodo(org, dezembro, "google");
+    expect(soGoogle.totais).toEqual({ meta: 2, google: 1, outras: 0 });
+    expect(soGoogle.linhas).toHaveLength(1);
+    expect(soGoogle.linhas[0]).toMatchObject({ origem: "google", nome: "Google Antigo" });
+  } finally {
+    await cliente.query("rollback");
+    cliente.release();
+  }
+});

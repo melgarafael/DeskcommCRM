@@ -23,14 +23,11 @@
  */
 import { lookup as lookupDns } from "node:dns/promises";
 import { isIP } from "node:net";
-import * as http from "node:http";
-import * as https from "node:https";
-import { Readable } from "node:stream";
 
+import { fetchNoEnderecoConferido } from "@/lib/automation/outbound-fetch";
 import {
   assertDestinoResolvidoSeguro,
   ipEhEspecial,
-  lookupFixo,
   resolverDestinosPublicos,
 } from "@/lib/automation/outbound-ip";
 import {
@@ -74,34 +71,14 @@ export async function fetchDeSiteComDnsFixado(input: string | URL | Request, ini
   const request = input instanceof Request ? input : null;
   const url = new URL(request?.url ?? input as string | URL);
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("unsafe_url:protocol");
-  const hostname = url.hostname.replace(/^\[|\]$/g, "");
-  const addresses = await resolverDestinosPublicos(hostname);
-  const transport = url.protocol === "https:" ? https : http;
   const headers = new Headers(init.headers ?? request?.headers);
   if (!headers.has("user-agent")) headers.set("user-agent", UA_NAVEGADOR);
-  if (!headers.has("accept-encoding")) headers.set("accept-encoding", "identity");
   const signal = init.signal ?? request?.signal;
-
-  return await new Promise<Response>((resolve, reject) => {
-    const req = transport.request(url, {
-      method: "GET",
-      headers: Object.fromEntries(headers.entries()),
-      agent: false,
-      ...(signal ? { signal } : {}),
-      lookup: lookupFixo(hostname, addresses),
-      ...(url.protocol === "https:" && isIP(hostname) === 0 ? { servername: hostname } : {}),
-    }, (incoming) => {
-      const responseHeaders = new Headers();
-      for (const [name, value] of Object.entries(incoming.headers)) {
-        if (value !== undefined) responseHeaders.set(name, Array.isArray(value) ? value.join(", ") : value);
-      }
-      const status = incoming.statusCode ?? 502;
-      const body = status === 204 || status === 304 ? null : Readable.toWeb(incoming) as ReadableStream;
-      resolve(new Response(body, { status, statusText: incoming.statusMessage, headers: responseHeaders }));
-    });
-    req.once("error", reject);
-    req.end();
-  });
+  return fetchNoEnderecoConferido(
+    url,
+    { method: "GET", headers, ...(signal ? { signal } : {}) },
+    await resolverDestinosPublicos(url.hostname.replace(/^\[|\]$/g, "")),
+  );
 }
 
 /**
@@ -183,7 +160,10 @@ export type FuncaoLookup = (
 export function criarVerificadorPadrao(lookupFn: FuncaoLookup = lookupDns): VerificadorDeHost {
   return async (hostname: string) => {
     const literal = hostname.replace(/^\[(.*)\]$/, "$1");
-    if (isIP(literal) !== 0) return assertDestinoResolvidoSeguro(hostname);
+    if (isIP(literal) !== 0) {
+      await assertDestinoResolvidoSeguro(hostname);
+      return;
+    }
     try {
       await lookupFn(hostname, { all: true });
     } catch (erro) {
@@ -192,7 +172,7 @@ export function criarVerificadorPadrao(lookupFn: FuncaoLookup = lookupDns): Veri
       }
       throw new Error("unsafe_url:dns_failed");
     }
-    return assertDestinoResolvidoSeguro(hostname);
+    await assertDestinoResolvidoSeguro(hostname);
   };
 }
 

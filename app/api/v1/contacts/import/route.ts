@@ -498,7 +498,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       // `contacts_cpf_consistency` recusa a linha se só um dos dois existir
       // (#2522). Sem cifra disponível a linha segue SEM CPF, em vez de voltar
       // em `errors` e parar a reimportação inteira.
-      Object.assign(insertRow, await camposCpfParaGravar(supabase, contato.cpf as string));
+      Object.assign(insertRow, await camposCpfParaGravar(supabase, contato.cpf as string, perfil.documento));
     }
 
     const { data: criado, error: insErr } = await supabase

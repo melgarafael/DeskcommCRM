@@ -20,51 +20,56 @@ vi.mock("@/lib/relatorios/cliques-de-anuncio", () => ({
 
 import LeadsPorOrigem from "@/app/app/analise/leads/page";
 
-async function abrir() {
+const linhasDeClique = [
+  {
+    chave: "meta:d1",
+    contato_id: "c-antigo",
+    nome: "Maria Antiga",
+    origem: "meta",
+    clique_em: "2026-12-15T18:00:00Z",
+    ja_era_contato: true,
+    anuncio: "Anúncio de Dezembro",
+    campanha: null,
+    conjunto: null,
+  },
+  {
+    chave: "meta:d2",
+    contato_id: "c-novo",
+    nome: "João Novo",
+    origem: "meta",
+    clique_em: "2026-12-05T10:00:00Z",
+    ja_era_contato: false,
+    anuncio: "Anúncio Novo",
+    campanha: null,
+    conjunto: null,
+  },
+  {
+    chave: "google:g1",
+    contato_id: "c-google",
+    nome: "Ana Google",
+    origem: "google",
+    clique_em: "2026-12-03T12:00:00Z",
+    ja_era_contato: true,
+    anuncio: "555",
+    campanha: "Campanha Google",
+    conjunto: "Conjunto G",
+  },
+];
+const totaisDeClique = { meta: 2, google: 1, outras: 0 };
+
+async function abrir(origem = "todas") {
   render(await LeadsPorOrigem({
-    searchParams: Promise.resolve({ de: "2026-12-01", ate: "2026-12-31", origem: "todas" }),
+    searchParams: Promise.resolve({ de: "2026-12-01", ate: "2026-12-31", origem }),
   }));
 }
 
 beforeEach(() => {
-  consultarCliques.mockReset().mockResolvedValue({
-    linhas: [
-      {
-        chave: "meta:d1",
-        contato_id: "c-antigo",
-        nome: "Maria Antiga",
-        origem: "meta",
-        clique_em: "2026-12-15T18:00:00Z",
-        ja_era_contato: true,
-        anuncio: "Anúncio de Dezembro",
-        campanha: null,
-        conjunto: null,
-      },
-      {
-        chave: "meta:d2",
-        contato_id: "c-novo",
-        nome: "João Novo",
-        origem: "meta",
-        clique_em: "2026-12-05T10:00:00Z",
-        ja_era_contato: false,
-        anuncio: "Anúncio Novo",
-        campanha: null,
-        conjunto: null,
-      },
-      {
-        chave: "google:g1",
-        contato_id: "c-google",
-        nome: "Ana Google",
-        origem: "google",
-        clique_em: "2026-12-03T12:00:00Z",
-        ja_era_contato: true,
-        anuncio: "555",
-        campanha: "Campanha Google",
-        conjunto: "Conjunto G",
-      },
-    ],
-    totais: { meta: 2, google: 1, outras: 0 },
-  });
+  consultarCliques.mockReset().mockImplementation(
+    async (_org: string, _janela: unknown, origem?: string) => ({
+      linhas: linhasDeClique.filter((l) => !origem || origem === "todas" || l.origem === origem),
+      totais: totaisDeClique,
+    }),
+  );
 });
 
 afterEach(cleanup);
@@ -97,5 +102,22 @@ describe("visão Entradas por anúncio", () => {
 
     await abrir();
     expect(screen.queryByText(/ctwa_clid|waha/i)).toBeNull();
+  });
+
+  it("o filtro de origem vale para as linhas, para a consulta e para o número do cabeçalho", async () => {
+    await abrir("google");
+
+    expect(consultarCliques).toHaveBeenCalledWith("org-1", expect.anything(), "google");
+    const secao = screen.getByRole("heading", { name: "Entradas por anúncio" }).closest("section")!;
+    expect(within(secao).getByRole("link", { name: "Ana Google" })).toBeTruthy();
+    expect(within(secao).queryByRole("link", { name: "Maria Antiga" })).toBeNull();
+    expect(secao).toHaveTextContent("1 no filtro");
+  });
+
+  it("avisa quando a tabela mostra só parte das entradas do filtro", async () => {
+    consultarCliques.mockResolvedValue({ linhas: linhasDeClique.slice(0, 2), totais: totaisDeClique });
+
+    await abrir();
+    expect(screen.getByText("Mostrando 2 de 3 entradas por anúncio.")).toBeTruthy();
   });
 });

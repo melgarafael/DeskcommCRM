@@ -121,6 +121,27 @@ function fonteDe(texto: string): ts.SourceFile {
   return ts.createSourceFile("x.ts", texto, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 }
 
+/**
+ * A análise de um texto, guardada pelo próprio texto. O percurso dos imports a
+ * partir do handoff alcança ~850 arquivos (11 MB, medido em 18/12), e cada
+ * sabotagem refaz um percurso desses: sem a guarda, cada arquivo era lido pelo
+ * TypeScript quatro vezes POR PERCURSO, e o caso da sabotagem com código real
+ * estourou os 15 s do CI duas vezes. A análise é pura — o mesmo texto dá a
+ * mesma resposta —, então guardar não muda o que a cerca vê: um texto
+ * sabotado é outro texto, e é analisado de novo.
+ */
+function guardadoPorTexto(analisar: (texto: string) => string[]): (texto: string) => string[] {
+  const guardadas = new Map<string, string[]>();
+  return (texto) => {
+    let resposta = guardadas.get(texto);
+    if (resposta === undefined) {
+      resposta = analisar(texto);
+      guardadas.set(texto, resposta);
+    }
+    return resposta;
+  };
+}
+
 /** Identificadores e textos do CÓDIGO, sem comentário. */
 function tokensDoCodigo(texto: string): string[] {
   const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.JSX, texto);
@@ -153,15 +174,15 @@ function textosDoCodigo(texto: string): string[] {
 }
 
 /** `pool.query("update public.contacts …")` e afins, em qualquer literal do código. */
-function escritasEmSqlCru(texto: string): string[] {
+const escritasEmSqlCru = guardadoPorTexto((texto: string): string[] => {
   return textosDoCodigo(texto).flatMap((t) => {
     const achado = ESCRITA_EM_SQL.exec(t);
     return achado ? [`SQL cru: ${achado[0]}`] : [];
   });
-}
+});
 
 /** Os módulos que o arquivo carrega ao rodar — `import type`/`export type` não contam. */
-function modulosImportados(texto: string): string[] {
+const modulosImportados = guardadoPorTexto((texto: string): string[] => {
   const modulos: string[] = [];
   const visitar = (no: ts.Node): void => {
     const soTipo =
@@ -187,7 +208,7 @@ function modulosImportados(texto: string): string[] {
   };
   visitar(fonteDe(texto));
   return modulos;
-}
+});
 
 /** A tabela da cadeia não é um texto fixo: pode ser qualquer uma, a da conversa inclusive. */
 const TABELA_DESCONHECIDA = "<tabela que não é texto fixo>";
@@ -198,7 +219,7 @@ const TABELA_DESCONHECIDA = "<tabela que não é texto fixo>";
  * admin.from(…)`), no mesmo arquivo. `.from(tabela)` com uma variável vale
  * como tabela desconhecida, e `.rpc(…)` reprova sempre.
  */
-function escritasNaConversa(texto: string): string[] {
+const escritasNaConversa = guardadoPorTexto((texto: string): string[] => {
   const achadas: string[] = [];
   const fonte = fonteDe(texto);
   const iniciais = new Map<string, ts.Expression>();
@@ -249,7 +270,7 @@ function escritasNaConversa(texto: string): string[] {
   };
   visitar(fonte);
   return achadas;
-}
+});
 
 type Modulo = { arquivo: string; texto: string };
 
@@ -510,11 +531,10 @@ describe("o Jev nunca cala, bloqueia nem responde o cliente", () => {
     );
   });
 
-  // Cada sabotagem refaz o percurso dos imports a partir de módulos inteiros. No CI de
-  // 16/12 este arquivo levou de 16 a 31 s nas rodadas verdes, e este caso estourou os 15 s
-  // do padrão duas vezes seguidas num PR que não toca o Jev. Prazo próprio, como os demais
-  // testes pesados do repositório.
-  it("a cola reprova o que a faria agir (sabotagem sobre o texto dela)", { timeout: 60_000 }, () => {
+  // Sem prazo próprio: o de 60 s que este caso tinha (16/12) cobria a mesma causa que a
+  // `guardadoPorTexto` resolveu — cada sabotagem relia ~850 arquivos. Com a guarda ele mede
+  // ~0,14 s, e o prazo padrão volta a avisar se a varredura voltar a crescer.
+  it("a cola reprova o que a faria agir (sabotagem sobre o texto dela)", () => {
     const comImport = (antes: string, depois: string) => {
       expect(textoDaCola, "o import que a sabotagem troca mudou — atualize o caso").toContain(antes);
       return textoDaCola.replace(antes, depois);
