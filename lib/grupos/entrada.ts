@@ -15,12 +15,14 @@ import type { AuditAction } from "@/lib/audit/actions";
 import { getAdapter, resolveSessionRef, CHANNEL_SESSION_REF_COLUMNS, type ChannelSessionRef } from "@/lib/channels";
 import { capabilitiesOf, type ChannelProvider } from "@/lib/channels/capabilities";
 import { samePhone } from "@/lib/channels/phone-variants";
+import { lerControleDeEntradaPorApi } from "@/lib/grupos/entrada-por-api";
 import type { PedidoDeEntradaDoGrupo } from "@/lib/channels/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type CodigoDeEntrada =
   | "sessao_nao_encontrada"
   | "canal_sem_controle_de_entrada"
+  | "controle_de_entrada_por_api_desligado"
   | "pedido_nao_encontrado"
   | "pedido_ambiguo"
   | "participante_nao_confirmado"
@@ -50,6 +52,8 @@ export interface SessaoComEntrada {
   provider: ChannelProvider;
   sessionRef: string;
   groupsCapability: "full" | "limited" | "none";
+  /** `metadata` da conexão: casa do interruptor por NÚMERO do controle por API. */
+  metadata?: unknown;
 }
 
 export interface DepsDeEntrada {
@@ -129,6 +133,14 @@ async function sessaoComEntrada(deps: DepsDeEntrada, ctx: ContextoDaEntrada): Pr
   const sessao = await deps.db.lerSessao(ctx.organizationId, ctx.channelSessionId);
   if (!sessao) throw new EntradaDeGrupoError("sessao_nao_encontrada");
   if (sessao.groupsCapability === "none") throw new EntradaDeGrupoError("canal_sem_controle_de_entrada");
+  // #6346 (decisão B) — as rotas por CHAVE só respondem depois que um Gerente
+  // ligar "Permitir controle de entrada por API" neste número. Ausente/off é
+  // fechado; a sessão de gerente (a tela) não depende do interruptor, porque
+  // é dela que o interruptor é ligado. A chave de API não se liga sozinha.
+  const veioPorChave = ctx.ator.apiTokenId !== null || ctx.ator.userId === null;
+  if (veioPorChave && !lerControleDeEntradaPorApi(sessao.metadata)) {
+    throw new EntradaDeGrupoError("controle_de_entrada_por_api_desligado");
+  }
   return sessao;
 }
 
@@ -283,16 +295,17 @@ export function criarDepsDeEntrada(admin: SupabaseClient): DepsDeEntrada {
       async lerSessao(organizationId, channelSessionId) {
         const { data } = await admin
           .from("channel_sessions")
-          .select(`id, ${CHANNEL_SESSION_REF_COLUMNS}`)
+          .select(`id, metadata, ${CHANNEL_SESSION_REF_COLUMNS}`)
           .eq("organization_id", organizationId)
           .eq("id", channelSessionId)
           .maybeSingle();
         if (!data) return null;
-        const ref = data as unknown as ChannelSessionRef;
+        const ref = data as unknown as ChannelSessionRef & { metadata?: unknown };
         return {
           provider: ref.provider,
           sessionRef: resolveSessionRef(ref),
           groupsCapability: capabilitiesOf(ref.provider).groups,
+          metadata: ref.metadata,
         };
       },
     },

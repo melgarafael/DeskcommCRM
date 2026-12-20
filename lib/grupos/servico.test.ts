@@ -7,6 +7,7 @@ import { logger } from "@/lib/logger";
 import {
   alternarGrupo,
   criarDepsDeGrupos,
+  definirControleDeEntradaPorApi,
   definirIaDoGrupo,
   definirLigarGruposNovos,
   GrupoError,
@@ -41,6 +42,8 @@ function deps(
     metadata?: Record<string, unknown>;
     /** #5849 — `false` = a chave de grupos novos não fica gravada no CRM. */
     registraLigarNovos?: boolean;
+    /** #6346 — `false` = o interruptor de controle de entrada por API não fica gravado. */
+    registraControlePorApi?: boolean;
     /** #5849 — ausente = dependência não injetada (o caminho não chama o acervo). */
     acervo?: { gravadas: number; repetidas: number; truncado: boolean; erro: string | null };
   } = {},
@@ -103,6 +106,7 @@ function deps(
       registrarLeituraLiberada: vi.fn(async () => opts.registraLiberacao ?? true),
       limparLeituraLiberada: vi.fn(async () => true),
       registrarLigarGruposNovos: vi.fn(async () => opts.registraLigarNovos ?? true),
+      registrarControleDeEntradaPorApi: vi.fn(async () => opts.registraControlePorApi ?? true),
     },
     listGroups: vi.fn(async () =>
       opts.lista ?? [
@@ -192,7 +196,7 @@ describe("listarGruposComCausa (#5365)", () => {
       organizationId: ORG,
       channelSessionId: SESS,
     });
-    expect(r).toEqual({ grupos: [], causa: null, ligarGruposNovos: false });
+    expect(r).toEqual({ grupos: [], causa: null, ligarGruposNovos: false, controleDeEntradaPorApi: false });
   });
 
   /**
@@ -209,7 +213,7 @@ describe("listarGruposComCausa (#5365)", () => {
       deps({ lista: [], filtro: { ignoreGroups: true, storeEnabled: false } }),
       { organizationId: ORG, channelSessionId: SESS },
     );
-    expect(r).toEqual({ grupos: [], causa: null, ligarGruposNovos: false });
+    expect(r).toEqual({ grupos: [], causa: null, ligarGruposNovos: false, controleDeEntradaPorApi: false });
   });
 
   it("a causa não afirma o que não foi medido: diz que 'pode estar escondendo os grupos'", async () => {
@@ -231,12 +235,12 @@ describe("listarGruposComCausa (#5365)", () => {
       organizationId: ORG,
       channelSessionId: SESS,
     });
-    expect(r).toEqual({ grupos: [], causa: null, ligarGruposNovos: false });
+    expect(r).toEqual({ grupos: [], causa: null, ligarGruposNovos: false, controleDeEntradaPorApi: false });
   });
 
   it("canal sem leitura de filtro também não declara causa", async () => {
     const r = await listarGruposComCausa(deps({ lista: [] }), { organizationId: ORG, channelSessionId: SESS });
-    expect(r).toEqual({ grupos: [], causa: null, ligarGruposNovos: false });
+    expect(r).toEqual({ grupos: [], causa: null, ligarGruposNovos: false, controleDeEntradaPorApi: false });
   });
 
   it("lista com grupos não consulta o filtro nem declara causa", async () => {
@@ -682,6 +686,57 @@ describe("listarGruposComCausa — a chave por número (#5849)", () => {
       });
       expect(r.ligarGruposNovos).toBe(false);
     }
+  });
+});
+
+// ── #6346 (decisão B) — "Permitir controle de entrada por API" (por NÚMERO) ──
+describe("controle de entrada por API — o interruptor por número (#6346)", () => {
+  const baseChave = { organizationId: ORG, channelSessionId: SESS, actorUserId: "u1", requestId: "r1" };
+
+  it("vem DESLIGADO quando o metadata não tem a chave (o padrão seguro)", async () => {
+    const r = await listarGruposComCausa(deps(), { organizationId: ORG, channelSessionId: SESS });
+    expect(r.controleDeEntradaPorApi).toBe(false);
+  });
+
+  it("vem LIGADO só quando o metadata da conexão diz `true`", async () => {
+    const r = await listarGruposComCausa(
+      deps({ metadata: { controle_de_entrada_por_api: true } }),
+      { organizationId: ORG, channelSessionId: SESS },
+    );
+    expect(r.controleDeEntradaPorApi).toBe(true);
+    for (const chave of ["true", 1, { x: 1 }, null]) {
+      const outro = await listarGruposComCausa(
+        deps({ metadata: { controle_de_entrada_por_api: chave } }),
+        { organizationId: ORG, channelSessionId: SESS },
+      );
+      expect(outro.controleDeEntradaPorApi).toBe(false);
+    }
+  });
+
+  it("ligar grava no metadata da conexão e audita com ator humano, sem falar com o WhatsApp", async () => {
+    const d = deps();
+    await expect(definirControleDeEntradaPorApi(d, { ...baseChave, ligado: true })).resolves.toEqual({
+      controle_de_entrada_por_api: true,
+      registrado: true,
+    });
+    expect(d.db.registrarControleDeEntradaPorApi).toHaveBeenCalledWith(ORG, SESS, true);
+    expect(d.setGroupIntake).not.toHaveBeenCalled();
+    expect(d.listGroups).not.toHaveBeenCalled();
+    expect(d.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "channel.group_api_control_changed",
+        actorUserId: "u1",
+        metadata: expect.objectContaining({ controle_de_entrada_por_api: true }),
+      }),
+    );
+  });
+
+  it("gravação que falhou no CRM não vira chave ligada na tela (registrado: false)", async () => {
+    const d = deps({ registraControlePorApi: false });
+    await expect(definirControleDeEntradaPorApi(d, { ...baseChave, ligado: true })).resolves.toEqual({
+      controle_de_entrada_por_api: true,
+      registrado: false,
+    });
   });
 });
 

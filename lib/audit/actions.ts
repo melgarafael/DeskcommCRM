@@ -1945,6 +1945,9 @@ export const AUDIT_ACTIONS = [
   "channel.group_join_request_rejected",
   "channel.group_participant_removed",
   "channel.group_membership_approval_changed",
+  // #6346 (decisão B) — um Gerente ligou/desligou o interruptor por NÚMERO
+  // "Permitir controle de entrada por API"; metadata: a sessão e o valor.
+  "channel.group_api_control_changed",
   // #1941 — o passo OPCIONAL de configuração pronta aplicou o blueprint que a
   // pessoa aprovou na tela: ator, organização, id do blueprint, quantidade e
   // títulos aplicados. Quem aplicou o quê fica respondível sem abrir a tabela.

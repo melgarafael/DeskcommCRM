@@ -658,3 +658,56 @@ describe("GruposSheet — a chave de grupos novos (#5849)", () => {
     }
   });
 });
+
+// ── #6346 (decisão B) — "Permitir controle de entrada por API" (por NÚMERO) ──
+describe("GruposSheet — o interruptor de controle de entrada por API (#6346)", () => {
+  const CHAVE = { name: "Permitir controle de entrada por API" } as const;
+
+  it("vem desligado quando o servidor não manda a chave (o padrão seguro)", async () => {
+    fetchMock.mockReturnValueOnce(resposta([]));
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    const chave = await screen.findByRole("switch", CHAVE);
+    expect(chave).not.toBeChecked();
+    expect(screen.getByText(/só um gerente a liga aqui/i)).toBeInTheDocument();
+  });
+
+  it("vem ligado quando o servidor manda `controle_de_entrada_por_api: true`", async () => {
+    fetchMock.mockReturnValueOnce(respostaComMeta([], { controle_de_entrada_por_api: true }));
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    expect(await screen.findByRole("switch", CHAVE)).toBeChecked();
+  });
+
+  it("ligar envia o mesmo PUT da tela, com corpo próprio e sem grupo", async () => {
+    fetchMock
+      .mockReturnValueOnce(resposta([]))
+      .mockReturnValueOnce(resposta({ controle_de_entrada_por_api: true, registrado: true }));
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    const chave = await screen.findByRole("switch", CHAVE);
+    fireEvent.click(chave);
+    await waitFor(() => expect(chave).toBeChecked());
+    const put = fetchMock.mock.calls.find((c: unknown[]) => (c[1] as RequestInit | undefined)?.method === "PUT")!;
+    expect(JSON.parse(String((put[1] as RequestInit).body))).toEqual({ controle_de_entrada_por_api: true });
+  });
+
+  it("falha de gravação no CRM avisa e não se mostra ligado", async () => {
+    fetchMock
+      .mockReturnValueOnce(resposta([]))
+      .mockReturnValueOnce(resposta({ controle_de_entrada_por_api: true, registrado: false }));
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    const chave = await screen.findByRole("switch", CHAVE);
+    fireEvent.click(chave);
+    expect(await screen.findByText(/o controle de entrada por API segue como estava/i)).toBeInTheDocument();
+    expect(chave).not.toBeChecked();
+  });
+
+  it("as frases novas do interruptor têm espanhol no dicionário", () => {
+    const novas = [
+      "Permitir controle de entrada por API",
+      "Ligada, as rotas de API com chave podem ler pedidos pendentes, aprovar, recusar, remover participante e ligar a aprovação de entrada deste número. A chave de API não liga esta opção: só um gerente a liga aqui. Desligada, essas rotas respondem que o controle de entrada por API está desligado.",
+      "A chave não ficou gravada no CRM: o controle de entrada por API segue como estava. Tente de novo.",
+    ];
+    for (const chave of novas) {
+      expect(DICIONARIO[chave]?.es, `falta o espanhol de ${JSON.stringify(chave)}`).toBeTruthy();
+    }
+  });
+});

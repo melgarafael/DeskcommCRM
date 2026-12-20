@@ -65,6 +65,7 @@ interface Chamada {
 let pendentes: Array<Record<string, unknown>> = [];
 let participantes: Array<Record<string, unknown>> = [];
 let aprovacaoLigada = false;
+let metadataDaSessao: Record<string, unknown> = {};
 let chamadas: Chamada[] = [];
 
 function json(corpo: unknown, status = 200): Response {
@@ -109,7 +110,24 @@ function adminFalso() {
       return {
         select: () => ({
           eq: () => ({
-            eq: () => ({ maybeSingle: async () => ({ data: sessao, error: null }) }),
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { ...sessao, metadata: metadataDaSessao },
+                error: null,
+              }),
+            }),
+          }),
+        }),
+        update: (valores: { metadata: Record<string, unknown> }) => ({
+          eq: () => ({
+            eq: () => ({
+              select: () => ({
+                maybeSingle: async () => {
+                  metadataDaSessao = valores.metadata;
+                  return { data: { id: SESSAO }, error: null };
+                },
+              }),
+            }),
           }),
         }),
       };
@@ -152,6 +170,7 @@ beforeEach(() => {
     { id: "10000000000009@lid", pn: "5531966665555@c.us", role: "member" },
   ];
   aprovacaoLigada = false;
+  metadataDaSessao = {};
   chamadas = [];
   instalarFetchFalso();
 
@@ -312,6 +331,9 @@ describe("POST aprovar pelo telefone", () => {
   });
 
   it("token dsk_… entra pelo resolveAuthDual com mcp:write e aprova a automação", async () => {
+    // #6346 (decisão B) — a chave só opera depois que um Gerente ligou o
+    // controle de entrada por API NESTE número (`metadata` da conexão).
+    metadataDaSessao = { controle_de_entrada_por_api: true };
     const res = await aprovarPedido(
       requisicao(`http://crm.teste/api/v1/channel-sessions/${SESSAO}/groups/join-requests/approve`, {
         method: "POST",
@@ -438,5 +460,90 @@ describe("GET/PUT aprovação de entrada", () => {
     expect(chamadas.map((c) => c.metodo)).toEqual(["PUT", "GET"]);
     expect(chamadas[0]!.corpo).toEqual({ newMembersApprovalRequired: true });
     expect(aprovacaoLigada).toBe(true);
+  });
+});
+
+// ── #6346 (decisão B) — "Permitir controle de entrada por API" (por NÚMERO) ──
+describe("interruptor por número do controle de entrada por API", () => {
+  const token = "dsk_teste";
+
+  function chamadasPorToken(): Array<() => Promise<Response>> {
+    return [
+      () => lerPedidos(requisicao(urlDoGrupo("join-requests"), { bearer: token }), ctx),
+      () =>
+        aprovarPedido(
+          requisicao(`http://crm.teste/api/v1/channel-sessions/${SESSAO}/groups/join-requests/approve`, {
+            method: "POST",
+            bearer: token,
+            body: { group_chat_id: GRUPO, phone: "5531988887777" },
+          }),
+          ctx,
+        ),
+      () =>
+        recusarPedido(
+          requisicao(`http://crm.teste/api/v1/channel-sessions/${SESSAO}/groups/join-requests/reject`, {
+            method: "POST",
+            bearer: token,
+            body: { group_chat_id: GRUPO, requester_id: "10000000000002@lid" },
+          }),
+          ctx,
+        ),
+      () =>
+        remover(
+          requisicao(`http://crm.teste/api/v1/channel-sessions/${SESSAO}/groups/participants/remove`, {
+            method: "POST",
+            bearer: token,
+            body: { group_chat_id: GRUPO, phone: "5531988887777" },
+          }),
+          ctx,
+        ),
+      () => lerAprovacao(requisicao(urlDoGrupo("membership-approval"), { bearer: token }), ctx),
+      () =>
+        definirAprovacao(
+          requisicao(`http://crm.teste/api/v1/channel-sessions/${SESSAO}/groups/membership-approval`, {
+            method: "PUT",
+            bearer: token,
+            body: { group_chat_id: GRUPO, new_members_approval_required: true },
+          }),
+          ctx,
+        ),
+    ];
+  }
+
+  it("desligado por padrão: as seis rotas por chave respondem 403 'desligado' sem falar com o WhatsApp", async () => {
+    for (const chamar of chamadasPorToken()) {
+      const res = await chamar();
+      expect(res.status).toBe(403);
+      const corpo = (await res.json()) as { error: { code: string; message: string } };
+      expect(corpo.error.code).toBe("controle_de_entrada_por_api_desligado");
+      expect(corpo.error.message).toContain("Conexões › Grupos");
+    }
+    // Nada tocou o transporte, a fila está intacta e a chave não se ligou sozinha.
+    expect(chamadas).toEqual([]);
+    expect(aprovacaoLigada).toBe(false);
+    expect(pendentes).toHaveLength(2);
+    expect(participantes).toHaveLength(2);
+    expect(metadataDaSessao).toEqual({});
+  });
+
+  it("ligado no metadata DESTE número: o token volta a operar (aprova pelo telefone)", async () => {
+    metadataDaSessao = { controle_de_entrada_por_api: true };
+    const res = await aprovarPedido(
+      requisicao(`http://crm.teste/api/v1/channel-sessions/${SESSAO}/groups/join-requests/approve`, {
+        method: "POST",
+        bearer: token,
+        body: { group_chat_id: GRUPO, phone: "5531988887777" },
+      }),
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    expect(chamadasDe("/join-requests/approve")).toHaveLength(1);
+  });
+
+  it("a sessão de gerente (a tela) não depende do interruptor: com ele desligado, lê os pendentes", async () => {
+    metadataDaSessao = {};
+    const res = await lerPedidos(requisicao(urlDoGrupo("join-requests")), ctx);
+    expect(res.status).toBe(200);
+    expect(chamadasDe("/participants/join-requests")).toHaveLength(1);
   });
 });

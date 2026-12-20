@@ -16,6 +16,10 @@ export const groupChatIdSchema = z.string().regex(/^[\d-]+@g\.us$/);
 const STATUS: Record<CodigoDeEntrada, number> = {
   sessao_nao_encontrada: 404,
   canal_sem_controle_de_entrada: 409,
+  // #6346 (decisão B) — o interruptor por NÚMERO está desligado: a chave de
+  // API não fala com o WhatsApp até um Gerente ligar o controle em
+  // Conexões › Grupos. 403 é "não permitido neste número", não "não existe".
+  controle_de_entrada_por_api_desligado: 403,
   // 409 e não 404: o pedido não é "recurso inexistente", é uma decisão que NÃO
   // foi tomada porque faltou confirmação — a pessoa precisa olhar a fila.
   pedido_nao_encontrado: 409,
@@ -29,6 +33,8 @@ const STATUS: Record<CodigoDeEntrada, number> = {
 const MENSAGENS: Record<CodigoDeEntrada, string> = {
   sessao_nao_encontrada: "Sessão do canal não encontrada.",
   canal_sem_controle_de_entrada: "Este canal não tem controle de entrada em grupos.",
+  controle_de_entrada_por_api_desligado:
+    "O controle de entrada por API está desligado neste número. Um gerente pode ligar em Conexões › Grupos.",
   pedido_nao_encontrado:
     "Nenhum pedido pendente confere com este número neste grupo. Nada foi recusado e os pedidos seguem pendentes.",
   pedido_ambiguo:

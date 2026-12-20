@@ -54,6 +54,12 @@ interface Grupo {
  */
 interface MetaDaLista {
   ligar_grupos_novos?: boolean;
+  /**
+   * #6346 (decisão B) — o interruptor por NÚMERO "Permitir controle de entrada
+   * por API". Ausente (servidor que ainda não atualizou) é o mesmo que
+   * desligado: falha fechada, como as outras chaves da tela.
+   */
+  controle_de_entrada_por_api?: boolean;
   causa?: CausaDoVazio;
 }
 
@@ -144,6 +150,9 @@ export function GruposSheet({
   const [ligarNovos, setLigarNovos] = useState(false);
   const [salvandoLigarNovos, setSalvandoLigarNovos] = useState(false);
   const [confirmarLigarNovos, setConfirmarLigarNovos] = useState(false);
+  // #6346 (decisão B) — a chave por NÚMERO "Permitir controle de entrada por API".
+  const [controlePorApi, setControlePorApi] = useState(false);
+  const [salvandoControlePorApi, setSalvandoControlePorApi] = useState(false);
 
   const carregar = useCallback(async () => {
     setErro(null);
@@ -162,6 +171,7 @@ export function GruposSheet({
     setGrupos(j.data);
     setCausa(j.meta?.causa ?? null);
     setLigarNovos(j.meta?.ligar_grupos_novos === true);
+    setControlePorApi(j.meta?.controle_de_entrada_por_api === true);
   }, [channelId, t]);
 
 
@@ -328,6 +338,46 @@ export function GruposSheet({
   }
 
   /**
+   * #6346 (decisão B) — o interruptor por NÚMERO "Permitir controle de entrada
+   * por API". Mesma rota da tela, corpo próprio (sem `group_chat_id`): é
+   * decisão da CONEXÃO e não muda grupo nenhum. O estado local só muda depois
+   * de o servidor confirmar; falha de GRAVAÇÃO no CRM (`registrado: false`)
+   * também não vira "ligado" na tela — a chave não está valendo, e dizer que
+   * está seria mentira.
+   */
+  async function gravarControlePorApi(valor: boolean) {
+    setSalvandoControlePorApi(true);
+    setErro(null);
+    try {
+      const res = await fetch(`/api/v1/channel-sessions/${channelId}/groups`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ controle_de_entrada_por_api: valor }),
+      });
+      if (!res.ok) {
+        setErro(
+          res.status === 502
+            ? t("O WhatsApp não confirmou a mudança. Nada foi alterado; tente de novo.")
+            : t("Não foi possível salvar."),
+        );
+        return;
+      }
+      const j = (await res.json().catch(() => null)) as { data?: { registrado?: boolean } } | null;
+      if (j?.data?.registrado === false) {
+        setErro(
+          t(
+            "A chave não ficou gravada no CRM: o controle de entrada por API segue como estava. Tente de novo.",
+          ),
+        );
+        return;
+      }
+      setControlePorApi(valor);
+    } finally {
+      setSalvandoControlePorApi(false);
+    }
+  }
+
+  /**
    * Desliga todos os grupos ligados. Sempre recarrega a lista do GET no fim,
    * sucesso ou não — a mensagem de falha (se houver) é só ARMADA antes do
    * reload e aplicada DEPOIS, senão o `carregar()` do `finally` (que limpa
@@ -439,6 +489,28 @@ export function GruposSheet({
                 </div>
               </div>
             )}
+          </div>
+
+          {/* #6346 (decisão B) — a chave por NÚMERO "Permitir controle de entrada
+              por API", ao lado da chave de grupos novos e acima das chaves de
+              cada grupo: ela decide se as rotas por token `dsk_…` deste número
+              respondem. Desligada é o padrão e o estado de quem nunca tocou nela;
+              a chave de API não a liga sozinha. */}
+          <div className="rounded-md border p-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm">{t("Permitir controle de entrada por API")}</span>
+              <Switch
+                aria-label={t("Permitir controle de entrada por API")}
+                checked={controlePorApi}
+                disabled={salvandoControlePorApi || progresso !== null}
+                onCheckedChange={(v) => void gravarControlePorApi(v)}
+              />
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t(
+                "Ligada, as rotas de API com chave podem ler pedidos pendentes, aprovar, recusar, remover participante e ligar a aprovação de entrada deste número. A chave de API não liga esta opção: só um gerente a liga aqui. Desligada, essas rotas respondem que o controle de entrada por API está desligado.",
+              )}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
