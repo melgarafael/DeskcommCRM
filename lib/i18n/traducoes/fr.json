@@ -16308,6 +16308,8 @@
   "empresas. Escolha a conexão e o agente nela.": "entreprises. Choisissez la connexion et l'agent dessus.",
   "encerrada": "clôturée",
   "encerrada pelo prazo": "clôturée à l'échéance",
+  "encerrada porque o negócio fechou": "clôturée car l'affaire a été clôturée",
+  "encerrada porque o negócio voltou a andar": "clôturée car l'affaire est repartie",
   "encerrado passou por esta etapa": "affaire clôturée est passée par cette étape",
   "encerrados passaram por esta etapa": "affaires clôturées sont passées par cette étape",
   "encerramento pendente": "clôture en attente",
@@ -17900,5 +17902,14 @@
   "você ainda não tem nenhum funil montado": "vous n'avez encore aucun pipeline configuré",
   "Ainda não dá para dizer se algo está travando: {motivos}. Volte aqui depois que seu agente tiver atendido.": "Impossible encore de dire si quelque chose bloque : {motivos}. Revenez ici après que votre agent aura traité des conversations.",
   "Nada travando neste período: {partes}.": "Rien de bloqué sur cette période : {partes}.",
-  "Uma ressalva: {motivos} — sobre isso não dá para dizer nem que está bem nem que está mal.": "Une réserve : {motivos} — à ce sujet, impossible de dire si c'est bien ou mal."
+  "Uma ressalva: {motivos} — sobre isso não dá para dizer nem que está bem nem que está mal.": "Une réserve : {motivos} — à ce sujet, impossible de dire si c'est bien ou mal.",
+  "Recusar solicitação": "Refuser la demande",
+  "Recuse quando a solicitação não é desta empresa ou não procede. Nenhum dado é apagado nem enviado, o aviso de prazo para e o motivo fica registrado na auditoria.": "Refusez lorsque la demande ne concerne pas cette entreprise ou n'est pas fondée. Aucune donnée n'est supprimée ni envoyée, l'alerte de délai s'arrête et le motif est enregistré dans l'audit.",
+  "Por que esta solicitação está sendo recusada…": "Pourquoi cette demande est-elle refusée…",
+  "Recusando…": "Refus en cours…",
+  "Confirmar recusa": "Confirmer le refus",
+  "Solicitação recusada.": "Demande refusée.",
+  "Falha ao recusar a solicitação. Tente novamente.": "Échec du refus de la demande. Réessayez.",
+  "Esta solicitação já foi executada ou está em andamento e não pode ser recusada.": "Cette demande a déjà été exécutée ou est en cours et ne peut pas être refusée.",
+  "Solicitação mudou de status durante a recusa.": "La demande a changé de statut pendant le refus."
 }
