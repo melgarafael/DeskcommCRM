@@ -227,7 +227,14 @@ export async function PATCH(
       : campanha.intervalo_max_segundos;
   const erroDoIntervalo = conferirIntervalo(minimoAlvo, maximoAlvo);
   if (erroDoIntervalo) {
-    return fail("campanha_estado_invalido", t(erroDoIntervalo), 422, { requestId });
+    return fail(
+      "campanha_estado_invalido",
+      erroDoIntervalo === "sem_minimo"
+        ? t("Para usar o intervalo máximo, preencha também o mínimo.")
+        : t("O intervalo máximo não pode ser menor que o mínimo."),
+      422,
+      { requestId },
+    );
   }
 
   // Funil e etapa são um par: uma etapa do funil antigo não pode ser gravada num

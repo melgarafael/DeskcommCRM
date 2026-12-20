@@ -169,7 +169,7 @@ describe("A27 — a espera varia entre o mínimo e o máximo", () => {
     expect(conferirIntervalo(null, null)).toBeNull();
     expect(conferirIntervalo(60, 60)).toBeNull();
     expect(conferirIntervalo(60, 300)).toBeNull();
-    expect(conferirIntervalo(null, 300)).toMatch(/preencha também o mínimo/);
-    expect(conferirIntervalo(60, 30)).toMatch(/não pode ser menor/);
+    expect(conferirIntervalo(null, 300)).toBe("sem_minimo");
+    expect(conferirIntervalo(60, 30)).toBe("abaixo_do_minimo");
   });
 });

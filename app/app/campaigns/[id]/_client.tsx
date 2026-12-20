@@ -623,7 +623,7 @@ function RitmoDaCampanha({
   const t = useT();
   const editar = useEditarCampanha(campanha.id);
   const [intervalo, setIntervalo] = useState(texto(campanha.intervalo_segundos));
-  const [intervaloMax, setIntervaloMax] = useState(texto(campanha.intervalo_max_segundos));
+  const [intervaloMax, setIntervaloMax] = useState(texto(campanha.intervalo_max_segundos ?? null));
   const [tetoDia, setTetoDia] = useState(texto(campanha.teto_diario));
   const [tetoHora, setTetoHora] = useState(texto(campanha.teto_horario));
   const [velocidade, setVelocidade] = useState<Velocidade>(campanha.velocidade ?? "gradual");

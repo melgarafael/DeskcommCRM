@@ -73,16 +73,18 @@ function hash32(texto: string): number {
 }
 
 /**
- * O par mínimo/máximo é válido? (A27) Devolve a mensagem para o operador, ou `null`.
+ * O par mínimo/máximo é válido? (A27) Devolve o código do defeito, ou `null`.
  * Máximo sem mínimo não tem de onde partir; máximo abaixo do mínimo inverte a faixa.
+ * Código, e não a frase: cada rota passa a frase LITERAL ao `t()`, que é o que a cerca
+ * de i18n consegue ler (`tests/unit/i18n-espanhol-cobre-a-tela.test.ts`).
  */
 export function conferirIntervalo(
   minimo: number | null | undefined,
   maximo: number | null | undefined,
-): string | null {
+): "sem_minimo" | "abaixo_do_minimo" | null {
   if (maximo === null || maximo === undefined) return null;
-  if (minimo === null || minimo === undefined) return "Para usar o intervalo máximo, preencha também o mínimo.";
-  if (maximo < minimo) return "O intervalo máximo não pode ser menor que o mínimo.";
+  if (minimo === null || minimo === undefined) return "sem_minimo";
+  if (maximo < minimo) return "abaixo_do_minimo";
   return null;
 }
 
