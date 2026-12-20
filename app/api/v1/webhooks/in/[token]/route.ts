@@ -25,7 +25,13 @@ import {
 } from "@/lib/leads/atribuicao-de-anuncio";
 import { classificarLeadInicial, type ResultadoClassificacaoInicial } from "@/lib/leads/classificacao-inicial";
 import type { CreateLeadInput } from "@/lib/schemas";
-import { mapInboundPayload, extrairAtribuicaoDoInbound, verifyInboundSignature, type FieldMap } from "@/lib/webhooks/inbound";
+import {
+  consentimentoAfirmadoNoEnvio,
+  mapInboundPayload,
+  extrairAtribuicaoDoInbound,
+  verifyInboundSignature,
+  type FieldMap,
+} from "@/lib/webhooks/inbound";
 import { HEADER_ASSINATURA_DE_ENTRADA } from "@/lib/webhooks/assinatura";
 import { encontrarContatoPorTelefoneComNome } from "@/lib/channels/contato-por-telefone";
 import {
@@ -905,12 +911,25 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
    * ou no que um envio anterior gravou).
    */
   const consentDoEnvio = (() => {
-    if (!respondiMapped) return null;
-    if (respondiMapped.consent.detectedVia === "not_found") return null;
-    const formId = respondiMapped.custom_fields.respondi_form_id ?? null;
-    return respondiMapped.consent.granted
-      ? buildContactConsentGrant(formId)
-      : buildContactConsentDenial(formId);
+    if (respondiMapped) {
+      if (respondiMapped.consent.detectedVia === "not_found") return null;
+      const formId = respondiMapped.custom_fields.respondi_form_id ?? null;
+      return respondiMapped.consent.granted
+        ? buildContactConsentGrant(formId)
+        : buildContactConsentDenial(formId);
+    }
+    // #6607 — entrada genérica: quando a fonte declara QUAL campo do formulário
+    // traz a resposta (`field_map.consent`) e esse campo veio afirmativo, o
+    // contato recebe a concessão com o mesmo carimbo do Respondi. Sem a
+    // declaração, ou com a resposta negada/ausente, nada é afirmado — a coluna
+    // fica como está, que é o comportamento de antes desta mudança. O envelope
+    // do RD Station passa pelo mesmo mapeador e entrega as respostas planas em
+    // `camposDoFormulario`; o Elementor não lê `field_map`, então fica fora.
+    if (elementorMapped) return null;
+    const camposDoFormulario = rdStationMapped?.camposDoFormulario ?? payload;
+    return consentimentoAfirmadoNoEnvio(camposDoFormulario, fieldMap)
+      ? buildContactConsentGrant(null, "webhook:inbound")
+      : null;
   })();
 
   let contactId: string | undefined;
@@ -960,8 +979,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       .maybeSingle();
   };
 
-  // Consentimento explícito só quando o Respondi confirmou concessão — recusa
-  // NUNCA vira concessão por omissão. E a recusa é GRAVADA, não omitida: o
+  // Consentimento explícito só quando o envio confirmou concessão — no Respondi,
+  // pela pergunta de autorização; na entrada genérica, pelo campo declarado em
+  // `field_map.consent` e respondido afirmativamente (#6607). Recusa NUNCA vira
+  // concessão por omissão. E a recusa do Respondi é GRAVADA, não omitida: o
   // DEFAULT da coluna já é `granted_at: null`, então omitir deixava "nunca
   // perguntamos" e "disse não" com a mesma forma no banco, e quem lê para
   // decidir envio não tinha como separar os dois (ver
@@ -1206,8 +1227,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
    *
    * Escreve o objeto inteiro (as 3 finalidades), como o INSERT: a coluna é um
    * mapa de finalidades e este webhook só capta `marketing`; `transactional` e
-   * `profiling` seguem null como o default. Só para envio do Respondi — um
-   * webhook genérico não pergunta consentimento e não tem o que afirmar.
+   * `profiling` seguem null como o default. Vale para o Respondi e, desde o
+   * #6607, para a entrada genérica que declara `field_map.consent`; sem essa
+   * declaração o webhook genérico não pergunta consentimento e não tem o que
+   * afirmar.
    *
    * Falha aqui não derruba a captação: o contato já está resolvido e o lead
    * ainda vai entrar. Perder o carimbo é ruim; perder a captação é pior. Fica
