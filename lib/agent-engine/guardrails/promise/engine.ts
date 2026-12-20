@@ -15,13 +15,14 @@
  * sem ele, a trava ficava cega para toda organização que cobra em euro — o
  * agente podia prometer `1 €` e nada vetava.
  *
- * Sol peruano (`S/ 249.90`, `S/. 249.90`, `PEN 249.90`, `249.90 soles`) idem.
- * Depois de um prefixo explícito, o número é lido INTEIRO em qualquer convenção
- * (`S/ 1,50`, `S/ 1.5`, `S/ 1.234,50`): o prefixo já diz que é preço, e ler só
- * a convenção es-PE deixaria o preço baixo escrito "à brasileira" passar. `s/`
- * minúsculo conta porque o número é obrigatório logo depois ("12x s/ juros" é
- * "sem", e não tem número); `PEN` só maiúsculo ("pen drive" não é moeda). Sem
- * prefixo, o sufixo (`soles`) exige a convenção es-PE estrita.
+ * Sol peruano (`S/ 249.90`, `S/. 249.90`, `PEN99`, `99 soles`, `1,50 S/`) SÓ
+ * quando o sol é a moeda da ORGANIZAÇÃO (`moedaDaOrg`, de `organizations.currency`).
+ * Os sinais dele colidem com texto comum de quem cobra em real: `s/ 12` é "sem
+ * número" num endereço, `/s/` está em URL, "Sol de Janeiro" é marca, `PEN 32GB` é
+ * pen drive. Lidos em toda organização, vetariam a base brasileira inteira.
+ * Na organização em PEN, o número ao lado do sinal é lido INTEIRO em qualquer
+ * convenção (`S/ 1,50`, `S/ 1.234,50`) por `parseReaisToCents(…, 'PEN')`.
+ * Por extenso ("noventa y nueve soles") não é lido, como "noventa e nove reais".
  */
 
 import { formatCents, parseReaisToCents } from '@/lib/money';
@@ -61,11 +62,12 @@ const MONEY_EU =
   '(?<![\\d.,])(\\d{1,3}(?:[.\\u0020\\u00a0\\u202f]\\d{3})+(?:,\\d{2})?|\\d+(?:,\\d{2})?)(?![.,\\u0020\\u00a0\\u202f]?\\d)';
 const RE_PRICE_EUR_PREFIX = new RegExp(`€\\s*${MONEY_EU}`, 'gi');
 const RE_PRICE_EUR_SUFFIX = new RegExp(`${MONEY_EU}\\s*(?:€|euros?\\b|EUR\\b)`, 'gi');
-// Prefixo: o token numérico inteiro, que `parseReaisToCents(…, 'PEN')` desambigua.
-const RE_PRICE_PEN_PREFIX = /(?<![A-Za-z])(?:[Ss]\/\.?|PEN\b)\s*(\d[\d.,]*\d|\d)/g;
-// Sufixo: número es-PE estrito ("249.90", "1,234.50"), sem começar nem parar no meio de outro.
+// O token numérico inteiro, que `parseReaisToCents(…, 'PEN')` desambigua. Antes do
+// prefixo, nada de letra, `/` ou `.` colado (URL: `dropbox.com/s/9x8`); depois do número,
+// nada de letra colada (`PEN 32GB`). `PEN` e `SOL` só maiúsculos: "pen drive" não é moeda.
+const RE_PRICE_PEN_PREFIX = /(?<![\w/.])(?:[Ss]\s?\/\.?|PEN)\s*(\d[\d.,]*\d|\d)(?![\d.,]*[A-Za-z])/g;
 const RE_PRICE_PEN_SUFFIX =
-  /(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d+(?:\.\d{2})?)(?![.,]?\d)\s*(?:[Ss]oles\b|[Ss]ol\b|SOLES\b|PEN\b)/g;
+  /(?<![\w.,])(\d[\d.,]*\d|\d)\s*(?:(?:[Nn]uevos\s+|NUEVOS\s+)?(?:[Ss]ol(?:es)?|SOL(?:ES)?)\b|PEN\b|[Ss]\s?\/\.?)/g;
 // Desconto: exige a palavra "desconto"/"off" adjacente ao percentual (conservador —
 // "100% satisfação" não é desconto).
 const RE_DISCOUNT_PREFIX = /desconto\s+(?:de\s+)?(\d{1,3})\s*(?:%|por\s*cento)/gi;
@@ -95,7 +97,7 @@ function collect(re: RegExp, text: string, map: (m: RegExpExecArray) => number):
 }
 
 /** Todos os valores estruturados detectados na mensagem candidata (determinístico). */
-export function extractPromises(body: string): DetectedPromise[] {
+export function extractPromises(body: string, moedaDaOrg?: string): DetectedPromise[] {
   const out: DetectedPromise[] = [];
   for (const cents of collect(RE_PRICE_RS, body, (m) => moneyToCents(m[1] ?? '0')))
     out.push({ kind: 'price', value: cents });
@@ -104,9 +106,10 @@ export function extractPromises(body: string): DetectedPromise[] {
   for (const re of [RE_PRICE_EUR_PREFIX, RE_PRICE_EUR_SUFFIX])
     for (const cents of collect(re, body, (m) => moneyToCents(m[1] ?? '0')))
       out.push({ kind: 'price', value: cents, moeda: 'EUR' });
-  for (const re of [RE_PRICE_PEN_PREFIX, RE_PRICE_PEN_SUFFIX])
-    for (const cents of collect(re, body, (m) => parseReaisToCents(m[1] ?? '', 'PEN') ?? -1))
-      if (cents >= 0) out.push({ kind: 'price', value: cents, moeda: 'PEN' });
+  if (moedaDaOrg === 'PEN')
+    for (const re of [RE_PRICE_PEN_PREFIX, RE_PRICE_PEN_SUFFIX])
+      for (const cents of collect(re, body, (m) => parseReaisToCents(m[1] ?? '', 'PEN') ?? -1))
+        if (cents >= 0) out.push({ kind: 'price', value: cents, moeda: 'PEN' });
   for (const pct of collect(RE_DISCOUNT_PREFIX, body, (m) => Number(m[1])))
     out.push({ kind: 'discount', value: pct });
   for (const pct of collect(RE_DISCOUNT_SUFFIX, body, (m) => Number(m[1])))
@@ -131,9 +134,14 @@ const naMoeda = (cents: number, moeda: DetectedPromise['moeda']): string =>
  * (preço abaixo do piso, desconto/parcelas acima do teto). Primeira contradição vence.
  * Sem tabela ou sem campo fiscalizado → passa (conservador: nada solto vira veto).
  */
-export function decidePromise(args: { candidate: string; table: import('./table').PromiseTable }): PromiseDecision {
+export function decidePromise(args: {
+  candidate: string;
+  table: import('./table').PromiseTable;
+  /** `organizations.currency`: liga a leitura das moedas cujo sinal colide com texto comum (PEN). */
+  moedaDaOrg?: string;
+}): PromiseDecision {
   const { table } = args;
-  for (const p of extractPromises(args.candidate)) {
+  for (const p of extractPromises(args.candidate, args.moedaDaOrg)) {
     if (p.kind === 'price' && table.minPriceCents !== undefined && p.value < table.minPriceCents) {
       return {
         allow: false,

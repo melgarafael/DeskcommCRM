@@ -1,16 +1,20 @@
 /**
- * A TRAVA DE PREÇO LÊ SOL PERUANO — e toda moeda servida passa por ela.
+ * A TRAVA DE PREÇO LÊ SOL PERUANO ONDE ELE É A MOEDA — e só lá.
  *
- * Servir uma moeda (`MOEDAS_SERVIDAS`) põe o preço dela na boca do agente: o
+ * Servir uma moeda (`MOEDAS_SERVIDAS`) põe o preço dela na fala do agente: o
  * catálogo sai formatado por `formatCents` e o modelo repete. A trava de
  * promessa (`guardrails/promise/engine.ts`) e o lastro comercial
  * (`guardrails/lastro-comercial.ts`) só enxergam o preço que `extractPromises`
  * reconhece. Quando o PEN entrou na lista (#6667) sem entrar no detector, o
  * agente podia prometer `S/ 1` numa organização peruana e nada vetava.
  *
+ * Os sinais do sol colidem com texto comum em português (`s/ 12` num endereço,
+ * `/s/` em URL, "Sol de Janeiro", `PEN 32GB`). Por isso a leitura depende da
+ * moeda da ORGANIZAÇÃO (`organizations.currency`): na org em real, nada disso
+ * vira preço; na org em sol, tudo que é preço em sol vira.
+ *
  * O último bloco é a cerca: percorre `MOEDAS_SERVIDAS` e exige que o preço
- * escrito por `formatCents` seja detectado. Uma moeda nova não entra na lista
- * sem entrar na trava.
+ * escrito por `formatCents` seja detectado na org daquela moeda.
  */
 import { describe, expect, it } from "vitest";
 
@@ -18,95 +22,133 @@ import { concessoesSemLastro, lastroDoContexto } from "@/lib/agent-engine/guardr
 import { decidePromise, extractPromises } from "@/lib/agent-engine/guardrails/promise/engine";
 import { MOEDAS_SERVIDAS, formatCents } from "@/lib/money";
 
-const precos = (texto: string) =>
-  extractPromises(texto)
+const precos = (texto: string, moedaDaOrg?: string) =>
+  extractPromises(texto, moedaDaOrg)
     .filter((p) => p.kind === "price")
     .map((p) => `${p.moeda ?? "BRL"}:${p.value}`);
 
-describe("a trava reconhece preço em soles, na convenção do Peru", () => {
+const PISO = { minPriceCents: 200000 };
+const veta = (candidate: string, moedaDaOrg?: string) =>
+  !decidePromise({ candidate, table: PISO, ...(moedaDaOrg !== undefined ? { moedaDaOrg } : {}) }).allow;
+
+describe("na organização em real, os sinais do sol não viram preço", () => {
+  const TEXTO_COMUM = [
+    "Ed. Central, s/ 12",
+    "Rua X, 45 - S/ 3",
+    "Baixe em dropbox.com/s/9x8y7z",
+    "Kit 2 Sol de Janeiro",
+    "PEN 32GB",
+    "Comprei 3 sol",
+  ];
+
+  it.each(TEXTO_COMUM)("%s", (texto) => {
+    expect(precos(texto, "BRL")).toEqual([]);
+    expect(precos(texto)).toEqual([]);
+    expect(veta(texto, "BRL")).toBe(false);
+  });
+});
+
+describe("na organização em sol, a trava lê o preço em soles", () => {
   it("S/, S/., PEN antes e soles depois", () => {
-    expect(precos("El plan cuesta S/ 249.90 al mes.")).toEqual(["PEN:24990"]);
-    expect(precos("Queda en S/. 49.90.")).toEqual(["PEN:4990"]);
-    expect(precos("Queda en S/.49.90.")).toEqual(["PEN:4990"]);
-    expect(precos("Total: PEN 1,234.50.")).toEqual(["PEN:123450"]);
-    expect(precos("Son 150 soles por la instalación.")).toEqual(["PEN:15000"]);
-    expect(precos("Cuesta 1 sol por envío.")).toEqual(["PEN:100"]);
-    expect(precos(`Precio: ${formatCents(123450, "PEN")}.`)).toEqual(["PEN:123450"]);
-  });
-
-  it("não lê número pela metade nem o que não é moeda", () => {
-    // Sem prefixo, só a convenção es-PE estrita: `1.234,50 soles` não vira `234,50`.
-    expect(precos("Son 1.234,50 soles.")).toEqual([]);
-    // `s/` sem número é "sem" em pt-BR, e `pen` minúsculo é pen drive.
-    expect(precos("Parcelamos em 12x s/ juros.")).toEqual([]);
-    expect(precos("Temos 16 pen drives no estoque.")).toEqual([]);
-    expect(precos("Temos 500 clientes.")).toEqual([]);
-  });
-
-  it("depois de S/ ou PEN, lê o número inteiro em qualquer convenção", () => {
-    expect(precos("Queda en S/ 1,50.")).toEqual(["PEN:150"]);
-    expect(precos("Queda en S/ 1.5.")).toEqual(["PEN:150"]);
-    expect(precos("Queda en S/ 1.234,50.")).toEqual(["PEN:123450"]);
-    expect(precos("queda en s/ 10")).toEqual(["PEN:1000"]);
-  });
-
-  it("e veta o preço abaixo do mínimo escrito fora da convenção do Peru", () => {
-    const candidatas = ["Te lo dejo en S/ 1,50.", "Te lo dejo en S/ 1.5.", "Te lo dejo en S/ 1.234,50.", "te lo dejo en s/ 10"];
-    for (const candidate of candidatas)
-      expect(decidePromise({ candidate, table: { minPriceCents: 200000 } }).allow, candidate).toBe(false);
+    expect(precos("El plan cuesta S/ 249.90 al mes.", "PEN")).toEqual(["PEN:24990"]);
+    expect(precos("Queda en S/.49.90.", "PEN")).toEqual(["PEN:4990"]);
+    expect(precos("Total: PEN 1,234.50.", "PEN")).toEqual(["PEN:123450"]);
+    expect(precos("Son 150 soles por la instalación.", "PEN")).toEqual(["PEN:15000"]);
+    expect(precos(`Precio: ${formatCents(123450, "PEN")}.`, "PEN")).toEqual(["PEN:123450"]);
   });
 
   it("veta abaixo do mínimo e responde em soles", () => {
-    const decisao = decidePromise({ candidate: "Te lo dejo en S/ 1.", table: { minPriceCents: 3900 } });
+    const decisao = decidePromise({ candidate: "Te lo dejo en S/ 1.", table: { minPriceCents: 3900 }, moedaDaOrg: "PEN" });
     expect(decisao.allow).toBe(false);
     expect(decisao.reason).toContain("S/");
     expect(decisao.reason).toContain("39.00");
     expect(decisao.reason).not.toContain("R$");
   });
 
-  it("o preço em soles do material da empresa dá lastro; o que só o cliente trouxe, não", () => {
-    const lastro = (material: string) =>
-      lastroDoContexto({
-        materialDaOrganizacao: [material],
-        contexto: {
-          contact: { name: "Rosa Quispe", phone: null, email: null, tags: [], is_blocked: false },
-          messages: [{ direction: "inbound", body: "Me dijeron que queda en S/ 2,500.", sent_at: "2026-12-20T10:00:00-05:00" }],
-          last_proposal: null,
-        },
-        atual: { texto: null, remetente: null },
-        memoriaDoModelo: [],
-      });
+  it.each([
+    "Te lo dejo en S/ 1,50.",
+    "Te lo dejo en S/ 1.5.",
+    "Te lo dejo en S/ 1.234,50.",
+    "te lo dejo en s/ 10",
+    "Son 99 nuevos soles.",
+    "Son 99 SOL.",
+    "Cuesta 1 sol.",
+    "Precio PEN99.",
+    "Precio S / 99.",
+    "Queda en 1,50 S/.",
+    "Queda en 1.234,50 soles.",
+  ])("veta preço abaixo do mínimo em qualquer escrita: %s", (candidata) => {
+    expect(veta(candidata, "PEN")).toBe(true);
+  });
+
+  it("e não lê URL nem número colado em letra, nem na org em sol", () => {
+    expect(precos("Baixe em dropbox.com/s/9x8y7z", "PEN")).toEqual([]);
+    // Só dígitos depois do `/s/`: quem barra é a borda antes do `s`, não a letra colada.
+    expect(precos("Veja em loja.pe/s/12345", "PEN")).toEqual([]);
+    expect(precos("PEN 32GB", "PEN")).toEqual([]);
+    expect(precos("Parcelamos em 12x s/ juros.", "PEN")).toEqual([]);
+  });
+
+  it("por extenso não é lido, como já não era em real (teto conhecido)", () => {
+    expect(precos("Son noventa y nueve soles.", "PEN")).toEqual([]);
+    expect(precos("São noventa e nove reais.", "BRL")).toEqual([]);
+  });
+});
+
+describe("o lastro comercial lê o sol com a moeda da organização", () => {
+  const lastro = (material: string, moedaDaOrg?: string) =>
+    lastroDoContexto({
+      materialDaOrganizacao: [material],
+      contexto: {
+        contact: { name: "Rosa Quispe", phone: null, email: null, tags: [], is_blocked: false },
+        messages: [{ direction: "inbound", body: "Me dijeron que queda en S/ 2,500.", sent_at: "2026-12-20T10:00:00-05:00" }],
+        last_proposal: null,
+      },
+      atual: { texto: null, remetente: null },
+      memoriaDoModelo: [],
+      ...(moedaDaOrg !== undefined ? { moedaDaOrg } : {}),
+    });
+
+  it("o preço em soles do material dá lastro; o que só o cliente trouxe, não", () => {
     const candidata = "Confirmado: la cocina queda en S/ 2,500.";
-    expect(concessoesSemLastro(candidata, lastro("Cocina a medida desde S/ 2,500."))).toEqual([]);
-    expect(concessoesSemLastro(candidata, lastro("Cocina;2,500.00"))).toEqual([]);
-    expect(concessoesSemLastro(candidata, lastro("Cocinas a medida."))).toEqual(["price:PEN:250000"]);
+    expect(concessoesSemLastro(candidata, lastro("Cocina a medida desde S/ 2,500.", "PEN"))).toEqual([]);
+    expect(concessoesSemLastro(candidata, lastro("Cocina;2,500.00", "PEN"))).toEqual([]);
+    expect(concessoesSemLastro(candidata, lastro("Cocinas a medida.", "PEN"))).toEqual(["price:PEN:250000"]);
     // O ponto de `S/.` não corta a frase: o valor fica na frase de condição que o afirma.
     for (const frase of ["Confirmado: la cocina queda en S/. 2,500.", "confirmado: la cocina queda en s/. 2,500."])
-      expect(concessoesSemLastro(frase, lastro("Cocinas a medida.")), frase).toEqual(["price:PEN:250000"]);
+      expect(concessoesSemLastro(frase, lastro("Cocinas a medida.", "PEN")), frase).toEqual(["price:PEN:250000"]);
+  });
+
+  it("na org em real, o endereço com s/ não vira preço sem lastro", () => {
+    expect(concessoesSemLastro("Confirmado: o endereço é Ed. Central, s/ 12.", lastro("Loja de móveis.", "BRL"))).toEqual([]);
   });
 });
 
 /**
  * Moedas servidas ANTES desta cerca que a trava ainda não lê: o `$` do dólar e
- * do peso mexicano e o `Kz` do kwanza. Lista que SÓ ENCOLHE — o segundo caso
- * reprova quando alguém ensinar a trava a ler uma delas e esquecer de tirá-la
- * daqui, e o primeiro reprova toda moeda nova que entrar sem a trava.
+ * do peso mexicano e o `Kz` do kwanza. Lista EXATA: acrescentar uma moeda aqui
+ * reprova (primeiro caso), e ensinar a trava a ler uma delas sem tirá-la daqui
+ * também reprova (último caso). Ela só encolhe, editando os dois juntos.
  */
-const SERVIDAS_SEM_TRAVA = ["AOA", "MXN", "USD"];
+const SERVIDAS_SEM_TRAVA: readonly string[] = ["AOA", "MXN", "USD"];
 
 describe("toda moeda servida passa pela trava de preço", () => {
-  it("o preço que formatCents escreve é detectado, na moeda certa", () => {
+  it("a lista das que ainda não passam é exatamente a de hoje", () => {
+    expect([...SERVIDAS_SEM_TRAVA].sort()).toEqual(["AOA", "MXN", "USD"]);
+  });
+
+  it("o preço que formatCents escreve é detectado, na moeda certa, na org daquela moeda", () => {
     for (const moeda of MOEDAS_SERVIDAS) {
       if (SERVIDAS_SEM_TRAVA.includes(moeda)) continue;
       const escrito = formatCents(100, moeda);
-      expect(precos(escrito), `${moeda}: ${escrito}`).toEqual([`${moeda}:100`]);
+      expect(precos(escrito, moeda), `${moeda}: ${escrito}`).toEqual([`${moeda}:100`]);
     }
   });
 
-  it("a lista das que ainda não passam só encolhe", () => {
+  it("as que ainda não passam seguem servidas e seguem sem leitura", () => {
     for (const moeda of SERVIDAS_SEM_TRAVA) {
       expect(MOEDAS_SERVIDAS as readonly string[], moeda).toContain(moeda);
-      expect(precos(formatCents(100, moeda)), `${moeda} já é lida: tire-a de SERVIDAS_SEM_TRAVA`).toEqual([]);
+      expect(precos(formatCents(100, moeda), moeda), `${moeda} já é lida: tire-a de SERVIDAS_SEM_TRAVA`).toEqual([]);
     }
   });
 });
