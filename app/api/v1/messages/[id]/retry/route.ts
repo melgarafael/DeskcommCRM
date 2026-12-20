@@ -28,6 +28,7 @@ import { estadoDaJanela } from "@/lib/channels/janela";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { mencoesDoReenvio } from "@/lib/grupos/mencao-no-envio";
+import { enviadaSemAssinatura } from "@/lib/messaging/assinatura";
 import { nomeOriginalDaMensagem } from "@/lib/messaging/media/nome-de-arquivo";
 import { reenvioDaMensagem } from "@/lib/messaging/reenvio";
 import type { SendMessageInput } from "@/lib/schemas";
@@ -138,6 +139,9 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     // As pessoas marcadas no grupo (#5879), lidas da própria linha: sem isto o
     // reenvio sairia com `@<número>` solto no texto e ninguém seria notificado.
     ...mencoesDoReenvio(lida.metadata),
+    // A mensagem que o atendente mandou sem assinatura (#6541) sai de novo sem
+    // ela: o handler assinaria o reenvio pela configuração da organização.
+    ...(enviadaSemAssinatura(lida.metadata) ? { sem_assinatura: true } : {}),
   };
 
   let message;

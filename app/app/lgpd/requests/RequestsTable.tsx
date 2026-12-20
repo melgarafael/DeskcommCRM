@@ -8,7 +8,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Paginacao } from "@/components/ui/paginacao";
-import { PaginacaoPorCursor } from "@/components/ui/paginacao-por-cursor";
 import {
   Select,
   SelectContent,
@@ -142,10 +141,7 @@ export function RequestsTable({
   const q = useLgpdRequests({ status, type, sla_bucket: slaBucket, page, limit: tamanho });
   const rows = q.data?.data ?? [];
   const meta = q.data?.meta;
-  // O balde de SLA é filtrado na rota DEPOIS do corte da página: com ele
-  // ligado, `meta.total` conta a lista sem o balde e não pode virar
-  // "Mostrando x–y de N". Ali só a navegação por página, sem total.
-  const totalConfiavel = !slaBucket;
+  const rotuloDoContador = meta?.total === 1 ? t("solicitação") : t("solicitações");
 
   return (
     <div className="flex flex-col gap-4">
@@ -227,8 +223,11 @@ export function RequestsTable({
         )}
 
         {meta && (
-          <span className="ml-auto text-xs text-muted-foreground">
-            {meta.total} {t(meta.total === 1 ? "solicitação" : "solicitações")}
+          <span
+            className="ml-auto text-xs text-muted-foreground"
+            data-testid="contador-de-solicitacoes"
+          >
+            {meta.total} {rotuloDoContador}
           </span>
         )}
       </div>
@@ -344,30 +343,17 @@ export function RequestsTable({
       </Card>
 
       {/* Paginação */}
-      {meta &&
-        (totalConfiavel ? (
-          meta.total > 0 && (
-            <Paginacao
-              pagina={page}
-              totalDePaginas={Math.max(1, Math.ceil(meta.total / tamanho))}
-              total={meta.total}
-              tamanho={tamanho}
-              onPagina={setPage}
-              onTamanho={setTamanho}
-              carregando={q.isFetching}
-            />
-          )
-        ) : (
-          (meta.page > 1 || meta.has_more) && (
-            <PaginacaoPorCursor
-              pagina={page}
-              temProxima={meta.has_more}
-              carregando={q.isFetching}
-              onPagina={setPage}
-              onProxima={() => setPage((p) => p + 1)}
-            />
-          )
-        ))}
+      {meta && meta.total > 0 && (
+        <Paginacao
+          pagina={page}
+          totalDePaginas={Math.max(1, Math.ceil(meta.total / tamanho))}
+          total={meta.total}
+          tamanho={tamanho}
+          onPagina={setPage}
+          onTamanho={setTamanho}
+          carregando={q.isFetching}
+        />
+      )}
     </div>
   );
 }

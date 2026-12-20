@@ -91,7 +91,12 @@ function bancoFalso(tabelas: Record<string, Linha[]>) {
       },
       eq: (coluna: string, valor: unknown) => {
         registro.filtros[coluna] = valor;
-        linhas = linhas.filter((l) => l[coluna] === valor);
+        // #6473: `contato_pessoal` é campo calculado com coalesce false; fixture
+        // sem a chave é não-pessoal (só `true` explícito cai no eq = false).
+        linhas = linhas.filter((l) => {
+          const atual = coluna === "contato_pessoal" ? l.contato_pessoal === true : l[coluna];
+          return atual === valor;
+        });
         return cadeia;
       },
       in: (coluna: string, valores: unknown[]) => {

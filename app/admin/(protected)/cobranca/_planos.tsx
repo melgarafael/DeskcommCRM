@@ -1,9 +1,12 @@
 "use client";
 
+import { NativeSelect } from "@/components/ui/native-select";
+import { Field, FieldRow } from "@/components/ui/field";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
+import { CopiarLinkDeCadastroDePlano } from "@/components/cobranca/CopiarLinkDeCadastroDePlano";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -138,12 +141,10 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
           <Label htmlFor="plano-nome">{t("Nome do plano")}</Label>
           <Input id="plano-nome" maxLength={60} {...campo("nome")} />
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <Label htmlFor="plano-moeda">{t("Moeda")}</Label>
-            <select
+        <FieldRow>
+          <Field label={t("Moeda")}>
+            <NativeSelect
               id="plano-moeda"
-              className="h-9 w-full rounded-md border bg-background px-2 text-sm disabled:opacity-60"
               value={campos.moeda}
               disabled={editando !== null}
               onChange={(e) => setCampos({ ...campos, moeda: e.target.value as Moeda })}
@@ -151,25 +152,23 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
               {MOEDAS.map((m) => (
                 <option key={m} value={m}>{m}</option>
               ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="plano-preco">{`${t("Preço")} (${campos.moeda})`}</Label>
+            </NativeSelect>
+          </Field>
+          <Field label={`${t("Preço")} (${campos.moeda})`}>
             <Input id="plano-preco" inputMode="decimal" {...campo("preco")} />
-          </div>
-        </div>
+          </Field>
+        </FieldRow>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1">
             <Label htmlFor="plano-intervalo">{t("Intervalo de cobrança")}</Label>
-            <select
+            <NativeSelect
               id="plano-intervalo"
-              className="h-9 w-full rounded-md border bg-background px-2 text-sm"
               value={campos.intervalo}
               onChange={(e) => setCampos({ ...campos, intervalo: e.target.value as Intervalo })}
             >
               <option value="mes">{t("Mensal")}</option>
               <option value="ano">{t("Anual")}</option>
-            </select>
+            </NativeSelect>
           </div>
         </div>
         <div className="space-y-1">
@@ -179,16 +178,14 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
             {t("0 = entrada paga: a empresa que entra neste plano fica suspensa até o primeiro pagamento.")}
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <Label htmlFor="plano-assentos">{t("Máximo de pessoas")}</Label>
+        <FieldRow>
+          <Field label={t("Máximo de pessoas")}>
             <Input id="plano-assentos" inputMode="numeric" {...campo("max_assentos")} />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="plano-canais">{t("Máximo de números conectados")}</Label>
+          </Field>
+          <Field label={t("Máximo de números conectados")}>
             <Input id="plano-canais" inputMode="numeric" {...campo("max_canais")} />
-          </div>
-        </div>
+          </Field>
+        </FieldRow>
         <div className="space-y-1">
           <Label htmlFor="plano-ia">{t("Teto de uso de IA por mês (US$)")}</Label>
           <Input id="plano-ia" inputMode="decimal" {...campo("teto_ia")} />
@@ -243,6 +240,10 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {/* O cadastro só aceita plano oferecido e não arquivado
+                      (`lerPlanosDoCadastro`); o link de outro plano cai no
+                      aviso "O plano deste link não está disponível". */}
+                  {p.oferecido_ao_cliente && !p.arquivado_em && <CopiarLinkDeCadastroDePlano planoId={p.id} />}
                   <Button size="sm" variant="outline" onClick={() => { setEditando(p.id); setCampos(camposDe(p)); }}>
                     {t("Editar")}
                   </Button>

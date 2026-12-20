@@ -85,7 +85,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     let consulta = supabase
       .from("import_batches")
       .select(
-        "id, filename, status, kind, total_rows, processed_rows, successful_rows, failed_rows, conflict_rows, created_by, created_at, completed_at",
+        "id, filename, status, kind, total_rows, processed_rows, successful_rows, failed_rows, conflict_rows, created_by, created_at, completed_at, undone_at",
         pagina ? { count: "exact" } : undefined,
       )
       .eq("organization_id", authz.organizationId);

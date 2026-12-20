@@ -51,6 +51,3 @@ export function podeVerPessoal(
   // Dono nulo (legado) não casa ninguém: `null === id` é falso por construção.
   return contato.personal_owner_user_id === actor.id;
 }
-
-/** Quantas conversas de pessoal a aba carrega antes de cortar (teto da URL). */
-export const TETO_DE_PESSOAIS = 500;

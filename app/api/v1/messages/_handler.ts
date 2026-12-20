@@ -113,12 +113,17 @@ import {
   registroDaFalhaDeEnvio,
   codigoDaFalhaDeEnvio,
 } from "@/lib/channels/falha-de-envio";
-import { aplicarAssinatura, configAssinatura, linhaDeAssinatura } from "@/lib/messaging/assinatura";
+import {
+  CHAVE_SEM_ASSINATURA,
+  aplicarAssinatura,
+  configAssinatura,
+  linhaDeAssinatura,
+} from "@/lib/messaging/assinatura";
 import { nomeDoAgenteDeIA } from "@/lib/messaging/nome-do-agente-de-ia";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { enderecoDaUltimaRecebida } from "@/lib/channels/endereco-da-ultima-recebida";
+import { enderecoDaUltimaRecebida, telefoneDoDestino } from "@/lib/channels/endereco-da-ultima-recebida";
 import { anotarDefeitoDoEnvio, defeitoDoNumero } from "@/lib/channels/health";
 import type { Message } from "@/lib/types/messaging";
 import { jidsDeMencao, participanteDoJid } from "@/lib/grupos/mencao-no-envio";
@@ -1131,8 +1136,22 @@ export async function sendMessageHandler(
     origemDoEmissor === "ai" && idDoAgente !== null
       ? await nomeDoAgenteDeIA(supabase, ctx.organization_id, idDoAgente)
       : null;
+  // #6541: o atendente pode pedir, por mensagem, para sair SEM assinatura
+  // (chave Pix, cupom, código de rastreio que o cliente precisa copiar
+  // inteiro). O campo só vale para origem humana: mensagem da IA é assinada
+  // pela regra da organização e ignora `sem_assinatura` de propósito.
+  // A escolha também fica GRAVADA na linha (`CHAVE_SEM_ASSINATURA`, no
+  // `metadata`, mais abaixo), porque a edição e os dois reenvios remontam o
+  // texto da linha e voltariam a assinar — o porquê está em
+  // `lib/messaging/assinatura.ts`.
+  const semAssinaturaDoAtendente =
+    input.sem_assinatura === true && origemDoEmissor === "user";
   let assinatura: string | null = null;
-  if (!ehInstitucional && (origemDoEmissor === "user" || origemDoEmissor === "ai")) {
+  if (
+    !ehInstitucional &&
+    !semAssinaturaDoAtendente &&
+    (origemDoEmissor === "user" || origemDoEmissor === "ai")
+  ) {
     const { data: orgAssinatura } = await supabase
       .from("organizations")
       .select("settings")
@@ -1430,6 +1449,10 @@ export async function sendMessageHandler(
     // já validado. Uma lista forjada no `metadata` desenharia na bolha um nome
     // que o WhatsApp nunca notificou.
     [CHAVE_DAS_MENCOES]: _mencoesDoCliente,
+    // A marca de "enviada sem assinatura" (#6541) é do SERVIDOR: nasce de
+    // `input.sem_assinatura` com ator humano. Forjada no `metadata`, faria a
+    // edição e os reenvios pularem a assinatura de uma mensagem que saiu assinada.
+    [CHAVE_SEM_ASSINATURA]: _semAssinaturaDoCliente,
     ...metadataDeEntrada
   } = input.metadata ?? {};
   // O nome que a PESSOA deu ao arquivo (#4457). O caminho no bucket nasce
@@ -1528,6 +1551,8 @@ export async function sendMessageHandler(
       // A nota de vídeo que o canal honrou (`tipoDoEnvioNoCanal`, acima): é o
       // registro de COMO o vídeo saiu — o `type` continua `video`.
       ...(input.como_nota_de_video ? { [CHAVE_DA_NOTA_DE_VIDEO]: true } : {}),
+      // #6541: a escolha do atendente, lida pela edição e pelos reenvios.
+      ...(semAssinaturaDoAtendente ? { [CHAVE_SEM_ASSINATURA]: true } : {}),
       // O MESMO formato da menção recebida (`lib/messaging/mencoes-de-grupo.ts`):
       // a bolha resolve as duas pela mesma função, sem caminho novo (#5879).
       ...(mencoesDoEnvio.length > 0 ? { [CHAVE_DAS_MENCOES]: mencoesDoEnvio } : {}),
@@ -1665,8 +1690,16 @@ export async function sendMessageHandler(
   const acessoAtual = ctx.actor.type === "user" ? null : await decidirPreGoLiveDoCanalViaSupabase(supabase, {
     organizationId: ctx.organization_id,
     channelSessionId: c.channel_session_id,
-    contactPhoneNumber: c.contacts?.phone_number ?? "",
-    contactSocialIdentity: c.contacts?.social_identity ?? null,
+    // A lista vale para o DESTINO do envio. Com telefone extra, o destino é o chat
+    // da última recebida, que pode não ser o principal; sem telefone comprovável,
+    // a lista nega, e a identidade social não cobre um destino de WhatsApp.
+    contactPhoneNumber: ultimoRecebidoChatId
+      ? (telefoneDoDestino(ultimoRecebidoChatId, {
+          phoneNumber: c.contacts?.phone_number,
+          waLid: c.contacts?.wa_lid,
+        }) ?? "")
+      : (c.contacts?.phone_number ?? ""),
+    contactSocialIdentity: ultimoRecebidoChatId ? null : (c.contacts?.social_identity ?? null),
   }).catch(() => ({ permite: false, motivo: "pre_go_live_indisponivel" }));
   if (acessoAtual && !acessoAtual.permite) {
     const { data: updated, error } = await supabase.from("messages").update({
@@ -2468,6 +2501,9 @@ export async function sendMessageHandler(
   const modoInstitucionalAudit = ehInstitucional
     ? { [CHAVE_DO_MODO_DE_ENVIO]: MODO_DE_ENVIO_INSTITUCIONAL }
     : {};
+  // #6541: quem pulou a assinatura aparece no registro do envio, como o modo
+  // institucional acima — o gestor vê a escolha sem abrir a mensagem.
+  const semAssinaturaAudit = semAssinaturaDoAtendente ? { [CHAVE_SEM_ASSINATURA]: true } : {};
   // Fire-and-forget pela doutrina de audit: `audit()` nunca lança e reporta a
   // própria falha ao Sentry.
   void audit({
@@ -2482,6 +2518,7 @@ export async function sendMessageHandler(
       ...a.metadataActor,
       ...emNomeDe,
       ...modoInstitucionalAudit,
+      ...semAssinaturaAudit,
       status: message.status,
       type: message.type,
     },
@@ -2495,7 +2532,13 @@ export async function sendMessageHandler(
       p_entity_kind: "message",
       p_entity_id: message.id,
       p_payload: { status: message.status, conversation_id: c.id, ...modoInstitucionalAudit },
-      p_metadata: { request_id: ctx.requestId, ...a.metadataActor, ...emNomeDe, ...modoInstitucionalAudit },
+      p_metadata: {
+        request_id: ctx.requestId,
+        ...a.metadataActor,
+        ...emNomeDe,
+        ...modoInstitucionalAudit,
+        ...semAssinaturaAudit,
+      },
       p_organization_id: c.organization_id,
     })
     .then(({ error }) => {

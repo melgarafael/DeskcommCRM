@@ -2,6 +2,7 @@
 import { useQuery, type Query } from "@tanstack/react-query";
 
 import { apiClient } from "@/lib/api/client";
+import type { AgendamentoDaTela } from "@/lib/system/agendamento-contrato";
 import type { RuntimeIdentity, RuntimeConfirmation } from "@/lib/system/runtime-identity";
 import type { RodadaDoBanco } from "@/lib/system/update-run";
 
@@ -55,6 +56,11 @@ export interface SystemVersion {
    * min). Fora dela é `false` — o campo se fecha sozinho.
    */
   just_updated?: boolean;
+  /**
+   * O agendamento de atualização em vigor (só no ramo do admin). `null` = nada
+   * agendado; ausente = resposta de servidor sem o recurso.
+   */
+  schedule?: AgendamentoDaTela | null;
   notes?: {
     /** Um por versão da faixa que tem aviso, do mais novo ao mais antigo. */
     requires_attention: Array<{ version: string; texto: string }>;

@@ -5,8 +5,6 @@ import { recusarVendedorNaRetomadaDoCard } from "@/lib/atendimento/trava-do-vend
 import { createAdminClient } from "@/lib/supabase/admin";
 import { armarProximaRevisaoNoCard } from "@/lib/revisao-por-km/no-card";
 import { logger } from "@/lib/logger";
-import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
-import { excluirContatosPessoais } from "@/lib/contacts/excluir-pessoais";
 /**
  * Core handlers para /api/v1/leads.
  *
@@ -434,14 +432,11 @@ export async function listLeadsHandler(
   if (q.status) query = query.eq("status", q.status);
   if (q.owner_user_id) query = query.eq("owner_user_id", q.owner_user_id);
   if (q.contact_id) query = query.eq("contact_id", q.contact_id);
-  // Negócio de pessoal não é listado (spec 21, etapa 12 — leitura exclui):
-  // a MESMA primitiva de ids da lista do inbox (`conversations/_handler.ts`),
-  // antes do limite, para cursor e `has_more` descreverem o conjunto visível.
-  // #6008/#6013 — a exclusão é a régua única `excluirContatosPessoais`: em SQL,
-  // `NULL NOT IN (...)` avalia para NULL e descartaria também o negócio sem
-  // contato vinculado (`contact_id IS NULL`).
-  const pessoais = await idsDeContatosPessoais(supabase, ctx.organization_id);
-  query = excluirContatosPessoais(query, pessoais);
+  // Negócio de pessoal não é listado (spec 21, etapa 12 — leitura exclui). O
+  // corte é o campo calculado `contato_pessoal` (migration 9765), antes do
+  // limite, para cursor/has_more descreverem o conjunto visível; o `coalesce`
+  // preserva o negócio sem contato vinculado (`contact_id IS NULL`, #6008/#6013).
+  query = query.eq("contato_pessoal", false);
   // #1537 — perda por motivo e por categoria. A categoria NÃO é coluna: ela
   // sai do `settings.lost_reasons` do funil, então o caminho é achar os rótulos
   // da categoria e filtrar por eles. Só os PERDIDOS têm motivo que valha; um
@@ -552,8 +547,6 @@ export async function countLeadsHandler(
     );
   }
 
-  const pessoais = await idsDeContatosPessoais(supabase, ctx.organization_id);
-
   const contar = async (
     status?: "open" | "won" | "lost",
     etapa: string | undefined = q.stage_id,
@@ -561,15 +554,13 @@ export async function countLeadsHandler(
     let query = supabase
       .from("crm_leads")
       .select("id", { count: "exact", head: true })
-      .eq("organization_id", ctx.organization_id);
+      .eq("organization_id", ctx.organization_id)
+      .eq("contato_pessoal", false);
     if (q.pipeline_id) query = query.eq("pipeline_id", q.pipeline_id);
     if (etapa) query = query.eq("stage_id", etapa);
     if (status) query = query.eq("status", status);
     if (q.owner_user_id) query = query.eq("owner_user_id", q.owner_user_id);
     if (q.contact_id) query = query.eq("contact_id", q.contact_id);
-    // Mesma régua da lista (`excluirContatosPessoais`): a contagem tem de bater
-    // com o que a lista mostra, inclusive nos negócios SEM contato (#6008).
-    query = excluirContatosPessoais(query, pessoais);
     const { count, error } = await query;
     if (error) {
       throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);

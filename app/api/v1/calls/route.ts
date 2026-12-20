@@ -45,8 +45,6 @@ import {
   troncoDaOrganizacao,
   troncoSalvoDaOrganizacao,
 } from "@/lib/voip/tronco-da-organizacao";
-import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
-import { excluirContatosPessoais } from "@/lib/contacts/excluir-pessoais";
 
 export const dynamic = "force-dynamic";
 
@@ -144,14 +142,11 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   // Chamada de pessoal fica ESCONDIDA (spec 21, etapa 14): some do histórico e
   // só volta ao desmarcar. A de bloqueado continua aparecendo como recusada
-  // (`contact_blocked` → `canceled` em `mapStatusParaApi`) — por isso o filtro
-  // é só de pessoal, pela mesma primitiva de ids da lista do inbox.
-  //
-  // A EXCLUSÃO é a régua única (`excluirContatosPessoais`): `not in` sozinho
-  // descartaria também a chamada sem contato (`NULL NOT IN (...)` = NULL), que
-  // é o caso de todo número que ainda não virou contato (#6013).
-  const pessoais = await idsDeContatosPessoais(supabase, organizationId);
-  query = excluirContatosPessoais(query, pessoais);
+  // (`contact_blocked` → `canceled` em `mapStatusParaApi`). O corte é o campo
+  // calculado `contato_pessoal` (migration 9765): o `coalesce` preserva a
+  // chamada sem contato (contact_id NULL), caso de todo número que ainda não
+  // virou contato (#6013), sem lista de ids na URL/limite.
+  query = query.eq("contato_pessoal", false);
 
   if (q.direction) query = query.eq("direction", q.direction);
 
@@ -161,8 +156,8 @@ export async function GET(req: NextRequest): Promise<Response> {
       .from("voice_calls")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
-      .eq("provider", "sip");
-    contagem = excluirContatosPessoais(contagem, pessoais);
+      .eq("provider", "sip")
+      .eq("contato_pessoal", false);
     if (q.direction) contagem = contagem.eq("direction", q.direction);
     const { count: total, error: falha } = await contagem;
     if (falha || total === null)
