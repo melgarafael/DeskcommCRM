@@ -1568,7 +1568,13 @@ export async function sendMessageHandler(
     if (existing.error) throw new Error("inline_message_identity_mismatch");
     created = existing.data;
     insErr = null;
+    // Status terminal já devolve sem mandar. O envio de mensagem agendada
+    // (#6450) fecha antes: a linha existente É a ocorrência, e `queued` pode
+    // ser o primeiro envio ainda no provedor — chamá-lo de novo duplicaria a
+    // mensagem no cliente. Quem não liga o flag (reenvio manual, agente)
+    // continua reaproveitando a linha `queued` para mandar.
     if (
+      ctx.envioAgendadoIdempotente ||
       ["sent", "delivered", "read", "failed"].includes(
         String((created as unknown as Message).status),
       )
