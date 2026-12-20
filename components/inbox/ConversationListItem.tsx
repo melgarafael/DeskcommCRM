@@ -717,7 +717,9 @@ export function ConversationListItem({
                 `inline-block` no lugar do `inline-flex` do Badge: num container
                 flex, `text-overflow: ellipsis` não desenha as reticências (o
                 badge de canal só as mostra porque tem um `<span truncate>`
-                dentro). `leading-none` centra os 10px de texto no `h-4`. O
+                dentro). `leading-none` + `py-0` dão 14 px de caixa aos 12 px de
+                texto: com o `py-0.5` do Badge sobravam 10 px, e o `truncate`
+                cortava a ponta do g e do p (prova #6695). O
                 `title` devolve o nome inteiro para quem passa o mouse. */}
             {(visibleTags.length > 0 || overflow > 0) && (
               <div
@@ -734,7 +736,7 @@ export function ConversationListItem({
                     tag={tag}
                     title={tag}
                     className={cn(
-                      "h-4 min-w-0 max-w-[9rem] inline-block truncate px-1.5 text-xs leading-none",
+                      "h-4 min-w-0 max-w-[9rem] inline-block truncate px-1.5 py-0 text-xs leading-none",
                       // Do terceiro em diante some no celular: o `+N` abaixo é
                       // quem devolve os nomes.
                       indice >= LIMITE_DE_TAGS_NO_CELULAR && "max-md:hidden",
