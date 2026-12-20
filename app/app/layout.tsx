@@ -373,9 +373,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Next ter respondido 200 com a casca — vira redireção no navegador, segundo
   // documento, e as chamadas do primeiro são abortadas. O layout fica fora
   // dessa fronteira, então aqui ainda dá 307. Depois de todas as guardas acima,
-  // para nenhuma delas (onboarding, suspensão, MFA) ser pulada. `page.tsx`
-  // segue cobrindo a navegação do cliente, em que este layout não roda de novo.
-  if ((await headers()).get("x-pathname") === "/app") {
+  // para nenhuma delas (onboarding, suspensão, MFA) ser pulada.
+  //
+  // SÓ na carga de documento. Num pedido RSC (navegação do cliente, prefetch, o
+  // `redirect("/app")` de uma Server Action) o roteador guarda este layout e o
+  // REUSA nas rotas irmãs: o redirect gravado nele dispara de novo em
+  // `/app/inbox`, em laço — medido depois do login, 1.346 pedidos abortados com
+  // `ERR_INSUFFICIENT_RESOURCES`. Ali quem redireciona é `page.tsx`, como antes.
+  const pedido = await headers();
+  if (pedido.get("x-pathname") === "/app" && !pedido.has("rsc")) {
     redirect(
       homeDaInterface(
         activeOrg?.interface_settings,

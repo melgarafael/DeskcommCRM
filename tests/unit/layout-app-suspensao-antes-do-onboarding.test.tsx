@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const estado = vi.hoisted(() => ({ linha: null as unknown, erro: null as unknown, caminho: null as string | null }));
+const estado = vi.hoisted(() => ({ linha: null as unknown, erro: null as unknown, caminho: null as string | null, rsc: false }));
 const adminClient = {
   from: () => ({
     select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: estado.linha, error: estado.erro }) }) }),
@@ -25,7 +25,11 @@ vi.mock("next/navigation", () => ({
 // cookies por ele. Um dublê só com `get` derruba a casca — e o teste passaria
 // com o erro registrado como unhandled, que é ainda pior (#3088).
 vi.mock("next/headers", () => ({
-  headers: async () => new Headers(estado.caminho ? { "x-pathname": estado.caminho } : {}),
+  headers: async () =>
+    new Headers([
+      ...(estado.caminho ? [["x-pathname", estado.caminho] as [string, string]] : []),
+      ...(estado.rsc ? [["rsc", "1"] as [string, string]] : []),
+    ]),
   cookies: async () => ({ get: () => undefined, getAll: () => [] }),
 }));
 vi.mock("@/lib/branding/instalacao", () => ({ marcaDaInstalacao: async () => ({}) }));
@@ -40,6 +44,7 @@ beforeEach(() => {
   estado.linha = { onboarded_at: "2026-01-01", status: "active", settings: null };
   estado.erro = null;
   estado.caminho = null;
+  estado.rsc = false;
 });
 
 describe("layout de /app × org parada", () => {
@@ -77,6 +82,13 @@ describe("layout de /app × a entrada /app", () => {
     estado.linha = { onboarded_at: "2026-01-01", status: "suspended", settings: null };
     const { default: AppLayout } = await import("@/app/app/layout");
     await expect(AppLayout({ children: null })).rejects.toThrow("redirect:/account-suspended");
+  });
+
+  it("em /app num pedido RSC, NÃO redireciona: o roteador reusaria o layout em laço", async () => {
+    estado.caminho = "/app";
+    estado.rsc = true;
+    const { default: AppLayout } = await import("@/app/app/layout");
+    await expect(AppLayout({ children: null })).resolves.toBeTruthy();
   });
 
   it("CONTROLE: em /app/inbox, renderiza a casca", async () => {
