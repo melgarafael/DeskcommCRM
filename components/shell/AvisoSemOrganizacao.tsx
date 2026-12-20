@@ -36,7 +36,7 @@ export function AvisoSemOrganizacao({
 }: {
   idioma: Idioma;
   className: string;
-  /** `user.is_platform_admin && !user.support` no servidor: pode trocar de org pelo seletor do topo. */
+  /** `user.is_platform_admin && !user.support` no servidor: mostra o caminho de admin (`/admin/tenants`), não `/get-started`. */
   podeEscolherOrg?: boolean;
 }) {
   return (
