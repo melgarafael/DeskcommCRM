@@ -1135,6 +1135,14 @@ async function abrirTurnoDaReacaoSeLigado(
     // que vai abrir turno recebe aqui o carimbo do episódio EM CURSO — o mesmo
     // que o texto ganha numa conversa aberta — e nunca reabre nada: conversa
     // encerrada, demanda fechada ou carimbo que não pegou ficam sem turno.
+    //
+    // DECISÃO (#6683): o carimbo dispara `trg_appointment_inbound` (AFTER UPDATE
+    // OF service_revision), e a reação passa a CONTAR COMO RESPOSTA — cancela a
+    // recuperação de quem faltou à consulta com "O cliente respondeu. Revise o
+    // próximo passo.". É de propósito: um 👍 à mensagem do agente é engajamento.
+    // Só a reação que abre turno é carimbada; com a opção desligada, a reação
+    // segue sem carimbo e não cancela nada. O cabeçalho da migration 0684 no
+    // baseline ("o gatilho nunca a vê") ficou desatualizado por isto.
     if (!c || typeof c.service_revision !== "number" || ["closed", "resolved", "archived"].includes(c.status ?? "")) return;
     let demandaRevision: number | null = null;
     if (c.current_demanda_id) {

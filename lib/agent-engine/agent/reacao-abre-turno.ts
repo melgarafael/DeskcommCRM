@@ -44,6 +44,26 @@ export function montarCorpoDaReacao(emoji: string, textoDoAlvo: string | null): 
   return `[o cliente reagiu com ${emoji}${citacao}]\n${REGRA_PADRAO_DE_LEITURA_DA_REACAO}`;
 }
 
+/** Emoji da linha de reação (`metadata.reaction.emoji`), ou `null` se ausente/torto. */
+export function emojiDaReacao(metadata: unknown): string | null {
+  if (typeof metadata !== "object" || metadata === null) return null;
+  const reaction = (metadata as { reaction?: unknown }).reaction;
+  if (typeof reaction !== "object" || reaction === null) return null;
+  const emoji = (reaction as { emoji?: unknown }).emoji;
+  return typeof emoji === "string" && emoji.trim().length > 0 ? emoji.trim() : null;
+}
+
+/**
+ * A reação como o HISTÓRICO do turno a lê. A que abriu turno recebe o carimbo do
+ * atendimento e entra no histórico dos turnos seguintes; sem este marcador ela
+ * apareceria como uma recebida de corpo vazio. Em português, como os demais
+ * marcadores que o modelo lê (`MARCADOR_IMAGEM_NAO_VISTA`, o corpo sintético).
+ */
+export function marcadorDaReacaoNoHistorico(metadata: unknown): string {
+  const emoji = emojiDaReacao(metadata);
+  return emoji !== null ? `[o cliente reagiu com ${emoji}]` : "[o cliente reagiu a uma mensagem]";
+}
+
 /** O alvo precisa ser a ÚLTIMA mensagem enviada pelo agente (IA), nunca de humano. */
 export function reacaoQualificaContraAlvo(alvo: {
   id?: string | null;

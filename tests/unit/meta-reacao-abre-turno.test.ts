@@ -36,6 +36,7 @@ vi.mock("@/lib/logger", () => ({
 import { ingestMetaReaction } from "@/lib/channels/meta/ingest";
 import type { ReactionEvent } from "@/lib/channels/meta/webhook";
 import { loadInboundBodyForJob } from "@/lib/agent-engine/agent/inbound-turn";
+import { corpoDaMensagem } from "@/lib/agent-engine/edge/crm/get-lead-context";
 import { assertCurrentServiceBoundary, type CurrentServiceBoundary, type ServiceBoundary } from "@/lib/atendimento/fronteira";
 
 const ORG = "org-1";
@@ -141,7 +142,9 @@ function adminFalso(cenario: Cenario = {}) {
     service_revision: 3,
     current_demanda_id: "demanda-1",
   };
-  const demandas = [{ id: "demanda-1", organization_id: ORG, contact_id: CONTATO, revision: 2, fechada_em: null }];
+  const demandas: Array<{ id: string; organization_id: string; contact_id: string; revision: number; fechada_em: string | null }> = [
+    { id: "demanda-1", organization_id: ORG, contact_id: CONTATO, revision: 2, fechada_em: null },
+  ];
 
   const consulta = (fonte: Linha[] | Record<string, unknown>[]) => {
     const filtros: Array<[string, unknown, string]> = [];
@@ -438,6 +441,15 @@ describe("reação à última mensagem do agente (#6519)", () => {
     expect(messages.find((m) => m.id === "reacao-1")?.service_revision).toBeUndefined();
   });
 
+  it("demanda da conversa fechada: a reação não é carimbada nem abre turno", async () => {
+    const { admin, messages, demandas } = adminFalso({ agenteLigado: true });
+    demandas[0]!.fechada_em = "2026-10-01T11:59:50.000Z";
+    await ingestMetaReaction(admin, EVENTO, { organizationId: ORG, channelSessionId: SESSAO });
+
+    expect(eventosDeDespacho(), "a reação abriu turno numa demanda fechada").toEqual([]);
+    expect(messages.find((m) => m.id === "reacao-1")?.service_revision).toBeUndefined();
+  });
+
   it("reentrega da mesma reação: cai no índice único e não despacha um segundo turno", async () => {
     const { admin } = adminFalso({ agenteLigado: true });
     const dono = { organizationId: ORG, channelSessionId: SESSAO };
@@ -538,5 +550,23 @@ describe("corpo sintético do turno da reação (#6519)", () => {
 
     expect(corpo).toContain("👎");
     expect(corpo).toContain("Leitura padrão:");
+  });
+});
+
+describe("a reação no histórico do turno (#6519)", () => {
+  it("vira texto legível com o emoji, nunca uma recebida vazia", () => {
+    const linha = {
+      type: "reaction",
+      body: null,
+      media_url: null,
+      media_storage_path: null,
+      media_derived_text: null,
+      direction: "inbound",
+    };
+    expect(corpoDaMensagem({ ...linha, metadata: { reaction: { emoji: "👍", author: "5511999999999" } } })).toBe(
+      "[o cliente reagiu com 👍]",
+    );
+    // Sem o emoji (linha torta, ou leitor que não seleciona `metadata`): marcador genérico, ainda não vazio.
+    expect(corpoDaMensagem(linha)).toBe("[o cliente reagiu a uma mensagem]");
   });
 });

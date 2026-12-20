@@ -73,7 +73,7 @@ import {
   type LeadContextResult,
 } from '../edge/crm/get-lead-context';
 import { semACitacao } from './citacao-da-bolha';
-import { montarCorpoDaReacao } from './reacao-abre-turno';
+import { emojiDaReacao, montarCorpoDaReacao } from './reacao-abre-turno';
 // #4880 (ponto 2) — o desfecho da citação pedida pelo modelo, e o rótulo `ref`.
 import {
   decidirCitacaoDoEnvio,
@@ -1073,15 +1073,6 @@ export async function loadInboundForJob(
   }
   // `type` sai junto: o gancho de extensão decide mídia pelo tipo, nunca pela forma do corpo (#3063).
   return { body: corpoDaMensagem(row, verImagens), sender: lerRemetenteDeGrupo(row.metadata), type: row.type };
-}
-
-/** Emoji da linha de reação (`metadata.reaction.emoji`), ou `null` se ausente/torto. */
-function emojiDaReacao(metadata: unknown): string | null {
-  if (typeof metadata !== "object" || metadata === null) return null;
-  const reaction = (metadata as { reaction?: unknown }).reaction;
-  if (typeof reaction !== "object" || reaction === null) return null;
-  const emoji = (reaction as { emoji?: unknown }).emoji;
-  return typeof emoji === "string" && emoji.trim().length > 0 ? emoji.trim() : null;
 }
 
 /**
