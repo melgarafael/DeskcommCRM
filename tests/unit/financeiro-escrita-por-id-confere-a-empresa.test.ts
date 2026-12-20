@@ -47,6 +47,7 @@ vi.mock("@/lib/financeiro/comissao-do-item", () => ({
   percentualDoItem: vi.fn(async () => ({ ok: true, percent: 10 })),
 }));
 
+import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 
@@ -168,6 +169,33 @@ describe("PATCH /api/v1/financeiro/comandas/[id] — desconto, observação e ca
     const { PATCH } = await import("@/app/api/v1/financeiro/comandas/[id]/route");
     return PATCH(pedido("PATCH", corpo), { params: Promise.resolve({ id }) });
   }
+
+  it.each([{ discount_cents: 500 }, { cancel: true }])(
+    "rejects %j if checkout wins the race before the update",
+    async (change) => {
+      semearComandas();
+      const sale = mundo.porId("sales", COMANDA_DA_A)!;
+      const from = mundo.cliente.from.bind(mundo.cliente);
+      vi.spyOn(mundo.cliente, "from").mockImplementation((table) => {
+        const query = from(table);
+        if (table !== "sales") return query;
+        return {
+          ...query,
+          update(values) {
+            sale.status = "finalized";
+            return query.update(values);
+          },
+        };
+      });
+
+      const res = await alterar(COMANDA_DA_A, change);
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.code).toBe("conflict");
+      expect(sale).toMatchObject({ status: "finalized", discount_cents: 0 });
+      expect(audit).not.toHaveBeenCalled();
+    },
+  );
 
   it("A não cancela a comanda da B — 404 e NADA é escrito", async () => {
     semearComandas();

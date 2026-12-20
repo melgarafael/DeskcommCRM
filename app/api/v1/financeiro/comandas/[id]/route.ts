@@ -151,15 +151,20 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     mudanca.cancelled_at = new Date().toISOString();
   }
 
-  // O filtro de empresa vai também no UPDATE, e não só na leitura acima: é o
-  // mesmo molde de `tasks/[id]`, e é o que impede que uma corrida entre a leitura
-  // e a escrita mude a linha de outra empresa.
-  const { error } = await supabase
+  // Checkout can commit after the status check. Recheck on the write so a
+  // losing edit cannot change the closed sale or produce a success audit.
+  const { data: alterada, error } = await supabase
     .from("sales")
     .update(mudanca)
     .eq("id", id)
-    .eq("organization_id", authz.org.orgId);
+    .eq("organization_id", authz.org.orgId)
+    .eq("status", "open")
+    .select("id")
+    .maybeSingle();
   if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (!alterada) {
+    return fail("conflict", "A comanda não está mais aberta. Atualize a tela.", 409, { requestId });
+  }
 
   // ⚠️ NUNCA espalhe o corpo lido aqui. `lib/audit` grava `metadata` CRU em
   // `api_audit_log`, sem sanitizador, com retenção de anos — e a cascata de
