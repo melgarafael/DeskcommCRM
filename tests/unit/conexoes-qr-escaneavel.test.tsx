@@ -22,7 +22,7 @@
  * mudar e a guarda não.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import type * as CanaisModule from "@/hooks/channels/useChannelSessions";
@@ -117,7 +117,7 @@ beforeEach(() => {
   listagem.schemaOutdated = false;
   getPorUrl();
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe("o selo SCAN_QR_CODE é um botão, não um rótulo", () => {
   it("canal aguardando pareamento abre o diálogo do QR pelo próprio selo", async () => {
@@ -286,5 +286,57 @@ describe("o ?qr= só aceita id de canal", () => {
 
   it.each([null, "", "canal-1", "../x", "3f2b8c1e-9a4d-4e7f-b6c5-0d1e2f3a4b5c/extra"])("%s não abre nada", (v) => {
     expect(qrDaUrl(v)).toBeUndefined();
+  });
+});
+
+describe("Reconectar número já pareado não fica para sempre em «Preparando o código…»", () => {
+  it("passado o prazo em STARTING, a janela mostra a saída e o clique força uma vez", async () => {
+    vi.useFakeTimers();
+    // O cenário medido: número PAREADO, que o Reconectar manda para STARTING.
+    // O cartão não oferece «Gerar novo QR» nesse caso (a guarda de phone_number
+    // é de propósito) — a saída forçada só pode vir da própria janela do QR.
+    listagem.data = [canal({ status: "WORKING", phone_number: "5511999999999" })];
+    getPorUrl("STARTING");
+    postMock.mockResolvedValue({});
+
+    render(wrap(<ConnectionsClient wahaConfigured />));
+    fireEvent.click(screen.getByRole("button", { name: "Reconectar" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    // Antes do prazo a janela ainda espera o código e não oferece saída nenhuma:
+    // apertar o force cedo custaria a credencial sem motivo.
+    expect(screen.getByText(/Preparando o código/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Gerar novo QR" })).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    // Passado o prazo, o texto explica o que houve e o botão existe.
+    expect(screen.getByText(/não subiu depois do tempo de espera/)).toBeVisible();
+    const saida = screen.getByRole("button", { name: "Gerar novo QR" });
+    await act(async () => {
+      fireEvent.click(saida);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    // O clique chega à reconexão forçada (stop + LOGOUT + start) uma vez só.
+    const forcadas = postMock.mock.calls.filter(
+      ([, corpo]) => (corpo as { force?: boolean } | undefined)?.force === true,
+    );
+    expect(forcadas).toHaveLength(1);
+    expect(forcadas[0]).toEqual(["/api/v1/channel-sessions/canal-1/reconnect", { force: true }]);
+  });
+
+  it("CONTROLE: SCAN_QR_CODE antes do prazo continua mostrando o QR, sem a saída forçada", async () => {
+    listagem.data = [canal({ status: "SCAN_QR_CODE" })];
+
+    render(wrap(<ConnectionsClient wahaConfigured />));
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar o QR" }));
+
+    expect(await screen.findByAltText("QR Code para conectar WhatsApp")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Gerar novo QR" })).toBeNull();
   });
 });

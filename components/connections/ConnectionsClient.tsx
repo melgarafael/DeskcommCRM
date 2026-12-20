@@ -1161,6 +1161,25 @@ function ExcluirCanalDialog({
   );
 }
 
+/**
+ * Quanto a janela do QR espera a sessão sair de STARTING antes de oferecer a
+ * saída forçada. Curto de propósito: o start normal costuma virar
+ * SCAN_QR_CODE em poucos segundos, e um número já pareado pode ficar parado em
+ * STARTING sem nunca sair de lá — esperar mais só deixa o operador olhando um
+ * spinner sem ter o que clicar.
+ */
+const PRAZO_DO_START_MS = 30_000;
+
+/** Status em que a janela do QR ainda não tem nada a mostrar além do spinner. */
+function aguardandoStart(status: string): boolean {
+  return (
+    status !== "SCAN_QR_CODE" &&
+    status !== "WORKING" &&
+    status !== "FAILED" &&
+    status !== "STOPPED"
+  );
+}
+
 function QrDialog({
   sessionId,
   title,
@@ -1182,7 +1201,24 @@ function QrDialog({
   const [status, setStatus] = useState<string>("STARTING");
   const [tick, setTick] = useState(0);
   const [pairing, setPairing] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
+  const [chaveEstourada, setChaveEstourada] = useState<string | null>(null);
   const done = useRef(false);
+
+  // O prazo é por espera, não por visita à janela: a chave muda quando o status
+  // muda ou quando o botão força outra tentativa, então o estado «estourou» se
+  // reinicia sozinho sem um setState síncrono dentro do efeito. `tentativa`
+  // existe porque no caminho de STARTING o status não muda ao clicar — sem ela
+  // o prazo velho continuaria estourado e a saída apareceria na hora, colada no
+  // spinner da nova tentativa.
+  const chaveDaEspera = `${status}:${tentativa}`;
+  const estourou = aguardandoStart(status) && chaveEstourada === chaveDaEspera;
+
+  useEffect(() => {
+    if (!aguardandoStart(status)) return;
+    const prazo = setTimeout(() => setChaveEstourada(chaveDaEspera), PRAZO_DO_START_MS);
+    return () => clearTimeout(prazo);
+  }, [status, chaveDaEspera]);
 
   useEffect(() => {
     if (!wahaConfigured) return;
@@ -1282,6 +1318,43 @@ function QrDialog({
                   try {
                     await onForcePair(sessionId);
                     setStatus("STARTING");
+                  } catch (err) {
+                    mostrarErroDeConexao(err, "Não foi possível gerar um novo QR.", t);
+                  } finally {
+                    setPairing(false);
+                  }
+                }}
+              >
+                {pairing ? (
+                  <CircleNotch size={14} className="animate-spin" aria-hidden />
+                ) : (
+                  <ArrowsClockwise size={14} aria-hidden />
+                )}
+                {t("Gerar novo QR")}
+              </Button>
+            </div>
+          ) : estourou ? (
+            // A sessão passou do prazo curto sem virar QR, conectar nem falhar.
+            // Em número já pareado o start suave devolve a sessão para STARTING
+            // e ela pode não sair mais de lá: sem esta saída a janela ficava em
+            // «Preparando o código…» para sempre. O `force` (stop + LOGOUT +
+            // start) descarta a credencial e devolve um QR — é o único caminho
+            // que resolve, e aqui ele existe mesmo com o número já pareado.
+            <div className="flex flex-col items-center gap-3 text-center">
+              <p className="text-sm text-error-fg">
+                {t(
+                  "A sessão não subiu depois do tempo de espera. Gere um novo QR para tentar outra vez — o número já pareado vai precisar ser escaneado de novo.",
+                )}
+              </p>
+              <Button
+                size="sm"
+                disabled={pairing}
+                onClick={async () => {
+                  setPairing(true);
+                  try {
+                    await onForcePair(sessionId);
+                    setStatus("STARTING");
+                    setTentativa((v) => v + 1);
                   } catch (err) {
                     mostrarErroDeConexao(err, "Não foi possível gerar um novo QR.", t);
                   } finally {
