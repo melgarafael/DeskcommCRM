@@ -31,6 +31,7 @@ import {
 } from "@/hooks/campanhas/useCampanhas";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useT } from "@/hooks/i18n/useT";
+import { useDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { ArquivoDaCampanha } from "@/components/campaigns/ArquivoDaCampanha";
 import { ImportContactsDialog } from "@/components/contacts/ImportContactsDialog";
@@ -59,7 +60,14 @@ import {
 export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean }) {
   const t = useT();
   const router = useRouter();
-  const canais = useChannelSessions();
+  // A lista de números vem por react-query e o SSR nunca a tem; o shell
+  // (`ConnectionHealthDot`) busca a mesma consulta antes de esta página
+  // hidratar. Quando ela chegava primeiro, as `<option>` nasciam num render
+  // comparado com um HTML só com "Escolha um número" (React #418) — o mesmo
+  // caso do seletor do Inbox (#6697). Ver `hooks/ui/useDepoisDeMontar.ts`.
+  const depoisDeMontar = useDepoisDeMontar();
+  const sessoes = useChannelSessions();
+  const canais = { data: depoisDeMontar ? sessoes.data : undefined };
   const criar = useCriarCampanha();
   const consulta = usePreviaDaAudiencia();
 
