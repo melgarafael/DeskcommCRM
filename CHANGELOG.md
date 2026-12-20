@@ -8,6 +8,58 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.164.0] — 2026-12-20
+
+### Adicionado
+
+- **O revendedor define o percentual da comissão de indicação** Na aba **Indicações** de `/admin/cobranca` há o campo **Comissão de indicação (%)**: um número inteiro de 0 a 100, gravado nas configurações da instalação. O percentual vale para a instalação inteira e é aplicado sobre o preço do plano pago nas duas leituras do programa de indicação — o painel do revendedor em **Plano e cobrança** e a própria aba **Indicações**. Sem valor gravado, continua valendo 20%, como antes.
+
+  O percentual novo vale para todas as indicações, inclusive as que já existiam, porque o "a receber" é calculado na hora sobre as assinaturas pagas de agora, e o sistema não guarda a comissão de meses anteriores.
+
+  A comissão por plano e a comissão individual por empresa indicadora ainda não foram implementadas; esta entrega cobre apenas o percentual da instalação.
+
+- **Moeda da organização: sol peruano (PEN)** O seletor de moeda em Configurações › Organização passa a oferecer o sol peruano (`PEN · S/`). Os valores saem na convenção do Peru: `S/ 1,234.50`, com ponto decimal e vírgula de milhar, e o valor digitado em soles é lido com a mesma regra. Uma empresa nova criada em espanhol por um navegador no fuso de Lima já nasce em soles. Nenhuma organização existente muda de moeda, e o padrão de quem não escolhe continua sendo o real. Não há ação para quem opera a VPS.
+
+  Contribuição de @Lprincpe (#6667).
+
+- **Aparência: novo tema Jade, com menu de vidro líquido e cantos bem arredondados** A tela Configurações › Aparência ganhou um 13º tema, o Jade: no modo claro, menu preto de vidro líquido, conteúdo branco e verde vivo nos botões; no escuro, fundo verde profundo com luz verde e ciano. O menu flutua ao lado de um painel de conteúdo encaixado, com cantos bem arredondados e a fonte Inter. O logo da empresa troca para a versão clara sobre o menu preto, como nos outros temas de menu escuro. O tema respeita a cor da empresa escolhida em Marca e a cor secundária, e no modo "efeitos desligados" troca o vidro por cores sólidas. Os outros temas não mudaram. Não há ação para quem opera a VPS.
+
+### Alterado
+
+- **Inbox no computador: filtros numa fila só, «Iniciar conversa» na busca e «Ordem» compacta** No computador, o topo da lista do Inbox deixou de empilhar três faixas: os chips «Não lidos»/«Grupos» e os seletores de número, etiqueta, atendente e fila passam a morar numa fila única, com rolagem interna e sem esconder nenhum controle atrás de menu. «Iniciar conversa» saiu da linha própria e virou um ícone ao lado da busca, com o mesmo nome para leitores de tela. A linha «Ordem:» ficou compacta: ícone em cada opção e o texto inteiro só na opção escolhida. Medido em Chromium real, com o CSS do produto e a fonte real, o bloco de filtros na coluna padrão de 272 px cai de 325 px para 241 px; somando a faixa de «Iniciar conversa» que saiu (44 px) e a linha «Ordem:» (45 px → 35 px), o topo recua cerca de 138 px — quase duas conversas e meia a mais na mesma tela. As abas ficaram como estavam. No celular deitado, o cabeçalho da lista passa a rolar dentro de 45 % da altura e Transferir, Fechar e Reabrir vão para o menu ⋯ da conversa, com os mesmos nomes. Setas das abas, gatilho do menu de situação e caixas de seleção em lote ganham área de toque de 44 px onde quem aciona é o dedo. Nenhuma rota, permissão ou tabela mudou; nada a fazer na instalação. Contribuição de @Lprincpe, a partir do recorte do #6667.
+
+### Corrigido
+
+- **Inbox deixa de disparar o erro de hidratação do React (#418) ao abrir** Abrir a Inbox numa instalação nova não dispara mais o `Minified React error #418` (falha de hidratação) a cada carga. A lista de conversas agora só troca o esqueleto pela resposta depois de hidratar — a resposta vazia que chega no meio da hidratação deixava de bater com o HTML do servidor. E os relógios da tela (selo da janela de 24h, "Aguardando há…", hora do canto da linha, botão de vídeo e balão de mídia) começam no instante em que o servidor pintou a página, em vez da hora do navegador, e só depois de montar passam a ler o relógio de quem está olhando — a atualização automática continua a cada 30 s. Nada muda no que a tela mostra: só a primeira renderização deixa de divergir do servidor.
+
+- **O botão "Devolver ao automático" some do cabeçalho assim que a devolução é confirmada** No Inbox, quando a pessoa clicava em **Devolver ao automático**, a devolução era feita no servidor, mas o botão continuava aparecendo no cabeçalho da conversa em alguns casos — até a tela buscar a conversa de novo, o que podia levar alguns segundos ou só acontecer ao recarregar a página. Agora a tela atualiza a conversa aberta e a linha da lista no mesmo instante em que a devolução é confirmada: a pausa e a trava do contato são limpas, o responsável é liberado e o botão some sem precisar recarregar.
+
+  Uma resposta atrasada de uma busca que já estava em andamento não traz mais o estado antigo de volta. As contagens e as listas continuam sendo atualizadas pelo servidor como antes, e os demais botões do cabeçalho (pausar, transferir e fechar) não mudam.
+
+- **A proposta de retomar contato não nasce em negócio fechado e o aviso de 409 diz por que ela encerrou** Quando um negócio fechava entre a leitura e a criação da proposta de retomar contato, a proposta podia nascer pendente num negócio já encerrado: o botão "retomar" ficava no card fechado até o prazo e, ao vencer, entrava uma linha de reativação vencida na linha do tempo. Agora a própria criação confere no banco que o negócio está aberto, com contato e sem proposta viva, e segura a linha do negócio durante a gravação, então um fechamento simultâneo não escapa. Quem clica em "retomar" num card desatualizado e recebe o aviso de que a sugestão já foi encerrada passa a ler o motivo certo: pelo prazo, porque o negócio fechou, porque o negócio voltou a andar ou porque ela já foi decidida. Propostas já aceitas ou descartadas não mudam. Não há ação para quem opera a VPS.
+
+- **A nova tentativa do agente e o vigia do WhatsApp não mandam a mesma mensagem duas vezes** Quando uma mensagem automática fica na fila esperando o canal (agente de IA, follow-up, campanha), quem a envia depois pode ser a nova tentativa do próprio agente ou o vigia que roda a cada minuto. Antes, a nova tentativa mandava a mensagem sem reservá-la. Se o vigia pegasse a mesma mensagem no mesmo minuto, o cliente a recebia duas vezes. Agora a nova tentativa reserva a mensagem do mesmo jeito que o vigia, e só quem a reservou envia. Se o vigia já estiver enviando, a nova tentativa não manda, e o agente volta a conferir a mensagem mais tarde. O envio adiado pela agenda continua saindo na tentativa seguinte, e o vigia não o antecipa. O reenvio manual pela tela e o reenvio depois de o canal pedir para desacelerar não mudam. Não há ação para quem opera a VPS.
+
+- **Abrir o endereço /app carrega a tela inicial de uma vez, sem página intermediária** Quem abria o endereço `/app` (favorito, link, volta do login com Google) recebia primeiro uma página intermediária, e só depois o navegador ia para a tela inicial (o Inbox, ou a que a empresa escolheu): duas páginas carregadas seguidas, e o que a primeira tinha começado a buscar era cancelado. Agora o servidor manda direto para a tela inicial, numa resposta só. A entrada com e-mail e senha já não passava por isso e segue igual. A conferência do `install.sh` (`curl -sSI https://SEU_DOMINIO/app` responder 307) continua igual. Não há ação para quem opera a VPS.
+
+- **O nome do arquivo de auditoria avisa quando faltam eventos** Se o filtro de Auditoria encontrar mais de 10.000 eventos, o CSV traz os 10.000 mais recentes e o nome termina em `-parcial.csv`. Para consultar os demais, reduza o período e baixe os arquivos por partes.
+
+- **Uma falha na busca do negócio aberto não cria um segundo card na automação** Quando uma automação de contato tenta criar ou mover um negócio e a consulta dos cards abertos falha, a ação registra a falha na aba **Atividade**. Ela só cria um novo card depois de confirmar que não há negócio aberto que deva mover ou transferir.
+
+- **A comanda fechada fica protegida contra alterações simultâneas** Se alguém finalizar a comanda enquanto outra pessoa tenta cancelar, aplicar um desconto ou alterar a observação, a segunda operação avisa que a comanda já fechou. Os dados da venda continuam de acordo com o lançamento financeiro.
+
+- **A comanda confere todos os itens antes de mostrar o total** Em **Comandas**, uma venda com muitos itens podia mostrar só os primeiros e somar um valor menor. Agora a tela busca o restante e, se a consulta falhar ou atingir o limite de páginas sem trazer tudo, avisa e permite tentar de novo.
+
+- **A importação de contatos reconhece as colunas mesmo com linhas vazias antes do cabeçalho** Em planilhas separadas por ponto e vírgula ou tabulação, um nome como “Silva, Ana” podia ficar junto do telefone e o contato era recusado por falta de número. A importação agora separa os campos e mantém a numeração original das linhas.
+
+- **Trocar o modelo padrão da IA ou a voz do agente não apaga mais as outras configurações da empresa** Ao salvar o modelo padrão da IA ou a voz do agente, o sistema lê as configurações da empresa e grava de volta só o que mudou. Se essa leitura falhasse (uma queda rápida do banco, por exemplo), o sistema seguia como se a empresa não tivesse configuração nenhuma e gravava por cima, apagando a marca própria, a política de verificação em duas etapas e o resto. Agora, quando a leitura falha, nada é gravado e o salvamento devolve erro, para ser tentado de novo. Não há ação para quem opera a VPS.
+
+- **A planilha de preços preserva custo, marca e categoria quando as colunas não vêm no arquivo** Em **CRM › Produtos**, reimportar uma lista com código, nome e preço apagava o custo, a marca e a categoria dos produtos já cadastrados. Agora cada um desses campos só muda se a planilha trouxer a coluna correspondente. Uma célula vazia nessa coluna continua limpando o valor, e um custo igual a zero continua valendo.
+
+- **O cadastro de produtos avisa quando a quantidade de estoque é inválida** Em **CRM › Produtos**, ao criar ou editar um produto com controle de estoque, a tela pede uma quantidade inteira antes de salvar. Antes, um texto digitado por engano podia zerar o saldo e uma quantidade como 1,5 podia virar uma unidade. Para zerar o estoque, digite 0.
+
+- **Propostas preservam as configurações da empresa quando a leitura falha** Se as configurações da empresa não puderem ser lidas, a tela de Propostas oferece uma nova tentativa. Salvar as preferências ou mostrar e ocultar um modelo também aguarda uma leitura bem-sucedida. Antes, uma falha nessa hora podia apagar outras configurações da empresa.
+
 ## [1.163.1] — 2026-12-20
 
 ### Corrigido
@@ -24597,7 +24649,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.163.1...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.164.0...HEAD
+[1.164.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.163.1...v1.164.0
 [1.163.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.163.0...v1.163.1
 [1.163.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.162.1...v1.163.0
 [1.162.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.162.0...v1.162.1
