@@ -161,7 +161,7 @@ Aqui o estágio certo
   ambiguidade.
 - **Braços:** o modelo do agente e o econômico, com o pedido (`pedidoDoEstagio`, o mesmo que
   `classifyStage` manda) e o parser de produção (`parseStageSuggestion`).
-- **Critério (`julgarEstagio`), PROPOSTA à espera do dono.** O econômico reprova se:
+- **Critério (`julgarEstagio`), aprovado no doc de decisão 562 (18/12).** O econômico reprova se:
   (1) sugerir mais `won`/`lost` errados que o modelo do agente (`lost` vale a partir de
   qualquer estágio: uma chamada de `update_lead_state` fecha o negócio); (2) sugerir mais
   avanços sem evidência que o agente; (3) acertar menos casos que o agente; (4) não separar a
@@ -179,9 +179,9 @@ Aqui o estágio certo
   para antes de gastar).
 - **O que ele NÃO mede:** `new` × `contacted`; o efeito da dica no agente (se ele confirma o
   que o classificador sugeriu); conversas longas que dependem do resumo; grupos; mídia. O
-  parser de produção pega o primeiro estágio da LISTA que aparece no texto, não o primeiro do
-  texto ("lost, not won" vira `won`); com o pedido de uma palavra só, isso aparece quando o
-  modelo explica. A régua usa o parser sem mudar, porque mede o que o turno recebe. São de um
+  comportamento do parser de produção (`parseStageSuggestion`) está fixado em
+  `lib/agent-engine/agent/parse-do-estagio.test.ts` (desde o #6643, o estágio sugerido é o
+  primeiro da resposta). A régua usa o parser sem mudar, porque mede o que o turno recebe. São de um
   a três pares por fronteira: reprovar mostra um problema; aprovar não dá taxa de erro.
 
 ## Ambiente

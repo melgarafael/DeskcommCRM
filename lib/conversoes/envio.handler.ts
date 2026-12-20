@@ -689,6 +689,24 @@ export async function processarConversao(
     eventoNaPlataforma: qualificacao?.eventoMeta ? (eventoMetaEfetivo ?? null) : null,
   };
 
+  // Origem Google sem clique (#6272: o navegador apagou gclid/gbraid/wbraid):
+  // sem identificador de clique, o evento só tem a identidade que a montagem do
+  // payload puser nele. A pergunta vai ao MESMO `identificadoresNoEvento` que a
+  // trava de mínimo usa logo abaixo — o opt-in do telefone sozinho não basta,
+  // porque a etapa pode não ter escolhido o telefone (#5391). Vazio = o evento
+  // sairia sem identidade nenhuma para o Google casar: pula com motivo próprio,
+  // visível no Histórico. Um protocolo já aberto (retry) continua indo para a
+  // consulta, que é do transporte.
+  if (
+    plataforma === "google_ads" &&
+    !cliqueDeOrigem &&
+    !registro?.remote_request_id &&
+    transporte.identificadoresNoEvento(credencial.credencial, conversao).length === 0
+  ) {
+    await registra("skipped", "google_sem_clique_sem_telefone");
+    return ok("skipped", "google_sem_clique_sem_telefone");
+  }
+
   // ─── O MÍNIMO DA ETAPA (#5391) ─────────────────────────────────────────────
   //
   // A regra da etapa pode dizer o que o evento PRECISA levar para sair. Sem

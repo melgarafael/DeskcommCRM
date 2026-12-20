@@ -137,7 +137,7 @@ export function AnotacoesDoCliente({ contactId, usuarioId, podeEditar }: Props) 
             className="text-xs"
           />
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] text-text-muted">
+            <span className="text-xs text-text-muted">
               {texto.length}/{TETO_DO_DIAGNOSTICO.observacoes}
             </span>
             <div className="flex gap-1">

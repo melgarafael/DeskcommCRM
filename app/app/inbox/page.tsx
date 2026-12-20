@@ -82,6 +82,9 @@ export default async function InboxPage({
       }),
     };
   }
+  // #6512: o instante do SERVIDOR vai por prop para o primeiro render da Inbox
+  // ser idêntico ao HTML — o relógio de quem lê só decide depois de hidratar.
+  const agoraInicial = new Date().toISOString();
   return (
     <InboxLayout
       initialSelectedId={id ?? null}
@@ -91,6 +94,7 @@ export default async function InboxPage({
       modulosDaLateral={modulosDaLateral}
       abasDaInbox={abasDaInbox}
       assinaHumanos={assinaHumanos}
+      agoraInicial={agoraInicial}
     />
   );
 }

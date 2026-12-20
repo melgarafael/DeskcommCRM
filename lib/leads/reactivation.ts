@@ -2,10 +2,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { createAdminClient } from "@/lib/supabase/admin";
 
+import { portaDaAplicacao } from "@/lib/db";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
+import { logger } from "@/lib/logger";
 
 /**
  * A PROPOSTA DE REATIVAÇÃO: nasce quando o negócio esfria, vence sozinha, e o
@@ -68,11 +70,15 @@ export async function propoeReativacao(
   // radar — o que muda é que a saída deles é humana, não automática.
   const { data: alvo } = await admin
     .from("crm_leads")
-    .select("contact_id")
+    .select("contact_id, status")
     .eq("id", input.leadId)
     .eq("organization_id", input.organizationId)
     .maybeSingle();
-  if (!(alvo as { contact_id: string | null } | null)?.contact_id) return null;
+  const negocio = alvo as { contact_id: string | null; status: string | null } | null;
+  if (!negocio?.contact_id) return null;
+  // Negócio já encerrado não recebe proposta. Esta leitura fecha o caso comum;
+  // a corrida com o fecho é o INSERT condicionado abaixo que fecha (#6721).
+  if (negocio.status !== "open") return null;
 
   const { data: viva } = await admin
     .from("crm_lead_reactivations")
@@ -83,24 +89,92 @@ export async function propoeReativacao(
     .maybeSingle();
   if (viva) return null;
 
-  const { data, error } = await admin
-    .from("crm_lead_reactivations")
-    .insert({
-      lead_id: input.leadId,
-      organization_id: input.organizationId,
-      expires_at: expiresAt.toISOString(),
-    })
-    .select("id")
-    .maybeSingle();
-  // Corrida com outro tick: o índice único parcial é quem decide, e perder a
-  // corrida não é erro — é o outro tick tendo criado a mesma proposta.
-  if (error || !data) return null;
+  // ⚠️ O INSERT É CONDICIONADO AO NEGÓCIO AINDA ABERTO (#6721).
+  //
+  // Ler o negócio e só então inserir deixava uma janela: se ele fosse fechado
+  // entre as duas coisas, a proposta nascia `pending` num negócio já encerrado.
+  // O gatilho do fecho (#6718) dispara em UPDATE de `crm_leads`; proposta que
+  // nasce depois do fechamento ele não vê. Aqui quem confere o status é o
+  // próprio INSERT ... SELECT: o negócio precisa estar `open`, com contato e
+  // sem proposta viva. O `FOR UPDATE` segura a linha do negócio até o fim da
+  // instrução — um fecho simultâneo espera, e depois ou o `WHERE` não casa
+  // (fecho committou antes) ou o gatilho vê a proposta (fecho committou depois).
+  //
+  // `on conflict do nothing` mantém a regra da corrida entre dois ticks: o
+  // índice único parcial decide, e perder não é erro — é o outro tick tendo
+  // criado a mesma proposta.
+  const criada = await portaDaAplicacao().queryOne<{ id: string }>(
+    `insert into public.crm_lead_reactivations (lead_id, organization_id, expires_at)
+     select l.id, l.organization_id, $3::timestamptz
+       from public.crm_leads l
+      where l.id = $1::uuid
+        and l.organization_id = $2::uuid
+        and l.status = 'open'
+        and l.contact_id is not null
+        and not exists (
+          select 1
+            from public.crm_lead_reactivations r
+           where r.lead_id = l.id
+             and r.status = 'pending'
+        )
+      for update of l
+     on conflict do nothing
+     returning id`,
+    [input.leadId, input.organizationId, expiresAt.toISOString()],
+  );
+  if (!criada) return null;
 
   // NÃO emite atividade ao nascer: o esfriamento já emitiu `lead_cooled` no
   // mesmo instante, e duas linhas para um acontecimento só fariam a timeline
   // parecer que o sistema fala sozinho. A proposta aparece no CARD; o que vira
   // linha é a DECISÃO sobre ela — ou a falta dela, no vencimento.
-  return { id: (data as { id: string }).id, leadId: input.leadId, expiresAt };
+  return { id: criada.id, leadId: input.leadId, expiresAt };
+}
+
+/**
+ * ENCERRA A PROPOSTA VIVA — pelo MOVIMENTO do negócio, não pelo relógio.
+ *
+ * ⚠️ A proposta de retomada nasce do ESFRIAMENTO e só faz sentido enquanto o
+ * negócio continua parado. Quando o negócio volta a andar (`lead_reactivated`)
+ * ou é fechado (ganho, perdido — inclusive a transferência entre funis com
+ * `moved_to_another_pipeline`), a pergunta "retomar?" deixa de existir: manter
+ * a proposta `pending` simula atenção sobre um card que já saiu do quadro, e o
+ * vencimento dela ainda abriria um item na Central (#6517).
+ *
+ * Encerra sem item de caixa e sem linha na timeline: o acontecimento que fecha
+ * a proposta (o retorno ou o desfecho) já tem a SUA linha, e duas linhas para
+ * um movimento só fariam a timeline parecer que o sistema fala sozinho.
+ *
+ * O status é `expired` porque o CHECK da tabela só aceita
+ * pending/accepted/dismissed/expired — um status próprio (`cancelled`) exigiria
+ * migration, fora desta fatia. `decided_at` é obrigatório pelo CHECK de decisão
+ * datada; quem decidiu foi o movimento do negócio, não uma pessoa.
+ *
+ * Falha BAIXA e registrada: o negócio já andou (ou fechou) e derrubar o
+ * movimento por causa da proposta seria pior do que uma proposta pendente.
+ * Devolve `true` quando havia proposta viva para encerrar.
+ */
+export async function encerraPropostaDeReativacao(
+  admin: SupabaseClient,
+  input: { organizationId: string; leadId: string; now?: Date },
+): Promise<boolean> {
+  const now = input.now ?? new Date();
+  const { data, error } = await admin
+    .from("crm_lead_reactivations")
+    .update({ status: "expired", decided_at: now.toISOString() })
+    .eq("organization_id", input.organizationId)
+    .eq("lead_id", input.leadId)
+    .eq("status", "pending") // não atropela quem decidiu no mesmo instante
+    .select("id");
+  if (error) {
+    logger.error("reativacao.encerramento_falhou", {
+      organizationId: input.organizationId,
+      leadId: input.leadId,
+      motivo: error.message,
+    });
+    return false;
+  }
+  return (data ?? []).length > 0;
 }
 
 export interface ResultadoDoVencimento {

@@ -98886,7 +98886,7 @@ begin
 end
 $cura_9774$;
 
--- ---- Índices das entradas por anúncio (migration 9748) ----
+-- ---- Índices das entradas por anúncio (migration 9782) ----
 -- manifest: Índices para a leitura de "Entradas por anúncio" (#6424): cliques por organização e data do clique, sem varrer o acervo inteiro.
 create index if not exists meta_ctwa_click_dispatches_org_captured_idx
   on public.meta_ctwa_click_dispatches (organization_id, captured_at desc);
@@ -98896,6 +98896,36 @@ create index if not exists meta_ctwa_click_dispatches_org_captured_idx
 create index if not exists google_ads_click_refs_org_created_consumido_idx
   on public.google_ads_click_refs (organization_id, created_at desc)
   where matched_at is not null;
+
+-- ---- a proposta de retomar encerra quando o negócio fecha (migration 9777) ----
+-- Espelho da 9777 (motivo e a armadilha do `AFTER UPDATE OF status` sozinho no
+-- cabeçalho dela). Cria função: por isso fica ANTES da VARREDURA anon.
+create or replace function public.fn_encerra_reativacao_no_fecho_do_negocio()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+begin
+  update public.crm_lead_reactivations
+     set status = 'expired',
+         decided_at = now()
+   where organization_id = new.organization_id
+     and lead_id = new.id
+     and status = 'pending';
+  return null;
+end
+$fn$;
+
+revoke execute on function public.fn_encerra_reativacao_no_fecho_do_negocio() from public, anon;
+revoke execute on function public.fn_encerra_reativacao_no_fecho_do_negocio() from authenticated;
+
+drop trigger if exists trg_crm_leads_encerra_reativacao_no_fecho on public.crm_leads;
+create trigger trg_crm_leads_encerra_reativacao_no_fecho
+  after update of status, stage_id on public.crm_leads
+  for each row
+  when (old.status = 'open' and new.status in ('won', 'lost'))
+  execute function public.fn_encerra_reativacao_no_fecho_do_negocio();
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
