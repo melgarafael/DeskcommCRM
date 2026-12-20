@@ -559,7 +559,8 @@ describe("sendMessageHandler — replay da mensagem agendada em `queued` (#6450)
   });
 
   it("sem o flag, o replay da mesma linha `queued` chama o provedor uma vez (controle do reenvio manual)", async () => {
-    const mensagem = await reenviarLinhaQueued(ctxBase);
+    // O reenvio manual trava a linha antes e avisa o handler (#6722).
+    const mensagem = await reenviarLinhaQueued({ ...ctxBase, linhaJaTravada: true } as HandlerCtx);
 
     expect(banco.estado.chamadasAoProvedor).toBe(1);
     expect(mensagem).toMatchObject({ id: "msg-agendada-queued" });

@@ -5,29 +5,34 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { formatCents } from "@/lib/money";
 
+import { FormularioDoPercentualDeIndicacao } from "./_percentual-de-comissao";
+
 /**
- * A aba Indicações de /admin/cobranca: a indicadora, a indicada e o dono de
- * cada uma, se a assinatura está paga e a comissão, com o link da empresa que indica. Só é montada com a cobrança
- * ligada (a página responde 404 antes de chegar aqui).
+ * A aba Indicações de /admin/cobranca: o percentual da comissão da INSTALAÇÃO
+ * (campo «Comissão de indicação (%)», #6442), a indicadora, a indicada e o dono
+ * de cada uma, se a assinatura está paga e a comissão, com o link da empresa
+ * que indica. Só é montada com a cobrança ligada (a página responde 404 antes
+ * de chegar aqui).
  */
 export function IndicacoesDaCobranca({
   indicacoes,
   base,
   idioma,
+  percentualDeComissao,
 }: {
   indicacoes: IndicacaoDaLista[] | null;
   base: string;
   idioma: Idioma;
+  /** Percentual inteiro (0..100) em vigor na instalação; 20 quando não gravado. */
+  percentualDeComissao: number;
 }) {
   const t = (texto: string) => traduzir(texto, idioma);
-  if (!indicacoes) {
-    return <p className="text-sm text-muted-foreground">{t("Não foi possível carregar as indicações agora.")}</p>;
-  }
-  if (indicacoes.length === 0) {
-    return <p className="text-sm text-muted-foreground">{t("Nenhuma indicação registrada ainda.")}</p>;
-  }
   const data = formatadorDeData(idioma, null, { dateStyle: "short" });
-  return (
+  const conteudo = !indicacoes ? (
+    <p className="text-sm text-muted-foreground">{t("Não foi possível carregar as indicações agora.")}</p>
+  ) : indicacoes.length === 0 ? (
+    <p className="text-sm text-muted-foreground">{t("Nenhuma indicação registrada ainda.")}</p>
+  ) : (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
         {t("Cada linha é uma empresa que nasceu pelo link de outra. Quem revende confere antes de pagar.")}
@@ -66,6 +71,13 @@ export function IndicacoesDaCobranca({
           </tbody>
         </table>
       </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-6">
+      <FormularioDoPercentualDeIndicacao percentualInicial={percentualDeComissao} />
+      {conteudo}
     </div>
   );
 }
