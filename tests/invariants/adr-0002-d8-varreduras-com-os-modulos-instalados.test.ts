@@ -325,6 +325,18 @@ const PROVA_DE_MODULO: Record<string, { readonly arquivo: string; readonly razao
       "própria organização; a função que anexa recusa anon e authenticated e só o service_role " +
       "a executa.",
   },
+  pagamento_envios: {
+    arquivo: "tests/invariants/link-de-pagamento-provisionadora.test.ts",
+    razao:
+      "Tabela só do servidor: o molde da provisionadora confere RLS ligada e a sessão não tem " +
+      "privilégio de leitura nem de escrita no envio.",
+  },
+  pagamento_comprovantes: {
+    arquivo: "tests/invariants/link-de-pagamento-provisionadora.test.ts",
+    razao:
+      "Tabela só do servidor: a sessão não tem acesso direto ao comprovante; a leitura e a " +
+      "gravação passam pela rota do servidor.",
+  },
 };
 
 /* ── probe 1: a varredura de RLS, copiada do irmão (rls-completude-varredura.test.ts) ── */
