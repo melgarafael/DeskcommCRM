@@ -35,8 +35,8 @@ export type ChannelSessionRef =
   | { provider: "webchat"; webchat_public_key: string }
   /**
    * E-mail de atendimento (#1121): o ENDEREÇO da caixa conectada identifica a
-   * sessão no provider — é o `From:`/`Reply-To:` do envio e é por ele que a
-   * ingestão reconhece a conexão. Não é segredo.
+   * sessão no provider — é o `From:`/`Reply-To:` do envio. Não é segredo. A
+   * entrada reconhece a conexão pelo segredo da sessão, nunca por este endereço.
    */
   | { provider: "email"; email_address: string };
 
