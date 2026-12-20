@@ -1,27 +1,20 @@
 /**
  * A comissão de indicação da INSTALAÇÃO (#6442, saída 1).
  *
- * O percentual que o programa de indicação aplica vive em
- * `platform_settings.percentual_de_indicacao` — a linha única de configuração
- * da instalação, a mesma que guarda a política de cadastro e o comportamento.
+ * O percentual que o programa de indicação aplica vive em `platform_config`,
+ * na chave `COBRANCA_COMISSAO_INDICACAO_PERCENTUAL` — a mesma casa e o mesmo
+ * caminho de `COBRANCA_TOLERANCIA_DIAS` (`lib/cobranca/configuracao.ts`): só
+ * vale o que a tela de Cobrança gravou (`fonte === "banco"`), nunca o `.env`.
  * É um inteiro de 0 a 100 (em %), como a pessoa digita na aba Indicações de
  * `/admin/cobranca`; o valor vira `bps` (percentual × 100) na hora de passar
  * às leituras (`relatorioDoIndicador` e `relatorioDasIndicacoes`).
  *
- * Ausente, nulo, fora da faixa ou banco mudo: vale `PERCENTUAL_PADRAO_BPS`
- * (20%), o comportamento de antes. NUNCA LANÇA — a tela e os dois relatórios
- * leem isto no caminho de render; uma exceção aqui viraria 500 no painel.
- *
- * A escrita chama `semearLinhaDaInstalacao()` antes do `upsert`, como todas as
- * vizinhas de `platform_settings` (#4244): sem a semente, a primeira gravação
- * criaria a linha com o default de `signup_mode` e reabriria um cadastro que
- * estava fechado.
+ * Ausente, fora da faixa ou banco mudo: vale `PERCENTUAL_PADRAO_BPS` (20%), o
+ * comportamento de antes. NUNCA LANÇA — `valorDaInstalacao` degrada sozinho, e
+ * a tela e os dois relatórios leem isto no caminho de render.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
-
-import { semearLinhaDaInstalacao } from "@/lib/auth/politica-de-cadastro";
+import { gravarPelaTela, valorDaInstalacao } from "@/lib/instalacao/config";
 import { logger } from "@/lib/logger";
-import { createAdminClient } from "@/lib/supabase/admin";
 
 import { PERCENTUAL_PADRAO_BPS } from "./indicacao";
 
@@ -50,45 +43,19 @@ export function bpsDoPercentual(bruto: unknown): number {
   return percentual === null ? PERCENTUAL_PADRAO_BPS : percentual * 100;
 }
 
-function valorPadrao(): PercentualDeIndicacaoEmVigor {
-  return { percentual: PERCENTUAL_DE_INDICACAO_PADRAO, bps: PERCENTUAL_PADRAO_BPS };
-}
-
-/**
- * O percentual em vigor na instalação. Recebe o cliente admin por parâmetro
- * (padrão: o de serviço) para o caminho de leitura ser testável sem rede.
- */
-export async function lerPercentualDeIndicacao(
-  admin: SupabaseClient = createAdminClient(),
-): Promise<PercentualDeIndicacaoEmVigor> {
-  try {
-    const { data, error } = await admin
-      .from("platform_settings")
-      .select("percentual_de_indicacao")
-      .eq("id", 1)
-      // Fora da deduplicação de `fetch` do Next dentro de um render — mesmo
-      // motivo documentado em `lib/auth/politica-de-cadastro.ts`.
-      .abortSignal(new AbortController().signal)
-      .maybeSingle();
-
-    if (error) {
-      logger.warn("comissão de indicação: não deu para ler do banco; vale o padrão de 20%", {
-        codigo: error.code,
-        detalhe: error.message,
-      });
-      return valorPadrao();
-    }
-
-    const bruto = (data as { percentual_de_indicacao?: unknown } | null)?.percentual_de_indicacao;
-    const percentual = percentualDeIndicacaoValido(bruto);
-    if (percentual === null) return valorPadrao();
-    return { percentual, bps: percentual * 100 };
-  } catch (erro) {
-    logger.warn("comissão de indicação: leitura falhou; vale o padrão de 20%", {
-      detalhe: erro instanceof Error ? erro.message : String(erro),
-    });
-    return valorPadrao();
+/** O percentual em vigor na instalação. */
+export async function lerPercentualDeIndicacao(): Promise<PercentualDeIndicacaoEmVigor> {
+  // O nome da chave por extenso, de propósito: a cerca
+  // `painel-nao-promete-o-que-nao-cumpre` procura `valorDaInstalacao("<CHAVE>")`.
+  const lido = await valorDaInstalacao("COBRANCA_COMISSAO_INDICACAO_PERCENTUAL");
+  const bruto = lido.fonte === "banco" ? lido.valor : null;
+  // Só dígitos: `Number("")` seria 0, e um valor vazio não pode virar 0%.
+  const percentual =
+    bruto !== null && /^\d{1,3}$/.test(bruto) ? percentualDeIndicacaoValido(Number(bruto)) : null;
+  if (percentual === null) {
+    return { percentual: PERCENTUAL_DE_INDICACAO_PADRAO, bps: PERCENTUAL_PADRAO_BPS };
   }
+  return { percentual, bps: percentual * 100 };
 }
 
 /**
@@ -101,26 +68,16 @@ export async function gravarPercentualDeIndicacao(
   atorUserId: string,
 ): Promise<boolean> {
   if (percentualDeIndicacaoValido(percentual) === null) return false;
-  try {
-    if (!(await semearLinhaDaInstalacao())) return false;
-    const { error } = await createAdminClient()
-      .from("platform_settings")
-      .upsert(
-        { id: 1, percentual_de_indicacao: percentual, updated_by: atorUserId },
-        { onConflict: "id" },
-      );
-    if (error) {
-      logger.error("comissão de indicação: não deu para gravar", {
-        codigo: error.code,
-        detalhe: error.message,
-      });
-      return false;
-    }
-    return true;
-  } catch (erro) {
-    logger.error("comissão de indicação: gravação falhou", {
-      detalhe: erro instanceof Error ? erro.message : String(erro),
+  const gravado = await gravarPelaTela("COBRANCA_COMISSAO_INDICACAO_PERCENTUAL", String(percentual), {
+    ehSegredo: false,
+    ator: atorUserId,
+  });
+  if (!gravado.ok) {
+    logger.error("comissão de indicação: não deu para gravar", {
+      motivo: gravado.motivo,
+      detalhe: gravado.detalhe,
     });
     return false;
   }
+  return true;
 }

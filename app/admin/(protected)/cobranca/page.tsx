@@ -76,7 +76,7 @@ export default async function CobrancaPage({
 
   // O percentual da instalação vira `bps` nas duas leituras (#6442). A leitura
   // do percentual começa junto com as outras; o relatório espera por ela.
-  const leituraDoPercentual = lerPercentualDeIndicacao(admin);
+  const leituraDoPercentual = lerPercentualDeIndicacao();
   const [planos, clientes, visao, tolerancia, indicacoes] = await Promise.all([
     admin.from("cobranca_planos").select(COLUNAS_DO_PLANO).order("nome"),
     lerClientesDaPagina(admin, paginaPedida, tamanho),

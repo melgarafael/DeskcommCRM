@@ -690,8 +690,8 @@ export const AUDIT_ACTIONS = [
   // deixa rastro em nenhuma outra tabela.
   "platform.signup_mode_updated",
   // A comissão de indicação da INSTALAÇÃO trocada na aba Indicações de
-  // `/admin/cobranca` (`platform_settings.percentual_de_indicacao`, migration
-  // 9774) — mutação de plataforma, sem `organization_id`. Auditável porque a
+  // `/admin/cobranca` (chave `COBRANCA_COMISSAO_INDICACAO_PERCENTUAL` em
+  // `platform_config`) — mutação de plataforma, sem `organization_id`. Auditável porque a
   // comissão vale para o relatório de todas as indicações da instalação e
   // "quem mudou o percentual?" não tem resposta em nenhuma outra tabela.
   "platform.indicacao_comissao_updated",

@@ -42,7 +42,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const linkIndicacao = painel ? linkDeIndicacao(env.NEXT_PUBLIC_APP_URL ?? "", activeOrg.orgId) : null;
   // O painel é do REVENDEDOR (admin da organização que indica): a comissão que
   // ele vê é a da instalação, o mesmo percentual que /admin/cobranca configura.
-  const percentualDeIndicacao = linkIndicacao ? await lerPercentualDeIndicacao(admin) : null;
+  const percentualDeIndicacao = linkIndicacao ? await lerPercentualDeIndicacao() : null;
   const relatorioIndicacao =
     linkIndicacao && percentualDeIndicacao
       ? await relatorioDoIndicador(admin, activeOrg.orgId, { bps: percentualDeIndicacao.bps })

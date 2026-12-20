@@ -98840,21 +98840,6 @@ alter table public.campaigns add constraint campaigns_intervalo_max_check check 
       and intervalo_max_segundos >= intervalo_segundos)
 );
 
--- ---- a comissão de indicação vira configuração da instalação (migration 9774) ----
--- Espelho da 9774: uma coluna opcional (0..100, nula = 20% do produto) na linha
--- única de platform_settings. Sem default, sem backfill — instalação existente
--- segue em 20%.
-alter table public.platform_settings
-  add column if not exists percentual_de_indicacao smallint;
-alter table public.platform_settings
-  drop constraint if exists platform_settings_percentual_de_indicacao_faixa;
-alter table public.platform_settings
-  add constraint platform_settings_percentual_de_indicacao_faixa
-  check (
-    percentual_de_indicacao is null
-    or percentual_de_indicacao between 0 and 100
-  );
-
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

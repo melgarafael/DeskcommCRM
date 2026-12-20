@@ -3,68 +3,38 @@
  *
  * O que este arquivo prende:
  *   - sem valor gravado (ou com valor inválido), vale o padrão de 20% — 2000 bps;
- *   - gravar 15 persiste na linha única de `platform_settings` e a leitura
- *     seguinte devolve 15% / 1500 bps;
- *   - a escrita semeia a linha sem reabrir o cadastro (`signup_mode` em vigor);
+ *   - gravar 15 persiste a chave em `platform_config` e a leitura seguinte
+ *     devolve 15% / 1500 bps;
+ *   - só vale o que a TELA gravou: o mesmo nome no `.env` não muda a comissão;
  *   - banco mudo ou gravação recusada degradam para o padrão / `false`, nunca
  *     para um percentual inventado.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { envMock, banco } = vi.hoisted(() => ({
-  envMock: { SIGNUP_MODE: "so_convite" } as Record<string, string | undefined>,
-  banco: {
-    linha: null as Record<string, unknown> | null,
-    falharLeitura: false,
-    falharEscrita: false,
-  },
+const CHAVE = "COBRANCA_COMISSAO_INDICACAO_PERCENTUAL";
+
+const { valores, banco } = vi.hoisted(() => ({
+  valores: new Map<string, { valor: string | null; fonte: "banco" | "ambiente" | "ausente" }>(),
+  banco: { falharEscrita: false, gravacoes: [] as Array<{ chave: string; valor: string; ator: string | null }> },
 }));
 
-vi.mock("@/lib/env", () => ({ env: envMock }));
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from: (tabela: string) => {
-      if (tabela !== "platform_settings") throw new Error(`tabela inesperada: ${tabela}`);
-      const leitura = {
-        select: () => leitura,
-        eq: () => leitura,
-        abortSignal: () => leitura,
-        maybeSingle: async () =>
-          banco.falharLeitura
-            ? { data: null, error: { code: "57014", message: "tempo esgotado" } }
-            : { data: banco.linha, error: null },
-      };
-      return {
-        ...leitura,
-        upsert: async (valores: Record<string, unknown>, opcoes?: { ignoreDuplicates?: boolean }) => {
-          if (opcoes?.ignoreDuplicates) {
-            if (banco.falharEscrita) {
-              return { error: { code: "XX000", message: "fora do ar" } };
-            }
-            if (banco.linha === null) {
-              // O default da coluna: é ele que não pode reabrir o cadastro.
-              banco.linha = { signup_mode: "aberto", ...valores };
-            }
-            return { error: null };
-          }
-          if (banco.falharEscrita) {
-            return { error: { code: "XX000", message: "fora do ar" } };
-          }
-          banco.linha =
-            banco.linha === null
-              ? { signup_mode: "aberto", ...valores }
-              : { ...banco.linha, ...valores };
-          return { error: null };
-        },
-      };
-    },
-  }),
+vi.mock("@/lib/instalacao/config", () => ({
+  valorDaInstalacao: async (chave: string) => valores.get(chave) ?? { valor: null, fonte: "ausente" },
+  gravarPelaTela: async (
+    chave: string,
+    valor: string,
+    opcoes: { ehSegredo: boolean; ator: string | null },
+  ) => {
+    if (banco.falharEscrita) return { ok: false, motivo: "banco_recusou", detalhe: "fora do ar" };
+    banco.gravacoes.push({ chave, valor, ator: opcoes.ator });
+    valores.set(chave, { valor, fonte: "banco" });
+    return { ok: true };
+  },
 }));
 
-import { esquecerModoDeCadastro } from "@/lib/auth/politica-de-cadastro";
 import {
   bpsDoPercentual,
   gravarPercentualDeIndicacao,
@@ -72,33 +42,34 @@ import {
   percentualDeIndicacaoValido,
 } from "./percentual-de-comissao";
 
+const doBanco = (valor: string) => ({ valor, fonte: "banco" as const });
+
 beforeEach(() => {
-  banco.linha = null;
-  banco.falharLeitura = false;
+  valores.clear();
   banco.falharEscrita = false;
-  envMock.SIGNUP_MODE = "so_convite";
-  esquecerModoDeCadastro();
+  banco.gravacoes = [];
 });
 
 describe("percentual de comissão de indicação — o padrão é 20%", () => {
-  it("⭐ instalação sem linha em platform_settings vale 20% (2000 bps)", async () => {
+  it("⭐ instalação sem a chave em platform_config vale 20% (2000 bps)", async () => {
     expect(await lerPercentualDeIndicacao()).toEqual({ percentual: 20, bps: 2000 });
   });
 
-  it("⭐ coluna nula (nunca configurada) também vale 20%", async () => {
-    banco.linha = { signup_mode: "aberto", percentual_de_indicacao: null };
-    expect(await lerPercentualDeIndicacao()).toEqual({ percentual: 20, bps: 2000 });
-  });
-
-  it("⭐ valor inválido gravado à mão (fora da faixa, fração, texto) volta a 20%", async () => {
-    for (const invalido of [101, -1, 12.5, "15", true, Number.NaN]) {
-      banco.linha = { signup_mode: "aberto", percentual_de_indicacao: invalido };
-      expect(await lerPercentualDeIndicacao()).toEqual({ percentual: 20, bps: 2000 });
+  it("⭐ valor inválido gravado à mão (fora da faixa, fração, texto, vazio) volta a 20%", async () => {
+    for (const invalido of ["101", "-1", "12.5", "quinze", "", " 15", "1e1"]) {
+      valores.set(CHAVE, doBanco(invalido));
+      expect(await lerPercentualDeIndicacao(), JSON.stringify(invalido)).toEqual({ percentual: 20, bps: 2000 });
     }
   });
 
+  it("⭐ o mesmo nome no .env não vale: só a tela muda a comissão", async () => {
+    valores.set(CHAVE, { valor: "15", fonte: "ambiente" });
+    expect(await lerPercentualDeIndicacao()).toEqual({ percentual: 20, bps: 2000 });
+  });
+
   it("banco mudo na leitura: 20%, nunca um número inventado", async () => {
-    banco.falharLeitura = true;
+    // `valorDaInstalacao` com o banco fora do ar cai no `.env` ou em `ausente`.
+    valores.set(CHAVE, { valor: null, fonte: "ausente" });
     expect(await lerPercentualDeIndicacao()).toEqual({ percentual: 20, bps: 2000 });
   });
 
@@ -115,17 +86,10 @@ describe("percentual de comissão de indicação — o padrão é 20%", () => {
 });
 
 describe("gravar 15 e recarregar mostra 15 (1500 bps)", () => {
-  it("⭐ a gravação persiste a coluna na linha 1 e a leitura seguinte devolve 15%", async () => {
+  it("⭐ a gravação vai para a chave da cobrança e a leitura seguinte devolve 15%", async () => {
     expect(await gravarPercentualDeIndicacao(15, "ator-1")).toBe(true);
 
-    expect(banco.linha).toMatchObject({
-      id: 1,
-      percentual_de_indicacao: 15,
-      updated_by: "ator-1",
-    });
-    // A semente preserva o modo de cadastro em vigor — não reabre `aberto`.
-    expect(banco.linha?.signup_mode).toBe("so_convite");
-
+    expect(banco.gravacoes).toEqual([{ chave: CHAVE, valor: "15", ator: "ator-1" }]);
     expect(await lerPercentualDeIndicacao()).toEqual({ percentual: 15, bps: 1500 });
   });
 
@@ -134,17 +98,19 @@ describe("gravar 15 e recarregar mostra 15 (1500 bps)", () => {
     expect(await lerPercentualDeIndicacao()).toEqual({ percentual: 0, bps: 0 });
   });
 
-  it("valor inválido na escrita é recusado sem tocar na linha", async () => {
-    banco.linha = { signup_mode: "aberto", percentual_de_indicacao: 20 };
+  it("valor inválido na escrita é recusado sem gravar", async () => {
+    valores.set(CHAVE, doBanco("20"));
     expect(await gravarPercentualDeIndicacao(101, "ator-1")).toBe(false);
+    expect(await gravarPercentualDeIndicacao(-1, "ator-1")).toBe(false);
     expect(await gravarPercentualDeIndicacao(12.5, "ator-1")).toBe(false);
-    expect(banco.linha?.percentual_de_indicacao).toBe(20);
+    expect(banco.gravacoes).toEqual([]);
+    expect(await lerPercentualDeIndicacao()).toEqual({ percentual: 20, bps: 2000 });
   });
 
-  it("gravação recusada pelo banco devolve false e não muda a linha", async () => {
-    banco.linha = { signup_mode: "so_convite", percentual_de_indicacao: 20 };
+  it("gravação recusada pelo banco devolve false e não muda o valor", async () => {
+    valores.set(CHAVE, doBanco("20"));
     banco.falharEscrita = true;
     expect(await gravarPercentualDeIndicacao(15, "ator-1")).toBe(false);
-    expect(banco.linha.percentual_de_indicacao).toBe(20);
+    expect(await lerPercentualDeIndicacao()).toEqual({ percentual: 20, bps: 2000 });
   });
 });

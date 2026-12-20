@@ -65,7 +65,7 @@ export async function updatePercentualDeIndicacao(
   await audit({
     action: "platform.indicacao_comissao_updated",
     actorUserId: user.id,
-    resourceType: "platform_settings",
+    resourceType: "platform_config",
     metadata: { de: anterior.percentual, para: parsed.data.percentual },
     requestId: hdrs.get("x-request-id"),
     ip: ipDoCliente(hdrs),
