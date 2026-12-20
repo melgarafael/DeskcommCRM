@@ -38,6 +38,13 @@ export function recusaDeFormatoDaRede(
   rede: string | null | undefined,
   mensagem: MensagemDeSaida,
 ): string | null {
+  // O YouTube entra pelo leitor de COMENTÁRIOS (#5756), não pela caixa de
+  // mensagens do provedor: o id da conversa é de uma thread pública do YouTube,
+  // e a resposta pública é regra própria (só gerente ou acima). Uma automação
+  // "mensagem recebida" com envio chegaria aqui; recusar é o que impede a
+  // chamada ao provedor com um id que ele não conhece.
+  if (rede === "youtube")
+    return "Comentário do YouTube não é respondido por mensagem direta. Nada foi enviado: responda o comentário no próprio YouTube.";
   if (rede !== "tiktok") return null;
 
   if (mensagem.kind === "text") {

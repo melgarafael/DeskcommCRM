@@ -49,7 +49,7 @@ fonte só (`lib/onboarding/passos.ts`) — eram três listas que discordavam. Ga
 | J1.4 | Welcome: nome da org + timezone salvos | grava `display_name`/`timezone`, avança pro WhatsApp; o seletor continua funcionando se a tradução do navegador substituir o texto selecionado (`components/ui/select.test.tsx`, `tests/e2e/vps-fresh-onboarding.spec.ts`). Evidência local com tradução simulada e dados sintéticos: `evidence/select-traducao-do-navegador/localizacao-selecionada.png` |
 | J1.5 | Connect WhatsApp: WAHA ativo → QR aparece | sessão criada, QR renderiza via proxy, poll de status roda |
 | J1.6 | Connect WhatsApp: "Pular por enquanto" | avança pro step correto (setup-ai quando Nuvemshop off) |
-| J1.7 | Setup IA: criar agente default | `ai_agents` criado **e a versão publicada aponta para o provedor que a instalação escolheu**, com o modelo curado DAQUELE provedor; avança. **Sem chave de IA** (o `install.sh` deixa pular, e é o ambiente da VPS fresca no CI): o agente nasce rascunho, sem versão, o aviso nomeia o provedor e "Continuar sem publicar" avança para "Onde ele organiza" (`tests/e2e/vps-fresh-onboarding.spec.ts`) |
+| J1.7 | Setup IA: criar agente default | `ai_agents` criado **e a versão publicada aponta para o provedor que a instalação escolheu**, com o modelo curado DAQUELE provedor; avança. **Sem chave de IA** (o `install.sh` deixa pular, e é o ambiente da VPS fresca no CI): o agente nasce rascunho, sem versão, o aviso nomeia o provedor e "Continuar sem publicar" avança para "Onde ele organiza" (`tests/e2e/vps-fresh-onboarding.spec.ts`). **O aviso depende de um número conectado:** o spec o vê porque o WAHA ativo deixa o J1.5 criar a sessão ao abrir o QR. **Sem número** (a pessoa pulou o WhatsApp), `publishFirstVersion` devolve `no_channel` antes de olhar a chave, e o passo avança direto, sem aviso, com o agente em rascunho — de propósito (a14930d736). "Veja ele atender" então mostra o quadro de rascunho sem dizer que o passo anterior explicou algo (#6590; `tests/unit/onboarding-rascunho-sem-numero-frase-verdadeira.test.tsx`) |
 | J1.8 | Invite team: enviar convite SEM Resend configurado (realidade da VPS fresca) | UI **não mente**: mostra que email não saiu + oferece `accept_url` copiável |
 | J1.9 | Done: "Ir para o Inbox" | seta `onboarded_at`, cai no `/app/inbox` |
 | J1.10 | Gate MFA pós-onboarding | blocker aparece; enrolar TOTP + ver/salvar recovery codes funciona de ponta a ponta |
@@ -298,6 +298,35 @@ pela tela fica para o CI do PR ao mantenedor.
 | J74.10 | Visitante anônimo atinge o teto de respostas da IA | O visitante manda mensagens até o teto configurado na aba (padrão 20); passado o teto, a IA para de responder, o visitante recebe uma frase pedindo telefone ou e-mail, e a conversa fica na Inbox para a equipe com aviso na Central; quem deixa e-mail sai do teto — escrito e NÃO executado ainda: o e2e só roda em PR para a main; a prova pela tela fica para o CI do PR ao mantenedor. |
 | J74.11 | Horário do atendimento e conexão sem agente | Fora do horário do agente da conexão, a conversa mostra o aviso do agente ou o texto padrão com a hora da volta. Sem agente publicado, depois da primeira mensagem aceita aparece "Recebemos sua mensagem. Nossa equipe responde por aqui." O chat segue funcionando nos dois casos. Roteiro: `docs/testing/chat-no-site.md`, caso C9 |
 | J74.12 | Origem da página | Visitante chega por uma página com `utm_source=instagram` e `utm_campaign=natal` e manda a primeira mensagem: a ficha do contato mostra essa origem. Uma segunda mensagem, de outra página, não troca a origem. Roteiro: `docs/testing/chat-no-site.md`, caso C10 |
+
+## J76 — Extensão conduz uma coleta no turno do agente: Consulta de laudos `[P0]` (2026-12-01)
+
+Contexto do código: o gancho no turno (#3076, #3477, adaptado em `extensao/gancho-no-turno-3477-d9530ddcb`)
+e o pacote declarativo `consulta-de-laudos` (`extensoes/pacotes/deskcomm/consulta-de-laudos-1.0.0.json`),
+que nasce do fluxo do @guptasp82-jpg (#3063, #3052). Ordem no turno: portas da main (público do agente,
+opt-out, filtro de palavra-chave, janela, intervalo) → gancho → roteiro → modelo. Zero extensões de
+turno ativas = o turno da main. Roteiro e estado da prova: `docs/testing/extensoes-turno-laudos.md`.
+
+Spec: `tests/e2e/extensoes-turno-laudos.spec.ts` (TL01–TL07), que entra na fatia S1b junto com o
+registro em `SPECS_PARTE_2` de `.github/workflows/e2e.yml` (o token do robô não tem o escopo `workflow`). Ponto de integração por unidade: `tests/unit/gancho-de-extensao-no-turno.test.ts`
+(`runAgentTurn` real). Banco: `tests/invariants/extensoes-turno-consentimento.test.ts` (`pnpm test:db`).
+
+Estado: **não executada nesta máquina.** O e2e só roda no CI do PR; o veredito é o run do PR de adaptação.
+
+| Caso | Nome | Prioridade | Prova prevista | Resultado |
+|---|---|---|---|---|
+| J76.1 | Instalar não autoriza (TL01) | P0 | Catálogo admitido, bytes exatos instalados, nenhum aceite de turno gravado; a IA responde como antes | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.2 | Aceite separado, só de quem administra (TL02) | P0 | Viewer recusado; aceite de envio/passagem separado da leitura opcional de contexto | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.3 | Coleta e passagem (TL03) | P0 | Biópsia e radiologia perguntam só o que falta; patologia passa direto para a equipe, com os campos na passagem | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.4 | Fora do gatilho, a IA responde (TL04) | P0 | Saudação não vira campo e devolve à IA, nos dois provedores | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.5 | Contexto só com aceite e da mesma conversa (TL05) | P0 | Leitura do contexto exige `turn.context` aceita, mesma organização e mesma conversa | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.6 | Outra organização não herda (TL06) | P0 | Org B não herda aceite, estado nem contexto da org A | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.7 | Reconfigurar, desligar e reativar encerram a coleta (TL07) | P0 | Respostas de uma revisão antiga não são reaproveitadas | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.8 | O gancho fica atrás das portas da main | P0 | Público barrado (#3722) e opt-out: o gancho nem é chamado; desfecho do gancho decide se o modelo roda | **CI** (unit) escrito; passou localmente em 01/12 (9 casos), com mutação medida |
+
+**Não provado.** Mídia (o gancho decide por texto vazio, não pelo tipo da mensagem: fatia S3); o recibo
+por mensagem que deduplica a passagem num retry (fatia S2); concorrência real entre dois turnos da mesma
+conversa; os dois idiomas do turno (pt-BR e es, os `completo` do registro) pela tela.
 
 ## J5 — Time: convites e atuação de atendentes `[P0]` (convite) / `[P1]` (rotina)
 
@@ -934,7 +963,7 @@ caminhos que já existiam.
 pixel clicado. A tela passaria a oferecer instantes que a disponibilidade
 publicada não tem — 422 `agenda_disponibilidade_invalida` na cara de quem
 clicou, e a agenda discordando do agente sobre o que está livre. A defesa é de
-construção: a grade **pergunta** a `GET /api/v1/agenda/horarios-livres` (a mesma
+construção: na agenda local, a grade **pergunta** a `GET /api/v1/agenda/horarios-livres` (a mesma
 rota do painel e do agente) e um bloco só é clicável quando existe horário
 publicado ali. Ela não tem de onde tirar um instante que a regra não deu.
 
@@ -946,6 +975,7 @@ publicado ali. Ela não tem de onde tirar um instante que a regra não deu.
 | J15.4 | Arrastar para fora da disponibilidade é recusado com o motivo, **nenhum PATCH sai**, e o card volta ao lugar (medido por `boundingBox`) | **PASS** — mesma spec. Evidência: `evidence/calendario/grade-arraste-recusado.png` |
 | J15.5 | Geometria por ferramenta: o topo do card remarcado contra o topo da faixa daquela hora, tolerância de 2px | **PASS** — mesma spec |
 | J15.6 | Remarcar pelo **teclado** (`Alt+↑/↓` salta de vaga em vaga, `Enter` confirma, `Esc` desfaz) pelo mesmo mecanismo do arraste | **PASS** — `tests/unit/agenda-grade-aceita-clique.test.tsx` (jsdom — o arraste por ponteiro precisa de geometria real e fica no Playwright) |
+| J15.7 [P0] | Com Feegow como agenda principal, a grade indica onde consultar horários sem chamar a rota local. Gestão recebe o link, atendimento recebe orientação. Ao voltar para a agenda local, a consulta é retomada | **PASS** em Playwright com baseline fresco e clínica fictícia. Evidências: [antes](../../evidence/agenda-grade-externa/antes.png), [gerente](../../evidence/agenda-grade-externa/gerente.png), [atendente](../../evidence/agenda-grade-externa/atendente.png) e [volta à agenda local](../../evidence/agenda-grade-externa/agenda-local.png) |
 
 **As asserções foram provadas vermelhas antes**, e não só escritas depois:
 
@@ -1854,7 +1884,7 @@ Contexto: ADR-0006, fase F1 ("Instala e avisa"). O app do atendente no celular �
 a PWA do mesmo Next: manifest com `id`, cores e ícone `maskable`; ícone e título
 do iPhone; um service worker escrito à mão que mostra TODO push e responde uma
 página neutra quando a navegação cai sem rede; e a tela **Configurações › Sua
-conta › App no celular** (`app/app/settings/aplicativo/`), que guia a instalação
+conta › Instalar o aplicativo** (`app/app/settings/aplicativo/`), que guia a instalação
 por aparelho. Por que P0: é a primeira coisa que o atendente faz no celular, e a
 decisão (c) do dono manda a tela dizer a verdade em `http://IP` em vez de
 oferecer botão que não funciona.

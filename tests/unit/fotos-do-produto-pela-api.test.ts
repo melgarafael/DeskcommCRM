@@ -40,6 +40,12 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+// O custo volta pelo servidor (lib/catalogo/custo-do-produto.ts), coberto em tests/unit/custo-do-produto-por-papel.test.ts.
+vi.mock("@/lib/catalogo/custo-do-produto", () => ({
+  comCustoDoCatalogo: vi.fn(async (_org: string, produtos: Array<{ id: string }>) =>
+    produtos.map((p) => ({ ...p, custo_cents: null })),
+  ),
+}));
 vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: vi.fn() }));
 vi.mock("@/lib/catalogo/moeda-da-org", () => ({ moedaDaOrganizacao: vi.fn(async () => "BRL") }));
 vi.mock("@/lib/catalogo/fotos-por-url", () => ({ guardarFotosPorUrl: vi.fn() }));
