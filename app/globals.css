@@ -1034,6 +1034,19 @@
   --xy-handle-border-color: var(--color-surface);
 }
 
+/* #6633 — a bolinha de ligação tem 10px de desenho; com o enquadramento de um
+   fluxo longo o zoom cai a 0,5 e o alvo que recebe o ponteiro vira 5px. Quem
+   errava o ponto começava a ARRASTAR O NÓ em vez de puxar a aresta. A área que
+   recebe o ponteiro ganha 26px por baixo do desenho, sem mudar o círculo
+   visível nem o lugar da saída — o evento continua sendo do handle. */
+.react-flow.canvas-conexoes-compartilhadas .react-flow__handle::before {
+  content: "";
+  position: absolute;
+  inset: -0.5rem;
+  border-radius: 9999px;
+  background: transparent;
+}
+
 .react-flow__controls {
   overflow: hidden;
   border: 1px solid var(--color-border);
