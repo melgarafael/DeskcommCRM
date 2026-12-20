@@ -74,7 +74,7 @@ export function ImportWhatsAppLabelsDialog({ open, onOpenChange }: Props) {
     try {
       setResumo(await importar.mutateAsync(numero));
     } catch (err) {
-      const mensagem = err instanceof ApiError ? err.message : "Não foi possível importar as etiquetas agora.";
+      const mensagem = err instanceof ApiError ? err.message : t("Não foi possível importar as etiquetas agora.");
       setFalha(mensagem);
       toast.error(mensagem);
     }

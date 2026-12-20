@@ -748,7 +748,7 @@ export function MessageBubble({
         {remetente && (
           <p
             className={cn(
-              "mb-0.5 text-[11px] font-medium text-muted-foreground",
+              "mb-0.5 text-xs font-medium text-muted-foreground",
               corDoRemetente &&
                 "font-semibold text-[color:var(--cor-participante)] dark:text-[color:var(--cor-participante-escuro)]",
             )}
@@ -765,7 +765,7 @@ export function MessageBubble({
           </p>
         )}
         {senderLabel && (
-          <div className="mb-0.5 flex min-w-0 max-w-full items-center gap-1 text-[11px] font-semibold opacity-80">
+          <div className="mb-0.5 flex min-w-0 max-w-full items-center gap-1 text-xs font-semibold opacity-80">
             {message.sent_via === "ai" ? (
               <Robot size={10} weight="duotone" aria-hidden />
             ) : null}
@@ -816,7 +816,7 @@ export function MessageBubble({
                   <p className="italic leading-snug opacity-80">{t(marcadorDaApagada(message.direction))}</p>
                   {message.body && (
                     <div className="border-t border-current/20 pt-1">
-                      <p className="text-[10px] opacity-70">{t("Visível só aqui no CRM")}</p>
+                      <p className="text-xs opacity-70">{t("Visível só aqui no CRM")}</p>
                       <p className="whitespace-pre-wrap wrap-anywhere leading-snug"><TextoComLinks texto={message.body} /></p>
                     </div>
                   )}
@@ -825,7 +825,7 @@ export function MessageBubble({
                 <button
                   type="button"
                   onClick={() => setVerApagada(true)}
-                  className="text-left text-[11px] italic leading-snug text-muted-foreground underline-offset-2 hover:underline"
+                  className="text-left text-xs italic leading-snug text-muted-foreground underline-offset-2 hover:underline"
                 >
                   {t("Mensagem apagada · ver")}
                 </button>
@@ -893,7 +893,7 @@ export function MessageBubble({
             {porModelo && (
               <div
                 data-testid="selo-do-modelo"
-                className="mb-1 inline-flex max-w-full items-center gap-1 rounded-sm bg-current/10 px-1.5 py-0.5 text-[10px] font-medium"
+                className="mb-1 inline-flex max-w-full items-center gap-1 rounded-sm bg-current/10 px-1.5 py-0.5 text-xs font-medium"
               >
                 <FileText size={11} weight="bold" aria-hidden />
                 <span className="truncate">
@@ -930,7 +930,7 @@ export function MessageBubble({
 
         <div
           className={cn(
-            "mt-1 flex items-center justify-end gap-1 text-[10px]",
+            "mt-1 flex items-center justify-end gap-1 text-xs",
             // O carimbo acompanha o FUNDO: numa bolha apagada (cinza) o
             // `primary-foreground` do envio sumiria — hora e check invisíveis
             // numa bolha que existe justamente para deixar registro.
@@ -1004,7 +1004,7 @@ export function MessageBubble({
                     {t("Abrir compromisso")}
                   </Link>
                 )}
-                <p className="text-[10px] leading-snug opacity-70">
+                <p className="text-xs leading-snug opacity-70">
                   {t("Para mandar mesmo assim, mude a escolha do fluxo ou escreva pelo campo de resposta.")}
                 </p>
               </div>
@@ -1030,7 +1030,7 @@ export function MessageBubble({
             )}
           >
             {[...new Set(reacoes.map((r) => r.emoji))].join("")}
-            {reacoes.length > 1 && <span className="text-[10px] text-muted-foreground">{reacoes.length}</span>}
+            {reacoes.length > 1 && <span className="text-xs text-muted-foreground">{reacoes.length}</span>}
           </span>
         ) : null}
       </div>

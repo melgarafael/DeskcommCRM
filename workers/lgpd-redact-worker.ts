@@ -35,6 +35,7 @@ import { avisarTitularAposApagamento } from "@/lib/lgpd/aviso-apos-apagar";
 import { emitirAtestadoDeAnonimizacao, type AtestadoEmitido } from "@/lib/lgpd/emitir-atestado";
 import { cascadeRedactContact } from "@/lib/lgpd/redact-cascade";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lojaTrocouDeEmpresaRecentemente } from "@/lib/nuvemshop/loja-em-varias-empresas";
 import { payloadSemDadoPessoal } from "@/workers/nuvemshop-order-worker";
 
 const MAX_ATTEMPTS = 3;
@@ -720,6 +721,35 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
     if (scope === "tenant") {
       const recebidoEm = new Date(req.received_at).toISOString();
       const storeId = String(req.request_payload?.["store_id"] ?? "");
+
+      // TRAVA DA REINSTALAÇÃO RECENTE. O aviso só traz `{store_id}`, e a
+      // Nuvemshop reentrega por até 48 h: um `store/redact` da instalação
+      // ANTERIOR, chegando depois que a loja foi conectada nesta organização,
+      // acharia esta pelo número e a destruiria. Perto de uma troca, nada é
+      // desconectado nem anonimizado: o pedido vai para revisão, e uma pessoa
+      // decide. Quem aprovou na revisão já decidiu, e a trava não volta a parar.
+      if (!aprovadoAMao && (await lojaTrocouDeEmpresaRecentemente(admin, orgId, storeId, recebidoEm))) {
+        const motivo = "store_redact_reinstalacao_recente";
+        await admin
+          .from("lgpd_requests")
+          .update({ status: "pending_review", error_message: motivo, result: { scope: "tenant", reason: motivo } })
+          .eq("organization_id", orgId)
+          .eq("id", requestId)
+          .eq("status", "processing");
+        await audit({
+          action: "lgpd.redact_failed",
+          organizationId: orgId,
+          resourceType: "lgpd_request",
+          resourceId: requestId,
+          metadata: { reason: motivo, pending_review: true },
+          bypassedRls: true,
+        });
+        return {
+          consumer_key: "lgpd-redact-worker.v1",
+          status: "ok",
+          detail: `pending_review_${motivo}`,
+        };
+      }
 
       // A integração sai primeiro: sem credencial, nenhum pedido novo da loja
       // entra enquanto os antigos são limpos.

@@ -693,6 +693,12 @@ export const AUDIT_ACTIONS = [
   // (nenhum handler o consumiria — ver register-handlers.ts) e a troca não
   // deixa rastro em nenhuma outra tabela.
   "platform.signup_mode_updated",
+  // A comissão de indicação da INSTALAÇÃO trocada na aba Indicações de
+  // `/admin/cobranca` (chave `COBRANCA_COMISSAO_INDICACAO_PERCENTUAL` em
+  // `platform_config`) — mutação de plataforma, sem `organization_id`. Auditável porque a
+  // comissão vale para o relatório de todas as indicações da instalação e
+  // "quem mudou o percentual?" não tem resposta em nenhuma outra tabela.
+  "platform.indicacao_comissao_updated",
   // Configuração da INSTALAÇÃO trocada pela tela (migration 0341): credencial de
   // e-mail, remetente, contatos. Auditável pelo mesmo motivo das vizinhas — é
   // mutação de plataforma, sem `organization_id`, e "por que parou de enviar
@@ -1946,6 +1952,15 @@ export const AUDIT_ACTIONS = [
   // `onboarding.quadro_pulado`: sem rastro ninguém explica por que uma
   // configuração pronta não foi aplicada).
   "onboarding.blueprint_pulado",
+  // A mesma loja da Nuvemshop está conectada em duas organizações, e um webhook
+  // dela foi recusado com 409 em vez de ir para uma das duas. Sem organização no
+  // topo; metadata: `store_id` e o evento. Ver `lib/nuvemshop/loja-em-varias-empresas.ts`.
+  "nuvemshop.webhook_store_in_multiple_orgs",
+  // A loja foi conectada em OUTRA organização e esta linha a perdeu: número
+  // retirado, credenciais apagadas, status `disconnected`. Registrado na
+  // organização que perdeu a loja, só com ids (`resource_id` é a integração;
+  // metadata `store_id`). A trava do `store/redact` lê esta linha.
+  "nuvemshop.store_released_to_other_org",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
