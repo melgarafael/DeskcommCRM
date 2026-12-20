@@ -12194,6 +12194,8 @@
   "Preparando abordagem": "Préparation de l'approche",
   "Preparando agente…": "Préparation de l'agent…",
   "Preparando o código…": "Préparation du code…",
+  "A sessão não subiu depois do tempo de espera. Gere um novo QR para tentar outra vez — o número já pareado vai precisar ser escaneado de novo.": "La session n'a pas démarré dans le délai d'attente. Générez un nouveau QR pour réessayer — le numéro déjà associé devra être scanné à nouveau.",
+  "Desconectar este número e gerar um QR novo? Será preciso escanear de novo.": "Déconnecter ce numéro et générer un nouveau QR ? Il faudra le scanner à nouveau.",
   "Preparando rascunho…": "Préparation du brouillon…",
   "Preparando resposta…": "Préparation de la réponse…",
   "Preparando seu ambiente…": "Préparation de votre environnement…",

@@ -3987,6 +3987,8 @@
   "Este número foi desvinculado do WhatsApp. Para usá-lo de novo é preciso parear outra vez.": "This number was unlinked from WhatsApp. To use it again you'll need to pair it once more.",
   "Gerar novo QR": "Generate new QR",
   "Preparando o código…": "Preparing the code…",
+  "A sessão não subiu depois do tempo de espera. Gere um novo QR para tentar outra vez — o número já pareado vai precisar ser escaneado de novo.": "The session didn't start within the waiting time. Generate a new QR to try again — the number already paired will need to be scanned again.",
+  "Desconectar este número e gerar um QR novo? Será preciso escanear de novo.": "Disconnect this number and generate a new QR? It will need to be scanned again.",
   "Como o cliente vai ver": "How the client will see it",
   "Preencha o texto para ver a prévia.": "Fill in the text to see the preview.",
   "Cabeçalho": "Header",

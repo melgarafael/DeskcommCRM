@@ -2523,6 +2523,8 @@
   "Este número foi desvinculado do WhatsApp. Para usá-lo de novo é preciso parear outra vez.": "此号码已与 WhatsApp 解除关联。若要再次使用，需要重新配对。",
   "Gerar novo QR": "生成新二维码",
   "Preparando o código…": "正在准备二维码…",
+  "A sessão não subiu depois do tempo de espera. Gere um novo QR para tentar outra vez — o número já pareado vai precisar ser escaneado de novo.": "会话在等待时间内未能启动。请生成新的二维码重试——已配对的号码需要重新扫描。",
+  "Desconectar este número e gerar um QR novo? Será preciso escanear de novo.": "断开此号码并生成新的二维码？需要重新扫描。",
   "Como o cliente vai ver": "客户将看到的效果",
   "Preencha o texto para ver a prévia.": "填写文本以查看预览。",
   "Cabeçalho": "标题",
