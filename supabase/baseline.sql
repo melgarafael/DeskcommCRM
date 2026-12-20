@@ -98829,6 +98829,17 @@ $f$;
 revoke execute on function public.fn_importacao_desfazer(uuid, uuid, uuid, boolean) from public, anon, authenticated;
 grant execute on function public.fn_importacao_desfazer(uuid, uuid, uuid, boolean) to service_role;
 
+-- ---- a campanha varia a espera entre as mensagens (migration 9773) ----
+-- Espelho da 9773: uma coluna opcional e a restrição de sanidade dela.
+alter table public.campaigns add column if not exists intervalo_max_segundos integer;
+alter table public.campaigns drop constraint if exists campaigns_intervalo_max_check;
+alter table public.campaigns add constraint campaigns_intervalo_max_check check (
+  intervalo_max_segundos is null
+  or (intervalo_segundos is not null
+      and intervalo_max_segundos between 1 and 86400
+      and intervalo_max_segundos >= intervalo_segundos)
+);
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
