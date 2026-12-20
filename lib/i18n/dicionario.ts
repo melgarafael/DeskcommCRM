@@ -22978,6 +22978,10 @@ export const DICIONARIO: Traducoes = {
   "contatos selecionados": { es: "contactos seleccionados" },
   "Adicionar etiqueta": { es: "Agregar etiqueta" },
   "Remover etiqueta": { es: "Quitar etiqueta" },
+  Etiquetar: { es: "Etiquetar" },
+  "Etiquetar conversas": { es: "Etiquetar conversaciones" },
+  "Pôr ou tirar": { es: "Poner o quitar" },
+  "A etiqueta vale para os contatos das conversas selecionadas": { es: "La etiqueta se aplica a los contactos de las conversaciones seleccionadas" },
   "Mudar responsável": { es: "Cambiar responsable" },
   "Preencher campo personalizado": { es: "Rellenar campo personalizado" },
   "A etiqueta entra nos contatos selecionados pelo mesmo caminho da edição individual, com auditoria por contato.": {
