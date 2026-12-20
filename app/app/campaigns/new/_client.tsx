@@ -45,6 +45,10 @@ import type { MidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 import { JanelaDeEnvio, janelaIncompleta } from "../_components/JanelaDeEnvio";
 import { ConteudoDoEmail } from "../_components/ConteudoDoEmail";
 import {
+  AvisoDeEtiquetasDesconhecidas,
+  CampoDeEtiquetasDoPublico,
+} from "../_components/EtiquetasDoPublicoNoDatalist";
+import {
   ModeloDaCampanha,
   variaveisIncompletas,
   type EscolhaDoModelo,
@@ -491,20 +495,18 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="com-tags">{t("Com alguma destas etiquetas")}</Label>
-            <Input
+            <CampoDeEtiquetasDoPublico
               id="com-tags"
               value={comAlgumaTag}
-              onChange={(e) => setComAlgumaTag(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setComAlgumaTag}
             />
           </div>
           <div className="space-y-2">
             <Label htmlFor="sem-tags">{t("Sem nenhuma destas etiquetas")}</Label>
-            <Input
+            <CampoDeEtiquetasDoPublico
               id="sem-tags"
               value={semTags}
-              onChange={(e) => setSemTags(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setSemTags}
             />
           </div>
           <div className="space-y-2">
@@ -563,6 +565,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
             />
           </div>
         </div>
+        <AvisoDeEtiquetasDesconhecidas comAlgumaTag={comAlgumaTag} semTags={semTags} />
         <div className="flex flex-wrap items-center gap-3">
           <Button
             type="button"

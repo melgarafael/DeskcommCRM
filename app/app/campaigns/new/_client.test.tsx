@@ -29,8 +29,13 @@ const previa = vi.hoisted(() => ({
     legenda: {} as Record<string, string>,
   },
 }));
+const vocabulario = vi.hoisted(() => ({ data: ["vip", "cliente ouro"] as string[] }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: router.push, replace: vi.fn() }) }));
+vi.mock("@/hooks/auth/AuthProvider", () => ({ useOrgIdDaOrgAtiva: () => "org-1" }));
+vi.mock("@/hooks/contacts/useContactTagVocabulary", () => ({
+  useContactTagVocabulary: () => ({ data: vocabulario.data, isError: false }),
+}));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/hooks/campanhas/useCampanhas", () => ({
   useCriarCampanha: () => ({ mutateAsync: criarCampanha.mutateAsync, isPending: false }),
@@ -167,6 +172,76 @@ describe("daily sending hours", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Salvar rascunho" })); });
     expect(criarCampanha.mutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({ janela_inicio_hora: null, janela_fim_hora: null }),
+    );
+  });
+});
+
+describe("#6404 — sugestões das etiquetas da organização no público", () => {
+  beforeEach(() => {
+    vocabulario.data = ["vip", "cliente ouro"];
+    canais.data = [{ id: "num-1", display_name: "Número 1" }];
+    criarCampanha.mutateAsync.mockReset().mockResolvedValue({ id: "draft" });
+    router.push.mockClear();
+  });
+
+  it("os dois campos oferecem as etiquetas da organização por datalist", () => {
+    render(<NovaCampanha />);
+    for (const rotulo of ["Com alguma destas etiquetas", "Sem nenhuma destas etiquetas"]) {
+      const campo = screen.getByLabelText(rotulo);
+      const listaId = campo.getAttribute("list");
+      expect(listaId).toBeTruthy();
+      const opcoes = Array.from(
+        document.getElementById(listaId!)?.querySelectorAll("option") ?? [],
+      ).map((opcao) => opcao.getAttribute("value"));
+      expect(opcoes).toEqual(["vip", "cliente ouro"]);
+    }
+  });
+
+  it("nome digitado que não existe como etiqueta gera aviso na prévia", () => {
+    render(<NovaCampanha />);
+    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), {
+      target: { value: "vip, cliente ouro" },
+    });
+    expect(screen.queryByTestId("aviso-etiquetas-desconhecidas")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Sem nenhuma destas etiquetas"), {
+      target: { value: "cliente prata" },
+    });
+    const aviso = screen.getByTestId("aviso-etiquetas-desconhecidas");
+    expect(aviso).toHaveTextContent("Estas etiquetas não existem na organização:");
+    expect(aviso).toHaveTextContent("cliente prata");
+    expect(aviso).not.toHaveTextContent("cliente ouro");
+  });
+
+  it("o valor salvo continua a lista separada por vírgula, igual a hoje", async () => {
+    render(<NovaCampanha />);
+    fireEvent.change(screen.getByLabelText("Nome da campanha"), {
+      target: { value: "Campanha com etiquetas" },
+    });
+    fireEvent.change(screen.getByLabelText("Enviar pelo número"), {
+      target: { value: "num-1" },
+    });
+    fireEvent.change(screen.getByLabelText("Texto da mensagem"), {
+      target: { value: "Olá!" },
+    });
+    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), {
+      target: { value: "vip, cliente ouro" },
+    });
+    fireEvent.change(screen.getByLabelText("Sem nenhuma destas etiquetas"), {
+      target: { value: "alumni, inativos" },
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Salvar rascunho" }));
+    });
+
+    expect(criarCampanha.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audience_filter: expect.objectContaining({
+          com_alguma_tag: ["vip", "cliente ouro"],
+          sem_tags: ["alumni", "inativos"],
+        }),
+      }),
     );
   });
 });

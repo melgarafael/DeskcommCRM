@@ -41,6 +41,10 @@ import { temAlgumCriterio, type FiltroDeAudiencia } from "@/lib/campanhas/audien
 
 import { ConteudoDoEmail } from "../../_components/ConteudoDoEmail";
 import {
+  AvisoDeEtiquetasDesconhecidas,
+  CampoDeEtiquetasDoPublico,
+} from "../../_components/EtiquetasDoPublicoNoDatalist";
+import {
   ModeloDaCampanha,
   variaveisIncompletas,
   type EscolhaDoModelo,
@@ -379,20 +383,18 @@ export function EditarCampanha({ id }: { id: string }) {
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="e-com-tags">{t("Com alguma destas etiquetas")}</Label>
-            <Input
+            <CampoDeEtiquetasDoPublico
               id="e-com-tags"
               value={comAlgumaTag}
-              onChange={(e) => setComAlgumaTag(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setComAlgumaTag}
             />
           </div>
           <div className="space-y-2">
             <Label htmlFor="e-sem-tags">{t("Sem nenhuma destas etiquetas")}</Label>
-            <Input
+            <CampoDeEtiquetasDoPublico
               id="e-sem-tags"
               value={semTags}
-              onChange={(e) => setSemTags(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setSemTags}
             />
           </div>
           <div className="space-y-2">
@@ -416,6 +418,7 @@ export function EditarCampanha({ id }: { id: string }) {
             />
           </div>
         </div>
+        <AvisoDeEtiquetasDesconhecidas comAlgumaTag={comAlgumaTag} semTags={semTags} />
         <div className="flex flex-wrap items-center gap-3">
           <Button
             type="button"

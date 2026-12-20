@@ -18,6 +18,10 @@ const post = vi.hoisted(() => vi.fn());
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
+vi.mock("@/hooks/auth/AuthProvider", () => ({ useOrgIdDaOrgAtiva: () => "org-1" }));
+vi.mock("@/hooks/contacts/useContactTagVocabulary", () => ({
+  useContactTagVocabulary: () => ({ data: ["vip"], isError: false }),
+}));
 vi.mock("@/lib/api/client", () => ({ apiClient: { post } }));
 vi.mock("@/hooks/campanhas/useCampanhas", async (load) => ({
   ...(await load<Record<string, unknown>>()),
