@@ -38,6 +38,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { PERCENTUAL_PADRAO_BPS } from "@/lib/cobranca/faixa-da-comissao";
 import { formatadorDeData } from "@/lib/cobranca/fuso";
 import { ehOperante, STATUS_OPERANTE } from "@/lib/organizacao/operante";
 import type { createAdminClient } from "@/lib/supabase/admin";
@@ -45,8 +46,8 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 /** Prefixo do código. `IND` + 10 hex do UUID. */
 export const PREFIXO_DO_CODIGO = "IND";
 
-/** Comissão padrão: 20% do preço do plano, em pontos-base (2000 = 20%). */
-export const PERCENTUAL_PADRAO_BPS = 2000;
+/** Comissão padrão: 20% do preço do plano, em pontos-base (2000 = 20%). Mora no módulo puro. */
+export { PERCENTUAL_PADRAO_BPS };
 
 const HEX_DO_CODIGO = 10;
 const UUID_SEM_TRACO = /^[0-9a-f]{32}$/;
@@ -215,7 +216,9 @@ export interface ResumoDaComissao {
 /** A comissão de UMA assinatura, arredondada no centavo. */
 export function comissaoCents(precoCents: number, bps: number = PERCENTUAL_PADRAO_BPS): number {
   if (!Number.isFinite(precoCents) || precoCents <= 0) return 0;
-  const pontos = Number.isFinite(bps) && bps > 0 ? bps : PERCENTUAL_PADRAO_BPS;
+  // `0` é um percentual válido (comissão de 0%); só ausência/negativo/lixo cai
+  // no padrão de 20%. Antes `bps > 0` fazia o 0% da tela virar 20%.
+  const pontos = Number.isFinite(bps) && bps >= 0 ? bps : PERCENTUAL_PADRAO_BPS;
   return Math.round((precoCents * pontos) / 10_000);
 }
 
@@ -501,6 +504,7 @@ export interface IndicacaoDaLista {
  */
 export async function relatorioDasIndicacoes(
   admin: SupabaseClient,
+  opcoes: { bps?: number } = {},
 ): Promise<IndicacaoDaLista[] | null> {
   const lidas = await lerOrganizacoesEmPaginas(
     admin,
@@ -549,7 +553,10 @@ export async function relatorioDasIndicacoes(
         cruaIndicadora?.created_by,
       ),
       indicada: doNome(linha.id, linha.display_name, linha.created_by),
-      comissao: linhasDaComissao([assinaturaDaCrua(linha)].filter((a): a is AssinaturaIndicada => a !== null))[0] ?? null,
+      comissao: linhasDaComissao(
+        [assinaturaDaCrua(linha)].filter((a): a is AssinaturaIndicada => a !== null),
+        opcoes.bps,
+      )[0] ?? null,
     };
   });
 }

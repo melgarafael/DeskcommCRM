@@ -34,7 +34,7 @@ function cadeia(tabela: string, dados: unknown[] = []): Record<string, unknown> 
   estado.consultas[tabela] = (estado.consultas[tabela] ?? 0) + 1;
   const resposta = { data: dados, error: null };
   const passo: Record<string, unknown> = {};
-  for (const verbo of ["select", "eq", "neq", "in", "is", "lt", "lte", "gt", "gte", "order", "limit", "update", "delete"]) {
+  for (const verbo of ["select", "eq", "neq", "in", "is", "lt", "lte", "gt", "gte", "like", "order", "limit", "update", "delete"]) {
     // A cadeia carrega o DADO consigo: o `.in("chave", …)` do `platform_config`
     // precisa ver a linha que o `from()` entregou, senão o módulo leria vazio.
     passo[verbo] = () => cadeia(tabela, dados);

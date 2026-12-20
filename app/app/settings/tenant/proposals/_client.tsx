@@ -22,14 +22,21 @@ export function ProposalsSettingsClient() {
   // salvo: `onCheckedChange` muta `cfg`, e um switch virado sem salvar levaria
   // a uma tela que a rota responde 404 (issue #1889).
   const [enabledSalvo, setEnabledSalvo] = useState(false);
+  const [erroLeitura, setErroLeitura] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
   const [salvando, setSalvando] = useState(false);
 
   useEffect(() => {
+    let ativa = true;
     apiClient.get<ApiSuccess<Config>>("/api/v1/settings/proposals").then((res) => {
+      if (!ativa) return;
       setCfg(res.data);
       setEnabledSalvo(res.data.enabled);
+    }).catch(() => {
+      if (ativa) setErroLeitura(true);
     });
-  }, []);
+    return () => { ativa = false; };
+  }, [tentativa]);
 
   async function salvar() {
     if (!cfg) return;
@@ -48,6 +55,19 @@ export function ProposalsSettingsClient() {
     }
   }
 
+  if (erroLeitura) {
+    return (
+      <div className="space-y-3 p-6">
+        <p role="alert">{t("Não consegui ler esta configuração agora.")}</p>
+        <Button type="button" variant="outline" onClick={() => {
+          setErroLeitura(false);
+          setTentativa((valor) => valor + 1);
+        }}>
+          {t("Tentar novamente")}
+        </Button>
+      </div>
+    );
+  }
   if (!cfg) return <div className="p-6">{t("Carregando…")}</div>;
 
   return (

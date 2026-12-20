@@ -26,10 +26,11 @@ const CATALOGO = JSON.parse(
 const TELA_DO_DIA = [
   "app/app/operacao/page.tsx",
   "app/app/operacao/_components/OperacaoDoDiaClient.tsx",
+  "components/operacao/SecoesDaOperacao.tsx",
 ];
 
 describe("a tela Operação do dia tem tradução em inglês", () => {
-  const varredura = varrerChavesDeI18n(["app/app/operacao"]);
+  const varredura = varrerChavesDeI18n(["app/app/operacao", "components/operacao"]);
   const chaves = [...varredura.chaves.entries()]
     .filter(([, locais]) => locais.some((local) => TELA_DO_DIA.some((tela) => local.startsWith(`${tela}:`))))
     .map(([chave]) => chave);
