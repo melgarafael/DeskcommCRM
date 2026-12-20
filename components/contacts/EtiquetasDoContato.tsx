@@ -108,6 +108,7 @@ import { SeletorDeCorDaEtiqueta } from "@/components/tags/SeletorDeCorDaEtiqueta
 import { useCoresDasEtiquetas } from "@/components/tags/CoresDasEtiquetas";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/hooks/i18n/useT";
+import { useDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { TAMANHO_MAXIMO_DA_TAG } from "@/lib/contacts/tag-normalizada";
 import {
   chaveDeComparacaoDeEtiqueta,
@@ -213,6 +214,13 @@ export function EtiquetasDoContato({
   const rotuloDoCampo = rotuloCampo ?? t("Adicionar etiqueta");
   const [draft, setDraft] = useState("");
   const cores = useCoresDasEtiquetas();
+  // O vocabulário e o erro dele vêm de react-query: no SSR não há nenhum dos
+  // dois, e quando a resposta chegava antes da hidratação o cliente desenhava as
+  // sugestões que o HTML não tinha (React #418, `/app/campaigns/new`, #6555).
+  // `depoisDeMontar` é `false` no servidor E no render da hidratação, então o
+  // primeiro render do cliente bate com o HTML por construção — o mesmo remédio
+  // do #3736 e do #6697. Ver `hooks/ui/useDepoisDeMontar.ts`.
+  const depoisDeMontar = useDepoisDeMontar();
   // `null` = paleta fechada. O tom mostrado fica CONGELADO em `corInicial`:
   // confirmar compara com ele, e não com o mapa ao vivo (que pode chegar depois
   // e não foi visto) — a mesma régua do editor do Inbox (#2789).
@@ -384,13 +392,13 @@ export function EtiquetasDoContato({
       {/* A MESMA frase do editor do Inbox: falha de leitura não pode passar por
           "não há etiquetas", senão quem atende digita a variante que o seletor
           existe para evitar. */}
-      {erroNoVocabulario ? (
+      {depoisDeMontar && erroNoVocabulario ? (
         <p role="alert" className="text-xs text-destructive">
           {t("Não foi possível carregar as tags.")}
         </p>
       ) : null}
 
-      {(sugestoes.length > 0 || textoNovo) && (
+      {depoisDeMontar && (sugestoes.length > 0 || textoNovo) && (
         <div
           role="group"
           aria-label={t("Sugestões de etiquetas")}
