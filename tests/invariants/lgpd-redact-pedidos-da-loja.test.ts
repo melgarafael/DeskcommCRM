@@ -89,13 +89,17 @@ async function pedidoDaLoja(
 const STORE_INTEIRA = "store-inteira-1";
 const STORE_INTEGRACAO_QUEBRADA = "store-integracao-quebrada-1";
 
-/** A conexão com a loja, conectada um dia antes de o pedido de exclusão chegar. */
+/**
+ * A conexão com a loja, conectada oito dias antes de o pedido de exclusão
+ * chegar: fora da janela da trava de reinstalação recente (7 dias), que tem
+ * teste próprio em `nuvemshop-loja-reinstalada-em-outra-org`.
+ */
 async function integracaoNuvemshop(org: string, storeId: string): Promise<void> {
   await pool.query(
     `insert into tenant_integrations (organization_id, provider, oauth_access_token_encrypted,
        oauth_refresh_token_encrypted, status, store_metadata, webhook_secret_encrypted, last_sync_at)
      values ($1, 'nuvemshop', '\\xdeadbeef'::bytea, '\\xbeef'::bytea, 'healthy',
-             jsonb_build_object('store_id', $2::text), '\\x5ec7e7'::bytea, $3::timestamptz - interval '1 day')`,
+             jsonb_build_object('store_id', $2::text), '\\x5ec7e7'::bytea, $3::timestamptz - interval '8 days')`,
     [org, storeId, RECEBIDO],
   );
 }

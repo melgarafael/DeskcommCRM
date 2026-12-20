@@ -112,7 +112,12 @@ import {
   registroDaFalhaDeEnvio,
   codigoDaFalhaDeEnvio,
 } from "@/lib/channels/falha-de-envio";
-import { aplicarAssinatura, configAssinatura, linhaDeAssinatura } from "@/lib/messaging/assinatura";
+import {
+  CHAVE_SEM_ASSINATURA,
+  aplicarAssinatura,
+  configAssinatura,
+  linhaDeAssinatura,
+} from "@/lib/messaging/assinatura";
 import { nomeDoAgenteDeIA } from "@/lib/messaging/nome-do-agente-de-ia";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
@@ -1104,8 +1109,22 @@ export async function sendMessageHandler(
     origemDoEmissor === "ai" && idDoAgente !== null
       ? await nomeDoAgenteDeIA(supabase, ctx.organization_id, idDoAgente)
       : null;
+  // #6541: o atendente pode pedir, por mensagem, para sair SEM assinatura
+  // (chave Pix, cupom, código de rastreio que o cliente precisa copiar
+  // inteiro). O campo só vale para origem humana: mensagem da IA é assinada
+  // pela regra da organização e ignora `sem_assinatura` de propósito.
+  // A escolha também fica GRAVADA na linha (`CHAVE_SEM_ASSINATURA`, no
+  // `metadata`, mais abaixo), porque a edição e os dois reenvios remontam o
+  // texto da linha e voltariam a assinar — o porquê está em
+  // `lib/messaging/assinatura.ts`.
+  const semAssinaturaDoAtendente =
+    input.sem_assinatura === true && origemDoEmissor === "user";
   let assinatura: string | null = null;
-  if (!ehInstitucional && (origemDoEmissor === "user" || origemDoEmissor === "ai")) {
+  if (
+    !ehInstitucional &&
+    !semAssinaturaDoAtendente &&
+    (origemDoEmissor === "user" || origemDoEmissor === "ai")
+  ) {
     const { data: orgAssinatura } = await supabase
       .from("organizations")
       .select("settings")
@@ -1403,6 +1422,10 @@ export async function sendMessageHandler(
     // já validado. Uma lista forjada no `metadata` desenharia na bolha um nome
     // que o WhatsApp nunca notificou.
     [CHAVE_DAS_MENCOES]: _mencoesDoCliente,
+    // A marca de "enviada sem assinatura" (#6541) é do SERVIDOR: nasce de
+    // `input.sem_assinatura` com ator humano. Forjada no `metadata`, faria a
+    // edição e os reenvios pularem a assinatura de uma mensagem que saiu assinada.
+    [CHAVE_SEM_ASSINATURA]: _semAssinaturaDoCliente,
     ...metadataDeEntrada
   } = input.metadata ?? {};
   // O nome que a PESSOA deu ao arquivo (#4457). O caminho no bucket nasce
@@ -1501,6 +1524,8 @@ export async function sendMessageHandler(
       // A nota de vídeo que o canal honrou (`tipoDoEnvioNoCanal`, acima): é o
       // registro de COMO o vídeo saiu — o `type` continua `video`.
       ...(input.como_nota_de_video ? { [CHAVE_DA_NOTA_DE_VIDEO]: true } : {}),
+      // #6541: a escolha do atendente, lida pela edição e pelos reenvios.
+      ...(semAssinaturaDoAtendente ? { [CHAVE_SEM_ASSINATURA]: true } : {}),
       // O MESMO formato da menção recebida (`lib/messaging/mencoes-de-grupo.ts`):
       // a bolha resolve as duas pela mesma função, sem caminho novo (#5879).
       ...(mencoesDoEnvio.length > 0 ? { [CHAVE_DAS_MENCOES]: mencoesDoEnvio } : {}),
@@ -1543,7 +1568,13 @@ export async function sendMessageHandler(
     if (existing.error) throw new Error("inline_message_identity_mismatch");
     created = existing.data;
     insErr = null;
+    // Status terminal já devolve sem mandar. O envio de mensagem agendada
+    // (#6450) fecha antes: a linha existente É a ocorrência, e `queued` pode
+    // ser o primeiro envio ainda no provedor — chamá-lo de novo duplicaria a
+    // mensagem no cliente. Quem não liga o flag (reenvio manual, agente)
+    // continua reaproveitando a linha `queued` para mandar.
     if (
+      ctx.envioAgendadoIdempotente ||
       ["sent", "delivered", "read", "failed"].includes(
         String((created as unknown as Message).status),
       )
@@ -2449,6 +2480,9 @@ export async function sendMessageHandler(
   const modoInstitucionalAudit = ehInstitucional
     ? { [CHAVE_DO_MODO_DE_ENVIO]: MODO_DE_ENVIO_INSTITUCIONAL }
     : {};
+  // #6541: quem pulou a assinatura aparece no registro do envio, como o modo
+  // institucional acima — o gestor vê a escolha sem abrir a mensagem.
+  const semAssinaturaAudit = semAssinaturaDoAtendente ? { [CHAVE_SEM_ASSINATURA]: true } : {};
   // Fire-and-forget pela doutrina de audit: `audit()` nunca lança e reporta a
   // própria falha ao Sentry.
   void audit({
@@ -2463,6 +2497,7 @@ export async function sendMessageHandler(
       ...a.metadataActor,
       ...emNomeDe,
       ...modoInstitucionalAudit,
+      ...semAssinaturaAudit,
       status: message.status,
       type: message.type,
     },
@@ -2476,7 +2511,13 @@ export async function sendMessageHandler(
       p_entity_kind: "message",
       p_entity_id: message.id,
       p_payload: { status: message.status, conversation_id: c.id, ...modoInstitucionalAudit },
-      p_metadata: { request_id: ctx.requestId, ...a.metadataActor, ...emNomeDe, ...modoInstitucionalAudit },
+      p_metadata: {
+        request_id: ctx.requestId,
+        ...a.metadataActor,
+        ...emNomeDe,
+        ...modoInstitucionalAudit,
+        ...semAssinaturaAudit,
+      },
       p_organization_id: c.organization_id,
     })
     .then(({ error }) => {

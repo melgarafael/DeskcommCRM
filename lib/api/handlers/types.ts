@@ -134,6 +134,15 @@ export interface HandlerCtx {
   approvedReply?: ApprovedReplyContext;
   meetingBooking?: MeetingBookingContext;
   internalMessageId?: string;
+  /**
+   * O envio é de UMA ocorrência de mensagem agendada e o id interno é a chave
+   * dela (#6450): no replay do 23505, a linha já existente é a resposta, seja
+   * qual for o status. Sem isto, uma linha ainda `queued` no provedor faz a
+   * rodada seguinte chamar o provedor de novo — o cliente recebe duas vezes.
+   * Só o cron de mensagens agendadas liga. O reenvio manual NÃO pode ligar:
+   * ele grava `queued` e depende de o replay mandar.
+   */
+  envioAgendadoIdempotente?: boolean;
   proactiveContext?: ProactiveContext;
   /** Trusted origin captured by the runtime, never request-body metadata. */
   serviceBoundary?: ServiceBoundary | null;
