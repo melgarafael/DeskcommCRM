@@ -98840,6 +98840,52 @@ alter table public.campaigns add constraint campaigns_intervalo_max_check check 
       and intervalo_max_segundos >= intervalo_segundos)
 );
 
+-- ---- a organização parada pelo store/redact da Nuvemshop volta a operar (migration 9774) ----
+-- Espelho da 9774 (critério e porquê no cabeçalho dela). Os contatos já
+-- anonimizados não voltam. Idempotente: a curada sai do `status = 'redacted'`.
+do $cura_9774$
+declare
+  v_org record;
+  v_status text;
+begin
+  for v_org in
+    select o.id, o.redacted_at, (o.suspended_at is not null) as estava_suspensa
+      from public.organizations o
+     where o.status = 'redacted'
+       and exists (
+         select 1 from public.lgpd_requests r
+          where r.organization_id = o.id
+            and r.request_type = 'store_redact'
+            and r.scope = 'tenant'
+            and r.status in ('completed', 'pending_review')
+            and o.redacted_at between r.received_at and r.completed_at)
+       and not exists (
+         select 1 from public.lgpd_requests r
+          where r.organization_id = o.id
+            and r.scope = 'tenant'
+            and r.request_type <> 'store_redact')
+     for update of o
+  loop
+    v_status := case when v_org.estava_suspensa then 'suspended' else 'active' end;
+
+    update public.organizations
+       set status = v_status, redacted_at = null
+     where id = v_org.id;
+
+    if v_status = 'active' then
+      perform public.fn_org_parada_descarta_fila(v_org.id);
+    end if;
+
+    insert into public.api_audit_log (organization_id, action, resource_type, resource_id, metadata, bypassed_rls)
+    values (v_org.id, 'lgpd.store_redact_org_restored', 'organization', v_org.id,
+            jsonb_build_object('migration', '9774', 'status_restaurado', v_status,
+                               'redacted_at_anterior', v_org.redacted_at,
+                               'contatos_restaurados', false),
+            true);
+  end loop;
+end
+$cura_9774$;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
