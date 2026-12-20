@@ -12931,6 +12931,12 @@ export const DICIONARIO: Traducoes = {
     es: "Al confirmar, se anonimizarán todos los datos personales del titular (irreversible). Se conserva el historial de marcas de tiempo.",
   },
   "Aprovar exclusão (loja)": { es: "Aprobar eliminación (tienda)" },
+  "A loja foi conectada ou mudou de empresa perto da chegada deste aviso. Ele pode ser da instalação anterior, e nada foi apagado.": {
+    es: "La tienda se conectó o cambió de empresa cerca de la llegada de este aviso. Puede ser de la instalación anterior, y no se eliminó nada.",
+  },
+  "Aprovar apaga os pedidos da Nuvemshop e desconecta a loja NESTA empresa. Se a loja foi reinstalada aqui recentemente, o aviso provavelmente é da instalação anterior: não aprove.": {
+    es: "Aprobar elimina los pedidos de Nuvemshop y desconecta la tienda en ESTA empresa. Si la tienda se reinstaló aquí recientemente, el aviso probablemente es de la instalación anterior: no apruebes.",
+  },
   "Aprovar exclusão dos dados da loja": { es: "Aprobar eliminación de los datos de la tienda" },
   "Ao confirmar, os pedidos que vieram da Nuvemshop são anonimizados e a integração é desconectada, com o token de acesso apagado (irreversível). Os contatos, os pedidos de outras lojas e a organização continuam como estão.": {
     es: "Al confirmar, los pedidos que vinieron de Nuvemshop se anonimizan y la integración se desconecta, con el token de acceso eliminado (irreversible). Los contactos, los pedidos de otras tiendas y la organización siguen como están.",

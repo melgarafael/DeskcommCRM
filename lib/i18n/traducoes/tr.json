@@ -1105,6 +1105,8 @@
   "Aprovar": "Onayla",
   "Aprovar anonimização": "Anonimleştirmeyi onayla",
   "Aprovar exclusão (loja)": "Silmeyi onayla (mağaza)",
+  "A loja foi conectada ou mudou de empresa perto da chegada deste aviso. Ele pode ser da instalação anterior, e nada foi apagado.": "Mağaza bu bildirim gelmeden kısa süre önce bağlandı veya başka bir şirkete taşındı. Bildirim önceki kuruluma ait olabilir ve hiçbir şey silinmedi.",
+  "Aprovar apaga os pedidos da Nuvemshop e desconecta a loja NESTA empresa. Se a loja foi reinstalada aqui recentemente, o aviso provavelmente é da instalação anterior: não aprove.": "Onaylamak, Nuvemshop siparişlerini siler ve mağazanın BU şirketteki bağlantısını keser. Mağaza burada yakın zamanda yeniden kurulduysa, bildirim büyük olasılıkla önceki kuruluma aittir: onaylamayın.",
   "Aprovar anonimização de contato": "Kişi anonimleştirmesini onayla",
   "Aprovar exclusão dos dados da loja": "Mağaza verilerinin silinmesini onayla",
   "Aprovar cria a empresa e torna quem pediu administrador dela.": "Onaylamak şirketi oluşturur ve talep edeni şirketin yöneticisi yapar.",

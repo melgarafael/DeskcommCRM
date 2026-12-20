@@ -365,6 +365,15 @@ describe("exclusão da loja: o pedido da loja que falhou por motivo passageiro",
       [LOJA_SEGUIU, id],
     );
 
+    // Reconexão depois da chegada aciona a trava de reinstalação recente (ela
+    // tem teste próprio em `nuvemshop-loja-reinstalada-em-outra-org`). Aqui uma
+    // pessoa já aprovou o pedido na revisão, e o que se mede é o corte por data.
+    await pool.query(
+      `update lgpd_requests set request_payload = request_payload || '{"aprovacao_manual": true}'::jsonb
+        where id = $1`,
+      [id],
+    );
+
     expect((await processLgpdRedact(evento(id, LOJA_SEGUIU, "tenant"))).detail).toBe("tenant_completed");
 
     const { rows: conexao } = await pool.query(

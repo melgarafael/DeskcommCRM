@@ -248,6 +248,22 @@ async function reinstalar(statusAntigo = "healthy"): Promise<{ antiga: string; n
   return { antiga, nova, loja };
 }
 
+/**
+ * Uma linha `nuvemshop.store_released_to_other_org` de 2 dias atrás, direto na
+ * tabela (a auditoria é dublê neste arquivo). `servico` é o `bypassed_rls` que
+ * o callback grava; um usuário logado escreveria `false`.
+ */
+async function auditarLiberacao(
+  loja: string,
+  { organizacao, servico }: { organizacao: string | null; servico: boolean },
+): Promise<void> {
+  await pool.query(
+    `insert into public.api_audit_log (organization_id, action, resource_type, metadata, bypassed_rls, created_at)
+     values ($1, 'nuvemshop.store_released_to_other_org', 'tenant_integration', $2::jsonb, $3, $4::timestamptz)`,
+    [organizacao, JSON.stringify({ store_id: loja }), servico, haDias(2)],
+  );
+}
+
 /** O `store/redact` da loja chega pela rota real; devolve o id do pedido criado. */
 async function storeRedactPelaRota(loja: string): Promise<string> {
   const res = await postStoreRedact(assinado("store-redact", { store_id: loja, store_name: "Loja" }));
@@ -396,17 +412,46 @@ describe("Nuvemshop: a trava do store/redact perto de uma troca de organização
     await inserirIntegracao(org, loja, "healthy", haDias(30));
     await pedidoDaLoja(org);
     // A auditoria real é um dublê aqui: a linha vai direto para a tabela.
-    await pool.query(
-      `insert into public.api_audit_log (organization_id, action, resource_type, metadata, created_at)
-       values ($1, 'nuvemshop.store_released_to_other_org', 'tenant_integration', $2::jsonb, $3::timestamptz)`,
-      [await novaOrg(), JSON.stringify({ store_id: loja }), haDias(2)],
-    );
+    await auditarLiberacao(loja, { organizacao: await novaOrg(), servico: true });
 
     const { detail } = await processar(org, await storeRedactPelaRota(loja));
 
     expect(detail).toBe("pending_review_store_redact_reinstalacao_recente");
     expect(await integracaoDa(org)).toMatchObject({ status: "healthy" });
     expect(await pedidosAnonimizados(org)).toEqual({ total: 1, anonimizados: 0 });
+  });
+
+  it("reconexão DEPOIS da chegada, antes do processamento, também trava", async () => {
+    const [org, loja] = [await novaOrg(), novaLoja()];
+    await inserirIntegracao(org, loja, "healthy", haDias(10));
+    await pedidoDaLoja(org);
+    const pedido = await storeRedactPelaRota(loja);
+    // A loja foi conectada de novo entre a chegada do aviso e o worker.
+    await pool.query(
+      `update public.tenant_integrations set last_sync_at = now() + interval '1 minute'
+        where organization_id = $1 and provider = 'nuvemshop'`,
+      [org],
+    );
+
+    expect((await processar(org, pedido)).detail).toBe("pending_review_store_redact_reinstalacao_recente");
+    expect(await integracaoDa(org)).toMatchObject({ status: "healthy" });
+    expect(await pedidosAnonimizados(org)).toEqual({ total: 1, anonimizados: 0 });
+  });
+
+  it.each([
+    ["escrita por um usuário logado (sem bypassed_rls)", { servico: false, comOrganizacao: true }],
+    ["sem organização", { servico: true, comOrganizacao: false }],
+  ] as const)("uma linha de liberação %s não aciona a trava", async (_rotulo, forma) => {
+    const [org, loja] = [await novaOrg(), novaLoja()];
+    await inserirIntegracao(org, loja, "healthy", haDias(10));
+    await pedidoDaLoja(org);
+    await auditarLiberacao(loja, {
+      organizacao: forma.comOrganizacao ? await novaOrg() : null,
+      servico: forma.servico,
+    });
+
+    expect((await processar(org, await storeRedactPelaRota(loja))).detail).toBe("tenant_completed");
+    expect(await pedidosAnonimizados(org)).toEqual({ total: 1, anonimizados: 1 });
   });
 
   it("sem troca recente: o store/redact segue o fluxo normal", async () => {

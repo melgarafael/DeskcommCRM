@@ -18,6 +18,9 @@
  *    sem uma pessoa olhar;
  *  - o 409 (`recusarLojaEmMaisDeUmaEmpresa`): duas organizações com a loja ao
  *    mesmo tempo, que só a corrida de dois callbacks produz. Aí não se escolhe.
+ *    A corrida não perde dado (a trava segura o `store/redact`), mas pode
+ *    derrubar a conexão das DUAS: cada callback libera a linha da outra, com
+ *    as credenciais, e a loja só volta a funcionar com uma nova conexão.
  */
 
 import type { NextResponse } from "next/server";
@@ -121,10 +124,13 @@ export async function liberarLojaDeOutrasEmpresas(
 
 /**
  * A loja trocou de organização (ou foi conectada) perto de quando o
- * `store/redact` chegou? Olha a janela de `JANELA_DE_REINSTALACAO_MS` ANTES de
- * `recebidoEm`:
+ * `store/redact` chegou? Olha desde `JANELA_DE_REINSTALACAO_MS` antes de
+ * `recebidoEm` ATÉ AGORA, sem teto: uma reconexão feita depois da chegada,
+ * inclusive entre a chegada e o processamento, também trava.
  *  - uma liberação da loja auditada (`nuvemshop.store_released_to_other_org`),
- *    em qualquer organização;
+ *    em qualquer organização, gravada pelo cliente de serviço com organização
+ *    (`bypassed_rls` e `organization_id`): é como o callback a grava, e uma
+ *    linha escrita por outro caminho não aciona a trava;
  *  - ou a conexão da integração de `orgId` com essa loja (`last_sync_at`, que
  *    só o OAuth grava).
  * Com qualquer uma, o aviso pode ser reentrega da instalação anterior e o
@@ -137,16 +143,16 @@ export async function lojaTrocouDeEmpresaRecentemente(
   storeId: string,
   recebidoEm: string,
 ): Promise<boolean> {
-  const fim = Date.parse(recebidoEm);
-  const inicio = new Date(fim - JANELA_DE_REINSTALACAO_MS).toISOString();
+  const inicio = new Date(Date.parse(recebidoEm) - JANELA_DE_REINSTALACAO_MS).toISOString();
 
   const { data: liberacoes, error: erroDaAuditoria } = await admin
     .from("api_audit_log")
     .select("id")
     .eq("action", "nuvemshop.store_released_to_other_org")
     .eq("metadata->>store_id", storeId)
+    .eq("bypassed_rls", true)
+    .not("organization_id", "is", null)
     .gte("created_at", inicio)
-    .lte("created_at", recebidoEm)
     .limit(1);
   if (erroDaAuditoria) throw new Error(`release_lookup_failed: ${erroDaAuditoria.message}`);
   if ((liberacoes ?? []).length > 0) return true;
@@ -160,5 +166,5 @@ export async function lojaTrocouDeEmpresaRecentemente(
     .maybeSingle();
   if (erroDaIntegracao) throw new Error(`integration_lookup_failed: ${erroDaIntegracao.message}`);
   const conectadaEm = integracao?.last_sync_at ? Date.parse(integracao.last_sync_at) : Number.NaN;
-  return conectadaEm >= Date.parse(inicio) && conectadaEm <= fim;
+  return conectadaEm >= Date.parse(inicio);
 }
