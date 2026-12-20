@@ -13320,6 +13320,7 @@ export type Database = {
           id: number;
           internal_destinations: string[] | null;
           orcamento_de_ia: string | null;
+          percentual_de_indicacao: number | null;
           promessa_semantica: boolean | null;
           signup_mode: string;
           updated_at: string;
@@ -13332,6 +13333,7 @@ export type Database = {
           id?: number;
           internal_destinations?: string[] | null;
           orcamento_de_ia?: string | null;
+          percentual_de_indicacao?: number | null;
           promessa_semantica?: boolean | null;
           signup_mode?: string;
           updated_at?: string;
@@ -13343,6 +13345,7 @@ export type Database = {
           id?: number;
           internal_destinations?: string[] | null;
           orcamento_de_ia?: string | null;
+          percentual_de_indicacao?: number | null;
           promessa_semantica?: boolean | null;
           signup_mode?: string;
           updated_at?: string;

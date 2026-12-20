@@ -5,6 +5,7 @@ import { CopiarLinkDePagamento } from "@/components/admin/cobranca/CopiarLinkDeP
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { toleranciaDias } from "@/lib/cobranca/configuracao";
 import { relatorioDasIndicacoes } from "@/lib/cobranca/indicacao";
+import { lerPercentualDeIndicacao } from "@/lib/cobranca/percentual-de-comissao";
 import { ROTULO_DO_ERRO, ROTULO_DO_ESTADO } from "@/lib/cobranca/rotulos";
 import { leituraAtrasada, lerVisaoGeral, montarChecklist } from "@/lib/cobranca/visao-geral";
 import type { ErroDeLeitura, EstadoDaAssinatura } from "@/lib/cobranca/vocabulario";
@@ -73,13 +74,19 @@ export default async function CobrancaPage({
   const paginaPedida = Math.max(1, Math.trunc(Number(paginaDaUrl)) || 1);
   const inicial: AbaDaCobranca = ABAS_DA_COBRANCA.find((a) => a === aba) ?? "visao-geral";
 
+  // O percentual da instalação vira `bps` nas duas leituras (#6442). A leitura
+  // do percentual começa junto com as outras; o relatório espera por ela.
+  const leituraDoPercentual = lerPercentualDeIndicacao(admin);
   const [planos, clientes, visao, tolerancia, indicacoes] = await Promise.all([
     admin.from("cobranca_planos").select(COLUNAS_DO_PLANO).order("nome"),
     lerClientesDaPagina(admin, paginaPedida, tamanho),
     lerVisaoGeral(admin),
     toleranciaDias(),
-    relatorioDasIndicacoes(admin),
+    leituraDoPercentual.then((percentual) =>
+      relatorioDasIndicacoes(admin, { bps: percentual.bps }),
+    ),
   ]);
+  const percentualDeComissao = (await leituraDoPercentual).percentual;
   if (planos.error || clientes.error) {
     throw new Error(`cobrança: leitura falhou (${planos.error?.code ?? clientes.error?.code})`);
   }
@@ -167,6 +174,7 @@ export default async function CobrancaPage({
               indicacoes={indicacoes}
               base={env.NEXT_PUBLIC_APP_URL ?? ""}
               idioma={idioma}
+              percentualDeComissao={percentualDeComissao}
             />
           ),
         }}

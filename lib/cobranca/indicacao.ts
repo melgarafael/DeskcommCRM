@@ -205,7 +205,9 @@ export interface ResumoDaComissao {
 /** A comissão de UMA assinatura, arredondada no centavo. */
 export function comissaoCents(precoCents: number, bps: number = PERCENTUAL_PADRAO_BPS): number {
   if (!Number.isFinite(precoCents) || precoCents <= 0) return 0;
-  const pontos = Number.isFinite(bps) && bps > 0 ? bps : PERCENTUAL_PADRAO_BPS;
+  // `0` é um percentual válido (comissão de 0%); só ausência/negativo/lixo cai
+  // no padrão de 20%. Antes `bps > 0` fazia o 0% da tela virar 20%.
+  const pontos = Number.isFinite(bps) && bps >= 0 ? bps : PERCENTUAL_PADRAO_BPS;
   return Math.round((precoCents * pontos) / 10_000);
 }
 
@@ -491,6 +493,7 @@ export interface IndicacaoDaLista {
  */
 export async function relatorioDasIndicacoes(
   admin: SupabaseClient,
+  opcoes: { bps?: number } = {},
 ): Promise<IndicacaoDaLista[] | null> {
   const lidas = await lerOrganizacoesEmPaginas(
     admin,
@@ -539,7 +542,10 @@ export async function relatorioDasIndicacoes(
         cruaIndicadora?.created_by,
       ),
       indicada: doNome(linha.id, linha.display_name, linha.created_by),
-      comissao: linhasDaComissao([assinaturaDaCrua(linha)].filter((a): a is AssinaturaIndicada => a !== null))[0] ?? null,
+      comissao: linhasDaComissao(
+        [assinaturaDaCrua(linha)].filter((a): a is AssinaturaIndicada => a !== null),
+        opcoes.bps,
+      )[0] ?? null,
     };
   });
 }

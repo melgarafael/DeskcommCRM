@@ -9,6 +9,7 @@ import { AcoesDaAssinatura } from "@/components/cobranca/AcoesDaAssinatura";
 import { CartaoDeIndicacao } from "@/components/cobranca/CartaoDeIndicacao";
 import { PainelDaAssinatura } from "@/components/cobranca/PainelDaAssinatura";
 import { linkDeIndicacao, relatorioDoIndicador } from "@/lib/cobranca/indicacao";
+import { lerPercentualDeIndicacao } from "@/lib/cobranca/percentual-de-comissao";
 import { lerPainelDaAssinatura } from "@/lib/cobranca/painel";
 import { env } from "@/lib/env";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -39,7 +40,13 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     ? await lerPainelDaAssinatura(admin, activeOrg.orgId)
     : null;
   const linkIndicacao = painel ? linkDeIndicacao(env.NEXT_PUBLIC_APP_URL ?? "", activeOrg.orgId) : null;
-  const relatorioIndicacao = linkIndicacao ? await relatorioDoIndicador(admin, activeOrg.orgId) : null;
+  // O painel é do REVENDEDOR (admin da organização que indica): a comissão que
+  // ele vê é a da instalação, o mesmo percentual que /admin/cobranca configura.
+  const percentualDeIndicacao = linkIndicacao ? await lerPercentualDeIndicacao(admin) : null;
+  const relatorioIndicacao =
+    linkIndicacao && percentualDeIndicacao
+      ? await relatorioDoIndicador(admin, activeOrg.orgId, { bps: percentualDeIndicacao.bps })
+      : null;
   const suporte = painel ? null : await emailDeSuporte();
   return (
     <div className="flex h-full flex-col gap-6 p-6">

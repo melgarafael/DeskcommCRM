@@ -34,4 +34,10 @@ export const TEXTOS_INDICACAO = {
   Quando: { es: "Cuándo" },
   "Link da indicadora": { es: "Enlace de la indicadora" },
   Indicações: { es: "Indicaciones" },
+  "Comissão de indicação (%)": { es: "Comisión de indicación (%)" },
+  "Percentual inteiro de 0 a 100, sobre o preço do plano pago. Vale para a instalação inteira e para os dois painéis de indicação. Sem valor gravado, vale 20%.": {
+    es: "Porcentaje entero de 0 a 100, sobre el precio del plan pagado. Vale para toda la instalación y para los dos paneles de indicación. Sin valor guardado, vale 20%.",
+  },
+  "Salvar percentual": { es: "Guardar porcentaje" },
+  "Percentual de comissão salvo.": { es: "Porcentaje de comisión guardado." },
 };
