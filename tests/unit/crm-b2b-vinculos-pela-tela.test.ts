@@ -245,7 +245,7 @@ describe("porta do módulo nas rotas novas", () => {
     expect(requireRole).not.toHaveBeenCalled();
   });
 
-  it("módulo ligado: o DELETE pede `manager`, o mesmo piso do POST e da RLS", async () => {
+  it("módulo ligado: o DELETE pede `agent` (migration 9740), o mesmo piso do POST e da RLS", async () => {
     vi.mocked(requireRole).mockResolvedValue({
       ok: false,
       response: new Response(null, { status: 403 }),
@@ -255,7 +255,7 @@ describe("porta do módulo nas rotas novas", () => {
       params(VINCULO),
     );
     expect(res.status).toBe(403);
-    expect(requireRole).toHaveBeenCalledWith("manager", expect.objectContaining({ resource: "company_people" }));
+    expect(requireRole).toHaveBeenCalledWith("agent", expect.objectContaining({ resource: "company_people" }));
   });
 });
 

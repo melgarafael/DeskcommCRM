@@ -67,7 +67,7 @@
       "id": "agenda_crm",
       "lane": "crm",
       "label": "Agenda do CRM",
-      "sublabel": "Encaminha consultas novas ao Feegow quando ele é a agenda principal",
+      "sublabel": "Orienta a equipe a consultar horários no Feegow, sem consultar vagas locais",
       "type": "ui"
     },
     {

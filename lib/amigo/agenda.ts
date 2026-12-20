@@ -9,12 +9,13 @@ import { AmigoDomainError } from "./access";
 import type { AmigoOperation } from "./contracts";
 import { modulosLigados } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { AMIGO_AGENDA_PATH, FEEGOW_AGENDA_PATH } from "@/lib/agenda/agenda-externa";
 
-export const FEEGOW_AGENDA_PATH = "/app/integrations/feegow?aba=agenda";
+export { AMIGO_AGENDA_PATH, FEEGOW_AGENDA_PATH };
+
 export const FEEGOW_CONTEXT_REQUIRED =
   "Esta clínica usa o Feegow. Consulte horários e faça novas marcações pelo Feegow.";
 
-export const AMIGO_AGENDA_PATH = "/app/integrations/amigo";
 export const AMIGO_CONTEXT_REQUIRED = `Esta agenda usa o Amigo. Selecione paciente, unidade, atendimento e médico nas ferramentas Amigo ou em ${AMIGO_AGENDA_PATH} e escolha uma vaga retornada pelo provedor.`;
 
 const externalId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);

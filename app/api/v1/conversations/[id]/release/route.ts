@@ -85,5 +85,9 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
     motivo: "Liberou a conversa de volta para a fila",
   });
 
+  // Numa conversa sem mensagem direta (comentário do YouTube, #5756) a RPC NÃO
+  // religa a IA: o gatilho `trg_silencio_da_conversa_sem_mensagem_direta`
+  // (migration 9770) mantém `bot_silenced_until = 'infinity'` na mesma escrita,
+  // e a linha devolvida já vem calada.
   return ok(conv, { requestId });
 }

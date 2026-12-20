@@ -421,12 +421,19 @@ export function mesclarSettingsDeAtendimento(
   return { settings, routing, destino_do_handoff: destinoDoHandoffDaOrg(settings) };
 }
 
-/** Uma janela de disponibilidade: dow 0=domingo … 6=sábado, "HH:MM"–"HH:MM". */
+/**
+ * O FIM de uma janela aceita também `24:00`: a meia-noite seguinte, que é como
+ * se escreve "até o fim do dia" (#6584). Só o fim — uma janela não COMEÇA às
+ * 24:00. Quem lê o fim é `minutoDoFimDaJanela` (lib/routing/eligibility.ts).
+ */
+const HHMM_FIM = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
+
+/** Uma janela de disponibilidade: dow 0=domingo … 6=sábado, "HH:MM"–"HH:MM" (fim até "24:00"). */
 export const scheduleWindowSchema = z
   .object({
     dow: z.number().int().min(0).max(6),
     start: z.string().regex(HHMM, "start deve ser HH:MM"),
-    end: z.string().regex(HHMM, "end deve ser HH:MM"),
+    end: z.string().regex(HHMM_FIM, "end deve ser HH:MM (ou 24:00, o fim do dia)"),
   })
   .refine((w) => w.start < w.end, { message: "start deve ser antes de end" });
 export type ScheduleWindow = z.infer<typeof scheduleWindowSchema>;
