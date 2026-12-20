@@ -5550,6 +5550,8 @@
   "Aprovar anonimização de contato": "Approve contact anonymization",
   "Ao confirmar, todos os dados pessoais do titular serão anonimizados (irreversível). O histórico de timestamps é preservado.": "Once confirmed, all of the data subject's personal data will be anonymized (irreversible). The timestamp history is preserved.",
   "Aprovar exclusão (loja)": "Approve deletion (store)",
+  "A loja foi conectada ou mudou de empresa perto da chegada deste aviso. Ele pode ser da instalação anterior, e nada foi apagado.": "The store was connected or moved to another company close to when this notice arrived. It may belong to the previous installation, and nothing was deleted.",
+  "Aprovar anonimiza os pedidos da Nuvemshop e desconecta a loja NESTA empresa. Se a loja foi reinstalada aqui recentemente, o aviso provavelmente é da instalação anterior: não aprove.": "Approving anonymizes the Nuvemshop orders and disconnects the store in THIS company. If the store was reinstalled here recently, the notice most likely belongs to the previous installation: do not approve.",
   "Aprovar exclusão dos dados da loja": "Approve deletion of the store's data",
   "Ao confirmar, os pedidos que vieram da Nuvemshop são anonimizados e a integração é desconectada, com o token de acesso apagado (irreversível). Os contatos, os pedidos de outras lojas e a organização continuam como estão.": "Once confirmed, the orders that came from Nuvemshop are anonymized and the integration is disconnected, with its access token deleted (irreversible). Contacts, orders from other stores and the organization stay as they are.",
   "Aprovação registrada — request mudou para processing": "Approval recorded — request moved to processing",
