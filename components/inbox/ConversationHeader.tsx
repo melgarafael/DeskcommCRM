@@ -84,6 +84,12 @@ interface Props {
   onAbrirFicha?: (porta: HTMLElement) => void;
   /** Se a gaveta está aberta — vira o `aria-expanded` da porta. */
   fichaAberta?: boolean;
+  /**
+   * O instante da tela (#6512), vindo do layout: o selo da janela de 24h e o
+   * botão de vídeo dizem "fechada há…" a partir dele, para o primeiro render
+   * bater com o HTML do servidor. Ausente = relógio local (teste isolado).
+   */
+  agora?: Date;
 }
 
 /**
@@ -149,6 +155,7 @@ export function ConversationHeader({
   botaoBuscaRef,
   onAbrirFicha,
   fichaAberta,
+  agora,
 }: Props) {
   const t = useT();
   const { user, activeOrg } = useAuth();
@@ -479,6 +486,7 @@ export function ConversationHeader({
           <JanelaSelo
             provider={conversation.channel_sessions?.provider ?? null}
             lastInboundAt={conversation.last_inbound_at}
+            agora={agora}
           />
           {/* #2383: O CANAL DESTA CONVERSA, NO CABEÇALHO — a acepção que faltava
               da issue: a lista já dizia por onde a conversa entrou, a conversa
@@ -829,6 +837,7 @@ export function ConversationHeader({
               conversationId={conversation.id}
               provider={conversation.channel_sessions?.provider ?? null}
               lastInboundAt={conversation.last_inbound_at}
+              agora={agora}
               bloqueio={motivoDoContato(c, t)}
               encerrada={status === "closed"}
               comoItemDeMenu
