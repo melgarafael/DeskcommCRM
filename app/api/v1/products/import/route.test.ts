@@ -232,6 +232,39 @@ describe("POST /api/v1/products/import — reimportar não pisa a moeda de quem 
   });
 });
 
+describe("POST /api/v1/products/import — optional catalog columns", () => {
+  it("leaves cost, brand and category out of a price-only update", async () => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["P1"]) as never);
+    const { POST } = await import("./route");
+
+    const response = await POST(await pedido(csv("P1,Coffee,12")));
+
+    expect(response.status).toBe(200);
+    const product = upserts.flat()[0];
+    expect(product).toMatchObject({ codigo: "P1", preco_cents: 1200 });
+    expect(product).not.toHaveProperty("custo_cents");
+    expect(product).not.toHaveProperty("marca");
+    expect(product).not.toHaveProperty("categoria");
+  });
+
+  it("updates only the supplied columns, including zero costs and explicit blank cells", async () => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["P1", "P2"]) as never);
+    const { POST } = await import("./route");
+    const sheet = new File(["codigo;nome;preco;compra;fabricante\nP1;Coffee;12;0;Blue\nP2;Tea;8;;"], "prices.csv", {
+      type: "text/csv",
+    });
+
+    const response = await POST(await pedido(sheet));
+
+    expect(response.status).toBe(200);
+    expect(upserts).toEqual([[
+      expect.objectContaining({ codigo: "P1", custo_cents: 0, marca: "Blue" }),
+      expect.objectContaining({ codigo: "P2", custo_cents: null, marca: null }),
+    ]]);
+    for (const product of upserts.flat()) expect(product).not.toHaveProperty("categoria");
+  });
+});
+
 describe("POST /api/v1/products/import — stock on price sheet imports", () => {
   it("preserves saved stock when the sheet only supplies new prices", async () => {
     vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["P1"]) as never);
