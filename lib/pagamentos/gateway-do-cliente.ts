@@ -13,6 +13,8 @@
  * Nada aqui encosta em banco, loga chave, nem aceita perder o prazo. O `fetch`
  * é injetável para o teste unitário não sair para a internet.
  */
+import { env } from "@/lib/env";
+
 import type { GatewayEfetivo } from "./gateway-da-organizacao";
 
 export interface PagadorDaCobranca {
@@ -59,7 +61,13 @@ const BASES_DO_ASAAS = {
 } as const;
 
 const STRIPE_API_BASE = "https://api.stripe.com/v1";
-const USER_AGENT = "DeskcommCRM/1.0";
+const USER_AGENT = "pagamento-na-conversa/1.0";
+
+function urlDeRetornoDoCheckout(pedido: PedidoDeCobrancaNoGateway): string | null {
+  if (pedido.urlDeRetorno) return pedido.urlDeRetorno;
+  const base = (env.NEXT_PUBLIC_APP_URL ?? "").trim().replace(/\/+$/, "");
+  return base ? `${base}/app` : null;
+}
 
 function objeto(valor: unknown): Record<string, unknown> | null {
   return valor !== null && typeof valor === "object" && !Array.isArray(valor)
@@ -163,10 +171,12 @@ async function criarNoStripe(
   pedido: PedidoDeCobrancaNoGateway,
   buscar: typeof fetch,
 ): Promise<ResultadoDaCriacaoNoGateway> {
+  const retorno = urlDeRetornoDoCheckout(pedido);
+  if (!retorno) return { ok: false, motivo: "resposta_invalida" };
   const corpo = new URLSearchParams();
   corpo.set("mode", "payment");
-  corpo.set("success_url", pedido.urlDeRetorno ?? "https://app.deskcomm.com.br/pagamento/concluido");
-  corpo.set("cancel_url", pedido.urlDeRetorno ?? "https://app.deskcomm.com.br/pagamento/cancelado");
+  corpo.set("success_url", retorno);
+  corpo.set("cancel_url", retorno);
   corpo.set("client_reference_id", pedido.referencia);
   corpo.set("line_items[0][quantity]", "1");
   corpo.set("line_items[0][price_data][currency]", "brl");
