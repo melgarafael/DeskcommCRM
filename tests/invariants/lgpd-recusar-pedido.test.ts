@@ -67,7 +67,9 @@ import { processLgpdRedact } from "@/workers/lgpd-redact-worker";
 
 const ORG = "97810000-0000-4000-8000-000000000001";
 const VIZINHA = "97810000-0000-4000-8000-000000000002";
-const ORGS = [ORG, VIZINHA];
+/** A loja do cenário da 2ª revisão: só ela tem pedidos da Nuvemshop. */
+const LOJA = "97810000-0000-4000-8000-000000000003";
+const ORGS = [ORG, VIZINHA, LOJA];
 const MOTIVO = "Não é cliente desta empresa: a loja foi reinstalada em outra conta.";
 
 async function pedido(campos: {
@@ -101,6 +103,38 @@ async function pedido(campos: {
   return id;
 }
 
+async function pedidoDaLoja(externalId: string) {
+  await pool.query(
+    `insert into orders (organization_id, external_id, external_provider, customer_external_id,
+                         status, total_cents, ordered_at, payload, created_at)
+     values ($1, $2, 'nuvemshop', $2, 'paid', 100, now(), '{}'::jsonb, now() - interval '1 minute')`,
+    [LOJA, externalId],
+  );
+}
+
+/** A loja foi liberada para outra organização há pouco: é o que arma a trava da reinstalação. */
+async function lojaLiberadaHaPouco(loja: string) {
+  await pool.query(
+    `insert into public.api_audit_log (organization_id, action, resource_type, metadata, bypassed_rls, created_at)
+     values ($1, 'nuvemshop.store_released_to_other_org', 'tenant_integration', $2::jsonb, true, now() - interval '1 day')`,
+    [VIZINHA, JSON.stringify({ store_id: loja })],
+  );
+}
+
+function eventoAutomatico(org: string, id: string, escopo: "contact" | "tenant"): EventRow {
+  return {
+    id: randomUUID(),
+    organization_id: org,
+    event_type: "lgpd.redact_received",
+    entity_kind: "lgpd_request",
+    entity_id: id,
+    payload: { request_id: id, scope: escopo },
+    metadata: {},
+    consumed_by: [],
+    attempts: 0,
+  } as unknown as EventRow;
+}
+
 async function lerPedido(id: string) {
   const { rows } = await pool.query("select status, completed_at from lgpd_requests where id = $1", [id]);
   return rows[0] as { status: string; completed_at: Date | null };
@@ -132,6 +166,8 @@ afterEach(() => {
 
 afterAll(async () => {
   await pool.query("drop trigger if exists teste_emit_falha on public.event_log");
+  await pool.query("drop trigger if exists teste_quebra_pedido on public.orders");
+  await pool.query("delete from orders where organization_id = any($1)", [ORGS]);
   await pool.query("delete from event_log where organization_id = any($1)", [ORGS]);
   await pool.query("delete from idempotency_keys where organization_id = any($1)", [ORGS]);
   await pool.query("delete from lgpd_requests where organization_id = any($1)", [ORGS]);
@@ -168,17 +204,15 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
     ]);
   });
 
-  it("o store/redact retido pela trava da reinstalação recente pode ser recusado", async () => {
-    h.orgAtual = ORG;
-    const id = await pedido({
-      tipo: "store_redact",
-      status: "pending_review",
-      attempts: 1,
-      errorMessage: "store_redact_reinstalacao_recente",
-    });
-    expect((await chamar(id)).status).toBe(200);
-    expect((await lerPedido(id)).status).toBe("refused");
-  });
+  it.each(["data_request", "redact", "store_redact"] as const)(
+    "%s recebido e nunca processado (attempts = 0) é recusado: 200",
+    async (tipo) => {
+      h.orgAtual = ORG;
+      const id = await pedido({ tipo, payload: { store_id: "x" } });
+      expect((await chamar(id)).status).toBe(200);
+      expect((await lerPedido(id)).status).toBe("refused");
+    },
+  );
 
   it("o pedido de OUTRA organização não é encontrado e não muda", async () => {
     h.orgAtual = ORG;
@@ -194,6 +228,10 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
     ["recebido depois de uma passada que falhou", { status: "received", attempts: 1 }],
     ["em revisão depois de executar em parte", { status: "pending_review", attempts: 1, errorMessage: "no_local_footprint" }],
     ["já recusado", { status: "refused" }],
+    [
+      "store/redact retido pela trava da reinstalação recente (custo declarado da redução)",
+      { status: "pending_review", attempts: 1, tipo: "store_redact", errorMessage: "store_redact_reinstalacao_recente" },
+    ],
     [
       "aprovado à mão que voltou à revisão com o motivo velho da trava",
       {
@@ -255,67 +293,89 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
   it("aprovação cujo evento não sai devolve o pedido sem a marca: recusável, e o evento automático para na trava", async () => {
     h.orgAtual = ORG;
     const loja = "loja-9781";
-    const id = await pedido({
-      tipo: "store_redact",
-      status: "pending_review",
-      attempts: 1,
-      errorMessage: "store_redact_reinstalacao_recente",
-      payload: { store_id: loja },
-    });
-    // A loja foi liberada para outra organização há pouco: é o que arma a trava.
-    await pool.query(
-      `insert into public.api_audit_log (organization_id, action, resource_type, metadata, bypassed_rls, created_at)
-       values ($1, 'nuvemshop.store_released_to_other_org', 'tenant_integration', $2::jsonb, true, now() - interval '1 day')`,
-      [VIZINHA, JSON.stringify({ store_id: loja })],
-    );
+    await lojaLiberadaHaPouco(loja);
+    const recusavel = await pedido({ tipo: "store_redact", payload: { store_id: loja } });
+    const naFila = await pedido({ tipo: "store_redact", payload: { store_id: loja } });
     await pool.query(`
       create or replace function public.teste_emit_falha() returns trigger language plpgsql as $$
       begin raise exception 'fila fora do ar de proposito'; end $$`);
     await pool.query(
       `create trigger teste_emit_falha before insert on public.event_log for each row
-       when (new.entity_id = '${id}'::uuid) execute function public.teste_emit_falha()`,
+       when (new.organization_id = '${ORG}'::uuid) execute function public.teste_emit_falha()`,
     );
-
-    const res = await aprovar(
-      new NextRequest(`http://localhost/api/v1/lgpd/requests/${id}/approve`, {
-        method: "POST",
-        headers: { "Idempotency-Key": randomUUID() },
-        body: JSON.stringify({ approved_reason: "Conferido com a loja, pode seguir." }),
-      }),
-      { params: Promise.resolve({ id }) },
-    );
-    expect(res.status).toBe(503);
+    for (const id of [recusavel, naFila]) {
+      const res = await aprovar(
+        new NextRequest(`http://localhost/api/v1/lgpd/requests/${id}/approve`, {
+          method: "POST",
+          headers: { "Idempotency-Key": randomUUID() },
+          body: JSON.stringify({ approved_reason: "Conferido com a loja, pode seguir." }),
+        }),
+        { params: Promise.resolve({ id }) },
+      );
+      expect(res.status).toBe(503);
+    }
     await pool.query("drop trigger if exists teste_emit_falha on public.event_log");
 
     // 1. A marca da aprovação não ficou gravada.
     const { rows } = await pool.query(
-      "select status, attempts, error_message, request_payload from lgpd_requests where id = $1",
-      [id],
+      "select status, attempts, error_message, request_payload from lgpd_requests where id = any($1) order by id",
+      [[recusavel, naFila]],
     );
-    expect(rows[0]).toEqual({
-      status: "pending_review",
-      attempts: 1,
-      error_message: "store_redact_reinstalacao_recente",
-      request_payload: { store_id: loja },
-    });
+    for (const linha of rows) {
+      expect(linha).toEqual({ status: "received", attempts: 0, error_message: null, request_payload: { store_id: loja } });
+    }
 
     // 2. O evento automático que estava na fila continua parado na trava.
-    const r = await processLgpdRedact({
-      id: randomUUID(),
-      organization_id: ORG,
-      event_type: "lgpd.redact_received",
-      entity_id: id,
-      entity_kind: "lgpd_request",
-      payload: { request_id: id, scope: "tenant" },
-      metadata: {},
-      consumed_by: [],
-      attempts: 0,
-    } as unknown as EventRow);
-    expect(r.detail).toBe("pending_review_store_redact_reinstalacao_recente");
+    expect((await processLgpdRedact(eventoAutomatico(ORG, naFila, "tenant"))).detail).toBe(
+      "pending_review_store_redact_reinstalacao_recente",
+    );
 
-    // 3. E o pedido segue recusável.
+    // 3. E o outro segue recusável.
     h.audit.length = 0;
-    expect((await chamar(id)).status).toBe(200);
-    expect((await lerPedido(id)).status).toBe("refused");
+    expect((await chamar(recusavel)).status).toBe(200);
+    expect((await lerPedido(recusavel)).status).toBe("refused");
+  });
+
+  it("2ª revisão: 1ª passada executa em parte, o retry cai na trava, e a recusa dá 409", async () => {
+    h.orgAtual = LOJA;
+    const loja = "loja-9781-parcial";
+    await pedidoDaLoja("p1");
+    await pedidoDaLoja("p2");
+    const id = await pedido({ org: LOJA, tipo: "store_redact", payload: { store_id: loja } });
+
+    // 1ª passada: o pedido p2 quebra; p1 é anonimizado e a passada termina parcial.
+    await pool.query(`
+      create or replace function public.teste_quebra_pedido() returns trigger language plpgsql as $$
+      begin raise exception 'pedido quebrado de proposito'; end $$`);
+    await pool.query(
+      `create trigger teste_quebra_pedido before update on public.orders for each row
+       when (old.organization_id = '${LOJA}'::uuid and old.external_id = 'p2')
+       execute function public.teste_quebra_pedido()`,
+    );
+    expect((await processLgpdRedact(eventoAutomatico(LOJA, id, "tenant"))).detail).toBe("partial_failure");
+    await pool.query("drop trigger if exists teste_quebra_pedido on public.orders");
+
+    // O retry cai na trava da reinstalação e sobrescreve o motivo e o resultado.
+    await lojaLiberadaHaPouco(loja);
+    expect((await processLgpdRedact(eventoAutomatico(LOJA, id, "tenant"))).detail).toBe(
+      "pending_review_store_redact_reinstalacao_recente",
+    );
+    const { rows: antes } = await pool.query(
+      "select status, attempts, error_message from lgpd_requests where id = $1",
+      [id],
+    );
+    expect(antes[0]).toEqual({ status: "pending_review", attempts: 2, error_message: "store_redact_reinstalacao_recente" });
+
+    // A recusa não passa: uma passada já executou (p1 está anonimizado).
+    expect((await chamar(id)).status).toBe(409);
+    expect((await lerPedido(id)).status).toBe("pending_review");
+    const { rows: pedidos } = await pool.query(
+      "select external_id, is_anonymized from orders where organization_id = $1 order by external_id",
+      [LOJA],
+    );
+    expect(pedidos).toEqual([
+      { external_id: "p1", is_anonymized: true },
+      { external_id: "p2", is_anonymized: false },
+    ]);
   });
 });

@@ -11,7 +11,8 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * organização vem da sessão; o corpo traz só o motivo, que vai para a
  * auditoria `lgpd.request_refused`.
  *
- * Só recusa o que `podeSerRecusado` aceita — nunca um pedido já executado,
+ * Só recusa o que `podeSerRecusado` aceita — `received` sem nenhuma passada
+ * do worker (`attempts = 0`) e sem aprovação — nunca um pedido já executado,
  * nem em parte. Fora disso, 409.
  */
 import { randomUUID } from "node:crypto";
@@ -23,7 +24,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { podeSerRecusado } from "@/lib/lgpd/types";
+import { podeSerRecusado, RECUSAVEL } from "@/lib/lgpd/types";
 
 export const dynamic = "force-dynamic";
 
@@ -70,7 +71,7 @@ export async function POST(
 
   const { data: pedido, error: leituraErr } = await admin
     .from("lgpd_requests")
-    .select("id, request_type, status, attempts, error_message, request_payload")
+    .select("id, request_type, status, attempts, request_payload")
     .eq("organization_id", orgId)
     .eq("id", id)
     .maybeSingle();
@@ -86,15 +87,17 @@ export async function POST(
     });
   }
 
-  // Sob guarda do estado E das tentativas lidos: se o worker assumiu o pedido
-  // nesse meio-tempo, nenhuma linha casa e a recusa não passa por cima dele.
+  // O MESMO fato do `podeSerRecusado`, agora no banco: se o worker assumiu o
+  // pedido nesse meio-tempo (o claim soma 1 a `attempts`), nenhuma linha casa.
+  // A aprovação que corresse junto leva o pedido a `processing` (e o rollback
+  // dela devolve o payload sem a marca), então o mesmo `where` a barra.
   const { data: recusado, error: gravacaoErr } = await admin
     .from("lgpd_requests")
     .update({ status: "refused", completed_at: new Date().toISOString() })
     .eq("organization_id", orgId)
     .eq("id", id)
-    .eq("status", pedido.status)
-    .eq("attempts", pedido.attempts)
+    .eq("status", RECUSAVEL.status)
+    .eq("attempts", RECUSAVEL.attempts)
     .select("id");
   if (gravacaoErr) {
     return fail("internal_error", gravacaoErr.message, 500, { requestId });

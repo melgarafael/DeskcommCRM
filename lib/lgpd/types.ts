@@ -38,29 +38,30 @@ export type LgpdRequestStatus =
 export const STATUS_ENCERRADOS: readonly LgpdRequestStatus[] = ["completed", "failed", "refused"];
 
 /**
- * Um pedido pode ser recusado enquanto NADA dele foi executado — a
+ * Um pedido pode ser recusado só enquanto NENHUMA passada o executou — a
  * anonimização é irreversível, e recusar o que já rodou mentiria no registro.
  *
- * - `received` sem tentativa: ninguém tocou no dado. Com tentativa, uma passada
- *   já rodou e falhou no meio (o worker o devolve a `received` para tentar de
- *   novo), então parte pode estar apagada.
- * - a trava da reinstalação recente do `store/redact`: o worker para ANTES de
- *   desconectar ou anonimizar qualquer coisa. É a saída "não é nosso" (#6680).
+ * O fato é `status = 'received' AND attempts = 0`. Toda execução, nos dois
+ * workers, passa antes de qualquer efeito pelo claim que soma 1 a `attempts`;
+ * só a aprovação o zera, e junto com `processing`. Nem `error_message` nem
+ * `result`/`completed_at` servem: o worker sobrescreve o primeiro a cada
+ * passada, e o caminho de erro volta o pedido a `received` sem gravar os
+ * outros depois de passos já feitos (#6738, 2ª revisão).
  *
- * Nunca o que uma pessoa já APROVOU (`request_payload.aprovacao_manual`): a
- * aprovação passa por cima da trava, e um pedido aprovado que voltou à revisão
- * pode ter executado em parte mesmo com o `error_message` antigo da trava.
+ * Custo declarado: o `store/redact` retido pela trava da reinstalação recente
+ * (`pending_review`, já com tentativa) não é recusável — não há fato que separe
+ * a passada que parou na trava da que executou antes de cair nela. A saída dele
+ * é a issue da opção B.
+ *
+ * Nunca o que uma pessoa já APROVOU (`request_payload.aprovacao_manual`).
+ * A rota confere o MESMO fato no `where` do update (`RECUSAVEL`).
  */
-export function podeSerRecusado(pedido: {
-  status: string;
-  attempts: number;
-  error_message: string | null;
-  request_payload: unknown;
-}): boolean {
+export const RECUSAVEL = { status: "received", attempts: 0 } as const;
+
+export function podeSerRecusado(pedido: { status: string; attempts: number; request_payload: unknown }): boolean {
   const payload = pedido.request_payload as { aprovacao_manual?: unknown } | null;
   if (payload?.aprovacao_manual === true) return false;
-  if (pedido.status === "received") return pedido.attempts === 0;
-  return pedido.status === "pending_review" && pedido.error_message === "store_redact_reinstalacao_recente";
+  return pedido.status === RECUSAVEL.status && pedido.attempts === RECUSAVEL.attempts;
 }
 
 export interface LgpdRequest {
