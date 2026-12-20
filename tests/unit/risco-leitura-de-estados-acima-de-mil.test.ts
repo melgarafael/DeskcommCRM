@@ -28,6 +28,7 @@ vi.mock("@/lib/leads/reactivation", () => ({
     throw new Error("sem travessia, sem proposta");
   },
   venceReativacoes: async () => ({ vencidas: 0, itensDeCaixa: 0, falhasDeAtividade: 0 }),
+  encerraPropostaDeReativacao: async () => false,
 }));
 vi.mock("@/lib/leads/activity-emitter", () => ({
   emitLeadActivity: async () => {

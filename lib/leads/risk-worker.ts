@@ -5,7 +5,7 @@ import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
 import { calculaBucketsAtuais, type EstadoCalculado } from "@/lib/leads/risk-seed";
 import { lerPaginadoEmLotes } from "@/lib/supabase/pagina";
-import { propoeReativacao } from "@/lib/leads/reactivation";
+import { encerraPropostaDeReativacao, propoeReativacao } from "@/lib/leads/reactivation";
 import type { RiskBucket } from "@/lib/leads/risk-radar";
 import type { ActivityType } from "@/lib/leads/activity-vocabulary";
 
@@ -192,7 +192,19 @@ export async function observaTravessias(
         now,
       });
       if (proposta) r.propostas += 1;
-    } else r.reativaram += 1;
+    } else {
+      r.reativaram += 1;
+      // ⛔ A PROPOSTA VIVA NÃO SOBREVIVE AO RETORNO (#6517): o negócio voltou a
+      // andar — a pergunta "retomar?" deixou de existir. Sem encerrar aqui, ela
+      // seguiria `pending` no card e, ao vencer, abriria um item na Central
+      // sobre um negócio que já está em dia. A linha `lead_reactivated` abaixo
+      // já é o registro do movimento; encerrar a proposta não cria outra.
+      await encerraPropostaDeReativacao(admin, {
+        organizationId,
+        leadId: e.leadId,
+        now,
+      });
+    }
 
     const atividade = await emitLeadActivity(admin, {
       organizationId,
