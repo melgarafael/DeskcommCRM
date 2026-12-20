@@ -32,6 +32,17 @@ describe("ProposalsSettingsClient", () => {
     patch.mockReset();
   });
 
+  it("offers a retry instead of an editable form when the settings request fails", async () => {
+    get.mockRejectedValueOnce(new Error("timeout")).mockResolvedValueOnce(config(true));
+    render(<ProposalsSettingsClient />);
+    const retry = await screen.findByRole("button", { name: "Tentar novamente" });
+    expect(screen.queryByText("Salvar")).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByRole("spinbutton")).toHaveValue(30);
+    expect(screen.getByRole("link", { name: "Modelos de proposta" })).toBeInTheDocument();
+    expect(patch).not.toHaveBeenCalled();
+  });
+
   it("mostra o link Modelos de proposta quando as propostas estão ligadas", async () => {
     get.mockResolvedValue(config(true));
     render(<ProposalsSettingsClient />);
