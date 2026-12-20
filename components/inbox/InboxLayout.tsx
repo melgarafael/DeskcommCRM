@@ -327,6 +327,12 @@ interface InboxLayoutProps {
    * (`carregarAbasDaInbox`), pela mesma razão dos módulos acima.
    */
   abasDaInbox?: AbaDaPessoa[];
+  /**
+   * A organização assina as mensagens dos atendentes (#6541). Lido no SERVIDOR
+   * porque a configuração da assinatura é rota de gestor — o atendente não a
+   * lê — e só decide se o compositor mostra «Enviar sem assinatura».
+   */
+  assinaHumanos?: boolean;
 }
 
 export function InboxLayout(props: InboxLayoutProps = {}) {
@@ -341,6 +347,7 @@ function InboxNoEscopo({
   layoutDeExtensao = null,
   modulosDaLateral,
   abasDaInbox,
+  assinaHumanos = false,
 }: InboxLayoutProps = {}) {
   const t = useT();
   const { activeOrg, user } = useAuth();
@@ -1583,6 +1590,7 @@ function InboxNoEscopo({
               // O microfone some no canal que recusa a nota de voz que ele grava
               // (Instagram/Facebook): a pergunta é à capability, nunca ao provider.
               recusaNotaDeVoz={travas.recusaNotaDeVoz}
+              assinaHumanos={assinaHumanos}
               // O aviso é DA conversa da URL: trocar de conversa dentro da inbox
               // não pode deixar um texto sugerido no campo de outra pessoa.
               rascunho={rascunhoVivo}

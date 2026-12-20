@@ -3056,6 +3056,9 @@ export const DICIONARIO: Traducoes = {
   },
   Enviar: { es: "Enviar" },
   "Enviar modelo": { es: "Enviar plantilla" },
+  // #6541: menu do botão de enviar do Inbox.
+  "Opções de envio": { es: "Opciones de envío" },
+  "Enviar sem assinatura": { es: "Enviar sin firma" },
   "Escolha um modelo aprovado…": { es: "Elige una plantilla aprobada…" },
 
   // ─── Personalização da lateral do Inbox (#3008) ───
