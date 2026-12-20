@@ -5,7 +5,12 @@
  *
  * 1. Piso de 12px do design system (`docs/design-system/03-typography.md:133`):
  *    nenhum uso de 10px ou 11px sobra em `CRMSidePanel.tsx` (a Ficha do contato
- *    no Inbox) nem em `ConversationTagsEditor.tsx`.
+ *    no Inbox) nem em `ConversationTagsEditor.tsx` — e a catraca varre
+ *    `components/inbox` inteira (contadores, selos, metadados da lista, abas,
+ *    balões, avisos e anexos), para o resto do Inbox não voltar ao 10px/11px.
+ *    A régua é a classe, como nas cercas de layout do repo: o jsdom não tem
+ *    motor de layout, mas o Chromium/Safari leem exatamente esta classe.
+ *    Arquivos de teste ficam de fora (citam as classes proibidas na asserção).
  * 2. As etiquetas renderizadas no editor da conversa saem com `text-xs` (12px),
  *    não com tamanho fixo abaixo do piso.
  * 3. A folga do botão flutuante "Nova conversa" mora DENTRO da rolagem
@@ -19,7 +24,8 @@
  * O jsdom não tem motor de layout; a régua aqui é a classe/estrutura que o
  * Chromium/Safari aplica, do mesmo modo que as cercas de layout do repo.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
@@ -56,6 +62,22 @@ function fonte(caminho: string): string {
   return readFileSync(caminho, "utf8");
 }
 
+/** Código de produção do Inbox, recursivo, sem os arquivos de teste. */
+function arquivosDeCodigoDoInbox(dir = "components/inbox"): string[] {
+  const saida: string[] = [];
+  for (const nome of readdirSync(dir)) {
+    const caminho = join(dir, nome);
+    if (statSync(caminho).isDirectory()) {
+      saida.push(...arquivosDeCodigoDoInbox(caminho));
+      continue;
+    }
+    if (!/\.(ts|tsx)$/.test(nome)) continue;
+    if (/\.(test|spec)\.(ts|tsx)$/.test(nome)) continue;
+    saida.push(caminho);
+  }
+  return saida;
+}
+
 function classes(el: Element): string[] {
   return (el.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
 }
@@ -73,6 +95,27 @@ describe("piso de 12px nos textos da Ficha do contato e das etiquetas (#6270)", 
         [],
       );
     }
+  });
+
+  it("a pasta do Inbox inteira fica no piso de 12px (a régua não passa por vacância)", () => {
+    const arquivos = arquivosDeCodigoDoInbox();
+    expect(arquivos.length, "a varredura não achou o código do Inbox").toBeGreaterThan(30);
+    expect(arquivos).toContain("components/inbox/ConversationListItem.tsx");
+    expect(arquivos).toContain("components/inbox/media/AudioPlayer.tsx");
+
+    const infratores: string[] = [];
+    for (const arquivo of arquivos) {
+      const linhas = fonte(arquivo).split("\n");
+      linhas.forEach((linha, indice) => {
+        for (const achado of linha.matchAll(/text-\[(\d+(?:\.\d+)?)px\]/g)) {
+          if (Number(achado[1]) < 12) infratores.push(`${arquivo}:${indice + 1} ${achado[0]}`);
+        }
+      });
+    }
+    expect(
+      infratores,
+      `texto abaixo do piso de 12px (use text-xs) em:\n${infratores.join("\n")}`,
+    ).toEqual([]);
   });
 
   it("as etiquetas da conversa renderizam em text-xs (12px)", () => {

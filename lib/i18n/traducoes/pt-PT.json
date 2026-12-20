@@ -525,5 +525,9 @@
   "A atualização do sistema está em andamento, com previsão de 15 a 30 minutos para retorno.": "A atualização do sistema está em curso, com previsão de 15 a 30 minutos para retorno.",
   "Você não tem permissão para agendar a atualização.": "Não tem permissão para agendar a atualização.",
   "Você não tem permissão para cancelar o agendamento da atualização.": "Não tem permissão para cancelar o agendamento da atualização.",
-  "Ela não começa mais sozinha: escolha um novo horário ou cancele o agendamento.": "Já não começa sozinha: escolha um novo horário ou cancele o agendamento."
+  "Ela não começa mais sozinha: escolha um novo horário ou cancele o agendamento.": "Já não começa sozinha: escolha um novo horário ou cancele o agendamento.",
+  "Percentual inteiro de 0 a 100, sobre o preço do plano pago. Vale para a instalação inteira e para os dois painéis de indicação. Sem valor gravado, vale 20%.": "Percentagem inteira de 0 a 100, sobre o preço do plano pago. Vale para toda a instalação e para os dois painéis de indicação. Sem valor guardado, vale 20%.",
+  "O novo percentual vale para todas as indicações, inclusive as que já existiam: o \"a receber\" é calculado na hora, e o sistema não guarda a comissão de meses anteriores.": "A nova percentagem vale para todas as indicações, incluindo as que já existiam: o \"a receber\" é calculado no momento, e o sistema não guarda a comissão de meses anteriores.",
+  "Salvar percentual": "Guardar percentagem",
+  "Percentual de comissão salvo.": "Percentagem de comissão guardada."
 }
