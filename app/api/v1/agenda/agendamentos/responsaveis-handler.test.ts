@@ -451,6 +451,12 @@ describe("opção POR SETOR (#5304) — quem está fora do setor não passa pela
           };
         }
         if (tabela === "user_organizations") return { data: [{ user_id: X }, { user_id: Y }], error: null };
+        // A rota lê os vínculos de `attendant_sector_members` quando a resposta
+        // traz só o escalar `setor` (#6434): aqui o escalar é o único vínculo
+        // que o cenário declara. Devolver vazio recusaria quem está no setor.
+        if (tabela === "attendant_sector_members") {
+          return { data: regra.setor ? [{ sector_id: regra.setor }] : [], error: null };
+        }
         return { data: [], error: null };
       };
       c.maybeSingle = resolve;
