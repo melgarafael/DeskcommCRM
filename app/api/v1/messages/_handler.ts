@@ -669,6 +669,71 @@ function extendBotSilence(current: string | null, now: string): string | undefin
   return candidate.toISOString();
 }
 
+/**
+ * A marca de quem ADIOU um envio antes do provedor (corte da agenda). Ao
+ * contrário de `queued_reason`, o vigia (`redriveQueued`) não a lê: só o replay
+ * do mesmo envio a leva (#6722).
+ */
+const CHAVE_DO_ADIAMENTO = "adiado_sem_envio";
+
+/**
+ * A TRAVA do replay (#6722), o mesmo protocolo do vigia (`redriveQueued`,
+ * `lib/agent-engine/edge/crm/session-reconciler.ts`): tirar a marca de espera
+ * num UPDATE condicionado a ela É o claim. Só leva quem tira; o outro lê zero
+ * linhas e não manda. Sem marca, a linha é um envio em voo, um que saiu e não
+ * foi marcado, ou uma que o vigia já levou — e mandá-la é mandar duas vezes.
+ * Envio em dobro é pior que não-envio.
+ */
+async function travarLinhaQueEspera(
+  supabase: SB,
+  m: Message,
+  requestId: string,
+): Promise<Message | null> {
+  const metadata = (m.metadata ?? {}) as Record<string, unknown>;
+  const marca =
+    metadata.queued_reason != null ? "queued_reason" : metadata[CHAVE_DO_ADIAMENTO] != null ? CHAVE_DO_ADIAMENTO : null;
+  if (marca === null) return null;
+  const { data, error } = await supabase
+    .from("messages")
+    .update({
+      metadata: Object.fromEntries(
+        Object.entries(metadata).filter(([k]) => k !== "queued_reason" && k !== CHAVE_DO_ADIAMENTO),
+      ),
+    })
+    .eq("organization_id", m.organization_id)
+    .eq("id", m.id)
+    .eq("status", "queued")
+    .is("external_id", null)
+    .not(`metadata->>${marca}`, "is", null)
+    .select(MSG_COLS)
+    .maybeSingle();
+  // Erro: a marca fica, e a linha segue de quem a levar depois — o vigia ou o
+  // próximo replay. Lançar é o que o agente lê como transiente.
+  if (error) throw new ApiError(500, "internal_error", undefined, requestId, "Não foi possível travar a mensagem para o reenvio.");
+  return (data as unknown as Message | null) ?? null;
+}
+
+/**
+ * O envio adiado pela agenda não saiu: marca a linha para o replay do mesmo
+ * envio levá-la (`travarLinhaQueEspera`). Sem a marca, ela fica `queued` para a
+ * Central (`recover-stuck-messages`) — não sair é o desfecho que a doutrina
+ * aceita; sair duas vezes, não.
+ */
+async function reservarAoReplay(supabase: SB, m: Message, requestId: string): Promise<void> {
+  const { error } = await supabase
+    .from("messages")
+    .update({ metadata: { ...((m.metadata ?? {}) as Record<string, unknown>), [CHAVE_DO_ADIAMENTO]: true } })
+    .eq("organization_id", m.organization_id)
+    .eq("id", m.id)
+    .eq("status", "queued")
+    .is("external_id", null)
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    logger.warn("messages.send.adiamento_nao_reservado", { message_id: m.id, request_id: requestId, motivo: error.message });
+  }
+}
+
 export async function sendMessageHandler(
   supabase: SB,
   ctx: HandlerCtx,
@@ -1572,7 +1637,7 @@ export async function sendMessageHandler(
     // (#6450) fecha antes: a linha existente É a ocorrência, e `queued` pode
     // ser o primeiro envio ainda no provedor — chamá-lo de novo duplicaria a
     // mensagem no cliente. Quem não liga o flag (reenvio manual, agente)
-    // continua reaproveitando a linha `queued` para mandar.
+    // continua reaproveitando a linha `queued` para mandar, depois da trava.
     if (
       ctx.envioAgendadoIdempotente ||
       ["sent", "delivered", "read", "failed"].includes(
@@ -1580,6 +1645,15 @@ export async function sendMessageHandler(
       )
     )
       return created as unknown as Message;
+    // A linha ainda não saiu: o replay a TRAVA antes de mandar, como o vigia
+    // (#6722). Sem a trava, outro dono (vigia ou o próprio primeiro envio)
+    // pode estar no provedor com ela — devolver sem mandar; o `queued` faz o
+    // agente reagendar por `SEND_QUEUED_RETRY_MS`.
+    if (!ctx.linhaJaTravada) {
+      const travada = await travarLinhaQueEspera(supabase, created as unknown as Message, ctx.requestId);
+      if (!travada) return created as unknown as Message;
+      created = travada as unknown as typeof created;
+    }
   }
   // O trigger `trg_limite_da_rede_na_insercao` (9639) é a rede de proteção do teto: duas
   // mensagens no mesmo segundo leem a mesma contagem, e quem perde a corrida volta aqui
@@ -2186,7 +2260,13 @@ export async function sendMessageHandler(
           ),
         );
       }
-      if (err instanceof StaleServiceBoundaryError || err instanceof AgendaDeferredError || err instanceof ApprovedReplyReceiptPersistenceError) throw err;
+      if (err instanceof AgendaDeferredError) {
+        // A agenda cortou ANTES do provedor: não saiu. Reservada ao replay deste
+        // mesmo envio, e fora do alcance do vigia, que não confere a agenda.
+        await reservarAoReplay(supabase, message, ctx.requestId);
+        throw err;
+      }
+      if (err instanceof StaleServiceBoundaryError || err instanceof ApprovedReplyReceiptPersistenceError) throw err;
       const msg = err instanceof Error ? err.message : adapter.codes.unknownError;
       // `storage_sign_failed` fica literal: é falha do NOSSO Storage, não do
       // canal — a URL assinada é montada antes de qualquer coisa tocar o adapter.
