@@ -118,9 +118,14 @@ function arquivoPng(): File {
   return new File([new Uint8Array([137, 80, 78, 71])], "a.png", { type: "image/png" });
 }
 
-function chamar(conversa: string, cabecalhos: Record<string, string> = {}): Promise<Response> {
+function chamar(
+  conversa: string,
+  cabecalhos: Record<string, string> = {},
+  opcoes: { arquivo?: File; comoDocumento?: string } = {},
+): Promise<Response> {
   const form = new FormData();
-  form.set("file", arquivoPng());
+  form.set("file", opcoes.arquivo ?? arquivoPng());
+  if (opcoes.comoDocumento !== undefined) form.set("como_documento", opcoes.comoDocumento);
   const req = new NextRequest(`http://localhost/api/v1/conversations/${conversa}/notes/media`, {
     method: "POST",
     headers: cabecalhos,
@@ -183,6 +188,28 @@ describe("POST /api/v1/conversations/[id]/notes/media — token de integração"
     // Nenhuma linha de tabela é gravada: o anexo só vai para o bucket.
     expect(cadeiasDeEscrita(falso.cadeias)).toEqual([]);
     expect(requireRole).not.toHaveBeenCalled();
+  });
+
+  it("com como_documento=1 aceita .odt como documento na nota; sem a marca recusa com 415", async () => {
+    // #6439: a recusa curta vale só com a marca do menu "+ › Documento"; sem
+    // ela vale a allowlist da main, que deixa .odt de fora.
+    const odt = new File([new Uint8Array([1, 2, 3])], "contrato.odt", {
+      type: "application/vnd.oasis.opendocument.text",
+    });
+    tokenDe(ORG_A, TOKEN_A);
+
+    const comMarca = await chamar(CONV_A, COMO_A, { arquivo: odt, comoDocumento: "1" });
+    expect(comMarca.status, await comMarca.clone().text()).toBe(200);
+    expect((await jsonDe(comMarca)).data).toMatchObject({ kind: "document" });
+    expect(falso.uploads).toHaveLength(1);
+    expect(falso.uploads[0]).toMatchObject({ bucket: "internal-media" });
+
+    falso = montarFalso();
+    vi.mocked(createAdminClient).mockReturnValue(falso.cliente as never);
+    const semMarca = await chamar(CONV_A, COMO_A, { arquivo: odt });
+    expect(semMarca.status).toBe(415);
+    expect((await jsonDe(semMarca)).error?.code).toBe("unsupported_media_type");
+    expect(falso.uploads).toHaveLength(0);
   });
 
   it("token de B não alcança o recurso de A: 404 not_found, nada sobe e nenhuma escrita acontece", async () => {

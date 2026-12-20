@@ -104,6 +104,15 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   }
   const notaDeVoz = marca.data === "1";
 
+  // A marca do menu "+ › Documento" (#6439): o molde é o `nota_de_voz` acima.
+  // Só com ela o upload aceita tipo fora da allowlist (recusa curta); sem ela
+  // — arrastar, colar, token, MCP — a regra é a da `main`.
+  const marcaDocumento = z.literal("1").nullable().safeParse(form?.get("como_documento") ?? null);
+  if (!marcaDocumento.success) {
+    return fail("validation_failed", t("Campo 'como_documento' inválido."), 422, { requestId });
+  }
+  const comoDocumento = marcaDocumento.data === "1";
+
   const bruto = Buffer.from(await file.arrayBuffer());
 
   // Daqui para baixo é a MESMA função que a ferramenta do MCP chama. Nota de
@@ -119,6 +128,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     mime: file.type || "application/octet-stream",
     filename: file.name,
     notaDeVoz,
+    comoDocumento,
     traduzir: t,
   });
   if (!resultado.ok) {

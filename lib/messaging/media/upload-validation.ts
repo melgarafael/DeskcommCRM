@@ -119,12 +119,17 @@ export function kindFromMime(mime: string): MessageKind | null {
  * A recusa CURTA do envio (#6439).
  *
  * O menu "+ › Documento" aceita qualquer arquivo, como o WhatsApp — e por isso
- * a allowlist fechada (`DOCUMENT_MIMES`) deixou de decidir o que pode subir:
- * .odt, .rar, .heic, .json e o que mais o operador escolher entram como
- * documento. O único veto que resta é o arquivo que o aparelho do cliente
- * executa ou abre como página (executável, script, HTML). A extensão entra
- * porque o navegador manda `application/octet-stream` — ou vazio — para um
- * `.exe`, e o MIME sozinho deixaria passar.
+ * a allowlist fechada (`DOCUMENT_MIMES`) deixa de decidir o que pode subir
+ * QUANDO o upload chega marcado como `como_documento`: .odt, .rar, .heic,
+ * .json e o que mais o operador escolher entram como documento. O único veto
+ * que resta é o arquivo que o aparelho do cliente executa ou abre como página
+ * (executável, script, HTML). A extensão entra porque o navegador manda
+ * `application/octet-stream` — ou vazio — para um `.exe`, e o MIME sozinho
+ * deixaria passar.
+ *
+ * SEM a marca vale a allowlist da `main`: a troca pela recusa curta fica
+ * restrita ao + › Documento, e as outras portas (arrastar, colar, token, MCP,
+ * nota interna) continuam recusando o que sempre recusaram.
  */
 const EXTENSOES_RECUSADAS = new Set([
   "exe", "msi", "msp", "bat", "cmd", "com", "scr", "pif", "cpl", "dll", "ps1", "vbs", "vbe", "hta", "jar", "sh", "app",
@@ -160,20 +165,36 @@ function extensaoDoNome(nome: string | null | undefined): string {
 type Ok = { ok: true; kind: MessageKind };
 type Fail = { ok: false; code: "unsupported_media_type" | "payload_too_large" | "validation_failed"; message: string };
 
+export interface OpcoesDeValidacaoDeMidia {
+  /**
+   * O arquivo veio do menu "+ › Documento" (#6439): vale a recusa curta
+   * (executável/conteúdo ativo por MIME ou extensão) e qualquer outro tipo
+   * entra como documento. Sem esta marca — arrastar, colar, token, MCP, nota
+   * interna — vale a allowlist fechada da `main`.
+   */
+  comoDocumento?: boolean;
+}
+
 export function validateOutboundMedia(
   mime: string,
   sizeBytes: number,
   filename?: string | null,
+  opcoes?: OpcoesDeValidacaoDeMidia,
 ): Ok | Fail {
   if (!sizeBytes || sizeBytes <= 0) {
     return { ok: false, code: "validation_failed", message: "Arquivo vazio." };
   }
   const recusa = recusaDeAnexoGrande(sizeBytes);
   if (recusa) return { ok: false, code: "payload_too_large", message: recusa };
-  const base = (mime || "").split(";")[0]!.trim().toLowerCase();
-  if (MIMES_RECUSADOS.has(base) || EXTENSOES_RECUSADAS.has(extensaoDoNome(filename))) {
-    return { ok: false, code: "unsupported_media_type", message: "Tipo de arquivo não suportado." };
+  if (opcoes?.comoDocumento === true) {
+    const base = (mime || "").split(";")[0]!.trim().toLowerCase();
+    if (MIMES_RECUSADOS.has(base) || EXTENSOES_RECUSADAS.has(extensaoDoNome(filename))) {
+      return { ok: false, code: "unsupported_media_type", message: "Tipo de arquivo não suportado." };
+    }
+    // Tipo que a allowlist antiga não nomeava ainda é arquivo: sai como documento.
+    return { ok: true, kind: kindFromMime(mime) ?? "document" };
   }
-  // Tipo que a allowlist antiga não nomeava ainda é arquivo: sai como documento.
-  return { ok: true, kind: kindFromMime(mime) ?? "document" };
+  const kind = kindFromMime(mime);
+  if (kind) return { ok: true, kind };
+  return { ok: false, code: "unsupported_media_type", message: "Tipo de arquivo não suportado." };
 }

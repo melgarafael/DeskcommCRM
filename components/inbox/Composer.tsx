@@ -1005,7 +1005,14 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     const indiceLegenda = indiceDaLegenda(pendingFiles);
     try {
       for (const [indice, arquivo] of pendingFiles.entries()) {
-        const uploaded = await upload.mutateAsync({ conversationId, file: arquivo, destino });
+        const uploaded = await upload.mutateAsync({
+          conversationId,
+          file: arquivo,
+          destino,
+          // #6439: a marca viaja também no UPLOAD — é ela que decide entre a
+          // recusa curta do Documento e a allowlist da main.
+          ...(pendingComoDocumento ? { comoDocumento: true } : {}),
+        });
         if (destino === "nota") {
           await createNote.mutateAsync({
             conversation_id: conversationId,

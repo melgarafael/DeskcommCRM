@@ -236,6 +236,8 @@ describe("o botão + entrega vários anexos na fila do compositor (#4364)", () =
     const subido = deps.uploadMutateAsync.mock.calls[0]![0] as { file: File };
     expect(subido.file.name).toBe("foto.jpg");
     expect(subido.file.type).toBe("image/jpeg");
+    // #6439: a marca também viaja no UPLOAD — é ela que abre a recusa curta no servidor.
+    expect(deps.uploadMutateAsync.mock.calls[0]![0]).toMatchObject({ comoDocumento: true, destino: "mensagem" });
   });
 
   it.each([
@@ -283,6 +285,8 @@ describe("o botão + entrega vários anexos na fila do compositor (#4364)", () =
     const enviado = deps.sendMutate.mock.calls[0]![0] as Record<string, unknown>;
     expect(enviado).toMatchObject({ type: "image" });
     expect(enviado).not.toHaveProperty("como_documento");
+    // CONTROLE do upload: sem passar pelo Documento, a marca não vai no multipart.
+    expect(deps.uploadMutateAsync.mock.calls[0]![0]).not.toHaveProperty("comoDocumento");
   });
 
 });
