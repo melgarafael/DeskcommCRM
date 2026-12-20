@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { requireRole } from "@/lib/auth/require-role";
-import { agendaDeLeitura, conferirSelecaoFeegow, filtrosDaAgenda, selecaoAgenda } from "@/lib/feegow/cliente";
+import {
+  agendaDeLeitura,
+  conferirSelecaoFeegow,
+  filtrosDaAgenda,
+  selecaoAgenda,
+} from "@/lib/feegow/cliente";
 import { fail, ok } from "@/lib/api/wrappers";
 import { apiDaConexao, bancoFeegow, carregarConexao, feegowLigado } from "@/lib/feegow/conexao";
 
@@ -22,8 +27,26 @@ export async function GET(req: Request) {
       return fail("invalid_request", "Configure a conexão com o Feegow.", 409, { requestId });
     const api = await apiDaConexao(db, conexao.segredo);
     if (visao.data === "geral") {
-      const agenda = await api.agendaGeral(conexao.agenda.unidade_id, dia.data);
-      return ok({ vagas: null, agenda }, { requestId });
+      const [agenda, situacoes] = await Promise.allSettled([
+        api.agendaGeral(conexao.agenda.unidade_id, dia.data),
+        api.situacoes(),
+      ]);
+      if (agenda.status === "rejected") {
+        return fail(
+          "upstream_unavailable",
+          "O Feegow não retornou a agenda. Confira a conexão e tente novamente.",
+          502,
+          { requestId },
+        );
+      }
+      return ok(
+        {
+          vagas: null,
+          agenda: agenda.value,
+          situacoes: situacoes.status === "fulfilled" ? situacoes.value : [],
+        },
+        { requestId },
+      );
     }
     const resolvida = z
       .object(agendaDeLeitura.shape)

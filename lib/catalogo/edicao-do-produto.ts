@@ -79,7 +79,7 @@ export function rascunhoDaEdicao(produto: Produto): RascunhoDaEdicao {
     categoria: produto.categoria ?? "",
     capacidade: produto.capacidade ?? "",
     preco: centavosParaTexto(produto.preco_cents),
-    custo: centavosParaTexto(produto.custo_cents),
+    custo: centavosParaTexto(produto.custo_cents ?? null),
     quantidade: String(produto.quantidade),
     controla_estoque: produto.controla_estoque,
   };
@@ -131,7 +131,7 @@ export function corpoDaEdicao(
   if (categoria !== (produto.categoria ?? "")) corpo.categoria = categoria;
   if (capacidade !== (produto.capacidade ?? "")) corpo.capacidade = capacidade;
   if (preco !== produto.preco_cents) corpo.preco_cents = preco;
-  if (custo !== produto.custo_cents) corpo.custo_cents = custo;
+  if (custo !== (produto.custo_cents ?? null)) corpo.custo_cents = custo;
   if (rascunho.controla_estoque !== produto.controla_estoque) {
     corpo.controla_estoque = rascunho.controla_estoque;
   }

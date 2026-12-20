@@ -127,6 +127,35 @@ describe("seleção explícita de fontes e destino", () => {
     expect(screen.getByText(/Leitura permitida/)).toBeVisible();
     expect(screen.getByText(/Leitura em andamento/)).toBeVisible();
   });
+  it("avisa quando há conexão saudável e nenhuma agenda marcada como destino", async () => {
+    api.get.mockResolvedValue({
+      data: {
+        ...catalog,
+        calendars: catalog.calendars.map((c) => ({ ...c, is_destination: false })),
+      },
+    });
+    open(<AgendasConectadas />);
+    await screen.findByText("Secundária");
+    expect(
+      screen.getByText(/nenhuma agenda está marcada como destino dos novos compromissos/),
+    ).toBeVisible();
+  });
+  it("não avisa quando há destino gravável nem quando só existe conexão desconectada", async () => {
+    open(<AgendasConectadas />);
+    await screen.findByText("Secundária");
+    expect(screen.queryByText(/nenhuma agenda está marcada como destino/)).toBeNull();
+    cleanup();
+    api.get.mockResolvedValue({
+      data: {
+        ...catalog,
+        connections: catalog.connections.map((c) => ({ ...c, status: "disconnected" })),
+        calendars: catalog.calendars.map((c) => ({ ...c, is_destination: false })),
+      },
+    });
+    open(<AgendasConectadas />);
+    await screen.findByText("Secundária");
+    expect(screen.queryByText(/nenhuma agenda está marcada como destino/)).toBeNull();
+  });
 });
 describe("decisão de conflito e retry no detalhe", () => {
   it("mostra ambos horários e decide com os valores exatos, sem conversão bigint", async () => {

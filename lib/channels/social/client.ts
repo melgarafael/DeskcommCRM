@@ -42,6 +42,14 @@ const accountSchema = z.object({
   displayName: z.string().nullish(),
   isActive: z.boolean(),
   profileId: z.union([z.string(), z.object({ _id: z.string(), name: z.string().optional() })]),
+  /**
+   * O id da conta NA plataforma, estável entre reconexões
+   * (docs.zernio.com/accounts/list-accounts). É dele que sai o id do canal do
+   * YouTube (`UC…`) gravado em `metadata.youtube_channel_id` — ver
+   * `./youtube/identidade.ts`. `nullish` porque o provedor pode não devolver
+   * para toda conta; quem precisa DELE recusa em vez de gravar vazio.
+   */
+  platformUserId: z.string().nullish(),
 });
 export type SocialAccount = z.infer<typeof accountSchema>;
 export async function listSocialAccounts(key: string, profileId: string): Promise<SocialAccount[]> {

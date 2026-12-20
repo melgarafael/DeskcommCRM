@@ -26,7 +26,6 @@ import {
 } from "@/lib/inbox/contagens-em-uma-passada";
 import { aplicarMarcadores, modoDeEtiqueta } from "@/lib/inbox/marcador-da-conversa";
 import { createClient } from "@/lib/supabase/server";
-import { idsDeContatosPessoais, idsDeContatosPessoaisVisiveis } from "../_handler";
 
 export const dynamic = "force-dynamic";
 
@@ -203,10 +202,9 @@ export async function GET(req: NextRequest): Promise<Response> {
   // filtros auxiliares. Herdar tira a opção de esquecer: não existe o caminho
   // "montei uma contagem e não pus o filtro".
   //
-  // Pessoal não soma em nenhuma aba (spec 21, etapa 7 — critério 3): ao marcar,
-  // a contagem cai exatamente nas não-lidas daquele contato. A MESMA exclusão
-  // da lista, pela mesma primitiva — sem ela o badge diria o que a aba esconde.
-  const pessoais = await idsDeContatosPessoais(supabase, org);
+  // Pessoal não soma em nenhuma aba (spec 21, etapa 7): o corte vai no campo
+  // calculado `contato_pessoal` (migration 9765) dentro da fábrica abaixo, sem
+  // lista de ids/limite — badge e lista fecham para qualquer quantidade.
   // Canal desativado nunca entra na inbox: o mesmo corte da lista, para badge
   // e aba nunca divergirem.
   const idsDesativados = await idsDosCanaisDesativados(supabase, org);
@@ -219,16 +217,13 @@ export async function GET(req: NextRequest): Promise<Response> {
     selecao: { count?: "exact"; head?: true },
     filtrosDaAba: readonly FiltroDeContagem[] = auxiliares,
     /**
-     * #4434 — a aba "Pessoal" INVERTE a exclusão: em vez de subtrair os contatos
-     * pessoais, conta só os que ESTE usuário pode ver. Vem como argumento da
-     * fábrica, e não como consulta solta, porque montar contagem por fora de
-     * `consultaCom()` é a única forma de o badge deixar de herdar organização,
-     * auxiliares e não-lidas — e há cerca para isso.
-     *
-     * `undefined` = régua de sempre (pessoal fora). Conjunto vazio nunca chega
-     * aqui: quem chama responde zero sem consultar o banco.
+     * #4434 — a aba "Pessoal" INVERTE a exclusão: em vez de excluir os contatos
+     * pessoais, conta só os donos deste usuário. Chega como o id do dono e vira
+     * o par de campos calculados `contato_pessoal=true` +
+     * `contato_dono_pessoal=<id>` (migration 9765), sem lista de ids.
+     * `undefined` = régua de sempre (pessoal fora).
      */
-    pessoalVisivel?: readonly string[],
+    donoId?: string,
   ) => {
     let q = supabase
       .from("conversations")
@@ -238,8 +233,11 @@ export async function GET(req: NextRequest): Promise<Response> {
     for (const [coluna, valor] of filtrosDaAba) q = q.eq(coluna, valor);
     // O marcador entra pela régua da LISTA — a mesma função, não uma segunda.
     q = aplicarMarcadores(q, marcadores, modo);
-    if (pessoalVisivel) q = q.in("contact_id", [...pessoalVisivel]);
-    else if (pessoais.length > 0) q = q.not("contact_id", "in", `(${pessoais.join(",")})`);
+    if (donoId) {
+      q = q.eq("contato_pessoal", true).eq("contato_dono_pessoal", donoId);
+    } else {
+      q = q.eq("contato_pessoal", false);
+    }
     if (soNaoLidas) q = q.gt("unread_count_for_assignee", 0);
     return q;
   };
@@ -252,8 +250,8 @@ export async function GET(req: NextRequest): Promise<Response> {
    */
   const countExact = (
     filtrosDaAba: readonly FiltroDeContagem[] = auxiliares,
-    pessoalVisivel?: readonly string[],
-  ) => consultaCom({ count: "exact", head: true }, filtrosDaAba, pessoalVisivel);
+    donoId?: string,
+  ) => consultaCom({ count: "exact", head: true }, filtrosDaAba, donoId);
   /**
    * As LINHAS das pastas de histórico — no máximo `TETO_DAS_PASTAS`, sem `count`.
    *
@@ -264,8 +262,8 @@ export async function GET(req: NextRequest): Promise<Response> {
    */
   const linhasCom = (
     filtrosDaAba: readonly FiltroDeContagem[] = auxiliares,
-    pessoalVisivel?: readonly string[],
-  ) => consultaCom({}, filtrosDaAba, pessoalVisivel).limit(TETO_DAS_PASTAS);
+    donoId?: string,
+  ) => consultaCom({}, filtrosDaAba, donoId).limit(TETO_DAS_PASTAS);
 
   // Espelha tabToFilter (InboxLayout): unassigned = fila aberta sem dono;
   // mine = atribuídas a mim e ainda ABERTAS; all = tudo que o usuário VÊ.
@@ -330,10 +328,8 @@ export async function GET(req: NextRequest): Promise<Response> {
     idsParticipadas = [];
   }
 
-  // Quem vê qual pessoal (#4434): só o DONO da marca. A MESMA função que a lista
-  // usa — duas réguas divergem na primeira condição nova, e aqui a divergência
-  // seria um badge contando o pessoal de outra pessoa.
-  const pessoaisVisiveis = await idsDeContatosPessoaisVisiveis(supabase, org, user.id);
+  // Quem vê qual pessoal (#4434) é decidido no banco pelo campo
+  // `contato_dono_pessoal = user.id` (migration 9765), sem buscar a lista de ids.
 
   // ─── A CONTAGEM POR FILA (#3876) ──────────────────────────────────────────
   //
@@ -398,8 +394,6 @@ export async function GET(req: NextRequest): Promise<Response> {
       participadas: idsParticipadas,
       comandos: comandosFila,
       desativados: idsDesativados,
-      pessoais,
-      pessoaisVisiveis,
       setores: idsDasFilas,
       teto: TETO_DAS_PASTAS,
     });
@@ -474,13 +468,10 @@ export async function GET(req: NextRequest): Promise<Response> {
     // pasta que só cresce.
     linhasCom().eq("status", "archived").then(placarDasLinhas),
     // A aba "Pessoal" (#4434): conta o MESMO que ela lista — o pessoal DESTE
-    // usuário, em qualquer status, sem os canais desativados. NÃO pode usar a
-    // régua de `undefined`, que EXCLUI pessoal: badge que conta o que a aba
-    // esconde manda o atendente procurar trabalho que não existe.
-    // EXATA, como as demais abas acionáveis: é fila de leitura, não arquivo.
-    pessoaisVisiveis.length === 0
-      ? Promise.resolve({ count: 0, error: null })
-      : countExact(auxiliares, pessoaisVisiveis),
+    // usuário, em qualquer status, sem os canais desativados. O filtro de dono
+    // vai no banco (`contato_dono_pessoal = user.id`); se não tiver pessoal, a
+    // contagem volta 0 naturalmente. EXATA, como as demais abas acionáveis.
+    countExact(auxiliares, user.id),
     ]);
 
     const firstErr =
