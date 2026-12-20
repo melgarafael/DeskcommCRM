@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const estado = vi.hoisted(() => ({ linha: null as unknown, erro: null as unknown, caminho: null as string | null, documento: false }));
+const estado = vi.hoisted(() => ({ linha: null as unknown, erro: null as unknown, caminho: null as string | null, documento: false, mfaEmDivida: false }));
 const adminClient = {
   from: () => ({
     select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: estado.linha, error: estado.erro }) }) }),
@@ -12,7 +12,11 @@ vi.mock("@/lib/auth/server", () => ({
   loadAuthUser: async () => ({ id: "user-1", idioma: "pt-BR", is_platform_admin: false, support: null, organizations: [] }),
   resolveActiveOrg: async () => ({ orgId: "org-1", role: "admin", interface_settings: null }),
   isMfaEnrolled: async () => true,
-  exigirProvaDeMfa: async () => {},
+  // Dublê com estado, não no-op: com a guarda muda, o redirect de `/app` pode
+  // subir para antes dela sem nenhum teste reprovar.
+  exigirProvaDeMfa: async () => {
+    if (estado.mfaEmDivida) throw new Error(`redirect:/login/mfa?next=${encodeURIComponent(estado.caminho ?? "/app")}`);
+  },
   requiresMfa: async () => false,
 }));
 vi.mock("@/lib/auth/vinculo-revogado", () => ({ acessoFoiRevogado: async () => false }));
@@ -45,6 +49,7 @@ beforeEach(() => {
   estado.erro = null;
   estado.caminho = null;
   estado.documento = false;
+  estado.mfaEmDivida = false;
 });
 
 describe("layout de /app × org parada", () => {
@@ -84,6 +89,14 @@ describe("layout de /app × a entrada /app", () => {
     estado.linha = { onboarded_at: "2026-01-01", status: "suspended", settings: null };
     const { default: AppLayout } = await import("@/app/app/layout");
     await expect(AppLayout({ children: null })).rejects.toThrow("redirect:/account-suspended");
+  });
+
+  it("em /app, a prova de MFA vem antes: quem deve a prova vai para /login/mfa, não para /app/inbox", async () => {
+    estado.caminho = "/app";
+    estado.documento = true;
+    estado.mfaEmDivida = true;
+    const { default: AppLayout } = await import("@/app/app/layout");
+    await expect(AppLayout({ children: null })).rejects.toThrow("redirect:/login/mfa?next=%2Fapp");
   });
 
   it("em /app fora da carga de documento (RSC, Server Action), NÃO redireciona: entrava em laço", async () => {
