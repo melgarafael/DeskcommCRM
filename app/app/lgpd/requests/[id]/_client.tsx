@@ -161,6 +161,7 @@ export function LgpdRequestDetail({ id, hrefDaLista = "/app/lgpd/requests" }: Pr
           status={request.status}
           attempts={request.attempts}
           errorMessage={request.error_message}
+          requestPayload={request.request_payload}
         />
       </div>
 

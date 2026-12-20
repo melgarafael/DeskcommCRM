@@ -46,12 +46,19 @@ export const STATUS_ENCERRADOS: readonly LgpdRequestStatus[] = ["completed", "fa
  *   novo), então parte pode estar apagada.
  * - a trava da reinstalação recente do `store/redact`: o worker para ANTES de
  *   desconectar ou anonimizar qualquer coisa. É a saída "não é nosso" (#6680).
+ *
+ * Nunca o que uma pessoa já APROVOU (`request_payload.aprovacao_manual`): a
+ * aprovação passa por cima da trava, e um pedido aprovado que voltou à revisão
+ * pode ter executado em parte mesmo com o `error_message` antigo da trava.
  */
 export function podeSerRecusado(pedido: {
   status: string;
   attempts: number;
   error_message: string | null;
+  request_payload: unknown;
 }): boolean {
+  const payload = pedido.request_payload as { aprovacao_manual?: unknown } | null;
+  if (payload?.aprovacao_manual === true) return false;
   if (pedido.status === "received") return pedido.attempts === 0;
   return pedido.status === "pending_review" && pedido.error_message === "store_redact_reinstalacao_recente";
 }

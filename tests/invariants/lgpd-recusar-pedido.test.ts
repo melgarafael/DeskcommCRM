@@ -76,6 +76,7 @@ async function pedido(campos: {
   attempts?: number;
   errorMessage?: string | null;
   contato?: string | null;
+  payload?: Record<string, unknown>;
 }): Promise<string> {
   const id = randomUUID();
   const tipo = campos.tipo ?? "redact";
@@ -83,7 +84,7 @@ async function pedido(campos: {
     `insert into lgpd_requests
        (id, organization_id, request_type, source, contact_id, status, attempts, error_message,
         received_at, due_at, request_payload, scope)
-     values ($1, $2, $3, 'nuvemshop', $4, $5, $6, $7, now(), now() + interval '15 days', '{}'::jsonb, $8)`,
+     values ($1, $2, $3, 'nuvemshop', $4, $5, $6, $7, now(), now() + interval '15 days', $9::jsonb, $8)`,
     [
       id,
       campos.org ?? ORG,
@@ -93,6 +94,7 @@ async function pedido(campos: {
       campos.attempts ?? 0,
       campos.errorMessage ?? null,
       tipo === "store_redact" ? "tenant" : "contact",
+      JSON.stringify(campos.payload ?? {}),
     ],
   );
   return id;
@@ -188,6 +190,16 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
     ["recebido depois de uma passada que falhou", { status: "received", attempts: 1 }],
     ["em revisão depois de executar em parte", { status: "pending_review", attempts: 1, errorMessage: "no_local_footprint" }],
     ["já recusado", { status: "refused" }],
+    [
+      "aprovado à mão que voltou à revisão com o motivo velho da trava",
+      {
+        status: "pending_review",
+        attempts: 3,
+        tipo: "store_redact",
+        errorMessage: "store_redact_reinstalacao_recente",
+        payload: { aprovacao_manual: true },
+      },
+    ],
   ] as const)("pedido %s dá 409 e não muda", async (_nome, campos) => {
     h.orgAtual = ORG;
     const id = await pedido(campos);
