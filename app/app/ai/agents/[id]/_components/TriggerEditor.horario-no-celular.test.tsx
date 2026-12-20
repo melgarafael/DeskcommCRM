@@ -21,6 +21,8 @@ import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
+import { FUSOS_OFERECIDOS } from "@/lib/tempo/fusos";
+
 import { TriggerEditor, type TriggerValue } from "./TriggerEditor";
 
 const COM_HORARIO: TriggerValue = {
@@ -73,5 +75,30 @@ describe("tela do agente: topo do horário de atendimento no celular", () => {
     // Sem três colunas fixas: é exatamente a classe que cortava "08:00" e "Americ".
     expect(grade.className).not.toMatch(/(^|\s)grid-cols-3(\s|$)/);
     expect(grade.className).not.toMatch(/(^|\s)(md|lg):grid-cols-/);
+  });
+
+  // Empilhado em 390 px o fuso tem 216 px úteis, e o maior nome oferecido
+  // (233 px em 16 px) ainda corta por ~2 letras; em 375, por ~4. Fazer caber
+  // pediria fonte < 16 px (zoom de foco do iPhone) ou tirar padding do sistema.
+  // O nome inteiro fica no `title` — que não muda o desenho em largura nenhuma.
+  it("o campo do fuso leva o nome inteiro no title, inclusive o maior oferecido", () => {
+    const maior = FUSOS_OFERECIDOS.map((f) => f.codigo).reduce((a, b) => (b.length > a.length ? b : a));
+    expect(maior).toBe("America/Argentina/Buenos_Aires");
+
+    const comFuso = (timezone: string): TriggerValue => ({
+      ...COM_HORARIO,
+      filters: {
+        ...COM_HORARIO.filters,
+        business_hours: { ...COM_HORARIO.filters.business_hours!, timezone },
+      },
+    });
+    const { container, rerender } = render(<TriggerEditor value={comFuso(maior)} onChange={vi.fn()} />);
+    const fuso = container.querySelector<HTMLInputElement>("#bh_tz")!;
+    expect(fuso).toHaveValue(maior);
+    expect(fuso).toHaveAttribute("title", maior);
+
+    // Acompanha o valor, não congela o primeiro.
+    rerender(<TriggerEditor value={comFuso("America/Sao_Paulo")} onChange={vi.fn()} />);
+    expect(fuso).toHaveAttribute("title", "America/Sao_Paulo");
   });
 });

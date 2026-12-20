@@ -647,9 +647,16 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
             <div className="grid grid-cols-1 gap-2 @min-[24rem]:grid-cols-3">
               <div className="space-y-1">
                 <Label htmlFor="bh_tz">{t("Fuso horário")}</Label>
+                {/* `title`: o nome inteiro do fuso, sem mexer no desenho. Empilhado, o
+                    campo tem 216 px úteis em 390 e 201 em 375; o maior de
+                    `FUSOS_OFERECIDOS` ("America/Argentina/Buenos_Aires") pede 233 em
+                    16 px. Os 32 px só sairiam do `px-4` do Input, do padding dos
+                    cartões e da página, ou de fonte abaixo de 16 px, que devolve o
+                    zoom de foco do iPhone (ver `components/ui/input.tsx`). */}
                 <Input
                   id="bh_tz"
                   value={bh.timezone}
+                  title={bh.timezone}
                   onChange={(e) => patchBh({ timezone: e.target.value })}
                   disabled={disabled}
                 />
