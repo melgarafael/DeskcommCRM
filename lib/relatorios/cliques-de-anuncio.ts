@@ -215,7 +215,7 @@ select
 export async function consultarCliquesDeAnuncioDoPeriodo(
   orgId: string,
   janela: JanelaDoRelatorio,
-  origem: OrigemDeClique | "todas" = "todas",
+  origem: Origem | "todas" = "todas",
   teto: number = TETO_DE_ENTRADAS,
 ): Promise<CliquesDeAnuncioDoPeriodo> {
   const dados = await queryOne<{
