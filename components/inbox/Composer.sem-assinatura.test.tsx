@@ -4,7 +4,8 @@
  * O botão «Enviar» continua mandando a mensagem de sempre, sem o campo novo; o
  * menu ao lado dele oferece «Enviar sem assinatura», que põe
  * `sem_assinatura: true` no corpo do envio. A opção só existe em RESPOSTA —
- * nota interna não passa pelo canal e não tem assinatura para pular.
+ * nota interna não passa pelo canal e não tem assinatura para pular — e só
+ * quando a organização assina as mensagens dos atendentes (`assinaHumanos`).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -100,8 +101,10 @@ vi.mock("@/components/inbox/composer/EmojiButton", () => ({
 
 import { Composer } from "./Composer";
 
-function renderComposer() {
-  return render(<Composer conversationId="conv-1" contactName="Rafael Melgaço" />);
+function renderComposer({ assinaHumanos = true }: { assinaHumanos?: boolean } = {}) {
+  return render(
+    <Composer conversationId="conv-1" contactName="Rafael Melgaço" assinaHumanos={assinaHumanos} />,
+  );
 }
 
 async function digitar(texto: string) {
@@ -141,6 +144,14 @@ describe("Composer — Enviar sem assinatura (#6541)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Nota interna" }));
     await digitar("anotação");
 
+    expect(screen.queryByRole("button", { name: "Opções de envio" })).toBeNull();
+  });
+
+  it("com a assinatura dos atendentes desligada (o padrão), o menu não aparece", async () => {
+    renderComposer({ assinaHumanos: false });
+    await digitar("oi");
+
+    expect(screen.getByRole("button", { name: "Enviar" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Opções de envio" })).toBeNull();
   });
 });

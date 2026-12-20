@@ -226,6 +226,14 @@ interface Props {
    * Vem de fora porque é o `InboxLayout` que conhece o canal da conversa.
    */
   recusaNotaDeVoz?: boolean;
+  /**
+   * A organização assina as mensagens dos atendentes (`assinatura_mensagens.humanos`).
+   * Só com `true` aparece o menu «Enviar sem assinatura» (#6541): com a
+   * assinatura desligada — o padrão de fábrica — nada é assinado e a opção
+   * prometeria uma diferença que não existe. Vem do servidor, pela página da
+   * Inbox; quem não passa (ligação, chat do funil) fica sem o menu.
+   */
+  assinaHumanos?: boolean;
 }
 
 export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
@@ -252,6 +260,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     usuarioId = null,
     onAbrirConversa,
     recusaNotaDeVoz = false,
+    assinaHumanos = false,
   },
   ref,
 ) {
@@ -1605,7 +1614,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               <PaperPlaneTilt size={16} weight="fill" aria-hidden />
             </Button>
           )}
-          {mostrarEnviar && mode === "reply" && (
+          {assinaHumanos && mostrarEnviar && mode === "reply" && (
             /* #6541: o menu é a porta da opção "Enviar sem assinatura" no
                botão de enviar. Fica como gatilho próprio (não dentro do
                Enviar) porque o clique principal continua mandando a mensagem

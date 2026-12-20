@@ -64,6 +64,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
+import { audit } from "@/lib/audit";
 
 const mockedNomes = vi.mocked(nomesDosAtendentes);
 const mockedNomeDoAgente = vi.mocked(nomeDoAgenteDeIA);
@@ -134,6 +135,7 @@ afterEach(() => {
   mockedNomes.mockReset();
   mockedNomes.mockResolvedValue(new Map());
   mockedNomeDoAgente.mockClear();
+  vi.mocked(audit).mockClear();
 });
 
 describe("a assinatura sai pela cadeia de envio, sem poluir messages.body", () => {
@@ -177,7 +179,34 @@ describe("a assinatura sai pela cadeia de envio, sem poluir messages.body", () =
       expect.objectContaining({ message: cupom }),
     );
     expect(capturas.inserts.messages!.at(-1)?.["body"]).toBe(cupom);
-    // O campo é só do pedido: não vira coluna nem metadata na linha gravada.
+    // A escolha fica GRAVADA na linha: a edição e os dois reenvios a leem para
+    // não voltar a assinar (o porquê em `lib/messaging/assinatura.ts`)…
+    expect(capturas.inserts.messages!.at(-1)?.["metadata"]).toEqual(
+      expect.objectContaining({ sem_assinatura: true }),
+    );
+    // …e aparece no registro do envio, para o gestor ver quem pulou a assinatura.
+    expect(vi.mocked(audit)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "message.sent",
+        metadata: expect.objectContaining({ sem_assinatura: true }),
+      }),
+    );
+  });
+
+  it("#6541 · a marca de sem assinatura é do servidor: forjada no metadata, não é gravada", async () => {
+    mockedNomes.mockResolvedValue(new Map([[USER, "carlos gaban"]]));
+    vi.stubEnv("ZERNIO_ACCOUNT_ID", CONTA);
+    vi.stubEnv("ZERNIO_API_KEY", "sk_env");
+    const fetchMock = respostaOk();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { supabase, capturas } = dubleDe(
+      conversaCompleta({ providerConversationId: THREAD }),
+      { assinatura_mensagens: { humanos: true, ia: false, nome_ia: "Assistente Virtual" } },
+    );
+    await sendMessageHandler(supabase, ctx, texto({ metadata: { sem_assinatura: true } }));
+
+    expect(mensagemEnviadoNaRede(fetchMock)).toEqual(expect.objectContaining({ message: "*Carlos Gaban*\noi" }));
     expect(capturas.inserts.messages!.at(-1)?.["metadata"]).not.toHaveProperty("sem_assinatura");
   });
 
@@ -264,7 +293,7 @@ describe("a assinatura sai pela cadeia de envio, sem poluir messages.body", () =
   it("#6541 · sem_assinatura no envio da IA é ignorado: a IA continua assinada", async () => {
     vi.stubEnv("WAHA_API_BASE_URL", "http://waha.teste");
     vi.stubEnv("WAHA_API_KEY", "chave-de-teste");
-    const fetchMock = vi.fn(async (url: string | URL) => ({
+    const fetchMock = vi.fn(async (url: string | URL, _init?: { body?: string }) => ({
       ok: true,
       status: 200,
       json: async () => String(url).includes("/api/contacts/check-exists")
