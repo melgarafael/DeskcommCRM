@@ -2403,6 +2403,7 @@
   "Cada escolha vale para todas as empresas daqui. Quem cuida do servidor pode declarar um valor no arquivo de ambiente, mas ele só responde até a primeira leitura do banco: a partir daí, manda o que estiver aqui.": "Chaque choix vaut pour toutes les entreprises d'ici. La personne qui gère le serveur peut déclarer une valeur dans le fichier d'environnement, mais elle ne vaut que jusqu'à la première lecture de la base : à partir de là, c'est ce qui est défini ici qui prévaut.",
   "Cada etiqueta tem até 40 caracteres. Encurte a mais longa para iniciar.": "Chaque étiquette fait 40 caractères maximum. Raccourcissez la plus longue pour démarrer.",
   "Cada evento desta agenda ocupa uma vaga": "Chaque événement de cet agenda occupe un créneau",
+  "Só vale com uma agenda Google ligada ao serviço.": "Ne s'applique que lorsqu'un agenda Google est lié au service.",
   "Cada extensão é instalada uma vez no servidor e ligada por empresa.": "Chaque extension est installée une fois sur le serveur et activée par entreprise.",
   "Cada família de modelo conta o tamanho do texto de um jeito próprio, então a medida precisa vir do mesmo provedor do modelo em uso — não é uma escolha à parte.": "Chaque famille de modèles compte la taille du texte à sa façon, donc la mesure doit venir du même fournisseur que le modèle utilisé — ce n'est pas un choix à part.",
   "Cada inscrição, e-mail enviado, abertura, resposta e parada vai aparecer aqui, com data e hora.": "Chaque inscription, e-mail envoyé, ouverture, réponse et arrêt apparaîtra ici, avec la date et l'heure.",
