@@ -143,6 +143,14 @@ export interface HandlerCtx {
    * ele grava `queued` e depende de o replay mandar.
    */
   envioAgendadoIdempotente?: boolean;
+  /**
+   * Quem chama JÁ travou a linha `queued` antes de chamar o handler com o id
+   * dela (#6722): o reenvio manual (`messages/[id]/retry`) e o desacelerado
+   * (`reenvio-desacelerado.handler.ts`) tiram o motivo pela própria trava. Sem
+   * isto, o replay trava a linha de novo (`travarLinhaQueEspera`) e, sem motivo
+   * para tirar, não manda.
+   */
+  linhaJaTravada?: boolean;
   proactiveContext?: ProactiveContext;
   /** Trusted origin captured by the runtime, never request-body metadata. */
   serviceBoundary?: ServiceBoundary | null;
