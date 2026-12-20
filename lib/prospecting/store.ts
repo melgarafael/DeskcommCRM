@@ -17,6 +17,7 @@ import {
   normalizeProspect,
   RAZAO_NAO_SELECIONADA,
   razaoDeAbordarSelecionado,
+  semRodape,
   type CampaignConfig,
   type CampaignBriefing,
   type FonteDaAbordagem,
@@ -88,6 +89,16 @@ export interface Campaign {
    * o backfill da migration 9221 copiou o que havia). Quem inicia grava.
    */
   channel_session_id: string | null;
+
+  /**
+   * A CAMPANHA SAI SEM A FRASE DE SAÍDA (#5819, migration 9778)?
+   *
+   * `false` (o default) = a frase "responda PARAR" continua na 1ª/2ª mensagem,
+   * o comportamento de sempre. `true` = a abordagem sai sem o rodapé e sem a
+   * trava de "só cumprimenta"; a detecção de PARAR/SAIR, o teto diário, o
+   * intervalo e a anti-repetição seguem valendo.
+   */
+  sem_rodape?: boolean;
 
   /**
    * DESDE QUANDO ESTA CAMPANHA ESPERA O CANAL VOLTAR AO `WORKING` (issue #3073).
@@ -918,7 +929,10 @@ export async function validateConfig(
   opcoes: { aoGravar?: boolean } = {},
 ) {
   const config = campaignConfigSchema.parse(input);
-  await validarTextoDaSaidaNoIdioma(db, org, config.texto_da_saida, opcoes);
+  // Frase desligada (#5819): o texto de saída não vai em mensagem nenhuma, e o
+  // campo some da tela — validá-lo travaria o Iniciar sem motivo visível.
+  if (!semRodape(config))
+    await validarTextoDaSaidaNoIdioma(db, org, config.texto_da_saida, opcoes);
   // A MÍDIA DA ABORDAGEM (#4581) é um arquivo que JÁ EXISTE — e tem de ser DESTA
   // organização. Tipo e tamanho já foram conferidos pelo schema (regra pura, sem
   // organização); a posse do caminho só pode ser conferida aqui, onde a
@@ -1511,7 +1525,7 @@ export async function activateCampaign(
         );
     }
     await db.query(
-      "update prospecting_campaigns set config=$3,channel_session_id=$4 where organization_id=$1 and id=$2",
+      "update prospecting_campaigns set config=$3,channel_session_id=$4,sem_rodape=coalesce(($3::jsonb->>'sem_rodape')::boolean,false) where organization_id=$1 and id=$2",
       [org, id, config, config.channel_session_id],
     );
     // Activation is the authorized origin. In `on_start` the service boundary of every company
@@ -1539,12 +1553,12 @@ export async function activateCampaign(
         // acordar ESTA sozinha na abertura (é o mesmo estado que a saída 1 usa);
         // o motivo no cartão diz por que ela não está enviando agora.
         await db.query(
-          "update prospecting_campaigns set config=$3,channel_session_id=$4,status='paused',pausada_pela_janela=true,error=$5,channel_down_since=null,next_send_at=now()+interval '1 minute',updated_at=now() where organization_id=$1 and id=$2",
+          "update prospecting_campaigns set config=$3,channel_session_id=$4,sem_rodape=coalesce(($3::jsonb->>'sem_rodape')::boolean,false),status='paused',pausada_pela_janela=true,error=$5,channel_down_since=null,next_send_at=now()+interval '1 minute',updated_at=now() where organization_id=$1 and id=$2",
           [org, id, config, config.channel_session_id, motivo],
         );
       } else
         await db.query(
-          "update prospecting_campaigns set config=$3,channel_session_id=$4,status='running',pausada_pela_janela=false,next_send_at=now()+interval '1 minute',error=null,channel_down_since=null,updated_at=now() where organization_id=$1 and id=$2",
+          "update prospecting_campaigns set config=$3,channel_session_id=$4,sem_rodape=coalesce(($3::jsonb->>'sem_rodape')::boolean,false),status='running',pausada_pela_janela=false,next_send_at=now()+interval '1 minute',error=null,channel_down_since=null,updated_at=now() where organization_id=$1 and id=$2",
           [org, id, config, config.channel_session_id],
         );
     } catch (error) {

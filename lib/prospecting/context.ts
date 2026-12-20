@@ -1,5 +1,6 @@
 import type { Queryable } from "@/lib/agent-engine/queue/queue";
 import { ROTULOS_DAS_OFERTAS, campaignConfigSchema } from "./schema";
+import { aberturaSoCumprimenta } from "./saida-da-abordagem";
 
 /** Trusted operator criteria; scraped websites never become system instructions. */
 export async function prospectingConversationContext(
@@ -11,8 +12,9 @@ export async function prospectingConversationContext(
     config: unknown;
     briefing: unknown;
     exit_offered_at: Date | null;
+    sem_rodape: boolean | null;
   }>(
-    "select c.config, p.data->'briefing' as briefing, p.exit_offered_at from prospecting_candidates p join prospecting_campaigns c on c.organization_id=p.organization_id and c.id=p.campaign_id where p.organization_id=$1 and p.conversation_id=$2 and p.status in ('sending','sent') order by p.attempted_at desc nulls last limit 1",
+    "select c.config, c.sem_rodape, p.data->'briefing' as briefing, p.exit_offered_at from prospecting_candidates p join prospecting_campaigns c on c.organization_id=p.organization_id and c.id=p.campaign_id where p.organization_id=$1 and p.conversation_id=$2 and p.status in ('sending','sent') order by p.attempted_at desc nulls last limit 1",
     [org, conversationId],
   );
   // A conversa segue com o texto com que COMEÇOU (doc 358 › 1A): quando a campanha
@@ -26,17 +28,16 @@ export async function prospectingConversationContext(
       : config,
   );
   if (!parsed.success) return "";
-  const c = parsed.data;
   const linha = rows[0];
+  // A coluna `sem_rodape` (migration 9778) e o `config` guardam o mesmo
+  // interruptor; ligado em qualquer um, a abertura é normal e não espera a 2ª.
+  const c = linha?.sem_rodape === true ? { ...parsed.data, sem_rodape: true } : parsed.data;
   let fraseSaida = "";
   // Nos modos atrasados, enquanto a saída ainda não foi oferecida, a abertura
   // não é comercial: só cumprimente e confirme o contato. A instrução de saída
   // é acrescida pelo sistema na mensagem certa — o agente não a escreve.
-  if (
-    linha &&
-    c.exit_offer === "second_message" &&
-    linha.exit_offered_at === null
-  ) {
+  // Com `sem_rodape` ligado (#5819) não há "modo atrasado": a abertura é normal.
+  if (linha && aberturaSoCumprimenta(c) && linha.exit_offered_at === null) {
     fraseSaida =
       "\n\nAntes da mensagem que leva a instrução de saída, não apresente serviço, preço nem proposta: apresente-se e peça permissão. O sistema acrescenta a instrução de saída sozinho; não a escreva.";
   }

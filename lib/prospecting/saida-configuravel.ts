@@ -60,6 +60,8 @@ export const SQL_CONTAR_ENVIO_AUTOMATICO = `
        set automatic_sends = p.automatic_sends + 1,
            exit_offered_at = case
              when p.exit_offered_at is null
+              and not coalesce(c.sem_rodape, false)
+              and coalesce(c.config->>'sem_rodape', 'false') <> 'true'
               and p.automatic_sends + 1 >= (case c.config->>'exit_offer'
                                               when 'second_message' then 2 end)
              then now() else p.exit_offered_at end,

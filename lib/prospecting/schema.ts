@@ -86,6 +86,19 @@ export function usaFichaDigital(config: { usar_ficha_digital?: boolean | null })
 }
 
 /**
+ * A campanha SAI SEM a frase de saída ("responda PARAR") (#5819)?
+ *
+ * Só `sem_rodape === true` desliga; ausente/false = a frase continua, o
+ * comportamento de sempre. É o ÚNICO lugar que decide isso: worker, prévia,
+ * contexto de turno e tela perguntam aqui, para os quatro não divergirem.
+ * Desligar NÃO afrouxa limite diário, intervalo nem anti-repetição, e a
+ * detecção de PARAR/SAIR em `lib/opt-out/deteccao.ts` continua valendo.
+ */
+export function semRodape(config: { sem_rodape?: boolean | null }): boolean {
+  return config.sem_rodape === true;
+}
+
+/**
  * Rótulos de tela de cada oferta. Fonte única: a tela da campanha (com `t()`), o
  * contexto que o agente lê em cada turno e a ferramenta de auditoria usam estes
  * mesmos textos, para os três lugares não divergirem.
@@ -186,6 +199,17 @@ export const campaignConfigSchema = z
     // O padrão é `first_message`: configuração gravada antes desta chave existir segue
     // igual, sem ninguém editar nada.
     exit_offer: z.enum(["first_message", "second_message"]).default("first_message"),
+    // A FRASE DE SAÍDA É OPCIONAL POR CAMPANHA (#5819). `true` tira da abordagem a
+    // frase que ensina a pessoa a sair ("responda PARAR") e o texto próprio de
+    // `texto_da_saida`; a coluna `prospecting_campaigns.sem_rodape` guarda o mesmo
+    // valor. O resto NÃO muda: a detecção de PARAR/SAIR continua bloqueando o contato,
+    // e teto diário, intervalo e anti-repetição seguem valendo.
+    //
+    // SEM `.default()`: ausente = DESLIGADA (a frase continua, o comportamento de
+    // sempre), e configuração gravada antes desta chave existir segue byte a byte
+    // igual. Quem decide é `semRodape`, para worker, prévia, contexto e tela não
+    // divergirem.
+    sem_rodape: z.boolean().optional(),
     // DE ONDE VEM O ÂNGULO da primeira mensagem. `estrategia`: o bloco de estratégia e a
     // auditoria do site entram por cima do prompt do agente (o de sempre). `agente`: o
     // prompt do agente é a referência principal, sem ângulo de auditoria — as regras de

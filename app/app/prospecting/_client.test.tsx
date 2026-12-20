@@ -1409,3 +1409,86 @@ describe("A lista de empresas da campanha, paginada", () => {
     expect(screen.queryByText("Empresa número 1")).toBeNull();
   });
 });
+
+/**
+ * A CAMPANHA PODE SAIR SEM A FRASE DE SAÍDA (#5819) — DESLIGADA POR PADRÃO.
+ *
+ * A opção nasce desmarcada (o comportamento de sempre, saída na 1ª/2ª); ao
+ * marcar, o aviso de risco fica à vista e o POST de iniciar leva
+ * `sem_rodape: true`, que o servidor grava na coluna da campanha.
+ */
+describe("a opção de sair sem a frase de saída (#5819)", () => {
+  function estadoSemAgente() {
+    const base = fixture();
+    const campanha = base.campaigns[0]!;
+    return {
+      ...base,
+      campaigns: [
+        {
+          ...campanha,
+          // Sem config gravada: o formulário fica editável e o "Iniciar" usa o rascunho.
+          config: null,
+        },
+      ],
+    };
+  }
+
+  it("aparece desmarcada com o aviso de risco, e o POST de iniciar leva sem_rodape=true", async () => {
+    api.get.mockImplementation(async () => ({ data: estadoSemAgente() }));
+    openPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Usar agente existente / configurar manualmente" }),
+    );
+    const opcao = screen.getByRole("checkbox", { name: /Não incluir a frase de saída/ });
+    expect(opcao).toBeVisible();
+    expect(opcao).not.toBeChecked();
+    expect(
+      screen.getByText(/O risco é que a pessoa pode não descobrir como parar de receber/),
+    ).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.click(opcao);
+    expect(opcao).toBeChecked();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /A resposta PARAR ou SAIR ainda bloqueia o contato/,
+    );
+    // Com a frase desligada, a escolha de quando oferecê-la some da tela.
+    expect(screen.queryByText("Quando oferecer a opção de parar de receber")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Agente de IA"), { target: { value: AGENT } });
+    const iniciar = screen.getByRole("button", { name: "Iniciar abordagens com IA" });
+    expect(iniciar).toBeEnabled();
+    // Envia o formulário direto: os campos `required` que não são o assunto deste
+    // teste (canal, funil, etapa) ficariam vazios e a validação nativa do navegador
+    // barraria o clique antes do `onSubmit`.
+    fireEvent.submit(iniciar.closest("form")!);
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith(
+        "/api/v1/prospecting",
+        expect.objectContaining({
+          action: "start",
+          id: COMPLETA,
+          config: expect.objectContaining({ sem_rodape: true }),
+        }),
+      ),
+    );
+  });
+
+  it("o cartão da campanha salva sem a frase mostra o selo", async () => {
+    const base = fixture();
+    api.get.mockImplementation(async () => ({
+      data: {
+        ...base,
+        campaigns: [
+          {
+            ...base.campaigns[0]!,
+            sem_rodape: true,
+            config: { ...base.campaigns[0]!.config, agent_id: AGENT, sem_rodape: true },
+          },
+        ],
+      },
+    }));
+    openPage();
+    expect(await screen.findByText("Sem frase de saída")).toBeVisible();
+  });
+});
