@@ -27,6 +27,7 @@ import { encryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { normalizarEmail } from "../adapters/email";
 import { CHANNEL_PROVIDER_EMAIL } from "../capabilities";
 import { reactivateChannelSession } from "../reactivate";
+import { fecharAvisoDePausaDoCanalArquivado } from "@/lib/channels/central-de-pausa";
 
 /** Como o canal se chama PARA O USUÁRIO. */
 export const ROTULO_DO_CANAL = "E-mail";
@@ -309,5 +310,9 @@ export async function desconectarEmail(
   if (error) {
     return { ok: false, reason: "email_save_failed", status: 500 };
   }
+  await fecharAvisoDePausaDoCanalArquivado(admin, {
+    id: sessao.id,
+    organization_id: organizationId,
+  });
   return { ok: true, channelSessionId: sessao.id, emailAddress: sessao.emailAddress };
 }

@@ -389,11 +389,13 @@ describe("desconectarEmail", () => {
     });
     const r = await desconectarEmail(admin, ORG);
     expect(r).toMatchObject({ ok: true, channelSessionId: "sess-1", emailAddress: "caixa@empresa-teste.com" });
-    expect(atualizados).toHaveLength(1);
-    expect(atualizados[0]).toMatchObject({ status: "STOPPED" });
-    expect(atualizados[0]!.archived_at).toEqual(expect.any(String));
-    expect(atualizados[0]!.webhook_path_token).toMatch(/^[a-f0-9]{48}$/);
-    expect(atualizados[0]!.webhook_path_token).not.toBe("token-atual");
+    const arquivamentos = atualizados.filter((u) => "archived_at" in u);
+    expect(arquivamentos).toHaveLength(1);
+    const arquivamento = arquivamentos[0]!;
+    expect(arquivamento).toMatchObject({ status: "STOPPED" });
+    expect(arquivamento.archived_at).toEqual(expect.any(String));
+    expect(arquivamento.webhook_path_token).toMatch(/^[a-f0-9]{48}$/);
+    expect(arquivamento.webhook_path_token).not.toBe("token-atual");
     const atualizacao = operacoes.find((o) => o.operacao === "update");
     expect(atualizacao?.filtros).toContainEqual(["organization_id", ORG]);
     expect(atualizacao?.filtros).toContainEqual(["id", "sess-1"]);
