@@ -14,7 +14,7 @@ import { MENSAGEM_DA_RECUSA_DE_ESCRITA, ehRecusaDeEscrita } from "@/lib/auth/rec
 import {
   PERCENTUAL_DE_INDICACAO_MAXIMO,
   PERCENTUAL_DE_INDICACAO_MINIMO,
-} from "@/lib/cobranca/percentual-de-comissao";
+} from "@/lib/cobranca/faixa-da-comissao";
 
 /**
  * «Comissão de indicação (%)» — o percentual da INSTALAÇÃO que as duas leituras
@@ -74,7 +74,14 @@ export function FormularioDoPercentualDeIndicacao({
           value={valor}
           onChange={(e) => setValor(e.target.value)}
           className="w-28"
+          aria-invalid={!valido}
+          aria-describedby={valido ? undefined : "percentual-de-indicacao-faixa"}
         />
+        {!valido && (
+          <p id="percentual-de-indicacao-faixa" className="text-xs text-destructive">
+            {t("Use um número inteiro de 0 a 100.")}
+          </p>
+        )}
         <p className="text-xs text-muted-foreground">
           {t(
             "Percentual inteiro de 0 a 100, sobre o preço do plano pago. Vale para a instalação inteira e para os dois painéis de indicação. Sem valor gravado, vale 20%.",

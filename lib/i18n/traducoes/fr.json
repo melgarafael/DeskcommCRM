@@ -17849,5 +17849,11 @@
   "Autorizar contexto desta conversa": "Autoriser le contexte de cette conversation",
   "Não foi possível desfazer a importação. Nada foi apagado.": "Impossible d'annuler l'importation. Rien n'a été supprimé.",
   "Esta importação já foi desfeita.": "Cette importation a déjà été annulée.",
-  "A importação ainda não terminou.": "L'importation n'est pas encore terminée."
+  "A importação ainda não terminou.": "L'importation n'est pas encore terminée.",
+  "Comissão de indicação (%)": "Commission de parrainage (%)",
+  "Percentual inteiro de 0 a 100, sobre o preço do plano pago. Vale para a instalação inteira e para os dois painéis de indicação. Sem valor gravado, vale 20%.": "Pourcentage entier de 0 à 100, appliqué au prix du forfait payé. Il vaut pour toute l'installation et pour les deux panneaux de parrainage. Sans valeur enregistrée, 20 % s'applique.",
+  "O novo percentual vale para todas as indicações, inclusive as que já existiam: o \"a receber\" é calculado na hora, e o sistema não guarda a comissão de meses anteriores.": "Le nouveau pourcentage s'applique à tous les parrainages, y compris ceux qui existaient déjà : le « à recevoir » est calculé sur le moment, et le système ne conserve pas la commission des mois précédents.",
+  "Salvar percentual": "Enregistrer le pourcentage",
+  "Percentual de comissão salvo.": "Pourcentage de commission enregistré.",
+  "Use um número inteiro de 0 a 100.": "Utilisez un nombre entier de 0 à 100."
 }

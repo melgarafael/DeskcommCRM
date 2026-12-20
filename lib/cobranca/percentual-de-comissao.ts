@@ -13,34 +13,29 @@
  * comportamento de antes. NUNCA LANÇA — `valorDaInstalacao` degrada sozinho, e
  * a tela e os dois relatórios leem isto no caminho de render.
  */
+import {
+  PERCENTUAL_DE_INDICACAO_PADRAO,
+  PERCENTUAL_PADRAO_BPS,
+  percentualDeIndicacaoValido,
+} from "@/lib/cobranca/faixa-da-comissao";
 import { gravarPelaTela, valorDaInstalacao } from "@/lib/instalacao/config";
 import { logger } from "@/lib/logger";
 
-import { PERCENTUAL_PADRAO_BPS } from "./indicacao";
-
-/** Padrão do produto: 20%, o mesmo de `PERCENTUAL_PADRAO_BPS`. */
-export const PERCENTUAL_DE_INDICACAO_PADRAO = PERCENTUAL_PADRAO_BPS / 100;
-export const PERCENTUAL_DE_INDICACAO_MINIMO = 0;
-export const PERCENTUAL_DE_INDICACAO_MAXIMO = 100;
+// A faixa e o padrão moram no módulo puro, que o formulário de cliente importa.
+// Este arquivo é SÓ servidor: ele alcança `lib/env` (via `lib/instalacao/config`).
+export {
+  bpsDoPercentual,
+  PERCENTUAL_DE_INDICACAO_MAXIMO,
+  PERCENTUAL_DE_INDICACAO_MINIMO,
+  PERCENTUAL_DE_INDICACAO_PADRAO,
+  percentualDeIndicacaoValido,
+} from "@/lib/cobranca/faixa-da-comissao";
 
 export interface PercentualDeIndicacaoEmVigor {
   /** O percentual inteiro (0..100) que a tela mostra. */
   readonly percentual: number;
   /** O mesmo percentual em pontos-base (percentual × 100). */
   readonly bps: number;
-}
-
-/** O valor gravado só vale se for inteiro de 0 a 100. `null` = inválido. */
-export function percentualDeIndicacaoValido(bruto: unknown): number | null {
-  if (typeof bruto !== "number" || !Number.isInteger(bruto)) return null;
-  if (bruto < PERCENTUAL_DE_INDICACAO_MINIMO || bruto > PERCENTUAL_DE_INDICACAO_MAXIMO) return null;
-  return bruto;
-}
-
-/** Percentual -> bps. Qualquer coisa fora da faixa cai no padrão de 20%. */
-export function bpsDoPercentual(bruto: unknown): number {
-  const percentual = percentualDeIndicacaoValido(bruto);
-  return percentual === null ? PERCENTUAL_PADRAO_BPS : percentual * 100;
 }
 
 /** O percentual em vigor na instalação. */

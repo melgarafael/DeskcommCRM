@@ -29,14 +29,15 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { PERCENTUAL_PADRAO_BPS } from "@/lib/cobranca/faixa-da-comissao";
 import { ehOperante, STATUS_OPERANTE } from "@/lib/organizacao/operante";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
 /** Prefixo do código. `IND` + 10 hex do UUID. */
 export const PREFIXO_DO_CODIGO = "IND";
 
-/** Comissão padrão: 20% do preço do plano, em pontos-base (2000 = 20%). */
-export const PERCENTUAL_PADRAO_BPS = 2000;
+/** Comissão padrão: 20% do preço do plano, em pontos-base (2000 = 20%). Mora no módulo puro. */
+export { PERCENTUAL_PADRAO_BPS };
 
 const HEX_DO_CODIGO = 10;
 const UUID_SEM_TRACO = /^[0-9a-f]{32}$/;

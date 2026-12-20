@@ -42,5 +42,6 @@ export const TEXTOS_INDICACAO = {
     es: "El nuevo porcentaje vale para todas las indicaciones, incluso las que ya existían: el \"por cobrar\" se calcula en el momento, y el sistema no guarda la comisión de meses anteriores.",
   },
   "Salvar percentual": { es: "Guardar porcentaje" },
+  "Use um número inteiro de 0 a 100.": { es: "Usa un número entero de 0 a 100." },
   "Percentual de comissão salvo.": { es: "Porcentaje de comisión guardado." },
 };

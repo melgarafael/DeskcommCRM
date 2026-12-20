@@ -16079,5 +16079,11 @@
   "Buscar pacientes": "Search patients",
   "Salve a conexão na aba Configuração para buscar pacientes.": "Save the connection in the Configuration tab to search patients.",
   "Nenhum paciente encontrado.": "No patients found.",
-  "ID no Feegow": "Feegow ID"
+  "ID no Feegow": "Feegow ID",
+  "Comissão de indicação (%)": "Referral commission (%)",
+  "Percentual inteiro de 0 a 100, sobre o preço do plano pago. Vale para a instalação inteira e para os dois painéis de indicação. Sem valor gravado, vale 20%.": "A whole percentage from 0 to 100, applied to the price of the paid plan. It applies to the whole installation and to both referral panels. With no saved value, 20% applies.",
+  "O novo percentual vale para todas as indicações, inclusive as que já existiam: o \"a receber\" é calculado na hora, e o sistema não guarda a comissão de meses anteriores.": "The new percentage applies to every referral, including the ones that already existed: the \"amount due\" is calculated on the spot, and the system does not keep the commission from previous months.",
+  "Salvar percentual": "Save percentage",
+  "Percentual de comissão salvo.": "Commission percentage saved.",
+  "Use um número inteiro de 0 a 100.": "Use a whole number from 0 to 100."
 }
