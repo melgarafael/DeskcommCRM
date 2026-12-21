@@ -522,12 +522,10 @@ export function InboxFilters({
     channels != null &&
     !channels.some((c) => c.id === value.channel_session_id);
   // Alternador só aparece com 2+ números — com um só não há o que alternar.
-  // `depoisDeMontar` pela mesma razão do badge (#3736): a lista de números vem
-  // por react-query e o SSR nunca a tem. O shell busca a mesma consulta antes de
-  // o Inbox hidratar; quando ela chegava primeiro, o seletor nascia num render
-  // comparado com um HTML sem ele (React #418).
-  const showChannelSwitch =
-    depoisDeMontar && ((channels?.length ?? 0) >= 2 || filtroForaDaLista);
+  // O shell busca a mesma lista antes de o Inbox hidratar; `useChannelSessions`
+  // só a entrega depois de montar (`useConsultaDepoisDeMontar`), senão o seletor
+  // nasceria num render comparado com um HTML sem ele (React #418).
+  const showChannelSwitch = (channels?.length ?? 0) >= 2 || filtroForaDaLista;
   /**
    * O SELETOR NÃO PODE SUMIR DEBAIXO DO MENU ABERTO — NEM COM O FILTRO
    * APLICADO (#1336).
