@@ -330,3 +330,68 @@ describe("GET /api/v1/admin/lgpd/requests: filtro de risco antes do corte da pá
     expect(corpo.meta.cursor).not.toBeNull();
   });
 });
+
+describe("GET /api/v1/admin/lgpd/requests: filtro de risco na ordem real da consulta", () => {
+  // Na consulta real (`due_at` asc), o vencido vem SEMPRE antes de qualquer aberto
+  // de outro nível; quem fica escondido atrás de uma página cheia é `at_risk`,
+  // `warning` ou `ok`. As linhas abaixo entram já na ordem de `due_at`.
+  it("50 vencidos na frente não escondem o pedido em risco (at_risk)", async () => {
+    const vencidas = Array.from({ length: 50 }, (_, i) =>
+      linha(`vencida-${String(i + 1).padStart(2, "0")}`, "received", PRAZO_VENCIDO_BASE),
+    );
+    const emRisco = linha("em-risco", "received", "2026-12-21T00:00:00.000Z");
+    mocks.createAdmin.mockReturnValue(clientePaginado([...vencidas, emRisco]));
+
+    const corpo = await listar("?risk_level=at_risk");
+    expect(corpo.data.map((r) => r.id)).toEqual(["em-risco"]);
+    expect(corpo.data[0]?.risk_level).toBe("at_risk");
+    expect(corpo.meta).toEqual({ has_more: false, cursor: null });
+  });
+
+  it("um lote inteiro (1.000) de outro nível não encerra a varredura: o ok do segundo lote aparece", async () => {
+    const atencao = Array.from({ length: 1000 }, (_, i) =>
+      linha(`atencao-${String(i + 1).padStart(4, "0")}`, "received", "2026-12-22T00:00:00.000Z"),
+    );
+    const noPrazo = linha("no-prazo", "received", PRAZO_FUTURO);
+    expect(computeRiskLevel(atencao[0]!.due_at, RECEBIDO, AGORA)).toBe("warning");
+    expect(computeRiskLevel(noPrazo.due_at, RECEBIDO, AGORA)).toBe("ok");
+    mocks.createAdmin.mockReturnValue(clientePaginado([...atencao, noPrazo]));
+
+    const corpo = await listar("?risk_level=ok");
+    expect(corpo.data.map((r) => r.id)).toEqual(["no-prazo"]);
+    expect(corpo.meta).toEqual({ has_more: false, cursor: null });
+  });
+
+  it("paginando pelo cursor através de vários lotes (1.200 Atenção + 120 No prazo): 50/50/20, sem repetir nem perder", async () => {
+    const seg = (i: number) => new Date(Date.parse(RECEBIDO) + i * 1000).toISOString();
+    const todas = [
+      ...Array.from({ length: 1200 }, (_, i) =>
+        linha(`atencao-${i}`, "received", "2026-12-22T00:00:00.000Z", seg(i)),
+      ),
+      ...Array.from({ length: 120 }, (_, i) =>
+        linha(`no-prazo-${String(i).padStart(3, "0")}`, "received", PRAZO_FUTURO, seg(i)),
+      ),
+    ];
+    mocks.createAdmin.mockImplementation(() => clientePaginado(todas));
+
+    const vistos: string[] = [];
+    const tamanhos: number[] = [];
+    let cursor: string | null = null;
+    for (let pagina = 0; pagina < 10; pagina += 1) {
+      const sufixo = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+      const corpo = await listar(`?risk_level=ok${sufixo}`);
+      tamanhos.push(corpo.data.length);
+      vistos.push(...corpo.data.map((r) => r.id));
+      if (!corpo.meta.has_more) {
+        expect(corpo.meta.cursor).toBeNull();
+        break;
+      }
+      cursor = corpo.meta.cursor;
+    }
+
+    expect(tamanhos).toEqual([50, 50, 20]);
+    expect(vistos).toEqual(
+      Array.from({ length: 120 }, (_, i) => `no-prazo-${String(i).padStart(3, "0")}`),
+    );
+  });
+});
