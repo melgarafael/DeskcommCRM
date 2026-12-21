@@ -693,6 +693,12 @@ export const AUDIT_ACTIONS = [
   // (nenhum handler o consumiria — ver register-handlers.ts) e a troca não
   // deixa rastro em nenhuma outra tabela.
   "platform.signup_mode_updated",
+  // A comissão de indicação da INSTALAÇÃO trocada na aba Indicações de
+  // `/admin/cobranca` (chave `COBRANCA_COMISSAO_INDICACAO_PERCENTUAL` em
+  // `platform_config`) — mutação de plataforma, sem `organization_id`. Auditável porque a
+  // comissão vale para o relatório de todas as indicações da instalação e
+  // "quem mudou o percentual?" não tem resposta em nenhuma outra tabela.
+  "platform.indicacao_comissao_updated",
   // Configuração da INSTALAÇÃO trocada pela tela (migration 0341): credencial de
   // e-mail, remetente, contatos. Auditável pelo mesmo motivo das vizinhas — é
   // mutação de plataforma, sem `organization_id`, e "por que parou de enviar
@@ -1955,6 +1961,20 @@ export const AUDIT_ACTIONS = [
   // organização que perdeu a loja, só com ids (`resource_id` é a integração;
   // metadata `store_id`). A trava do `store/redact` lê esta linha.
   "nuvemshop.store_released_to_other_org",
+  // Uma pessoa (admin) recusou um pedido LGPD que nada tinha executado (#6680).
+  // `resource_id` é o pedido; metadata `refused_reason` (texto de quem recusou),
+  // `request_type` e `status_anterior`.
+  "lgpd.request_refused",
+  // O pedido LGPD derivado para a organização que já teve a loja da Nuvemshop
+  // não nasceu (#6680). Registrado na organização de DESTINO, só com ids:
+  // `resource_id` é o ponteiro derivado em `webhook_events_log`; metadata
+  // `store_id`, `external_customer_id`, `event_type` e `motivo`.
+  "lgpd.derived_request_failed",
+  // No nível da plataforma (sem `organization_id`): os ids dos pedidos
+  // derivados criados a partir do pedido em `resource_id` (#6680). Nem o
+  // destino recebe o id do pedido de origem, nem a origem vê os ids dos
+  // derivados.
+  "lgpd.derived_requests_created",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

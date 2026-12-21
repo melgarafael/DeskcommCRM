@@ -61,6 +61,16 @@ describe("dividirEmLotes", () => {
     expect(r.lotes[0]!.linhasOriginais).toEqual([2, 5]);
   });
 
+  it.each([";", "\t"])("detects %j after empty lines without shifting source rows", (delimiter) => {
+    const header = ["nome", "telefone"].join(delimiter);
+    const row = ["Silva, Ana", "11999990001"];
+    const data = ['"Silva, Ana"', row[1]].join(delimiter);
+    const batch = lotesDe(`\uFEFF\r\n\r\n${header}\r\n${data}\r\n`).lotes[0]!;
+
+    expect(parseCsv(batch.texto)).toEqual([["nome", "telefone"], row]);
+    expect(batch.linhasOriginais).toEqual([4]);
+  });
+
   it("numera como o Excel: quebra dentro da célula não conta como linha nova", () => {
     const r = lotesDe('nome,obs\nAna,"primeira\r\nsegunda"\nBia,erro\n');
     expect(r.lotes[0]!.linhasOriginais).toEqual([2, 3]);

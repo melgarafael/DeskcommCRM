@@ -52054,7 +52054,8 @@ notify pgrst, 'reload schema';
 -- `api_audit_log` — são levados ao estado que o worker teria gravado. Bloco
 -- IDÊNTICO, letra a letra, ao de
 -- `supabase/migrations/20261013000001_0651_pedido_lgpd_sem_email_vira_revisao_pendente.sql`
--- (o racional inteiro mora no cabeçalho dela); preso por
+-- (o racional inteiro mora no cabeçalho dela), SALVO o vocabulário do CHECK,
+-- que a 9781 ampliou aqui com `refused` (uma constraint, um bloco); preso por
 -- `tests/invariants/pedido-lgpd-sem-email-vira-revisao-pendente.test.ts`. Não
 -- cria função, então fica antes da VARREDURA anon só por ordem de apêndice.
 -- Reaplicável: a troca do CHECK é pulada quando ele já aceita o estado, e
@@ -52073,12 +52074,13 @@ begin
       from pg_constraint
      where conrelid = 'public.lgpd_requests'::regclass
        and conname = 'lgpd_requests_status_check'
-       and pg_get_constraintdef(oid) like '%''pending_review''%'
+       and pg_get_constraintdef(oid) like '%''refused''%'
   ) then
     alter table public.lgpd_requests drop constraint if exists lgpd_requests_status_check;
     alter table public.lgpd_requests add constraint lgpd_requests_status_check
       check (status = any (array['received'::text, 'processing'::text, 'completed'::text,
-                                 'failed'::text, 'expired'::text, 'pending_review'::text]));
+                                 'failed'::text, 'expired'::text, 'pending_review'::text,
+                                 'refused'::text]));
   end if;
 
   -- 2. Exportação presa: sem transporte de e-mail, ou titular sem endereço.
@@ -98945,7 +98947,7 @@ grant execute on function public.fn_user_alcance_in_org(uuid) to authenticated, 
 -- com limites (o mesmo desenho da API). Quem não é administrador nunca
 -- passa. O acompanhamento do suporte `access_mode = 'full'` continua
 -- completo (sem vínculo com alcance, lê nulo).
--- ===========================================================================
+-- ====================================================================
 create or replace function public.fn_alcanca_area(p_org uuid, p_area text default null) returns boolean
     language sql stable security definer
     set search_path = 'public'
@@ -98969,14 +98971,21 @@ create or replace function public.fn_role_at_least(p_org uuid, p_min text) retur
     language sql stable security definer
     set search_path = 'public'
     as $$
-  with levels(role, lvl) as (
+  -- O papel vem resolvido UMA vez por chamada (`papel` materializado): a
+  -- consulta original deixava o planejador repetir `fn_user_role_in_org` por
+  -- linha de `levels` (medido: 4 avaliações). A regra nova do administrador
+  -- com lista (falha fechada) segue junto, com o mesmo resultado.
+  with papel as materialized (
+    select public.fn_user_role_in_org(p_org) as atual
+  ),
+  levels(role, lvl) as (
     values ('viewer',1),('agent',2),('manager',3),('admin',4)
   )
   select coalesce(
     (select user_lvl.lvl >= min_lvl.lvl
-     from levels user_lvl
-     join levels min_lvl on min_lvl.role = p_min
-     where user_lvl.role = public.fn_user_role_in_org(p_org)),
+     from papel
+     join levels user_lvl on user_lvl.role = papel.atual
+     join levels min_lvl on min_lvl.role = p_min),
     false
   )
   and (p_min <> 'admin' or public.fn_user_alcance_in_org(p_org) is null);
@@ -99183,6 +99192,44 @@ begin
   'default_assignee_user_id',to_jsonb(case when p_reset then null else p_default_assignee end));
 end;
 $$;
+
+-- ---- a proposta de retomar encerra quando o negócio fecha (migration 9777) ----
+-- Espelho da 9777 (motivo e a armadilha do `AFTER UPDATE OF status` sozinho no
+-- cabeçalho dela). Cria função: por isso fica ANTES da VARREDURA anon.
+create or replace function public.fn_encerra_reativacao_no_fecho_do_negocio()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+begin
+  update public.crm_lead_reactivations
+     set status = 'expired',
+         decided_at = now()
+   where organization_id = new.organization_id
+     and lead_id = new.id
+     and status = 'pending';
+  return null;
+end
+$fn$;
+
+revoke execute on function public.fn_encerra_reativacao_no_fecho_do_negocio() from public, anon;
+revoke execute on function public.fn_encerra_reativacao_no_fecho_do_negocio() from authenticated;
+
+drop trigger if exists trg_crm_leads_encerra_reativacao_no_fecho on public.crm_leads;
+create trigger trg_crm_leads_encerra_reativacao_no_fecho
+  after update of status, stage_id on public.crm_leads
+  for each row
+  when (old.status = 'open' and new.status in ('won', 'lost'))
+  execute function public.fn_encerra_reativacao_no_fecho_do_negocio();
+
+-- ---- o pedido LGPD pode ser recusado (migration 9781) ----
+-- A 9781 acrescenta `refused` ao CHECK de `lgpd_requests.status`. Uma
+-- constraint, um bloco (`tests/unit/baseline-constraint-reconstruida.test.ts`):
+-- o valor novo entrou no bloco ÚNICO que reconstrói esse CHECK, o da 0651
+-- ("pedido de LGPD sem e-mail vira revisão pendente"), que agora tem o
+-- vocabulário final e se pula quando o CHECK já aceita `refused`. Aqui não há
+-- SQL.
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --

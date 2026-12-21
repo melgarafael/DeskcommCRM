@@ -94,14 +94,21 @@ create or replace function public.fn_role_at_least(p_org uuid, p_min text) retur
     language sql stable security definer
     set search_path = 'public'
     as $$
-  with levels(role, lvl) as (
+  -- O papel vem resolvido UMA vez por chamada (`papel` materializado): a
+  -- consulta original deixava o planejador repetir `fn_user_role_in_org` por
+  -- linha de `levels` (medido: 4 avaliações). A regra nova do administrador
+  -- com lista (falha fechada) segue junto, com o mesmo resultado.
+  with papel as materialized (
+    select public.fn_user_role_in_org(p_org) as atual
+  ),
+  levels(role, lvl) as (
     values ('viewer',1),('agent',2),('manager',3),('admin',4)
   )
   select coalesce(
     (select user_lvl.lvl >= min_lvl.lvl
-     from levels user_lvl
-     join levels min_lvl on min_lvl.role = p_min
-     where user_lvl.role = public.fn_user_role_in_org(p_org)),
+     from papel
+     join levels user_lvl on user_lvl.role = papel.atual
+     join levels min_lvl on min_lvl.role = p_min),
     false
   )
   and (p_min <> 'admin' or public.fn_user_alcance_in_org(p_org) is null);

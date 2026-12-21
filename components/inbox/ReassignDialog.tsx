@@ -302,7 +302,7 @@ export function ReassignDialog({
                         · {t("{n} atendentes").replace("{n}", String(f.member_count))}
                       </span>
                       {f.id === filaAtual && (
-                        <span className="ml-1 text-[10px] text-text-subtle">{t("Fila atual")}</span>
+                        <span className="ml-1 text-xs text-text-subtle">{t("Fila atual")}</span>
                       )}
                     </SelectItem>
                   ))}

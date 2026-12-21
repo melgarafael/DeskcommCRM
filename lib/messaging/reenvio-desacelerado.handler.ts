@@ -329,6 +329,7 @@ export async function tratarReenvioDesacelerado(
         actor: ator,
         requestId: `reenvio-desacelerado:${m.id}:${tentativas + 1}`,
         internalMessageId: m.id,
+        linhaJaTravada: true,
       },
       corpo,
     );

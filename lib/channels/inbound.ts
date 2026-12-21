@@ -591,7 +591,22 @@ async function datafyInbound(
   if (!verifyInboundWebhookSignature(input.session.provider, input.rawBody, input.headers, input.secret)) {
     return { ok: false, code: "unauthorized", message: "bad_signature" };
   }
+  return processarEnvelopeDatafy(admin, input);
+}
 
+/**
+ * O envelope do Datafy JÁ autenticado, pela mesma ingestão da rota.
+ *
+ * Exportado para o `webhook-replay` (`./reprocessar-transitoria-do-parceiro.ts`):
+ * a linha que ficou `error` com `transitoria:` no arquivo volta a ser tentada
+ * sem passar pelo HMAC de novo — a assinatura já foi conferida quando a entrega
+ * chegou e a linha foi aberta só depois dela. Um segundo interpretador do
+ * envelope divergiria do primeiro na primeira mudança do fio.
+ */
+export async function processarEnvelopeDatafy(
+  admin: SupabaseClient,
+  input: Pick<InboundWebhookInput, "session" | "rawBody">,
+): Promise<InboundWebhookOutcome> {
   const leitura = lerEnvelopeMeta(input.rawBody);
   if (!leitura.ok) {
     if (leitura.motivo === "json_invalido") {
