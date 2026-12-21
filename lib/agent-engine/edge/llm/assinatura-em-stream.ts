@@ -24,7 +24,7 @@ import { streamText } from "ai";
  */
 type OpcoesDaAssinatura = Parameters<typeof streamText>[0];
 
-export async function chamarAssinaturaEmStream(opcoes: OpcoesDaAssinatura) {
+export function iniciarAssinaturaEmStream(opcoes: OpcoesDaAssinatura) {
   let erroOriginalDoStream: unknown = null;
   const streamed = streamText({
     ...opcoes,
@@ -33,6 +33,11 @@ export async function chamarAssinaturaEmStream(opcoes: OpcoesDaAssinatura) {
       erroOriginalDoStream = error;
     },
   } as OpcoesDaAssinatura);
+  return { streamed, erroOriginalDoStream: () => erroOriginalDoStream };
+}
+
+export async function chamarAssinaturaEmStream(opcoes: OpcoesDaAssinatura) {
+  const { streamed, erroOriginalDoStream } = iniciarAssinaturaEmStream(opcoes);
   try {
     const [text, usage, response, steps, responseMessages, toolCalls, finishReason] = await Promise.all([
       streamed.text,
@@ -58,6 +63,6 @@ export async function chamarAssinaturaEmStream(opcoes: OpcoesDaAssinatura) {
       finishReason,
     };
   } catch (erroDoSdk) {
-    throw erroOriginalDoStream ?? erroDoSdk;
+    throw erroOriginalDoStream() ?? erroDoSdk;
   }
 }
