@@ -33,8 +33,12 @@ import { describe, expect, it } from "vitest";
 const RAIZ = join(__dirname, "..", "..");
 // A lista é FECHADA: entra quem já teve o apêndice divergindo (ou quase) da migration. A 9771 (ex-9640) entrou
 // porque uma renumeração deixou o número velho nas duas cópias, e a igualdade valia por acidente.
+// As 9345, 9409 e 9742 entraram com o #4058: o apêndice delas foi reaplicado por script contra a main em movimento.
 const MIGRATIONS = [
   "supabase/migrations/20261008130000_0611_modulo_de_dados_compilador.sql",
+  "supabase/migrations/20261111223425_9345_cobranca_avulsa_do_negocio.sql",
+  "supabase/migrations/20261117111840_9409_gateway_de_pagamento_por_organizacao.sql",
+  "supabase/migrations/20261217120000_9742_pagamento_na_conversa_modulo.sql",
   "supabase/migrations/20261219142619_9771_extensoes_permissao_de_turno.sql",
 ] as const;
 

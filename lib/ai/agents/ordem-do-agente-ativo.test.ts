@@ -29,6 +29,7 @@ type Ordem = [string, { ascending: boolean }];
 const fakes = vi.hoisted(() => ({
   linhas: [] as Array<LinhaAgente>,
   filtros: [] as Array<[string, unknown]>,
+  nulos: [] as Array<[string, unknown]>,
   ordens: [] as Ordem[],
 }));
 
@@ -51,6 +52,11 @@ vi.mock("@/lib/supabase/admin", () => ({
             fakes.filtros.push([coluna, valor]);
             return consulta;
           },
+          is: (coluna: string, valor: unknown) => {
+            filtros.push([coluna, valor]);
+            fakes.nulos.push([coluna, valor]);
+            return consulta;
+          },
           order: (coluna: string, opcoes: { ascending: boolean }) => {
             ordens.push([coluna, opcoes]);
             fakes.ordens.push([coluna, opcoes]);
@@ -59,7 +65,10 @@ vi.mock("@/lib/supabase/admin", () => ({
           limit: () => consulta,
           maybeSingle: async () => {
             const filtradas = fakes.linhas.filter((linha) =>
-              filtros.every(([coluna, valor]) => linha[coluna as keyof LinhaAgente] === valor),
+              filtros.every(([coluna, valor]) => {
+                const atual = linha[coluna as keyof LinhaAgente];
+                return valor === null ? atual == null : atual === valor;
+              }),
             );
             const ordenadas = [...filtradas];
             // Sort estável para aplicar as ordens na sequência da consulta,
@@ -96,10 +105,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import { getActiveVoiceAgent } from "@/lib/ai/agents";
 
-function linha(
-  id: string,
-  extras: Partial<LinhaAgente> = {},
-): LinhaAgente {
+function linha(id: string, extras: Partial<LinhaAgente> = {}): LinhaAgente {
   return {
     id,
     organization_id: "org-1",
@@ -119,6 +125,7 @@ function linha(
 beforeEach(() => {
   fakes.linhas = [];
   fakes.filtros = [];
+  fakes.nulos = [];
   fakes.ordens = [];
   vi.restoreAllMocks();
 });
@@ -144,6 +151,10 @@ describe("getActiveVoiceAgent: ordem determinística da queda (#6777)", () => {
     expect(fakes.ordens).toEqual([
       ["is_default", { ascending: false }],
       ["created_at", { ascending: true }],
+    ]);
+    expect(fakes.nulos).toEqual([
+      ["paused_at", null],
+      ["archived_at", null],
     ]);
   });
 
@@ -172,5 +183,47 @@ describe("getActiveVoiceAgent: ordem determinística da queda (#6777)", () => {
           chamada[0].includes("agente-escolhido"),
       ),
     ).toBe(true);
+  });
+});
+
+describe("getActiveVoiceAgent: pausa e arquivo calam o agente de voz (#6776)", () => {
+  it("agente pausado não é escolhido, mesmo sendo o mais antigo", async () => {
+    fakes.linhas = [
+      linha("pausado", { paused_at: "2026-12-21T13:00:00.000Z" }),
+      linha("ligado", { created_at: "2026-06-01T00:00:00.000Z" }),
+    ];
+
+    const agente = await getActiveVoiceAgent("org-1");
+
+    expect(agente?.id).toBe("ligado");
+    expect(fakes.nulos).toEqual([
+      ["paused_at", null],
+      ["archived_at", null],
+    ]);
+  });
+
+  it("agente arquivado não é escolhido, mesmo sendo o mais antigo", async () => {
+    fakes.linhas = [
+      linha("arquivado", { archived_at: "2026-12-21T13:00:00.000Z" }),
+      linha("ligado", { created_at: "2026-06-01T00:00:00.000Z" }),
+    ];
+
+    const agente = await getActiveVoiceAgent("org-1");
+
+    expect(agente?.id).toBe("ligado");
+  });
+
+  it("só o pausado sobrando não atende: devolve null", async () => {
+    fakes.linhas = [linha("pausado", { paused_at: "2026-12-21T13:00:00.000Z" })];
+
+    await expect(getActiveVoiceAgent("org-1")).resolves.toBeNull();
+  });
+
+  it("controle positivo: com paused_at e archived_at nulos continua escolhido", async () => {
+    fakes.linhas = [linha("atende", { paused_at: null, archived_at: null })];
+
+    const agente = await getActiveVoiceAgent("org-1");
+
+    expect(agente?.id).toBe("atende");
   });
 });
