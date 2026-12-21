@@ -44,11 +44,11 @@ está lá.
 | 1:30 a 4:00 | **Instalar.** Entre na VPS com `ssh`, depois `git clone https://github.com/melgarafael/DeskcommCRM.git`, `cd DeskcommCRM` e `bash hostgator-setup-kit/install.sh`. Termine na tela "Instalação concluída!". A instalação real é mais longa que dois minutos e meio: acelere ou corte, e diga que cortou. |
 | 4:00 a 5:30 | **Conectar o WhatsApp.** No onboarding, escaneie o QR code. A dica da própria tela final: deixe o WhatsApp aberto em Configurações › Aparelhos conectados antes, porque o QR vale poucos minutos. |
 | 5:30 a 7:30 | **Publicar o agente.** Em **Agentes**, crie e publique um agente; mande uma mensagem de outro celular e mostre a resposta. |
-| 7:30 a 8:30 | **O contato no funil.** Mostre o **Kanban** e o contato andando entre as etapas. |
+| 7:30 a 8:30 | **O contato no funil.** Em **Funis**, mostre o contato andando entre as etapas. |
 | 8:30 a 9:15 | **Opcional, para quem revende:** `/admin/marca`, para trocar nome, cor e logo. |
 | 9:15 a 10:00 | **Fechamento:** onde aprender cada tela ([curso](https://deskcomm.com.br/curso)), onde ver o que mudou desde a sua gravação ([releases](https://github.com/melgarafael/DeskcommCRM/releases)), o seu serviço e os seus links, declarados. |
 
-**O vídeo envelhece, e tudo bem.** O projeto lança versão quase todo dia, e a tela muda.
+**O vídeo envelhece, e tudo bem.** O projeto lança versão com muita frequência, e a tela muda.
 Três hábitos baratos mantêm o seu vídeo honesto:
 
 1. **Diga a versão e a data** no vídeo e na descrição ("gravado na v1.166, em dezembro de 2026").
@@ -97,13 +97,13 @@ Isto não é orientação jurídica. Em dúvida, consulte quem cuida do seu CNPJ
 
 ## Uso do nome e da logo
 
-O código é MIT, mas o nome e a logo do DeskcommCRM não são cobertos pela licença. Você pode:
+O código é aberto, com licença MIT. Para o nome e a logo do DeskcommCRM, o combinado é este. Você pode:
 
 - usar o nome e as logos de [`docs/brand`](brand/README.md) para falar do projeto, em
   miniatura, vídeo, texto e apresentação;
 - dizer que o seu serviço é "instalação do DeskcommCRM" ou "baseado no DeskcommCRM (open source)".
 
-Você não pode:
+O que pedimos que você não faça:
 
 - se apresentar como o projeto oficial, nem como parceiro oficial dele;
 - prometer ganho de dinheiro em nome do projeto.
