@@ -271,16 +271,25 @@ describe("o alcance é o de antes — expressão por expressão", () => {
   it.each(FATIA.filter((f) => f.comparavel))(
     "$tabela: leitura e escrita com o MESMO texto de antes",
     ({ tabela, leitura, escrita, papeis }) => {
+      // Só a PERMISSIVA, como no bloco de cima. A restritiva `support_write_update`
+      // também é UPDATE, e `noBanco` fica com a última linha: quando um bloco do
+      // baseline reaplica as travas de suporte depois da 9667, ela passa a vir por
+      // último e a sonda lê a policy errada (#6729: 8 casos vermelhos). Filtrar pelo
+      // tipo e não pelo nome não deixa passar uma permissiva que se chame
+      // `support_write_*`; e a restritiva não entra no OR da leitura, que é o que
+      // este arquivo protege.
       const nomeBase = noBanco(`
         select policyname
           from pg_policies
-         where schemaname = 'public' and tablename = '${tabela}' and cmd = 'UPDATE';
+         where schemaname = 'public' and tablename = '${tabela}' and cmd = 'UPDATE'
+           and permissive = 'PERMISSIVE';
       `);
       const semWrite = nomeBase.replace(/_write$/, "");
       const nomeLeitura = noBanco(`
         select policyname
           from pg_policies
-         where schemaname = 'public' and tablename = '${tabela}' and cmd = 'SELECT';
+         where schemaname = 'public' and tablename = '${tabela}' and cmd = 'SELECT'
+           and permissive = 'PERMISSIVE';
       `);
 
       // SELECT: a policy de leitura não foi tocada.
