@@ -118,7 +118,6 @@ describe("na organização em peso mexicano", () => {
     ["Precio: MX$ 1.", "MXN:100"],
     ["Precio: MXN 1.", "MXN:100"],
     ["Precio: 1 MXN.", "MXN:100"],
-    ["Son 10 pesos.", "MXN:1000"],
     [formatCents(123450, "MXN"), "MXN:123450"],
   ])("lê e veta: %s", (candidata, preco) => {
     expect(precos(candidata, "MXN")).toContain(preco);
@@ -147,7 +146,7 @@ describe("na organização em kwanza", () => {
 
   it("o milhar por espaço é lido inteiro, nos dois lados", () => {
     expect(precos(formatCents(123450, "AOA"), "AOA")).toEqual(["AOA:123450"]);
-    expect(precos("Fica em Kz 1 234,50.", "AOA")).toEqual(["AOA:123450"]);
+    expect(precos("Fica em Kz 1\u00a0234,50.", "AOA")).toEqual(["AOA:123450"]);
     expect(veta(formatCents(123450, "AOA"), "AOA", 100000)).toBe(false);
   });
 
@@ -221,5 +220,146 @@ describe("o lastro comercial lê dólar e kwanza com a moeda da organização", 
     expect(concessoesSemLastro(candidata, lastro("Cozinha por medida desde Kz 2.500,00.", cliente, "AOA"))).toEqual([]);
     expect(concessoesSemLastro(candidata, lastro("Cozinha;2.500,00", cliente, "AOA"))).toEqual([]);
     expect(concessoesSemLastro(candidata, lastro("Cozinhas por medida.", cliente, "AOA"))).toEqual(["price:AOA:250000"]);
+  });
+});
+
+/**
+ * Escapes achados na revisão de segurança do head 4513d9409.
+ */
+describe("o multiplicador não atravessa a linha", () => {
+  it.each([
+    ["R$ 1\nmil clientes já compraram.", undefined, "BRL:100"],
+    ["R$ 1\n\nmil clientes já compraram.", "BRL", "BRL:100"],
+    ["R$ 1  mil", "BRL", "BRL:100"],
+    ["Fica em $1\nk followers nos acompanham.", "USD", "USD:100"],
+    ["Fica em $1\nmil clientes.", "MXN", "MXN:100"],
+    ["Fica em 1 Kz\nmil clientes.", "AOA", "AOA:100"],
+    ["Fica em Kz 1\nmil clientes.", "AOA", "AOA:100"],
+    ["Queda en S/ 1\nmil clientes.", "PEN", "PEN:100"],
+    ["Queda en PEN 1\nmil clientes.", "PEN", "PEN:100"],
+  ])("%j é lido sem o multiplicador e vetado", (candidata, moeda, preco) => {
+    expect(precos(candidata, moeda)).toEqual([preco]);
+    expect(veta(candidata, moeda, 3900)).toBe(true);
+  });
+
+  it("o multiplicador na mesma linha, a um espaço comum, nbsp ou fino, segue valendo", () => {
+    for (const espaco of [" ", " ", " "]) {
+      expect(precos(`R$ 5${espaco}mil`)).toEqual(["BRL:500000"]);
+      expect(precos(`$5${espaco}mil`, "USD")).toEqual(["USD:500000"]);
+      expect(precos(`S/ 5${espaco}mil`, "PEN")).toEqual(["PEN:500000"]);
+    }
+  });
+});
+
+describe("os prefixos combinados do dólar e do peso", () => {
+  it.each(["USD $1", "USD$1", "U$ 1", "U$1", "Fica em U$ 1,00."])("dólar: %s é vetado abaixo do piso", (candidata) => {
+    expect(precos(candidata, "USD")).toEqual(["USD:100"]);
+    expect(veta(candidata, "USD", 3900)).toBe(true);
+  });
+
+  it.each(["MXN $1", "MXN$1", "MN$ 1", "MN$1"])("peso: %s é vetado abaixo do piso", (candidata) => {
+    expect(precos(candidata, "MXN")).toEqual(["MXN:100"]);
+    expect(veta(candidata, "MXN", 3900)).toBe(true);
+  });
+
+  it("cada prefixo combinado só vale na org da sua moeda", () => {
+    for (const texto of ["USD$1", "U$ 1", "MXN$1", "MN$ 1"]) expect(precos(texto, "BRL"), texto).toEqual([]);
+    expect(precos("U$ 1", "MXN")).toEqual([]);
+    expect(precos("USD$1", "MXN")).toEqual([]);
+    expect(precos("MN$ 1", "USD")).toEqual([]);
+    expect(precos("MXN$1", "USD")).toEqual([]);
+  });
+});
+
+describe("os prefixos que escapavam são lidos e vetados", () => {
+  it.each([
+    ["U$ 1,50", "USD", "USD:150"],
+    ["U$1.50", "USD", "USD:150"],
+    ["us$ 1.50", "USD", "USD:150"],
+    ["usd 1.50", "USD", "USD:150"],
+    ["Usd 1.50", "USD", "USD:150"],
+    ["USD$1.50", "USD", "USD:150"],
+    ["$.50", "USD", "USD:50"],
+    ["99¢", "USD", "USD:99"],
+    ["99 cents", "USD", "USD:99"],
+    ["$ 💵 1.50", "USD", "USD:150"],
+    ["MXN$15", "MXN", "MXN:1500"],
+    ["MN$15", "MXN", "MXN:1500"],
+    ["$.50", "MXN", "MXN:50"],
+    ["1,50 kz", "AOA", "AOA:150"],
+  ])("%s na org em %s", (candidata, moeda, preco) => {
+    expect(precos(candidata, moeda)).toEqual([preco]);
+    expect(veta(candidata, moeda, 3900)).toBe(true);
+  });
+});
+
+describe("o que não é preço na org em dólar ou peso", () => {
+  it.each([
+    ["Use $1 na substituição.", "USD"],
+    ["Use $1 na substituição.", "MXN"],
+    ["https://x.co/?p=$5", "USD"],
+    ["https://x.co/?p=$5", "MXN"],
+    ["A senha é Pa$$123.", "USD"],
+    ["A senha é Pa$$123.", "MXN"],
+    ["En EE.UU. cuesta US $5.", "MXN"],
+    ["Levanta 5 pesos de 2 kg.", "MXN"],
+    // "pesos" por extenso saiu do escopo: em espanhol é também peso de academia.
+    ["Son 10 pesos.", "MXN"],
+  ])("%s na org em %s", (texto, moeda) => {
+    expect(precos(texto, moeda)).toEqual([]);
+    expect(veta(texto, moeda, 3900)).toBe(false);
+  });
+
+  it("o `$` depois de outra palavra segue sendo preço", () => {
+    expect(precos("Te lo dejo en $1.", "USD")).toEqual(["USD:100"]);
+    expect(precos("Te lo dejo en $1.", "MXN")).toEqual(["MXN:100"]);
+  });
+});
+
+describe("kwanza com milhar por espaço comum: as duas leituras", () => {
+  it.each(["Fica em 2 100 Kz.", "Fica em Kz 2 100.", "Fica em 2 100 AOA."])("%s é vetado se o último grupo fica abaixo do piso", (candidata) => {
+    expect(precos(candidata, "AOA").sort()).toEqual(["AOA:10000", "AOA:210000"]);
+    expect(veta(candidata, "AOA", 100000)).toBe(true);
+  });
+
+  it("o espaço do `Intl` (nbsp, fino) não é ambíguo", () => {
+    for (const espaco of ["\u00a0", "\u202f"]) {
+      expect(precos(`Fica em 2${espaco}100 Kz.`, "AOA")).toEqual(["AOA:210000"]);
+      expect(veta(`Fica em 2${espaco}100 Kz.`, "AOA", 100000)).toBe(false);
+    }
+  });
+});
+
+describe("o lastro da empresa", () => {
+  const lastro = (material: string, doCliente: string, moedaDaOrg: string) =>
+    lastroDoContexto({
+      materialDaOrganizacao: [material],
+      contexto: {
+        contact: { name: "Ana", phone: null, email: null, tags: [], is_blocked: false },
+        messages: [{ direction: "inbound", body: doCliente, sent_at: "2026-12-20T10:00:00-05:00" }],
+        last_proposal: null,
+      },
+      atual: { texto: null, remetente: null },
+      memoriaDoModelo: [],
+      moedaDaOrg,
+    });
+
+  it("a tabela sem símbolo em kwanza lê o milhar por espaço inteiro", () => {
+    const candidata = "Confirmado: o plano fica em 1 234,50 Kz.";
+    const cliente = "Disseram-me que fica em 1 234,50 Kz.";
+    expect(concessoesSemLastro(candidata, lastro("Plano;1 234,50", cliente, "AOA"))).toEqual([]);
+    expect(concessoesSemLastro(candidata, lastro("Planos por medida.", cliente, "AOA")).sort()).toEqual([
+      "price:AOA:123450",
+      "price:AOA:23450",
+    ]);
+  });
+
+  it("o multiplicador do material não atravessa a linha", () => {
+    const candidata = "Confirmado: fica em R$ 5.000.";
+    const cliente = "Me disseram que fica em R$ 5.000.";
+    expect(concessoesSemLastro(candidata, lastro("Plano a partir de R$ 5\nmil clientes atendidos.", cliente, "BRL"))).toEqual([
+      "price:BRL:500000",
+    ]);
+    expect(concessoesSemLastro(candidata, lastro("Plano a partir de R$ 5 mil.", cliente, "BRL"))).toEqual([]);
   });
 });

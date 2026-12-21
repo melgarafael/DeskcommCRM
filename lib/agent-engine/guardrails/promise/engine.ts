@@ -27,8 +27,8 @@
  * Dólar, peso mexicano e kwanza pelo mesmo critério do sol: SÓ na organização
  * daquela moeda. O `$` aparece em muito texto que não é preço (template `${x}`,
  * senha, URL, o `R$` do real), e `$` sozinho é dólar numa org e peso na outra.
- * Na org em USD: `$`, `US$`, `USD` e "dólares". Na org em MXN: `$`, `MX$`, `MXN` e
- * "pesos". Na org em AOA: `Kz`, `AOA` e "kwanzas", com o milhar por espaço
+ * Na org em USD: `$`, `US$`, `USD` e "dólares". Na org em MXN: `$`, `MX$` e `MXN`
+ * ("pesos" por extenso fica de fora: é também peso de academia). Na org em AOA: `Kz`, `AOA` e "kwanzas", com o milhar por espaço
  * (`1 234,50 Kz`, como o `Intl` de pt-AO escreve).
  *
  * `k`, `mil` e milhão multiplicam em toda moeda, o `R$` incluído: "R$ 2k" é
@@ -60,11 +60,13 @@ export interface PromiseDecision {
 // grupo aceita com ou sem centavos e com ou sem separador de milhar. Uma casa decimal
 // também ("R$ 1,2 milhão", "R$ 1,5"); três não ("1,234" segue lido como 1).
 const MONEY = '(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2}(?!\\d))?|\\d+(?:,\\d{1,2}(?!\\d))?)';
-// O multiplicador colado ou separado do número: "2k", "5 mil", "1,2 milhão", "2 millones".
-// Seguido de letra não é multiplicador ("R$ 2 kits", "5 milímetros").
-const MULT = '(\\s*(?:[Mm]ilh(?:ões|oes|ão|ao)|[Mm]ill(?:ones|ón|on)|[Mm]il|[Kk])(?![\\p{L}\\p{N}]))?';
+// O multiplicador colado ou a UM espaço do número, na MESMA linha: "2k", "5 mil", "1,2 milhão",
+// "2 millones". Seguido de letra não é multiplicador ("R$ 2 kits", "5 milímetros"). Quebra de
+// linha não junta: em "R$ 1\nmil clientes" o "mil" é de outra frase, e multiplicá-lo tirava
+// do veto um preço de R$ 1. Os três espaços são os que o `Intl` escreve (comum, nbsp, fino).
+const MULT = '([\\u0020\\u00a0\\u202f]?(?:[Mm]ilh(?:ões|oes|ão|ao)|[Mm]ill(?:ones|ón|on)|[Mm]il|[Kk])(?![\\p{L}\\p{N}]))?';
 const fator = (mult: string | undefined): number => (!mult ? 1 : /mil[hl]/i.test(mult) ? 1_000_000 : 1000);
-const RE_PRICE_RS = new RegExp(`R\\$\\s*${MONEY}${MULT}`, 'giu');
+const RE_PRICE_RS = new RegExp(`R\\$(?:\\s|\\p{Extended_Pictographic}|\\uFE0F|\\u200D)*${MONEY}${MULT}`, 'giu');
 const RE_PRICE_REAIS = new RegExp(`${MONEY}${MULT}\\s*(?:reais|real)\\b`, 'giu');
 // Número monetário europeu: o milhar também vem por ESPAÇO (`1 497,00 €`, com o
 // espaço fino que o `Intl` de pt-PT/fr-FR escreve). Sem isso, o sufixo casaria
@@ -85,19 +87,39 @@ const RE_PRICE_EUR_SUFFIX = new RegExp(`${MONEY_EU}\\s*(?:€|euros?\\b|EUR\\b)`
 //   - Depois do número, letra colada só barra o código `PEN` ("PEN 32GB" é pen drive); em
 //     `S/`, o que vem colado é unidade ("S/ 1,50c/u", "S/1,50x2") e o preço vale.
 //   - `PEN` e `SOL` só maiúsculos: "pen drive" não é moeda.
-const RE_PRICE_PEN_SIMBOLO = /(?<![\p{L}\p{N}/])[Ss]\s?\/\.?\s*(\d[\d.,]*\d|\d)(\s*(?:mil|k)(?![\p{L}\p{N}]))?/gu;
+const RE_PRICE_PEN_SIMBOLO = /(?<![\p{L}\p{N}/])[Ss]\s?\/\.?\s*(\d[\d.,]*\d|\d)([\u0020\u00a0\u202f]?(?:mil|k)(?![\p{L}\p{N}]))?/gu;
 const RE_PRICE_PEN_CODIGO =
-  /(?<![\p{L}\p{N}/])PEN\s*(\d[\d.,]*\d|\d)(?:(\s*(?:mil|k))(?![\p{L}\p{N}])|(?![\d.,]*\p{L}))/gu;
+  /(?<![\p{L}\p{N}/])PEN\s*(\d[\d.,]*\d|\d)(?:([\u0020\u00a0\u202f]?(?:mil|k))(?![\p{L}\p{N}])|(?![\d.,]*\p{L}))/gu;
 const RE_PRICE_PEN_SUFFIX =
-  /(?<![\p{L}\p{N}.,])(\d[\d.,]*\d|\d)(\s*(?:mil|k))?\s*(?:(?:(?:[Nn]uevos|NUEVOS)\s+)?(?:[Ss]ol(?:es)?|SOL(?:ES)?)|PEN)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}.,])(\d[\d.,]*\d|\d)\s*[Ss]\s?\/\.?/gu;
-// Dólar, peso mexicano e kwanza: só na org daquela moeda (ver o cabeçalho). Mesmas bordas
-// do sol: antes do sinal, nem letra, nem dígito, nem `/` (o `R$` e o `US$` não viram `$`
-// noutra org; URL não vira preço); depois do número, letra colada barra ("$123abc" é senha),
-// exceto o multiplicador. O código ISO colado ("$1.00USD") é lido pela regex do sufixo.
+  /(?<![\p{L}\p{N}.,])(\d[\d.,]*\d|\d)([\u0020\u00a0\u202f]?(?:mil|k))?\s*(?:(?:(?:[Nn]uevos|NUEVOS)\s+)?(?:[Ss]ol(?:es)?|SOL(?:ES)?)|PEN)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}.,])(\d[\d.,]*\d|\d)\s*[Ss]\s?\/\.?/gu;
+// Dólar, peso mexicano e kwanza: só na org daquela moeda (ver o cabeçalho). Bordas:
+//   - Antes do sinal: nem letra, nem dígito, nem `/`, `=`, `?`, `&` ou outro `$`. O `R$` e o
+//     `US$` não viram `$` noutra org; URL (`loja.com/$5`, `?p=$5`) e senha (`Abc$1`,
+//     `Pa$$123`) não viram preço.
+//   - O `$` sozinho não é lido logo depois do código da OUTRA moeda: "US $5" não é peso, e
+//     "MX $5" não é dólar.
+//   - Entre o sinal e o número, espaço ou emoji ("$ 💵 1.50"); o decimal sem zero à
+//     esquerda ("$.50") também é número.
+//   - Depois do número, letra colada barra ("$123abc" é senha), exceto o multiplicador. O
+//     código ISO colado ("$1.00USD") é lido pela regex do sufixo.
+//   - Código ISO e `Kz` em maiúscula ou minúscula ("usd 1.50", "1,50 kz"): ao lado de um
+//     número, na org daquela moeda, não há outra leitura.
+//   - "pesos" por extenso NÃO é lido: em espanhol é também a palavra de peso ("Levanta 5 pesos
+//     de 2 kg"). "Dólares"/"dollars" não têm outra leitura e seguem lidos.
+//   - O `$` sozinho depois de "use"/"usa"/"usar" não é preço: "Use $1 na substituição" é a
+//     referência de grupo da regex, não um valor.
+const SEP = '(?:\\s|\\p{Extended_Pictographic}|\\uFE0F|\\u200D)*';
 const NUMERO = '\\d[\\d.,]*\\d|\\d';
-const precosDaOrg = (antes: string, depois: string, numero = NUMERO): RegExp[] => [
+const NUMERO_OU_FRACAO = `${NUMERO}|\\.\\d{1,2}(?!\\d)`;
+/** "usd" → "[Uu][Ss][Dd]": caixa livre só no trecho de letras, nunca dentro de um escape. */
+const caixaLivre = (codigos: string): string =>
+  codigos.replace(/\p{L}/gu, (c) => `[${c.toUpperCase()}${c.toLowerCase()}]`);
+/** O `$` sozinho, desde que não venha logo depois do código de outra moeda nem de "use". */
+const cifraSemCodigo = (outros: string): string =>
+  `(?<!(?<![\\p{L}\\p{N}])(?:${caixaLivre(outros)})\\s?|(?<![\\p{L}\\p{N}])[Uu]s(?:e|a|ar)\\s+)\\$`;
+const precosDaOrg = (antes: string, depois: string, numero: string): RegExp[] => [
   new RegExp(
-    `(?<![\\p{L}\\p{N}/])(?:${antes})\\s*(${numero})(?:${MULT.slice(0, -1)}|(?![.,]?\\p{N}|\\p{L}))`,
+    `(?<![\\p{L}\\p{N}/=?&$])(?:${antes})${SEP}(${numero})(?:${MULT.slice(0, -1)}|(?![.,]?\\p{N}|\\p{L}))`,
     'gu',
   ),
   new RegExp(
@@ -106,11 +128,26 @@ const precosDaOrg = (antes: string, depois: string, numero = NUMERO): RegExp[] =
   ),
 ];
 const RE_PRICE_DA_ORG = {
-  USD: precosDaOrg('US\\$|\\$|USD', 'USD|[Dd][óo]lar(?:es)?|[Dd]ollars?'),
-  MXN: precosDaOrg('MX\\$|\\$|MXN', 'MXN|[Pp]esos?'),
+  USD: precosDaOrg(
+    `${caixaLivre('USD')}\\s?\\$|${caixaLivre('US')}\\$|${caixaLivre('U')}\\$|${cifraSemCodigo('MXN|MX|MN')}|${caixaLivre('USD')}`,
+    `${caixaLivre('USD')}|[Dd][óo]lar(?:es)?|[Dd]ollars?`,
+    NUMERO_OU_FRACAO,
+  ),
+  MXN: precosDaOrg(
+    `${caixaLivre('MXN')}\\s?\\$|${caixaLivre('MX')}\\$|${caixaLivre('MN')}\\$|${cifraSemCodigo('USD|US|U')}|${caixaLivre('MXN')}`,
+    caixaLivre('MXN'),
+    NUMERO_OU_FRACAO,
+  ),
   // O milhar do kwanza é ESPAÇO ("1 234,50 Kz"): sem ele, lia-se 234,50.
-  AOA: precosDaOrg('Kz|KZ|AOA', 'Kz|KZ|AOA|[Kk]wanzas?', `\\d{1,3}(?:[\\u0020\\u00a0\\u202f]\\d{3})+(?:,\\d+)?|${NUMERO}`),
+  AOA: precosDaOrg(
+    `${caixaLivre('Kz')}|${caixaLivre('AOA')}`,
+    `${caixaLivre('Kz')}|${caixaLivre('AOA')}|[Kk]wanzas?`,
+    `\\d{1,3}(?:[\\u0020\\u00a0\\u202f]\\d{3})+(?:,\\d+)?|${NUMERO}`,
+  ),
 };
+// Centavos de dólar e de peso por extenso ou `¢` ("99¢", "99 cents", "50 centavos"): o
+// número já é o valor em centavos.
+const RE_CENTAVOS = /(?<![\p{L}\p{N}.,])(\d+)[   ]?(?:¢|[Cc]ents?|[Cc]entavos?)(?![\p{L}\p{N}])/gu;
 // Desconto: exige a palavra "desconto"/"off" adjacente ao percentual (conservador —
 // "100% satisfação" não é desconto).
 const RE_DISCOUNT_PREFIX = /desconto\s+(?:de\s+)?(\d{1,3})\s*(?:%|por\s*cento)/gi;
@@ -162,6 +199,20 @@ export function extractPromises(body: string, moedaDaOrg?: string): DetectedProm
         return c === null ? -1 : c * fator(m[2]);
       }))
         if (cents >= 0) out.push({ kind: 'price', value: cents, moeda: moedaDaOrg });
+  // "2 100 Kz" com espaço COMUM é ambíguo: milhar (2.100) ou quantidade e preço ("2", "100 Kz").
+  // A trava registra as duas leituras e veta se qualquer uma ficar abaixo do piso. O espaço
+  // que o `Intl` escreve (nbsp, fino) não é ambíguo: ninguém digita um para separar palavras.
+  if (moedaDaOrg === 'AOA')
+    for (const re of RE_PRICE_DA_ORG.AOA)
+      for (const cents of collect(re, body, (m) => {
+        const ultimo = /^\d{1,3}(?:[\u0020\u00a0\u202f]\d{3})*\u0020(\d{3}(?:,\d+)?)$/u.exec(m[1] ?? '')?.[1];
+        const c = ultimo === undefined ? null : parseReaisToCents(ultimo, 'AOA');
+        return c === null ? -1 : c * fator(m[2]);
+      }))
+        if (cents >= 0) out.push({ kind: 'price', value: cents, moeda: 'AOA' });
+  if (moedaDaOrg === 'USD' || moedaDaOrg === 'MXN')
+    for (const cents of collect(RE_CENTAVOS, body, (m) => Number(m[1])))
+      out.push({ kind: 'price', value: cents, moeda: moedaDaOrg });
   for (const pct of collect(RE_DISCOUNT_PREFIX, body, (m) => Number(m[1])))
     out.push({ kind: 'discount', value: pct });
   for (const pct of collect(RE_DISCOUNT_SUFFIX, body, (m) => Number(m[1])))
