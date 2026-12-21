@@ -30,8 +30,10 @@ import WebSocket from "ws";
 import type { Socket } from "node:net";
 import { pcm16ToUlaw, ulawToPcm16 } from "@/lib/voip/ulaw";
 import { somarUsoDaResposta, usoVazio, type UsoDaSessao } from "./uso-da-sessao";
+import { sessaoDeVoz } from "./destino-da-voz";
 import { esperaDaVez } from "./espera-da-vez";
 import { idiomaDaTranscricao } from "./idioma-da-transcricao";
+import { QUADRO_DE_SILENCIO } from "./linha-viva";
 // Só TIPO: a ponte não importa o módulo da agenda em runtime. Quem monta as
 // cinco operações (com o handler de verdade) é o worker — ver
 // `agenda-da-voz.ts` e o comentário de `AudioSocketCallContext.agenda`.
@@ -48,6 +50,10 @@ const REALTIME_MODEL_FALLBACK = process.env.OPENAI_REALTIME_MODEL?.trim() || "gp
 
 // Quanto esperar antes de responder (ver ./espera-da-vez.ts). Padrão "low".
 const ESPERA_DA_VEZ = esperaDaVez(process.env.VOICE_VAD_EAGERNESS);
+
+// Quanto esperar o WebSocket abrir. Com a linha segura por silêncio, o Asterisk
+// não corta mais a chamada sozinho: sem prazo, quem ligou ficaria no mudo.
+const PRAZO_DE_ABERTURA_MS = 10_000;
 
 const FRAME_TYPE = { HANGUP: 0x00, UUID: 0x01, DTMF: 0x03, AUDIO: 0x10 } as const;
 
@@ -394,11 +400,14 @@ export class AudioSocketCallBridge {
     private socket: Socket,
     private ctx: AudioSocketCallContext,
   ) {
-    this.realtimeModel = ctx.voiceModel ?? REALTIME_MODEL_FALLBACK;
-    const apiKey = ctx.apiKey || process.env.OPENAI_API_KEY!;
-    const realtimeUrl = `wss://api.openai.com/v1/realtime?model=${this.realtimeModel}`;
-    this.realtimeWs = new WebSocket(realtimeUrl, {
-      headers: { Authorization: `Bearer ${apiKey}` },
+    const sessao = sessaoDeVoz({
+      modelo: ctx.voiceModel ?? REALTIME_MODEL_FALLBACK,
+      apiKey: ctx.apiKey || process.env.OPENAI_API_KEY!,
+    });
+    this.realtimeModel = sessao.modelo;
+    this.realtimeWs = new WebSocket(sessao.url, {
+      headers: sessao.headers,
+      handshakeTimeout: PRAZO_DE_ABERTURA_MS,
     });
 
     // Sem isto o algoritmo de Nagle empaca nossos writes pequenos e
@@ -428,7 +437,13 @@ export class AudioSocketCallBridge {
     // Sem áudio cheio de 320 bytes pendente: só encerra se o modelo já
     // pediu (endCallRequested) — a despedida some do meio da frase se a
     // gente fechar sem antes drenar o restinho que sobrou (< 1 frame).
-    if (!this.endCallRequested) return;
+    if (!this.endCallRequested) {
+      // Nada a dizer agora (sessão abrindo, IA pensando): o silêncio segura a
+      // linha no Asterisk. Ver ./linha-viva.ts. A sobra menor que um quadro
+      // fica na fila e sai junto da próxima fala.
+      this.socket.write(QUADRO_DE_SILENCIO);
+      return;
+    }
     if (this.outboundQueue.length > 0) {
       this.socket.write(buildFrame(FRAME_TYPE.AUDIO, this.outboundQueue));
       this.outboundQueue = Buffer.alloc(0);
@@ -678,7 +693,20 @@ export class AudioSocketCallBridge {
           ...(typeof res.statusCode === "number" ? { status: res.statusCode } : {}),
         };
         console.error(`[realtime] call=${this.ctx.callId} handshake rejeitado, HTTP ${res.statusCode}: ${body}`);
+        // Com este listener, o `ws` não emite `close`: sem encerrar aqui, a
+        // ligação ficaria aberta e muda.
+        this.handleEnd("sessão de voz recusada");
       });
+    });
+
+    // Sem este listener, QUALQUER erro do WebSocket derruba o processo inteiro,
+    // e com ele todas as ligações em andamento. Acontece até no caminho normal:
+    // fechar o WebSocket antes de ele abrir (quem ligou desistiu) emite `error`.
+    this.realtimeWs.on("error", (err) => {
+      if (this.closed) return;
+      console.error(`[realtime] call=${this.ctx.callId} erro no websocket:`, err.message);
+      if (!this.realtimeReady) this.erroDeAbertura = { message: err.message.slice(0, 500) };
+      this.handleEnd("falha no websocket da voz");
     });
 
     this.realtimeWs.on("close", (code, reason) => {

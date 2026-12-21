@@ -69,6 +69,8 @@ import { ehOperante } from "@/lib/organizacao/operante";
 import { registrarChamadaDeIa } from "@/lib/ai/usage/registrar-chamada";
 import { logger } from "@/lib/logger";
 import { publicarLigacaoPerdida } from "@/lib/voip/evento-de-ligacao-perdida";
+import { destinoProprio } from "./destino-da-voz";
+import { segurarLinha } from "./linha-viva";
 import { linhaDaLigacao } from "./uso-da-sessao";
 
 const supabaseAdmin = createAdminClient();
@@ -356,7 +358,24 @@ async function finalizeAudioSocketCall(uuid: string) {
   });
 }
 
+/**
+ * Atende o AudioSocket. Segura a linha com silêncio enquanto o banco responde
+ * (a ponte assume o silêncio quando nasce) e contém a falha: uma exceção aqui
+ * encerra ESTA ligação, não o processo com todas as outras.
+ */
 export async function handleAudioSocketConnection(socket: net.Socket, uuid: string, leftover: Buffer) {
+  const soltarLinha = segurarLinha(socket);
+  try {
+    await atenderAudioSocket(socket, uuid, leftover);
+  } catch (err) {
+    console.error(`[audiosocket] falha ao atender ${uuid}:`, err instanceof Error ? err.message : err);
+    socket.end();
+  } finally {
+    soltarLinha();
+  }
+}
+
+async function atenderAudioSocket(socket: net.Socket, uuid: string, leftover: Buffer) {
   const { data: callRow, error } = await supabaseAdmin
     .from("voice_calls")
     .select("*")
@@ -586,7 +605,10 @@ function startAudioSocketServer() {
 // ---------- bootstrap ----------
 
 function assertEnv() {
-  const required = ["ARI_URL", "ARI_WS_URL", "ARI_USERNAME", "ARI_PASSWORD", "OPENAI_API_KEY"];
+  // Com endereço próprio para a voz, a chave é a dele (VOICE_REALTIME_API_KEY).
+  // `destinoProprio` lança aqui, no boot, se a configuração não serve.
+  const required = ["ARI_URL", "ARI_WS_URL", "ARI_USERNAME", "ARI_PASSWORD"];
+  if (!destinoProprio()) required.push("OPENAI_API_KEY");
   const missing = required.filter((k) => !process.env[k]);
   if (missing.length > 0) {
     throw new Error(`[voice-agent] env faltando: ${missing.join(", ")}`);
