@@ -173,12 +173,22 @@ export function contagemDoPrazo(
  * `urgent` pinta o prazo de vermelho, e era `diffMs < 2 dias` — dois dias antes do
  * INÍCIO do dia do prazo. Agora são 48 h até o FIM dele. Medido: às 09h de 03/10,
  * com prazo no dia 05/10, o prazo estava em vermelho; agora deixa de estar.
+ *
+ * ## Pedido encerrado não tem prazo correndo (#6753)
+ *
+ * Com `status` em `TERMINAIS`, a coluna diz "—", como `contagemDoPrazo` na
+ * plataforma. Sem isso, a linha de um pedido concluído mostrava "—" no SLA e,
+ * ao lado, "11d atrasado" em vermelho. `status` é OBRIGATÓRIO e vem na mesma
+ * posição de `contagemDoPrazo`: opcional, uma chamada que esquecesse de passá-lo
+ * voltaria ao defeito com o typecheck verde.
  */
 export function distanciaDoPrazo(
   dueAt: string | null,
+  status: AdminLgpdStatus,
   t: (texto: string) => string = semTraduzir,
   agora: Date = new Date(),
 ): { label: string; urgent: boolean } {
+  if (TERMINAIS.has(status)) return { label: "—", urgent: false };
   if (!dueAt) return { label: "—", urgent: false };
   const horas = horasAteOFimDoPrazo(dueAt, agora);
   if (horas === null) return { label: dueAt, urgent: false };

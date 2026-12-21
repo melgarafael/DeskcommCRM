@@ -73,6 +73,7 @@
  */
 
 import { diasAtePrazo, diasDeAtraso, fimDoPrazo, horasAteOFimDoPrazo } from "./sla";
+import { STATUS_ENCERRADOS } from "./types";
 
 export type SlaBucket = "overdue" | "critical" | "warning" | "ok";
 export type RiskLevel = "expired" | "at_risk" | "warning" | "ok";
@@ -129,7 +130,11 @@ export function computeSlaBucket(
   dueAt: string | null,
   receivedAt: string,
   agora: Date = new Date(),
+  status?: string,
 ): SlaBucket {
+  // Pedido encerrado (`STATUS_ENCERRADOS`) não tem prazo correndo: mesmo com
+  // `due_at` no passado, o balde é `ok` (#6753).
+  if (status && (STATUS_ENCERRADOS as readonly string[]).includes(status)) return "ok";
   if (!dueAt) return "ok";
   if (diasDeAtraso(dueAt, agora) > 0) return "overdue";
   if (diasAtePrazo(dueAt, agora) < JANELA_CRITICA_EM_DIAS) return "critical";
