@@ -552,14 +552,14 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
 
       {provedorEscolhido && <OndeOTextoEProcessado provedor={provedorEscolhido} className="mt-3" />}
 
-      {avisosDeAudio.map((aviso) => (
+      {avisosDeAudio.map((a) => (
         <p
-          key={aviso}
+          key={a}
           role="status"
           className="mt-3 rounded-md bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-500"
           data-testid="padrao-aviso-sem-audio"
         >
-          {t(aviso)}
+          {t(a)}
         </p>
       ))}
 
