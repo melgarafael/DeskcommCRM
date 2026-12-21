@@ -45,6 +45,7 @@ import type { NextRequest } from "next/server";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { agenteAtende } from "@/lib/ai/agents/no-ar";
+import { aplicarReguaDoAgenteDeVoz } from "@/lib/ai/agents/regua-do-agente-de-voz";
 
 export const dynamic = "force-dynamic";
 
@@ -82,9 +83,9 @@ export async function GET(req: NextRequest): Promise<Response> {
     .is("archived_at", null);
   if (channel === "whatsapp" || channel === "voice") query = query.eq("channel", channel);
   // Agente de voz pausado não atende ligação (#6776) — não pode ser oferecido
-  // como destino do número. A pausa pela API grava só `paused_at`, então a
-  // régua da voz lê a coluna (is_active continua true enquanto pausado).
-  if (channel === "voice") query = query.is("paused_at", null);
+  // como destino do número. Mesma régua do worker de voz e do portão de
+  // POST /api/v1/calls (`aplicarReguaDoAgenteDeVoz`), para os três lerem igual.
+  if (channel === "voice") query = aplicarReguaDoAgenteDeVoz(query);
   const { data: agents, error } = await query
     .order("priority", { ascending: false })
     .order("created_at", { ascending: true });
@@ -102,7 +103,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       archived_at: string | null;
     }>
   // O runtime da telefonia lê is_active no cadastro e não usa a versão; a pausa
-  // já saiu na consulta (`.is("paused_at", null)`), mas is_active segue aqui
+  // já saiu na consulta (régua da voz), mas is_active segue aqui
   // porque o seletor não pode oferecer agente desligado.
   ).filter((agente) => channel === "voice" ? agente.is_active === true : agenteAtende(agente));
 

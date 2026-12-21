@@ -63,7 +63,7 @@ const AGENTES_DE_VOZ: Linha[] = [
   },
 ];
 
-const ENV_CALLER_ID = "+155****0123";
+const ENV_CALLER_ID = "+15550000123";
 
 type Linha = Record<string, unknown>;
 
@@ -123,6 +123,7 @@ function clienteFalso(opcoes: {
   numeros: Linha[];
   falhaNaLeitura?: boolean;
   agentes?: Linha[];
+  falhaNaLeituraDeAgente?: boolean;
 }) {
   const inseridos: Linha[] = [];
   const atualizados: Linha[] = [];
@@ -153,7 +154,10 @@ function clienteFalso(opcoes: {
           return q;
         },
         limit: () => q,
-        maybeSingle: async () => ({ data: atuais[0] ?? null, error: null }),
+        maybeSingle: async () =>
+          opcoes.falhaNaLeituraDeAgente
+            ? { data: null, error: { message: "falha simulada ao ler ai_agents" } }
+            : { data: atuais[0] ?? null, error: null },
       };
       return q;
     }
@@ -408,7 +412,7 @@ describe("POST /api/v1/calls — agente de voz elegível", () => {
     vi.mocked(createClient).mockResolvedValue(f.cliente);
     const { POST } = await import("@/app/api/v1/calls/route");
 
-    const res = await POST(pedido({ toNumber: "+155****9999" }) as never);
+    const res = await POST(pedido({ toNumber: "+15550009999" }) as never);
     const corpo = (await res.json()) as { error: { code: string; message: string } };
 
     expect(res.status).toBe(422);
@@ -419,6 +423,24 @@ describe("POST /api/v1/calls — agente de voz elegível", () => {
     expect(f.filtrosDeAgente).toContainEqual(["organization_id", ORG]);
   });
 
+  it("erro ao ler os agentes devolve 500, não 'sem agente', sem criar linha e sem originar", async () => {
+    const f = clienteFalso({
+      trunk: { endpoint_name: "PJSIP/trunk-da-org", is_active: true },
+      numeros: NUMEROS,
+      falhaNaLeituraDeAgente: true,
+    });
+    vi.mocked(createClient).mockResolvedValue(f.cliente);
+    const { POST } = await import("@/app/api/v1/calls/route");
+
+    const res = await POST(pedido({ toNumber: "+15550009999" }) as never);
+    const corpo = (await res.json()) as { error: { code: string } };
+
+    expect(res.status).toBe(500);
+    expect(corpo.error.code).toBe("internal_error");
+    expect(f.inseridos).toHaveLength(0);
+    expect(vi.mocked(originateCall)).not.toHaveBeenCalled();
+  });
+
   it("com agente de voz elegível segue 201 e origina como antes", async () => {
     const f = clienteFalso({
       trunk: { endpoint_name: "PJSIP/trunk-da-org", is_active: true },
@@ -427,12 +449,12 @@ describe("POST /api/v1/calls — agente de voz elegível", () => {
     vi.mocked(createClient).mockResolvedValue(f.cliente);
     const { POST } = await import("@/app/api/v1/calls/route");
 
-    const res = await POST(pedido({ toNumber: "+155****9999" }) as never);
+    const res = await POST(pedido({ toNumber: "+15550009999" }) as never);
 
     expect(res.status).toBe(201);
     expect(f.inseridos).toHaveLength(1);
     expect(vi.mocked(originateCall)).toHaveBeenCalledWith(
-      expect.objectContaining({ toNumber: "+155****9999", fromNumber: ENV_CALLER_ID }),
+      expect.objectContaining({ toNumber: "+15550009999", fromNumber: ENV_CALLER_ID }),
     );
   });
 });
