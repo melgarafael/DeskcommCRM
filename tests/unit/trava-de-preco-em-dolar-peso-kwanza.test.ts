@@ -405,6 +405,28 @@ describe("caractere invisível e variante de largura não escondem o preço", ()
   });
 });
 
+describe("dígito fora do ASCII: a leitura mais baixa plausível, nunca o NFKC", () => {
+  it.each([
+    ["R$ 9\u2079\u2079", undefined, "BRL:900", 1000],
+    ["R$ 1\u00bd", undefined, "BRL:100", 1000],
+    ["$ 9\u2079\u2079", "USD", "USD:900", 1000],
+    ["R$ \u0665", undefined, "BRL:0", 1000],
+    ["R$ 49\u2079\u2070", undefined, "BRL:4900", 10000],
+    ["$4\u2079\u2079", "USD", "USD:400", 1000],
+    ["S/ 4\u2079\u2070", "PEN", "PEN:400", 1000],
+    ["R$ \uff15", undefined, "BRL:0", 1000],
+  ] as const)("%j é lido para baixo e vetado", (candidata, moeda, preco, piso) => {
+    expect(precos(candidata, moeda)).toEqual([preco]);
+    expect(veta(candidata, moeda, piso)).toBe(true);
+  });
+
+  it("todo espaço Unicode é espaço comum: o multiplicador e o milhar seguem valendo", () => {
+    expect(precos("R$ 5\u2009mil")).toEqual(["BRL:500000"]);
+    expect(veta("R$ 5\u2009mil", "BRL", 100000)).toBe(false);
+    expect(precos("Fica em 1\u2009500 Kz.", "AOA")).toEqual(["AOA:150000"]);
+  });
+});
+
 describe("falsos positivos aceitos na org em dólar e peso", () => {
   it.each(DOLAR_LIDO_POR_PRECAUCAO.flatMap((t) => [[t, "USD"], [t, "MXN"]]))("%s na org em %s é lido", (texto, moeda) => {
     expect(precos(texto, moeda).length).toBeGreaterThan(0);

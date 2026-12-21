@@ -189,10 +189,17 @@ function collect(re: RegExp, text: string, map: (m: RegExpExecArray) => number):
 
 /** Todos os valores estruturados detectados na mensagem candidata (determinístico). */
 export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPromise[] {
-  // Caractere de formatação invisível (largura zero, word joiner, hífen invisível) não separa o
-  // sinal do número, e a variante de largura (`＄`, `﹩`) é o mesmo sinal. O NFKC também troca o
-  // nbsp e o espaço fino do `Intl` por espaço comum, que toda regex daqui já aceita no milhar.
-  const body = texto.normalize('NFKC').replace(/\p{Cf}/gu, '');
+  // Normalização dirigida, nunca NFKC (que lê "R$ 9⁹⁹" como R$ 999 e "R$ 1½" como R$ 11):
+  //   - caractere de formatação invisível (largura zero, word joiner, hífen invisível) sai;
+  //   - `＄` e `﹩` são `$`; todo espaço Unicode (nbsp, fino do `Intl`) é espaço comum;
+  //   - dígito fora do ASCII (sobrescrito, fração, outra escrita) colado a um número sai, e o
+  //     número fica com a parte ASCII ("49⁹⁰" → 49); sozinho, vira 0 ("R$ ٥" → R$ 0). Nos
+  //     dois casos a leitura é a mais baixa plausível: erra para vetar, nunca para passar.
+  const body = texto
+    .replace(/\p{Cf}/gu, '')
+    .replace(/[\uff04\ufe69]/gu, '$')
+    .replace(/\p{Zs}/gu, ' ')
+    .replace(/([0-9][.,]?)?((?![0-9])\p{N})+/gu, (_, numero?: string) => numero ?? '0');
   const out: DetectedPromise[] = [];
   for (const re of [RE_PRICE_RS, RE_PRICE_REAIS])
     for (const cents of collect(re, body, (m) => moneyToCents(m[1] ?? '0') * fator(m[2])))
