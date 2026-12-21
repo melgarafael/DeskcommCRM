@@ -24,6 +24,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Público de campanha escolhe etiquetas por chips com busca** Em **Nova campanha** e **Editar campanha**, os campos de etiquetas do público deixaram de ser texto livre separado por vírgula: agora são o seletor de chips com busca que lê o vocabulário de etiquetas da organização, permitindo escolher várias sem redigitar os nomes. O valor salvo continua a lista de nomes e o contrato da API não mudou; um nome que ainda não existe como etiqueta continua aceito e vira chip ao confirmar. O aviso na prévia quando um nome não existe (saída 3) e a sugestão simples (saída 1) ficam para outra fatia. O texto digitado e ainda não confirmado (sem Enter) continua contando na prévia e no salvar, como no campo de texto livre anterior.
 
+  Contribuição de @webtecnica (#6555, a partir da #6404).
+
 ### Corrigido
 
 - **Nova campanha deixa de disparar o erro de hidratação do React (#418) ao abrir** Abrir **Campanhas › Nova campanha** não dispara mais, em parte das cargas, o `Minified React error #418` (falha de hidratação). A lista de números do "Enviar pelo número" só entra na tela depois de hidratar: quando ela chegava antes, as opções nasciam num render comparado com o HTML do servidor, que ainda não as tinha. Nada muda no que a tela mostra — os números aparecem como antes, logo em seguida.
