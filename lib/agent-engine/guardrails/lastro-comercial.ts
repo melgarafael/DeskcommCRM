@@ -16,7 +16,7 @@
  *
  * Puro: sem rede e sem banco. Quem monta as fontes é o turno do agente.
  */
-import { formatCents, parseReaisToCents } from '@/lib/money';
+import { MOEDAS_SERVIDAS, formatCents, parseReaisToCents } from '@/lib/money';
 import type { LeadContext } from '@/lib/agent-engine/edge/crm/get-lead-context';
 import { extractPromises } from './promise/engine';
 import type { PromiseTable } from './promise/table';
@@ -60,8 +60,9 @@ const PERCENTUAL = /(?<![\d.,])(\d{1,3}(?:,\d+)?)\s*(?:%|por\s*cento)/gi;
 // ou uma tabela sem "R$" ("Limpeza;220,00"), que a leitura estrita lê errado ou não lê.
 const PRECO_SOLTO = /(R\$|€|S\/\.?)\s*(\d[\d.,]*\d|\d)(\s*(?:mil|k)\b)?/gi;
 const DECIMAL_SEM_MOEDA = /(?<![\d.,])\d{1,3}(?:\.\d{3})*,\d{2}(?![\d,])/g;
-// A tabela peruana sem moeda escreve o decimal por PONTO ("Limpieza;220.00", "1,234.50").
-const DECIMAL_SEM_MOEDA_PE = /(?<![\d.,])\d{1,3}(?:,\d{3})*\.\d{2}(?![\d.])/g;
+// A tabela sem moeda em sol, dólar ou peso mexicano escreve o decimal por PONTO
+// ("Limpieza;220.00", "1,234.50"); a do kwanza, por vírgula, como a do real.
+const DECIMAL_POR_PONTO_SEM_MOEDA = /(?<![\d.,])\d{1,3}(?:,\d{3})*\.\d{2}(?![\d.])/g;
 const MOEDA_DO_SIMBOLO = (s: string): 'BRL' | 'EUR' | 'PEN' =>
   s === '€' ? 'EUR' : s.toUpperCase().startsWith('S/') ? 'PEN' : 'BRL';
 
@@ -99,6 +100,7 @@ const semAcento = (t: string): string =>
 function valores(texto: string, daEmpresa = false, moedaDaOrg?: string): Set<string> {
   const out = new Set<string>();
   const lePen = moedaDaOrg === 'PEN';
+  const moedaDecimalPorPonto = lePen || moedaDaOrg === 'USD' || moedaDaOrg === 'MXN' ? moedaDaOrg : undefined;
   for (const p of extractPromises(texto, moedaDaOrg)) {
     // O desconto da regex já é percentual, e o percentual abaixo cobre todos.
     if (p.kind === 'price') out.add(`price:${p.moeda ?? 'BRL'}:${p.value}`);
@@ -115,12 +117,15 @@ function valores(texto: string, daEmpresa = false, moedaDaOrg?: string): Set<str
     }
     for (const m of texto.matchAll(DECIMAL_SEM_MOEDA)) {
       const cents = parseReaisToCents(m[0], 'BRL');
-      if (cents !== null) for (const moeda of ['BRL', 'EUR']) out.add(`price:${moeda}:${cents}`);
+      if (cents !== null)
+        for (const moeda of moedaDaOrg === 'AOA' ? ['BRL', 'EUR', 'AOA'] : ['BRL', 'EUR'])
+          out.add(`price:${moeda}:${cents}`);
     }
-    if (lePen) for (const m of texto.matchAll(DECIMAL_SEM_MOEDA_PE)) {
-      const cents = parseReaisToCents(m[0], 'PEN');
-      if (cents !== null) out.add(`price:PEN:${cents}`);
-    }
+    if (moedaDecimalPorPonto)
+      for (const m of texto.matchAll(DECIMAL_POR_PONTO_SEM_MOEDA)) {
+        const cents = parseReaisToCents(m[0], moedaDecimalPorPonto);
+        if (cents !== null) out.add(`price:${moedaDecimalPorPonto}:${cents}`);
+      }
   }
   // Do lado da EMPRESA, o termo só vale na frase que o concede: a proibição do material
   // ("nunca ofereça cortesia") e a recusa que a empresa já enviou não são lastro dele.
@@ -248,7 +253,7 @@ export function lastroDoContexto(a: {
       }
   // A proposta não guarda a moeda: vale em todas que a leitura reconhece.
   const proposta = a.contexto.last_proposal?.total_cents;
-  if (proposta !== undefined) for (const moeda of ['BRL', 'EUR', 'PEN']) daOrganizacao.add(`price:${moeda}:${proposta}`);
+  if (proposta !== undefined) for (const moeda of MOEDAS_SERVIDAS) daOrganizacao.add(`price:${moeda}:${proposta}`);
 
   return {
     daOrganizacao,

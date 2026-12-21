@@ -23,6 +23,16 @@
  * Na organização em PEN, o número ao lado do sinal é lido INTEIRO em qualquer
  * convenção (`S/ 1,50`, `S/ 1.234,50`) por `parseReaisToCents(…, 'PEN')`.
  * Por extenso ("noventa y nueve soles") não é lido, como "noventa e nove reais".
+ *
+ * Dólar, peso mexicano e kwanza pelo mesmo critério do sol: SÓ na organização
+ * daquela moeda. O `$` aparece em muito texto que não é preço (template `${x}`,
+ * senha, URL, o `R$` do real), e `$` sozinho é dólar numa org e peso na outra.
+ * Na org em USD: `$`, `US$`, `USD` e "dólares". Na org em MXN: `$`, `MX$`, `MXN` e
+ * "pesos". Na org em AOA: `Kz`, `AOA` e "kwanzas", com o milhar por espaço
+ * (`1 234,50 Kz`, como o `Intl` de pt-AO escreve).
+ *
+ * `k`, `mil` e milhão multiplicam em toda moeda, o `R$` incluído: "R$ 2k" é
+ * R$ 2.000, não R$ 2 — lido mil vezes menor, o preço legítimo virava veto.
  */
 
 import { formatCents, parseReaisToCents } from '@/lib/money';
@@ -34,7 +44,7 @@ export interface DetectedPromise {
   /** preço em centavos; desconto em %; parcelamento em nº de parcelas. */
   value: number;
   /** Moeda que o PRÓPRIO texto escreveu, para o veto responder nela. Ausente = real. */
-  moeda?: 'EUR' | 'PEN';
+  moeda?: 'EUR' | 'PEN' | 'USD' | 'MXN' | 'AOA';
 }
 
 export interface PromiseDecision {
@@ -47,10 +57,15 @@ export interface PromiseDecision {
 }
 
 // Número monetário BR: "1", "500", "1,00", "1.497,00" (milhar '.', decimal ','). O
-// grupo aceita com ou sem centavos e com ou sem separador de milhar.
-const MONEY = '(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{2})?|\\d+(?:,\\d{2})?)';
-const RE_PRICE_RS = new RegExp(`R\\$\\s*${MONEY}`, 'gi');
-const RE_PRICE_REAIS = new RegExp(`${MONEY}\\s*(?:reais|real)\\b`, 'gi');
+// grupo aceita com ou sem centavos e com ou sem separador de milhar. Uma casa decimal
+// também ("R$ 1,2 milhão", "R$ 1,5"); três não ("1,234" segue lido como 1).
+const MONEY = '(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2}(?!\\d))?|\\d+(?:,\\d{1,2}(?!\\d))?)';
+// O multiplicador colado ou separado do número: "2k", "5 mil", "1,2 milhão", "2 millones".
+// Seguido de letra não é multiplicador ("R$ 2 kits", "5 milímetros").
+const MULT = '(\\s*(?:[Mm]ilh(?:ões|oes|ão|ao)|[Mm]ill(?:ones|ón|on)|[Mm]il|[Kk])(?![\\p{L}\\p{N}]))?';
+const fator = (mult: string | undefined): number => (!mult ? 1 : /mil[hl]/i.test(mult) ? 1_000_000 : 1000);
+const RE_PRICE_RS = new RegExp(`R\\$\\s*${MONEY}${MULT}`, 'giu');
+const RE_PRICE_REAIS = new RegExp(`${MONEY}${MULT}\\s*(?:reais|real)\\b`, 'giu');
 // Número monetário europeu: o milhar também vem por ESPAÇO (`1 497,00 €`, com o
 // espaço fino que o `Intl` de pt-PT/fr-FR escreve). Sem isso, o sufixo casaria
 // só `497,00` — o preço lido mil vezes menor viraria veto de um valor legítimo.
@@ -75,6 +90,27 @@ const RE_PRICE_PEN_CODIGO =
   /(?<![\p{L}\p{N}/])PEN\s*(\d[\d.,]*\d|\d)(?:(\s*(?:mil|k))(?![\p{L}\p{N}])|(?![\d.,]*\p{L}))/gu;
 const RE_PRICE_PEN_SUFFIX =
   /(?<![\p{L}\p{N}.,])(\d[\d.,]*\d|\d)(\s*(?:mil|k))?\s*(?:(?:(?:[Nn]uevos|NUEVOS)\s+)?(?:[Ss]ol(?:es)?|SOL(?:ES)?)|PEN)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}.,])(\d[\d.,]*\d|\d)\s*[Ss]\s?\/\.?/gu;
+// Dólar, peso mexicano e kwanza: só na org daquela moeda (ver o cabeçalho). Mesmas bordas
+// do sol: antes do sinal, nem letra, nem dígito, nem `/` (o `R$` e o `US$` não viram `$`
+// noutra org; URL não vira preço); depois do número, letra colada barra ("$123abc" é senha),
+// exceto o multiplicador. O código ISO colado ("$1.00USD") é lido pela regex do sufixo.
+const NUMERO = '\\d[\\d.,]*\\d|\\d';
+const precosDaOrg = (antes: string, depois: string, numero = NUMERO): RegExp[] => [
+  new RegExp(
+    `(?<![\\p{L}\\p{N}/])(?:${antes})\\s*(${numero})(?:${MULT.slice(0, -1)}|(?![.,]?\\p{N}|\\p{L}))`,
+    'gu',
+  ),
+  new RegExp(
+    `(?<![\\p{L}\\p{N}.,]|\\p{N}[\\u0020\\u00a0\\u202f])(${numero})${MULT}\\s*(?:${depois})(?![\\p{L}\\p{N}])`,
+    'gu',
+  ),
+];
+const RE_PRICE_DA_ORG = {
+  USD: precosDaOrg('US\\$|\\$|USD', 'USD|[Dd][óo]lar(?:es)?|[Dd]ollars?'),
+  MXN: precosDaOrg('MX\\$|\\$|MXN', 'MXN|[Pp]esos?'),
+  // O milhar do kwanza é ESPAÇO ("1 234,50 Kz"): sem ele, lia-se 234,50.
+  AOA: precosDaOrg('Kz|KZ|AOA', 'Kz|KZ|AOA|[Kk]wanzas?', `\\d{1,3}(?:[\\u0020\\u00a0\\u202f]\\d{3})+(?:,\\d+)?|${NUMERO}`),
+};
 // Desconto: exige a palavra "desconto"/"off" adjacente ao percentual (conservador —
 // "100% satisfação" não é desconto).
 const RE_DISCOUNT_PREFIX = /desconto\s+(?:de\s+)?(\d{1,3})\s*(?:%|por\s*cento)/gi;
@@ -106,10 +142,9 @@ function collect(re: RegExp, text: string, map: (m: RegExpExecArray) => number):
 /** Todos os valores estruturados detectados na mensagem candidata (determinístico). */
 export function extractPromises(body: string, moedaDaOrg?: string): DetectedPromise[] {
   const out: DetectedPromise[] = [];
-  for (const cents of collect(RE_PRICE_RS, body, (m) => moneyToCents(m[1] ?? '0')))
-    out.push({ kind: 'price', value: cents });
-  for (const cents of collect(RE_PRICE_REAIS, body, (m) => moneyToCents(m[1] ?? '0')))
-    out.push({ kind: 'price', value: cents });
+  for (const re of [RE_PRICE_RS, RE_PRICE_REAIS])
+    for (const cents of collect(re, body, (m) => moneyToCents(m[1] ?? '0') * fator(m[2])))
+      out.push({ kind: 'price', value: cents });
   for (const re of [RE_PRICE_EUR_PREFIX, RE_PRICE_EUR_SUFFIX])
     for (const cents of collect(re, body, (m) => moneyToCents(m[1] ?? '0')))
       out.push({ kind: 'price', value: cents, moeda: 'EUR' });
@@ -117,9 +152,16 @@ export function extractPromises(body: string, moedaDaOrg?: string): DetectedProm
     for (const re of [RE_PRICE_PEN_SIMBOLO, RE_PRICE_PEN_CODIGO, RE_PRICE_PEN_SUFFIX])
       for (const cents of collect(re, body, (m) => {
         const c = parseReaisToCents(m[1] ?? m[3] ?? '', 'PEN');
-        return c === null ? -1 : m[2] ? c * 1000 : c;
+        return c === null ? -1 : c * fator(m[2]);
       }))
         if (cents >= 0) out.push({ kind: 'price', value: cents, moeda: 'PEN' });
+  if (moedaDaOrg === 'USD' || moedaDaOrg === 'MXN' || moedaDaOrg === 'AOA')
+    for (const re of RE_PRICE_DA_ORG[moedaDaOrg])
+      for (const cents of collect(re, body, (m) => {
+        const c = parseReaisToCents(m[1] ?? '', moedaDaOrg);
+        return c === null ? -1 : c * fator(m[2]);
+      }))
+        if (cents >= 0) out.push({ kind: 'price', value: cents, moeda: moedaDaOrg });
   for (const pct of collect(RE_DISCOUNT_PREFIX, body, (m) => Number(m[1])))
     out.push({ kind: 'discount', value: pct });
   for (const pct of collect(RE_DISCOUNT_SUFFIX, body, (m) => Number(m[1])))
@@ -147,7 +189,7 @@ const naMoeda = (cents: number, moeda: DetectedPromise['moeda']): string =>
 export function decidePromise(args: {
   candidate: string;
   table: import('./table').PromiseTable;
-  /** `organizations.currency`: liga a leitura das moedas cujo sinal colide com texto comum (PEN). */
+  /** `organizations.currency`: liga a leitura das moedas cujo sinal colide com texto comum (PEN, USD, MXN, AOA). */
   moedaDaOrg?: string;
 }): PromiseDecision {
   const { table } = args;

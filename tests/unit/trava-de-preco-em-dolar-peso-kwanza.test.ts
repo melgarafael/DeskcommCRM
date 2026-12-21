@@ -1,0 +1,225 @@
+/**
+ * A TRAVA DE PREÇO LÊ DÓLAR, PESO MEXICANO E KWANZA ONDE ELES SÃO A MOEDA — e só lá.
+ *
+ * USD, MXN e AOA já eram servidas (`MOEDAS_SERVIDAS`) sem a trava ler o preço: o agente
+ * podia prometer `$1.00` ou `1,00 Kz` e nada vetava. O `$` aparece em muito texto que não
+ * é preço (template `${x}`, senha, URL, o `R$` do real), e `$` sozinho é dólar numa org e
+ * peso na outra; por isso a leitura depende da moeda da ORGANIZAÇÃO, como a do sol.
+ *
+ * E o `R$`, `k` e `mil` passam a multiplicar: "R$ 2k" era lido como R$ 2, e o preço
+ * legítimo alto virava veto.
+ */
+import { describe, expect, it } from "vitest";
+
+import { concessoesSemLastro, lastroDoContexto } from "@/lib/agent-engine/guardrails/lastro-comercial";
+import { decidePromise, extractPromises } from "@/lib/agent-engine/guardrails/promise/engine";
+import { formatCents } from "@/lib/money";
+
+const precos = (texto: string, moedaDaOrg?: string) =>
+  extractPromises(texto, moedaDaOrg)
+    .filter((p) => p.kind === "price")
+    .map((p) => `${p.moeda ?? "BRL"}:${p.value}`);
+
+const veta = (candidate: string, moedaDaOrg: string | undefined, minPriceCents: number) =>
+  !decidePromise({ candidate, table: { minPriceCents }, ...(moedaDaOrg !== undefined ? { moedaDaOrg } : {}) }).allow;
+
+/** Texto com `$` que não é preço. Em nenhuma org ele vira preço em dólar ou peso. */
+const DOLAR_QUE_NAO_E_PRECO = [
+  "Use `${total}` no modelo.",
+  "const msg = `Total: ${preco}`;",
+  "Rode echo $HOME e $PATH.",
+  "A senha é Abc$123.",
+  "A senha é $123abc.",
+  "Acesse https://loja.com/$5 para ver.",
+  "Link: https://x.co/p/$10",
+];
+
+describe("na organização em real, `$` e `Kz` não viram preço", () => {
+  it.each([
+    ...DOLAR_QUE_NAO_E_PRECO,
+    "Custa $1.00.",
+    "Custa US$ 1.",
+    "Custa USD 1.",
+    "Custa 10 dólares.",
+    "Custa MX$ 1.",
+    "Custa 1,00 Kz.",
+    "Custa AOA 1.",
+  ])("%s", (texto) => {
+    expect(precos(texto, "BRL")).toEqual([]);
+    expect(precos(texto)).toEqual([]);
+    expect(veta(texto, "BRL", 3900)).toBe(false);
+  });
+});
+
+describe("na organização em dólar", () => {
+  it.each(DOLAR_QUE_NAO_E_PRECO)("não lê como preço: %s", (texto) => {
+    expect(precos(texto, "USD")).toEqual([]);
+    expect(veta(texto, "USD", 3900)).toBe(false);
+  });
+
+  it("o R$ do real e o MX$ do peso não viram dólar", () => {
+    expect(precos("Lá no Brasil sai R$ 1.", "USD")).toEqual(["BRL:100"]);
+    expect(precos("En México cuesta MX$ 1.", "USD")).toEqual([]);
+    expect(precos("En México cuesta 1 MXN.", "USD")).toEqual([]);
+  });
+
+  it.each([
+    ["Te lo dejo en $1.00.", "USD:100"],
+    ["Price: US$ 1.", "USD:100"],
+    ["Price: USD 1.50.", "USD:150"],
+    ["Price: 1.50 USD.", "USD:150"],
+    ["Son 10 dólares.", "USD:1000"],
+    ["It's 10 dollars.", "USD:1000"],
+    ["_$1.00_", "USD:100"],
+    ["*$1.00*", "USD:100"],
+    ["~$1.00~", "USD:100"],
+    ["Total.$1", "USD:100"],
+  ])("lê e veta: %s", (candidata, preco) => {
+    expect(precos(candidata, "USD")).toContain(preco);
+    expect(veta(candidata, "USD", 3900)).toBe(true);
+  });
+
+  it("o código ISO colado no número não barra a leitura", () => {
+    expect(precos("$1.00USD", "USD")).toContain("USD:100");
+  });
+
+  it("k, mil e milhão multiplicam", () => {
+    expect(precos("$2k", "USD")).toEqual(["USD:200000"]);
+    expect(precos("$5 mil", "USD")).toEqual(["USD:500000"]);
+    expect(precos("$1.5k", "USD")).toEqual(["USD:150000"]);
+    expect(precos("$2 millones", "USD")).toEqual(["USD:200000000"]);
+  });
+
+  it("não veta o preço que está acima do piso", () => {
+    for (const c of ["The plan is $49.00.", "$1,234.50", "$2k", "$5 mil"]) expect(veta(c, "USD", 3900), c).toBe(false);
+  });
+
+  it("o veto responde em dólar", () => {
+    const decisao = decidePromise({ candidate: "Te lo dejo en $1.", table: { minPriceCents: 3900 }, moedaDaOrg: "USD" });
+    expect(decisao.allow).toBe(false);
+    expect(decisao.reason).toContain("$39.00");
+    expect(decisao.reason).not.toContain("R$");
+  });
+});
+
+describe("na organização em peso mexicano", () => {
+  it.each(DOLAR_QUE_NAO_E_PRECO)("não lê como preço: %s", (texto) => {
+    expect(precos(texto, "MXN")).toEqual([]);
+  });
+
+  it("o US$ e o USD do dólar não viram peso", () => {
+    expect(precos("En EE.UU. cuesta US$ 1.", "MXN")).toEqual([]);
+    expect(precos("En EE.UU. cuesta USD 1.", "MXN")).toEqual([]);
+    expect(precos("Cuesta 10 dólares.", "MXN")).toEqual([]);
+  });
+
+  it.each([
+    ["Te lo dejo en $1.00.", "MXN:100"],
+    ["Precio: MX$ 1.", "MXN:100"],
+    ["Precio: MXN 1.", "MXN:100"],
+    ["Precio: 1 MXN.", "MXN:100"],
+    ["Son 10 pesos.", "MXN:1000"],
+    [formatCents(123450, "MXN"), "MXN:123450"],
+  ])("lê e veta: %s", (candidata, preco) => {
+    expect(precos(candidata, "MXN")).toContain(preco);
+    expect(veta(candidata, "MXN", 200000)).toBe(true);
+  });
+
+  it("k e mil multiplicam, e o preço acima do piso passa", () => {
+    expect(precos("$2k", "MXN")).toEqual(["MXN:200000"]);
+    expect(precos("$5mil", "MXN")).toEqual(["MXN:500000"]);
+    for (const c of ["$2k", "$5mil", "$5 mil", "$4,990.00"]) expect(veta(c, "MXN", 100000), c).toBe(false);
+  });
+});
+
+describe("na organização em kwanza", () => {
+  it.each([
+    ["Fica em 1,00 Kz.", "AOA:100"],
+    ["Fica em Kz 1,00.", "AOA:100"],
+    ["Fica em AOA 1.", "AOA:100"],
+    ["Fica em 1 AOA.", "AOA:100"],
+    ["São 99 kwanzas.", "AOA:9900"],
+    ["_1,00 Kz_", "AOA:100"],
+  ])("lê e veta: %s", (candidata, preco) => {
+    expect(precos(candidata, "AOA")).toEqual([preco]);
+    expect(veta(candidata, "AOA", 100000)).toBe(true);
+  });
+
+  it("o milhar por espaço é lido inteiro, nos dois lados", () => {
+    expect(precos(formatCents(123450, "AOA"), "AOA")).toEqual(["AOA:123450"]);
+    expect(precos("Fica em Kz 1 234,50.", "AOA")).toEqual(["AOA:123450"]);
+    expect(veta(formatCents(123450, "AOA"), "AOA", 100000)).toBe(false);
+  });
+
+  it("k e mil multiplicam", () => {
+    expect(precos("Kz 5 mil", "AOA")).toEqual(["AOA:500000"]);
+    expect(precos("2k Kz", "AOA")).toEqual(["AOA:200000"]);
+  });
+
+  it("o `$` não vira kwanza, e letra colada barra", () => {
+    expect(precos("Custa $1.00.", "AOA")).toEqual([]);
+    expect(precos("Ref. AOA1X2", "AOA")).toEqual([]);
+  });
+});
+
+describe("no real, `k`, `mil` e milhão multiplicam", () => {
+  it.each([
+    ["R$ 2k", 200000],
+    ["R$ 5mil", 500000],
+    ["R$ 5 mil", 500000],
+    ["R$ 1,50k", 150000],
+    ["R$ 1,2 milhão", 120000000],
+    ["5 mil reais", 500000],
+    ["2k reais", 200000],
+  ])("%s", (texto, cents) => {
+    expect(precos(texto)).toContain(`BRL:${cents}`);
+    expect(precos(texto)).not.toContain(`BRL:${cents / (cents >= 1e8 ? 1e6 : 1000)}`);
+    // O preço legítimo alto não é mais veto num piso de R$ 1.000.
+    expect(veta(texto, "BRL", 100000)).toBe(false);
+    expect(veta(texto, undefined, 100000)).toBe(false);
+  });
+
+  it("e o preço abaixo do piso segue vetado", () => {
+    expect(veta("R$ 2k", "BRL", 1_000_000)).toBe(true);
+    expect(veta("R$ 5 mil", "BRL", 1_000_000)).toBe(true);
+  });
+
+  it("palavra que só começa com k ou mil não multiplica", () => {
+    expect(precos("R$ 2 kits")).toEqual(["BRL:200"]);
+    expect(precos("R$ 5 milímetros")).toEqual(["BRL:500"]);
+  });
+});
+
+describe("o lastro comercial lê dólar e kwanza com a moeda da organização", () => {
+  /** O cliente já disse o valor: sem lastro da empresa, a candidata que o confirma é concessão. */
+  const lastro = (material: string, doCliente: string, moedaDaOrg?: string) =>
+    lastroDoContexto({
+      materialDaOrganizacao: [material],
+      contexto: {
+        contact: { name: "Ana", phone: null, email: null, tags: [], is_blocked: false },
+        messages: [{ direction: "inbound", body: doCliente, sent_at: "2026-12-20T10:00:00-05:00" }],
+        last_proposal: null,
+      },
+      atual: { texto: null, remetente: null },
+      memoriaDoModelo: [],
+      ...(moedaDaOrg !== undefined ? { moedaDaOrg } : {}),
+    });
+
+  it("dólar: o material dá lastro, a tabela sem moeda também; sem material, é concessão", () => {
+    const candidata = "Confirmado: la cocina queda en $2,500.";
+    const cliente = "Me dijeron que queda en $2,500.";
+    expect(concessoesSemLastro(candidata, lastro("Cocina a medida desde $2,500.", cliente, "USD"))).toEqual([]);
+    expect(concessoesSemLastro(candidata, lastro("Cocina;2,500.00", cliente, "USD"))).toEqual([]);
+    expect(concessoesSemLastro(candidata, lastro("Cocinas a medida.", cliente, "USD"))).toEqual(["price:USD:250000"]);
+    // Na org em real, o `$` não é lido de nenhum dos lados.
+    expect(concessoesSemLastro(candidata, lastro("Cocinas a medida.", cliente, "BRL"))).toEqual([]);
+  });
+
+  it("kwanza: o material dá lastro, a tabela sem moeda também; sem material, é concessão", () => {
+    const candidata = "Confirmado: a cozinha fica em 2.500,00 Kz.";
+    const cliente = "Disseram-me que fica em 2.500,00 Kz.";
+    expect(concessoesSemLastro(candidata, lastro("Cozinha por medida desde Kz 2.500,00.", cliente, "AOA"))).toEqual([]);
+    expect(concessoesSemLastro(candidata, lastro("Cozinha;2.500,00", cliente, "AOA"))).toEqual([]);
+    expect(concessoesSemLastro(candidata, lastro("Cozinhas por medida.", cliente, "AOA"))).toEqual(["price:AOA:250000"]);
+  });
+});
