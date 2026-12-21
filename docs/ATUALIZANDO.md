@@ -124,7 +124,7 @@ houve versão com defeito que deixou o sistema com erro na tela até a correçã
 ### 1. Não atualize no dia em que a versão sai
 
 **Recomendação: espere a versão completar 3 dias de publicada.** Não é garantia. O projeto publica
-versão quase todo dia (veja a [página de versões](https://github.com/melgarafael/DeskcommCRM/releases)).
+versão com muita frequência (veja a [página de versões](https://github.com/melgarafael/DeskcommCRM/releases)).
 Num caso real, em novembro de 2026, o primeiro relato de erro apareceu cerca de 5 horas depois da
 publicação, e a versão que corrigiu saiu cerca de 33 horas depois dela. Três dias cobre isso com
 folga, mas é um caso só. O agendamento semanal por `crontab`, nas Dicas, instala a versão mais nova
@@ -136,10 +136,10 @@ sem esperar: com cliente no ar, prefira o passo abaixo.
    procure **⚠️ Requer atenção** (algo a fazer antes) e se uma posterior corrige a que você escolheu.
 2. Anote a versão que você tem hoje, para o caso de voltar: rode
    `bash hostgator-setup-kit/healthcheck.sh` e procure `"version"` no texto.
-3. Atualize dizendo o destino (troque pelo número escolhido, com o `v` na frente):
+3. Atualize dizendo o destino. Troque `vX.Y.Z` pelo número escolhido, com o `v` na frente:
 
    ```bash
-   bash hostgator-setup-kit/update.sh --to v1.150.0
+   bash hostgator-setup-kit/update.sh --to vX.Y.Z
    ```
 
 No fim você vê `✓ Atualização concluída — app no ar e saudável`. Sem `--to`, o script instala a
@@ -175,10 +175,10 @@ conferências seguidas, ele volta sozinho (o `healthcheck.sh` diz se esse agente
 que abre mas atende errado — conversa sem resposta, tela com erro — não aciona nada: para isso
 existem os cinco minutos acima.
 
-**À mão**, para a versão que você anotou:
+**À mão**, trocando `vX.Y.Z` pela versão que você anotou no passo 2:
 
 ```bash
-bash hostgator-setup-kit/update.sh --to v1.149.0 --force
+bash hostgator-setup-kit/update.sh --to vX.Y.Z --force
 ```
 
 O `--force` autoriza voltar no tempo; ele faz backup antes, como numa atualização. A volta troca a
