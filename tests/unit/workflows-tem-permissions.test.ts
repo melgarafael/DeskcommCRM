@@ -61,6 +61,9 @@ const ESCRITA_JUSTIFICADA: Record<string, string> = {
   "acolhida.yml::pull-requests: write":
     "comenta a acolhida no PR de fork; é o ÚNICO escopo do workflow (o bloco zera o resto), " +
     "e o job não faz checkout nem usa action nenhuma — ver tests/unit/acolhida-nao-toca-no-fork.test.ts",
+  "agradecimento.yml::pull-requests: write":
+    "comenta o agradecimento no primeiro PR mesclado de cada pessoa; roda por cron o script da main, " +
+    "nunca código de PR — ver tests/unit/agradecimento-no-merge.test.ts",
 };
 
 interface Workflow {
