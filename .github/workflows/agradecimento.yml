@@ -61,7 +61,13 @@ jobs:
           DONO: ${{ github.repository_owner }}
           # Merges antes disto não contam: quem já contribuiu é agradecido no
           # primeiro merge DEPOIS desta data.
-          LANCAMENTO: "2026-12-22T00:00:00Z"
+          #
+          # A data tem de ficar DEPOIS do merge deste arquivo: quem mesclar algo
+          # entre ela e o primeiro cron fica com um "merge anterior" fora da janela
+          # e nunca é agradecido. E fica depois das festas de propósito — a medição
+          # do grupo de controle não se lê entre 22/12 e 04/01. Se este arquivo
+          # entrar na `main` depois de 05/01, empurre a data para o dia do merge.
+          LANCAMENTO: "2027-01-05T00:00:00Z"
           # Grupo de controle (metade sem o pedido de estrela), para medir o efeito
           # em ~14 dias. Encerrada a medição, troque por "desligado": todo mundo
           # passa a receber o pedido.

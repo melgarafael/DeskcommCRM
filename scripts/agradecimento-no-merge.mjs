@@ -83,9 +83,11 @@ export function textoDoAgradecimento({ login, titulo, grupo }) {
     `${ANCORA} grupo=${grupo} -->`,
     `@${login}, o seu PR ${emCodigo(titulo)} entrou na \`main\` — obrigado.`,
     "A mudança vai na primeira versão publicada depois deste merge.",
-    "Se quiser fazer a próxima: as issues marcadas " +
-      `[\`good first issue\`](${REPO_URL}/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) ` +
-      "ou `help wanted` sem ninguém atribuído são suas para pegar. Comente “pego esta” na issue antes de " +
+    // Sem ninguém atribuído, e não `good first issue`: medido em 21/12/2026, o rótulo
+    // tinha 2 issues abertas contra 465 sem dono — a porta estreita dava num corredor vazio.
+    "Se quiser fazer a próxima: as " +
+      `[issues abertas sem ninguém atribuído](${REPO_URL}/issues?q=is%3Aissue%20is%3Aopen%20no%3Aassignee) ` +
+      "são suas para pegar. Comente “pego esta” na issue antes de " +
       `codar — o protocolo está em [Pegando uma issue](${REPO_URL}/blob/main/CONTRIBUTING.md#pegando-uma-issue--o-protocolo).`,
   ];
   if (grupo === "estrela") {
