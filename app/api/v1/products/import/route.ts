@@ -323,9 +323,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     codigo: p.codigo,
     nome: p.nome,
     preco_cents: p.preco_cents,
-    custo_cents: p.custo_cents,
-    marca: p.marca ?? null,
-    categoria: p.categoria ?? null,
+    ...(p.custo_cents !== undefined ? { custo_cents: p.custo_cents } : {}),
+    ...(p.marca !== undefined ? { marca: p.marca } : {}),
+    ...(p.categoria !== undefined ? { categoria: p.categoria } : {}),
     ...(p.capacidade !== undefined ? { capacidade: p.capacidade } : {}),
     origem: "planilha",
   });
@@ -383,7 +383,11 @@ export async function POST(req: NextRequest): Promise<Response> {
     const enviar = (linhas: Array<Record<string, unknown>>) =>
       modo === "insert"
         ? supabase.from("catalog_products").insert(linhas)
-        : supabase.from("catalog_products").upsert(linhas, { onConflict: "organization_id,codigo" });
+        : // O upsert lê `excluded.custo_cents`, e ler a coluna exige SELECT nela —
+          // que a sessão não tem (migration 9764). Grava pelo cliente de serviço:
+          // o papel (`manager`) foi conferido acima, e toda linha leva o
+          // `organization_id` da sessão, que é também a chave do conflito.
+          createAdminClient().from("catalog_products").upsert(linhas, { onConflict: "organization_id,codigo" });
 
     for (let i = 0; i < itens.length; i += LOTE) {
       const lote = itens.slice(i, i + LOTE);

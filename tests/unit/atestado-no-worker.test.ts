@@ -98,8 +98,9 @@ const h = vi.hoisted(() => {
           maybeSingle: async () => resposta(),
           single: async () => resposta(),
           // `await admin.from(...).update(...).eq(...).eq(...)` — a cadeia é thenable.
+          // O update sob guarda de estado (`.select("id")`) devolve a linha que gravou.
           then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
-            Promise.resolve({ data: null, error: null }).then(res, rej),
+            Promise.resolve({ data: [{ id: PEDIDO }], error: null }).then(res, rej),
         };
         return cadeia;
       },
@@ -402,7 +403,7 @@ describe("a evidência do ato é capturada onde ela existe: na requisição", ()
     // sentidos está em `atestado-evidencia-so-onde-ha-papel.test.ts`.
     expect(rotaAprovar).toContain("exclusaoForaDoBrasil(request.request_type, perfil.codigo)");
     expect(rotaAprovar).toContain("user_id: authUser.id,");
-    expect(rotaAprovar).toContain("execucao: evidenciaDaExecucao,");
+    expect(rotaAprovar).toContain("execucao: evidenciaDaExecucao");
     // O IP é dado de pessoa identificável: entra no pedido, e NÃO na trilha.
     expect(rotaAprovar).not.toContain("ip: ipDoCliente(req.headers)\n    },\n    metadata");
   });

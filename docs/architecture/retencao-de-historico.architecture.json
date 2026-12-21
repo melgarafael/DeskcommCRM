@@ -45,7 +45,9 @@
     { "id": "leitortraco", "lane": "borda", "col": 5, "type": "api", "label": "GET /api/v1/ai/turn-traces", "sublabel": "cookie manager+ · organização da sessão · datas UTC e instante do corte · API parcial, tela na issue3201" },
     { "id": "recibotraco", "lane": "regra", "col": 6, "type": "service", "label": "recibo-do-traco.ts", "sublabel": "projeção fechada: sem error_message, argumentos ou JSON arbitrário; códigos técnicos conhecidos" },
     { "id": "fnchaves", "lane": "banco", "col": 9, "type": "database", "label": "fn_expurgar_chaves_de_idempotencia_vencidas (9506)", "sublabel": "folga de 1 dia no corpo · for update skip locked · fora o recibo LGPD (#1613)" },
-    { "id": "chaves", "lane": "banco", "col": 10, "type": "database", "label": "idempotency_keys", "sublabel": "reserva 60 s / recibo 24 h (lib/api/idempotency.ts); só a leitura viva conta" }
+    { "id": "chaves", "lane": "banco", "col": 10, "type": "database", "label": "idempotency_keys", "sublabel": "reserva 60 s / recibo 24 h (lib/api/idempotency.ts); só a leitura viva conta" },
+    { "id": "fnconteudo", "lane": "banco", "col": 11, "type": "database", "label": "fn_esvaziar_conteudo_de_eventos_processados (9761)", "sublabel": "piso de 14 dias no corpo · só done/dead · a linha fica" },
+    { "id": "eventlog", "lane": "banco", "col": 12, "type": "database", "label": "event_log", "sublabel": "livro-razão dos gatilhos de tempo: a linha nunca sai; o conteúdo do processado sai aos 14 dias" }
   ],
   "edges": [
     { "id": "e1", "from": "scheduler", "to": "rota", "label": "curl com INTERNAL_SECRET" },
@@ -77,6 +79,8 @@
     { "id": "e27", "from": "leitortraco", "to": "recibotraco", "label": "serializa só o recibo técnico" },
     { "id": "e28", "from": "recibotraco", "to": "runbook", "label": "contrato de API parcial documentado; sem tela alegada" },
     { "id": "e29", "from": "podar", "to": "fnchaves", "label": "lotes de 1000, 1 dia de folga" },
-    { "id": "e30", "from": "fnchaves", "to": "chaves", "label": "DELETE das vencidas há mais de 1 dia" }
+    { "id": "e30", "from": "fnchaves", "to": "chaves", "label": "DELETE das vencidas há mais de 1 dia" },
+    { "id": "e31", "from": "podar", "to": "fnconteudo", "label": "lotes de 10000 pelo índice parcial, prazo fixo de 14 dias" },
+    { "id": "e32", "from": "fnconteudo", "to": "eventlog", "label": "UPDATE: tira as chaves de conteúdo, mantém rule_id/ancora" }
   ]
 }

@@ -24,6 +24,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { CHANNEL_PROVIDER_META, CHANNEL_PROVIDER_SOCIAL } from "@/lib/channels/capabilities";
+
 type Linha = Record<string, unknown>;
 
 const janela = vi.hoisted(() => ({ abreEm: null as string | null }));
@@ -371,5 +373,50 @@ describe("request_satisfaction — postponeUntil (o evento inteiro espera)", () 
     tabelas.conversations = [];
     const { admin } = bancoFalso(tabelas);
     expect(await executor().postponeUntil!(ctxCom(admin), {})).toBeNull();
+  });
+});
+
+describe("request_satisfaction — guarda do contato na sessão social (#6508)", () => {
+  const SOCIAL = {
+    id: CONTATO,
+    is_blocked: false,
+    is_personal: false,
+    phone_number: null,
+    social_identity: "instagram:0123456789abcdef01234567:participante-1",
+  };
+
+  function tabelasComSessao(provider: string): Tabelas {
+    const tabelas = tabelasPadrao();
+    tabelas.contacts = [
+      { id: CONTATO, organization_id: ORG, is_blocked: false, is_personal: false, phone_number: null },
+    ];
+    tabelas.channel_sessions = [
+      { id: OUTRO_NUMERO, organization_id: ORG, provider },
+    ];
+    return tabelas;
+  }
+
+  it("contato social sem telefone em sessão social: o pedido sai pela sessão", async () => {
+    const { admin, insertPedido } = bancoFalso(tabelasComSessao(CHANNEL_PROVIDER_SOCIAL));
+
+    const r = await executor().execute(ctxCom(admin, SOCIAL), {});
+
+    expect(r.status).toBe("success");
+    expect(insertPedido).toHaveBeenCalledTimes(1);
+    expect(sendMessageHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it("sessão de WhatsApp com contato social sem telefone: no_phone", async () => {
+    const { admin, insertPedido } = bancoFalso(tabelasComSessao(CHANNEL_PROVIDER_META));
+
+    const r = await executor().execute(ctxCom(admin, SOCIAL), {});
+
+    expect(r).toEqual({
+      type: "request_satisfaction",
+      status: "skipped",
+      detail: { reason: "no_phone" },
+    });
+    expect(insertPedido).not.toHaveBeenCalled();
+    expect(sendMessageHandler).not.toHaveBeenCalled();
   });
 });

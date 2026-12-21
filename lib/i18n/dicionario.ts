@@ -1378,6 +1378,10 @@ export const DICIONARIO: Traducoes = {
   "O clique pertence a outra conta do Google Ads. A conversão desta etapa não foi enviada.": {
     es: "El clic pertenece a otra cuenta de Google Ads. No se envió la conversión de esta etapa.",
   },
+  "A origem Google não tem identificador de clique e o evento sairia sem nenhum identificador: o telefone em hash não está ativo na conexão Google, a regra da etapa não envia o telefone ou o contato não tem telefone válido. Ajuste o que faltar e use o botão de reprocessamento.":
+    {
+      es: "El origen Google no tiene identificador de clic y el evento saldría sin ningún identificador: el teléfono en hash no está activo en la conexión de Google, la regla de la etapa no envía el teléfono o el contacto no tiene un teléfono válido. Ajusta lo que falte y usa el botón de reprocesamiento.",
+    },
   "Salvar regras": { es: "Guardar reglas" },
   "Toda etapa ligada precisa de um nome e do ID da ação de conversão.": {
     es: "Toda etapa activada necesita un nombre y el ID de la acción de conversión.",
@@ -1437,6 +1441,18 @@ export const DICIONARIO: Traducoes = {
   "Ligado, o valor deste campo pode chegar ao assistente de IA: no follow-up escrito por IA e na leitura que o agente faz do negócio. Desligado, o valor fica só no card. Desligado por padrão.":
     {
       es: "Activado, el valor de este campo puede llegar al asistente de IA: en el seguimiento escrito por IA y en la lectura que el agente hace del negocio. Desactivado, el valor queda solo en la tarjeta. Desactivado por defecto.",
+    },
+  // ─── CAMPO DO CARD QUE A IA PREENCHE (issue #5317) ───
+  "A IA preenche este campo": { es: "La IA rellena este campo" },
+  "Quando e como preencher": { es: "Cuándo y cómo rellenar" },
+  "Ex.: quando o cliente disser o bairro da obra": { es: "Ej.: cuando el cliente diga el barrio de la obra" },
+  "Ligado, o assistente recebe a instrução de gravar neste campo o que o cliente contar na conversa. Ele vê a chave, o tipo, as opções e o valor atual — inclusive quando o campo está vazio — e é orientado a não sobrescrever o que uma pessoa da equipe escreveu; essa regra é instrução ao modelo, não uma trava no banco. Desligado por padrão.":
+    {
+      es: "Activado, el asistente recibe la instrucción de guardar en este campo lo que el cliente cuente en la conversación. Ve la clave, el tipo, las opciones y el valor actual —incluso cuando el campo está vacío— y recibe la orientación de no sobrescribir lo que haya escrito una persona del equipo; esa regla es una instrucción al modelo, no una traba en la base. Desactivado por defecto.",
+    },
+  "Só tem efeito quando a versão publicada do agente já traz a ferramenta crm_update_lead; esta opção não acrescenta ferramenta ao agente.":
+    {
+      es: "Solo tiene efecto cuando la versión publicada del agente ya incluye la herramienta crm_update_lead; esta opción no agrega herramientas al agente.",
     },
   "Este funil exige alguns dados antes de mover o negócio. Preencha o que falta para continuar.": {
     es: "Este embudo exige algunos datos antes de mover el negocio. Completa lo que falta para continuar.",
@@ -2559,6 +2575,7 @@ export const DICIONARIO: Traducoes = {
   "Atualizar lista e sincronização": { es: "Actualizar lista y sincronización" },
   "Conta como ocupado": { es: "Cuenta como ocupado" },
   "Destino dos novos compromissos": { es: "Destino de las nuevas citas" },
+  "Sua conta Google está conectada, mas nenhuma agenda está marcada como destino dos novos compromissos. Escolha uma agenda de destino e salve.": { es: "Tu cuenta de Google está conectada, pero ningún calendario está marcado como destino de las nuevas citas. Elige un calendario de destino y guarda." },
   "Leitura permitida. Esta agenda não está disponível para publicação.": { es: "Lectura permitida. Este calendario no está disponible para publicar." },
   "Esta permissão não oferece a leitura de eventos necessária. Revise o acesso no Google.": { es: "Este permiso no permite leer los eventos, y es necesario. Revisa el acceso en Google." },
   "Última sincronização": { es: "Última sincronización" },
@@ -3043,6 +3060,9 @@ export const DICIONARIO: Traducoes = {
   },
   Enviar: { es: "Enviar" },
   "Enviar modelo": { es: "Enviar plantilla" },
+  // #6541: menu do botão de enviar do Inbox.
+  "Opções de envio": { es: "Opciones de envío" },
+  "Enviar sem assinatura": { es: "Enviar sin firma" },
   "Escolha um modelo aprovado…": { es: "Elige una plantilla aprobada…" },
 
   // ─── Personalização da lateral do Inbox (#3008) ───
@@ -3143,6 +3163,8 @@ export const DICIONARIO: Traducoes = {
 
   // ─── Aviso à equipe (mensagem para a equipe na virada para ganho) ───
   "O aviso à equipe não tem número cadastrado. Cadastre-o em Configurações › Avisos.": { es: "El aviso al equipo no tiene número registrado. Regístrelo en Configuración › Avisos." },
+  "O evento não trouxe um negócio, então não havia o que resumir para a equipe.": { es: "El evento no trajo un negocio, así que no había nada que resumir para el equipo." },
+  "O negócio não tinha nada para resumir, então a equipe não foi avisada.": { es: "El negocio no tenía nada que resumir, así que el equipo no fue avisado." },
   "O número cadastrado para avisar a equipe não está mais entre as conexões desta organização.": { es: "El número registrado para avisar al equipo ya no está entre las conexiones de esta organización." },
   "A conexão do número da equipe está sem credencial. Reconecte o número em Conexões.": { es: "La conexión del número del equipo está sin credencial. Reconecte el número en Conexiones." },
   "O telefone cadastrado para avisar a equipe não é válido para este canal. Corrija-o em Configurações › Avisos.": { es: "El teléfono registrado para avisar al equipo no es válido para este canal. Corríjalo en Configuración › Avisos." },
@@ -3247,6 +3269,7 @@ export const DICIONARIO: Traducoes = {
   "Voltar para Configurações": { es: "Volver a Configuración" },
   // ─── Configurações: hub, perfil e tenant ───
   "Dados inválidos.": { es: "Datos inválidos." },
+  "A janela precisa terminar depois de começar.": { es: "La ventana tiene que terminar después de empezar." },
   "Perfil atualizado.": { es: "Perfil actualizado." },
   "Organização atualizada.": { es: "Organización actualizada." },
   "Salvando…": { es: "Guardando…" },
@@ -3975,6 +3998,12 @@ export const DICIONARIO: Traducoes = {
   "Quando alguém da equipe atende, manda a última mensagem (um orçamento, por exemplo) e clica em Devolver ao automático, o agente continua dali na hora, sem esperar o cliente escrever. Ele não fala se o cliente já respondeu, se a conversa tem um follow-up em andamento ou se o contato está marcado para atendimento humano.": {
     es: "Cuando alguien del equipo atiende, envía el último mensaje (un presupuesto, por ejemplo) y hace clic en Devolver al automático, el agente continúa desde ahí al instante, sin esperar a que el cliente escriba. No habla si el cliente ya respondió, si la conversación tiene un seguimiento en curso o si el contacto está marcado para atención humana.",
   },
+  "Abrir um turno quando o cliente reagir à última mensagem do agente": {
+    es: "Abrir un turno cuando el cliente reaccione al último mensaje del agente",
+  },
+  "Só funciona no WhatsApp oficial: num número conectado por QR Code, ligar não faz nada. Quando o cliente reagir (👍, 👎…) à última mensagem que o agente enviou, a IA recebe a reação como texto e pode continuar a conversa. Reação a mensagem antiga, reação removida e reação a mensagem da equipe continuam apenas registradas, sem turno. Respeita atendimento humano, horário e as demais regras do agente.": {
+    es: "Solo funciona en el WhatsApp oficial: en un número conectado por código QR, activarlo no hace nada. Cuando el cliente reaccione (👍, 👎…) al último mensaje que envió el agente, la IA recibe la reacción como texto y puede continuar la conversación. La reacción a un mensaje antiguo, una reacción retirada y la reacción a un mensaje del equipo siguen solo registradas, sin turno. Respeta la atención humana, el horario y las demás reglas del agente.",
+  },
   "Só enviar follow-up nestes horários": { es: "Enviar seguimientos solo en estos horarios" },
   "Mensagem fora do horário (opcional)": { es: "Mensaje fuera del horario (opcional)" },
   "Ex.: Nosso atendimento funciona de segunda a sexta, das 8h às 18h. Recebemos sua mensagem e respondemos no próximo horário de atendimento.": {
@@ -4689,6 +4718,8 @@ export const DICIONARIO: Traducoes = {
     es: "El flujo no pasó la validación. Corrige los nodos resaltados.",
   },
   "Alterações não salvas": { es: "Cambios sin guardar" },
+  "Nós sem conexão:": { es: "Nodos sin conexión:" },
+  "Conexões inválidas:": { es: "Conexiones inválidas:" },
   "Pausar durante handoff": { es: "Pausar durante la transferencia" },
   "Cancelar durante handoff": { es: "Cancelar durante la transferencia" },
   "Permitir durante handoff": { es: "Permitir durante la transferencia" },
@@ -6586,8 +6617,41 @@ export const DICIONARIO: Traducoes = {
   "Transforma o áudio que o cliente mandou em texto que o agente lê.": {
     es: "Transforma el audio que envió el cliente en texto que el agente lee.",
   },
-  "Este ponto não tem modelo escolhido no painel: quem ouve o áudio é a escada de transcrição, e ela decide a cada nota de voz. Primeiro o serviço desta instalação (TRANSCRIPTION_API_KEY); na falta dele, a chave OpenAI com o modelo de transcrição de sempre (whisper-1, ou o que TRANSCRIPTION_MODEL trouxer); se a conversa da organização for OpenRouter, a própria OpenRouter transcreve com a mesma chave; e quando não há chave OpenAI nenhuma, o modelo de conversa da organização — desde que ele declare a capacidade de áudio, que é como uma organização só com Gemini transcreve. Sem nenhum dos quatro, o áudio não vira texto, e o motivo aparece aqui. Por isso fixar um provedor aqui apagaria os degraus seguintes. A única escolha é usar o ElevenLabs (Scribe) antes de todos eles, com a chave do ElevenLabs da organização; sem essa chave, vale a ordem acima.": {
-    es: "Este punto no tiene un modelo elegido en el panel: quien escucha el audio es la escalera de transcripción, y decide en cada nota de voz. Primero el servicio de esta instalación (TRANSCRIPTION_API_KEY); si no, la clave de OpenAI con el modelo de transcripción de siempre (whisper-1, o lo que traiga TRANSCRIPTION_MODEL); si la conversación de la organización es OpenRouter, la propia OpenRouter transcribe con la misma clave; y cuando no hay ninguna clave de OpenAI, el modelo de conversación de la organización — siempre que declare la capacidad de audio, que es como una organización solo con Gemini transcribe. Sin ninguno de los cuatro, el audio no se convierte en texto, y el motivo aparece aquí. Por eso fijar un proveedor aquí borraría los escalones siguientes. La única elección es usar ElevenLabs (Scribe) antes que todos ellos, con la clave de ElevenLabs de la organización; sin esa clave, vale el orden anterior.",
+    "Quem ouve o áudio é a escada de transcrição, e ela decide a cada nota de voz — não há um modelo único a fixar aqui. Primeiro o serviço desta instalação (TRANSCRIPTION_API_KEY); na falta dele, a chave OpenAI com o modelo de transcrição de sempre (whisper-1, ou o que TRANSCRIPTION_MODEL trouxer); se a conversa da organização for OpenRouter, a própria OpenRouter transcreve com a mesma chave; e quando não há chave OpenAI nenhuma, o modelo de conversa da organização — desde que ele declare a capacidade de áudio, que é como uma organização só com Gemini transcreve. Sem nenhum dos quatro, o áudio não vira texto, e o motivo aparece aqui. Por isso fixar um provedor aqui apagaria os degraus seguintes. O painel deixa escolher dois serviços antes de todos eles: o ElevenLabs (Scribe), com a chave do ElevenLabs da organização, e um serviço compatível com OpenAI com endereço, modelo, chave e idioma da própria organização, que passa a vencer o serviço desta instalação. Sem essas chaves, vale a ordem acima.": {
+    es: "Quien escucha el audio es la escalera de transcripción, y decide en cada nota de voz — no hay un modelo único que fijar aquí. Primero el servicio de esta instalación (TRANSCRIPTION_API_KEY); si no, la clave de OpenAI con el modelo de transcripción de siempre (whisper-1, o lo que traiga TRANSCRIPTION_MODEL); si la conversación de la organización es OpenRouter, la propia OpenRouter transcribe con la misma clave; y cuando no hay ninguna clave de OpenAI, el modelo de conversación de la organización — siempre que declare la capacidad de audio, que es como una organización solo con Gemini transcribe. Sin ninguno de los cuatro, el audio no se convierte en texto, y el motivo aparece aquí. Por eso fijar un proveedor aquí borraría los escalones siguientes. El panel deja elegir dos servicios antes que todos ellos: ElevenLabs (Scribe), con la clave de ElevenLabs de la organización, y un servicio compatible con OpenAI con dirección, modelo, clave e idioma de la propia organización, que pasa a vencer el servicio de esta instalación. Sin esas claves, vale el orden anterior.",
+  },
+  "a organização escolheu o serviço compatível com OpenAI deste ponto, e ele ouve os áudios com o endereço, o modelo e a chave dela": {
+    es: "la organización eligió el servicio compatible con OpenAI de este punto, y él escucha los audios con la dirección, el modelo y la clave de ella",
+  },
+  "a organização escolheu um serviço compatível com OpenAI para ouvir os áudios, mas o endereço (base URL) do serviço não está preenchido — a escolha não foi usada e a escada seguiu": {
+    es: "la organización eligió un servicio compatible con OpenAI para escuchar los audios, pero la dirección (base URL) del servicio no está rellenada — la elección no se usó y la escalera siguió",
+  },
+  "a organização escolheu um serviço compatível com OpenAI para ouvir os áudios, mas o modelo do serviço não está preenchido — a escolha não foi usada e a escada seguiu": {
+    es: "la organización eligió un servicio compatible con OpenAI para escuchar los audios, pero el modelo del servicio no está rellenado — la elección no se usó y la escalera siguió",
+  },
+  "Serviço compatível com OpenAI": {
+    es: "Servicio compatible con OpenAI",
+  },
+  "Endereço do serviço (base URL)": {
+    es: "Dirección del servicio (base URL)",
+  },
+  "O endereço que fala a API de transcrição da OpenAI — o gateway da sua empresa, um LiteLLM, um Whisper próprio. A chave sai da credencial escolhida acima.": {
+    es: "La dirección que habla la API de transcripción de OpenAI — la puerta de enlace de tu empresa, un LiteLLM, un Whisper propio. La clave sale de la credencial elegida arriba.",
+  },
+  "Modelo do serviço": {
+    es: "Modelo del servicio",
+  },
+  "Idioma do áudio (opcional)": {
+    es: "Idioma del audio (opcional)",
+  },
+  "Os idiomas que chegam nos áudios desta organização, como pt ou es, pt. Em branco, o serviço detecta sozinho — o idioma desta instalação não vale para cá.": {
+    es: "Los idiomas que llegan en los audios de esta organización, como pt o es, pt. En blanco, el servicio detecta solo — el idioma de esta instalación no vale aquí.",
+  },
+  "Informe o endereço do serviço para salvar esta escolha.": {
+    es: "Informa la dirección del servicio para guardar esta elección.",
+  },
+  "o serviço compatível com OpenAI precisa do endereço (base URL) para onde o áudio vai — sem ele a escolha não pode ser cumprida e o áudio continua no serviço desta instalação": {
+    es: "el servicio compatible con OpenAI necesita la dirección (base URL) a la que va el audio — sin ella la elección no se puede cumplir y el audio sigue en el servicio de esta instalación",
   },
   "o serviço de transcrição configurado nesta instalação (TRANSCRIPTION_API_KEY) é o que ouve os áudios": {
     es: "el servicio de transcripción configurado en esta instalación (TRANSCRIPTION_API_KEY) es el que escucha los audios",
@@ -8186,6 +8250,7 @@ export const DICIONARIO: Traducoes = {
   "Quando um horário for remarcado": { es: "Cuando se reagende una cita" },
   "Quando um horário for cancelado": { es: "Cuando se cancele una cita" },
   "No aniversário de um contato": { es: "En el cumpleaños de un contacto" },
+  "Quando a faixa da nota de compra mudar": { es: "Cuando cambie el rango de la nota de compra" },
   "Quando faltarem N dias para uma data do funil": { es: "Cuando falten N días para una fecha del embudo" },
   "Iniciar fluxo de mensagem": { es: "Iniciar flujo de mensaje" },
   Sucesso: { es: "Éxito" },
@@ -8783,6 +8848,12 @@ export const DICIONARIO: Traducoes = {
   },
   "O contato já está em um funil ativo — esta ação não inscreve duas vezes.": {
     es: "El contacto ya está en un embudo activo, así que esta acción no lo inscribe de nuevo.",
+  },
+  "Este contato recusou o atendimento por IA, então a mensagem escrita pela IA não foi enviada. A conversa continua com a equipe.": {
+    es: "Este contacto rechazó la atención por IA, por lo que el mensaje escrito por la IA no se envió. La conversación sigue con el equipo.",
+  },
+  "Este contato está marcado como sempre atendimento humano, então a mensagem escrita pela IA não foi enviada.": {
+    es: "Este contacto está marcado como siempre atención humana, por lo que el mensaje escrito por la IA no se envió.",
   },
   "O contato não autorizou o recebimento de mensagens de marketing.": {
     es: "El contacto no autorizó recibir mensajes de marketing.",
@@ -9399,6 +9470,12 @@ export const DICIONARIO: Traducoes = {
   },
   "Gerar novo QR": { es: "Generar nuevo QR" },
   "Preparando o código…": { es: "Preparando el código…" },
+  "A sessão não subiu depois do tempo de espera. Gere um novo QR para tentar outra vez — o número já pareado vai precisar ser escaneado de novo.": {
+    es: "La sesión no se inició después del tiempo de espera. Genera un nuevo QR para intentarlo otra vez — el número ya emparejado tendrá que escanearse de nuevo.",
+  },
+  "Desconectar este número e gerar um QR novo? Será preciso escanear de novo.": {
+    es: "¿Desconectar este número y generar un QR nuevo? Habrá que escanearlo de nuevo.",
+  },
   "Como o cliente vai ver": { es: "Cómo lo verá el cliente" },
   "Preencha o texto para ver a prévia.": { es: "Completa el texto para ver la vista previa." },
   Cabeçalho: { es: "Encabezado" },
@@ -9766,11 +9843,11 @@ export const DICIONARIO: Traducoes = {
     es: "Activado, el Asesor ve en la lista de Contactos solo las fichas que él creó o que tienen un negocio o una conversación con él como responsable. Los contactos que aún no tienen dueño siguen visibles; el Gerente, el Administrador y quien es Solo lectura siguen viendo toda la empresa. Desactivado, la lista de Contactos sigue visible para toda la empresa.",
   },
   "Os seus e os do seu setor": { es: "Los tuyos y los de tu sector" },
-  "O atendente vê a própria carteira e as conversas que estão no setor dele, inclusive as que estão com um colega do mesmo setor — é o modo para cobrir férias e ausências. As conversas dos outros setores continuam fora do alcance dele.": {
-    es: "El asesor ve su propia cartera y las conversaciones que están en su sector, incluidas las que tiene un colega del mismo sector: es el modo para cubrir vacaciones y ausencias. Las conversaciones de los otros sectores siguen fuera de su alcance.",
+  "O atendente vê a própria carteira, as conversas que estão no setor dele e os negócios cujo responsável está num setor em comum com o dele — é o modo para cobrir férias e ausências. As conversas e os negócios dos outros setores continuam fora do alcance dele.": {
+    es: "El asesor ve su propia cartera, las conversaciones que están en su sector y los negocios cuyo responsable está en un sector en común con el suyo: es el modo para cubrir vacaciones y ausencias. Las conversaciones y los negocios de los otros sectores siguen fuera de su alcance.",
   },
-  "Este modo usa os setores de atendimento: quem não está em nenhum setor vê só as conversas que são dele. No funil, os negócios continuam restritos aos seus.": {
-    es: "Este modo usa los sectores de atención: quien no está en ningún sector ve solo las conversaciones que son suyas. En el embudo, los negocios siguen restringidos a los tuyos.",
+  "Este modo usa os setores de atendimento: quem não está em nenhum setor vê só as conversas e os negócios que são dele. No funil, o negócio acompanha o setor do responsável; negócios sem responsável continuam com a gestão.": {
+    es: "Este modo usa los sectores de atención: quien no está en ningún sector ve solo las conversaciones y los negocios que son suyos. En el embudo, el negocio sigue el sector del responsable; los negocios sin responsable siguen con la dirección.",
   },
   "Quem recebe cada cliente novo, e o que cada atendente enxerga. As duas decisões andam juntas: distribuir sem restringir deixa todo mundo vendo a carteira do colega; restringir sem distribuir deixa o funil de cada um vazio.": {
     es: "Quién recibe a cada cliente nuevo y qué ve cada asesor. Las dos decisiones van juntas: si distribuyes sin restringir, todos ven la cartera de sus colegas; si restringes sin distribuir, el embudo de cada uno queda vacío.",
@@ -10753,6 +10830,7 @@ export const DICIONARIO: Traducoes = {
   "Esta mensagem foi apagada": { es: "Este mensaje fue eliminado" },
   "Esta mensagem foi apagada pelo contato": { es: "Este mensaje fue eliminado por el contacto" },
   "Esta mensagem foi apagada pelo atendente": { es: "Este mensaje fue eliminado por el agente" },
+  "Mensagem apagada · ver": { es: "Mensaje eliminado · ver" },
   "Visível só aqui no CRM": { es: "Visible solo aquí en el CRM" },
   // O TEXTO RETIDO DA APAGADA PELO CONTATO (#4500): o botão, os quatro estados
   // e a tela de permissões. "Retido" aqui é o termo do produto — o corpo que o
@@ -10829,6 +10907,16 @@ export const DICIONARIO: Traducoes = {
   },
   "Conversa encerrada. A IA não voltou neste contato: a conversa é de outro atendente, e só um gerente pode devolvê-la ao automático.": {
     es: "Conversación cerrada. La IA no volvió en este contacto: la conversación es de otro atendente, y solo un gerente puede devolverla al automático.",
+  },
+  // O titular recusou o atendimento por IA: a devolução não acontece, pelo botão ou ao encerrar.
+  "Este contato recusou o atendimento por IA. A edição do contato não altera essa recusa.": {
+    es: "Este contacto rechazó la atención por IA. La edición del contacto no cambia ese rechazo.",
+  },
+  "Este contato recusou o atendimento por IA. A conversa continua com a equipe.": {
+    es: "Este contacto rechazó la atención por IA. La conversación sigue con el equipo.",
+  },
+  "Conversa encerrada. A IA não voltou neste contato: ele recusou o atendimento por IA, e a próxima mensagem dele espera a equipe.": {
+    es: "Conversación cerrada. La IA no volvió en este contacto: rechazó la atención por IA, y su próximo mensaje espera al equipo.",
   },
   // A recusa do botão "Devolver ao automático" (#3436). Ela é escrita na ROTA,
   // e o guarda de espanhol varre o AST das TELAS — sem esta linha, quem usa a
@@ -11586,8 +11674,8 @@ export const DICIONARIO: Traducoes = {
   },
   "está como": { es: "está como" },
   "ainda não foi para o ar.": { es: "todavía no está en línea." },
-  "Rascunho não responde mensagem, então não há o que ensaiar. O passo anterior explicou o que falta; você pode resolver depois em IA › Agentes.": {
-    es: "Un borrador no responde mensajes, así que no hay nada que ensayar. El paso anterior explicó qué falta. Puedes resolverlo después en IA › Agentes.",
+  "Rascunho não responde mensagem, então não há o que ensaiar. Você pode resolver o que falta depois, em IA › Agentes.": {
+    es: "Un borrador no responde mensajes, así que no hay nada que ensayar. Puedes resolver lo que falta después, en IA › Agentes.",
   },
   "Escreva como se fosse um cliente": { es: "Escribe como si fueras un cliente" },
   "Ele está pensando...": { es: "Está pensando..." },
@@ -11657,6 +11745,41 @@ export const DICIONARIO: Traducoes = {
   "Como funciona": { es: "Cómo funciona" },
   "Finalizando...": { es: "Finalizando..." },
   "Começar a usar": { es: "Empezar a usar" },
+
+  // ─── Onboarding: configuração pronta (#1941, passo opcional) ───
+  "Uma configuração pronta para o seu negócio": {
+    es: "Una configuración lista para tu negocio",
+  },
+  "Separamos algumas respostas rápidas para o WhatsApp de acordo com o seu negócio. Revise, ajuste e só aplique o que fizer sentido.": {
+    es: "Preparamos algunas respuestas rápidas para WhatsApp según tu negocio. Revísalas, ajústalas y aplica solo lo que tenga sentido para ti.",
+  },
+  "Respostas rápidas para o WhatsApp, já ajustadas ao que você contou. Você revisa antes de aplicar.": {
+    es: "Respuestas rápidas para WhatsApp, ya ajustadas a lo que nos contaste. Las revisas antes de aplicar.",
+  },
+  "Montar uma configuração pronta": { es: "Armar una configuración lista" },
+  "Essas respostas entram como respostas rápidas compartilhadas do WhatsApp. Você continua podendo editar ou apagar depois em Respostas rápidas.": {
+    es: "Estas respuestas entran como respuestas rápidas compartidas de WhatsApp. Puedes seguir editándolas o borrándolas después en Respuestas rápidas.",
+  },
+  "Adicionar resposta": { es: "Agregar respuesta" },
+  "respostas é o máximo — mais que isso vira um catálogo, não um começo.": {
+    es: "respuestas es el máximo: más que eso se vuelve un catálogo, no un comienzo.",
+  },
+  "Dê um título e um texto para cada resposta.": {
+    es: "Dale un título y un texto a cada respuesta.",
+  },
+  "Aplicar estas respostas": { es: "Aplicar estas respuestas" },
+  "Esta empresa já tem respostas rápidas compartilhadas. A configuração pronta só é aplicada quando não há nenhuma, para não substituir o que já existe.": {
+    es: "Esta empresa ya tiene respuestas rápidas compartidas. La configuración lista solo se aplica cuando no hay ninguna, para no reemplazar lo que ya existe.",
+  },
+  "Não consegui ler a configuração. Recarregue a página e tente de novo.": {
+    es: "No pude leer la configuración. Recarga la página e inténtalo de nuevo.",
+  },
+  "Nada foi aplicado — confira se as respostas têm texto e tente de novo.": {
+    es: "No se aplicó nada: revisa que las respuestas tengan texto e inténtalo de nuevo.",
+  },
+  "Apliquei a configuração, mas não consegui registrar o passo. Tente continuar de novo.": {
+    es: "Apliqué la configuración, pero no pude registrar el paso. Intenta continuar de nuevo.",
+  },
 
   // ─── Onboarding: "O que mais tem aqui" (lib/onboarding/o-que-mais-existe.ts) ───
   "As conversas": { es: "Las conversaciones" },
@@ -11925,6 +12048,45 @@ export const DICIONARIO: Traducoes = {
   "Envio bloqueado": { es: "Envío bloqueado" },
   "Passou para humano": { es: "Pasó a una persona" },
   "Voltou para o atendimento automático": { es: "Volvió a la atención automática" },
+  // O par da extensão no turno (#3076) — a conversa muda de dono entre a IA e o
+  // pacote instalado, e quem lê a timeline precisa ver as duas pontas.
+  "Extensão assumiu a conversa": { es: "La extensión asumió la conversación" },
+  "A extensão pede permissões que a organização ainda não aceitou.": {
+    es: "La extensión pide permisos que la organización todavía no aceptó.",
+  },
+  // O bloco de aceite do card (#3076): a tela nomeia a concessão pendente e o botão que a concede.
+  "Usa o contexto já selecionado desta conversa": { es: "Usa el contexto ya seleccionado de esta conversación" },
+  "Abre {portas}.": { es: "Abre {portas}." },
+  "Usa somente o contexto já selecionado desta conversa, com aceite separado e opcional.": { es: "Usa solo el contexto ya seleccionado de esta conversación, con consentimiento separado y opcional." },
+  "Contexto opcional desta conversa": { es: "Contexto opcional de esta conversación" },
+  "Sem esta autorização, a coleta usa apenas as respostas atuais do cliente.": { es: "Sin esta autorización, la recopilación usa solo las respuestas actuales del cliente." },
+  "Autorizar contexto desta conversa": { es: "Autorizar contexto de esta conversación" },
+  "Falta o seu aceite": { es: "Falta tu consentimiento" },
+  "O que ela pede:": { es: "Lo que pide:" },
+  "Enquanto você não aceitar, ela não responde ao cliente.": {
+    es: "Mientras no lo aceptes, no responde al cliente.",
+  },
+  Autorizar: { es: "Autorizar" },
+  "Peça a um administrador da organização para autorizar.": {
+    es: "Pide a un administrador de la organización que lo autorice.",
+  },
+  "Conversa voltou para o atendimento automático": {
+    es: "La conversación volvió a la atención automática",
+  },
+  // As duas permissões nomeadas do turno (lib/extensions/capacidades.ts) — o nome
+  // que a tela mostra ANTES de alguém aceitar. Elas não abrem tela, então a frase
+  // diz o que o pacote passa a poder FAZER, e não para onde leva.
+  "Responde ao cliente no seu lugar": { es: "Responde al cliente en tu lugar" },
+  "Passa a conversa para uma pessoa": { es: "Pasa la conversación a una persona" },
+  "Responde ao cliente no seu lugar, com aceite próprio.": {
+    es: "Responde al cliente en tu lugar, con tu consentimiento expreso.",
+  },
+  "Passa a conversa para uma pessoa, com aceite próprio.": {
+    es: "Pasa la conversación a una persona, con tu consentimiento expreso.",
+  },
+  "Responde ao cliente no seu lugar e passa a conversa para uma pessoa, com aceite próprio.": {
+    es: "Responde al cliente en tu lugar y pasa la conversación a una persona, con tu consentimiento expreso.",
+  },
   "Próxima ação aprovada": { es: "Próxima acción aprobada" },
   "Próxima ação descartada": { es: "Próxima acción descartada" },
   "Dados do negócio alterados": { es: "Datos del negocio modificados" },
@@ -12328,6 +12490,7 @@ export const DICIONARIO: Traducoes = {
   "Opcional.": { es: "Opcional." },
   // Autocompletar de etiquetas na ficha do contato (issue #2732).
   "Nenhuma etiqueta neste contato.": { es: "Ninguna etiqueta en este contacto." },
+  "Nenhuma etiqueta escolhida.": { es: "Ninguna etiqueta elegida." },
   "Digite para buscar etiquetas…": { es: "Escribe para buscar etiquetas…" },
   "Sugestões de etiquetas": { es: "Sugerencias de etiquetas" },
   "Criar etiqueta": { es: "Crear etiqueta" },
@@ -12736,6 +12899,12 @@ export const DICIONARIO: Traducoes = {
   "Alerta": { es: "Alerta" },
   "solicitação": { es: "solicitud" },
   "solicitações": { es: "solicitudes" },
+  "solicitação no total (sem filtro de SLA)": {
+    es: "solicitud en total (sin filtro de SLA)",
+  },
+  "solicitações no total (sem filtro de SLA)": {
+    es: "solicitudes en total (sin filtro de SLA)",
+  },
   "Sujeito": { es: "Titular" },
   "Vence": { es: "Vence" },
   "Erro ao carregar solicitações.": { es: "Error al cargar solicitudes." },
@@ -12783,10 +12952,16 @@ export const DICIONARIO: Traducoes = {
   "Ao confirmar, todos os dados pessoais do titular serão anonimizados (irreversível). O histórico de timestamps é preservado.": {
     es: "Al confirmar, se anonimizarán todos los datos personales del titular (irreversible). Se conserva el historial de marcas de tiempo.",
   },
-  "Aprovar anonimização (tenant)": { es: "Aprobar anonimización (tenant)" },
-  "Aprovar anonimização de tenant": { es: "Aprobar anonimización de tenant" },
-  "Ao confirmar, todos os dados pessoais do tenant serão anonimizados (irreversível). Esta ação afeta todos os contatos do tenant.": {
-    es: "Al confirmar, se anonimizarán todos los datos personales del tenant (irreversible). Esta acción afecta a todos los contactos del tenant.",
+  "Aprovar exclusão (loja)": { es: "Aprobar eliminación (tienda)" },
+  "A loja foi conectada ou mudou de empresa perto da chegada deste aviso. Ele pode ser da instalação anterior, e nada foi apagado.": {
+    es: "La tienda se conectó o cambió de empresa cerca de la llegada de este aviso. Puede ser de la instalación anterior, y no se eliminó nada.",
+  },
+  "Aprovar anonimiza os pedidos da Nuvemshop e desconecta a loja NESTA empresa. Se a loja foi reinstalada aqui recentemente, o aviso provavelmente é da instalação anterior: não aprove.": {
+    es: "Aprobar anonimiza los pedidos de Nuvemshop y desconecta la tienda en ESTA empresa. Si la tienda se reinstaló aquí recientemente, el aviso probablemente es de la instalación anterior: no apruebes.",
+  },
+  "Aprovar exclusão dos dados da loja": { es: "Aprobar eliminación de los datos de la tienda" },
+  "Ao confirmar, os pedidos que vieram da Nuvemshop são anonimizados e a integração é desconectada, com o token de acesso apagado (irreversível). Os contatos, os pedidos de outras lojas e a organização continuam como estão.": {
+    es: "Al confirmar, los pedidos que vinieron de Nuvemshop se anonimizan y la integración se desconecta, con el token de acceso eliminado (irreversible). Los contactos, los pedidos de otras tiendas y la organización siguen como están.",
   },
   "Aprovação registrada — request mudou para processing": {
     es: "Aprobación registrada — la solicitud pasó a estado Procesando",
@@ -12801,6 +12976,15 @@ export const DICIONARIO: Traducoes = {
   },
   "Aprovando…": { es: "Aprobando…" },
   "Confirmar aprovação": { es: "Confirmar aprobación" },
+  "Recusar solicitação": { es: "Rechazar solicitud" },
+  "Recuse quando a solicitação não é desta empresa ou não procede. Nenhum dado é apagado nem enviado, o aviso de prazo para e o motivo fica registrado na auditoria.": { es: "Rechaza cuando la solicitud no es de esta empresa o no procede. No se elimina ni se envía ningún dato, el aviso de plazo se detiene y el motivo queda registrado en la auditoría." },
+  "Por que esta solicitação está sendo recusada…": { es: "Por qué se rechaza esta solicitud…" },
+  "Recusando…": { es: "Rechazando…" },
+  "Confirmar recusa": { es: "Confirmar rechazo" },
+  "Solicitação recusada.": { es: "Solicitud rechazada." },
+  "Falha ao recusar a solicitação. Tente novamente.": { es: "No se pudo rechazar la solicitud. Intenta de nuevo." },
+  "Esta solicitação já foi executada ou está em andamento e não pode ser recusada.": { es: "Esta solicitud ya se ejecutó o está en curso y no se puede rechazar." },
+  "Solicitação mudou de status durante a recusa.": { es: "La solicitud cambió de estado durante el rechazo." },
   "Pré-visualizar dados": { es: "Previsualizar datos" },
   "Prévia de dados do titular": { es: "Vista previa de datos del titular" },
   "Falha ao carregar prévia.": { es: "No se pudo cargar la vista previa." },
@@ -12847,8 +13031,8 @@ export const DICIONARIO: Traducoes = {
   "Enviar convites": { es: "Enviar invitaciones" },
   "Enviados": { es: "Enviados" },
   "Email enviado.": { es: "Correo enviado." },
-  "Resend não configurado — link copiável abaixo (DEV).": {
-    es: "Resend no configurado — enlace copiable abajo (DEV).",
+  "O envio de e-mail ainda não está configurado. Copie o link abaixo e envie por outro canal. Quem administra a instalação configura o envio em Admin › E-mail.": {
+    es: "El envío de correo aún no está configurado. Copia el enlace de abajo y envíalo por otro canal. Quien administra la instalación configura el envío en Admin › Correo.",
   },
   "Falhas": { es: "Fallas" },
   "Resultados aparecerão aqui após o envio.": { es: "Los resultados aparecerán aquí después del envío." },
@@ -13831,6 +14015,7 @@ export const DICIONARIO: Traducoes = {
   "O lembrete não pode sair mais de 7 dias (10080 minutos) antes.": { es: "El recordatorio no puede salir con más de 7 días (10080 minutos) de anticipación." },
   "Ação contém": { es: "La acción contiene" },
   "Ator": { es: "Actor" },
+  "Ator (ID do usuário)": { es: "Actor (ID de usuario)" },
   "Metadados": { es: "Metadatos" },
   "ID da requisição": { es: "ID de la solicitud" },
   "Nenhum log no período.": { es: "Ningún registro en el período." },
@@ -14919,6 +15104,8 @@ export const DICIONARIO: Traducoes = {
   },
   "O rascunho foi salvo; o nome do agente não mudou.": { es: "El borrador se guardó; el nombre del agente no cambió." },
   "Já existe um contato com este CPF.": { es: "Ya existe un contacto con este CPF." },
+  "Já existe um contato com este NIF.": { es: "Ya existe un contacto con este NIF." },
+  "Já existe um contato com este documento.": { es: "Ya existe un contacto con este documento." },
   "Já existe um contato com este e-mail.": { es: "Ya existe un contacto con este correo electrónico." },
   "Já existe um contato com este telefone.": { es: "Ya existe un contacto con este teléfono." },
   "Janela inválida.": { es: "Ventana inválida." },
@@ -15424,8 +15611,12 @@ export const DICIONARIO: Traducoes = {
   // passariam no CI e cairiam no português na tela em espanhol.
   "Moeda": { es: "Moneda" },
   "País": { es: "País" },
-  "De onde saem o documento do contato, a lei citada no documento de acesso e o prazo em dias úteis. Só aparecem países com a lei revisada — a lista é curta de propósito.": {
-    es: "De aquí salen el documento del contacto, la ley citada en el documento de acceso y el plazo en días hábiles. Solo aparecen países con la ley revisada: la lista es corta a propósito.",
+  "Outro país": { es: "Otro país" },
+  "De onde saem o documento do contato, a lei citada no documento de acesso e o prazo em dias úteis. Cada país da lista tem a lei revisada, menos “Outro país”, que não cita lei nenhuma.": {
+    es: "De aquí salen el documento del contacto, la ley citada en el documento de acceso y el plazo en días hábiles. Cada país de la lista tiene la ley revisada, menos «Otro país», que no cita ninguna ley.",
+  },
+  "“Outro país” não cita lei nenhuma: os documentos enviados ao titular dos dados saem sem citação de lei. Cumprir a lei de proteção de dados do país onde a empresa atende é responsabilidade de quem opera o sistema.": {
+    es: "«Otro país» no cita ninguna ley: los documentos enviados al titular de los datos salen sin cita de ley. Cumplir la ley de protección de datos del país donde atiende la empresa es responsabilidad de quien opera el sistema.",
   },
   "A citação do RGPD (artigo 15.º do Regulamento (UE) 2016/679) foi conferida contra o texto oficial numa revisão feita por IA, sem advogado em Portugal. Os prazos do sistema (7 e 15 dias úteis) são mais curtos que o prazo legal de um mês, e o relatório de acesso ainda não traz todas as informações do art. 15.º. Trocar o país muda a regra do documento do contato: a partir daí, CPF enviado por API, importação ou integração é recusado como NIF inválido. O sistema não substitui o seu encarregado da proteção de dados: confirme com ele os textos enviados aos titulares, sobretudo nas campanhas de marketing, que em Portugal, em regra, exigem consentimento prévio (Lei 41/2004, art. 13.º-A).": {
     es: "La cita del RGPD (artículo 15 del Reglamento (UE) 2016/679) se comprobó contra el texto oficial en una revisión hecha por IA, sin abogado en Portugal. Los plazos del sistema (7 y 15 días hábiles) son más cortos que el plazo legal de un mes, y el informe de acceso todavía no incluye toda la información del art. 15. Cambiar el país cambia la regla del documento del contacto: a partir de ahí, un CPF enviado por API, importación o integración se rechaza como NIF no válido. El sistema no sustituye a su delegado de protección de datos: confirme con él los textos que se envían a los titulares, sobre todo en las campañas de marketing, que en Portugal, por regla general, exigen consentimiento previo (Ley 41/2004, art. 13.º-A).",
@@ -16683,6 +16874,8 @@ export const DICIONARIO: Traducoes = {
   "cursor inválido.": { es: "cursor inválido." },
   "draft_graph ausente — monte o fluxo antes de publicar.": { es: "falta draft_graph — arma el flujo antes de publicar." },
   "encerrada pelo prazo": { es: "cerrada por vencimiento del plazo" },
+  "encerrada porque o negócio fechou": { es: "cerrada porque el negocio se cerró" },
+  "encerrada porque o negócio voltou a andar": { es: "cerrada porque el negocio volvió a avanzar" },
   "está de pé quando a parada começar a valer, 72 horas depois de você armá-la.": { es: "está activo cuando la parada entre en vigor, 72 horas después de que la actives." },
   "falha ao ler": { es: "error al leer" },
   "filtros inválidos": { es: "filtros inválidos" },
@@ -17058,6 +17251,9 @@ export const DICIONARIO: Traducoes = {
   "Marcar consulta ou sessão": { es: "Programar consulta o sesión" },
   "Mostra as colunas de um funil na ordem em que aparecem no quadro, para o agente saber onde pode colocar cada negócio.": {
     es: "Muestra las columnas de un embudo en el orden en que aparecen en el tablero, para que el agente sepa dónde puede poner cada negocio.",
+  },
+  "Mostra as colunas de um funil na ordem em que aparecem no quadro, com a chance de fechamento e a janela de esfriando de cada uma, para o agente saber onde pode colocar cada negócio e quanto tempo sem movimento ainda é normal. Também diz quais fluxos de follow-up cada etapa arma ao receber um negócio, e avisa quando essa leitura falhou.": {
+    es: "Muestra las columnas de un embudo en el orden en que aparecen en el tablero, con la probabilidad de cierre y la ventana de enfriamiento de cada una, para que el agente sepa dónde puede colocar cada negocio y cuánto tiempo sin movimiento sigue siendo normal. También dice qué flujos de seguimiento arma cada etapa al recibir un negocio, y avisa cuando esa lectura falló.",
   },
   "Mostra as conversas em andamento, quem está cuidando de cada uma e a posição de cada cliente na fila de espera.": {
     es: "Muestra las conversaciones en curso, quién está a cargo de cada una y la posición de cada cliente en la fila de espera.",
@@ -17718,6 +17914,34 @@ export const DICIONARIO: Traducoes = {
   "Configure a integração primeiro.": { es: "Configura la integración primero." },
   "Não foi possível recuperar a assinatura da conexão.": { es: "No se pudo recuperar la suscripción de la conexión." },
   "Receber no atendimento": { es: "Recibir en atención" },
+  "Conectar canal para comentários": { es: "Conectar canal para comentarios" },
+  "Remover canal": { es: "Quitar canal" },
+  "Canal conectado. Leia os comentários de um vídeo abaixo: cada comentário vira uma conversa na Inbox com a IA desligada, e responder em público fica com gerente ou administrador.": {
+    es: "Canal conectado. Lee los comentarios de un vídeo abajo: cada comentario se convierte en una conversación en la bandeja de entrada con la IA desactivada, y responder en público queda con gerente o administrador.",
+  },
+  "Cole o link ou o id do vídeo": { es: "Pega el enlace o el id del vídeo" },
+  "Link ou id do vídeo do YouTube": { es: "Enlace o id del vídeo de YouTube" },
+  "Ler comentários do vídeo": { es: "Leer comentarios del vídeo" },
+  "Lendo…": { es: "Leyendo…" },
+  "Comentários lidos": { es: "Comentarios leídos" },
+  "Novas conversas na Inbox": { es: "Nuevas conversaciones en la bandeja de entrada" },
+  "Já existentes": { es: "Ya existentes" },
+  "Cada comentário vira uma conversa na Inbox com a IA desligada. Responder em público fica com gerente ou administrador.": {
+    es: "Cada comentario se convierte en una conversación en la bandeja de entrada con la IA desactivada. Responder en público queda con gerente o administrador.",
+  },
+  "Comentário público do YouTube não recebe mensagem direta. A resposta pública fica com gerente ou administrador.": {
+    es: "El comentario público de YouTube no recibe mensaje directo. La respuesta pública queda con gerente o administrador.",
+  },
+  "Comentário público do YouTube": { es: "Comentario público de YouTube" },
+  "Comentário público do YouTube não volta ao automático: a IA não tem como responder por mensagem direta. A conversa continua com a equipe.": {
+    es: "El comentario público de YouTube no vuelve al automático: la IA no puede responder por mensaje directo. La conversación sigue con el equipo.",
+  },
+  "Conversa encerrada. A IA não voltou: comentário público do YouTube não recebe mensagem direta, e a conversa continua com a equipe.": {
+    es: "Conversación cerrada. La IA no volvió: el comentario público de YouTube no recibe mensaje directo, y la conversación sigue con el equipo.",
+  },
+  "Conecte o canal para ler os comentários dos vídeos. Mensagens diretas desta rede não entram na caixa de entrada.": {
+    es: "Conecta el canal para leer los comentarios de los vídeos. Los mensajes directos de esta red no entran en la bandeja de entrada.",
+  },
   "Remover do atendimento": { es: "Quitar de la atención" },
   "Desconectar conta": { es: "Desconectar cuenta" },
   "Desconectar esta conta?": { es: "¿Desconectar esta cuenta?" },
@@ -17774,7 +17998,6 @@ export const DICIONARIO: Traducoes = {
   "Guarda fichas próprias nesta instalação; não lê seus dados.": { es: "Guarda fichas propias en esta instalación; no lee tus datos." },
   "Abre {portas} e guarda fichas próprias nesta instalação; não lê seus dados.": { es: "Abre {portas} y guarda fichas propias en esta instalación; no lee tus datos." },
   "Fichas próprias": { es: "Fichas propias" },
-  "Abre {portas}.":{ es: "Abre {portas}." },
   "Lê {areas}.": { es: "Lee {areas}." },
   "Altera {areas}.": { es: "Modifica {areas}." },
   "Guarda fichas próprias nesta instalação.": { es: "Guarda fichas propias en esta instalación." },
@@ -17850,6 +18073,9 @@ export const DICIONARIO: Traducoes = {
   "Pintar a coluna com a cor da etapa": { es: "Pintar la columna con el color de la etapa" },
   "Mostrar descrição nos cards": { es: "Mostrar descripción en las tarjetas" },
   "Paleta da extensão": { es: "Paleta de la extensión" },
+  "Disposição da extensão": { es: "Disposición de la extensión" },
+  "Inbox em trilho": { es: "Bandeja en carril" },
+  "Muda a disposição desta tela, sem trocar as cores.": { es: "Cambia la disposición de esta pantalla, sin cambiar los colores." },
   "Nenhuma (padrão do produto)": { es: "Ninguna (predeterminado del producto)" },
   "Pinta o produto com as cores desta extensão, só nesta organização.": { es: "Pinta el producto con los colores de esta extensión, solo en esta organización." },
   "Sálvia": { es: "Salvia" },
@@ -18229,6 +18455,10 @@ export const DICIONARIO: Traducoes = {
   "Um material marcado aqui foi arquivado no acervo — o agente não lê mais ele.": { es: "Un material marcado aquí fue archivado en el acervo — el agente ya no lo lee." },
   "Materiais marcados aqui foram arquivados no acervo — o agente não lê mais eles.": { es: "Materiales marcados aquí fueron archivados en el acervo — el agente ya no los lee." },
   "Desmarque para voltar a salvar.": { es: "Desmárcalo para volver a guardar." },
+  // Funil marcado no agente que saiu da lista (#6594).
+  "(arquivado em Funis)": { es: "(archivado en Embudos)" },
+  "Um funil marcado aqui foi excluído e impede salvar o assistente.": { es: "Un embudo marcado aquí fue eliminado e impide guardar el asistente." },
+  "Funis marcados aqui foram excluídos e impedem salvar o assistente.": { es: "Embudos marcados aquí fueron eliminados e impiden guardar el asistente." },
   // ── Erros do acervo de conhecimento que CHEGAM À TELA ──────────────────────
   // Eles saem de `lib/ai/rag/extractors/csv.ts` e de `lib/ai/rag/ingest/documento.ts`
   // e são renderizados por `t(err.message)` na rota de upload. O gate de espanhol
@@ -18878,6 +19108,10 @@ export const DICIONARIO: Traducoes = {
   // mesma via do corte de 24 h do #5793 (`FRASE_DO_PORQUE_DO_AVISO`).
   "A conversa já recebeu o máximo de respostas automáticas da janela":
     { es: "La conversación ya recibió el máximo de respuestas automáticas de la ventana" },
+  // #6498 — a opção do agente que cala a passagem quando chega áudio
+  // (`opcao_audio_sem_aviso`), pela mesma via.
+  "O agente está configurado para não responder quando chega áudio":
+    { es: "El agente está configurado para no responder cuando llega un audio" },
   // O TÍTULO do mesmo aviso, gravado pelos dois motores de passagem
   // (`lib/ai/handoff/orchestrator.ts` e `lib/agent-engine/agent/human-handoff.ts`)
   // pelo mesmo caminho do corpo: traduzido no servidor, no idioma da organização.
@@ -19701,6 +19935,33 @@ export const DICIONARIO: Traducoes = {
   "Atualize os dados desta empresa.": { es: "Actualiza los datos de esta empresa." },
   "Empresa atualizada": { es: "Empresa actualizada" },
   "Contatos da empresa": { es: "Contactos de la empresa" },
+  "Cliente que volta: devolver a conversa à IA e passar ao agente da etapa": { es: "Cliente que vuelve: devolver la conversación a la IA y pasarla al agente de la etapa" },
+  "Ligado, quando um negócio é retomado (Retomar como novo negócio) e a conversa do contato está calada sem ninguém no comando, inclusive a que a IA passou para a equipe, ela volta ao automático e o agente da etapa assume. Contato marcado como sempre atendimento humano, ou que recusou o atendimento automatizado, nunca é devolvido. Desligado, a conversa segue como está até alguém devolver.": { es: "Activado, cuando se retoma un negocio (Retomar como nuevo negocio) y la conversación del contacto está en silencio sin nadie al mando, incluida la que la IA pasó al equipo, vuelve al automático y el agente de la etapa asume. Un contacto marcado como siempre atención humana, o que rechazó la atención automatizada, nunca se devuelve. Desactivado, la conversación sigue como está hasta que alguien la devuelva." },
+  "Adicionar contato": { es: "Añadir contacto" },
+  "Intervalo máximo (segundos, opcional)": { es: "Intervalo máximo (segundos, opcional)" },
+  "Com o máximo, cada envio espera um tempo entre o mínimo e o máximo, para a lista não sair em ritmo de metrônomo. Em branco, a espera é sempre o mínimo.": { es: "Con el máximo, cada envío espera un tiempo entre el mínimo y el máximo, para que la lista no salga con ritmo de metrónomo. En blanco, la espera es siempre el mínimo." },
+  "Para usar o intervalo máximo, preencha também o mínimo.": { es: "Para usar el intervalo máximo, rellena también el mínimo." },
+  "O intervalo máximo não pode ser menor que o mínimo.": { es: "El intervalo máximo no puede ser menor que el mínimo." },
+  "Desfazer importação": { es: "Deshacer importación" },
+  "Desfazer esta importação?": { es: "¿Deshacer esta importación?" },
+  "Só sai o que esta importação criou e que ainda não foi usado. O que já existia antes, ou teve conversa, negócio ou edição depois, fica.": { es: "Solo se elimina lo que esta importación creó y aún no se usó. Lo que ya existía antes, o tuvo conversación, negocio o edición después, se queda." },
+  "Vão sair": { es: "Se eliminarán" },
+  pessoa: { es: "persona" },
+  "Ficam, e por quê": { es: "Se quedan, y por qué" },
+  "Nada a desfazer neste lote.": { es: "Nada que deshacer en este lote." },
+  "Desfazendo…": { es: "Deshaciendo…" },
+  "Importação desfeita": { es: "Importación deshecha" },
+  "Não foi possível calcular o que seria desfeito.": { es: "No se pudo calcular qué se deshacería." },
+  "Não foi possível desfazer a importação. Nada foi apagado.": { es: "No se pudo deshacer la importación. No se eliminó nada." },
+  "Esta importação já foi desfeita.": { es: "Esta importación ya se deshizo." },
+  "A importação ainda não terminou.": { es: "La importación aún no ha terminado." },
+  "já existia antes desta importação": { es: "ya existía antes de esta importación" },
+  "teve conversa, negócio ou outro registro depois": { es: "tuvo conversación, negocio u otro registro después" },
+  "foi editado depois da importação": { es: "se editó después de la importación" },
+  "ainda tem contato ligado": { es: "todavía tiene un contacto vinculado" },
+  "ainda tem pessoa ligada": { es: "todavía tiene una persona vinculada" },
+  "ganhou um vínculo novo depois": { es: "ganó un vínculo nuevo después" },
+  "foi fundido com outra ficha": { es: "se fusionó con otra ficha" },
   "Vincular contato": { es: "Vincular contacto" },
   // O vínculo do NEGÓCIO feito e desfeito pelo dossiê (#852). Separado do
   // bloco da empresa acima: lá se liga um contato a um cadastro de empresa.
@@ -20734,6 +20995,17 @@ export const DICIONARIO: Traducoes = {
   "Subtotal": {"es": "Subtotal"},
   "+ Item à mão": {"es": "+ Ítem manual"},
   "Buscar produto no catálogo…": {"es": "Buscar producto en el catálogo…"},
+  "Margem bruta": {"es": "Margen bruto"},
+  "Nenhum item tem custo cadastrado no catálogo.": {"es": "Ningún ítem tiene costo registrado en el catálogo."},
+  "Calculada só sobre {n} de {total} itens: os outros não têm custo cadastrado.": {"es": "Calculado solo sobre {n} de {total} ítems: los demás no tienen costo registrado."},
+  "Calculada só sobre {n} de {total} itens. Fora da conta: {motivos}.": {"es": "Calculado solo sobre {n} de {total} ítems. Fuera del cálculo: {motivos}."},
+  "Nenhum item entra na conta: {motivos}.": {"es": "Ningún ítem entra en el cálculo: {motivos}."},
+  "{n} sem custo cadastrado": {"es": "{n} sin costo registrado"},
+  "{n} com preço a definir": {"es": "{n} con precio a definir"},
+  "{n} em outra moeda": {"es": "{n} en otra moneda"},
+  "Sem receita depois dos descontos: não há percentual.": {"es": "Sin ingreso después de los descuentos: no hay porcentaje."},
+  "Receita {receita} − custo {custo}, pelo custo atual do catálogo.": {"es": "Ingreso {receita} − costo {custo}, según el costo actual del catálogo."},
+  "Só a sua equipe vê. Não vai para o cliente.": {"es": "Solo tu equipo lo ve. No se envía al cliente."},
   "Propostas comerciais": {"es": "Propuestas comerciales"},
   "Abrir proposta": {"es": "Abrir propuesta"},
   "A validade passou sem decisão do cliente. Confirme se ainda vale a pena manter a oferta ou revise o preço.": {"es": "La validez venció sin decisión del cliente. Confirma si todavía vale la pena mantener la oferta o revisa el precio."},
@@ -21774,6 +22046,12 @@ export const DICIONARIO: Traducoes = {
     es: "Desactivado: la conversación llega, el contacto nace, la IA atiende; solo la ficha no nace. Crear el negocio a mano sigue igual.",
   },
   "Opção de negócio salva.": { es: "Opción de negocio guardada." },
+  "Conversa iniciada pelo celular": { es: "Conversación iniciada por el celular" },
+  "Na hora (como hoje)": { es: "Al momento (como hoy)" },
+  "Só quando o contato responder": { es: "Solo cuando el contacto responda" },
+  "Na hora, a primeira fala do operador pelo celular já abre o card. Só quando o contato responder, a conversa fica no Inbox e o card nasce na resposta, na etapa de entrada.": {
+    es: "Al momento, la primera intervención del operador por el celular ya abre la ficha. Solo cuando el contacto responda, la conversación queda en la Bandeja de entrada y la ficha nace en la respuesta, en la etapa de entrada.",
+  },
   "Acervo ligado: o servidor do canal guarda as conversas deste número. Num número que já estava pareado, guarda daqui em diante; o histórico anterior (cerca de 1 ano) só chega numa vinculação nova. Ocupa disco lá e não é apagado quando o CRM anonimiza um contato.": {
     es: "Acervo activo: el servidor del canal guarda las conversaciones de este número. En un número que ya estaba vinculado, guarda de aquí en adelante; el historial anterior (cerca de 1 año) solo llega en una vinculación nueva. Ocupa disco allí y no se borra cuando el CRM anonimiza un contacto.",
   },
@@ -21924,6 +22202,8 @@ export const DICIONARIO: Traducoes = {
   "Última leitura": { es: "Última lectura" },
   "Em atraso desde": { es: "Atrasada desde" },
   "Copiar link de pagamento": { es: "Copiar enlace de pago" },
+  "Copiar link de cadastro": { es: "Copiar enlace de registro" },
+  "Link de cadastro copiado.": { es: "Enlace de registro copiado." },
   "Link copiado. Mande para a empresa pelo WhatsApp.": { es: "Enlace copiado. Envíalo a la empresa por WhatsApp." },
   // ─── cobrança: link de pagamento gerado pelo dono no painel da empresa (D-15); as 4 últimas são frases da rota ───
   "Gerar link de pagamento": { es: "Generar enlace de pago" },
@@ -22723,6 +23003,10 @@ export const DICIONARIO: Traducoes = {
   "contatos selecionados": { es: "contactos seleccionados" },
   "Adicionar etiqueta": { es: "Agregar etiqueta" },
   "Remover etiqueta": { es: "Quitar etiqueta" },
+  Etiquetar: { es: "Etiquetar" },
+  "Etiquetar conversas": { es: "Etiquetar conversaciones" },
+  "Pôr ou tirar": { es: "Poner o quitar" },
+  "A etiqueta vale para os contatos das conversas selecionadas": { es: "La etiqueta se aplica a los contactos de las conversaciones seleccionadas" },
   "Mudar responsável": { es: "Cambiar responsable" },
   "Preencher campo personalizado": { es: "Rellenar campo personalizado" },
   "A etiqueta entra nos contatos selecionados pelo mesmo caminho da edição individual, com auditoria por contato.": {
@@ -22877,6 +23161,9 @@ export const DICIONARIO: Traducoes = {
   "Lista pesquisável": { es: "Lista con búsqueda" },
   "Sim ou não": { es: "Sí o no" },
   "Link (URL)": { es: "Enlace (URL)" },
+  "A correção automática terminou sem propor resposta e sem declarar uma decisão válida de não responder. Nada foi enviado ao cliente. Gere de novo; se repetir, revise a execução do agente.": {
+    es: "La corrección automática terminó sin proponer una respuesta y sin declarar una decisión válida de no responder. No se envió nada al cliente. Genera de nuevo; si se repite, revisa la ejecución del agente.",
+  },
   "O agente decidiu não responder: terminou sem propor uma resposta e sem nenhum impedimento no caminho. Se você esperava uma, gere de novo; senão, não há nada a enviar.": {
     es: "El agente decidió no responder: terminó sin proponer una respuesta y sin ningún impedimento en el camino. Si esperabas una, genera de nuevo; si no, no hay nada que enviar.",
   },
@@ -23015,8 +23302,6 @@ export const DICIONARIO: Traducoes = {
     es: "El navegador rechazó crear la inscripción de Push de este dispositivo, así que los avisos no van a llegar: el interruptor volvió a quedar desactivado.",
   },
   // ─── app no celular (ADR-0006, F1; app/app/settings/aplicativo/_client.tsx) ───
-  "App no celular": { es: "App en el celular" },
-  "Instale o sistema na tela de início do celular e receba os avisos.": { es: "Instala el sistema en la pantalla de inicio del celular y recibe los avisos." },
   "Receber no celular: instalar o app": { es: "Recibir en el celular: instalar la app" },
   "Ligar os avisos em Notificações": { es: "Activar los avisos en Notificaciones" },
   "Esta instalação não tem app no celular.": { es: "Esta instalación no tiene app en el celular." },
@@ -23039,7 +23324,6 @@ export const DICIONARIO: Traducoes = {
   "Depois, abra pelo ícone novo e ligue os avisos em Notificações.": { es: "Después, abre desde el ícono nuevo y activa los avisos en Notificaciones." },
   "Não achou a opção? Se o link foi aberto por outro aplicativo (como o WhatsApp), toque em Abrir no Safari e repita.": { es: "¿No encontraste la opción? Si el enlace se abrió desde otra aplicación (como WhatsApp), toca Abrir en Safari y repite." },
   "Não achou a opção? Se o link foi aberto por outro aplicativo (como o WhatsApp), toque no menu (⋮), escolha Abrir no Chrome e repita.": { es: "¿No encontraste la opción? Si el enlace se abrió desde otra aplicación (como WhatsApp), toca el menú (⋮), elige Abrir en Chrome y repite." },
-  "Abra este endereço no celular. No computador, Chrome e Edge instalam pelo ícone na barra de endereço.": { es: "Abre esta dirección en el celular. En la computadora, Chrome y Edge instalan desde el ícono en la barra de direcciones." },
   // Prospecção: estratégia, problemas e motivo do score na tela (#2711).
   "o site responde com erro ({codigo})": { es: "el sitio responde con error ({codigo})" },
   "feito em construtor pronto ({nome}) — mesma cara de milhares de outros": { es: "hecho con un constructor de sitios ({nome}) — la misma cara que miles de otros" },
@@ -23688,7 +23972,16 @@ export const DICIONARIO: Traducoes = {
   "O domínio tem de ser fixo: use marcadores só depois da primeira /.": {
     es: "El dominio tiene que ser fijo: usa marcadores solo después de la primera /.",
   },
+  "Informe um domínio completo, com ponto (ex.: pedidos.empresa.com).": {
+    es: "Indica un dominio completo, con punto (p. ej.: pedidos.empresa.com).",
+  },
   "O limite é de seis atalhos por funil.": { es: "El límite es de seis accesos por embudo." },
+  // O motivo do botão que NÃO abre (#3487): o atalho existe, o dado é que falta.
+  "Falta o campo {campos}": { es: "Falta el campo {campos}" },
+  "O endereço deste atalho não é aceito.": { es: "La dirección de este acceso no es válida." },
+  "O número fica com menos de 8 dígitos.": { es: "El número queda con menos de 8 dígitos." },
+  "O telefone cadastrado tem menos de 8 dígitos.": { es: "El teléfono registrado tiene menos de 8 dígitos." },
+  "O e-mail cadastrado não é válido.": { es: "El correo electrónico registrado no es válido." },
   // A FORMA do telefone (2ª fatia da #3487): só aparece no atalho `tel:`.
   "Discagem do atalho": { es: "Marcación del acceso" },
   "Com o código do país": { es: "Con el código de país" },
@@ -24361,6 +24654,7 @@ export const DICIONARIO: Traducoes = {
   "O aviso da Meta chegou sem as respostas do formulário, e a busca das respostas está desligada nesta fonte. Cole o token da página e ligue a busca para os próximos entrarem.": { es: "El aviso de Meta llegó sin las respuestas del formulario, y la búsqueda de respuestas está desactivada en esta fuente. Pega el token de la página y activa la búsqueda para que entren los próximos." },
   "A busca das respostas na Meta não deu certo: o token pode ter vencido, estar sem permissão de leads, ou a Meta não respondeu. Confira o token da página nesta fonte.": { es: "La búsqueda de respuestas en Meta no funcionó: el token puede haber vencido, no tener permiso de leads, o Meta no respondió. Revisa el token de la página en esta fuente." },
   "A Meta avisou um lead da página desta fonte, mas a fonte está pausada. Reative-a para os próximos entrarem.": { es: "Meta avisó un lead de la página de esta fuente, pero la fuente está en pausa. Reactívala para que entren los próximos." },
+  "O Hotmart avisou um evento que não é compra aprovada (carrinho abandonado, boleto gerado, cancelamento, reembolso ou chargeback) e o comprador não tinha card aberto neste funil. Só a compra aprovada cria ou move o card; os outros eventos só atualizam a compra num card que já existe.": { es: "Hotmart avisó un evento que no es una compra aprobada (carrito abandonado, boleto generado, cancelación, reembolso o contracargo) y el comprador no tenía una tarjeta abierta en este embudo. Solo la compra aprobada crea o mueve la tarjeta; los demás eventos solo actualizan la compra en una tarjeta que ya existe." },
 
   // o botão de exportar a conversa (#1982) NÃO mora aqui: o PR #4207, aberto
   // antes, é quem entrega essa tela — duas entregas da mesma fatia viram dois
@@ -24614,6 +24908,16 @@ export const DICIONARIO: Traducoes = {
   "Para a resposta do cliente entrar no CRM, o número precisa entregar na URL abaixo (“A message comes in”, no painel da conta de SMS). Se ele estiver num Messaging Service, cole a URL na integração do serviço, ou escolha “Defer to sender's webhook”.": {
     es: "Para que la respuesta del cliente entre en el CRM, el número debe entregar en la URL de abajo (“A message comes in”, en el panel de la cuenta de SMS). Si está en un Messaging Service, pega la URL en la integración del servicio, o elige “Defer to sender's webhook”.",
   },
+  "Uso de SMS neste mês": { es: "Uso de SMS este mes" },
+  "O que a conta de SMS cobrou no mês, pelo painel dela. O total é da conta inteira: se ela atende outros números, eles entram na soma.": { es: "Lo que la cuenta de SMS cobró en el mes, según su panel. El total es de toda la cuenta: si atiende otros números, también entran en la suma." },
+  "Consultando a conta de SMS…": { es: "Consultando la cuenta de SMS…" },
+  "Não foi possível ler o uso na conta de SMS agora. Tente de novo mais tarde.": { es: "No fue posible leer el uso en la cuenta de SMS ahora. Inténtalo de nuevo más tarde." },
+  "SMS enviados e recebidos": { es: "SMS enviados y recibidos" },
+  "Fotos (MMS)": { es: "Fotos (MMS)" },
+  "Taxas das operadoras": { es: "Tasas de las operadoras" },
+  "Registro de remetente (A2P)": { es: "Registro de remitente (A2P)" },
+  "Cada SMS longo é cobrado por parte (160 caracteres, ou 70 com emoji ou acento): o valor já inclui as partes, e a contagem é de mensagens.": { es: "Cada SMS largo se cobra por parte (160 caracteres, o 70 con emoji o tilde): el valor ya incluye las partes, y el conteo es de mensajes." },
+  "Atualizado em {data}.": { es: "Actualizado el {data}." },
 
   // ─── motivo do cancelamento do follow-up (#4428) ──────────────────────────
   // O motivo da inscrição é gravado como TEXTO e mostrado pelo Dossiê via `t()`
@@ -24964,6 +25268,13 @@ export const DICIONARIO: Traducoes = {
   "é o destinatário responsável por este atendimento.": { es: "es el destinatario responsable de esta atención." },
   "é o paciente correto e que": { es: "es el paciente correcto y que" },
   "Chegou": { es: "Llegó" },
+  "Consultar um contato cadastrado (opcional)": { es: "Consultar un contacto registrado (opcional)", en: "Look up a saved contact (optional)" },
+  "Ao selecionar, este teste pode ler os dados desse contato. Nenhuma mensagem é enviada. Nome e telefone de amostra não autorizam essa consulta.": { es: "Al seleccionarlo, esta prueba puede leer los datos de ese contacto. No se envía ningún mensaje. El nombre y teléfono de ejemplo no autorizan esta consulta.", en: "Once selected, this test can read that contact's data. No message is sent. The sample name and phone do not authorize this lookup." },
+  "Remover contato do teste": { es: "Quitar contacto de la prueba", en: "Remove contact from the test" },
+  "Digite pelo menos três caracteres para buscar": { es: "Escribe al menos tres caracteres para buscar", en: "Type at least three characters to search" },
+  "Buscando contatos…": { es: "Buscando contactos…", en: "Searching contacts…" },
+  "Não foi possível buscar os contatos. Tente novamente.": { es: "No se pudieron buscar los contactos. Inténtalo de nuevo.", en: "Could not search contacts. Try again." },
+  "Contato não disponível para este teste.": { es: "Contacto no disponible para esta prueba.", en: "Contact not available for this test." },
   // #4864 — tela inicial (Configurações › Empresa › Menu lateral, e a interface
   // do membro em Equipe). O nome da porta NÃO entra aqui: vem do catálogo e é
   // traduzido por `entradaDoCatalogo`, que já tem espanhol para toda porta.
@@ -25300,6 +25611,7 @@ export const DICIONARIO: Traducoes = {
   "Locais": { es: "Consultorios" },
   "Profissionais": { es: "Profesionales" },
   "Consultas particulares": { es: "Consultas privadas" },
+  "Procedimentos": { es: "Procedimientos" },
   "Convênios e planos": { es: "Aseguradoras y planes" },
   "Token da API do Feegow": { es: "Token de la API de Feegow" },
   "Limite geral da clínica para o Feegow": { es: "Permisos de la clínica para Feegow" },
@@ -25310,7 +25622,10 @@ export const DICIONARIO: Traducoes = {
   "Consultar aniversariantes (somente equipe)": { es: "Consultar cumpleaños (solo el equipo)" },
   "Selecione após testar a conexão": { es: "Selecciona tras probar la conexión" },
   "Unidade salva": { es: "Sede guardada" },
-  "Profissional autorizado para marcações automáticas": { es: "Profesional autorizado para citas automáticas" },
+  "Profissional que o agente pode consultar e marcar": { es: "Profesional que el agente puede consultar y agendar" },
+  "Com um profissional escolhido, os horários livres, os dias com vaga e as listas de profissionais que a IA consulta ficam restritos a ele. Sem escolha, ela consulta todos. A equipe continua vendo todos.": {
+    es: "Con un profesional elegido, los horarios libres, los días con cupo y las listas de profesionales que consulta la IA se limitan a él. Sin elección, consulta a todos. El equipo sigue viendo a todos.",
+  },
   "Selecione a unidade e teste a conexão": { es: "Selecciona la sede y prueba la conexión" },
   "Profissional configurado": { es: "Profesional configurado" },
   "Usar Feegow como agenda principal": { es: "Usar Feegow como agenda principal" },
@@ -25330,6 +25645,7 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível buscar pacientes.": { es: "No se pudo buscar a los pacientes." },
   "ID no Feegow": { es: "ID en Feegow" },
   "Novas consultas são feitas no Feegow.": { es: "Las nuevas citas se programan en Feegow." },
+  "Os horários desta clínica ficam no Feegow.": { es: "Los horarios de esta clínica se consultan en Feegow." },
   "Abrir agenda Feegow": { es: "Abrir la agenda de Feegow" },
   "Consulte a equipe responsável pela agenda da clínica.": { es: "Consulta con el equipo responsable de la agenda de la clínica." },
   "Consultar locais de atendimento": { es: "Consultar consultorios" },
@@ -25638,6 +25954,58 @@ export const DICIONARIO: Traducoes = {
   "Não consegui salvar o material. Recarregue a página e confira antes de tentar de novo.": {
     es: "No pude guardar el material. Recarga la página y compruébalo antes de volver a intentarlo.",
   },
+  Yampi: { es: "Yampi" },
+  "Conector nativo de checkout Yampi (pedidos, PIX pendente, rastreio e carrinho abandonado).": {
+    es: "Conector nativo de checkout Yampi (pedidos, PIX pendiente, seguimiento y carrito abandonado).",
+  },
+  "Quando um pedido for criado no checkout": {
+    es: "Cuando se cree un pedido en el checkout",
+  },
+  "Quando um pedido for pago no checkout": {
+    es: "Cuando se pague un pedido en el checkout",
+  },
+  "Quando um pagamento for recusado no checkout": {
+    es: "Cuando se rechace un pago en el checkout",
+  },
+  "Quando o rastreio do pedido for atualizado": {
+    es: "Cuando se actualice el seguimiento del pedido",
+  },
+  "Quando um carrinho for abandonado no checkout": {
+    es: "Cuando se abandone un carrito en el checkout",
+  },
+  "Conector nativo para checkout Yampi: ingere pedidos, pagamentos, recusas e carrinhos abandonados em tempo real para recuperar PIX pendente e avisar etapa/rastreio no WhatsApp via": {
+    es: "Conector nativo para checkout Yampi: ingiere pedidos, pagos, rechazos y carritos abandonados en tiempo real para recuperar PIX pendiente y avisar etapa/seguimiento por WhatsApp mediante",
+  },
+  "Configuração do Webhook": { es: "Configuración del Webhook" },
+  "Assinatura validada com HMAC-SHA256 via cabeçalho": {
+    es: "Firma validada con HMAC-SHA256 mediante el encabezado",
+  },
+  "Somente administradores podem configurar integrações.": {
+    es: "Solo los administradores pueden configurar integraciones.",
+  },
+  "URL do Webhook na Yampi": { es: "URL del Webhook en Yampi" },
+  "Cole esta URL em": { es: "Pega esta URL en" },
+  "Yampi › Configurações › Webhooks": { es: "Yampi › Configuración › Webhooks" },
+  "e marque os eventos": { es: "y marca los eventos" },
+  "Alias da loja na Yampi (opcional)": { es: "Alias de la tienda en Yampi (opcional)" },
+  "ex.: minha-loja": { es: "ej.: mi-tienda" },
+  "Chave Secreta do Webhook": { es: "Clave Secreta del Webhook" },
+  "Digite para atualizar a chave secreta": { es: "Escribe para actualizar la clave secreta" },
+  "Cole a secret key gerada na Yampi": { es: "Pega la secret key generada en Yampi" },
+  "Atualizar chave": { es: "Actualizar clave" },
+  "Ativar conector Yampi": { es: "Activar conector Yampi" },
+  "Erro ao salvar integração Yampi:": { es: "Error al guardar la integración Yampi:" },
+  "Integração Yampi salva! Copie a URL do webhook abaixo.": {
+    es: "¡Integración Yampi guardada! Copia la URL del webhook abajo.",
+  },
+  "Erro ao desconectar Yampi:": { es: "Error al desconectar Yampi:" },
+  "Integração Yampi desconectada.": { es: "Integración Yampi desconectada." },
+  "URL do webhook copiada!": { es: "¡URL del webhook copiada!" },
+  "Não foi possível copiar a URL.": { es: "No fue posible copiar la URL." },
+  "Conector nativo Yampi": { es: "Conector nativo Yampi" },
+  "Recebe webhooks da Yampi (pedidos, PIX pendente, pagamento recusado, rastreio e carrinho abandonado) e dispara automações no CRM e WhatsApp.": {
+    es: "Recibe webhooks de Yampi (pedidos, PIX pendiente, pago rechazado, seguimiento y carrito abandonado) y dispara automatizaciones en el CRM y WhatsApp.",
+  },
 
   // #4916 — proxy de saída por número e padrão por empresa.
   "Proxy salvo. Vale na próxima reconexão deste número.": { es: "Proxy guardado. Se aplica en la próxima reconexión de este número." },
@@ -25758,6 +26126,21 @@ export const DICIONARIO: Traducoes = {
   "order_by e order_dir exigem page.": { es: "order_by y order_dir requieren page." },
   "Status — em andamento primeiro": { es: "Estado — en curso primero" },
   "Status — encerrados primeiro": { es: "Estado — finalizados primero" },
+  // Paginação das listas (components/ui/paginacao.tsx e paginacao-por-cursor.tsx).
+  "A paginação considera as campanhas carregadas.": { es: "La paginación considera las campañas cargadas." },
+  "A paginação considera os contatos carregados.": { es: "La paginación considera los contactos cargados." },
+  "Erro ao carregar chamadas.": { es: "Error al cargar llamadas." },
+  "Erro ao carregar importação.": { es: "Error al cargar la importación." },
+  "Não foi possível carregar as empresas.": { es: "No se pudieron cargar las empresas." },
+  "Não foi possível carregar as importações.": { es: "No se pudieron cargar las importaciones." },
+  "Não foi possível carregar as pessoas.": { es: "No se pudieron cargar las personas." },
+  "Primeiro aguardando revisão": { es: "Primero las que esperan revisión" },
+  // Paginação das listas (components/ui/paginacao.tsx e paginacao-por-cursor.tsx).
+  "Erro ao carregar lançamentos.": { es: "Error al cargar movimientos." },
+  // Paginação das listas (components/ui/paginacao.tsx e paginacao-por-cursor.tsx).
+  "Erro ao carregar incidentes.": { es: "Error al cargar incidentes." },
+  "Erro ao carregar tenants.": { es: "Error al cargar empresas." },
+  "Erro ao carregar usuários.": { es: "Error al cargar usuarios." },
   // #5893 — a faixa de ritmo de conversas novas, acima do composer.
   "Muitas conversas novas por este número": { es: "Muchas conversaciones nuevas en este número" },
   "{{usadas}} de {{limite}} conversas novas na última hora.": {
@@ -25830,6 +26213,97 @@ export const DICIONARIO: Traducoes = {
   "Este é o texto mostrado na tela de pareamento. A versão aceita fica guardada na auditoria (SHA-256), então mudar o texto depois não altera o que alguém já aceitou.": { es: "Este es el texto que se muestra en la pantalla de emparejamiento. La versión aceptada queda guardada en la auditoría (SHA-256), así que cambiar el texto después no altera lo que alguien ya aceptó." },
   "Aceite do risco salvo.": { es: "Aceptación del riesgo guardada." },
   "Salvar aceite do risco": { es: "Guardar aceptación del riesgo" },
+  "Parar sem responder quando o cliente mandar áudio": { es: "Detenerse sin responder cuando el cliente envíe un audio" },
+  "Ao chegar um áudio, o agente não envia nenhuma mensagem e a conversa fica para a equipe. Para a IA voltar, clique em Devolver ao automático.": { es: "Cuando llega un audio, el agente no envía ningún mensaje y la conversación queda para el equipo. Para que la IA vuelva, haz clic en Devolver al automático." },
+  // Horário do agente por dia da semana (#6313).
+  "Início e fim valem para os dias sem horário próprio abaixo.": {
+    es: "Inicio y fin valen para los días sin horario propio aquí abajo.",
+  },
+  "Horário por dia da semana": { es: "Horario por día de la semana" },
+  "Mesmo horário em todos os dias": { es: "Mismo horario todos los días" },
+  "termina no dia seguinte": { es: "termina al día siguiente" },
+  "Início e fim daqui não podem passar da meia-noite. Enquanto o fim não vier depois do início, o agente fica sem restrição de horário, mesmo com horários por dia definidos abaixo. Corrija este par e configure a virada no dia em que ela começa, na grade abaixo.": {
+    es: "El inicio y el fin de aquí no pueden pasar de la medianoche. Mientras el fin no venga después del inicio, el agente queda sin restricción de horario, incluso con horarios por día definidos abajo. Corrige este par y configura el cruce en el día en que empieza, en la cuadrícula de abajo.",
+  },
+  "O agente só responde dentro da janela de resposta do número. Ela herda a janela de disparo (7h às 22h); para atender à noite ou no fim de semana, ajuste Conexões → Janela de resposta (horário local) para 0 e 24.": {
+    es: "El agente solo responde dentro de la ventana de respuesta del número. Esta hereda la ventana de envío (7h a 22h); para atender de noche o el fin de semana, ajusta Conexiones → Ventana de respuesta (horario local) a 0 y 24.",
+  },
+  "Nova versão do sistema disponível. Recarregue a página quando terminar o que está fazendo.": { es: "Nueva versión del sistema disponible. Recarga la página cuando termines lo que estás haciendo." },
+  "Instalar o aplicativo": { es: "Instalar la aplicación" },
+  "Não foi possível renovar a inscrição.": { es: "No se pudo renovar la suscripción." },
+  "Instale o sistema como aplicativo, no celular ou no computador, e receba os avisos.": { es: "Instala el sistema como aplicación, en el celular o en la computadora, y recibe los avisos." },
+  "No computador, o Chrome e o Edge instalam pelo ícone na barra de endereço. No celular, abra este endereço no Chrome (Android) ou no Safari (iPhone).": { es: "En la computadora, Chrome y Edge instalan desde el ícono en la barra de direcciones. En el celular, abre esta dirección en Chrome (Android) o en Safari (iPhone)." },
+  // Agendamento da atualização (#5562).
+  "Agendar atualização": { es: "Programar actualización" },
+  "Data e hora do início": { es: "Fecha y hora de inicio" },
+  "Horário no fuso do seu navegador:": { es: "Hora en la zona horaria de tu navegador:" },
+  "Escolha um horário entre 30 minutos e 30 dias a partir de agora.": { es: "Elige una hora entre 30 minutos y 30 días a partir de ahora." },
+  "Todos os usuários são avisados assim que você agendar.": { es: "Todos los usuarios reciben el aviso en cuanto programas." },
+  "A atualização começa em até 5 minutos depois do horário escolhido.": { es: "La actualización comienza hasta 5 minutos después de la hora elegida." },
+  "Se o servidor tiver uma janela de manutenção configurada, a atualização só começa quando essa janela abrir.": { es: "Si el servidor tiene una ventana de mantenimiento configurada, la actualización espera a que esa ventana se abra." },
+  "Já há uma versão mais nova que a agendada. Para instalá-la, cancele este agendamento e agende de novo.": { es: "Ya hay una versión más nueva que la programada. Para instalarla, cancela esta programación y programa de nuevo." },
+  "O horário agendado já passou e a atualização não começou.": { es: "La hora programada ya pasó y la actualización no comenzó." },
+  "Trocar horário": { es: "Cambiar la hora" },
+  "Salvar novo horário": { es: "Guardar la nueva hora" },
+  "Cancelar agendamento da atualização": { es: "Cancelar la programación de la actualización" },
+  "A atualização está esperando o servidor confirmar a execução dos serviços.": { es: "La actualización está esperando que el servidor confirme la ejecución de los servicios." },
+  "A atualização está esperando o servidor conseguir comparar a versão instalada com a publicada.": { es: "La actualización está esperando que el servidor logre comparar la versión instalada con la publicada." },
+  "A atualização está esperando outra atualização em andamento terminar.": { es: "La actualización está esperando que termine otra actualización en curso." },
+  "A atualização está esperando uma extensão terminar de ser preparada.": { es: "La actualización está esperando que termine de prepararse una extensión." },
+  "O início da atualização foi adiado e será tentado de novo em alguns minutos.": { es: "El inicio de la actualización se aplazó y se intentará de nuevo en unos minutos." },
+  "Não consegui agendar a atualização. Tente de novo em instantes.": { es: "No pude programar la actualización. Inténtalo de nuevo en unos instantes." },
+  "Não consegui cancelar o agendamento. Tente de novo em instantes.": { es: "No pude cancelar la programación. Inténtalo de nuevo en unos instantes." },
+  "Informe a data e a hora do agendamento.": { es: "Indica la fecha y la hora de la programación." },
+  "Agende com pelo menos 30 minutos de antecedência.": { es: "Programa con al menos 30 minutos de anticipación." },
+  "Agende com no máximo 30 dias de antecedência.": { es: "Programa con 30 días de anticipación como máximo." },
+  "O agendamento mudou enquanto você o editava. Recarregue a página e tente de novo.": { es: "La programación cambió mientras la editabas. Recarga la página e inténtalo de nuevo." },
+  "A atualização agendada já começou e não pode mais ser cancelada.": { es: "La actualización programada ya comenzó y ya no se puede cancelar." },
+  "Atualização do sistema agendada para {quando}, com previsão de 15 a 30 minutos para retorno.": { es: "Actualización del sistema programada para {quando}, con un tiempo estimado de 15 a 30 minutos para la vuelta." },
+  "A atualização do sistema vai começar em instantes, com previsão de 15 a 30 minutos para retorno.": { es: "La actualización del sistema comenzará en unos instantes, con un tiempo estimado de 15 a 30 minutos para la vuelta." },
+  "Aviso de manutenção": { es: "Aviso de mantenimiento" },
+  "{data} às {hora} ({fuso})": { es: "{data} a las {hora} ({fuso})" },
+  "A atualização do sistema está em andamento, com previsão de 15 a 30 minutos para retorno.": { es: "La actualización del sistema está en curso, con un tiempo estimado de 15 a 30 minutos para la vuelta." },
+  "Você não tem permissão para agendar a atualização.": { es: "No tienes permiso para programar la actualización." },
+  "Você não tem permissão para cancelar o agendamento da atualização.": { es: "No tienes permiso para cancelar la programación de la actualización." },
+  "Versão {versao} agendada para {quando}.": { es: "Versión {versao} programada para {quando}." },
+  "Ela não começa mais sozinha: escolha um novo horário ou cancele o agendamento.": { es: "Ya no comenzará por sí sola: elige una nueva hora o cancela la programación." },
+  // #6630 — textos de tela escritos direto passam a ter chave de catálogo (en/es/fr).
+  "Informe um número de 1 a 20.": { es: "Indica un número del 1 al 20." },
+  "Configure esta mensagem.": { es: "Configura este mensaje." },
+  "Configure esta etapa.": { es: "Configura este paso." },
+  "Ligar para {{contact.name}}": { es: "Llamar a {{contact.name}}" },
+  "Configuração salva. Amigo é a agenda principal.": { es: "Configuración guardada. Amigo es la agenda principal." },
+  "Configuração salva. Confira unidade e fuso e ative a agenda em uma ação separada.": { es: "Configuración guardada. Revisa la unidad y la zona horaria y activa la agenda en una acción aparte." },
+  "Não consegui carregar o desempenho": { es: "No pude cargar el rendimiento" },
+  "Não foi possível selecionar o agente salvo.": { es: "No fue posible seleccionar el agente guardado." },
+  "Oi! Vocês atendem hoje? Queria saber o preço.": { es: "¡Hola! ¿Atienden hoy? Me gustaría saber el precio." },
+  "Não foi possível encerrar o acompanhamento. Tente novamente.": { es: "No fue posible finalizar el acompañamiento. Inténtalo de nuevo." },
+  "Não foi possível importar as etiquetas agora.": { es: "No fue posible importar las etiquetas ahora." },
+  "Saia do acompanhamento para trocar de organização": { es: "Sal del acompañamiento para cambiar de organización" },
+  "Escolher a etapa de cada passo": { es: "Elegir la etapa de cada paso" },
+  "Abrir a base de conhecimento": { es: "Abrir la base de conocimiento" },
+  "Conferir a conexão de IA": { es: "Revisar la conexión de IA" },
+  "{nomes} é exceção: ele só pode apontar para a etapa de fechamento ou de perda do funil. Se o seu funil não tem essas etapas, isso é com quem instalou o sistema.": { es: "{nomes} es una excepción: solo puede apuntar a la etapa de cierre o de pérdida del embudo. Si tu embudo no tiene esas etapas, eso le corresponde a quien instaló el sistema." },
+  "{nomes} são exceção: eles só podem apontar para a etapa de fechamento ou de perda do funil. Se o seu funil não tem essas etapas, isso é com quem instalou o sistema.": { es: "{nomes} son una excepción: solo pueden apuntar a la etapa de cierre o de pérdida del embudo. Si tu embudo no tiene esas etapas, eso le corresponde a quien instaló el sistema." },
+  "No funil \"{funil}\", {n} passo do atendimento não tem etapa correspondente: {passos}. Quando o agente chega em um desses passos, o card do cliente não se move — ele fica onde está. Às vezes isso é proposital: nem todo funil precisa de uma etapa para cada passo. Mas se você esperava ver esses clientes andarem sozinhos no quadro, é aqui que falta o vínculo — e você mesmo escolhe, passo a passo, para qual etapa o card vai.": { es: "En el embudo \"{funil}\", {n} paso de la atención no tiene etapa correspondiente: {passos}. Cuando el agente llega a uno de esos pasos, la tarjeta del cliente no se mueve — se queda donde está. A veces eso es intencional: no todo embudo necesita una etapa para cada paso. Pero si esperabas ver a esos clientes avanzar solos en el tablero, aquí es donde falta el vínculo — y tú mismo eliges, paso a paso, a qué etapa va la tarjeta." },
+  "No funil \"{funil}\", {n} passos do atendimento não têm etapa correspondente: {passos}. Quando o agente chega em um desses passos, o card do cliente não se move — ele fica onde está. Às vezes isso é proposital: nem todo funil precisa de uma etapa para cada passo. Mas se você esperava ver esses clientes andarem sozinhos no quadro, é aqui que falta o vínculo — e você mesmo escolhe, passo a passo, para qual etapa o card vai.": { es: "En el embudo \"{funil}\", {n} pasos de la atención no tienen etapa correspondiente: {passos}. Cuando el agente llega a uno de esos pasos, la tarjeta del cliente no se mueve — se queda donde está. A veces eso es intencional: no todo embudo necesita una etapa para cada paso. Pero si esperabas ver a esos clientes avanzar solos en el tablero, aquí es donde falta el vínculo — y tú mismo eliges, paso a paso, a qué etapa va la tarjeta." },
+  "{n} pergunta de cliente não encontrou resposta nos seus materiais. São os assuntos que ainda faltam escrever — cada um deles é uma conversa em que o agente teve que improvisar ou passar adiante.": { es: "{n} pregunta de cliente no encontró respuesta en tus materiales. Son los temas que aún faltan por escribir — cada uno es una conversación en la que el agente tuvo que improvisar o pasar adelante." },
+  "{n} perguntas de clientes não encontraram resposta nos seus materiais. São os assuntos que ainda faltam escrever — cada um deles é uma conversa em que o agente teve que improvisar ou passar adiante.": { es: "{n} preguntas de clientes no encontraron respuesta en tus materiales. Son los temas que aún faltan por escribir — cada uno es una conversación en la que el agente tuvo que improvisar o pasar adelante." },
+  "Destas, {n} chegou perto: havia material parecido, mas não parecido o bastante para o agente arriscar usar. Aqui o conteúdo provavelmente já existe — só está escrito com palavras diferentes das que o cliente usa. Vale reescrever esses materiais com as perguntas do jeito que chegam.": { es: "De estas, {n} se acercó: había material parecido, pero no lo bastante parecido como para que el agente se arriesgara a usarlo. Aquí el contenido probablemente ya existe — solo está escrito con palabras diferentes de las que usa el cliente. Vale la pena reescribir esos materiales con las preguntas tal como llegan." },
+  "Destas, {n} chegaram perto: havia material parecido, mas não parecido o bastante para o agente arriscar usar. Aqui o conteúdo provavelmente já existe — só está escrito com palavras diferentes das que o cliente usa. Vale reescrever esses materiais com as perguntas do jeito que chegam.": { es: "De estas, {n} se acercaron: había material parecido, pero no lo bastante parecido como para que el agente se arriesgara a usarlo. Aquí el contenido probablemente ya existe — solo está escrito con palabras diferentes de las que usa el cliente. Vale la pena reescribir esos materiales con las preguntas tal como llegan." },
+  "Em {n} conversa o agente não soube para qual atendimento encaminhar e usou o atendimento padrão. Se isso se repete, falta cadastrar esse assunto no roteador do seu número.": { es: "En {n} conversación el agente no supo a qué atención derivar y usó la atención predeterminada. Si esto se repite, falta registrar este tema en el enrutador de tu número." },
+  "Em {n} conversas o agente não soube para qual atendimento encaminhar e usou o atendimento padrão. Se isso se repete, falta cadastrar esse assunto no roteador do seu número.": { es: "En {n} conversaciones el agente no supo a qué atención derivar y usó la atención predeterminada. Si esto se repite, falta registrar este tema en el enrutador de tu número." },
+  "Em {n} conversa a leitura falhou por problema técnico, e ela caiu no atendimento padrão. Isso não é configuração: é a IA que não respondeu na hora. Se o número for alto, vale conferir a conexão com o provedor de IA.": { es: "En {n} conversación la lectura falló por un problema técnico y cayó en la atención predeterminada. Esto no es configuración: es la IA la que no respondió a tiempo. Si el número es alto, conviene revisar la conexión con el proveedor de IA." },
+  "Em {n} conversas a leitura falhou por problema técnico, e ela caiu no atendimento padrão. Isso não é configuração: é a IA que não respondeu na hora. Se o número for alto, vale conferir a conexão com o provedor de IA.": { es: "En {n} conversaciones la lectura falló por un problema técnico y cayó en la atención predeterminada. Esto no es configuración: es la IA la que no respondió a tiempo. Si el número es alto, conviene revisar la conexión con el proveedor de IA." },
+  "toda pergunta encontrou resposta nos seus materiais": { es: "toda pregunta encontró respuesta en tus materiales" },
+  "toda conversa achou para onde ir": { es: "toda conversación encontró a dónde ir" },
+  "todo passo do atendimento tem uma etapa do funil que o recebe": { es: "todo paso de la atención tiene una etapa del embudo que lo recibe" },
+  "ninguém consultou sua base de conhecimento": { es: "nadie consultó tu base de conocimiento" },
+  "nenhuma conversa foi encaminhada": { es: "ninguna conversación fue derivada" },
+  "você ainda não tem nenhum funil montado": { es: "aún no tienes ningún embudo montado" },
+  "Ainda não dá para dizer se algo está travando: {motivos}. Volte aqui depois que seu agente tiver atendido.": { es: "Aún no se puede decir si algo está atascado: {motivos}. Vuelve aquí después de que tu agente haya atendido." },
+  "Nada travando neste período: {partes}.": { es: "Nada atascado en este período: {partes}." },
+  "Uma ressalva: {motivos} — sobre isso não dá para dizer nem que está bem nem que está mal.": { es: "Una salvedad: {motivos} — sobre eso no se puede decir ni que está bien ni que está mal." },
 };
 
 /**

@@ -241,6 +241,17 @@ describe("disparar o que ficou parado no assistido", () => {
     expect(statusDoAviso()).toBe("open");
   });
 
+  it("evento cujo conteúdo já foi esvaziado pela retenção: 409, nada sai e o aviso volta a ficar aberto", async () => {
+    banco.tabelas.event_log![0]!.metadata = { conteudo_esvaziado_em: "2026-01-15T04:40:00.000Z" };
+
+    const r = await clicar();
+
+    expect(r.status).toBe(409);
+    expect(((await r.json()) as { error: { code: string } }).error.code).toBe("event_content_expired");
+    expect(executadas).toEqual([]);
+    expect(statusDoAviso()).toBe("open");
+  });
+
   it("quem não é gestor recebe a recusa do requireRole e nada sai", async () => {
     vi.mocked(requireRole).mockResolvedValue({
       ok: false,

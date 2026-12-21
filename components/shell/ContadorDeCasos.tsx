@@ -2,7 +2,6 @@
 
 import { useT } from "@/hooks/i18n/useT";
 import { useCases } from "@/hooks/ai/useCases";
-import { useDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { cn } from "@/lib/utils";
 
 /**
@@ -16,13 +15,11 @@ import { cn } from "@/lib/utils";
  */
 export function ContadorDeCasos({ compacto }: { compacto: boolean }) {
   const t = useT();
-  // #5996 — mesma razão do `ContadorDaFila`: o número vem de react-query e não
-  // existe no servidor; sem esta marca ele entrava durante a hidratação e o
-  // React refazia a árvore (React #418). Ver `hooks/ui/useDepoisDeMontar.ts`.
-  const depoisDeMontar = useDepoisDeMontar();
+  // #5996 — o número não entra no render da hidratação: `useCases` só entrega
+  // dado depois de montar (`useConsultaDepoisDeMontar`).
   const { data } = useCases("open");
   const pendentes = (data?.cases ?? []).filter((c) => c.status === "awaiting_human").length;
-  if (!depoisDeMontar || pendentes === 0) return null;
+  if (pendentes === 0) return null;
   const rotulo = pendentes === 1 ? t("1 caso esperando você") : `${pendentes} ${t("casos esperando você")}`;
   return (
     <span

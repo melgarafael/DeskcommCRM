@@ -130,7 +130,10 @@ describe("a poda de nonces de OAuth aceita os nomes das irmãs", () => {
   it("o cron fala dois nomes, e são estes", () => {
     const citados = [...new Set(CRON.match(/\bp_[a-z_]+\b/g) ?? [])].sort();
     expect(citados).toEqual([...NOMES_DO_CRON].sort());
-    expect(CRON).toMatch(/await db\.rpc\(nome, \{\s*p_retencao_dias: dias,\s*p_limite: TAMANHO_DO_LOTE,/);
+    // O lote é argumento do laço (9761: o conteúdo de evento usa lote próprio);
+    // o padrão continua sendo TAMANHO_DO_LOTE.
+    expect(CRON).toMatch(/await db\.rpc\(nome, \{\s*p_retencao_dias: dias,\s*p_limite: lote,/);
+    expect(CRON).toMatch(/lote: number = TAMANHO_DO_LOTE,/);
   });
 
   it("as podas do mesmo laço declaram exatamente os dois nomes", () => {

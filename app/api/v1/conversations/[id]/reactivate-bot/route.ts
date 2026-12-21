@@ -92,9 +92,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
           ? t(
               "Este contato está marcado como sempre atendimento humano. Para a IA voltar a atendê-lo, remova a marca na ficha do contato.",
             )
-          : t(
-              "A conversa está com um atendente humano. O automático volta quando o atendimento for devolvido pela tela.",
-            );
+          : resultado.motivo_bloqueio === "conversa_sem_mensagem_direta"
+            ? t(
+                "Comentário público do YouTube não volta ao automático: a IA não tem como responder por mensagem direta. A conversa continua com a equipe.",
+              )
+            : t(
+                "A conversa está com um atendente humano. O automático volta quando o atendimento for devolvido pela tela.",
+              );
       return ok(
         {
           reactivated: false,

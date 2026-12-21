@@ -30,6 +30,8 @@
     { "id": "saude", "lane": "servidor", "col": 2, "type": "service", "label": "twilioAdapter.checkHealth — o número ainda existe na conta e a chave vale" },
     { "id": "midia", "lane": "servidor", "col": 2, "type": "service", "label": "twilioAdapter.fetchInboundMedia — MMS: a ingestão grava a referência sms-media:<MM>/<ME> (nunca a URL do payload); o worker media-persist baixa pela API na conta da conexão, segue o redirecionamento SEM a chave e só depois das guardas de rede, e guarda no bucket whatsapp-media" },
     { "id": "recebimento", "lane": "servidor", "col": 2, "type": "route", "label": "GET /api/v1/channels/sms/recebimento — admin, módulo canal_sms; lê o sms_url do número na conta da conexão e compara com a URL desta conexão: true, false ou null (não deu para perguntar); pedido à parte para o estado da conexão não esperar o fornecedor" },
+    { "id": "uso", "lane": "servidor", "col": 2, "type": "route", "label": "GET /api/v1/channels/sms/uso — admin, módulo canal_sms; o uso do mês lido na conta da conexão (Usage Records ThisMonth): SMS, MMS, taxas das operadoras e do registro A2P, total; null quando não dá para ler. Só leitura" },
+    { "id": "usage", "lane": "fornecedor", "col": 4, "type": "external", "label": "Usage/Records/ThisMonth.json — uma linha por categoria; a conta inteira, não só o número" },
     { "id": "desconectar", "lane": "servidor", "col": 2, "type": "route", "label": "DELETE /api/v1/channel-sessions/[id] — devolve o SmsUrl do número antes de arquivar e gira o token do caminho" }
   ],
   "edges": [
@@ -50,6 +52,9 @@
     { "id": "e15", "from": "aba", "to": "desconectar", "label": "Excluir conexão" },
     { "id": "e16", "from": "desconectar", "to": "apontar", "label": "SmsUrl vazio, best-effort, antes do patch" },
     { "id": "e17", "from": "desconectar", "to": "sessao", "label": "archived_at, webhook_path_token novo" },
+    { "id": "e30", "from": "aba", "to": "uso", "label": "cartão Uso de SMS neste mês, com a conexão ativa" },
+    { "id": "e31", "from": "uso", "to": "sessao", "label": "conexaoDeSms: a conta e a chave da conexão desta organização" },
+    { "id": "e32", "from": "uso", "to": "usage", "label": "GET com a chave da conta, uma chamada" },
     { "id": "e18", "from": "ingestao", "to": "midia", "label": "media.persist_requested por foto do MMS (uma linha de messages por mídia)" },
     { "id": "e19", "from": "midia", "to": "sessao", "label": "conexaoDeSms: a conta e a chave da conexão, nunca as do webhook" },
     { "id": "e21", "from": "aba", "to": "recebimento", "label": "ao abrir, sem conexão feita na visita: o cartão Receber as respostas" },
