@@ -13,6 +13,7 @@ import { falhaDaEscritaDePlatformAdmin, requirePlatformAdmin } from "@/lib/auth/
 import { createAdminClient } from "@/lib/supabase/admin";
 import { audit } from "@/lib/audit";
 import { computeRiskLevel } from "@/lib/lgpd/balde-de-sla";
+import { statusEncerradosIn } from "@/lib/lgpd/status-encerrados";
 import { STATUS_ENCERRADOS } from "@/lib/lgpd/types";
 
 export const dynamic = "force-dynamic";
@@ -123,6 +124,10 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (status) query = query.eq("status", status);
   if (request_type) query = query.eq("request_type", request_type);
   if (tenant_id) query = query.eq("organization_id", tenant_id);
+  // Com filtro de risco, o encerrado sai já na consulta. Tirado só em memória,
+  // depois do `limit`, uma página inteira de encerrados voltava vazia com
+  // `has_more: false` e escondia o pedido aberto da página seguinte.
+  if (risk_level) query = query.not("status", "in", statusEncerradosIn());
 
   // Cursor: advance past last seen row
   if (cursorPayload) {

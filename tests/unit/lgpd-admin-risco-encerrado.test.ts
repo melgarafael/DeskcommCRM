@@ -80,7 +80,7 @@ const linhas: LinhaLgpd[] = [
 
 function clienteDaLista() {
   const consulta: Record<string, unknown> = {};
-  for (const metodo of ["select", "order", "limit", "eq", "or", "gt"]) {
+  for (const metodo of ["select", "order", "limit", "eq", "or", "gt", "not"]) {
     consulta[metodo] = () => consulta;
   }
   consulta.then = (
@@ -146,5 +146,80 @@ describe("GET /api/v1/admin/lgpd/requests: risco de pedido encerrado", () => {
       expect(corpo.data.map((r) => r.id)).not.toContain(id);
     }
     expect(corpo.meta).toEqual({ has_more: false, cursor: null });
+  });
+});
+
+/**
+ * Dublê que faz o que o banco faz e o de cima não faz: aplica o `not ... in`,
+ * ordena por `due_at`/`received_at` e corta no `limit`. Sem ele, um filtro de
+ * encerrado feito só em memória, DEPOIS do corte, parece certo: a página de
+ * encerrados antigos sai vazia com `has_more: false` e a lista da tela para.
+ */
+function clientePaginado(todas: LinhaLgpd[]) {
+  let fora: string[] = [];
+  let corte = Infinity;
+  const consulta: Record<string, unknown> = {};
+  for (const metodo of ["select", "order", "eq", "or", "gt"]) {
+    consulta[metodo] = () => consulta;
+  }
+  consulta.not = (coluna: string, operador: string, lista: string) => {
+    expect([coluna, operador]).toEqual(["status", "in"]);
+    fora = lista.replace(/[()]/g, "").split(",");
+    return consulta;
+  };
+  consulta.limit = (n: number) => {
+    corte = n;
+    return consulta;
+  };
+  consulta.then = (
+    onOk: (valor: unknown) => unknown,
+    onErr?: (erro: unknown) => unknown,
+  ) => {
+    const pagina = todas
+      .filter((r) => !fora.includes(r.status))
+      .sort(
+        (a, b) =>
+          a.due_at.localeCompare(b.due_at) || a.received_at.localeCompare(b.received_at),
+      )
+      .slice(0, corte);
+    return Promise.resolve({ data: pagina, error: null }).then(onOk, onErr);
+  };
+  return { from: () => consulta };
+}
+
+describe("GET /api/v1/admin/lgpd/requests: página cheia de encerrados", () => {
+  it("risk_level=expired: encerrados de prazo antigo não esvaziam a página nem cortam has_more", async () => {
+    mocks.createAdmin.mockReturnValue(
+      clientePaginado([
+        linha("enc-1", "completed", "2026-12-01T00:00:00.000Z"),
+        linha("enc-2", "failed", "2026-12-02T00:00:00.000Z"),
+        linha("enc-3", "refused", "2026-12-03T00:00:00.000Z"),
+        linha("aberto-1", "received", "2026-12-08T00:00:00.000Z"),
+        linha("aberto-2", "processing", "2026-12-09T00:00:00.000Z"),
+        linha("aberto-3", "received", PRAZO_VENCIDO),
+      ]),
+    );
+    const corpo = await listar("?risk_level=expired&limit=2");
+    expect(corpo.data.map((r) => r.id)).toEqual(["aberto-1", "aberto-2"]);
+    expect(corpo.meta.has_more).toBe(true);
+    expect(corpo.meta.cursor).not.toBeNull();
+  });
+
+  it("risk_level=ok: encerrados recentes (prazo futuro) não esvaziam a página nem cortam has_more", async () => {
+    const recebidoRecente = "2026-12-20T00:00:00.000Z";
+    mocks.createAdmin.mockReturnValue(
+      clientePaginado([
+        linha("encf-1", "completed", PRAZO_FUTURO, recebidoRecente),
+        linha("encf-2", "failed", PRAZO_FUTURO, recebidoRecente),
+        linha("encf-3", "refused", PRAZO_FUTURO, recebidoRecente),
+        linha("aberto-ok-1", "received", "2026-12-30T00:00:00.000Z", recebidoRecente),
+        linha("aberto-ok-2", "processing", "2026-12-31T00:00:00.000Z", recebidoRecente),
+        linha("aberto-ok-3", "received", "2027-01-01T00:00:00.000Z", recebidoRecente),
+      ]),
+    );
+    const corpo = await listar("?risk_level=ok&limit=2");
+    expect(corpo.data.map((r) => r.id)).toEqual(["aberto-ok-1", "aberto-ok-2"]);
+    expect(corpo.meta.has_more).toBe(true);
+    expect(corpo.meta.cursor).not.toBeNull();
   });
 });
