@@ -47,6 +47,7 @@ const STATUS_LABELS: Record<LgpdRequestStatus, string> = {
   completed: "Concluído",
   failed: "Falhou",
   pending_review: "Revisão pendente",
+  refused: "Recusado",
 };
 
 const STATUS_VARIANT: Record<
@@ -58,6 +59,7 @@ const STATUS_VARIANT: Record<
   completed: "default",
   failed: "destructive",
   pending_review: "outline",
+  refused: "outline",
 };
 
 const SLA_VARIANT: Record<
@@ -167,6 +169,7 @@ export function RequestsTable({
             <SelectItem value="completed">{t(STATUS_LABELS.completed)}</SelectItem>
             <SelectItem value="failed">{t(STATUS_LABELS.failed)}</SelectItem>
             <SelectItem value="pending_review">{t(STATUS_LABELS.pending_review)}</SelectItem>
+            <SelectItem value="refused">{t(STATUS_LABELS.refused)}</SelectItem>
           </SelectContent>
         </Select>
 

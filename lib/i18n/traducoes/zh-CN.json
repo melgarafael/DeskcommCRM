@@ -1063,6 +1063,8 @@
   "Nota (opcional)": "备注（可选）",
   "Fluxo reprovado na validação — corrija os nós destacados.": "流程验证失败 — 请修复高亮的节点。",
   "Alterações não salvas": "未保存的更改",
+  "Nós sem conexão:": "未连接的节点：",
+  "Conexões inválidas:": "无效连接：",
   "Pausar durante handoff": "转接期间暂停",
   "Cancelar durante handoff": "转接期间取消",
   "Permitir durante handoff": "转接期间允许",
@@ -2523,6 +2525,8 @@
   "Este número foi desvinculado do WhatsApp. Para usá-lo de novo é preciso parear outra vez.": "此号码已与 WhatsApp 解除关联。若要再次使用，需要重新配对。",
   "Gerar novo QR": "生成新二维码",
   "Preparando o código…": "正在准备二维码…",
+  "A sessão não subiu depois do tempo de espera. Gere um novo QR para tentar outra vez — o número já pareado vai precisar ser escaneado de novo.": "会话在等待时间内未能启动。请生成新的二维码重试——已配对的号码需要重新扫描。",
+  "Desconectar este número e gerar um QR novo? Será preciso escanear de novo.": "断开此号码并生成新的二维码？需要重新扫描。",
   "Como o cliente vai ver": "客户将看到的效果",
   "Preencha o texto para ver a prévia.": "填写文本以查看预览。",
   "Cabeçalho": "标题",
@@ -3874,6 +3878,8 @@
   "Aprovar anonimização de contato": "批准联系人匿名化",
   "Ao confirmar, todos os dados pessoais do titular serão anonimizados (irreversível). O histórico de timestamps é preservado.": "确认后，数据主体的所有个人数据将被匿名化（不可逆）。时间戳历史记录会保留。",
   "Aprovar exclusão (loja)": "批准删除（店铺）",
+  "A loja foi conectada ou mudou de empresa perto da chegada deste aviso. Ele pode ser da instalação anterior, e nada foi apagado.": "此通知到达前不久，店铺刚刚连接或更换了公司。它可能来自之前的安装，没有删除任何内容。",
+  "Aprovar anonimiza os pedidos da Nuvemshop e desconecta a loja NESTA empresa. Se a loja foi reinstalada aqui recentemente, o aviso provavelmente é da instalação anterior: não aprove.": "批准将匿名化 Nuvemshop 订单，并断开店铺在本公司的连接。如果店铺最近在这里重新安装，此通知很可能来自之前的安装：请勿批准。",
   "Aprovar exclusão dos dados da loja": "批准删除店铺数据",
   "Ao confirmar, os pedidos que vieram da Nuvemshop são anonimizados e a integração é desconectada, com o token de acesso apagado (irreversível). Os contatos, os pedidos de outras lojas e a organização continuam como estão.": "确认后，来自 Nuvemshop 的订单将被匿名化，集成将断开并删除访问令牌（不可逆）。联系人、其他店铺的订单以及该组织保持不变。",
   "Aprovação registrada — request mudou para processing": "批准已记录 — 请求已变为 processing",
@@ -6230,5 +6236,7 @@
   "Parar sem responder quando o cliente mandar áudio": "客户发送语音时停止且不回复",
   "Ao chegar um áudio, o agente não envia nenhuma mensagem e a conversa fica para a equipe. Para a IA voltar, clique em Devolver ao automático.": "收到语音时，智能体不发送任何消息，对话交给团队处理。要让 AI 继续，请点击“交还自动处理”。",
   "O cliente mandou um áudio. A IA parou sem responder.": "客户发送了语音。AI 未回复即已停止。",
-  "O agente está configurado para não responder quando chega áudio": "该智能体已设置为收到语音时不回复"
+  "O agente está configurado para não responder quando chega áudio": "该智能体已设置为收到语音时不回复",
+  "Abrir um turno quando o cliente reagir à última mensagem do agente": "客户对智能体的最后一条消息做出回应时开启一轮对话",
+  "Só funciona no WhatsApp oficial: num número conectado por QR Code, ligar não faz nada. Quando o cliente reagir (👍, 👎…) à última mensagem que o agente enviou, a IA recebe a reação como texto e pode continuar a conversa. Reação a mensagem antiga, reação removida e reação a mensagem da equipe continuam apenas registradas, sem turno. Respeita atendimento humano, horário e as demais regras do agente.": "仅适用于官方 WhatsApp：在通过二维码连接的号码上，开启此项不会有任何作用。客户对智能体发送的最后一条消息做出回应（👍、👎…）时，AI 会以文字形式收到该回应，并可继续对话。对较早消息的回应、已撤回的回应以及对团队消息的回应只会被记录，不会开启对话轮次。遵守人工接待、营业时间和智能体的其他规则。"
 }
