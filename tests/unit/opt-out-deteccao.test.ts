@@ -500,15 +500,15 @@ const SUSCRIPCION_ESCALA_SEM_BLOQUEAR = [
  * ─── Relato claro sobre terceiro não bloqueia; o resto bloqueia (#6807) ─────
  *
  * "Esse cliente não para de mandar mensagem" é relato, e bloqueava quem o
- * escreveu. Só fica isento o relato sobre outra PESSOA, sem "me"/"mim" na
- * mensagem: ele sai do inequívoco e entra no ambíguo, nunca em "nada".
+ * escreveu. Só fica isento o relato sobre quem é ATENDIDO (cliente, paciente,
+ * lead…), sem nada na mensagem que fale de quem a recebe: ele sai do
+ * inequívoco e entra no ambíguo, nunca em "nada".
  */
 const RELATO_SOBRE_TERCEIRO_ESCALA_SEM_BLOQUEAR = [
   "Esse cliente não para de mandar mensagem",
   "esse cliente nao para de entrar em contato",
   "o paciente nao para de mandar mensagem",
-  "ele nao para de mandar mensagem",
-  "minha sogra nao para de mandar mensagem",
+  "esse lead nao para de ligar",
 ];
 
 /**
@@ -536,6 +536,17 @@ const QUEIXA_CONTRA_QUEM_ESCREVE_SEGUE_BLOQUEANDO = [
   "a lia nao para de mandar mensagem",
   "o vendedor de vcs nao para de ligar",
   "esse cliente nao para de mandar mensagem pra mim",
+  // pronome solto e família: o cliente diz "ele" do robô; "minha sogra" é ambígua
+  "ele nao para de mandar mensagem",
+  "minha sogra nao para de mandar mensagem",
+  // a mensagem fala do destinatário: é quem recebe se queixando
+  "o cliente nao para de mandar mensagem pra gente",
+  "esse cliente nao para de ligar aqui",
+  "esse cliente nao para de mandar mensagem no meu zap",
+  "o paciente nao para de mandar mensagem pra nós",
+  "esse cliente nao para de mandar mensagem, resolve comigo",
+  "esse lead nao para de ligar, fala conosco",
+  "o cliente nao para de mandar mensagem a gente ja pediu",
 ];
 
 /**
@@ -576,6 +587,24 @@ describe("negação e relato de terceiro antes de “parar de” (#6807)", () =>
       expect(ehPedidoDeOptOut(texto)).toBe(true);
     });
   }
+
+  it.each([
+    ".esse cliente nao ".repeat(5000) + " me",
+    // com `[\s\S]*` no lookbehind, esta levava ~2 s: cada "para de" reavaliava o texto todo
+    ".esse cliente nao para de mandar mensagem ".repeat(2000),
+  ])("texto de fora com a âncora repetida termina rápido (%#)", (texto) => {
+    const inicio = performance.now();
+    ehPedidoDeOptOut(texto);
+    ehOptOutProvavel(texto);
+    expect(performance.now() - inicio).toBeLessThan(50);
+  });
+
+  it("mensagem enorme é julgada pelo começo e pelo fim, rápido", () => {
+    const texto = "bom dia ".repeat(625_000) + "pare de me mandar mensagem";
+    const inicio = performance.now();
+    expect(ehPedidoDeOptOut(texto)).toBe(true);
+    expect(performance.now() - inicio).toBeLessThan(50);
+  });
 
   it("limites declarados, iguais à main: nenhum muda com esta guarda", () => {
     // lacuna antiga: sem "parar de" nem "me", não há pedido inequívoco nem sinal

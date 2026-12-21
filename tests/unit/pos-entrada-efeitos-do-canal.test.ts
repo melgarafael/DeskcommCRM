@@ -441,6 +441,14 @@ describe("opt-out", () => {
     "ela nao para de me mandar msg",
     "Não para de me mandar mensagem por favor",
     "Meu marido pediu pra parar de mandar mensagem",
+    "ele não para de mandar mensagem",
+    "minha sogra não para de mandar mensagem",
+    "o cliente não para de mandar mensagem pra gente",
+    "esse cliente não para de ligar aqui",
+    "esse cliente não para de mandar mensagem no meu zap",
+    "o paciente não para de mandar mensagem pra nós",
+    "esse cliente não para de mandar mensagem, resolve comigo",
+    "esse lead não para de ligar, fala conosco",
   ])("#6807: a queixa contra quem escreve bloqueia NA INGESTÃO, sem agente: %s", async (texto) => {
     // A faixa ambígua (parar de responder e chamar uma pessoa) só existe no turno
     // do agente. Sem agente, pausado, em modo externo ou em resposta de campanha,

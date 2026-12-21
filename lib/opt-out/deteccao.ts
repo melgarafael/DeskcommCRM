@@ -317,55 +317,59 @@ const SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA =
   `)nao\\s+me\\s+)`;
 
 /**
- * Quem pode ser o sujeito de um RELATO sobre terceiro (#6807): só pessoas que
- * não são quem recebe a mensagem. Lista fechada de propósito — na dúvida, a
- * frase bloqueia. Ficam de fora tudo o que pode ser o próprio remetente
- * ("essa loja", "seu robô", "esse número", "a atendente", "o vendedor") e o
- * nome próprio ("a lia", nome do agente), que o texto normalizado não separa
- * de um substantivo comum.
+ * Quem pode ser o sujeito de um RELATO sobre terceiro (#6807): só papéis que
+ * quem escreve nunca usa para falar do remetente — o cliente, o paciente, o
+ * lead de quem está atendendo. Lista fechada de propósito: na dúvida, a frase
+ * bloqueia. Ficam de fora "ele/ela" (o cliente diz "ele não para de mandar
+ * mensagem" sobre o robô), família ("minha sogra não para…" é ambígua), tudo o
+ * que pode ser o próprio remetente ("essa loja", "seu robô", "esse número", "a
+ * atendente", "o vendedor") e nome próprio ("a lia", nome do agente).
  */
 const DETERMINANTES_DE_RELATO =
   "o|a|os|as|esse|essa|esses|essas|este|esta|estes|estas|aquele|aquela|meu|minha|meus|minhas|" +
   "nosso|nossa|nossos|nossas|um|uma";
-const TERCEIROS_DE_RELATO =
-  "cliente|clientes|paciente|pacientes|lead|leads|aluno|aluna|alunos|alunas|hospede|hospedes|" +
-  "marido|esposa|mulher|filho|filha|filhos|filhas|pai|mae|irmao|irma|namorado|namorada|" +
-  "amigo|amiga|vizinho|vizinha|sogro|sogra|cunhado|cunhada|chefe|colega";
+const PAPEIS_DE_QUEM_E_ATENDIDO =
+  "cliente|clientes|paciente|pacientes|lead|leads|aluno|aluna|alunos|alunas|hospede|hospedes";
 
 /**
- * "<terceiro> não" imediatamente antes de "parar de …" (#6807): o relato
- * claro sobre outra pessoa, no formato do precedente #1806.
+ * "<determinante> <papel> não" imediatamente antes de "parar de …" (#6807): o
+ * relato claro sobre quem é atendido, no formato do precedente #1806.
  *
  * "Esse cliente não para de mandar mensagem" DESCREVE alguém que não para; não
- * pede para parar. Só isso fica isento, e só com as TRÊS condições:
+ * pede para parar. Só isso fica isento, e só com as condições:
  *
- * - a mensagem não tem "me"/"mim" em lugar nenhum: "Ele não para de me ligar",
- *   "ela não para de me mandar msg" são queixa de quem RECEBE — e quem recebe
- *   a mensagem do número da empresa está pedindo para a empresa parar;
- * - o sujeito é pronome de 3ª pessoa ou determinante + `TERCEIROS_DE_RELATO`,
- *   colado ao "não" e abrindo a oração (como em `SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA`);
- * - nada de "você"/"vocês", "o senhor", "seu/sua …": sem sujeito, ou com
- *   sujeito que pode ser o remetente, a negação NÃO isenta. No WhatsApp quase
- *   ninguém põe a vírgula depois do "não", e essas frases são o pedido.
+ * - o sujeito é determinante + `PAPEIS_DE_QUEM_E_ATENDIDO`, colado ao "não" e
+ *   abrindo a mensagem ou a oração. Sem sujeito ("Não para de me mandar
+ *   mensagem"), "você", "o senhor", "seu/sua …", "ele/ela": bloqueia;
+ * - a mensagem NÃO fala do destinatário (`FALA_DO_DESTINATARIO`: "me", "mim",
+ *   "comigo", "nós", "a gente", "aqui", "meu número/zap"…). "esse cliente não
+ *   para de mandar mensagem pra mim" é queixa de quem RECEBE — e quem recebe
+ *   do número da empresa está pedindo para a empresa parar. Essa conferência
+ *   roda uma vez por mensagem, em `ehPedidoInequivoco`, e não aqui dentro.
  *
- * Por que bloquear, e não "escalar", nos casos de dúvida: a faixa ambígua só
- * tem consumidor no turno do agente. Sem agente, com ele pausado, em modo
- * externo ou em resposta de campanha, "escalar" é "nada" — e quem pediu para
- * sair continuaria recebendo.
+ * Âncora LOCAL e limitada (`\s{0,3}`, `\s{1,3}`), sem `[\s\S]*`: este trecho
+ * entra num lookbehind avaliado a cada posição de texto que vem de fora.
+ *
+ * Por que bloquear, e não "escalar", na dúvida: a faixa ambígua só tem
+ * consumidor no turno do agente. Sem agente, com ele pausado, em modo externo
+ * ou em resposta de campanha, "escalar" é "nada" — e quem pediu para sair
+ * continuaria recebendo.
  *
  * O que fica isento sai do inequívoco e entra no ambíguo, pela MESMA expressão
- * em forma positiva (`FRASES_AMBIGUAS_DE_OPT_OUT`): os dois lados são o
- * complemento um do outro.
+ * em forma positiva (`FRASES_AMBIGUAS_DE_OPT_OUT`).
  *
  * O relato de pedido de terceiro ("O cliente pediu para parar de ligar", "Meu
  * marido pediu pra parar de mandar mensagem") segue bloqueando de propósito:
  * na forma, o pedido do titular do número feito por um familiar é igual ao
  * relato.
  */
-const NEGACAO_DE_TERCEIRA_PESSOA =
-  `^(?![\\s\\S]*\\b(?:me|mim)\\b)(?:[\\s\\S]*[.!?,;:])?\\s*` +
-  `(?:(?:${PRONOMES_DE_SUJEITO})|(?:${DETERMINANTES_DE_RELATO})\\s+(?:${TERCEIROS_DE_RELATO}))` +
-  `\\s+nao\\s+`;
+const RELATO_SOBRE_QUEM_E_ATENDIDO =
+  `(?:^|[.!?,;:])\\s{0,3}(?:${DETERMINANTES_DE_RELATO})\\s{1,3}` +
+  `(?:${PAPEIS_DE_QUEM_E_ATENDIDO})\\s{1,3}nao\\s{1,3}`;
+
+/** A mensagem fala de quem a recebe? Então não é relato sobre terceiro (#6807). */
+const FALA_DO_DESTINATARIO =
+  /\b(?:me|mim|comigo|nos|conosco|aqui)\b|\b(?:a|pra|para)\s+gente\b|\bmeu\s+(?:numero|celular|telefone|zap|zapzap|whatsapp|whats|wpp)\b/u;
 
 /**
  * As três cessações que o relato sobre terceiro tira do inequívoco. Ficam aqui,
@@ -381,6 +385,11 @@ const CESSACAO_DE_COMUNICACAO_ESPANHOL =
   `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`;
 const FREIO_DE_OUTRO_DESTINATARIO_OU_CANAL =
   `(?!\\s+(?:com|pel[oa]|via)\\b|\\s+por\\s+(?!(?:aqui|est[ea]|ess[ea])\\b))`;
+const CESSACOES_QUE_O_RELATO_ISENTA =
+  `(?:${CESSACAO_DE_COMUNICACAO}|${CESSACAO_DE_COMUNICACAO_ESPANHOL}|` +
+  `\\b(?:par|deix)(?:ar|a|e|em)\\s+de\\s+entrar\\s+em\\s+contato\\b${FREIO_DE_OUTRO_DESTINATARIO_OU_CANAL})`;
+/** As mesmas cessações SEM a isenção: valem quando a mensagem fala do destinatário. */
+const CESSACAO_SEM_ISENCAO = new RegExp(CESSACOES_QUE_O_RELATO_ISENTA, "u");
 
 /**
  * Pedidos INEQUÍVOCOS de descadastro escritos por extenso. Todos exigem o objeto
@@ -402,8 +411,8 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // lookahead (OBJETOS_NAO_COMUNICATIVOS) é o mesmo que já protege o
   // padrão de cessação espanhol, abaixo.
   // O relato claro sobre terceiro ("esse cliente não para de…") não bloqueia
-  // (#6807; ver `NEGACAO_DE_TERCEIRA_PESSOA`). Na dúvida, bloqueia.
-  new RegExp(`(?<!${NEGACAO_DE_TERCEIRA_PESSOA})${CESSACAO_DE_COMUNICACAO}`, "u"),
+  // (#6807; ver `RELATO_SOBRE_QUEM_E_ATENDIDO`). Na dúvida, bloqueia.
+  new RegExp(`(?<!${RELATO_SOBRE_QUEM_E_ATENDIDO})${CESSACAO_DE_COMUNICACAO}`, "u"),
   // "não quero (mais) receber" — mas "não quero receber ligação, só whatsapp" é
   // troca de canal, não descadastro: quem diz isso QUER continuar no WhatsApp.
   // E "não quero receber o boleto" é forma de pagamento (#4579): o segundo
@@ -471,7 +480,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // "por aqui/este/esse" é o próprio canal.
   new RegExp(
     `\\b(?:nao\\s+(?:entre|entrem)\\s+(?:mais\\s+)?|nao\\s+(?:volte|voltem)\\s+a\\s+entrar\\s+|` +
-      `(?<!${NEGACAO_DE_TERCEIRA_PESSOA})(?:par|deix)(?:ar|a|e|em)\\s+de\\s+entrar\\s+)em\\s+contato\\b` +
+      `(?<!${RELATO_SOBRE_QUEM_E_ATENDIDO})(?:par|deix)(?:ar|a|e|em)\\s+de\\s+entrar\\s+)em\\s+contato\\b` +
       FREIO_DE_OUTRO_DESTINATARIO_OU_CANAL,
     "u",
   ),
@@ -586,7 +595,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // dois idiomas. E a mesma guarda do relato sobre terceiro (#6807): "para de"
   // é grafia compartilhada com o português, então sem ela "esse cliente não
   // para de mandar mensagem" continuava bloqueando por aqui.
-  new RegExp(`(?<!${NEGACAO_DE_TERCEIRA_PESSOA})${CESSACAO_DE_COMUNICACAO_ESPANHOL}`, "u"),
+  new RegExp(`(?<!${RELATO_SOBRE_QUEM_E_ATENDIDO})${CESSACAO_DE_COMUNICACAO_ESPANHOL}`, "u"),
   // "dar de baja" já É o pedido — a plantilla usa a palavra nesse sentido.
   /\b(?:dar|darme|doy)\s+de\s+baja\s+(?:la\s+)?(?:suscripcion|lista|publicidad|promociones)\b/u,
   /\bdarme\s+de\s+baja\b/u,
@@ -615,8 +624,7 @@ const FRASES_AMBIGUAS_DE_OPT_OUT: readonly RegExp[] = [
   // da guarda em `FRASES_DE_OPT_OUT` — o que ela tira do inequívoco cai aqui,
   // para nenhuma frase que bloqueava passar a não fazer nada.
   new RegExp(
-    `(?<=${NEGACAO_DE_TERCEIRA_PESSOA})(?:${CESSACAO_DE_COMUNICACAO}|${CESSACAO_DE_COMUNICACAO_ESPANHOL}|` +
-      `\\b(?:par|deix)(?:ar|a|e|em)\\s+de\\s+entrar\\s+em\\s+contato\\b${FREIO_DE_OUTRO_DESTINATARIO_OU_CANAL})`,
+    `(?<=${RELATO_SOBRE_QUEM_E_ATENDIDO})${CESSACOES_QUE_O_RELATO_ISENTA}`,
     "u",
   ),
   /\bme\s+deixa?\s+(?:em\s+paz|quieto|quieta)\b/u,
@@ -802,7 +810,24 @@ function ehPedidoInequivoco(texto: string): boolean {
   const normalizado = normalizarTexto(texto.trim());
   if (normalizado === "") return false;
   if (ehPalavraIsolada(normalizado)) return true;
-  return FRASES_DE_OPT_OUT.some((re) => re.test(normalizado));
+  if (FRASES_DE_OPT_OUT.some((re) => re.test(normalizado))) return true;
+  // O relato sobre quem é atendido só isenta quando a mensagem não fala de
+  // quem a recebe (#6807; ver `RELATO_SOBRE_QUEM_E_ATENDIDO`).
+  return FALA_DO_DESTINATARIO.test(normalizado) && CESSACAO_SEM_ISENCAO.test(normalizado);
+}
+
+/**
+ * Teto do texto que entra nos padrões: a mensagem vem de fora e os padrões têm
+ * lookbehind. Acima dele, julga o começo e o fim, onde mora o pedido de quem
+ * escreve uma mensagem longa.
+ * ponytail: um pedido só no MEIO de uma mensagem de mais de 4.000 caracteres não
+ * é visto; se aparecer, trocar o recorte por janelas sobre o texto inteiro.
+ */
+const TETO_DO_TEXTO_ANALISADO = 4000;
+function recorteParaAnalise(texto: string): string {
+  if (texto.length <= TETO_DO_TEXTO_ANALISADO) return texto;
+  const metade = TETO_DO_TEXTO_ANALISADO / 2;
+  return `${texto.slice(0, metade)}\n${texto.slice(-metade)}`;
 }
 
 /** A régua do AMBÍGUO sobre um texto — o irmão conservador de cima. */
@@ -827,7 +852,10 @@ function ehSinalAmbiguo(texto: string): boolean {
  */
 export function ehPedidoDeOptOut(texto: string | null | undefined): boolean {
   if (!texto) return false;
-  return ehPedidoInequivoco(texto) || ehPedidoInequivoco(semAssinaturaDaAtendente(texto.trim()));
+  const recorte = recorteParaAnalise(texto);
+  return (
+    ehPedidoInequivoco(recorte) || ehPedidoInequivoco(semAssinaturaDaAtendente(recorte.trim()))
+  );
 }
 
 /**
@@ -838,7 +866,8 @@ export function ehPedidoDeOptOut(texto: string | null | undefined): boolean {
 export function ehOptOutProvavel(texto: string | null | undefined): boolean {
   if (!texto) return false;
   if (ehPedidoDeOptOut(texto)) return true;
-  return ehSinalAmbiguo(texto) || ehSinalAmbiguo(semAssinaturaDaAtendente(texto.trim()));
+  const recorte = recorteParaAnalise(texto);
+  return ehSinalAmbiguo(recorte) || ehSinalAmbiguo(semAssinaturaDaAtendente(recorte.trim()));
 }
 
 /**
