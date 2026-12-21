@@ -12,6 +12,7 @@
  * Componente de produção, consultas dublês, `renderToString` e `hydrateRoot` de
  * verdade — o mesmo molde de `hidratacao-do-seletor-de-numero.test.tsx`.
  */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -40,7 +41,16 @@ vi.mock("@/components/contacts/ImportContactsDialog", () => ({
   ImportContactsDialog: () => null,
 }));
 
-import { NovaCampanha } from "@/app/app/campaigns/new/_client";
+import { NovaCampanha as Tela } from "@/app/app/campaigns/new/_client";
+
+/** As etiquetas do público (#6555) consultam por react-query: a tela precisa do provider, como no app. */
+function NovaCampanha() {
+  return (
+    <QueryClientProvider client={new QueryClient()}>
+      <Tela />
+    </QueryClientProvider>
+  );
+}
 
 const UM_NUMERO = [{ id: "c1", display_name: "Loja Centro" }];
 

@@ -1,6 +1,7 @@
 "use client";
 import { useQuery, type Query } from "@tanstack/react-query";
 
+import { useConsultaDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { apiClient } from "@/lib/api/client";
 import type { AgendamentoDaTela } from "@/lib/system/agendamento-contrato";
 import type { RuntimeIdentity, RuntimeConfirmation } from "@/lib/system/runtime-identity";
@@ -112,7 +113,8 @@ export interface SystemVersion {
 /**
  * Estado da versão desta instalação. Fonte única do rodapé da sidebar e da
  * tela de atualização. Poll folgado (5 min) porque o agente do host só reporta
- * a cada 5 min — bater mais rápido não traria informação nova.
+ * a cada 5 min — bater mais rápido não traria informação nova. O rodapé busca
+ * antes de a página hidratar (ver `useConsultaDepoisDeMontar`).
  */
 export function useSystemVersion(opts?: {
   refetchInterval?:
@@ -120,7 +122,7 @@ export function useSystemVersion(opts?: {
     | false
     | ((query: Query<SystemVersion, Error, SystemVersion, readonly unknown[]>) => number | false | undefined);
 }) {
-  return useQuery({
+  return useConsultaDepoisDeMontar(useQuery({
     queryKey: ["system-version"],
     queryFn: async () => {
       const res = await apiClient.get<{ data: SystemVersion }>("/api/v1/system/version");
@@ -128,5 +130,5 @@ export function useSystemVersion(opts?: {
     },
     staleTime: 60_000,
     refetchInterval: opts?.refetchInterval ?? 5 * 60_000,
-  });
+  }), true);
 }

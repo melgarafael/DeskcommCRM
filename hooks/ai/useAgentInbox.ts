@@ -1,6 +1,7 @@
 "use client";
 import { usePermission } from "@/hooks/auth/AuthProvider";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useConsultaDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { apiClient } from "@/lib/api/client";
 import type { AgentInboxSeverity } from "@/lib/ai/agent-inbox-copy";
 import type { DestinoDoAviso } from "@/lib/ai/inbox-destino";
@@ -39,7 +40,8 @@ export interface AgentInboxData {
  */
 export function useAgentInbox(status: "open" | "resolved" = "open") {
   const podeConsultar = usePermission("ai.inbox.view");
-  const consulta = useQuery({
+  // A casca busca os avisos antes de a página hidratar (ver `useConsultaDepoisDeMontar`).
+  const consulta = useConsultaDepoisDeMontar(useQuery({
     enabled: podeConsultar,
     queryKey: ["agent-inbox", status],
     // 30 s: é esta leitura que toca o som da etapa que avisa e do pedido de
@@ -49,7 +51,7 @@ export function useAgentInbox(status: "open" | "resolved" = "open") {
       apiClient
         .get<{ data: AgentInboxData }>(`/api/v1/ai/inbox?status=${status}`)
         .then((r) => r.data),
-  });
+  }), podeConsultar);
   return { ...consulta, podeConsultar };
 }
 
