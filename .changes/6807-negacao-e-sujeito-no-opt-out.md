@@ -1,9 +1,9 @@
 ---
 impacto: nada_mudou
 secao: corrigido
-titulo: Negação e pedido relatado de terceiro não bloqueiam mais o contato como opt-out
+titulo: Negação com sujeito de terceira pessoa não bloqueia mais o contato como opt-out
 ---
 
-Frases que descrevem que alguém NÃO para de mandar mensagem — "Esse cliente não para de mandar mensagem", "Ele não para de me ligar" — e frases que relatam o pedido de outra pessoa — "O cliente pediu para parar de ligar" — gravavam `is_blocked` e bloqueavam o contato como se fosse pedido de descadastro de quem escreve. Agora a detecção de opt-out reconhece a negação imediatamente antes de "para" e o relato de terceiro ("pediu para"/"pede para"/"pediu pra"/"mandou para" antes de "parar de"), e essas frases não bloqueiam nem escalam para humano. Pedidos reais como "Para de mandar mensagem" e os demais controles seguem bloqueando. Nada a fazer em quem já usa o produto; contatos que já estejam bloqueados por essas frases não são alterados por esta correção.
+Frases que descrevem que uma terceira pessoa NÃO para de mandar mensagem — "Esse cliente não para de mandar mensagem", "Ele não para de me ligar" — gravavam `is_blocked` e bloqueavam quem as escreveu. Agora elas não bloqueiam e passam a chamar uma pessoa da equipe quando a conversa é atendida pela IA: na forma, elas não se separam de "essa loja não para de me mandar mensagem", que é queixa contra a própria empresa. Em conversa sem agente, não bloqueiam e não geram aviso. "Não para de me mandar mensagem" sem sujeito, "Para de mandar mensagem" e o relato de pedido de terceiro ("Meu marido pediu pra parar de mandar mensagem") seguem bloqueando. Nada a fazer em quem já usa o produto; contatos que já estejam bloqueados por essas frases não são alterados por esta correção.
 
 Refs #6807.

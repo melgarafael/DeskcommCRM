@@ -310,30 +310,54 @@ const NAO_ABRIM_SUJEITO =
  * "amanhã" e deixando "manha" na caixa de palavras do meio — a ordem de
  * amanhã deixava de bloquear, que era um falso negativo NOVO. Medido.
  */
-const SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA =
-  `(?<=(?:^|[.!?,;:])\\s*(?:` +
+const SUJEITO_DE_TERCEIRA_PESSOA_ABRINDO_A_ORACAO =
+  `(?:^|[.!?,;:])\\s*(?:` +
   `(?:${PRONOMES_DE_SUJEITO})\\b\\s*(?:(?!(?:${NAO_ABRIM_SUJEITO})\\b)[a-z]+\\s+){0,2}|` +
   `(?:${DETERMINANTES_DE_SUJEITO})\\b\\s*(?:(?!(?:${NAO_ABRIM_SUJEITO})\\b)[a-z]+\\s+){1,2}` +
-  `)nao\\s+me\\s+)`;
+  `)`;
+
+const SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA = `(?<=${SUJEITO_DE_TERCEIRA_PESSOA_ABRINDO_A_ORACAO}nao\\s+me\\s+)`;
 
 /**
- * O que vem imediatamente antes de "parar de …" e tira a frase do pedido de
- * saída (#6807):
+ * "<sujeito de 3ª pessoa> não" imediatamente antes de "parar de …" (#6807).
  *
- * - negação antes do verbo — "Esse cliente não para de mandar mensagem", "Ele
- *   não para de me ligar": quem escreve relata que a pessoa NÃO para, não pede
- *   para parar;
- * - relato de pedido de terceiro — "O cliente pediu para parar de ligar",
- *   "pede para parar", "pediu pra parar", "mandou para parar": o pedido é
- *   descrito, não feito por quem escreve.
+ * "Esse cliente não para de mandar mensagem" e "Ele não para de me ligar"
+ * DESCREVEM alguém que não para; não pedem para parar. Mas a forma não separa
+ * isso de "essa loja não para de me mandar mensagem" ou "a Lia não para de me
+ * mandar mensagem", que são queixa contra a PRÓPRIA empresa, isto é, o pedido de
+ * saída. Por isso a frase não some: ela sai do inequívoco (não grava
+ * `is_blocked`) e entra no ambíguo, pela MESMA expressão em forma positiva
+ * (`NEGACAO_DE_TERCEIRA_PESSOA` em `FRASES_AMBIGUAS_DE_OPT_OUT`). Os dois lados
+ * são o complemento um do outro: nenhuma frase que bloqueava passa a não fazer
+ * nada.
  *
- * Só o prefixo imediato conta: "não, para de mandar mensagem" (com vírgula)
- * segue bloqueando, porque aí a negação é resposta e o pedido é de quem escreve.
+ * O sujeito é o mesmo de `SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA` (#1806/#1825):
+ * abre a oração, e tratamento de 2ª pessoa e vocativo não contam. Sem sujeito
+ * ("Não para de me mandar mensagem", "nao para de mandar msg", "Você não para
+ * de me mandar mensagem"), a negação NÃO isenta: no WhatsApp quase ninguém põe
+ * a vírgula depois do "não", e essa frase é o pedido.
+ *
+ * O relato de pedido de terceiro ("O cliente pediu para parar de ligar", "Meu
+ * marido pediu pra parar de mandar mensagem") segue bloqueando de propósito:
+ * na forma, o pedido do titular do número feito por um familiar é igual ao
+ * relato, e a ingestão só bloqueia pelo inequívoco.
  */
-const ANTES_DE_CESSACAO_NAO_E_PEDIDO =
-  `(?<!\\bnao\\s+)` +
-  `(?<!\\b(?:pediu|pede)\\s+(?:para|pra)\\s+)` +
-  `(?<!\\bmandou\\s+(?:para|pra)\\s+)`;
+const NEGACAO_DE_TERCEIRA_PESSOA = `${SUJEITO_DE_TERCEIRA_PESSOA_ABRINDO_A_ORACAO}nao\\s+`;
+
+/**
+ * As três cessações que a negação de 3ª pessoa tira do inequívoco. Ficam aqui,
+ * e não só dentro de `FRASES_DE_OPT_OUT`, porque o ambíguo usa as mesmas: o
+ * porquê de cada uma está no uso, lá embaixo.
+ */
+const CESSACAO_DE_COMUNICACAO =
+  `\\bpar(?:ar|a|e|em)\\s+de\\s+(?:me\\s+)?(?:${VERBOS_DE_COMUNICACAO})\\b` +
+  `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`;
+const CESSACAO_DE_COMUNICACAO_ESPANHOL =
+  `\\b(?:dej(?:ar|a|e|en)|par(?:ar|a|e|en))\\s+de\\s+` +
+  `(?:${VERBOS_DE_COMUNICACAO})(?:me|nos|le|les)?\\b` +
+  `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`;
+const FREIO_DE_OUTRO_DESTINATARIO_OU_CANAL =
+  `(?!\\s+(?:com|pel[oa]|via)\\b|\\s+por\\s+(?!(?:aqui|est[ea]|ess[ea])\\b))`;
 
 /**
  * Pedidos INEQUÍVOCOS de descadastro escritos por extenso. Todos exigem o objeto
@@ -354,14 +378,9 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // introduzido pela própria regra que consertou o primeiro caso. O
   // lookahead (OBJETOS_NAO_COMUNICATIVOS) é o mesmo que já protege o
   // padrão de cessação espanhol, abaixo.
-  // O prefixo `ANTES_DE_CESSACAO_NAO_E_PEDIDO` exclui a negação e o relato de
-  // terceiro (#6807) sem afrouxar nenhum positivo do corpus.
-  new RegExp(
-    `${ANTES_DE_CESSACAO_NAO_E_PEDIDO}` +
-      `\\bpar(?:ar|a|e|em)\\s+de\\s+(?:me\\s+)?(?:${VERBOS_DE_COMUNICACAO})\\b` +
-      `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
-    "u",
-  ),
+  // A negação com sujeito de 3ª pessoa ("esse cliente não para de…") vai
+  // para o ambíguo, não para "nada" (#6807; ver `NEGACAO_DE_TERCEIRA_PESSOA`).
+  new RegExp(`(?<!${NEGACAO_DE_TERCEIRA_PESSOA})${CESSACAO_DE_COMUNICACAO}`, "u"),
   // "não quero (mais) receber" — mas "não quero receber ligação, só whatsapp" é
   // troca de canal, não descadastro: quem diz isso QUER continuar no WhatsApp.
   // E "não quero receber o boleto" é forma de pagamento (#4579): o segundo
@@ -429,8 +448,8 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // "por aqui/este/esse" é o próprio canal.
   new RegExp(
     `\\b(?:nao\\s+(?:entre|entrem)\\s+(?:mais\\s+)?|nao\\s+(?:volte|voltem)\\s+a\\s+entrar\\s+|` +
-      `${ANTES_DE_CESSACAO_NAO_E_PEDIDO}(?:par|deix)(?:ar|a|e|em)\\s+de\\s+entrar\\s+)em\\s+contato\\b` +
-      `(?!\\s+(?:com|pel[oa]|via)\\b|\\s+por\\s+(?!(?:aqui|est[ea]|ess[ea])\\b))`,
+      `(?<!${NEGACAO_DE_TERCEIRA_PESSOA})(?:par|deix)(?:ar|a|e|em)\\s+de\\s+entrar\\s+)em\\s+contato\\b` +
+      FREIO_DE_OUTRO_DESTINATARIO_OU_CANAL,
     "u",
   ),
   // "me tira da lista" — e, desde o #1607, o infinitivo: "pode me REMOVER da
@@ -541,18 +560,10 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // mais comum de pedir descadastro em espanhol não casava padrão nenhum.
   // Mesmo lookahead de objeto não comunicativo do padrão português de
   // "parar de", acima — o risco de capturar o objeto errado é o mesmo nos
-  // dois idiomas. E o mesmo prefixo de negação/relato de terceiro (#6807): a
-  // forma "para/parar de" é grafia compartilhada com o português, então sem
-  // ele "não para de mandar mensagem" e "pediu para parar de ligar"
-  // continuavam casando por aqui mesmo depois de a regra portuguesa ganhar a
-  // guarda.
-  new RegExp(
-    `${ANTES_DE_CESSACAO_NAO_E_PEDIDO}` +
-      `\\b(?:dej(?:ar|a|e|en)|par(?:ar|a|e|en))\\s+de\\s+` +
-      `(?:${VERBOS_DE_COMUNICACAO})(?:me|nos|le|les)?\\b` +
-      `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
-    "u",
-  ),
+  // dois idiomas. E a mesma guarda de negação de 3ª pessoa (#6807): "para de"
+  // é grafia compartilhada com o português, então sem ela "esse cliente não
+  // para de mandar mensagem" continuava bloqueando por aqui.
+  new RegExp(`(?<!${NEGACAO_DE_TERCEIRA_PESSOA})${CESSACAO_DE_COMUNICACAO_ESPANHOL}`, "u"),
   // "dar de baja" já É o pedido — a plantilla usa a palavra nesse sentido.
   /\b(?:dar|darme|doy)\s+de\s+baja\s+(?:la\s+)?(?:suscripcion|lista|publicidad|promociones)\b/u,
   /\bdarme\s+de\s+baja\b/u,
@@ -577,6 +588,15 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
  * autorizam bloqueio — autorizam parar de responder e chamar um humano.
  */
 const FRASES_AMBIGUAS_DE_OPT_OUT: readonly RegExp[] = [
+  // "<sujeito de 3ª pessoa> não para de me mandar mensagem" (#6807): o
+  // complemento exato da guarda em `FRASES_DE_OPT_OUT` — o que ela tira do
+  // inequívoco cai aqui. "esse cliente não para…" é relato; "essa loja não
+  // para…" é o pedido de saída, e a forma não separa os dois.
+  new RegExp(
+    `(?<=${NEGACAO_DE_TERCEIRA_PESSOA})(?:${CESSACAO_DE_COMUNICACAO}|${CESSACAO_DE_COMUNICACAO_ESPANHOL}|` +
+      `\\b(?:par|deix)(?:ar|a|e|em)\\s+de\\s+entrar\\s+em\\s+contato\\b${FREIO_DE_OUTRO_DESTINATARIO_OU_CANAL})`,
+    "u",
+  ),
   /\bme\s+deixa?\s+(?:em\s+paz|quieto|quieta)\b/u,
   /\bja\s+(?:disse|falei)\s+que\s+nao\s+(?:quero|tenho\s+interesse)\b/u,
   /\bnao\s+(?:me\s+)?interessa\s+mais\b/u,

@@ -37,6 +37,20 @@ const PEDE_PARA_SAIR = [
   // #6807 — forma positiva da frase que a issue trouxe como negativa: a
   // guarda de negação/sujeito não pode afrouxar este pedido.
   "Para de mandar mensagem",
+  // #6807 — "não" SEM sujeito de 3ª pessoa antes de "para de" é o pedido: no
+  // WhatsApp quase ninguém põe a vírgula depois do "não". Uma guarda que olhava
+  // só a palavra "não" deixava todas estas sem bloquear e sem escalar.
+  "Não para de me mandar mensagem por favor",
+  "nao para de mandar msg",
+  "nao para de mandar isso",
+  "nao para de me enviar mensagem, ja pedi",
+  "Você não para de me mandar mensagem",
+  "Por que você não para de me mandar mensagem?",
+  "vc nao para de mandar mensagem, que saco",
+  "Por favor, não para de mandar mensagem",
+  "voces nao para de mandar msg",
+  "o senhor nao para de me mandar mensagem",
+  "para de me mandar, não quero",
   "para de me mandar isso",
   "pare de me enviar essas mensagens",
   "quero parar de receber",
@@ -145,12 +159,6 @@ const NAO_PEDE_PARA_SAIR = [
   // Bloquearia um cliente pedindo para mudar a ENTREGA.
   "pare de mandar o pedido nesse endereco",
   "para de mandar a fatura por aqui",
-  // #6807 — negação antes de "para" e sujeito de terceiro que pede: a frase
-  // descreve quem NÃO para de mandar ou relata o pedido de outra pessoa, não
-  // é pedido de quem escreve. Antes da correção as três bloqueavam.
-  "Esse cliente não para de mandar mensagem",
-  "Ele não para de me ligar",
-  "O cliente pediu para parar de ligar",
   // MESMA CLASSE, outra construção: "não me mande mais X" ancorava só no
   // verbo, como o padrão de cessação acima ancorava. O lookahead de
   // OBJETOS_NAO_COMUNICATIVOS estava num e faltava no outro — e este é o mais
@@ -487,6 +495,75 @@ const SUSCRIPCION_ESCALA_SEM_BLOQUEAR = [
   "puedo cancelar la suscripcion y volver despues?",
   "necesito cancelar mi suscripcion, como hago?",
 ];
+
+/**
+ * ─── "<sujeito de 3ª pessoa> não para de…" escala sem bloquear (#6807) ──────
+ *
+ * "Esse cliente não para de mandar mensagem" é relato, e bloqueava quem o
+ * escreveu. Mas a MESMA forma é a queixa contra a própria empresa ("essa loja
+ * não para de me mandar mensagem", "a lia não para…", com o nome do agente):
+ * a frase sai do inequívoco e entra no ambíguo, nunca em "nada". Na main, todas
+ * estas bloqueavam.
+ */
+const NEGACAO_DE_TERCEIRA_PESSOA_ESCALA_SEM_BLOQUEAR = [
+  "Esse cliente não para de mandar mensagem",
+  "Ele não para de me ligar",
+  "essa loja nao para de me mandar mensagem",
+  "essa empresa nao para de me mandar mensagem, que saco",
+  "sua empresa nao para de me mandar mensagem",
+  "seu robo nao para de mandar msg",
+  "esse bot nao para de me mandar mensagem",
+  "essa ia nao para de me mandar mensagem",
+  "a lia nao para de me mandar mensagem",
+  "a atendente nao para de me ligar",
+  "o vendedor nao para de me ligar",
+  "esse numero nao para de me mandar mensagem",
+  "esse zap nao para de mandar msg",
+  "ela nao para de me mandar msg",
+  "esse cliente nao para de entrar em contato",
+];
+
+/**
+ * ─── Relato de pedido de terceiro SEGUE bloqueando (#6807) ──────────────────
+ *
+ * "O cliente pediu para parar de ligar" é relato; "Meu marido pediu pra parar
+ * de mandar mensagem" é o titular do número pedindo por outra pessoa. A forma
+ * não separa os dois, e a ingestão só bloqueia pelo inequívoco: tirar o relato
+ * do bloqueio seria afrouxar a saída num caminho que hoje bloqueia. Fica como
+ * está até uma decisão de política de opt-out dizer o contrário.
+ */
+const RELATO_DE_TERCEIRO_SEGUE_BLOQUEANDO = [
+  "O cliente pediu para parar de ligar",
+  "Meu marido pediu pra parar de mandar mensagem",
+  "minha mãe pediu para parar de mandar mensagem pra ela",
+  "o dono do numero pediu para parar de mandar mensagem",
+  "a dona do numero pediu pra parar de mandar mensagem",
+  "Pede pra parar de me mandar mensagem",
+  "eu não, mas meu pai quer sair da lista",
+];
+
+describe("negação e relato de terceiro antes de “parar de” (#6807)", () => {
+  for (const texto of NEGACAO_DE_TERCEIRA_PESSOA_ESCALA_SEM_BLOQUEAR) {
+    it(`escala sem bloquear: ${texto}`, () => {
+      expect(ehPedidoDeOptOut(texto)).toBe(false);
+      expect(ehOptOutProvavel(texto)).toBe(true);
+    });
+  }
+
+  for (const texto of RELATO_DE_TERCEIRO_SEGUE_BLOQUEANDO) {
+    it(`relato de terceiro segue bloqueando: ${texto}`, () => {
+      expect(ehPedidoDeOptOut(texto)).toBe(true);
+    });
+  }
+
+  it("limites declarados, iguais à main: nenhum muda com esta guarda", () => {
+    // lacuna antiga: sem "parar de" nem "me", não há pedido inequívoco nem sinal
+    expect(ehOptOutProvavel("ele não quer mais receber")).toBe(false);
+    // falso positivo antigo, do lado conservador: "parar de receber" bloqueia
+    expect(ehPedidoDeOptOut("não quero parar de receber, mas tira minha esposa")).toBe(true);
+    expect(ehPedidoDeOptOut("nao pare de me mandar promoções")).toBe(true);
+  });
+});
 
 describe("cancelar o PLANO escala sem bloquear — a palavra de duas caras (#2886)", () => {
   for (const texto of [...ASSINATURA_ESCALA_SEM_BLOQUEAR, ...SUSCRIPCION_ESCALA_SEM_BLOQUEAR]) {
