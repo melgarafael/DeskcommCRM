@@ -26,7 +26,7 @@ export interface FieldMap {
   consent?: string[];
 }
 
-const DEFAULT_FIELD_MAP: Required<FieldMap> = {
+const DEFAULT_FIELD_MAP: Required<Omit<FieldMap, "consent">> = {
   name: ["name", "nome", "full_name", "fullname"],
   phone: ["phone", "telefone", "whatsapp", "celular", "phone_number", "tel"],
   email: ["email", "e-mail", "mail"],
@@ -213,7 +213,7 @@ export function mapInboundPayload(
   payload: Record<string, unknown>,
   fieldMap: FieldMap = {},
 ): MappedLead {
-  const map: Required<FieldMap> = {
+  const map: Required<Omit<FieldMap, "consent">> = {
     name: [...(fieldMap.name ?? []), ...DEFAULT_FIELD_MAP.name],
     phone: [...(fieldMap.phone ?? []), ...DEFAULT_FIELD_MAP.phone],
     email: [...(fieldMap.email ?? []), ...DEFAULT_FIELD_MAP.email],
