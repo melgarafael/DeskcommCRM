@@ -12,7 +12,7 @@
  * `customer_external_id` igual ao id do cliente na loja, nasce um pedido LGPD
  * próprio, com payload mínimo — só o id do cliente na loja. Nunca e-mail,
  * telefone ou documento, e nunca o id do pedido da organização de origem: a
- * correlação fica só na origem. A organização sem pegada não recebe nada.
+ * correlação fica só na auditoria da plataforma. A organização sem pegada não recebe nada.
  *
  * O derivado nasce `received` e NÃO executa sozinho: nenhum sinal ao worker na
  * criação. Uma pessoa da organização de destino aprova

@@ -1970,9 +1970,10 @@ export const AUDIT_ACTIONS = [
   // `resource_id` é o ponteiro derivado em `webhook_events_log`; metadata
   // `store_id`, `external_customer_id`, `event_type` e `motivo`.
   "lgpd.derived_request_failed",
-  // Na organização de ORIGEM (a que tem a loja hoje): os ids dos pedidos
-  // derivados criados a partir do pedido em `resource_id` (#6680). A
-  // correlação mora só aqui; o destino não recebe o id do pedido de origem.
+  // No nível da plataforma (sem `organization_id`): os ids dos pedidos
+  // derivados criados a partir do pedido em `resource_id` (#6680). Nem o
+  // destino recebe o id do pedido de origem, nem a origem vê os ids dos
+  // derivados.
   "lgpd.derived_requests_created",
 ] as const;
 

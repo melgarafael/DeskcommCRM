@@ -375,10 +375,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
     }
     if (derivados.length > 0) {
-      // A correlação mora só aqui, na origem: o destino não recebe este id.
+      // A correlação fica no nível da plataforma, sem organização: o destino
+      // não recebe o id da origem, e a origem não vê os ids dos derivados.
       await audit({
         action: "lgpd.derived_requests_created",
-        organizationId: orgId,
         resourceType: "lgpd_request",
         resourceId: requestId,
         metadata: { source: "nuvemshop", pedidos_derivados: derivados },

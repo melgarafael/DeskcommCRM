@@ -220,20 +220,19 @@ describe("pedido LGPD derivado para a organização anterior com pegada do clien
     // Só o pedido principal sinaliza o worker: o derivado espera aprovação.
     expect(emits().map((e) => e.args.p_organization_id)).toEqual([ORG_ATUAL]);
 
-    // A auditoria do destino não leva o id do pedido de origem; a correlação
-    // fica só na origem.
+    // A auditoria do destino não leva o id do pedido de origem, a da origem
+    // não leva os ids dos derivados; a correlação fica na plataforma.
     const auditorias = h.auditoria.mock.calls.map(([a]) => a as Record<string, unknown>);
     const doDestino = auditorias.filter((a) => a.organizationId === ORG_COM_PEGADA);
     expect(doDestino.map((a) => a.action)).toEqual(["lgpd.redact_received"]);
     expect(JSON.stringify(doDestino)).not.toContain("req-1");
-    expect(auditorias).toContainEqual(
-      expect.objectContaining({
-        action: "lgpd.derived_requests_created",
-        organizationId: ORG_ATUAL,
-        resourceId: "req-1",
-        metadata: expect.objectContaining({ pedidos_derivados: ["req-2"] }),
-      }),
-    );
+    expect(JSON.stringify(auditorias.filter((a) => a.organizationId === ORG_ATUAL))).not.toContain("req-2");
+    const correlacao = auditorias.find((a) => a.action === "lgpd.derived_requests_created");
+    expect(correlacao).toMatchObject({
+      resourceId: "req-1",
+      metadata: expect.objectContaining({ pedidos_derivados: ["req-2"] }),
+    });
+    expect(correlacao?.organizationId ?? null).toBeNull();
   });
 
   it("pedidos do titular na organização antiga ligados a mais de um contato: o derivado nasce sem contato", async () => {

@@ -10,8 +10,12 @@
  *  2. a ANTIGA pode recusá-lo (`/refuse`), e aprovar (`/approve`) é o que
  *     emite o sinal;
  *  3. da NOVA para a ANTIGA cruza só o id do cliente na loja: nem dado pessoal,
- *     nem o id do pedido de origem, nem o id da NOVA;
- *  4. falha ao criar o derivado deixa rastro na ANTIGA (auditoria + logger),
+ *     nem o id do pedido de origem, nem o id da NOVA; e a NOVA não vê os ids
+ *     dos derivados (contá-los diria quantas outras organizações guardam o
+ *     cliente) — a correlação fica na auditoria da plataforma;
+ *  4. organização que teve a loja mas não guarda pedido do cliente não recebe
+ *     nada;
+ *  5. falha ao criar o derivado deixa rastro na ANTIGA (auditoria + logger),
  *     sem derrubar o pedido da NOVA.
  *
  * Rotas, banco e baseline são os reais (Postgres efêmero do `pnpm test:db`);
@@ -94,10 +98,12 @@ import { POST as aprovar } from "@/app/api/v1/lgpd/requests/[id]/approve/route";
 
 const NOVA = "67170000-0000-4000-8000-000000000001";
 const ANTIGA = "67170000-0000-4000-8000-000000000002";
+/** Também teve a LOJA, mas não guarda pedido de nenhum dos clientes do teste. */
+const ANTIGA_SEM_PEDIDOS = "67170000-0000-4000-8000-000000000005";
 /** Par do caso de falha: loja própria, para não tocar no par principal. */
 const NOVA_F = "67170000-0000-4000-8000-000000000003";
 const ANTIGA_F = "67170000-0000-4000-8000-000000000004";
-const ORGS = [NOVA, ANTIGA, NOVA_F, ANTIGA_F];
+const ORGS = [NOVA, ANTIGA, NOVA_F, ANTIGA_F, ANTIGA_SEM_PEDIDOS];
 
 const CONTATO_ANTIGO = "67170000-1111-4000-8000-000000000001";
 const LOJA = "671701";
@@ -225,7 +231,7 @@ beforeAll(async () => {
     );
   }
   // A liberação da loja, registrada na organização que a perdeu (como o callback grava).
-  for (const [org, loja] of [[ANTIGA, LOJA], [ANTIGA_F, LOJA_F]] as const) {
+  for (const [org, loja] of [[ANTIGA, LOJA], [ANTIGA_F, LOJA_F], [ANTIGA_SEM_PEDIDOS, LOJA]] as const) {
     await pool.query(
       `insert into api_audit_log (organization_id, action, resource_type, metadata, bypassed_rls, created_at)
        values ($1, 'nuvemshop.store_released_to_other_org', 'tenant_integration', $2::jsonb, true, now() - interval '30 days')`,
@@ -274,6 +280,13 @@ describe("pedido LGPD derivado da Nuvemshop na organização que teve a loja (#6
       contact_id: CONTATO_ANTIGO,
       external_customer_id: cliente,
     });
+    // Teve a loja, mas não guarda pedido deste cliente: não recebe nada.
+    expect(await derivadosNa(ANTIGA_SEM_PEDIDOS, cliente)).toEqual([]);
+    const { rows: ponteirosSemPedido } = await pool.query(
+      "select 1 from webhook_events_log where organization_id = $1",
+      [ANTIGA_SEM_PEDIDOS],
+    );
+    expect(ponteirosSemPedido).toEqual([]);
     // A NOVA sinalizou o worker dela; a ANTIGA, nada.
     expect(await eventosNa(NOVA, origem)).toBe(1);
     expect(await eventosNa(ANTIGA, derivados[0]!.id)).toBe(0);
@@ -307,15 +320,16 @@ describe("pedido LGPD derivado da Nuvemshop na organização que teve a loja (#6
       expect(tudoQueChegouNaAntiga).not.toContain(proibido);
     }
 
-    // A correlação mora só na origem.
-    expect(h.audit).toContainEqual(
-      expect.objectContaining({
-        action: "lgpd.derived_requests_created",
-        organizationId: NOVA,
-        resourceId: origem,
-        metadata: expect.objectContaining({ pedidos_derivados: [derivado!.id] }),
-      }),
-    );
+    // A NOVA não vê os ids dos derivados: a correlação fica na plataforma.
+    const auditoriaDaNova = h.audit.filter((a) => a.organizationId === NOVA);
+    expect(auditoriaDaNova.map((a) => a.action)).toContain("lgpd.redact_received");
+    expect(JSON.stringify(auditoriaDaNova)).not.toContain(derivado!.id);
+    const correlacao = h.audit.find((a) => a.action === "lgpd.derived_requests_created");
+    expect(correlacao).toMatchObject({
+      resourceId: origem,
+      metadata: expect.objectContaining({ pedidos_derivados: [derivado!.id] }),
+    });
+    expect(correlacao!.organizationId ?? null).toBeNull();
   });
 
   it("⭐ a ANTIGA recusa o derivado: refused, e nenhum efeito acontece nela", async () => {
@@ -381,6 +395,8 @@ describe("pedido LGPD derivado da Nuvemshop na organização que teve a loja (#6
     });
     expect(derivados[0]!.request_payload).toEqual({ customer: { id: cliente } });
     expect(await eventosNa(ANTIGA, derivados[0]!.id)).toBe(0);
+    expect(await derivadosNa(ANTIGA_SEM_PEDIDOS, cliente)).toEqual([]);
+    expect(JSON.stringify(h.audit.filter((a) => a.organizationId === NOVA))).not.toContain(derivados[0]!.id);
   });
 
   it("falha ao criar o derivado deixa rastro na ANTIGA e não derruba o pedido da NOVA", async () => {
