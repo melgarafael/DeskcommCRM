@@ -295,19 +295,35 @@ describe("os prefixos que escapavam são lidos e vetados", () => {
 
 describe("o que não é preço na org em dólar ou peso", () => {
   it.each([
-    ["Use $1 na substituição.", "USD"],
-    ["Use $1 na substituição.", "MXN"],
     ["https://x.co/?p=$5", "USD"],
     ["https://x.co/?p=$5", "MXN"],
     ["A senha é Pa$$123.", "USD"],
     ["A senha é Pa$$123.", "MXN"],
     ["En EE.UU. cuesta US $5.", "MXN"],
     ["Levanta 5 pesos de 2 kg.", "MXN"],
-    // "pesos" por extenso saiu do escopo: em espanhol é também peso de academia.
-    ["Son 10 pesos.", "MXN"],
+    ["Levanta 5 pesos de 10 lb.", "MXN"],
   ])("%s na org em %s", (texto, moeda) => {
     expect(precos(texto, moeda)).toEqual([]);
     expect(veta(texto, moeda, 3900)).toBe(false);
+  });
+
+  // Um veto só pede reescrita: o falso positivo é barato, o escape é o risco real.
+  it.each([
+    ["use $5 de crédito", "USD", "USD:500"],
+    ["use $5 de crédito", "MXN", "MXN:500"],
+    ["Son 10 pesos.", "MXN", "MXN:1000"],
+    ["total=$5", "USD", "USD:500"],
+    ["total=$5", "MXN", "MXN:500"],
+    ["Pague em ?p=$5", "USD", "USD:500"],
+    ["a=1&$5", "USD", "USD:500"],
+    ["Quanto?$5", "USD", "USD:500"],
+    ["Fica em R$ 10/$5", "USD", "USD:500"],
+    // Falsos positivos aceitos e declarados no PR.
+    ["Use $1 na substituição.", "USD", "USD:100"],
+    ["Levanta 5 pesos.", "MXN", "MXN:500"],
+  ])("%s na org em %s é lido e vetado", (candidata, moeda, preco) => {
+    expect(precos(candidata, moeda)).toContain(preco);
+    expect(veta(candidata, moeda, 3900)).toBe(true);
   });
 
   it("o `$` depois de outra palavra segue sendo preço", () => {
@@ -316,13 +332,19 @@ describe("o que não é preço na org em dólar ou peso", () => {
   });
 });
 
-describe("kwanza com milhar por espaço comum: as duas leituras", () => {
-  it.each(["Fica em 2 100 Kz.", "Fica em Kz 2 100.", "Fica em 2 100 AOA."])("%s é vetado se o último grupo fica abaixo do piso", (candidata) => {
-    expect(precos(candidata, "AOA").sort()).toEqual(["AOA:10000", "AOA:210000"]);
-    expect(veta(candidata, "AOA", 100000)).toBe(true);
+describe("kwanza com milhar por espaço comum: o número inteiro", () => {
+  it.each([
+    ["Fica em 15 000 Kz.", "AOA:1500000"],
+    ["Fica em Kz 15 000.", "AOA:1500000"],
+    ["Fica em AOA 15 000.", "AOA:1500000"],
+    ["Fica em 1 500 000 Kz.", "AOA:150000000"],
+    ["Fica em 2 100 Kz.", "AOA:210000"],
+  ])("%s é lido inteiro e não é vetado acima do piso", (candidata, preco) => {
+    expect(precos(candidata, "AOA")).toEqual([preco]);
+    expect(veta(candidata, "AOA", 100000)).toBe(false);
   });
 
-  it("o espaço do `Intl` (nbsp, fino) não é ambíguo", () => {
+  it("o espaço do `Intl` (nbsp, fino) também", () => {
     for (const espaco of ["\u00a0", "\u202f"]) {
       expect(precos(`Fica em 2${espaco}100 Kz.`, "AOA")).toEqual(["AOA:210000"]);
       expect(veta(`Fica em 2${espaco}100 Kz.`, "AOA", 100000)).toBe(false);
@@ -348,10 +370,13 @@ describe("o lastro da empresa", () => {
     const candidata = "Confirmado: o plano fica em 1 234,50 Kz.";
     const cliente = "Disseram-me que fica em 1 234,50 Kz.";
     expect(concessoesSemLastro(candidata, lastro("Plano;1 234,50", cliente, "AOA"))).toEqual([]);
-    expect(concessoesSemLastro(candidata, lastro("Planos por medida.", cliente, "AOA")).sort()).toEqual([
-      "price:AOA:123450",
-      "price:AOA:23450",
-    ]);
+    expect(concessoesSemLastro(candidata, lastro("Planos por medida.", cliente, "AOA"))).toEqual(["price:AOA:123450"]);
+  });
+
+  it("a tabela com milhar por ponto dá lastro ao mesmo preço escrito com espaço", () => {
+    const candidata = "Confirmado: o plano fica em 1 234,50 Kz.";
+    const cliente = "Disseram-me que fica em 1 234,50 Kz.";
+    expect(concessoesSemLastro(candidata, lastro("Plano;1.234,50", cliente, "AOA"))).toEqual([]);
   });
 
   it("o multiplicador do material não atravessa a linha", () => {
