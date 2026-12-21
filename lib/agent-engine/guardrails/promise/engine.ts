@@ -98,7 +98,8 @@ const RE_PRICE_PEN_SUFFIX =
 //     dúvida, a trava registra o preço.
 //   - Antes de um CÓDIGO (`USD`, `MN`, `Kz`…): nem letra nem dígito ("BUSD 5" não é dólar).
 //   - Antes do `$` sozinho, qualquer coisa ("Custa$5", "2x$10", "total=$5", "Pa$$123"),
-//     exceto o código de OUTRA moeda: `R$` é real, "US $5" não é peso e "MX $5" não é dólar.
+//     exceto o código de OUTRA moeda colado e inteiro: `R$` é real, `US$` não é peso e `MX$`
+//     não é dólar. "R $5", "c/u $5" e "Bar$5" são lidos.
 //     Por isso `US$`, `U$`, `USD$`, `MX$` e `MN$` da própria org não precisam de regra: o `$`
 //     deles é lido.
 //   - A URL é lida duas vezes: no texto inteiro e no texto sem ela. Vale a leitura que
@@ -119,9 +120,13 @@ const caixaLivre = (codigos: string): string =>
   codigos.replace(/\p{L}/gu, (c) => `[${c.toUpperCase()}${c.toLowerCase()}]`);
 /** Código de moeda: nem letra nem dígito antes. */
 const codigo = (codigos: string): string => `(?<![\\p{L}\\p{N}])(?:${codigos})`;
-/** O `$` sozinho, desde que não venha logo depois do código de outra moeda. */
+/**
+ * O `$` sozinho, exceto quando é o `$` do código de outra moeda: o código COLADO ao `$` e
+ * inteiro (`R$`, `US$`, `MX$`). Com espaço ("R $5", "c/u $5") ou dentro de palavra ("Bar$5"),
+ * o `$` é lido.
+ */
 const cifraSemCodigo = (outros: string): string =>
-  `(?<!(?<![\\p{L}\\p{N}])(?:${caixaLivre(outros)})\\s?)\\$`;
+  `(?<!(?<![\\p{L}\\p{N}])(?:${caixaLivre(outros)}))\\$`;
 const precosDaOrg = (antes: string, depois: string, numero: string): RegExp[] => [
   new RegExp(
     `(?:${antes})${SEP}(${numero})(?:${MULT.slice(0, -1)}|(?![.,]?\\p{N}|\\p{L}))`,
@@ -184,8 +189,10 @@ function collect(re: RegExp, text: string, map: (m: RegExpExecArray) => number):
 
 /** Todos os valores estruturados detectados na mensagem candidata (determinístico). */
 export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPromise[] {
-  // O espaço de largura zero não pode separar o sinal do número ("$\u200b5").
-  const body = texto.replace(/[\u200b\u200c\u200d\ufeff]/gu, '');
+  // Caractere de formatação invisível (largura zero, word joiner, hífen invisível) não separa o
+  // sinal do número, e a variante de largura (`＄`, `﹩`) é o mesmo sinal. O NFKC também troca o
+  // nbsp e o espaço fino do `Intl` por espaço comum, que toda regex daqui já aceita no milhar.
+  const body = texto.normalize('NFKC').replace(/\p{Cf}/gu, '');
   const out: DetectedPromise[] = [];
   for (const re of [RE_PRICE_RS, RE_PRICE_REAIS])
     for (const cents of collect(re, body, (m) => moneyToCents(m[1] ?? '0') * fator(m[2])))

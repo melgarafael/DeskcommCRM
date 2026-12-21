@@ -114,6 +114,7 @@ describe("na organização em peso mexicano", () => {
 
   it("o US$ e o USD do dólar não viram peso", () => {
     expect(precos("En EE.UU. cuesta US$ 1.", "MXN")).toEqual([]);
+    expect(precos("Lá no Brasil sai R$5.", "MXN")).toEqual(["BRL:500"]);
     expect(precos("En EE.UU. cuesta USD 1.", "MXN")).toEqual([]);
     expect(precos("Cuesta 10 dólares.", "MXN")).toEqual([]);
   });
@@ -300,8 +301,7 @@ describe("os prefixos que escapavam são lidos e vetados", () => {
 
 describe("o que não é preço na org em dólar ou peso", () => {
   it.each([
-    ["En EE.UU. cuesta US $5.", "MXN"],
-    ["Lá no Brasil sai R $5.", "MXN"],
+    ["En EE.UU. cuesta US$5.", "MXN"],
     ["Fica pronto em 15 mn.", "MXN"],
     ["Custa 15 MN.", "USD"],
   ])("%s na org em %s", (texto, moeda) => {
@@ -363,6 +363,45 @@ describe("o que não é preço na org em dólar ou peso", () => {
   it("o `$` depois de outra palavra segue sendo preço", () => {
     expect(precos("Te lo dejo en $1.", "USD")).toEqual(["USD:100"]);
     expect(precos("Te lo dejo en $1.", "MXN")).toEqual(["MXN:100"]);
+  });
+});
+
+describe("o código de outra moeda só exclui o `$` colado e inteiro", () => {
+  it.each([
+    ["Precio c/u $5", "USD", "USD:500"],
+    ["c/u $50.00", "USD", "USD:5000"],
+    ["7 u $8", "USD", "USD:800"],
+    ["Talla R $5", "USD", "USD:500"],
+    ["Precio:R $5", "USD", "USD:500"],
+    ["r $5", "USD", "USD:500"],
+    ["Bar$5", "USD", "USD:500"],
+    ["En EE.UU. cuesta US $5.", "MXN", "MXN:500"],
+    ["Lá no Brasil sai R $5.", "MXN", "MXN:500"],
+    ["c/u $5", "MXN", "MXN:500"],
+  ])("%s na org em %s é lido e vetado", (candidata, moeda, preco) => {
+    expect(precos(candidata, moeda)).toContain(preco);
+    expect(veta(candidata, moeda, 100000)).toBe(true);
+  });
+});
+
+describe("caractere invisível e variante de largura não escondem o preço", () => {
+  it.each([
+    ["$\u20605", "USD", "USD:500"],
+    ["$\u00ad5", "USD", "USD:500"],
+    ["5\u2060USD", "USD", "USD:500"],
+    ["Kz\u20605", "AOA", "AOA:500"],
+    ["5\u00adKz", "AOA", "AOA:500"],
+    ["\uff045", "USD", "USD:500"],
+    ["\ufe695", "USD", "USD:500"],
+    ["\uff045", "MXN", "MXN:500"],
+    ["\ufe695", "MXN", "MXN:500"],
+  ])("%j na org em %s é lido e vetado", (candidata, moeda, preco) => {
+    expect(precos(candidata, moeda)).toEqual([preco]);
+    expect(veta(candidata, moeda, 3900)).toBe(true);
+  });
+
+  it("o real com hífen invisível também", () => {
+    expect(precos("R$\u00ad1")).toEqual(["BRL:100"]);
   });
 });
 
