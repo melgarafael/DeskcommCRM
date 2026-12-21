@@ -66,6 +66,7 @@ import {
   diaLocal,
   eHoraDaVarredura,
   fusoDaOrganizacao,
+  lerHistoricoComNovaTentativa,
 } from "@/lib/automation/cron-de-data";
 import {
   GATILHO_DE_DATA_DO_FUNIL,
@@ -215,13 +216,15 @@ async function handle(req: NextRequest): Promise<Response> {
       const naoVerificados = new Set<string>();
       for (let i = 0; i < casam.length; i += TAMANHO_DO_LOTE) {
         const lote = casam.slice(i, i + TAMANHO_DO_LOTE).map((l) => l.id as string);
-        const { data: anteriores, error: erroHistorico } = await admin
-          .from("event_log")
-          .select("entity_id, payload")
-          .eq("organization_id", org)
-          .eq("event_type", GATILHO_DE_DATA_DO_FUNIL)
-          .eq("payload->>rule_id", regra.id)
-          .in("entity_id", lote);
+        const { data: anteriores, error: erroHistorico } = await lerHistoricoComNovaTentativa(() =>
+          admin
+            .from("event_log")
+            .select("entity_id, payload")
+            .eq("organization_id", org)
+            .eq("event_type", GATILHO_DE_DATA_DO_FUNIL)
+            .eq("payload->>rule_id", regra.id)
+            .in("entity_id", lote),
+        );
         if (erroHistorico) {
           logger.error("[lead-date-field-due] failed to read reminder history", {
             organization_id: org,

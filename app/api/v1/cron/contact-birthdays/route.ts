@@ -59,6 +59,7 @@ import {
   aniversariosAlvo,
   configDoAniversario,
 } from "@/lib/automation/aniversario-do-contato";
+import { lerHistoricoComNovaTentativa } from "@/lib/automation/cron-de-data";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -284,14 +285,16 @@ async function handle(req: NextRequest): Promise<Response> {
       // reaberto por ele mesmo na rodada seguinte, nem na virada do ano.
       for (let i = 0; i < ids.length; i += TAMANHO_DO_LOTE) {
         const lote = ids.slice(i, i + TAMANHO_DO_LOTE);
-        const { data: anteriores, error: erroAnual } = await admin
-          .from("event_log")
-          .select("entity_id")
-          .eq("organization_id", org)
-          .eq("event_type", "contact.birthday")
-          .eq("payload->>rule_id", regraId)
-          .eq("payload->>ano_do_aniversario", String(anoDoAviso))
-          .in("entity_id", lote);
+        const { data: anteriores, error: erroAnual } = await lerHistoricoComNovaTentativa(() =>
+          admin
+            .from("event_log")
+            .select("entity_id")
+            .eq("organization_id", org)
+            .eq("event_type", "contact.birthday")
+            .eq("payload->>rule_id", regraId)
+            .eq("payload->>ano_do_aniversario", String(anoDoAviso))
+            .in("entity_id", lote),
+        );
         if (erroAnual) {
           falhaNoHistorico(lote, erroAnual.message);
           continue;
@@ -300,13 +303,15 @@ async function handle(req: NextRequest): Promise<Response> {
 
         // An older version may have already sent today's greeting before a
         // midday deploy. Check rows without rule_id in the same batch too.
-        const { data: recentes, error: erroLegado } = await admin
-          .from("event_log")
-          .select("entity_id, payload")
-          .eq("organization_id", org)
-          .eq("event_type", "contact.birthday")
-          .in("entity_id", lote)
-          .gte("created_at", desde);
+        const { data: recentes, error: erroLegado } = await lerHistoricoComNovaTentativa(() =>
+          admin
+            .from("event_log")
+            .select("entity_id, payload")
+            .eq("organization_id", org)
+            .eq("event_type", "contact.birthday")
+            .in("entity_id", lote)
+            .gte("created_at", desde),
+        );
         if (erroLegado) {
           falhaNoHistorico(lote, erroLegado.message);
           continue;

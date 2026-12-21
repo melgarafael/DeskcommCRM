@@ -119,7 +119,8 @@ class MundoFalso {
   readonly consultas: Array<{ tabela: string; caminho: string; valor: unknown }> = [];
   readonly escritas: Array<{ tabela: string; acao: string; dados: Linha }> = [];
   private proximo = 0;
-  failNextHistory = false;
+  historyFailures = 0;
+  historyReads = 0;
 
   constructor(readonly tabelas: Record<string, Linha[]>) {}
 
@@ -228,8 +229,9 @@ class ConsultaFalsa implements PromiseLike<QueryResult> {
   }
 
   private async executar(): Promise<QueryResult> {
-    if (this.tabela === "event_log" && this.mundo.failNextHistory) {
-      this.mundo.failNextHistory = false;
+    if (this.tabela === "event_log") this.mundo.historyReads++;
+    if (this.tabela === "event_log" && this.mundo.historyFailures > 0) {
+      this.mundo.historyFailures--;
       return { data: null, error: { message: "statement timeout" } };
     }
     const linhas = this.mundo.linhas(this.tabela);
@@ -395,16 +397,34 @@ describe("a varredura da data do funil", () => {
     expect(emitido!.p_organization_id).toBe(ORG);
   });
 
+  it("recovers the deal history and only emits the outstanding reminder", async () => {
+    mundo.linhas("crm_leads").push(leadDoFunil("due", CASAMENTO));
+    mundo.linhas("event_log").push({
+      organization_id: ORG,
+      event_type: GATILHO_DE_DATA_DO_FUNIL,
+      entity_id: LEAD_ATELIE,
+      payload: { rule_id: REGRA_240, local_date: "2026-02-12" },
+    });
+    mundo.historyFailures = 1;
+
+    const { data } = await varrer();
+
+    expect(emitidosPeloCron(mundo).map((e) => e.p_entity_id)).toEqual(["due"]);
+    expect(data.pulados).toEqual({ ja_emitido: 1 });
+    expect(mundo.historyReads).toBe(2);
+  });
+
   it("skips only the unverified batch when the deal history lookup fails", async () => {
     mundo.linhas("crm_leads").push(
       ...Array.from({ length: 100 }, (_, i) => leadDoFunil(`deal-${i}`, CASAMENTO)),
     );
-    mundo.failNextHistory = true;
+    mundo.historyFailures = 2;
 
     const { data } = await varrer();
 
     expect(emitidosPeloCron(mundo).map((e) => e.p_entity_id)).toEqual(["deal-99"]);
     expect(data.pulados).toEqual({ consulta_falhou: 100 });
+    expect(mundo.historyReads).toBe(3);
   });
 
   it("⭐ quem já disparou esta regra não dispara de novo — e o vizinho que não disparou, dispara", async () => {
