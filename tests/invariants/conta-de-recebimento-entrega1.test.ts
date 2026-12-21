@@ -42,6 +42,8 @@ const CONTA_B = "dddddddd-bbbb-4000-8000-000000000002";
 const CONTA_C = "dddddddd-cccc-4000-8000-000000000001";
 const CONTA_C2 = "dddddddd-cccc-4000-8000-000000000002";
 const CONTA_FORMA = "dddddddd-ffff-4000-8000-000000000001";
+const CONTA_LOCATOR_DUP = "dddddddd-dddd-4000-8000-000000000001";
+const CONTA_BY_FK = "dddddddd-eeee-4000-8000-000000000001";
 
 const TABELA = "public.organization_payment_gateways";
 const VIEW = "public.organization_payment_gateways_safe";
@@ -56,6 +58,7 @@ const CIFRADAS = [
 const COLUNAS_DA_VIEW = [
   "id",
   "organization_id",
+  "webhook_locator",
   "provider",
   "mode",
   "api_key_last4",
@@ -91,20 +94,20 @@ function seedBase(): void {
       on conflict do nothing;
 
     insert into public.organization_payment_gateways
-      (id, organization_id, provider, mode,
+      (id, organization_id, webhook_locator, provider, mode,
        api_key_encrypted, api_key_iv, api_key_tag, api_key_last4,
        webhook_id, webhook_secret_encrypted, webhook_secret_iv, webhook_secret_tag, webhook_secret_last4,
        account_id, account_name, is_active)
     values
-      ('${CONTA_A}', '${ORG_A}', 'asaas', 'teste',
+      ('${CONTA_A}', '${ORG_A}', 'loc-conta-invariante-a', 'asaas', 'teste',
        decode('01', 'hex'), decode('02', 'hex'), decode('03', 'hex'), '4242',
        'wh-conta-a', decode('0a', 'hex'), decode('0b', 'hex'), decode('0c', 'hex'), '9876',
        'acc-conta-a', 'Conta Invariante A', true),
-      ('${CONTA_B}', '${ORG_B}', 'asaas', 'producao',
+      ('${CONTA_B}', '${ORG_B}', 'loc-conta-invariante-b', 'asaas', 'producao',
        decode('11', 'hex'), decode('12', 'hex'), decode('13', 'hex'), '1357',
        null, null, null, null, null,
        'acc-conta-b', 'Conta Invariante B', true),
-      ('${CONTA_C}', '${ORG_C}', 'asaas', 'teste',
+      ('${CONTA_C}', '${ORG_C}', 'loc-conta-invariante-c', 'asaas', 'teste',
        decode('21', 'hex'), decode('22', 'hex'), decode('23', 'hex'), '2468',
        null, null, null, null, null,
        null, null, true)
@@ -157,11 +160,14 @@ describe("9779 — a migration e o baseline criam a tabela e a view segura", () 
     const migration = readFileSync(join(RAIZ, MIGRATION), "utf8");
     expect(migration).toContain("create table if not exists public.organization_payment_gateways");
     expect(migration).toContain("create view public.organization_payment_gateways_safe");
+    expect(migration).toContain("webhook_locator");
+    expect(migration).toContain("unique (organization_id, id)");
     expect(migration).toContain("-- manifest: ");
     const baseline = readFileSync(BASELINE, "utf8");
     expect(baseline).toContain(MARCA_NO_BASELINE);
     expect(baseline).toContain("create table if not exists public.organization_payment_gateways");
     expect(baseline).toContain("create view public.organization_payment_gateways_safe");
+    expect(baseline).toContain("create unique index if not exists organization_payment_gateways_webhook_locator_idx");
   });
 
   it("a migration cria tabela e view do ZERO (transação que é revertida depois)", () => {
@@ -192,12 +198,88 @@ describe("9779 — a migration e o baseline criam a tabela e a view segura", () 
   it("reaplicar duas vezes o bloco do baseline é idempotente", () => {
     const bloco = blocoDoBaseline();
     expect(bloco).toContain("create unique index if not exists organization_payment_gateways_uma_ativa_por_empresa");
+    expect(bloco).toContain("create unique index if not exists organization_payment_gateways_webhook_locator_idx");
     expect(() => {
       sql(bloco);
       sql(bloco);
     }).not.toThrow();
     expect(sql(`select to_regclass('${TABELA}') is not null;`)).toBe("t");
     expect(sql(`select to_regclass('${VIEW}') is not null;`)).toBe("t");
+  });
+
+  it("o localizador da conta é único no banco inteiro: duplicado é recusado", () => {
+    const locator = sql(`select webhook_locator from ${TABELA} where id = '${CONTA_A}';`);
+    expect(locator).toBe("loc-conta-invariante-a");
+    let estourou = false;
+    let mensagem = "";
+    try {
+      sql(`
+        insert into ${TABELA}
+          (id, organization_id, webhook_locator, provider, mode,
+           api_key_encrypted, api_key_iv, api_key_tag, api_key_last4, is_active)
+        values ('${CONTA_LOCATOR_DUP}', '${ORG_B}', '${locator}', 'asaas', 'teste',
+                decode('41', 'hex'), decode('42', 'hex'), decode('43', 'hex'), '9999', false);
+      `);
+    } catch (erro) {
+      estourou = true;
+      const stderr = (erro as { stderr?: string }).stderr ?? "";
+      mensagem = stderr.length > 0 ? stderr : String(erro);
+    }
+    expect(estourou, "locator repetido em outra empresa deveria colidir").toBe(true);
+    expect(mensagem).toContain("organization_payment_gateways_webhook_locator_idx");
+    expect(sql(`select count(*) from ${TABELA} where webhook_locator = '${locator}';`)).toBe("1");
+  });
+
+  it("a tabela tem unique (organization_id, id) para a FK composta de gateway_id", () => {
+    const definicoes = sql(`
+      select pg_get_constraintdef(c.oid)
+        from pg_constraint c
+       where c.conrelid = '${TABELA}'::regclass
+         and c.contype = 'u'
+       order by 1;
+    `);
+    expect(definicoes).toContain("UNIQUE (organization_id, id)");
+    expect(() =>
+      sql(`
+        begin;
+        create table public.prova_fk_composta (
+          organization_id uuid,
+          gateway_id uuid,
+          foreign key (organization_id, gateway_id)
+            references ${TABELA} (organization_id, id)
+        );
+        rollback;
+      `),
+    ).not.toThrow();
+  });
+
+  it("created_by tem FK em auth.users igual a updated_by (on delete set null)", () => {
+    const fks = sql(`
+      select a.attname || '=' || pg_get_constraintdef(c.oid)
+        from pg_constraint c
+        join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+       where c.conrelid = '${TABELA}'::regclass
+         and c.contype = 'f'
+         and a.attname in ('created_by', 'updated_by')
+       order by a.attname;
+    `);
+    const linhas = fks.split("\n");
+    expect(linhas).toContain(
+      "created_by=FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE SET NULL",
+    );
+    expect(linhas).toContain(
+      "updated_by=FOREIGN KEY (updated_by) REFERENCES auth.users(id) ON DELETE SET NULL",
+    );
+    expect(() =>
+      sql(`
+        insert into ${TABELA}
+          (id, organization_id, webhook_locator, provider, mode,
+           api_key_encrypted, api_key_iv, api_key_tag, api_key_last4, is_active, created_by)
+        values ('${CONTA_BY_FK}', '${ORG_C}', 'loc-conta-fk-invalida', 'asaas', 'teste',
+                decode('51', 'hex'), decode('52', 'hex'), decode('53', 'hex'), '8888', false,
+                '00000000-0000-4000-8000-000000000000');
+      `),
+    ).toThrow();
   });
 });
 

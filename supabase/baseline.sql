@@ -106345,12 +106345,17 @@ notify pgrst, 'reload schema';
 --
 --   id                       identidade própria da conexão;
 --   organization_id          o tenant; apagar a empresa leva as contas dela;
+--   (organization_id, id)    único: a próxima fatia amarra `gateway_id` por FK
+--                            composta `(organization_id, gateway_id)`;
 --   provider                 SÓ A FORMA (`^[a-z][a-z0-9_]{2,31}$`). O
 --                            vocabulário é do registro de adaptadores no TS;
 --                            na Entrega 1 só `asaas`; Stripe fora;
 --   mode                     `teste` | `producao`, derivado da chave ao salvar;
 --   api_key_*                credencial do provedor (ciphertext/iv/tag/last4);
 --   webhook_id               id do aviso devolvido pelo gateway;
+--   webhook_locator          localizador da conta no aviso (query da rota
+--                            §8.4), próprio da conexão, NÃO é segredo e é
+--                            único no banco inteiro (índice único);
 --   webhook_secret_*         segredo do aviso, OPCIONAL: as quatro colunas
 --                            andam juntas (CHECK), nulas permitidas;
 --   account_id/account_name  identidade da conta LIDA no gateway, nunca digitada;
@@ -106387,6 +106392,10 @@ create table if not exists public.organization_payment_gateways (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
 
+  -- Localizador da conta na query da rota de aviso (§8.4). É próprio da
+  -- conexão, NÃO é segredo, e identifica a conta: único no banco inteiro.
+  webhook_locator text not null default replace(gen_random_uuid()::text, '-', ''),
+
   -- Provedor: texto sem CHECK fechado de vocabulário. A FORMA é o que o banco
   -- confere; o registro de adaptadores do TypeScript é quem diz quais existem.
   provider text not null,
@@ -106418,10 +106427,15 @@ create table if not exists public.organization_payment_gateways (
   -- linha, porque a cobrança já emitida aponta para ela.
   is_active boolean not null default true,
 
-  created_by uuid,
+  created_by uuid references auth.users(id) on delete set null,
   updated_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+
+  -- Próxima fatia: `pagamento_recebimentos.gateway_id` com FK composta
+  -- `(organization_id, gateway_id)` — uma cobrança não aponta para a conta de
+  -- outra empresa nem por erro de código.
+  unique (organization_id, id),
 
   constraint organization_payment_gateways_provider_forma
     check (provider ~ '^[a-z][a-z0-9_]{2,31}$'),
@@ -106447,6 +106461,11 @@ create unique index if not exists organization_payment_gateways_uma_ativa_por_em
   on public.organization_payment_gateways (organization_id)
   where is_active;
 
+-- O localizador identifica a conta no aviso (§8.4): único no banco inteiro,
+-- não só por empresa, para um aviso não achar duas contas.
+create unique index if not exists organization_payment_gateways_webhook_locator_idx
+  on public.organization_payment_gateways (webhook_locator);
+
 -- Índice para listar as contas de uma empresa por data de criação.
 create index if not exists organization_payment_gateways_org_idx
   on public.organization_payment_gateways (organization_id, created_at desc);
@@ -106463,6 +106482,10 @@ begin
       'teste | producao, DERIVADO do prefixo da chave ao salvar — campo digitado deixaria gravar producao com chave de teste.';
     comment on column public.organization_payment_gateways.api_key_last4 is
       'Últimos 4 caracteres da credencial, em claro, para a tela identificar qual chave está configurada sem receber a chave.';
+    comment on column public.organization_payment_gateways.webhook_id is
+      'Id do aviso devolvido pelo gateway ao registrar o aviso por API.';
+    comment on column public.organization_payment_gateways.webhook_locator is
+      'Localizador da conta na query da rota de aviso (§8.4): próprio da conexão, NÃO é segredo, e único no banco inteiro (índice único).';
     comment on column public.organization_payment_gateways.webhook_secret_last4 is
       'Últimos 4 caracteres do segredo do aviso, em claro. As quatro colunas do segredo andam juntas ou são todas nulas.';
     comment on column public.organization_payment_gateways.account_id is
@@ -106475,6 +106498,8 @@ begin
       'Desligar sem apagar: a organização para de cobrar e a credencial continua na linha, porque cobrança já emitida aponta para ela. No máximo uma ativa por empresa (índice único parcial).';
     comment on index public.organization_payment_gateways_uma_ativa_por_empresa is
       'No máximo UMA conta ativa por empresa (#4093/#4241): a anterior fica inativa, nunca é apagada, porque cobrança emitida aponta para ela.';
+    comment on index public.organization_payment_gateways_webhook_locator_idx is
+      'O localizador identifica a conta no aviso (§8.4) e precisa ser único no banco inteiro, não só por empresa.';
   end if;
 end
 $conta_de_recebimento_comentarios$;
@@ -106505,7 +106530,7 @@ drop policy if exists tenant_isolation_organization_payment_gateways_write on pu
 revoke all on public.organization_payment_gateways from anon;
 revoke all on public.organization_payment_gateways from authenticated;
 grant select (
-  id, organization_id, provider, mode, api_key_last4,
+  id, organization_id, webhook_locator, provider, mode, api_key_last4,
   webhook_id, webhook_secret_last4,
   account_id, account_name, prontidao, prontidao_em,
   is_active, created_by, updated_by, created_at, updated_at
@@ -106518,7 +106543,7 @@ drop view if exists public.organization_payment_gateways_safe;
 create view public.organization_payment_gateways_safe
   with (security_invoker = true)
   as
-  select id, organization_id, provider, mode, api_key_last4,
+  select id, organization_id, webhook_locator, provider, mode, api_key_last4,
          webhook_id, webhook_secret_last4,
          account_id, account_name, prontidao, prontidao_em,
          is_active, created_by, updated_by, created_at, updated_at
