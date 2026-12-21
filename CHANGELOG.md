@@ -12,29 +12,49 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ### Corrigido
 
-- **O worker de voz passa a respeitar o agente gravado na ligação (base para o Cold Call)** Uma ligação criada com `voice_calls.ai_agent_id` preenchido era atendida pelo primeiro agente de voz ativo da organização, ignorando o agente da linha. Agora o worker busca esse agente pelo id, desde que seja da mesma organização, do canal de voz e esteja ativo, e a sessão usa o prompt, a voz e a configuração dele; quando a coluna está vazia, aponta para um agente inválido, de outra organização, de outro canal ou inativo, a ligação continua caindo num agente de voz ativo da organização, como antes, e sem agente ativo encerra igual. A rota `POST /api/v1/calls` segue sem preencher a coluna; quem grava a ligação com o id passa a ser respeitado. O agente escolhido por número na tela de Telefonia ainda não é aplicado à ligação recebida.
+- **O worker de voz passa a respeitar o agente gravado na ligação (base para o Cold Call)** Uma ligação criada com `voice_calls.ai_agent_id` preenchido era atendida por um agente de voz ativo da organização, ignorando o agente da linha. Agora o worker busca esse agente pelo id, desde que seja da mesma organização, do canal de voz e esteja ativo, e a sessão usa o prompt, a voz e a configuração dele; quando a coluna está vazia, aponta para um agente inválido, de outra organização, de outro canal ou inativo, a ligação continua caindo num agente de voz ativo da organização, como antes, e sem agente ativo encerra igual. A rota `POST /api/v1/calls` segue sem preencher a coluna; quem grava a ligação com o id passa a ser respeitado. O agente escolhido por número na tela de Telefonia ainda não é aplicado à ligação recebida.
 
-  Refs #6029.
+  Contribuição de @webtecnica (#6775, a partir do pedido de @jsimon-ai na #6029).
 
 - **Textos de tela montados na hora passam a ser traduzidos em inglês, espanhol e francês** As frases que ainda eram montadas com interpolação em `t()` ou direto no JSX, sem uma chave de catálogo, agora usam chaves fixas com placeholders e tradução em inglês, espanhol e francês. O lote cobre as 14 montagens restantes da lista 1 da issue #6630 em cobrança, Google Agenda, ações de agentes, regras de resposta, relatório do dia, produtos, horários da equipe, painel de marcação, base de conhecimento e alternador de tema. Nenhum texto muda em português.
 
-- **A recusa de pedido LGPD alcança o store/redact retido pela trava da reinstalação recente** Um pedido `store/redact` da Nuvemshop parado em revisão pela trava de reinstalação recente não podia ser recusado: a trava já soma uma tentativa no claim, e a regra de recusa só aceitava pedido `received` sem nenhuma passada. Agora o worker grava a marca de execução (`execucao_iniciada_em`) depois de passar pela trava e antes do primeiro efeito colateral, e a recusa aceita esse `pending_review` quando a coluna está nula e o pedido não tem aprovação manual. O pedido que parou na trava sem executar nada pode ser recusado, com o mesmo motivo e aviso ao titular de antes; o que já executou uma passada continua não recusável (409), inclusive se um retry posterior cair na trava e sobrescrever o motivo. A verificação é feita no próprio update da recusa, e os pedidos anteriores à coluna foram marcados de forma conservadora como executados. Nada a fazer na atualização; a coluna é adicionada pela migration 9784.
+  Contribuição de @webtecnica (#6761, a partir do relato de @rapyogo na #6630).
+
+- **A recusa de pedido LGPD alcança o store/redact retido pela trava da reinstalação recente** Um pedido `store/redact` da Nuvemshop parado em revisão pela trava de reinstalação recente não podia ser recusado. Agora o worker grava a marca de execução (`execucao_iniciada_em`) antes do primeiro efeito do pedido, e a recusa passa a aceitar o pedido que parou na trava sem executar nada, com o mesmo motivo e o mesmo aviso ao titular de antes. Pedido que já começou a ser executado continua não recusável (409), e os pedidos anteriores à coluna são tratados como já executados. Nada a fazer na atualização; a coluna é adicionada pela migration 9784.
+
+  Contribuição de @webtecnica (#6762, a partir da #6741).
 
 - **Filtro de risco do Admin › LGPD não esvazia mais a página** No `GET /api/v1/admin/lgpd/requests`, o filtro `risk_level` era aplicado em memória depois do corte da página (`limit`). Com 50 pedidos abertos de outro nível na frente, a página voltava vazia com `has_more: false` e `cursor: null`, escondendo o pedido procurado na página seguinte. Agora o recorte de `due_at` do nível entra na consulta antes do corte (exato para `expired`) e a rota pagina em laço até encher a página filtrada ou esgotar os candidatos, pela mesma régua de `computeRiskLevel`. A ordem (`due_at`, `received_at`), os demais filtros, o `limit`, o `cursor`/`has_more` e a exclusão de pedidos encerrados em filtro de risco seguem iguais; sem `risk_level`, a paginação continua a de antes.
 
+  Contribuição de @webtecnica (#6765, a partir da #6759).
+
 - **Uma pesquisa vencida já não impede a próxima avaliação** Se o cliente não respondeu à última pesquisa de satisfação e o prazo já passou, o próximo atendimento na mesma conversa pode pedir uma nova nota. Antes, a pergunta podia ficar bloqueada até alguém consultar as métricas. A pesquisa anterior fica sem nota e não altera a média.
+
+  Contribuição de @samirhvbr (#6772).
 
 - **A pesquisa de satisfação não encerra o atendimento por engano ao receber 15, 25, 35, 45 ou 55** Com uma pesquisa de satisfação em aberto, uma mensagem como **15** podia virar nota 1 e encerrar a conversa de novo. Agora esses números seguem para o atendimento. Uma resposta como **4** ou **4 de 5** continua valendo como nota.
 
+  Contribuição de @samirhvbr (#6771).
+
 - **O checklist por card inclui as etapas que ficavam fora da primeira página** Em **Tarefas › Por card**, um checklist podia parecer concluído quando o banco devolvia só parte das tarefas. Agora a tela recebe também as etapas, os itens avulsos e as marcações das páginas seguintes. Se a leitura ficar incompleta, a tela avisa em vez de mostrar um progresso incorreto.
+
+  Contribuição de @samirhvbr (#6774).
 
 - **Tarefas atrasadas não ocupam o espaço dos lembretes de próximos prazos** Em **Tarefas**, 200 tarefas vencidas nas últimas 24 horas podiam impedir o aviso de uma tarefa que venceria em meia hora. Agora cada rodada consulta separadamente até 200 tarefas vencidas e até 200 que ainda vão vencer. As preferências de aviso de cada pessoa continuam valendo.
 
+  Contribuição de @samirhvbr (#6773).
+
 - **O teste do agente mostra o consumo e o custo da resposta** Na aba **Testar**, o resultado mostra os tokens de entrada e saída e o custo somado das chamadas daquele teste. Um teste sem chamadas mostra zero. Se a consulta do consumo falhar, a resposta continua disponível e os valores ficam em branco (—).
 
-- **A chave da pergunta do formulário pode ser digitada sem perder o foco** Em **Webhooks**, ao personalizar as perguntas de uma fonte, o campo **Chave enviada ao CRM** perdia o foco a cada letra. Agora é possível substituir a chave sugerida de uma só vez, sem clicar de novo no campo entre as letras. Crédito: @samirhvbr.
+  Contribuição de @samirhvbr (#6768, a partir do relato de @hudson-souza-mkt na #5021).
 
-- **As perguntas do formulário mantêm as edições feitas enquanto a gravação termina** Em **Webhooks**, quando a confirmação de uma gravação demorava, ela podia apagar o que você tinha acabado de digitar. Agora as alterações mais recentes continuam no formulário e o botão **Salvar perguntas** fica disponível para gravá-las. Crédito: @samirhvbr.
+- **A chave da pergunta do formulário pode ser digitada sem perder o foco** Em **Webhooks**, ao personalizar as perguntas de uma fonte, o campo **Chave enviada ao CRM** perdia o foco a cada letra. Agora é possível substituir a chave sugerida de uma só vez, sem clicar de novo no campo entre as letras.
+
+  Contribuição de @samirhvbr (#6769).
+
+- **As perguntas do formulário mantêm as edições feitas enquanto a gravação termina** Em **Webhooks**, quando a confirmação de uma gravação demorava, ela podia apagar o que você tinha acabado de digitar. Agora as alterações mais recentes continuam no formulário e o botão **Salvar perguntas** fica disponível para gravá-las.
+
+  Contribuição de @samirhvbr (#6770).
 
 ## [1.166.0] — 2026-12-21
 
