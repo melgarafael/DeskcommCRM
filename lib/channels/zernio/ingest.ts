@@ -73,6 +73,13 @@ export interface ZernioIngestResult {
    * pode falar por cima do atendente.
    */
   pausaDaIANaoGravada?: MotivoDaPausaNaoGravada;
+  /**
+   * A saída manual NÃO pausou a IA porque a conexão optou por não pausar antes
+   * da primeira resposta do contato (#6779). Vai no corpo arquivado do webhook:
+   * é o rastro de por que a IA falou logo depois de uma pessoa — o mesmo papel
+   * do `pausa_pulada` no audit do WhatsApp.
+   */
+  pausaPulada?: string;
 }
 
 /** Aviso durável de que a pausa da IA não foi garantida (#534). */
@@ -214,6 +221,8 @@ export async function ingestZernioInbound(
     }
     /** Preenchido quando a pausa da IA falhou — sobe no resultado (#534). */
     let pausaDaIANaoGravada: MotivoDaPausaNaoGravada | undefined;
+    /** Motivo de a pausa ter sido dispensada (#6779) — sobe no resultado. */
+    let pausaPulada: string | null = null;
     if (input.socialMessage) {
       // A plataforma vai CRUA para uma coluna com CHECK. Num clone cujo banco
       // ainda não conhece esta rede, o INSERT volta 23514 — e como o provedor
@@ -303,7 +312,7 @@ export async function ingestZernioInbound(
         // #6779: opção POR CONEXÃO — quando ligada e o contato ainda não
         // respondeu (`last_inbound_at` nulo), a pausa é dispensada. Fora disso
         // (ou em falha de leitura) a pausa acontece como sempre.
-        const pausaPulada = await pularPausaDaConexaoAntesDaPrimeiraResposta(admin, {
+        pausaPulada = await pularPausaDaConexaoAntesDaPrimeiraResposta(admin, {
           organizationId: input.organizationId,
           channelSessionId: input.channelSessionId,
           conversationId: existente.id,
@@ -330,6 +339,7 @@ export async function ingestZernioInbound(
       conversationId: existente.id,
       messageId: inseridaNaExistente,
       ...(pausaDaIANaoGravada ? { pausaDaIANaoGravada } : {}),
+      ...(pausaPulada ? { pausaPulada } : {}),
     };
   }
 
@@ -414,11 +424,12 @@ export async function ingestZernioInbound(
   // cada número novo da lista ficava com a IA calada pelo prazo do atendimento
   // manual — justamente quando as respostas chegam juntas.
   let pausaDaIANaoGravada: MotivoDaPausaNaoGravada | undefined;
+  let pausaPulada: string | null = null;
   if (ehRespostaManual(msg)) {
     // #6779: opção POR CONEXÃO — ligada e contato ainda sem resposta
     // (`last_inbound_at` nulo) dispensa a pausa; qualquer outra combinação
     // (ou falha de leitura) pausa como hoje.
-    const pausaPulada = await pularPausaDaConexaoAntesDaPrimeiraResposta(admin, {
+    pausaPulada = await pularPausaDaConexaoAntesDaPrimeiraResposta(admin, {
       organizationId: input.organizationId,
       channelSessionId: input.channelSessionId,
       conversationId,
@@ -442,6 +453,7 @@ export async function ingestZernioInbound(
     conversationId,
     messageId: inserted,
     ...(pausaDaIANaoGravada ? { pausaDaIANaoGravada } : {}),
+    ...(pausaPulada ? { pausaPulada } : {}),
   };
 }
 

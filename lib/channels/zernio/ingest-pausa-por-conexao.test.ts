@@ -9,7 +9,11 @@
  *      existente e conversa nova);
  *   2. opção LIGADA + `last_inbound_at` preenchido → pausa como hoje;
  *   3. opção AUSENTE ou `false` (ou `"true"` string) → pausa como hoje;
- *   4. falha de leitura da conexão ou da conversa → pausa (fail-closed).
+ *   4. falha de leitura da conexão ou da conversa → pausa (fail-closed);
+ *   5. a opção lida é a da conexão DA MENSAGEM: outra conexão da mesma
+ *      organização com a opção ligada não dispensa a pausa;
+ *   6. a dispensa sobe no resultado (`pausaPulada`), que é o corpo arquivado
+ *      do webhook — o rastro de por que a IA falou depois de uma pessoa.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,6 +26,8 @@ import {
 const ops: { tabela: string; op: string; payload?: unknown }[] = [];
 let conversaExistente: { id: string; contact_id: string } | null = null;
 let metadataDoCanal: unknown = null;
+/** Outra conexão da MESMA organização (item 5). */
+let metadataDeOutraConexao: unknown = null;
 let erroCanal: { message: string } | null = null;
 let erroConversa: { message: string } | null = null;
 let lastInboundAt: string | null = null;
@@ -29,12 +35,16 @@ let insertDuplicado = false;
 
 function building(tabela: string, op: string, payload?: unknown): Record<string, unknown> {
   let projection = "";
+  const filtros: Record<string, unknown> = {};
   const b: Record<string, unknown> = {
     select: (cols?: unknown) => {
       if (typeof cols === "string") projection = cols;
       return b;
     },
-    eq: () => b,
+    eq: (coluna: string, valor: unknown) => {
+      filtros[coluna] = valor;
+      return b;
+    },
     in: () => b,
     gte: () => b,
     is: () => b,
@@ -59,7 +69,14 @@ function building(tabela: string, op: string, payload?: unknown): Record<string,
     }
     if (tabela === "channel_sessions" && op === "select") {
       if (erroCanal) return { data: null, error: erroCanal };
-      return { data: { metadata: metadataDoCanal }, error: null };
+      // O dublê respeita os `.eq(...)`: a OUTRA conexão da org vem primeiro, e só
+      // o filtro pela conexão da mensagem chega à `sess-1` (item 5).
+      const linhas: Record<string, unknown>[] = [
+        { id: "sess-outra", organization_id: "org-1", metadata: metadataDeOutraConexao },
+        { id: "sess-1", organization_id: "org-1", metadata: metadataDoCanal },
+      ];
+      const achada = linhas.find((l) => Object.entries(filtros).every(([c, v]) => l[c] === v));
+      return { data: achada ? { metadata: achada.metadata } : null, error: null };
     }
     if (tabela === "messages" && op === "insert") {
       if (insertDuplicado) return { data: null, error: { code: "23505", message: "duplicate key" } };
@@ -158,6 +175,7 @@ beforeEach(() => {
   ops.length = 0;
   conversaExistente = { id: "conv-antiga", contact_id: "contact-antigo" };
   metadataDoCanal = null;
+  metadataDeOutraConexao = null;
   erroCanal = null;
   erroConversa = null;
   lastInboundAt = null;
@@ -179,6 +197,7 @@ describe("conversa que JÁ EXISTE", () => {
     const r = await ingestZernioInbound(admin, { ...ENTRADA, payload: saidaPeloCelular() });
 
     expect(r.status).toBe("ingested");
+    expect(r.pausaPulada).toBe(MOTIVO_PAUSA_PULADA_CONEXAO_SEM_RESPOSTA);
     expect(pausa()).not.toHaveBeenCalled();
     expect(mexeuNoSilencio()).toBe(false);
     expect(infoSpy).toHaveBeenCalledWith(
@@ -194,8 +213,9 @@ describe("conversa que JÁ EXISTE", () => {
   it("opção LIGADA mas o contato JÁ respondeu (`last_inbound_at` preenchido) → pausa como hoje", async () => {
     metadataDoCanal = LIGADA;
     lastInboundAt = "2026-12-21T12:00:00.000Z";
-    await ingestZernioInbound(admin, { ...ENTRADA, payload: saidaPeloCelular() });
+    const r = await ingestZernioInbound(admin, { ...ENTRADA, payload: saidaPeloCelular() });
 
+    expect(r.pausaPulada).toBeUndefined();
     expect(pausa()).toHaveBeenCalledTimes(1);
     expect(pausa()).toHaveBeenCalledWith(
       admin,
@@ -214,6 +234,16 @@ describe("conversa que JÁ EXISTE", () => {
     await ingestZernioInbound(admin, { ...ENTRADA, payload: saidaPeloCelular() });
 
     expect(pausa()).toHaveBeenCalledTimes(1);
+  });
+
+  it("⭐ outra conexão da org LIGADA e a da mensagem não → pausa como hoje", async () => {
+    metadataDeOutraConexao = LIGADA;
+    metadataDoCanal = {};
+    lastInboundAt = null;
+    const r = await ingestZernioInbound(admin, { ...ENTRADA, payload: saidaPeloCelular() });
+
+    expect(pausa()).toHaveBeenCalledTimes(1);
+    expect(r.pausaPulada).toBeUndefined();
   });
 
   it("falha na leitura da conexão → pausa (fail-closed)", async () => {
@@ -246,6 +276,7 @@ describe("conversa NOVA", () => {
     const r = await ingestZernioInbound(admin, { ...ENTRADA, payload: saidaPeloCelular() });
 
     expect(r.status).toBe("ingested");
+    expect(r.pausaPulada).toBe(MOTIVO_PAUSA_PULADA_CONEXAO_SEM_RESPOSTA);
     expect(pausa()).not.toHaveBeenCalled();
     expect(mexeuNoSilencio()).toBe(false);
     expect(infoSpy).toHaveBeenCalledWith(
@@ -268,6 +299,15 @@ describe("conversa NOVA", () => {
       admin,
       expect.objectContaining({ conversationId: "conv-1", canal: "zernio" }),
     );
+  });
+
+  it("⭐ outra conexão da org LIGADA e a da mensagem não → pausa como hoje", async () => {
+    metadataDeOutraConexao = LIGADA;
+    metadataDoCanal = {};
+    const r = await ingestZernioInbound(admin, { ...ENTRADA, payload: saidaPeloCelular() });
+
+    expect(pausa()).toHaveBeenCalledTimes(1);
+    expect(r.pausaPulada).toBeUndefined();
   });
 
   it("opção ausente → pausa como hoje", async () => {
