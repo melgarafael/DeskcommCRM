@@ -1973,6 +1973,10 @@ export const AUDIT_ACTIONS = [
   // `resource_id` é o id da linha estornada. Repetir o estorno não audita de
   // novo.
   "cobranca.indicacao_estornada",
+  // Uma pessoa (admin) recusou um pedido LGPD que nada tinha executado (#6680).
+  // `resource_id` é o pedido; metadata `refused_reason` (texto de quem recusou),
+  // `request_type` e `status_anterior`.
+  "lgpd.request_refused",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
