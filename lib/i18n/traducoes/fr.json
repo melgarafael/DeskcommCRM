@@ -17933,5 +17933,9 @@
   "ontem às {hora}": "hier à {hora}",
   "há {n} min": "il y a {n} min",
   "há {n} h": "il y a {n} h",
-  "há {n} d": "il y a {n} j"
+  "há {n} d": "il y a {n} j",
+  "Uma estrela no GitHub ajuda este projeto": "Une étoile sur GitHub aide ce projet",
+  "Este sistema é gratuito e de código aberto, mantido por uma comunidade. A estrela é um marcador público no GitHub: mostra que o projeto é útil e faz ele aparecer para mais gente. Para dar a sua, entre na sua conta do GitHub e clique em ☆ Star, no topo da página. Não muda nada na sua instalação.": "Ce système est gratuit et open source, maintenu par une communauté. L'étoile est un marque-page public sur GitHub : elle montre que le projet est utile et aide d'autres personnes à le trouver. Pour donner la vôtre, connectez-vous à votre compte GitHub et cliquez sur ☆ Star, en haut de la page. Cela ne change rien à votre installation.",
+  "Abrir o projeto no GitHub": "Ouvrir le projet sur GitHub",
+  "Já dei / não mostrar de novo": "C'est fait / ne plus afficher"
 }

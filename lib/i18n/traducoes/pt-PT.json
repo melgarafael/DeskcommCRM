@@ -531,5 +531,7 @@
   "Salvar percentual": "Guardar percentagem",
   "Percentual de comissão salvo.": "Percentagem de comissão guardada.",
   "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.": "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela continuam bloqueados por precaução.",
-  "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": "{n} agendas conectadas não estão a atualizar. Os horários delas continuam bloqueados por precaução."
+  "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": "{n} agendas conectadas não estão a atualizar. Os horários delas continuam bloqueados por precaução.",
+  "Este sistema é gratuito e de código aberto, mantido por uma comunidade. A estrela é um marcador público no GitHub: mostra que o projeto é útil e faz ele aparecer para mais gente. Para dar a sua, entre na sua conta do GitHub e clique em ☆ Star, no topo da página. Não muda nada na sua instalação.": "Este sistema é gratuito e de código aberto, mantido por uma comunidade. A estrela é um marcador público no GitHub: mostra que o projeto é útil e faz com que mais pessoas o encontrem. Para dar a sua, inicie sessão na sua conta do GitHub e clique em ☆ Star, no topo da página. Não muda nada na sua instalação.",
+  "Já dei / não mostrar de novo": "Já dei / não voltar a mostrar"
 }

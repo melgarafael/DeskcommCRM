@@ -16232,5 +16232,9 @@
   "O negócio não será ganho, perdido nem apagado. A classificação pode ser desfeita.": "The deal will not be won, lost, or deleted. The classification can be undone.",
   "Confirmar classificação": "Confirm classification",
   "Restaurar como comercial": "Restore as commercial",
-  "Classificar como não comercial": "Mark as non-commercial"
+  "Classificar como não comercial": "Mark as non-commercial",
+  "Uma estrela no GitHub ajuda este projeto": "A star on GitHub helps this project",
+  "Este sistema é gratuito e de código aberto, mantido por uma comunidade. A estrela é um marcador público no GitHub: mostra que o projeto é útil e faz ele aparecer para mais gente. Para dar a sua, entre na sua conta do GitHub e clique em ☆ Star, no topo da página. Não muda nada na sua instalação.": "This system is free and open source, maintained by a community. A star is a public bookmark on GitHub: it shows the project is useful and helps more people find it. To give yours, sign in to your GitHub account and click ☆ Star at the top of the page. It doesn't change anything in your installation.",
+  "Abrir o projeto no GitHub": "Open the project on GitHub",
+  "Já dei / não mostrar de novo": "Done / don't show again"
 }

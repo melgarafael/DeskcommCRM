@@ -6243,5 +6243,9 @@
   "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": "有 {n} 个已连接的日历未更新。其时段仍出于谨慎被锁定。",
   "algum tempo": "一段时间",
   "hoje às {hora}": "今天 {hora}",
-  "ontem às {hora}": "昨天 {hora}"
+  "ontem às {hora}": "昨天 {hora}",
+  "Uma estrela no GitHub ajuda este projeto": "在 GitHub 上点一颗星，就是在帮助这个项目",
+  "Este sistema é gratuito e de código aberto, mantido por uma comunidade. A estrela é um marcador público no GitHub: mostra que o projeto é útil e faz ele aparecer para mais gente. Para dar a sua, entre na sua conta do GitHub e clique em ☆ Star, no topo da página. Não muda nada na sua instalação.": "本系统免费且开源，由社区维护。星标是 GitHub 上的公开标记：它表明这个项目有用，并让更多人发现它。要点亮星标，请登录你的 GitHub 账号，然后点击页面顶部的 ☆ Star。这不会改变你的安装中的任何内容。",
+  "Abrir o projeto no GitHub": "在 GitHub 上打开项目",
+  "Já dei / não mostrar de novo": "已点过 / 不再显示"
 }

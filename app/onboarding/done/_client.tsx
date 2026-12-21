@@ -6,6 +6,7 @@ import { useT } from "@/hooks/i18n/useT";
 
 import { OnboardingActions } from "../_components/OnboardingActions";
 import { Button } from "@/components/ui/button";
+import { PedidoDeEstrela } from "@/components/branding/PedidoDeEstrela";
 import { finishOnboarding } from "@/app/actions/onboarding/finishOnboarding";
 import type { ItemDoResumo } from "@/lib/onboarding/passos";
 import type { PecaDoSistema } from "@/lib/onboarding/o-que-mais-existe";
@@ -15,6 +16,7 @@ export function DoneClient({
   pecas,
   noAr,
   mostrarBlueprint = false,
+  enderecoDaEstrela = null,
 }: {
   itens: ItemDoResumo[];
   pecas: PecaDoSistema[];
@@ -29,6 +31,11 @@ export function DoneClient({
    * Ausente/false não muda nada para quem não usa: o wizard termina igual.
    */
   mostrarBlueprint?: boolean;
+  /**
+   * Preenchido só quando a página decidiu que o pedido de estrela pode
+   * aparecer (dono da instalação, marca do produto, atendente no ar).
+   */
+  enderecoDaEstrela?: string | null;
 }) {
   const t = useT();
   const [pending, startTransition] = useTransition();
@@ -66,6 +73,8 @@ export function DoneClient({
         <h2 className="text-2xl font-bold tracking-tight">{titulo}</h2>
         <p className="text-sm text-muted-foreground">{resumo}</p>
       </header>
+
+      {noAr && enderecoDaEstrela ? <PedidoDeEstrela endereco={enderecoDaEstrela} /> : null}
 
       <div className="space-y-6 rounded-lg border bg-surface p-6">
         <ul className="space-y-2 text-sm">

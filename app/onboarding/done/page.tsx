@@ -4,6 +4,7 @@ import { loadOnboardingState } from "@/app/actions/onboarding/_shared";
 import { resumoDoOnboarding } from "@/lib/onboarding/passos";
 import { createClient } from "@/lib/supabase/server";
 import { env } from "@/lib/env";
+import { enderecoDaEstrelaPara } from "@/lib/branding/saida";
 import { oQueMaisExiste } from "@/lib/onboarding/o-que-mais-existe";
 import { DoneClient } from "./_client";
 
@@ -37,6 +38,10 @@ export default async function DonePage() {
   const noAr = (publicados ?? []).length > 0;
 
   const mostrarBlueprint = !state.blueprint?.aplicado && !state.blueprint?.skipped;
+  // O pedido de estrela só acompanha o "Tudo pronto!" — o atendente no ar.
+  const enderecoDaEstrela = noAr
+    ? await enderecoDaEstrelaPara(user.is_platform_admin, activeOrg.orgId)
+    : null;
 
   return (
     <DoneClient
@@ -44,6 +49,7 @@ export default async function DonePage() {
       pecas={oQueMaisExiste()}
       noAr={noAr}
       mostrarBlueprint={mostrarBlueprint}
+      enderecoDaEstrela={enderecoDaEstrela}
     />
   );
 }
