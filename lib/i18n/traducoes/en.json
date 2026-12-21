@@ -16213,5 +16213,8 @@
   "O negócio não será ganho, perdido nem apagado. A classificação pode ser desfeita.": "The deal will not be won, lost, or deleted. The classification can be undone.",
   "Confirmar classificação": "Confirm classification",
   "Restaurar como comercial": "Restore as commercial",
-  "Classificar como não comercial": "Mark as non-commercial"
+  "Classificar como não comercial": "Mark as non-commercial",
+  "Informe o motivo da classificação como não comercial.": "Provide the reason for the non-commercial classification.",
+  "O motivo precisa de pelo menos 3 caracteres.": "The reason needs at least 3 characters.",
+  "O motivo passa de 200 caracteres; resuma o que decide o caso.": "The reason goes over 200 characters; summarize what decides the case."
 }
