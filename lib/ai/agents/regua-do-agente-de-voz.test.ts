@@ -29,15 +29,14 @@ function consultaFalsa(chamadas: Chamada[]) {
 }
 
 describe("aplicarReguaDoAgenteDeVoz: régua única dos leitores de voz (#6776)", () => {
-  it("aplica canal voice, org, ativo, paused_at nulo e archived_at nulo, nessa ordem", () => {
+  it("aplica canal voice, ativo, paused_at nulo e archived_at nulo, nessa ordem", () => {
     const chamadas: Chamada[] = [];
     const consulta = consultaFalsa(chamadas);
 
-    const devolvida = aplicarReguaDoAgenteDeVoz(consulta, "org-1");
+    const devolvida = aplicarReguaDoAgenteDeVoz(consulta);
 
     expect(devolvida).toBe(consulta);
     expect(chamadas).toEqual([
-      ["eq", "organization_id", "org-1"],
       ["eq", "channel", "voice"],
       ["eq", "is_active", true],
       ["is", "paused_at", null],

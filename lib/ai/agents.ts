@@ -97,8 +97,11 @@ export async function getActiveVoiceAgent(
   organizationId: string,
 ): Promise<VoiceAgentConfig | null> {
   const supabase = createAdminClient();
-  const consulta = supabase.from("ai_agents").select("id, system_prompt, config");
-  const { data, error } = await aplicarReguaDoAgenteDeVoz(consulta, organizationId)
+  const consulta = supabase
+    .from("ai_agents")
+    .select("id, system_prompt, config")
+    .eq("organization_id", organizationId);
+  const { data, error } = await aplicarReguaDoAgenteDeVoz(consulta)
     // #6777: queda determinística — o marcado como padrão primeiro, depois o
     // mais antigo (não existe índice único para "só um agente de voz ativo").
     .order("is_default", { ascending: false })
@@ -129,8 +132,12 @@ export async function getVoiceAgentById(
   agentId: string,
 ): Promise<VoiceAgentConfig | null> {
   const supabase = createAdminClient();
-  const consulta = supabase.from("ai_agents").select("id, system_prompt, config").eq("id", agentId);
-  const { data, error } = await aplicarReguaDoAgenteDeVoz(consulta, organizationId).maybeSingle();
+  const consulta = supabase
+    .from("ai_agents")
+    .select("id, system_prompt, config")
+    .eq("id", agentId)
+    .eq("organization_id", organizationId);
+  const { data, error } = await aplicarReguaDoAgenteDeVoz(consulta).maybeSingle();
 
   if (error || !data) return null;
 

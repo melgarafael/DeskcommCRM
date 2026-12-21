@@ -11,16 +11,19 @@
  * `no-ar.ts` exclui `voice` de propósito (a voz é cadastrada/ativada fora da
  * conversa de mensagens); por isso a régua da voz mora aqui, e os dois leitores
  * a aplicam pelo mesmo helper.
+ *
+ * O `organization_id` NÃO entra aqui: cada leitor o escreve na própria cadeia,
+ * onde `tests/unit/admin-client-exige-filtro-de-tenant.test.ts` o enxerga (a
+ * cerca lê a cadeia que começa em `.from(...)`, não o corpo deste helper).
  */
 export interface ConsultaQueFiltraAgente {
   eq(coluna: string, valor: unknown): ConsultaQueFiltraAgente;
   is(coluna: string, valor: null | boolean): ConsultaQueFiltraAgente;
 }
 
-export function aplicarReguaDoAgenteDeVoz<T>(consulta: T, organizationId: string): T {
+export function aplicarReguaDoAgenteDeVoz<T>(consulta: T): T {
   const filtrada = consulta as unknown as ConsultaQueFiltraAgente;
   return filtrada
-    .eq("organization_id", organizationId)
     .eq("channel", "voice")
     .eq("is_active", true)
     .is("paused_at", null)
