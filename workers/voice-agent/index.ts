@@ -385,8 +385,8 @@ type FaseDeLeituraNoBanco = { prazoVencido: boolean };
 async function comPrazoDaLeituraNoBanco<T>(
   socket: net.Socket,
   uuid: string,
-  ler: (fase: FaseDeLeituraNoBanco) => Promise<T | null>,
-): Promise<T | null> {
+  ler: (fase: FaseDeLeituraNoBanco) => Promise<T | null | undefined>,
+): Promise<T | null | undefined> {
   const fase: FaseDeLeituraNoBanco = { prazoVencido: false };
   let temporizador: ReturnType<typeof setTimeout> | undefined;
   const prazo = new Promise<typeof PRAZO_VENCIDO>((resolve) => {
@@ -503,10 +503,10 @@ async function atenderAudioSocket(socket: net.Socket, uuid: string, leftover: Bu
 
 /**
  * A fase de LEITURA no banco do atendimento (#6799): tudo que precisa ser lido
- * antes de abrir a ponte e a sessão. Devolve `null` quando a ligação já foi
- * encerrada (recusa, org suspensa, sem agente, claim perdido) ou quando o
- * prazo estourou — nesse caso para entre as idas ao banco, sem abrir a ponte e
- * sem gravar o claim depois do encerramento.
+ * antes de abrir a ponte e a sessão. Devolve valor falso (`null`/`undefined`)
+ * quando a ligação já foi encerrada (recusa, org suspensa, sem agente, claim
+ * perdido) ou quando o prazo estourou — nesse caso para entre as idas ao banco,
+ * sem abrir a ponte e sem gravar o claim depois do encerramento.
  */
 async function prepararAtendimento(
   socket: net.Socket,
@@ -523,7 +523,7 @@ async function prepararAtendimento(
   if (error || !callRow) {
     console.error(`[audiosocket] uuid ${uuid} não corresponde a nenhuma voice_calls — encerrando`);
     socket.end();
-    return null;
+    return;
   }
 
   // Recusada pela tela enquanto tocava (`lib/voip/recusar-chamada-sip.ts`): a
@@ -534,7 +534,7 @@ async function prepararAtendimento(
   if (callRow.status === "ended") {
     console.info(`[audiosocket] chamada ${callRow.id} já encerrada (${callRow.end_reason ?? "sem motivo"}) — desligando`);
     socket.end();
-    return null;
+    return;
   }
 
   // O idioma ATIVO da organização (#6030) — o mesmo `organizations.locale` que
@@ -582,7 +582,7 @@ async function prepararAtendimento(
   if (orgErr || !ehOperante(org?.status)) {
     console.warn(`[audiosocket] voz_org_suspensa org ${callRow.organization_id} — encerrando`);
     socket.end();
-    return null;
+    return;
   }
 
   // Agente da ligação (#6029): `voice_calls.ai_agent_id` manda quando aponta
@@ -603,7 +603,7 @@ async function prepararAtendimento(
   if (!agent) {
     console.error(`[audiosocket] nenhum agente de voz ativo pra org ${callRow.organization_id}`);
     socket.end();
-    return null;
+    return;
   }
 
   // Mesmo acervo que o agente de texto (WhatsApp) já usa — reaproveita
@@ -638,7 +638,7 @@ async function prepararAtendimento(
     if (claimErr) console.error(`[audiosocket] falha ao marcar chamada ${callRow.id} como atendida:`, claimErr.message);
     else console.info(`[audiosocket] chamada ${callRow.id} deixou de tocar antes do atendimento — desligando`);
     socket.end();
-    return null;
+    return;
   }
 
   // Quem está sendo atendido nesta linha. É daqui — e só daqui — que saem o
