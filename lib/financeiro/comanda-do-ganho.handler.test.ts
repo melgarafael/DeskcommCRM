@@ -162,6 +162,7 @@ function montarBanco(cenario: { funil: Row; lead?: Row; moedaOrg?: string; setti
       },
     ],
     crm_lead_links: [],
+    crm_lead_reactivations: [],
     sales: [],
     sale_items: [],
     commission_rules: [],

@@ -857,6 +857,8 @@
   "Agendar um retorno para o cliente": "Müşteri için geri dönüş planla",
   "Agendar uma conversa": "Bir konuşma planla",
   "Agendas que bloqueiam este serviço": "Bu hizmeti engelleyen takvimler",
+  "Cada evento desta agenda ocupa uma vaga": "Bu takvimdeki her etkinlik bir yer tutar",
+  "Só vale com uma agenda Google ligada ao serviço.": "Yalnızca hizmete bağlı bir Google takvimi olduğunda geçerlidir.",
   "Agent arquivado.": "Asistan arşivlendi.",
   "Agent ativo": "Aktif asistan",
   "Agent criado.": "Asistan oluşturuldu.",
@@ -986,6 +988,8 @@
   "Alterar e-mail de acesso": "Giriş e-postasını değiştir",
   "Alterações aplicam no rascunho ao digitar — salve na barra de publicação.": "Değişiklikler yazdıkça taslağa uygulanır — yayın çubuğundan kaydedin.",
   "Alterações não salvas": "Kaydedilmemiş değişiklikler",
+  "Nós sem conexão:": "Bağlantısı olmayan düğümler:",
+  "Conexões inválidas:": "Geçersiz bağlantılar:",
   "Alterações sincronizadas.": "Değişiklikler senkronize edildi.",
   "Alternar seleção de todas as empresas": "Tüm şirketlerin seçimini aç/kapat",
   "Alternativa com contexto muito longo e custo baixo para tarefas de classificação.": "Sınıflandırma görevleri için çok uzun bağlamlı ve düşük maliyetli alternatif.",
@@ -11751,5 +11755,7 @@
   "Instalar o aplicativo": "Uygulamayı yükle",
   "Instale o sistema como aplicativo, no celular ou no computador, e receba os avisos.": "Sistemi telefonunuza veya bilgisayarınıza uygulama olarak kurun ve bildirimleri alın.",
   "No computador, o Chrome e o Edge instalam pelo ícone na barra de endereço. No celular, abra este endereço no Chrome (Android) ou no Safari (iPhone).": "Bilgisayarda Chrome ve Edge, adres çubuğundaki simgeyle kurar. Telefonda bu adresi Chrome (Android) veya Safari (iPhone) ile açın.",
-  "Nova versão do sistema disponível. Recarregue a página quando terminar o que está fazendo.": "Sistemin yeni bir sürümü mevcut. Yaptığınız işi bitirdiğinizde sayfayı yeniden yükleyin."
+  "Nova versão do sistema disponível. Recarregue a página quando terminar o que está fazendo.": "Sistemin yeni bir sürümü mevcut. Yaptığınız işi bitirdiğinizde sayfayı yeniden yükleyin.",
+  "Abrir um turno quando o cliente reagir à última mensagem do agente": "Müşteri temsilcinin son mesajına tepki verdiğinde bir tur başlat",
+  "Só funciona no WhatsApp oficial: num número conectado por QR Code, ligar não faz nada. Quando o cliente reagir (👍, 👎…) à última mensagem que o agente enviou, a IA recebe a reação como texto e pode continuar a conversa. Reação a mensagem antiga, reação removida e reação a mensagem da equipe continuam apenas registradas, sem turno. Respeita atendimento humano, horário e as demais regras do agente.": "Yalnızca resmi WhatsApp'ta çalışır: QR kodla bağlanan bir numarada açmak hiçbir şey yapmaz. Müşteri temsilcinin gönderdiği son mesaja tepki verdiğinde (👍, 👎…), yapay zekâ tepkiyi metin olarak alır ve konuşmaya devam edebilir. Eski bir mesaja verilen tepki, geri alınan tepki ve ekibin mesajına verilen tepki yalnızca kaydedilir, tur açılmaz. İnsan desteğine, çalışma saatlerine ve temsilcinin diğer kurallarına uyar."
 }

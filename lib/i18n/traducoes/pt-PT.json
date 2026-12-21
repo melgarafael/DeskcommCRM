@@ -536,5 +536,9 @@
   "Informe o CNPJ da empresa para faturar à empresa.": "Informe o NIF/NIPC da empresa para faturar à empresa.",
   "CNPJ inválido": "NIF/NIPC inválido",
   "Informe o NIPC da empresa para faturar à empresa.": "Informe o NIF/NIPC da empresa para faturar à empresa.",
-  "NIPC inválido": "NIF/NIPC inválido"
+  "NIPC inválido": "NIF/NIPC inválido",
+  "Percentual inteiro de 0 a 100, sobre o preço do plano pago. Vale para a instalação inteira e para os dois painéis de indicação. Sem valor gravado, vale 20%.": "Percentagem inteira de 0 a 100, sobre o preço do plano pago. Vale para toda a instalação e para os dois painéis de indicação. Sem valor guardado, vale 20%.",
+  "O novo percentual vale para todas as indicações, inclusive as que já existiam: o \"a receber\" é calculado na hora, e o sistema não guarda a comissão de meses anteriores.": "A nova percentagem vale para todas as indicações, incluindo as que já existiam: o \"a receber\" é calculado no momento, e o sistema não guarda a comissão de meses anteriores.",
+  "Salvar percentual": "Guardar percentagem",
+  "Percentual de comissão salvo.": "Percentagem de comissão guardada."
 }
