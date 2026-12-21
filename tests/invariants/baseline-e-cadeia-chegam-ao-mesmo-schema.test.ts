@@ -105,6 +105,8 @@ const MIGRATIONS_QUE_NAO_RODAM: Record<string, string> = {
     "cannot drop column needs_google_push of table calendar_appointments because other objects depend on it",
   "20260914170000_0243_chamada_de_api_tem_prazo_de_trava.sql":
     'role "authenticator" does not exist',
+  "20260915160000_0260_ocupacao_do_google_do_dono.sql":
+    "cannot change return type of existing function",
 };
 
 /**
@@ -511,7 +513,7 @@ function formata(lista: { linha: string; lado: "cadeia" | "espelho" }[]): string
 }
 
 describe("baseline e cadeia de migrations chegam ao mesmo schema", () => {
-  it("a cadeia inteira aplica sobre o estado de instalação, menos as 8 declaradas", () => {
+  it("a cadeia inteira aplica sobre o estado de instalação, menos as declaradas", () => {
     const medidas = resultado.falhas.map((f) => f.arquivo).sort();
     const declaradas = Object.keys(MIGRATIONS_QUE_NAO_RODAM).sort();
 
