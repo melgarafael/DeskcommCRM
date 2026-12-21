@@ -13,6 +13,8 @@ import { falhaDaEscritaDePlatformAdmin, requirePlatformAdmin } from "@/lib/auth/
 import { createAdminClient } from "@/lib/supabase/admin";
 import { audit } from "@/lib/audit";
 import { computeRiskLevel } from "@/lib/lgpd/balde-de-sla";
+import { statusEncerradosIn } from "@/lib/lgpd/status-encerrados";
+import { STATUS_ENCERRADOS } from "@/lib/lgpd/types";
 
 export const dynamic = "force-dynamic";
 
@@ -122,6 +124,10 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (status) query = query.eq("status", status);
   if (request_type) query = query.eq("request_type", request_type);
   if (tenant_id) query = query.eq("organization_id", tenant_id);
+  // Com filtro de risco, o encerrado sai já na consulta. Tirado só em memória,
+  // depois do `limit`, uma página inteira de encerrados voltava vazia com
+  // `has_more: false` e escondia o pedido aberto da página seguinte.
+  if (risk_level) query = query.not("status", "in", statusEncerradosIn());
 
   // Cursor: advance past last seen row
   if (cursorPayload) {
@@ -146,6 +152,7 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   // Enrich with risk_level
   type OrgJoin = { display_name: string; slug: string } | { display_name: string; slug: string }[] | null;
+  const encerrados = new Set<string>(STATUS_ENCERRADOS);
   const enriched = page.map((r) => {
     const rawOrg = r.organizations as OrgJoin;
     const org = Array.isArray(rawOrg) ? (rawOrg[0] ?? null) : rawOrg;
@@ -154,13 +161,15 @@ export async function GET(req: NextRequest): Promise<Response> {
       organizations: undefined,
       tenant_name: org?.display_name ?? null,
       tenant_slug: org?.slug ?? null,
-      risk_level: computeRiskLevel(r.due_at, r.received_at),
+      // Encerrado (#6752) não tem prazo correndo: mesmo contrato de prazo ausente.
+      risk_level: encerrados.has(r.status) ? "ok" : computeRiskLevel(r.due_at, r.received_at),
     };
   });
 
-  // Apply risk_level filter post-enrichment
+  // Apply risk_level filter post-enrichment. Encerrado nunca entra num filtro
+  // de risco — nem em `ok`, porque não tem risco de prazo algum (#6752).
   const filtered = risk_level
-    ? enriched.filter((r) => r.risk_level === risk_level)
+    ? enriched.filter((r) => !encerrados.has(r.status) && r.risk_level === risk_level)
     : enriched;
 
   const lastRow = filtered.at(-1);
