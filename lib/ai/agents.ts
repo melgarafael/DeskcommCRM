@@ -67,19 +67,11 @@ async function resolverChaveOpenAiDaVoz(organizationId: string): Promise<string>
   return process.env.OPENAI_API_KEY ?? "";
 }
 
-export async function getActiveVoiceAgent(organizationId: string): Promise<VoiceAgentConfig | null> {
-  const supabase = createAdminClient();
-  const { data, error } = await supabase
-    .from("ai_agents")
-    .select("id, system_prompt, config")
-    .eq("organization_id", organizationId)
-    .eq("channel", "voice")
-    .eq("is_active", true)
-    .limit(1)
-    .maybeSingle();
-
-  if (error || !data) return null;
-
+/** Monta o `VoiceAgentConfig` a partir da linha de `ai_agents`, com o mesmo parse/defaults para o ativo e para o agente escolhido pela ligação. */
+async function montarVoiceAgentConfig(
+  data: { id: string; system_prompt: string; config: unknown },
+  organizationId: string,
+): Promise<VoiceAgentConfig> {
   const cfgParsed = agentConfigSchema.safeParse({
     ...AGENT_CONFIG_DEFAULTS,
     ...((data.config ?? {}) as Record<string, unknown>),
@@ -97,4 +89,45 @@ export async function getActiveVoiceAgent(organizationId: string): Promise<Voice
     ragSimilarityThreshold: cfg.rag_similarity_threshold,
     apiKey: await resolverChaveOpenAiDaVoz(organizationId),
   };
+}
+
+export async function getActiveVoiceAgent(organizationId: string): Promise<VoiceAgentConfig | null> {
+  const supabase = createAdminClient();
+  const { data, error } = await supabase
+    .from("ai_agents")
+    .select("id, system_prompt, config")
+    .eq("organization_id", organizationId)
+    .eq("channel", "voice")
+    .eq("is_active", true)
+    .limit(1)
+    .maybeSingle();
+
+  if (error || !data) return null;
+
+  return montarVoiceAgentConfig(data, organizationId);
+}
+
+/**
+ * Agente de voz ESPECÍFICO de uma ligação (#6029), quando `voice_calls.ai_agent_id`
+ * aponta para um agente da mesma organização. Mantém a mesma régua do ativo:
+ * canal `voice` e agente ligado (`is_active = true`) — agente de texto, de outra
+ * organização, inativo ou inexistente devolve `null` para o worker cair no ativo.
+ */
+export async function getVoiceAgentById(
+  organizationId: string,
+  agentId: string,
+): Promise<VoiceAgentConfig | null> {
+  const supabase = createAdminClient();
+  const { data, error } = await supabase
+    .from("ai_agents")
+    .select("id, system_prompt, config")
+    .eq("id", agentId)
+    .eq("organization_id", organizationId)
+    .eq("channel", "voice")
+    .eq("is_active", true)
+    .maybeSingle();
+
+  if (error || !data) return null;
+
+  return montarVoiceAgentConfig(data, organizationId);
 }
