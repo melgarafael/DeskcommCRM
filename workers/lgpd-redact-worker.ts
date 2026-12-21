@@ -311,6 +311,17 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
     };
   }
 
+  // Recusado por uma pessoa (#6680): o evento que já estava na fila não apaga
+  // nada. Sem esta guarda, o claim abaixo (`.eq("status", req.status)`) levava
+  // o pedido recusado a `processing` e o anonimizava.
+  if (req.status === "refused") {
+    return {
+      consumer_key: "lgpd-redact-worker.v1",
+      status: "skipped",
+      detail: "refused",
+    };
+  }
+
   const wrongType = !(
     req.request_type === "redact" || req.request_type === "store_redact"
   );

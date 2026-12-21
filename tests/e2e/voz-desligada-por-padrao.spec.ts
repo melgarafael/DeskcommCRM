@@ -213,6 +213,8 @@ test.describe("chamada de voz — o estado em que toda instalação começa", ()
     await paraSeguranca.click();
     await page.waitForURL(/\/app\/settings\/security/);
 
-    await expect(page.getByTestId("painel-voz")).toBeVisible();
+    // Escopado no <main>: depois de clique, a cópia do streaming pode seguir
+    // em <div hidden> fora dele (ver agenda-tela-do-produto.spec.ts).
+    await expect(page.getByRole("main").getByTestId("painel-voz")).toBeVisible();
   });
 });

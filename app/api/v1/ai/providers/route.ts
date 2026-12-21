@@ -753,11 +753,12 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   // — `branding` (a marca da instalação) e `security` (a política de MFA) moram
   // nele. Um `update({ settings: { llm } })` ingênuo apaga os dois em silêncio, e
   // o sintoma aparece dias depois, longe daqui.
-  const { data: orgAtual } = await admin
+  const { data: orgAtual, error: readErr } = await admin
     .from("organizations")
     .select("settings")
     .eq("id", org.orgId)
     .maybeSingle();
+  if (readErr || !orgAtual) return fail("internal_error", t("Não consegui ler esta configuração agora."), 500);
 
   const settingsAtuais = ((orgAtual?.settings ?? {}) as Record<string, unknown>) || {};
   const settings = {
