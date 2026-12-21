@@ -400,9 +400,14 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     return this;
   }
 
-  /** Presentes para ESTOURAR: o código que os usar precisa de implementação real. */
-  neq(): never {
-    return naoImplementado("neq");
+  /**
+   * `neq` na LEITURA — nasceu pelo #6717: `organizacoesQueTiveramALoja` exclui
+   * a organização que tem a loja hoje. Como no PostgREST, `<>` descarta a linha
+   * com a coluna nula.
+   */
+  neq(coluna: string, valor: unknown): this {
+    this.filtros.push(["<>", coluna, valor]);
+    return this;
   }
 
   private montar(contagem = false): { texto: string; valores: unknown[] } {

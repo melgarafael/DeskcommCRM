@@ -295,6 +295,14 @@ export const AUDIT_ACTIONS = [
   "lgpd.store_redact_org_restored",
   "lgpd.consent_changed",
   "lgpd.art12_notice_sent",
+  // O titular foi avisado da RECUSA do pedido LGPD, com o motivo (#6739). Vale
+  // só para organização fora do Brasil (mesma decisão de 2026-10-16 do art.
+  // 12.º); `resource_id` é o pedido e o motivo entra só em `motivo_hash`.
+  "lgpd.refusal_notice_sent",
+  // A recusa do pedido LGPD foi gravada, mas o aviso ao titular NÃO saiu
+  // (#6739): `causa` diz por quê (sem e-mail do titular, envio falhou ou
+  // e-mail não configurado). A recusa não volta atrás.
+  "lgpd.refusal_notice_not_sent",
   "lgpd.manually_approved",
   "webhook.hmac_invalid",
   // Uma rodada do cron `webhook-replay` que reprocessou ou desistiu de algum
@@ -1965,6 +1973,16 @@ export const AUDIT_ACTIONS = [
   // `resource_id` é o pedido; metadata `refused_reason` (texto de quem recusou),
   // `request_type` e `status_anterior`.
   "lgpd.request_refused",
+  // O pedido LGPD derivado para a organização que já teve a loja da Nuvemshop
+  // não nasceu (#6680). Registrado na organização de DESTINO, só com ids:
+  // `resource_id` é o ponteiro derivado em `webhook_events_log`; metadata
+  // `store_id`, `external_customer_id`, `event_type` e `motivo`.
+  "lgpd.derived_request_failed",
+  // No nível da plataforma (sem `organization_id`): os ids dos pedidos
+  // derivados criados a partir do pedido em `resource_id` (#6680). Nem o
+  // destino recebe o id do pedido de origem, nem a origem vê os ids dos
+  // derivados.
+  "lgpd.derived_requests_created",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

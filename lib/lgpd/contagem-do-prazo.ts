@@ -75,15 +75,17 @@
 import type { AdminLgpdStatus } from "@/hooks/useAdminLGPDRequests";
 
 import { diasDeAtraso, horasAteOFimDoPrazo } from "./sla";
+import { STATUS_ENCERRADOS_SET } from "./status-encerrados";
 
 /**
  * Os status em que a coluna não tem nada a dizer: o pedido já terminou.
  *
- * `Set<AdminLgpdStatus>` e não um array solto, porque a comparação precisa do tipo
- * — um `Set<string>` aceitaria qualquer status novo em silêncio, e o pedido
- * concluído com prazo no passado voltaria a exibir uma contagem.
+ * `ReadonlySet<AdminLgpdStatus>` e não um array solto, porque a comparação
+ * precisa do tipo — um `Set<string>` aceitaria qualquer status novo em silêncio,
+ * e o pedido concluído com prazo no passado voltaria a exibir uma contagem.
+ * Derivado da fonte única (`STATUS_ENCERRADOS`), para não divergir das rotas.
  */
-const TERMINAIS: ReadonlySet<AdminLgpdStatus> = new Set<AdminLgpdStatus>(["completed", "failed"]);
+export const TERMINAIS: ReadonlySet<AdminLgpdStatus> = STATUS_ENCERRADOS_SET;
 
 /** O que a coluna mostra quando `t` não foi injetado (testes, servidor). */
 const semTraduzir = (texto: string) => texto;

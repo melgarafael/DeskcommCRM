@@ -6,6 +6,7 @@ import { falhaDaEscritaDePlatformAdmin, requirePlatformAdmin } from "@/lib/auth/
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ok } from "@/lib/api/wrappers";
 import { corteDaJanela, diasDeAtraso, prazoEmBr } from "@/lib/lgpd/sla";
+import { statusEncerradosIn } from "@/lib/lgpd/status-encerrados";
 
 export type AlertSeverity = "critical" | "warning" | "info";
 export type AlertKind =
@@ -83,7 +84,7 @@ export async function GET(_req: NextRequest) {
     admin
       .from("lgpd_requests")
       .select("*", { count: "exact", head: true })
-      .not("status", "in", "(completed,failed)")
+      .not("status", "in", statusEncerradosIn())
       .lte("due_at", corteDeRisco), // expira em até 5 dias: ver `corteDaJanela`
   ]);
 
@@ -134,7 +135,7 @@ export async function GET(_req: NextRequest) {
         created_at,
         organizations!inner(display_name)
       `)
-      .not("status", "in", "(completed,failed)")
+      .not("status", "in", statusEncerradosIn())
       .lte("due_at", corteDeRisco) // o MESMO corte e o MESMO operador do KPI
       .order("due_at", { ascending: true })
       .limit(20),
