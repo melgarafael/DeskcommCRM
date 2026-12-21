@@ -679,7 +679,9 @@ async function desfazerAtendimentoSemPonte(callRow: Record<string, unknown>) {
       end_reason: "timeout",
       ended_at: new Date().toISOString(),
       answered_at: null,
-      handled_by: null,
+      // O claim grava `ai`; o valor de antes é o da linha lida no início da fase
+      // (a ligação feita daqui já nasce com `handled_by` próprio).
+      handled_by: callRow.handled_by ?? null,
     })
     .eq("id", callRow.id as string)
     .eq("status", "connected")

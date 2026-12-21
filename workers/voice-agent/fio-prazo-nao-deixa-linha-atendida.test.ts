@@ -22,7 +22,9 @@
  * - tirar o desfazer depois do claim = "o claim responde depois do prazo" e
  *   "ChannelDestroyed depois de o claim aplicar" ficam vermelhos;
  * - publicar o aviso sem conferir que o desfazer casou a linha = "o desfazer
- *   que não casa a linha não publica" fica vermelho.
+ *   que não casa a linha não publica" fica vermelho;
+ * - gravar `handled_by: null` no desfazer = "ligação FEITA daqui" fica
+ *   vermelho (a saída já nasce com `handled_by = ai`).
  */
 import { EventEmitter } from "node:events";
 
@@ -263,6 +265,18 @@ describe("fio: o prazo do banco ao atender não deixa a linha connected sem pont
       event_type: "voice_call.missed",
       payload: { call_id: "chamada-1", contact_id: "contato-1", end_reason: "timeout" },
     });
+  });
+
+  it("ligação FEITA daqui com o claim depois do prazo: volta a `ended`/`timeout` com o `handled_by` de antes, sem aviso", async () => {
+    Object.assign(fakes.linha, { direction: "outbound", handled_by: "ai" });
+    fakes.espera.claim = DEPOIS_DO_PRAZO;
+    const socket = socketDeBrinquedo();
+
+    await atenderAteDepoisDoPrazo(socket);
+
+    expect(fakes.pedidosDeClaim).toBe(1);
+    expect(fakes.linha).toMatchObject({ status: "ended", end_reason: "timeout", answered_at: null, handled_by: "ai" });
+    expect(fakes.eventos).toHaveLength(0); // só a recebida é "perdida"
   });
 });
 
