@@ -27,6 +27,8 @@
 
 <img src="docs/assets/demo-deskcomm.gif" alt="Demonstração do DeskcommCRM: agentes de IA, funil de vendas e prospecção" width="800">
 
+⭐ **Se o DeskcommCRM te ajuda, deixe uma estrela:** é o botão **Star**, no topo desta página (com a sua conta do GitHub logada). É grátis, leva um segundo e é o que faz o projeto aparecer para mais gente.
+
 </div>
 
 ---
@@ -491,6 +493,8 @@ Entre os invariantes está o **teste de isolamento RLS**: cria 2 organizações,
 ## 🤝 Contribuindo
 
 Esse projeto é open source pra comunidade. Toda contribuição é bem-vinda — desde fix de typo em doc até feature nova.
+
+**A forma mais rápida de ajudar não é código:** dê uma estrela no [repositório](https://github.com/melgarafael/DeskcommCRM). Ela faz o projeto aparecer para mais gente na busca do GitHub e mostra que ele já foi útil para alguém.
 
 **Antes de abrir PR:**
 

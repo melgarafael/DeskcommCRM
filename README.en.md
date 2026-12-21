@@ -27,6 +27,8 @@
 
 <img src="docs/assets/demo-deskcomm.gif" alt="DeskcommCRM demo: AI agents, sales pipeline and prospecting" width="800">
 
+⭐ **If DeskcommCRM helps you, leave a star:** it's the **Star** button at the top of this page (signed in to GitHub). It's free, takes a second, and it's what makes the project show up for more people.
+
 </div>
 
 ---
@@ -470,6 +472,8 @@ Among the invariants is the **RLS isolation test**: it creates 2 organizations, 
 ## 🤝 Contributing
 
 This project is open source for the community. Every contribution is welcome — from doc typo fixes to new features.
+
+**The quickest way to help isn't code:** star the [repository](https://github.com/melgarafael/DeskcommCRM). It helps more people find the project and shows it has already been useful to someone.
 
 1. Read [`CLAUDE.md`](CLAUDE.md) (~5 min) — non-negotiable conventions (multi-tenancy, RLS, audit, privacy).
 2. Read [`CONTRIBUTING.en.md`](CONTRIBUTING.en.md) — branch flow, commits.

@@ -27,6 +27,8 @@
 
 <img src="docs/assets/demo-deskcomm.gif" alt="Demostración de DeskcommCRM: agentes de IA, embudo de ventas y prospección" width="800">
 
+⭐ **Si DeskcommCRM te sirve, déjale una estrella:** es el botón **Star**, arriba de esta página (con tu cuenta de GitHub abierta). Es gratis, toma un segundo y es lo que hace que el proyecto aparezca para más gente.
+
 </div>
 
 ---
@@ -384,6 +386,8 @@ Entre los invariantes está el **test de aislamiento RLS**: crea 2 organizacione
 ## 🤝 Contribuir
 
 Este proyecto es open source para la comunidad. Toda contribución es bienvenida — desde arreglar un typo en la documentación hasta una función nueva.
+
+**La forma más rápida de ayudar no es código:** dale una estrella al [repositorio](https://github.com/melgarafael/DeskcommCRM). Hace que más gente encuentre el proyecto y muestra que ya le fue útil a alguien.
 
 1. Lee [`CLAUDE.md`](CLAUDE.md) (~5 min) — convenciones no negociables (multi-tenancy, RLS, audit, privacidad).
 2. Lee [`CONTRIBUTING.md`](CONTRIBUTING.md) — flujo de branches, commits.
