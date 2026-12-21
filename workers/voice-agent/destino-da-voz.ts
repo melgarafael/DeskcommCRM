@@ -33,7 +33,15 @@ type Ambiente = Record<string, string | undefined>;
  */
 export function destinoProprio(env: Ambiente = process.env): DestinoProprio | null {
   const endereco = env.VOICE_REALTIME_BASE_URL?.trim() ?? "";
-  if (endereco === "") return null;
+  if (endereco === "") {
+    // Chave ou modelo sem endereço era ignorado em silêncio, e o áudio das
+    // ligações seguia para a OpenAI com a chave de sempre: quem escolheu outro
+    // serviço não percebia.
+    if (env.VOICE_REALTIME_API_KEY?.trim() || env.VOICE_REALTIME_MODEL?.trim()) {
+      throw new Error("VOICE_REALTIME_API_KEY e VOICE_REALTIME_MODEL exigem VOICE_REALTIME_BASE_URL");
+    }
+    return null;
+  }
 
   let baseUrl: URL;
   try {

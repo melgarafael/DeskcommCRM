@@ -8,6 +8,10 @@ const AZURE = "https://recurso.openai.azure.com/openai/v1";
 describe("destino da voz", () => {
   it("sem endereço próprio, abre na OpenAI com a chave e o modelo do agente", () => {
     expect(destinoProprio({ VOICE_REALTIME_BASE_URL: "  " })).toBeNull();
+    // `.env` antigo ou novo com as três vazias: segue na OpenAI, sem erro.
+    expect(
+      destinoProprio({ VOICE_REALTIME_BASE_URL: "", VOICE_REALTIME_API_KEY: "", VOICE_REALTIME_MODEL: "" }),
+    ).toBeNull();
     expect(sessaoDeVoz(AGENTE, null)).toEqual({
       url: "wss://api.openai.com/v1/realtime?model=gpt-realtime-mini",
       headers: { Authorization: "Bearer chave-openai" },
@@ -47,6 +51,8 @@ describe("destino da voz", () => {
     ["sem https", { VOICE_REALTIME_BASE_URL: "http://voz.local/v1", VOICE_REALTIME_API_KEY: "x" }, /https/],
     ["endereço inválido", { VOICE_REALTIME_BASE_URL: "recurso", VOICE_REALTIME_API_KEY: "x" }, /válido/],
     ["com api-version", { VOICE_REALTIME_BASE_URL: `${AZURE}?api-version=1`, VOICE_REALTIME_API_KEY: "x" }, /parâmetros/],
+    ["chave sem endereço", { VOICE_REALTIME_API_KEY: "chave-azure" }, /exigem VOICE_REALTIME_BASE_URL/],
+    ["modelo sem endereço", { VOICE_REALTIME_BASE_URL: " ", VOICE_REALTIME_MODEL: "voz-crm" }, /exigem VOICE_REALTIME_BASE_URL/],
   ])("recusa no boot: %s", (_caso, env, motivo) => {
     expect(() => destinoProprio(env)).toThrow(motivo);
   });
