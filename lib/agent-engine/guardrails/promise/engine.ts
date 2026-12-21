@@ -38,8 +38,8 @@
 import { formatCents, parseReaisToCents } from '@/lib/money';
 
 /**
- * `unreadable`: um numérico de compatibilidade (sobrescrito, fração, circulado) colado a um
- * número ou a um marcador de valor. Não há leitura segura, e a trava falha fechado.
+ * `unreadable`: numeral de compatibilidade (sobrescrito, fração, circulado, romano) numa mensagem
+ * com marcador de preço, desconto ou parcela. Não há leitura segura, e a trava falha fechado.
  */
 export type PromiseKind = 'price' | 'discount' | 'installments' | 'unreadable';
 
@@ -200,32 +200,32 @@ function digitoAscii(d: string): string {
   while (DIGITO_DECIMAL.test(String.fromCodePoint(cp - antes - 1))) antes += 1;
   return String(antes % 10);
 }
-// Marcador de valor: dígito, sinal de moeda, `%`, `x`/`vezes` e os nomes e códigos das moedas.
-const MARCA_DE_VALOR =
-  '[0-9$€¢%]|S\\/|(?<!\\p{L})(?:[xX]|vezes|reais|real|euros?|d[óo]lar(?:es)?|dollars?|pesos?|soles?|kwanzas?|cents?|centavos?|[Kk]z|USD|MXN|AOA|PEN|EUR|BRL|MN)(?!\\p{L})';
-const NUMERICO_COLADO_A_VALOR = new RegExp(
-  `(?:${MARCA_DE_VALOR}) ?\\p{No}|\\p{No} ?(?:${MARCA_DE_VALOR})`,
-  'u',
+// Numeral de compatibilidade (`\p{No}`: sobrescrito, fração, circulado; `\p{Nl}`: romano) numa mensagem
+// que fala de preço, desconto ou parcela: não há leitura segura, em posição nenhuma. A trava
+// não mede adjacência (espaço, tab e quebra de linha a enganavam): basta os dois na mesma
+// mensagem. A única exceção é a potência de unidade de medida ("50 m²").
+// ponytail: nota de rodapé ou potência em mensagem comercial veta; a reescrita sem ela passa.
+const NUMERAL_ESPECIAL = /[\p{No}\p{Nl}]/u;
+const POTENCIA_DE_UNIDADE = /(?<!\p{L})(?:m|cm|mm|km)[²³](?![\p{L}\p{N}])/gu;
+const MARCADOR_DE_PROMESSA = new RegExp(
+  '[$€¢%]|S/|(?<!\\p{L})(?:x|vezes|parcel\\p{L}*|desconto|off|reais|real|euros?|d[óo]lar(?:es)?|dollars?|pesos?|soles?|kwanzas?|cents?|centavos?|kz|usd|mxn|aoa|pen|eur|brl|mn)(?!\\p{L})',
+  'iu',
 );
 
 /** Todos os valores estruturados detectados na mensagem candidata (determinístico). */
 export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPromise[] {
   // Normalização, antes de qualquer leitura:
   //   - caractere de formatação invisível (largura zero, word joiner, hífen invisível) sai;
-  //   - NFKC em tudo, MENOS no `\p{No}`: letra, `%`, `x`, `$` e espaço de compatibilidade viram os
-  //     comuns ("Ｒ$ 1", "90％", "１８ｘ", nbsp e espaço fino do `Intl`). No `\p{No}` o NFKC subiria o
-  //     preço: "R$ 9⁹⁹" viraria R$ 999, e "R$ 1½" viraria R$ 11;
+  //   - NFKC: letra, `%`, `x`, `$` e espaço de compatibilidade viram os comuns ("Ｒ$ 1", "90％",
+  //     "１８ｘ", nbsp e espaço fino do `Intl`);
   //   - dígito decimal de outra escrita vira o ASCII pelo valor ("R$ ٥" → R$ 5).
-  const body = texto
-    .replace(/\p{Cf}/gu, '')
-    .split(/(\p{No})/u)
-    .map((trecho, i) => (i % 2 === 0 ? trecho.normalize('NFKC') : trecho))
-    .join('')
-    .replace(/(?![0-9])\p{Nd}/gu, digitoAscii);
+  // O NFKC também leria "R$ 9⁹⁹" como R$ 999, mas aí a mensagem já é `unreadable` (abaixo) e veta.
+  const semFormato = texto.replace(/\p{Cf}/gu, '');
+  const body = semFormato.normalize('NFKC').replace(/(?![0-9])\p{Nd}/gu, digitoAscii);
   const out: DetectedPromise[] = [];
-  // O `\p{No}` colado a um número ou marcador de valor ("R$ 1²000", "R$ 5⁰ mil", "em 1²x") não tem
-  // leitura segura: qualquer escolha sobe ou desloca o valor. A trava falha fechado.
-  if (NUMERICO_COLADO_A_VALOR.test(body)) out.push({ kind: 'unreadable', value: 0 });
+  // Conferido antes do NFKC, que leria o romano como letras ("Ⅻ" → "XII").
+  if (NUMERAL_ESPECIAL.test(semFormato.replace(POTENCIA_DE_UNIDADE, '')) && MARCADOR_DE_PROMESSA.test(body))
+    out.push({ kind: 'unreadable', value: 0 });
   for (const re of [RE_PRICE_RS, RE_PRICE_REAIS])
     for (const cents of collect(re, body, (m) => moneyToCents(m[1] ?? '0') * fator(m[2])))
       out.push({ kind: 'price', value: cents });
@@ -301,8 +301,8 @@ export function decidePromise(args: {
         allow: false,
         code: 'promise_out_of_table',
         reason:
-          'há um valor escrito com sobrescrito, fração ou outro numeral especial colado a um número ou a ' +
-          'uma moeda; reescreva o valor só com dígitos comuns (0-9) antes de reenviar.',
+          'a mensagem fala de preço, desconto ou parcela e tem um numeral especial (sobrescrito, fração, ' +
+          'romano); reescreva os números só com dígitos comuns (0-9) antes de reenviar.',
         detail: { promise_kind: 'unreadable' },
       };
     }

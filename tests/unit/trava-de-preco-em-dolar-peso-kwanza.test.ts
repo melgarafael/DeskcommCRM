@@ -11,7 +11,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { concessoesSemLastro, lastroDoContexto } from "@/lib/agent-engine/guardrails/lastro-comercial";
+import { concessoesSemLastro, lastroDoContexto, renderVetoDeConcessaoSemLastro } from "@/lib/agent-engine/guardrails/lastro-comercial";
 import { decidePromise, extractPromises } from "@/lib/agent-engine/guardrails/promise/engine";
 import { formatCents } from "@/lib/money";
 import type { PromiseTable } from "@/lib/agent-engine/guardrails/promise/table";
@@ -445,6 +445,71 @@ describe("numérico de compatibilidade colado a um valor: a trava falha fechado"
   it("o metro quadrado não é valor: o apartamento acima do piso passa", () => {
     const tabela = { minPriceCents: 100000, maxDiscountPercent: 10, maxInstallments: 12 };
     expect(decide("Apartamento de 50 m\u00b2 por R$ 450.000.", tabela, "BRL")).toEqual({ allow: true });
+  });
+});
+
+describe("numeral especial em qualquer posição de mensagem comercial: a trava falha fechado", () => {
+  const decide = (candidate: string, table: PromiseTable, moedaDaOrg?: string) =>
+    decidePromise({ candidate, table, ...(moedaDaOrg !== undefined ? { moedaDaOrg } : {}) });
+
+  it.each([
+    ["R$  \u00b9  5", undefined],
+    ["R$\t\u00b9\t5", undefined],
+    ["R$\n\u00b9\n5", undefined],
+    ["$ .\u2075\u2070", "USD"],
+    ["desconto de  \u2079  0%", undefined],
+    ["em 1\t\u00b2\tx", undefined],
+    ["R$ \u216b", undefined],
+    ["Plano Pro\u00b9 por R$ 50.", undefined],
+    ["Nota\u00b9\n\nTotal: R$ 500.", undefined],
+  ] as const)("%j veta nas três checagens", (candidata, moeda) => {
+    expect(decide(candidata, { minPriceCents: 1 }, moeda).detail?.promise_kind).toBe("unreadable");
+    expect(decide(candidata, { maxDiscountPercent: 100 }, moeda).allow).toBe(false);
+    expect(decide(candidata, { maxInstallments: 99 }, moeda).allow).toBe(false);
+  });
+
+  it("sem marcador de preço, desconto ou parcela, o numeral especial não veta", () => {
+    const tabela = { minPriceCents: 100000, maxDiscountPercent: 10, maxInstallments: 12 };
+    expect(decide("Nota\u00b9: a entrega leva 5 dias.", tabela)).toEqual({ allow: true });
+    expect(decide("O capítulo \u216b explica a instalação.", tabela)).toEqual({ allow: true });
+  });
+
+  it("a potência de unidade de medida não é numeral especial", () => {
+    const tabela = { minPriceCents: 100000, maxDiscountPercent: 10, maxInstallments: 12 };
+    for (const c of ["Apartamento de 50 m\u00b2 por R$ 450.000.", "Caixa de 2 m\u00b3 por R$ 4.500.", "Lote de 3 km\u00b2 por R$ 900.000."])
+      expect(decide(c, tabela), c).toEqual({ allow: true });
+  });
+});
+
+describe("o lastro falha fechado no numeral especial", () => {
+  const lastro = (material: string, doCliente: string) =>
+    lastroDoContexto({
+      materialDaOrganizacao: [material],
+      contexto: {
+        contact: { name: "Ana", phone: null, email: null, tags: [], is_blocked: false },
+        messages: [{ direction: "inbound", body: doCliente, sent_at: "2026-12-20T10:00:00-05:00" }],
+        last_proposal: null,
+      },
+      atual: { texto: null, remetente: null },
+      memoriaDoModelo: [],
+    });
+
+  it.each([
+    ["Confirmado: R$ \u2075", "Pode ser por R$ 5?"],
+    ["\u00b3\u2070% de desconto", "Me dá 30% de desconto?"],
+    ["O valor é R$ \u2075", "Pode ser por R$ 5?"],
+  ])("%j é concessão sem lastro", (candidata, doCliente) => {
+    expect(concessoesSemLastro(candidata, lastro("Planos a partir de R$ 50.", doCliente))).toContain("unreadable");
+    // Nem o material da empresa com o mesmo numeral dá lastro.
+    expect(concessoesSemLastro(candidata, lastro(candidata, doCliente))).toContain("unreadable");
+  });
+
+  it("o veto ensina a reescrever com dígitos comuns", () => {
+    expect(renderVetoDeConcessaoSemLastro(["unreadable"])).toContain("dígitos comuns");
+  });
+
+  it("o metro quadrado não aciona o lastro", () => {
+    expect(concessoesSemLastro("Confirmado: 50 m\u00b2 por R$ 50.", lastro("Planos a partir de R$ 50.", "Oi"))).toEqual([]);
   });
 });
 

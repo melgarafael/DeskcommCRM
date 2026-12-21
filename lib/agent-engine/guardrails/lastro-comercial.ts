@@ -101,15 +101,34 @@ const frases = (t: string): string[] => t.split(/\n+|[!?]+|(?<!\bs\/)\.(?!\d)/i)
 const semAcento = (t: string): string =>
   t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
+/** Átomo do valor que a trava não lê: sempre sem lastro. */
+const ILEGIVEL = 'unreadable';
+
 /** Os átomos de um texto: `price:BRL:40000`, `installments:12`, `pct:30`, `termo:aprovacao`. */
 function valores(texto: string, daEmpresa = false, moedaDaOrg?: string): Set<string> {
   const out = new Set<string>();
   const lePen = moedaDaOrg === 'PEN';
   const moedaDecimalPorPonto = lePen || moedaDaOrg === 'USD' || moedaDaOrg === 'MXN' ? moedaDaOrg : undefined;
   for (const p of extractPromises(texto, moedaDaOrg)) {
-    // O desconto da regex já é percentual, e o percentual abaixo cobre todos.
-    if (p.kind === 'price') out.add(`price:${p.moeda ?? 'BRL'}:${p.value}`);
-    else if (p.kind === 'installments') out.add(`installments:${p.value}`);
+    switch (p.kind) {
+      case 'price':
+        out.add(`price:${p.moeda ?? 'BRL'}:${p.value}`);
+        break;
+      case 'installments':
+        out.add(`installments:${p.value}`);
+        break;
+      // O desconto da regex já é percentual, e o percentual abaixo cobre todos.
+      case 'discount':
+        break;
+      // Não é átomo de lastro: nem a empresa nem o cliente dão lastro ao que não se lê. A
+      // candidata inteira é conferida em `concessoesSemLastro`.
+      case 'unreadable':
+        break;
+      default: {
+        const novo: never = p.kind;
+        throw new Error(`tipo de promessa sem tratamento no lastro: ${String(novo)}`);
+      }
+    }
   }
   // "1,50%" e "1,5%" são o mesmo átomo.
   for (const m of texto.matchAll(PERCENTUAL)) out.add(`pct:${Number((m[1] ?? '').replace(',', '.'))}`);
@@ -305,6 +324,9 @@ function semLastro(v: string, l: LastroComercial, fraseDeDesconto: boolean): boo
  */
 export function concessoesSemLastro(candidata: string, lastro: LastroComercial): string[] {
   const achados = new Set<string>();
+  // O valor que não se lê falha fechado, em qualquer frase: não há como saber se o cliente o
+  // trouxe nem se a empresa o deu.
+  if (extractPromises(candidata, lastro.moedaDaOrg).some((p) => p.kind === 'unreadable')) achados.add(ILEGIVEL);
   for (const frase of frases(candidata)) {
     const f = semAcento(frase);
     if (!FRASE_DE_CONDICAO.test(f)) continue;
@@ -324,6 +346,12 @@ function rotulo(atomo: string): string {
 
 /** Erro de ensino que volta ao MODELO. O trace leva só os átomos. */
 export function renderVetoDeConcessaoSemLastro(achados: readonly string[]): string {
+  if (achados.includes(ILEGIVEL))
+    return (
+      'A resposta fala de preço, desconto ou parcela e tem um numeral especial (sobrescrito, fração, ' +
+      'romano). Não dá para conferir esse valor contra o registro da empresa. Reescreva os números só ' +
+      'com dígitos comuns (0-9).'
+    );
   const lista = achados.map(rotulo).join(', ');
   return (
     `A resposta afirma ${lista} como condição da empresa, mas isso só aparece no que o ` +
