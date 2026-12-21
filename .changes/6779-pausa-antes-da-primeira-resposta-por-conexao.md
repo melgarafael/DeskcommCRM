@@ -1,6 +1,6 @@
 ---
-impacto: nada_mudou
-secao: corrigido
+impacto: capacidade_nova
+secao: adicionado
 titulo: "Opção por conexão para a IA não pausar antes da primeira resposta do contato (#6779)"
 ---
 
