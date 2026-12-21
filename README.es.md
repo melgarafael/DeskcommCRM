@@ -902,6 +902,7 @@ Para **vulnerabilidades de seguridad**, **NO abras un issue público** — usa e
 - **Issues:** [GitHub Issues](https://github.com/melgarafael/DeskcommCRM/issues)
 - **Instagram:** [@melgarafael](https://www.instagram.com/melgarafael)
 - **YouTube:** [youtube.com/@melgarafael](https://www.youtube.com/@melgarafael)
+- **¿Grabas o escribes sobre DeskcommCRM?** Mira el [guion, la descripción lista y las reglas](docs/criadores.md) (página en portugués).
 
 ---
 
