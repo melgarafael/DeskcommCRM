@@ -80,7 +80,7 @@ const linhas: LinhaLgpd[] = [
 
 function clienteDaLista() {
   const consulta: Record<string, unknown> = {};
-  for (const metodo of ["select", "order", "limit", "eq", "or", "gt", "not"]) {
+  for (const metodo of ["select", "order", "limit", "eq", "or", "gt", "lt", "gte", "not"]) {
     consulta[metodo] = () => consulta;
   }
   consulta.then = (
@@ -162,6 +162,23 @@ function clientePaginado(todas: LinhaLgpd[]) {
   for (const metodo of ["select", "order", "eq", "or", "gt"]) {
     consulta[metodo] = () => consulta;
   }
+  const filtrosDeData: Array<(row: LinhaLgpd) => boolean> = [];
+  consulta.lt = (coluna: string, valor: string) => {
+    const alvo = Date.parse(valor);
+    filtrosDeData.push((r) => {
+      const bruto = (r as unknown as Record<string, unknown>)[coluna];
+      return typeof bruto === "string" && Date.parse(bruto) < alvo;
+    });
+    return consulta;
+  };
+  consulta.gte = (coluna: string, valor: string) => {
+    const alvo = Date.parse(valor);
+    filtrosDeData.push((r) => {
+      const bruto = (r as unknown as Record<string, unknown>)[coluna];
+      return typeof bruto === "string" && Date.parse(bruto) >= alvo;
+    });
+    return consulta;
+  };
   consulta.not = (coluna: string, operador: string, lista: string) => {
     expect([coluna, operador]).toEqual(["status", "in"]);
     fora = lista.replace(/[()]/g, "").split(",");
@@ -177,6 +194,7 @@ function clientePaginado(todas: LinhaLgpd[]) {
   ) => {
     const pagina = todas
       .filter((r) => !fora.includes(r.status))
+      .filter((r) => filtrosDeData.every((fn) => fn(r)))
       .sort(
         (a, b) =>
           a.due_at.localeCompare(b.due_at) || a.received_at.localeCompare(b.received_at),

@@ -125,6 +125,58 @@ export function faixaDeDueAtDoBalde(
   }
 }
 
+/**
+ * Faixa de `due_at` no eixo UTC correspondente a um `RiskLevel`, para o admin
+ * filtrar a consulta ANTES do corte da página (#6759).
+ *
+ * A régua NÃO muda: `computeRiskLevel` continua decidindo o selo de cada linha.
+ * Esta função só recorta o conjunto de CANDIDATOS que pode cair no nível, com a
+ * mesma aritmética de dia civil de `diasDeAtraso` e `fimDoPrazo`:
+ *
+ * - `expired` (`diasDeAtraso > 0` = dia civil de `due_at` antes do dia civil de
+ *   `agora`): exato em `due_at < início do dia UTC de hoje`. `due_at` nulo ou
+ *   ilegível não é `expired` (vira `ok` na régua) e o `lt` o exclui.
+ * - `at_risk` (`horasAteOFimDoPrazo < 24` e não vencido): só pode ser o dia
+ *   civil de hoje (`[início de hoje, início de amanhã)`). É marcado como
+ *   `candidatos` porque no instante EXATO da meia-noite UTC `horas` vale 24, e
+ *   `horas < 24` é falso — a classificação em memória decide essa borda.
+ * - `warning` e `ok`: dependem da fração entre `received_at` e `due_at`; o SQL
+ *   elimina os vencidos (`due_at >= início de hoje`) e a classificação em
+ *   memória decide o nível. `ok` inclui `due_at` nulo (prazo ausente/ilegível).
+ */
+export type FaixaDeDueAtDoNivelDeRisco =
+  | { readonly modo: "exato"; readonly antesDe: string }
+  | {
+      readonly modo: "candidatos";
+      readonly aPartirDe: string;
+      readonly antesDe?: string;
+      readonly incluiSemPrazo: boolean;
+    };
+
+export function faixaDeDueAtDoNivelDeRisco(
+  nivel: RiskLevel,
+  agora: Date = new Date(),
+): FaixaDeDueAtDoNivelDeRisco {
+  const inicioDeHoje = inicioDoDiaUtcIso(agora, 0);
+  const inicioDeAmanha = inicioDoDiaUtcIso(agora, 1);
+
+  switch (nivel) {
+    case "expired":
+      return { modo: "exato", antesDe: inicioDeHoje };
+    case "at_risk":
+      return {
+        modo: "candidatos",
+        aPartirDe: inicioDeHoje,
+        antesDe: inicioDeAmanha,
+        incluiSemPrazo: false,
+      };
+    case "warning":
+      return { modo: "candidatos", aPartirDe: inicioDeHoje, incluiSemPrazo: false };
+    case "ok":
+      return { modo: "candidatos", aPartirDe: inicioDeHoje, incluiSemPrazo: true };
+  }
+}
+
 /** Balde da ORGANIZAÇÃO, em dias civis. Ver o cabeçalho. */
 export function computeSlaBucket(
   dueAt: string | null,
