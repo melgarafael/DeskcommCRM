@@ -25,6 +25,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger } from "@/lib/logger";
+import { lerPaginadoEmLotes } from "@/lib/supabase/pagina";
 import { montarChecklistDoNegocio, type ChecklistDoNegocio } from "@/lib/tarefas/checklist";
 
 /** O `type` da marca que `aplicarPlanoDeTarefas` grava — a origem da lista. */
@@ -188,36 +189,50 @@ export async function lerChecklistsPorCard(
   const leadIds = [...new Set(linhas.map((linha) => linha.lead_id))];
 
   const [tarefas, marcas, avulsos, negocios] = await Promise.all([
-    // ponytail: sem limit — fica sob o teto de linhas do PostgREST (max_rows).
-    // Os ≤200 cards cabem folgado; se um dia não couber, pagine por lead_id.
-    sessao
-      .from("crm_tasks")
-      .select("id, lead_id, title, status, due_date")
-      .eq("organization_id", organizationId)
-      .in("lead_id", leadIds),
-    sessao
-      .from("crm_lead_activities")
-      .select("lead_id, source_id, performed_by_user_id, created_at")
-      .eq("organization_id", organizationId)
-      .eq("type", TIPO_DA_CONCLUSAO)
-      .in("lead_id", leadIds),
-    sessao
-      .from("crm_lead_activities")
-      .select("lead_id, source_id, created_at")
-      .eq("organization_id", organizationId)
-      .eq("type", TIPO_DO_ITEM_AVULSO)
-      .in("lead_id", leadIds)
-      .order("created_at", { ascending: true }),
+    // The 200-application limit does not bound the number of rows per card.
+    // A missing task would look like a deleted step, inflating progress.
+    lerPaginadoEmLotes<TarefaDoCard>(leadIds, (lote, inicio, fim, contar) =>
+      sessao
+        .from("crm_tasks")
+        .select("id, lead_id, title, status, due_date", contar ? { count: "exact" } : undefined)
+        .eq("organization_id", organizationId)
+        .in("lead_id", lote)
+        .order("id")
+        .range(inicio, fim),
+    ),
+    lerPaginadoEmLotes<MarcaDoCard>(leadIds, (lote, inicio, fim, contar) =>
+      sessao
+        .from("crm_lead_activities")
+        .select("lead_id, source_id, performed_by_user_id, created_at", contar ? { count: "exact" } : undefined)
+        .eq("organization_id", organizationId)
+        .eq("type", TIPO_DA_CONCLUSAO)
+        .in("lead_id", lote)
+        .order("created_at")
+        .order("id")
+        .range(inicio, fim),
+    ),
+    lerPaginadoEmLotes<AvulsoDoCard>(leadIds, (lote, inicio, fim, contar) =>
+      sessao
+        .from("crm_lead_activities")
+        .select("lead_id, source_id, created_at", contar ? { count: "exact" } : undefined)
+        .eq("organization_id", organizationId)
+        .eq("type", TIPO_DO_ITEM_AVULSO)
+        .in("lead_id", lote)
+        .order("created_at")
+        .order("id")
+        .range(inicio, fim),
+    ),
     sessao.from("crm_leads").select("id, title").eq("organization_id", organizationId).in("id", leadIds),
   ]);
 
-  if (tarefas.error || marcas.error || avulsos.error || negocios.error) {
-    const erro = tarefas.error ?? marcas.error ?? avulsos.error ?? negocios.error;
+  const erro = tarefas.erro ?? marcas.erro ?? avulsos.erro ?? negocios.error?.message;
+  if (erro || tarefas.truncado || marcas.truncado || avulsos.truncado) {
+    const motivo = erro ?? "checklist_incompleto";
     logger.warn("[checklist.por-card] leitura das listas falhou", {
       organization_id: organizationId,
-      error: erro?.message,
+      error: motivo,
     });
-    return { ok: false, erro: erro?.message ?? "falha" };
+    return { ok: false, erro: motivo };
   }
 
   const titulos = new Map<string, string | null>();
@@ -229,9 +244,9 @@ export async function lerChecklistsPorCard(
     ok: true,
     cards: agruparChecklistsPorCard({
       aplicacoes: linhas,
-      tarefas: (tarefas.data ?? []) as TarefaDoCard[],
-      marcas: (marcas.data ?? []) as MarcaDoCard[],
-      avulsos: (avulsos.data ?? []) as AvulsoDoCard[],
+      tarefas: tarefas.linhas,
+      marcas: marcas.linhas,
+      avulsos: avulsos.linhas,
       titulos,
     }),
   };
