@@ -81,6 +81,10 @@ export async function GET(req: NextRequest): Promise<Response> {
     .eq("organization_id", orgId)
     .is("archived_at", null);
   if (channel === "whatsapp" || channel === "voice") query = query.eq("channel", channel);
+  // Agente de voz pausado não atende ligação (#6776) — não pode ser oferecido
+  // como destino do número. A pausa pela API grava só `paused_at`, então a
+  // régua da voz lê a coluna (is_active continua true enquanto pausado).
+  if (channel === "voice") query = query.is("paused_at", null);
   const { data: agents, error } = await query
     .order("priority", { ascending: false })
     .order("created_at", { ascending: true });
@@ -97,7 +101,9 @@ export async function GET(req: NextRequest): Promise<Response> {
       paused_at: string | null;
       archived_at: string | null;
     }>
-  // O runtime da telefonia lê is_active no cadastro e não usa a versão.
+  // O runtime da telefonia lê is_active no cadastro e não usa a versão; a pausa
+  // já saiu na consulta (`.is("paused_at", null)`), mas is_active segue aqui
+  // porque o seletor não pode oferecer agente desligado.
   ).filter((agente) => channel === "voice" ? agente.is_active === true : agenteAtende(agente));
 
   const publishedIds = rows.map((a) => a.published_version_id).filter((v): v is string => !!v);

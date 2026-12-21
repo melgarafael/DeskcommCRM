@@ -46,6 +46,22 @@ import {
   troncoSalvoDaOrganizacao,
 } from "@/lib/voip/tronco-da-organizacao";
 
+/**
+ * Sem agente de voz elegível a ligação não é originada. O worker de voz
+ * (`atenderAudioSocket`) exige agente para TODA ligação que chega pelo
+ * AudioSocket — não distingue o `mode` (`ai`/`human`) da rota — e encerra o
+ * socket quando não acha nenhum: a linha nascia em `voice_calls`, o destino
+ * tocava e a chamada caía muda. A régua é a mesma dos leitores de voz:
+ * `channel = 'voice'`, `is_active = true`, `paused_at` nulo e `archived_at`
+ * nulo. Recusa ANTES do insert e do originateCall.
+ */
+const SEM_AGENTE_DE_VOZ = {
+  code: "sem_agente_de_voz",
+  message:
+    "Nenhum agente de voz ativo, não pausado e não arquivado nesta organização. Ative um agente de voz antes de fazer ligações.",
+  status: 422,
+} as const;
+
 export const dynamic = "force-dynamic";
 
 const LIST_COLS =
@@ -300,6 +316,29 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
     callerId = escolhido.number;
     numeroDeSaidaId = escolhido.id;
+  }
+
+  // Agente de voz elegível antes de criar a linha: sem nenhum, o worker
+  // encerraria a ligação muda ao atender. Falha de leitura é 500, não "sem
+  // agente" — o cliente não pode ir procurar defeito no cadastro por erro do
+  // servidor.
+  const { data: agenteDeVoz, error: agenteDeVozError } = await supabase
+    .from("ai_agents")
+    .select("id")
+    .eq("organization_id", activeOrg.orgId)
+    .eq("channel", "voice")
+    .eq("is_active", true)
+    .is("paused_at", null)
+    .is("archived_at", null)
+    .limit(1)
+    .maybeSingle();
+  if (agenteDeVozError) {
+    return fail("internal_error", agenteDeVozError.message, 500, { requestId });
+  }
+  if (!agenteDeVoz) {
+    return fail(SEM_AGENTE_DE_VOZ.code, SEM_AGENTE_DE_VOZ.message, SEM_AGENTE_DE_VOZ.status, {
+      requestId,
+    });
   }
 
   // Gerado ANTES do insert e passado como `channelId` pro ARI (originateCall):
