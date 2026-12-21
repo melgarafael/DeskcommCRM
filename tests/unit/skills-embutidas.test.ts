@@ -30,7 +30,7 @@
  *    a imagem do worker (`COPY . .`) carregava tudo isso.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -42,6 +42,12 @@ import {
   listarSkills,
   orfasNoEspelho,
 } from "../../scripts/skills-embutidas/espelho";
+import {
+  ARQUIVO_GERADO,
+  PASTA_DOS_ROTEIROS,
+  ROTEIROS,
+  gerarConteudoDoGuia,
+} from "../../scripts/skills-embutidas/guia-do-mcp";
 
 const RAIZ = process.cwd();
 const SKILLS = listarSkills(RAIZ);
@@ -187,6 +193,24 @@ describe("skills embutidas — o espelho de Claude é fiel à fonte", () => {
       rastreado(`${ESPELHO}/${nome}/SKILL.md`),
       `${ESPELHO}/${nome} fora do git — o .gitignore libera .claude/skills por allowlist; acrescente o padrão`,
     ).toBe(true);
+  });
+});
+
+describe("skills embutidas — o manual do servidor MCP sai dos roteiros da skill", () => {
+  // `.agents` não entra na imagem (ver o último describe), então os roteiros
+  // viajam como módulo TS gerado e commitado. Sem este caso, editar o roteiro e
+  // esquecer o comando deixaria a skill ensinando uma coisa e o servidor outra.
+  it("o módulo gerado é igual ao que o gerador produz agora", () => {
+    expect(
+      readFileSync(join(RAIZ, ARQUIVO_GERADO), "utf8"),
+      "manual desatualizado — rode: pnpm skills:sync",
+    ).toBe(gerarConteudoDoGuia(RAIZ));
+  });
+
+  it("todo roteiro da pasta está no manifesto, e vice-versa", () => {
+    const naPasta = readdirSync(join(RAIZ, PASTA_DOS_ROTEIROS)).sort();
+    expect(naPasta.length, "nenhum roteiro na pasta").toBeGreaterThan(0);
+    expect(naPasta).toEqual(ROTEIROS.map((r) => `${r.id}.md`).sort());
   });
 });
 

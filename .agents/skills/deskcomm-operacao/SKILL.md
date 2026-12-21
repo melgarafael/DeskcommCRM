@@ -78,6 +78,15 @@ Detalhe por área em `references/funcionalidades/` (uma linha do que há em cada
 
 Cada funcionalidade traz "desde <versão>" (a versão em que apareceu; a base 1.0.0 está incluída).
 
+## Quando só há o MCP
+
+Quem opera pelo servidor MCP (um agente com o endereço e um token, sem tela) segue os roteiros
+de `references/pelo-mcp/`: a ordem das ferramentas, os argumentos e o que cada resposta significa.
+São os mesmos textos que o próprio servidor entrega pela ferramenta `crm_get_guide`; ao editar
+um deles, rode `pnpm skills:sync`, que regrava a cópia que vai dentro da imagem.
+- `references/pelo-mcp/inventario.md`: o que a instalação tem e em que estado está.
+- `references/pelo-mcp/fila-e-atencao.md`: o que precisa de atenção agora, atribuir e criar tarefa.
+
 ## Resposta padrão para "onde fica X?"
 
 Responda nesta ordem:
