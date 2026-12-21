@@ -12,9 +12,16 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { falhaDaEscritaDePlatformAdmin, requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { audit } from "@/lib/audit";
-import { computeRiskLevel } from "@/lib/lgpd/balde-de-sla";
+import { computeRiskLevel, faixaDeDueAtDoNivelDeRisco } from "@/lib/lgpd/balde-de-sla";
 import { statusEncerradosIn } from "@/lib/lgpd/status-encerrados";
 import { STATUS_ENCERRADOS } from "@/lib/lgpd/types";
+
+/**
+ * Tamanho de cada lote da varredura quando o filtro de risco depende da régua
+ * em memória (`warning`/`ok`) ou de uma borda de horário (`at_risk`). Fica
+ * abaixo do teto padrão de 1.000 linhas por resposta do PostgREST.
+ */
+const LOTE_DE_VARREDURA_DO_RISCO = 1000;
 
 export const dynamic = "force-dynamic";
 
@@ -93,11 +100,17 @@ export async function GET(req: NextRequest): Promise<Response> {
   const { status, request_type, risk_level, tenant_id, cursor, limit } = parsed.data;
   const admin = createAdminClient();
   const cursorPayload = cursor ? decodeCursor(cursor) : null;
+  const agora = new Date();
+  const encerrados = new Set<string>(STATUS_ENCERRADOS);
+  const faixaRisco = risk_level ? faixaDeDueAtDoNivelDeRisco(risk_level, agora) : null;
 
-  let query = admin
-    .from("lgpd_requests")
-    .select(
-      `
+  // Monta a consulta com os filtros que valem para TODAS as páginas/lotes.
+  // O cursor avança pela mesma ordem (`due_at`, `received_at`) da paginação.
+  const montarConsulta = (limiteDaConsulta: number, posicao: CursorPayload | null) => {
+    let query = admin
+      .from("lgpd_requests")
+      .select(
+        `
       id,
       organization_id,
       request_type,
@@ -116,44 +129,107 @@ export async function GET(req: NextRequest): Promise<Response> {
         slug
       )
       `,
-    )
-    .order("due_at", { ascending: true, nullsFirst: false })
-    .order("received_at", { ascending: true })
-    .limit(limit + 1);
+      )
+      .order("due_at", { ascending: true, nullsFirst: false })
+      .order("received_at", { ascending: true })
+      .limit(limiteDaConsulta);
 
-  if (status) query = query.eq("status", status);
-  if (request_type) query = query.eq("request_type", request_type);
-  if (tenant_id) query = query.eq("organization_id", tenant_id);
-  // Com filtro de risco, o encerrado sai já na consulta. Tirado só em memória,
-  // depois do `limit`, uma página inteira de encerrados voltava vazia com
-  // `has_more: false` e escondia o pedido aberto da página seguinte.
-  if (risk_level) query = query.not("status", "in", statusEncerradosIn());
+    if (status) query = query.eq("status", status);
+    if (request_type) query = query.eq("request_type", request_type);
+    if (tenant_id) query = query.eq("organization_id", tenant_id);
+    // Com filtro de risco, o encerrado sai já na consulta. Tirado só em memória,
+    // depois do `limit`, uma página inteira de encerrados voltava vazia com
+    // `has_more: false` e escondia o pedido aberto da página seguinte.
+    if (risk_level) query = query.not("status", "in", statusEncerradosIn());
 
-  // Cursor: advance past last seen row
-  if (cursorPayload) {
-    if (cursorPayload.due_at) {
-      query = query.or(
-        `due_at.gt.${cursorPayload.due_at},and(due_at.eq.${cursorPayload.due_at},received_at.gt.${cursorPayload.received_at})`,
-      );
-    } else {
-      query = query.gt("received_at", cursorPayload.received_at);
+    // #6759: o recorte de `due_at` do nível de risco entra ANTES do corte da
+    // página. `expired` é exato no SQL; os demais são candidatos que a mesma
+    // régua de `computeRiskLevel` confirma em memória, no laço abaixo.
+    if (faixaRisco) {
+      if (faixaRisco.modo === "exato") {
+        query = query.lt("due_at", faixaRisco.antesDe);
+      } else {
+        if (faixaRisco.antesDe) query = query.lt("due_at", faixaRisco.antesDe);
+        // `ok` inclui `due_at` nulo. Quando o cursor já usa `.or`, aplicamos só
+        // o `gte`: o cursor com `due_at` não alcança nulos de qualquer forma
+        // (contrato da paginação atual), e evita dois `.or` na mesma consulta.
+        if (faixaRisco.incluiSemPrazo && !posicao?.due_at) {
+          query = query.or(`due_at.is.null,due_at.gte.${faixaRisco.aPartirDe}`);
+        } else {
+          query = query.gte("due_at", faixaRisco.aPartirDe);
+        }
+      }
     }
+
+    // Cursor: advance past last seen row
+    if (posicao) {
+      if (posicao.due_at) {
+        query = query.or(
+          `due_at.gt.${posicao.due_at},and(due_at.eq.${posicao.due_at},received_at.gt.${posicao.received_at})`,
+        );
+      } else {
+        query = query.gt("received_at", posicao.received_at);
+      }
+    }
+
+    return query;
+  };
+
+  type LinhaDaConsulta = NonNullable<Awaited<ReturnType<typeof montarConsulta>>["data"]>[number];
+  const rows: LinhaDaConsulta[] = [];
+  let has_more: boolean;
+
+  if (risk_level && faixaRisco) {
+    // Pagina em laço até encher a página filtrada (limit + 1 linhas que
+    // satisfazem o risco) ou esgotar os candidatos. O corte nunca acontece
+    // antes do filtro: cada lote é filtrado pela régua antes de entrar em
+    // `rows`.
+    let posicao = cursorPayload;
+    let encontrouMais = false;
+
+    while (true) {
+      const { data: lote, error } = await montarConsulta(LOTE_DE_VARREDURA_DO_RISCO, posicao);
+      if (error) {
+        return fail("internal_error", error.message, 500, { requestId });
+      }
+
+      const recebidas = lote ?? [];
+      for (const linha of recebidas) {
+        if (encerrados.has(linha.status)) continue;
+        if (computeRiskLevel(linha.due_at, linha.received_at, agora) !== risk_level) continue;
+        rows.push(linha);
+        if (rows.length > limit) {
+          encontrouMais = true;
+          break;
+        }
+      }
+
+      if (encontrouMais) break;
+      if (recebidas.length < LOTE_DE_VARREDURA_DO_RISCO) break;
+      const ultima = recebidas.at(-1);
+      if (!ultima) break;
+      posicao = {
+        due_at: ultima.due_at,
+        received_at: ultima.received_at,
+        id: ultima.id,
+      };
+    }
+
+    has_more = encontrouMais;
+    if (has_more) rows.length = limit;
+  } else {
+    const { data, error } = await montarConsulta(limit + 1, cursorPayload);
+    if (error) {
+      return fail("internal_error", error.message, 500, { requestId });
+    }
+    const recebidas = data ?? [];
+    has_more = recebidas.length > limit;
+    rows.push(...(has_more ? recebidas.slice(0, limit) : recebidas));
   }
-
-  const { data, error } = await query;
-
-  if (error) {
-    return fail("internal_error", error.message, 500, { requestId });
-  }
-
-  const rows = data ?? [];
-  const has_more = rows.length > limit;
-  const page = has_more ? rows.slice(0, limit) : rows;
 
   // Enrich with risk_level
   type OrgJoin = { display_name: string; slug: string } | { display_name: string; slug: string }[] | null;
-  const encerrados = new Set<string>(STATUS_ENCERRADOS);
-  const enriched = page.map((r) => {
+  const enriched = rows.map((r) => {
     const rawOrg = r.organizations as OrgJoin;
     const org = Array.isArray(rawOrg) ? (rawOrg[0] ?? null) : rawOrg;
     return {
@@ -162,7 +238,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       tenant_name: org?.display_name ?? null,
       tenant_slug: org?.slug ?? null,
       // Encerrado (#6752) não tem prazo correndo: mesmo contrato de prazo ausente.
-      risk_level: encerrados.has(r.status) ? "ok" : computeRiskLevel(r.due_at, r.received_at),
+      risk_level: encerrados.has(r.status) ? "ok" : computeRiskLevel(r.due_at, r.received_at, agora),
     };
   });
 
