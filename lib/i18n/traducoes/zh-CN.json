@@ -4168,7 +4168,7 @@
   "exatamente assim": "完全照此",
   "Até lá a agenda funciona normalmente, só não troca compromissos com o Google.": "在此之前，日程可正常使用，只是不会与 Google 同步日程。",
   "Conecte sua agenda do Google para ver aqui o que já está marcado lá — e enviar para lá o que for marcado aqui.": "连接您的 Google 日历，以便在此查看那里已安排的内容——并将此处安排的内容发送到那里。",
-  "Ao conectar, o sistema vê os horários das suas agendas para não marcar em cima de um compromisso seu, e cria, altera e cancela no Google os atendimentos marcados aqui, com o link do Meet. Ele não lê o conteúdo dos seus eventos.": "连接后，系统会查看您日历中的时间，避免在您已有安排的时间段内预订，并在 Google 中创建、修改和取消在此预订的预约，同时附带 Meet 链接。它不会读取您的事件内容。",
+  "Ao conectar, o sistema vê os horários das suas agendas para não marcar em cima de um compromisso seu, e cria, altera e cancela no Google os atendimentos marcados aqui, com o link do Meet. Dos seus outros eventos, ele guarda só o horário, nunca o título nem a descrição.": "连接后，系统会查看您日历中的时间，避免在您已有安排的时间段内预订，并在 Google 中创建、修改和取消在此预订的预约，同时附带 Meet 链接。对于您的其他事件，它只保存时间，从不保存标题或描述。",
   "Filtrar o histórico": "筛选历史记录",
   "Nada marcado daqui para a frente.": "今后没有任何预约。",
   "Ninguém esperando confirmação.": "没有人在等待确认。",

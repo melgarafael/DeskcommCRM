@@ -7,7 +7,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 
 import { GoogleLogo } from "@/lib/ui/icons";
-import { GoogleG } from "@/components/marca/GoogleG";
+import { GoogleG } from "@/components/agenda/GoogleG";
 
 /**
  * O cartão da agenda conectada — e o caso que importa é o de quem NÃO tem.
@@ -166,7 +166,7 @@ export function CartaoDaConexaoGoogle({
           className="text-xs leading-4 text-text-muted"
         >
           {t(
-            "Ao conectar, o sistema vê os horários das suas agendas para não marcar em cima de um compromisso seu, e cria, altera e cancela no Google os atendimentos marcados aqui, com o link do Meet. Ele não lê o conteúdo dos seus eventos.",
+            "Ao conectar, o sistema vê os horários das suas agendas para não marcar em cima de um compromisso seu, e cria, altera e cancela no Google os atendimentos marcados aqui, com o link do Meet. Dos seus outros eventos, ele guarda só o horário, nunca o título nem a descrição.",
           )}{" "}
           <a
             href="/legal/privacy"

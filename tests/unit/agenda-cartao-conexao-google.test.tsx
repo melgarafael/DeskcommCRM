@@ -69,7 +69,7 @@ describe("cartão da conexão do Google", () => {
     render(<CartaoDaConexaoGoogle configurado falta={[]} contaConectada={null} />);
     const aviso = screen.getByTestId("aviso-do-que-o-google-acessa");
     expect(aviso.textContent).toContain("Ao conectar, o sistema vê os horários das suas agendas");
-    expect(aviso.textContent).toContain("Ele não lê o conteúdo dos seus eventos.");
+    expect(aviso.textContent).toContain("Dos seus outros eventos, ele guarda só o horário, nunca o título nem a descrição.");
     const link = within(aviso).getByRole("link", { name: "Política de Privacidade" });
     expect(link.getAttribute("href")).toBe("/legal/privacy");
     expect(link.getAttribute("target")).toBe("_blank");
