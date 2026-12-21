@@ -64,6 +64,28 @@ When finishing an epic:
    pnpm test:db   # needs Docker; brings up a clean Postgres and applies the baseline
    ```
 
+   #### Preflight on macOS
+
+   On macOS, `sort`/`comm` uses the system libc collation and, on many hosts, no installed locale reproduces the collation control required by `tests/unit/atualizacao-confere-regras-de-isolamento.test.ts`. Without a hostile locale the synthetic probe fails on purpose (the #5734 vacuity guard), and none of this affects CI, which runs on Linux. To run that file in a verified Linux container — Ubuntu 26.04, with `locales` installed and `en_US.UTF-8` generated — run the command below from the repository root; it mounts the three input files read-only (`:ro`) and runs all 24 tests:
+
+   ```bash
+   docker run --rm -e DEBIAN_FRONTEND=noninteractive \
+     -v "$PWD/tests/unit/atualizacao-confere-regras-de-isolamento.test.ts:/src/tests/unit/atualizacao-confere-regras-de-isolamento.test.ts:ro" \
+     -v "$PWD/hostgator-setup-kit/update.sh:/src/hostgator-setup-kit/update.sh:ro" \
+     -v "$PWD/supabase/baseline.sql:/src/supabase/baseline.sql:ro" \
+     -w /src ubuntu:26.04 bash -ec '
+       apt-get -qq update
+       apt-get -qq install -y --no-install-recommends nodejs npm locales ca-certificates
+       localedef -i en_US -f UTF-8 en_US.UTF-8
+       node --version
+       npm init -y >/dev/null
+       npm install --no-audit --no-fund --legacy-peer-deps vitest@4.1.11
+       ./node_modules/.bin/vitest run tests/unit/atualizacao-confere-regras-de-isolamento.test.ts
+     '
+   ```
+
+   The command covers only this test file; the rest of the preflight still runs on the host. If the probe fails with "nenhum locale deste host embaralhou a sonda sintética", the message points to this section.
+
    **What CI does NOT see** — it stays with you and with review, and it is where the expensive defects live:
 
    - RLS enabled and policy `tenant_isolation_<tabela>_all` if you created a tenant-aware table
