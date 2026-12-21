@@ -158,8 +158,11 @@ export function LgpdRequestDetail({ id, hrefDaLista = "/app/lgpd/requests" }: Pr
         />
         <RefuseButton
           requestId={request.id}
+          requestType={request.request_type}
           status={request.status}
           attempts={request.attempts}
+          errorMessage={request.error_message}
+          execucaoIniciadaEm={request.execucao_iniciada_em}
           requestPayload={request.request_payload}
         />
       </div>

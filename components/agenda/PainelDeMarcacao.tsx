@@ -1078,8 +1078,14 @@ export function PainelDeMarcacao({
           // bloquear em silêncio — faz a pessoa achar que a agenda está errada.
           <p data-testid="fontes-defasadas" className="mb-2 text-[11px] leading-4 text-warning">
             {fontesDefasadas.length === 1
-              ? `A agenda conectada ${fontesDefasadas[0]?.nome ?? ""} não atualiza desde ${fontesDefasadas[0]?.desde ?? "algum tempo"}. Os horários dela seguem bloqueados por precaução.`
-              : `${fontesDefasadas.length} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.`}
+              ? t(
+                  "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.",
+                )
+                  .replace("{nome}", () => fontesDefasadas[0]?.nome ?? "")
+                  .replace("{desde}", () => fontesDefasadas[0]?.desde ?? "algum tempo")
+              : t(
+                  "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.",
+                ).replace("{n}", () => String(fontesDefasadas.length))}
           </p>
         )}
 

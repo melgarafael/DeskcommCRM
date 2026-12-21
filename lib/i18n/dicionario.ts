@@ -26313,6 +26313,19 @@ export const DICIONARIO: Traducoes = {
   "Ainda não dá para dizer se algo está travando: {motivos}. Volte aqui depois que seu agente tiver atendido.": { es: "Aún no se puede decir si algo está atascado: {motivos}. Vuelve aquí después de que tu agente haya atendido." },
   "Nada travando neste período: {partes}.": { es: "Nada atascado en este período: {partes}." },
   "Uma ressalva: {motivos} — sobre isso não dá para dizer nem que está bem nem que está mal.": { es: "Una salvedad: {motivos} — sobre eso no se puede decir ni que está bien ni que está mal." },
+  "cobrança: leitura falhou ({codigo})": { es: "cobranza: la lectura falló ({codigo})" },
+  "Última alteração em {data}.": { es: "Último cambio el {data}." },
+  "O rascunho foi salvo, mas o cadastro do agente não: {erro}": { es: "El borrador se guardó, pero el registro del agente no: {erro}" },
+  "Rótulo da regra {n}": { es: "Etiqueta de la regla {n}" },
+  "relatório do dia não lido: {erro}": { es: "informe del día no leído: {erro}" },
+  "Não consegui ler o catálogo: {erro}": { es: "No pude leer el catálogo: {erro}" },
+  "Não consegui ler a fonte do catálogo: {erro}": { es: "No pude leer la fuente del catálogo: {erro}" },
+  "Editar horário de {nome}": { es: "Editar horario de {nome}" },
+  "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.": { es: "La agenda conectada {nome} no se actualiza desde {desde}. Sus horarios siguen bloqueados por precaución." },
+  "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": { es: "{n} agendas conectadas no se están actualizando. Sus horarios siguen bloqueados por precaución." },
+  "há {n} min": { es: "hace {n} min" },
+  "há {n} h": { es: "hace {n} h" },
+  "há {n} d": { es: "hace {n} d" },
 };
 
 /**
