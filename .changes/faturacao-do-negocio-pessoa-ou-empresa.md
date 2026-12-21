@@ -15,8 +15,8 @@ Com o módulo desligado, a seção não aparece no diálogo do negócio nem no
 dossiê, e a API recusa um corpo com campos `billing_*` sem gravar (422,
 `module_disabled`). Os dados já gravados ficam guardados.
 
-As chaves de tela são em português do Brasil: **Razão social**, **Endereço
-fiscal** e **Endereço de cobrança igual ao de entrega**. Em organizações de
+As chaves de tela são em português do Brasil: **Razão social**,
+**Endereço fiscal** e **Endereço de cobrança igual ao de entrega**. Em organizações de
 Portugal o número fiscal é validado pelo perfil do país (a mesma régua do
 contato): um número inválido é recusado com mensagem clara, e o rótulo sai do
 perfil (`NIPC` em Portugal, `CNPJ` no Brasil) — o catálogo pt-PT traz as formas
