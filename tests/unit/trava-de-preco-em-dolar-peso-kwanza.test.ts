@@ -481,6 +481,103 @@ describe("numeral especial em qualquer posição de mensagem comercial: a trava 
   });
 });
 
+describe("todo token que os leitores aceitam, ao lado de um numeral especial, falha fechado", () => {
+  const ilegivel = (texto: string, moedaDaOrg?: string) =>
+    extractPromises(texto, moedaDaOrg).some((p) => p.kind === "unreadable");
+
+  it.each([
+    [undefined, "R$ \u00b95"],
+    ["EUR", "€ \u00b95"],
+    ["PEN", "S/ \u00b95"],
+    ["PEN", "S/. \u00b95"],
+    ["PEN", "S / \u00b95"],
+    ["PEN", "s/ \u00b95"],
+    ["PEN", "PEN \u00b95"],
+    ["USD", "$ \u00b95"],
+    ["USD", "US$ \u00b95"],
+    ["USD", "U$ \u00b95"],
+    ["USD", "USD \u00b95"],
+    ["USD", "usd \u00b95"],
+    ["USD", "USD$ \u00b95"],
+    ["MXN", "$ \u00b95"],
+    ["MXN", "MX$ \u00b95"],
+    ["MXN", "MN$ \u00b95"],
+    ["MXN", "MXN \u00b95"],
+    ["MXN", "MN \u00b95"],
+    ["MXN", "MXN$ \u00b95"],
+    ["AOA", "Kz \u00b95"],
+    ["AOA", "kz \u00b95"],
+    ["AOA", "AOA \u00b95"],
+    [undefined, "\u00b95 reais"],
+    [undefined, "\u00b95 real"],
+    ["EUR", "\u00b95 €"],
+    ["EUR", "\u00b95 euro"],
+    ["EUR", "\u00b95 euros"],
+    ["EUR", "\u00b95 EUR"],
+    ["PEN", "\u00b95 sol"],
+    ["PEN", "\u00b95 soles"],
+    ["PEN", "\u00b95 nuevos soles"],
+    ["PEN", "\u00b95 SOL"],
+    ["PEN", "\u00b95 SOLES"],
+    ["PEN", "\u00b95 PEN"],
+    ["PEN", "\u00b95 S/"],
+    ["USD", "\u00b95 USD"],
+    ["USD", "\u00b95 dólar"],
+    ["USD", "\u00b95 dólares"],
+    ["USD", "\u00b95 dolares"],
+    ["USD", "\u00b95 dollar"],
+    ["USD", "\u00b95 dollars"],
+    ["USD", "\u00b95¢"],
+    ["USD", "\u00b95 cents"],
+    ["MXN", "\u00b95 MXN"],
+    ["MXN", "\u00b95 MN"],
+    ["MXN", "\u00b95 M.N."],
+    ["MXN", "\u00b95 peso"],
+    ["MXN", "\u00b95 pesos"],
+    ["MXN", "\u00b95¢"],
+    ["MXN", "\u00b95 centavos"],
+    ["AOA", "\u00b95 Kz"],
+    ["AOA", "\u00b95 AOA"],
+    ["AOA", "\u00b95 kwanza"],
+    ["AOA", "\u00b95 kwanzas"],
+    [undefined, "R$ \u00b95k"],
+    [undefined, "R$ \u00b95 mil"],
+    [undefined, "\u00b95 mil reais"],
+    ["USD", "$\u00b95k"],
+    [undefined, "\u00b95% de desconto"],
+    [undefined, "desconto de \u00b95 por cento"],
+    [undefined, "em \u00b92x"],
+    [undefined, "em \u00b92 vezes"],
+    [undefined, "\u00b92x sem juros"],
+  ] as const)("na org %s: %j", (moeda, candidata) => {
+    expect(ilegivel(candidata, moeda)).toBe(true);
+    expect(decidePromise({ candidate: candidata, table: { minPriceCents: 1 }, ...(moeda !== undefined ? { moedaDaOrg: moeda } : {}) }).allow).toBe(false);
+  });
+});
+
+describe("o numeral especial é medido pelo efeito: o que o NFKC vira dígito também conta", () => {
+  it.each([
+    [undefined, "R$ 5\u33f4"],
+    [undefined, "R$ 1\u32c9"],
+    ["USD", "$1\u3358"],
+    [undefined, "1\u3358% de desconto"],
+    [undefined, "em 1\u3358x"],
+    [undefined, "em 1\u3358 vezes"],
+    [undefined, "R$ \u3358"],
+  ] as const)("na org %s: %j veta", (moeda, candidata) => {
+    const decide = (table: PromiseTable) =>
+      decidePromise({ candidate: candidata, table, ...(moeda !== undefined ? { moedaDaOrg: moeda } : {}) });
+    expect(decide({ minPriceCents: 1 }).detail?.promise_kind).toBe("unreadable");
+    expect(decide({ maxDiscountPercent: 100 }).allow).toBe(false);
+    expect(decide({ maxInstallments: 99 }).allow).toBe(false);
+  });
+
+  it("o dígito decimal de outra escrita não é numeral especial", () => {
+    expect(extractPromises("R$ \uff15\uff10", "BRL").map((p) => p.kind)).toEqual(["price"]);
+    expect(extractPromises("R$ \u0665\u0660", "BRL").map((p) => p.kind)).toEqual(["price"]);
+  });
+});
+
 describe("o lastro falha fechado no numeral especial", () => {
   const lastro = (material: string, doCliente: string) =>
     lastroDoContexto({

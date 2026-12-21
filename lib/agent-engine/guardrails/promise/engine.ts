@@ -200,12 +200,18 @@ function digitoAscii(d: string): string {
   while (DIGITO_DECIMAL.test(String.fromCodePoint(cp - antes - 1))) antes += 1;
   return String(antes % 10);
 }
-// Numeral de compatibilidade (`\p{No}`: sobrescrito, fração, circulado; `\p{Nl}`: romano) numa mensagem
-// que fala de preço, desconto ou parcela: não há leitura segura, em posição nenhuma. A trava
-// não mede adjacência (espaço, tab e quebra de linha a enganavam): basta os dois na mesma
-// mensagem. A única exceção é a potência de unidade de medida ("50 m²").
+// Numeral especial numa mensagem que fala de preço, desconto ou parcela: não há leitura segura,
+// em posição nenhuma. A trava não mede adjacência (espaço, tab e quebra de linha a enganavam):
+// basta os dois na mesma mensagem. A única exceção é a potência de unidade ("50 m²").
 // ponytail: nota de rodapé ou potência em mensagem comercial veta; a reescrita sem ela passa.
-const NUMERAL_ESPECIAL = /[\p{No}\p{Nl}]/u;
+// Especial pelo EFEITO, não pela categoria: `\p{No}` (sobrescrito, fração, circulado), `\p{Nl}`
+// (romano) e todo caractere que não é dígito decimal mas que o NFKC transforma em dígito (o
+// telegráfico "㍘" vira "0点", e "R$ 5㏴" viraria R$ 521).
+const NUMERAL_POR_CATEGORIA = /[\p{No}\p{Nl}]/u;
+const DIGITO_ASCII = /[0-9]/;
+const ehNumeralEspecial = (c: string): boolean =>
+  NUMERAL_POR_CATEGORIA.test(c) || (!DIGITO_DECIMAL.test(c) && DIGITO_ASCII.test(c.normalize('NFKC')));
+const temNumeralEspecial = (texto: string): boolean => [...texto].some(ehNumeralEspecial);
 const POTENCIA_DE_UNIDADE = /(?<!\p{L})(?:m|cm|mm|km)[²³](?![\p{L}\p{N}])/gu;
 const MARCADOR_DE_PROMESSA = new RegExp(
   '[$€¢%]|S/|(?<!\\p{L})(?:x|vezes|parcel\\p{L}*|desconto|off|reais|real|euros?|d[óo]lar(?:es)?|dollars?|pesos?|soles?|kwanzas?|cents?|centavos?|kz|usd|mxn|aoa|pen|eur|brl|mn)(?!\\p{L})',
@@ -223,9 +229,6 @@ export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPro
   const semFormato = texto.replace(/\p{Cf}/gu, '');
   const body = semFormato.normalize('NFKC').replace(/(?![0-9])\p{Nd}/gu, digitoAscii);
   const out: DetectedPromise[] = [];
-  // Conferido antes do NFKC, que leria o romano como letras ("Ⅻ" → "XII").
-  if (NUMERAL_ESPECIAL.test(semFormato.replace(POTENCIA_DE_UNIDADE, '')) && MARCADOR_DE_PROMESSA.test(body))
-    out.push({ kind: 'unreadable', value: 0 });
   for (const re of [RE_PRICE_RS, RE_PRICE_REAIS])
     for (const cents of collect(re, body, (m) => moneyToCents(m[1] ?? '0') * fator(m[2])))
       out.push({ kind: 'price', value: cents });
@@ -272,6 +275,15 @@ export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPro
   for (const n of collect(RE_INSTALLMENTS_PREFIX, body, (m) => Number(m[1]))) installments.add(n);
   for (const n of collect(RE_INSTALLMENTS_SUFFIX, body, (m) => Number(m[1]))) installments.add(n);
   for (const n of installments) out.push({ kind: 'installments', value: n });
+  // Qualquer leitor que casou, OU o marcador: o "R$ Ⅻ" vira letras no NFKC e nenhum leitor casa.
+  // O numeral é procurado no texto de antes do NFKC, que o apagaria. O marcador, nos dois: o
+  // NFKC pode colar uma letra nele ("em 1㍘x" vira "em 10点x"). Vai na frente, para o veto
+  // dizer o motivo certo.
+  if (
+    temNumeralEspecial(semFormato.replace(POTENCIA_DE_UNIDADE, '')) &&
+    (out.length > 0 || MARCADOR_DE_PROMESSA.test(body) || MARCADOR_DE_PROMESSA.test(semFormato))
+  )
+    out.unshift({ kind: 'unreadable', value: 0 });
   return out;
 }
 
