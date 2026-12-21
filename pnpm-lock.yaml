@@ -172,7 +172,7 @@ importers:
         specifier: 10.6.7
         version: 10.6.7
       oracledb:
-        specifier: ^6.7.2
+        specifier: 6.10.0
         version: 6.10.0
       pdfjs-dist:
         specifier: ^6.5.438
