@@ -211,7 +211,11 @@ const NUMERAL_POR_CATEGORIA = /[\p{No}\p{Nl}]/u;
 const DIGITO_ASCII = /[0-9]/;
 const ehNumeralEspecial = (c: string): boolean =>
   NUMERAL_POR_CATEGORIA.test(c) || (!DIGITO_DECIMAL.test(c) && DIGITO_ASCII.test(c.normalize('NFKC')));
-const temNumeralEspecial = (texto: string): boolean => [...texto].some(ehNumeralEspecial);
+// Marca combinante num dígito ("5̅", traço, mácron) é ambígua: "49̅%" pode ser 49,999…%. O seletor de
+// variação e o keycap do emoji ("5️⃣") não mudam o número e não contam.
+const MARCA_EM_DIGITO = /\p{Nd}[\ufe00-\ufe0f\u20e3]*(?![\ufe00-\ufe0f\u20e3])\p{M}/u;
+const temNumeralEspecial = (texto: string): boolean =>
+  MARCA_EM_DIGITO.test(texto) || [...texto].some(ehNumeralEspecial);
 const POTENCIA_DE_UNIDADE = /(?<!\p{L})(?:m|cm|mm|km)[²³](?![\p{L}\p{N}])/gu;
 const MARCADOR_DE_PROMESSA = new RegExp(
   '[$€¢%]|S/|(?<!\\p{L})(?:x|vezes|parcel\\p{L}*|desconto|off|reais|real|euros?|d[óo]lar(?:es)?|dollars?|pesos?|soles?|kwanzas?|cents?|centavos?|kz|usd|mxn|aoa|pen|eur|brl|mn)(?!\\p{L})',
@@ -224,10 +228,18 @@ export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPro
   //   - caractere de formatação invisível (largura zero, word joiner, hífen invisível) sai;
   //   - NFKC: letra, `%`, `x`, `$` e espaço de compatibilidade viram os comuns ("Ｒ$ 1", "90％",
   //     "１８ｘ", nbsp e espaço fino do `Intl`);
+  //   - marca combinante que sobra DEPOIS do NFKC sai: o acento da letra latina já veio composto
+  //     ("pré" em NFD segue "pré"), e somem o keycap e o seletor de variação do emoji ("5️⃣0️⃣%" →
+  //     50%) e a marca solta no sinal ("R$̀5" → R$ 5). Marca em dígito é numeral especial (abaixo);
+  //   - o `٪` arábico é `%`;
   //   - dígito decimal de outra escrita vira o ASCII pelo valor ("R$ ٥" → R$ 5).
   // O NFKC também leria "R$ 9⁹⁹" como R$ 999, mas aí a mensagem já é `unreadable` (abaixo) e veta.
   const semFormato = texto.replace(/\p{Cf}/gu, '');
-  const body = semFormato.normalize('NFKC').replace(/(?![0-9])\p{Nd}/gu, digitoAscii);
+  const body = semFormato
+    .normalize('NFKC')
+    .replace(/\p{M}/gu, '')
+    .replace(/\u066a/gu, '%')
+    .replace(/(?![0-9])\p{Nd}/gu, digitoAscii);
   const out: DetectedPromise[] = [];
   for (const re of [RE_PRICE_RS, RE_PRICE_REAIS])
     for (const cents of collect(re, body, (m) => moneyToCents(m[1] ?? '0') * fator(m[2])))

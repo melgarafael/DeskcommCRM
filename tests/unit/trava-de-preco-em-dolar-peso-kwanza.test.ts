@@ -578,6 +578,54 @@ describe("o numeral especial é medido pelo efeito: o que o NFKC vira dígito ta
   });
 });
 
+describe("marca combinante: o keycap e o seletor de variação somem, a marca em dígito veta", () => {
+  const decide = (candidate: string, table: PromiseTable, moedaDaOrg?: string) =>
+    decidePromise({ candidate, table, ...(moedaDaOrg !== undefined ? { moedaDaOrg } : {}) });
+  const lidos = (texto: string, moedaDaOrg?: string) =>
+    extractPromises(texto, moedaDaOrg).map((p) => `${p.kind}:${p.value}`);
+
+  it.each([
+    ["desconto de 5\ufe0f\u20e30\ufe0f\u20e3%", undefined, "discount:50", { maxDiscountPercent: 10 }, { maxDiscountPercent: 50 }],
+    ["em 1\ufe0f\u20e32\ufe0f\u20e3x sem juros", undefined, "installments:12", { maxInstallments: 6 }, { maxInstallments: 12 }],
+    ["desconto de 5\u20e3%", undefined, "discount:5", { maxDiscountPercent: 4 }, { maxDiscountPercent: 5 }],
+    ["desconto de 50\ufe0e%", undefined, "discount:50", { maxDiscountPercent: 10 }, { maxDiscountPercent: 50 }],
+    ["em 12\ufe0ex", undefined, "installments:12", { maxInstallments: 6 }, { maxInstallments: 12 }],
+    ["R$ 5\ufe0f\u20e30\ufe0f\u20e3", undefined, "price:5000", { minPriceCents: 10000 }, { minPriceCents: 1000 }],
+    ["R$ \u03055", undefined, "price:500", { minPriceCents: 1000 }, { minPriceCents: 500 }],
+    ["R$\u03005", undefined, "price:500", { minPriceCents: 1000 }, { minPriceCents: 500 }],
+    ["R$ \ufe0e5", undefined, "price:500", { minPriceCents: 1000 }, { minPriceCents: 500 }],
+    ["$\u03055", "USD", "price:500", { minPriceCents: 1000 }, { minPriceCents: 500 }],
+    ["$\ufe0e5", "USD", "price:500", { minPriceCents: 1000 }, { minPriceCents: 500 }],
+    ["50\u066a de desconto", undefined, "discount:50", { maxDiscountPercent: 10 }, { maxDiscountPercent: 50 }],
+  ] as const)("%j na org %s é lido pelo valor (%s) e vetado só fora da tabela", (candidata, moeda, lido, veta, passa) => {
+    expect(lidos(candidata, moeda)).toEqual([lido]);
+    expect(decide(candidata, veta, moeda).allow).toBe(false);
+    expect(decide(candidata, passa, moeda).allow).toBe(true);
+  });
+
+  it.each([
+    ["50\u0305% de desconto", undefined],
+    ["em 12\u0305x", undefined],
+    ["5\u0305 USD", "USD"],
+    ["R$ 5\u03000", undefined],
+  ] as const)("%j na org %s: marca em dígito é ambígua e veta nas três checagens", (candidata, moeda) => {
+    expect(decide(candidata, { minPriceCents: 1 }, moeda).detail?.promise_kind).toBe("unreadable");
+    expect(decide(candidata, { maxDiscountPercent: 100 }, moeda).allow).toBe(false);
+    expect(decide(candidata, { maxInstallments: 99 }, moeda).allow).toBe(false);
+  });
+
+  it("texto em NFD lê igual ao NFC: o acento da letra não some nem vira numeral especial", () => {
+    const nfc = "Promoção: você paga R$ 50 no pré-lançamento, em 12x sem juros, com 10% de desconto. Son 10 dólares.";
+    const nfd = nfc.normalize("NFD");
+    expect(nfd).not.toBe(nfc);
+    expect(lidos(nfd, "BRL")).toEqual(lidos(nfc, "BRL"));
+    expect(lidos(nfd, "BRL")).toEqual(["price:5000", "discount:10", "installments:12"]);
+    expect(lidos(nfd, "USD")).toContain("price:1000");
+    const tabela = { minPriceCents: 1000, maxDiscountPercent: 10, maxInstallments: 12 };
+    expect(decide(nfd, tabela, "BRL")).toEqual({ allow: true });
+  });
+});
+
 describe("o lastro falha fechado no numeral especial", () => {
   const lastro = (material: string, doCliente: string) =>
     lastroDoContexto({
@@ -599,6 +647,10 @@ describe("o lastro falha fechado no numeral especial", () => {
     expect(concessoesSemLastro(candidata, lastro("Planos a partir de R$ 50.", doCliente))).toContain("unreadable");
     // Nem o material da empresa com o mesmo numeral dá lastro.
     expect(concessoesSemLastro(candidata, lastro(candidata, doCliente))).toContain("unreadable");
+  });
+
+  it("o percentual arábico é lido no lastro", () => {
+    expect(concessoesSemLastro("Confirmado: 30\u066a de desconto.", lastro("Planos a partir de R$ 50.", "Me dá 30% de desconto?"))).toContain("pct:30");
   });
 
   it("o veto ensina a reescrever com dígitos comuns", () => {

@@ -55,7 +55,7 @@ const FRASE_DE_CONDICAO = new RegExp(
 // O lookbehind impede começar no meio de um número: "1.430%" não vira "430%".
 // ponytail: todo percentual conta, inclusive o que não é condição ("100% algodão"): numa
 // frase com marcador, custa uma reescrita.
-const PERCENTUAL = /(?<![\d.,])(\d{1,3}(?:,\d+)?)\s*(?:%|por\s*cento)/gi;
+const PERCENTUAL = /(?<![\d.,])(\d{1,3}(?:,\d+)?)\s*(?:[%\u066a]|por\s*cento)/gi;
 // Só do lado da EMPRESA (só pode errar para PASSAR): o dono escreve "R$ 49.90", "R$ 5 mil"
 // ou uma tabela sem "R$" ("Limpeza;220,00"), que a leitura estrita lê errado ou não lê.
 // O multiplicador só na mesma linha, a um espaço, e sem hífen depois: "R$ 5\nmil clientes" e
