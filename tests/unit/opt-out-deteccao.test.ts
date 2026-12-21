@@ -497,16 +497,29 @@ const SUSCRIPCION_ESCALA_SEM_BLOQUEAR = [
 ];
 
 /**
- * ─── "<sujeito de 3ª pessoa> não para de…" escala sem bloquear (#6807) ──────
+ * ─── Relato claro sobre terceiro não bloqueia; o resto bloqueia (#6807) ─────
  *
  * "Esse cliente não para de mandar mensagem" é relato, e bloqueava quem o
- * escreveu. Mas a MESMA forma é a queixa contra a própria empresa ("essa loja
- * não para de me mandar mensagem", "a lia não para…", com o nome do agente):
- * a frase sai do inequívoco e entra no ambíguo, nunca em "nada". Na main, todas
- * estas bloqueavam.
+ * escreveu. Só fica isento o relato sobre outra PESSOA, sem "me"/"mim" na
+ * mensagem: ele sai do inequívoco e entra no ambíguo, nunca em "nada".
  */
-const NEGACAO_DE_TERCEIRA_PESSOA_ESCALA_SEM_BLOQUEAR = [
+const RELATO_SOBRE_TERCEIRO_ESCALA_SEM_BLOQUEAR = [
   "Esse cliente não para de mandar mensagem",
+  "esse cliente nao para de entrar em contato",
+  "o paciente nao para de mandar mensagem",
+  "ele nao para de mandar mensagem",
+  "minha sogra nao para de mandar mensagem",
+];
+
+/**
+ * A MESMA forma, quando quem "não para" pode ser o remetente, ou quando a queixa
+ * é de quem recebe ("me"/"mim"), é o pedido de saída — e segue BLOQUEANDO. Ir
+ * para o ambíguo não basta: ele só tem efeito no turno do agente, e sem agente
+ * (pausado, modo externo, resposta de campanha) quem pediu para sair continuaria
+ * recebendo. As frases da revisão também rodam pela ingestão, sem agente, em
+ * `tests/unit/pos-entrada-efeitos-do-canal.test.ts`.
+ */
+const QUEIXA_CONTRA_QUEM_ESCREVE_SEGUE_BLOQUEANDO = [
   "Ele não para de me ligar",
   "essa loja nao para de me mandar mensagem",
   "essa empresa nao para de me mandar mensagem, que saco",
@@ -520,7 +533,9 @@ const NEGACAO_DE_TERCEIRA_PESSOA_ESCALA_SEM_BLOQUEAR = [
   "esse numero nao para de me mandar mensagem",
   "esse zap nao para de mandar msg",
   "ela nao para de me mandar msg",
-  "esse cliente nao para de entrar em contato",
+  "a lia nao para de mandar mensagem",
+  "o vendedor de vcs nao para de ligar",
+  "esse cliente nao para de mandar mensagem pra mim",
 ];
 
 /**
@@ -543,10 +558,16 @@ const RELATO_DE_TERCEIRO_SEGUE_BLOQUEANDO = [
 ];
 
 describe("negação e relato de terceiro antes de “parar de” (#6807)", () => {
-  for (const texto of NEGACAO_DE_TERCEIRA_PESSOA_ESCALA_SEM_BLOQUEAR) {
-    it(`escala sem bloquear: ${texto}`, () => {
+  for (const texto of RELATO_SOBRE_TERCEIRO_ESCALA_SEM_BLOQUEAR) {
+    it(`relato sobre terceiro escala sem bloquear: ${texto}`, () => {
       expect(ehPedidoDeOptOut(texto)).toBe(false);
       expect(ehOptOutProvavel(texto)).toBe(true);
+    });
+  }
+
+  for (const texto of QUEIXA_CONTRA_QUEM_ESCREVE_SEGUE_BLOQUEANDO) {
+    it(`queixa contra quem escreve segue bloqueando: ${texto}`, () => {
+      expect(ehPedidoDeOptOut(texto)).toBe(true);
     });
   }
 

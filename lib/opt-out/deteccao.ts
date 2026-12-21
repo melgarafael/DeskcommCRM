@@ -310,42 +310,65 @@ const NAO_ABRIM_SUJEITO =
  * "amanhã" e deixando "manha" na caixa de palavras do meio — a ordem de
  * amanhã deixava de bloquear, que era um falso negativo NOVO. Medido.
  */
-const SUJEITO_DE_TERCEIRA_PESSOA_ABRINDO_A_ORACAO =
-  `(?:^|[.!?,;:])\\s*(?:` +
+const SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA =
+  `(?<=(?:^|[.!?,;:])\\s*(?:` +
   `(?:${PRONOMES_DE_SUJEITO})\\b\\s*(?:(?!(?:${NAO_ABRIM_SUJEITO})\\b)[a-z]+\\s+){0,2}|` +
   `(?:${DETERMINANTES_DE_SUJEITO})\\b\\s*(?:(?!(?:${NAO_ABRIM_SUJEITO})\\b)[a-z]+\\s+){1,2}` +
-  `)`;
-
-const SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA = `(?<=${SUJEITO_DE_TERCEIRA_PESSOA_ABRINDO_A_ORACAO}nao\\s+me\\s+)`;
+  `)nao\\s+me\\s+)`;
 
 /**
- * "<sujeito de 3ª pessoa> não" imediatamente antes de "parar de …" (#6807).
+ * Quem pode ser o sujeito de um RELATO sobre terceiro (#6807): só pessoas que
+ * não são quem recebe a mensagem. Lista fechada de propósito — na dúvida, a
+ * frase bloqueia. Ficam de fora tudo o que pode ser o próprio remetente
+ * ("essa loja", "seu robô", "esse número", "a atendente", "o vendedor") e o
+ * nome próprio ("a lia", nome do agente), que o texto normalizado não separa
+ * de um substantivo comum.
+ */
+const DETERMINANTES_DE_RELATO =
+  "o|a|os|as|esse|essa|esses|essas|este|esta|estes|estas|aquele|aquela|meu|minha|meus|minhas|" +
+  "nosso|nossa|nossos|nossas|um|uma";
+const TERCEIROS_DE_RELATO =
+  "cliente|clientes|paciente|pacientes|lead|leads|aluno|aluna|alunos|alunas|hospede|hospedes|" +
+  "marido|esposa|mulher|filho|filha|filhos|filhas|pai|mae|irmao|irma|namorado|namorada|" +
+  "amigo|amiga|vizinho|vizinha|sogro|sogra|cunhado|cunhada|chefe|colega";
+
+/**
+ * "<terceiro> não" imediatamente antes de "parar de …" (#6807): o relato
+ * claro sobre outra pessoa, no formato do precedente #1806.
  *
- * "Esse cliente não para de mandar mensagem" e "Ele não para de me ligar"
- * DESCREVEM alguém que não para; não pedem para parar. Mas a forma não separa
- * isso de "essa loja não para de me mandar mensagem" ou "a Lia não para de me
- * mandar mensagem", que são queixa contra a PRÓPRIA empresa, isto é, o pedido de
- * saída. Por isso a frase não some: ela sai do inequívoco (não grava
- * `is_blocked`) e entra no ambíguo, pela MESMA expressão em forma positiva
- * (`NEGACAO_DE_TERCEIRA_PESSOA` em `FRASES_AMBIGUAS_DE_OPT_OUT`). Os dois lados
- * são o complemento um do outro: nenhuma frase que bloqueava passa a não fazer
- * nada.
+ * "Esse cliente não para de mandar mensagem" DESCREVE alguém que não para; não
+ * pede para parar. Só isso fica isento, e só com as TRÊS condições:
  *
- * O sujeito é o mesmo de `SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA` (#1806/#1825):
- * abre a oração, e tratamento de 2ª pessoa e vocativo não contam. Sem sujeito
- * ("Não para de me mandar mensagem", "nao para de mandar msg", "Você não para
- * de me mandar mensagem"), a negação NÃO isenta: no WhatsApp quase ninguém põe
- * a vírgula depois do "não", e essa frase é o pedido.
+ * - a mensagem não tem "me"/"mim" em lugar nenhum: "Ele não para de me ligar",
+ *   "ela não para de me mandar msg" são queixa de quem RECEBE — e quem recebe
+ *   a mensagem do número da empresa está pedindo para a empresa parar;
+ * - o sujeito é pronome de 3ª pessoa ou determinante + `TERCEIROS_DE_RELATO`,
+ *   colado ao "não" e abrindo a oração (como em `SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA`);
+ * - nada de "você"/"vocês", "o senhor", "seu/sua …": sem sujeito, ou com
+ *   sujeito que pode ser o remetente, a negação NÃO isenta. No WhatsApp quase
+ *   ninguém põe a vírgula depois do "não", e essas frases são o pedido.
+ *
+ * Por que bloquear, e não "escalar", nos casos de dúvida: a faixa ambígua só
+ * tem consumidor no turno do agente. Sem agente, com ele pausado, em modo
+ * externo ou em resposta de campanha, "escalar" é "nada" — e quem pediu para
+ * sair continuaria recebendo.
+ *
+ * O que fica isento sai do inequívoco e entra no ambíguo, pela MESMA expressão
+ * em forma positiva (`FRASES_AMBIGUAS_DE_OPT_OUT`): os dois lados são o
+ * complemento um do outro.
  *
  * O relato de pedido de terceiro ("O cliente pediu para parar de ligar", "Meu
  * marido pediu pra parar de mandar mensagem") segue bloqueando de propósito:
  * na forma, o pedido do titular do número feito por um familiar é igual ao
- * relato, e a ingestão só bloqueia pelo inequívoco.
+ * relato.
  */
-const NEGACAO_DE_TERCEIRA_PESSOA = `${SUJEITO_DE_TERCEIRA_PESSOA_ABRINDO_A_ORACAO}nao\\s+`;
+const NEGACAO_DE_TERCEIRA_PESSOA =
+  `^(?![\\s\\S]*\\b(?:me|mim)\\b)(?:[\\s\\S]*[.!?,;:])?\\s*` +
+  `(?:(?:${PRONOMES_DE_SUJEITO})|(?:${DETERMINANTES_DE_RELATO})\\s+(?:${TERCEIROS_DE_RELATO}))` +
+  `\\s+nao\\s+`;
 
 /**
- * As três cessações que a negação de 3ª pessoa tira do inequívoco. Ficam aqui,
+ * As três cessações que o relato sobre terceiro tira do inequívoco. Ficam aqui,
  * e não só dentro de `FRASES_DE_OPT_OUT`, porque o ambíguo usa as mesmas: o
  * porquê de cada uma está no uso, lá embaixo.
  */
@@ -378,8 +401,8 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // introduzido pela própria regra que consertou o primeiro caso. O
   // lookahead (OBJETOS_NAO_COMUNICATIVOS) é o mesmo que já protege o
   // padrão de cessação espanhol, abaixo.
-  // A negação com sujeito de 3ª pessoa ("esse cliente não para de…") vai
-  // para o ambíguo, não para "nada" (#6807; ver `NEGACAO_DE_TERCEIRA_PESSOA`).
+  // O relato claro sobre terceiro ("esse cliente não para de…") não bloqueia
+  // (#6807; ver `NEGACAO_DE_TERCEIRA_PESSOA`). Na dúvida, bloqueia.
   new RegExp(`(?<!${NEGACAO_DE_TERCEIRA_PESSOA})${CESSACAO_DE_COMUNICACAO}`, "u"),
   // "não quero (mais) receber" — mas "não quero receber ligação, só whatsapp" é
   // troca de canal, não descadastro: quem diz isso QUER continuar no WhatsApp.
@@ -560,7 +583,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // mais comum de pedir descadastro em espanhol não casava padrão nenhum.
   // Mesmo lookahead de objeto não comunicativo do padrão português de
   // "parar de", acima — o risco de capturar o objeto errado é o mesmo nos
-  // dois idiomas. E a mesma guarda de negação de 3ª pessoa (#6807): "para de"
+  // dois idiomas. E a mesma guarda do relato sobre terceiro (#6807): "para de"
   // é grafia compartilhada com o português, então sem ela "esse cliente não
   // para de mandar mensagem" continuava bloqueando por aqui.
   new RegExp(`(?<!${NEGACAO_DE_TERCEIRA_PESSOA})${CESSACAO_DE_COMUNICACAO_ESPANHOL}`, "u"),
@@ -588,10 +611,9 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
  * autorizam bloqueio — autorizam parar de responder e chamar um humano.
  */
 const FRASES_AMBIGUAS_DE_OPT_OUT: readonly RegExp[] = [
-  // "<sujeito de 3ª pessoa> não para de me mandar mensagem" (#6807): o
-  // complemento exato da guarda em `FRASES_DE_OPT_OUT` — o que ela tira do
-  // inequívoco cai aqui. "esse cliente não para…" é relato; "essa loja não
-  // para…" é o pedido de saída, e a forma não separa os dois.
+  // "esse cliente não para de mandar mensagem" (#6807): o complemento exato
+  // da guarda em `FRASES_DE_OPT_OUT` — o que ela tira do inequívoco cai aqui,
+  // para nenhuma frase que bloqueava passar a não fazer nada.
   new RegExp(
     `(?<=${NEGACAO_DE_TERCEIRA_PESSOA})(?:${CESSACAO_DE_COMUNICACAO}|${CESSACAO_DE_COMUNICACAO_ESPANHOL}|` +
       `\\b(?:par|deix)(?:ar|a|e|em)\\s+de\\s+entrar\\s+em\\s+contato\\b${FREIO_DE_OUTRO_DESTINATARIO_OU_CANAL})`,
