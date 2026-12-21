@@ -770,6 +770,43 @@
   }
 }
 
+/* Mesma área de 44 px para o controle que SÓ existe à vista na seleção em lote
+   (as caixas da lista do Inbox: `selecionar-todas-visiveis` e as de cada
+   cartão). Ele fica com `opacity: 0` fora do modo seleção e continua recebendo
+   toque — por isso a área extra só nasce quando a caixa aparece: com a lista em
+   `data-selecionando`, ou no tablet (`md` com toque), onde a caixa fica sempre à
+   vista. No celular em repouso vale o tamanho de antes, e o toque no cartão
+   continua abrindo a conversa — a caixa escondida não pode roubar o gesto. */
+.ds-alvo-44-na-selecao {
+  position: relative;
+}
+
+@media (width < 64rem) {
+  [data-selecionando] .ds-alvo-44-na-selecao::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    z-index: 1;
+    width: max(100%, 2.75rem);
+    height: max(100%, 2.75rem);
+  }
+}
+
+@media (48rem <= width < 64rem) and (pointer: coarse) {
+  .ds-alvo-44-na-selecao::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    z-index: 1;
+    width: max(100%, 2.75rem);
+    height: max(100%, 2.75rem);
+  }
+}
+
 /* ---- O X do aviso (sonner) -------------------------------------------------
    O botão de fechar do toast mede **20×20** — medido em 360px, e ele aparece em
    TODA tela do produto, porque `closeButton` está ligado no `app/layout.tsx`.

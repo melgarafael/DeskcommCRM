@@ -37,7 +37,7 @@ import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { limiarDeDiasUteisAtingido } from "@/lib/lgpd/sla";
 import { triggerSlaAlarm } from "@/lib/lgpd/sla-alarm";
 import { marcaDaSaida, type MarcaDeSaida } from "@/lib/branding/saida";
-import type { LgpdRequest, LgpdRequestType } from "@/lib/lgpd/types";
+import { STATUS_ENCERRADOS, type LgpdRequest, type LgpdRequestType } from "@/lib/lgpd/types";
 import type { AlarmThreshold } from "@/lib/lgpd/sla-alarm";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 
@@ -128,7 +128,8 @@ export async function GET(req: NextRequest): Promise<Response> {
       )
     `,
     )
-    .not("status", "in", '("completed","failed")')
+    // Pedido encerrado — inclusive o RECUSADO (#6680) — não tem prazo a cobrar.
+    .not("status", "in", `(${STATUS_ENCERRADOS.join(",")})`)
     .or(
       [
         "and(request_type.eq.data_request,received_at.lte." + corteDoPiso("data_request") + ")",

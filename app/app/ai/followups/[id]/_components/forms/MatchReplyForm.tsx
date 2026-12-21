@@ -79,7 +79,7 @@ export function MatchReplyForm({
         {branches.map((branch, index) => (
           <div key={branch.id} className="space-y-2 rounded-md border border-border p-2">
             <Input
-              aria-label={`Rótulo da regra ${index + 1}`}
+              aria-label={t("Rótulo da regra {n}").replace("{n}", () => String(index + 1))}
               value={branch.label}
               onChange={(e) => atualizar(index, { label: e.target.value })}
               placeholder={t("Rótulo")}

@@ -52054,7 +52054,8 @@ notify pgrst, 'reload schema';
 -- `api_audit_log` — são levados ao estado que o worker teria gravado. Bloco
 -- IDÊNTICO, letra a letra, ao de
 -- `supabase/migrations/20261013000001_0651_pedido_lgpd_sem_email_vira_revisao_pendente.sql`
--- (o racional inteiro mora no cabeçalho dela); preso por
+-- (o racional inteiro mora no cabeçalho dela), SALVO o vocabulário do CHECK,
+-- que a 9781 ampliou aqui com `refused` (uma constraint, um bloco); preso por
 -- `tests/invariants/pedido-lgpd-sem-email-vira-revisao-pendente.test.ts`. Não
 -- cria função, então fica antes da VARREDURA anon só por ordem de apêndice.
 -- Reaplicável: a troca do CHECK é pulada quando ele já aceita o estado, e
@@ -52073,12 +52074,13 @@ begin
       from pg_constraint
      where conrelid = 'public.lgpd_requests'::regclass
        and conname = 'lgpd_requests_status_check'
-       and pg_get_constraintdef(oid) like '%''pending_review''%'
+       and pg_get_constraintdef(oid) like '%''refused''%'
   ) then
     alter table public.lgpd_requests drop constraint if exists lgpd_requests_status_check;
     alter table public.lgpd_requests add constraint lgpd_requests_status_check
       check (status = any (array['received'::text, 'processing'::text, 'completed'::text,
-                                 'failed'::text, 'expired'::text, 'pending_review'::text]));
+                                 'failed'::text, 'expired'::text, 'pending_review'::text,
+                                 'refused'::text]));
   end if;
 
   -- 2. Exportação presa: sem transporte de e-mail, ou titular sem endereço.
@@ -98885,6 +98887,91 @@ begin
   end loop;
 end
 $cura_9774$;
+
+-- ---- a proposta de retomar encerra quando o negócio fecha (migration 9777) ----
+-- Espelho da 9777 (motivo e a armadilha do `AFTER UPDATE OF status` sozinho no
+-- cabeçalho dela). Cria função: por isso fica ANTES da VARREDURA anon.
+create or replace function public.fn_encerra_reativacao_no_fecho_do_negocio()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+begin
+  update public.crm_lead_reactivations
+     set status = 'expired',
+         decided_at = now()
+   where organization_id = new.organization_id
+     and lead_id = new.id
+     and status = 'pending';
+  return null;
+end
+$fn$;
+
+revoke execute on function public.fn_encerra_reativacao_no_fecho_do_negocio() from public, anon;
+revoke execute on function public.fn_encerra_reativacao_no_fecho_do_negocio() from authenticated;
+
+drop trigger if exists trg_crm_leads_encerra_reativacao_no_fecho on public.crm_leads;
+create trigger trg_crm_leads_encerra_reativacao_no_fecho
+  after update of status, stage_id on public.crm_leads
+  for each row
+  when (old.status = 'open' and new.status in ('won', 'lost'))
+  execute function public.fn_encerra_reativacao_no_fecho_do_negocio();
+
+-- ---- o pedido LGPD pode ser recusado (migration 9781) ----
+-- A 9781 acrescenta `refused` ao CHECK de `lgpd_requests.status`. Uma
+-- constraint, um bloco (`tests/unit/baseline-constraint-reconstruida.test.ts`):
+-- o valor novo entrou no bloco ÚNICO que reconstrói esse CHECK, o da 0651
+-- ("pedido de LGPD sem e-mail vira revisão pendente"), que agora tem o
+-- vocabulário final e se pula quando o CHECK já aceita `refused`. Aqui não há
+-- SQL.
+
+-- ---- marca de execução do pedido LGPD (migration 9784) ----
+-- Espelho EXATO de `supabase/migrations/20261221064600_9784_marca_de_execucao_do_pedido_lgpd.sql`.
+-- Antes da VARREDURA anon; não cria função.
+-- manifest: **O pedido LGPD ganha a marca de execução que separa a passada que parou na trava da reinstalação recente da que já executou (#6741, opção B).** `lgpd_requests.execucao_iniciada_em timestamptz` é coluna nullable, gravada pelo worker de anonimização DEPOIS da trava da reinstalação recente e ANTES do primeiro efeito colateral (`desconectarNuvemshop`/`anonimizarPedidosDaNuvemshop`); a passada que para na trava não a grava. A recusa confere a coluna nula no `where` do update. Pedidos anteriores à coluna que podem ter executado recebem a marca no backfill desta migration (uma vez, só quando a coluna nasce); nulos de propósito são os novos que pararam na trava. Espelho idêntico no apêndice do `supabase/baseline.sql`, antes da VARREDURA anon.
+
+-- A MARCA É COLUNA, NÃO CHAVE DE `request_payload` (#6741).
+--
+-- O worker e as rotas reescrevem `request_payload` por leitura-modificação-
+-- escrita (art. 12.º, aprovação, aviso da recusa, catch do worker). Uma chave
+-- poderia ser sobrescrita por uma escrita concorrente com o payload lido antes
+-- dela — apagando a prova de execução — e o payload vem de webhook externo,
+-- onde ninguém deveria poder escolher a marca. A coluna só é escrita pelo
+-- worker, depois da trava, no mesmo update que antecede qualquer efeito; não
+-- existe rota nem caminho que a zere. Onde do update de recusa usa
+-- `execucao_iniciada_em is null`, fato atômico no banco.
+--
+-- Backfill conservador dos pedidos anteriores à coluna: quem já tinha
+-- tentativa (`attempts > 0`) ou saiu de `received` pode ter executado uma
+-- passada antes de a marca existir; fica marcado e NÃO é recusável. Pedido em
+-- `received` com `attempts = 0` nunca executou (todo efeito vem depois do
+-- claim, que soma 1). O bloco roda de novo a cada `baseline.sql`, mas o
+-- backfill só acontece quando a coluna nasce (`if not exists` em
+-- information_schema.columns): um pedido novo que pare na trava depois da
+-- migration permanece nulo.
+
+do $$
+begin
+  if not exists (
+    select 1
+      from information_schema.columns
+     where table_schema = 'public'
+       and table_name = 'lgpd_requests'
+       and column_name = 'execucao_iniciada_em'
+  ) then
+    alter table public.lgpd_requests
+      add column execucao_iniciada_em timestamptz;
+
+    update public.lgpd_requests
+       set execucao_iniciada_em = coalesce(updated_at, received_at)
+     where execucao_iniciada_em is null
+       and (attempts > 0 or status <> 'received');
+  end if;
+end $$;
+
+comment on column public.lgpd_requests.execucao_iniciada_em is
+  'Instante da passada do worker que cruzou a trava da reinstalação recente e vai iniciar efeitos colaterais (#6741). Nulo = nenhuma passada executou; a recusa do pending_review da trava exige nulo.';
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --

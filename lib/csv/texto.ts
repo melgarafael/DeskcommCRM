@@ -205,7 +205,8 @@ export function parseCsvComEstado(raw: string) {
 }
 
 function detectDelimiter(text: string): string {
-  const firstLine = text.split(/\r\n|\r|\n/, 1)[0] ?? "";
+  // Skip empty lines only for detection. Parsing the original text preserves row numbers.
+  const firstLine = text.match(/[^\r\n]+/)?.[0] ?? "";
   let best: string = DELIMITERS[0];
   let bestCount = -1;
   for (const d of DELIMITERS) {

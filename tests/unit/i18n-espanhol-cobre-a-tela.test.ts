@@ -1440,13 +1440,6 @@ const CHAVE_DE_RUNTIME_CONGELADA: { arquivo: string; expressao: string; motivo: 
       "montada serve só à rota que dispara o envio",
   },
   {
-    arquivo: "components/theme/theme-toggle.tsx",
-    expressao: "`Tema: ${theme}. Cmd+Shift+L para alternar.`",
-    motivo:
-      "aria-label do alternador de tema montado com o nome do tema em runtime — tela de produto, e o " +
-      "conserto (literal em cada ramo, claro/escuro) é decisão de produto declarada na issue #603",
-  },
-  {
     arquivo: "app/api/v1/ai/jev/route.ts",
     expressao: "soObserva",
     motivo:
@@ -1659,14 +1652,15 @@ describe("chave construída em runtime: t() não recebe o que o código não esc
     expect(
       varredura.sitios.find(
         (s) =>
-          s.forma === "template" && s.arquivo === "components/theme/theme-toggle.tsx",
+          s.forma === "template" &&
+          s.arquivo === "app/api/v1/agenda/horarios-livres/route.ts",
       ),
-      "o sítio t(`Tema: ${theme}…`) saiu de components/theme/theme-toggle.tsx",
+      "o sítio t(`O período não pode passar de ${MAXIMO_DE_DIAS} dias.`) saiu de app/api/v1/agenda/horarios-livres/route.ts",
     ).toBeDefined();
     expect(
       varredura.sitios.filter((s) => s.forma === "template").length,
       "template com interpolação deixou de ser forma de runtime",
-    ).toBeGreaterThanOrEqual(5);
+    ).toBeGreaterThanOrEqual(4);
   });
 
   it("nenhuma chave construída em runtime passa por t() fora da dívida congelada", () => {

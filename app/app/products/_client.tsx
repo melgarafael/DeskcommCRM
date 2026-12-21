@@ -9,6 +9,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { Button } from "@/components/ui/button";
 import { apiClient } from "@/lib/api/client";
 import { queryDaTela } from "@/lib/catalogo/busca-da-tela";
+import { quantidadeDoFormulario } from "@/lib/catalogo/edicao-do-produto";
 import { MAXIMO_DE_FOTOS } from "@/lib/catalogo/fotos";
 import { formatCents } from "@/lib/money";
 import { precoParaCentavos, type Produto } from "@/lib/schemas/produtos";
@@ -67,6 +68,9 @@ function doRascunho(
   const custo_cents = r.custo.trim() === "" ? null : precoParaCentavos(r.custo);
   if (r.custo.trim() !== "" && custo_cents === null) return { erro: t("Custo inválido.") };
 
+  const quantidade = r.controla_estoque ? quantidadeDoFormulario(r.quantidade, t) : 0;
+  if (typeof quantidade !== "number") return quantidade;
+
   return {
     codigo: r.codigo.trim(),
     nome: r.nome.trim(),
@@ -76,7 +80,7 @@ function doRascunho(
     preco_cents,
     custo_cents,
     controla_estoque: r.controla_estoque,
-    quantidade: Number(r.quantidade) || 0,
+    quantidade,
     ...(r.descricao.trim() ? { descricao: r.descricao.trim() } : {}),
   };
 }

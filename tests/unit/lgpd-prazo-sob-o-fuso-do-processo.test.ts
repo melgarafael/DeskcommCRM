@@ -120,7 +120,7 @@ function leituraEm(agora: Date): Leitura {
     balde: computeSlaBucket(iso, RECEBIDO, agora),
     selo: computeRiskLevel(iso, RECEBIDO, agora),
     colunaAdmin: contagemDoPrazo(iso, "processing", (texto) => texto, agora),
-    colunaOrg: distanciaDoPrazo(iso, (texto) => texto, agora),
+    colunaOrg: distanciaDoPrazo(iso, "received", (texto) => texto, agora),
   };
 }
 
