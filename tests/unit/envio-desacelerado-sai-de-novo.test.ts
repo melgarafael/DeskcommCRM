@@ -367,6 +367,7 @@ describe("o consumidor manda de novo — uma vez, na mesma linha", () => {
     expect(ctx).toMatchObject({
       organization_id: ORG,
       internalMessageId: "msg-1",
+      linhaJaTravada: true,
       actor: { type: "ai_agent", id: "agente-1" },
     });
     expect(corpo).toMatchObject({ conversation_id: CONV, type: "text", body: "Oi, de qual cidade você é?" });

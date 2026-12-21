@@ -33,6 +33,10 @@ const banco = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => banco.client }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
+// O cron do replay é medido pelo efeito no banco, não pela autenticação nem pelo
+// portão do piso ocioso: a autenticação tem prova própria e o portão também.
+vi.mock("@/lib/auth/cron-auth", () => ({ autorizaCron: () => true }));
+vi.mock("@/lib/cron/piso-ocioso", () => ({ recursoOcioso: async () => false }));
 // O segredo do painel do parceiro mora cifrado na sessão (`fn_encrypt_oauth`,
 // GUC da instalação) e não é o que esta prova mede: aqui o texto claro é fixo e
 // o HMAC conferido é o de verdade.
@@ -42,6 +46,7 @@ vi.mock("@/lib/webhooks/secrets", async (importOriginal) => {
 });
 
 import { POST } from "@/app/api/v1/webhooks/channel/[token]/route";
+import { GET as cronWebhookReplay } from "@/app/api/v1/cron/webhook-replay/route";
 
 const pool = new Pool({
   host: "127.0.0.1",
@@ -140,6 +145,30 @@ const arquivadas = async () =>
       [ORG],
     )
   ).rows;
+
+/** O cron lê o relógio da parede; recuar `received_at` põe a linha além da espera do replay. */
+async function envelhecerArquivo(ms = 5 * 60 * 1000) {
+  await pool.query(
+    "update webhook_events_log set received_at = now() - ($1::int * interval '1 millisecond') where organization_id=$2",
+    [ms, ORG],
+  );
+}
+
+type RespostaDoCron = {
+  data?: {
+    transitorias_do_parceiro?: {
+      lidas: number;
+      processadas: number;
+      ainda_falhando: number;
+      desistidas: number;
+    };
+  };
+};
+
+async function chamarReplay() {
+  const res = await cronWebhookReplay(new Request("http://x/api/v1/cron/webhook-replay") as never);
+  return { status: res.status, json: (await res.json()) as RespostaDoCron };
+}
 
 beforeAll(async () => {
   process.env.DATAFY_ENABLED = "true";
@@ -278,5 +307,75 @@ describe("os outros eventos do mesmo canal", () => {
 
     await bancoSao();
     expect((await entregar(corpo)).json.data?.outcomes).toEqual([sucesso]);
+  });
+});
+
+describe("cron webhook-replay: a falha transitória do Datafy", () => {
+  it("recolhe a linha `error` transitória, grava UMA vez e a reentrega segue `duplicate`", async () => {
+    const corpo = mensagens(texto("wamid.R1"));
+    await recusar("messages", "57014");
+
+    const primeira = await entregar(corpo);
+    expect(primeira.status).toBe(503);
+    expect(primeira.retryAfter).toBe("5");
+    expect(await gravadas()).toEqual([]);
+    expect((await arquivadas()).map((l: { status: string }) => l.status)).toEqual(["error"]);
+
+    await bancoSao();
+    await envelhecerArquivo();
+
+    const rodada = await chamarReplay();
+    expect(rodada.status).toBe(200);
+    // O defeito: a linha transitória do Datafy (503 + Retry-After) ficava só no
+    // arquivo e a mensagem nunca entrava no CRM.
+    expect(await gravadas()).toEqual(["wamid.R1"]);
+    expect(rodada.json.data?.transitorias_do_parceiro).toMatchObject({ lidas: 1, processadas: 1 });
+    expect(await arquivadas()).toEqual([
+      expect.objectContaining({ status: "processed", error_message: null, provider: "datafy" }),
+    ]);
+
+    // Rodada seguinte: a linha já fechou, não há o que tomar nem mensagem nova.
+    const segunda = await chamarReplay();
+    expect(segunda.status).toBe(200);
+    expect(segunda.json.data?.transitorias_do_parceiro).toMatchObject({ lidas: 0 });
+    expect(await gravadas()).toEqual(["wamid.R1"]);
+
+    // Reentrega do parceiro depois do conserto: o 23505 da unique continua dedup.
+    const reentrega = await entregar(corpo);
+    expect(reentrega.status).toBe(200);
+    expect(reentrega.json.data?.outcomes).toEqual(["duplicate"]);
+    expect(await gravadas()).toEqual(["wamid.R1"]);
+  });
+
+  it("controle: erro permanente do Datafy não é recolhido pelo replay", async () => {
+    const corpo = mensagens(texto("wamid.P1"));
+    await recusar("messages", "P0001");
+
+    const permanente = await entregar(corpo);
+    expect(permanente.status).toBe(200);
+    expect(await gravadas()).toEqual([]);
+    expect(await arquivadas()).toEqual([
+      expect.objectContaining({
+        status: "error",
+        valid_signature: true,
+        error_message: "ingestao: mensagem: mensagem: recusa do teste",
+      }),
+    ]);
+
+    await bancoSao();
+    await envelhecerArquivo();
+
+    const rodada = await chamarReplay();
+    expect(rodada.status).toBe(200);
+    expect(rodada.json.data?.transitorias_do_parceiro?.lidas ?? 0).toBe(0);
+    // Reentregar não muda nada: a linha permanente não é tentada de novo.
+    expect(await gravadas()).toEqual([]);
+    expect(await arquivadas()).toEqual([
+      expect.objectContaining({
+        status: "error",
+        valid_signature: true,
+        error_message: "ingestao: mensagem: mensagem: recusa do teste",
+      }),
+    ]);
   });
 });

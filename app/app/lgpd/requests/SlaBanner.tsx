@@ -2,8 +2,7 @@
 import { Warning } from "@/lib/ui/icons";
 import { useT } from "@/hooks/i18n/useT";
 import type { LgpdRequest } from "@/hooks/useLgpdRequests";
-
-const TERMINAL_STATUSES = new Set(["completed", "failed"]);
+import { STATUS_ENCERRADOS } from "@/lib/lgpd/types";
 
 interface SlaBannerProps {
   requests: LgpdRequest[];
@@ -11,7 +10,7 @@ interface SlaBannerProps {
 
 export function SlaBanner({ requests }: SlaBannerProps) {
   const t = useT();
-  const active = requests.filter((r) => !TERMINAL_STATUSES.has(r.status));
+  const active = requests.filter((r) => !STATUS_ENCERRADOS.includes(r.status));
 
   const critical = active.filter(
     (r) => r.sla_bucket === "overdue" || r.sla_bucket === "critical",

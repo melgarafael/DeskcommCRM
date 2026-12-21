@@ -233,7 +233,7 @@ export async function previewGateContext(
       knobs: spinning,
       window: channel ? await loadRecentCopies(db, org, channel, spinning.windowSize) : [],
     },
-    promise: { table: promise?.table ?? null },
+    promise: { table: promise?.table ?? null, ...(promise?.moeda !== undefined ? { moeda: promise.moeda } : {}) },
     semanticPromise: null,
     disclosure: { template: disclosure?.body ?? null, isFirstOutbound: first, mode: 'inject' },
     lgpd: { ...p.context.lgpd, isFirstOutbound: first },
@@ -272,6 +272,11 @@ export const SCENARIO_READS = new Set([
   // em "vou confirmar e te retorno". Dado de contato/lead continua fora daqui.
   'crm_search_products',
   'crm_search_knowledge',
+  // #6662 — a memória organizacional também é da organização autenticada, não
+  // de um contato: o handler já filtra por `ctx.organizationId`. Sem ela, o
+  // Testar sem contato dizia "preciso de um contato" para qualquer pergunta
+  // sobre regras da casa.
+  'crm_get_org_memory',
 ]);
 /**
  * A cadeia do Testar (sandbox): a de produção, com DOIS vetos rebaixados a aviso.
