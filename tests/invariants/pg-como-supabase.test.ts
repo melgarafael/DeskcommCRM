@@ -522,7 +522,21 @@ describe("caminho JSON — `metadata->a->>b`, como o PostgREST", () => {
 describe("o que NÃO está implementado estoura", () => {
   it("método ausente lança em vez de devolver vazio — vazio silencioso é teste verde medindo nada", () => {
     expect(() => db.from("crm_pipelines").delete()).toThrow(/não está implementado/);
-    expect(() => db.from("crm_pipelines").select("id").neq("id", "x")).toThrow(/não está implementado/);
+    expect(() => db.from("crm_pipelines").select("id").not("id", "like", "x%")).toThrow(/não está implementado/);
+  });
+});
+
+describe("neq na leitura — nasceu pelo #6717", () => {
+  it("exclui a linha com o valor e mantém as demais", async () => {
+    const { data: todas } = await db.from("crm_pipelines").select("id").eq("organization_id", ORG);
+    const ids = (todas as Array<{ id: string }>).map((l) => l.id);
+    expect(ids.length).toBeGreaterThan(1);
+    const { data: semA } = await db
+      .from("crm_pipelines")
+      .select("id")
+      .eq("organization_id", ORG)
+      .neq("id", ids[0]!);
+    expect((semA as Array<{ id: string }>).map((l) => l.id).sort()).toEqual(ids.slice(1).sort());
   });
 });
 
