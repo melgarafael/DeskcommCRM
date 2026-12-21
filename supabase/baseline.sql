@@ -98973,6 +98973,50 @@ end $$;
 comment on column public.lgpd_requests.execucao_iniciada_em is
   'Instante da passada do worker que cruzou a trava da reinstalação recente e vai iniciar efeitos colaterais (#6741). Nulo = nenhuma passada executou; a recusa do pending_review da trava exige nulo.';
 
+-- ---- opção por conexão de não pausar antes da primeira resposta (migration 9787, #6779) ----
+-- Espelho EXATO de `supabase/migrations/20261221115200_9787_pausa_antes_da_primeira_resposta.sql`.
+-- Antes da VARREDURA anon (cria função); idempotente (`create or replace`).
+-- Grava só a chave `nao_pausar_antes_da_primeira_resposta` no metadata da conexão,
+-- preservando `disabled`, `ai_gate` e as demais; ausente = desligada (padrão).
+-- Só `service_role` executa (revoga public, anon e authenticated).
+create or replace function public.fn_definir_pausa_antes_da_primeira_resposta(
+  p_org uuid,
+  p_canal uuid,
+  p_ligado boolean
+)
+returns integer
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_linhas integer;
+begin
+  if p_ligado is null then
+    raise exception 'estado da opção inválido' using errcode = '22023';
+  end if;
+
+  update public.channel_sessions
+     set metadata = jsonb_set(
+       coalesce(metadata, '{}'::jsonb),
+       '{nao_pausar_antes_da_primeira_resposta}',
+       to_jsonb(p_ligado),
+       true
+     )
+   where organization_id = p_org
+     and id = p_canal
+     and archived_at is null;
+
+  get diagnostics v_linhas = row_count;
+  return v_linhas;
+end;
+$$;
+
+revoke execute on function public.fn_definir_pausa_antes_da_primeira_resposta(uuid, uuid, boolean)
+  from public, anon, authenticated;
+grant execute on function public.fn_definir_pausa_antes_da_primeira_resposta(uuid, uuid, boolean)
+  to service_role;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

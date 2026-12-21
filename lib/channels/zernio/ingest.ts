@@ -46,6 +46,7 @@ import {
   type FalhaDaPausa,
   type MotivoDaPausaNaoGravada,
 } from "@/lib/escalacao/atendimento-manual";
+import { pularPausaDaConexaoAntesDaPrimeiraResposta } from "@/lib/channels/pausa-antes-da-primeira-resposta";
 import {
   ecoDaTransmissao,
   ligarEcoAoDestinatario,
@@ -299,16 +300,26 @@ export async function ingestZernioInbound(
       // Antes, só a rede social pausava aqui, e quem respondia pelo celular no
       // WhatsApp via Zernio tinha a IA falando por cima na conversa já existente.
       if (ehRespostaManual(msg)) {
-        // #534: sem `avisar`, a falha da pausa viraria um `false` que ninguém lê.
-        await pausarIaPorAtendimentoManual(admin, {
+        // #6779: opção POR CONEXÃO — quando ligada e o contato ainda não
+        // respondeu (`last_inbound_at` nulo), a pausa é dispensada. Fora disso
+        // (ou em falha de leitura) a pausa acontece como sempre.
+        const pausaPulada = await pularPausaDaConexaoAntesDaPrimeiraResposta(admin, {
           organizationId: input.organizationId,
+          channelSessionId: input.channelSessionId,
           conversationId: existente.id,
-          canal: "zernio",
-          avisar: (falha) => {
-            pausaDaIANaoGravada = falha.motivo;
-            return avisarPausaNaoGravada(falha);
-          },
         });
+        if (!pausaPulada) {
+          // #534: sem `avisar`, a falha da pausa viraria um `false` que ninguém lê.
+          await pausarIaPorAtendimentoManual(admin, {
+            organizationId: input.organizationId,
+            conversationId: existente.id,
+            canal: "zernio",
+            avisar: (falha) => {
+              pausaDaIANaoGravada = falha.motivo;
+              return avisarPausaNaoGravada(falha);
+            },
+          });
+        }
       }
     }
     if (inseridaNaExistente === "duplicate") {
@@ -404,16 +415,26 @@ export async function ingestZernioInbound(
   // manual — justamente quando as respostas chegam juntas.
   let pausaDaIANaoGravada: MotivoDaPausaNaoGravada | undefined;
   if (ehRespostaManual(msg)) {
-    // #534: sem `avisar`, a falha da pausa viraria um `false` que ninguém lê.
-    await pausarIaPorAtendimentoManual(admin, {
+    // #6779: opção POR CONEXÃO — ligada e contato ainda sem resposta
+    // (`last_inbound_at` nulo) dispensa a pausa; qualquer outra combinação
+    // (ou falha de leitura) pausa como hoje.
+    const pausaPulada = await pularPausaDaConexaoAntesDaPrimeiraResposta(admin, {
       organizationId: input.organizationId,
+      channelSessionId: input.channelSessionId,
       conversationId,
-      canal: "zernio",
-      avisar: (falha) => {
-        pausaDaIANaoGravada = falha.motivo;
-        return avisarPausaNaoGravada(falha);
-      },
     });
+    if (!pausaPulada) {
+      // #534: sem `avisar`, a falha da pausa viraria um `false` que ninguém lê.
+      await pausarIaPorAtendimentoManual(admin, {
+        organizationId: input.organizationId,
+        conversationId,
+        canal: "zernio",
+        avisar: (falha) => {
+          pausaDaIANaoGravada = falha.motivo;
+          return avisarPausaNaoGravada(falha);
+        },
+      });
+    }
   }
 
   return {

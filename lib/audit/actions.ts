@@ -466,6 +466,11 @@ export const AUDIT_ACTIONS = [
   // trilha dizer nos dois sentidos, como `archived`/`reactivated`.
   "channel.disabled",
   "channel.enabled",
+  // Opção POR CONEXÃO de não pausar a IA antes da primeira resposta do contato
+  // (#6779): ação própria para a trilha distinguir do toggle de pausa, nos dois
+  // sentidos (ligar/desligar).
+  "channel.pausa_antes_da_primeira_resposta_ligada",
+  "channel.pausa_antes_da_primeira_resposta_desligada",
   // Rótulo interno do canal (channel_sessions.display_name); nada vai ao
   // provedor. Emitida por app/api/v1/channel-sessions/[id]/name.
   "channel.renamed",
