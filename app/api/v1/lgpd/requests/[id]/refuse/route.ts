@@ -14,17 +14,37 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * Só recusa o que `podeSerRecusado` aceita — `received` sem nenhuma passada
  * do worker (`attempts = 0`) e sem aprovação — nunca um pedido já executado,
  * nem em parte. Fora disso, 409.
+ *
+ * ─── O AVISO AO TITULAR (#6739) ────────────────────────────────────────────
+ *
+ * Depois de a recusa estar gravada, o titular é avisado com o motivo, pelo
+ * mesmo contrato do art. 12.º (`sendAvisoArt12`, desfecho `recusa`). A recusa
+ * NUNCA volta atrás por causa do aviso: sem e-mail do titular ou com falha no
+ * envio, a resposta segue 200 e diz o que aconteceu, e a auditoria registra a
+ * ausência/falha (`lgpd.refusal_notice_not_sent`). Quando o aviso sai, fica o
+ * marcador em `request_payload.aviso_recusa` e a auditoria
+ * `lgpd.refusal_notice_sent` (motivo só em hash, como no art. 12.º).
+ *
+ * Organização no Brasil continua sem aviso: a decisão de 2026-10-16 vale
+ * também para a recusa (ver o cabeçalho de `lib/lgpd/avisos-do-artigo-12.ts`).
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { marcaDaSaida } from "@/lib/branding/saida";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
+import {
+  dentroDoPrazoDeUmMes,
+  prazoDeUmMes,
+  sendAvisoArt12,
+} from "@/lib/lgpd/avisos-do-artigo-12";
 import { podeSerRecusado, RECUSAVEL } from "@/lib/lgpd/types";
+import { PAIS_PADRAO, perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 
 export const dynamic = "force-dynamic";
 
@@ -71,7 +91,7 @@ export async function POST(
 
   const { data: pedido, error: leituraErr } = await admin
     .from("lgpd_requests")
-    .select("id, request_type, status, attempts, request_payload")
+    .select("id, request_type, status, attempts, request_payload, contact_id, received_at")
     .eq("organization_id", orgId)
     .eq("id", id)
     .maybeSingle();
@@ -91,6 +111,11 @@ export async function POST(
   // pedido nesse meio-tempo (o claim soma 1 a `attempts`), nenhuma linha casa.
   // A aprovação que corresse junto leva o pedido a `processing` (e o rollback
   // dela devolve o payload sem a marca), então o mesmo `where` a barra.
+  //
+  // O `request_payload` volta do PRÓPRIO update: é o payload como está na hora
+  // em que a recusa é gravada, e não o da leitura acima. Uma `/art12` que
+  // gravou o marcador dela entre a leitura e este update aparece aqui — a
+  // guarda `ja_avisado` e a gravação de `aviso_recusa` decidem por ele.
   const { data: recusado, error: gravacaoErr } = await admin
     .from("lgpd_requests")
     .update({ status: "refused", completed_at: new Date().toISOString() })
@@ -98,7 +123,7 @@ export async function POST(
     .eq("id", id)
     .eq("status", RECUSAVEL.status)
     .eq("attempts", RECUSAVEL.attempts)
-    .select("id");
+    .select("id, request_payload");
   if (gravacaoErr) {
     return fail("internal_error", gravacaoErr.message, 500, { requestId });
   }
@@ -120,5 +145,181 @@ export async function POST(
     },
   });
 
-  return ok({ request_id: id, status: "refused" }, { requestId });
+  // ─── O AVISO AO TITULAR, DEPOIS DA RECUSA GRAVADA (#6739) ─────────────────
+  //
+  // Nada daqui para baixo desfaz a recusa: o pedido JÁ está `refused`. O que
+  // a resposta carrega é só o estado do envio (`aviso`). O motivo vai para a
+  // auditoria do aviso apenas em hash — o texto completo fica só na auditoria
+  // de quem recusou (`lgpd.request_refused`).
+  const motivoHash = createHash("sha256").update(refused_reason).digest("hex").slice(0, 12);
+
+  const perfil = await perfilDaOrganizacao(admin, orgId);
+  if (perfil.codigo === PAIS_PADRAO) {
+    // Decisão de 2026-10-16: o aviso do art. 12.º vale só para organização
+    // fora do Brasil. Aqui a recusa é o produto; o aviso fica para a revisão
+    // brasileira (o texto do módulo não tem ramo pt-BR).
+    return ok(
+      { request_id: id, status: "refused", aviso: { enviado: false, causa: "so_fora_do_brasil" } },
+      { requestId },
+    );
+  }
+
+  // Depois de `refused`, ninguém mais escreve neste payload: a `/art12` só grava
+  // em pedido aberto, o alarme de prazo e os workers filtram pelo status que
+  // leram, e a aprovação não alcança pedido recusado. Por isso o payload que o
+  // update devolveu é a base certa para a guarda e para a mesclagem abaixo — e
+  // o marcador `art12` (a única cópia do motivo por extenso daquele aviso)
+  // atravessa a gravação de `aviso_recusa` intacto.
+  //
+  // O que esta rota NÃO fecha: a `/art12` manda o e-mail ANTES de gravar o
+  // marcador. Uma recusa que caia entre esse envio e essa gravação não vê o
+  // marcador e avisa de novo (e a `/art12`, achando o pedido já `refused`, não
+  // grava mais nada). A janela é da `/art12` e fica declarada no #6749.
+  const payload = (recusado[0]?.request_payload ?? {}) as Record<string, unknown>;
+
+  // A rota `/art12` também manda o aviso de recusa, e o pedido continua
+  // `received` depois dele (ela não muda o status). Se ela já avisou, o
+  // titular não recebe o segundo e-mail: mesma guarda dela (`kind`/`avisados`).
+  // `avisados` importa sozinho: recusar e depois prorrogar pela `/art12` deixa
+  // `kind = "extension"` com a recusa só na lista.
+  const art12 = (payload["art12"] ?? null) as
+    | { kind?: string; avisados?: string[] }
+    | null;
+  if (art12 && (art12.kind === "refusal" || (art12.avisados ?? []).includes("refusal"))) {
+    void audit({
+      action: "lgpd.refusal_notice_not_sent",
+      actorUserId: authz.user.id,
+      organizationId: orgId,
+      resourceType: "lgpd_request",
+      resourceId: id,
+      requestId,
+      metadata: {
+        causa: "ja_avisado",
+        motivo_hash: motivoHash,
+        request_type: pedido.request_type,
+      },
+    });
+    return ok(
+      { request_id: id, status: "refused", aviso: { enviado: false, causa: "ja_avisado" } },
+      { requestId },
+    );
+  }
+
+  let emailTitular: string | null = null;
+  if (pedido.contact_id) {
+    const { data: contato } = await admin
+      .from("contacts")
+      .select("email")
+      .eq("organization_id", orgId)
+      .eq("id", pedido.contact_id)
+      .maybeSingle();
+    emailTitular = ((contato as { email?: string | null } | null)?.email ?? "").trim() || null;
+  }
+  const emailNoPayload = payload["email"];
+  if (!emailTitular && typeof emailNoPayload === "string") {
+    emailTitular = emailNoPayload.trim() || null;
+  }
+
+  if (!emailTitular) {
+    void audit({
+      action: "lgpd.refusal_notice_not_sent",
+      actorUserId: authz.user.id,
+      organizationId: orgId,
+      resourceType: "lgpd_request",
+      resourceId: id,
+      requestId,
+      metadata: {
+        causa: "sem_email",
+        motivo_hash: motivoHash,
+        request_type: pedido.request_type,
+      },
+    });
+    return ok(
+      { request_id: id, status: "refused", aviso: { enviado: false, causa: "sem_email" } },
+      { requestId },
+    );
+  }
+
+  const recebidoEm = new Date(pedido.received_at);
+  const agora = new Date();
+  const prazo = prazoDeUmMes(recebidoEm);
+  let messageId: string;
+  try {
+    const marca = await marcaDaSaida(orgId, { semMemo: true });
+    ({ messageId } = await sendAvisoArt12(
+      {
+        desfecho: "recusa",
+        requestId: id,
+        marca,
+        perfil,
+        motivo: refused_reason,
+        prazoDeUmMes: prazo,
+        recebidoEm,
+        agora,
+      },
+      emailTitular,
+    ));
+  } catch (err) {
+    const causa =
+      err instanceof Error && err.name === "EmailNotConfigured"
+        ? "email_nao_configurado"
+        : "falha_envio";
+    void audit({
+      action: "lgpd.refusal_notice_not_sent",
+      actorUserId: authz.user.id,
+      organizationId: orgId,
+      resourceType: "lgpd_request",
+      resourceId: id,
+      requestId,
+      metadata: {
+        causa,
+        motivo_hash: motivoHash,
+        request_type: pedido.request_type,
+      },
+    });
+    return ok(
+      { request_id: id, status: "refused", aviso: { enviado: false, causa } },
+      { requestId },
+    );
+  }
+
+  const marcaAviso = {
+    desfecho: "recusa",
+    sent_at: agora.toISOString(),
+    dentro_do_prazo: dentroDoPrazoDeUmMes(recebidoEm, agora),
+    motivo_hash: motivoHash,
+  };
+  const { data: gravou, error: marcadorErr } = await admin
+    .from("lgpd_requests")
+    .update({ request_payload: { ...payload, aviso_recusa: marcaAviso } })
+    .eq("organization_id", orgId)
+    .eq("id", id)
+    .eq("status", "refused")
+    .select("id");
+  const marcadorGravado = !marcadorErr && Boolean(gravou?.length);
+
+  void audit({
+    action: "lgpd.refusal_notice_sent",
+    actorUserId: authz.user.id,
+    organizationId: orgId,
+    resourceType: "lgpd_request",
+    resourceId: id,
+    requestId,
+    metadata: {
+      motivo_hash: motivoHash,
+      request_type: pedido.request_type,
+      dentro_do_prazo: marcaAviso.dentro_do_prazo,
+      marcador_gravado: marcadorGravado,
+      message_id: messageId,
+    },
+  });
+
+  return ok(
+    {
+      request_id: id,
+      status: "refused",
+      aviso: { enviado: true, marcador_gravado: marcadorGravado },
+    },
+    { requestId },
+  );
 }
