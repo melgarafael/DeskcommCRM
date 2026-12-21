@@ -531,8 +531,5 @@
   "Salvar percentual": "Guardar percentagem",
   "Percentual de comissão salvo.": "Percentagem de comissão guardada.",
   "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.": "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela continuam bloqueados por precaução.",
-  "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": "{n} agendas conectadas não estão a atualizar. Os horários delas continuam bloqueados por precaução.",
-  "algum tempo": "algum tempo",
-  "hoje às {hora}": "hoje às {hora}",
-  "ontem às {hora}": "ontem às {hora}"
+  "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": "{n} agendas conectadas não estão a atualizar. Os horários delas continuam bloqueados por precaução."
 }
