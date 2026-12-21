@@ -76,7 +76,7 @@ export function RefuseButton({ requestId, status, attempts, requestPayload }: Re
           <AlertDialogTitle>{t("Recusar solicitação")}</AlertDialogTitle>
           <AlertDialogDescription>
             {t(
-              "Recuse quando a solicitação não é desta empresa ou não procede. Nenhum dado é apagado nem enviado, o aviso de prazo para e o motivo fica registrado na auditoria.",
+              "Recuse quando a solicitação não é desta empresa ou não procede. Nenhum dado é apagado e o aviso de prazo para. Se a empresa está fora do Brasil, o titular recebe por e-mail o aviso da recusa com o motivo escrito aqui (quando há e-mail dele e o envio de e-mail está configurado). No Brasil, nada é enviado ao titular e o motivo fica só na auditoria.",
             )}
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -90,7 +90,7 @@ export function RefuseButton({ requestId, status, attempts, requestPayload }: Re
             id="refused_reason"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder={t("Por que esta solicitação está sendo recusada…")}
+            placeholder={t("Por que esta solicitação está sendo recusada (o titular pode ler este texto)…")}
             rows={3}
             maxLength={500}
             className="resize-none"
