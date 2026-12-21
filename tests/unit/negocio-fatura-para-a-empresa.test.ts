@@ -117,8 +117,10 @@ function consulta(tabela: string) {
     (tabelas[tabela] ?? []).filter((l) => filtros.every(([c, v]) => (l[c] ?? null) === v));
   const resolve = async () => {
     if (escrita?.tipo === "insert") {
-      const nova = { id: `lead-${tabela}-${(tabelas[tabela] ?? []).length}`, ...escrita.valores };
-      tabelas[tabela].push(nova);
+      const lista = tabelas[tabela] ?? [];
+      const nova = { id: `lead-${tabela}-${lista.length}`, ...escrita.valores };
+      lista.push(nova);
+      tabelas[tabela] = lista;
       escritas.push({ tabela, ...escrita });
       return { data: nova, error: null };
     }
