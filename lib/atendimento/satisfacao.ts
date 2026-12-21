@@ -254,19 +254,39 @@ export async function pedirSatisfacao(
     // O PEDIDO NASCE ANTES DO ENVIO. Se o envio falhar, existe um pedido que
     // pode ser fechado; se o envio viesse primeiro, dois fechamentos
     // simultâneos mandariam duas perguntas e só depois descobririam o conflito.
-    const { data: criado, error: erroDoPedido } = await admin
-      .from("satisfacao_do_atendimento")
-      .insert({
-        organization_id: entrada.organizationId,
-        conversation_id: entrada.conversationId,
-        contact_id: entrada.contactId,
-        status: "aguardando",
-        perguntado_em: agora.toISOString(),
-        expira_em: expira.toISOString(),
-      })
-      .select("id")
-      .maybeSingle();
+    const criarPedido = () =>
+      admin
+        .from("satisfacao_do_atendimento")
+        .insert({
+          organization_id: entrada.organizationId,
+          conversation_id: entrada.conversationId,
+          contact_id: entrada.contactId,
+          status: "aguardando",
+          perguntado_em: agora.toISOString(),
+          expira_em: expira.toISOString(),
+        })
+        .select("id")
+        .maybeSingle();
 
+    let resultado = await criarPedido();
+    if (resultado.error?.code === "23505") {
+      // The metrics sweep may not have run since the previous conversation closed.
+      // Only the caller that retires the expired request retries the unique insert.
+      const { data: vencido, error } = await admin
+        .from("satisfacao_do_atendimento")
+        .update({ status: "sem_nota" })
+        .eq("organization_id", entrada.organizationId)
+        .eq("conversation_id", entrada.conversationId)
+        .eq("status", "aguardando")
+        .lt("expira_em", agora.toISOString())
+        .select("id")
+        .maybeSingle();
+      if (error) return { pedida: false, motivo: "erro" };
+      if (!vencido) return { pedida: false, motivo: "ja_pedida" };
+      resultado = await criarPedido();
+    }
+
+    const { data: criado, error: erroDoPedido } = resultado;
     if (erroDoPedido) {
       // 23505 = o índice parcial: já há pedido aberto nesta conversa.
       if (erroDoPedido.code === "23505") return { pedida: false, motivo: "ja_pedida" };
