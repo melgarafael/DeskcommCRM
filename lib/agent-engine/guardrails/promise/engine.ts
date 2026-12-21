@@ -37,11 +37,15 @@
 
 import { formatCents, parseReaisToCents } from '@/lib/money';
 
-export type PromiseKind = 'price' | 'discount' | 'installments';
+/**
+ * `unreadable`: um numérico de compatibilidade (sobrescrito, fração, circulado) colado a um
+ * número ou a um marcador de valor. Não há leitura segura, e a trava falha fechado.
+ */
+export type PromiseKind = 'price' | 'discount' | 'installments' | 'unreadable';
 
 export interface DetectedPromise {
   kind: PromiseKind;
-  /** preço em centavos; desconto em %; parcelamento em nº de parcelas. */
+  /** preço em centavos; desconto em %; parcelamento em nº de parcelas; `unreadable`, 0. */
   value: number;
   /** Moeda que o PRÓPRIO texto escreveu, para o veto responder nela. Ausente = real. */
   moeda?: 'EUR' | 'PEN' | 'USD' | 'MXN' | 'AOA';
@@ -187,20 +191,41 @@ function collect(re: RegExp, text: string, map: (m: RegExpExecArray) => number):
   return out;
 }
 
+/** Dígito decimal de qualquer escrita, pelo VALOR: o Unicode codifica cada escrita em blocos
+ * contíguos de 10, do 0 ao 9 ("٥" → "5"). O NFKC não converte o arábico-índico. */
+const DIGITO_DECIMAL = /\p{Nd}/u;
+function digitoAscii(d: string): string {
+  const cp = d.codePointAt(0) ?? 0;
+  let antes = 0;
+  while (DIGITO_DECIMAL.test(String.fromCodePoint(cp - antes - 1))) antes += 1;
+  return String(antes % 10);
+}
+// Marcador de valor: dígito, sinal de moeda, `%`, `x`/`vezes` e os nomes e códigos das moedas.
+const MARCA_DE_VALOR =
+  '[0-9$€¢%]|S\\/|(?<!\\p{L})(?:[xX]|vezes|reais|real|euros?|d[óo]lar(?:es)?|dollars?|pesos?|soles?|kwanzas?|cents?|centavos?|[Kk]z|USD|MXN|AOA|PEN|EUR|BRL|MN)(?!\\p{L})';
+const NUMERICO_COLADO_A_VALOR = new RegExp(
+  `(?:${MARCA_DE_VALOR}) ?\\p{No}|\\p{No} ?(?:${MARCA_DE_VALOR})`,
+  'u',
+);
+
 /** Todos os valores estruturados detectados na mensagem candidata (determinístico). */
 export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPromise[] {
-  // Normalização dirigida, nunca NFKC (que lê "R$ 9⁹⁹" como R$ 999 e "R$ 1½" como R$ 11):
+  // Normalização, antes de qualquer leitura:
   //   - caractere de formatação invisível (largura zero, word joiner, hífen invisível) sai;
-  //   - `＄` e `﹩` são `$`; todo espaço Unicode (nbsp, fino do `Intl`) é espaço comum;
-  //   - dígito fora do ASCII (sobrescrito, fração, outra escrita) colado a um número sai, e o
-  //     número fica com a parte ASCII ("49⁹⁰" → 49); sozinho, vira 0 ("R$ ٥" → R$ 0). Nos
-  //     dois casos a leitura é a mais baixa plausível: erra para vetar, nunca para passar.
+  //   - NFKC em tudo, MENOS no `\p{No}`: letra, `%`, `x`, `$` e espaço de compatibilidade viram os
+  //     comuns ("Ｒ$ 1", "90％", "１８ｘ", nbsp e espaço fino do `Intl`). No `\p{No}` o NFKC subiria o
+  //     preço: "R$ 9⁹⁹" viraria R$ 999, e "R$ 1½" viraria R$ 11;
+  //   - dígito decimal de outra escrita vira o ASCII pelo valor ("R$ ٥" → R$ 5).
   const body = texto
     .replace(/\p{Cf}/gu, '')
-    .replace(/[\uff04\ufe69]/gu, '$')
-    .replace(/\p{Zs}/gu, ' ')
-    .replace(/([0-9][.,]?)?((?![0-9])\p{N})+/gu, (_, numero?: string) => numero ?? '0');
+    .split(/(\p{No})/u)
+    .map((trecho, i) => (i % 2 === 0 ? trecho.normalize('NFKC') : trecho))
+    .join('')
+    .replace(/(?![0-9])\p{Nd}/gu, digitoAscii);
   const out: DetectedPromise[] = [];
+  // O `\p{No}` colado a um número ou marcador de valor ("R$ 1²000", "R$ 5⁰ mil", "em 1²x") não tem
+  // leitura segura: qualquer escolha sobe ou desloca o valor. A trava falha fechado.
+  if (NUMERICO_COLADO_A_VALOR.test(body)) out.push({ kind: 'unreadable', value: 0 });
   for (const re of [RE_PRICE_RS, RE_PRICE_REAIS])
     for (const cents of collect(re, body, (m) => moneyToCents(m[1] ?? '0') * fator(m[2])))
       out.push({ kind: 'price', value: cents });
@@ -268,7 +293,19 @@ export function decidePromise(args: {
   moedaDaOrg?: string;
 }): PromiseDecision {
   const { table } = args;
+  const fiscaliza =
+    table.minPriceCents !== undefined || table.maxDiscountPercent !== undefined || table.maxInstallments !== undefined;
   for (const p of extractPromises(args.candidate, args.moedaDaOrg)) {
+    if (p.kind === 'unreadable' && fiscaliza) {
+      return {
+        allow: false,
+        code: 'promise_out_of_table',
+        reason:
+          'há um valor escrito com sobrescrito, fração ou outro numeral especial colado a um número ou a ' +
+          'uma moeda; reescreva o valor só com dígitos comuns (0-9) antes de reenviar.',
+        detail: { promise_kind: 'unreadable' },
+      };
+    }
     if (p.kind === 'price' && table.minPriceCents !== undefined && p.value < table.minPriceCents) {
       return {
         allow: false,

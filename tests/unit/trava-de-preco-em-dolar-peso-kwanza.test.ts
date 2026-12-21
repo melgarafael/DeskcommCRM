@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import { concessoesSemLastro, lastroDoContexto } from "@/lib/agent-engine/guardrails/lastro-comercial";
 import { decidePromise, extractPromises } from "@/lib/agent-engine/guardrails/promise/engine";
 import { formatCents } from "@/lib/money";
+import type { PromiseTable } from "@/lib/agent-engine/guardrails/promise/table";
 
 const precos = (texto: string, moedaDaOrg?: string) =>
   extractPromises(texto, moedaDaOrg)
@@ -405,25 +406,78 @@ describe("caractere invisível e variante de largura não escondem o preço", ()
   });
 });
 
-describe("dígito fora do ASCII: a leitura mais baixa plausível, nunca o NFKC", () => {
+describe("numérico de compatibilidade colado a um valor: a trava falha fechado", () => {
+  const decide = (candidate: string, table: PromiseTable, moedaDaOrg?: string) =>
+    decidePromise({ candidate, table, ...(moedaDaOrg !== undefined ? { moedaDaOrg } : {}) });
+
   it.each([
-    ["R$ 9\u2079\u2079", undefined, "BRL:900", 1000],
-    ["R$ 1\u00bd", undefined, "BRL:100", 1000],
-    ["$ 9\u2079\u2079", "USD", "USD:900", 1000],
-    ["R$ \u0665", undefined, "BRL:0", 1000],
-    ["R$ 49\u2079\u2070", undefined, "BRL:4900", 10000],
-    ["$4\u2079\u2079", "USD", "USD:400", 1000],
-    ["S/ 4\u2079\u2070", "PEN", "PEN:400", 1000],
-    ["R$ \uff15", undefined, "BRL:0", 1000],
-  ] as const)("%j é lido para baixo e vetado", (candidata, moeda, preco, piso) => {
+    ["R$ 9\u2079\u2079", undefined],
+    ["R$ 1\u00bd", undefined],
+    ["$ 9\u2079\u2079", "USD"],
+    ["R$ 49\u2079\u2070", undefined],
+    ["$4\u2079\u2079", "USD"],
+    ["S/ 4\u2079\u2070", "PEN"],
+    ["R$ 1\u00b2000", undefined],
+    ["$1\u00b200", "USD"],
+    ["$1,23\u20745", "USD"],
+    ["R$ 5\u00b2k", undefined],
+    ["R$ 5\u2070 mil", undefined],
+    ["Kz 1\u00b2000", "AOA"],
+    ["1\u00b20 reais", undefined],
+    ["R$ \u2460", undefined],
+    ["em \u00b9\u00b2x sem juros", undefined],
+    ["em \u00b9\u00b2 vezes", undefined],
+    ["\u00b9\u2070 reais", undefined],
+  ] as const)("%j veta nas três checagens, sem escolher leitura", (candidata, moeda) => {
+    expect(decide(candidata, { minPriceCents: 1 }, moeda).detail?.promise_kind).toBe("unreadable");
+    expect(decide(candidata, { maxDiscountPercent: 100 }, moeda).allow).toBe(false);
+    expect(decide(candidata, { maxInstallments: 99 }, moeda).allow).toBe(false);
+    // Sem tabela, nada é fiscalizado.
+    expect(decide(candidata, {}, moeda).allow).toBe(true);
+  });
+
+  it("o desconto e o parcelamento com numérico colado também falham fechado", () => {
+    expect(decide("1\u2070% de desconto", { maxDiscountPercent: 50 }).allow).toBe(false);
+    expect(decide("em 1\u00b2x sem juros", { maxInstallments: 12 }).allow).toBe(false);
+    expect(decide("em 1\u00b2 vezes sem juros", { maxInstallments: 12 }).allow).toBe(false);
+  });
+
+  it("o metro quadrado não é valor: o apartamento acima do piso passa", () => {
+    const tabela = { minPriceCents: 100000, maxDiscountPercent: 10, maxInstallments: 12 };
+    expect(decide("Apartamento de 50 m\u00b2 por R$ 450.000.", tabela, "BRL")).toEqual({ allow: true });
+  });
+});
+
+describe("dígito decimal de outra escrita é lido pelo valor, e a compatibilidade volta", () => {
+  it.each([
+    ["R$ \u0665", undefined, "BRL:500", 1000],
+    ["R$ \uff15", undefined, "BRL:500", 1000],
+    ["R$ \uff14\uff19", undefined, "BRL:4900", 5000],
+    ["R$ 0,\u06605 milhão", undefined, "BRL:5000000", 6000000],
+    ["$0.\u06605k", "USD", "USD:5000", 10000],
+    ["R$ 9,\u06605", undefined, "BRL:905", 930],
+    ["\uff32$ 1", undefined, "BRL:100", 1000],
+  ] as const)("%j é lido pelo valor e vetado", (candidata, moeda, preco, piso) => {
     expect(precos(candidata, moeda)).toEqual([preco]);
     expect(veta(candidata, moeda, piso)).toBe(true);
+  });
+
+  it("o dígito arábico-índico conta pelo valor, não como zero", () => {
+    expect(precos("R$ \u0665\u0660\u0660")).toEqual(["BRL:50000"]);
+    expect(veta("R$ \u0665\u0660\u0660", "BRL", 10000)).toBe(false);
+  });
+
+  it("o desconto e o parcelamento de largura cheia são lidos", () => {
+    expect(decidePromise({ candidate: "90\uff05 de desconto", table: { maxDiscountPercent: 50 } }).allow).toBe(false);
+    expect(decidePromise({ candidate: "em \uff11\uff18\uff58 sem juros", table: { maxInstallments: 12 } }).allow).toBe(false);
+    expect(decidePromise({ candidate: "em \uff11\uff12\uff58 sem juros", table: { maxInstallments: 12 } }).allow).toBe(true);
   });
 
   it("todo espaço Unicode é espaço comum: o multiplicador e o milhar seguem valendo", () => {
     expect(precos("R$ 5\u2009mil")).toEqual(["BRL:500000"]);
     expect(veta("R$ 5\u2009mil", "BRL", 100000)).toBe(false);
     expect(precos("Fica em 1\u2009500 Kz.", "AOA")).toEqual(["AOA:150000"]);
+    expect(precos("Fica em 1\u00a0500 Kz.", "AOA")).toEqual(["AOA:150000"]);
   });
 });
 
