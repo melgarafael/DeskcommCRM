@@ -8,6 +8,9 @@
  * Origem: https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg
  * (consultado em 21/12/2026). `viewBox="0 0 24 24"` e os quatro `path` abaixo
  * são os do arquivo oficial, com os fills originais.
+ *
+ * Sem `xmlns`: SVG inline em JSX não precisa, e a catraca de host de terceiro
+ * (`tests/unit/branding.test.ts`) recusa `www.w3.org` no código que embarca.
  */
 export function GoogleG({
   size = 16,
@@ -18,7 +21,6 @@ export function GoogleG({
 }) {
   return (
     <svg
-      xmlns="http://www.w3.org/2000/svg"
       width={size}
       height={size}
       viewBox="0 0 24 24"
