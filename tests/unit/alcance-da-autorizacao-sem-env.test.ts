@@ -86,3 +86,20 @@ describe("o que a tela de Conversões importa não alcança lib/env", () => {
     expect(caminhoAteEnv(entrada)).toBeNull();
   });
 });
+
+// #6681: o formulário da comissão de indicação importava a leitura do banco
+// (`percentual-de-comissao.ts` → `lib/instalacao/config.ts` → `lib/env.ts`) e a
+// aba Indicações de /admin/cobranca caía em "Algo deu errado" em todo idioma,
+// medido pela tela. A faixa e o padrão moram no módulo puro.
+describe("o que o formulário da comissão de indicação importa não alcança lib/env", () => {
+  it("controle: a sonda enxerga a cadeia da leitura do banco", () => {
+    expect(caminhoAteEnv("lib/cobranca/percentual-de-comissao.ts")).toContain("lib/env.ts");
+  });
+
+  it.each([
+    "lib/cobranca/faixa-da-comissao.ts",
+    "app/admin/(protected)/cobranca/_percentual-de-comissao.tsx",
+  ])("%s", (entrada) => {
+    expect(caminhoAteEnv(entrada)).toBeNull();
+  });
+});

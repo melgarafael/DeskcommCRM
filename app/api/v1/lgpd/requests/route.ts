@@ -28,7 +28,7 @@ const LOTE_DE_VARREDURA_SLA = 1000;
 
 const querySchema = z.object({
   status: z
-    .enum(["received", "processing", "completed", "failed", "pending_review"])
+    .enum(["received", "processing", "completed", "failed", "pending_review", "refused"])
     .optional(),
   type: z
     .enum(["redact", "data_request", "store_redact"])

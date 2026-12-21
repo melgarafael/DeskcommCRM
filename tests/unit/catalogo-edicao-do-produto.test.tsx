@@ -214,6 +214,55 @@ describe("refreshing the catalog while a product is being edited", () => {
   });
 });
 
+describe("stock quantities in product forms", () => {
+  const tracked = produto({ controla_estoque: true, quantidade: 8 });
+
+  it.each(["", "abc", "-1", "1,5", "1.5", "1e3", "2147483648"])("rejects %j instead of changing stock", (input) => {
+    const draft = { ...rascunhoDaEdicao(tracked), quantidade: input };
+    const { corpo, erro } = corpoDaEdicao(draft, tracked, semIdioma);
+    expect(corpo).toEqual({});
+    expect(erro).toContain("quantidade inválida");
+  });
+
+  it("keeps the saved quantity when the operator disables tracking with a hidden draft", () => {
+    const draft = { ...rascunhoDaEdicao(tracked), quantidade: "3", controla_estoque: false };
+    expect(corpoDaEdicao(draft, tracked, semIdioma)).toEqual({ corpo: { controla_estoque: false } });
+  });
+
+  it("keeps the editor open after a fractional quantity and accepts an explicit zero", async () => {
+    tela([tracked]);
+    fireEvent.click(screen.getByTestId("editar-IP15"));
+    const input = screen.getByTestId("edicao-quantidade");
+    fireEvent.change(input, { target: { value: "1,5" } });
+    fireEvent.click(screen.getByTestId("salvar-edicao"));
+    expect(apiClient.patch).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("1,5"));
+
+    fireEvent.change(input, { target: { value: "0" } });
+    fireEvent.click(screen.getByTestId("salvar-edicao"));
+    await waitFor(() => expect(apiClient.patch).toHaveBeenCalledWith(`/api/v1/products/${tracked.id}`, { quantidade: 0 }));
+  });
+
+  it("blocks invalid stock on creation until the operator corrects it", async () => {
+    tela([tracked]);
+    fireEvent.click(screen.getByTestId("novo-produto"));
+    fireEvent.change(screen.getByTestId("produto-codigo"), { target: { value: "P2" } });
+    fireEvent.change(screen.getByTestId("produto-nome"), { target: { value: "Coffee" } });
+    fireEvent.change(screen.getByTestId("produto-preco"), { target: { value: "12" } });
+    const input = screen.getByLabelText("Quantidade");
+    fireEvent.change(input, { target: { value: "abc" } });
+    fireEvent.click(screen.getByTestId("salvar-produto"));
+    expect(apiClient.post).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("abc"));
+
+    fireEvent.change(input, { target: { value: " 24 " } });
+    fireEvent.click(screen.getByTestId("salvar-produto"));
+    await waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith("/api/v1/products", expect.objectContaining({ quantidade: 24 })),
+    );
+  });
+});
+
 describe("o botão Editar", () => {
   it("abre preenchido com a linha e grava só o preço que mudou", async () => {
     const p = produto();
