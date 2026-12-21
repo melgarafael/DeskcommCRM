@@ -185,7 +185,10 @@ export function ConexoesShell({
       )}
 
       <TabsContent value="voz" className="mt-0">
-        <CanalVozClient wacallsConfigured={wacallsConfigured} />
+        <CanalVozClient
+          wacallsConfigured={wacallsConfigured}
+          aceiteDoRiscoNoQr={aceiteDoRiscoNoQr}
+        />
       </TabsContent>
 
       {graphParceiro && (
