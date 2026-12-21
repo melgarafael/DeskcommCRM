@@ -842,6 +842,44 @@ AVISO
   esac
 }
 
+# ── O pedido da estrela, UMA vez por instalação ─────────────────────────────
+# Quem instala por `curl | bash` ou `git clone` nunca passa pela página do
+# repositório, onde fica o botão. Sai no fim do install.sh e, para quem instalou
+# antes de o pedido existir, na primeira atualização limpa feita pelo terminal;
+# o marcador nasce junto com o texto, e daí em diante nenhum dos dois repete.
+# O link vai para docs/obrigado.md, e não para a raiz: o caminho dela aparece
+# com contagem de únicos no tráfego do repositório, e é o único número público
+# de quantas pessoas chegaram ao fim de uma instalação.
+MARCA_ESTRELA_NOME=".deskcomm-estrela-pedida"
+pedido_de_estrela() {  # pedido_de_estrela <instalacao|atualizacao>
+  local marca="${PROJECT_DIR:-$PWD}/$MARCA_ESTRELA_NOME"
+  local url="https://github.com/melgarafael/DeskcommCRM/blob/main/docs/obrigado.md"
+  [ -e "$marca" ] && return 0
+  if [ "${1:-}" = atualizacao ]; then
+    cat <<ESTRELA
+
+  ⭐ Tudo no ar. Se o DeskcommCRM está te servindo, deixe uma estrela no
+     GitHub (entre na sua conta e clique em Star, no topo da página):
+     ${url}
+     Este aviso aparece só uma vez.
+ESTRELA
+  else
+    cat <<ESTRELA
+
+$(c_grn "  ─── $(t "Uma ajuda de 10 segundos") ────────────────────────────")
+
+  $(t "O DeskcommCRM é gratuito e aberto. Quando o CRM abrir aí, deixe uma")
+  $(t "estrela no GitHub: abra o link abaixo, entre na sua conta (criar é")
+  $(t "grátis) e clique em ☆ Star, no topo da página.")
+  $(t "A estrela faz o projeto aparecer para mais gente. Não muda nada na")
+  $(t "sua instalação e não custa nada.")
+
+       ${url}
+ESTRELA
+  fi
+  : > "$marca" 2>/dev/null || true
+}
+
 # ── O update.sh leva o Supabase até a versão pinada ──────────────────────────
 #
 # O `update.sh` oficial do Supabase faz o merge de três vias dos arquivos dele

@@ -2756,6 +2756,7 @@ $(pendencia_da_ia)
   4. $(t "A verificação em duas etapas é OPCIONAL: quem quiser liga em")
        $(t "Configurações → Segurança (guarde os códigos de recuperação).")
        $(t "Perdeu o celular?") bash hostgator-setup-kit/reset-mfa.sh ${OWNER_EMAIL}
+$(pedido_de_estrela instalacao)
 
 $(c_grn "  ─── $(t "A comunidade") ──────────────────────────────────────")
 

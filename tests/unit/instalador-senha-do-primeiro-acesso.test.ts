@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 const kit = resolve("hostgator-setup-kit");
 const install = readFileSync(resolve(kit, "install.sh"), "utf8");
+const comum = readFileSync(resolve(kit, "_common.sh"), "utf8");
 const singleServer = readFileSync(resolve(kit, "install-single-server.sh"), "utf8");
 const senhaDeTeste = "senha-ficticia-4993";
 
@@ -32,11 +33,13 @@ function banner(sameServer: boolean) {
   return bash(
     `set -euo pipefail
     source "$KIT_DIR/_i18n.sh"
+    PROJECT_DIR="$(mktemp -d)"; trap 'rm -rf "$PROJECT_DIR"' EXIT
     c_grn() { printf '%s' "$1"; }
     pendencia_dos_emails() { :; }
     pendencia_do_email() { :; }
     pendencia_da_ia() { :; }
     dc_files() { printf '%s' '-f docker-compose.prod.yml'; }
+    ${trecho(comum, "MARCA_ESTRELA_NOME=", "\n}\n")}
     ${trecho(install, "telemetria_no_banner() {", "\nDONE\n")}`,
     {
       DOMAIN: "crm.exemplo.com",
@@ -78,5 +81,13 @@ describe("senha na conclusão da instalação", () => {
     );
     expect(saida).toContain("/crm/.runtime/admin-credentials");
     expect(saida).not.toContain(senhaDeTeste);
+  });
+});
+
+describe("estrela na conclusão da instalação", () => {
+  it("pede a estrela uma vez, com o link de docs/obrigado.md", () => {
+    const saida = banner(false);
+    expect(saida).toContain("☆ Star");
+    expect(saida.match(/docs\/obrigado\.md/g)).toHaveLength(1);
   });
 });
