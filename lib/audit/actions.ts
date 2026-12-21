@@ -295,6 +295,14 @@ export const AUDIT_ACTIONS = [
   "lgpd.store_redact_org_restored",
   "lgpd.consent_changed",
   "lgpd.art12_notice_sent",
+  // O titular foi avisado da RECUSA do pedido LGPD, com o motivo (#6739). Vale
+  // só para organização fora do Brasil (mesma decisão de 2026-10-16 do art.
+  // 12.º); `resource_id` é o pedido e o motivo entra só em `motivo_hash`.
+  "lgpd.refusal_notice_sent",
+  // A recusa do pedido LGPD foi gravada, mas o aviso ao titular NÃO saiu
+  // (#6739): `causa` diz por quê (sem e-mail do titular, envio falhou ou
+  // e-mail não configurado). A recusa não volta atrás.
+  "lgpd.refusal_notice_not_sent",
   "lgpd.manually_approved",
   "webhook.hmac_invalid",
   // Uma rodada do cron `webhook-replay` que reprocessou ou desistiu de algum

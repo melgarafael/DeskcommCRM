@@ -9,7 +9,7 @@
  * Duas organizações: a da sessão (ORG) e a vizinha (VIZINHA), que nunca é
  * alcançada pelo id do pedido dela.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -21,6 +21,8 @@ type Papel = keyof typeof RANK;
 
 const h = vi.hoisted(() => ({
   audit: [] as Array<{ action: string; organizationId?: string; metadata?: Record<string, unknown> }>,
+  enviados: [] as Array<{ to: string; subject: string; html: string; text: string }>,
+  falharEnvio: false,
   orgAtual: "",
   papel: "admin" as "viewer" | "agent" | "manager" | "admin",
   /** Roda depois de cada leitura do pedido pelo worker: a janela entre a leitura e o claim. */
@@ -44,6 +46,13 @@ vi.mock("@/lib/lgpd/repository", async (orig) => {
 vi.mock("@/lib/audit", () => ({
   audit: vi.fn(async (a: { action: string; metadata?: Record<string, unknown> }) => {
     h.audit.push(a);
+  }),
+}));
+vi.mock("@/lib/email/roteador", () => ({
+  sendEmail: vi.fn(async (email: { to: string; subject: string; html: string; text: string }) => {
+    if (h.falharEnvio) return { ok: false, error: "smtp_failed", details: "recusa de teste" };
+    h.enviados.push(email);
+    return { ok: true, id: "m1" };
   }),
 }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
@@ -85,7 +94,9 @@ const ORG = "97810000-0000-4000-8000-000000000001";
 const VIZINHA = "97810000-0000-4000-8000-000000000002";
 /** A loja do cenário da 2ª revisão: só ela tem pedidos da Nuvemshop. */
 const LOJA = "97810000-0000-4000-8000-000000000003";
-const ORGS = [ORG, VIZINHA, LOJA];
+/** Organização fora do Brasil (PT): única que recebe o aviso do art. 12.º (#6739). */
+const FORA = "97810000-0000-4000-8000-000000000004";
+const ORGS = [ORG, VIZINHA, LOJA, FORA];
 const MOTIVO = "Não é cliente desta empresa: a loja foi reinstalada em outra conta.";
 
 async function pedido(campos: {
@@ -172,11 +183,14 @@ beforeAll(async () => {
      select o, 'recusa-' || o, 'Loja', 'Loja' from unnest($1::uuid[]) o`,
     [ORGS],
   );
+  await pool.query("update organizations set country = 'PT' where id = $1", [FORA]);
 });
 
 afterEach(() => {
   h.depoisDeLer = null;
   h.audit.length = 0;
+  h.enviados.length = 0;
+  h.falharEnvio = false;
   h.orgAtual = ORG;
   h.papel = "admin";
 });
@@ -422,5 +436,110 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
       [id],
     );
     expect(rows[0]).toEqual({ status: "refused", attempts: 0, export_claimed_at: null });
+  });
+
+  // ─── #6739: o titular é avisado da recusa, com o motivo ───────────────────
+  it("fora do Brasil: recusa avisa o titular, audita o envio e grava o marcador", async () => {
+    h.orgAtual = FORA;
+    const contato = randomUUID();
+    const email = "titular@exemplo.test";
+    await pool.query(
+      `insert into contacts(id, organization_id, name, display_name, phone_number, email)
+       values ($1, $2, 'Titular', 'Titular', '+5511999990002', $3)`,
+      [contato, FORA, email],
+    );
+    const id = await pedido({ org: FORA, contato, tipo: "redact" });
+
+    const res = await chamar(id);
+
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as { data: { aviso?: { enviado?: boolean } } };
+    expect(corpo.data.aviso).toMatchObject({ enviado: true, marcador_gravado: true });
+    expect((await lerPedido(id)).status).toBe("refused");
+
+    expect(h.enviados).toHaveLength(1);
+    const enviado = h.enviados[0]!;
+    expect(enviado.to).toBe(email);
+    expect(enviado.subject).toContain("não foi atendido");
+    expect(enviado.text).toContain(MOTIVO);
+
+    const hash = createHash("sha256").update(MOTIVO).digest("hex").slice(0, 12);
+    const avisos = h.audit.filter((a) => a.action === "lgpd.refusal_notice_sent");
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]!.organizationId).toBe(FORA);
+    expect(avisos[0]!.metadata).toMatchObject({
+      motivo_hash: hash,
+      request_type: "redact",
+      dentro_do_prazo: true,
+      marcador_gravado: true,
+    });
+    expect(JSON.stringify(avisos[0]!.metadata), "o motivo não vai cru na auditoria do aviso").not.toContain(
+      MOTIVO,
+    );
+
+    const { rows } = await pool.query("select request_payload from lgpd_requests where id = $1", [id]);
+    expect(rows[0].request_payload).toMatchObject({
+      aviso_recusa: { desfecho: "recusa", motivo_hash: hash },
+    });
+  });
+
+  it("fora do Brasil: pedido sem contato do titular recusa 200 sem envio e audita a ausência", async () => {
+    h.orgAtual = FORA;
+    const id = await pedido({ org: FORA, tipo: "store_redact", payload: { store_id: "x" } });
+
+    const res = await chamar(id);
+
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as { data: { aviso?: Record<string, unknown> } };
+    expect(corpo.data.aviso).toMatchObject({ enviado: false, causa: "sem_email" });
+    expect(h.enviados).toHaveLength(0);
+    expect((await lerPedido(id)).status).toBe("refused");
+
+    const ausencia = h.audit.filter((a) => a.action === "lgpd.refusal_notice_not_sent");
+    expect(ausencia).toHaveLength(1);
+    expect(ausencia[0]!.metadata).toMatchObject({ causa: "sem_email", request_type: "store_redact" });
+    expect(JSON.stringify(ausencia[0]!.metadata)).not.toContain(MOTIVO);
+  });
+
+  it("falha no envio não desfaz a recusa: responde 200 com o estado e audita a falha", async () => {
+    h.orgAtual = FORA;
+    h.falharEnvio = true;
+    const contato = randomUUID();
+    await pool.query(
+      `insert into contacts(id, organization_id, name, display_name, phone_number, email)
+       values ($1, $2, 'Titular', 'Titular', '+5511999990003', 'titular.falha@exemplo.test')`,
+      [contato, FORA],
+    );
+    const id = await pedido({ org: FORA, contato });
+
+    const res = await chamar(id);
+
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as { data: { aviso?: Record<string, unknown> } };
+    expect(corpo.data.aviso).toMatchObject({ enviado: false, causa: "falha_envio" });
+    expect((await lerPedido(id)).status).toBe("refused");
+    const falhas = h.audit.filter((a) => a.action === "lgpd.refusal_notice_not_sent");
+    expect(falhas).toHaveLength(1);
+    expect(falhas[0]!.metadata).toMatchObject({ causa: "falha_envio" });
+  });
+
+  it("organização no Brasil: recusa 200 sem aviso nem auditoria de aviso", async () => {
+    h.orgAtual = ORG;
+    const contato = randomUUID();
+    await pool.query(
+      `insert into contacts(id, organization_id, name, display_name, phone_number, email)
+       values ($1, $2, 'Titular', 'Titular', '+5511999990004', 'titular.br@exemplo.test')`,
+      [contato, ORG],
+    );
+    const id = await pedido({ org: ORG, contato });
+
+    const res = await chamar(id);
+
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as { data: { aviso?: Record<string, unknown> } };
+    expect(corpo.data.aviso).toMatchObject({ enviado: false, causa: "so_fora_do_brasil" });
+    expect(h.enviados).toHaveLength(0);
+    expect((await lerPedido(id)).status).toBe("refused");
+    expect(h.audit.filter((a) => a.action.startsWith("lgpd.refusal_notice"))).toHaveLength(0);
   });
 });
