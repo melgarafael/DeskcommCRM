@@ -178,9 +178,9 @@ export function useInboundMessageAlerts(): void {
   // A ref entrega ao callback a organização ATIVA do render corrente sem trocar
   // a identidade do callback (trocar identidade faria o canal re-assinar).
   const orgAtivaRef = useRef<string | null>(orgId);
-  orgAtivaRef.current = orgId;
 
   useEffect(() => {
+    orgAtivaRef.current = orgId;
     if (!orgId) return;
     void syncPushSubscription();
   }, [orgId]);
