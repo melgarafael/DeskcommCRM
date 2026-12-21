@@ -12,7 +12,8 @@ import { beforeAll, describe, expect, it } from "vitest";
  *
  * O que o conserto não pode mudar fica preso aqui:
  *   1. nenhuma das dez tem policy para ALL, e cada comando tem UMA permissiva
- *      própria (SELECT, INSERT, UPDATE, DELETE) — o `_write` fica no UPDATE;
+ *      própria (SELECT, INSERT, UPDATE, DELETE) — o `_write` fica no UPDATE —, e
+ *      as restritivas são só as travas `support_write_{insert,update,delete}`;
  *   2. o USING/WITH CHECK das policies vivas é EXATAMENTE o texto de antes,
  *      comparado pelo próprio parser: a policy de controle nasce com a
  *      expressão original numa tabela de mesma forma e o `pg_get_expr` das duas
@@ -263,6 +264,25 @@ describe("as dez tabelas da #5422 — um comando por policy, sem ALL", () => {
       // O RED desta fatia: enquanto a escrita for `for all`, a linha é
       // "ALL:1,SELECT:1" e o caso reprova nomeando a tabela.
       expect(distribuicao).toBe("DELETE:1,INSERT:1,SELECT:1,UPDATE:1");
+    },
+  );
+
+  // O filtro de cima olha só as permissivas, e uma RESTRITIVA de SELECT ou ALL
+  // entra com AND em toda leitura: com a regra de escrita dentro, muda o que se lê
+  // sem passar por ele. As únicas restritivas aceitas são as três travas de
+  // suporte, que não valem para SELECT.
+  it.each(FATIA.map((f) => f.tabela))(
+    "%s: as restritivas são só support_write_{delete,insert,update}",
+    (tabela) => {
+      const restritivas = noBanco(`
+        select coalesce(string_agg(cmd || ':' || policyname, ',' order by cmd, policyname), '')
+          from pg_policies
+         where schemaname = 'public' and tablename = '${tabela}'
+           and permissive = 'RESTRICTIVE';
+      `);
+      expect(restritivas).toBe(
+        "DELETE:support_write_delete,INSERT:support_write_insert,UPDATE:support_write_update",
+      );
     },
   );
 });
