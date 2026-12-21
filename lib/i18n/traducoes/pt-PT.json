@@ -530,5 +530,6 @@
   "O novo percentual vale para todas as indicações, inclusive as que já existiam: o \"a receber\" é calculado na hora, e o sistema não guarda a comissão de meses anteriores.": "A nova percentagem vale para todas as indicações, incluindo as que já existiam: o \"a receber\" é calculado no momento, e o sistema não guarda a comissão de meses anteriores.",
   "Salvar percentual": "Guardar percentagem",
   "Percentual de comissão salvo.": "Percentagem de comissão guardada.",
-  "Não pausar a IA antes da primeira resposta do contato (prospecção externa)": "Não pausar a IA antes da primeira resposta do contacto (prospeção externa)"
+  "Não pausar a IA antes da primeira resposta do contato (prospecção externa)": "Não pausar a IA antes da primeira resposta do contacto (prospeção externa)",
+  "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "Vale para toda a conversa que a sua equipa começar nesta conta, até o contacto responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre."
 }

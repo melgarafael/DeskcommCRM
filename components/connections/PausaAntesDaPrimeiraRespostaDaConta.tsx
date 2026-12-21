@@ -11,7 +11,7 @@ import { apiClient } from "@/lib/api/client";
 /**
  * Opção POR CONEXÃO de não pausar a IA antes da primeira resposta do contato
  * (#6779). Nasce desligada (ausente no metadata da conexão) e só o booleano
- * `true` liga. Vale para a prospecção externa no Instagram/Zernio, onde a
+ * `true` liga. Vale para a prospecção externa nas redes sociais, onde a
  * primeira fala sai pelo celular antes de o contato responder.
  */
 export function PausaAntesDaPrimeiraRespostaDaConta({ channelId }: { channelId: string }) {
@@ -62,6 +62,14 @@ export function PausaAntesDaPrimeiraRespostaDaConta({ channelId }: { channelId: 
           {t("Não pausar a IA antes da primeira resposta do contato (prospecção externa)")}
         </Label>
       </div>
+      {/* O alcance em uma frase, como na opção da prospecção (#5179): a caixa
+          vale para TODA conversa começada pela equipe nesta conta, não só a do
+          agente externo, e só até a primeira resposta do contato. */}
+      <p className="pl-6 text-xs text-muted-foreground">
+        {t(
+          "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.",
+        )}
+      </p>
       {(erro || query.isError) && (
         <p role="alert" className="text-xs text-destructive">
           {t("Não foi possível mudar o estado do canal.")}
