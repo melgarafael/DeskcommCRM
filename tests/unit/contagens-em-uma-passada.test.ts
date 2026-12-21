@@ -27,7 +27,6 @@ const USUARIO = "e3954000-1111-4000-8000-000000000001";
 const SETOR_A = "e3954000-3333-4000-8000-000000000001";
 const SETOR_B = "e3954000-3333-4000-8000-000000000002";
 const SESSAO = "e3954000-2222-4000-8000-000000000001";
-const PESSOAL = "e3954000-4444-4000-8000-000000000001";
 const PARTICIPADA = "e3954000-6666-4000-8000-000000000001";
 
 /** Cada `from(...)`: uma ida ao PostgREST. */
@@ -56,7 +55,6 @@ const estado = { resposta: PLACAR as unknown, erro: null as { message: string } 
 
 /** A resposta que o dublê dá a cada tabela auxiliar. */
 function dadosDaTabela(tabela: string) {
-  if (tabela === "contacts") return [{ id: PESSOAL }];
   if (tabela === "channel_sessions") return [{ id: SESSAO }];
   if (tabela === "attendant_sectors") return [{ id: SETOR_A }, { id: SETOR_B }];
   if (tabela === "conversation_participants") return [{ conversation_id: PARTICIPADA }];
@@ -160,12 +158,12 @@ describe("as seis abas custam UMA leitura (#4325, causa 1)", () => {
     zerar();
     await corpo();
 
+    // As duas leituras de `contacts` (listas de ids pessoais) sumiram com a
+    // migration 9765: o corte de pessoal vai no RPC via campo calculado.
     expect(consultas).toEqual([
-      "contacts",
       "channel_sessions",
       "ai_agents",
       "conversation_participants",
-      "contacts",
       "attendant_sectors",
     ]);
   });
@@ -219,9 +217,11 @@ describe("as seis abas custam UMA leitura (#4325, causa 1)", () => {
 /**
  * ⭐ AS RÉGUAS VIAJAM COMO PARÂMETRO.
  *
- * A função não decide quem é pessoal, qual canal está desativado nem quando o
- * pré-filtro vale — ela aplica o que a rota decidiu. Se um parâmetro deixar de
- * ser mandado, o número muda sem nenhum outro sintoma.
+ * O que é canal desativado, o pré-filtro do comando e os escopos de atendente
+ * continua decidido pela rota e aplicado pela função. O corte de pessoal foi
+ * movido para o banco (migration 9765): a função decide via campos calculados
+ * a partir de `p_usuario`, sem listas `p_pessoais`/`p_pessoais_visiveis`. Se um
+ * parâmetro deixar de ser mandado, o número muda sem nenhum outro sintoma.
  */
 describe("a passada leva as réguas do TypeScript", () => {
   it("os argumentos são os da rota, um por um", async () => {
@@ -232,8 +232,10 @@ describe("a passada leva as réguas do TypeScript", () => {
     expect(argumentos.p_org).toBe(ORG);
     expect(argumentos.p_usuario).toBe(USUARIO);
     expect(argumentos.p_so_nao_lidas).toBe(false);
-    expect(argumentos.p_pessoais).toEqual([PESSOAL]);
-    expect(argumentos.p_pessoais_visiveis).toEqual([PESSOAL]);
+    // 9765: as listas de ids pessoais deixaram de viajar; o RPC decide o
+    // pessoal/dono pelos campos calculados a partir de `p_usuario`.
+    expect(argumentos).not.toHaveProperty("p_pessoais");
+    expect(argumentos).not.toHaveProperty("p_pessoais_visiveis");
     expect(argumentos.p_desativados).toEqual([SESSAO]);
     expect(argumentos.p_participadas).toEqual([PARTICIPADA]);
     expect(argumentos.p_setores).toEqual([SETOR_A, SETOR_B]);
@@ -296,14 +298,15 @@ describe("com etiqueta escolhida, o caminho antigo continua", () => {
 });
 
 /** O crachá da Fila (#4326) não muda de custo: ele nem chega na passada única. */
-describe("`?somente=fila` continua com quatro consultas", () => {
+describe("`?somente=fila` continua com três consultas", () => {
   it("responde fila e unassigned sem chamar a função", async () => {
     zerar();
     const resposta = await GET(requisicao("?somente=fila"));
     expect(resposta.status).toBe(200);
     const json = (await resposta.json()) as { data: Record<string, unknown> };
     expect(json.data).toEqual({ fila: 0, unassigned: 0 });
-    expect(consultas).toEqual(["contacts", "channel_sessions", "ai_agents", "conversations"]);
+    // A consulta de ids pessoais em `contacts` saiu com a 9765.
+    expect(consultas).toEqual(["channel_sessions", "ai_agents", "conversations"]);
     expect(chamadasRpc.length).toBe(0);
   });
 });

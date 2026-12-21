@@ -9,10 +9,10 @@
  *      - 'contact': resolve contactId (req.contact_id || external_customer_id);
  *        if absent → status='pending_review' (L-03 no local footprint).
  *        Else call RPC fn_lgpd_cascade_redact_contact (atomic TX).
- *      - 'tenant' (emergency=true, store-level uninstall): batch loop of 100
- *        contacts with checkpointed offset persisted in
- *        request_payload.progress. On finish: organizations.status='redacted'
- *        + redacted_at=now().
+ *      - 'tenant' (emergency=true, `store/redact` da Nuvemshop): desconecta a
+ *        integração Nuvemshop, apaga o token e anonimiza os pedidos DA
+ *        NUVEMSHOP que já existiam quando o pedido chegou. Contatos, pedidos de
+ *        outras lojas e o estado da organização não são tocados (doc 564).
  *   5. Mark status='completed' (or 'partial_failure' for tenant).
  *   6. Try Nuvemshop callback (stub when adapter missing).
  *   7. Emit lgpd.redact_applied (success) or lgpd.redact_failed (error).
@@ -35,9 +35,13 @@ import { avisarTitularAposApagamento } from "@/lib/lgpd/aviso-apos-apagar";
 import { emitirAtestadoDeAnonimizacao, type AtestadoEmitido } from "@/lib/lgpd/emitir-atestado";
 import { cascadeRedactContact } from "@/lib/lgpd/redact-cascade";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lojaTrocouDeEmpresaRecentemente } from "@/lib/nuvemshop/loja-em-varias-empresas";
+import { payloadSemDadoPessoal } from "@/workers/nuvemshop-order-worker";
 
 const MAX_ATTEMPTS = 3;
 const TENANT_BATCH_SIZE = 100;
+/** Pedidos lidos por vez no redact do titular, e ids por `.in()`. */
+const PEDIDOS_POR_LOTE = 200;
 
 function sha256(s: string): string {
   return createHash("sha256").update(s).digest("hex");
@@ -47,21 +51,26 @@ function shortId(id: string): string {
   return id.slice(0, 8);
 }
 
-interface TenantProgress {
-  processed: number;
-  batch_offset: number;
-  failed_contacts: string[];
-}
-
-function readTenantProgress(payload: Record<string, unknown> | null | undefined): TenantProgress {
-  const raw = (payload?.["progress"] ?? null) as Record<string, unknown> | null;
-  return {
-    processed: typeof raw?.["processed"] === "number" ? (raw["processed"] as number) : 0,
-    batch_offset: typeof raw?.["batch_offset"] === "number" ? (raw["batch_offset"] as number) : 0,
-    failed_contacts: Array.isArray(raw?.["failed_contacts"])
-      ? ((raw["failed_contacts"] as unknown[]).filter((x) => typeof x === "string") as string[])
-      : [],
-  };
+/**
+ * O payload como está AGORA na linha, para regravá-lo. A rota do art. 12.º
+ * (`art12`) e o alarme de SLA (`last_alarm_at`) gravam chaves próprias nele
+ * enquanto o worker roda; espalhar o payload lido no início as apagaria.
+ * ponytail: sobra a janela entre esta leitura e o update; fechá-la pede uma
+ * função SQL que mescle a chave no banco (mudança de schema, fora deste worker).
+ */
+async function payloadAtual(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  requestId: string,
+): Promise<Record<string, unknown> | null> {
+  const { data, error } = await admin
+    .from("lgpd_requests")
+    .select("request_payload")
+    .eq("organization_id", orgId)
+    .eq("id", requestId)
+    .maybeSingle();
+  if (error) throw new Error(`request_payload_reread_failed: ${error.message}`);
+  return ((data as { request_payload?: Record<string, unknown> | null } | null)?.request_payload ?? null);
 }
 
 async function tryNuvemshopCallback(
@@ -78,6 +87,177 @@ async function tryNuvemshopCallback(
     has_store_id: typeof payload["store_id"] !== "undefined",
   });
   return { called: false, status: "not_implemented" };
+}
+
+/**
+ * Ao fechar o pedido (`completed` ou `failed`), `customer` volta a ser só o id
+ * na loja: o pedido fechado não guarda o contato de quem pediu para ser
+ * apagado (mesma regra da migration 9768). Sem nada a tirar, não regrava o
+ * payload. Vai no MESMO update que fecha o pedido, sob guarda de estado: se
+ * outra execução fechou antes, nenhuma linha casa e nada é regravado.
+ */
+function payloadSemContatoDoTitular(
+  payload: Record<string, unknown> | null | undefined,
+): { request_payload?: Record<string, unknown> } {
+  const cliente = payload?.["customer"];
+  if (typeof cliente !== "object" || cliente === null) return {};
+  const campos = cliente as Record<string, unknown>;
+  if (Object.keys(campos).every((chave) => chave === "id")) return {};
+  return { request_payload: { ...payload, customer: "id" in campos ? { id: campos["id"] } : null } };
+}
+
+type PedidoParaLimpar = { id: string; payload: Record<string, unknown> | null };
+
+/**
+ * A forma da cascata do contato para um pedido: valores, status e datas ficam;
+ * o vínculo com a pessoa sai. Lança no primeiro erro.
+ */
+async function limparPedidos(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  pedidos: Iterable<PedidoParaLimpar>,
+): Promise<void> {
+  for (const { id, payload } of pedidos) {
+    const { error } = await admin
+      .from("orders")
+      .update({
+        payload: payloadSemDadoPessoal(payload ?? {}),
+        customer_external_id: null,
+        contact_id: null,
+        is_anonymized: true,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("organization_id", orgId)
+      .eq("id", id);
+    if (error) throw new Error(`orders_redact_failed: ${error.message}`);
+  }
+}
+
+/**
+ * Pedidos da Nuvemshop que pertencem ao titular de um `customers/redact`: os
+ * que a loja lista em `orders_to_redact` e os gravados com o id dele na loja.
+ * A cascata do contato só alcança pedido com `contact_id`, e o pedido que
+ * chegou antes de o contato existir fica com `contact_id` nulo (o worker de
+ * pedidos não cria contato). Sem filtro por `is_anonymized`: um pedido já
+ * anonimizado que voltou a ganhar vínculo é limpo de novo.
+ */
+async function anonimizarPedidosDaLoja(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  externalCustomerId: string | null,
+  requestPayload: Record<string, unknown> | null | undefined,
+): Promise<number> {
+  const bruto = requestPayload?.["orders_to_redact"];
+  const listados = (Array.isArray(bruto) ? bruto : [])
+    .filter((v): v is string | number => typeof v === "string" || typeof v === "number")
+    .map(String);
+
+  const daLoja = () =>
+    admin
+      .from("orders")
+      .select("id, payload")
+      .eq("organization_id", orgId)
+      .eq("external_provider", "nuvemshop");
+  const limpos = new Set<string>();
+  const limpar = async (data: unknown[] | null, error: { message: string } | null) => {
+    if (error) throw new Error(`orders_lookup_failed: ${error.message}`);
+    const pedidos = (data ?? []) as PedidoParaLimpar[];
+    await limparPedidos(admin, orgId, pedidos);
+    for (const p of pedidos) limpos.add(p.id);
+    return pedidos;
+  };
+
+  // Em lotes: a resposta do PostgREST tem teto de linhas e corta em silêncio.
+  if (externalCustomerId) {
+    let ultimo: string | null = null;
+    while (true) {
+      let consulta = daLoja().eq("customer_external_id", externalCustomerId);
+      if (ultimo) consulta = consulta.gt("id", ultimo);
+      const { data, error } = await consulta.order("id", { ascending: true }).limit(PEDIDOS_POR_LOTE);
+      const pedidos = await limpar(data, error);
+      if (pedidos.length === 0) break;
+      ultimo = pedidos[pedidos.length - 1]!.id;
+    }
+  }
+  // A lista vai na URL do `.in()`: em blocos. Cada bloco devolve no máximo um
+  // pedido por id, pela chave única (organização, provedor, id na loja).
+  for (let i = 0; i < listados.length; i += PEDIDOS_POR_LOTE) {
+    const { data, error } = await daLoja().in("external_id", listados.slice(i, i + PEDIDOS_POR_LOTE));
+    await limpar(data, error);
+  }
+  return limpos.size;
+}
+
+/**
+ * Todo pedido da NUVEMSHOP da organização que ainda tem vínculo com pessoa ou
+ * não foi anonimizado, em lotes. Pedidos da Yampi, VTEX, Shopify e os demais
+ * não são da loja que pediu a exclusão e ficam. Só os que já existiam quando o
+ * pedido de LGPD chegou: o reprocessar pode rodar dias depois, com a loja
+ * reinstalada, e os pedidos da instalação nova não são objeto do pedido. Cada
+ * lote limpo sai dos três filtros, então a próxima leitura começa do zero sem
+ * deslocamento. Lança no primeiro erro.
+ */
+async function anonimizarPedidosDaNuvemshop(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  recebidoEm: string,
+): Promise<number> {
+  const lote = () =>
+    admin
+      .from("orders")
+      .select("id, payload")
+      .eq("organization_id", orgId)
+      .eq("external_provider", "nuvemshop")
+      .lte("created_at", recebidoEm);
+  const filtros = [
+    () => lote().eq("is_anonymized", false),
+    () => lote().not("customer_external_id", "is", null),
+    () => lote().not("contact_id", "is", null),
+  ];
+  let total = 0;
+  for (const filtro of filtros) {
+    while (true) {
+      const { data, error } = await filtro().limit(TENANT_BATCH_SIZE);
+      if (error) throw new Error(`orders_lookup_failed: ${error.message}`);
+      const pedidos = (data ?? []) as PedidoParaLimpar[];
+      if (pedidos.length === 0) break;
+      await limparPedidos(admin, orgId, pedidos);
+      total += pedidos.length;
+    }
+  }
+  return total;
+}
+
+/**
+ * Desconecta a integração Nuvemshop da loja que pediu a exclusão e apaga o
+ * token de acesso (o de renovação também). O segredo do webhook e o `store_id`
+ * ficam: sem eles, a reentrega do mesmo aviso não acharia a organização nem
+ * passaria na assinatura, e a Nuvemshop repetiria o aviso. A loja reconectada
+ * depois do pedido (`last_sync_at`, gravado só pelo OAuth) não é tocada.
+ * Devolve se alguma linha mudou; lança no erro.
+ */
+async function desconectarNuvemshop(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  storeId: string,
+  recebidoEm: string,
+): Promise<boolean> {
+  const { data, error } = await admin
+    .from("tenant_integrations")
+    .update({
+      status: "disconnected",
+      status_reason: "store_redact",
+      // A coluna é NOT NULL: bytea vazio, sem texto cifrado nenhum.
+      oauth_access_token_encrypted: "\\x",
+      oauth_refresh_token_encrypted: null,
+    })
+    .eq("organization_id", orgId)
+    .eq("provider", "nuvemshop")
+    .eq("store_metadata->>store_id", storeId)
+    .or(`last_sync_at.is.null,last_sync_at.lte.${recebidoEm}`)
+    .select("id");
+  if (error) throw new Error(`integration_disconnect_failed: ${error.message}`);
+  return (data ?? []).length > 0;
 }
 
 export async function processLgpdRedact(event: EventRow): Promise<HandlerResult> {
@@ -131,6 +311,17 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
     };
   }
 
+  // Recusado por uma pessoa (#6680): o evento que já estava na fila não apaga
+  // nada. Sem esta guarda, o claim abaixo (`.eq("status", req.status)`) levava
+  // o pedido recusado a `processing` e o anonimizava.
+  if (req.status === "refused") {
+    return {
+      consumer_key: "lgpd-redact-worker.v1",
+      status: "skipped",
+      detail: "refused",
+    };
+  }
+
   const wrongType = !(
     req.request_type === "redact" || req.request_type === "store_redact"
   );
@@ -144,19 +335,44 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
 
   // 2. attempts cap + transition to processing.
   const nextAttempts = req.attempts + 1;
+  if (nextAttempts > MAX_ATTEMPTS && req.status === "pending_review") {
+    // A revisão já é o lugar do humano: o pedido fica nela, com o motivo real
+    // (`partial_failure`, `no_local_footprint`…), e o operador o reprocessa
+    // pela rota de aprovação, que devolve as tentativas a zero. Virar `failed`
+    // aqui apagava o motivo e fechava a porta do reprocessar.
+    return {
+      consumer_key: "lgpd-redact-worker.v1",
+      status: "skipped",
+      detail: "pending_review_aguarda_operador",
+    };
+  }
+  // Uma pessoa aprovou este pedido (a marca mora no pedido, gravada pela rota
+  // de aprovação): esgotadas as tentativas, ele volta à revisão com o motivo,
+  // em vez de virar `failed` — qualquer que seja o evento que chegou aqui.
+  const aprovadoAMao = req.request_payload?.["aprovacao_manual"] === true;
   if (nextAttempts > MAX_ATTEMPTS) {
     await admin
       .from("lgpd_requests")
-      .update({ status: "failed", error_message: "max_attempts_exceeded" })
+      .update(
+        aprovadoAMao
+          ? { status: "pending_review", error_message: req.error_message ?? "max_attempts_exceeded" }
+          : {
+              status: "failed",
+              error_message: "max_attempts_exceeded",
+              // `failed` é terminal (o worker não o reabre): e-mail e telefone saem.
+              ...payloadSemContatoDoTitular(await payloadAtual(admin, orgId, requestId)),
+            },
+      )
       .eq("organization_id", orgId)
-      .eq("id", requestId);
+      .eq("id", requestId)
+      .eq("status", req.status);
 
     await audit({
       action: "lgpd.redact_failed",
       organizationId: orgId,
       resourceType: "lgpd_request",
       resourceId: requestId,
-      metadata: { reason: "max_attempts_exceeded", attempts: req.attempts },
+      metadata: { reason: "max_attempts_exceeded", attempts: req.attempts, pending_review: aprovadoAMao },
       bypassedRls: true,
     });
 
@@ -167,11 +383,37 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
     };
   }
 
-  await admin
+  // Sob guarda do estado E das tentativas lidos: se outra execução (ou a
+  // aprovação) mudou o pedido nesse meio-tempo, nenhuma linha casa e esta
+  // execução não o reabre. As tentativas excluem uma execução da outra quando
+  // as duas leram 'processing' (o estado que a aprovação deixa).
+  const { data: assumido, error: erroAoAssumir } = await admin
     .from("lgpd_requests")
     .update({ status: "processing", attempts: nextAttempts })
     .eq("organization_id", orgId)
-    .eq("id", requestId);
+    .eq("id", requestId)
+    .eq("status", req.status)
+    .eq("attempts", req.attempts)
+    .select("id");
+  if (erroAoAssumir) {
+    // Erro de banco não é corrida perdida: o evento volta para a fila.
+    logger.warn("[lgpd-redact-worker] claim failed", {
+      request_id: shortId(requestId),
+      error_hash: sha256(erroAoAssumir.message),
+    });
+    return {
+      consumer_key: "lgpd-redact-worker.v1",
+      status: "error",
+      detail: "claim_failed",
+    };
+  }
+  if (!assumido?.length) {
+    return {
+      consumer_key: "lgpd-redact-worker.v1",
+      status: "skipped",
+      detail: "status_changed",
+    };
+  }
 
   const scope = req.scope ?? scopeFromEvent;
 
@@ -187,6 +429,14 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
         contactId = found?.id ?? null;
       }
 
+      // Antes do desvio sem contato: o pedido da loja existe com ou sem ficha.
+      const pedidosDaLoja = await anonimizarPedidosDaLoja(
+        admin,
+        orgId,
+        req.external_customer_id,
+        req.request_payload,
+      );
+
       if (!contactId) {
         // L-03: no local footprint — request stays as record but nothing to anonymise.
         await admin
@@ -194,10 +444,11 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           .update({
             status: "pending_review",
             error_message: "no_local_footprint",
-            result: { reason: "no_local_footprint" },
+            result: { reason: "no_local_footprint", orders_unlinked: pedidosDaLoja },
           })
           .eq("organization_id", orgId)
-          .eq("id", requestId);
+          .eq("id", requestId)
+          .eq("status", "processing");
 
         await audit({
           action: "lgpd.redact_no_local_footprint",
@@ -281,12 +532,14 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           .update({
             status: "completed",
             completed_at: new Date().toISOString(),
-            result: { already_anonymized: true, contact_id: contactId },
+            ...payloadSemContatoDoTitular(await payloadAtual(admin, orgId, requestId)),
+            result: { already_anonymized: true, contact_id: contactId, orders_unlinked: pedidosDaLoja },
             error_message: null,
             cascaded_to: {},
           })
           .eq("organization_id", orgId)
-          .eq("id", requestId);
+          .eq("id", requestId)
+          .eq("status", "processing");
 
         await audit({
           action: "lgpd.redact_skipped_already_anonymized",
@@ -401,9 +654,11 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
         .update({
           status: "completed",
           completed_at: new Date().toISOString(),
+          ...payloadSemContatoDoTitular(await payloadAtual(admin, orgId, requestId)),
           result: {
             contact_id: contactId,
             cascaded_to: cascade.counts,
+            orders_unlinked: pedidosDaLoja,
             media_queued: cascade.mediaPaths.length,
             callback_status: callback.status,
             // O aviso do art. 12.º é prova do cumprimento, não enfeite: a razão
@@ -418,7 +673,8 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           error_message: null,
         })
         .eq("organization_id", orgId)
-        .eq("id", requestId);
+        .eq("id", requestId)
+        .eq("status", "processing");
 
       // Domain event — applied (consumed by SLA monitor / dashboards).
       await admin.rpc("emit_event" as never, {
@@ -462,121 +718,136 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
     }
 
     // ---------------------------------------------------------------------
-    // TENANT scope (store-level uninstall)
+    // TENANT scope (store/redact: o lojista desinstalou o app da Nuvemshop)
     // ---------------------------------------------------------------------
+    //
+    // A Nuvemshop pede que se apague o que o app recebeu DA LOJA (doc 564):
+    // os pedidos dela e a credencial da integração. Os contatos não vêm da
+    // loja (o worker de pedidos nunca cria contato; ele só liga o pedido a uma
+    // ficha que já existia, vinda do WhatsApp, de importação ou de cadastro),
+    // e a organização segue operando com os outros canais e as outras lojas.
+    // Quem quer ser apagado chega pelo `customers/redact` ou pelo pedido do
+    // titular. Apagar a organização inteira é ato de uma pessoa, pela exclusão
+    // na administração da plataforma.
     if (scope === "tenant") {
-      const progress = readTenantProgress(req.request_payload);
-      const aggregate = { contacts: 0, conversations: 0, messages: 0 };
+      const recebidoEm = new Date(req.received_at).toISOString();
+      const storeId = String(req.request_payload?.["store_id"] ?? "");
 
-      // Loop until empty batch — each iteration checkpoints progress.
-      // Uses keyset-style ordering by id with offset (small batches, full table
-      // is bounded by tenant size).
-      while (true) {
-        const { data: batch, error: batchErr } = await admin
-          .from("contacts")
-          .select("id")
-          .eq("organization_id", orgId)
-          .eq("is_anonymized", false)
-          .order("id", { ascending: true })
-          .range(progress.batch_offset, progress.batch_offset + TENANT_BATCH_SIZE - 1);
-
-        if (batchErr) {
-          throw new Error(`tenant_batch_select_failed: ${batchErr.message}`);
-        }
-
-        const rows = (batch ?? []) as Array<{ id: string }>;
-        if (rows.length === 0) break;
-
-        for (const row of rows) {
-          try {
-            const cascade = await cascadeRedactContact({
-              organizationId: orgId,
-              contactId: row.id,
-              requestId,
-            });
-            if (!cascade.alreadyAnonymized) {
-              aggregate.contacts += cascade.counts["contacts"] ?? 0;
-              aggregate.conversations += cascade.counts["conversations"] ?? 0;
-              aggregate.messages += cascade.counts["messages"] ?? 0;
-            }
-            progress.processed++;
-          } catch (err) {
-            const detail = err instanceof Error ? err.message : String(err);
-            progress.failed_contacts.push(row.id);
-            logger.warn("[lgpd-redact-worker] tenant cascade single contact failed", {
-              request_id: shortId(requestId),
-              organization_id: orgId,
-              contact_id_short: shortId(row.id),
-              error_hash: sha256(detail),
-            });
-          }
-        }
-
-        progress.batch_offset += rows.length;
-
-        // Persist checkpoint.
-        const updatedPayload = {
-          ...(req.request_payload as Record<string, unknown>),
-          progress,
-        };
+      // TRAVA DA REINSTALAÇÃO RECENTE. O aviso só traz `{store_id}`, e a
+      // Nuvemshop reentrega por até 48 h: um `store/redact` da instalação
+      // ANTERIOR, chegando depois que a loja foi conectada nesta organização,
+      // acharia esta pelo número e a destruiria. Perto de uma troca, nada é
+      // desconectado nem anonimizado: o pedido vai para revisão, e uma pessoa
+      // decide. Quem aprovou na revisão já decidiu, e a trava não volta a parar.
+      if (!aprovadoAMao && (await lojaTrocouDeEmpresaRecentemente(admin, orgId, storeId, recebidoEm))) {
+        const motivo = "store_redact_reinstalacao_recente";
         await admin
           .from("lgpd_requests")
-          .update({ request_payload: updatedPayload })
+          .update({ status: "pending_review", error_message: motivo, result: { scope: "tenant", reason: motivo } })
           .eq("organization_id", orgId)
-          .eq("id", requestId);
-
-        // If the page was short-read we're done.
-        if (rows.length < TENANT_BATCH_SIZE) break;
+          .eq("id", requestId)
+          .eq("status", "processing");
+        await audit({
+          action: "lgpd.redact_failed",
+          organizationId: orgId,
+          resourceType: "lgpd_request",
+          resourceId: requestId,
+          metadata: { reason: motivo, pending_review: true },
+          bypassedRls: true,
+        });
+        return {
+          consumer_key: "lgpd-redact-worker.v1",
+          status: "ok",
+          detail: `pending_review_${motivo}`,
+        };
       }
 
-      // Tenant fully processed → flip organizations.status='redacted'.
-      const { error: orgUpdateErr } = await admin
-        .from("organizations")
-        .update({ status: "redacted", redacted_at: new Date().toISOString() })
-        .eq("id", orgId);
+      // MARCA DE EXECUÇÃO (#6741, opção B): gravada DEPOIS da trava e ANTES do
+      // primeiro efeito colateral. A passada que parou na trava acima não
+      // chega aqui; a passada que vai desconectar a integração ou anonimizar
+      // pedidos deixa este fato no banco. A recusa confere a coluna no where
+      // do update (`execucao_iniciada_em is null`): pedido marcado não é mais
+      // recusável, mesmo que o retry seguinte caia na trava e sobrescreva o
+      // `error_message`. Se a marca não gravar, a passada para ANTES de
+      // qualquer efeito — nunca executa sem marca.
+      const { data: marcado, error: erroAoMarcar } = await admin
+        .from("lgpd_requests")
+        .update({ execucao_iniciada_em: new Date().toISOString() })
+        .eq("organization_id", orgId)
+        .eq("id", requestId)
+        .eq("status", "processing")
+        .eq("attempts", nextAttempts)
+        .select("id");
+      if (erroAoMarcar || !marcado?.length) {
+        throw new Error(
+          erroAoMarcar
+            ? `marca_de_execucao_falhou: ${erroAoMarcar.message}`
+            : "marca_de_execucao_sem_linha",
+        );
+      }
 
-      if (orgUpdateErr) {
-        logger.warn("[lgpd-redact-worker] organizations status update failed", {
+      // A integração sai primeiro: sem credencial, nenhum pedido novo da loja
+      // entra enquanto os antigos são limpos.
+      let integracaoDesconectada = false;
+      let integracaoFalhou = false;
+      try {
+        integracaoDesconectada = await desconectarNuvemshop(admin, orgId, storeId, recebidoEm);
+      } catch (err) {
+        integracaoFalhou = true;
+        logger.warn("[lgpd-redact-worker] store redact: integration disconnect failed", {
+          request_id: shortId(requestId),
           organization_id: orgId,
-          error_hash: sha256(orgUpdateErr.message),
+          error_hash: sha256(err instanceof Error ? err.message : String(err)),
         });
       }
 
-      const callback = await tryNuvemshopCallback(orgId, req.request_payload ?? {});
+      let pedidosLimpos = 0;
+      let pedidosFalharam = false;
+      try {
+        pedidosLimpos = await anonimizarPedidosDaNuvemshop(admin, orgId, recebidoEm);
+      } catch (err) {
+        pedidosFalharam = true;
+        logger.warn("[lgpd-redact-worker] store redact: orders redact failed", {
+          request_id: shortId(requestId),
+          organization_id: orgId,
+          error_hash: sha256(err instanceof Error ? err.message : String(err)),
+        });
+      }
 
-      const failedCount = progress.failed_contacts.length;
-      const finalStatus = failedCount > 0 ? "pending_review" : "completed";
+      const parcial = integracaoFalhou || pedidosFalharam;
+      const callback = await tryNuvemshopCallback(orgId, req.request_payload ?? {});
+      const finalStatus = parcial ? "pending_review" : "completed";
+      // A evidência do que foi apagado: os pedidos, a credencial e o que NÃO
+      // foi tocado (contatos e o estado da organização), dito por extenso.
+      const evidencia = {
+        scope: "tenant",
+        orders_unlinked: pedidosLimpos,
+        ...(pedidosFalharam ? { orders_failed: true } : {}),
+        integration_disconnected: integracaoDesconectada,
+        ...(integracaoFalhou ? { integration_failed: true } : {}),
+        contacts_redacted: 0,
+        organization_status: "active",
+        callback_status: callback.status,
+      };
 
       await admin
         .from("lgpd_requests")
         .update({
           status: finalStatus,
           completed_at: new Date().toISOString(),
-          result: {
-            scope: "tenant",
-            processed: progress.processed,
-            failed_contacts_count: failedCount,
-            aggregate_counts: aggregate,
-            callback_status: callback.status,
-            organization_status: "redacted",
-          },
-          cascaded_to: aggregate,
-          error_message: failedCount > 0 ? "partial_failure" : null,
+          result: evidencia,
+          cascaded_to: { orders: pedidosLimpos },
+          error_message: parcial ? "partial_failure" : null,
         })
         .eq("organization_id", orgId)
-        .eq("id", requestId);
+        .eq("id", requestId)
+        .eq("status", "processing");
 
       await admin.rpc("emit_event" as never, {
         p_event_type: "lgpd.redact_applied",
         p_entity_kind: "lgpd_request",
         p_entity_id: requestId,
-        p_payload: {
-          request_id: requestId,
-          scope: "tenant",
-          processed: progress.processed,
-          failed_count: failedCount,
-          aggregate_counts: aggregate,
-        },
+        p_payload: { request_id: requestId, ...evidencia },
         p_metadata: { source: "lgpd-redact-worker", emergency },
         p_organization_id: orgId,
       } as never);
@@ -586,28 +857,21 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
         organizationId: orgId,
         resourceType: "lgpd_request",
         resourceId: requestId,
-        metadata: {
-          processed: progress.processed,
-          failed_count: failedCount,
-          aggregate_counts: aggregate,
-          callback_status: callback.status,
-          attempts: nextAttempts,
-          partial_failure: failedCount > 0,
-        },
+        metadata: { ...evidencia, attempts: nextAttempts, partial_failure: parcial },
         bypassedRls: true,
       });
 
-      logger.info("[lgpd-redact-worker] tenant redacted", {
+      logger.info("[lgpd-redact-worker] store redacted", {
         request_id: shortId(requestId),
         organization_id: orgId,
-        processed: progress.processed,
-        failed_count: failedCount,
+        orders_unlinked: pedidosLimpos,
+        integration_disconnected: integracaoDesconectada,
       });
 
       return {
         consumer_key: "lgpd-redact-worker.v1",
-        status: failedCount > 0 ? "error" : "ok",
-        detail: failedCount > 0 ? "partial_failure" : "tenant_completed",
+        status: parcial ? "error" : "ok",
+        detail: parcial ? "partial_failure" : "tenant_completed",
       };
     }
 
@@ -626,14 +890,23 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
       attempts: nextAttempts,
     });
 
+    // Esgotadas as tentativas de um pedido que uma pessoa aprovou, ele volta à
+    // revisão com o motivo (o operador já está no circuito e pode reprocessar);
+    // sem aprovação, `failed` é terminal como antes.
+    const terminal = nextAttempts >= MAX_ATTEMPTS;
+    const voltaARevisao = terminal && aprovadoAMao;
     await admin
       .from("lgpd_requests")
       .update({
-        status: nextAttempts >= MAX_ATTEMPTS ? "failed" : "received",
+        status: voltaARevisao ? "pending_review" : terminal ? "failed" : "received",
         error_message: detail.slice(0, 500),
+        ...(terminal && !voltaARevisao
+          ? payloadSemContatoDoTitular(await payloadAtual(admin, orgId, requestId))
+          : {}),
       })
       .eq("organization_id", orgId)
-      .eq("id", requestId);
+      .eq("id", requestId)
+      .eq("status", "processing");
 
     try {
       await admin.rpc("emit_event" as never, {

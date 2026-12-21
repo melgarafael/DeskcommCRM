@@ -52,7 +52,7 @@ export function AnuncioDoContato({
         <div className="mt-2 space-y-1.5">
           <AnuncioCard anuncio={origem} />
           {nomes.length > 0 && (
-            <dl className="space-y-0.5 text-[11px]">
+            <dl className="space-y-0.5 text-xs">
               {nomes.map(([rotulo, valor]) => (
                 <div key={rotulo} className="flex gap-1">
                   <dt className="shrink-0 text-muted-foreground">{rotulo}:</dt>
@@ -62,7 +62,7 @@ export function AnuncioDoContato({
             </dl>
           )}
           {quando(origem.capturado_em) && (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {t("Clicou em {data}").replace("{data}", quando(origem.capturado_em)!)}
             </p>
           )}
@@ -71,11 +71,11 @@ export function AnuncioDoContato({
       {recente && (
         <div className="mt-3 space-y-1.5">
           {origem && (
-            <div className="text-[11px] font-medium text-muted-foreground">{t("Voltou por outro anúncio")}</div>
+            <div className="text-xs font-medium text-muted-foreground">{t("Voltou por outro anúncio")}</div>
           )}
           <AnuncioCard anuncio={recente} />
           {quando(recente.recebido_em) && (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {t("Clicou em {data}").replace("{data}", quando(recente.recebido_em)!)}
             </p>
           )}

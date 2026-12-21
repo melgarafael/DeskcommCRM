@@ -7,6 +7,7 @@ import { distanciaDoPrazo } from "@/lib/lgpd/contagem-do-prazo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Paginacao } from "@/components/ui/paginacao";
 import {
   Select,
   SelectContent,
@@ -30,6 +31,7 @@ import {
   type LgpdRequestType,
   type SlaBucket,
 } from "@/hooks/useLgpdRequests";
+import { STATUS_ENCERRADOS } from "@/lib/lgpd/types";
 import { SlaBanner } from "./SlaBanner";
 
 // ── Label helpers ─────────────────────────────────────────────────────────────
@@ -46,6 +48,7 @@ const STATUS_LABELS: Record<LgpdRequestStatus, string> = {
   completed: "Concluído",
   failed: "Falhou",
   pending_review: "Revisão pendente",
+  refused: "Recusado",
 };
 
 const STATUS_VARIANT: Record<
@@ -57,6 +60,7 @@ const STATUS_VARIANT: Record<
   completed: "default",
   failed: "destructive",
   pending_review: "outline",
+  refused: "outline",
 };
 
 const SLA_VARIANT: Record<
@@ -126,10 +130,21 @@ export function RequestsTable({
   const [type, setType] = useState<LgpdRequestType | undefined>();
   const [slaBucket, setSlaBucket] = useState<SlaBucket | undefined>();
   const [page, setPage] = useState(1);
+  const [tamanho, setTamanho] = useState(20);
 
-  const q = useLgpdRequests({ status, type, sla_bucket: slaBucket, page, limit: 25 });
+  // Filtro mudou → volta à primeira página (a página 4 de um filtro não
+  // existe no outro).
+  const chave = `${status ?? ""}|${type ?? ""}|${slaBucket ?? ""}|${tamanho}`;
+  const [chaveDaPagina, setChaveDaPagina] = useState(chave);
+  if (chaveDaPagina !== chave) {
+    setChaveDaPagina(chave);
+    setPage(1);
+  }
+
+  const q = useLgpdRequests({ status, type, sla_bucket: slaBucket, page, limit: tamanho });
   const rows = q.data?.data ?? [];
   const meta = q.data?.meta;
+  const rotuloDoContador = meta?.total === 1 ? t("solicitação") : t("solicitações");
 
   return (
     <div className="flex flex-col gap-4">
@@ -155,6 +170,7 @@ export function RequestsTable({
             <SelectItem value="completed">{t(STATUS_LABELS.completed)}</SelectItem>
             <SelectItem value="failed">{t(STATUS_LABELS.failed)}</SelectItem>
             <SelectItem value="pending_review">{t(STATUS_LABELS.pending_review)}</SelectItem>
+            <SelectItem value="refused">{t(STATUS_LABELS.refused)}</SelectItem>
           </SelectContent>
         </Select>
 
@@ -211,8 +227,11 @@ export function RequestsTable({
         )}
 
         {meta && (
-          <span className="ml-auto text-xs text-muted-foreground">
-            {meta.total} {t(meta.total === 1 ? "solicitação" : "solicitações")}
+          <span
+            className="ml-auto text-xs text-muted-foreground"
+            data-testid="contador-de-solicitacoes"
+          >
+            {meta.total} {rotuloDoContador}
           </span>
         )}
       </div>
@@ -269,7 +288,7 @@ export function RequestsTable({
               </TableRow>
             ) : (
               rows.map((r) => {
-                const due = distanciaDoPrazo(r.due_at, t);
+                const due = distanciaDoPrazo(r.due_at, r.status, t);
                 const subject = r.external_customer_id
                   ? r.external_customer_id.slice(0, 16)
                   : r.contact_id
@@ -302,9 +321,13 @@ export function RequestsTable({
                       {due.label}
                     </TableCell>
                     <TableCell className="max-md:hidden">
-                      <Badge variant={SLA_VARIANT[r.sla_bucket]} className="text-xs">
-                        {t(SLA_LABELS[r.sla_bucket])}
-                      </Badge>
+                      {STATUS_ENCERRADOS.includes(r.status) ? (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      ) : (
+                        <Badge variant={SLA_VARIANT[r.sla_bucket]} className="text-xs">
+                          {t(SLA_LABELS[r.sla_bucket])}
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell className="max-md:p-0">
                       <Badge
@@ -327,29 +350,17 @@ export function RequestsTable({
         </Table>
       </Card>
 
-      {/* Pagination */}
-      {meta && (meta.page > 1 || meta.has_more) && (
-        <div className="flex items-center justify-between text-sm">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={page <= 1 || q.isFetching}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-          >
-            {t("Anterior")}
-          </Button>
-          <span className="text-xs text-muted-foreground">
-            {t("Página")} {meta.page}
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!meta.has_more || q.isFetching}
-            onClick={() => setPage((p) => p + 1)}
-          >
-            {t("Próxima")}
-          </Button>
-        </div>
+      {/* Paginação */}
+      {meta && meta.total > 0 && (
+        <Paginacao
+          pagina={page}
+          totalDePaginas={Math.max(1, Math.ceil(meta.total / tamanho))}
+          total={meta.total}
+          tamanho={tamanho}
+          onPagina={setPage}
+          onTamanho={setTamanho}
+          carregando={q.isFetching}
+        />
       )}
     </div>
   );

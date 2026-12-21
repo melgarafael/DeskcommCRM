@@ -36,6 +36,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { camposCpfParaGravar, hashCpf } from "@/lib/contacts/cpf";
+import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
+
+const CPF_BR = perfilDoPais("BR").documento;
 
 const SUPABASE = join(process.cwd(), "supabase");
 const MIGRACOES = join(SUPABASE, "migrations");
@@ -130,6 +133,7 @@ describe("o código grava os DOIS campos ou NENHUM (#2522)", () => {
     const campos = await camposCpfParaGravar(
       supabaseCom({ data: new Uint8Array([9, 9, 9]), error: null }),
       "529.982.247-25",
+      CPF_BR,
     );
     expect(campos.cpf_hash).toBe(hashCpf("529.982.247-25"));
     expect(campos.cpf_encrypted).toBeInstanceOf(Uint8Array);
@@ -139,13 +143,14 @@ describe("o código grava os DOIS campos ou NENHUM (#2522)", () => {
     const porErro = await camposCpfParaGravar(
       supabaseCom({ error: { message: "PGRST202 — function not found" } }),
       "529.982.247-25",
+      CPF_BR,
     );
     expect(porErro).toEqual({});
     expect(porErro).not.toHaveProperty("cpf_hash");
     expect(porErro).not.toHaveProperty("cpf_encrypted");
 
     // RPC existe mas a chave ainda não foi semeada: `data` nulo.
-    const semChave = await camposCpfParaGravar(supabaseCom({ data: null, error: null }), "529.982.247-25");
+    const semChave = await camposCpfParaGravar(supabaseCom({ data: null, error: null }), "529.982.247-25", CPF_BR);
     expect(semChave).toEqual({});
   });
 

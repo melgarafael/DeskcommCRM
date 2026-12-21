@@ -2,9 +2,12 @@ import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 
+import type { Json } from "@/lib/database.types";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { roleAtLeast } from "@/lib/auth/types";
+import { custosDoCatalogo } from "@/lib/catalogo/custo-do-produto";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
@@ -65,21 +68,46 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   // N4 — preço ATUAL do catálogo junto do item, para o editor detectar drift.
   // Uma consulta em lote (não N): item manual (product_id nulo) nunca participa;
   // produto apagado desde então contribui com null, sem quebrar.
+  //
+  // Custo do catálogo vem junto, para a margem do editor — mas só
+  // para quem já vê custo na tela de Produtos: o campo de custo mora no
+  // formulário de gestor+ (`podeEditar` em app/app/products/page.tsx), e é lido
+  // pelo servidor: a sessão não tem SELECT na coluna (migration 9764). Token de
+  // servidor não recebe a chave: a rota de produtos exige token admin para
+  // devolver custo, e esta aceita qualquer token de leitura. Produto em outra
+  // moeda conta como custo desconhecido (D11 — nunca converte); o booleano
+  // `custo_catalogo_outra_moeda` diz só o MOTIVO, para a margem não chamar de
+  // "sem custo" o que está em outra moeda. O valor estrangeiro não viaja.
+  const podeVerCusto = authz.via === "session" && roleAtLeast(authz.papelDaSessao, "manager");
   const idsDeProduto = [...new Set((itens ?? []).map((it) => it.product_id).filter((pid): pid is string => pid !== null))];
   const precoAtualPorProduto = new Map<string, number>();
+  const custoPorProduto = new Map<string, number | null>();
+  const produtosEmOutraMoeda = new Set<string>();
   if (idsDeProduto.length > 0) {
     const { data: produtos } = await supabase
       .from("catalog_products")
-      .select("id, preco_cents")
+      .select("id, preco_cents, moeda")
       .eq("organization_id", authz.organizationId)
       .in("id", idsDeProduto);
-    for (const p of (produtos ?? []) as Array<{ id: string; preco_cents: number }>) {
+    const custos = podeVerCusto ? await custosDoCatalogo(authz.organizationId, idsDeProduto) : null;
+    if (podeVerCusto && !custos) return fail("internal_error", t("Falha ao carregar os itens."), 500, { requestId });
+    for (const p of (produtos ?? []) as Array<{ id: string; preco_cents: number; moeda: string }>) {
       precoAtualPorProduto.set(p.id, p.preco_cents);
+      if (custos) {
+        custoPorProduto.set(p.id, p.moeda === proposta.moeda ? (custos.get(p.id) ?? null) : null);
+        if (p.moeda !== proposta.moeda) produtosEmOutraMoeda.add(p.id);
+      }
     }
   }
   const itensComDrift = (itens ?? []).map((it) => ({
     ...it,
     preco_catalogo_atual_cents: it.product_id ? (precoAtualPorProduto.get(it.product_id) ?? null) : null,
+    ...(podeVerCusto
+      ? {
+          custo_catalogo_cents: it.product_id ? (custoPorProduto.get(it.product_id) ?? null) : null,
+          custo_catalogo_outra_moeda: it.product_id !== null && produtosEmOutraMoeda.has(it.product_id),
+        }
+      : {}),
   }));
 
   return ok({ ...proposta, itens: itensComDrift }, { requestId });
@@ -131,27 +159,36 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (!resolvido.ok) {
     return fail("validation_failed", t(resolvido.motivo), 422, { requestId });
   }
-  const { data: proposta, error } = await supabase
-    .from("crm_proposals")
-    .update({
-      ...(input.titulo !== undefined ? { titulo: input.titulo } : {}),
-      ...(input.condicoes !== undefined ? { condicoes: input.condicoes } : {}),
-      ...(input.valid_until !== undefined ? { valid_until: input.valid_until } : {}),
-      ...(input.prazo_dias_uteis !== undefined ? { prazo_dias_uteis: input.prazo_dias_uteis } : {}),
-      ...(input.pagamento !== undefined ? { pagamento: input.pagamento === "" ? null : input.pagamento } : {}),
-      total_cents: resolvido.totalCents,
-      pricing_status: resolvido.pricingStatus,
-      revision: input.revision + 1,
-    })
-    .eq("organization_id", authz.organizationId)
-    .eq("id", id)
-    .eq("revision", input.revision)
-    .eq("status", "rascunho")
-    .select("id, revision")
-    .maybeSingle();
+  const campos: { [key: string]: Json | undefined } = {};
+  if (input.titulo !== undefined) campos.titulo = input.titulo;
+  if (input.condicoes !== undefined) campos.condicoes = input.condicoes;
+  if (input.valid_until !== undefined) campos.valid_until = input.valid_until;
+  if (input.prazo_dias_uteis !== undefined) campos.prazo_dias_uteis = input.prazo_dias_uteis;
+  if (input.pagamento !== undefined) campos.pagamento = input.pagamento === "" ? null : input.pagamento;
+
+  // Cabeçalho (revision/total/campos), remoção dos itens antigos e inserção dos
+  // substitutos na MESMA transação do banco (#6259): uma falha no meio não
+  // deixa revisão nova órfã nem proposal sem itens, e a mesma revision pode ser
+  // reenviada para repetir a edição.
+  const { data: novaRevision, error } = await supabase.rpc("fn_proposta_substitui_itens", {
+    p_org: authz.organizationId,
+    p_proposal: id,
+    p_revision: input.revision,
+    p_campos: campos,
+    p_total_cents: resolvido.totalCents,
+    p_pricing_status: resolvido.pricingStatus,
+    p_itens: resolvido.itens.map((it) => ({
+      product_id: it.product_id,
+      descricao: it.descricao,
+      quantidade: it.quantidade,
+      preco_unitario_cents: it.preco_unitario_cents,
+      desconto_cents: it.desconto_cents,
+      position: it.position,
+    })),
+  });
 
   if (error) return fail("internal_error", t("Falha ao editar a proposta."), 500, { requestId });
-  if (!proposta) {
+  if (novaRevision === null || novaRevision === undefined) {
     return fail(
       "proposal_context_stale",
       t("A proposta mudou (ou não está mais em rascunho). Recarregue antes de editar."),
@@ -160,28 +197,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     );
   }
 
-  const { error: deleteError } = await supabase
-    .from("crm_proposal_items")
-    .delete()
-    .eq("organization_id", authz.organizationId)
-    .eq("proposal_id", id);
-  if (deleteError) return fail("internal_error", t("Falha ao remover os itens anteriores."), 500, { requestId });
-
-  if (input.itens.length > 0) {
-    const { error: insertError } = await supabase.from("crm_proposal_items").insert(
-      resolvido.itens.map((it) => ({
-        organization_id: authz.organizationId,
-        proposal_id: id,
-        product_id: it.product_id,
-        descricao: it.descricao,
-        quantidade: it.quantidade,
-        preco_unitario_cents: it.preco_unitario_cents,
-        desconto_cents: it.desconto_cents,
-        position: it.position,
-      })),
-    );
-    if (insertError) return fail("internal_error", t("Falha ao gravar os itens."), 500, { requestId });
-  }
+  const revision = Number(novaRevision);
 
   void resolverAvisoDeRevisaoSeProntaOuEncerrada(supabase, authz.organizationId, id);
 
@@ -195,7 +211,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     requestId,
   });
 
-  return ok({ id, revision: proposta.revision, total_cents: resolvido.totalCents }, { requestId });
+  return ok({ id, revision, total_cents: resolvido.totalCents }, { requestId });
 }
 
 /**

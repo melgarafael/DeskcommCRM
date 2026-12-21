@@ -10,6 +10,8 @@ Um mesmo telefone pode representar vários pacientes. Selecione explicitamente q
 
 As consultas vinculadas aparecem também na agenda e na timeline do negócio. A aplicação conserva o identificador do Amigo e uma projeção local. A atualização repetida mantém um único compromisso. Ordem de chegada conserva turno e intervalo: não representa garantia de atendimento em um minuto específico. O status local confirmado significa reserva aceita pelo provedor; `external_status` conserva o estado operacional real.
 
+Com o Amigo como agenda principal, a grade de horários e o Quadro na Agenda do CRM não consultam vagas locais. A faixa da Agenda orienta a consultar e marcar na aba Agenda do Amigo.
+
 A agenda é atualizada ao consultar e pelo cron `amigo-sync`, a cada cinco minutos, em janelas de sete dias abrangendo os últimos sete e os próximos noventa dias. Em instalação local, execute o relógio de desenvolvimento existente; em servidor, o scheduler inclui a rota. A configuração mostra a última sincronização e falhas. Token recusado durante sincronização deixa uma falha visível e mantém o Amigo como agenda principal; a aplicação não troca automaticamente para reservas locais.
 
 Uma falha de rede após uma alteração pode deixar o resultado **incerto**. O recibo durável impede reenviar a mesma operação. Atualizar a agenda procura evidência de uma única consulta com os mesmos paciente, médico, unidade, atendimento e início. Ausência ou ambiguidade não autorizam nova gravação. Cadastros de paciente com resultado incerto devem ser conferidos no Amigo antes de selecionar e vincular um registro existente. A aplicação não limpa bloqueios incertos por prazo.

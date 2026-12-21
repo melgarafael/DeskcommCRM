@@ -8,7 +8,13 @@
  *  2. Parse JSON and extract store_id.
  *  3. Resolve organization_id from tenant_integrations by store_id (NOT from body).
  *  4. Decrypt and verify HMAC SHA256 (timingSafeEqual).
- *  5. Idempotency: insert webhook_events_log; skip if duplicate (already ack'd).
+ *  5. Idempotency: pointer on webhook_events_log (unique index 9763) —
+ *     `processed` inside the re-delivery window (72h) acks 200 without
+ *     redoing work; `received` fresh (< 2min, previous delivery still in
+ *     flight) or a lost claim answers 503 so Nuvemshop keeps retrying (a 2xx
+ *     would stop it, and the in-flight delivery may still fail); outside the
+ *     window / stale / `error` re-opens a cycle on the SAME row via a
+ *     conditional claim (see ../ponteiro-lgpd.ts).
  *  6. Resolve internal contact by Nuvemshop customer id (may be null — L-03).
  *  7. Insert lgpd_requests (due_at = now + 15 BR business days).
  *  8. Emit lgpd.redact_received on event_log for the async worker (S-08.05).
@@ -21,8 +27,20 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  lojaEmMaisDeUmaEmpresa,
+  recusarLojaEmMaisDeUmaEmpresa,
+} from "@/lib/nuvemshop/loja-em-varias-empresas";
 import { createLgpdRequest, findContactByExternalId } from "@/lib/lgpd/repository";
+import {
+  abrirCicloLgpd,
+  fecharPonteiroLgpd,
+  gravarPonteiroLgpd,
+  type LinhaDoPonteiro,
+} from "../ponteiro-lgpd";
+import { abrirPedidosDerivados, registrarFalhaDoDerivado } from "../pedido-derivado";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -35,13 +53,16 @@ interface NuvemshopCustomerRedactPayload {
   store_id?: number | string;
   /** Optional event id for deduplication. */
   event_id?: string;
+  /** Launch timestamp of the event, when the platform sends it. */
+  event_launch_ts?: number | string;
   customer?: {
     id?: number | string;
     email?: string | null;
     phone?: string | null;
     [k: string]: unknown;
   };
-  orders_requested?: Array<number | string>;
+  /** Pedidos do titular, como a Nuvemshop documenta o `customers/redact`. */
+  orders_to_redact?: Array<number | string>;
   [k: string]: unknown;
 }
 
@@ -103,6 +124,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     .eq("store_metadata->>store_id", storeId)
     .maybeSingle();
 
+  if (lojaEmMaisDeUmaEmpresa(lookupErr)) {
+    return recusarLojaEmMaisDeUmaEmpresa(
+      rawBody,
+      req.headers.get("x-linkedstore-hmac-sha256"),
+      storeId,
+      "customer/redact",
+    );
+  }
   if (lookupErr || !integration) {
     console.warn(`[lgpd-customer-redact] tenant not found for store_id=${storeId}`);
     // Intentional 404 — this is a LGPD endpoint; fail-open would be wrong.
@@ -142,13 +171,20 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   // 5. Idempotency — use webhook_events_log unique key (org, provider, event_type, external_id)
+  //    Prefer the platform's event_id or event_launch_ts: a key derived only
+  //    from store_id + customer_id repeats for a NEW legitimate request, which
+  //    then relies on the re-delivery window to get through (issue #6446).
+  const launchTs = body.event_launch_ts;
   const externalEventId =
     body.event_id ??
-    // Stable fallback: hash of store_id + customer_id (no event_id in all Nuvemshop versions)
-    (() => {
-      const raw = `customer/redact:${storeId}:${String(body.customer?.id ?? "unknown")}`;
-      return createHmac("sha256", clientSecret).update(raw).digest("hex").slice(0, 32);
-    })();
+    (launchTs !== undefined && launchTs !== null
+      ? `customer/redact:${storeId}:${String(body.customer?.id ?? "unknown")}:${String(launchTs)}`
+      : // Stable fallback: hash of store_id + customer_id (no event id in all
+        // Nuvemshop versions)
+        (() => {
+          const raw = `customer/redact:${storeId}:${String(body.customer?.id ?? "unknown")}`;
+          return createHmac("sha256", clientSecret).update(raw).digest("hex").slice(0, 32);
+        })());
 
   // Collect safe headers (strip sensitive ones) for the log
   const safeHeaders: Record<string, string> = {};
@@ -158,35 +194,36 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     safeHeaders[key] = value;
   });
 
-  const { error: logInsertErr, data: logInserted } = await admin
-    .from("webhook_events_log")
-    .insert({
-      organization_id: orgId,
-      provider: "nuvemshop",
-      http_method: "POST",
-      headers: safeHeaders,
-      raw_body: rawBody,
-      payload_parsed: body as unknown as Record<string, unknown>,
-      signature_header: sigHeader ?? null,
-      valid_signature: true,
-      event_type: "customer/redact",
-      external_id: externalEventId,
-      status: "received",
-      attempts: 0,
-    })
-    .select("id")
-    .single();
+  const linha: LinhaDoPonteiro = {
+    organization_id: orgId,
+    provider: "nuvemshop",
+    http_method: "POST",
+    headers: safeHeaders,
+    raw_body: rawBody,
+    payload_parsed: body as unknown as Record<string, unknown>,
+    signature_header: sigHeader ?? null,
+    valid_signature: true,
+    event_type: "customer/redact",
+    external_id: externalEventId,
+    status: "received",
+    attempts: 0,
+  };
 
-  if (logInsertErr) {
-    // Code 23505 = unique_violation → duplicate event, ack silently
-    if ((logInsertErr as { code?: string }).code === "23505") {
-      return ok({ received: true, idempotent: true });
-    }
-    console.error(`[lgpd-customer-redact] webhook_events_log insert error: ${logInsertErr.message}`);
-    // Continue — don't block LGPD receipt on log failure
+  // Linha `processed` dentro da janela: ack sem refazer. `received` em
+  // andamento: 503 sem refazer. Fora da janela, passada a graça ou `error`:
+  // ciclo novo na MESMA linha (o contrato em ../ponteiro-lgpd.ts explica a
+  // janela e a graça).
+  const ciclo = await abrirCicloLgpd(admin, linha, await gravarPonteiroLgpd(admin, linha));
+  if (ciclo.tipo === "idempotente") {
+    return ok({ received: true, idempotent: true });
+  }
+  if (ciclo.tipo === "em_andamento") {
+    // Outra entrega desta chave está em curso e ainda pode falhar: 503 pede
+    // nova tentativa em vez de encerrar as do Nuvemshop com um 200.
+    return fail("unavailable", "lgpd_delivery_in_progress", 503);
   }
 
-  const webhookLogId: string | null = logInserted?.id ?? null;
+  const webhookLogId: string | null = ciclo.id;
 
   // 6. Resolve internal contact (L-03: null is valid if contact not in CRM)
   const customerId =
@@ -215,10 +252,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       receivedAt: now,
       slaDays: 15,
       payload: {
-        // Store customer object for worker — PII stays here, not in audit log
-        customer: body.customer ?? null,
+        // Minimização: só o id na loja. O worker acha o contato por `contact_id`
+        // e `external_customer_id` e não lê e-mail, telefone nem documento;
+        // o e-mail serve só à busca acima, em memória (migration 9768 limpa os antigos).
+        customer: customerId !== null ? { id: body.customer?.id } : null,
         store_id: storeId,
-        orders_requested: body.orders_requested ?? [],
+        orders_to_redact: body.orders_to_redact ?? [],
         webhook_log_id: webhookLogId,
         // Non-sensitive headers for traceability
         x_request_id: req.headers.get("x-request-id") ?? null,
@@ -228,6 +267,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     dueAt = result.due_at;
   } catch (err) {
     console.error(`[lgpd-customer-redact] createLgpdRequest failed: ${(err as Error).message}`);
+    if (webhookLogId) {
+      // Linha `error`: a próxima reentrega reprocessa em vez de ack falso.
+      await fecharPonteiroLgpd(admin, orgId, webhookLogId, {
+        ok: false,
+        motivo: "lgpd_request_create_failed",
+      });
+    }
     return fail("internal_error", "lgpd_request_create_failed", 500);
   }
 
@@ -268,6 +314,89 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       webhook_log_id: webhookLogId,
     },
   });
+
+  // 9b. Organizações que já tiveram a loja e ainda guardam pedidos deste
+  //     cliente recebem um pedido derivado só com o id do cliente na loja
+  //     (issue #6680). Ele nasce `received` e SEM sinal ao worker: só executa
+  //     quando uma pessoa da organização de destino aprova (ou recusa).
+  //     O pedido principal já nasceu; falha na entrega secundária não derruba
+  //     o ack. A criação fica neste arquivo de propósito: o gate
+  //     `so-a-nuvemshop-cria-pedido-de-titular` só admite os 3 webhooks.
+  try {
+    const alvos = await abrirPedidosDerivados({
+      admin,
+      orgAtual: orgId,
+      storeId,
+      customerId,
+      eventType: "customer/redact",
+      externalEventId,
+    });
+    const derivados: string[] = [];
+    for (const alvo of alvos) {
+      try {
+        const derivado = await createLgpdRequest({
+          organizationId: alvo.organizationId,
+          requestType: "redact",
+          source: "nuvemshop",
+          contactId: alvo.contactId,
+          externalCustomerId: customerId,
+          receivedAt: new Date(),
+          slaDays: 15,
+          payload: alvo.payload,
+        });
+        derivados.push(derivado.id);
+
+        await audit({
+          action: "lgpd.redact_received",
+          organizationId: alvo.organizationId,
+          resourceType: "lgpd_request",
+          resourceId: derivado.id,
+          metadata: {
+            source: "nuvemshop",
+            store_id: storeId,
+            external_customer_id: customerId,
+            contact_id: alvo.contactId,
+            due_at: derivado.due_at,
+            webhook_log_id: alvo.webhookLogId,
+            derivado: true,
+          },
+        });
+
+        if (alvo.webhookLogId) {
+          await fecharPonteiroLgpd(admin, alvo.organizationId, alvo.webhookLogId, { ok: true });
+        }
+      } catch (err) {
+        await registrarFalhaDoDerivado(admin, alvo, {
+          storeId,
+          customerId,
+          eventType: "customer/redact",
+          erro: err,
+        });
+      }
+    }
+    if (derivados.length > 0) {
+      // A correlação fica no nível da plataforma, sem organização: o destino
+      // não recebe o id da origem, e a origem não vê os ids dos derivados.
+      await audit({
+        action: "lgpd.derived_requests_created",
+        resourceType: "lgpd_request",
+        resourceId: requestId,
+        metadata: { source: "nuvemshop", pedidos_derivados: derivados },
+      });
+    }
+  } catch (err) {
+    logger.error("[lgpd-customer-redact] pedido derivado falhou", {
+      organization_id: orgId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Fecha o ponteiro ANTES do ack: o pedido nasceu e o sinal foi emitido —
+  // a reentrega do Nuvemshop passa a reconhecer (`processed`) em vez de
+  // duplicar o pedido.
+  if (webhookLogId) {
+    await fecharPonteiroLgpd(admin, orgId, webhookLogId, { ok: true });
+  }
 
   // 10. Return 200 (Nuvemshop requires 200 within 5s or retries)
   return ok({ received: true, request_id: requestId });

@@ -13,6 +13,8 @@ import { Card } from "@/components/ui/card";
 import { useT } from "@/hooks/i18n/useT";
 import { irAoDesafioDeMfa } from "@/lib/auth/ir-ao-desafio-de-mfa";
 
+import { AgendamentoMarcado, FormularioDeAgendamento } from "./AgendamentoDaAtualizacao";
+
 // Sem `cd <pasta>`: o instalador não fixa o nome da pasta do clone
 // (REPO_DIR é configurável, default "deskcommcrm" minúsculo) — quem tem
 // acesso ao servidor já sabe entrar na pasta onde instalou.
@@ -869,6 +871,17 @@ export function UpdatePanel() {
         />
       </div>
 
+      {/* Agendar é a OUTRA saída da mesma decisão: o horário que o dono escolhe,
+          com todos os usuários avisados. Só aparece com atualização disponível e
+          nada agendado — com agendamento, o cartão dele (no topo da tela, em
+          `Layout`) é quem manda trocar ou cancelar. */}
+      {data.update_available && !data.schedule ? (
+        <div className="mb-6 border-t pt-4">
+          <h2 className="mb-3 text-sm font-medium">{t("Agendar atualização")}</h2>
+          <FormularioDeAgendamento />
+        </div>
+      ) : null}
+
       {data.notes?.sections.length ? (
         <div className="mb-6">
           <p className="mb-2 text-sm font-medium">{t("O que muda")}</p>
@@ -1209,6 +1222,11 @@ function Layout({
   semSmtp?: boolean;
 }) {
   const t = useT();
+  // O agendamento vale em QUALQUER estado da tela (falha, instalação
+  // personalizada, servidor sem resposta): o dono precisa poder ver e cancelar o
+  // que marcou mesmo quando a atualização não pode correr agora.
+  const { data } = useSystemVersion();
+  const agendamento = data?.schedule?.status === "scheduled" ? data.schedule : null;
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
       <header>
@@ -1218,6 +1236,7 @@ function Layout({
       </header>
       <InstalledVersion />
       {semSmtp ? <AvisoDeSmtp /> : null}
+      {agendamento ? <AgendamentoMarcado agendamento={agendamento} /> : null}
       <Card className="p-6">{children}</Card>
     </div>
   );

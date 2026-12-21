@@ -172,6 +172,13 @@ const PARES: Array<{
     simbolo: "RunStep",
   },
   {
+    tabela: "system_update_schedules",
+    coluna: "status",
+    // lib/system/agendamento-contrato.ts → StatusDoAgendamento
+    arquivo: "lib/system/agendamento-contrato.ts",
+    simbolo: "StatusDoAgendamento",
+  },
+  {
     tabela: "channel_sessions",
     coluna: "provider",
     // lib/channels/types.ts → ChannelProvider

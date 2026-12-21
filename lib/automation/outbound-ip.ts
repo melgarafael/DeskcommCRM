@@ -155,9 +155,9 @@ export function lookupFixo(hostname: string, addresses: LookupAddress[]): Lookup
  * é a assinatura do rebinding — o `fetch` pode escolher o privado, e não temos
  * como saber qual ele pegou.
  *
- * O resultado é passado ao `lookupFixo`, que impede uma segunda resolução
- * durante a conexão TCP.
+ * O resultado é passado ao `lookupFixo` (via `fetchNoEnderecoConferido`, em
+ * `outbound-fetch.ts`), que impede uma segunda resolução durante a conexão TCP.
  */
-export async function assertDestinoResolvidoSeguro(hostname: string): Promise<void> {
-  await resolverDestinosPublicos(hostname);
+export async function assertDestinoResolvidoSeguro(hostname: string): Promise<LookupAddress[]> {
+  return resolverDestinosPublicos(hostname);
 }

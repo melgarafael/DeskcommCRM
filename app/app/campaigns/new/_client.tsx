@@ -15,6 +15,7 @@
  * A prévia do público fica ao lado do filtro, e não depois: o número que o
  * operador precisa ver antes de apertar é "quantas pessoas isto pega".
  */
+import { NativeSelect } from "@/components/ui/native-select";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
@@ -30,6 +31,7 @@ import {
 } from "@/hooks/campanhas/useCampanhas";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useT } from "@/hooks/i18n/useT";
+import { useDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { ArquivoDaCampanha } from "@/components/campaigns/ArquivoDaCampanha";
 import { ImportContactsDialog } from "@/components/contacts/ImportContactsDialog";
@@ -43,6 +45,7 @@ import type { MidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 
 import { JanelaDeEnvio, janelaIncompleta } from "../_components/JanelaDeEnvio";
 import { ConteudoDoEmail } from "../_components/ConteudoDoEmail";
+import { EtiquetasDoPublico, etiquetasDoFiltro } from "../_components/EtiquetasDoPublico";
 import {
   ModeloDaCampanha,
   variaveisIncompletas,
@@ -58,7 +61,14 @@ import {
 export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean }) {
   const t = useT();
   const router = useRouter();
-  const canais = useChannelSessions();
+  // A lista de números vem por react-query e o SSR nunca a tem; o shell
+  // (`ConnectionHealthDot`) busca a mesma consulta antes de esta página
+  // hidratar. Quando ela chegava primeiro, as `<option>` nasciam num render
+  // comparado com um HTML só com "Escolha um número" (React #418) — o mesmo
+  // caso do seletor do Inbox (#6697). Ver `hooks/ui/useDepoisDeMontar.ts`.
+  const depoisDeMontar = useDepoisDeMontar();
+  const sessoes = useChannelSessions();
+  const canais = { data: depoisDeMontar ? sessoes.data : undefined };
   const criar = useCriarCampanha();
   const consulta = usePreviaDaAudiencia();
 
@@ -67,6 +77,9 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   const [baseLegal, setBaseLegal] = useState<"consent" | "legitimate_interest">("consent");
   const [liaRef, setLiaRef] = useState("");
   const [comAlgumaTag, setComAlgumaTag] = useState("");
+  // O texto AINDA digitado nos campos de etiquetas, sem Enter: conta na prévia e
+  // no salvar, como o `<Input>` antigo em que o valor do campo era o filtro.
+  const [pendenteComAlgumaTag, setPendenteComAlgumaTag] = useState<string | null>(null);
   /**
    * #5649 — a planilha de fora entra pela porta da importação de Contatos e
    * deixa em cada contato uma etiqueta única da leva; é por ela que o público
@@ -85,12 +98,14 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
     entraramNaLista: number;
   } | null>(null);
   const [semTags, setSemTags] = useState("");
+  const [pendenteSemTags, setPendenteSemTags] = useState<string | null>(null);
   const [semInteracao, setSemInteracao] = useState("");
   const [limite, setLimite] = useState("100");
   const [texto, setTexto] = useState("");
   /** #5310: a mídia do número por QR — referência devolvida pela rota de upload. */
   const [midia, setMidia] = useState<MidiaDaAbordagem | undefined>(undefined);
   const [intervalo, setIntervalo] = useState("");
+  const [intervaloMax, setIntervaloMax] = useState("");
   const [janela, setJanela] = useState({ inicio: "", fim: "" });
   const [tetoDiario, setTetoDiario] = useState("");
   const [tetoHorario, setTetoHorario] = useState("");
@@ -145,14 +160,14 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
 
   const filtro = useMemo(
     () => ({
-      com_alguma_tag: listar(comAlgumaTag),
-      sem_tags: listar(semTags),
+      com_alguma_tag: etiquetasDoFiltro(comAlgumaTag, pendenteComAlgumaTag),
+      sem_tags: etiquetasDoFiltro(semTags, pendenteSemTags),
       sem_interacao_ha_dias: semInteracao ? Number(semInteracao) : null,
       funis: funilDoPublico ? [funilDoPublico] : [],
       etapas: etapaDoPublico ? [etapaDoPublico] : [],
       limite: Number(limite) || 100,
     }),
-    [comAlgumaTag, semTags, semInteracao, funilDoPublico, etapaDoPublico, limite],
+    [comAlgumaTag, semTags, pendenteComAlgumaTag, pendenteSemTags, semInteracao, funilDoPublico, etapaDoPublico, limite],
   );
 
   const temCriterio =
@@ -257,6 +272,8 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         // broadcast a tela não oferece os máximos da campanha: a lista sai inteira,
         // e quem freia é o teto diário do número (`tetoDaTransmissao`).
         intervalo_segundos: intervalo && velocidadeEfetiva === "gradual" ? Number(intervalo) : null,
+        intervalo_max_segundos:
+          intervalo && intervaloMax && velocidadeEfetiva === "gradual" ? Number(intervaloMax) : null,
         velocidade: velocidadeEfetiva,
         janela_inicio_hora: !canalDeEmail && janela.inicio ? Number(janela.inicio) : null,
         janela_fim_hora: !canalDeEmail && janela.fim ? Number(janela.fim) : null,
@@ -332,9 +349,8 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         {!canalDeEmail && (
         <div className="space-y-2">
           <Label htmlFor="canal">{t("Enviar pelo número")}</Label>
-          <select
+          <NativeSelect
             id="canal"
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
             value={canal}
             onChange={(e) => {
               setCanal(e.target.value);
@@ -348,7 +364,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                 {channelLabel(c, t)}
               </option>
             ))}
-          </select>
+          </NativeSelect>
           {canais.data?.length === 0 && (
             <p className="text-sm text-warning-fg">
               {t("Nenhum número conectado. Conecte um em Conexões antes de criar a campanha.")}
@@ -488,20 +504,22 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="com-tags">{t("Com alguma destas etiquetas")}</Label>
-            <Input
+            <EtiquetasDoPublico
               id="com-tags"
               value={comAlgumaTag}
-              onChange={(e) => setComAlgumaTag(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setComAlgumaTag}
+              onPendente={setPendenteComAlgumaTag}
+              rotulo={t("Com alguma destas etiquetas")}
             />
           </div>
           <div className="space-y-2">
             <Label htmlFor="sem-tags">{t("Sem nenhuma destas etiquetas")}</Label>
-            <Input
+            <EtiquetasDoPublico
               id="sem-tags"
               value={semTags}
-              onChange={(e) => setSemTags(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setSemTags}
+              onPendente={setPendenteSemTags}
+              rotulo={t("Sem nenhuma destas etiquetas")}
             />
           </div>
           <div className="space-y-2">
@@ -516,9 +534,8 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
           </div>
           <div className="space-y-2">
             <Label htmlFor="pub-funil">{t("Com negócio no funil")}</Label>
-            <select
+            <NativeSelect
               id="pub-funil"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
               value={funilDoPublico}
               onChange={(e) => {
                 setFunilDoPublico(e.target.value);
@@ -531,13 +548,12 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                   {f.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div className="space-y-2">
             <Label htmlFor="pub-etapa">{t("Na etapa")}</Label>
-            <select
+            <NativeSelect
               id="pub-etapa"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
               value={etapaDoPublico}
               onChange={(e) => setEtapaDoPublico(e.target.value)}
               disabled={!funilDoPublico}
@@ -548,7 +564,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                   {e.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div className="space-y-2">
             <Label htmlFor="limite">{t("Máximo de contatos nesta campanha")}</Label>
@@ -654,9 +670,8 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="funil">{t("Vira card no funil")}</Label>
-            <select
+            <NativeSelect
               id="funil"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
               value={funil}
               onChange={(e) => {
                 setFunil(e.target.value);
@@ -669,13 +684,12 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                   {f.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div className="space-y-2">
             <Label htmlFor="etapa">{t("Na etapa")}</Label>
-            <select
+            <NativeSelect
               id="etapa"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
               value={etapa}
               onChange={(e) => setEtapa(e.target.value)}
               disabled={!funil}
@@ -688,14 +702,13 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                     {e.name}
                   </option>
                 ))}
-            </select>
+            </NativeSelect>
           </div>
         </div>
         <div className="space-y-2">
           <Label htmlFor="agente">{t("Quem atende a resposta")}</Label>
-          <select
+          <NativeSelect
             id="agente"
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
             value={agente}
             onChange={(e) => setAgente(e.target.value)}
           >
@@ -705,7 +718,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                 {a.name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
           <p className="text-sm text-muted-foreground">
             {t(
               "Vale só para conversas que nascem desta campanha: quem já falava com você continua com quem o atendia. Quem aborda precisa saber dizer de onde veio o contato — essa resposta tem de estar no material do agente escolhido.",
@@ -745,6 +758,21 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                 value={intervalo}
                 onChange={(e) => setIntervalo(e.target.value)}
               />
+            </div>
+          )}
+          {velocidadeEfetiva === "gradual" && (
+            <div className="space-y-2">
+              <Label htmlFor="intervalo-max">{t("Intervalo máximo (segundos, opcional)")}</Label>
+              <Input
+                id="intervalo-max"
+                type="number"
+                min={1}
+                value={intervaloMax}
+                onChange={(e) => setIntervaloMax(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                {t("Com o máximo, cada envio espera um tempo entre o mínimo e o máximo, para a lista não sair em ritmo de metrônomo. Em branco, a espera é sempre o mínimo.")}
+              </p>
             </div>
           )}
           {!emBroadcast && (
@@ -793,11 +821,4 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
       </div>
     </div>
   );
-}
-
-function listar(bruto: string): string[] {
-  return bruto
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
 }

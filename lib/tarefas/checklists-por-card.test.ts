@@ -1,6 +1,7 @@
+import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
-import { agruparChecklistsPorCard } from "./checklists-por-card";
+import { agruparChecklistsPorCard, lerChecklistsPorCard } from "./checklists-por-card";
 
 /**
  * #4717 item 3 — a aba Tarefas agrupada POR CARD.
@@ -125,5 +126,58 @@ describe("agruparChecklistsPorCard", () => {
     expect(cards[0]?.checklist.total).toBe(2);
     expect(cards[0]?.checklist.concluidos).toBe(1);
     expect(cards[0]?.checklist.itens.at(-1)?.tarefa_id).toBe(AVULSO);
+  });
+});
+
+describe("checklist progress across PostgREST pages", () => {
+  function read(mode: "ok" | "timeout" | "truncated") {
+    const session = createClient("http://database.test", "test-key", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: async (input) => {
+          const { pathname, searchParams } = new URL(String(input));
+          const type = searchParams.get("type");
+          const offset = Number(searchParams.get("offset"));
+          if (type === "eq.task_plan_applied") {
+            return Response.json([aplicacao(CARD_A, [TAREFA_A1], "2026-12-01T10:00:00Z")]);
+          }
+          if (pathname.endsWith("/crm_leads")) return Response.json([{ id: CARD_A, title: "Trip" }]);
+
+          // One row per page even when the client asks for more.
+          const page = (rows: unknown[]) => Response.json(rows.slice(offset, offset + 1), {
+            headers: { "Content-Range": `${offset}-${offset}/${rows.length}` },
+          });
+          if (type === "eq.task_completed") {
+            return page(["first", "last"].map((author, i) => ({
+              lead_id: CARD_A, source_id: TAREFA_A1, performed_by_user_id: author,
+              created_at: `2026-12-0${i + 1}T14:00:00Z`,
+            })));
+          }
+          if (type === "eq.task_checklist_item_added") {
+            return page([TAREFA_B1, TAREFA_A2].map((id) => ({ lead_id: CARD_A, source_id: id })));
+          }
+          if (mode === "timeout" && offset > 0) {
+            return Response.json({ message: "timeout" }, { status: 500 });
+          }
+          const rows = [tarefa(TAREFA_A1, CARD_A, "done"), tarefa(TAREFA_A2, CARD_A)];
+          return page(mode === "truncated" ? [...rows, ...rows, ...rows] : rows);
+        },
+      },
+    });
+    return lerChecklistsPorCard(session, "org");
+  }
+
+  it("includes the pending standalone item and the latest completion on later pages", async () => {
+    const result = await read("ok");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const checklist = result.cards[0]!.checklist;
+    expect(checklist).toMatchObject({ concluidos: 1, total: 2 });
+    expect(checklist.itens[0]?.marcado_por).toBe("last");
+    expect(checklist.itens[1]?.tarefa_id).toBe(TAREFA_A2);
+  });
+
+  it.each(["timeout", "truncated"] as const)("does not report partial progress on %s", async (mode) => {
+    expect(await read(mode)).toMatchObject({ ok: false });
   });
 });

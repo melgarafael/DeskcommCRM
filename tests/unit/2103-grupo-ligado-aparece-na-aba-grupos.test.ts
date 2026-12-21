@@ -33,7 +33,7 @@ const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
 const SESSAO_A = "aaaaaaaa-1111-4111-8111-111111111111";
 const GRUPO = "120363000000000210@g.us";
-const INDIVIDUAL_A = { id: "pessoa-a", organization_id: ORG_A, is_group: false, group_chat_id: null, contact_id: "ct-pessoa", status: "open", assigned_to_user_id: null, comando_da_conversa: "aguardando", last_message_at: "2026-10-02T00:00:00Z", awaiting_since: "2026-10-02T00:00:00Z" };
+const INDIVIDUAL_A = { id: "pessoa-a", organization_id: ORG_A, is_group: false, group_chat_id: null, contact_id: "ct-pessoa", contato_pessoal: false, contato_dono_pessoal: null, status: "open", assigned_to_user_id: null, comando_da_conversa: "aguardando", last_message_at: "2026-10-02T00:00:00Z", awaiting_since: "2026-10-02T00:00:00Z" };
 
 interface LinhaConversa extends Record<string, unknown> {
   id: string;
@@ -142,6 +142,8 @@ function ligar(linhas: LinhaConversa[], opts: { falhaMaterializacao?: boolean } 
         is_group: true,
         group_chat_id: e.groupChatId,
         contact_id: idContato,
+        contato_pessoal: false,
+        contato_dono_pessoal: null,
         status: "open",
         assigned_to_user_id: null,
         comando_da_conversa: "aguardando",

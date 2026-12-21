@@ -1,0 +1,75 @@
+# O AGRADECIMENTO NO PRIMEIRO MERGE DE CADA PESSOA.
+#
+# Hoje o merge acontece em silêncio. Medido em 12/2026: de 359 autores de PR, 34%
+# deram estrela; entre quem fez fork para abrir PR em dezembro, 9%. Este workflow
+# deixa UM comentário no primeiro PR mesclado de cada pessoa (depois de
+# `LANCAMENTO`): obrigado, em que versão a mudança sai, a porta para a próxima
+# contribuição e — para metade das pessoas — o pedido de estrela.
+#
+# Um comentário por PESSOA, nunca por PR: em 14 dias houve 631 merges de 61
+# autores. Como isso vale sem estado guardado está no cabeçalho do script.
+#
+# Arquivo próprio, e não um job na `acolhida.yml`: ela diz três coisas "e nada
+# além", e o teste dela fixa um `run:` só, zero `uses:` e só `pull-requests: write`.
+#
+# ## Segurança: o relógio roda o script da `main`, nunca código de PR
+#
+# O gatilho é o cron, então o checkout é o da branch padrão — não existe PR no
+# evento para buscar. Título e login vêm da API como VALOR, lidos pelo script; nada
+# do PR entra em `run:` (`${{ }}` só em `env:`). O título vai no comentário dentro
+# de code span, onde não menciona ninguém nem vira link.
+#
+# ## Nada em troca da estrela
+#
+# O agradecimento é o mesmo nos dois grupos; a estrela é um parágrafo à parte que
+# diz que nada depende dela (política do GitHub contra incentivo a estrela).
+name: agradecimento
+
+on:
+  # De hora em hora: um obrigado não precisa de minutos, e cada rodada gasta uma
+  # busca por pessoa da janela (o limite da busca é 30 por minuto).
+  schedule:
+    - cron: "41 * * * *"
+  # Para ensaiar sem esperar o cron (Actions › agradecimento › Run workflow).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# Duas rodadas ao mesmo tempo leriam o mesmo PR sem âncora e postariam duas vezes.
+concurrency:
+  group: agradecimento
+  cancel-in-progress: false
+
+jobs:
+  # Mesma guarda da acolhida: sem ela, o fork de cada self-hoster herda um bot que
+  # fala pela gente no repositório dele.
+  agradecer:
+    if: github.repository_owner == 'melgarafael'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Agradecer o primeiro merge de cada pessoa
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          DONO: ${{ github.repository_owner }}
+          # Merges antes disto não contam: quem já contribuiu é agradecido no
+          # primeiro merge DEPOIS desta data.
+          #
+          # A data tem de ficar DEPOIS do merge deste arquivo: quem mesclar algo
+          # entre ela e o primeiro cron fica com um "merge anterior" fora da janela
+          # e nunca é agradecido. E fica depois das festas de propósito — a medição
+          # do grupo de controle não se lê entre 22/12 e 04/01. Se este arquivo
+          # entrar na `main` depois de 05/01, empurre a data para o dia do merge.
+          LANCAMENTO: "2027-01-05T00:00:00Z"
+          # Grupo de controle (metade sem o pedido de estrela), para medir o efeito
+          # em ~14 dias. Encerrada a medição, troque por "desligado": todo mundo
+          # passa a receber o pedido.
+          GRUPO_DE_CONTROLE: ligado
+        run: node scripts/agradecimento-no-merge.mjs

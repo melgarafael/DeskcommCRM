@@ -1,0 +1,128 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+window.HTMLElement.prototype.scrollIntoView = vi.fn();
+window.HTMLElement.prototype.hasPointerCapture = vi.fn(() => false);
+window.HTMLElement.prototype.releasePointerCapture = vi.fn();
+
+const mocks = vi.hoisted(() => ({
+  pedidos: [] as Array<Record<string, unknown>>,
+  linhas: [] as Array<Record<string, unknown>>,
+  meta: { total: 57, page: 1, limit: 20, has_more: true },
+}));
+
+vi.mock("@/hooks/useLgpdRequests", () => ({
+  useLgpdRequests: (filtros: Record<string, unknown>) => {
+    mocks.pedidos.push(filtros);
+    return {
+      isLoading: false,
+      isError: false,
+      isFetching: false,
+      refetch: vi.fn(),
+      data: { data: mocks.linhas, meta: { ...mocks.meta, page: filtros.page } },
+    };
+  },
+}));
+
+import { RequestsTable } from "./RequestsTable";
+
+const pedidoOk = (n: number) => ({
+  id: `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, "0")}`,
+  organization_id: "o",
+  request_type: "data_request",
+  source: "manual",
+  contact_id: null,
+  external_customer_id: null,
+  status: "received",
+  attempts: 0,
+  received_at: new Date().toISOString(),
+  due_at: null,
+  completed_at: null,
+  emergency: false,
+  scope: "contact",
+  error_message: null,
+  sla_bucket: "ok",
+});
+
+beforeEach(() => {
+  mocks.pedidos = [];
+  mocks.linhas = [];
+  mocks.meta = { total: 57, page: 1, limit: 20, has_more: true };
+});
+afterEach(cleanup);
+
+const ultimo = () => mocks.pedidos[mocks.pedidos.length - 1];
+
+const escolherSla = async (nome: string) => {
+  const user = userEvent.setup();
+  const combos = screen.getAllByRole("combobox");
+  await user.click(combos[2]!);
+  await user.click(await screen.findByRole("option", { name: nome }));
+};
+
+it("mostra o total da organização e pede a página clicada com o tamanho escolhido", () => {
+  render(<RequestsTable />);
+  expect(screen.getByTestId("paginacao-resumo")).toHaveTextContent("Mostrando 1–20 de 57");
+  expect(ultimo()).toMatchObject({ page: 1, limit: 20 });
+
+  fireEvent.click(screen.getByRole("button", { name: "Próxima página" }));
+  expect(ultimo()).toMatchObject({ page: 2, limit: 20 });
+  expect(screen.getByTestId("paginacao-resumo")).toHaveTextContent("Mostrando 21–40 de 57");
+});
+
+it("com o filtro de SLA ligado volta à página 1 e mantém a paginação com o total filtrado", async () => {
+  render(<RequestsTable />);
+  fireEvent.click(screen.getByRole("button", { name: "Próxima página" }));
+  expect(ultimo()).toMatchObject({ page: 2 });
+
+  await escolherSla("Vencido");
+
+  expect(ultimo()).toMatchObject({ page: 1, sla_bucket: "overdue" });
+  expect(screen.getByTestId("paginacao-resumo")).toHaveTextContent("Mostrando 1–20 de 57");
+});
+
+it("com o filtro de SLA ligado, o contador do topo acompanha o total filtrado", async () => {
+  mocks.meta = { total: 17, page: 1, limit: 20, has_more: false };
+  mocks.linhas = Array.from({ length: 17 }, (_, i) => pedidoOk(i + 1));
+  render(<RequestsTable />);
+
+  await escolherSla("OK");
+
+  expect(ultimo()).toMatchObject({ sla_bucket: "ok" });
+  expect(screen.getAllByRole("link", { name: "Ver" })).toHaveLength(17);
+  expect(screen.getByTestId("contador-de-solicitacoes")).toHaveTextContent(/^17 solicitações$/);
+  expect(screen.queryByText(/sem filtro de SLA/)).not.toBeInTheDocument();
+});
+
+it("sem filtro de SLA o contador segue mostrando o total, sem o aviso", () => {
+  mocks.meta = { total: 25, page: 1, limit: 20, has_more: true };
+  render(<RequestsTable />);
+
+  expect(screen.getByTestId("contador-de-solicitacoes")).toHaveTextContent(/^25 solicitações$/);
+  expect(screen.queryByText(/sem filtro de SLA/)).not.toBeInTheDocument();
+});
+
+it("com o filtro de SLA ligado e uma única linha, o contador fica no singular", async () => {
+  mocks.meta = { total: 1, page: 1, limit: 20, has_more: false };
+  mocks.linhas = [pedidoOk(1)];
+  render(<RequestsTable />);
+
+  await escolherSla("OK");
+
+  expect(screen.getAllByRole("link", { name: "Ver" })).toHaveLength(1);
+  expect(screen.getByTestId("contador-de-solicitacoes")).toHaveTextContent(/^1 solicitação$/);
+});
+
+it("com o filtro de SLA ligado e nenhuma linha, a lista fica vazia sem paginação", async () => {
+  mocks.meta = { total: 0, page: 1, limit: 20, has_more: false };
+  mocks.linhas = [];
+  render(<RequestsTable />);
+
+  await escolherSla("Vencido");
+
+  expect(screen.queryAllByRole("link", { name: "Ver" })).toHaveLength(0);
+  expect(screen.getByText("Nenhuma solicitação LGPD")).toBeInTheDocument();
+  expect(screen.getByTestId("contador-de-solicitacoes")).toHaveTextContent(/^0 solicitações$/);
+  expect(screen.queryByTestId("paginacao-resumo")).not.toBeInTheDocument();
+});

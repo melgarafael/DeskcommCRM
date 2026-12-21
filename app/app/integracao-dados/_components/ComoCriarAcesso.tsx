@@ -1,6 +1,7 @@
 "use client";
 
 import { useT } from "@/hooks/i18n/useT";
+import type { TipoBanco } from "@/lib/external-db/types";
 import { Info } from "@/lib/ui/icons";
 import { SQL_MYSQL_CRIAR_E_LIBERAR_VIEW, SQL_MYSQL_CRIAR_USUARIO } from "@/lib/external-db/guia-de-acesso";
 
@@ -10,7 +11,7 @@ import { SQL_MYSQL_CRIAR_E_LIBERAR_VIEW, SQL_MYSQL_CRIAR_USUARIO } from "@/lib/e
  * os comandos foram medidos num MySQL 8; para PostgreSQL não há comando medido e
  * o guia não aparece.
  */
-export function ComoCriarAcesso({ motor }: { motor: "postgres" | "mysql" }) {
+export function ComoCriarAcesso({ motor }: { motor: TipoBanco }) {
   const t = useT();
   if (motor !== "mysql") return null;
 
