@@ -74,8 +74,6 @@ export function DoneClient({
         <p className="text-sm text-muted-foreground">{resumo}</p>
       </header>
 
-      {noAr && enderecoDaEstrela ? <PedidoDeEstrela endereco={enderecoDaEstrela} /> : null}
-
       <div className="space-y-6 rounded-lg border bg-surface p-6">
         <ul className="space-y-2 text-sm">
           {itens.map((it) => (
@@ -176,6 +174,10 @@ export function DoneClient({
           </Button>
         </section>
       ) : null}
+
+      {/* Depois do resumo e antes do botão: quem acabou de montar o atendente
+          vê primeiro o que montou; o pedido não disputa a primeira dobra. */}
+      {noAr && enderecoDaEstrela ? <PedidoDeEstrela endereco={enderecoDaEstrela} /> : null}
 
       <OnboardingActions>
         <Button
