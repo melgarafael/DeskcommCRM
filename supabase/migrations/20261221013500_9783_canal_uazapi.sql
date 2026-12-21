@@ -67,7 +67,11 @@ alter table public.webhook_events_log
   add constraint webhook_events_log_provider_check check (provider in (
     'waha', 'nuvemshop', 'generic', 'meta_cloud', 'zernio', 'datafy',
     'twilio', 'stripe', 'asaas', 'efi', 'telegram', 'loja_integrada',
-    'uazapi'
+    -- A lista é a final da cadeia (9760) mais o valor deste canal: a 9760
+    -- (Yampi, #5853) é posterior ao número antigo desta migration e reconstruiu
+    -- o CHECK sem 'uazapi', então este arquivo foi renumerado para vir depois
+    -- dela e repetir a lista inteira (monotonicidade da #159).
+    'yampi', 'uazapi'
   ));
 end
 $x$;

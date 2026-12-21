@@ -56,6 +56,9 @@ const FONTE: Record<ProviderDeMensagem, FonteDeTemplates | null> = {
   // Chat no site (Spec 36): texto livre na conversa aberta pelo visitante. Não há
   // definição aprovada a listar.
   webchat: null,
+  // Provedor hospedado de QR (#4917): texto livre a qualquer hora, como o canal
+  // por QR do WAHA — não há definição aprovada a listar.
+  uazapi: null,
 };
 
 /** `null` quando este canal não trabalha com definições aprovadas. */
