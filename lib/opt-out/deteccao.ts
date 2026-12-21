@@ -317,6 +317,25 @@ const SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA =
   `)nao\\s+me\\s+)`;
 
 /**
+ * O que vem imediatamente antes de "parar de …" e tira a frase do pedido de
+ * saída (#6807):
+ *
+ * - negação antes do verbo — "Esse cliente não para de mandar mensagem", "Ele
+ *   não para de me ligar": quem escreve relata que a pessoa NÃO para, não pede
+ *   para parar;
+ * - relato de pedido de terceiro — "O cliente pediu para parar de ligar",
+ *   "pede para parar", "pediu pra parar", "mandou para parar": o pedido é
+ *   descrito, não feito por quem escreve.
+ *
+ * Só o prefixo imediato conta: "não, para de mandar mensagem" (com vírgula)
+ * segue bloqueando, porque aí a negação é resposta e o pedido é de quem escreve.
+ */
+const ANTES_DE_CESSACAO_NAO_E_PEDIDO =
+  `(?<!\\bnao\\s+)` +
+  `(?<!\\b(?:pediu|pede)\\s+(?:para|pra)\\s+)` +
+  `(?<!\\bmandou\\s+(?:para|pra)\\s+)`;
+
+/**
  * Pedidos INEQUÍVOCOS de descadastro escritos por extenso. Todos exigem o objeto
  * de comunicação; nenhum casa a palavra solta.
  *
@@ -335,8 +354,11 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // introduzido pela própria regra que consertou o primeiro caso. O
   // lookahead (OBJETOS_NAO_COMUNICATIVOS) é o mesmo que já protege o
   // padrão de cessação espanhol, abaixo.
+  // O prefixo `ANTES_DE_CESSACAO_NAO_E_PEDIDO` exclui a negação e o relato de
+  // terceiro (#6807) sem afrouxar nenhum positivo do corpus.
   new RegExp(
-    `\\bpar(?:ar|a|e|em)\\s+de\\s+(?:me\\s+)?(?:${VERBOS_DE_COMUNICACAO})\\b` +
+    `${ANTES_DE_CESSACAO_NAO_E_PEDIDO}` +
+      `\\bpar(?:ar|a|e|em)\\s+de\\s+(?:me\\s+)?(?:${VERBOS_DE_COMUNICACAO})\\b` +
       `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
     "u",
   ),
@@ -407,7 +429,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // "por aqui/este/esse" é o próprio canal.
   new RegExp(
     `\\b(?:nao\\s+(?:entre|entrem)\\s+(?:mais\\s+)?|nao\\s+(?:volte|voltem)\\s+a\\s+entrar\\s+|` +
-      `(?:par|deix)(?:ar|a|e|em)\\s+de\\s+entrar\\s+)em\\s+contato\\b` +
+      `${ANTES_DE_CESSACAO_NAO_E_PEDIDO}(?:par|deix)(?:ar|a|e|em)\\s+de\\s+entrar\\s+)em\\s+contato\\b` +
       `(?!\\s+(?:com|pel[oa]|via)\\b|\\s+por\\s+(?!(?:aqui|est[ea]|ess[ea])\\b))`,
     "u",
   ),
@@ -519,9 +541,14 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // mais comum de pedir descadastro em espanhol não casava padrão nenhum.
   // Mesmo lookahead de objeto não comunicativo do padrão português de
   // "parar de", acima — o risco de capturar o objeto errado é o mesmo nos
-  // dois idiomas.
+  // dois idiomas. E o mesmo prefixo de negação/relato de terceiro (#6807): a
+  // forma "para/parar de" é grafia compartilhada com o português, então sem
+  // ele "não para de mandar mensagem" e "pediu para parar de ligar"
+  // continuavam casando por aqui mesmo depois de a regra portuguesa ganhar a
+  // guarda.
   new RegExp(
-    `\\b(?:dej(?:ar|a|e|en)|par(?:ar|a|e|en))\\s+de\\s+` +
+    `${ANTES_DE_CESSACAO_NAO_E_PEDIDO}` +
+      `\\b(?:dej(?:ar|a|e|en)|par(?:ar|a|e|en))\\s+de\\s+` +
       `(?:${VERBOS_DE_COMUNICACAO})(?:me|nos|le|les)?\\b` +
       `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
     "u",

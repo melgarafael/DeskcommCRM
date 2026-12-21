@@ -34,6 +34,9 @@ const PEDE_PARA_SAIR = [
   "unsubscribe",
   "descadastrar",
   "pode parar de mandar mensagem",
+  // #6807 — forma positiva da frase que a issue trouxe como negativa: a
+  // guarda de negação/sujeito não pode afrouxar este pedido.
+  "Para de mandar mensagem",
   "para de me mandar isso",
   "pare de me enviar essas mensagens",
   "quero parar de receber",
@@ -142,6 +145,12 @@ const NAO_PEDE_PARA_SAIR = [
   // Bloquearia um cliente pedindo para mudar a ENTREGA.
   "pare de mandar o pedido nesse endereco",
   "para de mandar a fatura por aqui",
+  // #6807 — negação antes de "para" e sujeito de terceiro que pede: a frase
+  // descreve quem NÃO para de mandar ou relata o pedido de outra pessoa, não
+  // é pedido de quem escreve. Antes da correção as três bloqueavam.
+  "Esse cliente não para de mandar mensagem",
+  "Ele não para de me ligar",
+  "O cliente pediu para parar de ligar",
   // MESMA CLASSE, outra construção: "não me mande mais X" ancorava só no
   // verbo, como o padrão de cessação acima ancorava. O lookahead de
   // OBJETOS_NAO_COMUNICATIVOS estava num e faltava no outro — e este é o mais
