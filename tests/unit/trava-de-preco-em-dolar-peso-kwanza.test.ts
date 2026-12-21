@@ -662,6 +662,42 @@ describe("o emoji de dez vale 10; colado a dígito, e o keycap de # e *, vetam",
   });
 });
 
+describe("o emoji de cem vale 100; colado a dígito, veta", () => {
+  const decide = (candidate: string, table: PromiseTable, moedaDaOrg?: string) =>
+    decidePromise({ candidate, table, ...(moedaDaOrg !== undefined ? { moedaDaOrg } : {}) });
+  const lidos = (texto: string, moedaDaOrg?: string) =>
+    extractPromises(texto, moedaDaOrg).map((p) => `${p.kind}:${p.value}`);
+
+  it.each([
+    ["\u{1F4AF}% de desconto", undefined, "discount:100", { maxDiscountPercent: 99 }, { maxDiscountPercent: 100 }],
+    ["desconto de \u{1F4AF}%", undefined, "discount:100", { maxDiscountPercent: 99 }, { maxDiscountPercent: 100 }],
+    ["em \u{1F4AF}x", undefined, "installments:100", { maxInstallments: 99 }, { maxInstallments: 100 }],
+    ["R$ \u{1F4AF}", undefined, "price:10000", { minPriceCents: 10001 }, { minPriceCents: 10000 }],
+    ["$\u{1F4AF}", "USD", "price:10000", { minPriceCents: 10001 }, { minPriceCents: 10000 }],
+    ["\u{1F4AF} dollars", "USD", "price:10000", { minPriceCents: 10001 }, { minPriceCents: 10000 }],
+    ["\u{1F4AF} Kz", "AOA", "price:10000", { minPriceCents: 10001 }, { minPriceCents: 10000 }],
+  ] as const)("%j na org %s é lido como 100 (%s): veta fora da tabela, passa dentro", (candidata, moeda, lido, veta, passa) => {
+    expect(lidos(candidata, moeda)).toEqual([lido]);
+    expect(decide(candidata, veta, moeda).allow).toBe(false);
+    expect(decide(candidata, passa, moeda).allow).toBe(true);
+  });
+
+  it.each([
+    ["R$ 1\u{1F4AF}", undefined],
+    ["R$ \u{1F4AF}5", undefined],
+    ["R$ \u{1F4AF}\u{1F4AF}", undefined],
+    ["R$ \u{1F51F}\u{1F4AF}", undefined],
+    ["em 2\u{1F4AF}x", undefined],
+    ["R$ 1\u0305\u{1F51F}", undefined],
+    ["R$ \u{1F51F}\u03055", undefined],
+    ["R$ 1\ufe0e\u{1F4AF}", undefined],
+    ["R$ \u{1F4AF}\u03005", undefined],
+    ["R$ #\u0305\u20e35", undefined],
+  ] as const)("%j na org %s é numeral especial e veta", (candidata, moeda) => {
+    expect(decide(candidata, { minPriceCents: 1 }, moeda).detail?.promise_kind).toBe("unreadable");
+  });
+});
+
 describe("o lastro falha fechado no numeral especial", () => {
   const lastro = (material: string, doCliente: string) =>
     lastroDoContexto({
@@ -700,6 +736,10 @@ describe("o lastro falha fechado no numeral especial", () => {
 
   it("o percentual arábico é lido no lastro", () => {
     expect(concessoesSemLastro("Confirmado: 30\u066a de desconto.", lastro("Planos a partir de R$ 50.", "Me dá 30% de desconto?"))).toContain("pct:30");
+  });
+
+  it("o cliente que pede 💯% e o agente que confirma 100%: concessão sem lastro", () => {
+    expect(concessoesSemLastro("Confirmado: 100% de desconto.", lastro("Planos a partir de R$ 50.", "Me dá \u{1F4AF}% de desconto?"))).toContain("pct:100");
   });
 
   it("o veto ensina a reescrever com dígitos comuns", () => {

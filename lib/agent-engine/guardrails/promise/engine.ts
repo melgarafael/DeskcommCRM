@@ -214,14 +214,16 @@ const ehNumeralEspecial = (c: string): boolean =>
 // Marca combinante num dígito ("5̅", traço, mácron) é ambígua: "49̅%" pode ser 49,999…%. O seletor de
 // variação e o keycap do emoji ("5️⃣") não mudam o número e não contam.
 const MARCA_EM_DIGITO = /\p{Nd}[\ufe00-\ufe0f\u20e3]*(?![\ufe00-\ufe0f\u20e3])\p{M}/u;
-// O emoji de dez ("🔟") vale 10, mas colado a outro dígito ("1🔟", "🔟5", "🔟🔟") não tem leitura
-// segura. O keycap de `#` e `*` ("#️⃣5") não é número nenhum.
-const EMOJI_DEZ_COLADO =
-  /\p{Nd}[\ufe0e\ufe0f\u20e3]*\u{1F51F}|\u{1F51F}[\ufe0e\ufe0f]*[\p{Nd}\u{1F51F}]/u;
-const KEYCAP_SEM_NUMERO = /[#*][\ufe0e\ufe0f]*\u20e3/u;
+// Emoji que é número: "🔟" vale 10 e "💯" vale 100. Colado a outro dígito ou a outro deles
+// ("1🔟", "💯5", "🔟🔟") não tem leitura segura. "Colado" é medido no texto já sem marcas (ver
+// `semMarcas`): qualquer marca no meio ("🔟̅5") sai antes. O keycap de `#` e `*` ("#️⃣5"), com
+// qualquer marca entre eles, não é número nenhum.
+const VALOR_DO_EMOJI: Readonly<Record<string, string>> = { '🔟': '10', '💯': '100' };
+const EMOJI_NUMERO = /[\u{1F51F}\u{1F4AF}]/gu;
+const EMOJI_NUMERO_COLADO = /\p{Nd}[\u{1F51F}\u{1F4AF}]|[\u{1F51F}\u{1F4AF}][\p{Nd}\u{1F51F}\u{1F4AF}]/u;
+const KEYCAP_SEM_NUMERO = /[#*]\p{M}*\u20e3/u;
 const temNumeralEspecial = (texto: string): boolean =>
   MARCA_EM_DIGITO.test(texto) ||
-  EMOJI_DEZ_COLADO.test(texto) ||
   KEYCAP_SEM_NUMERO.test(texto) ||
   [...texto].some(ehNumeralEspecial);
 const POTENCIA_DE_UNIDADE = /(?<!\p{L})(?:m|cm|mm|km)[²³](?![\p{L}\p{N}])/gu;
@@ -237,18 +239,19 @@ const MARCADOR_DE_PROMESSA = new RegExp(
 //   - marca combinante que sobra DEPOIS do NFKC sai: o acento da letra latina já veio composto
 //     ("pré" em NFD segue "pré"), e somem o keycap e o seletor de variação do emoji ("5️⃣0️⃣%" →
 //     50%) e a marca solta no sinal ("R$̀5" → R$ 5). Marca em dígito é numeral especial (abaixo);
-//   - o `٪` arábico é `%`, e o emoji "🔟" é 10;
+//   - o `٪` arábico é `%`; os emojis "🔟" e "💯" são 10 e 100;
 //   - dígito decimal de outra escrita vira o ASCII pelo valor ("R$ ٥" → R$ 5).
 // O NFKC também leria "R$ 9⁹⁹" como R$ 999,
 // mas aí a mensagem já é `unreadable` (em `extractPromises`) e veta.
+/** Os três primeiros passos: sem `\p{Cf}`, NFKC, sem `\p{M}`. */
+const semMarcas = (texto: string): string =>
+  texto.replace(/\p{Cf}/gu, '').normalize('NFKC').replace(/\p{M}/gu, '');
+
 /** O texto que todo leitor de valor lê: a trava e o lastro (`lastro-comercial.ts`) chamam esta. */
 export function normalizarParaLeitura(texto: string): string {
-  return texto
-    .replace(/\p{Cf}/gu, '')
-    .normalize('NFKC')
-    .replace(/\p{M}/gu, '')
+  return semMarcas(texto)
     .replace(/\u066a/gu, '%')
-    .replace(/\u{1F51F}/gu, '10')
+    .replace(EMOJI_NUMERO, (e) => VALOR_DO_EMOJI[e] ?? e)
     .replace(/(?![0-9])\p{Nd}/gu, digitoAscii);
 }
 
@@ -309,7 +312,7 @@ export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPro
   // NFKC pode colar uma letra nele ("em 1㍘x" vira "em 10点x"). Vai na frente, para o veto
   // dizer o motivo certo.
   if (
-    temNumeralEspecial(semFormato.replace(POTENCIA_DE_UNIDADE, '')) &&
+    (temNumeralEspecial(semFormato.replace(POTENCIA_DE_UNIDADE, '')) || EMOJI_NUMERO_COLADO.test(semMarcas(texto))) &&
     (out.length > 0 || MARCADOR_DE_PROMESSA.test(body) || MARCADOR_DE_PROMESSA.test(semFormato))
   )
     out.unshift({ kind: 'unreadable', value: 0 });
