@@ -58,18 +58,22 @@ export function PausaAntesDaPrimeiraRespostaDaConta({ channelId }: { channelId: 
           disabled={salvando || query.isLoading || query.isError}
           onChange={(e) => void alternar(e.target.checked)}
         />
-        <Label htmlFor={inputId} className="text-sm font-normal leading-snug">
-          {t("Não pausar a IA antes da primeira resposta do contato (prospecção externa)")}
-        </Label>
+        {/* Rótulo e ajuda na mesma coluna: a ajuda começa onde o texto do
+            rótulo começa, qualquer que seja a largura da caixinha. */}
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={inputId} className="text-sm font-normal leading-snug">
+            {t("Não pausar a IA antes da primeira resposta do contato (prospecção externa)")}
+          </Label>
+          {/* O alcance em uma frase, como na opção da prospecção (#5179): a caixa
+              vale para TODA conversa começada pela equipe nesta conta, não só a do
+              agente externo, e só até a primeira resposta do contato. */}
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.",
+            )}
+          </p>
+        </div>
       </div>
-      {/* O alcance em uma frase, como na opção da prospecção (#5179): a caixa
-          vale para TODA conversa começada pela equipe nesta conta, não só a do
-          agente externo, e só até a primeira resposta do contato. */}
-      <p className="pl-6 text-xs text-muted-foreground">
-        {t(
-          "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.",
-        )}
-      </p>
       {(erro || query.isError) && (
         <p role="alert" className="text-xs text-destructive">
           {t("Não foi possível mudar o estado do canal.")}
