@@ -14,10 +14,11 @@
  * o PAR (com conta → desconectar e sem "conectar"; sem conta → o inverso), que é
  * o que impede um `true` cravado de passar.
  */
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CartaoDaConexaoGoogle } from "@/app/app/agenda/_components/CartaoDaConexaoGoogle";
+import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
@@ -47,6 +48,49 @@ describe("cartão da conexão do Google", () => {
     expect(screen.getByTestId("conectar-google")).toBeTruthy();
     expect(screen.queryByTestId("desconectar-google")).toBeNull();
     expect(screen.queryByTestId("google-conectado")).toBeNull();
+  });
+
+  it("sem conta: o botão traz o G oficial multicolorido e o rótulo novo", () => {
+    // A verificação OAuth do Google cobra a marca oficial: G multicolorido,
+    // sem recolorir, e o botão nomeia o produto ("Google Agenda") em vez de
+    // dizer só "Google". As quatro cores são as do SVG oficial.
+    render(<CartaoDaConexaoGoogle configurado falta={[]} contaConectada={null} />);
+    const botao = screen.getByTestId("conectar-google");
+    const svg = botao.querySelector("svg");
+    expect(svg, "o botão precisa trazer o G oficial em SVG inline").not.toBeNull();
+    expect(svg?.getAttribute("aria-hidden")).toBe("true");
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 24 24");
+    const cores = [...(svg?.querySelectorAll("path") ?? [])].map((path) => path.getAttribute("fill"));
+    expect(cores).toEqual(["#4285F4", "#34A853", "#FBBC05", "#EA4335"]);
+    expect(botao.textContent).toContain("Conectar com o Google Agenda");
+  });
+
+  it("sem conta: mostra o aviso do que é acessado, com link para /legal/privacy", () => {
+    render(<CartaoDaConexaoGoogle configurado falta={[]} contaConectada={null} />);
+    const aviso = screen.getByTestId("aviso-do-que-o-google-acessa");
+    expect(aviso.textContent).toContain("Ao conectar, o sistema vê os horários das suas agendas");
+    expect(aviso.textContent).toContain("Ele não lê o conteúdo dos seus eventos.");
+    const link = within(aviso).getByRole("link", { name: "Política de Privacidade" });
+    expect(link.getAttribute("href")).toBe("/legal/privacy");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noreferrer");
+  });
+
+  it("em inglês, o rótulo do botão e o aviso saem traduzidos", () => {
+    render(
+      <IdiomaProvider locale="en">
+        <CartaoDaConexaoGoogle configurado falta={[]} contaConectada={null} />
+      </IdiomaProvider>,
+    );
+    const botao = screen.getByTestId("conectar-google");
+    expect(botao.textContent).toContain("Connect with Google Calendar");
+    expect(botao.textContent).not.toContain("Conectar com o Google Agenda");
+    const aviso = screen.getByTestId("aviso-do-que-o-google-acessa");
+    expect(aviso.textContent).toContain("When you connect");
+    expect(aviso.textContent).not.toContain("Ao conectar");
+    expect(screen.getByRole("link", { name: "Privacy Policy" }).getAttribute("href")).toBe(
+      "/legal/privacy",
+    );
   });
 
   it("...e esse botão aponta para a rota de ida — o fio que nenhum teste segurava", () => {

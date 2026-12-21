@@ -7,6 +7,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 
 import { GoogleLogo } from "@/lib/ui/icons";
+import { GoogleG } from "@/components/marca/GoogleG";
 
 /**
  * O cartão da agenda conectada — e o caso que importa é o de quem NÃO tem.
@@ -155,14 +156,32 @@ export function CartaoDaConexaoGoogle({
   }
 
   return (
-    <div className="flex items-center gap-3 rounded-lg border border-border bg-surface p-3">
-      <p className="min-w-0 flex-1 text-sm text-text-muted">
-        {t("Conecte sua agenda do Google para ver aqui o que já está marcado lá — e enviar para lá o que for marcado aqui.")}
-      </p>
+    <div className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3 sm:flex-row sm:items-center">
+      <div className="min-w-0 flex-1 space-y-1">
+        <p className="text-sm text-text-muted">
+          {t("Conecte sua agenda do Google para ver aqui o que já está marcado lá — e enviar para lá o que for marcado aqui.")}
+        </p>
+        <p
+          data-testid="aviso-do-que-o-google-acessa"
+          className="text-xs leading-4 text-text-muted"
+        >
+          {t(
+            "Ao conectar, o sistema vê os horários das suas agendas para não marcar em cima de um compromisso seu, e cria, altera e cancela no Google os atendimentos marcados aqui, com o link do Meet. Ele não lê o conteúdo dos seus eventos.",
+          )}{" "}
+          <a
+            href="/legal/privacy"
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-2 hover:text-text"
+          >
+            {t("Política de Privacidade")}
+          </a>
+        </p>
+      </div>
       <Button variant="outline" size="sm" data-testid="conectar-google" asChild>
         <a href="/api/v1/agenda/google/connect">
-          <GoogleLogo size={16} weight="bold" aria-hidden />
-          <span>{t("Conectar Google")}</span>
+          <GoogleG size={16} />
+          <span>{t("Conectar com o Google Agenda")}</span>
         </a>
       </Button>
     </div>
