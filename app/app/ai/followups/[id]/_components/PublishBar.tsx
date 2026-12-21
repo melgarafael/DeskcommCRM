@@ -292,6 +292,7 @@ export function PublishBar({
           >
             {t("Rollback")}
           </Button>
+          <span className="inline-flex items-center gap-2">
           {onAutoFit && (
             <Button
               type="button"
@@ -356,6 +357,7 @@ export function PublishBar({
               />
             </span>
           )}
+          </span>
         </MaisAcoesDoCanvas>
       </div>
     </div>

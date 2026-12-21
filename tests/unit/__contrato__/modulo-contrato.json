@@ -753,7 +753,7 @@
         {
           "nome": "createFollowupFlowSchema",
           "origem": "@/lib/followup/api-schemas",
-          "hash": "988f0357bd655acd"
+          "hash": "adee08870aad923a"
         }
       ],
       "resposta": []
@@ -763,7 +763,7 @@
         {
           "nome": "patchFollowupFlowSchema",
           "origem": "@/lib/followup/api-schemas",
-          "hash": "311c84ba603d5ad1"
+          "hash": "b6634dd048dddacb"
         }
       ],
       "resposta": []
