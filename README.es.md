@@ -40,7 +40,7 @@
 > [runbook de producción](docs/runbooks/waha-hostgator.md) ya asume ese entorno.
 >
 > **[👉 Contratar el VPS de HostGator con el descuento de la alianza](https://www.hostgator.com.br/52708-141-3-52.html)** —
-> datacenter en São Paulo, ideal para WhatsApp funcionando 24/7. *(enlace de partner — contratar por él apoya el proyecto y te sale más barato)*
+> datacenter en São Paulo, ideal para WhatsApp funcionando 24/7. *(enlace de afiliado — el proyecto recibe una comisión cuando contratas por él, y te sale más barato)*
 >
 > **¿Todavía no tienes servidor?** Ejecuta esto **en tu propia computadora** (macOS, Linux o WSL).
 > Te dice qué plan contratar — con los números reales del runbook, no un "depende" — y te
@@ -93,7 +93,7 @@ lista. Si falta Docker, el instalador pregunta y lo instala solo.
 
 | Ítem | Dónde conseguirlo |
 |---|---|
-| **VPS con Docker** | [HostGator](https://www.hostgator.com.br/52708-141-3-52.html) (alianza) — o cualquier VPS con Docker. 4 GB de RAM recomendados |
+| **VPS con Docker** | [HostGator](https://www.hostgator.com.br/52708-141-3-52.html) (alianza; enlace de afiliado) — o cualquier VPS con Docker. 4 GB de RAM recomendados |
 | **Dominio** | Un registro **A** apuntando a la IP del VPS (ej.: `crm.tuempresa.com`) |
 | **Base de datos** | Cuenta gratis en [supabase.com](https://supabase.com) — 3 claves + la cadena de conexión del **Session pooler**. Si el proyecto se queda caído (`522` o `PGRST002` durante horas), el compute Nano del plan gratis puede no alcanzar: [mira el runbook](docs/runbooks/custo-e-cota-do-supabase.md#6-quando-o-compute-nano-do-plano-grátis-não-basta). Otro camino es el [Supabase en el mismo servidor](.agents/skills/deskcomm-instalar/references/supabase-local.md), con `hostgator-setup-kit/install-single-server.sh`: 4 GB de RAM como mínimo, 8 recomendados y unos 40 GB de disco — solo para una instalación nueva |
 | **IA** | Una clave de **OpenRouter**, **Anthropic** u **OpenAI** — el instalador pregunta cuál quieres |
