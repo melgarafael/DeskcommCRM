@@ -122,7 +122,7 @@ export function lerNotaDaResposta(texto: string | null | undefined): number | nu
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{2705}\u{274C}]/gu, " ")
     .replace(/^(?:nota|minha nota(?: e| é)?)\s*[:\-]?\s*/iu, "")
     .trim();
-  const casou = /^([1-5])(?:[.,!;:)\]]|\s*(?:de\s*)?5)?$/.exec(limpo.replace(/["'”’]/g, "").trim());
+  const casou = /^([1-5])(?:[.,!;:)\]]|\s*de\s*5)?$/.exec(limpo.replace(/["'”’]/g, "").trim());
   if (!casou) return null;
   return Number(casou[1]);
 }
