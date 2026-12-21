@@ -542,8 +542,9 @@ async function prepararAtendimento(
   // da organização, o agente e o claim do `connected` que já acontecem abaixo:
   // é uma ida ao banco que corre junto, não uma espera antes de abrir o
   // WebSocket da OpenAI (o bridge abre o WS no construtor e só usa o locale no
-  // `session.update`). Só é aguardado ao montar o contexto, junto do resto —
-  // ainda dentro do prazo da fase de banco (#6799).
+  // `session.update`). É aguardado logo antes do claim, para que o claim seja a
+  // ÚLTIMA espera da fase de banco (#6799): depois dele não sobra espera em que
+  // o prazo possa vencer com a linha já gravada como `connected`.
   // Falha de leitura não derruba a ligação: cai em português, como todas as
   // outras leituras de locale do produto (`idiomaDaOrganizacaoDoTurno`).
   const localeDaLigacao = (async (): Promise<string | null> => {
@@ -626,6 +627,9 @@ async function prepararAtendimento(
   // de status, a recusa pela tela que chega entre a leitura acima e esta escrita
   // era sobrescrita, e a IA atendia a ligação recusada. Antes do bridge, para a
   // sessão paga nem abrir quando o claim perde.
+  const locale = await localeDaLigacao;
+  if (fase.prazoVencido) return null;
+
   const answeredAt = new Date().toISOString();
   const { data: atendida, error: claimErr } = await supabaseAdmin
     .from("voice_calls")
@@ -633,7 +637,14 @@ async function prepararAtendimento(
     .eq("id", callRow.id)
     .in("status", ["starting", "ringing"])
     .select("id");
-  if (fase.prazoVencido) return null;
+  if (fase.prazoVencido) {
+    // O claim já tinha saído para o banco quando o prazo venceu e o socket foi
+    // encerrado: se ele pegou, a linha ficou `connected` sem ponte, e nada mais
+    // a fecharia (o ChannelDestroyed só casa `ringing`; o recover-stuck-calls
+    // não toca em `connected`).
+    if (atendida && atendida.length > 0) await desfazerAtendimentoSemPonte(callRow);
+    return null;
+  }
   if (!atendida || atendida.length === 0) {
     if (claimErr) console.error(`[audiosocket] falha ao marcar chamada ${callRow.id} como atendida:`, claimErr.message);
     else console.info(`[audiosocket] chamada ${callRow.id} deixou de tocar antes do atendimento — desligando`);
@@ -645,10 +656,49 @@ async function prepararAtendimento(
   // contato das tools de agenda e o `contact_id` de qualquer marcação.
   const contactIdDaChamada = (callRow.contact_id as string | null | undefined) ?? null;
 
-  const locale = await localeDaLigacao;
-  if (fase.prazoVencido) return null;
-
   return { callRow, agent, locale, answeredAt, contactIdDaChamada, knowledgeSourceIdsPromise };
+}
+
+/**
+ * Desfaz o claim `connected` de uma ligação cuja ponte não abriu porque o prazo
+ * da fase de banco venceu (#6799): a linha volta a dizer o que aconteceu — não
+ * atendida, encerrada por `timeout` —, como o ChannelDestroyed a fecharia se o
+ * claim não tivesse entrado.
+ *
+ * O filtro `status = 'connected'` é a idempotência, como o `ringing` do
+ * ChannelDestroyed: o aviso de ligação perdida só é publicado quando ESTE
+ * update casou a linha. `publicarLigacaoPerdida` é um INSERT sem chave única;
+ * publicar sem conferir o casamento abriria o evento em dobro quando outro
+ * caminho já fechou a linha.
+ */
+async function desfazerAtendimentoSemPonte(callRow: Record<string, unknown>) {
+  const { data: desfeita, error } = await supabaseAdmin
+    .from("voice_calls")
+    .update({
+      status: "ended",
+      end_reason: "timeout",
+      ended_at: new Date().toISOString(),
+      answered_at: null,
+      handled_by: null,
+    })
+    .eq("id", callRow.id as string)
+    .eq("status", "connected")
+    .select("id");
+  if (error) {
+    console.error(`[audiosocket] falha ao desfazer o atendimento da chamada ${callRow.id} depois do prazo:`, error.message);
+    return;
+  }
+  if (!desfeita || desfeita.length === 0) return;
+  console.info(`[audiosocket] chamada ${callRow.id} marcada sem resposta (prazo do banco ao atender)`);
+
+  if (callRow.direction !== "inbound") return;
+  await publicarLigacaoPerdida(supabaseAdmin, {
+    organizationId: callRow.organization_id as string,
+    callId: callRow.id as string,
+    contactId: (callRow.contact_id as string | null) ?? null,
+    peerPhone: (callRow.peer_phone as string | null) ?? null,
+    endReason: "timeout",
+  });
 }
 
 function startAudioSocketServer() {
