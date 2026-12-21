@@ -98926,8 +98926,8 @@ create trigger trg_crm_leads_encerra_reativacao_no_fecho
 -- vocabulário final e se pula quando o CHECK já aceita `refused`. Aqui não há
 -- SQL.
 
--- ---- marca de execução do pedido LGPD (migration 9782) ----
--- Espelho EXATO de `supabase/migrations/20261221063000_9782_marca_de_execucao_do_pedido_lgpd.sql`.
+-- ---- marca de execução do pedido LGPD (migration 9784) ----
+-- Espelho EXATO de `supabase/migrations/20261221064600_9784_marca_de_execucao_do_pedido_lgpd.sql`.
 -- Antes da VARREDURA anon; não cria função.
 -- manifest: **O pedido LGPD ganha a marca de execução que separa a passada que parou na trava da reinstalação recente da que já executou (#6741, opção B).** `lgpd_requests.execucao_iniciada_em timestamptz` é coluna nullable, gravada pelo worker de anonimização DEPOIS da trava da reinstalação recente e ANTES do primeiro efeito colateral (`desconectarNuvemshop`/`anonimizarPedidosDaNuvemshop`); a passada que para na trava não a grava. A recusa confere a coluna nula no `where` do update. Pedidos anteriores à coluna que podem ter executado recebem a marca no backfill desta migration (uma vez, só quando a coluna nasce); nulos de propósito são os novos que pararam na trava. Espelho idêntico no apêndice do `supabase/baseline.sql`, antes da VARREDURA anon.
 
