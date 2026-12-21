@@ -34,6 +34,7 @@ import {
 } from "@/hooks/external-db/useConexoesExternas";
 import { useT } from "@/hooks/i18n/useT";
 import { LIMITE_FILTROS, LIMITE_LINHAS, LIMITE_RESPOSTA_BYTES } from "@/lib/external-db/limites";
+import { SERVICE_NAME_ORACLE } from "@/lib/external-db/schemas";
 
 import { ComoCriarAcesso } from "./ComoCriarAcesso";
 
@@ -174,6 +175,11 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
         max_response_kb: flat.max_response_kb?.[0],
         customer_key_column: flat.customer_key_column?.[0],
       });
+      return;
+    }
+
+    if (dbType === "oracle" && !SERVICE_NAME_ORACLE.test(parsed.data.database_name)) {
+      setErros({ database_name: t("O service name aceita só letras, números e . _ $ # -") });
       return;
     }
 

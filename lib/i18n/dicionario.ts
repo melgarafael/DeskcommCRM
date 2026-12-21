@@ -19483,6 +19483,9 @@ export const DICIONARIO: Traducoes = {
   MySQL: { es: "MySQL" },
   Oracle: { es: "Oracle" },
   "Service name": { es: "Nombre del servicio" },
+  "O service name aceita só letras, números e . _ $ # -": {
+    es: "El nombre del servicio solo acepta letras, números y . _ $ # -",
+  },
   "Nenhuma tabela liberada ainda. Marque acima, em “O que o assistente pode ver”, as que podem ser lidas.": {
     es: "Ninguna tabla habilitada todavía. Marca arriba, en “Qué puede ver el asistente”, las que se pueden leer.",
   },

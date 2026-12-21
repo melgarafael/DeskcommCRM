@@ -10,6 +10,8 @@ vi.mock("oracledb", () => ({
 }));
 
 import {
+  CALL_TIMEOUT_MS,
+  ServiceNameOracleInvalido,
   configOracle,
   consultarOracle,
   credenciaisOracle,
@@ -79,20 +81,97 @@ beforeEach(async () => {
 
 describe("configOracle / string de conexão", () => {
   it("monta host:porta/service_name com database_name como service name e porta 1521", () => {
-    expect(stringDeConexaoOracle(conexao())).toBe("db.exemplo.com:1521/ORCLPDB1");
+    expect(stringDeConexaoOracle(conexao({ sslMode: "disable" }))).toBe("db.exemplo.com:1521/ORCLPDB1");
     expect(credenciaisOracle(conexao())).toEqual({
       user: "scott",
       password: "segredo",
-      connectString: "db.exemplo.com:1521/ORCLPDB1",
+      connectString: "tcps://db.exemplo.com:1521/ORCLPDB1",
+      connectTimeout: 5,
     });
     expect(configOracle(conexao())).toEqual({
       user: "scott",
       password: "segredo",
-      connectString: "db.exemplo.com:1521/ORCLPDB1",
+      connectString: "tcps://db.exemplo.com:1521/ORCLPDB1",
+      connectTimeout: 5,
       poolMin: 0,
       poolMax: 2,
       poolTimeout: 30,
     });
+  });
+
+  it("TLS: só 'disable' fala TCP puro; todo outro modo vira tcps://", () => {
+    expect(stringDeConexaoOracle(conexao({ sslMode: "disable" }))).toBe("db.exemplo.com:1521/ORCLPDB1");
+    for (const sslMode of ["prefer", "require", "verify-ca", "verify-full"] as const) {
+      expect(stringDeConexaoOracle(conexao({ sslMode }))).toBe("tcps://db.exemplo.com:1521/ORCLPDB1");
+    }
+  });
+
+  it("host IPv6 vai entre colchetes", () => {
+    expect(stringDeConexaoOracle(conexao({ host: "2001:db8::5", sslMode: "disable" }))).toBe(
+      "[2001:db8::5]:1521/ORCLPDB1",
+    );
+    expect(stringDeConexaoOracle(conexao({ host: "2001:db8::5" }))).toBe("tcps://[2001:db8::5]:1521/ORCLPDB1");
+  });
+
+  it("service names reais passam", () => {
+    for (const database of ["ORCLPDB1", "orcl.exemplo.com", "XE", "svc_1$#-a"]) {
+      expect(() => stringDeConexaoOracle(conexao({ database }))).not.toThrow();
+    }
+  });
+
+  it.each(["ORCL?x", 'OR"CL', "ORCL)", "ORCL(", "ORCL/x", "OR CL", ".ORCL", ""])(
+    "service name fora do vocabulário é recusado: %j",
+    (database) => {
+      expect(() => stringDeConexaoOracle(conexao({ database }))).toThrow(ServiceNameOracleInvalido);
+    },
+  );
+});
+
+describe("service name inválido não chega ao driver", () => {
+  it("o teste de conexão devolve erro sem abrir conexão", async () => {
+    const r = await testarConexaoOracle(conexao({ database: "ORCL?x" }));
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.erro).toContain("service name");
+    expect(obterConexao).not.toHaveBeenCalled();
+  });
+
+  it("o pool é recusado sem criar pool", async () => {
+    await expect(obterPoolOracle(conexao({ database: "ORCL(x" }))).rejects.toBeInstanceOf(ServiceNameOracleInvalido);
+    expect(criarPool).not.toHaveBeenCalled();
+  });
+});
+
+describe("tempo máximo", () => {
+  it("pool e teste levam connectTimeout de 5 s", () => {
+    expect(configOracle(conexao()).connectTimeout).toBe(5);
+    expect(credenciaisOracle(conexao()).connectTimeout).toBe(5);
+  });
+
+  it("a conexão emprestada recebe callTimeout de 10 s ANTES da primeira ida ao banco", async () => {
+    const falsa = conexaoFalsa();
+    let tetoNaPrimeira: unknown;
+    falsa.execute.mockImplementationOnce(async () => {
+      tetoNaPrimeira = (falsa.conexao as ConexaoOracle).callTimeout;
+      return {};
+    });
+    await consultarOracle(poolFalso(falsa.conexao), "select 1 from dual", []);
+    expect(CALL_TIMEOUT_MS).toBe(10_000);
+    expect(tetoNaPrimeira).toBe(10_000);
+  });
+
+  it("a conexão descartável do teste também recebe callTimeout de 10 s antes do SELECT 1", async () => {
+    let tetoNoSelect: unknown;
+    const cliente: { callTimeout?: number; execute: (sql: string) => Promise<unknown>; close: () => Promise<void> } = {
+      execute: async (sql: string) => {
+        if (sql === "SELECT 1 FROM DUAL") tetoNoSelect = cliente.callTimeout;
+        return { rows: [] };
+      },
+      close: async () => undefined,
+    };
+    obterConexao.mockResolvedValue(cliente);
+    await testarConexaoOracle(conexao());
+    expect(tetoNoSelect).toBe(10_000);
+    expect(obterConexao).toHaveBeenCalledWith(expect.objectContaining({ connectTimeout: 5 }));
   });
 });
 

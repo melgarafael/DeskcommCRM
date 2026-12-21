@@ -173,3 +173,26 @@ describe("atualizarFontesSchema", () => {
     ).toBe(false);
   });
 });
+
+describe("criarConexaoSchema — service name do Oracle", () => {
+  const ORACLE = { ...VALIDO, db_type: "oracle" as const, database_name: "ORCLPDB1" };
+
+  it("aceita service names reais", () => {
+    for (const database_name of ["ORCLPDB1", "orcl.exemplo.com", "svc_1$#-a"]) {
+      expect(criarConexaoSchema.safeParse({ ...ORACLE, database_name }).success).toBe(true);
+    }
+  });
+
+  it.each(["ORCL?x", 'OR"CL', "ORCL)", "ORCL(", "ORCL/x", "OR CL"])(
+    "recusa %j com o erro no campo database_name",
+    (database_name) => {
+      const r = criarConexaoSchema.safeParse({ ...ORACLE, database_name });
+      expect(r.success).toBe(false);
+      expect(!r.success && r.error.flatten().fieldErrors.database_name?.[0]).toContain("service name");
+    },
+  );
+
+  it("a regra é só do Oracle: o nome do banco no PostgreSQL segue livre", () => {
+    expect(criarConexaoSchema.safeParse({ ...VALIDO, database_name: "meu banco?" }).success).toBe(true);
+  });
+});

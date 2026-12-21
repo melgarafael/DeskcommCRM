@@ -13,7 +13,8 @@
  * pool.
  *
  * `database_name` da conexão é o SERVICE NAME do Oracle; o descritor é
- * `host:port/service_name` (porta padrão 1521, ver `schemas.ts`).
+ * `host:port/service_name` (porta padrão 1521, ver `schemas.ts`), com `tcps://`
+ * na frente sempre que o TLS não foi desligado.
  */
 import oracledb from "oracledb";
 
@@ -21,11 +22,16 @@ import { logger } from "@/lib/logger";
 
 import { interpretarPrivilegiosOracle, AVISO_SEM_CONFERIR } from "./grants";
 import type { ResultadoDeTeste } from "../../conexao";
+import { MENSAGEM_SERVICE_NAME_ORACLE, SERVICE_NAME_ORACLE } from "../../schemas";
 import type { ConexaoExterna } from "../../types";
 
 const MAX_POOLS = 32;
 const MAX_CONEXOES_POR_POOL = 2;
 const POOL_TIMEOUT_S = 30;
+/** Teto para abrir a conexão de rede (segundos, unidade do driver). */
+const CONNECT_TIMEOUT_S = 5;
+/** Teto de cada ida ao banco numa conexão emprestada — o mesmo número do MySQL. */
+export const CALL_TIMEOUT_MS = 10_000;
 
 /** O mínimo que o código usa de uma conexão emprestada — e que os testes simulam. */
 export interface ConexaoOracle {
@@ -35,6 +41,7 @@ export interface ConexaoOracle {
     options?: Record<string, unknown>,
   ): Promise<{ rows?: unknown[]; metaData?: Array<{ name: string }> }>;
   close(): Promise<void>;
+  callTimeout?: number;
 }
 
 export interface PoolOracle {
@@ -46,6 +53,7 @@ export interface ConfigOracle {
   user: string;
   password: string;
   connectString: string;
+  connectTimeout: number;
   poolMin: number;
   poolMax: number;
   poolTimeout: number;
@@ -55,16 +63,42 @@ export interface CredenciaisOracle {
   user: string;
   password: string;
   connectString: string;
+  connectTimeout: number;
 }
 
-/** `host:port/service_name`: `database_name` é o service name no Oracle. */
+/** Cadastro com service name fora do que `SERVICE_NAME_ORACLE` aceita. */
+export class ServiceNameOracleInvalido extends Error {
+  constructor() {
+    super(MENSAGEM_SERVICE_NAME_ORACLE);
+    this.name = "ServiceNameOracleInvalido";
+  }
+}
+
+/**
+ * `host:port/service_name`: `database_name` é o service name no Oracle. É o
+ * ponto único por onde passam pool e teste, então a validação mora aqui também
+ * (um cadastro antigo ou gravado por fora da API não escapa).
+ *
+ * TLS: `disable` fala TCP puro; qualquer outro modo vira `tcps://`. O modo thin
+ * do driver confere sempre certificado e nome do servidor em TCPS, então
+ * `prefer`/`require`/`verify-ca`/`verify-full` dão o mesmo resultado: TLS
+ * verificado, sem cair para texto puro.
+ */
 export function stringDeConexaoOracle(c: ConexaoExterna): string {
-  return `${c.host}:${c.port}/${c.database}`;
+  if (!SERVICE_NAME_ORACLE.test(c.database)) throw new ServiceNameOracleInvalido();
+  const host = c.host.includes(":") && !c.host.startsWith("[") ? `[${c.host}]` : c.host;
+  const endereco = `${host}:${c.port}/${c.database}`;
+  return c.sslMode === "disable" ? endereco : `tcps://${endereco}`;
 }
 
 /** Credenciais para um cliente descartável (teste de conexão). */
 export function credenciaisOracle(c: ConexaoExterna): CredenciaisOracle {
-  return { user: c.username, password: c.password, connectString: stringDeConexaoOracle(c) };
+  return {
+    user: c.username,
+    password: c.password,
+    connectString: stringDeConexaoOracle(c),
+    connectTimeout: CONNECT_TIMEOUT_S,
+  };
 }
 
 /** Opções do pool thin. Pura: é o que os testes conferem. */
@@ -161,6 +195,7 @@ export async function consultarOracle<T = Record<string, unknown>>(
 ): Promise<ResultadoOracle<T>> {
   const conexao = await pool.getConnection();
   try {
+    conexao.callTimeout = CALL_TIMEOUT_MS;
     await conexao.execute("SET TRANSACTION READ ONLY");
     const resultado = await conexao.execute(
       sql,
@@ -195,6 +230,7 @@ export async function testarConexaoOracle(c: ConexaoExterna): Promise<ResultadoD
   let cliente: ConexaoOracle | null = null;
   try {
     cliente = (await oracledb.getConnection(credenciaisOracle(c))) as unknown as ConexaoOracle;
+    cliente.callTimeout = CALL_TIMEOUT_MS;
     await cliente.execute("SELECT 1 FROM DUAL");
     let aviso: string | null;
     try {

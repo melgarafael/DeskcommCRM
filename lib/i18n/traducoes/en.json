@@ -8746,6 +8746,7 @@
   "Ex: CRM de assinaturas": "E.g.: Subscriptions CRM",
   "Banco de dados": "Database",
   "Service name": "Service name",
+  "O service name aceita só letras, números e . _ $ # -": "The service name accepts only letters, numbers and . _ $ # -",
   "Guardada — preencha só para trocar": "Saved — fill in only to change it",
   "Segurança da conexão (TLS)": "Connection security (TLS)",
   "Conexão ativa": "Active connection",
