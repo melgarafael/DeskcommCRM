@@ -20,21 +20,33 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Nada a fazer na atualização.
 
+  Contribuição de @webtecnica (#6749, a partir da #6739).
+
 ### Corrigido
 
 - **Classificação comercial da ficha do negócio aparece em inglês** Com o idioma em English, o bloco **Classificação comercial** da ficha do negócio continuava inteiro em português: título, estado («Comercial» e «Não comercial»), motivo, avisos da anonimização e do que acontece ao restaurar, campo de motivo e os botões de confirmar, restaurar e classificar. As 14 frases que o componente já pedia por `t("…")` não tinham entrada em `lib/i18n/traducoes/en.json`; com a chave ausente, o catálogo caía no português de propósito. Agora elas têm tradução em inglês, e o bloco acompanha o idioma escolhido sem mudar o componente nem os textos em português.
 
+  Contribuição de @webtecnica (#6760, a partir da #6405).
+
 - **Pedido LGPD recusado deixa de contar como aberto nas telas da administração** Um pedido LGPD recusado por quem administra a empresa já é terminal desde a recusa, mas o painel da administração da plataforma continuava contando-o como aberto e em risco de prazo. Agora o painel, a faixa de risco, a lista de solicitações, o detalhe e o filtro por status reconhecem "Recusado": ele não entra no KPI de risco, não aparece nos alertas de prazo e pode ser filtrado na lista. O contador de pedidos em aberto de cada organização também deixa de incluir os recusados. Na lista e no detalhe, um pedido encerrado (concluído, falhou ou recusado) deixa de exibir o selo "Vencido" e a contagem "em atraso": o prazo não corre mais.
+
+  Contribuição de @webtecnica (#6750, a partir da #6740).
 
 - **Aviso de recusa do art. 12.º não afirma cumprir prazo vencido** Os e-mails de recusa e de prorrogação do art. 12.º do RGPD deixam de afirmar cumprimento do prazo de um mês quando o aviso sai depois do vencimento. Como o e-mail de apagamento já fazia, a frase passa a ser escolhida pelo prazo contado do recebimento: dentro do prazo, mantém a redação de cumprimento com a data-limite; fora do prazo, diz o dia em que o prazo terminou e que o aviso sai depois da recusa (ou que a prorrogação é comunicada depois disso), sem afirmar cumprimento. A mudança vale para o HTML e para o texto puro. Nada muda na regra que permite prorrogar um pedido aberto nem na porta que restringe os avisos a organizações fora do Brasil.
 
+  Contribuição de @webtecnica (#6756, a partir da #6751).
+
 - **Pedido LGPD encerrado deixa de ter risco de prazo no filtro da administração** Um pedido LGPD já encerrado (concluído, falhou ou recusado) com prazo no passado deixava de ser tratado como sem risco pela API do admin da plataforma: a rota devolvia `risk_level: "expired"` e o filtro Risco o listava como vencido, misturando encerrados no link "ver vencidos". Agora a rota expõe `risk_level: "ok"` para encerrados, o mesmo contrato de um pedido sem prazo, e nenhum deles entra no resultado filtrado por `risk_level` — nem quando o filtro pede `ok`. Com o filtro, os encerrados saem já na consulta ao banco, para que uma página cheia deles não volte vazia e esconda o pedido aberto que vem depois. Pedidos abertos continuam classificados pelo prazo como antes.
+
+  Contribuição de @webtecnica (#6755, a partir da #6752).
 
 - **Pedido LGPD encerrado não vence nem entra no filtro de SLA da organização** Na tela LGPD › Solicitações da organização, um pedido já encerrado (concluído, falhou ou recusado) deixava o prazo continuar correndo: aparecia com o selo "Vencido" (ou "Crítico"/"Alerta") e era devolvido pelo filtro de SLA. Agora pedido encerrado não tem prazo correndo: a lista devolve `sla_bucket` "ok" para ele, o filtro de SLA (em qualquer balde) não inclui pedidos encerrados na página, no total nem no `has_more`, e as colunas SLA e Vence da tabela mostram "—" em vez do selo e da contagem do prazo. Um pedido aberto continua classificado e filtrado como antes.
 
   Nada a fazer na atualização.
 
-- **A trava de preço do agente passa a ler dólar, peso mexicano e kwanza, e "R$ 2k" deixa de ser lido como R$ 2** O agente de IA não pode prometer preço abaixo do mínimo da tabela de promessa, mas a trava só lia real, euro e sol. Numa organização em dólar, peso mexicano ou kwanza, o agente podia escrever `$1.00` ou `1,00 Kz` e nada vetava. Agora a trava lê `$`, `US$`, `USD` e "dólares" na organização em dólar; `$`, `MX$`, `MXN` e "pesos" na organização em peso mexicano; e `Kz`, `AOA` e "kwanzas" na organização em kwanza. Em toda outra organização o `$` continua sem ser lido, porque aparece em muito texto que não é preço.
+  Contribuição de @webtecnica (#6757, a partir da #6753).
+
+- **A trava de preço do agente passa a ler dólar, peso mexicano e kwanza, e "R$ 2k" deixa de ser lido como R$ 2** A trava que impede o agente de IA de prometer preço abaixo do mínimo da tabela de promessa, que lia real, euro e sol, passa a ler também as moedas das organizações em dólar, peso mexicano e kwanza: lê `$`, `US$`, `USD` e "dólares" na organização em dólar; `$`, `MX$`, `MXN` e "pesos" na organização em peso mexicano; e `Kz`, `AOA` e "kwanzas" na organização em kwanza. Em toda outra organização o `$` continua sem ser lido, porque aparece em muito texto que não é preço.
 
   Também em real, `k`, `mil` e milhão passam a multiplicar: "R$ 2k" é R$ 2.000 e "R$ 5 mil" é R$ 5.000. Antes eles eram lidos como R$ 2 e R$ 5, e um preço legítimo alto podia ser vetado. Não há ação para quem opera a VPS.
 
