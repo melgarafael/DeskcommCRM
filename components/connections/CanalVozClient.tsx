@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +9,7 @@ import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import { CheckCircle, CircleNotch, Phone, Warning } from "@/lib/ui/icons";
 import { useT } from "@/hooks/i18n/useT";
+import type { AceiteDoRiscoNoQrNaTela } from "@/lib/instalacao/aceite-do-risco-no-qr";
 import {
   ehMotivoDoFimDoPareamento,
   type MotivoDoFimDoPareamento,
@@ -71,8 +72,15 @@ function textoDoMotivo(motivo: MotivoDoFimDoPareamento, t: (texto: string) => st
   }
 }
 
-export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boolean }) {
+export function CanalVozClient({
+  wacallsConfigured,
+  aceiteDoRiscoNoQr,
+}: {
+  wacallsConfigured: boolean;
+  aceiteDoRiscoNoQr?: AceiteDoRiscoNoQrNaTela;
+}) {
   const t = useT();
+  const aceiteId = useId();
   const [estado, setEstado] = useState<Estado | null>(null);
   // A escolha da ORGANIZAÇÃO, que é outra pergunta que `paired`. Ler aqui é o
   // que evita o pior desfecho: a tela oferecer "Conectar", a pessoa escanear o
@@ -85,7 +93,40 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
   // Chega pela stream (`failed`) ou vem gravado no `status` de quem abre a tela
   // depois; nos dois caminhos a tela diz POR QUE, em vez de só "Não pareado".
   const [falha, setFalha] = useState<MotivoDoFimDoPareamento | null>(null);
+  // Aceite do risco (#6386): com a opção ligada, o pareamento de voz só dispara
+  // depois do POST em `voice/sessions/qr-risk-acceptance` gravar o aceite no
+  // servidor para o hash do texto exibido. Desmarcar volta a bloquear. Com a
+  // opção desligada ou a prop ausente, nada disto aparece.
+  const exigirAceite = aceiteDoRiscoNoQr?.exigir === true;
+  const [marcado, setMarcado] = useState(false);
+  const [aceiteGravado, setAceiteGravado] = useState(false);
+  const [aceitando, setAceitando] = useState(false);
+  const [aceiteErro, setAceiteErro] = useState<string | null>(null);
+  const liberadoParaParear = !exigirAceite || (marcado && aceiteGravado);
   const esRef = useRef<EventSource | null>(null);
+
+  const aceitarRisco = async () => {
+    if (!aceiteDoRiscoNoQr || !marcado || aceitando) return;
+    setAceitando(true);
+    setAceiteErro(null);
+    try {
+      await apiClient.post(
+        "/api/v1/voice/sessions/qr-risk-acceptance",
+        { texto_hash: aceiteDoRiscoNoQr.textoHash },
+        { timeoutMs: 15_000 },
+      );
+      setAceiteGravado(true);
+    } catch (err) {
+      setAceiteGravado(false);
+      setAceiteErro(
+        err instanceof ApiError && err.message
+          ? err.message
+          : t("Não foi possível registrar o aceite. Tente novamente."),
+      );
+    } finally {
+      setAceitando(false);
+    }
+  };
 
   const carregar = async () => {
     try {
@@ -113,6 +154,9 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
   }, []);
 
   const parear = async () => {
+    // A trava da tela espelha a do servidor: o pareamento não começa antes do
+    // aceite gravado quando a instalação exige.
+    if (!liberadoParaParear) return;
     setPareando(true);
     setQrDataUrl(null);
     setFalha(null);
@@ -276,16 +320,57 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
           {t("Preparando o código…")}
         </div>
       ) : !conectado ? (
-        <div>
-          <Button size="sm" onClick={parear} disabled={pareando}>
-            <Phone size={14} aria-hidden />
-            {t("Parear chamada de voz")}
-          </Button>
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            {t(
-              "Risco aceito: um segundo aparelho vinculado ao mesmo número pode ser sinalizado pelo WhatsApp.",
-            )}
-          </p>
+        <div className="space-y-3">
+          {exigirAceite && (
+            <div className="space-y-3 rounded-md border border-warning/40 bg-muted/40 p-4">
+              <p className="text-sm font-medium">{t("Aviso de risco da conexão por QR Code")}</p>
+              <p className="text-sm text-muted-foreground">{aceiteDoRiscoNoQr?.texto}</p>
+              <label htmlFor={aceiteId} className="flex items-start gap-2 text-sm">
+                <input
+                  id={aceiteId}
+                  type="checkbox"
+                  checked={marcado}
+                  disabled={aceitando}
+                  onChange={(event) => {
+                    const valor = event.target.checked;
+                    setMarcado(valor);
+                    setAceiteErro(null);
+                    if (!valor) setAceiteGravado(false);
+                  }}
+                  className="mt-0.5 h-4 w-4"
+                />
+                <span>{t("Li e aceito o aviso de risco acima")}</span>
+              </label>
+              {!aceiteGravado && (
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!marcado || aceitando}
+                    onClick={() => void aceitarRisco()}
+                  >
+                    {aceitando ? t("Registrando aceite…") : t("Aceitar e continuar")}
+                  </Button>
+                </div>
+              )}
+              {aceiteErro && (
+                <p role="alert" className="text-sm text-error-fg">
+                  {aceiteErro}
+                </p>
+              )}
+            </div>
+          )}
+          <div>
+            <Button size="sm" onClick={parear} disabled={pareando || !liberadoParaParear}>
+              <Phone size={14} aria-hidden />
+              {t("Parear chamada de voz")}
+            </Button>
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              {t(
+                "Risco aceito: um segundo aparelho vinculado ao mesmo número pode ser sinalizado pelo WhatsApp.",
+              )}
+            </p>
+          </div>
         </div>
       ) : (
         <div className="flex items-center gap-2 text-sm font-medium text-success-fg">
