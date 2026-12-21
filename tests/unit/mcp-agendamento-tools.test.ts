@@ -276,13 +276,13 @@ describe("crm_find_free_slots", () => {
       {
         conexaoId: "c-ana",
         situacao: "error" as const,
-        nome: "Google · ana@clinica.com",
+        nome: "Google",
         desde: "2026-09-01T10:00:00.000Z",
       },
       {
         conexaoId: "c-bia",
         situacao: "error" as const,
-        nome: "Google · bia@clinica.com",
+        nome: "Microsoft",
         desde: null,
       },
     ];

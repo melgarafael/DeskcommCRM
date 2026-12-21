@@ -530,7 +530,7 @@ interface LinhaDaOcupacaoDoGoogle {
   status: string;
   connection_status: string | null;
   connection_id: string | null;
-  connection_email: string | null;
+  connection_provider: string | null;
   connection_last_sync_at: string | null;
 }
 
@@ -637,7 +637,7 @@ export async function coletaOQueOcupa(
             status: linha.status,
             situacaoDaConexao: linha.connection_status ?? "error",
             conexaoId: linha.connection_id ?? null,
-            conexaoEmail: linha.connection_email ?? null,
+            provedor: linha.connection_provider ?? null,
             ultimaSincronizacao: linha.connection_last_sync_at ?? null,
           }) satisfies LinhaDeEventoExterno,
       ),

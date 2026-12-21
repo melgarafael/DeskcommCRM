@@ -1084,7 +1084,7 @@ export function PainelDeMarcacao({
                 )
                   .replace("{nome}", () => fontesDefasadas[0]?.nome ?? "Google")
                   .replace("{desde}", () =>
-                    formatarDesdeDaConexao(fontesDefasadas[0]?.desde ?? null, agora, localeDaData, t),
+                    formatarDesdeDaConexao(fontesDefasadas[0]?.desde ?? null, agora, localeDaData, t, fuso),
                   )
               : t(
                   "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.",

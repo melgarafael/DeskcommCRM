@@ -1,4 +1,4 @@
--- manifest: **O aviso de agenda parada passa a dizer QUAL agenda e DESDE QUANDO (#6764).** `fn_agenda_ocupacao_google_do_dono` passa a devolver também `connection_id`, `connection_email` e `connection_last_sync_at` junto das cinco colunas de ocupação; a coleta deduplica o aviso por CONEXÃO, com nome no molde da vitrine (`Google · email`) e `desde` em ISO — e a tela formata essa data. A conexão caída continua OCUPANDO (a régua de ocupação não muda); só a informação do aviso fica precisa. Título, descrição e participantes do evento seguem fora do retorno.
+-- manifest: **O aviso de agenda parada passa a dizer QUAL agenda e DESDE QUANDO (#6764).** `fn_agenda_ocupacao_google_do_dono` passa a devolver também `connection_id`, `connection_provider` e `connection_last_sync_at` junto das cinco colunas de ocupação; a coleta deduplica o aviso por CONEXÃO, com o nome do provedor (`Google` / `Microsoft`) e `desde` em ISO — e a tela formata essa data. A conexão caída continua OCUPANDO (a régua de ocupação não muda); só a informação do aviso fica precisa. Título, descrição e participantes do evento seguem fora do retorno.
 --
 -- A função mudou o TIPO de retorno (cinco → oito colunas): `create or replace`
 -- não muda tipo de retorno em Postgres, então o caminho idempotente é
@@ -24,7 +24,7 @@ returns table (
   status text,
   connection_status text,
   connection_id uuid,
-  connection_email text,
+  connection_provider text,
   connection_last_sync_at timestamptz
 )
 language sql
@@ -38,7 +38,7 @@ as $$
          e.status,
          c.status,
          c.id,
-         c.account_email,
+         c.provider,
          c.last_sync_at
     from public.calendar_selected_external_events e
     join public.calendar_connections c

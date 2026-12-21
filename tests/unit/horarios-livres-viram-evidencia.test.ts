@@ -76,7 +76,7 @@ const RESULTADO_DOS_HORARIOS = {
     {
       conexaoId: "c-ana",
       situacao: "token_expired",
-      nome: "Google · ana@clinica.com",
+      nome: "Google",
       desde: "2026-11-18T10:00:00.000Z",
     },
   ],

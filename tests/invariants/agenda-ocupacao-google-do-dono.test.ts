@@ -26,8 +26,8 @@ import { GOV_AGENT_A, GOV_AGENT_B, GOV_MANAGER, GOV_ORG, seedGov } from "./gov-h
  *    mesmo passando o `p_org` certo.
  * 5. `anon` não executa (as duas origens de EXECUTE revogadas).
  * 6. O que volta é ocupação: as colunas são as oito declaradas (as cinco de
- *    ocupação + identidade/e-mail/última sincronização da conexão), e o TÍTULO
- *    do evento não aparece em lugar nenhum da resposta.
+ *    ocupação + identidade/provedor/última sincronização da conexão), e nem o
+ *    TÍTULO do evento nem o endereço da conta aparecem em lugar nenhum da resposta.
  * 7. `service_role` (a ferramenta MCP, sem JWT) continua lendo.
  *
  * Conectar como `postgres` mediria NADA: aqui é `set local role` + claims.
@@ -186,14 +186,15 @@ describe("fn_agenda_ocupacao_google_do_dono", () => {
       "status",
       "connection_status",
       "connection_id",
-      "connection_email",
+      "connection_provider",
       "connection_last_sync_at",
     ]);
     expect(r.rows[0].connection_id).toBe(CONEXAO_DO_DONO);
-    expect(r.rows[0].connection_email).toBe(`${CONEXAO_DO_DONO}@invariant.test`);
+    expect(r.rows[0].connection_provider).toBe("google_calendar");
     expect(r.rows[0].connection_last_sync_at).not.toBeNull();
     expect(JSON.stringify(r.rows)).not.toContain("Cirurgia");
     expect(JSON.stringify(r.rows)).not.toContain(TITULO_SIGILOSO);
+    expect(JSON.stringify(r.rows)).not.toContain("@invariant.test");
   });
 
   it("service_role (a ferramenta MCP, sem JWT) continua lendo", async () => {

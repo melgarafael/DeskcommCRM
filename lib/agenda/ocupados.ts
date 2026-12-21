@@ -17,6 +17,7 @@
  */
 import {
   CONEXAO_CONTA_COMO_OCUPACAO,
+  PROVEDOR_MICROSOFT,
   SITUACOES_DO_AGENDAMENTO,
   type SituacaoDaConexao,
   type SituacaoExterna,
@@ -50,7 +51,8 @@ export interface LinhaDeEventoExterno {
    * e em `desde: null`, sem inventar nome nem data.
    */
   conexaoId?: string | null;
-  conexaoEmail?: string | null;
+  /** `calendar_connections.provider` — dá o NOME do aviso (`Google` / `Microsoft`). */
+  provedor?: string | null;
   /** `last_sync_at` da conexão, em ISO; `null` quando nunca sincronizou. */
   ultimaSincronizacao?: string | null;
 }
@@ -66,7 +68,7 @@ export interface LinhaDeEventoExterno {
 export interface FonteDefasada {
   conexaoId: string | null;
   situacao: SituacaoDaConexao;
-  /** No molde da vitrine: `Google · account_email`; fallback `Google`. */
+  /** O provedor da conta: `Google` ou `Microsoft`; fallback `Google`. */
   nome: string;
   /** `last_sync_at` em ISO, ou `null` quando nunca sincronizou. */
   desde: string | null;
@@ -128,12 +130,12 @@ function isoOuNulo(valor: string | null | undefined): string | null {
 }
 
 /**
- * O rótulo da conexão no molde da vitrine. Sem identidade não há nome a
- * inventar: a fonte fica sendo só `Google`, e a data `null`.
+ * O rótulo da conexão é o PROVEDOR: a função devolve agendas do Google e do
+ * Outlook, e um rótulo fixo nomearia a do Outlook como Google. Sem provedor
+ * conhecido, `Google` — a origem histórica da coluna.
  */
 function rotuloDaConexao(linha: LinhaDeEventoExterno): string {
-  if (!linha.conexaoId || !linha.conexaoEmail) return "Google";
-  return `Google · ${linha.conexaoEmail}`;
+  return linha.provedor === PROVEDOR_MICROSOFT ? "Microsoft" : "Google";
 }
 
 export function ocupadosDoDono(

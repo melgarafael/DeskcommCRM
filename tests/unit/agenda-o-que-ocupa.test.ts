@@ -39,7 +39,7 @@ const externo = (
   situacaoDaConexao: string,
   h = 15,
   conexao: Partial<
-    Pick<LinhaDeEventoExterno, "conexaoId" | "conexaoEmail" | "ultimaSincronizacao">
+    Pick<LinhaDeEventoExterno, "conexaoId" | "provedor" | "ultimaSincronizacao">
   > = {},
 ): LinhaDeEventoExterno => ({
   starts_at: jan(h).toISOString(),
@@ -144,7 +144,7 @@ describe("a conexão expirada — DECISÃO 3.2, na versão corrigida", () => {
       [
         externo("opaque", "confirmed", "error", 15, {
           conexaoId: "c-ana",
-          conexaoEmail: "ana@clinica.com",
+          provedor: "google_calendar",
           ultimaSincronizacao: "2026-03-09T10:00:00Z",
         }),
       ],
@@ -153,7 +153,7 @@ describe("a conexão expirada — DECISÃO 3.2, na versão corrigida", () => {
       {
         conexaoId: "c-ana",
         situacao: "error",
-        nome: "Google · ana@clinica.com",
+        nome: "Google",
         desde: "2026-03-09T10:00:00.000Z",
       },
     ]);
@@ -167,12 +167,12 @@ describe("a conexão expirada — DECISÃO 3.2, na versão corrigida", () => {
       [
         externo("opaque", "confirmed", "error", 15, {
           conexaoId: "c-ana",
-          conexaoEmail: "ana@clinica.com",
+          provedor: "google_calendar",
           ultimaSincronizacao: "2026-03-09T10:00:00Z",
         }),
         externo("opaque", "confirmed", "error", 16, {
           conexaoId: "c-bia",
-          conexaoEmail: "bia@clinica.com",
+          provedor: "google_calendar",
           ultimaSincronizacao: "2026-03-08T18:00:00Z",
         }),
       ],
@@ -182,13 +182,13 @@ describe("a conexão expirada — DECISÃO 3.2, na versão corrigida", () => {
       {
         conexaoId: "c-ana",
         situacao: "error",
-        nome: "Google · ana@clinica.com",
+        nome: "Google",
         desde: "2026-03-09T10:00:00.000Z",
       },
       {
         conexaoId: "c-bia",
         situacao: "error",
-        nome: "Google · bia@clinica.com",
+        nome: "Google",
         desde: "2026-03-08T18:00:00.000Z",
       },
     ]);
@@ -200,7 +200,7 @@ describe("a conexão expirada — DECISÃO 3.2, na versão corrigida", () => {
       [
         externo("opaque", "confirmed", "token_expired", 15, {
           conexaoId: null,
-          conexaoEmail: "nao-deveria-aparecer@clinica.com",
+          provedor: null,
           ultimaSincronizacao: "2026-03-09T10:00:00Z",
         }),
       ],
@@ -210,19 +210,43 @@ describe("a conexão expirada — DECISÃO 3.2, na versão corrigida", () => {
     ]);
   });
 
+  it("conexão do Outlook é nomeada Microsoft, nunca Google", () => {
+    // A função devolve agendas dos dois provedores; um rótulo fixo `Google`
+    // mandaria a pessoa reconectar a conta errada.
+    const r = ocupadosDoDono(
+      [],
+      [
+        externo("opaque", "confirmed", "error", 15, {
+          conexaoId: "c-outlook",
+          provedor: "microsoft_calendar",
+          ultimaSincronizacao: "2026-03-09T10:00:00Z",
+        }),
+        externo("opaque", "confirmed", "error", 16, {
+          conexaoId: "c-google",
+          provedor: "google_calendar",
+          ultimaSincronizacao: "2026-03-09T11:00:00Z",
+        }),
+      ],
+    );
+    expect(r.fontesDefasadas.map((f) => [f.conexaoId, f.nome])).toEqual([
+      ["c-outlook", "Microsoft"],
+      ["c-google", "Google"],
+    ]);
+  });
+
   it("conexão identificada que nunca sincronizou mantém o nome e `desde: null`", () => {
     const r = ocupadosDoDono(
       [],
       [
         externo("opaque", "confirmed", "error", 15, {
           conexaoId: "c-ana",
-          conexaoEmail: "ana@clinica.com",
+          provedor: "google_calendar",
           ultimaSincronizacao: null,
         }),
       ],
     );
     expect(r.fontesDefasadas).toEqual([
-      { conexaoId: "c-ana", situacao: "error", nome: "Google · ana@clinica.com", desde: null },
+      { conexaoId: "c-ana", situacao: "error", nome: "Google", desde: null },
     ]);
   });
 
@@ -232,12 +256,12 @@ describe("a conexão expirada — DECISÃO 3.2, na versão corrigida", () => {
       [
         externo("opaque", "confirmed", "token_expired", 15, {
           conexaoId: "c-ana",
-          conexaoEmail: "ana@clinica.com",
+          provedor: "google_calendar",
           ultimaSincronizacao: "2026-03-09T10:00:00Z",
         }),
         externo("opaque", "confirmed", "token_expired", 17, {
           conexaoId: "c-ana",
-          conexaoEmail: "ana@clinica.com",
+          provedor: "google_calendar",
           ultimaSincronizacao: "2026-03-09T10:00:00Z",
         }),
       ],
@@ -247,7 +271,7 @@ describe("a conexão expirada — DECISÃO 3.2, na versão corrigida", () => {
       {
         conexaoId: "c-ana",
         situacao: "token_expired",
-        nome: "Google · ana@clinica.com",
+        nome: "Google",
         desde: "2026-03-09T10:00:00.000Z",
       },
     ]);
@@ -271,6 +295,18 @@ describe("o `desde` do aviso vira texto humano, nunca ISO cru", () => {
     expect(rotulo).not.toContain("T");
     expect(rotulo).not.toBe(antiga);
     expect(rotulo).toContain("05/03/2026");
+  });
+
+  it("com `fuso`, hora e hoje/ontem saem no fuso da agenda, não no da máquina", () => {
+    // 14:30Z = 23:30 do dia 9 em Tóquio; o agora (15:00Z) já é o dia 10 lá.
+    // Pelo relógio da máquina (UTC ou São Paulo) seria "hoje às 14:30/11:30".
+    const agoraZ = new Date("2026-03-09T15:00:00.000Z");
+    expect(formatarDesdeDaConexao("2026-03-09T14:30:00.000Z", agoraZ, ptBR, t, "Asia/Tokyo")).toBe(
+      "ontem às 23:30",
+    );
+    expect(formatarDesdeDaConexao("2026-03-09T21:30:00.000Z", new Date("2026-03-09T23:00:00.000Z"), ptBR, t, "America/Sao_Paulo")).toBe(
+      "hoje às 18:30",
+    );
   });
 
   it("nunca sincronizada cai na chave traduzida `algum tempo`, não no literal", () => {
