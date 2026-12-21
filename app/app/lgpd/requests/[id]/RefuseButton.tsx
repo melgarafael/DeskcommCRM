@@ -75,13 +75,25 @@ export function desfechoDoAviso(
 
 interface RefuseButtonProps {
   requestId: string;
+  requestType: string;
   status: string;
   attempts: number;
+  errorMessage: string | null;
+  /** Nulo quando nenhuma passada executou; o worker grava antes do 1º efeito (#6741). */
+  execucaoIniciadaEm: string | null;
   requestPayload: unknown;
 }
 
 /** Recusa o pedido com motivo (#6680). A tela já é só de admin (`page.tsx`). */
-export function RefuseButton({ requestId, status, attempts, requestPayload }: RefuseButtonProps) {
+export function RefuseButton({
+  requestId,
+  requestType,
+  status,
+  attempts,
+  errorMessage,
+  execucaoIniciadaEm,
+  requestPayload,
+}: RefuseButtonProps) {
   const t = useT();
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
@@ -98,7 +110,17 @@ export function RefuseButton({ requestId, status, attempts, requestPayload }: Re
     },
   });
 
-  if (!podeSerRecusado({ status, attempts, request_payload: requestPayload })) return null;
+  if (
+    !podeSerRecusado({
+      status,
+      attempts,
+      request_type: requestType,
+      error_message: errorMessage,
+      execucao_iniciada_em: execucaoIniciadaEm,
+      request_payload: requestPayload,
+    })
+  )
+    return null;
 
   const isValid = reason.trim().length >= 10;
 

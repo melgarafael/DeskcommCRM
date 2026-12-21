@@ -112,6 +112,7 @@ import { POST as recusar } from "@/app/api/v1/lgpd/requests/[id]/refuse/route";
 import { POST as aprovar } from "@/app/api/v1/lgpd/requests/[id]/approve/route";
 import { processLgpdRedact } from "@/workers/lgpd-redact-worker";
 import { processLgpdExport } from "@/workers/lgpd-export-worker";
+import { podeSerRecusado } from "@/lib/lgpd/types";
 
 const ORG = "97810000-0000-4000-8000-000000000001";
 const VIZINHA = "97810000-0000-4000-8000-000000000002";
@@ -128,6 +129,7 @@ async function pedido(campos: {
   status?: string;
   attempts?: number;
   errorMessage?: string | null;
+  execucaoIniciadaEm?: string | null;
   contato?: string | null;
   payload?: Record<string, unknown>;
 }): Promise<string> {
@@ -136,8 +138,8 @@ async function pedido(campos: {
   await pool.query(
     `insert into lgpd_requests
        (id, organization_id, request_type, source, contact_id, status, attempts, error_message,
-        received_at, due_at, request_payload, scope)
-     values ($1, $2, $3, 'nuvemshop', $4, $5, $6, $7, now(), now() + interval '15 days', $9::jsonb, $8)`,
+        execucao_iniciada_em, received_at, due_at, request_payload, scope)
+     values ($1, $2, $3, 'nuvemshop', $4, $5, $6, $7, $10, now(), now() + interval '15 days', $9::jsonb, $8)`,
     [
       id,
       campos.org ?? ORG,
@@ -148,6 +150,7 @@ async function pedido(campos: {
       campos.errorMessage ?? null,
       tipo === "store_redact" ? "tenant" : "contact",
       JSON.stringify(campos.payload ?? {}),
+      campos.execucaoIniciadaEm ?? null,
     ],
   );
   return id;
@@ -285,8 +288,28 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
     ["em revisão depois de executar em parte", { status: "pending_review", attempts: 1, errorMessage: "no_local_footprint" }],
     ["já recusado", { status: "refused" }],
     [
-      "store/redact retido pela trava da reinstalação recente (custo declarado da redução)",
-      { status: "pending_review", attempts: 1, tipo: "store_redact", errorMessage: "store_redact_reinstalacao_recente" },
+      "store/redact retido pela trava depois de uma passada que executou",
+      {
+        status: "pending_review",
+        attempts: 1,
+        tipo: "store_redact",
+        errorMessage: "store_redact_reinstalacao_recente",
+        // A passada cruzou a trava e chegou a iniciar efeitos: o worker
+        // gravou a marca antes do primeiro deles.
+        execucaoIniciadaEm: "2026-12-20T12:00:00.000Z",
+      },
+    ],
+    [
+      "store/redact retido pela trava com a marca nula depois de mais de uma passada",
+      {
+        status: "pending_review",
+        attempts: 2,
+        tipo: "store_redact",
+        errorMessage: "store_redact_reinstalacao_recente",
+        // A marca nula só prova o que fez o worker que a conhece: com mais de
+        // uma passada, a recusa pelo ramo da trava não decide.
+        execucaoIniciadaEm: null,
+      },
     ],
     [
       "aprovado à mão que voltou à revisão com o motivo velho da trava",
@@ -305,6 +328,57 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
     expect((await lerPedido(id)).status).toBe(campos.status);
     expect(h.audit).toEqual([]);
   });
+
+  it("o botão da tela (podeSerRecusado) aceita o ramo da trava só com uma passada", () => {
+    const trava = {
+      status: "pending_review",
+      request_type: "store_redact",
+      error_message: "store_redact_reinstalacao_recente",
+      execucao_iniciada_em: null,
+      request_payload: {},
+    };
+    expect(podeSerRecusado({ ...trava, attempts: 1 })).toBe(true);
+    expect(podeSerRecusado({ ...trava, attempts: 2 })).toBe(false);
+  });
+
+  it.each([
+    [
+      "a marca de execução aparece",
+      "update lgpd_requests set execucao_iniciada_em = now() where id = $1",
+    ],
+    [
+      "outra passada soma uma tentativa",
+      "update lgpd_requests set attempts = attempts + 1 where id = $1",
+    ],
+    [
+      "aprovacao_manual aparece no payload",
+      `update lgpd_requests
+          set request_payload = request_payload || '{"aprovacao_manual": true}'::jsonb
+        where id = $1`,
+    ],
+  ])(
+    "pending_review da trava: se %s entre a leitura e a recusa, o where do banco barra (409)",
+    async (_nome, sql) => {
+      h.orgAtual = ORG;
+      const id = await pedido({
+        tipo: "store_redact",
+        status: "pending_review",
+        attempts: 1,
+        errorMessage: "store_redact_reinstalacao_recente",
+        payload: { store_id: "loja-corrida-recusa" },
+      });
+      h.antesDeGravarARecusa = async () => {
+        await pool.query(sql, [id]);
+      };
+
+      const res = await chamar(id);
+
+      expect(h.antesDeGravarARecusa, "o gancho rodou").toBeNull();
+      expect(res.status).toBe(409);
+      expect((await lerPedido(id)).status).toBe("pending_review");
+      expect(h.audit).toEqual([]);
+    },
+  );
 
   it.each([
     ["sem motivo", {}],
@@ -392,6 +466,51 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
     expect((await lerPedido(recusavel)).status).toBe("refused");
   });
 
+  it("trava na 1ª passada (nada executou): worker para, recusa responde 200 e o pedido vira refused", async () => {
+    h.orgAtual = ORG;
+    const loja = "loja-9781-trava-primeira-passada";
+    await lojaLiberadaHaPouco(loja);
+    const id = await pedido({ tipo: "store_redact", payload: { store_id: loja } });
+
+    // 1ª passada: o claim soma 1 a `attempts`, a trava segura antes de
+    // qualquer efeito e o pedido vai a pending_review sem gravar a marca.
+    expect((await processLgpdRedact(eventoAutomatico(ORG, id, "tenant"))).detail).toBe(
+      "pending_review_store_redact_reinstalacao_recente",
+    );
+    const { rows: depoisDaTrava } = await pool.query(
+      "select status, attempts, error_message, execucao_iniciada_em from lgpd_requests where id = $1",
+      [id],
+    );
+    expect(depoisDaTrava[0]).toEqual({
+      status: "pending_review",
+      attempts: 1,
+      error_message: "store_redact_reinstalacao_recente",
+      execucao_iniciada_em: null,
+    });
+
+    // Nada executou de verdade: a recusa é aceita, mesmo com o motivo da trava.
+    const res = await chamar(id);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ data: { request_id: id, status: "refused" } });
+    const { rows: depoisDaRecusa } = await pool.query(
+      "select status, completed_at, execucao_iniciada_em from lgpd_requests where id = $1",
+      [id],
+    );
+    expect(depoisDaRecusa[0]).toMatchObject({ status: "refused", execucao_iniciada_em: null });
+    expect(depoisDaRecusa[0]!.completed_at).not.toBeNull();
+    expect(h.audit.filter((a) => a.action === "lgpd.request_refused")).toEqual([
+      expect.objectContaining({
+        action: "lgpd.request_refused",
+        organizationId: ORG,
+        metadata: expect.objectContaining({
+          refused_reason: MOTIVO,
+          request_type: "store_redact",
+          status_anterior: "pending_review",
+        }),
+      }),
+    ]);
+  });
+
   it("2ª revisão: 1ª passada executa em parte, o retry cai na trava, e a recusa dá 409", async () => {
     h.orgAtual = LOJA;
     const loja = "loja-9781-parcial";
@@ -417,10 +536,17 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
       "pending_review_store_redact_reinstalacao_recente",
     );
     const { rows: antes } = await pool.query(
-      "select status, attempts, error_message from lgpd_requests where id = $1",
+      "select status, attempts, error_message, execucao_iniciada_em from lgpd_requests where id = $1",
       [id],
     );
-    expect(antes[0]).toEqual({ status: "pending_review", attempts: 2, error_message: "store_redact_reinstalacao_recente" });
+    expect(antes[0]).toEqual({
+      status: "pending_review",
+      attempts: 2,
+      error_message: "store_redact_reinstalacao_recente",
+      // A 1ª passada cruzou a trava e gravou a marca antes de executar; o
+      // retry que cai na trava NÃO a apaga (é o fato que separa os dois casos).
+      execucao_iniciada_em: expect.any(Date),
+    });
 
     // A recusa não passa: uma passada já executou (p1 está anonimizado).
     expect((await chamar(id)).status).toBe(409);

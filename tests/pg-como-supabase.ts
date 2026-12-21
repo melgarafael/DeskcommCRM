@@ -325,6 +325,15 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
       this.filtros.push(["<>", coluna, valor]);
       return this;
     }
+    // `.not(col, "cs", {...})` — negação de `@>` em JSONB, como o PostgREST
+    // faz para "não contém este par". Nasceu com a recusa de LGPD (#6741):
+    // o where do update precisa rejeitar `{"aprovacao_manual": true}` sem
+    // descartar o payload que não tem a chave (que o `<>` descartaria por
+    // causa do nulo).
+    if (operador === "cs") {
+      this.filtros.push(["not @>", coluna, typeof valor === "string" ? valor : JSON.stringify(valor)]);
+      return this;
+    }
     // `.not(col, "is", null)` — nasceu pela cascata de LGPD (0497), que só
     // apaga a transcrição de mensagem que AINDA a tem. Um `is not` que não
     // filtrasse faria a varredura parecer idempotente sem ser.
@@ -431,6 +440,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
       valores.push(v);
       // `= any` recebe o array inteiro num placeholder só; os demais operadores
       // são infixos comuns.
+      if (op === "not @>") return `not (${colunaRef(c)} @> $${valores.length}::jsonb)`;
       if (op === "= any") return `${colunaRef(c)} = any($${valores.length})`;
       if (op === "not = any") return `not (${colunaRef(c)} = any($${valores.length}))`;
       return `${colunaRef(c)} ${op} $${valores.length}`;
@@ -670,6 +680,12 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
       this.filtros.push(["<>", coluna, valor]);
       return this;
     }
+    // `.not(col, "cs", {...})` — "não contém este par" em JSONB; ver a irmã na
+    // leitura acima e a recusa de LGPD (#6741).
+    if (operador === "cs") {
+      this.filtros.push(["not @>", coluna, typeof valor === "string" ? valor : JSON.stringify(valor)]);
+      return this;
+    }
     // `.not(col, "is", null)` — nasceu pela cascata de LGPD (0497), que só
     // apaga a transcrição de mensagem que AINDA a tem. Um `is not` que não
     // filtrasse faria a varredura parecer idempotente sem ser.
@@ -693,6 +709,7 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
       if (op === "is") return `${colunaSql(c)} is ${literalDeIs(v)}`;
       if (op === "is not") return `${colunaSql(c)} is not ${literalDeIs(v)}`;
       valores.push(v);
+      if (op === "not @>") return `not (${colunaSql(c)} @> $${valores.length}::jsonb)`;
       if (op === "not = any") return `not (${colunaSql(c)} = any($${valores.length}))`;
       if (op === "= any") return `${colunaSql(c)} = any($${valores.length})`;
       return `${colunaSql(c)} ${op} $${valores.length}`;
