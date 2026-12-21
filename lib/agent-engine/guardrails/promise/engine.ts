@@ -220,7 +220,10 @@ const MARCA_EM_DIGITO = /\p{Nd}[\ufe00-\ufe0f\u20e3]*(?![\ufe00-\ufe0f\u20e3])\p
 // qualquer marca entre eles, não é número nenhum.
 const VALOR_DO_EMOJI: Readonly<Record<string, string>> = { '🔟': '10', '💯': '100' };
 const EMOJI_NUMERO = /[\u{1F51F}\u{1F4AF}]/gu;
-const EMOJI_NUMERO_COLADO = /\p{Nd}[\u{1F51F}\u{1F4AF}]|[\u{1F51F}\u{1F4AF}][\p{Nd}\u{1F51F}\u{1F4AF}]/u;
+// Colado inclui o que fica entre eles sem dizer nada: espaço, outro pictograma, `.` e `,` ("R$ 💯 5",
+// "💯 000 Kz"). Letra e sinal de moeda separam: "Tudo certo 💯, R$ 450" é lido, e o 💯 ali é "perfeito".
+const EMOJI_NUMERO_COLADO =
+  /\p{Nd}[\s\p{Extended_Pictographic}.,]*[\u{1F51F}\u{1F4AF}]|[\u{1F51F}\u{1F4AF}][\s\p{Extended_Pictographic}.,]*[\p{Nd}\u{1F51F}\u{1F4AF}]/u;
 const KEYCAP_SEM_NUMERO = /[#*]\p{M}*\u20e3/u;
 const temNumeralEspecial = (texto: string): boolean =>
   MARCA_EM_DIGITO.test(texto) ||

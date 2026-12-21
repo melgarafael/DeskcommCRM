@@ -693,8 +693,21 @@ describe("o emoji de cem vale 100; colado a dígito, veta", () => {
     ["R$ 1\ufe0e\u{1F4AF}", undefined],
     ["R$ \u{1F4AF}\u03005", undefined],
     ["R$ #\u0305\u20e35", undefined],
+    ["R$ \u{1F4AF} 5", undefined],
+    ["R$\u{1F4AF} 9,90", undefined],
+    ["5 \u{1F4AF}%", undefined],
+    ["\u{1F4AF} 000 Kz", "AOA"],
+    ["R$ 1.\u{1F4AF}", undefined],
+    ["R$ \u{1F4AF} \u{1F4B5} 5", undefined],
   ] as const)("%j na org %s é numeral especial e veta", (candidata, moeda) => {
     expect(decide(candidata, { minPriceCents: 1 }, moeda).detail?.promise_kind).toBe("unreadable");
+  });
+
+  it("o 💯 como \"perfeito\", separado do preço por letra ou sinal de moeda, não veta", () => {
+    const tabela = { minPriceCents: 1000, maxDiscountPercent: 10, maxInstallments: 12 };
+    expect(decide("Tudo certo \u{1F4AF}, R$ 450", tabela)).toEqual({ allow: true });
+    expect(lidos("Tudo certo \u{1F4AF}, R$ 450")).toEqual(["price:45000"]);
+    expect(decide("Fechado \u{1F4AF} o plano sai por R$ 450.", tabela)).toEqual({ allow: true });
   });
 });
 
