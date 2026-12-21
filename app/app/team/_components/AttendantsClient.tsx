@@ -917,7 +917,7 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                             variant="ghost"
                             size="icon"
                             className="md:h-7 md:w-7 lg:w-auto lg:px-2"
-                            aria-label={`Editar horário de ${a.name}`}
+                            aria-label={t("Editar horário de {nome}").replace("{nome}", () => a.name)}
                             onClick={() => setScheduleFor(a)}
                           >
                             {/* Rótulo visível (item opcional da #2312): achar o
