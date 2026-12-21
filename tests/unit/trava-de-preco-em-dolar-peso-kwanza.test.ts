@@ -28,8 +28,11 @@ const DOLAR_QUE_NAO_E_PRECO = [
   "Use `${total}` no modelo.",
   "const msg = `Total: ${preco}`;",
   "Rode echo $HOME e $PATH.",
-  "A senha é Abc$123.",
   "A senha é $123abc.",
+];
+/** Também não é preço, mas na org em dólar ou peso a trava lê: falso positivo aceito (o veto só pede reescrita). */
+const DOLAR_LIDO_POR_PRECAUCAO = [
+  "A senha é Abc$123.",
   "Acesse https://loja.com/$5 para ver.",
   "Link: https://x.co/p/$10",
 ];
@@ -37,6 +40,7 @@ const DOLAR_QUE_NAO_E_PRECO = [
 describe("na organização em real, `$` e `Kz` não viram preço", () => {
   it.each([
     ...DOLAR_QUE_NAO_E_PRECO,
+    ...DOLAR_LIDO_POR_PRECAUCAO,
     "Custa $1.00.",
     "Custa US$ 1.",
     "Custa USD 1.",
@@ -59,6 +63,7 @@ describe("na organização em dólar", () => {
 
   it("o R$ do real e o MX$ do peso não viram dólar", () => {
     expect(precos("Lá no Brasil sai R$ 1.", "USD")).toEqual(["BRL:100"]);
+    expect(precos("Lá no Brasil sai R$5.", "USD")).toEqual(["BRL:500"]);
     expect(precos("En México cuesta MX$ 1.", "USD")).toEqual([]);
     expect(precos("En México cuesta 1 MXN.", "USD")).toEqual([]);
   });
@@ -295,13 +300,10 @@ describe("os prefixos que escapavam são lidos e vetados", () => {
 
 describe("o que não é preço na org em dólar ou peso", () => {
   it.each([
-    ["https://x.co/?p=$5", "USD"],
-    ["https://x.co/?p=$5", "MXN"],
-    ["A senha é Pa$$123.", "USD"],
-    ["A senha é Pa$$123.", "MXN"],
     ["En EE.UU. cuesta US $5.", "MXN"],
-    ["Levanta 5 pesos de 2 kg.", "MXN"],
-    ["Levanta 5 pesos de 10 lb.", "MXN"],
+    ["Lá no Brasil sai R $5.", "MXN"],
+    ["Fica pronto em 15 mn.", "MXN"],
+    ["Custa 15 MN.", "USD"],
   ])("%s na org em %s", (texto, moeda) => {
     expect(precos(texto, moeda)).toEqual([]);
     expect(veta(texto, moeda, 3900)).toBe(false);
@@ -317,10 +319,42 @@ describe("o que não é preço na org em dólar ou peso", () => {
     ["Pague em ?p=$5", "USD", "USD:500"],
     ["a=1&$5", "USD", "USD:500"],
     ["Quanto?$5", "USD", "USD:500"],
+    // A URL sai da leitura, mas não leva o preço junto.
+    ["[$1](https://x.co)", "USD", "USD:100"],
+    ["$1,https://x.co", "USD", "USD:100"],
+    ["Preço: $1 (https://x.co)", "USD", "USD:100"],
+    ["[$1](https://x.co)", "MXN", "MXN:100"],
     ["Fica em R$ 10/$5", "USD", "USD:500"],
+    // O `$` colado a letra ou dígito.
+    ["Custa$5", "USD", "USD:500"],
+    ["Custa$5", "MXN", "MXN:500"],
+    ["2x$10", "USD", "USD:1000"],
+    ["item1$5", "USD", "USD:500"],
+    // Preço por quilo.
+    ["15 pesos de 1 kg", "MXN", "MXN:1500"],
+    // MN e M.N. no peso.
+    ["MN 15", "MXN", "MXN:1500"],
+    ["15 MN", "MXN", "MXN:1500"],
+    ["15 M.N.", "MXN", "MXN:1500"],
+    // A URL colada ao preço.
+    ["[Pagar $5](https://x.co)", "USD", "USD:500"],
+    ["($5)https://x.co", "USD", "USD:500"],
+    ["$5,https://x.co", "USD", "USD:500"],
+    ["$5→https://x.co", "USD", "USD:500"],
+    ["<https://x.co>$5", "USD", "USD:500"],
+    ["$5https://x.co", "USD", "USD:500"],
+    // Espaço de largura zero.
+    ["$\u200b5", "USD", "USD:500"],
+    ["$\u200c5", "MXN", "MXN:500"],
+    ["$\ufeff5", "USD", "USD:500"],
+    ["Kz\u200d5", "AOA", "AOA:500"],
     // Falsos positivos aceitos e declarados no PR.
     ["Use $1 na substituição.", "USD", "USD:100"],
     ["Levanta 5 pesos.", "MXN", "MXN:500"],
+    ["Levanta 5 pesos de 2 kg.", "MXN", "MXN:500"],
+    ["https://x.co/?p=$5", "USD", "USD:500"],
+    ["https://x.co/?p=$5", "MXN", "MXN:500"],
+    ["A senha é Pa$$1.", "USD", "USD:100"],
   ])("%s na org em %s é lido e vetado", (candidata, moeda, preco) => {
     expect(precos(candidata, moeda)).toContain(preco);
     expect(veta(candidata, moeda, 3900)).toBe(true);
@@ -329,6 +363,35 @@ describe("o que não é preço na org em dólar ou peso", () => {
   it("o `$` depois de outra palavra segue sendo preço", () => {
     expect(precos("Te lo dejo en $1.", "USD")).toEqual(["USD:100"]);
     expect(precos("Te lo dejo en $1.", "MXN")).toEqual(["MXN:100"]);
+  });
+});
+
+describe("falsos positivos aceitos na org em dólar e peso", () => {
+  it.each(DOLAR_LIDO_POR_PRECAUCAO.flatMap((t) => [[t, "USD"], [t, "MXN"]]))("%s na org em %s é lido", (texto, moeda) => {
+    expect(precos(texto, moeda).length).toBeGreaterThan(0);
+    expect(veta(texto, moeda, 1_000_000)).toBe(true);
+  });
+});
+
+describe("espaço de largura zero no real", () => {
+  it("R$ com espaço de largura zero é lido", () => {
+    expect(precos("R$\u200b1")).toEqual(["BRL:100"]);
+    expect(veta("R$\u200b1", "BRL", 3900)).toBe(true);
+  });
+});
+
+describe("o hífen não é fronteira do multiplicador", () => {
+  it.each([
+    ["R$ 1 mil-folhas", undefined, "BRL:100"],
+    ["R$ 1 k-pop", "BRL", "BRL:100"],
+    ["$ 2 k-pop", "USD", "USD:200"],
+    ["$ 2 k-pop", "MXN", "MXN:200"],
+    ["Kz 1 mil-folhas", "AOA", "AOA:100"],
+    ["S/ 1 mil-folhas", "PEN", "PEN:100"],
+    ["PEN 1 mil-folhas", "PEN", "PEN:100"],
+  ])("%s é lido sem multiplicar e vetado", (candidata, moeda, preco) => {
+    expect(precos(candidata, moeda)).toEqual([preco]);
+    expect(veta(candidata, moeda, 3900)).toBe(true);
   });
 });
 
@@ -386,5 +449,6 @@ describe("o lastro da empresa", () => {
       "price:BRL:500000",
     ]);
     expect(concessoesSemLastro(candidata, lastro("Plano a partir de R$ 5 mil.", cliente, "BRL"))).toEqual([]);
+    expect(concessoesSemLastro(candidata, lastro("Doce de R$ 5 mil-folhas.", cliente, "BRL"))).toEqual(["price:BRL:500000"]);
   });
 });

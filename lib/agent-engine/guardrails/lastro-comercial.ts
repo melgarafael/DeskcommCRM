@@ -58,8 +58,9 @@ const FRASE_DE_CONDICAO = new RegExp(
 const PERCENTUAL = /(?<![\d.,])(\d{1,3}(?:,\d+)?)\s*(?:%|por\s*cento)/gi;
 // Só do lado da EMPRESA (só pode errar para PASSAR): o dono escreve "R$ 49.90", "R$ 5 mil"
 // ou uma tabela sem "R$" ("Limpeza;220,00"), que a leitura estrita lê errado ou não lê.
-// O multiplicador só na mesma linha, a um espaço: "R$ 5\nmil clientes" não é R$ 5.000.
-const PRECO_SOLTO = /(R\$|€|S\/\.?)\s*(\d[\d.,]*\d|\d)([\u0020\u00a0\u202f]?(?:mil|k)\b)?/gi;
+// O multiplicador só na mesma linha, a um espaço, e sem hífen depois: "R$ 5\nmil clientes" e
+// "R$ 5 mil-folhas" não são R$ 5.000.
+const PRECO_SOLTO = /(R\$|€|S\/\.?)\s*(\d[\d.,]*\d|\d)([\u0020\u00a0\u202f]?(?:mil|k)(?![\p{L}\p{N}-]))?/giu;
 const DECIMAL_SEM_MOEDA = /(?<![\d.,])\d{1,3}(?:\.\d{3})*,\d{2}(?![\d,])/g;
 // O kwanza escreve o milhar por ESPAÇO ("Plano;1 234,50"). A leitura acima pega só "234,50"; esta,
 // o número inteiro. As duas ficam, como na candidata, que registra as duas leituras do espaço.
