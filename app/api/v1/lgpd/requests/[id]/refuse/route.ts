@@ -12,8 +12,10 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * auditoria `lgpd.request_refused`.
  *
  * Só recusa o que `podeSerRecusado` aceita — `received` sem nenhuma passada
- * do worker (`attempts = 0`) e sem aprovação — nunca um pedido já executado,
- * nem em parte. Fora disso, 409.
+ * do worker (`attempts = 0`), ou o `pending_review` da trava da reinstalação
+ * recente que parou antes de qualquer efeito (`execucao_iniciada_em is null`)
+ * — nunca um pedido já executado, nem em parte, e nunca com aprovação manual.
+ * Fora disso, 409.
  *
  * ─── O AVISO AO TITULAR (#6739) ────────────────────────────────────────────
  *
@@ -43,7 +45,7 @@ import {
   prazoDeUmMes,
   sendAvisoArt12,
 } from "@/lib/lgpd/avisos-do-artigo-12";
-import { podeSerRecusado, RECUSAVEL } from "@/lib/lgpd/types";
+import { podeSerRecusado, RECUSAVEL, RECUSAVEL_NA_TRAVA } from "@/lib/lgpd/types";
 import { PAIS_PADRAO, perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 
 export const dynamic = "force-dynamic";
@@ -91,7 +93,7 @@ export async function POST(
 
   const { data: pedido, error: leituraErr } = await admin
     .from("lgpd_requests")
-    .select("id, request_type, status, attempts, request_payload, contact_id, received_at")
+    .select("id, request_type, status, attempts, error_message, execucao_iniciada_em, request_payload, contact_id, received_at")
     .eq("organization_id", orgId)
     .eq("id", id)
     .maybeSingle();
@@ -107,23 +109,38 @@ export async function POST(
     });
   }
 
-  // O MESMO fato do `podeSerRecusado`, agora no banco: se o worker assumiu o
-  // pedido nesse meio-tempo (o claim soma 1 a `attempts`), nenhuma linha casa.
-  // A aprovação que corresse junto leva o pedido a `processing` (e o rollback
-  // dela devolve o payload sem a marca), então o mesmo `where` a barra.
+  // O MESMO fato do `podeSerRecusado`, agora no banco. O ramo é escolhido
+  // pelo que foi lido, mas CADA `where` refaz todas as condições do ramo: se o
+  // worker assumiu o pedido nesse meio-tempo (o claim soma 1 a `attempts`), se
+  // a aprovação o levou a `processing`, se o payload ganhou `aprovacao_manual`
+  // ou se a marca `execucao_iniciada_em` apareceu, nenhuma linha casa.
+  //
+  // A marca de execução e a aprovação manual vão no where da recusa, não só
+  // na memória: `request_payload` sem `aprovacao_manual: true` é o operador
+  // JSONB `not cs` (o payload que não contém o par booleano true), e a coluna
+  // é `is null`. O payload de uma escrita concorrente que não contém o par
+  // (ausente ou `false`) continua passando, exatamente como o predicado em
+  // memória (`=== true`).
   //
   // O `request_payload` volta do PRÓPRIO update: é o payload como está na hora
   // em que a recusa é gravada, e não o da leitura acima. Uma `/art12` que
   // gravou o marcador dela entre a leitura e este update aparece aqui — a
   // guarda `ja_avisado` e a gravação de `aviso_recusa` decidem por ele.
-  const { data: recusado, error: gravacaoErr } = await admin
+  const recusa = admin
     .from("lgpd_requests")
     .update({ status: "refused", completed_at: new Date().toISOString() })
     .eq("organization_id", orgId)
     .eq("id", id)
-    .eq("status", RECUSAVEL.status)
-    .eq("attempts", RECUSAVEL.attempts)
-    .select("id, request_payload");
+    .not("request_payload", "cs", JSON.stringify({ aprovacao_manual: true }));
+  const recusaComWhere =
+    pedido.status === RECUSAVEL.status
+      ? recusa.eq("status", RECUSAVEL.status).eq("attempts", RECUSAVEL.attempts)
+      : recusa
+          .eq("status", RECUSAVEL_NA_TRAVA.status)
+          .eq("request_type", RECUSAVEL_NA_TRAVA.request_type)
+          .eq("error_message", RECUSAVEL_NA_TRAVA.error_message)
+          .is("execucao_iniciada_em", null);
+  const { data: recusado, error: gravacaoErr } = await recusaComWhere.select("id, request_payload");
   if (gravacaoErr) {
     return fail("internal_error", gravacaoErr.message, 500, { requestId });
   }

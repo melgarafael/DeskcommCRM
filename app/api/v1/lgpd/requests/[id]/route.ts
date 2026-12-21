@@ -55,7 +55,7 @@ export async function GET(
   const { data: request, error: reqErr } = await admin
     .from("lgpd_requests")
     .select(
-      "id, organization_id, request_type, source, contact_id, external_customer_id, status, attempts, received_at, due_at, completed_at, emergency, scope, error_message, result, request_payload, created_at, updated_at",
+      "id, organization_id, request_type, source, contact_id, external_customer_id, status, attempts, received_at, due_at, completed_at, emergency, scope, error_message, execucao_iniciada_em, result, request_payload, created_at, updated_at",
     )
     .eq("organization_id", orgId)
     .eq("id", id)
