@@ -16199,5 +16199,18 @@
   "Falha ao recusar a solicitação. Tente novamente.": "Failed to refuse the request. Try again.",
   "Esta solicitação já foi executada ou está em andamento e não pode ser recusada.": "This request has already been executed or is in progress and cannot be refused.",
   "Solicitação mudou de status durante a recusa.": "The request changed status during the refusal.",
-  "Recusado": "Refused"
+  "Recusado": "Refused",
+  "cobrança: leitura falhou ({codigo})": "billing: read failed ({codigo})",
+  "Última alteração em {data}.": "Last changed on {data}.",
+  "O rascunho foi salvo, mas o cadastro do agente não: {erro}": "The draft was saved, but the agent profile was not: {erro}",
+  "Rótulo da regra {n}": "Rule label {n}",
+  "relatório do dia não lido: {erro}": "daily report not read: {erro}",
+  "Não consegui ler o catálogo: {erro}": "Could not read the catalog: {erro}",
+  "Não consegui ler a fonte do catálogo: {erro}": "Could not read the catalog source: {erro}",
+  "Editar horário de {nome}": "Edit hours for {nome}",
+  "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.": "The connected calendar {nome} has not updated since {desde}. Its hours remain blocked as a precaution.",
+  "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": "{n} connected calendars are not updating. Their hours remain blocked as a precaution.",
+  "há {n} min": "{n} min ago",
+  "há {n} h": "{n} h ago",
+  "há {n} d": "{n} d ago"
 }
