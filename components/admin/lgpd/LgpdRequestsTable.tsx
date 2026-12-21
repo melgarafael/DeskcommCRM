@@ -59,6 +59,7 @@ const STATUS_LABELS: Record<AdminLgpdStatus, string> = {
   completed: "Concluído",
   failed: "Falhou",
   pending_review: "Revisão",
+  refused: "Recusado",
 };
 
 const STATUS_VARIANT: Record<
@@ -70,6 +71,7 @@ const STATUS_VARIANT: Record<
   completed: "outline",
   failed: "destructive",
   pending_review: "secondary",
+  refused: "outline",
 };
 
 const RISK_VARIANT: Record<

@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
 
 const querySchema = z.object({
   status: z
-    .enum(["received", "processing", "completed", "failed", "pending_review"])
+    .enum(["received", "processing", "completed", "failed", "pending_review", "refused"])
     .optional(),
   request_type: z
     .enum(["redact", "data_request", "store_redact"])

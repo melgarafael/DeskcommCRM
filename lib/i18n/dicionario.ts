@@ -7752,6 +7752,7 @@ export const DICIONARIO: Traducoes = {
   Recebido: { es: "Recibido" },
   Processando: { es: "Procesando" },
   "Revisão": { es: "Revisión" },
+  Recusado: { es: "Rechazado" },
   Vencido: { es: "Vencido" },
   "Crítico (<24h)": { es: "Crítico (<24h)" },
   "Alerta (>50%)": { es: "Alerta (>50%)" },

@@ -2,14 +2,16 @@
 import Link from "next/link";
 import { Warning } from "@/lib/ui/icons";
 import { AvisoFechavel } from "@/components/ui/AvisoFechavel";
-import type { AdminLgpdRequest } from "@/hooks/useAdminLGPDRequests";
+import type { AdminLgpdRequest, AdminLgpdStatus } from "@/hooks/useAdminLGPDRequests";
 import { useT } from "@/hooks/i18n/useT";
+import { STATUS_ENCERRADOS_SET } from "@/lib/lgpd/status-encerrados";
 
 interface LgpdRiskBannerProps {
   requests: AdminLgpdRequest[];
 }
 
-const TERMINAL_STATUSES = new Set(["completed", "failed"]);
+/** Derivado de `STATUS_ENCERRADOS` — não é uma segunda lista para divergir. */
+export const TERMINAL_STATUSES: ReadonlySet<AdminLgpdStatus> = STATUS_ENCERRADOS_SET;
 
 export function LgpdRiskBanner({ requests }: LgpdRiskBannerProps) {
   const t = useT();
