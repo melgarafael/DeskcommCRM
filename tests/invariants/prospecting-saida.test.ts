@@ -220,9 +220,13 @@ describe("saída configurável — uma vez por mensagem, do envio à entrega (ba
           { tenantId: org, leadId: c.contato, jobId, seq: 1, body: corpo },
           async (_key, messageId) => {
             const { rows } = await pool.query<{ id: string; status: string }>(
+              // O handler real carimba o motivo quando deixa a linha esperando o
+              // canal — é por ele que o vigia a reconhece (#6722).
               `insert into messages (id, organization_id, conversation_id, channel_session_id, contact_id,
-                                     type, direction, status, body, sent_via, sent_at)
-               values ($1, $2, $3, $4, $5, 'text', 'outbound', $6, $7, 'ai', now())
+                                     type, direction, status, body, sent_via, sent_at, metadata)
+               values ($1, $2, $3, $4, $5, 'text', 'outbound', $6, $7, 'ai', now(),
+                       case when $6 = 'queued' then '{"queued_reason":"channel_session_not_working"}'::jsonb
+                            else '{}'::jsonb end)
                on conflict (id) do update set status = excluded.status
                returning id, status`,
               [messageId, org, c.conversa, c.sessao, c.contato, desfecho, corpo],

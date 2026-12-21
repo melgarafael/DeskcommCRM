@@ -92,6 +92,14 @@ export async function encaminharAgendamento(admin: SupabaseClient, ag: Agendamen
       // antes de gravar o desfecho, a próxima reencontra a MESMA linha em vez de
       // mandar de novo (o handler devolve a linha já enviada no 23505).
       internalMessageId: idDaMensagem,
+      // Uma ocorrência, um envio ao provedor (#6450): se a linha já existe —
+      // inclusive `queued`, com o primeiro envio ainda em voo ou depois de a
+      // marcação de `sent` falhar — o replay devolve a linha sem chamar o
+      // provedor. O custo: se o processo cair entre o INSERT e o envio, a linha
+      // fica `queued` — no canal por QR o vigia (`redriveQueued`) a reenvia; nos outros
+      // canais ela fica parada e vira aviso na Central. O reenvio manual não
+      // alcança mensagem de automação (lib/messaging/reenvio.ts).
+      envioAgendadoIdempotente: true,
       requestId: chave,
     };
     const input: SendMessageInput = {

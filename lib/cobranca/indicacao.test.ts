@@ -277,6 +277,11 @@ describe("comissão — só assinatura paga gera valor a receber", () => {
     expect(comissaoCents(1)).toBe(0);
   });
 
+  it("⭐ bps 0 é comissão de 0% (não cai no padrão de 20%)", () => {
+    expect(comissaoCents(5000, 0)).toBe(0);
+    expect(linhasDaComissao([assinatura({})], 0)[0]?.comissaoCents).toBe(0);
+  });
+
   it("⭐ teste grátis, atraso, cancelada e 'paga' sem data de pagamento não contam", () => {
     const linhas = linhasDaComissao([
       assinatura({}),
@@ -630,5 +635,99 @@ describe("embed do plano — desambiguado pela FK do plano vigente", () => {
     const selects: string[] = [];
     expect(await chamar(clienteQueImitaOPostgrest(selects))).not.toBeNull();
     expect(selects[0]).toContain("cobranca_planos!cobranca_assinaturas_plano_id_fkey(");
+  });
+});
+
+/**
+ * #6442, saída 1 — o percentual da INSTALAÇÃO vira `bps` e chega às duas
+ * leituras por argumento (as duas já aceitavam outro percentual; agora alguém
+ * passa). Preço de R$ 50,00: 15% = R$ 7,50 (750 cents), diferente dos 20% do
+ * padrão (1000 cents).
+ */
+describe("percentual da instalação chega às duas leituras pelo bps", () => {
+  const ASSINATURA_PAGA = {
+    estado: "ativa",
+    periodo_pago_desde: "2026-11-01T00:00:00.000Z",
+    cobranca_planos: { nome: "Mensal", preco_cents: 5000, moeda: "BRL" },
+  };
+
+  it("⭐ relatorioDoIndicador repassa o bps recebido (15% em vez do padrão de 20%)", async () => {
+    let pagina = 0;
+    const client = {
+      from() {
+        const q = {
+          select: () => q,
+          eq: () => q,
+          not: () => q,
+          or: () => q,
+          order: () => q,
+          limit: async () =>
+            pagina++ === 0
+              ? {
+                  data: [{ id: OUTRA, display_name: "Empresa Indicada", cobranca_assinaturas: ASSINATURA_PAGA }],
+                  error: null,
+                }
+              : { data: [], error: null },
+        };
+        return q;
+      },
+    } as never;
+
+    const relatorio = await relatorioDoIndicador(client, EMPRESA, { bps: 1500 });
+    expect(relatorio?.linhas[0]?.comissaoCents).toBe(750);
+    expect(relatorio?.linhas[0]?.comissaoCents).not.toBe(1000);
+    expect(relatorio?.resumo[0]?.comissaoCents).toBe(750);
+  });
+
+  it("⭐ relatorioDasIndicacoes repassa o bps recebido (15% em vez do padrão de 20%)", async () => {
+    const PAGA = "bbbbbbbb-2222-4222-8222-222222222222";
+    const marcador = {
+      indicacao: {
+        codigo: "IND0B7C1F2E11",
+        indicador_organization_id: EMPRESA,
+        em: "2026-12-01T00:00:00.000Z",
+      },
+    };
+    let pagina = 0;
+    const client = {
+      auth: {
+        admin: {
+          getUserById: async (id: string) => ({ data: { user: { email: `${id}@exemplo.test` } }, error: null }),
+        },
+      },
+      from() {
+        const q = {
+          select: () => q,
+          eq: () => q,
+          not: () => q,
+          or: () => q,
+          order: () => q,
+          limit: async () =>
+            pagina++ === 0
+              ? {
+                  data: [
+                    {
+                      id: PAGA,
+                      display_name: "Paga",
+                      created_by: "dono-paga",
+                      settings: marcador,
+                      cobranca_assinaturas: ASSINATURA_PAGA,
+                    },
+                  ],
+                  error: null,
+                }
+              : { data: [], error: null },
+          in: async () => ({
+            data: [{ id: EMPRESA, display_name: "Empresa Indicadora", created_by: "dono-indicadora" }],
+            error: null,
+          }),
+        };
+        return q;
+      },
+    } as never;
+
+    const lista = await relatorioDasIndicacoes(client, { bps: 1500 });
+    expect(lista?.[0]?.comissao?.comissaoCents).toBe(750);
+    expect(lista?.[0]?.comissao?.comissaoCents).not.toBe(1000);
   });
 });
