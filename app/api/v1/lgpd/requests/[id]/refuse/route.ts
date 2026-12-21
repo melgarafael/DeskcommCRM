@@ -144,8 +144,8 @@ export async function POST(
   //
   // Nada daqui para baixo desfaz a recusa: o pedido JÁ está `refused`. O que
   // a resposta carrega é só o estado do envio (`aviso`). O motivo vai para a
-  // auditoria do aviso apenas em hash — o texto completo já está na auditoria
-  // de quem recusou e em `request_payload`.
+  // auditoria do aviso apenas em hash — o texto completo fica só na auditoria
+  // de quem recusou (`lgpd.request_refused`).
   const motivoHash = createHash("sha256").update(refused_reason).digest("hex").slice(0, 12);
 
   const perfil = await perfilDaOrganizacao(admin, orgId);
@@ -160,6 +160,33 @@ export async function POST(
   }
 
   const payload = (pedido.request_payload ?? {}) as Record<string, unknown>;
+
+  // A rota `/art12` também manda o aviso de recusa, e o pedido continua
+  // `received` depois dele (ela não muda o status). Se ela já avisou, o
+  // titular não recebe o segundo e-mail: mesma guarda dela (`kind`/`avisados`).
+  const art12 = (payload["art12"] ?? null) as
+    | { kind?: string; avisados?: string[] }
+    | null;
+  if (art12 && (art12.kind === "refusal" || (art12.avisados ?? []).includes("refusal"))) {
+    void audit({
+      action: "lgpd.refusal_notice_not_sent",
+      actorUserId: authz.user.id,
+      organizationId: orgId,
+      resourceType: "lgpd_request",
+      resourceId: id,
+      requestId,
+      metadata: {
+        causa: "ja_avisado",
+        motivo_hash: motivoHash,
+        request_type: pedido.request_type,
+      },
+    });
+    return ok(
+      { request_id: id, status: "refused", aviso: { enviado: false, causa: "ja_avisado" } },
+      { requestId },
+    );
+  }
+
   let emailTitular: string | null = null;
   if (pedido.contact_id) {
     const { data: contato } = await admin

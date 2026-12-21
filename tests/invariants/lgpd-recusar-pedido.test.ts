@@ -23,6 +23,8 @@ const h = vi.hoisted(() => ({
   audit: [] as Array<{ action: string; organizationId?: string; metadata?: Record<string, unknown> }>,
   enviados: [] as Array<{ to: string; subject: string; html: string; text: string }>,
   falharEnvio: false,
+  /** O roteador sem nenhum transporte (sem RESEND_API_KEY nem SMTP_HOST): a instalação nova. */
+  semTransporte: false,
   orgAtual: "",
   papel: "admin" as "viewer" | "agent" | "manager" | "admin",
   /** Roda depois de cada leitura do pedido pelo worker: a janela entre a leitura e o claim. */
@@ -50,6 +52,7 @@ vi.mock("@/lib/audit", () => ({
 }));
 vi.mock("@/lib/email/roteador", () => ({
   sendEmail: vi.fn(async (email: { to: string; subject: string; html: string; text: string }) => {
+    if (h.semTransporte) return { ok: false, error: "not_configured" };
     if (h.falharEnvio) return { ok: false, error: "smtp_failed", details: "recusa de teste" };
     h.enviados.push(email);
     return { ok: true, id: "m1" };
@@ -191,6 +194,7 @@ afterEach(() => {
   h.audit.length = 0;
   h.enviados.length = 0;
   h.falharEnvio = false;
+  h.semTransporte = false;
   h.orgAtual = ORG;
   h.papel = "admin";
 });
@@ -521,6 +525,58 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
     const falhas = h.audit.filter((a) => a.action === "lgpd.refusal_notice_not_sent");
     expect(falhas).toHaveLength(1);
     expect(falhas[0]!.metadata).toMatchObject({ causa: "falha_envio" });
+  });
+
+  it("sem e-mail configurado na instalação: recusa 200 com causa email_nao_configurado", async () => {
+    h.orgAtual = FORA;
+    h.semTransporte = true;
+    const contato = randomUUID();
+    await pool.query(
+      `insert into contacts(id, organization_id, name, display_name, phone_number, email)
+       values ($1, $2, 'Titular', 'Titular', '+5511999990005', 'titular.sem.smtp@exemplo.test')`,
+      [contato, FORA],
+    );
+    const id = await pedido({ org: FORA, contato });
+
+    const res = await chamar(id);
+
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as { data: { aviso?: Record<string, unknown> } };
+    expect(corpo.data.aviso).toMatchObject({ enviado: false, causa: "email_nao_configurado" });
+    expect((await lerPedido(id)).status).toBe("refused");
+    const ausencia = h.audit.filter((a) => a.action === "lgpd.refusal_notice_not_sent");
+    expect(ausencia).toHaveLength(1);
+    expect(ausencia[0]!.metadata).toMatchObject({ causa: "email_nao_configurado" });
+    expect(JSON.stringify(ausencia[0]!.metadata)).not.toContain(MOTIVO);
+  });
+
+  it("aviso de recusa já mandado pela rota /art12: a recusa não manda o segundo e-mail", async () => {
+    h.orgAtual = FORA;
+    const contato = randomUUID();
+    await pool.query(
+      `insert into contacts(id, organization_id, name, display_name, phone_number, email)
+       values ($1, $2, 'Titular', 'Titular', '+5511999990006', 'titular.avisado@exemplo.test')`,
+      [contato, FORA],
+    );
+    // O marcador que a /art12 grava ao avisar a recusa; o pedido segue `received`.
+    const id = await pedido({
+      org: FORA,
+      contato,
+      payload: { art12: { kind: "refusal", avisados: ["refusal"] } },
+    });
+
+    const res = await chamar(id);
+
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as { data: { aviso?: Record<string, unknown> } };
+    expect(corpo.data.aviso).toMatchObject({ enviado: false, causa: "ja_avisado" });
+    expect(h.enviados, "segundo e-mail de recusa ao titular").toHaveLength(0);
+    expect((await lerPedido(id)).status).toBe("refused");
+    const hash = createHash("sha256").update(MOTIVO).digest("hex").slice(0, 12);
+    const ausencia = h.audit.filter((a) => a.action === "lgpd.refusal_notice_not_sent");
+    expect(ausencia).toHaveLength(1);
+    expect(ausencia[0]!.metadata).toMatchObject({ causa: "ja_avisado", motivo_hash: hash });
+    expect(h.audit.filter((a) => a.action === "lgpd.refusal_notice_sent")).toHaveLength(0);
   });
 
   it("organização no Brasil: recusa 200 sem aviso nem auditoria de aviso", async () => {
