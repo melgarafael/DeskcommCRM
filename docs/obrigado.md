@@ -12,8 +12,8 @@ Um pedido de 10 segundos:
 **Por que ajuda:** a busca e as listas do GitHub levam as estrelas em conta. Cada estrela faz o
 DeskcommCRM aparecer para mais gente — e mais gente usando é mais gente achando e consertando defeito.
 
-**O que ela não faz:** não muda nada na sua instalação, não custa nada, não dá acesso a nada e não
-coloca você em lista nenhuma.
+**O que ela não faz:** não muda nada na sua instalação, não custa nada e não dá acesso a nada.
+Ela fica visível no seu perfil do GitHub, como qualquer estrela.
 
 Travou em algum passo? Pergunte em [Discussions](https://github.com/melgarafael/DeskcommCRM/discussions).
 
