@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { AGENT_CONFIG_DEFAULTS, agentConfigSchema } from "@/lib/ai/guardrails-schema";
 import { byteaToBuffer, decryptKey } from "@/lib/crypto/aes_gcm";
 import { logger } from "@/lib/logger";
+import { aplicarReguaDoAgenteDeVoz } from "@/lib/ai/agents/regua-do-agente-de-voz";
 
 export interface VoiceAgentConfig {
   id: string;
@@ -92,14 +93,12 @@ async function montarVoiceAgentConfig(
   };
 }
 
-export async function getActiveVoiceAgent(organizationId: string): Promise<VoiceAgentConfig | null> {
+export async function getActiveVoiceAgent(
+  organizationId: string,
+): Promise<VoiceAgentConfig | null> {
   const supabase = createAdminClient();
-  const { data, error } = await supabase
-    .from("ai_agents")
-    .select("id, system_prompt, config")
-    .eq("organization_id", organizationId)
-    .eq("channel", "voice")
-    .eq("is_active", true)
+  const consulta = supabase.from("ai_agents").select("id, system_prompt, config");
+  const { data, error } = await aplicarReguaDoAgenteDeVoz(consulta, organizationId)
     // #6777: queda determinística — o marcado como padrão primeiro, depois o
     // mais antigo (não existe índice único para "só um agente de voz ativo").
     .order("is_default", { ascending: false })
@@ -119,23 +118,19 @@ export async function getActiveVoiceAgent(organizationId: string): Promise<Voice
 
 /**
  * Agente de voz ESPECÍFICO de uma ligação (#6029), quando `voice_calls.ai_agent_id`
- * aponta para um agente da mesma organização. Mantém a mesma régua do ativo:
- * canal `voice` e agente ligado (`is_active = true`) — agente de texto, de outra
- * organização, inativo ou inexistente devolve `null` para o worker cair no ativo.
+ * aponta para um agente da mesma organização. Mantém a mesma régua do ativo
+ * (`aplicarReguaDoAgenteDeVoz`): canal `voice`, agente ligado (`is_active = true`),
+ * não pausado (`paused_at` nulo) e não arquivado (`archived_at` nulo) — agente de
+ * texto, de outra organização, inativo, pausado, arquivado ou inexistente devolve
+ * `null` para o worker cair no ativo (#6776).
  */
 export async function getVoiceAgentById(
   organizationId: string,
   agentId: string,
 ): Promise<VoiceAgentConfig | null> {
   const supabase = createAdminClient();
-  const { data, error } = await supabase
-    .from("ai_agents")
-    .select("id, system_prompt, config")
-    .eq("id", agentId)
-    .eq("organization_id", organizationId)
-    .eq("channel", "voice")
-    .eq("is_active", true)
-    .maybeSingle();
+  const consulta = supabase.from("ai_agents").select("id, system_prompt, config").eq("id", agentId);
+  const { data, error } = await aplicarReguaDoAgenteDeVoz(consulta, organizationId).maybeSingle();
 
   if (error || !data) return null;
 
