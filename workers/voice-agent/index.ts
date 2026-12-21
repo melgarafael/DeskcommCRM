@@ -55,7 +55,7 @@ import { AudioSocketCallBridge } from "./audioSocketBridge";
 import { montarAgendaDaVoz } from "./agenda-da-voz";
 import { idsDaLinhaDoCanal, uuidDoAudioSocketDeEntrada } from "./canal-de-entrada";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getActiveVoiceAgent } from "@/lib/ai/agents";
+import { getActiveVoiceAgent, getVoiceAgentById } from "@/lib/ai/agents";
 import { resolveOrCreateCallerContact, type ContatoDaChamada } from "@/lib/voip/resolve-caller";
 import {
   deveRecusarChamada,
@@ -423,7 +423,19 @@ export async function handleAudioSocketConnection(socket: net.Socket, uuid: stri
     return;
   }
 
-  const agent = await getActiveVoiceAgent(callRow.organization_id);
+  // Agente da ligação (#6029): `voice_calls.ai_agent_id` manda quando aponta
+  // para um agente de voz da mesma organização; nulo, inválido, de outra org,
+  // de outro canal ou inativo cai no ativo da organização, como antes.
+  const aiAgentId = typeof callRow.ai_agent_id === "string" ? callRow.ai_agent_id.trim() : "";
+  let agent = aiAgentId ? await getVoiceAgentById(callRow.organization_id, aiAgentId) : null;
+  if (aiAgentId && !agent) {
+    console.warn(
+      `[audiosocket] agente de voz ${aiAgentId} não serve pra org ${callRow.organization_id} — usando o agente ativo`,
+    );
+  }
+  if (!agent) {
+    agent = await getActiveVoiceAgent(callRow.organization_id);
+  }
   if (!agent) {
     console.error(`[audiosocket] nenhum agente de voz ativo pra org ${callRow.organization_id}`);
     socket.end();
