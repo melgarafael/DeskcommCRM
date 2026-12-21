@@ -73,7 +73,6 @@
  */
 
 import type { AdminLgpdStatus } from "@/hooks/useAdminLGPDRequests";
-import type { LgpdRequestStatus } from "@/lib/lgpd/types";
 
 import { diasDeAtraso, horasAteOFimDoPrazo } from "./sla";
 import { STATUS_ENCERRADOS_SET } from "./status-encerrados";
@@ -177,19 +176,19 @@ export function contagemDoPrazo(
  *
  * ## Pedido encerrado não tem prazo correndo (#6753)
  *
- * Com `status` em `STATUS_ENCERRADOS`, a coluna diz "—", como `contagemDoPrazo`
- * na plataforma. Sem isso, a linha de um pedido concluído mostrava "—" no SLA e,
- * ao lado, "11d atrasado" em vermelho. `status` é opcional e vem por último pelo
- * mesmo motivo do 4º argumento de `computeSlaBucket`: as chamadas de três
- * argumentos continuam valendo.
+ * Com `status` em `TERMINAIS`, a coluna diz "—", como `contagemDoPrazo` na
+ * plataforma. Sem isso, a linha de um pedido concluído mostrava "—" no SLA e,
+ * ao lado, "11d atrasado" em vermelho. `status` é OBRIGATÓRIO e vem na mesma
+ * posição de `contagemDoPrazo`: opcional, uma chamada que esquecesse de passá-lo
+ * voltaria ao defeito com o typecheck verde.
  */
 export function distanciaDoPrazo(
   dueAt: string | null,
+  status: AdminLgpdStatus,
   t: (texto: string) => string = semTraduzir,
   agora: Date = new Date(),
-  status?: LgpdRequestStatus,
 ): { label: string; urgent: boolean } {
-  if (status && STATUS_ENCERRADOS_SET.has(status)) return { label: "—", urgent: false };
+  if (TERMINAIS.has(status)) return { label: "—", urgent: false };
   if (!dueAt) return { label: "—", urgent: false };
   const horas = horasAteOFimDoPrazo(dueAt, agora);
   if (horas === null) return { label: dueAt, urgent: false };

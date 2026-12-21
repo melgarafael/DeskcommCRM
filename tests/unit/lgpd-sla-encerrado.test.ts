@@ -232,19 +232,15 @@ describe("distanciaDoPrazo (coluna Vence) com status encerrado (#6753)", () => {
   const t = (texto: string) => texto;
 
   it.each(STATUS_ENCERRADOS)("status %s: \"—\" sem vermelho, vencido ou não", (status) => {
-    expect(distanciaDoPrazo(prazoVencido, t, agora, status)).toEqual({ label: "—", urgent: false });
-    expect(distanciaDoPrazo(prazoFuturo, t, agora, status)).toEqual({ label: "—", urgent: false });
+    expect(distanciaDoPrazo(prazoVencido, status, t, agora)).toEqual({ label: "—", urgent: false });
+    expect(distanciaDoPrazo(prazoFuturo, status, t, agora)).toEqual({ label: "—", urgent: false });
   });
 
   it("status aberto com prazo vencido continua atrasado e urgente", () => {
-    expect(distanciaDoPrazo(prazoVencido, t, agora, "received")).toEqual({
+    expect(distanciaDoPrazo(prazoVencido, "received", t, agora)).toEqual({
       label: "1d atrasado",
       urgent: true,
     });
-  });
-
-  it("a assinatura de três argumentos segue compatível", () => {
-    expect(distanciaDoPrazo(prazoVencido, t, agora)).toEqual({ label: "1d atrasado", urgent: true });
   });
 });
 
