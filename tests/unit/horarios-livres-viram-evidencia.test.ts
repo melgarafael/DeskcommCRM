@@ -72,7 +72,14 @@ const RESULTADO_DOS_HORARIOS = {
   fuso_da_regra: FUSO,
   publicou_horarios: true,
   fuso_suposto: false,
-  fontes_defasadas: [],
+  fontes_defasadas: [
+    {
+      conexaoId: "c-ana",
+      situacao: "token_expired",
+      nome: "Google · ana@clinica.com",
+      desde: "2026-11-18T10:00:00.000Z",
+    },
+  ],
   agenda_externa_nunca_lida: false,
 };
 

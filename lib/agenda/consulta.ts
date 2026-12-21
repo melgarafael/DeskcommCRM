@@ -81,11 +81,12 @@ import { lerJornadaDoBanco } from "./jornada";
 import {
   agendaExternaNuncaLida,
   ocupadosDoDono,
+  type FonteDefasada,
   type LinhaDeAgendamento,
   type LinhaDeEventoExterno,
   type OQueOcupa,
 } from "./ocupados";
-import type { SituacaoDaConexao, SituacaoDoAgendamento } from "./tipos";
+import type { SituacaoDoAgendamento } from "./tipos";
 
 /** Teto de dias por consulta: uma varredura de ano inteiro é erro de chamada, não pedido. */
 export const MAXIMO_DE_DIAS = 62;
@@ -156,7 +157,7 @@ export type ResultadoDaConsulta =
       publicouHorarios: boolean;
       /** DECISÃO 20.2: o fuso veio do default, ninguém escolheu — e a IA oferece horário com ele. */
       fusoSuposto: boolean;
-      fontesDefasadas: SituacaoDaConexao[];
+      fontesDefasadas: FonteDefasada[];
       /**
        * NENHUMA conexão viva jamais sincronizou.
        *
@@ -521,13 +522,16 @@ export async function horariosLivresDaOrg(
 }
 
 
-/** Uma linha de `fn_agenda_ocupacao_google_do_dono` — as cinco colunas que a função declara, e só elas. */
+/** Uma linha de `fn_agenda_ocupacao_google_do_dono` — as oito colunas que a função declara, e só elas. */
 interface LinhaDaOcupacaoDoGoogle {
   starts_at: string;
   ends_at: string;
   transparency: string;
   status: string;
   connection_status: string | null;
+  connection_id: string | null;
+  connection_email: string | null;
+  connection_last_sync_at: string | null;
 }
 
 export interface ParametrosDaOcupacao {
@@ -632,6 +636,9 @@ export async function coletaOQueOcupa(
             transparency: linha.transparency,
             status: linha.status,
             situacaoDaConexao: linha.connection_status ?? "error",
+            conexaoId: linha.connection_id ?? null,
+            conexaoEmail: linha.connection_email ?? null,
+            ultimaSincronizacao: linha.connection_last_sync_at ?? null,
           }) satisfies LinhaDeEventoExterno,
       ),
     ),

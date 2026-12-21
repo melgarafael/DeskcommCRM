@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DURACAO_MAXIMA_MIN, DURACAO_MINIMA_MIN, duracaoEscolhidaValida } from "@/lib/agenda/duracao-escolhida";
 import { dataDeParede, instanteDe } from "@/lib/agenda/fuso";
+import { formatarDesdeDaConexao } from "@/lib/agenda/rotulo-de-defasagem";
 import { ApiError } from "@/lib/api/types";
 import { CaretLeft, CaretRight, CheckCircle, Clock, MapPin, Warning } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
@@ -192,8 +193,8 @@ export function PainelDeMarcacao({
    * distinguir "carregando" de "este mês acabou" — ver a abertura, abaixo.
    */
   mesCarregado?: Date | null;
-  /** Agenda conectada que parou de atualizar: o horário fica bloqueado, e a tela diz desde quando. */
-  fontesDefasadas?: Array<{ nome?: string; desde?: string }>;
+  /** Agenda conectada que parou de atualizar: o horário fica bloqueado, e a tela diz qual e desde quando (`desde` em ISO ou `null`). */
+  fontesDefasadas?: Array<{ nome: string; desde: string | null }>;
   /**
    * Quem vai ser atendido, e se ele aceita receber mensagem.
    *
@@ -1081,8 +1082,10 @@ export function PainelDeMarcacao({
               ? t(
                   "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.",
                 )
-                  .replace("{nome}", () => fontesDefasadas[0]?.nome ?? "")
-                  .replace("{desde}", () => fontesDefasadas[0]?.desde ?? "algum tempo")
+                  .replace("{nome}", () => fontesDefasadas[0]?.nome ?? "Google")
+                  .replace("{desde}", () =>
+                    formatarDesdeDaConexao(fontesDefasadas[0]?.desde ?? null, agora, localeDaData, t),
+                  )
               : t(
                   "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.",
                 ).replace("{n}", () => String(fontesDefasadas.length))}

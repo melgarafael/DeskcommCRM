@@ -268,6 +268,54 @@ describe("(c) o Atendente lê a lista de pessoas da agenda", () => {
  *   grep -rn "vêm de \`/api/v1/team\`" app/                             → 0
  *   grep -rn "leitura de \`/api/v1/team\`" app/                         → 0
  */
+describe("(e) o aviso de agenda parada diz QUAL agenda e DESDE QUANDO", () => {
+  it("UMA conexão: frase singular com nome e data formatada, nunca o ISO cru", () => {
+    montar({
+      fontesDefasadas: [
+        {
+          nome: "Google · ana@clinica.com",
+          desde: new Date(2026, 8, 15, 18, 30).toISOString(),
+        },
+      ],
+    });
+
+    const texto = screen.getByTestId("fontes-defasadas").textContent ?? "";
+    expect(texto).toContain(
+      "A agenda conectada Google · ana@clinica.com não atualiza desde hoje às 18:30.",
+    );
+    expect(texto).not.toContain("algum tempo");
+    expect(texto).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it("DUAS conexões: o plural conta 2 CONEXÕES, não situações", () => {
+    montar({
+      fontesDefasadas: [
+        {
+          nome: "Google · ana@clinica.com",
+          desde: new Date(2026, 8, 14, 18, 30).toISOString(),
+        },
+        {
+          nome: "Google · bia@clinica.com",
+          desde: new Date(2026, 8, 5, 14, 5).toISOString(),
+        },
+      ],
+    });
+
+    const texto = screen.getByTestId("fontes-defasadas").textContent ?? "";
+    expect(texto).toContain("2 agendas conectadas não estão atualizando.");
+    expect(texto).not.toContain("A agenda conectada");
+  });
+
+  it("sem última sincronização, usa a chave traduzida `algum tempo`", () => {
+    montar({ fontesDefasadas: [{ nome: "Google · ana@clinica.com", desde: null }] });
+
+    const texto = screen.getByTestId("fontes-defasadas").textContent ?? "";
+    expect(texto).toContain(
+      "A agenda conectada Google · ana@clinica.com não atualiza desde algum tempo.",
+    );
+  });
+});
+
 describe("(d) a agenda não atribui a lista de pessoas à rota da equipe", () => {
   it("a tela e a página não chamam `/api/v1/team`", () => {
     for (const arquivo of ["app/app/agenda/_client.tsx", "app/app/agenda/page.tsx"]) {

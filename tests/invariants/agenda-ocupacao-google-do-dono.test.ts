@@ -25,8 +25,9 @@ import { GOV_AGENT_A, GOV_AGENT_B, GOV_MANAGER, GOV_ORG, seedGov } from "./gov-h
  * 4. Pertencimento conferido no corpo: quem é de OUTRA organização recebe zero,
  *    mesmo passando o `p_org` certo.
  * 5. `anon` não executa (as duas origens de EXECUTE revogadas).
- * 6. O que volta é ocupação: as colunas são as cinco declaradas, e o TÍTULO do
- *    evento não aparece em lugar nenhum da resposta.
+ * 6. O que volta é ocupação: as colunas são as oito declaradas (as cinco de
+ *    ocupação + identidade/e-mail/última sincronização da conexão), e o TÍTULO
+ *    do evento não aparece em lugar nenhum da resposta.
  * 7. `service_role` (a ferramenta MCP, sem JWT) continua lendo.
  *
  * Conectar como `postgres` mediria NADA: aqui é `set local role` + claims.
@@ -176,10 +177,23 @@ describe("fn_agenda_ocupacao_google_do_dono", () => {
     });
   });
 
-  it("devolve ocupação, nunca conteúdo: cinco colunas, e o título não aparece", async () => {
+  it("devolve ocupação, nunca conteúdo: oito colunas, e o título não aparece", async () => {
     const r = await como(usuario(GOV_AGENT_B), OCUPACAO, [GOV_ORG, GOV_AGENT_A, ...JANELA]);
-    expect(r.fields.map((f) => f.name)).toEqual(["starts_at", "ends_at", "transparency", "status", "connection_status"]);
+    expect(r.fields.map((f) => f.name)).toEqual([
+      "starts_at",
+      "ends_at",
+      "transparency",
+      "status",
+      "connection_status",
+      "connection_id",
+      "connection_email",
+      "connection_last_sync_at",
+    ]);
+    expect(r.rows[0].connection_id).toBe(CONEXAO_DO_DONO);
+    expect(r.rows[0].connection_email).toBe(`${CONEXAO_DO_DONO}@invariant.test`);
+    expect(r.rows[0].connection_last_sync_at).not.toBeNull();
     expect(JSON.stringify(r.rows)).not.toContain("Cirurgia");
+    expect(JSON.stringify(r.rows)).not.toContain(TITULO_SIGILOSO);
   });
 
   it("service_role (a ferramenta MCP, sem JWT) continua lendo", async () => {
