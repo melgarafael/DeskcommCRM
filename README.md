@@ -27,6 +27,8 @@
 
 <img src="docs/assets/demo-deskcomm.gif" alt="Demonstração do DeskcommCRM: agentes de IA, funil de vendas e prospecção" width="800">
 
+⭐ **Se o DeskcommCRM te ajuda, deixe uma estrela:** é o botão **Star**, no topo desta página (com a sua conta do GitHub logada). É grátis, leva um segundo e é o que faz o projeto aparecer para mais gente.
+
 </div>
 
 ---
@@ -38,7 +40,7 @@
 > [runbook de produção](docs/runbooks/waha-hostgator.md) já assume esse ambiente.
 >
 > **[👉 Assinar a VPS HostGator com desconto da parceria](https://www.hostgator.com.br/52708-141-3-52.html)** —
-> datacenter em São Paulo, ideal pro WhatsApp rodando 24/7. *(link de parceiro — assinar por ele apoia o projeto e sai mais barato)*
+> datacenter em São Paulo, ideal pro WhatsApp rodando 24/7. *(link de afiliado — o projeto recebe uma comissão quando você assina por ele, e sai mais barato)*
 >
 > **Ainda não tem servidor?** Rode isto **no seu computador** (macOS, Linux ou WSL). Ele diz
 > qual plano contratar — com os números do runbook, não um "depende" — e te devolve o
@@ -90,7 +92,7 @@ Se faltar Docker, o instalador pergunta e instala sozinho.
 
 | Item | Onde conseguir |
 |---|---|
-| **VPS com Docker** | [HostGator](https://www.hostgator.com.br/52708-141-3-52.html) (parceria) — ou qualquer VPS com Docker. 4 GB de RAM recomendados |
+| **VPS com Docker** | [HostGator](https://www.hostgator.com.br/52708-141-3-52.html) (parceria; link de afiliado) — ou qualquer VPS com Docker. 4 GB de RAM recomendados |
 | **Domínio** | Um registro **A** apontando pro IP da VPS (ex.: `crm.suaempresa.com.br`) |
 | **Banco** | Conta grátis no [supabase.com](https://supabase.com) — 3 chaves + connection string do **Session pooler**. Se o projeto ficar fora do ar parado (`522` ou `PGRST002` por horas), o compute Nano do plano grátis pode não bastar: [veja o runbook](docs/runbooks/custo-e-cota-do-supabase.md#6-quando-o-compute-nano-do-plano-grátis-não-basta). Outro caminho é o [Supabase na mesma VPS](.agents/skills/deskcomm-instalar/references/supabase-local.md), com o `hostgator-setup-kit/install-single-server.sh`: 4 GB de RAM no mínimo, 8 recomendados e uns 40 GB de disco — só para instalação nova |
 | **IA** | Uma chave de **OpenRouter**, **Anthropic** ou **OpenAI** — o instalador pergunta qual você quer |
@@ -491,6 +493,8 @@ Entre os invariantes está o **teste de isolamento RLS**: cria 2 organizações,
 ## 🤝 Contribuindo
 
 Esse projeto é open source pra comunidade. Toda contribuição é bem-vinda — desde fix de typo em doc até feature nova.
+
+**A forma mais rápida de ajudar não é código:** dê uma estrela no [repositório](https://github.com/melgarafael/DeskcommCRM). Ela faz o projeto aparecer para mais gente na busca do GitHub e mostra que ele já foi útil para alguém.
 
 **Antes de abrir PR:**
 

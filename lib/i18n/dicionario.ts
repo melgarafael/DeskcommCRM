@@ -19489,6 +19489,11 @@ export const DICIONARIO: Traducoes = {
   "Sem TLS (rede local confiável)": { es: "Sin TLS (red local de confianza)" },
   PostgreSQL: { es: "PostgreSQL" },
   MySQL: { es: "MySQL" },
+  Oracle: { es: "Oracle" },
+  "Service name": { es: "Nombre del servicio" },
+  "O service name aceita só letras, números e . _ $ # -": {
+    es: "El nombre del servicio solo acepta letras, números y . _ $ # -",
+  },
   "Nenhuma tabela liberada ainda. Marque acima, em “O que o assistente pode ver”, as que podem ser lidas.": {
     es: "Ninguna tabla habilitada todavía. Marca arriba, en “Qué puede ver el asistente”, las que se pueden leer.",
   },
@@ -26328,6 +26333,9 @@ export const DICIONARIO: Traducoes = {
   "Editar horário de {nome}": { es: "Editar horario de {nome}" },
   "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.": { es: "La agenda conectada {nome} no se actualiza desde {desde}. Sus horarios siguen bloqueados por precaución." },
   "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": { es: "{n} agendas conectadas no se están actualizando. Sus horarios siguen bloqueados por precaución." },
+  "algum tempo": { es: "algún tiempo" },
+  "hoje às {hora}": { es: "hoy a las {hora}" },
+  "ontem às {hora}": { es: "ayer a las {hora}" },
   "há {n} min": { es: "hace {n} min" },
   "há {n} h": { es: "hace {n} h" },
   "há {n} d": { es: "hace {n} d" },
