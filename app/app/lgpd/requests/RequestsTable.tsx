@@ -31,6 +31,7 @@ import {
   type LgpdRequestType,
   type SlaBucket,
 } from "@/hooks/useLgpdRequests";
+import { STATUS_ENCERRADOS } from "@/lib/lgpd/types";
 import { SlaBanner } from "./SlaBanner";
 
 // ── Label helpers ─────────────────────────────────────────────────────────────
@@ -320,9 +321,13 @@ export function RequestsTable({
                       {due.label}
                     </TableCell>
                     <TableCell className="max-md:hidden">
-                      <Badge variant={SLA_VARIANT[r.sla_bucket]} className="text-xs">
-                        {t(SLA_LABELS[r.sla_bucket])}
-                      </Badge>
+                      {STATUS_ENCERRADOS.includes(r.status) ? (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      ) : (
+                        <Badge variant={SLA_VARIANT[r.sla_bucket]} className="text-xs">
+                          {t(SLA_LABELS[r.sla_bucket])}
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell className="max-md:p-0">
                       <Badge
