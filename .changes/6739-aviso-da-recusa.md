@@ -8,6 +8,6 @@ Quando quem administra a empresa recusa um pedido LGPD que nada tinha executado,
 
 A recusa nunca deixa de valer por causa do aviso: pedido sem e-mail do titular (por exemplo, o `store/redact` da Nuvemshop) ou falha no envio de e-mail responde 200 com o estado do aviso e registra a ausência/falha em auditoria (`lgpd.refusal_notice_not_sent`).
 
-A janela de recusa passa a dizer isso antes da confirmação: fora do Brasil, o motivo escrito ali pode chegar ao titular por e-mail; no Brasil, fica só na auditoria. E o titular que já recebeu o aviso de recusa pela rota do art. 12.º não recebe um segundo e-mail ao recusar o pedido (a auditoria registra `lgpd.refusal_notice_not_sent` com a causa `ja_avisado`).
+A janela de recusa passa a dizer isso antes da confirmação, pelo país cadastrado em Configurações › Organização: com Portugal ou Outro país, o motivo escrito ali pode chegar ao titular por e-mail; com Brasil ou com o país em branco, nada é enviado e o motivo fica só na auditoria. Depois de confirmar, a tela diz o que aconteceu com o aviso: enviado, não enviado porque o e-mail não está configurado, sem e-mail do titular, falha no envio, já avisado antes (e então o motivo digitado agora não chegou ao titular) ou país sem aviso. O titular que já recebeu o aviso de recusa pela rota do art. 12.º, mesmo que o pedido tenha sido prorrogado depois, não recebe um segundo e-mail (a auditoria registra `lgpd.refusal_notice_not_sent` com a causa `ja_avisado`), e o marcador desse aviso continua no pedido depois da recusa.
 
 Nada a fazer na atualização.

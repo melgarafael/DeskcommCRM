@@ -111,6 +111,11 @@ export async function POST(
   // pedido nesse meio-tempo (o claim soma 1 a `attempts`), nenhuma linha casa.
   // A aprovação que corresse junto leva o pedido a `processing` (e o rollback
   // dela devolve o payload sem a marca), então o mesmo `where` a barra.
+  //
+  // O `request_payload` volta do PRÓPRIO update: é o payload como está na hora
+  // em que a recusa é gravada, e não o da leitura acima. Uma `/art12` que
+  // gravou o marcador dela entre a leitura e este update aparece aqui — a
+  // guarda `ja_avisado` e a gravação de `aviso_recusa` decidem por ele.
   const { data: recusado, error: gravacaoErr } = await admin
     .from("lgpd_requests")
     .update({ status: "refused", completed_at: new Date().toISOString() })
@@ -118,7 +123,7 @@ export async function POST(
     .eq("id", id)
     .eq("status", RECUSAVEL.status)
     .eq("attempts", RECUSAVEL.attempts)
-    .select("id");
+    .select("id, request_payload");
   if (gravacaoErr) {
     return fail("internal_error", gravacaoErr.message, 500, { requestId });
   }
@@ -159,11 +164,24 @@ export async function POST(
     );
   }
 
-  const payload = (pedido.request_payload ?? {}) as Record<string, unknown>;
+  // Depois de `refused`, ninguém mais escreve neste payload: a `/art12` só grava
+  // em pedido aberto, o alarme de prazo e os workers filtram pelo status que
+  // leram, e a aprovação não alcança pedido recusado. Por isso o payload que o
+  // update devolveu é a base certa para a guarda e para a mesclagem abaixo — e
+  // o marcador `art12` (a única cópia do motivo por extenso daquele aviso)
+  // atravessa a gravação de `aviso_recusa` intacto.
+  //
+  // O que esta rota NÃO fecha: a `/art12` manda o e-mail ANTES de gravar o
+  // marcador. Uma recusa que caia entre esse envio e essa gravação não vê o
+  // marcador e avisa de novo (e a `/art12`, achando o pedido já `refused`, não
+  // grava mais nada). A janela é da `/art12` e fica declarada no #6749.
+  const payload = (recusado[0]?.request_payload ?? {}) as Record<string, unknown>;
 
   // A rota `/art12` também manda o aviso de recusa, e o pedido continua
   // `received` depois dele (ela não muda o status). Se ela já avisou, o
   // titular não recebe o segundo e-mail: mesma guarda dela (`kind`/`avisados`).
+  // `avisados` importa sozinho: recusar e depois prorrogar pela `/art12` deixa
+  // `kind = "extension"` com a recusa só na lista.
   const art12 = (payload["art12"] ?? null) as
     | { kind?: string; avisados?: string[] }
     | null;

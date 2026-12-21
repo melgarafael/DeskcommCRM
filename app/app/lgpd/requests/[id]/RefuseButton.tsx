@@ -22,6 +22,57 @@ import { Label } from "@/components/ui/label";
 import { apiClient } from "@/lib/api/client";
 import { podeSerRecusado } from "@/lib/lgpd/types";
 
+/** O estado do aviso ao titular que a rota devolve junto da recusa (#6739). */
+interface AvisoDaRecusa {
+  enviado?: boolean;
+  causa?: string;
+}
+
+/**
+ * O que quem recusou precisa saber sobre o aviso ao titular. A recusa já está
+ * gravada em todos os casos; o que muda é se o motivo digitado chegou a ele.
+ */
+export function desfechoDoAviso(
+  aviso: AvisoDaRecusa | undefined,
+  t: (texto: string) => string,
+): { tom: "success" | "warning"; texto: string } {
+  if (aviso?.enviado) {
+    return {
+      tom: "success",
+      texto: t("Solicitação recusada. O aviso da recusa, com o motivo, foi enviado por e-mail ao titular."),
+    };
+  }
+  switch (aviso?.causa) {
+    case "email_nao_configurado":
+      return {
+        tom: "warning",
+        texto: t("Solicitação recusada. O aviso ao titular não foi enviado porque o envio de e-mail não está configurado nesta instalação."),
+      };
+    case "falha_envio":
+      return {
+        tom: "warning",
+        texto: t("Solicitação recusada. O envio do aviso ao titular falhou; o motivo ficou na auditoria."),
+      };
+    case "sem_email":
+      return {
+        tom: "warning",
+        texto: t("Solicitação recusada. O aviso não foi enviado porque o pedido não tem e-mail do titular."),
+      };
+    case "ja_avisado":
+      return {
+        tom: "warning",
+        texto: t("Solicitação recusada. O titular já tinha recebido um aviso de recusa antes, por isso nada foi enviado agora: o motivo digitado aqui não chegou a ele."),
+      };
+    case "so_fora_do_brasil":
+      return {
+        tom: "success",
+        texto: t("Solicitação recusada. Pelo país da empresa, nenhum aviso é enviado ao titular; o motivo ficou só na auditoria."),
+      };
+    default:
+      return { tom: "success", texto: t("Solicitação recusada.") };
+  }
+}
+
 interface RefuseButtonProps {
   requestId: string;
   status: string;
@@ -37,7 +88,10 @@ export function RefuseButton({ requestId, status, attempts, requestPayload }: Re
   const [open, setOpen] = useState(false);
   const { mutate, isPending } = useMutation({
     mutationFn: (refused_reason: string) =>
-      apiClient.post(`/api/v1/lgpd/requests/${requestId}/refuse`, { refused_reason }),
+      apiClient.post<{ data?: { aviso?: AvisoDaRecusa } }>(
+        `/api/v1/lgpd/requests/${requestId}/refuse`,
+        { refused_reason },
+      ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["lgpd-request", requestId] });
       void queryClient.invalidateQueries({ queryKey: ["lgpd-requests"] });
@@ -51,8 +105,10 @@ export function RefuseButton({ requestId, status, attempts, requestPayload }: Re
   function handleConfirm() {
     if (!isValid) return;
     mutate(reason.trim(), {
-      onSuccess: () => {
-        toast.success(t("Solicitação recusada."));
+      onSuccess: (resposta) => {
+        const { tom, texto } = desfechoDoAviso(resposta?.data?.aviso, t);
+        if (tom === "warning") toast.warning(texto, { duration: 10_000 });
+        else toast.success(texto, { duration: 8_000 });
         setOpen(false);
         setReason("");
       },
@@ -76,7 +132,7 @@ export function RefuseButton({ requestId, status, attempts, requestPayload }: Re
           <AlertDialogTitle>{t("Recusar solicitação")}</AlertDialogTitle>
           <AlertDialogDescription>
             {t(
-              "Recuse quando a solicitação não é desta empresa ou não procede. Nenhum dado é apagado e o aviso de prazo para. Se a empresa está fora do Brasil, o titular recebe por e-mail o aviso da recusa com o motivo escrito aqui (quando há e-mail dele e o envio de e-mail está configurado). No Brasil, nada é enviado ao titular e o motivo fica só na auditoria.",
+              "Recuse quando a solicitação não é desta empresa ou não procede. Nenhum dado é apagado e o aviso de prazo para. O que acontece com o motivo depende do país da empresa em Configurações › Organização: com Portugal ou Outro país, o titular recebe por e-mail o aviso da recusa com o motivo escrito aqui, se houver e-mail dele e o envio de e-mail estiver configurado; com Brasil ou com o país em branco, nada é enviado ao titular e o motivo fica só na auditoria.",
             )}
           </AlertDialogDescription>
         </AlertDialogHeader>
