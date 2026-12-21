@@ -1,7 +1,35 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const h = vi.hoisted(() => ({
+  metadataDaSessao: null as Record<string, unknown> | null,
+  erroLeituraSessao: null as Error | null,
+  filtrosDaSessao: [] as Array<[string, unknown]>,
+}));
+
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: vi.fn(() => ({ __admin: true })),
+  createAdminClient: vi.fn(() => {
+    const builder = {
+      select: () => builder,
+      eq: (coluna: string, valor: unknown) => {
+        h.filtrosDaSessao.push([coluna, valor]);
+        return builder;
+      },
+      is: (coluna: string, valor: unknown) => {
+        h.filtrosDaSessao.push([coluna, valor]);
+        return builder;
+      },
+      maybeSingle: async () => {
+        if (h.erroLeituraSessao) {
+          return { data: null, error: { message: h.erroLeituraSessao.message } };
+        }
+        return {
+          data: h.metadataDaSessao === null ? null : { metadata: h.metadataDaSessao },
+          error: null,
+        };
+      },
+    };
+    return { from: vi.fn(() => builder) };
+  }),
 }));
 
 vi.mock("@/lib/email/resend-da-organizacao", () => ({
@@ -33,6 +61,7 @@ import {
   normalizarEmail,
   textoEmHtml,
 } from "@/lib/channels/adapters/email";
+import { driverResend } from "@/lib/channels/email/driver-resend";
 import type { ChannelSessionRef, OutboundEnvelope, RecipientInput } from "@/lib/channels";
 
 /**
@@ -81,6 +110,9 @@ function envelope(over: Partial<OutboundEnvelope> = {}): OutboundEnvelope {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.metadataDaSessao = null;
+  h.erroLeituraSessao = null;
+  h.filtrosDaSessao.length = 0;
 });
 
 describe("capability do e-mail", () => {
@@ -193,6 +225,108 @@ describe("assunto e cabeçalhos do fio", () => {
 
   it("id inválido é ignorado em vez de recusar o envio", () => {
     expect(cabecalhosDoFio({ replyToExternalId: "tem espaço\r\nevil" })).toEqual({});
+  });
+});
+
+describe("driver do e-mail escolhido pela conexão", () => {
+  it("sessão sem o campo driver usa o Resend como primeiro driver", async () => {
+    h.metadataDaSessao = { pre_go_live: true };
+    vi.mocked(carregarContaResend).mockResolvedValue(CONTA);
+    vi.mocked(enviarPelaContaDaOrganizacao).mockResolvedValue({ ok: true, id: "re_sem_driver" });
+
+    const resultado = await emailAdapter.send(envelope());
+
+    expect(resultado).toEqual({ externalId: "re_sem_driver" });
+    expect(h.filtrosDaSessao).toEqual(
+      expect.arrayContaining([
+        ["organization_id", "org-email-teste"],
+        ["provider", "email"],
+        ["email_address", "caixa@empresa-teste.com"],
+      ]),
+    );
+    expect(enviarPelaContaDaOrganizacao).toHaveBeenCalledTimes(1);
+  });
+
+  it("driver desconhecido recusa com erro explícito e NÃO chama o envio", async () => {
+    h.metadataDaSessao = { driver: "smtp-legado" };
+    vi.mocked(carregarContaResend).mockResolvedValue(CONTA);
+    const envio = vi.spyOn(driverResend, "enviar");
+    try {
+      await expect(emailAdapter.send(envelope())).rejects.toThrow(
+        /email_driver_unknown:.*smtp-legado/,
+      );
+      expect(envio).not.toHaveBeenCalled();
+      expect(enviarPelaContaDaOrganizacao).not.toHaveBeenCalled();
+      expect(carregarContaResend).not.toHaveBeenCalled();
+    } finally {
+      envio.mockRestore();
+    }
+  });
+
+  it("checkHealth também recusa driver desconhecido sem sondar a Resend", async () => {
+    h.metadataDaSessao = { driver: "microsoft365" };
+    await expect(sonda("org-email-teste", "caixa@empresa-teste.com")).rejects.toThrow(
+      /email_driver_unknown:.*microsoft365/,
+    );
+    expect(verificarDominioNaResend).not.toHaveBeenCalled();
+    expect(carregarContaResend).not.toHaveBeenCalled();
+  });
+
+  it("send usa o driver escolhido pela sessão (dublê do driver, sem rede)", async () => {
+    h.metadataDaSessao = { driver: "resend" };
+    const envio = vi.spyOn(driverResend, "enviar").mockResolvedValue({ externalId: "dub_send" });
+    try {
+      const resultado = await emailAdapter.send(envelope());
+      expect(resultado).toEqual({ externalId: "dub_send" });
+      expect(envio).toHaveBeenCalledTimes(1);
+      expect(envio).toHaveBeenCalledWith(
+        expect.objectContaining({
+          admin: expect.anything(),
+          envelope: expect.objectContaining({
+            organizationId: "org-email-teste",
+            sessionRef: "caixa@empresa-teste.com",
+          }),
+          destinatario: "cliente@empresa-teste.com",
+          corpo: "Olá <cliente>",
+        }),
+      );
+      expect(carregarContaResend).not.toHaveBeenCalled();
+      expect(enviarPelaContaDaOrganizacao).not.toHaveBeenCalled();
+    } finally {
+      envio.mockRestore();
+    }
+  });
+
+  it("checkHealth usa o driver escolhido pela sessão (dublê do driver, sem rede)", async () => {
+    h.metadataDaSessao = { driver: "resend" };
+    const saude = vi.spyOn(driverResend, "verificarSaude").mockResolvedValue({
+      reachable: true,
+      status: "WORKING",
+      detail: null,
+    });
+    try {
+      expect(await sonda("org-email-teste", "caixa@empresa-teste.com")).toEqual({
+        reachable: true,
+        status: "WORKING",
+        detail: null,
+      });
+      expect(saude).toHaveBeenCalledWith({
+        admin: expect.anything(),
+        organizationId: "org-email-teste",
+        sessionRef: "caixa@empresa-teste.com",
+      });
+      expect(carregarContaResend).not.toHaveBeenCalled();
+      expect(verificarDominioNaResend).not.toHaveBeenCalled();
+    } finally {
+      saude.mockRestore();
+    }
+  });
+
+  it("falha ao ler a sessão recusa explicitamente em vez de cair no Resend", async () => {
+    h.erroLeituraSessao = new Error("db fora");
+    vi.mocked(carregarContaResend).mockResolvedValue(CONTA);
+    await expect(emailAdapter.send(envelope())).rejects.toThrow(/email_driver_lookup_failed/);
+    expect(enviarPelaContaDaOrganizacao).not.toHaveBeenCalled();
   });
 });
 

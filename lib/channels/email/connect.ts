@@ -24,7 +24,7 @@ import { chaveDeEmail } from "@/lib/contacts/duplicados";
 import { estadoDaContaResend } from "@/lib/email/resend-da-organizacao";
 import { encryptWebhookSecret } from "@/lib/webhooks/secrets";
 
-import { normalizarEmail } from "../adapters/email";
+import { DRIVER_DE_EMAIL_PADRAO, normalizarEmail } from "../adapters/email";
 import { CHANNEL_PROVIDER_EMAIL } from "../capabilities";
 import { reactivateChannelSession } from "../reactivate";
 import { fecharAvisoDePausaDoCanalArquivado } from "@/lib/channels/central-de-pausa";
@@ -43,10 +43,11 @@ export interface EmailSession {
   webhookPathToken: string | null;
   hasWebhookSecret: boolean;
   archivedAt: string | null;
+  metadata: Record<string, unknown> | null;
 }
 
 const COLUNAS =
-  "id, email_address, display_name, status, webhook_path_token, webhook_secret_encrypted, archived_at";
+  "id, email_address, display_name, status, webhook_path_token, webhook_secret_encrypted, archived_at, metadata";
 
 function toSessao(row: Record<string, unknown> | null): EmailSession | null {
   if (!row) return null;
@@ -58,6 +59,7 @@ function toSessao(row: Record<string, unknown> | null): EmailSession | null {
     webhookPathToken: (row.webhook_path_token as string) ?? null,
     hasWebhookSecret: !!row.webhook_secret_encrypted,
     archivedAt: (row.archived_at as string) ?? null,
+    metadata: (row.metadata as Record<string, unknown> | null) ?? null,
   };
 }
 
@@ -215,6 +217,13 @@ export async function conectarEmail(
     webhook_path_token: webhookPathToken,
     status: "WORKING",
   };
+  // O driver escolhido pela conexão mora no `metadata` da sessão, junto dos
+  // campos que já existiam; reconectar preserva o restante do blob e fixa o
+  // driver padrão desta fatia (Resend).
+  const metadataDaConexao = (base: Record<string, unknown> | null | undefined) => ({
+    ...(base ?? metadataInicialDoCanal()),
+    driver: DRIVER_DE_EMAIL_PADRAO,
+  });
 
   if (existente) {
     // Reconectar é RESSUSCITAR: a linha arquivada volta à vida no mesmo update,
@@ -226,11 +235,15 @@ export async function conectarEmail(
         channelSessionId: existente.id,
         archivedAt: existente.archivedAt,
       },
-      linha,
+      { ...linha, metadata: metadataDaConexao(existente.metadata) },
       {
         userId: input.userId ?? "",
         requestId: input.requestId ?? null,
-        metadata: { provider: EMAIL_CHANNEL_PROVIDER, email_address: endereco },
+        metadata: {
+          provider: EMAIL_CHANNEL_PROVIDER,
+          email_address: endereco,
+          driver: DRIVER_DE_EMAIL_PADRAO,
+        },
       },
     );
     if (r.error) {
@@ -248,7 +261,7 @@ export async function conectarEmail(
 
   const { data, error } = await admin
     .from("channel_sessions")
-    .insert({ ...linha, metadata: metadataInicialDoCanal() })
+    .insert({ ...linha, metadata: metadataDaConexao(null) })
     .select("id")
     .maybeSingle();
   if (error) {

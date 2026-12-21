@@ -193,7 +193,7 @@ describe("conectarEmail · normalização e gravação", () => {
       email_address: "caixa@empresa-teste.com",
       webhook_secret_encrypted: `enc:${SEGREDO}`,
       status: "WORKING",
-      metadata: { pre_go_live: true },
+      metadata: { pre_go_live: true, driver: "resend" },
     });
     const token = inseridos[0]!.webhook_path_token as string;
     expect(token).toMatch(/^[a-f0-9]{48}$/);
@@ -315,6 +315,7 @@ describe("conectarEmail · normalização e gravação", () => {
     expect(patch.webhook_path_token).not.toBe("token-antigo");
     expect(patch.webhook_secret_encrypted).toBe(`enc:${SEGREDO}`);
     expect(patch.webhook_secret_encrypted).not.toBe("enc:segredo-antigo");
+    expect(patch.metadata).toMatchObject({ driver: "resend" });
     expect(r.webhookPathToken).toBe(patch.webhook_path_token);
   });
 
