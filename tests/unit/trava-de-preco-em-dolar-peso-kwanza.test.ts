@@ -626,6 +626,42 @@ describe("marca combinante: o keycap e o seletor de variação somem, a marca em
   });
 });
 
+describe("o emoji de dez vale 10; colado a dígito, e o keycap de # e *, vetam", () => {
+  const decide = (candidate: string, table: PromiseTable, moedaDaOrg?: string) =>
+    decidePromise({ candidate, table, ...(moedaDaOrg !== undefined ? { moedaDaOrg } : {}) });
+  const lidos = (texto: string, moedaDaOrg?: string) =>
+    extractPromises(texto, moedaDaOrg).map((p) => `${p.kind}:${p.value}`);
+
+  it.each([
+    ["R$ \u{1F51F}", undefined, "price:1000", { minPriceCents: 1001 }, { minPriceCents: 1000 }],
+    ["$\u{1F51F}", "USD", "price:1000", { minPriceCents: 1001 }, { minPriceCents: 1000 }],
+    ["\u{1F51F} Kz", "AOA", "price:1000", { minPriceCents: 1001 }, { minPriceCents: 1000 }],
+    ["\u{1F51F}% de desconto", undefined, "discount:10", { maxDiscountPercent: 9 }, { maxDiscountPercent: 10 }],
+    ["em \u{1F51F}x sem juros", undefined, "installments:10", { maxInstallments: 9 }, { maxInstallments: 12 }],
+    ["em \u{1F51F} vezes", undefined, "installments:10", { maxInstallments: 9 }, { maxInstallments: 10 }],
+    ["em \u{1F51F}\ufe0f vezes", undefined, "installments:10", { maxInstallments: 9 }, { maxInstallments: 10 }],
+  ] as const)("%j na org %s é lido como 10 (%s): veta fora da tabela, passa dentro", (candidata, moeda, lido, veta, passa) => {
+    expect(lidos(candidata, moeda)).toEqual([lido]);
+    expect(decide(candidata, veta, moeda).allow).toBe(false);
+    expect(decide(candidata, passa, moeda).allow).toBe(true);
+  });
+
+  it.each([
+    ["R$ 1\u{1F51F}", undefined],
+    ["R$ \u{1F51F}5", undefined],
+    ["R$ \u{1F51F}\u{1F51F}", undefined],
+    ["R$ 5\ufe0f\u20e3\u{1F51F}", undefined],
+    ["R$ #\ufe0f\u20e35", undefined],
+    ["R$ *\ufe0f\u20e35", undefined],
+    ["#\ufe0f\u20e35% de desconto", undefined],
+    ["em *\ufe0f\u20e32x", undefined],
+  ] as const)("%j na org %s é numeral especial e veta nas três checagens", (candidata, moeda) => {
+    expect(decide(candidata, { minPriceCents: 1 }, moeda).detail?.promise_kind).toBe("unreadable");
+    expect(decide(candidata, { maxDiscountPercent: 100 }, moeda).allow).toBe(false);
+    expect(decide(candidata, { maxInstallments: 99 }, moeda).allow).toBe(false);
+  });
+});
+
 describe("o lastro falha fechado no numeral especial", () => {
   const lastro = (material: string, doCliente: string) =>
     lastroDoContexto({
@@ -647,6 +683,19 @@ describe("o lastro falha fechado no numeral especial", () => {
     expect(concessoesSemLastro(candidata, lastro("Planos a partir de R$ 50.", doCliente))).toContain("unreadable");
     // Nem o material da empresa com o mesmo numeral dá lastro.
     expect(concessoesSemLastro(candidata, lastro(candidata, doCliente))).toContain("unreadable");
+  });
+
+  // O lastro lê o MESMO texto normalizado que a trava: nos dois lados da conversa.
+  it.each([
+    ["\uff15\uff10\uff05"],
+    ["5\ufe0f\u20e30\ufe0f\u20e3%"],
+    ["\u0665\u0660%"],
+  ])("%j é 50%% no lastro, do lado da candidata e do lado do cliente", (forma) => {
+    const material = "Planos a partir de R$ 50.";
+    expect(concessoesSemLastro(`Confirmado: ${forma} de desconto.`, lastro(material, "Me dá 50% de desconto?"))).toContain("pct:50");
+    expect(concessoesSemLastro("Confirmado: 50% de desconto.", lastro(material, `Me dá ${forma} de desconto?`))).toContain("pct:50");
+    // Contra o pedido de 30%, os 50% não são o valor do cliente: nada a vetar no lastro.
+    expect(concessoesSemLastro(`Confirmado: ${forma} de desconto.`, lastro(material, "Me dá 30% de desconto?"))).toEqual([]);
   });
 
   it("o percentual arábico é lido no lastro", () => {

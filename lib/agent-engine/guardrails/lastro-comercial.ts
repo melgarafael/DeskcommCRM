@@ -18,7 +18,7 @@
  */
 import { MOEDAS_SERVIDAS, formatCents, parseReaisToCents } from '@/lib/money';
 import type { LeadContext } from '@/lib/agent-engine/edge/crm/get-lead-context';
-import { extractPromises } from './promise/engine';
+import { extractPromises, normalizarParaLeitura } from './promise/engine';
 import type { PromiseTable } from './promise/table';
 
 /**
@@ -55,7 +55,7 @@ const FRASE_DE_CONDICAO = new RegExp(
 // O lookbehind impede começar no meio de um número: "1.430%" não vira "430%".
 // ponytail: todo percentual conta, inclusive o que não é condição ("100% algodão"): numa
 // frase com marcador, custa uma reescrita.
-const PERCENTUAL = /(?<![\d.,])(\d{1,3}(?:,\d+)?)\s*(?:[%\u066a]|por\s*cento)/gi;
+const PERCENTUAL = /(?<![\d.,])(\d{1,3}(?:,\d+)?)\s*(?:%|por\s*cento)/gi;
 // Só do lado da EMPRESA (só pode errar para PASSAR): o dono escreve "R$ 49.90", "R$ 5 mil"
 // ou uma tabela sem "R$" ("Limpeza;220,00"), que a leitura estrita lê errado ou não lê.
 // O multiplicador só na mesma linha, a um espaço, e sem hífen depois: "R$ 5\nmil clientes" e
@@ -105,11 +105,14 @@ const semAcento = (t: string): string =>
 const ILEGIVEL = 'unreadable';
 
 /** Os átomos de um texto: `price:BRL:40000`, `installments:12`, `pct:30`, `termo:aprovacao`. */
-function valores(texto: string, daEmpresa = false, moedaDaOrg?: string): Set<string> {
+function valores(cru: string, daEmpresa = false, moedaDaOrg?: string): Set<string> {
   const out = new Set<string>();
+  // Os leitores daqui leem o MESMO texto que a trava ("５０％", "5️⃣0️⃣%" e "٥٠%" são 50%). A
+  // `extractPromises` recebe o cru: ela procura o numeral especial antes de normalizar.
+  const texto = normalizarParaLeitura(cru);
   const lePen = moedaDaOrg === 'PEN';
   const moedaDecimalPorPonto = lePen || moedaDaOrg === 'USD' || moedaDaOrg === 'MXN' ? moedaDaOrg : undefined;
-  for (const p of extractPromises(texto, moedaDaOrg)) {
+  for (const p of extractPromises(cru, moedaDaOrg)) {
     switch (p.kind) {
       case 'price':
         out.add(`price:${p.moeda ?? 'BRL'}:${p.value}`);

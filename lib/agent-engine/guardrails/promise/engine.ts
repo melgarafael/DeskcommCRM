@@ -214,32 +214,49 @@ const ehNumeralEspecial = (c: string): boolean =>
 // Marca combinante num dígito ("5̅", traço, mácron) é ambígua: "49̅%" pode ser 49,999…%. O seletor de
 // variação e o keycap do emoji ("5️⃣") não mudam o número e não contam.
 const MARCA_EM_DIGITO = /\p{Nd}[\ufe00-\ufe0f\u20e3]*(?![\ufe00-\ufe0f\u20e3])\p{M}/u;
+// O emoji de dez ("🔟") vale 10, mas colado a outro dígito ("1🔟", "🔟5", "🔟🔟") não tem leitura
+// segura. O keycap de `#` e `*` ("#️⃣5") não é número nenhum.
+const EMOJI_DEZ_COLADO =
+  /\p{Nd}[\ufe0e\ufe0f\u20e3]*\u{1F51F}|\u{1F51F}[\ufe0e\ufe0f]*[\p{Nd}\u{1F51F}]/u;
+const KEYCAP_SEM_NUMERO = /[#*][\ufe0e\ufe0f]*\u20e3/u;
 const temNumeralEspecial = (texto: string): boolean =>
-  MARCA_EM_DIGITO.test(texto) || [...texto].some(ehNumeralEspecial);
+  MARCA_EM_DIGITO.test(texto) ||
+  EMOJI_DEZ_COLADO.test(texto) ||
+  KEYCAP_SEM_NUMERO.test(texto) ||
+  [...texto].some(ehNumeralEspecial);
 const POTENCIA_DE_UNIDADE = /(?<!\p{L})(?:m|cm|mm|km)[²³](?![\p{L}\p{N}])/gu;
 const MARCADOR_DE_PROMESSA = new RegExp(
   '[$€¢%]|S/|(?<!\\p{L})(?:x|vezes|parcel\\p{L}*|desconto|off|reais|real|euros?|d[óo]lar(?:es)?|dollars?|pesos?|soles?|kwanzas?|cents?|centavos?|kz|usd|mxn|aoa|pen|eur|brl|mn)(?!\\p{L})',
   'iu',
 );
 
-/** Todos os valores estruturados detectados na mensagem candidata (determinístico). */
-export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPromise[] {
-  // Normalização, antes de qualquer leitura:
-  //   - caractere de formatação invisível (largura zero, word joiner, hífen invisível) sai;
-  //   - NFKC: letra, `%`, `x`, `$` e espaço de compatibilidade viram os comuns ("Ｒ$ 1", "90％",
-  //     "１８ｘ", nbsp e espaço fino do `Intl`);
-  //   - marca combinante que sobra DEPOIS do NFKC sai: o acento da letra latina já veio composto
-  //     ("pré" em NFD segue "pré"), e somem o keycap e o seletor de variação do emoji ("5️⃣0️⃣%" →
-  //     50%) e a marca solta no sinal ("R$̀5" → R$ 5). Marca em dígito é numeral especial (abaixo);
-  //   - o `٪` arábico é `%`;
-  //   - dígito decimal de outra escrita vira o ASCII pelo valor ("R$ ٥" → R$ 5).
-  // O NFKC também leria "R$ 9⁹⁹" como R$ 999, mas aí a mensagem já é `unreadable` (abaixo) e veta.
-  const semFormato = texto.replace(/\p{Cf}/gu, '');
-  const body = semFormato
+// Normalização, antes de qualquer leitura:
+//   - caractere de formatação invisível (largura zero, word joiner, hífen invisível) sai;
+//   - NFKC: letra, `%`, `x`, `$` e espaço de compatibilidade viram os comuns ("Ｒ$ 1", "90％",
+//     "１８ｘ", nbsp e espaço fino do `Intl`);
+//   - marca combinante que sobra DEPOIS do NFKC sai: o acento da letra latina já veio composto
+//     ("pré" em NFD segue "pré"), e somem o keycap e o seletor de variação do emoji ("5️⃣0️⃣%" →
+//     50%) e a marca solta no sinal ("R$̀5" → R$ 5). Marca em dígito é numeral especial (abaixo);
+//   - o `٪` arábico é `%`, e o emoji "🔟" é 10;
+//   - dígito decimal de outra escrita vira o ASCII pelo valor ("R$ ٥" → R$ 5).
+// O NFKC também leria "R$ 9⁹⁹" como R$ 999,
+// mas aí a mensagem já é `unreadable` (em `extractPromises`) e veta.
+/** O texto que todo leitor de valor lê: a trava e o lastro (`lastro-comercial.ts`) chamam esta. */
+export function normalizarParaLeitura(texto: string): string {
+  return texto
+    .replace(/\p{Cf}/gu, '')
     .normalize('NFKC')
     .replace(/\p{M}/gu, '')
     .replace(/\u066a/gu, '%')
+    .replace(/\u{1F51F}/gu, '10')
     .replace(/(?![0-9])\p{Nd}/gu, digitoAscii);
+}
+
+/** Todos os valores estruturados detectados na mensagem candidata (determinístico). */
+export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPromise[] {
+  // O numeral especial é procurado ANTES do NFKC, que o apagaria.
+  const semFormato = texto.replace(/\p{Cf}/gu, '');
+  const body = normalizarParaLeitura(texto);
   const out: DetectedPromise[] = [];
   for (const re of [RE_PRICE_RS, RE_PRICE_REAIS])
     for (const cents of collect(re, body, (m) => moneyToCents(m[1] ?? '0') * fator(m[2])))
