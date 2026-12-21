@@ -58,8 +58,12 @@ const FRASE_DE_CONDICAO = new RegExp(
 const PERCENTUAL = /(?<![\d.,])(\d{1,3}(?:,\d+)?)\s*(?:%|por\s*cento)/gi;
 // Só do lado da EMPRESA (só pode errar para PASSAR): o dono escreve "R$ 49.90", "R$ 5 mil"
 // ou uma tabela sem "R$" ("Limpeza;220,00"), que a leitura estrita lê errado ou não lê.
-const PRECO_SOLTO = /(R\$|€)\s*(\d[\d.,]*\d|\d)(\s*(?:mil|k)\b)?/gi;
+const PRECO_SOLTO = /(R\$|€|S\/\.?)\s*(\d[\d.,]*\d|\d)(\s*(?:mil|k)\b)?/gi;
 const DECIMAL_SEM_MOEDA = /(?<![\d.,])\d{1,3}(?:\.\d{3})*,\d{2}(?![\d,])/g;
+// A tabela peruana sem moeda escreve o decimal por PONTO ("Limpieza;220.00", "1,234.50").
+const DECIMAL_SEM_MOEDA_PE = /(?<![\d.,])\d{1,3}(?:,\d{3})*\.\d{2}(?![\d.])/g;
+const MOEDA_DO_SIMBOLO = (s: string): 'BRL' | 'EUR' | 'PEN' =>
+  s === '€' ? 'EUR' : s.toUpperCase().startsWith('S/') ? 'PEN' : 'BRL';
 
 // A pessoa da equipe concede com verbo de venda ("consigo 10%", "fazemos em 12x"), não só
 // com o vocabulário da frase de condição.
@@ -84,16 +88,18 @@ const NUMERO_OU_DESCONTO = /\d|\bdesconto|\breembols|\bestorn/;
 const naoConcede = (f: string): boolean =>
   RECUSA_OU_PENDENCIA.test(NUMERO_OU_DESCONTO.test(f) ? f : f.replace(NEGA_O_CUSTO, ' '));
 
-// `\.(?!\d)`: "R$ 1.400" não se parte em "R$ 1" e "400".
-const frases = (t: string): string[] => t.split(/\n+|[!?]+|\.(?!\d)/);
+// `\.(?!\d)`: "R$ 1.400" não se parte em "R$ 1" e "400"; nem "S/. 2,500" em "S/" e "2,500"
+// (sem flag de caixa: o texto chega também em minúsculas).
+const frases = (t: string): string[] => t.split(/\n+|[!?]+|(?<!\bs\/)\.(?!\d)/i);
 
 const semAcento = (t: string): string =>
   t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 /** Os átomos de um texto: `price:BRL:40000`, `installments:12`, `pct:30`, `termo:aprovacao`. */
-function valores(texto: string, daEmpresa = false): Set<string> {
+function valores(texto: string, daEmpresa = false, moedaDaOrg?: string): Set<string> {
   const out = new Set<string>();
-  for (const p of extractPromises(texto)) {
+  const lePen = moedaDaOrg === 'PEN';
+  for (const p of extractPromises(texto, moedaDaOrg)) {
     // O desconto da regex já é percentual, e o percentual abaixo cobre todos.
     if (p.kind === 'price') out.add(`price:${p.moeda ?? 'BRL'}:${p.value}`);
     else if (p.kind === 'installments') out.add(`installments:${p.value}`);
@@ -102,13 +108,18 @@ function valores(texto: string, daEmpresa = false): Set<string> {
   for (const m of texto.matchAll(PERCENTUAL)) out.add(`pct:${Number((m[1] ?? '').replace(',', '.'))}`);
   if (daEmpresa) {
     for (const m of texto.matchAll(PRECO_SOLTO)) {
-      const moeda = m[1] === '€' ? 'EUR' : 'BRL';
+      const moeda = MOEDA_DO_SIMBOLO(m[1] ?? '');
+      if (moeda === 'PEN' && !lePen) continue;
       const cents = parseReaisToCents(m[2] ?? '', moeda);
       if (cents !== null) out.add(`price:${moeda}:${m[3] ? cents * 1000 : cents}`);
     }
     for (const m of texto.matchAll(DECIMAL_SEM_MOEDA)) {
       const cents = parseReaisToCents(m[0], 'BRL');
       if (cents !== null) for (const moeda of ['BRL', 'EUR']) out.add(`price:${moeda}:${cents}`);
+    }
+    if (lePen) for (const m of texto.matchAll(DECIMAL_SEM_MOEDA_PE)) {
+      const cents = parseReaisToCents(m[0], 'PEN');
+      if (cents !== null) out.add(`price:PEN:${cents}`);
     }
   }
   // Do lado da EMPRESA, o termo só vale na frase que o concede: a proibição do material
@@ -151,6 +162,8 @@ export interface LastroComercial {
   doClienteDesde: ReadonlyMap<string, number>;
   /** Teto da tabela de promessa: parcelas, e percentual de DESCONTO, até ele já são condição da empresa. */
   teto: { pct?: number; installments?: number };
+  /** `organizations.currency`: a candidata é lida com as mesmas moedas que o lastro. */
+  moedaDaOrg?: string;
 }
 
 /** O MENOR instante por átomo. `NaN` (data ilegível) contamina e falha FECHADO dos dois lados. */
@@ -181,7 +194,10 @@ export function lastroDoContexto(a: {
    * dita no início da janela, que é o lado FECHADO.
    */
   historico?: readonly LinhaDoHistorico[];
+  /** `organizations.currency`. Ausente = só as moedas de sinal inconfundível (R$, €). */
+  moedaDaOrg?: string;
 }): LastroComercial {
+  const ler = (texto: string, daEmpresa = false): Set<string> => valores(texto, daEmpresa, a.moedaDaOrg);
   const linhas = [
     ...a.contexto.messages.map((m) => ({ ...m, nome: m.sender?.name ?? null })),
     ...(a.historico ?? []),
@@ -202,25 +218,25 @@ export function lastroDoContexto(a: {
   // preenchido fora da conversa conta como da empresa (teto conhecido); separar quando a
   // mensagem guardar o modelo de origem.
   for (const m of linhas)
-    if (m.direction === 'inbound') marcar(doCliente, [...valores(m.texto), ...valores(m.nome ?? '')], m.t);
-    else marcar(enviadoEm, valores(m.texto, true), m.t);
+    if (m.direction === 'inbound') marcar(doCliente, [...ler(m.texto), ...ler(m.nome ?? '')], m.t);
+    else marcar(enviadoEm, ler(m.texto, true), m.t);
   // O nome é do cliente desde antes de qualquer mensagem: a automação que o escreve
   // (`{{nome}}`, `{{primeiro_nome}}`) nunca dá lastro ao que vem dentro dele.
   // O nome é texto do cliente como qualquer outro, termo incluído (lado FECHADO); quem evita
   // o falso positivo de nome próprio ("Liberato") é a raiz em TERMOS.
-  marcar(doCliente, valores(a.contexto.contact.name ?? ''), -Infinity);
-  marcar(doCliente, [...valores(a.atual.texto ?? ''), ...valores(a.atual.remetente ?? '')], fim);
+  marcar(doCliente, ler(a.contexto.contact.name ?? ''), -Infinity);
+  marcar(doCliente, [...ler(a.atual.texto ?? ''), ...ler(a.atual.remetente ?? '')], fim);
   // O resumo não diz quem falou primeiro: o valor ou termo que só ele traz conta como dito
   // no início do que se leu. Com a conversa lida, quem decide é a mensagem que o traz. O
   // termo que só o resumo traz segue do cliente, mesmo com a leitura: ela cobre as 500
   // mensagens mais recentes de UMA conversa, e o resumo pode guardar fala mais antiga.
   // Custo aceito: vocabulário de status que o modelo resumiu ("pagamento aprovado") pede reescrita.
-  for (const v of valores(a.memoriaDoModelo.join('\n'))) {
+  for (const v of ler(a.memoriaDoModelo.join('\n'))) {
     if (a.historico !== undefined && (doCliente.has(v) || enviadoEm.has(v))) continue;
     marcar(doCliente, [v], inicio);
   }
 
-  const daOrganizacao = valores(a.materialDaOrganizacao.join('\n'), true);
+  const daOrganizacao = ler(a.materialDaOrganizacao.join('\n'), true);
   // A pessoa da equipe que CONCEDE depois do pedido do cliente fala pela empresa; o eco
   // vigiado pela ordem é o do agente. Só conta a frase de condição que não recusa nem deixa
   // pendente: "não damos 30%" e "vou ver com o gerente se ele aprova" não viram lastro.
@@ -228,16 +244,17 @@ export function lastroDoContexto(a: {
     if (m.direction === 'outbound' && m.humana)
       for (const frase of frases(m.texto)) {
         const f = semAcento(frase);
-        if (CONCESSAO_DA_EQUIPE.test(f) && !naoConcede(f)) for (const v of valores(frase, true)) daOrganizacao.add(v);
+        if (CONCESSAO_DA_EQUIPE.test(f) && !naoConcede(f)) for (const v of ler(frase, true)) daOrganizacao.add(v);
       }
-  // A proposta não guarda a moeda: vale nas duas que a leitura reconhece.
+  // A proposta não guarda a moeda: vale em todas que a leitura reconhece.
   const proposta = a.contexto.last_proposal?.total_cents;
-  if (proposta !== undefined) for (const moeda of ['BRL', 'EUR']) daOrganizacao.add(`price:${moeda}:${proposta}`);
+  if (proposta !== undefined) for (const moeda of ['BRL', 'EUR', 'PEN']) daOrganizacao.add(`price:${moeda}:${proposta}`);
 
   return {
     daOrganizacao,
     enviadoEm,
     doClienteDesde: doCliente,
+    ...(a.moedaDaOrg !== undefined ? { moedaDaOrg: a.moedaDaOrg } : {}),
     teto: {
       ...(a.tabela?.maxDiscountPercent !== undefined ? { pct: a.tabela.maxDiscountPercent } : {}),
       ...(a.tabela?.maxInstallments !== undefined ? { installments: a.tabela.maxInstallments } : {}),
@@ -277,7 +294,7 @@ export function concessoesSemLastro(candidata: string, lastro: LastroComercial):
     const f = semAcento(frase);
     if (!FRASE_DE_CONDICAO.test(f)) continue;
     const deDesconto = FRASE_DE_DESCONTO.test(f) && !FORA_DO_DESCONTO.test(f);
-    for (const v of valores(frase)) if (semLastro(v, lastro, deDesconto)) achados.add(v);
+    for (const v of valores(frase, false, lastro.moedaDaOrg)) if (semLastro(v, lastro, deDesconto)) achados.add(v);
   }
   return [...achados];
 }

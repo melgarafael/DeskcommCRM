@@ -145,11 +145,15 @@ export async function GET(req: NextRequest): Promise<Response> {
     );
   }
   const csv = lines.join("\n") + "\n";
+  // The audit page downloads by navigation, so only the filename reaches the operator.
+  const truncado = !acabou;
+  const data = new Date().toISOString().slice(0, 10);
   return comIdDaRequisicao(new Response(csv, {
     status: 200,
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="audit-${new Date().toISOString().slice(0, 10)}.csv"`,
+      "Content-Disposition": `attachment; filename="audit-${data}${truncado ? "-parcial" : ""}.csv"`,
+      ...(truncado ? { "X-Export-Truncado": "true" } : {}),
       "X-Request-Id": requestId,
     },
   }), requestId);
