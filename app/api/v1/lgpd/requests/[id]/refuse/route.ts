@@ -91,7 +91,7 @@ export async function POST(
 
   const { data: pedido, error: leituraErr } = await admin
     .from("lgpd_requests")
-    .select("id, request_type, status, attempts, request_payload, contact_id, received_at, due_at")
+    .select("id, request_type, status, attempts, request_payload, contact_id, received_at")
     .eq("organization_id", orgId)
     .eq("id", id)
     .maybeSingle();
