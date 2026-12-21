@@ -16199,5 +16199,19 @@
   "Falha ao recusar a solicitação. Tente novamente.": "Failed to refuse the request. Try again.",
   "Esta solicitação já foi executada ou está em andamento e não pode ser recusada.": "This request has already been executed or is in progress and cannot be refused.",
   "Solicitação mudou de status durante a recusa.": "The request changed status during the refusal.",
-  "Recusado": "Refused"
+  "Recusado": "Refused",
+  "Motivo apagado pela anonimização": "Reason erased by anonymization",
+  "Não foi possível confirmar o resultado. Recarregue antes de tentar novamente.": "Could not confirm the result. Reload before trying again.",
+  "Classificação comercial": "Commercial classification",
+  "Não comercial": "Non-commercial",
+  "Comercial": "Commercial",
+  "Histórico preservado. Este negócio fica fora do Radar e das métricas comerciais, e os follow-ups dele não enviam.": "History preserved. This deal stays out of Radar and commercial metrics, and its follow-ups are not sent.",
+  "Este contato foi anonimizado. A classificação não pode ser restaurada.": "This contact was anonymized. The classification cannot be restored.",
+  "Motivo da classificação": "Classification reason",
+  "Escreva o que decide o caso (golpe, spam, contato sem finalidade comercial…).": "Write what decides the case (scam, spam, contact with no commercial purpose…).",
+  "Restaurar não retoma follow-ups antigos. Uma demanda nova precisa ser iniciada pela equipe.": "Restoring does not resume old follow-ups. A new request must be started by the team.",
+  "O negócio não será ganho, perdido nem apagado. A classificação pode ser desfeita.": "The deal will not be won, lost, or deleted. The classification can be undone.",
+  "Confirmar classificação": "Confirm classification",
+  "Restaurar como comercial": "Restore as commercial",
+  "Classificar como não comercial": "Mark as non-commercial"
 }
