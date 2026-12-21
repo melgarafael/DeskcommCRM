@@ -9,12 +9,17 @@
  *    continua `ok`.
  * 3. Com `sla_bucket` em qualquer balde (`overdue`, `critical`, `warning`, `ok`),
  *    pedido encerrado não entra na página, no `total` nem no `has_more`; o
- *    controle aberto aparece no balde dele.
+ *    controle aberto aparece no balde dele. Isso vale também para o pedido
+ *    concluído ANTES do prazo, o único que o recorte de `due_at` não tira do
+ *    balde `ok` sozinho: é ele que vigia o `.not` da varredura da rota.
+ * 4. A coluna "Vence" (`distanciaDoPrazo`) diz "—" e não pinta de vermelho
+ *    pedido encerrado, com prazo vencido ou não; aberto vencido continua urgente.
  */
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { computeSlaBucket } from "@/lib/lgpd/balde-de-sla";
+import { distanciaDoPrazo } from "@/lib/lgpd/contagem-do-prazo";
 import { STATUS_ENCERRADOS } from "@/lib/lgpd/types";
 
 interface LgpdRow {
@@ -220,6 +225,29 @@ describe("computeSlaBucket com status encerrado (#6753)", () => {
   });
 });
 
+describe("distanciaDoPrazo (coluna Vence) com status encerrado (#6753)", () => {
+  const prazoVencido = "2026-10-08T00:00:00.000Z";
+  const prazoFuturo = "2026-10-25T00:00:00.000Z";
+  const agora = new Date("2026-10-10T12:00:00.000Z");
+  const t = (texto: string) => texto;
+
+  it.each(STATUS_ENCERRADOS)("status %s: \"—\" sem vermelho, vencido ou não", (status) => {
+    expect(distanciaDoPrazo(prazoVencido, t, agora, status)).toEqual({ label: "—", urgent: false });
+    expect(distanciaDoPrazo(prazoFuturo, t, agora, status)).toEqual({ label: "—", urgent: false });
+  });
+
+  it("status aberto com prazo vencido continua atrasado e urgente", () => {
+    expect(distanciaDoPrazo(prazoVencido, t, agora, "received")).toEqual({
+      label: "1d atrasado",
+      urgent: true,
+    });
+  });
+
+  it("a assinatura de três argumentos segue compatível", () => {
+    expect(distanciaDoPrazo(prazoVencido, t, agora)).toEqual({ label: "1d atrasado", urgent: true });
+  });
+});
+
 describe("GET /api/v1/lgpd/requests — SLA de pedido encerrado (#6753)", () => {
   const AGORA = new Date("2026-10-10T12:00:00.000Z");
 
@@ -264,6 +292,15 @@ describe("GET /api/v1/lgpd/requests — SLA de pedido encerrado (#6753)", () => 
         due_at: "2026-10-05T00:00:00.000Z",
         completed_at: "2026-10-02T12:00:00.000Z",
       }),
+      // Encerrado ANTES do prazo: o recorte de `due_at` não o tira do balde `ok`;
+      // só o `.not` da varredura da rota tira.
+      makeRow(6, {
+        external_customer_id: "encerrado-antes-do-prazo",
+        status: "completed",
+        received_at: "2026-10-09T12:00:00.000Z",
+        due_at: "2026-10-25T00:00:00.000Z",
+        completed_at: "2026-10-10T08:00:00.000Z",
+      }),
     ];
   });
 
@@ -278,8 +315,8 @@ describe("GET /api/v1/lgpd/requests — SLA de pedido encerrado (#6753)", () => 
     expect(res.status).toBe(200);
     const body = await res.json();
 
-    expect(body.data).toHaveLength(5);
-    expect(body.meta).toEqual({ total: 5, page: 1, limit: 20, has_more: false });
+    expect(body.data).toHaveLength(6);
+    expect(body.meta).toEqual({ total: 6, page: 1, limit: 20, has_more: false });
 
     const porCliente = new Map<string, { status: string; sla_bucket: string }>(
       body.data.map((r: { external_customer_id: string; status: string; sla_bucket: string }) => [
@@ -293,6 +330,10 @@ describe("GET /api/v1/lgpd/requests — SLA de pedido encerrado (#6753)", () => 
     for (const status of STATUS_ENCERRADOS) {
       expect(porCliente.get(`encerrado-${status}`)).toEqual({ status, sla_bucket: "ok" });
     }
+    expect(porCliente.get("encerrado-antes-do-prazo")).toEqual({
+      status: "completed",
+      sla_bucket: "ok",
+    });
   });
 
   it.each(["overdue", "critical", "warning", "ok"] as const)(
@@ -310,6 +351,7 @@ describe("GET /api/v1/lgpd/requests — SLA de pedido encerrado (#6753)", () => 
       for (const status of STATUS_ENCERRADOS) {
         expect(clientes).not.toContain(`encerrado-${status}`);
       }
+      expect(clientes).not.toContain("encerrado-antes-do-prazo");
 
       if (balde === "overdue") {
         expect(clientes).toEqual(["aberto-vencido"]);

@@ -288,7 +288,7 @@ export function RequestsTable({
               </TableRow>
             ) : (
               rows.map((r) => {
-                const due = distanciaDoPrazo(r.due_at, t);
+                const due = distanciaDoPrazo(r.due_at, t, undefined, r.status);
                 const subject = r.external_customer_id
                   ? r.external_customer_id.slice(0, 16)
                   : r.contact_id

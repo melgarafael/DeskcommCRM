@@ -73,6 +73,7 @@
  */
 
 import type { AdminLgpdStatus } from "@/hooks/useAdminLGPDRequests";
+import type { LgpdRequestStatus } from "@/lib/lgpd/types";
 
 import { diasDeAtraso, horasAteOFimDoPrazo } from "./sla";
 import { STATUS_ENCERRADOS_SET } from "./status-encerrados";
@@ -173,12 +174,22 @@ export function contagemDoPrazo(
  * `urgent` pinta o prazo de vermelho, e era `diffMs < 2 dias` — dois dias antes do
  * INÍCIO do dia do prazo. Agora são 48 h até o FIM dele. Medido: às 09h de 03/10,
  * com prazo no dia 05/10, o prazo estava em vermelho; agora deixa de estar.
+ *
+ * ## Pedido encerrado não tem prazo correndo (#6753)
+ *
+ * Com `status` em `STATUS_ENCERRADOS`, a coluna diz "—", como `contagemDoPrazo`
+ * na plataforma. Sem isso, a linha de um pedido concluído mostrava "—" no SLA e,
+ * ao lado, "11d atrasado" em vermelho. `status` é opcional e vem por último pelo
+ * mesmo motivo do 4º argumento de `computeSlaBucket`: as chamadas de três
+ * argumentos continuam valendo.
  */
 export function distanciaDoPrazo(
   dueAt: string | null,
   t: (texto: string) => string = semTraduzir,
   agora: Date = new Date(),
+  status?: LgpdRequestStatus,
 ): { label: string; urgent: boolean } {
+  if (status && STATUS_ENCERRADOS_SET.has(status)) return { label: "—", urgent: false };
   if (!dueAt) return { label: "—", urgent: false };
   const horas = horasAteOFimDoPrazo(dueAt, agora);
   if (horas === null) return { label: dueAt, urgent: false };
