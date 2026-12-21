@@ -112,6 +112,7 @@ import { POST as recusar } from "@/app/api/v1/lgpd/requests/[id]/refuse/route";
 import { POST as aprovar } from "@/app/api/v1/lgpd/requests/[id]/approve/route";
 import { processLgpdRedact } from "@/workers/lgpd-redact-worker";
 import { processLgpdExport } from "@/workers/lgpd-export-worker";
+import { podeSerRecusado } from "@/lib/lgpd/types";
 
 const ORG = "97810000-0000-4000-8000-000000000001";
 const VIZINHA = "97810000-0000-4000-8000-000000000002";
@@ -299,6 +300,18 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
       },
     ],
     [
+      "store/redact retido pela trava com a marca nula depois de mais de uma passada",
+      {
+        status: "pending_review",
+        attempts: 2,
+        tipo: "store_redact",
+        errorMessage: "store_redact_reinstalacao_recente",
+        // A marca nula só prova o que fez o worker que a conhece: com mais de
+        // uma passada, a recusa pelo ramo da trava não decide.
+        execucaoIniciadaEm: null,
+      },
+    ],
+    [
       "aprovado à mão que voltou à revisão com o motivo velho da trava",
       {
         status: "pending_review",
@@ -316,10 +329,26 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
     expect(h.audit).toEqual([]);
   });
 
+  it("o botão da tela (podeSerRecusado) aceita o ramo da trava só com uma passada", () => {
+    const trava = {
+      status: "pending_review",
+      request_type: "store_redact",
+      error_message: "store_redact_reinstalacao_recente",
+      execucao_iniciada_em: null,
+      request_payload: {},
+    };
+    expect(podeSerRecusado({ ...trava, attempts: 1 })).toBe(true);
+    expect(podeSerRecusado({ ...trava, attempts: 2 })).toBe(false);
+  });
+
   it.each([
     [
       "a marca de execução aparece",
       "update lgpd_requests set execucao_iniciada_em = now() where id = $1",
+    ],
+    [
+      "outra passada soma uma tentativa",
+      "update lgpd_requests set attempts = attempts + 1 where id = $1",
     ],
     [
       "aprovacao_manual aparece no payload",

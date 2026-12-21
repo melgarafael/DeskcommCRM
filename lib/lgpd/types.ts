@@ -54,7 +54,10 @@ export const STATUS_ENCERRADOS: readonly LgpdRequestStatus[] = ["completed", "fa
  * executou; coluna preenchida (inclusive em pedido anterior à migration, que
  * o backfill marcou) comprova que pelo menos uma passada já cruzou o ponto
  * sem volta. A recusa aceita esse `pending_review` só com a coluna nula, sem
- * `request_payload.aprovacao_manual === true` e com o mesmo tipo/motivo.
+ * `request_payload.aprovacao_manual === true`, com o mesmo tipo/motivo e com
+ * `attempts = 1`: a passada que parou na trava tem de ter sido a única. A
+ * marca só prova o que o worker que a conhece fez; um pedido tentado mais de
+ * uma vez fica para a revisão humana (na dúvida, `pending_review`).
  *
  * A marca é coluna, não chave de `request_payload`: os routes e o worker
  * reescrevem o payload por leitura-modificação-escrita, então uma chave
@@ -74,6 +77,7 @@ export const RECUSAVEL_NA_TRAVA = {
   status: "pending_review",
   request_type: "store_redact",
   error_message: "store_redact_reinstalacao_recente",
+  attempts: 1,
 } as const;
 
 export function podeSerRecusado(pedido: {
@@ -91,6 +95,7 @@ export function podeSerRecusado(pedido: {
     pedido.status === RECUSAVEL_NA_TRAVA.status &&
     pedido.request_type === RECUSAVEL_NA_TRAVA.request_type &&
     pedido.error_message === RECUSAVEL_NA_TRAVA.error_message &&
+    pedido.attempts === RECUSAVEL_NA_TRAVA.attempts &&
     pedido.execucao_iniciada_em === null
   );
 }

@@ -14,7 +14,8 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * Só recusa o que `podeSerRecusado` aceita — `received` sem nenhuma passada
  * do worker (`attempts = 0`), ou o `pending_review` da trava da reinstalação
  * recente que parou antes de qualquer efeito (`execucao_iniciada_em is null`)
- * — nunca um pedido já executado, nem em parte, e nunca com aprovação manual.
+ * na única passada que teve (`attempts = 1`) — nunca um pedido já executado,
+ * nem em parte, e nunca com aprovação manual.
  * Fora disso, 409.
  *
  * ─── O AVISO AO TITULAR (#6739) ────────────────────────────────────────────
@@ -139,6 +140,7 @@ export async function POST(
           .eq("status", RECUSAVEL_NA_TRAVA.status)
           .eq("request_type", RECUSAVEL_NA_TRAVA.request_type)
           .eq("error_message", RECUSAVEL_NA_TRAVA.error_message)
+          .eq("attempts", RECUSAVEL_NA_TRAVA.attempts)
           .is("execucao_iniciada_em", null);
   const { data: recusado, error: gravacaoErr } = await recusaComWhere.select("id, request_payload");
   if (gravacaoErr) {
