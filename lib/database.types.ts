@@ -11159,6 +11159,7 @@ export type Database = {
           due_at: string;
           emergency: boolean;
           error_message: string | null;
+          execucao_iniciada_em: string | null;
           export_claimed_at: string | null;
           external_customer_id: string | null;
           id: string;
@@ -11182,6 +11183,7 @@ export type Database = {
           due_at: string;
           emergency?: boolean;
           error_message?: string | null;
+          execucao_iniciada_em?: string | null;
           export_claimed_at?: string | null;
           external_customer_id?: string | null;
           id?: string;
@@ -11204,6 +11206,7 @@ export type Database = {
           due_at?: string;
           emergency?: boolean;
           error_message?: string | null;
+          execucao_iniciada_em?: string | null;
           export_claimed_at?: string | null;
           external_customer_id?: string | null;
           id?: string;
@@ -16213,6 +16216,9 @@ export type Database = {
       fn_agenda_ocupacao_google_do_dono: {
         Args: { p_ate: string; p_de: string; p_org: string; p_owner: string };
         Returns: {
+          connection_id: string;
+          connection_last_sync_at: string | null;
+          connection_provider: string;
           connection_status: string;
           ends_at: string;
           starts_at: string;

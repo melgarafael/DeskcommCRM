@@ -8,6 +8,208 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.166.1] — 2026-12-21
+
+### Corrigido
+
+- **O worker de voz passa a respeitar o agente gravado na ligação (base para o Cold Call)** Uma ligação criada com `voice_calls.ai_agent_id` preenchido era atendida por um agente de voz ativo da organização, ignorando o agente da linha. Agora o worker busca esse agente pelo id, desde que seja da mesma organização, do canal de voz e esteja ativo, e a sessão usa o prompt, a voz e a configuração dele; quando a coluna está vazia, aponta para um agente inválido, de outra organização, de outro canal ou inativo, a ligação continua caindo num agente de voz ativo da organização, como antes, e sem agente ativo encerra igual. A rota `POST /api/v1/calls` segue sem preencher a coluna; quem grava a ligação com o id passa a ser respeitado. O agente escolhido por número na tela de Telefonia ainda não é aplicado à ligação recebida.
+
+  Contribuição de @webtecnica (#6775, a partir do pedido de @jsimon-ai na #6029).
+
+- **Textos de tela montados na hora passam a ser traduzidos em inglês, espanhol e francês** As frases que ainda eram montadas com interpolação em `t()` ou direto no JSX, sem uma chave de catálogo, agora usam chaves fixas com placeholders e tradução em inglês, espanhol e francês. O lote cobre as 14 montagens restantes da lista 1 da issue #6630 em cobrança, Google Agenda, ações de agentes, regras de resposta, relatório do dia, produtos, horários da equipe, painel de marcação, base de conhecimento e alternador de tema. Nenhum texto muda em português.
+
+  Contribuição de @webtecnica (#6761, a partir do relato de @rapyogo na #6630).
+
+- **A recusa de pedido LGPD alcança o store/redact retido pela trava da reinstalação recente** Um pedido `store/redact` da Nuvemshop parado em revisão pela trava de reinstalação recente não podia ser recusado. Agora o worker grava a marca de execução (`execucao_iniciada_em`) antes do primeiro efeito do pedido, e a recusa passa a aceitar o pedido que parou na trava sem executar nada, com o mesmo motivo e o mesmo aviso ao titular de antes. Pedido que já começou a ser executado continua não recusável (409), e os pedidos anteriores à coluna são tratados como já executados. Nada a fazer na atualização; a coluna é adicionada pela migration 9784.
+
+  Contribuição de @webtecnica (#6762, a partir da #6741).
+
+- **Filtro de risco do Admin › LGPD não esvazia mais a página** No `GET /api/v1/admin/lgpd/requests`, o filtro `risk_level` era aplicado em memória depois do corte da página (`limit`). Com 50 pedidos abertos de outro nível na frente, a página voltava vazia com `has_more: false` e `cursor: null`, escondendo o pedido procurado na página seguinte. Agora o recorte de `due_at` do nível entra na consulta antes do corte (exato para `expired`) e a rota pagina em laço até encher a página filtrada ou esgotar os candidatos, pela mesma régua de `computeRiskLevel`. A ordem (`due_at`, `received_at`), os demais filtros, o `limit`, o `cursor`/`has_more` e a exclusão de pedidos encerrados em filtro de risco seguem iguais; sem `risk_level`, a paginação continua a de antes.
+
+  Contribuição de @webtecnica (#6765, a partir da #6759).
+
+- **Uma pesquisa vencida já não impede a próxima avaliação** Se o cliente não respondeu à última pesquisa de satisfação e o prazo já passou, o próximo atendimento na mesma conversa pode pedir uma nova nota. Antes, a pergunta podia ficar bloqueada até alguém consultar as métricas. A pesquisa anterior fica sem nota e não altera a média.
+
+  Contribuição de @samirhvbr (#6772).
+
+- **A pesquisa de satisfação não encerra o atendimento por engano ao receber 15, 25, 35, 45 ou 55** Com uma pesquisa de satisfação em aberto, uma mensagem como **15** podia virar nota 1 e encerrar a conversa de novo. Agora esses números seguem para o atendimento. Uma resposta como **4** ou **4 de 5** continua valendo como nota.
+
+  Contribuição de @samirhvbr (#6771).
+
+- **O checklist por card inclui as etapas que ficavam fora da primeira página** Em **Tarefas › Por card**, um checklist podia parecer concluído quando o banco devolvia só parte das tarefas. Agora a tela recebe também as etapas, os itens avulsos e as marcações das páginas seguintes. Se a leitura ficar incompleta, a tela avisa em vez de mostrar um progresso incorreto.
+
+  Contribuição de @samirhvbr (#6774).
+
+- **Tarefas atrasadas não ocupam o espaço dos lembretes de próximos prazos** Em **Tarefas**, 200 tarefas vencidas nas últimas 24 horas podiam impedir o aviso de uma tarefa que venceria em meia hora. Agora cada rodada consulta separadamente até 200 tarefas vencidas e até 200 que ainda vão vencer. As preferências de aviso de cada pessoa continuam valendo.
+
+  Contribuição de @samirhvbr (#6773).
+
+- **O teste do agente mostra o consumo e o custo da resposta** Na aba **Testar**, o resultado mostra os tokens de entrada e saída e o custo somado das chamadas daquele teste. Um teste sem chamadas mostra zero. Se a consulta do consumo falhar, a resposta continua disponível e os valores ficam em branco (—).
+
+  Contribuição de @samirhvbr (#6768, a partir do relato de @hudson-souza-mkt na #5021).
+
+- **A chave da pergunta do formulário pode ser digitada sem perder o foco** Em **Webhooks**, ao personalizar as perguntas de uma fonte, o campo **Chave enviada ao CRM** perdia o foco a cada letra. Agora é possível substituir a chave sugerida de uma só vez, sem clicar de novo no campo entre as letras.
+
+  Contribuição de @samirhvbr (#6769).
+
+- **As perguntas do formulário mantêm as edições feitas enquanto a gravação termina** Em **Webhooks**, quando a confirmação de uma gravação demorava, ela podia apagar o que você tinha acabado de digitar. Agora as alterações mais recentes continuam no formulário e o botão **Salvar perguntas** fica disponível para gravá-las.
+
+  Contribuição de @samirhvbr (#6770).
+
+## [1.166.0] — 2026-12-21
+
+### Adicionado
+
+- **A recusa de um pedido LGPD avisa o titular, com o motivo** Quando quem administra a empresa recusa um pedido LGPD que nada tinha executado, o titular passa a receber um e-mail com o motivo da recusa, pelo endereço do contato do pedido ou, quando não há contato, pelo e-mail informado no próprio pedido. O envio segue a regra dos avisos do art. 12.º: vale só para organização fora do Brasil (no Brasil a recusa continua sem aviso, e o texto em pt-BR fica para uma revisão própria). Quando o aviso sai, o pedido guarda o marcador do envio em `request_payload.aviso_recusa` e a auditoria grava `lgpd.refusal_notice_sent`, com o motivo apenas em hash.
+
+  A recusa nunca deixa de valer por causa do aviso: pedido sem e-mail do titular (por exemplo, o `store/redact` da Nuvemshop) ou falha no envio de e-mail responde 200 com o estado do aviso e registra a ausência/falha em auditoria (`lgpd.refusal_notice_not_sent`).
+
+  A janela de recusa passa a dizer isso antes da confirmação, pelo país cadastrado em Configurações › Organização: com Portugal ou Outro país, o motivo escrito ali pode chegar ao titular por e-mail; com Brasil ou com o país em branco, nada é enviado e o motivo fica só na auditoria. Depois de confirmar, a tela diz o que aconteceu com o aviso: enviado, não enviado porque o e-mail não está configurado, sem e-mail do titular, falha no envio, já avisado antes (e então o motivo digitado agora não chegou ao titular) ou país sem aviso. O titular que já recebeu o aviso de recusa pela rota do art. 12.º, mesmo que o pedido tenha sido prorrogado depois, não recebe um segundo e-mail (a auditoria registra `lgpd.refusal_notice_not_sent` com a causa `ja_avisado`), e o marcador desse aviso continua no pedido depois da recusa.
+
+  Nada a fazer na atualização.
+
+  Contribuição de @webtecnica (#6749, a partir da #6739).
+
+### Corrigido
+
+- **Classificação comercial da ficha do negócio aparece em inglês** Com o idioma em English, o bloco **Classificação comercial** da ficha do negócio continuava inteiro em português: título, estado («Comercial» e «Não comercial»), motivo, avisos da anonimização e do que acontece ao restaurar, campo de motivo e os botões de confirmar, restaurar e classificar. As 14 frases que o componente já pedia por `t("…")` não tinham entrada em `lib/i18n/traducoes/en.json`; com a chave ausente, o catálogo caía no português de propósito. Agora elas têm tradução em inglês, e o bloco acompanha o idioma escolhido sem mudar o componente nem os textos em português.
+
+  Contribuição de @webtecnica (#6760, a partir da #6405).
+
+- **Pedido LGPD recusado deixa de contar como aberto nas telas da administração** Um pedido LGPD recusado por quem administra a empresa já é terminal desde a recusa, mas o painel da administração da plataforma continuava contando-o como aberto e em risco de prazo. Agora o painel, a faixa de risco, a lista de solicitações, o detalhe e o filtro por status reconhecem "Recusado": ele não entra no KPI de risco, não aparece nos alertas de prazo e pode ser filtrado na lista. O contador de pedidos em aberto de cada organização também deixa de incluir os recusados. Na lista e no detalhe, um pedido encerrado (concluído, falhou ou recusado) deixa de exibir o selo "Vencido" e a contagem "em atraso": o prazo não corre mais.
+
+  Contribuição de @webtecnica (#6750, a partir da #6740).
+
+- **Aviso de recusa do art. 12.º não afirma cumprir prazo vencido** Os e-mails de recusa e de prorrogação do art. 12.º do RGPD deixam de afirmar cumprimento do prazo de um mês quando o aviso sai depois do vencimento. Como o e-mail de apagamento já fazia, a frase passa a ser escolhida pelo prazo contado do recebimento: dentro do prazo, mantém a redação de cumprimento com a data-limite; fora do prazo, diz o dia em que o prazo terminou e que o aviso sai depois da recusa (ou que a prorrogação é comunicada depois disso), sem afirmar cumprimento. A mudança vale para o HTML e para o texto puro. Nada muda na regra que permite prorrogar um pedido aberto nem na porta que restringe os avisos a organizações fora do Brasil.
+
+  Contribuição de @webtecnica (#6756, a partir da #6751).
+
+- **Pedido LGPD encerrado deixa de ter risco de prazo no filtro da administração** Um pedido LGPD já encerrado (concluído, falhou ou recusado) com prazo no passado deixava de ser tratado como sem risco pela API do admin da plataforma: a rota devolvia `risk_level: "expired"` e o filtro Risco o listava como vencido, misturando encerrados no link "ver vencidos". Agora a rota expõe `risk_level: "ok"` para encerrados, o mesmo contrato de um pedido sem prazo, e nenhum deles entra no resultado filtrado por `risk_level` — nem quando o filtro pede `ok`. Com o filtro, os encerrados saem já na consulta ao banco, para que uma página cheia deles não volte vazia e esconda o pedido aberto que vem depois. Pedidos abertos continuam classificados pelo prazo como antes.
+
+  Contribuição de @webtecnica (#6755, a partir da #6752).
+
+- **Pedido LGPD encerrado não vence nem entra no filtro de SLA da organização** Na tela LGPD › Solicitações da organização, um pedido já encerrado (concluído, falhou ou recusado) deixava o prazo continuar correndo: aparecia com o selo "Vencido" (ou "Crítico"/"Alerta") e era devolvido pelo filtro de SLA. Agora pedido encerrado não tem prazo correndo: a lista devolve `sla_bucket` "ok" para ele, o filtro de SLA (em qualquer balde) não inclui pedidos encerrados na página, no total nem no `has_more`, e as colunas SLA e Vence da tabela mostram "—" em vez do selo e da contagem do prazo. Um pedido aberto continua classificado e filtrado como antes.
+
+  Nada a fazer na atualização.
+
+  Contribuição de @webtecnica (#6757, a partir da #6753).
+
+- **A trava de preço do agente passa a ler dólar, peso mexicano e kwanza, e "R$ 2k" deixa de ser lido como R$ 2** A trava que impede o agente de IA de prometer preço abaixo do mínimo da tabela de promessa, que lia real, euro e sol, passa a ler também as moedas das organizações em dólar, peso mexicano e kwanza: lê `$`, `US$`, `USD` e "dólares" na organização em dólar; `$`, `MX$`, `MXN` e "pesos" na organização em peso mexicano; e `Kz`, `AOA` e "kwanzas" na organização em kwanza. Em toda outra organização o `$` continua sem ser lido, porque aparece em muito texto que não é preço.
+
+  Também em real, `k`, `mil` e milhão passam a multiplicar: "R$ 2k" é R$ 2.000 e "R$ 5 mil" é R$ 5.000. Antes eles eram lidos como R$ 2 e R$ 5, e um preço legítimo alto podia ser vetado. Não há ação para quem opera a VPS.
+
+## [1.165.1] — 2026-12-21
+
+### Corrigido
+
+- **O pedido LGPD de cliente da Nuvemshop alcança a organização que teve a loja antes** Quando uma loja da Nuvemshop é reconectada em outra organização, a que perdeu a loja ainda pode guardar pedidos daquele cliente. Os avisos de exclusão e de solicitação de dados de cliente agora entregam a ela um pedido LGPD derivado, só quando ela tem pedido local daquele cliente (`customer_external_id` igual ao id do titular na loja). O pedido derivado leva apenas o id do cliente na loja — nunca e-mail, telefone, documento ou o id do pedido da outra organização — e tem ponteiro de idempotência próprio, para a reentrega do aviso não duplicar. Organização que já teve a loja e não tem pegada do cliente não recebe nada. O pedido derivado nunca executa sozinho: espera que quem administra a organização antiga o aprove ou recuse.
+
+  Contribuição de @webtecnica (#6717, a partir da #6680).
+
+## [1.165.0] — 2026-12-21
+
+### Adicionado
+
+- **Pedido LGPD pode ser recusado, com motivo registrado** Na tela de um pedido LGPD (**LGPD › Solicitações**), quem administra a empresa agora vê o botão **Recusar** ao lado de **Aprovar**. Ele serve para o pedido que não é desta empresa ou que não procede: até aqui, a única saída era aprovar — o que apaga ou envia dados — ou deixar o pedido cobrando prazo para sempre. A recusa pede um motivo (mínimo de 10 caracteres), que fica registrado na auditoria como `lgpd.request_refused`.
+
+  Só dá para recusar um pedido que nenhuma passada executou: recebido e nunca processado. Pedido já executado, em andamento, em revisão ou com uma tentativa que falhou no meio não pode ser recusado — inclusive o aviso de exclusão da loja Nuvemshop retido pela trava de reinstalação recente, que segue sem essa saída por enquanto (#6741). Recusado é estado final: nenhum dado é apagado nem enviado, o aviso de prazo para de alarmar e um evento que já estivesse na fila não processa mais o pedido.
+
+  **Ainda não:** quem pediu (o titular) não é avisado da recusa nem do motivo, que fica só na auditoria da empresa. A LGPD pede que o titular saiba as razões; esse aviso vem numa versão seguinte (#6739).
+
+  A atualização aplica sozinha a mudança no banco; não há nada a fazer.
+
+### Alterado
+
+- **Público de campanha escolhe etiquetas por chips com busca** Em **Nova campanha** e **Editar campanha**, os campos de etiquetas do público deixaram de ser texto livre separado por vírgula: agora são o seletor de chips com busca que lê o vocabulário de etiquetas da organização, permitindo escolher várias sem redigitar os nomes. O valor salvo continua a lista de nomes e o contrato da API não mudou; um nome que ainda não existe como etiqueta continua aceito e vira chip ao confirmar. O aviso na prévia quando um nome não existe (saída 3) e a sugestão simples (saída 1) ficam para outra fatia. O texto digitado e ainda não confirmado (sem Enter) continua contando na prévia e no salvar, como no campo de texto livre anterior.
+
+  Contribuição de @webtecnica (#6555, a partir da #6404).
+
+### Corrigido
+
+- **Nova campanha deixa de disparar o erro de hidratação do React (#418) ao abrir** Abrir **Campanhas › Nova campanha** não dispara mais, em parte das cargas, o `Minified React error #418` (falha de hidratação). A lista de números do "Enviar pelo número" só entra na tela depois de hidratar: quando ela chegava antes, as opções nasciam num render comparado com o HTML do servidor, que ainda não as tinha. Nada muda no que a tela mostra — os números aparecem como antes, logo em seguida.
+
+- **As telas que leem números, avisos, casos, versão e tarefas não recarregam a página inteira ao abrir** O menu lateral busca a lista de números, os avisos da Central, os casos, a versão instalada e as tarefas logo que a página abre. Quando essa resposta chegava antes de a tela terminar de carregar, telas como o Painel, a Central de avisos, Casos, Tarefas, Conexões, a Atualização, o seletor de número da Hotelaria e os sons dos avisos montavam um conteúdo diferente do que o servidor tinha mandado, e o navegador refazia a tela inteira (o erro React #418 no console). Agora essas consultas só entregam o resultado depois de a tela carregar, e a lista aparece logo em seguida, sem piscar ao navegar pelo menu. Não há ação para quem opera a VPS.
+
+## [1.164.0] — 2026-12-20
+
+### Adicionado
+
+- **O revendedor define o percentual da comissão de indicação** Na aba **Indicações** de `/admin/cobranca` há o campo **Comissão de indicação (%)**: um número inteiro de 0 a 100, gravado nas configurações da instalação. O percentual vale para a instalação inteira e é aplicado sobre o preço do plano pago nas duas leituras do programa de indicação — o painel do revendedor em **Plano e cobrança** e a própria aba **Indicações**. Sem valor gravado, continua valendo 20%, como antes.
+
+  O percentual novo vale para todas as indicações, inclusive as que já existiam, porque o "a receber" é calculado na hora sobre as assinaturas pagas de agora, e o sistema não guarda a comissão de meses anteriores.
+
+  A comissão por plano e a comissão individual por empresa indicadora ainda não foram implementadas; esta entrega cobre apenas o percentual da instalação.
+
+  Contribuição de @webtecnica (#6681).
+
+- **Moeda da organização: sol peruano (PEN)** O seletor de moeda em Configurações › Organização passa a oferecer o sol peruano (`PEN · S/`). Os valores saem na convenção do Peru: `S/ 1,234.50`, com ponto decimal e vírgula de milhar, e o valor digitado em soles é lido com a mesma regra. Uma empresa nova criada em espanhol por um navegador no fuso de Lima já nasce em soles. Nenhuma organização existente muda de moeda, e o padrão de quem não escolhe continua sendo o real. Não há ação para quem opera a VPS.
+
+  Contribuição de @Lprincpe (#6667).
+
+- **Aparência: novo tema Jade, com menu de vidro líquido e cantos bem arredondados** A tela Configurações › Aparência ganhou um 13º tema, o Jade: no modo claro, menu preto de vidro líquido, conteúdo branco e verde vivo nos botões; no escuro, fundo verde profundo com luz verde e ciano. O menu flutua ao lado de um painel de conteúdo encaixado, com cantos bem arredondados e a fonte Inter. O logo da empresa troca para a versão clara sobre o menu preto, como nos outros temas de menu escuro. O tema respeita a cor da empresa escolhida em Marca e a cor secundária, e no modo "efeitos desligados" troca o vidro por cores sólidas. Os outros temas não mudaram. Não há ação para quem opera a VPS.
+
+  Contribuição de @leonicolodimilennials-glitch (#6728).
+
+### Alterado
+
+- **Inbox no computador: filtros numa fila só, «Iniciar conversa» na busca e «Ordem» compacta** No computador, o topo da lista do Inbox deixou de empilhar três faixas: os chips «Não lidos»/«Grupos» e os seletores de número, etiqueta, atendente e fila passam a morar numa fila única, com rolagem interna e sem esconder nenhum controle atrás de menu. «Iniciar conversa» saiu da linha própria e virou um ícone ao lado da busca, com o mesmo nome para leitores de tela. A linha «Ordem:» ficou compacta: ícone em cada opção e o texto inteiro só na opção escolhida. Medido em Chromium real, com o CSS do produto e a fonte real, o bloco de filtros na coluna padrão de 272 px cai de 325 px para 241 px; somando a faixa de «Iniciar conversa» que saiu (44 px) e a linha «Ordem:» (45 px → 35 px), o topo recua cerca de 138 px — quase duas conversas e meia a mais na mesma tela. As abas ficaram como estavam. No celular deitado, o cabeçalho da lista passa a rolar dentro de 45 % da altura e Transferir, Fechar e Reabrir vão para o menu ⋯ da conversa, com os mesmos nomes. Setas das abas, gatilho do menu de situação e caixas de seleção em lote ganham área de toque de 44 px onde quem aciona é o dedo. Nenhuma rota, permissão ou tabela mudou; nada a fazer na instalação.
+
+  Contribuição de @Lprincpe (#6667), trazida por @webtecnica no #6734.
+
+### Corrigido
+
+- **Inbox deixa de disparar o erro de hidratação do React (#418) ao abrir** Abrir a Inbox numa instalação nova não dispara mais o `Minified React error #418` (falha de hidratação) a cada carga. A lista de conversas agora só troca o esqueleto pela resposta depois de hidratar — a resposta vazia que chega no meio da hidratação deixava de bater com o HTML do servidor. E os relógios da tela (selo da janela de 24h, "Aguardando há…", hora do canto da linha, botão de vídeo e balão de mídia) começam no instante em que o servidor pintou a página, em vez da hora do navegador, e só depois de montar passam a ler o relógio de quem está olhando — a atualização automática continua a cada 30 s. Nada muda no que a tela mostra: só a primeira renderização deixa de divergir do servidor.
+
+  Contribuição de @webtecnica (#6712; refs #6512).
+
+- **O botão "Devolver ao automático" some do cabeçalho assim que a devolução é confirmada** No Inbox, quando a pessoa clicava em **Devolver ao automático**, a devolução era feita no servidor, mas o botão continuava aparecendo no cabeçalho da conversa em alguns casos — até a tela buscar a conversa de novo, o que podia levar alguns segundos ou só acontecer ao recarregar a página. Agora a tela atualiza a conversa aberta e a linha da lista no mesmo instante em que a devolução é confirmada: a pausa e a trava do contato são limpas, o responsável é liberado e o botão some sem precisar recarregar.
+
+  Uma resposta atrasada de uma busca que já estava em andamento não traz mais o estado antigo de volta. As contagens e as listas continuam sendo atualizadas pelo servidor como antes, e os demais botões do cabeçalho (pausar, transferir e fechar) não mudam.
+
+  Contribuição de @webtecnica (#6702, a partir da #6525).
+
+- **A proposta de retomar contato não nasce em negócio fechado e o aviso de 409 diz por que ela encerrou** Quando um negócio fechava entre a leitura e a criação da proposta de retomar contato, a proposta podia nascer pendente num negócio já encerrado: o botão "retomar" ficava no card fechado até o prazo e, ao vencer, entrava uma linha de reativação vencida na linha do tempo. Agora a própria criação confere no banco que o negócio está aberto, com contato e sem proposta viva, e segura a linha do negócio durante a gravação, então um fechamento simultâneo não escapa. Quem clica em "retomar" num card desatualizado e recebe o aviso de que a sugestão já foi encerrada passa a ler o motivo certo: pelo prazo, porque o negócio fechou, porque o negócio voltou a andar ou porque ela já foi decidida. Propostas já aceitas ou descartadas não mudam. Não há ação para quem opera a VPS.
+
+  Contribuição de @webtecnica (#6737, a partir da #6721).
+
+- **A nova tentativa do agente e o vigia do WhatsApp não mandam a mesma mensagem duas vezes** Quando uma mensagem automática fica na fila esperando o canal (agente de IA, follow-up, campanha), quem a envia depois pode ser a nova tentativa do próprio agente ou o vigia que roda a cada minuto. Antes, em casos raros, o cliente podia receber a mesma mensagem duas vezes. Agora a nova tentativa reserva a mensagem do mesmo jeito que o vigia, e só quem a reservou envia. Se o vigia já estiver enviando, a nova tentativa não manda, e o agente volta a conferir a mensagem mais tarde. O envio adiado pela agenda continua saindo na tentativa seguinte, e o vigia não o antecipa. O reenvio manual pela tela e o reenvio depois de o canal pedir para desacelerar não mudam. Não há ação para quem opera a VPS.
+
+- **Abrir o endereço /app carrega a tela inicial de uma vez, sem página intermediária** Quem abria o endereço `/app` (favorito, link, volta do login com Google) recebia primeiro uma página intermediária, e só depois o navegador ia para a tela inicial (o Inbox, ou a que a empresa escolheu): duas páginas carregadas seguidas, e o que a primeira tinha começado a buscar era cancelado. Agora o servidor manda direto para a tela inicial, numa resposta só. A entrada com e-mail e senha já não passava por isso e segue igual. A conferência do `install.sh` (`curl -sSI https://SEU_DOMINIO/app` responder 307) continua igual. Não há ação para quem opera a VPS.
+
+- **O nome do arquivo de auditoria avisa quando faltam eventos** Se o filtro de Auditoria encontrar mais de 10.000 eventos, o CSV traz os 10.000 mais recentes e o nome termina em `-parcial.csv`. Para consultar os demais, reduza o período e baixe os arquivos por partes.
+
+  Contribuição de @samirhvbr (#6710).
+
+- **Uma falha na busca do negócio aberto não cria um segundo card na automação** Quando uma automação de contato tenta criar ou mover um negócio e a consulta dos cards abertos falha, a ação registra a falha na aba **Atividade**. Ela só cria um novo card depois de confirmar que não há negócio aberto que deva mover ou transferir.
+
+  Contribuição de @samirhvbr (#6708).
+
+- **A comanda fechada fica protegida contra alterações simultâneas** Se alguém finalizar a comanda enquanto outra pessoa tenta cancelar, aplicar um desconto ou alterar a observação, a segunda operação avisa que a comanda já fechou. Os dados da venda continuam de acordo com o lançamento financeiro.
+
+  Contribuição de @samirhvbr (#6703).
+
+- **A comanda confere todos os itens antes de mostrar o total** Em **Comandas**, uma venda com muitos itens podia mostrar só os primeiros e somar um valor menor. Agora a tela busca o restante e, se a consulta falhar ou atingir o limite de páginas sem trazer tudo, avisa e permite tentar de novo.
+
+  Contribuição de @samirhvbr (#6704).
+
+- **A importação de contatos reconhece as colunas mesmo com linhas vazias antes do cabeçalho** Em planilhas separadas por ponto e vírgula ou tabulação, um nome como “Silva, Ana” podia ficar junto do telefone e o contato era recusado por falta de número. A importação agora separa os campos e mantém a numeração original das linhas.
+
+  Contribuição de @samirhvbr (#6711).
+
+- **Trocar o modelo padrão da IA ou a voz do agente não apaga mais as outras configurações da empresa** Ao salvar o modelo padrão da IA ou a voz do agente, o sistema lê as configurações da empresa e grava de volta só o que mudou. Se essa leitura falhasse, o salvamento podia gravar por cima e perder outras configurações da empresa. Agora, quando a leitura falha, nada é gravado e o salvamento devolve erro, para ser tentado de novo. Não há ação para quem opera a VPS.
+
+- **A planilha de preços preserva custo, marca e categoria quando as colunas não vêm no arquivo** Em **CRM › Produtos**, reimportar uma lista com código, nome e preço apagava o custo, a marca e a categoria dos produtos já cadastrados. Agora cada um desses campos só muda se a planilha trouxer a coluna correspondente. Uma célula vazia nessa coluna continua limpando o valor, e um custo igual a zero continua valendo.
+
+  Contribuição de @samirhvbr (#6705).
+
+- **O cadastro de produtos avisa quando a quantidade de estoque é inválida** Em **CRM › Produtos**, ao criar ou editar um produto com controle de estoque, a tela pede uma quantidade inteira antes de salvar. Antes, um texto digitado por engano podia zerar o saldo e uma quantidade como 1,5 podia virar uma unidade. Para zerar o estoque, digite 0.
+
+  Contribuição de @samirhvbr (#6706).
+
+- **Propostas preservam as configurações da empresa quando a leitura falha** Se as configurações da empresa não puderem ser lidas, a tela de Propostas oferece uma nova tentativa. Salvar as preferências ou mostrar e ocultar um modelo também aguarda uma leitura bem-sucedida. Antes, uma falha nessa hora podia apagar outras configurações da empresa.
+
+  Contribuição de @samirhvbr (#6707).
+
 ## [1.163.1] — 2026-12-20
 
 ### Corrigido
@@ -24597,7 +24799,12 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.163.1...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.166.1...HEAD
+[1.166.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.166.0...v1.166.1
+[1.166.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.165.1...v1.166.0
+[1.165.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.165.0...v1.165.1
+[1.165.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.164.0...v1.165.0
+[1.164.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.163.1...v1.164.0
 [1.163.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.163.0...v1.163.1
 [1.163.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.162.1...v1.163.0
 [1.162.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.162.0...v1.162.1

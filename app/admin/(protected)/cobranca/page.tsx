@@ -66,7 +66,11 @@ export default async function CobrancaPage({
   ]);
   const percentualDeComissao = (await leituraDoPercentual).percentual;
   if (planos.error || clientes.error) {
-    throw new Error(`cobrança: leitura falhou (${planos.error?.code ?? clientes.error?.code})`);
+    throw new Error(
+      t("cobrança: leitura falhou ({codigo})").replace("{codigo}", () =>
+        String(planos.error?.code ?? clientes.error?.code),
+      ),
+    );
   }
   const lista = (planos.data ?? []) as PlanoDaTela[];
   const nomeDoPlano = new Map(lista.map((p) => [p.id, p.nome]));

@@ -529,5 +529,7 @@
   "Percentual inteiro de 0 a 100, sobre o preço do plano pago. Vale para a instalação inteira e para os dois painéis de indicação. Sem valor gravado, vale 20%.": "Percentagem inteira de 0 a 100, sobre o preço do plano pago. Vale para toda a instalação e para os dois painéis de indicação. Sem valor guardado, vale 20%.",
   "O novo percentual vale para todas as indicações, inclusive as que já existiam: o \"a receber\" é calculado na hora, e o sistema não guarda a comissão de meses anteriores.": "A nova percentagem vale para todas as indicações, incluindo as que já existiam: o \"a receber\" é calculado no momento, e o sistema não guarda a comissão de meses anteriores.",
   "Salvar percentual": "Guardar percentagem",
-  "Percentual de comissão salvo.": "Percentagem de comissão guardada."
+  "Percentual de comissão salvo.": "Percentagem de comissão guardada.",
+  "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.": "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela continuam bloqueados por precaução.",
+  "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": "{n} agendas conectadas não estão a atualizar. Os horários delas continuam bloqueados por precaução."
 }

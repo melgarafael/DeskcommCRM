@@ -14,7 +14,7 @@ export type ModoTls = "disable" | "prefer" | "require" | "verify-ca" | "verify-f
 export type ModoDeFontes = "all" | "list";
 
 /** Motores aceitos, alinhados ao CHECK de `external_db_connections.db_type`. Mais motores que a API aceita hoje: ver `TIPOS_DE_BANCO_ACEITOS` em `schemas.ts`. */
-export type TipoBanco = "postgres" | "mysql";
+export type TipoBanco = "postgres" | "mysql" | "oracle";
 
 /**
  * Conexão já decifrada, pronta para abrir o pool.

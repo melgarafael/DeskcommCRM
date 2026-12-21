@@ -31,6 +31,7 @@ import {
   type LgpdRequestType,
   type SlaBucket,
 } from "@/hooks/useLgpdRequests";
+import { STATUS_ENCERRADOS } from "@/lib/lgpd/types";
 import { SlaBanner } from "./SlaBanner";
 
 // ── Label helpers ─────────────────────────────────────────────────────────────
@@ -47,6 +48,7 @@ const STATUS_LABELS: Record<LgpdRequestStatus, string> = {
   completed: "Concluído",
   failed: "Falhou",
   pending_review: "Revisão pendente",
+  refused: "Recusado",
 };
 
 const STATUS_VARIANT: Record<
@@ -58,6 +60,7 @@ const STATUS_VARIANT: Record<
   completed: "default",
   failed: "destructive",
   pending_review: "outline",
+  refused: "outline",
 };
 
 const SLA_VARIANT: Record<
@@ -167,6 +170,7 @@ export function RequestsTable({
             <SelectItem value="completed">{t(STATUS_LABELS.completed)}</SelectItem>
             <SelectItem value="failed">{t(STATUS_LABELS.failed)}</SelectItem>
             <SelectItem value="pending_review">{t(STATUS_LABELS.pending_review)}</SelectItem>
+            <SelectItem value="refused">{t(STATUS_LABELS.refused)}</SelectItem>
           </SelectContent>
         </Select>
 
@@ -284,7 +288,7 @@ export function RequestsTable({
               </TableRow>
             ) : (
               rows.map((r) => {
-                const due = distanciaDoPrazo(r.due_at, t);
+                const due = distanciaDoPrazo(r.due_at, r.status, t);
                 const subject = r.external_customer_id
                   ? r.external_customer_id.slice(0, 16)
                   : r.contact_id
@@ -317,9 +321,13 @@ export function RequestsTable({
                       {due.label}
                     </TableCell>
                     <TableCell className="max-md:hidden">
-                      <Badge variant={SLA_VARIANT[r.sla_bucket]} className="text-xs">
-                        {t(SLA_LABELS[r.sla_bucket])}
-                      </Badge>
+                      {STATUS_ENCERRADOS.includes(r.status) ? (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      ) : (
+                        <Badge variant={SLA_VARIANT[r.sla_bucket]} className="text-xs">
+                          {t(SLA_LABELS[r.sla_bucket])}
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell className="max-md:p-0">
                       <Badge
