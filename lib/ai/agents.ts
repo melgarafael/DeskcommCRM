@@ -6,6 +6,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AGENT_CONFIG_DEFAULTS, agentConfigSchema } from "@/lib/ai/guardrails-schema";
 import { byteaToBuffer, decryptKey } from "@/lib/crypto/aes_gcm";
+import { logger } from "@/lib/logger";
 
 export interface VoiceAgentConfig {
   id: string;
@@ -99,10 +100,19 @@ export async function getActiveVoiceAgent(organizationId: string): Promise<Voice
     .eq("organization_id", organizationId)
     .eq("channel", "voice")
     .eq("is_active", true)
+    // #6777: queda determinística — o marcado como padrão primeiro, depois o
+    // mais antigo (não existe índice único para "só um agente de voz ativo").
+    .order("is_default", { ascending: false })
+    .order("created_at", { ascending: true })
     .limit(1)
     .maybeSingle();
 
   if (error || !data) return null;
+
+  logger.info("[voice-agent] agente ativo escolhido como queda", {
+    organizationId,
+    agentId: data.id,
+  });
 
   return montarVoiceAgentConfig(data, organizationId);
 }

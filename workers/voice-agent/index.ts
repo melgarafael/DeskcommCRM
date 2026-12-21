@@ -198,6 +198,9 @@ export async function handleStasisStart(event: AriEvent) {
       status: "ringing",
       peer_phone: callerNumber,
       contact_id: callerContactId,
+      // #6777: o agente escolhido no número da Telefonia vale já na entrada;
+      // nulo cai no agente ativo da org em handleAudioSocketConnection.
+      ai_agent_id: routing.default_ai_agent_id,
       asterisk_channel_id: audioSocketUuid,
       started_at: new Date().toISOString(),
     })
