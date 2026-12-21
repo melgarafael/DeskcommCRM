@@ -1961,6 +1961,10 @@ export const AUDIT_ACTIONS = [
   // organização que perdeu a loja, só com ids (`resource_id` é a integração;
   // metadata `store_id`). A trava do `store/redact` lê esta linha.
   "nuvemshop.store_released_to_other_org",
+  // Uma pessoa (admin) recusou um pedido LGPD que nada tinha executado (#6680).
+  // `resource_id` é o pedido; metadata `refused_reason` (texto de quem recusou),
+  // `request_type` e `status_anterior`.
+  "lgpd.request_refused",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
