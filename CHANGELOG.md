@@ -8,6 +8,25 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.168.1] — 2026-12-21
+
+### Corrigido
+
+- **Ligação sem agente de voz elegível é recusada, e o agente pausado sai do seletor do número** Duas pontas da escolha do agente de voz foram alinhadas à regra que os leitores de voz já usam (canal `voice`, ligado, não pausado e não arquivado):
+
+  - **Ligar sem agente elegível:** `POST /api/v1/calls` agora confere se a organização tem ao menos um agente de voz elegível — `channel = 'voice'`, `is_active = true`, `paused_at` nulo e `archived_at` nulo — antes de criar a linha em `voice_calls` e antes de originar a chamada. Sem agente, responde 422 `sem_agente_de_voz` sem inserir linha nem chamar o ARI, em vez de deixar o destino tocar e a chamada cair muda quando o worker não acha agente. Vale para todos os modos da rota: `atenderAudioSocket` exige agente para qualquer ligação que chega pelo AudioSocket. Erro de leitura do banco continua sendo 500, não "sem agente".
+  - **Seletor do número:** `GET /api/v1/ai/agents/assignable?channel=voice` deixou de oferecer o agente de voz pausado (`paused_at` preenchido), que antes continuava no seletor porque a pausa mantém `is_active = true`. Agente de voz ativo e não pausado segue oferecido mesmo sem versão publicada.
+
+  O item (a) da issue — decidir, na ligação recebida sem agente, antes do Answer, entre mensagem e outro destino — é decisão de produto e ficou fora desta fatia.
+
+  Contribuição de @webtecnica (#6800, a partir da #6793).
+
+- **Banco travado ao atender ligação de voz encerra a chamada em 5 s, em vez de deixar em silêncio** Com o banco de dados travado (conexão aceita e resposta que não vem), a ligação de voz atendida pelo `voice-agent` ficava em silêncio — seguro a cada 20 ms pelo silêncio da linha — até o limite padrão do `fetch` do Node (cerca de 300 s no undici, não medido neste caminho). Agora a fase de leitura no banco ao atender tem prazo de 5 s: estourou, a ligação é encerrada (`socket.end()`), o silêncio para e o worker registra o motivo no log (`[audiosocket] prazo do banco ao atender <uuid> (5000 ms) — encerrando`), sem abrir a ponte nem a sessão de voz e sem gravar o `connected` quando a linha não foi lida. Se o prazo vencer depois de a ligação já ter sido marcada como atendida, ela é registrada como não atendida (`timeout`), e a recebida gera o aviso de ligação perdida uma vez só. Uma falha ou leitura atrasada que chegue depois do prazo é contida e não derruba o processo.
+
+  A leitura que responde dentro do prazo continua igual, e o prazo vale só para a fase de banco do atendimento de voz: o `fetch` dos clients de servidor (`lib/supabase/fetch-do-servidor.ts`) continua sem prazo global.
+
+  Contribuição de @webtecnica (#6801, a partir da #6799).
+
 ## [1.168.0] — 2026-12-21
 
 ### Adicionado
@@ -24851,7 +24870,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.168.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.168.1...HEAD
+[1.168.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.168.0...v1.168.1
 [1.168.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.167.0...v1.168.0
 [1.167.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.166.1...v1.167.0
 [1.166.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.166.0...v1.166.1
