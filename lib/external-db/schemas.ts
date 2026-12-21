@@ -23,13 +23,15 @@ export const TIPOS_DE_IDENTIFICADOR = ["phone", "email"] as const;
 export type TipoDeIdentificador = (typeof TIPOS_DE_IDENTIFICADOR)[number];
 
 /** Espelha o CHECK de `external_db_connections.db_type` e `TipoBanco`. */
-export const TIPOS_DE_BANCO = ["postgres", "mysql"] as const;
+export const TIPOS_DE_BANCO = ["postgres", "mysql", "oracle"] as const;
 /** O que a API aceita CRIAR hoje: todos os motores com driver instalado. */
-export const TIPOS_DE_BANCO_ACEITOS = ["postgres", "mysql"] as const;
+export const TIPOS_DE_BANCO_ACEITOS = ["postgres", "mysql", "oracle"] as const;
 
 /** Porta padrão de cada motor. */
 export function portaPadraoDoMotor(tipo: (typeof TIPOS_DE_BANCO)[number]): number {
-  return tipo === "mysql" ? 3306 : 5432;
+  if (tipo === "mysql") return 3306;
+  if (tipo === "oracle") return 1521;
+  return 5432;
 }
 
 const camposDeConexao = {

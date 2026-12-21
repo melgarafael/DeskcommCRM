@@ -271,7 +271,7 @@ As mensagens abaixo são as que o sistema devolve ao agente, ou os avisos que a 
 - **Não sugere campos sozinho.** Você mapeia cada campo e cada categoria na mão, ou usa um modelo como ponto de partida.
 - **Não traz foto.** As três receitas não trazem o endereço da foto do item. O agente sabe enviar uma foto por endereço (jpg, png ou webp, de até 5 MB, por https), mas nenhuma receita fornece esse endereço ainda. Por isso, hoje, a resposta sai só com texto.
 - **Não faz SQL livre.** Você não escreve consulta. Só usa as receitas prontas e os campos da tela.
-- **Receitas só para MySQL.** PostgreSQL conecta, mas não tem receitas prontas. MariaDB não está incluído.
+- **Receitas só para MySQL.** PostgreSQL e Oracle conectam, mas não têm receitas prontas. MariaDB não está incluído.
 - **O link do conteúdo pode estar antigo.** O link vem de um campo que o WordPress não atualiza quando o site muda de domínio. Se o site mudou de endereço, o link aponta para o antigo.
 - **Base migrada com campo repetido.** Se o mesmo campo do site estiver gravado duas vezes no mesmo item, o item repete na lista. A receita não remove a repetição.
 - **Sistemas próprios com relacionamento próprio não entram.** Se o seu sistema guarda os dados de um jeito artesanal, sem receita pronta, ele fica fora do que esta versão faz.
@@ -286,3 +286,27 @@ Numa imobiliária montada do zero no ambiente de teste, o agente consultou o ban
 Depois dessa medição, o sistema passou a barrar a frase "registrei" quando o negócio não foi criado. A trava impede a afirmação falsa, mas não faz o modelo abrir o negócio. A medição acima não foi repetida com ela.
 
 Em 16/11/2026, com o modelo `gpt-6-luna` numa conversa real pelo WhatsApp (medição de @paulolimajr77, no PR #3328), o agente mostrou o imóvel com código. Quando o cliente disse que tinha interesse, ele abriu o negócio no funil e na etapa da receita, com a referência do imóvel, e só depois disse "registrei". Para um código que não existe no site, ele não abriu negócio e respondeu que não encontrou o imóvel. Cada resposta levou de 30 a 32 segundos.
+
+---
+
+## 14. Oracle — só leitura (driver thin, sem Instant Client)
+
+Esta versão conecta ao Oracle em **modo somente leitura**, pelo driver `oracledb` em modo thin (JavaScript puro). Não é preciso instalar Oracle Instant Client nem biblioteca cliente do Oracle no servidor do CRM.
+
+No formulário, escolha **"Tipo de banco" = Oracle**. A porta sugerida passa a ser `1521` e o campo que no MySQL se chama "Banco de dados" passa a se chamar **"Service name"**: preencha com o service name do banco (o mesmo usado no endereço `host:1521/service_name`).
+
+- **Peça um usuário só de leitura.** Quem administra o Oracle deve criar um usuário dedicado ao CRM, com `CREATE SESSION` e `GRANT SELECT` **somente nas views** (ou tabelas) que o assistente deve ver. Não use o dono do schema nem um usuário com `INSERT`, `UPDATE`, `DELETE` ou privilégios `ANY`.
+- **Verificação do usuário pelo teste.** Depois de conectar, o teste lê `USER_TAB_PRIVS`, `USER_SYS_PRIVS` e `SESSION_PRIVS` e mostra aviso amarelo se o usuário tiver privilégio de escrita ou administração. Se não conseguir ler os privilégios, o teste não falha, mas avisa que não deu para conferir.
+- **`SET TRANSACTION READ ONLY`.** Toda leitura feita pelo CRM abre a transação com `SET TRANSACTION READ ONLY` antes do `SELECT`, com os valores em binds (`:1`, `:2`…) e paginação `OFFSET ... FETCH NEXT`. O banco de origem nunca é alterado.
+- **Sem receitas prontas no Oracle.** O cartão de receitas não aparece e uma tentativa de usar receita responde `receita_nao_suportada_no_motor`. A leitura direta das views/tabelas liberadas em **"O que o assistente pode ver"** funciona no modo "Só o que eu marcar".
+
+Modelo de acesso no Oracle (troque os nomes em MAIÚSCULAS pelos seus; rode como administrador do banco):
+
+```sql
+CREATE USER DESKCOMM_RO IDENTIFIED BY "uma-senha-forte";
+GRANT CREATE SESSION TO DESKCOMM_RO;
+GRANT SELECT ON APP.V_PEDIDOS TO DESKCOMM_RO;
+GRANT SELECT ON APP.V_CLIENTES TO DESKCOMM_RO;
+```
+
+Não conceda `SELECT ANY TABLE`, `SELECT ANY DICTIONARY` nem `GRANT ... TO` além das views necessárias: o assistente só deve enxergar o que você liberou.
