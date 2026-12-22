@@ -55,7 +55,25 @@ export function decidirPr(
 ): Decisao;
 export function decidirIssue(
   issue: IssueFechada,
-  ler: LeituraDoGitHub & { relatosDaPessoa(): IssueFechada[]; temPrMesclado(): boolean },
+  ler: LeituraDoGitHub & {
+    relatosDaPessoa(): IssueFechada[];
+    fechadaPor(numero: number): string | null;
+    temPrMesclado(): boolean;
+  },
   sorteioLigado?: boolean,
 ): Decisao;
 export function janelaDaRodada(args: { agora: number; lancamento: string; horas?: number }): { desde: number; ate: number } | null;
+export function relatoAnterior(
+  issue: IssueFechada,
+  relatos: IssueFechada[],
+  fechadaPor: (numero: number) => string | null,
+): IssueFechada | null;
+export function semFechadasPeloAutor(issues: IssueFechada[], fechadaPor: (numero: number) => string | null): IssueFechada[];
+
+export const PAUSA_ENTRE_BUSCAS_MS: number;
+/** Troca o `gh` e a pausa (os testes injetam um GitHub de mentira); devolve quem desfaz. */
+export function injetar(args: {
+  gh?: (args: string[], entrada?: string) => string;
+  dormir?: (ms: number) => void;
+}): () => void;
+export function rodar(args: { env: Record<string, string | undefined>; ensaio: boolean; agora: number }): void;

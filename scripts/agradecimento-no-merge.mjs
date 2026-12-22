@@ -82,16 +82,17 @@ const DA_CASA = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 // Rótulos que dizem "não houve conserto" mesmo quando a issue foi fechada como concluída.
 const SEM_CONSERTO = new Set(["duplicate", "invalid", "wontfix", "question", "triagem:recusado", "triagem:substituido"]);
 
+const fechouSozinha = (issue, quem) => quem != null && quem.toLowerCase() === issue.login.toLowerCase();
+
 /**
  * Issue fechada como resolvida, aberta por quem é de fora e fechada por OUTRA pessoa: a única
  * que gera agradecimento. "Obrigado, foi resolvida" não cabe a quem fechou a própria issue.
  * `fechadaPor` é o `closed_by` do REST (a busca não o traz); ausente, a issue não é excluída.
  */
 export function relatoAtendido(issue) {
-  const fechouSozinha = issue.fechadaPor != null && issue.fechadaPor.toLowerCase() === issue.login.toLowerCase();
   return (
     issue.estado === "completed" &&
-    !fechouSozinha &&
+    !fechouSozinha(issue, issue.fechadaPor) &&
     !DA_CASA.has(issue.associacao) &&
     !issue.rotulos.some((r) => SEM_CONSERTO.has(r))
   );
@@ -166,6 +167,36 @@ export function textoDoAgradecimentoDeIssue({ login, titulo, grupo }) {
   );
 }
 
+const ordem = (a, b) => (antes(a, b) ? -1 : antes(b, a) ? 1 : 0);
+
+/**
+ * A primeira issue resolvida da pessoa ANTES de `issue`, ou `null`. `fechadaPor` é preguiçoso, da mais
+ * antiga para a mais nova, e para na primeira que não foi fechada pelo autor: uma pessoa com 37 issues
+ * custa 1 leitura, não 37.
+ */
+export function relatoAnterior(issue, relatos, fechadaPor) {
+  for (const r of [...relatos].sort(ordem)) {
+    if (!antes(r, issue)) break;
+    if (relatoAtendido({ ...r, fechadaPor: fechadaPor(r.numero) })) return r;
+  }
+  return null;
+}
+
+/**
+ * Tira, de cada pessoa, as issues da frente fechadas por ela mesma, até a primeira que não foi — as
+ * seguintes ficam como estão (já saem como "não é a primeira"), sem ler quem as fechou.
+ */
+export function semFechadasPeloAutor(issues, fechadaPor) {
+  const comPrimeira = new Set();
+  return [...issues].sort(ordem).filter((i) => {
+    const pessoa = i.login.toLowerCase();
+    if (comPrimeira.has(pessoa)) return true;
+    if (fechouSozinha(i, fechadaPor(i.numero))) return false;
+    comPrimeira.add(pessoa);
+    return true;
+  });
+}
+
 /** A MEMÓRIA: o primeiro item da pessoa (issue ou PR, qualquer estado) que carrega a âncora, exceto `exceto`. */
 function agradecidoEm(itens, ler, exceto) {
   // Sem comentário não há âncora: pula a leitura. `find` para no primeiro achado.
@@ -190,13 +221,14 @@ export function decidirPr(pr, ler, sorteioLigado = true) {
 
 /**
  * A decisão da issue. Além de `corpos` e `itensDaPessoa` (a memória, como no PR):
- *   relatosDaPessoa()   → issues resolvidas da pessoa desde o lançamento (elegibilidade: qual é a primeira)
+ *   relatosDaPessoa()   → issues resolvidas da pessoa desde o lançamento, SEM `fechadaPor` (elegibilidade: qual é a primeira)
+ *   fechadaPor(numero)  → quem fechou a issue (`closed_by`; a busca não traz), lido só quando preciso
  *   temPrMesclado()     → a pessoa tem PR mesclado desde o lançamento (a vez é do outro caminho)
  */
 export function decidirIssue(issue, ler, sorteioLigado = true) {
   if (jaAgradecido(ler.corpos(issue.numero))) return { motivo: "já agradecido" };
   const relatos = ler.relatosDaPessoa();
-  const anterior = mergeAnterior(issue, relatos);
+  const anterior = relatoAnterior(issue, relatos, ler.fechadaPor);
   if (anterior) return { motivo: `já teve relato resolvido desde o lançamento (#${anterior.numero})` };
   if (ler.temPrMesclado()) return { motivo: "tem PR mesclado desde o lançamento, é da vez do agradecimento de PR" };
   const onde = agradecidoEm(ler.itensDaPessoa(), ler, issue.numero);
@@ -215,44 +247,78 @@ export function janelaDaRodada({ agora, lancamento, horas = 6 }) {
 
 const iso = (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, "Z");
 
-function gh(args, entrada) {
+function ghReal(args, entrada) {
   return execFileSync("gh", args, { encoding: "utf8", input: entrada, maxBuffer: 64 * 1024 * 1024 });
 }
+const dormirReal = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+let gh = ghReal;
+let dormir = dormirReal;
+
+/** Troca o `gh` e a pausa (os testes injetam um GitHub de mentira); devolve quem desfaz. */
+export function injetar({ gh: novoGh, dormir: novoDormir }) {
+  const [antigoGh, antigoDormir] = [gh, dormir];
+  [gh, dormir] = [novoGh ?? gh, novoDormir ?? dormir];
+  buscasFeitas = 0;
+  fechadores.clear();
+  return () => {
+    [gh, dormir] = [antigoGh, antigoDormir];
+  };
+}
+
+// ponytail: a API de busca aceita 30 por minuto; 2,1 s entre buscas dá no máximo ~28/min. A rodada de pico
+// faz ~40 buscas (~85 s). Teto: ~100 buscas por rodada (210 s de pausa, sobrando ~90 s para as chamadas em
+// si dentro do `timeout-minutes` de 5 min do job). Acima disso, ou com `--paginate` devolvendo várias
+// páginas por busca, troque a pausa por um balde de fichas. Ser morto no meio da rodada é seguro: o
+// comentário carrega a âncora, então a rodada seguinte não repete o que já foi postado.
+export const PAUSA_ENTRE_BUSCAS_MS = 2100;
+let buscasFeitas = 0;
+function busca(args) {
+  if (buscasFeitas++ > 0) dormir(PAUSA_ENTRE_BUSCAS_MS);
+  return gh(args);
+}
+
+const linhasJson = (saida) => saida.split("\n").filter(Boolean).map((l) => JSON.parse(l));
 
 function buscarMesclados(q) {
-  const saida = gh([
-    "api", "-X", "GET", "search/issues", "--paginate", "-f", `q=${q}`, "-f", "per_page=100",
-    "--jq", ".items[] | {numero: .number, login: .user.login, tipo: .user.type, mergedAt: .pull_request.merged_at, titulo: .title, associacao: .author_association}",
-  ]);
-  return saida.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  return linhasJson(
+    busca([
+      "api", "-X", "GET", "search/issues", "--paginate", "-f", `q=${q}`, "-f", "per_page=100",
+      "--jq", ".items[] | {numero: .number, login: .user.login, tipo: .user.type, mergedAt: .pull_request.merged_at, titulo: .title, associacao: .author_association}",
+    ]),
+  );
+}
+
+/** Só interessa se existe ao menos um: uma página de um item, sem `--paginate`. */
+function existeMesclado(q) {
+  return Number(busca(["api", "-X", "GET", "search/issues", "-f", `q=${q}`, "-f", "per_page=1", "--jq", ".total_count"]).trim()) > 0;
 }
 
 /** Todo item (issue ou PR) da pessoa tocado desde o lançamento, em qualquer estado: só o que a memória precisa. */
 function itensDaPessoa(repo, login, lancamento) {
-  const saida = gh([
-    "api", "-X", "GET", "search/issues", "--paginate", "-f", `q=repo:${repo} author:${login} updated:>=${iso(lancamento)}`, "-f", "per_page=100",
-    "--jq", ".items[] | {numero: .number, comentarios: .comments}",
-  ]);
-  return saida.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  return linhasJson(
+    busca([
+      "api", "-X", "GET", "search/issues", "--paginate", "-f", `q=repo:${repo} author:${login} updated:>=${iso(lancamento)}`, "-f", "per_page=100",
+      "--jq", ".items[] | {numero: .number, comentarios: .comments}",
+    ]),
+  );
 }
 
-// A busca não traz `closed_by`: um GET por issue, só das que já passariam no resto do filtro.
-function buscarFechadas(repo, q) {
-  const issues = buscarFechadasSemQuem(q);
-  for (const i of issues) {
-    if (i.estado === "completed" && !DA_CASA.has(i.associacao)) {
-      i.fechadaPor = gh(["api", `repos/${repo}/issues/${i.numero}`, "--jq", ".closed_by.login // empty"]).trim() || null;
-    }
+function buscarFechadas(q) {
+  return linhasJson(
+    busca([
+      "api", "-X", "GET", "search/issues", "--paginate", "-f", `q=${q}`, "-f", "per_page=100",
+      "--jq", ".items[] | {numero: .number, login: .user.login, tipo: .user.type, closedAt: .closed_at, titulo: .title, estado: .state_reason, associacao: .author_association, rotulos: [.labels[].name]}",
+    ]),
+  );
+}
+
+// A busca não traz `closed_by`: um GET por issue, e só quando a decisão precisa dele (uma vez por rodada).
+const fechadores = new Map();
+function fechadaPor(repo, numero) {
+  if (!fechadores.has(numero)) {
+    fechadores.set(numero, gh(["api", `repos/${repo}/issues/${numero}`, "--jq", ".closed_by.login // empty"]).trim() || null);
   }
-  return issues;
-}
-
-function buscarFechadasSemQuem(q) {
-  const saida = gh([
-    "api", "-X", "GET", "search/issues", "--paginate", "-f", `q=${q}`, "-f", "per_page=100",
-    "--jq", ".items[] | {numero: .number, login: .user.login, tipo: .user.type, closedAt: .closed_at, titulo: .title, estado: .state_reason, associacao: .author_association, rotulos: [.labels[].name]}",
-  ]);
-  return saida.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  return fechadores.get(numero);
 }
 
 // Falha de leitura aborta (execFileSync lança): postar sem saber se já há
@@ -270,10 +336,10 @@ function comentar(repo, numero, corpo) {
 
 /** Issues resolvidas da pessoa desde o lançamento, até `ate` (inclusive as que vieram depois da issue em exame). */
 function relatosDaPessoa(repo, login, lancamento, ate) {
-  return buscarFechadas(repo, `repo:${repo} is:issue is:closed reason:completed author:${login} closed:${iso(lancamento)}..${iso(ate)}`).filter(relatoAtendido);
+  return buscarFechadas(`repo:${repo} is:issue is:closed reason:completed author:${login} closed:${iso(lancamento)}..${iso(ate)}`).filter(relatoAtendido);
 }
 
-function agradecerPrs({ REPO, DONO, LANCAMENTO }, prs, sorteio, ensaio, agora) {
+function agradecerPrs({ REPO, DONO, LANCAMENTO }, prs, sorteio, ensaio) {
   const { candidatos, pulados } = escolherCandidatos(prs, DONO);
   for (const { pr, motivo } of pulados) console.info(`#${pr.numero} @${pr.login}: pula — ${motivo}`);
 
@@ -298,7 +364,8 @@ function agradecerPrs({ REPO, DONO, LANCAMENTO }, prs, sorteio, ensaio, agora) {
 }
 
 function agradecerIssues({ REPO, DONO, LANCAMENTO }, issues, sorteio, ensaio, agora) {
-  const { candidatos, pulados } = escolherCandidatos(issues.filter(relatoAtendido), DONO);
+  const elegiveis = semFechadasPeloAutor(issues.filter(relatoAtendido), (n) => fechadaPor(REPO, n));
+  const { candidatos, pulados } = escolherCandidatos(elegiveis, DONO);
   for (const { pr: issue, motivo } of pulados) console.info(`issue #${issue.numero} @${issue.login}: pula — ${motivo}`);
 
   for (const issue of candidatos) {
@@ -308,9 +375,9 @@ function agradecerIssues({ REPO, DONO, LANCAMENTO }, issues, sorteio, ensaio, ag
       {
         corpos: (n) => corposDe(REPO, n),
         relatosDaPessoa: () => relatosDaPessoa(REPO, issue.login, LANCAMENTO, agora),
+        fechadaPor: (n) => fechadaPor(REPO, n),
         itensDaPessoa: () => itensDaPessoa(REPO, issue.login, LANCAMENTO),
-        temPrMesclado: () =>
-          buscarMesclados(`repo:${REPO} is:pr is:merged author:${issue.login} merged:${iso(LANCAMENTO)}..${iso(agora)}`).length > 0,
+        temPrMesclado: () => existeMesclado(`repo:${REPO} is:pr is:merged author:${issue.login} merged:${iso(LANCAMENTO)}..${iso(agora)}`),
       },
       sorteio,
     );
@@ -323,13 +390,11 @@ function agradecerIssues({ REPO, DONO, LANCAMENTO }, issues, sorteio, ensaio, ag
   }
 }
 
-function main() {
-  const env = process.env;
+/** Uma rodada. Exportada para os testes a exercitarem contra um `gh` de mentira (ver `injetar`). */
+export function rodar({ env, ensaio, agora }) {
   const { REPO, DONO, LANCAMENTO } = env;
   if (!REPO || !DONO || !LANCAMENTO) throw new Error("REPO, DONO e LANCAMENTO são obrigatórios");
-  const ensaio = process.argv.includes("--ensaio");
   const sorteio = env.GRUPO_DE_CONTROLE !== "desligado";
-  const agora = Date.now();
   const janela = janelaDaRodada({ agora, lancamento: LANCAMENTO, horas: Number(env.JANELA_HORAS ?? 6) });
   if (!janela) {
     console.info("janela vazia (antes do lançamento) — nada a fazer");
@@ -338,10 +403,12 @@ function main() {
   const { desde, ate } = janela;
 
   const prs = buscarMesclados(`repo:${REPO} is:pr is:merged base:main merged:${iso(desde)}..${iso(ate)}`);
-  const issues = buscarFechadas(REPO, `repo:${REPO} is:issue is:closed reason:completed closed:${iso(desde)}..${iso(ate)}`);
+  const issues = buscarFechadas(`repo:${REPO} is:issue is:closed reason:completed closed:${iso(desde)}..${iso(ate)}`);
   // PR primeiro: quem tem as duas portas na mesma rodada é agradecido no PR, e a issue vê a âncora.
-  agradecerPrs({ REPO, DONO, LANCAMENTO }, prs, sorteio, ensaio, agora);
+  agradecerPrs({ REPO, DONO, LANCAMENTO }, prs, sorteio, ensaio);
   agradecerIssues({ REPO, DONO, LANCAMENTO }, issues, sorteio, ensaio, agora);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  rodar({ env: process.env, ensaio: process.argv.includes("--ensaio"), agora: Date.now() });
+}
