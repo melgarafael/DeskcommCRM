@@ -150,6 +150,11 @@ fi
 # pg_container de sempre), awk/grep/sed e gunzip, os mesmos do backup.sh.
 conf_dir="$(mktemp -d "${TMPDIR:-/tmp}/restore-conf.XXXXXX")" \
   || die "Não consegui criar o diretório temporário da conferência em ${TMPDIR:-/tmp} (disco cheio?): o dump pode ter entrado, mas NADA foi conferido."
+# Os blocos de auth guardados aqui têm hash de senha e segredo de MFA: saem em
+# qualquer saída, inclusive Ctrl+C e kill.
+trap 'rm -rf "$conf_dir"' EXIT
+trap 'rm -rf "$conf_dir"; exit 130' INT
+trap 'rm -rf "$conf_dir"; exit 143' TERM
 
 # 1. O ESPERADO: as contagens que os blocos COPY do dump declaram, de public e
 #    de auth. Os outros schemas do dump (storage, realtime, vault) são
@@ -164,23 +169,29 @@ conf_dir="$(mktemp -d "${TMPDIR:-/tmp}/restore-conf.XXXXXX")" \
 #
 #    O bloco COPY de cada tabela de auth é guardado à parte (o 3º campo é o
 #    número do arquivo, não o nome: nome de tabela não vira caminho), para a
-#    RECARGA do passo 3.
+#    RECARGA do passo 3. Todo bloco COPY, de qualquer schema, é lido até o
+#    seu `\.`: linha de dado nunca é tomada por cabeçalho. E o cabeçalho de
+#    auth só é guardado quando é EXATAMENTE `COPY auth.<nome> (<colunas>) FROM
+#    stdin;` com nomes simples; fora disso a tabela não é recarregada, e a
+#    conferência decide.
 if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" '
       !dentro && /^COPY / {
         resto = substr($0, 6)
         fim = index(resto, " (")
         nome = fim ? substr(resto, 1, fim - 1) : resto
         gsub(/"/, "", nome)
-        dentro = 0; bloco = ""
-        if (nome ~ /^public\./ || (nome ~ /^auth\./ && nome != "auth.schema_migrations")) {
-          alvo = nome; n = 0; dentro = 1
-          if (nome ~ /^auth\./) { bloco = dir "/copy." (++k); print > bloco }
+        dentro = 1; alvo = ""; bloco = ""; n = 0
+        if (nome ~ /^public\./ || (nome ~ /^auth\./ && nome != "auth.schema_migrations")) alvo = nome
+        id = "(\"[a-z_][a-z0-9_]*\"|[a-z_][a-z0-9_]*)"
+        if (alvo ~ /^auth\./ && $0 ~ ("^COPY auth\\.[a-z_][a-z0-9_]* \\(" id "(, " id ")*\\) FROM stdin;$")) {
+          bloco = dir "/copy." (++k); print > bloco
         }
         next
       }
       dentro && /^\\\.$/ {
-        if (bloco == "") printf "%s|%d\n", alvo, n
-        else { print > bloco; close(bloco); if (n > 0) printf "%s|%d|%d\n", alvo, n, k }
+        if (bloco != "") { print > bloco; close(bloco) }
+        if (alvo ~ /^public\./) printf "%s|%d\n", alvo, n
+        else if (alvo != "" && n > 0) printf "%s|%d%s\n", alvo, n, (bloco != "" ? "|" k : "")
         dentro = 0; next
       }
       dentro { n++; if (bloco != "") print > bloco }
@@ -281,16 +292,28 @@ done
 # 4. A CONFERÊNCIA: tabela a tabela, esperado (COPY do dump) × obtido (banco).
 #    FALTA = o dump declara a tabela e ela não está no banco; DIFERENTE =
 #    está, com outra contagem. Os dois saem nomeados, com esperado e obtido.
-relatorio="$(awk -F'|' -v esperado_arq="$conf_dir/esperado" '
+#    Reprova (F) toda tabela de public e, de auth, as que levam o login e a
+#    verificação em duas etapas: users, identities e mfa_factors. As outras de
+#    auth (sessões, tokens, histórico) viram AVISO (A): perdê-las faz quem
+#    estava conectado entrar de novo, e um GoTrue mais novo na origem não pode
+#    derrubar um restore que já escreveu o banco por causa delas.
+relatorio_todo="$(awk -F'|' -v esperado_arq="$conf_dir/esperado" '
   FILENAME == esperado_arq {
+    grau = ($1 !~ /^auth\./ || $1 ~ /^auth\.(users|identities|mfa_factors)$/) ? "F" : "A"
     if (!($1 in obtido))
-      printf "    | FALTA %s (esperado %s linha(s), obtido: tabela ausente no banco)\n", $1, $2
+      printf "%s    | FALTA %s (esperado %s linha(s), obtido: tabela ausente no banco)\n", grau, $1, $2
     else if (obtido[$1] != $2)
-      printf "    | DIFERENTE %s (esperado %s linha(s), obtido %s)\n", $1, $2, obtido[$1]
+      printf "%s    | DIFERENTE %s (esperado %s linha(s), obtido %s)\n", grau, $1, $2, obtido[$1]
     next
   }
   { obtido[$1] = $2 }
 ' "$conf_dir/obtido" "$conf_dir/esperado")"
+relatorio="$(printf '%s\n' "$relatorio_todo" | sed -n 's/^F//p')"
+avisos="$(printf '%s\n' "$relatorio_todo" | sed -n 's/^A//p')"
+if [ -n "$avisos" ]; then
+  printf '%s\n' "$avisos"
+  c_ylw "    ⚠ Estas tabelas de auth não voltaram inteiras. Elas não levam login nem a verificação em duas etapas: quem estava conectado só precisa entrar de novo."
+fi
 
 if [ -n "$relatorio" ]; then
   printf '%s\n' "$relatorio"

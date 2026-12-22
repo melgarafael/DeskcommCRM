@@ -92,6 +92,9 @@ case " $* " in *" psql "*) ;; *) exit 0 ;; esac
 
 case " $* " in
   *"/*conf-tabelas*/"*)
+    if [ -n "${DUBLE_AUTH_VAZIA:-}" ]; then
+      printf '%s\n' 'public.contacts' "$DUBLE_AUTH_VAZIA" 'auth.users'; exit 0
+    fi
     if [ -n "${DUBLE_IDENT:-}" ]; then
       printf '%s\n' 'public.contacts' 'auth.identities' 'auth.schema_migrations' 'auth.users'; exit 0
     fi
@@ -101,6 +104,11 @@ case " $* " in
     esac
     exit 0 ;;
   *"/*conf-linhas*/"*)
+    if [ -n "${DUBLE_DORME:-}" ]; then : > "$DUBLE_LOG.dormindo"; sleep "$DUBLE_DORME"; fi
+    if [ -n "${DUBLE_AUTH_VAZIA:-}" ]; then
+      # Uma tabela de auth que segue vazia mesmo depois da recarga.
+      printf '%s\n' 'public.contacts|2' 'auth.users|1' "$DUBLE_AUTH_VAZIA|0"; exit 0
+    fi
     if [ -n "${DUBLE_IDENT:-}" ]; then
       # auth.identities só tem linha depois que a RECARGA chegou (#6835).
       n=0; [ -s "$DUBLE_LOG.recargas" ] && [ "$DUBLE_IDENT" = recarrega ] && n=1
@@ -430,6 +438,87 @@ check "public.contacts segue intacta na conferência" nao_contem "$WORK/injecao.
 check "o COPY recusado reprova o restore, nomeando a tabela" \
   contem "$WORK/injecao.txt" "DIFERENTE auth.identities (esperado 1 linha(s), obtido 0)"
 check "e sai com rc diferente de 0" diferente "$RC_INJ" 0
+
+# Um dump com auth.users, public.contacts e mais um bloco qualquer, escrito
+# antes de auth.users como o pg_dump faz.
+dump_com() {  # dump_com <projeto> <linhas do bloco extra...>
+  local proj="$1"; shift
+  rm -rf "$proj"; mkdir -p "$proj/backups" "$proj/.runtime/supabase"
+  cp "$PROJ/.env" "$PROJ/docker-compose.prod.yml" "$proj/"; cp "$PROJ/.runtime/supabase/.env" "$proj/.runtime/supabase/"
+  { printf '%s\n' '-- dump do backup.sh (sem --clean)' \
+    'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');'
+    printf '%s\n' "$@"
+    printf '%s\n' 'COPY auth.users (id) FROM stdin;' '33333333-3333-3333-3333-333333333333' '\.' \
+      'COPY public.contacts (id) FROM stdin;' \
+      '11111111-1111-1111-1111-111111111111' '22222222-2222-2222-2222-222222222222' '\.'; } \
+    | gzip > "$proj/backups/db-20261004-030000.sql.gz"
+}
+
+echo "#6835: tabela de auth que não leva login (auth.sessions) volta vazia → AVISO, sem derrubar:"
+dump_com "$WORK/sessoes" 'COPY auth.sessions (id, user_id) FROM stdin;' \
+  "44444444-4444-4444-4444-444444444444	33333333-3333-3333-3333-333333333333" '\.'
+rm -f "$DUBLE_LOG.recarga" "$DUBLE_LOG.recargas"; : > "$DUBLE_LOG"
+export DUBLE_AUTH_VAZIA=auth.sessions
+RC_SES="$(rodar_restore "$WORK/sessoes.txt" benignos "" "$WORK/sessoes")"
+unset DUBLE_AUTH_VAZIA
+check "sai com rc 0" igual "$RC_SES" 0
+check "imprime '✓ banco restaurado'" contem "$WORK/sessoes.txt" "✓ banco restaurado"
+check "nomeia a tabela, o esperado e o obtido" \
+  contem "$WORK/sessoes.txt" "DIFERENTE auth.sessions (esperado 1 linha(s), obtido 0)"
+check "e avisa que quem estava conectado entra de novo" \
+  contem "$WORK/sessoes.txt" "quem estava conectado só precisa entrar de novo"
+check "a recarga foi tentada" igual "$(grep -c . "$DUBLE_LOG.recargas" 2>/dev/null || echo 0)" 1
+
+echo "#6835: a MESMA perda em auth.identities (leva o login) → derruba:"
+dump_com "$WORK/ident2" 'COPY auth.identities (id, user_id) FROM stdin;' \
+  "55555555-5555-5555-5555-555555555555	33333333-3333-3333-3333-333333333333" '\.'
+export DUBLE_AUTH_VAZIA=auth.identities
+RC_ID2="$(rodar_restore "$WORK/ident2.txt" benignos "" "$WORK/ident2")"
+unset DUBLE_AUTH_VAZIA
+check "sai com rc diferente de 0" diferente "$RC_ID2" 0
+check "não imprime '✓ banco restaurado'" nao_contem "$WORK/ident2.txt" "✓ banco restaurado"
+check "nomeia auth.identities" \
+  contem "$WORK/ident2.txt" "DIFERENTE auth.identities (esperado 1 linha(s), obtido 0)"
+
+echo "#6835: linha de DADO de outro schema que parece cabeçalho de auth não vira comando:"
+dump_com "$WORK/blocos" 'COPY storage.buckets (id, name) FROM stdin;' \
+  'COPY auth.flow_state (id) TO stdout; CREATE TABLE public.pwned(); --' \
+  "fotos	fotos" '\.'
+rm -f "$DUBLE_LOG.recarga" "$DUBLE_LOG.recargas"; : > "$DUBLE_LOG"
+export DUBLE_AUTH_VAZIA=auth.flow_state
+RC_BLK="$(rodar_restore "$WORK/blocos.txt" benignos "" "$WORK/blocos")"
+unset DUBLE_AUTH_VAZIA
+check "nenhum psql recebeu o texto da linha de dado" nao_contem "$DUBLE_LOG" "public.pwned"
+check "nenhuma recarga foi tentada (não há tabela de auth a recarregar)" \
+  igual "$(grep -c . "$DUBLE_LOG.recargas" 2>/dev/null || echo 0)" 0
+check "o restore fecha: a linha é dado de storage, não tabela de auth" igual "$RC_BLK" 0
+
+echo "#6835: cabeçalho de auth fora do formato do pg_dump não vai à recarga:"
+dump_com "$WORK/cabecalho" 'COPY auth.sessions (id) FROM stdin; CREATE TABLE public.pwned2(); --' \
+  '44444444-4444-4444-4444-444444444444' '\.'
+rm -f "$DUBLE_LOG.recarga" "$DUBLE_LOG.recargas"; : > "$DUBLE_LOG"
+export DUBLE_AUTH_VAZIA=auth.sessions
+RC_CAB="$(rodar_restore "$WORK/cabecalho.txt" benignos "" "$WORK/cabecalho")"
+unset DUBLE_AUTH_VAZIA
+check "nenhum psql recebeu o cabeçalho fora do formato" nao_contem "$DUBLE_LOG" "public.pwned2"
+check "a tabela não foi recarregada" igual "$(grep -c . "$DUBLE_LOG.recargas" 2>/dev/null || echo 0)" 0
+check "e a conferência a nomeia" contem "$WORK/cabecalho.txt" "DIFERENTE auth.sessions (esperado 1 linha(s), obtido 0)"
+
+echo "#6835: restore interrompido (TERM) no meio da conferência não deixa os blocos de auth em disco:"
+TMP_TERM="$WORK/tmp-term"; mkdir -p "$TMP_TERM"; rm -f "$DUBLE_LOG.dormindo"
+( cd "$WORK/sessoes" || exit 97
+  exec env TMPDIR="$TMP_TERM" DUBLE_PSQL=benignos DUBLE_AUTH_VAZIA=auth.sessions DUBLE_DORME=3 \
+    bash "$KIT_DIR/restore.sh" backups/db-20261004-030000.sql.gz < <(printf 'RESTAURAR\n')
+) > "$WORK/term.txt" 2>&1 &
+pid_term=$!
+for _ in $(seq 1 100); do [ -e "$DUBLE_LOG.dormindo" ] && break; sleep 0.1; done
+check "o diretório dos blocos existia durante a conferência" \
+  igual "$(find "$TMP_TERM" -maxdepth 1 -name 'restore-conf.*' | wc -l | tr -d ' ')" 1
+kill -TERM "$pid_term" 2>/dev/null
+rc_term=0; wait "$pid_term" || rc_term=$?
+check "o restore saiu pelo sinal (rc 143)" igual "$rc_term" 143
+check "e o diretório com hash de senha e segredo de MFA foi apagado" \
+  igual "$(find "$TMP_TERM" -maxdepth 1 -name 'restore-conf.*' | wc -l | tr -d ' ')" 0
 
 [ "$FAILS" -eq 0 ] || { echo "✖ $FAILS falha(s)" >&2; exit 1; }
 echo "ok: o veredito do restore.sh é a conferência do resultado, não a lista de erros tolerados (#2381)"

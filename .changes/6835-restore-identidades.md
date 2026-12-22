@@ -14,9 +14,11 @@ nuvem para o Supabase local). O `pg_dump` grava as tabelas de `auth` em ordem al
   de `auth` que o dump traz com linhas e que ficou vazia, até não haver mais progresso. Só tabela
   vazia é recarregada, então nada é duplicado.
 - A conferência final passa a cobrir toda tabela de `auth` que o dump traz com linhas (menos
-  `auth.schema_migrations`, que nunca bate entre versões), e não só `auth.users`. Se uma delas
-  voltar com menos linhas que o dump, o restore acusa o erro, nomeando a tabela, em vez de dizer
-  ✓.
+  `auth.schema_migrations`, que nunca bate entre versões), e não só `auth.users`. Se
+  `auth.users`, `auth.identities` ou `auth.mfa_factors` voltarem com uma contagem diferente da do
+  dump, o restore para com erro e nomeia a tabela, em vez de dizer ✓. Nas outras tabelas de
+  `auth` (sessões, tokens, histórico), a diferença sai como aviso, com a tabela e as contagens,
+  e o restore segue: perdê-las só faz quem estava conectado entrar de novo.
 
 Quem já restaurou um backup num Supabase novo pode conferir com
 `select count(*) from auth.identities;`: zero com usuários cadastrados é a perda descrita aqui.
