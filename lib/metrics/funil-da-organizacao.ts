@@ -43,7 +43,17 @@ export type FunilDaOrganizacao = RelatorioDeFunil & {
 };
 
 export type ResultadoDoFunil =
-  | { ok: true; relatorio: FunilDaOrganizacao; funil: { id: string; rotulo: string } | null }
+  | {
+      ok: true;
+      relatorio: FunilDaOrganizacao;
+      funil: { id: string; rotulo: string } | null;
+      /**
+       * A mensagem do banco quando a contra-métrica falhou. Fica FORA de
+       * `relatorio` (o corpo da rota não muda): é para quem chama decidir o que
+       * mostra e o que só registra.
+       */
+      erroDaContraMetrica: string | null;
+    }
   | { ok: false; motivo: "leitura"; erro: string }
   | { ok: false; motivo: "funil_nao_encontrado" };
 
@@ -126,6 +136,12 @@ export async function carregarFunilDaOrganizacao(
     /** Fim da janela, ISO, excluído. */
     ate: string;
     pipelineId?: string;
+    /**
+     * `supabase` É o cliente de serviço (o servidor MCP): a moeda da
+     * organização é lida por ele. Sem isto a leitura da moeda abre o cliente
+     * de serviço dela, que é o que a rota sempre fez nos dois ramos.
+     */
+    clienteDeServico?: true;
   },
 ): Promise<ResultadoDoFunil> {
   const { organizationId: orgId, de, ate, pipelineId } = pedido;
@@ -317,7 +333,10 @@ export async function carregarFunilDaOrganizacao(
   const valoresDoPeriodo = separarValoresDoPeriodo({
     negocios: leituraDeEncerrados.linhas,
     janela: { from: de, to: ate },
-    moedaDaOrganizacao: await moedaDaOrganizacao(orgId),
+    moedaDaOrganizacao: await moedaDaOrganizacao(
+      orgId,
+      pedido.clienteDeServico ? supabase : undefined,
+    ),
     truncado: leituraDeEncerrados.truncado,
   });
 
@@ -330,5 +349,6 @@ export async function carregarFunilDaOrganizacao(
       valores_do_periodo: valoresDoPeriodo,
     },
     funil,
+    erroDaContraMetrica: atritoRes.error?.message ?? null,
   };
 }

@@ -17,6 +17,29 @@ import { pgComoSupabase } from "../pg-como-supabase";
  * organizações. `pgComoSupabase` conecta como `postgres`, sem RLS, que é como o
  * cliente de serviço vê o banco.
  *
+ * ─── Qual caso vigia qual filtro ─────────────────────────────────────────
+ *
+ * A montagem tem cinco filtros de organização, mais o `p_org` da contra-métrica
+ * e o `id` da leitura da moeda. O cálculo só emite linha para funil com negócio
+ * ou passagem lidos (`lib/metrics/funil.ts`, "funis vivos"), então dado alheio
+ * lido por um filtro que caiu pode ser descartado antes da saída. Por isso a
+ * fixture cruza de propósito o que o schema deixa cruzar, o `payload` das
+ * passagens, que é `jsonb` sem chave estrangeira:
+ *
+ *   crm_leads              origem e ids de B na saída de A; a empresa vazia
+ *   pré-conferência        o funil de B pedido por A
+ *   crm_lead_activities    a passagem de B que aponta para as etapas de A; a
+ *                          empresa vazia
+ *   crm_stages             a passagem de A que aponta para as etapas de B
+ *   fn_atrito_metrics      o descadastro que só B tem
+ *   organizations (moeda)  a moeda de cada uma num ganho sem moeda própria
+ *
+ * A LISTA de `crm_pipelines` não tem caso, e não por esquecimento: ela só dá
+ * NOME a funil que já entrou na saída por um negócio ou uma etapa lidos, e as
+ * chaves compostas (`tests/invariants/integridade-funil-etapa.test.ts`) impedem
+ * que negócio ou etapa de uma organização aponte para funil de outra. Sozinho,
+ * sem os outros filtros terem caído, esse filtro não muda byte nenhum da saída.
+ *
  * O que este arquivo NÃO mede: a RLS (o caminho de sessão da rota REST), a
  * paginação além da primeira página e o custo numa organização grande.
  */
@@ -74,12 +97,17 @@ const db = {
 
 const ORG_A = "f0a11e00-0000-4000-8000-00000000000a";
 const ORG_B = "f0a11e00-0000-4000-8000-00000000000b";
+/** Existe e não tem funil, negócio nem passagem: o que ela ler é dos outros. */
+const ORG_VAZIA = "f0a11e00-0000-4000-8000-00000000000c";
 const NAO_EXISTE = "f0a11e00-0000-4000-8000-0000000dead0";
 
 interface Semeada {
   funil: string;
   primeira: string;
   segunda: string;
+  ganho: string;
+  /** Negócio criado antes da janela: não é lido, mas as passagens dele são. */
+  antigo: string;
 }
 let a: Semeada;
 let b: Semeada;
@@ -96,12 +124,16 @@ function ctx(organizationId: string): McpContext {
   };
 }
 
-/** Um funil de duas etapas, com um negócio que nasceu na primeira e passou para a segunda. */
-async function semear(id: string, slug: string, marca: string): Promise<Semeada> {
+/**
+ * Um funil de três etapas: um negócio que nasceu na primeira e passou para a
+ * segunda, um ganho SEM moeda própria (a moeda dele na saída é a da
+ * organização) e um negócio antigo, de antes da janela.
+ */
+async function semear(id: string, slug: string, marca: string, moeda: string): Promise<Semeada> {
   await pool.query(
-    `insert into organizations (id, slug, legal_name, display_name)
-     values ($1, $2, 'Funil LTDA', 'Funil') on conflict (id) do nothing`,
-    [id, slug],
+    `insert into organizations (id, slug, legal_name, display_name, currency)
+     values ($1, $2, 'Funil LTDA', 'Funil', $3) on conflict (id) do nothing`,
+    [id, slug, moeda],
   );
   const { rows: p } = await pool.query<{ id: string }>(
     `insert into crm_pipelines (organization_id, name, slug, position)
@@ -109,16 +141,17 @@ async function semear(id: string, slug: string, marca: string): Promise<Semeada>
     [id, marca, slug],
   );
   const funil = p[0]!.id;
-  const etapa = async (nome: string, posicao: number) =>
+  const etapa = async (nome: string, posicao: number, ganha = false) =>
     (
       await pool.query<{ id: string }>(
-        `insert into crm_stages (organization_id, pipeline_id, name, slug, position)
-         values ($1, $2, $3, $4, $5) returning id`,
-        [id, funil, `${nome} ${marca}`, `${slug}-${posicao}`, posicao],
+        `insert into crm_stages (organization_id, pipeline_id, name, slug, position, is_won)
+         values ($1, $2, $3, $4, $5, $6) returning id`,
+        [id, funil, `${nome} ${marca}`, `${slug}-${posicao}`, posicao, ganha],
       )
     ).rows[0]!.id;
   const primeira = await etapa("Contato", 1);
   const segunda = await etapa("Proposta", 2);
+  const ganho = await etapa("Ganho", 3, true);
   const { rows: l } = await pool.query<{ id: string }>(
     `insert into crm_leads (organization_id, pipeline_id, stage_id, title, source)
      values ($1, $2, $3, 'Negócio ' || $4, 'origem-' || $5) returning id`,
@@ -129,7 +162,27 @@ async function semear(id: string, slug: string, marca: string): Promise<Semeada>
      values ($1, $2, 'crm', 'stage_changed', $3::jsonb)`,
     [id, l[0]!.id, JSON.stringify({ from_stage_id: primeira, to_stage_id: segunda })],
   );
-  return { funil, primeira, segunda };
+  // Nasce na etapa de ganho: o gatilho do banco fecha o negócio como ganho, agora.
+  await pool.query(
+    `insert into crm_leads (organization_id, pipeline_id, stage_id, title, source, value_cents, currency)
+     values ($1, $2, $3, 'Ganho ' || $4, 'origem-' || $5, 12345, null)`,
+    [id, funil, ganho, marca, slug],
+  );
+  const { rows: velho } = await pool.query<{ id: string }>(
+    `insert into crm_leads (organization_id, pipeline_id, stage_id, title, source, created_at)
+     values ($1, $2, $3, 'Antigo ' || $4, 'origem-' || $5, now() - interval '60 days') returning id`,
+    [id, funil, primeira, marca, slug],
+  );
+  return { funil, primeira, segunda, ganho, antigo: velho[0]!.id };
+}
+
+/** Uma passagem de etapa gravada em `org`, num negócio de `org`, apontando para as etapas de `alvo`. */
+async function passagemCruzada(org: string, lead: string, alvo: Semeada): Promise<void> {
+  await pool.query(
+    `insert into crm_lead_activities (organization_id, lead_id, source_module, type, payload)
+     values ($1, $2, 'crm', 'stage_changed', $3::jsonb)`,
+    [org, lead, JSON.stringify({ from_stage_id: alvo.primeira, to_stage_id: alvo.segunda })],
+  );
 }
 
 interface Saida {
@@ -139,9 +192,15 @@ interface Saida {
       etapa: { id: string };
       entraram: number;
       passaram: number;
+      saidas_sem_entrada_na_janela: number;
     }>;
   };
   origem: { linhas: Array<{ origem: string }> };
+  contra_metrica: { opt_outs: { quantidade: number | null } | null };
+  valores_do_periodo: {
+    moeda: string | null;
+    unico: { centavos: number | null; negocios: number };
+  };
   vazio: unknown;
 }
 
@@ -149,12 +208,25 @@ const relatorio = async (org: string, entrada: Parameters<typeof crmGetFunnelRep
   crmGetFunnelReport.handler(entrada, ctx(org));
 
 beforeAll(async () => {
-  a = await semear(ORG_A, "funil-a", "LEGITIMO");
-  b = await semear(ORG_B, "funil-b", "SECRETO");
+  a = await semear(ORG_A, "funil-a", "LEGITIMO", "USD");
+  b = await semear(ORG_B, "funil-b", "SECRETO", "EUR");
+  // O `payload` é jsonb, sem chave estrangeira: o banco aceita as duas linhas.
+  await passagemCruzada(ORG_B, b.antigo, a); // de B, apontando para as etapas de A
+  await passagemCruzada(ORG_A, a.antigo, b); // de A, apontando para as etapas de B
+  await pool.query(
+    `insert into contacts (organization_id, display_name, blocked_at, is_blocked)
+     values ($1, 'Descadastrado', now(), true)`,
+    [ORG_B],
+  );
+  await pool.query(
+    `insert into organizations (id, slug, legal_name, display_name)
+     values ($1, 'funil-vazia', 'Vazia LTDA', 'Vazia') on conflict (id) do nothing`,
+    [ORG_VAZIA],
+  );
 });
 
 afterAll(async () => {
-  await pool.query("delete from organizations where id = any($1)", [[ORG_A, ORG_B]]);
+  await pool.query("delete from organizations where id = any($1)", [[ORG_A, ORG_B, ORG_VAZIA]]);
   await pool.end();
 });
 
@@ -166,9 +238,27 @@ describe("o relatório do funil pelo servidor MCP", () => {
       [[ORG_A, ORG_B]],
     );
     expect(Object.fromEntries(rows.map((r) => [r.organization_id, r.n]))).toEqual({
+      [ORG_A]: 2,
+      [ORG_B]: 2,
+    });
+    // O ganho de cada uma fechou agora e NÃO tem moeda própria: sem isto, a
+    // moeda da saída viria do negócio e a leitura da organização não seria medida.
+    const { rows: ganhos } = await pool.query<{ organization_id: string; n: number }>(
+      `select organization_id, count(*)::int as n from crm_leads
+        where organization_id = any($1) and status = 'won' and currency is null
+          and closed_at > now() - interval '1 hour' group by 1`,
+      [[ORG_A, ORG_B]],
+    );
+    expect(Object.fromEntries(ganhos.map((r) => [r.organization_id, r.n]))).toEqual({
       [ORG_A]: 1,
       [ORG_B]: 1,
     });
+    const { rows: vazia } = await pool.query<{ n: number }>(
+      `select (select count(*) from crm_leads where organization_id = $1)::int
+            + (select count(*) from crm_lead_activities where organization_id = $1)::int as n`,
+      [ORG_VAZIA],
+    );
+    expect(vazia[0]!.n).toBe(0);
   });
 
   it("a organização A recebe o próprio funil COM dados — sem isto, 'não vazou' seria lista vazia", async () => {
@@ -182,9 +272,43 @@ describe("o relatório do funil pelo servidor MCP", () => {
     expect(saida.origem.linhas.map((l) => l.origem)).toEqual(["origem-funil-a"]);
   });
 
+  it("a passagem de etapa gravada em B não entra na conta de A, mesmo apontando para as etapas de A", async () => {
+    const saida = (await relatorio(ORG_A, {})) as Saida;
+    const linha = (id: string) => saida.conversao.etapas.find((e) => e.etapa.id === id);
+    // Lida, a passagem de B somaria uma entrada na segunda etapa de A e uma
+    // saída sem entrada na primeira.
+    expect(linha(a.segunda)).toMatchObject({ entraram: 1, saidas_sem_entrada_na_janela: 0 });
+    expect(linha(a.primeira)).toMatchObject({ entraram: 1, saidas_sem_entrada_na_janela: 0 });
+  });
+
+  it("a empresa sem dado nenhum recebe 'sem dado', e não o movimento das outras", async () => {
+    const saida = (await relatorio(ORG_VAZIA, {})) as Saida;
+    expect(saida.vazio).not.toBeNull();
+    expect(saida.conversao.etapas).toEqual([]);
+    expect(saida.origem.linhas).toEqual([]);
+  });
+
+  it("a contra-métrica conta o descadastro de quem pediu, não o da outra", async () => {
+    const daA = (await relatorio(ORG_A, {})) as Saida;
+    const daB = (await relatorio(ORG_B, {})) as Saida;
+    expect(daA.contra_metrica.opt_outs).toMatchObject({ quantidade: 0 });
+    // Controle positivo: o descadastro existe, e o token da B o conta.
+    expect(daB.contra_metrica.opt_outs).toMatchObject({ quantidade: 1 });
+  });
+
+  it("a moeda do período é a da organização de quem pediu", async () => {
+    const daA = (await relatorio(ORG_A, {})) as Saida;
+    const daB = (await relatorio(ORG_B, {})) as Saida;
+    expect(daA.valores_do_periodo).toMatchObject({
+      moeda: "USD",
+      unico: { centavos: 12345, negocios: 1 },
+    });
+    expect(daB.valores_do_periodo).toMatchObject({ moeda: "EUR" });
+  });
+
   it("NADA da organização B aparece no relatório de A", async () => {
     const texto = JSON.stringify(await relatorio(ORG_A, {}));
-    for (const segredo of ["SECRETO", "origem-funil-b", b.funil, b.primeira, b.segunda]) {
+    for (const segredo of ["SECRETO", "origem-funil-b", b.funil, b.primeira, b.segunda, b.ganho]) {
       expect(texto).not.toContain(segredo);
     }
     // Controle positivo: os segredos existem, e o token da B os lê.

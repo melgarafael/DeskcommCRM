@@ -80,7 +80,7 @@ export const TOOLS_EVOLUCAO = declararTools([
     category: "read",
     rotulo: "Ver o relatório do funil por período",
     explicacao:
-      "Mostra, para um período, quantos negócios passaram de cada etapa para a seguinte, quantos dias levou até fechar e de que origem vieram os ganhos e as perdas. Traz só números, sem nome de cliente.",
+      "Mostra, para um período, quantos negócios passaram de cada etapa para a seguinte, quantos dias levou até fechar e de que origem vieram os ganhos e as perdas. Para um período que já acabou, a conta é aproximada. Não lê o cadastro dos clientes; a origem de cada negócio aparece como foi digitada, com tamanho limitado, e pode trazer o que alguém escreveu ali.",
     oQueToca: "Funil de vendas",
     risco: "seguro",
     pacotes: ["evoluir"],

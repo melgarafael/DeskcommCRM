@@ -24,7 +24,8 @@
  *
  * Por FERRAMENTA, quando ela declara (`McpToolDefinition.tetoPorMinuto`) — para
  * a leitura que custa caro ao banco a cada chamada (o relatório do funil faz
- * até 15 leituras de mil linhas). Conta por ORGANIZAÇÃO, pela mesma razão do
+ * até 15 leituras de mil linhas e chama a `fn_atrito_metrics`, que lê as
+ * mensagens da janela). Conta por ORGANIZAÇÃO, pela mesma razão do
  * teto agregado: por token, bastaria emitir outra chave. É cobrado à parte
  * (`verificarTetoDaFerramenta`), DEPOIS de escopo e papel.
  *

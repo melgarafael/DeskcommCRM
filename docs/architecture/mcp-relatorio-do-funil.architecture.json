@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "titulo": "O relatório do funil por período no servidor MCP",
-  "descricao": "Quem gerencia a empresa pergunta a um agente de IA conectado pelo MCP qual foi a conversão do funil num período. A ferramenta crm_get_funnel_report e a rota GET /api/v1/metrics/funil chamam a MESMA montagem (lib/metrics/funil-da-organizacao.ts), que lê negócios, passagens de etapa e funis da organização do token e devolve só números. A resposta abre com a régua (janela, base, o que ficou de fora, truncado). O teto próprio por minuto é cobrado no ponto único do servidor. Não há laço de retorno automático: cada chamada fica na auditoria, e hoje nada a consome para corrigir a ferramenta ou o roteiro.",
+  "descricao": "Quem gerencia a empresa pergunta a um agente de IA conectado pelo MCP qual foi a conversão do funil num período. A ferramenta crm_get_funnel_report e a rota GET /api/v1/metrics/funil chamam a MESMA montagem (lib/metrics/funil-da-organizacao.ts), que lê negócios, passagens de etapa e funis da organização do token. Saem números, nomes de funil e de etapa e a origem com teto. A resposta abre com a régua (janela, aviso de período já encerrado, base, o que ficou de fora, truncado): para período que já acabou a conta é aproximada, e a régua diz o que distorce. O teto próprio por minuto é cobrado no ponto único do servidor. Não há laço de retorno automático: cada chamada fica na auditoria, e hoje nada a consome para corrigir a ferramenta ou o roteiro.",
   "lanes": [
     {
       "id": "cliente",
@@ -60,7 +60,7 @@
       "id": "teto",
       "lane": "servidor",
       "label": "lib/mcp/rate-limit.ts",
-      "sublabel": "verificarTetoMcp · mcp:tool:<nome>:<organização> · tetoPorMinuto da ferramenta",
+      "sublabel": "verificarTetoMcp (token, organização, escrita) · verificarTetoDaFerramenta (mcp:tool:<nome>:<organização>)",
       "type": "lib",
       "dot": "green"
     },
@@ -180,7 +180,7 @@
       "id": "e2",
       "from": "servidor",
       "to": "teto",
-      "label": "antes do handler"
+      "label": "verificarTetoMcp antes do papel · verificarTetoDaFerramenta depois dele, antes do handler"
     },
     {
       "id": "e3",
@@ -240,7 +240,7 @@
       "id": "e12",
       "from": "ferramenta",
       "to": "agente",
-      "label": "régua e números, sem dado pessoal"
+      "label": "régua e números · nenhum campo de pessoa · origem com teto"
     },
     {
       "id": "e13",
@@ -289,6 +289,24 @@
       "from": "gate",
       "to": "rota",
       "label": "vigia o corpo"
+    },
+    {
+      "id": "e21",
+      "from": "ferramenta",
+      "to": "teto",
+      "label": "declara tetoPorMinuto: o número cobrado é o dela"
+    },
+    {
+      "id": "e22",
+      "from": "teto",
+      "to": "agente",
+      "label": "recusa 429: qual teto e quando tentar de novo"
+    },
+    {
+      "id": "e23",
+      "from": "gate",
+      "to": "teto",
+      "label": "vigia o teto próprio pelo servidor"
     }
   ]
 }
