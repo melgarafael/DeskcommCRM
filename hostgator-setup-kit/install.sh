@@ -19,9 +19,12 @@ set -euo pipefail
 KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
 REPO_URL="${REPO_URL:-https://github.com/melgarafael/DeskcommCRM.git}"
-# Uma constante, dois usos (o fim feliz e o fim travado) — e o comecar.sh tem a
-# gêmea. Link repetido à mão vira link divergente na primeira troca.
-COMUNIDADE_URL="https://lp-comunidade.automatiklabs.com.br"
+# Duas constantes, de propósito com nomes que não se confundem: quem travou
+# recebe SEMPRE a gratuita (ajuda, não página de vendas); a paga só aparece, dita
+# como paga, no fim feliz. O comecar.sh tem a gêmea da gratuita. Link repetido
+# à mão vira link divergente na primeira troca.
+COMUNIDADE_GRATUITA_URL="https://deskcomm.automatiklabs.com.br"
+COMUNIDADE_PAGA_URL="https://lp-comunidade.automatiklabs.com.br"
 REPO_DIR="${REPO_DIR:-deskcommcrm}"
 COMPOSE="docker-compose.prod.yml"
 COMPOSE_TRAEFIK="docker-compose.traefik.yml"
@@ -2668,7 +2671,7 @@ $(c_ylw "═══════════════════════�
 
   $(t "Travou? Leve o log para a comunidade — tem gente que já passou por isso:")
 
-       ${COMUNIDADE_URL}
+       ${COMUNIDADE_GRATUITA_URL}
 
 SEM_CADEADO
     trap apaga_temporarios EXIT
@@ -2699,7 +2702,7 @@ $(c_ylw "═══════════════════════�
 
   $(t "Travou? Leve o log para a comunidade — tem gente que já passou por isso:")
 
-       ${COMUNIDADE_URL}
+       ${COMUNIDADE_GRATUITA_URL}
 
 INCOMPLETO
   # Sai != 0 para que automação (e o --yes) saiba que não terminou saudável,
@@ -2760,10 +2763,11 @@ $(pedido_de_estrela instalacao)
 
 $(c_grn "  ─── $(t "A comunidade") ──────────────────────────────────────")
 
-  $(t "É onde saem os avisos de versão nova, os agentes que outras pessoas já")
-  $(t "configuraram e a resposta de quem roda exatamente este CRM:")
+  $(t "É gratuita: dúvidas, o que outras pessoas montaram e quem roda este CRM:")
 
-       ${COMUNIDADE_URL}
+       ${COMUNIDADE_GRATUITA_URL}
+
+  $(t "Comunidade paga do criador do projeto: {1}" "${COMUNIDADE_PAGA_URL}")
 
 $(telemetria_no_banner)
 

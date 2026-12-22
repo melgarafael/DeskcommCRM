@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 const kit = resolve("hostgator-setup-kit");
 const install = readFileSync(resolve(kit, "install.sh"), "utf8");
+const comecar = readFileSync(resolve(kit, "comecar.sh"), "utf8");
 const comum = readFileSync(resolve(kit, "_common.sh"), "utf8");
 const singleServer = readFileSync(resolve(kit, "install-single-server.sh"), "utf8");
 const senhaDeTeste = "senha-ficticia-4993";
@@ -43,7 +44,8 @@ function banner(sameServer: boolean) {
     ${trecho(install, "telemetria_no_banner() {", "\nDONE\n")}`,
     {
       DOMAIN: "crm.exemplo.com",
-      COMUNIDADE_URL: "https://comunidade.exemplo.com",
+      COMUNIDADE_GRATUITA_URL: "https://gratuita.exemplo.com",
+      COMUNIDADE_PAGA_URL: "https://paga.exemplo.com",
       OWNER_EMAIL: "admin@crm.exemplo.com",
       OWNER_PASSWORD: senhaDeTeste,
       SENTRY_DSN: "off",
@@ -89,5 +91,28 @@ describe("estrela na conclusão da instalação", () => {
     const saida = banner(false);
     expect(saida).toContain("☆ Star");
     expect(saida.match(/docs\/obrigado\.md/g)).toHaveLength(1);
+  });
+});
+
+describe("comunidade no fim da instalação", () => {
+  it("o fim feliz mostra a gratuita primeiro e a paga depois, dita como paga", () => {
+    const saida = banner(false);
+    const gratuita = saida.indexOf("https://gratuita.exemplo.com");
+    const paga = saida.indexOf("https://paga.exemplo.com");
+    expect(gratuita).toBeGreaterThanOrEqual(0);
+    expect(paga).toBeGreaterThan(gratuita);
+    expect(saida).toContain("Comunidade paga do criador do projeto: https://paga.exemplo.com");
+  });
+
+  it("quem travou recebe a gratuita, nunca a página de vendas da paga", () => {
+    const travados = [
+      trecho(install, "cat <<SEM_CADEADO", "\nSEM_CADEADO\n"),
+      trecho(install, "cat <<INCOMPLETO", "\nINCOMPLETO\n"),
+      trecho(comecar, "cat <<FIM\n  ─── Quando travar", "\nFIM\n"),
+    ];
+    for (const bloco of travados) {
+      expect(bloco).toContain("${COMUNIDADE_GRATUITA_URL}");
+      expect(bloco).not.toContain("COMUNIDADE_PAGA_URL");
+    }
   });
 });
