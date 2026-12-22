@@ -13,7 +13,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { CAMPANHAS_VIVAS, limiteDeSilencio, usaNegocio, type FiltroDeAudiencia } from "./audiencia";
+import { CAMPANHAS_VIVAS, limiteDeSilencio, temAlgumCriterio, usaNegocio, type FiltroDeAudiencia } from "./audiencia";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { recusouMarketing, type CandidatoDaAudiencia } from "./elegibilidade";
 import { camposUsadosNoTexto, type CamposPersonalizados } from "./renderizador";
@@ -171,9 +171,6 @@ export async function buscarCandidatos(
       }
     }
     idsPorNegocio = [...new Set(linhasDeNegocio.map((l) => l.contact_id))];
-    // Recorte de negócio que não achou ninguém é recorte vazio, não recorte
-    // ausente: seguir sem o `in` devolveria a organização inteira.
-    if (idsPorNegocio.length === 0) return { candidatos: [], truncado };
   }
 
   // ─── A consulta de contatos ───
@@ -226,7 +223,8 @@ export async function buscarCandidatos(
   // então o PostgREST não infere as colunas e devolve o tipo genérico: o `unknown`
   // é o preço, e `LinhaDeContato` continua sendo conferido por quem monta a linha.
   let linhas: LinhaDeContato[];
-  if (idsPorNegocio) {
+  if (idsPorNegocio !== null) {
+    // An empty pipeline gives zero batches. Manual additions still apply below.
     // Cada lote traz no MÁXIMO 100 linhas (um id por contato, e os lotes do
     // `buscaEmLotes` têm 100 ids), então a união é o recorte inteiro — a
     // exclusão e o corte global acontecem UMA vez, no fim. Um `.limit` por lote
@@ -243,6 +241,13 @@ export async function buscarCandidatos(
     // o contrário do `ORDER BY` do Postgres. Com timestamp em UTC no formato do
     // PostgREST e uuid em hex minúsculo, a ordem de bytes é a do banco.
     linhas.sort((a, b) => ordinal(a.created_at, b.created_at) || ordinal(a.id, b.id));
+  } else if (
+    filtro.incluir_contatos.length > 0 &&
+    !temAlgumCriterio({ ...filtro, incluir_contatos: [] })
+  ) {
+    // The explicit list is the entire audience. An unfiltered query here would
+    // add the oldest contacts before the selected IDs are loaded below.
+    linhas = [];
   } else {
     // Sem recorte de negócio não há por onde fatiar: uma consulta, por keyset em
     // (`created_at`, `id`) — a página CURTA não prova nada quando o `max_rows`
