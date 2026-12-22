@@ -116,3 +116,15 @@ describe("adapter das redes sociais: conta do TikTok", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("mídia recebida nas redes sociais", () => {
+  it("é link direto: o pedido sai sem a chave do provedor", async () => {
+    // IP literal público e o domínio do provedor: o segundo é o que distingue.
+    for (const url of ["https://1.1.1.1/foto.png", "https://zernio.com/api/v1/exemplo"]) {
+      fetchMock.mockResolvedValueOnce(new Response("ok", { headers: { "content-type": "image/png" } }));
+      await socialAdapter.fetchInboundMedia!({ organizationId: ORG, sessionRef: CREDS.accountId, url });
+      expect(new Headers(fetchMock.mock.calls.at(-1)![1]?.headers).get("authorization")).toBeNull();
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});

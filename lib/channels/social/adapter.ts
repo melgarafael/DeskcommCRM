@@ -2,7 +2,6 @@ import { MAX_MEDIA_BYTES, MediaTooLargeError } from "@/lib/messaging/media/types
 import { z } from "zod";
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
 import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
-import { zernioBaseUrl } from "../zernio/credentials";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { zernioAdapter } from "../adapters/zernio";
 import { zernioCredsForAccountId } from "../zernio/credentials";
@@ -80,18 +79,11 @@ export const socialAdapter: ChannelAdapter = {
     const url = new URL(input.url);
     assertSafeOutboundUrl(url.toString());
     await assertDestinoResolvidoSeguro(url.hostname);
-    const creds = await zernioCredsForAccountId(createAdminClient(), {
-      organizationId: input.organizationId,
-      accountId: input.sessionRef,
-    });
-    if (!creds) throw new Error("Credencial indisponível para baixar a mídia.");
-    // Only the provider's own media endpoint receives its API key, never a CDN or redirect.
-    const providerMedia =
-      url.origin === new URL(zernioBaseUrl()).origin && url.pathname.startsWith("/api/v1/");
+    // Nas redes sociais o anexo é link direto, que não pede chave: só a mídia de
+    // WhatsApp é autenticada no provedor (`../zernio/webhook.ts`).
     const response = await fetch(url, {
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
-      headers: providerMedia ? { Authorization: `Bearer ${creds.apiKey}` } : {},
     });
     if (!response.ok) throw new Error(`Falha ao baixar mídia (HTTP ${response.status}).`);
     if (Number(response.headers.get("content-length") ?? 0) > MAX_MEDIA_BYTES) {

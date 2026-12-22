@@ -30,6 +30,7 @@ vi.mock("@/lib/channels/zernio/credentials", () => ({
 
 import { zernioAdapter } from "@/lib/channels/adapters/zernio";
 import { deriveTemplateContract } from "@/lib/channels/meta/template-contract";
+import { MAX_MEDIA_BYTES, MediaTooLargeError } from "@/lib/messaging/media/types";
 
 const CREDS = {
   accountId: "6a3572a15f7d1751ab117832",
@@ -404,10 +405,10 @@ describe("códigos que o handler grava", () => {
  * (`169.254.169.254` é o metadado de nuvem), ele ENTREGA a credencial ao host
  * que o payload escolheu.
  *
- * O irmão WAHA resolve por construção — `lib/messaging/media/waha-source.ts`
- * descarta host e porta do payload e reconstrói sobre `WAHA_API_BASE_URL`.
- * Aqui não dá para fixar a base (o provedor pode servir mídia de outro host),
- * então vale o par que o repo já usa em `lib/automation/actions/call-webhook.ts`.
+ * O irmão WAHA remonta o endereço sobre a própria base. Aqui não dá para fixar
+ * a base (fora do WhatsApp a mídia é link direto de CDN), então vale o par que o
+ * repo já usa em `lib/automation/actions/call-webhook.ts`, e a chave só vai para
+ * a rota de mídia do provedor.
  *
  * O que estes casos guardam é COMPORTAMENTO, não a presença do import: o
  * critério é `fetch` NÃO ter sido chamado. Um guard que lance depois do fetch
@@ -452,9 +453,71 @@ describe("fetchInboundMedia não busca onde o payload mandar", () => {
     const r = await zernioAdapter.fetchInboundMedia!({
       organizationId: ORG,
       sessionRef: CREDS.accountId,
-      url: "https://zernio.com/api/v1/media/abc123",
+      url: "https://zernio.com/api/v1/whatsapp/media/abc123",
     });
     expect(r.mime).toBe("image/png");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  const baixar = (url: string) => {
+    credsRef.current = CREDS;
+    return zernioAdapter.fetchInboundMedia!({ organizationId: ORG, sessionRef: CREDS.accountId, url });
+  };
+  const imagem = () => new Response(new ArrayBuffer(4), { headers: { "content-type": "image/png" } });
+
+  const MIDIA = "https://zernio.com/api/v1/whatsapp/media/abc123";
+
+  it("a mídia do WhatsApp sai com a chave e com a conta do próprio canal", async () => {
+    fetchMock.mockImplementation(async () => imagem());
+    for (const query of ["", `?accountId=${CREDS.accountId}`, "?accountId=outra&x=1#y"]) {
+      await baixar(MIDIA + query);
+      expect(ultimaChamada().url).toBe(`${MIDIA}?accountId=${CREDS.accountId}`);
+      expect(ultimaChamada().init.headers).toEqual({ Authorization: "Bearer sk_test" });
+    }
+  });
+
+  it("link direto sai como veio e sem a chave", async () => {
+    fetchMock.mockImplementation(async () => imagem());
+    // IP literal público: não depende de DNS na máquina do teste.
+    await baixar("https://1.1.1.1/foto.png?assinatura=1");
+    expect(ultimaChamada().url).toBe("https://1.1.1.1/foto.png?assinatura=1");
+    expect(ultimaChamada().init.headers).toBeUndefined();
+  });
+
+  it.each([
+    "/api/v1/exemplo",
+    "/api/v1/whatsapp/media/",
+    "/api/v1/whatsapp/media/abc/exemplo",
+    "/api/v1/whatsapp/media/../exemplo",
+    "/api/v1/whatsapp/media/abc%2fexemplo",
+    "/api/v1/exemplo?x=/api/v1/whatsapp/media/abc",
+    "/outra/api/v1/whatsapp/media/abc",
+  ])("na API do provedor, só a rota de mídia: %s", async (caminho) => {
+    await expect(baixar(`https://zernio.com${caminho}`)).rejects.toThrow("zernio_media_untrusted_url");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("arquivo acima do teto é recusado, declarado ou não", async () => {
+    const grande = (headers: Record<string, string>, bytes = 1) =>
+      ({ ok: true, status: 200, headers: new Headers(headers), arrayBuffer: async () => new ArrayBuffer(bytes) });
+    fetchMock.mockResolvedValueOnce(grande({ "content-length": String(MAX_MEDIA_BYTES + 1) }));
+    await expect(baixar(MIDIA)).rejects.toThrow(MediaTooLargeError);
+    fetchMock.mockResolvedValueOnce(grande({}, MAX_MEDIA_BYTES + 1));
+    await expect(baixar(MIDIA)).rejects.toThrow(MediaTooLargeError);
+  });
+
+  it("um desvio é conferido e seguido sem a chave", async () => {
+    fetchMock.mockReset();
+    const desvio = (location: string) => new Response(null, { status: 302, headers: { location } });
+    fetchMock.mockResolvedValueOnce(desvio("https://1.1.1.1/foto.png")).mockResolvedValueOnce(imagem());
+    expect((await baixar("https://zernio.com/api/v1/whatsapp/media/abc123")).mime).toBe("image/png");
+    expect(ultimaChamada()).toMatchObject({ url: "https://1.1.1.1/foto.png", init: { redirect: "error" } });
+    expect(ultimaChamada().init.headers).toBeUndefined();
+
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(desvio("http://10.0.0.5/interno"));
+    await expect(baixar("https://zernio.com/api/v1/whatsapp/media/abc123")).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ redirect: "manual" });
   });
 });
