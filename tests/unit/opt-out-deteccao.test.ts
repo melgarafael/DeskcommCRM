@@ -599,11 +599,17 @@ describe("negação e relato de terceiro antes de “parar de” (#6807)", () =>
     expect(performance.now() - inicio).toBeLessThan(50);
   });
 
-  it("mensagem enorme é julgada pelo começo e pelo fim, rápido", () => {
-    const texto = "bom dia ".repeat(625_000) + "pare de me mandar mensagem";
-    const inicio = performance.now();
+  it("mensagem longa com o pedido NO MEIO bloqueia — o texto inteiro é olhado", () => {
+    const enchimento = "obrigado pelo atendimento, ".repeat(300);
+    const texto = `${enchimento}parem de me mandar mensagem ${enchimento}`;
+    expect(texto.length).toBeGreaterThan(4000);
     expect(ehPedidoDeOptOut(texto)).toBe(true);
-    expect(performance.now() - inicio).toBeLessThan(50);
+  });
+
+  it("o pedido que cai na divisa entre dois pedaços do texto também bloqueia", () => {
+    // o pedido começa antes do caractere 4.000 e termina depois dele
+    const texto = `${"a".repeat(3990)} parem de me mandar mensagem ${"a".repeat(3990)}`;
+    expect(ehPedidoDeOptOut(texto)).toBe(true);
   });
 
   it("limites declarados, iguais à main: nenhum muda com esta guarda", () => {

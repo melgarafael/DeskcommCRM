@@ -810,31 +810,42 @@ function ehPedidoInequivoco(texto: string): boolean {
   const normalizado = normalizarTexto(texto.trim());
   if (normalizado === "") return false;
   if (ehPalavraIsolada(normalizado)) return true;
-  if (FRASES_DE_OPT_OUT.some((re) => re.test(normalizado))) return true;
-  // O relato sobre quem é atendido só isenta quando a mensagem não fala de
-  // quem a recebe (#6807; ver `RELATO_SOBRE_QUEM_E_ATENDIDO`).
-  return FALA_DO_DESTINATARIO.test(normalizado) && CESSACAO_SEM_ISENCAO.test(normalizado);
+  // O relato sobre quem é atendido só isenta quando a mensagem INTEIRA não fala
+  // de quem a recebe (#6807; ver `RELATO_SOBRE_QUEM_E_ATENDIDO`).
+  const falaDoDestinatario = FALA_DO_DESTINATARIO.test(normalizado);
+  return algumaJanelaCasa(
+    normalizado,
+    (janela) =>
+      FRASES_DE_OPT_OUT.some((re) => re.test(janela)) ||
+      (falaDoDestinatario && CESSACAO_SEM_ISENCAO.test(janela)),
+  );
 }
 
 /**
- * Teto do texto que entra nos padrões: a mensagem vem de fora e os padrões têm
- * lookbehind. Acima dele, julga o começo e o fim, onde mora o pedido de quem
- * escreve uma mensagem longa.
- * ponytail: um pedido só no MEIO de uma mensagem de mais de 4.000 caracteres não
- * é visto; se aparecer, trocar o recorte por janelas sobre o texto inteiro.
+ * Os padrões rodam em janelas sobrepostas do texto, e basta UMA casar. A
+ * mensagem vem de fora e os padrões têm lookbehind: a janela limita o trecho
+ * que cada avaliação enxerga, e o custo fica linear no tamanho do texto. O texto
+ * INTEIRO é sempre olhado — um pedido de sair no meio de uma mensagem longa
+ * bloqueia igual. A sobreposição é maior que qualquer frase de pedido, então
+ * nenhuma frase cai partida entre duas janelas sem estar inteira em uma delas.
  */
-const TETO_DO_TEXTO_ANALISADO = 4000;
-function recorteParaAnalise(texto: string): string {
-  if (texto.length <= TETO_DO_TEXTO_ANALISADO) return texto;
-  const metade = TETO_DO_TEXTO_ANALISADO / 2;
-  return `${texto.slice(0, metade)}\n${texto.slice(-metade)}`;
+const TAMANHO_DA_JANELA = 4000;
+const SOBREPOSICAO_DAS_JANELAS = 200;
+function algumaJanelaCasa(texto: string, casa: (janela: string) => boolean): boolean {
+  const passo = TAMANHO_DA_JANELA - SOBREPOSICAO_DAS_JANELAS;
+  for (let inicio = 0; ; inicio += passo) {
+    if (casa(texto.slice(inicio, inicio + TAMANHO_DA_JANELA))) return true;
+    if (inicio + TAMANHO_DA_JANELA >= texto.length) return false;
+  }
 }
 
 /** A régua do AMBÍGUO sobre um texto — o irmão conservador de cima. */
 function ehSinalAmbiguo(texto: string): boolean {
   const normalizado = normalizarTexto(texto.trim());
   if (normalizado === "") return false;
-  return FRASES_AMBIGUAS_DE_OPT_OUT.some((re) => re.test(normalizado));
+  return algumaJanelaCasa(normalizado, (janela) =>
+    FRASES_AMBIGUAS_DE_OPT_OUT.some((re) => re.test(janela)),
+  );
 }
 
 /**
@@ -852,10 +863,7 @@ function ehSinalAmbiguo(texto: string): boolean {
  */
 export function ehPedidoDeOptOut(texto: string | null | undefined): boolean {
   if (!texto) return false;
-  const recorte = recorteParaAnalise(texto);
-  return (
-    ehPedidoInequivoco(recorte) || ehPedidoInequivoco(semAssinaturaDaAtendente(recorte.trim()))
-  );
+  return ehPedidoInequivoco(texto) || ehPedidoInequivoco(semAssinaturaDaAtendente(texto.trim()));
 }
 
 /**
@@ -866,8 +874,7 @@ export function ehPedidoDeOptOut(texto: string | null | undefined): boolean {
 export function ehOptOutProvavel(texto: string | null | undefined): boolean {
   if (!texto) return false;
   if (ehPedidoDeOptOut(texto)) return true;
-  const recorte = recorteParaAnalise(texto);
-  return ehSinalAmbiguo(recorte) || ehSinalAmbiguo(semAssinaturaDaAtendente(recorte.trim()));
+  return ehSinalAmbiguo(texto) || ehSinalAmbiguo(semAssinaturaDaAtendente(texto.trim()));
 }
 
 /**
