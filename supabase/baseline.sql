@@ -4860,17 +4860,12 @@ values (
 )
 on conflict (id) do nothing;
 
+-- ---- o pacote da LGPD sai pela rota de quem administra (migration 9789) ----
+-- Espelho de supabase/migrations/20261222100100_9789_pacote_lgpd_so_pela_rota.sql.
+-- O bucket não tem policy de leitura: quem lê é a service role, que assina a URL.
+-- O `drop` fica neste ponto, e não no fim do apêndice, para nenhuma passada do
+-- update.sh criar a policy (tests/unit/baseline-nao-constroi-o-que-derruba.test.ts).
 drop policy if exists "tenant_read_lgpd_exports" on storage.objects;
-create policy "tenant_read_lgpd_exports" on storage.objects for select
-  using (
-    bucket_id = 'lgpd-exports'
-    and exists (
-      select 1 from public.user_organizations uo
-      where uo.user_id = auth.uid()
-        and uo.revoked_at is null
-        and uo.organization_id = (split_part(name, '/', 1))::uuid
-    )
-  );
 
 -- ---- bucket de assets de skills (migration 0068) ----
 insert into storage.buckets (id, name, public, file_size_limit)
