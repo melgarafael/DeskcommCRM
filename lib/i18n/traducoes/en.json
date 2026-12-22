@@ -16302,5 +16302,16 @@
   "Mês passado": "Last month",
   "Escolher o período": "Choose the period",
   "Clique no dia inicial e depois no final.": "Click the start day, then the end day.",
-  "Agora clique no dia final.": "Now click the end day."
+  "Agora clique no dia final.": "Now click the end day.",
+  "{n} sem custo cadastrado": "{n} with no cost on file",
+  "{n} com preço a definir": "{n} with price to be set",
+  "{n} em outra moeda": "{n} in another currency",
+  "Margem bruta": "Gross margin",
+  "Nenhum item tem custo cadastrado no catálogo.": "No item has a cost on file in the catalog.",
+  "Nenhum item entra na conta: {motivos}.": "No item counts toward the margin: {motivos}.",
+  "Calculada só sobre {n} de {total} itens: os outros não têm custo cadastrado.": "Calculated on only {n} of {total} items: the others have no cost on file.",
+  "Calculada só sobre {n} de {total} itens. Fora da conta: {motivos}.": "Calculated on only {n} of {total} items. Left out: {motivos}.",
+  "Sem receita depois dos descontos: não há percentual.": "No revenue after discounts: there is no percentage.",
+  "Receita {receita} − custo {custo}, pelo custo atual do catálogo.": "Revenue {receita} − cost {custo}, using the current catalog cost.",
+  "Só a sua equipe vê. Não vai para o cliente.": "Only your team sees this. It is not sent to the client."
 }
