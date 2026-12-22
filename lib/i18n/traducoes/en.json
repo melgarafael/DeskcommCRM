@@ -16302,5 +16302,8 @@
   "Mês passado": "Last month",
   "Escolher o período": "Choose the period",
   "Clique no dia inicial e depois no final.": "Click the start day, then the end day.",
-  "Agora clique no dia final.": "Now click the end day."
+  "Agora clique no dia final.": "Now click the end day.",
+  "Tokens no período": "Tokens in the period",
+  "de entrada": "input",
+  "de saída": "output"
 }

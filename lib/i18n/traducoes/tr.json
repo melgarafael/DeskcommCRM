@@ -11769,5 +11769,8 @@
   "Uma estrela no GitHub ajuda este projeto": "GitHub'da bir yıldız bu projeye yardımcı olur",
   "Este sistema é gratuito e de código aberto, mantido por uma comunidade. A estrela é um marcador público no GitHub: mostra que o projeto é útil e faz ele aparecer para mais gente. Para dar a sua, entre na sua conta do GitHub e clique em ☆ Star, no topo da página. Não muda nada na sua instalação.": "Bu sistem ücretsiz ve açık kaynaklıdır, bir topluluk tarafından sürdürülür. Yıldız, GitHub'da herkese açık bir işarettir: projenin faydalı olduğunu gösterir ve daha fazla kişinin onu bulmasına yardımcı olur. Yıldız vermek için GitHub hesabınıza giriş yapın ve sayfanın üstündeki ☆ Star düğmesine tıklayın. Kurulumunuzda hiçbir şeyi değiştirmez.",
   "Abrir o projeto no GitHub": "Projeyi GitHub'da aç",
-  "Já dei / não mostrar de novo": "Verdim / bir daha gösterme"
+  "Já dei / não mostrar de novo": "Verdim / bir daha gösterme",
+  "Tokens no período": "Dönemdeki token",
+  "de entrada": "girdi",
+  "de saída": "çıktı"
 }
