@@ -318,6 +318,8 @@ function buildFrame(type: number, payload: Buffer): Buffer {
 }
 
 const FRAME_MS = 20;
+/** `event_id` do `response.create` da despedida: o `error` que o recusa o traz de volta. */
+const ID_DA_DESPEDIDA = "despedida-por-silencio";
 const FRAME_BYTES = 320; // 20ms @ 8kHz, PCM16 mono
 
 export class AudioSocketCallBridge {
@@ -387,6 +389,14 @@ export class AudioSocketCallBridge {
    * desligar por silêncio, e a fala da pessoa tem de poder desfazê-lo.
    */
   private respostaDaDespedida = false;
+  /**
+   * A despedida foi pedida e a resposta dela ainda não nasceu. Marca o PEDIDO,
+   * e não a ausência de fala: a pessoa pode falar entre o pedido e o
+   * `response.created`, e a resposta que nasce ainda é a despedida. Passa para
+   * `respostaDaDespedida` no próximo `response.created`; some se a API recusar
+   * o pedido, para não marcar a resposta comum que vem depois.
+   */
+  private despedidaPendente = false;
 
   /**
    * false até o session.update ser enviado com sucesso (ver setupRealtime,
@@ -504,7 +514,9 @@ export class AudioSocketCallBridge {
       return;
     }
     this.despedindoPorSilencio = passo === "despedir";
-    this.pedirFala(passo === "despedir" ? AVISO_DESPEDIR : AVISO_PERGUNTAR);
+    this.despedidaPendente = passo === "despedir";
+    if (passo === "despedir") this.pedirFala(AVISO_DESPEDIR, ID_DA_DESPEDIDA);
+    else this.pedirFala(AVISO_PERGUNTAR);
   }
 
   /**
@@ -512,7 +524,7 @@ export class AudioSocketCallBridge {
    * da conversa, e não em `response.instructions`: lá ele SUBSTITUIRIA as
    * instruções do agente, e a IA perderia o nome e o tom no meio da ligação.
    */
-  private pedirFala(aviso: string) {
+  private pedirFala(aviso: string, eventId?: string) {
     if (this.realtimeWs.readyState !== WebSocket.OPEN) return;
     this.realtimeWs.send(
       JSON.stringify({
@@ -520,7 +532,7 @@ export class AudioSocketCallBridge {
         item: { type: "message", role: "system", content: [{ type: "input_text", text: aviso }] },
       }),
     );
-    this.realtimeWs.send(JSON.stringify({ type: "response.create" }));
+    this.realtimeWs.send(JSON.stringify({ type: "response.create", event_id: eventId }));
   }
 
   private setupSocket() {
@@ -680,7 +692,8 @@ export class AudioSocketCallBridge {
         case "response.created":
           this.isTalkspurtStart = true;
           this.respostaEmAndamento = true;
-          this.respostaDaDespedida = this.despedindoPorSilencio;
+          this.respostaDaDespedida = this.despedidaPendente;
+          this.despedidaPendente = false;
           break;
         // A pessoa voltou: o silêncio recomeça do zero, e a despedida em curso
         // deixa de derrubar a ligação.
@@ -769,6 +782,12 @@ export class AudioSocketCallBridge {
         }
         case "error":
           console.error(`[realtime] call=${this.ctx.callId} erro:`, JSON.stringify(event.error));
+          // A API recusou a despedida (ex.: já havia uma resposta em curso, que
+          // então herdou a marca no response.created): ela não vai existir.
+          if (event.error?.event_id === ID_DA_DESPEDIDA) {
+            this.despedidaPendente = false;
+            this.respostaDaDespedida = false;
+          }
           break;
       }
     });

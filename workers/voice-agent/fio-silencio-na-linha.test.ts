@@ -6,7 +6,9 @@
  * o `despedindoPorSilencio = false` do `speech_started` derruba "voltou a falar";
  * tirar o `desligarPorSilencio = false` do `speech_started` derruba "enquanto a
  * despedida ainda toca"; trocar `modeloPediuEncerrar()` por `endCallRequested =
- * true` derruba os casos de `encerrar_chamada` na despedida.
+ * true` derruba os casos de `encerrar_chamada` na despedida; não marcar a
+ * despedida no pedido derruba "fala antes do response.created"; não desfazer a
+ * marca no `error` da despedida derruba "a API recusou a despedida".
  */
 import { EventEmitter } from "node:events";
 
@@ -87,6 +89,14 @@ function iaFala(output: unknown[] = [], transcricao?: string) {
   evento({ type: "response.output_audio.delta", delta: Buffer.alloc(1600).toString("base64") });
   if (transcricao) evento({ type: "response.output_audio_transcript.done", transcript: transcricao });
   evento({ type: "response.done", response: { status: "completed", output } });
+}
+
+/** O `event_id` com que a ponte pediu a despedida. */
+function idDaDespedida(): string {
+  const pedidos = fakes
+    .ws!.send.mock.calls.map((c) => JSON.parse(c[0] as string) as { type: string; event_id?: string })
+    .filter((m) => m.type === "response.create" && m.event_id);
+  return pedidos.at(-1)!.event_id!;
 }
 
 const CHAMOU_ENCERRAR = [{ type: "function_call", name: "encerrar_chamada", call_id: "e1" }];
@@ -182,6 +192,39 @@ describe("ponte de voz: silêncio na linha", () => {
     evento({ type: "response.done", response: { status: "completed", output: CHAMOU_ENCERRAR } });
     await passar(11_000);
     expect(encerrou).not.toHaveBeenCalled();
+  });
+
+  it("a pessoa fala antes até do response.created da despedida que chama encerrar_chamada: a ligação continua", async () => {
+    await ateADespedida();
+    evento({ type: "input_audio_buffer.speech_started" });
+    evento({ type: "input_audio_buffer.speech_stopped" });
+    iaFala(CHAMOU_ENCERRAR);
+    await passar(11_000);
+    expect(encerrou).not.toHaveBeenCalled();
+  });
+
+  it("a API recusou a despedida: o encerrar_chamada da resposta comum seguinte não volta atrás", async () => {
+    await ateADespedida();
+    evento({ type: "error", error: { type: "invalid_request_error", event_id: idDaDespedida() } });
+    evento({ type: "input_audio_buffer.speech_started" });
+    evento({ type: "input_audio_buffer.speech_stopped" });
+    iaFala(CHAMOU_ENCERRAR);
+    await passar(100);
+    evento({ type: "input_audio_buffer.speech_started" });
+    await passar(300);
+    expect(encerrou).toHaveBeenCalledTimes(1);
+  });
+
+  it("a resposta comum nasceu antes e a API recusou a despedida: o encerrar_chamada dela não volta atrás", async () => {
+    await ateADespedida();
+    evento({ type: "input_audio_buffer.speech_started" });
+    evento({ type: "input_audio_buffer.speech_stopped" });
+    evento({ type: "response.created" });
+    evento({ type: "error", error: { type: "invalid_request_error", event_id: idDaDespedida() } });
+    evento({ type: "response.output_audio.delta", delta: Buffer.alloc(1600).toString("base64") });
+    evento({ type: "response.done", response: { status: "completed", output: CHAMOU_ENCERRAR } });
+    await passar(400);
+    expect(encerrou).toHaveBeenCalledTimes(1);
   });
 
   it("fora da despedida por silêncio, o encerrar_chamada do modelo não volta atrás", async () => {
