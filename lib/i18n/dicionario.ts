@@ -432,6 +432,7 @@ export const DICIONARIO: Traducoes = {
   "Informe um limite inteiro entre 0 e 10000.": { es: "Indica un límite entero entre 0 y 10000." },
   "Custo AI / dia (US$)": { es: "Costo IA / día (US$)" },
   "chamadas sem preço": { es: "llamadas sin precio" },
+  "chamadas na reserva da assinatura": { es: "llamadas en la reserva de la suscripción" },
   "A empresa ativa mudou. Recarregue a página antes de continuar.": { es: "La empresa activa cambió. Recarga la página antes de continuar." },
   // Servidores MCP por agente e OAuth por contato (migration 9095).
   "O link de autorização é automático: enquanto o cliente não autorizar, o agente recebe sozinho a ferramenta que gera o link. Não é preciso marcá-la aqui.": { es: "El enlace de autorización es automático: mientras el cliente no autorice, el agente recibe por sí solo la herramienta que genera el enlace. No hace falta marcarla aquí." },
@@ -9982,6 +9983,10 @@ export const DICIONARIO: Traducoes = {
   },
   "Você está na versão": { es: "Estás en la versión" },
   "É a mais recente. Não há nada a fazer.": { es: "Es la más reciente. No hay nada que hacer." },
+  "Uma estrela no GitHub ajuda este projeto": { es: "Una estrella en GitHub ayuda a este proyecto" },
+  "Este sistema é gratuito e de código aberto, mantido por uma comunidade. A estrela é um marcador público no GitHub: mostra que o projeto é útil e faz ele aparecer para mais gente. Para dar a sua, entre na sua conta do GitHub e clique em ☆ Star, no topo da página. Não muda nada na sua instalação.": { es: "Este sistema es gratuito y de código abierto, mantenido por una comunidad. La estrella es un marcador público en GitHub: muestra que el proyecto es útil y hace que más gente lo encuentre. Para dar la tuya, inicia sesión en tu cuenta de GitHub y haz clic en ☆ Star, en la parte superior de la página. No cambia nada en tu instalación." },
+  "Abrir o projeto no GitHub": { es: "Abrir el proyecto en GitHub" },
+  "Já dei / não mostrar de novo": { es: "Ya la di / no mostrar más" },
   // #4955 — a release saiu e o host ainda não pode oferecê-la.
   "A versão": { es: "La versión" },
   "já saiu": { es: "ya salió" },
@@ -13830,6 +13835,7 @@ export const DICIONARIO: Traducoes = {
   "exatamente assim": { es: "exactamente así" },
   "Até lá a agenda funciona normalmente, só não troca compromissos com o Google.": { es: "Mientras tanto, la agenda funciona con normalidad, pero no intercambia citas con Google." },
   "Conecte sua agenda do Google para ver aqui o que já está marcado lá — e enviar para lá o que for marcado aqui.": { es: "Conecta tu Google Calendar para ver aquí las citas que ya tienes en Google y enviarle las que se programen aquí." },
+  "Ao conectar, o sistema vê os horários das suas agendas para não marcar em cima de um compromisso seu, e cria, altera e cancela no Google os atendimentos marcados aqui, com o link do Meet. Dos seus outros eventos, ele guarda só o horário, nunca o título nem a descrição.": { es: "Al conectar, el sistema ve los horarios de tus calendarios para no agendar sobre un compromiso tuyo, y crea, modifica y cancela en Google los compromisos agendados aquí, con el enlace de Meet. De tus otros eventos, solo guarda el horario, nunca el título ni la descripción." },
   "Filtrar o histórico": { es: "Filtrar el historial" },
   "Nada marcado daqui para a frente.": { es: "No hay nada programado de aquí en adelante." },
   "Ninguém esperando confirmação.": { es: "Nadie esperando confirmación." },
@@ -15688,7 +15694,7 @@ export const DICIONARIO: Traducoes = {
   "EEEE, d 'de' MMM": { es: "EEEE, d 'de' MMM" },
   "Cancelando…": { es: "Cancelando…" },
   "Agenda conectada:": { es: "Agenda conectada:" },
-  "Conectar Google": { es: "Conectar Google" },
+  "Conectar com o Google Agenda": { es: "Conectar con Google Calendar" },
   "atendido por": { es: "atendido por" },
 
   // ─── Agenda (módulo inteiro: grade, marcação, histórico, tipos, Google) ───
@@ -18093,6 +18099,14 @@ export const DICIONARIO: Traducoes = {
   "Ative para abrir o guia.": { es: "Actívala para abrir la guía." },
   "Salvar configuração": { es: "Guardar configuración" },
   "Configuração salva.": { es: "Configuración guardada." },
+  "Não pausar a IA antes da primeira resposta do contato (prospecção externa)": {
+    es: "No pausar la IA antes de la primera respuesta del contacto (prospección externa)",
+    en: "Do not pause the AI before the contact's first reply (outbound prospecting)",
+  },
+  "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": {
+    es: "Vale para toda conversación que tu equipo inicie en esta cuenta, hasta que el contacto responda por primera vez. Después, cada mensaje enviado fuera del CRM pausa la IA como siempre.",
+    en: "Applies to every conversation your team starts on this account, until the contact replies for the first time. After that, each message sent outside the CRM pauses the AI as usual.",
+  },
   "Saia do acompanhamento para configurar extensões.": { es: "Sal del modo de seguimiento para configurar extensiones." },
   "Este guia está pronto para uso.": { es: "Esta guía está lista para usar." },
   "Peça a um administrador da organização para ativar este guia.": { es: "Pide a un administrador de la organización que active esta guía." },
@@ -26325,6 +26339,9 @@ export const DICIONARIO: Traducoes = {
   "Editar horário de {nome}": { es: "Editar horario de {nome}" },
   "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.": { es: "La agenda conectada {nome} no se actualiza desde {desde}. Sus horarios siguen bloqueados por precaución." },
   "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": { es: "{n} agendas conectadas no se están actualizando. Sus horarios siguen bloqueados por precaución." },
+  "algum tempo": { es: "algún tiempo" },
+  "hoje às {hora}": { es: "hoy a las {hora}" },
+  "ontem às {hora}": { es: "ayer a las {hora}" },
   "há {n} min": { es: "hace {n} min" },
   "há {n} h": { es: "hace {n} h" },
   "há {n} d": { es: "hace {n} d" },

@@ -17,6 +17,7 @@
   "Agenda do celular": "Agenda do telemóvel",
   "Anonimizar contato": "Anonimizar contacto",
   "Anotação salva.": "Anotação guardada.",
+  "Ao conectar, o sistema vê os horários das suas agendas para não marcar em cima de um compromisso seu, e cria, altera e cancela no Google os atendimentos marcados aqui, com o link do Meet. Dos seus outros eventos, ele guarda só o horário, nunca o título nem a descrição.": "Ao ligar, o sistema vê os horários das suas agendas para não marcar em cima de um compromisso seu, e cria, altera e cancela no Google os atendimentos marcados aqui, com o link do Meet. Dos seus outros eventos, guarda apenas o horário, nunca o título nem a descrição.",
   "Ao enviar a primeira mensagem, você concorda com o tratamento dos seus dados por": "Ao enviar a primeira mensagem, concorda com o tratamento dos seus dados por",
   "Apresentação salva": "Apresentação guardada",
   "Arquivo": "Ficheiro",
@@ -96,6 +97,7 @@
   "Com a tela aberta": "Com o ecrã aberto",
   "Comandos pelo celular": "Comandos pelo telemóvel",
   "Conectando…": "A ligar…",
+  "Conectar com o Google Agenda": "Ligar ao Google Agenda",
   "Conecte a loja para trazer pedidos e clientes para dentro do CRM.": "Ligue a loja para trazer encomendas e clientes para dentro do CRM.",
   "Conexão salva.": "Conexão guardada.",
   "Conferir arquivo": "Conferir ficheiro",
@@ -529,5 +531,11 @@
   "Percentual inteiro de 0 a 100, sobre o preço do plano pago. Vale para a instalação inteira e para os dois painéis de indicação. Sem valor gravado, vale 20%.": "Percentagem inteira de 0 a 100, sobre o preço do plano pago. Vale para toda a instalação e para os dois painéis de indicação. Sem valor guardado, vale 20%.",
   "O novo percentual vale para todas as indicações, inclusive as que já existiam: o \"a receber\" é calculado na hora, e o sistema não guarda a comissão de meses anteriores.": "A nova percentagem vale para todas as indicações, incluindo as que já existiam: o \"a receber\" é calculado no momento, e o sistema não guarda a comissão de meses anteriores.",
   "Salvar percentual": "Guardar percentagem",
-  "Percentual de comissão salvo.": "Percentagem de comissão guardada."
+  "Percentual de comissão salvo.": "Percentagem de comissão guardada.",
+  "Não pausar a IA antes da primeira resposta do contato (prospecção externa)": "Não pausar a IA antes da primeira resposta do contacto (prospeção externa)",
+  "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "Vale para toda a conversa que a sua equipa começar nesta conta, até o contacto responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.",
+  "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.": "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela continuam bloqueados por precaução.",
+  "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": "{n} agendas conectadas não estão a atualizar. Os horários delas continuam bloqueados por precaução.",
+  "Este sistema é gratuito e de código aberto, mantido por uma comunidade. A estrela é um marcador público no GitHub: mostra que o projeto é útil e faz ele aparecer para mais gente. Para dar a sua, entre na sua conta do GitHub e clique em ☆ Star, no topo da página. Não muda nada na sua instalação.": "Este sistema é gratuito e de código aberto, mantido por uma comunidade. A estrela é um marcador público no GitHub: mostra que o projeto é útil e faz com que mais pessoas o encontrem. Para dar a sua, inicie sessão na sua conta do GitHub e clique em ☆ Star, no topo da página. Não muda nada na sua instalação.",
+  "Já dei / não mostrar de novo": "Já dei / não voltar a mostrar"
 }

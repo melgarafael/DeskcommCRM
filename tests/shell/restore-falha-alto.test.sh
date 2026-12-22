@@ -149,7 +149,7 @@ check "o psql não recebe ON_ERROR_STOP=1 (sem ela ele segue e sai 0)" nao_conte
 check "o psql do restore foi chamado (4 chamadas: checagem + restore + as 2 da conferência)" \
   igual "$(grep -c 'psql' "$DUBLE_LOG")" 4
 check "a conferência do resultado fechou e nomeia o que foi medido" \
-  contem "$WORK/vazio.txt" "1 tabela(s) de public/auth.users conferidas contra os COPY do dump (1 linha(s))"
+  contem "$WORK/vazio.txt" "1 tabela(s) de public/auth conferidas contra os COPY do dump (1 linha(s))"
 
 echo "contagem com rc 0 mas sem número (vazia ou lixo): falha fechada, o restore não roda:"
 for resposta in "" "NOTICE:  algo no stdout"; do

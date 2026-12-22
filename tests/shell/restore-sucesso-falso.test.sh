@@ -92,12 +92,32 @@ case " $* " in *" psql "*) ;; *) exit 0 ;; esac
 
 case " $* " in
   *"/*conf-tabelas*/"*)
+    if [ -n "${DUBLE_AUTH_VAZIA:-}" ]; then
+      printf '%s\n' 'public.contacts' "$DUBLE_AUTH_VAZIA" 'auth.users'; exit 0
+    fi
+    if [ -n "${DUBLE_IDENT:-}" ]; then
+      printf '%s\n' 'public.contacts' 'auth.identities' 'auth.schema_migrations' 'auth.users'; exit 0
+    fi
     if [ -n "${DUBLE_CONF_TABELAS+x}" ]; then printf '%s\n' "$DUBLE_CONF_TABELAS"; exit 0; fi
     case "${DUBLE_PSQL:-benignos}" in
       benignos|supabase_admin) printf '%s\n' 'public.contacts' 'auth.users' ;;
     esac
     exit 0 ;;
   *"/*conf-linhas*/"*)
+    if [ -n "${DUBLE_DORME:-}" ]; then : > "$DUBLE_LOG.dormindo"; sleep "$DUBLE_DORME"; fi
+    if [ -n "${DUBLE_AUTH_VAZIA:-}" ]; then
+      # Uma tabela de auth que segue vazia mesmo depois da recarga.
+      printf '%s\n' 'public.contacts|2' 'auth.users|1' "$DUBLE_AUTH_VAZIA|0"; exit 0
+    fi
+    if [ -n "${DUBLE_IDENT:-}" ]; then
+      # auth.identities só tem linha depois que a RECARGA chegou (#6835).
+      n=0; [ -s "$DUBLE_LOG.recargas" ] && [ "$DUBLE_IDENT" = recarrega ] && n=1
+      # A linha maliciosa, se algum psql a executou como comando, derruba a tabela.
+      [ -s "$DUBLE_LOG.executado" ] && grep -q 'DROP TABLE public.contacts' "$DUBLE_LOG.executado" \
+        && { printf '%s\n' 'auth.users|1' "auth.identities|$n"; exit 0; }
+      printf '%s\n' 'public.contacts|2' 'auth.users|1' "auth.identities|$n" 'auth.schema_migrations|9'
+      exit 0
+    fi
     if [ -n "${DUBLE_CONF_LINHAS+x}" ]; then printf '%s\n' "$DUBLE_CONF_LINHAS"; exit 0; fi
     # Coerência com a lista de tabelas acima: o banco só devolve contagem do
     # que EXISTE nele — é assim que a tabela ausente aparece na conferência.
@@ -124,8 +144,33 @@ for a in "$@"; do
 done
 
 # psql do restore: o stdin é o dump — lê tudo para o gunzip do outro lado do
-# pipe não morrer com SIGPIPE.
-cat > /dev/null
+# pipe não morrer com SIGPIPE. A RECARGA de auth (#6835) é o psql com o COPY
+# em -c: ela vai registrada, uma linha por chamada, com o que recebeu no stdin.
+entrada="$(cat)"
+case " $* " in
+  *" -c COPY auth."*)
+    printf '%s\n' "$entrada" >> "$DUBLE_LOG.recarga"
+    printf 'recarga\n' >> "$DUBLE_LOG.recargas"
+    if [ "${DUBLE_IDENT:-}" = injecao ]; then
+      # COPY recusado: com -c o stdin é só DADO, e o psql sai sem lê-lo como SQL.
+      printf 'ERROR:  column "coluna_nova" of relation "identities" does not exist\n' >&2
+      exit 1
+    fi
+    exit 0 ;;
+esac
+# Uma recarga que mandasse o COPY e os dados juntos pelo stdin, sem
+# ON_ERROR_STOP, ficaria dependendo de o psql DESCARTAR os dados de um COPY
+# recusado (coluna que não existe no destino). O psql 17.12 que o kit usa
+# descarta (medido em 22/12), mas nada no canal garante isso: o dublê faz o
+# papel de um psql que leia esses dados como comandos, para o teste reprovar
+# quem voltar a misturar COPY e dados no mesmo stdin.
+if [ "${DUBLE_IDENT:-}" = injecao ]; then
+  case "$entrada" in
+    "SET client_encoding"*)
+      printf '%s\n' "$entrada" | awk '/^COPY auth\.identities/{d=1; next} d && /^\\\.$/{d=0; next} d' \
+        >> "$DUBLE_LOG.executado" ;;
+  esac
+fi
 case "${DUBLE_PSQL:-benignos}" in
   permissao)
     printf 'ERROR:  permission denied for schema auth\n' >&2
@@ -207,7 +252,7 @@ RC_DONO="$(rodar_restore "$WORK/dono.txt" benignos)"
 check "sai com rc 0 (só erros benignos de banco vazio)" igual "$RC_DONO" 0
 check "imprime '✓ banco restaurado'" contem "$WORK/dono.txt" "✓ banco restaurado"
 check "anuncia a conferência do resultado, com as tabelas e as linhas medidas" \
-  contem "$WORK/dono.txt" "2 tabela(s) de public/auth.users conferidas contra os COPY do dump (3 linha(s))"
+  contem "$WORK/dono.txt" "2 tabela(s) de public/auth conferidas contra os COPY do dump (3 linha(s))"
 # 4 chamadas com a MESMA conexão: a checagem de banco vazio, o restore e as
 # duas consultas da conferência. A conta é a de `url_do_schema` — a MESMA que o
 # update.sh passa ao psql do baseline. Restaurar por outra conta (o
@@ -288,7 +333,7 @@ check "e o erro de schema_migrations também" \
 check "e ainda assim o erro vira aviso, não veredito" \
   contem "$WORK/supabase-admin.txt" "quem decide o veredito é a conferência do resultado"
 check "a conferência fecha: 2 tabelas e 3 linhas medidas" \
-  contem "$WORK/supabase-admin.txt" "2 tabela(s) de public/auth.users conferidas contra os COPY do dump (3 linha(s))"
+  contem "$WORK/supabase-admin.txt" "2 tabela(s) de public/auth conferidas contra os COPY do dump (3 linha(s))"
 
 echo "o outro lado: a MESMA saída benigna com a conferência acusando problema → rc ≠ 0, sem ✓, e nomeado:"
 export DUBLE_CONF_LINHAS="public.contacts|1
@@ -311,6 +356,180 @@ check "tabela faltando: sai com rc diferente de 0" diferente "$RC_FALTA" 0
 check "tabela faltando: não imprime '✓ banco restaurado'" nao_contem "$WORK/falta.txt" "✓ banco restaurado"
 check "tabela faltando: nomeia a tabela, o esperado e o obtido" \
   contem "$WORK/falta.txt" "FALTA public.contacts (esperado 2 linha(s), obtido: tabela ausente no banco)"
+
+# ── #6835: o pg_dump grava auth.identities ANTES de auth.users ─────────────
+# Num Supabase novo a FK para auth.users já existe: o COPY de identities falha
+# inteiro, a tabela fica vazia, e a conferência que só olhava public e
+# auth.users dizia ✓ (medido em 22/12: 2 identidades no dump, 0 no banco).
+# O dublê responde o banco desse jeito: identities com 0 linha até a recarga.
+#   fica_vazia → a recarga também não entra (ex.: coluna que não existe);
+#   recarrega  → a recarga traz a linha.
+AUTH="$WORK/auth"
+mkdir -p "$AUTH/backups"
+cp "$PROJ/.env" "$PROJ/docker-compose.prod.yml" "$AUTH/"
+mkdir -p "$AUTH/.runtime/supabase"; cp "$PROJ/.runtime/supabase/.env" "$AUTH/.runtime/supabase/"
+{ printf '%s\n' '-- dump do backup.sh (sem --clean)' \
+  'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');' \
+  'COPY auth.identities (provider_id, user_id, provider) FROM stdin;' \
+  "33333333-3333-3333-3333-333333333333	33333333-3333-3333-3333-333333333333	email" \
+  '\.' \
+  'COPY auth.schema_migrations (version) FROM stdin;' '20171026211738' '20171026211808' '\.' \
+  'COPY auth.users (id) FROM stdin;' '33333333-3333-3333-3333-333333333333' '\.' \
+  'COPY public.contacts (id) FROM stdin;' \
+  '11111111-1111-1111-1111-111111111111' '22222222-2222-2222-2222-222222222222' '\.'; } \
+  | gzip > "$AUTH/backups/db-20261004-030000.sql.gz"
+
+echo "#6835: auth.identities vazia depois do psql e a recarga não resolve → NUNCA verde:"
+rm -f "$DUBLE_LOG.recarga" "$DUBLE_LOG.recargas"; : > "$DUBLE_LOG"
+export DUBLE_IDENT=fica_vazia
+RC_IDV="$(rodar_restore "$WORK/ident-vazia.txt" benignos "" "$AUTH")"
+check "sai com rc diferente de 0" diferente "$RC_IDV" 0
+check "não imprime '✓ banco restaurado'" nao_contem "$WORK/ident-vazia.txt" "✓ banco restaurado"
+check "nomeia auth.identities, o esperado do COPY e o obtido" \
+  contem "$WORK/ident-vazia.txt" "DIFERENTE auth.identities (esperado 1 linha(s), obtido 0)"
+check "tentou a recarga UMA vez e parou quando ela não trouxe nada" \
+  igual "$(grep -c . "$DUBLE_LOG.recargas" 2>/dev/null || echo 0)" 1
+check "auth.schema_migrations fica fora da conferência (nunca bate entre versões)" \
+  nao_contem "$WORK/ident-vazia.txt" "auth.schema_migrations"
+
+echo "#6835: auth.identities vazia depois do psql, a recarga a traz → ✓, sem duplicar nada:"
+rm -f "$DUBLE_LOG.recarga" "$DUBLE_LOG.recargas"; : > "$DUBLE_LOG"
+export DUBLE_IDENT=recarrega
+RC_IDR="$(rodar_restore "$WORK/ident-recarga.txt" benignos "" "$AUTH")"
+unset DUBLE_IDENT
+check "sai com rc 0" igual "$RC_IDR" 0
+check "imprime '✓ banco restaurado' com public e auth conferidas" \
+  contem "$WORK/ident-recarga.txt" "3 tabela(s) de public/auth conferidas contra os COPY do dump (4 linha(s))"
+check "avisa que recarregou auth.identities" contem "$WORK/ident-recarga.txt" "auth.identities"
+check "a recarga rodou UMA vez (a tabela que já tem linha não é recarregada)" \
+  igual "$(grep -c . "$DUBLE_LOG.recargas" 2>/dev/null || echo 0)" 1
+check "a recarga leva a linha de auth.identities do dump" \
+  contem "$DUBLE_LOG.recarga" "33333333-3333-3333-3333-333333333333	33333333-3333-3333-3333-333333333333	email"
+check "o COPY vai por -c, com parada no primeiro erro" \
+  contem "$DUBLE_LOG" "-v ON_ERROR_STOP=1 -c COPY auth.identities (provider_id, user_id, provider) FROM stdin;"
+check "pelo stdin da recarga só vão dados, nenhum COPY" nao_contem "$DUBLE_LOG.recarga" "COPY "
+check "e só auth.identities: nem auth.users, que já entrou" nao_contem "$DUBLE_LOG" "COPY auth.users"
+check "nem public, que já entrou" nao_contem "$DUBLE_LOG" "COPY public.contacts"
+check "nem auth.schema_migrations" nao_contem "$DUBLE_LOG" "COPY auth.schema_migrations"
+
+echo "#6835: COPY recusado na recarga — a linha de dado com SQL dentro NÃO é executada:"
+INJ="$WORK/injecao"
+mkdir -p "$INJ/backups" "$INJ/.runtime/supabase"
+cp "$PROJ/.env" "$PROJ/docker-compose.prod.yml" "$INJ/"; cp "$PROJ/.runtime/supabase/.env" "$INJ/.runtime/supabase/"
+{ printf '%s\n' '-- dump do backup.sh (sem --clean)' \
+  'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');' \
+  'COPY auth.identities (provider_id, user_id, coluna_nova) FROM stdin;' \
+  'DROP TABLE public.contacts;' \
+  '\.' \
+  'COPY auth.users (id) FROM stdin;' '33333333-3333-3333-3333-333333333333' '\.' \
+  'COPY public.contacts (id) FROM stdin;' \
+  '11111111-1111-1111-1111-111111111111' '22222222-2222-2222-2222-222222222222' '\.'; } \
+  | gzip > "$INJ/backups/db-20261004-030000.sql.gz"
+rm -f "$DUBLE_LOG.recarga" "$DUBLE_LOG.recargas"; : > "$DUBLE_LOG.executado"; : > "$DUBLE_LOG"
+export DUBLE_IDENT=injecao
+RC_INJ="$(rodar_restore "$WORK/injecao.txt" benignos "" "$INJ")"
+unset DUBLE_IDENT
+check "a recarga foi tentada" igual "$(grep -c . "$DUBLE_LOG.recargas" 2>/dev/null || echo 0)" 1
+check "a linha 'DROP TABLE' chegou à recarga só como DADO do COPY" \
+  contem "$DUBLE_LOG.recarga" "DROP TABLE public.contacts;"
+check "nenhuma linha de dado foi executada como comando" \
+  nao_contem "$DUBLE_LOG.executado" "DROP TABLE public.contacts;"
+check "public.contacts segue intacta na conferência" nao_contem "$WORK/injecao.txt" "FALTA public.contacts"
+check "o COPY recusado reprova o restore, nomeando a tabela" \
+  contem "$WORK/injecao.txt" "DIFERENTE auth.identities (esperado 1 linha(s), obtido 0)"
+check "e sai com rc diferente de 0" diferente "$RC_INJ" 0
+
+# Um dump com auth.users, public.contacts e mais um bloco qualquer, escrito
+# antes de auth.users como o pg_dump faz.
+dump_com() {  # dump_com <projeto> <linhas do bloco extra...>
+  local proj="$1"; shift
+  rm -rf "$proj"; mkdir -p "$proj/backups" "$proj/.runtime/supabase"
+  cp "$PROJ/.env" "$PROJ/docker-compose.prod.yml" "$proj/"; cp "$PROJ/.runtime/supabase/.env" "$proj/.runtime/supabase/"
+  { printf '%s\n' '-- dump do backup.sh (sem --clean)' \
+    'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');'
+    printf '%s\n' "$@"
+    printf '%s\n' 'COPY auth.users (id) FROM stdin;' '33333333-3333-3333-3333-333333333333' '\.' \
+      'COPY public.contacts (id) FROM stdin;' \
+      '11111111-1111-1111-1111-111111111111' '22222222-2222-2222-2222-222222222222' '\.'; } \
+    | gzip > "$proj/backups/db-20261004-030000.sql.gz"
+}
+
+echo "#6835: tabela de auth que não leva login (auth.sessions) volta vazia → AVISO, sem derrubar:"
+dump_com "$WORK/sessoes" 'COPY auth.sessions (id, user_id) FROM stdin;' \
+  "44444444-4444-4444-4444-444444444444	33333333-3333-3333-3333-333333333333" '\.'
+rm -f "$DUBLE_LOG.recarga" "$DUBLE_LOG.recargas"; : > "$DUBLE_LOG"
+export DUBLE_AUTH_VAZIA=auth.sessions
+RC_SES="$(rodar_restore "$WORK/sessoes.txt" benignos "" "$WORK/sessoes")"
+unset DUBLE_AUTH_VAZIA
+check "sai com rc 0" igual "$RC_SES" 0
+check "imprime '✓ banco restaurado'" contem "$WORK/sessoes.txt" "✓ banco restaurado"
+check "nomeia a tabela, o esperado e o obtido" \
+  contem "$WORK/sessoes.txt" "DIFERENTE auth.sessions (esperado 1 linha(s), obtido 0)"
+check "e avisa que quem estava conectado entra de novo" \
+  contem "$WORK/sessoes.txt" "quem estava conectado só precisa entrar de novo"
+check "a recarga foi tentada" igual "$(grep -c . "$DUBLE_LOG.recargas" 2>/dev/null || echo 0)" 1
+
+echo "#6835: a MESMA perda em auth.identities (leva o login) → derruba:"
+dump_com "$WORK/ident2" 'COPY auth.identities (id, user_id) FROM stdin;' \
+  "55555555-5555-5555-5555-555555555555	33333333-3333-3333-3333-333333333333" '\.'
+export DUBLE_AUTH_VAZIA=auth.identities
+RC_ID2="$(rodar_restore "$WORK/ident2.txt" benignos "" "$WORK/ident2")"
+unset DUBLE_AUTH_VAZIA
+check "sai com rc diferente de 0" diferente "$RC_ID2" 0
+check "não imprime '✓ banco restaurado'" nao_contem "$WORK/ident2.txt" "✓ banco restaurado"
+check "nomeia auth.identities" \
+  contem "$WORK/ident2.txt" "DIFERENTE auth.identities (esperado 1 linha(s), obtido 0)"
+
+echo "#6835: linha de DADO de outro schema que parece cabeçalho de auth não vira comando:"
+dump_com "$WORK/blocos" 'COPY storage.buckets (id, name) FROM stdin;' \
+  'COPY auth.flow_state (id) TO stdout; CREATE TABLE public.pwned(); --' \
+  "fotos	fotos" '\.'
+rm -f "$DUBLE_LOG.recarga" "$DUBLE_LOG.recargas"; : > "$DUBLE_LOG"
+export DUBLE_AUTH_VAZIA=auth.flow_state
+RC_BLK="$(rodar_restore "$WORK/blocos.txt" benignos "" "$WORK/blocos")"
+unset DUBLE_AUTH_VAZIA
+check "nenhum psql recebeu o texto da linha de dado" nao_contem "$DUBLE_LOG" "public.pwned"
+check "nenhuma recarga foi tentada (não há tabela de auth a recarregar)" \
+  igual "$(grep -c . "$DUBLE_LOG.recargas" 2>/dev/null || echo 0)" 0
+check "o restore fecha: a linha é dado de storage, não tabela de auth" igual "$RC_BLK" 0
+
+echo "#6835: e uma linha de DADO de outro schema no formato exato de cabeçalho de auth também não:"
+dump_com "$WORK/blocos2" 'COPY storage.objects (id, name) FROM stdin;' \
+  'COPY auth.flow_state (id) FROM stdin;' "66666666-6666-6666-6666-666666666666	falso" '\.'
+rm -f "$DUBLE_LOG.recarga" "$DUBLE_LOG.recargas"; : > "$DUBLE_LOG"
+export DUBLE_AUTH_VAZIA=auth.flow_state
+RC_BLK2="$(rodar_restore "$WORK/blocos2.txt" benignos "" "$WORK/blocos2")"
+unset DUBLE_AUTH_VAZIA
+check "nenhuma recarga de auth.flow_state" nao_contem "$DUBLE_LOG" "COPY auth.flow_state"
+check "nenhuma recarga foi tentada" igual "$(grep -c . "$DUBLE_LOG.recargas" 2>/dev/null || echo 0)" 0
+check "o restore fecha" igual "$RC_BLK2" 0
+
+echo "#6835: cabeçalho de auth fora do formato do pg_dump não vai à recarga:"
+dump_com "$WORK/cabecalho" 'COPY auth.sessions (id) FROM stdin; CREATE TABLE public.pwned2(); --' \
+  '44444444-4444-4444-4444-444444444444' '\.'
+rm -f "$DUBLE_LOG.recarga" "$DUBLE_LOG.recargas"; : > "$DUBLE_LOG"
+export DUBLE_AUTH_VAZIA=auth.sessions
+RC_CAB="$(rodar_restore "$WORK/cabecalho.txt" benignos "" "$WORK/cabecalho")"
+unset DUBLE_AUTH_VAZIA
+check "nenhum psql recebeu o cabeçalho fora do formato" nao_contem "$DUBLE_LOG" "public.pwned2"
+check "a tabela não foi recarregada" igual "$(grep -c . "$DUBLE_LOG.recargas" 2>/dev/null || echo 0)" 0
+check "e a conferência a nomeia" contem "$WORK/cabecalho.txt" "DIFERENTE auth.sessions (esperado 1 linha(s), obtido 0)"
+
+echo "#6835: restore interrompido (TERM) no meio da conferência não deixa os blocos de auth em disco:"
+TMP_TERM="$WORK/tmp-term"; mkdir -p "$TMP_TERM"; rm -f "$DUBLE_LOG.dormindo"
+( cd "$WORK/sessoes" || exit 97
+  exec env TMPDIR="$TMP_TERM" DUBLE_PSQL=benignos DUBLE_AUTH_VAZIA=auth.sessions DUBLE_DORME=3 \
+    bash "$KIT_DIR/restore.sh" backups/db-20261004-030000.sql.gz < <(printf 'RESTAURAR\n')
+) > "$WORK/term.txt" 2>&1 &
+pid_term=$!
+for _ in $(seq 1 100); do [ -e "$DUBLE_LOG.dormindo" ] && break; sleep 0.1; done
+check "o diretório dos blocos existia durante a conferência" \
+  igual "$(find "$TMP_TERM" -maxdepth 1 -name 'restore-conf.*' | wc -l | tr -d ' ')" 1
+kill -TERM "$pid_term" 2>/dev/null
+rc_term=0; wait "$pid_term" || rc_term=$?
+check "o restore saiu pelo sinal (rc 143)" igual "$rc_term" 143
+check "e o diretório com hash de senha e segredo de MFA foi apagado" \
+  igual "$(find "$TMP_TERM" -maxdepth 1 -name 'restore-conf.*' | wc -l | tr -d ' ')" 0
 
 [ "$FAILS" -eq 0 ] || { echo "✖ $FAILS falha(s)" >&2; exit 1; }
 echo "ok: o veredito do restore.sh é a conferência do resultado, não a lista de erros tolerados (#2381)"

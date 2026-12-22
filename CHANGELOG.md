@@ -8,6 +8,241 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.169.0] — 2026-12-22
+
+### ⚠️ Requer atenção
+
+- **Parte das recusas do CRM a pedidos de uma IA de fora agora vem marcada como erro** Só precisa agir quem tem uma integração própria ligada ao CRM pelo MCP, e só se ela trata resposta com erro de um jeito diferente de resposta com sucesso (por exemplo, para o fluxo ou tenta de novo). Nessa integração, as recusas que passam a levar a marca caem agora no caminho de erro; antes caíam no de sucesso. O motivo da recusa continua no mesmo lugar. Antes de atualizar, confira com quem construiu a integração se ela segue lendo esse motivo.
+
+  Quem usa o CRM só pelas telas, ou só o assistente de atendimento do próprio CRM, não precisa fazer nada.
+
+### Adicionado
+
+- **O servidor MCP passa a entregar o manual de operação a quem conecta** Quem ligava um agente de IA ao CRM pelo MCP recebia a lista de ferramentas e nenhuma orientação sobre por onde começar. Agora a conexão traz um bilhete curto de instruções e uma ferramenta de leitura nova, `crm_get_guide`. Sem argumentos ela devolve o índice de roteiros, a versão em execução e o papel do token; com `topico` devolve um roteiro com a ordem das chamadas, os argumentos e o que cada resposta significa. Esta versão traz dois roteiros: `inventario` (o que a instalação tem e em que estado está) e `fila-e-atencao` (o que precisa de atenção agora, atribuir conversa e criar tarefa).
+
+  O texto é fixo da versão e igual para toda empresa. A resposta traz só o manual, a versão e o papel do próprio token. A ferramenta pede o escopo `mcp:read`, não entra na lista de capacidades do assistente que atende clientes, e cada leitura fica registrada na auditoria como a das demais ferramentas.
+
+  Se a sua integração lê `serverInfo.version` na resposta do `initialize`: o campo deixa de ser o valor fixo `0.1.0` e passa a trazer a versão do produto em execução. A lista de ferramentas (`tools/list`) ganha um item, o primeiro.
+
+- **O manual do servidor MCP ganha três roteiros, e há um guia para conectar uma IA** A ferramenta `crm_get_guide`, que entrega o manual de operação a um agente de IA ligado pelo MCP, passa a servir mais três roteiros:
+
+  - `cadastro-e-agenda`: cadastrar contato, abrir negócio, mover de etapa e marcar compromisso. Diz, antes do primeiro passo, o que o token precisa ter: a permissão de criar contatos é à parte, e marcar compromisso pede papel de gerente ou administrador. Avisa que abrir negócio, mover de etapa e marcar compromisso podem disparar mensagem ao cliente, e explica as recusas, entre elas a de disponibilidade não configurada.
+  - `retrato-do-funil`: o que dá para medir hoje (negócios por etapa e por situação, previsão, negócios em risco) e o que não dá (conversão entre etapas, tempo por etapa, recorte por período). Nesses casos o agente é orientado a dizer que não consegue medir, em vez de estimar.
+  - `diagnostico-do-assistente`: o que ler quando o assistente de IA não responde ou o teste falha, e até onde essas leituras chegam. Não ensina a publicar, reverter nem alterar instruções.
+
+  O índice que a ferramenta devolve sem argumentos passa de dois para cinco roteiros. Nenhuma ferramenta nova foi criada e nenhuma permissão mudou.
+
+  Para a pessoa que vai ligar a IA, o guia de operação ganhou uma referência nova, `conectar-uma-ia.md`: onde criar o token, que permissões escolher para cada uso, o endereço do servidor MCP e a configuração de Claude Code, Codex, Gemini CLI, Antigravity CLI, ChatGPT e Claude, com a fonte oficial e a data de cada comando.
+
+  Dois textos desatualizados foram corrigidos: o `llms.txt` público dizia que o servidor MCP era interno, e o guia de implantação por arquivo dizia que a chave de API valia só na porta do MCP.
+
+- **A IA de voz pergunta se a pessoa ainda está na linha e desliga se ninguém responder** Quando a pessoa para de responder numa ligação, a IA pode perguntar se ela ainda está na linha e, com o mesmo tempo de silêncio de novo, se despedir e desligar. Antes, a ligação ficava muda até alguém desligar. Para ligar, ponha no arquivo de ambiente o tempo em segundos, de 5 a 120: `VOICE_SILENCE_SECONDS=10`. Sem a variável, nada muda.
+
+  Contribuição de @lzandonadi (#6838).
+
+### Alterado
+
+- **Parte das recusas do CRM a pedidos de uma IA de fora agora vem marcada como erro** Quando um agente de IA de fora (ChatGPT, Claude ou uma integração sua) pede algo pelo MCP e o CRM recusa, parte dessas respostas agora sai marcada como erro. Antes, elas voltavam com cara de sucesso: o motivo estava escrito no corpo, mas sem a marca, e o agente podia contar ao dono que "deu certo".
+
+  O que muda na resposta de `tools/call`:
+
+  - **Estas recusas passam a levar `isError: true`:** as que respondem `{ erro, mensagem }` com `erro` em texto, `{ permitido: false, motivo }`, `{ error }` ou `{ ok: false }`. O corpo é o mesmo de antes: `content` e `structuredContent` continuam trazendo o motivo e a mensagem.
+  - **Falha do banco passa a dizer o nome.** Onde saía `unknown_error`, agora sai o nome do erro quando ele existe. Exemplo: `service_channel_not_found`, que é a empresa sem número de WhatsApp conectado ao agendar um retorno. A falha também passa a ficar no log do servidor, com o mesmo identificador da linha de auditoria.
+
+  O que continua SEM a marca, e por isso ainda precisa ser lido no corpo da resposta:
+
+  - **Resultado incerto** (`resultado_incerto: true`). O CRM não sabe se o pedido chegou a ser feito no sistema de fora. Não é recusa, e repetir o pedido pode duplicar. Confira antes de tentar de novo.
+  - **Resposta vazia** ("não achei nada"). É resposta, não recusa.
+  - **Recusas em outros formatos.** As que respondem com um verbo em `false` e um `motivo`, como `{ marcado: false, motivo, mensagem }`: os verbos que achamos são `agendado`, `atualizado`, `cancelado`, `confirmado`, `criado`, `encerrado`, `gravado`, `inscrito`, `marcado`, `proposta_criada`, `registrado` e `remarcado`. E as que respondem `{ erro: { codigo, mensagem } }`, com `erro` como objeto. Esta lista saiu de uma busca nas ferramentas e pode não estar completa.
+
+### Corrigido
+
+- **Inbox › bloco Hospedagem passa a exibir em inglês as reservas do contato** Com o idioma da tela em inglês, o bloco **Hospedagem** do painel do contato no Inbox deixa de cair no português: o título, as reservas do contato, o link e os avisos de lista vazia e de erro agora têm linha no catálogo em inglês.
+
+  As 7 chaves novas em `lib/i18n/traducoes/en.json` são: `"Hospedagem"`, `"Não consegui ler as reservas."`, `"Nenhuma reserva deste contato."`, `"hotel"`, `"quarto {quarto}"`, `"{chegada} a {saida}"` e `"Ver no painel"`. O `.tsx` não mudou: as frases já passavam por `t()`.
+
+  Contribuição de @webtecnica (#6826, a partir da #6810).
+
+- **A escolha do contato do teste em Agentes de IA sai em inglês** No painel Testar de Agentes de IA, com o seletor de idioma em «EN», as frases da escolha do contato do teste caíam no português porque faltavam no catálogo `lib/i18n/traducoes/en.json` (a chave é o texto em português já usado por `t()` em `ContatoDoTeste.tsx`, que não mudou). Foram acrescentadas as seis entradas em inglês:
+
+  - `Consultar um contato cadastrado (opcional)` → `Look up a saved contact (optional)`
+  - `Ao selecionar, este teste pode ler os dados desse contato. Nenhuma mensagem é enviada. Nome e telefone de amostra não autorizam essa consulta.` → `Once selected, this test can read this contact's data. No message is sent. Sample name and phone do not authorize this lookup.`
+  - `Remover contato do teste` → `Remove test contact`
+  - `Digite pelo menos três caracteres para buscar` → `Type at least three characters to search`
+  - `Buscando contatos…` → `Searching contacts…`
+  - `Não foi possível buscar os contatos. Tente novamente.` → `Could not search the contacts. Try again.`
+
+  Contribuição de @webtecnica (#6824, a partir da #6811).
+
+- **Horário de atendimento do agente em inglês exibe a grade por dia da semana** Em Agentes de IA › Gatilhos › horário de atendimento, com o seletor do topo em inglês, a grade «Horário por dia da semana», a opção «Mesmo horário em todos os dias», a marca «termina no dia seguinte» e os avisos sobre início, fim e janela de resposta saíam em português.
+
+  - Acrescentadas as seis traduções em `lib/i18n/traducoes/en.json`: «Início e fim valem para os dias sem horário próprio abaixo.», «Início e fim daqui não podem passar da meia-noite. Enquanto o fim não vier depois do início, o agente fica sem restrição de horário, mesmo com horários por dia definidos abaixo. Corrija este par e configure a virada no dia em que ela começa, na grade abaixo.», «Horário por dia da semana», «Mesmo horário em todos os dias», «termina no dia seguinte» e «O agente só responde dentro da janela de resposta do número. Ela herda a janela de disparo (7h às 22h); para atender à noite ou no fim de semana, ajuste Conexões → Janela de resposta (horário local) para 0 e 24.».
+  - As frases já passavam por `t()` em `TriggerEditor.tsx`; nenhum `.tsx` foi alterado.
+
+  Contribuição de @webtecnica (#6825, a partir da #6812).
+
+- **Link da reunião e dicas dos lembretes da Agenda passam a sair em inglês** Com o seletor do topo em «EN», as mensagens e os lembretes de Configurações › Agenda ainda mostravam em português o link da reunião e as dicas dos lembretes. As frases já passavam por `t()`; faltavam as linhas no catálogo em inglês.
+
+  Acrescentadas em `lib/i18n/traducoes/en.json` as sete chaves novas, com a chave copiada do texto de `app/app/settings/tenant/agenda/_client.tsx`, que não mudou:
+
+  - `Incluir o link da reunião neste lembrete`
+  - `Desligado, este aviso sai sem a linha do link e sem a frase de que ele chega pela conversa.`
+  - `Mensagem do link do Google Meet`
+  - `Quando o compromisso é marcado`
+  - `Vazio = a mensagem padrão`
+  - `Quando o horário muda`
+  - `Vazio usa a mensagem padrão. Variáveis: {{data}}, {{hora}}, {{dia_da_semana}}, {{quando}}, {{link}}, {{fuso}}.`
+
+  Os placeholders `{{data}}`, `{{hora}}`, `{{dia_da_semana}}`, `{{quando}}`, `{{link}}` e `{{fuso}}` ficam iguais aos da chave, porque são nomes que a pessoa digita na mensagem.
+
+  Contribuição de @webtecnica (#6827, a partir da #6813).
+
+- **Configuração da Operação do dia aparece em inglês** Em Operação › Relatórios do dia › **Configuração da Operação do dia**, com o seletor do topo em «EN», o título, a explicação, os quatro campos de etiqueta, o campo das etapas que contam como proposta, a opção de salvar o relatório todo dia e a mensagem de erro ao salvar passam a sair em inglês.
+
+  O `.tsx` já chamava `t()` nessas frases; faltavam as nove chaves no catálogo `lib/i18n/traducoes/en.json`:
+
+  - `Erro ao salvar a configuração.` → `Error saving the configuration.`
+  - `Configuração da Operação do dia` → `Daily operation configuration`
+  - `As etiquetas da conversa que separam as seções, e quando o relatório diário é salvo.` → `The conversation tags that separate the sections, and when the daily report is saved.`
+  - `Etiqueta de projeto grande` → `Big project tag`
+  - `Etiqueta de reclamação` → `Complaint tag`
+  - `Etiqueta de urgente` → `Urgent tag`
+  - `Etiqueta de pedido de produto` → `Product request tag`
+  - `Etapas do funil que contam como proposta (pedaços do nome, separados por vírgula)` → `Pipeline stages that count as a proposal (parts of the name, separated by commas)`
+  - `Salvar o relatório automaticamente todo dia` → `Save the report automatically every day`
+
+  Contribuição de @webtecnica (#6821, a partir da #6814).
+
+- **Aba Conexão do hotel sai em inglês quando a tela está em English** A aba **Conexão** do hotel (Hotelaria › abrir um hotel › Conexão) passou a ser exibida em inglês quando o seletor do topo está em **EN**. Foram acrescentadas as 14 chaves que faltavam em `lib/i18n/traducoes/en.json`, sem alterar o `.tsx`: os estados de entrega (`Processado`, `Repetido`, `Desatualizado`), as origens (`Webhook`, `API`, `Sincronização`), o endereço, a confirmação de novo segredo, o exemplo de envio e a lista vazia.
+
+  Contribuição de @webtecnica (#6822, a partir da #6815).
+
+- **Módulo morto de listagem de eventos do Google apagado e comentário da #6803 corrigido** O módulo morto de listagem de eventos do Google em `lib/agenda/google/` não tinha nenhum consumidor — só o próprio teste o importava. A leitura real da agenda é `googleTransport(...).page(...)` em `lib/agenda/google/calendar-executor.ts:200`, que chama `page()` em `lib/agenda/google/transport.ts:152` (endpoint `events.list` com `singleEvents=true`, `maxResults=250` e sem campo `fields` limitando título). Para eventos que não nasceram no CRM, o executor grava `title: null` (`lib/agenda/google/calendar-executor.ts:286`), e o banco repete isso em `fn_google_calendar` (`supabase/baseline.sql`).
+
+  - Apagados o módulo morto e o teste dele, sem referências restantes no repositório.
+  - Os casos do teste removido que ainda não estavam cobertos foram portados para `tests/unit/agenda-google-transport.test.ts` (constância de `singleEvents`, `maxResults` e janela `timeMin`/`timeMax`) e `tests/unit/agenda-google-sync-worker.test.ts` (token adiantado não conclui página; rede caída/corpo ilegível fecham em `failed` sem lançar).
+  - O comentário da #6803 que dizia que a conexão lê a ocupação por `freebusy` foi corrigido com um comentário novo apontando o código real. O aviso publicado pelo #6817 já informa que, dos outros eventos, fica guardado só o horário, nunca o título nem a descrição.
+
+  Contribuição de @webtecnica (#6823, a partir da #6819).
+
+- **Restaurar um backup num Supabase novo não perde mais as identidades de login** O `restore.sh` terminava com "✓ banco restaurado" e deixava `auth.identities` vazia quando o
+  destino era um Supabase recém-subido (recuperação de desastre numa VPS nova, ou a migração da
+  nuvem para o Supabase local). O `pg_dump` grava as tabelas de `auth` em ordem alfabética, e
+  `auth.identities` e `auth.mfa_factors` vêm antes de `auth.users`: num Supabase novo a chave para
+  `auth.users` já existe, e a carga delas falhava inteira.
+
+  - Depois da carga principal, o `restore.sh` carrega de novo, a partir do próprio dump, toda tabela
+    de `auth` que o dump traz com linhas e que ficou vazia, até não haver mais progresso. Só tabela
+    vazia é recarregada, então nada é duplicado.
+  - A conferência final passa a cobrir toda tabela de `auth` que o dump traz com linhas (menos
+    `auth.schema_migrations`, que nunca bate entre versões), e não só `auth.users`. Se
+    `auth.users`, `auth.identities` ou `auth.mfa_factors` voltarem com uma contagem diferente da do
+    dump, o restore para com erro e nomeia a tabela, em vez de dizer ✓. Nas outras tabelas de
+    `auth` (sessões, tokens, histórico), a diferença sai como aviso, com a tabela e as contagens,
+    e o restore segue: perdê-las só faz quem estava conectado entrar de novo.
+
+  Quem já restaurou um backup num Supabase novo pode conferir com
+  `select count(*) from auth.identities;`: zero com usuários cadastrados é a perda descrita aqui.
+
+  Refs #6835.
+
+## [1.168.2] — 2026-12-22
+
+### Alterado
+
+- **Botão de conectar o Google usa o G oficial colorido e diz o que é acessado** Na Agenda, o cartão de quem ainda não conectou o Google passou a usar o **G oficial multicolorido** (o SVG da marca, com as quatro cores originais, sem recolorir) e o rótulo **"Conectar com o Google Agenda"** no lugar de "Conectar Google". O botão continua apontando para `/api/v1/agenda/google/connect`.
+
+  Ao lado do botão, um aviso visível diz o que a conexão acessa — os horários das agendas para não marcar em cima de um compromisso, e a criação, alteração e cancelamento no Google dos atendimentos marcados aqui, com o link do Meet — e que, dos outros eventos da agenda, o sistema guarda só o horário (nunca o título nem a descrição). O aviso traz o link **Política de Privacidade** para `/legal/privacy`. Os escopos OAuth não mudaram (`calendar.events` e `calendar.readonly`).
+
+  Contribuição de @webtecnica (#6817, a partir do pedido de @Leonardo-Guandeline na #6803).
+
+### Corrigido
+
+- **Preflight no macOS documenta o comando de contêiner Linux e a falha da sonda aponta para a seção** Contribuidores em macOS esbarravam numa falha do preflight recomendado porque o `sort`/`comm` do sistema não reproduz a colação hostil exigida pelo controle de `tests/unit/atualizacao-confere-regras-de-isolamento.test.ts`. Nada muda no tempo de execução nem no CI, que roda em Linux.
+
+  - `CONTRIBUTING.md` (seção **Preflight no macOS**) e `CONTRIBUTING.en.md` (seção **Preflight on macOS**) agora trazem o comando de contêiner Linux verificado na issue #6241: imagem `ubuntu:26.04`, instalação de `locales` com `en_US.UTF-8` gerado, e os três arquivos de entrada montados somente leitura. O comando roda apenas esse arquivo de teste; o restante do preflight segue no host.
+  - A mensagem da assertion em `tests/unit/atualizacao-confere-regras-de-isolamento.test.ts` aponta para essas seções (`CONTRIBUTING.en.md#preflight-on-macos` e `CONTRIBUTING.md#preflight-no-macos`) quando nenhum locale do host embaralha a sonda sintética.
+  - A assertion continua obrigatória no CI e a sonda continua falhando em vez de retornar em silêncio (#5570/#5734). Foi descartada a alternativa de um helper de teste que suba Docker dentro de `pnpm cercas`.
+
+  Contribuição de @webtecnica (#6804, a partir da medição de @samirhvbr na #6241).
+
+- **O pareamento de chamada de voz também exige o aceite do risco no QR Code** Com a opção "Exigir aceite do risco no pareamento por QR Code" ligada em `/admin/sistema`, o pareamento de **chamada de voz** agora entra na mesma exigência das rotas de canal: a tela de Conexões mostra o aviso e a caixa "Li e aceito o aviso de risco acima" antes do botão "Parear chamada de voz", e o botão só é liberado depois do aceite gravado no servidor com o hash do texto exibido.
+
+  A rota `POST /api/v1/voice/sessions/pair` recusa o pedido sem o aceite (409 `qr_risk_acceptance_required`) e fecha com 503 quando não consegue ler a configuração da instalação — antes de chamar o WaCalls. Com a opção desligada, que é o padrão, o pareamento de voz continua exatamente como antes. Nenhuma ação para quem roda a VPS.
+
+  Contribuição de @webtecnica (#6805, a partir da #6386).
+
+## [1.168.1] — 2026-12-21
+
+### Corrigido
+
+- **Ligação sem agente de voz elegível é recusada, e o agente pausado sai do seletor do número** Duas pontas da escolha do agente de voz foram alinhadas à regra que os leitores de voz já usam (canal `voice`, ligado, não pausado e não arquivado):
+
+  - **Ligar sem agente elegível:** `POST /api/v1/calls` agora confere se a organização tem ao menos um agente de voz elegível — `channel = 'voice'`, `is_active = true`, `paused_at` nulo e `archived_at` nulo — antes de criar a linha em `voice_calls` e antes de originar a chamada. Sem agente, responde 422 `sem_agente_de_voz` sem inserir linha nem chamar o ARI, em vez de deixar o destino tocar e a chamada cair muda quando o worker não acha agente. Vale para todos os modos da rota: `atenderAudioSocket` exige agente para qualquer ligação que chega pelo AudioSocket. Erro de leitura do banco continua sendo 500, não "sem agente".
+  - **Seletor do número:** `GET /api/v1/ai/agents/assignable?channel=voice` deixou de oferecer o agente de voz pausado (`paused_at` preenchido), que antes continuava no seletor porque a pausa mantém `is_active = true`. Agente de voz ativo e não pausado segue oferecido mesmo sem versão publicada.
+
+  O item (a) da issue — decidir, na ligação recebida sem agente, antes do Answer, entre mensagem e outro destino — é decisão de produto e ficou fora desta fatia.
+
+  Contribuição de @webtecnica (#6800, a partir da #6793).
+
+- **Banco travado ao atender ligação de voz encerra a chamada em 5 s, em vez de deixar em silêncio** Com o banco de dados travado (conexão aceita e resposta que não vem), a ligação de voz atendida pelo `voice-agent` ficava em silêncio — seguro a cada 20 ms pelo silêncio da linha — até o limite padrão do `fetch` do Node (cerca de 300 s no undici, não medido neste caminho). Agora a fase de leitura no banco ao atender tem prazo de 5 s: estourou, a ligação é encerrada (`socket.end()`), o silêncio para e o worker registra o motivo no log (`[audiosocket] prazo do banco ao atender <uuid> (5000 ms) — encerrando`), sem abrir a ponte nem a sessão de voz e sem gravar o `connected` quando a linha não foi lida. Se o prazo vencer depois de a ligação já ter sido marcada como atendida, ela é registrada como não atendida (`timeout`), e a recebida gera o aviso de ligação perdida uma vez só. Uma falha ou leitura atrasada que chegue depois do prazo é contida e não derruba o processo.
+
+  A leitura que responde dentro do prazo continua igual, e o prazo vale só para a fase de banco do atendimento de voz: o `fetch` dos clients de servidor (`lib/supabase/fetch-do-servidor.ts`) continua sem prazo global.
+
+  Contribuição de @webtecnica (#6801, a partir da #6799).
+
+## [1.168.0] — 2026-12-21
+
+### Adicionado
+
+- **Opção por conexão para a IA não pausar antes da primeira resposta do contato (#6779)** Prospecção externa no Instagram/Zernio: a primeira fala de acompanhamento sai pelo celular antes de o contato responder, e a ingestão chamava `pausarIaPorAtendimentoManual`, calando a IA por 60 minutos padrão justamente quando a primeira resposta do contato deveria acionar o agente.
+
+  A conta social ganhou a caixa **"Não pausar a IA antes da primeira resposta do contato (prospecção externa)"**, desligada por padrão, gravada em `channel_sessions.metadata` pela RPC `fn_definir_pausa_antes_da_primeira_resposta` (só troca a chave nova, preservando `disabled`, `ai_gate` e as demais). A ingestão do Zernio pula a pausa somente quando a conexão ligou **e** a conversa ainda tem `last_inbound_at` nulo; fora disso, ou em qualquer falha de leitura, pausa como hoje.
+
+  A opção análoga de prospecção do próprio CRM (`organizations.settings.prospeccao.nao_pausar_antes_da_primeira_resposta`) não muda. O segundo ponto da issue — retomar a mensagem `inbound_pendente_na_pausa` quando a pausa vencer — fica para outra fatia.
+
+  Contribuição de @webtecnica (#6784, a partir do pedido de @melgaco-adv na #6779).
+
+- **A voz aceita outro serviço compatível com a Realtime API, como o Azure OpenAI** O agente de voz também pode usar outro serviço que fale a Realtime API da OpenAI, como o Azure OpenAI: no arquivo de ambiente, `VOICE_REALTIME_BASE_URL`, `VOICE_REALTIME_API_KEY` e, se o nome do modelo for outro, `VOICE_REALTIME_MODEL`. Sem elas, nada muda. Chave ou modelo preenchidos sem o endereço param o `voice-agent` na partida, com o motivo no log, para o áudio das ligações não seguir para a OpenAI sem você perceber.
+
+  Contribuição de @lzandonadi (#6796).
+
+### Corrigido
+
+- **Agente de voz pausado pela API deixa de atender ligação** Pausar um agente de voz pela API (`POST /api/v1/ai/agents/[id]/pause`) agora cala a voz de verdade a partir da próxima ligação (a que está em andamento vai até o fim): os dois leitores do worker (`getActiveVoiceAgent`, o ativo da organização, e `getVoiceAgentById`, o agente escolhido pelo número) passam a exigir `paused_at` e `archived_at` nulos, além da mesma régua de canal `voice` e `is_active = true`. Com o agente do número pausado (ou arquivado), a ligação cai no agente de voz ativo e elegível da organização; sem nenhum elegível, o worker encerra a chamada sem abrir a sessão de voz.
+
+  A rota `/pause` continua igual — só grava `paused_at`; a régua única dos leitores de voz lê essa coluna, como o cabeçalho da rota já definia. A alternativa de recusar a pausa para o canal de voz não foi tomada.
+
+  Contribuição de @webtecnica (#6788, a partir da #6776).
+
+- **A aba Catálogos do Feegow aparece em inglês** Com a interface em inglês, a aba Catálogos da integração com o Feegow ainda mostrava o título, algumas categorias e os avisos em português. Agora esses textos aparecem em inglês.
+
+  Primeira contribuição de @Sultanast01 (#6798, a partir da #6599). Boas-vindas!
+
+- **Falha ao conectar a voz não derruba mais as outras ligações** Quando a conexão com a IA de voz demorava mais de 2 segundos para abrir, o Asterisk desligava a chamada e o `voice-agent` caía, levando junto as ligações em andamento. Agora a linha recebe silêncio enquanto a sessão abre, e uma falha encerra só a ligação dela. Uma sessão recusada (chave errada ou sem acesso ao modelo) também passa a encerrar a chamada na hora.
+
+  Contribuição de @lzandonadi (#6796).
+
+## [1.167.0] — 2026-12-21
+
+### Adicionado
+
+- **Conexão Oracle em modo somente leitura no banco externo** O módulo de banco de dados externo passa a aceitar **Oracle** como tipo de banco, na fatia de leitura da issue #6428. O motor usa o driver `oracledb` em modo thin (JavaScript puro, sem Oracle Instant Client nem Oracle Client instalados no servidor), conecta com `host:porta/service_name` (porta padrão 1521), lê o catálogo por `ALL_TABLES`, `ALL_VIEWS` e `ALL_TAB_COLUMNS` filtrado pelo owner do usuário e executa cada leitura depois de `SET TRANSACTION READ ONLY`. O teste de conexão confere os privilégios e mostra aviso amarelo quando o usuário pode escrever; se não conseguir conferir, pede conferência manual.
+
+  No formulário, o campo "Banco de dados" vira "Service name" quando o tipo é Oracle. Receitas prontas, escrita controlada, catálogo de operações e credencial separada **não** entram nesta fatia: o Oracle responde `receita_nao_suportada_no_motor` como o PostgreSQL.
+
+  Contribuição de @webtecnica (#6778, a partir do pedido de @rglucchini-ai na #6428).
+
+### Corrigido
+
+- **Aviso de agenda parada diz o nome da agenda e desde quando** O aviso de agenda conectada que parou de atualizar saía como "A agenda conectada  não atualiza desde algum tempo..." — sem o nome (o contrato devolvia só a situação da conexão) e com o literal "algum tempo" em qualquer idioma. `fn_agenda_ocupacao_google_do_dono` agora devolve também `connection_id`, `connection_provider` e `connection_last_sync_at`; a coleta monta uma entrada por conexão com `nome` (o provedor: `Google` ou `Microsoft`) e `desde` em ISO, e o painel formata essa data no fuso da agenda (`hoje às HH:mm`, `ontem às HH:mm` ou data curta) ou usa a chave traduzida `algum tempo` quando nunca sincronizou. Duas conexões na mesma situação passam a contar duas no plural; conexão caída continua ocupando e o horário continua bloqueado. A rota REST e a ferramenta MCP publicam a mesma lista.
+
+  Contribuição de @webtecnica (#6783, a partir da #6764).
+
+- **Ligação recebida usa o agente de voz escolhido no número da Telefonia** A chamada de entrada agora grava em `voice_calls.ai_agent_id` o agente escolhido em "Agente de voz" no número da Telefonia (`phone_numbers.default_ai_agent_id`); quando o número não tem agente, a coluna fica nula e o worker mantém a queda para um agente de voz ativo da organização. Nessa queda, a escolha passou a ser determinística: a ligação vai para o agente de voz ativo mais antigo da organização (`created_at`), e o id escolhido é registrado em log.
+
+  Contribuição de @webtecnica (#6780, a partir da #6777).
+
 ## [1.166.1] — 2026-12-21
 
 ### Corrigido
@@ -24799,7 +25034,12 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.166.1...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.169.0...HEAD
+[1.169.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.168.2...v1.169.0
+[1.168.2]: https://github.com/melgarafael/DeskcommCRM/compare/v1.168.1...v1.168.2
+[1.168.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.168.0...v1.168.1
+[1.168.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.167.0...v1.168.0
+[1.167.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.166.1...v1.167.0
 [1.166.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.166.0...v1.166.1
 [1.166.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.165.1...v1.166.0
 [1.165.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.165.0...v1.165.1

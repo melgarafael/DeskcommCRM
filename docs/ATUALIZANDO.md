@@ -115,9 +115,90 @@ recente**, é porque não havia nada novo pra baixar; está tudo certo.
   escolheu outra imagem do WAHA (WAHA Plus, ou uma versão fixada à mão), a atualização não mexe
   nela: confira com `grep '^WAHA_IMAGE=' .env` e, se for da 2026.10.1, troque pela 2026.11.1.
 
+## Atualizar com cliente no ar
+
+Com clientes usando o CRM, atualizar no dia em que a versão sai é o risco que mais vale reduzir: já
+houve versão com defeito que deixou o sistema com erro na tela até a correção sair. O que segue
+**reduz** o risco. Não o elimina.
+
+### 1. Não atualize no dia em que a versão sai
+
+**Recomendação: espere a versão completar 3 dias de publicada.** Não é garantia. O projeto publica
+versão com muita frequência (veja a [página de versões](https://github.com/melgarafael/DeskcommCRM/releases)).
+Num caso real, em novembro de 2026, a [v1.118.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.118.0)
+saiu com defeito: o primeiro relato ([#4967](https://github.com/melgarafael/DeskcommCRM/issues/4967))
+apareceu cerca de 5 horas depois da publicação, e a versão indicada na issue como correção, a
+[v1.120.1](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.120.1), saiu cerca de 33 horas depois dela. Três dias cobre isso com
+folga, mas é um caso só. O agendamento semanal por `crontab`, nas Dicas, instala a versão mais nova
+sem esperar: com cliente no ar, prefira o passo abaixo.
+
+### 2. Escolha a versão e atualize para ela
+
+1. Na página de versões, pegue a mais nova que já tenha 3 dias. Leia as notas dela e das seguintes:
+   procure **⚠️ Requer atenção** (algo a fazer antes) e se uma posterior corrige a que você escolheu.
+2. Anote a versão que você tem hoje, para o caso de voltar: rode
+   `bash hostgator-setup-kit/healthcheck.sh` e procure `"version"` no texto.
+3. Atualize dizendo o destino. Troque `vX.Y.Z` pelo número escolhido, com o `v` na frente:
+
+   ```bash
+   bash hostgator-setup-kit/update.sh --to vX.Y.Z
+   ```
+
+No fim você vê `✓ Atualização concluída — app no ar e saudável`. Sem `--to`, o script instala a
+última versão publicada, na hora. Número que não existe: ele diz `Não conheço a versão` e não mexe
+em nada. Número mais antigo que o instalado: ele recusa e mostra o comando com `--force`.
+
+### 3. Antes de atualizar
+
+O kit já faz sozinho: confere espaço em disco e se as imagens da versão existem (se não, recusa e
+nada é parado); faz **backup** do banco e das sessões do WhatsApp em `backups/`, antes de mexer em
+qualquer coisa (se falhar, a atualização pela tela para e o terminal pergunta se você segue sem
+backup); e baixa a versão nova com o CRM no ar, parando-o só para o banco — nesse intervalo, quem
+abre o sistema vê um aviso de manutenção.
+
+À mão, vale: **escolher um horário sem atendimento** (pelo terminal o `update.sh` não espera ninguém
+sair; a espera por janela e por ociosidade, descrita no começo deste guia, é só da tela) e copiar o
+backup mais recente para fora da VPS — o kit não faz essa cópia.
+
+### 4. Depois: cinco minutos de conferência
+
+1. **O app responde.** Entre no CRM e rode `bash hostgator-setup-kit/healthcheck.sh`: procure
+   `✓ app saudável (status geral: healthy)`. `degraded` é algum serviço fora, como o WhatsApp.
+2. **O WhatsApp segue conectado.** Veja a tela **Canais**; se um número pedir o QR Code, leia-o.
+3. **Uma conversa de teste é atendida.** Mande uma mensagem do seu celular ao número conectado e
+   veja o agente responder, dentro do horário de resposta do canal (fora dele, o atendimento adia
+   a resposta de propósito).
+
+### 5. Se quebrar
+
+**Sozinho, só se o app cair.** Se ele não sobe no fim da atualização, o script devolve a versão
+anterior. E, por 2 horas depois, o servidor confere o app a cada 5 minutos: fora do ar em duas
+conferências seguidas, ele volta sozinho (o `healthcheck.sh` diz se esse agente está ligado). App
+que abre mas atende errado — conversa sem resposta, tela com erro — não aciona nada: para isso
+existem os cinco minutos acima.
+
+**À mão**, trocando `vX.Y.Z` pela versão que você anotou no passo 2:
+
+```bash
+bash hostgator-setup-kit/update.sh --to vX.Y.Z --force
+```
+
+O `--force` autoriza voltar no tempo; ele faz backup antes, como numa atualização. A volta troca a
+versão do aplicativo, mas **não desfaz o que a atualização mudou no banco**, e o `restore.sh` não
+serve para isso: só restaura num banco **vazio**, nunca por cima do que está em uso. Se precisar do
+banco como estava, peça ajuda antes de tentar.
+
+### 6. Pela tela ou pelo terminal
+
+- **Pela tela** instala a versão mais nova publicada, no clique ou no horário agendado; não deixa
+  escolher outra, e **Voltar para a versão anterior** só volta para a versão de onde você veio.
+- **Pelo terminal** é o único jeito de escolher a versão (`--to`) e de voltar para outra que não seja
+  a anterior imediata. Backup e volta automática valem nos dois: a tela executa o mesmo `update.sh`.
+
 ## Dicas
 
-- **Quando rodar?** Sempre que avisarem que saiu versão nova. Rodar sem ter novidade não
+- **Quando rodar?** Sempre que avisarem que saiu versão nova (com cliente usando o
+  sistema, leia antes "Atualizar com cliente no ar"). Rodar sem ter novidade não
   faz mal — o comando só diz "já está na última" e sai.
 - **Automático (opcional):** dá pra agendar pra toda semana. Rode `crontab -e` e adicione
   (troque o caminho pela pasta do seu projeto):

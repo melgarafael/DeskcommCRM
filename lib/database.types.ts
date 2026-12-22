@@ -16216,6 +16216,9 @@ export type Database = {
       fn_agenda_ocupacao_google_do_dono: {
         Args: { p_ate: string; p_de: string; p_org: string; p_owner: string };
         Returns: {
+          connection_id: string;
+          connection_last_sync_at: string | null;
+          connection_provider: string;
           connection_status: string;
           ends_at: string;
           starts_at: string;

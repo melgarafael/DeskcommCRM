@@ -260,6 +260,33 @@ describe("uso sem corte em mil registros", () => {
   });
 });
 
+describe("chamadas na reserva da assinatura", () => {
+  it("conta só as chamadas ok que caíram na reserva", async () => {
+    const agora = new Date().toISOString();
+    const chamada = (id: string, status: string, origem_da_escolha: string | null) => ({
+      id,
+      organization_id: ORG_A,
+      created_at: agora,
+      cost_cents: 1,
+      status,
+      origem_da_escolha,
+    });
+    vi.mocked(createAdminClient).mockReturnValue(
+      dubleAdmin({
+        organizations: [org(ORG_A, "Cliente A")],
+        llm_calls: [
+          chamada("1", "ok", "reserva_da_assinatura"),
+          chamada("2", "ok", "reserva_da_assinatura"),
+          chamada("3", "ok", null),
+          chamada("4", "erro", "reserva_da_assinatura"),
+        ],
+      }) as never,
+    );
+    const { data } = await (await chamar()).json();
+    expect(data.tenants[0].ai_reserva_da_assinatura_count).toBe(2);
+  });
+});
+
 describe("período e falhas da medição", () => {
   it("não devolve total parcial se a segunda página falhar", async () => {
     vi.mocked(createAdminClient).mockReturnValue(
