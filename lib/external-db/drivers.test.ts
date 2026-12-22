@@ -27,6 +27,19 @@ vi.mock("./dialetos/mysql/conexao", () => ({
   fecharTodosOsPoolsMysql: fecharTodosMysql,
 }));
 
+const { criarDialetoOracleMock, testarOracle, fecharOracle, fecharTodosOracle } = vi.hoisted(() => ({
+  criarDialetoOracleMock: vi.fn(() => ({ marca: "dialeto-oracle" })),
+  testarOracle: vi.fn(async () => ({ ok: true as const, aviso: "aviso-oracle" })),
+  fecharOracle: vi.fn(async () => undefined),
+  fecharTodosOracle: vi.fn(async () => undefined),
+}));
+vi.mock("./dialetos/oracle/dialeto", () => ({ criarDialetoOracle: criarDialetoOracleMock }));
+vi.mock("./dialetos/oracle/conexao", () => ({
+  testarConexaoOracle: testarOracle,
+  fecharPoolOracle: fecharOracle,
+  fecharTodosOsPoolsOracle: fecharTodosOracle,
+}));
+
 import { abrirDialeto, driverDe, fecharPool, fecharTodosOsPools, testarConexao } from "./drivers";
 import type { ConexaoExterna } from "./types";
 
@@ -59,6 +72,10 @@ beforeEach(() => {
   testarMysql.mockClear();
   fecharMysql.mockClear();
   fecharTodosMysql.mockClear();
+  criarDialetoOracleMock.mockClear();
+  testarOracle.mockClear();
+  fecharOracle.mockClear();
+  fecharTodosOracle.mockClear();
 });
 
 describe("registro de drivers", () => {
@@ -105,19 +122,41 @@ describe("registro de drivers", () => {
     expect(testarPg).not.toHaveBeenCalled();
   });
 
-  it("fecharPool chama o fechamento dos DOIS motores", async () => {
+  it("abrirDialeto de uma conexão oracle chama criarDialetoOracle com a conexão e a regra, sem tocar no pool do PostgreSQL", () => {
+    const dialeto = abrirDialeto({ ...CONEXAO, dbType: "oracle" });
+    expect(dialeto).toEqual({ marca: "dialeto-oracle" });
+    expect(criarDialetoOracleMock).toHaveBeenCalledWith(
+      { ...CONEXAO, dbType: "oracle" },
+      { modo: "all", fontes: [] },
+    );
+    expect(obterPoolMock).not.toHaveBeenCalled();
+  });
+
+  it("testarConexao de uma conexão oracle devolve o que o driver devolveu, com aviso", async () => {
+    await expect(testarConexao({ ...CONEXAO, dbType: "oracle" })).resolves.toEqual({
+      ok: true,
+      aviso: "aviso-oracle",
+    });
+    expect(testarOracle).toHaveBeenCalledWith({ ...CONEXAO, dbType: "oracle" });
+    expect(testarPg).not.toHaveBeenCalled();
+  });
+
+  it("fecharPool chama o fechamento dos TRÊS motores", async () => {
     await fecharPool("conn-1");
     expect(fecharPg).toHaveBeenCalledWith("conn-1");
     expect(fecharMysql).toHaveBeenCalledWith("conn-1");
+    expect(fecharOracle).toHaveBeenCalledWith("conn-1");
   });
 
-  it("fecharTodosOsPools chama o fechamento dos DOIS motores", async () => {
+  it("fecharTodosOsPools chama o fechamento dos TRÊS motores", async () => {
     await fecharTodosOsPools();
     expect(fecharTodosPg).toHaveBeenCalledTimes(1);
     expect(fecharTodosMysql).toHaveBeenCalledTimes(1);
+    expect(fecharTodosOracle).toHaveBeenCalledTimes(1);
   });
 
-  it("driverDe('mysql') NÃO lança (o driver está instalado)", () => {
+  it("driverDe('mysql') e driverDe('oracle') NÃO lançam (os drivers estão instalados)", () => {
     expect(() => driverDe("mysql")).not.toThrow();
+    expect(() => driverDe("oracle")).not.toThrow();
   });
 });

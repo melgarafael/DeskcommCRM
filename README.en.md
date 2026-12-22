@@ -27,6 +27,8 @@
 
 <img src="docs/assets/demo-deskcomm.gif" alt="DeskcommCRM demo: AI agents, sales pipeline and prospecting" width="800">
 
+⭐ **If DeskcommCRM helps you, leave a star:** it's the **Star** button at the top of this page (signed in to GitHub). It's free, takes a second, and it's what makes the project show up for more people.
+
 </div>
 
 ---
@@ -38,7 +40,7 @@
 > [production runbook](docs/runbooks/waha-hostgator.md) assumes that environment.
 >
 > **[👉 Get the HostGator VPS with the partnership discount](https://www.hostgator.com.br/52708-141-3-52.html)** —
-> São Paulo datacenter, ideal for WhatsApp running 24/7. *(partner link — subscribing through it supports the project and costs you less)*
+> São Paulo datacenter, ideal for WhatsApp running 24/7. *(affiliate link — the project earns a commission when you subscribe through it, and it costs you less)*
 >
 > **No server yet?** Run this **on your own computer** (macOS, Linux or WSL). It tells you which
 > plan to buy — with the runbook's real numbers, not a "it depends" — and hands you the exact
@@ -90,7 +92,7 @@ prebuilt. If Docker is missing, the installer asks and installs it for you.
 
 | Item | Where to get it |
 |---|---|
-| **VPS with Docker** | [HostGator](https://www.hostgator.com.br/52708-141-3-52.html) (partnership) — or any VPS with Docker. 4 GB RAM recommended |
+| **VPS with Docker** | [HostGator](https://www.hostgator.com.br/52708-141-3-52.html) (partnership; affiliate link) — or any VPS with Docker. 4 GB RAM recommended |
 | **Domain** | An **A** record pointing to your VPS IP (e.g. `crm.yourcompany.com`) |
 | **Database** | Free account at [supabase.com](https://supabase.com) — 3 keys + the **Session pooler** connection string. If the project sits down for hours (`522` or `PGRST002`), the free plan's Nano compute may not be enough: [see the runbook](docs/runbooks/custo-e-cota-do-supabase.md#6-quando-o-compute-nano-do-plano-grátis-não-basta). The other path is [Supabase on the same VPS](.agents/skills/deskcomm-instalar/references/supabase-local.md), with `hostgator-setup-kit/install-single-server.sh`: 4 GB of RAM minimum, 8 recommended and about 40 GB of disk — new installs only |
 | **AI** | An **OpenRouter**, **Anthropic** or **OpenAI** key — the installer asks which one you want |
@@ -470,6 +472,8 @@ Among the invariants is the **RLS isolation test**: it creates 2 organizations, 
 ## 🤝 Contributing
 
 This project is open source for the community. Every contribution is welcome — from doc typo fixes to new features.
+
+**The quickest way to help isn't code:** star the [repository](https://github.com/melgarafael/DeskcommCRM). It helps more people find the project and shows it has already been useful to someone.
 
 1. Read [`CLAUDE.md`](CLAUDE.md) (~5 min) — non-negotiable conventions (multi-tenancy, RLS, audit, privacy).
 2. Read [`CONTRIBUTING.en.md`](CONTRIBUTING.en.md) — branch flow, commits.
@@ -980,10 +984,12 @@ For **security vulnerabilities**, **do NOT open a public issue** — use [privat
 
 ## 💬 Community
 
+- **Free community (in Portuguese):** [deskcomm.automatiklabs.com.br](https://deskcomm.automatiklabs.com.br) — day-to-day questions, what other people have built, and people who install it for others.
 - **Discussions:** [GitHub Discussions](https://github.com/melgarafael/DeskcommCRM/discussions)
 - **Issues:** [GitHub Issues](https://github.com/melgarafael/DeskcommCRM/issues)
 - **Instagram:** [@melgarafael](https://www.instagram.com/melgarafael)
 - **YouTube:** [youtube.com/@melgarafael](https://www.youtube.com/@melgarafael)
+- **Making videos or writing about DeskcommCRM?** See the [script, ready-made description and rules](docs/criadores.md) (page in Portuguese).
 
 ---
 

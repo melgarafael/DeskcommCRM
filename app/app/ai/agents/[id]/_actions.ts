@@ -22,6 +22,7 @@ import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
 import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
 import { supportWriteError } from "@/lib/impersonate/support";
+import { traduzir } from "@/lib/i18n/dicionario";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
@@ -130,6 +131,7 @@ export async function saveAgentDraftAction(
   const guard = await ensureAdmin();
   if (!guard.ok) return guard;
   const { authUser, activeOrg } = guard;
+  const t = (texto: string) => traduzir(texto, authUser.idioma);
 
   const parsed = versionCreateSchema.safeParse(payload);
   if (!parsed.success) {
@@ -197,7 +199,10 @@ export async function saveAgentDraftAction(
       return {
         ok: false,
         error: "internal_error",
-        message: `O rascunho foi salvo, mas o cadastro do agente não: ${r.erro}`,
+        message: t("O rascunho foi salvo, mas o cadastro do agente não: {erro}").replace(
+          "{erro}",
+          () => r.erro,
+        ),
       };
     }
     if (r.mudou.length > 0) revalidatePath("/app/ai/agents");
