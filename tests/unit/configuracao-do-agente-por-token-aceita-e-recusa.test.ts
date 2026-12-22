@@ -115,6 +115,8 @@ describe("configurar o agente por token (issue #2052)", () => {
     expect(res.status).toBe(404);
     expect(validateBearerToken).toHaveBeenCalledWith(
       expect.stringMatching(/^Bearer dsk_abc_def$/),
+      // O id do pedido acompanha: é ele que a linha de log leva quando a conferência não pôde ser feita.
+      { requestId: expect.any(String) },
     );
     // A sessão não é consultada quando há Bearer.
     expect(requireRole).not.toHaveBeenCalled();

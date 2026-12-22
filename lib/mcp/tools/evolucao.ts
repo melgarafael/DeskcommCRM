@@ -20,6 +20,7 @@ import {
 } from "@/lib/ai/knowledge/busca";
 import { dataIsoNoFuso, fusoDaOrganizacao } from "@/lib/propostas/data-no-fuso";
 import type { McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
 
 // ---------------------------------------------------------------------------
 // buscar no acervo
@@ -116,7 +117,7 @@ export const crmListKnowledgeSources: McpToolDefinition<typeof listarMateriaisIn
     if (input.apenas_ativos) q = q.eq("is_active", true);
 
     const { data, error } = await q;
-    if (error) throw new Error(`listar_materiais_falhou: ${error.message}`);
+    if (error) throw new Error(`listar_materiais_falhou: ${falhaInterna(ctx, "listar_materiais_falhou", error)}`);
 
     return { materiais: data ?? [] };
   },
@@ -147,7 +148,7 @@ export const crmListImprovementProposals: McpToolDefinition<typeof propostasInpu
       .order("proposed_at", { ascending: false })
       .limit(input.limite);
 
-    if (error) throw new Error(`listar_propostas_falhou: ${error.message}`);
+    if (error) throw new Error(`listar_propostas_falhou: ${falhaInterna(ctx, "listar_propostas_falhou", error)}`);
     return { propostas: data ?? [] };
   },
 };
@@ -185,7 +186,7 @@ export const crmGetOrgMemory: McpToolDefinition<typeof lerMemoriaInputShape> = {
       .order("updated_at", { ascending: false })
       .limit(input.limite);
 
-    if (error) throw new Error(`ler_memoria_falhou: ${error.message}`);
+    if (error) throw new Error(`ler_memoria_falhou: ${falhaInterna(ctx, "ler_memoria_falhou", error)}`);
     return { anotacoes: data ?? [] };
   },
 };
@@ -229,7 +230,7 @@ export const crmSaveOrgMemory: McpToolDefinition<typeof gravarMemoriaInputShape>
       .select("id, title, status, created_at, valid_until")
       .single();
 
-    if (error) throw new Error(`gravar_memoria_falhou: ${error.message}`);
+    if (error) throw new Error(`gravar_memoria_falhou: ${falhaInterna(ctx, "gravar_memoria_falhou", error)}`);
     return { anotacao: data };
   },
 };

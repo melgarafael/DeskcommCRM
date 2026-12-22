@@ -16330,5 +16330,22 @@
   "Calculada só sobre {n} de {total} itens. Fora da conta: {motivos}.": "Calculated on only {n} of {total} items. Left out: {motivos}.",
   "Sem receita depois dos descontos: não há percentual.": "No revenue after discounts: there is no percentage.",
   "Receita {receita} − custo {custo}, pelo custo atual do catálogo.": "Revenue {receita} − cost {custo}, using the current catalog cost.",
-  "Só a sua equipe vê. Não vai para o cliente.": "Only your team sees this. It is not sent to the client."
+  "Só a sua equipe vê. Não vai para o cliente.": "Only your team sees this. It is not sent to the client.",
+  "Marque pelo menos um tipo de link.": "Select at least one link type.",
+  "Tipos de link salvos.": "Link types saved.",
+  "Quais tipos a ficha mostra": "Which link types the contact card shows",
+  "Os tipos desmarcados somem do formulário e da exibição da ficha e do funil. Nada é apagado: o valor preenchido continua guardado e volta a aparecer se o tipo for marcado de novo.": "Unchecked types disappear from the form and from the contact card and pipeline views. Nothing is deleted: the filled-in value remains stored and reappears if the type is checked again.",
+  "Salvar tipos": "Save link types",
+  "Tipos de link do contato": "Contact link types",
+  "Escolha quais tipos aparecem na ficha do contato e no funil. Desmarcar um tipo não apaga o que já foi preenchido nele: o valor fica guardado e volta a aparecer se você marcar de novo.": "Choose which types appear on the contact card and in the pipeline. Unchecking a type does not delete what was already filled in: the value stays stored and reappears if you check it again.",
+  "Não foi possível carregar os tipos de link.": "Could not load the link types.",
+  "Imagem, vídeo ou PDF (opcional)": "Image, video, or PDF (optional)",
+  "Remover a mídia": "Remove media",
+  "Arquivo configurado": "Configured file",
+  "Opcional. A mesma imagem (até 5 MB), vídeo (até 16 MB) ou PDF (até 50 MB) vai para toda a lista, com o texto acima como legenda.": "Optional. The same image (up to 5 MB), video (up to 16 MB), or PDF (up to 50 MB) is sent to the entire list, with the text above as caption.",
+  "Escolher arquivo": "Choose file",
+  "Arraste o arquivo aqui ou clique para escolher": "Drag the file here or click to choose",
+  "Solte o arquivo aqui": "Drop the file here",
+  "Mídia anexada": "Attached media",
+  "Não foi possível carregar a prévia do arquivo.": "Could not load the file preview."
 }

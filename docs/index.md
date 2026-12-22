@@ -40,6 +40,7 @@ de menor precedência e registre.
 | [`docs/apostila-contribuidor.md`](apostila-contribuidor.md) | **Apostila passo a passo para leigos (e para a IA deles):** instalar as ferramentas, subir o ambiente local, desenvolver, testar com Playwright e abrir o PR |
 | [`CHANGELOG.md`](../CHANGELOG.md) | Mudanças por versão (SemVer). **Quem roda VPS lê antes de `update.sh`** — mudança que exige ação manual aparece sob "⚠️ Requer atenção" |
 | [`docs/current-state.md`](current-state.md) | **O que está pronto, incompleto e quebrado hoje** |
+| [`docs/custo-da-ia.md`](custo-da-ia.md) | **Quanto a IA custa, pelas telas** — onde clicar em Uso e orçamento, Execuções e Testar, sem SQL |
 | [`.agents/skills/`](../.agents/skills/deskcomm-instalar/SKILL.md) | **Guias do assistente** — instalar, montar cliente por nicho, métricas, prompt, contribuir. Skills lidas por Claude Code, Codex, Cursor, OpenCode e Antigravity (não confundir com as *Skills* do agente de IA, na tela IA › Skills) |
 
 ## 2. Produto e intenção
@@ -119,6 +120,9 @@ Detalham schema SQL e payloads exatos. **Consulte antes de modelar qualquer cois
 | [`architecture/pre-go-live-whatsapp.architecture.json`](architecture/pre-go-live-whatsapp.architecture.json) | Mapa do pré-go-live, configuração administrativa e gate compartilhado |
 | [`architecture/extensoes-declarativas.architecture.json`](architecture/extensoes-declarativas.architecture.json) | Mapa vivo das extensões declarativas — admissão, download, recibos, ativação por organização e guia no CRM |
 | [`architecture/teto-de-orcamento.architecture.json`](architecture/teto-de-orcamento.architecture.json) | **Mapa vivo do teto de gasto com IA** — quem alimenta o gate, o que a parada NÃO desfaz sozinha, e o laço de retorno (invariante 7) |
+| [`design/canal-de-recados/arquitetura-tecnica.md`](design/canal-de-recados/arquitetura-tecnica.md) | **Canal de recados — bastidor.** Arquivo assinado que a instalação busca, regra de aceitação, lista fechada de destinos, estreia, chaves, testes e o T9. Nesta versão o canal é dormente (lista de chaves vazia) |
+| [`design/canal-de-recados/arquitetura-visual.md`](design/canal-de-recados/arquitetura-visual.md) | **Canal de recados — o que se vê.** Faixa no topo, ícone no cabeçalho, gaveta e Configurações › Recados; frases finais e o que a implementação fez diferente. Protótipo em [`design/canal-de-recados/prototipo.html`](design/canal-de-recados/prototipo.html) |
+| [`architecture/canal-de-recados.architecture.json`](architecture/canal-de-recados.architecture.json) | Mapa vivo do canal de recados — quem busca, quem vê, onde grava e as não-ligações declaradas |
 | [`release/teto-de-orcamento.md`](release/teto-de-orcamento.md) | **Nota de release para quem opera uma VPS** — o que muda, o que fazer (nada), a troca de rótulo de R$ para US$ e como ligar a proteção |
 | [`research/architecture-diagrams.md`](research/architecture-diagrams.md) | Diagramas de arquitetura |
 | [`research/extensoes/`](research/extensoes/README.md) | Plataforma de extensões — arquitetura aprovada, bancada concluída e primeira integração provada em tela; acompanha PROG-021 |

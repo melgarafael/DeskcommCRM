@@ -691,6 +691,20 @@ export const AUDIT_ACTIONS = [
   "system.update_scheduled",
   "system.update_schedule_cancelled",
   "system.update_schedule_dismissed",
+  // Canal de recados (`lib/recados/busca.ts`): efeito do sistema, sem
+  // `organization_id`. `recebidos` só quando o arquivo aceito é mais novo que o
+  // anterior (o mesmo arquivo rebuscado a cada 6 h não audita); `recusados` só na
+  // TRANSIÇÃO para recusado — repetir a cada busca seria ruído.
+  "recados.recebidos",
+  "recados.recusados",
+  // As escritas do dono do servidor pelas rotas `app/api/v1/system/recados/*`,
+  // só quando houve efeito: `estreia` na primeira gravação do evento,
+  // `preferencias_alteradas` quando o estado efetivo mudou (`{ de, para, origem }`),
+  // `faixa` e `marcado` quando alguma linha mudou.
+  "recados.estreia",
+  "recados.preferencias_alteradas",
+  "recados.faixa",
+  "recados.marcado",
   // IA 360 · wave 2 — o retorno agendado deixou de ser exclusividade do motor e
   // virou capacidade configurável. `followup_enrollment.*` é o motor de FLUXOS;
   // estas duas são a PROMESSA avulsa (cron_jobs), que é outra coisa e precisava

@@ -18,6 +18,8 @@
 
 import WebSocket from "ws";
 
+import { NUMERO_DE_DESTINO, normalizarNumeroDeDestino } from "./numero-de-destino";
+
 const ARI_URL = process.env.ARI_URL!;
 const ARI_USERNAME = process.env.ARI_USERNAME!;
 const ARI_PASSWORD = process.env.ARI_PASSWORD!;
@@ -77,17 +79,31 @@ export interface OriginateParams {
  * primeiro frame (tipo UUID) chega, sem StasisStart, sem race.
  */
 export async function originateCall(params: OriginateParams) {
+  const numero = normalizarNumeroDeDestino(params.toNumber);
+  if (!NUMERO_DE_DESTINO.test(numero)) {
+    throw new Error('Número de destino inválido: use só dígitos, com "+" opcional no começo (8 a 15 dígitos).');
+  }
+
   // PJSIP rejeita "+" no dial string ("Could not create dialog to invalid
   // URI") — E.164 com "+" é o formato de armazenamento/exibição (crm_calls,
   // phone_numbers), não o que vai na URI SIP. Provedores variam bastante
   // aqui (alguns querem prefixo "00", outros nada); "+" cru nunca funciona.
-  const dialNumber = params.toNumber.replace(/^\+/, "");
+  const dialNumber = numero.replace(/^\+/, "");
 
   // Formato PJSIP/<endpoint>/<uri> falha com "Could not create dialog to
   // invalid URI" pra número cru (testado ao vivo, os dois com e sem "+").
   // PJSIP/<destino>@<nome-do-endpoint> é o que este trunk aceita — Asterisk
   // resolve o host/porta pelo AOR do endpoint, não pelo que vem depois do "/".
-  const [tech, endpointName] = params.trunkEndpoint.split("/");
+  // O tronco salvo pela tela (`org-<uuid>-trunk-endpoint`) vem SEM tecnologia —
+  // é o nome da seção em `asterisk/pjsip.conf` (migration 0349). Sem o cuidado
+  // abaixo, o split deixava tech = nome inteiro e endpointName undefined, e o
+  // destino virava `org-.../<número>@undefined` (#6839): o tronco cadastrado
+  // e ativo derrubava toda ligação de saída. O env antigo
+  // (`VOIP_TRUNK_ENDPOINT=PJSIP/<endpoint>`) continua com o par tech/nome.
+  const techENome = params.trunkEndpoint.includes("/")
+    ? params.trunkEndpoint.split("/")
+    : ["PJSIP", params.trunkEndpoint];
+  const [tech, endpointName] = techENome;
   const endpoint = `${tech}/${dialNumber}@${endpointName}`;
 
   return ariFetch("/ari/channels", {
