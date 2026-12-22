@@ -231,7 +231,7 @@ describe("0529 — support_readonly não escreve na fatia 1 do #2115", () => {
   });
 
   it("messages: INSERT negado por RLS como support_readonly; o full passa da RLS e para na trigger", () => {
-    // Desde a 9788 a sessão só cria mensagem de SAÍDA e em nome próprio, inclusive o
+    // Pela sessão só nasce mensagem de SAÍDA e em nome próprio (9788), inclusive a do
     // full: a recebida nasce no servidor. E o full não é membro da org, então o insert
     // dele nunca completa: o que se prova é que ele PASSA da RLS (WITH CHECK) e para na
     // trigger AFTER INSERT `trg_messages_emit_event`.
