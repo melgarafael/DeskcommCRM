@@ -10,7 +10,7 @@ nas demandas, nas propostas de dado e de retomada, na pontuação e no risco dos
 negócios e no espelho dos modelos de mensagem, com a mesma regra das telas.
 
 A mensagem criada por uma pessoa fica sempre no nome dela, e só ela muda o próprio
-texto. O arquivo enviado na conversa é registrado pelo servidor. O pacote de dados
-da LGPD continua chegando pelo link que o administrador gera.
+texto. O arquivo enviado na conversa é registrado pelo servidor, e a mídia enviada por
+endereço aparece na conversa a partir desse mesmo endereço.
 
 Você não precisa fazer nada: a atualização aplica a regra sozinha.

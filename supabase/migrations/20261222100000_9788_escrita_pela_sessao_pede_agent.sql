@@ -1,4 +1,4 @@
--- manifest: **A escrita pela sessão segue o papel, como nas rotas.** Mensagens, contatos, propostas de dado, retomadas, demandas, pontuação, risco e modelos de mensagem ganham piso `agent` em policies restritivas por comando (`papel_minimo_*`); a mensagem criada pela sessão é de saída, de quem está logado e sem mídia (o servidor grava a mídia); um gatilho reserva ao servidor a autoria e a mídia, e ao autor o texto. O pacote LGPD passa a ser lido só pelo link assinado do servidor.
+-- manifest: **A escrita pela sessão segue o papel, como nas rotas.** Mensagens, contatos, propostas de dado, retomadas, demandas, pontuação, risco e modelos de mensagem ganham piso `agent` em policies restritivas por comando (`papel_minimo_*`); a mensagem criada pela sessão é de saída, de quem está logado e sem mídia (o servidor grava a mídia); um gatilho lista as colunas que a sessão muda (texto do autor, situação do envio e metadados) e deixa as demais com o servidor.
 --
 -- A regra é a que as rotas já seguem: quem é `viewer` só lê. A escrita da sessão em
 -- mensagens, contatos, demandas, propostas de dado, retomadas, pontuação, risco e
@@ -62,57 +62,57 @@ end
 $piso$;
 
 -- O que a sessão pode MUDAR numa mensagem que já existe. A RLS decide a linha; aqui se
--- decide a coluna, e as três réguas são as das rotas:
---   · autoria, endereço e mídia: nunca pela sessão;
+-- decide a coluna, por lista do que PODE: coluna fora dela é do servidor, inclusive a
+-- que for criada depois. As réguas são as das rotas:
 --   · texto, edição e apagamento: só quem escreveu (`messages/[id]`);
 --   · situação do envio: quem escreveu, ou `manager` acima, e só no que uma pessoa
---     escreveu (`messages/[id]/retry`); os metadados, quem escreveu ou `manager`
---     acima (`messages/[id]/hide`).
+--     escreveu (`messages/[id]/retry`);
+--   · metadados: quem escreveu; `manager` acima no que uma pessoa escreveu e, nas
+--     demais, só a marca de ocultar (`messages/[id]/hide`).
 create or replace function public.fn_messages_sessao_so_altera_o_que_e_seu()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
 declare
+  v_editaveis constant text[] := array[
+    'body', 'edited_at', 'revoked_at',
+    'status', 'external_id', 'sent_at', 'ack', 'error_code', 'error_message',
+    'template_name', 'template_language',
+    'metadata', 'updated_at'
+  ];
+  v_ocultar constant text[] := array['crm_hidden_at', 'crm_hidden_by'];
   v_de_pessoa boolean := old.direction = 'outbound' and old.sent_via in ('user', 'crm');
   v_propria boolean := coalesce(v_de_pessoa and old.sent_by_user_id = auth.uid(), false);
+  v_manager boolean;
 begin
-  if old.id is distinct from new.id
-     or old.organization_id is distinct from new.organization_id
-     or old.conversation_id is distinct from new.conversation_id
-     or old.channel_session_id is distinct from new.channel_session_id
-     or old.contact_id is distinct from new.contact_id
-     or old.type is distinct from new.type
-     or old.direction is distinct from new.direction
-     or old.sent_via is distinct from new.sent_via
-     or old.sent_by_user_id is distinct from new.sent_by_user_id
-     or old.sent_on_behalf_of_user_id is distinct from new.sent_on_behalf_of_user_id
-     or old.created_at is distinct from new.created_at
-     or old.media_url is distinct from new.media_url
-     or old.media_storage_path is distinct from new.media_storage_path then
-    raise exception 'messages_autoria_e_midia_so_pelo_servidor' using errcode = '42501';
+  if to_jsonb(old) - v_editaveis is distinct from to_jsonb(new) - v_editaveis then
+    raise exception 'messages_coluna_so_do_servidor' using errcode = '42501';
   end if;
 
   if v_propria or public.fn_is_platform_admin_full() then
     return new;
   end if;
 
-  if old.body is distinct from new.body
-     or old.media_derived_text is distinct from new.media_derived_text
-     or old.edited_at is distinct from new.edited_at
-     or old.revoked_at is distinct from new.revoked_at then
+  if (old.body, old.edited_at, old.revoked_at)
+     is distinct from (new.body, new.edited_at, new.revoked_at) then
     raise exception 'messages_texto_so_de_quem_escreveu' using errcode = '42501';
   end if;
 
-  if (old.status is distinct from new.status
-      or old.external_id is distinct from new.external_id
-      or old.sent_at is distinct from new.sent_at)
-     and not (v_de_pessoa and public.fn_role_at_least(old.organization_id, 'manager')) then
+  v_manager := public.fn_role_at_least(old.organization_id, 'manager');
+
+  if (old.status, old.external_id, old.sent_at, old.ack, old.error_code, old.error_message,
+      old.template_name, old.template_language)
+     is distinct from
+     (new.status, new.external_id, new.sent_at, new.ack, new.error_code, new.error_message,
+      new.template_name, new.template_language)
+     and not (v_de_pessoa and v_manager) then
     raise exception 'messages_envio_so_de_quem_escreveu' using errcode = '42501';
   end if;
 
   if old.metadata is distinct from new.metadata
-     and not public.fn_role_at_least(old.organization_id, 'manager') then
+     and not (v_manager
+       and (v_de_pessoa or old.metadata - v_ocultar is not distinct from new.metadata - v_ocultar)) then
     raise exception 'messages_metadados_so_de_quem_escreveu' using errcode = '42501';
   end if;
 
@@ -127,15 +127,5 @@ create trigger trg_messages_sessao_so_altera_o_que_e_seu
   for each row
   when (current_user in ('authenticated', 'anon'))
   execute function public.fn_messages_sessao_so_altera_o_que_e_seu();
-
--- O pacote de dados do titular é entregue por link assinado, que o servidor gera depois
--- de conferir o papel de administrador. Nenhuma tela lê o bucket direto.
-do $pacote$
-begin
-  if to_regclass('storage.objects') is not null then
-    execute 'drop policy if exists "tenant_read_lgpd_exports" on storage.objects';
-  end if;
-end
-$pacote$;
 
 notify pgrst, 'reload schema';

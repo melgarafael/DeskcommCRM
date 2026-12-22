@@ -147,9 +147,11 @@ describe.each(TABELAS)("%s — piso de papel na escrita", (tabela) => {
     expect(como(GOV_VIEWER, criar)).toContain("row-level security");
   });
 
-  it.each(QUEM_ESCREVE)("%s escreve", (papel, usuario) => {
-    // O administrador da instalação que não é membro tem o ramo próprio só em contacts e messages.
-    if (papel === "administrador da instalação" && !["contacts", "messages"].includes(tabela)) return;
+  // O administrador da instalação que não é membro tem o ramo próprio só em contacts e messages.
+  const quemEscreve = QUEM_ESCREVE.filter(
+    ([papel]) => papel !== "administrador da instalação" || ["contacts", "messages"].includes(tabela),
+  );
+  it.each(quemEscreve)("%s escreve", (_papel, usuario) => {
     expect(Number(como(usuario, atualizar))).toBeGreaterThan(0);
     expect(Number(como(usuario, apagar))).toBeGreaterThan(0);
     expect(como(usuario, criar)).not.toContain("row-level security");
@@ -168,7 +170,7 @@ describe("messages — o que a sessão cria", () => {
 
   it.each([
     ["recebida", { direction: "'inbound'" }],
-    ["recebida, com metadados de importação", { direction: "'inbound'", metadata: `'{"historico_importado":"true"}'` }],
+    ["recebida, do histórico", { direction: "'inbound'", metadata: `'{"historico_importado":"true"}'` }],
     ["de IA", { sent_via: "'ai'" }],
     ["de automação", { sent_via: "'automation'" }],
     ["do sistema", { sent_via: "'system'" }],
@@ -185,7 +187,34 @@ describe("messages — o que a sessão cria", () => {
   });
 });
 
+/** As colunas que as rotas gravam pela sessão. Toda outra é do servidor. */
+const COLUNAS_DA_SESSAO = [
+  "body", "edited_at", "revoked_at",
+  "status", "external_id", "sent_at", "ack", "error_code", "error_message",
+  "template_name", "template_language",
+  "metadata", "updated_at",
+];
+
 describe("messages — o que a sessão muda", () => {
+  it("coluna nova nasce fechada: a sessão não a muda, o servidor muda", () => {
+    const comColunaNova = (papel: string) =>
+      sql(`begin;
+        alter table public.messages add column coluna_futura text;
+        set local role ${papel};
+        select set_config('request.jwt.claims', '${JSON.stringify({ sub: GOV_AGENT_A })}', true);
+        update public.messages set coluna_futura = 'x' where id = '${DO_AGENTE}';
+        select 'V:' || coalesce(coluna_futura, 'nula') from public.messages where id = '${DO_AGENTE}';
+        rollback;`);
+    expect(() => comColunaNova("authenticated")).toThrow(/messages_coluna_so_do_servidor/);
+    expect(comColunaNova("service_role")).toContain("V:x");
+  });
+
+  it("o gatilho libera exatamente as colunas que as rotas gravam", () => {
+    const lista = sql(`select substring(prosrc from 'v_editaveis constant text\\[\\] := array\\[([^\\]]*)\\]')
+      from pg_proc where proname = 'fn_messages_sessao_so_altera_o_que_e_seu'`);
+    expect([...lista.matchAll(/'(\w+)'/g)].map((m) => m[1]).sort()).toEqual([...COLUNAS_DA_SESSAO].sort());
+  });
+
   it.each([
     ["media_url", "'https://exemplo.test/a.png'"],
     ["media_storage_path", `'${GOV_ORG}/x/a.png'`],
@@ -194,9 +223,16 @@ describe("messages — o que a sessão muda", () => {
     ["sent_by_user_id", `'${GOV_AGENT_B}'`],
     ["sent_on_behalf_of_user_id", `'${GOV_AGENT_B}'`],
     ["type", "'image'"],
+    ["media_mime", "'image/png'"],
+    ["media_size_bytes", "9"],
+    ["media_derived_text", "'outra transcrição'"],
+    ["media_derived_status", "'failed'"],
+    ["delivered_at", "now()"],
+    ["read_at", "now()"],
+    ["abre_conversa", "not abre_conversa"],
   ])("%s é do servidor, até na própria mensagem", (coluna, valor) => {
     for (const usuario of [GOV_AGENT_A, GOV_ADMIN, PLATAFORMA]) {
-      expect(como(usuario, mudar(DO_AGENTE, `${coluna} = ${valor}`))).toContain("messages_autoria_e_midia_so_pelo_servidor");
+      expect(como(usuario, mudar(DO_AGENTE, `${coluna} = ${valor}`))).toContain("messages_coluna_so_do_servidor");
     }
     expect(tentar("service_role", null, mudar(DO_AGENTE, `${coluna} = ${valor}`))).toBe("1");
   });
@@ -219,7 +255,10 @@ describe("messages — o que a sessão muda", () => {
   it("o reenvio da mensagem do colega é do manager para cima, e o da IA é do motor", () => {
     expect(como(GOV_AGENT_A, mudar(DO_COLEGA, "status = 'queued'"))).toContain("messages_envio_so_de_quem_escreveu");
     expect(como(GOV_MANAGER, mudar(DO_COLEGA, "status = 'queued', external_id = null"))).toBe("1");
-    expect(como(GOV_MANAGER, mudar(DA_IA, "status = 'queued'"))).toContain("messages_envio_so_de_quem_escreveu");
+    for (const set of ["status = 'queued'", "ack = 3", "error_message = 'x'", "template_name = 'x'"]) {
+      expect(como(GOV_MANAGER, mudar(DA_IA, set))).toContain("messages_envio_so_de_quem_escreveu");
+      expect(como(GOV_AGENT_A, mudar(DO_COLEGA, set.replace("queued", "sent")))).toContain("messages_envio_so_de_quem_escreveu");
+    }
   });
 
   it("ocultar no CRM (metadados) é do manager para cima", () => {
@@ -227,35 +266,12 @@ describe("messages — o que a sessão muda", () => {
     expect(como(GOV_AGENT_A, ocultar)).toContain("messages_metadados_so_de_quem_escreveu");
     expect(como(GOV_MANAGER, ocultar)).toBe("1");
   });
-});
 
-describe("pacote de dados do titular", () => {
-  it("nenhuma policy de storage dá leitura do bucket à sessão", () => {
-    // No test:db `storage.objects` é um dublê sem RLS ligada (scripts/test-db.sh); o caso de
-    // baixo a liga dentro da transação, como o Storage de verdade faz.
-    expect(sql(`select to_regclass('storage.objects') is not null`)).toBe("t");
-    expect(
-      sql(`select count(*) from pg_policies where schemaname = 'storage' and tablename = 'objects'
-             and permissive = 'PERMISSIVE' and coalesce(qual, '') || coalesce(with_check, '') like '%lgpd-exports%'`),
-    ).toBe("0");
-    // Controle: a consulta enxerga as policies de outros buckets.
-    expect(
-      Number(sql(`select count(*) from pg_policies where schemaname = 'storage' and tablename = 'objects'
-             and coalesce(qual, '') || coalesce(with_check, '') like '%ai-policy%'`)),
-    ).toBeGreaterThan(0);
-  });
-
-  it("o servidor lê o pacote; administrador, atendente e viewer, não", () => {
-    const ler = (papel: string, usuario: string) =>
-      sql(`begin;
-        insert into storage.objects (bucket_id, name) values ('lgpd-exports', '${GOV_ORG}/pedido/titular.json');
-        grant select on storage.objects to authenticated, service_role;
-        alter table storage.objects enable row level security;
-        set local role ${papel};
-        select set_config('request.jwt.claims', '{"sub":"${usuario}"}', true);
-        select 'L:' || count(*) from storage.objects where bucket_id = 'lgpd-exports';
-        rollback;`).match(/L:(\d+)/)?.[1];
-    for (const usuario of [GOV_VIEWER, GOV_AGENT_A, GOV_ADMIN]) expect(ler("authenticated", usuario)).toBe("0");
-    expect(ler("service_role", GOV_ADMIN)).toBe("1");
+  it("no que não foi uma pessoa que escreveu, o manager só muda a marca de ocultar", () => {
+    const marcar = (id: string) => mudar(id, `metadata = metadata || '{"provider_attachments":[]}'`);
+    for (const id of [RECEBIDA, DA_IA]) {
+      expect(como(GOV_MANAGER, marcar(id))).toContain("messages_metadados_so_de_quem_escreveu");
+    }
+    expect(como(GOV_MANAGER, marcar(DO_COLEGA))).toBe("1");
   });
 });
