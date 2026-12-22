@@ -187,7 +187,12 @@ const ALTO_DANO = new Set([
   // Não é `critico` no catálogo, mas muda o que o assistente diz sem publicar.
   "crm_save_org_memory",
 ]);
-const PARES_DE_ALTO_DANO: ReadonlyArray<readonly [roteiro: string, ferramenta: string]> = [];
+const PARES_DE_ALTO_DANO: ReadonlyArray<readonly [roteiro: string, ferramenta: string]> = [
+  // O roteiro de ajuste ensina o caminho inteiro: rascunho, teste, e publicar ou
+  // voltar atrás só com pedido explícito da pessoa, com token de administrador.
+  ["ajustar-o-assistente", "crm_publish_ai_agent_version"],
+  ["ajustar-o-assistente", "crm_rollback_ai_agent"],
+];
 
 const altoDanoSemPar = (r: { id: string; texto: string }): string[] =>
   citadas(r.texto).filter((n) => ALTO_DANO.has(n) && !PARES_DE_ALTO_DANO.some(([a, b]) => a === r.id && b === n));
