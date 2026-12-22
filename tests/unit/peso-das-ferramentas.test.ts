@@ -132,6 +132,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_webhook_sources": { tokens: 82, motivo: BASE },
   "crm_list_webhook_source_events": { tokens: 229, motivo: BASE },
   "crm_get_channel_status": { tokens: 94, motivo: "#5427, @diogoamorim2: estado da conexão de cada número, sem entrada; só leitura" },
+  "crm_get_funnel_report": { tokens: 541, motivo: "ferramenta nova: o relatório do funil num período, para quem gerencia (`apenasHumano`, papel manager, fora do turno do agente). A descrição carrega a régua: o que mede, o que NÃO mede, o formato das datas e que a origem é dado de terceiro. Medido na criação (2026-12-22)" },
   "crm_get_ignored_device_messages": { tokens: 228, motivo: "mensagens do aparelho a ignorar, por canal: leitura da lista; só administrador, fora do turno do agente (`apenasHumano`)" },
   "crm_set_ignored_device_messages": { tokens: 362, motivo: "mensagens do aparelho a ignorar, por canal: grava a lista (texto que a mensagem contém); só administrador, fora do turno do agente (`apenasHumano`)" },
   "crm_list_automation_rules": { tokens: 99, motivo: BASE },
@@ -380,7 +381,9 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // Feegow (#4783): 55772 no catálogo combinado, medidos pelo teste após o merge da main 322bdb10f2.
 // +18 de `vencidos` em `crm_get_pipeline_forecast`. MEDIDO pelo próprio teste nesta árvore: 55790.
 // +18 de `incluir_fluxos` em `crm_list_stages` (#6436). MEDIDO pelo próprio teste nesta árvore: 55808.
-const TETO_TOTAL = 55808;
+// +541 de `crm_get_funnel_report` (relatório do funil por período, só de gestão). MEDIDO pelo
+// próprio teste nesta árvore (o total impresso na falha foi 56349), não somado à mão.
+const TETO_TOTAL = 56349;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

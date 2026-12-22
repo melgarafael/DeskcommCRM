@@ -42,6 +42,8 @@ import {
   crmLinkContactToLead,
 } from "./leads";
 import { crmGetPipelineForecast, crmListPipelines } from "./pipelines";
+// O relatório do funil num período: de gestão (papel `manager`, `apenasHumano`).
+import { crmGetFunnelReport } from "./relatorios";
 import { crmSendMaterial, crmSendWhatsappMessage } from "./messages";
 // #5836 — o upload que faltava: guarda o arquivo que o próprio integrador gerou
 // e devolve o `storage_path` que o envio acima aceita.
@@ -176,6 +178,7 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmGetLeadAttachment,
   crmListPipelines,
   crmGetPipelineForecast,
+  crmGetFunnelReport,
   crmSearchKnowledge,
   crmListKnowledgeSources,
   crmListImprovementProposals,
