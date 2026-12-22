@@ -17,6 +17,7 @@
 import { z } from "zod";
 
 import type { McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
 
 const inputShape = {
   contact_id: z
@@ -83,7 +84,7 @@ export const crmListPrivacyRequests: McpToolDefinition<typeof inputShape> = {
     if (contatoEfetivo) q = q.eq("contact_id", contatoEfetivo);
 
     const { data, error } = await q;
-    if (error) throw new Error(`listar_pedidos_de_privacidade_falhou: ${error.message}`);
+    if (error) throw new Error(`listar_pedidos_de_privacidade_falhou: ${falhaInterna(ctx, "listar_pedidos_de_privacidade_falhou", error)}`);
 
     const linhas = data ?? [];
     // O modelo precisa da CONSEQUÊNCIA, não só do estado: "existe pedido de

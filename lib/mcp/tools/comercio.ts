@@ -12,6 +12,7 @@
 import { z } from "zod";
 
 import type { McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
 import { buscarComRelaxamento } from "@/lib/catalogo/busca";
 import { INSTRUCOES_DE_SERVICO, vitrineDeServicos } from "@/lib/catalogo/servicos-na-busca";
 import { MODULO_SERVICOS, todosOsDetalhes } from "@/lib/catalogo/servicos-supabase";
@@ -75,7 +76,7 @@ export const crmListContactOrders: McpToolDefinition<typeof pedidosInputShape> =
       .order("ordered_at", { ascending: false, nullsFirst: false })
       .limit(input.limite);
 
-    if (error) throw new Error(`listar_pedidos_falhou: ${error.message}`);
+    if (error) throw new Error(`listar_pedidos_falhou: ${falhaInterna(ctx, "listar_pedidos_falhou", error)}`);
 
     return {
       pedidos: (data ?? []).map((p) => ({
@@ -264,7 +265,7 @@ export const crmSearchProducts: McpToolDefinition<typeof produtosInputShape> = {
         .order("codigo", { ascending: true })
         .range(de, de + TAMANHO_DA_PAGINA - 1);
 
-      if (error) throw new Error(`buscar_produtos_falhou: ${error.message}`);
+      if (error) throw new Error(`buscar_produtos_falhou: ${falhaInterna(ctx, "buscar_produtos_falhou", error)}`);
       if (count !== null) total = count;
       const recebidas = lote ?? [];
       linhas.push(...recebidas);
