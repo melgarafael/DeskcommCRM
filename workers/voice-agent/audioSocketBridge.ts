@@ -784,6 +784,12 @@ export class AudioSocketCallBridge {
           console.error(`[realtime] call=${this.ctx.callId} erro:`, JSON.stringify(event.error));
           // A API recusou a despedida (ex.: já havia uma resposta em curso, que
           // então herdou a marca no response.created): ela não vai existir.
+          // ponytail: depende de o `error` trazer o `event_id` de volta. Se a API
+          // recusar sem ele, a marca passa para a próxima resposta comum e o
+          // `encerrar_chamada` legítimo dela é ignorado (a pessoa já falou); a
+          // linha cai pelo vigia, em até ~3× VOICE_SILENCE_SECONDS (~31 s com 10).
+          // Falha para o lado de não cortar ninguém; se aparecer em log, marque a
+          // despedida pelo `response.metadata`, que o `response.created` devolve.
           if (event.error?.event_id === ID_DA_DESPEDIDA) {
             this.despedidaPendente = false;
             this.respostaDaDespedida = false;

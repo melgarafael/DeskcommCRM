@@ -8,7 +8,8 @@
  * despedida ainda toca"; trocar `modeloPediuEncerrar()` por `endCallRequested =
  * true` derruba os casos de `encerrar_chamada` na despedida; não marcar a
  * despedida no pedido derruba "fala antes do response.created"; não desfazer a
- * marca no `error` da despedida derruba "a API recusou a despedida".
+ * marca no `error` da despedida derruba "a API recusou a despedida"; não consumir a
+ * marca no `response.created` derruba "a resposta seguinte à despedida".
  */
 import { EventEmitter } from "node:events";
 
@@ -201,6 +202,16 @@ describe("ponte de voz: silêncio na linha", () => {
     iaFala(CHAMOU_ENCERRAR);
     await passar(11_000);
     expect(encerrou).not.toHaveBeenCalled();
+  });
+
+  it("a resposta seguinte à despedida já desfeita pela fala: o encerrar_chamada dela derruba na hora", async () => {
+    await ateADespedida();
+    evento({ type: "input_audio_buffer.speech_started" });
+    evento({ type: "input_audio_buffer.speech_stopped" });
+    iaFala();
+    iaFala(CHAMOU_ENCERRAR);
+    await passar(500);
+    expect(encerrou).toHaveBeenCalledTimes(1);
   });
 
   it("a API recusou a despedida: o encerrar_chamada da resposta comum seguinte não volta atrás", async () => {
