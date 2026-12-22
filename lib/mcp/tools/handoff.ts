@@ -301,15 +301,10 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
 
 /**
  * Motivos de `triggered: false` em que a conversa JÁ está fora do atendimento
- * automático: a passagem foi registrada instantes atrás, a IA está silenciada
- * nela, há uma passagem humana em andamento ou ela está com uma pessoa.
+ * automático: a passagem foi registrada instantes atrás, ou a IA está
+ * silenciada nela.
  */
-const JA_FORA_DO_AUTOMATICO: ReadonlySet<string> = new Set([
-  "idempotent_5s",
-  "nao_elegivel:conversa_silenciada",
-  "nao_elegivel:conversa_de_humano",
-  "nao_elegivel:force_human",
-]);
+const JA_FORA_DO_AUTOMATICO: ReadonlySet<string> = new Set(["idempotent_5s", "nao_elegivel:conversa_silenciada"]);
 
 /**
  * O que o agente externo faz A SEGUIR — derivado do desfecho real, nunca fixo.
@@ -324,8 +319,9 @@ function proximoPasso(result: TriggerHandoffResult): string {
     // automático. Dizer que ela "não saiu" seria o contrário do que aconteceu.
     if (JA_FORA_DO_AUTOMATICO.has(result.reason)) {
       return (
-        "A conversa já estava fora do atendimento automático antes desta chamada (passagem já registrada, " +
-        "IA silenciada ou conversa com uma pessoa); nada novo foi gravado agora. Encerre o turno e não repita a passagem."
+        "A conversa já estava fora do atendimento automático antes desta chamada (passagem já registrada ou " +
+        "IA silenciada); nada novo foi gravado agora. Encerre o turno, não repita a passagem e não prometa nada " +
+        "novo ao cliente."
       );
     }
     return "A conversa não saiu do atendimento automático — encerre o turno e não prometa nada ao cliente.";

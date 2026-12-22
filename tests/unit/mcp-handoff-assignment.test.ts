@@ -258,6 +258,7 @@ describe("crm_request_human_handoff · a fila não concluiu depois de a passagem
       expect(r.handoff_recorded).toBe(false);
       expect(r.next_action).toContain("já estava fora do atendimento automático");
       expect(r.next_action).not.toContain("não saiu");
+      expect(r.next_action).toContain("não prometa nada novo ao cliente");
     },
   );
 

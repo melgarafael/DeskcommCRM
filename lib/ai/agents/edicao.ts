@@ -272,7 +272,7 @@ function ferramentasInvalidas(toolIds: string[] | null | undefined): string[] {
 /**
  * A publicação que não entrou. Recusa de regra segue com o código dela. O que
  * não é recusa sai como `internal_error`, e a causa fica no log, com o
- * `request_id` de quem pediu: é por ele que quem recebe `internal_error` procura.
+ * `request_id` do pedido.
  */
 function publicacaoQueNaoEntrou(
   r: PublishFail,
