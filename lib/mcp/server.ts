@@ -9,7 +9,8 @@
  *     MCP. Erros viram `{ isError: true, content: [...] }` (e o codigo
  *     MCP fica no metadata, nao no JSON-RPC error envelope). A RECUSA que
  *     o handler devolve (a regua de `desfecho-da-chamada.ts`) tambem sai
- *     com `isError: true`, com o corpo intacto.
+ *     com `isError: true`, com o corpo intacto — menos o desfecho INCERTO,
+ *     que nao e recusa: pode ter sido feito.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { z } from "zod";
@@ -191,15 +192,21 @@ export function createMcpServer(
           });
 
           // A RECUSA VOLTA MARCADA. A régua acima só alimentava a auditoria: a
-          // linha saía `success: false` e a resposta, sem `isError` — medido com
-          // um agente de fora, 13 de 93 respostas eram recusas que ele leu como
-          // "deu certo". O CORPO não muda (quem lê `motivo`/`mensagem` segue
-          // lendo o mesmo objeto), e o vazio declarado não ganha a marca: "não
-          // achei" é resposta, não recusa.
+          // linha saía `success: false` e a resposta, sem `isError` — e o agente
+          // de fora lia a recusa como "deu certo". O CORPO não muda (quem lê
+          // `motivo`/`mensagem` segue lendo o mesmo objeto), e o vazio declarado
+          // não ganha a marca: "não achei" é resposta, não recusa.
+          //
+          // ⚠️ O DESFECHO INCERTO FICA DE FORA, e é pela ORIGEM que a régua
+          // devolve (ela confere `resultado_incerto` antes de `erro`/`error`, e
+          // a resposta do Amigo traz os dois). "Talvez tenha sido feito" não
+          // cabe numa marca binária: `isError` convida o cliente a REPETIR, e a
+          // escrita que o sistema de fora já confirmou sairia em dobro. Ele
+          // segue auditado como não-sucesso, e o corpo diz `resultado_incerto`.
           return {
             content: [{ type: "text", text: JSON.stringify(result) }],
             structuredContent: result as Record<string, unknown>,
-            ...(recusa !== null ? { isError: true } : {}),
+            ...(recusa !== null && recusa.origem !== "incerto" ? { isError: true } : {}),
           };
         } catch (err) {
           let message: string;
@@ -213,14 +220,20 @@ export function createMcpServer(
             // NOME atravessa — `details` traz valores da linha, e a `message`
             // que é frase traz tabela e constraint. Essa fica no log, achável
             // pelo `request_id` que a auditoria também grava.
-            const nome = mensagemDoErro(err);
-            message = NOME_DE_ERRO.test(nome) ? nome : "unknown_error";
-            const { code } = (err ?? {}) as { code?: unknown };
+            //
+            // E só de OBJETO com `message` de texto: `throw null`, `undefined`,
+            // booleano e string solta não são nome de erro nenhum, e
+            // `String(null)` é `"null"` — que tem forma de nome.
+            const { message: bruta, code } = (typeof err === "object" && err !== null ? err : {}) as {
+              message?: unknown;
+              code?: unknown;
+            };
+            message = typeof bruta === "string" && NOME_DE_ERRO.test(bruta) ? bruta : "unknown_error";
             logger.error("[mcp] a ferramenta lançou um erro que não é Error", {
               tool_name: tool.name,
               organization_id: auth.organizationId,
               request_id: requestId,
-              error: nome.slice(0, 500),
+              error: mensagemDoErro(err).slice(0, 500),
               ...(typeof code === "string" ? { code } : {}),
             });
           }

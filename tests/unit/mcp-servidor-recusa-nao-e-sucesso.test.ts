@@ -3,7 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { recusaDaChamada } from "@/lib/mcp/desfecho-da-chamada";
+import { recusaDaChamada, type RecusaDaChamada } from "@/lib/mcp/desfecho-da-chamada";
 
 /**
  * PELA ROTA MCP EXTERNA, RECUSA SEM EFEITO NÃO É `success: true` (#4343).
@@ -23,8 +23,11 @@ vi.mock("@/lib/logger", () => ({
   logger: { error: (...a: unknown[]) => logSpy(...a), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
-/** `lancar` é o que o handler LANÇA, do jeito que veio — inclusive o que não é `Error`. */
-const resposta = vi.hoisted(() => ({ atual: {} as unknown, lancar: undefined as unknown }));
+/**
+ * `lancar` é o que o handler LANÇA, do jeito que veio — inclusive o que não é
+ * `Error`. A bandeira `lanca` existe porque `undefined` também se lança.
+ */
+const resposta = vi.hoisted(() => ({ atual: {} as unknown, lanca: false, lancar: undefined as unknown }));
 vi.mock("@/lib/mcp/tools", () => ({
   allTools: [
     {
@@ -35,7 +38,7 @@ vi.mock("@/lib/mcp/tools", () => ({
       requiresRole: "agent",
       requiresScope: "mcp:write",
       handler: async () => {
-        if (resposta.lancar !== undefined) throw resposta.lancar;
+        if (resposta.lanca) throw resposta.lancar;
         if (resposta.atual instanceof Error) throw resposta.atual;
         return resposta.atual;
       },
@@ -68,10 +71,16 @@ async function chamar() {
   return resultado;
 }
 
+function lancar(valor: unknown) {
+  resposta.lanca = true;
+  resposta.lancar = valor;
+}
+
 beforeEach(() => {
   auditSpy.mockClear();
   logSpy.mockClear();
   resposta.atual = {};
+  resposta.lanca = false;
   resposta.lancar = undefined;
 });
 
@@ -111,25 +120,57 @@ describe("servidor MCP público — recusa sem efeito não é sucesso (#4343)", 
 /**
  * A RECUSA VOLTA MARCADA — não só auditada.
  *
- * Medido com um agente de fora: 13 de 93 respostas eram recusas e voltaram sem
- * `isError`. A régua já sabia (a linha de auditoria saía `success: false`), mas
- * a resposta era montada sem consultá-la, e o agente contava ao dono que "deu
+ * A régua já sabia (a linha de auditoria saía `success: false`), mas a resposta
+ * era montada sem consultá-la, e o agente de fora contava ao dono que "deu
  * certo". O corpo NÃO muda: quem já lia `motivo`/`mensagem` em `content` ou em
  * `structuredContent` continua lendo o mesmo objeto.
+ *
+ * ⚠️ O DESFECHO INCERTO FICA DE FORA. `resultado_incerto: true` é "talvez tenha
+ * sido feito" (o Amigo confirmou e a leitura local ainda não chegou): a marca
+ * do protocolo é binária, e `isError` convidaria o cliente a REPETIR uma
+ * escrita que pode ter acontecido. Ele continua auditado como não-sucesso.
+ *
+ * A tabela é `satisfies Record<origem, …>` DE PROPÓSITO: origem nova na régua
+ * sem linha aqui reprova o typecheck, em vez de passar calada por uma lista
+ * fixa. Quem acrescentar decide, na mesma hora, se ela leva a marca.
  */
-describe("servidor MCP público — a recusa volta marcada com isError, e o corpo é o de antes", () => {
-  const FORMATOS: Array<[string, Record<string, unknown>]> = [
-    ["{ erro, mensagem }", { erro: "sem_destino", mensagem: "esta receita não aponta para nenhum funil." }],
-    ["{ permitido: false, motivo }", { permitido: false, motivo: "fora_do_escopo", mensagem: "este funil não é seu." }],
-    ["{ resultado_incerto: true }", { resultado_incerto: true, mensagem: "não sei se o pedido foi gravado." }],
-    ["{ error: 'texto' }", { error: "lead_not_found" }],
-    ["{ error: { code, message } }", { error: { code: "not_found", message: "negócio não encontrado" } }],
-    ["{ ok: false, motivo }", { ok: false, motivo: "janela_fechada" }],
-  ];
+const POR_ORIGEM = {
+  erro: {
+    marca: true,
+    corpos: [{ erro: "sem_destino", mensagem: "esta receita não aponta para nenhum funil." }],
+  },
+  permitido: {
+    marca: true,
+    corpos: [{ permitido: false, motivo: "fora_do_escopo", mensagem: "este funil não é seu." }],
+  },
+  error: {
+    marca: true,
+    corpos: [{ error: "lead_not_found" }, { error: { code: "not_found", message: "negócio não encontrado" } }],
+  },
+  ok: {
+    marca: true,
+    corpos: [{ ok: false, motivo: "janela_fechada" }],
+  },
+  incerto: {
+    marca: false,
+    corpos: [
+      { resultado_incerto: true, mensagem: "não sei se o pedido foi gravado." },
+      // O formato do Amigo: casa com `error` E com `resultado_incerto` — o incerto vence.
+      { error: "amigo_resultado_pendente", resultado_incerto: true, state: "confirmed", operation_id: "op-1" },
+      // O formato da agenda: `<verbo>: false` + `motivo` + `resultado_incerto`.
+      { marcado: false, motivo: "agenda_amigo_unconfirmed", resultado_incerto: true, provider: "amigo" },
+    ],
+  },
+} satisfies Record<RecusaDaChamada["origem"], { marca: boolean; corpos: Array<Record<string, unknown>> }>;
 
-  it.each(FORMATOS)("%s", async (_formato, corpo) => {
-    // A tabela só vale enquanto a régua disser que cada linha É recusa.
-    expect(recusaDaChamada(corpo)).not.toBeNull();
+const CASOS = Object.entries(POR_ORIGEM).flatMap(([origem, { marca, corpos }]) =>
+  corpos.map((corpo) => ({ origem, marca, corpo, nome: `${origem}: ${JSON.stringify(corpo)}` })),
+);
+
+describe("servidor MCP público — a recusa volta marcada com isError, e o corpo é o de antes", () => {
+  it.each(CASOS.filter((c) => c.marca))("$nome", async ({ origem, corpo }) => {
+    // A linha só vale enquanto a régua disser que ela é recusa DESTA origem.
+    expect(recusaDaChamada(corpo)?.origem).toBe(origem);
     resposta.atual = corpo;
 
     const resultado = await chamar();
@@ -138,10 +179,23 @@ describe("servidor MCP público — a recusa volta marcada com isError, e o corp
     expect(resultado.content).toEqual([{ type: "text", text: JSON.stringify(corpo) }]);
     expect(resultado.structuredContent).toEqual(corpo);
   });
+});
 
-  it("a tabela cobre TODAS as origens que a régua conhece", () => {
-    const origens = new Set(FORMATOS.map(([, corpo]) => recusaDaChamada(corpo)?.origem));
-    expect([...origens].sort()).toEqual(["erro", "error", "incerto", "ok", "permitido"]);
+describe("servidor MCP público — desfecho incerto NÃO leva a marca (repetir pode duplicar a escrita)", () => {
+  it.each(CASOS.filter((c) => !c.marca))("$nome", async ({ origem, corpo }) => {
+    expect(recusaDaChamada(corpo)?.origem).toBe(origem);
+    resposta.atual = corpo;
+
+    const resultado = await chamar();
+
+    expect(resultado).not.toHaveProperty("isError");
+    expect(resultado.content).toEqual([{ type: "text", text: JSON.stringify(corpo) }]);
+    expect(resultado.structuredContent).toEqual(corpo);
+    // A auditoria NÃO muda: incerto nunca foi sucesso.
+    expect(auditSpy).toHaveBeenCalledOnce();
+    expect(auditSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ success: false, desfecho: "recusa", motivo: "resultado_incerto" }),
+    );
   });
 });
 
@@ -156,12 +210,12 @@ describe("servidor MCP público — a recusa volta marcada com isError, e o corp
  */
 describe("servidor MCP público — erro-objeto do banco sai com o NOME, e só com ele", () => {
   it("`{ code, message: 'service_channel_not_found', details, hint }` devolve o nome, sem details nem hint", async () => {
-    resposta.lancar = {
+    lancar({
       code: "P0002",
       message: "service_channel_not_found",
       details: 'Key (phone)=(+5511999990000) is not present in table "channel_sessions".',
       hint: "confira a constraint channel_sessions_org_fkey",
-    };
+    });
 
     const resultado = await chamar();
 
@@ -176,15 +230,24 @@ describe("servidor MCP público — erro-objeto do banco sai com o NOME, e só c
     expect(auditSpy).toHaveBeenCalledWith(
       expect.objectContaining({ success: false, errorMessage: "service_channel_not_found" }),
     );
+    // O log TAMBÉM é escrito quando o nome atravessa — não só quando ele é retido.
+    expect(logSpy).toHaveBeenCalledOnce();
+    expect(logSpy.mock.lastCall?.[1]).toEqual({
+      tool_name: "crm_create_lead",
+      organization_id: "00000000-0000-4000-8000-000000000001",
+      request_id: "req-1",
+      error: "service_channel_not_found",
+      code: "P0002",
+    });
   });
 
   it("`message` que é FRASE não atravessa: nem tabela, nem constraint, nem o valor da linha", async () => {
-    resposta.lancar = {
+    lancar({
       code: "23505",
       message: 'duplicate key value violates unique constraint "contacts_org_phone_key"',
       details: "Key (organization_id, phone)=(00000000-0000-4000-8000-000000000001, +5511999990000) already exists.",
       hint: null,
-    };
+    });
 
     const resultado = await chamar();
 
@@ -197,12 +260,12 @@ describe("servidor MCP público — erro-objeto do banco sai com o NOME, e só c
   });
 
   it("a falha vai para o log do servidor, com o id que a auditoria também grava — e sem details", async () => {
-    resposta.lancar = {
+    lancar({
       code: "23505",
       message: 'duplicate key value violates unique constraint "contacts_org_phone_key"',
       details: "Key (organization_id, phone)=(00000000-0000-4000-8000-000000000001, +5511999990000) already exists.",
       hint: "veja a tabela contacts",
-    };
+    });
 
     await chamar();
 
@@ -219,14 +282,45 @@ describe("servidor MCP público — erro-objeto do banco sai com o NOME, e só c
     expect(log).not.toContain("veja a tabela");
   });
 
-  it("CONTROLE: `Error` de verdade segue como era — a mensagem dele, e nenhuma linha de log nova", async () => {
-    resposta.lancar = new Error("lead_not_found");
+  /**
+   * SÓ OBJETO COM `message` DE TEXTO VIRA NOME. `throw null`, `throw undefined`
+   * (ou `Promise.reject()` sem motivo), booleano, número e string solta não são
+   * nome de erro nenhum: `String(null)` é `"null"`, que TEM forma de nome e
+   * atravessaria disfarçado — para a resposta e para a auditoria.
+   */
+  it.each([
+    ["null", null],
+    ["undefined", undefined],
+    ["true", true],
+    ["42", 42],
+    ['a string "timeout"', "timeout"],
+    ["objeto sem message", { code: "P0002" }],
+    ["objeto com message que não é texto", { message: 404 }],
+  ])("lançar %s sai como unknown_error, na resposta E na auditoria", async (_nome, valor) => {
+    lancar(valor);
 
     const resultado = await chamar();
 
     expect(resultado.isError).toBe(true);
-    expect(resultado.content).toEqual([{ type: "text", text: "lead_not_found" }]);
-    expect(auditSpy).toHaveBeenCalledWith(expect.objectContaining({ success: false, errorMessage: "lead_not_found" }));
+    expect(resultado.content).toEqual([{ type: "text", text: "unknown_error" }]);
+    expect(auditSpy).toHaveBeenCalledOnce();
+    expect(auditSpy).toHaveBeenCalledWith(expect.objectContaining({ success: false, errorMessage: "unknown_error" }));
+    // Continua indo para o log: é o único lugar que diz o que foi lançado.
+    expect(logSpy).toHaveBeenCalledOnce();
+  });
+
+  it("CONTROLE: `Error` de verdade segue como era — a mensagem INTEIRA, e nenhuma linha de log nova", async () => {
+    // Uma FRASE, de propósito: `lead_not_found` tem forma de nome e passaria
+    // igual se alguém aplicasse o filtro de nome também a este ramo.
+    lancar(new Error("o negócio 42 não existe mais."));
+
+    const resultado = await chamar();
+
+    expect(resultado.isError).toBe(true);
+    expect(resultado.content).toEqual([{ type: "text", text: "o negócio 42 não existe mais." }]);
+    expect(auditSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ success: false, errorMessage: "o negócio 42 não existe mais." }),
+    );
     expect(logSpy).not.toHaveBeenCalled();
   });
 });
