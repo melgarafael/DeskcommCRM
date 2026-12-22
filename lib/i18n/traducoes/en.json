@@ -16243,5 +16243,11 @@
   "Restaurar como comercial": "Restore as commercial",
   "Classificar como não comercial": "Mark as non-commercial",
   "Não pausar a IA antes da primeira resposta do contato (prospecção externa)": "Do not pause the AI before the contact's first reply (outbound prospecting)",
-  "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "Applies to every conversation your team starts on this account, until the contact replies for the first time. After that, each message sent outside the CRM pauses the AI as usual."
+  "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "Applies to every conversation your team starts on this account, until the contact replies for the first time. After that, each message sent outside the CRM pauses the AI as usual.",
+  "Início e fim valem para os dias sem horário próprio abaixo.": "The start and end apply to the days without their own hours below.",
+  "Início e fim daqui não podem passar da meia-noite. Enquanto o fim não vier depois do início, o agente fica sem restrição de horário, mesmo com horários por dia definidos abaixo. Corrija este par e configure a virada no dia em que ela começa, na grade abaixo.": "The start and end here can't cross midnight. While the end isn't after the start, the agent has no time restriction, even with weekday hours set below. Fix this pair and configure the overnight rollover on the day where it starts, in the grid below.",
+  "Horário por dia da semana": "Weekday schedule",
+  "Mesmo horário em todos os dias": "Same hours every day",
+  "termina no dia seguinte": "ends the next day",
+  "O agente só responde dentro da janela de resposta do número. Ela herda a janela de disparo (7h às 22h); para atender à noite ou no fim de semana, ajuste Conexões → Janela de resposta (horário local) para 0 e 24.": "The agent only replies inside the number's reply window. It inherits the outbound window (7am–10pm); to answer at night or on weekends, set Connections → Reply window (local time) to 0 and 24."
 }
