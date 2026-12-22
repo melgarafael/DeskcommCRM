@@ -16243,5 +16243,11 @@
   "Restaurar como comercial": "Restore as commercial",
   "Classificar como não comercial": "Mark as non-commercial",
   "Não pausar a IA antes da primeira resposta do contato (prospecção externa)": "Do not pause the AI before the contact's first reply (outbound prospecting)",
-  "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "Applies to every conversation your team starts on this account, until the contact replies for the first time. After that, each message sent outside the CRM pauses the AI as usual."
+  "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "Applies to every conversation your team starts on this account, until the contact replies for the first time. After that, each message sent outside the CRM pauses the AI as usual.",
+  "Consultar um contato cadastrado (opcional)": "Look up a saved contact (optional)",
+  "Ao selecionar, este teste pode ler os dados desse contato. Nenhuma mensagem é enviada. Nome e telefone de amostra não autorizam essa consulta.": "Once selected, this test can read this contact's data. No message is sent. Sample name and phone do not authorize this lookup.",
+  "Remover contato do teste": "Remove test contact",
+  "Digite pelo menos três caracteres para buscar": "Type at least three characters to search",
+  "Buscando contatos…": "Searching contacts…",
+  "Não foi possível buscar os contatos. Tente novamente.": "Could not search the contacts. Try again."
 }
