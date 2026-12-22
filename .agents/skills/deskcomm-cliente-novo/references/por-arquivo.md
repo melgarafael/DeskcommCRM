@@ -5,9 +5,10 @@
 Os dois primeiros itens foram reconferidos em dezembro de 2026 e mudaram. Os outros três seguem
 como medidos em setembro, sem nova conferência.
 
-- A chave de API (`dsk_…`, tela Organização › Configurações › API Tokens) deixou de valer só na
-  porta do MCP (`/api/mcp`): parte das rotas REST também a aceita. Para saber quais, rode
-  `grep -n '"/api/v1' lib/auth/portas-de-token/*.ts` (os caminhos que deixam o token passar) e
+- A chave de API (`dsk_…`, tela Configurações › API Tokens, na seção Dados e acesso) deixou de
+  valer só na porta do MCP (`/api/mcp`): parte das rotas REST também a aceita. Para saber quais,
+  rode `cd lib/auth/portas-de-token && grep -n '"/api/v1' configuracao.ts operacao.ts leitura.ts`
+  (as três listas de caminhos que deixam o token passar) e
   `grep -rl resolveAuthDual app/api/v1/ai app/api/v1/pipelines --include=route.ts` (as rotas de IA
   e de funil que o aceitam em pelo menos um método). Nas de configuração o token precisa de
   `config:read` ou `config:write` e do papel de administrador marcado nele. Nem todas aceitam:
@@ -16,8 +17,10 @@ como medidos em setembro, sem nova conferência.
 - O MCP ganhou ações sobre o agente que **já existe**: ler a versão, salvar rascunho, testar,
   publicar e reverter (`grep -o 'name: "crm_[a-z_]*"' lib/mcp/tools/agentes.ts`). Continua sem
   ferramenta que **crie** agente, roteador, fluxo de follow-up, fonte de conhecimento ou
-  credencial: `grep -rhoE 'name: "crm_(create|save|publish)_[a-z_]+"' lib/mcp/tools/catalogo/`
-  lista tudo o que ele cria, salva ou publica.
+  credencial. Para conferir, `grep -rhoE 'name: "crm_[a-z_]+"' lib/mcp/tools/catalogo/` lista
+  todas as ferramentas do catálogo pelo nome. Filtrar por `create`, `save` ou `publish` não basta:
+  há ferramenta que cria com outro verbo no nome, como `crm_enroll_followup_flow` e
+  `crm_book_appointment`.
 - A **sessão de admin por cookie**, a mesma que a tela usa, continua sendo o caminho que cobre
   todas as rotas de configuração (`/api/v1/ai/**`, `/api/v1/pipelines/**`), e é recusada sem o
   segundo fator quando a pessoa tem verificação em duas etapas ligada.
