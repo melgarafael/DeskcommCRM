@@ -215,6 +215,74 @@ describe("manual do MCP — ferramenta de alto dano só por par listado", () => 
 });
 
 // ---------------------------------------------------------------------------
+// Roteiro declarado de SÓ LEITURA não cita ferramenta que grava.
+//
+// A régua de alto dano acima não pega isto: `crm_save_ai_agent_draft` é
+// `atencao` no catálogo, e citá-la no roteiro de diagnóstico passava verde. A
+// lista é por id de roteiro; o que está ao lado do id é a exceção consciente.
+// ---------------------------------------------------------------------------
+
+const SO_LEITURA: Readonly<Record<string, readonly string[]>> = {
+  // O teste do assistente grava um registro e gasta créditos; é a única escrita
+  // que o diagnóstico ensina, e só a pedido da pessoa.
+  "diagnostico-do-assistente": ["crm_test_ai_agent_version"],
+  "retrato-do-funil": [],
+};
+
+const escritaEmSoLeitura = (r: { id: string; texto: string }): string[] =>
+  citadas(r.texto).filter(
+    (n) => FERRAMENTAS.get(n)?.category === "write" && !(SO_LEITURA[r.id] ?? []).includes(n),
+  );
+
+describe("manual do MCP — roteiro de só leitura não cita ferramenta que grava", () => {
+  it("a lista só nomeia roteiro que existe e exceção que é mesmo escrita (senão a regra é vazia)", () => {
+    expect(Object.keys(SO_LEITURA).filter((id) => !GUIA.some((r) => r.id === id))).toEqual([]);
+    expect(Object.values(SO_LEITURA).flat().filter((n) => FERRAMENTAS.get(n)?.category !== "write")).toEqual([]);
+  });
+
+  it.each(Object.keys(SO_LEITURA))("%s: nenhuma ferramenta de escrita fora da exceção listada", (id) => {
+    const roteiro = GUIA.find((r) => r.id === id);
+    expect(roteiro, `roteiro ${id} sumiu do manual`).toBeDefined();
+    if (roteiro) expect(escritaEmSoLeitura(roteiro)).toEqual([]);
+  });
+
+  it("CONTROLE POSITIVO: salvar rascunho no diagnóstico reprova; o teste e as leituras passam", () => {
+    expect(
+      escritaEmSoLeitura({
+        id: "diagnostico-do-assistente",
+        texto: "crm_list_ai_agents, crm_test_ai_agent_version, crm_save_ai_agent_draft",
+      }),
+    ).toEqual(["crm_save_ai_agent_draft"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// O que o site diz do servidor MCP a quem chega de fora.
+//
+// `public/llms.txt` dizia "internal MCP server today; public MCP contract on
+// the roadmap" meses depois de o servidor aceitar token de fora. É afirmação de
+// estado sobre este módulo, então a guarda mora aqui.
+// ---------------------------------------------------------------------------
+
+describe("llms.txt público — a linha do servidor MCP", () => {
+  const linha =
+    readFileSync(join(process.cwd(), "public/llms.txt"), "utf8")
+      .split("\n")
+      .find((l) => l.startsWith("- MCP:")) ?? "";
+
+  it("existe, aponta o endereço do servidor e não o chama de interno nem de promessa", () => {
+    expect(linha, "public/llms.txt perdeu a linha '- MCP:'").not.toBe("");
+    expect(linha).toContain("/api/mcp");
+    expect(linha).not.toMatch(/roadmap|internal MCP/i);
+  });
+
+  it("cita ferramenta, e toda ferramenta citada existe nesta versão", () => {
+    expect(citadas(linha).length).toBeGreaterThan(0);
+    expect(inexistentes(linha)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // O bilhete.
 // ---------------------------------------------------------------------------
 

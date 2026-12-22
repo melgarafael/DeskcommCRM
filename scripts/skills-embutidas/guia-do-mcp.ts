@@ -30,6 +30,18 @@ export const ROTEIROS = [
     id: "fila-e-atencao",
     quando: "Quando perguntarem o que precisa de atenção agora, ou pedirem para atribuir conversa e criar tarefa.",
   },
+  {
+    id: "cadastro-e-agenda",
+    quando: "Quando pedirem para cadastrar contato, abrir negócio, mover de etapa ou marcar compromisso. Diz o que cada passo exige do token.",
+  },
+  {
+    id: "retrato-do-funil",
+    quando: "Quando pedirem números do funil: por etapa, previsão, negócios em risco. Diz também o que não dá para medir por aqui.",
+  },
+  {
+    id: "diagnostico-do-assistente",
+    quando: "Quando o assistente de IA não responde, responde errado ou o teste falha. Só leitura e teste: não altera o assistente.",
+  },
 ] as const;
 
 const CABECALHO = `// GERADO por \`pnpm skills:sync\` a partir dos roteiros da skill de operação.
