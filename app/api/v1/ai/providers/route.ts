@@ -580,6 +580,19 @@ export async function PUT(req: NextRequest): Promise<Response> {
       422,
     );
   }
+  // O serviço compatível dos pontos de embedding (par fechado, sem modelo
+  // livre) tem o endereço na própria credencial `custom`. Sem chave escolhida,
+  // a tela passaria a anunciar o serviço e o motor seguiria na escada — a
+  // chave automática que a pessoa quis justamente deixar de usar.
+  if (opcaoEscolhida?.provider === "custom" && opcaoEscolhida.modeloLivre !== true && !corpo.credential_id) {
+    return fail(
+      "escolha_incompleta",
+      t(
+        "o serviço compatível com OpenAI precisa de uma chave personalizada cadastrada em Credenciais — sem ela o material continua sendo lido pela chave automática",
+      ),
+      422,
+    );
+  }
 
   const { data: gravado, error } = await db
     .from("ai_purpose_bindings")
