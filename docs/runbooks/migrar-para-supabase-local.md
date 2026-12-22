@@ -314,7 +314,7 @@ bash hostgator-setup-kit/restore.sh backups/db-<data>.sql.gz
 
 Ele confere o arquivo, confere que o banco local está vazio, pede `RESTAURAR` e, ao fim, compara
 tabela a tabela o que o dump declara com o que entrou. O sucesso é a linha
-`✓ banco restaurado — N tabela(s) de public/auth.users conferidas`. Os erros de `already exists` no
+`✓ banco restaurado — N tabela(s) de public/auth conferidas`. Os erros de `already exists` no
 meio são esperados (o dump traz `auth` e `storage`, que um Supabase novo já tem). O mesmo script
 devolve as sessões do WhatsApp do `waha-<data>.tgz` ao lado.
 
@@ -325,7 +325,7 @@ Se a conferência **não fechar** (linhas `FALTA` ou `DIFERENTE`), o banco local
 o `restore.sh` não roda de novo por cima. Siga a mensagem que ele imprimir e
 [recomece o Supabase local](#recomeçar-só-o-supabase-local) antes de tentar outra vez.
 
-**Se a linha que não fecha é `auth.users`**, ou se no meio da saída aparece
+**Se a linha que não fecha é de uma tabela de `auth`** (`auth.users`, `auth.identities`…), ou se no meio da saída aparece
 `column ... does not exist` numa tabela de `auth`, recomeçar **não** conserta: o mesmo dump falha
 do mesmo jeito. A causa provável — **hipótese, não medida** — é o login (o schema `auth`) do projeto
 da nuvem estar numa versão mais nova que a do Supabase local que o kit fixa. Nesse caso, pare aqui e
