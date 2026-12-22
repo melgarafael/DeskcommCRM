@@ -875,7 +875,7 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
   "github.com": {
     categoria: "PRODUTO",
     motivo:
-      "repositório do produto, no pedido de estrela (decisão do dono sobre a proposta 9 da estratégia de estrelas): o produto nunca chama o host, quem abre o link é o dono da instalação. Sai só de `enderecoDoPedidoDeEstrela` (`lib/branding.ts`), que devolve `null` se a marca da instalação ou a da organização não é a do produto — o cliente de um revendedor nunca vê este endereço.",
+      "repositório do produto, no pedido de estrela (pedir a estrela dentro do produto é decisão do dono, registrada no doc de decisão 572, de 21/12/2026): o produto nunca chama o host, quem abre o link é o dono da instalação. Sai só de `enderecoDoPedidoDeEstrela` (`lib/branding.ts`), que devolve `null` se a marca da instalação ou a da organização não é a do produto — o cliente de um revendedor nunca vê este endereço.",
   },
   // ── amostra de FORMATO: chega à tela como prévia, não é destino de chamada ──
   "loja.exemplo": {
@@ -1573,9 +1573,10 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // rede na 1ª mensagem; a tela e o prompt recebem o rótulo, nunca o host
       // como destino de chamada. Mesma classe dos três vizinhos desta lista.
       "fb.com",
-      // Decisão escrita (proposta 9 da estratégia de estrelas, aprovada pelo
-      // dono): o repositório do produto no pedido de estrela, categoria
-      // PRODUTO. Ver o caso "PRODUTO é um host só" logo abaixo.
+      // Decisão escrita (doc de decisão 572, de 21/12/2026, onde o dono
+      // responde se o produto pede a estrela): o repositório do produto no
+      // pedido de estrela, categoria PRODUTO. Ver o caso "PRODUTO é um host
+      // só" logo abaixo.
       "github.com",
       // Decisão escrita (spec 24, auditoria de site): substring `google.com/maps`
       // comparada no HTML para detectar endereço/mapa — nunca chamada por causa
