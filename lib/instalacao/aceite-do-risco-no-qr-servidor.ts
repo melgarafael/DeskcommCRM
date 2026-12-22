@@ -10,6 +10,7 @@
  */
 import { createHash } from "node:crypto";
 
+import type { AuditAction } from "@/lib/audit/actions";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger } from "@/lib/logger";
@@ -83,31 +84,57 @@ export async function lerConfiguracaoDoAceiteDoRiscoNoQr(
 }
 
 /**
- * Existe aceite GRAVADO para esta pessoa, nesta organização, nesta sessão e
- * neste texto? É a prova que as rotas do QR e do código de pareamento exigem.
+ * Identidade da auditoria do aceite na chamada de voz (#6386). O pareamento de
+ * voz também vincula um segundo aparelho ao mesmo número e corre o mesmo risco,
+ * então entra na mesma exigência. Como a aceitação acontece ANTES de a sessão
+ * de voz existir (o primeiro pareamento ainda vai criá-la), o recurso é a
+ * organização — não um `channel_session.id` que pode não existir ainda.
+ */
+export const ACEITE_DO_RISCO_NO_QR_DA_VOZ = {
+  action: "voice.qr_risk_accepted",
+  resourceType: "organization",
+} as const;
+
+/**
+ * Existe aceite GRAVADO para esta pessoa, nesta organização e neste texto?
+ * É a prova que as rotas do QR e do código de pareamento exigem.
  *
  * A consulta é na própria `api_audit_log` (append-only), a mesma fonte que o
  * painel de auditoria mostra. Falha de leitura responde "não" — a trava fecha,
  * nunca abre.
+ *
+ * O molde de canal (default) procura `channel.qr_risk_accepted` no
+ * `resource_type` `channel_session` e no `resource_id` da sessão. Chamadas
+ * existentes seguem intactas; a voz passa `action`, `resourceType` e
+ * `resourceId` próprios (e a mesma régua de ator + organização + hash).
  */
 export async function aceiteDoRiscoRegistrado(
   db: SupabaseClient,
   parametros: {
     organizationId: string;
     actorUserId: string;
-    sessaoId: string;
+    /** Sessão de canal (molde default: `channel.qr_risk_accepted`). */
+    sessaoId?: string;
     textoHash: string;
+    /** Sobrescreve a ação auditada; default `channel.qr_risk_accepted`. */
+    action?: AuditAction;
+    /** Sobrescreve o tipo do recurso; default `channel_session`. */
+    resourceType?: string;
+    /** Sobrescreve o id do recurso; default `sessaoId`. */
+    resourceId?: string;
   },
 ): Promise<boolean> {
+  const resourceId = parametros.resourceId ?? parametros.sessaoId;
+  if (!resourceId) return false;
   try {
     const { data, error } = await db
       .from("api_audit_log")
       .select("id")
-      .eq("action", "channel.qr_risk_accepted")
+      .eq("action", parametros.action ?? "channel.qr_risk_accepted")
       .eq("actor_user_id", parametros.actorUserId)
       .eq("organization_id", parametros.organizationId)
-      .eq("resource_type", "channel_session")
-      .eq("resource_id", parametros.sessaoId)
+      .eq("resource_type", parametros.resourceType ?? "channel_session")
+      .eq("resource_id", resourceId)
       .contains("metadata", { texto_hash: parametros.textoHash })
       .limit(1);
     if (error) return false;

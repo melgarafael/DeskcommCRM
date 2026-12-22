@@ -69,6 +69,8 @@ import { ehOperante } from "@/lib/organizacao/operante";
 import { registrarChamadaDeIa } from "@/lib/ai/usage/registrar-chamada";
 import { logger } from "@/lib/logger";
 import { publicarLigacaoPerdida } from "@/lib/voip/evento-de-ligacao-perdida";
+import { destinoProprio } from "./destino-da-voz";
+import { segurarLinha } from "./linha-viva";
 import { linhaDaLigacao } from "./uso-da-sessao";
 
 const supabaseAdmin = createAdminClient();
@@ -356,132 +358,82 @@ async function finalizeAudioSocketCall(uuid: string) {
   });
 }
 
-export async function handleAudioSocketConnection(socket: net.Socket, uuid: string, leftover: Buffer) {
-  const { data: callRow, error } = await supabaseAdmin
-    .from("voice_calls")
-    .select("*")
-    .eq("asterisk_channel_id", uuid)
-    .single();
+/**
+ * Prazo da fase de leitura no banco ao atender uma ligação de voz (#6799).
+ *
+ * A linha já recebe silêncio a cada 20 ms enquanto o banco responde (#6796),
+ * então banco lento não é mais cortado pelo `AudioSocket()` do Asterisk; mas
+ * banco travado (conexão aceita e resposta que não vem) deixaria quem liga em
+ * silêncio até o limite do fetch do Node (~300 s no undici, não medido neste
+ * caminho). 5 s dá folga sobre a leitura normal (centenas de ms; os testes
+ * cobrem até 1 s de banco lento) e encerra a ligação bem antes de quem chamou
+ * desistir ou de o fetch estourar.
+ */
+export const PRAZO_DA_LEITURA_NO_BANCO_MS = 5_000;
 
-  if (error || !callRow) {
-    console.error(`[audiosocket] uuid ${uuid} não corresponde a nenhuma voice_calls — encerrando`);
-    socket.end();
-    return;
-  }
+const PRAZO_VENCIDO = Symbol("prazo-vencido-da-leitura-no-banco");
 
-  // Recusada pela tela enquanto tocava (`lib/voip/recusar-chamada-sip.ts`): a
-  // linha já está `ended`. Fechar o socket devolve o canal ao dialplan, que
-  // desliga (`Hangup()` em [from-trunk-audiosocket]) — sem abrir a sessão de IA,
-  // que é paga por minuto, e sem regravar a linha como `connected`.
-  // SABOTAGEM: remover este bloco = o caso "recusada" de fio-recusada-pela-tela fica vermelho.
-  if (callRow.status === "ended") {
-    console.info(`[audiosocket] chamada ${callRow.id} já encerrada (${callRow.end_reason ?? "sem motivo"}) — desligando`);
-    socket.end();
-    return;
-  }
+/** Marca do prazo compartilhada entre o temporizador e a fase de leitura. */
+type FaseDeLeituraNoBanco = { prazoVencido: boolean };
 
-  // O idioma ATIVO da organização (#6030) — o mesmo `organizations.locale` que
-  // o agente de texto e os avisos já usam. Lido AQUI, em paralelo com o status
-  // da organização, o agente e o claim do `connected` que já acontecem abaixo:
-  // é uma ida ao banco que corre junto, não uma espera antes de abrir o
-  // WebSocket da OpenAI (o bridge abre o WS no construtor e só usa o locale no
-  // `session.update`). Só é aguardado ao montar o contexto, junto do resto.
-  // Falha de leitura não derruba a ligação: cai em português, como todas as
-  // outras leituras de locale do produto (`idiomaDaOrganizacaoDoTurno`).
-  const localeDaLigacao = (async (): Promise<string | null> => {
-    try {
-      const { data: orgDoIdioma, error: localeErr } = await supabaseAdmin
-        .from("organizations")
-        .select("locale")
-        .eq("id", callRow.organization_id)
-        .maybeSingle();
-      if (localeErr) {
-        console.warn(
-          `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sai em português`,
-          localeErr.message,
-        );
-        return null;
-      }
-      return (orgDoIdioma?.locale as string | null | undefined) ?? null;
-    } catch (err) {
+/**
+ * Corre a fase de banco contra o temporizador do prazo. Quem lê recebe a fase
+ * para parar entre uma ida e outra quando o prazo estourar: não abre a ponte
+ * nem grava o claim depois de a ligação já ter sido encerrada. A rejeição de
+ * uma leitura que chegue atrasada é consumida pela própria corrida.
+ */
+async function comPrazoDaLeituraNoBanco<T>(
+  socket: net.Socket,
+  uuid: string,
+  ler: (fase: FaseDeLeituraNoBanco) => Promise<T | null | undefined>,
+): Promise<T | null | undefined> {
+  const fase: FaseDeLeituraNoBanco = { prazoVencido: false };
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
+  const prazo = new Promise<typeof PRAZO_VENCIDO>((resolve) => {
+    temporizador = setTimeout(() => {
+      fase.prazoVencido = true;
+      resolve(PRAZO_VENCIDO);
+    }, PRAZO_DA_LEITURA_NO_BANCO_MS);
+  });
+  try {
+    const resultado = await Promise.race([ler(fase), prazo]);
+    if (resultado === PRAZO_VENCIDO) {
       console.warn(
-        `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sai em português`,
-        err instanceof Error ? err.message : String(err),
+        `[audiosocket] prazo do banco ao atender ${uuid} (${PRAZO_DA_LEITURA_NO_BANCO_MS} ms) — encerrando`,
       );
+      socket.end();
       return null;
     }
-  })();
+    return resultado;
+  } finally {
+    clearTimeout(temporizador);
+  }
+}
 
-  // Organização parada (suspensa, redigida, arquivada) não atende por voz: a
-  // sessão em tempo real é o gasto mais caro por minuto do produto. Falha de
-  // leitura também encerra — sem saber o status, não se abre a sessão paga.
-  const { data: org, error: orgErr } = await supabaseAdmin
-    .from("organizations")
-    .select("status")
-    .eq("id", callRow.organization_id)
-    .maybeSingle();
-  if (orgErr || !ehOperante(org?.status)) {
-    console.warn(`[audiosocket] voz_org_suspensa org ${callRow.organization_id} — encerrando`);
+/**
+ * Atende o AudioSocket. Segura a linha com silêncio enquanto o banco responde
+ * (a ponte assume o silêncio quando nasce), aplica o prazo da leitura no banco
+ * (#6799) e contém a falha: uma exceção aqui encerra ESTA ligação, não o
+ * processo com todas as outras.
+ */
+export async function handleAudioSocketConnection(socket: net.Socket, uuid: string, leftover: Buffer) {
+  const soltarLinha = segurarLinha(socket);
+  try {
+    await atenderAudioSocket(socket, uuid, leftover);
+  } catch (err) {
+    console.error(`[audiosocket] falha ao atender ${uuid}:`, err instanceof Error ? err.message : err);
     socket.end();
-    return;
+  } finally {
+    soltarLinha();
   }
+}
 
-  // Agente da ligação (#6029): `voice_calls.ai_agent_id` manda quando aponta
-  // para um agente de voz da mesma organização; nulo, inválido, de outra org,
-  // de outro canal ou inativo cai no ativo da organização, como antes.
-  const aiAgentId = typeof callRow.ai_agent_id === "string" ? callRow.ai_agent_id.trim() : "";
-  let agent = aiAgentId ? await getVoiceAgentById(callRow.organization_id, aiAgentId) : null;
-  if (aiAgentId && !agent) {
-    console.warn(
-      `[audiosocket] agente de voz ${aiAgentId} não serve pra org ${callRow.organization_id} — usando o agente ativo`,
-    );
-  }
-  if (!agent) {
-    agent = await getActiveVoiceAgent(callRow.organization_id);
-  }
-  if (!agent) {
-    console.error(`[audiosocket] nenhum agente de voz ativo pra org ${callRow.organization_id}`);
-    socket.end();
-    return;
-  }
-
-  // Mesmo acervo que o agente de texto (WhatsApp) já usa — reaproveita
-  // resolverAcervoDoAgente/buscarConhecimento em vez de reimplementar RAG
-  // pro canal de voz. NÃO aguardado aqui: dispara em paralelo com a abertura
-  // do WebSocket da OpenAI dentro do bridge (linha abaixo) -- antes disto
-  // rodava em série (aguardado ANTES de sequer abrir o WS), e a soma dos
-  // dois round-trips era exatamente a demora sentida antes da IA "notar" que
-  // o cliente já estava falando (ver AudioSocketCallContext.knowledgeSourceIdsPromise).
-  const knowledgeSourceIdsPromise = resolverAcervoDoAgente(
-    supabaseAdmin,
-    callRow.organization_id,
-    agent.id,
-  ).catch((err) => {
-    console.error(`[audiosocket] falha ao resolver acervo do agente de voz:`, err);
-    return [] as string[];
-  });
-
-  // O `connected` é um claim: só vale sobre linha que ainda toca. Sem o filtro
-  // de status, a recusa pela tela que chega entre a leitura acima e esta escrita
-  // era sobrescrita, e a IA atendia a ligação recusada. Antes do bridge, para a
-  // sessão paga nem abrir quando o claim perde.
-  const answeredAt = new Date().toISOString();
-  const { data: atendida, error: claimErr } = await supabaseAdmin
-    .from("voice_calls")
-    .update({ status: "connected", answered_at: answeredAt, handled_by: "ai" })
-    .eq("id", callRow.id)
-    .in("status", ["starting", "ringing"])
-    .select("id");
-  if (!atendida || atendida.length === 0) {
-    if (claimErr) console.error(`[audiosocket] falha ao marcar chamada ${callRow.id} como atendida:`, claimErr.message);
-    else console.info(`[audiosocket] chamada ${callRow.id} deixou de tocar antes do atendimento — desligando`);
-    socket.end();
-    return;
-  }
-
-  // Quem está sendo atendido nesta linha. É daqui — e só daqui — que saem o
-  // contato das tools de agenda e o `contact_id` de qualquer marcação.
-  const contactIdDaChamada = (callRow.contact_id as string | null | undefined) ?? null;
+async function atenderAudioSocket(socket: net.Socket, uuid: string, leftover: Buffer) {
+  const preparo = await comPrazoDaLeituraNoBanco(socket, uuid, (fase) =>
+    prepararAtendimento(socket, uuid, fase),
+  );
+  if (!preparo) return;
+  const { callRow, agent, locale, answeredAt, contactIdDaChamada, knowledgeSourceIdsPromise } = preparo;
 
   const bridge = new AudioSocketCallBridge(socket, {
     callId: callRow.id,
@@ -490,9 +442,9 @@ export async function handleAudioSocketConnection(socket: net.Socket, uuid: stri
     voice: agent.voice,
     voiceSpeed: agent.voiceSpeed,
     voiceModel: agent.voiceModel,
-    // Idioma da transcrição (#6030): o locale já lido em paralelo lá em cima.
+    // Idioma da transcrição (#6030): lido na fase de banco, já dentro do prazo.
     // `null` quando a leitura falhou — o bridge cai em `pt`.
-    locale: await localeDaLigacao,
+    locale,
     apiKey: agent.apiKey,
     onTranscriptTurn: (turn) => appendAudioSocketTranscriptTurn(uuid, turn),
     onCallEnded: () => finalizeAudioSocketCall(uuid),
@@ -549,6 +501,208 @@ export async function handleAudioSocketConnection(socket: net.Socket, uuid: stri
   if (leftover.length > 0) socket.emit("data", leftover);
 }
 
+/**
+ * A fase de LEITURA no banco do atendimento (#6799): tudo que precisa ser lido
+ * antes de abrir a ponte e a sessão. Devolve valor falso (`null`/`undefined`)
+ * quando a ligação já foi encerrada (recusa, org suspensa, sem agente, claim
+ * perdido) ou quando o prazo estourou — nesse caso para entre as idas ao banco,
+ * sem abrir a ponte e sem gravar o claim depois do encerramento.
+ */
+async function prepararAtendimento(
+  socket: net.Socket,
+  uuid: string,
+  fase: FaseDeLeituraNoBanco,
+) {
+  const { data: callRow, error } = await supabaseAdmin
+    .from("voice_calls")
+    .select("*")
+    .eq("asterisk_channel_id", uuid)
+    .single();
+  if (fase.prazoVencido) return null;
+
+  if (error || !callRow) {
+    console.error(`[audiosocket] uuid ${uuid} não corresponde a nenhuma voice_calls — encerrando`);
+    socket.end();
+    return;
+  }
+
+  // Recusada pela tela enquanto tocava (`lib/voip/recusar-chamada-sip.ts`): a
+  // linha já está `ended`. Fechar o socket devolve o canal ao dialplan, que
+  // desliga (`Hangup()` em [from-trunk-audiosocket]) — sem abrir a sessão de IA,
+  // que é paga por minuto, e sem regravar a linha como `connected`.
+  // SABOTAGEM: remover este bloco = o caso "recusada" de fio-recusada-pela-tela fica vermelho.
+  if (callRow.status === "ended") {
+    console.info(`[audiosocket] chamada ${callRow.id} já encerrada (${callRow.end_reason ?? "sem motivo"}) — desligando`);
+    socket.end();
+    return;
+  }
+
+  // O idioma ATIVO da organização (#6030) — o mesmo `organizations.locale` que
+  // o agente de texto e os avisos já usam. Lido AQUI, em paralelo com o status
+  // da organização, o agente e o claim do `connected` que já acontecem abaixo:
+  // é uma ida ao banco que corre junto, não uma espera antes de abrir o
+  // WebSocket da OpenAI (o bridge abre o WS no construtor e só usa o locale no
+  // `session.update`). É aguardado logo antes do claim, para que o claim seja a
+  // ÚLTIMA espera da fase de banco (#6799): depois dele não sobra espera em que
+  // o prazo possa vencer com a linha já gravada como `connected`.
+  // Falha de leitura não derruba a ligação: cai em português, como todas as
+  // outras leituras de locale do produto (`idiomaDaOrganizacaoDoTurno`).
+  const localeDaLigacao = (async (): Promise<string | null> => {
+    try {
+      const { data: orgDoIdioma, error: localeErr } = await supabaseAdmin
+        .from("organizations")
+        .select("locale")
+        .eq("id", callRow.organization_id)
+        .maybeSingle();
+      if (localeErr) {
+        console.warn(
+          `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sai em português`,
+          localeErr.message,
+        );
+        return null;
+      }
+      return (orgDoIdioma?.locale as string | null | undefined) ?? null;
+    } catch (err) {
+      console.warn(
+        `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sai em português`,
+        err instanceof Error ? err.message : String(err),
+      );
+      return null;
+    }
+  })();
+
+  // Organização parada (suspensa, redigida, arquivada) não atende por voz: a
+  // sessão em tempo real é o gasto mais caro por minuto do produto. Falha de
+  // leitura também encerra — sem saber o status, não se abre a sessão paga.
+  const { data: org, error: orgErr } = await supabaseAdmin
+    .from("organizations")
+    .select("status")
+    .eq("id", callRow.organization_id)
+    .maybeSingle();
+  if (fase.prazoVencido) return null;
+  if (orgErr || !ehOperante(org?.status)) {
+    console.warn(`[audiosocket] voz_org_suspensa org ${callRow.organization_id} — encerrando`);
+    socket.end();
+    return;
+  }
+
+  // Agente da ligação (#6029): `voice_calls.ai_agent_id` manda quando aponta
+  // para um agente de voz da mesma organização; nulo, inválido, de outra org,
+  // de outro canal ou inativo cai no ativo da organização, como antes.
+  const aiAgentId = typeof callRow.ai_agent_id === "string" ? callRow.ai_agent_id.trim() : "";
+  let agent = aiAgentId ? await getVoiceAgentById(callRow.organization_id, aiAgentId) : null;
+  if (fase.prazoVencido) return null;
+  if (aiAgentId && !agent) {
+    console.warn(
+      `[audiosocket] agente de voz ${aiAgentId} não serve pra org ${callRow.organization_id} — usando o agente ativo`,
+    );
+  }
+  if (!agent) {
+    agent = await getActiveVoiceAgent(callRow.organization_id);
+    if (fase.prazoVencido) return null;
+  }
+  if (!agent) {
+    console.error(`[audiosocket] nenhum agente de voz ativo pra org ${callRow.organization_id}`);
+    socket.end();
+    return;
+  }
+
+  // Mesmo acervo que o agente de texto (WhatsApp) já usa — reaproveita
+  // resolverAcervoDoAgente/buscarConhecimento em vez de reimplementar RAG
+  // pro canal de voz. NÃO aguardado aqui: dispara em paralelo com a abertura
+  // do WebSocket da OpenAI dentro do bridge (linha abaixo) -- antes disto
+  // rodava em série (aguardado ANTES de sequer abrir o WS), e a soma dos
+  // dois round-trips era exatamente a demora sentida antes da IA "notar" que
+  // o cliente já estava falando (ver AudioSocketCallContext.knowledgeSourceIdsPromise).
+  const knowledgeSourceIdsPromise = resolverAcervoDoAgente(
+    supabaseAdmin,
+    callRow.organization_id,
+    agent.id,
+  ).catch((err) => {
+    console.error(`[audiosocket] falha ao resolver acervo do agente de voz:`, err);
+    return [] as string[];
+  });
+
+  // O `connected` é um claim: só vale sobre linha que ainda toca. Sem o filtro
+  // de status, a recusa pela tela que chega entre a leitura acima e esta escrita
+  // era sobrescrita, e a IA atendia a ligação recusada. Antes do bridge, para a
+  // sessão paga nem abrir quando o claim perde.
+  const locale = await localeDaLigacao;
+  if (fase.prazoVencido) return null;
+
+  const answeredAt = new Date().toISOString();
+  const { data: atendida, error: claimErr } = await supabaseAdmin
+    .from("voice_calls")
+    .update({ status: "connected", answered_at: answeredAt, handled_by: "ai" })
+    .eq("id", callRow.id)
+    .in("status", ["starting", "ringing"])
+    .select("id");
+  if (fase.prazoVencido) {
+    // O claim já tinha saído para o banco quando o prazo venceu e o socket foi
+    // encerrado: se ele pegou, a linha ficou `connected` sem ponte, e nada mais
+    // a fecharia (o ChannelDestroyed só casa `ringing`; o recover-stuck-calls
+    // não toca em `connected`).
+    if (atendida && atendida.length > 0) await desfazerAtendimentoSemPonte(callRow);
+    return null;
+  }
+  if (!atendida || atendida.length === 0) {
+    if (claimErr) console.error(`[audiosocket] falha ao marcar chamada ${callRow.id} como atendida:`, claimErr.message);
+    else console.info(`[audiosocket] chamada ${callRow.id} deixou de tocar antes do atendimento — desligando`);
+    socket.end();
+    return;
+  }
+
+  // Quem está sendo atendido nesta linha. É daqui — e só daqui — que saem o
+  // contato das tools de agenda e o `contact_id` de qualquer marcação.
+  const contactIdDaChamada = (callRow.contact_id as string | null | undefined) ?? null;
+
+  return { callRow, agent, locale, answeredAt, contactIdDaChamada, knowledgeSourceIdsPromise };
+}
+
+/**
+ * Desfaz o claim `connected` de uma ligação cuja ponte não abriu porque o prazo
+ * da fase de banco venceu (#6799): a linha volta a dizer o que aconteceu — não
+ * atendida, encerrada por `timeout` —, como o ChannelDestroyed a fecharia se o
+ * claim não tivesse entrado.
+ *
+ * O filtro `status = 'connected'` é a idempotência, como o `ringing` do
+ * ChannelDestroyed: o aviso de ligação perdida só é publicado quando ESTE
+ * update casou a linha. `publicarLigacaoPerdida` é um INSERT sem chave única;
+ * publicar sem conferir o casamento abriria o evento em dobro quando outro
+ * caminho já fechou a linha.
+ */
+async function desfazerAtendimentoSemPonte(callRow: Record<string, unknown>) {
+  const { data: desfeita, error } = await supabaseAdmin
+    .from("voice_calls")
+    .update({
+      status: "ended",
+      end_reason: "timeout",
+      ended_at: new Date().toISOString(),
+      answered_at: null,
+      // O claim grava `ai`; o valor de antes é o da linha lida no início da fase
+      // (a ligação feita daqui já nasce com `handled_by` próprio).
+      handled_by: callRow.handled_by ?? null,
+    })
+    .eq("id", callRow.id as string)
+    .eq("status", "connected")
+    .select("id");
+  if (error) {
+    console.error(`[audiosocket] falha ao desfazer o atendimento da chamada ${callRow.id} depois do prazo:`, error.message);
+    return;
+  }
+  if (!desfeita || desfeita.length === 0) return;
+  console.info(`[audiosocket] chamada ${callRow.id} marcada sem resposta (prazo do banco ao atender)`);
+
+  if (callRow.direction !== "inbound") return;
+  await publicarLigacaoPerdida(supabaseAdmin, {
+    organizationId: callRow.organization_id as string,
+    callId: callRow.id as string,
+    contactId: (callRow.contact_id as string | null) ?? null,
+    peerPhone: (callRow.peer_phone as string | null) ?? null,
+    endReason: "timeout",
+  });
+}
+
 function startAudioSocketServer() {
   const server = net.createServer((socket) => {
     let recvBuffer = Buffer.alloc(0);
@@ -586,7 +740,10 @@ function startAudioSocketServer() {
 // ---------- bootstrap ----------
 
 function assertEnv() {
-  const required = ["ARI_URL", "ARI_WS_URL", "ARI_USERNAME", "ARI_PASSWORD", "OPENAI_API_KEY"];
+  // Com endereço próprio para a voz, a chave é a dele (VOICE_REALTIME_API_KEY).
+  // `destinoProprio` lança aqui, no boot, se a configuração não serve.
+  const required = ["ARI_URL", "ARI_WS_URL", "ARI_USERNAME", "ARI_PASSWORD"];
+  if (!destinoProprio()) required.push("OPENAI_API_KEY");
   const missing = required.filter((k) => !process.env[k]);
   if (missing.length > 0) {
     throw new Error(`[voice-agent] env faltando: ${missing.join(", ")}`);

@@ -13834,6 +13834,7 @@ export const DICIONARIO: Traducoes = {
   "exatamente assim": { es: "exactamente así" },
   "Até lá a agenda funciona normalmente, só não troca compromissos com o Google.": { es: "Mientras tanto, la agenda funciona con normalidad, pero no intercambia citas con Google." },
   "Conecte sua agenda do Google para ver aqui o que já está marcado lá — e enviar para lá o que for marcado aqui.": { es: "Conecta tu Google Calendar para ver aquí las citas que ya tienes en Google y enviarle las que se programen aquí." },
+  "Ao conectar, o sistema vê os horários das suas agendas para não marcar em cima de um compromisso seu, e cria, altera e cancela no Google os atendimentos marcados aqui, com o link do Meet. Dos seus outros eventos, ele guarda só o horário, nunca o título nem a descrição.": { es: "Al conectar, el sistema ve los horarios de tus calendarios para no agendar sobre un compromiso tuyo, y crea, modifica y cancela en Google los compromisos agendados aquí, con el enlace de Meet. De tus otros eventos, solo guarda el horario, nunca el título ni la descripción." },
   "Filtrar o histórico": { es: "Filtrar el historial" },
   "Nada marcado daqui para a frente.": { es: "No hay nada programado de aquí en adelante." },
   "Ninguém esperando confirmação.": { es: "Nadie esperando confirmación." },
@@ -15692,7 +15693,7 @@ export const DICIONARIO: Traducoes = {
   "EEEE, d 'de' MMM": { es: "EEEE, d 'de' MMM" },
   "Cancelando…": { es: "Cancelando…" },
   "Agenda conectada:": { es: "Agenda conectada:" },
-  "Conectar Google": { es: "Conectar Google" },
+  "Conectar com o Google Agenda": { es: "Conectar con Google Calendar" },
   "atendido por": { es: "atendido por" },
 
   // ─── Agenda (módulo inteiro: grade, marcação, histórico, tipos, Google) ───
@@ -18097,6 +18098,14 @@ export const DICIONARIO: Traducoes = {
   "Ative para abrir o guia.": { es: "Actívala para abrir la guía." },
   "Salvar configuração": { es: "Guardar configuración" },
   "Configuração salva.": { es: "Configuración guardada." },
+  "Não pausar a IA antes da primeira resposta do contato (prospecção externa)": {
+    es: "No pausar la IA antes de la primera respuesta del contacto (prospección externa)",
+    en: "Do not pause the AI before the contact's first reply (outbound prospecting)",
+  },
+  "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": {
+    es: "Vale para toda conversación que tu equipo inicie en esta cuenta, hasta que el contacto responda por primera vez. Después, cada mensaje enviado fuera del CRM pausa la IA como siempre.",
+    en: "Applies to every conversation your team starts on this account, until the contact replies for the first time. After that, each message sent outside the CRM pauses the AI as usual.",
+  },
   "Saia do acompanhamento para configurar extensões.": { es: "Sal del modo de seguimiento para configurar extensiones." },
   "Este guia está pronto para uso.": { es: "Esta guía está lista para usar." },
   "Peça a um administrador da organização para ativar este guia.": { es: "Pide a un administrador de la organización que active esta guía." },

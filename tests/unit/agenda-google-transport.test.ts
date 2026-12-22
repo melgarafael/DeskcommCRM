@@ -113,6 +113,8 @@ describe("receiver HTTP real: protocolos Google", () => {
     expect(q.get("pageToken")).toBe("page-two");
     expect(q.has("timeMin")).toBe(false);
     expect(q.has("timeMax")).toBe(false);
+    expect(q.get("singleEvents")).toBe("true");
+    expect(q.get("maxResults")).toBe("250");
     expect(q.get("showDeleted")).toBe("true");
   });
   it("full fixa janela e não envia syncToken", async () => {
@@ -125,6 +127,8 @@ describe("receiver HTTP real: protocolos Google", () => {
     });
     const q = new URL(requests[0]!.path, base).searchParams;
     expect(q.get("timeMin")).toBe(cursor.window_start);
+    expect(q.get("timeMax")).toBe(cursor.window_end);
+    expect(q.get("singleEvents")).toBe("true");
     expect(q.has("syncToken")).toBe(false);
   });
   it("410 é erro de ciclo; adapter não finge página concluída", async () => {

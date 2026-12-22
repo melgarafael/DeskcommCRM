@@ -69,6 +69,24 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
+// O pareamento de voz consulta a exigência do aceite do risco (#6386) pelo
+// admin client. `platform_config` sem linhas = opção desligada (padrão), e o
+// fluxo antigo segue valendo nestes testes; os cenários da trava ficam em
+// `voz-aceite-do-risco-no-qr.test.ts`.
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => {
+      const q = {
+        select: () => q,
+        eq: () => q,
+        contains: () => q,
+        limit: async () => ({ data: [], error: null }),
+        in: async () => ({ data: [], error: null }),
+      };
+      return q;
+    },
+  }),
+}));
 
 beforeEach(() => {
   vi.clearAllMocks();
