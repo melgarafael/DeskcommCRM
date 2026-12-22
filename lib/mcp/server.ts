@@ -25,6 +25,7 @@ import {
 import { z } from "zod";
 
 import { mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
+import { env } from "@/lib/env";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
@@ -51,11 +52,81 @@ const SERVER_VERSION = "0.1.0";
 const NOME_DE_ERRO = /^[a-z][a-z0-9_]{0,60}$/;
 
 /**
- * Um nome de ARGUMENTO com forma de nome. A chave que o chamador mandou é texto
- * dele: só volta na mensagem, e só entra na auditoria, a que couber aqui.
+ * Um nome com forma de nome. Nome é texto de quem chamou — o da chave que a
+ * ferramenta não declara, em qualquer profundidade, e o da ferramenta que não
+ * existe: só volta na mensagem, e só entra na auditoria, o que couber aqui.
  */
 const NOME_DE_ARGUMENTO = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const TETO_DE_NOMES = 20;
+
+/**
+ * Chaves que o CLIENTE põe em `arguments` por conta própria, em toda chamada,
+ * sem que o modelo as tenha escolhido. Quando a ferramenta não declara a chave,
+ * ela é descartada antes da validação, como sempre foi: recusá-la derrubaria
+ * toda chamada desse cliente, e quem o opera não tem onde desligar o envio.
+ * Ferramenta que DECLARA uma delas recebe o valor e o confere pelo esquema dela.
+ *
+ * As quatro são do nó de agente do n8n (MCP Client Tool), e os dois relatos
+ * abaixo listam as quatro:
+ *   - `sessionId`, `action`, `chatInput`:
+ *     https://community.n8n.io/t/question-about-the-behavior-of-mcp-client-tool-http-streaming/228170
+ *   - `toolCallId`, a que o n8n passou a mandar por último:
+ *     https://community.n8n.io/t/mcp-client-node-now-includes-toolcallid-in-tool-calls-bug/219307
+ *
+ * Outro cliente com o mesmo hábito entra aqui, com a origem ao lado. Enquanto
+ * não entra, quem o opera tem a válvula `MCP_UNKNOWN_ARGUMENTS=ignore`.
+ */
+const CHAVES_QUE_O_CLIENTE_INJETA: ReadonlySet<string> = new Set(["sessionId", "action", "chatInput", "toolCallId"]);
+
+function semChavesDoCliente(shape: z.ZodRawShape, recebidos: unknown): unknown {
+  if (typeof recebidos !== "object" || recebidos === null || Array.isArray(recebidos)) return recebidos;
+  return Object.fromEntries(
+    Object.entries(recebidos).filter(([k]) => !CHAVES_QUE_O_CLIENTE_INJETA.has(k) || Object.hasOwn(shape, k)),
+  );
+}
+
+/** `MCP_UNKNOWN_ARGUMENTS=ignore` (lib/env.ts). Qualquer outro valor é `reject`. */
+const IGNORAR_DESCONHECIDO = /^\s*ignore\s*$/i;
+
+/** Dos nomes que o chamador mandou, os que voltam — e quantos ficaram de fora. */
+function nomesQueVoltam(chaves: readonly string[], aspas = ""): { nomes: string[]; ocultos: number; texto: string } {
+  const nomes = chaves.filter((k) => NOME_DE_ARGUMENTO.test(k)).slice(0, TETO_DE_NOMES);
+  const ocultos = chaves.length - nomes.length;
+  const texto = [nomes.map((n) => aspas + n + aspas).join(", "), ocultos > 0 ? `(+${ocultos} not shown)` : ""]
+    .filter(Boolean)
+    .join(" ");
+  return { nomes, ocultos, texto };
+}
+
+/**
+ * Quantos passos do caminho de um problema, a partir da raiz, são chave que o
+ * ESQUEMA declara (ou posição numa lista). O que vem depois é texto de quem
+ * chamou — a chave de um `z.record`, por exemplo. Tipo que esta função não abre
+ * encerra a conta: o caminho sai mais curto, nunca mais longo.
+ */
+function passosDoEsquema(raiz: z.core.$ZodType, caminho: readonly PropertyKey[]): number {
+  let nos: z.core.$ZodType[] = [raiz];
+  let passos = 0;
+  for (const passo of caminho) {
+    const proximos: z.core.$ZodType[] = [];
+    for (let no = nos.pop(); no !== undefined; no = nos.pop()) {
+      const def = (no as z.core.$ZodTypes)._zod.def;
+      if ("innerType" in def) nos.push(def.innerType);
+      else if (def.type === "pipe") nos.push(def.in);
+      else if (def.type === "union") nos.push(...def.options);
+      else if (def.type === "array") {
+        if (typeof passo === "number") proximos.push(def.element);
+      } else if (def.type === "object" && typeof passo === "string" && Object.hasOwn(def.shape, passo)) {
+        const filho = def.shape[passo];
+        if (filho) proximos.push(filho);
+      }
+    }
+    if (proximos.length === 0) break;
+    nos = proximos;
+    passos++;
+  }
+  return passos;
+}
 
 /**
  * A recusa de uma chamada cujos argumentos não passam no esquema da ferramenta.
@@ -64,13 +135,14 @@ const TETO_DE_NOMES = 20;
  * declarado é o MESMO texto que o SDK montava (o formatador é o dele). Para
  * argumento que a ferramenta não declara diz quais são e quais ela aceita, e
  * com isso o modelo que errou o nome se corrige na chamada seguinte. Só NOMES:
- * o valor recebido não volta.
+ * o valor recebido não volta, e o nome passa por `nomesQueVoltam` na raiz e
+ * dentro de um objeto aninhado.
  *
  * `recusados` é o que a auditoria guarda: o campo e o tipo do problema.
  */
 function recusaDeArgumento(
   toolName: string,
-  shape: z.ZodRawShape,
+  esquema: z.ZodObject,
   issues: readonly z.core.$ZodIssue[],
 ): {
   motivo: "argumento_desconhecido" | "argumento_invalido";
@@ -84,22 +156,31 @@ function recusaDeArgumento(
   for (const issue of issues) {
     if (issue.code === "unrecognized_keys" && issue.path.length === 0) {
       desconhecido = true;
-      const nomes = issue.keys.filter((k) => NOME_DE_ARGUMENTO.test(k)).slice(0, TETO_DE_NOMES);
-      const ocultos = issue.keys.length - nomes.length;
-      const aceitos = Object.keys(shape);
-      const quais = [nomes.join(", "), ocultos > 0 ? `(+${ocultos} not shown)` : ""].filter(Boolean).join(" ");
+      const { nomes, ocultos, texto } = nomesQueVoltam(issue.keys);
+      const aceitos = Object.keys(esquema.shape);
       linhas.push(
-        `unknown argument(s): ${quais}. ` +
+        `unknown argument(s): ${texto}. ` +
           (aceitos.length > 0 ? `This tool accepts: ${aceitos.join(", ")}.` : "This tool accepts no arguments."),
       );
       for (const campo of nomes) recusados.set(campo, { campo, problema: issue.code });
       if (ocultos > 0) recusados.set("", { campo: "(não mostrado)", problema: issue.code, quantos: ocultos });
     } else {
-      demais.push(issue);
-      // Só o campo DECLARADO: o resto do caminho pode ser chave que o chamador
-      // escreveu (dentro de um `z.record`, por exemplo).
-      const raiz = issue.path[0];
-      const campo = typeof raiz === "string" && Object.hasOwn(shape, raiz) ? raiz : "(raiz)";
+      // O caminho sai só até onde é chave do esquema, e a chave que um objeto
+      // aninhado não declara passa pelo filtro da raiz. Com tudo dentro do
+      // filtro, o texto é o mesmo que o formatador do SDK montava.
+      const path = issue.path.slice(0, passosDoEsquema(esquema, issue.path));
+      demais.push(
+        issue.code === "unrecognized_keys"
+          ? {
+              ...issue,
+              path,
+              message: `Unrecognized key${issue.keys.length > 1 ? "s" : ""}: ${nomesQueVoltam(issue.keys, '"').texto}`,
+            }
+          : { ...issue, path },
+      );
+      // Na auditoria, só o campo DECLARADO na raiz.
+      const raiz = path[0];
+      const campo = typeof raiz === "string" ? raiz : "(raiz)";
       recusados.set(`${campo}:${issue.code}`, { campo, problema: issue.code });
     }
   }
@@ -111,7 +192,9 @@ function recusaDeArgumento(
       ErrorCode.InvalidParams,
       `Input validation error: Invalid arguments for tool ${toolName}: ${linhas.join("\n")}`,
     ).message,
-    recusados: [...recusados.values()].slice(0, TETO_DE_NOMES),
+    // Sem corte aqui: os nomes já vêm no teto, e o resto é limitado pelo
+    // esquema (campos declarados × tipos de problema).
+    recusados: [...recusados.values()],
   };
 }
 
@@ -174,39 +257,11 @@ export function createMcpServer(
     // com `periodo` e `created_after` devolveu o histórico inteiro, sem erro, e o
     // agente contou ao dono como se fosse o mês. Só a RAIZ muda: o campo que a
     // ferramenta declara aberto (`z.record`) segue aceitando o que aceitava.
+    // Duas exceções, as duas de quem OPERA e não do modelo: as chaves que o
+    // cliente injeta sozinho (`CHAVES_QUE_O_CLIENTE_INJETA`) e a válvula
+    // `MCP_UNKNOWN_ARGUMENTS=ignore`, que devolve o `z.object` de antes.
     const chamar = async (recebidos: unknown): Promise<CallToolResult> => {
       const startedAt = Date.now();
-      const validado = await z.strictObject(tool.inputSchema).safeParseAsync(recebidos ?? {});
-      const recusaDosArgumentos = validado.success
-        ? null
-        : recusaDeArgumento(tool.name, tool.inputSchema, validado.error.issues);
-      // A MESMA higiene do outro ingresso (`lib/ai/runtime/tools.ts`), pela
-      // mesma razão: um uuid de aterro em campo opcional vira filtro por um
-      // id que não existe, e o resultado vazio é lido como "não há". Aqui é o
-      // caminho do MCP externo; lá é o do agente. Os dois entram no mesmo
-      // handler, então os dois higienizam — deixar um de fora seria fechar a
-      // porta e esquecer a janela. Ver `lib/mcp/uuid-de-aterro.ts`.
-      const higiene = higienizarUuidsDeAterro(
-        tool.inputSchema as Record<string, z.ZodTypeAny>,
-        (validado.success ? validado.data : {}) as Record<string, unknown>,
-      );
-      // O irmão do uuid (#6253), pelo mesmo motivo: um `@example.com` em
-      // campo opcional é o "não sei" do modelo e compra a recusa
-      // `convidado_fora_da_equipe` antes de reservar. Ver
-      // `lib/mcp/email-de-aterro.ts`.
-      const higieneEmail = higienizarEmailsDeAterro(
-        tool.inputSchema as Record<string, z.ZodTypeAny>,
-        higiene.limpos,
-      );
-      const args = higieneEmail.limpos;
-      // Chamada que não passou na validação não tem argumento conferido para
-      // guardar: a linha leva o nome do campo e o tipo do problema.
-      const argsAudit =
-        recusaDosArgumentos !== null
-          ? { recusados: recusaDosArgumentos.recusados }
-          : tool.redigirParaAuditoria
-            ? tool.redigirParaAuditoria(args)
-            : args;
       const ctx: McpContext = {
         ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
         organizationId: auth.organizationId,
@@ -217,8 +272,48 @@ export function createMcpServer(
         requestId,
         supabase,
       };
+      // Até a validação terminar não há argumento conferido para guardar.
+      let argsAudit: Record<string, unknown> = {};
 
+      // A validação mora DENTRO do `try`: o zod não captura o que um `refine`
+      // ou `transform` lança, e o `catch` abaixo é quem audita e responde.
       try {
+        const esquema = IGNORAR_DESCONHECIDO.test(env.MCP_UNKNOWN_ARGUMENTS)
+          ? z.object(tool.inputSchema)
+          : z.strictObject(tool.inputSchema);
+        const validado = await esquema.safeParseAsync(semChavesDoCliente(tool.inputSchema, recebidos ?? {}));
+        const recusaDosArgumentos = validado.success
+          ? null
+          : recusaDeArgumento(tool.name, esquema, validado.error.issues);
+        // A MESMA higiene do outro ingresso (`lib/ai/runtime/tools.ts`), pela
+        // mesma razão: um uuid de aterro em campo opcional vira filtro por um
+        // id que não existe, e o resultado vazio é lido como "não há". Aqui é o
+        // caminho do MCP externo; lá é o do agente. Os dois entram no mesmo
+        // handler, então os dois higienizam. É só a HIGIENE que os dois têm em
+        // comum: o argumento que a ferramenta não declara é recusado aqui e
+        // segue descartado em silêncio lá. Ver `lib/mcp/uuid-de-aterro.ts`.
+        const higiene = higienizarUuidsDeAterro(
+          tool.inputSchema as Record<string, z.ZodTypeAny>,
+          (validado.success ? validado.data : {}) as Record<string, unknown>,
+        );
+        // O irmão do uuid (#6253), pelo mesmo motivo: um `@example.com` em
+        // campo opcional é o "não sei" do modelo e compra a recusa
+        // `convidado_fora_da_equipe` antes de reservar. Ver
+        // `lib/mcp/email-de-aterro.ts`.
+        const higieneEmail = higienizarEmailsDeAterro(
+          tool.inputSchema as Record<string, z.ZodTypeAny>,
+          higiene.limpos,
+        );
+        const args = higieneEmail.limpos;
+        // Chamada que não passou na validação não tem argumento conferido para
+        // guardar: a linha leva o nome do campo e o tipo do problema.
+        argsAudit =
+          recusaDosArgumentos !== null
+            ? { recusados: recusaDosArgumentos.recusados }
+            : tool.redigirParaAuditoria
+              ? tool.redigirParaAuditoria(args)
+              : args;
+
         // ANTES de escopo e papel: quem está em laço estourando o teto não
         // deve pagar o custo de mais nada. Dentro do `try` de propósito — o
         // `catch` abaixo é quem AUDITA, e recusa sem rastro em
@@ -376,22 +471,39 @@ export function createMcpServer(
   // conferindo o pedido e o resultado contra o protocolo. Só `arguments` chega
   // à ferramenta: `_meta` e o resto do envelope ficam de fora.
   //
-  // ponytail: o SDK também validaria `outputSchema` aqui. Nenhuma ferramenta
-  // declara um; a que declarar precisa dessa conferência neste tratador.
+  // ponytail: três conferências do tratador do SDK ficaram de fora, todas sem
+  // efeito hoje. (1) `outputSchema`: nenhuma ferramenta declara um; a que
+  // declarar precisa dessa conferência aqui. (2) `maxToolInputElements`: a
+  // opção não é passada ao `new McpServer` lá em cima; quem passar tem de
+  // aplicar o teto neste tratador, porque o do SDK não roda mais. (3) o estado
+  // `enabled`: `chamadas` é montado uma vez, então `registerTool`, `.disable()`
+  // ou `.remove()` feito no `McpServer` DEPOIS de `createMcpServer` aparece no
+  // `tools/list` e não no `tools/call`. Ninguém faz isso (o único chamador
+  // conecta e atende); quem fizer atualiza `chamadas` junto.
   if (chamadas.size > 0) {
     server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
-      const chamar = chamadas.get(request.params.name);
-      if (chamar) return chamar(request.params.arguments);
-      // O mesmo texto que o SDK devolvia.
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: new McpError(ErrorCode.InvalidParams, `Tool ${request.params.name} not found`).message,
-          },
-        ],
-      };
+      const { name } = request.params;
+      const chamar = chamadas.get(name);
+      if (!chamar) {
+        // O mesmo texto que o SDK devolvia — com o nome só quando ele tem forma
+        // de nome: é texto de quem chamou.
+        const texto = NOME_DE_ARGUMENTO.test(name) ? `Tool ${name} not found` : "Tool not found";
+        return { isError: true, content: [{ type: "text", text: new McpError(ErrorCode.InvalidParams, texto).message }] };
+      }
+      try {
+        return await chamar(request.params.arguments);
+      } catch (err) {
+        // `chamar` já responde pelo que a validação e a ferramenta lançam. Aqui
+        // só chega o que falhou no próprio tratamento — a escrita da auditoria,
+        // por exemplo. Sem esta rede sairia como erro do protocolo.
+        logger.error("[mcp] a chamada falhou fora do tratamento da ferramenta", {
+          tool_name: name,
+          organization_id: auth.organizationId,
+          request_id: requestId,
+          error: mensagemDoErro(err).slice(0, 500),
+        });
+        return { isError: true, content: [{ type: "text", text: "unknown_error" }] };
+      }
     });
   }
 

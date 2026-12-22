@@ -14,12 +14,18 @@ O que muda na resposta de `tools/call`:
 
 O que não muda:
 
-- A lista de ferramentas que o agente recebe (`tools/list`) é a mesma.
+- Quem usa o n8n não precisa mexer em nada. Os quatro argumentos que o nó de agente do n8n põe sozinho em toda chamada (`sessionId`, `action`, `chatInput` e `toolCallId`) continuam sendo ignorados.
+- O que cada ferramenta publica sobre os próprios argumentos em `tools/list` é o mesmo.
 - Campos que aceitam chaves livres, como `custom_fields`, continuam aceitando.
 - A conferência vale para os argumentos da chamada. Dentro de um argumento que é uma lista ou um objeto, uma chave a mais continua sendo tratada como cada ferramenta já tratava.
 
 ## Requer atenção
 
-Só precisa agir quem tem uma integração própria ligada ao CRM pelo MCP, e só se ela manda em alguma chamada um argumento que a ferramenta não tem. Essa chamada funcionava, porque o argumento era ignorado, e passa a voltar com erro, sem executar. Antes de atualizar, confira com quem construiu a integração se os argumentos que ela manda são os que cada ferramenta lista. Depois de atualizar, a própria mensagem de erro diz qual argumento sobrou e quais são aceitos.
+Só precisa agir quem tem uma integração ligada ao CRM pelo MCP que manda, em alguma chamada, um argumento que a ferramenta não tem. Essa chamada funcionava, porque o argumento era ignorado, e passa a voltar com erro, sem executar. Quem usa o CRM só pelas telas, só o assistente de atendimento do próprio CRM, ou o n8n sem argumento inventado por conta própria, não precisa fazer nada.
 
-Quem usa o CRM só pelas telas, ou só o assistente de atendimento do próprio CRM, não precisa fazer nada.
+Se uma integração parar depois de atualizar:
+
+1. Leia a mensagem de erro que ela recebeu. Ela traz o nome do argumento que sobrou (`unknown argument(s): ...`) e a lista dos que a ferramenta aceita.
+2. Se dá para corrigir a integração, tire esse argumento da chamada.
+3. Se não dá, porque é o programa usado na integração que acrescenta o argumento sozinho, abra o arquivo `.env` da instalação, acrescente a linha `MCP_UNKNOWN_ARGUMENTS=ignore` e recrie o app (o comando está em `docs/runbooks/deploy.md`). O CRM volta a ignorar argumento a mais, como fazia antes. Valor inválido continua recusado.
+4. Abra uma issue no repositório do DeskComm com o nome do argumento e o programa que o manda. Ele entra na lista do que o CRM ignora sozinho, e a linha do `.env` deixa de ser necessária.
