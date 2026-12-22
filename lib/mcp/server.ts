@@ -33,7 +33,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { auditMcpToolCall } from "./audit";
 import { McpAuthError, ensureRole, ensureScope, type McpAuthResult } from "./auth";
 import { recusaDaChamada, rotuloDaRecusa } from "./desfecho-da-chamada";
-import { verificarTetoMcp } from "./rate-limit";
+import { verificarTetoDaFerramenta, verificarTetoMcp } from "./rate-limit";
 import { tamanhoDoResultado } from "./resultado-bytes";
 import { allTools } from "./tools";
 import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "./tools/catalog";
@@ -355,6 +355,11 @@ export function createMcpServer(
         }
         ensureScope(auth.scopes, tool.requiresScope);
         ensureRole(auth.role, tool.requiresRole);
+        // O teto próprio vem DEPOIS do papel: a chamada recusada não lê nada,
+        // e não pode gastar a cota de quem tem o papel.
+        if (tool.tetoPorMinuto !== undefined) {
+          await verificarTetoDaFerramenta(auth, tool.name, tool.tetoPorMinuto);
+        }
 
         const result = await tool.handler(args as never, ctx);
         const durationMs = Date.now() - startedAt;
