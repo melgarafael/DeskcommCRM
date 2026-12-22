@@ -11,6 +11,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
 
+const downloadMock = vi.fn();
+vi.mock("@/lib/automation/outbound-fetch", () => ({
+  fetchNoEnderecoConferido: (...args: unknown[]) => downloadMock(...args),
+}));
+const IP_DO_PROVEDOR = { address: "93.184.216.34", family: 4 };
+vi.mock("node:dns/promises", () => {
+  const lookup = async () => [IP_DO_PROVEDOR];
+  return { lookup, default: { lookup } };
+});
+
 let redeDaSessao: string | null = "tiktok";
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -61,6 +71,7 @@ async function recusa(promessa: Promise<unknown>) {
 
 beforeEach(() => {
   fetchMock.mockReset();
+  downloadMock.mockReset();
   redeDaSessao = "tiktok";
 });
 
@@ -120,11 +131,15 @@ describe("adapter das redes sociais: conta do TikTok", () => {
 describe("mídia recebida nas redes sociais", () => {
   it("é link direto: o pedido sai sem a chave do provedor", async () => {
     // IP literal público e o domínio do provedor: o segundo é o que distingue.
-    for (const url of ["https://1.1.1.1/foto.png", "https://zernio.com/api/v1/exemplo"]) {
-      fetchMock.mockResolvedValueOnce(new Response("ok", { headers: { "content-type": "image/png" } }));
+    for (const [url, endereco] of [
+      ["https://1.1.1.1/foto.png", { address: "1.1.1.1", family: 4 }],
+      ["https://zernio.com/api/v1/exemplo", IP_DO_PROVEDOR],
+    ] as const) {
+      downloadMock.mockResolvedValueOnce(new Response("ok", { headers: { "content-type": "image/png" } }));
       await socialAdapter.fetchInboundMedia!({ organizationId: ORG, sessionRef: CREDS.accountId, url });
-      expect(new Headers(fetchMock.mock.calls.at(-1)![1]?.headers).get("authorization")).toBeNull();
+      expect(new Headers(downloadMock.mock.calls.at(-1)![1]?.headers).get("authorization")).toBeNull();
+      expect(downloadMock.mock.calls.at(-1)![2]).toEqual([endereco]);
     }
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(downloadMock).toHaveBeenCalledTimes(2);
   });
 });

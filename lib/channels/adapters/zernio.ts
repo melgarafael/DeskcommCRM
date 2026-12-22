@@ -34,13 +34,15 @@
  *    conviverem.
  */
 import { createAdminClient } from "@/lib/supabase/admin";
-import { MAX_MEDIA_BYTES, MediaTooLargeError, type FetchedMedia } from "@/lib/messaging/media/types";
+import { lerMidiaComTeto } from "@/lib/messaging/media/ler-midia-com-teto";
+import type { FetchedMedia } from "@/lib/messaging/media/types";
 
 import { resolveZernioCreds } from "../zernio/credentials";
 import { zernioTemplateOps } from "../zernio/templates";
 import { zernioReportConversion } from "../zernio/conversoes";
 import { parametrosDoParceiro } from "../zernio/parametros-do-modelo";
 import type { TemplateContract } from "../meta/template-contract";
+import { fetchNoEnderecoConferido } from "@/lib/automation/outbound-fetch";
 import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
 import { enderecoDaMidiaDoProvedor, zernioMediaFetchInit } from "../zernio/webhook";
@@ -391,11 +393,11 @@ export const zernioAdapter: ChannelAdapter = {
     // não dá para remontá-la sobre uma base fixa como no irmão WAHA. Vale o par
     // que o repo já usa em `lib/automation/actions/call-webhook.ts`: o textual
     // recusa de graça o que dá (esquema, http em produção, faixa privada) e o
-    // outro paga o DNS e julga o IP resolvido.
+    // outro paga o DNS e julga o IP resolvido, que é o endereço da conexão.
     assertSafeOutboundUrl(input.url);
-    await assertDestinoResolvidoSeguro(new URL(input.url).hostname);
-
     const anunciada = new URL(input.url);
+    const enderecos = await assertDestinoResolvidoSeguro(anunciada.hostname);
+
     const daApiDoProvedor = anunciada.origin === new URL(creds.baseUrl).origin;
     const endereco = daApiDoProvedor
       ? enderecoDaMidiaDoProvedor(anunciada, creds.baseUrl, input.sessionRef)
@@ -403,19 +405,20 @@ export const zernioAdapter: ChannelAdapter = {
     if (!endereco) throw new Error("zernio_media_untrusted_url");
 
     const signal = AbortSignal.timeout(MEDIA_TIMEOUT_MS);
-    let res = await fetch(endereco, {
-      ...(daApiDoProvedor ? zernioMediaFetchInit(creds.apiKey) : {}),
-      redirect: "manual",
-      signal,
-    });
+    let res = await fetchNoEnderecoConferido(
+      endereco,
+      { ...(daApiDoProvedor ? zernioMediaFetchInit(creds.apiKey) : {}), signal },
+      enderecos,
+    );
     const desvio = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
     if (desvio) {
       // Um desvio só, conferido como o primeiro endereço e sem a chave — a
       // mesma regra do download de mídia do SMS (`lib/channels/sms/twilio.ts`).
       const destino = new URL(desvio, endereco);
       assertSafeOutboundUrl(destino.toString());
-      await assertDestinoResolvidoSeguro(destino.hostname);
-      res = await fetch(destino.toString(), { redirect: "error", signal });
+      const enderecosDoDestino = await assertDestinoResolvidoSeguro(destino.hostname);
+      await res.body?.cancel().catch(() => undefined);
+      res = await fetchNoEnderecoConferido(destino, { signal }, enderecosDoDestino);
     }
     if (!res.ok) {
       // 400 costuma ser mídia já descartada pela plataforma, e 401 credencial —
@@ -424,9 +427,7 @@ export const zernioAdapter: ChannelAdapter = {
       throw new Error(`zernio_media_failed: ${res.status} ${res.statusText}`.trim());
     }
 
-    if (Number(res.headers.get("content-length") ?? 0) > MAX_MEDIA_BYTES) throw new MediaTooLargeError();
-    const buffer = Buffer.from(await res.arrayBuffer());
-    if (buffer.byteLength > MAX_MEDIA_BYTES) throw new MediaTooLargeError();
+    const buffer = await lerMidiaComTeto(res);
     // O `content-type` da resposta manda sobre a dica do webhook: é o que o
     // arquivo REALMENTE é, e é ele que vai no `contentType` do upload.
     const mime = res.headers.get("content-type")?.split(";")[0]?.trim() || input.hintMime || "application/octet-stream";

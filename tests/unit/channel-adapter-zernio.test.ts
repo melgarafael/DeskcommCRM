@@ -20,6 +20,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
 
+/** O download de mídia: endereço, pedido e os IPs conferidos em que ele conecta. */
+const downloadMock = vi.fn();
+vi.mock("@/lib/automation/outbound-fetch", () => ({
+  fetchNoEnderecoConferido: (...args: unknown[]) => downloadMock(...args),
+}));
+const IP_DO_PROVEDOR = { address: "93.184.216.34", family: 4 };
+vi.mock("node:dns/promises", () => {
+  const lookup = async () => [IP_DO_PROVEDOR];
+  return { lookup, default: { lookup } };
+});
+
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 
 const credsRef: { current: unknown } = { current: null };
@@ -63,6 +74,7 @@ const corpo = () => JSON.parse(ultimaChamada().init.body ?? "{}") as Record<stri
 
 beforeEach(() => {
   fetchMock.mockReset();
+  downloadMock.mockReset();
   credsRef.current = CREDS;
 });
 
@@ -428,12 +440,12 @@ describe("fetchInboundMedia não busca onde o payload mandar", () => {
   for (const [rotulo, url] of PROIBIDAS) {
     it(`recusa ${rotulo} — e sem chamar fetch`, async () => {
       credsRef.current = CREDS;
-      fetchMock.mockClear();
+      downloadMock.mockClear();
       await expect(
         zernioAdapter.fetchInboundMedia!({ organizationId: ORG, sessionRef: CREDS.accountId, url }),
       ).rejects.toThrow();
       expect(
-        fetchMock,
+        downloadMock,
         "a credencial não pode sair: o guard tem de barrar ANTES do fetch",
       ).not.toHaveBeenCalled();
     });
@@ -443,45 +455,47 @@ describe("fetchInboundMedia não busca onde o payload mandar", () => {
     // Sem este caso, um guard que recusasse TUDO deixaria os de cima verdes e
     // quebraria a feature em silêncio.
     credsRef.current = CREDS;
-    fetchMock.mockClear();
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      arrayBuffer: async () => new ArrayBuffer(4),
-      headers: new Headers({ "content-type": "image/png" }),
-    });
+    downloadMock.mockClear();
+    downloadMock.mockResolvedValueOnce(
+      new Response(new ArrayBuffer(4), { headers: { "content-type": "image/png" } }),
+    );
     const r = await zernioAdapter.fetchInboundMedia!({
       organizationId: ORG,
       sessionRef: CREDS.accountId,
       url: "https://zernio.com/api/v1/whatsapp/media/abc123",
     });
     expect(r.mime).toBe("image/png");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(downloadMock).toHaveBeenCalledTimes(1);
   });
 
   const baixar = (url: string) => {
     credsRef.current = CREDS;
     return zernioAdapter.fetchInboundMedia!({ organizationId: ORG, sessionRef: CREDS.accountId, url });
   };
+  const ultimoDownload = () => {
+    const [url, init, enderecos] = downloadMock.mock.calls.at(-1)!;
+    return { url: String(url), init: init as RequestInit, enderecos };
+  };
   const imagem = () => new Response(new ArrayBuffer(4), { headers: { "content-type": "image/png" } });
 
   const MIDIA = "https://zernio.com/api/v1/whatsapp/media/abc123";
 
   it("a mídia do WhatsApp sai com a chave e com a conta do próprio canal", async () => {
-    fetchMock.mockImplementation(async () => imagem());
+    downloadMock.mockImplementation(async () => imagem());
     for (const query of ["", `?accountId=${CREDS.accountId}`, "?accountId=outra&x=1#y"]) {
       await baixar(MIDIA + query);
-      expect(ultimaChamada().url).toBe(`${MIDIA}?accountId=${CREDS.accountId}`);
-      expect(ultimaChamada().init.headers).toEqual({ Authorization: "Bearer sk_test" });
+      expect(ultimoDownload().url).toBe(`${MIDIA}?accountId=${CREDS.accountId}`);
+      expect(ultimoDownload().init.headers).toEqual({ Authorization: "Bearer sk_test" });
+      expect(ultimoDownload().enderecos).toEqual([IP_DO_PROVEDOR]);
     }
   });
 
   it("link direto sai como veio e sem a chave", async () => {
-    fetchMock.mockImplementation(async () => imagem());
+    downloadMock.mockImplementation(async () => imagem());
     // IP literal público: não depende de DNS na máquina do teste.
     await baixar("https://1.1.1.1/foto.png?assinatura=1");
-    expect(ultimaChamada().url).toBe("https://1.1.1.1/foto.png?assinatura=1");
-    expect(ultimaChamada().init.headers).toBeUndefined();
+    expect(ultimoDownload().url).toBe("https://1.1.1.1/foto.png?assinatura=1");
+    expect(ultimoDownload().init.headers).toBeUndefined();
   });
 
   it.each([
@@ -494,30 +508,32 @@ describe("fetchInboundMedia não busca onde o payload mandar", () => {
     "/outra/api/v1/whatsapp/media/abc",
   ])("na API do provedor, só a rota de mídia: %s", async (caminho) => {
     await expect(baixar(`https://zernio.com${caminho}`)).rejects.toThrow("zernio_media_untrusted_url");
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(downloadMock).not.toHaveBeenCalled();
   });
 
   it("arquivo acima do teto é recusado, declarado ou não", async () => {
     const grande = (headers: Record<string, string>, bytes = 1) =>
-      ({ ok: true, status: 200, headers: new Headers(headers), arrayBuffer: async () => new ArrayBuffer(bytes) });
-    fetchMock.mockResolvedValueOnce(grande({ "content-length": String(MAX_MEDIA_BYTES + 1) }));
+      new Response(new ArrayBuffer(bytes), { headers });
+    downloadMock.mockResolvedValueOnce(grande({ "content-length": String(MAX_MEDIA_BYTES + 1) }));
     await expect(baixar(MIDIA)).rejects.toThrow(MediaTooLargeError);
-    fetchMock.mockResolvedValueOnce(grande({}, MAX_MEDIA_BYTES + 1));
+    downloadMock.mockResolvedValueOnce(grande({}, MAX_MEDIA_BYTES + 1));
     await expect(baixar(MIDIA)).rejects.toThrow(MediaTooLargeError);
   });
 
   it("um desvio é conferido e seguido sem a chave", async () => {
-    fetchMock.mockReset();
+    downloadMock.mockReset();
     const desvio = (location: string) => new Response(null, { status: 302, headers: { location } });
-    fetchMock.mockResolvedValueOnce(desvio("https://1.1.1.1/foto.png")).mockResolvedValueOnce(imagem());
+    downloadMock.mockResolvedValueOnce(desvio("https://1.1.1.1/foto.png")).mockResolvedValueOnce(imagem());
     expect((await baixar("https://zernio.com/api/v1/whatsapp/media/abc123")).mime).toBe("image/png");
-    expect(ultimaChamada()).toMatchObject({ url: "https://1.1.1.1/foto.png", init: { redirect: "error" } });
-    expect(ultimaChamada().init.headers).toBeUndefined();
+    expect(ultimoDownload()).toMatchObject({
+      url: "https://1.1.1.1/foto.png",
+      enderecos: [{ address: "1.1.1.1", family: 4 }],
+    });
+    expect(ultimoDownload().init.headers).toBeUndefined();
 
-    fetchMock.mockReset();
-    fetchMock.mockResolvedValueOnce(desvio("http://10.0.0.5/interno"));
+    downloadMock.mockReset();
+    downloadMock.mockResolvedValueOnce(desvio("http://10.0.0.5/interno"));
     await expect(baixar("https://zernio.com/api/v1/whatsapp/media/abc123")).rejects.toThrow();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ redirect: "manual" });
+    expect(downloadMock).toHaveBeenCalledTimes(1);
   });
 });
