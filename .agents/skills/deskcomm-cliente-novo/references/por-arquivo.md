@@ -2,13 +2,25 @@
 
 ## O que foi medido no código (setembro de 2026, v1.17.0)
 
-- A chave de API (`dsk_…`, tela Configurações › Tokens de API) vale **só** na porta do MCP
-  (`/api/mcp`). O MCP tem ações de operação (leads, mensagens, agenda, casos, memória), **nenhuma**
-  de configuração: não cria agente, versão, roteador, follow-up, fonte de conhecimento nem
-  credencial.
-- Todas as rotas de configuração (`/api/v1/ai/**`, `/api/v1/pipelines/**`) exigem **sessão de admin
-  por cookie** — a mesma que a tela usa — e recusam sessão sem o segundo fator quando a pessoa tem
-  verificação em duas etapas ligada.
+Os dois primeiros itens foram reconferidos em dezembro de 2026 e mudaram. Os outros três seguem
+como medidos em setembro, sem nova conferência.
+
+- A chave de API (`dsk_…`, tela Organização › Configurações › API Tokens) deixou de valer só na
+  porta do MCP (`/api/mcp`): parte das rotas REST também a aceita. Para saber quais, rode
+  `grep -n '"/api/v1' lib/auth/portas-de-token/*.ts` (os caminhos que deixam o token passar) e
+  `grep -rl resolveAuthDual app/api/v1/ai app/api/v1/pipelines --include=route.ts` (as rotas de IA
+  e de funil que o aceitam em pelo menos um método). Nas de configuração o token precisa de
+  `config:read` ou `config:write` e do papel de administrador marcado nele. Nem todas aceitam:
+  a de credencial de IA (`app/api/v1/ai/credentials/route.ts`) segue só de sessão, e numa rota que
+  aceita token um método pode continuar só de sessão.
+- O MCP ganhou ações sobre o agente que **já existe**: ler a versão, salvar rascunho, testar,
+  publicar e reverter (`grep -o 'name: "crm_[a-z_]*"' lib/mcp/tools/agentes.ts`). Continua sem
+  ferramenta que **crie** agente, roteador, fluxo de follow-up, fonte de conhecimento ou
+  credencial: `grep -rhoE 'name: "crm_(create|save|publish)_[a-z_]+"' lib/mcp/tools/catalogo/`
+  lista tudo o que ele cria, salva ou publica.
+- A **sessão de admin por cookie**, a mesma que a tela usa, continua sendo o caminho que cobre
+  todas as rotas de configuração (`/api/v1/ai/**`, `/api/v1/pipelines/**`), e é recusada sem o
+  segundo fator quando a pessoa tem verificação em duas etapas ligada.
 - Publicar um agente é uma função do banco que só o `service_role` executa, e que valida:
   credencial ativa e validada do mesmo provedor (ou chave da instalação, com uma flag explícita),
   número com status WORKING, modelo existente no catálogo e sem depreciação. Versão publicada é
@@ -18,7 +30,8 @@
 - Credencial de IA não nasce por SQL: é cifrada com a chave da instalação (`AI_CRED_AES_KEY`) e só
   vira "validada" quando a validação em segundo plano roda.
 
-Por isso o guia aplica **pela tela**. SQL serve para **ler** (auditar o que foi montado), não para
+O guia segue aplicando **pela tela**: a credencial de IA só nasce por ali, e montar um cliente
+inteiro por token não foi medido. SQL serve para **ler** (auditar o que foi montado), não para
 configurar.
 
 ## O que dá para fazer por arquivo hoje
@@ -41,4 +54,5 @@ agente e versão, publicar pela função do banco com a flag certa, criar rotead
 publicar fluxos depois da validação semântica do grafo. O desenho existe (as funções estão
 nomeadas na investigação de 10/set/2026 registrada em "Decisão Implementações/DEC-003"); a
 implementação e a prova num Supabase local ficaram fora deste ciclo. Até lá, a resposta honesta
-para "dá para automatizar?" é: **o conteúdo sim; a aplicação, pela tela**.
+para "dá para automatizar?" é: **o conteúdo sim; a aplicação, em parte** (as rotas que aceitam
+token, listadas pelos comandos acima; o resto, pela tela).
