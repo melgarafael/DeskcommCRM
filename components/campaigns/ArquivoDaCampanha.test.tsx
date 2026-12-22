@@ -57,8 +57,10 @@ describe("ArquivoDaCampanha — dropzone e prévia (#6888)", () => {
     // O foco do Tab não pode parar num elemento invisível.
     const input = screen.getByLabelText("Enviar um arquivo do computador");
     expect(input).toHaveAttribute("tabindex", "-1");
-    // O caminho do teclado é o botão visível.
-    expect(screen.getByRole("button", { name: "Escolher arquivo" })).toBeTruthy();
+    // O caminho do teclado é o botão visível, e ele diz de que campo é.
+    expect(screen.getByRole("button", { name: "Escolher arquivo" })).toHaveAccessibleDescription(
+      "Imagem, vídeo ou PDF (opcional)",
+    );
   });
 
   it("envia arquivo ao soltar na dropzone e notifica onChange", async () => {

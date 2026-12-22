@@ -393,6 +393,26 @@ it("mantém a primeira URL da prévia entre as recargas enquanto o arquivo é o 
       "src",
       "https://storage.local/signed/natal.png?token=1",
     );
+    // O link NÃO fica preso: a URL vale 24 h e a tela pode ficar aberta mais que isso.
+    expect(screen.getByRole("link", { name: "Abrir arquivo" })).toHaveAttribute(
+      "href",
+      "https://storage.local/signed/natal.png?token=2",
+    );
+
+    // A miniatura guardada venceu: troca para a mais recente.
+    fireEvent.error(screen.getByRole("img", { name: "Mídia anexada" }));
+    expect(screen.getByRole("img", { name: "Mídia anexada" })).toHaveAttribute(
+      "src",
+      "https://storage.local/signed/natal.png?token=2",
+    );
+    // A mais recente também falhou: aviso no lugar da miniatura, link mantido.
+    fireEvent.error(screen.getByRole("img", { name: "Mídia anexada" }));
+    expect(screen.queryByRole("img", { name: "Mídia anexada" })).toBeNull();
+    expect(screen.getByText("Não foi possível carregar a prévia do arquivo.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Abrir arquivo" })).toHaveAttribute(
+      "href",
+      "https://storage.local/signed/natal.png?token=2",
+    );
 
     // Arquivo trocado: a URL nova vale.
     Object.assign(campanha.data, {

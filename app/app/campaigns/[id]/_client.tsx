@@ -839,11 +839,15 @@ function rotuloDoMotivo(motivo: string | null): string {
 function MidiaDaCampanhaNoDetalhe({ campanha }: { campanha: CampanhaDetalhada }) {
   const t = useT();
   // Em envio o detalhe recarrega a cada 10 s, e cada GET assina uma URL nova:
-  // trocar o `src` a cada recarga baixava a imagem de novo. A primeira URL vale
-  // 24 h, então fica a mesma enquanto o arquivo (o caminho) for o mesmo.
+  // trocar o `src` a cada recarga baixava a imagem de novo. A MINIATURA fica
+  // com a primeira URL enquanto o arquivo (o caminho) for o mesmo. O LINK usa
+  // sempre a mais recente: a URL vale 24 h, e a tela aberta num envio longo
+  // abriria um link vencido. Se a miniatura falhar (URL vencida), ela troca
+  // para a mais recente; se a mais recente também falhar, aparece o aviso.
   const caminho = campanha.midia_storage_path ?? null;
   const recebida = campanha.midia_url ?? null;
   const [fixada, setFixada] = useState<{ caminho: string; url: string } | null>(null);
+  const [quebrada, setQuebrada] = useState<string | null>(null);
   if (caminho && recebida && fixada?.caminho !== caminho) {
     setFixada({ caminho, url: recebida });
   }
@@ -859,14 +863,21 @@ function MidiaDaCampanhaNoDetalhe({ campanha }: { campanha: CampanhaDetalhada })
         : tipo === "document"
           ? t("PDF")
           : t("Arquivo configurado");
-  const url = fixada && fixada.caminho === caminho ? fixada.url : recebida;
+  const miniatura = fixada && fixada.caminho === caminho ? fixada.url : recebida;
+  const link = recebida ?? miniatura;
+  const semPrevia = !miniatura || quebrada === miniatura;
+  function aoFalharMiniatura() {
+    if (caminho && recebida && recebida !== miniatura) setFixada({ caminho, url: recebida });
+    else setQuebrada(miniatura);
+  }
 
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface/50 p-3">
-      {tipo === "image" && url ? (
+      {tipo === "image" && miniatura && !semPrevia ? (
         <img
-          src={url}
+          src={miniatura}
           alt={t("Mídia anexada")}
+          onError={aoFalharMiniatura}
           className="size-20 shrink-0 rounded-md border border-border object-cover"
         />
       ) : (
@@ -885,15 +896,15 @@ function MidiaDaCampanhaNoDetalhe({ campanha }: { campanha: CampanhaDetalhada })
         <p className="text-xs text-muted-foreground">
           {rotuloTipo} · {tamanhoLegivel(midia.media_size_bytes)}
         </p>
-        {!url && (
+        {semPrevia && (
           <p className="text-xs text-muted-foreground">
             {t("Não foi possível carregar a prévia do arquivo.")}
           </p>
         )}
       </div>
-      {url && (
+      {link && (
         <a
-          href={url}
+          href={link}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-muted"

@@ -144,7 +144,7 @@ export function ArquivoDaCampanha({
 
   return (
     <div className="space-y-2">
-      <Label htmlFor="campanha-arquivo">{t("Imagem, vídeo ou PDF (opcional)")}</Label>
+      <Label id="campanha-arquivo-rotulo" htmlFor="campanha-arquivo">{t("Imagem, vídeo ou PDF (opcional)")}</Label>
 
       <input
         ref={inputRef}
@@ -207,6 +207,7 @@ export function ArquivoDaCampanha({
               size="sm"
               disabled={enviando}
               onClick={abrirSeletor}
+              aria-describedby="campanha-arquivo-rotulo"
             >
               <ArrowsClockwise className="mr-1.5 size-3.5" aria-hidden />
               {t("Trocar")}
@@ -266,6 +267,9 @@ export function ArquivoDaCampanha({
               type="button"
               variant="outline"
               size="sm"
+              // O leitor de tela anunciava só "Escolher arquivo, botão": a
+              // descrição diz de que campo é o arquivo.
+              aria-describedby="campanha-arquivo-rotulo"
               onClick={(e) => {
                 e.stopPropagation();
                 abrirSeletor();
