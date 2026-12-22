@@ -10,14 +10,13 @@ import { z } from "zod";
 import { ok } from "@/lib/api/wrappers";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { registrarEventoDaEstreia } from "@/lib/recados/acoes";
+import { EVENTOS_DA_ESTREIA } from "@/lib/recados/estreia";
 
 import { auditarRecados, corpoInvalido, escritaDosRecados, falhaInterna, requestIdDe } from "../_acesso";
 
 export const dynamic = "force-dynamic";
 
-const corpoDaEstreia = z
-  .object({ evento: z.enum(["aviso_exibido", "estreia_fechada", "apresentacao_aberta", "pediu_para_ver"]) })
-  .strict();
+const corpoDaEstreia = z.object({ evento: z.enum(EVENTOS_DA_ESTREIA) }).strict();
 
 export async function POST(req: NextRequest): Promise<Response> {
   const supportDenied = await requireSupportWrite();

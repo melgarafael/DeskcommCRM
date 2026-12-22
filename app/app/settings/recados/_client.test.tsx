@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api/types";
 import type { PainelDosRecados } from "@/lib/recados/painel";
-import { painelDeTeste, renderComConsultas } from "@/tests/helpers/recados";
+import { painelDeTeste, renderComConsultas, situacaoDeTeste } from "@/tests/helpers/recados";
 
 import { BotaoAbrirRecados, RecadosClient } from "./_client";
 
@@ -37,12 +37,12 @@ const chaves = (geral: boolean, avisos: boolean, oportunidades: boolean, travada
     },
   });
 
-async function montar(painel: PainelDosRecados, semOportunidades = false) {
+async function montar(painel: PainelDosRecados) {
   api.painel = painel;
   renderComConsultas(
     <>
       <BotaoAbrirRecados />
-      <RecadosClient origem={ORIGEM} gavetaPropria={false} semOportunidades={semOportunidades} />
+      <RecadosClient origem={ORIGEM} gavetaPropria={false} />
     </>,
   );
   await screen.findByText("O que este sistema recebe");
@@ -143,10 +143,35 @@ describe("Configurações › Recados", () => {
     await waitFor(() => expect(api.desafio).toHaveBeenCalled());
   });
 
-  it("marca própria: a chave de Oportunidades não existe", async () => {
-    await montar(chaves(true, true, true), true);
-    expect(screen.getByRole("switch", { name: "Sobre o sistema" })).toBeInTheDocument();
+  it("marca própria: a chave de Oportunidades não existe, e nada na tela fala de oportunidade", async () => {
+    await montar({ ...chaves(true, true, true), marca_propria: true });
+    expect(screen.getByRole("switch", { name: "Sobre o sistema" })).toBeChecked();
     expect(screen.queryByRole("switch", { name: "Oportunidades" })).toBeNull();
+    expect(
+      screen.getByText("No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa o arquivo de recados."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^Este sistema mostra no máximo 10 avisos\./)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/oportunidade|parceir|comercia|dois tipos/i);
+
+    // "Desligar tudo" desliga tudo; a tela passa a dizer que nada é buscado.
+    fireEvent.click(screen.getByRole("button", { name: "Desligar tudo" }));
+    await waitFor(() =>
+      expect(pedidos()).toEqual([{ geral: false, avisos: false, oportunidades: false, origem: "configuracoes" }]),
+    );
+  });
+
+  it("marca própria com os avisos desligados: tudo desligado, e religar não mexe na chave escondida", async () => {
+    await montar({ ...chaves(true, false, true), marca_propria: true });
+    expect(screen.getByRole("switch", { name: "Sobre o sistema" })).not.toBeChecked();
+    expect(screen.getByText("Este sistema não busca mais o arquivo de recados.")).toBeInTheDocument();
+    expect(screen.getByText("Desligada. Seu sistema não busca mais nada.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Desligar tudo" })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/oportunidade|parceir|comercia|dois tipos/i);
+
+    fireEvent.click(screen.getByRole("switch", { name: "Sobre o sistema" }));
+    await waitFor(() =>
+      expect(pedidos()).toEqual([{ geral: true, avisos: true, oportunidades: true, origem: "configuracoes" }]),
+    );
   });
 
   it("Como funciona: todas as linhas, e a origem como texto (não link)", async () => {
@@ -177,8 +202,47 @@ describe("Configurações › Recados", () => {
     ["indisponivel", "Falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema."],
     ["recusado", "O arquivo foi recusado porque não pôde ser confirmado."],
     ["atualize", "Esta versão não conseguiu ler o arquivo."],
-  ] as const)("Última busca em `%s`", async (situacao, texto) => {
-    await montar(painelDeTeste({ estado: { ultima_confirmacao: null, situacao } }));
+  ] as const)("Última busca em `%s`, sem hora para dizer", async (situacao, texto) => {
+    await montar(painelDeTeste({ estado: situacaoDeTeste(situacao) }));
     expect(screen.getByText(texto)).toBeInTheDocument();
+  });
+
+  describe("Última busca com a hora do último pedido", () => {
+    const horaDe = (d: Date) => d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    const hoje = new Date();
+    hoje.setHours(14, 32, 0, 0);
+    const outroDia = new Date("2026-01-05T15:07:00.000Z");
+
+    it.each([
+      ["ok", "Hoje, às 14:32. Deu certo."],
+      ["indisponivel", "Falhou hoje, às 14:32. Seu sistema tenta de novo mais tarde, quando você abrir o sistema."],
+      ["recusado", "Hoje, às 14:32. O arquivo foi recusado porque não pôde ser confirmado."],
+      ["atualize", "Hoje, às 14:32. Esta versão não conseguiu ler o arquivo."],
+    ] as const)("`%s` hoje", async (situacao, texto) => {
+      await montar(painelDeTeste({ estado: situacaoDeTeste(situacao, hoje.toISOString()) }));
+      expect(screen.getByText(texto)).toBeInTheDocument();
+    });
+
+    it.each([
+      ["ok", "Deu certo."],
+      ["ilegivel", "Falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema."],
+      ["recusado", "O arquivo foi recusado porque não pôde ser confirmado."],
+    ] as const)("`%s` em outro dia: a data entra na frente", async (situacao, frase) => {
+      await montar(painelDeTeste({ estado: situacaoDeTeste(situacao, outroDia.toISOString()) }));
+      expect(
+        screen.getByText(`Em ${outroDia.toLocaleDateString("pt-BR")}, às ${horaDe(outroDia)}. ${frase}`),
+      ).toBeInTheDocument();
+    });
+
+    it("a falha mostra a hora da TENTATIVA, não a da última confirmação", async () => {
+      await montar(
+        painelDeTeste({
+          estado: { ultima_confirmacao: outroDia.toISOString(), ultima_tentativa: hoje.toISOString(), situacao: "recusado" },
+        }),
+      );
+      expect(
+        screen.getByText("Hoje, às 14:32. O arquivo foi recusado porque não pôde ser confirmado."),
+      ).toBeInTheDocument();
+    });
   });
 });

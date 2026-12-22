@@ -25,9 +25,18 @@ export function oportunidade(id: string, mudancas: Partial<Omit<OportunidadeNaTe
   return { ...comum(id), tipo: "oportunidade", ...mudancas };
 }
 
-/** O painel de quem já passou da estreia, com tudo ligado, a busca em dia e nenhum recado. */
+/** O `estado` do painel numa situação; `em` é a hora do último pedido (e da confirmação, se deu certo). */
+export function situacaoDeTeste(
+  situacao: PainelDosRecados["estado"]["situacao"],
+  em: string | null = null,
+): PainelDosRecados["estado"] {
+  return { ultima_confirmacao: situacao === "ok" ? em : null, ultima_tentativa: em, situacao };
+}
+
+/** O painel de quem já passou da estreia, com a marca do produto, tudo ligado, a busca em dia e nenhum recado. */
 export function painelDeTeste(mudancas: Partial<PainelDosRecados> = {}): PainelDosRecados {
   return {
+    marca_propria: false,
     preferencias: {
       geral: true,
       avisos: true,
@@ -36,7 +45,7 @@ export function painelDeTeste(mudancas: Partial<PainelDosRecados> = {}): PainelD
     },
     estreia: { apresentacao_vista: true, busca_liberada: true, ja_buscou: true },
     faixa: null,
-    estado: { ultima_confirmacao: "2026-12-21T14:32:00.000Z", situacao: "ok" },
+    estado: situacaoDeTeste("ok", "2026-12-21T14:32:00.000Z"),
     recados: [],
     ...mudancas,
   };

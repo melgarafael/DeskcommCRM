@@ -5,7 +5,7 @@ import { exigirProvaDeMfa, loadAuthUser, mfaEmDividaEstrita } from "@/lib/auth/s
 import { traduzir } from "@/lib/i18n/dicionario";
 import { pedidoDosRecados } from "@/lib/recados/busca";
 import { recadosNoCabecalho } from "@/lib/recados/painel";
-import { podeVerRecados, temMarcaPropria } from "@/lib/recados/quem-ve";
+import { podeVerRecados } from "@/lib/recados/quem-ve";
 
 import { BotaoAbrirRecados, RecadosClient } from "./_client";
 
@@ -22,7 +22,7 @@ export default async function Page() {
   // dispositivo confiável abriria a tela e levaria `mfa_required` a cada chave.
   await exigirProvaDeMfa(mfaEmDividaEstrita);
 
-  const [noCabecalho, marcaPropria] = await Promise.all([recadosNoCabecalho(user), temMarcaPropria()]);
+  const noCabecalho = await recadosNoCabecalho(user);
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-6 px-6 py-6">
@@ -42,7 +42,6 @@ export default async function Page() {
         // Com tudo desligado o cabeçalho não tem o ícone — nem a gaveta dele —,
         // e "Rever a apresentação" precisa de uma gaveta para abrir.
         gavetaPropria={!noCabecalho}
-        semOportunidades={marcaPropria}
       />
     </div>
   );

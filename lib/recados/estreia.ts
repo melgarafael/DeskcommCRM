@@ -27,4 +27,5 @@ export function estreiaEmCurso(fatos: FatosDaEstreia, agora: number): boolean {
   return fatos.avisoExibidoEm === null || agora < fatos.avisoExibidoEm + UM_DIA_MS;
 }
 
-export type EventoDaEstreia = "aviso_exibido" | "estreia_fechada" | "apresentacao_aberta" | "pediu_para_ver";
+export const EVENTOS_DA_ESTREIA = ["aviso_exibido", "estreia_fechada", "apresentacao_aberta", "pediu_para_ver"] as const;
+export type EventoDaEstreia = (typeof EVENTOS_DA_ESTREIA)[number];

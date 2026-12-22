@@ -44,13 +44,18 @@ export function pedidoDeChaves(chaves: Record<TipoDeChave, boolean>): {
 
 export type EstadoCurto = "ligado" | "so_avisos" | "so_oportunidades" | "desligado" | "travado";
 
-export function estadoCurto(p: Preferencias): EstadoCurto {
+/**
+ * O que a pessoa recebe de fato. Com marca própria, oportunidade nenhuma chega,
+ * esteja a chave dela como estiver: sobram `so_avisos`, `desligado` e `travado`.
+ * (`chavesNaTela` segue sendo a escolha gravada — é ela que as escritas mandam.)
+ */
+export function estadoCurto(p: Preferencias, marcaPropria: boolean): EstadoCurto {
   const travadas = chavesTravadas(p);
   if (travadas.avisos && travadas.oportunidades) return "travado";
   const { avisos, oportunidades } = chavesNaTela(p);
-  if (avisos && oportunidades) return "ligado";
+  if (avisos && oportunidades && !marcaPropria) return "ligado";
   if (avisos) return "so_avisos";
-  return oportunidades ? "so_oportunidades" : "desligado";
+  return oportunidades && !marcaPropria ? "so_oportunidades" : "desligado";
 }
 
 export const ehCritico = (r: RecadoNaTela): boolean => r.tipo === "aviso" && r.gravidade === "critico";

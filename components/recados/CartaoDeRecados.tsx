@@ -21,7 +21,7 @@ export async function CartaoDeRecados({ idioma }: { idioma: Idioma }) {
   const selo =
     ctx === "erro"
       ? traduzir("Desligado", idioma)
-      : estadoCurto(ctx.preferencias) === "travado"
+      : estadoCurto(ctx.preferencias, ctx.marcaPropria) === "travado"
         ? traduzir("Desligado no servidor", idioma)
         : ctx.aviso && ctx.oportunidade
           ? traduzir("Ligado", idioma)

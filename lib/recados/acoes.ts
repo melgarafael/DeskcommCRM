@@ -10,7 +10,7 @@ import { recadosEmMemoria } from "./busca";
 import { CHAVE, apagarFaixaEmExibicao, faixaParaGravar, gravarUmaVez, iso, lerEstadoDosRecados, marcasParaGravar } from "./estado";
 import { chavesEmVigor } from "./chaves";
 import type { EventoDaEstreia } from "./estreia";
-import { aplicarEventoDaFaixa, aplicarMarcas } from "./faixa";
+import { aplicarEventoDaFaixa, aplicarMarcas, type MarcaPedida } from "./faixa";
 import type { Chaves, Interruptor, PedidoDeEscolha } from "./preferencias";
 import { aplicarEscolha } from "./preferencias";
 import { ambienteDosRecados, lerContextoDosRecados, vistaDosRecados } from "./painel";
@@ -89,9 +89,9 @@ export async function registrarEventoDaFaixa(
 
 /** `PATCH .../marcas`, em lote: abrir a gaveta marca todos os listados numa chamada. */
 export async function marcarRecados(
-  pedidas: Readonly<Record<string, "visto" | "dispensado">>,
+  pedidas: Readonly<Record<string, MarcaPedida>>,
   ator: string | null,
-): Promise<{ readonly ok: true; readonly mudou: boolean; readonly aplicadas: Readonly<Record<string, string>> } | Falha> {
+): Promise<{ readonly ok: true; readonly mudou: boolean; readonly aplicadas: Readonly<Record<string, MarcaPedida>> } | Falha> {
   const estado = await lerEstadoDosRecados(chavesEmVigor().map((c) => c.id));
   if (estado === "erro") return FALHA;
   // Sem arquivo confirmado na memória não há o que marcar — e podar contra uma

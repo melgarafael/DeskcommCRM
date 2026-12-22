@@ -80,19 +80,30 @@ describe("as regras de tela", () => {
   });
 
   it("o estado curto, do selo do hub e do rodapé da gaveta", () => {
-    expect(estadoCurto(prefs(true, true, true))).toBe("ligado");
-    expect(estadoCurto(prefs(true, true, false))).toBe("so_avisos");
-    expect(estadoCurto(prefs(true, false, true))).toBe("so_oportunidades");
-    expect(estadoCurto(prefs(false, true, true))).toBe("desligado");
-    expect(estadoCurto(prefs(false, false, false, true))).toBe("travado");
+    expect(estadoCurto(prefs(true, true, true), false)).toBe("ligado");
+    expect(estadoCurto(prefs(true, true, false), false)).toBe("so_avisos");
+    expect(estadoCurto(prefs(true, false, true), false)).toBe("so_oportunidades");
+    expect(estadoCurto(prefs(false, true, true), false)).toBe("desligado");
+    expect(estadoCurto(prefs(false, false, false, true), false)).toBe("travado");
+  });
+
+  it("com marca própria a chave de oportunidades não conta: nunca `ligado` nem `so_oportunidades`", () => {
+    expect(estadoCurto(prefs(true, true, true), true)).toBe("so_avisos");
+    expect(estadoCurto(prefs(true, true, false), true)).toBe("so_avisos");
+    expect(estadoCurto(prefs(true, false, true), true)).toBe("desligado");
+    expect(estadoCurto(prefs(false, true, true), true)).toBe("desligado");
+    expect(estadoCurto(prefs(false, false, false, true), true)).toBe("travado");
+    // A escolha gravada não muda: é ela que as escritas mandam de volta.
+    expect(chavesNaTela(prefs(true, true, true))).toEqual({ avisos: true, oportunidades: true });
   });
 
   it("o ponto do ícone não acende para o que já foi visto", () => {
     const painel = {
+      marca_propria: false,
       preferencias: prefs(true, true, true),
       estreia: { apresentacao_vista: true, busca_liberada: true, ja_buscou: true },
       faixa: null,
-      estado: { ultima_confirmacao: null, situacao: "recusado" },
+      estado: { ultima_confirmacao: null, ultima_tentativa: null, situacao: "recusado" },
       recados: [],
     } as const;
     expect(pontoDoIcone(painel, false)).toBe("erro");

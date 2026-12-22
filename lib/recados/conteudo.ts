@@ -62,7 +62,8 @@ const campos = {
   video: z.never().optional(),
 };
 
-const RecadoSchema = z.discriminatedUnion("tipo", [
+/** Exportado para o conferidor de publicação dizer QUAL campo descartou um recado; quem lê é `lerRecado`. */
+export const RecadoSchema = z.discriminatedUnion("tipo", [
   z.object({ ...campos, tipo: z.literal("aviso"), gravidade: z.enum(["normal", "critico"]) }),
   z.object({ ...campos, tipo: z.literal("oportunidade"), gravidade: z.never().optional() }),
 ]);

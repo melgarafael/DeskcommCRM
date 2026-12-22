@@ -33,6 +33,8 @@ export interface ContextoDosRecados {
   /** O que pode aparecer, por tipo, já com a marca própria aplicada. */
   readonly aviso: boolean;
   readonly oportunidade: boolean;
+  /** Marca própria, ou marca que não pôde ser lida: a tela nem cita oportunidade. */
+  readonly marcaPropria: boolean;
 }
 
 /** Uma leitura de `platform_config` e uma da marca. `"erro"` = tudo desligado. */
@@ -48,6 +50,7 @@ export async function lerContextoDosRecados(): Promise<ContextoDosRecados | "err
     preferencias: resolverPreferencias(estado.linhas, ambiente),
     aviso: tipoLigado(TIPOS.aviso, estado.linhas, ambiente),
     oportunidade: tipoLigado(TIPOS.oportunidade, estado.linhas, ambiente) && !marcaPropria,
+    marcaPropria,
   };
 }
 
@@ -93,10 +96,17 @@ export type SituacaoDosRecados =
 export type RecadoNaTela = Recado & { readonly visto: boolean };
 
 export interface PainelDosRecados {
+  /** Marca própria (ou ilegível): só avisos sobre o sistema, e a tela não cita nem oferece oportunidade. */
+  readonly marca_propria: boolean;
   readonly preferencias: Preferencias;
   readonly estreia: { readonly apresentacao_vista: boolean; readonly busca_liberada: boolean; readonly ja_buscou: boolean };
   readonly faixa: Faixa | null;
-  readonly estado: { readonly ultima_confirmacao: string | null; readonly situacao: SituacaoDosRecados };
+  readonly estado: {
+    readonly ultima_confirmacao: string | null;
+    /** A hora do último pedido que saiu, tenha dado certo ou não. Mora na memória do processo, como a situação. */
+    readonly ultima_tentativa: string | null;
+    readonly situacao: SituacaoDosRecados;
+  };
   readonly recados: readonly RecadoNaTela[];
 }
 
@@ -112,10 +122,12 @@ function situacaoDe(memoria: RecadosEmMemoria, estado: EstadoDosRecados, agora: 
 function painelVazio(situacao: "canal_inativo" | "erro_interno"): PainelDosRecados {
   const travadas = resolverPreferencias(new Map(), ambienteDosRecados()).travadas;
   return {
+    // Sem leitura da marca, vale a falha fechada de `temMarcaPropria`.
+    marca_propria: true,
     preferencias: { geral: false, avisos: false, oportunidades: false, travadas },
     estreia: { apresentacao_vista: false, busca_liberada: false, ja_buscou: false },
     faixa: null,
-    estado: { ultima_confirmacao: null, situacao },
+    estado: { ultima_confirmacao: null, ultima_tentativa: null, situacao },
     recados: [],
   };
 }
@@ -138,6 +150,7 @@ export async function lerPainelDosRecados(agora: number = Date.now()): Promise<P
   const memoria = recadosEmMemoria();
   const { visiveis, faixa } = vistaDosRecados(ctx, memoria, agora);
   return {
+    marca_propria: ctx.marcaPropria,
     preferencias: ctx.preferencias,
     estreia: {
       apresentacao_vista: ctx.estado.apresentacaoVistaEm !== null,
@@ -147,6 +160,7 @@ export async function lerPainelDosRecados(agora: number = Date.now()): Promise<P
     faixa,
     estado: {
       ultima_confirmacao: memoria.confirmadoEm === null ? null : new Date(memoria.confirmadoEm).toISOString(),
+      ultima_tentativa: memoria.ultimaTentativa === null ? null : new Date(memoria.ultimaTentativa.em).toISOString(),
       situacao: situacaoDe(memoria, ctx.estado, agora),
     },
     recados: visiveis.map((r) => ({ ...r, visto: ctx.estado.marcas[r.id] === "visto" })),

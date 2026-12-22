@@ -162,7 +162,7 @@ export function GavetaDeRecados() {
               {t("Recados")}
             </button>
           )}
-          <SheetTitle ref={titulo} tabIndex={-1} className="break-words text-base outline-none">
+          <SheetTitle ref={titulo} tabIndex={-1} className="break-words text-base outline-hidden">
             {tipoDaVista === "apresentacao"
               ? t("O que são os recados")
               : tipoDaVista === "recado" && aberto
@@ -216,7 +216,7 @@ export function GavetaDeRecados() {
 
 function FraseDoQueRecebe({ painel }: { painel: PainelDosRecados }) {
   const t = useT();
-  const estado = estadoCurto(painel.preferencias);
+  const estado = estadoCurto(painel.preferencias, painel.marca_propria);
   if (estado === "ligado") return t("Você recebe: avisos sobre o sistema e oportunidades.");
   if (estado === "so_avisos") return t("Você recebe: só avisos sobre o sistema.");
   if (estado === "so_oportunidades") return t("Você recebe: só oportunidades.");
@@ -244,7 +244,8 @@ function Lista({
 }) {
   const t = useT();
   const { situacao } = painel.estado;
-  const desligado = estadoCurto(painel.preferencias) === "desligado" || estadoCurto(painel.preferencias) === "travado";
+  const estado = estadoCurto(painel.preferencias, painel.marca_propria);
+  const desligado = estado === "desligado" || estado === "travado";
   const recados = ordenarRecados(painel.recados);
 
   return (
@@ -538,7 +539,10 @@ function RecadoAberto({
 function Apresentacao({ painel, aoVerOsRecados }: { painel: PainelDosRecados; aoVerOsRecados: () => void }) {
   const t = useT();
   const chaves = chavesNaTela(painel.preferencias);
-  const desligado = !chaves.avisos && !chaves.oportunidades;
+  const estado = estadoCurto(painel.preferencias, painel.marca_propria);
+  const desligado = estado === "desligado" || estado === "travado";
+  // Com marca própria só existem os avisos: a apresentação não fala de parceiro nem de segunda chave.
+  const soAvisos = painel.marca_propria;
   const primeiro = chaves.oportunidades ? painel.recados.find((r) => r.tipo === "oportunidade") : undefined;
   const escolher = (
     <Button asChild variant="outline" size="sm">
@@ -582,9 +586,18 @@ function Apresentacao({ painel, aoVerOsRecados }: { painel: PainelDosRecados; ao
           )}
         </li>
         <li>
-          <strong>{t("São dois tipos, e um deles é comercial.")}</strong>{" "}
-          {t(
-            "Avisos sobre o sistema: correções, falhas de segurança e versões novas. Oportunidades: ofertas de parceiros, cursos e eventos. Se você deixar ligado, é lá que o conteúdo comercial aparece.",
+          {soAvisos ? (
+            <>
+              <strong>{t("São avisos sobre o sistema.")}</strong>{" "}
+              {t("Correções, falhas de segurança e versões novas.")}
+            </>
+          ) : (
+            <>
+              <strong>{t("São dois tipos, e um deles é comercial.")}</strong>{" "}
+              {t(
+                "Avisos sobre o sistema: correções, falhas de segurança e versões novas. Oportunidades: ofertas de parceiros, cursos e eventos. Se você deixar ligado, é lá que o conteúdo comercial aparece.",
+              )}
+            </>
           )}
         </li>
         <li>
@@ -595,7 +608,9 @@ function Apresentacao({ painel, aoVerOsRecados }: { painel: PainelDosRecados; ao
         </li>
         <li>
           <strong>{t("Quem atende não vê, e você desliga.")}</strong>{" "}
-          {t("Só quem administra este sistema vê os recados. São duas chaves, uma para cada tipo.")}
+          {soAvisos
+            ? t("Só quem administra este sistema vê os recados. A chave fica em Configurações › Recados.")
+            : t("Só quem administra este sistema vê os recados. São duas chaves, uma para cada tipo.")}
         </li>
       </ol>
 

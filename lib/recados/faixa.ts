@@ -150,17 +150,24 @@ const PODE_IR_PARA: Readonly<Record<Marca | "nenhuma", readonly Marca[]>> = {
   dispensado: ["visto"],
 };
 
+/** O que a tela pode pedir: `anunciado` é só do servidor, quando a faixa aparece. */
+export type MarcaPedida = Exclude<Marca, "anunciado">;
+
 /**
  * Marcas pedidas pela tela (abrir a gaveta, abrir um recado, dispensar). Só para
  * a frente; recado que não está no arquivo atual é ignorado.
  */
 export function aplicarMarcas(
   atuais: Readonly<Record<string, Marca>>,
-  pedidas: Readonly<Record<string, "visto" | "dispensado">>,
+  pedidas: Readonly<Record<string, MarcaPedida>>,
   idsDoArquivo: ReadonlySet<string>,
-): { readonly mudou: boolean; readonly marcas: Readonly<Record<string, Marca>>; readonly aplicadas: Readonly<Record<string, Marca>> } {
+): {
+  readonly mudou: boolean;
+  readonly marcas: Readonly<Record<string, Marca>>;
+  readonly aplicadas: Readonly<Record<string, MarcaPedida>>;
+} {
   const marcas = { ...atuais };
-  const aplicadas: Record<string, Marca> = {};
+  const aplicadas: Record<string, MarcaPedida> = {};
   for (const [id, pedida] of Object.entries(pedidas)) {
     if (!idsDoArquivo.has(id)) continue;
     if (!PODE_IR_PARA[atuais[id] ?? "nenhuma"].includes(pedida)) continue;

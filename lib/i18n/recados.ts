@@ -257,6 +257,10 @@ export const TEXTOS_RECADOS = {
     es: "Son dos tipos, y uno de ellos es comercial.",
     en: "There are two kinds, and one of them is commercial.",
   },
+  "São avisos sobre o sistema.": {
+    es: "Son avisos sobre el sistema.",
+    en: "They are system notices.",
+  },
   "Avisos sobre o sistema: correções, falhas de segurança e versões novas. Oportunidades: ofertas de parceiros, cursos e eventos. Se você deixar ligado, é lá que o conteúdo comercial aparece.": {
     es: "Avisos sobre el sistema: correcciones, fallas de seguridad y versiones nuevas. Oportunidades: ofertas de socios, cursos y eventos. Si lo dejas activado, ahí es donde aparece el contenido comercial.",
     en: "System notices: fixes, security flaws and new versions. Opportunities: partner offers, courses and events. If you leave it on, that is where commercial content appears.",
@@ -276,6 +280,10 @@ export const TEXTOS_RECADOS = {
   "Só quem administra este sistema vê os recados. São duas chaves, uma para cada tipo.": {
     es: "Solo quien administra este sistema ve los recados. Son dos interruptores, uno para cada tipo.",
     en: "Only whoever administers this system sees the notices. There are two switches, one for each kind.",
+  },
+  "Só quem administra este sistema vê os recados. A chave fica em Configurações › Recados.": {
+    es: "Solo quien administra este sistema ve los recados. El interruptor está en Configuración › Recados.",
+    en: "Only whoever administers this system sees the notices. The switch is in Settings › Notices.",
   },
   "Seu sistema só começa a buscar recados amanhã, ou antes, se você pedir para ver. Até lá, nada é buscado.": {
     es: "Tu sistema empieza a descargar recados mañana, o antes, si pides verlos. Hasta entonces no se descarga nada.",
@@ -336,6 +344,10 @@ export const TEXTOS_RECADOS = {
   "Quem mantém este sistema agora pode deixar avisos sobre ele e oportunidades comerciais de parceiros. Nada é buscado até amanhã. Você escolhe o que recebe.": {
     es: "Quien mantiene este sistema ahora puede dejar avisos sobre él y oportunidades comerciales de socios. No se descarga nada hasta mañana. Tú eliges qué recibes.",
     en: "Whoever maintains this system can now leave notices about it and commercial opportunities from partners. Nothing is fetched until tomorrow. You choose what you receive.",
+  },
+  "Quem mantém este sistema agora pode deixar avisos sobre ele. Nada é buscado até amanhã. Você escolhe se recebe.": {
+    es: "Quien mantiene este sistema ahora puede dejar avisos sobre él. No se descarga nada hasta mañana. Tú eliges si los recibes.",
+    en: "Whoever maintains this system can now leave notices about it. Nothing is fetched until tomorrow. You choose whether you receive them.",
   },
   "Seu sistema não busca mais nada.": {
     es: "Tu sistema ya no descarga nada.",
@@ -465,17 +477,21 @@ export const TEXTOS_RECADOS = {
     es: "Falló. Tu sistema lo intenta de nuevo más tarde, cuando abras el sistema.",
     en: "It failed. Your system tries again later, when you open the system.",
   },
+  "Falhou hoje, às {hora}. Seu sistema tenta de novo mais tarde, quando você abrir o sistema.": {
+    es: "Falló hoy, a las {hora}. Tu sistema lo intenta de nuevo más tarde, cuando abras el sistema.",
+    en: "It failed today at {hora}. Your system tries again later, when you open the system.",
+  },
   "Deu certo.": {
     es: "Salió bien.",
     en: "It succeeded.",
   },
-  "Hoje, às {hora}. Deu certo.": {
-    es: "Hoy, a las {hora}. Salió bien.",
-    en: "Today at {hora}. It succeeded.",
+  "Hoje, às {hora}.": {
+    es: "Hoy, a las {hora}.",
+    en: "Today at {hora}.",
   },
-  "Em {data}, às {hora}. Deu certo.": {
-    es: "El {data}, a las {hora}. Salió bien.",
-    en: "On {data} at {hora}. It succeeded.",
+  "Em {data}, às {hora}.": {
+    es: "El {data}, a las {hora}.",
+    en: "On {data} at {hora}.",
   },
   "Desligado na configuração do servidor.": {
     es: "Desactivado en la configuración del servidor.",
@@ -588,6 +604,10 @@ export const TEXTOS_RECADOS = {
   "Este sistema mostra no máximo 3 oportunidades e 10 avisos. No topo aparece uma faixa de recado por vez. A que não é de segurança sai sozinha 24 horas depois de aparecer, e oportunidade só ganha faixa 1 vez a cada 7 dias. Todo recado tem data para sair, no máximo 90 dias depois de publicado.": {
     es: "Este sistema muestra como máximo 3 oportunidades y 10 avisos. Arriba aparece una franja de recado a la vez. La que no es de seguridad sale sola 24 horas después de aparecer, y una oportunidad solo recibe franja 1 vez cada 7 días. Todo recado tiene fecha de salida, como máximo 90 días después de publicado.",
     en: "This system shows at most 3 opportunities and 10 notices. At the top, one notice banner appears at a time. A banner that is not a security one leaves by itself 24 hours after appearing, and an opportunity only gets a banner once every 7 days. Every notice has an end date, at most 90 days after being published.",
+  },
+  "Este sistema mostra no máximo 10 avisos. No topo aparece uma faixa de recado por vez. A que não é de segurança sai sozinha 24 horas depois de aparecer. Todo recado tem data para sair, no máximo 90 dias depois de publicado.": {
+    es: "Este sistema muestra como máximo 10 avisos. Arriba aparece una franja de recado a la vez. La que no es de seguridad sale sola 24 horas después de aparecer. Todo recado tiene fecha de salida, como máximo 90 días después de publicado.",
+    en: "This system shows at most 10 notices. At the top, one notice banner appears at a time. A banner that is not a security one leaves by itself 24 hours after appearing. Every notice has an end date, at most 90 days after being published.",
   },
   "Se a busca parar": {
     es: "Si la descarga se detiene",

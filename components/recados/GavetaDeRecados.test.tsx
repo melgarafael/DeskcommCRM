@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PainelDosRecados, SituacaoDosRecados } from "@/lib/recados/painel";
-import { aviso, oportunidade, painelDeTeste, renderComConsultas } from "@/tests/helpers/recados";
+import { aviso, oportunidade, painelDeTeste, renderComConsultas, situacaoDeTeste } from "@/tests/helpers/recados";
 
 import { abrirRecados, type VistaDosRecados } from "./dados";
 import { GavetaDeRecados } from "./GavetaDeRecados";
@@ -58,7 +58,7 @@ async function montar(painel: PainelDosRecados, vista?: VistaDosRecados) {
 }
 
 const comSituacao = (situacao: SituacaoDosRecados, mudancas: Partial<PainelDosRecados> = {}) =>
-  painelDeTeste({ estado: { ultima_confirmacao: null, situacao }, ...mudancas });
+  painelDeTeste({ estado: situacaoDeTeste(situacao), ...mudancas });
 
 beforeEach(() => {
   api.video = "";
@@ -332,5 +332,59 @@ describe("a apresentação", () => {
     expect(capa).toHaveAttribute("target", "_blank");
     expect(capa).toHaveAttribute("rel", "noopener noreferrer");
     expect(document.querySelector("iframe")).toBeNull();
+  });
+});
+
+describe("marca própria: a gaveta só fala de avisos sobre o sistema", () => {
+  /** O que nenhuma tela de instalação com marca própria pode dizer. */
+  const FALA_DE_OPORTUNIDADE = /oportunidade|parceir|comercia|dois tipos|duas chaves/i;
+  // As chaves gravadas seguem as duas ligadas (é o padrão): quem esconde é a marca.
+  const COM_MARCA = painelDeTeste({ marca_propria: true, recados: [aviso("a1")] });
+
+  it("a lista: o rodapé diz só avisos, mesmo com a chave de oportunidades ligada", async () => {
+    await montar(COM_MARCA, { tipo: "lista" });
+    const gaveta = await screen.findByRole("dialog");
+    expect(within(gaveta).getByText("Você recebe: só avisos sobre o sistema.")).toBeInTheDocument();
+    expect(gaveta.textContent).not.toMatch(FALA_DE_OPORTUNIDADE);
+  });
+
+  it("a apresentação: um tipo só, uma chave só, nenhum parceiro", async () => {
+    await montar(COM_MARCA, { tipo: "apresentacao" });
+    const gaveta = await screen.findByRole("dialog");
+    expect(within(gaveta).getByText("São avisos sobre o sistema.")).toBeInTheDocument();
+    expect(
+      within(gaveta).getByText(
+        "Só quem administra este sistema vê os recados. A chave fica em Configurações › Recados.",
+      ),
+    ).toBeInTheDocument();
+    expect(gaveta.textContent).not.toMatch(FALA_DE_OPORTUNIDADE);
+  });
+
+  it("controle: com a marca do produto a apresentação fala dos dois tipos — a régua enxerga", async () => {
+    await montar(painelDeTeste(), { tipo: "apresentacao" });
+    expect((await screen.findByRole("dialog")).textContent).toMatch(FALA_DE_OPORTUNIDADE);
+  });
+
+  it("o recado aberto (um aviso) não oferece nada sobre oportunidade", async () => {
+    await montar(COM_MARCA, { tipo: "recado", id: "a1" });
+    const gaveta = await screen.findByRole("dialog");
+    expect(within(gaveta).getByText("Este recado é sobre o sistema.")).toBeInTheDocument();
+    expect(gaveta.textContent).not.toMatch(FALA_DE_OPORTUNIDADE);
+  });
+
+  it("avisos desligados: é tudo desligado, ainda que a chave de oportunidades siga ligada", async () => {
+    api.painel = painelDeTeste({
+      marca_propria: true,
+      preferencias: {
+        geral: true,
+        avisos: false,
+        oportunidades: true,
+        travadas: { geral: false, avisos: false, oportunidades: false },
+      },
+    });
+    renderComConsultas(<GavetaDeRecados />);
+    act(() => abrirRecados({ tipo: "lista" }));
+    expect(await screen.findByText("Este sistema não busca mais o arquivo de recados.")).toBeInTheDocument();
+    expect(screen.getByText("Você não recebe recados.")).toBeInTheDocument();
   });
 });

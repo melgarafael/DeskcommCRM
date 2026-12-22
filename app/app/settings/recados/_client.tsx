@@ -28,7 +28,7 @@ import { Lock } from "@/lib/ui/icons";
 export function BotaoAbrirRecados() {
   const t = useT();
   const { data: painel } = useRecados();
-  if (!painel || estadoCurto(painel.preferencias) === "travado") return null;
+  if (!painel || estadoCurto(painel.preferencias, painel.marca_propria) === "travado") return null;
   return (
     <Button type="button" variant="outline" size="sm" onClick={() => abrirRecados({ tipo: "lista" })}>
       {t("Abrir recados")}
@@ -48,8 +48,8 @@ function Fato({ nome, children }: { nome: string; children: ReactNode }) {
 function useUltimaBusca(painel: PainelDosRecados): string {
   const t = useT();
   const tag = tagDeIdioma(useIdioma());
-  const estado = estadoCurto(painel.preferencias);
-  const { situacao, ultima_confirmacao } = painel.estado;
+  const estado = estadoCurto(painel.preferencias, painel.marca_propria);
+  const { situacao, ultima_confirmacao, ultima_tentativa } = painel.estado;
 
   if (estado === "travado") return t("Desligada na configuração do servidor.");
   if (estado === "desligado" || situacao === "canal_inativo") {
@@ -66,20 +66,32 @@ function useUltimaBusca(painel: PainelDosRecados): string {
   if (situacao === "sem_confirmacao") {
     return t("A última que deu certo foi há 3 dias. Nada é mostrado até a próxima busca dar certo.");
   }
-  if (situacao === "recusado") return t("O arquivo foi recusado porque não pôde ser confirmado.");
-  if (situacao === "atualize") return t("Esta versão não conseguiu ler o arquivo.");
-  if (buscaFalhou(situacao)) {
-    return t("Falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema.");
-  }
 
-  const quando = ultima_confirmacao ? new Date(ultima_confirmacao) : null;
-  if (!quando || Number.isNaN(quando.getTime())) return t("Deu certo.");
-  const hora = quando.toLocaleTimeString(tag, { hour: "2-digit", minute: "2-digit" });
-  return quando.toDateString() === new Date().toDateString()
-    ? t("Hoje, às {hora}. Deu certo.").replace("{hora}", () => hora)
-    : t("Em {data}, às {hora}. Deu certo.")
-        .replace("{data}", () => quando.toLocaleDateString(tag))
-        .replace("{hora}", () => hora);
+  const falhou = buscaFalhou(situacao);
+  const frase =
+    situacao === "recusado"
+      ? t("O arquivo foi recusado porque não pôde ser confirmado.")
+      : situacao === "atualize"
+        ? t("Esta versão não conseguiu ler o arquivo.")
+        : falhou
+          ? t("Falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema.")
+          : t("Deu certo.");
+  // A hora do último pedido que saiu. Sem ela (a falha veio antes de qualquer
+  // pedido: o banco não respondeu), a frase vai sozinha.
+  const instante = new Date((situacao === "ok" ? ultima_confirmacao : ultima_tentativa) ?? "");
+  if (Number.isNaN(instante.getTime())) return frase;
+  const hora = instante.toLocaleTimeString(tag, { hour: "2-digit", minute: "2-digit" });
+  const hoje = instante.toDateString() === new Date().toDateString();
+  if (falhou && hoje) {
+    return t("Falhou hoje, às {hora}. Seu sistema tenta de novo mais tarde, quando você abrir o sistema.").replace(
+      "{hora}",
+      () => hora,
+    );
+  }
+  const quando = hoje
+    ? t("Hoje, às {hora}.")
+    : t("Em {data}, às {hora}.").replace("{data}", () => instante.toLocaleDateString(tag));
+  return `${quando.replace("{hora}", () => hora)} ${frase}`;
 }
 
 function FrasesDoEstado({ estado }: { estado: EstadoCurto }) {
@@ -147,13 +159,10 @@ function FrasesDoEstado({ estado }: { estado: EstadoCurto }) {
 export function RecadosClient({
   origem,
   gavetaPropria,
-  semOportunidades,
 }: {
   /** O endereço de onde o arquivo é baixado, lido no servidor. */
   origem: string;
   gavetaPropria: boolean;
-  /** Marca própria: oportunidade nenhuma aparece, então a chave dela não existe. */
-  semOportunidades: boolean;
 }) {
   const { data: painel, isError } = useRecados();
   const t = useT();
@@ -161,7 +170,7 @@ export function RecadosClient({
   return (
     <>
       {painel ? (
-        <Painel painel={painel} origem={origem} semOportunidades={semOportunidades} />
+        <Painel painel={painel} origem={origem} />
       ) : (
         <p className="text-sm text-muted-foreground" role="status">
           {isError ? t("Não foi possível carregar os recados agora.") : t("Carregando…")}
@@ -172,15 +181,7 @@ export function RecadosClient({
   );
 }
 
-function Painel({
-  painel,
-  origem,
-  semOportunidades,
-}: {
-  painel: PainelDosRecados;
-  origem: string;
-  semOportunidades: boolean;
-}) {
+function Painel({ painel, origem }: { painel: PainelDosRecados; origem: string }) {
   const t = useT();
   const router = useRouter();
   const acoes = useAcoesDosRecados();
@@ -189,16 +190,13 @@ function Painel({
 
   const chaves = chavesNaTela(painel.preferencias);
   const travadas = chavesTravadas(painel.preferencias);
-  const estado = estadoCurto(painel.preferencias);
+  // Marca própria: oportunidade nenhuma aparece, então a chave dela não existe.
+  const semOportunidades = painel.marca_propria;
+  const estado = estadoCurto(painel.preferencias, semOportunidades);
   const travado = estado === "travado";
-  // Com marca própria a oportunidade não existe na tela: sobram dois estados.
-  const estadoNaTela: EstadoCurto = !semOportunidades
-    ? estado
-    : estado === "so_avisos"
-      ? "ligado"
-      : estado === "so_oportunidades"
-        ? "desligado"
-        : estado;
+  // Sem a chave de oportunidades na tela, "só avisos" é o canal inteiro ligado:
+  // a frase de "Oportunidades desligadas" falaria de algo que esta tela não tem.
+  const estadoNaTela: EstadoCurto = semOportunidades && estado === "so_avisos" ? "ligado" : estado;
   const ultimaBusca = useUltimaBusca(painel);
 
   useEffect(() => {
@@ -281,7 +279,7 @@ function Painel({
           <FrasesDoEstado estado={estadoNaTela} />
         </div>
 
-        {!travado && (chaves.avisos || chaves.oportunidades) && (
+        {!travado && estado !== "desligado" && (
           <Button
             type="button"
             variant="outline"
@@ -324,9 +322,13 @@ function Painel({
             </span>
           </Fato>
           <Fato nome={t("Limites")}>
-            {t(
-              "Este sistema mostra no máximo 3 oportunidades e 10 avisos. No topo aparece uma faixa de recado por vez. A que não é de segurança sai sozinha 24 horas depois de aparecer, e oportunidade só ganha faixa 1 vez a cada 7 dias. Todo recado tem data para sair, no máximo 90 dias depois de publicado.",
-            )}
+            {semOportunidades
+              ? t(
+                  "Este sistema mostra no máximo 10 avisos. No topo aparece uma faixa de recado por vez. A que não é de segurança sai sozinha 24 horas depois de aparecer. Todo recado tem data para sair, no máximo 90 dias depois de publicado.",
+                )
+              : t(
+                  "Este sistema mostra no máximo 3 oportunidades e 10 avisos. No topo aparece uma faixa de recado por vez. A que não é de segurança sai sozinha 24 horas depois de aparecer, e oportunidade só ganha faixa 1 vez a cada 7 dias. Todo recado tem data para sair, no máximo 90 dias depois de publicado.",
+                )}
           </Fato>
           <Fato nome={t("Se a busca parar")}>
             {t("Depois de 72 horas sem uma busca que deu certo, a lista se esvazia sozinha.")}

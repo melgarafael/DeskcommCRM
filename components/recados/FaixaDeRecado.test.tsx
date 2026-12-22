@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FaixasDeCima } from "@/components/shell/FaixasDeCima";
 import type { Faixa } from "@/lib/recados/faixa";
 import type { PainelDosRecados } from "@/lib/recados/painel";
-import { aviso, oportunidade, painelDeTeste, renderComConsultas } from "@/tests/helpers/recados";
+import { aviso, oportunidade, painelDeTeste, renderComConsultas, situacaoDeTeste } from "@/tests/helpers/recados";
 
 import type * as Dados from "./dados";
 import { abrirRecados } from "./dados";
@@ -46,8 +46,10 @@ const faixa = (tipo: Faixa["tipo"], ids: string[], avisos = 0, oportunidades = 0
 const ESTREIA = painelDeTeste({
   faixa: faixa("estreia", []),
   estreia: { apresentacao_vista: false, busca_liberada: false, ja_buscou: false },
-  estado: { ultima_confirmacao: null, situacao: "nunca_buscou" },
+  estado: situacaoDeTeste("nunca_buscou"),
 });
+/** O que nenhuma tela de instalação com marca própria pode dizer. */
+const FALA_DE_OPORTUNIDADE = /oportunidade|parceir|comercia/i;
 
 /** A faixa de recado dentro da pilha de verdade, com ou sem outra faixa do produto acima. */
 function montar(painel: PainelDosRecados, comOutraFaixa = false) {
@@ -241,6 +243,58 @@ describe("a estreia não libera a busca por acidente", () => {
       oportunidades: true,
       origem: "estreia",
     });
+  });
+
+  it("\"Desfazer\" devolve o que valia antes — não liga a chave que já estava desligada", async () => {
+    montar({
+      ...ESTREIA,
+      preferencias: { ...ESTREIA.preferencias, oportunidades: false },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Desligar" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Desfazer" }));
+    await screen.findByText("Novo nesta versão: recados.");
+    expect(pedidosEm(api.patch, "/preferencias").at(-1)).toEqual({
+      geral: true,
+      avisos: true,
+      oportunidades: false,
+      origem: "estreia",
+    });
+  });
+});
+
+describe("marca própria: a estreia só fala de avisos sobre o sistema", () => {
+  const ESTREIA_COM_MARCA = { ...ESTREIA, marca_propria: true };
+
+  it("o texto não cita oportunidade nem parceiro", async () => {
+    montar(ESTREIA_COM_MARCA);
+    const estreia = await screen.findByRole("status");
+    expect(estreia).toHaveTextContent(
+      "Novo nesta versão: recados. Quem mantém este sistema agora pode deixar avisos sobre ele. Nada é buscado até amanhã. Você escolhe se recebe.",
+    );
+    expect(document.body.textContent).not.toMatch(FALA_DE_OPORTUNIDADE);
+    // Controle: com a marca do produto a mesma faixa cita — a régua enxerga.
+    cleanup();
+    montar(ESTREIA);
+    expect((await screen.findByRole("status")).textContent).toMatch(FALA_DE_OPORTUNIDADE);
+  });
+
+  it("depois de \"Desligar\" só resta \"Desfazer\": nenhum controle sobre oportunidade", async () => {
+    montar(ESTREIA_COM_MARCA);
+    fireEvent.click(await screen.findByRole("button", { name: "Desligar" }));
+    await screen.findByText("Recados desligados.");
+    expect(screen.queryByRole("button", { name: "Manter só os avisos sobre o sistema" })).toBeNull();
+    expect(document.body.textContent).not.toMatch(FALA_DE_OPORTUNIDADE);
+
+    fireEvent.click(screen.getByRole("button", { name: "Desfazer" }));
+    await screen.findByText("Novo nesta versão: recados.");
+    // A chave escondida volta a ser o que era; a tela não decide por ela.
+    expect(pedidosEm(api.patch, "/preferencias").at(-1)).toEqual({
+      geral: true,
+      avisos: true,
+      oportunidades: true,
+      origem: "estreia",
+    });
+    expect(document.body.textContent).not.toMatch(FALA_DE_OPORTUNIDADE);
   });
 });
 

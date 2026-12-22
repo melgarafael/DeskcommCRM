@@ -22,7 +22,7 @@ import { CHAVE, chaveDoPiso, gravarUmaVez, iso, type EstadoDosRecados } from "./
 
 export const ORIGEM_DOS_RECADOS = "https://raw.githubusercontent.com/melgarafael/recados/main/v1/publicado.json";
 
-const LIMITE_DO_CORPO_BYTES = 512 * 1024;
+export const LIMITE_DO_CORPO_BYTES = 512 * 1024;
 const TEMPO_MAXIMO_MS = 5_000;
 const VALIDADE_DO_CACHE_MS = 6 * 60 * 60 * 1000;
 const ESPERA_DEPOIS_DE_FALHA_MS = 60 * 60 * 1000;

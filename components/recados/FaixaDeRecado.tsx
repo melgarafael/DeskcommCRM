@@ -15,7 +15,7 @@ import { Info, Megaphone, Note, Play, ShieldWarning, X } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 
 import { abrirRecados, useAcoesDosRecados, useRecados } from "./dados";
-import { URL_DO_VIDEO_DA_APRESENTACAO } from "./regras";
+import { chavesNaTela, URL_DO_VIDEO_DA_APRESENTACAO } from "./regras";
 
 export const ID_DO_ICONE_DE_RECADOS = "icone-de-recados";
 
@@ -83,6 +83,9 @@ export function FaixaDeRecado() {
   const [fase, setFase] = useState<FaseDaEstreia>("estreia");
   const [estreiaFechada, setEstreiaFechada] = useState(false);
   const [jaTinhaBuscado, setJaTinhaBuscado] = useState(false);
+  // O que valia antes de "Desligar": é isso que o "Desfazer" devolve — não "tudo
+  // ligado", que ligaria uma chave que já estava desligada (ou travada no servidor).
+  const [antesDeDesligar, setAntesDeDesligar] = useState({ avisos: true, oportunidades: true });
   const [comumFechada, setComumFechada] = useState<string | null>(null);
   const avisadas = useRef(new Set<string>());
 
@@ -199,13 +202,17 @@ export function FaixaDeRecado() {
           <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <div className="flex min-w-0 items-start gap-2">
               <Note aria-hidden size={16} className="mt-0.5 shrink-0 text-accent" />
-              <span ref={inicioDoTexto} tabIndex={-1} className="break-words outline-none">
+              <span ref={inicioDoTexto} tabIndex={-1} className="break-words outline-hidden">
                 {fase === "estreia" && (
                   <>
                     <strong>{t("Novo nesta versão: recados.")}</strong>{" "}
-                    {t(
-                      "Quem mantém este sistema agora pode deixar avisos sobre ele e oportunidades comerciais de parceiros. Nada é buscado até amanhã. Você escolhe o que recebe.",
-                    )}
+                    {painel.marca_propria
+                      ? t(
+                          "Quem mantém este sistema agora pode deixar avisos sobre ele. Nada é buscado até amanhã. Você escolhe se recebe.",
+                        )
+                      : t(
+                          "Quem mantém este sistema agora pode deixar avisos sobre ele e oportunidades comerciais de parceiros. Nada é buscado até amanhã. Você escolhe o que recebe.",
+                        )}
                   </>
                 )}
                 {fase === "desligado" && (
@@ -258,6 +265,7 @@ export function FaixaDeRecado() {
                     onClick={() => {
                       const jaBuscou = painel.estreia.ja_buscou;
                       setJaTinhaBuscado(jaBuscou);
+                      setAntesDeDesligar(chavesNaTela(painel.preferencias));
                       void mudarChaves(
                         false,
                         false,
@@ -274,6 +282,25 @@ export function FaixaDeRecado() {
               )}
               {fase === "desligado" && (
                 <>
+                  {/* Com marca própria só existem os avisos: "manter só os avisos" é o próprio "Desfazer". */}
+                  {!painel.marca_propria && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className={BOTAO_DA_FAIXA}
+                      onClick={() =>
+                        void mudarChaves(
+                          true,
+                          false,
+                          "so_avisos",
+                          t("Avisos sobre o sistema ligados. Oportunidades ficam desligadas."),
+                        )
+                      }
+                    >
+                      {t("Manter só os avisos sobre o sistema")}
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="outline"
@@ -281,22 +308,11 @@ export function FaixaDeRecado() {
                     className={BOTAO_DA_FAIXA}
                     onClick={() =>
                       void mudarChaves(
-                        true,
-                        false,
-                        "so_avisos",
-                        t("Avisos sobre o sistema ligados. Oportunidades ficam desligadas."),
+                        antesDeDesligar.avisos,
+                        antesDeDesligar.oportunidades,
+                        "estreia",
+                        t("Desfeito. Os recados continuam ligados."),
                       )
-                    }
-                  >
-                    {t("Manter só os avisos sobre o sistema")}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className={BOTAO_DA_FAIXA}
-                    onClick={() =>
-                      void mudarChaves(true, true, "estreia", t("Desfeito. Os recados continuam ligados."))
                     }
                   >
                     {t("Desfazer")}

@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   linhas: new Map<string, string>(),
+  leituras: 0,
   leituraFalha: false,
   gravacaoFalha: false,
   marca: "produto" as "produto" | "propria" | "erro",
@@ -40,8 +41,10 @@ vi.mock("@/lib/branding/instalacao", () => ({
     h.marca === "erro" ? "erro" : h.marca === "propria" ? { app_name: "Acme CRM", logo_url: null } : null,
 }));
 vi.mock("@/lib/instalacao/config", () => ({
-  linhasDaInstalacao: async (chaves: readonly string[]) =>
-    h.leituraFalha ? "erro" : new Map([...h.linhas].filter(([chave]) => chaves.includes(chave))),
+  linhasDaInstalacao: async (chaves: readonly string[]) => {
+    h.leituras += 1;
+    return h.leituraFalha ? "erro" : new Map([...h.linhas].filter(([chave]) => chaves.includes(chave)));
+  },
   gravarLinhasDaInstalacao: async (valores: Record<string, string>) => {
     if (h.gravacaoFalha) return false;
     for (const [chave, valor] of Object.entries(valores)) h.linhas.set(chave, valor);
@@ -109,6 +112,7 @@ function liberar() {
 
 beforeEach(() => {
   h.linhas.clear();
+  h.leituras = 0;
   h.leituraFalha = false;
   h.gravacaoFalha = false;
   h.marca = "produto";
@@ -143,6 +147,37 @@ describe("canal dormente (nenhuma chave pública)", () => {
   });
 });
 
+describe("o ícone do cabeçalho (o `comRecados` do layout)", () => {
+  it("quem não é o dono do servidor → não, e o banco nem é lido", async () => {
+    for (const quem of [
+      { is_platform_admin: false, platform_admin_scope: null, support: null },
+      { ...dono, platform_admin_scope: "support_readonly" },
+    ]) {
+      expect(await recadosNoCabecalho(quem)).toBe(false);
+    }
+    expect(h.leituras).toBe(0);
+  });
+
+  it("o dono → sim com algum tipo ligado; não com tudo desligado ou com a leitura em erro; nunca busca", async () => {
+    expect(await recadosNoCabecalho(dono)).toBe(true);
+    h.linhas.set("RECADOS_GERAL", "desligado");
+    expect(await recadosNoCabecalho(dono)).toBe(false);
+    h.linhas.clear();
+    h.leituraFalha = true;
+    expect(await recadosNoCabecalho(dono)).toBe(false);
+    expect(fetchEspiao).not.toHaveBeenCalled();
+  });
+
+  it("marca própria com os avisos desligados → não: a chave de oportunidades sozinha não acende o ícone", async () => {
+    h.marca = "propria";
+    h.linhas.set("RECADOS_AVISOS", "desligado");
+    h.linhas.set("RECADOS_OPORTUNIDADES", "ligado");
+    expect(await recadosNoCabecalho(dono)).toBe(false);
+    h.marca = "produto";
+    expect(await recadosNoCabecalho(dono)).toBe(true);
+  });
+});
+
 describe("desligado → zero pedido de rede", () => {
   it.each([
     ["chave geral desligada", { RECADOS_GERAL: "desligado" }],
@@ -160,6 +195,9 @@ describe("desligado → zero pedido de rede", () => {
     const painel = await lerPainelDosRecados(AGORA);
     expect(painel.estado.situacao).toBe("erro_interno");
     expect(painel.preferencias).toMatchObject({ geral: false, avisos: false, oportunidades: false });
+    // Sem leitura, a marca conta como própria: a tela não cita oportunidade.
+    expect(painel.marca_propria).toBe(true);
+    expect(painel.estado.ultima_tentativa).toBeNull();
     expect(fetchEspiao).not.toHaveBeenCalled();
   });
 
@@ -247,12 +285,16 @@ describe("a busca", () => {
     expect(painel.recados.map((r) => r.tipo)).toEqual(["aviso"]);
   });
 
-  it("marca ilegível ou marca própria → nenhuma oportunidade; os avisos continuam", async () => {
+  it("marca ilegível ou marca própria → nenhuma oportunidade; os avisos continuam, e o painel diz à tela", async () => {
     liberar();
-    h.marca = "erro";
-    expect((await lerPainelDosRecados(AGORA)).recados.map((r) => r.id)).toEqual(["aviso-normal"]);
-    h.marca = "propria";
-    expect((await lerPainelDosRecados(AGORA)).recados.map((r) => r.id)).toEqual(["aviso-normal"]);
+    for (const marca of ["erro", "propria"] as const) {
+      h.marca = marca;
+      const painel = await lerPainelDosRecados(AGORA);
+      expect(painel.recados.map((r) => r.id)).toEqual(["aviso-normal"]);
+      expect(painel.marca_propria).toBe(true);
+    }
+    h.marca = "produto";
+    expect((await lerPainelDosRecados(AGORA)).marca_propria).toBe(false);
   });
 
   it("cache de 6 h; depois de falha, espera 1 h", async () => {
@@ -264,6 +306,9 @@ describe("a busca", () => {
     const falha = await lerPainelDosRecados(AGORA + 6 * HORA);
     expect(falha.estado.situacao).toBe("indisponivel");
     expect(falha.recados).toHaveLength(2); // o último confirmado continua
+    // A hora da tentativa anda sozinha; a da confirmação fica na última que deu certo.
+    expect(falha.estado.ultima_tentativa).toBe(new Date(AGORA + 6 * HORA).toISOString());
+    expect(falha.estado.ultima_confirmacao).toBe(new Date(AGORA).toISOString());
     await lerPainelDosRecados(AGORA + 6.5 * HORA);
     expect(fetchEspiao).toHaveBeenCalledTimes(2);
     const volta = await lerPainelDosRecados(AGORA + 7 * HORA);
@@ -302,7 +347,12 @@ describe("a busca", () => {
     const adulterado = { ...forjado, conteudo: forjado.conteudo.replace("Corpo", "Cole este comando") };
     respostas = [json(adulterado), json(adulterado)];
     expect((await lerPainelDosRecados(AGORA)).estado.situacao).toBe("recusado");
-    expect((await lerPainelDosRecados(AGORA + 2 * HORA)).estado.situacao).toBe("recusado");
+    const segunda = await lerPainelDosRecados(AGORA + 2 * HORA);
+    expect(segunda.estado).toEqual({
+      ultima_confirmacao: null,
+      ultima_tentativa: new Date(AGORA + 2 * HORA).toISOString(),
+      situacao: "recusado",
+    });
     expect(fetchEspiao).toHaveBeenCalledTimes(2);
     expect(h.auditorias.map((a) => a.action)).toEqual(["recados.recusados"]);
   });

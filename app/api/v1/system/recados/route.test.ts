@@ -70,6 +70,7 @@ const DONO = { id: "dono", is_platform_admin: true, platform_admin_scope: "full"
 const sessaoDeSuporte = { id: "s", organization_id: "o", access_mode: "full", status: "active" } as unknown as SupportContext;
 
 const PAINEL = {
+  marca_propria: false,
   preferencias: {
     geral: true,
     avisos: true,
@@ -78,7 +79,7 @@ const PAINEL = {
   },
   estreia: { apresentacao_vista: true, busca_liberada: true, ja_buscou: true },
   faixa: { tipo: "aviso", ids: ["versao-1-170"], avisos: 1, oportunidades: 0, desde: null },
-  estado: { ultima_confirmacao: "2027-01-12T14:02:11.000Z", situacao: "ok" },
+  estado: { ultima_confirmacao: "2027-01-12T14:02:11.000Z", ultima_tentativa: "2027-01-12T14:02:11.000Z", situacao: "ok" },
   recados: [
     {
       id: "versao-1-170",
@@ -172,7 +173,10 @@ describe("GET /api/v1/system/recados", () => {
   });
 
   it("leitura que falhou volta como 200 com situacao erro_interno (é o painel que diz)", async () => {
-    h.painel.mockResolvedValueOnce({ ...PAINEL, estado: { ultima_confirmacao: null, situacao: "erro_interno" } });
+    h.painel.mockResolvedValueOnce({
+      ...PAINEL,
+      estado: { ultima_confirmacao: null, ultima_tentativa: null, situacao: "erro_interno" },
+    });
     const res = await GET(pedido("", "GET"));
     expect(res.status).toBe(200);
     expect((await res.json()).data.estado.situacao).toBe("erro_interno");
