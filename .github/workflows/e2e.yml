@@ -1729,12 +1729,23 @@ jobs:
       # em `cobranca-revendedor`, contra o dublê que assina os avisos de
       # verdade. Só esta prova que a Stripe real ainda responde o contrato da
       # versão fixada. Sem a chave, ela pula; o cabeçalho tem a receita.
+      #
+      # `recados-canal-ativo` entrou aqui em 2026-12-22: o servidor do app tem de
+      # NASCER com uma chave pública de teste (RECADOS_CHAVE_PUBLICA) e apontado
+      # para um receptor local (RECADOS_ORIGEM), e isso é ambiente do
+      # `next start`, não da spec — ligá-lo no `.env.e2e` de todas as partes
+      # poria a faixa de estreia em toda tela do dono e mudaria o que as outras
+      # specs medem. O que o CI prova é a `recados-canal-dormente` (PARTE_8): a
+      # versão sem chave não mostra nem pede nada. Sem as variáveis, a ativa
+      # pula; o cabeçalho dela tem a receita. Ela TEM de rodar antes do PR que
+      # embute a chave, que também aposenta a dormente.
       FORA_DO_CI: >-
         cadastro-sem-confirmacao-de-email.spec.ts
         aviso-de-caso-chega-no-whatsapp.spec.ts
         jev-chave-real.spec.ts
         modelos-do-parceiro-editar-apagar.spec.ts
         cobranca-stripe-teste.spec.ts
+        recados-canal-ativo.spec.ts
     steps:
       # ── O RELÓGIO DESTA PARTE: ONDE O TETO DE 30 MIN COMEÇA A CONTAR ──────
       #
