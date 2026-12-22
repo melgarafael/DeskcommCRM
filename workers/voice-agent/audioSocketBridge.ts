@@ -380,6 +380,13 @@ export class AudioSocketCallBridge {
    * falar DEPOIS do `response.done`, já que o áudio chega mais rápido do que toca.
    */
   private desligarPorSilencio = false;
+  /**
+   * A resposta em curso é a despedida por silêncio. O `AVISO_DESPEDIR` manda
+   * dizer "vou desligar", e as instruções da sessão mandam chamar
+   * `encerrar_chamada` junto: nessa resposta o pedido do modelo é o mesmo
+   * desligar por silêncio, e a fala da pessoa tem de poder desfazê-lo.
+   */
+  private respostaDaDespedida = false;
 
   /**
    * false até o session.update ser enviado com sucesso (ver setupRealtime,
@@ -673,6 +680,7 @@ export class AudioSocketCallBridge {
         case "response.created":
           this.isTalkspurtStart = true;
           this.respostaEmAndamento = true;
+          this.respostaDaDespedida = this.despedindoPorSilencio;
           break;
         // A pessoa voltou: o silêncio recomeça do zero, e a despedida em curso
         // deixa de derrubar a ligação.
@@ -704,7 +712,7 @@ export class AudioSocketCallBridge {
           const narracaoDeEncerrar = new RegExp(ENCERRAR_CHAMADA_TOOL_NAME, "i").test(event.transcript);
           if (narracaoDeEncerrar) {
             console.info(`[realtime] call=${this.ctx.callId} modelo narrou a function de encerrar em texto (fallback ativado)`);
-            this.endCallRequested = true;
+            this.modeloPediuEncerrar();
           }
           // A limpeza tira qualquer trecho entre parênteses/chaves que
           // mencione a tool, mais a forma solta sem wrapper nenhum -- não dá
@@ -751,7 +759,7 @@ export class AudioSocketCallBridge {
           );
           if (pediuEncerrar) {
             console.info(`[realtime] call=${this.ctx.callId} agente pediu pra encerrar a chamada`);
-            this.endCallRequested = true;
+            this.modeloPediuEncerrar();
           }
           // A despedida por silêncio terminou: desliga mesmo que o modelo não
           // chame a function. O áudio que falta ainda toca (pumpOutboundQueue),
@@ -794,6 +802,19 @@ export class AudioSocketCallBridge {
       console.info(`[realtime] call=${this.ctx.callId} ws fechado, code=${code} reason=${reason}`);
       this.handleEnd("openai ws fechado");
     });
+  }
+
+  /**
+   * O modelo pediu para encerrar. Fora da despedida por silêncio o pedido é
+   * irrevogável. Nela, vira o desligar por silêncio, que a fala desfaz; e se a
+   * pessoa já falou durante a despedida, o pedido não vale mais.
+   */
+  private modeloPediuEncerrar() {
+    if (!this.respostaDaDespedida) {
+      this.endCallRequested = true;
+      return;
+    }
+    if (this.despedindoPorSilencio) this.desligarPorSilencio = true;
   }
 
   private async contarFunction(tarefa: Promise<void>) {

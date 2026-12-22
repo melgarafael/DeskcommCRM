@@ -5,7 +5,8 @@
  * SABOTAGEM: tirar `this.vigiarSilencio()` do pacer derruba "pergunta..."; tirar
  * o `despedindoPorSilencio = false` do `speech_started` derruba "voltou a falar";
  * tirar o `desligarPorSilencio = false` do `speech_started` derruba "enquanto a
- * despedida ainda toca".
+ * despedida ainda toca"; trocar `modeloPediuEncerrar()` por `endCallRequested =
+ * true` derruba os casos de `encerrar_chamada` na despedida.
  */
 import { EventEmitter } from "node:events";
 
@@ -81,10 +82,32 @@ function avisos(): string[] {
 }
 
 /** A IA responde: 200 ms de áudio e o fim da resposta. */
-function iaFala() {
+function iaFala(output: unknown[] = [], transcricao?: string) {
   evento({ type: "response.created" });
   evento({ type: "response.output_audio.delta", delta: Buffer.alloc(1600).toString("base64") });
-  evento({ type: "response.done", response: { status: "completed", output: [] } });
+  if (transcricao) evento({ type: "response.output_audio_transcript.done", transcript: transcricao });
+  evento({ type: "response.done", response: { status: "completed", output } });
+}
+
+const CHAMOU_ENCERRAR = [{ type: "function_call", name: "encerrar_chamada", call_id: "e1" }];
+
+/** Silêncio até o aviso de despedida (a resposta à pergunta já tocou). */
+async function ateADespedida() {
+  await abrir("10");
+  await passar(10_100);
+  iaFala();
+  await passar(10_400);
+  expect(avisos()[1]).toContain("vai desligar");
+}
+
+/** A pessoa fala com o áudio da despedida ainda na fila: a ligação segue. */
+async function pessoaFalaEALigacaoSegue() {
+  await passar(100);
+  evento({ type: "input_audio_buffer.speech_started" });
+  evento({ type: "input_audio_buffer.speech_stopped" });
+  await passar(11_000);
+  expect(encerrou).not.toHaveBeenCalled();
+  expect(avisos().at(-1)).toContain("ainda está na linha");
 }
 
 describe("ponte de voz: silêncio na linha", () => {
@@ -137,6 +160,37 @@ describe("ponte de voz: silêncio na linha", () => {
     await passar(10_000);
     expect(encerrou).not.toHaveBeenCalled();
     expect(avisos().at(-1)).toContain("ainda está na linha");
+  });
+
+  it("a despedida chama encerrar_chamada e a pessoa fala enquanto ela toca: a ligação continua", async () => {
+    await ateADespedida();
+    iaFala(CHAMOU_ENCERRAR);
+    await pessoaFalaEALigacaoSegue();
+  });
+
+  it("a despedida narra encerrar_chamada no texto e a pessoa fala enquanto ela toca: a ligação continua", async () => {
+    await ateADespedida();
+    iaFala([], "Não estou ouvindo ninguém, vou desligar. Até logo! (functions.encerrar_chamada)");
+    await pessoaFalaEALigacaoSegue();
+  });
+
+  it("a pessoa fala antes do fim da despedida que chama encerrar_chamada: a ligação continua", async () => {
+    await ateADespedida();
+    evento({ type: "response.created" });
+    evento({ type: "input_audio_buffer.speech_started" });
+    evento({ type: "input_audio_buffer.speech_stopped" });
+    evento({ type: "response.done", response: { status: "completed", output: CHAMOU_ENCERRAR } });
+    await passar(11_000);
+    expect(encerrou).not.toHaveBeenCalled();
+  });
+
+  it("fora da despedida por silêncio, o encerrar_chamada do modelo não volta atrás", async () => {
+    await abrir("10");
+    iaFala(CHAMOU_ENCERRAR);
+    await passar(100);
+    evento({ type: "input_audio_buffer.speech_started" });
+    await passar(300);
+    expect(encerrou).toHaveBeenCalledTimes(1);
   });
 
   it("não interrompe enquanto a pessoa fala, nem enquanto a IA pensa", async () => {
