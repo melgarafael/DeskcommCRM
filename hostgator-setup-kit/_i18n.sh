@@ -531,6 +531,13 @@ identifica su red y pon TRAEFIK_NETWORK=<nombre> en el .env antes de volver a in
   ["(mostra tudo o que você respondeu e deixa corrigir por número)"]="(muestra todo lo que respondiste y permite corregir por número)"
   ["recomeçar:"]="empezar de nuevo:"
   ["(derruba tudo; depois rode o install.sh de novo)"]="(derriba todo; después vuelve a ejecutar install.sh)"
+  # pedido_de_estrela (_common.sh), dentro do mesmo banner
+  ["Uma ajuda de 10 segundos"]="Una ayuda de 10 segundos"
+  ["O DeskcommCRM é gratuito e aberto. Quando o CRM abrir aí, deixe uma"]="DeskcommCRM es gratuito y abierto. Cuando el CRM abra, deja una"
+  ["estrela no GitHub: abra o link abaixo, entre na sua conta (criar é"]="estrella en GitHub: abre el enlace de abajo, entra en tu cuenta (crearla"
+  ["grátis) e clique em ☆ Star, no topo da página."]="es gratis) y haz clic en ☆ Star, arriba de la página."
+  ["A estrela faz o projeto aparecer para mais gente. Não muda nada na"]="La estrella hace que el proyecto aparezca para más gente. No cambia"
+  ["sua instalação e não custa nada."]="nada en tu instalación y no cuesta nada."
 
   # ── install.sh: títulos de step() restantes ──────────────────────────────
   ["Verificando dependências"]="Verificando dependencias"

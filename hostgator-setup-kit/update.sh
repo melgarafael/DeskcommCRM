@@ -1235,3 +1235,11 @@ if [ -n "$BANCO_INCOMPLETO" ]; then
   c_ylw "  Os avisos completos estão no passo \"Atualizando o banco de dados\", acima."
   orientar_banco_incompleto
 fi
+
+# A estrela, depois de tudo pelo mesmo motivo do bloco acima (ver
+# pedido_de_estrela, em _common.sh). Só com o banco limpo — o pedido diz "tudo
+# no ar" — e só pelo terminal: pelo painel o cadeado é herdado ($TRAVA_PROPRIA
+# vazio) e o rabo desta saída vai para a tela do app, onde vale a marca própria.
+if [ -z "$BANCO_INCOMPLETO" ] && [ -n "$TRAVA_PROPRIA" ]; then
+  pedido_de_estrela atualizacao
+fi
