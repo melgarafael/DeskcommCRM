@@ -20475,6 +20475,12 @@ export const DICIONARIO: Traducoes = {
   "Número oficial só envia campanha com modelo aprovado: fora das 24 horas o texto livre é recusado.": { es: "El número oficial solo envía campañas con plantilla aprobada: fuera de las 24 horas el texto libre se rechaza." },
   "Número por QR envia texto livre; modelo aprovado é do número oficial.": { es: "El número por QR envía texto libre; la plantilla aprobada es del número oficial." },
   "Imagem, vídeo ou PDF (opcional)": { es: "Imagen, video o PDF (opcional)" },
+  // Dropzone e prévia da mídia da campanha (#6888).
+  "Mídia anexada": { es: "Archivo adjunto" },
+  "Não foi possível carregar a prévia do arquivo.": { es: "No se pudo cargar la vista previa del archivo." },
+  "Solte o arquivo aqui": { es: "Suelta el archivo aquí" },
+  "Arraste o arquivo aqui ou clique para escolher": { es: "Arrastra el archivo aquí o haz clic para elegir" },
+  "Escolher arquivo": { es: "Elegir archivo" },
   "Enviar um arquivo do computador": { es: "Enviar un archivo del computador" },
   "Enviando o arquivo…": { es: "Enviando el archivo…" },
   "Remover a mídia": { es: "Quitar el archivo" },
