@@ -249,6 +249,10 @@ Lista completa em `CLAUDE.md`. Os mais letais:
 - Bearer plaintext no DB
 - `console.log` em código merged
 
+## Sem código: grave ou escreva
+
+Ensina o DeskcommCRM em vídeo ou texto? A página [`docs/criadores.md`](docs/criadores.md) tem o roteiro, a descrição pronta, as regras de publicidade e de uso do nome, e a vitrine onde o seu conteúdo pode entrar.
+
 ## Setup local
 
 Nunca programou ou nunca montou este ambiente? Siga a
