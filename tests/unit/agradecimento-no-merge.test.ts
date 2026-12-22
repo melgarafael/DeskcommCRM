@@ -14,11 +14,17 @@ import { describe, expect, it } from "vitest";
 
 import {
   ANCORA,
+  decidirIssue,
+  decidirPr,
   escolherCandidatos,
   grupoDoSorteio,
   jaAgradecido,
+  janelaDaRodada,
   mergeAnterior,
+  relatoAtendido,
   textoDoAgradecimento,
+  textoDoAgradecimentoDeIssue,
+  type IssueFechada,
 } from "../../scripts/agradecimento-no-merge.mjs";
 
 const pr = (numero: number, login: string, mergedAt: string, tipo = "User") => ({
@@ -102,6 +108,153 @@ describe("o texto", () => {
   });
 });
 
+// ---- a segunda porta: a issue resolvida ----
+
+const issue = (numero: number, login: string, closedAt: string, extra: Partial<IssueFechada> = {}): IssueFechada => ({
+  numero,
+  login,
+  tipo: "User",
+  closedAt,
+  titulo: `Issue ${numero}`,
+  estado: "completed",
+  associacao: "NONE",
+  rotulos: [],
+  ...extra,
+});
+
+/** O que o GitHub devolveria. `comentarios` é número → corpos; o resto, o que a pessoa tem. */
+const lerIssue = (o: { comentarios?: Record<number, string[]>; relatos?: IssueFechada[]; prMesclado?: boolean }) => ({
+  corpos: (n: number) => o.comentarios?.[n] ?? [],
+  relatosDaPessoa: () => o.relatos ?? [],
+  temPrMesclado: () => o.prMesclado ?? false,
+});
+const agradecimento = (grupo: "estrela" | "controle" = "estrela") => textoDoAgradecimento({ login: "ana", titulo: "x", grupo });
+
+describe("issue resolvida: quem recebe", () => {
+  it("só `completed`, de quem é de fora, sem rótulo de não-conserto", () => {
+    expect(relatoAtendido(issue(1, "ana", "2027-01-06T00:00:00Z"))).toBe(true);
+    expect(relatoAtendido(issue(1, "ana", "2027-01-06T00:00:00Z", { associacao: "CONTRIBUTOR" }))).toBe(true);
+    // `not_planned` e duplicada pela API: nunca um agradecimento por "resolvido".
+    expect(relatoAtendido(issue(2, "ana", "2027-01-06T00:00:00Z", { estado: "not_planned" }))).toBe(false);
+    expect(relatoAtendido(issue(3, "ana", "2027-01-06T00:00:00Z", { estado: "duplicate" }))).toBe(false);
+    expect(relatoAtendido(issue(4, "ana", "2027-01-06T00:00:00Z", { estado: null }))).toBe(false);
+    // fechada como `completed` mas rotulada como não-conserto
+    expect(relatoAtendido(issue(5, "ana", "2027-01-06T00:00:00Z", { rotulos: ["bug", "duplicate"] }))).toBe(false);
+    expect(relatoAtendido(issue(6, "ana", "2027-01-06T00:00:00Z", { rotulos: ["triagem:recusado"] }))).toBe(false);
+    // a casa: o `deskcomm-bot` é um usuário comum (type User) e só a associação o separa
+    for (const associacao of ["OWNER", "MEMBER", "COLLABORATOR"]) {
+      expect(relatoAtendido(issue(7, "deskcomm-bot", "2027-01-06T00:00:00Z", { associacao }))).toBe(false);
+    }
+  });
+
+  it("bot e dono nunca; de cada pessoa, só a issue resolvida mais antiga da janela", () => {
+    const { candidatos, pulados } = escolherCandidatos(
+      [
+        issue(10, "dependabot[bot]", "2027-01-06T01:00:00Z", { tipo: "Bot" }),
+        issue(11, "MelgaRafael", "2027-01-06T01:00:00Z"),
+        issue(13, "ana", "2027-01-06T03:00:00Z"),
+        issue(12, "Ana", "2027-01-06T02:00:00Z"),
+      ],
+      "melgarafael",
+    );
+    expect(candidatos.map((c) => c.numero)).toEqual([12]);
+    expect(Object.fromEntries(pulados.map((p) => [p.pr.numero, p.motivo]))).toEqual({
+      10: "bot",
+      11: "dono do repositório",
+      13: "não é o primeiro da pessoa: #12 antes",
+    });
+  });
+
+  it("a vez é da primeira issue resolvida da pessoa — a segunda não recebe nada", () => {
+    const primeira = issue(20, "ana", "2027-01-06T00:00:00Z");
+    const segunda = issue(21, "ana", "2027-01-07T00:00:00Z");
+    expect(decidirIssue(primeira, lerIssue({ relatos: [primeira, segunda] }))).toEqual({ grupo: grupoDoSorteio("ana") });
+    expect(decidirIssue(segunda, lerIssue({ relatos: [primeira, segunda] }))).toEqual({
+      motivo: "já teve relato resolvido desde o lançamento (#20)",
+    });
+  });
+});
+
+describe("uma vez por pessoa, somando PR e issue", () => {
+  it("quem já recebeu por PR não recebe por issue", () => {
+    const i = issue(30, "ana", "2027-01-08T00:00:00Z");
+    // a âncora está no PR dela; a issue só enxerga isso pelo PR mesclado desde o lançamento
+    const r = decidirIssue(i, lerIssue({ relatos: [i], prMesclado: true }));
+    expect(r).toEqual({ motivo: "tem PR mesclado desde o lançamento, é da vez do agradecimento de PR" });
+  });
+
+  it("quem já recebeu por issue não recebe por PR, nem em outra issue", () => {
+    const antiga = issue(40, "ana", "2027-01-06T00:00:00Z");
+    const nova = issue(41, "ana", "2027-01-09T00:00:00Z");
+    const comentarios: Record<number, string[]> = { 40: ["oi", agradecimento("controle")] };
+    // PR: a âncora na issue antiga impede
+    expect(decidirPr(pr(50, "ana", "2027-01-10T00:00:00Z"), { corpos: (n) => comentarios[n] ?? [], mergesDaPessoa: () => [], relatosDaPessoa: () => [antiga, nova] })).toEqual({
+      motivo: "já agradecido na issue #40",
+    });
+    // issue reaberta e fechada de novo: `closed_at` mudou, a antiga virou "a segunda" — a âncora ainda barra
+    const reaberta = issue(40, "ana", "2027-01-12T00:00:00Z");
+    expect(decidirIssue(nova, lerIssue({ comentarios, relatos: [nova, reaberta] }))).toEqual({
+      motivo: "já agradecido na issue #40",
+    });
+  });
+
+  it("a âncora na própria issue impede o segundo comentário", () => {
+    const i = issue(60, "ana", "2027-01-06T00:00:00Z");
+    expect(decidirIssue(i, lerIssue({ comentarios: { 60: [agradecimento()] }, relatos: [i] }))).toEqual({ motivo: "já agradecido" });
+  });
+
+  it("o PR sem nenhuma âncora e sem relato anterior comenta", () => {
+    const p = pr(70, "ana", "2027-01-06T00:00:00Z");
+    expect(decidirPr(p, { corpos: () => [], mergesDaPessoa: () => [p], relatosDaPessoa: () => [] })).toEqual({
+      grupo: grupoDoSorteio("ana"),
+    });
+  });
+});
+
+describe("grupo de controle e lançamento", () => {
+  it("a issue sorteia pelo mesmo critério do PR, e desligar o sorteio manda a estrela a todos", () => {
+    for (const login of ["ana", "Bia", "webtecnica", "samirhvbr", "x-y"]) {
+      const i = issue(80, login, "2027-01-06T00:00:00Z");
+      expect(decidirIssue(i, lerIssue({ relatos: [i] }))).toEqual({ grupo: grupoDoSorteio(login) });
+      expect(decidirIssue(i, lerIssue({ relatos: [i] }), false)).toEqual({ grupo: "estrela" });
+    }
+    // há, de fato, as duas faces entre esses logins
+    const grupos = new Set(["ana", "Bia", "webtecnica", "samirhvbr", "x-y"].map((l) => grupoDoSorteio(l)));
+    expect(grupos).toEqual(new Set(["estrela", "controle"]));
+  });
+
+  it("o grupo de controle recebe o agradecimento sem o pedido de estrela; o outro, com ele", () => {
+    const com = textoDoAgradecimentoDeIssue({ login: "ana", titulo: "Botão some", grupo: "estrela" });
+    const sem = textoDoAgradecimentoDeIssue({ login: "ana", titulo: "Botão some", grupo: "controle" });
+    expect(com.startsWith(`${ANCORA} grupo=estrela -->`)).toBe(true);
+    expect(sem.startsWith(`${ANCORA} grupo=controle -->`)).toBe(true);
+    expect(com).toContain("**Star**");
+    expect(sem).not.toMatch(/estrela|Star/);
+    expect(sem).toContain("obrigado por ter relatado");
+    // a âncora do texto da issue é a que o caminho do PR enxerga
+    expect(jaAgradecido([sem])).toBe(true);
+  });
+
+  it("nada em troca da estrela: o pedido diz que não depende dela", () => {
+    const t = textoDoAgradecimentoDeIssue({ login: "ana", titulo: "x", grupo: "estrela" });
+    expect(t).toContain("nada aqui depende disto");
+    expect(t).not.toMatch(/em troca|se você der|caso dê/i);
+  });
+
+  it("antes do lançamento a rodada não olha nada; depois, só a janela", () => {
+    const lancamento = "2027-01-05T00:00:00Z";
+    const em = (iso: string) => Date.parse(iso);
+    // 04/01: a janela inteira cai antes do lançamento
+    expect(janelaDaRodada({ agora: em("2027-01-04T12:00:00Z"), lancamento })).toBeNull();
+    // 05/01 00:20: ainda dentro da folga de 30 min
+    expect(janelaDaRodada({ agora: em("2027-01-05T00:20:00Z"), lancamento })).toBeNull();
+    // 05/01 03:00: a janela começa no lançamento, não 6 h antes
+    const j = janelaDaRodada({ agora: em("2027-01-05T03:00:00Z"), lancamento });
+    expect(j && new Date(j.desde).toISOString()).toBe("2027-01-05T00:00:00.000Z");
+    expect(j && new Date(j.ate).toISOString()).toBe("2027-01-05T02:30:00.000Z");
+  });
+});
+
 describe("o workflow", () => {
   const linhas = readFileSync(join(process.cwd(), ".github/workflows/agradecimento.yml"), "utf8")
     .split("\n")
@@ -111,7 +264,7 @@ describe("o workflow", () => {
   it("roda só por relógio ou à mão, só no repositório do dono, com o mínimo de permissão", () => {
     expect(texto).toMatch(/^on:\n {2}schedule:\n {4}- cron: "[^"]+"\n {2}workflow_dispatch:\n/m);
     expect(texto).not.toMatch(/pull_request/);
-    expect(texto).toMatch(/^permissions:\n {2}contents: read\n {2}pull-requests: write\n\n/m);
+    expect(texto).toMatch(/^permissions:\n {2}contents: read\n {2}pull-requests: write\n {2}issues: write\n\n/m);
     expect(texto).toContain("if: github.repository_owner == 'melgarafael'");
   });
 
