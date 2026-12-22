@@ -45,10 +45,10 @@ describe("cartão Tokens no período (#6866)", () => {
   it("mostra o total por extenso, sem abreviar, com entrada e saída separadas", () => {
     const cartao = cartaoDeTokens(1_234_567, 1_200_000);
     expect(cartao).toHaveTextContent("1.234.567");
-    expect(cartao).toHaveTextContent("1.200.000 de entrada · 34.567 de saída");
+    expect(cartao).toHaveTextContent("1.200.000 de entrada (com o cache) · 34.567 de saída");
   });
 
   it("sem uso no período, mostra zero", () => {
-    expect(cartaoDeTokens(0, 0)).toHaveTextContent("0 de entrada · 0 de saída");
+    expect(cartaoDeTokens(0, 0)).toHaveTextContent("0 de entrada (com o cache) · 0 de saída");
   });
 });

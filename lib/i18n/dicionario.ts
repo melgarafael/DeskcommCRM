@@ -5876,7 +5876,7 @@ export const DICIONARIO: Traducoes = {
   "Não dá para dizer que nada está travando: parte dos dados deste período não pôde ser lida (veja o aviso no topo da página).": { es: "No se puede decir que nada esté frenando: parte de los datos de este período no se pudo leer (mira el aviso arriba en la página)." },
   "Custo no período": { es: "Costo en el período" },
   "Tokens no período": { es: "Tokens en el período" },
-  "de entrada": { es: "de entrada" },
+  "de entrada (com o cache)": { es: "de entrada (con la caché)" },
   "de saída": { es: "de salida" },
   "Chamadas de IA": { es: "Llamadas a la IA" },
   "cada resposta do agente pode fazer várias": { es: "cada respuesta del agente puede hacer varias" },

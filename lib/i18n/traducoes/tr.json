@@ -11771,6 +11771,6 @@
   "Abrir o projeto no GitHub": "Projeyi GitHub'da aç",
   "Já dei / não mostrar de novo": "Verdim / bir daha gösterme",
   "Tokens no período": "Dönemdeki token",
-  "de entrada": "girdi",
+  "de entrada (com o cache)": "girdi (önbellek dahil)",
   "de saída": "çıktı"
 }

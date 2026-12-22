@@ -116,7 +116,7 @@ export function UsageDashboardClient({ agents, initial }: Props) {
             <StatCard
               label={t("Tokens no período")}
               value={q.data.totals.total_tokens.toLocaleString("pt-BR")}
-              hint={`${q.data.totals.input_tokens.toLocaleString("pt-BR")} ${t("de entrada")} · ${(
+              hint={`${q.data.totals.input_tokens.toLocaleString("pt-BR")} ${t("de entrada (com o cache)")} · ${(
                 q.data.totals.total_tokens - q.data.totals.input_tokens
               ).toLocaleString("pt-BR")} ${t("de saída")}`}
             />
