@@ -370,9 +370,15 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
 
     // Troca cancelada: o documento fica, e os eventos calados durante a
     // tentativa se perderam. Mesmo remédio de quem volta de uma reassinatura.
-    const soltarCancelamento = aoCancelarTroca(() => {
+    const soltarCancelamento = aoCancelarTroca((jaReleram) => {
       if (cancelado) return;
-      invalidarAfetadas(qc, queryKeysRef.current);
+      const chaves = queryKeysRef.current;
+      // Canal sem chaves relê TUDO; os três de alerta são assim, e uma leitura
+      // geral por rodada basta.
+      if (chaves !== undefined || !qc || !jaReleram.has(qc)) {
+        if (chaves === undefined && qc) jaReleram.add(qc);
+        invalidarAfetadas(qc, chaves);
+      }
       handler({ tipo: "reassinado" });
     });
 

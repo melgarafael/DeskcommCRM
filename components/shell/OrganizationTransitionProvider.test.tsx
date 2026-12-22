@@ -9,7 +9,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AVISO, OrganizationTransitionProvider, useOrganizationTransition } from "./OrganizationTransitionProvider";
-import { marcarTrocaDeOrganizacao, trocaDeOrganizacaoEmCurso } from "@/lib/realtime/troca-de-organizacao";
+import { __zerarTrocasParaTeste, abrirTroca, trocaDeOrganizacaoEmCurso } from "@/lib/realtime/troca-de-organizacao";
 import { notifySupportTransition } from "@/components/app/ImpersonateBanner";
 
 vi.mock("@/lib/supabase/browser", () => ({ resetRealtimeAuthentication: vi.fn() }));
@@ -21,7 +21,7 @@ const DOCUMENTO_COMECOU_HA_MS = 5000;
 beforeEach(() => {
   reload.mockReset();
   // Estado de módulo: a recarga dos testes acima liga a marca e ela atravessaria para os seguintes.
-  marcarTrocaDeOrganizacao(false);
+  __zerarTrocasParaTeste();
   localStorage.clear();
   sessionStorage.clear();
   vi.spyOn(performance, "now").mockReturnValue(DOCUMENTO_COMECOU_HA_MS);
@@ -152,6 +152,24 @@ describe("troca de organização marca o documento como em troca", () => {
     act(() => controles.begin("Carregando organização…"));
     expect(trocaDeOrganizacaoEmCurso()).toBe(true);
     act(() => controles.cancel());
+    expect(trocaDeOrganizacaoEmCurso()).toBe(false);
+  });
+
+  it("begin repetido abre uma troca só: um cancel reabre os canais", () => {
+    render(<OrganizationTransitionProvider><Botao /></OrganizationTransitionProvider>);
+    act(() => controles.begin("a"));
+    act(() => controles.begin("b"));
+    act(() => controles.cancel());
+    expect(trocaDeOrganizacaoEmCurso()).toBe(false);
+  });
+
+  it("cancel do seletor não reabre com outra troca em voo", () => {
+    render(<OrganizationTransitionProvider><Botao /></OrganizationTransitionProvider>);
+    const fecharLink = abrirTroca();
+    act(() => controles.begin("Carregando organização…"));
+    act(() => controles.cancel());
+    expect(trocaDeOrganizacaoEmCurso()).toBe(true);
+    fecharLink();
     expect(trocaDeOrganizacaoEmCurso()).toBe(false);
   });
 

@@ -1,7 +1,7 @@
 "use client";
-import { createContext, useContext, useMemo, useState, useEffect, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useRef, useState, useEffect, type ReactNode } from "react";
 import { resetRealtimeAuthentication } from "@/lib/supabase/browser";
-import { marcarTrocaDeOrganizacao } from "@/lib/realtime/troca-de-organizacao";
+import { abrirTroca } from "@/lib/realtime/troca-de-organizacao";
 import { createPortal } from "react-dom";
 
 const Context = createContext<{ begin: (label: string) => void; cancel: () => void } | null>(null);
@@ -28,9 +28,11 @@ export function OrganizationTransitionProvider({ children }: { children: ReactNo
   // `begin` cala os canais deste documento ANTES de o cookie trocar: o documento
   // velho segue vivo até a navegação, e evento da organização anterior buscado
   // com o cookie novo é 404 (ver `lib/realtime/troca-de-organizacao.ts`).
+  // Uma troca por provider: `begin` repetido não abre outra que ninguém fecharia.
+  const fecharTroca = useRef<(() => void) | null>(null);
   const controls = useMemo(() => ({
-    begin: (label: string) => { resetRealtimeAuthentication(); marcarTrocaDeOrganizacao(true); setPending(label); },
-    cancel: () => { marcarTrocaDeOrganizacao(false); setPending(null); },
+    begin: (label: string) => { resetRealtimeAuthentication(); fecharTroca.current ??= abrirTroca(); setPending(label); },
+    cancel: () => { fecharTroca.current?.(); fecharTroca.current = null; setPending(null); },
   }), []);
   useEffect(() => {
     if (parent) return;
@@ -49,7 +51,7 @@ export function OrganizationTransitionProvider({ children }: { children: ReactNo
         if (consumido !== null) sessionStorage.setItem(AVISO, consumido);
       } catch { /* armazenamento bloqueado: a aba segue sem o carimbo */ }
       resetRealtimeAuthentication();
-      marcarTrocaDeOrganizacao(true);
+      fecharTroca.current ??= abrirTroca();
       setPending("Atualizando acompanhamento…");
       window.location.reload();
     };

@@ -10,27 +10,40 @@
  * o cookie da org A e, 3 ms depois, `aviso-de-mensagem` e `leads/[id]/eventos`
  * da org B voltaram 404 ainda no documento velho.
  *
- * Quem marca: o `OrganizationTransitionProvider` (`begin` liga, `cancel`
- * desliga) e a troca pelo link de conversa de outra organização
- * (`useTrocaDeOrganizacaoDaConversa`). Quem obedece é o `useRealtimeChannel`, que não entrega evento
- * enquanto a troca está em curso. Estado de módulo de propósito: vale para o
+ * Quem abre uma troca: o `OrganizationTransitionProvider` (`begin` abre,
+ * `cancel` fecha) e a troca pelo link de conversa de outra organização
+ * (`useTrocaDeOrganizacaoDaConversa`). Quem obedece é o `useRealtimeChannel`,
+ * que não entrega evento enquanto houver troca em voo.
+ *
+ * CONTADOR, e não liga/desliga: as duas trocas podem estar em voo juntas (a
+ * action do link pendente e a pessoa abrindo o seletor). Com um booleano, a
+ * recusa do link reabria os canais com o seletor ainda trocando. Estado de módulo de propósito: vale para o
  * documento inteiro, e o documento seguinte nasce com ele desligado.
  */
-let emCurso = false;
-const aoCancelar = new Set<() => void>();
+let emVoo = 0;
+const aoCancelar = new Set<(jaReleram: Set<object>) => void>();
 
 /**
- * Desligar uma troca que estava ligada é CANCELAMENTO: o documento fica, e o
- * que os canais calaram no intervalo se perdeu (o Realtime não guarda nada).
- * Quem ouve `aoCancelarTroca` refaz a leitura, como depois de reassinar.
+ * Abre uma troca e devolve quem a fecha. Fechar é CANCELAMENTO: o documento
+ * fica. Fechar duas vezes não desconta duas. Quando a ÚLTIMA troca em voo
+ * fecha, quem ouve `aoCancelarTroca` relê o que os canais calaram (o Realtime
+ * não guarda nada), como depois de reassinar. `jaReleram` é da rodada: quem
+ * relê tudo marca ali, e os demais não repetem a mesma leitura.
  */
-export function marcarTrocaDeOrganizacao(valor: boolean): void {
-  const cancelou = emCurso && !valor;
-  emCurso = valor;
-  if (cancelou) for (const avisar of aoCancelar) avisar();
+export function abrirTroca(): () => void {
+  emVoo++;
+  let aberta = true;
+  return () => {
+    if (!aberta) return;
+    aberta = false;
+    emVoo--;
+    if (emVoo > 0) return;
+    const jaReleram = new Set<object>();
+    for (const avisar of aoCancelar) avisar(jaReleram);
+  };
 }
 
-export function aoCancelarTroca(avisar: () => void): () => void {
+export function aoCancelarTroca(avisar: (jaReleram: Set<object>) => void): () => void {
   aoCancelar.add(avisar);
   return () => {
     aoCancelar.delete(avisar);
@@ -38,5 +51,10 @@ export function aoCancelarTroca(avisar: () => void): () => void {
 }
 
 export function trocaDeOrganizacaoEmCurso(): boolean {
-  return emCurso;
+  return emVoo > 0;
+}
+
+/** Só para teste: a recarga da transição abre uma troca que nunca fecha. */
+export function __zerarTrocasParaTeste(): void {
+  emVoo = 0;
 }
