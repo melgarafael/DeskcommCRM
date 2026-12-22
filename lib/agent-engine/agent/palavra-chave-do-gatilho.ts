@@ -88,6 +88,7 @@
  * de aprovação tiraria de lá mensagens que o operador talvez quisesse
  * responder.
  */
+import { testaComPrazo } from '@/lib/leads/padrao-do-campo-no-servidor';
 
 /**
  * Extrai o filtro de `trigger_config` (jsonb livre da versão publicada).
@@ -146,13 +147,17 @@ export function corpoTemTexto(corpo: string | null): boolean {
  * instalações existentes continuam respondendo a tudo). Sem texto no corpo ⇒
  * `true` (falha aberta da mídia, ver cabeçalho). Caso contrário, o corpo tem
  * de casar a regex — a promessa da tela, literal.
+ *
+ * A conferência tem prazo (`testaComPrazo`, a mesma régua do formato de campo):
+ * filtro que não termina a tempo é filtro que não dá para obedecer, e segue a
+ * falha aberta do cabeçalho.
  */
 export function turnoDisparaNaPalavraChave(filtro: RegExp | null, corpo: string | null): boolean {
   if (filtro === null) return true;
   if (!corpoTemTexto(corpo)) return true;
   // Depois da guarda acima o corpo é string de gente: `corpoTemTexto` já
   // recusou `null` e vazio, e o TS não estreita por função.
-  return filtro.test(corpo as string);
+  return testaComPrazo(filtro, corpo as string) ?? true;
 }
 
 /**
