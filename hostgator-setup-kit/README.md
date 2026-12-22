@@ -229,6 +229,21 @@ O que continua sendo do **operador**, e o kit não faz por conta própria:
 > o banco já foi restaurado. Confira o destino antes de reiniciar; repetir o script não
 > restaura por cima do banco populado. Snapshots ausentes continuam opcionais.
 >
+> **O sistema fica desligado durante a restauração.** O app, o worker, o scheduler e a API do
+> banco param antes da carga. Depois dos dados, o `restore.sh` **reaplica o
+> `supabase/baseline.sql`**, que declara as regras de acesso do banco, confere essas regras,
+> religa o que estava no ar e só então mostra "✓ banco restaurado". Leva alguns minutos. Se a
+> conferência falhar, as sessões e os anexos voltam mesmo assim, o comando sai com erro, tudo
+> continua desligado e a tela mostra o `update.sh --force` que confere de novo e liga o sistema
+> sozinho. Não ligue nada à mão antes disso. Use a versão do kit do backup ou uma mais nova,
+> nunca uma mais antiga.
+>
+> **Supabase na nuvem: desligue a Data API antes.** Ela não roda no seu servidor, e o script não
+> tem como desligá-la. No painel do Supabase do projeto que vai receber o backup, procure por
+> "Data API" nas configurações, desligue-a e só então confirme a restauração (que funciona com ela
+> desligada). Ligue de novo, com o schema `public` exposto, quando aparecer "✓ banco restaurado"
+> ou, se o script pedir o `update.sh --force`, "✓ banco atualizado".
+>
 > O caminho que funciona hoje é restaurar num **projeto Supabase novo, em que o instalador
 > ainda não rodou** (o instalador cria as tabelas, e aí o restore recusa), e depois apontar a
 > instalação para esse projeto — trocando no `.env` a conexão e as chaves do Supabase pelas do

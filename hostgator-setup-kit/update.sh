@@ -199,6 +199,7 @@ completar_par_vapid .env
 migrar_consentimento_de_telemetria .env
 subir_para_ler_o_par() {
   [ -n "$PAR_VAPID_CRIADO" ] || return 0
+  if acesso_pendente; then return 0; fi
   PAR_VAPID_CRIADO=""
   # `never`: recriar para ler o .env, nunca trocar de imagem. Com tag de canal
   # (`always`) o compose baixaria o topo do canal antes de recriar — app novo sem
@@ -248,6 +249,10 @@ image_desatualizada() {
 
 MESMA_TAG=""
 [ "$CURRENT_TAG" = "$TARGET_TAG" ] && MESMA_TAG=1
+
+# Uma restauração que não fechou o acesso ao banco deixa o sistema desligado
+# (ver `acesso_pendente`, _common.sh): na mesma versão há, sim, o que fazer.
+if [ -n "$MESMA_TAG" ] && acesso_pendente; then FORCE=1; fi
 
 if [ -n "$MESMA_TAG" ] && [ -z "$FORCE" ] && ! image_desatualizada; then
   # ⛔ O AVISO TAMBÉM DESCE AQUI — esta saída é anterior ao `manutencao_desce`
@@ -598,10 +603,19 @@ BANCO_INCOMPLETO=""
 # As linhas que repetir NÃO cura: as que não são de disputa nem de conexão
 # (permissão, dado). Vazio com BANCO_INCOMPLETO cheio = só o banco ocupado.
 BANCO_RESTANTE=""
+# O baseline entrou inteiro, mas a conferência do acesso reprovou (ou não rodou).
+ACESSO_REPROVADO=""
 # O que fazer, dito por causa, no passo 4 e de novo no fim. Rodar o update.sh sem
 # --force responderia "já está na versão mais recente" e não tocaria no banco.
 # O backup não é saída aqui: o restore.sh só restaura num banco vazio (#2120).
 orientar_banco_incompleto() {
+  if [ -n "${ACESSO_REPROVADO:-}" ]; then
+    c_ylw "  As mudanças do banco entraram, mas as regras de acesso dele não conferem com o que o"
+    c_ylw "  produto declara. Repita a conferência:"
+    c_ylw "    bash hostgator-setup-kit/update.sh --to $TARGET_TAG --force"
+    c_ylw "  Se o aviso voltar, guarde esta tela e peça ajuda."
+    return 0
+  fi
   # As duas metades SOMAM: uma lista pode ter disputa (que repetir cura) e erro de
   # permissão ou de dado (que não). Escolher uma só escondia a ação possível.
   if [ "$BANCO_RESTANTE" != "$BANCO_INCOMPLETO" ]; then
@@ -653,7 +667,10 @@ if [ -f supabase/baseline.sql ]; then
   #
   # O segundo argumento de `reaplicar_baseline` já existe para isto e recebe
   # TODAS as passadas, cada uma com cabeçalho — melhor que a saída da última.
-  if reaplicar_baseline "$PROJECT_DIR/supabase/baseline.sql" "$PROJECT_DIR/.deskcomm-banco.log"; then
+  BANCO_OK=1
+  reaplicar_baseline "$PROJECT_DIR/supabase/baseline.sql" "$PROJECT_DIR/.deskcomm-banco.log" || BANCO_OK=""
+  if [ -n "$BANCO_OK" ] && ! conferir_regras_de_acesso; then BANCO_OK=""; ACESSO_REPROVADO=1; fi
+  if [ -n "$BANCO_OK" ]; then
     if [ "$BASELINE_PASSADAS" -gt 1 ]; then
       c_grn "✓ banco atualizado na passada $BASELINE_PASSADAS — as anteriores não aplicaram tudo (banco ocupado ou conexão instável; o que faltou está listado acima)."
     else
@@ -661,7 +678,11 @@ if [ -f supabase/baseline.sql ]; then
     fi
   else
     BANCO_INCOMPLETO="$BASELINE_INESPERADO"
-    BANCO_RESTANTE="$(printf '%s\n' "$BANCO_INCOMPLETO" | grep -viE "$BASELINE_ERROS_DE_DISPUTA" || true)"
+    # Acesso reprovado não é migration que faltou: o schema entrou, e parar aqui
+    # deixaria o app velho sobre ele. A atualização segue, sem o ✓ e com o aviso
+    # no fim — a não ser na volta de um backup (`acesso_pendente`, abaixo).
+    [ -n "$ACESSO_REPROVADO" ] \
+      || BANCO_RESTANTE="$(printf '%s\n' "$BANCO_INCOMPLETO" | grep -viE "$BASELINE_ERROS_DE_DISPUTA" || true)"
     c_ylw "⚠ Apareceram avisos no banco que NÃO são os esperados:"
     # Sem `| head`: com pipefail, o head que fecha cedo mata o printf com SIGPIPE
     # numa lista grande — e o set -e derrubava o script aqui, antes do aviso de
@@ -907,6 +928,9 @@ if [ -f supabase/baseline.sql ]; then
     # Fica no ramo do SUCESSO de proposito: com regra faltando o script sai no
     # `exit 1` acima, e a volta das pecas vira responsabilidade do gatilho de
     # saida — que religa o banco e deixa o CRM parado, como deve.
+    # Banco, acesso e isolamento conferidos: é o que uma restauração pendente
+    # esperava para o sistema poder voltar.
+    if [ -n "$BANCO_OK" ]; then acesso_concluido; fi
     religar_o_supabase
   fi
 else
@@ -917,6 +941,9 @@ fi
 # DEPOIS da conferência das regras de isolamento, nunca antes: ela recria as que
 # faltam e, se não conseguir, mantém o CRM parado. Sair antes dela deixaria o
 # trap subir o app sem regra — tela vazia para todo mundo.
+if acesso_pendente; then
+  die "As regras de acesso do banco ainda não conferem. A atualização PARA aqui, com o sistema desligado."
+fi
 [ -z "$BANCO_RESTANTE" ] || die "O banco NÃO terminou limpo e os erros acima repetir não cura: a migration NÃO chegou. A atualização PARA aqui."
 [ -n "${DESKCOMM_AGENT_REPORT:-}" ] && eval "${DESKCOMM_AGENT_REPORT_CMD}" banco
 

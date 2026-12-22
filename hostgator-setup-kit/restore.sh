@@ -23,6 +23,7 @@
 #
 #   bash hostgator-setup-kit/restore.sh backups/db-20260702-030000.sql.gz
 source "$(dirname "$0")/_common.sh"
+source "$(dirname "$0")/manutencao.sh"
 enter_project
 
 DUMP="${1:-}"
@@ -92,8 +93,91 @@ else
   die "Não consegui conferir se o banco em $NEXT_PUBLIC_SUPABASE_URL está vazio: nada foi alterado."
 fi
 
+# Supabase na nuvem: a API do banco não é um contêiner daqui, e o script não tem
+# como pará-la. O aviso vem ANTES da confirmação, com tempo de ir ao painel.
+NUVEM=""
+pecas_da_api="$(supabase_local_containers)"
+[ -n "$pecas_da_api" ] || pecas_da_api="$(pecas_do_acesso_pendente)"
+if [ "${SINGLE_SERVER:-0}" != "1" ] && [ -z "$pecas_da_api" ]; then
+  NUVEM=1
+  c_ylw "⚠ ANTES de continuar: a API do seu banco não roda neste servidor, e eu não consigo desligá-la daqui."
+  c_ylw "   1. Abra o painel do Supabase deste projeto, procure por \"Data API\" nas configurações e desligue-a."
+  c_ylw "   2. Só então volte aqui e confirme. A restauração funciona com ela desligada."
+  c_ylw "   3. Deixe desligada até eu avisar, no fim, que pode ligar de novo."
+fi
+
 read -r -p "Digite 'RESTAURAR' para confirmar: " a
 [ "$a" = "RESTAURAR" ] || die "Cancelado."
+
+# ── NINGUÉM FALA COM O BANCO ATÉ AS REGRAS DE ACESSO CONFERIREM ─────────────
+#
+# App, worker, scheduler e a API do banco param antes da carga e só voltam depois
+# do baseline e da conferência. O Postgres segue no ar: é nele que se escreve. A
+# marca em disco (`acesso_pendente`, _common.sh) é o que mantém tudo parado se o
+# script sair no meio, e o que diz ao update.sh --force o que religar. Ela é
+# escrita por último, encostada na carga.
+#
+# Um gatilho só, para toda saída: limpa os temporários e decide os serviços. Sem
+# marca, desfaz a pausa; com ela, deixa desligado e diz o que fazer.
+conf_dir=""; psql_log=""; pausou=""; dados_ok=""; CRM_NO_AR=""
+
+religar_tudo() {
+  manutencao_desce
+  religar_o_supabase
+  # shellcheck disable=SC2086
+  if [ -n "$CRM_NO_AR" ] && ! dc up -d $CRM_NO_AR </dev/null >/dev/null 2>&1; then
+    c_red "⛔ O app não voltou sozinho. Para subir à mão:  docker compose $(dc_files) up -d $CRM_NO_AR"
+  fi
+  pausou=""
+}
+
+avisar_sistema_desligado() {
+  local versao
+  versao="$(git describe --tags --exact-match HEAD 2>/dev/null || printf '<a versão instalada, ex.: v1.2.3>')"
+  c_red "⛔ O SISTEMA ESTÁ DESLIGADO DE PROPÓSITO: o app, o worker, o scheduler e a API do banco ficam parados"
+  c_red "   até as regras de acesso do banco conferirem. Não ligue nada à mão."
+  [ -z "$NUVEM" ] || c_red "   No painel do Supabase, mantenha a Data API desligada até aparecer \"✓ banco atualizado\"."
+  if [ -n "$dados_ok" ]; then
+    c_ylw "  Os dados já estão no banco: não rode o restore.sh de novo."
+    c_ylw "  1. Confira se o banco está no ar e se a conexão do .env é a do dono dele."
+    c_ylw "  2. Rode:  bash hostgator-setup-kit/update.sh --to $versao --force"
+    c_ylw "     Ele reaplica as regras de acesso, confere e liga o sistema sozinho."
+    c_ylw "  3. Se o erro voltar, guarde o arquivo .deskcomm-banco.log desta pasta e peça ajuda."
+  else
+    c_ylw "  A restauração parou no meio, e este banco está incompleto. Para seguir, escolha um:"
+    c_ylw "  - Tentar de novo: prepare um banco vazio e rode o restore.sh nele. Ele liga o sistema ao terminar."
+    c_ylw "  - Desistir: aponte o .env para o banco que você usava e rode"
+    c_ylw "      bash hostgator-setup-kit/update.sh --to $versao --force"
+  fi
+  avisar_api_de_outro_banco
+}
+
+ao_sair() {
+  local rc=$?
+  set +e
+  trap '' INT TERM HUP PIPE
+  # Os blocos de auth guardados em conf_dir têm hash de senha e segredo de MFA.
+  rm -rf ${conf_dir:+"$conf_dir"} ${psql_log:+"$psql_log"}
+  if [ -n "$pausou" ]; then
+    if acesso_pendente; then avisar_sistema_desligado; else religar_tudo; fi
+  fi
+  exit "$rc"
+}
+trap ao_sair EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+CRM_NO_AR="$(crm_no_ar | tr '\n' ' ')"
+if acesso_pendente; then
+  CRM_NO_AR="$CRM_NO_AR$(sed -n 3p "$(arquivo_do_acesso_pendente)")"
+fi
+pausou=1
+pausar_o_que_fala_com_o_banco
+# Desligado de propósito não é queda: o agente do host não pode "voltar" por isso.
+vigia_encerrar
+no_ar="$(crm_no_ar; supabase_local_containers)"
+[ -z "$no_ar" ] || die "Não consegui parar o que fala com o banco ($(printf '%s' "$no_ar" | tr '\n' ' ')): nada foi restaurado."
 
 step "Restaurando $DUMP"
 # Sem `-v ON_ERROR_STOP=1 --single-transaction` (medição do mantenedor em
@@ -114,6 +198,8 @@ step "Restaurando $DUMP"
 # INTEIRA do psql — capturada num log que segue aparecendo na tela (tee).
 psql_log="$(mktemp "${TMPDIR:-/tmp}/restore-psql.XXXXXX")" \
   || die "Não consegui criar o arquivo temporário do log em ${TMPDIR:-/tmp} (disco cheio?): nada foi restaurado."
+marcar_acesso_pendente "$CRM_NO_AR" \
+  || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
 rc_restore=0
 gunzip -c "$DUMP" | pg_container -i postgres:17-alpine psql "$(url_do_restore)" 2>&1 \
   | tee "$psql_log" || rc_restore=$?
@@ -150,11 +236,6 @@ fi
 # pg_container de sempre), awk/grep/sed e gunzip, os mesmos do backup.sh.
 conf_dir="$(mktemp -d "${TMPDIR:-/tmp}/restore-conf.XXXXXX")" \
   || die "Não consegui criar o diretório temporário da conferência em ${TMPDIR:-/tmp} (disco cheio?): o dump pode ter entrado, mas NADA foi conferido."
-# Os blocos de auth guardados aqui têm hash de senha e segredo de MFA: saem em
-# qualquer saída, inclusive Ctrl+C e kill.
-trap 'rm -rf "$conf_dir"' EXIT
-trap 'rm -rf "$conf_dir"; exit 130' INT
-trap 'rm -rf "$conf_dir"; exit 143' TERM
 
 # 1. O ESPERADO: as contagens que os blocos COPY do dump declaram, de public e
 #    de auth. Os outros schemas do dump (storage, realtime, vault) são
@@ -332,7 +413,7 @@ if [ -n "$relatorio" ]; then
   fi
   qtd_fora="$(printf '%s\n' "$relatorio" | grep -c . || true)"
   rm -rf "$conf_dir"; rm -f "$psql_log"
-  die "O dump NÃO restaurou: a conferência do resultado acusou $qtd_fora tabela(s) fora do que os COPY do dump declaram (acima). NADA foi considerado restaurado: o banco está incompleto, e repetir não conserta sozinho."
+  die "O dump NÃO restaurou: a conferência do resultado acusou $qtd_fora tabela(s) fora do que os COPY do dump declaram (acima). NADA foi considerado restaurado: o banco está incompleto, e repetir não conserta sozinho. Não ligue o sistema neste banco."
 fi
 
 # Passou: o psql pode ter IMPRESSO o que quiser (o dump sem --clean grita em
@@ -346,7 +427,42 @@ rm -rf "$conf_dir"; rm -f "$psql_log"
 if [ "${erros_impressos:-0}" -gt 0 ]; then
   c_dim "  (o psql imprimiu $erros_impressos erro(s) acima — nenhum deles custou uma linha: quem decide o veredito é a conferência do resultado)"
 fi
-c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth conferidas contra os COPY do dump ($linhas_conferidas linha(s))"
+
+# ── AS REGRAS DE ACESSO VOLTAM PELO BASELINE ────────────────────────────────
+#
+# Quem declara as regras de acesso do banco é o baseline.sql: ele é reaplicado
+# depois dos dados, pela mesma rotina e pela mesma conta da atualização. O ✓ só
+# sai com a conferência delas (`conferir_regras_de_acesso`, _common.sh).
+#
+# Falha aqui NÃO para o script na hora: o banco já tem os dados e este script
+# não roda de novo por cima dele, então parar deixaria as sessões e os anexos
+# sem caminho de volta. O erro fica guardado e o script sai com ele no fim.
+step "Reaplicando as regras de acesso do banco (leva alguns minutos)"
+dados_ok=1
+motivo=""
+# As mesmas extensões do install.sh e do update.sh: o baseline desta versão pode
+# pedir uma que a versão do dump ainda não usava.
+pg_container postgres:17-alpine psql "$(url_do_restore)" -c \
+  "create extension if not exists vector with schema public; create extension if not exists citext with schema public; create extension if not exists pg_trgm with schema public;" \
+  </dev/null >/dev/null 2>&1 || true
+if [ ! -f "$PROJECT_DIR/supabase/baseline.sql" ]; then
+  motivo="não achei supabase/baseline.sql nesta pasta"
+elif ! reaplicar_baseline "$PROJECT_DIR/supabase/baseline.sql" "$PROJECT_DIR/.deskcomm-banco.log" </dev/null; then
+  listar_erros_do_banco "$BASELINE_INESPERADO" 20 "    "
+  relatar_modulos_suspensos </dev/null || true
+  motivo="o baseline não foi aplicado por inteiro (log: .deskcomm-banco.log)"
+elif ! conferir_regras_de_acesso; then
+  listar_erros_do_banco "$BASELINE_INESPERADO" 20 "    "
+  motivo="elas não conferem com o que o baseline declara, ou a conferência não rodou (veja acima)"
+fi
+
+if [ -n "$motivo" ]; then
+  c_red "✗ Os dados voltaram, mas a etapa das regras de acesso do banco não fechou: $motivo."
+else
+  acesso_concluido
+  religar_tudo
+  c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth conferidas contra os COPY do dump ($linhas_conferidas linha(s)); regras de acesso reaplicadas"
+fi
 
 # Restaura o estado das sessões do WhatsApp (WAHA) se o snapshot emparelhado existir
 if [ -f "$WAHA_TAR" ]; then
@@ -374,4 +490,13 @@ if [ "${SINGLE_SERVER:-0}" = "1" ]; then
   fi
 fi
 
-c_ylw "Reinicie o app: docker compose $(dc_files) restart app"
+[ -z "$motivo" ] || die "Restauração INCOMPLETA: $motivo."
+
+if [ -n "$NUVEM" ]; then
+  c_ylw "⚠ Supabase na nuvem: se você desligou a Data API, ligue de novo no painel (com o schema public exposto)."
+fi
+if [ -n "$CRM_NO_AR" ]; then
+  c_ylw "O sistema foi religado. Para conferir: bash hostgator-setup-kit/healthcheck.sh"
+else
+  c_ylw "O sistema já estava desligado antes da restauração. Para ligar: docker compose $(dc_files) up -d"
+fi

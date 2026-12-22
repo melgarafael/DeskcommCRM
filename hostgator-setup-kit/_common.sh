@@ -912,7 +912,17 @@ atualizar_supabase_single_server() {
   # motivo do #1653 logo abaixo. Antes do `up -d --wait`: o compose recria o
   # auth com o ambiente novo, sem reinício à parte.
   gravar_modelos_do_gotrue "$dir/.env" "$BASE_INTERNA_DO_APP" "${PROJECT_DIR:-$PWD}/.env"
-  dc_supabase up -d --wait || return 1
+  if acesso_pendente; then
+    # A API do banco fica de fora até o acesso conferir. ponytail: as três peças
+    # voltam depois com `docker start`, na imagem que já tinham; se a versão do
+    # Supabase mudou aqui, é a próxima atualização que as recria.
+    local servicos
+    servicos="$(dc_supabase config --services | grep -vxE 'rest|studio|realtime')" || return 1
+    # shellcheck disable=SC2086
+    dc_supabase up -d --no-deps --wait $servicos || return 1
+  else
+    dc_supabase up -d --wait || return 1
+  fi
   # #1653 — a sincronização do modo de cadastro mora AQUI, no corpo desta
   # função, e não numa linha do update.sh. Na atualização que traz este
   # conserto, quem executa é o update.sh ANTIGO: o bash segue lendo o arquivo
@@ -1083,14 +1093,80 @@ veredito_da_imagem_do_app() {  # veredito_da_imagem_do_app <versão alvo> <vers�
   fi
 }
 
+# ── O ACESSO AINDA NÃO CONFERIDO DEIXA MARCA ─────────────────────────────────
+#
+# O restore.sh grava este arquivo antes de carregar o dump e o apaga quando as
+# regras de acesso do banco conferem. Enquanto ele existe, nada do kit religa o
+# app, o worker, o scheduler nem a API do banco; quem conclui é o próprio
+# restore.sh ou um `update.sh --force`. Precisa ser arquivo, e não variável:
+# quem termina o serviço é outra execução, e é aqui que ela descobre o que
+# religar (`docker ps` não lista o que está parado).
+#
+# Ela vale enquanto existir, qualquer que seja a conexão do .env: quem a tira é
+# a conferência, feita no banco que o .env aponta, e é esse o banco que o CRM usa.
+# Só a API é de UM banco, e por isso só volta quando ELE é o conferido.
+#
+#   linha 1 → o endereço do banco (servidor, porta e base), sem conta nem senha;
+#   linha 2 → a identidade que o próprio Postgres informa;
+#   linha 3 → os serviços do CRM que estavam no ar;
+#   demais  → os contêineres da API do banco que foram parados.
+arquivo_do_acesso_pendente() { printf '%s/.deskcomm-acesso-pendente' "${PROJECT_DIR:-$PWD}"; }
+acesso_pendente() { [ -f "$(arquivo_do_acesso_pendente)" ]; }
+endereco_do_banco() { url_do_schema | sed -E 's#^[^:/]+://(.*@)?##; s#[?].*$##'; }
+# A conta, o endereço e a porta mudam (pooler, conexão direta) e o banco é o mesmo.
+identidade_do_banco() {
+  pg_container postgres:17-alpine psql "$(url_do_schema)" -tA -c "/*id-do-banco*/
+    select system_identifier || '/' || current_database() from pg_control_system()" </dev/null 2>/dev/null || true
+}
+# As peças da API que a marca guarda, só se são do banco que o .env aponta agora.
+# De outro banco, elas seguem desligadas: lá a conferência não fechou.
+pecas_do_acesso_pendente() {
+  local marca id; marca="$(arquivo_do_acesso_pendente)"
+  [ -f "$marca" ] || return 0
+  if [ "$(sed -n 1p "$marca")" != "$(endereco_do_banco)" ]; then
+    id="$(sed -n 2p "$marca")"
+    [ -n "$id" ] && [ "$id" = "$(identidade_do_banco)" ] || return 0
+  fi
+  tail -n +4 "$marca"
+}
+# Troca o arquivo de uma vez: uma escrita que falha não estraga a marca anterior.
+marcar_acesso_pendente() {  # marcar_acesso_pendente <serviços do CRM que estavam no ar>
+  local marca; marca="$(arquivo_do_acesso_pendente)"
+  # shellcheck disable=SC2086
+  if printf '%s\n' "$(endereco_do_banco)" "$(identidade_do_banco)" "$1" $PARADOS > "$marca.novo" \
+     && mv -f "$marca.novo" "$marca"; then return 0; fi
+  rm -f "$marca.novo"
+  return 1
+}
+acesso_concluido() { rm -f "$(arquivo_do_acesso_pendente)"; }
+
+# Quem do CRM está no ar, pelos rótulos que o compose grava em cada contêiner.
+crm_no_ar() {
+  docker ps --filter "label=com.docker.compose.project=$(nome_do_projeto_atual)" \
+    --format '{{.Label "com.docker.compose.service"}}' 2>/dev/null \
+    | grep -xE 'app|worker|scheduler' | sort -u || true
+}
+
 pausar_o_que_fala_com_o_banco() {
   PARADOS="$(supabase_local_containers)"
+  API_DE_OUTRO_BANCO=""
+  if acesso_pendente; then
+    PARADOS="$(printf '%s\n' "$PARADOS" "$(pecas_do_acesso_pendente)" | sed '/^$/d' | sort -u)"
+    API_DE_OUTRO_BANCO="$(tail -n +4 "$(arquivo_do_acesso_pendente)" | grep -vxF -- "${PARADOS:--}" | tr '\n' ' ' || true)"
+  fi
   c_ylw "$(t "Pausando o sistema para mexer no banco com segurança.")"
   dc stop app worker scheduler >/dev/null 2>&1 || true
   if [ -n "$PARADOS" ]; then
     # shellcheck disable=SC2086
     docker stop $PARADOS >/dev/null 2>&1 || true
   fi
+}
+
+avisar_api_de_outro_banco() {
+  [ -n "${API_DE_OUTRO_BANCO:-}" ] || return 0
+  c_ylw "⚠ A API de outro banco segue desligada: a restauração feita nele não terminou, e o CRM não usa mais esse banco."
+  c_ylw "  Não a ligue. Se um dia você voltar a usá-lo, conclua a restauração e rode:  docker start $API_DE_OUTRO_BANCO"
+  API_DE_OUTRO_BANCO=""
 }
 
 # ── O BANCO RELIGA ASSIM QUE O BANCO TERMINA ─────────────────────────────────
@@ -1109,6 +1185,8 @@ pausar_o_que_fala_com_o_banco() {
 # chamada que reclamasse faria TODA atualizacao bem-sucedida terminar com um
 # alarme falso.
 religar_o_supabase() {
+  if acesso_pendente; then return 0; fi
+  avisar_api_de_outro_banco
   if [ -n "${PARADOS:-}" ]; then
     # ── A VOLTA DEIXA DE SER MUDA ────────────────────────────────────────────
     #
@@ -1166,6 +1244,14 @@ restaurar_servicos() {
   # desarmado) — e também é no-op em qualquer outro script do kit, que não
   # arma nada.
   restaurar_versao_anterior
+  if acesso_pendente; then
+    c_red "   O sistema segue DESLIGADO de propósito, inclusive a API do banco: as regras de acesso do banco ainda não foram conferidas."
+    c_ylw "   Resolva o que está acima e repita o update.sh com --force: ele confere e liga tudo sozinho."
+    # Desligado de propósito não é queda: o agente do host não pode "voltar" por isso.
+    vigia_encerrar
+    diagnostico_de_atualizacao "$rc_da_execucao"
+    return 0
+  fi
   # ⛔ O CRM NÃO VOLTA AO AR COM REGRA DE ISOLAMENTO FALTANDO.
   #
   # Um CRM fora do ar é um problema visível que alguém resolve em minutos. Um
@@ -2946,6 +3032,40 @@ reaplicar_baseline() {
   done
 }
 
+# ── As regras de acesso do banco conferem com o que o baseline declara? ──────
+#
+# Usada pelo restore.sh e pelo update.sh depois de `reaplicar_baseline`, pela
+# mesma conta. A régua é a de tests/invariants/hardening-definer-varredura.test.ts.
+# Fica de fora só a função que pertence a uma extensão E a outro dono: quem a
+# declara é a extensão, e esta conta não tem como alterá-la.
+#
+#   0 → conferem
+#   1 → não conferem, ou a conferência não rodou; as linhas ficam em BASELINE_INESPERADO
+# O stderr vai para a tela, fora da lista: aviso do servidor não é acusação.
+conferir_regras_de_acesso() {
+  local abertas vez=1
+  BASELINE_INESPERADO=""
+  until abertas="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -tA -c "/*conf-acesso*/
+      select p.oid::regprocedure
+        from pg_proc p join pg_roles r on r.rolname = 'anon'
+       where p.pronamespace = 'public'::regnamespace and p.prosecdef
+         and has_function_privilege(r.oid, p.oid, 'execute')
+         and (pg_has_role(p.proowner, 'usage') or not exists (
+               select 1 from pg_depend d
+                where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e'))
+       order by 1" </dev/null)"; do
+    if [ "$vez" -ge "${BASELINE_TENTATIVAS:-3}" ]; then
+      BASELINE_INESPERADO="a conferência das regras de acesso do banco não rodou (veja o motivo acima)"
+      return 1
+    fi
+    sleep "$((${BASELINE_ESPERA_S:-10} * vez))"
+    vez=$((vez + 1))
+  done
+  [ -n "$abertas" ] || return 0
+  BASELINE_INESPERADO="$(printf '%s\n' "$abertas" | sed 's/^/acesso diferente do que o baseline declara: /')"
+  return 1
+}
+
 # ---------------------------------------------------------------------------
 # O que a rodada do banco conta de si mesma.
 #
@@ -3944,6 +4064,8 @@ trocar_segredo_do_cron_vazado() {
   local dir="${PROJECT_DIR:-$PWD}"
   local marca="${dir}/${MARCA_SEGREDO_DO_CRON_NOME}" envfile="${dir}/.env"
   [ -e "$marca" ] && return 0
+  # A troca reinicia o app; com o sistema desligado de propósito, fica para depois.
+  if acesso_pendente; then return 0; fi
 
   local chave=""
   if [ -n "${INTERNAL_CRON_SECRET:-}" ]; then chave=INTERNAL_CRON_SECRET
