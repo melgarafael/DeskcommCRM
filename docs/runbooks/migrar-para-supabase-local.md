@@ -24,7 +24,7 @@ kit já tem. Cada passo diz o que conferir antes de seguir.
 > [recomeço](#recomeçar-só-o-supabase-local). No fim, todas as contagens bateram com as da origem,
 > os 4 anexos voltaram com o mesmo sha256, o dono e o segundo usuário entraram pela API de login do
 > Supabase local e o `/api/v1/health` respondeu saudável. A execução trouxe três correções:
-> o [reparo de `auth.identities`](#41-devolver-os-vínculos-de-login) depois do restore, a
+> o [reparo de `auth.identities`](#41-conferir-os-vínculos-de-login) depois do restore, a
 > conferência de arquivo no passo 7 e o recomeço em dois blocos. O laço dessa conferência foi
 > escrito depois da prova: ele faz o mesmo pedido que, na prova, baixou cada arquivo e conferiu o
 > sha256, mas não foi colado como está.
@@ -334,7 +334,7 @@ bash hostgator-setup-kit/restore.sh backups/db-<data>.sql.gz
 
 Ele confere o arquivo, confere que o banco local está vazio, pede `RESTAURAR` e, ao fim, compara
 tabela a tabela o que o dump declara com o que entrou. O sucesso é a linha
-`✓ banco restaurado — N tabela(s) de public/auth.users conferidas`. No meio aparecem **centenas** de
+`✓ banco restaurado — N tabela(s) de public/auth conferidas`. No meio aparecem **centenas** de
 erros, e são esperados: na prova foram 398 e 459, quase todos `permission denied for schema auth`
 (e `storage`, `realtime`), `must be owner of table ...`, `already exists` e `Non-superuser owned
 event trigger`. O dump traz `auth`, `storage` e `realtime`, que o Supabase novo já tem e cujos
@@ -348,8 +348,8 @@ Se a conferência **não fechar** (linhas `FALTA` ou `DIFERENTE`), o banco local
 o `restore.sh` não roda de novo por cima. Siga a mensagem que ele imprimir e
 [recomece o Supabase local](#recomeçar-só-o-supabase-local) antes de tentar outra vez.
 
-**Se a linha que não fecha é `auth.users`**, ou se aparece `column ... does not exist` em
-`auth.users` ou `auth.identities`, recomeçar **não** conserta: o mesmo dump falha do mesmo jeito.
+**Se a linha que não fecha é de `auth.users`, `auth.identities` ou `auth.mfa_factors`**, ou se aparece
+`column ... does not exist` numa delas, recomeçar **não** conserta: o mesmo dump falha do mesmo jeito.
 A causa provável é o login (o schema `auth`) do projeto da nuvem estar numa versão mais nova que a
 do Supabase local que o kit fixa. Nesse caso, pare aqui e [volte à nuvem pelo passo 8](#8-voltar-atrás):
 a nuvem não foi tocada e não perde nada. Conte o erro na issue
@@ -359,20 +359,26 @@ O que foi medido em 22/12/2026, com um dump do GoTrue v2.200.0 e do Storage v1.1
 v2.196.0 e no v1.74.0 do kit: `auth.users` e `storage.objects` entraram completos. Ficaram de
 fora as tabelas que a versão do kit ainda não tem (`auth.scim_*`, `auth.mfa_recovery_*` e as de
 ciclo de vida do Storage) e `auth.one_time_tokens` (`column "expires_at" ... does not exist`).
-Na prova elas estavam vazias ou eram descartáveis, então nada se perdeu. Uma distância de versão
+Na prova elas estavam vazias ou eram descartáveis, então nada se perdeu. Hoje o `restore.sh` lista
+essas tabelas num aviso, com o esperado e o obtido, e segue: só `auth.users`, `auth.identities` e
+`auth.mfa_factors` fazem o restore parar com erro. Uma distância de versão
 maior pode atingir `auth.users`, e isso não foi medido.
 
-### 4.1. Devolver os vínculos de login
+### 4.1. Conferir os vínculos de login
 
-O `restore.sh` deixa `auth.identities` **vazia** e diz que deu certo. Medido nos dois dumps da
-prova, inclusive no da mesma versão: o dump tinha 2 linhas e o banco ficou com 0. O `pg_dump` grava
+Até o conserto do #6835, o `restore.sh` deixava `auth.identities` **vazia** e dizia que deu certo.
+Medido nos dois dumps da prova, inclusive no da mesma versão: o dump tinha 2 linhas e o banco ficou
+com 0. O `pg_dump` grava
 as tabelas de `auth` em ordem alfabética, então `identities` e `mfa_factors` entram **antes** de
 `users`. Num Supabase novo, a chave estrangeira para `auth.users` já existe nesse momento, e as duas
-cargas falham com `violates foreign key constraint`. A conferência do `restore.sh` olha só `public` e
-`auth.users`, por isso não vê a perda. As sessões (`auth.sessions`, `auth.refresh_tokens`) se perdem
-do mesmo jeito, mas essas não fazem falta: todo mundo entra de novo.
+cargas falham com `violates foreign key constraint`. A conferência do `restore.sh` olhava só `public` e
+`auth.users`, por isso não via a perda. As sessões (`auth.sessions`, `auth.refresh_tokens`) se
+perdiam do mesmo jeito.
 
-Com os usuários já no banco, a mesma carga entra se for repetida. Use o mesmo dump do passo 4:
+Agora o `restore.sh` repete, depois da carga principal, a carga de toda tabela de `auth` que ficou
+vazia, e para com erro se `auth.users`, `auth.identities` ou `auth.mfa_factors` não fecharem com o
+dump. O bloco abaixo continua valendo como conferência: com os dados já no banco, a carga repetida
+não grava nada em dobro. Use o mesmo dump do passo 4:
 
 ```bash
 source hostgator-setup-kit/_common.sh; set +euo pipefail; PROJECT_DIR=$PWD; load_env .env

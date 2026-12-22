@@ -137,7 +137,7 @@ fi
 # FUNCIONOU terminava em die (falso negativo).
 #
 # Quem decide agora é o RESULTADO: o que o dump DECLARA carregar (as contagens
-# dos blocos COPY de public e de auth.users) contra o que o banco realmente
+# dos blocos COPY de public e de auth) contra o que o banco realmente
 # tem ao fim do psql. O veredito só sai quando a conferência fecha, e o que não
 # fechar aparece NOMEADO — (tabela, esperado, obtido) — no relatório abaixo.
 #
@@ -150,24 +150,51 @@ fi
 # pg_container de sempre), awk/grep/sed e gunzip, os mesmos do backup.sh.
 conf_dir="$(mktemp -d "${TMPDIR:-/tmp}/restore-conf.XXXXXX")" \
   || die "Não consegui criar o diretório temporário da conferência em ${TMPDIR:-/tmp} (disco cheio?): o dump pode ter entrado, mas NADA foi conferido."
+# Os blocos de auth guardados aqui têm hash de senha e segredo de MFA: saem em
+# qualquer saída, inclusive Ctrl+C e kill.
+trap 'rm -rf "$conf_dir"' EXIT
+trap 'rm -rf "$conf_dir"; exit 130' INT
+trap 'rm -rf "$conf_dir"; exit 143' TERM
 
-# 1. O ESPERADO: as contagens que os blocos COPY do dump declaram. Só public e
-#    auth.users entram: os outros schemas do dump (auth, storage, realtime,
-#    vault) são internos do Supabase e já vêm prontos num banco novo — contar
-#    linha deles mediria o Supabase, não o produto. O nome da tabela vem
+# 1. O ESPERADO: as contagens que os blocos COPY do dump declaram, de public e
+#    de auth. Os outros schemas do dump (storage, realtime, vault) são
+#    internos do Supabase e já vêm prontos num banco novo — contar linha deles
+#    mediria o Supabase, não o produto. De auth entra toda tabela que o dump
+#    traz COM linhas (#6835): auth.identities e auth.mfa_factors são a conta de
+#    quem entra, tanto quanto auth.users. Ficam fora `auth.schema_migrations`,
+#    que é a versão do GoTrue de cada lado e nunca bate entre versões, e a
+#    tabela de auth vazia no dump — ela pode nem existir no Supabase de destino
+#    (versão diferente), e não há linha para perder. O nome da tabela vem
 #    entre aspas quando o identificador exige, e é desaspeado aqui.
-if ! gunzip -c "$DUMP" 2>/dev/null | awk '
+#
+#    O bloco COPY de cada tabela de auth é guardado à parte (o 3º campo é o
+#    número do arquivo, não o nome: nome de tabela não vira caminho), para a
+#    RECARGA do passo 3. Todo bloco COPY, de qualquer schema, é lido até o
+#    seu `\.`: linha de dado nunca é tomada por cabeçalho. E o cabeçalho de
+#    auth só é guardado quando é EXATAMENTE `COPY auth.<nome> (<colunas>) FROM
+#    stdin;` com nomes simples; fora disso a tabela não é recarregada, e a
+#    conferência decide.
+if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" '
       !dentro && /^COPY / {
         resto = substr($0, 6)
         fim = index(resto, " (")
         nome = fim ? substr(resto, 1, fim - 1) : resto
         gsub(/"/, "", nome)
-        dentro = 0
-        if (nome ~ /^public\./ || nome == "auth.users") { alvo = nome; n = 0; dentro = 1 }
+        dentro = 1; alvo = ""; bloco = ""; n = 0
+        if (nome ~ /^public\./ || (nome ~ /^auth\./ && nome != "auth.schema_migrations")) alvo = nome
+        id = "(\"[a-z_][a-z0-9_]*\"|[a-z_][a-z0-9_]*)"
+        if (alvo ~ /^auth\./ && $0 ~ ("^COPY auth\\.[a-z_][a-z0-9_]* \\(" id "(, " id ")*\\) FROM stdin;$")) {
+          bloco = dir "/copy." (++k); print > bloco
+        }
         next
       }
-      dentro && /^\\\.$/ { printf "%s|%d\n", alvo, n; dentro = 0; next }
-      dentro { n++ }
+      dentro && /^\\\.$/ {
+        if (bloco != "") { print > bloco; close(bloco) }
+        if (alvo ~ /^public\./) printf "%s|%d\n", alvo, n
+        else if (alvo != "" && n > 0) printf "%s|%d%s\n", alvo, n, (bloco != "" ? "|" k : "")
+        dentro = 0; next
+      }
+      dentro { n++; if (bloco != "") print > bloco }
     ' > "$conf_dir/esperado"; then
   rm -rf "$conf_dir" "$psql_log"
   die "Não consegui ler o dump ($DUMP) para conferir o resultado: arquivo cortado ou corrompido. NADA foi considerado restaurado."
@@ -198,6 +225,24 @@ fi
 #    não há "relation does not exist" no meio, que abortaria a contagem
 #    inteira). Identificadores vão entre aspas, para nome com maiúscula,
 #    espaço ou hífen não virar outra tabela.
+#
+#    E a RECARGA de auth (#6835). O pg_dump grava as tabelas em ordem
+#    alfabética: auth.identities e auth.mfa_factors vêm ANTES de auth.users.
+#    Num Supabase novo as tabelas de auth já existem, com a FK para auth.users
+#    — o CREATE TABLE do dump cai em "already exists" e a FK fica —, então o
+#    COPY delas falha inteiro em `violates foreign key constraint` e a tabela
+#    fica VAZIA (medido em 22/12: 2 identidades no dump, 0 no banco, e o
+#    restore dizia ✓). A saída é repetir, depois do psql principal, o COPY de
+#    toda tabela de auth que o dump traz com linhas e que ficou vazia, até não
+#    haver mais progresso: cada passada carrega quem já tem o pai no banco
+#    (mfa_challenges depois de mfa_factors, refresh_tokens depois de sessions),
+#    sem lista fixa de tabelas nem de dependências.
+#    Só tabela VAZIA é recarregada — COPY é tudo ou nada, então vazia é a que
+#    falhou —, e por isso repetir não duplica linha.
+#    `session_replication_role = replica` também resolveria a ordem, mas
+#    desliga na carga INTEIRA os gatilhos e as FKs de todos os schemas
+#    (inclusive os do Storage), e aceitaria linha órfã: esta recarga não muda
+#    nada no que já entrou.
 query_linhas="$(awk -F'|' -v aspa="$(printf '\047')" -v existentes_arq="$conf_dir/existentes" '
   FILENAME == existentes_arq { existe[$1] = 1; next }
   ($1 in existe) {
@@ -211,29 +256,64 @@ query_linhas="$(awk -F'|' -v aspa="$(printf '\047')" -v existentes_arq="$conf_di
   }
 ' "$conf_dir/existentes" "$conf_dir/esperado")"
 
-: > "$conf_dir/obtido"
-if [ -n "$query_linhas" ]; then
-  if ! pg_container postgres:17-alpine psql "$(url_do_restore)" -tA -F'|' \
-        -c "/*conf-linhas*/ $query_linhas" </dev/null > "$conf_dir/obtido" 2>"$conf_dir/linhas.err"; then
-    cat "$conf_dir/linhas.err" >&2 2>/dev/null || true
-    rm -rf "$conf_dir" "$psql_log"
-    die "Não consegui conferir o resultado: a contagem de linhas por tabela falhou. NADA foi considerado restaurado."
+vazias_antes=""
+while :; do
+  : > "$conf_dir/obtido"
+  if [ -n "$query_linhas" ]; then
+    if ! pg_container postgres:17-alpine psql "$(url_do_restore)" -tA -F'|' \
+          -c "/*conf-linhas*/ $query_linhas" </dev/null > "$conf_dir/obtido" 2>"$conf_dir/linhas.err"; then
+      cat "$conf_dir/linhas.err" >&2 2>/dev/null || true
+      rm -rf "$conf_dir" "$psql_log"
+      die "Não consegui conferir o resultado: a contagem de linhas por tabela falhou. NADA foi considerado restaurado."
+    fi
   fi
-fi
+  # "nome|arquivo" de cada tabela de auth do dump que está vazia no banco.
+  vazias="$(awk -F'|' -v obtido_arq="$conf_dir/obtido" '
+    FILENAME == obtido_arq { obtido[$1] = $2; next }
+    $3 != "" && ($1 in obtido) && obtido[$1] == 0 { print $1 "|" $3 }
+  ' "$conf_dir/obtido" "$conf_dir/esperado")"
+  # Sem vazias, ou a passada anterior não carregou nenhuma: a conferência decide.
+  [ -n "$vazias" ] && [ "$vazias" != "$vazias_antes" ] || break
+  vazias_antes="$vazias"
+  c_dim "  (recarregando o que a ordem do dump deixou vazio em auth: $(printf '%s\n' "$vazias" | cut -d'|' -f1 | tr '\n' ' '))"
+  # Cada tabela é recarregada isolada, com parada no primeiro erro: o COPY (a
+  # 1ª linha do bloco) vai por -c e pelo stdin só seguem as LINHAS DE DADOS.
+  # Se o COPY for recusado (coluna que não existe no destino, permissão), o
+  # psql sai ali, e nenhuma linha de dado é lida como comando. O rc ≠ 0 de uma
+  # tabela não derruba a recarga das outras: quem decide é a conferência.
+  printf '%s\n' "$vazias" | while IFS='|' read -r _ arq; do
+    tail -n +2 "$conf_dir/copy.$arq" \
+      | pg_container -i -e PGCLIENTENCODING=UTF8 postgres:17-alpine psql "$(url_do_restore)" \
+          -v ON_ERROR_STOP=1 -c "$(head -n 1 "$conf_dir/copy.$arq")" 2>&1 \
+      | tee -a "$psql_log" || true
+  done
+done
 
 # 4. A CONFERÊNCIA: tabela a tabela, esperado (COPY do dump) × obtido (banco).
 #    FALTA = o dump declara a tabela e ela não está no banco; DIFERENTE =
 #    está, com outra contagem. Os dois saem nomeados, com esperado e obtido.
-relatorio="$(awk -F'|' -v esperado_arq="$conf_dir/esperado" '
+#    Reprova (F) toda tabela de public e, de auth, as que levam o login e a
+#    verificação em duas etapas: users, identities e mfa_factors. As outras de
+#    auth (sessões, tokens, histórico) viram AVISO (A): perdê-las faz quem
+#    estava conectado entrar de novo, e um GoTrue mais novo na origem não pode
+#    derrubar um restore que já escreveu o banco por causa delas.
+relatorio_todo="$(awk -F'|' -v esperado_arq="$conf_dir/esperado" '
   FILENAME == esperado_arq {
+    grau = ($1 !~ /^auth\./ || $1 ~ /^auth\.(users|identities|mfa_factors)$/) ? "F" : "A"
     if (!($1 in obtido))
-      printf "    | FALTA %s (esperado %s linha(s), obtido: tabela ausente no banco)\n", $1, $2
+      printf "%s    | FALTA %s (esperado %s linha(s), obtido: tabela ausente no banco)\n", grau, $1, $2
     else if (obtido[$1] != $2)
-      printf "    | DIFERENTE %s (esperado %s linha(s), obtido %s)\n", $1, $2, obtido[$1]
+      printf "%s    | DIFERENTE %s (esperado %s linha(s), obtido %s)\n", grau, $1, $2, obtido[$1]
     next
   }
   { obtido[$1] = $2 }
 ' "$conf_dir/obtido" "$conf_dir/esperado")"
+relatorio="$(printf '%s\n' "$relatorio_todo" | sed -n 's/^F//p')"
+avisos="$(printf '%s\n' "$relatorio_todo" | sed -n 's/^A//p')"
+if [ -n "$avisos" ]; then
+  printf '%s\n' "$avisos"
+  c_ylw "    ⚠ Estas tabelas de auth não voltaram inteiras. Elas não levam login nem a verificação em duas etapas: quem estava conectado só precisa entrar de novo."
+fi
 
 if [ -n "$relatorio" ]; then
   printf '%s\n' "$relatorio"
@@ -266,7 +346,7 @@ rm -rf "$conf_dir"; rm -f "$psql_log"
 if [ "${erros_impressos:-0}" -gt 0 ]; then
   c_dim "  (o psql imprimiu $erros_impressos erro(s) acima — nenhum deles custou uma linha: quem decide o veredito é a conferência do resultado)"
 fi
-c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth.users conferidas contra os COPY do dump ($linhas_conferidas linha(s))"
+c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth conferidas contra os COPY do dump ($linhas_conferidas linha(s))"
 
 # Restaura o estado das sessões do WhatsApp (WAHA) se o snapshot emparelhado existir
 if [ -f "$WAHA_TAR" ]; then
