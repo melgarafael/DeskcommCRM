@@ -62,6 +62,7 @@ describe("U8 — GET /api/v1/ai/followup-flows", () => {
       "active_version_id",
       "handoff_policy",
       "updated_at",
+      "categoria",
       "trigger_kind:trigger_config->>kind",
     ]);
   });

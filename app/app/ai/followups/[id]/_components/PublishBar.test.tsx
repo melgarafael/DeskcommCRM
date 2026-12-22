@@ -30,6 +30,7 @@ vi.mock("@/hooks/followup/useFollowupFlow", () => {
     useRenameFollowupFlow: mutacao,
     useRollbackFollowupFlow: mutacao,
     useSaveFollowupFlowDraft: mutacao,
+    useUpdateCategoriaDoFluxo: mutacao,
     useUpdateHandoffPolicy: mutacao,
     useUpdateSendWhenAssigned: mutacao,
   };

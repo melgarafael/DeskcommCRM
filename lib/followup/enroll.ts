@@ -18,6 +18,8 @@ import {
 } from "@/lib/followup/agent-followup-gate";
 import { resolverNegocioDaFronteira } from "@/lib/followup/elegibilidade-do-negocio";
 import { flowGraphSchema } from "@/lib/followup/graph-schema";
+import { categoriaEfetiva } from "@/lib/opt-out/saida-de-marketing";
+import { recusaRegistrada } from "@/lib/lgpd/recusa-registrada";
 
 /**
  * A frase da recusa por falta de canal — a mesma que a tela mostra (#3923).
@@ -67,7 +69,7 @@ export async function enrollFollowupFlow(
 
   const { data: pointer, error: pointerErr } = await supabase
     .from("followup_flow_pointers")
-    .select("id, status, active_version_id, surface")
+    .select("id, status, active_version_id, surface, categoria")
     .eq("organization_id", organizationId)
     .eq("id", pointerId)
     .maybeSingle();
@@ -96,12 +98,27 @@ export async function enrollFollowupFlow(
 
   const { data: contact, error: contactErr } = await supabase
     .from("contacts")
-    .select("id")
+    .select("id, consent")
     .eq("organization_id", organizationId)
     .eq("id", contactId)
     .maybeSingle();
   if (contactErr) return { ok: false, code: "internal_error", message: contactErr.message, status: 500 };
   if (!contact) return { ok: false, code: "not_found", message: "Contato não encontrado.", status: 404 };
+
+  // #6433 — a recusa de marketing registrada em `contacts.consent.marketing`
+  // (`recusaRegistrada`, a régua única) corta fluxos de Marketing (e os sem
+  // marcação, que seguem o padrão seguro) sem tocar nos fluxos de Serviço.
+  if (
+    recusaRegistrada(contact.consent, "marketing") &&
+    categoriaEfetiva(pointer.categoria) === "marketing"
+  ) {
+    return {
+      ok: false,
+      code: "contact_opted_out_of_marketing",
+      message: "O contato pediu para não receber ofertas; este fluxo é de Marketing.",
+      status: 422,
+    };
+  }
 
   const { data: version, error: versionErr } = await supabase
     .from("followup_flow_versions")

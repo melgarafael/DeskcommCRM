@@ -107,6 +107,11 @@ describe("lerRecusaSemInteresse — o leitor da forma gravada", () => {
     expect(lerRecusaSemInteresse(consent)).toEqual({ declinedAt: AGORA, origem: "conversa_de_prospeccao" });
   });
 
+  it("#6433: a origem da conversa de Marketing volta como ela mesma", () => {
+    const consent = consentComSemInteresse({}, { agora: AGORA, origem: "conversa_de_marketing" });
+    expect(lerRecusaSemInteresse(consent)).toEqual({ declinedAt: AGORA, origem: "conversa_de_marketing" });
+  });
+
   it("a recusa que veio da captação não é a 'sem interesse'", () => {
     expect(lerRecusaSemInteresse({ marketing: { granted: false, declined_at: AGORA } })).toBeNull();
     expect(lerRecusaSemInteresse({})).toBeNull();

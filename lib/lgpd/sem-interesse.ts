@@ -27,8 +27,14 @@ import { recusaRegistrada } from "@/lib/lgpd/recusa-registrada";
 /** O motivo gravado na recusa. Constante: o leitor e o escritor usam a mesma. */
 export const MOTIVO_SEM_INTERESSE = "sem_interesse" as const;
 
-/** De onde a recusa veio. Vai na própria recusa e na auditoria. */
-export type OrigemDoSemInteresse = "ficha" | "conversa_de_prospeccao";
+/**
+ * De onde a recusa veio. Vai na própria recusa e na auditoria.
+ *
+ * `conversa_de_marketing` (#6433) é a palavra isolada (STOP/PARAR/SAIR)
+ * respondida a uma mensagem de fluxo de Marketing: grava a MESMA recusa de
+ * marketing, com origem própria para a ficha e a auditoria dizerem de onde veio.
+ */
+export type OrigemDoSemInteresse = "ficha" | "conversa_de_prospeccao" | "conversa_de_marketing";
 
 /**
  * O motivo de perda que o negócio recebe quando o funil não tem um rótulo próprio.
@@ -79,7 +85,12 @@ export function lerRecusaSemInteresse(consent: unknown): RecusaSemInteresse | nu
   const data = typeof marketing.declined_at === "string" ? marketing.declined_at : null;
   return {
     declinedAt: data && !Number.isNaN(Date.parse(data)) ? data : null,
-    origem: marketing.origem === "conversa_de_prospeccao" ? "conversa_de_prospeccao" : "ficha",
+    origem:
+      marketing.origem === "conversa_de_prospeccao"
+        ? "conversa_de_prospeccao"
+        : marketing.origem === "conversa_de_marketing"
+          ? "conversa_de_marketing"
+          : "ficha",
   };
 }
 

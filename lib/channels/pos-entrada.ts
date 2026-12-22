@@ -56,6 +56,10 @@ import { casarClickRef } from "@/lib/plataformas-de-anuncio/meta/captura-de-cliq
 import { casarOrigemPorHorario } from "@/lib/leads/origem-por-horario";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { ehPedidoDeOptOut } from "@/lib/opt-out/deteccao";
+import {
+  aplicarSaidaDeMarketing,
+  bancoDaSaidaDoSupabase,
+} from "@/lib/opt-out/saida-de-marketing";
 import { classificarSemInteresse } from "@/lib/opt-out/sem-interesse";
 import { registrarSemInteresse } from "@/lib/lgpd/registrar-sem-interesse";
 import { campanhaDeProspeccaoDaConversa } from "@/lib/lgpd/sem-interesse";
@@ -923,46 +927,39 @@ export async function aplicarOptOutPendente(admin: Admin, pedido: PedidoDeSaida)
 }
 
 /**
- * 1 · Quem pediu para sair, sai.
+ * 1 · Quem pediu para sair, sai — pelo estado que o pedido pediu.
  *
- * O update é incondicional (não filtra por `is_blocked` atual) de propósito:
- * regravar `true` sobre `true` é barato, e a linha de auditoria de cada pedido
- * é justamente o que prova, depois, que o pedido chegou e foi respeitado.
+ * A partir da #6433 (fatia 1), a palavra isolada (STOP/PARAR/SAIR) respondida
+ * a uma mensagem de Marketing PROVADA (fluxo de follow-up de Marketing, fora
+ * de prospecção) grava a RECUSA DE MARKETING em `contacts.consent.marketing`
+ * pelo escritor que já existe (`registrarSemInteresse`, origem
+ * `conversa_de_marketing`): corta fluxos e modelos de Marketing e mantém os
+ * fluxos de Serviço (lembretes de agenda e avisos de Serviço). O pedido
+ * explícito de não receber mais nada ("não me mande mais nada") e a palavra
+ * respondida a uma mensagem de Serviço — ou sem a prova — continuam gravando o
+ * bloqueio total de sempre (`is_blocked`). A decisão e os encerramentos moram
+ * em `lib/opt-out/saida-de-marketing.ts`; aqui fica só o audit e os fechamentos
+ * do bloqueio total.
  *
- * `false` = o pedido existe e o bloqueio não foi gravado.
+ * `false` = o pedido existe e o estado não foi gravado.
  */
 async function aplicarOptOut(admin: Admin, entrada: PedidoDeSaida): Promise<boolean> {
   if (!ehPedidoDeOptOut(entrada.texto)) return true;
 
+  let resultado: Awaited<ReturnType<typeof aplicarSaidaDeMarketing>>;
   try {
-    const agora = new Date().toISOString();
-    const { error } = await admin
-      .from("contacts")
-      .update({ is_blocked: true, blocked_reason: "stop_keyword", blocked_at: agora })
-      .eq("organization_id", entrada.organizationId)
-      .eq("id", entrada.contactId);
-
-    if (error) {
-      // Falhar em silêncio aqui é o pior desfecho possível do arquivo inteiro:
-      // o cliente pediu para sair, o sistema não gravou, e a campanha segue
-      // escrevendo. Por isso é `error` e não `warn`.
-      logger.error("pos-entrada: opt-out NAO gravado — o contato segue recebendo", {
-        organization_id: entrada.organizationId,
-        contact_id: entrada.contactId,
-        origem: entrada.origem,
-        detail: error.message.slice(0, 160),
-      });
-      return false;
-    }
-
-    await audit({
-      action: "contact.blocked",
+    resultado = await aplicarSaidaDeMarketing(bancoDaSaidaDoSupabase(admin as unknown as SupabaseClient), {
       organizationId: entrada.organizationId,
-      resourceType: "contact",
-      requestId: entrada.requestId,
-      metadata: { reason: "stop_keyword", contact_id: entrada.contactId, origem: entrada.origem },
+      contactId: entrada.contactId,
+      conversationId: entrada.conversationId,
+      texto: entrada.texto,
+      idioma: null,
+      requestId: entrada.requestId ?? null,
     });
   } catch (err) {
+    // Falhar em silêncio aqui é o pior desfecho possível do arquivo inteiro:
+    // o cliente pediu para sair, o sistema não gravou, e a campanha segue
+    // escrevendo. Por isso é `error` e não `warn`.
     logger.error("pos-entrada: opt-out NAO gravado — o contato segue recebendo", {
       organization_id: entrada.organizationId,
       contact_id: entrada.contactId,
@@ -974,6 +971,29 @@ async function aplicarOptOut(admin: Admin, entrada: PedidoDeSaida): Promise<bool
     // problema no funil em vez de deixá-lo no log.
     return false;
   }
+
+  if (resultado.acao === "nenhum" || resultado.acao === "ja_bloqueado") return true;
+
+  if (resultado.acao === "nao_quer_ofertas") {
+    // A auditoria é a do escritor (`lgpd.consent_changed`, com a origem
+    // `conversa_de_marketing`): aqui só fica o log operacional.
+    logger.info("pos-entrada: contato marcado como 'não quer ofertas'", {
+      organization_id: entrada.organizationId,
+      contact_id: entrada.contactId,
+      conversation_id: entrada.conversationId,
+      origem: entrada.origem,
+      encerradas: resultado.encerradas,
+    });
+    return true;
+  }
+
+  await audit({
+    action: "contact.blocked",
+    organizationId: entrada.organizationId,
+    resourceType: "contact",
+    requestId: entrada.requestId,
+    metadata: { reason: "stop_keyword", contact_id: entrada.contactId, origem: entrada.origem },
+  });
 
   await fecharNegociosAbertosDeQuemPediuParar(admin, entrada);
   await encerrarDemandasAbertasDeQuemPediuParar(admin, entrada);

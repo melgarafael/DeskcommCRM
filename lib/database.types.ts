@@ -9721,6 +9721,7 @@ export type Database = {
       followup_flow_pointers: {
         Row: {
           active_version_id: string | null;
+          categoria: string;
           created_at: string;
           draft_graph: Json | null;
           handoff_policy: string;
@@ -9736,6 +9737,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           active_version_id?: string | null;
+          categoria?: string;
           created_at?: string;
           draft_graph?: Json | null;
           handoff_policy?: string;
@@ -9750,6 +9752,7 @@ export type Database = {
         };
         Update: {
           active_version_id?: string | null;
+          categoria?: string;
           created_at?: string;
           draft_graph?: Json | null;
           handoff_policy?: string;
