@@ -4969,3 +4969,16 @@ A coluna "Prova" inclui o que o agente enxerga, lido do mesmo banco por `listarM
 
 **Sem spec de tela no CI.** **Não provado pela tela:** o agente mandando o arquivo pelo WhatsApp depois da edição (a
 rodada não subiu WAHA nem chave de IA).
+
+## J79 — Uso de IA: conferir o total de tokens do período `[P2]` (2026-12-22)
+
+Issue #6866, saída 1. Tela: Agente de IA › Ver tudo em IA › Uso e orçamento. Percorrida como gerente, com `next dev`
+sobre um Supabase local novo do `supabase/baseline.sql`, sem chave de IA e com 25 chamadas semeadas em `llm_calls`.
+
+| Caso | O quê | Prioridade | Prova | Onde |
+|---|---|---|---|---|
+| J79.1 | Ler o total de tokens do período | P2 | O cartão mostra 1.095.600 (1.069.525 de entrada, 26.075 de saída), igual à soma feita no banco | `evidence/6866-tokens-no-periodo/01-desktop.png`; `tests/unit/uso-de-ia-tokens-no-periodo.test.tsx` |
+| J79.2 | Ler no celular (390 px) | P2 | A página não transborda na horizontal | `evidence/6866-tokens-no-periodo/02-celular.png` |
+| J79.3 | Período sem uso | P2 | O cartão mostra 0 | o mesmo teste |
+
+**Não provado pela tela:** o build de produção e uma chamada real de IA.
