@@ -8,7 +8,8 @@
  * 1. nenhuma faixa e nenhum ícone em quatro telas, nenhum cartão no hub de
  *    Configurações, e o navegador não faz NENHUM pedido a
  *    `/api/v1/system/recados*`;
- * 2. `/app/settings/recados` responde 404 (a tela não confirma nem que existe);
+ * 2. `/app/settings/recados` mostra a página de não encontrada (a tela não
+ *    confirma nem que existe);
  * 3. as cinco rotas respondem 403 `forbidden`, inclusive ao dono.
  *
  * Roda no CI como ele é: só o `.env.e2e` padrão e os seeds de sempre.
@@ -106,10 +107,12 @@ test("o dono não vê faixa, ícone nem cartão, e o navegador não pede nada à
   expect(hidratacao, "erro de hidratação no console").toEqual([]);
 });
 
-test("/app/settings/recados responde 404 ao dono", async ({ page }) => {
+test("/app/settings/recados mostra a página de não encontrada ao dono", async ({ page }) => {
   const pedidos = vigiarPedidos(page);
-  const resposta = await page.goto(TELA);
-  expect(resposta?.status()).toBe(404);
+  await page.goto(TELA);
+  // O que a pessoa vê, e não o código HTTP: `/app` responde em fluxo
+  // (`app/app/loading.tsx`), então o 200 sai antes de a página chamar `notFound()`.
+  await expect(page.getByRole("heading", { name: /^404/ })).toBeVisible();
   // Nada da tela de recados chegou a ser desenhado.
   await expect(page.getByText("O que este sistema recebe")).toHaveCount(0);
   expect(pedidos).toEqual([]);

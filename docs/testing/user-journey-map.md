@@ -4985,7 +4985,7 @@ tem de rodar antes do PR que embute a chave, que é o que torna estas telas vis�
 
 | Caso | O quê | Prioridade | Esperado | Hoje |
 |---|---|---|---|---|
-| J79.1 | Instalação fresca, sem chave no `.env` | P0 | Nenhuma faixa, nenhum ícone, `/app/settings/recados` responde 404 e o receptor não recebe nada | **pendente** · `lib/recados/busca.test.ts` ("canal dormente"), `app/api/v1/system/recados/route.test.ts` |
+| J79.1 | Instalação fresca, sem chave no `.env` | P0 | Nenhuma faixa, nenhum ícone, `/app/settings/recados` mostra a página de não encontrada e o receptor não recebe nada | **pendente** · `lib/recados/busca.test.ts` ("canal dormente"), `app/api/v1/system/recados/route.test.ts` |
 | J79.2 | Dono abre o sistema com o canal ativo: a faixa de estreia aparece | P1 | Faixa no topo; o receptor continua em 0 acessos | **pendente** · `components/recados/FaixaDeRecado.test.tsx` |
 | J79.3 | Estreia com outra faixa do produto no topo (conexão caída) | P1 | A de estreia empilha abaixo dela e o relógio das 24 h começa | **pendente** · `components/recados/FaixaDeRecado.test.tsx` |
 | J79.4 | "Ver como funciona" e o X da estreia | P1 | Abre a apresentação / fecha; nenhum dos dois faz o receptor contar | **pendente** · `components/recados/FaixaDeRecado.test.tsx` |
@@ -4994,7 +4994,7 @@ tem de rodar antes do PR que embute a chave, que é o que torna estas telas vis�
 | J79.7 | Abrir um aviso e clicar na ação | P1 | Destino escrito ao lado do botão; link externo em outra aba, sem Referer | **pendente** · `components/recados/GavetaDeRecados.test.tsx` |
 | J79.8 | "Desligar" e recarregar | P0 | 0 acessos novos no receptor e a frase "não busca mais nada" (ou "não chegou a buscar nada") | **pendente** · `lib/recados/busca.test.ts` |
 | J79.9 | `RECADOS_GERAL=desligado` no `.env` | P1 | Chaves travadas em Configurações › Recados, com o motivo; ligar pela tela é recusado | **pendente** · `lib/recados/preferencias.test.ts` |
-| J79.10 | Quem atende, admin de organização e sessão de suporte | P0 | Sem faixa, sem ícone, sem cartão no hub, página 404, rotas 403 e 0 acessos | **pendente** · `app/api/v1/system/recados/route.test.ts`, `components/recados/CartaoDeRecados.test.tsx` |
+| J79.10 | Quem atende, admin de organização e sessão de suporte | P0 | Sem faixa, sem ícone, sem cartão no hub, página de não encontrada, rotas 403 e 0 acessos | **pendente** · `app/api/v1/system/recados/route.test.ts`, `components/recados/CartaoDeRecados.test.tsx` |
 | J79.11 | Cabeçalho no celular com o ícone (412, 411, 360 e 359 px) | P1 | Sem transbordar; o tema cede até 411 px e o ícone sai abaixo de 360 px | **pendente** · `components/shell/TopBar.celular.test.tsx` (classes, não medida) |
 | J79.12 | Marca própria | P1 | Nenhuma oportunidade; os avisos continuam | **pendente** · `lib/recados/busca.test.ts` |
 
