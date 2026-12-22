@@ -23,6 +23,7 @@ import { contextoDoAdaptador, propriedadeDaLinha, type LinhaDaPropriedade } from
 import { logger } from "@/lib/logger";
 
 import type { McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
 
 const DESLIGADA = { error: "A hotelaria está desligada nesta organização." } as const;
 
@@ -92,7 +93,7 @@ export const crmHotelariaReservasDoHospede: McpToolDefinition<typeof reservasInp
       .eq("contact_id", input.contact_id)
       .order("chegada", { ascending: false })
       .limit(TETO_DE_RESERVAS);
-    if (error) throw new Error(`hotelaria_reservas_falhou: ${error.message}`);
+    if (error) throw new Error(`hotelaria_reservas_falhou: ${falhaInterna(ctx, "hotelaria_reservas_falhou", error)}`);
     const reservas = (data ?? []) as LinhaDaReserva[];
     if (reservas.length === 0) return { reservas: [] };
 
@@ -102,7 +103,7 @@ export const crmHotelariaReservasDoHospede: McpToolDefinition<typeof reservasInp
       .select("id, nome")
       .eq("organization_id", ctx.organizationId)
       .in("id", ids);
-    if (erroDosHoteis) throw new Error(`hotelaria_reservas_falhou: ${erroDosHoteis.message}`);
+    if (erroDosHoteis) throw new Error(`hotelaria_reservas_falhou: ${falhaInterna(ctx, "hotelaria_reservas_falhou", erroDosHoteis)}`);
     const nomes = new Map(((hoteis ?? []) as { id: string; nome: string }[]).map((h) => [h.id, h.nome]));
 
     return {
@@ -172,7 +173,7 @@ export const crmHotelariaDisponibilidade: McpToolDefinition<typeof disponibilida
       .eq("ativa", true);
     if (input.propriedade_id) consulta = consulta.eq("id", input.propriedade_id);
     const { data, error } = await consulta.order("nome", { ascending: true }).limit(50);
-    if (error) throw new Error(`hotelaria_disponibilidade_falhou: ${error.message}`);
+    if (error) throw new Error(`hotelaria_disponibilidade_falhou: ${falhaInterna(ctx, "hotelaria_disponibilidade_falhou", error)}`);
     const hoteis = (data ?? []) as LinhaDaPropriedade[];
 
     if (hoteis.length === 0) {

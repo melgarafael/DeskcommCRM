@@ -1019,6 +1019,34 @@ This is a **self-hosted** project: each person runs the CRM on their **own infra
   own Sentry with performance tracing and session replay, set
   `SENTRY_DSN=<your-dsn>`. See [data redaction](lib/sentry/scrub.ts) and
   [DSN resolution](lib/sentry/dsn.ts).
+- **Notice channel** — the project team publishes a file of notices: notices
+  about the system (fixes, security issues, new versions) and, separately,
+  partner opportunities, which are commercial content. Only the person who
+  administers the server sees them; agents do not. On a white-label
+  installation (name or logo replaced), opportunities are not shown. To
+  download the file, your system connects to GitHub, where the file lives.
+  GitHub sees your server's address and the time of the request, which is the
+  time you opened the system. The team that publishes the notices does not
+  receive even that. The request carries no name, conversation, customer or
+  the version of your system. A fetch only happens when the administrator
+  opens the system: normally at most once every 6 hours, and sooner 1 hour
+  after a failed fetch, when the system restarts, and when you turn notices
+  off and on again. It only starts one day after the system shows the
+  channel's first-run notice at the top of the screen, or sooner if you ask to
+  see the notices. The file is digitally signed, and the system only shows
+  notices whose signature matches the keys shipped inside it. Links in a
+  notice only lead to addresses written in the system's code; a new address
+  requires a new version, visible in the history. To turn it off:
+  **Settings › Notices** (everything, or just one of the two kinds). With
+  everything off, the system fetches nothing. The server administrator can
+  also turn it off in `.env` (`RECADOS_GERAL=desligado`), and then the screen
+  cannot turn it back on. **In this version the channel ships without a key,
+  so it fetches and shows nothing**: no banner, no icon, no Notices screen. It
+  wakes up in a future version that brings the key. To check, the list of
+  built-in keys is empty: `grep -n "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`.
+  A key set in `RECADOS_CHAVE_PUBLICA` in `.env` replaces the built-in ones
+  (it exists for testing and for a fork with its own channel, together with
+  `RECADOS_ORIGEM`).
 
 ---
 
