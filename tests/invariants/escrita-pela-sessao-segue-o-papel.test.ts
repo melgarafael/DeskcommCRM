@@ -168,7 +168,7 @@ describe("messages — o que a sessão cria", () => {
 
   it.each([
     ["recebida", { direction: "'inbound'" }],
-    ["recebida, marcada como histórico", { direction: "'inbound'", metadata: `'{"historico_importado":"true"}'` }],
+    ["recebida, com metadados de importação", { direction: "'inbound'", metadata: `'{"historico_importado":"true"}'` }],
     ["de IA", { sent_via: "'ai'" }],
     ["de automação", { sent_via: "'automation'" }],
     ["do sistema", { sent_via: "'system'" }],

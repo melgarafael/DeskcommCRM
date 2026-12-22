@@ -51,10 +51,13 @@ import { NextRequest } from "next/server";
 
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { MENSAGEM_REDIGIDA } from "@/lib/lgpd/cascata";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -65,6 +68,7 @@ interface Escritas {
   contacts: Record<string, unknown>[];
   leads: Array<{ id: string; patch: Record<string, unknown> }>;
   atividades: Record<string, unknown>[];
+  mensagens: Array<{ patch: Record<string, unknown>; filtros: Record<string, unknown> }>;
 }
 
 let escrito: Escritas;
@@ -80,8 +84,9 @@ function db(
   leads: Array<{ id: string; title: string | null }>,
   atividades: Array<{ id: string; payload: unknown }> = [{ id: "atv-1", payload: { texto: "PII" } }],
   step?: { already_anonymized: boolean; anonymized_at: string | null; error?: { code: string; message: string } },
+  transcricoes: Array<{ id: string }> = [],
 ) {
-  const cliente = {
+  const montar = (papel: "sessao" | "servidor") => ({
     from: (tabela: string) => ({
       select: () => {
         // O UPDATE só sai depois de o SELECT dizer o que existe, então o dublê
@@ -100,7 +105,7 @@ function db(
           maybeSingle: async () => ({ data: contato, error: null }),
           then: (r: (v: { data: unknown; error: null }) => unknown) => {
             const linhas =
-              tabela === "crm_leads" ? leads : tabela === "crm_lead_activities" ? atividades : [];
+              tabela === "crm_leads" ? leads : tabela === "crm_lead_activities" ? atividades : tabela === "messages" ? transcricoes : [];
             return Promise.resolve({ data: linhas, error: null }).then(r);
           },
         };
@@ -112,8 +117,10 @@ function db(
         // vezes — um dublê que mente para mais é tão ruim quanto um que mente
         // para menos.
         let alvo = "";
+        const filtros: Record<string, unknown> = {};
         const q: Record<string, unknown> = {
           eq: (col: string, val: string) => {
+            filtros[col] = val;
             if (col === "id" || col === "contact_id") alvo = val;
             return q;
           },
@@ -121,7 +128,13 @@ function db(
             alvo = vals.join(",");
             return q;
           },
+          not: () => q,
           then: (r: (v: unknown) => unknown) => {
+            // A régua do banco (9788): pela sessão, só o autor muda o texto.
+            if (tabela === "messages" && papel === "sessao") {
+              return Promise.resolve({ error: { message: "messages_texto_so_de_quem_escreveu" } }).then(r);
+            }
+            if (tabela === "messages") escrito.mensagens.push({ patch, filtros });
             if (tabela === "contacts") escrito.contacts.push(patch);
             else if (tabela === "crm_leads") escrito.leads.push({ id: alvo, patch });
             else if (tabela === "crm_lead_activities") escrito.atividades.push({ ...patch, alvo });
@@ -142,8 +155,10 @@ function db(
     // A rota valida o JWT no backend com `getUser()` (nunca `getSession()`), e
     // é a primeira coisa que ela faz.
     auth: { getUser: async () => ({ data: { user: { id: USER } }, error: null }) },
-  };
+  });
+  const cliente = montar("sessao");
   vi.mocked(createClient).mockResolvedValue(cliente as never);
+  vi.mocked(createAdminClient).mockReturnValue(montar("servidor") as never);
   return cliente;
 }
 
@@ -171,7 +186,7 @@ async function anonimizar() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  escrito = { contacts: [], leads: [], atividades: [] };
+  escrito = { contacts: [], leads: [], atividades: [], mensagens: [] };
 });
 
 describe("cascata de anonimização — retomada", () => {
@@ -190,7 +205,8 @@ describe("cascata de anonimização — retomada", () => {
     db(contato(), [{ id: "lead-pendente", title: "Orçamento" }], [], { already_anonymized: false, anonymized_at: null, error: { code: "42501", message: "contact_anonymize_forbidden" } });
     const result = await anonimizar();
     expect(result.status).toBe(403);
-    expect(escrito).toEqual({ contacts: [], leads: [], atividades: [] });
+    expect(escrito).toEqual({ contacts: [], leads: [], atividades: [], mensagens: [] });
+    expect(createAdminClient).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
   });
 
@@ -296,6 +312,23 @@ describe("cascata de anonimização — retomada", () => {
     // Hoje o caminho feliz OMITE `action`, e quem consome não distingue os dois
     // desfechos sem inspecionar o corpo inteiro.
     expect(r.corpo.data.action).toBe("anonymized");
+  });
+
+  it("transcrição que sobrou numa mensagem já redigida sai na retomada", async () => {
+    db(contato({ is_anonymized: true }), [], [], undefined, [{ id: "msg-1" }]);
+
+    const r = await anonimizar();
+
+    expect(escrito.mensagens).toEqual([
+      {
+        patch: { media_derived_text: null },
+        filtros: { organization_id: ORG, contact_id: CONTATO, body: MENSAGEM_REDIGIDA },
+      },
+    ]);
+    expect(r.corpo.data.action).toBe("resumed");
+    const { metadata } = vi.mocked(audit).mock.calls[0]![0] as { metadata: Record<string, unknown> };
+    expect(metadata.redacted_tables).toEqual(["messages:media_derived_text"]);
+    expect(metadata).not.toHaveProperty("failures");
   });
 
   it("contato sem lead pendente não inventa escrita", async () => {
