@@ -280,6 +280,43 @@ describe('sendMessageHandler — os 6 desfechos do envio', () => {
     );
   });
 
+  // #6439: o mesmo JPEG, quando o composer diz que é pelo menu "Documento",
+  // sai por `sendFile` e a linha grava `type = 'document'` — sem conversão e
+  // com o nome original. O tipo deixou de depender só do MIME.
+  it('4d. como_documento: foto sai por sendFile, vira type document e leva o nome original', async () => {
+    wahaConfigured(true);
+    const fetchMock = vi.fn(async (..._args: unknown[]) => Response.json({ id: { _serialized: 'DOC1' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const msg = await sendMessageHandler(
+      dubleDo(conversationRow()),
+      ctx,
+      textInput({
+        type: 'image',
+        body: undefined,
+        como_documento: true,
+        media_storage_path: `${ORG}/${CONV}/foto.jpg`,
+        media_mime: 'image/jpeg',
+        media_filename: 'foto original.jpg',
+      }),
+    );
+
+    expect(msg.type).toBe('document');
+    expect(msg.status).toBe('sent');
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === `${WAHA_BASE}/api/sendImage`)).toBe(
+      false,
+    );
+    const sendFile = fetchMock.mock.calls.find(([url]) => String(url) === `${WAHA_BASE}/api/sendFile`);
+    expect(sendFile, 'o documento saiu por /api/sendFile').toBeTruthy();
+    const body = JSON.parse(String((sendFile![1] as RequestInit).body)) as {
+      file?: { filename?: string; mimetype?: string };
+      convert?: unknown;
+    };
+    expect(body.file).toMatchObject({ filename: 'foto original.jpg', mimetype: 'image/jpeg' });
+    // Documento não converte/comprime: a foto chega como foi escolhida.
+    expect(body.convert).toBeUndefined();
+  });
+
   // Achado ao investigar "proposta manda PDF e o cliente não recebe nada
   // anexado": `input.media_url` — o caminho que a proposta usa para despachar o
   // PDF já assinado no bucket — nunca foi ligado ao dispatcher. Antes deste

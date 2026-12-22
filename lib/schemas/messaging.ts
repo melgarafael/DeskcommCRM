@@ -110,6 +110,14 @@ const camposDoEnvio = z.object({
    * (`tipoDoEnvioNoCanal`). A figurinha não precisa de campo: é `type = 'sticker'`.
    */
   como_nota_de_video: z.boolean().optional(),
+  /**
+   * O arquivo escolhido pelo menu "+ › Documento" sai SEMPRE como documento
+   * (#6439), mesmo sendo foto ou vídeo: o composer manda este pedido junto do
+   * tipo que o upload devolveu, e o handler grava `type = "document"` e entrega
+   * por `sendFile` — sem converter nem comprimir. Só vale com mídia; sem anexo
+   * o campo é ignorado.
+   */
+  como_documento: z.boolean().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
   /** Só em `type: "template"`. Nome exato aprovado na Meta. */
   template_name: z.string().min(1).max(512).optional(),

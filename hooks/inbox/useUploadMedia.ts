@@ -38,10 +38,16 @@ export function useUploadMedia() {
       destino?: DestinoDoUpload;
       /** Gravação do composer: o servidor converte para opus (F2, o AAC do iPhone). */
       notaDeVoz?: boolean;
+      /**
+       * Marca do menu "+ › Documento" (#6439): com ela o servidor aceita
+       * qualquer arquivo (recusa curta de executáveis). Sem ela, allowlist.
+       */
+      comoDocumento?: boolean;
     }) => {
       const form = new FormData();
       form.append("file", args.file, args.filename ?? (args.file instanceof File ? args.file.name : "audio"));
       if (args.notaDeVoz) form.append("nota_de_voz", "1");
+      if (args.comoDocumento) form.append("como_documento", "1");
       const rota = args.destino === "nota" ? "notes/media" : "media";
       const res = await fetch(`/api/v1/conversations/${args.conversationId}/${rota}`, {
         method: "POST",

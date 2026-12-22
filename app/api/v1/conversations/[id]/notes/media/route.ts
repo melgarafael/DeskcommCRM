@@ -25,6 +25,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
+import { z } from "zod";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
@@ -92,7 +93,14 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   }
 
   const mime = file.type || "application/octet-stream";
-  const verdict = validateOutboundMedia(mime, file.size);
+  // Mesma marca da rota irmã (#6439): com `como_documento` vale a recusa curta
+  // do menu "+ › Documento"; sem ela, a allowlist fechada da `main`.
+  const marcaDocumento = z.literal("1").nullable().safeParse(form?.get("como_documento") ?? null);
+  if (!marcaDocumento.success) {
+    return fail("validation_failed", t("Campo 'como_documento' inválido."), 422, { requestId });
+  }
+  const comoDocumento = marcaDocumento.data === "1";
+  const verdict = validateOutboundMedia(mime, file.size, file.name, { comoDocumento });
   if (!verdict.ok) {
     const status = verdict.code === "payload_too_large" ? 413 : verdict.code === "unsupported_media_type" ? 415 : 422;
     return fail(verdict.code, verdict.message, status, { requestId });

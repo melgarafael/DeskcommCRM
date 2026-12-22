@@ -23,6 +23,8 @@ interface SendArgs {
   media_filename?: string;
   media_size_bytes?: number;
   type?: string;
+  /** #6439: arquivo vindo do menu "Documento" — sai como documento, sem olhar o MIME. */
+  como_documento?: boolean;
   /**
    * Definição aprovada — o caminho de volta quando a janela de 24h fechou. A
    * rota já aceitava estes campos; só o front nunca os mandava, então não havia

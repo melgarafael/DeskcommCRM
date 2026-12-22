@@ -14806,6 +14806,7 @@ export const DICIONARIO: Traducoes = {
   "Campo 'file' ausente ou inválido.": { es: "Campo 'file' ausente o inválido." },
   "Campo 'file' (multipart) obrigatório.": { es: "Campo 'file' (multipart) obligatorio." },
   "Campo 'nota_de_voz' inválido.": { es: "Campo 'nota_de_voz' inválido." },
+  "Campo 'como_documento' inválido.": { es: "Campo 'como_documento' inválido." },
   "Formato não suportado: use ?formato=aac.": { es: "Formato no admitido: use ?formato=aac." },
   "Muitas conversões de áudio seguidas. Tente em um minuto.": { es: "Demasiadas conversiones de audio seguidas. Inténtelo en un minuto." },
   "Muitos áudios sendo preparados agora. Tente em alguns segundos.": { es: "Se están preparando muchos audios ahora. Inténtelo en unos segundos." },
