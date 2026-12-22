@@ -498,8 +498,8 @@ A reação a uma oportunidade se mede **no destino** (cliques e cadastros, com U
 
 Todas as rotas exigem `podeVerRecados` (403 sem busca), usam `ok()`/`fail()` e `force-dynamic`. Há três réguas:
 
-- **Leitura** (`GET`): sessão + `podeVerRecados`.
-- **Registro do que a tela mostrou** (`aviso_exibido`, `estreia_fechada` e `apresentacao_aberta` da estreia; os eventos da faixa; as marcas): a régua da leitura, mais `requireSupportWrite`. Não exige código provado na sessão: é contabilidade de exibição, e sem ela o canal não funcionaria para quem navega em aparelho confiável — a hora do aviso de estreia nunca seria gravada e a mesma faixa voltaria a cada carregamento. A tela tenta de novo a cada leitura do painel enquanto o registro não chega.
+- **Leitura** (`GET`): sessão + `podeVerRecados` + a régua de sessão das telas (`mfaEmDivida`): quem tem a verificação em duas etapas passa com o código provado ou com o aparelho confiável; sessão só de senha recebe `403 mfa_required`.
+- **Registro do que a tela mostrou** (`aviso_exibido`, `estreia_fechada` e `apresentacao_aberta` da estreia; os eventos da faixa; as marcas): a régua da leitura, mais `requireSupportWrite`. Aceita o aparelho confiável, sem pedir o código de novo: é contabilidade de exibição, e sem ela o canal não funcionaria para quem navega em aparelho confiável — a hora do aviso de estreia nunca seria gravada e a mesma faixa voltaria a cada carregamento. A tela tenta de novo a cada leitura do painel enquanto o registro não chega.
 - **Escolha de quem administra** (`PATCH /preferencias` e o evento `pediu_para_ver`, que adianta a primeira busca): o registro, mais `requirePlatformAdminEscrita` — o padrão de `escritaDeAdminOuRecusa` (`app/actions/settings/updateModuloDaInstalacao.ts:57`) [visto]. Aqui o desafio de verificação em duas etapas é esperado, e a tela leva a ele.
 
 

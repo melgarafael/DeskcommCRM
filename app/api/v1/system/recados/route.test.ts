@@ -6,10 +6,11 @@
  * Quem não passa recebe 403 `forbidden` sem que nada de `lib/recados` seja
  * chamado — nem a leitura do painel (que pode buscar), nem escrita alguma.
  *
- * Três usos, duas réguas: a LEITURA e o REGISTRO do que a tela mostrou passam
- * sem a prova do segundo fator (o dono navega pelo dispositivo confiável, e o
- * registro é o que faz as 24 h da estreia e o "uma vez por recado" valerem); a
- * ESCOLHA de quem administra cobra a régua de escrita de platform admin.
+ * Três usos, duas réguas: a LEITURA e o REGISTRO do que a tela mostrou cobram a
+ * régua de sessão das telas (`mfaEmDivida`: código provado ou aparelho confiável
+ * — o dono navega pelo aparelho confiável, e o registro é o que faz as 24 h da
+ * estreia e o "uma vez por recado" valerem); a ESCOLHA de quem administra cobra
+ * a régua de escrita de platform admin.
  */
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +21,7 @@ import type { SupportContext } from "@/lib/impersonate/support";
 const h = vi.hoisted(() => ({
   ativo: true,
   usuario: null as unknown,
+  divida: false,
   suporte: vi.fn(async (): Promise<Response | null> => null),
   escrita: vi.fn(async () => ({})),
   audit: vi.fn(),
@@ -31,7 +33,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: h.suporte }));
-vi.mock("@/lib/auth/server", () => ({ loadAuthUser: async () => h.usuario }));
+vi.mock("@/lib/auth/server", () => ({ loadAuthUser: async () => h.usuario, mfaEmDivida: async () => h.divida }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/auth/requirePlatformAdmin", async (importOriginal) => ({
   ...(await importOriginal<typeof GuardaDePlatformAdmin>()),
@@ -130,6 +132,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.ativo = true;
   h.usuario = DONO;
+  h.divida = false;
   h.suporte.mockResolvedValue(null);
   h.escrita.mockResolvedValue({});
   h.painel.mockResolvedValue(PAINEL);
@@ -162,6 +165,14 @@ describe("quem vê, em toda rota e evento", () => {
       const res = await chamar();
       expect(res.status).toBe(403);
       expect((await res.json()).error.code).toBe("forbidden");
+      nadaDeRecadosFoiChamado();
+    });
+
+    it(`${rota}: sessão que ainda deve a verificação em duas etapas → 403 mfa_required, nada lido nem gravado`, async () => {
+      h.divida = true;
+      const res = await chamar();
+      expect(res.status).toBe(403);
+      expect((await res.json()).error.code).toBe("mfa_required");
       nadaDeRecadosFoiChamado();
     });
 

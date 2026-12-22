@@ -34,7 +34,7 @@ import {
   falhaDaEscritaDePlatformAdmin,
   requirePlatformAdminEscrita,
 } from "@/lib/auth/requirePlatformAdmin";
-import { loadAuthUser } from "@/lib/auth/server";
+import { loadAuthUser, mfaEmDivida } from "@/lib/auth/server";
 import { logger } from "@/lib/logger";
 import { podeVerRecados } from "@/lib/recados/quem-ve";
 
@@ -46,11 +46,19 @@ export function requestIdDe(req: NextRequest): string | undefined {
   return req.headers.get("x-request-id") ?? undefined;
 }
 
-/** Leitura e registro do que a tela mostrou: sessão + `podeVerRecados`. */
+/**
+ * Leitura e registro do que a tela mostrou: sessão + `podeVerRecados` + a régua
+ * de sessão das telas (`mfaEmDivida`). Quem tem a verificação em duas etapas
+ * passa com o código provado ou com o aparelho confiável; sessão só de senha
+ * não lê nem registra — é a mesma porta que o layout cobra para desenhar a tela.
+ */
 export async function acessoAosRecados(requestId?: string): Promise<Acesso> {
   const user = await loadAuthUser();
   if (!user) return { recusa: fail("unauthenticated", "Faça login para continuar.", 401, { requestId }) };
   if (!podeVerRecados(user)) return { recusa: fail("forbidden", SO_O_DONO, 403, { requestId }) };
+  if (await mfaEmDivida()) {
+    return { recusa: fail("mfa_required", "Confirme a verificação em duas etapas.", 403, { requestId }) };
+  }
   return { userId: user.id, requestId };
 }
 

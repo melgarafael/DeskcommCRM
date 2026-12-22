@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("@/lib/auth/server", () => ({
+  mfaEmDivida: async () => false,
   loadAuthUser: async () => ({ id: "dono", is_platform_admin: true, platform_admin_scope: "full", support: null }),
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
