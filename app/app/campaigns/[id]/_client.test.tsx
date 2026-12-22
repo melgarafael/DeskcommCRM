@@ -348,3 +348,27 @@ it("blocks an open confirmation when the operator enters only an end hour", () =
   fireEvent.change(end, { target: { value: "" } });
   expect(confirm).toBeEnabled();
 });
+
+it("exibe a miniatura e o link Abrir arquivo quando a campanha tem imagem salva (#6888)", () => {
+  const anterior = { ...campanha.data };
+  Object.assign(campanha.data, {
+    message_mode: "text",
+    midia_storage_path: "org/campaigns/22222222-2222-4222-8222-222222222222.png",
+    midia_media_mime: "image/png",
+    midia_media_size_bytes: 2_153_190,
+    midia_url: "https://storage.local/signed/natal.png",
+  });
+  try {
+    render(<DetalheDaCampanha id="c1" />);
+    const img = screen.getByRole("img", { name: "Mídia anexada" });
+    expect(img).toHaveAttribute("src", "https://storage.local/signed/natal.png");
+    const link = screen.getByRole("link", { name: "Abrir arquivo" });
+    expect(link).toHaveAttribute("href", "https://storage.local/signed/natal.png");
+  } finally {
+    Object.assign(campanha.data, anterior);
+    delete (campanha.data as Record<string, unknown>).midia_storage_path;
+    delete (campanha.data as Record<string, unknown>).midia_media_mime;
+    delete (campanha.data as Record<string, unknown>).midia_media_size_bytes;
+    delete (campanha.data as Record<string, unknown>).midia_url;
+  }
+});
