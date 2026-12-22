@@ -16339,5 +16339,14 @@
   "Salvar tipos": "Save link types",
   "Tipos de link do contato": "Contact link types",
   "Escolha quais tipos aparecem na ficha do contato e no funil. Desmarcar um tipo não apaga o que já foi preenchido nele: o valor fica guardado e volta a aparecer se você marcar de novo.": "Choose which types appear on the contact card and in the pipeline. Unchecking a type does not delete what was already filled in: the value stays stored and reappears if you check it again.",
-  "Não foi possível carregar os tipos de link.": "Could not load the link types."
+  "Não foi possível carregar os tipos de link.": "Could not load the link types.",
+  "Imagem, vídeo ou PDF (opcional)": "Image, video, or PDF (optional)",
+  "Remover a mídia": "Remove media",
+  "Arquivo configurado": "Configured file",
+  "Opcional. A mesma imagem (até 5 MB), vídeo (até 16 MB) ou PDF (até 50 MB) vai para toda a lista, com o texto acima como legenda.": "Optional. The same image (up to 5 MB), video (up to 16 MB), or PDF (up to 50 MB) is sent to the entire list, with the text above as caption.",
+  "Escolher arquivo": "Choose file",
+  "Arraste o arquivo aqui ou clique para escolher": "Drag the file here or click to choose",
+  "Solte o arquivo aqui": "Drop the file here",
+  "Mídia anexada": "Attached media",
+  "Não foi possível carregar a prévia do arquivo.": "Could not load the file preview."
 }
