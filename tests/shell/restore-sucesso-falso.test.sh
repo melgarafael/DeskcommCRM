@@ -104,6 +104,9 @@ case " $* " in
     if [ -n "${DUBLE_IDENT:-}" ]; then
       # auth.identities só tem linha depois que a RECARGA chegou (#6835).
       n=0; [ -s "$DUBLE_LOG.recargas" ] && [ "$DUBLE_IDENT" = recarrega ] && n=1
+      # A linha maliciosa, se algum psql a executou como comando, derruba a tabela.
+      [ -s "$DUBLE_LOG.executado" ] && grep -q 'DROP TABLE public.contacts' "$DUBLE_LOG.executado" \
+        && { printf '%s\n' 'auth.users|1' "auth.identities|$n"; exit 0; }
       printf '%s\n' 'public.contacts|2' 'auth.users|1' "auth.identities|$n" 'auth.schema_migrations|9'
       exit 0
     fi
@@ -133,15 +136,33 @@ for a in "$@"; do
 done
 
 # psql do restore: o stdin é o dump — lê tudo para o gunzip do outro lado do
-# pipe não morrer com SIGPIPE. A RECARGA de auth (#6835) é o psql cujo stdin
-# NÃO é o dump: ela vai registrada, uma linha por chamada, com o que recebeu.
+# pipe não morrer com SIGPIPE. A RECARGA de auth (#6835) é o psql com o COPY
+# em -c: ela vai registrada, uma linha por chamada, com o que recebeu no stdin.
 entrada="$(cat)"
-case "$entrada" in
-  "SET client_encoding"*)
+case " $* " in
+  *" -c COPY auth."*)
     printf '%s\n' "$entrada" >> "$DUBLE_LOG.recarga"
     printf 'recarga\n' >> "$DUBLE_LOG.recargas"
+    if [ "${DUBLE_IDENT:-}" = injecao ]; then
+      # COPY recusado: com -c o stdin é só DADO, e o psql sai sem lê-lo como SQL.
+      printf 'ERROR:  column "coluna_nova" of relation "identities" does not exist\n' >&2
+      exit 1
+    fi
     exit 0 ;;
 esac
+# Uma recarga que mandasse o COPY e os dados juntos pelo stdin, sem
+# ON_ERROR_STOP, ficaria dependendo de o psql DESCARTAR os dados de um COPY
+# recusado (coluna que não existe no destino). O psql 17.12 que o kit usa
+# descarta (medido em 22/12), mas nada no canal garante isso: o dublê faz o
+# papel de um psql que leia esses dados como comandos, para o teste reprovar
+# quem voltar a misturar COPY e dados no mesmo stdin.
+if [ "${DUBLE_IDENT:-}" = injecao ]; then
+  case "$entrada" in
+    "SET client_encoding"*)
+      printf '%s\n' "$entrada" | awk '/^COPY auth\.identities/{d=1; next} d && /^\\\.$/{d=0; next} d' \
+        >> "$DUBLE_LOG.executado" ;;
+  esac
+fi
 case "${DUBLE_PSQL:-benignos}" in
   permissao)
     printf 'ERROR:  permission denied for schema auth\n' >&2
@@ -374,11 +395,41 @@ check "imprime '✓ banco restaurado' com public e auth conferidas" \
 check "avisa que recarregou auth.identities" contem "$WORK/ident-recarga.txt" "auth.identities"
 check "a recarga rodou UMA vez (a tabela que já tem linha não é recarregada)" \
   igual "$(grep -c . "$DUBLE_LOG.recargas" 2>/dev/null || echo 0)" 1
-check "a recarga leva o COPY de auth.identities, com a linha do dump" \
+check "a recarga leva a linha de auth.identities do dump" \
   contem "$DUBLE_LOG.recarga" "33333333-3333-3333-3333-333333333333	33333333-3333-3333-3333-333333333333	email"
-check "e só ele: nem auth.users, que já entrou" nao_contem "$DUBLE_LOG.recarga" "COPY auth.users"
-check "nem public, que já entrou" nao_contem "$DUBLE_LOG.recarga" "COPY public.contacts"
-check "nem auth.schema_migrations" nao_contem "$DUBLE_LOG.recarga" "COPY auth.schema_migrations"
+check "o COPY vai por -c, com parada no primeiro erro" \
+  contem "$DUBLE_LOG" "-v ON_ERROR_STOP=1 -c COPY auth.identities (provider_id, user_id, provider) FROM stdin;"
+check "pelo stdin da recarga só vão dados, nenhum COPY" nao_contem "$DUBLE_LOG.recarga" "COPY "
+check "e só auth.identities: nem auth.users, que já entrou" nao_contem "$DUBLE_LOG" "COPY auth.users"
+check "nem public, que já entrou" nao_contem "$DUBLE_LOG" "COPY public.contacts"
+check "nem auth.schema_migrations" nao_contem "$DUBLE_LOG" "COPY auth.schema_migrations"
+
+echo "#6835: COPY recusado na recarga — a linha de dado com SQL dentro NÃO é executada:"
+INJ="$WORK/injecao"
+mkdir -p "$INJ/backups" "$INJ/.runtime/supabase"
+cp "$PROJ/.env" "$PROJ/docker-compose.prod.yml" "$INJ/"; cp "$PROJ/.runtime/supabase/.env" "$INJ/.runtime/supabase/"
+{ printf '%s\n' '-- dump do backup.sh (sem --clean)' \
+  'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');' \
+  'COPY auth.identities (provider_id, user_id, coluna_nova) FROM stdin;' \
+  'DROP TABLE public.contacts;' \
+  '\.' \
+  'COPY auth.users (id) FROM stdin;' '33333333-3333-3333-3333-333333333333' '\.' \
+  'COPY public.contacts (id) FROM stdin;' \
+  '11111111-1111-1111-1111-111111111111' '22222222-2222-2222-2222-222222222222' '\.'; } \
+  | gzip > "$INJ/backups/db-20261004-030000.sql.gz"
+rm -f "$DUBLE_LOG.recarga" "$DUBLE_LOG.recargas"; : > "$DUBLE_LOG.executado"; : > "$DUBLE_LOG"
+export DUBLE_IDENT=injecao
+RC_INJ="$(rodar_restore "$WORK/injecao.txt" benignos "" "$INJ")"
+unset DUBLE_IDENT
+check "a recarga foi tentada" igual "$(grep -c . "$DUBLE_LOG.recargas" 2>/dev/null || echo 0)" 1
+check "a linha 'DROP TABLE' chegou à recarga só como DADO do COPY" \
+  contem "$DUBLE_LOG.recarga" "DROP TABLE public.contacts;"
+check "nenhuma linha de dado foi executada como comando" \
+  nao_contem "$DUBLE_LOG.executado" "DROP TABLE public.contacts;"
+check "public.contacts segue intacta na conferência" nao_contem "$WORK/injecao.txt" "FALTA public.contacts"
+check "o COPY recusado reprova o restore, nomeando a tabela" \
+  contem "$WORK/injecao.txt" "DIFERENTE auth.identities (esperado 1 linha(s), obtido 0)"
+check "e sai com rc diferente de 0" diferente "$RC_INJ" 0
 
 [ "$FAILS" -eq 0 ] || { echo "✖ $FAILS falha(s)" >&2; exit 1; }
 echo "ok: o veredito do restore.sh é a conferência do resultado, não a lista de erros tolerados (#2381)"

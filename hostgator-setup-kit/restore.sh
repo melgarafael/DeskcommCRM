@@ -265,15 +265,17 @@ while :; do
   [ -n "$vazias" ] && [ "$vazias" != "$vazias_antes" ] || break
   vazias_antes="$vazias"
   c_dim "  (recarregando o que a ordem do dump deixou vazio em auth: $(printf '%s\n' "$vazias" | cut -d'|' -f1 | tr '\n' ' '))"
-  rc_recarga=0
-  { printf "SET client_encoding = 'UTF8';\n"
-    printf '%s\n' "$vazias" | while IFS='|' read -r _ arq; do cat "$conf_dir/copy.$arq"; done
-  } | pg_container -i postgres:17-alpine psql "$(url_do_restore)" 2>&1 \
-    | tee -a "$psql_log" || rc_recarga=$?
-  if [ "$rc_recarga" -ne 0 ]; then
-    rm -rf "$conf_dir" "$psql_log"
-    die "Falha ao recarregar as tabelas de auth (psql saiu com $rc_recarga): o resto do dump entrou, mas NADA foi considerado restaurado. Confira o log acima."
-  fi
+  # Cada tabela é recarregada isolada, com parada no primeiro erro: o COPY (a
+  # 1ª linha do bloco) vai por -c e pelo stdin só seguem as LINHAS DE DADOS.
+  # Se o COPY for recusado (coluna que não existe no destino, permissão), o
+  # psql sai ali, e nenhuma linha de dado é lida como comando. O rc ≠ 0 de uma
+  # tabela não derruba a recarga das outras: quem decide é a conferência.
+  printf '%s\n' "$vazias" | while IFS='|' read -r _ arq; do
+    tail -n +2 "$conf_dir/copy.$arq" \
+      | pg_container -i -e PGCLIENTENCODING=UTF8 postgres:17-alpine psql "$(url_do_restore)" \
+          -v ON_ERROR_STOP=1 -c "$(head -n 1 "$conf_dir/copy.$arq")" 2>&1 \
+      | tee -a "$psql_log" || true
+  done
 done
 
 # 4. A CONFERÊNCIA: tabela a tabela, esperado (COPY do dump) × obtido (banco).
