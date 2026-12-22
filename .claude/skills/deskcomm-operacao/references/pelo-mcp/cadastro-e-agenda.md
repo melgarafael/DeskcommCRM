@@ -1,6 +1,6 @@
 # Cadastrar contato, abrir negócio e marcar compromisso
 
-Roteiro de escrita: cada passo grava. Faça só o que a pessoa pediu e confira lendo de novo no fim.
+Roteiro de escrita. Faça só o que a pessoa pediu e confira lendo de novo no fim.
 
 ## Antes do primeiro passo
 
@@ -12,7 +12,7 @@ Roteiro de escrita: cada passo grava. Faça só o que a pessoa pediu e confira l
 
 Marcar compromisso exige ainda um tipo de atendimento ativo, com responsável e disponibilidade preenchida. Nenhuma ferramenta daqui configura isso.
 
-**Estas gravações podem falar com o cliente.** Abrir negócio, mover de etapa e marcar compromisso disparam o que a empresa configurou: mensagens de acompanhamento, lembrete do compromisso na conversa do cliente, regra automática que envia mensagem, e-mail ou aviso a outro sistema. `crm_list_stages` com `{"pipeline_id": "<pipelines[].id>", "incluir_fluxos": true}` mostra em `etapas[].fluxos` o acompanhamento que cada etapa arma. Regra automática e lembrete nenhuma leitura daqui mostra. Avise a pessoa antes dos passos 4, 5 e 6.
+**Estas gravações podem falar com o cliente.** Abrir negócio, mover de etapa e marcar compromisso disparam o que a empresa configurou: mensagens de acompanhamento, lembrete do compromisso na conversa do cliente, regra automática que envia mensagem, e-mail ou aviso a outro sistema. `crm_list_stages` com `{"pipeline_id": "<pipelines[].id>", "incluir_fluxos": true}` mostra em `etapas[].fluxos` o acompanhamento que cada etapa arma. `crm_list_automation_rules`, sem argumentos, mostra as regras e o `trigger_event` de cada uma. Lembrete nenhuma leitura mostra. Avise a pessoa antes dos passos 4, 5 e 6.
 
 ## Passos
 
@@ -21,7 +21,7 @@ Marcar compromisso exige ainda um tipo de atendimento ativo, com responsável e 
    - `criado: true`: guarde `contato.id`.
    - `motivo: ja_existe`: telefone ou e-mail já é de outro contato; nada foi criado. Com `contato` na resposta, use o `id` dele. Sem ele, o existente é pessoal, fora da operação: pare e avise.
    - Outro `motivo` (como `sem_identificacao`, sem telefone nem e-mail): nada foi cadastrado. Não repita igual; relate o `motivo`.
-3. **Escolher o funil e a etapa.** `crm_list_pipelines`, sem argumentos, devolve `pipelines[]` com `id`, `name`, `is_default` e `campos[]`, os campos personalizados do funil, cada um com `key` e `label`. Funil arquivado não vem. Depois `crm_list_stages` com `{"pipeline_id": "<pipelines[].id>"}` devolve `etapas[]` na ordem do quadro, com `id`, `name`, `is_won` e `is_lost`. Sem funil ou etapa ditos pela pessoa, pergunte.
+3. **Escolher o funil e a etapa.** `crm_list_pipelines`, sem argumentos, devolve `pipelines[]` com `id`, `name`, `is_default` e `campos[]`, os campos personalizados do funil, cada um com `key` e `label`. Depois `crm_list_stages` com `{"pipeline_id": "<pipelines[].id>"}` devolve `etapas[]` com `id`, `name`, `slug`, `is_won` e `is_lost`. Sem funil ou etapa ditos pela pessoa, pergunte.
 4. **Abrir o negócio.** `crm_create_lead` com `{"pipeline_id": "<pipelines[].id do passo 3>", "stage_id": "<etapas[].id do passo 3>", "title": "Maria Souza - plano anual", "contact_id": "<id do contato>", "value_cents": 150000}`. `value_cents` é em centavos, na moeda da organização. Campo personalizado vai em `custom_fields`, só com `key` que está em `campos[]` do passo 3: chave que não existe é gravada sem aviso. Devolve `lead`, com `id`, `status` (`open`) e `stage_id`. Recusas:
    - `erro: funil_obrigatorio` ou `erro: funil_e_etapa_juntos`: mande `pipeline_id` e `stage_id`, os dois.
    - Voltam como erro, numa frase: etapa de outro funil, campo obrigatório da etapa sem valor, contato inexistente ou pessoal.
@@ -30,9 +30,9 @@ Marcar compromisso exige ainda um tipo de atendimento ativo, com responsável e 
    - etapa de perda: mande `lost_reason`. Vale um código fixo (`price`, `no_response`, `other`) ou um motivo da lista própria do funil, escrito igual. O nome de tela de um código fixo ("Preço") é recusado. Nenhuma leitura daqui devolve a lista do funil: pergunte à pessoa;
    - funil que pede motivo do ganho: mande `won_reason`;
    - funil que retoma negócio fechado como novo: mover não reabre. `crm_retomar_lead` com `{"lead_id": "<lead.id do passo 4>"}` abre um negócio novo com o mesmo contato e não altera o original.
-6. **Marcar compromisso.** São três chamadas, e a marcação exige um contato. Marque antes de fechar o negócio: o compromisso se liga ao negócio aberto do contato e, se o funil tiver etapa de agendamento, move o negócio para ela. Sem negócio aberto ele é marcado e fica solto, com `lead_ids` vazio em `crm_list_appointments`.
+6. **Marcar compromisso.** São três chamadas, e a marcação exige um contato. Marque antes de fechar o negócio: o compromisso se liga ao negócio aberto do contato e o move para a etapa de `slug` `agendado` (`agendamento-solicitado` se aguarda confirmação), quando o funil a tem. Sem negócio aberto ele é marcado e fica solto, com `lead_ids` vazio em `crm_list_appointments`.
    1. `crm_list_event_types`, sem argumentos. Devolve `tipos[]`, só os ativos, com `slug`, `nome`, `duracao_minutos` e `precisa_confirmacao`. Lista vazia sem `motivo`: não há tipo ativo; pare e avise.
-   2. `crm_find_free_slots` com `{"event_type_slug": "<tipos[].slug>", "dias_a_frente": 7}`. Devolve `horarios[]` com `dia`, `inicio`, `fim` e `quando`, mais `ha_mais` e `publicou_horarios`. A lista corta em `limite` (sem ele, 24; o máximo é 50): `ha_mais: true` avisa que há horários fora dela. `dias_a_frente` vai até 62. Lista vazia tem três leituras:
+   2. `crm_find_free_slots` com `{"event_type_slug": "<tipos[].slug>", "dias_a_frente": 7}`. Devolve `horarios[]` com `dia`, `inicio`, `fim` e `quando`, mais `ha_mais` e `publicou_horarios`. A lista corta em `limite` (sem ele, 24; o máximo é 50): `ha_mais: true` avisa que há horários fora dela. Lista vazia tem três leituras:
       - com `motivo`, a consulta foi recusada. `jornada_mal_configurada`: a disponibilidade do responsável não foi preenchida ou tem erro; uma pessoa conserta na tela Equipe, aba Atendimento. `sem_responsavel`: passe `owner_user_id` com um `user_id` de `crm_list_team_members` ou peça que definam o responsável do tipo. `tipo_desconhecido`, `tipo_desativado` e `tipo_de_sistema_externo`: este tipo não se marca por aqui. `erro_interno`: não conclua nada;
       - sem `motivo` e com `publicou_horarios: false`: o responsável não tem horário publicado; não é agenda cheia;
       - sem `motivo` e com `publicou_horarios: true`: não há vaga no período pedido.
@@ -44,4 +44,4 @@ Marcar compromisso exige ainda um tipo de atendimento ativo, com responsável e 
 
 - Negócio: `crm_get_lead` com `{"lead_id": "<lead.id do passo 4>"}` e leia `lead.stage` e `lead.status`.
 - Compromisso: `crm_list_appointments` com `{"contact_id": "<id do contato>"}` e procure o `id` guardado em `compromissos[]`, com `quando`, `situacao` e `lead_ids`.
-- Diga o que foi gravado, com o id de cada coisa, e o que não foi e por quê (o `motivo` ou a frase do erro). Recusa por configuração fica com a pessoa: diga onde se resolve e não tente outro caminho.
+- Diga o que foi gravado, com o id de cada coisa, e o que não foi e por quê. Recusa por configuração fica com a pessoa: diga onde se resolve e não tente outro caminho.

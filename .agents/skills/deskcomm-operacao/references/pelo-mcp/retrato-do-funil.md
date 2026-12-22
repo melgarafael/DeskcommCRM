@@ -1,6 +1,6 @@
 # Retrato do funil: o que dá para medir e o que não dá
 
-Só leitura; o papel `agent` basta. Estas ferramentas contam o funil como ele está agora. Nenhuma tem filtro de data e nenhuma guarda o caminho que o negócio fez entre as etapas. Por isso metade deste roteiro é sobre o que não responder.
+Só leitura; o papel `agent` basta. Estas ferramentas contam o funil como ele está agora. Nenhuma tem filtro de data e nenhuma guarda o caminho que o negócio fez entre as etapas.
 
 Todo número sai com a régua: o que foi contado, com qual filtro e o que ficou de fora. Número sem régua não sai.
 
@@ -25,7 +25,7 @@ Todo número sai com a régua: o que foi contado, com qual filtro e o que ficou 
    - `truncado: true` avisa que a leitura não chegou ao fim da carteira. Os valores são parciais: diga.
    - A previsão não aplica o corte de contato pessoal do passo 3. O `n` somado pode passar do `open` da contagem. São réguas diferentes: não force a igualdade.
 5. **Negócios em risco.** `crm_list_at_risk_leads` com `{"limit": 200}`. Sem `limit` vêm 50; o máximo é 200. Devolve `items[]` com `id` (o do negócio), `title`, `contact_name`, `risk`, `hours_since_activity` e `pipeline_id`, mais `counts` e `total`. Como ler:
-   - `risk` vale `critico`, `em_risco` ou `em_voo`. Os dois primeiros são negócio aberto parado além do prazo da própria etapa. `em_voo` é outro grupo: negócio parado que já tem retorno agendado, ou negócio cujo contato tem compromisso futuro na agenda, e esse entra mesmo sem estar parado (`hours_since_activity` pode ser 0). `total` soma os três. Para "quantos em risco", some só `counts.critico` e `counts.em_risco`.
+   - `risk` vale `critico`, `em_risco` ou `em_voo`. Os dois primeiros são negócio aberto parado além do prazo da própria etapa; `critico` é também o de contato com compromisso vencido sem desfecho, mesmo sem estar parado. `em_voo` é outro grupo: negócio parado que já tem retorno agendado, ou negócio cujo contato tem compromisso futuro na agenda, e esse entra mesmo sem estar parado (`hours_since_activity` pode ser 0). `total` soma os três. Para "quantos em risco", some só `counts.critico` e `counts.em_risco`.
    - Não há argumento de funil, e mandar `pipeline_id` não dá erro: é ignorado e volta a lista de todos os funis. Para um funil só, filtre `items[]` pelo `pipeline_id`. `counts` e `total` são de todos os funis e contam antes do corte de `limit`: com `total` maior que o tamanho de `items[]`, o seu filtro por funil está incompleto. Diga.
    - A varredura lê no máximo os 500 negócios abertos mais parados. Funil arquivado e negócio marcado como não comercial ficam de fora.
    - A resposta traz outras listas (`sem_proximo_passo`, propostas). Não são do retrato do funil.
