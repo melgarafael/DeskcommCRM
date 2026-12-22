@@ -373,6 +373,13 @@ export class AudioSocketCallBridge {
   private functionsEmCurso = 0;
   /** A despedida por silêncio foi pedida: a ligação cai quando ela terminar. */
   private despedindoPorSilencio = false;
+  /**
+   * A despedida por silêncio já foi gerada inteira (`response.done`): a ligação
+   * cai quando a fila de áudio esvaziar. Separado de `endCallRequested` porque,
+   * ao contrário do pedido do modelo, a fala da pessoa o desfaz — e ela costuma
+   * falar DEPOIS do `response.done`, já que o áudio chega mais rápido do que toca.
+   */
+  private desligarPorSilencio = false;
 
   /**
    * false até o session.update ser enviado com sucesso (ver setupRealtime,
@@ -457,7 +464,7 @@ export class AudioSocketCallBridge {
     // Sem áudio cheio de 320 bytes pendente: só encerra se o modelo já
     // pediu (endCallRequested) — a despedida some do meio da frase se a
     // gente fechar sem antes drenar o restinho que sobrou (< 1 frame).
-    if (!this.endCallRequested) {
+    if (!this.endCallRequested && !this.desligarPorSilencio) {
       // Nada a dizer agora (sessão abrindo, IA pensando): o silêncio segura a
       // linha no Asterisk. Ver ./linha-viva.ts. A sobra menor que um quadro
       // fica na fila e sai junto da próxima fala.
@@ -470,7 +477,7 @@ export class AudioSocketCallBridge {
       this.outboundQueue = Buffer.alloc(0);
       return; // mais um tick de 20ms pro Asterisk tocar isto antes do hangup
     }
-    this.handleEnd("ia encerrou a chamada");
+    this.handleEnd(this.endCallRequested ? "ia encerrou a chamada" : "silêncio na linha");
   }
 
   /** Roda a cada tick em que a IA não tem o que tocar. */
@@ -672,6 +679,7 @@ export class AudioSocketCallBridge {
         case "input_audio_buffer.speech_started":
           this.pessoaFalando = true;
           this.despedindoPorSilencio = false;
+          this.desligarPorSilencio = false;
           this.vigia?.pessoaFalou();
           break;
         case "input_audio_buffer.speech_stopped":
@@ -746,8 +754,9 @@ export class AudioSocketCallBridge {
             this.endCallRequested = true;
           }
           // A despedida por silêncio terminou: desliga mesmo que o modelo não
-          // chame a function. O áudio que falta ainda toca (pumpOutboundQueue).
-          if (this.despedindoPorSilencio) this.endCallRequested = true;
+          // chame a function. O áudio que falta ainda toca (pumpOutboundQueue),
+          // e a fala da pessoa enquanto ele toca ainda desfaz o desligar.
+          if (this.despedindoPorSilencio) this.desligarPorSilencio = true;
           break;
         }
         case "error":

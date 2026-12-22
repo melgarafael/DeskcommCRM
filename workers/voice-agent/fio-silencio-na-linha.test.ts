@@ -3,7 +3,9 @@
  * para de responder, e nunca enquanto alguém fala ou uma function roda.
  *
  * SABOTAGEM: tirar `this.vigiarSilencio()` do pacer derruba "pergunta..."; tirar
- * o `despedindoPorSilencio = false` do `speech_started` derruba "voltou a falar".
+ * o `despedindoPorSilencio = false` do `speech_started` derruba "voltou a falar";
+ * tirar o `desligarPorSilencio = false` do `speech_started` derruba "enquanto a
+ * despedida ainda toca".
  */
 import { EventEmitter } from "node:events";
 
@@ -115,6 +117,25 @@ describe("ponte de voz: silêncio na linha", () => {
     await passar(5_000);
     expect(encerrou).not.toHaveBeenCalled();
     await passar(5_100);
+    expect(avisos().at(-1)).toContain("ainda está na linha");
+  });
+
+  it("a pessoa fala enquanto a despedida ainda toca, depois do response.done: a ligação continua", async () => {
+    await abrir("10");
+    await passar(10_100);
+    iaFala();
+    await passar(10_400);
+    expect(avisos()[1]).toContain("vai desligar");
+    // A ordem real: a despedida chega inteira (response.done) com o áudio ainda
+    // na fila, e a pessoa reage ao que ouve, antes de a fila esvaziar.
+    iaFala();
+    await passar(100);
+    evento({ type: "input_audio_buffer.speech_started" });
+    evento({ type: "input_audio_buffer.speech_stopped" });
+    await passar(1_000);
+    expect(encerrou).not.toHaveBeenCalled();
+    await passar(10_000);
+    expect(encerrou).not.toHaveBeenCalled();
     expect(avisos().at(-1)).toContain("ainda está na linha");
   });
 
