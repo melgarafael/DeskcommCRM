@@ -838,6 +838,15 @@ function rotuloDoMotivo(motivo: string | null): string {
 
 function MidiaDaCampanhaNoDetalhe({ campanha }: { campanha: CampanhaDetalhada }) {
   const t = useT();
+  // Em envio o detalhe recarrega a cada 10 s, e cada GET assina uma URL nova:
+  // trocar o `src` a cada recarga baixava a imagem de novo. A primeira URL vale
+  // 24 h, então fica a mesma enquanto o arquivo (o caminho) for o mesmo.
+  const caminho = campanha.midia_storage_path ?? null;
+  const recebida = campanha.midia_url ?? null;
+  const [fixada, setFixada] = useState<{ caminho: string; url: string } | null>(null);
+  if (caminho && recebida && fixada?.caminho !== caminho) {
+    setFixada({ caminho, url: recebida });
+  }
   const midia = lerMidiaDaCampanha(campanha);
   if (!midia) return null;
   const info = classificarMidiaDaAbordagem(midia);
@@ -850,7 +859,7 @@ function MidiaDaCampanhaNoDetalhe({ campanha }: { campanha: CampanhaDetalhada })
         : tipo === "document"
           ? t("PDF")
           : t("Arquivo configurado");
-  const url = campanha.midia_url ?? null;
+  const url = fixada && fixada.caminho === caminho ? fixada.url : recebida;
 
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface/50 p-3">

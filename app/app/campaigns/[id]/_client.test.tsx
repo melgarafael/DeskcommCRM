@@ -372,3 +372,43 @@ it("exibe a miniatura e o link Abrir arquivo quando a campanha tem imagem salva 
     delete (campanha.data as Record<string, unknown>).midia_url;
   }
 });
+
+it("mantém a primeira URL da prévia entre as recargas enquanto o arquivo é o mesmo (#6890)", () => {
+  // Em envio o detalhe recarrega a cada 10 s e cada GET assina uma URL nova;
+  // trocar o `src` baixaria a imagem de novo a cada recarga.
+  const anterior = { ...campanha.data };
+  const caminho = "org/campaigns/22222222-2222-4222-8222-222222222222.png";
+  Object.assign(campanha.data, {
+    message_mode: "text",
+    midia_storage_path: caminho,
+    midia_media_mime: "image/png",
+    midia_media_size_bytes: 2_153_190,
+    midia_url: "https://storage.local/signed/natal.png?token=1",
+  });
+  try {
+    const { rerender } = render(<DetalheDaCampanha id="c1" />);
+    Object.assign(campanha.data, { midia_url: "https://storage.local/signed/natal.png?token=2" });
+    rerender(<DetalheDaCampanha id="c1" />);
+    expect(screen.getByRole("img", { name: "Mídia anexada" })).toHaveAttribute(
+      "src",
+      "https://storage.local/signed/natal.png?token=1",
+    );
+
+    // Arquivo trocado: a URL nova vale.
+    Object.assign(campanha.data, {
+      midia_storage_path: "org/campaigns/44444444-4444-4444-8444-444444444444.png",
+      midia_url: "https://storage.local/signed/outro.png?token=3",
+    });
+    rerender(<DetalheDaCampanha id="c1" />);
+    expect(screen.getByRole("img", { name: "Mídia anexada" })).toHaveAttribute(
+      "src",
+      "https://storage.local/signed/outro.png?token=3",
+    );
+  } finally {
+    Object.assign(campanha.data, anterior);
+    delete (campanha.data as Record<string, unknown>).midia_storage_path;
+    delete (campanha.data as Record<string, unknown>).midia_media_mime;
+    delete (campanha.data as Record<string, unknown>).midia_media_size_bytes;
+    delete (campanha.data as Record<string, unknown>).midia_url;
+  }
+});
