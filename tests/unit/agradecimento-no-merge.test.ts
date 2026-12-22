@@ -19,7 +19,12 @@ import {
   escolherCandidatos,
   grupoDoSorteio,
   jaAgradecido,
+  injetar,
   janelaDaRodada,
+  PAUSA_ENTRE_BUSCAS_MS,
+  relatoAnterior,
+  rodar,
+  semFechadasPeloAutor,
   mergeAnterior,
   relatoAtendido,
   textoDoAgradecimento,
@@ -126,9 +131,10 @@ const issue = (numero: number, login: string, closedAt: string, extra: Partial<I
  * O que o GitHub devolveria para uma pessoa cujas issues são `issues`. As duas leituras saem do MESMO
  * mundo, como no GitHub: a elegibilidade enxerga só as resolvidas (`relatoAtendido`); a memória, tudo.
  */
-const lerIssue = (o: { comentarios?: Record<number, string[]>; issues?: IssueFechada[]; prMesclado?: boolean }) => ({
+const lerIssue = (o: { comentarios?: Record<number, string[]>; issues?: IssueFechada[]; prMesclado?: boolean; fechadaPor?: Record<number, string> }) => ({
   corpos: (n: number) => o.comentarios?.[n] ?? [],
   relatosDaPessoa: () => (o.issues ?? []).filter(relatoAtendido),
+  fechadaPor: (n: number) => o.fechadaPor?.[n] ?? null,
   itensDaPessoa: () => (o.issues ?? []).map((i) => ({ numero: i.numero, comentarios: (o.comentarios?.[i.numero] ?? []).length })),
   temPrMesclado: () => o.prMesclado ?? false,
 });
@@ -323,6 +329,243 @@ describe("grupo de controle e lançamento", () => {
     const j = janelaDaRodada({ agora: em("2027-01-05T03:00:00Z"), lancamento });
     expect(j && new Date(j.desde).toISOString()).toBe("2027-01-05T00:00:00.000Z");
     expect(j && new Date(j.ate).toISOString()).toBe("2027-01-05T02:30:00.000Z");
+  });
+});
+
+// ---- a rodada inteira, contra um GitHub de mentira ----
+//
+// As consultas e o `--jq` vivem em strings que nenhuma função pura enxerga. Este GitHub avalia a consulta
+// (`is:`, `author:`, `closed:`, `updated:`...) e o `--jq` (só os caminhos que o script usa) sobre itens
+// no formato REAL da API — então tirar um filtro, um campo do `--jq` ou a leitura de `closed_by` muda o
+// que o script decide, e o teste vê.
+
+interface ItemGh {
+  number: number;
+  user: { login: string; type: string };
+  author_association: string;
+  state: "open" | "closed";
+  state_reason: string | null;
+  closed_at: string | null;
+  updated_at: string;
+  title: string;
+  labels: { name: string }[];
+  comments: number;
+  pull_request?: { merged_at: string | null };
+  closed_by?: string;
+}
+
+const LANCA = "2027-01-05T00:00:00Z";
+const AGORA = Date.parse("2027-01-06T12:00:00Z"); // janela de 6 h: 06:00 a 11:30
+const NA_JANELA = "2027-01-06T09:00:00Z";
+
+const itemIssue = (number: number, login: string, extra: Partial<ItemGh> = {}): ItemGh => ({
+  number,
+  user: { login, type: "User" },
+  author_association: "NONE",
+  state: "closed",
+  state_reason: "completed",
+  closed_at: NA_JANELA,
+  updated_at: NA_JANELA,
+  title: `Issue ${number}`,
+  labels: [],
+  comments: 0,
+  closed_by: "melgarafael",
+  ...extra,
+});
+const itemPr = (number: number, login: string, extra: Partial<ItemGh> = {}): ItemGh => ({
+  ...itemIssue(number, login, { state_reason: null, closed_by: undefined, pull_request: { merged_at: NA_JANELA } }),
+  ...extra,
+});
+
+function githubDeMentira(itens: ItemGh[], comentarios: Record<number, string[]> = {}) {
+  const chamadas = { buscas: [] as string[][], leiturasDeFechadoPor: 0, outras: 0, postados: [] as { numero: number; corpo: string }[], pausas: [] as number[] };
+  const valor = (args: string[], chave: string) => args[args.indexOf(chave) + 1] ?? "";
+  const gh = (args: string[], entrada?: string): string => {
+    const rota = args.find((a) => a.startsWith("repos/") || a === "search/issues") ?? "";
+    if (rota === "search/issues") {
+      chamadas.buscas.push(args);
+      const q = args.find((a) => a.startsWith("q="))!.slice(2);
+      const achados = itens.filter((it) =>
+        q.split(" ").every((t) => {
+          const [k, v = ""] = [t.slice(0, t.indexOf(":")), t.slice(t.indexOf(":") + 1)];
+          if (t === "is:issue") return !it.pull_request;
+          if (t === "is:pr") return !!it.pull_request;
+          if (t === "is:merged") return !!it.pull_request?.merged_at;
+          if (t === "is:closed") return it.state === "closed";
+          if (k === "reason") return it.state_reason === v;
+          if (k === "author") return it.user.login.toLowerCase() === v.toLowerCase();
+          if (k === "updated") return it.updated_at >= v.replace(">=", "");
+          if (k === "closed" || k === "merged") {
+            const [de, ate] = v.split("..");
+            const quando = k === "closed" ? it.closed_at : it.pull_request?.merged_at;
+            return !!quando && quando >= de! && quando <= ate!;
+          }
+          return true; // repo:, base:
+        }),
+      );
+      const jq = valor(args, "--jq");
+      if (jq === ".total_count") return `${achados.length}\n`;
+      const campos = [...jq.matchAll(/(\w+): (\[\.labels\[\]\.name\]|\.[\w.]+)/g)];
+      return achados
+        .map((it) =>
+          JSON.stringify(
+            Object.fromEntries(
+              campos.map(([, k, caminho]) => [
+                k,
+                caminho === "[.labels[].name]"
+                  ? it.labels.map((l) => l.name)
+                  : caminho!.slice(1).split(".").reduce<unknown>((o, p) => (o as Record<string, unknown> | undefined)?.[p], it),
+              ]),
+            ),
+          ),
+        )
+        .join("\n");
+    }
+    const m = rota.match(/^repos\/[^/]+\/[^/]+\/issues\/(\d+)(\/comments)?/);
+    if (!m) throw new Error(`rota inesperada: ${args.join(" ")}`);
+    const numero = Number(m[1]);
+    if (args.includes("POST")) {
+      const corpo = (JSON.parse(entrada!) as { body: string }).body;
+      chamadas.postados.push({ numero, corpo });
+      comentarios[numero] = [...(comentarios[numero] ?? []), corpo];
+      return `https://github.com/x/y/issues/${numero}#c\n`;
+    }
+    if (m[2]) return (comentarios[numero] ?? []).map((c) => JSON.stringify(c)).join("\n");
+    chamadas.leiturasDeFechadoPor++;
+    return `${itens.find((i) => i.number === numero)?.closed_by ?? ""}\n`;
+  };
+  return { gh, chamadas };
+}
+
+function rodada(itens: ItemGh[], comentarios: Record<number, string[]> = {}) {
+  const g = githubDeMentira(itens, comentarios);
+  const desfaz = injetar({ gh: g.gh, dormir: (ms) => g.chamadas.pausas.push(ms) });
+  const corre = () =>
+    rodar({ env: { REPO: "o/r", DONO: "melgarafael", LANCAMENTO: LANCA }, ensaio: false, agora: AGORA });
+  return { ...g, corre, desfaz };
+}
+/** Uma rodada completa; devolve o que foi postado e as chamadas. */
+function umaRodada(itens: ItemGh[], comentarios: Record<number, string[]> = {}) {
+  const r = rodada(itens, comentarios);
+  try {
+    r.corre();
+  } finally {
+    r.desfaz();
+  }
+  return r.chamadas;
+}
+
+describe("a rodada inteira (consultas e --jq exercitados)", () => {
+  it("controle positivo: quem relata, de fora, e foi atendido por outra pessoa recebe UM comentário — e a rodada seguinte não repete", () => {
+    const itens = [itemIssue(100, "ana")];
+    const comentarios: Record<number, string[]> = {};
+    const r = rodada(itens, comentarios);
+    try {
+      r.corre();
+      expect(r.chamadas.postados.map((p) => p.numero)).toEqual([100]);
+      expect(r.chamadas.postados[0]!.corpo).toContain("obrigado por ter relatado");
+      // a rodada da hora seguinte enxerga o próprio comentário (a issue está atualizada) e não repete
+      itens[0]!.comments = 1;
+      r.corre();
+      expect(r.chamadas.postados).toHaveLength(1);
+    } finally {
+      r.desfaz();
+    }
+  });
+
+  it("a memória enxerga a issue já agradecida e REABERTA (a consulta da memória não filtra por `is:closed reason:completed`)", () => {
+    const agradecida = itemIssue(40, "ana", {
+      state: "open",
+      state_reason: null,
+      closed_at: null,
+      updated_at: "2027-01-05T10:00:00Z",
+      comments: 1,
+    });
+    const nova = itemIssue(41, "ana");
+    const { postados } = umaRodada([agradecida, nova], {
+      40: [textoDoAgradecimentoDeIssue({ login: "ana", titulo: "x", grupo: "controle" })],
+    });
+    expect(postados).toEqual([]);
+  });
+
+  it("quem fecha a própria issue não é agradecido; fechada por outra pessoa, é (a leitura de `closed_by` está viva)", () => {
+    expect(umaRodada([itemIssue(50, "ana", { closed_by: "ana" })]).postados).toEqual([]);
+    expect(umaRodada([itemIssue(50, "ana", { closed_by: "melgarafael" })]).postados.map((p) => p.numero)).toEqual([50]);
+  });
+
+  it("quem é da casa não é agradecido, nem por issue nem por PR (o `author_association` está no --jq)", () => {
+    const { postados } = umaRodada([
+      itemIssue(60, "deskcomm-bot", { author_association: "COLLABORATOR" }),
+      itemPr(61, "deskcomm-bot", { author_association: "COLLABORATOR" }),
+    ]);
+    expect(postados).toEqual([]);
+    // controle: de fora, o mesmo PR é agradecido
+    expect(umaRodada([itemPr(61, "bia", { author_association: "CONTRIBUTOR" })]).postados.map((p) => p.numero)).toEqual([61]);
+  });
+
+  it("37 issues resolvidas da mesma pessoa NÃO geram 37 leituras de `closed_by`", () => {
+    const antigas = Array.from({ length: 36 }, (_, i) =>
+      itemIssue(200 + i, "angelus", { closed_at: `2027-01-05T${String(1 + (i % 9)).padStart(2, "0")}:00:00Z`, updated_at: NA_JANELA }),
+    );
+    const { postados, leiturasDeFechadoPor } = umaRodada([...antigas, itemIssue(300, "angelus")]);
+    expect(postados).toEqual([]); // já tem relato anterior: a vez dele passou
+    expect(leiturasDeFechadoPor).toBeLessThanOrEqual(2);
+  });
+
+  it("`temPrMesclado` pede uma página de um item, sem `--paginate`", () => {
+    const { buscas } = umaRodada([itemIssue(70, "ana")]);
+    const dele = buscas.find((a) => a.find((x) => x.startsWith("q="))?.includes("is:pr is:merged author:ana"));
+    expect(dele, "a busca de PR mesclado por pessoa precisa existir nesta rodada").toBeDefined();
+    expect(dele).toContain("per_page=1");
+    expect(dele).not.toContain("--paginate");
+  });
+
+  it("espaça as buscas: nenhuma colada na outra, abaixo de 30 por minuto", () => {
+    const r = rodada([itemIssue(80, "ana"), itemIssue(81, "bia"), itemPr(82, "caio")]);
+    try {
+      r.corre();
+    } finally {
+      r.desfaz();
+    }
+    expect(r.chamadas.buscas.length).toBeGreaterThanOrEqual(6);
+    expect(r.chamadas.pausas).toHaveLength(r.chamadas.buscas.length - 1);
+    expect(Math.min(...r.chamadas.pausas)).toBeGreaterThanOrEqual(2000);
+    expect(PAUSA_ENTRE_BUSCAS_MS * 29).toBeGreaterThan(60_000); // 30 buscas não cabem em menos de um minuto
+  });
+});
+
+describe("`closed_by` só é lido quando a decisão precisa", () => {
+  const i = (numero: number, closedAt: string, login = "ana") => ({
+    numero,
+    login,
+    tipo: "User",
+    closedAt,
+    titulo: "x",
+    estado: "completed",
+    associacao: "NONE",
+    rotulos: [],
+  });
+
+  it("o relato anterior para na primeira issue que não foi fechada pelo autor", () => {
+    const lidas: number[] = [];
+    const quem = (n: number) => (lidas.push(n), n === 3 ? "melgarafael" : "ana");
+    const candidata = i(9, "2027-01-09T00:00:00Z");
+    const relatos = [1, 2, 3, 4, 5, 6, 7].map((n) => i(n, `2027-01-0${n}T00:00:00Z`));
+    expect(relatoAnterior(candidata, [...relatos, candidata], quem)?.numero).toBe(3);
+    expect(lidas).toEqual([1, 2, 3]);
+  });
+
+  it("sem relato anterior além dos fechados por ela mesma, a candidata continua sendo a primeira", () => {
+    const candidata = i(9, "2027-01-09T00:00:00Z");
+    expect(relatoAnterior(candidata, [i(1, "2027-01-02T00:00:00Z"), candidata], () => "ana")).toBeNull();
+  });
+
+  it("na janela, descarta as fechadas pela pessoa até a primeira que não foi e não lê as seguintes", () => {
+    const lidas: number[] = [];
+    const quem = (n: number) => (lidas.push(n), n === 1 ? "ana" : "melgarafael");
+    const out = semFechadasPeloAutor([i(1, "2027-01-06T01:00:00Z"), i(2, "2027-01-06T02:00:00Z"), i(3, "2027-01-06T03:00:00Z")], quem);
+    expect(out.map((x) => x.numero)).toEqual([2, 3]);
+    expect(lidas).toEqual([1, 2]);
   });
 });
 
