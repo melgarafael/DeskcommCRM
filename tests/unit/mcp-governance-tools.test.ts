@@ -197,13 +197,14 @@ describe("crm_assign_conversation", () => {
   });
 
   it("cross-org negado: fn RAISE (guard INB-06a) ⇒ erro", async () => {
-    const cap = makeCap({ rpcResult: { data: null, error: { message: "destino não é membro" } } });
+    // O texto é o que a função do banco levanta de verdade (`fn_conversation_assign`).
+    const cap = makeCap({ rpcResult: { data: null, error: { message: "assignee_not_eligible_member" } } });
     await expect(
       crmAssignConversation.handler(
         { conversation_id: CONV, to_user_id: USER_B, reason: "transfer" },
         makeCtx(convAssigned(null), cap),
       ),
-    ).rejects.toThrow(/membro/);
+    ).rejects.toThrow("assignee_not_eligible_member");
   });
 
   it("input inválido: to_user_id null com reason=transfer ⇒ ZodError", async () => {
