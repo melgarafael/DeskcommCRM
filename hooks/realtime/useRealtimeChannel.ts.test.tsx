@@ -322,9 +322,9 @@ describe("canal cala durante a troca de organização", () => {
       <QueryClientProvider client={qc}>{children}</QueryClientProvider>
     );
     const entregas: unknown[] = [];
-    const canal = (name: string) =>
+    const useCanal = (name: string) =>
       useRealtimeChannel({ name, broadcast: { event: "x" }, onChange: (p) => entregas.push(p) });
-    const hook = renderHook(() => { canal("a"); canal("b"); canal("c"); }, { wrapper });
+    const hook = renderHook(() => { useCanal("a"); useCanal("b"); useCanal("c"); }, { wrapper });
     await act(async () => {});
 
     abrirTroca()();
