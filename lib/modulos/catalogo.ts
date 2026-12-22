@@ -94,6 +94,16 @@ export const CATALOGO_DE_MODULOS: readonly ModuloCatalogo[] = [
       "automações. Sem instalar, não existe tabela, tela, rota, ferramenta da IA nem robô de hotelaria.",
   },
   {
+    // Issue #4058, fatia 2: o pagamento na conversa vira módulo de TABELA
+    // (ADR-0002). Sem instalar, `pagamento_envios` e `pagamento_comprovantes`
+    // não existem; instalado, cada empresa ainda liga em
+    // `settings.pagamento_na_conversa.ativa`.
+    slug: "link_de_pagamento",
+    nome: "Pagamento na conversa",
+    descricao:
+      "Gera a cobrança no gateway da própria empresa, envia o link na conversa e registra o pagamento e o comprovante pelo aviso do provedor. Sem instalar, não existe tabela, tela nem rota do pagamento na conversa.",
+  },
+  {
     slug: "studio",
     nome: "Assistente do CRM",
     descricao: "Permite que cada empresa habilite a IA nos editores de follow-up e automação.",

@@ -1133,6 +1133,20 @@ export const AUDIT_ACTIONS = [
   "voip_trunk.created",
   "voip_trunk.updated",
 
+  // Gateway de pagamento PRÓPRIO da organização (#4058, fatia 1): trocar a
+  // chave aqui muda para onde o dinheiro da empresa vai. As duas ações são o
+  // par ligar/desligar — desligar faz a organização parar de cobrar e NÃO apaga
+  // a credencial, então sem o registro de "desligado" não haveria como saber
+  // quando a conta que recebeu a cobrança deixou de ser a da organização.
+  "pagamento.gateway_configurado",
+  "pagamento.gateway_desligado",
+  // #4058 fatia 2: emitir a cobrança no gateway da organização, enviá-la na
+  // conversa e confirmar o pagamento pelo aviso relido no gateway. O metadata
+  // leva ids/provedor/valor — nunca o link nem dado do pagador.
+  "pagamento.cobranca_enviada",
+  "pagamento.pagamento_confirmado",
+  "pagamento.modulo_da_empresa_atualizado",
+
   // Chamada de voz WhatsApp (spec 18, migration 0234). Ligá-la vincula um
   // SEGUNDO aparelho ao número que já atende, por um caminho que não é o
   // oficial — o risco é a conta ser bloqueada. Estas duas linhas são a resposta

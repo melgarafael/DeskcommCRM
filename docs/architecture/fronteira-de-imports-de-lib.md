@@ -41,7 +41,7 @@ repositório.
 O teste reprova quando aparece uma relação **arquivo do núcleo → pasta de módulo opcional** que
 não esteja nesta lista, e também quando uma linha da lista some de `lib/`. É catraca: só encolhe.
 A exceção é por arquivo × pasta do módulo; endurecer para arquivo × especificador é ampliação
-futura. Medido: **37 arquivos, 39 relações arquivo × pasta, 11 pastas de módulo** (57 imports de
+futura. Medido: **38 arquivos, 40 relações arquivo × pasta, 11 pastas de módulo** (58 imports de
 valor no total).
 
 ### Utilitário que mora na pasta do módulo — exceção declarada
@@ -89,6 +89,15 @@ O núcleo conhece o contrato/porta do módulo para chamá-lo quando o módulo es
 | `lib/schemas/tenant-creation.ts` | `agencias` | o schema de criação de empresa valida a configuração de agência (`agencias/configuracao`) |
 | `lib/schemas/webhooks.ts` | `hotelaria` | o schema de webhooks aceita os gatilhos de hotelaria (`hotelaria/gatilhos`) |
 | `lib/tenants/exclusao.ts` | `cobranca` | a exclusão da empresa sincroniza o estado da assinatura (`cobranca/sincronizar`) |
+
+### Módulo cuja pasta tem outro nome
+
+`lib/pagamentos` é código do módulo opcional `link_de_pagamento`, cujo nome de módulo não é o
+nome da pasta. A relação é módulo → módulo, declarada em vez de mover código.
+
+| arquivo | pasta | motivo |
+|---|---|---|
+| `lib/pagamentos/gateway-da-organizacao.ts` | `cobranca` | módulo `link_de_pagamento` (pasta `lib/pagamentos`) usa o adaptador do módulo `cobranca` (`lib/cobranca/provedores`) |
 
 ### Registro de handlers do event-log
 

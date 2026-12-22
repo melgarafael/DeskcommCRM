@@ -346,6 +346,7 @@
       "POST /api/v1/conversations/[id]/notes",
       "POST /api/v1/conversations/[id]/notes/media",
       "POST /api/v1/conversations/[id]/pagamentos",
+      "POST /api/v1/conversations/[id]/pagamentos/cobranca",
       "POST /api/v1/conversations/[id]/participants",
       "POST /api/v1/conversations/[id]/pause-ai",
       "POST /api/v1/conversations/[id]/reactivate-bot",
@@ -1249,6 +1250,16 @@
           "nome": "corpoSchema",
           "origem": "local",
           "hash": "93671da7b5102b7f"
+        }
+      ],
+      "resposta": []
+    },
+    "/api/v1/conversations/[id]/pagamentos/cobranca": {
+      "corpo": [
+        {
+          "nome": "corpoSchema",
+          "origem": "local",
+          "hash": "0d2b9eb51305aa90"
         }
       ],
       "resposta": []

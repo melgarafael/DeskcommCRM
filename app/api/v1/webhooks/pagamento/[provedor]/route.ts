@@ -60,8 +60,11 @@ import {
   EVENTOS_QUE_PAGAM,
   LIMITE_DO_CORPO,
   TAMANHO_MAXIMO_DO_ID_EXTERNO,
+  ehProvedorDePagamento,
   ehProvedorDeRecebimento,
+  type ProvedorDePagamento,
 } from "@/lib/pagamentos/vocabulario";
+import { receberAvisoDoGateway } from "@/lib/pagamentos/confirmacao-do-gateway";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -112,6 +115,11 @@ interface Contexto {
 export async function POST(req: NextRequest, ctx: Contexto) {
   const requestId = randomUUID();
   const { provedor: bruto } = await ctx.params;
+  // Aviso do gateway da ORGANIZAÇÃO (issue #4058, fatia 2): Stripe/Asaas, com
+  // segredo da conta da própria empresa, releitura no gateway e comprovante.
+  if (ehProvedorDePagamento(bruto)) {
+    return tratarAvisoDoGatewayDaOrganizacao(req, bruto, requestId);
+  }
   if (!ehProvedorDeRecebimento(bruto)) {
     return fail("not_found", "Not found", 404, { requestId });
   }
@@ -274,6 +282,49 @@ export async function POST(req: NextRequest, ctx: Contexto) {
 
 function normalizar(evento: string): string {
   return evento.trim().toLowerCase();
+}
+
+async function tratarAvisoDoGatewayDaOrganizacao(
+  req: NextRequest,
+  provedor: ProvedorDePagamento,
+  requestId: string,
+): Promise<Response> {
+  if (Number(req.headers.get("content-length") ?? "0") > LIMITE_DO_CORPO) {
+    return fail("payload_too_large", "Aviso grande demais.", 413, { requestId });
+  }
+  const corpo = await req.text();
+  if (Buffer.byteLength(corpo, "utf8") > LIMITE_DO_CORPO) {
+    return fail("payload_too_large", "Aviso grande demais.", 413, { requestId });
+  }
+
+  const r = await receberAvisoDoGateway(createAdminClient(), {
+    provedor,
+    corpoCru: corpo,
+    cabecalhos: req.headers,
+    requestId,
+  });
+  if (!r.ok) {
+    if (r.codigo === "modulo_desligado") {
+      return fail("not_found", "Not found", 404, { requestId });
+    }
+    return fail(r.codigo, r.mensagem, r.status, { requestId });
+  }
+  if (r.resultado === "confirmado") {
+    logger.info("[pagamentos.webhook] pagamento do gateway da organização confirmado", {
+      provedor,
+      cobranca_id: r.cobrancaId ?? null,
+      valor_pago_cents: r.valorPagoCents ?? null,
+    });
+  }
+  return ok(
+    {
+      recebido: true,
+      resultado: r.resultado,
+      ...(r.cobrancaId ? { cobranca_id: r.cobrancaId } : {}),
+      ...(r.valorPagoCents ? { valor_pago_cents: r.valorPagoCents } : {}),
+    },
+    { requestId },
+  );
 }
 
 /** O evento como o provedor DECLAROU no corpo ("" quando não declarou nenhum). */

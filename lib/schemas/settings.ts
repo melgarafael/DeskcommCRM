@@ -1468,6 +1468,40 @@ export function hotelariaAtivaNaEmpresa(settings: unknown): boolean {
 }
 
 /**
+ * O MÓDULO PAGAMENTO NA CONVERSA POR EMPRESA (issue #4058, fatia 2) —
+ * `settings.pagamento_na_conversa.ativa`.
+ *
+ * O módulo `link_de_pagamento` é de TABELA (ADR-0002): sem instalá-lo as tabelas
+ * `pagamento_envios` e `pagamento_comprovantes` não existem. Instalado, a
+ * EMPRESA ainda decide usar. Só o `true` EXPLÍCITO liga; ausente, `false`,
+ * `"true"` ou lixo é desligado, e a leitura nunca lança (o jsonb pode ter sido
+ * escrito por fora, sem passar pelo zod de escrita).
+ */
+export const PAGAMENTO_NA_CONVERSA_CHAVE = "pagamento_na_conversa";
+
+export const pagamentoNaConversaSchema = z
+  .object({
+    /** Ausente/`false`/lixo = desligado. */
+    ativa: z.boolean().catch(false),
+  })
+  .catch({ ativa: false });
+
+export type PagamentoNaConversaDaOrganizacao = z.infer<typeof pagamentoNaConversaSchema>;
+
+export function pagamentoNaConversaDeclarado(settings: unknown): PagamentoNaConversaDaOrganizacao {
+  const raiz =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>)
+      : undefined;
+  return pagamentoNaConversaSchema.parse(raiz?.[PAGAMENTO_NA_CONVERSA_CHAVE] ?? {});
+}
+
+/** A chave da EMPRESA, sozinha. O módulo da instalação é somado por quem chama. */
+export function pagamentoNaConversaAtivoNaEmpresa(settings: unknown): boolean {
+  return pagamentoNaConversaDeclarado(settings).ativa === true;
+}
+
+/**
  * A RECORRÊNCIA DO NEGÓCIO GANHO (#3602, doc 312 = A) —
  * `settings.financeiro.recorrencia_no_ganho`.
  *

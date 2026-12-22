@@ -7824,6 +7824,8 @@
   "Link de indicação copiado.": "Lien de parrainage copié.",
   "Link de pagamento": "Lien de paiement",
   "Link de pagamento na conversa": "Lien de paiement dans la conversation",
+  "Pagamento na conversa": "Paiement dans la conversation",
+  "Gera a cobrança no gateway da própria empresa (Stripe ou Asaas), envia o link na conversa e registra o pagamento e o comprovante pelo aviso do provedor. Instalado, cada empresa ainda liga o uso em Configurações › Gateway de pagamento. Sem instalar, não existe tabela, tela nem rota do pagamento na conversa.": "Génère la facture sur la passerelle de l'entreprise elle-même (Stripe ou Asaas), envoie le lien dans la conversation et enregistre le paiement et le justificatif via la notification du fournisseur. Une fois installé, chaque entreprise active encore l'usage dans Paramètres › Passerelle de paiement. Sans installation, il n'existe ni table, ni écran, ni route pour le paiement dans la conversation.",
   "Link de vídeo": "Lien vidéo",
   "Link direto": "Lien direct",
   "Link do Google Meet pronto": "Lien Google Meet prêt",

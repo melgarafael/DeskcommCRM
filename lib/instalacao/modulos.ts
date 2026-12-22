@@ -126,7 +126,7 @@ export type ModuloOpcional = (typeof MODULOS_OPCIONAIS)[number];
 
 /** Os módulos de tabela do ADR-0002 dentro de `MODULOS_OPCIONAIS` — resolvidos por
  * `modulos_instalados.estado = 'ativo'`, nunca por `platform_config`. */
-const MODULOS_DE_TABELA = ["honorarios", "financeiro", "lista_de_espera", "cadencias", "ouvidoria", "amigo", "catalogo_servicos", "hotelaria", "studio", "feegow"] as const satisfies readonly ModuloOpcional[];
+const MODULOS_DE_TABELA = ["honorarios", "financeiro", "lista_de_espera", "cadencias", "ouvidoria", "amigo", "catalogo_servicos", "hotelaria", "studio", "feegow", "link_de_pagamento"] as const satisfies readonly ModuloOpcional[];
 
 /**
  * Só os módulos por FLAG — os que a tela `/admin/sistema` liga e desliga via
@@ -150,7 +150,6 @@ export const MODULOS_OPCIONAIS_POR_FLAG = [
   "status_whatsapp",
   "painel_atendimento",
   "reservas_de_lugar",
-  "link_de_pagamento",
   "canal_bot",
   "canal_webchat",
   "campanha_por_email",
@@ -267,11 +266,6 @@ export const CHAVE_DO_MODULO: Record<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]
   // parte de banco entra para todos e não muda nada para quem não cria lugar;
   // desligado, criar um lugar pela agenda responde 404.
   reservas_de_lugar: "MODULO_RESERVAS_DE_LUGAR",
-  // Doc 232 (A) e doc 280 (A): o recebimento do cliente final na conversa, com
-  // o aviso de "pago" do provedor (#3509). Abre um endereço público que move
-  // negócio sozinho; quem não cobra por link não carrega essa porta. Desligado,
-  // registrar responde 404 e o aviso também.
-  link_de_pagamento: "MODULO_LINK_DE_PAGAMENTO",
   // Doc 216 (A): o canal do robô de mensagens do #3486 é integração OPCIONAL.
   // Serve a quem atende por robô, não à maioria, e abre conexão com um
   // fornecedor a mais. Desligado, a aba de Conexões some e conectar responde
