@@ -520,8 +520,8 @@ identifica su red y pon TRAEFIK_NETWORK=<nombre> en el .env antes de volver a in
   ["Configurações → Segurança (guarde os códigos de recuperação)."]="Configuración → Seguridad (guarda los códigos de recuperación)."
   ["Perdeu o celular?"]="¿Perdiste el celular?"
   ["A comunidade"]="La comunidad"
-  ["É onde saem os avisos de versão nova, os agentes que outras pessoas já"]="Es donde salen los avisos de versión nueva, los agentes que otras personas ya"
-  ["configuraram e a resposta de quem roda exatamente este CRM:"]="configuraron y la respuesta de quien corre exactamente este CRM:"
+  ["É gratuita: dúvidas, o que outras pessoas montaram e quem roda este CRM:"]="Es gratuita: dudas, lo que otras personas armaron y quien corre este CRM:"
+  ["Comunidade paga do criador do projeto: {1}"]="Comunidad de pago del creador del proyecto: {1}"
   ["Comandos úteis:"]="Comandos útiles:"
   ["ver logs:"]="ver logs:"
   ["reiniciar:"]="reiniciar:"
@@ -531,6 +531,13 @@ identifica su red y pon TRAEFIK_NETWORK=<nombre> en el .env antes de volver a in
   ["(mostra tudo o que você respondeu e deixa corrigir por número)"]="(muestra todo lo que respondiste y permite corregir por número)"
   ["recomeçar:"]="empezar de nuevo:"
   ["(derruba tudo; depois rode o install.sh de novo)"]="(derriba todo; después vuelve a ejecutar install.sh)"
+  # pedido_de_estrela (_common.sh), dentro do mesmo banner
+  ["Uma ajuda de 10 segundos"]="Una ayuda de 10 segundos"
+  ["O DeskcommCRM é gratuito e aberto. Quando o CRM abrir aí, deixe uma"]="DeskcommCRM es gratuito y abierto. Cuando el CRM abra, deja una"
+  ["estrela no GitHub: abra o link abaixo, entre na sua conta (criar é"]="estrella en GitHub: abre el enlace de abajo, entra en tu cuenta (crearla"
+  ["grátis) e clique em ☆ Star, no topo da página."]="es gratis) y haz clic en ☆ Star, arriba de la página."
+  ["A estrela faz o projeto aparecer para mais gente. Não muda nada na"]="La estrella hace que el proyecto aparezca para más gente. No cambia"
+  ["sua instalação e não custa nada."]="nada en tu instalación y no cuesta nada."
 
   # ── install.sh: títulos de step() restantes ──────────────────────────────
   ["Verificando dependências"]="Verificando dependencias"

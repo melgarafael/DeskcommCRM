@@ -720,6 +720,21 @@ const schema = z.object({
   SIGNUP_MODE: z.string().optional().default(""),
 
   /**
+   * O que o servidor MCP (`/api/mcp`) faz com argumento que a ferramenta não
+   * declara: `reject` (padrão — recusa e diz qual é) ou `ignore` (descarta em
+   * silêncio, como era antes). Vazio = `reject`. É a válvula de quem opera uma
+   * integração cujo cliente manda chave por conta própria e que parou depois de
+   * atualizar; as que o n8n manda já são descartadas sem isto, em
+   * `lib/mcp/server.ts`. Valor inválido em argumento que existe segue recusado
+   * nos dois modos.
+   *
+   * `z.string()` e não `z.enum`, pelo motivo escrito em `SIGNUP_MODE`: valor
+   * irreconhecível não pode derrubar o app na primeira requisição. Ele vale
+   * como `reject`.
+   */
+  MCP_UNKNOWN_ARGUMENTS: z.string().optional().default(""),
+
+  /**
    * Par VAPID do Web Push. Opcionais: sem elas a bandeja só funciona com a aba
    * viva (Notification API + SW local). O kit gera o par sozinho no install e na
    * atualização; fora dele, `npx web-push generate-vapid-keys`. Nunca troque um par

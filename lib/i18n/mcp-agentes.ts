@@ -1,6 +1,7 @@
 /**
  * Textos das capacidades de editar os assistentes de IA (`lib/mcp/tools/catalogo/agentes.ts`)
  * e o motivo de não serem marcáveis no seletor do assistente. A chave é o português.
+ * O relatório de gestão (`lib/mcp/tools/catalogo/evolucao.ts`) segue a mesma regra e mora aqui.
  */
 export const TEXTOS_MCP_AGENTES = {
   "Ver os assistentes e suas versões": { es: "Ver los asistentes y sus versiones" },
@@ -23,4 +24,7 @@ export const TEXTOS_MCP_AGENTES = {
   "Teste do assistente de IA": { es: "Prueba del asistente de IA" },
   "Atendimento dos clientes": { es: "Atención a los clientes" },
   "Esta capacidade é de quem administra a empresa, por um aplicativo conectado como o ChatGPT. Um assistente não lê nem altera as próprias instruções.": { es: "Esta capacidad es de quien administra la empresa, mediante una aplicación conectada como ChatGPT. Un asistente no lee ni modifica sus propias instrucciones." },
+  "Ver o relatório do funil por período": { es: "Ver el informe del embudo por período" },
+  "Mostra, para um período, quantos negócios passaram de cada etapa para a seguinte, quantos dias levou até fechar e de que origem vieram os ganhos e as perdas. Para um período que já acabou, a conta é aproximada. Não lê o cadastro dos clientes; a origem de cada negócio aparece como foi digitada, com tamanho limitado, e pode trazer o que alguém escreveu ali.": { es: "Muestra, para un período, cuántos negocios pasaron de cada etapa a la siguiente, cuántos días tardaron en cerrarse y de qué origen vinieron las ganancias y las pérdidas. Para un período que ya terminó, la cuenta es aproximada. No lee la ficha de los clientes; el origen de cada negocio aparece tal como fue escrito, con tamaño limitado, y puede traer lo que alguien escribió allí." },
+  "Este relatório é de quem gerencia a empresa, por um aplicativo conectado como o ChatGPT. O assistente que atende clientes não consulta os números do negócio.": { es: "Este informe es de quien gestiona la empresa, mediante una aplicación conectada como ChatGPT. El asistente que atiende a los clientes no consulta los números del negocio." },
 } as const;

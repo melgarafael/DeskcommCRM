@@ -80,6 +80,7 @@ const INVENTARIO: readonly Declarada[] = [
   // pelo `organizationId` que recebe de quem chama.
   { funcao: "carregaFluxosPorEtapa", origem: "lib/followup/fluxos-da-etapa.ts", classe: "dual" },
   { funcao: "carregaRadarDeRisco", origem: "lib/leads/radar-de-risco.ts", classe: "dual" },
+  { funcao: "carregarFunilDaOrganizacao", origem: "lib/metrics/funil-da-organizacao.ts", classe: "dual" },
   { funcao: "carregarPrevisao", origem: "lib/leads/previsao.ts", classe: "dual" },
   { funcao: "carregarRosterDeAtendimento", origem: "lib/escalacao/atendentes.ts", classe: "dual" },
   { funcao: "carregarServidoresDoAgenteNoTurno", origem: "lib/mcp/servidor-externo/do-agente/carregar.ts", classe: "admin" },

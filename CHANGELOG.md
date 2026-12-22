@@ -8,6 +8,71 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.171.0] — 2026-12-22
+
+### ⚠️ Requer atenção
+
+- **Pedido de uma IA de fora com argumento que a ferramenta não tem agora é recusado** Só precisa agir quem tem uma integração ligada ao CRM pelo MCP que manda, em alguma chamada, um argumento que a ferramenta não tem. Essa chamada funcionava, porque o argumento era ignorado, e passa a voltar com erro, sem executar. Quem usa o CRM só pelas telas, só o assistente de atendimento do próprio CRM, ou o n8n sem argumento inventado por conta própria, não precisa fazer nada.
+
+  Se uma integração parar depois de atualizar:
+
+  1. Leia a mensagem de erro que ela recebeu. Ela traz o nome do argumento que sobrou (`unknown argument(s): ...`) e a lista dos que a ferramenta aceita.
+  2. Se dá para corrigir a integração, tire esse argumento da chamada.
+  3. Se não dá, porque é o programa usado na integração que acrescenta o argumento sozinho, abra o arquivo `.env` da instalação, acrescente a linha `MCP_UNKNOWN_ARGUMENTS=ignore` e recrie o app (o comando está em `docs/runbooks/deploy.md`). O CRM volta a ignorar argumento a mais, como fazia antes. Valor inválido continua recusado.
+  4. Abra uma issue no repositório do DeskComm com o nome do argumento e o programa que o manda. Ele entra na lista do que o CRM ignora sozinho, e a linha do `.env` deixa de ser necessária.
+
+### Alterado
+
+- **Pedido de uma IA de fora com argumento que a ferramenta não tem agora é recusado** Quando um agente de IA de fora (ChatGPT, Claude ou uma integração sua) chama uma ferramenta do CRM pelo MCP com um argumento que ela não tem, o CRM agora recusa e explica. Antes, o argumento era descartado em silêncio e a chamada seguia sem ele. Medido com um agente real: ele pediu a contagem de negócios do mês passando `periodo` e `created_after` para `crm_count_leads`, que não filtra por data, e recebeu o total de todo o histórico, sem nenhum aviso.
+
+  O que muda na resposta de `tools/call`:
+
+  - **Argumento que a ferramenta não declara:** a chamada volta com `isError: true` e nada é executado. A mensagem diz quais argumentos não existem e quais a ferramenta aceita. Exemplo: `MCP error -32602: Input validation error: Invalid arguments for tool crm_count_leads: unknown argument(s): periodo, created_after. This tool accepts: pipeline_id, stage_id, status, por_etapa.`
+  - **Valor inválido em argumento que existe** (número fora do limite, texto longo demais): continua recusado, com o mesmo texto de antes.
+  - **As duas recusas passam a ficar na auditoria,** como falha, com o nome do campo e o tipo do problema. Elas também contam no limite de chamadas por minuto, como as demais.
+
+  O que não muda:
+
+  - Quem usa o n8n não precisa mexer em nada. Os quatro argumentos que o nó de agente do n8n põe sozinho em toda chamada (`sessionId`, `action`, `chatInput` e `toolCallId`) continuam sendo ignorados.
+  - O que cada ferramenta publica sobre os próprios argumentos em `tools/list` é o mesmo.
+  - Campos que aceitam chaves livres, como `custom_fields`, continuam aceitando.
+  - A conferência vale para os argumentos da chamada. Dentro de um argumento que é uma lista ou um objeto, uma chave a mais continua sendo tratada como cada ferramenta já tratava.
+
+### Corrigido
+
+- **Mensagem com uma corrida longa de espaços não trava mais a detecção de pedido de saída** A detecção de pedido de saída (opt-out) tinha backtracking quadrático quando o pedido vinha seguido de uma corrida longa de espaços: "para de mandar" + 100 mil espaços + uma letra levava ~6 s por mensagem, e a mensagem vem de fora. O determinante opcional antes do objeto ("o", "a", "esse"…) passou a levar o próprio espaço, e a mesma mensagem leva ~1 ms. Nenhuma frase deixa de bloquear, e o texto continua sendo lido inteiro. Frases com o artigo grudado no objeto ("para de mandar opedido", "nao quero receber anota") não bloqueavam e agora bloqueiam: a forma antiga aceitava o artigo sem espaço antes do objeto, e a nova exige o espaço.
+
+  O falso positivo do item 1 da #6807 ("Esse cliente não para de mandar mensagem" bloqueia quem escreve) continua como está: as frases de negação e de relato antes de "parar de" seguem bloqueando, agora com testes.
+
+  Contribuição de @webtecnica (#6818, a partir do relato de @patrick29 na #6807).
+
+- **Seletor de período dos relatórios aparece em inglês quando o idioma é English** Com o idioma em English, o seletor de período dos relatórios agora mostra «This month», «Last month», «Choose the period» e as duas dicas do calendário em inglês, em vez de português.
+
+  Primeira contribuição de @rajumuke-dev (#6856, a partir da #6849). Boas-vindas!
+
+## [1.170.0] — 2026-12-22
+
+### Adicionado
+
+- **Uso do servidor mostra quantas chamadas caíram na reserva da assinatura do ChatGPT** A tela de uso do servidor (`/admin/usage`) agora mostra, embaixo do custo de cada empresa, quantas chamadas da IA foram para a chave paga da OpenAI quando a assinatura do ChatGPT acabou. Só conta chamada que deu certo: falha não foi cobrada.
+
+  - `app/api/v1/admin/usage/route.ts` devolve `ai_reserva_da_assinatura_count` por empresa, contando linhas de `llm_calls` com `status = 'ok'` e `origem_da_escolha = 'reserva_da_assinatura'`.
+  - `components/admin/usage/UsageTable.tsx` mostra a frase só quando o número é maior que zero.
+
+  Primeira contribuição de @yashnimde-ship-it (#6846, a partir da #6840 e da #6304). Boas-vindas! Construído sobre a marca de reserva da aba Execuções, de @webtecnica (#6353).
+
+- **Pedido de estrela no GitHub para quem instalou, uma vez e dispensável** Quem administra a instalação (o dono do servidor) passa a ver um pedido para dar uma estrela ao projeto no GitHub em dois momentos: no fim da configuração inicial, quando o atendente fica no ar ("Tudo pronto!"), e na tela Atualização do sistema quando ela diz que a versão é a mais recente, que é onde ela fica depois de uma atualização concluída. O pedido explica o que é a estrela e onde clicar, abre o projeto numa aba nova e tem o botão "Já dei / não mostrar de novo". Depois de dispensado, ou de clicar no link, ele não volta naquele navegador. Num navegador diferente, ou se os dados do navegador forem apagados, ele aparece mais uma vez. Usuários das empresas nunca veem o pedido. Ele também não aparece quando o nome ou o logo da instalação ou da empresa foram trocados, que é o caso de quem revende com marca própria. Trocar só a cor não conta como marca trocada.
+
+### Alterado
+
+- **O instalador indica a comunidade gratuita do Deskcomm** O fim da instalação mostra primeiro a comunidade gratuita do Deskcomm, para dúvidas, para ver o que outras pessoas montaram e para falar com quem roda este mesmo CRM. A comunidade paga do criador do projeto aparece depois, numa linha, dita como paga. Quem trava (instalação que não termina saudável, certificado que ainda não saiu) e quem lê o fim do `comecar.sh` passa a ser mandado só para a gratuita. Nada muda no que a instalação faz e não há nada a fazer.
+
+  Quem já instalou não vê diferença: o banner só aparece numa instalação nova ou na reexecução do `install.sh`, e as instalações existentes não são tocadas.
+
+- **O instalador pede uma estrela no GitHub, uma vez por instalação** O fim do `install.sh` ganhou um bloco curto pedindo uma estrela no GitHub, com o link de `docs/obrigado.md`, que explica o que é, por que ajuda e onde clicar. Quem instalou antes vê o mesmo pedido, em quatro linhas, no fim de uma atualização feita pelo terminal que termine com o banco limpo. Atualização pelo painel nunca mostra o pedido. O arquivo `.deskcomm-estrela-pedida`, na pasta do CRM, marca que o pedido já saiu, e ele não aparece de novo. Nada muda na instalação e não há nada a fazer.
+
+  Para quem já instalou, o pedido aparece a partir da atualização seguinte à que instala esta versão: quem conduz uma atualização é sempre o `update.sh` que já estava na máquina.
+
 ## [1.169.0] — 2026-12-22
 
 ### ⚠️ Requer atenção
@@ -25034,7 +25099,9 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.169.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.171.0...HEAD
+[1.171.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.170.0...v1.171.0
+[1.170.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.169.0...v1.170.0
 [1.169.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.168.2...v1.169.0
 [1.168.2]: https://github.com/melgarafael/DeskcommCRM/compare/v1.168.1...v1.168.2
 [1.168.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.168.0...v1.168.1

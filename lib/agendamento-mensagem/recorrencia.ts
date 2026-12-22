@@ -153,12 +153,35 @@ export function proximaOcorrenciaDepois(regra: RegraDeRecorrencia, depois: Date)
     return unico > depois ? unico : null;
   }
 
-  for (let k = 0; k < LIMITE_DE_OCORRENCIAS; k++) {
-    const instante = instanteDeLocal(ocorrencia(inicio, regra, k), regra.tz);
-    if (termino && instante > termino) return null;
-    if (instante > depois) return instante;
+  if (termino && depois >= termino) return null;
+
+  // Find the first send strictly after the cutoff. Grow the search window
+  // from the start so short series stay cheap. Always use the original anchor
+  // for month ends and local clock changes.
+  const at = (index: number) => instanteDeLocal(ocorrencia(inicio, regra, index), regra.tz);
+  let low = 0;
+  let high = 0;
+  let next: Date | null = null;
+  while (high < LIMITE_DE_OCORRENCIAS) {
+    const candidate = at(high);
+    if (candidate > depois) {
+      next = candidate;
+      break;
+    }
+    low = high + 1;
+    high = Math.min(2 * high + 1, LIMITE_DE_OCORRENCIAS);
   }
-  return null;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    const candidate = at(mid);
+    if (candidate > depois) {
+      next = candidate;
+      high = mid;
+    } else {
+      low = mid + 1;
+    }
+  }
+  return next && termino && next > termino ? null : next;
 }
 
 /** Primeira ocorrência da série (o horário que o usuário escolheu). */

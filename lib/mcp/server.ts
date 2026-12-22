@@ -3,7 +3,9 @@
  *
  * `createMcpServer(authResult, requestId)` retorna instancia `McpServer` com
  * todas as tools desta wave registradas. Cada tool e exposta com:
- *   - Zod raw shape como inputSchema (registerTool aceita ZodRawShape).
+ *   - Zod raw shape como inputSchema (registerTool aceita ZodRawShape) — é
+ *     dela que sai o `tools/list`. A VALIDACAO da chamada e nossa, estrita, e
+ *     mora dentro do handler abaixo: ver o tratador de `tools/call` no fim.
  *   - Handler async que (a) checa role + scope, (b) chama o handler da
  *     wave 2, (c) audita em api_audit_log, (d) retorna content[] padrao
  *     MCP. Erros viram `{ isError: true, content: [...] }` (e o codigo
@@ -13,9 +15,17 @@
  *     que nao e recusa: pode ter sido feito.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { z } from "zod";
+import { getParseErrorMessage } from "@modelcontextprotocol/sdk/server/zod-compat.js";
+import {
+  CallToolRequestSchema,
+  ErrorCode,
+  McpError,
+  type CallToolResult,
+} from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
 
 import { mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
+import { env } from "@/lib/env";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
@@ -23,7 +33,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { auditMcpToolCall } from "./audit";
 import { McpAuthError, ensureRole, ensureScope, type McpAuthResult } from "./auth";
 import { recusaDaChamada, rotuloDaRecusa } from "./desfecho-da-chamada";
-import { verificarTetoMcp } from "./rate-limit";
+import { verificarTetoDaFerramenta, verificarTetoMcp } from "./rate-limit";
 import { tamanhoDoResultado } from "./resultado-bytes";
 import { allTools } from "./tools";
 import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "./tools/catalog";
@@ -40,6 +50,153 @@ const SERVER_NAME = "deskcomm-crm";
  * pode afrouxar o que atravessa para quem chamou.
  */
 const NOME_DE_ERRO = /^[a-z][a-z0-9_]{0,60}$/;
+
+/**
+ * Um nome com forma de nome. Nome é texto de quem chamou — o da chave que a
+ * ferramenta não declara, em qualquer profundidade, e o da ferramenta que não
+ * existe: só volta na mensagem, e só entra na auditoria, o que couber aqui.
+ */
+const NOME_DE_ARGUMENTO = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+const TETO_DE_NOMES = 20;
+
+/**
+ * Chaves que o CLIENTE põe em `arguments` por conta própria, em toda chamada,
+ * sem que o modelo as tenha escolhido. Quando a ferramenta não declara a chave,
+ * ela é descartada antes da validação, como sempre foi: recusá-la derrubaria
+ * toda chamada desse cliente, e quem o opera não tem onde desligar o envio.
+ * Ferramenta que DECLARA uma delas recebe o valor e o confere pelo esquema dela.
+ *
+ * As quatro são do nó de agente do n8n (MCP Client Tool), e os dois relatos
+ * abaixo listam as quatro:
+ *   - `sessionId`, `action`, `chatInput`:
+ *     https://community.n8n.io/t/question-about-the-behavior-of-mcp-client-tool-http-streaming/228170
+ *   - `toolCallId`, a que o n8n passou a mandar por último:
+ *     https://community.n8n.io/t/mcp-client-node-now-includes-toolcallid-in-tool-calls-bug/219307
+ *
+ * Outro cliente com o mesmo hábito entra aqui, com a origem ao lado. Enquanto
+ * não entra, quem o opera tem a válvula `MCP_UNKNOWN_ARGUMENTS=ignore`.
+ */
+const CHAVES_QUE_O_CLIENTE_INJETA: ReadonlySet<string> = new Set(["sessionId", "action", "chatInput", "toolCallId"]);
+
+function semChavesDoCliente(shape: z.ZodRawShape, recebidos: unknown): unknown {
+  if (typeof recebidos !== "object" || recebidos === null || Array.isArray(recebidos)) return recebidos;
+  return Object.fromEntries(
+    Object.entries(recebidos).filter(([k]) => !CHAVES_QUE_O_CLIENTE_INJETA.has(k) || Object.hasOwn(shape, k)),
+  );
+}
+
+/** `MCP_UNKNOWN_ARGUMENTS=ignore` (lib/env.ts). Qualquer outro valor é `reject`. */
+const IGNORAR_DESCONHECIDO = /^\s*ignore\s*$/i;
+
+/** Dos nomes que o chamador mandou, os que voltam — e quantos ficaram de fora. */
+function nomesQueVoltam(chaves: readonly string[], aspas = ""): { nomes: string[]; ocultos: number; texto: string } {
+  const nomes = chaves.filter((k) => NOME_DE_ARGUMENTO.test(k)).slice(0, TETO_DE_NOMES);
+  const ocultos = chaves.length - nomes.length;
+  const texto = [nomes.map((n) => aspas + n + aspas).join(", "), ocultos > 0 ? `(+${ocultos} not shown)` : ""]
+    .filter(Boolean)
+    .join(" ");
+  return { nomes, ocultos, texto };
+}
+
+/**
+ * Quantos passos do caminho de um problema, a partir da raiz, são chave que o
+ * ESQUEMA declara (ou posição numa lista). O que vem depois é texto de quem
+ * chamou — a chave de um `z.record`, por exemplo. Tipo que esta função não abre
+ * encerra a conta: o caminho sai mais curto, nunca mais longo.
+ */
+function passosDoEsquema(raiz: z.core.$ZodType, caminho: readonly PropertyKey[]): number {
+  let nos: z.core.$ZodType[] = [raiz];
+  let passos = 0;
+  for (const passo of caminho) {
+    const proximos: z.core.$ZodType[] = [];
+    for (let no = nos.pop(); no !== undefined; no = nos.pop()) {
+      const def = (no as z.core.$ZodTypes)._zod.def;
+      if ("innerType" in def) nos.push(def.innerType);
+      else if (def.type === "pipe") nos.push(def.in);
+      else if (def.type === "union") nos.push(...def.options);
+      else if (def.type === "array") {
+        if (typeof passo === "number") proximos.push(def.element);
+      } else if (def.type === "object" && typeof passo === "string" && Object.hasOwn(def.shape, passo)) {
+        const filho = def.shape[passo];
+        if (filho) proximos.push(filho);
+      }
+    }
+    if (proximos.length === 0) break;
+    nos = proximos;
+    passos++;
+  }
+  return passos;
+}
+
+/**
+ * A recusa de uma chamada cujos argumentos não passam no esquema da ferramenta.
+ *
+ * `mensagem` é o que volta a quem chamou. Para valor inválido em campo
+ * declarado é o MESMO texto que o SDK montava (o formatador é o dele). Para
+ * argumento que a ferramenta não declara diz quais são e quais ela aceita, e
+ * com isso o modelo que errou o nome se corrige na chamada seguinte. Só NOMES:
+ * o valor recebido não volta, e o nome passa por `nomesQueVoltam` na raiz e
+ * dentro de um objeto aninhado.
+ *
+ * `recusados` é o que a auditoria guarda: o campo e o tipo do problema.
+ */
+function recusaDeArgumento(
+  toolName: string,
+  esquema: z.ZodObject,
+  issues: readonly z.core.$ZodIssue[],
+): {
+  motivo: "argumento_desconhecido" | "argumento_invalido";
+  mensagem: string;
+  recusados: Array<{ campo: string; problema: string; quantos?: number }>;
+} {
+  const linhas: string[] = [];
+  const recusados = new Map<string, { campo: string; problema: string; quantos?: number }>();
+  const demais: z.core.$ZodIssue[] = [];
+  let desconhecido = false;
+  for (const issue of issues) {
+    if (issue.code === "unrecognized_keys" && issue.path.length === 0) {
+      desconhecido = true;
+      const { nomes, ocultos, texto } = nomesQueVoltam(issue.keys);
+      const aceitos = Object.keys(esquema.shape);
+      linhas.push(
+        `unknown argument(s): ${texto}. ` +
+          (aceitos.length > 0 ? `This tool accepts: ${aceitos.join(", ")}.` : "This tool accepts no arguments."),
+      );
+      for (const campo of nomes) recusados.set(campo, { campo, problema: issue.code });
+      if (ocultos > 0) recusados.set("", { campo: "(não mostrado)", problema: issue.code, quantos: ocultos });
+    } else {
+      // O caminho sai só até onde é chave do esquema, e a chave que um objeto
+      // aninhado não declara passa pelo filtro da raiz. Com tudo dentro do
+      // filtro, o texto é o mesmo que o formatador do SDK montava.
+      const path = issue.path.slice(0, passosDoEsquema(esquema, issue.path));
+      demais.push(
+        issue.code === "unrecognized_keys"
+          ? {
+              ...issue,
+              path,
+              message: `Unrecognized key${issue.keys.length > 1 ? "s" : ""}: ${nomesQueVoltam(issue.keys, '"').texto}`,
+            }
+          : { ...issue, path },
+      );
+      // Na auditoria, só o campo DECLARADO na raiz.
+      const raiz = path[0];
+      const campo = typeof raiz === "string" ? raiz : "(raiz)";
+      recusados.set(`${campo}:${issue.code}`, { campo, problema: issue.code });
+    }
+  }
+  if (demais.length > 0) linhas.push(getParseErrorMessage({ issues: demais }));
+  return {
+    motivo: desconhecido ? "argumento_desconhecido" : "argumento_invalido",
+    // Montada pela classe do SDK para o prefixo (`MCP error -32602: `) seguir o dele.
+    mensagem: new McpError(
+      ErrorCode.InvalidParams,
+      `Input validation error: Invalid arguments for tool ${toolName}: ${linhas.join("\n")}`,
+    ).message,
+    // Sem corte aqui: os nomes já vêm no teto, e o resto é limitado pelo
+    // esquema (campos declarados × tipos de problema).
+    recusados: [...recusados.values()],
+  };
+}
 
 function summarizeResult(result: unknown): string | undefined {
   if (!result || typeof result !== "object") return undefined;
@@ -90,6 +247,7 @@ export function createMcpServer(
   );
 
   const supabase = createAdminClient();
+  const chamadas = new Map<string, (recebidos: unknown) => Promise<CallToolResult>>();
 
   // O manual vem primeiro na lista e só existe aqui, no servidor externo: fora
   // de `allTools`, o turno do assistente e a tela de capacidades não o veem
@@ -102,24 +260,49 @@ export function createMcpServer(
   for (const tool of ferramentas) {
     if (deModuloDesligado(tool.name, modulosLigados)) continue;
     if (deCapacidadeDesligada(tool.name, capacidadesLigadas)) continue;
-    server.registerTool(
-      tool.name,
-      {
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-        annotations: dicasDaFerramenta(tool.name, tool.category),
-      },
-      async (rawArgs) => {
-        const startedAt = Date.now();
+    // ESTRITO. O `z.object` que o SDK monta da forma crua DESCARTA a chave que
+    // o esquema não declara, e a chamada seguia sem ela: medido, `crm_count_leads`
+    // com `periodo` e `created_after` devolveu o histórico inteiro, sem erro, e o
+    // agente contou ao dono como se fosse o mês. Só a RAIZ muda: o campo que a
+    // ferramenta declara aberto (`z.record`) segue aceitando o que aceitava.
+    // Duas exceções, as duas de quem OPERA e não do modelo: as chaves que o
+    // cliente injeta sozinho (`CHAVES_QUE_O_CLIENTE_INJETA`) e a válvula
+    // `MCP_UNKNOWN_ARGUMENTS=ignore`, que devolve o `z.object` de antes.
+    const chamar = async (recebidos: unknown): Promise<CallToolResult> => {
+      const startedAt = Date.now();
+      const ctx: McpContext = {
+        ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+        organizationId: auth.organizationId,
+        role: auth.role,
+        actor: auth.actor,
+        apiTokenId: auth.apiTokenId,
+        tokenScopes: auth.scopes,
+        requestId,
+        supabase,
+      };
+      // Até a validação terminar não há argumento conferido para guardar.
+      let argsAudit: Record<string, unknown> = {};
+
+      // A validação mora DENTRO do `try`: o zod não captura o que um `refine`
+      // ou `transform` lança, e o `catch` abaixo é quem audita e responde.
+      try {
+        const esquema = IGNORAR_DESCONHECIDO.test(env.MCP_UNKNOWN_ARGUMENTS)
+          ? z.object(tool.inputSchema)
+          : z.strictObject(tool.inputSchema);
+        const validado = await esquema.safeParseAsync(semChavesDoCliente(tool.inputSchema, recebidos ?? {}));
+        const recusaDosArgumentos = validado.success
+          ? null
+          : recusaDeArgumento(tool.name, esquema, validado.error.issues);
         // A MESMA higiene do outro ingresso (`lib/ai/runtime/tools.ts`), pela
         // mesma razão: um uuid de aterro em campo opcional vira filtro por um
         // id que não existe, e o resultado vazio é lido como "não há". Aqui é o
         // caminho do MCP externo; lá é o do agente. Os dois entram no mesmo
-        // handler, então os dois higienizam — deixar um de fora seria fechar a
-        // porta e esquecer a janela. Ver `lib/mcp/uuid-de-aterro.ts`.
+        // handler, então os dois higienizam. É só a HIGIENE que os dois têm em
+        // comum: o argumento que a ferramenta não declara é recusado aqui e
+        // segue descartado em silêncio lá. Ver `lib/mcp/uuid-de-aterro.ts`.
         const higiene = higienizarUuidsDeAterro(
           tool.inputSchema as Record<string, z.ZodTypeAny>,
-          (rawArgs ?? {}) as Record<string, unknown>,
+          (validado.success ? validado.data : {}) as Record<string, unknown>,
         );
         // O irmão do uuid (#6253), pelo mesmo motivo: um `@example.com` em
         // campo opcional é o "não sei" do modelo e compra a recusa
@@ -130,139 +313,211 @@ export function createMcpServer(
           higiene.limpos,
         );
         const args = higieneEmail.limpos;
-        const argsAudit = tool.redigirParaAuditoria ? tool.redigirParaAuditoria(args) : args;
-        const ctx: McpContext = {
-          ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
-          organizationId: auth.organizationId,
-          role: auth.role,
-          actor: auth.actor,
-          apiTokenId: auth.apiTokenId,
-          tokenScopes: auth.scopes,
-          requestId,
-          supabase,
-        };
+        // Chamada que não passou na validação não tem argumento conferido para
+        // guardar: a linha leva o nome do campo e o tipo do problema.
+        argsAudit =
+          recusaDosArgumentos !== null
+            ? { recusados: recusaDosArgumentos.recusados }
+            : tool.redigirParaAuditoria
+              ? tool.redigirParaAuditoria(args)
+              : args;
 
-        try {
-          // ANTES de escopo e papel: quem está em laço estourando o teto não
-          // deve pagar o custo de mais nada. Dentro do `try` de propósito — o
-          // `catch` abaixo é quem AUDITA, e recusa sem rastro em
-          // `api_audit_log` faria "o agente parou" virar mistério.
-          await verificarTetoMcp(auth, tool.category);
-          // Empresa suspensa: só a privacidade responde (LGPD nunca é
-          // bloqueada). Depois do teto — a integração em laço não escreve
-          // auditoria sem freio — e antes de tudo que custa.
-          if (auth.orgSuspensa && !tool.permiteOrgSuspensa) {
-            throw new McpAuthError(
-              -32002,
-              403,
-              "Organization suspended: only privacy (LGPD) tools answer until the account is reactivated.",
-              "org_suspended",
-            );
-          }
-          ensureScope(auth.scopes, tool.requiresScope);
-          ensureRole(auth.role, tool.requiresRole);
-
-          const result = await tool.handler(args as never, ctx);
-          const durationMs = Date.now() - startedAt;
-          // Mesma regra do ingresso do agente (`lib/ai/runtime/tools.ts`, #484):
-          // o vazio que a tool declara não é sucesso. Sem isto, a mesma busca
-          // sem achado era `success: true` por aqui e `false` por lá.
-          const motivoDoVazio = tool.motivoDoVazio?.(result) ?? null;
-
-          // RECUSA TAMBÉM NÃO É SUCESSO (#4343). Medido na prova do #3328:
-          // `crm_create_lead` recusou com `{ erro: "sem_destino" }`, nenhum
-          // negócio nasceu, e esta linha gravava `success: true` — a trilha
-          // afirmava uma mutação que não aconteceu. A régua é a mesma dos
-          // outros dois ingressos (`lib/mcp/desfecho-da-chamada.ts`), não uma
-          // lista de ferramentas: qualquer recusa no formato do catálogo conta.
-          const recusa = recusaDaChamada(result);
-
+        // ANTES de escopo e papel: quem está em laço estourando o teto não
+        // deve pagar o custo de mais nada. Dentro do `try` de propósito — o
+        // `catch` abaixo é quem AUDITA, e recusa sem rastro em
+        // `api_audit_log` faria "o agente parou" virar mistério.
+        await verificarTetoMcp(auth, tool.category);
+        // A recusa por argumento vem DEPOIS do teto e por dentro deste `try`:
+        // conta no teto e deixa linha, como toda outra.
+        if (recusaDosArgumentos !== null) {
           await auditMcpToolCall({
             ctx,
             toolName: tool.name,
             args: argsAudit,
-            durationMs,
-            success: motivoDoVazio === null && recusa === null,
-            resultSummary: summarizeResult(result),
-            // Mede o texto de `content` (o que a ferramenta devolve ao modelo). O `structuredContent`,
-            // mais abaixo, leva o mesmo objeto para o cliente que prefere dado estruturado e NÃO entra
-            // nesta medida: um cliente que lê os dois campos recebe cerca do dobro do que a coluna diz.
-            resultBytes: tamanhoDoResultado(result),
-            ...(recusa !== null
-              ? {
-                  errorMessage: rotuloDaRecusa(recusa),
-                  desfecho: "recusa" as const,
-                  ...(recusa.codigo === null ? {} : { motivo: recusa.codigo }),
-                }
-              : motivoDoVazio === null
-                ? {}
-                : { desfecho: "sem_resultado" as const, motivo: motivoDoVazio }),
-          });
-
-          // A RECUSA VOLTA MARCADA. A régua acima só alimentava a auditoria: a
-          // linha saía `success: false` e a resposta, sem `isError` — e o agente
-          // de fora lia a recusa como "deu certo". O CORPO não muda (quem lê
-          // `motivo`/`mensagem` segue lendo o mesmo objeto), e o vazio declarado
-          // não ganha a marca: "não achei" é resposta, não recusa.
-          //
-          // ⚠️ O DESFECHO INCERTO FICA DE FORA, e é pela ORIGEM que a régua
-          // devolve (ela confere `resultado_incerto` antes de `erro`/`error`, e
-          // a resposta do Amigo traz os dois). "Talvez tenha sido feito" não
-          // cabe numa marca binária: `isError` convida o cliente a REPETIR, e a
-          // escrita que o sistema de fora já confirmou sairia em dobro. Ele
-          // segue auditado como não-sucesso, e o corpo diz `resultado_incerto`.
-          return {
-            content: [{ type: "text", text: JSON.stringify(result) }],
-            structuredContent: result as Record<string, unknown>,
-            ...(recusa !== null && recusa.origem !== "incerto" ? { isError: true } : {}),
-          };
-        } catch (err) {
-          let message: string;
-          if (err instanceof Error) {
-            message = err.message;
-          } else {
-            // O ERRO DO BANCO NÃO É `Error`: `if (error) throw error` com o
-            // retorno do supabase-js lança `{ code, message, details, hint }`.
-            // Ele virava `unknown_error` aqui, com o nome intacto em `.message`
-            // (medido: `service_channel_not_found`) e sem linha no log. Só o
-            // NOME atravessa — `details` traz valores da linha, e a `message`
-            // que é frase traz tabela e constraint. Essa fica no log, achável
-            // pelo `request_id` que a auditoria também grava.
-            //
-            // E só de OBJETO com `message` de texto: `throw null`, `undefined`,
-            // booleano e string solta não são nome de erro nenhum, e
-            // `String(null)` é `"null"` — que tem forma de nome.
-            const { message: bruta, code } = (typeof err === "object" && err !== null ? err : {}) as {
-              message?: unknown;
-              code?: unknown;
-            };
-            message = typeof bruta === "string" && NOME_DE_ERRO.test(bruta) ? bruta : "unknown_error";
-            logger.error("[mcp] a ferramenta lançou um erro que não é Error", {
-              tool_name: tool.name,
-              organization_id: auth.organizationId,
-              request_id: requestId,
-              error: mensagemDoErro(err).slice(0, 500),
-              ...(typeof code === "string" ? { code } : {}),
-            });
-          }
-          const durationMs = Date.now() - startedAt;
-
-          await auditMcpToolCall({
-            ctx,
-            toolName: tool.name,
-            args: argsAudit,
-            durationMs,
+            durationMs: Date.now() - startedAt,
             success: false,
-            errorMessage: message,
+            errorMessage: recusaDosArgumentos.motivo,
+            desfecho: "recusa",
+            motivo: recusaDosArgumentos.motivo,
           });
-
-          return {
-            isError: true,
-            content: [{ type: "text", text: message }],
-          };
+          return { isError: true, content: [{ type: "text", text: recusaDosArgumentos.mensagem }] };
         }
+        // Empresa suspensa: só a privacidade responde (LGPD nunca é
+        // bloqueada). Depois do teto — a integração em laço não escreve
+        // auditoria sem freio — e antes de tudo que custa.
+        if (auth.orgSuspensa && !tool.permiteOrgSuspensa) {
+          throw new McpAuthError(
+            -32002,
+            403,
+            "Organization suspended: only privacy (LGPD) tools answer until the account is reactivated.",
+            "org_suspended",
+          );
+        }
+        ensureScope(auth.scopes, tool.requiresScope);
+        ensureRole(auth.role, tool.requiresRole);
+        // O teto próprio vem DEPOIS do papel: a chamada recusada não lê nada,
+        // e não pode gastar a cota de quem tem o papel.
+        if (tool.tetoPorMinuto !== undefined) {
+          await verificarTetoDaFerramenta(auth, tool.name, tool.tetoPorMinuto);
+        }
+
+        const result = await tool.handler(args as never, ctx);
+        const durationMs = Date.now() - startedAt;
+        // Mesma regra do ingresso do agente (`lib/ai/runtime/tools.ts`, #484):
+        // o vazio que a tool declara não é sucesso. Sem isto, a mesma busca
+        // sem achado era `success: true` por aqui e `false` por lá.
+        const motivoDoVazio = tool.motivoDoVazio?.(result) ?? null;
+
+        // RECUSA TAMBÉM NÃO É SUCESSO (#4343). Medido na prova do #3328:
+        // `crm_create_lead` recusou com `{ erro: "sem_destino" }`, nenhum
+        // negócio nasceu, e esta linha gravava `success: true` — a trilha
+        // afirmava uma mutação que não aconteceu. A régua é a mesma dos
+        // outros dois ingressos (`lib/mcp/desfecho-da-chamada.ts`), não uma
+        // lista de ferramentas: qualquer recusa no formato do catálogo conta.
+        const recusa = recusaDaChamada(result);
+
+        await auditMcpToolCall({
+          ctx,
+          toolName: tool.name,
+          args: argsAudit,
+          durationMs,
+          success: motivoDoVazio === null && recusa === null,
+          resultSummary: summarizeResult(result),
+          // Mede o texto de `content` (o que a ferramenta devolve ao modelo). O `structuredContent`,
+          // mais abaixo, leva o mesmo objeto para o cliente que prefere dado estruturado e NÃO entra
+          // nesta medida: um cliente que lê os dois campos recebe cerca do dobro do que a coluna diz.
+          resultBytes: tamanhoDoResultado(result),
+          ...(recusa !== null
+            ? {
+                errorMessage: rotuloDaRecusa(recusa),
+                desfecho: "recusa" as const,
+                ...(recusa.codigo === null ? {} : { motivo: recusa.codigo }),
+              }
+            : motivoDoVazio === null
+              ? {}
+              : { desfecho: "sem_resultado" as const, motivo: motivoDoVazio }),
+        });
+
+        // A RECUSA VOLTA MARCADA. A régua acima só alimentava a auditoria: a
+        // linha saía `success: false` e a resposta, sem `isError` — e o agente
+        // de fora lia a recusa como "deu certo". O CORPO não muda (quem lê
+        // `motivo`/`mensagem` segue lendo o mesmo objeto), e o vazio declarado
+        // não ganha a marca: "não achei" é resposta, não recusa.
+        //
+        // ⚠️ O DESFECHO INCERTO FICA DE FORA, e é pela ORIGEM que a régua
+        // devolve (ela confere `resultado_incerto` antes de `erro`/`error`, e
+        // a resposta do Amigo traz os dois). "Talvez tenha sido feito" não
+        // cabe numa marca binária: `isError` convida o cliente a REPETIR, e a
+        // escrita que o sistema de fora já confirmou sairia em dobro. Ele
+        // segue auditado como não-sucesso, e o corpo diz `resultado_incerto`.
+        return {
+          content: [{ type: "text", text: JSON.stringify(result) }],
+          structuredContent: result as Record<string, unknown>,
+          ...(recusa !== null && recusa.origem !== "incerto" ? { isError: true } : {}),
+        };
+      } catch (err) {
+        let message: string;
+        if (err instanceof Error) {
+          message = err.message;
+        } else {
+          // O ERRO DO BANCO NÃO É `Error`: `if (error) throw error` com o
+          // retorno do supabase-js lança `{ code, message, details, hint }`.
+          // Ele virava `unknown_error` aqui, com o nome intacto em `.message`
+          // (medido: `service_channel_not_found`) e sem linha no log. Só o
+          // NOME atravessa — `details` traz valores da linha, e a `message`
+          // que é frase traz tabela e constraint. Essa fica no log, achável
+          // pelo `request_id` que a auditoria também grava.
+          //
+          // E só de OBJETO com `message` de texto: `throw null`, `undefined`,
+          // booleano e string solta não são nome de erro nenhum, e
+          // `String(null)` é `"null"` — que tem forma de nome.
+          const { message: bruta, code } = (typeof err === "object" && err !== null ? err : {}) as {
+            message?: unknown;
+            code?: unknown;
+          };
+          message = typeof bruta === "string" && NOME_DE_ERRO.test(bruta) ? bruta : "unknown_error";
+          logger.error("[mcp] a ferramenta lançou um erro que não é Error", {
+            tool_name: tool.name,
+            organization_id: auth.organizationId,
+            request_id: requestId,
+            error: mensagemDoErro(err).slice(0, 500),
+            ...(typeof code === "string" ? { code } : {}),
+          });
+        }
+        const durationMs = Date.now() - startedAt;
+
+        await auditMcpToolCall({
+          ctx,
+          toolName: tool.name,
+          args: argsAudit,
+          durationMs,
+          success: false,
+          errorMessage: message,
+        });
+
+        return {
+          isError: true,
+          content: [{ type: "text", text: message }],
+        };
+      }
+    };
+    chamadas.set(tool.name, chamar);
+    // O `tools/list` segue saindo do SDK, da forma crua de sempre. Quem ATENDE a
+    // chamada é o tratador lá embaixo — o SDK não invoca mais este callback.
+    server.registerTool(
+      tool.name,
+      {
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        annotations: dicasDaFerramenta(tool.name, tool.category),
       },
+      chamar,
     );
+  }
+
+  // O PONTO ÚNICO POR ONDE TODA CHAMADA ENTRA. O tratador de `tools/call` do
+  // `McpServer` valida os argumentos ANTES de chamar a ferramenta — descartando
+  // a chave que o esquema não declara e recusando o valor inválido sem que o
+  // nosso código rode, e é o nosso código que audita. Trocá-lo é o caminho que
+  // o SDK documenta para isso ("for advanced usage (…) setting custom request
+  // handlers, use the underlying Server instance"), e o `Server` segue
+  // conferindo o pedido e o resultado contra o protocolo. Só `arguments` chega
+  // à ferramenta: `_meta` e o resto do envelope ficam de fora.
+  //
+  // ponytail: três conferências do tratador do SDK ficaram de fora, todas sem
+  // efeito hoje. (1) `outputSchema`: nenhuma ferramenta declara um; a que
+  // declarar precisa dessa conferência aqui. (2) `maxToolInputElements`: a
+  // opção não é passada ao `new McpServer` lá em cima; quem passar tem de
+  // aplicar o teto neste tratador, porque o do SDK não roda mais. (3) o estado
+  // `enabled`: `chamadas` é montado uma vez, então `registerTool`, `.disable()`
+  // ou `.remove()` feito no `McpServer` DEPOIS de `createMcpServer` aparece no
+  // `tools/list` e não no `tools/call`. Ninguém faz isso (o único chamador
+  // conecta e atende); quem fizer atualiza `chamadas` junto.
+  if (chamadas.size > 0) {
+    server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+      const { name } = request.params;
+      const chamar = chamadas.get(name);
+      if (!chamar) {
+        // O mesmo texto que o SDK devolvia — com o nome só quando ele tem forma
+        // de nome: é texto de quem chamou.
+        const texto = NOME_DE_ARGUMENTO.test(name) ? `Tool ${name} not found` : "Tool not found";
+        return { isError: true, content: [{ type: "text", text: new McpError(ErrorCode.InvalidParams, texto).message }] };
+      }
+      try {
+        return await chamar(request.params.arguments);
+      } catch (err) {
+        // `chamar` já responde pelo que a validação e a ferramenta lançam. Aqui
+        // só chega o que falhou no próprio tratamento — a escrita da auditoria,
+        // por exemplo. Sem esta rede sairia como erro do protocolo.
+        logger.error("[mcp] a chamada falhou fora do tratamento da ferramenta", {
+          tool_name: name,
+          organization_id: auth.organizationId,
+          request_id: requestId,
+          error: mensagemDoErro(err).slice(0, 500),
+        });
+        return { isError: true, content: [{ type: "text", text: "unknown_error" }] };
+      }
+    });
   }
 
   return server;
