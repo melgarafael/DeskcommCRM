@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { env } from "@/lib/env";
 import { MODULOS_OPCIONAIS } from "@/lib/instalacao/modulos";
+import type * as Guia from "@/lib/mcp/guia";
 import type * as Ferramentas from "@/lib/mcp/tools";
 import { CAPACIDADES_DA_ORGANIZACAO } from "@/lib/organizacao/capacidades";
 
@@ -77,8 +78,28 @@ vi.mock("@/lib/mcp/tools", async (original) => {
   };
 });
 
+// O manual (`crm_get_guide`) é servido pelo mesmo laço, de fora de `allTools`:
+// entra na varredura com o mesmo dublê de handler das demais.
+vi.mock("@/lib/mcp/guia", async (importOriginal) => {
+  const real = await importOriginal<typeof Guia>();
+  return {
+    ...real,
+    crmGetGuide: {
+      ...real.crmGetGuide,
+      motivoDoVazio: undefined,
+      handler: async (args: unknown) => {
+        feitas.lista.push({ nome: real.crmGetGuide.name, args });
+        return { feito_no_teste: true };
+      },
+    },
+  };
+});
+
 const { createMcpServer } = await import("@/lib/mcp/server");
 const { allTools } = await import("@/lib/mcp/tools");
+const { crmGetGuide } = await import("@/lib/mcp/guia");
+/** Tudo o que o servidor de fora publica: o catálogo e o manual. */
+const servidas = [...allTools, crmGetGuide as unknown as (typeof allTools)[number]];
 
 const AUTH = {
   organizationId: "00000000-0000-4000-8000-00000000000a",
@@ -127,7 +148,7 @@ let soOSdk: Client;
 beforeAll(async () => {
   cliente = await ligar(createMcpServer(AUTH, "req-1", MODULOS_OPCIONAIS, CAPACIDADES_DA_ORGANIZACAO));
   const referencia = new McpServer({ name: "so-o-sdk", version: "0" });
-  for (const t of allTools) {
+  for (const t of servidas) {
     referencia.registerTool(t.name, { description: t.description, inputSchema: t.inputSchema }, async () => ({
       content: [{ type: "text" as const, text: "ok" }],
     }));
@@ -153,14 +174,14 @@ afterEach(() => {
 describe("servidor MCP público — o catálogo inteiro", () => {
   it("a varredura alcança TODA ferramenta do catálogo, e nenhuma declara o argumento inventado", async () => {
     const publicadas = (await cliente.listTools()).tools.map((t) => t.name).sort();
-    expect(publicadas).toEqual(allTools.map((t) => t.name).sort());
+    expect(publicadas).toEqual(servidas.map((t) => t.name).sort());
     expect(publicadas.length).toBeGreaterThan(50);
-    expect(allTools.filter((t) => INVENTADO in t.inputSchema)).toEqual([]);
+    expect(servidas.filter((t) => INVENTADO in t.inputSchema)).toEqual([]);
   });
 
   it("argumento inventado é recusado em toda ferramenta: com `isError`, o nome dele, os nomes aceitos e linha de falha na auditoria", async () => {
     const falhas: string[] = [];
-    for (const t of allTools) {
+    for (const t of servidas) {
       auditSpy.mockClear();
       feitas.lista.length = 0;
       const r = await chamar(cliente, t.name, { [INVENTADO]: VALOR });
@@ -183,7 +204,7 @@ describe("servidor MCP público — o catálogo inteiro", () => {
   it("sem argumento a mais a validação é a de antes, em toda ferramenta: `{}` passa onde passava, e onde não passava a recusa tem o MESMO texto", async () => {
     const falhas: string[] = [];
     let passavam = 0;
-    for (const t of allTools) {
+    for (const t of servidas) {
       feitas.lista.length = 0;
       const antes = await chamar(soOSdk, t.name, {});
       const depois = await chamar(cliente, t.name, {});
@@ -206,7 +227,7 @@ describe("servidor MCP público — o catálogo inteiro", () => {
     expect(falhas).toEqual([]);
     // Controle: a varredura não pode ser verde por nenhuma chamada passar.
     expect(passavam).toBeGreaterThan(20);
-    expect(passavam).toBeLessThan(allTools.length);
+    expect(passavam).toBeLessThan(servidas.length);
   });
 
   it("o esquema PUBLICADO de cada ferramenta (`tools/list`) é o mesmo que o SDK publica da forma crua", async () => {
