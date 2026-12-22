@@ -12,6 +12,7 @@ import {
 import type { GateContext } from "@/lib/agent-engine/guardrails/before-send";
 import { PACING_DEFAULTS } from "@/lib/agent-engine/pacing/defaults";
 import { SPINNING_DEFAULTS } from "@/lib/agent-engine/spinning/defaults";
+import { logger } from "@/lib/logger";
 import { crmGetOrgMemory } from "@/lib/mcp/tools/evolucao";
 import type { McpContext } from "@/lib/mcp/types";
 
@@ -167,12 +168,28 @@ describe("memória organizacional no simulador sem contato (#6662)", () => {
     expect(bancoB.filtros).toContainEqual(["organization_id", ORG_B]);
   });
 
-  it("preserva o erro do banco na leitura da memória", async () => {
+  it("a falha na leitura da memória sobe com o código da ferramenta, e o erro do banco fica no log", async () => {
     const banco = bancoDaMemoria({ erro: "conexão recusada" });
-    const ctx = { organizationId: ORG_A, supabase: banco.supabase } as unknown as McpContext;
+    const ctx = { organizationId: ORG_A, requestId: "req-memoria", supabase: banco.supabase } as unknown as McpContext;
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
 
-    await expect(crmGetOrgMemory.handler({ limite: 20 }, ctx)).rejects.toThrow(
-      "ler_memoria_falhou: conexão recusada",
+    const erro = await crmGetOrgMemory.handler({ limite: 20 }, ctx).then(
+      () => null,
+      (e: Error) => e,
     );
+    expect(erro?.message).toMatch(/^ler_memoria_falhou: .*req-memoria/);
+    expect(erro?.message).not.toContain("conexão recusada");
+
+    // O erro do banco não se perde: está no log, achável pelo request_id.
+    expect(noLog).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        onde: "ler_memoria_falhou",
+        organization_id: ORG_A,
+        request_id: "req-memoria",
+        error: "conexão recusada",
+      }),
+    );
+    noLog.mockRestore();
   });
 });

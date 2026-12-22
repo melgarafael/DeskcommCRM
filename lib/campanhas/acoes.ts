@@ -24,6 +24,11 @@ import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
 import { baloesDaCampanha, enviarEmBaloes, pausaEntreBaloes } from "./baloes";
 import { baseLegalValida, motivoParaExcluir, recusouMarketing } from "./elegibilidade";
 import { ehStatusDaCampanha, podeTransitar } from "./maquina-de-estados";
+import {
+  conteudoDeEnvioDaCampanha,
+  lerMidiaDaCampanha,
+  prepararMidiaDaCampanha,
+} from "./midia";
 import { prepararCampanha } from "./preparacao";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { camposDoDestinatario } from "./consulta-de-audiencia";
@@ -692,7 +697,20 @@ export async function testarAcao(
         status: 422,
       };
     }
-    conteudo = { type: "text", body: render.texto };
+    const midiaDaCampanha = lerMidiaDaCampanha(c);
+    const midia = await prepararMidiaDaCampanha(admin, c.organization_id, midiaDaCampanha);
+    if (midia && !midia.ok) {
+      return {
+        ok: false,
+        codigo: "campanha_conteudo_invalido",
+        mensagem: midia.motivo,
+        status: 422,
+      };
+    }
+    conteudo = conteudoDeEnvioDaCampanha({
+      corpo: render.texto,
+      midia: midia && midia.ok ? { tipo: midia.tipo, mime: midia.mime, url: midia.url } : null,
+    });
   }
 
   const numeroDoTeste = c.channel_session_id;

@@ -115,6 +115,22 @@ correspondentes localizados no repo):
 - **Webhooks & automação** — captação + regras QUANDO/SE/ENTÃO + gatilhos externos.
 - **Operação visível** — transparência do motivo de retenção anti-ban, central de avisos,
   knobs de proteção de envio, propostas do flywheel com gate humano.
+- **Canal de recados (dezembro de 2026) — construído e DORMENTE.** A instalação busca um
+  arquivo assinado e mostra avisos e oportunidades de parceiros só a quem administra
+  (`lib/recados/`, rotas em `app/api/v1/system/recados/`, telas em `components/recados/` e
+  `/app/settings/recados`). Desenho: `docs/design/canal-de-recados/arquitetura-tecnica.md`;
+  mapa: `docs/architecture/canal-de-recados.architecture.json`. Sem chave embutida,
+  `canalAtivo()` é falso: ninguém vê, as rotas dão 403 e nenhum pedido de rede sai.
+  **O que falta para acordar:** (1) a chave pública embutida, depois da cerimônia de chaves
+  do mantenedor — confira com `grep -n "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`; (2) o
+  repositório público de recados, com o arquivo que `ORIGEM_DOS_RECADOS` aponta
+  (`grep -n "ORIGEM_DOS_RECADOS =" lib/recados/busca.ts`); (3) o primeiro recado assinado — e,
+  se for uma oportunidade com botão, o endereço do parceiro na lista fechada, hoje vazia
+  (`grep -n "DESTINOS_DE_OPORTUNIDADE:" lib/recados/destinos.ts`). Quando a chave entrar, a
+  frase de estado do README, a linha do `hostgator-setup-kit/install.sh` e o T9 de
+  `docs/threat-model.md` mudam no mesmo PR. **Não provado:** a jornada pela tela (casos da
+  J79 em `docs/testing/user-journey-map.md`, todos pendentes) e o e2e com receptor que conta
+  acessos, que ainda não existe.
 
 ### Épico de Governança de Atendimento (G1–G6) — COMPLETO
 

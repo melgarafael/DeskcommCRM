@@ -61,6 +61,7 @@ import {
   execucoesDasRegras,
   listarRegrasAutomaticas,
 } from "@/lib/operacao/regras-automaticas";
+import { falhaInterna } from "../falha-interna";
 import type { McpContext, McpToolDefinition } from "../types";
 
 /** O contexto MCP traduzido para o que as operações pedem. */
@@ -622,7 +623,11 @@ export const crmGetChannelStatus: McpToolDefinition<typeof channelStatusShape> =
       () => base().is(ARCHIVED_AT, null).order("created_at", { ascending: true }),
       () => base().order("created_at", { ascending: true }),
     );
-    if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível ler o estado dos canais.");
+    if (error) {
+      // A frase de quem chama é a de baixo; aqui só o registro do detalhe, com o `request_id`.
+      falhaInterna(ctx, "crm_get_channel_status", error);
+      throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível ler o estado dos canais.");
+    }
 
     return {
       canais: (data ?? []).map((c: Record<string, unknown>) => ({

@@ -21,6 +21,9 @@
  *   instalação o pedido de número é recusado" cai para 201.
  * - Voltar `numerosDaOrganizacao` a devolver `[]` no erro: "falha ao ler os
  *   números é 500" cai para 422.
+ * - Voltar `troncoSalvoDaOrganizacao` a devolver o texto de `endpoint_name`:
+ *   "o nome do tronco é derivado da própria organização" cai (a ligação sai
+ *   pelo tronco escrito na linha, não pelo da organização).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -455,6 +458,42 @@ describe("POST /api/v1/calls — agente de voz elegível", () => {
     expect(f.inseridos).toHaveLength(1);
     expect(vi.mocked(originateCall)).toHaveBeenCalledWith(
       expect.objectContaining({ toNumber: "+15550009999", fromNumber: ENV_CALLER_ID }),
+    );
+  });
+});
+
+describe("POST /api/v1/calls — tronco da organização", () => {
+  const TRONCO_DA_ORG = `org-${ORG}-trunk-endpoint`;
+
+  it("o nome do tronco é derivado da própria organização, não do texto salvo na linha", async () => {
+    const f = clienteFalso({
+      trunk: { endpoint_name: `org-${OUTRA_ORG}-trunk-endpoint`, is_active: true },
+      numeros: NUMEROS,
+    });
+    vi.mocked(createClient).mockResolvedValue(f.cliente);
+    const { POST } = await import("@/app/api/v1/calls/route");
+
+    const res = await POST(pedido({ toNumber: "+15550009999" }) as never);
+
+    expect(res.status).toBe(201);
+    expect(vi.mocked(originateCall)).toHaveBeenCalledWith(
+      expect.objectContaining({ trunkEndpoint: TRONCO_DA_ORG }),
+    );
+  });
+
+  it("controle: com o nome salvo pela tela, a ligação sai pelo mesmo tronco de sempre", async () => {
+    const f = clienteFalso({
+      trunk: { endpoint_name: TRONCO_DA_ORG, is_active: true },
+      numeros: NUMEROS,
+    });
+    vi.mocked(createClient).mockResolvedValue(f.cliente);
+    const { POST } = await import("@/app/api/v1/calls/route");
+
+    const res = await POST(pedido({ toNumber: "+15550009999" }) as never);
+
+    expect(res.status).toBe(201);
+    expect(vi.mocked(originateCall)).toHaveBeenCalledWith(
+      expect.objectContaining({ trunkEndpoint: TRONCO_DA_ORG }),
     );
   });
 });
