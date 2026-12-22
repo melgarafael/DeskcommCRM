@@ -36,7 +36,7 @@ export const ROTEIROS = [
   },
   {
     id: "retrato-do-funil",
-    quando: "Quando pedirem números do funil: por etapa, previsão, negócios em risco. Diz também o que não dá para medir por aqui.",
+    quando: "Quando pedirem números do funil: por etapa, previsão, negócios em risco, conversão num período. Diz também o que não dá para medir por aqui.",
   },
   {
     id: "diagnostico-do-assistente",

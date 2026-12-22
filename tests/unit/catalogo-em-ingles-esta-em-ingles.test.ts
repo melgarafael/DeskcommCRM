@@ -137,6 +137,22 @@ describe("o catálogo em inglês", () => {
     ).toEqual([]);
   });
 
+  it("a aba Dados do hotel tem o inglês das suas frases (#6847)", () => {
+    // Frase sem linha cai no português em silêncio: sem este teste, a aba ficaria em PT com EN ligado.
+    const esperado: Record<string, string> = {
+      "Dados do hotel salvos.": "Hotel data saved.",
+      "Não foi possível salvar os dados do hotel.": "Could not save the hotel data.",
+      "Check-in a partir de": "Check-in from",
+      "Check-out até": "Check-out until",
+      "Link de avaliação": "Review link",
+      "Onde o hóspede satisfeito deixa a avaliação pública (Google, TripAdvisor, Booking).":
+        "Where satisfied guests leave a public review (Google, TripAdvisor, Booking).",
+    };
+    for (const [chave, valor] of Object.entries(esperado)) {
+      expect(CATALOGO[chave]).toBe(valor);
+    }
+  });
+
   it("'há {tempo}' põe o marcador depois da duração, como o inglês pede", () => {
     // É a razão de a frase ter virado uma chave com lacuna: "3 days ago", nunca "ago 3 days".
     expect(CATALOGO["há {tempo}"]?.replace("{tempo}", "3 days")).toBe("3 days ago");
