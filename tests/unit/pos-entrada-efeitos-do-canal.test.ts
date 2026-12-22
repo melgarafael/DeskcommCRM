@@ -449,7 +449,9 @@ describe("opt-out", () => {
     "o paciente não para de mandar mensagem pra nós",
     "esse cliente não para de mandar mensagem, resolve comigo",
     "esse lead não para de ligar, fala conosco",
-  ])("#6807: a queixa contra quem escreve bloqueia NA INGESTÃO, sem agente: %s", async (texto) => {
+    // doc 552: não afrouxa a saída em nenhum caminho que hoje bloqueia
+    "Esse cliente não para de mandar mensagem",
+  ])("#6807: negação e relato antes de “parar de” bloqueiam NA INGESTÃO, sem agente: %s", async (texto) => {
     // A faixa ambígua (parar de responder e chamar uma pessoa) só existe no turno
     // do agente. Sem agente, pausado, em modo externo ou em resposta de campanha,
     // o único efeito de opt-out é este bloqueio — se ele não sai aqui, quem pediu
@@ -459,11 +461,6 @@ describe("opt-out", () => {
       is_blocked: true,
       blocked_reason: "stop_keyword",
     });
-  });
-
-  it("#6807: o relato claro sobre um terceiro não bloqueia quem o escreveu", async () => {
-    await rodar({ texto: "Esse cliente não para de mandar mensagem" });
-    expect(sequencia).not.toContain("update:contacts");
   });
 
   it("mensagem sem texto não bloqueia ninguém", async () => {

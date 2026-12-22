@@ -497,14 +497,13 @@ const SUSCRIPCION_ESCALA_SEM_BLOQUEAR = [
 ];
 
 /**
- * ─── Relato claro sobre terceiro não bloqueia; o resto bloqueia (#6807) ─────
+ * ─── Negação e relato antes de “parar de” SEGUEM bloqueando (#6807) ─────────
  *
- * "Esse cliente não para de mandar mensagem" é relato, e bloqueava quem o
- * escreveu. Só fica isento o relato sobre quem é ATENDIDO (cliente, paciente,
- * lead…), sem nada na mensagem que fale de quem a recebe: ele sai do
- * inequívoco e entra no ambíguo, nunca em "nada".
+ * "Esse cliente não para de mandar mensagem" é relato de quem atende, e bloqueia
+ * quem o escreveu: é o falso positivo do item 1 da #6807, e ele segue aberto.
  */
-const RELATO_SOBRE_TERCEIRO_ESCALA_SEM_BLOQUEAR = [
+const RELATO_SOBRE_QUEM_E_ATENDIDO_SEGUE_BLOQUEANDO = [
+  // doc 552: não afrouxa a saída em nenhum caminho que hoje bloqueia
   "Esse cliente não para de mandar mensagem",
   "esse cliente nao para de entrar em contato",
   "o paciente nao para de mandar mensagem",
@@ -512,11 +511,11 @@ const RELATO_SOBRE_TERCEIRO_ESCALA_SEM_BLOQUEAR = [
 ];
 
 /**
- * A MESMA forma, quando quem "não para" pode ser o remetente, ou quando a queixa
- * é de quem recebe ("me"/"mim"), é o pedido de saída — e segue BLOQUEANDO. Ir
- * para o ambíguo não basta: ele só tem efeito no turno do agente, e sem agente
+ * A MESMA forma é, muitas vezes, queixa contra a própria empresa ("essa loja não
+ * para de me mandar mensagem"), e a forma não separa uma da outra. Ir para o
+ * ambíguo não basta: ele só tem efeito no turno do agente, e sem agente
  * (pausado, modo externo, resposta de campanha) quem pediu para sair continuaria
- * recebendo. As frases da revisão também rodam pela ingestão, sem agente, em
+ * recebendo. As frases também rodam pela ingestão, sem agente, em
  * `tests/unit/pos-entrada-efeitos-do-canal.test.ts`.
  */
 const QUEIXA_CONTRA_QUEM_ESCREVE_SEGUE_BLOQUEANDO = [
@@ -568,51 +567,18 @@ const RELATO_DE_TERCEIRO_SEGUE_BLOQUEANDO = [
   "eu não, mas meu pai quer sair da lista",
 ];
 
-describe("negação e relato de terceiro antes de “parar de” (#6807)", () => {
-  for (const texto of RELATO_SOBRE_TERCEIRO_ESCALA_SEM_BLOQUEAR) {
-    it(`relato sobre terceiro escala sem bloquear: ${texto}`, () => {
-      expect(ehPedidoDeOptOut(texto)).toBe(false);
-      expect(ehOptOutProvavel(texto)).toBe(true);
-    });
-  }
-
-  for (const texto of QUEIXA_CONTRA_QUEM_ESCREVE_SEGUE_BLOQUEANDO) {
-    it(`queixa contra quem escreve segue bloqueando: ${texto}`, () => {
+describe("negação e relato de terceiro antes de “parar de” seguem bloqueando (#6807)", () => {
+  for (const texto of [
+    ...RELATO_SOBRE_QUEM_E_ATENDIDO_SEGUE_BLOQUEANDO,
+    ...QUEIXA_CONTRA_QUEM_ESCREVE_SEGUE_BLOQUEANDO,
+    ...RELATO_DE_TERCEIRO_SEGUE_BLOQUEANDO,
+  ]) {
+    it(`segue bloqueando: ${texto}`, () => {
       expect(ehPedidoDeOptOut(texto)).toBe(true);
     });
   }
 
-  for (const texto of RELATO_DE_TERCEIRO_SEGUE_BLOQUEANDO) {
-    it(`relato de terceiro segue bloqueando: ${texto}`, () => {
-      expect(ehPedidoDeOptOut(texto)).toBe(true);
-    });
-  }
-
-  it.each([
-    ".esse cliente nao ".repeat(5000) + " me",
-    // com `[\s\S]*` no lookbehind, esta levava ~2 s: cada "para de" reavaliava o texto todo
-    ".esse cliente nao para de mandar mensagem ".repeat(2000),
-  ])("texto de fora com a âncora repetida termina rápido (%#)", (texto) => {
-    const inicio = performance.now();
-    ehPedidoDeOptOut(texto);
-    ehOptOutProvavel(texto);
-    expect(performance.now() - inicio).toBeLessThan(50);
-  });
-
-  it("mensagem longa com o pedido NO MEIO bloqueia — o texto inteiro é olhado", () => {
-    const enchimento = "obrigado pelo atendimento, ".repeat(300);
-    const texto = `${enchimento}parem de me mandar mensagem ${enchimento}`;
-    expect(texto.length).toBeGreaterThan(4000);
-    expect(ehPedidoDeOptOut(texto)).toBe(true);
-  });
-
-  it("o pedido que cai na divisa entre dois pedaços do texto também bloqueia", () => {
-    // o pedido começa antes do caractere 4.000 e termina depois dele
-    const texto = `${"a".repeat(3990)} parem de me mandar mensagem ${"a".repeat(3990)}`;
-    expect(ehPedidoDeOptOut(texto)).toBe(true);
-  });
-
-  it("limites declarados, iguais à main: nenhum muda com esta guarda", () => {
+  it("limites declarados, iguais à main", () => {
     // lacuna antiga: sem "parar de" nem "me", não há pedido inequívoco nem sinal
     expect(ehOptOutProvavel("ele não quer mais receber")).toBe(false);
     // falso positivo antigo, do lado conservador: "parar de receber" bloqueia
