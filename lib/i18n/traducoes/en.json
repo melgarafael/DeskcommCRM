@@ -16297,5 +16297,10 @@
   "O segredo atual para de funcionar na hora. Até você colar o novo no sistema do hotel, as reservas serão recusadas.": "The current secret stops working immediately. Until you paste the new one into the hotel's system, reservations will be rejected.",
   "Exemplo de envio": "Sending example",
   "No n8n ou no Make: nó HTTP Request, método POST, cabeçalho {cabecalho} com o segredo e o corpo em JSON. O sistema do hotel manda no formato dele; o Tradutor converte.": "In n8n or Make: HTTP Request node, POST method, {cabecalho} header with the secret and a JSON body. The hotel's system sends in its own format; the Translator converts.",
-  "Nada recebido ainda.": "Nothing received yet."
+  "Nada recebido ainda.": "Nothing received yet.",
+  "Este mês": "This month",
+  "Mês passado": "Last month",
+  "Escolher o período": "Choose the period",
+  "Clique no dia inicial e depois no final.": "Click the start day, then the end day.",
+  "Agora clique no dia final.": "Now click the end day."
 }
