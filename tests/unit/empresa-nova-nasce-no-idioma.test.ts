@@ -56,6 +56,14 @@ describe("perfilDaEmpresaNova — a regra", () => {
     });
   });
 
+  it("espanhol + fuso de Lima → sol peruano", () => {
+    expect(perfilDaEmpresaNova({ idioma: "es", fuso: "America/Lima" })).toMatchObject({
+      locale: "es",
+      timezone: "America/Lima",
+      currency: "PEN",
+    });
+  });
+
   it("sem fuso do navegador, a região do Accept-Language decide (es-MX → México)", () => {
     expect(perfilDaEmpresaNova({ idioma: "es", acceptLanguage: "es-MX,es;q=0.9,en;q=0.8" })).toEqual({
       locale: "es",

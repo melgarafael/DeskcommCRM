@@ -77,6 +77,13 @@ export interface McpToolDefinition<TInput extends z.ZodRawShape = z.ZodRawShape>
    */
   requiresScope: "mcp:read" | "mcp:write";
   /**
+   * Teto PRÓPRIO de chamadas por minuto, por organização, cobrado além dos
+   * tetos gerais e depois do papel (`verificarTetoDaFerramenta`). Para a ferramenta que custa caro ao
+   * banco a cada chamada: no teto geral de 60 por minuto, uma chave em laço
+   * pesaria numa VPS pequena. Ausente = só os tetos gerais.
+   */
+  tetoPorMinuto?: number;
+  /**
    * Atende token de empresa SUSPENSA (`McpAuthResult.orgSuspensa`). Só a
    * privacidade (LGPD nunca é bloqueada — decisão do dono, 30/09); a cerca
    * `tests/unit/org-suspensa-so-nas-rotas-permitidas.test.ts` vigia onde aparece.

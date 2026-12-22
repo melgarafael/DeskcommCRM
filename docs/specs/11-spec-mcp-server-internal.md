@@ -600,6 +600,15 @@ export const crmSearchContacts: McpToolHandler = {
 
 ### 5.3 Server core (`lib/mcp/server.ts`)
 
+> **O bloco abaixo é o desenho de 2026-05, não o código.** O servidor de hoje difere dele em três
+> pontos: a versão declarada é a do produto em execução, o `initialize` devolve `instructions`, e a
+> lista registrada começa por `crm_get_guide`, que fica fora de `allTools` (mapa em
+> `docs/architecture/mcp-manual-embutido.architecture.json`). Para ver o que vale, leia o código:
+>
+> ```bash
+> grep -n "new McpServer" -A14 lib/mcp/server.ts
+> ```
+
 ```ts
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp'
@@ -627,6 +636,21 @@ export function createMcpServer() {
   return server
 }
 ```
+
+**Como a recusa e o erro voltam.** O bloco acima é o desenho original; o que vale é `lib/mcp/server.ts`:
+
+- **Recusa que o handler devolve** — qualquer formato que `recusaDaChamada` reconhece (`lib/mcp/desfecho-da-chamada.ts`), menos o desfecho incerto — sai com `isError: true`. O corpo não muda: `content` e `structuredContent` trazem o objeto do handler, com `motivo` e `mensagem`. Cliente que trata `isError` como exceção cai nesse ramo.
+- **Desfecho incerto** (`resultado_incerto: true`) sai SEM `isError`, mesmo quando a resposta também traz `error`. Não é recusa: a escrita pode ter sido feita no sistema de fora, e a marca convidaria o cliente a repetir. Continua auditado como não-sucesso.
+- **Vazio declarado** ("não achei") é resposta: sai sem `isError`.
+- **Argumento que a ferramenta não declara** é recusado, em toda ferramenta: `isError: true`, nada é executado, e o texto diz quais argumentos não existem e quais ela aceita — só nomes. Vale para a raiz de `arguments`; o campo que a ferramenta declara aberto (`custom_fields`, `metadata`) aceita o que aceitava, e `_meta` do protocolo não é argumento. O `inputSchema` que o `tools/list` publica é o de antes: o teste compara o de cada ferramenta com o que o SDK publica da mesma forma crua.
+  - **Chaves que o cliente injeta.** `sessionId`, `action`, `chatInput` e `toolCallId` — que o nó de agente do n8n põe em toda chamada, sem ajuste que desligue — são descartadas antes da validação quando a ferramenta não as declara: a chamada não é recusada, não vira linha de falha e a ferramenta não as recebe. Ferramenta que declara uma delas vale pelo esquema dela. A lista é uma constante em `lib/mcp/server.ts`, com a origem de cada nome.
+  - **Válvula.** `MCP_UNKNOWN_ARGUMENTS=ignore` (`lib/env.ts`) volta a descartar em silêncio o argumento desconhecido da raiz. Vazio, `reject` ou qualquer outro valor recusa. O valor inválido segue recusado, auditado e contado nos dois modos.
+  - **Nome é texto de quem chamou.** O nome de uma chave desconhecida, na raiz ou dentro de um objeto aninhado, só volta se tiver forma de nome (`^[A-Za-z_][A-Za-z0-9_]{0,63}$`), até 20 por problema; o resto vira `(+N not shown)`. O caminho do problema (`at campo.subcampo`) sai só até onde é chave do esquema. O nome da ferramenta que não existe segue a mesma regra: fora da forma, a resposta é `Tool not found`, sem o nome.
+- **Valor inválido em argumento declarado** segue recusado com o texto de sempre (`MCP error -32602: Input validation error: Invalid arguments for tool …`).
+- As duas recusas acima passam pelo teto (§7) e pela auditoria (§6) como qualquer chamada. Quem faz a validação é `lib/mcp/server.ts`, no tratador de `tools/call`, e não mais o SDK antes de o nosso código rodar. O contrato está preso em `tests/unit/mcp-servidor-argumento-desconhecido.test.ts`, que varre o catálogo inteiro.
+- **Exceção** sai com `isError: true` e o texto do erro — a que a ferramenta lança e a que a validação dos argumentos lança (um `refine` ou `transform` do esquema), as duas com linha na auditoria. Se o próprio tratamento falhar (a escrita da auditoria), a resposta é `isError` com `unknown_error` e a causa vai ao log: nenhuma exceção de dentro do tratador de `tools/call` sai como erro JSON-RPC. Quando o que foi lançado não é `Error`, só um objeto com `message` de texto em forma de nome (o erro do banco, `{ code, message, details, hint }`, com `message: "service_channel_not_found"`) sai com esse NOME; qualquer outra coisa sai `unknown_error`. `details` e `hint` nunca saem, e a causa fica no log do servidor, com o `request_id` da linha de auditoria.
+
+Recusa em formato que a régua não reconhece volta sem a marca. Para ler os formatos que ela reconhece hoje: `grep -n -A11 "OS FORMATOS RECONHECIDOS" lib/mcp/desfecho-da-chamada.ts`. O contrato está preso em `tests/unit/mcp-servidor-recusa-nao-e-sucesso.test.ts`.
 
 ### 5.4 Route handler
 
@@ -672,6 +696,8 @@ insert into api_audit_log (
 ```
 
 `actor_type='ai_agent'` permite filtrar audit por origem (humana vs automática) — útil pra LGPD e investigações.
+
+O bloco acima é o desenho original; o que é gravado hoje está em `lib/mcp/audit.ts` (`metadata`). A chamada recusada por validação de argumentos também deixa linha: `success: false`, `desfecho: "recusa"`, `motivo` `argumento_desconhecido` ou `argumento_invalido`, e em `args` só `recusados`, com o campo e o tipo do problema de cada um. Quando é a própria validação que lança, a linha sai com `args` vazio.
 
 ---
 

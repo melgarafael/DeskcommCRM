@@ -123,7 +123,7 @@ export async function POST(
   const { data: request, error: reqErr } = await admin
     .from("lgpd_requests")
     .select(
-      "id, organization_id, request_type, status, attempts, contact_id, external_customer_id, due_at, request_payload",
+      "id, organization_id, request_type, status, attempts, error_message, contact_id, external_customer_id, due_at, request_payload",
     )
     .eq("organization_id", orgId)
     .eq("id", id)
@@ -192,6 +192,10 @@ export async function POST(
     .update({
       status: "processing",
       updated_at: new Date().toISOString(),
+      // O motivo da revisão é do estado que a aprovação encerra: um motivo velho
+      // (a trava da reinstalação recente) faria o pedido aprovado parecer
+      // recusável quando voltasse à revisão (#6680).
+      error_message: null,
       // As 3 tentativas automáticas já foram gastas; quem reprocessa é a pessoa.
       ...(reprocessar ? { attempts: 0 } : {}),
       // Na exclusão, a marca da aprovação manual mora no PEDIDO, gravada junto
@@ -251,7 +255,16 @@ export async function POST(
     logger.error("[lgpd-approve] emit_event failed", { request_id: id, error: emitErr.message });
     const { error: voltaErr } = await admin
       .from("lgpd_requests")
-      .update({ status: request.status, attempts: request.attempts, updated_at: new Date().toISOString() })
+      .update({
+        status: request.status,
+        attempts: request.attempts,
+        error_message: request.error_message,
+        // A marca `aprovacao_manual` sai junto: sem ela gravada, o pedido não
+        // foi aprovado — e com ela, a recusa ficaria barrada e o evento
+        // automático pularia a trava da reinstalação recente (#6680).
+        ...(request.request_type !== "data_request" ? { request_payload: request.request_payload } : {}),
+        updated_at: new Date().toISOString(),
+      })
       .eq("organization_id", orgId)
       .eq("id", id)
       .eq("status", "processing")
