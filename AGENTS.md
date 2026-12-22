@@ -450,7 +450,8 @@ itens envelhecem em ritmos diferentes, e o cabeçalho passava a mentir por todos
   o webhook de captação e outros pontos de `app/` e `lib/` (a régua abaixo lista). **Crons seguem sem.** O MCP conta em dois pontos:
   a recusa de token, antes da autenticação (`lib/mcp/auth.ts`, #1449), e o teto de chamadas de
   token válido — por token, por organização e de escrita, Spec 11 §7 (`lib/mcp/rate-limit.ts`,
-  #1446). Meça antes de agir:
+  #1446), mais o teto próprio da ferramenta que o declara (`tetoPorMinuto`; quais são:
+  `git grep -n 'tetoPorMinuto:' -- lib/mcp/tools`). Meça antes de agir:
   `grep -rln 'authRateLimited\|checkRateLimit(' app lib --include='*.ts' --include='*.tsx'`.
   Esta linha dizia "existe em 2 pontos; login e signup estão sem" — era o estado anterior à
   issue #64, e o `docs/threat-model.md` ainda carrega a versão velha, com nota de reauditoria.
