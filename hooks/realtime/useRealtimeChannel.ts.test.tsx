@@ -56,6 +56,7 @@ vi.mock("@/lib/notifications/deliver", () => ({
 import { useInboundCallAlerts } from "@/hooks/calls/useInboundCallAlerts";
 import { useInboundMessageAlerts } from "@/hooks/notifications/useInboundMessageAlerts";
 import { useRealtimeChannel, type UseRealtimeChannelOpts } from "./useRealtimeChannel";
+import { marcarTrocaDeOrganizacao } from "@/lib/realtime/troca-de-organizacao";
 
 /** Contrato da issue #6138: 60 s de carência antes de derrubar o canal. */
 const TEMPO_PARA_PAUSAR_OCULTA_MS = 60_000;
@@ -228,5 +229,44 @@ describe("canal de tela para com a aba oculta (#6138)", () => {
       [join("hooks", "calls", "useInboundCallAlerts.ts")]: 1,
       [join("hooks", "voice", "useVoiceCallSession.ts")]: 1,
     });
+  });
+});
+
+/**
+ * Troca de organização: entre o cookie novo e a descarga do documento, o canal
+ * da organização anterior ainda recebe. Entregue, o consumidor buscava o
+ * detalhe com o cookie novo e levava 404 — e o aviso de mensagem saía sem nome,
+ * para conversa de outra organização (TL06 do turno de laudos, run 51119676184).
+ */
+describe("canal cala durante a troca de organização", () => {
+  afterEach(() => marcarTrocaDeOrganizacao(false));
+
+  const entregarPeloCanal = (payload: unknown) => {
+    const canal = mock.channel.mock.results[0]!.value as { on: { mock: { calls: unknown[][] } } };
+    (canal.on.mock.calls[0]![2] as (p: unknown) => void)(payload);
+  };
+
+  it("evento que chega com a troca em curso não chega ao consumidor", async () => {
+    const { hook, entregas } = montar();
+    await act(async () => {});
+
+    entregarPeloCanal({ new: { id: "antes" } });
+    marcarTrocaDeOrganizacao(true);
+    entregarPeloCanal({ new: { id: "durante" } });
+
+    expect(entregas).toEqual([{ new: { id: "antes" } }]);
+    hook.unmount();
+  });
+
+  it("troca cancelada volta a entregar", async () => {
+    const { hook, entregas } = montar();
+    await act(async () => {});
+
+    marcarTrocaDeOrganizacao(true);
+    marcarTrocaDeOrganizacao(false);
+    entregarPeloCanal({ new: { id: "depois" } });
+
+    expect(entregas).toEqual([{ new: { id: "depois" } }]);
+    hook.unmount();
   });
 });

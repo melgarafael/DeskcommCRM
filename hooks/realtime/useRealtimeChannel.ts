@@ -2,6 +2,7 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { createClient, prepareRealtimeAuthentication } from "@/lib/supabase/browser";
+import { trocaDeOrganizacaoEmCurso } from "@/lib/realtime/troca-de-organizacao";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
 /**
@@ -233,6 +234,11 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
     const channelName = `${name}::${instanceId}`;
 
     const handler = (payload: unknown) => {
+      // Troca de organização em curso: o cookie já pode ser o da organização
+      // nova, e este canal ainda é da anterior. Entregar faria o consumidor
+      // buscar o detalhe com o cookie errado (404). O documento seguinte
+      // assina de novo, já na organização certa.
+      if (trocaDeOrganizacaoEmCurso()) return;
       // Carimba ANTES de entregar: se o consumidor lançar, a entrega ainda
       // aconteceu — e o refetch de segurança precisa saber disso para não
       // acusar o canal de ter perdido o que ele trouxe.

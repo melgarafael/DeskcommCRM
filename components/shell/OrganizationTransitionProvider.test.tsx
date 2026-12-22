@@ -8,7 +8,8 @@
  */
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AVISO, OrganizationTransitionProvider } from "./OrganizationTransitionProvider";
+import { AVISO, OrganizationTransitionProvider, useOrganizationTransition } from "./OrganizationTransitionProvider";
+import { marcarTrocaDeOrganizacao, trocaDeOrganizacaoEmCurso } from "@/lib/realtime/troca-de-organizacao";
 import { notifySupportTransition } from "@/components/app/ImpersonateBanner";
 
 vi.mock("@/lib/supabase/browser", () => ({ resetRealtimeAuthentication: vi.fn() }));
@@ -19,6 +20,8 @@ const DOCUMENTO_COMECOU_HA_MS = 5000;
 
 beforeEach(() => {
   reload.mockReset();
+  // Estado de módulo: a recarga dos testes acima liga a marca e ela atravessaria para os seguintes.
+  marcarTrocaDeOrganizacao(false);
   localStorage.clear();
   sessionStorage.clear();
   vi.spyOn(performance, "now").mockReturnValue(DOCUMENTO_COMECOU_HA_MS);
@@ -132,5 +135,32 @@ describe("aba vizinha: a recarga do evento storage abre um documento só", () =>
     act(() => { window.dispatchEvent(new StorageEvent("storage", { key: AVISO, newValue: carimboNovo })); });
     // O aviso legítimo continua valendo: tratar um carimbo não cala os próximos.
     expect(reload).toHaveBeenCalledOnce();
+  });
+});
+
+// ─── A troca cala os canais do documento velho ──────────────────────────────
+//
+// O cookie novo é gravado antes de o documento sair; até lá, canal da
+// organização anterior entregava evento buscado com o cookie novo (404).
+describe("troca de organização marca o documento como em troca", () => {
+  let controles: ReturnType<typeof useOrganizationTransition>;
+  function Botao() { controles = useOrganizationTransition(); return null; }
+
+  it("begin liga e cancel desliga", () => {
+    render(<OrganizationTransitionProvider><Botao /></OrganizationTransitionProvider>);
+    expect(trocaDeOrganizacaoEmCurso()).toBe(false);
+    act(() => controles.begin("Carregando organização…"));
+    expect(trocaDeOrganizacaoEmCurso()).toBe(true);
+    act(() => controles.cancel());
+    expect(trocaDeOrganizacaoEmCurso()).toBe(false);
+  });
+
+  it("a recarga pelo aviso de outra aba também cala os canais", () => {
+    montar();
+    const carimbo = String(Date.now());
+    localStorage.setItem(AVISO, carimbo);
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key: AVISO, newValue: carimbo })); });
+    expect(reload).toHaveBeenCalledOnce();
+    expect(trocaDeOrganizacaoEmCurso()).toBe(true);
   });
 });

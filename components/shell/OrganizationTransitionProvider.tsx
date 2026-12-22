@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useContext, useMemo, useState, useEffect, type ReactNode } from "react";
 import { resetRealtimeAuthentication } from "@/lib/supabase/browser";
+import { marcarTrocaDeOrganizacao } from "@/lib/realtime/troca-de-organizacao";
 import { createPortal } from "react-dom";
 
 const Context = createContext<{ begin: (label: string) => void; cancel: () => void } | null>(null);
@@ -24,7 +25,13 @@ function avisoPosteriorAoDocumento() {
 export function OrganizationTransitionProvider({ children }: { children: ReactNode }) {
   const parent = useContext(Context);
   const [pending, setPending] = useState<string | null>(null);
-  const controls = useMemo(() => ({ begin: (label: string) => { resetRealtimeAuthentication(); setPending(label); }, cancel: () => setPending(null) }), []);
+  // `begin` cala os canais deste documento ANTES de o cookie trocar: o documento
+  // velho segue vivo até a navegação, e evento da organização anterior buscado
+  // com o cookie novo é 404 (ver `lib/realtime/troca-de-organizacao.ts`).
+  const controls = useMemo(() => ({
+    begin: (label: string) => { resetRealtimeAuthentication(); marcarTrocaDeOrganizacao(true); setPending(label); },
+    cancel: () => { marcarTrocaDeOrganizacao(false); setPending(null); },
+  }), []);
   useEffect(() => {
     if (parent) return;
     // A aba que reage ao aviso — pela comparação do mount ou pelo evento
@@ -42,6 +49,7 @@ export function OrganizationTransitionProvider({ children }: { children: ReactNo
         if (consumido !== null) sessionStorage.setItem(AVISO, consumido);
       } catch { /* armazenamento bloqueado: a aba segue sem o carimbo */ }
       resetRealtimeAuthentication();
+      marcarTrocaDeOrganizacao(true);
       setPending("Atualizando acompanhamento…");
       window.location.reload();
     };
