@@ -15,18 +15,31 @@ as tabelas de `public` e para se houver alguma).
 Não existe script que faça esta migração: os passos abaixo são feitos à mão, com as funções que o
 kit já tem. Cada passo diz o que conferir antes de seguir.
 
-> **⚠ Este roteiro ainda não foi executado de ponta a ponta numa VPS.** Cada comando foi conferido
-> contra o kit (as funções do `_common.sh`, o `install-single-server.sh`, o `restore.sh` e o
-> `backup.sh`), mas nenhum rodou numa instalação com dados. Faltam provar, numa VPS com um projeto
-> da nuvem que tenha dados:
+> **Provado em 22/12/2026 numa VPS de teste, com uma origem substituta.** No lugar do projeto da
+> nuvem entrou um Supabase autohospedado na mesma VPS, com o login e o Storage numa versão mais
+> nova que a do kit (GoTrue v2.200.0 e Storage v1.112.8, contra v2.196.0 e v1.74.0). Ele tinha
+> dono, um segundo usuário, 25 leads, 25 conversas, 28 mensagens e 4 anexos. Os blocos abaixo foram
+> colados no terminal como estão nos passos 0, 1.1, 1.3, 1.4, 2, 3, 4 (com um dump de cada versão),
+> 5 (o `update.sh --force --to` e a alternativa `dc up -d`), 6, 7, 8 e no
+> [recomeço](#recomeçar-só-o-supabase-local). No fim, todas as contagens bateram com as da origem,
+> os 4 anexos voltaram com o mesmo sha256, o dono e o segundo usuário entraram pela API de login do
+> Supabase local e o `/api/v1/health` respondeu saudável. A execução trouxe três correções:
+> o [reparo de `auth.identities`](#41-devolver-os-vínculos-de-login) depois do restore, a
+> conferência de arquivo no passo 7 e o recomeço em dois blocos. O laço dessa conferência foi
+> escrito depois da prova: ele faz o mesmo pedido que, na prova, baixou cada arquivo e conferiu o
+> sha256, mas não foi colado como está.
 >
-> - o passo 2 com o `.env` do Supabase montado à mão (o `setup.sh` na versão fixada e o
->   `dc_supabase up -d --wait`);
-> - o passo 4, o `restore.sh` de um dump da **nuvem** no Supabase local (pela role `postgres`);
-> - o `update.sh --force --to` do passo 5, logo depois do restore;
-> - o passo 6, a subida dos anexos com `x-upsert` sobre as linhas que o dump trouxe;
-> - os comandos de Storage da CLI (passos 1.2 e 1.5) e o tempo da janela de manutenção;
-> - a volta atrás (passo 8) e o [recomeço do Supabase local](#recomeçar-só-o-supabase-local).
+> **⚠ Este roteiro ainda não foi executado de ponta a ponta contra um projeto da nuvem.**
+> Continua sem prova:
+>
+> - os comandos de Storage da CLI (passos 1.2 e 1.5) contra a nuvem. Os anexos da prova saíram por
+>   um script que baixa pela API do Storage, e da CLI só foi lida a ajuda das versões 2.120.0 e 3.7.0;
+> - um dump tirado **da nuvem**: a versão do Postgres de lá, os papéis e donos de objeto que só
+>   existem lá, as extensões, e uma distância de versão do login maior que a medida;
+> - o acesso por `https://<domínio>` (Caddy com certificado de verdade), a entrada pela tela do CRM
+>   e o WhatsApp. A prova falou com o Supabase pela rede interna da VPS;
+> - o ramo `REVERSE_PROXY=traefik` do passo 2;
+> - o tempo da janela de manutenção com um banco de tamanho real (o da prova tinha 580 KB).
 >
 > Por isso, **não apague o projeto da nuvem** até o passo 7 conferir tudo e a equipe trabalhar uns
 > dias no Supabase local: enquanto ele existir, o passo 8 volta sem perder nada. Se você rodou este
@@ -104,18 +117,25 @@ O download dos anexos usa o [Supabase CLI](https://supabase.com/docs/guides/loca
 Ele pode rodar na VPS ou na sua máquina (aí, leve a pasta para a VPS com `scp` e compare o
 `sha256sum` dos dois lados).
 
-Os comandos de Storage abaixo estão na forma da CLI v2 (`supabase storage ... --experimental
-ss:///`), a da [documentação da CLI](https://supabase.com/docs/reference/cli/supabase-storage) quando
-este runbook foi escrito; eles **não foram rodados** contra um projeto da nuvem. Anote a versão. Se
-a sua recusar `--experimental` ou o `ss:///`, a forma certa para ela está em
-`supabase storage cp --help`.
+Os comandos de Storage abaixo **não foram rodados** contra um projeto da nuvem
+([documentação da CLI](https://supabase.com/docs/reference/cli/supabase-storage)). O alvo deles
+muda com a versão da CLI, e errar o alvo não dá erro:
+
+- **CLI 3.x:** sem `--remote`, os comandos de Storage falam com um Supabase **local**
+  (`127.0.0.1:54321`), não com o projeto ligado. Medido em 22/12/2026 com a 3.7.0: `storage ls`
+  sem `--remote` respondeu com sucesso, mostrando `Target: local stack` e os buckets de outro
+  Supabase da mesma máquina.
+- **CLI 2.x:** a opção é `--linked` (ajuda da 2.120.0).
 
 ```bash
-supabase --version                               # anote; os comandos abaixo são da v2
+supabase --version                               # anote: 2.x ou 3.x
 supabase login                                   # abre o navegador para autorizar
 supabase link --project-ref <ref-do-projeto>     # o ref está na URL do painel
-supabase storage ls --experimental ss:///        # lista os buckets do projeto
+supabase storage ls --experimental --remote ss:///   # CLI 3.x; na 2.x, troque --remote por --linked
 ```
+
+A lista tem de ser a dos buckets do projeto da nuvem (`whatsapp-media`, `brand-logos`…). Se aparecer
+`local stack`, o comando não falou com a nuvem.
 
 ### 1.3. Pare o CRM
 
@@ -143,7 +163,7 @@ Para cada bucket listado no passo 1.2:
 
 ```bash
 mkdir -p "$HOME/storage-nuvem"
-supabase storage cp --experimental -r ss:///<bucket> "$HOME/storage-nuvem/"
+supabase storage cp --experimental --remote -r ss:///<bucket> "$HOME/storage-nuvem/"   # 2.x: --linked
 find "$HOME/storage-nuvem" -maxdepth 1 -type d        # uma pasta por bucket
 find "$HOME/storage-nuvem/<bucket>" -type f | wc -l   # quantos arquivos vieram
 ```
@@ -314,9 +334,12 @@ bash hostgator-setup-kit/restore.sh backups/db-<data>.sql.gz
 
 Ele confere o arquivo, confere que o banco local está vazio, pede `RESTAURAR` e, ao fim, compara
 tabela a tabela o que o dump declara com o que entrou. O sucesso é a linha
-`✓ banco restaurado — N tabela(s) de public/auth conferidas`. Os erros de `already exists` no
-meio são esperados (o dump traz `auth` e `storage`, que um Supabase novo já tem). O mesmo script
-devolve as sessões do WhatsApp do `waha-<data>.tgz` ao lado.
+`✓ banco restaurado — N tabela(s) de public/auth conferidas`. No meio aparecem **centenas** de
+erros, e são esperados: na prova foram 398 e 459, quase todos `permission denied for schema auth`
+(e `storage`, `realtime`), `must be owner of table ...`, `already exists` e `Non-superuser owned
+event trigger`. O dump traz `auth`, `storage` e `realtime`, que o Supabase novo já tem e cujos
+donos não são a role `postgres`. O mesmo script devolve as sessões do WhatsApp do `waha-<data>.tgz`
+ao lado.
 
 O aviso `Não achei storage-<data>.tgz ao lado do dump: o banco voltou, os ANEXOS não` também é
 esperado aqui: os anexos vêm no passo 6.
@@ -325,12 +348,59 @@ Se a conferência **não fechar** (linhas `FALTA` ou `DIFERENTE`), o banco local
 o `restore.sh` não roda de novo por cima. Siga a mensagem que ele imprimir e
 [recomece o Supabase local](#recomeçar-só-o-supabase-local) antes de tentar outra vez.
 
-**Se a linha que não fecha é de uma tabela de `auth`** (`auth.users`, `auth.identities`…), ou se no meio da saída aparece
-`column ... does not exist` numa tabela de `auth`, recomeçar **não** conserta: o mesmo dump falha
-do mesmo jeito. A causa provável — **hipótese, não medida** — é o login (o schema `auth`) do projeto
-da nuvem estar numa versão mais nova que a do Supabase local que o kit fixa. Nesse caso, pare aqui e
-[volte à nuvem pelo passo 8](#8-voltar-atrás): a nuvem não foi tocada e não perde nada. Conte o erro
-na issue [#5433](https://github.com/melgarafael/DeskcommCRM/issues/5433).
+**Se a linha que não fecha é de `auth.users`, `auth.identities` ou `auth.mfa_factors`**, ou se aparece
+`column ... does not exist` numa delas, recomeçar **não** conserta: o mesmo dump falha do mesmo jeito.
+A causa provável é o login (o schema `auth`) do projeto da nuvem estar numa versão mais nova que a
+do Supabase local que o kit fixa. Nesse caso, pare aqui e [volte à nuvem pelo passo 8](#8-voltar-atrás):
+a nuvem não foi tocada e não perde nada. Conte o erro na issue
+[#5433](https://github.com/melgarafael/DeskcommCRM/issues/5433).
+
+O que foi medido em 22/12/2026, com um dump do GoTrue v2.200.0 e do Storage v1.112.8 restaurado no
+v2.196.0 e no v1.74.0 do kit: `auth.users` e `storage.objects` entraram completos. Ficaram de
+fora as tabelas que a versão do kit ainda não tem (`auth.scim_*`, `auth.mfa_recovery_*` e as de
+ciclo de vida do Storage) e `auth.one_time_tokens` (`column "expires_at" ... does not exist`).
+Na prova elas estavam vazias ou eram descartáveis, então nada se perdeu. Hoje o `restore.sh` lista
+essas tabelas num aviso, com o esperado e o obtido, e segue: só `auth.users`, `auth.identities` e
+`auth.mfa_factors` fazem o restore parar com erro. Uma distância de versão
+maior pode atingir `auth.users`, e isso não foi medido.
+
+### 4.1. Conferir os vínculos de login
+
+Até o conserto do #6835, o `restore.sh` deixava `auth.identities` **vazia** e dizia que deu certo.
+Medido nos dois dumps da prova, inclusive no da mesma versão: o dump tinha 2 linhas e o banco ficou
+com 0. O `pg_dump` grava
+as tabelas de `auth` em ordem alfabética, então `identities` e `mfa_factors` entram **antes** de
+`users`. Num Supabase novo, a chave estrangeira para `auth.users` já existe nesse momento, e as duas
+cargas falham com `violates foreign key constraint`. A conferência do `restore.sh` olhava só `public` e
+`auth.users`, por isso não via a perda. As sessões (`auth.sessions`, `auth.refresh_tokens`) se
+perdiam do mesmo jeito.
+
+Agora o `restore.sh` repete, depois da carga principal, a carga de toda tabela de `auth` que ficou
+vazia, e para com erro se `auth.users`, `auth.identities` ou `auth.mfa_factors` não fecharem com o
+dump. O bloco abaixo continua valendo como conferência: com os dados já no banco, a carga repetida
+não grava nada em dobro. Use o mesmo dump do passo 4:
+
+```bash
+source hostgator-setup-kit/_common.sh; set +euo pipefail; PROJECT_DIR=$PWD; load_env .env
+DUMP=backups/db-<data>.sql.gz
+for t in identities mfa_factors; do
+  gunzip -c "$DUMP" | sed -n '/^COPY auth\.'"$t"' /,/^\\\.$/p' | pg_container -i postgres:17-alpine psql "$(url_do_schema)"
+done
+for t in users identities mfa_factors; do
+  no_dump="$(gunzip -c "$DUMP" | awk -v c="COPY auth.$t " 'index($0, c) == 1 { d = 1; next } d && /^\\\.$/ { exit } d { n++ } END { print n + 0 }')"
+  no_banco="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -tAc "select count(*) from auth.$t")"
+  echo "auth.$t: dump=$no_dump banco=$no_banco"
+done
+```
+
+Siga só quando as três linhas tiverem `dump` igual a `banco`. Se o bloco for rodado duas vezes, a
+segunda imprime `duplicate key value violates unique constraint` e não grava nada em dobro.
+Se alguma linha não fechar (por exemplo `column ... does not exist` em `auth.mfa_factors`), não
+abra para a equipe: [volte à nuvem pelo passo 8](#8-voltar-atrás) e conte na issue
+[#5433](https://github.com/melgarafael/DeskcommCRM/issues/5433).
+Na prova, o login por senha funcionou mesmo **sem** `auth.identities` (o dono entrou com 0
+linhas). O que quebra sem elas, como o login social, não foi medido. O bloco devolve as
+identidades de qualquer jeito.
 
 ## 5. Religar o CRM com o overlay
 
@@ -388,11 +458,29 @@ pg_container postgres:17-alpine psql "$(url_do_schema)" -c "select bucket_id, co
 curl -s "https://${DOMAIN}/auth/v1/settings" -H "apikey: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}" | jq '{disable_signup, external}'
 ```
 
-- A contagem por bucket tem de bater com a do passo 1.5. Se ela fica **abaixo** e o passo 6
-  repete `FALHOU:` para os mesmos arquivos, a causa provável — **hipótese, não medida**, como a do
-  `auth.users` no passo 4 — é o Storage da nuvem estar numa versão mais nova que a do Supabase
-  local. Não reabra para a equipe: [volte à nuvem pelo passo 8](#8-voltar-atrás) e conte na issue
-  [#5433](https://github.com/melgarafael/DeskcommCRM/issues/5433).
+A contagem por bucket **não prova que os arquivos subiram**: ela vem das linhas que o dump trouxe.
+Na prova, ela já batia (1 e 3) **antes** do passo 6, com nenhum arquivo no disco, e o download
+devolvia 500. Quem prova é abrir cada arquivo copiado no passo 1.5:
+
+```bash
+find "$HOME/storage-nuvem" -type f | while IFS= read -r f; do
+  rel="${f#"$HOME/storage-nuvem"/}"
+  rel_url="$(printf '%s' "$rel" | jq -sRr 'split("/") | map(@uri) | join("/")')"
+  curl -fsS -o /dev/null "${SUPABASE_INTERNAL_URL}/storage/v1/object/${rel_url}" \
+    -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
+    || echo "NÃO ABRE: $rel"
+done
+```
+
+- Nenhuma linha `NÃO ABRE:` quer dizer que todo arquivo está lá. Se o passo 6 repete `FALHOU:` para
+  os mesmos arquivos, não reabra para a equipe: [volte à nuvem pelo passo 8](#8-voltar-atrás) e
+  conte na issue [#5433](https://github.com/melgarafael/DeskcommCRM/issues/5433). Na prova, o
+  Storage v1.74.0 do kit aceitou todos os arquivos baixados do v1.112.8, inclusive os com espaço
+  no nome. As duas versões medidas, ambas instaladas por nós, recusam igualmente nome com acento
+  (`InvalidKey`). Se a nuvem também recusa, um arquivo assim não existe lá para ser copiado; isso
+  não foi medido na nuvem.
+- Se o `curl` para `https://${DOMAIN}` acima não responde nada, o domínio ainda não chega no Caddy
+  desta VPS (DNS ou certificado). Esta parte não foi provada: a prova não tinha domínio público.
 - Entre no CRM com o **seu e-mail e a sua senha de sempre**; abra uma conversa com foto e um lead
   com anexo; confira que o WhatsApp está conectado e que uma mensagem nova chega.
 - Mais SQL de conferência, se precisar: [`rodar-sql-na-vps.md`](rodar-sql-na-vps.md).
@@ -429,12 +517,22 @@ source hostgator-setup-kit/_common.sh; set +euo pipefail; PROJECT_DIR=$PWD; load
 dc stop app worker scheduler waha
 dc_supabase down
 sudo rm -rf .runtime/supabase/volumes/db/data .runtime/supabase/volumes/storage
-dc_supabase up -d --wait
 ```
 
 `.runtime/supabase/volumes/db/data` é o banco: **apagar é perder o banco local**. Confira com
-`grep -E '^SUPABASE_DB_URL=' .env` que o `.env` aponta para `supabase-db` (local) antes de apagar —
-a nuvem não é tocada por estes comandos. Depois, volte ao passo 4.
+`grep -E '^SUPABASE_DB_URL=' .env` que o `.env` aponta para `supabase-db` (local) antes de apagar.
+A nuvem não é tocada por estes comandos. Quando o `rm` terminar, suba o banco vazio:
+
+```bash
+dc_supabase up -d --wait
+dc_supabase exec -T db psql -U postgres -tAc "select count(*) from pg_tables where schemaname='public'"   # 0
+```
+
+São dois blocos de propósito. Na prova, colado num bloco só, o `dc_supabase up -d --wait` que vinha
+depois do `sudo rm` apareceu na tela e **não rodou**, e o banco ficou parado (`service "db" is not
+running`). A causa provável é o `sudo` (1.9.17 na prova): ele lê e descarta o que foi colado à
+frente. Depois, volte ao passo 4 e siga
+os passos 4.1, 5 e 6. O recomeço também apaga os anexos já subidos.
 
 ## 9. Depois de migrar
 

@@ -138,6 +138,23 @@ const lerPr = (o: Parameters<typeof lerIssue>[0] & { merges?: ReturnType<typeof 
 });
 const agradecimento = (grupo: "estrela" | "controle" = "estrela") => textoDoAgradecimento({ login: "ana", titulo: "x", grupo });
 
+describe("quem é da casa não é agradecido por PR", () => {
+  it("o deskcomm-bot (COLLABORATOR) é pulado; quem é de fora, de qualquer outra associação, continua", () => {
+    const { candidatos, pulados } = escolherCandidatos(
+      [
+        { ...pr(90, "deskcomm-bot", "2027-01-06T00:00:00Z"), associacao: "COLLABORATOR" },
+        { ...pr(91, "membro", "2027-01-06T00:00:00Z"), associacao: "MEMBER" },
+        { ...pr(92, "ana", "2027-01-06T00:00:00Z"), associacao: "CONTRIBUTOR" },
+        { ...pr(93, "bia", "2027-01-06T00:00:00Z"), associacao: "NONE" },
+        { ...pr(94, "caio", "2027-01-06T00:00:00Z"), associacao: "FIRST_TIME_CONTRIBUTOR" },
+      ],
+      "melgarafael",
+    );
+    expect(candidatos.map((c) => c.numero)).toEqual([92, 93, 94]);
+    expect(Object.fromEntries(pulados.map((p) => [p.pr.numero, p.motivo]))).toEqual({ 90: "da casa", 91: "da casa" });
+  });
+});
+
 describe("issue resolvida: quem recebe", () => {
   it("só `completed`, de quem é de fora, sem rótulo de não-conserto", () => {
     expect(relatoAtendido(issue(1, "ana", "2027-01-06T00:00:00Z"))).toBe(true);

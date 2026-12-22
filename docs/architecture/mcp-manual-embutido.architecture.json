@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "titulo": "O manual de operação dentro do servidor MCP",
+  "descricao": "Quem conecta um agente pelo MCP só com o endereço e um token recebe um bilhete curto no initialize e a ferramenta crm_get_guide, que entrega o índice e um roteiro por chamada. O texto tem uma fonte (os roteiros da skill de operação), vira módulo TS por pnpm skills:sync porque .agents não entra na imagem, e é fixo da versão: nada do banco entra nele. Não há laço de retorno automático: a auditoria registra cada leitura, e hoje nada a consome para corrigir os roteiros.",
+  "lanes": [
+    { "id": "cliente", "label": "Agente conectado" },
+    { "id": "servidor", "label": "Servidor MCP" },
+    { "id": "conteudo", "label": "Conteúdo (fonte única)" },
+    { "id": "vigias", "label": "Gates" },
+    { "id": "dados", "label": "Banco e tela" }
+  ],
+  "mainPath": ["roteiros", "sync", "gerado", "guia", "agente"],
+  "nodes": [
+    { "id": "agente", "lane": "cliente", "label": "Agente de IA com endereço e token", "sublabel": "sem repositório, sem tela", "type": "external", "dot": "slate" },
+    { "id": "servidor", "lane": "servidor", "label": "lib/mcp/server.ts", "sublabel": "createMcpServer: instructions, registro, teto, escopo, auditoria", "type": "lib", "dot": "green" },
+    { "id": "bilhete", "lane": "servidor", "label": "INSTRUCOES", "sublabel": "lib/mcp/guia/index.ts · texto fixo, sem marca, até 1.200 caracteres", "type": "lib", "dot": "green" },
+    { "id": "guia", "lane": "servidor", "label": "crm_get_guide", "sublabel": "índice ou um roteiro · mcp:read · fora de allTools e do catálogo", "type": "api", "dot": "blue" },
+    { "id": "gerado", "lane": "conteudo", "label": "lib/mcp/guia/conteudo.gerado.ts", "sublabel": "módulo commitado, entra no bundle da imagem", "type": "lib", "dot": "green" },
+    { "id": "sync", "lane": "conteudo", "label": "pnpm skills:sync", "sublabel": "scripts/skills-embutidas/guia-do-mcp.ts · manifesto e gerador", "type": "service", "dot": "amber" },
+    { "id": "roteiros", "lane": "conteudo", "label": "references/pelo-mcp/*.md", "sublabel": "skill deskcomm-operacao · um arquivo por roteiro, apontado pelo SKILL.md", "type": "component", "dot": "amber" },
+    { "id": "catalogo", "lane": "vigias", "label": "lib/mcp/tools (allTools e catálogo)", "sublabel": "nomes, inputSchema, módulo e capacidade de cada ferramenta", "type": "lib", "dot": "green" },
+    { "id": "gate", "lane": "vigias", "label": "guia.test.ts · skills-embutidas.test.ts", "sublabel": "gerado igual à fonte, ferramenta e argumentos existem, alto dano por par, forma da saída", "type": "service", "dot": "rose" },
+    { "id": "audit", "lane": "dados", "label": "api_audit_log", "sublabel": "mcp.tool_called · tool_name crm_get_guide · args.topico", "type": "table", "dot": "sky" },
+    { "id": "tela", "lane": "dados", "label": "/app/audit", "sublabel": "Audit Log · GET /api/v1/audit", "type": "frontend", "dot": "sky" }
+  ],
+  "edges": [
+    { "id": "e1", "from": "agente", "to": "servidor", "label": "initialize" },
+    { "id": "e2", "from": "servidor", "to": "bilhete", "label": "devolve como instructions" },
+    { "id": "e3", "from": "bilhete", "to": "guia", "label": "manda chamar antes da primeira tarefa" },
+    { "id": "e4", "from": "agente", "to": "guia", "label": "índice, depois o roteiro da tarefa" },
+    { "id": "e5", "from": "servidor", "to": "guia", "label": "registra só no servidor externo" },
+    { "id": "e6", "from": "guia", "to": "gerado", "label": "lê GUIA, nunca o banco" },
+    { "id": "e7", "from": "roteiros", "to": "sync", "label": "fonte" },
+    { "id": "e8", "from": "sync", "to": "gerado", "label": "regrava" },
+    { "id": "e9", "from": "servidor", "to": "catalogo", "label": "registra as demais; pula módulo e capacidade desligados" },
+    { "id": "e10", "from": "gate", "to": "gerado", "label": "divergência da fonte reprova" },
+    { "id": "e11", "from": "gate", "to": "catalogo", "label": "ferramenta citada existe; exemplo passa no inputSchema" },
+    { "id": "e12", "from": "gate", "to": "roteiros", "label": "pasta igual ao manifesto" },
+    { "id": "e13", "from": "servidor", "to": "audit", "label": "cada leitura, com o tópico" },
+    { "id": "e14", "from": "gate", "to": "bilhete", "label": "recusas e tetos iguais aos da fonte" },
+    { "id": "e15", "from": "gate", "to": "guia", "label": "forma exata da saída; imports fechados" },
+    { "id": "e16", "from": "tela", "to": "audit", "label": "lê" }
+  ]
+}
