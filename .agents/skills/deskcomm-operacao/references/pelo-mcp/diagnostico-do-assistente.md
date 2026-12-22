@@ -19,7 +19,7 @@ Se a pessoa não disse, pergunte qual assistente e qual cliente.
    - `canal`: o número principal da versão em vigor. Um assistente pode atender outro número por vínculo ou por roteador, que nenhuma leitura daqui mostra: com `canal` diferente do passo 1 ou vazio, relate sem concluir.
 3. **O que aconteceu naquela conversa?** Ache a conversa com `crm_list_conversations` e `{"contact_id": "<contacts[].id de crm_search_contacts>"}`. Depois `crm_get_ai_agent_turn` com `{"conversation_id": "<conversations[].id>", "limite": 5}`. Devolve `turnos[]`, do mais recente para o mais antigo, só os reais, com `quando`, `assistente`, `versao_das_instrucoes`, `estado`, `motivo_de_interrupcao`, `codigo_de_erro`, `mensagens_enviadas` e `ferramentas`; e `mensagens_recentes[]`, em ordem de tempo, com `quando`, `de` e `texto`. Compare os horários para achar o turno da mensagem sem resposta:
    - `completed` com `mensagens_enviadas` maior que zero: o assistente respondeu. Queixa de qualidade: passos 5 e 6.
-   - `completed` com `mensagens_enviadas: 0`: o turno rodou e não enviou nada. Veja `ferramentas` (nome e se terminou bem, falhou ou foi bloqueada) e o grupo B abaixo.
+   - `completed` com `mensagens_enviadas: 0`: o turno rodou sem resposta do modelo. Veja `ferramentas` (nome e se terminou bem, falhou ou foi bloqueada) e o grupo B abaixo.
    - `aborted`: a resposta foi adiada. `motivo_de_interrupcao` pode vir vazio. Veja o grupo C.
    - `failed`: relate `codigo_de_erro`. `llm_not_configured` é falta de chave de IA ativa: tela Credenciais (Agente de IA › Ver tudo em IA).
    - Nenhum turno para aquela mensagem: o assistente foi barrado antes de começar. Veja o passo 4 e o grupo A.
@@ -47,7 +47,7 @@ O que as leituras mostram:
 O que elas não mostram. Diga qual grupo combina com o passo 3 e peça que a pessoa confira:
 
 - **A. Sem turno.** Comece pelo período de teste: todo canal começa em modo de teste, e só os números de teste autorizados recebem resposta (com a lista vazia, ninguém). Na tela Conexões, o cartão do canal diz "IA em modo de teste", "IA pausada", "IA restrita por origem" ou "IA aberta ao público"; mudar isso é de um administrador da empresa. Os outros motivos: canal desativado; nenhum assistente publicado ligado àquele número; contato marcado para atendimento só por pessoa ou com etiqueta de uso interno; conversa com a IA pausada (a tela da conversa mostra quem está no comando); assistente no modo "Assistido: revisar antes de enviar", que escreve um rascunho para aprovação em vez de responder (tela Agentes).
-- **B. Turno `completed` sem mensagem.** Na tela Agentes, na configuração do assistente: "Só responder quando a mensagem falar de algo específico", "Público do agente" e "Parar sem responder quando o cliente mandar áudio". Ou o cliente pediu uma pessoa. Pedido de parar não gera turno: o contato fica `is_blocked: true`.
+- **B. Turno `completed` sem mensagem.** Na tela Agentes, na configuração do assistente: "Só responder quando a mensagem falar de algo específico", "Público do agente" e "Parar sem responder quando o cliente mandar áudio". Ou o cliente pediu uma pessoa. Pedido claro de parar, como "PARAR", não gera turno: o contato fica `is_blocked: true`.
 - **C. Turno `aborted`.** "Só atender em horário de funcionamento" e "Não atender em feriado nacional" adiam a resposta para a abertura. O intervalo mínimo entre respostas também adia.
 
 ## Quando o próximo passo é de quem administra o servidor

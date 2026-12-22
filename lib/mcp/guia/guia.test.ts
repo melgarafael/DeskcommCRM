@@ -404,6 +404,13 @@ describe("crm_get_guide — a ferramenta", () => {
     expect(crmGetGuide.description).not.toMatch(MARCA);
   });
 
+  it("a regra de quem só lê diz o que não oferecer e para onde mandar a pessoa", () => {
+    expect(REGRA_DO_TOKEN_QUE_SO_LE).toContain("Não ofereça");
+    expect(REGRA_DO_TOKEN_QUE_SO_LE).toContain("token que escreve");
+    expect(inexistentes(REGRA_DO_TOKEN_QUE_SO_LE)).toEqual([]);
+    expect(REGRA_DO_TOKEN_QUE_SO_LE).not.toMatch(MARCA);
+  });
+
   // A forma INTEIRA, e não campo a campo: chave a mais na saída (o id de quem
   // chama, o do token, o da requisição) tem de reprovar.
   it("sem tópico devolve exatamente o índice: versão, papel do token e um item por roteiro, sem o texto", async () => {

@@ -25,7 +25,7 @@ Se o assistente não responde a ninguém, o problema raramente é o texto: use a
 
 ## O que faz uma instrução funcionar aqui
 
-- O texto do assistente é uma camada. O sistema acrescenta regras próprias (apresentar-se como assistente virtual, não inventar preço, respeitar o pedido de parar) e confere cada resposta antes de enviar. Repetir essas regras só gasta espaço.
+- O texto do assistente é uma camada. O sistema acrescenta regras próprias (apresentar-se como assistente virtual, respeitar o pedido de parar) e confere cada resposta antes de enviar. Repetir essas regras só gasta espaço.
 - Escreva com o vocabulário do cliente. Nome de ferramenta, "lead", "etapa" e termos de sistema costumam fazer a resposta ser barrada. Diga o que fazer ("ofereça horários", "consulte os materiais"), não o nome da ferramenta.
 - Passagem para uma pessoa por situação, não por nome. "Encaminhe tudo ao gerente" faz o assistente parar de usar a agenda.
 - Não use marcadores entre chaves para nome ou empresa: o sistema não os substitui.
@@ -42,6 +42,6 @@ Nenhuma ferramenta faz o que segue; diga à pessoa em qual tela fazer.
 
 ## Quando há mais de um assistente
 
-O sistema escolhe quem responde a cada conversa assim. Se um roteador já fixou a conversa num assistente, é ele. Senão, entre os assistentes publicados ligados ao número da conversa, vale a ordem: não pausado antes de pausado, maior prioridade, mais antigo; responde o primeiro cujo público aceita o contato. Se o escolhido está pausado, ninguém responde: a pausa não passa a vez ao seguinte. Se nenhum público aceita o contato, ninguém responde.
+O sistema escolhe quem responde a cada conversa assim. Se um roteador já fixou a conversa num assistente, é ele. Senão, entre os assistentes publicados ligados ao número da conversa, vale a ordem: não pausado antes de pausado, maior prioridade, mais antigo; responde o primeiro cujo público aceita o contato. Pausar um deles passa a vez ao próximo não pausado; se só pausados aceitam, ninguém responde. Se nenhum público aceita o contato, ninguém responde.
 
 Por aqui você lê `canal` e `pausado` de cada assistente e aplica a mesma edição em até 5 de uma vez. Prioridade, público e roteador não são lidos nem mudados por aqui: telas Agentes e Roteadores.
