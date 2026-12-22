@@ -9,13 +9,23 @@
  *
  * Sem o service role configurado (dev) devolve `null`, o mesmo que uma
  * organização sem moeda: `separarValoresDoPeriodo` cai no código do negócio.
+ *
+ * Quem JÁ tem o cliente de serviço na mão (o servidor MCP) passa o dele em
+ * `clienteDeServico`, e a leitura sai por ele em vez de abrir outro. Nunca
+ * passe aqui o cliente de sessão: a linha lida deixaria de ser a mesma nos
+ * dois ramos, que é a razão de existir desta função.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { isServiceRoleConfigured } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-export async function moedaDaOrganizacao(organizationId: string): Promise<string | null> {
-  if (!isServiceRoleConfigured()) return null;
-  const { data } = await createAdminClient()
+export async function moedaDaOrganizacao(
+  organizationId: string,
+  clienteDeServico?: SupabaseClient,
+): Promise<string | null> {
+  if (!clienteDeServico && !isServiceRoleConfigured()) return null;
+  const { data } = await (clienteDeServico ?? createAdminClient())
     .from("organizations")
     .select("currency")
     .eq("id", organizationId)
