@@ -21,9 +21,14 @@ export function buscaLiberada(fatos: FatosDaEstreia, agora: number): boolean {
   return fatos.avisoExibidoEm !== null && agora >= fatos.avisoExibidoEm + UM_DIA_MS;
 }
 
-/** A faixa de estreia ainda vale: não foi fechada, a apresentação não foi aberta e não passou 24 h. */
+/**
+ * A faixa de estreia ainda vale: não foi fechada, a apresentação não foi aberta,
+ * ninguém pediu para ver e não passou 24 h. Ela diz "nada é buscado até amanhã":
+ * por isso nunca vale junto com `buscaLiberada` (quem ligou uma chave em
+ * Configurações já escolheu, e a busca dela já pode sair).
+ */
 export function estreiaEmCurso(fatos: FatosDaEstreia, agora: number): boolean {
-  if (fatos.estreiaFechadaEm !== null || fatos.apresentacaoVistaEm !== null) return false;
+  if (fatos.estreiaFechadaEm !== null || fatos.apresentacaoVistaEm !== null || fatos.pediuParaVerEm !== null) return false;
   return fatos.avisoExibidoEm === null || agora < fatos.avisoExibidoEm + UM_DIA_MS;
 }
 
