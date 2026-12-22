@@ -37,6 +37,7 @@ const FORMAS_SQL_QUE_NAO_LEEM = [
   /add column if not exists media_derived_text text/,
   /media_derived_text\s*=\s*null/,
   /media_derived_text is not null/, // o filtro da cura que a zera
+  /old\.media_derived_text is distinct from new\.media_derived_text/, // a guarda que recusa a troca (9788)
 ];
 
 function leitoresEmSql(sql: string): string[] {
