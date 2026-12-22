@@ -738,9 +738,10 @@ const schema = z.object({
   MODULE_JWT_PRIVATE_KEY: z.string().optional().default(""),
 
   /**
-   * Canal de recados (`lib/recados/`). As três chaves só têm efeito com o valor
-   * `desligado`: aí vencem a escolha feita pela tela, e a tela não religa. Um
-   * `ligado` aqui é ignorado — nunca religa o que alguém desligou pela tela.
+   * Canal de recados (`lib/recados/`). Vazio ou `ligado` deixam a decisão com a
+   * tela — um `ligado` aqui nunca religa o que alguém desligou por lá. Qualquer
+   * outro valor desliga e trava (`lib/recados/preferencias.ts`): a chave de
+   * privacidade falha para o lado de desligar, não para o de buscar.
    */
   RECADOS_GERAL: z.string().optional().default(""),
   RECADOS_AVISOS: z.string().optional().default(""),

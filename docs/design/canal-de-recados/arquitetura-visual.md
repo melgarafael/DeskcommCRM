@@ -331,7 +331,7 @@ Padrão de página e de cartão iguais aos de Segurança e Atualização — **v
 
 | Sobre o sistema | Oportunidades | O que a tela diz |
 |---|---|---|
-| ligado | ligado | "No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa o arquivo de recados." |
+| ligado | ligado | "Só quando você abre o sistema, ele baixa o arquivo de recados." |
 | ligado | **desligado** | "Oportunidades desligadas. Nenhuma oportunidade aparece mais, nem as que já tinham chegado." + "**A busca continua: o arquivo é um só, e este sistema mostra dele apenas os avisos sobre o sistema.**" |
 | **desligado** | ligado | "Avisos sobre o sistema desligados. Correções e falhas de segurança não serão avisadas aqui." + "A busca continua: o arquivo é um só, e este sistema mostra dele apenas as oportunidades." |
 | **desligado** | **desligado** | "Recados desligados. **Este sistema não busca mais o arquivo de recados.**" + "**Correções e falhas de segurança não serão avisadas aqui.**" + "Vale também para tipos de recado que surgirem depois. Para voltar a receber, ligue uma das chaves acima. Nada religa sozinho, nem depois de uma atualização." |
@@ -386,7 +386,7 @@ Os números abaixo são **regra do leitor**, compilada na instalação, e a pág
 
 | Regra | Valor |
 |---|---|
-| Frequência da busca | **No máximo a cada 6 horas, e só quando alguém abre o sistema.** Não existe horário fixo |
+| Frequência da busca | **Só quando alguém abre o sistema; o normal é no máximo uma busca a cada 6 horas.** Ele busca antes disso 1 hora depois de uma busca que falhou, quando o servidor reinicia e quando alguém desliga e religa os recados. Não existe horário fixo |
 | Primeira busca | **Só depois de um pedido para ver** ("Ver os recados", ou ligar uma chave em Configurações) **ou 24 horas depois do aviso de estreia**, se ninguém desligou. "Ver como funciona" e o X não liberam |
 | Quantas vezes um recado chama atenção | **Uma.** Ganha a faixa do topo uma vez. Aberto, fechado no X, visto na gaveta ou passadas 24 horas, a faixa daquele recado não volta: nem em outra tela, nem em outra sessão, nem em outro aparelho |
 | Faixas de recado ao mesmo tempo | **Uma.** Ordem: segurança, estreia, aviso, oportunidade. Com mais de um recado comum para anunciar, a faixa diz quantos são |
@@ -532,7 +532,7 @@ O ícone não tem texto visível.
 | Nome acessível da capa | `Assistir no YouTube, em outra aba. Cerca de 1 minuto.` |
 | Legenda | `Abre no YouTube, em outra aba. Nada toca sozinho: seu navegador só fala com o YouTube se você clicar.` |
 | Ponte | `Prefere ler? É isto que o vídeo diz:` |
-| Verdade 1 | **`Seu sistema busca. Ninguém envia.`** `No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa um arquivo de recados, igual para todo mundo. Nada entra no seu servidor por iniciativa de outra pessoa.` |
+| Verdade 1 | **`Seu sistema busca. Ninguém envia.`** `Só quando você abre o sistema, ele baixa um arquivo de recados, igual para todo mundo. Nada entra no seu servidor por iniciativa de outra pessoa.` |
 | Verdade 2 | **`São dois tipos, e um deles é comercial.`** `Avisos sobre o sistema: correções, falhas de segurança e versões novas. Oportunidades: ofertas de parceiros, cursos e eventos. Se você deixar ligado, é lá que o conteúdo comercial aparece.` |
 | Verdade 3 | **`Por este canal, nenhuma conversa, cliente ou cadastro seu é enviado.`** `Seu sistema só baixa um arquivo de recados. O que o lugar onde o arquivo fica consegue ver está em Configurações › Recados, em Como funciona.` |
 | Verdade 4 | **`Quem atende não vê, e você desliga.`** `Só quem administra este sistema vê os recados. São duas chaves, uma para cada tipo.` |
@@ -554,7 +554,7 @@ O ícone não tem texto visível.
 | Frases do estado | As cinco linhas da tabela da seção 5 |
 | Botão | `Desligar tudo` |
 | Cartão 2 | `Como funciona` |
-| O que este sistema faz | `No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa um arquivo de recados. É o mesmo arquivo para todo mundo.` |
+| O que este sistema faz | `Só quando você abre o sistema, ele baixa um arquivo de recados. É o mesmo arquivo para todo mundo.` |
 | Quando começa | `A primeira busca só acontece 24 horas depois de o aviso de estreia aparecer, ou antes, se você pedir para ver os recados ou ligar uma chave nesta tela. Até lá, nada é buscado.` |
 | O que sai do seu servidor | `Para baixar o arquivo, seu sistema se conecta ao GitHub, onde o arquivo fica. O GitHub vê o endereço do seu servidor e a hora do pedido — que é a hora em que você abriu o sistema. A equipe que publica os recados não recebe nem isso. O pedido não leva nome, conversa, cliente nem a versão do seu sistema.` |
 | Quem vê | `Só quem administra este sistema. Quem atende não vê os recados nem esta tela.` |

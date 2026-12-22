@@ -1,7 +1,9 @@
 // @vitest-environment node
 /**
- * A regra de aceitação do arquivo de recados (desenho: C2), um caso por passo.
- * As chaves são geradas aqui — nunca uma chave real.
+ * A regra de aceitação do arquivo de recados (desenho: C2): um caso por passo, e
+ * depois as SEQUÊNCIAS — o piso é uma regra sobre a ordem em que os arquivos
+ * chegam, e é na ordem que ela falha. As chaves são geradas aqui — nunca uma
+ * chave real.
  */
 import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 
@@ -124,65 +126,7 @@ describe("verificador: conteúdo e janela (passos 6 e 7)", () => {
   });
 });
 
-describe("verificador: piso anti-replay por chave (passos 8 e 10)", () => {
-  it("o MESMO arquivo, rebuscado, passa (≥) — sem conteúdo novo e sem piso a gravar", () => {
-    const r = verificarArquivo(envelope(arquivo(T2), de(R1)), ctx({ pisos: new Map([["R1", Date.parse(T2)]]) }));
-    expect(r.situacao).toBe("aceito");
-    if (r.situacao !== "aceito") return;
-    expect(r.conteudoNovo).toBe(false);
-    expect(r.pisos.size).toBe(0);
-  });
-
-  it("arquivo mais antigo que o piso → replay", () => {
-    expect(
-      verificarArquivo(envelope(arquivo(T1), de(R1)), ctx({ pisos: new Map([["R1", Date.parse(T2)]]) })).situacao,
-    ).toBe("replay");
-  });
-
-  it("reserva antiga reenviada por quem só tem push é barrada pelo piso DELA", () => {
-    expect(
-      verificarArquivo(envelope(arquivo(T1), de(R0)), ctx({ pisos: new Map([["R0", Date.parse(T2)]]) })).situacao,
-    ).toBe("replay");
-  });
-
-  it("a reserva sobe o piso das chaves de uso com max — e nunca o rebaixa", () => {
-    // R1 comprometida datou para T3; a reserva intervém em T2.
-    const r = verificarArquivo(envelope(arquivo(T2), de(R0)), ctx({ pisos: new Map([["R1", Date.parse(T3)]]) }));
-    expect(r.situacao).toBe("aceito");
-    if (r.situacao !== "aceito") return;
-    expect(r.pisos.get("R0")).toBe(Date.parse(T2));
-    expect(r.pisos.has("R1")).toBe(false); // T3 > T2: fica onde estava
-
-    const sobe = verificarArquivo(envelope(arquivo(T2), de(R0)), ctx({ pisos: new Map([["R1", Date.parse(T1)]]) }));
-    expect(sobe.situacao === "aceito" && sobe.pisos.get("R1")).toBe(Date.parse(T2));
-  });
-
-  it("sem a reserva, o piso da outra chave de uso não se mexe", () => {
-    const r = verificarArquivo(envelope(arquivo(T3), de(R1)), ctx({ chaves: [R0.chave, R1.chave, R2.chave] }));
-    expect(r.situacao === "aceito" && [...r.pisos.keys()]).toEqual(["R1"]);
-  });
-
-  it("chave de uso nova herda o maior piso entre as de uso não revogadas", () => {
-    const chaves = [R0.chave, R1.chave, R2.chave];
-    const pisos = new Map([["R1", Date.parse(T2)]]);
-    expect(verificarArquivo(envelope(arquivo(T1), de(R2)), ctx({ chaves, pisos })).situacao).toBe("replay");
-    const r = verificarArquivo(envelope(arquivo(T2), de(R2)), ctx({ chaves, pisos }));
-    expect(r.situacao).toBe("aceito");
-    expect(r.situacao === "aceito" && r.pisos.get("R2")).toBe(Date.parse(T2));
-    // O piso de uma chave REVOGADA não é herdado.
-    expect(
-      verificarArquivo(envelope(arquivo(T1), de(R2)), ctx({ chaves, pisos, revogadas: new Set(["R1"]) })).situacao,
-    ).toBe("aceito");
-  });
-
-  it("a reserva, sem linha de piso, não herda piso nenhum", () => {
-    expect(
-      verificarArquivo(envelope(arquivo(T1), de(R0)), ctx({ pisos: new Map([["R1", Date.parse(T3)]]) })).situacao,
-    ).toBe("aceito");
-  });
-});
-
-describe("verificador: revogação (passo 9)", () => {
+describe("verificador: revogação (passo 8)", () => {
   it("revogação vinda de arquivo sem a reserva é ignorada", () => {
     const r = verificarArquivo(envelope(arquivo(T3, { chaves_revogadas: ["R0"] }), de(R1)), ctx());
     expect(r.situacao === "aceito" && r.novasRevogadas).toEqual([]);
@@ -193,12 +137,21 @@ describe("verificador: revogação (passo 9)", () => {
     expect(r.situacao === "aceito" && r.novasRevogadas).toEqual(["R1"]);
   });
 
-  it("a reserva não revoga quem assinou o arquivo (nem a si mesma), nem chave fora da lista", () => {
+  it("a reserva não revoga quem assinou o arquivo (nem a si mesma), nem chave que a instalação não conhece", () => {
     const r = verificarArquivo(
       envelope(arquivo(T3, { chaves_revogadas: ["R0", "R1", "R7"] }), de(R0), de(R1)),
       ctx(),
     );
     expect(r.situacao === "aceito" && r.novasRevogadas).toEqual([]);
+  });
+
+  it("a reserva revoga a chave que já saiu da imagem mas deixou marca", () => {
+    const r = verificarArquivo(
+      envelope(arquivo(T2, { chaves_revogadas: ["R9"] }), de(R0)),
+      ctx({ pisos: new Map([["R9", Date.parse(T3)]]) }),
+    );
+    // A marca de R9 (T3) é maior que o arquivo (T2) e sai da conta com a revogação.
+    expect(r.situacao === "aceito" && r.novasRevogadas).toEqual(["R9"]);
   });
 
   it("revogação já registrada não volta como nova", () => {
@@ -208,6 +161,247 @@ describe("verificador: revogação (passo 9)", () => {
     );
     expect(r.situacao === "aceito" && r.novasRevogadas).toEqual([]);
   });
+});
+
+describe("verificador: piso (passos 9 e 10)", () => {
+  const TRES = [R0.chave, R1.chave, R2.chave];
+
+  it("o MESMO arquivo, rebuscado, passa (≥) — sem conteúdo novo e sem marca a gravar", () => {
+    const r = verificarArquivo(envelope(arquivo(T2), de(R1)), ctx({ pisos: new Map([["R1", Date.parse(T2)]]) }));
+    expect(r.situacao).toBe("aceito");
+    if (r.situacao !== "aceito") return;
+    expect(r.conteudoNovo).toBe(false);
+    expect(r.pisos.size).toBe(0);
+  });
+
+  it("o piso é UM: a maior marca barra o arquivo mais velho, seja de quem for a assinatura dele", () => {
+    const pisos = new Map([["R1", Date.parse(T2)]]);
+    const velho = arquivo(T1);
+    for (const quem of [[de(R1)], [de(R0)], [de(R2)], [de(R0), de(R2)]]) {
+      const nomes = quem.map((q) => q.id).join("+");
+      expect(verificarArquivo(envelope(velho, ...quem), ctx({ chaves: TRES, pisos })).situacao, nomes).toBe("replay");
+    }
+  });
+
+  it("a marca de uma chave que já saiu da imagem continua valendo como piso", () => {
+    const pisos = new Map([["R9", Date.parse(T2)]]);
+    expect(verificarArquivo(envelope(arquivo(T1), de(R1)), ctx({ pisos })).situacao).toBe("replay");
+    expect(verificarArquivo(envelope(arquivo(T3), de(R1)), ctx({ pisos })).situacao).toBe("aceito");
+  });
+
+  it("a marca de uma chave REVOGADA sai da conta — a já revogada e a que este arquivo revoga", () => {
+    const pisos = new Map([["R1", Date.parse(T3)]]);
+    const jaRevogada = verificarArquivo(envelope(arquivo(T1), de(R0)), ctx({ pisos, revogadas: new Set(["R1"]) }));
+    expect(jaRevogada.situacao === "aceito" && jaRevogada.conteudoNovo).toBe(true);
+    const revogaAgora = verificarArquivo(envelope(arquivo(T1, { chaves_revogadas: ["R1"] }), de(R0)), ctx({ pisos }));
+    expect(revogaAgora.situacao === "aceito" && revogaAgora.conteudoNovo).toBe(true);
+    // Sem revogar, a mesma reserva com o mesmo arquivo não passa.
+    expect(verificarArquivo(envelope(arquivo(T1), de(R0)), ctx({ pisos })).situacao).toBe("replay");
+  });
+
+  it("arquivo barrado pelo piso não revoga nada: vale inteiro ou não vale", () => {
+    // R2 segue valendo e tem marca em T3; o arquivo da reserva, de T1, revogaria só R1.
+    const pisos = new Map([["R2", Date.parse(T3)]]);
+    const r = verificarArquivo(envelope(arquivo(T1, { chaves_revogadas: ["R1"] }), de(R0)), ctx({ chaves: TRES, pisos }));
+    expect(r).toEqual({ situacao: "replay" });
+  });
+
+  it("só sobe a marca de quem assinou, e nunca para trás", () => {
+    const pisos = new Map([
+      ["R1", Date.parse(T1)],
+      ["R2", Date.parse(T3)],
+    ]);
+    const r = verificarArquivo(envelope(arquivo(T3), de(R0), de(R1), de(R2)), ctx({ chaves: TRES, pisos }));
+    expect(r.situacao === "aceito" && [...r.pisos]).toEqual([
+      ["R0", Date.parse(T3)],
+      ["R1", Date.parse(T3)],
+    ]);
+  });
+});
+
+/**
+ * Uma instalação: recebe os arquivos na ordem em que a origem os serve e guarda
+ * o que o verificador mandou gravar. É o que `busca.ts` faz, sem a rede.
+ */
+function instalacao(chaves: readonly ChaveDeRecados[] = [R0.chave, R1.chave, R2.chave]) {
+  const pisos = new Map<string, number>();
+  const revogadas = new Set<string>();
+  let noAr: string | null = null;
+  return {
+    revogadas,
+    recebe(corpo: unknown, agora: number = AGORA) {
+      const r = verificarArquivo(corpo, { chaves, revogadas, pisos, agora });
+      if (r.situacao !== "aceito") return r.situacao;
+      for (const [id, marca] of r.pisos) pisos.set(id, marca);
+      for (const id of r.novasRevogadas) revogadas.add(id);
+      noAr = r.arquivo.emitidoEm;
+      return r.conteudoNovo ? "novo" : "o mesmo";
+    },
+    /** O `emitido_em` do arquivo que a instalação está mostrando. */
+    noAr: () => noAr,
+    retrato: () => JSON.stringify([[...pisos].sort(), [...revogadas].sort(), noAr]),
+  };
+}
+
+const MINUTO = 60 * 1000;
+const em = (ms: number) => new Date(ms).toISOString();
+
+describe("sequências: o que a origem consegue fazer a instalação aceitar", () => {
+  it("a reserva assina, depois a chave de uso assina: o arquivo da reserva, servido de novo, não volta", () => {
+    const i = instalacao();
+    const daReserva = envelope(arquivo(T1), de(R0));
+    expect(i.recebe(daReserva)).toBe("novo");
+    expect(i.recebe(envelope(arquivo(T2), de(R1)))).toBe("novo");
+    expect(i.recebe(daReserva)).toBe("replay");
+    expect(i.noAr()).toBe(T2);
+  });
+
+  it("arquivo de transição assinado pelas duas chaves de uso não volta depois que só a nova segue assinando", () => {
+    const i = instalacao();
+    const transicao = envelope(arquivo(T1), de(R1), de(R2));
+    expect(i.recebe(transicao)).toBe("novo");
+    expect(i.recebe(envelope(arquivo(T2), de(R2)))).toBe("novo");
+    expect(i.recebe(transicao)).toBe("replay");
+    expect(i.noAr()).toBe(T2);
+  });
+
+  it("o último arquivo de uma chave que parou de assinar (e não foi revogada) não volta", () => {
+    const i = instalacao();
+    const ultimoDaAntiga = envelope(arquivo(T1), de(R1));
+    expect(i.recebe(ultimoDaAntiga)).toBe("novo");
+    expect(i.recebe(envelope(arquivo(T2), de(R2)))).toBe("novo");
+    expect(i.recebe(ultimoDaAntiga)).toBe("replay");
+    expect(i.noAr()).toBe(T2);
+  });
+
+  it("emergência: a reserva revoga NA HORA a chave que adiantou a data, e o canal segue com arquivos de agora", () => {
+    const i = instalacao();
+    expect(i.recebe(envelope(arquivo(T1), de(R1)))).toBe("novo");
+    // Com a chave de uso em mãos erradas, um arquivo datado quase 24 h à frente é aceito.
+    const adiantado = envelope(arquivo(em(AGORA + 23 * 60 * MINUTO)), de(R1));
+    expect(i.recebe(adiantado)).toBe("novo");
+    // A reserva responde com a data de AGORA — bem antes da marca adiantada.
+    const emergencia = envelope(arquivo(em(AGORA), { chaves_revogadas: ["R1"] }), de(R0));
+    expect(i.recebe(emergencia)).toBe("novo");
+    expect([...i.revogadas]).toEqual(["R1"]);
+    expect(i.noAr()).toBe(em(AGORA));
+    // A chave revogada não assina mais nada, nem o arquivo que já tinha passado.
+    expect(i.recebe(adiantado)).toBe("recusado");
+    // E a marca que ela deixou não trava o canal: o próximo arquivo, de agora, entra.
+    expect(i.recebe(envelope(arquivo(em(AGORA + MINUTO)), de(R2)), AGORA + MINUTO)).toBe("novo");
+    expect(i.noAr()).toBe(em(AGORA + MINUTO));
+  });
+
+  it("o arquivo de emergência, servido de novo depois de substituído, não volta", () => {
+    const i = instalacao();
+    expect(i.recebe(envelope(arquivo(em(AGORA + 23 * 60 * MINUTO)), de(R1)))).toBe("novo");
+    const emergencia = envelope(arquivo(em(AGORA), { chaves_revogadas: ["R1"] }), de(R0));
+    expect(i.recebe(emergencia)).toBe("novo");
+    // Enquanto é o arquivo em vigor, rebuscá-lo é o mesmo arquivo de sempre.
+    expect(i.recebe(emergencia)).toBe("o mesmo");
+    expect(i.recebe(envelope(arquivo(em(AGORA + MINUTO)), de(R2)), AGORA + MINUTO)).toBe("novo");
+    // Substituído: a revogação que ele traz já foi aplicada e não abre exceção nenhuma.
+    expect(i.recebe(emergencia, AGORA + 2 * MINUTO)).toBe("replay");
+    expect(i.noAr()).toBe(em(AGORA + MINUTO));
+  });
+
+  it("arquivo antigo da reserva não derruba o piso de uma chave que ele não revoga", () => {
+    const i = instalacao();
+    expect(i.recebe(envelope(arquivo(T3), de(R2)))).toBe("novo");
+    // Nunca visto por esta instalação, autêntico, revoga R1 — mas quem segura o piso é R2.
+    expect(i.recebe(envelope(arquivo(T1, { chaves_revogadas: ["R1"] }), de(R0)))).toBe("replay");
+    expect([...i.revogadas]).toEqual([]);
+    expect(i.noAr()).toBe(T3);
+  });
+});
+
+describe("sequências: todas as ordens de até quatro arquivos", () => {
+  interface Publicado {
+    readonly nome: string;
+    readonly corpo: unknown;
+    readonly t: number;
+    readonly assinam: readonly string[];
+    readonly revoga: readonly string[];
+  }
+
+  function publicado(nome: string, emitidoEm: string, quem: readonly Par[], revoga: string[] = []): Publicado {
+    return {
+      nome,
+      corpo: envelope(arquivo(emitidoEm, { chaves_revogadas: revoga }), ...quem.map(de)),
+      t: Date.parse(emitidoEm),
+      assinam: quem.map((q) => q.chave.id),
+      revoga,
+    };
+  }
+
+  // Datas todas diferentes. R0 é a reserva; R1 e R2 são de uso.
+  const PUBLICADOS: readonly Publicado[] = [
+    publicado("reserva", "2027-01-10T13:00:00Z", [R0]),
+    publicado("reserva-revoga-R2", "2027-01-10T14:00:00Z", [R0], ["R2"]),
+    publicado("uso-R1", "2027-01-11T13:00:00Z", [R1]),
+    publicado("transicao-R1-R2", "2027-01-11T14:00:00Z", [R1, R2]),
+    publicado("reserva-revoga-R1", "2027-01-11T15:00:00Z", [R0], ["R1"]),
+    publicado("uso-R2", "2027-01-12T13:00:00Z", [R2]),
+    // Dentro da janela de 24 h, e tentando revogar sem ser a reserva.
+    publicado("R1-adiantado", em(AGORA + 20 * 60 * MINUTO), [R1], ["R0", "R2"]),
+  ];
+
+  function* ordens(tamanho: number, ate: readonly Publicado[] = []): Generator<readonly Publicado[]> {
+    if (ate.length === tamanho) {
+      yield ate;
+      return;
+    }
+    for (const p of PUBLICADOS) yield* ordens(tamanho, [...ate, p]);
+  }
+
+  it("nenhuma ordem faz a instalação aceitar o que já foi substituído, nem travar o que a reserva liberou", () => {
+    let ordensConferidas = 0;
+    for (const ordem of ordens(4)) {
+      ordensConferidas += 1;
+      const i = instalacao();
+      const nomes = ordem.map((p) => p.nome).join(" → ");
+      /** Os aceitos até aqui, com as chaves cuja assinatura VALEU na hora. */
+      const aceitos: Array<{ nome: string; t: number; valeram: readonly string[] }> = [];
+
+      for (const p of ordem) {
+        const revogadasAntes = new Set(i.revogadas);
+        const valeram = p.assinam.filter((id) => !revogadasAntes.has(id));
+        const antes = i.retrato();
+        const resultado = i.recebe(p.corpo);
+
+        if (resultado === "novo" || resultado === "o mesmo") {
+          // Passa por cima de um arquivo mais novo só se TODA chave que o assinou está revogada.
+          for (const g of aceitos) {
+            if (g.t > p.t) expect(g.valeram.every((id) => i.revogadas.has(id)), `${nomes}: ${p.nome} sobre ${g.nome}`).toBe(true);
+          }
+          // Só a reserva revoga.
+          if (i.revogadas.size > revogadasAntes.size) expect(valeram, nomes).toContain("R0");
+          // "O mesmo" é só o arquivo que já tinha sido aceito; o que já foi aceito nunca volta como novidade.
+          expect(resultado === "o mesmo", `${nomes}: ${p.nome}`).toBe(aceitos.some((g) => g.nome === p.nome));
+          // Rebuscar na sequência: aceito, sem novidade e sem mudar nada.
+          const depois = i.retrato();
+          expect(i.recebe(p.corpo), `${nomes}: ${p.nome} rebuscado`).toBe("o mesmo");
+          expect(i.retrato(), `${nomes}: ${p.nome} rebuscado`).toBe(depois);
+          aceitos.push({ nome: p.nome, t: p.t, valeram });
+        } else if (resultado === "replay") {
+          // Barrado só com motivo: existe um aceito mais novo com uma chave que continua
+          // valendo — mesmo contando as revogações que este arquivo traria.
+          const revogaria = valeram.includes("R0") ? p.revoga : [];
+          const motivo = aceitos.some(
+            (g) => g.t > p.t && g.valeram.some((id) => !revogadasAntes.has(id) && !revogaria.includes(id)),
+          );
+          expect(motivo, `${nomes}: ${p.nome} barrado sem motivo`).toBe(true);
+          expect(i.retrato(), `${nomes}: ${p.nome} barrado mudou o estado`).toBe(antes);
+        } else {
+          // Fora isso, só a recusa de quem não tem mais chave valendo.
+          expect(resultado, `${nomes}: ${p.nome}`).toBe("recusado");
+          expect(valeram, `${nomes}: ${p.nome}`).toEqual([]);
+          expect(i.retrato(), `${nomes}: ${p.nome} recusado mudou o estado`).toBe(antes);
+        }
+      }
+    }
+    expect(ordensConferidas).toBe(PUBLICADOS.length ** 4);
+  }, 60_000);
 });
 
 describe("verificador: itens (passo 11)", () => {

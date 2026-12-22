@@ -2,9 +2,9 @@
  * As chaves públicas que autenticam o arquivo de recados (desenho: C2).
  *
  * Cada chave tem um papel. A de USO assina o dia a dia; a de RESERVA fica fora do
- * computador de assinatura e é a única que revoga. O `id` dá nome à linha do piso
- * anti-replay (`RECADOS_PISO_<ID>`), por isso segue o formato de chave de
- * `platform_config`.
+ * computador de assinatura e é a única que revoga. O `id` dá nome à marca de
+ * piso que a chave deixa no verificador (`RECADOS_VERIFICADOR`) e à revogação
+ * dela; é curto e em maiúsculas para caber nos dois.
  */
 import { createPublicKey, verify } from "node:crypto";
 

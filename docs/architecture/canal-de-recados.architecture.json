@@ -16,11 +16,11 @@
   "mainPath": ["arquivo", "busca", "assinatura", "painel", "rotas", "faixa"],
   "nodes": [
     { "id": "arquivo", "lane": "fora", "col": 0, "type": "external", "label": "v1/publicado.json · ORIGEM_DOS_RECADOS", "sublabel": "raw.githubusercontent.com/melgarafael/recados · assinado (Ed25519)" },
-    { "id": "env", "lane": "fora", "col": 3, "type": "config", "label": ".env · RECADOS_*", "sublabel": "GERAL/AVISOS/OPORTUNIDADES: só 'desligado' tem efeito, e trava · RECADOS_ORIGEM · RECADOS_CHAVE_PUBLICA" },
+    { "id": "env", "lane": "fora", "col": 3, "type": "config", "label": ".env · RECADOS_*", "sublabel": "GERAL/AVISOS/OPORTUNIDADES: vazio ou 'ligado' deixam com a tela; qualquer outro valor desliga e trava · RECADOS_ORIGEM · RECADOS_CHAVE_PUBLICA" },
 
     { "id": "chaves", "lane": "servidor", "col": 0, "type": "lib", "label": "lib/recados/chaves.ts", "sublabel": "CHAVES_EMBUTIDAS vazia nesta versão → canal dormente · chavesEmVigor · canalAtivo" },
     { "id": "busca", "lane": "servidor", "col": 1, "type": "service", "label": "lib/recados/busca.ts", "sublabel": "o único fetch · pedidoDosRecados · cache de 6 h, 1 h depois de falha · uma busca por vez · ≤ 512 KB" },
-    { "id": "assinatura", "lane": "servidor", "col": 2, "type": "lib", "label": "lib/recados/assinatura.ts · verificarArquivo", "sublabel": "assinaturas → revogação só pela reserva → janela de 24 h → piso por chave → itens" },
+    { "id": "assinatura", "lane": "servidor", "col": 2, "type": "lib", "label": "lib/recados/assinatura.ts · verificarArquivo", "sublabel": "assinaturas → revogação só pela reserva → janela de 24 h → piso único (maior marca entre as chaves não revogadas) → itens" },
     { "id": "conteudo", "lane": "servidor", "col": 3, "type": "lib", "label": "lib/recados/conteudo.ts + destinos.ts", "sublabel": "Zod do item · validade ≤ 90 dias · lista fechada de destinos (crítico só tela interna) · texto puro" },
     { "id": "estado", "lane": "servidor", "col": 3, "type": "lib", "label": "lib/recados/estado.ts · lerEstadoDosRecados", "sublabel": "uma leitura das linhas RECADOS_* · leitura que falhou = tudo desligado" },
     { "id": "regras", "lane": "servidor", "col": 4, "type": "lib", "label": "preferencias.ts · estreia.ts · exibicao.ts · faixa.ts", "sublabel": "chaves (só ligar em Configurações é pedido para ver) · estreia de 24 h · regra das 72 h · uma faixa por vez" },

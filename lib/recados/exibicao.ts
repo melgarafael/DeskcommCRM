@@ -25,6 +25,16 @@ export interface FiltroDeExibicao {
   readonly marcas: Readonly<Record<string, Marca>>;
 }
 
+/**
+ * A marca de um recado, ou `undefined` quando ele não tem. O id vem do arquivo
+ * publicado e o dicionário pode ser um objeto comum: sem conferir que a
+ * propriedade é DELE, um id igual ao nome de algo que todo objeto herda
+ * devolveria esse algo no lugar de "sem marca". Toda leitura por id passa aqui.
+ */
+export function marcaDe(marcas: Readonly<Record<string, Marca>>, id: string): Marca | undefined {
+  return Object.hasOwn(marcas, id) ? marcas[id] : undefined;
+}
+
 const maisRecenteAntes = (a: Recado, b: Recado) => Date.parse(b.publicado_em) - Date.parse(a.publicado_em);
 
 /**
@@ -39,7 +49,7 @@ export function recadosVisiveis(recados: readonly Recado[], filtro: FiltroDeExib
         Date.parse(r.publicado_em) <= filtro.agora &&
         filtro.agora < Date.parse(r.expira_em) &&
         (r.tipo === "aviso" ? filtro.aviso : filtro.oportunidade) &&
-        filtro.marcas[r.id] !== "dispensado",
+        marcaDe(filtro.marcas, r.id) !== "dispensado",
     )
     .sort(maisRecenteAntes);
   const avisos = candidatos.filter((r) => r.tipo === "aviso").slice(0, MAXIMO_DE_AVISOS);

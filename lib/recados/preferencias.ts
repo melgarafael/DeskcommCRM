@@ -2,7 +2,7 @@
  * As chaves do canal de recados (desenho: C6). Puro: recebe as linhas do banco e
  * o `.env`, devolve a decisão.
  *
- * Resolução de cada chave: `.env` com `desligado` vence e trava; linha no banco
+ * Resolução de cada chave: o `.env` que desliga vence e trava; linha no banco
  * vale (só `ligado` liga); sem linha, ligado — e só chega aqui quem nunca
  * escolheu nada, porque toda escolha grava as TRÊS linhas. A leitura do banco
  * que falhou é tratada antes, por quem chama: tudo desligado.
@@ -32,8 +32,18 @@ export interface Preferencias extends Chaves {
   readonly travadas: Chaves;
 }
 
+/** O que, no `.env`, deixa a decisão com a tela. Um "ligado" aqui nunca religa nada. */
+const DEIXA_COM_A_TELA: ReadonlySet<string> = new Set(["", LIGADO, "on", "true", "1"]);
+
+/**
+ * O `.env` desliga e trava com QUALQUER valor que não seja vazio nem um "ligado"
+ * — `desligado`, `off`, `false`, `0`, em maiúsculas ou não, e também o erro de
+ * digitação. É a mesma regra da linha do banco (só `ligado` liga): quem escreveu
+ * algo nesta variável quis desligar, e o valor que não reconhecemos cai do lado
+ * de não buscar. A tela mostra a chave travada, então o engano fica à vista.
+ */
 function travadaPeloAmbiente(chave: string, ambiente: AmbienteDosRecados): boolean {
-  return (ambiente[chave] ?? "").trim() === DESLIGADO;
+  return !DEIXA_COM_A_TELA.has((ambiente[chave] ?? "").trim().toLowerCase());
 }
 
 /** A escolha registrada para uma chave, ou `null` quando ninguém escolheu. */

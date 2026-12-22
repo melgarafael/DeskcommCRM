@@ -4,8 +4,9 @@
  */
 import { describe, expect, it } from "vitest";
 
-import type { Recado } from "./conteudo";
+import { lerRecado, type Recado } from "./conteudo";
 import type { Marca } from "./estado";
+import { recadosVisiveis } from "./exibicao";
 import { aplicarEventoDaFaixa, aplicarMarcas, escolherFaixa, type EntradaDaFaixa } from "./faixa";
 
 const HORA = 60 * 60 * 1000;
@@ -189,5 +190,61 @@ describe("aplicarMarcas", () => {
     const r = aplicarMarcas({}, { "c-c-c": "visto" }, ids);
     expect(r.mudou).toBe(false);
     expect(r.marcas).toEqual({});
+  });
+});
+
+/**
+ * O id é só um nome, e vem do arquivo publicado. `constructor` cabe no formato do
+ * id e é o nome de algo que todo objeto comum herda: lido sem cuidado, o
+ * dicionário de marcas devolveria esse algo no lugar de "sem marca". Os
+ * dicionários daqui são literais `{}` de propósito — é o caso mais exposto.
+ */
+describe("id de recado igual ao nome de algo que todo objeto herda", () => {
+  // `string`, e não o literal: com o literal, o próprio TypeScript lê `{ [HERDADO]: … }`
+  // como o `constructor` que todo objeto herda, e não como uma chave do dicionário.
+  const HERDADO = "constructor" as string;
+  const critico = recado(HERDADO, "critico");
+  const comum = recado(HERDADO, "aviso");
+  const semMarcas: Record<string, Marca> = {};
+
+  it("é um id que o leitor do arquivo aceita — a defesa está em quem lê as marcas, não numa lista de ids", () => {
+    expect(lerRecado({ ...comum })?.id).toBe(HERDADO);
+  });
+
+  it("aviso crítico com esse id ganha a faixa de segurança, e sai dela quando é aberto", () => {
+    expect(escolherFaixa(entrada({ visiveis: [critico], marcas: semMarcas }), AGORA)).toMatchObject({
+      tipo: "seguranca",
+      ids: [HERDADO],
+    });
+    expect(escolherFaixa(entrada({ visiveis: [critico], marcas: { [HERDADO]: "visto" } }), AGORA)).toBeNull();
+  });
+
+  it("recado novo com esse id ganha faixa, é anunciado, e continua na faixa em exibição", () => {
+    const faixa = escolherFaixa(entrada({ visiveis: [comum], marcas: semMarcas }), AGORA);
+    expect(faixa).toMatchObject({ tipo: "aviso", ids: [HERDADO] });
+    const m = aplicarEventoDaFaixa("exibida", [HERDADO], faixa, { marcas: semMarcas, faixaEmExibicao: null, visiveis: [comum] }, AGORA);
+    expect(m.mudou).toBe(true);
+    expect(Object.entries(m.marcas)).toEqual([[HERDADO, "anunciado"]]);
+    const depois = entrada({ visiveis: [comum], marcas: m.marcas, faixaEmExibicao: { ids: [HERDADO], desde: AGORA } });
+    expect(escolherFaixa(depois, AGORA + HORA)?.ids).toEqual([HERDADO]);
+  });
+
+  it("marcar em lote com esse id no meio aplica o lote inteiro", () => {
+    const ids = new Set([HERDADO, "a-a-a"]);
+    const r = aplicarMarcas(semMarcas, { [HERDADO]: "visto", "a-a-a": "dispensado" }, ids);
+    expect(r.mudou).toBe(true);
+    expect(Object.entries(r.aplicadas)).toEqual([
+      [HERDADO, "visto"],
+      ["a-a-a", "dispensado"],
+    ]);
+    // E a marca gravada é lida de volta: visto → dispensado anda, visto → visto não.
+    expect(aplicarMarcas(r.marcas, { [HERDADO]: "dispensado" }, ids).mudou).toBe(true);
+    expect(aplicarMarcas(r.marcas, { [HERDADO]: "visto" }, ids).mudou).toBe(false);
+  });
+
+  it("aparece na lista enquanto não é dispensado, e some quando é", () => {
+    const filtro = { agora: AGORA, aviso: true, oportunidade: true };
+    expect(recadosVisiveis([comum], { ...filtro, marcas: semMarcas }).map((r) => r.id)).toEqual([HERDADO]);
+    expect(recadosVisiveis([comum], { ...filtro, marcas: { [HERDADO]: "dispensado" } })).toEqual([]);
   });
 });

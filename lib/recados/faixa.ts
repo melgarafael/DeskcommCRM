@@ -9,6 +9,7 @@
  */
 import type { Recado } from "./conteudo";
 import type { FaixaEmExibicao, Marca } from "./estado";
+import { marcaDe } from "./exibicao";
 
 const UM_DIA_MS = 24 * 60 * 60 * 1000;
 const SETE_DIAS_MS = 7 * UM_DIA_MS;
@@ -46,7 +47,7 @@ function faixaDe(recados: readonly Recado[], desde: string | null): Faixa {
 
 export function escolherFaixa(e: EntradaDaFaixa, agora: number): Faixa | null {
   // 1. Segurança: aviso crítico visível e ainda não aberto. Enquanto existir, é só ela.
-  const critico = e.visiveis.find((r) => r.tipo === "aviso" && r.gravidade === "critico" && naoVisto(e.marcas[r.id]));
+  const critico = e.visiveis.find((r) => r.tipo === "aviso" && r.gravidade === "critico" && naoVisto(marcaDe(e.marcas, r.id)));
   if (critico) return { tipo: "seguranca", ids: [critico.id], avisos: 1, oportunidades: 0, desde: null };
 
   // 2. Estreia.
@@ -63,7 +64,7 @@ export function escolherFaixa(e: EntradaDaFaixa, agora: number): Faixa | null {
   // 3. A faixa em exibição sobrevive à troca de tela, de sessão e de aparelho, por 24 h.
   const emExibicao = e.faixaEmExibicao;
   if (emExibicao && agora < emExibicao.desde + UM_DIA_MS) {
-    const ainda = e.visiveis.filter((r) => emExibicao.ids.includes(r.id) && naoVisto(e.marcas[r.id]));
+    const ainda = e.visiveis.filter((r) => emExibicao.ids.includes(r.id) && naoVisto(marcaDe(e.marcas, r.id)));
     if (ainda.length > 0) return faixaDe(ainda, new Date(emExibicao.desde).toISOString());
   }
 
@@ -72,7 +73,7 @@ export function escolherFaixa(e: EntradaDaFaixa, agora: number): Faixa | null {
   const janelaFechada =
     e.ultimaFaixaOportunidadeEm !== null && agora < e.ultimaFaixaOportunidadeEm + SETE_DIAS_MS;
   const novos = e.visiveis.filter(
-    (r) => e.marcas[r.id] === undefined && !(r.tipo === "oportunidade" && janelaFechada),
+    (r) => marcaDe(e.marcas, r.id) === undefined && !(r.tipo === "oportunidade" && janelaFechada),
   );
   return novos.length > 0 ? faixaDe(novos, null) : null;
 }
@@ -118,7 +119,7 @@ export function aplicarEventoDaFaixa(
   const marcas = { ...atual.marcas };
   let mudou = false;
   for (const id of ids) {
-    if (marcas[id] === undefined) {
+    if (marcaDe(marcas, id) === undefined) {
       marcas[id] = "anunciado";
       mudou = true;
     }
@@ -170,7 +171,7 @@ export function aplicarMarcas(
   const aplicadas: Record<string, MarcaPedida> = {};
   for (const [id, pedida] of Object.entries(pedidas)) {
     if (!idsDoArquivo.has(id)) continue;
-    if (!PODE_IR_PARA[atuais[id] ?? "nenhuma"].includes(pedida)) continue;
+    if (!PODE_IR_PARA[marcaDe(atuais, id) ?? "nenhuma"].includes(pedida)) continue;
     marcas[id] = pedida;
     aplicadas[id] = pedida;
   }

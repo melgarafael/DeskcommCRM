@@ -36,6 +36,46 @@ describe("resolução de cada chave", () => {
     });
   });
 
+  const TRES = [
+    ["RECADOS_GERAL", "geral"],
+    ["RECADOS_AVISOS", "avisos"],
+    ["RECADOS_OPORTUNIDADES", "oportunidades"],
+  ] as const;
+
+  it.each(["desligado", "Desligado", " DESLIGADO ", "off", "OFF", "false", "False", "0"])(
+    "`.env` com %j desliga e trava — em cada uma das três chaves, e só nela",
+    (valor) => {
+      for (const [variavel, interruptor] of TRES) {
+        const p = resolverPreferencias(linhas("ligado", "ligado", "ligado"), { [variavel]: valor });
+        expect(p[interruptor], variavel).toBe(false);
+        expect(p.travadas[interruptor], variavel).toBe(true);
+        expect(Object.values(p.travadas).filter(Boolean), variavel).toHaveLength(1);
+      }
+    },
+  );
+
+  it.each(["deligado", "desligar", "nao", "não", "no", "disabled", "sim", "ligado # religar depois"])(
+    "`.env` com valor que não reconhecemos (%j) cai do lado de não buscar: desliga e trava",
+    (valor) => {
+      for (const [variavel, interruptor] of TRES) {
+        const p = resolverPreferencias(linhas("ligado", "ligado", "ligado"), { [variavel]: valor });
+        expect(p[interruptor], variavel).toBe(false);
+        expect(p.travadas[interruptor], variavel).toBe(true);
+      }
+      expect(tipoLigado(TIPOS.aviso, linhas("ligado", "ligado", "ligado"), { RECADOS_GERAL: valor })).toBe(false);
+    },
+  );
+
+  it.each(["", "   ", "ligado", "Ligado", "on", "ON", "true", "1"])(
+    "`.env` com %j deixa a decisão com a tela: não trava, e não religa o que a tela desligou",
+    (valor) => {
+      const ambiente = { RECADOS_GERAL: valor, RECADOS_AVISOS: valor, RECADOS_OPORTUNIDADES: valor };
+      const p = resolverPreferencias(linhas("ligado", "desligado", "ligado"), ambiente);
+      expect(p).toMatchObject({ geral: true, avisos: false, oportunidades: true });
+      expect(p.travadas).toEqual({ geral: false, avisos: false, oportunidades: false });
+    },
+  );
+
   it("`.env` com `desligado` vence o banco e trava; `.env` com `ligado` não religa", () => {
     const p = resolverPreferencias(linhas("ligado", "ligado", "ligado"), { RECADOS_GERAL: "desligado" });
     expect(p.geral).toBe(false);

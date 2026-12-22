@@ -3,7 +3,8 @@
  *
  * Sob demanda: só quando quem administra abre o sistema, no máximo a cada 6 h,
  * e 1 h depois de uma falha. Uma busca por vez por processo. O pedido é fixo e
- * igual para todos: sem cookie, sem versão do produto, sem identificador.
+ * igual para todos: sem cookie, sem versão do produto, sem identificador — e sem
+ * cabeçalho que a telemetria escreveria por conta própria (ver `foraDaTelemetria`).
  *
  * Quem chama decide ANTES se a busca pode sair (canal ativo, chaves, estreia);
  * aqui só se confere de novo o que é barato e não depende do banco.
@@ -11,14 +12,22 @@
  * A memória mora em `globalThis` pelo mesmo motivo do memo da marca: a rota e o
  * layout podem carregar cópias diferentes deste módulo.
  */
+import * as Sentry from "@sentry/nextjs";
+
 import { audit } from "@/lib/audit";
 import { env } from "@/lib/env";
-import { gravarLinhasDaInstalacao } from "@/lib/instalacao/config";
 import { logger } from "@/lib/logger";
 
 import { verificarArquivo, type ArquivoAceito } from "./assinatura";
 import { chavesEmVigor } from "./chaves";
-import { CHAVE, chaveDoPiso, gravarUmaVez, iso, type EstadoDosRecados } from "./estado";
+import {
+  CHAVE,
+  avancarVerificador,
+  gravarUmaVez,
+  lerVerificador,
+  type EstadoDoVerificador,
+  type EstadoDosRecados,
+} from "./estado";
 
 export const ORIGEM_DOS_RECADOS = "https://raw.githubusercontent.com/melgarafael/recados/main/v1/publicado.json";
 
@@ -26,6 +35,8 @@ export const LIMITE_DO_CORPO_BYTES = 512 * 1024;
 const TEMPO_MAXIMO_MS = 5_000;
 const VALIDADE_DO_CACHE_MS = 6 * 60 * 60 * 1000;
 const ESPERA_DEPOIS_DE_FALHA_MS = 60 * 60 * 1000;
+/** Quantas vezes o aceite é refeito quando outro processo grava o verificador no meio. */
+const TENTATIVAS_DE_ACEITE = 3;
 
 export type SituacaoDaBusca =
   | "ok"
@@ -99,10 +110,29 @@ export function pedidoDosRecados(): { readonly url: string; readonly init: Reque
   };
 }
 
+/**
+ * Roda o pedido FORA da telemetria. Com ela ligada, todo pedido de saída do
+ * servidor ganha dois cabeçalhos de rastreio, e um deles carrega a chave pública
+ * e a organização do Sentry de quem instalou — um identificador daquela
+ * instalação, entregue a cada busca.
+ *
+ * Num escopo sem cliente o SDK não tem o que escrever no pedido: nem cabeçalho,
+ * nem span. `suppressTracing` NÃO serve para isto: suspende os spans, e os
+ * cabeçalhos continuam saindo (medido no SDK 11.27.0). Quem vigia, a cada troca
+ * de versão do SDK, é `tests/unit/recados-pedido-sem-rastreio.test.ts`, que
+ * confere o que CHEGA a um servidor HTTP de verdade.
+ */
+function foraDaTelemetria<T>(pedir: () => Promise<T>): Promise<T> {
+  return Sentry.withScope((escopo) => {
+    escopo.setClient(undefined);
+    return pedir();
+  });
+}
+
 /** Passo 1 da regra de aceitação: status 200, até 512 KB lidos em fluxo, JSON válido. */
 async function baixar(): Promise<unknown> {
   const { url, init } = pedidoDosRecados();
-  const resposta = await fetch(url, init);
+  const resposta = await foraDaTelemetria(() => fetch(url, init));
   if (resposta.status !== 200 || !resposta.body) throw new Error(`status ${resposta.status}`);
   const leitor = resposta.body.getReader();
   const partes: Uint8Array[] = [];
@@ -121,8 +151,13 @@ async function baixar(): Promise<unknown> {
 }
 
 async function buscarEVerificar(estado: EstadoDosRecados, agora: number): Promise<void> {
-  // "Já buscou?" é fato gravado quando o PRIMEIRO pedido sai, dê certo ou não.
-  if (estado.primeiraBuscaEm === null) await gravarUmaVez(CHAVE.PRIMEIRA_BUSCA_EM, agora);
+  // "Já buscou?" é fato gravado ANTES de o primeiro pedido sair, dê ele certo ou
+  // não. Sem o registro o pedido não sai: a tela diria "nunca buscou" de uma
+  // instalação que já buscou. E não conta como tentativa — nenhuma foi feita.
+  if (estado.primeiraBuscaEm === null && (await gravarUmaVez(CHAVE.PRIMEIRA_BUSCA_EM, agora)) === "erro") {
+    logger.warn("recados: a primeira busca não pôde ser registrada — o pedido não saiu");
+    return;
+  }
 
   let corpo: unknown;
   try {
@@ -131,36 +166,56 @@ async function buscarEVerificar(estado: EstadoDosRecados, agora: number): Promis
     return falhou("indisponivel", agora, erro instanceof Error ? erro.message : String(erro));
   }
 
-  const resultado = verificarArquivo(corpo, {
-    chaves: chavesEmVigor(),
+  const chaves = chavesEmVigor();
+  let verificador: EstadoDoVerificador = {
     revogadas: estado.revogadas,
     pisos: estado.pisos,
-    agora,
-  });
-  if (resultado.situacao !== "aceito") return falhou(resultado.situacao, agora);
+    cru: estado.linhas.get(CHAVE.VERIFICADOR) ?? null,
+  };
+  for (let tentativa = 1; ; tentativa++) {
+    const resultado = verificarArquivo(corpo, {
+      chaves,
+      revogadas: verificador.revogadas,
+      pisos: verificador.pisos,
+      agora,
+    });
+    if (resultado.situacao !== "aceito") return falhou(resultado.situacao, agora);
 
-  // Revogações e pisos numa gravação só, ANTES de o arquivo valer. Sem ela, nada muda.
-  const linhas: Record<string, string> = {};
-  if (resultado.novasRevogadas.length > 0) {
-    linhas[CHAVE.CHAVES_REVOGADAS] = [...estado.revogadas, ...resultado.novasRevogadas].join(",");
+    // Revogações e marcas numa gravação só, ANTES de o arquivo valer. A gravação
+    // só passa sobre o estado que foi lido: se outro processo gravou no meio, o
+    // arquivo é verificado DE NOVO contra o que ele deixou. Ela é feita também
+    // quando nada muda (o mesmo arquivo rebuscado): é o que confirma que o piso
+    // usado na verificação ainda é o do banco. Sem gravar, o arquivo não vale.
+    const gravou = await avancarVerificador(verificador, resultado.pisos, resultado.novasRevogadas);
+    if (gravou === true) return aceitar(resultado.arquivo, resultado.conteudoNovo, resultado.novasRevogadas, agora);
+    if (gravou === "erro" || tentativa === TENTATIVAS_DE_ACEITE) return falhou("erro_interno", agora);
+
+    const relido = await lerVerificador(chaves.map((c) => c.id));
+    if (relido === "erro") return falhou("erro_interno", agora);
+    verificador = relido;
   }
-  for (const [id, piso] of resultado.pisos) linhas[chaveDoPiso(id)] = iso(piso);
-  if (!(await gravarLinhasDaInstalacao(linhas, null))) return falhou("erro_interno", agora);
+}
 
+async function aceitar(
+  arquivo: ArquivoAceito,
+  conteudoNovo: boolean,
+  revogadas: readonly string[],
+  agora: number,
+): Promise<void> {
   const m = memoria();
-  m.arquivo = resultado.arquivo;
+  m.arquivo = arquivo;
   m.confirmadoEm = agora;
   m.ultimaTentativa = { situacao: "ok", em: agora };
 
-  if (resultado.conteudoNovo) {
+  if (conteudoNovo) {
     await audit({
       action: "recados.recebidos",
       resourceType: "recados",
       metadata: {
-        emitido_em: resultado.arquivo.emitidoEm,
-        recados: resultado.arquivo.recados.length,
-        descartados: resultado.arquivo.descartados,
-        revogadas: resultado.novasRevogadas,
+        emitido_em: arquivo.emitidoEm,
+        recados: arquivo.recados.length,
+        descartados: arquivo.descartados,
+        revogadas,
       },
     });
   }

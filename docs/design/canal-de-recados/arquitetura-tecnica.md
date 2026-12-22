@@ -11,9 +11,9 @@ Marcas: **[visto]** = li no arquivo, com caminho:linha · **[medido]** = execute
 
 1. **O que é.** A equipe do projeto publica um arquivo de recados. Cada instalação o **busca**, ninguém o empurra, e só quem administra o sistema vê o conteúdo. Há dois tipos de recado: **avisos** (correção, segurança, versão) e **oportunidades** (conteúdo comercial de parceiros). Na tela, cada recado ganha **uma faixa no topo, uma vez**, e depois mora numa gaveta aberta por um ícone no cabeçalho. Quem escolhe a faixa é o servidor; quando desenhá-la (topo livre ou não) é a tela.
 2. **Onde fica o arquivo.** Um JSON estático no GitHub, num repositório público de nome neutro (`melgarafael/recados`). Nada de servidor, painel ou fila nova.
-3. **Autenticidade.** O arquivo leva uma ou mais assinaturas Ed25519. As chaves públicas vão embutidas na imagem, com papel de **uso** ou **reserva**. Só a reserva revoga. Há um piso anti-replay **por chave**. Quem só tem permissão de push no repositório não consegue publicar nada.
+3. **Autenticidade.** O arquivo leva uma ou mais assinaturas Ed25519. As chaves públicas vão embutidas na imagem, com papel de **uso** ou **reserva**. Só a reserva revoga. Há um piso anti-replay: arquivo mais velho que o último aceito não vale, seja de quem for a assinatura. Quem só tem permissão de push no repositório não consegue publicar nada.
 4. **Quando busca.** Sob demanda: no máximo **uma vez a cada 6 h**, e só quando quem administra abre o sistema. **A primeira busca só sai depois de a faixa de estreia ter aparecido no topo** (em qualquer aparelho), e só se a pessoa pediu para ver ou se passaram 24 h sem que ela desligasse.
-5. **Desligar.** Há uma **chave geral** e duas chaves por tipo. Toda escolha feita pela tela grava as três. Um tipo novo herda a chave de Oportunidades. No `.env`, só `desligado` vence o banco. Se a leitura falhar, nada é buscado.
+5. **Desligar.** Há uma **chave geral** e duas chaves por tipo. Toda escolha feita pela tela grava as três. Um tipo novo herda a chave de Oportunidades. No `.env`, qualquer valor que não seja vazio nem `ligado` desliga e trava. Se a leitura falhar, nada é buscado.
 6. **O leitor manda.** Aviso não carrega comercial: seu link só vai para uma **lista fechada de endereços compilada no produto**, e aviso crítico só para tela interna. Oportunidade só vai para um endereço da lista. Recado sem validade, ou com validade acima de 90 dias, é descartado. Há limites de quantidade e de frequência. Sem nenhuma confirmação válida em 72 h, nada é mostrado.
 7. **Conteúdo é dado.** Texto puro, sem HTML, sem markdown e sem transformar endereços em link. Recado não tem vídeo (o vídeo existe só na apresentação, que vem dentro do produto).
 8. **Zero migration.** Escolhas, estado da estreia e das faixas, as marcas de cada recado (anunciado, visto, dispensado), pisos e revogações ficam em linhas de `platform_config`, tabela que já existe. O conteúdo fica na memória do processo.
@@ -45,7 +45,7 @@ Marcas: **[visto]** = li no arquivo, com caminho:linha · **[medido]** = execute
               ├─ cache < 6 h ─► responde do cache                               │
               └─ senão (uma busca por vez) ─────────────────────────────────────┘
                      ▼
-              verificador (C2): assinaturas → revogação → janela → piso por chave → itens
+              verificador (C2): assinaturas → janela → revogação → piso → itens
                      ▼
               filtros de exibição: 72 h · validade · tipo × chaves · marca própria ·
                                    dispensado · limites (3 oport., 10 avisos)
@@ -140,13 +140,13 @@ O recado de oportunidade **não é publicado** enquanto houver qualquer `[...]` 
 **Chaves embutidas** (`lib/recados/chaves.ts`): lista de `{ id, papel: "uso" | "reserva", spki }`, com `id` em `[A-Z0-9]{1,8}` (ex.: `R1` de uso, `R0` de reserva). Verificação com `node:crypto`: `verify(null, dados, chavePublica, assinatura)`.
 [medido] No Node 22 (mesma versão principal da imagem, fora dela): uma chave Ed25519 gerada e cifrada com senha (PKCS#8, `createPrivateKey({ key, passphrase })`) assina sobre `"recados-v1\n" + conteudo`. A verificação dá `true` no original, `false` com um espaço a mais, e a senha errada é recusada.
 
-**Estado persistente do verificador** (C7): `RECADOS_CHAVES_REVOGADAS` (conjunto, só cresce) e `RECADOS_PISO_<ID>` (um instante por chave).
+**Estado persistente do verificador** (C7): uma linha só, `RECADOS_VERIFICADOR`, com as **chaves revogadas** (conjunto, só cresce) e a **marca** de cada chave: o maior `emitido_em` de um arquivo aceito que ela assinou. A marca fica também para a chave que já saiu da imagem. As duas coisas moram na mesma linha porque mudam juntas: ou o arquivo vale e as duas andam, ou nada muda.
 
 **Regra de aceitação, na ordem em que o verificador a executa:**
 
 1. **Resposta.** Status 200, corpo de no máximo 512 KB lido em fluxo (passou disso, corta e recusa) e JSON válido. Qualquer falha resulta em estado **`indisponivel`** (neutro), e o cache não muda.
 2. **Envelope.** Zod: `assinaturas` com 1 a 4 entradas `{ chave: string, assinatura: base64 de 64 bytes }` e `conteudo: string`. Falha resulta em **`ilegivel`** (neutro).
-3. **Revogadas.** Lê `RECADOS_CHAVES_REVOGADAS`. Se a leitura falhar, para sem mudar nada (estado **`erro_interno`**).
+3. **Revogadas e marcas.** Lê o estado do verificador. Se a leitura falhar, para sem mudar nada (estado **`erro_interno`**).
 4. **Classifica cada assinatura:**
    - chave fora da lista embutida → *desconhecida*, ignorada;
    - chave embutida e revogada → *revogada*, ignorada;
@@ -155,18 +155,14 @@ O recado de oportunidade **não é publicado** enquanto houver qualquer `[...]` 
    - havia alguma *inválida* (I) ou alguma *revogada* → **`recusado`**, estado de **segurança**: *"Um arquivo de recados foi recusado porque não pôde ser confirmado."* O caso coberto é o de alguém tentando publicar com chave errada ou com chave já revogada;
    - só havia *desconhecidas* → **`atualize`**, estado neutro: *"Atualize o sistema para voltar a receber recados."* O caso coberto é o da troca de chave em que esta imagem ficou para trás.
 6. **Conteúdo.** Faz o parse de `conteudo` e aplica o Zod do arquivo: `formato`, `emitido_em`, `chaves_revogadas` (lista de ids) e `recados` (lista de até 30 itens, sem validar os itens ainda). Se `formato` for maior que 1 → **`atualize`**. Qualquer outra falha → **`ilegivel`**.
-7. **Janela.** Se `emitido_em` for maior que agora + 24 h → **`recusado`**. Esse teto impede que uma chave comprometida empurre o próprio piso para o ano 3000 e bloqueie arquivos legítimos dela por mais que 24 h.
-8. **Piso por chave.** O piso de uma chave é `RECADOS_PISO_<ID>`. Quando a linha está ausente:
-   - para chave de **reserva**, não há piso;
-   - para chave de **uso**, vale o maior piso entre as chaves de uso não revogadas. Isso fecha a reexibição, por meio de uma chave nova, de um arquivo de transição já aceito.
+7. **Janela.** Se `emitido_em` for maior que agora + 24 h → **`recusado`**. Esse teto limita a 24 h o quanto uma chave comprometida consegue adiantar a própria marca; e o que ela adiantou sai da conta quando a reserva a revoga (passo 9).
+8. **Revogação.** Só se V contém uma chave de papel **reserva**: cada id de `chaves_revogadas` que a instalação conhece (está na lista embutida, ou já saiu dela mas deixou marca) e que **não** assinou este arquivo passa a revogado, se o arquivo for aceito. Uma revogação vinda de arquivo sem a reserva é ignorada.
+9. **Piso.** O piso é **um só**, para qualquer assinatura: a maior marca entre as chaves **não revogadas**, já contando as revogações do passo 8. O arquivo passa se `emitido_em ≥ piso`. Senão → **`replay`**: estado neutro, cache intocado, a última confirmação **não** é renovada, e nada do arquivo vale, nem a revogação que ele traz. **Igual passa**, porque é o mesmo arquivo de sempre, rebuscado a cada 6 h. **Mais velho não passa**, não importa qual chave o assinou.
 
-   O arquivo passa se existir `k` em V com `emitido_em ≥ piso(k)`. Senão → **`replay`**: estado neutro, cache intocado, e a última confirmação **não** é renovada. **Igual passa**, porque é o mesmo arquivo de sempre, rebuscado a cada 6 h. **Mais velho não passa.**
-9. **Revogação.** Só se V contém uma chave de papel **reserva**: cada id de `chaves_revogadas` que esteja na lista embutida, e que **não** seja uma chave que assinou este arquivo, entra em `RECADOS_CHAVES_REVOGADAS`. Isso é gravado **antes** de aceitar o arquivo. Se a gravação falhar, o arquivo é recusado sem mudar nada (**`erro_interno`**). Uma revogação vinda de arquivo sem a reserva é ignorada.
-10. **Atualiza os pisos**, sempre com `max`, nunca para trás:
-    - para cada `k` em V: `piso(k) ← max(piso(k), emitido_em)`;
-    - se V contém a reserva, para cada chave de uso `u`: `piso(u) ← max(piso(u), emitido_em)`. Assim, um arquivo de uso anterior à intervenção da reserva não volta.
+   A marca de uma chave revogada sai da conta. É a única coisa que faz o piso descer, e só a reserva revoga.
+10. **Grava**, numa escrita só e **antes** de aceitar: as revogações do passo 8 e a marca de cada `k` em V, sempre com `max`, nunca para trás (`marca(k) ← max(marca(k), emitido_em)`). A escrita só vale sobre o estado que foi lido: se outro processo do app gravou no meio, o estado é relido e o arquivo é verificado **de novo**, desde o passo 4, contra o que o outro deixou (até 3 vezes). A gravação é feita também quando nada muda (o mesmo arquivo rebuscado): é ela que confirma que o piso usado na verificação ainda é o do banco. Se a gravação falhar, ou se a disputa não acabar, o arquivo não vale (**`erro_interno`**) e nada muda.
 11. **Itens.** Cada recado passa pelo Zod do item (C3). Item inválido é descartado sozinho e contado em `descartados`. Se dois itens tiverem o mesmo `id`, fica o primeiro.
-12. **Aceita.** Guarda na memória o conteúdo, a hora da **última confirmação** e `descartados`. Se `emitido_em` passou do piso anterior (conteúdo novo), audita `recados.recebidos`.
+12. **Aceita.** Guarda na memória o conteúdo, a hora da **última confirmação** e `descartados`. Se `emitido_em` passou do piso, ou se o arquivo revogou uma chave (conteúdo novo), audita `recados.recebidos`. O mesmo arquivo rebuscado não audita.
 13. **Regra das 72 h** (aplicada a cada exibição, não na busca). Se a última confirmação tem mais de 72 h, nada é mostrado, e o estado passa a ser **`sem_confirmacao`**: *"Não foi possível confirmar os recados nos últimos 3 dias. Nada é mostrado até a próxima busca dar certo."* Esse estado é distinto de "Nenhum recado por enquanto". É a retirada que não depende de chave nenhuma.
 
 Em `recusado`, `replay`, `atualize`, `ilegivel` e `indisponivel`, o que já está na tela continua sendo o último conteúdo confirmado, até a regra das 72 h. A tela mostra o estado. Auditoria: `recados.recusados`, só na **transição** para `recusado` (repetir a cada hora seria ruído).
@@ -174,8 +170,10 @@ Em `recusado`, `replay`, `atualize`, `ilegivel` e `indisponivel`, o que já est�
 **Por quê.**
 - Um arquivo forjado chegaria a todas as instalações com o canal ligado, com um botão.
 - Várias assinaturas evitam que a troca de chave mostre alarme falso nas instalações antigas.
-- O piso por chave impede que um arquivo antigo, assinado pela reserva e reenviado por quem só tem push, rebaixe o piso e ressuscite um recado retirado.
-- O `max` nos pisos impede que a intervenção da reserva readmita um arquivo que a chave comprometida datou no futuro.
+- O piso é um só porque "mais velho não passa" é uma regra sobre o **arquivo**, não sobre quem o assinou. Com um piso para cada chave, o último arquivo de uma chave que não assinou o mais recente (a reserva, a chave antiga de uma troca) continuaria aceitável: o host poderia servi-lo de novo, o recado retirado voltaria, e cada busca renovaria a confirmação das 72 h.
+- A conta é feita sobre uma marca **por chave**, e não sobre um número só, por causa da emergência (C13). Uma chave de uso comprometida consegue adiantar a data em até 24 h (passo 7), e a reserva precisa tirar essa data do caminho na hora, com um arquivo datado de agora. Tirar da conta a marca da chave revogada faz exatamente isso e não abre mais nada: as marcas das chaves que seguem valendo continuam barrando tudo que é mais velho que elas, e depois da revogação o canal segue com arquivos de agora.
+- Um arquivo antigo da reserva não reabre o piso. Se as revogações que ele traz já foram aplicadas, ele não desce piso nenhum: vale a regra comum, e ele só passa se nada mais novo foi aceito depois dele. Se não foram, ele só passa por cima de arquivos assinados **apenas** pelas chaves que ele revoga, que é o que a reserva declarou sem valor.
+- A gravação condicionada ao estado lido existe porque pode haver mais de um processo do app: uma escrita cega devolveria ao banco a marca que este processo leu antes, por cima da que o outro acabou de subir.
 - A regra das 72 h tira tudo do ar mesmo que se percam as duas chaves.
 
 **Alternativas descartadas.**
@@ -183,7 +181,7 @@ Em `recusado`, `replay`, `atualize`, `ilegivel` e `indisponivel`, o que já est�
 - Hash de conteúdo, como nas extensões: dá integridade, não autenticidade.
 - Assinar no CI: a chave passaria a morar na conta que ela deveria proteger.
 
-**Risco que sobra.** Uma instalação nova de versão antiga, ou um banco restaurado de backup anterior a uma revogação, aceita a chave revogada até buscar o arquivo que traz a revogação. Uma instalação que nunca buscou aceita, como primeiro arquivo, qualquer arquivo validamente assinado que o host lhe sirva. As duas coisas ficam limitadas pela lista fechada (C3), pela validade de 90 dias e pelo piso, que só sobe dali em diante.
+**Risco que sobra.** Uma instalação nova de versão antiga, ou um banco restaurado de backup anterior a uma revogação, aceita a chave revogada até buscar o arquivo que traz a revogação. Uma instalação que nunca buscou aceita, como primeiro arquivo, qualquer arquivo validamente assinado que o host lhe sirva. As duas coisas ficam limitadas pela lista fechada (C3), pela validade de 90 dias e pelo piso, que só sobe dali em diante. O arquivo é reconhecido pelo `emitido_em`: dois arquivos diferentes com o mesmo instante, ao milissegundo, valeriam um pelo outro, e o assinador (C14) sempre usa a hora corrente. Quem controla o que o host serve consegue **reter** um arquivo mais novo, e a instalação segue mostrando o último que aceitou: isso atrasa um recado, não traz de volta o que saiu. Uma linha `RECADOS_VERIFICADOR` ilegível vale como linha vazia (com aviso no log) e é refeita no próximo aceite; recusar dali em diante calaria o canal até alguém consertar o banco à mão.
 
 ---
 
@@ -258,7 +256,7 @@ A moldura **não** pode afirmar "não é propaganda": o leitor não lê intenç�
 - `fetch(ORIGEM, { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5_000), headers: { accept: "application/json" } })`, com o corpo lido em fluxo até 512 KB;
 - a rota espera a busca por no máximo 5 s. O que atrasa é o painel de recados (uma chamada do navegador), nunca a renderização da página.
 
-[medido] O que esse `fetch` envia: `accept: application/json`, `accept-language: *`, `sec-fetch-mode: cors`, `user-agent: node`, `pragma`, `cache-control: no-cache` e `accept-encoding`. Sem cookie, sem versão do produto, sem identificador. O `raw.githubusercontent.com` responde `HTTP/2 200` sem `location` e com `cache-control: max-age=300`, então `redirect: "error"` não quebra o caminho normal.
+[medido] O que esse `fetch` envia: `accept: application/json`, `accept-language: *`, `sec-fetch-mode: cors`, `user-agent: node`, `pragma`, `cache-control: no-cache` e `accept-encoding`. Sem cookie, sem versão do produto, sem identificador. Com a telemetria ligada (`SENTRY_DSN`), o SDK acrescentaria a todo `fetch` de saída do servidor os cabeçalhos `sentry-trace` e `baggage`, e o segundo leva a chave pública e a organização do Sentry de quem instalou: um identificador daquela instalação. Por isso este pedido roda fora da telemetria, num escopo sem cliente (`foraDaTelemetria` em `lib/recados/busca.ts`); `suppressTracing` não basta, porque suspende os spans e deixa os cabeçalhos. [medido] No SDK 11.27.0, contra um servidor HTTP local: `fetch` comum chega com os dois cabeçalhos; com `suppressTracing`, também; no escopo sem cliente, sem nenhum. O `raw.githubusercontent.com` responde `HTTP/2 200` sem `location` e com `cache-control: max-age=300`, então `redirect: "error"` não quebra o caminho normal.
 
 **Diferente do molde `sync-model-catalog`.** Lista vazia é **válida**: é como a equipe tira tudo do ar. A sanidade está nos limites e na regra de aceitação (C2), não num piso de quantidade como o de `lib/ai/catalogo/models-dev.ts:86-96` [visto].
 
@@ -280,7 +278,7 @@ A moldura **não** pode afirmar "não é propaganda": o leitor não lê intenç�
    - **(b)** passaram **24 h** desde `RECADOS_AVISO_EXIBIDO_EM`, e a chave geral e algum tipo continuam ligados.
 3. **Não liberam:** "Ver como funciona", o X da faixa de estreia (que se chama **"Fechar"** e só fecha), abrir Configurações e navegar pelo sistema.
 4. **A faixa de estreia sai** quando é fechada no X (`evento: "estreia_fechada"`, grava `RECADOS_ESTREIA_FECHADA_EM`), quando a apresentação é aberta (`evento: "apresentacao_aberta"`, grava `RECADOS_APRESENTACAO_VISTA_EM` e, se ausente, `RECADOS_AVISO_EXIBIDO_EM`) ou 24 h depois de `RECADOS_AVISO_EXIBIDO_EM`, o que vier primeiro. Não volta. O servidor a devolve como `faixa.tipo: "estreia"` (C12) enquanto nenhuma dessas três condições valeu.
-5. **"Já buscou?"** é um fato gravado, não um estado da faixa: `RECADOS_PRIMEIRA_BUSCA_EM` é gravado (uma vez) quando a primeira requisição **sai**, dê certo ou não. É o que escolhe a frase da confirmação de "Desligar":
+5. **"Já buscou?"** é um fato gravado, não um estado da faixa: `RECADOS_PRIMEIRA_BUSCA_EM` é gravado (uma vez) **antes** de a primeira requisição sair, dê ela certo ou não. Se a gravação falhar, a requisição não sai, e isso não conta como tentativa: sem o registro, a tela diria "não chegou a buscar" de uma instalação que já buscou. É o que escolhe a frase da confirmação de "Desligar":
    - sem a linha: *"Recados desligados. Seu sistema não chegou a buscar nada."*;
    - com a linha: *"Recados desligados. Seu sistema não busca mais nada."*
 6. **"Apresentação vista?"** escolhe para onde o ícone do cabeçalho abre a gaveta: na apresentação enquanto `RECADOS_APRESENTACAO_VISTA_EM` não existe, na lista depois.
@@ -336,11 +334,11 @@ A estreia usa a rota dela (item 1 e 4), não esta. A de segurança não chama `e
 
 Resolução de cada chave, nesta ordem:
 1. leitura do banco falhou → **todas desligadas, nada é buscado**;
-2. `.env` com **`desligado`** → desligada, mesmo que o banco diga `ligado`, e a tela mostra a chave travada: *"Desligado por quem administra o servidor."*;
+2. `.env` com **qualquer valor que não seja vazio nem `ligado`** → desligada, mesmo que o banco diga `ligado`, e a tela mostra a chave travada: *"Desligado por quem administra o servidor."* Vale para `desligado`, `off`, `false` e `0`, em maiúsculas ou não, e também para o valor digitado errado: quem escreveu algo ali quis desligar, e o que o sistema não reconhece cai do lado de não buscar. É a mesma regra da linha do banco (item 3), e a chave travada na tela deixa o engano à vista;
 3. linha no banco → o valor dela (qualquer coisa que não seja `ligado` conta como desligado);
 4. sem linha → **ligado** (o padrão). Só chega aqui quem nunca escolheu nada, porque a primeira escolha grava as três linhas.
 
-Um `.env` com `ligado` é ignorado: ele nunca religa o que alguém desligou pela tela.
+Um `.env` com `ligado` (ou `on`, `true`, `1`) é ignorado: ele nunca religa o que alguém desligou pela tela.
 
 Efetivo por tipo:
 - `aviso` = geral **e** avisos;
@@ -391,7 +389,7 @@ A coluna "conta como pedido" é calculada pela rota de preferências, comparando
 | Marcas | `RECADOS_MARCAS` | JSON `{"<id>":"anunciado"\|"visto"\|"dispensado"}`, por instalação, podado na escrita para os ids do arquivo atual. Só anda para a frente (`anunciado` → `visto` → `dispensado`); a única volta é o "Desfazer" de dispensar, que devolve a `visto` |
 | Faixa | `RECADOS_FAIXA_EM_EXIBICAO` | JSON `{"ids":[…],"desde":"<ISO-8601>"}`; ausente quando nenhuma faixa comum está em exibição |
 | Limite | `RECADOS_ULTIMA_FAIXA_OPORTUNIDADE_EM` | ISO-8601 |
-| Verificador | `RECADOS_PISO_<ID>` (um por chave), `RECADOS_CHAVES_REVOGADAS` | ISO-8601 / ids separados por vírgula |
+| Verificador | `RECADOS_VERIFICADOR` | JSON `{"pisos":{"<ID>":"<ISO-8601>"},"revogadas":["<ID>"]}`, gravado só sobre o valor que foi lido (C2, passo 10). As linhas do formato anterior, `RECADOS_PISO_<ID>` e `RECADOS_CHAVES_REVOGADAS`, são lidas e somadas (vale a marca maior; revogada continua revogada) e não são mais escritas |
 | Memória do processo | conteúdo confirmado, hora da última confirmação, estado e última falha | — |
 
 **Por quê.**
@@ -487,7 +485,7 @@ A reação a uma oportunidade se mede **no destino** (cliques e cadastros, com U
 **Decisão.** Tudo vem na imagem do `app`:
 - não há schema novo, então o passo do baseline no `update.sh` não muda;
 - não há cron;
-- as variáveis novas são **opcionais, com padrão vazio**: `RECADOS_GERAL`, `RECADOS_AVISOS`, `RECADOS_OPORTUNIDADES` (só `desligado` tem efeito), `RECADOS_ORIGEM` e `RECADOS_CHAVE_PUBLICA`. Seguem o padrão de `lib/env.ts:124,686` (`z.string().optional().default("")`) [visto] e entram em `.env.example`.
+- as variáveis novas são **opcionais, com padrão vazio**: `RECADOS_GERAL`, `RECADOS_AVISOS`, `RECADOS_OPORTUNIDADES` (vazio ou `ligado` deixam a decisão com a tela; qualquer outro valor desliga e trava, C6), `RECADOS_ORIGEM` e `RECADOS_CHAVE_PUBLICA`. Seguem o padrão de `lib/env.ts:124,686` (`z.string().optional().default("")`) [visto] e entram em `.env.example`.
 - `RECADOS_ORIGEM` e `RECADOS_CHAVE_PUBLICA` servem ao e2e e a um fork com canal próprio. **A chave pública do `.env` substitui as embutidas, não soma**: o canal de um fork nunca se mistura com o nosso, e uma origem trocada sem a chave dela não mostra nada.
 - **Rollback** (código antigo sobre banco novo): o código ignora as linhas `RECADOS_*` e não busca nada.
 - Fragmento `.changes/<n>-canal-de-recados.md` com `impacto: capacidade_nova` e `secao: adicionado`. Versão minor.
@@ -498,13 +496,18 @@ A reação a uma oportunidade se mede **no destino** (cliques e cadastros, com U
 
 ### C12. API para a tela
 
-Todas as rotas exigem `podeVerRecados` (403 sem busca), usam `ok()`/`fail()` e `force-dynamic`. A escrita segue o padrão de `escritaDeAdminOuRecusa` (`app/actions/settings/updateModuloDaInstalacao.ts:57`) [visto].
+Todas as rotas exigem `podeVerRecados` (403 sem busca), usam `ok()`/`fail()` e `force-dynamic`. Há três réguas:
+
+- **Leitura** (`GET`): sessão + `podeVerRecados`.
+- **Registro do que a tela mostrou** (`aviso_exibido`, `estreia_fechada` e `apresentacao_aberta` da estreia; os eventos da faixa; as marcas): a régua da leitura, mais `requireSupportWrite`. Não exige código provado na sessão: é contabilidade de exibição, e sem ela o canal não funcionaria para quem navega em aparelho confiável — a hora do aviso de estreia nunca seria gravada e a mesma faixa voltaria a cada carregamento. A tela tenta de novo a cada leitura do painel enquanto o registro não chega.
+- **Escolha de quem administra** (`PATCH /preferencias` e o evento `pediu_para_ver`, que adianta a primeira busca): o registro, mais `requirePlatformAdminEscrita` — o padrão de `escritaDeAdminOuRecusa` (`app/actions/settings/updateModuloDaInstalacao.ts:57`) [visto]. Aqui o desafio de verificação em duas etapas é esperado, e a tela leva a ele.
+
 
 | Rota | Faz | Audita |
 |---|---|---|
 | `GET /api/v1/system/recados` | aplica C5 e C6, pode buscar (C4), filtra, escolhe a faixa (C5a) e devolve | não (leitura). Os efeitos do sistema (`recados.recebidos`, `recados.recusados`) auditam só quando acontecem |
 | `POST /api/v1/system/recados/estreia` `{ evento: "aviso_exibido" \| "estreia_fechada" \| "apresentacao_aberta" \| "pediu_para_ver" }` | grava uma vez (C5) | `recados.estreia` `{ evento }`, só na primeira gravação |
-| `PATCH /api/v1/system/recados/preferencias` `{ geral?, avisos?, oportunidades?, origem: "configuracoes" \| "estreia" \| "recado" }` | grava **as três** linhas (C6). Com `origem: "configuracoes"` e alguma chave passando de desligada para ligada no estado efetivo, grava também `RECADOS_PEDIU_PARA_VER_EM` (se ausente). Tentar ligar uma chave travada pelo `.env` responde `409 recados_travado_pelo_servidor` (código novo em `lib/api/errors.ts`) | `recados.preferencias_alteradas` `{ de, para, origem }` |
+| `PATCH /api/v1/system/recados/preferencias` `{ geral?, avisos?, oportunidades?, origem: "configuracoes" \| "estreia" \| "recado" }` | sobrescreve só as chaves que o pedido nomeia; as outras ganham linha se ainda não tinham (C6), de modo que duas escolhas simultâneas não religam o que a outra desligou. Com `origem: "configuracoes"` e alguma chave passando de desligada para ligada no estado efetivo, grava também `RECADOS_PEDIU_PARA_VER_EM` (se ausente). Tentar ligar uma chave travada pelo `.env` responde `409 recados_travado_pelo_servidor` (código novo em `lib/api/errors.ts`) | `recados.preferencias_alteradas` `{ de, para, origem }` |
 | `POST /api/v1/system/recados/faixa` `{ evento: "exibida" \| "encerrada", ids: string[] }` | C5a: marca `anunciado`, grava ou apaga `RECADOS_FAIXA_EM_EXIBICAO` e a hora da última faixa de oportunidade. Ids que não são os da faixa escolhida agora são ignorados | `recados.faixa` `{ evento, ids }`, só quando algo mudou |
 | `PATCH /api/v1/system/recados/marcas` `{ marcas: { "<id>": "visto" \| "dispensado" } }` | grava em `RECADOS_MARCAS`, em lote: abrir a gaveta marca todos os listados como `visto` numa chamada só (o crítico só ao ser aberto) | `recados.marcado` `{ marcas }`, só quando algo mudou |
 
@@ -604,7 +607,7 @@ Os valores de `situacao` são `ok`, `nunca_buscou`, `ainda_nao_buscou_desde_que_
 
 | Promessa | Teste | Tipo |
 |---|---|---|
-| Os dois tipos (ou a chave geral) desligados → **zero** `fetch` | `lib/recados/busca.test.ts`: espião em `globalThis.fetch`. Geral desligada → 0; avisos e oportunidades desligados → 0; **leitura das chaves em erro** → 0; `.env` `desligado` com banco `ligado` → 0 | unit |
+| Os dois tipos (ou a chave geral) desligados → **zero** `fetch` | `lib/recados/busca.test.ts`: espião em `globalThis.fetch`. Geral desligada → 0; avisos e oportunidades desligados → 0; **leitura das chaves em erro** → 0; `.env` `desligado`, `off`, `FALSE`, `0` ou um valor digitado errado, com banco `ligado` → 0; **a primeira busca que não pôde ser registrada** → 0 | unit |
 | **Zero busca antes da estreia** | mesmo arquivo: sem `RECADOS_AVISO_EXIBIDO_EM` → 0; exibido há 23 h, sem (a) → 0; exibido há 24 h → 1; com `RECADOS_PEDIU_PARA_VER_EM` → 1; `estreia_fechada` e `apresentacao_aberta` não gravam `RECADOS_PEDIU_PARA_VER_EM` → 0 | unit |
 | **Só ligar uma chave em Configurações é pedido** | `lib/recados/preferencias.test.ts`, sobre a função que a rota de preferências usa: `origem: "configuracoes"` com uma chave passando de desligada para ligada → grava `RECADOS_PEDIU_PARA_VER_EM`; `"configuracoes"` desligando uma e deixando a outra ligada → não grava; "Desligar tudo" → não grava; `origem: "estreia"` com "Manter só os avisos" ou "Desfazer", que religam → não grava; `origem: "recado"` → não grava | unit |
 | **A faixa de estreia só conta quando aparece** | `components/recados/FaixaDeRecado.test.tsx`: a de estreia **empilha** (C5): com outra faixa na pilha ela é desenhada mesmo assim, e o `aviso_exibido` sai uma vez, quando ela é desenhada. (Esta linha dizia que ela esperava o topo livre; o desenho e o código dizem que empilha.) | unit (RTL) |
@@ -612,7 +615,11 @@ Os valores de `situacao` são `ok`, `nunca_buscou`, `ainda_nao_buscou_desde_que_
 | **Tipo novo não nasce ligado** | `lib/recados/preferencias.test.ts`: um tipo fictício acrescentado à tabela de tipos, sem linha própria. Com a geral desligada → desligado; com oportunidades desligadas → desligado | unit |
 | **Nenhuma sequência de cliques religa oportunidades por omissão** | mesmo arquivo: gera sequências de ações (Desligar, Manter só avisos, ligar avisos, Desfazer, Não receber oportunidades) que nunca **ligam** oportunidades explicitamente. Depois de qualquer "Desligar", oportunidades ficam desligadas | unit (propriedade) |
 | `.env` `ligado` não religa | mesmo arquivo | unit |
-| Regra de aceitação | `lib/recados/assinatura.test.ts`, com chaves geradas no teste, um caso por passo de C2: 1 byte trocado; chave desconhecida → `atualize`; inválida → `recusado`; revogada → `recusado`; revogação sem reserva ignorada; reserva não se revoga; `emitido_em` > agora + 24 h; **mesmo arquivo rebuscado passa (≥)**; arquivo mais antigo → `replay`; **reserva antiga reenviada é recusada pelo piso dela**; reserva sobe o piso da chave de uso com `max` (nunca desce); chave de uso nova herda o maior piso; lista vazia assinada passa. As 72 h sem confirmação → nada mostrado estão em `lib/recados/busca.test.ts` | unit |
+| Regra de aceitação | `lib/recados/assinatura.test.ts`, com chaves geradas no teste, um caso por passo de C2: 1 byte trocado; chave desconhecida → `atualize`; inválida → `recusado`; revogada → `recusado`; revogação sem reserva ignorada; reserva não se revoga; reserva revoga chave que já saiu da imagem mas deixou marca; `emitido_em` > agora + 24 h; **mesmo arquivo rebuscado passa (≥)**; arquivo mais antigo → `replay`, **seja de quem for a assinatura**; marca de chave revogada sai da conta; arquivo barrado não revoga nada; lista vazia assinada passa | unit |
+| **O piso vale na ordem em que os arquivos chegam** | mesmo arquivo, com uma instalação simulada que recebe os arquivos em sequência: reserva e depois chave de uso (o da reserva não volta); arquivo de transição das duas chaves de uso; último arquivo de uma chave que parou de assinar; **emergência** (a reserva revoga na hora a chave que adiantou a data, e o canal segue com arquivos de agora); o arquivo de emergência servido de novo depois de substituído; reserva antiga que não revoga quem segura o piso. E **todas as ordens de 4 arquivos** de um conjunto de 7, conferidas contra a regra escrita em termos de arquivos: nada passa por cima de um aceito mais novo que ainda tenha chave valendo, só a reserva revoga, nada é barrado sem motivo, e rebuscar não muda nada | unit |
+| **O piso mora no banco e não regride** | `lib/recados/busca.test.ts`: arquivo mais velho → `replay`, sem renovar a confirmação das 72 h; o piso depois de um reinício do processo; marca que não pôde ser gravada → o arquivo não vale; **dois processos** (o outro gravou no meio → verifica de novo, não regride, nem com o mesmo arquivo rebuscado; soma em vez de sobrescrever; disputa sem fim → `erro_interno`); estado no formato anterior continua valendo. As 72 h sem confirmação → nada mostrado estão no mesmo arquivo. `lib/recados/estado.test.ts` passa pela consulta de verdade de `lib/instalacao/config.ts`, sobre uma tabela em memória que aplica os filtros: a gravação só passa sobre o valor que foi lido. A atomicidade no Postgres não é exercitada por teste | unit |
+| **O pedido não leva cabeçalho da telemetria** | `tests/unit/recados-pedido-sem-rastreio.test.ts`: servidor `node:http` de verdade, Sentry inicializado por `sentry.server.config.ts` com DSN falso; o controle (um `fetch` comum **chega** com `sentry-trace` e `baggage`) e a busca pelo caminho real, que chega só com `accept` e os cabeçalhos do próprio `fetch` | unit |
+| **Id de recado é só um nome** | `lib/recados/faixa.test.ts` e `lib/recados/busca.test.ts`: recado com id `constructor` ganha a faixa de segurança, é marcado em lote e lido de volta | unit |
 | Conteúdo nunca vira HTML | `components/recados/GavetaDeRecados.test.tsx` (e `lib/recados/conteudo.test.ts`, do lado do leitor): corpo com `<script>`/`<img onerror>` aparece literal; URL no corpo não vira `<a>` | unit (RTL) |
 | **Lista fechada por endereço** | `lib/recados/destinos.test.ts`: crítico com URL externa → descartado; aviso para a raiz do repositório, uma issue ou `github.com/outro/...` → descartado; oportunidade para `docs.google.com/forms/...`, um host com sufixo enganoso, homógrafo, `%2e`, porta, usuário, fragmento ou query não-UTM → descartada; URL diferente da forma normalizada → descartada | unit |
 | Limites do leitor | `lib/recados/conteudo.test.ts`: 4 oportunidades → 3 mais recentes; 11 avisos → 10; `expira_em` ausente ou > 90 dias → descartado; campo `video` → descartado; tipo desconhecido → descartado sem derrubar os outros | unit |
@@ -651,7 +658,7 @@ Não há teste novo de invariante de banco, porque não há schema novo.
 
 > ### T9 — Recado remoto exibido a todas as instalações 🟠 INFERIDO (impacto), MITIGADO por desenho
 >
-> O canal de recados (`lib/recados/`) mostra a quem administra cada instalação o conteúdo de um arquivo público (`raw.githubusercontent.com/melgarafael/recados`). **A raiz de confiança é o ambiente de assinatura e o histórico do produto.** Push no repositório de recados sozinho não publica nada: o arquivo precisa de assinatura Ed25519 de uma chave embutida na imagem (`lib/recados/chaves.ts`). O que um recado consegue fazer é limitado por regras compiladas no produto: links só para a lista fechada de endereços (`lib/recados/destinos.ts`), aviso crítico só para tela interna, validade obrigatória de no máximo 90 dias, no máximo 3 oportunidades e 10 avisos, texto puro. Mudar essas regras exige uma versão nova do produto, publicada pela mesma conta e pela mesma esteira (`.github/workflows/publish-image.yml:21-24`) que já publicam a imagem. Por isso o canal não cria uma raiz nova: ele acrescenta a **urgência** de um conteúdo que chega sem ninguém atualizar. As defesas: revogação só pela chave reserva, piso anti-replay por chave, nada mostrado depois de 72 h sem confirmação, e nada buscado antes da estreia nem com a chave geral desligada.
+> O canal de recados (`lib/recados/`) mostra a quem administra cada instalação o conteúdo de um arquivo público (`raw.githubusercontent.com/melgarafael/recados`). **A raiz de confiança é o ambiente de assinatura e o histórico do produto.** Push no repositório de recados sozinho não publica nada: o arquivo precisa de assinatura Ed25519 de uma chave embutida na imagem (`lib/recados/chaves.ts`). O que um recado consegue fazer é limitado por regras compiladas no produto: links só para a lista fechada de endereços (`lib/recados/destinos.ts`), aviso crítico só para tela interna, validade obrigatória de no máximo 90 dias, no máximo 3 oportunidades e 10 avisos, texto puro. Mudar essas regras exige uma versão nova do produto, publicada pela mesma conta e pela mesma esteira (`.github/workflows/publish-image.yml:21-24`) que já publicam a imagem. Por isso o canal não cria uma raiz nova: ele acrescenta a **urgência** de um conteúdo que chega sem ninguém atualizar. As defesas: revogação só pela chave reserva, piso anti-replay (arquivo mais velho que o último aceito não vale, seja de quem for a assinatura), nada mostrado depois de 72 h sem confirmação, e nada buscado antes da estreia nem com a chave geral desligada.
 >
 > **Ressalva:** quem compromete o ambiente de assinatura publica um recado válido em até 6 h, com texto à escolha e com link apenas para os destinos já permitidos. A cerimônia de chaves e o isolamento desse ambiente não estão no CI. A verificação com a chave **real** só é exercitada pelo `scripts/recados/conferir.ts`. A lista fechada não foi testada contra redirecionador aberto no host do parceiro.
 
@@ -660,12 +667,12 @@ Não há teste novo de invariante de banco, porque não há schema novo.
 ### C17. Fatias de entrega
 
 **Fatia 1: a estreia.** Tudo o que precisa estar na **primeira** imagem, porque quem não atualiza fica com ela para sempre:
-- **o verificador inteiro** (C2): várias assinaturas, papéis de chave, revogação só pela reserva, piso por chave com `max` e herança, janela de 24 h, os estados `atualize` e `recusado`, a regra das 72 h;
+- **o verificador inteiro** (C2): várias assinaturas, papéis de chave, revogação só pela reserva, piso único sobre a marca de cada chave (com `max`, e sem a marca da chave revogada), janela de 24 h, os estados `atualize` e `recusado`, a regra das 72 h;
 - **a lista fechada de destinos** e as regras de forma de URL (C3), incluindo a ação interna para Atualização (o crítico só aceita esse destino);
 - **os limites do leitor**: 3 oportunidades, 10 avisos, validade de no máximo 90 dias e obrigatória, recado sem vídeo, tipo desconhecido descartado;
 - **a regra da estreia** (C5), com a faixa de estreia e a apresentação dentro do produto;
 - **as faixas do topo** (C5a): a escolha no servidor, uma por vez, a espera pelo topo livre, a de segurança e a de estreia empilhando, a faixa de oportunidade 1 vez a cada 7 dias, e as marcas `anunciado`/`visto`/`dispensado`. Vão na primeira imagem porque "uma vez por recado" e "1 vez a cada 7 dias" são regra do leitor, e um leitor que não as tenha mostraria faixa a cada recado para sempre;
-- **a chave geral** e as três linhas gravadas em toda escolha, com o `.env` só como `desligado`, e o pedido para ver só pela origem `configuracoes` (C6);
+- **a chave geral** e as três linhas gravadas em toda escolha, com o `.env` só para desligar, e o pedido para ver só pela origem `configuracoes` (C6);
 - `podeVerRecados`, o leitor de marca com erro, o ícone do cabeçalho com o corte de largura do celular (C8), as cinco rotas, a página e a gaveta (do desenho visual), o README, a linha do `install.sh`, o T9, o mapa vivo, `.changes/`, os testes de C15 e o e2e;
 - fora do código: o assinador e o conferidor, e as ações do mantenedor (criar o repositório `recados` e fazer a cerimônia de chaves no ambiente de assinatura).
 

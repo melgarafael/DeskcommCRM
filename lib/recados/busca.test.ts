@@ -15,7 +15,10 @@ const h = vi.hoisted(() => ({
   linhas: new Map<string, string>(),
   leituras: 0,
   leituraFalha: false,
-  gravacaoFalha: false,
+  /** As linhas que o banco recusa gravar. */
+  naoGrava: new Set<string>(),
+  /** Roda UMA vez entre a leitura e a gravação do verificador: é o outro processo do app gravando. */
+  noMeio: null as null | (() => void),
   marca: "produto" as "produto" | "propria" | "erro",
   env: {
     RECADOS_GERAL: "",
@@ -40,25 +43,41 @@ vi.mock("@/lib/branding/instalacao", () => ({
   marcaDaInstalacaoOuErro: async () =>
     h.marca === "erro" ? "erro" : h.marca === "propria" ? { app_name: "Acme CRM", logo_url: null } : null,
 }));
-vi.mock("@/lib/instalacao/config", () => ({
-  linhasDaInstalacao: async (chaves: readonly string[]) => {
-    h.leituras += 1;
-    return h.leituraFalha ? "erro" : new Map([...h.linhas].filter(([chave]) => chaves.includes(chave)));
-  },
-  gravarLinhasDaInstalacao: async (valores: Record<string, string>) => {
-    if (h.gravacaoFalha) return false;
-    for (const [chave, valor] of Object.entries(valores)) h.linhas.set(chave, valor);
-    return true;
-  },
-  gravarSeAusente: async (chave: string, valor: string) => {
-    if (!h.linhas.has(chave)) h.linhas.set(chave, valor);
-    return h.linhas.get(chave) ?? null;
-  },
-  voltarAoAmbiente: async (chave: string) => {
-    h.linhas.delete(chave);
-    return { ok: true };
-  },
-}));
+vi.mock("@/lib/instalacao/config", () => {
+  const oOutroProcessoGrava = () => {
+    const grava = h.noMeio;
+    h.noMeio = null;
+    grava?.();
+  };
+  return {
+    linhasDaInstalacao: async (chaves: readonly string[]) => {
+      h.leituras += 1;
+      return h.leituraFalha ? "erro" : new Map([...h.linhas].filter(([chave]) => chaves.includes(chave)));
+    },
+    gravarLinhasDaInstalacao: async (valores: Record<string, string>) => {
+      if (Object.keys(valores).some((chave) => h.naoGrava.has(chave))) return false;
+      for (const [chave, valor] of Object.entries(valores)) h.linhas.set(chave, valor);
+      return true;
+    },
+    gravarSeAusente: async (chave: string, valor: string) => {
+      if (h.naoGrava.has(chave)) return null;
+      if (chave === "RECADOS_VERIFICADOR") oOutroProcessoGrava();
+      if (!h.linhas.has(chave)) h.linhas.set(chave, valor);
+      return h.linhas.get(chave) ?? null;
+    },
+    trocarLinhaDaInstalacao: async (chave: string, anterior: string, novo: string) => {
+      if (h.naoGrava.has(chave)) return "erro";
+      oOutroProcessoGrava();
+      if (h.linhas.get(chave) !== anterior) return false;
+      h.linhas.set(chave, novo);
+      return true;
+    },
+    voltarAoAmbiente: async (chave: string) => {
+      h.linhas.delete(chave);
+      return { ok: true };
+    },
+  };
+});
 
 import { DEFAULT_APP_NAME, enderecoDoPedidoDeEstrela } from "@/lib/branding";
 
@@ -116,7 +135,8 @@ beforeEach(() => {
   h.linhas.clear();
   h.leituras = 0;
   h.leituraFalha = false;
-  h.gravacaoFalha = false;
+  h.naoGrava.clear();
+  h.noMeio = null;
   h.marca = "produto";
   h.env.RECADOS_GERAL = "";
   h.env.RECADOS_AVISOS = "";
@@ -203,10 +223,10 @@ describe("desligado → zero pedido de rede", () => {
     expect(fetchEspiao).not.toHaveBeenCalled();
   });
 
-  it("`.env` desligado vence o banco ligado", async () => {
+  it.each(["desligado", "off", "FALSE", "0", "deligado"])("`.env` com %j vence o banco ligado: travado, e zero pedido", async (valor) => {
     liberar();
     h.linhas.set("RECADOS_GERAL", "ligado");
-    h.env.RECADOS_GERAL = "desligado";
+    h.env.RECADOS_GERAL = valor;
     const painel = await lerPainelDosRecados(AGORA);
     expect(painel.preferencias.travadas.geral).toBe(true);
     expect(painel.faixa).toBeNull();
@@ -267,14 +287,14 @@ describe("a busca", () => {
     expect(init?.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("aceita, mostra, persiste o piso, grava a primeira busca e audita o conteúdo novo", async () => {
+  it("aceita, mostra, persiste a marca de piso, grava a primeira busca e audita o conteúdo novo", async () => {
     liberar();
     const painel = await lerPainelDosRecados(AGORA);
     expect(painel.estado.situacao).toBe("ok");
     expect(painel.recados.map((r) => r.id)).toEqual(["aviso-normal", "oportunidade-um"]);
     expect(painel.faixa).toMatchObject({ tipo: "contagem", avisos: 1, oportunidades: 1 });
     expect(painel.estreia.ja_buscou).toBe(true);
-    expect(h.linhas.get("RECADOS_PISO_LOCAL")).toBe("2027-01-12T13:00:00.000Z");
+    expect(verificador()).toEqual({ pisos: { LOCAL: "2027-01-12T13:00:00.000Z" }, revogadas: [] });
     expect(h.linhas.has("RECADOS_PRIMEIRA_BUSCA_EM")).toBe(true);
     expect(h.auditorias.map((a) => a.action)).toEqual(["recados.recebidos"]);
   });
@@ -384,12 +404,17 @@ describe("a busca", () => {
     expect(h.auditorias.map((a) => a.action)).toEqual(["recados.recusados"]);
   });
 
-  it("piso que não pôde ser gravado → o arquivo não vale (erro_interno)", async () => {
+  it("a primeira busca que não pôde ser registrada NÃO sai: zero pedido, e a tela segue dizendo que nunca buscou", async () => {
     liberar();
-    h.gravacaoFalha = true;
+    h.naoGrava.add("RECADOS_PRIMEIRA_BUSCA_EM");
     const painel = await lerPainelDosRecados(AGORA);
-    expect(painel.estado.situacao).toBe("erro_interno");
-    expect(painel.recados).toEqual([]);
+    expect(fetchEspiao).not.toHaveBeenCalled();
+    expect(painel.estreia.ja_buscou).toBe(false);
+    expect(painel.estado).toEqual({ ultima_confirmacao: null, ultima_tentativa: null, situacao: "nunca_buscou" });
+    // O registro voltou a gravar: a busca sai, sem esperar a hora de uma falha.
+    h.naoGrava.clear();
+    expect((await lerPainelDosRecados(AGORA + 1)).estreia.ja_buscou).toBe(true);
+    expect(fetchEspiao).toHaveBeenCalledTimes(1);
   });
 
   it("desligar apaga o que já chegou", async () => {
@@ -402,6 +427,191 @@ describe("a busca", () => {
     // Religado: a memória foi apagada, então busca de novo (e aqui o pedido falha).
     expect((await lerPainelDosRecados(AGORA + 2 * HORA)).recados).toEqual([]);
     expect(fetchEspiao).toHaveBeenCalledTimes(2);
+  });
+});
+
+const VERIFICADOR = "RECADOS_VERIFICADOR";
+const MEIO_DIA = "2027-01-12T12:00:00Z";
+const DEZENOVE = "2027-01-12T19:00:00Z";
+const DE_ANTES = envelope([recado("retirado", "aviso")], MEIO_DIA);
+const DAS_DEZENOVE = envelope([recado("das-dezenove", "aviso")], DEZENOVE);
+const hora = (ms: number) => new Date(ms).toISOString();
+
+function verificador(): unknown {
+  const linha = h.linhas.get(VERIFICADOR);
+  return linha === undefined ? null : JSON.parse(linha);
+}
+
+describe("o piso: arquivo mais velho que o já aceito não vale", () => {
+  it("→ replay: o conteúdo retirado não volta, não audita, e a confirmação das 72 h NÃO é renovada", async () => {
+    liberar();
+    respostas = [json(envelope(PADRAO)), json(DE_ANTES), json(DE_ANTES)];
+    await lerPainelDosRecados(AGORA);
+    const depois = await lerPainelDosRecados(AGORA + 6 * HORA);
+    expect(depois.estado).toEqual({
+      ultima_confirmacao: hora(AGORA),
+      ultima_tentativa: hora(AGORA + 6 * HORA),
+      situacao: "replay",
+    });
+    expect(depois.recados.map((r) => r.id)).toEqual(["aviso-normal", "oportunidade-um"]);
+    expect(h.auditorias.map((a) => a.action)).toEqual(["recados.recebidos"]);
+    expect(verificador()).toEqual({ pisos: { LOCAL: "2027-01-12T13:00:00.000Z" }, revogadas: [] });
+    // Servido sem parar, o arquivo velho não segura nada no ar: 72 h depois da ÚLTIMA
+    // confirmação de verdade, a tela deixa de mostrar.
+    const fim = await lerPainelDosRecados(AGORA + 72 * HORA + 1);
+    expect(fetchEspiao).toHaveBeenCalledTimes(3);
+    expect(fim.estado.situacao).toBe("sem_confirmacao");
+    expect(fim.recados).toEqual([]);
+  });
+
+  it("o piso mora no banco: depois de um reinício do processo, o arquivo velho continua barrado", async () => {
+    liberar();
+    respostas = [json(envelope(PADRAO)), json(DE_ANTES), json(envelope(PADRAO))];
+    await lerPainelDosRecados(AGORA);
+    esquecerRecados(); // o processo reiniciou: a memória se foi, o banco não
+    const barrado = await lerPainelDosRecados(AGORA + HORA);
+    expect(barrado.estado.situacao).toBe("replay");
+    expect(barrado.recados).toEqual([]);
+    // O MESMO arquivo de antes do reinício volta a valer, sem contar como novidade.
+    const volta = await lerPainelDosRecados(AGORA + 2 * HORA);
+    expect(volta.estado.situacao).toBe("ok");
+    expect(volta.recados).toHaveLength(2);
+    expect(h.auditorias.map((a) => a.action)).toEqual(["recados.recebidos"]);
+  });
+
+  it("marca que não pôde ser gravada → o arquivo não vale (erro_interno), na primeira gravação e nas seguintes", async () => {
+    liberar();
+    h.naoGrava.add(VERIFICADOR);
+    const primeira = await lerPainelDosRecados(AGORA);
+    expect(primeira.estado.situacao).toBe("erro_interno");
+    expect(primeira.recados).toEqual([]);
+    expect(h.linhas.has(VERIFICADOR)).toBe(false);
+
+    h.naoGrava.clear();
+    respostas = [json(envelope(PADRAO)), json(DAS_DEZENOVE), json(envelope(PADRAO))];
+    await lerPainelDosRecados(AGORA + HORA);
+    const antes = h.linhas.get(VERIFICADOR);
+    h.naoGrava.add(VERIFICADOR);
+    const seguinte = await lerPainelDosRecados(AGORA + 7 * HORA);
+    expect(seguinte.estado.situacao).toBe("erro_interno");
+    expect(seguinte.recados.map((r) => r.id)).toEqual(["aviso-normal", "oportunidade-um"]);
+    expect(h.linhas.get(VERIFICADOR)).toBe(antes);
+    expect(h.auditorias.map((a) => a.action)).toEqual(["recados.recebidos"]);
+
+    // Nem o mesmo arquivo de antes é confirmado sem o banco: a confirmação fica onde estava.
+    const oMesmo = await lerPainelDosRecados(AGORA + 8 * HORA);
+    expect(oMesmo.estado).toEqual({
+      ultima_confirmacao: hora(AGORA + HORA),
+      ultima_tentativa: hora(AGORA + 8 * HORA),
+      situacao: "erro_interno",
+    });
+  });
+});
+
+describe("o piso com dois processos do app", () => {
+  const DO_OUTRO = JSON.stringify({ pisos: { LOCAL: "2027-01-12T20:00:00.000Z" }, revogadas: [] });
+
+  it("o outro gravou um arquivo mais novo entre a leitura e a gravação deste: este verifica de novo e NÃO regride o piso", async () => {
+    liberar();
+    respostas = [json(envelope(PADRAO)), json(DAS_DEZENOVE)];
+    await lerPainelDosRecados(AGORA);
+    h.noMeio = () => h.linhas.set(VERIFICADOR, DO_OUTRO);
+    const painel = await lerPainelDosRecados(AGORA + 6 * HORA);
+    expect(painel.estado.situacao).toBe("replay");
+    expect(h.linhas.get(VERIFICADOR)).toBe(DO_OUTRO);
+    expect(painel.recados.map((r) => r.id)).toEqual(["aviso-normal", "oportunidade-um"]);
+  });
+
+  it("o MESMO arquivo rebuscado também é conferido contra o banco: se o outro aceitou um mais novo no meio, este não confirma o antigo", async () => {
+    liberar();
+    respostas = [json(envelope(PADRAO)), json(envelope(PADRAO))];
+    await lerPainelDosRecados(AGORA);
+    h.noMeio = () => h.linhas.set(VERIFICADOR, DO_OUTRO);
+    const painel = await lerPainelDosRecados(AGORA + 6 * HORA);
+    expect(painel.estado).toEqual({
+      ultima_confirmacao: hora(AGORA),
+      ultima_tentativa: hora(AGORA + 6 * HORA),
+      situacao: "replay",
+    });
+    expect(h.linhas.get(VERIFICADOR)).toBe(DO_OUTRO);
+  });
+
+  it("os dois na primeira busca: quem chega depois verifica contra o que o primeiro gravou", async () => {
+    liberar();
+    respostas = [json(DAS_DEZENOVE)];
+    h.noMeio = () => h.linhas.set(VERIFICADOR, DO_OUTRO);
+    const painel = await lerPainelDosRecados(AGORA + 6 * HORA);
+    expect(painel.estado.situacao).toBe("replay");
+    expect(h.linhas.get(VERIFICADOR)).toBe(DO_OUTRO);
+    expect(painel.recados).toEqual([]);
+  });
+
+  it("o outro gravou algo que não barra este arquivo: aceito, e a gravação soma em vez de sobrescrever", async () => {
+    liberar();
+    respostas = [json(envelope(PADRAO)), json(DAS_DEZENOVE)];
+    await lerPainelDosRecados(AGORA);
+    h.noMeio = () =>
+      h.linhas.set(
+        VERIFICADOR,
+        JSON.stringify({ pisos: { LOCAL: "2027-01-12T13:00:00.000Z", R9: "2027-01-12T10:00:00.000Z" }, revogadas: ["R8"] }),
+      );
+    const painel = await lerPainelDosRecados(AGORA + 6 * HORA);
+    expect(painel.estado.situacao).toBe("ok");
+    expect(painel.recados.map((r) => r.id)).toEqual(["das-dezenove"]);
+    expect(verificador()).toEqual({
+      pisos: { LOCAL: "2027-01-12T19:00:00.000Z", R9: "2027-01-12T10:00:00.000Z" },
+      revogadas: ["R8"],
+    });
+  });
+
+  it("a disputa que não acaba → o arquivo não vale (erro_interno), em vez de gravar por cima", async () => {
+    liberar();
+    respostas = [json(envelope(PADRAO)), json(DAS_DEZENOVE)];
+    await lerPainelDosRecados(AGORA);
+    let vezes = 0;
+    const mexer = () => {
+      vezes += 1;
+      h.linhas.set(VERIFICADOR, JSON.stringify({ pisos: { LOCAL: "2027-01-12T13:00:00.000Z" }, revogadas: [`X${vezes}`] }));
+      h.noMeio = mexer;
+    };
+    h.noMeio = mexer;
+    const painel = await lerPainelDosRecados(AGORA + 6 * HORA);
+    expect(painel.estado.situacao).toBe("erro_interno");
+    expect(vezes).toBe(3);
+    expect(verificador()).toEqual({ pisos: { LOCAL: "2027-01-12T13:00:00.000Z" }, revogadas: ["X3"] });
+    expect(painel.recados.map((r) => r.id)).toEqual(["aviso-normal", "oportunidade-um"]);
+  });
+});
+
+describe("o estado do verificador gravado no formato anterior", () => {
+  it("a linha de piso por chave continua barrando o arquivo mais velho, e o próximo aceite grava no formato atual", async () => {
+    liberar();
+    h.linhas.set("RECADOS_PISO_LOCAL", "2027-01-12T13:00:00.000Z");
+    respostas = [json(DE_ANTES), json(envelope(PADRAO, "2027-01-12T13:30:00Z"))];
+    expect((await lerPainelDosRecados(AGORA)).estado.situacao).toBe("replay");
+    expect((await lerPainelDosRecados(AGORA + 2 * HORA)).estado.situacao).toBe("ok");
+    expect(verificador()).toEqual({ pisos: { LOCAL: "2027-01-12T13:30:00.000Z" }, revogadas: [] });
+  });
+
+  it("a lista de chaves revogadas continua valendo", async () => {
+    liberar();
+    h.linhas.set("RECADOS_CHAVES_REVOGADAS", "R7, LOCAL");
+    expect((await lerPainelDosRecados(AGORA)).estado.situacao).toBe("recusado");
+  });
+
+  it("com os dois formatos no banco, vale a marca MAIOR", async () => {
+    liberar();
+    h.linhas.set("RECADOS_PISO_LOCAL", "2027-01-12T13:00:00.000Z");
+    h.linhas.set(VERIFICADOR, JSON.stringify({ pisos: { LOCAL: "2027-01-12T11:00:00.000Z" }, revogadas: [] }));
+    respostas = [json(DE_ANTES)];
+    expect((await lerPainelDosRecados(AGORA)).estado.situacao).toBe("replay");
+  });
+
+  it("linha do verificador ilegível → vale como vazia, e o próximo aceite a refaz", async () => {
+    liberar();
+    h.linhas.set(VERIFICADOR, "{não é json");
+    expect((await lerPainelDosRecados(AGORA)).estado.situacao).toBe("ok");
+    expect(verificador()).toEqual({ pisos: { LOCAL: "2027-01-12T13:00:00.000Z" }, revogadas: [] });
   });
 });
 
@@ -450,6 +660,28 @@ describe("ações da tela", () => {
     expect((await lerPainelDosRecados(AGORA)).faixa).toMatchObject({ tipo: "seguranca", ids: ["critico-um"] });
     await marcarRecados({ "critico-um": "visto" }, "u1");
     expect((await lerPainelDosRecados(AGORA)).faixa).toMatchObject({ tipo: "aviso", ids: ["aviso-normal"] });
+  });
+
+  it("recado com id igual ao nome de algo que todo objeto herda: faixa de segurança, marca em lote e leitura de volta", async () => {
+    liberar();
+    respostas = [json(envelope([recado("constructor", "critico"), recado("aviso-normal", "aviso")]))];
+    const antes = await lerPainelDosRecados(AGORA);
+    expect(antes.faixa).toMatchObject({ tipo: "seguranca", ids: ["constructor"] });
+    expect(antes.recados.map((r) => [r.id, r.visto])).toEqual([
+      ["constructor", false],
+      ["aviso-normal", false],
+    ]);
+    // `string`, e não o literal: com o literal o TypeScript lê a chave como o `constructor` herdado.
+    const herdado = "constructor" as string;
+    const marcou = await marcarRecados({ [herdado]: "visto", "aviso-normal": "visto" }, "u1");
+    expect(marcou).toMatchObject({ ok: true, mudou: true });
+    expect(marcou.ok && Object.keys(marcou.aplicadas)).toEqual(["constructor", "aviso-normal"]);
+    const depois = await lerPainelDosRecados(AGORA);
+    expect(depois.faixa).toBeNull();
+    expect(depois.recados.map((r) => [r.id, r.visto])).toEqual([
+      ["constructor", true],
+      ["aviso-normal", true],
+    ]);
   });
 
   it("marcas: sem arquivo confirmado não grava nada (podar contra lista vazia apagaria tudo)", async () => {

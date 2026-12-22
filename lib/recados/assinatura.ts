@@ -3,10 +3,10 @@
  * passos 2 a 11, NA ORDEM. O passo 1 (a resposta HTTP) e a persistência moram em
  * `busca.ts`; o 13 (72 h) é da exibição.
  *
- * Puro: recebe as chaves, as revogações e os pisos já lidos, e devolve a decisão
- * junto com o que precisa ser gravado ANTES de o arquivo valer (revogações e
- * pisos novos). Quem chama grava numa ida só; se a gravação falhar, o arquivo não
- * vale.
+ * Puro: recebe as chaves, as revogações e as marcas de piso já lidas, e devolve a
+ * decisão junto com o que precisa ser gravado ANTES de o arquivo valer
+ * (revogações e marcas novas). Quem chama grava numa ida só; se a gravação
+ * falhar, o arquivo não vale.
  */
 import { assinaturaConfere, type ChaveDeRecados } from "./chaves";
 import { ArquivoSchema, EnvelopeSchema, lerRecados, type Recado } from "./conteudo";
@@ -17,7 +17,11 @@ const VINTE_E_QUATRO_HORAS_MS = 24 * 60 * 60 * 1000;
 export interface ContextoDaVerificacao {
   readonly chaves: readonly ChaveDeRecados[];
   readonly revogadas: ReadonlySet<string>;
-  /** `RECADOS_PISO_<ID>` lido, em ms. Chave sem linha não aparece. */
+  /**
+   * A marca de cada chave, em ms: o maior `emitido_em` de um arquivo aceito que
+   * ela assinou. Inclui chave que já saiu da imagem — a marca dela continua
+   * valendo como piso.
+   */
   readonly pisos: ReadonlyMap<string, number>;
   readonly agora: number;
   /** Só para teste: a lista de destinos de oportunidade compilada é vazia. */
@@ -35,29 +39,26 @@ export type ResultadoDaVerificacao =
   | {
       readonly situacao: "aceito";
       readonly arquivo: ArquivoAceito;
-      /** Ids a acrescentar a `RECADOS_CHAVES_REVOGADAS` (já sem os que estavam lá). */
+      /** Ids a acrescentar às chaves revogadas (já sem os que estavam lá). */
       readonly novasRevogadas: readonly string[];
-      /** Só os pisos que SUBIRAM, por id de chave, em ms. */
+      /** Só as marcas que SUBIRAM, por id de chave, em ms. */
       readonly pisos: ReadonlyMap<string, number>;
-      /** `emitido_em` passou do piso anterior: conteúdo novo, e não o mesmo arquivo rebuscado. */
+      /** Passou do piso, ou revogou uma chave: é novidade, e não o mesmo arquivo rebuscado. */
       readonly conteudoNovo: boolean;
     };
 
 /**
- * O piso de uma chave (passo 8). Sem linha: a RESERVA não tem piso; uma chave de
- * USO herda o maior piso entre as de uso não revogadas — é o que impede uma chave
- * nova de reexibir um arquivo de transição já aceito.
+ * O piso é UM, para qualquer assinatura: o maior `emitido_em` já aceito sob uma
+ * chave que continua valendo. Não importa quem assina o arquivo que chega — mais
+ * velho que isso é um arquivo que já foi substituído.
+ *
+ * A marca de uma chave revogada sai da conta. É o que deixa a reserva tirar do
+ * caminho uma data adiantada por uma chave vazada, e é a ÚNICA coisa que desce o
+ * piso: só a reserva revoga.
  */
-function pisoDa(chave: ChaveDeRecados, ctx: ContextoDaVerificacao): number {
-  const proprio = ctx.pisos.get(chave.id);
-  if (proprio !== undefined) return proprio;
-  if (chave.papel === "reserva") return Number.NEGATIVE_INFINITY;
+function pisoEmVigor(pisos: ReadonlyMap<string, number>, revogada: (id: string) => boolean): number {
   let maior = Number.NEGATIVE_INFINITY;
-  for (const outra of ctx.chaves) {
-    if (outra.papel !== "uso" || ctx.revogadas.has(outra.id)) continue;
-    const piso = ctx.pisos.get(outra.id);
-    if (piso !== undefined && piso > maior) maior = piso;
-  }
+  for (const [id, marca] of pisos) if (!revogada(id) && marca > maior) maior = marca;
   return maior;
 }
 
@@ -112,37 +113,33 @@ export function verificarArquivo(corpo: unknown, ctx: ContextoDaVerificacao): Re
   if (!arquivo.success) return { situacao: "ilegivel" };
   const emitidoEm = Date.parse(arquivo.data.emitido_em);
 
-  // 7. Janela: impede uma chave comprometida de empurrar o próprio piso para o futuro.
+  // 7. Janela: limita a 24 h o quanto uma chave comprometida adianta a própria marca.
   if (emitidoEm > ctx.agora + VINTE_E_QUATRO_HORAS_MS) return { situacao: "recusado" };
 
-  // 8. Piso por chave. IGUAL passa: é o mesmo arquivo de sempre, rebuscado.
-  const pisosAntes = new Map(validas.map((c) => [c.id, pisoDa(c, ctx)]));
-  if (!validas.some((c) => emitidoEm >= (pisosAntes.get(c.id) ?? Number.NEGATIVE_INFINITY))) {
-    return { situacao: "replay" };
-  }
-
-  // 9. Revogação: só com a reserva entre as válidas, só de chave embutida, e nunca
-  //    de uma chave que assinou este arquivo.
+  // 8. Revogação: só com a reserva entre as válidas, só de chave que esta
+  //    instalação conhece — a que a imagem traz, ou a que já saiu da imagem mas
+  //    deixou marca — e nunca de quem assinou este arquivo. Vem ANTES do piso
+  //    porque decide quais marcas ainda contam.
   const comReserva = validas.some((c) => c.papel === "reserva");
   const novasRevogadas = comReserva
-    ? arquivo.data.chaves_revogadas.filter(
+    ? [...new Set(arquivo.data.chaves_revogadas)].filter(
         (id) =>
-          ctx.chaves.some((c) => c.id === id) &&
+          (ctx.chaves.some((c) => c.id === id) || ctx.pisos.has(id)) &&
           !validas.some((c) => c.id === id) &&
           !ctx.revogadas.has(id),
       )
     : [];
 
-  // 10. Pisos, sempre com `max`. Com a reserva, sobe também o de toda chave de uso:
-  //     um arquivo de uso anterior à intervenção da reserva não volta.
+  // 9. Piso. IGUAL passa: é o mesmo arquivo de sempre, rebuscado. Mais velho não
+  //    passa, e não revoga nada: o arquivo vale inteiro ou não vale.
+  const piso = pisoEmVigor(ctx.pisos, (id) => ctx.revogadas.has(id) || novasRevogadas.includes(id));
+  if (emitidoEm < piso) return { situacao: "replay" };
+
+  // 10. Marcas: sobe a de cada chave que assinou, nunca para trás.
   const pisos = new Map<string, number>();
-  const subir = (chave: ChaveDeRecados) => {
-    const atual = ctx.pisos.get(chave.id);
-    const efetivo = Math.max(pisoDa(chave, ctx), emitidoEm);
-    if (atual === undefined || efetivo > atual) pisos.set(chave.id, efetivo);
-  };
-  for (const chave of validas) subir(chave);
-  if (comReserva) for (const chave of ctx.chaves) if (chave.papel === "uso") subir(chave);
+  for (const chave of validas) {
+    if (emitidoEm > (ctx.pisos.get(chave.id) ?? Number.NEGATIVE_INFINITY)) pisos.set(chave.id, emitidoEm);
+  }
 
   // 11. Itens, um a um.
   const { recados, descartados } = lerRecados(arquivo.data.recados, ctx.destinosDeOportunidade);
@@ -152,6 +149,6 @@ export function verificarArquivo(corpo: unknown, ctx: ContextoDaVerificacao): Re
     arquivo: { emitidoEm: arquivo.data.emitido_em, recados, descartados },
     novasRevogadas,
     pisos,
-    conteudoNovo: validas.some((c) => emitidoEm > (pisosAntes.get(c.id) ?? Number.NEGATIVE_INFINITY)),
+    conteudoNovo: emitidoEm > piso || novasRevogadas.length > 0,
   };
 }

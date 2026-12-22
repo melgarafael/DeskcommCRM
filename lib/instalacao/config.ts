@@ -381,5 +381,39 @@ export async function gravarLinhasDaInstalacao(
   }
 }
 
+/**
+ * Troca o valor de um knob SÓ se ele ainda é `anterior` — o que quem chama leu.
+ * É para estado que só pode andar para a frente com mais de um processo do app
+ * de pé: um `upsert` cego devolveria ao banco o que este processo leu antes, por
+ * cima do que o outro acabou de gravar.
+ *
+ * `false` = a linha já não tem `anterior` (ou não existe): nada foi escrito, e
+ * quem chama relê e decide de novo. A linha que ainda não existe nasce por
+ * `gravarSeAusente`.
+ */
+export async function trocarLinhaDaInstalacao(
+  chave: string,
+  anterior: string,
+  novo: string,
+): Promise<boolean | "erro"> {
+  try {
+    const { data, error } = await createAdminClient()
+      .from("platform_config")
+      .update({ valor: novo })
+      .eq("chave", chave)
+      .eq("eh_segredo", false)
+      .eq("valor", anterior)
+      .select("chave");
+    if (error) {
+      aviso(chave, "o banco recusou a gravação", error.message);
+      return "erro";
+    }
+    return (data ?? []).length === 1;
+  } catch (erro) {
+    aviso(chave, "a gravação falhou", erro);
+    return "erro";
+  }
+}
+
 /** Reexportado para quem semeia a partir do `.env` na primeira leitura. */
 export { precisaSemear };
