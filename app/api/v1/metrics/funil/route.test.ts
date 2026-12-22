@@ -650,3 +650,269 @@ describe("GET /api/v1/metrics/funil", () => {
     expect(createClient).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * CARACTERIZAÇÃO — o corpo INTEIRO, não campo a campo.
+ *
+ * Os casos acima conferem os campos que cada um discute. Estes fixam a resposta
+ * toda, para que mover a montagem para `lib/metrics/funil-da-organizacao.ts`
+ * (a mesma que a ferramenta `crm_get_funnel_report` chama) não mude nem uma
+ * chave do que a tela e as integrações já leem. Foram gravados ANTES da
+ * extração, com a montagem ainda dentro da rota.
+ */
+describe("GET /api/v1/metrics/funil — o corpo inteiro (caracterização)", () => {
+  it("fixture feliz: a resposta completa", async () => {
+    permitido();
+    const { client } = fakeSupabase(alegria(), RPC_OK);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const res = await chamar();
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: unknown }).data).toMatchInlineSnapshot(`
+      {
+        "base": "Negócios criados OU encerrados na janela; passagens de etapa registradas na janela. Negócios classificados como NÃO comerciais ficam fora da conta comercial (#4191).",
+        "contra_metrica": {
+          "fonte": "fn_atrito_metrics (mesma janela; a rota /api/v1/metrics/atrito mede o restante do índice)",
+          "nota": "Doutrina §3.3: a taxa de conversão é publicada junto do custo de empurrá-la — turnos até o desfecho e opt-outs.",
+          "opt_outs": {
+            "denominador": "contatos bloqueados na janela",
+            "quantidade": 2,
+          },
+          "turnos": {
+            "denominador": "demandas encerradas na janela",
+            "p50": 6,
+            "p90": 12,
+          },
+        },
+        "conversao": {
+          "amostra": 7,
+          "etapas": [
+            {
+              "amostra": 4,
+              "desvios": 0,
+              "entraram": 4,
+              "etapa": {
+                "id": "A",
+                "nome": "Contato",
+                "posicao": 1,
+              },
+              "funil": "Vendas",
+              "passaram": 3,
+              "pipeline_id": "f1",
+              "proxima": {
+                "id": "B",
+                "nome": "Proposta",
+                "posicao": 2,
+              },
+              "saidas_sem_entrada_na_janela": 0,
+              "taxa": 0.75,
+            },
+            {
+              "amostra": 3,
+              "desvios": 0,
+              "entraram": 3,
+              "etapa": {
+                "id": "B",
+                "nome": "Proposta",
+                "posicao": 2,
+              },
+              "funil": "Vendas",
+              "passaram": 0,
+              "pipeline_id": "f1",
+              "proxima": null,
+              "saidas_sem_entrada_na_janela": 0,
+              "taxa": null,
+            },
+          ],
+          "notas": [
+            "Contagem por lead distinto em cada coluna; a taxa é passaram ÷ entraram, com a amostra da própria linha.",
+            "Entraram = criados na etapa ou movidos para ela DENTRO da janela; saídas de quem já estava antes saem em saidas_sem_entrada_na_janela.",
+            "Só conta a passagem para a etapa imediatamente seguinte por posição; saltos e retrocessos ficam em desvios.",
+          ],
+        },
+        "dias_ate_fechar": {
+          "amostra": 2,
+          "exclui": "Só ganhos com fechamento na janela: abertos e perdidos ficam de fora.",
+          "ignorados": 0,
+          "mediana": 3,
+          "medida": "mediana",
+          "p25": 2.5,
+          "p75": 3.5,
+          "por_funil": [
+            {
+              "amostra": 2,
+              "funil": "Vendas",
+              "mediana": 3,
+              "p25": 2.5,
+              "p75": 3.5,
+              "pipeline_id": "f1",
+            },
+          ],
+        },
+        "janela": {
+          "from": "2026-09-01T00:00:00.000Z",
+          "to": "2026-10-01T00:00:00.000Z",
+        },
+        "origem": {
+          "linhas": [
+            {
+              "origem": "instagram",
+              "por_moeda": [
+                {
+                  "moeda": "sem moeda",
+                  "quantidade": 4,
+                  "valor_cents": 0,
+                },
+              ],
+              "quantidade": 4,
+              "status": "open",
+            },
+            {
+              "origem": "site",
+              "por_moeda": [
+                {
+                  "moeda": "BRL",
+                  "quantidade": 2,
+                  "valor_cents": 21000,
+                },
+              ],
+              "quantidade": 2,
+              "status": "won",
+            },
+          ],
+          "valor_por_moeda": true,
+        },
+        "truncado": false,
+        "valores_do_periodo": {
+          "base": "Negócios GANHOS com \`closed_at\` dentro da janela; valor único é \`value_cents\` e recorrência nova é \`recurring_value_cents\` mensal. As duas parcelas nunca são somadas.",
+          "moeda": "BRL",
+          "moeda_mista": false,
+          "negocios_com_recorrencia": 0,
+          "nota": null,
+          "por_moeda": [
+            {
+              "moeda": "BRL",
+              "negocios": 2,
+              "negocios_com_recorrencia": 0,
+              "recorrente_mensal_centavos": 0,
+              "unico_centavos": 21000,
+            },
+          ],
+          "recorrente_mensal": {
+            "centavos": 0,
+            "negocios": 0,
+          },
+          "truncado": false,
+          "unico": {
+            "centavos": 21000,
+            "negocios": 2,
+          },
+        },
+        "vazio": null,
+      }
+    `);
+  });
+
+  it("sem dado e com a contra-métrica falhando: a resposta completa", async () => {
+    permitido();
+    const { client } = fakeSupabase(
+      { crm_lead_activities: [], crm_leads: [], crm_stages: ETAPAS, crm_pipelines: FUNIS },
+      { data: null, error: { message: "RPC indisponível" } },
+    );
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const res = await chamar();
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: unknown }).data).toMatchInlineSnapshot(`
+      {
+        "base": "Negócios criados OU encerrados na janela; passagens de etapa registradas na janela. Negócios classificados como NÃO comerciais ficam fora da conta comercial (#4191).",
+        "contra_metrica": {
+          "fonte": "fn_atrito_metrics",
+          "nota": "Contra-métrica não medida nesta resposta: RPC indisponível",
+          "opt_outs": null,
+          "turnos": null,
+        },
+        "conversao": {
+          "amostra": 0,
+          "etapas": [],
+          "notas": [
+            "Contagem por lead distinto em cada coluna; a taxa é passaram ÷ entraram, com a amostra da própria linha.",
+            "Entraram = criados na etapa ou movidos para ela DENTRO da janela; saídas de quem já estava antes saem em saidas_sem_entrada_na_janela.",
+            "Só conta a passagem para a etapa imediatamente seguinte por posição; saltos e retrocessos ficam em desvios.",
+          ],
+        },
+        "dias_ate_fechar": {
+          "amostra": 0,
+          "exclui": "Só ganhos com fechamento na janela: abertos e perdidos ficam de fora.",
+          "ignorados": 0,
+          "mediana": null,
+          "medida": "mediana",
+          "p25": null,
+          "p75": null,
+          "por_funil": [],
+        },
+        "janela": {
+          "from": "2026-09-01T00:00:00.000Z",
+          "to": "2026-10-01T00:00:00.000Z",
+        },
+        "origem": {
+          "linhas": [],
+          "valor_por_moeda": true,
+        },
+        "truncado": false,
+        "valores_do_periodo": {
+          "base": "Negócios GANHOS com \`closed_at\` dentro da janela; valor único é \`value_cents\` e recorrência nova é \`recurring_value_cents\` mensal. As duas parcelas nunca são somadas.",
+          "moeda": null,
+          "moeda_mista": false,
+          "negocios_com_recorrencia": 0,
+          "nota": null,
+          "por_moeda": [],
+          "recorrente_mensal": {
+            "centavos": 0,
+            "negocios": 0,
+          },
+          "truncado": false,
+          "unico": {
+            "centavos": 0,
+            "negocios": 0,
+          },
+        },
+        "vazio": {
+          "motivo": "Nenhum negócio lido na janela: sem passagem de etapa, sem ganho, perda ou aberto no período. Isto é 'sem dado', não 'conversão zero' — a taxa fica nula até chegar amostra.",
+        },
+      }
+    `);
+  });
+
+  it("erro de leitura: código e mensagem exatos", async () => {
+    permitido();
+    const { client } = fakeSupabase({ crm_lead_activities: [] }, RPC_OK, "crm_stages");
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const res = await chamar();
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: unknown }).error).toMatchInlineSnapshot(`
+      {
+        "code": "internal_error",
+        "message": "crm_stages: falhou",
+      }
+    `);
+  });
+
+  it.each([
+    ["data sem fuso", "?from=2026-09-01&to=2026-10-01T00:00:00.000Z"],
+    ["janela invertida", "?from=2026-10-01T00:00:00.000Z&to=2026-09-01T00:00:00.000Z"],
+  ])("janela recusada (%s): 422 e nenhuma leitura", async (_caso, query) => {
+    permitido();
+    const { consultas, client } = fakeSupabase(alegria(), RPC_OK);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const { GET } = await import("./route");
+    const res = await GET(new NextRequest(`http://localhost/api/v1/metrics/funil${query}`));
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+      "validation_failed",
+    );
+    expect(consultas).toHaveLength(0);
+  });
+});

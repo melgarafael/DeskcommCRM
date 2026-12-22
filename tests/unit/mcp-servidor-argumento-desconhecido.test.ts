@@ -31,7 +31,11 @@ const auditSpy = vi.fn();
 const tetoSpy = vi.fn(async (..._a: unknown[]): Promise<void> => undefined);
 const feitas = vi.hoisted(() => ({ lista: [] as Array<{ nome: string; args: unknown }> }));
 vi.mock("@/lib/mcp/audit", () => ({ auditMcpToolCall: (e: unknown) => auditSpy(e) }));
-vi.mock("@/lib/mcp/rate-limit", () => ({ verificarTetoMcp: (...a: unknown[]) => tetoSpy(...a) }));
+vi.mock("@/lib/mcp/rate-limit", () => ({
+  verificarTetoMcp: (...a: unknown[]) => tetoSpy(...a),
+  // O teto próprio de uma ferramenta (o relatório do funil tem um) vem depois do papel.
+  verificarTetoDaFerramenta: async () => {},
+}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
