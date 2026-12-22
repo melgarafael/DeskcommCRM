@@ -1548,7 +1548,8 @@ export async function sendMessageHandler(
     // (a mensagem recebida já estava aqui antes).
     abre_conversa: abreConversa,
     body: input.body ?? null,
-    media_url: input.media_url ?? null,
+    // Com arquivo próprio, o endereço é o dele: a linha guarda um só.
+    media_url: input.media_storage_path ? null : (input.media_url ?? null),
     media_mime: input.media_mime ?? null,
     media_storage_path: input.media_storage_path ?? null,
     media_size_bytes: input.media_size_bytes ?? null,

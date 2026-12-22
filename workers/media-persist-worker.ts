@@ -27,6 +27,7 @@ import {
   haLeitorDaDescricao,
   MOTIVO_SEM_LEITOR,
 } from "@/lib/messaging/media/leitura-adiada";
+import { midiaVeioDoCanal } from "@/lib/messaging/media/midia-do-canal";
 import { storagePathFor } from "@/lib/messaging/media/types";
 import { MENSAGEM_REDIGIDA } from "@/lib/lgpd/cascata";
 import { logger } from "@/lib/logger";
@@ -50,6 +51,8 @@ interface MessageMediaRow {
   media_mime: string | null;
   media_storage_path: string | null;
   metadata: Record<string, unknown> | null;
+  direction: string | null;
+  sent_via: string | null;
 }
 
 export async function persistMessageMedia(row: EventRow): Promise<HandlerResult> {
@@ -64,7 +67,7 @@ export async function persistMessageMedia(row: EventRow): Promise<HandlerResult>
     // Sem a coluna, o worker não tem como pedir o adapter e voltaria a
     // depender de uma função fixa de um canal só.
     .select(
-      "id, organization_id, conversation_id, channel_session_id, type, media_url, media_mime, media_storage_path, metadata",
+      "id, organization_id, conversation_id, channel_session_id, type, media_url, media_mime, media_storage_path, metadata, direction, sent_via",
     )
     .eq("id", messageId)
     .eq("organization_id", row.organization_id)
@@ -82,6 +85,8 @@ export async function persistMessageMedia(row: EventRow): Promise<HandlerResult>
   }
   if (!msg?.media_url) return { consumer_key, status: "skipped", detail: "no media_url" };
   if (msg.media_storage_path) return { consumer_key, status: "skipped", detail: "already stored" };
+  // Só há o que baixar do canal quando a mídia veio dele.
+  if (!midiaVeioDoCanal(msg)) return { consumer_key, status: "skipped", detail: "midia_nao_veio_do_canal" };
 
   // `derivacao` é o item 2 da #2171: todo desfecho TERMINAL da derivação
   // grava `media_derived_status` junto do motivo, para a coluna nunca ficar

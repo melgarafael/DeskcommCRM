@@ -15,6 +15,7 @@ const estado = vi.hoisted(() => ({
   baixar: vi.fn(async (_path: string) => ({ data: new Blob(["ogg"]), error: null })),
   buscarNoCanal: vi.fn(),
   converter: vi.fn(async () => Buffer.from("aac")),
+  baixarDoEndereco: vi.fn(async (_url: string, _teto?: number) => Buffer.from("do-endereco")),
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -66,6 +67,7 @@ vi.mock("@/lib/channels", () => ({
 vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({
   checkRateLimit: async () => ({ allowed: true }),
 }));
+vi.mock("@/lib/messaging/media/nota-de-voz-por-url", () => ({ baixarMidiaExterna: estado.baixarDoEndereco }));
 vi.mock("@/lib/messaging/media/voice-transcode", () => ({
   ConversorOcupado: class extends Error {},
   TETO_REPRODUCAO_BYTES: 1024,
@@ -93,6 +95,8 @@ beforeEach(() => {
     media_size_bytes: 3,
     metadata: {},
     channel_session_id: "sessao",
+    direction: "inbound",
+    sent_via: "external_device",
   };
 });
 
@@ -207,4 +211,42 @@ describe("mídia da mensagem respeita o namespace autorizado", () => {
     expect(estado.assinar).not.toHaveBeenCalled();
     expect(estado.baixar).not.toHaveBeenCalled();
   });
+
+  it.each(["", "?baixar=1"])("mensagem com arquivo próprio não busca no canal nem quando o Storage falha (%s)", async (formato) => {
+    estado.assinar.mockResolvedValueOnce({ data: null, error: { message: "fora" } } as never);
+    const resposta = await pedir(formato);
+    expect(resposta.status).toBe(404);
+    expect(estado.buscarNoCanal).not.toHaveBeenCalled();
+    expect(estado.baixarDoEndereco).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["recebida", { direction: "inbound", sent_via: "external_device" }],
+    ["recebida sem origem declarada", { direction: "inbound", sent_via: "crm" }],
+    ["enviada pelo celular", { direction: "outbound", sent_via: "external_device" }],
+    ["automática do aparelho", { direction: "outbound", sent_via: "automation", metadata: { ignorada_pela_lista_do_canal: true } }],
+    ["automática da plataforma", { direction: "outbound", sent_via: "automation", metadata: { provider_attachments: [{}] } }],
+  ])("mídia que veio do canal é buscada no canal: %s", async (_caso, campos) => {
+    Object.assign(estado.mensagem, { media_storage_path: null }, campos);
+    estado.buscarNoCanal.mockResolvedValue({ buffer: Buffer.from("canal"), mime: "audio/ogg" });
+    for (const formato of ["", "?formato=aac"]) expect((await pedir(formato)).status).toBe(200);
+    expect(estado.buscarNoCanal).toHaveBeenCalledTimes(2);
+    expect(estado.baixarDoEndereco).not.toHaveBeenCalled();
+  });
+
+  it.each(["user", "crm", "ai", "automation", "system"])(
+    "mídia enviada por endereço (%s) aparece pelo próprio endereço, não pelo canal",
+    async (sent_via) => {
+      const url = "https://cdn.exemplo.test/audio.ogg";
+      Object.assign(estado.mensagem, { media_storage_path: null, media_url: url, direction: "outbound", sent_via });
+      if (sent_via !== "automation") estado.mensagem.metadata = { provider_attachments: [{}], ignorada_pela_lista_do_canal: true };
+      const resposta = await pedir();
+      expect(resposta.status).toBe(200);
+      expect(await resposta.text()).toBe("do-endereco");
+      expect(resposta.headers.get("content-type")).toBe("audio/ogg");
+      expect((await pedir("?formato=aac")).status).toBe(200);
+      expect(estado.baixarDoEndereco.mock.calls.map(([alvo]) => alvo)).toEqual([url, url]);
+      expect(estado.buscarNoCanal).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -306,6 +306,24 @@ describe('sendMessageHandler — os 6 desfechos do envio', () => {
     expect(msg.sent_by_user_id).toBe(USER);
   });
 
+  it('com arquivo próprio e media_url juntos, a linha guarda só o arquivo próprio', async () => {
+    wahaConfigured(true);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: { _serialized: 'M2' } })));
+    const msg = await sendMessageHandler(
+      dubleDo(conversationRow()),
+      ctx,
+      textInput({
+        type: 'image',
+        body: undefined,
+        media_storage_path: `${ORG}/${CONV}/a.jpg`,
+        media_url: 'https://cdn.exemplo.test/b.jpg',
+        media_mime: 'image/jpeg',
+      }),
+    );
+    expect(msg.media_storage_path).toBe(`${ORG}/${CONV}/a.jpg`);
+    expect(msg.media_url).toBeNull();
+  });
+
   // Achado ao investigar "proposta manda PDF e o cliente não recebe nada
   // anexado": `input.media_url` — o caminho que a proposta usa para despachar o
   // PDF já assinado no bucket — nunca foi ligado ao dispatcher. Antes deste

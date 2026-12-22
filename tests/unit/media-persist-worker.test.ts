@@ -18,6 +18,8 @@ const messageRow = {
   media_mime: "image/jpeg",
   media_storage_path: null as string | null,
   metadata: { raw_type: "image" } as Record<string, unknown>,
+  direction: "inbound",
+  sent_via: "external_device",
 };
 
 // A trava "foto só com leitor": o knob, a pergunta por organização e o pool
@@ -267,6 +269,24 @@ describe("persistMessageMedia", () => {
     expect(result).toMatchObject({ status: "skipped", detail: "expired by retention" });
     expect(fetchWahaMedia).not.toHaveBeenCalled();
     expect(uploadMock).not.toHaveBeenCalled();
+  });
+
+  it("mídia que saiu daqui por endereço não é pedida ao canal; a do celular é", async () => {
+    try {
+      Object.assign(messageRow, { direction: "outbound", sent_via: "user" });
+      expect(await persistMessageMedia(eventRow() as never)).toMatchObject({
+        status: "skipped",
+        detail: "midia_nao_veio_do_canal",
+      });
+      expect(fetchWahaMedia).not.toHaveBeenCalled();
+      expect(updateEqMock).not.toHaveBeenCalled();
+
+      messageRow.sent_via = "external_device";
+      expect(await persistMessageMedia(eventRow() as never)).toMatchObject({ status: "ok" });
+      expect(fetchWahaMedia).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.assign(messageRow, { direction: "inbound", sent_via: "external_device" });
+    }
   });
 
   it("pula mensagem já persistida (idempotência)", async () => {

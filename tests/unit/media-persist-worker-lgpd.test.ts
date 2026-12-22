@@ -22,6 +22,8 @@ const lida = {
   organization_id: "org1",
   conversation_id: "conv1",
   channel_session_id: "sess1",
+  direction: "inbound",
+  sent_via: "external_device",
   media_url: "http://localhost:3030/api/files/abc.jpg",
   media_mime: "image/jpeg",
   media_storage_path: null as string | null,
