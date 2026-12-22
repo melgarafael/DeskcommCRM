@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import { esquecerRetrato, recursoTemTrabalho } from "@/lib/cron/piso-ocioso";
+import { logger } from "@/lib/logger";
 
 import { enrollFollowupFlow } from "./enroll";
 import { flowGraphSchema } from "./graph-schema";
@@ -201,6 +202,42 @@ describe("enrollFollowupFlow", () => {
       status: 409,
     });
     if (!result.ok) expect(result.message).toMatch(/conecte um número/i);
+  });
+
+  it("leitura do fluxo que não responde: a mensagem diz o que fazer, e a causa fica no log com o request_id", async () => {
+    const detalhe = "detalhe-sentinela do teste 8a1c, linha 3";
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const leitura = {
+      select: () => leitura,
+      eq: () => leitura,
+      maybeSingle: async () => ({ data: null, error: { message: detalhe, code: "57014" } }),
+    };
+
+    const result = await enrollFollowupFlow({ from: () => leitura } as never, {
+      organizationId: ORG,
+      pointerId: POINTER,
+      contactId: CONTACT,
+      actorUserId: null,
+      requestId: "req-inscricao",
+    });
+
+    expect(result).toMatchObject({ ok: false, code: "internal_error", status: 500 });
+    if (!result.ok) {
+      expect(result.message).toContain("Tente de novo");
+      expect(result.message).toContain("req-inscricao");
+      expect(result.message).not.toContain(detalhe);
+    }
+    expect(noLog).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        onde: "followup_flow_pointers",
+        organization_id: ORG,
+        request_id: "req-inscricao",
+        error: detalhe,
+        code: "57014",
+      }),
+    );
+    noLog.mockRestore();
   });
 
   it("#3923 — OUTRO erro do banco continua propagando (a régua é da mensagem, não do P0002)", async () => {

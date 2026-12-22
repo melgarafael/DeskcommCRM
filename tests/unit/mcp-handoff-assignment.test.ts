@@ -14,6 +14,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { triggerHandoff } from "@/lib/ai/handoff/orchestrator";
+import { logger } from "@/lib/logger";
 import { crmRequestHumanHandoff } from "@/lib/mcp/tools/handoff";
 import type { McpContext } from "@/lib/mcp/types";
 
@@ -40,6 +41,8 @@ interface StubState {
   queuePositionCount: number;
   allowed?: string[];
   claimResult?: string;
+  /** O que `fn_request_channel_routing` devolve como erro (a entrada na fila não conclui). */
+  erroDaFila?: { message: string };
   rpcCalls: Array<{ fn: string; args: Record<string, unknown> }>;
   updates: Array<{ table: string; values: Record<string, unknown> }>;
   inserts: Array<{ table: string; values: Record<string, unknown> }>;
@@ -101,6 +104,7 @@ function makeSupabaseStub(state: StubState) {
     from,
     rpc: (fn: string, args: Record<string, unknown>) => {
       state.rpcCalls.push({ fn, args });
+      if (fn === "fn_request_channel_routing" && state.erroDaFila) return Promise.resolve({ data: null, error: state.erroDaFila });
       return Promise.resolve({ data: fn === "fn_channel_routing_claim" ? state.claimResult ?? "assigned" : null, error: null });
     },
   };
@@ -213,6 +217,57 @@ describe("crm_request_human_handoff v2 (INB-12 — roteamento G5 unificado)", ()
     expect(state.rpcCalls.at(-1)?.fn).toBe("fn_request_channel_routing");
   });
 
+});
+
+/**
+ * A entrada na fila vem DEPOIS de o orquestrador registrar a passagem (aviso ao
+ * cliente, conversa pendente, automático calado). Se ela não conclui, mandar
+ * "tentar de novo" está errado: a chamada repetida não refaz a passagem.
+ */
+describe("crm_request_human_handoff · a fila não concluiu depois de a passagem já estar registrada", () => {
+  const DETALHE = "detalhe-sentinela do teste 4b2d, linha 9";
+
+  it("a mensagem diz que parte já foi gravada, não manda tentar de novo, e o detalhe fica no log", async () => {
+    const state = stubState({ attendants: [], erroDaFila: { message: DETALHE } });
+
+    const erro = await crmRequestHumanHandoff.handler(baseInput, makeCtx(state)).then(
+      () => null,
+      (e: Error) => e,
+    );
+
+    expect(erro?.message).toContain("JÁ foi gravada");
+    expect(erro?.message).toContain("request_id req ");
+    expect(erro?.message).not.toMatch(/tente de novo/i);
+    expect(erro?.message).not.toContain(DETALHE);
+    expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ onde: "crm_request_human_handoff.fila", request_id: "req", error: DETALHE }),
+    );
+  });
+
+  it.each(["idempotent_5s", "nao_elegivel:conversa_silenciada"])(
+    "chamada repetida (%s): a resposta diz que a conversa já estava fora do atendimento automático",
+    async (reason) => {
+      vi.mocked(triggerHandoff).mockResolvedValueOnce({ triggered: false, reason });
+
+      const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(stubState()))) as {
+        handoff_recorded: boolean;
+        next_action: string;
+      };
+
+      expect(r.handoff_recorded).toBe(false);
+      expect(r.next_action).toContain("já estava fora do atendimento automático");
+      expect(r.next_action).not.toContain("não saiu");
+    },
+  );
+
+  it("CONTROLE: sem passagem e com a conversa ainda no automático, a frase é a de sempre", async () => {
+    vi.mocked(triggerHandoff).mockResolvedValueOnce({ triggered: false, reason: "elegibilidade_indeterminada" });
+
+    const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(stubState()))) as { next_action: string };
+
+    expect(r.next_action).toContain("não saiu do atendimento automático");
+  });
 });
 
 /**
