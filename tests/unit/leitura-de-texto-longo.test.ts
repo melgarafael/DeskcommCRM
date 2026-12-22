@@ -140,7 +140,7 @@ describe("identificador do perfil na rede social", () => {
 
   it.each([
     ["barras", (n: number) => `${"/".repeat(n)}x`],
-    ["cerquilhas em linhas", (n: number) => "#\n".repeat(n / 2) + "x"],
+    ["cerquilhas antes de outra linha", (n: number) => `${"#".repeat(n)}\nx`],
   ])("o custo não acompanha um texto que não é link: %s", (_caso, texto) => {
     esperaCrescimentoLinear((t) => normalizarIdentificador("facebook", t), texto);
   });
