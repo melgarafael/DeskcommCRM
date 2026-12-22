@@ -192,7 +192,7 @@ export async function resolveAuthDual(
   if (extractBearer(authHeader)) {
     let auth;
     try {
-      auth = await validateBearerToken(authHeader);
+      auth = await validateBearerToken(authHeader, { requestId });
     } catch (err) {
       if (err instanceof McpAuthError) {
         return {

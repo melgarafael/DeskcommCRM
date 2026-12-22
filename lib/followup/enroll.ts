@@ -18,6 +18,7 @@ import {
 } from "@/lib/followup/agent-followup-gate";
 import { resolverNegocioDaFronteira } from "@/lib/followup/elegibilidade-do-negocio";
 import { flowGraphSchema } from "@/lib/followup/graph-schema";
+import { logger } from "@/lib/logger";
 
 /**
  * A frase da recusa por falta de canal — a mesma que a tela mostra (#3923).
@@ -59,6 +60,33 @@ export type EnrollFollowupErr = {
 };
 export type EnrollFollowupResult = EnrollFollowupOk | EnrollFollowupErr;
 
+/**
+ * A inscrição que não concluiu por falha interna (o banco não respondeu). A
+ * causa fica no log, com o `request_id` do pedido; quem chamou recebe o que
+ * fazer, igual em todas as portas (API, automação, ferramenta do MCP).
+ */
+function falhaDaInscricao(
+  input: Pick<EnrollFollowupInput, "organizationId" | "requestId">,
+  onde: string,
+  causa: { message?: string; code?: string } | null,
+): EnrollFollowupErr {
+  logger.error("[followup/enroll] a inscrição não concluiu", {
+    onde,
+    organization_id: input.organizationId,
+    request_id: input.requestId,
+    error: (causa?.message ?? "sem detalhe").slice(0, 500),
+    ...(causa?.code ? { code: causa.code } : {}),
+  });
+  return {
+    ok: false,
+    code: "internal_error",
+    status: 500,
+    message:
+      "Não foi possível concluir a inscrição agora, e o motivo não está no seu pedido. Tente de novo em instantes; " +
+      `se repetir, informe o request_id ${input.requestId} a quem administra a instalação (o detalhe fica no log do servidor).`,
+  };
+}
+
 export async function enrollFollowupFlow(
   supabase: SupabaseClient,
   input: EnrollFollowupInput,
@@ -71,7 +99,7 @@ export async function enrollFollowupFlow(
     .eq("organization_id", organizationId)
     .eq("id", pointerId)
     .maybeSingle();
-  if (pointerErr) return { ok: false, code: "internal_error", message: pointerErr.message, status: 500 };
+  if (pointerErr) return falhaDaInscricao(input, "followup_flow_pointers", pointerErr);
   if (!pointer) return { ok: false, code: "not_found", message: "Fluxo não encontrado.", status: 404 };
   // Roteiro de atendimento não se inscreve pelo relógio: ele começa no turno do
   // agente (palavra-gatilho ou roteador). O banco recusaria a linha
@@ -100,7 +128,7 @@ export async function enrollFollowupFlow(
     .eq("organization_id", organizationId)
     .eq("id", contactId)
     .maybeSingle();
-  if (contactErr) return { ok: false, code: "internal_error", message: contactErr.message, status: 500 };
+  if (contactErr) return falhaDaInscricao(input, "contacts", contactErr);
   if (!contact) return { ok: false, code: "not_found", message: "Contato não encontrado.", status: 404 };
 
   const { data: version, error: versionErr } = await supabase
@@ -109,7 +137,7 @@ export async function enrollFollowupFlow(
     .eq("organization_id", organizationId)
     .eq("id", pointer.active_version_id)
     .maybeSingle();
-  if (versionErr) return { ok: false, code: "internal_error", message: versionErr.message, status: 500 };
+  if (versionErr) return falhaDaInscricao(input, "followup_flow_versions", versionErr);
   if (!version) {
     return { ok: false, code: "internal_error", message: "Version ativa do fluxo não encontrada.", status: 500 };
   }
@@ -132,7 +160,7 @@ export async function enrollFollowupFlow(
       .eq("organization_id", organizationId)
       .eq("id", input.agentId)
       .maybeSingle();
-    if (agentErr) return { ok: false, code: "internal_error", message: agentErr.message, status: 500 };
+    if (agentErr) return falhaDaInscricao(input, "ai_agents", agentErr);
     if (!agent) return { ok: false, code: "not_found", message: "Agente não encontrado.", status: 404 };
     agentId = input.agentId;
   } else {
@@ -206,12 +234,7 @@ export async function enrollFollowupFlow(
         status: 409,
       };
     }
-    return {
-      ok: false,
-      code: "internal_error",
-      message: insErr?.message ?? "followup_enrollment_insert_failed",
-      status: 500,
-    };
+    return falhaDaInscricao(input, "followup_enrollments", insErr);
   }
 
   // #3694: o cron do follow-up pula o tick quando não há inscrição vencida, e o

@@ -128,6 +128,11 @@ export const ApiErrorCodes = {
   // retentar depois resolve, enquanto conflito manda trocar a chave.
   idempotency_in_progress: "idempotency_in_progress",
   state_conflict: "state_conflict",
+  // PATCH /api/v1/system/recados/preferencias: ligar uma chave que o `.env`
+  // desligou (`RECADOS_*=desligado`). Código próprio para a tela mostrar a
+  // chave travada ("Desligado por quem administra o servidor") em vez de uma
+  // falha genérica; `details.interruptor` diz qual.
+  recados_travado_pelo_servidor: "recados_travado_pelo_servidor",
   // POST /api/v1/prospecting (`start` e `resume`): a CONEXÃO escolhida já tem
   // uma campanha de prospecção em andamento (#3896). Uma campanha ativa por
   // NÚMERO, não por organização — a recusa é do número, e `details` traz

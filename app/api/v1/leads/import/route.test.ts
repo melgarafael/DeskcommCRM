@@ -154,6 +154,16 @@ beforeEach(() => {
 });
 
 describe("POST /api/v1/leads/import — a recusa não deixa resto (#2297)", () => {
+  it("rejects an unclosed field before creating contacts or deals", async () => {
+    const { status, corpo, fake } = await importar({
+      planilha: 'nome,telefone,obs\nAna,11999990001,ok\nBia,11999990002,"texto\nLeo,11999990003,ok',
+    });
+    expect(status).toBe(422);
+    expect(corpo).toMatchObject({ error: { code: "validation_failed" } });
+    expect(fake.inseridos).toHaveLength(0);
+    expect(createLeadHandler).not.toHaveBeenCalled();
+  });
+
   it("422 da régua derruba a importação e o contato criado na linha 1 é devolvido", async () => {
     const { status, fake } = await importar({
       recusa: new ApiError(

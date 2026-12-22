@@ -935,6 +935,35 @@ Este es un proyecto **self-host**: cada persona corre el CRM en su **propia infr
   en `.env`. Para usar tu propio Sentry con rastreo de rendimiento y grabación
   de sesiones, define `SENTRY_DSN=<tu-dsn>`. Consulta [cómo se ocultan los datos](lib/sentry/scrub.ts)
   y [cómo se determina el DSN](lib/sentry/dsn.ts).
+- **Canal de recados** — el equipo del proyecto publica un archivo de recados:
+  avisos sobre el sistema (correcciones, fallos de seguridad, versiones nuevas)
+  y, por separado, oportunidades de socios, que son contenido comercial. Solo
+  quien administra el servidor los ve; quien atiende no los ve. En una
+  instalación con marca propia (nombre o logo cambiados), las oportunidades no
+  aparecen. Para descargar el archivo, tu sistema se conecta a GitHub, donde
+  está el archivo. GitHub ve la dirección de tu servidor y la hora de la
+  petición, que es la hora en que abriste el sistema. El equipo que publica los
+  recados no recibe ni eso. La petición no lleva nombre, conversación, cliente
+  ni la versión de tu sistema. La búsqueda solo ocurre cuando quien administra
+  abre el sistema: lo normal es como máximo una cada 6 horas, y antes de eso
+  1 hora después de una búsqueda fallida, cuando el sistema se reinicia y
+  cuando apagas y vuelves a encender los recados. Solo empieza un día después
+  de que el sistema muestre, en la parte superior de la pantalla, el aviso de
+  estreno del canal, o antes, si pides verlos. El archivo está firmado
+  digitalmente, y el sistema solo muestra recados cuya firma coincide con las
+  claves que vienen dentro de él. Los enlaces de un recado solo llevan a
+  direcciones escritas en el código del sistema; una dirección nueva exige una
+  versión nueva, visible en el historial. Para apagarlo: **Configuración ›
+  Recados** (todo, o solo uno de los dos tipos). Con todo apagado, el sistema
+  no busca nada más. Quien administra el servidor también puede apagarlo en el
+  `.env` (`RECADOS_GERAL=desligado`), y entonces la pantalla no puede volver a
+  encenderlo. **En esta versión el canal viene sin clave, y por eso no busca ni
+  muestra nada**: ni franja, ni icono, ni la pantalla de Recados. Despierta en
+  una versión futura que traiga la clave. Para comprobarlo, la lista de claves
+  incluidas está vacía: `grep -n "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`.
+  Una clave puesta en `RECADOS_CHAVE_PUBLICA` en el `.env` sustituye a las
+  incluidas (existe para pruebas y para un fork con canal propio, junto con
+  `RECADOS_ORIGEM`).
 
 ---
 

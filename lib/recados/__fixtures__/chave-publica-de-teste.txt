@@ -1,0 +1,1 @@
+{ id: "LOCAL", papel: "uso", spki: "MCowBQYDK2VwAyEAqaSsoIuPUxASejLnMQkcBF8qtTtu8Q6OGc28x41Gm8c=" },

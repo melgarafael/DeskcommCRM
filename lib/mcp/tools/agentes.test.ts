@@ -7,6 +7,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { logger } from "@/lib/logger";
+
 import type { McpContext } from "../types";
 
 const h = vi.hoisted(() => ({
@@ -45,6 +47,7 @@ vi.mock("@/lib/ai/agents/teste-da-versao", () => ({
 const ORG = "11111111-1111-4111-8111-111111111111";
 const A1 = "a1a1a1a1-0000-4000-8000-000000000001";
 const A2 = "a2a2a2a2-0000-4000-8000-000000000002";
+const DETALHE = "detalhe-sentinela do teste 2e8f, linha 30";
 
 function versao(id: string, agentId: string, numero: number, status: string, prompt: string): Record<string, unknown> {
   return {
@@ -228,6 +231,50 @@ describe("crm_save_ai_agent_draft", () => {
     )) as Record<string, unknown>;
     expect(r.erro).toBe("trecho_nao_encontrado");
     expect(h.salvos).toHaveLength(0);
+  });
+
+  it("falha interna ao salvar o único assistente: a mensagem diz o que fazer, e o detalhe fica no log", async () => {
+    const { salvarRascunhoDaVersao } = await import("@/lib/ai/agents/edicao");
+    vi.mocked(salvarRascunhoDaVersao).mockResolvedValueOnce({ ok: false, error: "internal_error", message: DETALHE });
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const { crmSaveAiAgentDraft } = await import("./agentes");
+
+    const r = (await crmSaveAiAgentDraft.handler({ agent_ids: [A1], anexar_ao_final: "Nova regra." }, ctxFalso())) as {
+      erro: string;
+      mensagem: string;
+    };
+
+    expect(r.erro).toBe("internal_error");
+    expect(r.mensagem).toContain("Try again");
+    expect(r.mensagem).toContain("req-1");
+    expect(JSON.stringify(r)).not.toContain(DETALHE);
+    expect(noLog).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ onde: "crm_save_ai_agent_draft", request_id: "req-1", error: DETALHE }),
+    );
+    noLog.mockRestore();
+  });
+
+  it("vários assistentes, um com falha interna e outro salvo: a mensagem do que falhou não manda repetir a chamada", async () => {
+    const { salvarRascunhoDaVersao } = await import("@/lib/ai/agents/edicao");
+    // O que falha vem ANTES do que salva: a frase depende da chamada inteira.
+    vi.mocked(salvarRascunhoDaVersao).mockResolvedValueOnce({ ok: false, error: "internal_error", message: DETALHE });
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const { crmSaveAiAgentDraft } = await import("./agentes");
+
+    const r = (await crmSaveAiAgentDraft.handler({ agent_ids: [A2, A1], anexar_ao_final: "Nova regra." }, ctxFalso())) as {
+      resultados: Array<{ agent_id: string; ok: boolean; erro?: string; mensagem?: string }>;
+    };
+    noLog.mockRestore();
+
+    // A resposta separa quem foi salvo de quem não foi.
+    expect(r.resultados.find((x) => x.agent_id === A1)).toMatchObject({ ok: true });
+    const falhou = r.resultados.find((x) => x.agent_id === A2);
+    expect(falhou).toMatchObject({ ok: false, erro: "internal_error" });
+    expect(falhou?.mensagem).toContain("WAS already saved");
+    expect(falhou?.mensagem).not.toMatch(/try again/i);
+    expect(falhou?.mensagem).toContain("req-1");
+    expect(JSON.stringify(r)).not.toContain(DETALHE);
   });
 
   it("assistente de outra organização não é encontrado — a organização vem do contexto", async () => {
