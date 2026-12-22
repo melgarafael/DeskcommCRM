@@ -1,8 +1,8 @@
 "use client";
-import { QueryClientContext } from "@tanstack/react-query";
+import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { createClient, prepareRealtimeAuthentication } from "@/lib/supabase/browser";
-import { trocaDeOrganizacaoEmCurso } from "@/lib/realtime/troca-de-organizacao";
+import { aoCancelarTroca, trocaDeOrganizacaoEmCurso } from "@/lib/realtime/troca-de-organizacao";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
 /**
@@ -52,6 +52,20 @@ export interface UseRealtimeChannelOpts {
    * `reassinado` continua valendo).
    */
   queryKeys?: readonly (readonly unknown[])[];
+}
+
+/** O canal ficou surdo por um intervalo: as chaves que ele mantém são relidas. */
+function invalidarAfetadas(
+  qc: QueryClient | undefined,
+  chaves: UseRealtimeChannelOpts["queryKeys"],
+): void {
+  if (chaves === undefined) {
+    void qc?.invalidateQueries();
+    return;
+  }
+  for (const queryKey of chaves) {
+    void qc?.invalidateQueries({ queryKey: [...queryKey] });
+  }
 }
 
 /**
@@ -200,14 +214,7 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
       retomarComReassinado.current = true;
       setPausada(false);
 
-      const chaves = queryKeysRef.current;
-      if (chaves === undefined) {
-        void qc?.invalidateQueries();
-      } else {
-        for (const queryKey of chaves) {
-          void qc?.invalidateQueries({ queryKey: [...queryKey] });
-        }
-      }
+      invalidarAfetadas(qc, queryKeysRef.current);
     };
 
     if (document.visibilityState === "hidden") agendarPausa();
@@ -361,7 +368,16 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
 
     montar();
 
+    // Troca cancelada: o documento fica, e os eventos calados durante a
+    // tentativa se perderam. Mesmo remédio de quem volta de uma reassinatura.
+    const soltarCancelamento = aoCancelarTroca(() => {
+      if (cancelado) return;
+      invalidarAfetadas(qc, queryKeysRef.current);
+      handler({ tipo: "reassinado" });
+    });
+
     return () => {
+      soltarCancelamento();
       cancelado = true;
       if (retomada) clearTimeout(retomada);
       if (active) {

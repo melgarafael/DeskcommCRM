@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { trocarDeOrganizacaoParaAConversa } from "@/app/actions/inbox/trocarDeOrganizacaoParaAConversa";
 import { irParaAConversa } from "@/lib/inbox/ir-para-a-conversa";
+import { marcarTrocaDeOrganizacao } from "@/lib/realtime/troca-de-organizacao";
 
 /**
  * O LINK DO PUSH PODE SER DE OUTRA EMPRESA (#5886) — e a tela pergunta antes de
@@ -35,6 +36,10 @@ export function useTrocaDeOrganizacaoDaConversa(conversaId: string | null): bool
   useEffect(() => {
     if (!conversaId || tentadas.current.has(conversaId)) return;
     tentadas.current.add(conversaId);
+    // Cala os canais ANTES da action, não depois: o cookie novo chega na
+    // resposta dela, antes de o `then` rodar. Recusa ou falha desligam, e o
+    // desligar faz os canais relerem o que calaram (`aoCancelarTroca`).
+    marcarTrocaDeOrganizacao(true);
     void trocarDeOrganizacaoParaAConversa(conversaId)
       .then((resultado) => {
         if (resultado.trocou) {
@@ -44,9 +49,11 @@ export function useTrocaDeOrganizacaoDaConversa(conversaId: string | null): bool
           irParaAConversa(conversaId);
           return;
         }
+        marcarTrocaDeOrganizacao(false);
         setNegada(conversaId);
       })
       .catch(() => {
+        marcarTrocaDeOrganizacao(false);
         // Falha de rede/servidor não pode virar uma tela em "verificando" para
         // sempre: cai no mesmo desfecho da recusa, a mensagem de acesso.
         setNegada(conversaId);

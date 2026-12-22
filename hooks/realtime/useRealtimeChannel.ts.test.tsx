@@ -258,6 +258,32 @@ describe("canal cala durante a troca de organização", () => {
     hook.unmount();
   });
 
+  it("troca cancelada relê o que calou: invalida as chaves e avisa reassinado", async () => {
+    const { hook, entregas, invalidar } = montar();
+    await act(async () => {});
+
+    marcarTrocaDeOrganizacao(true);
+    entregarPeloCanal({ new: { id: "perdido" } });
+    marcarTrocaDeOrganizacao(false);
+
+    expect(entregas).toEqual([{ tipo: "reassinado" }]);
+    expect(invalidar).toHaveBeenCalledWith({ queryKey: ["conversas"] });
+    expect(invalidar).toHaveBeenCalledWith({ queryKey: ["contagem"] });
+    hook.unmount();
+  });
+
+  it("canal desmontado não ouve o cancelamento", async () => {
+    const { hook, entregas, invalidar } = montar();
+    await act(async () => {});
+    hook.unmount();
+
+    marcarTrocaDeOrganizacao(true);
+    marcarTrocaDeOrganizacao(false);
+
+    expect(entregas).toEqual([]);
+    expect(invalidar).not.toHaveBeenCalled();
+  });
+
   it("troca cancelada volta a entregar", async () => {
     const { hook, entregas } = montar();
     await act(async () => {});
@@ -266,7 +292,7 @@ describe("canal cala durante a troca de organização", () => {
     marcarTrocaDeOrganizacao(false);
     entregarPeloCanal({ new: { id: "depois" } });
 
-    expect(entregas).toEqual([{ new: { id: "depois" } }]);
+    expect(entregas).toEqual([{ tipo: "reassinado" }, { new: { id: "depois" } }]);
     hook.unmount();
   });
 });

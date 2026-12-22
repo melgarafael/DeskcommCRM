@@ -25,12 +25,14 @@ vi.mock("@/app/actions/inbox/trocarDeOrganizacaoParaAConversa", () => ({
 vi.mock("@/lib/inbox/ir-para-a-conversa", () => ({ irParaAConversa: h.irParaAConversa }));
 
 import { useTrocaDeOrganizacaoDaConversa } from "@/hooks/inbox/useTrocaDeOrganizacaoDaConversa";
+import { marcarTrocaDeOrganizacao, trocaDeOrganizacaoEmCurso } from "@/lib/realtime/troca-de-organizacao";
 
 const CONVERSA = "c5886000-0000-4000-8000-000000000001";
 const OUTRA = "c5886000-0000-4000-8000-000000000002";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  marcarTrocaDeOrganizacao(false);
 });
 
 describe("useTrocaDeOrganizacaoDaConversa", () => {
@@ -139,5 +141,36 @@ describe("useTrocaDeOrganizacaoDaConversa", () => {
     const { result } = renderHook(() => useTrocaDeOrganizacaoDaConversa(null));
     expect(result.current).toBe(false);
     expect(h.trocar).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * O cookie novo chega na resposta da action, e o documento velho segue vivo até
+ * o `location.replace`. Sem calar os canais, evento da empresa anterior era
+ * buscado com o cookie novo (404) — o mesmo defeito do seletor (#6889).
+ */
+describe("a troca pelo link cala os canais da empresa anterior", () => {
+  it("cala antes da resposta da action e continua calado até a navegação", async () => {
+    let responder!: (r: { trocou: boolean; motivo: string }) => void;
+    h.trocar.mockReturnValue(new Promise((r) => { responder = r; }));
+
+    renderHook(() => useTrocaDeOrganizacaoDaConversa(CONVERSA));
+    expect(trocaDeOrganizacaoEmCurso(), "action em voo com os canais ouvindo").toBe(true);
+
+    await act(async () => responder({ trocou: true, motivo: "trocou" }));
+    expect(h.irParaAConversa).toHaveBeenCalledWith(CONVERSA);
+    expect(trocaDeOrganizacaoEmCurso(), "documento velho voltou a ouvir").toBe(true);
+  });
+
+  it("recusa e falha devolvem os canais", async () => {
+    h.trocar.mockResolvedValueOnce({ trocou: false, motivo: "fora_do_acesso" });
+    const recusa = renderHook(() => useTrocaDeOrganizacaoDaConversa(CONVERSA));
+    await waitFor(() => expect(recusa.result.current).toBe(false));
+    expect(trocaDeOrganizacaoEmCurso()).toBe(false);
+
+    h.trocar.mockRejectedValueOnce(new Error("rede"));
+    const falha = renderHook(() => useTrocaDeOrganizacaoDaConversa(OUTRA));
+    await waitFor(() => expect(falha.result.current).toBe(false));
+    expect(trocaDeOrganizacaoEmCurso()).toBe(false);
   });
 });
