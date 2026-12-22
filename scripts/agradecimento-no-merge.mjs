@@ -138,8 +138,8 @@ export function textoDoAgradecimentoDeIssue({ login, titulo, grupo }) {
   return montar(
     `@${login}, a sua issue ${emCodigo(titulo)} foi encerrada como resolvida — obrigado por ter relatado.`,
     grupo,
-    "O que mudou no código sai na primeira versão publicada depois deste fechamento; " +
-      `as notas de cada versão estão em [Releases](${REPO_URL}/releases).`,
+    // Não promete versão futura: muita issue é fechada DEPOIS de a correção já ter saído.
+    `Quando a solução passa por mudança no código, ela aparece nas notas de versão, em [Releases](${REPO_URL}/releases).`,
     PROXIMA_CONTRIBUICAO,
     pedidoDeEstrela("esta issue", "ela já foi encerrada"),
   );
