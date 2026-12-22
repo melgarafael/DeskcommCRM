@@ -44,11 +44,11 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   O falso positivo do item 1 da #6807 ("Esse cliente não para de mandar mensagem" bloqueia quem escreve) continua como está: as frases de negação e de relato antes de "parar de" seguem bloqueando, agora com testes.
 
-  Refs #6807.
+  Contribuição de @webtecnica (#6818, a partir do relato de @patrick29 na #6807).
 
 - **Seletor de período dos relatórios aparece em inglês quando o idioma é English** Com o idioma em English, o seletor de período dos relatórios agora mostra «This month», «Last month», «Choose the period» e as duas dicas do calendário em inglês, em vez de português.
 
-  Refs #6849.
+  Primeira contribuição de @rajumuke-dev (#6856, a partir da #6849). Boas-vindas!
 
 ## [1.170.0] — 2026-12-22
 
