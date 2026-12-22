@@ -4,7 +4,7 @@ secao: corrigido
 titulo: Mensagens e formulários muito longos são lidos no mesmo ritmo dos curtos
 ---
 
-O sistema passou a ler textos longos no mesmo ritmo dos curtos: respostas de formulário, mensagens que escolhem uma opção do menu e conversas que viram exemplo para a IA. E-mails continuam sendo ocultados antes de a conversa virar exemplo; dois endereços colados um no outro agora aparecem como um marcador só.
+O sistema lê textos longos no mesmo ritmo dos curtos: respostas de formulário, mensagens do cliente, planilhas de contatos, descrições de produto e conversas que viram exemplo para a IA. E-mails continuam sendo ocultados antes de a conversa virar exemplo; dois endereços colados um no outro aparecem como um marcador só.
 
 O envio de formulário para uma fonte de captação vai até 1 MB. Um envio maior não vira lead e aparece em «Leads recebidos» com o motivo. Se o seu formulário manda um arquivo dentro da própria resposta, mande o link do arquivo no lugar dele.
 

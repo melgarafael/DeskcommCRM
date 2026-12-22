@@ -107,15 +107,37 @@ export function parear<T>(a: readonly T[], b: readonly T[], nota: (x: T, y: T) =
 }
 
 const ENTIDADE =
-  /(R\$\s?\d(?:[\d.,]*\d)?)|([\w.+-]+@[\w-]+(?:\.[\w-]+)+)|(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)|(\d(?:[\d.,]*\d)?)|((?<![\p{L}\p{N}])\p{Lu}\p{Ll}{2,})/gu;
+  /(R\$\s?\d(?:[\d.,]*\d)?)|(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)|(\d(?:[\d.,]*\d)?)|((?<![\p{L}\p{N}])\p{Lu}\p{Ll}{2,})/gu;
+
+/** O e-mail a partir do arroba, com a parte local no grupo 1: cada arroba é lido uma vez. */
+const ARROBA_E_DOMINIO = /(?<=([\w.+-]+))@[\w-]+(?:\.[\w-]+)+/gu;
 
 /**
  * Números, valores, datas, e-mails e palavras capitalizadas (≥ 3 letras), sem
- * espaço e em minúsculas. Uma regex só, com alternância: "R$ 1.200" é um valor,
- * não um valor e dois números.
+ * espaço e em minúsculas. O texto é lido da esquerda para a direita e cada
+ * trecho conta uma vez: "R$ 1.200" é um valor, não um valor e dois números.
  */
 export function entidades(resumo: string): Set<string> {
-  return new Set([...resumo.matchAll(ENTIDADE)].map((m) => m[0].replace(/\s+/g, "").toLowerCase()));
+  const achadas: string[] = [];
+  const padrao = new RegExp(ENTIDADE);
+  let fim = 0;
+  let outra = padrao.exec(resumo);
+  const guardar = (inicio: number, ate: number) => {
+    achadas.push(resumo.slice(inicio, ate));
+    fim = ate;
+    if (outra && outra.index < fim) {
+      padrao.lastIndex = fim;
+      outra = padrao.exec(resumo);
+    }
+  };
+  for (const email of resumo.matchAll(ARROBA_E_DOMINIO)) {
+    const local = email.index - (email[1]?.length ?? 0);
+    while (outra && outra.index < Math.max(local, fim)) guardar(outra.index, outra.index + outra[0].length);
+    const inicio = Math.max(local, fim);
+    if (inicio < email.index) guardar(inicio, email.index + email[0].length);
+  }
+  while (outra) guardar(outra.index, outra.index + outra[0].length);
+  return new Set(achadas.map((e) => e.replace(/\s+/g, "").toLowerCase()));
 }
 
 export interface MedidaDoPar {
