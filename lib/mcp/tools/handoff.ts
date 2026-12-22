@@ -32,6 +32,7 @@ import { getQueuePosition } from "@/lib/routing/queue";
 import { logger } from "@/lib/logger";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import type { McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
 
 const inputShape = {
   conversation_id: z.string().uuid(),
@@ -98,7 +99,7 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
       .eq("organization_id", ctx.organizationId)
       .eq("id", input.conversation_id)
       .maybeSingle();
-    if (convErr) throw new Error(convErr.message);
+    if (convErr) throw new Error(falhaInterna(ctx, "crm_request_human_handoff.conversa", convErr));
     if (!conv || conv.organization_id !== ctx.organizationId) {
       throw new Error("conversation_not_found");
     }
@@ -253,18 +254,20 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
           .eq("id", input.conversation_id).eq("organization_id", ctx.organizationId)
           .is("assigned_to_user_id", null).in("status", ["open", "pending", "ai_handling"])
           .select("id");
-        if (kindErr) throw new Error(kindErr.message);
+        // Daqui em diante a passagem JÁ foi registrada pelo orquestrador (a conversa
+        // saiu do atendimento automático): a falha não manda repetir a chamada.
+        if (kindErr) throw new Error(falhaInterna(ctx, "crm_request_human_handoff.fila", kindErr, "pt", true));
         if (!queuedRows?.length) {
           const { data: current, error } = await ctx.supabase.from("conversations")
             .select("assigned_to_user_id").eq("id", input.conversation_id)
             .eq("organization_id", ctx.organizationId).maybeSingle();
-          if (error) throw new Error(error.message);
+          if (error) throw new Error(falhaInterna(ctx, "crm_request_human_handoff.fila", error, "pt", true));
           assignedUserId = current?.assigned_to_user_id ?? null;
         } else {
           const { error } = await ctx.supabase.rpc("fn_request_channel_routing", {
             p_org: ctx.organizationId, p_conversation: input.conversation_id,
           });
-          if (error) throw new Error(error.message);
+          if (error) throw new Error(falhaInterna(ctx, "crm_request_human_handoff.fila", error, "pt", true));
         }
         queued = Boolean(queuedRows?.length);
         position = queued ? await getQueuePosition(
@@ -297,6 +300,13 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
 };
 
 /**
+ * Motivos de `triggered: false` em que a conversa JÁ está fora do atendimento
+ * automático: a passagem foi registrada instantes atrás, ou a IA está
+ * silenciada nela.
+ */
+const JA_FORA_DO_AUTOMATICO: ReadonlySet<string> = new Set(["idempotent_5s", "nao_elegivel:conversa_silenciada"]);
+
+/**
  * O que o agente externo faz A SEGUIR — derivado do desfecho real, nunca fixo.
  *
  * O aviso ao cliente é responsabilidade do orquestrador (passo 0 de
@@ -305,6 +315,15 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
  */
 function proximoPasso(result: TriggerHandoffResult): string {
   if (!result.triggered) {
+    // Nada foi gravado AGORA porque a conversa já estava fora do atendimento
+    // automático. Dizer que ela "não saiu" seria o contrário do que aconteceu.
+    if (JA_FORA_DO_AUTOMATICO.has(result.reason)) {
+      return (
+        "A conversa já estava fora do atendimento automático antes desta chamada (passagem já registrada ou " +
+        "IA silenciada); nada novo foi gravado agora. Encerre o turno, não repita a passagem e não prometa nada " +
+        "novo ao cliente."
+      );
+    }
     return "A conversa não saiu do atendimento automático — encerre o turno e não prometa nada ao cliente.";
   }
   if (result.aviso?.avisado === true) {
