@@ -1011,6 +1011,7 @@ Pra **vulnerabilidades de segurança**, **NÃO abra issue pública** — use o [
 
 ## 💬 Comunidade
 
+- **Comunidade gratuita:** [deskcomm.automatiklabs.com.br](https://deskcomm.automatiklabs.com.br) — dúvidas do dia a dia, o que outras pessoas montaram ("Mostra o teu") e quem implanta para os outros ("Parceria").
 - **Discussões:** [GitHub Discussions](https://github.com/melgarafael/DeskcommCRM/discussions) — pra perguntas, ideias, showcase.
 - **Issues:** [GitHub Issues](https://github.com/melgarafael/DeskcommCRM/issues) — bugs e tasks.
 - **Instagram:** [@melgarafael](https://www.instagram.com/melgarafael)

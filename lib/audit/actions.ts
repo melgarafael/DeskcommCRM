@@ -496,6 +496,11 @@ export const AUDIT_ACTIONS = [
   // painel rotula a partir daqui.
   "voice.session_prepared",
   "voice.session_pair_started",
+  // #6386 — a pessoa leu e aceitou o aviso de risco antes de parear a chamada
+  // de voz (o pareamento também vincula um segundo aparelho ao mesmo número).
+  // `resource_type` é `organization` e `resource_id` é a organização: o aceite
+  // antecede a sessão de voz. Metadata: o texto aceito e o SHA-256 dele.
+  "voice.qr_risk_accepted",
   // As mutações da chamada em si. Todas auditadas porque todas têm efeito no
   // mundo: uma ligação sai do CRM para o telefone de uma pessoa, alguém a
   // atende ou a recusa, e alguém a derruba. Um registro em `voice_calls` diz o

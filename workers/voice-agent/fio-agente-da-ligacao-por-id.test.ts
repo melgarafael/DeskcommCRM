@@ -13,6 +13,8 @@
  * (b) `ai_agent_id` nulo → cai no agente ativo, como antes;
  * (c) `ai_agent_id` de outra org → não serve, avisa e cai no ativo;
  * (c2) `ai_agent_id` inativo ou de outro canal → não serve, avisa e cai no ativo;
+ * (c3) `ai_agent_id` pausado pela API → não serve, avisa e cai no ativo (#6776);
+ * (c4) `ai_agent_id` arquivado → não serve, avisa e cai no ativo (#6776);
  * (d) `ai_agent_id` e ativo nulos → encerra o socket sem abrir sessão.
  *
  * SABOTAGEM: voltar `handleAudioSocketConnection` a chamar só
@@ -41,6 +43,8 @@ type LinhaAgente = {
   organization_id: string;
   channel: string;
   is_active: boolean;
+  paused_at: string | null;
+  archived_at: string | null;
   system_prompt: string;
   config: Record<string, unknown>;
 };
@@ -57,6 +61,8 @@ function linhaDeAgente(
     organization_id: organizationId,
     channel: "voice",
     is_active: true,
+    paused_at: null,
+    archived_at: null,
     system_prompt: systemPrompt,
     config: { voice, voice_speed: 1.1, voice_model: "gpt-realtime" },
     ...extras,
@@ -111,9 +117,17 @@ vi.mock("@/lib/supabase/admin", () => ({
             fakes.filtros.push([coluna, valor]);
             return consulta;
           },
+          is: (coluna: string, valor: unknown) => {
+            filtros.push([coluna, valor]);
+            fakes.filtros.push([coluna, valor]);
+            return consulta;
+          },
           maybeSingle: async () => {
             const achou = fakes.agentesVoz.find((linha) =>
-              filtros.every(([coluna, valor]) => linha[coluna as keyof LinhaAgente] === valor),
+              filtros.every(([coluna, valor]) => {
+                const atual = linha[coluna as keyof LinhaAgente];
+                return valor === null ? atual == null : atual === valor;
+              }),
             );
             return { data: achou ?? null, error: null };
           },
@@ -208,11 +222,16 @@ async function abrirSessao() {
 }
 
 function sessao(): { instructions: string; audio: { output: { voice: string; speed: number } } } {
-  const bruto = fakes.ultimoWs!.send.mock.calls
-    .map((c) => JSON.parse(c[0] as string) as { type: string; session?: unknown })
+  const bruto = fakes
+    .ultimoWs!.send.mock.calls.map(
+      (c) => JSON.parse(c[0] as string) as { type: string; session?: unknown },
+    )
     .find((e) => e.type === "session.update");
-  return (bruto as { session: { instructions: string; audio: { output: { voice: string; speed: number } } } })
-    .session;
+  return (
+    bruto as {
+      session: { instructions: string; audio: { output: { voice: string; speed: number } } };
+    }
+  ).session;
 }
 
 beforeEach(() => {
@@ -247,6 +266,8 @@ describe("fio: agente de voz da ligação por ai_agent_id (#6029)", () => {
         ["organization_id", "org-1"],
         ["channel", "voice"],
         ["is_active", true],
+        ["paused_at", null],
+        ["archived_at", null],
       ]),
     );
     expect(fakes.chamadasAtivo).toEqual([]);
@@ -316,6 +337,56 @@ describe("fio: agente de voz da ligação por ai_agent_id (#6029)", () => {
 
     expect(fakes.chamadasAtivo).toEqual(["org-1"]);
     expect(aviso).toHaveBeenCalledWith(expect.stringContaining("agente-desligado"));
+    expect(sessao().instructions).toMatch(/^Você é a Ana, agente ativa da organização\./);
+    expect(sessao().audio.output).toMatchObject({ voice: "marin", speed: 1 });
+  });
+
+  it("(c3) ai_agent_id pausado pela API avisa e cai no ativo (#6776)", async () => {
+    fakes.aiAgentId = "agente-pausado";
+    fakes.agentesVoz = [
+      linhaDeAgente("agente-pausado", "org-1", "Você é o pausado.", "cedar", {
+        paused_at: "2026-12-21T13:00:00.000Z",
+      }),
+      linhaDeAgente("agente-ativo", "org-1", "Você é a outra.", "sage"),
+    ];
+    fakes.agenteAtivo = AGENTE_ATIVO;
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await conectar();
+    await abrirSessao();
+
+    expect(fakes.filtros).toEqual(
+      expect.arrayContaining([
+        ["id", "agente-pausado"],
+        ["organization_id", "org-1"],
+        ["channel", "voice"],
+        ["is_active", true],
+        ["paused_at", null],
+        ["archived_at", null],
+      ]),
+    );
+    expect(fakes.chamadasAtivo).toEqual(["org-1"]);
+    expect(aviso).toHaveBeenCalledWith(expect.stringContaining("agente-pausado"));
+    expect(sessao().instructions).toMatch(/^Você é a Ana, agente ativa da organização\./);
+    expect(sessao().audio.output).toMatchObject({ voice: "marin", speed: 1 });
+  });
+
+  it("(c4) ai_agent_id arquivado também avisa e cai no ativo", async () => {
+    fakes.aiAgentId = "agente-arquivado";
+    fakes.agentesVoz = [
+      linhaDeAgente("agente-arquivado", "org-1", "Você é o arquivado.", "cedar", {
+        archived_at: "2026-12-21T13:00:00.000Z",
+      }),
+      linhaDeAgente("agente-ativo", "org-1", "Você é a outra.", "sage"),
+    ];
+    fakes.agenteAtivo = AGENTE_ATIVO;
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await conectar();
+    await abrirSessao();
+
+    expect(fakes.chamadasAtivo).toEqual(["org-1"]);
+    expect(aviso).toHaveBeenCalledWith(expect.stringContaining("agente-arquivado"));
     expect(sessao().instructions).toMatch(/^Você é a Ana, agente ativa da organização\./);
     expect(sessao().audio.output).toMatchObject({ voice: "marin", speed: 1 });
   });

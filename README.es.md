@@ -898,6 +898,7 @@ Para **vulnerabilidades de seguridad**, **NO abras un issue público** — usa e
 
 ## 💬 Comunidad
 
+- **Comunidad gratuita (en portugués):** [deskcomm.automatiklabs.com.br](https://deskcomm.automatiklabs.com.br) — dudas del día a día, lo que otras personas montaron y quién lo instala para otros.
 - **Discusiones:** [GitHub Discussions](https://github.com/melgarafael/DeskcommCRM/discussions)
 - **Issues:** [GitHub Issues](https://github.com/melgarafael/DeskcommCRM/issues)
 - **Instagram:** [@melgarafael](https://www.instagram.com/melgarafael)
