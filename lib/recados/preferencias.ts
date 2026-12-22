@@ -13,7 +13,7 @@ export type Interruptor = "geral" | "avisos" | "oportunidades";
 
 export const INTERRUPTORES: readonly Interruptor[] = ["geral", "avisos", "oportunidades"];
 
-const CHAVE_DO_INTERRUPTOR: Record<Interruptor, string> = {
+export const CHAVE_DO_INTERRUPTOR: Readonly<Record<Interruptor, string>> = {
   geral: CHAVE.GERAL,
   avisos: CHAVE.AVISOS,
   oportunidades: CHAVE.OPORTUNIDADES,

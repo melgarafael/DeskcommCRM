@@ -12,7 +12,7 @@ import { chavesEmVigor } from "./chaves";
 import type { EventoDaEstreia } from "./estreia";
 import { aplicarEventoDaFaixa, aplicarMarcas, type MarcaPedida } from "./faixa";
 import type { Chaves, Interruptor, PedidoDeEscolha } from "./preferencias";
-import { INTERRUPTORES, aplicarEscolha, resolverPreferencias } from "./preferencias";
+import { CHAVE_DO_INTERRUPTOR, INTERRUPTORES, aplicarEscolha, resolverPreferencias } from "./preferencias";
 import { ambienteDosRecados, lerContextoDosRecados, vistaDosRecados } from "./painel";
 
 type Falha = { readonly ok: false; readonly motivo: "erro_interno" };
@@ -39,12 +39,6 @@ export async function registrarEventoDaEstreia(
   for (const chave of outras) if ((await gravarUmaVez(chave, agora)) === "erro") return FALHA;
   return { ok: true, gravou };
 }
-
-const LINHA_DO_INTERRUPTOR: Readonly<Record<Interruptor, string>> = {
-  geral: CHAVE.GERAL,
-  avisos: CHAVE.AVISOS,
-  oportunidades: CHAVE.OPORTUNIDADES,
-};
 
 /**
  * `PATCH .../preferencias`. Depois da primeira escolha as TRÊS linhas existem;
@@ -74,7 +68,7 @@ export async function alterarPreferencias(
   const ficaram = new Map(estado.linhas);
   const nomeadas: Record<string, string> = {};
   for (const interruptor of INTERRUPTORES) {
-    const linha = LINHA_DO_INTERRUPTOR[interruptor];
+    const linha = CHAVE_DO_INTERRUPTOR[interruptor];
     const valor = escolha.linhas[linha];
     if (valor === undefined) return FALHA;
     if (pedido[interruptor] !== undefined) {
