@@ -19,6 +19,7 @@ import { recusouMarketing, type CandidatoDaAudiencia } from "./elegibilidade";
 import { camposUsadosNoTexto, type CamposPersonalizados } from "./renderizador";
 import type { CampanhaQuePrende, StatusDaCampanha } from "./tipos";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
+import { lerPaginado } from "@/lib/supabase/pagina";
 
 /**
  * O teto de linhas por resposta do PostgREST (`max_rows` em `supabase/config.toml`).
@@ -534,13 +535,25 @@ export async function contatosQueRecusaramMarketingNaPlataforma(
   admin: SupabaseClient,
   organizationId: string,
 ): Promise<Set<string>> {
-  const { data, error } = await admin
-    .from("campaign_recipients")
-    .select("contact_id")
-    .eq("organization_id", organizationId)
-    .eq("status", "failed")
-    .or("last_error_code.eq.131050,last_error_detail.like.131050*")
-    .limit(10_000);
-  if (error) throw new Error(`audiência: recusas de marketing na plataforma — ${error.message}`);
-  return new Set(((data ?? []) as Array<{ contact_id: string }>).map((l) => l.contact_id));
+  // Paginada até o fim provado, sem teto de páginas: o `.limit(10_000)` que
+  // estava aqui voltava com no máximo `max_rows` (1.000) linhas, e quem recusou
+  // depois da milésima voltava a receber campanha. Ordem estável em
+  // (`created_at`, `id`) para a página seguinte não pular ninguém.
+  const { linhas, erro } = await lerPaginado<{ contact_id: string }>(
+    (inicio, fim, contar) =>
+      admin
+        .from("campaign_recipients")
+        .select("contact_id", contar ? { count: "exact" } : undefined)
+        .eq("organization_id", organizationId)
+        .eq("status", "failed")
+        .or("last_error_code.eq.131050,last_error_detail.like.131050*")
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(inicio, fim),
+    Number.POSITIVE_INFINITY,
+  );
+  // Falha fechada: sem a lista inteira, melhor não preparar a campanha do que
+  // mandar para quem recusou.
+  if (erro) throw new Error(`audiência: recusas de marketing na plataforma — ${erro}`);
+  return new Set(linhas.map((l) => l.contact_id));
 }
