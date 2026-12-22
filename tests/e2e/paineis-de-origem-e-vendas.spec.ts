@@ -59,8 +59,9 @@ test("gestor encontra a origem registrada, filtra e abre a ficha do contato", as
       organization_id: creds.org_id, channel_session_id: sessao, contact_id, channel: "webchat", created_at: marcadoEm,
     })));
     expect(conversas.error).toBeNull();
-    const funil = await admin.from("crm_stages").select("id,pipeline_id")
-      .eq("organization_id", creds.org_id).limit(1).single();
+    const funil = await admin.from("crm_stages").select("id,name,pipeline_id,crm_pipelines!inner(is_archived)")
+      .eq("organization_id", creds.org_id).eq("is_archived", false).eq("crm_pipelines.is_archived", false)
+      .limit(1).single();
     expect(funil.error).toBeNull();
     const ganho = await admin.from("crm_leads").insert({
       id: negocio, organization_id: creds.org_id, contact_id: metaId, title: "Ganho QA",
@@ -89,6 +90,11 @@ test("gestor encontra a origem registrada, filtra e abre a ficha do contato", as
     await expect(page.getByRole("main").getByText(/R\$\s*200,00/)).toBeVisible();
     await expect(page.getByText("50%", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Baixar CSV" })).toHaveAttribute("download", /^conversas-e-vendas-/);
+    // O funil é o da organização: o único negócio do período aparece na etapa em que está.
+    await page.goto(`/app/analise/conversas?de=${dia}&ate=${dia}&funil=${funil.data?.pipeline_id}`);
+    const cartaoDoFunil = page.getByRole("main").locator("section")
+      .filter({ has: page.getByRole("heading", { name: "Funil da jornada de compra" }) });
+    await expect(cartaoDoFunil.getByRole("listitem").filter({ hasText: "1 · 100%" })).toContainText(funil.data?.name ?? "");
     await info.attach("conversas-e-vendas", { body: await page.screenshot(), contentType: "image/png" });
 
     await page.getByRole("link", { name: "Ver leads por origem" }).click();
