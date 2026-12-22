@@ -9,7 +9,11 @@ import { podeVerRecados } from "@/lib/recados/quem-ve";
 
 import { BotaoAbrirRecados, RecadosClient } from "./_client";
 
-export const metadata = { title: "Recados" };
+/** Só quem vê a tela recebe o título: na página de não encontrada, "Recados" na aba confirmaria que ela existe. */
+export async function generateMetadata() {
+  const user = await loadAuthUser();
+  return user && podeVerRecados(user) ? { title: "Recados" } : {};
+}
 export const dynamic = "force-dynamic";
 
 export default async function Page() {

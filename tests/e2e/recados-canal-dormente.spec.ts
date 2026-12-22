@@ -113,6 +113,8 @@ test("/app/settings/recados mostra a página de não encontrada ao dono", async 
   // O que a pessoa vê, e não o código HTTP: `/app` responde em fluxo
   // (`app/app/loading.tsx`), então o 200 sai antes de a página chamar `notFound()`.
   await expect(page.getByRole("heading", { name: /^404/ })).toBeVisible();
+  // O título da aba também não pode confirmar a tela.
+  await expect(page).not.toHaveTitle(/Recados|Notices/);
   // Nada da tela de recados chegou a ser desenhado.
   await expect(page.getByText("O que este sistema recebe")).toHaveCount(0);
   expect(pedidos).toEqual([]);

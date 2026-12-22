@@ -52,7 +52,7 @@ function useTopoLivre(): boolean {
 
 // 44px de alvo no toque; as cores seguem a faixa, não o tema do botão.
 const BOTAO_DA_FAIXA =
-  "min-h-11 border-current text-inherit hover:border-current hover:bg-black/5 hover:text-inherit lg:min-h-0 dark:hover:bg-white/10";
+  "min-h-11 min-w-11 border-current text-inherit hover:border-current hover:bg-black/5 hover:text-inherit lg:min-h-0 lg:min-w-0 dark:hover:bg-white/10";
 const FAIXA = "border-b px-4 py-2 text-sm text-foreground";
 
 function BotaoFechar({ rotulo, aoFechar }: { rotulo: string; aoFechar: () => void }) {

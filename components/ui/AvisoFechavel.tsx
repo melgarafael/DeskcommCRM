@@ -126,7 +126,7 @@ export function AvisoFechavel({
           }}
           aria-label={t("Fechar aviso")}
           title={t("Fechar aviso")}
-          className="-mr-1 shrink-0 rounded-md p-1 opacity-75 transition-opacity hover:bg-black/10 hover:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 dark:hover:bg-white/10"
+          className="ds-alvo-44 -mr-1 shrink-0 rounded-md p-1 opacity-75 transition-opacity hover:bg-black/10 hover:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 dark:hover:bg-white/10"
         >
           <X size={16} aria-hidden />
         </button>

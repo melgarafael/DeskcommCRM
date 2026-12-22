@@ -35,7 +35,7 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   const corpo = corpoDasMarcas.safeParse(await req.json().catch(() => null));
   if (!corpo.success) return corpoInvalido(corpo.error.flatten(), acesso.requestId);
 
-  const resultado = await marcarRecados(corpo.data.marcas, acesso.userId);
+  const resultado = await marcarRecados(corpo.data.marcas);
   if (!resultado.ok) return falhaInterna("marcas", acesso.requestId);
 
   if (resultado.mudou) await auditarRecados("recados.marcado", acesso, { marcas: resultado.aplicadas });

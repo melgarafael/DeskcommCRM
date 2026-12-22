@@ -405,7 +405,7 @@ A coluna "conta como pedido" é calculada pela rota de preferências, comparando
 
 As três marcas por recado e as duas horas da faixa são o estado novo que a faixa no topo pede, e continuam cabendo em linhas de `platform_config`: os nomes respeitam o formato de chave da tabela, e o valor é texto. **Zero migration continua valendo.**
 
-**Risco que sobra.** `RECADOS_MARCAS` é ler, alterar e gravar. Dois cliques simultâneos podem perder uma marca, e o efeito é um recado voltar como novo (no pior caso, ganhar faixa de novo). Aceito.
+**Duas gravações juntas.** `RECADOS_MARCAS` é ler, alterar e gravar, e a gravação só vale se a linha ainda é a que foi lida (`trocarMarcas`, em `lib/recados/estado.ts`); se outro pedido gravou no meio, o pedido relê e refaz a conta, até 3 vezes. A primeira versão aceitava o risco de perder uma marca, contando que seriam "dois cliques simultâneos". A prova pela tela de 22/12 mostrou que não é raro: abrir a lista grava "visto" no mesmo instante em que a faixa desenhada atrás dela grava "anunciado", e em 4 de 6 rodadas o recado lido voltava como novo.
 
 ---
 

@@ -62,7 +62,7 @@ vi.mock("@/lib/instalacao/config", () => ({
   },
 }));
 
-import { alterarPreferencias } from "./acoes";
+import { alterarPreferencias, marcarRecados, registrarEventoDaFaixa } from "./acoes";
 import { esquecerRecados } from "./busca";
 import { lerPainelDosRecados } from "./painel";
 
@@ -197,5 +197,66 @@ describe("a faixa de estreia só anuncia o canal a quem ele está ligado", () =>
     expect(await faixaDe()).toBeNull();
     h.marcaPropria = false;
     expect(await faixaDe()).toBe("estreia");
+  });
+});
+
+describe("abrir a lista e a faixa desenhada atrás dela gravam as marcas ao mesmo tempo", () => {
+  const IDS = ["aviso-um", "oportunidade-um"] as const;
+  const recado = (id: string, tipo: "aviso" | "oportunidade") => ({
+    id,
+    titulo: id,
+    resumo: "resumo",
+    corpo: "corpo",
+    publicado_em: "2027-01-10T12:00:00.000Z",
+    expira_em: "2027-02-10T12:00:00.000Z",
+    ...(tipo === "aviso" ? { tipo, gravidade: "normal" as const } : { tipo }),
+  });
+  const marcas = () => JSON.parse(h.linhas.get("RECADOS_MARCAS") ?? "{}") as Record<string, string>;
+  const VISTOS = { "aviso-um": "visto", "oportunidade-um": "visto" } as const;
+
+  beforeEach(() => {
+    // A estreia já passou e há um arquivo confirmado na memória, com dois recados novos.
+    h.linhas.set("RECADOS_APRESENTACAO_VISTA_EM", "2027-01-11T12:00:00.000Z");
+    globalThis.__recadosEmMemoria = {
+      arquivo: {
+        emitidoEm: "2027-01-10T12:00:00.000Z",
+        recados: [recado("aviso-um", "aviso"), recado("oportunidade-um", "oportunidade")],
+        descartados: 0,
+      },
+      confirmadoEm: AGORA,
+      ultimaTentativa: { situacao: "ok", em: AGORA },
+      emVoo: null,
+    };
+  });
+
+  it("controle: sem corrida, a faixa dos dois recados existe e \"exibida\" os anuncia", async () => {
+    expect(await registrarEventoDaFaixa("exibida", IDS, "u1", AGORA)).toMatchObject({ ok: true, mudou: true });
+    expect(marcas()).toEqual({ "aviso-um": "anunciado", "oportunidade-um": "anunciado" });
+  });
+
+  it.each([
+    ["ainda sem linha de marcas", null],
+    ["com a linha de marcas já gravada", "{}"],
+  ] as const)("a faixa leu antes, a lista gravou \"visto\" no meio (%s): o \"visto\" fica", async (_caso, linha) => {
+    if (linha !== null) h.linhas.set("RECADOS_MARCAS", linha);
+    const soltar = segurarALeitura();
+    const faixa = registrarEventoDaFaixa("exibida", IDS, "u1", AGORA);
+    expect(await marcarRecados(VISTOS)).toMatchObject({ ok: true, mudou: true });
+    soltar();
+
+    // Relida, a faixa já não existe: não há o que anunciar, nem janela de 7 dias a abrir.
+    expect(await faixa).toMatchObject({ ok: true, mudou: false });
+    expect(marcas()).toEqual(VISTOS);
+    expect(h.linhas.has("RECADOS_ULTIMA_FAIXA_OPORTUNIDADE_EM")).toBe(false);
+    expect((await lerPainelDosRecados(AGORA)).faixa).toBeNull();
+  });
+
+  it("a ordem inversa: a lista leu antes, a faixa anunciou no meio — o \"visto\" vem depois e fica", async () => {
+    const soltar = segurarALeitura();
+    const lista = marcarRecados(VISTOS);
+    expect(await registrarEventoDaFaixa("exibida", IDS, "u1", AGORA)).toMatchObject({ ok: true, mudou: true });
+    soltar();
+    expect(await lista).toMatchObject({ ok: true, mudou: true });
+    expect(marcas()).toEqual(VISTOS);
   });
 });

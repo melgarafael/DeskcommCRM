@@ -67,7 +67,7 @@ describe("resultado e auditoria", () => {
     const res = await patch({ marcas: { a: "visto", fora: "visto" } });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: { mudou: true, aplicadas: { a: "visto" } } });
-    expect(h.marcas).toHaveBeenCalledWith({ a: "visto", fora: "visto" }, "dono");
+    expect(h.marcas).toHaveBeenCalledWith({ a: "visto", fora: "visto" });
     expect(h.audit).toHaveBeenCalledTimes(1);
     expect(h.audit).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -205,6 +205,19 @@ export function marcasParaGravar(
   return JSON.stringify(Object.fromEntries(Object.entries(marcas).filter(([id]) => idsDoArquivo.has(id))));
 }
 
+/**
+ * Grava as marcas SÓ se a linha ainda é a que `lidas` trouxe. `false` = outro
+ * pedido gravou no meio e nada foi escrito: quem chama relê e refaz a conta.
+ * Sem isto, abrir a lista ("visto") e a faixa desenhada atrás dela ("anunciado")
+ * leem juntas, e a última a gravar devolve ao banco o que leu antes da outra.
+ */
+export async function trocarMarcas(lidas: ReadonlyMap<string, string>, novo: string): Promise<boolean | "erro"> {
+  const cru = lidas.get(CHAVE.MARCAS);
+  if (cru !== undefined) return trocarLinhaDaInstalacao(CHAVE.MARCAS, cru, novo);
+  const ficou = await gravarSeAusente(CHAVE.MARCAS, novo, { ehSegredo: false });
+  return ficou === null ? "erro" : ficou === novo;
+}
+
 export function faixaParaGravar(faixa: FaixaEmExibicao): string {
   return JSON.stringify({ ids: faixa.ids, desde: iso(faixa.desde) });
 }

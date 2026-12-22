@@ -7,7 +7,16 @@
 import { gravarLinhasDaInstalacao, gravarSeAusente } from "@/lib/instalacao/config";
 
 import { recadosEmMemoria } from "./busca";
-import { CHAVE, apagarFaixaEmExibicao, faixaParaGravar, gravarUmaVez, iso, lerEstadoDosRecados, marcasParaGravar } from "./estado";
+import {
+  CHAVE,
+  apagarFaixaEmExibicao,
+  faixaParaGravar,
+  gravarUmaVez,
+  iso,
+  lerEstadoDosRecados,
+  marcasParaGravar,
+  trocarMarcas,
+} from "./estado";
 import { chavesEmVigor } from "./chaves";
 import type { EventoDaEstreia } from "./estreia";
 import { aplicarEventoDaFaixa, aplicarMarcas, type MarcaPedida } from "./faixa";
@@ -17,6 +26,9 @@ import { ambienteDosRecados, lerContextoDosRecados, vistaDosRecados } from "./pa
 
 type Falha = { readonly ok: false; readonly motivo: "erro_interno" };
 const FALHA: Falha = { ok: false, motivo: "erro_interno" };
+
+/** Quantas vezes uma gravação das marcas relê e refaz a conta quando outro pedido gravou no meio. */
+const TENTATIVAS = 3;
 
 /** As linhas que cada evento da estreia grava, uma vez só. */
 const GRAVA: Readonly<Record<EventoDaEstreia, readonly string[]>> = {
@@ -96,36 +108,48 @@ export async function registrarEventoDaFaixa(
   ator: string | null,
   agora: number = Date.now(),
 ): Promise<{ readonly ok: true; readonly mudou: boolean; readonly ids: readonly string[] } | Falha> {
-  const ctx = await lerContextoDosRecados();
-  if (ctx === "erro") return FALHA;
-  const memoria = recadosEmMemoria();
-  const { visiveis, faixa } = vistaDosRecados(ctx, memoria, agora);
-  const mudanca = aplicarEventoDaFaixa(evento, ids, faixa, { ...ctx.estado, visiveis }, agora);
-  if (!mudanca.mudou) return { ok: true, mudou: false, ids: mudanca.ids };
+  for (let tentativa = 0; tentativa < TENTATIVAS; tentativa++) {
+    const ctx = await lerContextoDosRecados();
+    if (ctx === "erro") return FALHA;
+    const memoria = recadosEmMemoria();
+    const { visiveis, faixa } = vistaDosRecados(ctx, memoria, agora);
+    const mudanca = aplicarEventoDaFaixa(evento, ids, faixa, { ...ctx.estado, visiveis }, agora);
+    if (!mudanca.mudou) return { ok: true, mudou: false, ids: mudanca.ids };
 
-  const idsDoArquivo = new Set(memoria.arquivo?.recados.map((r) => r.id) ?? []);
-  const linhas: Record<string, string> = { [CHAVE.MARCAS]: marcasParaGravar(mudanca.marcas, idsDoArquivo) };
-  if (mudanca.faixaEmExibicao) linhas[CHAVE.FAIXA_EM_EXIBICAO] = faixaParaGravar(mudanca.faixaEmExibicao);
-  if (mudanca.ultimaFaixaOportunidadeEm !== undefined) {
-    linhas[CHAVE.ULTIMA_FAIXA_OPORTUNIDADE_EM] = iso(mudanca.ultimaFaixaOportunidadeEm);
+    // As marcas primeiro, e só se ninguém gravou desde a leitura: a faixa relida
+    // pode já não existir (a lista foi aberta), e aí não há o que anunciar.
+    const idsDoArquivo = new Set(memoria.arquivo?.recados.map((r) => r.id) ?? []);
+    const trocou = await trocarMarcas(ctx.estado.linhas, marcasParaGravar(mudanca.marcas, idsDoArquivo));
+    if (trocou === "erro") return FALHA;
+    if (!trocou) continue;
+
+    const linhas: Record<string, string> = {};
+    if (mudanca.faixaEmExibicao) linhas[CHAVE.FAIXA_EM_EXIBICAO] = faixaParaGravar(mudanca.faixaEmExibicao);
+    if (mudanca.ultimaFaixaOportunidadeEm !== undefined) {
+      linhas[CHAVE.ULTIMA_FAIXA_OPORTUNIDADE_EM] = iso(mudanca.ultimaFaixaOportunidadeEm);
+    }
+    if (!(await gravarLinhasDaInstalacao(linhas, ator))) return FALHA;
+    if (mudanca.faixaEmExibicao === null && !(await apagarFaixaEmExibicao())) return FALHA;
+    return { ok: true, mudou: true, ids: mudanca.ids };
   }
-  if (!(await gravarLinhasDaInstalacao(linhas, ator))) return FALHA;
-  if (mudanca.faixaEmExibicao === null && !(await apagarFaixaEmExibicao())) return FALHA;
-  return { ok: true, mudou: true, ids: mudanca.ids };
+  return FALHA;
 }
 
 /** `PATCH .../marcas`, em lote: abrir a gaveta marca todos os listados numa chamada. */
 export async function marcarRecados(
   pedidas: Readonly<Record<string, MarcaPedida>>,
-  ator: string | null,
 ): Promise<{ readonly ok: true; readonly mudou: boolean; readonly aplicadas: Readonly<Record<string, MarcaPedida>> } | Falha> {
-  const estado = await lerEstadoDosRecados(chavesEmVigor().map((c) => c.id));
-  if (estado === "erro") return FALHA;
-  // Sem arquivo confirmado na memória não há o que marcar — e podar contra uma
-  // lista vazia apagaria todas as marcas.
-  const idsDoArquivo = new Set(recadosEmMemoria().arquivo?.recados.map((r) => r.id) ?? []);
-  const { mudou, marcas, aplicadas } = aplicarMarcas(estado.marcas, pedidas, idsDoArquivo);
-  if (!mudou) return { ok: true, mudou: false, aplicadas };
-  if (!(await gravarLinhasDaInstalacao({ [CHAVE.MARCAS]: marcasParaGravar(marcas, idsDoArquivo) }, ator))) return FALHA;
-  return { ok: true, mudou: true, aplicadas };
+  for (let tentativa = 0; tentativa < TENTATIVAS; tentativa++) {
+    const estado = await lerEstadoDosRecados(chavesEmVigor().map((c) => c.id));
+    if (estado === "erro") return FALHA;
+    // Sem arquivo confirmado na memória não há o que marcar — e podar contra uma
+    // lista vazia apagaria todas as marcas.
+    const idsDoArquivo = new Set(recadosEmMemoria().arquivo?.recados.map((r) => r.id) ?? []);
+    const { mudou, marcas, aplicadas } = aplicarMarcas(estado.marcas, pedidas, idsDoArquivo);
+    if (!mudou) return { ok: true, mudou: false, aplicadas };
+    const trocou = await trocarMarcas(estado.linhas, marcasParaGravar(marcas, idsDoArquivo));
+    if (trocou === "erro") return FALHA;
+    if (trocou) return { ok: true, mudou: true, aplicadas };
+  }
+  return FALHA;
 }

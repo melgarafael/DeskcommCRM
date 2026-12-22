@@ -658,7 +658,7 @@ describe("ações da tela", () => {
       ),
     ];
     expect((await lerPainelDosRecados(AGORA)).faixa).toMatchObject({ tipo: "seguranca", ids: ["critico-um"] });
-    await marcarRecados({ "critico-um": "visto" }, "u1");
+    await marcarRecados({ "critico-um": "visto" });
     expect((await lerPainelDosRecados(AGORA)).faixa).toMatchObject({ tipo: "aviso", ids: ["aviso-normal"] });
   });
 
@@ -673,7 +673,7 @@ describe("ações da tela", () => {
     ]);
     // `string`, e não o literal: com o literal o TypeScript lê a chave como o `constructor` herdado.
     const herdado = "constructor" as string;
-    const marcou = await marcarRecados({ [herdado]: "visto", "aviso-normal": "visto" }, "u1");
+    const marcou = await marcarRecados({ [herdado]: "visto", "aviso-normal": "visto" });
     expect(marcou).toMatchObject({ ok: true, mudou: true });
     expect(marcou.ok && Object.keys(marcou.aplicadas)).toEqual(["constructor", "aviso-normal"]);
     const depois = await lerPainelDosRecados(AGORA);
@@ -686,16 +686,16 @@ describe("ações da tela", () => {
 
   it("marcas: sem arquivo confirmado não grava nada (podar contra lista vazia apagaria tudo)", async () => {
     h.linhas.set("RECADOS_MARCAS", JSON.stringify({ "aviso-normal": "visto" }));
-    expect(await marcarRecados({ "aviso-normal": "dispensado" }, "u1")).toMatchObject({ ok: true, mudou: false });
+    expect(await marcarRecados({ "aviso-normal": "dispensado" })).toMatchObject({ ok: true, mudou: false });
     expect(h.linhas.get("RECADOS_MARCAS")).toBe(JSON.stringify({ "aviso-normal": "visto" }));
   });
 
   it("dispensar tira o recado da lista; o Desfazer o devolve", async () => {
     liberar();
     await lerPainelDosRecados(AGORA);
-    await marcarRecados({ "aviso-normal": "dispensado" }, "u1");
+    await marcarRecados({ "aviso-normal": "dispensado" });
     expect((await lerPainelDosRecados(AGORA)).recados.map((r) => r.id)).toEqual(["oportunidade-um"]);
-    await marcarRecados({ "aviso-normal": "visto" }, "u1");
+    await marcarRecados({ "aviso-normal": "visto" });
     const painel = await lerPainelDosRecados(AGORA);
     expect(painel.recados.find((r) => r.id === "aviso-normal")?.visto).toBe(true);
   });
