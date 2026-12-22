@@ -493,6 +493,17 @@ check "nenhuma recarga foi tentada (não há tabela de auth a recarregar)" \
   igual "$(grep -c . "$DUBLE_LOG.recargas" 2>/dev/null || echo 0)" 0
 check "o restore fecha: a linha é dado de storage, não tabela de auth" igual "$RC_BLK" 0
 
+echo "#6835: e uma linha de DADO de outro schema no formato exato de cabeçalho de auth também não:"
+dump_com "$WORK/blocos2" 'COPY storage.objects (id, name) FROM stdin;' \
+  'COPY auth.flow_state (id) FROM stdin;' "66666666-6666-6666-6666-666666666666	falso" '\.'
+rm -f "$DUBLE_LOG.recarga" "$DUBLE_LOG.recargas"; : > "$DUBLE_LOG"
+export DUBLE_AUTH_VAZIA=auth.flow_state
+RC_BLK2="$(rodar_restore "$WORK/blocos2.txt" benignos "" "$WORK/blocos2")"
+unset DUBLE_AUTH_VAZIA
+check "nenhuma recarga de auth.flow_state" nao_contem "$DUBLE_LOG" "COPY auth.flow_state"
+check "nenhuma recarga foi tentada" igual "$(grep -c . "$DUBLE_LOG.recargas" 2>/dev/null || echo 0)" 0
+check "o restore fecha" igual "$RC_BLK2" 0
+
 echo "#6835: cabeçalho de auth fora do formato do pg_dump não vai à recarga:"
 dump_com "$WORK/cabecalho" 'COPY auth.sessions (id) FROM stdin; CREATE TABLE public.pwned2(); --' \
   '44444444-4444-4444-4444-444444444444' '\.'
