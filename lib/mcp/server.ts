@@ -39,10 +39,10 @@ import { allTools } from "./tools";
 import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "./tools/catalog";
 import { higienizarUuidsDeAterro } from "./uuid-de-aterro";
 import { higienizarEmailsDeAterro } from "./email-de-aterro";
-import type { McpContext } from "./types";
+import { INSTRUCOES, crmGetGuide, versaoEmExecucao } from "./guia";
+import type { McpContext, McpToolDefinition } from "./types";
 
 const SERVER_NAME = "deskcomm-crm";
-const SERVER_VERSION = "0.1.0";
 
 /**
  * Um NOME de erro (`service_channel_not_found`), e não uma frase. É filtro de
@@ -241,15 +241,23 @@ export function createMcpServer(
   capacidadesLigadas: readonly CapacidadeDaOrganizacao[] = [],
   idempotencyKey?: string,
 ): McpServer {
-  const server = new McpServer({
-    name: SERVER_NAME,
-    version: SERVER_VERSION,
-  });
+  const server = new McpServer(
+    { name: SERVER_NAME, version: versaoEmExecucao() },
+    { instructions: INSTRUCOES },
+  );
 
   const supabase = createAdminClient();
   const chamadas = new Map<string, (recebidos: unknown) => Promise<CallToolResult>>();
 
-  for (const tool of allTools) {
+  // O manual vem primeiro na lista e só existe aqui, no servidor externo: fora
+  // de `allTools`, o turno do assistente e a tela de capacidades não o veem
+  // (ver `./guia/index.ts`). Dentro do laço ele herda teto, escopo e auditoria.
+  const ferramentas: ReadonlyArray<McpToolDefinition> = [
+    crmGetGuide as unknown as McpToolDefinition,
+    ...allTools,
+  ];
+
+  for (const tool of ferramentas) {
     if (deModuloDesligado(tool.name, modulosLigados)) continue;
     if (deCapacidadeDesligada(tool.name, capacidadesLigadas)) continue;
     // ESTRITO. O `z.object` que o SDK monta da forma crua DESCARTA a chave que

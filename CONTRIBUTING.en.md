@@ -252,6 +252,10 @@ Full list in `CLAUDE.md`. The most lethal:
 - Bearer plaintext in the DB
 - `console.log` in merged code
 
+## Without code: record or write
+
+Do you teach DeskcommCRM in video or text? The page [`docs/criadores.md`](docs/criadores.md) (in Portuguese) has the script, the ready-made description, the advertising and name-use rules, and the showcase where your content can be listed.
+
 ## Local setup
 
 See [`README.en.md`](README.en.md) §Development — how to run locally.

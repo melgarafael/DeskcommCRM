@@ -600,6 +600,15 @@ export const crmSearchContacts: McpToolHandler = {
 
 ### 5.3 Server core (`lib/mcp/server.ts`)
 
+> **O bloco abaixo é o desenho de 2026-05, não o código.** O servidor de hoje difere dele em três
+> pontos: a versão declarada é a do produto em execução, o `initialize` devolve `instructions`, e a
+> lista registrada começa por `crm_get_guide`, que fica fora de `allTools` (mapa em
+> `docs/architecture/mcp-manual-embutido.architecture.json`). Para ver o que vale, leia o código:
+>
+> ```bash
+> grep -n "new McpServer" -A14 lib/mcp/server.ts
+> ```
+
 ```ts
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp'
