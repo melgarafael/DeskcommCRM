@@ -67,7 +67,7 @@ export interface RecusaDaChamada {
  * É o que separa `sem_destino` de "não consegui registrar a proposta agora." —
  * as duas coisas viajam no mesmo campo `error` de formatos diferentes.
  */
-const PARECE_CODIGO = /^[a-z][a-z0-9_]{0,60}$/;
+export const PARECE_CODIGO = /^[a-z][a-z0-9_]{0,60}$/;
 
 function texto(valor: unknown): string | null {
   return typeof valor === "string" && valor.trim() !== "" ? valor : null;

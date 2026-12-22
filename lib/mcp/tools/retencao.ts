@@ -54,6 +54,7 @@ import { contatoDoNegocio } from "@/lib/operacao/modelos-de-mensagem";
 import { propoeReativacao } from "@/lib/leads/reactivation";
 import { resolveStageWindow } from "@/lib/leads/risk-radar";
 import type { McpContext, McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
 
 /** Payload de auditoria a partir do ator do ctx (user humano ou agente). */
 function actorAudit(ctx: McpContext): {
@@ -488,10 +489,15 @@ export const crmCloseDemand: McpToolDefinition<typeof encerrarShape> = {
         status: (lead as { status?: string }).status ?? null,
       };
     } catch (err) {
-      // ApiError aqui é sempre recusa de NEGÓCIO (não existe, funil sem estágio
-      // terminal, perda sem motivo). Vira ensino; o modelo corrige e segue.
+      // ApiError abaixo de 500 é recusa de NEGÓCIO (não existe, funil sem estágio
+      // terminal, perda sem motivo). Vira ensino; o modelo corrige e segue. De 500
+      // para cima não é recusa: quem chamou recebe o que fazer.
       if (err instanceof ApiError) {
-        return { encerrado: false, motivo: err.code, mensagem: err.message };
+        return {
+          encerrado: false,
+          motivo: err.code,
+          mensagem: err.status >= 500 ? falhaInterna(ctx, "crm_close_demand", err) : err.message,
+        };
       }
       throw err;
     }
@@ -524,7 +530,7 @@ export const crmProposeReactivation: McpToolDefinition<typeof reativacaoShape> =
       .eq("organization_id", ctx.organizationId)
       .eq("id", input.lead_id)
       .maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(falhaInterna(ctx, "crm_propose_reactivation.negocio", error));
     if (!lead) {
       return {
         proposta_criada: false,

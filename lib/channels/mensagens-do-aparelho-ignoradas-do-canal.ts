@@ -72,7 +72,14 @@ export async function lerListaDoCanal(
     .eq("id", channelSessionId)
     .is("archived_at", null)
     .maybeSingle();
-  if (error) return "erro";
+  if (error) {
+    logger.error("[aparelho-ignorado] a leitura da lista do canal falhou", {
+      organization_id: organizationId,
+      channel_session_id: channelSessionId,
+      error: error.message.slice(0, 500),
+    });
+    return "erro";
+  }
   if (!data) return null;
   return lerMensagensDoAparelhoIgnoradas((data as { metadata?: unknown }).metadata);
 }
@@ -93,6 +100,13 @@ export async function gravarListaDoCanal(
     p_canal: channelSessionId,
     p_lista: lista,
   } as never);
-  if (error) return "erro";
+  if (error) {
+    logger.error("[aparelho-ignorado] a gravação da lista do canal falhou", {
+      organization_id: organizationId,
+      channel_session_id: channelSessionId,
+      error: error.message.slice(0, 500),
+    });
+    return "erro";
+  }
   return (data as unknown) === 1 ? "ok" : "inexistente";
 }

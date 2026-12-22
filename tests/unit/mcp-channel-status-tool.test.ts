@@ -3,10 +3,11 @@
  * Prova: só as colunas combinadas (sem telefone, nome de sessão, QR ou conversa), filtro da org, arquivadas fora,
  * fallback sem a coluna archived_at, registro no catálogo como leitura segura e escopo mcp:read.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { allTools } from "@/lib/mcp/tools";
 import { PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
+import { logger } from "@/lib/logger";
 import { CHANNEL_STATUS_COLUMNS, crmGetChannelStatus } from "@/lib/mcp/tools/operacao";
 import { TOOL_CATALOG } from "@/lib/mcp/tools/catalog";
 import type { McpContext } from "@/lib/mcp/types";
@@ -91,10 +92,16 @@ describe("crm_get_channel_status", () => {
     expect(chamadas[1]?.is).toEqual([]);
   });
 
-  it("erro do banco vira erro da ferramenta, sem detalhe do banco", async () => {
+  it("erro do banco vira erro da ferramenta, sem detalhe do banco — o detalhe fica no log com o request_id", async () => {
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
     await expect(
-      crmGetChannelStatus.handler({}, ctxCom([{ data: null, error: { code: "XX000", message: "senha do banco" } }], [])),
+      crmGetChannelStatus.handler({}, ctxCom([{ data: null, error: { code: "XX000", message: "detalhe-sentinela do teste" } }], [])),
     ).rejects.toThrow("Não foi possível ler o estado dos canais.");
+    expect(noLog).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ onde: "crm_get_channel_status", request_id: "req", error: "detalhe-sentinela do teste", code: "XX000" }),
+    );
+    noLog.mockRestore();
   });
 
   it("é leitura, pede mcp:read e papel agent, e está no catálogo como segura", () => {

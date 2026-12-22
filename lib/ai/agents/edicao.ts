@@ -32,7 +32,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
-import { publishAgentVersion } from "@/lib/ai/agents/publish";
+import { publishAgentVersion, type PublishFail } from "@/lib/ai/agents/publish";
 import { PUBLISH_ERROR_CODES, versionCreateSchema, versionPatchSchema } from "@/lib/ai/agents/validation";
 import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
 import { toolIdAceito } from "@/lib/mcp/servidor-externo/ids";
@@ -269,6 +269,25 @@ function ferramentasInvalidas(toolIds: string[] | null | undefined): string[] {
   return (toolIds ?? []).filter((t) => !toolIdAceito(t, validos));
 }
 
+/**
+ * A publicação que não entrou. Recusa de regra segue com o código dela. O que
+ * não é recusa sai como `internal_error`, e a causa fica no log, com o
+ * `request_id` do pedido.
+ */
+function publicacaoQueNaoEntrou(
+  r: PublishFail,
+  args: { orgId: string; agentId: string; ator: AtorDaEdicao },
+): { ok: false; error: string } {
+  if (PUBLISH_ERROR_CODES.has(r.code)) return { ok: false, error: r.code };
+  logger.error("[ai_agents/edicao] a publicação não concluiu", {
+    organization_id: args.orgId,
+    agent_id: args.agentId,
+    request_id: args.ator.requestId,
+    error: r.message.slice(0, 500),
+  });
+  return { ok: false, error: "internal_error" };
+}
+
 export async function publicarVersao(
   admin: SupabaseClient,
   args: { orgId: string; agentId: string; versionId: string; ator: AtorDaEdicao },
@@ -296,7 +315,7 @@ export async function publicarVersao(
     quemPublicou: { actorUserId: ator.userId, actorApiTokenId: ator.apiTokenId, requestId: ator.requestId },
   });
   if (!r.ok) {
-    return { ok: false, error: PUBLISH_ERROR_CODES.has(r.code as string) ? r.code : "internal_error" };
+    return publicacaoQueNaoEntrou(r, args);
   }
 
   registrarPublicacao(admin, orgId, r);
@@ -400,7 +419,7 @@ export async function reverterParaVersao(
       .eq("id", criadaId)
       .eq("organization_id", orgId)
       .eq("status", "draft");
-    return { ok: false, error: PUBLISH_ERROR_CODES.has(r.code as string) ? r.code : "internal_error" };
+    return publicacaoQueNaoEntrou(r, args);
   }
 
   registrarPublicacao(admin, orgId, r);

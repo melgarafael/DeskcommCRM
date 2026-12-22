@@ -20,6 +20,7 @@ import type { Actor } from "@/lib/api/handlers/types";
 import { registrarFalhaDeToken, tokenFailureLimited } from "@/lib/auth/rate-limit";
 import type { Role } from "@/lib/auth/types";
 import { ROLE_RANK } from "@/lib/auth/types";
+import { logger } from "@/lib/logger";
 import { ehOperante } from "@/lib/organizacao/operante";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -51,7 +52,16 @@ export interface OpcoesDoToken {
   permiteOrgSuspensa?: boolean;
   /** A porta é o `/api/mcp`: aceita o token marcado `aud:mcp`. Só o `/api/mcp` passa isto. */
   portaDoMcp?: boolean;
+  /** Id do pedido, para a linha de log de quando a leitura do token falha. */
+  requestId?: string;
 }
+
+/**
+ * O que quem chama lê quando o acesso não pôde ser conferido por falha NOSSA (a
+ * leitura do token não respondeu). Não é recusa do token: vale tentar de novo.
+ * O detalhe técnico fica no log, com o `request_id` do pedido.
+ */
+export const ACESSO_NAO_VALIDADO_AGORA = "Could not validate access right now. Try again in a moment.";
 
 export class McpAuthError extends Error {
   constructor(
@@ -200,7 +210,12 @@ export async function resolveApiToken(
     .maybeSingle();
 
   if (error) {
-    throw new ApiTokenError("lookup_failed", `Token lookup failed: ${error.message}`);
+    logger.error("[mcp.auth] a leitura do token falhou", {
+      ...(opcoes.requestId ? { request_id: opcoes.requestId } : {}),
+      error: error.message.slice(0, 500),
+      ...(error.code ? { code: error.code } : {}),
+    });
+    throw new ApiTokenError("lookup_failed", ACESSO_NAO_VALIDADO_AGORA);
   }
   if (!data) {
     throw new ApiTokenError("not_found", "Token not recognized.");

@@ -36,6 +36,7 @@ import { lerChamado, listarChamados, type ConversasVisiveis } from "@/lib/escala
 import { lerContinuidadeHumana } from "@/lib/escalacao/continuidade";
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
 import type { McpContext, McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
 import { nomesDosAtendentesCom } from "@/lib/users/nome-do-atendente";
 
 /** Payload de auditoria a partir do ator do ctx (mesma forma de governance.ts). */
@@ -142,7 +143,7 @@ async function casosVisiveisNoTurno(ctx: McpContext): Promise<ConversasVisiveis>
     .select("id")
     .eq("organization_id", ctx.organizationId)
     .eq("contact_id", ctx.contatoDoTurno);
-  if (error) throw new Error(`casos_do_turno_falhou: ${error.message}`);
+  if (error) throw new Error(`casos_do_turno_falhou: ${falhaInterna(ctx, "casos_do_turno_falhou", error)}`);
   return (data ?? []).map((c) => (c as { id: string }).id);
 }
 
