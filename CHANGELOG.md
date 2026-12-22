@@ -8,6 +8,48 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.171.0] — 2026-12-22
+
+### ⚠️ Requer atenção
+
+- **Pedido de uma IA de fora com argumento que a ferramenta não tem agora é recusado** Só precisa agir quem tem uma integração ligada ao CRM pelo MCP que manda, em alguma chamada, um argumento que a ferramenta não tem. Essa chamada funcionava, porque o argumento era ignorado, e passa a voltar com erro, sem executar. Quem usa o CRM só pelas telas, só o assistente de atendimento do próprio CRM, ou o n8n sem argumento inventado por conta própria, não precisa fazer nada.
+
+  Se uma integração parar depois de atualizar:
+
+  1. Leia a mensagem de erro que ela recebeu. Ela traz o nome do argumento que sobrou (`unknown argument(s): ...`) e a lista dos que a ferramenta aceita.
+  2. Se dá para corrigir a integração, tire esse argumento da chamada.
+  3. Se não dá, porque é o programa usado na integração que acrescenta o argumento sozinho, abra o arquivo `.env` da instalação, acrescente a linha `MCP_UNKNOWN_ARGUMENTS=ignore` e recrie o app (o comando está em `docs/runbooks/deploy.md`). O CRM volta a ignorar argumento a mais, como fazia antes. Valor inválido continua recusado.
+  4. Abra uma issue no repositório do DeskComm com o nome do argumento e o programa que o manda. Ele entra na lista do que o CRM ignora sozinho, e a linha do `.env` deixa de ser necessária.
+
+### Alterado
+
+- **Pedido de uma IA de fora com argumento que a ferramenta não tem agora é recusado** Quando um agente de IA de fora (ChatGPT, Claude ou uma integração sua) chama uma ferramenta do CRM pelo MCP com um argumento que ela não tem, o CRM agora recusa e explica. Antes, o argumento era descartado em silêncio e a chamada seguia sem ele. Medido com um agente real: ele pediu a contagem de negócios do mês passando `periodo` e `created_after` para `crm_count_leads`, que não filtra por data, e recebeu o total de todo o histórico, sem nenhum aviso.
+
+  O que muda na resposta de `tools/call`:
+
+  - **Argumento que a ferramenta não declara:** a chamada volta com `isError: true` e nada é executado. A mensagem diz quais argumentos não existem e quais a ferramenta aceita. Exemplo: `MCP error -32602: Input validation error: Invalid arguments for tool crm_count_leads: unknown argument(s): periodo, created_after. This tool accepts: pipeline_id, stage_id, status, por_etapa.`
+  - **Valor inválido em argumento que existe** (número fora do limite, texto longo demais): continua recusado, com o mesmo texto de antes.
+  - **As duas recusas passam a ficar na auditoria,** como falha, com o nome do campo e o tipo do problema. Elas também contam no limite de chamadas por minuto, como as demais.
+
+  O que não muda:
+
+  - Quem usa o n8n não precisa mexer em nada. Os quatro argumentos que o nó de agente do n8n põe sozinho em toda chamada (`sessionId`, `action`, `chatInput` e `toolCallId`) continuam sendo ignorados.
+  - O que cada ferramenta publica sobre os próprios argumentos em `tools/list` é o mesmo.
+  - Campos que aceitam chaves livres, como `custom_fields`, continuam aceitando.
+  - A conferência vale para os argumentos da chamada. Dentro de um argumento que é uma lista ou um objeto, uma chave a mais continua sendo tratada como cada ferramenta já tratava.
+
+### Corrigido
+
+- **Mensagem com uma corrida longa de espaços não trava mais a detecção de pedido de saída** A detecção de pedido de saída (opt-out) tinha backtracking quadrático quando o pedido vinha seguido de uma corrida longa de espaços: "para de mandar" + 100 mil espaços + uma letra levava ~6 s por mensagem, e a mensagem vem de fora. O determinante opcional antes do objeto ("o", "a", "esse"…) passou a levar o próprio espaço, e a mesma mensagem leva ~1 ms. Nenhuma frase deixa de bloquear, e o texto continua sendo lido inteiro. Frases com o artigo grudado no objeto ("para de mandar opedido", "nao quero receber anota") não bloqueavam e agora bloqueiam: a forma antiga aceitava o artigo sem espaço antes do objeto, e a nova exige o espaço.
+
+  O falso positivo do item 1 da #6807 ("Esse cliente não para de mandar mensagem" bloqueia quem escreve) continua como está: as frases de negação e de relato antes de "parar de" seguem bloqueando, agora com testes.
+
+  Contribuição de @webtecnica (#6818, a partir do relato de @patrick29 na #6807).
+
+- **Seletor de período dos relatórios aparece em inglês quando o idioma é English** Com o idioma em English, o seletor de período dos relatórios agora mostra «This month», «Last month», «Choose the period» e as duas dicas do calendário em inglês, em vez de português.
+
+  Primeira contribuição de @rajumuke-dev (#6856, a partir da #6849). Boas-vindas!
+
 ## [1.170.0] — 2026-12-22
 
 ### Adicionado
@@ -25057,7 +25099,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.170.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.171.0...HEAD
+[1.171.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.170.0...v1.171.0
 [1.170.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.169.0...v1.170.0
 [1.169.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.168.2...v1.169.0
 [1.168.2]: https://github.com/melgarafael/DeskcommCRM/compare/v1.168.1...v1.168.2
