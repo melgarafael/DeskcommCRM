@@ -9983,6 +9983,10 @@ export const DICIONARIO: Traducoes = {
   },
   "Você está na versão": { es: "Estás en la versión" },
   "É a mais recente. Não há nada a fazer.": { es: "Es la más reciente. No hay nada que hacer." },
+  "Uma estrela no GitHub ajuda este projeto": { es: "Una estrella en GitHub ayuda a este proyecto" },
+  "Este sistema é gratuito e de código aberto, mantido por uma comunidade. A estrela é um marcador público no GitHub: mostra que o projeto é útil e faz ele aparecer para mais gente. Para dar a sua, entre na sua conta do GitHub e clique em ☆ Star, no topo da página. Não muda nada na sua instalação.": { es: "Este sistema es gratuito y de código abierto, mantenido por una comunidad. La estrella es un marcador público en GitHub: muestra que el proyecto es útil y hace que más gente lo encuentre. Para dar la tuya, inicia sesión en tu cuenta de GitHub y haz clic en ☆ Star, en la parte superior de la página. No cambia nada en tu instalación." },
+  "Abrir o projeto no GitHub": { es: "Abrir el proyecto en GitHub" },
+  "Já dei / não mostrar de novo": { es: "Ya la di / no mostrar más" },
   // #4955 — a release saiu e o host ainda não pode oferecê-la.
   "A versão": { es: "La versión" },
   "já saiu": { es: "ya salió" },

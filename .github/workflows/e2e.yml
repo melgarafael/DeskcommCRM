@@ -1667,6 +1667,11 @@ jobs:
       # 2026-12-17 (runs 49973759270, 49975482356 e 49975327243), preparo de
       # 311, 337 e 400 s e total do job de 1071, 1104 e 1195 s, contra o
       # orçamento de 1440 s.
+      #
+      # `pedido-de-estrela` entrou na 8 em 2026-12-21, logo depois de
+      # `system-update`: usa o mesmo arranjo (o `e2e-dono` com TOTP, o seed
+      # `seed-e2e-system-update` e um heartbeat assinado com INTERNAL_SECRET) e
+      # um login só. PREVISÃO, não medida no CI: ~30 s.
       SPECS_PARTE_8: >-
         paineis-de-origem-e-vendas.spec.ts
         numero-sem-whatsapp.spec.ts
@@ -1681,6 +1686,7 @@ jobs:
         moeda-da-organizacao.spec.ts
         webhooks.spec.ts
         system-update.spec.ts
+        pedido-de-estrela.spec.ts
         respostas-rapidas-conteudos.spec.ts
         b2b-vinculos-pela-tela.spec.ts
         mcp-oauth-chatgpt.spec.ts
