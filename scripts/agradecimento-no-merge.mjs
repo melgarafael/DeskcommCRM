@@ -14,8 +14,17 @@
 //   - o PR só agradece quem NÃO tem a âncora em nenhuma issue sua.
 // Assim, quem chegou por uma porta e depois por outra recebe UM comentário, não dois.
 // Diferença para o PR: `closed_at` muda se a issue for reaberta e fechada de novo, então
-// "a de menor closed_at" não basta sozinho — por isso a issue olha também a âncora nas
-// outras issues da pessoa.
+// "a de menor closed_at" não basta sozinho.
+//
+// ## Memória e elegibilidade são duas leituras, e não se misturam
+//
+//   - ELEGIBILIDADE (`relatoAtendido`, `relatosDaPessoa`): quem pode receber AGORA — issue
+//     `completed`, sem rótulo de não-conserto, não fechada pelo próprio autor. Escolhe "a primeira".
+//   - MEMÓRIA (`itensDaPessoa`): "esta pessoa já foi agradecida?" — TODA issue e PR dela tocado
+//     desde o lançamento, em qualquer estado, motivo ou rótulo, procurando a âncora. Filtrar a
+//     memória pela elegibilidade esquece a issue que foi agradecida e depois reaberta, rotulada
+//     `duplicate` ou refechada como `not_planned`: ela sai da lista, e a pessoa seria agradecida
+//     de novo. O comentário do bot atualiza `updated_at`, então a issue agradecida sempre está lá.
 //
 // ## Por que "uma vez por pessoa" vale sem estado guardado
 //
@@ -73,9 +82,19 @@ const DA_CASA = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 // Rótulos que dizem "não houve conserto" mesmo quando a issue foi fechada como concluída.
 const SEM_CONSERTO = new Set(["duplicate", "invalid", "wontfix", "question", "triagem:recusado", "triagem:substituido"]);
 
-/** Issue fechada como resolvida, aberta por quem é de fora: a única que gera agradecimento. */
+/**
+ * Issue fechada como resolvida, aberta por quem é de fora e fechada por OUTRA pessoa: a única
+ * que gera agradecimento. "Obrigado, foi resolvida" não cabe a quem fechou a própria issue.
+ * `fechadaPor` é o `closed_by` do REST (a busca não o traz); ausente, a issue não é excluída.
+ */
 export function relatoAtendido(issue) {
-  return issue.estado === "completed" && !DA_CASA.has(issue.associacao) && !issue.rotulos.some((r) => SEM_CONSERTO.has(r));
+  const fechouSozinha = issue.fechadaPor != null && issue.fechadaPor.toLowerCase() === issue.login.toLowerCase();
+  return (
+    issue.estado === "completed" &&
+    !fechouSozinha &&
+    !DA_CASA.has(issue.associacao) &&
+    !issue.rotulos.some((r) => SEM_CONSERTO.has(r))
+  );
 }
 
 /** Dos PRs mesclados na janela, o mais antigo de cada pessoa elegível; o resto vai com o motivo. */
@@ -147,24 +166,31 @@ export function textoDoAgradecimentoDeIssue({ login, titulo, grupo }) {
   );
 }
 
+/** A MEMÓRIA: o primeiro item da pessoa (issue ou PR, qualquer estado) que carrega a âncora, exceto `exceto`. */
+function agradecidoEm(itens, ler, exceto) {
+  // Sem comentário não há âncora: pula a leitura. `find` para no primeiro achado.
+  return itens.find((i) => i.numero !== exceto && i.comentarios > 0 && jaAgradecido(ler.corpos(i.numero)));
+}
+
 /**
  * A decisão do PR — a única coisa que vira comentário. `ler` traz o que só o GitHub sabe, sob demanda:
  *   corpos(numero)      → comentários de um PR ou issue
- *   mergesDaPessoa()    → merges da pessoa desde o lançamento até este PR
- *   relatosDaPessoa()   → issues resolvidas da pessoa desde o lançamento
+ *   mergesDaPessoa()    → merges da pessoa desde o lançamento até este PR (elegibilidade)
+ *   itensDaPessoa()     → TODO item da pessoa tocado desde o lançamento, sem filtro (memória)
  * Devolve `{ motivo }` quando pula, `{ grupo }` quando comenta.
  */
 export function decidirPr(pr, ler, sorteioLigado = true) {
   if (jaAgradecido(ler.corpos(pr.numero))) return { motivo: "já agradecido" };
   const anterior = mergeAnterior(pr, ler.mergesDaPessoa());
   if (anterior) return { motivo: `já teve merge desde o lançamento (#${anterior.numero})` };
-  const porIssue = ler.relatosDaPessoa().find((i) => jaAgradecido(ler.corpos(i.numero)));
-  if (porIssue) return { motivo: `já agradecido na issue #${porIssue.numero}` };
+  const onde = agradecidoEm(ler.itensDaPessoa(), ler, pr.numero);
+  if (onde) return { motivo: `já agradecido em #${onde.numero}` };
   return { grupo: grupoDoSorteio(pr.login, sorteioLigado) };
 }
 
 /**
- * A decisão da issue. Além de `corpos` e `relatosDaPessoa`:
+ * A decisão da issue. Além de `corpos` e `itensDaPessoa` (a memória, como no PR):
+ *   relatosDaPessoa()   → issues resolvidas da pessoa desde o lançamento (elegibilidade: qual é a primeira)
  *   temPrMesclado()     → a pessoa tem PR mesclado desde o lançamento (a vez é do outro caminho)
  */
 export function decidirIssue(issue, ler, sorteioLigado = true) {
@@ -173,8 +199,8 @@ export function decidirIssue(issue, ler, sorteioLigado = true) {
   const anterior = mergeAnterior(issue, relatos);
   if (anterior) return { motivo: `já teve relato resolvido desde o lançamento (#${anterior.numero})` };
   if (ler.temPrMesclado()) return { motivo: "tem PR mesclado desde o lançamento, é da vez do agradecimento de PR" };
-  const outra = relatos.find((i) => i.numero !== issue.numero && jaAgradecido(ler.corpos(i.numero)));
-  if (outra) return { motivo: `já agradecido na issue #${outra.numero}` };
+  const onde = agradecidoEm(ler.itensDaPessoa(), ler, issue.numero);
+  if (onde) return { motivo: `já agradecido em #${onde.numero}` };
   return { grupo: grupoDoSorteio(issue.login, sorteioLigado) };
 }
 
@@ -201,7 +227,27 @@ function buscarMesclados(q) {
   return saida.split("\n").filter(Boolean).map((l) => JSON.parse(l));
 }
 
-function buscarFechadas(q) {
+/** Todo item (issue ou PR) da pessoa tocado desde o lançamento, em qualquer estado: só o que a memória precisa. */
+function itensDaPessoa(repo, login, lancamento) {
+  const saida = gh([
+    "api", "-X", "GET", "search/issues", "--paginate", "-f", `q=repo:${repo} author:${login} updated:>=${iso(lancamento)}`, "-f", "per_page=100",
+    "--jq", ".items[] | {numero: .number, comentarios: .comments}",
+  ]);
+  return saida.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+}
+
+// A busca não traz `closed_by`: um GET por issue, só das que já passariam no resto do filtro.
+function buscarFechadas(repo, q) {
+  const issues = buscarFechadasSemQuem(q);
+  for (const i of issues) {
+    if (i.estado === "completed" && !DA_CASA.has(i.associacao)) {
+      i.fechadaPor = gh(["api", `repos/${repo}/issues/${i.numero}`, "--jq", ".closed_by.login // empty"]).trim() || null;
+    }
+  }
+  return issues;
+}
+
+function buscarFechadasSemQuem(q) {
   const saida = gh([
     "api", "-X", "GET", "search/issues", "--paginate", "-f", `q=${q}`, "-f", "per_page=100",
     "--jq", ".items[] | {numero: .number, login: .user.login, tipo: .user.type, closedAt: .closed_at, titulo: .title, estado: .state_reason, associacao: .author_association, rotulos: [.labels[].name]}",
@@ -224,7 +270,7 @@ function comentar(repo, numero, corpo) {
 
 /** Issues resolvidas da pessoa desde o lançamento, até `ate` (inclusive as que vieram depois da issue em exame). */
 function relatosDaPessoa(repo, login, lancamento, ate) {
-  return buscarFechadas(`repo:${repo} is:issue is:closed reason:completed author:${login} closed:${iso(lancamento)}..${iso(ate)}`).filter(relatoAtendido);
+  return buscarFechadas(repo, `repo:${repo} is:issue is:closed reason:completed author:${login} closed:${iso(lancamento)}..${iso(ate)}`).filter(relatoAtendido);
 }
 
 function agradecerPrs({ REPO, DONO, LANCAMENTO }, prs, sorteio, ensaio, agora) {
@@ -238,7 +284,7 @@ function agradecerPrs({ REPO, DONO, LANCAMENTO }, prs, sorteio, ensaio, agora) {
         corpos: (n) => corposDe(REPO, n),
         mergesDaPessoa: () =>
           buscarMesclados(`repo:${REPO} is:pr is:merged author:${pr.login} merged:${iso(LANCAMENTO)}..${iso(pr.mergedAt)}`),
-        relatosDaPessoa: () => relatosDaPessoa(REPO, pr.login, LANCAMENTO, agora),
+        itensDaPessoa: () => itensDaPessoa(REPO, pr.login, LANCAMENTO),
       },
       sorteio,
     );
@@ -257,13 +303,12 @@ function agradecerIssues({ REPO, DONO, LANCAMENTO }, issues, sorteio, ensaio, ag
 
   for (const issue of candidatos) {
     const alvo = `issue #${issue.numero} @${issue.login}`;
-    // Um relatos() por candidato: a decisão chama duas vezes, a busca roda uma.
-    let relatos;
     const r = decidirIssue(
       issue,
       {
         corpos: (n) => corposDe(REPO, n),
-        relatosDaPessoa: () => (relatos ??= relatosDaPessoa(REPO, issue.login, LANCAMENTO, agora)),
+        relatosDaPessoa: () => relatosDaPessoa(REPO, issue.login, LANCAMENTO, agora),
+        itensDaPessoa: () => itensDaPessoa(REPO, issue.login, LANCAMENTO),
         temPrMesclado: () =>
           buscarMesclados(`repo:${REPO} is:pr is:merged author:${issue.login} merged:${iso(LANCAMENTO)}..${iso(agora)}`).length > 0,
       },
@@ -293,7 +338,7 @@ function main() {
   const { desde, ate } = janela;
 
   const prs = buscarMesclados(`repo:${REPO} is:pr is:merged base:main merged:${iso(desde)}..${iso(ate)}`);
-  const issues = buscarFechadas(`repo:${REPO} is:issue is:closed reason:completed closed:${iso(desde)}..${iso(ate)}`);
+  const issues = buscarFechadas(REPO, `repo:${REPO} is:issue is:closed reason:completed closed:${iso(desde)}..${iso(ate)}`);
   // PR primeiro: quem tem as duas portas na mesma rodada é agradecido no PR, e a issue vê a âncora.
   agradecerPrs({ REPO, DONO, LANCAMENTO }, prs, sorteio, ensaio, agora);
   agradecerIssues({ REPO, DONO, LANCAMENTO }, issues, sorteio, ensaio, agora);
