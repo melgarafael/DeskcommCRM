@@ -580,15 +580,19 @@ describe("negação e relato de terceiro antes de “parar de” seguem bloquean
 
   // Corrida de espaços depois do pedido: o determinante opcional e o espaço
   // disputavam a mesma corrida, e 50 mil espaços levavam ~1,5 s (texto de fora).
-  it.each(["para de mandar", "nao quero receber mais", "no quiero recibir", "deja de enviarme"])(
-    "corrida longa de espaços depois de “%s” termina rápido e bloqueia",
-    (pedido) => {
-      const texto = `${pedido}${" ".repeat(50_000)}x`;
-      const inicio = performance.now();
-      expect(ehPedidoDeOptOut(texto)).toBe(true);
-      expect(performance.now() - inicio).toBeLessThan(500);
-    },
-  );
+  it.each([
+    "para de mandar",
+    "nao quero receber mais",
+    "no quiero recibir",
+    "deja de enviarme",
+    "nao me manda mais",
+    "no me mande mas",
+  ])("corrida longa de espaços depois de “%s” termina rápido e bloqueia", (pedido) => {
+    const texto = `${pedido}${" ".repeat(50_000)}x`;
+    const inicio = performance.now();
+    expect(ehPedidoDeOptOut(texto)).toBe(true);
+    expect(performance.now() - inicio).toBeLessThan(500);
+  });
 
   it("limites declarados, iguais à main", () => {
     // lacuna antiga: sem "parar de" nem "me", não há pedido inequívoco nem sinal
