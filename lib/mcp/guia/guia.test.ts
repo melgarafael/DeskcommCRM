@@ -44,7 +44,7 @@ import { TOOL_CATALOG, VALID_TOOL_IDS, catalogEntry } from "@/lib/mcp/tools/cata
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 
 import { GUIA } from "./conteudo.gerado";
-import { INSTRUCOES, crmGetGuide } from "./index";
+import { INSTRUCOES, REGRA_DO_TOKEN_QUE_SO_LE, crmGetGuide } from "./index";
 
 const TETO_DO_ROTEIRO = 8000;
 const TETO_DO_INDICE = 2000;
@@ -378,7 +378,7 @@ function ctx(extra: Partial<McpContext> = {}): McpContext {
 
 const INDICE = {
   versao: VERSAO,
-  seu_token: { papel: "agent", escreve: false },
+  seu_token: { papel: "agent", escreve: false, regra: REGRA_DO_TOKEN_QUE_SO_LE },
   roteiros: GUIA.map((r) => ({ id: r.id, titulo: r.titulo, quando: r.quando, tamanho: r.texto.length })),
 };
 
