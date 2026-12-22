@@ -46,25 +46,33 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ### Corrigido
 
-- **Ligação de saída funciona com o trunk cadastrado na tela** Com um trunk SIP cadastrado e ativo em Configurações › Trunk SIP, toda ligação de saída falhava antes de chegar ao provedor: o destino enviado ao Asterisk saía com um nome inválido, sem a tecnologia `PJSIP/`. Agora a ligação sai pelo trunk da tela sem nenhuma configuração extra; quem usa `VOIP_TRUNK_ENDPOINT` no `.env` continua exatamente como estava. Crédito: @tadatrolai.
+- **Ligação de saída funciona com o trunk cadastrado na tela** Com um trunk SIP cadastrado e ativo em Configurações › Trunk SIP, toda ligação de saída falhava antes de chegar ao provedor: o destino enviado ao Asterisk saía com um nome inválido, sem a tecnologia `PJSIP/`. Agora a ligação sai pelo trunk da tela sem nenhuma configuração extra; quem usa `VOIP_TRUNK_ENDPOINT` no `.env` continua exatamente como estava.
 
-  Closes #6839.
+  Contribuição de @tadatrolai (#6878, a partir da #6839).
 
 - **A tela Links de contato aparece em inglês** Com a tela em inglês, Configurações › Links de contato ainda mostrava em português o título, a explicação, a escolha dos tipos, o botão de salvar e os avisos. Agora esses textos aparecem em inglês. Nada muda para quem usa o sistema em português, e não há nada a fazer.
 
-  Crédito: @lx3133584 (#6875, a partir da #6851).
+  Contribuição de @lx3133584 (#6875, a partir da #6851).
 
 - **Quem desligou o marketing no WhatsApp fica fora da campanha, por mais recusas que a empresa tenha** Quando alguém desliga o marketing da sua empresa no próprio WhatsApp, o envio seguinte de campanha falha com o código 131050, e essa pessoa passa a ficar fora das próximas campanhas no número oficial. A lista dessas recusas era lida de uma vez só, e o banco devolve no máximo mil linhas por leitura: numa empresa com mais de mil recusas, quem ficava depois da milésima voltava a receber campanha, sem aviso. Agora a lista é lida inteira, página por página, e se alguma página falhar a campanha não é preparada, em vez de sair para quem recusou. Não há nada a fazer.
 
-  Achado na triagem do PR #6874, de @samirhvbr.
+  A partir do achado de @samirhvbr na triagem do #6874.
 
-- **O envio de teste de campanha agora inclui a mídia anexada** Nas campanhas de WhatsApp por QR Code com imagem, vídeo ou PDF anexado, o botão de envio de teste mandava apenas o texto da legenda. Agora o teste prepara a URL assinada da mídia e envia o arquivo com o texto como legenda, do mesmo jeito que o disparo real — e recusa o teste se o arquivo não estiver disponível no Storage, em vez de enviar só o texto. Crédito: @fabiohsouza.
+- **O envio de teste de campanha agora inclui a mídia anexada** Nas campanhas de WhatsApp por QR Code com imagem, vídeo ou PDF anexado, o botão de envio de teste mandava apenas o texto da legenda. Agora o teste prepara a URL assinada da mídia e envia o arquivo com o texto como legenda, do mesmo jeito que o disparo real — e recusa o teste se o arquivo não estiver disponível no Storage, em vez de enviar só o texto.
+
+  Primeira contribuição de @fabiohsouza (#6885). Boas-vindas!
 
 - **Campanhas conferem quem já está em outra lista além dos primeiros mil destinatários** Quando outra campanha ainda em andamento ou pausada tinha mais de mil destinatários, alguém no fim da lista podia entrar na fila de uma nova campanha. Agora a prévia e a preparação conferem as páginas seguintes antes de permitir outro envio para a mesma pessoa.
 
+  Contribuição de @samirhvbr (#6874).
+
 - **A importação avisa quando falta fechar aspas no CSV de contatos ou negócios** Se um campo ficava com aspas abertas até o fim do arquivo, as linhas seguintes podiam desaparecer da importação sem aviso. Agora a tela pede a correção antes de enviar o primeiro lote. Campos entre aspas com várias linhas continuam funcionando.
 
+  Contribuição de @samirhvbr (#6872).
+
 - **A importação de negócios encontra a ficha que ficou depois de juntar contatos** Ao importar uma planilha com o telefone de uma ficha que foi juntada a outra, o negócio podia ficar ligado à ficha antiga. Agora ele aparece na ficha que ficou, inclusive quando o número da planilha virou um telefone extra.
+
+  Contribuição de @samirhvbr (#6873).
 
 - **O número de destino da ligação aceita só dígitos** O número de destino de uma ligação de saída aceita só dígitos, com "+" opcional no começo, de 8 a 15 dígitos. Espaço, parêntese e hífen digitados na tela continuam aceitos: são retirados antes da conferência, e o número é guardado só com os dígitos. Qualquer outro caractere faz a ligação ser recusada antes de sair.
 
