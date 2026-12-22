@@ -633,6 +633,9 @@ export function createMcpServer() {
 - **Recusa que o handler devolve** — qualquer formato que `recusaDaChamada` reconhece (`lib/mcp/desfecho-da-chamada.ts`), menos o desfecho incerto — sai com `isError: true`. O corpo não muda: `content` e `structuredContent` trazem o objeto do handler, com `motivo` e `mensagem`. Cliente que trata `isError` como exceção cai nesse ramo.
 - **Desfecho incerto** (`resultado_incerto: true`) sai SEM `isError`, mesmo quando a resposta também traz `error`. Não é recusa: a escrita pode ter sido feita no sistema de fora, e a marca convidaria o cliente a repetir. Continua auditado como não-sucesso.
 - **Vazio declarado** ("não achei") é resposta: sai sem `isError`.
+- **Argumento que a ferramenta não declara** é recusado, em toda ferramenta: `isError: true`, nada é executado, e o texto diz quais argumentos não existem e quais ela aceita — só nomes. Vale para a raiz de `arguments`; o campo que a ferramenta declara aberto (`custom_fields`, `metadata`) aceita o que aceitava, e `_meta` do protocolo não é argumento. O `tools/list` não mudou: o esquema publicado é o de antes.
+- **Valor inválido em argumento declarado** segue recusado com o texto de sempre (`MCP error -32602: Input validation error: Invalid arguments for tool …`).
+- As duas recusas acima passam pelo teto (§7) e pela auditoria (§6) como qualquer chamada. Quem faz a validação é `lib/mcp/server.ts`, no tratador de `tools/call`, e não mais o SDK antes de o nosso código rodar. O contrato está preso em `tests/unit/mcp-servidor-argumento-desconhecido.test.ts`, que varre o catálogo inteiro.
 - **Exceção** sai com `isError: true` e o texto do erro. Quando o que foi lançado não é `Error`, só um objeto com `message` de texto em forma de nome (o erro do banco, `{ code, message, details, hint }`, com `message: "service_channel_not_found"`) sai com esse NOME; qualquer outra coisa sai `unknown_error`. `details` e `hint` nunca saem, e a causa fica no log do servidor, com o `request_id` da linha de auditoria.
 
 Recusa em formato que a régua não reconhece volta sem a marca. Para ler os formatos que ela reconhece hoje: `grep -n -A11 "OS FORMATOS RECONHECIDOS" lib/mcp/desfecho-da-chamada.ts`. O contrato está preso em `tests/unit/mcp-servidor-recusa-nao-e-sucesso.test.ts`.
@@ -681,6 +684,8 @@ insert into api_audit_log (
 ```
 
 `actor_type='ai_agent'` permite filtrar audit por origem (humana vs automática) — útil pra LGPD e investigações.
+
+O bloco acima é o desenho original; o que é gravado hoje está em `lib/mcp/audit.ts` (`metadata`). A chamada recusada por validação de argumentos também deixa linha: `success: false`, `desfecho: "recusa"`, `motivo` `argumento_desconhecido` ou `argumento_invalido`, e em `args` só `recusados`, com o campo e o tipo do problema de cada um.
 
 ---
 
