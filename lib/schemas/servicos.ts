@@ -23,7 +23,11 @@ import {
 import { produtoCreateSchema } from "@/lib/schemas/produtos";
 
 /** Código, nome e descrição são os MESMOS do produto — não uma segunda cópia. */
-const baseDoItem = produtoCreateSchema.pick({ codigo: true, nome: true, descricao: true });
+const baseDoItem = z.object({
+  codigo: produtoCreateSchema.shape.codigo,
+  nome: produtoCreateSchema.shape.nome,
+  descricao: produtoCreateSchema.shape.descricao,
+});
 
 /**
  * Sinal: percentual (1 a 100) do preço, ou valor fixo em centavos. Um dos dois,

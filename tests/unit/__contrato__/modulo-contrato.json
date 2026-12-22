@@ -1608,7 +1608,7 @@
         {
           "nome": "produtoCreateSchema",
           "origem": "@/lib/schemas/produtos",
-          "hash": "dab7c7cea14866a9"
+          "hash": "f83618cbc3b2c2d8"
         }
       ],
       "resposta": []
@@ -1618,7 +1618,7 @@
         {
           "nome": "produtoPatchSchema",
           "origem": "@/lib/schemas/produtos",
-          "hash": "2a43c49119d035d4"
+          "hash": "e2de322245c1ee6e"
         }
       ],
       "resposta": []

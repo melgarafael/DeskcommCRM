@@ -22570,6 +22570,7 @@ export const DICIONARIO: Traducoes = {
   "Cancelar janela": { es: "Cancelar ventana" },
   "Agendando…": { es: "Programando…" },
   "Informe os dois horários da janela.": { es: "Indique las dos horas de la ventana." },
+  "O fim não pode ser antes do início.": { es: "El fin no puede ser antes del inicio." },
   "O fim precisa ser depois do início.": { es: "El fin tiene que ser después del inicio." },
   "Janela agendada: a pausa e a retomada acontecem sozinhas.": {
     es: "Ventana programada: la pausa y la reanudación ocurren solas.",

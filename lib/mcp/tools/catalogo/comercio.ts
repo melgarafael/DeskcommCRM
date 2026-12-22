@@ -28,6 +28,21 @@ export const TOOLS_COMERCIO = declararTools([
     pacotes: ["vender", "atender"],
   },
   {
+    name: "crm_list_dated_items",
+    category: "read",
+    rotulo: "Ver a programação por data",
+    explicacao:
+      "Lista os shows, sessões e eventos com data que acontecem hoje, no fim de semana, nesta semana ou no mês, já ordenados e com a data escrita, para o assistente responder o que tem para ver sem errar a conta do calendário.",
+    oQueToca: "Programação do catálogo",
+    risco: "seguro",
+    // Fora de `atender` (31 de 31, sem subir o teto) e nascendo DESLIGADA por
+    // empresa pela chave `capacidade_do_produto`: com a chave desligada, some da
+    // tela de capacidades, do agente e do MCP externo (`deCapacidadeDesligada`),
+    // e o handler confere de novo. O molde é o de `hotelaria.ts`.
+    pacotes: ["vender"],
+    capacidade: "capacidade_do_produto",
+  },
+  {
     name: "crm_draft_proposal",
     category: "write",
     rotulo: "Rascunhar proposta comercial",

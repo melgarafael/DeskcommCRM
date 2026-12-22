@@ -294,6 +294,11 @@ export const TOOLS_ATENDIMENTO = declararTools([
     // (`tests/unit/pacote-reserva-vaga-da-critica.test.ts`). Fica FORA de
     // `evoluir` de propósito — era o único pacote que ainda cabia a partir do
     // onboarding, e uma capacidade a mais ali fecharia o beco que a #162 mede.
+    //
+    // `crm_list_dated_items` (comércio, #5149) NÃO entra em `atender`: o pacote
+    // está em 31 de 31 e o teto não sobe. Fica em `vender`, nascendo desligada
+    // pela chave da empresa `capacidade_do_produto` (mesmo aperto de
+    // `hotelaria.ts`).
     pacotes: ["atender"],
   },
   {
