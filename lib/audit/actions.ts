@@ -1314,6 +1314,10 @@ export const AUDIT_ACTIONS = [
   "external_db_connection.deleted",
   "external_db_connection.tested",
   "external_db_connection.read",
+  // A ferramenta externa HTTP por organização (migration 9742, #2486). O
+  // cadastro entra no audit sem segredo nem URL completa; a CHAMADA do agente
+  // sai em `mcp.tool_called`, como qualquer outra ferramenta.
+  "external_http_tool.created",
   // Campanhas (migration 0375). Toda mudança de ESTADO da campanha audita: são
   // as ações que fazem mensagem sair para gente que não pediu, e "quem mandou
   // isso, e quando?" precisa de resposta. Edição de rascunho não audita — não

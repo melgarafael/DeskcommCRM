@@ -20,6 +20,7 @@ import { claimOfJob } from '@/lib/agent-engine/queue/claim';
 import type { Tool } from 'ai';
 
 import { carregarServidorMcpExternoDoTurno } from '@/lib/mcp/servidor-externo/carregar';
+import { carregarFerramentasHttpDoTurno } from '@/lib/external-http-tools/carregar';
 import { carregarServidoresDoAgenteNoTurno } from '@/lib/mcp/servidor-externo/do-agente/carregar';
 import { pickToolsFromMcp, type RuntimeHandoffSignal } from '@/lib/ai/runtime/tools';
 import { mintEphemeralToken, revokeEphemeralToken } from '@/lib/ai/runtime/mcp_token';
@@ -246,6 +247,13 @@ export async function buildMcpTurnTools(
     },
   );
 
+  // Ferramentas externas HTTP da organização (#2486) — mesma carga do runtime nativo.
+  const ferramentasHttp = await carregarFerramentasHttpDoTurno(
+    cfg.supabase,
+    ids.organizationId,
+    allowed,
+  );
+
   const leiturasRemotas = new Set<string>();
   const tools = pickToolsFromMcp({
     supabase: cfg.supabase,
@@ -273,6 +281,7 @@ export async function buildMcpTurnTools(
     ...(ids.contactId ? { contatoDoTurno: ids.contactId } : {}),
     ...(servidorExterno ? { servidorMcpExterno: servidorExterno } : {}),
     ...(servidoresDoAgente.length > 0 ? { servidoresDoAgente } : {}),
+    ...(ferramentasHttp.length > 0 ? { ferramentasHttp } : {}),
     ...(options?.efeitos ? { efeitos: options.efeitos } : {}),
     ...(options?.remotasSoLeitura ? { remotasSoLeitura: true } : {}),
     leiturasRemotas,

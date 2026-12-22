@@ -156,6 +156,21 @@ describe("a chave da cobrança do revendedor (spec 2026-09-29, PR 2)", () => {
   });
 });
 
+describe("a chave da ferramenta externa HTTP (#2486, item 1 do caminho do mantenedor)", () => {
+  it("mora em MODULO_HTTP_EXTERNO, nasce desligada e só `ligado` liga", async () => {
+    expect(CHAVE_DO_MODULO.http_externo).toBe("MODULO_HTTP_EXTERNO");
+    expect(await modulosLigados(banco().db)).not.toContain("http_externo");
+    const ligada = [{ chave: "MODULO_HTTP_EXTERNO", valor: "ligado" }];
+    expect(await modulosLigados(banco({ platform_config: { data: ligada } }).db)).toEqual([
+      "http_externo",
+    ]);
+    const desligada = [{ chave: "MODULO_HTTP_EXTERNO", valor: "desligado" }];
+    expect(
+      await modulosLigados(banco({ platform_config: { data: desligada } }).db),
+    ).not.toContain("http_externo");
+  });
+});
+
 /**
  * `catalogo_por_feed` na camada POR EMPRESA (#4871, F2).
  *

@@ -10,6 +10,7 @@
 import { z } from "zod";
 import { normalizarTags, TAMANHO_MAXIMO_DA_TAG } from "@/lib/contacts/tag-normalizada";
 import { ehToolIdRemoto } from "@/lib/mcp/servidor-externo/ids";
+import { ehToolIdHttpExterno } from "@/lib/external-http-tools/ids";
 import { ESCOLHAS_NO_ENVIO } from "@/lib/agenda/escolha-no-envio";
 import { VALID_TOOL_IDS } from "@/lib/mcp/tools/catalog";
 import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
@@ -223,7 +224,9 @@ const versionShapeSchema = z
       .refine(
         (ids) =>
           ids.every((id) =>
-            ehToolIdRemoto(id) || (VALID_TOOL_IDS as readonly string[]).includes(id),
+            ehToolIdRemoto(id) ||
+            ehToolIdHttpExterno(id) ||
+            (VALID_TOOL_IDS as readonly string[]).includes(id),
           ),
         { message: "tool_id_invalid" },
       ),
@@ -328,7 +331,9 @@ const versionShapeSchema = z
       .refine(
         (ids) =>
           ids.every((id) =>
-            ehToolIdRemoto(id) || (VALID_TOOL_IDS as readonly string[]).includes(id),
+            ehToolIdRemoto(id) ||
+            ehToolIdHttpExterno(id) ||
+            (VALID_TOOL_IDS as readonly string[]).includes(id),
           ),
         { message: "tool_id_invalid" },
       ),

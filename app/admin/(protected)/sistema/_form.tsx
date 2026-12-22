@@ -467,6 +467,14 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     painelEm: "/app/connections",
   },
   {
+    modulo: "http_externo",
+    id: "modulo-http-externo",
+    rotulo: "Ferramentas externas HTTP",
+    descricao:
+      "Ligado, cada empresa pode cadastrar ferramentas que chamam APIs de outros sistemas por HTTP (cardápio, situação da loja, pedidos) e escolhê-las num agente pelo id http_externo:<slug>. Desligado, a rota de cadastro recusa, a ferramenta não entra no turno e as já cadastradas ficam guardadas.",
+    foraDoMenu: "Não cria porta no menu do CRM: o cadastro fica na API em /api/v1/external-http-tools e a ferramenta é escolhida no agente.",
+  },
+  {
     modulo: "yampi",
     id: "modulo-yampi",
     rotulo: "Conector nativo Yampi",

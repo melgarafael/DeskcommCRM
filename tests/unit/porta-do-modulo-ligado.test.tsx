@@ -174,6 +174,7 @@ describe("ondeOModuloAparece: a tela pode dizer o que ligar vai mudar", () => {
       "agencias",
       "catalogo_por_feed",
       "canal_sms",
+      "http_externo",
     ]);
   });
 });
