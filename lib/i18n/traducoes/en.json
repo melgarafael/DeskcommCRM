@@ -16259,5 +16259,19 @@
   "Etiqueta de urgente": "Urgent tag",
   "Etiqueta de pedido de produto": "Product request tag",
   "Etapas do funil que contam como proposta (pedaços do nome, separados por vírgula)": "Pipeline stages that count as a proposal (parts of the name, separated by commas)",
-  "Salvar o relatório automaticamente todo dia": "Save the report automatically every day"
+  "Salvar o relatório automaticamente todo dia": "Save the report automatically every day",
+  "Processado": "Processed",
+  "Repetido": "Repeated",
+  "Desatualizado": "Outdated",
+  "Webhook": "Webhook",
+  "API": "API",
+  "Sincronização": "Sync",
+  "Não foi possível gerar um novo segredo.": "Could not generate a new secret.",
+  "Adaptador:": "Adapter:",
+  "Endereço que o sistema do hotel chama": "URL the hotel's system calls",
+  "Gerar novo segredo?": "Generate new secret?",
+  "O segredo atual para de funcionar na hora. Até você colar o novo no sistema do hotel, as reservas serão recusadas.": "The current secret stops working immediately. Until you paste the new one into the hotel's system, reservations will be rejected.",
+  "Exemplo de envio": "Sending example",
+  "No n8n ou no Make: nó HTTP Request, método POST, cabeçalho {cabecalho} com o segredo e o corpo em JSON. O sistema do hotel manda no formato dele; o Tradutor converte.": "In n8n or Make: HTTP Request node, POST method, {cabecalho} header with the secret and a JSON body. The hotel's system sends in its own format; the Translator converts.",
+  "Nada recebido ainda.": "Nothing received yet."
 }
