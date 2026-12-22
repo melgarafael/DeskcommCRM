@@ -126,8 +126,8 @@ async function buscarNoCanal(orgId: string, msg: Linha) {
 }
 
 /**
- * Os bytes da mensagem que não tem arquivo próprio no Storage: pelo canal, a que veio
- * do canal; pelo próprio endereço, com a guarda de destino do envio, a que saiu daqui.
+ * Os bytes da mensagem que o Storage de mídia não serviu: pelo canal, a que veio do
+ * canal; pelo próprio endereço, com a guarda de destino do envio, a que saiu daqui.
  */
 async function buscarPeloEndereco(orgId: string, msg: Linha) {
   if (!msg.media_url || midiaVeioDoCanal(msg)) return buscarNoCanal(orgId, msg);
@@ -286,8 +286,9 @@ async function responder(
   // duro, o path de um anexo do canal intermediado era procurado dentro do
   // contêiner do canal por QR — 404, e a tela dizia "mídia indisponível".
   //
-  // Mensagem com arquivo próprio não passa por aqui: o arquivo dela é o do Storage.
-  if (msg.media_url && !msg.media_storage_path) {
+  // Mensagem com arquivo próprio nunca busca no canal. A que saiu daqui por endereço
+  // e guarda os dois (o PDF da proposta, que mora em outro bucket) abre pelo endereço.
+  if (msg.media_url && (!msg.media_storage_path || !midiaVeioDoCanal(msg))) {
     try {
       const media = await buscarPeloEndereco(organizationId, msg);
       if (!media) {

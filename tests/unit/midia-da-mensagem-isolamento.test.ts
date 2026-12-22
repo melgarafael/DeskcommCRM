@@ -212,12 +212,27 @@ describe("mídia da mensagem respeita o namespace autorizado", () => {
     expect(estado.baixar).not.toHaveBeenCalled();
   });
 
-  it.each(["", "?baixar=1"])("mensagem com arquivo próprio não busca no canal nem quando o Storage falha (%s)", async (formato) => {
+  it.each(["", "?baixar=1"])("mídia do canal com arquivo próprio não é buscada de novo quando o Storage falha (%s)", async (formato) => {
     estado.assinar.mockResolvedValueOnce({ data: null, error: { message: "fora" } } as never);
     const resposta = await pedir(formato);
     expect(resposta.status).toBe(404);
     expect(estado.buscarNoCanal).not.toHaveBeenCalled();
     expect(estado.baixarDoEndereco).not.toHaveBeenCalled();
+  });
+
+  it.each(["", "?baixar=1"])("documento enviado por endereço, com arquivo em outro bucket, abre pelo endereço (%s)", async (formato) => {
+    const url = "https://storage.example/storage/v1/object/sign/propostas/proposta.pdf";
+    Object.assign(estado.mensagem, {
+      media_storage_path: `${ORG}/${MENSAGEM}.pdf`, media_url: url, media_mime: "application/pdf",
+      direction: "outbound", sent_via: "user",
+    });
+    estado.assinar.mockResolvedValueOnce({ data: null, error: { message: "Object not found" } } as never);
+    const resposta = await pedir(formato);
+    expect(resposta.status).toBe(200);
+    expect(await resposta.text()).toBe("do-endereco");
+    expect(resposta.headers.get("content-type")).toBe("application/pdf");
+    expect(estado.baixarDoEndereco.mock.calls.map(([alvo]) => alvo)).toEqual([url]);
+    expect(estado.buscarNoCanal).not.toHaveBeenCalled();
   });
 
   it.each([
