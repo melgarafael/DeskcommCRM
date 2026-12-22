@@ -18,6 +18,7 @@ import {
 } from "@/app/api/v1/contacts/_handler";
 import type { ContactCreate } from "@/lib/schemas";
 import type { McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
 import { CAMPOS_PROPONIVEIS, proporDadoDoContato } from "@/lib/contacts/proposta-de-dado";
 import { ESCOPO_CONTATOS_ESCRITA, tokenTemEscopo } from "@/lib/api/escopos-do-token";
 import { ApiError } from "@/lib/api/types";
@@ -38,6 +39,7 @@ async function telefonesDaFichaParaIa(
   supabase: ReturnType<typeof createAdminClient>,
   organizationId: string,
   contactId: string,
+  requestId: string,
 ) {
   const { data: principal } = await supabase
     .from("contacts")
@@ -50,7 +52,7 @@ async function telefonesDaFichaParaIa(
     .select("phone_number, tipo, whatsapp, rotulo, origem, created_at")
     .eq("organization_id", organizationId)
     .eq("contact_id", contactId);
-  if (error) throw new Error(`contact_phones: ${error.message}`);
+  if (error) throw new Error(`contact_phones: ${falhaInterna({ organizationId, requestId }, "contact_phones", error)}`);
   // Ordenado por created_at na memória: a leitura é pequena (poucos números por
   // ficha) e a ordem fica explícita aqui, como na API.
   const ordenados = [...(extras ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -210,7 +212,7 @@ export const crmGetContact: McpToolDefinition<typeof getInputShape> = {
           "não é sua para abrir e nada se escreve para ele; siga a conversa com quem está falando.",
       };
     }
-    const telefones = await telefonesDaFichaParaIa(ctx.supabase, ctx.organizationId, contact.id);
+    const telefones = await telefonesDaFichaParaIa(ctx.supabase, ctx.organizationId, contact.id, ctx.requestId);
     return {
       id: contact.id,
       name: contact.name,

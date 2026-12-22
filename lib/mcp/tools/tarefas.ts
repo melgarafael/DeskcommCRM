@@ -20,6 +20,7 @@ import {
   type Tarefa,
 } from "@/lib/tarefas/tipos";
 import type { McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
 
 const VINCULO_INEXISTENTE = "O negócio, o contato ou a demanda vinculada não existe.";
 
@@ -136,7 +137,7 @@ export const crmCreateTask: McpToolDefinition<typeof createInputShape> = {
       if (error.code === "23503") {
         throw new Error(VINCULO_INEXISTENTE);
       }
-      throw new Error(`Erro ao salvar a tarefa: ${error.message}`);
+      throw new Error(`Erro ao salvar a tarefa: ${falhaInterna(ctx, "crm_create_task", error)}`);
     }
 
     // 4. Registro de auditoria
@@ -234,7 +235,7 @@ export const crmListTasks: McpToolDefinition<typeof listInputShape> = {
 
     const { data, error } = await query;
     if (error) {
-      throw new Error(`Erro ao listar tarefas: ${error.message}`);
+      throw new Error(`Erro ao listar tarefas: ${falhaInterna(ctx, "crm_list_tasks", error)}`);
     }
 
     return { tasks: data ?? [] };
@@ -317,7 +318,7 @@ export const crmUpdateTask: McpToolDefinition<typeof updateInputShape> = {
       .eq("organization_id", ctx.organizationId)
       .maybeSingle();
     if (erroDaLeitura) {
-      throw new Error(`Erro ao ler a tarefa: ${erroDaLeitura.message}`);
+      throw new Error(`Erro ao ler a tarefa: ${falhaInterna(ctx, "crm_update_task.ler", erroDaLeitura)}`);
     }
     if (!antes) {
       throw new Error("Tarefa não encontrada nesta organização.");
@@ -342,7 +343,7 @@ export const crmUpdateTask: McpToolDefinition<typeof updateInputShape> = {
       if (error.code === "23503") {
         throw new Error(VINCULO_INEXISTENTE);
       }
-      throw new Error(`Erro ao atualizar a tarefa: ${error.message}`);
+      throw new Error(`Erro ao atualizar a tarefa: ${falhaInterna(ctx, "crm_update_task.gravar", error)}`);
     }
 
     if (!data) {

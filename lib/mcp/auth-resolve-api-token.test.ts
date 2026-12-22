@@ -348,7 +348,7 @@ const TABELA_DE_TRADUCAO: Array<{
     resposta: falhou,
     mcpCode: -32603,
     httpStatus: 500,
-    message: "Token lookup failed: connection reset",
+    message: "Could not validate access right now. Try again in a moment.",
   },
 ];
 
