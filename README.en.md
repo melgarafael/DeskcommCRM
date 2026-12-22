@@ -984,10 +984,12 @@ For **security vulnerabilities**, **do NOT open a public issue** — use [privat
 
 ## 💬 Community
 
+- **Free community (in Portuguese):** [deskcomm.automatiklabs.com.br](https://deskcomm.automatiklabs.com.br) — day-to-day questions, what other people have built, and people who install it for others.
 - **Discussions:** [GitHub Discussions](https://github.com/melgarafael/DeskcommCRM/discussions)
 - **Issues:** [GitHub Issues](https://github.com/melgarafael/DeskcommCRM/issues)
 - **Instagram:** [@melgarafael](https://www.instagram.com/melgarafael)
 - **YouTube:** [youtube.com/@melgarafael](https://www.youtube.com/@melgarafael)
+- **Making videos or writing about DeskcommCRM?** See the [script, ready-made description and rules](docs/criadores.md) (page in Portuguese).
 
 ---
 
