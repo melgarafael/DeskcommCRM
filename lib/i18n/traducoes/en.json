@@ -3396,6 +3396,7 @@
   "Mensagens / dia": "Messages / day",
   "Custo AI / dia (US$)": "AI cost / day (US$)",
   "chamadas sem preço": "unpriced calls",
+  "chamadas na reserva da assinatura": "calls on the subscription fallback",
   "AI Tokens / dia": "AI tokens / day",
   "Não há dados de uso no período selecionado.": "There is no usage data for the selected period.",
   "Uso por tenant": "Usage by tenant",
