@@ -17,7 +17,7 @@ estão nos termos do programa de afiliados, lidos em 21/12/2026. Podem mudar sem
 - O programa é **só para pessoa jurídica**: exige CNPJ e nota fiscal de serviço emitida por
   CNPJ. Nota de CPF não é aceita.
 - A comissão é de R$ 70 por indicação aprovada no mês, nas primeiras cinco, e sobe até
-  R$ 175 por indicação a partir da 21ª no mês.
+  R$ 175 por indicação com mais de 21 no mês.
 - O pagamento tem mínimo de R$ 200. Com R$ 70 por indicação, são três indicações aprovadas
   para chegar lá. Os termos dizem o que acontece com o saldo abaixo do mínimo.
 - Cada indicação fica pendente de 70 a 100 dias antes de ser aprovada.
@@ -27,7 +27,7 @@ costuma pagar é o **seu serviço**: instalar o DeskcommCRM para quem não quer 
 suporte, ensinar, entregar o sistema com a sua marca. A licença MIT permite, e o guia
 [Instalar para clientes](white-label.md) explica como.
 
-Qualquer hospedagem vale. Quem indica Hostinger ou outra entra na vitrine do mesmo
+Qualquer hospedagem vale. Quem indica outra hospedagem entra na vitrine do mesmo
 jeito. O projeto recomenda a HostGator porque o [kit de instalação](../hostgator-setup-kit/README.md)
 foi feito e testado para ela, e não exclui ninguém.
 
