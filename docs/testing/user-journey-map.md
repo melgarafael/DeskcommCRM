@@ -4977,8 +4977,11 @@ Canal de recados (desenho em [`docs/design/canal-de-recados/`](../design/canal-d
 canal é dormente**: a lista de chaves embutidas está vazia, e numa instalação fresca nada aparece. A prova pela tela precisa
 de `RECADOS_CHAVE_PUBLICA` e `RECADOS_ORIGEM` de teste e de um receptor HTTP local que **conte acessos**.
 
-**Nenhum caso abaixo foi provado pela tela ainda.** A coluna "Hoje" diz o que já cobre a regra por teste de unidade; isso
-não substitui a prova da jornada. Sem spec de tela (`tests/e2e/recados.spec.ts` não existe).
+**Só o J79.1 tem spec de tela, e quem a roda é o CI:** `tests/e2e/recados-canal-dormente.spec.ts` (sem chave, o estado em
+que esta versão sai). Os outros casos **não foram provados pela tela** (2026-12-22): exigem o servidor nascido com uma chave de
+teste e um receptor local, o que só a bancada faz, e ela não deu vaga nesse dia. A coluna "Hoje" diz o que cobre a regra por
+teste de unidade; isso não substitui a prova da jornada. A spec do canal ativo entra no repositório quando tiver rodado — e ela
+tem de rodar antes do PR que embute a chave, que é o que torna estas telas visíveis.
 
 | Caso | O quê | Prioridade | Esperado | Hoje |
 |---|---|---|---|---|
