@@ -87,6 +87,8 @@ export function escolherCandidatos(prs, dono) {
       pulados.push({ pr, motivo: "bot" });
     } else if (pr.login.toLowerCase() === dono.toLowerCase()) {
       pulados.push({ pr, motivo: "dono do repositório" });
+    } else if (DA_CASA.has(pr.associacao)) {
+      pulados.push({ pr, motivo: "da casa" });
     } else {
       const chave = pr.login.toLowerCase();
       const atual = primeiro.get(chave);
@@ -194,7 +196,7 @@ function gh(args, entrada) {
 function buscarMesclados(q) {
   const saida = gh([
     "api", "-X", "GET", "search/issues", "--paginate", "-f", `q=${q}`, "-f", "per_page=100",
-    "--jq", ".items[] | {numero: .number, login: .user.login, tipo: .user.type, mergedAt: .pull_request.merged_at, titulo: .title}",
+    "--jq", ".items[] | {numero: .number, login: .user.login, tipo: .user.type, mergedAt: .pull_request.merged_at, titulo: .title, associacao: .author_association}",
   ]);
   return saida.split("\n").filter(Boolean).map((l) => JSON.parse(l));
 }

@@ -6,6 +6,8 @@ export interface PrMesclado {
   tipo: string;
   mergedAt: string;
   titulo: string;
+  /** `author_association` da API; ausente nas leituras que não a trazem. */
+  associacao?: string;
 }
 export interface IssueFechada {
   numero: number;
