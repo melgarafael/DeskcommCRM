@@ -125,8 +125,10 @@ houve versão com defeito que deixou o sistema com erro na tela até a correçã
 
 **Recomendação: espere a versão completar 3 dias de publicada.** Não é garantia. O projeto publica
 versão com muita frequência (veja a [página de versões](https://github.com/melgarafael/DeskcommCRM/releases)).
-Num caso real, em novembro de 2026, o primeiro relato de erro apareceu cerca de 5 horas depois da
-publicação, e a versão que corrigiu saiu cerca de 33 horas depois dela. Três dias cobre isso com
+Num caso real, em novembro de 2026, a [v1.118.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.118.0)
+saiu com defeito: o primeiro relato ([#4967](https://github.com/melgarafael/DeskcommCRM/issues/4967))
+apareceu cerca de 5 horas depois da publicação, e a versão indicada na issue como correção, a
+[v1.120.1](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.120.1), saiu cerca de 33 horas depois dela. Três dias cobre isso com
 folga, mas é um caso só. O agendamento semanal por `crontab`, nas Dicas, instala a versão mais nova
 sem esperar: com cliente no ar, prefira o passo abaixo.
 
