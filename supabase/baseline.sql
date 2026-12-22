@@ -107299,3 +107299,12 @@ begin
   revoke select on public.catalog_products from authenticated;
   execute format('grant select (%s) on public.catalog_products to authenticated', colunas);
 end $$;
+
+-- ---- a campanha pode sair sem a frase de saida (migration 9778) ----
+-- A opção nasce DESLIGADA e preserva toda campanha existente: o default `false`
+-- mantém a saída exigida na 1ª/2ª mensagem. Idempotente para o update.sh.
+alter table public.prospecting_campaigns
+  add column if not exists sem_rodape boolean not null default false;
+
+comment on column public.prospecting_campaigns.sem_rodape is
+  'Quando true, a abordagem sai SEM a frase de saída ("responda PARAR") e o texto próprio de saída; padrão false mantém o comportamento anterior. Teto diário, intervalo, anti-repetição e detecção de PARAR/SAIR não mudam.';

@@ -13,7 +13,7 @@ import {
 import { gerarAbordagemDeFormulario } from "@/lib/agent-engine/agent/abordagem-de-formulario";
 import { llmEdgeConfigFromEnv } from "@/lib/agent-engine/edge/llm/credentials";
 import { assertServiceBoundarySupabase } from "@/lib/atendimento/origem";
-import { comSaida } from "./rodape-de-saida";
+import { corpoDaPrimeiraMensagem, saidaVaiNaPrimeiraMensagem } from "./saida-da-abordagem";
 import { splitForSend } from "@/lib/agent-engine/agent/split-message";
 import type { Message } from "@/lib/types/messaging";
 import {
@@ -147,7 +147,10 @@ export async function sendNextCandidate(
   dormir: (ms: number) => Promise<void> = (ms) =>
     new Promise((resolve) => setTimeout(resolve, ms)),
 ) {
-  const cfg = campaignConfigSchema.parse(c.config);
+  const cfgLida = campaignConfigSchema.parse(c.config);
+  // A coluna `sem_rodape` (migration 9778) e o `config` guardam o mesmo
+  // interruptor; qualquer um ligado tira o rodapé da campanha.
+  const cfg = c.sem_rodape === true ? { ...cfgLida, sem_rodape: true } : cfgLida;
   // O NÚMERO da campanha: coluna (fonte da verdade desde a 9221) e `config`
   // têm de dizer o MESMO número. Divergência é estado impossível de propósito
   // (o `start` e o `resume` gravam os dois juntos): seguir com um dos dois
@@ -571,8 +574,8 @@ export async function sendNextCandidate(
       });
     const comMidia = cfg.midia_da_abordagem != null && !midiaOmitidaPeloTeto;
     const folgaDaSaida =
-      comMidia && cfg.exit_offer === "first_message"
-        ? comSaida("", locale, cfg.texto_da_saida).length
+      comMidia && saidaVaiNaPrimeiraMensagem(cfg)
+        ? corpoDaPrimeiraMensagem("", cfg, locale).length
         : 0;
     const tetoDaBolha = comMidia
       ? Math.min(agent.split_max_chars ?? 600, Math.max(80, TETO_DE_LEGENDA - folgaDaSaida))
@@ -600,7 +603,7 @@ export async function sendNextCandidate(
     // vazio cai na frase padrão de sempre, e texto sem a palavra que o detector
     // reconhece é trocado pelo padrão em `rodape-de-saida.ts` — a saída não pode
     // depender da redação ter dado certo.
-    if (cfg.exit_offer === "first_message") baloes[0] = comSaida(baloes[0]!, locale, cfg.texto_da_saida);
+    if (saidaVaiNaPrimeiraMensagem(cfg)) baloes[0] = corpoDaPrimeiraMensagem(baloes[0]!, cfg, locale);
     // A MÍDIA VAI JUNTO DA PRIMEIRA BOLHA — e é a MESMA mensagem física, não uma
     // segunda logo antes dela. Três razões, todas medidas no caminho que já
     // existe:
@@ -769,7 +772,7 @@ export async function sendNextCandidate(
     // `second_message` ela nunca receberia a saída. O que não saiu fica na
     // conversa (a bolha marcada `failed`) e na trilha (`bubbles_sent`).
     const abordou = entregues > 0;
-    const ehPrimeira = cfg.exit_offer === "first_message";
+    const ehPrimeira = saidaVaiNaPrimeiraMensagem(cfg);
     await db.query(
       `update prospecting_candidates set status=$3,
         automatic_sends = case when $3 = 'sent' then 1 else automatic_sends end,

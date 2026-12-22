@@ -33,6 +33,7 @@ import {
   etiquetasDoNicho,
   problemaNasEtiquetas,
   safePublicLink,
+  semRodape,
   type CampaignConfig,
   type FonteDaAbordagem,
   type Prospect,
@@ -88,6 +89,8 @@ type Campaign = {
    * duas campanhas "Em andamento" parecem a mesma coisa repetida.
    */
   channel_session_id: string | null;
+  /** A campanha sai sem a frase de saída (#5819). Ausente/false = comportamento de sempre. */
+  sem_rodape?: boolean;
   /**
    * A pausa foi da JANELA (#4830)? O cartão oferece "Pausar abordagens" também
    * nesse estado (#4847): quem quer parar às 14h a campanha da manhã precisa
@@ -193,8 +196,9 @@ const emptyConfig: CampaignConfig = {
   // Campanha nova nasce no modo recomendado; a configuração já gravada manda no que existe.
   funnel_entry: "on_send",
   // A saída é oferecida na primeira mensagem por padrão; config gravada antes desta chave
-  // segue igual.
+  // segue igual. A opção "não incluir a frase de saída" (#5819) nasce DESLIGADA.
   exit_offer: "first_message",
+  sem_rodape: false,
   // O ângulo da primeira mensagem vem da estratégia do site por padrão (o de sempre).
   fonte_da_abordagem: "estrategia",
 };
@@ -500,10 +504,9 @@ export function ProspectingClient() {
   // o texto sem NENHUMA palavra de saída, mas só aqui se sabe qual palavra a
   // pessoa daqui responde (PARAR em pt-BR, BAJA em espanhol). Recusar antes de
   // enviar é o que impede a tela de prometer uma saída que o detector não pega.
-  const problemaDoTextoDaSaida = problemaNoTextoDaSaidaNoIdioma(
-    config.texto_da_saida,
-    data?.organization_locale,
-  );
+  const problemaDoTextoDaSaida = semRodape(config)
+    ? null
+    : problemaNoTextoDaSaidaNoIdioma(config.texto_da_saida, data?.organization_locale);
   // #5133: a janela invertida (início chegando ao fim) é a MESMA régua do aviso
   // embaixo das horas — uma régua só. Sem ela no `disabled`, o clique passava e o
   // erro genérico subia para o topo, longe do campo que o causou.
@@ -1818,6 +1821,12 @@ export function ProspectingClient() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline">{t(labels[campaign.status] ?? campaign.status)}</Badge>
+                    {/* #5819: a campanha com a frase desligada diz isso no cartão. */}
+                    {(campaign.sem_rodape === true || campaign.config?.sem_rodape === true) && (
+                      <Badge variant="outline" className="text-destructive">
+                        {t("Sem frase de saída")}
+                      </Badge>
+                    )}
                     {/*
                       A LISTA DE VOLTA (#4360), agora com as duas listas: só as
                       não abordadas ou a campanha inteira, com a situação de
@@ -2877,6 +2886,36 @@ export function ProspectingClient() {
                           </fieldset>
                           <fieldset className="space-y-2">
                             <legend className="text-sm font-medium">
+                              {t("Frase de saída na mensagem")}
+                            </legend>
+                            <label className="flex items-start gap-2 text-sm">
+                              <input
+                                type="checkbox"
+                                name="prospecting-sem-rodape"
+                                checked={semRodape(config)}
+                                onChange={(e) => update("sem_rodape", e.target.checked)}
+                                className="mt-1"
+                              />
+                              <span>
+                                {t("Não incluir a frase de saída")}
+                                <span className="block text-xs text-muted-foreground">
+                                  {t(
+                                    "O risco é que a pessoa pode não descobrir como parar de receber e denunciar a mensagem como spam; a denúncia não chega ao sistema, e o número que pode ser bloqueado é o seu. A resposta PARAR ou SAIR continua bloqueando o contato, e o limite diário, o intervalo e a anti-repetição seguem valendo.",
+                                  )}
+                                </span>
+                              </span>
+                            </label>
+                            {semRodape(config) && (
+                              <p className="text-xs text-destructive" role="alert">
+                                {t(
+                                  "Com a frase desligada, a mensagem sai sem o texto que ensina a pessoa a parar. A resposta PARAR ou SAIR ainda bloqueia o contato; o resto da campanha não muda.",
+                                )}
+                              </p>
+                            )}
+                          </fieldset>
+                          {!semRodape(config) && (
+                            <fieldset className="space-y-2">
+                            <legend className="text-sm font-medium">
                               {t("Quando oferecer a opção de parar de receber")}
                             </legend>
                             <label className="flex items-start gap-2 text-sm">
@@ -2953,6 +2992,7 @@ export function ProspectingClient() {
                               )}
                             </div>
                           </fieldset>
+                          )}
                           <fieldset className="space-y-2">
                             <legend className="text-sm font-medium">
                               {t("De onde vem a primeira mensagem")}

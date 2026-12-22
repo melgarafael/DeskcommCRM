@@ -22019,6 +22019,15 @@ export const DICIONARIO: Traducoes = {
   "Na primeira mensagem (recomendado)": { es: "En el primer mensaje (recomendado)" },
   "A abertura já diz como parar:": { es: "La apertura ya dice cómo detenerse:" },
   "Atrasar para a 2ª mensagem": { es: "Postergar al 2.º mensaje" },
+  "Frase de saída na mensagem": { es: "Frase de salida en el mensaje" },
+  "Não incluir a frase de saída": { es: "No incluir la frase de salida" },
+  "O risco é que a pessoa pode não descobrir como parar de receber e denunciar a mensagem como spam; a denúncia não chega ao sistema, e o número que pode ser bloqueado é o seu. A resposta PARAR ou SAIR continua bloqueando o contato, e o limite diário, o intervalo e a anti-repetição seguem valendo.": {
+    es: "El riesgo es que la persona no descubra cómo dejar de recibir y denuncie el mensaje como spam; la denuncia no llega al sistema y el número que pueden bloquear es el suyo. La respuesta PARAR o SALIR sigue bloqueando al contacto, y el límite diario, el intervalo y la antirrepetición siguen valiendo.",
+  },
+  "Com a frase desligada, a mensagem sai sem o texto que ensina a pessoa a parar. A resposta PARAR ou SAIR ainda bloqueia o contato; o resto da campanha não muda.": {
+    es: "Con la frase desactivada, el mensaje sale sin el texto que enseña a la persona a parar. La respuesta PARAR o SALIR todavía bloquea al contacto; el resto de la campaña no cambia.",
+  },
+  "Sem frase de saída": { es: "Sin frase de salida" },
   "A abertura só cumprimenta e confirma se é a empresa certa, sem oferta. A instrução para parar vai na mensagem seguinte.": {
     es: "La apertura solo saluda y confirma si es la empresa correcta, sin oferta. La instrucción para detenerse va en el mensaje siguiente.",
   },
