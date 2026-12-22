@@ -1,0 +1,50 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render } from "@testing-library/react";
+import type { ReactElement } from "react";
+
+import type { PainelDosRecados, RecadoNaTela } from "@/lib/recados/painel";
+
+type AvisoNaTela = Extract<RecadoNaTela, { tipo: "aviso" }>;
+type OportunidadeNaTela = Extract<RecadoNaTela, { tipo: "oportunidade" }>;
+
+const comum = (id: string) => ({
+  id,
+  titulo: `Título de ${id}`,
+  resumo: `Resumo de ${id}`,
+  corpo: `Corpo de ${id}`,
+  publicado_em: "2026-12-01T12:00:00.000Z",
+  expira_em: "2027-01-15T12:00:00.000Z",
+  visto: false,
+});
+
+export function aviso(id: string, mudancas: Partial<Omit<AvisoNaTela, "tipo">> = {}): RecadoNaTela {
+  return { ...comum(id), tipo: "aviso", gravidade: "normal", ...mudancas };
+}
+
+export function oportunidade(id: string, mudancas: Partial<Omit<OportunidadeNaTela, "tipo">> = {}): RecadoNaTela {
+  return { ...comum(id), tipo: "oportunidade", ...mudancas };
+}
+
+/** O painel de quem já passou da estreia, com tudo ligado, a busca em dia e nenhum recado. */
+export function painelDeTeste(mudancas: Partial<PainelDosRecados> = {}): PainelDosRecados {
+  return {
+    preferencias: {
+      geral: true,
+      avisos: true,
+      oportunidades: true,
+      travadas: { geral: false, avisos: false, oportunidades: false },
+    },
+    estreia: { apresentacao_vista: true, busca_liberada: true, ja_buscou: true },
+    faixa: null,
+    estado: { ultima_confirmacao: "2026-12-21T14:32:00.000Z", situacao: "ok" },
+    recados: [],
+    ...mudancas,
+  };
+}
+
+export function renderComConsultas(ui: ReactElement) {
+  const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const embrulhar = (no: ReactElement) => <QueryClientProvider client={cliente}>{no}</QueryClientProvider>;
+  const tela = render(embrulhar(ui));
+  return { ...tela, cliente, rerender: (no: ReactElement) => tela.rerender(embrulhar(no)) };
+}

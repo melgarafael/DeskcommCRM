@@ -89,6 +89,8 @@ export interface AvisoFechavelProps {
   faixaClassName?: string;
   /** Classes do bloco que agrupa o conteúdo (flex, wrap, alinhamento). */
   conteudoClassName?: string;
+  /** Depois de fechar: anunciar ao leitor de tela, devolver o foco. */
+  aoFechar?: () => void;
   children: ReactNode;
 }
 
@@ -100,6 +102,7 @@ export function AvisoFechavel({
   className,
   faixaClassName,
   conteudoClassName,
+  aoFechar,
   children,
 }: AvisoFechavelProps) {
   const t = useT();
@@ -117,7 +120,10 @@ export function AvisoFechavel({
         <div className={cn("flex min-w-0 flex-1 items-center", conteudoClassName)}>{children}</div>
         <button
           type="button"
-          onClick={() => fecharNaSessao(chave, versao)}
+          onClick={() => {
+            fecharNaSessao(chave, versao);
+            aoFechar?.();
+          }}
           aria-label={t("Fechar aviso")}
           title={t("Fechar aviso")}
           className="-mr-1 shrink-0 rounded-md p-1 opacity-75 transition-opacity hover:bg-black/10 hover:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 dark:hover:bg-white/10"

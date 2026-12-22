@@ -1,0 +1,336 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { PainelDosRecados, SituacaoDosRecados } from "@/lib/recados/painel";
+import { aviso, oportunidade, painelDeTeste, renderComConsultas } from "@/tests/helpers/recados";
+
+import { abrirRecados, type VistaDosRecados } from "./dados";
+import { GavetaDeRecados } from "./GavetaDeRecados";
+import { RecadosNoCabecalho } from "./RecadosNoCabecalho";
+import type * as Regras from "./regras";
+
+const api = vi.hoisted(() => ({
+  painel: null as unknown,
+  video: "",
+  get: vi.fn(),
+  post: vi.fn(),
+  patch: vi.fn(),
+}));
+
+vi.mock("@/lib/api/client", () => ({ apiClient: api }));
+vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
+vi.mock("@/lib/i18n/IdiomaProvider", () => ({ useIdioma: () => "pt-BR", useT: () => (texto: string) => texto }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...resto }: { href: string; children: ReactNode }) => (
+    <a href={href} {...resto}>
+      {children}
+    </a>
+  ),
+}));
+vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
+vi.mock("./regras", async (original) => ({
+  ...(await original<typeof Regras>()),
+  get URL_DO_VIDEO_DA_APRESENTACAO() {
+    return api.video;
+  },
+}));
+
+const pedidosEm = (mock: typeof api.post, rota: string) =>
+  mock.mock.calls.filter(([caminho]) => String(caminho).endsWith(rota)).map(([, corpo]) => corpo);
+
+/** O ícone montado, com o painel já carregado; `vista` abre a gaveta direto numa vista. */
+async function montar(painel: PainelDosRecados, vista?: VistaDosRecados) {
+  api.painel = painel;
+  const { cliente } = renderComConsultas(<RecadosNoCabecalho />);
+  // O painel chegou ao cache; o react-query avisa quem observa num `setTimeout(0)`
+  // agendado ANTES do nosso, então depois deste `act` o ícone já está com o dado.
+  await waitFor(() => expect(cliente.getQueryData(["recados"])).toBeDefined());
+  await act(async () => {
+    await new Promise((resolver) => setTimeout(resolver, 0));
+  });
+  // Antes de abrir: com a gaveta aberta o resto da tela sai da árvore de acessibilidade.
+  const icone = screen.getByRole("button", { name: /[Rr]ecados/ });
+  if (vista) act(() => abrirRecados(vista));
+  return icone;
+}
+
+const comSituacao = (situacao: SituacaoDosRecados, mudancas: Partial<PainelDosRecados> = {}) =>
+  painelDeTeste({ estado: { ultima_confirmacao: null, situacao }, ...mudancas });
+
+beforeEach(() => {
+  api.video = "";
+  api.get.mockImplementation(async () => ({ data: api.painel }));
+  api.post.mockResolvedValue({ data: {} });
+  api.patch.mockResolvedValue({ data: {} });
+});
+
+afterEach(() => {
+  act(() => abrirRecados(null));
+  cleanup();
+  vi.clearAllMocks();
+  window.sessionStorage.clear();
+});
+
+describe("o ícone de recados", () => {
+  it("sem novidade: só o nome, sem ponto", async () => {
+    const icone = await montar(painelDeTeste({ recados: [aviso("a1", { visto: true })] }));
+    expect(icone).toHaveAccessibleName("Recados da equipe que mantém este sistema");
+    expect(icone.querySelector("[data-ponto]")).toBeNull();
+  });
+
+  it("aviso não lido: ponto cheio", async () => {
+    const icone = await montar(painelDeTeste({ recados: [aviso("a1"), oportunidade("o1")] }));
+    expect(icone.querySelector("[data-ponto]")).toHaveAttribute("data-ponto", "cheio");
+    expect(icone).toHaveAccessibleName("2 recados novos. Abrir recados.");
+  });
+
+  it("só oportunidade não lida: ponto vazado", async () => {
+    const icone = await montar(painelDeTeste({ recados: [oportunidade("o1"), aviso("a1", { visto: true })] }));
+    expect(icone.querySelector("[data-ponto]")).toHaveAttribute("data-ponto", "vazado");
+    expect(icone).toHaveAccessibleName("1 recado novo. Abrir recados.");
+  });
+
+  it("aviso crítico não aberto: ponto de erro", async () => {
+    const icone = await montar(painelDeTeste({ recados: [aviso("c1", { gravidade: "critico" })] }));
+    expect(icone.querySelector("[data-ponto]")).toHaveAttribute("data-ponto", "erro");
+    expect(icone).toHaveAccessibleName("Aviso de segurança. Abrir recados.");
+  });
+
+  it("arquivo recusado: ponto de erro, que apaga depois de a gaveta ser aberta", async () => {
+    const icone = await montar(comSituacao("recusado"));
+    expect(icone.querySelector("[data-ponto]")).toHaveAttribute("data-ponto", "erro");
+    expect(icone).toHaveAccessibleName("Um arquivo de recados foi recusado. Abrir recados.");
+
+    fireEvent.click(icone);
+    expect(
+      await screen.findByText("Um arquivo de recados foi recusado porque não pôde ser confirmado."),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(icone.querySelector("[data-ponto]")).toBeNull());
+  });
+
+  it("tudo desligado: o ícone sai na hora, sem esperar o servidor refazer o cabeçalho", async () => {
+    api.painel = painelDeTeste({
+      preferencias: {
+        geral: false,
+        avisos: true,
+        oportunidades: true,
+        travadas: { geral: false, avisos: false, oportunidades: false },
+      },
+    });
+    renderComConsultas(<RecadosNoCabecalho />);
+    await waitFor(() => expect(document.getElementById("icone-de-recados")).toBeNull());
+  });
+
+  it("ao fechar a gaveta, o foco volta ao ícone que a abriu", async () => {
+    const icone = await montar(painelDeTeste());
+    icone.focus();
+    fireEvent.click(icone);
+    await screen.findByText("Nenhum recado por enquanto.");
+    fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(icone).toHaveFocus());
+  });
+
+  it("antes de a apresentação ser vista, o clique abre a apresentação — e não libera a busca", async () => {
+    const icone = await montar(
+      comSituacao("nunca_buscou", { estreia: { apresentacao_vista: false, busca_liberada: false, ja_buscou: false } }),
+    );
+    fireEvent.click(icone);
+    expect(await screen.findByRole("heading", { name: "O que são os recados" })).toBeInTheDocument();
+    await waitFor(() => expect(pedidosEm(api.post, "/estreia")).toEqual([{ evento: "apresentacao_aberta" }]));
+  });
+});
+
+describe("a lista, em cada situação", () => {
+  it("estreia antes de \"Ver os recados\": nada foi buscado, e o botão é quem pede", async () => {
+    await montar(
+      comSituacao("nunca_buscou", { estreia: { apresentacao_vista: true, busca_liberada: false, ja_buscou: false } }),
+      { tipo: "lista" },
+    );
+    expect(await screen.findByText("Nada foi buscado ainda.")).toBeInTheDocument();
+    expect(pedidosEm(api.post, "/estreia")).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ver os recados" }));
+    await waitFor(() => expect(pedidosEm(api.post, "/estreia")).toEqual([{ evento: "pediu_para_ver" }]));
+    expect(await screen.findByText("Recados buscados.")).toBeInTheDocument();
+  });
+
+  it("vazio", async () => {
+    await montar(painelDeTeste(), { tipo: "lista" });
+    expect(await screen.findByText("Nenhum recado por enquanto.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Quando a equipe que mantém este sistema publicar um, ele aparece aqui."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Você recebe: avisos sobre o sistema e oportunidades.")).toBeInTheDocument();
+  });
+
+  it("religou e ainda não buscou", async () => {
+    await montar(comSituacao("ainda_nao_buscou_desde_que_religou"), { tipo: "lista" });
+    expect(await screen.findByText("Seu sistema ainda não buscou desde que você religou.")).toBeInTheDocument();
+  });
+
+  it.each(["indisponivel", "ilegivel", "replay", "erro_interno"] as const)(
+    "falha na busca (%s): aviso neutro, e a lista da última busca boa continua",
+    async (situacao) => {
+      await montar(comSituacao(situacao, { recados: [aviso("a1", { visto: true })] }), { tipo: "lista" });
+      expect(await screen.findByText(/^A última busca falhou\./)).toBeInTheDocument();
+      expect(screen.getByText("Título de a1")).toBeInTheDocument();
+      expect(screen.queryByText(/foi recusado/)).toBeNull();
+    },
+  );
+
+  it("atualize para receber: leva à tela de atualização deste sistema", async () => {
+    await montar(comSituacao("atualize"), { tipo: "lista" });
+    expect(await screen.findByText("Atualize o sistema para voltar a receber recados.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Abrir a atualização" })).toHaveAttribute(
+      "href",
+      "/app/settings/atualizacao",
+    );
+  });
+
+  it("sem confirmação há 3 dias: diz por quê, e não afirma que não há recados", async () => {
+    await montar(comSituacao("sem_confirmacao"), { tipo: "lista" });
+    expect(
+      await screen.findByText("Não foi possível confirmar os recados nos últimos 3 dias."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Nenhum recado por enquanto.")).toBeNull();
+  });
+
+  it("tudo desligado (a gaveta de Configurações, sem o ícone): não busca mais", async () => {
+    api.painel = painelDeTeste({
+      preferencias: {
+        geral: false,
+        avisos: false,
+        oportunidades: false,
+        travadas: { geral: false, avisos: false, oportunidades: false },
+      },
+    });
+    renderComConsultas(<GavetaDeRecados />);
+    act(() => abrirRecados({ tipo: "lista" }));
+    expect(await screen.findByText("Este sistema não busca mais o arquivo de recados.")).toBeInTheDocument();
+    expect(screen.getByText("Você não recebe recados.")).toBeInTheDocument();
+  });
+
+  it("abrir a lista marca os comuns como vistos numa chamada só — o crítico, só ao ser aberto", async () => {
+    await montar(
+      painelDeTeste({ recados: [aviso("a1"), oportunidade("o1"), aviso("c1", { gravidade: "critico" })] }),
+      { tipo: "lista" },
+    );
+    await waitFor(() => expect(pedidosEm(api.patch, "/marcas")).toEqual([{ marcas: { a1: "visto", o1: "visto" } }]));
+    // O crítico vem primeiro, e todos os que eram novos ao abrir levam o selo.
+    const itens = screen.getAllByRole("listitem");
+    expect(itens[0]).toHaveTextContent("Segurança");
+    expect(within(itens[1]!).getByText("Novo")).toBeInTheDocument();
+
+    fireEvent.click(within(itens[0]!).getByRole("button"));
+    await waitFor(() => expect(pedidosEm(api.patch, "/marcas")).toContainEqual({ marcas: { c1: "visto" } }));
+  });
+});
+
+describe("o recado aberto", () => {
+  it("o conteúdo é texto puro: marcação vira texto, e endereço não vira link", async () => {
+    const maldoso = '<script>window.invadido = true</script><a href="https://mal.exemplo">clique</a> https://mal.exemplo';
+    await montar(painelDeTeste({ recados: [aviso("a1", { titulo: maldoso, resumo: maldoso, corpo: maldoso })] }), {
+      tipo: "recado",
+      id: "a1",
+    });
+    const gaveta = await screen.findByRole("dialog");
+    expect(within(gaveta).getAllByText(maldoso).length).toBeGreaterThan(0);
+    expect(gaveta.querySelector("script")).toBeNull();
+    expect(gaveta.querySelector('a[href*="mal.exemplo"]')).toBeNull();
+    expect((window as unknown as { invadido?: boolean }).invadido).toBeUndefined();
+  });
+
+  it("ação externa: outra aba, `noopener noreferrer`, e o destino escrito ao lado", async () => {
+    await montar(
+      painelDeTeste({
+        recados: [
+          oportunidade("o1", {
+            visto: true,
+            acao: { rotulo: "Abrir o formulário", url: "https://parceiro.exemplo/cadastro", destino: "parceiro.exemplo" },
+          }),
+        ],
+      }),
+      { tipo: "recado", id: "o1" },
+    );
+    const acao = await screen.findByRole("link", { name: "Abrir o formulário" });
+    expect(acao).toHaveAttribute("href", "https://parceiro.exemplo/cadastro");
+    expect(acao).toHaveAttribute("target", "_blank");
+    expect(acao).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getByText("Abre parceiro.exemplo em outra aba.")).toBeInTheDocument();
+  });
+
+  it("ação interna (o crítico): fica nesta aba, e diz para onde leva", async () => {
+    await montar(
+      painelDeTeste({
+        recados: [
+          aviso("c1", {
+            gravidade: "critico",
+            visto: true,
+            acao: { rotulo: "Atualizar agora", url: "/app/settings/atualizacao", destino: "/app/settings/atualizacao" },
+          }),
+        ],
+      }),
+      { tipo: "recado", id: "c1" },
+    );
+    const acao = await screen.findByRole("link", { name: "Atualizar agora" });
+    expect(acao).toHaveAttribute("href", "/app/settings/atualizacao");
+    expect(acao).not.toHaveAttribute("target");
+    expect(screen.getByText("Abre Configurações › Atualização do sistema, aqui mesmo.")).toBeInTheDocument();
+    expect(screen.getByText(/Desconfie de qualquer recado que peça senha/)).toBeInTheDocument();
+  });
+
+  it("\"Não receber mais oportunidades\" desliga no lugar, sem mexer nos avisos, e oferece \"Desfazer\"", async () => {
+    await montar(painelDeTeste({ recados: [oportunidade("o1", { visto: true })] }), { tipo: "recado", id: "o1" });
+    fireEvent.click(await screen.findByRole("button", { name: "Não receber mais oportunidades" }));
+
+    expect(await screen.findByText("Os avisos sobre o sistema continuam ligados.", { exact: false })).toBeInTheDocument();
+    expect(pedidosEm(api.patch, "/preferencias")).toEqual([
+      { geral: true, avisos: true, oportunidades: false, origem: "recado" },
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Desfazer" }));
+    await waitFor(() =>
+      expect(pedidosEm(api.patch, "/preferencias").at(-1)).toEqual({
+        geral: true,
+        avisos: true,
+        oportunidades: true,
+        origem: "recado",
+      }),
+    );
+    expect(await screen.findByRole("button", { name: "Não receber mais oportunidades" })).toBeInTheDocument();
+  });
+
+  it("\"Dispensar\" e \"Desfazer\" pelas marcas", async () => {
+    await montar(painelDeTeste({ recados: [aviso("a1", { visto: true })] }), { tipo: "recado", id: "a1" });
+    fireEvent.click(await screen.findByRole("button", { name: "Dispensar" }));
+    expect(await screen.findByRole("button", { name: "Desfazer" })).toBeInTheDocument();
+    expect(pedidosEm(api.patch, "/marcas")).toEqual([{ marcas: { a1: "dispensado" } }]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Desfazer" }));
+    await waitFor(() => expect(pedidosEm(api.patch, "/marcas").at(-1)).toEqual({ marcas: { a1: "visto" } }));
+  });
+});
+
+describe("a apresentação", () => {
+  it("sem endereço do vídeo: só o texto, nenhum link para fora e nada embutido", async () => {
+    await montar(painelDeTeste(), { tipo: "apresentacao" });
+    const gaveta = await screen.findByRole("dialog");
+    expect(within(gaveta).getByText("Seu sistema busca. Ninguém envia.")).toBeInTheDocument();
+    expect(within(gaveta).queryByText("Prefere ler? É isto que o vídeo diz:")).toBeNull();
+    expect(gaveta.querySelector('a[target="_blank"]')).toBeNull();
+    expect(gaveta.querySelector("iframe")).toBeNull();
+  });
+
+  it("com endereço: a capa abre o YouTube em outra aba, sem embutir", async () => {
+    api.video = "https://www.youtube.com/watch?v=exemplo";
+    await montar(painelDeTeste(), { tipo: "apresentacao" });
+    const capa = await screen.findByRole("link", { name: "Assistir no YouTube, em outra aba. Cerca de 1 minuto." });
+    expect(capa).toHaveAttribute("target", "_blank");
+    expect(capa).toHaveAttribute("rel", "noopener noreferrer");
+    expect(document.querySelector("iframe")).toBeNull();
+  });
+});

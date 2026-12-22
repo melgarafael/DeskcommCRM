@@ -1,0 +1,184 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ApiError } from "@/lib/api/types";
+import type { PainelDosRecados } from "@/lib/recados/painel";
+import { painelDeTeste, renderComConsultas } from "@/tests/helpers/recados";
+
+import { BotaoAbrirRecados, RecadosClient } from "./_client";
+
+const api = vi.hoisted(() => ({
+  painel: null as unknown,
+  get: vi.fn(),
+  post: vi.fn(),
+  patch: vi.fn(),
+  refresh: vi.fn(),
+  aviso: vi.fn(),
+  desafio: vi.fn(),
+}));
+
+vi.mock("@/lib/api/client", () => ({ apiClient: api }));
+vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
+vi.mock("@/lib/i18n/IdiomaProvider", () => ({ useIdioma: () => "pt-BR", useT: () => (texto: string) => texto }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: api.refresh }) }));
+vi.mock("sonner", () => ({ toast: { warning: api.aviso, error: vi.fn() } }));
+vi.mock("@/lib/auth/ir-ao-desafio-de-mfa", () => ({ irAoDesafioDeMfa: api.desafio }));
+vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
+
+const ORIGEM = "https://arquivos.exemplo/recados/publicado.json";
+const chaves = (geral: boolean, avisos: boolean, oportunidades: boolean, travadas = [false, false, false]) =>
+  painelDeTeste({
+    preferencias: {
+      geral,
+      avisos,
+      oportunidades,
+      travadas: { geral: travadas[0]!, avisos: travadas[1]!, oportunidades: travadas[2]! },
+    },
+  });
+
+async function montar(painel: PainelDosRecados, semOportunidades = false) {
+  api.painel = painel;
+  renderComConsultas(
+    <>
+      <BotaoAbrirRecados />
+      <RecadosClient origem={ORIGEM} gavetaPropria={false} semOportunidades={semOportunidades} />
+    </>,
+  );
+  await screen.findByText("O que este sistema recebe");
+}
+
+const pedidos = () => api.patch.mock.calls.map(([, corpo]) => corpo);
+
+beforeEach(() => {
+  api.get.mockImplementation(async () => ({ data: api.painel }));
+  api.patch.mockResolvedValue({ data: {} });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("Configurações › Recados", () => {
+  it("as duas chaves ligadas, a frase do estado e \"Desligar tudo\"", async () => {
+    await montar(chaves(true, true, true));
+    expect(screen.getByRole("switch", { name: "Sobre o sistema" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Oportunidades" })).toBeChecked();
+    expect(
+      screen.getByText("No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa o arquivo de recados."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Abrir recados" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Desligar tudo" }));
+    await waitFor(() =>
+      expect(pedidos()).toEqual([{ geral: false, avisos: false, oportunidades: false, origem: "configuracoes" }]),
+    );
+    // O cabeçalho é calculado no servidor: a tela pede que ele seja refeito.
+    await waitFor(() => expect(api.refresh).toHaveBeenCalled());
+  });
+
+  it("desligar só Oportunidades mantém os avisos e a chave geral", async () => {
+    await montar(chaves(true, true, true));
+    fireEvent.click(screen.getByRole("switch", { name: "Oportunidades" }));
+    await waitFor(() =>
+      expect(pedidos()).toEqual([{ geral: true, avisos: true, oportunidades: false, origem: "configuracoes" }]),
+    );
+  });
+
+  it("ligar um tipo depois de \"Desligar tudo\" NÃO religa o outro por tabela", async () => {
+    // A linha do outro tipo ficou `true` no banco; quem manda é o que a tela mostra.
+    await montar(chaves(false, true, true));
+    expect(screen.getByRole("switch", { name: "Oportunidades" })).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: "Desligar tudo" })).toBeNull();
+    expect(screen.getByText("Este sistema não busca mais o arquivo de recados.")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("switch", { name: "Sobre o sistema" }));
+    await waitFor(() =>
+      expect(pedidos()).toEqual([{ geral: true, avisos: true, oportunidades: false, origem: "configuracoes" }]),
+    );
+  });
+
+  it("um tipo travado pelo servidor: chave desabilitada, com o motivo logo abaixo", async () => {
+    await montar(chaves(true, true, false, [false, false, true]));
+    const travada = screen.getByRole("switch", { name: "Oportunidades" });
+    expect(travada).toBeDisabled();
+    expect(travada).not.toBeChecked();
+    expect(screen.getByText("Desligado na configuração do servidor.")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Sobre o sistema" })).toBeEnabled();
+
+    fireEvent.click(travada);
+    expect(api.patch).not.toHaveBeenCalled();
+  });
+
+  it("tudo travado pelo servidor: as duas desabilitadas, sem \"Desligar tudo\" nem \"Abrir recados\"", async () => {
+    await montar(chaves(false, false, false, [true, false, false]));
+    expect(screen.getByRole("switch", { name: "Sobre o sistema" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Oportunidades" })).toBeDisabled();
+    expect(screen.getByText("São dois tipos. Neste servidor, os dois estão desligados.")).toBeInTheDocument();
+    expect(screen.getByText("Desligado na configuração do servidor.")).toBeInTheDocument();
+    expect(screen.getByText("Desligada na configuração do servidor.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Desligar tudo" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Abrir recados" })).toBeNull();
+  });
+
+  it("409 do servidor: mensagem humana, e nada de código de erro na tela", async () => {
+    api.patch.mockRejectedValueOnce(
+      new ApiError(409, "recados_travado_pelo_servidor", { interruptor: "avisos" }, "req-1", "Desligado por quem administra o servidor."),
+    );
+    await montar(chaves(false, true, true));
+    fireEvent.click(screen.getByRole("switch", { name: "Sobre o sistema" }));
+    await waitFor(() =>
+      expect(api.aviso).toHaveBeenCalledWith(
+        "Esta chave está desligada na configuração do servidor, que vale acima desta tela.",
+      ),
+    );
+    expect(api.refresh).not.toHaveBeenCalled();
+  });
+
+  it("403 `mfa_required`: leva ao desafio do código, em vez de um erro mudo", async () => {
+    api.patch.mockRejectedValueOnce(new ApiError(403, "mfa_required", undefined, "req-2"));
+    await montar(chaves(true, true, true));
+    fireEvent.click(screen.getByRole("button", { name: "Desligar tudo" }));
+    await waitFor(() => expect(api.desafio).toHaveBeenCalled());
+  });
+
+  it("marca própria: a chave de Oportunidades não existe", async () => {
+    await montar(chaves(true, true, true), true);
+    expect(screen.getByRole("switch", { name: "Sobre o sistema" })).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Oportunidades" })).toBeNull();
+  });
+
+  it("Como funciona: todas as linhas, e a origem como texto (não link)", async () => {
+    await montar(chaves(true, true, true));
+    for (const linha of [
+      "O que este sistema faz",
+      "Quando começa",
+      "O que sai do seu servidor",
+      "Quem vê",
+      "De onde vem",
+      "Limites",
+      "Se a busca parar",
+      "Última busca",
+      "Backup",
+      "O que não depende disto",
+    ]) {
+      expect(screen.getByText(linha)).toBeInTheDocument();
+    }
+    expect(screen.getByText(ORIGEM).tagName).toBe("CODE");
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByRole("button", { name: "Rever a apresentação" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["nunca_buscou", "Ainda não buscou."],
+    ["ainda_nao_buscou_desde_que_religou", "Ainda não buscou desde que você religou."],
+    ["sem_confirmacao", "A última que deu certo foi há 3 dias. Nada é mostrado até a próxima busca dar certo."],
+    ["indisponivel", "Falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema."],
+    ["recusado", "O arquivo foi recusado porque não pôde ser confirmado."],
+    ["atualize", "Esta versão não conseguiu ler o arquivo."],
+  ] as const)("Última busca em `%s`", async (situacao, texto) => {
+    await montar(painelDeTeste({ estado: { ultima_confirmacao: null, situacao } }));
+    expect(screen.getByText(texto)).toBeInTheDocument();
+  });
+});
