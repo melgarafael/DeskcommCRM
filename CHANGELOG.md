@@ -8,6 +8,69 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.172.0] — 2026-12-22
+
+### Adicionado
+
+- **Um agente de IA conectado pelo MCP passa a responder a conversão do funil num período** O servidor MCP ganha a ferramenta `crm_get_funnel_report`. Até aqui, um agente de IA ligado pelo MCP só contava o funil como ele está agora; perguntas como "qual foi a conversão este mês?" ficavam sem resposta.
+
+  O que ela entrega, para um período de até 90 dias (ou os últimos 30, quando não se informa período): quantos negócios entraram em cada etapa e quantos passaram para a seguinte, quantos dias os negócios ganhos levaram para fechar, e os ganhos, perdas e abertos por origem. É a mesma conta da rota `GET /api/v1/metrics/funil`, que continua respondendo como antes.
+
+  Um limite que vale saber: a conta é exata para um período que vai até hoje. Para um período que já acabou (o mês passado, por exemplo) ela é aproximada, porque a etapa e a situação de cada negócio são lidas como estão hoje, e não como estavam no fim do período. Nesse caso a resposta traz um aviso próprio dizendo o que sai distorcido e para que lado.
+
+  Quatro cuidados vêm junto:
+
+  - A resposta começa dizendo como a conta foi feita: o período usado, o que entrou, o que ficou de fora e se a leitura foi cortada por volume. O roteiro `retrato-do-funil`, servido por `crm_get_guide`, orienta o agente a repetir essa explicação junto de qualquer número.
+  - Saem números, mais os nomes de funil, de etapa e de origem. Nenhum campo de contato ou de pessoa da equipe é lido.
+  - A origem do negócio é texto digitado por quem cadastrou, ou vindo de um formulário: sai cortada em 60 caracteres e pode conter o que escreveram ali.
+  - É uma ferramenta de gestão: pede token com papel de gerente ou administrador e tem um limite próprio de 10 chamadas por minuto por empresa. O assistente que atende seus clientes não a usa; na tela de capacidades do assistente ela aparece com a caixa de marcar desabilitada e o motivo escrito ao lado.
+
+  Quem não usa o MCP não precisa fazer nada.
+
+### Alterado
+
+- **O funil de Conversas e vendas mostra as etapas do seu próprio funil** Em Análise › Conversas e vendas, o cartão "Funil da jornada de compra" trazia três linhas fixas, e as duas primeiras costumavam ser iguais, porque o contato que conversa já vira negócio. Agora ele mostra as etapas configuradas em Funis, na ordem em que você as deixou, com quantos negócios dos contatos do período estão hoje em cada uma. Quem tem mais de um funil escolhe qual ver no filtro da tela; sem escolha, vale o funil padrão.
+
+  Contribuição de @LukasWyver (#6864).
+
+- **O próximo envio de uma mensagem agendada fica mais rápido em séries longas** Ao editar uma série ou concluir um envio, o sistema encontra a próxima data sem recalcular todas as ocorrências anteriores. A repetição continua seguindo a data inicial e o fuso escolhidos.
+
+  Contribuição de @samirhvbr (#6868).
+
+### Corrigido
+
+- **Aba Dados do hotel aparece em inglês quando o idioma é English** Com o idioma em English, a aba Dados de Hotelaria › Hotéis agora mostra em inglês os rótulos «Check-in from», «Check-out until» e «Review link», a dica do link de avaliação e as mensagens de salvar.
+
+  Contribuição de @jay23606 (#6859, a partir da #6847).
+
+- **Transferir uma conversa para a fila aparece inteiro em inglês** Com a tela em inglês, a janela de transferir uma conversa na Inbox ainda mostrava em português a opção de mandar para a fila, a escolha da fila, a contagem de atendentes, a chave de soltar o responsável atual e o aviso de erro. Agora esses textos aparecem em inglês, como o resto da janela. Não há nada a fazer.
+
+  Primeira contribuição de @lucaszevan (#6865, a partir da #6848). Boas-vindas!
+
+- **Bloco Margem bruta da proposta aparece em inglês quando o idioma é English** Com o idioma em English, o bloco Margem bruta da proposta agora mostra o título «Gross margin», as explicações de como a margem foi calculada, os motivos dos itens fora da conta e o aviso de que só a equipe vê, em inglês, em vez de português.
+
+  Contribuição de @yashnimde-ship-it (#6863, a partir da #6852).
+
+- **Atalhos do card em inglês explicam em inglês por que um atalho não abre** Com a tela em inglês, os avisos dos atalhos do card que não abrem (endereço não aceito, telefone curto, e-mail inválido, número curto e campo faltando) agora aparecem em inglês, em vez de português.
+
+  Contribuição de @yashnimde-ship-it (#6860, a partir da #6853).
+
+- **Campanhas respeitam a lista de contatos escolhida à mão** Ao montar uma campanha pela API só com os contatos escolhidos, a prévia e a preparação podiam acrescentar os cadastros mais antigos. Agora entram apenas os contatos da lista. Se você combinar a lista com um funil sem negócios, os contatos escolhidos continuam na seleção. As regras de exclusão continuam valendo.
+
+  Contribuição de @samirhvbr (#6869).
+
+- **A anotação do cliente mantém o texto digitado durante a gravação** No Inbox e no dossiê do negócio, se você continuar escrevendo nas **Anotações do cliente** depois de clicar em **Salvar**, o campo permanece aberto com as alterações. Clique em **Salvar** de novo para gravar o novo texto.
+
+  Contribuição de @samirhvbr (#6870).
+
+- **O valor previsto do negócio mantém as alterações feitas durante a gravação** Na lateral do Inbox, se você digitar outro **Valor previsto** enquanto o anterior está sendo salvo, o novo valor continua no campo para você conferir e salvar. Pressionar **Enter** durante a gravação também deixa de enviar o mesmo valor duas vezes.
+
+  Contribuição de @samirhvbr (#6871).
+
+- **A mensagem agendada respeita a data de término escolhida** Ao marcar **Definir data de término**, agora é preciso preencher a data para salvar. Antes, a repetição podia ficar sem fim. Editar só o texto mantém o horário de término que já estava salvo. Ao trocar para envio único, a data de término deixa de valer.
+
+  Contribuição de @samirhvbr (#6867).
+
 ## [1.171.0] — 2026-12-22
 
 ### ⚠️ Requer atenção
@@ -25099,7 +25162,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.171.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.172.0...HEAD
+[1.172.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.171.0...v1.172.0
 [1.171.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.170.0...v1.171.0
 [1.170.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.169.0...v1.170.0
 [1.169.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.168.2...v1.169.0
