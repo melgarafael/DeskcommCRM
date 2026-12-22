@@ -875,7 +875,7 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
   "github.com": {
     categoria: "PRODUTO",
     motivo:
-      "repositório do produto, no pedido de estrela (pedir a estrela dentro do produto é decisão do dono, registrada no doc de decisão 572, de 21/12/2026): o produto nunca chama o host, quem abre o link é o dono da instalação. Sai só de `enderecoDoPedidoDeEstrela` (`lib/branding.ts`), que devolve `null` se a marca da instalação ou a da organização não é a do produto — o cliente de um revendedor nunca vê este endereço.",
+      "repositório do produto, no pedido de estrela (pedir a estrela dentro do produto é decisão do dono, registrada no doc de decisão 572, de 21/12/2026): o produto nunca chama o host, quem abre o link é o dono da instalação. Sai só de `enderecoDoPedidoDeEstrela` (`lib/branding.ts`), que devolve `null` se a marca da instalação ou a da organização não é a do produto — o cliente de um revendedor nunca vê este endereço. O canal de recados (`lib/recados/destinos.ts`) só VALIDA o link de um aviso contra este endereço, por `caminhoNoRepositorioDoProduto`, sem repeti-lo; com marca própria o link não vai à tela (`lib/recados/painel.ts`).",
   },
   // ── amostra de FORMATO: chega à tela como prévia, não é destino de chamada ──
   "loja.exemplo": {
@@ -976,6 +976,12 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     categoria: "FORNECEDOR",
     motivo:
       "servidor de blocos do OpenStreetMap que o NAVEGADOR baixa para desenhar o mapa da busca da Prospecção (`app/app/prospecting/_mapa-da-busca.tsx`). Só quando a pessoa liga a busca por raio; o servidor não chama.",
+  },
+  // ── canal de recados: o arquivo assinado e o destino dos avisos ──
+  "raw.githubusercontent.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "onde mora o arquivo de recados (`lib/recados/busca.ts`, repositório de nome neutro `melgarafael/recados`). É o destino do ÚNICO pedido do canal: sob demanda, no máximo a cada 6 h, só com o canal ligado e depois da estreia, sem cookie nem versão. O conteúdo só vale com assinatura Ed25519 de uma chave embutida; `RECADOS_ORIGEM` troca a origem (e2e, fork).",
   },
   // ── identificador de fio: NÃO é destino de chamada nem texto de tela ──────
   "s.whatsapp.net": {
@@ -1576,7 +1582,8 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // Decisão escrita (doc de decisão 572, de 21/12/2026, onde o dono
       // responde se o produto pede a estrela): o repositório do produto no
       // pedido de estrela, categoria PRODUTO. Ver o caso "PRODUTO é um host
-      // só" logo abaixo.
+      // só" logo abaixo. O canal de recados valida o link de um aviso contra
+      // o mesmo endereço, sem repeti-lo (`caminhoNoRepositorioDoProduto`).
       "github.com",
       // Decisão escrita (spec 24, auditoria de site): substring `google.com/maps`
       // comparada no HTML para detectar endereço/mapa — nunca chamada por causa

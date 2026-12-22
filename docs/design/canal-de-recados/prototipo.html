@@ -1,0 +1,1160 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canal de recados — protótipo navegável</title>
+<meta name="claude:search" content="Protótipo navegável do canal de recados de um CRM com WhatsApp que o cliente instala no próprio servidor. Mostra a faixa no topo que anuncia um recado novo, o ícone de recados no cabeçalho, como os recados são lidos e como desligar cada tipo. Inclui a estreia, em que nada é buscado antes de a pessoa pedir ou de passarem 24 horas, o aviso de segurança e os estados de falha. Dá para alternar cenário, tema claro ou escuro e tamanho de tela.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* ══════════════════════════════════════════════════════════════════════════
+   1. A BARRA DO PROTÓTIPO — de propósito FORA da paleta do produto
+   (ardósia fria, mono, tracejado âmbar). Nada daqui é desenho do produto.
+   ══════════════════════════════════════════════════════════════════════════ */
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0}
+body{min-height:100dvh;display:flex;flex-direction:column;background:#161c26;color:#d5dded;overflow-x:hidden;
+  font-family:"Atkinson Hyperlegible",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+.proto{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 12px;background:#161c26;border-bottom:2px dashed #e3b341;
+  font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-size:12px;line-height:16px}
+.proto .etq{background:#e3b341;color:#161c26;font-weight:500;padding:3px 8px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.proto label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-width:0;max-width:100%}
+.proto select,.proto button{font:inherit;color:#d5dded;background:#232c3a;border:1px solid #4a5870;border-radius:0;padding:5px 8px;min-height:30px;cursor:pointer}
+.proto select{min-width:0;max-width:100%;flex:0 1 auto}
+.proto button[aria-pressed="true"]{background:#e3b341;border-color:#e3b341;color:#161c26}
+.proto button:disabled{opacity:.45;cursor:default}
+.proto .grupo{display:inline-flex}
+.proto .grupo button+button{border-left:0}
+.proto :focus-visible{outline:2px solid #fff;outline-offset:2px}
+.proto .nota{flex:1 1 280px;min-width:0;color:#aab6cb}
+.proto .nota b{color:#fff;font-weight:500}
+.palco{flex:1 1 auto;min-height:600px;display:flex;justify-content:center;
+  background:#232c3a;background-image:radial-gradient(circle,#34405a 1px,transparent 1px);background-size:16px 16px}
+.palco.celular{padding:16px 0}
+.device{container:device / inline-size;position:relative;overflow:hidden;flex:1 1 auto;min-width:0;background:#faf9f6}
+.palco.celular .device{flex:0 0 auto;width:390px;max-width:100%;height:780px;border-radius:22px;box-shadow:0 0 0 1px #4a5870,0 18px 40px rgba(0,0,0,.45)}
+@media (max-width:420px){.palco.celular{padding:0}.palco.celular .device{border-radius:0;box-shadow:none;height:auto;min-height:640px;flex:1 1 auto}}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   2. O PRODUTO — tokens copiados de app/globals.css (claro e escuro)
+   ══════════════════════════════════════════════════════════════════════════ */
+.app{
+  --color-bg:#faf9f6;--color-surface:#ffffff;--color-surface-elevated:#f5f3ee;--color-overlay:rgba(28,26,22,.42);
+  --color-text:#1c1a16;--color-text-muted:#5d594f;--color-text-subtle:#726d62;
+  --color-border:#e7e3da;--color-border-strong:#d2cdbf;--color-border-control:#8e8a7e;
+  --color-accent-200:#c8d6c1;--color-accent-300:#a4ba9a;--color-accent-400:#82a077;--color-accent-500:#67885d;--color-accent-700:#41573b;--color-accent-950:#171f15;
+  --color-accent:#506d48;--color-accent-fg:#ffffff;--color-accent-soft:#e4ebe0;--color-accent-hover:#41573b;
+  --color-neutral-500:#7d786c;--color-neutral-800:#2e2c26;
+  --color-success:#5a8a5f;--color-success-fg:#41673f;--color-success-bg:rgba(90,138,95,.12);
+  --color-warning:#966102;--color-warning-fg:#875a1a;--color-warning-bg:rgba(176,122,43,.12);
+  --color-error:#a94a3c;--color-error-fg:#8a3a2e;--color-error-bg:rgba(169,74,60,.12);
+  --color-info:#4a7a93;--color-info-fg:#355d72;--color-info-bg:rgba(74,122,147,.12);
+  --color-canal-whatsapp:#128c4a;
+  --shadow-xs:0 1px 2px 0 rgba(20,18,14,.04);
+  --shadow-sm:0 1px 2px 0 rgba(20,18,14,.05),0 1px 1px 0 rgba(20,18,14,.03);
+  --shadow-lg:0 12px 32px -6px rgba(20,18,14,.1),0 4px 12px -2px rgba(20,18,14,.06);
+  --ring:#67885d;--destructive-fg:#ffffff;
+  --ease-out:cubic-bezier(.2,0,0,1);--ease-in-out:cubic-bezier(.25,.1,.25,1);--ease-out-slow:cubic-bezier(.16,1,.3,1);
+  --duration-fast:120ms;--duration-base:200ms;--duration-slow:320ms;
+  position:absolute;inset:0;display:flex;flex-direction:column;background:var(--color-bg);color:var(--color-text);
+  font-size:14px;line-height:20px;font-feature-settings:"rlig" 1,"calt" 1,"ss01" 1;color-scheme:light;
+}
+.app[data-theme="dark"]{
+  --color-bg:#161510;--color-surface:#1d1c17;--color-surface-elevated:#272620;--color-overlay:rgba(0,0,0,.55);
+  --color-text:#f5f4ef;--color-text-muted:#a19e92;--color-text-subtle:#918f84;
+  --color-border:#33312a;--color-border-strong:#444239;--color-border-control:#747167;
+  --color-accent:#82a077;--color-accent-fg:#161510;--color-accent-soft:rgba(130,160,119,.16);--color-accent-hover:#a4ba9a;
+  --color-neutral-500:#444239;--color-neutral-800:#1d1c17;
+  --color-success:#82a077;--color-success-fg:#a4ba9a;--color-success-bg:rgba(130,160,119,.18);
+  --color-warning:#d09455;--color-warning-fg:#e0ad77;--color-warning-bg:rgba(208,148,85,.18);
+  --color-error:#c87263;--color-error-fg:#d99182;--color-error-bg:rgba(200,114,99,.18);
+  --color-info:#7da9bf;--color-info-fg:#9bbfd2;--color-info-bg:rgba(125,169,191,.18);
+  --color-canal-whatsapp:#25d366;
+  --shadow-xs:0 1px 2px 0 rgba(0,0,0,.3);
+  --shadow-sm:0 1px 2px 0 rgba(0,0,0,.4),0 1px 1px 0 rgba(0,0,0,.2);
+  --shadow-lg:0 12px 32px -6px rgba(0,0,0,.55),0 4px 12px -2px rgba(0,0,0,.4);
+  --ring:#82a077;--destructive-fg:#161510;color-scheme:dark;
+}
+/* Instalação de revendedor: a cor de destaque é a que ELE escolheu (exemplo). */
+.app[data-marca="propria"]{--color-accent:#8a4a2b;--color-accent-hover:#6f3a20;--color-accent-soft:#f3e4da;--ring:#8a4a2b}
+.app[data-marca="propria"][data-theme="dark"]{--color-accent:#d9966f;--color-accent-hover:#e6b08f;--color-accent-soft:rgba(217,150,111,.16);--ring:#d9966f}
+
+:where(.app) button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:inherit}
+:where(.app) :where(h1,h2,h3,p,ul,dl,dd){margin:0;padding:0}
+:where(.app) ul{list-style:none}
+.app :focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:4px}
+/* Título que recebe foco por script (troca de vista) não mostra contorno: não é um controle. */
+.app [tabindex="-1"]:focus,.app [tabindex="-1"]:focus-visible{outline:none}
+.app ::selection{background:var(--color-accent-200);color:var(--color-accent-950)}
+.app *{scrollbar-width:thin;scrollbar-color:var(--color-border) transparent}
+.ic{flex:none;fill:none;stroke:currentColor;stroke-width:16;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}
+.muted{color:var(--color-text-muted)}
+
+#casca{flex:1;min-height:0;display:flex;flex-direction:column}
+.shell{flex:1;min-height:0;display:flex}
+
+/* ── Faixas de cima: uma faixa de recado por vez, acima de tudo, empurrando a tela para baixo ── */
+.faixa{flex:none;display:flex;align-items:center;gap:8px;padding:8px 16px;font-size:14px;line-height:20px;
+  border-bottom:1px solid var(--color-border-strong);background:var(--color-surface-elevated);color:var(--color-text)}
+.faixa>.ic{color:var(--color-text-muted)}
+.faixa.seg{border-color:var(--color-error);background:var(--color-error-bg)}
+.faixa.seg>.ic{color:var(--color-error)}
+.faixa.sis{border-color:var(--color-info);background:var(--color-info-bg)}
+.faixa.sis>.ic{color:var(--color-info)}
+.faixa.est{border-color:var(--color-accent);background:var(--color-accent-soft)}
+.faixa.est>.ic{color:var(--color-accent)}
+.faixa .txt{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px}
+.faixa .msg{flex:1 1 280px;min-width:0;overflow-wrap:anywhere}
+.faixa .msg .selo{background:var(--color-surface);margin-right:4px}
+.faixa .acoes{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.faixa .ver{border:1px solid currentColor;border-radius:8px;padding:4px 12px;white-space:nowrap}
+.faixa .ver:hover{background:rgba(0,0,0,.05)}
+.app[data-theme="dark"] .faixa .ver:hover{background:rgba(255,255,255,.1)}
+.faixa .fechar{flex:none;border-radius:8px;padding:4px;display:inline-flex;color:var(--color-text)}
+.faixa .fechar:hover{background:rgba(0,0,0,.1)}
+/* A miniatura tem a altura dos botões da faixa: não acrescenta um pixel de altura. */
+.app .faixa .capa.mini{flex:none;width:53px;height:30px;aspect-ratio:auto;border-radius:4px}
+
+/* ── Barra lateral (components/shell/Sidebar.tsx) ──────────────────────── */
+.sidebar{flex:none;width:240px;display:flex;flex-direction:column;border-right:1px solid var(--color-border);background:var(--color-surface);transition:width var(--duration-base) var(--ease-out)}
+.sidebar.rec{width:64px}
+.marca-linha{flex:none;height:56px;display:flex;align-items:center;padding:0 16px;border-bottom:1px solid var(--color-border)}
+.rec .marca-linha{justify-content:center}
+.logo{display:flex;align-items:center;gap:8px;min-width:0;font-weight:700;letter-spacing:-.01em;font-size:16px}
+.logo svg{flex:none;fill:var(--color-accent)}
+.logo .suf{font-weight:400;color:var(--color-text-muted)}
+.logo span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recolher{margin-left:auto;display:flex;justify-content:center;align-items:center;border-radius:8px;padding:8px;color:var(--color-text-muted)}
+.recolher:hover,.nav-item.vivo:not(.ativo):hover,.grupo-t:hover{background:color-mix(in srgb,var(--color-accent) 50%,transparent);color:var(--color-text)}
+.recolher-faixa{flex:none;padding:4px 8px;border-bottom:1px solid var(--color-border)}
+.recolher-faixa .recolher{width:100%;margin:0}
+.nav{flex:1;min-height:0;overflow-y:auto;padding:4px 8px;display:flex;flex-direction:column;gap:8px}
+.nav .g{display:flex;flex-direction:column;gap:4px}
+.nav .g ul{display:grid;gap:4px}
+.grupo-t{display:flex;justify-content:space-between;align-items:center;border-radius:8px;padding:4px 12px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.nav-item{position:relative;display:flex;align-items:center;gap:12px;width:100%;border-radius:8px;padding:4px 12px;font-size:14px;line-height:20px;color:var(--color-text-muted)}
+.nav-item span.r{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav-item.ativo{background:var(--color-accent);color:var(--color-accent-fg)}
+.rec .nav-item{justify-content:center;padding:4px 8px}
+.rec .nav-item .r,.rec .grupo-t,.rec .cont{display:none}
+.rec .g+.g{border-top:1px solid var(--color-border);padding-top:8px}
+.cont{margin-left:auto;border-radius:9999px;background:#dc2626;color:#fff;font-size:10px;line-height:1;font-weight:700;padding:2px 6px;font-variant-numeric:tabular-nums}
+.menu-rodape{flex:none;border-top:1px solid var(--color-border);padding:4px 8px}
+.menu-rodape .nav-item{margin-bottom:2px}
+.versao{padding:4px 12px;font-size:11px;line-height:16px;color:var(--color-text-muted);white-space:nowrap}
+.rec .versao{padding:4px 0;text-align:center}
+
+/* ── Topo (components/shell/TopBar.tsx) ─────────────────────────────────── */
+.coluna{flex:1;min-width:0;display:flex;flex-direction:column}
+.topo{flex:none;height:56px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 24px;border-bottom:1px solid var(--color-border);background:var(--color-bg)}
+.topo .lado{display:flex;align-items:center;gap:8px;flex:none}
+.topo .meio{flex:1;min-width:0;display:flex;justify-content:center}
+.busca{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;border:1px solid var(--color-border);border-radius:4px;font-size:12px;color:var(--color-text-muted)}
+.busca kbd{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;border:1px solid var(--color-border);background:var(--color-surface-elevated);border-radius:8px;padding:2px 6px;margin-left:8px}
+.ico-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:8px;color:var(--color-text-muted)}
+.org{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 8px;border-radius:4px;font-size:14px;white-space:nowrap}
+.org .ic{color:var(--color-text-muted)}
+/* A porta dos recados: ícone ao lado do sino. O ponto diz o que há de não lido e não se mexe. */
+.porta .ponto{position:absolute;top:6px;right:6px;width:8px;height:8px;border-radius:9999px;background:var(--color-accent);box-shadow:0 0 0 2px var(--color-bg)}
+.porta .ponto.oco{background:var(--color-bg);border:2px solid var(--color-accent)}
+.porta .ponto.erro{background:var(--color-error)}
+button.ico-btn:hover{background:var(--color-surface-elevated);color:var(--color-text)}
+.avatar{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:9999px;background:var(--color-surface-elevated);font-size:12px;border:1px solid var(--color-border)}
+.hamb{display:none}
+main{flex:1;min-height:0;overflow:auto;position:relative}
+
+/* ── Fundo plausível: tela de conversas ─────────────────────────────────── */
+.inbox{display:flex;height:100%;min-height:0}
+.inbox .lista{flex:none;width:300px;display:flex;flex-direction:column;border-right:1px solid var(--color-border);background:var(--color-bg);min-height:0}
+.lista-topo{padding:16px 20px 0;border-bottom:1px solid var(--color-border)}
+.lista-topo h1{font-size:20px;line-height:28px;font-weight:700}
+.abas{display:flex;gap:4px;margin-top:8px}
+.aba{padding:8px 12px;font-size:13px;color:var(--color-text-muted);border-bottom:2px solid transparent}
+.aba.at{color:var(--color-accent);border-bottom-color:var(--color-accent)}
+.inbox .lista ul{flex:1;overflow:auto;min-height:0}
+.cv{display:flex;gap:12px;align-items:flex-start;min-height:56px;padding:14px 20px;border-bottom:1px solid var(--color-border)}
+.cv.sel{background:var(--color-accent-soft)}
+.cv .av{flex:none;width:32px;height:32px;border-radius:9999px;background:var(--color-accent-soft);color:var(--color-accent);border:1px solid var(--color-border);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+.cv .c{flex:1;min-width:0}
+.cv .n{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cv.nl .n{font-weight:700}
+.cv .p{display:block;font-size:13px;line-height:18px;color:var(--color-text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cv .h{flex:none;font-size:12px;color:var(--color-text-muted);font-variant-numeric:tabular-nums}
+.inbox .conversa{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--color-bg)}
+.cv-topo{flex:none;display:flex;align-items:center;gap:12px;padding:10px 20px;border-bottom:1px solid var(--color-border)}
+.cv-topo .canal{color:var(--color-canal-whatsapp)}
+.fio{flex:1;min-height:0;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:8px}
+.bolha{max-width:70%;padding:8px 12px;border-radius:12px;font-size:14px;line-height:20px}
+.bolha.in{align-self:flex-start;background:var(--color-surface-elevated);border-bottom-left-radius:4px}
+.bolha.out{align-self:flex-end;background:var(--color-accent);color:var(--color-accent-fg);border-bottom-right-radius:4px}
+.bolha small{display:block;text-align:right;font-size:11px;opacity:.75;font-variant-numeric:tabular-nums}
+.compor{flex:none;display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid var(--color-border)}
+.compor .campo{flex:1;border:1px solid var(--color-border-control);border-radius:8px;padding:8px 12px;color:var(--color-text-muted);background:var(--color-surface)}
+.inbox .ficha{display:none;flex:none;width:300px;border-left:1px solid var(--color-border);padding:20px}
+.ficha h2{font-size:14px;font-weight:700}
+.ficha dl{margin-top:12px;display:grid;gap:10px;font-size:13px}
+.ficha dt{font-size:12px;color:var(--color-text-muted)}
+
+/* ── Peças do design system (components/ui) ─────────────────────────────── */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;height:36px;padding:0 16px;border-radius:4px;font-size:14px;line-height:20px;
+  transition:background-color var(--duration-fast) var(--ease-out),border-color var(--duration-fast) var(--ease-out),color var(--duration-fast) var(--ease-out)}
+.app .btn:active{transform:translateY(1px)}
+.btn.sm{height:32px;padding:0 12px;font-size:12px;line-height:16px}
+.app .btn.pri{background:var(--color-accent);color:var(--color-accent-fg);box-shadow:var(--shadow-xs)}
+.app .btn.pri:hover{background:var(--color-accent-hover)}
+.app .btn.out{border:1px solid var(--color-border);color:var(--color-text)}
+.app .btn.out:hover{border-color:var(--color-accent);color:var(--color-accent)}
+.app .btn.gho:hover{background:var(--color-accent-soft);color:var(--color-accent)}
+.app .lnk{color:var(--color-accent);text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;font-size:inherit}
+.app .lnk:hover{text-decoration-thickness:2px}
+.card{border:1px solid var(--color-border);border-radius:12px;background:var(--color-surface);box-shadow:var(--shadow-xs)}
+.selo{display:inline-flex;align-items:center;gap:4px;border-radius:9999px;border:1px solid transparent;padding:2px 12px;font-size:12px;line-height:20px;white-space:nowrap}
+.selo.sis{background:var(--color-info-bg);color:var(--color-info-fg)}
+.selo.seg{background:var(--color-error-bg);color:var(--color-error-fg)}
+.selo.opo{border-color:var(--color-border);background:var(--color-surface-elevated);color:var(--color-text-muted)}
+.selo.nov{background:var(--color-accent-soft);color:var(--color-accent)}
+.sw{position:relative;flex:none;display:inline-flex;align-items:center;width:36px;height:20px;border-radius:9999px;border:2px solid transparent;background:var(--color-border-control);box-shadow:var(--shadow-sm);transition:background-color var(--duration-fast) var(--ease-out)}
+.app .sw{background:var(--color-border-control)}
+.app .sw[aria-checked="true"]{background:var(--color-accent)}
+.sw::after{content:"";display:block;width:16px;height:16px;border-radius:9999px;background:var(--color-bg);box-shadow:var(--shadow-lg);transition:transform var(--duration-fast) var(--ease-out)}
+.sw[aria-checked="true"]::after{transform:translateX(16px)}
+.app .sw[disabled]{opacity:.5;cursor:not-allowed}
+.app .sw:focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:9999px}
+.pend{background:none;color:var(--color-warning-fg);border-bottom:1px dashed var(--color-warning);font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.86em}
+.nota-proto{margin-top:8px;border:1px dashed var(--color-border-strong);border-radius:8px;padding:8px 12px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+
+/* ── A capa do vídeo: desenhada aqui, nada vem de fora ──────────────────── */
+.capa{position:relative;display:block;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;border:1px solid var(--color-border);background:#2e2c26;color:#f5f4ef}
+.capa svg.cena{position:absolute;inset:0;width:100%;height:100%}
+.capa .tocar{position:absolute;left:50%;top:50%;translate:-50% -50%;width:56px;height:56px;border-radius:9999px;background:var(--color-accent);color:var(--color-accent-fg);display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,.35)}
+.capa .tocar .ic{margin-left:3px}
+.capa .tit{position:absolute;left:12px;bottom:10px;right:76px;font-size:14px;line-height:20px;font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.capa .yt{position:absolute;left:50%;top:calc(50% + 36px);translate:-50% 0;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;background:rgba(14,13,10,.72);border-radius:4px;padding:2px 8px;font-size:12px;line-height:16px;font-weight:700}
+.capa .dur{position:absolute;right:10px;bottom:10px;background:rgba(14,13,10,.72);border-radius:4px;padding:2px 6px;font-size:11px;line-height:16px}
+.capa .placa{position:absolute;left:10px;top:10px;background:rgba(14,13,10,.72);border:1px dashed #a9a395;border-radius:4px;padding:2px 6px;font-size:10px;line-height:14px}
+.app button.capa:hover{border-color:var(--color-accent)}
+.capa.mini .tocar{width:18px;height:18px;box-shadow:none}
+.capa.mini .tocar .ic{margin-left:1px}
+.legenda{margin-top:8px;display:flex;gap:6px;align-items:flex-start;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+
+/* ── A gaveta de recados (Sheet, lado direito) ──────────────────────────── */
+.cortina{position:absolute;inset:0;z-index:20;background:var(--color-overlay);opacity:0;visibility:hidden;transition:opacity var(--duration-base) var(--ease-in-out),visibility 0s linear var(--duration-base)}
+.cortina.ab{opacity:1;visibility:visible;transition:opacity var(--duration-base) var(--ease-in-out),visibility 0s}
+.gaveta{position:absolute;z-index:21;top:0;bottom:0;right:0;width:448px;max-width:100%;display:flex;flex-direction:column;background:var(--color-bg);border-left:1px solid var(--color-border);box-shadow:var(--shadow-lg);
+  translate:100% 0;visibility:hidden;transition:translate var(--duration-slow) var(--ease-out-slow),visibility 0s linear var(--duration-slow)}
+.gaveta.ab{translate:0 0;visibility:visible;transition:translate var(--duration-slow) var(--ease-out-slow) 8ms,visibility 0s}
+.gaveta.esq{right:auto;left:0;width:288px;max-width:calc(100% - 32px);border-left:0;border-right:1px solid var(--color-border);translate:-100% 0;background:var(--color-surface)}
+.gaveta.esq.ab{translate:0 0}
+.gv-cab{flex:none;padding:20px 56px 16px 24px;border-bottom:1px solid var(--color-border)}
+.gv-cab h2{display:flex;align-items:center;gap:8px;font-size:18px;line-height:28px;font-weight:700}
+.gv-cab p{margin-top:6px;font-size:13px;line-height:18px;color:var(--color-text-muted)}
+.gv-x{position:absolute;top:16px;right:16px;display:inline-flex;padding:8px;border-radius:8px;color:var(--color-text-muted)}
+.gv-x:hover{background:var(--color-surface-elevated);color:var(--color-text)}
+.gv-corpo{flex:1;min-height:0;overflow-y:auto;padding:20px 24px 24px}
+.gv-rod{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:12px 24px;border-top:1px solid var(--color-border);font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.voltar{display:inline-flex;align-items:center;gap:6px;margin:-4px 0 12px -8px;padding:4px 8px;border-radius:8px;font-size:13px;color:var(--color-text-muted)}
+.voltar:hover{background:var(--color-surface-elevated);color:var(--color-text)}
+.rc-lista{display:flex;flex-direction:column;gap:12px}
+.app .rc{display:block;width:100%;padding:16px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-surface);box-shadow:var(--shadow-xs);
+  transition:border-color var(--duration-fast) var(--ease-out)}
+.app .rc:hover{border-color:var(--color-border-strong)}
+.app .rc.crit{border-color:var(--color-error);background:linear-gradient(var(--color-error-bg),var(--color-error-bg)),var(--color-surface)}
+.rc .meta,.det .meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.rc .data,.det .data{font-size:12px;line-height:16px;color:var(--color-text-muted);font-variant-numeric:tabular-nums}
+.rc .meta .selo.nov{margin-left:auto}
+.rc h3{margin-top:10px;font-size:14px;line-height:20px;font-weight:700}
+.rc p{margin-top:4px;font-size:13px;line-height:18px;color:var(--color-text-muted);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+.aviso-busca{display:flex;gap:10px;align-items:flex-start;margin-bottom:16px;border:1px solid var(--color-warning);border-radius:8px;background:var(--color-warning-bg);color:var(--color-warning-fg);padding:12px;font-size:13px;line-height:18px}
+.aviso-busca .ic{margin-top:1px}
+.aviso-busca.seg{border-color:var(--color-error);background:var(--color-error-bg);color:var(--color-text)}
+.aviso-busca.seg .ic{color:var(--color-error)}
+.aviso-busca.neutro{border-color:var(--color-border-strong);background:var(--color-surface);color:var(--color-text)}
+.acao-bloco{margin-top:10px}
+.fim-card{margin-top:16px;font-size:13px}
+.vazio{padding:32px 8px;text-align:center;font-size:14px;line-height:20px;color:var(--color-text-muted)}
+.vazio .ic{color:var(--color-text-subtle);margin-bottom:8px}
+.desfeito{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-bottom:16px;border:1px solid var(--color-border);border-radius:8px;padding:8px 12px;font-size:13px}
+.rodape-lista{margin-top:20px;font-size:13px}
+.det h3{margin-top:12px;font-size:20px;line-height:28px;font-weight:700}
+.det .corpo{margin-top:16px;display:grid;gap:12px;font-size:14px;line-height:22px}
+.det .crit-caixa{margin-top:16px;display:flex;gap:10px;border:1px solid var(--color-error);border-radius:8px;background:var(--color-error-bg);padding:12px;font-size:13px;line-height:18px}
+.det .crit-caixa .ic{color:var(--color-error);margin-top:1px}
+.det .acao{margin-top:20px}
+.det .consent{margin-top:24px;padding-top:16px;border-top:1px solid var(--color-border);display:grid;gap:12px;font-size:13px;line-height:18px;color:var(--color-text-muted)}
+.det .consent .lnk{font-size:13px}
+.det .feito{display:grid;gap:8px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-surface);padding:12px;color:var(--color-text)}
+.det .consent .linha{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.intro .passos{margin-top:20px;display:grid;gap:14px}
+.intro .passos li{display:flex;gap:10px;font-size:14px;line-height:20px}
+.intro .passos .ic{color:var(--color-accent);margin-top:2px}
+.intro .passos b{display:block;font-weight:700}
+.intro .passos span{color:var(--color-text-muted)}
+.intro h3{font-size:20px;line-height:28px;font-weight:700;margin-bottom:16px}
+.intro .leia{margin-top:20px;font-size:13px;color:var(--color-text-muted)}
+.intro .primeiro{margin-top:24px;padding:16px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-surface)}
+.intro .primeiro p{font-size:13px;line-height:18px;color:var(--color-text-muted);margin:2px 0 12px}
+.intro .primeiro b{font-size:14px}
+.intro .par{display:flex;flex-wrap:wrap;gap:8px}
+
+/* ── Páginas de Configurações ───────────────────────────────────────────── */
+.hub{display:flex;flex-direction:column;gap:32px;padding:24px}
+.pg h1,.hub h1{font-size:24px;line-height:32px;font-weight:700;letter-spacing:-.025em}
+.hub header p,.pg header p{margin-top:6px;font-size:14px;color:var(--color-text-muted)}
+.hub h2{font-size:12px;line-height:16px;letter-spacing:.05em;text-transform:uppercase;color:var(--color-text-muted);margin-bottom:12px}
+.grade{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.hub .card{display:flex;gap:12px;padding:16px;height:100%;width:100%;text-align:left}
+.hub .card .ic{margin-top:2px;color:var(--color-text-muted)}
+.app button.card:hover{border-color:var(--color-border-strong)}
+.hub h3{font-size:14px;font-weight:700}
+.hub .est{margin-left:6px;padding:0 8px;line-height:18px;font-weight:400;vertical-align:1px}
+.hub .card p{margin-top:4px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.pg{max-width:672px;margin:0 auto;display:flex;flex-direction:column;gap:24px;padding:24px}
+.pg header{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between}
+.pg header div{min-width:0;flex:1 1 280px}
+.pg .card{padding:24px}
+.pg .card>h2{font-size:14px;font-weight:700}
+.pg .card>p.d{margin-top:4px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.linha-sw{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:16px 0;border-top:1px solid var(--color-border);border-radius:0}
+.linha-sw:first-of-type{margin-top:12px}
+.linha-sw.foco{outline:2px solid var(--ring);outline-offset:6px;border-radius:8px;border-top-color:transparent}
+.linha-sw b{display:block;font-size:14px;font-weight:700}
+.linha-sw span{display:block;margin-top:2px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.estado{border-top:1px solid var(--color-border);padding-top:16px;display:grid;gap:12px;font-size:13px;line-height:18px}
+.estado .frase{display:flex;gap:8px;align-items:flex-start}
+.estado .frase .ic{margin-top:1px;color:var(--color-text-muted)}
+.fatos{margin-top:12px;display:grid}
+.fatos div{display:grid;grid-template-columns:160px minmax(0,1fr);gap:4px 16px;padding:12px 0;border-top:1px solid var(--color-border)}
+.fatos dt{font-size:12px;line-height:20px;color:var(--color-text-muted)}
+.fatos dd{font-size:14px;line-height:20px;overflow-wrap:anywhere}
+.caminho{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--color-text-muted);padding:16px 24px 0}
+
+/* ── Barra de abas do celular (components/shell/BarraInferior.tsx) ──────── */
+.barra-inf{display:none;flex:none;border-top:1px solid var(--color-border);background:var(--color-bg);padding:4px 0}
+.barra-inf ul{display:flex;justify-content:space-around}
+.barra-inf li{flex:1;min-width:0;display:flex}
+.tab{position:relative;flex:1;min-width:0;min-height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:8px;padding:4px;color:var(--color-text-muted);font-size:10px;line-height:1.25}
+.tab.at{color:var(--color-accent)}
+
+/* ── Celular: o mesmo corte `md` (768px) do produto, medido no aparelho ─── */
+@container device (max-width: 1023px){
+  .btn,.btn.sm{height:44px}
+  .ico-btn{width:44px;height:44px}
+  .gv-x{padding:14px;top:6px;right:6px}
+}
+@container device (max-width: 767px){
+  .sidebar{display:none}
+  .barra-inf{display:block}
+  .hamb{display:inline-flex}
+  .topo{padding:0 12px;gap:8px}
+  .busca{width:44px;height:44px;justify-content:center;padding:0}
+  .busca .rot,.busca kbd,.topo .some{display:none}
+  .inbox .conversa{display:none}
+  .inbox .lista{width:100%;border-right:0}
+  .gaveta{width:100%;border-left:0}
+  .grade{grid-template-columns:1fr}
+  .hub,.pg{padding:16px}
+  .fatos div{grid-template-columns:1fr}
+  .caminho{padding:12px 16px 0}
+  .gaveta.esq .nav-item,.gaveta.esq .grupo-t{min-height:44px}
+  .org{width:40px;padding:0;justify-content:center}
+  .porta .ponto{top:10px;right:10px}
+  .faixa{padding:8px 4px 8px 12px;align-items:flex-start}
+  .faixa>.ic{margin-top:13px}
+  .faixa .txt{align-self:center}
+  .faixa .msg{flex-basis:150px}
+  .faixa .ver{min-height:44px;display:inline-flex;align-items:center}
+  .faixa .fechar{padding:14px}
+  /* A faixa de estreia quebra em linhas: o texto ocupa a largura toda e as ações vão para baixo. */
+  .faixa.larga>.ic,.app .faixa .capa.mini{display:none}
+  .faixa.larga{position:relative;padding-right:12px}
+  .faixa.larga .fechar{position:absolute;top:8px;right:4px}
+  .faixa.larga .msg{flex-basis:100%;padding:4px 40px 0 0}
+  .faixa.larga .txt{row-gap:8px;padding-bottom:4px}
+  .voltar{min-height:44px}
+  /* Todo caminho para desligar tem 44px de toque, inclusive os que são link de texto. */
+  .app .lnk{display:inline-flex;align-items:center;min-height:44px}
+  /* A chave continua com 36×20 de desenho; a área de toque passa a 48×48. */
+  .sw::before{content:"";position:absolute;inset:-16px -8px}
+}
+/* O topo do celular não comporta um quinto controle de 44px: até 411px o ícone de recados ocupa o lugar do tema; abaixo de 360px, nem ele cabe. */
+@container device (max-width: 411px){.topo.com-recados .tema{display:none}}
+@container device (max-width: 359px){.topo .tema,.topo .porta{display:none}}
+@container device (min-width: 768px) and (max-width: 1099px){.grade{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container device (min-width: 1280px){.inbox .ficha{display:block}.inbox .lista{width:272px}}
+
+/* O atalho global de movimento reduzido que a lei do produto prescreve. */
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;scroll-behavior:auto !important}
+}
+</style>
+</head>
+<body>
+
+<!-- Ícones no traço do Phosphor (grade 256, traço 16, pontas redondas), desenhados aqui. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+<symbol id="i-tray" viewBox="0 0 256 256"><rect x="40" y="40" width="176" height="176" rx="8"/><path d="M40 160h36l20 24h64l20-24h36"/></symbol>
+<symbol id="i-relogio" viewBox="0 0 256 256"><circle cx="128" cy="128" r="96"/><path d="M128 72v56l40 24"/></symbol>
+<symbol id="i-agenda" viewBox="0 0 256 256"><rect x="40" y="48" width="176" height="168" rx="8"/><path d="M176 24v48M80 24v48M40 96h176"/></symbol>
+<symbol id="i-arquivo" viewBox="0 0 256 256"><path d="M200 224H56a8 8 0 0 1-8-8V40a8 8 0 0 1 8-8h96l56 56v128a8 8 0 0 1-8 8Z"/><path d="M152 32v56h56M96 136h64M96 168h64"/></symbol>
+<symbol id="i-kanban" viewBox="0 0 256 256"><rect x="40" y="48" width="48" height="160" rx="8"/><rect x="104" y="48" width="48" height="112" rx="8"/><rect x="168" y="48" width="48" height="72" rx="8"/></symbol>
+<symbol id="i-pessoas" viewBox="0 0 256 256"><circle cx="88" cy="108" r="52"/><path d="M12 200c18-30 46-40 76-40s58 10 76 40M156 58a52 52 0 1 1 14 102M186 160c26 2 46 14 58 40"/></symbol>
+<symbol id="i-tarefas" viewBox="0 0 256 256"><path d="M128 64h88M128 128h88M128 192h88M40 64l16 16 32-32M40 128l16 16 32-32M40 192l16 16 32-32"/></symbol>
+<symbol id="i-loja" viewBox="0 0 256 256"><path d="M48 139v69h160v-69M54 40h148l22 56H32Z"/><path d="M96 96a32 32 0 0 1-64 0M160 96a32 32 0 0 1-64 0M224 96a32 32 0 0 1-64 0"/></symbol>
+<symbol id="i-robo" viewBox="0 0 256 256"><rect x="32" y="56" width="192" height="160" rx="24"/><path d="M128 56V16"/><rect x="72" y="144" width="112" height="40" rx="20"/><circle cx="84" cy="108" r="10" fill="currentColor" stroke="none"/><circle cx="172" cy="108" r="10" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-fluxo" viewBox="0 0 256 256"><circle cx="64" cy="64" r="24"/><path d="M88 64h40a24 24 0 0 1 24 24v80a24 24 0 0 0 24 24h48M200 168l24 24-24 24"/></symbol>
+<symbol id="i-tomada" viewBox="0 0 256 256"><path d="M132 180l-29 29a32 32 0 0 1-45 0l-11-11a32 32 0 0 1 0-45l29-29ZM56 200l-32 32M124 76l29-29a32 32 0 0 1 45 0l11 11a32 32 0 0 1 0 45l-29 29ZM200 56l32-32M96 144l24-24M112 160l24-24"/></symbol>
+<symbol id="i-prancheta" viewBox="0 0 256 256"><path d="M160 40h40a8 8 0 0 1 8 8v168a8 8 0 0 1-8 8H56a8 8 0 0 1-8-8V48a8 8 0 0 1 8-8h40"/><path d="M88 72v-8a40 40 0 0 1 80 0v8ZM96 152h64M96 120h64"/></symbol>
+<symbol id="i-webhooks" viewBox="0 0 256 256"><circle cx="128" cy="76" r="28"/><circle cx="56" cy="188" r="28"/><circle cx="200" cy="188" r="28"/><path d="M114 100l-44 64M142 100l44 64M84 188h88"/></symbol>
+<symbol id="i-grafico" viewBox="0 0 256 256"><path d="M224 208H32M56 208v-72h48v72M104 208V88h48v120M152 208V40h48v168"/></symbol>
+<symbol id="i-megafone" viewBox="0 0 256 256"><path d="M152 160h40a40 40 0 0 0 0-80h-40c-1 0-56-2-109-46a8 8 0 0 0-13 6v160a8 8 0 0 0 13 6c53-44 108-46 109-46ZM152 80v119a8 8 0 0 0 4 7l11 7a8 8 0 0 0 12-5l13-48"/></symbol>
+<symbol id="i-historico" viewBox="0 0 256 256"><path d="M128 80v48l40 24M72 104H32V64"/><path d="M67 192a88 88 0 1 0-2-126L32 104"/></symbol>
+<symbol id="i-seta" viewBox="0 0 256 256"><path d="M40 128h176M144 56l72 72-72 72"/></symbol>
+<symbol id="i-voltar" viewBox="0 0 256 256"><path d="M216 128H40M112 56l-72 72 72 72"/></symbol>
+<symbol id="i-engrenagem" viewBox="0 0 256 256"><circle cx="128" cy="128" r="40"/><path d="M130 28l18 4 12 26 26-10 14 13-9 27 25 13v24l-25 13 9 27-14 13-26-10-12 26-18 4h-4l-18-4-12-26-26 10-14-13 9-27-25-13v-24l25-13-9-27 14-13 26 10 12-26 18-4Z"/></symbol>
+<symbol id="i-livro" viewBox="0 0 256 256"><path d="M128 88a32 32 0 0 1 32-32h72v144h-72a32 32 0 0 0-32 32M24 200h72a32 32 0 0 1 32 32V88a32 32 0 0 0-32-32H24Z"/></symbol>
+<symbol id="i-nota" viewBox="0 0 256 256"><path d="M88 96h80M88 128h80M88 160h32"/><path d="M157 216H48a8 8 0 0 1-8-8V48a8 8 0 0 1 8-8h160a8 8 0 0 1 8 8v109a8 8 0 0 1-2 6l-51 51a8 8 0 0 1-6 2Z"/><path d="M215 160h-55v55"/></symbol>
+<symbol id="i-x" viewBox="0 0 256 256"><path d="M200 56 56 200M200 200 56 56"/></symbol>
+<symbol id="i-tocar" viewBox="0 0 256 256"><path d="M72 39v178a8 8 0 0 0 12 7l146-89a8 8 0 0 0 0-14L84 32a8 8 0 0 0-12 7Z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-fora" viewBox="0 0 256 256"><path d="M216 100V40h-60M144 112l72-72M184 144v64a8 8 0 0 1-8 8H48a8 8 0 0 1-8-8V80a8 8 0 0 1 8-8h64"/></symbol>
+<symbol id="i-escudo" viewBox="0 0 256 256"><path d="M40 114V56a8 8 0 0 1 8-8h160a8 8 0 0 1 8 8v58c0 84-71 112-86 117a7 7 0 0 1-4 0c-15-5-86-33-86-117Z"/><path d="M128 96v40"/><circle cx="128" cy="172" r="10" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-escudo-ok" viewBox="0 0 256 256"><path d="M40 114V56a8 8 0 0 1 8-8h160a8 8 0 0 1 8 8v58c0 84-71 112-86 117a7 7 0 0 1-4 0c-15-5-86-33-86-117Z"/><path d="M88 136l24 24 56-56"/></symbol>
+<symbol id="i-info" viewBox="0 0 256 256"><circle cx="128" cy="128" r="96"/><path d="M120 120h8v56h8"/><circle cx="124" cy="84" r="10" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-alerta" viewBox="0 0 256 256"><path d="M142 44l88 152a16 16 0 0 1-14 24H40a16 16 0 0 1-14-24l88-152a16 16 0 0 1 28 0Z"/><path d="M128 104v40"/><circle cx="128" cy="180" r="10" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-lupa" viewBox="0 0 256 256"><circle cx="112" cy="112" r="80"/><path d="M169 169l55 55"/></symbol>
+<symbol id="i-sino" viewBox="0 0 256 256"><path d="M96 192a32 32 0 0 0 64 0M56 104a72 72 0 0 1 144 0c0 36 8 56 15 68a8 8 0 0 1-7 12H48a8 8 0 0 1-7-12c7-12 15-32 15-68Z"/></symbol>
+<symbol id="i-lua" viewBox="0 0 256 256"><path d="M216 150A92 92 0 0 1 106 40a92 92 0 1 0 110 110Z"/></symbol>
+<symbol id="i-globo" viewBox="0 0 256 256"><circle cx="128" cy="128" r="96"/><path d="M32 128h192M128 32c-32 32-40 64-40 96s8 64 40 96c32-32 40-64 40-96s-8-64-40-96Z"/></symbol>
+<symbol id="i-lista" viewBox="0 0 256 256"><path d="M40 64h176M40 128h176M40 192h176"/></symbol>
+<symbol id="i-mais" viewBox="0 0 256 256"><circle cx="60" cy="128" r="14" fill="currentColor" stroke="none"/><circle cx="128" cy="128" r="14" fill="currentColor" stroke="none"/><circle cx="196" cy="128" r="14" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-certo" viewBox="0 0 256 256"><path d="M40 144l56 56L224 72"/></symbol>
+<symbol id="i-cadeado" viewBox="0 0 256 256"><rect x="40" y="88" width="176" height="128" rx="8"/><path d="M88 88V56a40 40 0 0 1 80 0v32"/></symbol>
+<symbol id="i-baixo" viewBox="0 0 256 256"><path d="M208 96l-80 80-80-80"/></symbol>
+<symbol id="i-recolher" viewBox="0 0 256 256"><path d="M200 208l-80-80 80-80M120 208l-80-80 80-80"/></symbol>
+<symbol id="i-expandir" viewBox="0 0 256 256"><path d="M56 48l80 80-80 80M136 48l80 80-80 80"/></symbol>
+<symbol id="i-enviar" viewBox="0 0 256 256"><path d="M223 37 21 96a8 8 0 0 0-1 15l94 44 44 94a8 8 0 0 0 15-1l59-202a7 7 0 0 0-9-9ZM114 155l46-46"/></symbol>
+<symbol id="i-clipe" viewBox="0 0 256 256"><path d="M160 80 76 164a28 28 0 0 0 40 40l98-100a48 48 0 0 0-68-68L48 136a68 68 0 0 0 96 96l80-80"/></symbol>
+<symbol id="i-balao" viewBox="0 0 256 256"><path d="M45 168a96 96 0 1 1 43 43l-51 15a8 8 0 0 1-10-10Z"/></symbol>
+<symbol id="i-usuario" viewBox="0 0 256 256"><circle cx="128" cy="128" r="96"/><circle cx="128" cy="120" r="40"/><path d="M64 200c14-26 38-40 64-40s50 14 64 40"/></symbol>
+<symbol id="i-celular" viewBox="0 0 256 256"><rect x="64" y="24" width="128" height="208" rx="16"/><path d="M64 64h128M64 192h128"/></symbol>
+<symbol id="i-predio" viewBox="0 0 256 256"><path d="M16 216h224M144 216V40H32v176M224 216V104h-80M64 72h32M64 104h32M64 136h32M64 168h32M176 136h16M176 168h16"/></symbol>
+<symbol id="i-pincel" viewBox="0 0 256 256"><path d="M24 216c0-48 24-72 56-72a40 40 0 0 1 0 80c-24 0-40-4-56-8ZM112 140l96-108a17 17 0 0 1 24 24L124 152"/></symbol>
+</defs></svg>
+
+<!-- ═══════════ BARRA DO PROTÓTIPO (não faz parte do produto) ═══════════ -->
+<div class="proto" role="region" aria-label="Controles do protótipo. Esta barra não faz parte do produto.">
+  <span class="etq">Protótipo · esta barra não é o produto</span>
+  <label>Cenário
+    <select id="p-cenario">
+      <optgroup label="Principais">
+        <option value="estreia">1 · Estreia (primeiro acesso de quem administra)</option>
+        <option value="aviso-novo">2 · Aviso novo sobre o sistema</option>
+        <option value="oportunidade-nova">3 · Oportunidade nova</option>
+        <option value="aviso-critico">4 · Aviso crítico de segurança</option>
+        <option value="tudo-lido">5 · Tudo lido</option>
+        <option value="tudo-desligado">6 · Tudo desligado</option>
+        <option value="nao-dono">7 · Quem atende (não administra)</option>
+        <option value="marca-propria">8 · Marca própria (revendedor)</option>
+      </optgroup>
+      <optgroup label="Outros estados">
+        <option value="sem-recados">Sem recado nenhum</option>
+        <option value="so-sistema">Oportunidades desligadas</option>
+        <option value="falha-na-busca">Falha na busca</option>
+        <option value="varios-novos">Dois recados novos de uma vez</option>
+        <option value="oportunidade-sem-faixa">Oportunidade nova, menos de 7 dias depois de outra</option>
+      </optgroup>
+      <optgroup label="Estados de segurança e de servidor">
+        <option value="arquivo-recusado">Arquivo recusado</option>
+        <option value="atualize-para-receber">Atualize para voltar a receber</option>
+        <option value="desligado-no-servidor">Desligado na configuração do servidor</option>
+        <option value="sem-confirmacao">Sem confirmação há 3 dias</option>
+      </optgroup>
+    </select>
+  </label>
+  <span class="grupo" role="group" aria-label="Tema">
+    <button type="button" id="p-claro" aria-pressed="true">Claro</button><button type="button" id="p-escuro" aria-pressed="false">Escuro</button>
+  </span>
+  <span class="grupo" role="group" aria-label="Tamanho">
+    <button type="button" id="p-pc" aria-pressed="true">Computador</button><button type="button" id="p-cel" aria-pressed="false">Celular</button>
+  </span>
+  <button type="button" id="p-reset">Recomeçar cenário</button>
+  <button type="button" id="p-24h">Simular 24 horas depois</button>
+  <span class="nota" id="p-nota"></span>
+</div>
+
+<div class="palco" id="palco">
+  <div class="device" id="device">
+    <div class="app" id="app" data-theme="light" data-marca="produto">
+      <div id="casca"></div>
+      <div class="cortina" id="cortina" data-acao="fechar"></div>
+      <div class="gaveta esq" id="nav-movel" role="dialog" aria-modal="true" aria-label="Navegação principal"></div>
+      <div class="gaveta" id="gaveta" role="dialog" aria-modal="true" aria-labelledby="gv-titulo"></div>
+      <div class="sr" id="vivo" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function e(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+  function ic(n, t, c) { t = t || 18; return '<svg class="ic' + (c ? " " + c : "") + '" width="' + t + '" height="' + t + '" aria-hidden="true" focusable="false"><use href="#i-' + n + '"/></svg>'; }
+  // Só no protótipo: o que ainda falta decidir aparece marcado.
+  function pend(s) { return e(s).replace(/\[([^\]]+)\]/g, '<mark class="pend">[$1]</mark>'); }
+
+  // ── Conteúdo de exemplo. No produto isto vem do arquivo de recados. ──
+  // Recado vindo do arquivo NÃO tem vídeo. Todo recado tem data para sair.
+  var RECADOS = {
+    seguranca: {
+      id: "seguranca", tipo: "aviso", gravidade: "critico", data: "21 dez", expira: "20 mar",
+      titulo: "Exemplo de aviso crítico: atualize para a versão 1.x.2",
+      resumo: "Texto de exemplo. Um aviso crítico diz o que a falha permite, quem é afetado e qual versão corrige.",
+      corpo: "Este é um texto de exemplo, não um aviso real.\n\nUm aviso crítico de verdade responde a três perguntas, nesta ordem: o que a falha permite, quem é afetado e qual versão corrige.\n\nEle termina com um passo só: atualizar. Sem link para fora, sem oferta junto.",
+      acao: { rotulo: "Abrir a atualização", destino: "Configurações › Atualização do sistema", interno: true }
+    },
+    correcao: {
+      id: "correcao", tipo: "aviso", gravidade: "normal", data: "18 dez", expira: "17 mar",
+      titulo: "Exemplo de aviso: correção publicada na versão 1.x.1",
+      resumo: "Texto de exemplo. Um aviso normal diz o que foi corrigido e em qual versão.",
+      corpo: "Este é um texto de exemplo, não um aviso real.\n\nUm aviso normal conta o que mudou em duas ou três frases e diz se você precisa fazer alguma coisa. Na maioria das vezes, não precisa.",
+      acao: null
+    },
+    convite: {
+      id: "convite", tipo: "oportunidade", data: "[DATA]", expira: "[DATA A DEFINIR]",
+      titulo: "Programa de criadores, em parceria com a HostGator: comissão por VPS vendida",
+      resumo: "Convite comercial: link com comissão, cursos e eventos para quem grava vídeos sobre este sistema.",
+      corpo: "Este é um convite comercial, feito em parceria com a HostGator.\n\nNo programa de criadores você recebe um link de indicação só seu. Cada VPS contratada por ele gera comissão para você: [COMISSÃO A DEFINIR].\n\nQuem publica este recado também ganha uma parte de cada VPS vendida pelos criadores. É assim que o projeto continua gratuito.\n\nO seu papel é gravar vídeos e tutoriais sobre este sistema: como instalar, como configurar, como atender pelo WhatsApp. No seu canal, do seu jeito, com o seu link na descrição.\n\nO programa também oferece cursos de gravação, de edição com inteligência artificial e de crescimento de canal: [ACESSO AOS CURSOS A DEFINIR]. Os criadores com melhor resultado são chamados para eventos exclusivos: [CRITÉRIO A DEFINIR].\n\nPara participar, preencha o formulário de cadastro. Ele abre fora deste sistema, e nada é enviado daqui para lá. Quem recebe o que você preencher: [QUEM RECEBE OS DADOS DO CADASTRO]. [PRAZO DE RESPOSTA A DEFINIR].\n\nParticipar é opcional e não muda nada no seu sistema.",
+      acao: { rotulo: "Abrir o formulário de cadastro", destino: "[ENDEREÇO DO FORMULÁRIO A DEFINIR]" }
+    }
+  };
+
+  var CEN = {
+    "estreia":           { lista: ["convite"], apresentacaoAberta: false, estreia: true, busca: "nunca",
+      nota: "<b>Estreia.</b> Primeiro acesso de quem administra, depois de atualizar. A faixa aparece no topo de todas as telas, uma vez. Nada foi buscado: a busca só começa 24 horas depois de a faixa aparecer, ou antes, se a pessoa pedir para ver (“Ver os recados”) ou ligar uma chave. “Ver como funciona” e o X não liberam." },
+    "aviso-novo":        { lista: ["correcao", "convite"], vistos: ["convite"],
+      nota: "<b>Aviso novo.</b> Uma faixa no topo, uma vez por recado: some ao abrir ou ao fechar. Depois disso o recado vive na gaveta, e a porta é o ícone ao lado do sino, com ponto cheio enquanto houver aviso não lido." },
+    "oportunidade-nova": { lista: ["convite", "correcao"], vistos: ["correcao"],
+      nota: "<b>Oportunidade nova.</b> Mesma faixa, em tom neutro e com o rótulo de conteúdo comercial escrito nela. No ícone, ponto vazado. No máximo uma faixa de oportunidade a cada 7 dias." },
+    "aviso-critico":     { lista: ["seguranca", "correcao", "convite"], vistos: ["convite"],
+      nota: "<b>Aviso crítico.</b> Há também um aviso comum não lido, e mesmo assim a faixa é uma só: a de segurança tem prioridade, e nenhuma outra toma o lugar dela enquanto o aviso crítico não for aberto. Só leva a telas do próprio sistema." },
+    "tudo-lido":         { lista: ["correcao", "convite"], vistos: ["correcao", "convite"],
+      nota: "<b>Tudo lido.</b> Nenhuma faixa. Sobra a porta: o ícone de recados ao lado do sino, sem ponto." },
+    "tudo-desligado":    { lista: ["correcao", "convite"], vistos: ["correcao", "convite"], sistema: false, oportunidades: false,
+      nota: "<b>Tudo desligado.</b> O canal some das telas de trabalho: sem faixa, sem ícone, e nada é buscado. Para religar: Configurações › Recados." },
+    "nao-dono":          { dono: false, lista: ["seguranca", "convite"],
+      nota: "<b>Quem atende.</b> Atendente logado, com recados não lidos no servidor. Não existe nenhum pixel do canal: nem faixa, nem ícone." },
+    "marca-propria":     { marca: "propria", lista: ["seguranca", "convite"],
+      nota: "<b>Marca própria.</b> Este cenário desenha a opção hoje confirmada: <b>nada aparece e nada é buscado</b> (o sistema nem pede o arquivo). Depende da decisão D1, ainda pendente: a alternativa em análise é mostrar só avisos sobre o sistema, sem conteúdo comercial e sem a marca do projeto." },
+    "sem-recados":       { lista: [],
+      nota: "<b>Sem recado nenhum.</b> O ícone existe, sem ponto; a gaveta diz que não há nada." },
+    "so-sistema":        { lista: ["correcao", "convite"], vistos: ["correcao", "convite"], oportunidades: false,
+      nota: "<b>Oportunidades desligadas.</b> Abra Configurações › Recados e leia o que a tela diz que continua sendo buscado." },
+    "falha-na-busca":    { lista: ["correcao", "convite"], vistos: ["correcao", "convite"], busca: "falhou",
+      nota: "<b>Falha na busca.</b> Nenhuma faixa e nenhum ponto por causa disso. O aviso fica dentro da gaveta e em Configurações." },
+    "varios-novos":      { lista: ["correcao", "convite"],
+      nota: "<b>Dois recados novos de uma vez.</b> Continua sendo uma faixa só: ela diz quantos são e de que tipo, e “Ver” abre a lista." },
+    "oportunidade-sem-faixa": { lista: ["convite", "correcao"], vistos: ["correcao"], semFaixaOp: true,
+      nota: "<b>Oportunidade nova, menos de 7 dias depois de outra.</b> Já houve uma faixa de oportunidade nesta semana, então esta não ganha faixa: só o ponto vazado no ícone do cabeçalho." },
+    "arquivo-recusado":  { lista: ["correcao", "convite"], vistos: ["correcao", "convite"], busca: "recusado",
+      nota: "<b>Arquivo recusado.</b> Estado de segurança: chegou um arquivo que não pôde ser confirmado e nada dele foi mostrado. Ponto parado, na cor de erro, no ícone do cabeçalho; bloco dentro da gaveta; linha em Configurações. Sem faixa." },
+    "atualize-para-receber": { lista: ["correcao", "convite"], vistos: ["correcao", "convite"], busca: "atualize",
+      nota: "<b>Atualize para voltar a receber.</b> Estado neutro: o arquivo veio num formato ou com uma chave que esta versão não conhece. Não é alarme: sem faixa e sem ponto." },
+    "desligado-no-servidor": { lista: ["correcao", "convite"], sistema: false, oportunidades: false, trava: true,
+      nota: "<b>Desligado na configuração do servidor.</b> O arquivo de configuração do servidor vale acima da tela: as chaves aparecem travadas. Abra Configurações › Recados." },
+    "sem-confirmacao": { lista: ["correcao", "convite"], vistos: ["correcao", "convite"], busca: "vencido",
+      nota: "<b>Sem confirmação há 3 dias.</b> Nenhuma busca deu certo em 72 horas: nada é mostrado, nem o que já tinha chegado. É diferente de “nenhum recado” e de “arquivo recusado”." }
+  };
+
+  var S = {};
+  var tema = "light", celular = false, forcaCelular = false;
+
+  function carregar(nome) {
+    if (!CEN[nome]) nome = "estreia";
+    var c = CEN[nome];
+    S = {
+      cenario: nome, dono: c.dono !== false, marca: c.marca || "produto",
+      sistema: c.sistema !== false, oportunidades: c.oportunidades !== false, trava: !!c.trava,
+      lista: c.lista.slice(), vistos: (c.vistos || []).slice(), dispensados: [],
+      apresentacaoAberta: c.apresentacaoAberta !== false, estreia: c.estreia ? "estreia" : null,
+      anunciados: [], semFaixaOp: !!c.semFaixaOp, estadoVisto: false,
+      liberada: c.busca !== "nunca", // a busca só é permitida depois de um pedido para ver, ou 24 h depois do aviso
+      faixaFechada: false, busca: c.busca || "ok",
+      pagina: "inbox", gaveta: null, novosAgora: null, navMovel: false, recolhido: false,
+      desfazer: null, opDesligadaAqui: false, notaProto: null, focoConfig: null, retorno: null
+    };
+    $("p-cenario").value = nome;
+    $("p-nota").innerHTML = c.nota;
+    try { history.replaceState(null, "", "#" + nome); } catch (err) { /* arquivo local sem history: segue sem o endereço */ }
+    render(); renderGaveta(); renderNavMovel();
+  }
+
+  // ── Regras derivadas (uma só régua para a faixa, o ícone do cabeçalho e a gaveta) ──
+  function ligado() { return S.sistema || S.oportunidades; }
+  function existeParaMim() { return S.dono && S.marca === "produto"; }
+  function ativo() { return existeParaMim() && ligado(); }
+  function permitido(r) { return r.tipo === "aviso" ? S.sistema : S.oportunidades; }
+  function visiveis() {
+    // Vazio também: antes da primeira busca, depois de religar (o baixado foi apagado) e sem confirmação há 72 h.
+    if (!ativo() || S.busca === "religou" || S.busca === "nunca" || S.busca === "vencido") return [];
+    var l = S.lista.map(function (id) { return RECADOS[id]; }).filter(function (r) { return permitido(r) && S.dispensados.indexOf(r.id) < 0; });
+    return l.filter(ehCritico).concat(l.filter(function (r) { return !ehCritico(r); }));
+  }
+  function ehCritico(r) { return r.gravidade === "critico"; }
+  function ehAviso(r) { return r.tipo === "aviso"; }
+  function novos() { return visiveis().filter(function (r) { return S.vistos.indexOf(r.id) < 0; }); }
+  function critico() { return novos().filter(ehCritico)[0] || null; }
+  // O ícone do cabeçalho existe sempre que há recados ligados; o ponto diz o que há de não lido.
+  function porta() {
+    if (!ativo()) return null;
+    var n = novos();
+    if (critico()) return { voz: "Aviso de segurança", ponto: "erro" };
+    if (S.busca === "recusado" && !S.estadoVisto) return { voz: "Um arquivo de recados foi recusado", ponto: "erro" };
+    if (n.length) return { voz: n.length === 1 ? "1 recado novo" : n.length + " recados novos", ponto: n.some(ehAviso) ? "cheio" : "oco" };
+    return { voz: null, ponto: null };
+  }
+  // Recado comum ganha faixa uma vez. Oportunidade, no máximo uma faixa a cada 7 dias.
+  function paraAnunciar() {
+    return novos().filter(function (r) { return !ehCritico(r) && S.anunciados.indexOf(r.id) < 0 && !(r.tipo === "oportunidade" && S.semFaixaOp); });
+  }
+  // Uma faixa de recado por vez: segurança, depois estreia, depois aviso, depois oportunidade.
+  function faixaAtual() {
+    if (!existeParaMim() || S.trava) return null;
+    var c = critico();
+    // Enquanto houver aviso de segurança não lido, nenhuma outra faixa de recado toma o lugar dele.
+    if (c) return S.faixaFechada ? null : { tipo: "seg", r: c };
+    if (S.estreia) return { tipo: S.estreia };
+    var p = paraAnunciar();
+    if (!p.length) return null;
+    var av = p.filter(ehAviso).length;
+    return { tipo: av ? "sis" : "opo", lista: p, av: av, op: p.length - av };
+  }
+  function oQueRecebe() {
+    if (S.sistema && S.oportunidades) return "Você recebe: avisos sobre o sistema e oportunidades.";
+    if (S.sistema) return "Você recebe: só avisos sobre o sistema.";
+    if (S.oportunidades) return "Você recebe: só oportunidades.";
+    return "Você não recebe recados.";
+  }
+  function estadoCurto() {
+    if (S.trava) return "Desligado no servidor";
+    if (S.sistema && S.oportunidades) return "Ligado";
+    if (S.sistema) return "Só avisos";
+    if (S.oportunidades) return "Só oportunidades";
+    return "Desligado";
+  }
+  // A faixa de estreia some ao ser fechada ou quando a apresentação abre. Isso NÃO libera a busca.
+  function fimDaEstreia() { S.estreia = null; }
+  // Só três coisas liberam a busca: "Ver os recados", ligar uma chave em Configurações, ou 24 h depois do aviso.
+  function liberar() {
+    S.liberada = true;
+    if (S.busca === "nunca" && ativo()) S.busca = "ok";
+  }
+  function ultimaBusca() {
+    if (S.trava) return "Desligada na configuração do servidor.";
+    if (S.busca === "nunca") return ligado() ? "Ainda não buscou. Começa amanhã, ou antes, se você pedir para ver." : "Desligada. Seu sistema não chegou a buscar nada.";
+    if (ligado() && S.busca === "vencido") return "A última que deu certo foi há 3 dias. Nada é mostrado até a próxima busca dar certo.";
+    if (!ligado()) return "Desligada. A última foi hoje, às 07:58.";
+    if (S.busca === "religou") return "Ainda não buscou desde que você religou.";
+    if (S.busca === "falhou") return "Falhou hoje, às 07:58. Seu sistema tenta de novo mais tarde, quando você abrir o sistema.";
+    if (S.busca === "recusado") return "Hoje, às 07:58. O arquivo foi recusado porque não pôde ser confirmado.";
+    if (S.busca === "atualize") return "Hoje, às 07:58. Esta versão não conseguiu ler o arquivo.";
+    return "Hoje, às 07:58. Deu certo.";
+  }
+  function selo(r) {
+    if (ehCritico(r)) return '<span class="selo seg">' + ic("escudo", 12) + "Segurança</span>";
+    if (r.tipo === "aviso") return '<span class="selo sis">' + ic("info", 12) + "Sistema</span>";
+    return '<span class="selo opo">' + ic("megafone", 12) + "Oportunidade</span>";
+  }
+  function marcar(id) { if (S.vistos.indexOf(id) < 0) S.vistos.push(id); }
+  function dizer(t) { $("vivo").textContent = ""; setTimeout(function () { $("vivo").textContent = t; }, 30); }
+
+  // ── A casca ──
+  // A marca do produto aparece aqui como LOGOTIPO resolvido. Nenhum texto do canal escreve o nome dela.
+  var MENU = [
+    { g: "Atendimento", itens: [["Inbox", "tray", 0, "inbox"], ["Radar", "relogio"], ["Agenda", "agenda"], ["Respostas rápidas", "arquivo"]] },
+    { g: "CRM", itens: [["Funis", "kanban"], ["Contatos", "pessoas"], ["Tarefas", "tarefas"], ["Produtos", "loja"], ["Ver tudo em CRM", "seta"]] },
+    { g: "Agente de IA", admin: 1, itens: [["Agentes", "robo"], ["Follow-ups", "fluxo"], ["Provedores", "tomada"], ["Casos", "prancheta"], ["Ver tudo em IA", "seta"]] },
+    { g: "Canais", admin: 1, itens: [["Conexões", "tomada"], ["Nuvemshop", "loja"], ["Webhooks", "webhooks"]] },
+    { g: "Análise", itens: [["Desempenho", "grafico"], ["Meta Ads", "megafone", 1], ["Atividades", "historico"], ["Ver tudo em Análise", "seta"]] }
+  ];
+  var MARCA = { produto: ["Deskcomm", "CRM"], propria: ["Atende Exemplo", ""] };
+
+  function logoHTML(rec) {
+    var m = MARCA[S.marca];
+    var simbolo = S.marca === "produto"
+      ? '<svg viewBox="0 0 216 216" width="28" height="28" aria-hidden="true"><path d="M26 108V43c0-10 8-18 18-18h54c56 0 91 33 91 81s-35 81-91 81H45l34-34h19c35 0 56-17 56-47s-21-47-56-47H60v49Z"/><rect x="26" y="125" width="34" height="34" rx="4"/></svg>'
+      : '<svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="8"/></svg>';
+    return '<div class="logo" title="' + e(m[0] + m[1]) + '">' + simbolo + (rec ? '<span class="sr">' + e(m[0] + m[1]) + "</span>" : "<span>" + e(m[0]) + '<span class="suf">' + e(m[1]) + "</span></span>") + "</div>";
+  }
+
+  function portaHTML(p) {
+    if (!p) return "";
+    return '<button type="button" class="ico-btn porta" id="porta-recados" data-acao="abrir-recados" aria-label="' + e(p.voz ? p.voz + ". Abrir recados." : "Recados da equipe que mantém este sistema") +
+      '" title="Recados da equipe que mantém este sistema. Quem atende não vê.">' + ic("nota", 18) + (p.ponto ? '<span class="ponto ' + p.ponto + '"></span>' : "") + "</button>";
+  }
+
+  function menuHTML(movel) {
+    var rec = S.recolhido && !movel;
+    var h = '<div class="marca-linha">' + logoHTML(rec) +
+      (!movel && !rec ? '<button type="button" class="recolher" data-acao="recolher" aria-label="Recolher sidebar" title="Recolher sidebar">' + ic("recolher", 14) + "</button>" : "") + "</div>";
+    if (rec) h += '<div class="recolher-faixa"><button type="button" class="recolher" data-acao="recolher" aria-label="Expandir sidebar" title="Expandir sidebar">' + ic("expandir", 14) + "</button></div>";
+    h += '<nav class="nav" aria-label="Navegação principal">';
+    MENU.forEach(function (g) {
+      if (g.admin && !S.dono) return;
+      h += '<div class="g">' + (rec ? "" : '<div class="grupo-t"><span>' + e(g.g) + "</span>" + ic("baixo", 12) + "</div>") + "<ul>";
+      g.itens.forEach(function (it) {
+        if (it[2] && !S.dono) return;
+        var ativoAqui = it[3] === "inbox" && S.pagina === "inbox";
+        var miolo = ic(it[1], 18) + '<span class="r">' + e(it[0]) + "</span>" + (it[3] === "inbox" ? '<span class="cont" aria-label="2 conversas esperando uma pessoa">2</span>' : "");
+        h += "<li>" + (it[3] === "inbox"
+          ? '<button type="button" class="nav-item vivo' + (ativoAqui ? " ativo" : "") + '" data-acao="ir-inbox"' + (ativoAqui ? ' aria-current="page"' : "") + ">" + miolo + "</button>"
+          : '<span class="nav-item">' + miolo + "</span>") + "</li>";
+      });
+      h += "</ul></div>";
+    });
+    var emConfig = S.pagina !== "inbox";
+    h += '</nav><div class="menu-rodape">' +
+      '<button type="button" class="nav-item vivo' + (emConfig ? " ativo" : "") + '" data-acao="ir-hub"' + (emConfig ? ' aria-current="page"' : "") + ">" + ic("engrenagem", 18) + '<span class="r">Configurações</span></button>' +
+      '<span class="nav-item">' + ic("livro", 18) + '<span class="r">Ajuda</span></span>' +
+      '<p class="versao" title="Versão 1.x.0">' + (rec ? "1.x" : "Versão 1.x.0") + "</p></div>";
+    return h;
+  }
+
+  function faixaHTML() {
+    var f = faixaAtual();
+    if (!f) return "";
+    function x(acao, rot) { return '<button type="button" class="fechar" data-acao="' + acao + '" aria-label="' + rot + '" title="' + rot + '">' + ic("x", 16) + "</button>"; }
+    function bt(acao, rot, extra) { return '<button type="button" class="ver" data-acao="' + acao + '"' + (extra || "") + ">" + rot + "</button>"; }
+    if (f.tipo === "seg") {
+      return '<div class="faixa seg" role="alert">' + ic("escudo", 18) +
+        '<div class="txt"><span class="msg"><strong>Aviso de segurança.</strong> ' + e(f.r.titulo) + "</span>" +
+        '<div class="acoes">' + bt("ver", "Ver o aviso", ' data-id="' + f.r.id + '" data-origem="faixa"') + "</div></div>" + x("fechar-faixa", "Fechar aviso") + "</div>";
+    }
+    // A estreia tem três estados: estreia → (Desligar) confirma → (Manter só os avisos) so-avisos.
+    if (f.tipo === "estreia") {
+      return '<section class="faixa est larga" role="status" aria-labelledby="faixa-t">' + ic("nota", 18) +
+        '<div class="txt"><p class="msg"><strong id="faixa-t" tabindex="-1">Novo nesta versão: recados.</strong> Quem mantém este sistema agora pode deixar avisos sobre ele e oportunidades comerciais de parceiros. Nada é buscado até amanhã. Você escolhe o que recebe.</p>' +
+        '<div class="acoes">' + capaHTML(true) + bt("abrir-recados", "Ver como funciona") + bt("estreia-desligar", "Desligar") + "</div></div>" + x("fechar-estreia", "Fechar") + "</section>";
+    }
+    if (f.tipo === "confirma") {
+      // O servidor sabe se já houve busca nesta instalação; na estreia, nunca houve.
+      return '<section class="faixa larga" role="status" aria-labelledby="faixa-t">' + ic("certo", 18) +
+        '<div class="txt"><p class="msg"><strong id="faixa-t" tabindex="-1">Recados desligados.</strong> ' + (S.busca === "nunca" ? "Seu sistema não chegou a buscar nada." : "Seu sistema não busca mais nada.") + " Isso inclui os avisos de falha de segurança.</p>" +
+        '<div class="acoes">' + bt("estreia-so-avisos", "Manter só os avisos sobre o sistema") + bt("estreia-desfazer", "Desfazer") + "</div></div>" + x("fechar-estreia", "Fechar") + "</section>";
+    }
+    if (f.tipo === "so-avisos") {
+      return '<section class="faixa larga" role="status" aria-labelledby="faixa-t">' + ic("certo", 18) +
+        '<div class="txt"><p class="msg"><strong id="faixa-t" tabindex="-1">Avisos sobre o sistema ligados.</strong> A partir de amanhã você recebe correções, falhas de segurança e versões novas. Oportunidades ficam desligadas. Para mudar: Configurações › Recados.</p></div>' + x("fechar-estreia", "Fechar") + "</section>";
+    }
+    // Recado comum: um título, ou a contagem quando há mais de um. Oportunidade leva o rótulo comercial escrito na faixa.
+    var um = f.lista.length === 1 ? f.lista[0] : null, op = f.tipo === "opo";
+    var seloOp = '<span class="selo opo">' + ic("megafone", 12) + (um ? "Oportunidade" : "Oportunidades") + "</span>";
+    var msg = um ? (op ? seloOp + '<span class="muted">Conteúdo comercial de parceiro.</span> ' : "<strong>Aviso sobre o sistema.</strong> ") + e(um.titulo)
+      : f.av && f.op ? "<strong>" + f.lista.length + " recados novos:</strong> " + f.av + " sobre o sistema e " + (f.op === 1 ? "1 oportunidade comercial" : f.op + " oportunidades comerciais") + "."
+      : f.av ? "<strong>" + f.av + " avisos novos sobre o sistema.</strong>"
+      : seloOp + "<strong>" + f.op + " oportunidades novas.</strong> Conteúdo comercial de parceiros.";
+    return '<div class="faixa ' + f.tipo + '" role="status" aria-label="Recado novo">' + (op ? "" : ic("info", 18)) +
+      '<div class="txt"><span class="msg">' + msg + '</span><div class="acoes">' +
+      (um ? bt("ver", "Ver", ' data-id="' + um.id + '" data-origem="faixa"') : bt("abrir-recados", "Ver", ' data-lista="1"')) + "</div></div>" + x("fechar-recado", "Fechar") + "</div>";
+  }
+
+  function capaHTML(mini) {
+    var cena = '<svg class="cena" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      '<rect width="320" height="180" fill="#2e2c26"/><rect x="0" y="118" width="320" height="62" fill="#252320"/>' +
+      '<rect x="196" y="26" width="92" height="62" rx="4" fill="#3a3832"/><rect x="204" y="34" width="76" height="6" rx="3" fill="#506d48"/><rect x="204" y="46" width="52" height="5" rx="2.5" fill="#57534a"/><rect x="204" y="57" width="64" height="5" rx="2.5" fill="#57534a"/>' +
+      '<circle cx="112" cy="78" r="30" fill="#a4ba9a"/><path d="M52 180c0-40 26-66 60-66s60 26 60 66Z" fill="#506d48"/></svg>';
+    // Na faixa a miniatura repete o botão ao lado, só para o mouse: leva à apresentação, onde está a capa grande.
+    if (mini) return '<button type="button" class="capa mini" data-acao="abrir-recados" tabindex="-1" aria-hidden="true">' + cena + '<span class="tocar">' + ic("tocar", 8) + "</span></button>";
+    return '<button type="button" class="capa" data-acao="tocar" aria-label="Assistir no YouTube, em outra aba. Cerca de 1 minuto.">' + cena +
+      '<span class="placa mono">[QUADRO DO VÍDEO: a foto real entra aqui]</span>' +
+      '<span class="tocar">' + ic("tocar", 22) + "</span>" +
+      '<span class="yt">' + ic("fora", 12) + "Abre no YouTube</span>" +
+      '<span class="tit">Como funcionam os recados</span><span class="dur mono">≈ 1 min</span></button>' +
+      '<p class="legenda">' + ic("fora", 14) + "<span>Abre no YouTube, em outra aba. Nada toca sozinho: seu navegador só fala com o YouTube se você clicar.</span></p>" +
+      (S.notaProto === "video" ? '<p class="nota-proto">Protótipo: no produto, este clique abre o vídeo no YouTube em outra aba. Aqui não abre nada.</p>' : "");
+  }
+
+  function inboxHTML() {
+    var cvs = [["AE", "Ana Exemplo", "Vocês têm horário na quinta?", "08:02", "sel nl"], ["BT", "Bruno Teste", "Pode me mandar o valor?", "07:51", "nl"], ["CF", "Carla Fictícia", "Obrigada, combinado.", "ontem", ""], ["PM", "Padaria Modelo", "Você: segue o orçamento.", "ontem", ""], ["DD", "Diego Demonstração", "Vou confirmar e te aviso.", "seg", ""], ["EA", "Elisa Amostra", "Você: bom dia, Elisa.", "seg", ""]];
+    var h = '<div class="inbox" aria-label="Tela de conversas, cenário de fundo do protótipo"><section class="lista"><div class="lista-topo"><h1>Inbox</h1><div class="abas"><span class="aba at">Minhas</span><span class="aba">Fila</span><span class="aba">Todas</span></div></div><ul>';
+    cvs.forEach(function (c) { h += '<li class="cv ' + c[4] + '"><span class="av" aria-hidden="true">' + c[0] + '</span><span class="c"><span class="n">' + c[1] + '</span><span class="p">' + c[2] + '</span></span><span class="h">' + c[3] + "</span></li>"; });
+    h += '</ul></section><section class="conversa"><div class="cv-topo"><span class="cv"><span class="av" aria-hidden="true">AE</span></span><div><strong>Ana Exemplo</strong><div class="muted" style="font-size:12px;display:flex;gap:4px;align-items:center"><span class="canal">' + ic("balao", 14) + '</span>WhatsApp · com você</div></div></div>' +
+      '<div class="fio"><div class="bolha in">Bom dia. Vocês têm horário na quinta?<small>08:01</small></div><div class="bolha out">Bom dia, Ana. Temos às 10h e às 15h.<small>08:02</small></div><div class="bolha in">Pode ser às 10h.<small>08:02</small></div></div>' +
+      '<div class="compor"><span class="ico-btn">' + ic("clipe", 18) + '</span><div class="campo">Escreva uma mensagem</div><span class="ico-btn">' + ic("enviar", 18) + "</span></div></section>" +
+      '<aside class="ficha"><h2>Ana Exemplo</h2><dl><div><dt>Telefone</dt><dd class="mono">(00) 00000-0000</dd></div><div><dt>Etapa do funil</dt><dd>Agendamento</dd></div><div><dt>Responsável</dt><dd>Você</dd></div></dl></aside></div>';
+    return h;
+  }
+
+  function hubHTML() {
+    function card(icone, t, d, acao, estado) {
+      var miolo = ic(icone, 20) + "<div><h3>" + t + (estado ? ' <span class="selo opo est">' + estado + "</span>" : "") + "</h3><p>" + d + "</p></div>";
+      return acao ? '<button type="button" class="card" data-acao="' + acao + '" data-foco="">' + miolo + "</button>" : '<div class="card">' + miolo + "</div>";
+    }
+    var conta = card("usuario", "Perfil", "Seu nome, idioma, fuso horário e avatar.") +
+      card("escudo-ok", "Segurança", "Verificação em duas etapas, códigos de recuperação e sessões.") +
+      card("sino", "Notificações", "Por onde e sobre o quê você quer ser avisado.") +
+      card("celular", "Instalar o aplicativo", "Instale o sistema como aplicativo, no celular ou no computador, e receba os avisos.") +
+      (existeParaMim() ? card("nota", "Recados", "O que a equipe que mantém este sistema pode avisar a você, e como desligar.", "config", estadoCurto()) : "");
+    var empresa = S.dono ? '<section><h2>Sua empresa</h2><div class="grade">' + card("predio", "Dados da empresa", "Nome, fuso, horário de atendimento e retenção.") + card("pincel", "Aparência", "O template visual do sistema: fundo, menu, tipografia, cantos e densidade.") + "</div></section>" : "";
+    return '<div class="hub"><header><h1>Configurações</h1><p>Sua conta, os dados da empresa e quem tem acesso ao quê.</p></header>' +
+      '<section><h2>Sua conta</h2><div class="grade">' + conta + "</div></section>" + empresa + "</div>";
+  }
+
+  function estadoHTML() {
+    var f, seg = "Correções e falhas de segurança não serão avisadas aqui.";
+    if (S.trava) f = ["Desligado na configuração do servidor.", "As duas chaves foram desligadas no arquivo de configuração do servidor, que vale acima desta tela. Este sistema não busca o arquivo de recados.", seg];
+    else if (S.sistema && S.oportunidades) f = ["No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa o arquivo de recados."];
+    else if (S.sistema) f = ["Oportunidades desligadas. Nenhuma oportunidade aparece mais, nem as que já tinham chegado.", "A busca continua: o arquivo é um só, e este sistema mostra dele apenas os avisos sobre o sistema."];
+    else if (S.oportunidades) f = ["Avisos sobre o sistema desligados. " + seg, "A busca continua: o arquivo é um só, e este sistema mostra dele apenas as oportunidades."];
+    else f = ["Recados desligados. Este sistema não busca mais o arquivo de recados.", seg, "Vale também para tipos de recado que surgirem depois. Para voltar a receber, ligue uma das chaves acima. Nada religa sozinho, nem depois de uma atualização."];
+    var h = '<div class="estado" id="estado-recados">';
+    f.forEach(function (t, i) { h += '<p class="frase">' + ic(i === 0 && S.trava ? "cadeado" : i === 0 && !ligado() ? "certo" : "info", 16) + "<span>" + t + "</span></p>"; });
+    if (ligado()) h += '<div><button type="button" class="btn sm out" data-acao="desligar-tudo">Desligar tudo</button></div>';
+    return h + "</div>";
+  }
+
+  function configHTML() {
+    function linha(id, on, t, d) {
+      return '<div class="linha-sw' + (S.focoConfig === id ? " foco" : "") + '"><div><b id="' + id + '-t">' + t + '</b><span id="' + id + '-d">' + d + "</span></div>" +
+        '<button type="button" class="sw" role="switch" id="' + id + '" aria-checked="' + on + '" aria-labelledby="' + id + '-t" aria-describedby="' + id + '-d estado-recados" data-acao="alternar" data-qual="' + id + '"' + (S.trava ? " disabled" : "") + "></button></div>";
+    }
+    return '<p class="caminho"><button type="button" class="lnk" data-acao="ir-hub">Configurações</button><span aria-hidden="true">›</span><span>Recados</span></p>' +
+      '<div class="pg"><header><div><h1 id="pg-t" tabindex="-1">Recados</h1><p>Da equipe que mantém este sistema, para quem o administra. Quem atende não vê esta tela.</p></div>' +
+      (ativo() ? '<button type="button" class="btn out" data-acao="abrir-recados" data-lista="1">' + ic("nota", 16) + "Abrir recados</button>" : "") + "</header>" +
+      '<section class="card" aria-labelledby="c1"><h2 id="c1">O que este sistema recebe</h2><p class="d">' + (S.trava ? "São dois tipos. Neste servidor, os dois estão desligados." : "São dois tipos, e você liga ou desliga cada um.") + "</p>" +
+      linha("sw-sistema", S.sistema, "Sobre o sistema", "Correções, falhas de segurança e versões novas.") +
+      linha("sw-oportunidades", S.oportunidades, "Oportunidades", "Ofertas de parceiros, cursos e eventos. É aqui que entra conteúdo comercial.") +
+      estadoHTML() + "</section>" +
+      '<section class="card" aria-labelledby="c2"><h2 id="c2">Como funciona</h2><dl class="fatos">' +
+      "<div><dt>O que este sistema faz</dt><dd>No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa um arquivo de recados. É o mesmo arquivo para todo mundo.</dd></div>" +
+      "<div><dt>Quando começa</dt><dd>A primeira busca só acontece 24 horas depois de o aviso de estreia aparecer, ou antes, se você pedir para ver os recados ou ligar uma chave nesta tela. Até lá, nada é buscado.</dd></div>" +
+      "<div><dt>O que sai do seu servidor</dt><dd>Para baixar o arquivo, seu sistema se conecta ao GitHub, onde o arquivo fica. O GitHub vê o endereço do seu servidor e a hora do pedido — que é a hora em que você abriu o sistema. A equipe que publica os recados não recebe nem isso. O pedido não leva nome, conversa, cliente nem a versão do seu sistema.</dd></div>" +
+      "<div><dt>Quem vê</dt><dd>Só quem administra este sistema. Quem atende não vê os recados nem esta tela.</dd></div>" +
+      '<div><dt>De onde vem</dt><dd>' + pend("[ENDEREÇO DO ARQUIVO NO GITHUB A DEFINIR]") + '<br><span class="muted" style="font-size:12px">O arquivo é público: qualquer pessoa pode abrir e ler o mesmo arquivo.</span></dd></div>' +
+      "<div><dt>Limites</dt><dd>Este sistema mostra no máximo 3 oportunidades e 10 avisos. No topo aparece uma faixa de recado por vez. A que não é de segurança sai sozinha 24 horas depois de aparecer, e oportunidade só ganha faixa 1 vez a cada 7 dias. Todo recado tem data para sair, no máximo 90 dias depois de publicado.</dd></div>" +
+      "<div><dt>Se a busca parar</dt><dd>Depois de 72 horas sem uma busca que deu certo, a lista se esvazia sozinha.</dd></div>" +
+      '<div><dt>Última busca</dt><dd class="mono" style="font-size:13px">' + ultimaBusca() + "</dd></div>" +
+      "<div><dt>Backup</dt><dd>Se você restaurar um backup antigo, volta a valer o que estava escolhido naquele dia.</dd></div>" +
+      "<div><dt>O que não depende disto</dt><dd>O aviso de versão nova, no rodapé do menu, é outra peça e continua como sempre foi.</dd></div>" +
+      "</dl>" + '<p class="fim-card"><button type="button" class="lnk" data-acao="apresentacao">Rever a apresentação</button></p>' + "</section></div>";
+  }
+
+  function render() {
+    var app = $("app");
+    app.setAttribute("data-theme", tema);
+    app.setAttribute("data-marca", S.marca);
+    var mainAntes = document.querySelector("#casca main");
+    var rolagem = mainAntes ? mainAntes.scrollTop : 0;
+    var p = porta();
+    var iniciais = S.dono ? "DN" : "AT";
+    var pagina = S.pagina === "hub" ? hubHTML() : S.pagina === "recados" && existeParaMim() ? configHTML() : inboxHTML();
+    $("casca").innerHTML = faixaHTML() +
+      '<div class="shell"><aside class="sidebar' + (S.recolhido ? " rec" : "") + '">' + menuHTML(false) + "</aside>" +
+      '<div class="coluna"><header class="topo' + (p ? " com-recados" : "") + '"><div class="lado"><button type="button" class="ico-btn hamb" data-acao="abrir-nav" aria-label="Abrir navegação">' + ic("lista", 22) + "</button>" +
+      '<span class="org" title="Empresa Exemplo">' + ic("predio", 16) + '<span class="some">Empresa Exemplo</span>' + ic("baixo", 12, "some") + "</span></div>" +
+      '<div class="meio"><span class="busca">' + ic("lupa", 14) + '<span class="rot">Buscar...</span><kbd>⌘K</kbd></span></div>' +
+      '<div class="lado"><span class="ico-btn">' + ic("sino", 18) + "</span>" + portaHTML(p) + '<span class="ico-btn">' + ic("globo", 18) + '</span><span class="ico-btn tema">' + ic("lua", 18) + '</span><span class="ico-btn"><span class="avatar" title="' + (S.dono ? "Administra este sistema" : "Atendente") + '">' + iniciais + "</span></span></div></header>" +
+      "<main>" + pagina + "</main>" +
+      '<nav class="barra-inf" aria-label="Navegação rápida"><ul>' +
+      '<li><button type="button" class="tab' + (S.pagina === "inbox" ? " at" : "") + '" data-acao="ir-inbox">' + ic("tray", 22) + "<span>Inbox</span></button></li>" +
+      '<li><span class="tab">' + ic("kanban", 22) + "<span>Funis</span></span></li>" +
+      '<li><span class="tab">' + ic("agenda", 22) + "<span>Agenda</span></span></li>" +
+      '<li><span class="tab">' + ic("grafico", 22) + "<span>Desempenho</span></span></li>" +
+      '<li><button type="button" class="tab" id="aba-mais" data-acao="abrir-nav">' + ic("mais", 22) + "<span>Mais</span></button></li>" +
+      "</ul></nav></div></div>";
+    var mainDepois = document.querySelector("#casca main");
+    if (mainDepois) mainDepois.scrollTop = rolagem;
+    $("p-24h").disabled = !(S.estreia || paraAnunciar().length || (ativo() && !S.liberada));
+  }
+
+  function renderNavMovel() {
+    var n = $("nav-movel");
+    n.innerHTML = S.navMovel ? menuHTML(true) : "";
+    n.classList.toggle("ab", !!S.navMovel);
+    sobreposto();
+  }
+
+  // ── A gaveta de recados ──
+  function blocoDeEstado() {
+    if (S.busca === "falhou") return '<p class="aviso-busca">' + ic("info", 16) + "<span>A última busca falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema. O que está abaixo veio da última busca que deu certo.</span></p>";
+    if (S.busca === "recusado") return '<p class="aviso-busca seg">' + ic("escudo", 16) + "<span><b>Um arquivo de recados foi recusado porque não pôde ser confirmado.</b> Nada dele foi mostrado. O que está abaixo veio da última busca confirmada. Você não precisa fazer nada.</span></p>";
+    if (S.busca === "atualize") return '<div class="aviso-busca neutro">' + ic("info", 16) + '<div><p><b>Atualize o sistema para voltar a receber recados.</b> Esta versão não consegue ler o arquivo mais novo. O que está abaixo veio da última busca que deu certo.</p>' +
+      '<p class="acao-bloco"><button type="button" class="btn sm out" data-acao="acao-bloco">Abrir a atualização</button></p>' +
+      (S.notaProto === "bloco" ? '<p class="nota-proto">Protótipo: no produto, este botão leva à tela de atualização. Aqui não abre nada.</p>' : "") + "</div></div>";
+    return "";
+  }
+  function listaHTML() {
+    var v = visiveis(), h = "";
+    if (!ativo()) return '<div class="vazio">' + ic("nota", 32) + "<p>Recados desligados.</p><p>Este sistema não busca mais o arquivo de recados.</p></div>";
+    if (S.busca === "nunca") return '<div class="vazio">' + ic("nota", 32) + "<p>Nada foi buscado ainda.</p><p>Seu sistema só começa a buscar recados amanhã, ou antes, se você pedir para ver.</p>" +
+      '<p style="margin-top:16px"><button type="button" class="btn out" data-acao="ver-recados">Ver os recados</button></p></div>' + rodapeLista();
+    if (S.busca === "vencido") return '<p class="aviso-busca">' + ic("info", 16) + "<span><b>Não foi possível confirmar os recados nos últimos 3 dias.</b> Nada é mostrado até a próxima busca dar certo.</span></p>" + rodapeLista();
+    h += blocoDeEstado();
+    if (S.desfazer) h += '<p class="desfeito" role="status"><span>Recado dispensado.</span><button type="button" class="lnk" data-acao="desfazer">Desfazer</button></p>';
+    if (!v.length) {
+      return h + '<div class="vazio">' + ic("nota", 32) + "<p>Nenhum recado por enquanto.</p><p>" + (S.busca === "religou" ? "Seu sistema ainda não buscou desde que você religou." : "Quando a equipe que mantém este sistema publicar um, ele aparece aqui.") + "</p></div>" + rodapeLista();
+    }
+    h += '<ul class="rc-lista">';
+    v.forEach(function (r) {
+      var novo = S.novosAgora && S.novosAgora.indexOf(r.id) >= 0;
+      h += '<li><button type="button" class="rc' + (ehCritico(r) ? " crit" : "") + '" data-acao="ver" data-id="' + r.id + '">' +
+        '<span class="meta">' + selo(r) + '<span class="data">' + pend(r.data) + "</span>" + (novo ? '<span class="selo nov">Novo</span>' : "") + "</span>" +
+        "<h3>" + e(r.titulo) + "</h3><p>" + e(r.resumo) + "</p></button></li>";
+    });
+    return h + "</ul>" + rodapeLista();
+  }
+  function rodapeLista() { return '<p class="rodape-lista"><button type="button" class="lnk" data-acao="apresentacao">Rever a apresentação</button></p>'; }
+
+  function detalheHTML(r) {
+    var crit = ehCritico(r), op = r.tipo === "oportunidade";
+    var h = '<button type="button" class="voltar" data-acao="lista">' + ic("voltar", 14) + "Recados</button>" +
+      '<article class="det"><div class="meta">' + selo(r) + '<span class="data">' + pend(r.data) + "</span></div>" +
+      '<h3 id="det-t" tabindex="-1">' + e(r.titulo) + "</h3>";
+    // A moldura só afirma o que o leitor garante.
+    if (crit) h += '<p class="crit-caixa">' + ic("escudo", 18) + "<span><b>Aviso de segurança.</b> Ele só leva a telas deste sistema. Desconfie de qualquer recado que peça senha ou mande colar um comando: o caminho de correção está sempre em Configurações › Atualização do sistema.</span></p>";
+    h += '<div class="corpo">' + r.corpo.split("\n\n").map(function (p) { return "<p>" + pend(p) + "</p>"; }).join("") + "</div>";
+    if (op) h += '<p class="nota-proto">Protótipo: os trechos marcados dependem da conversa com a HostGator. O recado não é publicado com nenhum deles em aberto.</p>';
+    if (r.acao) {
+      h += '<div class="acao"><button type="button" class="btn ' + (crit ? "pri" : "out") + '" data-acao="acao-recado">' + e(r.acao.rotulo) + (r.acao.interno ? "" : ic("fora", 16)) + "</button>" +
+        '<p class="legenda">' + (r.acao.interno ? "<span>Abre " + e(r.acao.destino) + ", aqui mesmo.</span>" : ic("fora", 14) + "<span>Abre " + pend(r.acao.destino) + " em outra aba.</span>") + "</p>" +
+        (S.notaProto === "acao" ? '<p class="nota-proto">Protótipo: no produto, este botão ' + (r.acao.interno ? "leva à tela de atualização." : "abre o formulário em outra aba.") + " Aqui não abre nada.</p>" : "") + "</div>";
+    }
+    if (op && S.opDesligadaAqui) {
+      // "Não receber mais oportunidades" desliga de verdade, aqui mesmo.
+      return h + '<div class="consent"><div class="feito" role="status" id="op-feito" tabindex="-1"><p><b>Oportunidades desligadas.</b> Nenhuma oportunidade aparece mais. Este recado sai da lista quando você fechar.</p><p>' +
+        (S.sistema ? "Os avisos sobre o sistema continuam ligados." : "Como os avisos sobre o sistema já estavam desligados, este sistema não busca mais o arquivo de recados.") +
+        '</p><p><button type="button" class="btn out" data-acao="religar-oportunidades">Desfazer</button></p></div></div></article>';
+    }
+    // No aviso crítico os caminhos de desligar pesam menos que a ação do aviso.
+    var b = crit ? "lnk" : "btn out";
+    h += '<div class="consent"><p>Fica nesta lista até ' + pend(r.expira) + ".</p>" +
+      '<div class="linha"><span>' + (op ? "Este recado é uma oportunidade: conteúdo comercial de parceiro." : "Este recado é sobre o sistema.") + "</span>" +
+      (op ? '<button type="button" class="' + b + '" data-acao="desligar-oportunidades">Não receber mais oportunidades</button>'
+          : '<button type="button" class="' + b + '" data-acao="config" data-foco="sw-sistema">Escolher o que receber</button>') + "</div>" +
+      '<div class="linha"><span>Dispensar tira este recado da lista. Não muda o que você recebe.</span>' +
+      '<button type="button" class="' + b + '" data-acao="dispensar" data-id="' + r.id + '">Dispensar</button></div></div></article>';
+    return h;
+  }
+
+  function introHTML() {
+    // O convite só é alcançável com Oportunidades ligado.
+    var temPrimeiro = S.oportunidades && novos().some(function (r) { return r.id === "convite"; });
+    return '<div class="intro"><h3 id="intro-t" tabindex="-1">O que são os recados</h3>' + capaHTML(false) +
+      '<p class="leia">Prefere ler? É isto que o vídeo diz:</p><ul class="passos">' +
+      "<li>" + ic("certo", 16) + "<div><b>Seu sistema busca. Ninguém envia.</b><span>No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa um arquivo de recados, igual para todo mundo. Nada entra no seu servidor por iniciativa de outra pessoa.</span></div></li>" +
+      "<li>" + ic("certo", 16) + "<div><b>São dois tipos, e um deles é comercial.</b><span>Avisos sobre o sistema: correções, falhas de segurança e versões novas. Oportunidades: ofertas de parceiros, cursos e eventos. Se você deixar ligado, é lá que o conteúdo comercial aparece.</span></div></li>" +
+      "<li>" + ic("certo", 16) + "<div><b>Por este canal, nenhuma conversa, cliente ou cadastro seu é enviado.</b><span>Seu sistema só baixa um arquivo de recados. O que o lugar onde o arquivo fica consegue ver está em Configurações › Recados, em Como funciona.</span></div></li>" +
+      "<li>" + ic("certo", 16) + "<div><b>Quem atende não vê, e você desliga.</b><span>Só quem administra este sistema vê os recados. São duas chaves, uma para cada tipo.</span></div></li></ul>" +
+      (ativo() && !S.liberada ? '<div class="primeiro"><b>Nada foi buscado ainda.</b><p>Seu sistema só começa a buscar recados amanhã, ou antes, se você pedir para ver. Até lá, nada é buscado.</p>' +
+        '<div class="par"><button type="button" class="btn out" data-acao="ver-recados">Ver os recados</button><button type="button" class="btn out" data-acao="config" data-foco="">Escolher o que receber</button></div></div></div>' :
+      '<p style="margin-top:20px"><button type="button" class="btn out" data-acao="config" data-foco="">Escolher o que receber</button></p>' +
+      (temPrimeiro ? '<div class="primeiro"><b>Já tem um primeiro recado.</b><p>É uma oportunidade: um convite comercial, em parceria com a HostGator.</p><button type="button" class="btn out" data-acao="ver" data-id="convite">Ler o primeiro recado</button></div>'
+        : '<p class="fim-card"><button type="button" class="lnk" data-acao="lista">Ver os recados</button></p>') + "</div>");
+  }
+
+  function renderGaveta(focar) {
+    var g = $("gaveta"), aberta = !!S.gaveta;
+    var corpoAntes = g.querySelector(".gv-corpo"), rolagem = corpoAntes ? corpoAntes.scrollTop : 0;
+    if (aberta) {
+      var v = S.gaveta.vista;
+      var corpo = v === "apresentacao" ? introHTML() : v === "detalhe" ? detalheHTML(RECADOS[S.gaveta.id]) : listaHTML();
+      g.innerHTML = '<div class="gv-cab"><h2 id="gv-titulo" tabindex="-1">' + ic("nota", 20) + "Recados</h2><p>Da equipe que mantém este sistema, para quem o administra. Quem atende não vê.</p></div>" +
+        '<button type="button" class="gv-x" data-acao="fechar" aria-label="Fechar">' + ic("x", 16) + "</button>" +
+        '<div class="gv-corpo">' + corpo + "</div>" +
+        '<div class="gv-rod"><span>' + oQueRecebe() + '</span><button type="button" class="lnk" data-acao="config" data-foco="">Escolher o que receber</button></div>';
+      var corpoEl = g.querySelector(".gv-corpo");
+      if (focar) {
+        var alvo = $(v === "apresentacao" ? "intro-t" : v === "detalhe" ? "det-t" : "gv-titulo");
+        if (corpoEl) corpoEl.scrollTop = 0;
+        if (alvo) alvo.focus({ preventScroll: true });
+      } else if (corpoEl) corpoEl.scrollTop = rolagem; // mesma vista: quem clicou lá embaixo continua lá embaixo
+      
+    }
+    g.classList.toggle("ab", aberta);
+    sobreposto();
+    if (!aberta) setTimeout(function () { if (!S.gaveta) g.innerHTML = ""; }, 340);
+  }
+
+  function sobreposto() {
+    var algo = !!S.gaveta || !!S.navMovel;
+    $("cortina").classList.toggle("ab", algo);
+    $("casca").inert = algo;
+  }
+
+  function entrar(vista, id) {
+    S.notaProto = null; S.opDesligadaAqui = false;
+    if (vista === "apresentacao") S.apresentacaoAberta = true;
+    if (vista === "lista") {
+      S.estadoVisto = true;
+      if (S.novosAgora === null) S.novosAgora = novos().map(function (r) { return r.id; });
+      visiveis().forEach(function (r) { if (!ehCritico(r)) marcar(r.id); });
+    }
+    if (vista === "detalhe") {
+      marcar(id);
+      if (S.novosAgora) S.novosAgora = S.novosAgora.filter(function (x) { return x !== id; });
+    }
+    S.gaveta = { vista: vista, id: id || null };
+  }
+
+  function abrirGaveta(vista, id, retorno) {
+    if (!ativo()) return;
+    if (S.estreia) fimDaEstreia();
+    if (!S.gaveta) { S.novosAgora = null; S.retorno = retorno || "porta-recados"; S.desfazer = null; }
+    S.navMovel = false;
+    entrar(vista, id);
+    render(); renderNavMovel(); renderGaveta(true);
+  }
+
+  function fecharTudo() {
+    var volta = S.retorno;
+    var eraNav = S.navMovel;
+    S.gaveta = null; S.navMovel = false; S.desfazer = null; S.opDesligadaAqui = false;
+    render(); renderNavMovel(); renderGaveta();
+    var cand = [eraNav ? "aba-mais" : volta, "porta-recados", "aba-mais"];
+    for (var i = 0; i < cand.length; i++) {
+      var alvo = cand[i] && $(cand[i]);
+      if (alvo && alvo.offsetParent !== null) { alvo.focus(); break; }
+    }
+  }
+
+  function irConfig(foco) {
+    if (S.gaveta && S.estreia) fimDaEstreia();
+    S.gaveta = null; S.navMovel = false; S.pagina = "recados"; S.focoConfig = foco || null; S.opDesligadaAqui = false;
+    S.apresentacaoAberta = S.apresentacaoAberta || !foco;
+    render(); renderNavMovel(); renderGaveta();
+    var alvo = $(foco || "pg-t");
+    if (alvo) alvo.focus();
+  }
+
+  // O foco vai para o começo do texto da faixa (sem contorno), nunca para um dos botões: nenhum fica pré-escolhido.
+  function focoNaFaixa() { var t = $("faixa-t"); if (t) t.focus({ preventScroll: true }); }
+  function focoNaPorta() { var c = $("porta-recados"); if (c) c.focus(); }
+
+  // Escolher numa chave também encerra a estreia (a pessoa já decidiu), sem fingir que houve busca.
+  function escolheuNaPagina() { S.estreia = null; }
+
+  // Religar depois de tudo desligado: a tela não pode fingir uma busca que ainda não houve.
+  function mudarChaves(sistema, oportunidades) {
+    var antes = ligado();
+    S.sistema = sistema; S.oportunidades = oportunidades;
+    if (!antes && ligado() && S.busca !== "nunca") S.busca = "religou";
+  }
+
+  // ── Um ouvinte só ──
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-acao]");
+    if (!b || !$("app").contains(b)) return;
+    var a = b.getAttribute("data-acao"), id = b.getAttribute("data-id");
+    switch (a) {
+      case "abrir-recados":
+        abrirGaveta(b.hasAttribute("data-lista") || S.apresentacaoAberta ? "lista" : "apresentacao", null, b.id || null); break;
+      case "apresentacao":
+        if (ativo()) abrirGaveta("apresentacao");
+        else { S.retorno = null; entrar("apresentacao"); render(); renderGaveta(true); }
+        break;
+      case "lista": entrar("lista"); renderGaveta(true); render(); break;
+      case "ver-recados": liberar(); S.novosAgora = null; entrar("lista"); render(); renderGaveta(true); dizer("Recados buscados."); break;
+      case "ver": abrirGaveta("detalhe", id, b.getAttribute("data-origem") === "faixa" ? null : undefined); break;
+      case "fechar": fecharTudo(); break;
+      case "fechar-estreia": fimDaEstreia(); render(); focoNaPorta(); dizer(ativo() ? "Fechado. Os recados continuam no cabeçalho." : "Fechado. Para religar: Configurações, Recados."); break;
+      case "estreia-desligar":
+        // Desliga na hora e NÃO tira a pessoa da tela em que ela está: a própria faixa confirma.
+        S.sistema = false; S.oportunidades = false; S.estreia = "confirma"; render();
+        focoNaFaixa();
+        dizer("Recados desligados. " + (S.busca === "nunca" ? "Seu sistema não chegou a buscar nada." : "Seu sistema não busca mais nada.") + " Isso inclui os avisos de falha de segurança."); break;
+      case "estreia-so-avisos":
+        S.sistema = true; S.oportunidades = false; S.estreia = "so-avisos"; render();
+        focoNaFaixa();
+        dizer("Avisos sobre o sistema ligados. Oportunidades ficam desligadas."); break;
+      case "estreia-desfazer":
+        S.sistema = true; S.oportunidades = true; S.estreia = "estreia"; render();
+        focoNaFaixa();
+        dizer("Desfeito. Os recados continuam ligados."); break;
+      case "fechar-recado":
+        // Fechar tira a faixa, não o recado: ele continua não lido na gaveta.
+        paraAnunciar().forEach(function (r) { S.anunciados.push(r.id); }); render(); focoNaPorta();
+        dizer("Fechado. O recado continua em Recados, no cabeçalho."); break;
+      case "fechar-faixa": S.faixaFechada = true; render(); dizer("Aviso fechado nesta sessão. Ele continua em Recados."); break;
+      case "config": irConfig(b.getAttribute("data-foco")); break;
+      case "ir-hub": S.pagina = "hub"; S.navMovel = false; S.focoConfig = null; render(); renderNavMovel(); break;
+      case "ir-inbox": S.pagina = "inbox"; S.navMovel = false; S.focoConfig = null; render(); renderNavMovel(); break;
+      case "recolher": S.recolhido = !S.recolhido; render(); break;
+      case "abrir-nav": S.navMovel = true; S.retorno = "aba-mais"; renderNavMovel(); var p = $("nav-movel").querySelector("button"); if (p) p.focus(); break;
+      case "alternar":
+        if (S.trava) break;
+        escolheuNaPagina();
+        var qual = b.getAttribute("data-qual");
+        if (qual === "sw-sistema") mudarChaves(!S.sistema, S.oportunidades); else mudarChaves(S.sistema, !S.oportunidades);
+        if (qual === "sw-sistema" ? S.sistema : S.oportunidades) liberar(); // ligar uma chave aqui é pedir para ver
+        S.focoConfig = null; render(); $(qual).focus();
+        dizer($("estado-recados").textContent); break;
+      case "desligar-tudo":
+        escolheuNaPagina(); mudarChaves(false, false); S.focoConfig = null; render(); $("sw-sistema").focus();
+        dizer($("estado-recados").textContent); break;
+      case "desligar-oportunidades":
+        S.buscaAntes = S.busca; mudarChaves(S.sistema, false); S.opDesligadaAqui = true; render(); renderGaveta();
+        var feito = $("op-feito"); if (feito) { feito.scrollIntoView({ block: "nearest" }); feito.focus({ preventScroll: true }); }
+        dizer("Oportunidades desligadas."); break;
+      case "religar-oportunidades":
+        mudarChaves(S.sistema, true); S.busca = S.buscaAntes || S.busca; S.opDesligadaAqui = false; render(); renderGaveta();
+        var volta = document.querySelector("#gaveta [data-acao='desligar-oportunidades']"); if (volta) volta.focus();
+        dizer("Desfeito. Oportunidades ligadas."); break;
+      case "dispensar":
+        S.dispensados.push(id); S.desfazer = id; entrar("lista"); render(); renderGaveta(true); dizer("Recado dispensado."); break;
+      case "desfazer":
+        S.dispensados = S.dispensados.filter(function (x) { return x !== S.desfazer; }); S.desfazer = null; render(); renderGaveta(true); break;
+      case "tocar": S.notaProto = "video"; renderGaveta(); document.querySelector("#gaveta .capa").focus(); break;
+      case "acao-recado": S.notaProto = "acao"; renderGaveta(); document.querySelector("#gaveta [data-acao='acao-recado']").focus(); break;
+      case "acao-bloco": S.notaProto = "bloco"; renderGaveta(); document.querySelector("#gaveta [data-acao='acao-bloco']").focus(); break;
+    }
+  });
+
+  document.addEventListener("keydown", function (ev) {
+    var aberto = S.gaveta ? $("gaveta") : S.navMovel ? $("nav-movel") : null;
+    if (!aberto) return;
+    if (ev.key === "Escape") { ev.preventDefault(); fecharTudo(); return; }
+    if (ev.key !== "Tab" || !aberto.contains(document.activeElement)) return;
+    var f = aberto.querySelectorAll("button:not([disabled])");
+    if (!f.length) return;
+    if (ev.shiftKey && (document.activeElement === f[0] || document.activeElement.tabIndex === -1)) { ev.preventDefault(); f[f.length - 1].focus(); }
+    else if (!ev.shiftKey && document.activeElement === f[f.length - 1]) { ev.preventDefault(); f[0].focus(); }
+  });
+
+  // ── Controles do protótipo ──
+  function aplicarTamanho() {
+    var cel = celular || forcaCelular;
+    $("palco").classList.toggle("celular", cel);
+    $("p-pc").setAttribute("aria-pressed", String(!cel));
+    $("p-cel").setAttribute("aria-pressed", String(cel));
+    $("p-pc").disabled = forcaCelular;
+  }
+  function medir() { forcaCelular = window.innerWidth < 800; aplicarTamanho(); }
+  $("p-cenario").addEventListener("change", function () { carregar(this.value); });
+  $("p-reset").addEventListener("click", function () { carregar(S.cenario); });
+  // Só no protótipo: avança o relógio. No produto é o servidor que compara com a hora em que a faixa apareceu.
+  $("p-24h").addEventListener("click", function () {
+    var buscou = ativo() && !S.liberada, comuns = paraAnunciar();
+    // Faixa comum que ninguém tocou sai sozinha; o recado continua não lido.
+    comuns.forEach(function (r) { S.anunciados.push(r.id); });
+    S.estreia = null; S.gaveta = null; S.navMovel = false;
+    if (ativo()) liberar();
+    $("p-nota").innerHTML = buscou ? "<b>24 horas depois de a faixa de estreia aparecer.</b> Ninguém desligou, então o sistema buscou pela primeira vez. A faixa de estreia saiu; o que chegou ganha a sua faixa, uma vez, e o ícone do cabeçalho marca o que não foi lido."
+      : comuns.length ? "<b>24 horas depois de a faixa aparecer.</b> Ninguém clicou: a faixa saiu sozinha. O recado continua não lido, e o ponto no ícone do cabeçalho continua lá."
+      : ativo() ? "<b>24 horas depois.</b> A busca já tinha sido liberada antes: nada muda além de a faixa de estreia sair."
+      : "<b>24 horas depois.</b> Os recados estavam desligados: nada foi buscado. A faixa saiu.";
+    render(); renderGaveta(); renderNavMovel();
+  });
+  $("p-claro").addEventListener("click", function () { tema = "light"; $("p-claro").setAttribute("aria-pressed", "true"); $("p-escuro").setAttribute("aria-pressed", "false"); render(); });
+  $("p-escuro").addEventListener("click", function () { tema = "dark"; $("p-escuro").setAttribute("aria-pressed", "true"); $("p-claro").setAttribute("aria-pressed", "false"); render(); });
+  $("p-pc").addEventListener("click", function () { celular = false; aplicarTamanho(); });
+  $("p-cel").addEventListener("click", function () { celular = true; aplicarTamanho(); });
+  window.addEventListener("resize", medir);
+  window.addEventListener("hashchange", function () { var h = location.hash.slice(1); if (CEN[h] && h !== S.cenario) carregar(h); });
+
+  medir();
+  carregar(location.hash.slice(1));
+})();
+</script>
+</body>
+</html>
