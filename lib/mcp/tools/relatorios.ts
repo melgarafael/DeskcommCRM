@@ -50,8 +50,8 @@ import {
   JANELA_PADRAO_DO_FUNIL_MS,
 } from "@/lib/metrics/funil-da-organizacao";
 import { janelaDoDesempenho, MAXIMO_DE_DIAS } from "@/lib/metrics/periodo-do-desempenho";
-import { fusoDaOrganizacao } from "@/lib/propostas/data-no-fuso";
 import { PAGINAS_MAXIMAS, TAMANHO_DA_PAGINA } from "@/lib/supabase/pagina";
+import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import type { McpToolDefinition } from "../types";
 
 /** Chamadas por minuto, por organização, somadas entre as chaves dela. */
@@ -208,7 +208,14 @@ export const crmGetFunnelReport: McpToolDefinition<typeof funnelReportShape> = {
       };
       leitura = `os últimos ${DIAS_PADRAO} dias, até o momento da chamada (padrão de quem não manda \`de\` e \`ate\`)`;
     } else {
-      const fuso = await fusoDaOrganizacao(ctx.supabase, ctx.organizationId);
+      // Lido aqui, e não por `lib/propostas/data-no-fuso`: o núcleo não importa
+      // pasta de módulo opcional. `timezone` não tem CHECK: valor ruim cai no padrão.
+      const { data: organizacao } = await ctx.supabase
+        .from("organizations")
+        .select("timezone")
+        .eq("id", ctx.organizationId)
+        .maybeSingle();
+      const fuso = fusoUtilizavel((organizacao as { timezone?: string | null } | null)?.timezone);
       const civil = janelaDoDesempenho({ de: input.de ?? "", ate: input.ate ?? "" }, fuso);
       if ("erro" in civil) {
         return {
