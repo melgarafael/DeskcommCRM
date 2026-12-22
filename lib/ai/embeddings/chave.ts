@@ -196,7 +196,7 @@ export interface ChaveDeEmbedding {
    * régua de destino de organização. Ausente nos endereços da instalação.
    */
   enderecoDaOrganizacao?: boolean;
-  provedor: "openai" | "openrouter" | "gateway" | "google";
+  provedor: "openai" | "openrouter" | "gateway" | "google" | "custom";
   /** Quando true, a chamada vai pelo gateway (o SDK lê a chave do process.env). */
   viaGateway: boolean;
   origem: OrigemDaChave;
@@ -255,8 +255,10 @@ export async function resolverChaveDeEmbedding(
           credencial.provedor === "google"
             ? null
             : (binding.base_url ??
+              credencial.baseUrl ??
               (credencial.provedor === "openrouter" ? OPENROUTER_BASE_URL : null)),
-        enderecoDaOrganizacao: credencial.provedor !== "google" && Boolean(binding.base_url),
+        enderecoDaOrganizacao:
+          credencial.provedor !== "google" && Boolean(binding.base_url ?? credencial.baseUrl),
         provedor: credencial.provedor,
         viaGateway: false,
         origem: "binding_do_ponto",
@@ -372,8 +374,16 @@ export async function temChaveDeEmbedding(organizationId: string): Promise<boole
   }
 }
 
-/** As credenciais da organização que sabem gerar embedding. */
+/** As credenciais da organização que a escada usa sozinha para gerar embedding. */
 type ProvedorDeCredencial = "openai" | "openrouter" | "google";
+
+/**
+ * As que servem quando o PAINEL as escolhe para o ponto. A personalizada
+ * (compatível com a OpenAI) só entra por aqui: nem todo gateway serve
+ * `text-embedding-3-small`, e só quem o cadastrou sabe se o dele serve — a
+ * escada não pode adivinhar.
+ */
+type ProvedorEscolhido = ProvedorDeCredencial | "custom";
 
 function ehProvedorDeCredencial(p: unknown): p is ProvedorDeCredencial {
   return p === "openai" || p === "openrouter" || p === "google";
@@ -419,18 +429,29 @@ async function lerBindingDeEmbedding(
 async function decifrarCredencial(
   credentialId: string,
   organizationId: string,
-): Promise<{ apiKey: string; rotulo: string; provedor: ProvedorDeCredencial } | null> {
+): Promise<{
+  apiKey: string;
+  rotulo: string;
+  provedor: ProvedorEscolhido;
+  /** Só a personalizada tem: o endereço mora na credencial, ao lado da chave. */
+  baseUrl: string | null;
+} | null> {
   try {
     const admin = createAdminClient();
     const { data } = await admin
       .from("ai_provider_credentials")
-      .select("provider, label, api_key_encrypted, api_key_iv, api_key_tag")
+      .select("provider, label, base_url, api_key_encrypted, api_key_iv, api_key_tag")
       .eq("id", credentialId)
       .eq("organization_id", organizationId)
       .eq("is_active", true)
       .not("validated_at", "is", null)
       .maybeSingle();
-    if (!data || !ehProvedorDeCredencial(data.provider)) return null;
+    if (!data) return null;
+    const provedor: unknown = data.provider;
+    if (provedor !== "custom" && !ehProvedorDeCredencial(provedor)) return null;
+    // Sem endereço, a chave de um gateway iria parar na API da OpenAI.
+    const baseUrl = provedor === "custom" ? (data.base_url as string | null) : null;
+    if (provedor === "custom" && !baseUrl) return null;
     return {
       apiKey: decryptKey({
         ciphertext: byteaToBuffer(data.api_key_encrypted),
@@ -438,7 +459,8 @@ async function decifrarCredencial(
         tag: byteaToBuffer(data.api_key_tag),
       }),
       rotulo: String((data as { label?: string }).label ?? ""),
-      provedor: data.provider,
+      provedor,
+      baseUrl,
     };
   } catch {
     // Sem detalhe no log: qualquer eco aqui corre o risco de carregar material

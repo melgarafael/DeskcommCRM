@@ -241,6 +241,75 @@ describe("resolverChaveDeEmbedding", () => {
     ).toMatchObject({ provedor: "openai", origem: "chave_da_instalacao" });
   });
 
+  describe("credencial personalizada (compatível com OpenAI)", () => {
+    const personalizada = (extra: Record<string, unknown> = {}) =>
+      credential({
+        id: "cred-custom",
+        provider: "custom",
+        label: "Gateway da empresa",
+        api_key_encrypted: "chave-ficticia-gateway",
+        base_url: "https://gateway.exemplo/openai/v1",
+        ...extra,
+      });
+    const openai = () =>
+      credential({ id: "cred-openai", provider: "openai", api_key_encrypted: "chave-ficticia-openai" });
+    const escolher = (purpose: string, base_url: string | null = null) => ({
+      organization_id: "org-1",
+      purpose,
+      is_enabled: true,
+      credential_id: "cred-custom",
+      model_id: "text-embedding-3-small",
+      base_url,
+    });
+
+    it.each(["embedding_indexar", "embedding_consultar"] as const)(
+      "escolhida para %s, vence a chave OpenAI e leva o endereço da credencial",
+      async (ponto) => {
+        state.bindings = [escolher(ponto)];
+        state.credentials = [openai(), personalizada()];
+
+        const chave = await resolverChaveDeEmbedding("org-1", ponto);
+        expect(chave).toMatchObject({
+          apiKey: "chave-ficticia-gateway",
+          baseUrl: "https://gateway.exemplo/openai/v1",
+          enderecoDaOrganizacao: true,
+          provedor: "custom",
+          origem: "binding_do_ponto",
+          avisos: [],
+        });
+        // O mesmo modelo da base: trocar de serviço não pede reindexação.
+        expect(modeloDeEmbedding(chave!.provedor)).toBe("openai/text-embedding-3-small");
+      },
+    );
+
+    it("o endereço do ponto vence o da credencial", async () => {
+      state.bindings = [escolher("embedding_indexar", "https://outro.exemplo/v1")];
+      state.credentials = [personalizada()];
+      expect(await resolverChaveDeEmbedding("org-1")).toMatchObject({
+        baseUrl: "https://outro.exemplo/v1",
+      });
+    });
+
+    it("sem escolha no painel, a escada não a usa sozinha", async () => {
+      state.credentials = [personalizada()];
+      expect(await resolverChaveDeEmbedding("org-1")).toBeNull();
+    });
+
+    it("sem endereço, a chave do gateway nunca sai para a OpenAI", async () => {
+      state.bindings = [escolher("embedding_indexar")];
+      state.credentials = [personalizada({ base_url: null })];
+      expect(await resolverChaveDeEmbedding("org-1")).toBeNull();
+    });
+
+    it("não serve a uma base preparada com o Google", async () => {
+      state.bindings = [escolher("embedding_indexar")];
+      state.credentials = [personalizada()];
+      expect(
+        await resolverChaveDeEmbedding("org-1", "embedding_indexar", { familia: "google" }),
+      ).toBeNull();
+    });
+  });
+
   it("credencial do Google sem escolha só vale quando não há NENHUMA via OpenAI", async () => {
     state.credentials = [
       credential({ id: "cred-google", provider: "google", api_key_encrypted: "chave-ficticia-google" }),
