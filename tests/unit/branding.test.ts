@@ -259,12 +259,6 @@ const MARCA_CONGELADA: Record<string, EntradaDeMarca> = {
       "x-deskcomm-extra",
     ],
   },
-  "lib/recados/destinos.ts": {
-    categoria: "PROTOCOLO",
-    motivo:
-      "caminho do repositório oficial na lista FECHADA de destinos de um aviso (canal de recados, desenho C3). O link vem de um arquivo assinado publicado fora deste processo e é comparado com este caminho por igualdade; trocar pelo nome do revendedor faz todo aviso oficial com link ser descartado, e o destino continua sendo o repositório real — não é texto de interface",
-    marcas: ["deskcommcrm"],
-  },
   "lib/supabase/admin.ts": {
     categoria: "PROTOCOLO",
     motivo:
@@ -370,8 +364,8 @@ const MARCA_CONGELADA: Record<string, EntradaDeMarca> = {
   "lib/branding.ts": {
     categoria: "PADRAO",
     motivo:
-      "é a DEFINIÇÃO de DEFAULT_APP_NAME — o valor que aparece quando o operador não configurou marca nenhuma. Se esta linha sumir, some o padrão",
-    marcas: ["deskcommcrm"],
+      "é a DEFINIÇÃO da identidade padrão do produto, em um lugar só: o NOME (DEFAULT_APP_NAME, o valor que aparece quando o operador não configurou marca nenhuma) e o ENDEREÇO do repositório (ENDERECO_DO_PROJETO, que não é exportado e só sai por `enderecoDoPedidoDeEstrela`, atrás de `marcaEhADoProduto`). Se uma das duas linhas sumir, some o padrão — e qualquer outro arquivo com o endereço reprova no caso `PRODUTO` da catraca de host",
+    marcas: ["deskcommcrm", "deskcommcrm"],
   },
   // `lib/video/jitsi.ts` ficou DE FORA por decisão do review do #2441: ele
   // prefixa a sala do Jitsi com `sala-`, neutro. O link é repassado no chat e
@@ -863,11 +857,26 @@ type CategoriaDeHost =
    * reconhecimento sem esconder destino nenhum, porque dado nenhum vai para
    * lá. Cresce por decisão escrita, como as demais fechadas.
    */
-  | "RECONHECIMENTO";
+  | "RECONHECIMENTO"
+  /**
+   * O endereço do PRÓPRIO projeto. Só pode ser exibido atrás de
+   * `marcaEhADoProduto` — numa instalação com marca do revendedor ele não
+   * aparece, pela mesma regra que esconde o logo do produto. Mora num arquivo
+   * só (`lib/branding.ts`, constante não exportada). NÃO cresce: é uma exceção
+   * nomeada de um host, fixada por nome no caso de baixo, e não uma porta para
+   * o próximo link do produto.
+   */
+  | "PRODUTO";
 
 type EntradaDeHost = { categoria: CategoriaDeHost; motivo: string };
 
 const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
+  // ── o próprio projeto: exceção nomeada, um host, uma constante ──
+  "github.com": {
+    categoria: "PRODUTO",
+    motivo:
+      "repositório do produto, no pedido de estrela (pedir a estrela dentro do produto é decisão do dono, registrada no doc de decisão 572, de 21/12/2026): o produto nunca chama o host, quem abre o link é o dono da instalação. Sai só de `enderecoDoPedidoDeEstrela` (`lib/branding.ts`), que devolve `null` se a marca da instalação ou a da organização não é a do produto — o cliente de um revendedor nunca vê este endereço. O canal de recados (`lib/recados/destinos.ts`) só VALIDA o link de um aviso contra este endereço, por `caminhoNoRepositorioDoProduto`, sem repeti-lo; com marca própria o link não vai à tela (`lib/recados/painel.ts`).",
+  },
   // ── amostra de FORMATO: chega à tela como prévia, não é destino de chamada ──
   "loja.exemplo": {
     categoria: "AMOSTRA",
@@ -973,11 +982,6 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     categoria: "FORNECEDOR",
     motivo:
       "onde mora o arquivo de recados (`lib/recados/busca.ts`, repositório de nome neutro `melgarafael/recados`). É o destino do ÚNICO pedido do canal: sob demanda, no máximo a cada 6 h, só com o canal ligado e depois da estreia, sem cookie nem versão. O conteúdo só vale com assinatura Ed25519 de uma chave embutida; `RECADOS_ORIGEM` troca a origem (e2e, fork).",
-  },
-  "github.com": {
-    categoria: "PLATAFORMA",
-    motivo:
-      "destino ACEITO na lista fechada de links de um aviso (`lib/recados/destinos.ts`): só as páginas de versão e de aviso de segurança do repositório oficial. O produto não chama o host — quem abre é a pessoa, num clique; a linha é a validação, como a de `meet.google.com`. Sem ela, um aviso levaria a qualquer caminho do host.",
   },
   // ── identificador de fio: NÃO é destino de chamada nem texto de tela ──────
   "s.whatsapp.net": {
@@ -1497,6 +1501,7 @@ describe("catraca de host de terceiro no código que embarca", () => {
       "PROTOCOLO",
       "AUTORIDADE",
       "RECONHECIMENTO",
+      "PRODUTO",
     ];
     for (const [host, entrada] of Object.entries(HOSTS_DECLARADOS)) {
       expect(categorias, `${host}: categoria desconhecida`).toContain(entrada.categoria);
@@ -1574,10 +1579,11 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // rede na 1ª mensagem; a tela e o prompt recebem o rótulo, nunca o host
       // como destino de chamada. Mesma classe dos três vizinhos desta lista.
       "fb.com",
-      // Decisão escrita (canal de recados, desenho C3): destino ACEITO de um
-      // aviso, por endereço inteiro — só versão e aviso de segurança do
-      // repositório oficial (`lib/recados/destinos.ts`). Destino novo de recado
-      // (o host de um parceiro) entra aqui E lá: diff visível nos dois lugares.
+      // Decisão escrita (doc de decisão 572, de 21/12/2026, onde o dono
+      // responde se o produto pede a estrela): o repositório do produto no
+      // pedido de estrela, categoria PRODUTO. Ver o caso "PRODUTO é um host
+      // só" logo abaixo. O canal de recados valida o link de um aviso contra
+      // o mesmo endereço, sem repeti-lo (`caminhoNoRepositorioDoProduto`).
       "github.com",
       // Decisão escrita (spec 24, auditoria de site): substring `google.com/maps`
       // comparada no HTML para detectar endereço/mapa — nunca chamada por causa
@@ -1674,6 +1680,35 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // da rede na 1ª mensagem.
       "youtube.com",
     ]);
+  });
+
+  it("PRODUTO é um host só, e o endereço do projeto mora num arquivo só", () => {
+    // A categoria é uma exceção nomeada, não uma porta: um segundo host nela, ou
+    // o endereço copiado para outro arquivo, deixaria de passar por
+    // `enderecoDoPedidoDeEstrela` — e é essa função que esconde o endereço
+    // quando a marca não é a do produto.
+    const doProduto = Object.entries(HOSTS_DECLARADOS)
+      .filter(([, entrada]) => entrada.categoria === "PRODUTO")
+      .map(([host]) => host);
+    expect(doProduto).toEqual(["github.com"]);
+    expect(encontrados.get("github.com")).toEqual(["lib/branding.ts"]);
+
+    // `alvos` = o código que EMBARCA (sem fixture de teste): a fixture do
+    // CHANGELOG em `lib/system/changelog.test.ts` cita o repositório e já está
+    // congelada como DEV na catraca de marca.
+    const ondeEsta = alvos
+      .map((arquivo) => ({
+        arquivo,
+        vezes: linhasQueContam(fs.readFileSync(path.join(RAIZ, arquivo), "utf8")).filter((l) =>
+          /github\.com\/melgarafael\/deskcommcrm/i.test(l),
+        ).length,
+      }))
+      .filter((x) => x.vezes > 0);
+    expect(
+      ondeEsta,
+      "o endereço do repositório apareceu fora da constante de lib/branding.ts. " +
+        "Importe `enderecoDoPedidoDeEstrela` em vez de repetir o endereço.",
+    ).toEqual([{ arquivo: "lib/branding.ts", vezes: 1 }]);
   });
 
   it("o filtro de fixture e a fronteira do app/design funcionam", () => {

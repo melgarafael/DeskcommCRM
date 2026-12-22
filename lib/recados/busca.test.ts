@@ -60,6 +60,8 @@ vi.mock("@/lib/instalacao/config", () => ({
   },
 }));
 
+import { DEFAULT_APP_NAME, enderecoDoPedidoDeEstrela } from "@/lib/branding";
+
 import { alterarPreferencias, marcarRecados, registrarEventoDaEstreia, registrarEventoDaFaixa } from "./acoes";
 import { ORIGEM_DOS_RECADOS, esquecerRecados } from "./busca";
 import { TELA_DE_ATUALIZACAO } from "./destinos";
@@ -295,6 +297,31 @@ describe("a busca", () => {
     }
     h.marca = "produto";
     expect((await lerPainelDosRecados(AGORA)).marca_propria).toBe(false);
+  });
+
+  it("marca própria → o aviso fica, e o link para o repositório do produto sai (regra do pedido de estrela)", async () => {
+    liberar();
+    const repositorio = enderecoDoPedidoDeEstrela({
+      adminDaPlataforma: true,
+      marcaDaInstalacao: { name: DEFAULT_APP_NAME, logoUrl: null },
+      marcaDaOrganizacao: { name: DEFAULT_APP_NAME, logoUrl: null },
+    });
+    const versao = { ...recado("versao-nova", "aviso"), acao: { rotulo: "Ver a versão", url: `${repositorio}/releases/tag/v1.170.0` } };
+    const interno = { ...recado("atualize", "aviso"), acao: { rotulo: "Atualizar", url: TELA_DE_ATUALIZACAO } };
+    respostas = [json(envelope([versao, interno]))];
+
+    const doProduto = await lerPainelDosRecados(AGORA);
+    expect(doProduto.recados.map((r) => [r.id, r.acao?.destino])).toEqual([
+      ["versao-nova", "github.com"],
+      ["atualize", TELA_DE_ATUALIZACAO],
+    ]);
+
+    h.marca = "propria";
+    const revendido = await lerPainelDosRecados(AGORA);
+    expect(revendido.recados.map((r) => [r.id, r.acao?.destino])).toEqual([
+      ["versao-nova", undefined],
+      ["atualize", TELA_DE_ATUALIZACAO],
+    ]);
   });
 
   it("cache de 6 h; depois de falha, espera 1 h", async () => {

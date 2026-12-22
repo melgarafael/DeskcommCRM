@@ -95,6 +95,29 @@ fi
 grep -q 'não foi executado de ponta a ponta' "$DOC" \
   || falha "o aviso 'ainda não foi executado de ponta a ponta numa VPS' sumiu do topo do runbook"
 
+# 9c. Prova de 22/12/2026: colado num bloco só, o comando que vinha depois de um
+#     `sudo` apareceu na tela e não rodou (o banco ficou parado no recomeço).
+for b in "${blocos[@]}"; do
+  awk '/^[[:space:]]*sudo / { s = 1; next } s && NF && !/^[[:space:]]*#/ { exit 1 }' "$b" \
+    || falha "bloco $(basename "$b"): há comando depois de um sudo; o sudo descarta o que foi colado à frente"
+done
+
+# 9d. Prova de 22/12/2026: o restore.sh deixa auth.identities vazia (o COPY dela
+#     vem antes do de auth.users) e declara sucesso. O reparo vem depois dele.
+n_reparo="$(grep -n "COPY auth" "$TMP/todos.sh" | head -1 | cut -d: -f1)"
+n_rest="$(grep -n 'bash hostgator-setup-kit/restore.sh' "$TMP/todos.sh" | head -1 | cut -d: -f1)"
+if [ -z "$n_reparo" ] || ! grep -q 'identities' "$TMP/todos.sh"; then
+  falha "nenhum bloco devolve auth.identities depois do restore.sh"
+elif [ -n "$n_rest" ] && [ "$n_reparo" -lt "$n_rest" ]; then
+  falha "o reparo de auth.identities tem de vir depois do restore.sh"
+fi
+
+# 9e. Na CLI 3.x, `supabase storage` sem --remote fala com um Supabase LOCAL e
+#     responde com sucesso (medido na 3.7.0): o download sairia de outro banco.
+if grep -E '^[^#]*supabase storage ' "$TMP/todos.sh" | sed 's/[[:space:]]#.*//' | grep -vqE -- '--(remote|linked)'; then
+  falha "há 'supabase storage' sem --remote/--linked: na CLI 3.x o alvo padrão é o Supabase local"
+fi
+
 # 10 e 11. load_env faz `export` de cada chave, e o load_env de um processo
 #    filho só sobrescreve as chaves que EXISTEM no arquivo. Apagar a linha do
 #    .env não basta: a sessão que já leu o .env continua com o valor e o passa

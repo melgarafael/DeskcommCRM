@@ -12,6 +12,7 @@ import { env } from "@/lib/env";
 import { atualizarRecados, esquecerRecados, recadosEmMemoria, type RecadosEmMemoria, type SituacaoDaBusca } from "./busca";
 import { chavesEmVigor } from "./chaves";
 import type { Recado } from "./conteudo";
+import { levaAoRepositorioDoProduto } from "./destinos";
 import { buscaLiberada, estreiaEmCurso } from "./estreia";
 import { lerEstadoDosRecados, type EstadoDosRecados } from "./estado";
 import { confirmacaoValida, recadosVisiveis } from "./exibicao";
@@ -163,8 +164,17 @@ export async function lerPainelDosRecados(agora: number = Date.now()): Promise<P
       ultima_tentativa: memoria.ultimaTentativa === null ? null : new Date(memoria.ultimaTentativa.em).toISOString(),
       situacao: situacaoDe(memoria, ctx.estado, agora),
     },
-    recados: visiveis.map((r) => ({ ...r, visto: ctx.estado.marcas[r.id] === "visto" })),
+    recados: visiveis.map((r) => ({ ...semLinkDoProduto(r, ctx.marcaPropria), visto: ctx.estado.marcas[r.id] === "visto" })),
   };
+}
+
+/**
+ * Com marca própria, o endereço do produto não chega à tela — a mesma regra do
+ * pedido de estrela (`lib/branding.ts`). O aviso fica; o link dele sai.
+ */
+function semLinkDoProduto(recado: Recado, marcaPropria: boolean): Recado {
+  if (!marcaPropria || !recado.acao || !levaAoRepositorioDoProduto(recado.acao.url)) return recado;
+  return { ...recado, acao: undefined };
 }
 
 /**

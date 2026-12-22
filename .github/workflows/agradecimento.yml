@@ -1,4 +1,4 @@
-# O AGRADECIMENTO NO PRIMEIRO MERGE DE CADA PESSOA.
+# O AGRADECIMENTO NO PRIMEIRO MERGE E NA PRIMEIRA ISSUE RESOLVIDA DE CADA PESSOA.
 #
 # Hoje o merge acontece em silêncio. Medido em 12/2026: de 359 autores de PR, 34%
 # deram estrela; entre quem fez fork para abrir PR em dezembro, 9%. Este workflow
@@ -8,6 +8,11 @@
 #
 # Um comentário por PESSOA, nunca por PR: em 14 dias houve 631 merges de 61
 # autores. Como isso vale sem estado guardado está no cabeçalho do script.
+#
+# A mesma regra vale para quem RELATA: a primeira issue sua fechada como `completed`
+# (nunca `not_planned`, nunca duplicada) ganha o mesmo comentário — e quem já foi
+# agradecido por PR não é de novo por issue, nem o contrário. Mesmo relógio, mesmo
+# sorteio, mesma âncora. Comentar em issue pede `issues: write`; em PR, `pull-requests: write`.
 #
 # Arquivo próprio, e não um job na `acolhida.yml`: ela diz três coisas "e nada
 # além", e o teste dela fixa um `run:` só, zero `uses:` e só `pull-requests: write`.
@@ -36,6 +41,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  issues: write
 
 # Duas rodadas ao mesmo tempo leriam o mesmo PR sem âncora e postariam duas vezes.
 concurrency:
@@ -54,13 +60,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Agradecer o primeiro merge de cada pessoa
+      - name: Agradecer o primeiro merge ou a primeira issue resolvida de cada pessoa
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           DONO: ${{ github.repository_owner }}
-          # Merges antes disto não contam: quem já contribuiu é agradecido no
-          # primeiro merge DEPOIS desta data.
+          # Merges e fechamentos antes disto não contam: quem já contribuiu é agradecido
+          # no primeiro merge (ou issue resolvida) DEPOIS desta data.
           #
           # A data tem de ficar DEPOIS do merge deste arquivo: quem mesclar algo
           # entre ela e o primeiro cron fica com um "merge anterior" fora da janela

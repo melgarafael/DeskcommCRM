@@ -10,22 +10,20 @@
  * (`HOSTS_DECLARADOS`, numa categoria fechada por nome), então um destino novo é
  * diff visível em dois lugares.
  */
+import { caminhoNoRepositorioDoProduto } from "@/lib/branding";
 
 /** A única tela interna para onde um recado pode levar. */
 export const TELA_DE_ATUALIZACAO = "/app/settings/atualizacao";
 
 /**
- * O repositório oficial. A raiz dele NÃO é destino: ela mostra o link de
- * parceiro do README. Só as páginas de versão e de aviso de segurança.
+ * As páginas do repositório oficial que um aviso pode abrir. A raiz dele NÃO é
+ * destino: ela mostra o link de parceiro do README. O endereço do repositório
+ * mora só em `lib/branding.ts`; aqui fica o que vem depois dele.
  */
-export const REPOSITORIO_DO_PRODUTO = "/melgarafael/DeskcommCRM";
-
-const CAMINHOS_DO_REPOSITORIO: readonly RegExp[] = [
-  new RegExp(`^${REPOSITORIO_DO_PRODUTO}/releases/tag/v\\d+\\.\\d+\\.\\d+$`),
-  new RegExp(`^${REPOSITORIO_DO_PRODUTO}/security/advisories/GHSA-[a-z0-9-]+$`),
+const PAGINAS_DO_REPOSITORIO: readonly RegExp[] = [
+  /^\/releases\/tag\/v\d+\.\d+\.\d+$/,
+  /^\/security\/advisories\/GHSA-[a-z0-9-]+$/,
 ];
-
-const HOST_DO_REPOSITORIO = "github.com";
 
 /** Hostname EXATO + começo de caminho, por segmento. */
 export interface DestinoDeOportunidade {
@@ -85,8 +83,8 @@ export function destinoPermitido(
     // Aviso crítico só leva a tela deste sistema.
     if (gravidade === "critico") return null;
     const externa = urlExterna(url);
-    if (!externa || externa.hostname !== HOST_DO_REPOSITORIO) return null;
-    return CAMINHOS_DO_REPOSITORIO.some((padrao) => padrao.test(externa.pathname)) ? externa.hostname : null;
+    const pagina = externa && caminhoNoRepositorioDoProduto(externa);
+    return externa && pagina && PAGINAS_DO_REPOSITORIO.some((padrao) => padrao.test(pagina)) ? externa.hostname : null;
   }
   const externa = urlExterna(url);
   if (!externa) return null;
@@ -96,4 +94,10 @@ export function destinoPermitido(
       (externa.pathname === d.caminho || externa.pathname.startsWith(`${d.caminho}/`)),
   );
   return casa ? externa.hostname : null;
+}
+
+/** O link leva ao repositório do produto? Com marca própria ele não vai à tela. */
+export function levaAoRepositorioDoProduto(url: string): boolean {
+  const externa = urlExterna(url);
+  return externa !== null && caminhoNoRepositorioDoProduto(externa) !== null;
 }

@@ -4,9 +4,18 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { DESTINOS_DE_OPORTUNIDADE, REPOSITORIO_DO_PRODUTO, TELA_DE_ATUALIZACAO, destinoPermitido } from "./destinos";
+import { DEFAULT_APP_NAME, enderecoDoPedidoDeEstrela } from "@/lib/branding";
 
-const GITHUB = `https://github.com${REPOSITORIO_DO_PRODUTO}`;
+import { DESTINOS_DE_OPORTUNIDADE, TELA_DE_ATUALIZACAO, destinoPermitido, levaAoRepositorioDoProduto } from "./destinos";
+
+// O endereço do repositório mora só em `lib/branding.ts`; o teste o pega da
+// única saída que o entrega, em vez de repetir o endereço aqui.
+const DO_PRODUTO = { name: DEFAULT_APP_NAME, logoUrl: null };
+const GITHUB = enderecoDoPedidoDeEstrela({
+  adminDaPlataforma: true,
+  marcaDaInstalacao: DO_PRODUTO,
+  marcaDaOrganizacao: DO_PRODUTO,
+}) as string;
 const PARCEIRO = [{ host: "www.parceiro.com.br", caminho: "/programa" }];
 
 describe("aviso crítico", () => {
@@ -76,5 +85,15 @@ describe("oportunidade", () => {
     expect(d("https://WWW.parceiro.com.br/programa")).toBeNull();
     expect(d("https://www.parceiro.com.br/programa/./cadastro")).toBeNull();
     expect(d(" https://www.parceiro.com.br/programa")).toBeNull();
+  });
+});
+
+describe("link para o repositório do produto", () => {
+  it("reconhece qualquer página do repositório, e só dele", () => {
+    expect(levaAoRepositorioDoProduto(`${GITHUB}/releases/tag/v1.170.0`)).toBe(true);
+    expect(levaAoRepositorioDoProduto(`${GITHUB}/issues/1`)).toBe(true);
+    expect(levaAoRepositorioDoProduto(TELA_DE_ATUALIZACAO)).toBe(false);
+    expect(levaAoRepositorioDoProduto(`${GITHUB}-outro/releases/tag/v1.170.0`)).toBe(false);
+    expect(levaAoRepositorioDoProduto("https://www.parceiro.com.br/programa")).toBe(false);
   });
 });
