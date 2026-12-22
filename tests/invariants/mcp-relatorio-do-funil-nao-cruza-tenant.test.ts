@@ -53,8 +53,8 @@ const pool = new pg.Pool({
   connectionString: `postgresql://postgres:postgres@127.0.0.1:${PORT}/postgres`,
   max: 3,
 });
-// O  devolve  (OID 20) como STRING e o PostgREST o devolve como
-// NÚMERO.  é , e  só soma número:
+// O `pg` devolve `bigint` (OID 20) como STRING e o PostgREST o devolve como
+// NÚMERO. `value_cents` é `bigint`, e `separarValoresDoPeriodo` só soma número:
 // sem isto o ganho de 12345 centavos sairia 0, defeito do dublê e não do produto.
 pg.types.setTypeParser(20, (valor) => (valor === null ? null : Number(valor)));
 
