@@ -157,6 +157,10 @@ export function ArquivoDaCampanha({
           void enviarArquivo(e.target.files?.[0]);
           e.target.value = "";
         }}
+        // Fora da ordem do Tab: o caminho do teclado é o botão visível
+        // ("Escolher arquivo" / "Trocar"). Sem isto o foco parava num
+        // elemento invisível. O <Label> e o `inputRef.click()` seguem abrindo.
+        tabIndex={-1}
         className="sr-only"
       />
 
@@ -221,17 +225,13 @@ export function ArquivoDaCampanha({
           </div>
         </div>
       ) : (
+        // A área é alvo de clique e de arraste para o mouse, mas NÃO é um
+        // controle: com o botão "Escolher arquivo" dentro, role="button" aqui
+        // seria nested-interactive no axe (o mesmo conserto do KanbanCard).
+        // O teclado e o leitor de tela usam o botão.
         <div
-          role="button"
-          tabIndex={enviando ? -1 : 0}
-          aria-disabled={enviando}
+          data-testid="dropzone-da-campanha"
           onClick={abrirSeletor}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              abrirSeletor();
-            }
-          }}
           onDragOver={(e) => {
             e.preventDefault();
             if (!enviando) setArrastando(true);

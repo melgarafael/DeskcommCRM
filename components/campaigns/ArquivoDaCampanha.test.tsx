@@ -47,13 +47,25 @@ describe("ArquivoDaCampanha — dropzone e prévia (#6888)", () => {
     expect(input.className).toContain("sr-only");
   });
 
+  it("teclado: nenhum controle dentro de outro e o input escondido fora do Tab (#6890)", () => {
+    render(<ArquivoDaCampanha valor={undefined} onChange={vi.fn()} />);
+
+    // nested-interactive (axe): um role=button com outro botão dentro.
+    for (const botao of screen.getAllByRole("button")) {
+      expect(botao.querySelector('button, [role="button"]')).toBeNull();
+    }
+    // O foco do Tab não pode parar num elemento invisível.
+    const input = screen.getByLabelText("Enviar um arquivo do computador");
+    expect(input).toHaveAttribute("tabindex", "-1");
+    // O caminho do teclado é o botão visível.
+    expect(screen.getByRole("button", { name: "Escolher arquivo" })).toBeTruthy();
+  });
+
   it("envia arquivo ao soltar na dropzone e notifica onChange", async () => {
     const onChange = vi.fn();
     render(<ArquivoDaCampanha valor={undefined} onChange={onChange} />);
 
-    const dropzone = screen.getByRole("button", {
-      name: /Arraste o arquivo aqui ou clique para escolher/i,
-    });
+    const dropzone = screen.getByTestId("dropzone-da-campanha");
     const file = new File([new Uint8Array([1, 2, 3])], "natal-2026.png", { type: "image/png" });
     fireEvent.drop(dropzone, { dataTransfer: { files: [file] } });
 
