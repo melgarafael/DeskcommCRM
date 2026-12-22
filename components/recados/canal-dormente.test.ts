@@ -66,13 +66,33 @@ describe("as regras de tela", () => {
     expect(chavesNaTela(prefs(true, true, false))).toEqual({ avisos: true, oportunidades: false });
   });
 
-  it("o pedido leva sempre as três chaves, e a geral acompanha", () => {
-    expect(pedidoDeChaves({ avisos: false, oportunidades: false })).toEqual({
+  it("o pedido nomeia só o que o gesto muda — a outra aba pode ter mexido no resto", () => {
+    // Tudo ligado, "Não receber oportunidades": nem a geral nem os avisos vão no pedido.
+    expect(pedidoDeChaves({ avisos: true, oportunidades: false }, prefs(true, true, true))).toEqual({ oportunidades: false });
+    expect(pedidoDeChaves({ avisos: true, oportunidades: true }, prefs(true, true, false))).toEqual({ oportunidades: true });
+    // Nada a mudar: pedido vazio, e quem chama não grava.
+    expect(pedidoDeChaves({ avisos: true, oportunidades: true }, prefs(true, true, true))).toEqual({});
+  });
+
+  it("a geral acompanha: desliga com o último tipo, e religar manda as três", () => {
+    expect(pedidoDeChaves({ avisos: false, oportunidades: false }, prefs(true, true, true))).toEqual({
       geral: false,
       avisos: false,
       oportunidades: false,
     });
-    expect(pedidoDeChaves({ avisos: true, oportunidades: false })).toEqual({
+    expect(pedidoDeChaves({ avisos: false, oportunidades: false }, prefs(true, true, false))).toEqual({
+      geral: false,
+      avisos: false,
+    });
+    // Com a geral desligada, os tipos gravados como ligados não aparecem na tela:
+    // religar só a geral os ligaria por tabela.
+    expect(pedidoDeChaves({ avisos: true, oportunidades: false }, prefs(false, true, true))).toEqual({
+      geral: true,
+      avisos: true,
+      oportunidades: false,
+    });
+    // Sem o painel lido, as três.
+    expect(pedidoDeChaves({ avisos: true, oportunidades: false }, undefined)).toEqual({
       geral: true,
       avisos: true,
       oportunidades: false,
@@ -93,6 +113,10 @@ describe("as regras de tela", () => {
     expect(estadoCurto(prefs(true, false, true), true)).toBe("desligado");
     expect(estadoCurto(prefs(false, true, true), true)).toBe("desligado");
     expect(estadoCurto(prefs(false, false, false, true), true)).toBe("travado");
+    // Só os avisos travados no `.env`: com marca própria é a única chave que existe.
+    const soAvisosTravados = { ...prefs(true, false, true), travadas: { geral: false, avisos: true, oportunidades: false } };
+    expect(estadoCurto(soAvisosTravados, true)).toBe("travado");
+    expect(estadoCurto(soAvisosTravados, false)).toBe("so_oportunidades");
     // A escolha gravada não muda: é ela que as escritas mandam de volta.
     expect(chavesNaTela(prefs(true, true, true))).toEqual({ avisos: true, oportunidades: true });
   });

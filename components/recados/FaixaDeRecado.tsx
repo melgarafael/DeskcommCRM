@@ -74,7 +74,8 @@ type FaseDaEstreia = "estreia" | "desligado" | "so_avisos";
 export function FaixaDeRecado() {
   const t = useT();
   const router = useRouter();
-  const { data: painel } = useRecados();
+  // `lidoEm` muda a cada leitura do painel que deu certo.
+  const { data: painel, dataUpdatedAt: lidoEm } = useRecados();
   const acoes = useAcoesDosRecados();
   const inicioDoTexto = useRef<HTMLSpanElement | null>(null);
   const topoLivre = useTopoLivre();
@@ -100,13 +101,15 @@ export function FaixaDeRecado() {
   const chaveDaComum = faixa && faixa.tipo !== "seguranca" && faixa.tipo !== "estreia" ? faixa.ids.join(",") : null;
   const comumNaTela = !estreiaNaTela && chaveDaComum !== null && chaveDaComum !== comumFechada && topoLivre;
 
-  // Só o que foi DESENHADO conta. A falha fica calada de propósito: ninguém
-  // clicou em nada, e a próxima vez que a faixa for desenhada avisa de novo.
+  // Só o que foi DESENHADO conta. Ninguém clicou em nada, então a falha não vira
+  // aviso na tela — mas também não se perde: o registro que não chegou é tentado
+  // de novo a cada leitura do painel (`lidoEm`), enquanto a faixa estiver
+  // desenhada. Sem ele a estreia nunca começa a contar as 24 h.
   useEffect(() => {
     if (!estreiaNaTela || avisadas.current.has("estreia")) return;
     avisadas.current.add("estreia");
     acoes.estreia("aviso_exibido").catch(() => avisadas.current.delete("estreia"));
-  }, [estreiaNaTela, acoes]);
+  }, [estreiaNaTela, acoes, lidoEm]);
 
   // A de segurança não espera o topo: conta como exibida assim que é escolhida.
   const exibida = faixa?.tipo === "seguranca" ? `seguranca:${faixa.ids.join(",")}` : comumNaTela ? chaveDaComum : null;
@@ -114,7 +117,7 @@ export function FaixaDeRecado() {
     if (!faixa || exibida === null || avisadas.current.has(exibida)) return;
     avisadas.current.add(exibida);
     acoes.faixa("exibida", faixa.ids).catch(() => avisadas.current.delete(exibida));
-  }, [exibida, faixa, acoes]);
+  }, [exibida, faixa, acoes, lidoEm]);
 
   const focarOIcone = () => document.getElementById(ID_DO_ICONE_DE_RECADOS)?.focus();
   const focarOTexto = () => requestAnimationFrame(() => inicioDoTexto.current?.focus());
@@ -311,7 +314,10 @@ export function FaixaDeRecado() {
                         antesDeDesligar.avisos,
                         antesDeDesligar.oportunidades,
                         "estreia",
-                        t("Desfeito. Os recados continuam ligados."),
+                        // "Continuam ligados" só é verdade se algo estava ligado antes.
+                        antesDeDesligar.avisos || (antesDeDesligar.oportunidades && !painel.marca_propria)
+                          ? t("Desfeito. Os recados continuam ligados.")
+                          : t("Desfeito. Os recados continuam desligados."),
                       )
                     }
                   >

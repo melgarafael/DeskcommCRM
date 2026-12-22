@@ -11,17 +11,24 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+type Resposta = {
+  data: Record<string, unknown> | null;
+  error: { code: string; message: string } | null;
+};
+
 const banco = vi.hoisted(() => ({
-  resposta: { data: null, error: null } as {
-    data: Record<string, unknown> | null;
-    error: { code: string; message: string } | null;
-  },
+  resposta: { data: null, error: null } as Resposta,
+  /** Quando há, a N-ésima leitura responde `fila[N]` (e as seguintes, `resposta`). */
+  fila: [] as Resposta[],
+  semeadura: { data: null, error: null } as Resposta,
+  semeaduras: 0,
   lanca: false,
   leituras: 0,
+  // Sem `APP_NAME`/`APP_LOGO_URL`/`APP_ACCENT_HEX`: nada a semear, só a leitura.
+  env: {} as { APP_NAME?: string },
 }));
 
-// Sem `APP_NAME`/`APP_LOGO_URL`/`APP_ACCENT_HEX`: nada a semear, só a leitura.
-vi.mock("@/lib/env", () => ({ env: {} }));
+vi.mock("@/lib/env", () => ({ env: banco.env }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => {
@@ -30,10 +37,18 @@ vi.mock("@/lib/supabase/admin", () => ({
       abortSignal: (_sinal: AbortSignal) => consulta,
       maybeSingle: async () => {
         banco.leituras += 1;
-        return banco.resposta;
+        return banco.fila.shift() ?? banco.resposta;
       },
     };
-    return { from: () => ({ select: () => ({ eq: () => consulta }) }) };
+    const semeadura = {
+      select: () => ({
+        maybeSingle: async () => {
+          banco.semeaduras += 1;
+          return banco.semeadura;
+        },
+      }),
+    };
+    return { from: () => ({ select: () => ({ eq: () => consulta }), insert: () => semeadura }) };
   },
 }));
 
@@ -52,8 +67,12 @@ const LINHA = {
 
 beforeEach(() => {
   banco.resposta = { data: null, error: null };
+  banco.fila = [];
+  banco.semeadura = { data: null, error: null };
+  banco.semeaduras = 0;
   banco.lanca = false;
   banco.leituras = 0;
+  delete banco.env.APP_NAME;
   invalidarMarcaDaInstalacao();
 });
 
@@ -86,5 +105,39 @@ describe("marcaDaInstalacaoOuErro", () => {
     await expect(marcaDaInstalacao()).resolves.toEqual(LINHA); // a tela segue com o memo
     await expect(marcaDaInstalacaoOuErro()).resolves.toBe("erro"); // a decisão fechada, não
     expect(banco.leituras).toBe(2);
+  });
+});
+
+describe("a releitura depois de perder a corrida da semeadura", () => {
+  const CORRIDA_PERDIDA: Resposta = { data: null, error: { code: "23505", message: "duplicate key" } };
+  const FORA_DO_AR: Resposta = { data: null, error: { code: "PGRST000", message: "fora do ar" } };
+
+  /** Sem linha na primeira leitura, `.env` com marca: semeia — e outro render semeou antes. */
+  function perderACorrida(relida: Resposta) {
+    banco.env.APP_NAME = "Acme CRM";
+    banco.fila = [{ data: null, error: null }, relida];
+    banco.semeadura = CORRIDA_PERDIDA;
+  }
+
+  it("a releitura que falha é \"erro\" para quem decide por falha fechada", async () => {
+    perderACorrida(FORA_DO_AR);
+    await expect(marcaDaInstalacaoOuErro()).resolves.toBe("erro");
+    expect(banco.semeaduras).toBe(1);
+    expect(banco.leituras).toBe(2);
+  });
+
+  it("a mesma falha, para quem pinta a tela, segue sendo null — e não entra no memo", async () => {
+    perderACorrida(FORA_DO_AR);
+    await expect(marcaDaInstalacao()).resolves.toBeNull();
+    // A leitura seguinte vai ao banco de novo: a falha não foi guardada como fato.
+    banco.resposta = { data: { ...LINHA, seeded_from_env: true }, error: null };
+    await expect(marcaDaInstalacao()).resolves.toMatchObject({ app_name: "Acme CRM" });
+    expect(banco.leituras).toBe(3);
+  });
+
+  it("controle: a releitura que dá certo devolve a linha que o outro render semeou", async () => {
+    const semeada = { ...LINHA, seeded_from_env: true };
+    perderACorrida({ data: semeada, error: null });
+    await expect(marcaDaInstalacaoOuErro()).resolves.toEqual(semeada);
   });
 });

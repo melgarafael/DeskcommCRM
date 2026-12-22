@@ -45,6 +45,14 @@ export const TEXTOS_RECADOS = {
     es: "Recados descargados.",
     en: "Notices fetched.",
   },
+  "A busca falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema.": {
+    es: "La descarga falló. Tu sistema lo intenta de nuevo más tarde, cuando abras el sistema.",
+    en: "The fetch failed. Your system tries again later, when you open the system.",
+  },
+  "Pedido registrado. A busca ainda não aconteceu.": {
+    es: "Pedido registrado. La descarga todavía no ocurrió.",
+    en: "Request recorded. The fetch has not happened yet.",
+  },
   "Recados": {
     es: "Recados",
     en: "Notices",
@@ -249,9 +257,17 @@ export const TEXTOS_RECADOS = {
     es: "Tu sistema descarga. Nadie envía.",
     en: "Your system fetches. Nobody sends.",
   },
-  "No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa um arquivo de recados, igual para todo mundo. Nada entra no seu servidor por iniciativa de outra pessoa.": {
-    es: "Como máximo cada 6 horas, y solo cuando abres el sistema, descarga un archivo de recados, igual para todos. Nada entra en tu servidor por iniciativa de otra persona.",
-    en: "At most every 6 hours, and only when you open the system, it downloads a notices file, the same for everyone. Nothing enters your server on someone else's initiative.",
+  "Só quando você abre o sistema, ele baixa um arquivo de recados, igual para todo mundo.": {
+    es: "Solo cuando abres el sistema, descarga un archivo de recados, igual para todos.",
+    en: "Only when you open the system, it downloads a notices file, the same for everyone.",
+  },
+  "O normal é no máximo uma busca a cada 6 horas. Ele busca antes disso 1 hora depois de uma busca que falhou, quando o servidor reinicia e quando você desliga e religa os recados.": {
+    es: "Lo normal es como máximo una descarga cada 6 horas. Descarga antes de eso 1 hora después de una descarga que falló, cuando el servidor se reinicia y cuando desactivas y reactivas los recados.",
+    en: "Normally it fetches at most once every 6 hours. It fetches sooner 1 hour after a fetch that failed, when the server restarts, and when you turn notices off and back on.",
+  },
+  "Nada entra no seu servidor por iniciativa de outra pessoa.": {
+    es: "Nada entra en tu servidor por iniciativa de otra persona.",
+    en: "Nothing enters your server on someone else's initiative.",
   },
   "São dois tipos, e um deles é comercial.": {
     es: "Son dos tipos, y uno de ellos es comercial.",
@@ -389,6 +405,10 @@ export const TEXTOS_RECADOS = {
     es: "Deshecho. Los recados siguen activados.",
     en: "Undone. Notices stay on.",
   },
+  "Desfeito. Os recados continuam desligados.": {
+    es: "Deshecho. Los recados siguen desactivados.",
+    en: "Undone. Notices stay off.",
+  },
   "Recado novo": {
     es: "Recado nuevo",
     en: "New notice",
@@ -501,13 +521,17 @@ export const TEXTOS_RECADOS = {
     es: "Los dos interruptores fueron desactivados en el archivo de configuración del servidor, que prevalece sobre esta pantalla. Este sistema no descarga el archivo de recados.",
     en: "Both switches were turned off in the server configuration file, which overrides this screen. This system does not fetch the notices file.",
   },
+  "A chave foi desligada no arquivo de configuração do servidor, que vale acima desta tela. Este sistema não busca o arquivo de recados.": {
+    es: "El interruptor fue desactivado en el archivo de configuración del servidor, que prevalece sobre esta pantalla. Este sistema no descarga el archivo de recados.",
+    en: "The switch was turned off in the server configuration file, which overrides this screen. This system does not fetch the notices file.",
+  },
   "Correções e falhas de segurança não serão avisadas aqui.": {
     es: "Las correcciones y fallas de seguridad no se avisarán aquí.",
     en: "Fixes and security flaws will not be announced here.",
   },
-  "No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa o arquivo de recados.": {
-    es: "Como máximo cada 6 horas, y solo cuando abres el sistema, descarga el archivo de recados.",
-    en: "At most every 6 hours, and only when you open the system, it downloads the notices file.",
+  "Só quando você abre o sistema, ele baixa o arquivo de recados.": {
+    es: "Solo cuando abres el sistema, descarga el archivo de recados.",
+    en: "Only when you open the system, it downloads the notices file.",
   },
   "Oportunidades desligadas. Nenhuma oportunidade aparece mais, nem as que já tinham chegado.": {
     es: "Oportunidades desactivadas. Ya no aparece ninguna oportunidad, ni las que ya habían llegado.",
@@ -565,9 +589,9 @@ export const TEXTOS_RECADOS = {
     es: "Qué hace este sistema",
     en: "What this system does",
   },
-  "No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa um arquivo de recados. É o mesmo arquivo para todo mundo.": {
-    es: "Como máximo cada 6 horas, y solo cuando abres el sistema, descarga un archivo de recados. Es el mismo archivo para todos.",
-    en: "At most every 6 hours, and only when you open the system, it downloads a notices file. It is the same file for everyone.",
+  "Só quando você abre o sistema, ele baixa um arquivo de recados. É o mesmo arquivo para todo mundo.": {
+    es: "Solo cuando abres el sistema, descarga un archivo de recados. Es el mismo archivo para todos.",
+    en: "Only when you open the system, it downloads a notices file. It is the same file for everyone.",
   },
   "Quando começa": {
     es: "Cuándo empieza",

@@ -1,11 +1,19 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FaixasDeCima } from "@/components/shell/FaixasDeCima";
+import { ApiError } from "@/lib/api/types";
 import type { Faixa } from "@/lib/recados/faixa";
 import type { PainelDosRecados } from "@/lib/recados/painel";
-import { aviso, oportunidade, painelDeTeste, renderComConsultas, situacaoDeTeste } from "@/tests/helpers/recados";
+import {
+  aviso,
+  comChavesAplicadas,
+  oportunidade,
+  painelDeTeste,
+  renderComConsultas,
+  situacaoDeTeste,
+} from "@/tests/helpers/recados";
 
 import type * as Dados from "./dados";
 import { abrirRecados } from "./dados";
@@ -19,12 +27,14 @@ const api = vi.hoisted(() => ({
   post: vi.fn(),
   patch: vi.fn(),
   refresh: vi.fn(),
+  desafio: vi.fn(),
 }));
 
 vi.mock("@/lib/api/client", () => ({ apiClient: api }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: api.refresh }) }));
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
+vi.mock("@/lib/auth/ir-ao-desafio-de-mfa", () => ({ irAoDesafioDeMfa: api.desafio }));
 vi.mock("./regras", async (original) => ({
   ...(await original<typeof Regras>()),
   get URL_DO_VIDEO_DA_APRESENTACAO() {
@@ -71,8 +81,20 @@ beforeEach(() => {
   api.video = "";
   api.get.mockImplementation(async () => ({ data: api.painel }));
   api.post.mockResolvedValue({ data: {} });
-  api.patch.mockResolvedValue({ data: {} });
+  api.patch.mockImplementation(async (caminho: string, corpo: unknown) => {
+    if (caminho.endsWith("/preferencias")) api.painel = comChavesAplicadas(api.painel as PainelDosRecados, corpo);
+    return { data: {} };
+  });
 });
+
+/** Uma leitura nova do painel, como a que o foco na janela ou outra escrita provocam. */
+async function relerOPainel(cliente: ReturnType<typeof renderComConsultas>["cliente"]) {
+  // A hora da leitura é o que a faixa observa: a nova não pode cair no mesmo milissegundo.
+  await act(async () => {
+    await new Promise((resolver) => setTimeout(resolver, 5));
+    await cliente.invalidateQueries({ queryKey: ["recados"] });
+  });
+}
 
 afterEach(() => {
   cleanup();
@@ -177,6 +199,36 @@ describe("o convívio com as outras faixas do topo", () => {
   });
 });
 
+describe("o registro do que a tela mostrou não se perde calado", () => {
+  it("`aviso_exibido` que não chegou é tentado de novo a cada leitura do painel, até chegar", async () => {
+    api.post.mockRejectedValueOnce(new ApiError(503, "internal_error", undefined, "req-1"));
+    const { cliente } = montar(ESTREIA);
+    await waitFor(() => expect(pedidosEm(api.post, "/estreia")).toEqual([{ evento: "aviso_exibido" }]));
+    // Ninguém clicou: a falha não vira aviso nem desafio de código.
+    expect(api.desafio).not.toHaveBeenCalled();
+
+    await relerOPainel(cliente);
+    await waitFor(() =>
+      expect(pedidosEm(api.post, "/estreia")).toEqual([{ evento: "aviso_exibido" }, { evento: "aviso_exibido" }]),
+    );
+    // Chegou: as leituras seguintes não repetem.
+    await relerOPainel(cliente);
+    expect(pedidosEm(api.post, "/estreia")).toHaveLength(2);
+  });
+
+  it("`exibida` que não chegou é tentada de novo a cada leitura do painel, até chegar", async () => {
+    api.post.mockRejectedValueOnce(new ApiError(503, "internal_error", undefined, "req-1"));
+    const { cliente } = montar(painelDeTeste({ faixa: faixa("aviso", ["a1"], 1), recados: [aviso("a1")] }));
+    const exibida = { evento: "exibida", ids: ["a1"] };
+    await waitFor(() => expect(pedidosEm(api.post, "/faixa")).toEqual([exibida]));
+
+    await relerOPainel(cliente);
+    await waitFor(() => expect(pedidosEm(api.post, "/faixa")).toEqual([exibida, exibida]));
+    await relerOPainel(cliente);
+    expect(pedidosEm(api.post, "/faixa")).toHaveLength(2);
+  });
+});
+
 describe("a estreia não libera a busca por acidente", () => {
   it("\"Ver como funciona\" abre a apresentação e NÃO chama `pediu_para_ver`", async () => {
     montar(ESTREIA);
@@ -243,6 +295,29 @@ describe("a estreia não libera a busca por acidente", () => {
       oportunidades: true,
       origem: "estreia",
     });
+    expect(screen.getByText("Desfeito. Os recados continuam ligados.")).toBeInTheDocument();
+  });
+
+  it("\"Desfazer\" com tudo já desligado antes não anuncia \"continuam ligados\", nem grava nada", async () => {
+    // A faixa chegou a ser desenhada, e as chaves foram desligadas em outra aba.
+    montar({
+      ...ESTREIA,
+      preferencias: { ...ESTREIA.preferencias, geral: false, avisos: false, oportunidades: false },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Desligar" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Desfazer" }));
+    expect(await screen.findByText("Desfeito. Os recados continuam desligados.")).toBeInTheDocument();
+    expect(screen.queryByText("Desfeito. Os recados continuam ligados.")).toBeNull();
+    expect(pedidosEm(api.patch, "/preferencias")).toEqual([]);
+  });
+
+  it("\"Desligar\" recusado com `mfa_required` leva ao desafio do código, e a faixa não finge que desligou", async () => {
+    api.patch.mockRejectedValueOnce(new ApiError(403, "mfa_required", undefined, "req-1"));
+    montar(ESTREIA);
+    fireEvent.click(await screen.findByRole("button", { name: "Desligar" }));
+    await waitFor(() => expect(api.desafio).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("Recados desligados.")).toBeNull();
+    expect(screen.getByText("Novo nesta versão: recados.")).toBeInTheDocument();
   });
 
   it("\"Desfazer\" devolve o que valia antes — não liga a chave que já estava desligada", async () => {

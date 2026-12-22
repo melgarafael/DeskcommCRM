@@ -4,7 +4,7 @@
  *
  * Quem chama já conferiu `podeVerRecados`.
  */
-import { gravarLinhasDaInstalacao } from "@/lib/instalacao/config";
+import { gravarLinhasDaInstalacao, gravarSeAusente } from "@/lib/instalacao/config";
 
 import { recadosEmMemoria } from "./busca";
 import { CHAVE, apagarFaixaEmExibicao, faixaParaGravar, gravarUmaVez, iso, lerEstadoDosRecados, marcasParaGravar } from "./estado";
@@ -12,7 +12,7 @@ import { chavesEmVigor } from "./chaves";
 import type { EventoDaEstreia } from "./estreia";
 import { aplicarEventoDaFaixa, aplicarMarcas, type MarcaPedida } from "./faixa";
 import type { Chaves, Interruptor, PedidoDeEscolha } from "./preferencias";
-import { aplicarEscolha } from "./preferencias";
+import { INTERRUPTORES, aplicarEscolha, resolverPreferencias } from "./preferencias";
 import { ambienteDosRecados, lerContextoDosRecados, vistaDosRecados } from "./painel";
 
 type Falha = { readonly ok: false; readonly motivo: "erro_interno" };
@@ -40,9 +40,21 @@ export async function registrarEventoDaEstreia(
   return { ok: true, gravou };
 }
 
+const LINHA_DO_INTERRUPTOR: Readonly<Record<Interruptor, string>> = {
+  geral: CHAVE.GERAL,
+  avisos: CHAVE.AVISOS,
+  oportunidades: CHAVE.OPORTUNIDADES,
+};
+
 /**
- * `PATCH .../preferencias`. Grava as TRÊS linhas; com `origem: "configuracoes"` e
- * alguma chave passando a ligada, grava também o pedido para ver.
+ * `PATCH .../preferencias`. Depois da primeira escolha as TRÊS linhas existem;
+ * com `origem: "configuracoes"` e alguma chave passando a ligada, grava também o
+ * pedido para ver.
+ *
+ * Só as chaves que o pedido NOMEOU são sobrescritas. As outras são gravadas
+ * apenas se ainda não têm linha: entre a leitura e a gravação cabe outra escolha
+ * (outra aba, outro aparelho), e regravar o que este pedido não nomeou com o
+ * valor lido antes religaria o que a outra acabou de desligar.
  */
 export async function alterarPreferencias(
   pedido: PedidoDeEscolha,
@@ -55,11 +67,32 @@ export async function alterarPreferencias(
 > {
   const estado = await lerEstadoDosRecados(chavesEmVigor().map((c) => c.id));
   if (estado === "erro") return FALHA;
-  const escolha = aplicarEscolha(pedido, estado.linhas, ambienteDosRecados());
+  const ambiente = ambienteDosRecados();
+  const escolha = aplicarEscolha(pedido, estado.linhas, ambiente);
   if (!escolha.ok) return escolha;
-  if (!(await gravarLinhasDaInstalacao(escolha.linhas, ator))) return FALHA;
+
+  const ficaram = new Map(estado.linhas);
+  const nomeadas: Record<string, string> = {};
+  for (const interruptor of INTERRUPTORES) {
+    const linha = LINHA_DO_INTERRUPTOR[interruptor];
+    const valor = escolha.linhas[linha];
+    if (valor === undefined) return FALHA;
+    if (pedido[interruptor] !== undefined) {
+      nomeadas[linha] = valor;
+      ficaram.set(linha, valor);
+    } else if (!estado.linhas.has(linha)) {
+      // Sem linha na leitura: grava o que valia, e fica com o que estiver lá se
+      // outra escolha chegou primeiro.
+      const ficou = await gravarSeAusente(linha, valor, { ehSegredo: false });
+      if (ficou === null) return FALHA;
+      ficaram.set(linha, ficou);
+    }
+  }
+  if (!(await gravarLinhasDaInstalacao(nomeadas, ator))) return FALHA;
   if (escolha.pediuParaVer && (await gravarUmaVez(CHAVE.PEDIU_PARA_VER_EM, agora)) === "erro") return FALHA;
-  return { ok: true, de: escolha.de, para: escolha.para, pediuParaVer: escolha.pediuParaVer };
+
+  const { geral, avisos, oportunidades } = resolverPreferencias(ficaram, ambiente);
+  return { ok: true, de: escolha.de, para: { geral, avisos, oportunidades }, pediuParaVer: escolha.pediuParaVer };
 }
 
 /** `POST .../faixa`. Só os ids da faixa que o servidor escolhe AGORA contam. */

@@ -29,6 +29,19 @@ const contexto = (aviso: boolean, oportunidade: boolean, travadaGeral = false) =
   },
 });
 
+/** Só a chave dos avisos travada no `.env`; a de oportunidades segue ligada. */
+const soAvisosTravados = (marcaPropria: boolean) => ({
+  aviso: false,
+  oportunidade: !marcaPropria,
+  marcaPropria,
+  preferencias: {
+    geral: true,
+    avisos: false,
+    oportunidades: true,
+    travadas: { geral: false, avisos: true, oportunidades: false },
+  },
+});
+
 afterEach(cleanup);
 
 describe("o cartão Recados do hub de Configurações", () => {
@@ -39,6 +52,9 @@ describe("o cartão Recados do hub de Configurações", () => {
     // Desligado continua sendo porta: é por aqui que se religa.
     [contexto(false, false), "Desligado"],
     [contexto(false, false, true), "Desligado no servidor"],
+    // Com marca própria a chave dos avisos é a única que existe: travada, é o servidor que desligou.
+    [soAvisosTravados(true), "Desligado no servidor"],
+    [soAvisosTravados(false), "Só oportunidades"],
     ["erro", "Desligado"],
   ])("o selo diz o estado (%#)", async (ctx, selo) => {
     servidor.contexto.mockResolvedValue(ctx);

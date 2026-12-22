@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -15,6 +16,7 @@ import { cn } from "@/lib/utils";
 
 import {
   abrirRecados,
+  CONSULTA_DOS_RECADOS,
   marcarRecusaVista,
   quemAbriuOsRecados,
   useAcoesDosRecados,
@@ -77,8 +79,10 @@ function Nota({ tom, children }: { tom: "neutro" | "seguranca"; children: ReactN
 export function GavetaDeRecados() {
   const t = useT();
   const vista = useVistaDosRecados();
-  const { data: painel, isError } = useRecados();
+  // `lidoEm` muda a cada leitura do painel que deu certo.
+  const { data: painel, isError, dataUpdatedAt: lidoEm } = useRecados();
   const acoes = useAcoesDosRecados();
+  const consultas = useQueryClient();
   const titulo = useRef<HTMLHeadingElement | null>(null);
   const pedidas = useRef(new Set<string>());
   const [anuncio, setAnuncio] = useState("");
@@ -106,8 +110,10 @@ export function GavetaDeRecados() {
   }, [tipoDaVista, idAberto]);
 
   // Marcas de leitura: abrir a lista marca os comuns; o crítico só ao ser
-  // aberto. Falha calada de propósito — ninguém pediu nada, e a próxima
-  // abertura tenta de novo.
+  // aberto. Ninguém pediu nada, então a falha não vira aviso — e a tela segue
+  // honesta sozinha: sem a marca gravada, o recado continua "Novo" e o ponto do
+  // ícone continua aceso. A marca que não chegou é tentada de novo a cada
+  // leitura do painel (`lidoEm`) com a gaveta aberta, e na próxima abertura.
   useEffect(() => {
     if (!painel || tipoDaVista === null) return;
     const pedir = (chave: string, pedido: () => Promise<void>) => {
@@ -126,7 +132,7 @@ export function GavetaDeRecados() {
       }
     }
     if (noPainel && !noPainel.visto) pedir(noPainel.id, () => acoes.marcas({ [noPainel.id]: "visto" }));
-  }, [painel, tipoDaVista, noPainel, acoes]);
+  }, [painel, tipoDaVista, noPainel, acoes, lidoEm]);
 
   async function verOsRecados() {
     try {
@@ -135,7 +141,20 @@ export function GavetaDeRecados() {
       avisarFalhaDeEscrita(erro);
       return;
     }
-    setAnuncio(t("Recados buscados."));
+    // O pedido foi gravado e o painel, relido — e é a releitura que busca. O
+    // anúncio diz o que ela trouxe, não o que se esperava dela.
+    const situacao = consultas.getQueryData<PainelDosRecados>(CONSULTA_DOS_RECADOS)?.estado.situacao;
+    setAnuncio(
+      situacao === "ok"
+        ? t("Recados buscados.")
+        : situacao === "recusado"
+          ? t("Um arquivo de recados foi recusado porque não pôde ser confirmado.")
+          : situacao === "atualize"
+            ? t("Atualize o sistema para voltar a receber recados.")
+            : situacao !== undefined && buscaFalhou(situacao)
+              ? t("A busca falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema.")
+              : t("Pedido registrado. A busca ainda não aconteceu."),
+    );
     abrirRecados({ tipo: "lista" });
   }
 
@@ -581,9 +600,11 @@ function Apresentacao({ painel, aoVerOsRecados }: { painel: PainelDosRecados; ao
       <ol className="flex flex-col gap-3 text-sm">
         <li>
           <strong>{t("Seu sistema busca. Ninguém envia.")}</strong>{" "}
+          {t("Só quando você abre o sistema, ele baixa um arquivo de recados, igual para todo mundo.")}{" "}
           {t(
-            "No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa um arquivo de recados, igual para todo mundo. Nada entra no seu servidor por iniciativa de outra pessoa.",
-          )}
+            "O normal é no máximo uma busca a cada 6 horas. Ele busca antes disso 1 hora depois de uma busca que falhou, quando o servidor reinicia e quando você desliga e religa os recados.",
+          )}{" "}
+          {t("Nada entra no seu servidor por iniciativa de outra pessoa.")}
         </li>
         <li>
           {soAvisos ? (

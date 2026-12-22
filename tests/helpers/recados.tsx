@@ -51,6 +51,21 @@ export function painelDeTeste(mudancas: Partial<PainelDosRecados> = {}): PainelD
   };
 }
 
+/**
+ * O painel depois de um `PATCH .../preferencias`, como o servidor o aplica: só as
+ * chaves que o corpo NOMEOU mudam. O dublê da API usa isto para a releitura
+ * devolver o que ficou gravado — é contra ela que a tela mede o gesto seguinte.
+ */
+export function comChavesAplicadas(painel: PainelDosRecados, corpo: unknown): PainelDosRecados {
+  const pedido = corpo as Partial<Record<"geral" | "avisos" | "oportunidades", boolean>>;
+  const nomeadas = Object.fromEntries(
+    (["geral", "avisos", "oportunidades"] as const).flatMap((chave) =>
+      pedido[chave] === undefined ? [] : [[chave, pedido[chave]]],
+    ),
+  );
+  return { ...painel, preferencias: { ...painel.preferencias, ...nomeadas } };
+}
+
 export function renderComConsultas(ui: ReactElement) {
   const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const embrulhar = (no: ReactElement) => <QueryClientProvider client={cliente}>{no}</QueryClientProvider>;

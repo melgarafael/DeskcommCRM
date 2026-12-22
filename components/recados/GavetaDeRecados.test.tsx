@@ -3,8 +3,16 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api/types";
 import type { PainelDosRecados, SituacaoDosRecados } from "@/lib/recados/painel";
-import { aviso, oportunidade, painelDeTeste, renderComConsultas, situacaoDeTeste } from "@/tests/helpers/recados";
+import {
+  aviso,
+  comChavesAplicadas,
+  oportunidade,
+  painelDeTeste,
+  renderComConsultas,
+  situacaoDeTeste,
+} from "@/tests/helpers/recados";
 
 import { abrirRecados, type VistaDosRecados } from "./dados";
 import { GavetaDeRecados } from "./GavetaDeRecados";
@@ -17,6 +25,7 @@ const api = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   patch: vi.fn(),
+  desafio: vi.fn(),
 }));
 
 vi.mock("@/lib/api/client", () => ({ apiClient: api }));
@@ -31,6 +40,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
+vi.mock("@/lib/auth/ir-ao-desafio-de-mfa", () => ({ irAoDesafioDeMfa: api.desafio }));
 vi.mock("./regras", async (original) => ({
   ...(await original<typeof Regras>()),
   get URL_DO_VIDEO_DA_APRESENTACAO() {
@@ -41,10 +51,13 @@ vi.mock("./regras", async (original) => ({
 const pedidosEm = (mock: typeof api.post, rota: string) =>
   mock.mock.calls.filter(([caminho]) => String(caminho).endsWith(rota)).map(([, corpo]) => corpo);
 
+let consultas: ReturnType<typeof renderComConsultas>["cliente"];
+
 /** O ícone montado, com o painel já carregado; `vista` abre a gaveta direto numa vista. */
 async function montar(painel: PainelDosRecados, vista?: VistaDosRecados) {
   api.painel = painel;
   const { cliente } = renderComConsultas(<RecadosNoCabecalho />);
+  consultas = cliente;
   // O painel chegou ao cache; o react-query avisa quem observa num `setTimeout(0)`
   // agendado ANTES do nosso, então depois deste `act` o ícone já está com o dado.
   await waitFor(() => expect(cliente.getQueryData(["recados"])).toBeDefined());
@@ -64,7 +77,10 @@ beforeEach(() => {
   api.video = "";
   api.get.mockImplementation(async () => ({ data: api.painel }));
   api.post.mockResolvedValue({ data: {} });
-  api.patch.mockResolvedValue({ data: {} });
+  api.patch.mockImplementation(async (caminho: string, corpo: unknown) => {
+    if (caminho.endsWith("/preferencias")) api.painel = comChavesAplicadas(api.painel as PainelDosRecados, corpo);
+    return { data: {} };
+  });
 });
 
 afterEach(() => {
@@ -145,17 +161,48 @@ describe("o ícone de recados", () => {
 });
 
 describe("a lista, em cada situação", () => {
+  const ANTES_DE_PEDIR = comSituacao("nunca_buscou", {
+    estreia: { apresentacao_vista: true, busca_liberada: false, ja_buscou: false },
+  });
+
   it("estreia antes de \"Ver os recados\": nada foi buscado, e o botão é quem pede", async () => {
-    await montar(
-      comSituacao("nunca_buscou", { estreia: { apresentacao_vista: true, busca_liberada: false, ja_buscou: false } }),
-      { tipo: "lista" },
-    );
+    await montar(ANTES_DE_PEDIR, { tipo: "lista" });
     expect(await screen.findByText("Nada foi buscado ainda.")).toBeInTheDocument();
     expect(pedidosEm(api.post, "/estreia")).toEqual([]);
 
+    // O servidor busca na releitura que vem depois do pedido.
+    api.post.mockImplementationOnce(async () => {
+      api.painel = comSituacao("ok");
+      return { data: {} };
+    });
     fireEvent.click(screen.getByRole("button", { name: "Ver os recados" }));
     await waitFor(() => expect(pedidosEm(api.post, "/estreia")).toEqual([{ evento: "pediu_para_ver" }]));
     expect(await screen.findByText("Recados buscados.")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["indisponivel", "A busca falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema."],
+    ["recusado", "Um arquivo de recados foi recusado porque não pôde ser confirmado."],
+    ["atualize", "Atualize o sistema para voltar a receber recados."],
+    // A releitura não buscou (ou nem chegou): o pedido ficou, a busca não.
+    ["nunca_buscou", "Pedido registrado. A busca ainda não aconteceu."],
+  ] as const)("\"Ver os recados\" anuncia o que a busca deu: `%s` não vira \"Recados buscados.\"", async (situacao, anuncio) => {
+    await montar(ANTES_DE_PEDIR, { tipo: "lista" });
+    api.post.mockImplementationOnce(async () => {
+      api.painel = comSituacao(situacao, { estreia: { apresentacao_vista: true, busca_liberada: true, ja_buscou: true } });
+      return { data: {} };
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Ver os recados" }));
+    await waitFor(() => expect(document.querySelector("[aria-live=polite]")).toHaveTextContent(anuncio));
+    expect(screen.queryByText("Recados buscados.")).toBeNull();
+  });
+
+  it("\"Ver os recados\" recusado com `mfa_required` leva ao desafio do código e não anuncia busca", async () => {
+    await montar(ANTES_DE_PEDIR, { tipo: "lista" });
+    api.post.mockRejectedValueOnce(new ApiError(403, "mfa_required", undefined, "req-1"));
+    fireEvent.click(await screen.findByRole("button", { name: "Ver os recados" }));
+    await waitFor(() => expect(api.desafio).toHaveBeenCalledTimes(1));
+    expect(document.querySelector("[aria-live=polite]")).toBeEmptyDOMElement();
   });
 
   it("vazio", async () => {
@@ -228,6 +275,23 @@ describe("a lista, em cada situação", () => {
     fireEvent.click(within(itens[0]!).getByRole("button"));
     await waitFor(() => expect(pedidosEm(api.patch, "/marcas")).toContainEqual({ marcas: { c1: "visto" } }));
   });
+
+  it("a marca de visto que não chegou não some calada: o ponto segue aceso, e ela é tentada de novo a cada leitura do painel", async () => {
+    api.patch.mockRejectedValueOnce(new ApiError(503, "internal_error", undefined, "req-1"));
+    const icone = await montar(painelDeTeste({ recados: [aviso("a1")] }), { tipo: "lista" });
+    const visto = { marcas: { a1: "visto" } };
+    await waitFor(() => expect(pedidosEm(api.patch, "/marcas")).toEqual([visto]));
+    // Ninguém clicou: sem aviso, sem desafio. E a tela não finge: o ponto de não lido continua.
+    expect(api.desafio).not.toHaveBeenCalled();
+    expect(icone.querySelector("[data-ponto]")).toHaveAttribute("data-ponto", "cheio");
+
+    // A hora da leitura é o que a gaveta observa: a nova não pode cair no mesmo milissegundo.
+    await act(async () => {
+      await new Promise((resolver) => setTimeout(resolver, 5));
+      await consultas.invalidateQueries({ queryKey: ["recados"] });
+    });
+    await waitFor(() => expect(pedidosEm(api.patch, "/marcas")).toEqual([visto, visto]));
+  });
 });
 
 describe("o recado aberto", () => {
@@ -288,18 +352,12 @@ describe("o recado aberto", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Não receber mais oportunidades" }));
 
     expect(await screen.findByText("Os avisos sobre o sistema continuam ligados.", { exact: false })).toBeInTheDocument();
-    expect(pedidosEm(api.patch, "/preferencias")).toEqual([
-      { geral: true, avisos: true, oportunidades: false, origem: "recado" },
-    ]);
+    // Só a chave do gesto vai no pedido: a geral e os avisos podem ter mudado em outra aba.
+    expect(pedidosEm(api.patch, "/preferencias")).toEqual([{ oportunidades: false, origem: "recado" }]);
 
     fireEvent.click(screen.getByRole("button", { name: "Desfazer" }));
     await waitFor(() =>
-      expect(pedidosEm(api.patch, "/preferencias").at(-1)).toEqual({
-        geral: true,
-        avisos: true,
-        oportunidades: true,
-        origem: "recado",
-      }),
+      expect(pedidosEm(api.patch, "/preferencias").at(-1)).toEqual({ oportunidades: true, origem: "recado" }),
     );
     expect(await screen.findByRole("button", { name: "Não receber mais oportunidades" })).toBeInTheDocument();
   });
@@ -319,7 +377,11 @@ describe("a apresentação", () => {
   it("sem endereço do vídeo: só o texto, nenhum link para fora e nada embutido", async () => {
     await montar(painelDeTeste(), { tipo: "apresentacao" });
     const gaveta = await screen.findByRole("dialog");
-    expect(within(gaveta).getByText("Seu sistema busca. Ninguém envia.")).toBeInTheDocument();
+    // O ritmo da busca vai com as exceções: 1 h depois de falha, reinício e religar.
+    expect(within(gaveta).getByText("Seu sistema busca. Ninguém envia.").closest("li")).toHaveTextContent(
+      "Seu sistema busca. Ninguém envia. Só quando você abre o sistema, ele baixa um arquivo de recados, igual para todo mundo. O normal é no máximo uma busca a cada 6 horas. Ele busca antes disso 1 hora depois de uma busca que falhou, quando o servidor reinicia e quando você desliga e religa os recados. Nada entra no seu servidor por iniciativa de outra pessoa.",
+    );
+    expect(gaveta.textContent).not.toMatch(/No máximo a cada 6 horas/);
     expect(within(gaveta).queryByText("Prefere ler? É isto que o vídeo diz:")).toBeNull();
     expect(gaveta.querySelector('a[target="_blank"]')).toBeNull();
     expect(gaveta.querySelector("iframe")).toBeNull();

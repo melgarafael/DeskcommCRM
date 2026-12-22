@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api/types";
 import type { PainelDosRecados } from "@/lib/recados/painel";
-import { painelDeTeste, renderComConsultas, situacaoDeTeste } from "@/tests/helpers/recados";
+import { comChavesAplicadas, painelDeTeste, renderComConsultas, situacaoDeTeste } from "@/tests/helpers/recados";
 
 import { BotaoAbrirRecados, RecadosClient } from "./_client";
 
@@ -52,7 +52,10 @@ const pedidos = () => api.patch.mock.calls.map(([, corpo]) => corpo);
 
 beforeEach(() => {
   api.get.mockImplementation(async () => ({ data: api.painel }));
-  api.patch.mockResolvedValue({ data: {} });
+  api.patch.mockImplementation(async (_caminho: string, corpo: unknown) => {
+    api.painel = comChavesAplicadas(api.painel as PainelDosRecados, corpo);
+    return { data: {} };
+  });
 });
 
 afterEach(() => {
@@ -65,9 +68,7 @@ describe("Configurações › Recados", () => {
     await montar(chaves(true, true, true));
     expect(screen.getByRole("switch", { name: "Sobre o sistema" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "Oportunidades" })).toBeChecked();
-    expect(
-      screen.getByText("No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa o arquivo de recados."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Só quando você abre o sistema, ele baixa o arquivo de recados.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Abrir recados" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Desligar tudo" }));
@@ -78,12 +79,16 @@ describe("Configurações › Recados", () => {
     await waitFor(() => expect(api.refresh).toHaveBeenCalled());
   });
 
-  it("desligar só Oportunidades mantém os avisos e a chave geral", async () => {
+  it("desligar só Oportunidades nomeia só Oportunidades: os avisos e a chave geral nem vão no pedido", async () => {
     await montar(chaves(true, true, true));
     fireEvent.click(screen.getByRole("switch", { name: "Oportunidades" }));
-    await waitFor(() =>
-      expect(pedidos()).toEqual([{ geral: true, avisos: true, oportunidades: false, origem: "configuracoes" }]),
-    );
+    await waitFor(() => expect(pedidos()).toEqual([{ oportunidades: false, origem: "configuracoes" }]));
+  });
+
+  it("desligar o último tipo ligado desliga também a chave geral", async () => {
+    await montar(chaves(true, true, false));
+    fireEvent.click(screen.getByRole("switch", { name: "Sobre o sistema" }));
+    await waitFor(() => expect(pedidos()).toEqual([{ geral: false, avisos: false, origem: "configuracoes" }]));
   });
 
   it("ligar um tipo depois de \"Desligar tudo\" NÃO religa o outro por tabela", async () => {
@@ -147,9 +152,7 @@ describe("Configurações › Recados", () => {
     await montar({ ...chaves(true, true, true), marca_propria: true });
     expect(screen.getByRole("switch", { name: "Sobre o sistema" })).toBeChecked();
     expect(screen.queryByRole("switch", { name: "Oportunidades" })).toBeNull();
-    expect(
-      screen.getByText("No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa o arquivo de recados."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Só quando você abre o sistema, ele baixa o arquivo de recados.")).toBeInTheDocument();
     expect(screen.getByText(/^Este sistema mostra no máximo 10 avisos\./)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/oportunidade|parceir|comercia|dois tipos/i);
 
@@ -169,9 +172,26 @@ describe("Configurações › Recados", () => {
     expect(document.body.textContent).not.toMatch(/oportunidade|parceir|comercia|dois tipos/i);
 
     fireEvent.click(screen.getByRole("switch", { name: "Sobre o sistema" }));
-    await waitFor(() =>
-      expect(pedidos()).toEqual([{ geral: true, avisos: true, oportunidades: true, origem: "configuracoes" }]),
-    );
+    await waitFor(() => expect(pedidos()).toEqual([{ avisos: true, origem: "configuracoes" }]));
+  });
+
+  it("marca própria com os avisos travados no servidor: é \"desligado no servidor\", e fala de UMA chave", async () => {
+    await montar({ ...chaves(true, false, true, [false, true, false]), marca_propria: true });
+    expect(screen.getByRole("switch", { name: "Sobre o sistema" })).toBeDisabled();
+    expect(screen.getByText("Desligado na configuração do servidor.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "A chave foi desligada no arquivo de configuração do servidor, que vale acima desta tela. Este sistema não busca o arquivo de recados.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Desligada na configuração do servidor.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Abrir recados" })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/oportunidade|parceir|comercia|dois tipos|duas chaves/i);
+    // Controle: com a marca do produto a outra chave existe e segue ligada — não é "travado".
+    cleanup();
+    await montar(chaves(true, false, true, [false, true, false]));
+    expect(screen.getByRole("switch", { name: "Oportunidades" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Abrir recados" })).toBeInTheDocument();
   });
 
   it("Como funciona: todas as linhas, e a origem como texto (não link)", async () => {
@@ -190,6 +210,11 @@ describe("Configurações › Recados", () => {
     ]) {
       expect(screen.getByText(linha)).toBeInTheDocument();
     }
+    // O ritmo da busca vai com as exceções: 1 h depois de falha, reinício e religar.
+    expect(screen.getByText("O que este sistema faz").nextElementSibling).toHaveTextContent(
+      "Só quando você abre o sistema, ele baixa um arquivo de recados. É o mesmo arquivo para todo mundo. O normal é no máximo uma busca a cada 6 horas. Ele busca antes disso 1 hora depois de uma busca que falhou, quando o servidor reinicia e quando você desliga e religa os recados.",
+    );
+    expect(document.body.textContent).not.toMatch(/No máximo a cada 6 horas/);
     expect(screen.getByText(ORIGEM).tagName).toBe("CODE");
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.getByRole("button", { name: "Rever a apresentação" })).toBeInTheDocument();

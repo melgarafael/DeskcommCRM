@@ -1,10 +1,15 @@
 // @vitest-environment node
 /**
- * GET /api/v1/system/recados, e quem vê nas CINCO rotas (desenho: C8, C15).
+ * GET /api/v1/system/recados, e a régua de CADA rota e evento (desenho: C8, C12, C15).
  *
  * `podeVerRecados` é a real: o que varia é a pessoa e se o canal está ativo.
  * Quem não passa recebe 403 `forbidden` sem que nada de `lib/recados` seja
  * chamado — nem a leitura do painel (que pode buscar), nem escrita alguma.
+ *
+ * Três usos, duas réguas: a LEITURA e o REGISTRO do que a tela mostrou passam
+ * sem a prova do segundo fator (o dono navega pelo dispositivo confiável, e o
+ * registro é o que faz as 24 h da estreia e o "uma vez por recado" valerem); a
+ * ESCOLHA de quem administra cobra a régua de escrita de platform admin.
  */
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -58,13 +63,35 @@ const pedido = (caminho: string, method: string, corpo?: unknown) =>
     ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }),
   });
 
-const ROTAS: ReadonlyArray<readonly [string, () => Promise<Response>]> = [
-  ["GET /", () => GET(pedido("", "GET"))],
-  ["POST /estreia", () => estreia(pedido("/estreia", "POST", { evento: "aviso_exibido" }))],
-  ["PATCH /preferencias", () => preferencias(pedido("/preferencias", "PATCH", { geral: false, origem: "configuracoes" }))],
-  ["POST /faixa", () => faixa(pedido("/faixa", "POST", { evento: "exibida", ids: ["a"] }))],
-  ["PATCH /marcas", () => marcas(pedido("/marcas", "PATCH", { marcas: { a: "visto" } }))],
+type Pedido = readonly [nome: string, chamar: () => Promise<Response>, lib: () => typeof h.painel];
+
+const LEITURA: readonly Pedido[] = [["GET /", () => GET(pedido("", "GET")), () => h.painel]];
+
+/** O que a tela mostrou. Sem prova do segundo fator: a régua é a da leitura. */
+const REGISTRO: readonly Pedido[] = [
+  ...(["aviso_exibido", "estreia_fechada", "apresentacao_aberta"] as const).map(
+    (evento): Pedido => [`POST /estreia ${evento}`, () => estreia(pedido("/estreia", "POST", { evento })), () => h.estreia],
+  ),
+  ...(["exibida", "encerrada"] as const).map(
+    (evento): Pedido => [`POST /faixa ${evento}`, () => faixa(pedido("/faixa", "POST", { evento, ids: ["a"] })), () => h.faixa],
+  ),
+  ...(["visto", "dispensado"] as const).map(
+    (marca): Pedido => [`PATCH /marcas ${marca}`, () => marcas(pedido("/marcas", "PATCH", { marcas: { a: marca } })), () => h.marcas],
+  ),
 ];
+
+/** O que quem administra escolhe. Cobra a régua de escrita de platform admin. */
+const ESCOLHA: readonly Pedido[] = [
+  [
+    "PATCH /preferencias",
+    () => preferencias(pedido("/preferencias", "PATCH", { geral: false, origem: "configuracoes" })),
+    () => h.preferencias,
+  ],
+  ["POST /estreia pediu_para_ver", () => estreia(pedido("/estreia", "POST", { evento: "pediu_para_ver" })), () => h.estreia],
+];
+
+const ESCRITAS = [...REGISTRO, ...ESCOLHA];
+const ROTAS = [...LEITURA, ...ESCRITAS];
 
 const DONO = { id: "dono", is_platform_admin: true, platform_admin_scope: "full", support: null };
 const sessaoDeSuporte = { id: "s", organization_id: "o", access_mode: "full", status: "active" } as unknown as SupportContext;
@@ -106,9 +133,13 @@ beforeEach(() => {
   h.suporte.mockResolvedValue(null);
   h.escrita.mockResolvedValue({});
   h.painel.mockResolvedValue(PAINEL);
+  h.estreia.mockResolvedValue({ ok: true, gravou: true });
+  h.faixa.mockResolvedValue({ ok: true, mudou: true, ids: ["a"] });
+  h.marcas.mockResolvedValue({ ok: true, mudou: true, aplicadas: { a: "visto" } });
+  h.preferencias.mockResolvedValue({ ok: true, de: PAINEL.preferencias, para: PAINEL.preferencias, pediuParaVer: false });
 });
 
-describe("quem vê, nas cinco rotas", () => {
+describe("quem vê, em toda rota e evento", () => {
   const NAO_VEEM: ReadonlyArray<readonly [string, unknown]> = [
     ["atendente", { id: "u", is_platform_admin: false, platform_admin_scope: null, support: null }],
     ["admin de organização", { id: "u", is_platform_admin: false, platform_admin_scope: null, support: null, role: "admin" }],
@@ -143,20 +174,61 @@ describe("quem vê, nas cinco rotas", () => {
     });
   }
 
-  it.each(ROTAS.slice(1))("%s: a régua de escrita (MFA) recusa → 403 mfa_required, nada gravado", async (_rota, chamar) => {
-    const { EscritaDePlatformAdminNegada } = await import("@/lib/auth/requirePlatformAdmin");
-    h.escrita.mockRejectedValueOnce(new EscritaDePlatformAdminNegada("mfa_required"));
-    const res = await chamar();
-    expect(res.status).toBe(403);
-    expect((await res.json()).error.code).toBe("mfa_required");
-    nadaDeRecadosFoiChamado();
-  });
-
-  it.each(ROTAS.slice(1))("%s: a guarda de suporte responde antes de tudo", async (_rota, chamar) => {
+  it.each(ESCRITAS)("%s: a guarda de suporte responde antes de tudo", async (_rota, chamar) => {
     h.suporte.mockResolvedValueOnce(new Response(null, { status: 403 }));
     const res = await chamar();
     expect(res.status).toBe(403);
     nadaDeRecadosFoiChamado();
+  });
+});
+
+describe("a régua de cada rota e evento", () => {
+  const recusarPor = async (codigo: "mfa_required" | "forbidden_scope") => {
+    const { EscritaDePlatformAdminNegada } = await import("@/lib/auth/requirePlatformAdmin");
+    h.escrita.mockRejectedValue(new EscritaDePlatformAdminNegada(codigo));
+  };
+
+  it.each([...LEITURA, ...REGISTRO])(
+    "%s: passa com a sessão que deve o código (dispositivo confiável), sem consultar a régua estrita",
+    async (_rota, chamar, lib) => {
+      await recusarPor("mfa_required");
+      const res = await chamar();
+      expect(res.status).toBe(200);
+      expect(lib()).toHaveBeenCalledTimes(1);
+      expect(h.escrita).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(ESCOLHA)("%s: sessão que deve o código → 403 mfa_required, nada gravado", async (_rota, chamar) => {
+    await recusarPor("mfa_required");
+    const res = await chamar();
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe("mfa_required");
+    expect(res.headers.get("X-Request-Id")).toBe("req-1");
+    nadaDeRecadosFoiChamado();
+  });
+
+  it.each(ESCOLHA)("%s: a régua estrita recusa o escopo → 403 forbidden_scope, nada gravado", async (_rota, chamar) => {
+    await recusarPor("forbidden_scope");
+    const res = await chamar();
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe("forbidden_scope");
+    nadaDeRecadosFoiChamado();
+  });
+
+  it.each(ESCOLHA)("%s: com o código provado → 200, pela régua estrita", async (_rota, chamar, lib) => {
+    const res = await chamar();
+    expect(res.status).toBe(200);
+    expect(h.escrita).toHaveBeenCalledTimes(1);
+    expect(lib()).toHaveBeenCalledTimes(1);
+  });
+
+  it("controle: toda rota e todo evento do contrato estão numa das três listas", async () => {
+    const { EVENTOS_DA_ESTREIA } = await import("@/lib/recados/estreia");
+    const nomes = ROTAS.map(([nome]) => nome);
+    for (const evento of EVENTOS_DA_ESTREIA) expect(nomes).toContain(`POST /estreia ${evento}`);
+    expect(new Set(nomes).size).toBe(nomes.length);
+    expect(nomes).toHaveLength(1 + 7 + 2);
   });
 });
 

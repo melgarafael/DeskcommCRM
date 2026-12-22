@@ -1,0 +1,201 @@
+// @vitest-environment node
+/**
+ * As escolhas das chaves quando DUAS chegam juntas (desenho: C6), e a faixa de
+ * estreia de quem já desligou tudo (C5).
+ *
+ * O banco é um mapa em memória, e a leitura pode ser SEGURADA: a foto do estado
+ * é tirada na hora do pedido e só é entregue quando o teste solta — é a outra
+ * aba, que leu um instante antes e grava um instante depois.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  linhas: new Map<string, string>(),
+  /** Segura a próxima leitura até a promessa resolver. */
+  segurar: null as Promise<void> | null,
+  /** As chaves de cada gravação que SOBRESCREVE, na ordem. */
+  sobrescritas: [] as string[][],
+  marcaPropria: false,
+  env: {
+    RECADOS_GERAL: "",
+    RECADOS_AVISOS: "",
+    RECADOS_OPORTUNIDADES: "",
+    RECADOS_ORIGEM: "",
+    // Qualquer valor acorda o canal; nada aqui busca nem confere assinatura.
+    RECADOS_CHAVE_PUBLICA: "chave-de-teste",
+    APP_NAME: "",
+    APP_LOGO_URL: "",
+    APP_ACCENT_HEX: "",
+  },
+}));
+
+vi.mock("@/lib/env", () => ({ env: h.env }));
+vi.mock("@/lib/audit", () => ({ audit: async () => undefined }));
+vi.mock("@/lib/branding/instalacao", () => ({
+  marcaDaInstalacaoOuErro: async () => (h.marcaPropria ? { app_name: "Acme CRM", logo_url: null } : null),
+}));
+vi.mock("@/lib/instalacao/config", () => ({
+  linhasDaInstalacao: async (chaves: readonly string[]) => {
+    const foto = new Map([...h.linhas].filter(([chave]) => chaves.includes(chave)));
+    const espera = h.segurar;
+    h.segurar = null;
+    if (espera) await espera;
+    return foto;
+  },
+  gravarLinhasDaInstalacao: async (valores: Record<string, string>) => {
+    h.sobrescritas.push(Object.keys(valores));
+    for (const [chave, valor] of Object.entries(valores)) h.linhas.set(chave, valor);
+    return true;
+  },
+  gravarSeAusente: async (chave: string, valor: string) => {
+    if (!h.linhas.has(chave)) h.linhas.set(chave, valor);
+    return h.linhas.get(chave) ?? null;
+  },
+  trocarLinhaDaInstalacao: async (chave: string, anterior: string, novo: string) => {
+    if (h.linhas.get(chave) !== anterior) return false;
+    h.linhas.set(chave, novo);
+    return true;
+  },
+  voltarAoAmbiente: async (chave: string) => {
+    h.linhas.delete(chave);
+    return { ok: true };
+  },
+}));
+
+import { alterarPreferencias } from "./acoes";
+import { esquecerRecados } from "./busca";
+import { lerPainelDosRecados } from "./painel";
+
+const AGORA = Date.parse("2027-01-12T14:00:00Z");
+const TRES = ["RECADOS_GERAL", "RECADOS_AVISOS", "RECADOS_OPORTUNIDADES"] as const;
+
+const gravar = (geral: string, avisos: string, oportunidades: string) => {
+  h.linhas.set("RECADOS_GERAL", geral);
+  h.linhas.set("RECADOS_AVISOS", avisos);
+  h.linhas.set("RECADOS_OPORTUNIDADES", oportunidades);
+};
+const asTres = () => TRES.map((chave) => h.linhas.get(chave));
+
+/** A próxima leitura fica parada até `soltar()`. */
+function segurarALeitura(): () => void {
+  let soltar!: () => void;
+  h.segurar = new Promise<void>((resolver) => {
+    soltar = resolver;
+  });
+  return soltar;
+}
+
+const DESLIGAR_TUDO = { geral: false, avisos: false, oportunidades: false, origem: "configuracoes" } as const;
+const SEM_OPORTUNIDADES = { oportunidades: false, origem: "recado" } as const;
+
+beforeEach(() => {
+  h.linhas.clear();
+  h.segurar = null;
+  h.sobrescritas.length = 0;
+  h.marcaPropria = false;
+  h.env.RECADOS_GERAL = "";
+  h.env.RECADOS_AVISOS = "";
+  h.env.RECADOS_OPORTUNIDADES = "";
+  esquecerRecados();
+  vi.stubGlobal("fetch", async () => {
+    throw new Error("nada aqui pode buscar");
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("uma escolha só sobrescreve as chaves que nomeou", () => {
+  it("\"Não receber oportunidades\" lida antes de um \"Desligar tudo\" não religa a geral nem os avisos", async () => {
+    gravar("ligado", "ligado", "ligado");
+    // Aba B lê (tudo ligado) e fica para trás.
+    const soltar = segurarALeitura();
+    const abaB = alterarPreferencias(SEM_OPORTUNIDADES, "u1", AGORA);
+    // Aba A desliga tudo, do começo ao fim, antes de B gravar.
+    expect(await alterarPreferencias(DESLIGAR_TUDO, "u1", AGORA)).toMatchObject({ ok: true });
+    soltar();
+    expect(await abaB).toMatchObject({ ok: true });
+
+    expect(asTres()).toEqual(["desligado", "desligado", "desligado"]);
+    // B sobrescreveu só o que nomeou.
+    expect(h.sobrescritas.at(-1)).toEqual(["RECADOS_OPORTUNIDADES"]);
+    const painel = await lerPainelDosRecados(AGORA);
+    expect(painel.preferencias).toMatchObject({ geral: false, avisos: false, oportunidades: false });
+  });
+
+  it("a mesma corrida na PRIMEIRA escolha da instalação: quem desligou tudo não é desfeito pelo padrão ligado", async () => {
+    // Sem linha nenhuma: o padrão é tudo ligado, e é isso que a aba B lê.
+    const soltar = segurarALeitura();
+    const abaB = alterarPreferencias(SEM_OPORTUNIDADES, "u1", AGORA);
+    await alterarPreferencias(DESLIGAR_TUDO, "u1", AGORA);
+    soltar();
+
+    // O que B devolve é o que FICOU, não o que ela leu.
+    expect(await abaB).toMatchObject({
+      ok: true,
+      para: { geral: false, avisos: false, oportunidades: false },
+    });
+    expect(asTres()).toEqual(["desligado", "desligado", "desligado"]);
+  });
+
+  it("a ordem inversa também vale: quem desliga tudo depois vence, porque nomeou as três", async () => {
+    gravar("ligado", "ligado", "ligado");
+    const soltar = segurarALeitura();
+    const abaA = alterarPreferencias(DESLIGAR_TUDO, "u1", AGORA);
+    await alterarPreferencias(SEM_OPORTUNIDADES, "u1", AGORA);
+    soltar();
+    await abaA;
+    expect(asTres()).toEqual(["desligado", "desligado", "desligado"]);
+  });
+
+  it("depois da primeira escolha as três linhas existem; a seguinte só toca a que nomeou", async () => {
+    expect(await alterarPreferencias(SEM_OPORTUNIDADES, "u1", AGORA)).toMatchObject({
+      ok: true,
+      de: { geral: true, avisos: true, oportunidades: true },
+      para: { geral: true, avisos: true, oportunidades: false },
+    });
+    expect(asTres()).toEqual(["ligado", "ligado", "desligado"]);
+    expect(h.sobrescritas).toEqual([["RECADOS_OPORTUNIDADES"]]);
+
+    await alterarPreferencias({ avisos: false, origem: "configuracoes" }, "u1", AGORA);
+    expect(asTres()).toEqual(["ligado", "desligado", "desligado"]);
+    expect(h.sobrescritas.at(-1)).toEqual(["RECADOS_AVISOS"]);
+  });
+
+  it("ligar em Configurações segue contando como pedido para ver", async () => {
+    gravar("desligado", "desligado", "desligado");
+    const r = await alterarPreferencias({ geral: true, avisos: true, origem: "configuracoes" }, "u1", AGORA);
+    expect(r).toMatchObject({ ok: true, pediuParaVer: true, para: { geral: true, avisos: true, oportunidades: false } });
+    expect(h.linhas.has("RECADOS_PEDIU_PARA_VER_EM")).toBe(true);
+  });
+});
+
+describe("a faixa de estreia só anuncia o canal a quem ele está ligado", () => {
+  const faixaDe = async () => (await lerPainelDosRecados(AGORA)).faixa?.tipo ?? null;
+
+  it("controle: ninguém escolheu nada (tudo ligado por padrão) → estreia", async () => {
+    expect(await faixaDe()).toBe("estreia");
+  });
+
+  it.each([
+    ["a chave geral desligada por quem administra", ["desligado", "ligado", "ligado"]],
+    ["os dois tipos desligados, a geral não", ["ligado", "desligado", "desligado"]],
+  ] as const)("%s → nenhuma faixa de estreia", async (_caso, [geral, avisos, oportunidades]) => {
+    gravar(geral, avisos, oportunidades);
+    expect(await faixaDe()).toBeNull();
+  });
+
+  it("um tipo ligado basta", async () => {
+    gravar("ligado", "desligado", "ligado");
+    expect(await faixaDe()).toBe("estreia");
+  });
+
+  it("marca própria com os avisos travados no `.env`: nada pode ser ligado, nada é anunciado", async () => {
+    h.marcaPropria = true;
+    h.env.RECADOS_AVISOS = "desligado";
+    expect(await faixaDe()).toBeNull();
+    h.marcaPropria = false;
+    expect(await faixaDe()).toBe("estreia");
+  });
+});

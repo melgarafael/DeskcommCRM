@@ -94,7 +94,7 @@ function useUltimaBusca(painel: PainelDosRecados): string {
   return `${quando.replace("{hora}", () => hora)} ${frase}`;
 }
 
-function FrasesDoEstado({ estado }: { estado: EstadoCurto }) {
+function FrasesDoEstado({ estado, umaChaveSo }: { estado: EstadoCurto; umaChaveSo: boolean }) {
   const t = useT();
   if (estado === "travado") {
     return (
@@ -104,18 +104,21 @@ function FrasesDoEstado({ estado }: { estado: EstadoCurto }) {
           <strong>{t("Desligado na configuração do servidor.")}</strong>
         </p>
         <p>
-          {t(
-            "As duas chaves foram desligadas no arquivo de configuração do servidor, que vale acima desta tela. Este sistema não busca o arquivo de recados.",
-          )}
+          {umaChaveSo
+            ? t(
+                "A chave foi desligada no arquivo de configuração do servidor, que vale acima desta tela. Este sistema não busca o arquivo de recados.",
+              )
+            : t(
+                "As duas chaves foram desligadas no arquivo de configuração do servidor, que vale acima desta tela. Este sistema não busca o arquivo de recados.",
+              )}
         </p>
         <p>{t("Correções e falhas de segurança não serão avisadas aqui.")}</p>
       </>
     );
   }
   if (estado === "ligado") {
-    return (
-      <p>{t("No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa o arquivo de recados.")}</p>
-    );
+    // Sem número aqui: o ritmo da busca, com as exceções, está em "Como funciona", logo abaixo.
+    return <p>{t("Só quando você abre o sistema, ele baixa o arquivo de recados.")}</p>;
   }
   if (estado === "so_avisos") {
     return (
@@ -276,7 +279,7 @@ function Painel({ painel, origem }: { painel: PainelDosRecados; origem: string }
         </div>
 
         <div aria-live="polite" className="mt-4 space-y-2 text-xs text-muted-foreground">
-          <FrasesDoEstado estado={estadoNaTela} />
+          <FrasesDoEstado estado={estadoNaTela} umaChaveSo={semOportunidades} />
         </div>
 
         {!travado && estado !== "desligado" && (
@@ -297,8 +300,10 @@ function Painel({ painel, origem }: { painel: PainelDosRecados; origem: string }
         <h2 className="text-sm font-semibold">{t("Como funciona")}</h2>
         <dl className="mt-2">
           <Fato nome={t("O que este sistema faz")}>
+            {t("Só quando você abre o sistema, ele baixa um arquivo de recados. É o mesmo arquivo para todo mundo.")}{" "}
+            {/* A mesma frase da apresentação, na gaveta. */}
             {t(
-              "No máximo a cada 6 horas, e só quando você abre o sistema, ele baixa um arquivo de recados. É o mesmo arquivo para todo mundo.",
+              "O normal é no máximo uma busca a cada 6 horas. Ele busca antes disso 1 hora depois de uma busca que falhou, quando o servidor reinicia e quando você desliga e religa os recados.",
             )}
           </Fato>
           <Fato nome={t("Quando começa")}>

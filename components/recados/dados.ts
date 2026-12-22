@@ -50,8 +50,11 @@ export function useAcoesDosRecados(): AcoesDosRecados {
         await reler();
       },
       async chaves(chaves, origem) {
+        // O que a tela mostrava é o que está no cache: é contra ele que o gesto se mede.
+        const pedido = pedidoDeChaves(chaves, consultas.getQueryData<PainelDosRecados>(CONSULTA_DOS_RECADOS)?.preferencias);
         try {
-          await apiClient.patch(`${ROTA}/preferencias`, { ...pedidoDeChaves(chaves), origem });
+          // Nada a mudar: não há escolha a gravar, só a releitura logo abaixo.
+          if (Object.keys(pedido).length > 0) await apiClient.patch(`${ROTA}/preferencias`, { ...pedido, origem });
         } finally {
           // Também na recusa: um 409 quer dizer que a tela estava mostrando uma
           // chave que o servidor travou depois.

@@ -29,29 +29,44 @@ export function chavesTravadas(p: Preferencias): Record<TipoDeChave, boolean> {
   };
 }
 
+export type PedidoDeChaves = Partial<Record<"geral" | TipoDeChave, boolean>>;
+
 /**
- * O corpo do PATCH para a tela ficar como pedido. Sempre as TRÊS chaves: mandar
- * só `geral: true` religaria por tabela o tipo que estava ligado antes de um
- * "Desligar tudo" antigo.
+ * O corpo do PATCH para a tela ficar como pedido, nomeando SÓ o que o gesto
+ * muda: o servidor sobrescreve apenas as chaves nomeadas, e uma chave repetida
+ * aqui "por garantia" desfaria a escolha feita em outra aba um instante antes.
+ *
+ * A chave geral acompanha os tipos: desliga quando o último tipo desliga (é ela
+ * que impede um tipo novo, numa versão futura, de nascer ligado para quem
+ * desligou tudo) e religa quando algum volta. Ao RELIGAR a geral vão as três:
+ * com ela desligada a tela mostra os dois tipos desligados, e mandar só
+ * `geral: true` religaria por tabela o tipo que estava gravado como ligado.
+ * O mesmo sem `atual` (a tela ainda não leu o painel).
+ *
+ * Vazio = nada a mudar: quem chama não grava nada.
  */
-export function pedidoDeChaves(chaves: Record<TipoDeChave, boolean>): {
-  geral: boolean;
-  avisos: boolean;
-  oportunidades: boolean;
-} {
-  return { geral: chaves.avisos || chaves.oportunidades, ...chaves };
+export function pedidoDeChaves(desejadas: Record<TipoDeChave, boolean>, atual: Preferencias | undefined): PedidoDeChaves {
+  const geral = desejadas.avisos || desejadas.oportunidades;
+  if (!atual || (geral && !atual.geral)) return { geral, ...desejadas };
+  const naTela = chavesNaTela(atual);
+  const pedido: PedidoDeChaves = {};
+  if (geral !== atual.geral) pedido.geral = geral;
+  if (desejadas.avisos !== naTela.avisos) pedido.avisos = desejadas.avisos;
+  if (desejadas.oportunidades !== naTela.oportunidades) pedido.oportunidades = desejadas.oportunidades;
+  return pedido;
 }
 
 export type EstadoCurto = "ligado" | "so_avisos" | "so_oportunidades" | "desligado" | "travado";
 
 /**
  * O que a pessoa recebe de fato. Com marca própria, oportunidade nenhuma chega,
- * esteja a chave dela como estiver: sobram `so_avisos`, `desligado` e `travado`.
+ * esteja a chave dela como estiver: sobram `so_avisos`, `desligado` e `travado`
+ * — e `travado` é a chave dos avisos travada, a única que essa tela tem.
  * (`chavesNaTela` segue sendo a escolha gravada — é ela que as escritas mandam.)
  */
 export function estadoCurto(p: Preferencias, marcaPropria: boolean): EstadoCurto {
   const travadas = chavesTravadas(p);
-  if (travadas.avisos && travadas.oportunidades) return "travado";
+  if (travadas.avisos && (travadas.oportunidades || marcaPropria)) return "travado";
   const { avisos, oportunidades } = chavesNaTela(p);
   if (avisos && oportunidades && !marcaPropria) return "ligado";
   if (avisos) return "so_avisos";

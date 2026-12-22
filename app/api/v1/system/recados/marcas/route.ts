@@ -3,6 +3,8 @@
  * `dispensado`, em lote: abrir a gaveta marca todos os listados numa chamada
  * (desenho: C12). Só para a frente, e só ids do arquivo atual; o que não se
  * aplicou fica fora de `aplicadas`. Audita `recados.marcado` só quando algo mudou.
+ *
+ * É REGISTRO do que a tela mostrou: passa com a régua da leitura (`_acesso.ts`).
  */
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -11,7 +13,7 @@ import { ok } from "@/lib/api/wrappers";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { marcarRecados } from "@/lib/recados/acoes";
 
-import { auditarRecados, corpoInvalido, escritaDosRecados, falhaInterna, requestIdDe } from "../_acesso";
+import { acessoAosRecados, auditarRecados, corpoInvalido, falhaInterna, requestIdDe } from "../_acesso";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +29,7 @@ const corpoDasMarcas = z
 export async function PATCH(req: NextRequest): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
-  const acesso = await escritaDosRecados(requestIdDe(req));
+  const acesso = await acessoAosRecados(requestIdDe(req));
   if ("recusa" in acesso) return acesso.recusa;
 
   const corpo = corpoDasMarcas.safeParse(await req.json().catch(() => null));

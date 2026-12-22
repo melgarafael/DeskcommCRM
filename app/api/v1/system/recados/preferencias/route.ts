@@ -1,8 +1,11 @@
 /**
  * PATCH /api/v1/system/recados/preferencias — as três chaves do canal (desenho:
- * C6). Grava sempre as TRÊS linhas: o que o pedido não toca fica como está no
- * estado efetivo. Com `origem: "configuracoes"` e alguma chave passando a ligada,
- * conta também como pedido para ver (C5, a) — quem decide é `aplicarEscolha`.
+ * C6). Sobrescreve só as chaves que o pedido nomeia; as outras ficam como estão
+ * (e ganham linha, com o valor que valia, se ainda não tinham). Com
+ * `origem: "configuracoes"` e alguma chave passando a ligada, conta também como
+ * pedido para ver (C5, a) — quem decide é `aplicarEscolha`.
+ *
+ * É ESCOLHA de quem administra: cobra a régua estrita (`_acesso.ts`).
  *
  * Ligar uma chave que o `.env` desligou responde 409
  * `recados_travado_pelo_servidor`, com `details.interruptor`. Audita
@@ -16,7 +19,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { alterarPreferencias } from "@/lib/recados/acoes";
 import { INTERRUPTORES } from "@/lib/recados/preferencias";
 
-import { auditarRecados, corpoInvalido, escritaDosRecados, falhaInterna, requestIdDe } from "../_acesso";
+import { auditarRecados, corpoInvalido, escolhaDosRecados, falhaInterna, requestIdDe } from "../_acesso";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +37,7 @@ const corpoDasPreferencias = z
 export async function PATCH(req: NextRequest): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
-  const acesso = await escritaDosRecados(requestIdDe(req));
+  const acesso = await escolhaDosRecados(requestIdDe(req));
   if ("recusa" in acesso) return acesso.recusa;
 
   const corpo = corpoDasPreferencias.safeParse(await req.json().catch(() => null));

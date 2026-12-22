@@ -1067,8 +1067,9 @@ Este é um projeto **self-host**: cada pessoa roda o CRM na **própria infraestr
   GitHub vê o endereço do seu servidor e a hora do pedido — que é a hora em que você abriu o
   sistema. A equipe que publica os recados não recebe nem isso. O pedido não leva nome,
   conversa, cliente nem a versão do seu sistema. A busca só acontece quando quem administra
-  abre o sistema, no máximo uma vez a cada 6 horas; depois de uma busca que falhou, a próxima
-  pode sair 1 hora depois, e reiniciar o sistema também permite uma busca nova. Ela só começa um dia depois de o sistema mostrar, no
+  abre o sistema. O normal é no máximo uma busca a cada 6 horas; ela sai antes disso 1 hora
+  depois de uma busca que falhou, quando o sistema reinicia e quando você desliga e religa
+  os recados. Ela só começa um dia depois de o sistema mostrar, no
   topo da tela, o aviso de estreia do canal, ou antes, se você pedir para ver. O arquivo é
   assinado digitalmente, e o sistema só mostra recados cuja assinatura confere com as chaves
   que vêm dentro dele. Os links de um recado só levam a endereços escritos no código do

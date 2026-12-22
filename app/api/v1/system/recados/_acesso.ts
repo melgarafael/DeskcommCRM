@@ -3,9 +3,24 @@
  *
  * Quem não passa em `podeVerRecados` — inclusive todos, com o canal dormente —
  * recebe o 403 `forbidden` que as rotas da instalação dão a quem não é dono do
- * servidor, antes de qualquer leitura ou busca. A escrita cobra ainda a régua de
- * `requirePlatformAdminEscrita` (escopo `full` e sessão sem dívida de MFA), a
- * mesma de `escritaDeAdminOuRecusa`.
+ * servidor, antes de qualquer leitura ou busca.
+ *
+ * São TRÊS usos, com duas réguas:
+ *
+ *  - LEITURA (o `GET`) e REGISTRO do que a tela mostrou (a estreia desenhada,
+ *    fechada ou aberta; a faixa exibida ou encerrada; as marcas de visto e
+ *    dispensado): `acessoAosRecados`. Sessão, `podeVerRecados` (platform admin de
+ *    escopo `full`, fora de sessão de suporte) e nada além. O registro é
+ *    contabilidade de exibição, não exercício de poder — e precisa passar para
+ *    quem a leitura passa: o dono da instalação navega pelo dispositivo
+ *    confiável, e com a régua estrita a faixa apareceria sem que o servidor
+ *    soubesse que apareceu. As 24 h da estreia não começariam, e "uma vez por
+ *    recado" não valeria.
+ *  - ESCOLHA de quem administra (ligar e desligar as chaves; pedir para ver, que
+ *    adianta a primeira busca): `escolhaDosRecados`, que soma a régua de
+ *    `requirePlatformAdminEscrita` (a mesma de `escritaDeAdminOuRecusa`). Sessão
+ *    sem a prova do segundo fator recebe 403 `mfa_required`, e a tela leva ao
+ *    desafio.
  *
  * `requireSupportWrite()` NÃO mora aqui: o gate `suporte-cobertura-de-efeitos`
  * a cobra no corpo de cada handler.
@@ -31,7 +46,7 @@ export function requestIdDe(req: NextRequest): string | undefined {
   return req.headers.get("x-request-id") ?? undefined;
 }
 
-/** Leitura: sessão + `podeVerRecados`. */
+/** Leitura e registro do que a tela mostrou: sessão + `podeVerRecados`. */
 export async function acessoAosRecados(requestId?: string): Promise<Acesso> {
   const user = await loadAuthUser();
   if (!user) return { recusa: fail("unauthenticated", "Faça login para continuar.", 401, { requestId }) };
@@ -39,16 +54,25 @@ export async function acessoAosRecados(requestId?: string): Promise<Acesso> {
   return { userId: user.id, requestId };
 }
 
-/** Escrita: o mesmo, e a régua de escrita de platform admin. */
-export async function escritaDosRecados(requestId?: string): Promise<Acesso> {
-  const acesso = await acessoAosRecados(requestId);
-  if ("recusa" in acesso) return acesso;
+/**
+ * A régua da escolha, para quem JÁ passou em `acessoAosRecados`. `null` = passou.
+ * Separada porque `POST .../estreia` só sabe qual régua vale depois de ler o evento.
+ */
+export async function recusaDaEscolha(requestId?: string): Promise<Response | null> {
   try {
     await requirePlatformAdminEscrita();
+    return null;
   } catch (err) {
-    return { recusa: falhaDaEscritaDePlatformAdmin(err, requestId, SO_O_DONO) };
+    return falhaDaEscritaDePlatformAdmin(err, requestId, SO_O_DONO);
   }
-  return acesso;
+}
+
+/** Escolha de quem administra: o acesso, e a régua de escrita de platform admin. */
+export async function escolhaDosRecados(requestId?: string): Promise<Acesso> {
+  const acesso = await acessoAosRecados(requestId);
+  if ("recusa" in acesso) return acesso;
+  const recusa = await recusaDaEscolha(requestId);
+  return recusa ? { recusa } : acesso;
 }
 
 /** Corpo que não passou no Zod: 400, nada gravado. */

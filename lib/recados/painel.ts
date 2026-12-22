@@ -15,7 +15,7 @@ import type { Recado } from "./conteudo";
 import { levaAoRepositorioDoProduto } from "./destinos";
 import { buscaLiberada, estreiaEmCurso } from "./estreia";
 import { lerEstadoDosRecados, type EstadoDosRecados } from "./estado";
-import { confirmacaoValida, recadosVisiveis } from "./exibicao";
+import { confirmacaoValida, marcaDe, recadosVisiveis } from "./exibicao";
 import { escolherFaixa, type Faixa } from "./faixa";
 import { resolverPreferencias, tipoLigado, TIPOS, type AmbienteDosRecados, type Preferencias } from "./preferencias";
 import { podeVerRecados, temMarcaPropria } from "./quem-ve";
@@ -74,9 +74,11 @@ export function vistaDosRecados(
     {
       visiveis,
       marcas: ctx.estado.marcas,
-      // Com a chave geral travada pelo `.env`, quem opera o servidor já decidiu:
-      // anunciar o canal seria anunciar algo que a tela não consegue ligar.
-      estreiaEmCurso: !ctx.preferencias.travadas.geral && estreiaEmCurso(ctx.estado, agora),
+      // Só se anuncia o canal a quem ele está ligado. Com tudo desligado — pelo
+      // `.env`, ou por quem administra, em outra aba — a faixa diria "você
+      // escolhe o que recebe" a quem já escolheu, e o "Desfazer" dela não teria
+      // o que devolver.
+      estreiaEmCurso: (ctx.aviso || ctx.oportunidade) && estreiaEmCurso(ctx.estado, agora),
       avisoExibidoEm: ctx.estado.avisoExibidoEm,
       faixaEmExibicao: ctx.estado.faixaEmExibicao,
       ultimaFaixaOportunidadeEm: ctx.estado.ultimaFaixaOportunidadeEm,
@@ -164,7 +166,7 @@ export async function lerPainelDosRecados(agora: number = Date.now()): Promise<P
       ultima_tentativa: memoria.ultimaTentativa === null ? null : new Date(memoria.ultimaTentativa.em).toISOString(),
       situacao: situacaoDe(memoria, ctx.estado, agora),
     },
-    recados: visiveis.map((r) => ({ ...semLinkDoProduto(r, ctx.marcaPropria), visto: ctx.estado.marcas[r.id] === "visto" })),
+    recados: visiveis.map((r) => ({ ...semLinkDoProduto(r, ctx.marcaPropria), visto: marcaDe(ctx.estado.marcas, r.id) === "visto" })),
   };
 }
 

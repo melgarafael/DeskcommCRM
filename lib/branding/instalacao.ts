@@ -411,8 +411,10 @@ async function lerOuSemear(): Promise<LinhaDaMarca | null | "erro"> {
   // MESMO `.env` —, e reler é mais honesto que devolver o que eu queria ter
   // gravado.
   if (semeada) return semeada;
-  const relida = await lerLinha();
-  return relida === "erro" ? null : relida;
+  // A releitura que falha sai como `"erro"`, igual à primeira: quem decide por
+  // falha fechada (`marcaDaInstalacaoOuErro`) precisa ver a falha em qualquer
+  // ponto do caminho, e `marcaDaInstalacao` já a traduz para `null`.
+  return lerLinha();
 }
 
 async function lerLinha(): Promise<LinhaDaMarca | null | "erro"> {
