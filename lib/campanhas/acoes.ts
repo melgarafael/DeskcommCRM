@@ -37,6 +37,7 @@ import {
 } from "./modelo";
 import { logger } from "@/lib/logger";
 import { conferirModeloDaCampanha } from "./modelo-da-conexao";
+import { gravarPool, lerPoolExtra } from "./pool-de-numeros";
 import type { ModeloPreparado } from "./preparacao";
 import { renderizar } from "./renderizador";
 import { encerrarTransmissao } from "./transmissao";
@@ -551,6 +552,12 @@ export async function duplicarAcao(
       provider_template_name: c.provider_template_name,
       provider_template_language: c.provider_template_language,
       provider_template_variables: c.provider_template_variables ?? {},
+      midia_storage_path: c.midia_storage_path,
+      midia_media_mime: c.midia_media_mime,
+      midia_media_size_bytes: c.midia_media_size_bytes,
+      pipeline_id: c.pipeline_id,
+      stage_id: c.stage_id,
+      agent_id: c.agent_id,
       base_legal: c.base_legal,
       lia_ref: c.lia_ref,
       audience_filter: c.audience_filter,
@@ -577,7 +584,30 @@ export async function duplicarAcao(
       status: 422,
     };
   }
-  return { ok: true, id: (data as { id: string }).id };
+  const novoId = (data as { id: string }).id;
+  if (c.channel_session_id !== null) {
+    // Mesmo critério da criação (`app/api/v1/campaigns/route.ts`): falha no
+    // pool extra não derruba a cópia (a campanha já existe com o principal),
+    // mas deixa rastro estruturado no log.
+    try {
+      const extras = await lerPoolExtra(admin, c.organization_id, c.id);
+      if (extras.length > 0) {
+        await gravarPool(admin, {
+          organizationId: c.organization_id,
+          campanhaId: novoId,
+          principal: c.channel_session_id,
+          extras,
+        });
+      }
+    } catch (erro) {
+      logger.warn("[campanha] cópia criada sem o pool extra de números", {
+        campanha_origem: c.id,
+        campanha_copia: novoId,
+        erro: erro instanceof Error ? erro.message : String(erro),
+      });
+    }
+  }
+  return { ok: true, id: novoId };
 }
 
 /**
