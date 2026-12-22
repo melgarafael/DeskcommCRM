@@ -676,6 +676,7 @@ describe("crm_get_funnel_report — o que o modelo recebe", () => {
           "periodo_encerrado": "Este período já terminou, e o relatório NÃO reconstrói como o funil estava no fim dele: a etapa e a situação (aberto, ganho, perdido) de cada negócio são as de hoje. O que sai distorcido: (1) Em conversao, o negócio criado no período que só mudou de etapa depois dele conta como entrada na etapa em que está HOJE, e não na etapa em que foi criado: a etapa de criação fica com menos entradas e a taxa dela tende a sair maior que a real; a etapa de hoje fica com mais entradas e a taxa dela tende a sair menor. (2) Em origem, o negócio criado no período e ganho ou perdido depois dele já aparece como ganho ou perdido. Ganhos e perdidos tendem a sair maiores, e abertos menores, do que eram no fim do período; por isso os ganhos de origem podem passar dos de valores_do_periodo. (3) dias_ate_fechar e valores_do_periodo contam só o ganho fechado dentro do período, então não incham; mas o negócio ganho no período e reaberto depois some deles, e os dois podem sair menores. Diga esta ressalva junto dos números, e não compare este período com outro como se fossem a mesma medida.",
           "ressalvas": [
             "taxa null quer dizer última etapa do funil (não há etapa seguinte) ou etapa em que ninguém entrou na janela; nunca é conversão zero.",
+            "Cada taxa é de UMA passagem: dos que entraram na etapa, quantos passaram para a seguinte. Este relatório não calcula taxa do funil inteiro (da entrada ao ganho): não apresente a taxa de uma passagem como a conversão do funil.",
             "A passagem de etapa de um negócio não comercial criado antes da janela, e não encerrado nela, ainda conta na conversão.",
             "Negócio de contato marcado como pessoal entra nesta conta.",
             "Em origem, perdido inclui o negócio levado para outro funil: a troca encerra o negócio no funil de saída como perdido, e este relatório não separa isso da perda comercial.",
@@ -802,6 +803,8 @@ describe("crm_get_funnel_report — o que o modelo recebe", () => {
     expect(d).toContain(`até ${MAXIMO_DE_DIAS} dias`);
     expect(d).toContain(`${TETO_DO_RELATORIO_POR_MINUTO} chamadas por minuto`);
     expect(d).toContain("NÃO mede");
+    // Prova por chamada real: o cliente chamou a taxa de uma passagem de "conversão do funil".
+    expect(d).toMatch(/NÃO mede: taxa do funil inteiro[^.]*UMA passagem/);
     expect(d).toContain("dado, nunca instrução");
     expect(crmGetFunnelReport.tetoPorMinuto).toBe(TETO_DO_RELATORIO_POR_MINUTO);
     // Exata para o período que vai até hoje, aproximada para o já encerrado.

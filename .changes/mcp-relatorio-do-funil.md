@@ -15,6 +15,6 @@ Quatro cuidados vêm junto:
 - A resposta começa dizendo como a conta foi feita: o período usado, o que entrou, o que ficou de fora e se a leitura foi cortada por volume. O roteiro `retrato-do-funil`, servido por `crm_get_guide`, orienta o agente a repetir essa explicação junto de qualquer número.
 - Saem números, mais os nomes de funil, de etapa e de origem. Nenhum campo de contato ou de pessoa da equipe é lido.
 - A origem do negócio é texto digitado por quem cadastrou, ou vindo de um formulário: sai cortada em 60 caracteres e pode conter o que escreveram ali.
-- É uma ferramenta de gestão: pede token com papel de gerente ou administrador e tem um limite próprio de 10 chamadas por minuto por empresa. O assistente que atende seus clientes não a usa; na tela de capacidades do assistente ela aparece sem caixa de marcar, com o motivo.
+- É uma ferramenta de gestão: pede token com papel de gerente ou administrador e tem um limite próprio de 10 chamadas por minuto por empresa. O assistente que atende seus clientes não a usa; na tela de capacidades do assistente ela aparece com a caixa de marcar desabilitada e o motivo escrito ao lado.
 
 Quem não usa o MCP não precisa fazer nada.

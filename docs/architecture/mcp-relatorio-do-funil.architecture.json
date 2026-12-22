@@ -148,7 +148,7 @@
       "id": "seletor",
       "lane": "tela",
       "label": "ToolPicker do assistente",
-      "sublabel": "/app/ai/agents/[id] · aparece sem caixa de marcar, com o motivo",
+      "sublabel": "/app/ai/agents/[id] · aparece com a caixa de marcar desabilitada, com o motivo",
       "type": "ui",
       "dot": "purple"
     },
