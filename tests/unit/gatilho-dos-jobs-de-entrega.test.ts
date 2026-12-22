@@ -272,8 +272,8 @@ const GATILHO_ESPERADO: Record<string, { condicao: string | null; efeito: string
   "agradecimento.yml::agradecer": {
     condicao: "github.repository_owner == 'melgarafael'",
     efeito:
-      "Este job agradece o primeiro merge de cada pessoa. A condição é a mesma da acolhida: " +
-      "sem ela, o fork de cada self-hoster herda um bot que comenta pela gente nos PRs dele.",
+      "Este job agradece o primeiro merge e a primeira issue resolvida de cada pessoa. A condição é a mesma da acolhida: " +
+      "sem ela, o fork de cada self-hoster herda um bot que comenta pela gente nos PRs e issues dele.",
   },
   "relogio.yml::tick": {
     condicao: "vars.RELOGIO_LIGADO == '1' || github.event_name == 'workflow_dispatch'",

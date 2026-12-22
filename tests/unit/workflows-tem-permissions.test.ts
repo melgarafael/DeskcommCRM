@@ -64,6 +64,9 @@ const ESCRITA_JUSTIFICADA: Record<string, string> = {
   "agradecimento.yml::pull-requests: write":
     "comenta o agradecimento no primeiro PR mesclado de cada pessoa; roda por cron o script da main, " +
     "nunca código de PR — ver tests/unit/agradecimento-no-merge.test.ts",
+  "agradecimento.yml::issues: write":
+    "comenta o agradecimento na primeira issue resolvida de cada pessoa (comentar em issue, e não em PR, " +
+    "pede este escopo); mesmo script, mesma âncora, um comentário por pessoa — ver o mesmo teste",
 };
 
 interface Workflow {
