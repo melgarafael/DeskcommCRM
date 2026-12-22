@@ -7,12 +7,16 @@
  *   - Handler async que (a) checa role + scope, (b) chama o handler da
  *     wave 2, (c) audita em api_audit_log, (d) retorna content[] padrao
  *     MCP. Erros viram `{ isError: true, content: [...] }` (e o codigo
- *     MCP fica no metadata, nao no JSON-RPC error envelope).
+ *     MCP fica no metadata, nao no JSON-RPC error envelope). A RECUSA que
+ *     o handler devolve (a regua de `desfecho-da-chamada.ts`) tambem sai
+ *     com `isError: true`, com o corpo intacto.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { z } from "zod";
 
+import { mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
+import { logger } from "@/lib/logger";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { auditMcpToolCall } from "./audit";
@@ -28,6 +32,13 @@ import type { McpContext } from "./types";
 
 const SERVER_NAME = "deskcomm-crm";
 const SERVER_VERSION = "0.1.0";
+
+/**
+ * Um NOME de erro (`service_channel_not_found`), e não uma frase. É filtro de
+ * SAÍDA, e por isso não é a régua de recusa: afrouxar a classificação de lá não
+ * pode afrouxar o que atravessa para quem chamou.
+ */
+const NOME_DE_ERRO = /^[a-z][a-z0-9_]{0,60}$/;
 
 function summarizeResult(result: unknown): string | undefined {
   if (!result || typeof result !== "object") return undefined;
@@ -179,12 +190,40 @@ export function createMcpServer(
                 : { desfecho: "sem_resultado" as const, motivo: motivoDoVazio }),
           });
 
+          // A RECUSA VOLTA MARCADA. A régua acima só alimentava a auditoria: a
+          // linha saía `success: false` e a resposta, sem `isError` — medido com
+          // um agente de fora, 13 de 93 respostas eram recusas que ele leu como
+          // "deu certo". O CORPO não muda (quem lê `motivo`/`mensagem` segue
+          // lendo o mesmo objeto), e o vazio declarado não ganha a marca: "não
+          // achei" é resposta, não recusa.
           return {
             content: [{ type: "text", text: JSON.stringify(result) }],
             structuredContent: result as Record<string, unknown>,
+            ...(recusa !== null ? { isError: true } : {}),
           };
         } catch (err) {
-          const message = err instanceof Error ? err.message : "unknown_error";
+          let message: string;
+          if (err instanceof Error) {
+            message = err.message;
+          } else {
+            // O ERRO DO BANCO NÃO É `Error`: `if (error) throw error` com o
+            // retorno do supabase-js lança `{ code, message, details, hint }`.
+            // Ele virava `unknown_error` aqui, com o nome intacto em `.message`
+            // (medido: `service_channel_not_found`) e sem linha no log. Só o
+            // NOME atravessa — `details` traz valores da linha, e a `message`
+            // que é frase traz tabela e constraint. Essa fica no log, achável
+            // pelo `request_id` que a auditoria também grava.
+            const nome = mensagemDoErro(err);
+            message = NOME_DE_ERRO.test(nome) ? nome : "unknown_error";
+            const { code } = (err ?? {}) as { code?: unknown };
+            logger.error("[mcp] a ferramenta lançou um erro que não é Error", {
+              tool_name: tool.name,
+              organization_id: auth.organizationId,
+              request_id: requestId,
+              error: nome.slice(0, 500),
+              ...(typeof code === "string" ? { code } : {}),
+            });
+          }
           const durationMs = Date.now() - startedAt;
 
           await auditMcpToolCall({

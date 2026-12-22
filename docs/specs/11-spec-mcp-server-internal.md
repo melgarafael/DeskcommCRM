@@ -628,6 +628,14 @@ export function createMcpServer() {
 }
 ```
 
+**Como a recusa e o erro voltam.** O bloco acima é o desenho original; o que vale é `lib/mcp/server.ts`:
+
+- **Recusa que o handler devolve** — qualquer formato que `recusaDaChamada` reconhece (`lib/mcp/desfecho-da-chamada.ts`) — sai com `isError: true`. O corpo não muda: `content` e `structuredContent` trazem o objeto do handler, com `motivo` e `mensagem`. Cliente que trata `isError` como exceção cai nesse ramo.
+- **Vazio declarado** ("não achei") é resposta: sai sem `isError`.
+- **Exceção** sai com `isError: true` e o texto do erro. Quando o que foi lançado não é `Error` (o objeto de erro do banco, `{ code, message, details, hint }`), sai só o NOME do erro (`service_channel_not_found`) ou `unknown_error`; `details` e `hint` nunca saem, e a causa fica no log do servidor, com o `request_id` da linha de auditoria.
+
+Recusa em formato que a régua não reconhece volta sem a marca. Para saber quais formatos ela reconhece hoje: `grep -n "origem:" lib/mcp/desfecho-da-chamada.ts`. O contrato está preso em `tests/unit/mcp-servidor-recusa-nao-e-sucesso.test.ts`.
+
 ### 5.4 Route handler
 
 ```ts
