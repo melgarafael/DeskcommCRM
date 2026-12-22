@@ -18,6 +18,13 @@ export interface IssueFechada {
   /** `author_association` da API: "NONE", "CONTRIBUTOR", "COLLABORATOR"... */
   associacao: string;
   rotulos: string[];
+  /** `closed_by` do REST (a busca não traz); `null`/ausente quando não se sabe. */
+  fechadaPor?: string | null;
+}
+export interface ItemDaPessoa {
+  numero: number;
+  /** Quantos comentários o item tem; sem nenhum, não há âncora para ler. */
+  comentarios: number;
 }
 export type Grupo = "estrela" | "controle";
 
@@ -35,7 +42,8 @@ export function textoDoAgradecimentoDeIssue(args: { login: string; titulo: strin
 
 export interface LeituraDoGitHub {
   corpos(numero: number): string[];
-  relatosDaPessoa(): IssueFechada[];
+  /** A memória: todo item da pessoa tocado desde o lançamento, sem filtro de estado, motivo ou rótulo. */
+  itensDaPessoa(): ItemDaPessoa[];
 }
 export type Decisao = { motivo: string; grupo?: undefined } | { grupo: Grupo; motivo?: undefined };
 export function decidirPr(
@@ -45,7 +53,7 @@ export function decidirPr(
 ): Decisao;
 export function decidirIssue(
   issue: IssueFechada,
-  ler: LeituraDoGitHub & { temPrMesclado(): boolean },
+  ler: LeituraDoGitHub & { relatosDaPessoa(): IssueFechada[]; temPrMesclado(): boolean },
   sorteioLigado?: boolean,
 ): Decisao;
 export function janelaDaRodada(args: { agora: number; lancamento: string; horas?: number }): { desde: number; ate: number } | null;

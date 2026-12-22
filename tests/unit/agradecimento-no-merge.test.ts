@@ -122,11 +122,19 @@ const issue = (numero: number, login: string, closedAt: string, extra: Partial<I
   ...extra,
 });
 
-/** O que o GitHub devolveria. `comentarios` é número → corpos; o resto, o que a pessoa tem. */
-const lerIssue = (o: { comentarios?: Record<number, string[]>; relatos?: IssueFechada[]; prMesclado?: boolean }) => ({
+/**
+ * O que o GitHub devolveria para uma pessoa cujas issues são `issues`. As duas leituras saem do MESMO
+ * mundo, como no GitHub: a elegibilidade enxerga só as resolvidas (`relatoAtendido`); a memória, tudo.
+ */
+const lerIssue = (o: { comentarios?: Record<number, string[]>; issues?: IssueFechada[]; prMesclado?: boolean }) => ({
   corpos: (n: number) => o.comentarios?.[n] ?? [],
-  relatosDaPessoa: () => o.relatos ?? [],
+  relatosDaPessoa: () => (o.issues ?? []).filter(relatoAtendido),
+  itensDaPessoa: () => (o.issues ?? []).map((i) => ({ numero: i.numero, comentarios: (o.comentarios?.[i.numero] ?? []).length })),
   temPrMesclado: () => o.prMesclado ?? false,
+});
+const lerPr = (o: Parameters<typeof lerIssue>[0] & { merges?: ReturnType<typeof pr>[] }) => ({
+  ...lerIssue(o),
+  mergesDaPessoa: () => o.merges ?? [],
 });
 const agradecimento = (grupo: "estrela" | "controle" = "estrela") => textoDoAgradecimento({ login: "ana", titulo: "x", grupo });
 
@@ -141,6 +149,10 @@ describe("issue resolvida: quem recebe", () => {
     // fechada como `completed` mas rotulada como não-conserto
     expect(relatoAtendido(issue(5, "ana", "2027-01-06T00:00:00Z", { rotulos: ["bug", "duplicate"] }))).toBe(false);
     expect(relatoAtendido(issue(6, "ana", "2027-01-06T00:00:00Z", { rotulos: ["triagem:recusado"] }))).toBe(false);
+    // fechada pelo próprio autor: "obrigado, foi resolvida" não cabe; por outra pessoa, ou sem saber quem, cabe
+    expect(relatoAtendido(issue(8, "Ana", "2027-01-06T00:00:00Z", { fechadaPor: "ana" }))).toBe(false);
+    expect(relatoAtendido(issue(8, "ana", "2027-01-06T00:00:00Z", { fechadaPor: "melgarafael" }))).toBe(true);
+    expect(relatoAtendido(issue(8, "ana", "2027-01-06T00:00:00Z", { fechadaPor: null }))).toBe(true);
     // a casa: o `deskcomm-bot` é um usuário comum (type User) e só a associação o separa
     for (const associacao of ["OWNER", "MEMBER", "COLLABORATOR"]) {
       expect(relatoAtendido(issue(7, "deskcomm-bot", "2027-01-06T00:00:00Z", { associacao }))).toBe(false);
@@ -168,8 +180,8 @@ describe("issue resolvida: quem recebe", () => {
   it("a vez é da primeira issue resolvida da pessoa — a segunda não recebe nada", () => {
     const primeira = issue(20, "ana", "2027-01-06T00:00:00Z");
     const segunda = issue(21, "ana", "2027-01-07T00:00:00Z");
-    expect(decidirIssue(primeira, lerIssue({ relatos: [primeira, segunda] }))).toEqual({ grupo: grupoDoSorteio("ana") });
-    expect(decidirIssue(segunda, lerIssue({ relatos: [primeira, segunda] }))).toEqual({
+    expect(decidirIssue(primeira, lerIssue({ issues: [primeira, segunda] }))).toEqual({ grupo: grupoDoSorteio("ana") });
+    expect(decidirIssue(segunda, lerIssue({ issues: [primeira, segunda] }))).toEqual({
       motivo: "já teve relato resolvido desde o lançamento (#20)",
     });
   });
@@ -179,33 +191,75 @@ describe("uma vez por pessoa, somando PR e issue", () => {
   it("quem já recebeu por PR não recebe por issue", () => {
     const i = issue(30, "ana", "2027-01-08T00:00:00Z");
     // a âncora está no PR dela; a issue só enxerga isso pelo PR mesclado desde o lançamento
-    const r = decidirIssue(i, lerIssue({ relatos: [i], prMesclado: true }));
+    const r = decidirIssue(i, lerIssue({ issues: [i], prMesclado: true }));
     expect(r).toEqual({ motivo: "tem PR mesclado desde o lançamento, é da vez do agradecimento de PR" });
   });
 
-  it("quem já recebeu por issue não recebe por PR, nem em outra issue", () => {
+  // O defeito medido na triagem do #6830: a issue JÁ agradecida sai da lista de "relatos atendidos" e a
+  // âncora dela deixa de ser lida. A memória olha tudo; só a elegibilidade filtra.
+  describe.each([
+    ["a issue agradecida é reaberta", { estado: null as string | null }],
+    ["a issue agradecida ganha `duplicate`", { rotulos: ["duplicate"] }],
+    ["a issue agradecida é refechada como `not_planned`", { estado: "not_planned" }],
+  ])("%s", (_nome, mudanca) => {
+    const comentarios: Record<number, string[]> = { 40: ["oi", agradecimento("controle")] };
+    const agradecida = issue(40, "ana", "2027-01-06T00:00:00Z", mudanca);
+
+    it("o controle: a issue sai mesmo da lista de elegíveis (senão o teste não prova nada)", () => {
+      expect(relatoAtendido(agradecida)).toBe(false);
+    });
+
+    it("a próxima issue resolvida da pessoa não recebe um segundo comentário", () => {
+      const nova = issue(41, "ana", "2027-01-09T00:00:00Z");
+      expect(decidirIssue(nova, lerIssue({ comentarios, issues: [agradecida, nova] }))).toEqual({ motivo: "já agradecido em #40" });
+    });
+
+    it("o próximo PR mesclado da pessoa também não", () => {
+      const p = pr(50, "ana", "2027-01-10T00:00:00Z");
+      expect(decidirPr(p, lerPr({ comentarios, issues: [agradecida], merges: [p] }))).toEqual({ motivo: "já agradecido em #40" });
+    });
+  });
+
+  it("quem já recebeu por issue (ainda resolvida) não recebe por PR, nem em outra issue", () => {
     const antiga = issue(40, "ana", "2027-01-06T00:00:00Z");
     const nova = issue(41, "ana", "2027-01-09T00:00:00Z");
     const comentarios: Record<number, string[]> = { 40: ["oi", agradecimento("controle")] };
-    // PR: a âncora na issue antiga impede
-    expect(decidirPr(pr(50, "ana", "2027-01-10T00:00:00Z"), { corpos: (n) => comentarios[n] ?? [], mergesDaPessoa: () => [], relatosDaPessoa: () => [antiga, nova] })).toEqual({
-      motivo: "já agradecido na issue #40",
-    });
-    // issue reaberta e fechada de novo: `closed_at` mudou, a antiga virou "a segunda" — a âncora ainda barra
+    const p = pr(50, "ana", "2027-01-10T00:00:00Z");
+    expect(decidirPr(p, lerPr({ comentarios, issues: [antiga, nova], merges: [p] }))).toEqual({ motivo: "já agradecido em #40" });
+    // issue reaberta e fechada de novo depois da outra: `closed_at` mudou, a antiga virou "a segunda" — a âncora ainda barra
     const reaberta = issue(40, "ana", "2027-01-12T00:00:00Z");
-    expect(decidirIssue(nova, lerIssue({ comentarios, relatos: [nova, reaberta] }))).toEqual({
-      motivo: "já agradecido na issue #40",
+    expect(decidirIssue(nova, lerIssue({ comentarios, issues: [nova, reaberta] }))).toEqual({ motivo: "já agradecido em #40" });
+  });
+
+  it("a memória não lê comentários de item sem comentário, e para na primeira âncora", () => {
+    const lidos: number[] = [];
+    const itens = [
+      { numero: 1, comentarios: 0 },
+      { numero: 2, comentarios: 3 },
+      { numero: 3, comentarios: 1 },
+      { numero: 4, comentarios: 1 },
+    ];
+    const p = pr(50, "ana", "2027-01-10T00:00:00Z");
+    const r = decidirPr(p, {
+      corpos: (n) => {
+        lidos.push(n);
+        return n === 3 ? [agradecimento()] : [];
+      },
+      mergesDaPessoa: () => [p],
+      itensDaPessoa: () => itens,
     });
+    expect(r).toEqual({ motivo: "já agradecido em #3" });
+    expect(lidos).toEqual([50, 2, 3]); // o próprio PR, depois só os que têm comentário, parando no #3
   });
 
   it("a âncora na própria issue impede o segundo comentário", () => {
     const i = issue(60, "ana", "2027-01-06T00:00:00Z");
-    expect(decidirIssue(i, lerIssue({ comentarios: { 60: [agradecimento()] }, relatos: [i] }))).toEqual({ motivo: "já agradecido" });
+    expect(decidirIssue(i, lerIssue({ comentarios: { 60: [agradecimento()] }, issues: [i] }))).toEqual({ motivo: "já agradecido" });
   });
 
   it("o PR sem nenhuma âncora e sem relato anterior comenta", () => {
     const p = pr(70, "ana", "2027-01-06T00:00:00Z");
-    expect(decidirPr(p, { corpos: () => [], mergesDaPessoa: () => [p], relatosDaPessoa: () => [] })).toEqual({
+    expect(decidirPr(p, lerPr({ merges: [p] }))).toEqual({
       grupo: grupoDoSorteio("ana"),
     });
   });
@@ -215,8 +269,8 @@ describe("grupo de controle e lançamento", () => {
   it("a issue sorteia pelo mesmo critério do PR, e desligar o sorteio manda a estrela a todos", () => {
     for (const login of ["ana", "Bia", "webtecnica", "samirhvbr", "x-y"]) {
       const i = issue(80, login, "2027-01-06T00:00:00Z");
-      expect(decidirIssue(i, lerIssue({ relatos: [i] }))).toEqual({ grupo: grupoDoSorteio(login) });
-      expect(decidirIssue(i, lerIssue({ relatos: [i] }), false)).toEqual({ grupo: "estrela" });
+      expect(decidirIssue(i, lerIssue({ issues: [i] }))).toEqual({ grupo: grupoDoSorteio(login) });
+      expect(decidirIssue(i, lerIssue({ issues: [i] }), false)).toEqual({ grupo: "estrela" });
     }
     // há, de fato, as duas faces entre esses logins
     const grupos = new Set(["ana", "Bia", "webtecnica", "samirhvbr", "x-y"].map((l) => grupoDoSorteio(l)));
