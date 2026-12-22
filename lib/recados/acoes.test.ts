@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   segurar: null as Promise<void> | null,
   /** As chaves de cada gravação que SOBRESCREVE, na ordem. */
   sobrescritas: [] as string[][],
+  /** Quantas gravações das marcas ainda PERDEM: outro pedido grava um instante antes de cada uma. */
+  intrusos: 0,
   marcaPropria: false,
   env: {
     RECADOS_GERAL: "",
@@ -34,6 +36,13 @@ vi.mock("@/lib/audit", () => ({ audit: async () => undefined }));
 vi.mock("@/lib/branding/instalacao", () => ({
   marcaDaInstalacaoOuErro: async () => (h.marcaPropria ? { app_name: "Acme CRM", logo_url: null } : null),
 }));
+/** O outro pedido, que grava as marcas entre a leitura e a gravação deste — cada vez um valor diferente. */
+function oIntrusoGrava(chave: string): void {
+  if (chave !== "RECADOS_MARCAS" || h.intrusos === 0) return;
+  h.linhas.set(chave, JSON.stringify({ [`de-outro-pedido-${h.intrusos}`]: "visto" }));
+  h.intrusos -= 1;
+}
+
 vi.mock("@/lib/instalacao/config", () => ({
   linhasDaInstalacao: async (chaves: readonly string[]) => {
     const foto = new Map([...h.linhas].filter(([chave]) => chaves.includes(chave)));
@@ -48,10 +57,12 @@ vi.mock("@/lib/instalacao/config", () => ({
     return true;
   },
   gravarSeAusente: async (chave: string, valor: string) => {
+    oIntrusoGrava(chave);
     if (!h.linhas.has(chave)) h.linhas.set(chave, valor);
     return h.linhas.get(chave) ?? null;
   },
   trocarLinhaDaInstalacao: async (chave: string, anterior: string, novo: string) => {
+    oIntrusoGrava(chave);
     if (h.linhas.get(chave) !== anterior) return false;
     h.linhas.set(chave, novo);
     return true;
@@ -92,6 +103,7 @@ beforeEach(() => {
   h.linhas.clear();
   h.segurar = null;
   h.sobrescritas.length = 0;
+  h.intrusos = 0;
   h.marcaPropria = false;
   h.env.RECADOS_GERAL = "";
   h.env.RECADOS_AVISOS = "";
@@ -258,5 +270,37 @@ describe("abrir a lista e a faixa desenhada atrás dela gravam as marcas ao mesm
     soltar();
     expect(await lista).toMatchObject({ ok: true, mudou: true });
     expect(marcas()).toEqual(VISTOS);
+  });
+
+  describe("quando outro pedido grava antes, toda vez", () => {
+    const FALHA = { ok: false, motivo: "erro_interno" };
+
+    it("controle: perder duas vezes ainda grava na terceira", async () => {
+      h.intrusos = 2;
+      expect(await marcarRecados(VISTOS)).toMatchObject({ ok: true, mudou: true });
+      expect(marcas()).toMatchObject(VISTOS);
+
+      h.linhas.delete("RECADOS_MARCAS");
+      h.intrusos = 2;
+      expect(await registrarEventoDaFaixa("exibida", IDS, "u1", AGORA)).toMatchObject({ ok: true, mudou: true });
+      expect(marcas()).toMatchObject({ "aviso-um": "anunciado", "oportunidade-um": "anunciado" });
+    });
+
+    it("marcar: três perdas seguidas → falha dita, nada deste pedido gravado", async () => {
+      h.intrusos = 3;
+      expect(await marcarRecados(VISTOS)).toEqual(FALHA);
+      expect(h.intrusos).toBe(0);
+      // Ficou o que o outro pedido gravou por último; o "visto" deste não entrou.
+      expect(marcas()).toEqual({ "de-outro-pedido-1": "visto" });
+    });
+
+    it("faixa: três perdas seguidas → falha dita, sem faixa em exibição nem janela de 7 dias aberta", async () => {
+      h.intrusos = 3;
+      expect(await registrarEventoDaFaixa("exibida", IDS, "u1", AGORA)).toEqual(FALHA);
+      expect(h.intrusos).toBe(0);
+      expect(marcas()).toEqual({ "de-outro-pedido-1": "visto" });
+      expect(h.linhas.has("RECADOS_FAIXA_EM_EXIBICAO")).toBe(false);
+      expect(h.linhas.has("RECADOS_ULTIMA_FAIXA_OPORTUNIDADE_EM")).toBe(false);
+    });
   });
 });
