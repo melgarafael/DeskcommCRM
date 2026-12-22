@@ -16,7 +16,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Ao lado do botão, um aviso visível diz o que a conexão acessa — os horários das agendas para não marcar em cima de um compromisso, e a criação, alteração e cancelamento no Google dos atendimentos marcados aqui, com o link do Meet — e que, dos outros eventos da agenda, o sistema guarda só o horário (nunca o título nem a descrição). O aviso traz o link **Política de Privacidade** para `/legal/privacy`. Os escopos OAuth não mudaram (`calendar.events` e `calendar.readonly`).
 
-  Refs #6803.
+  Contribuição de @webtecnica (#6817, a partir do pedido de @Leonardo-Guandeline na #6803).
 
 ### Corrigido
 
@@ -26,11 +26,13 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   - A mensagem da assertion em `tests/unit/atualizacao-confere-regras-de-isolamento.test.ts` aponta para essas seções (`CONTRIBUTING.en.md#preflight-on-macos` e `CONTRIBUTING.md#preflight-no-macos`) quando nenhum locale do host embaralha a sonda sintética.
   - A assertion continua obrigatória no CI e a sonda continua falhando em vez de retornar em silêncio (#5570/#5734). Foi descartada a alternativa de um helper de teste que suba Docker dentro de `pnpm cercas`.
 
-  Refs #6241.
+  Contribuição de @webtecnica (#6804, a partir da medição de @samirhvbr na #6241).
 
 - **O pareamento de chamada de voz também exige o aceite do risco no QR Code** Com a opção "Exigir aceite do risco no pareamento por QR Code" ligada em `/admin/sistema`, o pareamento de **chamada de voz** agora entra na mesma exigência das rotas de canal: a tela de Conexões mostra o aviso e a caixa "Li e aceito o aviso de risco acima" antes do botão "Parear chamada de voz", e o botão só é liberado depois do aceite gravado no servidor com o hash do texto exibido.
 
-  A rota `POST /api/v1/voice/sessions/pair` recusa o pedido sem o aceite (409 `qr_risk_acceptance_required`) e fecha com 503 quando não consegue ler a configuração da instalação — antes de chamar o WaCalls. O aceite é registrado por `POST /api/v1/voice/sessions/qr-risk-acceptance` em `api_audit_log` como `voice.qr_risk_accepted`, com pessoa, organização, o texto aceito e o SHA-256 dele; trocar o aviso depois não reescreve o que alguém aceitou. Com a opção desligada, que é o padrão, o pareamento de voz continua exatamente como antes. Nenhuma ação para quem roda a VPS.
+  A rota `POST /api/v1/voice/sessions/pair` recusa o pedido sem o aceite (409 `qr_risk_acceptance_required`) e fecha com 503 quando não consegue ler a configuração da instalação — antes de chamar o WaCalls. Com a opção desligada, que é o padrão, o pareamento de voz continua exatamente como antes. Nenhuma ação para quem roda a VPS.
+
+  Contribuição de @webtecnica (#6805, a partir da #6386).
 
 ## [1.168.1] — 2026-12-21
 
