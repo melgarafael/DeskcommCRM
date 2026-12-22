@@ -1042,7 +1042,9 @@ Este é um projeto **self-host**: cada pessoa roda o CRM na **própria infraestr
   ali tratados (clientes, conversas, pedidos), com as obrigações legais decorrentes. Os
   mantenedores do projeto **não são** controladores nem operadores da sua instância, e não
   têm acesso ao seu banco, ao seu WhatsApp nem ao seu storage. A única coisa que pode sair
-  da sua máquina para nós é o relatório de erro descrito abaixo — e só se você deixar.
+  da sua máquina para nós é o relatório de erro descrito abaixo — e só se você deixar. O
+  canal de recados, também descrito abaixo, faz o caminho contrário: o seu sistema baixa um
+  arquivo do GitHub, e esse pedido não chega à equipe.
 - **Telemetria (Sentry):** o `install.sh` **pergunta** durante a instalação e respeita a
   sua resposta; em modo não-interativo, sem `SENTRY_DSN` definido, a telemetria fica
   **desligada**. Se você aceitar o Sentry da comunidade, o que é enviado são **relatórios
@@ -1056,6 +1058,29 @@ Este é um projeto **self-host**: cada pessoa roda o CRM na **própria infraestr
   performance e replay): `SENTRY_DSN=<seu-dsn>`. O que é redigido, e por quê, está em
   [`lib/sentry/scrub.ts`](lib/sentry/scrub.ts); a resolução do DSN em
   [`lib/sentry/dsn.ts`](lib/sentry/dsn.ts).
+- **Canal de recados:** a equipe do projeto publica um arquivo de recados: avisos sobre o
+  sistema (correções, falhas de segurança, versões novas) e, separadamente, oportunidades de
+  parceiros, que são conteúdo comercial. Só quem administra o servidor vê; quem atende não
+  vê. Numa instalação com marca própria (nome ou logo trocados), as oportunidades não
+  aparecem. Para baixar o arquivo, seu sistema se conecta ao GitHub, onde o arquivo fica. O
+  GitHub vê o endereço do seu servidor e a hora do pedido — que é a hora em que você abriu o
+  sistema. A equipe que publica os recados não recebe nem isso. O pedido não leva nome,
+  conversa, cliente nem a versão do seu sistema. A busca só acontece quando quem administra
+  abre o sistema, no máximo uma vez a cada 6 horas; depois de uma busca que falhou, a próxima
+  pode sair 1 hora depois, e reiniciar o sistema também permite uma busca nova. Ela só começa um dia depois de o sistema mostrar, no
+  topo da tela, o aviso de estreia do canal, ou antes, se você pedir para ver. O arquivo é
+  assinado digitalmente, e o sistema só mostra recados cuja assinatura confere com as chaves
+  que vêm dentro dele. Os links de um recado só levam a endereços escritos no código do
+  sistema; um endereço novo exige uma versão nova, visível no histórico. Para desligar:
+  **Configurações › Recados** (tudo, ou só um dos tipos). Com tudo desligado, o sistema não
+  busca mais nada. Quem administra o servidor também pode desligar pelo `.env`
+  (`RECADOS_GERAL=desligado`), e aí a tela não consegue religar.
+  **Nesta versão o canal vem sem chave, e por isso não busca nem mostra nada** — nem faixa,
+  nem ícone, nem a tela de Recados. Ele acorda numa versão futura que traga a chave. Para
+  conferir, a lista de chaves embutidas está vazia:
+  `grep -n "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`. Uma chave posta em
+  `RECADOS_CHAVE_PUBLICA` no `.env` substitui as embutidas (existe para teste e para um fork
+  com canal próprio, junto de `RECADOS_ORIGEM`).
 
 ---
 

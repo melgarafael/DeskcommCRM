@@ -4969,3 +4969,33 @@ A coluna "Prova" inclui o que o agente enxerga, lido do mesmo banco por `listarM
 
 **Sem spec de tela no CI.** **Não provado pela tela:** o agente mandando o arquivo pelo WhatsApp depois da edição (a
 rodada não subiu WAHA nem chave de IA).
+
+## J79 — Canal de recados: estreia, ver, desligar e quem não vê `[P1]` (2026-12-22)
+
+Canal de recados (desenho em [`docs/design/canal-de-recados/`](../design/canal-de-recados/arquitetura-tecnica.md); mapa vivo em
+[`docs/architecture/canal-de-recados.architecture.json`](../architecture/canal-de-recados.architecture.json)). **Nesta versão o
+canal é dormente**: a lista de chaves embutidas está vazia, e numa instalação fresca nada aparece. A prova pela tela precisa
+de `RECADOS_CHAVE_PUBLICA` e `RECADOS_ORIGEM` de teste e de um receptor HTTP local que **conte acessos**.
+
+**Nenhum caso abaixo foi provado pela tela ainda.** A coluna "Hoje" diz o que já cobre a regra por teste de unidade; isso
+não substitui a prova da jornada. Sem spec de tela (`tests/e2e/recados.spec.ts` não existe).
+
+| Caso | O quê | Prioridade | Esperado | Hoje |
+|---|---|---|---|---|
+| J79.1 | Instalação fresca, sem chave no `.env` | P0 | Nenhuma faixa, nenhum ícone, `/app/settings/recados` responde 404 e o receptor não recebe nada | **pendente** · `lib/recados/busca.test.ts` ("canal dormente"), `app/api/v1/system/recados/route.test.ts` |
+| J79.2 | Dono abre o sistema com o canal ativo: a faixa de estreia aparece | P1 | Faixa no topo; o receptor continua em 0 acessos | **pendente** · `components/recados/FaixaDeRecado.test.tsx` |
+| J79.3 | Estreia com outra faixa do produto no topo (conexão caída) | P1 | A de estreia empilha abaixo dela e o relógio das 24 h começa | **pendente** · `components/recados/FaixaDeRecado.test.tsx` |
+| J79.4 | "Ver como funciona" e o X da estreia | P1 | Abre a apresentação / fecha; nenhum dos dois faz o receptor contar | **pendente** · `components/recados/FaixaDeRecado.test.tsx` |
+| J79.5 | "Ver os recados" | P1 | 1 acesso no receptor; o recado chega com a sua faixa, uma vez | **pendente** · `lib/recados/busca.test.ts` |
+| J79.6 | Recarregar depois de fechar a faixa do recado | P1 | A faixa não volta; o ícone continua com o ponto até a gaveta ser aberta | **pendente** · `lib/recados/faixa.test.ts` |
+| J79.7 | Abrir um aviso e clicar na ação | P1 | Destino escrito ao lado do botão; link externo em outra aba, sem Referer | **pendente** · `components/recados/GavetaDeRecados.test.tsx` |
+| J79.8 | "Desligar" e recarregar | P0 | 0 acessos novos no receptor e a frase "não busca mais nada" (ou "não chegou a buscar nada") | **pendente** · `lib/recados/busca.test.ts` |
+| J79.9 | `RECADOS_GERAL=desligado` no `.env` | P1 | Chaves travadas em Configurações › Recados, com o motivo; ligar pela tela é recusado | **pendente** · `lib/recados/preferencias.test.ts` |
+| J79.10 | Quem atende, admin de organização e sessão de suporte | P0 | Sem faixa, sem ícone, sem cartão no hub, página 404, rotas 403 e 0 acessos | **pendente** · `app/api/v1/system/recados/route.test.ts`, `components/recados/CartaoDeRecados.test.tsx` |
+| J79.11 | Cabeçalho no celular com o ícone (412, 411, 360 e 359 px) | P1 | Sem transbordar; o tema cede até 411 px e o ícone sai abaixo de 360 px | **pendente** · `components/shell/TopBar.celular.test.tsx` (classes, não medida) |
+| J79.12 | Marca própria | P1 | Nenhuma oportunidade; os avisos continuam | **pendente** · `lib/recados/busca.test.ts` |
+
+**Divergências conhecidas da tela em relação ao desenho** (registradas na seção 13 de
+[`arquitetura-visual.md`](../design/canal-de-recados/arquitetura-visual.md)): a linha "Última busca" sai sem a hora quando a busca
+falhou, foi recusada ou pediu atualização; o texto "Já tem um primeiro recado." não nomeia parceiro; só espanhol e inglês têm
+tradução, os outros idiomas caem no português; com tudo desligado o ícone sai na hora, sem esperar o servidor.

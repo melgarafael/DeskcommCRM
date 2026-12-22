@@ -1,6 +1,6 @@
 # Canal de recados: arquitetura visual
 
-Status: desenho final, ainda não implementado. Onde, quando e com que forma os recados aparecem, e como se desligam.
+Status: desenho final, implementado; o canal sai **dormente** (sem chave embutida, nada aparece). O que a implementação fez diferente está no fim da seção 13. Onde, quando e com que forma os recados aparecem, e como se desligam.
 
 - **Forma:** `prototipo.html`, nesta pasta, é a referência de posição, tamanho, hierarquia e comportamento. Abra no navegador; a barra escura tracejada do topo troca cenário, tema e tamanho de tela e **não** faz parte do desenho.
 - **Texto e regra:** se o protótipo e este documento divergirem numa frase ou numa regra, **vale este documento**.
@@ -101,7 +101,7 @@ Regras da estreia:
 - **O texto é a fonte da verdade; o vídeo é opcional.** Quem não clica no vídeo lê as mesmas verdades logo abaixo da capa.
 - **O foco não escolhe por ninguém.** A faixa não toma o foco ao aparecer. Quando ela troca de texto, o foco vai para o começo do texto (sem contorno), nunca para um dos dois botões.
 - **No celular a estreia é a mesma faixa**, quebrando em linhas: o texto em quatro linhas, os dois botões abaixo, o X no canto. Mede 157 px de altura numa tela de 390 px, com todos os alvos em 44 px. Não leva a miniatura do vídeo.
-- **Se houver outra faixa do produto na tela** (conexão caída, cobrança, versão nova carregada), a de estreia espera, e a hora do aviso só é gravada quando ela aparece de verdade.
+- **Se houver outra faixa do produto na tela** (conexão caída, cobrança, versão nova carregada), a de estreia **empilha** abaixo dela, como a de segurança (seção 2), em vez de esperar o topo livre. A hora do aviso só é gravada quando ela é desenhada de verdade.
 - **Instalação nova:** mesma estreia, depois do onboarding. O instalador ganha uma linha informativa sobre o canal.
 - **O que o protótipo simplifica:** a busca é instantânea, e as 24 horas são um botão da barra do protótipo ("Simular 24 horas depois"), fora do produto. No produto, entre o pedido e a chegada do primeiro recado há o tempo da busca.
 
@@ -786,7 +786,7 @@ A chave do protótipo é uma réplica: os 48 px são dela. No produto vale o `Sw
 ### Não conferido
 
 - **O cabeçalho real.** As larguras do celular foram medidas numa réplica. No produto, o grupo da direita tem ainda duas peças que a réplica não desenha, o botão do painel do módulo e o aviso de proposta em destaque (`components/shell/TopBar.tsx:35`, `:37`): a largura delas não foi lida. Os cortes de 412 e 360 px precisam ser medidos na implementação.
-- **Convívio com as faixas de operação.** O protótipo não desenha conexão caída, saldo da IA, cobrança nem versão nova carregada. A regra de espera e o empilhamento da faixa de segurança são especificação. Também não foi lido se cada faixa de hoje deixa de ocupar espaço quando está inativa.
+- **Convívio com as faixas de operação.** O protótipo não desenha conexão caída, saldo da IA, cobrança nem versão nova carregada. A regra de espera e o empilhamento das faixas de segurança e de estreia são especificação. Também não foi lido se cada faixa de hoje deixa de ocupar espaço quando está inativa.
 - **Telas com altura calculada.** A faixa empurra a casca, e as telas de conversas e de funil descontam a altura da pilha. Não foi conferido, tela a tela, se alguma outra tela de altura fixa ignora esse desconto.
 - **Movimento.** As capturas foram feitas com transições desligadas, porque o Chrome sem janela não as avança de forma confiável. O deslizar da gaveta nunca foi visto. A faixa entra sem animação, e o empurrão que ela dá na tela ao aparecer depois da carga não foi visto.
 - **Teclado e leitor de tela.** A ordem do Tab, o retorno de foco, os anúncios e os papéis da seção 10 estão escritos no protótipo, mas não foram exercitados com teclado nem com leitor de tela.
@@ -800,3 +800,13 @@ A chave do protótipo é uma réplica: os 48 px são dela. No produto vale o `Sw
 - **As medidas no produto.** O menu real pode ter recuo ou fonte de versão diferentes dos replicados; o fundo e o cabeçalho do protótipo são plausíveis, não cópia; o logotipo usa o símbolo real e o nome em texto, e no produto o nome é desenhado em curvas.
 - **No código:** `app/app/settings/atualizacao/_components/UpdatePanel.tsx` só entre as linhas 1190 e 1358, mais o indício de changelog (`:9`, `:857`); `app/app/layout.tsx` só em trechos; os componentes do cabeçalho e da tela de conversas, só as classes de largura; as rotas de onboarding (para a regra "nunca durante o onboarding"); se algum teste de tela mede a posição do cabeçalho ou a altura da primeira dobra com login de quem administra (se medir, a faixa de estreia entra na medida).
 - **Os pares em espanhol** das frases.
+
+### O que a implementação fez diferente deste desenho
+
+Lido no código, não visto na tela: a jornada pela tela ainda não foi provada (J79 em `docs/testing/user-journey-map.md`).
+
+- **"Última busca" sem a hora em alguns estados.** A tabela da seção 5 pede a hora em "Falhou", "Arquivo recusado", "Atualize para receber" e "Desligado depois de ter buscado". A tela diz só "Falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema.", "O arquivo foi recusado porque não pôde ser confirmado.", "Esta versão não conseguiu ler o arquivo." e "Desligada. Seu sistema não busca mais nada." (`app/app/settings/recados/_client.tsx`, `useUltimaBusca`).
+- **"Já tem um primeiro recado." não nomeia parceiro.** A seção 8 escreve "É uma oportunidade: um convite comercial, em parceria com a HostGator."; a tela diz "É uma oportunidade: conteúdo comercial de parceiro." (`components/recados/GavetaDeRecados.tsx`). O nome do parceiro vem só do texto do recado.
+- **Idiomas.** As frases têm tradução em espanhol e em inglês (`lib/i18n/recados.ts`); os demais idiomas da interface caem no português.
+- **Com tudo desligado o ícone sai na hora**: some assim que o painel lido pelo navegador diz que nada está ligado, sem esperar o servidor refazer o cabeçalho (`components/recados/GavetaDeRecados.test.tsx`, "tudo desligado").
+- **O canal nasce dormente.** Sem chave pública embutida (`lib/recados/chaves.ts`), nenhuma superfície desta tabela aparece, nem a página de Configurações › Recados (404).

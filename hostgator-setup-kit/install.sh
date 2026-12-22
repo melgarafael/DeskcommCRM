@@ -1697,6 +1697,21 @@ if [ -z "${SENTRY_DSN+x}" ]; then
   fi
 fi
 
+# ── Canal de recados: só informar ───────────────────────────────────────────
+# Não é pergunta e não grava nada no .env (desenho do canal, C5 item 8). A regra
+# de estreia é do app, então vale igual para instalação nova, update.sh e
+# atualização pela tela. Enquanto `CHAVES_EMBUTIDAS` (lib/recados/chaves.ts)
+# estiver vazia o canal não busca nada, e a última linha diz isso: quando a
+# chave entrar, esta linha muda no mesmo PR.
+step "$(t "Canal de recados (só para informar)")"
+printf '%s\n' "$(t "Este sistema tem um canal de recados de quem o mantém: avisos sobre o sistema")"
+printf '%s\n' "$(t "e oportunidades de parceiros (conteúdo comercial). Só quem administra vê.")"
+printf '%s\n' "$(t "Quando ativo, ele baixa um arquivo de recados do GitHub (o pedido não leva")"
+printf '%s\n' "$(t "nome, conversa, cliente nem a versão) e só começa depois do aviso de estreia")"
+printf '%s\n' "$(t "no topo da tela. Para desligar: Configurações › Recados, ou")"
+printf '%s\n' "$(t "RECADOS_GERAL=desligado no .env.")"
+printf '%s\n' "$(t "Nesta versão o canal ainda não está ativo: não baixa nem mostra nada.")"
+
 step "$(t "Escrevendo .env")"
 umask 077
 

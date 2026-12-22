@@ -1,6 +1,6 @@
 # Canal de recados: arquitetura técnica
 
-Status: desenho final, ainda não implementado. Sobe junto com `prototipo.html` (o desenho visual), nesta pasta.
+Status: desenho final, implementado; o canal sai **dormente** (`CHAVES_EMBUTIDAS` vazia em `lib/recados/chaves.ts`: nada é buscado nem mostrado). Sobe junto com `prototipo.html` (o desenho visual), nesta pasta. O que ficou de fora ou mudou está marcado em C15.
 Repositório conferido: `main` em `b58a6b80e5` (21/12/2026). Todo caminho:linha abaixo foi relido nessa revisão.
 
 Marcas: **[visto]** = li no arquivo, com caminho:linha · **[medido]** = executei e vi a saída · **[suposto]** = inferência ou fato externo que não medi.
@@ -29,7 +29,7 @@ Marcas: **[visto]** = li no arquivo, com caminho:linha · **[medido]** = execute
 ```
  AMBIENTE DE ASSINATURA (computador sem automação)        GITHUB (host sem confiança)
  ────────────────────────────────────────────────        ──────────────────────────
- fonte.json (texto revisado) ─► node assinar-recados.mjs ─► v1/publicado.json ─push─► melgarafael/recados@main
+ fonte.json (texto revisado) ─► node recados.mjs assinar ─► v1/publicado.json ─push─► melgarafael/recados@main
                                  mostra título, texto e                                 servido por
                                  destino de cada recado;                                raw.githubusercontent.com
                                  só então pede a senha                                  (200 direto, max-age=300) [medido]
@@ -524,7 +524,8 @@ Resposta do GET:
       "avisos": 1, "oportunidades": 1,
       "desde": null
     },
-    "estado": { "ultima_confirmacao": "2027-01-12T14:02:11Z", "situacao": "ok" },
+    "estado": { "ultima_confirmacao": "2027-01-12T14:02:11Z", "ultima_tentativa": "2027-01-12T14:02:11Z", "situacao": "ok" },
+    "marca_propria": false,
     "recados": [
       {
         "id": "...", "tipo": "aviso", "gravidade": "normal",
@@ -540,6 +541,8 @@ Resposta do GET:
 
 - `faixa` é `null` ou um objeto com `tipo` (`"seguranca"`, `"estreia"`, `"aviso"`, `"oportunidade"` ou `"contagem"`), os `ids` que ela anuncia (vazio na estreia), as contagens por tipo e `desde` (`null` enquanto ela não foi desenhada). A tela não escolhe faixa: só decide se a desenha agora (segurança sempre; as outras com o topo livre) e avisa `exibida`. O título da faixa vem do recado na lista.
 - O ponto do ícone sai de `visto` e `tipo`: cheio se há aviso não visto, vazado se só há oportunidade não vista, de erro se há crítico não visto, ou se `situacao` é `recusado` e a gaveta ainda não foi aberta nesta sessão do navegador. Esse último é estado só da tela, guardado como o de `AvisoFechavel`: o próprio `recusado` vive na memória do servidor (C7) e não merece linha no banco.
+- `marca_propria` é `true` numa instalação com marca própria, e também quando a marca não pôde ser lida (falha fechada). Com ele, a tela não fala de oportunidade nem oferece controle sobre ela.
+- `estado.ultima_tentativa` é a hora do último pedido que saiu, com ou sem sucesso. Mora na memória do processo: é `null` antes da primeira busca, depois de um reinício e com tudo desligado. Por isso o estado "desligada" aparece sem a hora.
 
 Os valores de `situacao` são `ok`, `nunca_buscou`, `ainda_nao_buscou_desde_que_religou`, `indisponivel`, `ilegivel`, `replay`, `atualize`, `recusado`, `sem_confirmacao` e `erro_interno`. Cada um tem uma frase na tela. `recusado` é o único que usa a moldura de segurança. Recado dispensado não é enviado. Nenhum desses estados ganha faixa: eles moram na gaveta e em Configurações.
 
@@ -555,7 +558,7 @@ Os valores de `situacao` são `ok`, `nunca_buscou`, `ainda_nao_buscou_desde_que_
 
 **No dia a dia**
 1. O texto do recado é escrito (por você, ou preparado num PR do repositório de recados) e revisado.
-2. No **computador de assinatura**, abra a pasta do canal e rode `node assinar-recados.mjs fonte.json`.
+2. No **computador de assinatura**, abra a pasta do canal e rode `node recados.mjs assinar fonte.json`.
 3. Leia o que aparece na tela: o título, o texto e o destino de cada recado. **Se algo não for o que você escreveu, pare.**
 4. Digite a senha. O programa grava o `publicado.json`. Envie para o repositório de recados.
 5. Rode o conferidor ou peça que alguém rode. Ele precisa dizer "0 descartados".
@@ -582,7 +585,7 @@ Os valores de `situacao` são `ok`, `nunca_buscou`, `ainda_nao_buscou_desde_que_
 ### C14. Assinatura e custódia
 
 **Decisão.**
-1. **O assinador é um arquivo único** (`assinar-recados.mjs`), feito só com módulos `node:` e sem `node_modules`. Ele **não é executado a partir do repositório do produto**. A cópia em uso mora no ambiente de assinatura, com o sha256 anotado na cerimônia. Trocar a cópia exige revisão humana e anotar o hash de novo.
+1. **O assinador é um arquivo único** (`recados.mjs`, com os subcomandos `gerar-chave`, `conferir`, `assinar` e `verificar`), feito só com módulos `node:` e sem `node_modules`. Ele **não é executado a partir do repositório do produto**. A cópia em uso mora no ambiente de assinatura, com o sha256 anotado na cerimônia. Trocar a cópia exige revisão humana e anotar o hash de novo.
 2. **O ambiente de assinatura não executa nenhum programa que uma conta onde rode automação (agentes de IA, esteiras de CI, scripts de terceiros) consiga alterar.** Isso inclui o runtime do Node. Recomendação (D4): **outro computador**, onde automação nunca roda, com o Node instalado ali. A alternativa mais fraca, e declarada como tal, é um segundo usuário do sistema com o seu próprio Node. Ela protege contra descuido, e não contra automação comprometida com poder de administrador.
 3. **O assinador mostra, antes de pedir a senha**, em texto legível: tipo, título, corpo, `publicado_em`, `expira_em` e o **destino como está escrito** (host e caminho) de cada recado, mais as revogações. A senha só é pedida depois de uma confirmação explícita.
 4. O assinador põe `emitido_em = agora` e confere só a estrutura: JSON válido, `expira_em` presente e dentro de 90 dias, ids únicos. **Quem decide o que aparece é o leitor do produto.** Uma regra que o assinador não conheça falha para o lado seguro: o item é descartado, e o conferidor (C13) acusa.
@@ -604,27 +607,27 @@ Os valores de `situacao` são `ok`, `nunca_buscou`, `ainda_nao_buscou_desde_que_
 | Os dois tipos (ou a chave geral) desligados → **zero** `fetch` | `lib/recados/busca.test.ts`: espião em `globalThis.fetch`. Geral desligada → 0; avisos e oportunidades desligados → 0; **leitura das chaves em erro** → 0; `.env` `desligado` com banco `ligado` → 0 | unit |
 | **Zero busca antes da estreia** | mesmo arquivo: sem `RECADOS_AVISO_EXIBIDO_EM` → 0; exibido há 23 h, sem (a) → 0; exibido há 24 h → 1; com `RECADOS_PEDIU_PARA_VER_EM` → 1; `estreia_fechada` e `apresentacao_aberta` não gravam `RECADOS_PEDIU_PARA_VER_EM` → 0 | unit |
 | **Só ligar uma chave em Configurações é pedido** | `lib/recados/preferencias.test.ts`, sobre a função que a rota de preferências usa: `origem: "configuracoes"` com uma chave passando de desligada para ligada → grava `RECADOS_PEDIU_PARA_VER_EM`; `"configuracoes"` desligando uma e deixando a outra ligada → não grava; "Desligar tudo" → não grava; `origem: "estreia"` com "Manter só os avisos" ou "Desfazer", que religam → não grava; `origem: "recado"` → não grava | unit |
-| **A faixa de estreia só conta quando aparece** | `components/recados/FaixaDeRecado.test.tsx`: com outra faixa na pilha, a de estreia não é desenhada e nenhum `aviso_exibido` é enviado; a outra sai, ela é desenhada e o evento sai uma vez | unit (RTL) |
-| Só oportunidades desligadas → 1 busca, nenhuma oportunidade na saída | mesmo arquivo | unit |
+| **A faixa de estreia só conta quando aparece** | `components/recados/FaixaDeRecado.test.tsx`: a de estreia **empilha** (C5): com outra faixa na pilha ela é desenhada mesmo assim, e o `aviso_exibido` sai uma vez, quando ela é desenhada. (Esta linha dizia que ela esperava o topo livre; o desenho e o código dizem que empilha.) | unit (RTL) |
+| Só oportunidades desligadas → 1 busca, nenhuma oportunidade na saída | `lib/recados/busca.test.ts` | unit |
 | **Tipo novo não nasce ligado** | `lib/recados/preferencias.test.ts`: um tipo fictício acrescentado à tabela de tipos, sem linha própria. Com a geral desligada → desligado; com oportunidades desligadas → desligado | unit |
 | **Nenhuma sequência de cliques religa oportunidades por omissão** | mesmo arquivo: gera sequências de ações (Desligar, Manter só avisos, ligar avisos, Desfazer, Não receber oportunidades) que nunca **ligam** oportunidades explicitamente. Depois de qualquer "Desligar", oportunidades ficam desligadas | unit (propriedade) |
 | `.env` `ligado` não religa | mesmo arquivo | unit |
-| Regra de aceitação | `lib/recados/assinatura.test.ts`, com chaves geradas no teste, um caso por passo de C2: 1 byte trocado; chave desconhecida → `atualize`; inválida → `recusado`; revogada → `recusado`; revogação sem reserva ignorada; reserva não se revoga; `emitido_em` > agora + 24 h; **mesmo arquivo rebuscado passa (≥)**; arquivo mais antigo → `replay`; **reserva antiga reenviada é recusada pelo piso dela**; reserva sobe o piso da chave de uso com `max` (nunca desce); chave de uso nova herda o maior piso; 72 h sem confirmação → nada mostrado; lista vazia assinada passa | unit |
-| Conteúdo nunca vira HTML | `components/recados/*.test.tsx`: corpo com `<script>`/`<img onerror>` aparece literal; URL no corpo não vira `<a>` | unit (RTL) |
+| Regra de aceitação | `lib/recados/assinatura.test.ts`, com chaves geradas no teste, um caso por passo de C2: 1 byte trocado; chave desconhecida → `atualize`; inválida → `recusado`; revogada → `recusado`; revogação sem reserva ignorada; reserva não se revoga; `emitido_em` > agora + 24 h; **mesmo arquivo rebuscado passa (≥)**; arquivo mais antigo → `replay`; **reserva antiga reenviada é recusada pelo piso dela**; reserva sobe o piso da chave de uso com `max` (nunca desce); chave de uso nova herda o maior piso; lista vazia assinada passa. As 72 h sem confirmação → nada mostrado estão em `lib/recados/busca.test.ts` | unit |
+| Conteúdo nunca vira HTML | `components/recados/GavetaDeRecados.test.tsx` (e `lib/recados/conteudo.test.ts`, do lado do leitor): corpo com `<script>`/`<img onerror>` aparece literal; URL no corpo não vira `<a>` | unit (RTL) |
 | **Lista fechada por endereço** | `lib/recados/destinos.test.ts`: crítico com URL externa → descartado; aviso para a raiz do repositório, uma issue ou `github.com/outro/...` → descartado; oportunidade para `docs.google.com/forms/...`, um host com sufixo enganoso, homógrafo, `%2e`, porta, usuário, fragmento ou query não-UTM → descartada; URL diferente da forma normalizada → descartada | unit |
-| Limites do leitor | 4 oportunidades → 3 mais recentes; 11 avisos → 10; `expira_em` ausente ou > 90 dias → descartado; campo `video` → descartado; tipo desconhecido → descartado sem derrubar os outros | unit |
+| Limites do leitor | `lib/recados/conteudo.test.ts`: 4 oportunidades → 3 mais recentes; 11 avisos → 10; `expira_em` ausente ou > 90 dias → descartado; campo `video` → descartado; tipo desconhecido → descartado sem derrubar os outros | unit |
 | **Escolha da faixa** | `lib/recados/faixa.test.ts` (função pura, relógio injetado): crítico não aberto → só segurança, mesmo com estreia e avisos novos, e mesmo depois de `encerrada`; estreia antes de aviso; um aviso e uma oportunidade novos → `contagem` com 1 e 1; recado `anunciado` ou `visto` → sem faixa; faixa em exibição volta igual até `desde + 24 h` e some depois, com os recados ainda não vistos | unit |
 | **Faixa de oportunidade respeita 7 dias** | mesmo arquivo: oportunidade nova 6 dias e 23 h depois de `RECADOS_ULTIMA_FAIXA_OPORTUNIDADE_EM` → fora da faixa (aviso novo junto ganha faixa sozinho); 7 dias depois → entra; `exibida` com um id de oportunidade grava a hora; `exibida` com ids que não são os escolhidos → nada muda; `publicado_em` antigo não fura a janela | unit |
 | **Faixa espera o topo livre, menos a de segurança e a de estreia** | `components/recados/FaixaDeRecado.test.tsx`: com um irmão na pilha, aviso, oportunidade e contagem não são desenhados e `exibida` não sai; a de segurança e a de estreia são desenhadas e empilham; o irmão sai → a comum aparece | unit (RTL) |
-| **Faixa inativa não ocupa a pilha** | `tests/unit/faixas-do-topo-inativas.test.tsx`: cada filho de `FaixasDeCima` em `app/app/layout.tsx`, renderizado no estado inativo, deixa o contêiner vazio. Uma faixa nova que renderize invólucro vazio calaria os recados comuns, e este teste reprova | unit |
-| **Forma do pedido** | `tests/unit/recados-forma-do-pedido.test.ts`: cita **literalmente** a frase do README ("O pedido não leva nome, conversa, cliente nem a versão do seu sistema") e confere que, sem `RECADOS_ORIGEM`, a URL pedida é a constante exata, sem query, com os cabeçalhos `accept` e nada mais, e com `redirect: "error"`. Mudar qualquer um reprova e obriga a revisar a frase | unit |
-| **Filtro local só por atributo que não identifica a instalação** | mesmo arquivo: lista fechada dos atributos que o filtro pode ler (versão do sistema, idioma), conferida por varredura do módulo de filtro. Ler domínio, organização, usuário ou qualquer `settings` reprova | unit |
-| Quem vê | `app/api/v1/system/recados/route.test.ts`: agente, admin de organização, `support_readonly` e sessão de suporte → 403 e 0 `fetch`, nas cinco rotas; marca ilegível → nenhuma oportunidade | unit |
-| **Faixa e ícone não aparecem para quem não pode ver** | `components/recados/FaixaDeRecado.test.tsx` e o teste do cabeçalho: sem `podeVerRecados`, a faixa não põe nem o invólucro na pilha e o cabeçalho não tem o ícone; com tudo desligado, também sem ícone | unit (RTL) |
+| **Faixa inativa não ocupa a pilha** | **Não construído.** O `tests/unit/faixas-do-topo-inativas.test.tsx` planejado aqui não existe. O que existe cobre só a faixa de recado: `components/recados/FaixaDeRecado.test.tsx` ("sem faixa escolhida, o invólucro fica vazio na pilha"). As outras faixas de `FaixasDeCima` **não têm cerca**: uma faixa futura que renderize um invólucro vazio calaria os recados comuns (aviso e oportunidade) sem nenhum teste reprovar | — |
+| **Forma do pedido** | `tests/unit/recados-forma-do-pedido.test.ts`: cita **literalmente** a frase do README ("O pedido não leva nome, conversa, cliente nem a versão do seu sistema") e reprova se ela sumir do README; confere, no pedido que sai de verdade pelo `fetch` (e no de `pedidoDosRecados()`), que sem `RECADOS_ORIGEM` a URL é a constante exata, sem query, sem corpo, só com o cabeçalho `accept`, com `redirect: "error"` e sem a versão do produto. Mudar qualquer um reprova e obriga a revisar a frase. `lib/recados/busca.test.ts` repete a forma pelo painel | unit |
+| **Filtro local só por atributo que não identifica a instalação** | `lib/recados/cercas.test.ts`: varre o código de `lib/recados/exibicao.ts` e reprova se ele citar organização, domínio, usuário, `settings` ou o `.env`. É uma lista de termos proibidos, não a lista fechada de atributos permitidos que este desenho pedia | unit |
+| Quem vê | `app/api/v1/system/recados/route.test.ts`: agente, admin de organização, `support_readonly`, sessão de suporte e o canal dormente → 403 nas cinco rotas, sem chamar o painel nem as ações (logo, sem busca). O zero `fetch` com o canal dormente e a marca ilegível → nenhuma oportunidade estão em `lib/recados/busca.test.ts` | unit |
+| **Faixa e ícone não aparecem para quem não pode ver** | `components/recados/canal-dormente.test.ts` (a faixa e o ícone só são montados atrás da resposta do servidor), `components/shell/TopBar.celular.test.tsx` (sem recados: nenhum ícone, nenhuma gaveta, nenhum pedido) e `components/recados/GavetaDeRecados.test.tsx` (com tudo desligado, o ícone sai) | unit (RTL) |
 | Cabeçalho do celular | `components/shell/TopBar.celular.test.tsx:124-133` em dois casos: sem recados, tema com `max-[359px]:hidden` (como hoje); com recados, tema com `max-[411px]:hidden` e ícone com `max-[359px]:hidden` | unit |
-| Nada é acrescentado à URL | render do card: `href` é idêntico ao assinado; `rel` contém `noopener noreferrer` | unit |
-| Cercas estáticas | sem `dangerouslySetInnerHTML` em `components/recados/**` e `lib/recados/**`; o único `fetch` está em `busca.ts`; `DESTINO_DE_RECADO` em `branding.test.ts` igual à lista de `destinos.ts` | unit |
-| Ponta a ponta | `tests/e2e/recados.spec.ts`: receptor HTTP local que **conta acessos**, com `RECADOS_ORIGEM` e `RECADOS_CHAVE_PUBLICA` de teste. Com a faixa de estreia no topo: 0 acessos. "Ver os recados": 1. O recado chega com a sua faixa; recarregar não a repete depois de "Fechar". O dono vê, abre e clica. O agente não vê faixa nem ícone. "Desligar" seguido de recarregar: 0 acessos novos e a frase "não busca mais nada" | e2e |
+| Nada é acrescentado à URL | `components/recados/GavetaDeRecados.test.tsx`: `href` é idêntico ao recebido; `rel` é `noopener noreferrer` | unit |
+| Cercas estáticas | `lib/recados/cercas.test.ts`: o único `fetch` está em `busca.ts`; nenhum `dangerouslySetInnerHTML` em `lib/recados/` (em `components/recados/` **não há cerca estática**: vale o teste de comportamento da gaveta). A categoria `DESTINO_DE_RECADO` **não foi criada**: `github.com` entrou em `HOSTS_DECLARADOS` de `tests/unit/branding.test.ts` como `PLATAFORMA`, e nenhum teste compara essa lista com `lib/recados/destinos.ts` | unit |
+| Ponta a ponta | **Não construído.** `tests/e2e/recados.spec.ts`: receptor HTTP local que **conta acessos**, com `RECADOS_ORIGEM` e `RECADOS_CHAVE_PUBLICA` de teste. Com a faixa de estreia no topo: 0 acessos. "Ver os recados": 1. O recado chega com a sua faixa; recarregar não a repete depois de "Fechar". O dono vê, abre e clica. O agente não vê faixa nem ícone. "Desligar" seguido de recarregar: 0 acessos novos e a frase "não busca mais nada" | e2e |
 
 Não há teste novo de invariante de banco, porque não há schema novo.
 

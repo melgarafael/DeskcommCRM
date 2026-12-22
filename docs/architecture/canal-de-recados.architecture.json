@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Canal de recados — a instalação busca, ninguém empurra",
+    "subtitle": "arquivo assinado num repositório público; só quem administra vê; nasce dormente (lista de chaves vazia)",
+    "output": "canal-de-recados.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    { "id": "fora", "label": "Fora do app (GitHub e .env)" },
+    { "id": "servidor", "label": "App — lib/recados e rotas" },
+    { "id": "banco", "label": "Banco (instância, sem organization_id)" },
+    { "id": "tela", "label": "O que quem administra vê" }
+  ],
+  "mainPath": ["arquivo", "busca", "assinatura", "painel", "rotas", "faixa"],
+  "nodes": [
+    { "id": "arquivo", "lane": "fora", "col": 0, "type": "external", "label": "v1/publicado.json · ORIGEM_DOS_RECADOS", "sublabel": "raw.githubusercontent.com/melgarafael/recados · assinado (Ed25519)" },
+    { "id": "env", "lane": "fora", "col": 3, "type": "config", "label": ".env · RECADOS_*", "sublabel": "GERAL/AVISOS/OPORTUNIDADES: só 'desligado' tem efeito, e trava · RECADOS_ORIGEM · RECADOS_CHAVE_PUBLICA" },
+
+    { "id": "chaves", "lane": "servidor", "col": 0, "type": "lib", "label": "lib/recados/chaves.ts", "sublabel": "CHAVES_EMBUTIDAS vazia nesta versão → canal dormente · chavesEmVigor · canalAtivo" },
+    { "id": "busca", "lane": "servidor", "col": 1, "type": "service", "label": "lib/recados/busca.ts", "sublabel": "o único fetch · pedidoDosRecados · cache de 6 h, 1 h depois de falha · uma busca por vez · ≤ 512 KB" },
+    { "id": "assinatura", "lane": "servidor", "col": 2, "type": "lib", "label": "lib/recados/assinatura.ts · verificarArquivo", "sublabel": "assinaturas → revogação só pela reserva → janela de 24 h → piso por chave → itens" },
+    { "id": "conteudo", "lane": "servidor", "col": 3, "type": "lib", "label": "lib/recados/conteudo.ts + destinos.ts", "sublabel": "Zod do item · validade ≤ 90 dias · lista fechada de destinos (crítico só tela interna) · texto puro" },
+    { "id": "estado", "lane": "servidor", "col": 3, "type": "lib", "label": "lib/recados/estado.ts · lerEstadoDosRecados", "sublabel": "uma leitura das linhas RECADOS_* · leitura que falhou = tudo desligado" },
+    { "id": "regras", "lane": "servidor", "col": 4, "type": "lib", "label": "preferencias.ts · estreia.ts · exibicao.ts · faixa.ts", "sublabel": "chaves (só ligar em Configurações é pedido para ver) · estreia de 24 h · regra das 72 h · uma faixa por vez" },
+    { "id": "marca", "lane": "servidor", "col": 4, "type": "service", "label": "lib/branding/instalacao.ts · marcaDaInstalacaoOuErro", "sublabel": "marca ilegível devolve 'erro'", "espelho": "marca-propria.architecture.json#instalacao" },
+    { "id": "quemve", "lane": "servidor", "col": 5, "type": "lib", "label": "lib/recados/quem-ve.ts", "sublabel": "podeVerRecados: canal ativo + platform admin 'full' + fora de suporte · temMarcaPropria falha fechada" },
+    { "id": "painel", "lane": "servidor", "col": 5, "type": "service", "label": "lib/recados/painel.ts", "sublabel": "lerPainelDosRecados (pode buscar) · recadosNoCabecalho (nunca busca)" },
+    { "id": "acoes", "lane": "servidor", "col": 6, "type": "service", "label": "lib/recados/acoes.ts", "sublabel": "estreia, preferências, faixa e marcas · devolve se algo mudou" },
+    { "id": "rotas", "lane": "servidor", "col": 6, "type": "api", "label": "/api/v1/system/recados (+ estreia, preferencias, faixa, marcas)", "sublabel": "403 sem leitura nem busca para quem não vê · audita só quando muda" },
+
+    { "id": "platformconfig", "lane": "banco", "col": 2, "type": "database", "label": "public.platform_config", "sublabel": "linhas RECADOS_*: escolhas, estreia, marcas, faixa, pisos, revogadas · zero migration", "espelho": "marca-propria.architecture.json#platformconfig" },
+    { "id": "auditlog", "lane": "banco", "col": 5, "type": "database", "label": "api_audit_log", "sublabel": "recados.estreia · preferencias_alteradas · faixa · marcado · recebidos · recusados", "espelho": "marca-propria.architecture.json#auditlog" },
+
+    { "id": "faixa", "lane": "tela", "col": 4, "type": "frontend", "label": "FaixaDeRecado (em FaixasDeCima)", "sublabel": "segurança e estreia empilham; aviso e oportunidade esperam o topo livre" },
+    { "id": "icone", "lane": "tela", "col": 5, "type": "frontend", "label": "RecadosNoCabecalho + GavetaDeRecados (TopBar)", "sublabel": "ponto cheio, vazado ou de erro · lista, recado aberto e apresentação" },
+    { "id": "config", "lane": "tela", "col": 6, "type": "frontend", "label": "/app/settings/recados + CartaoDeRecados no hub", "sublabel": "as chaves, a última busca, as travadas pelo .env · 404 para quem não vê" },
+    { "id": "atualizacao", "lane": "tela", "col": 7, "type": "frontend", "label": "/app/settings/atualizacao", "sublabel": "o único destino interno de um recado (TELA_DE_ATUALIZACAO)", "espelho": "atualizacao-self-service.architecture.json#painel" }
+  ],
+  "edges": [
+    { "id": "e1", "from": "arquivo", "to": "busca", "label": "GET fixo: sem cookie, sem query, só accept, redirect: error, 5 s" },
+    { "id": "e2", "from": "chaves", "to": "busca", "label": "sem chave em vigor, nenhum pedido sai" },
+    { "id": "e3", "from": "busca", "to": "assinatura", "label": "o corpo baixado" },
+    { "id": "e4", "from": "chaves", "to": "assinatura", "label": "chaves e papéis (uso, reserva)" },
+    { "id": "e5", "from": "assinatura", "to": "conteudo", "label": "cada item: Zod e lista fechada; item ruim sai sozinho" },
+    { "id": "e6", "from": "busca", "to": "platformconfig", "label": "pisos e revogações ANTES de aceitar · RECADOS_PRIMEIRA_BUSCA_EM" },
+    { "id": "e7", "from": "busca", "to": "auditlog", "label": "recados.recebidos (conteúdo novo) · recados.recusados (na transição)" },
+    { "id": "e8", "from": "platformconfig", "to": "estado", "label": "as linhas RECADOS_*" },
+    { "id": "e9", "from": "env", "to": "regras", "label": "'desligado' vence o banco e trava a tela" },
+    { "id": "e10", "from": "estado", "to": "painel", "label": "estado da instalação" },
+    { "id": "e11", "from": "regras", "to": "painel", "label": "estreia liberou? algum tipo ligado? qual faixa?" },
+    { "id": "e12", "from": "painel", "to": "busca", "label": "atualizarRecados só com estreia liberada e um tipo ligado", "route": "highlight" },
+    { "id": "e13", "from": "marca", "to": "quemve", "label": "marca própria ou ilegível" },
+    { "id": "e14", "from": "quemve", "to": "painel", "label": "sem oportunidades com marca própria" },
+    { "id": "e15", "from": "quemve", "to": "rotas", "label": "podeVerRecados, antes de qualquer leitura" },
+    { "id": "e16", "from": "rotas", "to": "painel", "label": "GET devolve o painel" },
+    { "id": "e17", "from": "rotas", "to": "acoes", "label": "POST/PATCH da tela" },
+    { "id": "e18", "from": "acoes", "to": "platformconfig", "label": "as três chaves, fatos da estreia, faixa em exibição, marcas" },
+    { "id": "e19", "from": "rotas", "to": "auditlog", "label": "recados.estreia · preferencias_alteradas · faixa · marcado, só quando mudou" },
+    { "id": "e20", "from": "rotas", "to": "faixa", "label": "a faixa que o servidor escolheu" },
+    { "id": "e21", "from": "faixa", "to": "rotas", "label": "aviso_exibido · exibida/encerrada, só quando desenhada de verdade" },
+    { "id": "e22", "from": "painel", "to": "icone", "label": "recadosNoCabecalho, no layout, sem busca" },
+    { "id": "e23", "from": "rotas", "to": "icone", "label": "lista, situação e marcas" },
+    { "id": "e24", "from": "config", "to": "rotas", "label": "PATCH preferencias com origem 'configuracoes'" },
+    { "id": "e25", "from": "rotas", "to": "config", "label": "preferências, travadas e última confirmação" },
+    { "id": "e26", "from": "icone", "to": "atualizacao", "label": "ação interna do aviso (o crítico só leva aqui)" },
+    { "id": "e27", "from": "conteudo", "to": "icone", "label": "texto puro, destino escrito ao lado do botão" },
+    { "id": "e28", "from": "env", "to": "chaves", "label": "RECADOS_CHAVE_PUBLICA substitui as embutidas (e2e, fork)" },
+    { "id": "e29", "from": "env", "to": "busca", "label": "RECADOS_ORIGEM troca a URL pedida" }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "Dormente nesta versão",
+      "items": [
+        "CHAVES_EMBUTIDAS está vazia: canalAtivo() é falso, podeVerRecados() é falso para todos, as rotas respondem 403 e nenhum pedido de rede sai (grep -n \"CHAVES_EMBUTIDAS:\" lib/recados/chaves.ts)",
+        "DESTINOS_DE_OPORTUNIDADE também está vazia: uma oportunidade com botão seria descartada inteira (lib/recados/destinos.ts)",
+        "acorda com a chave pública embutida, o repositório de recados publicado e o primeiro recado assinado"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Não-ligações declaradas",
+      "items": [
+        "nada volta da instalação para a equipe: a qualidade de uma oportunidade se mede no destino",
+        "não há cron: a busca só sai quando quem administra abre o sistema",
+        "nenhum agente de IA lê ou escreve recado",
+        "o conteúdo do arquivo fica só na memória do processo; no banco ficam escolhas, marcas e pisos"
+      ]
+    },
+    {
+      "dot": "sky",
+      "title": "Ainda não construído",
+      "items": [
+        "o e2e com receptor que conta acessos (desenho C15)",
+        "a cerca de que toda faixa inativa não põe nada na pilha do topo"
+      ]
+    }
+  ]
+}
