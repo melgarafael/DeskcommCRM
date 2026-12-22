@@ -1611,10 +1611,18 @@ export async function sendMessageHandler(
     },
   };
 
+  // O endereço da mídia é gravado pelo SERVIDOR (migration 9788): a sessão cria a
+  // linha de texto, e a de mídia nasce aqui, depois de a posse do arquivo e a URL
+  // terem sido conferidas acima. A organização é a da autenticação — a mesma que
+  // filtrou a leitura da conversa —, porque este cliente não passa pela RLS.
+  const gravador =
+    ctx.actor.type === "user" && (insertRow.media_url || insertRow.media_storage_path)
+      ? createAdminClient()
+      : supabase;
   await guardServiceEffect();
-  let { data: created, error: insErr } = await supabase
+  let { data: created, error: insErr } = await gravador
     .from("messages")
-    .insert(insertRow)
+    .insert({ ...insertRow, organization_id: ctx.organization_id })
     .select(MSG_COLS)
     .single();
 
