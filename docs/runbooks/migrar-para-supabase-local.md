@@ -24,7 +24,7 @@ kit já tem. Cada passo diz o que conferir antes de seguir.
 > [recomeço](#recomeçar-só-o-supabase-local). No fim, todas as contagens bateram com as da origem,
 > os 4 anexos voltaram com o mesmo sha256, o dono e o segundo usuário entraram pela API de login do
 > Supabase local e o `/api/v1/health` respondeu saudável. A execução trouxe três correções:
-> o [reparo de `auth.identities`](#41-devolver-os-vínculos-de-login) depois do restore, a
+> o [reparo de `auth.identities`](#41-conferir-os-vínculos-de-login) depois do restore, a
 > conferência de arquivo no passo 7 e o recomeço em dois blocos. O laço dessa conferência foi
 > escrito depois da prova: ele faz o mesmo pedido que, na prova, baixou cada arquivo e conferiu o
 > sha256, mas não foi colado como está.
