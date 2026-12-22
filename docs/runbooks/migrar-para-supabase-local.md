@@ -389,6 +389,9 @@ done
 
 Siga só quando as três linhas tiverem `dump` igual a `banco`. Se o bloco for rodado duas vezes, a
 segunda imprime `duplicate key value violates unique constraint` e não grava nada em dobro.
+Se alguma linha não fechar (por exemplo `column ... does not exist` em `auth.mfa_factors`), não
+abra para a equipe: [volte à nuvem pelo passo 8](#8-voltar-atrás) e conte na issue
+[#5433](https://github.com/melgarafael/DeskcommCRM/issues/5433).
 Na prova, o login por senha funcionou mesmo **sem** `auth.identities` (o dono entrou com 0
 linhas). O que quebra sem elas, como o login social, não foi medido. O bloco devolve as
 identidades de qualquer jeito.
@@ -467,8 +470,9 @@ done
   os mesmos arquivos, não reabra para a equipe: [volte à nuvem pelo passo 8](#8-voltar-atrás) e
   conte na issue [#5433](https://github.com/melgarafael/DeskcommCRM/issues/5433). Na prova, o
   Storage v1.74.0 do kit aceitou todos os arquivos baixados do v1.112.8, inclusive os com espaço
-  no nome. As duas versões recusam igualmente nome com acento (`InvalidKey`), então um arquivo
-  assim não existe na nuvem para ser copiado.
+  no nome. As duas versões medidas, ambas instaladas por nós, recusam igualmente nome com acento
+  (`InvalidKey`). Se a nuvem também recusa, um arquivo assim não existe lá para ser copiado; isso
+  não foi medido na nuvem.
 - Se o `curl` para `https://${DOMAIN}` acima não responde nada, o domínio ainda não chega no Caddy
   desta VPS (DNS ou certificado). Esta parte não foi provada: a prova não tinha domínio público.
 - Entre no CRM com o **seu e-mail e a sua senha de sempre**; abra uma conversa com foto e um lead
