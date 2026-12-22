@@ -259,6 +259,12 @@ const MARCA_CONGELADA: Record<string, EntradaDeMarca> = {
       "x-deskcomm-extra",
     ],
   },
+  "lib/recados/destinos.ts": {
+    categoria: "PROTOCOLO",
+    motivo:
+      "caminho do repositório oficial na lista FECHADA de destinos de um aviso (canal de recados, desenho C3). O link vem de um arquivo assinado publicado fora deste processo e é comparado com este caminho por igualdade; trocar pelo nome do revendedor faz todo aviso oficial com link ser descartado, e o destino continua sendo o repositório real — não é texto de interface",
+    marcas: ["deskcommcrm"],
+  },
   "lib/supabase/admin.ts": {
     categoria: "PROTOCOLO",
     motivo:
@@ -962,6 +968,17 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "servidor de blocos do OpenStreetMap que o NAVEGADOR baixa para desenhar o mapa da busca da Prospecção (`app/app/prospecting/_mapa-da-busca.tsx`). Só quando a pessoa liga a busca por raio; o servidor não chama.",
   },
+  // ── canal de recados: o arquivo assinado e o destino dos avisos ──
+  "raw.githubusercontent.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "onde mora o arquivo de recados (`lib/recados/busca.ts`, repositório de nome neutro `melgarafael/recados`). É o destino do ÚNICO pedido do canal: sob demanda, no máximo a cada 6 h, só com o canal ligado e depois da estreia, sem cookie nem versão. O conteúdo só vale com assinatura Ed25519 de uma chave embutida; `RECADOS_ORIGEM` troca a origem (e2e, fork).",
+  },
+  "github.com": {
+    categoria: "PLATAFORMA",
+    motivo:
+      "destino ACEITO na lista fechada de links de um aviso (`lib/recados/destinos.ts`): só as páginas de versão e de aviso de segurança do repositório oficial. O produto não chama o host — quem abre é a pessoa, num clique; a linha é a validação, como a de `meet.google.com`. Sem ela, um aviso levaria a qualquer caminho do host.",
+  },
   // ── identificador de fio: NÃO é destino de chamada nem texto de tela ──────
   "s.whatsapp.net": {
     categoria: "PROTOCOLO",
@@ -1557,6 +1574,11 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // rede na 1ª mensagem; a tela e o prompt recebem o rótulo, nunca o host
       // como destino de chamada. Mesma classe dos três vizinhos desta lista.
       "fb.com",
+      // Decisão escrita (canal de recados, desenho C3): destino ACEITO de um
+      // aviso, por endereço inteiro — só versão e aviso de segurança do
+      // repositório oficial (`lib/recados/destinos.ts`). Destino novo de recado
+      // (o host de um parceiro) entra aqui E lá: diff visível nos dois lugares.
+      "github.com",
       // Decisão escrita (spec 24, auditoria de site): substring `google.com/maps`
       // comparada no HTML para detectar endereço/mapa — nunca chamada por causa
       // desta regra, nunca exibida.

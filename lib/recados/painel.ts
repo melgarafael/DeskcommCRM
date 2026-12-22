@@ -1,0 +1,166 @@
+/**
+ * O que a tela recebe (desenho: C12, `GET /api/v1/system/recados`) e o booleano do
+ * cabeçalho (C8). Aqui as peças puras se juntam: chaves (C6) → estreia (C5) →
+ * busca (C4) → exibição (C2/C3) → faixa (C5a).
+ *
+ * Quem chama já conferiu `podeVerRecados` — exceto `recadosNoCabecalho`, que
+ * confere sozinho para que, a quem não passa, a leitura nem aconteça.
+ */
+import type { AuthUser } from "@/lib/auth/types";
+import { env } from "@/lib/env";
+
+import { atualizarRecados, esquecerRecados, recadosEmMemoria, type RecadosEmMemoria, type SituacaoDaBusca } from "./busca";
+import { chavesEmVigor } from "./chaves";
+import type { Recado } from "./conteudo";
+import { buscaLiberada, estreiaEmCurso } from "./estreia";
+import { lerEstadoDosRecados, type EstadoDosRecados } from "./estado";
+import { confirmacaoValida, recadosVisiveis } from "./exibicao";
+import { escolherFaixa, type Faixa } from "./faixa";
+import { resolverPreferencias, tipoLigado, TIPOS, type AmbienteDosRecados, type Preferencias } from "./preferencias";
+import { podeVerRecados, temMarcaPropria } from "./quem-ve";
+
+export function ambienteDosRecados(): AmbienteDosRecados {
+  return {
+    RECADOS_GERAL: env.RECADOS_GERAL,
+    RECADOS_AVISOS: env.RECADOS_AVISOS,
+    RECADOS_OPORTUNIDADES: env.RECADOS_OPORTUNIDADES,
+  };
+}
+
+export interface ContextoDosRecados {
+  readonly estado: EstadoDosRecados;
+  readonly preferencias: Preferencias;
+  /** O que pode aparecer, por tipo, já com a marca própria aplicada. */
+  readonly aviso: boolean;
+  readonly oportunidade: boolean;
+}
+
+/** Uma leitura de `platform_config` e uma da marca. `"erro"` = tudo desligado. */
+export async function lerContextoDosRecados(): Promise<ContextoDosRecados | "erro"> {
+  const [estado, marcaPropria] = await Promise.all([
+    lerEstadoDosRecados(chavesEmVigor().map((c) => c.id)),
+    temMarcaPropria(),
+  ]);
+  if (estado === "erro") return "erro";
+  const ambiente = ambienteDosRecados();
+  return {
+    estado,
+    preferencias: resolverPreferencias(estado.linhas, ambiente),
+    aviso: tipoLigado(TIPOS.aviso, estado.linhas, ambiente),
+    oportunidade: tipoLigado(TIPOS.oportunidade, estado.linhas, ambiente) && !marcaPropria,
+  };
+}
+
+/** Os recados que aparecem e a faixa escolhida — sem buscar nada. */
+export function vistaDosRecados(
+  ctx: ContextoDosRecados,
+  memoria: RecadosEmMemoria,
+  agora: number,
+): { readonly visiveis: Recado[]; readonly faixa: Faixa | null } {
+  const visiveis =
+    memoria.arquivo && confirmacaoValida(memoria.confirmadoEm, agora)
+      ? recadosVisiveis(memoria.arquivo.recados, {
+          agora,
+          aviso: ctx.aviso,
+          oportunidade: ctx.oportunidade,
+          marcas: ctx.estado.marcas,
+        })
+      : [];
+  const faixa = escolherFaixa(
+    {
+      visiveis,
+      marcas: ctx.estado.marcas,
+      // Com a chave geral travada pelo `.env`, quem opera o servidor já decidiu:
+      // anunciar o canal seria anunciar algo que a tela não consegue ligar.
+      estreiaEmCurso: !ctx.preferencias.travadas.geral && estreiaEmCurso(ctx.estado, agora),
+      avisoExibidoEm: ctx.estado.avisoExibidoEm,
+      faixaEmExibicao: ctx.estado.faixaEmExibicao,
+      ultimaFaixaOportunidadeEm: ctx.estado.ultimaFaixaOportunidadeEm,
+    },
+    agora,
+  );
+  return { visiveis, faixa };
+}
+
+export type SituacaoDosRecados =
+  | SituacaoDaBusca
+  | "nunca_buscou"
+  | "ainda_nao_buscou_desde_que_religou"
+  | "sem_confirmacao"
+  /** Nenhuma chave pública nesta imagem: o canal nasce dormente até a cerimônia de chaves. */
+  | "canal_inativo";
+
+export type RecadoNaTela = Recado & { readonly visto: boolean };
+
+export interface PainelDosRecados {
+  readonly preferencias: Preferencias;
+  readonly estreia: { readonly apresentacao_vista: boolean; readonly busca_liberada: boolean; readonly ja_buscou: boolean };
+  readonly faixa: Faixa | null;
+  readonly estado: { readonly ultima_confirmacao: string | null; readonly situacao: SituacaoDosRecados };
+  readonly recados: readonly RecadoNaTela[];
+}
+
+function situacaoDe(memoria: RecadosEmMemoria, estado: EstadoDosRecados, agora: number): SituacaoDosRecados {
+  const tentativa = memoria.ultimaTentativa;
+  if (!tentativa) return estado.primeiraBuscaEm === null ? "nunca_buscou" : "ainda_nao_buscou_desde_que_religou";
+  if (tentativa.situacao === "recusado") return "recusado";
+  if (memoria.confirmadoEm !== null && !confirmacaoValida(memoria.confirmadoEm, agora)) return "sem_confirmacao";
+  return tentativa.situacao;
+}
+
+/** Nada buscado, nada mostrado, tudo desligado — o canal dormente e a leitura que falhou. */
+function painelVazio(situacao: "canal_inativo" | "erro_interno"): PainelDosRecados {
+  const travadas = resolverPreferencias(new Map(), ambienteDosRecados()).travadas;
+  return {
+    preferencias: { geral: false, avisos: false, oportunidades: false, travadas },
+    estreia: { apresentacao_vista: false, busca_liberada: false, ja_buscou: false },
+    faixa: null,
+    estado: { ultima_confirmacao: null, situacao },
+    recados: [],
+  };
+}
+
+/**
+ * O painel inteiro. Pode buscar (no máximo 5 s de espera), e só se: o canal está
+ * ativo, a leitura das chaves deu certo, algum tipo está ligado e a estreia
+ * liberou. Com tudo desligado, a memória é apagada.
+ */
+export async function lerPainelDosRecados(agora: number = Date.now()): Promise<PainelDosRecados> {
+  // Canal dormente (nenhuma chave pública): nem o banco é lido.
+  if (chavesEmVigor().length === 0) return painelVazio("canal_inativo");
+  const ctx = await lerContextoDosRecados();
+  if (ctx === "erro") return painelVazio("erro_interno");
+
+  const liberada = buscaLiberada(ctx.estado, agora);
+  if (!ctx.aviso && !ctx.oportunidade) esquecerRecados();
+  else if (liberada) await atualizarRecados(ctx.estado, agora);
+
+  const memoria = recadosEmMemoria();
+  const { visiveis, faixa } = vistaDosRecados(ctx, memoria, agora);
+  return {
+    preferencias: ctx.preferencias,
+    estreia: {
+      apresentacao_vista: ctx.estado.apresentacaoVistaEm !== null,
+      busca_liberada: liberada,
+      ja_buscou: ctx.estado.primeiraBuscaEm !== null || memoria.ultimaTentativa !== null,
+    },
+    faixa,
+    estado: {
+      ultima_confirmacao: memoria.confirmadoEm === null ? null : new Date(memoria.confirmadoEm).toISOString(),
+      situacao: situacaoDe(memoria, ctx.estado, agora),
+    },
+    recados: visiveis.map((r) => ({ ...r, visto: ctx.estado.marcas[r.id] === "visto" })),
+  };
+}
+
+/**
+ * O ícone de recados entra no cabeçalho? Calculado no servidor (no layout) para o
+ * cabeçalho não pular. Nenhuma busca; para quem não vê, nenhuma leitura.
+ */
+export async function recadosNoCabecalho(
+  user: Pick<AuthUser, "is_platform_admin" | "platform_admin_scope" | "support">,
+): Promise<boolean> {
+  if (!podeVerRecados(user)) return false;
+  const ctx = await lerContextoDosRecados();
+  return ctx !== "erro" && (ctx.aviso || ctx.oportunidade);
+}

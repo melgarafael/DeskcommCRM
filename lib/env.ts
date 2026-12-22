@@ -736,6 +736,22 @@ const schema = z.object({
    * pessoa, com teto `manager`. Instalação fresca não precisa dela. Nunca vai a log.
    */
   MODULE_JWT_PRIVATE_KEY: z.string().optional().default(""),
+
+  /**
+   * Canal de recados (`lib/recados/`). As três chaves só têm efeito com o valor
+   * `desligado`: aí vencem a escolha feita pela tela, e a tela não religa. Um
+   * `ligado` aqui é ignorado — nunca religa o que alguém desligou pela tela.
+   */
+  RECADOS_GERAL: z.string().optional().default(""),
+  RECADOS_AVISOS: z.string().optional().default(""),
+  RECADOS_OPORTUNIDADES: z.string().optional().default(""),
+  /**
+   * Origem e chave pública (SPKI DER em base64, Ed25519) de outro canal — o e2e
+   * e um fork com canal próprio. A chave daqui SUBSTITUI as embutidas, não soma:
+   * uma origem trocada sem a chave dela não mostra nada. Vazio = o canal oficial.
+   */
+  RECADOS_ORIGEM: z.string().optional().default(""),
+  RECADOS_CHAVE_PUBLICA: z.string().optional().default(""),
 });
 
 let parsed = schema.safeParse(process.env);

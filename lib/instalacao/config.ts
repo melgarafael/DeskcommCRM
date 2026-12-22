@@ -316,5 +316,70 @@ export async function gravarSeAusente(
   return emClaro(gravada)?.valor ?? null;
 }
 
+/**
+ * Várias linhas de knob numa ida só, com a falha VISÍVEL: `"erro"` quando o
+ * banco não respondeu. Só as linhas que existem entram no mapa; segredo nunca.
+ *
+ * `valorDaInstalacao` não serve para quem decide por falha fechada: ele engole o
+ * erro e cai no `.env`, e lá "o banco não falou" fica igual a "ninguém
+ * escolheu" — que, para o canal de recados, é o padrão LIGADO.
+ */
+export async function linhasDaInstalacao(
+  chaves: readonly string[],
+): Promise<ReadonlyMap<string, string> | "erro"> {
+  try {
+    const { data, error } = await createAdminClient()
+      .from("platform_config")
+      .select("chave, valor, eh_segredo")
+      .in("chave", [...chaves])
+      // Mesmo opt-out da deduplicação de `fetch` do Next que `lerLinha` explica.
+      .abortSignal(new AbortController().signal);
+    if (error) {
+      aviso(chaves.join(","), "o banco recusou a leitura", error.message);
+      return "erro";
+    }
+    const linhas = (data ?? []) as Array<{ chave: string; valor: string | null; eh_segredo: boolean }>;
+    return new Map(
+      linhas.flatMap((l) => (!l.eh_segredo && l.valor !== null ? [[l.chave, l.valor] as const] : [])),
+    );
+  } catch (erro) {
+    aviso(chaves.join(","), "a leitura do banco falhou", erro);
+    return "erro";
+  }
+}
+
+/**
+ * Grava várias linhas de knob num único `upsert` — ou todas, ou nenhuma. É para
+ * escolhas que só fazem sentido juntas (as três chaves dos recados).
+ */
+export async function gravarLinhasDaInstalacao(
+  valores: Readonly<Record<string, string>>,
+  ator: string | null,
+): Promise<boolean> {
+  const linhas = Object.entries(valores).map(([chave, valor]) => ({
+    chave,
+    valor,
+    eh_segredo: false,
+    semeado_do_env: false,
+    ciphertext: null,
+    iv: null,
+    tag: null,
+    last4: null,
+    updated_by: ator,
+  }));
+  if (linhas.length === 0) return true;
+  try {
+    const { error } = await createAdminClient().from("platform_config").upsert(linhas, { onConflict: "chave" });
+    if (error) {
+      aviso(Object.keys(valores).join(","), "o banco recusou a gravação", error.message);
+      return false;
+    }
+    return true;
+  } catch (erro) {
+    aviso(Object.keys(valores).join(","), "a gravação falhou", erro);
+    return false;
+  }
+}
+
 /** Reexportado para quem semeia a partir do `.env` na primeira leitura. */
 export { precisaSemear };
