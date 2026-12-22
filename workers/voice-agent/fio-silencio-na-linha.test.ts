@@ -1,0 +1,160 @@
+/**
+ * O fio do silêncio: a ponte pergunta, se despede e desliga quando a pessoa
+ * para de responder, e nunca enquanto alguém fala ou uma function roda.
+ *
+ * SABOTAGEM: tirar `this.vigiarSilencio()` do pacer derruba "pergunta..."; tirar
+ * o `despedindoPorSilencio = false` do `speech_started` derruba "voltou a falar".
+ */
+import { EventEmitter } from "node:events";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const fakes = vi.hoisted(() => ({
+  ws: null as (EventEmitter & { send: ReturnType<typeof vi.fn> }) | null,
+}));
+
+// WebSocket de brinquedo: nenhum byte sai para a OpenAI.
+vi.mock("ws", async () => {
+  const { EventEmitter: Emissor } = await import("node:events");
+  class FakeWs extends Emissor {
+    static OPEN = 1;
+    readyState = 1;
+    send = vi.fn();
+    close = vi.fn();
+    constructor() {
+      super();
+      fakes.ws = this as never;
+    }
+  }
+  return { default: FakeWs };
+});
+
+import { AudioSocketCallBridge } from "./audioSocketBridge";
+
+let ponte: AudioSocketCallBridge | null = null;
+const encerrou = vi.fn();
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  encerrou.mockClear();
+});
+afterEach(() => {
+  ponte?.close();
+  ponte = null;
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
+
+async function abrir(segundos: string, searchKnowledge = async () => ({ trechos: [] as never[] })) {
+  vi.stubEnv("VOICE_SILENCE_SECONDS", segundos);
+  const socket = new EventEmitter() as EventEmitter & Record<string, unknown>;
+  Object.assign(socket, { setNoDelay: vi.fn(), write: vi.fn(), end: vi.fn(), destroyed: false });
+  ponte = new AudioSocketCallBridge(socket as never, {
+    callId: "call1",
+    organizationId: "org1",
+    agentInstructions: "Você é a Ana.",
+    voice: "marin",
+    voiceSpeed: 1,
+    voiceModel: "gpt-realtime",
+    apiKey: "k",
+    onTranscriptTurn: () => {},
+    onCallEnded: encerrou,
+    knowledgeSourceIdsPromise: Promise.resolve([]),
+    searchKnowledge,
+  });
+  fakes.ws!.emit("open");
+  await vi.advanceTimersByTimeAsync(20);
+  fakes.ws!.send.mockClear();
+}
+
+const evento = (e: Record<string, unknown>) => fakes.ws!.emit("message", Buffer.from(JSON.stringify(e)));
+const passar = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+/** Os avisos de silêncio enviados, na ordem. */
+function avisos(): string[] {
+  return fakes
+    .ws!.send.mock.calls.map((c) => JSON.parse(c[0] as string) as { item?: { role?: string; content: { text: string }[] } })
+    .filter((m) => m.item?.role === "system")
+    .map((m) => m.item!.content[0]!.text);
+}
+
+/** A IA responde: 200 ms de áudio e o fim da resposta. */
+function iaFala() {
+  evento({ type: "response.created" });
+  evento({ type: "response.output_audio.delta", delta: Buffer.alloc(1600).toString("base64") });
+  evento({ type: "response.done", response: { status: "completed", output: [] } });
+}
+
+describe("ponte de voz: silêncio na linha", () => {
+  it("pergunta, se despede e só desliga depois de tocar a despedida", async () => {
+    await abrir("10");
+    await passar(10_100);
+    expect(avisos()).toHaveLength(1);
+    expect(avisos()[0]).toContain("ainda está na linha");
+    iaFala();
+    await passar(10_400);
+    expect(avisos()).toHaveLength(2);
+    expect(avisos()[1]).toContain("vai desligar");
+    expect(encerrou).not.toHaveBeenCalled();
+    iaFala();
+    await passar(100);
+    expect(encerrou).not.toHaveBeenCalled();
+    await passar(300);
+    expect(encerrou).toHaveBeenCalledTimes(1);
+  });
+
+  it("a pessoa voltou a falar durante a despedida: a ligação continua", async () => {
+    await abrir("10");
+    await passar(10_100);
+    iaFala();
+    await passar(10_400);
+    evento({ type: "response.created" });
+    evento({ type: "input_audio_buffer.speech_started" });
+    evento({ type: "response.done", response: { status: "cancelled", output: [] } });
+    evento({ type: "input_audio_buffer.speech_stopped" });
+    await passar(5_000);
+    expect(encerrou).not.toHaveBeenCalled();
+    await passar(5_100);
+    expect(avisos().at(-1)).toContain("ainda está na linha");
+  });
+
+  it("não interrompe enquanto a pessoa fala, nem enquanto a IA pensa", async () => {
+    await abrir("10");
+    evento({ type: "input_audio_buffer.speech_started" });
+    await passar(30_000);
+    evento({ type: "input_audio_buffer.speech_stopped" });
+    evento({ type: "response.created" });
+    await passar(30_000);
+    expect(avisos()).toEqual([]);
+  });
+
+  it("não conta como silêncio o tempo de uma busca", async () => {
+    let soltar: () => void = () => {};
+    const busca = new Promise<{ trechos: never[] }>((ok) => (soltar = () => ok({ trechos: [] })));
+    await abrir("10", () => busca);
+    evento({
+      type: "response.output_item.added",
+      item: { type: "function_call", call_id: "f1", name: "consultar_conhecimento" },
+    });
+    evento({ type: "response.function_call_arguments.done", call_id: "f1", arguments: '{"pergunta":"preço"}' });
+    await passar(30_000);
+    expect(avisos()).toEqual([]);
+    soltar();
+    await passar(10_100);
+    expect(avisos()).toHaveLength(1);
+  });
+
+  it("a API não respondeu a nenhum aviso: a linha cai mesmo assim", async () => {
+    await abrir("10");
+    await passar(30_200);
+    expect(avisos()).toHaveLength(2);
+    expect(encerrou).toHaveBeenCalledTimes(1);
+  });
+
+  it("sem a variável, nada muda: espera a pessoa", async () => {
+    await abrir("");
+    await passar(300_000);
+    expect(avisos()).toEqual([]);
+    expect(encerrou).not.toHaveBeenCalled();
+  });
+});

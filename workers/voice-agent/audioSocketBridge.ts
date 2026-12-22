@@ -34,6 +34,12 @@ import { sessaoDeVoz } from "./destino-da-voz";
 import { esperaDaVez } from "./espera-da-vez";
 import { idiomaDaTranscricao } from "./idioma-da-transcricao";
 import { QUADRO_DE_SILENCIO } from "./linha-viva";
+import {
+  AVISO_DESPEDIR,
+  AVISO_PERGUNTAR,
+  limiteDeSilencioMs,
+  VigiaDoSilencio,
+} from "./silencio-na-linha";
 // Só TIPO: a ponte não importa o módulo da agenda em runtime. Quem monta as
 // cinco operações (com o handler de verdade) é o worker — ver
 // `agenda-da-voz.ts` e o comentário de `AudioSocketCallContext.agenda`.
@@ -357,6 +363,17 @@ export class AudioSocketCallBridge {
   /** Só o contador: o código é `prep-1`, `prep-2` — opaco, curto e nunca um UUID. */
   private agendaSeq = 0;
 
+  /** Silêncio na linha (ver ./silencio-na-linha.ts). `null` = desligado. */
+  private readonly vigia: VigiaDoSilencio | null;
+  /** Entre `response.created` e `response.done`: a IA está pensando ou falando. */
+  private respostaEmAndamento = false;
+  /** Entre `speech_started` e o fim do turno: a pessoa está falando. */
+  private pessoaFalando = false;
+  /** Functions rodando agora (busca, agenda): a pausa é nossa, não da pessoa. */
+  private functionsEmCurso = 0;
+  /** A despedida por silêncio foi pedida: a ligação cai quando ela terminar. */
+  private despedindoPorSilencio = false;
+
   /**
    * false até o session.update ser enviado com sucesso (ver setupRealtime,
    * evento "open"). Áudio do cliente que chega ANTES disso (handshake TLS +
@@ -405,6 +422,8 @@ export class AudioSocketCallBridge {
       apiKey: ctx.apiKey || process.env.OPENAI_API_KEY!,
     });
     this.realtimeModel = sessao.modelo;
+    const limite = limiteDeSilencioMs(process.env.VOICE_SILENCE_SECONDS);
+    this.vigia = limite === null ? null : new VigiaDoSilencio(limite);
     this.realtimeWs = new WebSocket(sessao.url, {
       headers: sessao.headers,
       handshakeTimeout: PRAZO_DE_ABERTURA_MS,
@@ -431,6 +450,7 @@ export class AudioSocketCallBridge {
       this.outboundQueue = this.outboundQueue.subarray(FRAME_BYTES);
       this.socket.write(buildFrame(FRAME_TYPE.AUDIO, frame));
       this.isTalkspurtStart = false;
+      this.vigia?.ocupada();
       return;
     }
 
@@ -442,6 +462,7 @@ export class AudioSocketCallBridge {
       // linha no Asterisk. Ver ./linha-viva.ts. A sobra menor que um quadro
       // fica na fila e sai junto da próxima fala.
       this.socket.write(QUADRO_DE_SILENCIO);
+      this.vigiarSilencio();
       return;
     }
     if (this.outboundQueue.length > 0) {
@@ -450,6 +471,42 @@ export class AudioSocketCallBridge {
       return; // mais um tick de 20ms pro Asterisk tocar isto antes do hangup
     }
     this.handleEnd("ia encerrou a chamada");
+  }
+
+  /** Roda a cada tick em que a IA não tem o que tocar. */
+  private vigiarSilencio() {
+    if (!this.vigia) return;
+    const ocupada =
+      !this.realtimeReady || this.respostaEmAndamento || this.pessoaFalando || this.functionsEmCurso > 0;
+    if (ocupada) {
+      this.vigia.ocupada();
+      return;
+    }
+    const passo = this.vigia.linhaQuieta();
+    if (passo === null) return;
+    console.info(`[realtime] call=${this.ctx.callId} silêncio na linha: ${passo}`);
+    if (passo === "desligar") {
+      this.handleEnd("silêncio na linha");
+      return;
+    }
+    this.despedindoPorSilencio = passo === "despedir";
+    this.pedirFala(passo === "despedir" ? AVISO_DESPEDIR : AVISO_PERGUNTAR);
+  }
+
+  /**
+   * Pede uma fala que o cliente não provocou. O aviso entra como item `system`
+   * da conversa, e não em `response.instructions`: lá ele SUBSTITUIRIA as
+   * instruções do agente, e a IA perderia o nome e o tom no meio da ligação.
+   */
+  private pedirFala(aviso: string) {
+    if (this.realtimeWs.readyState !== WebSocket.OPEN) return;
+    this.realtimeWs.send(
+      JSON.stringify({
+        type: "conversation.item.create",
+        item: { type: "message", role: "system", content: [{ type: "input_text", text: aviso }] },
+      }),
+    );
+    this.realtimeWs.send(JSON.stringify({ type: "response.create" }));
   }
 
   private setupSocket() {
@@ -608,6 +665,17 @@ export class AudioSocketCallBridge {
       switch (event.type) {
         case "response.created":
           this.isTalkspurtStart = true;
+          this.respostaEmAndamento = true;
+          break;
+        // A pessoa voltou: o silêncio recomeça do zero, e a despedida em curso
+        // deixa de derrubar a ligação.
+        case "input_audio_buffer.speech_started":
+          this.pessoaFalando = true;
+          this.despedindoPorSilencio = false;
+          this.vigia?.pessoaFalou();
+          break;
+        case "input_audio_buffer.speech_stopped":
+          this.pessoaFalando = false;
           break;
         case "response.output_audio.delta":
           this.sendAudioToAsterisk(Buffer.from(event.delta, "base64"));
@@ -660,13 +728,14 @@ export class AudioSocketCallBridge {
           const nome = this.pendingFunctionCalls.get(event.call_id);
           this.pendingFunctionCalls.delete(event.call_id);
           if (nome === CONSULTAR_CONHECIMENTO_TOOL_NAME) {
-            void this.handleKnowledgeQuery(event.call_id, event.arguments);
+            void this.contarFunction(this.handleKnowledgeQuery(event.call_id, event.arguments));
           } else if (nome !== undefined && NOMES_DE_AGENDA.has(nome)) {
-            void this.handleAgendaCall(nome, event.call_id, event.arguments);
+            void this.contarFunction(this.handleAgendaCall(nome, event.call_id, event.arguments));
           }
           break;
         }
         case "response.done": {
+          this.respostaEmAndamento = false;
           this.uso = somarUsoDaResposta(this.uso, event.response?.usage);
           const output = (event.response?.output ?? []) as Array<{ type?: string; name?: string }>;
           const pediuEncerrar = output.some(
@@ -676,6 +745,9 @@ export class AudioSocketCallBridge {
             console.info(`[realtime] call=${this.ctx.callId} agente pediu pra encerrar a chamada`);
             this.endCallRequested = true;
           }
+          // A despedida por silêncio terminou: desliga mesmo que o modelo não
+          // chame a function. O áudio que falta ainda toca (pumpOutboundQueue).
+          if (this.despedindoPorSilencio) this.endCallRequested = true;
           break;
         }
         case "error":
@@ -713,6 +785,15 @@ export class AudioSocketCallBridge {
       console.info(`[realtime] call=${this.ctx.callId} ws fechado, code=${code} reason=${reason}`);
       this.handleEnd("openai ws fechado");
     });
+  }
+
+  private async contarFunction(tarefa: Promise<void>) {
+    this.functionsEmCurso += 1;
+    try {
+      await tarefa;
+    } finally {
+      this.functionsEmCurso -= 1;
+    }
   }
 
   private sendAudioToRealtime(ulawChunk: Buffer) {
