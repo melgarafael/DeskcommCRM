@@ -432,7 +432,13 @@ function githubDeMentira(itens: ItemGh[], comentarios: Record<number, string[]> 
     }
     if (m[2]) return (comentarios[numero] ?? []).map((c) => JSON.stringify(c)).join("\n");
     chamadas.leiturasDeFechadoPor++;
-    return `${itens.find((i) => i.number === numero)?.closed_by ?? ""}\n`;
+    // O `--jq` também é aplicado aqui: trocar o campo por um que não existe devolve vazio, como o gh faria.
+    const it = itens.find((i) => i.number === numero);
+    const bruto = { ...it, closed_by: it?.closed_by ? { login: it.closed_by } : null };
+    const caminho = valor(args, "--jq").match(/^\.([\w.]+) \/\/ empty$/)?.[1];
+    if (!caminho) throw new Error(`--jq inesperado na leitura de closed_by: ${valor(args, "--jq")}`);
+    const lido = caminho.split(".").reduce<unknown>((o, p) => (o as Record<string, unknown> | null | undefined)?.[p], bruto);
+    return `${lido ?? ""}\n`;
   };
   return { gh, chamadas };
 }
@@ -491,6 +497,12 @@ describe("a rodada inteira (consultas e --jq exercitados)", () => {
   it("quem fecha a própria issue não é agradecido; fechada por outra pessoa, é (a leitura de `closed_by` está viva)", () => {
     expect(umaRodada([itemIssue(50, "ana", { closed_by: "ana" })]).postados).toEqual([]);
     expect(umaRodada([itemIssue(50, "ana", { closed_by: "melgarafael" })]).postados.map((p) => p.numero)).toEqual([50]);
+  });
+
+  it("a primeira issue fechada pela própria autora não tira a vez da segunda, legítima", () => {
+    const primeira = itemIssue(90, "ana", { closed_by: "ana", closed_at: "2027-01-05T10:00:00Z", updated_at: "2027-01-05T10:00:00Z" });
+    const segunda = itemIssue(91, "ana", { closed_by: "melgarafael" });
+    expect(umaRodada([primeira, segunda]).postados.map((p) => p.numero)).toEqual([91]);
   });
 
   it("quem é da casa não é agradecido, nem por issue nem por PR (o `author_association` está no --jq)", () => {

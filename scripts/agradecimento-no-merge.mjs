@@ -266,8 +266,10 @@ export function injetar({ gh: novoGh, dormir: novoDormir }) {
 }
 
 // ponytail: a API de busca aceita 30 por minuto; 2,1 s entre buscas dá no máximo ~28/min. A rodada de pico
-// faz ~40 buscas (~85 s). Teto: ~140 buscas por rodada, que é o `timeout-minutes` do job (5 min) — acima
-// disso, ou com `--paginate` devolvendo várias páginas por busca, troque a pausa por um balde de fichas.
+// faz ~40 buscas (~85 s). Teto: ~100 buscas por rodada (210 s de pausa, sobrando ~90 s para as chamadas em
+// si dentro do `timeout-minutes` de 5 min do job). Acima disso, ou com `--paginate` devolvendo várias
+// páginas por busca, troque a pausa por um balde de fichas. Ser morto no meio da rodada é seguro: o
+// comentário carrega a âncora, então a rodada seguinte não repete o que já foi postado.
 export const PAUSA_ENTRE_BUSCAS_MS = 2100;
 let buscasFeitas = 0;
 function busca(args) {
