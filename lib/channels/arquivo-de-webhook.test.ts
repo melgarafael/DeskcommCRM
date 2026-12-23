@@ -56,4 +56,28 @@ describe("o arquivo do webhook nunca guarda credencial no cabeçalho", () => {
     // Controle: o resto do cabeçalho fica.
     expect(guardados["content-type"]).toBe("application/json");
   });
+
+  it("⭐ FZAP: token do corpo e x-fzap-secret não chegam ao arquivo", async () => {
+    const { admin, linhas } = adminQueGuarda();
+    const token = "t".repeat(24);
+    const segredo = "s".repeat(32);
+    await abrirArquivoDoWebhook(admin, {
+      organizationId: "org",
+      channelSessionId: "sessao",
+      provider: "fzap",
+      rawBody: JSON.stringify({ type: "Message", token, event: { Info: { ID: "ABC" } } }),
+      headers: new Headers({
+        "x-fzap-secret": segredo,
+        token,
+        "content-type": "application/json",
+      }),
+    });
+    const guardados = linhas[0]?.headers as Record<string, string>;
+    expect(Object.keys(guardados).map((k) => k.toLowerCase())).not.toContain("x-fzap-secret");
+    expect(Object.keys(guardados).map((k) => k.toLowerCase())).not.toContain("token");
+    expect(JSON.stringify(linhas[0])).not.toContain(token);
+    expect(JSON.stringify(linhas[0])).not.toContain(segredo);
+    expect((linhas[0]?.payload_parsed as Record<string, unknown>).token).toBe("[redigido]");
+    expect(guardados["content-type"]).toBe("application/json");
+  });
 });
