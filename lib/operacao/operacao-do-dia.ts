@@ -25,6 +25,7 @@ import { STATUS_ENCERRADOS_LISTA } from "@/lib/inbox/comando-da-conversa";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { nomeDoCanal } from "@/lib/channels/estado";
 import { logger } from "@/lib/logger";
+import { lerPaginado } from "@/lib/supabase/pagina";
 
 import {
   clienteFalouPorUltimo,
@@ -216,18 +217,27 @@ export async function montarOperacaoDoDia(entrada: EntradaDaOperacao): Promise<O
   };
 
   // ── 1. Contadores: quem recebeu mensagem do cliente neste dia, e quem é novo ──
-  const comEntrada = exigir<
-    Array<{ conversation_id: string; channel: string; primeira_entrada: string; ultima_entrada: string; nova: boolean }>
-  >(
-    "conversas com entrada",
-    await db.rpc("fn_operacao_conversas_com_entrada", {
-      p_org: orgId,
-      p_inicio: ini,
-      p_fim: fimIso,
-      p_limite: TETO_DA_CONTAGEM,
-    }),
+  // The SQL function's limit is larger than PostgREST's per-response row cap.
+  const entradas = await lerPaginado<{
+    conversation_id: string;
+    channel: string;
+    primeira_entrada: string;
+    ultima_entrada: string;
+    nova: boolean;
+  }>((inicio, fim, contar) => db
+      .rpc("fn_operacao_conversas_com_entrada", {
+        p_org: orgId,
+        p_inicio: ini,
+        p_fim: fimIso,
+        p_limite: TETO_DA_CONTAGEM,
+      }, { count: contar ? "exact" : undefined })
+      .order("primeira_entrada")
+      .order("conversation_id")
+      .range(inicio, fim),
   );
-  tetado("contadores", comEntrada.length, TETO_DA_CONTAGEM);
+  if (entradas.erro) throw new LeituraDaOperacaoError("conversas com entrada", entradas.erro);
+  const comEntrada = entradas.linhas;
+  if (entradas.truncado || comEntrada.length >= TETO_DA_CONTAGEM) truncado.push("contadores");
   const novas = vazioPorCanal();
   const ativas = vazioPorCanal();
   const idsComEntrada = new Set<string>();
