@@ -74,12 +74,15 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
   const data = resultados.flatMap((r) => r.data ?? []).slice(0, limit);
 
-  const { count: openCount } = await admin
+  const { count: openCount, error: countError } = await admin
     .from("agent_inbox_items")
     .select("id", { count: "exact", head: true })
     .eq("organization_id", org.orgId)
     .or(visivel)
     .eq("status", "open");
+  if (countError) {
+    return fail("internal_error", t("Falha ao carregar os avisos."), 500, { requestId });
+  }
 
   // Um client autenticado para as duas leituras da sessão: destino e negócio.
   const leitor = await createClient();

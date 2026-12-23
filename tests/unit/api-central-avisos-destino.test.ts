@@ -14,15 +14,25 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 const org = "11111111-1111-4111-8111-111111111111", id = "22222222-2222-4222-8222-222222222222";
 const item = { id, kind: "handoff", ref_kind: "conversation", ref_id: id, status: "open" };
 const calls: string[][] = [];
-function client(admin: boolean, readable = false) {
+function client(
+  admin: boolean,
+  readable = false,
+  countResult: { count: number | null; error: { message: string } | null } = { count: 1, error: null },
+) {
   return { from(table: string) {
     calls.push([admin ? "admin" : "authenticated", table]);
+    let head = false;
     const chain = {
-      select: () => chain, order: () => chain, limit: () => chain,
+      select: (_columns?: string, options?: { head?: boolean }) => {
+        head = options?.head === true;
+        return chain;
+      }, order: () => chain, limit: () => chain,
       eq: (key: string, value: string) => { calls.push([key, value]); return chain; },
       in: () => chain, update: () => chain, or: () => chain,
       maybeSingle: async () => ({ data: item, error: null }),
-      then: (resolve: (data: unknown) => unknown) => Promise.resolve({ data: admin ? [item] : readable ? [{ id }] : [], error: null, count: 1 }).then(resolve),
+      then: (resolve: (data: unknown) => unknown) => Promise.resolve(
+        head ? { data: null, ...countResult } : { data: admin ? [item] : readable ? [{ id }] : [], error: null, count: 1 },
+      ).then(resolve),
     }; return chain;
   } };
 }
@@ -36,7 +46,9 @@ describe("API Central projeta destinos com sessão", () => {
   it("admin lista, JWT autentica destino: zero linha RLS não herda existência do aviso", async () => {
     const response = await GET(new NextRequest("http://localhost/api/v1/ai/inbox"));
     expect(response.status).toBe(200);
-    expect((await response.json()).data.items[0].destination.estado).toBe("indisponivel");
+    const data = (await response.json()).data;
+    expect(data.items[0].destination.estado).toBe("indisponivel");
+    expect(data.open_count).toBe(1);
     // Fila aberta: uma consulta por gravidade + a contagem de abertos.
     expect(calls.filter(c => c[0] === "admin")).toEqual(Array(4).fill(["admin", "agent_inbox_items"]));
     expect(calls).toContainEqual(["authenticated", "conversations"]);
@@ -44,6 +56,28 @@ describe("API Central projeta destinos com sessão", () => {
     expect(calls.filter(c => c[0] === "organization_id")).toEqual(Array(6).fill(["organization_id", org]));
     expect(requireRole).toHaveBeenCalledWith("agent", expect.any(Object));
     expect(audit).not.toHaveBeenCalled();
+  });
+  it.each(["open", "resolved"])("reports a failed open count instead of zero on the %s tab", async status => {
+    vi.mocked(createAdminClient).mockReturnValue(client(true, false, {
+      count: null,
+      error: { message: "statement timeout" },
+    }) as unknown as ReturnType<typeof createAdminClient>);
+
+    const response = await GET(new NextRequest(`http://localhost/api/v1/ai/inbox?status=${status}`));
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ error: { code: "internal_error" } });
+    expect(createClient).not.toHaveBeenCalled();
+  });
+  it("keeps a successful zero open count on the resolved tab", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(client(true, false, {
+      count: 0, error: null,
+    }) as unknown as ReturnType<typeof createAdminClient>);
+
+    const response = await GET(new NextRequest("http://localhost/api/v1/ai/inbox?status=resolved"));
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.open_count).toBe(0);
   });
   it("controle positivo recebe URL apenas pela leitura autenticada", async () => {
     vi.mocked(createClient).mockResolvedValue(client(false, true) as unknown as Awaited<ReturnType<typeof createClient>>);
