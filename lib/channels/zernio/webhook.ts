@@ -343,3 +343,18 @@ function explicacaoDoErro(e: Bruto | null): string | null {
 export function zernioMediaFetchInit(apiKey: string): RequestInit {
   return { headers: { Authorization: `Bearer ${apiKey}` } };
 }
+
+/**
+ * O endereço da mídia de WhatsApp na API do provedor, ou `null` quando a URL
+ * não é dessa rota. É a única mídia que pede chave: `GET /v1/whatsapp/media/{id}`,
+ * com o `accountId` obrigatório na query (OpenAPI do provedor).
+ *
+ * Só o id da mídia vem da URL recebida; a base é a da credencial e a conta é a
+ * do próprio canal.
+ */
+export function enderecoDaMidiaDoProvedor(url: URL, baseUrl: string, accountId: string): string | null {
+  const rota = `${new URL(baseUrl).pathname.replace(/\/+$/, "")}/v1/whatsapp/media/`;
+  const id = url.pathname.startsWith(rota) ? url.pathname.slice(rota.length) : "";
+  if (!/^[\w.=:~-]+$/.test(id)) return null;
+  return `${url.origin}${rota}${id}?accountId=${encodeURIComponent(accountId)}`;
+}
