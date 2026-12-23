@@ -13,6 +13,7 @@ import { loadAuthUser } from "@/lib/auth/server";
 import { permanentAccessError } from "@/lib/impersonate/support";
 import { organizacoesComSenhaProvisoria } from "@/lib/auth/senha-provisoria";
 import { bloqueioProgressivoDeConta } from "@/lib/auth/rate-limit";
+import { zerarTentativasNoServico } from "@/lib/auth/tentativas-no-servico";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 
@@ -123,6 +124,9 @@ export async function trocarSenhaProvisoria(
     });
     return { ok: false, error: "update_failed" };
   }
+
+  // As falhas contadas com a senha antiga não seguram a nova.
+  await zerarTentativasNoServico(user.id, "senha");
 
   // Quem escreve é o service-role: a coluna não tem caminho de escrita para o
   // usuário comum (ver o cabeçalho de `lib/auth/senha-provisoria.ts`). O filtro
