@@ -12,5 +12,8 @@ plataforma e os das integrações valem por si.
 
 Se uma integração sua responder 401 depois da atualização, o token dela foi
 criado por alguém que não faz mais parte da empresa. Em Configurações, Tokens de
-API, gere um token novo com uma pessoa ativa e troque-o na integração. As demais
-integrações não precisam de nada.
+API, gere um token novo com uma pessoa ativa e troque-o na integração.
+
+Se responder 403, o papel de quem criou o token não alcança a operação: gere
+outro com uma pessoa que tenha esse papel. Integração que segue respondendo não
+precisa de nada.
