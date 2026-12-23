@@ -230,6 +230,7 @@ describe("0150 — a dívida de RBAC não cresce", () => {
     const atuais = sql(`
       select coalesce(string_agg(distinct tablename, ',' order by tablename), '') from pg_policies
        where schemaname = 'public'
+         and permissive = 'PERMISSIVE' -- a restritiva só estreita: não dá escrita a ninguém
          and cmd = 'ALL'
          and (coalesce(qual, '') || coalesce(with_check, '')) not like '%role_at_least%';
     `)

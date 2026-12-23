@@ -82,9 +82,9 @@ function recorte(visiveisPara: ConversasVisiveis): string[] | null {
  * **O universo sai dos CASOS, não do histórico de conversas**, porque os ids
  * voltam para a consulta seguinte dentro de uma query string até o PostgREST:
  * enumerar todas as conversas de uma instalação antiga montaria uma URL de
- * megabytes. `agent_cases` é legível org-wide pelo papel
- * (`tenant_isolation_agent_cases_select`) e `conversation_id` é uuid opaco —
- * este primeiro passo não mostra nada sobre a pessoa atendida.
+ * megabytes. Na sessão, `agent_cases` já segue a conversa
+ * (`agent_cases_segue_a_conversa`, migration 9793); no cliente de serviço, quem
+ * recorta é a pergunta a `conversations` abaixo.
  *
  * **Mesmo vindo dos casos, o universo cresce com a organização (#5255).** O
  * PostgREST devolve a query no header `Content-Location`, e acima de 16 KB o
