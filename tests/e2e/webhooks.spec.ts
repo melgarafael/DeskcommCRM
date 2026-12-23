@@ -450,6 +450,8 @@ testSemGravacao.describe("#3267 — uma vez por contato e o mesmo recibo nos doi
     };
     try {
       conferir(await admin.from("organizations").insert({ id: outroOrg, slug: `uma-vez-${outroOrg}`, legal_name: "Empresa sintética B", display_name: "Empresa sintética B" }));
+      // O token acompanha o vínculo de quem o criou: a pessoa precisa ser da empresa B.
+      conferir(await admin.from("user_organizations").insert({ user_id: base.users.manager!.id, organization_id: outroOrg, role: "manager" }));
       conferir(await admin.from("crm_pipelines").insert({ id: pipeline, organization_id: org, name: nome, slug: slugDeFunil(nome) }));
       conferir(await admin.from("crm_stages").insert({ id: stage, organization_id: org, pipeline_id: pipeline, name: "Entrada", slug: "entrada", position: 1 }));
       conferir(await admin.from("contacts").insert(contatos.map((id, i) => ({ id, organization_id: org, name: `Contato sintético ${i}` }))));
