@@ -32,6 +32,7 @@ Todo número sai com a régua: o que foi contado, com qual filtro e o que ficou 
 7. **Conversão e dias até fechar, num período.** `crm_get_funnel_report` com `{"de": "2026-12-01", "ate": "2026-12-22"}`: dias inteiros no fuso da empresa, os dois juntos, até 90 dias. Sem datas, os últimos 30 dias. `funil_id` (o `id` do passo 1) traz um funil só. Como ler:
    - `regua` abre a resposta. Repita-a junto de qualquer número deste passo, sem trocar por uma sua. Se `regua.janela.leitura` fala em últimos 30 dias e você pediu outro período, as datas não foram reconhecidas.
    - `regua.periodo_encerrado` preenchido: o período já acabou e a conta é aproximada. Repita a ressalva inteira.
+   - `taxa_do_funil`: a taxa de conversão do funil, `ganhos` ÷ `criados` do período. Use esta e não monte outra conta. Com vários funis, use `por_funil`.
    - `conversao.etapas[]`: `entraram`, `passaram` e `taxa`, de 0 a 1. `taxa: null` é a última etapa (`proxima: null`) ou etapa em que ninguém entrou, nunca zero.
    - `dias_ate_fechar`: `mediana` em dias, da criação ao ganho, só dos ganhos fechados na janela.
    - `origem.linhas[]`: ganhos, perdidos e abertos por `origem`. O que não coube vai em `origem.omitidas`.
@@ -46,9 +47,7 @@ Diga "isto eu não consigo medir por aqui". Não estime.
 - **Comparação entre meses, com precisão.** Mês já fechado sai aproximado no passo 7. Meça o mês corrente; para um fechado, repita `regua.periodo_encerrado`, sem igualar os dois.
 - **Motivos de perda por período.** O passo 7 conta perdidos por origem, não por motivo. `lost_reason` só vem no passo 6, e contar à mão só vale lendo todas as páginas, até `has_more: false`. Não meça por amostra: diga que não dá.
 
-A taxa de ganho do histórico inteiro dá: `won` dividido por `won` mais `lost`, de `by_status`. Declare que é de todo o histórico do funil e que os abertos ficaram de fora.
-
-Para o resto, indique a tela Análise → Desempenho (atrito, funil e desempenho por atendente), sem afirmar que o número pedido está lá.
+A taxa de ganho do histórico inteiro dá: `won` dividido por `won` mais `lost`, de `by_status`. Declare que é do histórico todo e sem os abertos.
 
 ## Como relatar
 

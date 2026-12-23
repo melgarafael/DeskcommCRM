@@ -21,6 +21,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { apenasComerciais } from "@/lib/leads/elegibilidade-comercial";
+import { MOTIVO_DA_TRANSFERENCIA } from "@/lib/leads/motivo-da-perda";
 import {
   type AtividadeDeEtapa,
   type EtapaReferencia,
@@ -47,6 +49,20 @@ export type FunilDaOrganizacao = RelatorioDeFunil & {
   valores_do_periodo: ValoresDoPeriodo;
 };
 
+/**
+ * Os negócios comerciais CRIADOS na janela e, deles, os que estão ganhos AGORA,
+ * no total e por funil, sem o card de saída de uma troca de funil. É a base da
+ * taxa do funil inteiro que a ferramenta devolve (`taxa_do_funil`).
+ */
+export interface CriadosNaJanela {
+  criados: number;
+  ganhos: number;
+  /** Só os funis com negócio criado na janela, por nome. */
+  porFunil: Array<{ pipeline_id: string; funil: string; criados: number; ganhos: number }>;
+  /** A leitura de criados parou no teto: o que foi contado são os mais recentes, não a janela. */
+  truncado: boolean;
+}
+
 export type ResultadoDoFunil =
   | {
       ok: true;
@@ -58,6 +74,8 @@ export type ResultadoDoFunil =
        * mostra e o que só registra.
        */
       erroDaContraMetrica: string | null;
+      /** Também FORA de `relatorio`: a rota não devolve, e o corpo dela não muda. */
+      criadosNaJanela: CriadosNaJanela;
     }
   | { ok: false; motivo: "leitura"; erro: string }
   | { ok: false; motivo: "funil_nao_encontrado" };
@@ -83,10 +101,12 @@ interface LeadCru {
   recurring_period: string | null;
   /** #4191 — classificação não comercial; `null` é o estado comercial. */
   nao_comercial_em: string | null;
+  /** Só para reconhecer a troca de funil na contagem de criados; não vai para o relatório. */
+  lost_reason: string | null;
 }
 
 const COLUNAS_DO_LEAD =
-  "id, pipeline_id, stage_id, status, source, value_cents, currency, created_at, closed_at, recurring_value_cents, recurring_period, nao_comercial_em";
+  "id, pipeline_id, stage_id, status, source, value_cents, currency, created_at, closed_at, recurring_value_cents, recurring_period, nao_comercial_em, lost_reason";
 
 /** Número do jsonb vira `null` se não for número de verdade — nunca NaN. */
 function numeroOuNull(valor: unknown): number | null {
@@ -319,6 +339,36 @@ export async function carregarFunilDaOrganizacao(
     funis,
   });
 
+  // ─── Criados na janela e ganhos AGORA (a taxa do funil inteiro) ───────────
+  //
+  // Conta sobre a leitura de CRIADOS, e não sobre a união com os encerrados:
+  // com a leitura de criados cortada, a união traria a mais justamente quem já
+  // fechou. O corte de não comercial e o `won` são os mesmos do relatório.
+  //
+  // O negócio levado para outro funil sai: a troca o encerra na saída como
+  // perdido e cria a cópia no destino, e contar os dois cards é contar um
+  // negócio duas vezes. É o critério do relatório de Perdas (`lib/metrics/perdas.ts`).
+  const criados = new Map(
+    apenasComerciais(leituraDeCriados.linhas)
+      .filter((l) => !(l.status === "lost" && l.lost_reason?.trim() === MOTIVO_DA_TRANSFERENCIA))
+      .map((l) => [l.id, l]),
+  );
+  const criadosDoFunil = new Map<string, { criados: number; ganhos: number }>();
+  for (const l of criados.values()) {
+    const soma = criadosDoFunil.get(l.pipeline_id) ?? { criados: 0, ganhos: 0 };
+    soma.criados += 1;
+    if (l.status === "won") soma.ganhos += 1;
+    criadosDoFunil.set(l.pipeline_id, soma);
+  }
+  const nomeDoFunil = new Map(funis.map((f) => [f.id, f.nome]));
+  const porFunil = [...criadosDoFunil]
+    .map(([pipeline_id, soma]) => ({
+      pipeline_id,
+      funil: nomeDoFunil.get(pipeline_id) ?? pipeline_id,
+      ...soma,
+    }))
+    .sort((a, b) => a.funil.localeCompare(b.funil, "pt-BR"));
+
   const contraMetrica = lerContraMetrica(
     atritoRes.error ? null : atritoRes.data,
     atritoRes.error ? `Contra-métrica não medida nesta resposta: ${atritoRes.error.message}` : null,
@@ -357,5 +407,11 @@ export async function carregarFunilDaOrganizacao(
     },
     funil,
     erroDaContraMetrica: atritoRes.error?.message ?? null,
+    criadosNaJanela: {
+      criados: criados.size,
+      ganhos: porFunil.reduce((soma, f) => soma + f.ganhos, 0),
+      porFunil,
+      truncado: leituraDeCriados.truncado,
+    },
   };
 }
