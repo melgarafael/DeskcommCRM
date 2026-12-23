@@ -34,11 +34,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { auditMcpToolCall } from "./audit";
 import { McpAuthError, ensureRole, ensureScope, type McpAuthResult } from "./auth";
 import { recusaDaChamada, rotuloDaRecusa } from "./desfecho-da-chamada";
+import { mensagemDaExcecao } from "./falha-interna";
 import { verificarTetoDaFerramenta, verificarTetoMcp } from "./rate-limit";
 import { tamanhoDoResultado } from "./resultado-bytes";
 import { allTools } from "./tools";
 import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "./tools/catalog";
-import { higienizarUuidsDeAterro } from "./uuid-de-aterro";
+import { FILTRO_SEM_REGISTRO, higienizarUuidsDeAterro, recusaDeFiltroDeAterro } from "./uuid-de-aterro";
 import { higienizarEmailsDeAterro } from "./email-de-aterro";
 import { INSTRUCOES, crmGetGuide, versaoEmExecucao } from "./guia";
 import type { McpContext, McpToolDefinition } from "./types";
@@ -343,6 +344,20 @@ export function createMcpServer(
           });
           return { isError: true, content: [{ type: "text", text: recusaDosArgumentos.mensagem }] };
         }
+        const recusaDoFiltro = recusaDeFiltroDeAterro(tool.camposDeFiltro, higiene.descartados);
+        if (recusaDoFiltro !== null) {
+          await auditMcpToolCall({
+            ctx,
+            toolName: tool.name,
+            args: argsAudit,
+            durationMs: Date.now() - startedAt,
+            success: false,
+            errorMessage: FILTRO_SEM_REGISTRO,
+            desfecho: "recusa",
+            motivo: FILTRO_SEM_REGISTRO,
+          });
+          return { isError: true, content: [{ type: "text", text: recusaDoFiltro }] };
+        }
         // Empresa suspensa: só a privacidade responde (LGPD nunca é
         // bloqueada). Depois do teto — a integração em laço não escreve
         // auditoria sem freio — e antes de tudo que custa.
@@ -426,7 +441,9 @@ export function createMcpServer(
       } catch (err) {
         let message: string;
         if (err instanceof Error) {
-          message = err.message;
+          // `ApiError` de status 500 ou maior passa por `falhaInterna`, salvo
+          // `FalhaExplicada`; todo outro `Error` sai com a própria mensagem.
+          message = mensagemDaExcecao(ctx, tool, err);
         } else {
           // O ERRO DO BANCO NÃO É `Error`: `if (error) throw error` com o
           // retorno do supabase-js lança `{ code, message, details, hint }`.

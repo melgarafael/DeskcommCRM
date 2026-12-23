@@ -37,7 +37,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  */
 
 import { audit } from "@/lib/audit";
-import { ApiError } from "@/lib/api/types";
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { pedirSatisfacaoAoEncerrar } from "@/lib/atendimento/satisfacao";
 import { logger } from "@/lib/logger";
 import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
@@ -352,7 +352,7 @@ export async function retomarIaHandler(
         );
       }
       if (resultado.erro === "contact_state_unreadable") {
-        throw new ApiError(
+        throw new FalhaExplicada(
           500,
           "internal_error",
           undefined,
@@ -360,7 +360,7 @@ export async function retomarIaHandler(
           "Não foi possível conferir o contato desta conversa — nada foi alterado. Tente de novo.",
         );
       }
-      throw new ApiError(
+      throw new FalhaExplicada(
         500,
         "internal_error",
         undefined,

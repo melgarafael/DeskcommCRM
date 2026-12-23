@@ -104,7 +104,10 @@ describe("o seam continua ligado à régua pura (#6305)", () => {
 
     expect(fonte).toMatch(/normalizarErroDoProvedor\(err,\s*redigirMensagemDoProvedor\)/);
     expect(fonte).toMatch(
-      /redigirMensagemDoProvedor\(bruto:\s*string\): string \{\s*return limitarMensagemDoProvedor\(scrubMessage\(redigirSegredoDoProvedor\(bruto\)\)\);/,
+      /redigirMensagemDoProvedor\(bruto:\s*string\): string \{\s*return limitarMensagemDoProvedor\(redigirTextoDoProvedor\(bruto\)\);/,
+    );
+    expect(fonte).toMatch(
+      /redigirTextoDoProvedor\(bruto:\s*string\): string \{\s*return scrubMessage\(redigirSegredoDoProvedor\(bruto\)\);/,
     );
   });
 });
