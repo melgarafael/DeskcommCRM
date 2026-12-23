@@ -1,4 +1,5 @@
 /** Validação do upload outbound (Onda 2). Allowlist por categoria + cap MAX_MEDIA_BYTES. */
+import { TIPO_GENERICO, tipoCanonico } from "@/lib/messaging/media/tipo-canonico";
 import { recusaDeAnexoGrande } from "@/lib/messaging/media/types";
 
 export type MessageKind = "image" | "video" | "audio" | "document";
@@ -85,13 +86,13 @@ const MIME_DE_IMAGEM_PELA_EXTENSAO: Record<string, string> = {
 };
 
 export function mimeParaUpload(mimeDeclarado: string, nomeDoArquivo: string): string {
-  const base = mimeDeclarado.split(";")[0]!.trim().toLowerCase();
-  // MIME específico volta como veio, com os parâmetros: a nota de voz do
+  // MIME específico volta na forma canônica, com o codec: a nota de voz do
   // Firefox depende do `codecs=opus` (ver voice-transcode.ts).
-  if (base && base !== "application/octet-stream") return mimeDeclarado;
+  const tipo = tipoCanonico(mimeDeclarado);
+  if (tipo !== TIPO_GENERICO) return tipo;
 
   const extensao = nomeDoArquivo.trim().split(".").at(-1)?.toLowerCase() ?? "";
-  return MIME_DE_IMAGEM_PELA_EXTENSAO[extensao] ?? (base || "application/octet-stream");
+  return MIME_DE_IMAGEM_PELA_EXTENSAO[extensao] ?? TIPO_GENERICO;
 }
 
 /**
@@ -107,7 +108,7 @@ export function mimeParaUpload(mimeDeclarado: string, nomeDoArquivo: string): st
  * o fallback que sempre dá para baixar o arquivo.
  */
 export function kindFromMime(mime: string): MessageKind | null {
-  const base = (mime || "").split(";")[0]!.trim().toLowerCase();
+  const base = tipoCanonico(mime).split(";")[0]!;
   if (base.startsWith("image/")) return "image";
   if (base.startsWith("video/")) return "video";
   if (base.startsWith("audio/")) return "audio";

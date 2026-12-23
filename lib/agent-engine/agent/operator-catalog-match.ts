@@ -14,7 +14,10 @@ export interface CatalogMatch {
 
 // A descrição é livre. Somente uma URL explicitamente rotulada como checkout
 // serve para conferência. Não abre links nem envia a descrição ao modelo.
-const checkoutLabel = /\bcheckout(?:\s+de\s+[\p{L}\p{M} -]{1,45})?\s*:\s*(https:\/\/[^\s<>"']+)/giu;
+// O nome depois de "de" tem de 1 a 45 caracteres e começa e termina em letra ou
+// hífen; a segunda forma é o nome em branco.
+export const checkoutLabel =
+  /\bcheckout(?:\s+de(?:\s+[\p{L}\p{M}-](?:[\p{L}\p{M} -]{0,43}[\p{L}\p{M}-])?|\s[^\S ]* ))?\s*:\s*(https:\/\/[^\s<>"']+)/giu;
 const urlToken = /https?:\/\/[^\s<>"']+/giu;
 const realAmount = /R\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?(?![\d\p{L}]|[.,]\d)/giu;
 
