@@ -48,7 +48,7 @@ function StatCard({
 function StatSkeletons() {
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {Array.from({ length: 6 }).map((_, i) => (
+      {Array.from({ length: 7 }).map((_, i) => (
         <Card key={i} className="p-4">
           <Skeleton className="h-3 w-24" />
           <Skeleton className="mt-2 h-8 w-32" />
@@ -106,6 +106,19 @@ export function UsageDashboardClient({ agents, initial }: Props) {
               // DÓLAR: esta tela mostrava o MESMO número em duas moedas — o card de
               // orçamento logo acima em US$ e este StatCard em R$, dois centímetros abaixo.
               value={formatCentsUSD(q.data.totals.cost_cents)}
+            />
+            {/*
+              O total de tokens do período (#6866): quem compra a IA dentro de um
+              plano compra em tokens, e o número só existia ponto a ponto no
+              gráfico. Entrada e saída vão no hint porque têm preços diferentes.
+              A entrada já inclui a parte lida do cache.
+            */}
+            <StatCard
+              label={t("Tokens no período")}
+              value={q.data.totals.total_tokens.toLocaleString("pt-BR")}
+              hint={`${q.data.totals.input_tokens.toLocaleString("pt-BR")} ${t("de entrada (com o cache)")} · ${(
+                q.data.totals.total_tokens - q.data.totals.input_tokens
+              ).toLocaleString("pt-BR")} ${t("de saída")}`}
             />
             {/*
               Este card se chamava "Atendimentos com IA" e contava linhas de
