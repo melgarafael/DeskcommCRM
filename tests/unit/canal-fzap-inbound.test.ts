@@ -204,7 +204,7 @@ function adminFalso(
     return cadeia;
   });
 
-  return { admin: { from, rpc } as never, gravado, rpc };
+  return { admin: { from, rpc } as never, gravado, rpc, outbound };
 }
 
 function envelope(
@@ -382,7 +382,7 @@ describe("ingestão FZAP", () => {
       delivered_at: null,
       read_at: null,
     };
-    const { admin, gravado } = adminFalso({
+    const { admin, gravado, outbound } = adminFalso({
       mensagensOutbound: [
         { ...base, external_id: "M1" },
         { ...base, id: "msg-out-2", external_id: "M2" },
@@ -402,20 +402,98 @@ describe("ingestão FZAP", () => {
       envelope: envelope("Receipt", { ID: "M1", ReceiptType: "delivered" }),
     });
     expect(entregue2).toEqual({ status: "ignored", reason: "recibo_repetido_ou_desconhecido" });
+    expect(outbound.get("M1")?.read_at).toBeNull();
 
     const lido1 = await ingerirEnvelopeFzap(admin, {
       ...ENTRADA,
       envelope: envelope("ReadReceipt", { ID: "M2" }),
     });
     expect(lido1).toEqual({ status: "ingested" });
-    expect(gravado.messages[2]).toMatchObject({
-      update: { status: "sent", delivered_at: expect.any(String), read_at: expect.any(String) },
+    expect(gravado.messages).toContainEqual({
+      update: { status: "sent", updated_at: expect.any(String), read_at: expect.any(String) },
+    });
+    expect(outbound.get("M2")).toMatchObject({
+      delivered_at: expect.any(String),
+      read_at: expect.any(String),
     });
     const lido2 = await ingerirEnvelopeFzap(admin, {
       ...ENTRADA,
       envelope: envelope("ReadReceipt", { ID: "M2" }),
     });
     expect(lido2).toEqual({ status: "ignored", reason: "recibo_repetido_ou_desconhecido" });
+  });
+
+  it("ReadReceipt depois de delivered preserva o delivered_at original e não move read_at em repetição", async () => {
+    const entregaOriginal = "2026-01-01T10:00:00.000Z";
+    const { admin, outbound } = adminFalso({
+      mensagensOutbound: [
+        {
+          id: "msg-out-3",
+          organization_id: ORG,
+          channel_session_id: SESSAO,
+          external_id: "M3",
+          direction: "outbound",
+          status: "sent",
+          delivered_at: entregaOriginal,
+          read_at: null,
+        },
+      ],
+    });
+
+    const lido = await ingerirEnvelopeFzap(admin, {
+      ...ENTRADA,
+      envelope: envelope("ReadReceipt", { ID: "M3" }),
+    });
+    expect(lido).toEqual({ status: "ingested" });
+    const linha = outbound.get("M3");
+    expect(linha?.delivered_at).toBe(entregaOriginal);
+    expect(linha?.read_at).toEqual(expect.any(String));
+    const leituraOriginal = linha?.read_at;
+
+    const lidoDeNovo = await ingerirEnvelopeFzap(admin, {
+      ...ENTRADA,
+      envelope: envelope("ReadReceipt", { ID: "M3" }),
+    });
+    expect(lidoDeNovo).toEqual({ status: "ignored", reason: "recibo_repetido_ou_desconhecido" });
+    expect(outbound.get("M3")?.read_at).toBe(leituraOriginal);
+
+    // Out-of-order: um Receipt atrasado depois da leitura não mexe em read_at.
+    const entregueAtrasado = await ingerirEnvelopeFzap(admin, {
+      ...ENTRADA,
+      envelope: envelope("Receipt", { ID: "M3", ReceiptType: "delivered" }),
+    });
+    expect(entregueAtrasado).toEqual({ status: "ignored", reason: "recibo_repetido_ou_desconhecido" });
+    expect(outbound.get("M3")?.read_at).toBe(leituraOriginal);
+  });
+
+  it("Receipt sem ReceiptType ou com tipo desconhecido é ignorado com motivo, sem update", async () => {
+    const { admin, gravado } = adminFalso({
+      mensagensOutbound: [
+        {
+          id: "msg-out-4",
+          organization_id: ORG,
+          channel_session_id: SESSAO,
+          external_id: "M4",
+          direction: "outbound",
+          status: "sent",
+          delivered_at: null,
+          read_at: null,
+        },
+      ],
+    });
+
+    const semTipo = await ingerirEnvelopeFzap(admin, {
+      ...ENTRADA,
+      envelope: envelope("Receipt", { ID: "M4" }),
+    });
+    expect(semTipo).toEqual({ status: "ignored", reason: "recibo_sem_tipo" });
+
+    const desconhecido = await ingerirEnvelopeFzap(admin, {
+      ...ENTRADA,
+      envelope: envelope("Receipt", { ID: "M4", ReceiptType: "played" }),
+    });
+    expect(desconhecido).toEqual({ status: "ignored", reason: "recibo_tipo_desconhecido" });
+    expect(gravado.messages).toHaveLength(0);
   });
 
   it("reação usa gravarReacaoDeMensagem ligada ao alvo", async () => {

@@ -319,17 +319,56 @@ export async function aplicarReciboFzap(
   const tipo = str(input.evento.ReceiptType) ?? str(input.evento.type) ?? str(input.evento.Type);
   const lido = input.lido || tipo === "read" || tipo === "read-self";
   const entregue = lido || tipo === "delivered" || tipo === "delivery";
-  const patch: Record<string, unknown> = { status: "sent", updated_at: agora };
-  if (entregue) patch.delivered_at = agora;
-  if (lido) patch.read_at = agora;
+  if (!lido && !entregue) {
+    return { status: "ignored", reason: tipo ? "recibo_tipo_desconhecido" : "recibo_sem_tipo" };
+  }
+
+  if (lido) {
+    // Leitura: cada carimbo tem a sua guarda de "uma vez só". `read_at` entra
+    // primeiro; `delivered_at` é carimbado depois, só se ainda estiver vazio,
+    // para uma leitura nunca reescrever a hora em que a mensagem tocou o
+    // aparelho (mesma regra de `meta/status-update.ts`).
+    const { data, error } = await admin
+      .from("messages")
+      .update({ status: "sent", updated_at: agora, read_at: agora })
+      .eq("organization_id", input.organizationId)
+      .eq("channel_session_id", input.channelSessionId)
+      .eq("external_id", id)
+      .eq("direction", "outbound")
+      .is("read_at", null)
+      .select("id");
+    if (error) throw new Error(`fzap_receipt_update_failed: ${error.message}`);
+    if ((data ?? []).length === 0) {
+      return { status: "ignored", reason: "recibo_repetido_ou_desconhecido" };
+    }
+    const { error: erroEntrega } = await admin
+      .from("messages")
+      .update({ delivered_at: agora })
+      .eq("organization_id", input.organizationId)
+      .eq("channel_session_id", input.channelSessionId)
+      .eq("external_id", id)
+      .eq("direction", "outbound")
+      .is("delivered_at", null);
+    if (erroEntrega) {
+      // Best-effort: a leitura já foi carimbada; repetir o webhook não
+      // corrigiria o carimbo de entrega, e a mensagem já está visível.
+      logger.warn("[fzap] delivered_at do recibo de leitura não gravado", {
+        organization_id: input.organizationId,
+        external_id: id,
+        detail: erroEntrega.message,
+      });
+    }
+    return { status: "ingested" };
+  }
+
   const { data, error } = await admin
     .from("messages")
-    .update(patch)
+    .update({ status: "sent", updated_at: agora, delivered_at: agora })
     .eq("organization_id", input.organizationId)
     .eq("channel_session_id", input.channelSessionId)
     .eq("external_id", id)
     .eq("direction", "outbound")
-    .is(lido ? "read_at" : "delivered_at", null)
+    .is("delivered_at", null)
     .select("id");
   if (error) throw new Error(`fzap_receipt_update_failed: ${error.message}`);
   return (data ?? []).length > 0
