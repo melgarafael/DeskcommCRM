@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { processRagIndexer } from "@/workers/rag-indexer";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { pontoEscolheuServicoCompativel, resolverChaveDeEmbedding } from "@/lib/ai/embeddings/chave";
+import {
+  BindingDeEmbeddingIlegivelError,
+  pontoEscolheuServicoCompativel,
+  resolverChaveDeEmbedding,
+} from "@/lib/ai/embeddings/chave";
 import { acquireDebounce } from "@/lib/ai/rag/debounce";
 
 /**
@@ -25,6 +29,8 @@ vi.mock("@/lib/ai/embeddings/chave", () => ({
   resolverChaveDeEmbedding: vi.fn(),
   pontoEscolheuServicoCompativel: vi.fn(),
   AVISO_SERVICO_COMPATIVEL_SEM_CHAVE: "AVISO-DO-SERVICO-COMPATIVEL",
+  FamiliaDaBaseIlegivelError: class FamiliaDaBaseIlegivelError extends Error {},
+  BindingDeEmbeddingIlegivelError: class BindingDeEmbeddingIlegivelError extends Error {},
 }));
 vi.mock("@/lib/ai/rag/debounce", () => ({ acquireDebounce: vi.fn() }));
 vi.mock("@/lib/ai/rag/version", () => ({
@@ -129,5 +135,19 @@ describe("rag-indexer — serviço compatível sem chave utilizável", () => {
     const espera = carimbos.find((c) => c["last_index_status"] === "sem_credencial");
     expect(String(espera!["last_index_error"])).toContain("Falta uma chave de embedding");
     expect(String(avisos[0]!["body"])).not.toContain("AVISO-DO-SERVICO-COMPATIVEL");
+  });
+});
+
+describe("rag-indexer — a escolha do painel não pôde ser lida", () => {
+  it("tenta de novo depois, sem indexar, sem marcar erro e sem avisar", async () => {
+    vi.mocked(resolverChaveDeEmbedding).mockRejectedValue(
+      new BindingDeEmbeddingIlegivelError("org-1", "banco fora"),
+    );
+    const resultado = await processRagIndexer(EVENTO as never);
+
+    expect(resultado.status).toBe("retry");
+    expect(resultado.detail).toBe("binding_de_embedding_ilegivel");
+    expect(carimbos.some((c) => c["last_index_status"] === "failed")).toBe(false);
+    expect(avisos).toHaveLength(0);
   });
 });

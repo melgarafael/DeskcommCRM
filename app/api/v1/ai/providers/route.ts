@@ -24,6 +24,7 @@ import {
 import { enxergaImagem } from "@/lib/ai/pontos/capacidade-em-vigor";
 import {
   AVISO_SERVICO_COMPATIVEL_SEM_CHAVE,
+  BindingDeEmbeddingIlegivelError,
   FamiliaDaBaseIlegivelError,
   resolverChaveDeEmbedding,
 } from "@/lib/ai/embeddings/chave";
@@ -311,8 +312,10 @@ export async function GET(): Promise<Response> {
     try {
       if ((await resolverChaveDeEmbedding(org.orgId, ponto)) === null) servicoCompativelParado.add(ponto);
     } catch (err) {
-      // Família da base ilegível agora: a tela não afirma nada; o worker tenta de novo.
-      if (!(err instanceof FamiliaDaBaseIlegivelError)) throw err;
+      // Leitura falhou agora: a tela não afirma nada; o worker tenta de novo.
+      if (!(err instanceof FamiliaDaBaseIlegivelError || err instanceof BindingDeEmbeddingIlegivelError)) {
+        throw err;
+      }
     }
   }
 

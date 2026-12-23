@@ -135,6 +135,26 @@ export class FamiliaDaBaseIlegivelError extends Error {
 }
 
 /**
+ * A leitura da escolha do painel (`ai_purpose_bindings`) falhou. Quem AGE
+ * falha FECHADO: tratar a falha como "sem escolha" desceria a escada, e quem
+ * escolheu o serviço compatível com OpenAI teria o material enviado a outro
+ * provedor.
+ */
+export class BindingDeEmbeddingIlegivelError extends Error {
+  readonly code = "binding_de_embedding_ilegivel";
+  constructor(
+    readonly organizationId: string,
+    motivo: string,
+  ) {
+    super(`Não consegui ler a escolha do painel para o material: ${motivo}`);
+    this.name = "BindingDeEmbeddingIlegivelError";
+  }
+}
+
+/** Tabela ausente (clone sem o baseline aplicado): aí não há escolha nenhuma. */
+const TABELA_AUSENTE = new Set(["42P01", "PGRST205"]);
+
+/**
  * A família com que a base desta organização é preparada, ou `null` quando as
  * leituras deram certo e ainda não há base nem escolha (ver o cabeçalho). Lança
  * `FamiliaDaBaseIlegivelError` quando uma leitura falha. Admin client com
@@ -394,6 +414,17 @@ export async function resolverChaveDeEmbedding(
  */
 export async function temChaveDeEmbedding(organizationId: string): Promise<boolean> {
   try {
+    return await temChaveSemOlharAFamiliaSeIlegivel(organizationId);
+  } catch (err) {
+    if (!(err instanceof BindingDeEmbeddingIlegivelError)) throw err;
+    // Sem saber o que o painel escolheu, não se afirma chave nenhuma. Quem
+    // indexa é o worker, que tenta de novo quando o banco responder.
+    return false;
+  }
+}
+
+async function temChaveSemOlharAFamiliaSeIlegivel(organizationId: string): Promise<boolean> {
+  try {
     return (await resolverChaveDeEmbedding(organizationId)) !== null;
   } catch (err) {
     if (!(err instanceof FamiliaDaBaseIlegivelError)) throw err;
@@ -438,26 +469,24 @@ async function lerBindingDeEmbedding(
   ponto: PontoDeEmbedding,
   organizationId: string,
 ): Promise<LinhaDeBinding | null> {
-  try {
-    const admin = createAdminClient();
-    const { data } = await admin
-      .from("ai_purpose_bindings")
-      .select("provider, credential_id, model_id, base_url")
-      .eq("organization_id", organizationId)
-      .eq("purpose", ponto)
-      .eq("is_enabled", true)
-      .maybeSingle();
-    return (data as LinhaDeBinding | null) ?? null;
-  } catch (err) {
-    // Tabela ausente (clone sem o baseline aplicado) não pode derrubar a
-    // indexação — mas também não pode passar em silêncio.
-    logger.warn("[embedding] não consegui ler o binding do ponto", {
-      organization_id: organizationId,
-      purpose: ponto,
-      motivo: err instanceof Error ? err.message : String(err),
-    });
-    return null;
+  const { data, error } = await createAdminClient()
+    .from("ai_purpose_bindings")
+    .select("provider, credential_id, model_id, base_url")
+    .eq("organization_id", organizationId)
+    .eq("purpose", ponto)
+    .eq("is_enabled", true)
+    .maybeSingle();
+  if (error) {
+    if (TABELA_AUSENTE.has(String((error as { code?: unknown }).code ?? ""))) {
+      logger.warn("[embedding] tabela de escolhas do painel ausente; seguindo sem escolha", {
+        organization_id: organizationId,
+        purpose: ponto,
+      });
+      return null;
+    }
+    throw new BindingDeEmbeddingIlegivelError(organizationId, error.message);
   }
+  return (data as LinhaDeBinding | null) ?? null;
 }
 
 async function decifrarCredencial(

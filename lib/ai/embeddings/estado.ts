@@ -9,6 +9,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
+  BindingDeEmbeddingIlegivelError,
   EXPLICACAO_DA_ORIGEM,
   FamiliaDaBaseIlegivelError,
   familiaDaBase,
@@ -47,6 +48,9 @@ export interface EstadoDaChave {
 export const AVISO_DA_FAMILIA_ILEGIVEL =
   "Não consegui confirmar agora com que provedor a base é preparada. Recarregue em instantes.";
 
+export const AVISO_DA_ESCOLHA_ILEGIVEL =
+  "Não consegui confirmar agora qual chave o painel de Provedores escolheu para o material. Recarregue em instantes.";
+
 export async function montarEstadoDaChave(
   supabase: SupabaseClient,
   organizationId: string,
@@ -61,8 +65,20 @@ export async function montarEstadoDaChave(
     if (!(err instanceof FamiliaDaBaseIlegivelError)) throw err;
     familiaIlegivel = true;
   }
+  // Sem a escolha do painel, a tela não afirma chave nenhuma — nem que ela
+  // sumiu, nem para onde trocar.
+  let escolhaIlegivel = false;
+  const chaveDa = async (f: ProvedorDaBase | null) => {
+    try {
+      return await resolverChaveDeEmbedding(organizationId, "embedding_indexar", { familia: f });
+    } catch (err) {
+      if (!(err instanceof BindingDeEmbeddingIlegivelError)) throw err;
+      escolhaIlegivel = true;
+      return null;
+    }
+  };
   const [chave, { data }] = await Promise.all([
-    resolverChaveDeEmbedding(organizationId, "embedding_indexar", { familia }),
+    chaveDa(familia),
     supabase
       .from("ai_provider_credentials_safe")
       .select("id, provider, label, api_key_last4, validated_at, validation_error, is_active")
@@ -76,11 +92,7 @@ export async function montarEstadoDaChave(
   // A troca só é oferecida quando a OUTRA família tem chave utilizável agora.
   const outra: ProvedorDaBase | null =
     provedor === "openai" ? "google" : provedor === "google" ? "openai" : null;
-  const podeTrocarPara =
-    outra &&
-    (await resolverChaveDeEmbedding(organizationId, "embedding_indexar", { familia: outra }))
-      ? outra
-      : null;
+  const podeTrocarPara = outra && !escolhaIlegivel && (await chaveDa(outra)) ? outra : null;
 
   return {
     pode_indexar: chave !== null,
@@ -90,9 +102,10 @@ export async function montarEstadoDaChave(
     avisos: [
       ...(chave?.avisos ?? []),
       ...(familiaIlegivel ? [AVISO_DA_FAMILIA_ILEGIVEL] : []),
+      ...(escolhaIlegivel ? [AVISO_DA_ESCOLHA_ILEGIVEL] : []),
     ],
     provedor,
-    familia_sem_chave: familia !== null && chave === null ? familia : null,
+    familia_sem_chave: familia !== null && chave === null && !escolhaIlegivel ? familia : null,
     pode_trocar_para: podeTrocarPara,
     credenciais_embedding: credenciais,
   };

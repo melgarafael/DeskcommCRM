@@ -33,9 +33,11 @@ let gravado: Record<string, unknown> | null = null;
 let listas: Record<string, unknown[]> = {};
 
 const resolverChave = vi.hoisted(() => vi.fn());
+const familiaDaBase = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/ai/embeddings/chave", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   resolverChaveDeEmbedding: resolverChave,
+  familiaDaBase,
 }));
 
 function banco() {
@@ -46,6 +48,7 @@ function banco() {
         eq: () => consulta,
         is: () => consulta,
         not: () => consulta,
+        in: () => consulta,
         order: () => consulta,
         limit: () => consulta,
         then: (ok: (v: unknown) => unknown, erro: (e: unknown) => unknown) =>
@@ -69,7 +72,8 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => banco() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => banco() }));
 
 import { GET, PUT } from "@/app/api/v1/ai/providers/route";
-import { AVISO_SERVICO_COMPATIVEL_SEM_CHAVE } from "@/lib/ai/embeddings/chave";
+import { AVISO_SERVICO_COMPATIVEL_SEM_CHAVE, BindingDeEmbeddingIlegivelError } from "@/lib/ai/embeddings/chave";
+import { AVISO_DA_ESCOLHA_ILEGIVEL, montarEstadoDaChave } from "@/lib/ai/embeddings/estado";
 
 function put(corpo: Record<string, unknown>) {
   return PUT(
@@ -150,9 +154,27 @@ describe("GET /api/v1/ai/providers — o cartão diz quando o serviço compatív
     expect(await avisosDe("embedding_indexar")).not.toContain(AVISO_SERVICO_COMPATIVEL_SEM_CHAVE);
   });
 
+  it("a escolha do painel não pôde ser lida agora: a tela não afirma nada, e não cai", async () => {
+    listas.ai_purpose_bindings = [ligacao("embedding_indexar", "custom")];
+    resolverChave.mockRejectedValue(new BindingDeEmbeddingIlegivelError("org", "banco fora"));
+    expect(await avisosDe("embedding_indexar")).not.toContain(AVISO_SERVICO_COMPATIVEL_SEM_CHAVE);
+  });
+
   it("'Automático' sem chave nenhuma não é o serviço compatível parado", async () => {
     listas.ai_purpose_bindings = [ligacao("embedding_indexar", "openai")];
     resolverChave.mockResolvedValue(null);
     expect(await avisosDe("embedding_indexar")).not.toContain(AVISO_SERVICO_COMPATIVEL_SEM_CHAVE);
+  });
+});
+
+describe("Conhecimento — o estado da chave com a escolha do painel ilegível", () => {
+  it("não afirma chave, não diz que a chave sumiu nem oferece troca — e avisa", async () => {
+    familiaDaBase.mockResolvedValue({ familia: "openai", origem: "indice" });
+    resolverChave.mockRejectedValue(new BindingDeEmbeddingIlegivelError("org", "banco fora"));
+    const estado = await montarEstadoDaChave(banco() as never, ORG_ID);
+    expect(estado.pode_indexar).toBe(false);
+    expect(estado.familia_sem_chave).toBeNull();
+    expect(estado.pode_trocar_para).toBeNull();
+    expect(estado.avisos).toContain(AVISO_DA_ESCOLHA_ILEGIVEL);
   });
 });

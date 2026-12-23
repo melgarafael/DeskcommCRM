@@ -7,6 +7,8 @@ const state = vi.hoisted(() => ({
   versions: [] as Array<Record<string, unknown>>,
   /** Tabelas cuja leitura devolve `error` — o supabase-js não lança. */
   falhas: new Set<string>(),
+  /** O `code` do erro de leitura, por tabela (ex.: PGRST205 = tabela ausente). */
+  codigos: {} as Record<string, string>,
   env: {
     AI_GATEWAY_API_KEY: "",
     AI_GATEWAY_BASE_URL: "",
@@ -56,7 +58,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           ok(state.falhas.has(table) ? { data: null, error: { message: "falha" } } : { data: achadas(), error: null }),
         maybeSingle: async () =>
           state.falhas.has(table)
-            ? { data: null, error: { message: "connection reset" } }
+            ? { data: null, error: { message: "connection reset", code: state.codigos[table] } }
             : { data: achadas()[0] ?? null, error: null },
       };
       return query;
@@ -66,6 +68,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import { embedText } from "@/lib/ai/embed";
 import {
+  BindingDeEmbeddingIlegivelError,
   FamiliaDaBaseIlegivelError,
   modeloDeEmbedding,
   resolverChaveDeEmbedding,
@@ -95,6 +98,7 @@ beforeEach(() => {
   state.organizations = [];
   state.versions = [];
   state.falhas = new Set();
+  state.codigos = {};
   state.env.AI_GATEWAY_API_KEY = "";
   state.env.OPENAI_API_KEY = "";
   state.env.OPENROUTER_API_KEY = "";
@@ -344,6 +348,30 @@ describe("resolverChaveDeEmbedding", () => {
       state.credentials = [openai(), personalizada({ base_url: null })];
       escadaArmada();
       expect(await resolverChaveDeEmbedding("org-1")).toBeNull();
+    });
+
+    it.each(["embedding_indexar", "embedding_consultar"] as const)(
+      "%s: a leitura da escolha do painel falha — nenhuma chave sai da escada",
+      async (ponto) => {
+        state.bindings = [escolher(ponto)];
+        state.credentials = [openai(), personalizada()];
+        state.falhas.add("ai_purpose_bindings");
+        escadaArmada();
+        await expect(resolverChaveDeEmbedding("org-1", ponto)).rejects.toBeInstanceOf(
+          BindingDeEmbeddingIlegivelError,
+        );
+        await expect(embedText("oi", { organizationId: "org-1", ponto })).rejects.toBeInstanceOf(
+          BindingDeEmbeddingIlegivelError,
+        );
+        expect(await temChaveDeEmbedding("org-1")).toBe(false);
+      },
+    );
+
+    it("tabela de escolhas ausente (clone antigo): segue a escada como sem escolha (controle)", async () => {
+      state.credentials = [openai()];
+      state.falhas.add("ai_purpose_bindings");
+      state.codigos.ai_purpose_bindings = "PGRST205";
+      expect(await resolverChaveDeEmbedding("org-1")).toMatchObject({ provedor: "openai" });
     });
 
     it("não serve a uma base preparada com o Google", async () => {

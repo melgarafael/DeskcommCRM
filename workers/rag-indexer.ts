@@ -37,6 +37,7 @@
 import { embedTexts, SemChaveDeEmbeddingError } from "@/lib/ai/embed";
 import {
   AVISO_SERVICO_COMPATIVEL_SEM_CHAVE,
+  BindingDeEmbeddingIlegivelError,
   FamiliaDaBaseIlegivelError,
   modeloDeEmbedding,
   pontoEscolheuServicoCompativel,
@@ -767,6 +768,11 @@ export async function processRagIndexer(row: EventRow): Promise<HandlerResult> {
     // OUTRA família. Nada é indexado; o evento volta quando o banco responder.
     if (err instanceof FamiliaDaBaseIlegivelError) {
       return { consumer_key: consumerKey, status: "retry", detail: "familia_da_base_ilegivel" };
+    }
+    // Sem saber o que o painel escolheu, a escada poderia mandar o material a
+    // um provedor que ninguém escolheu. Nada é indexado; o evento volta depois.
+    if (err instanceof BindingDeEmbeddingIlegivelError) {
+      return { consumer_key: consumerKey, status: "retry", detail: "binding_de_embedding_ilegivel" };
     }
     const detalhe = err instanceof Error ? err.message : String(err);
     console.error("[rag-indexer] erro não tratado:", detalhe);
