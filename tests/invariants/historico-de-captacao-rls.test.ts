@@ -17,15 +17,11 @@ import { beforeAll, describe, expect, it } from "vitest";
  * ═══ O que este arquivo prova, e por que a terceira asserção é a que importa ═══
  *
  * `webhook_lead_captures.fields` guarda o formulário como a pessoa preencheu:
- * nome, telefone, e-mail e o que mais o site mandar. A policy de
- * `webhook_events_log` — a tabela que quase virou o histórico — é org-flat sem
- * gate de papel, então hoje qualquer `viewer` lê aquela PII direto pelo
- * PostgREST com a anon key + o JWT dele, mesmo com a rota HTTP exigindo
- * `manager`. A rota não é a única porta.
+ * nome, telefone, e-mail e o que mais o site mandar. A rota HTTP exige `manager`,
+ * e ela não é a única porta: o PostgREST responde à sessão pela policy.
  *
  * Então não basta provar isolamento entre tenants: o caso do `viewer` é o que
- * distingue esta tabela daquela, e é ele que reprova se alguém "simplificar" a
- * policy para o padrão org-flat do resto do repo.
+ * reprova se alguém "simplificar" a policy para o padrão org-flat do resto do repo.
  *
  * Conectar como `postgres` mediria NADA (rolbypassrls = t). Aqui é `set role
  * authenticated` + `request.jwt.claims`, o mesmo caminho que a produção usa.

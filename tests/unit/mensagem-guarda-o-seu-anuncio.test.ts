@@ -181,7 +181,7 @@ describe("ingestão — a mensagem nascida de um clique guarda o SEU anúncio", 
       await ingestZernioInbound(admin as never, {
         ...ENTRADA,
         payload: evento(ANUNCIO_B, {
-          attachments: [{ type: "image", url: "https://provider.example/anexo" }],
+          attachments: [{ type: "image", url: "https://zernio.com/api/v1/whatsapp/media/abc123" }],
         }),
       });
       const metadata = metadataGravada(insertsDeMensagem);

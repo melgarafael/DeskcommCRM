@@ -9833,6 +9833,7 @@
   "Uma regra de envio impediu a mensagem. Confira o aviso na Central antes de tentar novamente.": "Bir gönderim kuralı mesajı engelledi. Tekrar denemeden önce Bildirim merkezindeki uyarıyı kontrol edin.",
   "Uma resposta ficou presa e não chegou ao cliente": "Bir yanıt takıldı ve müşteriye ulaşmadı",
   "Uma resposta numérica não estava no formato aceito pelo formulário. Confira se o campo contém apenas números e use o formato BRL na pergunta de moeda.": "Sayısal bir yanıt, formun kabul ettiği biçimde değildi. Alanda yalnızca rakam olduğunu kontrol edin ve para tutarı sorusunda 1.200,00 biçimini kullanın.",
+  "O envio passou de 1 MB e não foi lido. Confira se o formulário está mandando um arquivo dentro da resposta; mande o link do arquivo no lugar dele.": "Gönderim 1 MB sınırını aştı ve okunmadı. Formun yanıtın içinde dosya gönderip göndermediğini kontrol edin; bunun yerine dosyanın bağlantısını gönderin.",
   "Uma saída por regra": "Kural başına bir çıkış",
   "Uma segunda inteligência decide as partes rápidas do atendimento.": "İkinci bir zekâ, görüşmenin hızlı bölümlerine karar verir.",
   "Uma segunda leitura, feita por um modelo, para pegar a promessa escrita de um jeito que a regra fixa não reconhece.": "Sabit kuralın tanımadığı bir biçimde yazılmış sözü yakalamak için bir modelin yaptığı ikinci okuma.",
@@ -11769,5 +11770,8 @@
   "Uma estrela no GitHub ajuda este projeto": "GitHub'da bir yıldız bu projeye yardımcı olur",
   "Este sistema é gratuito e de código aberto, mantido por uma comunidade. A estrela é um marcador público no GitHub: mostra que o projeto é útil e faz ele aparecer para mais gente. Para dar a sua, entre na sua conta do GitHub e clique em ☆ Star, no topo da página. Não muda nada na sua instalação.": "Bu sistem ücretsiz ve açık kaynaklıdır, bir topluluk tarafından sürdürülür. Yıldız, GitHub'da herkese açık bir işarettir: projenin faydalı olduğunu gösterir ve daha fazla kişinin onu bulmasına yardımcı olur. Yıldız vermek için GitHub hesabınıza giriş yapın ve sayfanın üstündeki ☆ Star düğmesine tıklayın. Kurulumunuzda hiçbir şeyi değiştirmez.",
   "Abrir o projeto no GitHub": "Projeyi GitHub'da aç",
-  "Já dei / não mostrar de novo": "Verdim / bir daha gösterme"
+  "Já dei / não mostrar de novo": "Verdim / bir daha gösterme",
+  "Tokens no período": "Dönemdeki token",
+  "de entrada (com o cache)": "girdi (önbellek dahil)",
+  "de saída": "çıktı"
 }

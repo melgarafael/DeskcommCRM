@@ -19,7 +19,7 @@
     ]
   },
   "midia": {
-    "disponivel": { "id": "false_5511900000001@s.whatsapp.net_AAA003", "media": { "url": "http://waha.test/api/files/AAA003.jpeg", "mimetype": "image/jpeg", "error": null } },
+    "disponivel": { "id": "false_5511900000001@s.whatsapp.net_AAA003", "media": { "url": "http://waha.test/api/files/s1/AAA003.jpeg", "mimetype": "image/jpeg", "error": null } },
     "expirada": { "id": "false_222222222222222@lid_AAA004", "media": { "url": null, "mimetype": "audio/ogg; codecs=opus", "error": { "status": 404, "message": "media not available" } } }
   }
 }

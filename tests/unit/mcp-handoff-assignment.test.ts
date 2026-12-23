@@ -14,11 +14,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { triggerHandoff } from "@/lib/ai/handoff/orchestrator";
+import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
+import type * as Origem from "@/lib/atendimento/origem";
+import { assertServiceBoundarySupabase, beginServiceAtOrigin } from "@/lib/atendimento/origem";
 import { logger } from "@/lib/logger";
 import { crmRequestHumanHandoff } from "@/lib/mcp/tools/handoff";
 import type { McpContext } from "@/lib/mcp/types";
 
 vi.mock("@/lib/ai/handoff/orchestrator", () => ({ triggerHandoff: vi.fn() }));
+// O atendimento de verdade, com as duas funções observáveis: só o caso que as
+// programa muda o que elas respondem.
+vi.mock("@/lib/atendimento/origem", async (original) => {
+  const real = await original<typeof Origem>();
+  return {
+    ...real,
+    beginServiceAtOrigin: vi.fn(real.beginServiceAtOrigin),
+    assertServiceBoundarySupabase: vi.fn(real.assertServiceBoundarySupabase),
+  };
+});
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -43,6 +56,16 @@ interface StubState {
   claimResult?: string;
   /** O que `fn_request_channel_routing` devolve como erro (a entrada na fila não conclui). */
   erroDaFila?: { message: string };
+  /** A leitura de quem pode receber (`attendant_availability`) não conclui. */
+  erroDosElegiveis?: { message: string };
+  /** A gravação que põe a conversa na fila (`assignee_kind`) não conclui. */
+  erroDoKind?: { message: string };
+  /** A gravação da fila não pega linha nenhuma: alguém ficou com a conversa no meio do caminho. */
+  semLinhaNaFila?: boolean;
+  /** A leitura de quem ficou com a conversa não conclui. */
+  erroDoDono?: { message: string };
+  /** Conversa com contato: a ferramenta abre o atendimento e o confere antes de atribuir. */
+  contatoDaConversa?: string;
   rpcCalls: Array<{ fn: string; args: Record<string, unknown> }>;
   updates: Array<{ table: string; values: Record<string, unknown> }>;
   inserts: Array<{ table: string; values: Record<string, unknown> }>;
@@ -73,12 +96,15 @@ function makeSupabaseStub(state: StubState) {
         return Promise.resolve({ data: null, error: null });
       },
       maybeSingle: () => {
+        if (table === "conversations" && q.select === "assigned_to_user_id" && state.erroDoDono) {
+          return Promise.resolve({ data: null, error: state.erroDoDono });
+        }
         if (table === "conversations") {
           return Promise.resolve({
             data: {
               id: CONV_ID,
               organization_id: ORG_ID,
-              contact_id: null, channel_session_id: CONV_ID, assigned_to_user_id: null,
+              contact_id: state.contatoDaConversa ?? null, channel_session_id: CONV_ID, assigned_to_user_id: null,
               last_inbound_at: null,
             },
             error: null,
@@ -89,12 +115,17 @@ function makeSupabaseStub(state: StubState) {
         return Promise.resolve({ data: null, error: null }); // crm_leads lookup
       },
       then: (resolve: (v: unknown) => unknown) => {
-        let result: { data?: unknown; count?: number; error: null } = { data: [], error: null };
+        let result: { data?: unknown; count?: number; error: { message: string } | null } = { data: [], error: null };
         if (table === "user_organizations") result = { data: state.attendants.map(a => ({ user_id: a.user_id })), error: null };
         else if (table === "channel_routing_responsibles") result = { data: (state.allowed ?? []).map(user_id => ({ user_id })), error: null };
         else if (table === "conversations" && state.updates.length) result = { data: [{ id: CONV_ID }], error: null };
         if (table === "attendant_availability") result = { data: state.attendants, error: null };
         else if (table === "conversations" && q.count) result = { count: state.queuePositionCount, error: null };
+        if (table === "attendant_availability" && state.erroDosElegiveis) result = { data: null, error: state.erroDosElegiveis };
+        if (table === "conversations" && state.updates.length && !q.count) {
+          if (state.erroDoKind) result = { data: null, error: state.erroDoKind };
+          else if (state.semLinhaNaFila) result = { data: [], error: null };
+        }
         return Promise.resolve(result).then(resolve);
       },
     };
@@ -220,32 +251,221 @@ describe("crm_request_human_handoff v2 (INB-12 — roteamento G5 unificado)", ()
 });
 
 /**
- * A entrada na fila vem DEPOIS de o orquestrador registrar a passagem (aviso ao
- * cliente, conversa pendente, automático calado). Se ela não conclui, mandar
- * "tentar de novo" está errado: a chamada repetida não refaz a passagem.
+ * A conferência do atendimento e a entrada na fila vêm DEPOIS de o orquestrador
+ * registrar a passagem (aviso ao cliente, conversa pendente, automático
+ * calado). Se um desses passos não conclui, mandar "tentar de novo" está
+ * errado: a chamada repetida não refaz a passagem.
  */
-describe("crm_request_human_handoff · a fila não concluiu depois de a passagem já estar registrada", () => {
+describe("crm_request_human_handoff · um passo não concluiu depois de a passagem já estar registrada", () => {
   const DETALHE = "detalhe-sentinela do teste 4b2d, linha 9";
 
-  it("a mensagem diz que parte já foi gravada, não manda tentar de novo, e o detalhe fica no log", async () => {
-    const state = stubState({ attendants: [], erroDaFila: { message: DETALHE } });
+  function esperaParteJaGravada(erro: Error | null, onde: string) {
+    expect(erro?.message).toContain("JÁ foi gravada");
+    expect(erro?.message).toContain("request_id req ");
+    expect(erro?.message).not.toMatch(/tente de novo/i);
+    expect(erro?.message).not.toContain(DETALHE);
+    expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
+      "[mcp] a ferramenta não concluiu",
+      expect.objectContaining({ onde, request_id: "req", error: DETALHE }),
+    );
+  }
+
+  const PASSOS: Array<[string, Partial<StubState>, string]> = [
+    ["a gravação que põe a conversa na fila", { attendants: [], erroDoKind: { message: DETALHE } }, "crm_request_human_handoff.fila"],
+    [
+      "a leitura de quem ficou com a conversa",
+      { attendants: [], semLinhaNaFila: true, erroDoDono: { message: DETALHE } },
+      "crm_request_human_handoff.fila",
+    ],
+    ["o pedido de distribuição", { attendants: [], erroDaFila: { message: DETALHE } }, "crm_request_human_handoff.fila"],
+  ];
+
+  it.each(PASSOS)(
+    "%s: a mensagem diz que parte já foi gravada, não manda tentar de novo, e o detalhe fica no log",
+    async (_passo, estado, onde) => {
+      const erro = await crmRequestHumanHandoff.handler(baseInput, makeCtx(stubState(estado))).then(
+        () => null,
+        (e: Error) => e,
+      );
+
+      // A passagem foi pedida ao orquestrador antes do passo que não concluiu.
+      expect(vi.mocked(triggerHandoff)).toHaveBeenCalledTimes(1);
+      esperaParteJaGravada(erro, onde);
+    },
+  );
+
+  it("a conferência do atendimento antes de atribuir: mesma mensagem, e o detalhe fica no log", async () => {
+    const CONTATO = "66666666-6666-4666-8666-666666666666";
+    vi.mocked(beginServiceAtOrigin).mockResolvedValueOnce({
+      organization_id: ORG_ID,
+      conversation_id: CONV_ID,
+    } as never);
+    vi.mocked(assertServiceBoundarySupabase).mockRejectedValueOnce({ message: DETALHE, code: "57014" });
+
+    const state = stubState({ contatoDaConversa: CONTATO });
+    const erro = await crmRequestHumanHandoff.handler(baseInput, makeCtx(state)).then(
+      () => null,
+      (e: Error) => e,
+    );
+
+    expect(vi.mocked(triggerHandoff)).toHaveBeenCalledTimes(1);
+    esperaParteJaGravada(erro, "crm_request_human_handoff.atendimento");
+    // Parou antes de atribuir.
+    expect(state.rpcCalls).toEqual([]);
+  });
+
+  /** O passo parou numa recusa com nome: a mensagem traz o nome e o que esta chamada já gravou. */
+  function esperaNomeComAPassagemRegistrada(erro: Error | null, nome: string, onde: string) {
+    expect(erro?.message).toBe(
+      `${nome}: a passagem JÁ foi registrada nesta chamada (a conversa saiu do atendimento automático). ` +
+        "Não repita a passagem.",
+    );
+    expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
+      "[mcp] a ferramenta não concluiu",
+      expect.objectContaining({ onde, request_id: "req", error: nome }),
+    );
+  }
+
+  it("a conferência do atendimento para em `service_boundary_stale`: a mensagem traz o nome e diz que a passagem já foi registrada", async () => {
+    vi.mocked(beginServiceAtOrigin).mockResolvedValueOnce({
+      organization_id: ORG_ID,
+      conversation_id: CONV_ID,
+    } as never);
+    vi.mocked(assertServiceBoundarySupabase).mockRejectedValueOnce(new StaleServiceBoundaryError());
+
+    const state = stubState({ contatoDaConversa: "66666666-6666-4666-8666-666666666666" });
+    const erro = await crmRequestHumanHandoff.handler(baseInput, makeCtx(state)).then(
+      () => null,
+      (e: Error) => e,
+    );
+
+    expect(vi.mocked(triggerHandoff)).toHaveBeenCalledTimes(1);
+    esperaNomeComAPassagemRegistrada(erro, "service_boundary_stale", "crm_request_human_handoff.atendimento");
+    // Parou antes de atribuir.
+    expect(state.rpcCalls).toEqual([]);
+  });
+});
+
+/**
+ * A leitura de quem pode receber também vem DEPOIS de o orquestrador registrar
+ * a passagem. Quando ela não conclui, a causa vai ao log e a conversa segue
+ * para a fila, como quando ninguém pode receber agora: a resposta é a de fila.
+ */
+describe("crm_request_human_handoff · a leitura de quem pode receber não concluiu depois de a passagem já estar registrada", () => {
+  const DETALHE = "detalhe-sentinela do teste 7c1e, linha 3";
+
+  type RespostaDeFila = {
+    handoff_recorded: boolean;
+    assigned_to: string | null;
+    assigned_to_user_id: string | null;
+    queued: boolean;
+    position: number | null;
+    next_action: string;
+  };
+
+  /** A conversa entrou na fila, ninguém foi escolhido, e a causa está no log com o `request_id`. */
+  function esperaFilaComACausaNoLog(r: RespostaDeFila, state: StubState, causa: string) {
+    expect(r).toMatchObject({
+      handoff_recorded: true,
+      assigned_to: null,
+      assigned_to_user_id: null,
+      queued: true,
+      position: 4,
+    });
+    expect(JSON.stringify(r)).not.toContain(causa);
+    expect(state.updates).toEqual([{ table: "conversations", values: { assignee_kind: null } }]);
+    expect(state.rpcCalls).toEqual([
+      { fn: "fn_request_channel_routing", args: { p_org: ORG_ID, p_conversation: CONV_ID } },
+    ]);
+    expect(vi.mocked(logger.error)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(logger.error)).toHaveBeenCalledWith("[mcp] a ferramenta não concluiu", {
+      onde: "crm_request_human_handoff.elegiveis",
+      organization_id: ORG_ID,
+      request_id: "req",
+      error: causa,
+    });
+  }
+
+  it("sem `target_user_id`: a resposta é a de fila, ninguém é atribuído, e a causa fica no log", async () => {
+    vi.mocked(triggerHandoff).mockResolvedValueOnce({
+      triggered: true,
+      reason: "requested_human",
+      aviso: { avisado: true },
+    });
+    const state = stubState({ erroDosElegiveis: { message: DETALHE } });
+
+    const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(state))) as RespostaDeFila;
+
+    expect(vi.mocked(triggerHandoff)).toHaveBeenCalledTimes(1);
+    esperaFilaComACausaNoLog(r, state, DETALHE);
+    expect(r.next_action).toBe("O cliente já foi avisado de que uma pessoa vai assumir — encerre o turno.");
+  });
+
+  it("com `target_user_id`: a leitura feita antes da passagem conta como alvo não confirmado, e a resposta é a de fila", async () => {
+    const state = stubState({ erroDosElegiveis: { message: DETALHE } });
+
+    const r = (await crmRequestHumanHandoff.handler(
+      { ...baseInput, target_user_id: AGENT_ID },
+      makeCtx(state),
+    )) as RespostaDeFila;
+
+    expect(vi.mocked(triggerHandoff)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(triggerHandoff).mock.calls[0]?.[0].pularEntregaAoDono).toBe(false);
+    esperaFilaComACausaNoLog(r, state, DETALHE);
+  });
+
+  it("a leitura para numa recusa com nome (`routing_channel_invalid`): a resposta é a de fila, e o nome fica no log", async () => {
+    const state = stubState({ erroDosElegiveis: { message: "routing_channel_invalid" } });
+
+    const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(state))) as RespostaDeFila;
+
+    expect(vi.mocked(triggerHandoff)).toHaveBeenCalledTimes(1);
+    esperaFilaComACausaNoLog(r, state, "routing_channel_invalid");
+  });
+
+  it("a entrada na fila também não conclui: a mensagem diz que parte já foi gravada, e as duas causas ficam no log", async () => {
+    const DETALHE_DA_FILA = "detalhe-sentinela do teste 7c1e, linha 8";
+    const state = stubState({
+      erroDosElegiveis: { message: DETALHE },
+      erroDaFila: { message: DETALHE_DA_FILA },
+    });
 
     const erro = await crmRequestHumanHandoff.handler(baseInput, makeCtx(state)).then(
       () => null,
       (e: Error) => e,
     );
 
+    expect(vi.mocked(triggerHandoff)).toHaveBeenCalledTimes(1);
     expect(erro?.message).toContain("JÁ foi gravada");
     expect(erro?.message).toContain("request_id req ");
     expect(erro?.message).not.toMatch(/tente de novo/i);
     expect(erro?.message).not.toContain(DETALHE);
-    expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({ onde: "crm_request_human_handoff.fila", request_id: "req", error: DETALHE }),
+    expect(erro?.message).not.toContain(DETALHE_DA_FILA);
+    expect(vi.mocked(logger.error)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(logger.error)).toHaveBeenNthCalledWith(
+      1,
+      "[mcp] a ferramenta não concluiu",
+      expect.objectContaining({ onde: "crm_request_human_handoff.elegiveis", request_id: "req", error: DETALHE }),
     );
+    expect(vi.mocked(logger.error)).toHaveBeenNthCalledWith(
+      2,
+      "[mcp] a ferramenta não concluiu",
+      expect.objectContaining({ onde: "crm_request_human_handoff.fila", request_id: "req", error: DETALHE_DA_FILA }),
+    );
+    // Ninguém foi escolhido: só o pedido de distribuição foi tentado.
+    expect(state.rpcCalls.map((c) => c.fn)).toEqual(["fn_request_channel_routing"]);
   });
+});
 
-  it.each(["idempotent_5s", "nao_elegivel:conversa_silenciada"])(
+/**
+ * O QUE A RESPOSTA DIZ QUANDO O ORQUESTRADOR NÃO REGISTROU PASSAGEM NOVA.
+ *
+ * Quatro situações, quatro frases: a conversa já estava fora do atendimento
+ * automático; a conversa não está no atendimento automático; o motor da
+ * passagem não concluiu; e a recusa de sempre.
+ */
+describe("crm_request_human_handoff · o orquestrador não registrou passagem nova", () => {
+  it.each(["idempotent_5s", "nao_elegivel:conversa_silenciada", "nao_elegivel:conversa_de_humano"])(
     "chamada repetida (%s): a resposta diz que a conversa já estava fora do atendimento automático",
     async (reason) => {
       vi.mocked(triggerHandoff).mockResolvedValueOnce({ triggered: false, reason });
@@ -262,12 +482,69 @@ describe("crm_request_human_handoff · a fila não concluiu depois de a passagem
     },
   );
 
-  it("CONTROLE: sem passagem e com a conversa ainda no automático, a frase é a de sempre", async () => {
-    vi.mocked(triggerHandoff).mockResolvedValueOnce({ triggered: false, reason: "elegibilidade_indeterminada" });
+  it.each(["nao_elegivel:force_human", "nao_elegivel:ai_opt_out", "nao_elegivel:canal_desativado"])(
+    "a conversa não está no atendimento automático (%s): a resposta diz que a passagem não foi registrada e que ninguém foi avisado",
+    async (reason) => {
+      vi.mocked(triggerHandoff).mockResolvedValueOnce({ triggered: false, reason });
+
+      const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(stubState()))) as {
+        handoff_recorded: boolean;
+        next_action: string;
+      };
+
+      expect(r.handoff_recorded).toBe(false);
+      expect(r.next_action).toContain("A passagem não foi registrada");
+      expect(r.next_action).toContain("ninguém foi avisado por esta chamada");
+      expect(r.next_action).not.toContain("já estava fora");
+      expect(r.next_action).not.toContain("não saiu do atendimento automático");
+      expect(r.next_action).toContain("não prometa nada ao cliente");
+      expect(vi.mocked(logger.error)).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["orchestrator_error", "elegibilidade_indeterminada", "conversation_not_found"])(
+    "o motor da passagem não concluiu (%s): a resposta diz o que fazer, leva o request_id, e o motivo fica no log",
+    async (reason) => {
+      vi.mocked(triggerHandoff).mockResolvedValueOnce({ triggered: false, reason });
+      const state = stubState();
+
+      const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(state))) as {
+        handoff_recorded: boolean;
+        idempotent: boolean;
+        next_action: string;
+      };
+
+      expect(r.handoff_recorded).toBe(false);
+      expect(r.idempotent).toBe(false);
+      expect(r.next_action).toContain("A passagem não concluiu");
+      expect(r.next_action).toContain("Tente de novo em instantes");
+      expect(r.next_action).toContain("request_id req ");
+      expect(r.next_action).toContain("não prometa nada ao cliente");
+      expect(r.next_action).not.toContain("já estava fora");
+      expect(r.next_action).not.toContain("não saiu do atendimento automático");
+      expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
+        "[mcp] a ferramenta não concluiu",
+        expect.objectContaining({
+          onde: "crm_request_human_handoff.passagem",
+          request_id: "req",
+          error: expect.stringContaining(reason),
+        }),
+      );
+      // Sem passagem registrada, ninguém é escolhido nem entra na fila.
+      expect(state.rpcCalls).toEqual([]);
+    },
+  );
+
+  it("CONTROLE: a recusa que não é nenhuma das três segue com a frase de sempre, sem linha de falha", async () => {
+    vi.mocked(triggerHandoff).mockResolvedValueOnce({
+      triggered: false,
+      reason: "contato_da_equipe:sem_repasse_por_clima",
+    });
 
     const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(stubState()))) as { next_action: string };
 
     expect(r.next_action).toContain("não saiu do atendimento automático");
+    expect(vi.mocked(logger.error)).not.toHaveBeenCalled();
   });
 });
 

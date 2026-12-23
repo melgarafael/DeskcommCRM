@@ -56,8 +56,8 @@ function seed(): void {
       ('${MT_ORG_B}', 'mt-inv-b', 'Meta Templates Inv B', 'MT Inv B')
       on conflict do nothing;
     insert into public.user_organizations (user_id, organization_id, role, accepted_at) values
-      ('${MT_MEMBER_A}', '${MT_ORG_A}', 'manager', now()),
-      ('${MT_MEMBER_B}', '${MT_ORG_B}', 'manager', now())
+      ('${MT_MEMBER_A}', '${MT_ORG_A}', 'admin', now()),
+      ('${MT_MEMBER_B}', '${MT_ORG_B}', 'admin', now())
       on conflict do nothing;
   `);
 }

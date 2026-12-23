@@ -195,6 +195,17 @@ export interface PontoDeIa {
 }
 
 /**
+ * O menu dos dois pontos de embedding. O MODELO é o mesmo nas opções — é o pin
+ * de contrato de `lib/ai/embeddings/chave.ts` —, então escolher aqui muda QUEM
+ * calcula, nunca o mapa: nada precisa ser reindexado. O endereço do serviço
+ * compatível sai da credencial `custom`, que já o exige no cadastro.
+ */
+const OPCOES_DE_EMBEDDING = [
+  { provider: "openai", modelId: "text-embedding-3-small", rotulo: "Automático" },
+  { provider: "custom", modelId: "text-embedding-3-small", rotulo: "Serviço compatível com OpenAI" },
+] as const;
+
+/**
  * Ids dos dois pontos que gravam em `llm_calls` FORA do seam, por insert direto
  * do worker de mídia — constante, para o `purpose` gravado e o id daqui não
  * divergirem (a tela de Execuções rotula a linha pelo id). As entradas abaixo
@@ -627,6 +638,7 @@ export const PONTOS_DE_IA: readonly PontoDeIa[] = [
     fixo: {
       razao:
         "O material indexado e a busca precisam usar exatamente o mesmo modelo — são coordenadas de um mesmo mapa. Trocar só um dos lados não dá erro: o agente simplesmente para de achar o seu conteúdo, sem avisar. Para mudar de modelo aqui é preciso reindexar tudo de uma vez.",
+      opcoes: OPCOES_DE_EMBEDDING,
     },
     sintomaDeFalha:
       "Você sobe um documento e ele nunca fica pronto para uso; o agente responde sem conhecer o seu material.",
@@ -647,6 +659,7 @@ export const PONTOS_DE_IA: readonly PontoDeIa[] = [
     fixo: {
       razao:
         "Precisa usar o mesmo modelo com que o material foi indexado. Se divergir, a busca continua funcionando e devolve resultados errados — falha silenciosa, e por isso a troca é feita junto com a reindexação, não aqui.",
+      opcoes: OPCOES_DE_EMBEDDING,
     },
     sintomaDeFalha:
       "O agente responde de forma genérica, ignorando o que está escrito nos seus documentos.",

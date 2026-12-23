@@ -31,8 +31,11 @@ import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { logger } from "@/lib/logger";
 import { cabecalhoDeDownload } from "@/lib/messaging/media/download-com-nome";
 import { VALIDADE_DO_LINK_DE_MIDIA_S } from "@/lib/messaging/media/link-temporario";
-import { assinarMidiaParaONavegador, exibivelEmLinha } from "@/lib/messaging/media/midia-no-navegador";
+import { midiaVeioDoCanal } from "@/lib/messaging/media/midia-do-canal";
+import { assinarMidiaParaONavegador, cabecalhosDoArquivo, exibivelEmLinha } from "@/lib/messaging/media/midia-no-navegador";
 import { nomeOriginalDaMensagem } from "@/lib/messaging/media/nome-de-arquivo";
+import { baixarMidiaExterna } from "@/lib/messaging/media/nota-de-voz-por-url";
+import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
 import { isMediaPathInOrganization } from "@/lib/messaging/media/upload-validation";
 import { ConversorOcupado, TETO_REPRODUCAO_BYTES, paraReproducaoAac } from "@/lib/messaging/media/voice-transcode";
 import {
@@ -79,6 +82,9 @@ type Linha = {
   media_url: string | null;
   media_mime: string | null;
   channel_session_id: string | null;
+  direction: string | null;
+  sent_via: string | null;
+  metadata: unknown;
 };
 
 type ResponderDeps = {
@@ -117,6 +123,18 @@ async function buscarNoCanal(orgId: string, msg: Linha) {
     url: msg.media_url,
     hintMime: msg.media_mime,
   });
+}
+
+/**
+ * Os bytes da mensagem que o Storage de mídia não serviu: pelo canal, a que veio do
+ * canal; pelo próprio endereço, com a guarda de destino do envio, a que saiu daqui.
+ */
+async function buscarPeloEndereco(orgId: string, msg: Linha) {
+  if (!msg.media_url || midiaVeioDoCanal(msg)) return buscarNoCanal(orgId, msg);
+  return {
+    buffer: await baixarMidiaExterna(msg.media_url, MAX_MEDIA_BYTES),
+    mime: msg.media_mime ?? "application/octet-stream",
+  };
 }
 
 interface RouteCtx {
@@ -172,7 +190,7 @@ async function responder(
   // resolveAuthDual). Filtro explícito de organization_id por doutrina.
   const { data: msg, error } = await db
     .from("messages")
-    .select("id, media_url, media_mime, media_size_bytes, media_storage_path, metadata, channel_session_id, sent_at")
+    .select("id, media_url, media_mime, media_size_bytes, media_storage_path, metadata, channel_session_id, direction, sent_via, sent_at")
     .eq("id", messageId)
     .eq("organization_id", organizationId)
     .maybeSingle();
@@ -267,9 +285,12 @@ async function responder(
   // conserto do worker removeu de lá e esqueceu aqui: com `fetchWahaMedia` em
   // duro, o path de um anexo do canal intermediado era procurado dentro do
   // contêiner do canal por QR — 404, e a tela dizia "mídia indisponível".
-  if (msg.media_url) {
+  //
+  // Mensagem com arquivo próprio nunca busca no canal. A que saiu daqui por endereço
+  // e guarda os dois (o PDF da proposta, que mora em outro bucket) abre pelo endereço.
+  if (msg.media_url && (!msg.media_storage_path || !midiaVeioDoCanal(msg))) {
     try {
-      const media = await buscarNoCanal(organizationId, msg);
+      const media = await buscarPeloEndereco(organizationId, msg);
       if (!media) {
         // Canal sem mídia de entrada não é defeito: é estado normal. 404 diz a
         // verdade ("não há o que servir"); 502 acusaria uma falha inexistente.
@@ -278,19 +299,15 @@ async function responder(
       return comIdDaRequisicao(new Response(new Uint8Array(media.buffer), {
         status: 200,
         headers: {
-          "Content-Type": media.mime,
+          // O tipo que o CANAL devolveu, não só o da linha: estes bytes saem
+          // da NOSSA origem, e a regra do link assinado vale aqui também.
+          ...cabecalhosDoArquivo(media.mime),
           "Cache-Control": "private, max-age=60",
           // Mesmo nome do caminho persistido, pelo cabeçalho: aqui os bytes
           // saem da NOSSA resposta (o worker ainda não subiu pro Storage), e
           // sem isto o download desta janela perderia o nome mesmo tendo sido
           // pedido com `?baixar=1`.
-          // E o tipo que o CANAL devolveu, não só o da linha: estes bytes saem
-          // da NOSSA origem, e a regra do link assinado vale aqui também.
-          ...(nomeDoArquivo
-            ? { "Content-Disposition": cabecalhoDeDownload(nomeDoArquivo) }
-            : !exibivelEmLinha(media.mime)
-              ? { "Content-Disposition": "attachment" }
-              : {}),
+          ...(nomeDoArquivo ? { "Content-Disposition": cabecalhoDeDownload(nomeDoArquivo) } : {}),
           "X-Request-Id": requestId,
         },
       }), requestId);
@@ -331,7 +348,7 @@ async function converterParaTocar(
       if (error || !data) throw new Error(error?.message ?? "download_vazio");
       bytes = Buffer.from(await data.arrayBuffer());
     } else {
-      const media = await buscarNoCanal(orgId, msg);
+      const media = await buscarPeloEndereco(orgId, msg);
       if (!media) return fail("not_found", t("Mensagem sem mídia."), 404, { requestId });
       bytes = Buffer.from(media.buffer);
     }

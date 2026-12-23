@@ -1,0 +1,54 @@
+/**
+ * O cartão "Tokens no período" da tela Uso de IA (#6866, saída 1).
+ *
+ * O total já vinha na resposta (`totals.total_tokens`) e só aparecia ponto a
+ * ponto no gráfico: quem comprou "1 milhão de tokens por mês" não tinha onde ler
+ * o consumo. Entrada e saída aparecem separadas porque têm preços diferentes.
+ */
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+
+const uso = vi.hoisted(() => ({ totals: {} as Record<string, number | null> }));
+
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
+vi.mock("@/components/ai/UsageFilters", () => ({ UsageFilters: () => null }));
+vi.mock("@/components/ai/UsageChart", () => ({ UsageChart: () => null }));
+vi.mock("@/hooks/ai/useAiUsage", () => ({
+  useAiUsage: () => ({ isLoading: false, data: { totals: uso.totals, by_kind: {} } }),
+}));
+
+import { UsageDashboardClient } from "@/app/app/ai/usage/_client";
+
+function cartaoDeTokens(total: number, entrada: number): HTMLElement {
+  uso.totals = {
+    cost_cents: 8,
+    total_tokens: total,
+    invocations: 3,
+    input_tokens: entrada,
+    cache_read_tokens: 0,
+    cache_hit_rate: 0,
+    cacheable_input_tokens: 0,
+    cacheable_cache_read_tokens: 0,
+    cacheable_invocations: 0,
+    agent_turns: 0,
+    avg_cost_per_turn_cents: null,
+    p50_latency_ms: 0,
+    p95_latency_ms: 0,
+    handoff_rate: 0,
+  };
+  render(<UsageDashboardClient agents={[]} initial={{}} />);
+  return screen.getByText("Tokens no período").parentElement as HTMLElement;
+}
+
+describe("cartão Tokens no período (#6866)", () => {
+  it("mostra o total por extenso, sem abreviar, com entrada e saída separadas", () => {
+    const cartao = cartaoDeTokens(1_234_567, 1_200_000);
+    expect(cartao).toHaveTextContent("1.234.567");
+    expect(cartao).toHaveTextContent("1.200.000 de entrada (com o cache) · 34.567 de saída");
+  });
+
+  it("sem uso no período, mostra zero", () => {
+    expect(cartaoDeTokens(0, 0)).toHaveTextContent("0 de entrada (com o cache) · 0 de saída");
+  });
+});

@@ -110,13 +110,9 @@ como prova de funcionamento do provedor.
 
 ## Limite separado: autorização direta no Storage
 
-A policy `tenant_read_lgpd_exports` observada no baseline permite SELECT a uma
-membership não revogada da organização da pasta; ela não exige papel admin nem
-`accepted_at`. A matriz da spec 01, seção 5, reserva executar `lgpd.data_request`
-a admin e platform_admin. Essa diferença requer auditoria de segurança própria.
-
-O 403 da rota não prova uma ACL admin-only no Storage. Esta adaptação não muda a
-policy nem transforma sua permissividade em expectativa obrigatória do teste.
-Leitura direta real por viewer ainda não foi medida. O link assinado é uma
+O bucket `lgpd-exports` não tem policy de leitura (migration 9789): o pacote sai pela
+rota de quem administra, por link assinado que o servidor gera depois de conferir o
+papel. Quem mede é `tests/invariants/pacote-lgpd-so-sai-pela-rota.test.ts`, no banco de
+teste; o Storage real não é exercitado por ele. O link assinado é uma
 capacidade temporária para entregar o pacote ao titular, e não uma sessão de
 administrador vinculada ao destinatário.

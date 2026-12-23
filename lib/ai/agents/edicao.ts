@@ -64,8 +64,16 @@ export interface AgenteDaEdicao {
   published_version_id: string | null;
 }
 
-async function proximoNumero(admin: SupabaseClient, orgId: string, agentId: string): Promise<number> {
-  const { data: maxRow } = await admin
+/** O erro de uma leitura que não respondeu, como o cliente do banco o devolve. */
+type ErroDaLeitura = { message?: string; code?: string } | null;
+
+/** O número da próxima versão (o maior + 1). Com `erro`, a leitura não respondeu e o número não vale. */
+async function proximoNumero(
+  admin: SupabaseClient,
+  orgId: string,
+  agentId: string,
+): Promise<{ numero: number; erro: ErroDaLeitura }> {
+  const { data: maxRow, error } = await admin
     .from("ai_agent_versions")
     .select("version_number")
     .eq("agent_id", agentId)
@@ -73,17 +81,43 @@ async function proximoNumero(admin: SupabaseClient, orgId: string, agentId: stri
     .order("version_number", { ascending: false })
     .limit(1)
     .maybeSingle();
-  return ((maxRow as { version_number?: number } | null)?.version_number ?? 0) + 1;
+  return { numero: ((maxRow as { version_number?: number } | null)?.version_number ?? 0) + 1, erro: error };
 }
 
-async function lerAgente(admin: SupabaseClient, orgId: string, agentId: string): Promise<AgenteDaEdicao | null> {
-  const { data } = await admin
+/** O assistente da organização, ou `null` quando ele não existe. Com `erro`, a leitura não respondeu. */
+async function lerAgente(
+  admin: SupabaseClient,
+  orgId: string,
+  agentId: string,
+): Promise<{ agente: AgenteDaEdicao | null; erro: ErroDaLeitura }> {
+  const { data, error } = await admin
     .from("ai_agents")
     .select("id, kind, archived_at, name, description, priority, published_version_id")
     .eq("id", agentId)
     .eq("organization_id", orgId)
     .maybeSingle();
-  return (data as AgenteDaEdicao | null) ?? null;
+  return { agente: (data as AgenteDaEdicao | null) ?? null, erro: error };
+}
+
+/**
+ * A edição que não concluiu por motivo interno (a leitura ou a gravação não
+ * respondeu). A causa fica no log, com o `request_id` do pedido; quem chamou
+ * recebe `internal_error`, sem mensagem.
+ */
+function edicaoQueNaoConcluiu(
+  args: { orgId: string; agentId: string; ator: AtorDaEdicao },
+  onde: string,
+  causa: { message?: string; code?: string } | null,
+): { ok: false; error: "internal_error" } {
+  logger.error("[ai_agents/edicao] a edição não concluiu", {
+    onde,
+    organization_id: args.orgId,
+    agent_id: args.agentId,
+    request_id: args.ator.requestId,
+    error: (causa?.message ?? "sem detalhe").slice(0, 500),
+    ...(causa?.code ? { code: causa.code } : {}),
+  });
+  return { ok: false, error: "internal_error" };
 }
 
 // ---------------------------------------------------------------------------
@@ -102,7 +136,9 @@ export async function salvarRascunhoDaVersao(
   }
   const v = parsed.data;
 
-  const agente = await lerAgente(admin, orgId, agentId);
+  const { agente, erro: erroDoAgente } = await lerAgente(admin, orgId, agentId);
+  // Leitura que não respondeu não é "assistente não encontrado".
+  if (erroDoAgente) return edicaoQueNaoConcluiu(args, "salvar_rascunho.ler_agente", erroDoAgente);
   if (!agente) return { ok: false, error: "not_found" };
   if (agente.archived_at) return { ok: false, error: "agent_archived" };
 
@@ -122,12 +158,14 @@ export async function salvarRascunhoDaVersao(
   // Em QUAL rascunho esta escrita cai — pela MESMA régua que a tela usa para
   // decidir qual versão abrir. Ver o histórico do defeito em `_actions.ts`
   // (rascunho SUPERADO não é regravado; o ponteiro é medida, não palpite).
-  const { data: versoes } = await admin
+  const { data: versoes, error: erroDasVersoes } = await admin
     .from("ai_agent_versions")
     .select("id, version_number, status")
     .eq("organization_id", orgId)
     .eq("agent_id", agentId)
     .order("version_number", { ascending: false });
+  // Leitura que não respondeu não é "sem rascunho em aberto".
+  if (erroDasVersoes) return edicaoQueNaoConcluiu(args, "salvar_rascunho.ler_versoes", erroDasVersoes);
   const { draft: rascunhoVigente } = escolherVersoesDaTela(versoes ?? [], agente.published_version_id ?? null);
 
   if (rascunhoVigente) {
@@ -144,7 +182,7 @@ export async function salvarRascunhoDaVersao(
       .select(VERSION_COLUMNS)
       .single();
     if (error || !atualizada) {
-      return { ok: false, error: "internal_error", message: error?.message };
+      return edicaoQueNaoConcluiu(args, "salvar_rascunho.atualizar", error);
     }
     void audit({
       action: "ai_agent.version_updated",
@@ -169,7 +207,9 @@ export async function salvarRascunhoDaVersao(
 
   // Cria rascunho v(max+1) com nova tentativa em 23505.
   for (let tentativa = 0; tentativa < 3; tentativa++) {
-    const numero = await proximoNumero(admin, orgId, agentId);
+    const { numero, erro: erroDoNumero } = await proximoNumero(admin, orgId, agentId);
+    // Leitura que não respondeu não é "nenhuma versão até aqui".
+    if (erroDoNumero) return edicaoQueNaoConcluiu(args, "salvar_rascunho.ler_numero", erroDoNumero);
     const { data: criada, error } = await admin
       .from("ai_agent_versions")
       .insert({
@@ -230,7 +270,7 @@ export async function salvarRascunhoDaVersao(
       };
     }
     if (error?.code !== "23505") {
-      return { ok: false, error: "internal_error", message: error?.message };
+      return edicaoQueNaoConcluiu(args, "salvar_rascunho.criar", error);
     }
   }
   return { ok: false, error: "internal_error", message: "Conflito de versionamento." };
@@ -294,12 +334,14 @@ export async function publicarVersao(
 ): Promise<ResultadoDaEdicao<{ version_id: string; previous_version_id: string | null; published_at: string }>> {
   const { orgId, agentId, versionId, ator } = args;
 
-  const { data: alvo } = await admin
+  const { data: alvo, error: erroDaLeitura } = await admin
     .from("ai_agent_versions")
     .select("id, agent_id, tool_ids")
     .eq("id", versionId)
     .eq("organization_id", orgId)
     .maybeSingle();
+  // Leitura que não respondeu não é "versão não encontrada".
+  if (erroDaLeitura) return edicaoQueNaoConcluiu(args, "publicar.ler_versao", erroDaLeitura);
   if (!alvo || (alvo as { agent_id: string }).agent_id !== agentId) {
     return { ok: false, error: "version_not_found" };
   }
@@ -353,17 +395,21 @@ export async function reverterParaVersao(
 > {
   const { orgId, agentId, versionId, ator } = args;
 
-  const agente = await lerAgente(admin, orgId, agentId);
+  const { agente, erro: erroDoAgente } = await lerAgente(admin, orgId, agentId);
+  // Leitura que não respondeu não é "assistente não encontrado".
+  if (erroDoAgente) return edicaoQueNaoConcluiu(args, "reverter.ler_agente", erroDoAgente);
   if (!agente) return { ok: false, error: "not_found" };
   if (agente.archived_at) return { ok: false, error: "agent_archived" };
 
-  const { data: origem } = await admin
+  const { data: origem, error: erroDaLeitura } = await admin
     .from("ai_agent_versions")
     .select(VERSION_COLUMNS)
     .eq("id", versionId)
     .eq("organization_id", orgId)
     .eq("agent_id", agentId)
     .maybeSingle();
+  // Leitura que não respondeu não é "versão não encontrada".
+  if (erroDaLeitura) return edicaoQueNaoConcluiu(args, "reverter.ler_versao", erroDaLeitura);
   if (!origem) return { ok: false, error: "version_not_found" };
   const src = origem as unknown as LinhaDaVersao;
 
@@ -380,7 +426,9 @@ export async function reverterParaVersao(
   let criadaId: string | null = null;
   let criadaNumero: number | null = null;
   for (let tentativa = 0; tentativa < 3; tentativa++) {
-    const numero = await proximoNumero(admin, orgId, agentId);
+    const { numero, erro: erroDoNumero } = await proximoNumero(admin, orgId, agentId);
+    // Leitura que não respondeu não é "nenhuma versão até aqui".
+    if (erroDoNumero) return edicaoQueNaoConcluiu(args, "reverter.ler_numero", erroDoNumero);
     const { data: criada, error } = await admin
       .from("ai_agent_versions")
       .insert({
@@ -399,7 +447,7 @@ export async function reverterParaVersao(
       break;
     }
     if (error?.code !== "23505") {
-      return { ok: false, error: "internal_error", message: error?.message };
+      return edicaoQueNaoConcluiu(args, "reverter.criar", error);
     }
   }
   if (!criadaId || criadaNumero == null) {

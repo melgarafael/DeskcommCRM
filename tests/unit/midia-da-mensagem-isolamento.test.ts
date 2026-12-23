@@ -15,6 +15,7 @@ const estado = vi.hoisted(() => ({
   baixar: vi.fn(async (_path: string) => ({ data: new Blob(["ogg"]), error: null })),
   buscarNoCanal: vi.fn(),
   converter: vi.fn(async () => Buffer.from("aac")),
+  baixarDoEndereco: vi.fn(async (_url: string, _teto?: number) => Buffer.from("do-endereco")),
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -66,6 +67,7 @@ vi.mock("@/lib/channels", () => ({
 vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({
   checkRateLimit: async () => ({ allowed: true }),
 }));
+vi.mock("@/lib/messaging/media/nota-de-voz-por-url", () => ({ baixarMidiaExterna: estado.baixarDoEndereco }));
 vi.mock("@/lib/messaging/media/voice-transcode", () => ({
   ConversorOcupado: class extends Error {},
   TETO_REPRODUCAO_BYTES: 1024,
@@ -93,6 +95,8 @@ beforeEach(() => {
     media_size_bytes: 3,
     metadata: {},
     channel_session_id: "sessao",
+    direction: "inbound",
+    sent_via: "external_device",
   };
 });
 
@@ -206,5 +210,106 @@ describe("mídia da mensagem respeita o namespace autorizado", () => {
     expect(estado.buscarNoCanal).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ organizationId: ORG }));
     expect(estado.assinar).not.toHaveBeenCalled();
     expect(estado.baixar).not.toHaveBeenCalled();
+  });
+
+  it.each(["", "?baixar=1"])("mídia do canal com arquivo próprio não é buscada de novo quando o Storage falha (%s)", async (formato) => {
+    estado.assinar.mockResolvedValueOnce({ data: null, error: { message: "fora" } } as never);
+    const resposta = await pedir(formato);
+    expect(resposta.status).toBe(404);
+    expect(estado.buscarNoCanal).not.toHaveBeenCalled();
+    expect(estado.baixarDoEndereco).not.toHaveBeenCalled();
+  });
+
+  it.each(["", "?baixar=1"])("documento enviado por endereço, com arquivo em outro bucket, abre pelo endereço (%s)", async (formato) => {
+    const url = "https://storage.example/storage/v1/object/sign/propostas/proposta.pdf";
+    Object.assign(estado.mensagem, {
+      media_storage_path: `${ORG}/${MENSAGEM}.pdf`, media_url: url, media_mime: "application/pdf",
+      direction: "outbound", sent_via: "user",
+    });
+    estado.assinar.mockResolvedValueOnce({ data: null, error: { message: "Object not found" } } as never);
+    const resposta = await pedir(formato);
+    expect(resposta.status).toBe(200);
+    expect(await resposta.text()).toBe("do-endereco");
+    expect(resposta.headers.get("content-type")).toBe("application/pdf");
+    expect(estado.baixarDoEndereco.mock.calls.map(([alvo]) => alvo)).toEqual([url]);
+    expect(estado.buscarNoCanal).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["recebida", { direction: "inbound", sent_via: "external_device" }],
+    ["recebida sem origem declarada", { direction: "inbound", sent_via: "crm" }],
+    ["enviada pelo celular", { direction: "outbound", sent_via: "external_device" }],
+    ["automática do aparelho", { direction: "outbound", sent_via: "automation", metadata: { ignorada_pela_lista_do_canal: true } }],
+    ["automática da plataforma", { direction: "outbound", sent_via: "automation", metadata: { provider_attachments: [{}] } }],
+  ])("mídia que veio do canal é buscada no canal: %s", async (_caso, campos) => {
+    Object.assign(estado.mensagem, { media_storage_path: null }, campos);
+    estado.buscarNoCanal.mockResolvedValue({ buffer: Buffer.from("canal"), mime: "audio/ogg" });
+    for (const formato of ["", "?formato=aac"]) expect((await pedir(formato)).status).toBe(200);
+    expect(estado.buscarNoCanal).toHaveBeenCalledTimes(2);
+    expect(estado.baixarDoEndereco).not.toHaveBeenCalled();
+  });
+
+  it.each(["user", "crm", "ai", "automation", "system"])(
+    "mídia enviada por endereço (%s) aparece pelo próprio endereço, não pelo canal",
+    async (sent_via) => {
+      const url = "https://cdn.exemplo.test/audio.ogg";
+      Object.assign(estado.mensagem, { media_storage_path: null, media_url: url, direction: "outbound", sent_via });
+      if (sent_via !== "automation") estado.mensagem.metadata = { provider_attachments: [{}], ignorada_pela_lista_do_canal: true };
+      const resposta = await pedir();
+      expect(resposta.status).toBe(200);
+      expect(await resposta.text()).toBe("do-endereco");
+      expect(resposta.headers.get("content-type")).toBe("audio/ogg");
+      expect((await pedir("?formato=aac")).status).toBe(200);
+      expect(estado.baixarDoEndereco.mock.calls.map(([alvo]) => alvo)).toEqual([url, url]);
+      expect(estado.buscarNoCanal).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe("tipo do arquivo na resposta", () => {
+  const casos: Array<[string, string, string | null]> = [
+    ["image/png", "image/png", null],
+    ["IMAGE/JPEG", "image/jpeg", null],
+    ["application/pdf", "application/pdf", null],
+    ["audio/ogg; codecs=opus", "audio/ogg; codecs=opus", null],
+    ["video/mp4", "video/mp4", null],
+    ["image/svg+xml", "image/svg+xml", "attachment"],
+    ["text/html", "text/html", "attachment"],
+    ["application/xml", "application/xml", "attachment"],
+    ["audio/ogg,image/png", "application/octet-stream", "attachment"],
+    ["audio/ogg;codecs=opus,image/png", "application/octet-stream", "attachment"],
+    ["audio/ogg image/png", "application/octet-stream", "attachment"],
+    ["audio/ogg\r\nimage/png", "application/octet-stream", "attachment"],
+    ["", "application/octet-stream", "attachment"],
+  ];
+
+  it.each(casos)("enviada por endereço, tipo da linha %j → %j, %j", async (mime, tipo, anexo) => {
+    Object.assign(estado.mensagem, {
+      media_storage_path: null, media_url: "https://cdn.exemplo.test/arquivo", media_mime: mime,
+      direction: "outbound", sent_via: "user",
+    });
+    const resposta = await pedir();
+    expect(resposta.status).toBe(200);
+    expect(resposta.headers.get("content-type")).toBe(tipo);
+    const disposicao = resposta.headers.get("content-disposition");
+    if (anexo) expect(disposicao).toMatch(/^attachment/);
+    else expect(disposicao).toBeNull();
+  });
+
+  it.each(casos)("vinda do canal, que responde %j → %j, %j", async (mime, tipo, anexo) => {
+    Object.assign(estado.mensagem, { media_storage_path: null, media_mime: "image/png" });
+    estado.buscarNoCanal.mockResolvedValueOnce({ buffer: Buffer.from("canal"), mime });
+    const resposta = await pedir();
+    expect(resposta.status).toBe(200);
+    expect(resposta.headers.get("content-type")).toBe(tipo);
+    expect(resposta.headers.get("content-disposition")).toBe(anexo);
+  });
+
+  it.each(casos)("guardada no Storage, tipo %j: abre na aba só o que a lista nomeia (%j, %j)", async (mime, _tipo, anexo) => {
+    estado.mensagem.media_mime = mime;
+    expect((await pedir()).status).toBe(302);
+    const opcoes = estado.assinar.mock.calls[0]![2];
+    if (anexo) expect(opcoes?.download).toBeTruthy();
+    else expect(opcoes).toBeUndefined();
   });
 });

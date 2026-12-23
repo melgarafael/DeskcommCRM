@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   salvos: [] as Array<{ agentId: string; payload: Record<string, unknown> }>,
   publicados: [] as Array<{ agentId: string; versionId: string }>,
   testados: [] as Array<{ versionId: string; mensagem: string }>,
+  /** Por id da versão: o que a leitura da linha inteira devolve no lugar da linha do banco falso. */
+  leituraDaVersao: {} as Record<string, { data: null; error: { message: string; code?: string } | null }>,
 }));
 
 vi.mock("@/lib/ai/agents/edicao", () => {
@@ -117,7 +119,10 @@ function ctxFalso(): McpContext {
         inFiltro = { k, ids };
         return chain;
       },
-      maybeSingle: async () => ({ data: linhas()[0] ?? null, error: null }),
+      maybeSingle: async () => {
+        const forcada = tabela === "ai_agent_versions" ? h.leituraDaVersao[String(filtros.id)] : undefined;
+        return forcada ?? { data: linhas()[0] ?? null, error: null };
+      },
       then: (ok: (v: unknown) => unknown) => ok({ data: linhas(), error: null }),
     };
     return chain;
@@ -137,6 +142,7 @@ beforeEach(() => {
   h.salvos = [];
   h.publicados = [];
   h.testados = [];
+  h.leituraDaVersao = {};
   h.agentes = [
     { id: A1, organization_id: ORG, name: "Atendente IA", kind: "inbox_agent", archived_at: null, paused_at: null, published_version_id: "v1-pub" },
     { id: A2, organization_id: ORG, name: "Atendente IA – Instagram", kind: "inbox_agent", archived_at: null, paused_at: null, published_version_id: "v2-pub" },
@@ -275,6 +281,65 @@ describe("crm_save_ai_agent_draft", () => {
     expect(falhou?.mensagem).not.toMatch(/try again/i);
     expect(falhou?.mensagem).toContain("req-1");
     expect(JSON.stringify(r)).not.toContain(DETALHE);
+  });
+
+  it("a leitura da versão de partida não respondeu, um assistente só: sai `internal_error` com o que fazer, e o detalhe fica no log", async () => {
+    h.leituraDaVersao["v1-rasc"] = { data: null, error: { message: DETALHE, code: "57014" } };
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const { crmSaveAiAgentDraft } = await import("./agentes");
+
+    const r = (await crmSaveAiAgentDraft.handler({ agent_ids: [A1], anexar_ao_final: "Nova regra." }, ctxFalso())) as {
+      erro: string;
+      mensagem: string;
+    };
+
+    expect(r.erro).toBe("internal_error");
+    expect(r.mensagem).toContain("Try again");
+    expect(r.mensagem).toContain("req-1");
+    expect(JSON.stringify(r)).not.toContain(DETALHE);
+    expect(h.salvos).toHaveLength(0);
+    expect(noLog).toHaveBeenCalledWith("[mcp] a ferramenta não concluiu", {
+      onde: "crm_save_ai_agent_draft.ler_versao",
+      organization_id: ORG,
+      request_id: "req-1",
+      error: DETALHE,
+      code: "57014",
+    });
+    noLog.mockRestore();
+  });
+
+  it("vários assistentes, um salvo e o outro com a leitura da versão de partida sem resposta: a mensagem do que falhou não manda repetir a chamada", async () => {
+    // O que falha vem ANTES do que salva: a frase depende da chamada inteira.
+    h.leituraDaVersao["v2-pub"] = { data: null, error: { message: DETALHE } };
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const { crmSaveAiAgentDraft } = await import("./agentes");
+
+    const r = (await crmSaveAiAgentDraft.handler({ agent_ids: [A2, A1], anexar_ao_final: "Nova regra." }, ctxFalso())) as {
+      resultados: Array<{ agent_id: string; ok: boolean; erro?: string; mensagem?: string }>;
+    };
+    noLog.mockRestore();
+
+    expect(r.resultados.find((x) => x.agent_id === A1)).toMatchObject({ ok: true });
+    const falhou = r.resultados.find((x) => x.agent_id === A2);
+    expect(falhou).toMatchObject({ ok: false, erro: "internal_error" });
+    expect(falhou?.mensagem).toContain("WAS already saved");
+    expect(falhou?.mensagem).not.toMatch(/try again/i);
+    expect(falhou?.mensagem).toContain("req-1");
+    expect(JSON.stringify(r)).not.toContain(DETALHE);
+    expect(h.salvos.map((s) => s.agentId)).toEqual([A1]);
+  });
+
+  it("CONTROLE: a versão de partida que não existe segue `versao_nao_encontrada`, sem linha de falha", async () => {
+    h.leituraDaVersao["v1-rasc"] = { data: null, error: null };
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const { crmSaveAiAgentDraft } = await import("./agentes");
+
+    const r = (await crmSaveAiAgentDraft.handler({ agent_ids: [A1], anexar_ao_final: "Nova regra." }, ctxFalso())) as Record<string, unknown>;
+
+    expect(r.erro).toBe("versao_nao_encontrada");
+    expect(h.salvos).toHaveLength(0);
+    expect(noLog).not.toHaveBeenCalled();
+    noLog.mockRestore();
   });
 
   it("assistente de outra organização não é encontrado — a organização vem do contexto", async () => {

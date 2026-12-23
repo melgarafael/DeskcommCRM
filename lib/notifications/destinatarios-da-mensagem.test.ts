@@ -517,6 +517,17 @@ describe("carregarDestinatariosDaMensagem — fila, plantão e IA", () => {
       expect(await carregarDestinatariosDaMensagem(db, "org-1", "conv-1")).toEqual({ tipo: "ninguem" });
     });
 
+    it("filtro que não termina no prazo: o turno segue sem ele, então ninguém é avisado", async () => {
+      const { db } = stub({
+        ...COM_FILTRO,
+        ai_agent_versions: {
+          data: [{ ...VERSAO_NO_NUMERO, trigger_config: { filters: { keyword_regex: "^(a+)+$" } } }],
+        },
+        messages: ultimaInbound(`${"a".repeat(28)}!`),
+      });
+      expect(await carregarDestinatariosDaMensagem(db, "org-1", "conv-1")).toEqual({ tipo: "ninguem" });
+    });
+
     it("(controle) sem filtro preenchido a mensagem nem é lida", async () => {
       const { db, consultas } = stub({ ...IA_NO_AR, messages: ultimaInbound("sim") });
       expect(await carregarDestinatariosDaMensagem(db, "org-1", "conv-1")).toEqual({ tipo: "ninguem" });

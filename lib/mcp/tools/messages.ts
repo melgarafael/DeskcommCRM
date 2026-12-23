@@ -23,7 +23,7 @@ import {
 } from "@/lib/agent-engine/agent/materiais-da-empresa";
 import { copiarMaterialNoStorage } from "@/lib/materiais/copiar-no-storage";
 import { MODOS_DE_ENVIO, MODO_DE_ENVIO_INSTITUCIONAL } from "@/lib/messaging/modo-de-envio";
-import { sendMessageSchema } from "@/lib/schemas/messaging";
+import { mediaMimeSchema, sendMessageSchema } from "@/lib/schemas/messaging";
 import { depsDoRitmo, registrarEnvioPorToken, segurarEnvioPorToken } from "@/lib/messaging/ritmo-do-envio-por-token";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { McpAuthError } from "../auth";
@@ -41,7 +41,7 @@ const inputShape = {
   // arquivo (organização E esta conversa) é conferida pelo `sendMessageHandler`, a mesma régua do Inbox.
   media_storage_path: z.string().optional().describe("storage_path de POST /api/v1/conversations/{id}/media; dispensa media_url"),
   media_filename: z.string().optional(),
-  media_mime: z.string().optional(),
+  media_mime: mediaMimeSchema.optional(),
   type: z
     .enum(["text", "image", "audio", "document", "sticker", "video", "location", "contact"])
     .optional()

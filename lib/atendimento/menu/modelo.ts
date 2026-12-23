@@ -185,7 +185,7 @@ export function menuLigado(settings: unknown): boolean {
 }
 
 /** O número que o cliente digitou: `"2"`, `"2."`, `"2)"` e `" 2 "` valem. */
-const NUMERO_DA_RESPOSTA = /^\s*(\d{1,2})\s*[.)\-:]?\s*$/u;
+const NUMERO_DA_RESPOSTA = /^\s*(\d{1,2})\s*(?:[.)\-:]\s*)?$/u;
 
 /**
  * A opção que o cliente escolheu pelo NÚMERO, ou `null`.

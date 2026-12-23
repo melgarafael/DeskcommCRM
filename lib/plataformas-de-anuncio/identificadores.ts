@@ -93,7 +93,8 @@ export function telefoneE164(telefone: string | null | undefined): string | null
  */
 export function normalizarEmail(bruto: unknown): string | null {
   const valor = texto(bruto)?.toLowerCase() ?? null;
-  return valor && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valor) ? valor : null;
+  // No domínio, o ponto lido é o primeiro depois do caractere inicial.
+  return valor && /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(valor) ? valor : null;
 }
 
 /**

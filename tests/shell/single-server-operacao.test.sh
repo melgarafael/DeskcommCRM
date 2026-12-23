@@ -47,6 +47,7 @@ case " $* " in
     cat > "$FLAGS/envelope"
     [ -f "$FLAGS/envelope-falha" ] && exit 1
     printf '%s' "${NODE_ABRE:-}"; exit 0 ;;
+  *" compose config --services "*) printf 'db\nauth\nrest\nrealtime\nstudio\nstorage\n'; exit 0 ;;
   *" compose "*)
     printf 'COMPOSE pwd=%s projeto=%s smtp_host=%s\n' "$PWD" \
       "${COMPOSE_PROJECT_NAME-<ausente>}" "${SMTP_HOST-<ausente>}" >> "$DUBLE_LOG"
@@ -62,6 +63,9 @@ case " $* " in
     case " $* " in
       *platform_smtp_settings*) printf '%b' "${PSQL_SMTP:-}" ;;
       *signup_mode*) printf '%b' "${PSQL_SIGNUP:-}" ;;
+      *fn_limite_de_tentativas_do_auth*)
+        [ "${PSQL_LIMITE:-}" = falha ] && exit 2
+        printf '%b' "${PSQL_LIMITE:-}" ;;
       *platform_config*) printf '%b' "${PSQL_RESEND:-}" ;;
       # a checagem do restore.sh conta as tabelas de public antes de pedir a
       # confirmação; a instalação simulada aqui está vazia, então 0
@@ -103,7 +107,7 @@ dump_de_mentira() {
 # Uma instalação single-server falsa, com o que o install-single-server.sh deixa.
 PROJ="$WORK/root/DeskcommCRM"
 SB="$PROJ/.runtime/supabase"
-mkdir -p "$SB/volumes/storage" "$PROJ/backups"
+mkdir -p "$SB/volumes/storage" "$PROJ/backups" "$PROJ/supabase"; touch "$PROJ/supabase/baseline.sql"
 touch "$PROJ/docker-compose.prod.yml" "$SB/docker-compose.yml"
 env_sb_inicial() {
   printf '%s\n' 'COMPOSE_FILE=docker-compose.yml:docker-compose.deskcomm.yml' \
@@ -133,7 +137,7 @@ check "pausa do banco segue achando o Supabase próprio pelos nomes de sempre" \
     kit 'supabase_local_containers' | tr '\n' ' ')" 'supabase-rest realtime-dev.supabase-realtime supabase-studio '
 
 APROJ="$WORK/root/comum/DeskcommCRM"
-mkdir -p "$APROJ"; touch "$APROJ/docker-compose.prod.yml"
+mkdir -p "$APROJ/supabase"; touch "$APROJ/docker-compose.prod.yml" "$APROJ/supabase/baseline.sql"
 printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:x@db.exemplo.supabase.co:5432/postgres"' \
   'NEXT_PUBLIC_SUPABASE_URL="https://exemplo.supabase.co"' > "$APROJ/.env"
 : > "$LOG"
@@ -297,6 +301,7 @@ tar czf "$PROJ/backups/storage-20260922-030000.tgz" -C "$SB/volumes/storage" .
 (cd "$PROJ" && printf 'RESTAURAR\n' | bash "$KIT_DIR/restore.sh" backups/db-20260922-030000.sql.gz) > "$WORK/rs.out" 2>&1; rc=$?
 check "restore.sh single-server termina bem" test "$rc" -eq 0
 check "restore.sh devolve os anexos ao Storage" contem "$LOG" "-v $SB/volumes/storage:/data "
+check "restore.sh confere se a função do limite de login voltou com o dump" contem "$LOG" 'fn_limite_de_tentativas_do_auth'
 check "restore.sh usa o arquivo PAR do dump" contem "$LOG" 'tar xzf /in/storage-20260922-030000.tgz'
 rm -f "$PROJ/backups/storage-20260922-030000.tgz"
 (cd "$PROJ" && printf 'RESTAURAR\n' | bash "$KIT_DIR/restore.sh" backups/db-20260922-030000.sql.gz) > "$WORK/rs.out" 2>&1
@@ -382,6 +387,48 @@ RESEND_API_KEY=re_doEnv RESEND_FROM_EMAIL=env@loja.com \
 check "com SMTP no CRM, a Resend não entra (o app também prefere o SMTP)" grep -qx 'SMTP_HOST="smtp.loja.com"' "$SB/.env"
 
 # ════════════════════════════════════════════════════════════════════════════
+echo "(c3) o GoTrue conta as tentativas de login quando a função está no banco:"
+OVR="$KIT_DIR/supabase-single-server.override.yml"
+for g in PASSWORD MFA; do
+  check "gancho de $g nasce desligado e segue a chave do .env" \
+    grep -qF "GOTRUE_HOOK_${g}_VERIFICATION_ATTEMPT_ENABLED: \"\${LIMITE_DE_TENTATIVAS_NO_AUTH:-false}\"" "$OVR"
+  check "gancho de $g aponta para a função da migration" \
+    grep -qF "GOTRUE_HOOK_${g}_VERIFICATION_ATTEMPT_URI: \"pg-functions://postgres/public/fn_limite_de_tentativas_do_auth\"" "$OVR"
+done
+check "a função do gancho é a do baseline" \
+  grep -qF 'function public.fn_limite_de_tentativas_do_auth(event jsonb)' "$KIT_DIR/../supabase/baseline.sql"
+limite() { PROJECT_DIR="$PROJ" SINGLE_SERVER=1 SUPABASE_DB_URL=postgresql://x@supabase-db/postgres kit "${1:-sincronizar_limite_de_tentativas_do_gotrue}"; }
+
+env_sb_inicial; : > "$LOG"
+PSQL_LIMITE='f\n' limite; rc=$?
+check "função ausente: o gancho fica desligado e o auth não reinicia" \
+  bash -c '[ "$1" -eq 0 ] && ! grep -q LIMITE_DE_TENTATIVAS "$2" && ! grep -qF -- "--no-deps auth" "$3"' _ "$rc" "$SB/.env" "$LOG"
+PSQL_LIMITE='t\n' limite
+check "função no banco: liga" grep -qx 'LIMITE_DE_TENTATIVAS_NO_AUTH=true' "$SB/.env"
+check "e reinicia só o auth" contem "$LOG" 'compose up -d --no-deps auth'
+: > "$LOG"; PSQL_LIMITE='t\n' limite
+check "rodar de novo não reinicia o auth (idempotente)" nao_contem "$LOG" '--no-deps auth'
+PSQL_LIMITE=falha limite; rc=$?
+check "banco que não respondeu não muda o valor" \
+  bash -c '[ "$1" -eq 0 ] && grep -qx "LIMITE_DE_TENTATIVAS_NO_AUTH=true" "$2"' _ "$rc" "$SB/.env"
+PSQL_LIMITE='f\n' limite
+check "banco restaurado sem a função: desliga" grep -qx 'LIMITE_DE_TENTATIVAS_NO_AUTH=false' "$SB/.env"
+check "e reinicia o auth" contem "$LOG" '--no-deps auth'
+env_sb_inicial; touch "$FLAGS/compose-falha"
+PSQL_LIMITE='t\n' limite >/dev/null; rc=$?
+rm -f "$FLAGS/compose-falha"
+check "auth que não reiniciou: o valor volta, sem derrubar quem chamou" \
+  bash -c '[ "$1" -eq 0 ] && grep -qx "LIMITE_DE_TENTATIVAS_NO_AUTH=false" "$2"' _ "$rc" "$SB/.env"
+: > "$LOG"; PSQL_LIMITE='t\n' limite
+check "e a chamada seguinte tenta de novo" contem "$LOG" '--no-deps auth'
+
+# O update.sh anterior relê o _common.sh e chama religar_o_supabase depois do
+# baseline: é o corpo novo dela que entrega isto já na atualização que o traz.
+env_sb_inicial; : > "$LOG"
+PSQL_LIMITE='t\n' PS_NOMES='peca\n' limite 'PARADOS=peca; religar_o_supabase'
+check "religar as peças depois do banco liga o limite" grep -qx 'LIMITE_DE_TENTATIVAS_NO_AUTH=true' "$SB/.env"
+
+# ════════════════════════════════════════════════════════════════════════════
 echo "(d) o update.sh leva o Supabase à versão pinada:"
 pinada="$(kit 'printf %s "$SUPABASE_REF"')"
 UPSTREAM_LOG="$WORK/upstream.log"
@@ -409,6 +456,29 @@ check "sobe o Supabase e espera ficar saudável" contem "$LOG" 'compose up -d --
 atualiza >/dev/null; rc=$?
 check "já na versão pinada: não chama o update.sh oficial" test ! -s "$UPSTREAM_LOG"
 check "mas sobe o Supabase do mesmo jeito (rc=0)" bash -c '[ "$1" -eq 0 ] && grep -qF "compose up -d --wait" "$2"' _ "$rc" "$LOG"
+
+: > "$LOG"
+PROJECT_DIR="$PROJ" SUPABASE_DB_URL=postgresql://x/y kit 'marcar_acesso_pendente ""; atualizar_supabase_single_server' >/dev/null 2>&1; rc=$?
+rm -f "$PROJ/.deskcomm-acesso-pendente"
+check "com o acesso ao banco pendente, a API dele não sobe" \
+  bash -c '[ "$1" -eq 0 ] && grep -qxF "compose up -d --no-deps --wait db auth storage" "$2"' _ "$rc" "$LOG"
+
+# O CRM segue em outro banco, conferido lá: a API do banco que não terminou
+# continua fora nas atualizações seguintes, até a conferência fechar nele.
+LOCAL=postgresql://postgres:x@supabase-db:5432/postgres OUTRO=postgresql://postgres:x@outro:5432/postgres
+PROJECT_DIR="$PROJ" SUPABASE_DB_URL="$LOCAL" kit 'PARADOS=sb-rest-1; marcar_acesso_pendente app' >/dev/null 2>&1
+PROJECT_DIR="$PROJ" SUPABASE_DB_URL="$OUTRO" kit 'acesso_concluido' >/dev/null 2>&1
+: > "$LOG"
+SUPABASE_DB_URL="$OUTRO" atualiza >/dev/null
+check "CRM em outro banco: a API que não foi conferida não sobe" \
+  bash -c 'grep -qxF "compose up -d --no-deps --wait db auth storage" "$1" && ! grep -qF "compose up -d --wait" "$1"' _ "$LOG"
+PROJECT_DIR="$PROJ" SUPABASE_DB_URL="$OUTRO" kit 'acesso_concluido' >/dev/null 2>&1; : > "$LOG"
+SUPABASE_DB_URL="$OUTRO" atualiza >/dev/null
+check "e uma segunda conferência no outro banco não muda isso" nao_contem "$LOG" 'compose up -d --wait'
+PROJECT_DIR="$PROJ" SUPABASE_DB_URL="$LOCAL" kit 'acesso_concluido' >/dev/null 2>&1; : > "$LOG"
+SUPABASE_DB_URL="$LOCAL" atualiza >/dev/null
+check "conferida no banco dela, a API volta a subir com o resto" contem "$LOG" 'compose up -d --wait'
+rm -f "$PROJ/.deskcomm-acesso-pendente-api"
 
 printf 'ref=self-hosted/v0.8.0\n' > "$SB/.supabase-version"; : > "$LOG"
 touch "$FLAGS/upstream-falha"
