@@ -1,8 +1,52 @@
 # Revisão — propostas com HTML no PDF
 
-Estado: **in-progress**. Revisão da Fase 2 do PRD local de propostas comerciais.
+Estado: **em validação**. Revisão da Fase 2 do PRD local de propostas comerciais.
+A seção de 23/12 prevalece sobre o registro histórico de 15/12.
 Branch: `feature/propostas-fase1-restante`, após merge de `upstream/main`
 `97f7249037` (merge local `0585385f89`). Sem push ou PR nesta revisão.
+
+
+## Continuação da revisão — 23/12/2026
+
+A branch foi atualizada com `upstream/main` `65d43aa86d`; a migration collisionou
+com a 9730 incorporada ao oficial e foi renumerada para 9798. Recursos separados,
+bucket privado e teto de 5 MB, mapeamento de campos do HTML, ajuste de fonte e
+modelos somente HTML estão implementados. A preparação de proposta pelo MCP e
+o quadro de campos no editor usam as variáveis do layout ativo.
+
+Medições locais desta rodada:
+
+- 73 arquivos de testes dirigidos (1.281 casos), aprovados. A cobertura inclui
+  editor, preparação pelo MCP, PDF, envio, armazenamento, arquitetura e contratos
+  de packaging; a suíte completa continua sendo medida pelo CI.
+- `test:db` no Postgres 15: instalação e reaplicação integral do baseline;
+  quatro arquivos de invariantes (24 casos), incluindo isolamento do bucket,
+  modelos e propostas, aprovados.
+- Três casos do Playwright com Chromium real, aprovados. Remover o ajuste por
+  limites do texto faz o caso da caixa flexível reprovar; remover o isolamento
+  entre marcador e placeholder solto faz um caso de mapeamento reprovar.
+- Um layout de impressão fornecido pelo operador, com 15 campos, foi preenchido
+  com dados fictícios e gerado em A4, uma página, sem pendências e sem recortes
+  medidos nas caixas de texto. A arte do operador e o PDF ficam locais.
+- O renderizador Linux foi exercitado em um contêiner de teste com o mesmo
+  código, Chromium, fontes e restrições de rede, escrita, memória e socket da
+  produção. Com o cache das fontes no tmpfs, três PDFs consecutivos levaram
+  1.431, 1.573 e 924 ms; o texto e a página A4 foram conferidos.
+- ESLint no diff sem erros; avisos existentes em testes e no efeito de
+  inicialização do editor. `lint:channels`, `lint:role-rank`, `release:conferir`
+  e verificação de colisão aprovados. O pré-voo recorta o fork; a referência de
+  integração verificada foi `upstream/main`.
+- `test:shell`: a primeira rodada precisou da tag da release oficial; a
+  reexecução avançou até `waha-backup-volume.test.sh`, com sete falhas também
+  reproduzidas no `upstream/main` neste Mac. O teste usa um compose sintético
+  vazio. O CI Linux deve executar a suíte integral.
+
+**Gate pendente:** build da imagem inteira, typecheck integral e jornada
+`propostas-layout-html.spec.ts` pela tela com o banco fresco. As tentativas de
+build local foram interrompidas durante a compilação do aplicativo nesta
+máquina de 8 GB; a prova do renderizador isolado cobre o serviço, não a imagem
+integral. O envio por canal externo real ainda não foi medido. O PR segue em
+rascunho até as validações necessárias serem concluídas.
 
 ## Achados corrigidos
 
