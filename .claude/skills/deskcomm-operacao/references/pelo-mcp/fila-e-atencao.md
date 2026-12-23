@@ -20,6 +20,8 @@ Serve para responder "o que precisa de atenção agora?" e para distribuir traba
 
 Sugestão de ordem, do mais urgente para o menos: fila sem ninguém que possa assumir; casos com `status` igual a `awaiting_human`; negócios `critico`; tarefas vencidas; `sem_proximo_passo`. Diga os números lidos e de qual leitura cada um veio, e avise quando uma lista veio cortada. Lista vazia é resposta, mas confira o filtro antes de afirmar que não há nada.
 
+Antes de oferecer qualquer ação da seção abaixo, chame `crm_get_guide` sem argumentos e leia `seu_token.escreve`. Com `false`, este token só lê: entregue o relatório, diga que atribuir, criar tarefa e dar dono pedem um token que escreve, e não ofereça fazê-los.
+
 ## Ações, só a pedido da pessoa
 
 - **Atribuir uma conversa.** `crm_assign_conversation` com `{"conversation_id": "<id do passo 3>", "to_user_id": "<user_id do passo 2>", "reason": "transfer"}`. Para devolver à fila: `{"conversation_id": "<id do passo 3>", "to_user_id": null, "reason": "release"}`. A resposta traz `assigned: true`; `idempotent: true` quer dizer que a conversa já estava assim. Destino que não é membro ativo da organização é recusado. Prefira quem tem `can_take_now: true`; se a pessoa pedir outro nome, avise que ele não pode receber agora. Atribuir a uma pessoa muda a conversa de `open` para `claimed` e cala o assistente de IA nela: dali em diante quem responde é a pessoa. Diga isso antes de atribuir.

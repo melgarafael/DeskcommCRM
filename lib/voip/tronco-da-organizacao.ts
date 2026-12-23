@@ -26,10 +26,22 @@ export const TRONCO_NAO_CONFIGURADO = {
 } as const;
 
 /**
+ * O nome do tronco da organização: o da seção `[org-<uuid>-trunk-endpoint]` em
+ * `asterisk/pjsip.conf`. Derivado do id, nunca digitado — quem grava
+ * (`guardar-trunk.ts`) e quem disca usam esta mesma função.
+ */
+export function nomeDoEndpoint(organizationId: string): string {
+  return `org-${organizationId}-trunk-endpoint`;
+}
+
+/**
  * Só o passo 1: o tronco que a PRÓPRIA organização salvou e deixou ativo, ou
  * `null` (inclusive em erro de leitura). Quem precisa saber se a ligação sai
  * pelo tronco da organização ou pelo da instalação compara com o resultado de
  * `troncoDaOrganizacao`.
+ *
+ * A linha salva diz só SE há tronco ativo; o nome é derivado da própria
+ * organização na hora de discar, nunca lido de `endpoint_name`.
  */
 export async function troncoSalvoDaOrganizacao(
   supabase: SupabaseClient,
@@ -37,12 +49,11 @@ export async function troncoSalvoDaOrganizacao(
 ): Promise<string | null> {
   const { data } = await supabase
     .from("voip_trunk_settings")
-    .select("endpoint_name, is_active")
+    .select("is_active")
     .eq("organization_id", organizationId)
     .maybeSingle();
-  const salvo = data as { endpoint_name?: string | null; is_active?: boolean | null } | null;
-  const nome = (salvo?.endpoint_name ?? "").trim();
-  return salvo?.is_active === true && nome !== "" ? nome : null;
+  const salvo = data as { is_active?: boolean | null } | null;
+  return salvo?.is_active === true ? nomeDoEndpoint(organizationId) : null;
 }
 
 export async function troncoDaOrganizacao(supabase: SupabaseClient, organizationId: string): Promise<string | null> {

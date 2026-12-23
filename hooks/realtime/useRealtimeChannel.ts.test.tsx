@@ -56,6 +56,7 @@ vi.mock("@/lib/notifications/deliver", () => ({
 import { useInboundCallAlerts } from "@/hooks/calls/useInboundCallAlerts";
 import { useInboundMessageAlerts } from "@/hooks/notifications/useInboundMessageAlerts";
 import { useRealtimeChannel, type UseRealtimeChannelOpts } from "./useRealtimeChannel";
+import { __zerarTrocasParaTeste, abrirTroca, trocaDeOrganizacaoEmCurso } from "@/lib/realtime/troca-de-organizacao";
 
 /** Contrato da issue #6138: 60 s de carência antes de derrubar o canal. */
 const TEMPO_PARA_PAUSAR_OCULTA_MS = 60_000;
@@ -228,5 +229,109 @@ describe("canal de tela para com a aba oculta (#6138)", () => {
       [join("hooks", "calls", "useInboundCallAlerts.ts")]: 1,
       [join("hooks", "voice", "useVoiceCallSession.ts")]: 1,
     });
+  });
+});
+
+/**
+ * Troca de organização: entre o cookie novo e a descarga do documento, o canal
+ * da organização anterior ainda recebe. Entregue, o consumidor buscava o
+ * detalhe com o cookie novo e levava 404 — e o aviso de mensagem saía sem nome,
+ * para conversa de outra organização (TL06 do turno de laudos, run 51119676184).
+ */
+describe("canal cala durante a troca de organização", () => {
+  afterEach(() => __zerarTrocasParaTeste());
+
+  const entregarPeloCanal = (payload: unknown) => {
+    const canal = mock.channel.mock.results[0]!.value as { on: { mock: { calls: unknown[][] } } };
+    (canal.on.mock.calls[0]![2] as (p: unknown) => void)(payload);
+  };
+
+  it("evento que chega com a troca em curso não chega ao consumidor", async () => {
+    const { hook, entregas } = montar();
+    await act(async () => {});
+
+    entregarPeloCanal({ new: { id: "antes" } });
+    abrirTroca();
+    entregarPeloCanal({ new: { id: "durante" } });
+
+    expect(entregas).toEqual([{ new: { id: "antes" } }]);
+    hook.unmount();
+  });
+
+  it("troca cancelada relê o que calou: invalida as chaves e avisa reassinado", async () => {
+    const { hook, entregas, invalidar } = montar();
+    await act(async () => {});
+
+    const fechar = abrirTroca();
+    entregarPeloCanal({ new: { id: "perdido" } });
+    fechar();
+
+    expect(entregas).toEqual([{ tipo: "reassinado" }]);
+    expect(invalidar).toHaveBeenCalledWith({ queryKey: ["conversas"] });
+    expect(invalidar).toHaveBeenCalledWith({ queryKey: ["contagem"] });
+    hook.unmount();
+  });
+
+  it("canal desmontado não ouve o cancelamento", async () => {
+    const { hook, entregas, invalidar } = montar();
+    await act(async () => {});
+    hook.unmount();
+
+    abrirTroca()();
+
+    expect(entregas).toEqual([]);
+    expect(invalidar).not.toHaveBeenCalled();
+  });
+
+  it("troca cancelada volta a entregar", async () => {
+    const { hook, entregas } = montar();
+    await act(async () => {});
+
+    abrirTroca()();
+    entregarPeloCanal({ new: { id: "depois" } });
+
+    expect(entregas).toEqual([{ tipo: "reassinado" }, { new: { id: "depois" } }]);
+    hook.unmount();
+  });
+  // Sonda da segunda revisão do #6889: a action do link em voo, a pessoa abre o
+  // seletor, o link é recusado. Com liga/desliga, a recusa reabria os canais
+  // com o seletor ainda trocando.
+  it("duas trocas em voo: fechar a primeira não reabre os canais", async () => {
+    const { hook, entregas } = montar();
+    await act(async () => {});
+
+    const fecharLink = abrirTroca();
+    const fecharSeletor = abrirTroca();
+    fecharLink();
+    fecharLink(); // fechar de novo não desconta a troca do seletor
+
+    expect(trocaDeOrganizacaoEmCurso(), "reabriu com o seletor ainda trocando").toBe(true);
+    entregarPeloCanal({ new: { id: "do-seletor" } });
+    expect(entregas, "entregou ou releu no meio da troca do seletor").toEqual([]);
+
+    fecharSeletor();
+    expect(trocaDeOrganizacaoEmCurso()).toBe(false);
+    expect(entregas).toEqual([{ tipo: "reassinado" }]);
+    hook.unmount();
+  });
+
+  it("canais sem chaves no mesmo QueryClient releem tudo UMA vez por cancelamento", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidar = vi.spyOn(qc, "invalidateQueries");
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    );
+    const entregas: unknown[] = [];
+    const useCanal = (name: string) =>
+      useRealtimeChannel({ name, broadcast: { event: "x" }, onChange: (p) => entregas.push(p) });
+    const hook = renderHook(() => { useCanal("a"); useCanal("b"); useCanal("c"); }, { wrapper });
+    await act(async () => {});
+
+    abrirTroca()();
+
+    expect(invalidar).toHaveBeenCalledTimes(1);
+    expect(invalidar).toHaveBeenCalledWith();
+    expect(entregas).toEqual([{ tipo: "reassinado" }, { tipo: "reassinado" }, { tipo: "reassinado" }]);
+    hook.unmount();
   });
 });

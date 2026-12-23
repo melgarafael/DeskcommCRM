@@ -47,6 +47,7 @@ describe("motivoDaRecusaDaCriacao (#2297, caminho 4)", () => {
         "assinatura_indecifravel",
         "assinatura_invalida",
         "campo_numerico_invalido",
+        "envio_grande_demais",
         "erro_ao_criar_lead",
         "erro_inesperado",
         "hotmart_evento_sem_card",

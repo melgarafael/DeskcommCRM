@@ -458,4 +458,32 @@ describe("edição do público por etiquetas: seletor de chips (#6404)", () => {
       sem_tags: ["cliente novo"],
     });
   });
+
+  it("exibe a mídia salva na edição, envia midia: null ao remover e exige texto se ficar sem mídia (#6888)", async () => {
+    estado.campanha = {
+      ...CAMPANHA_WHATSAPP,
+      channel_session_id: NUMERO,
+      message_body: "Boas festas!",
+      midia_storage_path: "org/campaigns/22222222-2222-4222-8222-222222222222.png",
+      midia_media_mime: "image/png",
+      midia_media_size_bytes: 2_153_190,
+      midia_url: "https://storage.local/signed/natal.png",
+    };
+    await abrir();
+
+    const img = screen.getByRole("img", { name: "Mídia anexada" });
+    expect(img).toHaveAttribute("src", "https://storage.local/signed/natal.png");
+
+    fireEvent.click(screen.getByRole("button", { name: "Remover a mídia" }));
+    expect(screen.getByRole("button", { name: "Escolher arquivo" })).toBeTruthy();
+
+    // Com texto vazio e sem mídia, não pode salvar.
+    fireEvent.change(screen.getByLabelText("Texto da mensagem"), { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "Salvar alterações" })).toBeDisabled();
+
+    // Voltando o texto, envia midia: null no PATCH.
+    fireEvent.change(screen.getByLabelText("Texto da mensagem"), { target: { value: "Boas festas!" } });
+    await salvar();
+    expect(corpoSalvo()).toMatchObject({ midia: null });
+  });
 });
