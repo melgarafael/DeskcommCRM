@@ -119,11 +119,13 @@ export async function getQueuePosition(
 ): Promise<number> {
   const naFila = comandosDaFila(await orgTemAutomatico(supabase, organizationId));
   const ref = awaitingSince ?? now.toISOString();
-  const { count } = await supabase
+  const { count, error } = await supabase
     .from("conversations")
     .select("id", { count: "exact", head: true })
     .eq("organization_id", organizationId)
     .in("comando_da_conversa", naFila)
     .lte("awaiting_since", ref);
+  // Leitura que não respondeu sobe para quem chamou: posição 1 é a da conversa que espera há mais tempo.
+  if (error) throw error;
   return count ?? 1;
 }

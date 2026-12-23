@@ -84,4 +84,18 @@ describe("Admin Plataforma — troca de tema", () => {
       .getAttribute("aria-label");
     expect(depois).not.toBe(antes);
   });
+
+  it("a dica (`title`) mostra o mesmo texto do `aria-label`, antes e depois do clique", async () => {
+    const usuario = userEvent.setup();
+    tarja();
+
+    const botao = screen.getByRole("button", { name: /^Tema: /i });
+    const antes = botao.getAttribute("title");
+    expect(antes).toBe(botao.getAttribute("aria-label"));
+
+    await usuario.click(botao);
+
+    expect(botao.getAttribute("title")).toBe(botao.getAttribute("aria-label"));
+    expect(botao.getAttribute("title")).not.toBe(antes);
+  });
 });

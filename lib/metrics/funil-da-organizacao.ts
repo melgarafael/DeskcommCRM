@@ -261,7 +261,8 @@ export async function carregarFunilDaOrganizacao(
   // gravam `from_stage_id/to_stage_id`; o agente, o handoff e a agenda gravam
   // `{ de, para }` (lib/leads/agent-stage-sync.ts, handoff-stage-move.ts,
   // appointment-stage-move.ts). Ler só a primeira descartava em silêncio
-  // justamente os movimentos feitos pela IA.
+  // justamente os movimentos feitos pela IA. A reabertura automática
+  // (`lead_reopened`) só diz para onde o negócio voltou, em `etapa_de_volta`.
   const atividades: AtividadeDeEtapa[] = leituraDeAtividades.linhas
     .map((a) => {
       const p = (a.payload && typeof a.payload === "object" ? a.payload : {}) as {
@@ -269,11 +270,12 @@ export async function carregarFunilDaOrganizacao(
         to_stage_id?: string | null;
         de?: string | null;
         para?: string | null;
+        etapa_de_volta?: string | null;
       };
       return {
         lead_id: a.lead_id,
         de: p.from_stage_id ?? p.de ?? null,
-        para: p.to_stage_id ?? p.para ?? "",
+        para: p.to_stage_id ?? p.para ?? p.etapa_de_volta ?? "",
         quando: a.performed_at,
         idaParaOutroFunil: ehIdaParaOutroFunil(a.payload),
       };
