@@ -144,7 +144,7 @@ function grandeDemais(bytes: number): FalhaAoPrepararAudioPorUrl {
  * da guarda e pode morar em rede local: fetch comum. Qualquer outra conecta nos
  * endereços que a guarda acabou de validar, sem segunda resolução de DNS.
  */
-function buscarUmSalto(alvo: string, signal: AbortSignal): Promise<Response> {
+export function buscarUmSalto(alvo: string, signal: AbortSignal): Promise<Response> {
   if (ehUrlAssinadaDoProprioStorage(new URL(alvo))) {
     return fetch(alvo, { redirect: "manual", signal });
   }

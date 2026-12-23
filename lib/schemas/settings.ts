@@ -835,6 +835,8 @@ export const contaResendDaOrganizacaoSchema = z.object({
 });
 export type ContaResendDaOrganizacaoInput = z.infer<typeof contaResendDaOrganizacaoSchema>;
 
+export const MIN_AGENDA_PENDING_EXPIRY_MINUTES = 15;
+
 /** Prazos por organização. Leitura legada degrada; escrita usa schema estrito. */
 export const agendaSettingsWriteSchema = z.strictObject({
   confirmation_delay_minutes: z.number().int().min(1).max(10080),
@@ -851,7 +853,7 @@ export const agendaSettingsWriteSchema = z.strictObject({
    * pedido. O mínimo é 15 minutos: abaixo disso a expiração corre com quem está
    * decidindo naquele instante.
    */
-  pending_expires_after_minutes: z.number().int().min(15).max(10080).default(1440),
+  pending_expires_after_minutes: z.number().int().min(MIN_AGENDA_PENDING_EXPIRY_MINUTES).max(10080).default(1440),
 }).refine(v => v.unknown_protection_minutes >= v.confirmation_delay_minutes, {message:"O prazo de proteção deve ser maior que o prazo de confirmação."});
 export const agendaSettingsSchema = agendaSettingsWriteSchema.catch({confirmation_delay_minutes:10,unknown_protection_minutes:1440,pending_expires_after_minutes:1440});
 

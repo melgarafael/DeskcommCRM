@@ -19,6 +19,7 @@ import { auditMcpToolCall } from "@/lib/mcp/audit";
 import { McpAuthError, ensureRole, ensureScope } from "@/lib/mcp/auth";
 import type { McpAuthResult } from "@/lib/mcp/auth";
 import { recusaDaChamada, rotuloDaRecusa } from "@/lib/mcp/desfecho-da-chamada";
+import { mensagemDaExcecao } from "@/lib/mcp/falha-interna";
 import { logger } from "@/lib/logger";
 import { allTools, getToolByName } from "@/lib/mcp/tools";
 import {
@@ -35,7 +36,7 @@ import { recusaDaEscritaNaoLiberada } from "@/lib/mcp/servidor-externo/escrita-l
 import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "@/lib/mcp/tools/catalog";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
-import { higienizarUuidsDeAterro } from "@/lib/mcp/uuid-de-aterro";
+import { FILTRO_SEM_REGISTRO, higienizarUuidsDeAterro, recusaDeFiltroDeAterro } from "@/lib/mcp/uuid-de-aterro";
 import { higienizarEmailsDeAterro } from "@/lib/mcp/email-de-aterro";
 import { recusaDeCapacidadeParaOModelo } from "@/lib/mcp/recusa-para-o-modelo";
 import { tamanhoDoResultado } from "@/lib/mcp/resultado-bytes";
@@ -566,6 +567,23 @@ function wrapMcpTool(
           }
         }
 
+        // Com contato do turno a lista já é só dele, e o id de aterro cai nele.
+        const recusaDoFiltro = input.contatoDoTurno
+          ? null
+          : recusaDeFiltroDeAterro(def.camposDeFiltro, higiene.descartados);
+        if (recusaDoFiltro !== null) {
+          void auditMcpToolCall({
+            ctx: input.ctx,
+            toolName: def.name,
+            args: argsAudit,
+            durationMs: Date.now() - startedAt,
+            success: false,
+            errorMessage: FILTRO_SEM_REGISTRO,
+          });
+          anotarEfeito("falhou");
+          return { permitido: false, motivo: FILTRO_SEM_REGISTRO, mensagem: recusaDoFiltro };
+        }
+
         // ── ESCOPO DE FUNIL (spec 17 passo 3) ────────────────────────────────
         //
         // Aqui, e não dentro de cada handler: `moveLeadHandler` e irmãos servem
@@ -787,7 +805,8 @@ function wrapMcpTool(
         }
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "unknown_error";
+        // A mesma função do servidor MCP para a mensagem da exceção.
+        const message = err instanceof Error ? mensagemDaExcecao(input.ctx, def, err) : "unknown_error";
         void auditMcpToolCall({
           ctx: input.ctx,
           toolName: def.name,

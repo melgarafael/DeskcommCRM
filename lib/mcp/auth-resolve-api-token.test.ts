@@ -58,7 +58,7 @@ interface LinhaDoToken {
   scopes: unknown;
   revoked_at: string | null;
   expires_at: string | null;
-  created_by: string;
+  created_by: string | null;
   organizations: { status: string };
 }
 
@@ -85,6 +85,30 @@ interface Registro {
   idsAtualizados: unknown[];
 }
 
+/** O acesso atual de quem criou o token. O padrão é o administrador ativo da empresa. */
+interface Vinculo {
+  papel: string | null;
+  plataforma: string | null;
+  erro: "user_organizations" | "platform_admins" | null;
+  consultas: Array<{ tabela: string; filtros: Array<[string, unknown]> }>;
+}
+const vinculo: Vinculo = { papel: "admin", plataforma: null, erro: null, consultas: [] };
+
+function leituraDoVinculo(tabela: "user_organizations" | "platform_admins") {
+  const filtros: Array<[string, unknown]> = [];
+  vinculo.consultas.push({ tabela, filtros });
+  const c: Record<string, unknown> = {};
+  c.select = () => c;
+  c.eq = (coluna: string, valor: unknown) => (filtros.push([coluna, valor]), c);
+  c.is = c.eq;
+  c.maybeSingle = async () => {
+    if (vinculo.erro === tabela) return { data: null, error: { message: "timeout" } };
+    if (tabela === "user_organizations") return { data: vinculo.papel ? { role: vinculo.papel } : null, error: null };
+    return { data: vinculo.plataforma ? { scope: vinculo.plataforma } : null, error: null };
+  };
+  return c;
+}
+
 type Resposta = { data: LinhaDoToken | null; error: { message: string } | null };
 
 /**
@@ -95,6 +119,7 @@ type Resposta = { data: LinhaDoToken | null; error: { message: string } | null }
 function adminDeTokens(resposta: Resposta, reg: Registro) {
   return {
     from: (tabela: string) => {
+      if (tabela === "user_organizations" || tabela === "platform_admins") return leituraDoVinculo(tabela);
       if (tabela !== "api_tokens") throw new Error(`tabela inesperada: ${tabela}`);
       return {
         select: (colunas: string) => {
@@ -159,6 +184,7 @@ async function recusaMcp(authHeader: string | null) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  Object.assign(vinculo, { papel: "admin", plataforma: null, erro: null, consultas: [] });
 });
 
 describe("resolveApiToken — os cinco motivos de recusa", () => {
@@ -464,4 +490,84 @@ describe("token da conexão OAuth (`aud:mcp`) só vale no `/api/mcp`", () => {
     armar(achou(linhaViva({ scopes: ["mcp:read", "role:admin"] })));
     await expect(resolveApiToken(PLAINTEXT)).resolves.toMatchObject({ id: TOKEN_ID });
   });
+});
+
+describe("o token de uma pessoa acompanha o vínculo dela com a empresa", () => {
+  const doGerente = () => linhaViva({ scopes: ["mcp:read", "mcp:write", "role:manager"] });
+
+  it("vínculo ativo com papel suficiente: vale como foi emitido, com uma consulta só", async () => {
+    vinculo.papel = "manager";
+    armar(achou(doGerente()));
+    await expect(validateBearerToken(`Bearer ${PLAINTEXT}`)).resolves.toMatchObject({ role: "manager" });
+    expect(vinculo.consultas).toEqual([
+      {
+        tabela: "user_organizations",
+        filtros: [["organization_id", ORG_ID], ["user_id", CRIADOR_ID], ["revoked_at", null]],
+      },
+    ]);
+  });
+
+  it("sem vínculo ativo: 401 que ensina a emitir outro, e sem registrar uso", async () => {
+    vinculo.papel = null;
+    const reg = armar(achou(doGerente()));
+    expect(await recusaMcp(`Bearer ${PLAINTEXT}`)).toEqual({
+      mcpCode: -32001,
+      httpStatus: 401,
+      message:
+        "The person who created this token no longer has access to this organization. Ask an admin to issue a new token.",
+    });
+    expect(reg.updates).toEqual([]);
+  });
+
+  it("papel atual menor que o do token: papel, ator e escopos ficam no papel atual", async () => {
+    vinculo.papel = "agent";
+    armar(achou(doGerente()));
+    await expect(validateBearerToken(`Bearer ${PLAINTEXT}`)).resolves.toMatchObject({
+      role: "agent",
+      actor: { type: "api_token", role: "agent" },
+      scopes: ["mcp:read", "mcp:write", "role:agent"],
+    });
+  });
+
+  it("papel atual maior que o do token não aumenta o token", async () => {
+    armar(achou(linhaViva({ scopes: ["mcp:read", "role:viewer"] })));
+    await expect(validateBearerToken(`Bearer ${PLAINTEXT}`)).resolves.toMatchObject({ role: "viewer" });
+  });
+
+  it("administrador da plataforma, sem vínculo com a empresa: vale como foi emitido", async () => {
+    Object.assign(vinculo, { papel: null, plataforma: "full" });
+    armar(achou(doGerente()));
+    await expect(validateBearerToken(`Bearer ${PLAINTEXT}`)).resolves.toMatchObject({ role: "manager" });
+  });
+
+  it("suporte de leitura da plataforma não sustenta token", async () => {
+    Object.assign(vinculo, { papel: null, plataforma: "support_readonly" });
+    armar(achou(doGerente()));
+    expect(await reasonDe(PLAINTEXT)).toBe("revoked");
+  });
+
+  it("token sem pessoa e chave de integração valem pelos próprios escopos, sem consulta", async () => {
+    vinculo.papel = null;
+    armar(achou(linhaViva({ created_by: null })));
+    await expect(resolveApiToken(PLAINTEXT)).resolves.toMatchObject({ createdBy: null });
+    armar(achou(linhaViva({ scopes: ["mcp:read", "mcp:write", "role:agent", "integration:parceiro"] })));
+    await expect(validateBearerToken(`Bearer ${PLAINTEXT}`)).resolves.toMatchObject({ role: "agent" });
+    expect(vinculo.consultas).toEqual([]);
+  });
+
+  it("a marca de integração não dispensa o vínculo acima do papel da chave de integração", async () => {
+    vinculo.papel = null;
+    armar(achou(linhaViva({ scopes: ["mcp:write", "role:admin", "integration:parceiro"] })));
+    expect(await reasonDe(PLAINTEXT)).toBe("revoked");
+  });
+
+  it.each(["user_organizations", "platform_admins"] as const)(
+    "consulta a %s que falha é 500: nem acesso, nem token inválido",
+    async (tabela) => {
+      Object.assign(vinculo, { papel: null, erro: tabela });
+      const reg = armar(achou(doGerente()));
+      expect(await recusaMcp(`Bearer ${PLAINTEXT}`)).toMatchObject({ mcpCode: -32603, httpStatus: 500 });
+      expect(reg.updates).toEqual([]);
+    },
+  );
 });
