@@ -28,7 +28,8 @@ vi.mock("@/lib/financeiro/recorrencia-do-negocio", () => ({
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
 
 import { registraEncerramentoDemanda } from "@/lib/leads/encerramento";
-import { ORG_ID, OUTRA_ORG, PIPE, USER_ID, authOk, etapa, funil, makeDb, negocio } from "@/tests/helpers/stages-db-double";
+import { reabrirPerdidoRecente } from "@/lib/leads/reabrir-perdido";
+import { ORG_ID, OUTRA_ORG, PIPE, USER_ID, authOk, etapa, funil, funilRow, makeDb, negocio } from "@/tests/helpers/stages-db-double";
 
 const ctx = { params: Promise.resolve({ id: PIPE }) };
 
@@ -189,6 +190,73 @@ describe("GET /api/v1/pipelines/[id]/stages/win-rates", () => {
     const { GET } = await import("./route");
     const body = (await (await GET(reqGet(), ctx)).json()) as { data: { taxas: Array<{ etapa_id: string }> } };
     expect(body.data.taxas.find((t) => t.etapa_id === "e2")).toMatchObject({ total: 10, ganhos: 4, percentual: 40 });
+  });
+
+  /**
+   * A linha da reabertura também sai do ESCRITOR (`reabrirPerdidoRecente`: o
+   * contato voltou a escrever e o funil está com a opção ligada).
+   */
+  async function reabre(db: ReturnType<typeof makeDb>, leadId: string, diasAtras: number) {
+    db.tabelas.crm_leads.push({
+      ...negocio(leadId, "e4"),
+      status: "lost",
+      contact_id: `c-${leadId}`,
+      lost_from_stage_id: "e2",
+      lost_reason: "preco",
+      closed_at: instante(10),
+    } as never);
+    const reaberto = await reabrirPerdidoRecente(db.client as never, {
+      organizationId: ORG_ID,
+      contactId: `c-${leadId}`,
+      conversationId: "conversa",
+      pipelineId: PIPE,
+      stageIdDeEntrada: "e1",
+    });
+    expect(reaberto).toMatchObject({ leadId, stageId: "e2" });
+    const linha = db.tabelas.crm_lead_activities.at(-1)!;
+    expect(linha).toMatchObject({ lead_id: leadId, type: "lead_reopened" });
+    linha.performed_at = instante(diasAtras);
+  }
+
+  const comReabertura = () =>
+    makeDb({
+      stages: funil(),
+      pipelines: [funilRow({ id: PIPE, name: "Vendas", settings: { reabrir_perdido_dias: 30 } } as never)],
+    });
+
+  it("perdido que voltou a conversar está aberto: 6 ganhos e 8 perdidos, 4 deles reabertos → 60%, não 43%", async () => {
+    authOk();
+    const db = comReabertura();
+    for (let i = 0; i < 6; i++) db.tabelas.crm_lead_activities.push(...trajetoria(`g${i}`, "e2", "e3"));
+    for (let i = 0; i < 8; i++) {
+      db.tabelas.crm_lead_activities.push(atividade(`p${i}`, "e1", "e2", 30));
+      await fecha(db, `p${i}`, "lost");
+      if (i < 4) await reabre(db, `p${i}`, 5);
+    }
+    const { GET } = await import("./route");
+    const body = (await (await GET(reqGet(), ctx)).json()) as { data: { taxas: Array<{ etapa_id: string }> } };
+    expect(body.data.taxas.find((t) => t.etapa_id === "e2")).toEqual({
+      etapa_id: "e2",
+      total: 10,
+      ganhos: 6,
+      percentual: 60,
+      sugestao: 60,
+    });
+  });
+
+  it("reaberto e perdido de novo é UMA perda; reaberto e ganho é um ganho", async () => {
+    authOk();
+    const db = comReabertura();
+    for (const [lead, desfecho] of [["p", "lost"], ["g", "won"]] as const) {
+      db.tabelas.crm_lead_activities.push(atividade(lead, "e1", "e2", 30));
+      await fecha(db, lead, "lost");
+      await reabre(db, lead, 5);
+      await fecha(db, lead, desfecho);
+      db.tabelas.crm_lead_activities.at(-1)!.performed_at = instante(2);
+    }
+    const { GET } = await import("./route");
+    const body = (await (await GET(reqGet(), ctx)).json()) as { data: { taxas: Array<{ etapa_id: string }> } };
+    expect(body.data.taxas.find((t) => t.etapa_id === "e2")).toMatchObject({ total: 2, ganhos: 1, percentual: 50 });
   });
 
   it("encerramento de atendimento (mesmo tipo, sem etapa) não gasta o teto de leitura", async () => {

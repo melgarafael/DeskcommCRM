@@ -242,6 +242,7 @@ export const crmGetFunnelReport: McpToolDefinition<typeof funnelReportShape> = {
   category: "read",
   requiresRole: "manager",
   requiresScope: "mcp:read",
+  camposDeFiltro: ["funil_id"],
   tetoPorMinuto: TETO_DO_RELATORIO_POR_MINUTO,
   handler: async (input, ctx) => {
     let janela: { from: string; to: string };

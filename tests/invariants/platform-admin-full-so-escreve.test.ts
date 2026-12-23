@@ -225,9 +225,9 @@ describe("0529 — support_readonly não escreve na fatia 1 do #2115", () => {
     expect(writeCountAs(FULL_0529, `update public.messages set body = 'escrito pelo full' where id = '${MSG_0529}'`)).toBe(1);
   });
 
-  it("messages: DELETE 0 como support_readonly; a sonda some como full", () => {
+  it("messages: DELETE é do servidor (9792) — 0 como support_readonly e como full", () => {
     expect(writeCountAs(READONLY_0529, `delete from public.messages where id = '${MSG_PROBE_0529}'`)).toBe(0);
-    expect(writeCountAs(FULL_0529, `delete from public.messages where id = '${MSG_PROBE_0529}'`)).toBe(1);
+    expect(writeCountAs(FULL_0529, `delete from public.messages where id = '${MSG_PROBE_0529}'`)).toBe(0);
   });
 
   it("messages: INSERT negado por RLS como support_readonly; o full passa da RLS e para na trigger", () => {

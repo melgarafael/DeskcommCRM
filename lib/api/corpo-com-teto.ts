@@ -19,12 +19,27 @@
  * Node do Next 16 o `Response` é o do undici, e `.formData()` (multipart
  * inclusive) e `.text()` funcionam nele como funcionariam na Request.
  */
+import type { NextResponse } from "next/server";
+
 import { fail } from "@/lib/api/wrappers";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 
+/**
+ * Aviso de loja, de cobrança ou de pagamento: ids e um pedido em JSON. 1 MiB é
+ * folga larga sobre isso.
+ */
+export const TETO_DO_AVISO = 1_048_576;
+
+/**
+ * Aviso de canal de conversa. A API oficial documenta carga de até 3 MB; o canal
+ * por QR Code manda a mídia por URL, e no JSON vai só a miniatura. 10 MiB fica
+ * acima dos dois.
+ */
+export const TETO_DO_AVISO_DE_CANAL = 10 * 1_048_576;
+
 interface Opcoes {
-  requestId: string;
+  requestId?: string;
   idioma?: Idioma;
   headers?: HeadersInit;
   /** A recusa por tamanho no vocabulário da rota, JÁ traduzida. */
@@ -33,7 +48,7 @@ interface Opcoes {
   codigo?: string;
 }
 
-export type CorpoComTeto = { ok: true; corpo: Response } | { ok: false; response: Response };
+export type CorpoComTeto = { ok: true; corpo: Response } | { ok: false; response: NextResponse };
 
 export async function lerCorpoComTeto(
   req: Request,
@@ -42,7 +57,7 @@ export async function lerCorpoComTeto(
 ): Promise<CorpoComTeto> {
   const { requestId, headers } = opcoes;
   const t = (texto: string) => traduzir(texto, opcoes.idioma ?? IDIOMA_PADRAO);
-  const recusa = (response: Response): CorpoComTeto => ({ ok: false, response });
+  const recusa = (response: NextResponse): CorpoComTeto => ({ ok: false, response });
   const grande = () =>
     recusa(
       fail(
