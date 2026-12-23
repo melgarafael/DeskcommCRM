@@ -47,8 +47,8 @@ import {
   decodificarCsv,
   mapHeader,
   mapLinha,
-  parseCsv,
 } from "@/lib/contacts/csv";
+import { lerCsvDeImportacao } from "@/lib/csv/texto";
 import { normalizarTag, normalizarTags } from "@/lib/contacts/tag-normalizada";
 import { acrescentarEtiquetasAoContato } from "./etiquetas-do-existente";
 import { contactCreateSchemaDoPais } from "@/lib/schemas";
@@ -79,6 +79,15 @@ interface ImportSummary {
   tagged_existing?: number;
   /** #5296 — quantas etiquetas foram acrescentadas, somando todos os contatos. */
   tags_added?: number;
+  /**
+   * #6227 — quantos contatos desta leva ENTRARAM na lista: ganharam a etiqueta
+   * da leva nesta importação. Contato NOVO conta (nasce com ela); o que JÁ
+   * existia conta só quando a etiqueta da leva era NOVA para a ficha — quem já
+   * tinha a etiqueta e recebeu outra qualquer ficou de fora. Repetir a MESMA
+   * planilha conta zero: ninguém ganha a etiqueta de novo. Ausente quando a
+   * leva não tem etiqueta — sem ela não há "esta lista" para entrar.
+   */
+  entraram_na_lista?: number;
   errors: LinhaErro[];
 }
 
@@ -200,8 +209,11 @@ export async function POST(req: NextRequest): Promise<Response> {
   if ("erro" in decodificado) {
     return fail("validation_failed", t(decodificado.erro), 422, { requestId });
   }
-  const text = decodificado.texto;
-  const rows = parseCsv(text);
+  const csv = lerCsvDeImportacao(decodificado.texto);
+  if (csv.erro !== undefined) {
+    return fail("validation_failed", t(csv.erro), 422, { requestId });
+  }
+  const rows = csv.linhas.map(({ cells }) => cells);
   if (rows.length < 2) {
     return fail("validation_failed", t("CSV vazio ou sem linhas de dados."), 422, { requestId });
   }
@@ -265,6 +277,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       imported: 0,
       skipped_duplicates: 0,
       ...(acrescentarEtiquetas ? { tagged_existing: 0, tags_added: 0 } : {}),
+      ...(etiquetaDaLeva !== null ? { entraram_na_lista: 0 } : {}),
       errors,
     };
     return ok(resumo, { requestId });
@@ -390,6 +403,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   // "pulado", e o resumo precisa dizer quantos foram e quantas etiquetas.
   let taggedExisting = 0;
   let tagsAdded = 0;
+  // #6227 — quem ENTROU na lista desta leva (ganhou a etiqueta da leva agora).
+  let entraramNaLista = 0;
 
   for (const { linha, contato } of candidatos) {
     const phone = contato.phone_number as string | undefined;
@@ -435,6 +450,11 @@ export async function POST(req: NextRequest): Promise<Response> {
       if (resultado.tipo === "acrescentado") {
         taggedExisting += 1;
         tagsAdded += resultado.adicionadas;
+        // #6227 — entrou na lista se a etiqueta da leva era NOVA para a ficha:
+        // quem já a tinha recebeu outra etiqueta qualquer, e continua na lista
+        // que já estava — não "entrou" agora. Por isso a repetição da MESMA
+        // planilha conta zero: a etiqueta da leva já estava em todas.
+        if (etiquetaDaLeva !== null && !tagsAtuais.includes(etiquetaDaLeva)) entraramNaLista += 1;
         // A repetição da MESMA linha na planilha (ou outra linha do mesmo
         // contato) não pode recontar a etiqueta que este lote acabou de somar.
         // O cache recebe o que ficou gravado (inclusive depois de uma
@@ -481,7 +501,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       // `contacts_cpf_consistency` recusa a linha se só um dos dois existir
       // (#2522). Sem cifra disponível a linha segue SEM CPF, em vez de voltar
       // em `errors` e parar a reimportação inteira.
-      Object.assign(insertRow, await camposCpfParaGravar(supabase, contato.cpf as string));
+      Object.assign(insertRow, await camposCpfParaGravar(supabase, contato.cpf as string, perfil.documento));
     }
 
     const { data: criado, error: insErr } = await supabase
@@ -502,6 +522,9 @@ export async function POST(req: NextRequest): Promise<Response> {
 
     imported += 1;
     const idCriado = (criado as { id: string }).id;
+    // #6227 — o contato novo nasce com a etiqueta da leva (o insert acima a
+    // põe primeira na coluna `tags`): ele entrou na lista agora.
+    if (etiquetaDaLeva !== null) entraramNaLista += 1;
     if (phone) existentes.add(`tel:${phone}`);
     if (email) existentes.add(`email:${email.toLowerCase()}`);
     // #6221 — as linhas seguintes DESTE lote precisam do id e das etiquetas de
@@ -576,6 +599,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       ...(acrescentarEtiquetas
         ? { tagged_existing: taggedExisting, tags_added: tagsAdded }
         : {}),
+      ...(etiquetaDaLeva !== null ? { entraram_na_lista: entraramNaLista } : {}),
       erros: errors.length,
     },
   });
@@ -585,6 +609,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     imported,
     skipped_duplicates: skippedDuplicates,
     ...(acrescentarEtiquetas ? { tagged_existing: taggedExisting, tags_added: tagsAdded } : {}),
+    ...(etiquetaDaLeva !== null ? { entraram_na_lista: entraramNaLista } : {}),
     errors,
   };
   return ok(resumo, { requestId });

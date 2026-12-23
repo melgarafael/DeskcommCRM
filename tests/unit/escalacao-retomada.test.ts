@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { devolverAtendimentoAoAgente, type OrigemDaRetomada } from "@/lib/escalacao/retomada";
 import type { Actor } from "@/lib/api/handlers/types";
+import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn().mockResolvedValue(undefined) }));
 // A limpeza do setor tem a sua própria prova (`devolucao-limpa-setor-da-ia.test.ts`);
@@ -24,7 +25,9 @@ const limparSetor = vi.fn();
 vi.mock("@/lib/atendimento/setor-da-conversa", () => ({
   limparSetorDaIaNaDevolucao: (...a: unknown[]) => limparSetor(...a),
 }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ cliente: "servico" }) }));
+// O cliente de serviço enxerga o MESMO cenário do dublê da sessão (`fazerSupabase` liga os dois).
+const servico = vi.hoisted(() => ({ cliente: "servico", from: (_tabela: string): unknown => undefined }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => servico }));
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const CONV = "44444444-4444-4444-8444-444444444444";
@@ -74,6 +77,11 @@ interface CenarioBanco {
    * como o Postgres faria.
    */
   marcaNaEscrita?: boolean;
+  /**
+   * `contacts.consent` como está NA HORA DA ESCRITA — a recusa do titular que
+   * chega entre a leitura e a escrita. Ausente = a escrita não devolve `consent`.
+   */
+  consentNaEscrita?: Record<string, unknown>;
   /**
    * Sinal humano DEPOIS do corte do cron, como está na hora da escrita (cron
    * handoff-devolucao): `fn_conversation_return_to_ai` responde `false`.
@@ -125,7 +133,8 @@ function fazerSupabase(cenario: CenarioBanco, cap: Captura) {
           }
           const condicionado = filtros.some(([c, v]) => c === "ai_opt_out" && v === false);
           const casa = !(condicionado && cenario.marcaNaEscrita === true);
-          return Promise.resolve({ data: casa ? { id: CONTATO } : null, error: null });
+          const linha = { id: CONTATO, ...(cenario.consentNaEscrita ? { consent: cenario.consentNaEscrita } : {}) };
+          return Promise.resolve({ data: casa ? linha : null, error: null });
         }
         if (ehUpdate) {
           const casa = cenario.updateDaConversaCasa ?? true;
@@ -161,8 +170,13 @@ function fazerSupabase(cenario: CenarioBanco, cap: Captura) {
     return chain;
   };
 
+  servico.from = from;
   return {
-    from,
+    // A memória durável do lead é escrita só pelo servidor: a sessão não passa por ela.
+    from: (tabela: string) => {
+      if (tabela === "lead_checkpoints") throw new Error("lead_checkpoints pelo cliente da sessão");
+      return from(tabela);
+    },
     rpc: (fn: string, args: Record<string, unknown>) => {
       if (fn === "fn_conversation_patch") {
         // O dublê faz o que a função faz (#6122): grava e remove SÓ as chaves
@@ -895,7 +909,7 @@ describe("a marca da retomada e a classificação da IA", () => {
     expect(limparSetor.mock.calls[0]![0]).toMatchObject({
       organizationId: ORG,
       conversationId: CONV,
-      admin: { cliente: "servico" },
+      admin: servico,
       ator: { tipo: "user", userId: ATENDENTE },
     });
   });
@@ -907,5 +921,125 @@ describe("a marca da retomada e a classificação da IA", () => {
     const res = await retomarComo(cenarioComAtendimentoHumano(), cap, { limparClassificacaoDaIa: true });
     expect(res.ok).toBe(true);
     expect(cap.rpc.map((r) => r.fn)).toContain("emit_event");
+  });
+});
+
+// ─── A RECUSA DO ATENDIMENTO AUTOMATIZADO ───────────────────────────────────
+//
+// A regra: o contato cujo titular recusou o atendimento automatizado
+// (`contacts.consent.automated_service`) não é devolvido ao agente pela
+// devolução (botão, encerramento, comando, ferramenta e devolução por prazo);
+// a conversa continua com a equipe. Quem registra a recusa é o
+// formulário de captação (`fn_authorize_ai_form_capture`), e a devolução a lê
+// onde ela está gravada.
+//
+// Cada linha da tabela é a forma como UM chamador chama a função. Todos passam
+// pela mesma porta, e é nela que a regra mora.
+describe("a devolução respeita a recusa do atendimento automatizado", () => {
+  const RECUSA = { automated_service: { declined_at: "2026-12-01T10:00:00Z", source: "formulario:f1" } };
+  const contatoQueRecusou = (consent: Record<string, unknown> = RECUSA) => ({
+    id: CONTATO,
+    ai_opt_out: false,
+    force_human: true,
+    consent,
+  });
+  const SISTEMA: Actor = { type: "webhook_source", id: "sistema" };
+
+  type Entrada = Parameters<typeof devolverAtendimentoAoAgente>[1];
+  function devolver(cenario: CenarioBanco, cap: Captura, actor: Actor, entrada: Omit<Entrada, "conversationId">) {
+    return devolverAtendimentoAoAgente(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      { supabase: fazerSupabase(cenario, cap) as any, organizationId: ORG, actor, requestId: "req-1" },
+      { conversationId: CONV, ...entrada },
+    );
+  }
+
+  const CHAMADORES: Array<[string, Actor, Omit<Entrada, "conversationId">, Record<string, unknown>]> = [
+    ["botão da tela e encerrar devolvendo", USUARIO, { expectedAssignee: ATENDENTE, limparClassificacaoDaIa: true }, {}],
+    [
+      "devolução por prazo vencido",
+      SISTEMA,
+      {
+        origem: { automatica: { minutos: 60 } },
+        expectedAssignee: ATENDENTE,
+        semSinalHumanoDesde: "2026-12-01T09:00:00Z",
+      },
+      {},
+    ],
+    ["comando #on do celular", SISTEMA, { limparClassificacaoDaIa: true }, {}],
+    ["tool chamada por pessoa ou integração", USUARIO, { limparClassificacaoDaIa: true }, {}],
+    ["devolução da passagem técnica", SISTEMA, { expectedAssignee: null }, { assigned_to_user_id: null, assignee_kind: "ai" }],
+  ];
+
+  it.each(CHAMADORES)("%s: o contato segue com a equipe e nada é escrito", async (_nome, actor, entrada, conversa) => {
+    const cap = novaCaptura();
+    const res = await devolver(
+      cenarioComAtendimentoHumano({ conversa: conversaPassadaAHumano(conversa), contato: contatoQueRecusou() }),
+      cap,
+      actor,
+      entrada,
+    );
+
+    expect(res.ok, "devolveu ao agente o contato cujo titular recusou").toBe(false);
+    if (!res.ok) expect(res.erro).toBe(RECUSA_DO_ATENDIMENTO_AUTOMATIZADO);
+    // `force_human` intacto, nada reautorizado, dono e silêncio como estavam.
+    expect(cap.updates).toEqual([]);
+    expect(cap.inserts).toEqual([]);
+    expect(cap.rpc).toEqual([]);
+  });
+
+  // FALHA FECHADA: com o campo presente, só a concessão explícita e bem formada
+  // libera. Um formato que a leitura não reconhece não pode virar devolução.
+  it.each<[string, unknown]>([
+    ["`granted: false`", { granted: false }],
+    ["booleano solto `automated_service: false`", false],
+    ["`granted` em texto: \"false\"", { granted: "false" }],
+    ["`granted` em texto: \"true\"", { granted: "true" }],
+    ["objeto vazio", {}],
+    ["concessão com recusa posterior", { granted: true, declined_at: "2026-12-01T10:00:00Z" }],
+  ])("formato %s: conta como recusa e nada é escrito", async (_nome, valor) => {
+    const cap = novaCaptura();
+    const res = await devolver(
+      cenarioComAtendimentoHumano({ contato: contatoQueRecusou({ automated_service: valor }) }),
+      cap,
+      USUARIO,
+      {},
+    );
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.erro).toBe(RECUSA_DO_ATENDIMENTO_AUTOMATIZADO);
+    expect(cap.updates).toEqual([]);
+  });
+
+  it.each([
+    ["consentiu", { automated_service: { granted: true } }],
+    ["recusou só marketing", { marketing: { declined_at: "2026-12-01T10:00:00Z" } }],
+    ["ninguém perguntou", {}],
+    ["campo nulo", { automated_service: null }],
+  ])("controle — %s: continua sendo devolvido", async (_nome, consent) => {
+    const cap = novaCaptura();
+    const res = await devolver(cenarioComAtendimentoHumano({ contato: contatoQueRecusou(consent) }), cap, USUARIO, {});
+    expect(res.ok).toBe(true);
+    expect(cap.updates).toContainEqual({ tabela: "contacts", valores: { force_human: false } });
+  });
+
+  it("recusa registrada ENTRE a leitura e a escrita: a trava volta e nada é devolvido", async () => {
+    const cap = novaCaptura();
+    const res = await devolver(
+      cenarioComAtendimentoHumano({ contato: contatoQueRecusou({}), consentNaEscrita: RECUSA }),
+      cap,
+      USUARIO,
+      {},
+    );
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.erro).toBe(RECUSA_DO_ATENDIMENTO_AUTOMATIZADO);
+    expect(cap.updates.filter((u) => u.tabela === "contacts").at(-1)).toEqual({
+      tabela: "contacts",
+      valores: { force_human: true },
+    });
+    expect(escritasDaConversa(cap).at(-1)?.valores.metadata).not.toHaveProperty("ia_retomada");
+    expect(escritaDoComando(cap)).toBeUndefined();
+    expect(cap.inserts).toEqual([]);
+    expect(cap.rpc).toEqual([]);
   });
 });

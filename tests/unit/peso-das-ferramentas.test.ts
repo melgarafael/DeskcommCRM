@@ -99,7 +99,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
       "#4544: a leitura devolve url_assinada de vida curta (+105) — a descrição precisa dizer QUANDO entregar o arquivo (voucher, contrato, foto de documento) e que o link EXPIRA, senão o agente promete um endereço que morre; e continua dizendo que imagem/binário NÃO é transcrito e que o teto é por chamada",
   },
   "crm_list_pipelines": { tokens: 118, motivo: "#4667: a descrição passou a dizer que a lista traz os CAMPOS do funil (key/label/type/escopo/options[].value) e que em `custom_fields` se usa a key daí; sem isso o agente inventava a chave" },
-  "crm_get_pipeline_forecast": { tokens: 281, motivo: "#4322: a descrição passou a dizer que `truncado: true` marca valores parciais quando o funil passa do teto de leitura; sem isso o agente apresenta um recorte como o total" },
+  "crm_get_pipeline_forecast": { tokens: 299, motivo: "#4322: a descrição passou a dizer que `truncado: true` marca valores parciais quando o funil passa do teto de leitura; sem isso o agente apresenta um recorte como o total. +18 de `vencidos`, que já está somado em meses e totais; sem isso o agente soma de novo" },
   "crm_search_knowledge": { tokens: 250, motivo: BASE },
   "crm_list_knowledge_sources": { tokens: 86, motivo: BASE },
   "crm_list_improvement_proposals": { tokens: 85, motivo: BASE },
@@ -125,13 +125,14 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_consultar_receita": { tokens: 403, motivo: BASE },
   "crm_list_privacy_requests": { tokens: 248, motivo: BASE },
   "crm_get_prospecting_site_audit": { tokens: 220, motivo: BASE },
-  "crm_list_stages": { tokens: 312, motivo: "+57 de description e agent_stage_hint no retorno (#4319, recorte do #3915): o Operador precisa do CRITÉRIO da etapa para decidir para onde mover o card" },
+  "crm_list_stages": { tokens: 330, motivo: "+57 de description e agent_stage_hint no retorno (#4319, recorte do #3915): o Operador precisa do CRITÉRIO da etapa para decidir para onde mover o card; +18 do parâmetro opcional incluir_fluxos e do campo fluxos na descrição (#6436, #6528): os fluxos de follow-up da etapa só vêm para quem pede" },
   "crm_list_tags": { tokens: 111, motivo: BASE },
   "crm_list_message_templates": { tokens: 146, motivo: BASE },
   "crm_render_message_template": { tokens: 597, motivo: BASE },
   "crm_list_webhook_sources": { tokens: 82, motivo: BASE },
   "crm_list_webhook_source_events": { tokens: 229, motivo: BASE },
   "crm_get_channel_status": { tokens: 94, motivo: "#5427, @diogoamorim2: estado da conexão de cada número, sem entrada; só leitura" },
+  "crm_get_funnel_report": { tokens: 650, motivo: "ferramenta nova: o relatório do funil num período, para quem gerencia (`apenasHumano`, papel manager, fora do turno do agente). A descrição carrega a régua: o que mede, o que NÃO mede, o formato das datas e que a origem é dado de terceiro. +94 da revisão a frio, MEDIDO pelo próprio teste: a descrição passou a dizer que período já encerrado sai APROXIMADO (e onde a resposta diz o que distorce), os dois motivos de `taxa null`, e que a origem pode conter o que alguém digitou ali (2026-12-22). +15 da prova por chamada real, MEDIDO pelo próprio teste: um cliente de verdade apresentou a taxa de uma passagem como a conversão do funil, e a lista do que NÃO mede passou a abrir com a taxa do funil inteiro (2026-12-22)" },
   "crm_get_ignored_device_messages": { tokens: 228, motivo: "mensagens do aparelho a ignorar, por canal: leitura da lista; só administrador, fora do turno do agente (`apenasHumano`)" },
   "crm_set_ignored_device_messages": { tokens: 362, motivo: "mensagens do aparelho a ignorar, por canal: grava a lista (texto que a mensagem contém); só administrador, fora do turno do agente (`apenasHumano`)" },
   "crm_list_automation_rules": { tokens: 99, motivo: BASE },
@@ -378,7 +379,14 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // o aviso de que ele expira). MEDIDO pelo próprio teste nesta árvore, não
 // somado à mão: 51404.
 // Feegow (#4783): 55772 no catálogo combinado, medidos pelo teste após o merge da main 322bdb10f2.
-const TETO_TOTAL = 55772;
+// +18 de `vencidos` em `crm_get_pipeline_forecast`. MEDIDO pelo próprio teste nesta árvore: 55790.
+// +18 de `incluir_fluxos` em `crm_list_stages` (#6436). MEDIDO pelo próprio teste nesta árvore: 55808.
+// +541 de `crm_get_funnel_report` (relatório do funil por período, só de gestão). MEDIDO pelo
+// próprio teste nesta árvore (o total impresso na falha foi 56349), não somado à mão.
+// +94 na mesma ferramenta (período encerrado, `taxa null`, origem). MEDIDO pelo próprio teste: 56443.
+// +15 na mesma ferramenta (cada taxa é de UMA passagem; não há taxa do funil inteiro). MEDIDO pelo
+// próprio teste: 56458.
+const TETO_TOTAL = 56458;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

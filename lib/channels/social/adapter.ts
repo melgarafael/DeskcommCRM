@@ -1,8 +1,8 @@
-import { MAX_MEDIA_BYTES, MediaTooLargeError } from "@/lib/messaging/media/types";
+import { lerMidiaComTeto } from "@/lib/messaging/media/ler-midia-com-teto";
 import { z } from "zod";
+import { fetchNoEnderecoConferido } from "@/lib/automation/outbound-fetch";
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
 import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
-import { zernioBaseUrl } from "../zernio/credentials";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { zernioAdapter } from "../adapters/zernio";
 import { zernioCredsForAccountId } from "../zernio/credentials";
@@ -79,44 +79,17 @@ export const socialAdapter: ChannelAdapter = {
   async fetchInboundMedia(input) {
     const url = new URL(input.url);
     assertSafeOutboundUrl(url.toString());
-    await assertDestinoResolvidoSeguro(url.hostname);
-    const creds = await zernioCredsForAccountId(createAdminClient(), {
-      organizationId: input.organizationId,
-      accountId: input.sessionRef,
-    });
-    if (!creds) throw new Error("Credencial indisponível para baixar a mídia.");
-    // Only the provider's own media endpoint receives its API key, never a CDN or redirect.
-    const providerMedia =
-      url.origin === new URL(zernioBaseUrl()).origin && url.pathname.startsWith("/api/v1/");
-    const response = await fetch(url, {
-      redirect: "error",
-      signal: AbortSignal.timeout(15_000),
-      headers: providerMedia ? { Authorization: `Bearer ${creds.apiKey}` } : {},
-    });
+    const enderecos = await assertDestinoResolvidoSeguro(url.hostname);
+    // Nas redes sociais o anexo é link direto, que não pede chave: só a mídia de
+    // WhatsApp é autenticada no provedor (`../zernio/webhook.ts`).
+    // Um 3xx não é seguido e cai no `!response.ok`.
+    const response = await fetchNoEnderecoConferido(
+      url,
+      { signal: AbortSignal.timeout(15_000) },
+      enderecos,
+    );
     if (!response.ok) throw new Error(`Falha ao baixar mídia (HTTP ${response.status}).`);
-    if (Number(response.headers.get("content-length") ?? 0) > MAX_MEDIA_BYTES) {
-      await response.body?.cancel();
-      throw new MediaTooLargeError();
-    }
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    const reader = response.body?.getReader();
-    if (!reader) throw new Error("A mídia retornou um corpo vazio.");
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        size += value.byteLength;
-        if (size > MAX_MEDIA_BYTES) {
-          await reader.cancel();
-          throw new MediaTooLargeError();
-        }
-        chunks.push(value);
-      }
-    } finally {
-      reader.releaseLock();
-    }
-    const buffer = Buffer.concat(chunks);
+    const buffer = await lerMidiaComTeto(response);
     return {
       buffer,
       mime:

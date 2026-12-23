@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import type { SendMessageInput } from "@/lib/schemas";
-import { criarDubleDoHandler } from "@/tests/helpers/duble-do-handler";
+import { criarDubleDoHandler, ultimoDubleDoHandler } from "@/tests/helpers/duble-do-handler";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const CONV = "22222222-2222-4222-8222-222222222222";
@@ -32,7 +32,8 @@ vi.mock("@/lib/supabase/admin", () => ({
     storage: {
       from: () => ({ createSignedUrl: async () => ({ data: null, error: null }) }),
     },
-    from: () => {
+    from: (tabela: string) => {
+      if (tabela === "messages") return ultimoDubleDoHandler().from(tabela);
       const alvo: Record<string, unknown> = {
         maybeSingle: async () => ({ data: null, error: null }),
       };

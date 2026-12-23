@@ -73,6 +73,7 @@
  */
 
 import { diasAtePrazo, diasDeAtraso, fimDoPrazo, horasAteOFimDoPrazo } from "./sla";
+import { STATUS_ENCERRADOS } from "./types";
 
 export type SlaBucket = "overdue" | "critical" | "warning" | "ok";
 export type RiskLevel = "expired" | "at_risk" | "warning" | "ok";
@@ -81,13 +82,111 @@ export type RiskLevel = "expired" | "at_risk" | "warning" | "ok";
 const JANELA_CRITICA_EM_DIAS = 2;
 /** `horas < 24` — o "menos de um dia" do selo `at_risk`. */
 const JANELA_DE_RISCO_EM_HORAS = 24;
+const DIA_MS = 86_400_000;
+
+/**
+ * Faixa de `due_at` no eixo UTC correspondente a um `SlaBucket`, para a rota
+ * filtrar a consulta ANTES do `.range()` e da contagem (#6581).
+ *
+ * - `overdue` e `critical` dependem só do dia civil de `due_at` frente a `agora`
+ *   e são **exatos** no SQL (`modo: "exato"`): todo registro na faixa cai nesse
+ *   balde e nenhum registro fora dela entra.
+ * - `warning` e `ok` dependem também da fração já consumida entre `received_at`
+ *   e `due_at`; o SQL elimina `overdue`, `critical` (e `due_at IS NULL` em
+ *   `warning`) e `computeSlaBucket` classifica o conjunto reduzido antes do
+ *   corte da página (`modo: "candidatos"`).
+ */
+export type FaixaDeDueAtDoBalde =
+  | { readonly modo: "exato"; readonly aPartirDe?: string; readonly antesDe: string }
+  | { readonly modo: "candidatos"; readonly aPartirDe: string; readonly incluiSemPrazo: boolean };
+
+/** Fronteira da meia-noite UTC do dia civil de `agora`, deslocada em `dias`. */
+function inicioDoDiaUtcIso(agora: Date, deslocamentoEmDias = 0): string {
+  const base = Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), agora.getUTCDate());
+  return new Date(base + deslocamentoEmDias * DIA_MS).toISOString();
+}
+
+export function faixaDeDueAtDoBalde(
+  balde: SlaBucket,
+  agora: Date = new Date(),
+): FaixaDeDueAtDoBalde {
+  const inicioDeHoje = inicioDoDiaUtcIso(agora, 0);
+  const limiteCritico = inicioDoDiaUtcIso(agora, JANELA_CRITICA_EM_DIAS);
+
+  switch (balde) {
+    case "overdue":
+      return { modo: "exato", antesDe: inicioDeHoje };
+    case "critical":
+      return { modo: "exato", aPartirDe: inicioDeHoje, antesDe: limiteCritico };
+    case "warning":
+      return { modo: "candidatos", aPartirDe: limiteCritico, incluiSemPrazo: false };
+    case "ok":
+      return { modo: "candidatos", aPartirDe: limiteCritico, incluiSemPrazo: true };
+  }
+}
+
+/**
+ * Faixa de `due_at` no eixo UTC correspondente a um `RiskLevel`, para o admin
+ * filtrar a consulta ANTES do corte da página (#6759).
+ *
+ * A régua NÃO muda: `computeRiskLevel` continua decidindo o selo de cada linha.
+ * Esta função só recorta o conjunto de CANDIDATOS que pode cair no nível, com a
+ * mesma aritmética de dia civil de `diasDeAtraso` e `fimDoPrazo`:
+ *
+ * - `expired` (`diasDeAtraso > 0` = dia civil de `due_at` antes do dia civil de
+ *   `agora`): exato em `due_at < início do dia UTC de hoje`. `due_at` nulo ou
+ *   ilegível não é `expired` (vira `ok` na régua) e o `lt` o exclui.
+ * - `at_risk` (`horasAteOFimDoPrazo < 24` e não vencido): só pode ser o dia
+ *   civil de hoje (`[início de hoje, início de amanhã)`). É marcado como
+ *   `candidatos` porque no instante EXATO da meia-noite UTC `horas` vale 24, e
+ *   `horas < 24` é falso — a classificação em memória decide essa borda.
+ * - `warning` e `ok`: dependem da fração entre `received_at` e `due_at`; o SQL
+ *   elimina os vencidos (`due_at >= início de hoje`) e a classificação em
+ *   memória decide o nível. `ok` inclui `due_at` nulo (prazo ausente/ilegível).
+ */
+export type FaixaDeDueAtDoNivelDeRisco =
+  | { readonly modo: "exato"; readonly antesDe: string }
+  | {
+      readonly modo: "candidatos";
+      readonly aPartirDe: string;
+      readonly antesDe?: string;
+      readonly incluiSemPrazo: boolean;
+    };
+
+export function faixaDeDueAtDoNivelDeRisco(
+  nivel: RiskLevel,
+  agora: Date = new Date(),
+): FaixaDeDueAtDoNivelDeRisco {
+  const inicioDeHoje = inicioDoDiaUtcIso(agora, 0);
+  const inicioDeAmanha = inicioDoDiaUtcIso(agora, 1);
+
+  switch (nivel) {
+    case "expired":
+      return { modo: "exato", antesDe: inicioDeHoje };
+    case "at_risk":
+      return {
+        modo: "candidatos",
+        aPartirDe: inicioDeHoje,
+        antesDe: inicioDeAmanha,
+        incluiSemPrazo: false,
+      };
+    case "warning":
+      return { modo: "candidatos", aPartirDe: inicioDeHoje, incluiSemPrazo: false };
+    case "ok":
+      return { modo: "candidatos", aPartirDe: inicioDeHoje, incluiSemPrazo: true };
+  }
+}
 
 /** Balde da ORGANIZAÇÃO, em dias civis. Ver o cabeçalho. */
 export function computeSlaBucket(
   dueAt: string | null,
   receivedAt: string,
   agora: Date = new Date(),
+  status?: string,
 ): SlaBucket {
+  // Pedido encerrado (`STATUS_ENCERRADOS`) não tem prazo correndo: mesmo com
+  // `due_at` no passado, o balde é `ok` (#6753).
+  if (status && (STATUS_ENCERRADOS as readonly string[]).includes(status)) return "ok";
   if (!dueAt) return "ok";
   if (diasDeAtraso(dueAt, agora) > 0) return "overdue";
   if (diasAtePrazo(dueAt, agora) < JANELA_CRITICA_EM_DIAS) return "critical";

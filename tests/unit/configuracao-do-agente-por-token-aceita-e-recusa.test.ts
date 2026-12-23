@@ -26,7 +26,7 @@
  * em `lib/api/auth-dual.test.ts`.
  */
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
@@ -84,6 +84,16 @@ async function get(headers?: Record<string, string>): Promise<Response> {
   return GET(req, { params: Promise.resolve({ id: AGENT, vid: VERSION }) });
 }
 
+// Carregar as rotas leva segundos com a máquina ocupada (a de publicar traz o
+// catálogo de ferramentas): fica no preparo, com tempo próprio, e não dentro do
+// tempo do primeiro caso que usa cada uma.
+beforeAll(async () => {
+  await import("@/app/api/v1/ai/agents/[id]/route");
+  await import("@/app/api/v1/ai/agents/[id]/versions/[vid]/route");
+  await import("@/app/api/v1/ai/agents/[id]/publish/route");
+  await import("@/app/api/v1/ai/agents/[id]/versions/[vid]/test/route");
+}, 60_000);
+
 beforeEach(() => {
   vi.clearAllMocks();
   filtros.length = 0;
@@ -115,6 +125,8 @@ describe("configurar o agente por token (issue #2052)", () => {
     expect(res.status).toBe(404);
     expect(validateBearerToken).toHaveBeenCalledWith(
       expect.stringMatching(/^Bearer dsk_abc_def$/),
+      // O id do pedido acompanha: é ele que a linha de log leva quando a conferência não pôde ser feita.
+      { requestId: expect.any(String) },
     );
     // A sessão não é consultada quando há Bearer.
     expect(requireRole).not.toHaveBeenCalled();

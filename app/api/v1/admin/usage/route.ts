@@ -34,6 +34,8 @@ export interface UsageTenantRow {
   ai_cost_cents: number;
   /** Chamadas cujo preço ainda não foi registrado; não equivalem a custo zero. */
   ai_unpriced_count?: number;
+  /** Chamadas bem-sucedidas que caíram na chave paga da OpenAI (reserva da assinatura do ChatGPT). */
+  ai_reserva_da_assinatura_count?: number;
   conversations_count: number;
   /**
    * Nome do agente publicado nesta organização — o de maior prioridade, quando
@@ -153,7 +155,7 @@ export async function GET(req: NextRequest) {
     /** `'ok'` | `'erro'` — a falha não custou nada e não é "sem preço". */
     status?: string | null;
     purpose?: string | null;
-    /** Por onde a transcrição foi feita; a régua de sem-preço olha esta coluna. */
+    /** Por onde o modelo foi escolhido; a régua de sem-preço e a contagem de reserva olham esta coluna. */
     origem_da_escolha?: string | null;
   }
   const lerUso = (tabela: "messages" | "conversations" | "llm_calls", colunas: string) =>
@@ -183,8 +185,8 @@ export async function GET(req: NextRequest) {
         lerUso("conversations", "id, organization_id, created_at"),
         lerUso(
           "llm_calls",
-          // `status`, `purpose` e `origem_da_escolha` só existem aqui pela
-          // contagem de "sem preço": ela usa a mesma régua do orçamento.
+          // `status`, `purpose` e `origem_da_escolha` existem aqui pela contagem
+          // de "sem preço" (a mesma régua do orçamento) e pela de reserva da assinatura.
           "id, organization_id, created_at, input_tokens, output_tokens, cost_cents, status, purpose, origem_da_escolha",
         ),
       ]);
@@ -200,6 +202,7 @@ export async function GET(req: NextRequest) {
   const aiTokensMap = new Map<string, number>();
   const aiCostMap = new Map<string, number>();
   const aiUnpricedMap = new Map<string, number>();
+  const aiReservaMap = new Map<string, number>();
   const msgDayMap = new Map<string, number>();
   const aiCostDayMap = new Map<string, number>();
   const aiTokensDayMap = new Map<string, number>();
@@ -222,6 +225,9 @@ export async function GET(req: NextRequest) {
     // orçamento (`chamadaSemPrecoConta`, em `lib/ai/budget/sem-preco.ts`), que
     // `lib/ai/budget/check.ts` aplica no banco.
     if (chamadaSemPrecoConta(row)) somar(aiUnpricedMap, row.organization_id);
+    // Falha não foi cobrada na chave de reserva: só conta a chamada que deu certo.
+    if (row.status === "ok" && row.origem_da_escolha === "reserva_da_assinatura")
+      somar(aiReservaMap, row.organization_id);
     somar(aiCostDayMap, dia, row.cost_cents ?? 0);
   }
 
@@ -260,6 +266,7 @@ export async function GET(req: NextRequest) {
         ai_tokens_total: aiTokensMap.get(org.id) ?? 0,
         ai_cost_cents: aiCostMap.get(org.id) ?? 0,
         ai_unpriced_count: aiUnpricedMap.get(org.id) ?? 0,
+        ai_reserva_da_assinatura_count: aiReservaMap.get(org.id) ?? 0,
         conversations_count: convsCountMap.get(org.id) ?? 0,
         agent_name: agentNamePorOrg[org.id] ?? null,
       };

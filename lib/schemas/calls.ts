@@ -1,7 +1,16 @@
 import { z } from "zod";
 
+import { NUMERO_DE_DESTINO, normalizarNumeroDeDestino } from "@/lib/voip/numero-de-destino";
+
 export const createCallSchema = z.object({
-  toNumber: z.string().min(8),
+  toNumber: z
+    .string()
+    .transform(normalizarNumeroDeDestino)
+    .pipe(
+      z
+        .string()
+        .regex(NUMERO_DE_DESTINO, 'Use só dígitos, com "+" opcional no começo (8 a 15 dígitos).'),
+    ),
   leadId: z.string().uuid().optional(),
   contactId: z.string().uuid().optional(),
   /**
@@ -20,4 +29,6 @@ export const listCallsQuerySchema = z.object({
     .enum(["ringing", "in_progress", "completed", "no_answer", "busy", "failed", "canceled"])
     .optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
+  page: z.coerce.number().int().min(1).max(100000).optional(),
+  order_dir: z.enum(["asc", "desc"]).default("desc"),
 });

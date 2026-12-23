@@ -13,6 +13,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { PREFIXO_DE_INTEGRACAO } from "@/lib/mcp/auth";
 import { createApiTokenSchema, validateRequest } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -29,13 +30,23 @@ export async function GET(_req: NextRequest): Promise<Response> {
   const { org: activeOrg } = authz;
 
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("api_tokens")
-    .select(SELECT_COLS)
-    .eq("organization_id", activeOrg.orgId)
-    .order("created_at", { ascending: false });
-  if (error) return fail("internal_error", error.message, 500, { requestId });
-  return ok(data ?? [], { requestId });
+  const tokens: Array<Record<string, unknown>> = [];
+  const tamanhoDaFatia = 1000;
+  for (let inicio = 0; ;) {
+    const { data, error } = await supabase
+      .from("api_tokens")
+      .select(SELECT_COLS)
+      .eq("organization_id", activeOrg.orgId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + tamanhoDaFatia - 1);
+    if (error) return fail("internal_error", error.message, 500, { requestId });
+    const fatia = data ?? [];
+    tokens.push(...fatia);
+    if (fatia.length === 0) break;
+    inicio += fatia.length;
+  }
+  return ok(tokens, { requestId });
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
@@ -67,6 +78,16 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail(
       "validation_failed",
       t("O escopo actor:module é reservado aos módulos conectados."),
+      422,
+      { requestId },
+    );
+  }
+
+  // `integration:…` é a marca da chave de integração, emitida só no provisionamento (`lib/tenants/api-key.ts`).
+  if (input.scopes.some((s) => s.startsWith(PREFIXO_DE_INTEGRACAO))) {
+    return fail(
+      "validation_failed",
+      t("O escopo integration é reservado às chaves de integração."),
       422,
       { requestId },
     );

@@ -9,6 +9,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
+
 import { PainelDeProvedores } from "./PainelDeProvedores";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -925,5 +927,277 @@ describe("PainelDeProvedores — o provedor salvo nunca fica em branco (#5910)",
 
     await waitFor(() => expect(patchDoPadrao).toHaveLength(1));
     expect(patchDoPadrao[0]).toMatchObject({ provider: "deepseek", default_model: "deepseek-chat" });
+  });
+});
+
+/**
+ * #4713 — a terceira opção do menu ("Serviço compatível com OpenAI") tem modelo
+ * LIVRE: o `modelId` dela é só o valor inicial. O seletor precisa mostrá-la com
+ * qualquer modelo gravado ou digitado, e os rótulos do menu passam por `t()`.
+ */
+describe("PainelDeProvedores — o serviço compatível com OpenAI no menu da transcrição (#4713)", () => {
+  function pontoDeTranscricao(efetivo: { provider: string; modelId: string }) {
+    return {
+      ...PROVEDORES.pontos[0]!,
+      id: "transcricao_de_audio",
+      rotulo: "Ouvir o áudio do cliente",
+      papel: "perceber",
+      fixo: {
+        razao: "Transcrição não fala a API de chat.",
+        opcoes: [
+          { provider: "openai", modelId: "whisper-1", rotulo: "Automático" },
+          { provider: "elevenlabs", modelId: "scribe_v1", rotulo: "ElevenLabs (Scribe)" },
+          { provider: "custom", modelId: "whisper-1", rotulo: "Serviço compatível com OpenAI", modeloLivre: true },
+        ],
+      },
+      efetivo: {
+        ...efetivo,
+        credentialId: "cred-custom",
+        baseUrl: "https://gateway.da-organizacao.example/v1",
+        languages: ["es"],
+        origem: "binding",
+        porQue: "escolha da organização",
+      },
+    };
+  }
+
+  function dublarCom(ponto: ReturnType<typeof pontoDeTranscricao>) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const data =
+          url === "/api/v1/ai/jev"
+            ? jev(false)
+            : url === "/api/v1/ai/voz"
+              ? { voiceId: null, vozesDisponiveis: [], temCredencial: false }
+              : {
+                  ...PROVEDORES,
+                  papeis: { perceber: { rotulo: "Ver e ouvir", explicacao: "" } },
+                  pontos: [ponto],
+                  podeEditar: true,
+                };
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }),
+    );
+  }
+
+  it("com outro modelo gravado (whisper-large-v3), o seletor mostra a opção — ao abrir e depois de digitar", async () => {
+    dublarCom(pontoDeTranscricao({ provider: "custom", modelId: "whisper-large-v3" }));
+    montar();
+    fireEvent.click(await screen.findByTestId("avancado-perceber"));
+
+    const seletor = screen.getByTestId("servico-transcricao_de_audio");
+    expect(seletor, "o seletor abriu vazio com o modelo gravado").toHaveTextContent("Serviço compatível com OpenAI");
+
+    fireEvent.change(screen.getByTestId("modelo-servico-transcricao_de_audio"), {
+      target: { value: "whisper-large-v3-turbo" },
+    });
+    expect(seletor, "o seletor esvaziou ao digitar o modelo").toHaveTextContent("Serviço compatível com OpenAI");
+  });
+
+  it("em espanhol, o item do menu sai traduzido", async () => {
+    dublarCom(pontoDeTranscricao({ provider: "custom", modelId: "whisper-1" }));
+    render(
+      <IdiomaProvider locale="es">
+        <QueryClientProvider client={new QueryClient()}>
+          <PainelDeProvedores />
+        </QueryClientProvider>
+      </IdiomaProvider>,
+    );
+    fireEvent.click(await screen.findByTestId("avancado-perceber"));
+
+    const seletor = screen.getByTestId("servico-transcricao_de_audio");
+    expect(seletor, "o rótulo do menu não passou por t()").toHaveTextContent("Servicio compatible con OpenAI");
+    expect(seletor).not.toHaveTextContent("Serviço compatível com OpenAI");
+  });
+});
+
+describe("PainelDeProvedores — o serviço compatível com OpenAI no material (#6883)", () => {
+  function dublarEmbedding(credentialId: string | null) {
+    const ponto = {
+      ...PROVEDORES.pontos[0]!,
+      id: "embedding_indexar",
+      rotulo: "Indexar o seu material",
+      papel: "lembrar",
+      fixo: {
+        razao: "O material e a busca usam o mesmo modelo.",
+        opcoes: [
+          { provider: "openai", modelId: "text-embedding-3-small", rotulo: "Automático" },
+          { provider: "custom", modelId: "text-embedding-3-small", rotulo: "Serviço compatível com OpenAI" },
+        ],
+      },
+      efetivo: {
+        provider: "custom",
+        modelId: "text-embedding-3-small",
+        credentialId,
+        baseUrl: null,
+        origem: "binding",
+        porQue: "escolha da organização",
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const data =
+          url === "/api/v1/ai/jev"
+            ? jev(false)
+            : url === "/api/v1/ai/voz"
+              ? { voiceId: null, vozesDisponiveis: [], temCredencial: false }
+              : {
+                  ...PROVEDORES,
+                  papeis: { lembrar: { rotulo: "Lembrar", explicacao: "" } },
+                  pontos: [ponto],
+                  credenciais: [{ id: "cred-custom", provider: "custom", label: "Azure", api_key_last4: "abcd" }],
+                  podeEditar: true,
+                };
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }),
+    );
+  }
+
+  it("sem chave escolhida, o Salvar fica bloqueado e o cartão diz por quê", async () => {
+    dublarEmbedding(null);
+    montar();
+    fireEvent.click(await screen.findByTestId("avancado-lembrar"));
+    expect(screen.getByTestId("servico-embedding_indexar")).toHaveTextContent("Serviço compatível com OpenAI");
+    expect(screen.getByTestId("salvar-embedding_indexar")).toBeDisabled();
+    expect(screen.getByText(/Escolha a chave do serviço para salvar esta escolha/)).toBeInTheDocument();
+  });
+
+  it("com a chave escolhida, o Salvar volta (controle)", async () => {
+    dublarEmbedding("cred-custom");
+    montar();
+    fireEvent.click(await screen.findByTestId("avancado-lembrar"));
+    expect(screen.getByTestId("salvar-embedding_indexar")).toBeEnabled();
+    expect(screen.queryByText(/Escolha a chave do serviço para salvar esta escolha/)).toBeNull();
+  });
+
+  it("trocar o serviço zera a chave: ir a 'Automático' e voltar pede a chave de novo", async () => {
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.setPointerCapture ??= () => {};
+    Element.prototype.releasePointerCapture ??= () => {};
+    Element.prototype.scrollIntoView ??= () => {};
+    dublarEmbedding("cred-custom");
+    montar();
+    fireEvent.click(await screen.findByTestId("avancado-lembrar"));
+    expect(screen.getByTestId("salvar-embedding_indexar")).toBeEnabled();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("servico-embedding_indexar"));
+    await user.click(await screen.findByRole("option", { name: "Automático" }));
+    await user.click(screen.getByTestId("servico-embedding_indexar"));
+    await user.click(await screen.findByRole("option", { name: "Serviço compatível com OpenAI" }));
+
+    // A chave de um serviço não pode seguir valendo para o outro.
+    expect(screen.getByTestId("chave-embedding_indexar")).not.toHaveTextContent("Azure");
+    expect(screen.getByTestId("salvar-embedding_indexar")).toBeDisabled();
+  });
+});
+
+describe("PainelDeProvedores — o aviso de áudio sai da escada (#6324)", () => {
+  beforeAll(() => {
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.setPointerCapture ??= () => {};
+    Element.prototype.releasePointerCapture ??= () => {};
+    Element.prototype.scrollIntoView ??= () => {};
+  });
+
+  const AVISO_DA_ESCADA =
+    "O provedor escolhido não tem leitura de áudio e não há chave de transcrição utilizável: notas de voz do cliente não serão transcritas. Cadastre uma chave da OpenAI ou do ElevenLabs para o agente ouvir áudios.";
+
+  const OFERECIDOS = [
+    {
+      id: "anthropic",
+      rotulo: "Anthropic (Claude)",
+      quandoUsar: "Padrão.",
+      ondePegarAChave: "https://console.anthropic.com/settings/keys",
+      aceitaEndpointProprio: false,
+      pais: "US",
+      fonteDoPais: null,
+    },
+    {
+      id: "google",
+      rotulo: "Google (Gemini)",
+      quandoUsar: "Alternativa.",
+      ondePegarAChave: "https://aistudio.google.com/apikey",
+      aceitaEndpointProprio: false,
+      pais: "US",
+      fonteDoPais: null,
+    },
+  ];
+
+  const MODELOS = [
+    {
+      provider: "anthropic",
+      model_id: "claude-haiku-4-5",
+      display_name: "Claude Haiku 4.5",
+      supports_tools: true,
+      supports_vision: false,
+      input_price_per_million_cents: 100,
+    },
+  ];
+
+  function dublar(opcoes: { padrao: { provider: string; defaultModel: string }; avisos: string[] }) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const data =
+          url === "/api/v1/ai/jev"
+            ? jev(false)
+            : url === "/api/v1/ai/voz"
+              ? { voiceId: null, vozesDisponiveis: [], temCredencial: false }
+              : {
+                  ...PROVEDORES,
+                  padrao: opcoes.padrao,
+                  provedores: OFERECIDOS,
+                  modelos: MODELOS,
+                  pontos: [
+                    {
+                      ...PROVEDORES.pontos[0]!,
+                      id: "transcricao_de_audio",
+                      rotulo: "Ouvir o áudio do cliente",
+                      papel: "perceber",
+                      exige: { audio: true },
+                      fixo: { razao: "Transcrição não fala a API de chat." },
+                      avisos: opcoes.avisos,
+                    },
+                  ],
+                  podeEditar: true,
+                };
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }),
+    );
+  }
+
+  it("com Anthropic no padrão e a escada sem aviso, o cartão não acusa provedor sem áudio", async () => {
+    dublar({ padrao: { provider: "anthropic", defaultModel: "claude-haiku-4-5" }, avisos: [] });
+    montar();
+
+    const padrao = await screen.findByTestId("cartao-do-padrao");
+    expect(within(padrao).queryByTestId("padrao-aviso-sem-audio")).toBeNull();
+  });
+
+  it("mostra o aviso da escada no cartão do padrão e o esconde quando a escolha muda", async () => {
+    dublar({
+      padrao: { provider: "openai-assinatura", defaultModel: "gpt-5.6-sol" },
+      avisos: [AVISO_DA_ESCADA],
+    });
+    montar();
+
+    const padrao = await screen.findByTestId("cartao-do-padrao");
+    expect(within(padrao).getByTestId("padrao-aviso-sem-audio")).toHaveTextContent(
+      /não tem leitura de áudio/i,
+    );
+
+    const usuario = userEvent.setup();
+    const seletor = within(padrao).getByTestId("padrao-provider");
+    expect(seletor).not.toHaveAttribute("disabled");
+    await usuario.click(seletor);
+    await usuario.click(await screen.findByRole("option", { name: "Google (Gemini)" }));
+
+    // A escada reflete o que está GRAVADO: trocar o provedor na tela esconde a
+    // prévia até salvar, quando o servidor recalcula os avisos.
+    expect(within(padrao).getByTestId("padrao-provider")).toHaveTextContent("Google (Gemini)");
+    expect(within(padrao).queryByTestId("padrao-aviso-sem-audio")).toBeNull();
   });
 });

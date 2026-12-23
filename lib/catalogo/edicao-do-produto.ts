@@ -79,7 +79,7 @@ export function rascunhoDaEdicao(produto: Produto): RascunhoDaEdicao {
     categoria: produto.categoria ?? "",
     capacidade: produto.capacidade ?? "",
     preco: centavosParaTexto(produto.preco_cents),
-    custo: centavosParaTexto(produto.custo_cents),
+    custo: centavosParaTexto(produto.custo_cents ?? null),
     quantidade: String(produto.quantidade),
     controla_estoque: produto.controla_estoque,
   };
@@ -93,6 +93,16 @@ export interface ResultadoDaEdicao {
 }
 
 type Tradutor = (texto: string) => string;
+
+/** Both forms write whole units to a PostgreSQL integer. Only an explicit zero clears stock. */
+export function quantidadeDoFormulario(texto: string, t: Tradutor): number | { erro: string } {
+  const valor = texto.trim();
+  const quantidade = Number(valor);
+  if (!/^\d+$/.test(valor) || quantidade > 2_147_483_647) {
+    return { erro: t('quantidade inválida ("{valor}") — use um inteiro de 0 a 2147483647').replace("{valor}", () => valor) };
+  }
+  return quantidade;
+}
 
 /**
  * O diff do formulário contra a linha. Só campos DIFERENTES entram — é o que
@@ -121,7 +131,10 @@ export function corpoDaEdicao(
   const marca = rascunho.marca.trim();
   const categoria = rascunho.categoria.trim();
   const capacidade = rascunho.capacidade.trim();
-  const quantidade = Math.max(0, Math.trunc(Number(rascunho.quantidade.replace(",", ".")) || 0));
+  const quantidade = rascunho.controla_estoque
+    ? quantidadeDoFormulario(rascunho.quantidade, t)
+    : produto.quantidade;
+  if (typeof quantidade !== "number") return { corpo: {}, erro: quantidade.erro };
 
   const corpo: Record<string, unknown> = {};
   if (codigo !== produto.codigo) corpo.codigo = codigo;
@@ -131,7 +144,7 @@ export function corpoDaEdicao(
   if (categoria !== (produto.categoria ?? "")) corpo.categoria = categoria;
   if (capacidade !== (produto.capacidade ?? "")) corpo.capacidade = capacidade;
   if (preco !== produto.preco_cents) corpo.preco_cents = preco;
-  if (custo !== produto.custo_cents) corpo.custo_cents = custo;
+  if (custo !== (produto.custo_cents ?? null)) corpo.custo_cents = custo;
   if (rascunho.controla_estoque !== produto.controla_estoque) {
     corpo.controla_estoque = rascunho.controla_estoque;
   }

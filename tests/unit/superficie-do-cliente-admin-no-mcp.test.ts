@@ -73,7 +73,14 @@ const INVENTARIO: readonly Declarada[] = [
   { funcao: "buscarPadroesDaOrganizacao", origem: "lib/propostas/padroes-da-organizacao.ts", classe: "dual" },
   { funcao: "cancelarAgendamentoHandler", origem: "app/api/v1/agenda/agendamentos/_handler.ts", classe: "dual" },
   { funcao: "capacidadesDaOrganizacao", origem: "lib/organizacao/capacidades.ts", classe: "dual" },
+  // #6436 — `crm_list_stages` com `incluir_fluxos` passa o `ctx.supabase` (admin
+  // no token) à mesma leitura que as rotas REST de etapas chamam com o client de
+  // sessão; o parâmetro é anotado `SupabaseClient`, por isso `dual`. Ela lê os
+  // fluxos de follow-up, as versões ativas e os agentes publicados, filtrando
+  // pelo `organizationId` que recebe de quem chama.
+  { funcao: "carregaFluxosPorEtapa", origem: "lib/followup/fluxos-da-etapa.ts", classe: "dual" },
   { funcao: "carregaRadarDeRisco", origem: "lib/leads/radar-de-risco.ts", classe: "dual" },
+  { funcao: "carregarFunilDaOrganizacao", origem: "lib/metrics/funil-da-organizacao.ts", classe: "dual" },
   { funcao: "carregarPrevisao", origem: "lib/leads/previsao.ts", classe: "dual" },
   { funcao: "carregarRosterDeAtendimento", origem: "lib/escalacao/atendentes.ts", classe: "dual" },
   { funcao: "carregarServidoresDoAgenteNoTurno", origem: "lib/mcp/servidor-externo/do-agente/carregar.ts", classe: "admin" },

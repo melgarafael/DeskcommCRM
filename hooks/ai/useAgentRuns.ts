@@ -129,6 +129,7 @@ export function useAgentRuns(
       : undefined,
     onChange,
     enabled: !!agentId && realtime,
+    queryKeys: [agentRunsKey(agentId)],
   });
 
   return query;

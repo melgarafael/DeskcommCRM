@@ -192,6 +192,18 @@ describe("0651 — pending_review no CHECK de lgpd_requests", () => {
   });
 
   it("4. migration e apêndice do baseline carregam o mesmo bloco", () => {
-    expect(blocoDoApendice()).toBe(blocoDo(ler(MIGRATION), MIGRATION));
+    // Uma constraint, um bloco: a 9781 ampliou o vocabulário NESTE bloco do
+    // baseline (com `refused`), em vez de reconstruir o CHECK de novo. A
+    // migration 0651 já aplicada não muda; o resto do bloco segue idêntico.
+    const ampliadoPela9781 = (bloco: string) =>
+      bloco
+        .replace("like '%''pending_review''%'", "like '%''refused''%'")
+        .replace(
+          "'expired'::text, 'pending_review'::text]));",
+          "'expired'::text, 'pending_review'::text,\n                                 'refused'::text]));",
+        );
+    const daMigration = blocoDo(ler(MIGRATION), MIGRATION);
+    expect(ampliadoPela9781(daMigration)).not.toBe(daMigration);
+    expect(blocoDoApendice()).toBe(ampliadoPela9781(daMigration));
   });
 });

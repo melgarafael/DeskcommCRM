@@ -24,6 +24,11 @@ import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
 import { baloesDaCampanha, enviarEmBaloes, pausaEntreBaloes } from "./baloes";
 import { baseLegalValida, motivoParaExcluir, recusouMarketing } from "./elegibilidade";
 import { ehStatusDaCampanha, podeTransitar } from "./maquina-de-estados";
+import {
+  conteudoDeEnvioDaCampanha,
+  lerMidiaDaCampanha,
+  prepararMidiaDaCampanha,
+} from "./midia";
 import { prepararCampanha } from "./preparacao";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { camposDoDestinatario } from "./consulta-de-audiencia";
@@ -37,6 +42,7 @@ import {
 } from "./modelo";
 import { logger } from "@/lib/logger";
 import { conferirModeloDaCampanha } from "./modelo-da-conexao";
+import { gravarPool, lerPoolExtra } from "./pool-de-numeros";
 import type { ModeloPreparado } from "./preparacao";
 import { renderizar } from "./renderizador";
 import { encerrarTransmissao } from "./transmissao";
@@ -57,6 +63,7 @@ export interface CampanhaCarregada {
   content_version: number;
   scheduled_at: string | null;
   intervalo_segundos: number | null;
+  intervalo_max_segundos: number | null;
   janela_inicio_hora: number | null;
   janela_fim_hora: number | null;
   teto_diario: number | null;
@@ -106,7 +113,7 @@ const COLUNAS =
   "id, organization_id, name, status, channel_session_id, message_body, base_legal, lia_ref, " +
   "audience_filter, audience_version, content_version, scheduled_at, description, " +
   "pipeline_id, stage_id, agent_id, " +
-  "intervalo_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
+  "intervalo_segundos, intervalo_max_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
   "message_mode, email_subject, provider_template_name, provider_template_language, " +
   "provider_template_variables, velocidade, provider_broadcast_id, split_messages, " +
   "midia_storage_path, midia_media_mime, midia_media_size_bytes";
@@ -550,10 +557,17 @@ export async function duplicarAcao(
       provider_template_name: c.provider_template_name,
       provider_template_language: c.provider_template_language,
       provider_template_variables: c.provider_template_variables ?? {},
+      midia_storage_path: c.midia_storage_path,
+      midia_media_mime: c.midia_media_mime,
+      midia_media_size_bytes: c.midia_media_size_bytes,
+      pipeline_id: c.pipeline_id,
+      stage_id: c.stage_id,
+      agent_id: c.agent_id,
       base_legal: c.base_legal,
       lia_ref: c.lia_ref,
       audience_filter: c.audience_filter,
       intervalo_segundos: c.intervalo_segundos,
+      intervalo_max_segundos: c.intervalo_max_segundos,
       janela_inicio_hora: c.janela_inicio_hora,
       janela_fim_hora: c.janela_fim_hora,
       teto_diario: c.teto_diario,
@@ -575,7 +589,30 @@ export async function duplicarAcao(
       status: 422,
     };
   }
-  return { ok: true, id: (data as { id: string }).id };
+  const novoId = (data as { id: string }).id;
+  if (c.channel_session_id !== null) {
+    // Mesmo critério da criação (`app/api/v1/campaigns/route.ts`): falha no
+    // pool extra não derruba a cópia (a campanha já existe com o principal),
+    // mas deixa rastro estruturado no log.
+    try {
+      const extras = await lerPoolExtra(admin, c.organization_id, c.id);
+      if (extras.length > 0) {
+        await gravarPool(admin, {
+          organizationId: c.organization_id,
+          campanhaId: novoId,
+          principal: c.channel_session_id,
+          extras,
+        });
+      }
+    } catch (erro) {
+      logger.warn("[campanha] cópia criada sem o pool extra de números", {
+        campanha_origem: c.id,
+        campanha_copia: novoId,
+        erro: erro instanceof Error ? erro.message : String(erro),
+      });
+    }
+  }
+  return { ok: true, id: novoId };
 }
 
 /**
@@ -690,7 +727,20 @@ export async function testarAcao(
         status: 422,
       };
     }
-    conteudo = { type: "text", body: render.texto };
+    const midiaDaCampanha = lerMidiaDaCampanha(c);
+    const midia = await prepararMidiaDaCampanha(admin, c.organization_id, midiaDaCampanha);
+    if (midia && !midia.ok) {
+      return {
+        ok: false,
+        codigo: "campanha_conteudo_invalido",
+        mensagem: midia.motivo,
+        status: 422,
+      };
+    }
+    conteudo = conteudoDeEnvioDaCampanha({
+      corpo: render.texto,
+      midia: midia && midia.ok ? { tipo: midia.tipo, mime: midia.mime, url: midia.url } : null,
+    });
   }
 
   const numeroDoTeste = c.channel_session_id;

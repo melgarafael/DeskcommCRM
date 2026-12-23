@@ -139,3 +139,23 @@ describe("validarBinding — ponto fixo com menu", () => {
     expect(r.ok).toBe(true);
   });
 });
+
+describe("o menu dos dois pontos de embedding (#6883)", () => {
+  // O menu é a ÚNICA porta pela qual a organização escolhe a credencial
+  // personalizada para o material. Sem `opcoes` no registro, o ponto volta a
+  // ser fixo puro e a escolha é recusada — sem nenhum outro teste reclamar.
+  const modelo = (model_id: string) => ({ model_id, supports_tools: false, supports_vision: false, conhecido: false });
+
+  for (const pontoId of ["embedding_indexar", "embedding_consultar"]) {
+    it(`${pontoId}: aceita o serviço compatível com OpenAI no modelo do contrato`, () => {
+      const r = validarBinding({ pontoId, provider: "custom", modelo: modelo("text-embedding-3-small") });
+      expect(r.ok).toBe(true);
+    });
+
+    it(`${pontoId}: recusa o serviço compatível com OUTRO modelo — o mapa do material mudaria em silêncio`, () => {
+      const r = validarBinding({ pontoId, provider: "custom", modelo: modelo("text-embedding-3-large") });
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.codigo).toBe("opcao_fora_do_menu");
+    });
+  }
+});

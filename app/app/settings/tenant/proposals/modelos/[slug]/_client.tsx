@@ -1,4 +1,5 @@
 "use client";
+import { CheckboxField } from "@/components/ui/checkbox";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
@@ -244,14 +245,18 @@ export function EditorDeModelo({
           <Input value={modelo.nome} disabled={somenteLeitura} onChange={(e) => setModelo({ ...modelo, nome: e.target.value })} />
         </label>
 
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={modelo.mostrarItens ?? true} disabled={somenteLeitura} onChange={(e) => setModelo({ ...modelo, mostrarItens: e.target.checked })} />
-          {t("Mostrar tabela de itens e total na proposta")}
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={modelo.mostrarCondicoes ?? true} disabled={somenteLeitura} onChange={(e) => setModelo({ ...modelo, mostrarCondicoes: e.target.checked })} />
-          {t("Mostrar condições da proposta no PDF")}
-        </label>
+        <CheckboxField
+          checked={modelo.mostrarItens ?? true}
+          disabled={somenteLeitura}
+          onChange={(e) => setModelo({ ...modelo, mostrarItens: e.target.checked })}
+          label={t("Mostrar tabela de itens e total na proposta")}
+        />
+        <CheckboxField
+          checked={modelo.mostrarCondicoes ?? true}
+          disabled={somenteLeitura}
+          onChange={(e) => setModelo({ ...modelo, mostrarCondicoes: e.target.checked })}
+          label={t("Mostrar condições da proposta no PDF")}
+        />
         <div className="space-y-2 rounded-lg border p-4">
           <label htmlFor="layout-html" className="text-sm font-medium">{t("Layout HTML personalizado")}</label>
           <p className="text-sm text-muted-foreground">{t("Cole o HTML ou escolha um arquivo de até 2 MB. Sem HTML, o PDF usa o layout padrão. Imagens podem estar incorporadas ou ser enviadas abaixo.")}</p>
@@ -361,11 +366,11 @@ export function EditorDeModelo({
             </div>
             <Textarea aria-label={t("Texto da seção")} value={s.body} disabled={somenteLeitura} rows={4} onChange={(e) => mudarSecao(i, { body: e.target.value })} />
             <div className="flex gap-4 text-sm">
-              <label className="flex items-center gap-1">
+              <label className="flex items-center gap-1 max-md:min-h-11">
                 <input type="checkbox" checked={s.required} disabled={somenteLeitura} onChange={(e) => mudarSecao(i, { required: e.target.checked, conditional: e.target.checked ? false : s.conditional })} />
                 {t("Obrigatória")}
               </label>
-              <label className="flex items-center gap-1">
+              <label className="flex items-center gap-1 max-md:min-h-11">
                 <input type="checkbox" checked={s.conditional} disabled={somenteLeitura} onChange={(e) => mudarSecao(i, { conditional: e.target.checked, required: e.target.checked ? false : s.required })} />
                 {t("Só aparece se tiver dado")}
               </label>

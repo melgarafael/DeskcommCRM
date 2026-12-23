@@ -186,7 +186,7 @@ function CorpoDoPainel({
           ) : null}
 
           {outros.length > 0 && (
-            <div className="max-h-40 space-y-1 overflow-y-auto pt-1">
+            <div className="max-h-40 min-w-0 space-y-1 overflow-x-hidden overflow-y-auto pt-1">
               {outros.map((c) => (
                 <button
                   key={c.id}
@@ -200,7 +200,7 @@ function CorpoDoPainel({
                   <Users size={16} weight="regular" aria-hidden className="shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{rotuloParaAEquipe(c, t)}</span>
                   {c.phone_number && (
-                    <span className="shrink-0 text-xs text-muted-foreground">
+                    <span className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">
                       {phoneForDisplay(c.phone_number)}
                     </span>
                   )}
@@ -241,7 +241,7 @@ function CorpoDoPainel({
                 }}
               >
                 <SelectTrigger
-                  className="h-7 w-auto gap-1 text-xs"
+                  className="h-7 min-w-0 w-full max-w-full gap-1 text-xs sm:w-auto"
                   aria-label={t("Usar modelo de mensagem")}
                 >
                   <SelectValue placeholder={t("Usar modelo de mensagem")} />
@@ -385,13 +385,20 @@ export function BotaoIniciarConversa() {
   return (
     <>
       {/*
-        COMPACTO no computador, FLUTUANTE no celular — as duas metades de
-        #5472 e #5465, que não se sobrepõem.
+        ÍCONE no computador, FLUTUANTE no celular — as duas metades de #5472,
+        #5465 e da auditoria de design (G1), que não se sobrepõem.
 
         #5472: o botão ocupava a linha inteira acima da busca e dos filtros e
         pesava mais que a própria lista; a ação secundária virava o elemento
-        mais visível da coluna. `flex` + `size="sm"` mantêm o alvo de toque do
-        tamanho do rótulo, sem esticar.
+        mais visível da coluna. `flex` + `size="sm"` encolheram para uma faixa
+        própria de 44 px (8 de respiro + 32 do botão + 4) — mas faixa, ainda.
+
+        G1: a faixa saiu. O MESMO comando agora é um ícone de 36 px na linha
+        da busca, via `acaoDaBusca` de `InboxFilters`; a coluna de 272 px que
+        abria com 2 ou 3 conversas ganha os 44 px de volta. O nome acessível
+        continua "Iniciar conversa" (`aria-label` + `title`): quem ouve a tela
+        acha o comando pelo mesmo nome. `ds-alvo-44` devolve a área de 44 px ao
+        toque em tablet (< `lg`) sem crescer o desenho no computador.
 
         #5465: no celular a faixa larga custava 52px de topo para um comando
         de uma vez por sessão — ela some (`max-md:hidden`) e o MESMO comando
@@ -399,18 +406,18 @@ export function BotaoIniciarConversa() {
         `--rodape-ocupado`/safe-area descontam a barra de baixo, pelo mesmo
         motivo que a camada da conversa desconta.
       */}
-      <div className="flex px-3 pt-2 pb-1 max-md:hidden">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="gap-1.5"
-          onClick={() => setAberto(true)}
-        >
-          <ChatCircle size={16} weight="regular" aria-hidden />
-          {t("Iniciar conversa")}
-        </Button>
-      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        data-testid="iniciar-conversa-no-computador"
+        className="ds-alvo-44 h-9 w-9 shrink-0 max-md:hidden"
+        aria-label={t("Iniciar conversa")}
+        title={t("Iniciar conversa")}
+        onClick={() => setAberto(true)}
+      >
+        <ChatCircle size={16} weight="regular" aria-hidden />
+      </Button>
       <Button
         type="button"
         variant="outline"

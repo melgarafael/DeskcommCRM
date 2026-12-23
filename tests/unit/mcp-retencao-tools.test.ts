@@ -32,6 +32,13 @@ import type { McpContext } from "@/lib/mcp/types";
 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn().mockResolvedValue(undefined) }));
 
+// O INSERT da proposta condicionado ao negócio aberto vai pela porta SQL
+// (`@/lib/db`, #6721); o dublê de PostgREST continua cobrindo as leituras.
+const portaDoBanco = vi.hoisted(() => ({ queryOne: vi.fn() }));
+vi.mock("@/lib/db", () => ({
+  portaDaAplicacao: () => ({ queryOne: portaDoBanco.queryOne }),
+}));
+
 const ORG = "aaaaaaaa-1111-4111-8111-111111111111";
 const LEAD = "aaaaaaaa-2222-4222-8222-222222222222";
 const CONTATO = "aaaaaaaa-3333-4333-8333-333333333333";
@@ -678,15 +685,14 @@ describe("crm_propose_reactivation", () => {
 
   it("cria a proposta e devolve quando ela vence", async () => {
     const cap = novasCapturas();
+    // A proposta nasce pelo INSERT condicionado da porta SQL (#6721).
+    portaDoBanco.queryOne.mockResolvedValue({ id: "prop-1" });
     const resolver: Resolver = (c) => {
       if (c.table === "crm_leads" && c.terminal === "maybeSingle") {
         return { data: { id: LEAD, contact_id: CONTATO, stage_id: STAGE, status: "open" }, error: null };
       }
       if (c.table === "crm_stages" && c.terminal === "maybeSingle") {
         return { data: { expected_duration_hours: 48 }, error: null };
-      }
-      if (c.table === "crm_lead_reactivations" && c.op === "insert") {
-        return { data: { id: "prop-1" }, error: null };
       }
       return { data: null, error: null };
     };

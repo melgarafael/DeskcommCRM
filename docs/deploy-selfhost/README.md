@@ -242,6 +242,23 @@ sem quebrar nada.
    `mailer_templates_*` responde 200 e persiste num projeto com
    `smtp_host: null`).
 
+5. **Limite de tentativas de login** (Authentication → Rate Limits): deixe os
+   valores de fábrica e não os aumente. Abaixá-los também atrapalha: quem entra
+   pela tela do CRM chega ao Supabase pelo mesmo endereço, o do seu servidor, e
+   a equipe inteira divide a mesma cota. Nos planos Team e Enterprise, em
+   Authentication → Hooks, ligue *Password Verification Attempt* e *MFA
+   Verification Attempt*: tipo *Postgres*, esquema `public`, função
+   `fn_limite_de_tentativas_do_auth`. **Só salve se a função aparecer na lista**;
+   se não aparecer, atualize o CRM antes. Gancho que aponta para função que não
+   existe impede todo mundo de entrar. Em qualquer plano, peça a verificação em
+   duas etapas aos administradores (Configurações › Segurança).
+
+6. **Prazo do link dos e-mails** (Authentication → Sign In / Providers → Email):
+   use *Email OTP Expiration* de `3600` segundos (1 hora) e *Email OTP Length*
+   de `10`. O CRM entra pelo link do e-mail; ninguém precisa digitar o código.
+
+   No servidor único o kit cuida dos passos 5 e 6 sozinho.
+
 **GoTrue self-hosted:** equivalente por env:
 `GOTRUE_DISABLE_SIGNUP=false` (`true` em "só convite", pela mesma razão do
 passo 1; no Supabase self-hosted oficial a chave do `.env` é `DISABLE_SIGNUP`.
@@ -249,6 +266,8 @@ No kit de servidor único, o `update.sh` grava essa chave sozinho a partir do
 modo da instalação. A troca feita em `/admin/cadastro` só chega ao Supabase na
 próxima atualização, nos dois sentidos),
 `GOTRUE_MAILER_AUTOCONFIRM=false`,
+`GOTRUE_MAILER_OTP_LENGTH=10`,
+`GOTRUE_MAILER_OTP_EXP=3600`,
 `GOTRUE_SITE_URL=https://SEU_DOMINIO`,
 `GOTRUE_URI_ALLOW_LIST=https://SEU_DOMINIO/auth/confirm`,
 `GOTRUE_SMTP_{HOST,PORT,USER,PASS}` e
@@ -260,6 +279,18 @@ GOTRUE_MAILER_TEMPLATES_CONFIRMATION=https://SEU_DOMINIO/email-templates/confirm
 GOTRUE_MAILER_TEMPLATES_RECOVERY=https://SEU_DOMINIO/email-templates/recovery
 GOTRUE_MAILER_SUBJECTS_CONFIRMATION="Confirme seu e-mail · SUA MARCA"
 GOTRUE_MAILER_SUBJECTS_RECOVERY="Redefinir sua senha · SUA MARCA"
+```
+
+O limite de tentativas de senha e de verificação em duas etapas usa a função
+`fn_limite_de_tentativas_do_auth`, que vem no `baseline.sql`. Ligue os ganchos só
+depois de aplicar o baseline neste banco: com o gancho ligado e a função ausente,
+o login responde erro. No kit de servidor único, o `update.sh` cuida disso.
+
+```bash
+GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_ENABLED=true
+GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_URI=pg-functions://postgres/public/fn_limite_de_tentativas_do_auth
+GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED=true
+GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_URI=pg-functions://postgres/public/fn_limite_de_tentativas_do_auth
 ```
 
 O assunto acompanha o idioma da instalação (`APP_LOCALE`): numa instalação em
@@ -289,6 +320,12 @@ script.
 `bash hostgator-setup-kit/marca-emails.sh --render-em <dir>` continua existindo
 para **inspecionar** o HTML antes, ou para quem prefere servir os moldes por
 conta própria — num caminho HTTP seu, nunca como caminho de arquivo.
+
+**Conta nova entrou sem empresa** (menu lateral vazio, Configurações só com o
+título)? Abra `https://SEU_DOMINIO/get-started`: ali a pessoa informa o nome da
+empresa e segue para o onboarding. A causa costuma ser o template de e-mail: a
+empresa nasce em `/auth/confirm`, e com o template padrão do Supabase o link não
+passa por lá (volte ao passo 3 acima).
 
 ## 4. Conectar o WhatsApp
 

@@ -18,6 +18,9 @@ import { moduloLigado } from "@/lib/instalacao/modulos";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+// O upsert grava pelo cliente de serviço (migration 9764): o `from` do cliente de
+// serviço (mock mais abaixo) é o do último fake da sessão.
+let ultimoFake: { from: (tabela: string) => unknown } | null = null;
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: vi.fn() }));
 vi.mock("@/lib/instalacao/modulos", () => ({
@@ -79,7 +82,7 @@ function supabaseCom(
         ? { code: "23514", message: "gravação recusada pelo banco" }
         : null,
     });
-  return {
+  const fake = {
     from: (tabela: string) => {
       if (tabela === "organizations") {
         return {
@@ -138,6 +141,8 @@ function supabaseCom(
       };
     },
   };
+  ultimoFake = fake;
+  return fake;
 }
 
 function csv(linhas: string): File {
@@ -161,6 +166,7 @@ beforeEach(() => {
   sonda.uploads.length = 0;
   sonda.removidos.length = 0;
   sonda.guardadas.length = 0;
+  sonda.upsertsPeloServico.length = 0;
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
     user: { id: USER_ID },
@@ -177,6 +183,17 @@ describe("POST /api/v1/products/import — reimportar não pisa a moeda de quem 
 
     expect(upserts).toHaveLength(1);
     expect(upserts[0]![0]).toMatchObject({ codigo: "IP15", moeda: "MXN" });
+  });
+
+  // O upsert lê `excluded.custo_cents`, que a sessão não pode ler (migration 9764).
+  it("o upsert de quem já existe grava pelo cliente de serviço", async () => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["P1"]) as never);
+    const { POST } = await import("./route");
+
+    await POST(await pedido(csv("P1,Produto,10,00")));
+
+    expect(sonda.upsertsPeloServico).toHaveLength(1);
+    expect(sonda.upsertsPeloServico[0]![0]).toMatchObject({ codigo: "P1" });
   });
 
   /**
@@ -212,6 +229,39 @@ describe("POST /api/v1/products/import — reimportar não pisa a moeda de quem 
     const existente = todas.find((l) => l.codigo === "AND-01");
     expect(novo).toMatchObject({ moeda: "USD" });
     expect(existente).not.toHaveProperty("moeda");
+  });
+});
+
+describe("POST /api/v1/products/import — optional catalog columns", () => {
+  it("leaves cost, brand and category out of a price-only update", async () => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["P1"]) as never);
+    const { POST } = await import("./route");
+
+    const response = await POST(await pedido(csv("P1,Coffee,12")));
+
+    expect(response.status).toBe(200);
+    const product = upserts.flat()[0];
+    expect(product).toMatchObject({ codigo: "P1", preco_cents: 1200 });
+    expect(product).not.toHaveProperty("custo_cents");
+    expect(product).not.toHaveProperty("marca");
+    expect(product).not.toHaveProperty("categoria");
+  });
+
+  it("updates only the supplied columns, including zero costs and explicit blank cells", async () => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["P1", "P2"]) as never);
+    const { POST } = await import("./route");
+    const sheet = new File(["codigo;nome;preco;compra;fabricante\nP1;Coffee;12;0;Blue\nP2;Tea;8;;"], "prices.csv", {
+      type: "text/csv",
+    });
+
+    const response = await POST(await pedido(sheet));
+
+    expect(response.status).toBe(200);
+    expect(upserts).toEqual([[
+      expect.objectContaining({ codigo: "P1", custo_cents: 0, marca: "Blue" }),
+      expect.objectContaining({ codigo: "P2", custo_cents: null, marca: null }),
+    ]]);
+    for (const product of upserts.flat()) expect(product).not.toHaveProperty("categoria");
   });
 });
 
@@ -412,10 +462,21 @@ const sonda = vi.hoisted(() => ({
   uploads: [] as Array<{ caminho: string; bytes: Uint8Array; opcoes: Record<string, unknown> }>,
   removidos: [] as string[][],
   guardadas: [] as string[],
+  upsertsPeloServico: [] as unknown[][],
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    from: (tabela: string) => {
+      const daSessao = ultimoFake!.from(tabela) as { upsert: (linhas: unknown[]) => unknown };
+      return {
+        ...daSessao,
+        upsert: (linhas: unknown[]) => {
+          sonda.upsertsPeloServico.push(linhas);
+          return daSessao.upsert(linhas);
+        },
+      };
+    },
     storage: {
       from: () => ({
         upload: async (caminho: string, bytes: Uint8Array, opcoes: Record<string, unknown>) => {
@@ -437,6 +498,11 @@ vi.mock("@/lib/messaging/media/url-de-midia-externa", () => ({
   assertUrlDeMidiaSegura: async (url: string) => {
     sonda.guardadas.push(url);
   },
+}));
+// O salto de rede conecta no endereço conferido e tem teste próprio
+// (saida-conecta-no-endereco-conferido.test.ts); aqui ele é o `fetch` do caso.
+vi.mock("@/lib/messaging/media/nota-de-voz-por-url", () => ({
+  buscarUmSalto: (alvo: string, signal: AbortSignal) => fetch(alvo, { redirect: "manual", signal }),
 }));
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
@@ -752,6 +818,36 @@ describe("POST /api/v1/products/import — a descrição da planilha", () => {
       },
     ]);
     expect(corpo.data.descricoes).toBe(1);
+  });
+
+  it("rejects an unclosed CSV field before any catalog writes", async () => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["P1", "P2", "P3"]) as never);
+    const { POST } = await import("./route");
+    const response = await POST(await pedido(planilha(
+      'codigo;nome;preco;descricao\nP1;Coffee;12;Ground coffee\nP2;Tea;8;"Herbal tea\nP3;Milk;5;Whole milk\n',
+    )));
+
+    expect(response.status).toBe(422);
+    expect((await response.json()).error.message).toBe(
+      "O CSV terminou com aspas abertas. Feche as aspas do campo e tente novamente.",
+    );
+    expect(upserts).toEqual([]);
+    expect(atualizacoes).toEqual([]);
+  });
+
+  it("accepts a correctly closed multiline description and imports the following product", async () => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["P1", "P2"]) as never);
+    const { POST } = await import("./route");
+    const response = await POST(await pedido(planilha(
+      'codigo;nome;preco;descricao\nP1;Coffee;12;"Ground coffee\nFresh roast"\nP2;Tea;8;Herbal tea\n',
+    )));
+
+    expect(response.status).toBe(200);
+    expect(upserts.flat().map((product) => product.codigo)).toEqual(["P1", "P2"]);
+    expect(atualizacoes.map(({ valores }) => valores.descricao)).toEqual([
+      "Ground coffee\nFresh roast",
+      "Herbal tea",
+    ]);
   });
 
   it("planilha sem a coluna de descrição não toca a descrição de ninguém", async () => {

@@ -43,7 +43,10 @@ vi.mock("@/lib/auth/server", async (importOriginal) => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
-vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
+vi.mock("@/lib/impersonate/support", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/impersonate/support")>()),
+  requireSupportWrite: vi.fn(),
+}));
 vi.mock("@/lib/mcp/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mcp/auth")>()),
   validateBearerToken: vi.fn(),

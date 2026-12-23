@@ -58,7 +58,18 @@ describe("/app/m/[modulo]", () => {
     expect(requireRole).toHaveBeenCalledWith("viewer", expect.anything());
     expect(modulosNaTela).toHaveBeenCalledWith(ORG, { locale: "pt-BR" });
     expect(vista.getByTestId("quadro").textContent).toBe(MODULO.slug);
-    expect(quadro).toHaveBeenCalledWith({ modulo: MODULO });
+    expect(quadro).toHaveBeenCalledWith({ modulo: MODULO, emPaginaInteira: true });
+  });
+
+  it("ocupa a altura útil da viewport e não soma padding ao do main", async () => {
+    const vista = render(await ModuloPage({ params: Promise.resolve({ modulo: MODULO.slug }) }));
+    const wrapper = vista.container.querySelector("[data-pagina-do-modulo]");
+    expect(wrapper).not.toBeNull();
+    const classes = wrapper?.className ?? "";
+    expect(classes).toContain("h-[calc(100dvh-");
+    expect(classes).toContain("flex-col");
+    expect(classes).toContain("min-h-0");
+    expect(classes).not.toMatch(/(?:^|\s)p-/);
   });
 
   it("título da página = título do módulo", async () => {

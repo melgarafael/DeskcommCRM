@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { allTools } from "@/lib/mcp/tools";
-import { ehUuidDeAterro, higienizarUuidsDeAterro } from "@/lib/mcp/uuid-de-aterro";
+import { ehUuidDeAterro, higienizarUuidsDeAterro, recusaDeFiltroDeAterro } from "@/lib/mcp/uuid-de-aterro";
 
 /**
  * O UUID QUE O MODELO INVENTA NÃO PODE VIRAR FILTRO — a guarda da CLASSE.
@@ -151,6 +151,28 @@ describe("o uuid que o modelo inventa não vira filtro", () => {
       expect(descartados).toEqual([]);
       expect(limpos[campo]).toBe(BOM);
     }
+  });
+});
+
+describe("campo de filtro — o uuid de aterro é recusado, e a mensagem ensina", () => {
+  it("toda listagem, contagem e relatório declara os seus filtros de id opcionais", () => {
+    const listas = allTools.filter((t) => t.category === "read" && /^crm_(list|count)_|_report$/.test(t.name));
+    const faltam = camposDeUuid()
+      .opcionais.filter(({ tool }) => listas.some((t) => t.name === tool))
+      .filter(({ tool, campo }) => {
+        const def = listas.find((t) => t.name === tool)!;
+        return !(def.camposDeFiltro as readonly string[] | undefined)?.includes(campo);
+      })
+      .map(({ tool, campo }) => `${tool}.${campo}`);
+    expect(faltam).toEqual([]);
+    expect(listas.filter((t) => t.camposDeFiltro).length).toBeGreaterThanOrEqual(7);
+  });
+
+  it("só o campo declarado como filtro é recusado, e a mensagem o nomeia", () => {
+    expect(recusaDeFiltroDeAterro(["contact_id"], ["contact_id", "outro"])).toMatch(/contact_id.*não envie o campo/);
+    expect(recusaDeFiltroDeAterro(["contact_id"], ["owner_user_id"])).toBeNull();
+    expect(recusaDeFiltroDeAterro(undefined, ["contact_id"])).toBeNull();
+    expect(recusaDeFiltroDeAterro(["contact_id"], [])).toBeNull();
   });
 });
 

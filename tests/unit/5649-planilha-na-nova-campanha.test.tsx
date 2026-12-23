@@ -8,7 +8,7 @@
  * operador não confundir "linhas da planilha" com "gente nesta campanha".
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NovaCampanha } from "@/app/app/campaigns/new/_client";
@@ -46,14 +46,26 @@ vi.mock("@/components/contacts/ImportContactsDialog", () => ({
   }: {
     open: boolean;
     etiquetaDaLeva?: string;
-    aoImportar?: (d: { importados: number; jaExistiam: number; etiqueta: string | null }) => void;
+    aoImportar?: (d: {
+      importados: number;
+      jaExistiam: number;
+      entraramNaLista: number;
+      etiqueta: string | null;
+    }) => void;
   }) =>
     open ? (
       <div data-testid="dialogo-da-planilha" data-etiqueta={etiquetaDaLeva ?? ""}>
         <button
           type="button"
           onClick={() =>
-            aoImportar?.({ importados: 7, jaExistiam: 2, etiqueta: etiquetaDaLeva ?? null })
+            // #6227 — 5 criados + 2 que já existiam e ganharam a etiqueta da leva:
+            // a tela conta os 7 que ENTRARAM, não só os 5 criados.
+            aoImportar?.({
+              importados: 5,
+              jaExistiam: 2,
+              entraramNaLista: 7,
+              etiqueta: etiquetaDaLeva ?? null,
+            })
           }
         >
           simular-importacao
@@ -61,7 +73,12 @@ vi.mock("@/components/contacts/ImportContactsDialog", () => ({
         <button
           type="button"
           onClick={() =>
-            aoImportar?.({ importados: 0, jaExistiam: 0, etiqueta: etiquetaDaLeva ?? null })
+            aoImportar?.({
+              importados: 0,
+              jaExistiam: 0,
+              entraramNaLista: 1,
+              etiqueta: etiquetaDaLeva ?? null,
+            })
           }
         >
           tag-existing
@@ -93,8 +110,13 @@ function renderCampaign() {
 }
 
 const preview = () => fireEvent.click(screen.getByRole("button", { name: "Ver quantas pessoas" }));
+// Desde a #6404 o campo é seletor de chips: o rótulo aponta para a caixa de busca.
 const campoDasEtiquetas = () =>
   screen.getByLabelText("Com alguma destas etiquetas") as HTMLInputElement;
+const chipDaLeva = (etiqueta: string) =>
+  within(screen.getByTestId("campo-com-tags")).getByRole("button", {
+    name: `Remover etiqueta ${etiqueta}`,
+  });
 
 describe("#5649 — a etiqueta da leva", () => {
   it("carrega a data da planilha e cabe no teto de 40 da etiqueta de contato", () => {
@@ -139,7 +161,7 @@ describe("#5649 — planilha direto no público da nova campanha", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "simular-importacao" }));
 
-    await waitFor(() => expect(campoDasEtiquetas().value).toBe(etiqueta));
+    await waitFor(() => expect(chipDaLeva(etiqueta)).toBeInTheDocument());
     expect(screen.getByTestId("resumo-da-planilha")).toHaveTextContent(
       "7 contatos desta planilha entraram nesta lista",
     );
@@ -156,20 +178,25 @@ describe("#5649 — planilha direto no público da nova campanha", () => {
     const dialogo = await screen.findByTestId("dialogo-da-planilha");
     const etiqueta = dialogo.dataset.etiqueta!;
     fireEvent.click(screen.getByRole("button", { name: "simular-importacao" }));
-    await waitFor(() => expect(campoDasEtiquetas().value).toBe(`vip,${etiqueta}`));
+    await waitFor(() => expect(chipDaLeva(etiqueta)).toBeInTheDocument());
+    // O texto ainda digitado, sem Enter, continua no campo e vale no filtro.
+    expect(campoDasEtiquetas().value).toBe("vip");
 
     preview();
     await screen.findByText("42");
     expect(post).toHaveBeenCalledWith(
       "/api/v1/campaigns/preview",
       expect.objectContaining({
-        audience_filter: expect.objectContaining({ com_alguma_tag: ["vip", etiqueta] }),
+        audience_filter: expect.objectContaining({
+          com_alguma_tag: expect.arrayContaining(["vip", etiqueta]),
+        }),
       }),
     );
 
     // A second spreadsheet can tag existing contacts without inserting anyone.
     fireEvent.click(screen.getByRole("button", { name: "tag-existing" }));
-    expect(campoDasEtiquetas().value).toBe(`vip,${etiqueta}`);
+    expect(chipDaLeva(etiqueta)).toBeInTheDocument();
+    expect(campoDasEtiquetas().value).toBe("vip");
     expect(screen.queryByText("42")).toBeNull();
     expect(post).toHaveBeenCalledTimes(1);
   });

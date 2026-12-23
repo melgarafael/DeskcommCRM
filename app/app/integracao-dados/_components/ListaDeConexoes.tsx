@@ -185,7 +185,9 @@ export function ListaDeConexoes({ initialData, canWrite }: Props) {
                   {conexao.label}
                 </Link>
                 <EstadoDaConexao conexao={conexao} />
-                <Badge variant="outline">{conexao.db_type === "mysql" ? "MySQL" : "PostgreSQL"}</Badge>
+                <Badge variant="outline">
+                  {conexao.db_type === "mysql" ? "MySQL" : conexao.db_type === "oracle" ? "Oracle" : "PostgreSQL"}
+                </Badge>
               </div>
               <p className="truncate text-sm text-muted-foreground">
                 {conexao.host}:{conexao.port}/{conexao.database_name} · {conexao.username}

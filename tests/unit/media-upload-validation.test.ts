@@ -14,7 +14,15 @@ describe("validateOutboundMedia", () => {
   it("não adivinha MIME de extensão desconhecida nem troca um MIME específico", () => {
     expect(mimeParaUpload("", "foto.heic")).toBe("application/octet-stream");
     expect(mimeParaUpload("image/jpeg", "foto.png")).toBe("image/jpeg");
-    expect(mimeParaUpload("audio/ogg;codecs=opus", "nota.ogg")).toBe("audio/ogg;codecs=opus");
+    expect(mimeParaUpload("audio/ogg;codecs=opus", "nota.ogg")).toBe("audio/ogg; codecs=opus");
+  });
+
+  it("tipo fora do formato tipo/subtipo não entra", () => {
+    for (const mime of ["audio/ogg,image/png", "audio/ogg;codecs=opus,image/png", "image/png image/jpeg", "image"]) {
+      expect(mimeParaUpload(mime, "nota"), mime).toBe("application/octet-stream");
+      expect(validateOutboundMedia(mime, 1000), mime).toMatchObject({ ok: false, code: "unsupported_media_type" });
+    }
+    expect(mimeParaUpload("IMAGE/PNG", "x")).toBe("image/png");
   });
 
   it("classifica mimes suportados no kind certo", () => {

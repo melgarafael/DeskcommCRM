@@ -463,10 +463,11 @@ export async function POST(req: NextRequest): Promise<Response> {
             // fonte de `lib/metrics/taxa-da-etapa.ts` e da rota `win-rates`
             // (#1753) — "aterrissar numa etapa de ganho ou de PERDA" é o que
             // conta o negócio como encerrado, e o lote é um dos caminhos
-            // listados lá. Trocar por `demand_closed` (o tipo da `/lose`)
-            // tiraria do funil a passagem de todo negócio perdido em lote. O
-            // que a #2887 cobra da timeline é o MOTIVO — e ele vai no `reason`,
-            // por card.
+            // listados lá. O `demand_closed` da `/lose` também conta
+            // (`lib/metrics/passagem-de-etapa.ts`), mas o lote move para
+            // qualquer etapa, e o tipo dele não muda com o destino. O que a
+            // #2887 cobra da timeline é o MOTIVO — e ele vai no `reason`, por
+            // card.
             type: "stage_changed",
             sourceModule: "crm",
             sourceId: row.lead_id,

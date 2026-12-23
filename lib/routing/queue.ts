@@ -42,11 +42,13 @@ export async function getQueueStatus(
   now: Date,
 ): Promise<QueueStatus> {
   const naFila = comandosDaFila(await orgTemAutomatico(supabase, organizationId));
-  const { data: queueRows } = await supabase
+  const { data: queueRows, error } = await supabase
     .from("conversations")
     .select("awaiting_since")
     .eq("organization_id", organizationId)
     .in("comando_da_conversa", naFila);
+  // Leitura que não respondeu sobe para quem chamou: fila vazia é a leitura que voltou sem linha.
+  if (error) throw error;
 
   const rows = (queueRows ?? []) as Array<{ awaiting_since: string | null }>;
   const queueSize = rows.length;
@@ -82,13 +84,15 @@ export async function getQueuePositions(
   organizationId: string,
 ): Promise<Map<string, number>> {
   const naFila = comandosDaFila(await orgTemAutomatico(supabase, organizationId));
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("conversations")
     .select("id")
     .eq("organization_id", organizationId)
     .in("comando_da_conversa", naFila)
     .order(ORDEM_DA_ESPERA.coluna, ORDEM_DA_ESPERA.opcoes)
     .order("id", { ascending: true });
+  // Leitura que não respondeu sobe para quem chamou: mapa vazio é a fila sem conversa.
+  if (error) throw error;
 
   const rows = (data ?? []) as Array<{ id: string }>;
   const map = new Map<string, number>();
@@ -115,11 +119,13 @@ export async function getQueuePosition(
 ): Promise<number> {
   const naFila = comandosDaFila(await orgTemAutomatico(supabase, organizationId));
   const ref = awaitingSince ?? now.toISOString();
-  const { count } = await supabase
+  const { count, error } = await supabase
     .from("conversations")
     .select("id", { count: "exact", head: true })
     .eq("organization_id", organizationId)
     .in("comando_da_conversa", naFila)
     .lte("awaiting_since", ref);
+  // Leitura que não respondeu sobe para quem chamou: posição 1 é a da conversa que espera há mais tempo.
+  if (error) throw error;
   return count ?? 1;
 }

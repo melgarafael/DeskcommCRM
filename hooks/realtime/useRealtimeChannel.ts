@@ -1,7 +1,21 @@
 "use client";
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
+import { useContext, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { createClient, prepareRealtimeAuthentication } from "@/lib/supabase/browser";
+import { aoCancelarTroca, trocaDeOrganizacaoEmCurso } from "@/lib/realtime/troca-de-organizacao";
 import type { RealtimeChannel } from "@supabase/supabase-js";
+
+/**
+ * Tempo de carência na aba oculta antes de derrubar o canal (#6138).
+ *
+ * Trocar de aba rápido (menos de um minuto) não pode remover e reassinar o
+ * canal: o custo de um join novo e a janela sem entrega seriam piores que o
+ * poller desses segundos. Passado o prazo com a aba ainda escondida, a
+ * assinatura de tela sai. O poller de `postgres_changes` do servidor segue
+ * enquanto restar qualquer assinatura (os canais de aviso ficam de pé): o que
+ * cai é o número de assinantes por mudança, não a consulta.
+ */
+export const TEMPO_PARA_PAUSAR_OCULTA_MS = 60_000;
 
 export type RealtimeStatus =
   | "connecting"
@@ -21,6 +35,37 @@ export interface UseRealtimeChannelOpts {
   broadcast?: { event: string };
   onChange: (payload: unknown) => void;
   enabled?: boolean;
+  /**
+   * Derruba o canal depois de `TEMPO_PARA_PAUSAR_OCULTA_MS` com a aba oculta
+   * (#6138). O padrão é `true`: a aba esquecida em segundo plano não mantém as
+   * assinaturas de tela. Só os canais que existem
+   * justamente para tocar com a aba escondida (`useInboundMessageAlerts`,
+   * `useInboundCallAlerts` e o `voice-calls` de `useVoiceCallSession`, de que
+   * o banner de ligação recebida depende) passam `false`.
+   */
+  pausarOculta?: boolean;
+  /**
+   * Chaves afetadas por este canal, invalidadas ao voltar para a aba depois de
+   * uma pausa real (o canal foi removido e será reassinado). Quando omitido,
+   * invalida todas as consultas ativas — útil para quem não tem chave própria.
+   * Lista vazia desliga a invalidação automática (o `onChange` de
+   * `reassinado` continua valendo).
+   */
+  queryKeys?: readonly (readonly unknown[])[];
+}
+
+/** O canal ficou surdo por um intervalo: as chaves que ele mantém são relidas. */
+function invalidarAfetadas(
+  qc: QueryClient | undefined,
+  chaves: UseRealtimeChannelOpts["queryKeys"],
+): void {
+  if (chaves === undefined) {
+    void qc?.invalidateQueries();
+    return;
+  }
+  for (const queryKey of chaves) {
+    void qc?.invalidateQueries({ queryKey: [...queryKey] });
+  }
 }
 
 /**
@@ -68,13 +113,29 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
    */
   ultimaEntrega: RefObject<number | null>;
 } {
-  const { name, postgresChanges, broadcast, onChange, enabled = true } = opts;
+  const {
+    name,
+    postgresChanges,
+    broadcast,
+    onChange,
+    enabled = true,
+    pausarOculta = true,
+    queryKeys,
+  } = opts;
+  const qc = useContext(QueryClientContext);
 
   // ref makes onChange identity-stable so changing handler doesn't re-subscribe
   const onChangeRef = useRef(onChange);
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
+
+  // As chaves podem vir de um literal novo a cada render; ficam na ref para o
+  // efeito de visibilidade não reiniciar o relógio de carência por isso.
+  const queryKeysRef = useRef(queryKeys);
+  useEffect(() => {
+    queryKeysRef.current = queryKeys;
+  }, [queryKeys]);
 
   /**
    * QUANDO este canal entregou algo pela última vez.
@@ -93,6 +154,77 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
 
   const [status, setStatus] = useState<RealtimeStatus>(enabled ? "connecting" : "closed");
 
+  /**
+   * A aba está oculta há mais que a carência, então o canal deve ficar fora.
+   * Estado (e não só ref) porque o efeito do canal precisa desmontar de fato e
+   * remover a assinatura; a ref espelha o valor para o evento de visibilidade
+   * decidir sem depender do próximo render.
+   */
+  const [pausada, setPausada] = useState(false);
+  const pausadaRef = useRef(false);
+  const retomarComReassinado = useRef(false);
+
+  /**
+   * A VISIBILIDADE DA ABA NUM PONTO SÓ (#6138).
+   *
+   * O poller de `postgres_changes` do Supabase fica ligado enquanto existir
+   * qualquer assinatura e responde por ~66% do tempo do banco em produção. Uma
+   * aba esquecida em segundo plano não pode segurar o canal a noite inteira.
+   *
+   * O relógio de carência evita piscar em troca rápida de aba. Só depois de
+   * `TEMPO_PARA_PAUSAR_OCULTA_MS` com a aba escondida o canal é removido; ao
+   * voltar, reassina na hora e invalida as chaves afetadas para trazer o que
+   * mudou no intervalo (o Realtime não guarda eventos para quem estava fora).
+   */
+  useEffect(() => {
+    if (!enabled || !pausarOculta) {
+      if (pausadaRef.current) {
+        pausadaRef.current = false;
+        setPausada(false);
+      }
+      return;
+    }
+
+    let relogio: ReturnType<typeof setTimeout> | null = null;
+    const limparRelogio = () => {
+      if (relogio) {
+        clearTimeout(relogio);
+        relogio = null;
+      }
+    };
+    const agendarPausa = () => {
+      if (relogio || pausadaRef.current) return;
+      relogio = setTimeout(() => {
+        relogio = null;
+        if (document.visibilityState !== "hidden") return;
+        pausadaRef.current = true;
+        setPausada(true);
+      }, TEMPO_PARA_PAUSAR_OCULTA_MS);
+    };
+    const aoMudarVisibilidade = () => {
+      if (document.visibilityState === "hidden") {
+        agendarPausa();
+        return;
+      }
+      limparRelogio();
+      if (!pausadaRef.current) return;
+      pausadaRef.current = false;
+      // O canal vai remontar NESTE render: o aviso sintético de reassinado
+      // fecha o buraco para os consumidores que dependem do `onChange`.
+      retomarComReassinado.current = true;
+      setPausada(false);
+
+      invalidarAfetadas(qc, queryKeysRef.current);
+    };
+
+    if (document.visibilityState === "hidden") agendarPausa();
+    document.addEventListener("visibilitychange", aoMudarVisibilidade);
+    return () => {
+      limparRelogio();
+      document.removeEventListener("visibilitychange", aoMudarVisibilidade);
+    };
+  }, [enabled, pausarOculta, qc]);
+
   // React 19 strict mode mounts effects twice in dev. If two consumers ever
   // share the same logical channel name (or the same component re-mounts),
   // Supabase reuses the existing channel object — calling `.on()` after the
@@ -101,7 +233,7 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
   const instanceId = useId();
 
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || pausada) {
       setStatus("closed");
       return;
     }
@@ -109,6 +241,11 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
     const channelName = `${name}::${instanceId}`;
 
     const handler = (payload: unknown) => {
+      // Troca de organização em curso: o cookie já pode ser o da organização
+      // nova, e este canal ainda é da anterior. Entregar faria o consumidor
+      // buscar o detalhe com o cookie errado (404). O documento seguinte
+      // assina de novo, já na organização certa.
+      if (trocaDeOrganizacaoEmCurso()) return;
       // Carimba ANTES de entregar: se o consumidor lançar, a entrega ainda
       // aconteceu — e o refetch de segurança precisa saber disso para não
       // acusar o canal de ter perdido o que ele trouxe.
@@ -124,6 +261,8 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
     let cancelado = false;
     let tentativas = 0;
     let retomada: ReturnType<typeof setTimeout> | null = null;
+    let avisarNaAssinatura = retomarComReassinado.current;
+    retomarComReassinado.current = false;
     setStatus("connecting");
 
     /**
@@ -205,6 +344,11 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
           if (tentativas > 0) {
             tentativas = 0;
             handler({ tipo: "reassinado" });
+            return;
+          }
+          if (avisarNaAssinatura) {
+            avisarNaAssinatura = false;
+            handler({ tipo: "reassinado" });
           }
           return;
         }
@@ -224,7 +368,22 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
 
     montar();
 
+    // Troca cancelada: o documento fica, e os eventos calados durante a
+    // tentativa se perderam. Mesmo remédio de quem volta de uma reassinatura.
+    const soltarCancelamento = aoCancelarTroca((jaReleram) => {
+      if (cancelado) return;
+      const chaves = queryKeysRef.current;
+      // Canal sem chaves relê TUDO; os três de alerta são assim, e uma leitura
+      // geral por rodada basta.
+      if (chaves !== undefined || !qc || !jaReleram.has(qc)) {
+        if (chaves === undefined && qc) jaReleram.add(qc);
+        invalidarAfetadas(qc, chaves);
+      }
+      handler({ tipo: "reassinado" });
+    });
+
     return () => {
+      soltarCancelamento();
       cancelado = true;
       if (retomada) clearTimeout(retomada);
       if (active) {
@@ -234,7 +393,7 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
     };
     // intentionally omit onChange (ref); only re-subscribe when channel topology changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [name, enabled, instanceId, postgresChanges?.event, postgresChanges?.table, postgresChanges?.filter, postgresChanges?.schema, broadcast?.event]);
+  }, [name, enabled, pausada, instanceId, postgresChanges?.event, postgresChanges?.table, postgresChanges?.filter, postgresChanges?.schema, broadcast?.event]);
 
   return { status, ultimaEntrega };
 }

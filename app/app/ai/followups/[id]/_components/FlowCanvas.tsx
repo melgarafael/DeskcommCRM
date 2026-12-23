@@ -34,10 +34,10 @@ import {
   type RFNodeData,
 } from "@/lib/followup/graph-mappers";
 import { conditionLabel } from "@/lib/followup/edge-condition-options";
+import { montarArestaDaConexao } from "@/lib/followup/conexao-do-canvas";
 import { nextSequenceId } from "@/lib/followup/next-sequence-id";
 import {
   branchIdForCondition,
-  conditionForBranch,
   nodeBranches,
   type FlowEdge,
   type FlowGraph,
@@ -59,6 +59,7 @@ import { LinhaConexaoCanvas } from "@/components/visual/LinhaConexaoCanvas";
 import { useAreaDoDesenho } from "@/components/visual/useAreaDoDesenho";
 import { useEstiloConexao } from "@/components/visual/useEstiloConexao";
 import { visualDaConexao } from "@/lib/visual/estilo-conexao";
+import { CAMADAS_DO_CANVAS } from "@/lib/visual/camadas-do-canvas";
 import { NODE_VISUALS, configPadraoDaAcao } from "./nodes/nodeVisuals";
 import { barraCanvasPosicao, paletaCanvasPosicao } from "@/lib/visual/painel-canvas";
 import { TriggerNode } from "./nodes/TriggerNode";
@@ -247,22 +248,15 @@ function FlowCanvasInner({ flowId, initialData, sessaoIA }: Props) {
 
   const onConnect = useCallback(
     (connection: Connection) => {
-      // A bolinha de onde o usuário arrastou É a saída escolhida: o React Flow
-      // devolve o id do ramo em `sourceHandle`. Antes a aresta nascia sempre
-      // `always` e o usuário tinha que ir ao painel dizer de novo, de qual regra
-      // ela saía — o que, com uma bolinha só, era impossível de expressar.
-      const source = nodes.find((n) => n.id === connection.source);
-      const fromBranch =
-        source && connection.sourceHandle
-          ? conditionForBranch(toFlowNode(source), connection.sourceHandle)
-          : null;
+      // #6633 — a aresta nasce da bolinha de saída onde a pessoa soltou e pousa
+      // no handle de entrada nomeado do card. A montagem (e a recusa de saída
+      // que não é ramo do nó) mora no módulo puro; aqui só entra no estado,
+      // sem mexer na posição de nó nenhum.
+      const resultado = montarArestaDaConexao(nodes, connection);
+      if (!resultado.ok) return;
       const newEdge: RFEdge = {
         id: `edge-${nextEdgeId.current++}`,
-        source: connection.source,
-        target: connection.target,
-        sourceHandle: connection.sourceHandle,
-        targetHandle: connection.targetHandle,
-        data: { priority: 0, condition: fromBranch ?? { type: "always" } },
+        ...resultado.aresta,
       };
       setEdges((eds) => addEdge(newEdge, eds));
     },
@@ -278,7 +272,7 @@ function FlowCanvasInner({ flowId, initialData, sessaoIA }: Props) {
     (type: NodeType, position: { x: number; y: number }) => {
       const visual = NODE_VISUALS[type];
       const id = `${type}-${nextId.current++}`;
-      const config = type === "action" ? configPadraoDaAcao(triggerKind) : visual.defaultConfig();
+      const config = type === "action" ? configPadraoDaAcao(triggerKind, t) : visual.defaultConfig(t);
       const newNode: RFNode = {
         id,
         type,
@@ -410,6 +404,7 @@ function FlowCanvasInner({ flowId, initialData, sessaoIA }: Props) {
         <div ref={canvasRef} className={`absolute inset-0 lg:left-60 xl:left-64 ${selectedNode || selectedEdge ? "lg:right-[clamp(19rem,30vw,26rem)]" : ""}`} data-testid="flow-canvas" onDragOver={onDragOver} onDrop={onDrop}>
           <ReactFlow
             className="canvas-conexoes-compartilhadas"
+            {...CAMADAS_DO_CANVAS}
             nodes={nodes}
             edges={edgesForRender}
             nodeTypes={nodeTypes}

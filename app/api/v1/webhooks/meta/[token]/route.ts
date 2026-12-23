@@ -29,11 +29,13 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { lerCorpoComTeto, TETO_DO_AVISO_DE_CANAL } from "@/lib/api/corpo-com-teto";
 import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
 import { appDaMeta } from "@/lib/channels/meta/app";
 import { avisarStatusDoModelo, desfechoDoAviso } from "@/lib/channels/meta/aviso-do-modelo";
 import { lerEnvelopeMeta } from "@/lib/channels/meta/envelope";
 import {
+  arquivarEntregaAceita,
   arquivarEntregaDaMeta,
   MOTIVO_DO_CONTRATO_VIOLADO,
   registrarRecusaDoWebhookMeta,
@@ -58,6 +60,7 @@ import {
   perguntarTitularesApagadosNoLote,
   type ApagadosNoLote,
 } from "@/lib/channels/meta/titular-apagado";
+import { fecharArquivoDoWebhook } from "@/lib/channels/arquivo-de-webhook";
 import { logger } from "@/lib/logger";
 import {
   emitirFalhaDeEntrega,
@@ -100,7 +103,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   const session = await metaSessionByWebhookToken(token);
   if (!session) return fail("not_found", "unknown webhook token", 404, { requestId });
 
-  const rawBody = await req.text();
+  const lido = await lerCorpoComTeto(req, TETO_DO_AVISO_DE_CANAL, { requestId });
+  if (!lido.ok) return lido.response;
+  const rawBody = await lido.corpo.text();
   // Do mesmo lugar que o handshake: BANCO primeiro, `.env` como piso (0257). Sem
   // segredo nenhum configurado a verificação devolve `false` e a entrega morre em
   // 401 — que é o desfecho de hoje, e não um 500.
@@ -185,6 +190,18 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   const eventos = parseMetaWebhook(leitura.envelope);
   const now = new Date().toISOString();
   /**
+   * A entrega com mensagem recebida vai para o arquivo ANTES de processar
+   * (#6301). Se o processo cair depois do INSERT da mensagem, a reentrega da
+   * Meta vira `duplicate` e não roda mais nada; a linha que ficou aberta é o que
+   * o `webhook-replay` retoma (`lib/channels/meta/retomar-entregas.ts`). Só a
+   * entrega com mensagem: status e eco são o grosso do volume e não precisam.
+   */
+  const arquivoId = eventos.some((e) => e.kind === "inbound_message")
+    ? await arquivarEntregaAceita(admin, { sessao: session, token, rawBody, headers: req.headers, requestId })
+    : null;
+  /** Fecha o arquivo só se ESTA entrega terminou os efeitos de toda mensagem dela. */
+  let terminouAsMensagens = true;
+  /**
    * Desfecho de cada ingestão. Existe porque a versão anterior fazia
    * `await ingestMetaInbound(...)` e DESCARTAVA o retorno: um insert que falhava
    * virava `{"received": 1}` com nada gravado, e "chegou e falhou" ficava
@@ -230,9 +247,21 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       // resolvia a sessão só pelo `phone_number_id` do payload — e duas
       // organizações com o mesmo número faziam a mensagem ser descartada para
       // as duas, com 200 na resposta (issue #236).
-      const r = await ingestMetaInbound(admin, e, { organizationId: session.organizationId });
+      const r = await ingestMetaInbound(
+        admin,
+        e,
+        { organizationId: session.organizationId },
+        { retomadaDisponivel: arquivoId !== null },
+      );
       desfechos.push(r.status);
       anotarFalha("mensagem", r);
+      // `duplicate` não fecha: pode ser a reentrega de uma entrega que caiu
+      // depois do INSERT, e fechar apagaria o único rastro dela. (`failed` não
+      // precisa de caso: a transitória responde 503 antes do fechamento, e a
+      // permanente fecha como erro pelo arquivamento lá embaixo.)
+      if (r.status === "duplicate" || (r.status === "ingested" && r.efeitos !== "concluidos")) {
+        terminouAsMensagens = false;
+      }
       if (r.status === "failed" || r.status === "no_session") {
         // A falha NÃO fica muda: vai ao log estruturado aqui, e `anotarFalha`
         // decide entre pedir a reentrega e arquivar. `no_session` segue 2xx: é
@@ -491,6 +520,12 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   // tudo que não recebe 2xx, com frequência decrescente, por até 7 dias.
   if (pedirReentrega) {
     return fail("upstream_unavailable", "banco indisponível — reentregue o evento", 503, { requestId });
+  }
+
+  // Com falha permanente, quem fecha a linha (como erro, com o motivo) é o
+  // arquivamento logo abaixo.
+  if (arquivoId && terminouAsMensagens && falhasPermanentes.length === 0) {
+    await fecharArquivoDoWebhook(admin, arquivoId, { status: "processed", validSignature: true });
   }
 
   // Tentar de novo NÃO conserta: 200, e o corpo cru fica no arquivo com o motivo.

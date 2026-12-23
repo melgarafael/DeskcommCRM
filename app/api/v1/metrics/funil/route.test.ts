@@ -112,6 +112,18 @@ function fakeSupabase(dados: Record<string, Linha[]>, rpc: Resposta, erroEm?: st
         filtros.push((l) => !(coluna in l) || l[coluna] === valor);
         return builder;
       };
+      builder.in = (coluna: string, valores: readonly unknown[]) => {
+        registro.filtros.push([coluna, [...valores]]);
+        filtros.push((l) => !(coluna in l) || valores.includes(l[coluna]));
+        return builder;
+      };
+      // `payload->>chave` com `null`: a chave ausente é NULL, como no Postgres.
+      builder.is = (caminho: string, valor: null) => {
+        registro.filtros.push([caminho, valor]);
+        const [coluna = "", chave = ""] = caminho.split("->>");
+        filtros.push((l) => ((l[coluna] ?? {}) as Linha)[chave] == null);
+        return builder;
+      };
       builder.gte = (coluna: string, valor: unknown) => {
         registro.filtros.push([`${coluna} >=`, valor]);
         filtros.push(
@@ -244,6 +256,133 @@ beforeEach(() => {
 });
 
 describe("GET /api/v1/metrics/funil", () => {
+  /**
+   * O fecho pelos botões, pela IA e pelo pagamento grava `demand_closed`, não
+   * `stage_changed`. Seis negócios de setembro, contados à mão:
+   *   n1..n4 nasceram em Contato e foram arrastados para Proposta;
+   *   n1 e n2 ganhos e n3 perdido pelo botão; n4 levado para outro funil;
+   *   n5 nasceu em Proposta e foi ganho pelo botão, sem arrasto nenhum;
+   *   n6 nasceu em Proposta e foi levado para outro funil.
+   * Proposta: entraram os 6, passaram para Ganho n1, n2 e n5 → 3/6 = 50%.
+   */
+  it("ganho e perda pelo botão contam na passagem; ida para outro funil não é perda", async () => {
+    permitido();
+    const dia = (n: number) => `2026-09-${String(n).padStart(2, "0")}T10:00:00.000Z`;
+    const move = (id: string) => ({ ...atividade(id, dia(12)), type: "stage_changed" });
+    const fecha = (id: string, para: "W" | "P", extra: Linha = {}): Linha => ({
+      lead_id: id,
+      type: "demand_closed",
+      performed_at: dia(20),
+      payload: { ...extra, desfecho: para === "W" ? "won" : "lost", from_stage_id: "B", to_stage_id: para },
+    });
+    const ida = { to_pipeline_id: "f2", to_lead_id: "copia" };
+    const fechado = (id: string, etapa: "W" | "P") =>
+      lead(id, { stage_id: etapa, status: etapa === "W" ? "won" : "lost", closed_at: dia(20) });
+    const { client } = fakeSupabase(
+      {
+        crm_pipelines: FUNIS,
+        crm_stages: [
+          ...ETAPAS,
+          { id: "W", name: "Ganho", pipeline_id: "f1", position: 3 },
+          { id: "P", name: "Perdido", pipeline_id: "f1", position: 4 },
+        ],
+        crm_leads: [
+          fechado("n1", "W"),
+          fechado("n2", "W"),
+          fechado("n3", "P"),
+          fechado("n4", "P"),
+          fechado("n5", "W"),
+          fechado("n6", "P"),
+        ],
+        crm_lead_activities: [
+          ...["n1", "n2", "n3", "n4"].map(move),
+          fecha("n1", "W"),
+          fecha("n2", "W"),
+          fecha("n3", "P"),
+          fecha("n4", "P", ida),
+          fecha("n5", "W"),
+          fecha("n6", "P", ida),
+          // Encerrar o ATENDIMENTO usa o mesmo tipo, sem etapa: não é passagem.
+          { lead_id: "n1", type: "demand_closed", performed_at: dia(21), payload: { demanda_id: "d1", desfecho: "resolvida" } },
+        ],
+      },
+      RPC_OK,
+    );
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const corpo = ((await (await chamar()).json()) as { data: Record<string, unknown> }).data;
+    const etapas = (corpo.conversao as { etapas: Array<{ etapa: { id: string } } & Linha> }).etapas;
+    const da = (id: string) => etapas.find((l) => l.etapa.id === id);
+    expect(da("A")).toMatchObject({ entraram: 4, passaram: 4, taxa: 1 });
+    expect(da("B")).toMatchObject({ entraram: 6, passaram: 3, taxa: 0.5, desvios: 1 });
+    expect(da("W")).toMatchObject({ entraram: 3 });
+    expect(da("P")).toMatchObject({ entraram: 1 });
+  });
+
+  /**
+   * O perdido que o contato reabriu ao voltar a escrever (`lead_reopened`, só com
+   * a etapa de destino). Quatro negócios nasceram em Proposta, contados à mão:
+   *   r1 perdido, reaberto e ganho; r2 perdido, reaberto e ainda aberto;
+   *   n1 ganho direto; n2 perdido.
+   * Mais r3: perdido em agosto, reaberto em setembro e ganho.
+   * Proposta: entraram os 5, passaram para Ganho r1, n1 e r3 → 3/5 = 60%.
+   * Sem ler a reabertura: entraram 4 (r3 não), passou só n1 → 25%.
+   */
+  it("o perdido reaberto volta à etapa: o ganho dele conta como passagem", async () => {
+    permitido();
+    const dia = (n: number) => `2026-09-${String(n).padStart(2, "0")}T10:00:00.000Z`;
+    const fecha = (id: string, para: "W" | "P", n: number): Linha => ({
+      lead_id: id,
+      type: "demand_closed",
+      performed_at: dia(n),
+      payload: { desfecho: para === "W" ? "won" : "lost", from_stage_id: "B", to_stage_id: para },
+    });
+    const reabre = (id: string, n: number): Linha => ({
+      lead_id: id,
+      type: "lead_reopened",
+      performed_at: dia(n),
+      payload: { conversation_id: "c", etapa_da_perda: "B", etapa_de_volta: "B", lost_reason: "preco", janela_dias: 30 },
+    });
+    const { client } = fakeSupabase(
+      {
+        crm_pipelines: FUNIS,
+        crm_stages: [
+          ...ETAPAS,
+          { id: "W", name: "Ganho", pipeline_id: "f1", position: 3 },
+          { id: "P", name: "Perdido", pipeline_id: "f1", position: 4 },
+        ],
+        crm_leads: [
+          lead("r1", { stage_id: "W", status: "won", closed_at: dia(20) }),
+          lead("r2", { stage_id: "B" }),
+          lead("n1", { stage_id: "W", status: "won", closed_at: dia(20) }),
+          lead("n2", { stage_id: "P", status: "lost", closed_at: dia(14) }),
+          lead("r3", { stage_id: "W", status: "won", created_at: "2026-08-05T10:00:00.000Z", closed_at: dia(20) }),
+        ],
+        crm_lead_activities: [
+          fecha("r1", "P", 14),
+          reabre("r1", 16),
+          fecha("r1", "W", 20),
+          fecha("r2", "P", 14),
+          reabre("r2", 16),
+          fecha("n1", "W", 20),
+          fecha("n2", "P", 14),
+          reabre("r3", 2),
+          fecha("r3", "W", 20),
+        ],
+      },
+      RPC_OK,
+    );
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const corpo = ((await (await chamar()).json()) as { data: Record<string, unknown> }).data;
+    const etapas = (corpo.conversao as { etapas: Array<{ etapa: { id: string } } & Linha> }).etapas;
+    const da = (id: string) => etapas.find((l) => l.etapa.id === id);
+    expect(da("B")).toMatchObject({ entraram: 5, passaram: 3, taxa: 0.6, saidas_sem_entrada_na_janela: 0 });
+    expect(da("W")).toMatchObject({ entraram: 3 });
+    // A perda que houve continua contada: r1, r2 e n2 passaram por Perdido.
+    expect(da("P")).toMatchObject({ entraram: 3 });
+  });
+
   it("devolve conversão com amostra, mediana de dias e ganho × perda por origem", async () => {
     permitido();
     const { consultas, client } = fakeSupabase(alegria(), RPC_OK);
@@ -309,7 +448,8 @@ describe("GET /api/v1/metrics/funil", () => {
     const atividades = consultas.find((c) => c.tabela === "crm_lead_activities");
     expect(atividades?.filtros).toEqual([
       ["organization_id", ORG_ID],
-      ["type", "stage_changed"],
+      ["type", ["stage_changed", "demand_closed", "lead_reopened"]],
+      ["payload->>demanda_id", null],
       ["performed_at >=", "2026-09-01T00:00:00.000Z"],
       ["performed_at <", "2026-10-01T00:00:00.000Z"],
     ]);
@@ -648,5 +788,271 @@ describe("GET /api/v1/metrics/funil", () => {
     const res = await GET(new NextRequest(URL));
     expect(res.status).toBe(403);
     expect(createClient).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * CARACTERIZAÇÃO — o corpo INTEIRO, não campo a campo.
+ *
+ * Os casos acima conferem os campos que cada um discute. Estes fixam a resposta
+ * toda, para que mover a montagem para `lib/metrics/funil-da-organizacao.ts`
+ * (a mesma que a ferramenta `crm_get_funnel_report` chama) não mude nem uma
+ * chave do que a tela e as integrações já leem. Foram gravados ANTES da
+ * extração, com a montagem ainda dentro da rota.
+ */
+describe("GET /api/v1/metrics/funil — o corpo inteiro (caracterização)", () => {
+  it("fixture feliz: a resposta completa", async () => {
+    permitido();
+    const { client } = fakeSupabase(alegria(), RPC_OK);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const res = await chamar();
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: unknown }).data).toMatchInlineSnapshot(`
+      {
+        "base": "Negócios criados OU encerrados na janela; passagens de etapa registradas na janela. Negócios classificados como NÃO comerciais ficam fora da conta comercial (#4191).",
+        "contra_metrica": {
+          "fonte": "fn_atrito_metrics (mesma janela; a rota /api/v1/metrics/atrito mede o restante do índice)",
+          "nota": "Doutrina §3.3: a taxa de conversão é publicada junto do custo de empurrá-la — turnos até o desfecho e opt-outs.",
+          "opt_outs": {
+            "denominador": "contatos bloqueados na janela",
+            "quantidade": 2,
+          },
+          "turnos": {
+            "denominador": "demandas encerradas na janela",
+            "p50": 6,
+            "p90": 12,
+          },
+        },
+        "conversao": {
+          "amostra": 7,
+          "etapas": [
+            {
+              "amostra": 4,
+              "desvios": 0,
+              "entraram": 4,
+              "etapa": {
+                "id": "A",
+                "nome": "Contato",
+                "posicao": 1,
+              },
+              "funil": "Vendas",
+              "passaram": 3,
+              "pipeline_id": "f1",
+              "proxima": {
+                "id": "B",
+                "nome": "Proposta",
+                "posicao": 2,
+              },
+              "saidas_sem_entrada_na_janela": 0,
+              "taxa": 0.75,
+            },
+            {
+              "amostra": 3,
+              "desvios": 0,
+              "entraram": 3,
+              "etapa": {
+                "id": "B",
+                "nome": "Proposta",
+                "posicao": 2,
+              },
+              "funil": "Vendas",
+              "passaram": 0,
+              "pipeline_id": "f1",
+              "proxima": null,
+              "saidas_sem_entrada_na_janela": 0,
+              "taxa": null,
+            },
+          ],
+          "notas": [
+            "Contagem por lead distinto em cada coluna; a taxa é passaram ÷ entraram, com a amostra da própria linha.",
+            "Entraram = criados na etapa ou movidos para ela DENTRO da janela; saídas de quem já estava antes saem em saidas_sem_entrada_na_janela.",
+            "Só conta a passagem para a etapa imediatamente seguinte por posição; saltos e retrocessos ficam em desvios.",
+          ],
+        },
+        "dias_ate_fechar": {
+          "amostra": 2,
+          "exclui": "Só ganhos com fechamento na janela: abertos e perdidos ficam de fora.",
+          "ignorados": 0,
+          "mediana": 3,
+          "medida": "mediana",
+          "p25": 2.5,
+          "p75": 3.5,
+          "por_funil": [
+            {
+              "amostra": 2,
+              "funil": "Vendas",
+              "mediana": 3,
+              "p25": 2.5,
+              "p75": 3.5,
+              "pipeline_id": "f1",
+            },
+          ],
+        },
+        "janela": {
+          "from": "2026-09-01T00:00:00.000Z",
+          "to": "2026-10-01T00:00:00.000Z",
+        },
+        "origem": {
+          "linhas": [
+            {
+              "origem": "instagram",
+              "por_moeda": [
+                {
+                  "moeda": "sem moeda",
+                  "quantidade": 4,
+                  "valor_cents": 0,
+                },
+              ],
+              "quantidade": 4,
+              "status": "open",
+            },
+            {
+              "origem": "site",
+              "por_moeda": [
+                {
+                  "moeda": "BRL",
+                  "quantidade": 2,
+                  "valor_cents": 21000,
+                },
+              ],
+              "quantidade": 2,
+              "status": "won",
+            },
+          ],
+          "valor_por_moeda": true,
+        },
+        "truncado": false,
+        "valores_do_periodo": {
+          "base": "Negócios GANHOS com \`closed_at\` dentro da janela; valor único é \`value_cents\` e recorrência nova é \`recurring_value_cents\` mensal. As duas parcelas nunca são somadas.",
+          "moeda": "BRL",
+          "moeda_mista": false,
+          "negocios_com_recorrencia": 0,
+          "nota": null,
+          "por_moeda": [
+            {
+              "moeda": "BRL",
+              "negocios": 2,
+              "negocios_com_recorrencia": 0,
+              "recorrente_mensal_centavos": 0,
+              "unico_centavos": 21000,
+            },
+          ],
+          "recorrente_mensal": {
+            "centavos": 0,
+            "negocios": 0,
+          },
+          "truncado": false,
+          "unico": {
+            "centavos": 21000,
+            "negocios": 2,
+          },
+        },
+        "vazio": null,
+      }
+    `);
+  });
+
+  it("sem dado e com a contra-métrica falhando: a resposta completa", async () => {
+    permitido();
+    const { client } = fakeSupabase(
+      { crm_lead_activities: [], crm_leads: [], crm_stages: ETAPAS, crm_pipelines: FUNIS },
+      { data: null, error: { message: "RPC indisponível" } },
+    );
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const res = await chamar();
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: unknown }).data).toMatchInlineSnapshot(`
+      {
+        "base": "Negócios criados OU encerrados na janela; passagens de etapa registradas na janela. Negócios classificados como NÃO comerciais ficam fora da conta comercial (#4191).",
+        "contra_metrica": {
+          "fonte": "fn_atrito_metrics",
+          "nota": "Contra-métrica não medida nesta resposta: RPC indisponível",
+          "opt_outs": null,
+          "turnos": null,
+        },
+        "conversao": {
+          "amostra": 0,
+          "etapas": [],
+          "notas": [
+            "Contagem por lead distinto em cada coluna; a taxa é passaram ÷ entraram, com a amostra da própria linha.",
+            "Entraram = criados na etapa ou movidos para ela DENTRO da janela; saídas de quem já estava antes saem em saidas_sem_entrada_na_janela.",
+            "Só conta a passagem para a etapa imediatamente seguinte por posição; saltos e retrocessos ficam em desvios.",
+          ],
+        },
+        "dias_ate_fechar": {
+          "amostra": 0,
+          "exclui": "Só ganhos com fechamento na janela: abertos e perdidos ficam de fora.",
+          "ignorados": 0,
+          "mediana": null,
+          "medida": "mediana",
+          "p25": null,
+          "p75": null,
+          "por_funil": [],
+        },
+        "janela": {
+          "from": "2026-09-01T00:00:00.000Z",
+          "to": "2026-10-01T00:00:00.000Z",
+        },
+        "origem": {
+          "linhas": [],
+          "valor_por_moeda": true,
+        },
+        "truncado": false,
+        "valores_do_periodo": {
+          "base": "Negócios GANHOS com \`closed_at\` dentro da janela; valor único é \`value_cents\` e recorrência nova é \`recurring_value_cents\` mensal. As duas parcelas nunca são somadas.",
+          "moeda": null,
+          "moeda_mista": false,
+          "negocios_com_recorrencia": 0,
+          "nota": null,
+          "por_moeda": [],
+          "recorrente_mensal": {
+            "centavos": 0,
+            "negocios": 0,
+          },
+          "truncado": false,
+          "unico": {
+            "centavos": 0,
+            "negocios": 0,
+          },
+        },
+        "vazio": {
+          "motivo": "Nenhum negócio lido na janela: sem passagem de etapa, sem ganho, perda ou aberto no período. Isto é 'sem dado', não 'conversão zero' — a taxa fica nula até chegar amostra.",
+        },
+      }
+    `);
+  });
+
+  it("erro de leitura: código e mensagem exatos", async () => {
+    permitido();
+    const { client } = fakeSupabase({ crm_lead_activities: [] }, RPC_OK, "crm_stages");
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const res = await chamar();
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: unknown }).error).toMatchInlineSnapshot(`
+      {
+        "code": "internal_error",
+        "message": "crm_stages: falhou",
+      }
+    `);
+  });
+
+  it.each([
+    ["data sem fuso", "?from=2026-09-01&to=2026-10-01T00:00:00.000Z"],
+    ["janela invertida", "?from=2026-10-01T00:00:00.000Z&to=2026-09-01T00:00:00.000Z"],
+  ])("janela recusada (%s): 422 e nenhuma leitura", async (_caso, query) => {
+    permitido();
+    const { consultas, client } = fakeSupabase(alegria(), RPC_OK);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const { GET } = await import("./route");
+    const res = await GET(new NextRequest(`http://localhost/api/v1/metrics/funil${query}`));
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+      "validation_failed",
+    );
+    expect(consultas).toHaveLength(0);
   });
 });

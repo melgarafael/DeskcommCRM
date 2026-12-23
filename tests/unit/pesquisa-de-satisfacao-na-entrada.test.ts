@@ -188,9 +188,9 @@ const ENTRADA: EntradaDeMensagem = {
   origem: "canal_de_teste",
 };
 
-async function rodar() {
+async function rodar(texto = ENTRADA.texto) {
   const { aplicarEfeitosPosEntrada } = await import("@/lib/channels/pos-entrada");
-  await aplicarEfeitosPosEntrada(admin, ENTRADA);
+  await aplicarEfeitosPosEntrada(admin, { ...ENTRADA, texto });
 }
 
 const turnosPedidos = () =>
@@ -270,6 +270,25 @@ describe("#4023 — conversa encerrada, pergunta feita, o cliente responde '5'",
         metadata: expect.objectContaining({ reencerrada: false }),
       }),
     );
+  });
+});
+
+describe("Inbound messages during an open satisfaction survey", () => {
+  it.each(["15", "25", "35", "45", "55"])("keeps %s in the conversation", async (text) => {
+    await rodar(text);
+
+    expect(atualizacoesDoPedido).toEqual([]);
+    expect(rpcChamadas.some((call) => call.args.p_event_type === "satisfaction.rated")).toBe(false);
+    expect(reencerramentos()).toHaveLength(0);
+    expect(demandasEncerradas()).toHaveLength(0);
+    expect(turnosPedidos()).toHaveLength(1);
+  });
+
+  it("still accepts an explicit rating out of five", async () => {
+    await rodar("4 de 5");
+
+    expect(atualizacoesDoPedido).toEqual([expect.objectContaining({ status: "respondida", nota: 4 })]);
+    expect(turnosPedidos()).toHaveLength(0);
   });
 });
 

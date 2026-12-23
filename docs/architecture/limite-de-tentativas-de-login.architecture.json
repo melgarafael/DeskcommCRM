@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Limite de tentativas de login",
+    "subtitle": "A mesma régua na tela e no serviço de login",
+    "output": "limite-de-tentativas-de-login.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    { "id": "humano", "label": "Pessoa" },
+    { "id": "app", "label": "App e kit" },
+    { "id": "db", "label": "GoTrue e banco" }
+  ],
+  "mainPath": ["telas", "contador", "gotrue", "funcao", "tabela"],
+  "nodes": [
+    { "id": "telas", "lane": "humano", "col": 0, "type": "ui", "label": "/login · /login/mfa · /login/recovery", "sublabel": "mostram \"aguarde\" quando a conta está bloqueada" },
+    { "id": "contador", "lane": "app", "col": 1, "type": "service", "label": "lib/auth/rate-limit.ts", "sublabel": "reserva a tentativa antes de conferir; por conta e por IP" },
+    { "id": "gotrue", "lane": "db", "col": 2, "type": "service", "label": "GoTrue: ganchos de tentativa", "sublabel": "senha e MFA; ligados por LIMITE_DE_TENTATIVAS_NO_AUTH" },
+    { "id": "funcao", "lane": "db", "col": 3, "type": "database", "label": "fn_limite_de_tentativas_do_auth", "sublabel": "só supabase_auth_admin executa; trava a linha da conta" },
+    { "id": "tabela", "lane": "db", "col": 4, "type": "database", "label": "auth_tentativas", "sublabel": "falhas do dia UTC e fim do bloqueio; RLS sem policy" },
+    { "id": "kit", "lane": "app", "col": 2, "type": "service", "label": "sincronizar_limite_de_tentativas_do_gotrue", "sublabel": "install, update e restore: liga só com a função no banco" },
+    { "id": "destravar", "lane": "app", "col": 4, "type": "service", "label": "updatePassword · useRecoveryCode · reset-password.sh · reset-mfa.sh", "sublabel": "apagam a contagem quando a pessoa prova quem é" },
+    { "id": "auditoria", "lane": "db", "col": 5, "type": "database", "label": "api_audit_log", "sublabel": "auth.mfa_failed · auth.recovery_code_failed" }
+  ],
+  "edges": [
+    { "from": "telas", "to": "contador" },
+    { "from": "contador", "to": "gotrue" },
+    { "from": "contador", "to": "auditoria" },
+    { "from": "gotrue", "to": "funcao" },
+    { "from": "funcao", "to": "tabela" },
+    { "from": "kit", "to": "gotrue" },
+    { "from": "kit", "to": "funcao" },
+    { "from": "destravar", "to": "tabela" },
+    { "from": "destravar", "to": "contador" }
+  ]
+}

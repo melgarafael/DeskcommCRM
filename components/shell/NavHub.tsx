@@ -2,7 +2,9 @@ import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import type { InterfaceSettings } from "@/lib/navigation/interface";
 import Link from "next/link";
+import type { ReactNode } from "react";
 
+import { AvisoSemOrganizacao } from "@/components/shell/AvisoSemOrganizacao";
 import { Card } from "@/components/ui/card";
 import type { Role } from "@/lib/auth/types";
 import { permissaoDaCapacidade } from "@/lib/extensions/capacidades";
@@ -43,6 +45,12 @@ interface NavHubProps {
    * degrada para pt-BR, que é o comportamento de antes.
    */
   locale?: Idioma;
+  /**
+   * Um cartão que NÃO vem do catálogo, posto no fim de uma seção — para a porta
+   * cuja régua de quem vê não é papel na organização. Quem passa já decidiu
+   * que esta pessoa vê.
+   */
+  cartaoExtra?: { section: string; node: ReactNode };
 }
 
 const EXTENSION_ICONS: Record<ExtensionManifest["display"]["icon"], typeof ListChecks> = {
@@ -89,8 +97,14 @@ export function NavHub({
   locale = IDIOMA_PADRAO,
   extensionGuides = [],
   extensionsUnavailable = false,
+  cartaoExtra,
 }: NavHubProps) {
-  const secoes = hubSections(group, isPlatformAdmin, role, interfaceSettings, modulosLigados, capacidadesLigadas);
+  const doCatalogo = hubSections(group, isPlatformAdmin, role, interfaceSettings, modulosLigados, capacidadesLigadas);
+  // O dono sem organização ativa não tem seção nenhuma do catálogo: a do cartão extra nasce só com ele.
+  const secoes =
+    cartaoExtra && !doCatalogo.some((s) => s.section === cartaoExtra.section)
+      ? [...doCatalogo, { section: cartaoExtra.section, items: [] }]
+      : doCatalogo;
 
   return (
     <div className="flex h-full flex-col gap-8 p-6">
@@ -98,6 +112,15 @@ export function NavHub({
         <h1 className="text-2xl font-semibold tracking-tight">{traduzir(title, locale)}</h1>
         {subtitle && <p className="text-sm text-muted-foreground">{traduzir(subtitle, locale)}</p>}
       </header>
+
+      {/* Sem organização, `role` é null e nenhuma seção sobra: sem isto o hub
+          fica só com o título, sem dizer o que falta nem onde ligar (#6449). */}
+      {role === null && (
+        <AvisoSemOrganizacao
+          idioma={locale}
+          className="flex flex-col items-start gap-3 text-sm text-muted-foreground"
+        />
+      )}
 
       {secoes.map(({ section, items }) => (
         <section
@@ -133,6 +156,7 @@ export function NavHub({
                 </Link>
               );
             })}
+            {section === cartaoExtra?.section && cartaoExtra.node}
           </div>
         </section>
       ))}

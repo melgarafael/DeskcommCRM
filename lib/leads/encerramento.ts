@@ -28,6 +28,7 @@ import { posicaoDeEntradaNaEtapa } from "@/lib/kanban/entrada-na-etapa";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
 import { moveARecorrenciaNoFecho } from "@/lib/financeiro/recorrencia-do-fecho";
+import { encerraPropostaDeReativacao } from "@/lib/leads/reactivation";
 import {
   camposComAnexo,
   recusaDeCamposObrigatorios,
@@ -381,6 +382,24 @@ export async function registraEncerramentoDemanda(
     userId: ctx.actor.type === "user" ? ctx.actor.id : null,
     origem: "lib/leads/encerramento.encerraDemanda",
     requestId: ctx.requestId,
+  });
+
+  // ── A PROPOSTA DE RETOMADA NÃO SOBREVIVE AO FECHO (#6517) ──────────────────
+  //
+  // Esta é a porta compartilhada dos fechos por botão (/win, /lose), clone,
+  // cold call, transferência entre funis, pós-entrada, pagamento, LGPD e MCP
+  // de retenção. NÃO passam por aqui, e fecham pelo gatilho do banco: o arrasto
+  // no quadro (`leads/[id]/move`), o lote (`leads/bulk`) e o `moveLeadHandler`
+  // (MCP `crm_move_lead_stage`, ações de automação, IA). Neles quem encerra a
+  // proposta é o gatilho `trg_crm_leads_encerra_reativacao_no_fecho` (migration
+  // 9777, #6716). Aqui ele já disparou no UPDATE acima, e esta chamada acha 0
+  // linhas: fica para o fecho não depender da ordem.
+  //
+  // Falha BAIXA dentro do próprio helper: o negócio já fechou e o fecho não
+  // pode ser desfeito porque a proposta não foi encerrada.
+  await encerraPropostaDeReativacao(supabase, {
+    organizationId: ctx.organization_id,
+    leadId: input.leadId,
   });
 
   // `fn_crm_lead_close_on_stage` atualiza o status e o trigger de eventos grava

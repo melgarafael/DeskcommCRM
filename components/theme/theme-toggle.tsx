@@ -31,13 +31,22 @@ export function ThemeToggle({ className }: { className?: string }) {
 
   const Icon = theme === "dark" ? Moon : theme === "system" ? MonitorPlay : Sun;
 
+  const rotulo = t(
+    theme === "dark"
+      ? "Tema: dark. Cmd+Shift+L para alternar."
+      : theme === "system"
+        ? "Tema: system. Cmd+Shift+L para alternar."
+        : "Tema: light. Cmd+Shift+L para alternar.",
+  );
+
   return (
     <Button
       variant="ghost"
       size="icon"
       className={cn(className)}
       onClick={cycle}
-      aria-label={t(`Tema: ${theme}. Cmd+Shift+L para alternar.`)}
+      aria-label={rotulo}
+      title={rotulo}
       // O servidor não sabe a preferência salva no navegador do usuário --
       // renderiza um valor default e o cliente corrige pro valor real assim
       // que hidrata. É o mismatch ESPERADO de todo seletor de tema; React

@@ -49,7 +49,7 @@ fonte só (`lib/onboarding/passos.ts`) — eram três listas que discordavam. Ga
 | J1.4 | Welcome: nome da org + timezone salvos | grava `display_name`/`timezone`, avança pro WhatsApp; o seletor continua funcionando se a tradução do navegador substituir o texto selecionado (`components/ui/select.test.tsx`, `tests/e2e/vps-fresh-onboarding.spec.ts`). Evidência local com tradução simulada e dados sintéticos: `evidence/select-traducao-do-navegador/localizacao-selecionada.png` |
 | J1.5 | Connect WhatsApp: WAHA ativo → QR aparece | sessão criada, QR renderiza via proxy, poll de status roda |
 | J1.6 | Connect WhatsApp: "Pular por enquanto" | avança pro step correto (setup-ai quando Nuvemshop off) |
-| J1.7 | Setup IA: criar agente default | `ai_agents` criado **e a versão publicada aponta para o provedor que a instalação escolheu**, com o modelo curado DAQUELE provedor; avança. **Sem chave de IA** (o `install.sh` deixa pular, e é o ambiente da VPS fresca no CI): o agente nasce rascunho, sem versão, o aviso nomeia o provedor e "Continuar sem publicar" avança para "Onde ele organiza" (`tests/e2e/vps-fresh-onboarding.spec.ts`) |
+| J1.7 | Setup IA: criar agente default | `ai_agents` criado **e a versão publicada aponta para o provedor que a instalação escolheu**, com o modelo curado DAQUELE provedor; avança. **Sem chave de IA** (o `install.sh` deixa pular, e é o ambiente da VPS fresca no CI): o agente nasce rascunho, sem versão, o aviso nomeia o provedor e "Continuar sem publicar" avança para "Onde ele organiza" (`tests/e2e/vps-fresh-onboarding.spec.ts`). **O aviso depende de um número conectado:** o spec o vê porque o WAHA ativo deixa o J1.5 criar a sessão ao abrir o QR. **Sem número** (a pessoa pulou o WhatsApp), `publishFirstVersion` devolve `no_channel` antes de olhar a chave, e o passo avança direto, sem aviso, com o agente em rascunho — de propósito (a14930d736). "Veja ele atender" então mostra o quadro de rascunho sem dizer que o passo anterior explicou algo (#6590; `tests/unit/onboarding-rascunho-sem-numero-frase-verdadeira.test.tsx`) |
 | J1.8 | Invite team: enviar convite SEM Resend configurado (realidade da VPS fresca) | UI **não mente**: mostra que email não saiu + oferece `accept_url` copiável |
 | J1.9 | Done: "Ir para o Inbox" | seta `onboarded_at`, cai no `/app/inbox` |
 | J1.10 | Gate MFA pós-onboarding | blocker aparece; enrolar TOTP + ver/salvar recovery codes funciona de ponta a ponta |
@@ -299,6 +299,35 @@ pela tela fica para o CI do PR ao mantenedor.
 | J74.11 | Horário do atendimento e conexão sem agente | Fora do horário do agente da conexão, a conversa mostra o aviso do agente ou o texto padrão com a hora da volta. Sem agente publicado, depois da primeira mensagem aceita aparece "Recebemos sua mensagem. Nossa equipe responde por aqui." O chat segue funcionando nos dois casos. Roteiro: `docs/testing/chat-no-site.md`, caso C9 |
 | J74.12 | Origem da página | Visitante chega por uma página com `utm_source=instagram` e `utm_campaign=natal` e manda a primeira mensagem: a ficha do contato mostra essa origem. Uma segunda mensagem, de outra página, não troca a origem. Roteiro: `docs/testing/chat-no-site.md`, caso C10 |
 
+## J76 — Extensão conduz uma coleta no turno do agente: Consulta de laudos `[P0]` (2026-12-01)
+
+Contexto do código: o gancho no turno (#3076, #3477, adaptado em `extensao/gancho-no-turno-3477-d9530ddcb`)
+e o pacote declarativo `consulta-de-laudos` (`extensoes/pacotes/deskcomm/consulta-de-laudos-1.0.0.json`),
+que nasce do fluxo do @guptasp82-jpg (#3063, #3052). Ordem no turno: portas da main (público do agente,
+opt-out, filtro de palavra-chave, janela, intervalo) → gancho → roteiro → modelo. Zero extensões de
+turno ativas = o turno da main. Roteiro e estado da prova: `docs/testing/extensoes-turno-laudos.md`.
+
+Spec: `tests/e2e/extensoes-turno-laudos.spec.ts` (TL01–TL07), que entra na fatia S1b junto com o
+registro em `SPECS_PARTE_2` de `.github/workflows/e2e.yml` (o token do robô não tem o escopo `workflow`). Ponto de integração por unidade: `tests/unit/gancho-de-extensao-no-turno.test.ts`
+(`runAgentTurn` real). Banco: `tests/invariants/extensoes-turno-consentimento.test.ts` (`pnpm test:db`).
+
+Estado: **não executada nesta máquina.** O e2e só roda no CI do PR; o veredito é o run do PR de adaptação.
+
+| Caso | Nome | Prioridade | Prova prevista | Resultado |
+|---|---|---|---|---|
+| J76.1 | Instalar não autoriza (TL01) | P0 | Catálogo admitido, bytes exatos instalados, nenhum aceite de turno gravado; a IA responde como antes | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.2 | Aceite separado, só de quem administra (TL02) | P0 | Viewer recusado; aceite de envio/passagem separado da leitura opcional de contexto | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.3 | Coleta e passagem (TL03) | P0 | Biópsia e radiologia perguntam só o que falta; patologia passa direto para a equipe, com os campos na passagem | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.4 | Fora do gatilho, a IA responde (TL04) | P0 | Saudação não vira campo e devolve à IA, nos dois provedores | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.5 | Contexto só com aceite e da mesma conversa (TL05) | P0 | Leitura do contexto exige `turn.context` aceita, mesma organização e mesma conversa | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.6 | Outra organização não herda (TL06) | P0 | Org B não herda aceite, estado nem contexto da org A | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.7 | Reconfigurar, desligar e reativar encerram a coleta (TL07) | P0 | Respostas de uma revisão antiga não são reaproveitadas | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.8 | O gancho fica atrás das portas da main | P0 | Público barrado (#3722) e opt-out: o gancho nem é chamado; desfecho do gancho decide se o modelo roda | **CI** (unit) escrito; passou localmente em 01/12 (9 casos), com mutação medida |
+
+**Não provado.** Mídia (o gancho decide por texto vazio, não pelo tipo da mensagem: fatia S3); o recibo
+por mensagem que deduplica a passagem num retry (fatia S2); concorrência real entre dois turnos da mesma
+conversa; os dois idiomas do turno (pt-BR e es, os `completo` do registro) pela tela.
+
 ## J5 — Time: convites e atuação de atendentes `[P0]` (convite) / `[P1]` (rotina)
 
 | # | Caso | Expectativa |
@@ -349,6 +378,22 @@ O verificador de links do Outlook/Hotmail abre o link do e-mail antes da pessoa 
 - `evidence/2026-10-03-link-resiste-a-verificador/01-confirmar-acesso.png` — a tela que o link abre, depois que o verificador já seguiu o link;
 - `evidence/2026-10-03-link-resiste-a-verificador/02-definir-nova-senha.png` — o Continuar leva à definição de senha com o token ainda válido;
 - `evidence/2026-10-03-link-resiste-a-verificador/03-confirmar-acesso-celular.png` — a mesma tela no celular.
+
+### J5.17 `[P1]` — O código Pix copia e cola sai sem o nome do atendente (#6441)
+
+Com **Assinar as mensagens dos atendentes** ligada (Configurações › Atendimento), a mensagem que é só um código Pix válido vai ao WhatsApp sem a linha `*Nome*` na frente: o cliente copia a mensagem inteira e o código cola no aplicativo do banco. Texto comum continua assinado, e código acompanhado de outra frase também. A assinatura não é gravada na mensagem, então o balão do Inbox é igual nos dois casos; a prova lê o que chega ao canal.
+
+| Caso | Esperado | Onde é provado |
+|---|---|---|
+| Ligar a assinatura pela tela e mandar, pela caixa do Inbox, um texto comum, só o código Pix e outro texto comum | o canal recebe `*Nome*` + texto no primeiro e no terceiro envios (controles) e o código idêntico ao digitado no segundo | `tests/e2e/codigo-pix-sem-assinatura.spec.ts` (SPECS_PARTE_8), com receptor HTTP no endereço do WAHA |
+| O reconhecimento do código (começo, fim e CRC) e o caminho do envio até o corpo entregue ao canal | código com caractere trocado, CRC errado ou frase junto continua assinado | `lib/messaging/codigo-pix.test.ts`, `lib/messaging/assinatura.test.ts`, `tests/unit/assinatura-nas-mensagens.test.ts` |
+
+Evidência da primeira execução (CI, run 49985705494, commit `044d9f5524`; `64 passed` na parte 8):
+
+- `evidence/codigo-pix-sem-assinatura/conversa-com-o-codigo-pix.png` — a conversa depois dos três envios: os balões mostram o que foi digitado, sem a linha do nome;
+- `evidence/codigo-pix-sem-assinatura/o-que-o-canal-recebeu.json` — o corpo que o receptor recebeu em cada envio.
+
+**Não coberto:** WhatsApp de verdade (o receptor é HTTP local) e código emitido por gateway; o vetor é o exemplo de Pix estático do manual do Banco Central.
 
 ## J6 — Webhooks: receber, automatizar, provar `[P0]`
 
@@ -918,7 +963,7 @@ caminhos que já existiam.
 pixel clicado. A tela passaria a oferecer instantes que a disponibilidade
 publicada não tem — 422 `agenda_disponibilidade_invalida` na cara de quem
 clicou, e a agenda discordando do agente sobre o que está livre. A defesa é de
-construção: a grade **pergunta** a `GET /api/v1/agenda/horarios-livres` (a mesma
+construção: na agenda local, a grade **pergunta** a `GET /api/v1/agenda/horarios-livres` (a mesma
 rota do painel e do agente) e um bloco só é clicável quando existe horário
 publicado ali. Ela não tem de onde tirar um instante que a regra não deu.
 
@@ -930,6 +975,7 @@ publicado ali. Ela não tem de onde tirar um instante que a regra não deu.
 | J15.4 | Arrastar para fora da disponibilidade é recusado com o motivo, **nenhum PATCH sai**, e o card volta ao lugar (medido por `boundingBox`) | **PASS** — mesma spec. Evidência: `evidence/calendario/grade-arraste-recusado.png` |
 | J15.5 | Geometria por ferramenta: o topo do card remarcado contra o topo da faixa daquela hora, tolerância de 2px | **PASS** — mesma spec |
 | J15.6 | Remarcar pelo **teclado** (`Alt+↑/↓` salta de vaga em vaga, `Enter` confirma, `Esc` desfaz) pelo mesmo mecanismo do arraste | **PASS** — `tests/unit/agenda-grade-aceita-clique.test.tsx` (jsdom — o arraste por ponteiro precisa de geometria real e fica no Playwright) |
+| J15.7 [P0] | Com Feegow como agenda principal, a grade indica onde consultar horários sem chamar a rota local. Gestão recebe o link, atendimento recebe orientação. Ao voltar para a agenda local, a consulta é retomada | **PASS** em Playwright com baseline fresco e clínica fictícia. Evidências: [antes](../../evidence/agenda-grade-externa/antes.png), [gerente](../../evidence/agenda-grade-externa/gerente.png), [atendente](../../evidence/agenda-grade-externa/atendente.png) e [volta à agenda local](../../evidence/agenda-grade-externa/agenda-local.png) |
 
 **As asserções foram provadas vermelhas antes**, e não só escritas depois:
 
@@ -1838,7 +1884,7 @@ Contexto: ADR-0006, fase F1 ("Instala e avisa"). O app do atendente no celular �
 a PWA do mesmo Next: manifest com `id`, cores e ícone `maskable`; ícone e título
 do iPhone; um service worker escrito à mão que mostra TODO push e responde uma
 página neutra quando a navegação cai sem rede; e a tela **Configurações › Sua
-conta › App no celular** (`app/app/settings/aplicativo/`), que guia a instalação
+conta › Instalar o aplicativo** (`app/app/settings/aplicativo/`), que guia a instalação
 por aparelho. Por que P0: é a primeira coisa que o atendente faz no celular, e a
 decisão (c) do dono manda a tela dizer a verdade em `http://IP` em vez de
 oferecer botão que não funciona.
@@ -4935,6 +4981,56 @@ A coluna "Prova" inclui o que o agente enxerga, lido do mesmo banco por `listarM
 **Sem spec de tela no CI.** **Não provado pela tela:** o agente mandando o arquivo pelo WhatsApp depois da edição (a
 rodada não subiu WAHA nem chave de IA).
 
+## J79 — Canal de recados: estreia, ver, desligar e quem não vê `[P1]` (2026-12-22)
+
+Canal de recados (desenho em [`docs/design/canal-de-recados/`](../design/canal-de-recados/arquitetura-tecnica.md); mapa vivo em
+[`docs/architecture/canal-de-recados.architecture.json`](../architecture/canal-de-recados.architecture.json)). **Nesta versão o
+canal é dormente**: a lista de chaves embutidas está vazia, e numa instalação fresca nada aparece. A prova pela tela precisa
+de `RECADOS_CHAVE_PUBLICA` e `RECADOS_ORIGEM` de teste e de um receptor HTTP local que **conte acessos**.
+
+**No CI, só o J79.1 tem spec de tela:** `tests/e2e/recados-canal-dormente.spec.ts` (sem chave, o estado em
+que esta versão sai). Os outros casos foram **provados pela tela em 2026-12-22**, na bancada (`vps-deskvoice`,
+candidato = `main` + head `bcc6006cbd` do PR #6850), com o servidor nascido com uma chave de teste descartável e um receptor
+HTTP local que registra cada pedido e seus cabeçalhos. A coluna "Hoje" diz o resultado visto nessa data e, depois do ponto, o
+teste de unidade que cobre a regra — que não substitui a prova da jornada. **Um caso saiu com defeito, corrigido no mesmo PR (J79.5), um
+tem uma ressalva de 1 px (J79.11) e um ficou incompleto (J79.10, sessão de suporte).** A spec do canal ativo rodou e passou lá (7 de 7, três vezes seguidas) e
+está em `tests/e2e/recados-canal-ativo.spec.ts`; ela fica **fora do CI**, porque exige o servidor nascido com a chave de teste
+e a origem local (a receita está no cabeçalho dela, e ela se pula sozinha sem as variáveis) — e tem de rodar de novo antes do
+PR que embute a chave, que é o que torna estas telas visíveis. Fotos, medidas e roteiros (não versionados):
+`.superpowers/evidence/canal-de-recados/prova-pela-tela/`.
+
+| Caso | O quê | Prioridade | Esperado | Hoje |
+|---|---|---|---|---|
+| J79.1 | Instalação fresca, sem chave no `.env` | P0 | Nenhuma faixa, nenhum ícone, `/app/settings/recados` mostra a página de não encontrada e o receptor não recebe nada | **provado pela tela** (2026-12-22): sem ícone, faixa nem cartão em 4 telas; página de não encontrada; as cinco rotas 403; 0 pedidos do navegador à API; 0 linhas `RECADOS_*` no banco; a spec dormente passou na bancada (3 de 3) · `lib/recados/busca.test.ts` ("canal dormente"), `app/api/v1/system/recados/route.test.ts` |
+| J79.2 | Dono abre o sistema com o canal ativo: a faixa de estreia aparece | P1 | Faixa no topo; o receptor continua em 0 acessos | **provado pela tela** (2026-12-22): a faixa empurra o conteúdo (77 px em 1440, 169 px em 390), em 3 telas, claro e escuro; receptor em 0 acessos · `components/recados/FaixaDeRecado.test.tsx` |
+| J79.3 | Estreia com outra faixa do produto no topo (conexão caída) | P1 | A de estreia empilha abaixo dela e o relógio das 24 h começa | **provado pela tela** (2026-12-22): a estreia fica abaixo da faixa de conexão caída (47 + 77 = 124 px em 1440; 113 + 169 = 282 px em 390), o cabeçalho começa depois das duas e `RECADOS_AVISO_EXIBIDO_EM` é gravado; a de segurança também empilha; aviso, oportunidade e contagem esperam e aparecem quando a outra sai · `components/recados/FaixaDeRecado.test.tsx` |
+| J79.4 | "Ver como funciona" e o X da estreia | P1 | Abre a apresentação / fecha; nenhum dos dois faz o receptor contar | **provado pela tela** (2026-12-22): apresentação, "Desligar"/"Desfazer" e o X; receptor em 0 acessos em todos · `components/recados/FaixaDeRecado.test.tsx` |
+| J79.5 | "Ver os recados" | P1 | 1 acesso no receptor; o recado chega com a sua faixa, uma vez | **provado com defeito** (2026-12-22): 1 acesso no receptor, sem cookie, identificador nem cabeçalho de telemetria (medido também com Sentry ligado). **Defeito achado e corrigido no mesmo PR:** pelo caminho da apresentação, em 4 de 6 rodadas a marca de "visto" foi sobrescrita por "anunciado" — quem acabou de ler a lista voltava a ver "2 recados novos" no ícone e a faixa de contagem (`medidas-B1x-corrida.json`). As duas gravações das marcas agora só valem se ninguém gravou desde a leitura, e relêem quando alguém gravou. **O conserto foi medido por teste de unidade, não de novo pela tela** · `lib/recados/acoes.test.ts` ("abrir a lista e a faixa desenhada atrás dela…"), `lib/recados/busca.test.ts` |
+| J79.6 | Recarregar depois de fechar a faixa do recado | P1 | A faixa não volta; o ícone continua com o ponto até a gaveta ser aberta | **provado pela tela** (2026-12-22): a faixa fechada não volta ao recarregar e o ponto fica até a lista ser aberta · `lib/recados/faixa.test.ts` |
+| J79.7 | Abrir um aviso e clicar na ação | P1 | Destino escrito ao lado do botão; link externo em outra aba, sem Referer | **provado pela tela** (2026-12-22): "Abre github.com em outra aba." ao lado do botão; `target=_blank`, `rel="noopener noreferrer"`, pedido sem Referer e sem `window.opener` · `components/recados/GavetaDeRecados.test.tsx` |
+| J79.8 | "Desligar" e recarregar | P0 | 0 acessos novos no receptor e a frase "não busca mais nada" (ou "não chegou a buscar nada") | **provado pela tela** (2026-12-22): "Desligar" na estreia e "Desligar tudo" em Configurações persistem ao recarregar, o ícone some, 0 acessos novos navegando por 4 telas; frase vista: "Desligada. Seu sistema não busca mais nada." (a variante "não chegou a buscar nada" não foi vista) · `lib/recados/busca.test.ts` |
+| J79.9 | `RECADOS_GERAL=desligado` no `.env` | P1 | Chaves travadas em Configurações › Recados, com o motivo; ligar pela tela é recusado | **provado pela tela** (2026-12-22): com `RECADOS_GERAL=desligado` as duas chaves travadas com o motivo, sem ícone, 0 acessos, e ligar pela API responde 409 `recados_travado_pelo_servidor`; com `RECADOS_OPORTUNIDADES=desligado` só essa chave trava ("Desligado na configuração do servidor.") e os avisos continuam · `lib/recados/preferencias.test.ts` |
+| J79.10 | Quem atende, admin de organização e sessão de suporte | P0 | Sem faixa, sem ícone, sem cartão no hub, página de não encontrada, rotas 403 e 0 acessos | **provado em parte** (2026-12-22): atendente e admin da organização sem faixa, ícone nem cartão, página de não encontrada, cinco rotas 403 e 0 acessos. **Sessão de suporte: não provada** · `app/api/v1/system/recados/route.test.ts`, `components/recados/CartaoDeRecados.test.tsx` |
+| J79.11 | Cabeçalho no celular com o ícone (412, 411, 360 e 359 px) | P1 | Sem transbordar; o tema cede até 411 px e o ícone sai abaixo de 360 px | **provado pela tela, com uma ressalva de 1 px** (2026-12-22): em 320, 359, 360, 375, 390, 411 e 412 px o cabeçalho tem 56 px, nada sobrepõe nem transborda. **Ressalva:** os cortes caem 1 px antes do que a coluna ao lado diz — em 359 px o ícone ainda aparece e em 411 px o botão de tema também (`max-[359px]` do Tailwind 4 vira `width < 359px`). Não foi mexido: é a mesma convenção dos cortes que o cabeçalho já tinha (`TopBar.tsx`, `UserMenu.tsx`), e trocar só os do ícone deixaria o cabeçalho com duas réguas · `components/shell/TopBar.celular.test.tsx` (classes, não medida) |
+| J79.12 | Marca própria | P1 | Nenhuma oportunidade; os avisos continuam | **provado pela tela** (2026-12-22): com o nome trocado em `/admin/marca`, só o aviso chega, sem o link do repositório; estreia, apresentação, Configurações e o cartão não falam de oportunidade · `lib/recados/busca.test.ts` |
+
+**Divergências conhecidas da tela em relação ao desenho** (registradas na seção 13 de
+[`arquitetura-visual.md`](../design/canal-de-recados/arquitetura-visual.md)): a linha "Última busca" sai sem a hora quando a busca
+falhou, foi recusada ou pediu atualização; o texto "Já tem um primeiro recado." não nomeia parceiro; só espanhol e inglês têm
+tradução, os outros idiomas caem no português; com tudo desligado o ícone sai na hora, sem esperar o servidor.
+
+## J80 — Uso de IA: conferir o total de tokens do período `[P2]` (2026-12-22)
+
+Issue #6866, saída 1. Tela: Agente de IA › Ver tudo em IA › Uso e orçamento. Percorrida como gerente, com `next dev`
+sobre um Supabase local novo do `supabase/baseline.sql`, sem chave de IA e com 25 chamadas semeadas em `llm_calls`.
+
+| Caso | O quê | Prioridade | Prova | Onde |
+|---|---|---|---|---|
+| J80.1 | Ler o total de tokens do período | P2 | O cartão mostra 1.095.600 (1.069.525 de entrada, 26.075 de saída), igual à soma feita no banco | `evidence/6866-tokens-no-periodo/01-desktop.png`; `tests/unit/uso-de-ia-tokens-no-periodo.test.tsx` |
+| J80.2 | Ler no celular (390 px) | P2 | A página não transborda na horizontal | `evidence/6866-tokens-no-periodo/02-celular.png` |
+| J80.3 | Período sem uso | P2 | O cartão mostra 0 | o mesmo teste |
+
+**Não provado pela tela:** o build de produção e uma chamada real de IA.
 
 ### [P0] Modelo de proposta com imagens próprias
 

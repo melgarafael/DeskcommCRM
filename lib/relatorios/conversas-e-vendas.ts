@@ -5,14 +5,48 @@ import { montarPainelDeVendas, type NegocioDoPainel, type VendaRegistradaDoPaine
 export const origens = ["meta", "google", "outras", "sem_origem"] as const;
 export type Origem = (typeof origens)[number];
 
-// Expressão fixa para consultas que leem source_metadata de public.contacts.
-export const origemDoContatoSql = `case
-  when source_metadata->>'ad_platform' = 'meta_ads' then 'meta'
-  when source_metadata->>'ad_platform' = 'google_ads' then 'google'
+// Origem de um contato como ela era no instante `instante` (expressão SQL da data da entrada).
+// O primeiro toque de anúncio é gravado depois (ad_captured_at); um toque posterior à entrada
+// não pode reescrever a origem de um período já fechado. Tolerância de 5 min cobre o carimbo
+// gravado no mesmo nascimento do contato (nascimento-do-lead.ts), atrasado só pelo processamento.
+// Sem ad_captured_at (gravado antes do campo existir) vale como hoje.
+// A comparação é por texto ISO em UTC (o carimbo é `toISOString()`), sem cast: um valor
+// malformado não derruba o relatório, só deixa de contar como anúncio da entrada.
+export const origemDoContatoSql = (instante: string) => {
+  const limite = `to_char((${instante}) at time zone 'UTC' + interval '5 minutes', 'YYYY-MM-DD"T"HH24:MI:SS')`;
+  const anuncioAteAEntrada = `(left(coalesce(source_metadata->>'ad_captured_at', ''), 19) <= ${limite})`;
+  const plataforma = `(case when ${anuncioAteAEntrada} then source_metadata->>'ad_platform' end)`;
+  return `case
+  when ${plataforma} = 'meta_ads' then 'meta'
+  when ${plataforma} = 'google_ads' then 'google'
   when nullif(trim(source_metadata->>'utm_source'), '') is not null
-    or nullif(trim(source_metadata->>'ad_platform'), '') is not null then 'outras'
+    or nullif(trim(${plataforma}), '') is not null then 'outras'
   else 'sem_origem'
 end`;
+};
+
+// Leads por origem (app/app/analise/leads/page.tsx): parâmetros $1 org, $2 início, $3 fim,
+// $4 filtro de origem ('todas' ou uma origem), $5 limite, $6 deslocamento.
+export const sqlDeLeadsPorOrigem = `with contatos as (
+        select id, created_at as criado_em,
+          coalesce(nullif(display_name, ''), nullif(name, '')) as nome,
+          ${origemDoContatoSql("created_at")} as origem,
+          nullif(trim(source_metadata->>'utm_source'), '') as fonte,
+          nullif(trim(source_metadata->>'utm_campaign'), '') as campanha,
+          coalesce(nullif(source_metadata->>'ad_title', ''), nullif(source_metadata->>'utm_ad', ''),
+            nullif(source_metadata->>'ad_id', '')) as anuncio,
+          nullif(trim(source_metadata->>'utm_adset'), '') as conjunto
+        from public.contacts
+        where organization_id = $1 and created_at >= $2 and created_at < $3
+          and kind = 'person' and contact_type = 'cliente' and not is_anonymized and is_merged_into is null
+      ), totais as (
+        select origem, count(*)::int as total from contatos group by origem
+      ), pagina as (
+        select * from contatos where $4 = 'todas' or origem = $4
+        order by criado_em desc, id desc limit $5 offset $6
+      )
+      select coalesce((select jsonb_object_agg(origem, total) from totais), '{}') as totais,
+        coalesce((select jsonb_agg(p order by criado_em desc, id desc) from pagina p), '[]') as leads`;
 
 type LinhaDeConversas = {
   dia: string;
@@ -29,7 +63,7 @@ type Negocio = NegocioDoPainel & { id: string; origem: Origem; tem_venda_registr
 type VendaRegistrada = VendaRegistradaDoPainel & { origem: Origem };
 
 const conversasDoPeriodoSql = `
-  select v.contact_id, v.created_at, ${origemDoContatoSql} as origem
+  select v.contact_id, v.created_at, ${origemDoContatoSql("v.created_at")} as origem
   from public.conversations v
   join public.contacts c on c.organization_id = v.organization_id and c.id = v.contact_id
   where v.organization_id = $1 and v.created_at >= $2 and v.created_at < $3
@@ -40,6 +74,48 @@ export function consultarConversasAnteriores(orgId: string, janela: JanelaDoRela
     `select origem, count(*)::int as conversas from (${conversasDoPeriodoSql}) c group by origem`,
     [orgId, janela.from, janela.to],
   );
+}
+
+export type FunilDoPainel = {
+  funis: { id: string; nome: string }[];
+  selecionado: string | null;
+  etapas: { id: string; nome: string; total: number }[];
+};
+
+// Os negócios dos contatos com conversa nova no período, na etapa em que estão AGORA, no funil
+// que a organização configurou. Etapa arquivada e contato pessoal ficam fora, como no quadro;
+// negócio não comercial fica fora, como nas métricas. Sem `funilId` válido, vale o funil padrão.
+export async function consultarFunilDasConversas(
+  orgId: string, janela: JanelaDoRelatorio, origem: Origem | "todas", funilId: string,
+): Promise<FunilDoPainel> {
+  const dados = await queryOne<FunilDoPainel>(
+    `with contatos as (
+      select distinct contact_id from (${conversasDoPeriodoSql}) c where $4 = 'todas' or c.origem = $4
+    ), funis as (
+      select id, name as nome, position, is_default from public.crm_pipelines
+      where organization_id = $1 and not is_archived
+    ), escolhido as (
+      select id from funis order by (id::text = $5) desc, is_default desc, position, id limit 1
+    ), totais as (
+      select n.stage_id, count(*)::int as total
+      from public.crm_leads n
+      join contatos c on c.contact_id = n.contact_id
+      join public.contacts k on k.organization_id = n.organization_id and k.id = n.contact_id
+      where n.organization_id = $1 and n.pipeline_id = (select id from escolhido)
+        and n.created_at < $3 and n.nao_comercial_em is null and not coalesce(k.is_personal, false)
+      group by n.stage_id
+    ), etapas as (
+      select s.id, s.name as nome, s.position, coalesce(t.total, 0) as total
+      from public.crm_stages s left join totais t on t.stage_id = s.id
+      where s.organization_id = $1 and s.pipeline_id = (select id from escolhido) and not s.is_archived
+    )
+    select coalesce((select jsonb_agg(jsonb_build_object('id', id, 'nome', nome) order by position, id) from funis), '[]') as funis,
+      (select id from escolhido) as selecionado,
+      coalesce((select jsonb_agg(jsonb_build_object('id', id, 'nome', nome, 'total', total) order by position, id) from etapas), '[]') as etapas`,
+    [orgId, janela.from, janela.to, origem, funilId],
+  );
+  if (!dados) throw new Error("A consulta do funil não retornou os agregados");
+  return dados;
 }
 
 export async function consultarConversasEVendas(

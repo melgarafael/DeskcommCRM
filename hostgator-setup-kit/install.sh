@@ -10,7 +10,7 @@
 #   bash install.sh --yes      # não-interativo (usa .env já preenchido)
 #
 # Idioma da instalação: o menu pergunta, e o `--yes` lê do `.env` —
-# `APP_LOCALE=pt-BR` (padrão), `es` ou `en`.
+# `APP_LOCALE=pt-BR` (padrão), `es`, `en` ou `fr`.
 #
 set -euo pipefail
 
@@ -19,9 +19,12 @@ set -euo pipefail
 KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
 REPO_URL="${REPO_URL:-https://github.com/melgarafael/DeskcommCRM.git}"
-# Uma constante, dois usos (o fim feliz e o fim travado) — e o comecar.sh tem a
-# gêmea. Link repetido à mão vira link divergente na primeira troca.
-COMUNIDADE_URL="https://lp-comunidade.automatiklabs.com.br"
+# Duas constantes, de propósito com nomes que não se confundem: quem travou
+# recebe SEMPRE a gratuita (ajuda, não página de vendas); a paga só aparece, dita
+# como paga, no fim feliz. O comecar.sh tem a gêmea da gratuita. Link repetido
+# à mão vira link divergente na primeira troca.
+COMUNIDADE_GRATUITA_URL="https://deskcomm.automatiklabs.com.br"
+COMUNIDADE_PAGA_URL="https://lp-comunidade.automatiklabs.com.br"
 REPO_DIR="${REPO_DIR:-deskcommcrm}"
 COMPOSE="docker-compose.prod.yml"
 COMPOSE_TRAEFIK="docker-compose.traefik.yml"
@@ -324,23 +327,24 @@ v_hex() {
 # herdam (#755).
 v_locale() {
   codigo_do_idioma "$1" >/dev/null && return 0
-  echo "$(t "Escolha 1 (Português), 2 (Español) ou 3 (English) — ou Enter para Português")"
+  echo "$(t "Escolha 1 (Português), 2 (Español), 3 (English) ou 4 (Français) — ou Enter para Português")"
   return 1
 }
 
-# A escolha do idioma → o código que o produto reconhece. Os três códigos são os
-# de `lib/i18n/registro.ts` (`pt-BR`, `es`, `en`), a mesma lista que a tela de
+# A escolha do idioma → o código que o produto reconhece. Os códigos são os
+# de `lib/i18n/registro.ts` (`pt-BR`, `es`, `en`, `fr`), a mesma lista que a tela de
 # idiomas oferece; `en` e não `en-US` pela razão de lá: com a tag pura o navegador
 # resolve data e número pela região de quem lê em vez de impor os EUA.
 #
 # Serve às duas pontas de propósito — a validação da resposta (`v_locale`) e a
 # normalização do que vai para o `.env`/banco. Quem acrescentar idioma acrescenta
 # aqui, e nas duas pontas de uma vez.
-codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|pt-BR|es|en> → pt-BR|es|en
+codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|4|pt-BR|es|en|fr> → pt-BR|es|en|fr
   case "$1" in
     ''|1|pt-BR) printf 'pt-BR' ;;
     2|es)       printf 'es' ;;
     3|en)       printf 'en' ;;
+    4|fr)       printf 'fr' ;;
     *) return 1 ;;
   esac
 }
@@ -956,6 +960,17 @@ sb_carrega_credenciais() {
 # `test-validators.sh` exercita os validadores:  INSTALL_SH_LIB=1 . install.sh
 if [ "${INSTALL_SH_LIB:-}" = "1" ]; then trap - EXIT; return 0; fi
 
+# Restauração sem as regras de acesso conferidas (`acesso_pendente`, _common.sh):
+# este instalador sobe o app, então para aqui, antes de perguntar ou mudar
+# qualquer coisa. Sem o trap de saída: "apague o .env e recomece" não vale aqui.
+pasta_do_projeto="$PWD"; [ -f "$COMPOSE" ] || pasta_do_projeto="$PWD/$REPO_DIR"
+if [ -f "$pasta_do_projeto/.deskcomm-acesso-pendente" ]; then
+  trap - EXIT
+  PROJECT_DIR="$pasta_do_projeto"
+  source "$KIT_DIR/_common.sh"
+  recusar_instalacao_com_acesso_pendente
+fi
+
 # Primeiro passo interativo de todos — antes do banner, para o resto da
 # instalação já nascer no idioma escolhido.
 perguntar_idioma_cli
@@ -1502,7 +1517,7 @@ FIELDS=(
   # Idioma da instalação. Fica JUNTO do nome do produto de propósito: as duas
   # perguntas são "como o sistema se apresenta", e separá-las faria a segunda
   # parecer configuração técnica.
-  "APP_LOCALE|Idioma do sistema — 1) Português  2) Español  3) English (Enter = Português)|1|v_locale||"
+  "APP_LOCALE|Idioma do sistema — 1) Português  2) Español  3) English  4) Français (Enter = Português)|1|v_locale||"
   # Sem default, e `opcional`: em `--yes` o `ask_one` devolve 0 sem associar a
   # variável (campo sem default e sem `opcional` morre em `die`), e o `envq` lá
   # embaixo usa `${APP_ACCENT_HEX:-}`. Enter = a cor do produto, que é o
@@ -1695,6 +1710,21 @@ if [ -z "${SENTRY_DSN+x}" ]; then
     fi
   fi
 fi
+
+# ── Canal de recados: só informar ───────────────────────────────────────────
+# Não é pergunta e não grava nada no .env (desenho do canal, C5 item 8). A regra
+# de estreia é do app, então vale igual para instalação nova, update.sh e
+# atualização pela tela. Enquanto `CHAVES_EMBUTIDAS` (lib/recados/chaves.ts)
+# estiver vazia o canal não busca nada, e a última linha diz isso: quando a
+# chave entrar, esta linha muda no mesmo PR.
+step "$(t "Canal de recados (só para informar)")"
+printf '%s\n' "$(t "Este sistema tem um canal de recados de quem o mantém: avisos sobre o sistema")"
+printf '%s\n' "$(t "e oportunidades de parceiros (conteúdo comercial). Só quem administra vê.")"
+printf '%s\n' "$(t "Quando ativo, ele baixa um arquivo de recados do GitHub (o pedido não leva")"
+printf '%s\n' "$(t "nome, conversa, cliente nem a versão) e só começa depois do aviso de estreia")"
+printf '%s\n' "$(t "no topo da tela. Para desligar: Configurações › Recados, ou")"
+printf '%s\n' "$(t "RECADOS_GERAL=desligado no .env.")"
+printf '%s\n' "$(t "Nesta versão o canal ainda não está ativo: não baixa nem mostra nada.")"
 
 step "$(t "Escrevendo .env")"
 umask 077
@@ -2667,7 +2697,7 @@ $(c_ylw "═══════════════════════�
 
   $(t "Travou? Leve o log para a comunidade — tem gente que já passou por isso:")
 
-       ${COMUNIDADE_URL}
+       ${COMUNIDADE_GRATUITA_URL}
 
 SEM_CADEADO
     trap apaga_temporarios EXIT
@@ -2698,7 +2728,7 @@ $(c_ylw "═══════════════════════�
 
   $(t "Travou? Leve o log para a comunidade — tem gente que já passou por isso:")
 
-       ${COMUNIDADE_URL}
+       ${COMUNIDADE_GRATUITA_URL}
 
 INCOMPLETO
   # Sai != 0 para que automação (e o --yes) saiba que não terminou saudável,
@@ -2755,13 +2785,15 @@ $(pendencia_da_ia)
   4. $(t "A verificação em duas etapas é OPCIONAL: quem quiser liga em")
        $(t "Configurações → Segurança (guarde os códigos de recuperação).")
        $(t "Perdeu o celular?") bash hostgator-setup-kit/reset-mfa.sh ${OWNER_EMAIL}
+$(pedido_de_estrela instalacao)
 
 $(c_grn "  ─── $(t "A comunidade") ──────────────────────────────────────")
 
-  $(t "É onde saem os avisos de versão nova, os agentes que outras pessoas já")
-  $(t "configuraram e a resposta de quem roda exatamente este CRM:")
+  $(t "É gratuita: dúvidas, o que outras pessoas montaram e quem roda este CRM:")
 
-       ${COMUNIDADE_URL}
+       ${COMUNIDADE_GRATUITA_URL}
+
+  $(t "Comunidade paga do criador do projeto: {1}" "${COMUNIDADE_PAGA_URL}")
 
 $(telemetria_no_banner)
 

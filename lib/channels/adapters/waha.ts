@@ -111,7 +111,11 @@ async function envioComRestricaoClassificada<T>(fazer: () => Promise<T>): Promis
 function enderecoDaMensagem(input: { recipient: string | null; externalId: string }) {
   const client = getWahaClient();
   if (!client) throw new Error("waha_not_configured");
-  const chatId = chatIdFromWaMessageId(input.externalId) ?? input.recipient;
+  // O id de GRUPO pode ter um 4º segmento, o participante
+  // (`true_<grupo>@g.us_<msg>_<participante>`), e `chatIdFromWaMessageId` devolve
+  // então `<grupo>@g.us_<msg>` colados. O chat é o primeiro trecho: nenhum chat
+  // tem `_` (ver `bareWaMessageId`).
+  const chatId = chatIdFromWaMessageId(input.externalId)?.split("_")[0] ?? input.recipient;
   if (!chatId) throw new Error("recipient_unavailable");
   return { client, chatId, messageId: idCompletoDaMensagem(input.externalId, chatId) };
 }
@@ -442,8 +446,7 @@ export const wahaAdapter: ChannelAdapter = {
    *
    * Delega em `fetchWahaMedia`, que o worker de persistência chamava FIXO — era
    * essa linha que fazia a mídia de qualquer outro canal virar linha sem bytes.
-   * O comportamento aqui é idêntico ao de antes: mesma função, mesmos
-   * argumentos. O que mudou é quem a escolhe.
+   * A sessão vai junto: o arquivo baixado é sempre o do próprio canal.
    */
   async fetchInboundMedia(input: {
     sessionRef: string;
@@ -453,7 +456,7 @@ export const wahaAdapter: ChannelAdapter = {
     // Devolve o objeto INTEIRO, sem remontar campo a campo: `FetchedMedia` é o
     // mesmo tipo dos dois lados, e reconstruí-lo faria a próxima adição de
     // campo sumir em silêncio aqui no meio.
-    return fetchWahaMedia(input.url, input.hintMime ?? null);
+    return fetchWahaMedia(input.url, input.sessionRef, input.hintMime ?? null);
   },
 
   /**

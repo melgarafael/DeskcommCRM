@@ -41,6 +41,7 @@ import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import { extractBearer } from "@/lib/mcp/auth";
+import { isMediaPathInOrganization } from "@/lib/messaging/media/upload-validation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { ok } from "@/lib/api/wrappers";
@@ -150,7 +151,12 @@ export async function GET(
     .maybeSingle();
 
   const row = contato as { avatar_storage_path?: string | null; is_anonymized?: boolean } | null;
-  if (!row?.avatar_storage_path || row.is_anonymized) {
+  if (
+    !row?.avatar_storage_path ||
+    row.is_anonymized ||
+    // A leitura autoriza a linha; o arquivo é da mesma organização pelo caminho.
+    !isMediaPathInOrganization(row.avatar_storage_path, orgId)
+  ) {
     // 404 e não erro: "sem foto" é o estado normal da maioria dos contatos, e o
     // <AvatarFallback> das iniciais assume sozinho.
     return comIdDaRequisicao(new Response(null, { status: 404 }), requestId);
@@ -379,6 +385,17 @@ export async function POST(
  *
  * Deixar a coluna em 'manual' com caminho NULL esconderia o contato do refresh
  * para sempre, e "removi a imagem" viraria "este contato nunca mais terá foto".
+ *
+ * ─── FOTO DO WHATSAPP: PEDIR DE NOVO NÃO APAGA (#6287) ──────────────────────
+ *
+ * O botão "Atualizar foto do WhatsApp" da ficha chama esta mesma rota num
+ * contato que NÃO está em 'manual'. Ali não há o que desfazer: o arquivo é o do
+ * cron (`{org}/avatars/{id}.jpg`) e só ele o troca. Então o caminho FICA e o
+ * carimbo vira o mais antigo possível, não nulo:
+ *  - a varredura pega o contato logo depois dos nunca buscados (`< cutoff`);
+ *  - a versão da ficha muda (`?v=`), e o GET segue servindo a foto atual até
+ *    o cron trocá-la — a busca que não traz foto (sessão parada, privacidade)
+ *    carimba sem tocar o caminho, como em qualquer refresh.
  */
 export async function DELETE(
   req: NextRequest,
@@ -422,12 +439,13 @@ export async function DELETE(
   const eraManual = atual.avatar_source === ORIGEM_MANUAL;
   const caminhoAnterior = atual.avatar_storage_path ?? null;
 
+  const caminhoQueFica = eraManual ? null : caminhoAnterior;
   const { error } = await admin
     .from("contacts")
     .update({
-      avatar_storage_path: null,
+      avatar_storage_path: caminhoQueFica,
       avatar_source: ORIGEM_WHATSAPP,
-      avatar_updated_at: null,
+      avatar_updated_at: eraManual ? null : new Date(0).toISOString(),
     })
     .eq("id", id)
     .eq("organization_id", orgId);
@@ -451,5 +469,5 @@ export async function DELETE(
     metadata: { actor_type: authz.actor.type, era_manual: eraManual },
   });
 
-  return ok({ avatar_source: ORIGEM_WHATSAPP, avatar_storage_path: null }, { requestId });
+  return ok({ avatar_source: ORIGEM_WHATSAPP, avatar_storage_path: caminhoQueFica }, { requestId });
 }

@@ -181,7 +181,12 @@ function fakeSupabase(respostas: unknown[][]) {
     {
       get(_t, prop) {
         if (prop === "then") {
-          return (ok: (v: unknown) => unknown) => ok({ data: respostas.shift() ?? [], error: null });
+          // A leitura pagina por keyset com `count: "exact"`; sem o total na
+          // resposta, o dublê obrigaria a página seguinte — que aqui servia a
+          // resposta da consulta SEGUINTE da fila. A página declara o próprio
+          // tamanho: uma página é o fim.
+          const pagina = respostas.shift() ?? [];
+          return (ok: (v: unknown) => unknown) => ok({ data: pagina, error: null, count: pagina.length });
         }
         return (...args: unknown[]) => {
           chamadas.push({ tabela, metodo: String(prop), args });

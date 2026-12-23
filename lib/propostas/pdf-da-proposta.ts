@@ -14,9 +14,9 @@
 // que NÃO passa pela RLS.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
-import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
+import { farejarTipo, TAMANHO_MAXIMO_DA_FOTO } from "@/lib/catalogo/fotos";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { baixarMidiaExterna } from "@/lib/messaging/media/nota-de-voz-por-url";
 import {
   montarDocumentoDaProposta,
   type DocumentoDaProposta,
@@ -64,6 +64,26 @@ interface ItemDaPropostaParaPdf {
   preco_unitario_cents: number | null;
   desconto_cents: number;
   product_id: string | null;
+}
+
+/** As fotos de uma proposta, somadas: o que passar disto sai como item sem foto. */
+const PRAZO_DAS_FOTOS_MS = 30_000;
+const TETO_DAS_FOTOS_BYTES = 40 * 1024 * 1024;
+const FOTOS_POR_VEZ = 4;
+
+/**
+ * A foto do produto como `data:` URI, ou `null`. `baixarMidiaExterna` confere o
+ * destino em cada salto, conecta no endereço conferido e para no teto e no
+ * prazo. Falha é item sem foto: nunca barra o envio da proposta.
+ */
+async function fotoDoItem(url: string): Promise<string | null> {
+  try {
+    const bytes = await baixarMidiaExterna(url, TAMANHO_MAXIMO_DA_FOTO);
+    const tipo = farejarTipo(bytes);
+    return tipo ? `data:${tipo};base64,${bytes.toString("base64")}` : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -144,32 +164,26 @@ export async function montarPdfDaProposta(
       .select("id, imagem_url")
       .eq("organization_id", orgId)
       .in("id", idsDeProduto);
-    // Achado Importante da revisão C4: `imagem_url` é gravável por qualquer
-    // manager+ da organização (rota de produto) e o schema só exige "é uma
-    // URL", sem restringir protocolo/destino — `file://`, IP privado/
-    // link-local e host inalcançável chegavam direto ao `<Image src>` do
-    // react-pdf, que busca no SERVIDOR (leitura de arquivo local do
-    // contêiner, SSRF para a rede interna, ou trava o envio até o timeout).
-    // Mesmo guard textual que `call-webhook.ts` já usa para egress outbound;
-    // falha = trata como "sem imagem" (null), nunca lança nem barra o envio.
-    for (const p of (produtos ?? []) as Array<{ id: string; imagem_url: string | null }>) {
-      if (p.imagem_url === null) {
-        imagensPorProduto.set(p.id, null);
-        continue;
-      }
-      try {
-        assertSafeOutboundUrl(p.imagem_url);
-        // O guard acima é TEXTUAL: ele lê o nome, não o IP. Um host público que resolve para
-        // 10.x, para a rede do compose ou para o metadata da nuvem (169.254.169.254) passaria
-        // por ele — e quem busca a imagem é o SERVIDOR, no react-pdf. `call-webhook.ts` já paga
-        // essa resolução (`assertDestinoResolvidoSeguro`); aqui ela faltava, então a imagem de
-        // catálogo era o caminho mais curto de "manager da organização" para a rede interna.
-        await assertDestinoResolvidoSeguro(new URL(p.imagem_url).hostname);
-        imagensPorProduto.set(p.id, p.imagem_url);
-      } catch {
-        // Inalcançável ou interno = item sem imagem. Nunca barra o envio da proposta.
-        imagensPorProduto.set(p.id, null);
-      }
+    // Quem baixa a foto é este módulo, e o renderizador recebe os BYTES: a URL
+    // vem do cadastro do produto e não vai ao `<Image src>`.
+    const comFoto = ((produtos ?? []) as Array<{ id: string; imagem_url: string | null }>).filter(
+      (p) => p.imagem_url,
+    );
+    const limite = Date.now() + PRAZO_DAS_FOTOS_MS;
+    let recebido = 0;
+    for (
+      let i = 0;
+      i < comFoto.length && Date.now() < limite && recebido < TETO_DAS_FOTOS_BYTES;
+      i += FOTOS_POR_VEZ
+    ) {
+      await Promise.all(
+        comFoto.slice(i, i + FOTOS_POR_VEZ).map(async (p) => {
+          const foto = await fotoDoItem(p.imagem_url!);
+          if (!foto) return;
+          recebido += foto.length;
+          imagensPorProduto.set(p.id, foto);
+        }),
+      );
     }
   }
 

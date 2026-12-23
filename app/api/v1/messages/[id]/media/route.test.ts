@@ -79,6 +79,8 @@ type Linha = {
   media_storage_path: string | null;
   metadata: Record<string, unknown> | null;
   channel_session_id: string | null;
+  direction: string;
+  sent_via: string;
   sent_at?: string | null;
 };
 
@@ -86,6 +88,8 @@ type Linha = {
 const ASSINATURAS: Array<{ bucket: string; path: string; ttl: number; opcoes?: unknown }> = [];
 
 let MENSAGENS: Linha[] = [];
+/** Tipo guardado no objeto do Storage; `null` = o mesmo da linha. */
+let TIPO_DO_OBJETO: string | null = null;
 
 function linha(over: Partial<Linha> = {}): Linha {
   return {
@@ -97,6 +101,8 @@ function linha(over: Partial<Linha> = {}): Linha {
     media_storage_path: `${ORG_ID}/conv/${MENSAGEM}.xlsx`,
     metadata: null,
     channel_session_id: SESSAO,
+    direction: "inbound",
+    sent_via: "external_device",
     ...over,
   };
 }
@@ -139,6 +145,11 @@ function adminFake() {
             error: null,
           };
         },
+        // O objeto guardado tem o tipo da linha, salvo quando o teste diz outro.
+        info: async () => ({
+          data: { contentType: TIPO_DO_OBJETO ?? MENSAGENS[0]?.media_mime ?? undefined },
+          error: null,
+        }),
       }),
     },
   };
@@ -153,6 +164,7 @@ const PARAMS = { params: Promise.resolve({ id: MENSAGEM }) };
 beforeEach(() => {
   ASSINATURAS.length = 0;
   MENSAGENS = [];
+  TIPO_DO_OBJETO = null;
   vi.mocked(createAdminClient).mockReturnValue(adminFake() as never);
   vi.mocked(createClient).mockResolvedValue({
     auth: { getUser: async () => ({ data: { user: { id: USER_ID } }, error: null }) },
@@ -223,29 +235,69 @@ describe("?baixar=1 sem nome original", () => {
 
 describe("sem ?baixar=1", () => {
   it("segue 302 sem `download`: o cartão abre o PDF em vez de baixá-lo", async () => {
-    MENSAGENS = [linha({ metadata: { media_filename: NOME } })];
+    MENSAGENS = [
+      linha({
+        media_mime: "application/pdf",
+        media_storage_path: `${ORG_ID}/conv/${MENSAGEM}.pdf`,
+        metadata: { media_filename: "Orcamento.pdf" },
+      }),
+    ];
 
     const res = await GET(new NextRequest(url()), PARAMS);
 
     expect(res.status).toBe(302);
     expect(ASSINATURAS[0]?.opcoes).toBeUndefined();
   });
+
+  it("a foto PNG também abre na aba", async () => {
+    MENSAGENS = [linha({ media_mime: "image/png", media_storage_path: `${ORG_ID}/conv/${MENSAGEM}.png` })];
+
+    await GET(new NextRequest(url()), PARAMS);
+
+    expect(ASSINATURAS[0]?.opcoes).toBeUndefined();
+  });
+
+  it("[DISCRIMINA] linha diz png, objeto guardado é de outro tipo: baixado mesmo sem ?baixar=1", async () => {
+    MENSAGENS = [linha({ media_mime: "image/png", metadata: { media_filename: "anexo.png" } })];
+    TIPO_DO_OBJETO = "text/html";
+
+    const res = await GET(new NextRequest(url()), PARAMS);
+
+    // A divergência só aparece na consulta ao objeto, depois de a rota decidir
+    // o nome: o Storage nomeia o download pelo caminho.
+    expect(res.status).toBe(302);
+    expect(ASSINATURAS[0]?.opcoes).toEqual({ download: true });
+  });
+
+  it.each(["image/svg+xml", "application/xml", "text/xml", null])(
+    "[DISCRIMINA] tipo %j fora da lista é baixado mesmo sem ?baixar=1, com o nome do botão",
+    async (mime) => {
+      MENSAGENS = [linha({ media_mime: mime, metadata: { media_filename: "anexo.svg" } })];
+
+      const res = await GET(new NextRequest(url()), PARAMS);
+
+      expect(res.status).toBe(302);
+      expect(ASSINATURAS[0]?.opcoes).toEqual({ download: "anexo.svg" });
+    },
+  );
 });
 
 describe("janela do worker (bytes ainda no canal)", () => {
-  function semBytes(metadata: Record<string, unknown>) {
+  function semBytes(
+    metadata: Record<string, unknown>,
+    mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    mimeDoCanal = mime,
+  ) {
     MENSAGENS = [
       linha({
         media_storage_path: null,
         media_url: "https://canal.test/media/abc",
+        media_mime: mime,
         metadata,
       }),
     ];
     vi.mocked(getAdapter).mockReturnValue({
-      fetchInboundMedia: async () => ({
-        buffer: Buffer.from("bytes-de-teste"),
-        mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      }),
+      fetchInboundMedia: async () => ({ buffer: Buffer.from("bytes-de-teste"), mime: mimeDoCanal }),
     } as never);
   }
 
@@ -271,11 +323,28 @@ describe("janela do worker (bytes ainda no canal)", () => {
   });
 
   it("sem ?baixar=1, o proxy segue sem Content-Disposition (o preview não vira download)", async () => {
-    semBytes({ media_filename: "Relatório Ção.xlsx" });
+    semBytes({ media_filename: "Orçamento.pdf" }, "application/pdf");
 
     const res = await GET(new NextRequest(url()), PARAMS);
 
     expect(res.headers.get("content-disposition")).toBeNull();
+  });
+
+  it("[DISCRIMINA] sem ?baixar=1, tipo fora da lista sai do proxy como anexo", async () => {
+    semBytes({ media_filename: "anexo.svg" }, "image/svg+xml");
+
+    const res = await GET(new NextRequest(url()), PARAMS);
+
+    expect(res.headers.get("content-disposition")).toContain('attachment; filename="anexo.svg"');
+  });
+
+  it("[DISCRIMINA] o tipo que o CANAL devolve também conta: linha diz png, canal entrega svg", async () => {
+    semBytes({}, "image/png", "image/svg+xml");
+
+    const res = await GET(new NextRequest(url()), PARAMS);
+
+    expect(res.headers.get("content-type")).toBe("image/svg+xml");
+    expect(res.headers.get("content-disposition")).toBe("attachment");
   });
 });
 
@@ -288,15 +357,17 @@ describe("o nome atravessa o SDK instalado sem codificação duplicada", () => {
   const sdk = criarClienteDoSdk("https://storage.test", "chave-ficticia", {
     auth: { persistSession: false, autoRefreshToken: false, storageKey: "sdk-rota-media-teste" },
     global: {
-      fetch: async () => Response.json({
-        signedURL: `/object/sign/whatsapp-media/${caminho}?token=${token}`,
-      }),
+      // `object/info` devolve o tipo guardado do objeto; o resto é a assinatura.
+      fetch: async (alvo: string | URL | Request) =>
+        String(alvo instanceof Request ? alvo.url : alvo).includes("/object/info/")
+          ? Response.json({ name: caminho, content_type: "application/pdf" })
+          : Response.json({ signedURL: `/object/sign/whatsapp-media/${caminho}?token=${token}` }),
     },
   });
 
-  function usarSdkReal(metadata: Record<string, unknown> | null) {
+  function usarSdkReal(metadata: Record<string, unknown> | null, mime?: string) {
     vi.mocked(createAdminClient).mockReturnValue({ storage: sdk.storage } as never);
-    MENSAGENS = [linha({ media_storage_path: caminho, metadata })];
+    MENSAGENS = [linha({ media_storage_path: caminho, metadata, ...(mime ? { media_mime: mime } : {}) })];
   }
 
   it.each(["arquivo.xlsx", "Relatório sintético.xlsx", "Planilha [100%] + final.xlsx"])(
@@ -313,7 +384,7 @@ describe("o nome atravessa o SDK instalado sem codificação duplicada", () => {
   );
 
   it("preview com nome conhecido continua sem parâmetro download", async () => {
-    usarSdkReal({ media_filename: "Relatório sintético.xlsx" });
+    usarSdkReal({ media_filename: "Relatório sintético.pdf" }, "application/pdf");
     const res = await GET(new NextRequest(url()), PARAMS);
     const destino = new URL(res.headers.get("location")!);
     expect(destino.searchParams.has("download")).toBe(false);

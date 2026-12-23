@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -45,6 +45,12 @@ interface Props {
   /** Abre o diálogo de destino e devolve `(to_user_id, reason)`. */
   onTransferir: (toUserId: string, reason?: string) => void;
   onLimpar: () => void;
+  /**
+   * O "Etiquetar" (`EtiquetarConversasEmLote`), ao lado de "Marcar como lida".
+   * Vem montado de fora porque a etiqueta é do contato: quem conhece os
+   * contatos das conversas marcadas é a Inbox, e a barra continua só delegando.
+   */
+  etiquetar?: ReactNode;
 }
 
 /**
@@ -73,6 +79,7 @@ export function BarraDeAcoesEmLote({
   onDevolverAoAutomatico,
   onTransferir,
   onLimpar,
+  etiquetar,
 }: Props) {
   const t = useT();
   const [transferirAberto, setTransferirAberto] = useState(false);
@@ -124,6 +131,7 @@ export function BarraDeAcoesEmLote({
       >
         {t("Marcar como lida")}
       </Button>
+      {etiquetar}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button size="sm" variant="outline" disabled={pendente}>

@@ -210,7 +210,7 @@ export function MensagensAgendadasBotao({
       >
         <CalendarClock className="size-5" aria-hidden />
         {pendentes ? (
-          <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">
+          <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-primary px-1 text-xs leading-4 text-primary-foreground">
             {pendentes}
           </span>
         ) : null}
@@ -573,6 +573,14 @@ function FormularioDeAgendamento({
     if (!texto.trim() && !anexo) return toast.error(t("Escreva a mensagem ou anexe um arquivo."));
     if (!data || !hora) return toast.error(t("Escolha a data e a hora."));
     if (recorrencia === "a_cada_n_dias" && !intervaloDias) return toast.error(t("Informe de quantos em quantos dias."));
+    let terminoLocal = null;
+    if (recorrencia !== "nenhuma" && temTermino) {
+      if (!termino) return toast.error(t("Preencha a data inicial e a data final."));
+      // The editor only shows a date. Keep a saved cutoff earlier than 23:59
+      // when the operator edits other fields without changing that date.
+      const savedEnd = inicial?.termino_local;
+      terminoLocal = savedEnd?.slice(0, 10) === termino ? savedEnd : `${termino}T23:59`;
+    }
     setSalvando(true);
     // O servidor calcula a primeira ocorrência a partir da hora de parede e do fuso: o cliente não manda `scheduled_at`.
     const corpo = {
@@ -585,7 +593,7 @@ function FormularioDeAgendamento({
       recorrencia,
       intervalo_dias: recorrencia === "a_cada_n_dias" ? Number(intervaloDias) : null,
       inicio_local: `${data}T${hora}`,
-      termino_local: temTermino && termino ? `${termino}T23:59` : null,
+      termino_local: terminoLocal,
       tz: fuso,
       se_desconectado: seDesconectado,
     };
@@ -706,7 +714,9 @@ function FormularioDeAgendamento({
             <input type="checkbox" checked={temTermino} onChange={(e) => setTemTermino(e.target.checked)} />
             {t("Definir data de término")}
           </label>
-          {temTermino && <Input type="date" value={termino} onChange={(e) => setTermino(e.target.value)} />}
+          {temTermino && (
+            <Input type="date" aria-label={t("Campo de data final")} value={termino} onChange={(e) => setTermino(e.target.value)} />
+          )}
         </div>
       )}
       <div className="space-y-1">

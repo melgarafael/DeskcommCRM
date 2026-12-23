@@ -181,7 +181,10 @@ const lista = (valores: string[] | undefined, tipo: string) =>
   valores && valores.length > 0 ? `'{${valores.join(",")}}'::${tipo}[]` : `'{}'::${tipo}[]`;
 
 /** A condição da aba, escrita como a rota montava — `.eq` por auxiliar. */
-function whereVelho(f: Filtros, opcoes: { comSetor?: boolean; comAtendente?: boolean } = {}) {
+function whereVelho(
+  f: Filtros,
+  opcoes: { comSetor?: boolean; comAtendente?: boolean; excluirPessoal?: boolean } = {},
+) {
   const partes = [`c.organization_id = '${f.org ?? ORG}'`];
   if (f.canal) partes.push(`c.channel_session_id = '${f.canal}'`);
   if (opcoes.comSetor !== false && f.setor) partes.push(`c.sector_id = '${f.setor}'`);
@@ -192,8 +195,10 @@ function whereVelho(f: Filtros, opcoes: { comSetor?: boolean; comAtendente?: boo
   if (f.desativados?.length) {
     partes.push(`not (c.channel_session_id = any(${lista(f.desativados, "uuid")}))`);
   }
-  if (f.pessoais?.length) {
-    partes.push(`not coalesce(c.contact_id = any(${lista(f.pessoais, "uuid")}), false)`);
+  // Contrato 9765: o pessoal é decidido no banco pelo campo calculado, não por
+  // lista de ids. As abas de trabalho excluem TODO pessoal (inclusive o próprio).
+  if (opcoes.excluirPessoal !== false) {
+    partes.push("not public.contato_pessoal(c)");
   }
   return partes.join(" and ");
 }
@@ -232,12 +237,10 @@ function contagensVelhas(f: Filtros): string {
         (select 1 from public.conversations c where ${b} and c.status = 'archived' limit ${f.teto ?? TETO}) s) as archived,
       (select count(*) >= ${f.teto ?? TETO} from
         (select 1 from public.conversations c where ${b} and c.status = 'archived' limit ${f.teto ?? TETO}) s) as archived_truncada,
-      ${
-        f.visiveis?.length
-          ? `(select count(*) from public.conversations c
-               where ${whereVelho({ ...f, pessoais: [] })} and c.contact_id = any(${lista(f.visiveis, "uuid")}))`
-          : "0"
-      } as pessoal
+      (select count(*) from public.conversations c
+        where ${whereVelho(f, { excluirPessoal: false })}
+          and public.contato_pessoal(c)
+          and public.contato_dono_pessoal(c) = '${usuario}') as pessoal
   `;
 }
 
@@ -250,7 +253,7 @@ function contagensNovas(f: Filtros): string {
     ${lista(f.participadas, "uuid")}, ${lista(f.comandos, "text")},
     ${f.prefiltro === false ? "false" : "true"},
     '${ENCERRADOS}'::text[], '${TERMINAIS}'::text[],
-    ${lista(f.desativados, "uuid")}, ${lista(f.pessoais, "uuid")}, ${lista(f.visiveis, "uuid")},
+    ${lista(f.desativados, "uuid")},
     '{${SETOR_1},${SETOR_2}}'::uuid[], ${f.teto ?? TETO})::text as placar`;
 }
 
@@ -341,7 +344,7 @@ beforeAll(() => {
 describe("a passada única devolve os MESMOS números (#4325, causa 1)", () => {
   it("a função existe, é INVOKER e não abre para `anon`", () => {
     const assinatura =
-      "public.fn_inbox_contagens(uuid,uuid,uuid,uuid,boolean,uuid,uuid[],text[],boolean,text[],text[],uuid[],uuid[],uuid[],uuid[],integer)";
+      "public.fn_inbox_contagens(uuid,uuid,uuid,uuid,boolean,uuid,uuid[],text[],boolean,text[],text[],uuid[],uuid[],integer)";
     const linha = sql(`
       select prosecdef::text || '|' ||
              has_function_privilege('authenticated', '${assinatura}', 'execute')::text || '|' ||
@@ -424,15 +427,16 @@ describe("as bordas que o badge já prometia (#4451, #4434)", () => {
     // Cada um vê o SEU: a lista de visíveis é o que separa, e ela vem do TS.
     expect(doAgente.pessoal).toBe(1);
     expect(doColega.pessoal).toBe(1);
-    // E o pessoal não soma na aba "Todas" de nenhum dos dois.
-    const semPessoal = comparar({
-      nome: "sem pessoal",
+    // Contrato 9765: sem lista de ids no TS, o RPC deriva o dono do banco a
+    // partir de p_usuario. AGENTE é dono de um pessoal, então a contagem é 1
+    // (e o pessoal do colega continua fora de `all`).
+    const semLista = comparar({
+      nome: "sem lista de ids",
       usuario: AGENTE,
       comandos: COMANDOS_SEM_AUTOMATICO,
-      pessoais: [PESSOAL_DO_AGENTE, PESSOAL_DO_COLEGA],
     }).novo;
-    expect(semPessoal.pessoal).toBe(0);
-    expect(semPessoal.all).toBe(doAgente.all);
+    expect(semLista.pessoal).toBe(1);
+    expect(semLista.all).toBe(doAgente.all);
   });
 });
 
@@ -456,5 +460,91 @@ describe("a RLS continua valendo na função (security invoker)", () => {
     expect(doAgente.novo.all as number).toBeLessThan(doGerente.novo.all as number);
     // O que é dele, ele conta: uma conversa atribuída + a pasta em que ele é dono.
     expect(doAgente.novo.mine as number).toBeGreaterThanOrEqual(1);
+  });
+});
+
+/**
+ * O Automático com atendente escolhido (9765). A reescrita da 9765 chegou a
+ * perder o `b.do_atendente` de `n_automatico`, e nenhum caso acima reprovava:
+ * o cenário principal não tem agente de IA no ar, então nenhuma conversa é
+ * `automatico` e o número é zero dos dois lados. Aqui há um agente publicado
+ * no número, e a conversa sem dono É `automatico` (controle positivo); com um
+ * atendente escolhido no filtro, a aba conta só o que é dele — e o automático
+ * não tem dono, então conta zero, como a régua antiga.
+ */
+describe("Automático respeita o atendente escolhido (9765)", () => {
+  const ORG_C = "eeee0000-0000-4000-8000-000000000003";
+  const GERENTE_C = "eeee0000-1111-4000-8000-000000000005";
+  const ATENDENTE_C = "eeee0000-1111-4000-8000-000000000006";
+  const SESSAO_C = "eeee0000-2222-4000-8000-000000000004";
+  const AGENTE_IA_C = "eeee0000-9999-4000-8000-000000000001";
+  const VERSAO_C = "eeee0000-9999-4000-8000-000000000002";
+
+  beforeAll(() => {
+    sql(`
+      insert into public.organizations (id, slug, legal_name, display_name, settings)
+        values ('${ORG_C}', 'inv-inbox-3', 'Inv Inbox 3', 'Inv Inbox 3',
+                '{"visibility_mode":"own_and_unassigned"}'::jsonb)
+        on conflict do nothing;
+      insert into auth.users (id, email) values
+        ('${GERENTE_C}', 'inbox-gerente-c@invariant.test'),
+        ('${ATENDENTE_C}', 'inbox-atendente-c@invariant.test')
+        on conflict do nothing;
+      insert into public.user_organizations (user_id, organization_id, role, accepted_at) values
+        ('${GERENTE_C}', '${ORG_C}', 'manager', now()),
+        ('${ATENDENTE_C}', '${ORG_C}', 'agent', now())
+        on conflict do nothing;
+      do $inv$ begin
+        insert into public.channel_sessions
+          (id, organization_id, provider, waha_session_name, webhook_secret_encrypted, status, display_name, metadata)
+          values ('${SESSAO_C}', '${ORG_C}', 'waha', 'inv-inbox-c', '\\x00'::bytea, 'WORKING', 'Inv C',
+                  '{"ai_gate":"open"}'::jsonb);
+      exception when unique_violation then null; end $inv$;
+      insert into public.contacts (id, organization_id, display_name, phone_number) values
+        ('eeee0000-4444-4000-8000-00000000000b', '${ORG_C}', 'Inv C IA', '+5511911119001'),
+        ('eeee0000-4444-4000-8000-00000000000c', '${ORG_C}', 'Inv C dono', '+5511911119002')
+        on conflict do nothing;
+      insert into public.ai_agents (id, organization_id, name, system_prompt)
+        values ('${AGENTE_IA_C}', '${ORG_C}', 'Inv agente C', 'x')
+        on conflict (id) do nothing;
+      insert into public.ai_agent_versions
+        (id, organization_id, agent_id, version_number, system_prompt, provider, model, channel_session_id, status)
+        values ('${VERSAO_C}', '${ORG_C}', '${AGENTE_IA_C}', 1, 'x', 'anthropic', 'm', '${SESSAO_C}', 'published')
+        on conflict (id) do nothing;
+      update public.ai_agents set published_version_id = '${VERSAO_C}' where id = '${AGENTE_IA_C}';
+      insert into public.conversations
+        (id, organization_id, contact_id, channel_session_id, status, assigned_to_user_id)
+        values
+          ('eeee0000-6666-4000-8000-00000000000d', '${ORG_C}', 'eeee0000-4444-4000-8000-00000000000b',
+           '${SESSAO_C}', 'open', null),
+          ('eeee0000-6666-4000-8000-00000000000e', '${ORG_C}', 'eeee0000-4444-4000-8000-00000000000c',
+           '${SESSAO_C}', 'open', '${ATENDENTE_C}')
+        on conflict do nothing;
+    `);
+  });
+
+  it("sem atendente escolhido, a conversa sem dono conta no Automático (controle)", () => {
+    const { velho, novo } = comparar({
+      nome: "automatico sem atendente",
+      usuario: GERENTE_C,
+      org: ORG_C,
+      canal: SESSAO_C,
+      comandos: COMANDOS_COM_AUTOMATICO,
+    });
+    expect(velho.automatico).toBe(1);
+    expect(novo.automatico).toBe(1);
+  });
+
+  it("com atendente escolhido, o Automático conta só o dele: zero", () => {
+    const { velho, novo } = comparar({
+      nome: "automatico com atendente",
+      usuario: GERENTE_C,
+      org: ORG_C,
+      canal: SESSAO_C,
+      atendente: ATENDENTE_C,
+      comandos: COMANDOS_COM_AUTOMATICO,
+    });
+    expect(velho.automatico).toBe(0);
+    expect(novo.automatico, "n_automatico ignorou o atendente escolhido").toBe(0);
   });
 });

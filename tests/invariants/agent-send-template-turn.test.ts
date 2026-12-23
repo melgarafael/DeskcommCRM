@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import pg from "pg";
 
 import type * as InboundTurn from "@/lib/agent-engine/agent/inbound-turn";
@@ -51,6 +51,7 @@ const pool = new pg.Pool({
 const ORG = "cccccccc-0000-4000-8000-000000000001";
 const CONTACT = "cccccccc-0000-4000-8000-000000000002";
 const CONTACT_OBSOLETO = "cccccccc-0000-4000-8000-000000000022";
+const CONTACT_TETO = "cccccccc-0000-4000-8000-000000000032";
 /** Sessão Cloud API — o canal que EXIGE template fora da janela. */
 const SESSION_META = "cccccccc-0000-4000-8000-000000000003";
 /** Sessão WAHA — o contraste: fala livre, e a tool nem deve existir. */
@@ -58,8 +59,10 @@ const SESSION_WAHA = "cccccccc-0000-4000-8000-000000000013";
 const CONV = "cccccccc-0000-4000-8000-000000000004";
 const CONV_WAHA = "cccccccc-0000-4000-8000-000000000014";
 const CONV_OBSOLETA = "cccccccc-0000-4000-8000-000000000024";
+const CONV_TETO = "cccccccc-0000-4000-8000-000000000034";
 const MSG = "cccccccc-0000-4000-8000-000000000005";
 const MSG_WAHA = "cccccccc-0000-4000-8000-000000000015";
+const MSG_TETO = "cccccccc-0000-4000-8000-000000000035";
 
 interface EnvioCapturado {
   body: string;
@@ -245,6 +248,12 @@ beforeAll(async () => {
     [CONTACT, ORG, CONTACT_OBSOLETO],
   );
   await pool.query(
+    `insert into contacts (id, organization_id, name, phone_number)
+     values ($1,$2,'Lead Template Teto','+55110000079')
+     on conflict (id) do nothing`,
+    [CONTACT_TETO, ORG],
+  );
+  await pool.query(
     `insert into channel_sessions (id, organization_id, provider, meta_phone_number_id,
                                    meta_waba_id, status, webhook_secret_encrypted)
      values ($1,$2,'meta_cloud','111','222','WORKING','\\x00'::bytea)
@@ -262,6 +271,7 @@ beforeAll(async () => {
     [CONV, SESSION_META, CONTACT],
     [CONV_WAHA, SESSION_WAHA, CONTACT],
     [CONV_OBSOLETA, SESSION_META, CONTACT_OBSOLETO],
+    [CONV_TETO, SESSION_META, CONTACT_TETO],
   ] as const) {
     await pool.query(
       `insert into conversations (id, organization_id, contact_id, channel_session_id, status, is_group)
@@ -271,9 +281,10 @@ beforeAll(async () => {
   }
   // 30 HORAS: a janela de 24h está FECHADA. É o que dá sentido ao template — e o que
   // faria o gate `messaging_window` vetar um envio de texto livre.
-  for (const [msg, conv, sessao] of [
-    [MSG, CONV, SESSION_META],
-    [MSG_WAHA, CONV_WAHA, SESSION_WAHA],
+  for (const [msg, conv, sessao, contact] of [
+    [MSG, CONV, SESSION_META, CONTACT],
+    [MSG_WAHA, CONV_WAHA, SESSION_WAHA, CONTACT],
+    [MSG_TETO, CONV_TETO, SESSION_META, CONTACT_TETO],
   ] as const) {
     await pool.query(
       `insert into messages (id, organization_id, conversation_id, channel_session_id, contact_id,
@@ -281,7 +292,7 @@ beforeAll(async () => {
        values ($1,$2,$3,$4,$5,'text','inbound','delivered','oi','external_device',
                now() - interval '30 hours')
        on conflict (id) do nothing`,
-      [msg, ORG, conv, sessao, CONTACT],
+      [msg, ORG, conv, sessao, contact],
     );
   }
   await pool.query(
@@ -676,5 +687,115 @@ describe("turno completo — send_template com resposta obsoleta (#6124)", () =>
     expect(enviados).toHaveLength(2);
     expect(enviados[0]!.template).toBeUndefined();
     expect(enviados[1]!.template?.name).toBe("retomada");
+  });
+});
+
+/**
+ * #6127 — o template de um turno de resposta obedece ao mesmo teto de respostas
+ * por conversa do `send_message` (#4590). Antes, o `runBeforeSend` do template
+ * não recebia `tetoDeRespostas` e a mensagem saía mesmo com o teto atingido.
+ */
+describe("turno completo — send_template respeita o teto de respostas (#6127)", () => {
+  const ALVO_TETO = {
+    conv: CONV_TETO,
+    sessao: SESSION_META,
+    msg: MSG_TETO,
+    evento: "cccccccc-0000-4000-8000-000000000036",
+    contact: CONTACT_TETO,
+  };
+
+  const armaTetoAtingido = async () => {
+    await pool.query(
+      `update organizations
+          set settings = coalesce(settings, '{}'::jsonb)
+            || jsonb_build_object(
+                 'anti_ban',
+                 coalesce(settings -> 'anti_ban', '{}'::jsonb)
+                   || jsonb_build_object('teto_de_respostas', $2::jsonb)
+               )
+        where id = $1`,
+      [
+        ORG,
+        JSON.stringify({ por_conversa: 1, janela_minutos: 60, silenciar_minutos: 60 }),
+      ],
+    );
+    // Uma resposta da IA já na janela: a próxima é a que o teto barra.
+    await pool.query(
+      `insert into messages (id, organization_id, conversation_id, channel_session_id, contact_id,
+         type, direction, status, body, sent_via, sent_at)
+       values (gen_random_uuid(),$1,$2,$3,$4,'text','outbound','sent','resposta de antes','ai', now() - interval '5 minutes')`,
+      [ORG, CONV_TETO, SESSION_META, CONTACT_TETO],
+    );
+  };
+
+  beforeEach(async () => {
+    await pool.query("update organizations set settings = settings #- '{anti_ban,teto_de_respostas}' where id = $1", [
+      ORG,
+    ]);
+    await pool.query(
+      "update conversations set bot_silenced_until = null, last_handoff_reason = null where organization_id = $1 and id = $2",
+      [ORG, CONV_TETO],
+    );
+    await pool.query("delete from messages where organization_id = $1 and conversation_id = $2 and id <> $3", [
+      ORG,
+      CONV_TETO,
+      MSG_TETO,
+    ]);
+    await pool.query("delete from agent_inbox_items where organization_id = $1 and ref_id = $2", [
+      ORG,
+      CONV_TETO,
+    ]);
+    await pool.query("delete from send_ledger where organization_id = $1 and contact_id = $2", [
+      ORG,
+      CONTACT_TETO,
+    ]);
+    await pool.query("delete from job_queue where organization_id = $1 and contact_id = $2", [
+      ORG,
+      CONTACT_TETO,
+    ]);
+  });
+
+  afterEach(async () => {
+    await pool.query("update organizations set settings = settings #- '{anti_ban,teto_de_respostas}' where id = $1", [
+      ORG,
+    ]);
+  });
+
+  it("com o teto atingido não envia, devolve teto_de_respostas ao modelo e pausa a conversa", async () => {
+    await armaTetoAtingido();
+    const erro = await rodaTurno(
+      montaHandler(
+        modeloQueChamaTemplate({ template_name: "retomada", language: "pt_BR", values: { "1": "Teto" } }),
+      ),
+      ALVO_TETO,
+    );
+    expect(erro).toBeNull();
+    // Nenhum envio ao canal: a recusa é recusa de verdade.
+    expect(enviados).toHaveLength(0);
+    // O modelo recebeu o motivo como resultado da ferramenta, sem derrubar o turno.
+    expect(JSON.stringify(ultimoResultadoDeTool)).toMatch(/teto_de_respostas/);
+    // Mesmo pós-veto do send_message: a equipe é avisada e a conversa é pausada.
+    const { rows: avisos } = await pool.query(
+      "select kind from agent_inbox_items where organization_id = $1 and ref_id = $2",
+      [ORG, CONV_TETO],
+    );
+    expect(avisos.length).toBeGreaterThan(0);
+    const { rows: conversa } = await pool.query(
+      "select bot_silenced_until from conversations where organization_id = $1 and id = $2",
+      [ORG, CONV_TETO],
+    );
+    expect(conversa[0]?.bot_silenced_until).not.toBeNull();
+  });
+
+  it("controle: sem o teto atingido, send_template continua enviando", async () => {
+    const erro = await rodaTurno(
+      montaHandler(
+        modeloQueChamaTemplate({ template_name: "retomada", language: "pt_BR", values: { "1": "Livre" } }),
+      ),
+      ALVO_TETO,
+    );
+    expect(erro).toBeNull();
+    expect(enviados).toHaveLength(1);
+    expect(enviados[0]!.template?.name).toBe("retomada");
   });
 });

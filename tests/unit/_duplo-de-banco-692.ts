@@ -82,6 +82,7 @@ export function bancoFake(inicial: {
     valores: Filtros,
     filtros: Filtros,
     maioresQue: Record<string, string>,
+    menoresQue: Record<string, string>,
   ): {
     data: unknown;
     error: { code?: string; message: string } | null;
@@ -136,7 +137,10 @@ export function bancoFake(inicial: {
         return { data: { id: linha.id }, error: null };
       }
       if (op === "update") {
-        const alvo = estado.pedidos.filter((p) => casa(p as unknown as Record<string, unknown>, filtros));
+        const alvo = estado.pedidos.filter((p) => {
+          const linha = p as unknown as Record<string, unknown>;
+          return casa(linha, filtros) && Object.entries(menoresQue).every(([k, v]) => String(linha[k]) < v);
+        });
         const linha = alvo[0];
         if (!linha) return { data: null, error: null };
         Object.assign(linha, valores);
@@ -155,8 +159,9 @@ export function bancoFake(inicial: {
     let valores: Filtros = {};
     const filtros: Filtros = {};
     const maioresQue: Record<string, string> = {};
+    const menoresQue: Record<string, string> = {};
 
-    const terminar = () => resolver(tabela, op, valores, filtros, maioresQue);
+    const terminar = () => resolver(tabela, op, valores, filtros, maioresQue, menoresQue);
 
     const api: Record<string, unknown> = {
       select: () => api,
@@ -176,6 +181,10 @@ export function bancoFake(inicial: {
       },
       gt: (coluna: string, valor: string) => {
         maioresQue[coluna] = valor;
+        return api;
+      },
+      lt: (coluna: string, valor: string) => {
+        menoresQue[coluna] = valor;
         return api;
       },
       order: () => api,

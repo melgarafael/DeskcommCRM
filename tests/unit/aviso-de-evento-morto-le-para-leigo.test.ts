@@ -17,6 +17,7 @@ import {
   avisoDeEventoMorto,
   DETALHE_TECNICO,
   IA_QUE_NAO_RESPONDEU,
+  MENSAGEM_DO_NUMERO_OFICIAL_INTERROMPIDA,
   MENSAGEM_DO_NUMERO_OFICIAL_SEM_ATENDIMENTO,
 } from "@/lib/event-log/aviso-de-evento-morto";
 
@@ -39,6 +40,15 @@ const CASOS = [
       motivo:
         'insert or update on table "job_queue" violates foreign key constraint "job_queue_contact_id_fkey"',
       efeito: IA_QUE_NAO_RESPONDEU,
+    },
+  },
+  {
+    nome: "mensagem do número oficial interrompida (#6301)",
+    evento: {
+      eventType: "webhook",
+      tentativas: 2,
+      motivo: "a entrega caiu no meio dos efeitos da mensagem; só o que é seguro repetir foi refeito",
+      efeito: MENSAGEM_DO_NUMERO_OFICIAL_INTERROMPIDA,
     },
   },
 ];

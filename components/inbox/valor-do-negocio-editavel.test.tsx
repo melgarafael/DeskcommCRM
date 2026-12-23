@@ -153,6 +153,26 @@ describe("painel do inbox — quem pode apagar venda (#5087)", () => {
 });
 
 describe("painel do inbox — valor do negócio editável", () => {
+  it("nome do contato longo trunca com reticências e guarda o nome inteiro no title (#6269)", async () => {
+    renderPainel();
+    const cartao = await screen.findByTestId("inbox-contato");
+    const nome = within(cartao).getByText("Fulana");
+    const classes = (nome.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+    // O aside não rola mais para o lado (`overflow-x-hidden`): sem `truncate` +
+    // `min-w-0` um nome sem espaço é cortado na borda, sem reticências.
+    expect(classes).toContain("truncate");
+    expect(classes).toContain("min-w-0");
+    expect(nome.getAttribute("title")).toBe("Fulana");
+  });
+
+  it("o campo de valor usa text-base no celular para não disparar o zoom do iOS (#6269)", async () => {
+    renderPainel();
+    const campo = await screen.findByTestId("inbox-valor-input");
+    const classes = (campo.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+    expect(classes).toContain("text-base");
+    expect(classes).toContain("md:text-xs");
+  });
+
   it("1. o campo aparece abaixo de 'Etapa do funil' e grava «1.234,56» como 123456 centavos", async () => {
     renderPainel();
     const user = userEvent.setup();
@@ -177,6 +197,48 @@ describe("painel do inbox — valor do negócio editável", () => {
     // Inteiro de centavos — nunca float (float no `int` do banco é 422).
     expect(Number.isInteger(enviado.value_cents)).toBe(true);
     expect(enviado.value_cents).toBe(123456);
+  });
+
+  it("keeps a newer estimate editable after the first save finishes", async () => {
+    const pending = Promise.withResolvers<void>();
+    patch.mockReturnValueOnce(pending.promise);
+    renderPainel();
+    const user = userEvent.setup();
+    const field = await screen.findByTestId("inbox-valor-input");
+    const save = screen.getByTestId("inbox-valor-salvar");
+    await user.clear(field);
+    await user.type(field, "120");
+    await user.click(save);
+    await waitFor(() => expect(save).toBeDisabled());
+
+    await user.clear(field);
+    await user.type(field, "235,75");
+    get.mockResolvedValue(resumo([{ ...NEGOCIO, value_cents: 12000 }]));
+    pending.resolve();
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(screen.getByTestId("inbox-valor-input")).toHaveValue("235,75");
+    expect(patch).toHaveBeenCalledOnce();
+
+    await user.click(save);
+    await waitFor(() => expect(patch).toHaveBeenNthCalledWith(2, "/api/v1/leads/l-1", { value_cents: 23575 }));
+  });
+
+  it("blocks a second save via Enter while the Save button is disabled", async () => {
+    const pending = Promise.withResolvers<void>();
+    patch.mockReturnValueOnce(pending.promise);
+    renderPainel();
+    const user = userEvent.setup();
+    const field = await screen.findByTestId("inbox-valor-input");
+    const save = screen.getByTestId("inbox-valor-salvar");
+    await user.clear(field);
+    await user.type(field, "120{Enter}");
+    await waitFor(() => expect(save).toBeDisabled());
+    await user.keyboard("{Enter}");
+    pending.resolve();
+    await waitFor(() => expect(save).toBeEnabled());
+
+    expect(patch).toHaveBeenCalledOnce();
+    expect((field as HTMLInputElement).value).toContain("120,00");
   });
 
   it("2. quem está abaixo do piso vê o valor e NÃO recebe input", async () => {

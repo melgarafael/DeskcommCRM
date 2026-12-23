@@ -1,4 +1,4 @@
-<!-- traduzido-de: docs/white-label.md@bd1a0ad881fd -->
+<!-- traduzido-de: docs/white-label.md@767570d212bb -->
 
 [🇧🇷 Português](white-label.md) · 🇺🇸 English · [🇪🇸 Español](white-label.es.md)
 
@@ -250,6 +250,8 @@ Every installation ships the scripts in `hostgator-setup-kit/`:
 | `bash reset-password.sh` | Resets a user's password |
 | `bash reset-mfa.sh` | Removes two-step verification from whoever lost the device |
 | `bash healthcheck.sh` | Diagnoses the installation |
+
+Do you have clients using the system? Before updating, read [Atualizar com cliente no ar](ATUALIZANDO.md#atualizar-com-cliente-no-ar) (Portuguese only): how long to wait, how to choose the version and how to go back.
 
 `reset-mfa.sh` is the one you will use the most: two-step verification is mandatory for administrators, and changing phones without saving the recovery codes is the most common support call.
 

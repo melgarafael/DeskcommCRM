@@ -5,7 +5,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
-import { consultarConversasAnteriores, consultarConversasEVendas, origens, type LinhaDoPainel } from "@/lib/relatorios/conversas-e-vendas";
+import { consultarConversasAnteriores, consultarConversasEVendas, consultarFunilDasConversas, origens, type LinhaDoPainel } from "@/lib/relatorios/conversas-e-vendas";
 import { periodoDoAtalho } from "@/lib/relatorios/atalhos-de-periodo";
 import { fusoDoRelatorio, janelaDoRelatorio, periodoPassaDoTeto, proximoDia } from "@/lib/relatorios/janela";
 import { logger } from "@/lib/logger";
@@ -25,6 +25,7 @@ const filtros = z.object({
   de: z.iso.date(),
   ate: z.iso.date(),
   origem: z.enum(["todas", ...origens]).default("todas"),
+  funil: z.string().catch(""),
 }).refine(({ de, ate }) => de >= "1900-01-01" && ate <= "9998-12-31" && de <= ate && !periodoPassaDoTeto(de, ate));
 const diaMs = 86_400_000;
 const painel = "min-w-0 rounded-xl border bg-card p-5 text-card-foreground";
@@ -87,16 +88,17 @@ export default async function ConversasEVendasPage({ searchParams }: {
   const padrao = periodoDoAtalho("mes", new Date(), fuso);
   const parametros = await searchParams;
   const resultado = filtros.safeParse({ ...padrao, ...parametros });
-  const { de, ate, origem } = resultado.success ? resultado.data : { ...padrao, origem: "todas" as const };
+  const { de, ate, origem, funil: funilPedido } = resultado.success ? resultado.data : { ...padrao, origem: "todas" as const, funil: "" };
   const inicio = Date.parse(de);
   const diasNoPeriodo = (Date.parse(ate) - inicio) / diaMs + 1;
   const dataIso = (instante: number) => new Date(instante).toISOString().slice(0, 10);
   const deAnterior = dataIso(inicio - diasNoPeriodo * diaMs);
   const ateAnterior = dataIso(inicio - diaMs);
   const moeda = org.currency?.trim().toUpperCase() || MOEDA_PADRAO;
-  const [atual, anterior] = await Promise.allSettled([
+  const [atual, anterior, funilDoPeriodo] = await Promise.allSettled([
     consultarConversasEVendas(org.orgId, janelaDoRelatorio(de, ate, fuso), origem, moeda),
     consultarConversasAnteriores(org.orgId, janelaDoRelatorio(deAnterior, ateAnterior, fuso)),
+    consultarFunilDasConversas(org.orgId, janelaDoRelatorio(de, ate, fuso), origem, funilPedido),
   ]);
   const resposta = atual.status === "fulfilled" ? atual.value : null;
   if (atual.status === "rejected") {
@@ -112,6 +114,15 @@ export default async function ConversasEVendasPage({ searchParams }: {
     logger.warn("painel_conversas_e_vendas.comparacao_falhou", { erro: erro instanceof Error ? erro.message : String(erro) });
   }
 
+  const funil = funilDoPeriodo.status === "fulfilled" ? funilDoPeriodo.value : null;
+  if (funilDoPeriodo.status === "rejected") {
+    const erro = funilDoPeriodo.reason;
+    logger.warn("painel_conversas_e_vendas.funil_falhou", { erro: erro instanceof Error ? erro.message : String(erro) });
+  }
+  const etapas = funil?.etapas ?? [];
+  const negociosNoFunil = etapas.reduce((total, etapa) => total + etapa.total, 0);
+  const nomeDoFunil = funil?.funis.find(({ id }) => id === funil.selecionado)?.nome;
+
   const dias = [];
   for (let dia = de; dia <= ate; dia = proximoDia(dia)) dias.push(dia);
   const dados = resposta?.linhas ?? [];
@@ -124,11 +135,6 @@ export default async function ConversasEVendasPage({ searchParams }: {
     t("Data;Origem;Conversas;Contatos;Contatos com negócio;Contatos com negócio ganho;Vendas;Valor vendido (centavos);Moeda"),
     ...dados.map((l) => [l.dia, rotulos[l.origem], l.conversas, l.contatos, l.em_negociacao, l.convertidos, l.vendas, l.valor_centavos, moeda].join(";")),
   ].join("\r\n");
-  const etapas = [
-    { nome: t("Contatos com conversa nova"), total: contatos },
-    { nome: t("Contatos com negócio"), total: somar(dados, "em_negociacao") },
-    { nome: t("Contatos com negócio ganho"), total: convertidos },
-  ];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-1 pb-6">
@@ -149,6 +155,9 @@ export default async function ConversasEVendasPage({ searchParams }: {
           <option value="todas">{t("Todas as origens")}</option>
           {origens.map((chave) => <option value={chave} key={chave}>{rotulos[chave]}</option>)}
         </select></label>
+        {funil && funil.funis.length > 1 && <label className="grid gap-1 text-xs font-medium">{t("Funil")}<select className={campo} name="funil" defaultValue={funil.selecionado ?? ""}>
+          {funil.funis.map(({ id, nome }) => <option value={id} key={id}>{nome}</option>)}
+        </select></label>}
         <button className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">{t("Aplicar")}</button>
         {resposta && <a className={`${campo} ml-auto`} href={`data:text/csv;charset=utf-8,${encodeURIComponent("\uFEFF" + csv)}`} download={`conversas-e-vendas-${de}-${ate}.csv`}>{t("Baixar CSV")}</a>}
       </form>
@@ -179,10 +188,13 @@ export default async function ConversasEVendasPage({ searchParams }: {
           </section>
           <section className={painel}>
             <h2 className="font-semibold">{t("Funil da jornada de compra")}</h2>
+            {nomeDoFunil && <p className="text-sm text-muted-foreground">{nomeDoFunil} · {numero.format(negociosNoFunil)} {t("negócio(s)")}</p>}
+            {!funil && <p className="mt-4 text-sm text-muted-foreground">{t("Não foi possível carregar o funil. Tente aplicar os filtros novamente.")}</p>}
+            {funil && !etapas.length && <p className="mt-4 text-sm text-muted-foreground">{t("Nenhuma etapa configurada em Funis.")}</p>}
             <ol className="mt-4 grid gap-3">
-              {etapas.map(({ nome, total }) => <li key={nome}>
-                <div className="mb-1 flex justify-between gap-2 text-sm"><span>{nome}</span><span className="tabular-nums">{numero.format(total)} · {taxa(total, contatos)}</span></div>
-                <div className="h-2 rounded-full bg-muted"><div className="h-full rounded-full bg-blue-600" style={{ width: contatos ? `${total / contatos * 100}%` : 0 }} /></div>
+              {etapas.map(({ id, nome, total }) => <li key={id}>
+                <div className="mb-1 flex justify-between gap-2 text-sm"><span className="min-w-0 break-words">{nome}</span><span className="shrink-0 tabular-nums">{numero.format(total)} · {taxa(total, negociosNoFunil)}</span></div>
+                <div className="h-2 rounded-full bg-muted"><div className="h-full rounded-full bg-blue-600" style={{ width: negociosNoFunil ? `${total / negociosNoFunil * 100}%` : 0 }} /></div>
               </li>)}
             </ol>
           </section>
@@ -199,7 +211,7 @@ export default async function ConversasEVendasPage({ searchParams }: {
           </section>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">{t("Fuso:")} {fuso}. {t("O funil conta contatos com conversa nova até o negócio ganho. O cartão soma as vendas registradas desses contatos e os ganhos sem venda registrada. Não representa receita recebida.")}</p>
+      <p className="text-xs text-muted-foreground">{t("Fuso:")} {fuso}. {t("O funil mostra em que etapa estão hoje os negócios dos contatos com conversa nova no período. O cartão de vendas soma as vendas registradas desses contatos e os ganhos sem venda registrada. Não representa receita recebida.")}</p>
     </div>
   );
 }

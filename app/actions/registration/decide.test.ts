@@ -82,6 +82,7 @@ describe("decideRegistrationRequest", () => {
     expect(usuario.id).toBe(PEDIDO.user_id);
     expect(usuario.user_metadata?.org_name).toBe("Clínica Boa Vista");
     expect(opcoes?.source).toBe("signup");
+    expect(opcoes?.aprovadoPelaInstalacao).toBe(true);
     expect(atualizacao).toHaveBeenCalledWith(expect.objectContaining({ status: "approved" }));
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -101,6 +102,37 @@ describe("decideRegistrationRequest", () => {
       org_name: "Clínica Boa Vista",
       cobranca_plan_id: "55555555-5555-4555-8555-555555555555",
     });
+  });
+
+  it("⭐ o link de indicação (`?indica=`) chega à empresa aprovada, como no cadastro aberto (#6414)", async () => {
+    banco({ metadata: { org_name: "Nome do cliente", indicacao_codigo: "AMIGO123" } });
+    const { decideRegistrationRequest } = await import("./decide");
+
+    await expect(decideRegistrationRequest({ requestId: PEDIDO.id, decision: "approve" })).resolves.toEqual({ ok: true });
+    const [usuario] = vi.mocked(ensureTenantForUser).mock.calls[0]!;
+    expect(usuario.user_metadata).toEqual({ org_name: "Clínica Boa Vista", indicacao_codigo: "AMIGO123" });
+  });
+
+  it("⭐ idioma e fuso do cadastro chegam à empresa aprovada, como no cadastro aberto (#6414)", async () => {
+    banco({ metadata: { org_name: "Nome do cliente", idioma_do_cadastro: "es", fuso_do_cadastro: "America/Bogota" } });
+    const { decideRegistrationRequest } = await import("./decide");
+
+    await expect(decideRegistrationRequest({ requestId: PEDIDO.id, decision: "approve" })).resolves.toEqual({ ok: true });
+    const [usuario] = vi.mocked(ensureTenantForUser).mock.calls[0]!;
+    expect(usuario.user_metadata).toEqual({
+      org_name: "Clínica Boa Vista",
+      idioma_do_cadastro: "es",
+      fuso_do_cadastro: "America/Bogota",
+    });
+  });
+
+  it("valor que não é texto nas chaves repassadas não segue para o provisionamento", async () => {
+    banco({ metadata: { indicacao_codigo: { $ne: null }, idioma_do_cadastro: 42 } });
+    const { decideRegistrationRequest } = await import("./decide");
+
+    await expect(decideRegistrationRequest({ requestId: PEDIDO.id, decision: "approve" })).resolves.toEqual({ ok: true });
+    const [usuario] = vi.mocked(ensureTenantForUser).mock.calls[0]!;
+    expect(usuario.user_metadata).toEqual({ org_name: "Clínica Boa Vista" });
   });
 
   it("⭐ recusar não cria empresa nenhuma", async () => {

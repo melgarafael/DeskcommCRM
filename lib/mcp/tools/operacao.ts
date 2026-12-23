@@ -26,7 +26,7 @@ import { z } from "zod";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encryptWebhookSecret } from "@/lib/webhooks/secrets";
-import { ApiError } from "@/lib/api/types";
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { mensagensDoAparelhoIgnoradasUpdateSchema } from "@/lib/channels/mensagens-do-aparelho-ignoradas";
 import { gravarListaDoCanal, lerListaDoCanal } from "@/lib/channels/mensagens-do-aparelho-ignoradas-do-canal";
@@ -39,6 +39,7 @@ import {
   lerFunil,
   corpo as corpoDoFunil,
 } from "@/lib/leads/stage-operations";
+import { anexaFluxos, carregaFluxosPorEtapa } from "@/lib/followup/fluxos-da-etapa";
 import {
   criarEntradaAutomatica,
   definirEntradaAtiva,
@@ -60,6 +61,7 @@ import {
   execucoesDasRegras,
   listarRegrasAutomaticas,
 } from "@/lib/operacao/regras-automaticas";
+import { falhaInterna } from "../falha-interna";
 import type { McpContext, McpToolDefinition } from "../types";
 
 /** O contexto MCP traduzido para o que as operações pedem. */
@@ -78,18 +80,22 @@ function deps(ctx: McpContext): DepsDaOperacao {
 
 const listStagesShape = {
   pipeline_id: z.string().uuid(),
+  // Desligado por padrão: a ferramenta também é do agente que conversa com o
+  // cliente, que não precisa das leituras a mais nem dos nomes dos fluxos.
+  incluir_fluxos: z.boolean().default(false),
 };
 
 export const crmListStages: McpToolDefinition<typeof listStagesShape> = {
   name: "crm_list_stages",
   description:
-    "Lista as etapas ativas de um pipeline, na ordem do quadro, com id, name, slug, position, " +
-    "is_won/is_lost, win_probability (probabilidade de ganho 0-100 ou null quando a etapa nao foi " +
-    "calibrada), expected_duration_hours (janela de esfriando em HORAS, ou null quando a etapa " +
-    "usa o padrao de 24 h), description (o criterio da etapa: quando um card entra nela, ou null), agent_stage_hint (a que passo do funil do agente a etapa corresponde: " +
-    "new|contacted|qualifying|qualified|negotiating|won|lost, ou null quando nao ha equivalente) e a " +
-    "autoria da última mudança de configuração (last_change_actor_kind: user|ai|system). " +
-    "Use antes de mover um lead ou de criar etapa nova, para não duplicar coluna existente.",
+    "Lista as etapas ativas de um pipeline, na ordem do quadro: id, name, slug, position, " +
+    "is_won/is_lost, win_probability (0-100 ou null se nao calibrada), " +
+    "expected_duration_hours (esfriando em HORAS, ou null para 24 h), " +
+    "description (o criterio da etapa: quando um card entra nela, ou null), " +
+    "agent_stage_hint (passo do funil do agente: new|contacted|qualifying|qualified|negotiating|won|lost, ou null), " +
+    "fluxos (só com incluir_fluxos=true; fluxos de follow-up que entrar na etapa arma: " +
+    "[{id, name, sem_agente}]; ausente se a leitura falhou) e last_change_actor_kind (user|ai|system). " +
+    "Use antes de mover um lead ou criar etapa nova, para não duplicar coluna existente.",
   inputSchema: listStagesShape,
   category: "read",
   requiresRole: "agent",
@@ -99,7 +105,18 @@ export const crmListStages: McpToolDefinition<typeof listStagesShape> = {
     if (!etapas) {
       throw new ApiError(404, "not_found", undefined, ctx.requestId, "Funil não encontrado.");
     }
-    return corpoDoFunil(etapas);
+    const corpo = corpoDoFunil(etapas);
+    if (input.incluir_fluxos !== true) return corpo;
+    // #6436 — a mesma leitura do REST (`route.ts`): se falhar, o campo fica
+    // AUSENTE em vez de lista vazia, para distinguir "nenhum fluxo" de "não
+    // carregou", sem derrubar a listagem que já foi lida.
+    let fluxos: Awaited<ReturnType<typeof carregaFluxosPorEtapa>> | null = null;
+    try {
+      fluxos = await carregaFluxosPorEtapa(ctx.supabase, ctx.organizationId);
+    } catch {
+      fluxos = null;
+    }
+    return { ...corpo, etapas: anexaFluxos(corpo.etapas, fluxos) };
   },
 };
 
@@ -503,6 +520,7 @@ export const crmListAutomationRuns: McpToolDefinition<typeof listRunsShape> = {
   category: "read",
   requiresRole: "agent",
   requiresScope: "mcp:read",
+  camposDeFiltro: ["rule_id"],
   handler: async (input, ctx) => {
     return {
       execucoes: await execucoesDasRegras(deps(ctx), {
@@ -606,7 +624,9 @@ export const crmGetChannelStatus: McpToolDefinition<typeof channelStatusShape> =
       () => base().is(ARCHIVED_AT, null).order("created_at", { ascending: true }),
       () => base().order("created_at", { ascending: true }),
     );
-    if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível ler o estado dos canais.");
+    if (error) {
+      throw new FalhaExplicada(500, "internal_error", undefined, ctx.requestId, falhaInterna(ctx, "crm_get_channel_status", error));
+    }
 
     return {
       canais: (data ?? []).map((c: Record<string, unknown>) => ({
@@ -673,7 +693,7 @@ export const crmSetIgnoredDeviceMessages: McpToolDefinition<typeof setIgnoredDev
       throw new ApiError(422, "validation_failed", undefined, ctx.requestId, corpo.error.issues[0]?.message ?? "Lista inválida.");
     }
     const gravada = await gravarListaDoCanal(ctx.supabase, ctx.organizationId, input.channel_session_id, corpo.data.ignorar);
-    if (gravada === "erro") throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível salvar a lista. Verifique se o banco está atualizado.");
+    if (gravada === "erro") throw new FalhaExplicada(500, "internal_error", undefined, ctx.requestId, "Não foi possível salvar a lista. Verifique se o banco está atualizado.");
     if (gravada === "inexistente") throw new ApiError(404, "not_found", undefined, ctx.requestId, "Canal não encontrado nesta organização.");
     await audit({
       action: "channel.device_messages_ignored_updated",

@@ -177,6 +177,15 @@ if [ -z "${TEST_DB_PREPARO:-}" ] && [ "$WORKERS" -gt 1 ]; then
   }
   trap encerrar_rodada EXIT
 
+  # As tags da conferência do update.sh, UMA vez, antes dos preparadores. Num
+  # checkout raso (o do CI) cada preparador buscaria as mesmas tags ao mesmo
+  # tempo, e os N disputam o `.git/shallow.lock`: medido no ubuntu-latest com
+  # N=4 (#6613, run 50339452724), o preparo caiu em 30 s com "Unable to create
+  # '.git/shallow.lock': File exists". Com a release fixada no ambiente e as
+  # tags já no repositório, o preparador só lê.
+  release_do_kit="$(bash "$ROOT/scripts/conferir-isolamento-do-kit.sh" --prepare-releases)"
+  export CONFERENCIA_KIT_RELEASE="${release_do_kit#CONFERENCIA_KIT_RELEASE=}"
+
   echo "==> $WORKERS containers, um por worker do vitest (rodada $RODADA)"
   for i in $(seq 1 "$WORKERS"); do
     TEST_DB_PREPARO="$DIR_RODADA/$i" TEST_DB_RODADA="$RODADA" TEST_DB_PAI="$$" \
@@ -311,6 +320,10 @@ begin
   end if;
   if not exists (select 1 from pg_roles where rolname = 'service_role') then
     create role service_role nologin bypassrls;
+  end if;
+  -- O papel do serviço de login (GoTrue), que existe em todo projeto Supabase.
+  if not exists (select 1 from pg_roles where rolname = 'supabase_auth_admin') then
+    create role supabase_auth_admin nologin;
   end if;
 end
 $$;

@@ -93,6 +93,8 @@ case " $* " in
   *" image inspect "*) printf 'x@sha256:aaa\n' ;;
   *" imagetools inspect --raw "*) printf '%s' '{"schemaVersion":2,"manifests":[{"platform":{"os":"linux","architecture":"amd64"}}]}' ;;
   *" imagetools inspect --format "*) printf 'linux/amd64\n' ;;
+  *"/*id-do-banco*/"*) printf '%s\n' "${BANCO_ID:-}" ;;
+  *"/*conf-acesso*/"*) printf '%s' "${ACESSO:-}"; exit "${ACESSO_RC:-0}" ;;
   # Aplicação do baseline: sai limpa, como sai um psql que não achou erro nenhum.
   *" -f /b.sql "*) ;;
 esac
@@ -283,7 +285,7 @@ rodar() {
   local raiz="$WORK/$1"
   shift
   POLICIAS_EXISTENTES="$1" TABELAS_EXISTENTES="$2" \
-    bash -c 'cd "$1/deskcommcrm" && exec bash hostgator-setup-kit/update.sh --to v0.9.0 --force' \
+    bash -c 'cd "$1/deskcommcrm" && exec bash hostgator-setup-kit/update.sh --to "${ALVO:-v0.9.0}" --force' \
     _ "$raiz" > "$OUTFILE" 2>&1 < /dev/null || RC=$?
 }
 
@@ -391,6 +393,113 @@ check "as duas dizem a mesma contagem" \
        = "$(grep -o 'conferidas ([0-9]* declaradas' "$WORK/saida6b.txt")"
 check "nenhuma das duas recriou regra" \
   nao_contem "Faltaram regras de isolamento" "$WORK/saida6b.txt"
+
+# ── 7. A conferência do acesso ao banco ──────────────────────────────────────
+echo "── 7. Acesso que não confere: sem ✓ do banco, e o aviso é a última coisa na tela"
+for caso in reprova nao-roda; do
+  montar_instalacao "$WORK/caso7$caso"
+  OUTFILE="$WORK/saida7$caso.txt"; RC=0
+  case "$caso" in reprova) export ACESSO='fn_x()' ;; *) export ACESSO_RC=2 ;; esac
+  rodar "caso7$caso" "$REGRAS_LEADS" "leads"
+  unset ACESSO ACESSO_RC
+  check "$caso: não anuncia ✓ banco atualizado" nao_contem "✓ banco atualizado" "$OUTFILE"
+  check "$caso: não anuncia ✓ Atualização concluída" nao_contem "✓ Atualização concluída" "$OUTFILE"
+  check "$caso: o schema entrou, então o app novo sobe (status 0)" test "$RC" -eq 0
+  check "$caso: repete o aviso no fim" grep -q "o banco NÃO terminou limpo nesta atualização" "$OUTFILE"
+  check "$caso: e diz a causa certa" grep -q "regras de acesso dele não conferem" "$OUTFILE"
+done
+
+# ── 8. O update.sh conclui a restauração que ficou com o acesso pendente ─────
+echo "── 8. Restauração pendente: só religa com o acesso conferido"
+pendente() {  # pendente <caso>
+  montar_instalacao "$WORK/$1"
+  printf '%s\n' 'x/y' '111/y' 'app worker' 'supabase-rest' > "$WORK/$1/deskcommcrm/.deskcomm-acesso-pendente"
+  : > "$DOCKER_LOG"; OUTFILE="$WORK/saida-$1.txt"; RC=0
+}
+pendente caso8a; ACESSO='fn_x()' rodar caso8a "$REGRAS_LEADS" "leads"
+check "reprovado: sai em 1" test "$RC" -eq 1
+check "reprovado: a API do banco não volta" nao_contem "^start " "$DOCKER_LOG"
+check "reprovado: nem o app" nao_contem " up -d" "$DOCKER_LOG"
+check "reprovado: a tela diz por quê" grep -q "DESLIGADO de propósito" "$OUTFILE"
+check "reprovado: a marca fica" test -e "$WORK/caso8a/deskcommcrm/.deskcomm-acesso-pendente"
+check "reprovado: a volta automática não fica armada" test ! -e "$WORK/caso8a/deskcommcrm/.update-vigia"
+pendente caso8b; rodar caso8b "$REGRAS_LEADS_SELECT" "leads"
+check "isolamento faltando: a API do banco também não volta" nao_contem "^start " "$DOCKER_LOG"
+pendente caso8c; rodar caso8c "$REGRAS_LEADS" "leads"
+check "conferido: status 0" test "$RC" -eq 0
+check "conferido: religa a peça que a restauração parou" grep -q "^start supabase-rest" "$DOCKER_LOG"
+check "conferido: sobe o app" grep -q " up -d" "$DOCKER_LOG"
+check "conferido: a marca sai" test ! -e "$WORK/caso8c/deskcommcrm/.deskcomm-acesso-pendente"
+
+# O operador troca a conexão do .env entre a restauração e a atualização.
+echo "── 9. Restauração pendente e outra conexão no .env"
+trocar() { printf 'SUPABASE_DB_ADMIN_URL=%s\n' "$2" >> "$WORK/$1/deskcommcrm/.env"; }
+n=0
+for url in 'postgresql://dono:s@x/y' 'postgresql://dono.p:s@pooler:6543/y'; do
+  n=$((n + 1))
+  pendente caso9r$n; trocar caso9r$n "$url"
+  BANCO_ID=111/y ACESSO='fn_x()' rodar caso9r$n "$REGRAS_LEADS" "leads"
+  check "$url, reprovado: sai em 1" test "$RC" -eq 1
+  check "$url, reprovado: a API do banco não volta" nao_contem "^start " "$DOCKER_LOG"
+  check "$url, reprovado: nem o app" nao_contem " up -d" "$DOCKER_LOG"
+  check "$url, reprovado: a marca fica" test -e "$WORK/caso9r$n/deskcommcrm/.deskcomm-acesso-pendente"
+  pendente caso9c$n; trocar caso9c$n "$url"
+  BANCO_ID=111/y rodar caso9c$n "$REGRAS_LEADS" "leads"
+  check "$url, conferido: status 0" test "$RC" -eq 0
+  check "$url, conferido: religa a API do banco" grep -q "^start supabase-rest" "$DOCKER_LOG"
+  check "$url, conferido: a marca sai" test ! -e "$WORK/caso9c$n/deskcommcrm/.deskcomm-acesso-pendente"
+done
+pendente caso9o; trocar caso9o 'postgresql://dono:s@outro/y'
+BANCO_ID=222/y rodar caso9o "$REGRAS_LEADS" "leads"
+check "outro banco, conferido: status 0" test "$RC" -eq 0
+check "outro banco, conferido: sobe o app" grep -q " up -d" "$DOCKER_LOG"
+check "outro banco: a API do que não terminou fica desligada" nao_contem "^start " "$DOCKER_LOG"
+check "outro banco: e a tela diz qual peça" grep -q "segue desligada: supabase-rest" "$OUTFILE"
+# A API que ficou desligada só volta com a conferência fechada no banco dela.
+API="$WORK/caso9o/deskcommcrm/.deskcomm-acesso-pendente-api"
+check "outro banco: a API desligada fica guardada" grep -qx "supabase-rest" "$API"
+: > "$DOCKER_LOG"; RC=0; BANCO_ID=222/y rodar caso9o "$REGRAS_LEADS" "leads"
+check "atualização seguinte: status 0" test "$RC" -eq 0
+check "atualização seguinte: a API segue desligada" nao_contem "^start " "$DOCKER_LOG"
+trocar caso9o 'postgresql://dono:s@x/y'
+: > "$DOCKER_LOG"; RC=0; ACESSO='fn_x()' rodar caso9o "$REGRAS_LEADS" "leads"
+check "de volta ao banco dela, reprovado: a API segue desligada" nao_contem "^start " "$DOCKER_LOG"
+check "de volta ao banco dela, reprovado: e a tela diz" grep -q "segue desligada: supabase-rest" "$OUTFILE"
+: > "$DOCKER_LOG"; RC=0; rodar caso9o "$REGRAS_LEADS" "leads"
+check "de volta ao banco dela, conferido: a API volta" grep -q "^start supabase-rest" "$DOCKER_LOG"
+check "de volta ao banco dela, conferido: nada fica guardado" test ! -e "$API"
+pendente caso9p; trocar caso9p 'postgresql://dono:s@outro/y'
+BANCO_ID=222/y ACESSO='fn_x()' rodar caso9p "$REGRAS_LEADS" "leads"
+check "outro banco, reprovado: a API do banco não volta" nao_contem "^start " "$DOCKER_LOG"
+check "outro banco, reprovado: nem o app" nao_contem " up -d" "$DOCKER_LOG"
+
+# O kit do alvo é o que manda depois do checkout: v0.8.0 aqui não tem a função.
+echo "── 10. Restauração pendente e uma versão que não conhece a conferência"
+versao_antiga() {  # versao_antiga <caso>
+  (
+    cd "$WORK/$1/deskcommcrm" || exit 1
+    git checkout --quiet -b antiga v0.9.0
+    sed -i.bak '/^acesso_pendente() /d' hostgator-setup-kit/_common.sh && rm hostgator-setup-kit/_common.sh.bak
+    git commit --quiet -am "v0.8.0" && git tag v0.8.0 && git checkout --quiet v0.9.0
+  ) >/dev/null 2>&1
+}
+no_alvo() { [ "$(git -C "$WORK/$1/deskcommcrm" describe --tags --exact-match HEAD 2>/dev/null)" = "$2" ]; }
+pendente caso10; versao_antiga caso10
+ALVO=v0.8.0 rodar caso10 "$REGRAS_LEADS" "leads"
+check "recusa com o código de quem não começou (3)" test "$RC" -eq 3
+check "o código não troca" no_alvo caso10 v0.9.0
+check "sem backup, sem parar e sem subir nada" test ! -e "$WORK/caso10/marca-backup"
+check "nenhum contêiner é tocado" nao_contem "stop\|start\| up -d" "$DOCKER_LOG"
+check "a marca fica" test -e "$WORK/caso10/deskcommcrm/.deskcomm-acesso-pendente"
+check "diz como concluir na versão instalada" grep -q "update.sh --to v0.9.0 --force" "$OUTFILE"
+rm "$WORK/caso10/deskcommcrm/.deskcomm-acesso-pendente"; RC=0
+ALVO=v0.8.0 rodar caso10 "$REGRAS_LEADS" "leads"
+check "sem restauração pendente, a mesma ida segue (controle)" no_alvo caso10 v0.8.0
+pendente caso10b; versao_antiga caso10b
+mv "$WORK/caso10b/deskcommcrm/.deskcomm-acesso-pendente" "$WORK/caso10b/deskcommcrm/.deskcomm-acesso-pendente-api"
+SINGLE_SERVER=1 ALVO=v0.8.0 rodar caso10b "$REGRAS_LEADS" "leads"
+check "single-server, só com a API desligada: também recusa" test "$RC" -eq 3
+check "single-server, só com a API desligada: o código não troca" no_alvo caso10b v0.9.0
 
 printf '\n'
 if [ "$FAILS" -eq 0 ]; then echo "OK — todas as provas passaram."; else echo "FALHOU — $FAILS prova(s)."; fi
