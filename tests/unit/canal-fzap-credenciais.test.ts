@@ -32,6 +32,7 @@ describe("credenciais FZAP por sessão", () => {
     process.env.FZAP_ADMIN_TOKEN = "tok-admin";
     const { db } = adminCom({
       id: "sess-1",
+      provider: "fzap",
       fzap_instance_id: "inst-1",
       fzap_base_url: "https://fzap.manual",
       fzap_token_encrypted: "\\x01",
@@ -52,6 +53,7 @@ describe("credenciais FZAP por sessão", () => {
   it("cai para a base URL como chave quando o modo manual não informou id", async () => {
     const { db, calls } = adminCom({
       id: "sess-2",
+      provider: "fzap",
       fzap_instance_id: null,
       fzap_base_url: "https://fzap.manual",
       fzap_token_encrypted: "\\x01",
@@ -66,11 +68,26 @@ describe("credenciais FZAP por sessão", () => {
 
   it("falha fechada: sessão inexistente, sem base URL, sem cifra ou decifra nula devolve null", async () => {
     expect(await credenciaisDaInstanciaFzap(adminCom(null).db, { organizationId: "org-1", sessionRef: "inst-x" })).toBeNull();
-    const semBase = adminCom({ id: "s", fzap_instance_id: "inst", fzap_base_url: null, fzap_token_encrypted: "\\x01" });
+    const semBase = adminCom({ id: "s", provider: "fzap", fzap_instance_id: "inst", fzap_base_url: null, fzap_token_encrypted: "\\x01" });
     expect(await credenciaisDaInstanciaFzap(semBase.db, { organizationId: "org-1", sessionRef: "inst" })).toBeNull();
     decrypt.mockResolvedValue(null);
-    const semDecifra = adminCom({ id: "s", fzap_instance_id: "inst", fzap_base_url: "https://x", fzap_token_encrypted: "\\x01" });
+    const semDecifra = adminCom({ id: "s", provider: "fzap", fzap_instance_id: "inst", fzap_base_url: "https://x", fzap_token_encrypted: "\\x01" });
     expect(await credenciaisDaInstanciaFzap(semDecifra.db, { organizationId: "org-1", sessionRef: "inst" })).toBeNull();
+  });
+
+  it("falha fechada quando a sessão não é do provider fzap", async () => {
+    const deOutroProvider = adminCom({
+      id: "sess-w",
+      provider: "waha",
+      fzap_instance_id: "inst-1",
+      fzap_base_url: "https://fzap.manual",
+      fzap_token_encrypted: "\\x01",
+      webhook_secret_encrypted: "\\x02",
+      fzap_webhook_id: "wh-1",
+    });
+    expect(
+      await credenciaisDaInstanciaFzap(deOutroProvider.db, { organizationId: "org-1", sessionRef: "inst-1" }),
+    ).toBeNull();
   });
 
   it("modo gerenciado só existe com as duas envs válidas", () => {

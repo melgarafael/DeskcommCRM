@@ -54,7 +54,7 @@ export async function credenciaisDaInstanciaFzap(
     webhook_secret_encrypted: unknown;
     fzap_webhook_id: string | null;
   } | null;
-  if (!linha || !linha.fzap_token_encrypted || !linha.fzap_base_url) return null;
+  if (!linha || linha.provider !== "fzap" || !linha.fzap_token_encrypted || !linha.fzap_base_url) return null;
   const baseUrl = normalizarBaseUrl(linha.fzap_base_url);
   if (!baseUrl) return null;
   const token = await decryptWebhookSecret(admin, linha.fzap_token_encrypted as string);
