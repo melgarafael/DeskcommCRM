@@ -18,15 +18,15 @@
  * Ligar é mandar mensagem a hóspede real. O texto é um ponto de partida; quem
  * decide o que sai em nome do hotel é quem configura, regra por regra.
  *
- * ─── Por que o nome é a chave da idempotência ───────────────────────────────
- * Clicar duas vezes não pode criar a jornada em dobro (o hóspede receberia a
- * confirmação duas vezes quando alguém ligasse as duas cópias). O nome leva o
- * hotel, então dois hotéis da mesma rede têm jornadas separadas, e quem
- * renomeia uma regra assume que ela é dele: o próximo clique cria de novo só a
- * que sumiu.
+ * ─── Journey idempotency ────────────────────────────────────────────────────
+ * The rule name and its property filter identify an existing journey step.
+ * Different properties can share a display name or a truncated rule name.
+ * A renamed rule is still treated as a custom rule, and the next click creates
+ * only the missing generated step.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { condicoesDeCampo, conditionsSchema } from "@/lib/automation/conditions";
 import { GATILHO_DA_ESTADIA } from "@/lib/hotelaria/gatilhos";
 import { logger } from "@/lib/logger";
 import { autoriaDaMudanca } from "@/lib/operacao/autoria";
@@ -189,8 +189,8 @@ export interface ContextoDaJornada {
 }
 
 /**
- * Cria a jornada de UM hotel desta organização, desligada. Idempotente pelo
- * nome. Erro de banco LANÇA (a rota responde 500 e nada foi prometido).
+ * Creates a disabled journey for one property. Idempotency uses both the rule
+ * name and property filter. Database errors propagate to the route.
  */
 export async function criarJornada(
   admin: SupabaseClient,
@@ -231,14 +231,24 @@ export async function criarJornada(
 
   const { data: existentes, error: erroDasExistentes } = await admin
     .from("automation_rules")
-    .select("name")
+    .select("name, conditions")
     .eq("organization_id", ctx.orgId)
     .in(
       "name",
       regras.map((r) => r.name),
     );
   if (erroDasExistentes) throw new Error(`hotelaria: leitura das regras falhou: ${erroDasExistentes.message}`);
-  const jaTem = new Set(((existentes ?? []) as Array<{ name: string }>).map((r) => r.name));
+  const jaTem = new Set(
+    ((existentes ?? []) as Array<{ name: string; conditions: unknown }>)
+      .filter((regra) => {
+        const lidas = conditionsSchema.safeParse(regra.conditions);
+        return lidas.success && condicoesDeCampo(lidas.data).some((condicao) => (
+          (condicao.field === "event.propriedade_id" || condicao.field === "reserva.propriedade_id") &&
+          condicao.op === "eq" && condicao.value === hotel.id
+        ));
+      })
+      .map((regra) => regra.name),
+  );
 
   const novas = regras.filter((r) => !jaTem.has(r.name));
   if (novas.length > 0) {
