@@ -16353,5 +16353,15 @@
   "Arraste o arquivo aqui ou clique para escolher": "Drag the file here or click to choose",
   "Solte o arquivo aqui": "Drop the file here",
   "Mídia anexada": "Attached media",
-  "Não foi possível carregar a prévia do arquivo.": "Could not load the file preview."
+  "Não foi possível carregar a prévia do arquivo.": "Could not load the file preview.",
+  "Data de criação": "Creation date",
+  "Início mais recente": "Latest start",
+  "Início mais antigo": "Earliest start",
+  "Métricas": "Metrics",
+  "Maior gasto": "Highest spend",
+  "Menor gasto": "Lowest spend",
+  "Mais resultados": "Most results",
+  "Menos resultados": "Fewest results",
+  "Menor custo por resultado": "Lowest cost per result",
+  "Maior custo por resultado": "Highest cost per result"
 }
