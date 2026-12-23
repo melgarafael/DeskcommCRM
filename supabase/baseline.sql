@@ -82885,6 +82885,37 @@ create trigger trg_ficha_pessoal_so_o_dono_junta
   when (old.is_personal and old.is_merged_into is null and new.is_merged_into is not null)
   execute function public.fn_ficha_pessoal_so_o_dono_junta();
 
+-- A marca de pessoal e o dono dela são gravados pelo servidor (a rota `contacts/[id]/personal`,
+-- que confere papel e posse). Como em `fn_contacts_carteira_so_pelo_servidor`: o alvo é o papel
+-- da sessão.
+create or replace function public.fn_contacts_pessoal_so_pelo_servidor()
+returns trigger language plpgsql
+set search_path = '' as $$
+begin
+  if current_user in ('authenticated', 'anon') then
+    raise exception 'contacts_pessoal_so_pelo_servidor'
+      using errcode = '42501',
+            detail = 'A marca de contato pessoal é gravada pela rota do contato, nunca pela sessão.';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.fn_contacts_pessoal_so_pelo_servidor() from public, anon, authenticated, service_role;
+
+drop trigger if exists trg_contacts_pessoal_so_pelo_servidor on public.contacts;
+create trigger trg_contacts_pessoal_so_pelo_servidor
+  before update on public.contacts
+  for each row
+  when (old.is_personal is distinct from new.is_personal
+     or old.personal_owner_user_id is distinct from new.personal_owner_user_id)
+  execute function public.fn_contacts_pessoal_so_pelo_servidor();
+
+drop trigger if exists trg_contacts_pessoal_so_pelo_servidor_ao_criar on public.contacts;
+create trigger trg_contacts_pessoal_so_pelo_servidor_ao_criar
+  before insert on public.contacts
+  for each row
+  when (new.is_personal or new.personal_owner_user_id is not null)
+  execute function public.fn_contacts_pessoal_so_pelo_servidor();
+
 -- Policies RESTRITIVAS: somam às de organização, papel e visibilidade que cada tabela já tem.
 -- Mensagens, notas, rascunhos, casos e histórico de atribuição herdam pelo `exists` na conversa.
 do $$

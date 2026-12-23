@@ -216,6 +216,43 @@ describe("a escrita pela sessão", () => {
     expect([DONA, ADMIN, ATENDENTE].map((q) => conv(q, COMUM))).toEqual([1, 1, 1]);
   });
 
+  it.each(Object.entries({ agent: ATENDENTE, manager: GERENTE, viewer: LEITOR }))(
+    "a marca e o dono são gravados só pelo servidor: %s",
+    (papel, quem) => {
+      // Recusado pelo gatilho, ou nenhuma linha ao alcance da escrita (viewer no update).
+      const grava = (dml: string) => {
+        try {
+          return writeCountAs(quem, dml);
+        } catch (e) {
+          expect(String(e)).toMatch(/contacts_pessoal_so_pelo_servidor/);
+          return 0;
+        }
+      };
+      const editam = papel === "viewer" ? 0 : 1;
+      const nova = (colunas: string, valores: string) =>
+        grava(`insert into public.contacts (organization_id, display_name${colunas}) values ('${ORG}', 'Marca'${valores})`);
+      expect(nova(", is_personal", ", true")).toBe(0);
+      expect(nova(", personal_owner_user_id", `, '${quem}'`)).toBe(0);
+      expect(nova(", is_personal, personal_owner_user_id", `, true, '${quem}'`)).toBe(0);
+      expect(nova(", is_personal", ", false")).toBe(editam);
+
+      const alvo = `where id = '${contato(COMUM)}'`;
+      expect(grava(`update public.contacts set is_personal = true ${alvo}`)).toBe(0);
+      expect(grava(`update public.contacts set personal_owner_user_id = '${quem}' ${alvo}`)).toBe(0);
+      expect(grava(`update public.contacts set is_personal = is_personal, city = 'Y' ${alvo}`)).toBe(editam);
+    },
+  );
+
+  it("quem marcou desmarca pela rota, não pela sessão", () => {
+    expect(() => writeCountAs(DONA, `update public.contacts set is_personal = false, personal_owner_user_id = null
+      where id = '${contato(PESSOAL)}'`)).toThrow(/contacts_pessoal_so_pelo_servidor/);
+    // Controle: o papel do servidor grava.
+    expect(lastLine(sql(`begin; set local role service_role;
+      with w as (update public.contacts set is_personal = false, personal_owner_user_id = null
+        where id = '${contato(PESSOAL)}' returning 1) select count(*) from w;
+      rollback;`).replace(/\nROLLBACK$/, ""))).toBe("1");
+  });
+
   it("criar contato e conversa comuns com `returning` segue funcionando", () => {
     expect(writeCountAs(ADMIN, `insert into public.contacts (id, organization_id, display_name) values ('${id(901)}', '${ORG}', 'Novo')`)).toBe(1);
     expect(writeCountAs(ADMIN, `insert into public.conversations (id, organization_id, contact_id, channel_session_id, status)

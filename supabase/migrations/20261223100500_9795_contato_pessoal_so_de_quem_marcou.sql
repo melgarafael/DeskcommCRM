@@ -1,4 +1,4 @@
--- manifest: **Conversa e ficha pessoais são lidas só por quem as marcou.** `fn_contatos_pessoais_de_outras_pessoas()` leva a régua de `podeVerPessoal` (lib/inbox/pessoal.ts) ao banco: papel não é exceção, plataforma inclusive, e a marca sem dono não casa ninguém. Policies restritivas em `conversations`, `contacts`, `contact_phones`, `contact_identities`, `contact_field_proposals`, `crm_proposals` e `event_log`; mensagens, notas, rascunhos, casos e histórico de atribuição herdam pela conversa, e os avisos da Central pela ficha apontada. A ficha pessoal sem dono é lida por manager ou acima, que a adota ou desmarca. A mesma régua vale nas funções que leem fora da RLS (buscas do Inbox, CPF, prévia da transferência) e na junção de fichas.
+-- manifest: **Conversa e ficha pessoais são lidas só por quem as marcou.** `fn_contatos_pessoais_de_outras_pessoas()` leva a régua de `podeVerPessoal` (lib/inbox/pessoal.ts) ao banco: papel não é exceção, plataforma inclusive, e a marca sem dono não casa ninguém. Policies restritivas em `conversations`, `contacts`, `contact_phones`, `contact_identities`, `contact_field_proposals`, `crm_proposals` e `event_log`; mensagens, notas, rascunhos, casos e histórico de atribuição herdam pela conversa, e os avisos da Central pela ficha apontada. A ficha pessoal sem dono é lida por manager ou acima, que a adota ou desmarca. A mesma régua vale nas funções que leem fora da RLS (buscas do Inbox, CPF, prévia da transferência) e na junção de fichas. A marca e o dono (`is_personal`, `personal_owner_user_id`) são gravados só pelo servidor.
 --
 -- As funções existentes vão inteiras: são `create or replace` com a mesma assinatura.
 
@@ -112,6 +112,37 @@ create trigger trg_ficha_pessoal_so_o_dono_junta
   for each row
   when (old.is_personal and old.is_merged_into is null and new.is_merged_into is not null)
   execute function public.fn_ficha_pessoal_so_o_dono_junta();
+
+-- A marca de pessoal e o dono dela são gravados pelo servidor (a rota `contacts/[id]/personal`,
+-- que confere papel e posse). Como em `fn_contacts_carteira_so_pelo_servidor`: o alvo é o papel
+-- da sessão.
+create or replace function public.fn_contacts_pessoal_so_pelo_servidor()
+returns trigger language plpgsql
+set search_path = '' as $$
+begin
+  if current_user in ('authenticated', 'anon') then
+    raise exception 'contacts_pessoal_so_pelo_servidor'
+      using errcode = '42501',
+            detail = 'A marca de contato pessoal é gravada pela rota do contato, nunca pela sessão.';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.fn_contacts_pessoal_so_pelo_servidor() from public, anon, authenticated, service_role;
+
+drop trigger if exists trg_contacts_pessoal_so_pelo_servidor on public.contacts;
+create trigger trg_contacts_pessoal_so_pelo_servidor
+  before update on public.contacts
+  for each row
+  when (old.is_personal is distinct from new.is_personal
+     or old.personal_owner_user_id is distinct from new.personal_owner_user_id)
+  execute function public.fn_contacts_pessoal_so_pelo_servidor();
+
+drop trigger if exists trg_contacts_pessoal_so_pelo_servidor_ao_criar on public.contacts;
+create trigger trg_contacts_pessoal_so_pelo_servidor_ao_criar
+  before insert on public.contacts
+  for each row
+  when (new.is_personal or new.personal_owner_user_id is not null)
+  execute function public.fn_contacts_pessoal_so_pelo_servidor();
 
 -- A conversa decide também para a plataforma: `conversations_select` já lhe dá as demais.
 do $$
