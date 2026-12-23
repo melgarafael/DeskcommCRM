@@ -230,10 +230,10 @@ limit 50;
 
 | origem | quem costuma ser |
 |---|---|
-| `servidor: chave de serviço` | crons HTTP, webhooks e rotas do app que usam a `service_role` |
+| `servidor: chave de serviço` | crons HTTP, webhooks, rotas do app e o worker (o motor do agente de IA incluído) que usam a `service_role` pelo `createAdminClient` |
 | `servidor: sessão de usuário` | o app atendendo alguém logado. **Tela aberta aparece aqui**, porque ela chama o app e é o app que chama o Supabase |
 | `navegador` | o que a aba chama direto no Supabase, como o Realtime |
-| `outra` | cliente que não se identifica com nenhum dos nomes acima. Inclui o motor do agente de IA, cujo cliente (`lib/agent-engine/edge/crm/mcp-client.ts`) não leva nome próprio |
+| `outra` | cliente que não se identifica com nenhum dos nomes acima. Inclui as ferramentas de CRM do agente de IA, cujo cliente (`lib/agent-engine/edge/crm/mcp-client.ts`) não leva nome próprio, e os scripts de `scripts/` |
 
 A consulta conta chamadas, não bytes: use para achar a origem, e o painel de uso para o
 tamanho. **Ela ainda não foi rodada contra um projeto real**: os campos foram conferidos
