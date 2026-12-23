@@ -5878,6 +5878,9 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível ler agora, e estes números podem aparecer zerados ou incompletos — recarregue a página em alguns instantes:": { es: "No se pudo leer ahora, y estos números pueden aparecer en cero o incompletos; recarga la página en unos instantes:" },
   "Não dá para dizer que nada está travando: parte dos dados deste período não pôde ser lida (veja o aviso no topo da página).": { es: "No se puede decir que nada esté frenando: parte de los datos de este período no se pudo leer (mira el aviso arriba en la página)." },
   "Custo no período": { es: "Costo en el período" },
+  "Tokens no período": { es: "Tokens en el período" },
+  "de entrada (com o cache)": { es: "de entrada (con la caché)" },
+  "de saída": { es: "de salida" },
   "Chamadas de IA": { es: "Llamadas a la IA" },
   "cada resposta do agente pode fazer várias": { es: "cada respuesta del agente puede hacer varias" },
   "Turnos do agente": { es: "Turnos del agente" },
@@ -6653,6 +6656,15 @@ export const DICIONARIO: Traducoes = {
   },
   "Informe o endereço do serviço para salvar esta escolha.": {
     es: "Informa la dirección del servicio para guardar esta elección.",
+  },
+  "Escolha a chave do serviço para salvar esta escolha. Ela é cadastrada em Credenciais, como provedor personalizado.": {
+    es: "Elige la clave del servicio para guardar esta elección. Se registra en Credenciales, como proveedor personalizado.",
+  },
+  "o serviço compatível com OpenAI precisa de uma chave personalizada cadastrada em Credenciais — sem ela o material continua sendo lido pela chave automática": {
+    es: "el servicio compatible con OpenAI necesita una clave personalizada registrada en Credenciales — sin ella el material sigue siendo leído por la clave automática",
+  },
+  "A chave do serviço compatível com OpenAI escolhida para o material não está disponível (apagada, desativada ou não validada). Enquanto isso, o material não é processado por nenhum outro provedor: escolha uma chave válida em IA › Provedores e ele volta sozinho.": {
+    es: "La clave del servicio compatible con OpenAI elegida para el material no está disponible (eliminada, desactivada o no validada). Mientras tanto, el material no es procesado por ningún otro proveedor: elige una clave válida en IA › Proveedores y vuelve solo.",
   },
   "o serviço compatível com OpenAI precisa do endereço (base URL) para onde o áudio vai — sem ele a escolha não pode ser cumprida e o áudio continua no serviço desta instalação": {
     es: "el servicio compatible con OpenAI necesita la dirección (base URL) a la que va el audio — sin ella la elección no se puede cumplir y el audio sigue en el servicio de esta instalación",
@@ -14437,6 +14449,9 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível trocar o provedor.": { es: "No se pudo cambiar el proveedor." },
   "Não consegui confirmar agora com que provedor a base é preparada. Tente de novo em instantes.": { es: "No pude confirmar ahora con qué proveedor se prepara la base. Inténtalo de nuevo en unos instantes." },
   "Não consegui confirmar agora com que provedor a base é preparada. Recarregue em instantes.": { es: "No pude confirmar ahora con qué proveedor se prepara la base. Recarga en unos instantes." },
+  "Não consegui confirmar agora qual chave o painel de Provedores escolheu para o material. Recarregue em instantes.": { es: "No pude confirmar ahora qué clave eligió el panel de Proveedores para el material. Recarga en unos instantes." },
+  "O material espera a chave do serviço compatível com OpenAI": { es: "El material espera la clave del servicio compatible con OpenAI" },
+  "Não consegui confirmar agora qual chave o painel de Provedores escolheu para o material. Tente de novo em instantes.": { es: "No pude confirmar ahora qué clave eligió el panel de Proveedores para el material. Inténtalo de nuevo en unos instantes." },
   "A base é preparada pelo Google, e a chave do Google não está mais utilizável": { es: "La base la prepara Google, y la clave de Google ya no se puede usar" },
   "A base é preparada pela OpenAI, e não há mais chave da OpenAI utilizável": { es: "La base la prepara OpenAI, y ya no hay una clave de OpenAI utilizable" },
   "O agente não consegue consultar o material até isso ser resolvido. Chaves de outro provedor não são usadas sozinhas: o material já preparado só é encontrado com o mesmo provedor. Cadastre a chave de novo ou troque o provedor, o que refaz a base.": { es: "El agente no puede consultar el material hasta que esto se resuelva. Las claves de otro proveedor no se usan por sí solas: el material ya preparado solo se encuentra con el mismo proveedor. Registra la clave de nuevo o cambia el proveedor, lo que rehace la base." },

@@ -24,13 +24,15 @@ vi.mock("@/app/actions/inbox/trocarDeOrganizacaoParaAConversa", () => ({
 // verdade no jsdom não acontece, e o que importa é SE e PARA ONDE se navega.
 vi.mock("@/lib/inbox/ir-para-a-conversa", () => ({ irParaAConversa: h.irParaAConversa }));
 
-import { useTrocaDeOrganizacaoDaConversa } from "@/hooks/inbox/useTrocaDeOrganizacaoDaConversa";
+import { PRAZO_DA_TROCA_PELO_LINK_MS, useTrocaDeOrganizacaoDaConversa } from "@/hooks/inbox/useTrocaDeOrganizacaoDaConversa";
+import { __zerarTrocasParaTeste, abrirTroca, trocaDeOrganizacaoEmCurso } from "@/lib/realtime/troca-de-organizacao";
 
 const CONVERSA = "c5886000-0000-4000-8000-000000000001";
 const OUTRA = "c5886000-0000-4000-8000-000000000002";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  __zerarTrocasParaTeste();
 });
 
 describe("useTrocaDeOrganizacaoDaConversa", () => {
@@ -139,5 +141,85 @@ describe("useTrocaDeOrganizacaoDaConversa", () => {
     const { result } = renderHook(() => useTrocaDeOrganizacaoDaConversa(null));
     expect(result.current).toBe(false);
     expect(h.trocar).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * O cookie novo chega na resposta da action, e o documento velho segue vivo até
+ * o `location.replace`. Sem calar os canais, evento da empresa anterior era
+ * buscado com o cookie novo (404) — o mesmo defeito do seletor (#6889).
+ */
+describe("a troca pelo link cala os canais da empresa anterior", () => {
+  it("cala antes da resposta da action e continua calado até a navegação", async () => {
+    let responder!: (r: { trocou: boolean; motivo: string }) => void;
+    h.trocar.mockReturnValue(new Promise((r) => { responder = r; }));
+
+    renderHook(() => useTrocaDeOrganizacaoDaConversa(CONVERSA));
+    expect(trocaDeOrganizacaoEmCurso(), "action em voo com os canais ouvindo").toBe(true);
+
+    await act(async () => responder({ trocou: true, motivo: "trocou" }));
+    expect(h.irParaAConversa).toHaveBeenCalledWith(CONVERSA);
+    expect(trocaDeOrganizacaoEmCurso(), "documento velho voltou a ouvir").toBe(true);
+  });
+
+  it("recusa e falha devolvem os canais", async () => {
+    h.trocar.mockResolvedValueOnce({ trocou: false, motivo: "fora_do_acesso" });
+    const recusa = renderHook(() => useTrocaDeOrganizacaoDaConversa(CONVERSA));
+    await waitFor(() => expect(recusa.result.current).toBe(false));
+    expect(trocaDeOrganizacaoEmCurso()).toBe(false);
+
+    h.trocar.mockRejectedValueOnce(new Error("rede"));
+    const falha = renderHook(() => useTrocaDeOrganizacaoDaConversa(OUTRA));
+    await waitFor(() => expect(falha.result.current).toBe(false));
+    expect(trocaDeOrganizacaoEmCurso()).toBe(false);
+  });
+});
+
+describe("a troca pelo link não segura os canais para sempre", () => {
+  it("action presa: no prazo os canais voltam e a tela mostra o desfecho da falha", async () => {
+    vi.useFakeTimers();
+    try {
+      h.trocar.mockReturnValue(new Promise(() => {}));
+      const { result } = renderHook(() => useTrocaDeOrganizacaoDaConversa(CONVERSA));
+      expect(trocaDeOrganizacaoEmCurso()).toBe(true);
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(PRAZO_DA_TROCA_PELO_LINK_MS - 1); });
+      expect(trocaDeOrganizacaoEmCurso(), "devolveu antes do prazo").toBe(true);
+      expect(result.current).toBe(true);
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(trocaDeOrganizacaoEmCurso(), "canais calados depois do prazo").toBe(false);
+      expect(result.current, "tela presa em verificando").toBe(false);
+      expect(h.irParaAConversa).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("action que troca DEPOIS do prazo: cala de novo e navega, porque o cookie mudou", async () => {
+    vi.useFakeTimers();
+    try {
+      let responder!: (r: { trocou: boolean; motivo: string }) => void;
+      h.trocar.mockReturnValue(new Promise((r) => { responder = r; }));
+      renderHook(() => useTrocaDeOrganizacaoDaConversa(CONVERSA));
+      await act(async () => { await vi.advanceTimersByTimeAsync(PRAZO_DA_TROCA_PELO_LINK_MS); });
+      expect(trocaDeOrganizacaoEmCurso()).toBe(false);
+
+      await act(async () => responder({ trocou: true, motivo: "trocou" }));
+      expect(trocaDeOrganizacaoEmCurso()).toBe(true);
+      expect(h.irParaAConversa).toHaveBeenCalledWith(CONVERSA);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("recusa do link com o seletor trocando não reabre os canais", async () => {
+    const fecharSeletor = abrirTroca();
+    h.trocar.mockResolvedValueOnce({ trocou: false, motivo: "fora_do_acesso" });
+    const { result } = renderHook(() => useTrocaDeOrganizacaoDaConversa(CONVERSA));
+    await waitFor(() => expect(result.current).toBe(false));
+    expect(trocaDeOrganizacaoEmCurso(), "a recusa do link reabriu com o seletor em voo").toBe(true);
+    fecharSeletor();
+    expect(trocaDeOrganizacaoEmCurso()).toBe(false);
   });
 });
