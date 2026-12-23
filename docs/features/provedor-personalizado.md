@@ -74,5 +74,9 @@ material já indexado continua valendo.
 Sem essa escolha, a credencial personalizada não é usada no material: nem todo
 gateway serve embedding, e o CRM não adivinha.
 
+Quem escolhe o serviço compatível nunca tem o material enviado a outro
+provedor. Se a chave escolhida for apagada, desativada ou deixar de passar na
+validação, o material espera, e o cartão do ponto e a Central dizem por quê.
+
 Os quatro provedores nativos não mudam nada: continua valendo para eles o que
 sempre valeu.

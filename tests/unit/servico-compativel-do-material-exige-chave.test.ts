@@ -6,6 +6,11 @@
  * compatível enquanto o motor seguia na escada — a chave automática que a
  * pessoa quis deixar de usar. A porta de escrita recusa, como já recusava a
  * transcrição sem endereço (#4713).
+ *
+ * E o estado que a porta de escrita não impede — a chave apagada ou que deixou
+ * de passar na validação depois da escolha — aparece no cartão: o motor não
+ * manda o material a outro provedor (`lib/ai/embeddings/chave.test.ts`), e a
+ * tela diz por que o material parou.
  */
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +29,14 @@ const ORG_ID = "22222222-2222-4222-8222-222222222222";
 const CRED_ID = "33333333-3333-4333-8333-333333333333";
 
 let gravado: Record<string, unknown> | null = null;
+/** O que as leituras em lista devolvem (o GET), por tabela. */
+let listas: Record<string, unknown[]> = {};
+
+const resolverChave = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/ai/embeddings/chave", async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  resolverChaveDeEmbedding: resolverChave,
+}));
 
 function banco() {
   return {
@@ -32,6 +45,11 @@ function banco() {
         select: () => consulta,
         eq: () => consulta,
         is: () => consulta,
+        not: () => consulta,
+        order: () => consulta,
+        limit: () => consulta,
+        then: (ok: (v: unknown) => unknown, erro: (e: unknown) => unknown) =>
+          Promise.resolve({ data: listas[tabela] ?? [], error: null }).then(ok, erro),
         upsert: (linha: Record<string, unknown>) => {
           gravado = linha;
           return consulta;
@@ -50,7 +68,8 @@ function banco() {
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => banco() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => banco() }));
 
-import { PUT } from "@/app/api/v1/ai/providers/route";
+import { GET, PUT } from "@/app/api/v1/ai/providers/route";
+import { AVISO_SERVICO_COMPATIVEL_SEM_CHAVE } from "@/lib/ai/embeddings/chave";
 
 function put(corpo: Record<string, unknown>) {
   return PUT(
@@ -64,6 +83,8 @@ function put(corpo: Record<string, unknown>) {
 
 beforeEach(() => {
   gravado = null;
+  listas = {};
+  resolverChave.mockReset();
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
     user: { id: "actor", idioma: "pt-BR" },
@@ -93,5 +114,45 @@ describe("PUT /api/v1/ai/providers — serviço compatível nos pontos de embedd
     const res = await put({ purpose: "embedding_indexar", provider: "openai", model_id: "text-embedding-3-small" });
     expect(res.status).toBe(200);
     expect(gravado).toMatchObject({ provider: "openai", credential_id: null });
+  });
+});
+
+describe("GET /api/v1/ai/providers — o cartão diz quando o serviço compatível está parado", () => {
+  const ligacao = (purpose: string, provider: string) => ({
+    purpose,
+    provider,
+    credential_id: null,
+    model_id: "text-embedding-3-small",
+    base_url: null,
+    languages: null,
+    is_enabled: true,
+  });
+
+  async function avisosDe(ponto: string): Promise<string[]> {
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const { data } = (await res.json()) as { data: { pontos: { id: string; avisos: string[] }[] } };
+    const achado = data.pontos.find((p) => p.id === ponto);
+    expect(achado, `${ponto} sumiu do painel`).toBeDefined();
+    return achado!.avisos;
+  }
+
+  it("serviço compatível escolhido e o motor sem chave para ele: os dois cartões avisam", async () => {
+    listas.ai_purpose_bindings = [ligacao("embedding_indexar", "custom"), ligacao("embedding_consultar", "custom")];
+    resolverChave.mockResolvedValue(null);
+    expect(await avisosDe("embedding_indexar")).toContain(AVISO_SERVICO_COMPATIVEL_SEM_CHAVE);
+    expect(await avisosDe("embedding_consultar")).toContain(AVISO_SERVICO_COMPATIVEL_SEM_CHAVE);
+  });
+
+  it("com a chave utilizável, nada a avisar (controle)", async () => {
+    listas.ai_purpose_bindings = [ligacao("embedding_indexar", "custom")];
+    resolverChave.mockResolvedValue({ provedor: "custom", avisos: [] });
+    expect(await avisosDe("embedding_indexar")).not.toContain(AVISO_SERVICO_COMPATIVEL_SEM_CHAVE);
+  });
+
+  it("'Automático' sem chave nenhuma não é o serviço compatível parado", async () => {
+    listas.ai_purpose_bindings = [ligacao("embedding_indexar", "openai")];
+    resolverChave.mockResolvedValue(null);
+    expect(await avisosDe("embedding_indexar")).not.toContain(AVISO_SERVICO_COMPATIVEL_SEM_CHAVE);
   });
 });

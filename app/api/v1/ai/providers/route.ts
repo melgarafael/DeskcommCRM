@@ -23,6 +23,11 @@ import {
  */
 import { enxergaImagem } from "@/lib/ai/pontos/capacidade-em-vigor";
 import {
+  AVISO_SERVICO_COMPATIVEL_SEM_CHAVE,
+  FamiliaDaBaseIlegivelError,
+  resolverChaveDeEmbedding,
+} from "@/lib/ai/embeddings/chave";
+import {
   gravarMarcaDeVisao,
   marcaDeVisaoDe,
   marcasDeVisaoDe,
@@ -297,6 +302,20 @@ export async function GET(): Promise<Response> {
 
   const assistenteLigado = empresaHabilitouAssistente(orgRes.data?.settings)
     && await moduloLigado(createAdminClient(), "studio", org.orgId);
+  // O serviço compatível escolhido para o material que o motor não pode
+  // cumprir (chave apagada, desativada ou não validada): a MESMA pergunta que o
+  // indexador faz, para a tela não anunciar uma escolha que está parada.
+  const servicoCompativelParado = new Set<string>();
+  for (const ponto of ["embedding_indexar", "embedding_consultar"] as const) {
+    if (bindings.get(ponto)?.provider !== "custom") continue;
+    try {
+      if ((await resolverChaveDeEmbedding(org.orgId, ponto)) === null) servicoCompativelParado.add(ponto);
+    } catch (err) {
+      // Família da base ilegível agora: a tela não afirma nada; o worker tenta de novo.
+      if (!(err instanceof FamiliaDaBaseIlegivelError)) throw err;
+    }
+  }
+
   const pontos = PONTOS_DE_IA.filter((ponto) => assistenteLigado || !ehPontoDoAssistente(ponto.id)).map((ponto) => {
     const decisao = decidirBinding({
       pontoId: ponto.id,
@@ -393,6 +412,7 @@ export async function GET(): Promise<Response> {
         // só no log do worker: quem gravou a linha sem endereço precisa ler na
         // tela por que o áudio continua caindo no serviço da instalação.
         ...(ponto.id === PONTO_TRANSCRICAO_DE_AUDIO ? transcricao.recusas : []),
+        ...(servicoCompativelParado.has(ponto.id) ? [t(AVISO_SERVICO_COMPATIVEL_SEM_CHAVE)] : []),
         // O aviso de capacidade é recalculado aqui porque só o servidor tem o
         // catálogo; o resolvedor puro não consulta banco.
         ...(capacidade && ponto.exige.tools === true && !capacidade.supports_tools

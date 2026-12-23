@@ -1071,4 +1071,25 @@ describe("PainelDeProvedores — o serviço compatível com OpenAI no material (
     expect(screen.getByTestId("salvar-embedding_indexar")).toBeEnabled();
     expect(screen.queryByText(/Escolha a chave do serviço para salvar esta escolha/)).toBeNull();
   });
+
+  it("trocar o serviço zera a chave: ir a 'Automático' e voltar pede a chave de novo", async () => {
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.setPointerCapture ??= () => {};
+    Element.prototype.releasePointerCapture ??= () => {};
+    Element.prototype.scrollIntoView ??= () => {};
+    dublarEmbedding("cred-custom");
+    montar();
+    fireEvent.click(await screen.findByTestId("avancado-lembrar"));
+    expect(screen.getByTestId("salvar-embedding_indexar")).toBeEnabled();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("servico-embedding_indexar"));
+    await user.click(await screen.findByRole("option", { name: "Automático" }));
+    await user.click(screen.getByTestId("servico-embedding_indexar"));
+    await user.click(await screen.findByRole("option", { name: "Serviço compatível com OpenAI" }));
+
+    // A chave de um serviço não pode seguir valendo para o outro.
+    expect(screen.getByTestId("chave-embedding_indexar")).not.toHaveTextContent("Azure");
+    expect(screen.getByTestId("salvar-embedding_indexar")).toBeDisabled();
+  });
 });

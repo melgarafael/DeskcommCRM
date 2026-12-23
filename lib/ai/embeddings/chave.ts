@@ -185,6 +185,22 @@ export const EXPLICACAO_DA_ORIGEM: Record<OrigemDaChave, string> = {
   chave_da_instalacao: "Usando a chave que veio na instalação.",
 };
 
+/**
+ * O que a tela e o indexador dizem quando o ponto escolheu o serviço compatível
+ * com OpenAI e a chave dele não pode ser usada (`resolverChaveDeEmbedding`
+ * devolve null nesse caso, em vez de descer a escada).
+ */
+export const AVISO_SERVICO_COMPATIVEL_SEM_CHAVE =
+  "A chave do serviço compatível com OpenAI escolhida para o material não está disponível (apagada, desativada ou não validada). Enquanto isso, o material não é processado por nenhum outro provedor: escolha uma chave válida em IA › Provedores e ele volta sozinho.";
+
+/** O ponto foi gravado no painel como serviço compatível com OpenAI? */
+export async function pontoEscolheuServicoCompativel(
+  organizationId: string,
+  ponto: PontoDeEmbedding,
+): Promise<boolean> {
+  return (await lerBindingDeEmbedding(ponto, organizationId))?.provider === "custom";
+}
+
 export interface ChaveDeEmbedding {
   /** Plaintext. Vive só no escopo de quem chamou — nunca logada nem persistida. */
   apiKey: string | null;
@@ -233,8 +249,25 @@ export async function resolverChaveDeEmbedding(
 
   // 1 · A escolha explícita do painel — se for da família da base.
   const binding = await lerBindingDeEmbedding(ponto, organizationId);
+  // Quem escolheu o serviço compatível com OpenAI nunca tem o material enviado
+  // a outro provedor: sem a chave dele utilizável (apagada, desativada, não
+  // validada, sem endereço) ou numa base do Google, o ponto para aqui — a
+  // escada abaixo mandaria o material para a OpenAI, o gateway ou a chave da
+  // instalação sem ninguém ter escolhido.
+  const credencial = binding?.credential_id
+    ? await decifrarCredencial(binding.credential_id, organizationId)
+    : null;
+  if (
+    binding?.provider === "custom" &&
+    (!credencial || credencial.provedor !== "custom" || familia === "google")
+  ) {
+    logger.warn("[embedding] serviço compatível escolhido sem chave utilizável; nada é enviado", {
+      organization_id: organizationId,
+      purpose: ponto,
+    });
+    return null;
+  }
   if (binding?.credential_id) {
-    const credencial = await decifrarCredencial(binding.credential_id, organizationId);
     if (credencial && familia !== null && provedorDaBase(credencial) !== familia) {
       avisos.push(
         `O painel de Provedores aponta para este ponto uma chave que a base de conhecimento não usa: ` +
@@ -395,6 +428,7 @@ function ehProvedorDeCredencial(p: unknown): p is ProvedorDeCredencial {
 // ---------------------------------------------------------------------------
 
 interface LinhaDeBinding {
+  provider: string;
   credential_id: string | null;
   model_id: string;
   base_url: string | null;
@@ -408,7 +442,7 @@ async function lerBindingDeEmbedding(
     const admin = createAdminClient();
     const { data } = await admin
       .from("ai_purpose_bindings")
-      .select("credential_id, model_id, base_url")
+      .select("provider, credential_id, model_id, base_url")
       .eq("organization_id", organizationId)
       .eq("purpose", ponto)
       .eq("is_enabled", true)

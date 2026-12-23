@@ -36,8 +36,10 @@
 
 import { embedTexts, SemChaveDeEmbeddingError } from "@/lib/ai/embed";
 import {
+  AVISO_SERVICO_COMPATIVEL_SEM_CHAVE,
   FamiliaDaBaseIlegivelError,
   modeloDeEmbedding,
+  pontoEscolheuServicoCompativel,
   resolverChaveDeEmbedding,
   type ChaveDeEmbedding,
 } from "@/lib/ai/embeddings/chave";
@@ -677,18 +679,28 @@ export async function processRagIndexer(row: EventRow): Promise<HandlerResult> {
     // A chave é resolvida UMA vez por indexação — não uma vez por trecho.
     const chave = await resolverChaveDeEmbedding(row.organization_id, "embedding_indexar");
     if (!chave) {
+      // O serviço compatível escolhido sem chave utilizável espera com o motivo
+      // dele: "cadastre uma chave OpenAI" mandaria a pessoa para o provedor que
+      // ela escolheu não usar.
+      const servicoCompativel = await pontoEscolheuServicoCompativel(
+        row.organization_id,
+        "embedding_indexar",
+      );
       await marcarFonte(row.organization_id, fonte.id, {
         last_index_status: "sem_credencial",
-        last_index_error:
-          "Falta uma chave de embedding para indexar. Cadastre uma chave OpenAI ou OpenRouter " +
-          "em IA › Credenciais e este material entra sozinho.",
+        last_index_error: servicoCompativel
+          ? AVISO_SERVICO_COMPATIVEL_SEM_CHAVE
+          : "Falta uma chave de embedding para indexar. Cadastre uma chave OpenAI ou OpenRouter " +
+            "em IA › Credenciais e este material entra sozinho.",
       });
       await avisarNaCentral(
         row.organization_id,
         fonte,
         `"${fonte.name}" ainda não entrou na base de conhecimento`,
-        "Falta uma chave de embedding para preparar o material. Cadastre uma em IA › Credenciais " +
-          "e a indexação recomeça sozinha — nada do que você enviou foi perdido.",
+        servicoCompativel
+          ? `${AVISO_SERVICO_COMPATIVEL_SEM_CHAVE} Nada do que você enviou foi perdido.`
+          : "Falta uma chave de embedding para preparar o material. Cadastre uma em IA › Credenciais " +
+            "e a indexação recomeça sozinha — nada do que você enviou foi perdido.",
       );
       // `retry` e não `skipped`: o drain conta `skipped` como sucesso e marca o
       // evento consumido para sempre. Quem cadastrasse a chave amanhã não teria

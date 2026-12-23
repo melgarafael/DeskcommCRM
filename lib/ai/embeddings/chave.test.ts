@@ -256,6 +256,7 @@ describe("resolverChaveDeEmbedding", () => {
     const escolher = (purpose: string, base_url: string | null = null) => ({
       organization_id: "org-1",
       purpose,
+      provider: "custom",
       is_enabled: true,
       credential_id: "cred-custom",
       model_id: "text-embedding-3-small",
@@ -301,9 +302,57 @@ describe("resolverChaveDeEmbedding", () => {
       expect(await resolverChaveDeEmbedding("org-1")).toBeNull();
     });
 
+    // Quem escolheu o serviço compatível nunca tem o material enviado a outro
+    // provedor. Com a escada toda armada (OpenAI da org, gateway, chave da
+    // instalação), qualquer degrau seria "outro provedor".
+    const escadaArmada = () => {
+      state.env.OPENAI_API_KEY = "chave-ficticia-instalacao";
+      state.env.AI_GATEWAY_API_KEY = "chave-ficticia-gateway-da-instalacao";
+    };
+
+    it.each(["embedding_indexar", "embedding_consultar"] as const)(
+      "%s: chave apagada (a ligação vira nula) — nenhum outro provedor recebe o material",
+      async (ponto) => {
+        state.bindings = [{ ...escolher(ponto), credential_id: null }];
+        state.credentials = [openai()];
+        escadaArmada();
+        expect(await resolverChaveDeEmbedding("org-1", ponto)).toBeNull();
+        await expect(embedText("oi", { organizationId: "org-1", ponto })).rejects.toThrow();
+      },
+    );
+
+    it.each(["embedding_indexar", "embedding_consultar"] as const)(
+      "%s: chave que não passou na validação — nenhum outro provedor recebe o material",
+      async (ponto) => {
+        state.bindings = [escolher(ponto)];
+        state.credentials = [openai(), personalizada({ validated_at: null })];
+        escadaArmada();
+        expect(await resolverChaveDeEmbedding("org-1", ponto)).toBeNull();
+        await expect(embedText("oi", { organizationId: "org-1", ponto })).rejects.toThrow();
+      },
+    );
+
+    it("chave desativada — idem", async () => {
+      state.bindings = [escolher("embedding_indexar")];
+      state.credentials = [openai(), personalizada({ is_active: false })];
+      escadaArmada();
+      expect(await resolverChaveDeEmbedding("org-1")).toBeNull();
+    });
+
+    it("sem endereço, mesmo com a escada armada, nada sai", async () => {
+      state.bindings = [escolher("embedding_indexar")];
+      state.credentials = [openai(), personalizada({ base_url: null })];
+      escadaArmada();
+      expect(await resolverChaveDeEmbedding("org-1")).toBeNull();
+    });
+
     it("não serve a uma base preparada com o Google", async () => {
       state.bindings = [escolher("embedding_indexar")];
-      state.credentials = [personalizada()];
+      // Nem a chave do Google da própria base assume a escolha.
+      state.credentials = [
+        personalizada(),
+        credential({ id: "cred-google", provider: "google", api_key_encrypted: "chave-ficticia-google" }),
+      ];
       expect(
         await resolverChaveDeEmbedding("org-1", "embedding_indexar", { familia: "google" }),
       ).toBeNull();
