@@ -350,6 +350,7 @@ grant  execute on function public.fn_aviso_aponta_para_algo_que_existe(uuid, tex
 --   · o destinatário recebe o aviso dele mesmo quando a ficha não está à sua vista. Conversa,
 --     caso e proposta ficam de fora: ali a ficha manda também sobre ele;
 --   · o que aponta para algo apagado continua na lista, para ser resolvido;
+--   · o da reserva de hotel leva o nome do hóspede: é de manager ou acima;
 --   · tipo que esta lista não conhece é de manager ou acima, até ser classificado.
 -- `jailbreak_escalation` e `lgpd_escalation` guardam o id do CONTATO.
 --
@@ -377,7 +378,7 @@ begin
     'ai_knowledge_source', 'cache_hit_ratio', 'followup_flow', 'automation_rule_run',
     'job_queue', 'cron_jobs', 'channel_session', 'number_health', 'numero_mudo',
     'janela_de_envio_fechada', 'agenda_reminder_sender', 'catalog_feed_source',
-    'hotelaria_propriedade', 'hotelaria_reserva') then
+    'hotelaria_propriedade') then
     return true;
   end if;
   if p_para = auth.uid() and p_ref_kind not in ('conversation', 'agent_case', 'proposal') then
@@ -426,6 +427,7 @@ begin
       return not public.fn_aviso_aponta_para_algo_que_existe(p_org, 'ficha_do_contato', v_contato);
     end if;
   else
+    -- `hotelaria_reserva` (o texto leva o nome do hóspede) e tipo ainda não classificado.
     return public.fn_is_platform_admin() or public.fn_role_at_least(p_org, 'manager');
   end if;
 
