@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "titulo": "Editar os assistentes de IA pelo MCP (ChatGPT)",
-  "descricao": "O administrador corrige, por um aplicativo conectado ao MCP do CRM, como o assistente responde: lê as instruções e o traço de uma resposta, grava a correção num rascunho (um ou vários assistentes), testa na prévia, publica e reverte. As regras são as da tela do assistente, extraídas para lib/ai/agents/edicao.ts e teste-da-versao.ts.",
+  "titulo": "Editar os assistentes de IA pelo MCP",
+  "descricao": "O administrador corrige, por um aplicativo conectado ao MCP do CRM com um token de configuração, como o assistente responde: lê as instruções e o traço de uma resposta, grava a correção num rascunho (um ou vários assistentes), testa na prévia, publica e reverte. As regras são as da tela do assistente, extraídas para lib/ai/agents/edicao.ts e teste-da-versao.ts.",
   "lanes": [
-    { "id": "cliente", "label": "Aplicativo conectado (ChatGPT)" },
+    { "id": "cliente", "label": "Aplicativo conectado por token" },
     { "id": "mcp", "label": "Ferramentas MCP (só admin)" },
     { "id": "regras", "label": "Regras compartilhadas com a tela" },
     { "id": "dados", "label": "Banco" },
@@ -11,7 +11,8 @@
   ],
   "mainPath": ["chatgpt", "turno", "rascunho", "edicao", "versoes", "testar", "teste", "publicar", "agentes"],
   "nodes": [
-    { "id": "chatgpt", "lane": "cliente", "label": "ChatGPT · @Neon Jungle CRM", "sublabel": "OAuth: mcp:write + role:admin", "type": "external", "dot": "gray" },
+    { "id": "chatgpt", "lane": "cliente", "label": "Aplicativo de IA com token", "sublabel": "mcp:read + mcp:write + role:admin + config:read + config:write", "type": "external", "dot": "gray" },
+    { "id": "portao", "lane": "mcp", "label": "lib/mcp/server.ts", "sublabel": "papel e escopo da ferramenta · escopoDeConfiguracao + admin", "type": "lib", "dot": "green" },
     { "id": "listar", "lane": "mcp", "label": "crm_list_ai_agents / crm_get_ai_agent_version", "sublabel": "publicada, rascunho, instruções", "type": "api", "dot": "blue" },
     { "id": "turno", "lane": "mcp", "label": "crm_get_ai_agent_turn", "sublabel": "versão usada, ferramentas, interrupções", "type": "api", "dot": "blue" },
     { "id": "rascunho", "lane": "mcp", "label": "crm_save_ai_agent_draft", "sublabel": "troca exata / anexar / texto inteiro · vários assistentes", "type": "api", "dot": "blue" },
@@ -42,6 +43,8 @@
     { "id": "e13", "from": "teste", "to": "audit", "label": "ai_agent.tested" },
     { "id": "e14", "from": "acoes", "to": "edicao", "label": "a mesma regra" },
     { "id": "e15", "from": "listar", "to": "versoes", "label": "escolherVersoesDaTela" },
-    { "id": "e16", "from": "picker", "to": "rascunho", "label": "não oferece ao assistente" }
+    { "id": "e16", "from": "picker", "to": "rascunho", "label": "não oferece ao assistente" },
+    { "id": "e17", "from": "chatgpt", "to": "portao", "label": "toda chamada passa aqui" },
+    { "id": "e18", "from": "portao", "to": "audit", "label": "mcp.tool_called · recusa com o nome do escopo" }
   ]
 }

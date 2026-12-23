@@ -81,9 +81,21 @@ export const crmGetGuide: McpToolDefinition<typeof guiaShape> = {
     const topico = input.topico?.trim();
     if (!topico) {
       const escreve = ctx.tokenScopes?.includes("mcp:write") ?? false;
+      // O que `lib/mcp/server.ts` cobra da ferramenta que declara `escopoDeConfiguracao`:
+      // o papel de administrador e o escopo de configuração do token.
+      const administra = ctx.role === "admin";
+      const configura = {
+        le: administra && (ctx.tokenScopes?.includes("config:read") ?? false),
+        altera: administra && (ctx.tokenScopes?.includes("config:write") ?? false),
+      };
       return {
         versao,
-        seu_token: { papel: ctx.role, escreve, ...(escreve ? {} : { regra: REGRA_DO_TOKEN_QUE_SO_LE }) },
+        seu_token: {
+          papel: ctx.role,
+          escreve,
+          configura,
+          ...(escreve ? {} : { regra: REGRA_DO_TOKEN_QUE_SO_LE }),
+        },
         roteiros: GUIA.map((r) => ({ id: r.id, titulo: r.titulo, quando: r.quando, tamanho: r.texto.length })),
       };
     }

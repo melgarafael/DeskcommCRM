@@ -378,7 +378,12 @@ function ctx(extra: Partial<McpContext> = {}): McpContext {
 
 const INDICE = {
   versao: VERSAO,
-  seu_token: { papel: "agent", escreve: false, regra: REGRA_DO_TOKEN_QUE_SO_LE },
+  seu_token: {
+    papel: "agent",
+    escreve: false,
+    configura: { le: false, altera: false },
+    regra: REGRA_DO_TOKEN_QUE_SO_LE,
+  },
   roteiros: GUIA.map((r) => ({ id: r.id, titulo: r.titulo, quando: r.quando, tamanho: r.texto.length })),
 };
 
@@ -429,7 +434,24 @@ describe("crm_get_guide — a ferramenta", () => {
     vi.stubEnv("APP_VERSION", VERSAO);
     expect(
       await crmGetGuide.handler({}, ctx({ role: "admin", tokenScopes: ["mcp:read", "mcp:write", "role:admin"] })),
-    ).toStrictEqual({ ...INDICE, seu_token: { papel: "admin", escreve: true } });
+    ).toStrictEqual({
+      ...INDICE,
+      seu_token: { papel: "admin", escreve: true, configura: { le: false, altera: false } },
+    });
+  });
+
+  it("o índice diz o que o token configura: papel de administrador e o escopo de configuração", async () => {
+    vi.stubEnv("APP_VERSION", VERSAO);
+    const escopos = ["mcp:read", "mcp:write", "role:admin", "config:read", "config:write"];
+    expect(await crmGetGuide.handler({}, ctx({ role: "admin", tokenScopes: escopos }))).toStrictEqual({
+      ...INDICE,
+      seu_token: { papel: "admin", escreve: true, configura: { le: true, altera: true } },
+    });
+    // Os mesmos escopos num token de gerente: o papel não alcança a configuração.
+    expect(await crmGetGuide.handler({}, ctx({ role: "manager", tokenScopes: escopos }))).toStrictEqual({
+      ...INDICE,
+      seu_token: { papel: "manager", escreve: true, configura: { le: false, altera: false } },
+    });
   });
 
   it.each(GUIA.map((r) => [r.id, r] as const))("com o tópico %s devolve exatamente id, título, versão e texto", async (id, r) => {

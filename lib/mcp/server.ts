@@ -370,6 +370,12 @@ export function createMcpServer(
         }
         ensureScope(auth.scopes, tool.requiresScope);
         ensureRole(auth.role, tool.requiresRole);
+        // Ferramenta de configuração do assistente: a mesma dupla que a rota da
+        // API cobra do token (`scope` e `tokenRole: "admin"`, `lib/api/auth-dual.ts`).
+        if (tool.escopoDeConfiguracao !== undefined) {
+          ensureScope(auth.scopes, tool.escopoDeConfiguracao);
+          ensureRole(auth.role, "admin");
+        }
         // O teto próprio vem DEPOIS do papel: a chamada recusada não lê nada,
         // e não pode gastar a cota de quem tem o papel.
         if (tool.tetoPorMinuto !== undefined) {

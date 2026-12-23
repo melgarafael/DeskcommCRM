@@ -498,20 +498,35 @@ outputSchema: z.object({
 
 ### 3.4 Editar os assistentes de IA (só admin, por aplicativo conectado)
 
-Para o dono corrigir pelo ChatGPT como o assistente responde. Todas pedem papel `admin`, são
+Para o dono corrigir, por um aplicativo conectado com token, como o assistente responde. Todas pedem papel `admin`, são
 `apenasHumano` (o turno do agente não as monta) e ficam fora dos pacotes do seletor do assistente
 (`lib/mcp/tools/ferramentas-do-administrador.ts`). As regras são as da tela, em
 `lib/ai/agents/edicao.ts` e `lib/ai/agents/teste-da-versao.ts`.
 
+Ler e alterar a configuração do assistente pede ainda a permissão de configuração do token. A ferramenta a
+declara em `escopoDeConfiguracao` (`lib/mcp/types.ts`), e `lib/mcp/server.ts` a cobra logo depois do papel e
+do escopo da ferramenta, junto do papel de administrador: `config:read` para ler e `config:write` para
+alterar. É a mesma regra das rotas da API (`scope` e `tokenRole` em `resolveAuthDual`, `lib/api/auth-dual.ts`).
+A recusa responde `Token missing required scope '<escopo>'.` e é gravada em `api_audit_log`
+(`mcp.tool_called`, `success: false`). O campo é lido só no servidor MCP: o turno do assistente
+(`lib/ai/runtime/tools.ts`) cobra `requiresRole` e `requiresScope`, como antes.
+
+As ferramentas da memória da empresa, dos materiais e das sugestões de melhoria seguem a mesma regra pelo
+servidor MCP:
+`crm_get_org_memory`, `crm_list_knowledge_sources` e `crm_list_improvement_proposals` pedem `config:read`, e
+`crm_save_org_memory` pede `config:write`. `crm_get_guide` informa em `seu_token.configura` (`le`, `altera`)
+o que o token alcança. A conexão por autorização (OAuth) leva os escopos de `ESCOPOS_CONHECIDOS`
+(`lib/mcp/oauth/config.ts`); ler e alterar a configuração do assistente são feitos com token.
+
 | Tool | Escopo | O que faz |
 |---|---|---|
 | `crm_list_ai_agents` | `mcp:read` | assistentes, canal, versão publicada e rascunho |
-| `crm_get_ai_agent_version` | `mcp:read` | instruções e configuração de uma versão (`publicada`, `rascunho` ou número) |
-| `crm_get_ai_agent_turn` | `mcp:read` | últimos turnos de uma conversa: versão usada, ferramentas, interrupção, mensagens |
-| `crm_save_ai_agent_draft` | `mcp:write` | correção como RASCUNHO, por troca exata / anexar / texto inteiro, em 1–5 assistentes |
-| `crm_test_ai_agent_version` | `mcp:write` | prévia (`is_dry_run`), nada é enviado |
-| `crm_publish_ai_agent_version` | `mcp:write` | `critico` → `destructiveHint`; número explícito, devolve o anterior |
-| `crm_rollback_ai_agent` | `mcp:write` | `critico`; clona uma versão antiga e publica |
+| `crm_get_ai_agent_version` | `mcp:read` + `config:read` | instruções e configuração de uma versão (`publicada`, `rascunho` ou número) |
+| `crm_get_ai_agent_turn` | `mcp:read` + `config:read` | últimos turnos de uma conversa: versão usada, ferramentas, interrupção, mensagens |
+| `crm_save_ai_agent_draft` | `mcp:write` + `config:write` | correção como RASCUNHO, por troca exata / anexar / texto inteiro, em 1–5 assistentes |
+| `crm_test_ai_agent_version` | `mcp:write` + `config:write` | prévia (`is_dry_run`), nada é enviado |
+| `crm_publish_ai_agent_version` | `mcp:write` + `config:write` | `critico` → `destructiveHint`; número explícito, devolve o anterior |
+| `crm_rollback_ai_agent` | `mcp:write` + `config:write` | `critico`; clona uma versão antiga e publica |
 
 O servidor manda a cada cliente as dicas do protocolo (`annotations`) a partir do risco do
 catálogo: `readOnlyHint` para leitura, `destructiveHint` para `critico` (`dicasDaFerramenta`,
