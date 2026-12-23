@@ -15,17 +15,17 @@ import type { NegocioParaProposta } from "@/lib/propostas/buscar-negocios";
 import { MAXIMO_HTML_LAYOUT, MAXIMO_RECURSOS_LAYOUT } from "@/lib/propostas/html/recursos-identidade";
 import { camposMapeaveisDoHtml, mapearCampoDoHtml } from "@/lib/propostas/html/mapear-campos";
 import {
+  ondePreencher,
   rotuloDaVariavel,
   rotulosDoNegocio,
   ROTULO_DA_VARIAVEL,
   type CampoDoFunilParaRotulo,
 } from "@/lib/propostas/documento/rotulos-das-variaveis";
+import { extrairVariaveis } from "@/lib/propostas/documento/variaveis";
 import { CHAVE_DO_MODELO_IMPORTADO } from "../_client";
 
 interface Secao { id: string; title: string; body: string; required: boolean; conditional: boolean }
 interface Modelo { nome: string; descricao: string | null; sections: Secao[]; sectionOrder: string[]; origem?: string; mostrarItens?: boolean; mostrarCondicoes?: boolean; layoutHtml?: string | null }
-
-const VARIAVEL = /\{\{([a-zA-Z0-9_.]+)\}\}/g;
 
 /**
  * O nome legível de uma variável na tela.
@@ -112,10 +112,8 @@ export function EditorDeModelo({
   }, [slug, importado]);
 
   const variaveisUsadas = useMemo(() => {
-    const achadas = new Set<string>();
-    for (const s of modelo?.sections ?? []) for (const m of s.body.matchAll(VARIAVEL)) achadas.add(m[1]!);
-    for (const m of (modelo?.layoutHtml ?? "").matchAll(VARIAVEL)) achadas.add(m[1]!);
-    return [...achadas];
+    if (modelo?.layoutHtml) return extrairVariaveis(modelo.layoutHtml);
+    return [...new Set((modelo?.sections ?? []).flatMap((s) => extrairVariaveis(s.body)))];
   }, [modelo]);
 
   const htmlAtual = modelo?.layoutHtml ?? "";
@@ -130,8 +128,10 @@ export function EditorDeModelo({
    * itens, contato) é o que a IA vai precisar perguntar.
    */
   const pedidasAoCliente = useMemo(
-    () => variaveisUsadas.filter((v) => !ehCalculadaPeloSistema(v)),
-    [variaveisUsadas],
+    () => variaveisUsadas.filter((v) => modelo?.layoutHtml
+      ? ["briefing", "campo_prazo"].includes(ondePreencher(v))
+      : !ehCalculadaPeloSistema(v)),
+    [variaveisUsadas, modelo?.layoutHtml],
   );
 
   if (!modelo) return <div className="p-6">{t("Carregando…")}</div>;
@@ -234,7 +234,7 @@ export function EditorDeModelo({
   return (
     <div className="mx-auto grid w-full max-w-5xl gap-6 p-6 lg:grid-cols-[1fr_16rem]">
       <div className="space-y-4">
-        {importado && modelo.sections.length === 0 ? (
+        {importado && modelo.sections.length === 0 && !modelo.layoutHtml ? (
           <p role="alert" className="text-sm text-amber-800">{t("O modelo importado não está mais disponível. Envie o arquivo de novo.")}</p>
         ) : null}
         {somenteLeitura ? (
@@ -352,6 +352,9 @@ export function EditorDeModelo({
           </p>
         )}
 
+        {modelo.layoutHtml && modelo.sections.length > 0 ? (
+          <p className="text-sm text-muted-foreground">{t("As seções abaixo são usadas no PDF padrão, caso você remova o HTML.")}</p>
+        ) : null}
         {modelo.sections.map((s, i) => (
           <div key={`${s.id}-${i}`} className="space-y-2 rounded-lg border p-3">
             <div className="flex flex-wrap items-center gap-2">

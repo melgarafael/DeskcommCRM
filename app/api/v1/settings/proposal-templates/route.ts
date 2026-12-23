@@ -148,13 +148,14 @@ export async function POST(req: NextRequest): Promise<Response> {
     const html = parsed.data.layout_html?.trim() ? validarHtmlDoModelo(parsed.data.layout_html) : null;
     if (html && !html.ok) return fail("validation_failed", t(html.motivo), 422, { requestId });
     const nome = parsed.data.nome.trim();
-    const sections = parsed.data.sections ?? [SECAO_INICIAL];
+    const sections = parsed.data.sections ?? (html?.ok ? [] : [SECAO_INICIAL]);
     const sectionOrder = parsed.data.section_order ?? sections.map((s) => s.id);
     const erros = validarModelo({
       nome,
       descricao: parsed.data.descricao ?? null,
       sections: sections.map((s) => ({ ...s, titleEs: null, bodyEs: null })),
       sectionOrder,
+      layoutHtml: html?.ok ? html.html : null,
     });
     if (erros.length > 0) {
       return fail("validation_failed", t("O modelo tem problemas."), 422, { requestId, details: { erros } });

@@ -16400,5 +16400,6 @@
   "Escolha um campo do CRM": "Choose a CRM field",
   "Não encontrei campos no HTML. Use marcadores como {{nome}} ou elementos com data-field para mapear os dados.": "No fields found in the HTML. Use placeholders such as {{nome}} or elements with data-field to map the values.",
   "Não foi possível identificar os campos do HTML.": "Could not identify the HTML fields.",
-  "Confira na prévia se todos os campos necessários foram preenchidos.": "Check the preview to confirm that all required fields have been filled in."
+  "Confira na prévia se todos os campos necessários foram preenchidos.": "Check the preview to confirm that all required fields have been filled in.",
+  "As seções abaixo são usadas no PDF padrão, caso você remova o HTML.": "The sections below are used in the standard PDF if you remove the HTML."
 }

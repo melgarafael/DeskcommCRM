@@ -98,7 +98,7 @@
       "col": 2,
       "type": "frontend",
       "label": "Mapear campos do HTML",
-      "sublabel": "camposMapeaveisDoHtml + mapearCampoDoHtml; marcadores e placeholders independentes, sem executar o HTML"
+      "sublabel": "camposMapeaveisDoHtml + mapearCampoDoHtml; marcadores e placeholders independentes; o HTML ativo determina campos da preparação da proposta"
     }
   ],
   "edges": [

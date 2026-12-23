@@ -89,6 +89,20 @@ describe("EditorDeModelo", () => {
     await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ layout_html: expect.stringContaining("{{lead.economia_mensal}}") })));
   });
 
+  it("mostra apenas campos do HTML ativo para o briefing, sem contar a seção padrão", async () => {
+    get.mockResolvedValueOnce({ data: { ...MODELO_EMPRESA,
+      sections: [{ id: "summary", title: "Resumo", body: "{{project.name}} {{scope.pages_list}}", required: true, conditional: false }],
+      layoutHtml: "<article>{{project.objective}} {{scope.actions}} {{lead.titulo}} {{proposta.codigo}}</article>",
+    } });
+    render(<EditorDeModelo slug="ecommerce" />);
+    const quadro = (await screen.findByText("Este modelo vai pedir ao cliente:")).parentElement as HTMLElement;
+    expect(quadro).toHaveTextContent("Objetivo do projeto");
+    expect(quadro).toHaveTextContent("Ações da automação");
+    expect(quadro).not.toHaveTextContent("Nome do projeto");
+    expect(quadro).not.toHaveTextContent("Título do negócio");
+    expect(quadro).not.toHaveTextContent("Código da proposta");
+  });
+
   it("permite dispensar itens no modelo e grava a escolha", async () => {
     render(<EditorDeModelo slug="ecommerce" />);
     const opcao = await screen.findByRole("checkbox", { name: "Mostrar tabela de itens e total na proposta" });

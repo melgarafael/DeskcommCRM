@@ -7,6 +7,7 @@ export interface ModeloEditavel {
   descricao: string | null;
   sections: SecaoDoModelo[];
   sectionOrder: string[];
+  layoutHtml?: string | null;
 }
 
 export interface ErroDeModelo {
@@ -23,7 +24,7 @@ export function validarModelo(m: ModeloEditavel): ErroDeModelo[] {
   const nome = m.nome.trim();
   if (nome.length < 2 || nome.length > 80) erros.push({ campo: "nome", mensagem: "O nome precisa ter de 2 a 80 caracteres." });
   if ((m.descricao ?? "").length > 300) erros.push({ campo: "descricao", mensagem: "A descrição passa de 300 caracteres." });
-  if (m.sections.length === 0) erros.push({ campo: "sections", mensagem: "O modelo precisa de pelo menos uma seção." });
+  if (m.sections.length === 0 && !m.layoutHtml?.trim()) erros.push({ campo: "sections", mensagem: "O modelo precisa de pelo menos uma seção." });
   if (m.sections.length > MAXIMO_DE_SECOES) erros.push({ campo: "sections", mensagem: `O modelo passa de ${MAXIMO_DE_SECOES} seções.` });
 
   const vistos = new Set<string>();

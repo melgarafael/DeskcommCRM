@@ -112,19 +112,20 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (!parsed.success) return fail("validation_failed", t("Campos inválidos."), 422, { requestId });
   const html = parsed.data.layout_html?.trim() ? validarHtmlDoModelo(parsed.data.layout_html) : null;
   if (html && !html.ok) return fail("validation_failed", t(html.motivo), 422, { requestId });
-  const erros = validarModelo({
-    nome: parsed.data.nome,
-    descricao: parsed.data.descricao,
-    sections: parsed.data.sections.map((s) => ({ ...s, titleEs: null, bodyEs: null })),
-    sectionOrder: parsed.data.section_order,
-  });
-  if (erros.length > 0) return fail("validation_failed", t("O modelo tem problemas."), 422, { requestId, details: { erros } });
-
   const admin = createAdminClient();
   const copia = await copiaAtiva(admin, authz.organizationId, slug);
   if (!copia) {
     return fail("state_conflict", t("Personalize o modelo da plataforma antes de editá-lo."), 409, { requestId });
   }
+  const erros = validarModelo({
+    nome: parsed.data.nome,
+    descricao: parsed.data.descricao,
+    sections: parsed.data.sections.map((s) => ({ ...s, titleEs: null, bodyEs: null })),
+    sectionOrder: parsed.data.section_order,
+    layoutHtml: parsed.data.layout_html === undefined ? copia.layout_html : (html?.ok ? html.html : null),
+  });
+  if (erros.length > 0) return fail("validation_failed", t("O modelo tem problemas."), 422, { requestId, details: { erros } });
+
   const version = await proximaVersao(admin, authz.organizationId, slug);
   let layoutHtml: string | null = null;
   if (html?.ok) {

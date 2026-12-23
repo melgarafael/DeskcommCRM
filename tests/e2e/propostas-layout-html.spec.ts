@@ -104,12 +104,14 @@ test("vincular imagem, conferir PDF com negócio e salvar o layout", async ({ pa
   expect(texto).toContain(marca);
   await expect(page.getByRole("link", { name: "Abrir prévia em PDF", exact: true })).toBeVisible();
   await page.screenshot({ path: `${evidencia}/editor-com-imagem-e-previa.png`, fullPage: true });
+  await page.getByRole("button", { name: "Remover", exact: true }).click();
   await page.getByRole("button", { name: "Salvar modelo", exact: true }).click();
   await page.waitForURL(/\/modelos\?salvo=/);
-  const salvo = await admin.from("proposal_templates").select("layout_html").eq("organization_id", creds.org_id).eq("id", template).single();
+  const salvo = await admin.from("proposal_templates").select("layout_html, sections").eq("organization_id", creds.org_id).eq("id", template).single();
   expect(salvo.error).toBeNull();
   expect(salvo.data!.layout_html).toContain("cid:");
   expect(salvo.data!.layout_html).not.toContain("base64");
+  expect(salvo.data!.sections).toEqual([]);
 
   await page.goto(`/app/proposals/novo?lead_id=${lead}`);
   await page.locator("#titulo-input").fill(`Proposta ${marca}`);

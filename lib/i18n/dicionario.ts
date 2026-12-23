@@ -26429,6 +26429,7 @@ export const DICIONARIO: Traducoes = {
   "Envie imagens com nomes diferentes, sem pastas.": { es: "Envía imágenes con nombres diferentes, sin carpetas." },
   "Envie imagens PNG, JPG, GIF, WebP ou SVG sem conteúdo externo.": { es: "Envía imágenes PNG, JPG, GIF, WebP o SVG sin contenido externo." },
   "O HTML não usa nenhuma das imagens enviadas. Confira os nomes dos arquivos.": { es: "El HTML no usa ninguna de las imágenes enviadas. Revisa los nombres de los archivos." },
+  "As seções abaixo são usadas no PDF padrão, caso você remova o HTML.": { es: "Las secciones de abajo se usan en el PDF estándar si eliminas el HTML." },
 };
 
 /**
