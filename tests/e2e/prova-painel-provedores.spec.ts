@@ -387,3 +387,85 @@ test("o follow-up tem modelo próprio — está em 'Atender o cliente', aceita e
   await page.screenshot({ path: "evidence/modelo-do-follow-up/02-escolha-gravada.png", fullPage: true });
   await gravado.screenshot({ path: "evidence/modelo-do-follow-up/03-cartao-do-follow-up.png" });
 });
+
+test("sem quem ouça o áudio, o cartão do padrão e o ponto avisam; com chave OpenAI, os dois avisos somem", async ({
+  page,
+}) => {
+  // #6922: o aviso sai da ESCADA de transcrição, que só conta credencial ATIVA e
+  // VALIDADA (`chaveExiste` em app/api/v1/ai/providers/route.ts). A credencial
+  // abaixo é uma linha fictícia: os bytes não são chave nenhuma, e nada a decifra.
+  const env = carregarEnvLocal();
+  const url = env.NEXT_PUBLIC_SUPABASE_URL!;
+  expect(["localhost", "127.0.0.1"], "a prova exige banco local").toContain(new URL(url).hostname);
+  const admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY!, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const orgId = (creds as CredsE2E & { org_id?: string }).org_id;
+  if (!orgId) throw new Error(".e2e-creds.json sem org_id");
+
+  const cartao = page.getByTestId("cartao-do-padrao");
+  const ponto = page.getByTestId("ponto-transcricao_de_audio");
+  const avisoDoCartao = cartao.getByTestId("padrao-aviso-sem-audio");
+  const avisoDoPonto = ponto.getByTestId("aviso-transcricao_de_audio");
+  const origem = ponto.getByTestId("origem-transcricao_de_audio");
+  const abrirOPonto = async () => {
+    await page.goto("/app/ai/providers");
+    await expect(page.getByTestId("painel-de-provedores")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("papel-perceber")).toContainText("Ver e ouvir");
+    await page.getByTestId("avancado-perceber").click();
+    await expect(ponto).toBeVisible();
+  };
+
+  await test.step("sem chave e com Anthropic no padrão: aviso nos dois lugares", async () => {
+    const { data: ativas, error } = await admin
+      .from("ai_provider_credentials")
+      .select("id")
+      .eq("organization_id", orgId)
+      .in("provider", ["openai", "elevenlabs"])
+      .eq("is_active", true);
+    expect(error).toBeNull();
+    expect(ativas, "outra spec deixou uma chave que ouve áudio nesta organização").toEqual([]);
+
+    await abrirOPonto();
+    await expect(cartao.getByTestId("padrao-provider")).toContainText("Anthropic");
+    await expect(avisoDoCartao).toContainText("não tem leitura de áudio");
+    await expect(avisoDoPonto).toContainText("não tem leitura de áudio");
+    await cartao.screenshot({ path: "evidence/avisos-6922/01-provedores-sem-chave-cartao.png" });
+    await ponto.screenshot({ path: "evidence/avisos-6922/02-provedores-sem-chave-ponto.png" });
+  });
+
+  const rotulo = `Fictícia da prova ${Date.now().toString(36)}`;
+  try {
+    await test.step("com uma credencial OpenAI da organização: nenhum dos dois avisa", async () => {
+      const { error } = await admin.from("ai_provider_credentials").insert({
+        organization_id: orgId,
+        provider: "openai",
+        label: rotulo,
+        api_key_encrypted: "\\x00",
+        api_key_iv: "\\x00",
+        api_key_tag: "\\x00",
+        api_key_last4: "0000",
+        is_active: true,
+        validated_at: new Date().toISOString(),
+      });
+      expect(error).toBeNull();
+
+      await abrirOPonto();
+      // Controle positivo: o padrão continua Anthropic e a escada passou a dizer
+      // que é a chave OpenAI quem ouve. Só então a ausência do aviso vale.
+      await expect(cartao.getByTestId("padrao-provider")).toContainText("Anthropic");
+      await expect(origem).toContainText("a chave OpenAI desta organização");
+      await expect(avisoDoCartao).toHaveCount(0);
+      await expect(avisoDoPonto).toHaveCount(0);
+      await cartao.screenshot({ path: "evidence/avisos-6922/03-provedores-com-chave-cartao.png" });
+      await ponto.screenshot({ path: "evidence/avisos-6922/04-provedores-com-chave-ponto.png" });
+    });
+  } finally {
+    const { error } = await admin
+      .from("ai_provider_credentials")
+      .delete()
+      .eq("organization_id", orgId)
+      .eq("label", rotulo);
+    if (error) throw new Error(`apagar a credencial fictícia: ${error.message}`);
+  }
+});
