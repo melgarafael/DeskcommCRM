@@ -109,8 +109,12 @@ export function parear<T>(a: readonly T[], b: readonly T[], nota: (x: T, y: T) =
 const ENTIDADE =
   /(R\$\s?\d(?:[\d.,]*\d)?)|(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)|(\d(?:[\d.,]*\d)?)|((?<![\p{L}\p{N}])\p{Lu}\p{Ll}{2,})/gu;
 
-/** O e-mail a partir do arroba, com a parte local no grupo 1: cada arroba é lido uma vez. */
-const ARROBA_E_DOMINIO = /(?<=([\w.+-]+))@[\w-]+(?:\.[\w-]+)+/gu;
+/**
+ * O e-mail a partir do arroba, com a parte local no grupo 1: cada arroba é lido
+ * uma vez. O arroba vem ANTES da leitura para trás: no Node 22, a ordem inversa
+ * lê para trás em todas as posições do texto.
+ */
+const ARROBA_E_DOMINIO = /@(?<=([\w.+-]+)@)[\w-]+(?:\.[\w-]+)+/gu;
 
 /**
  * Números, valores, datas, e-mails e palavras capitalizadas (≥ 3 letras), sem
