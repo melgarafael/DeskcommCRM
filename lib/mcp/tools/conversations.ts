@@ -23,7 +23,8 @@ import { getQueuePositions } from "@/lib/routing/queue";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { nomesDosAtendentesCom } from "@/lib/users/nome-do-atendente";
 import { nomesDeQuemEnviouCom } from "@/lib/users/nome-de-quem-enviou";
-import type { McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
+import type { McpContext, McpToolDefinition } from "../types";
 
 /**
  * Conversa está na fila = sem dono ∧ status de espera.
@@ -44,6 +45,19 @@ function isInQueue(c: { comando_da_conversa?: string | null }): boolean {
   // posição que a IA devolve ao cliente.
   const q = c.comando_da_conversa;
   return q === "aguardando" || q === "ninguem" || q === "automatico";
+}
+
+/**
+ * As posições da fila para a resposta da ferramenta. Quando a leitura não
+ * responde, a ferramenta avisa quem chamou por `falhaInterna`, com `onde`
+ * dizendo qual ferramenta pediu.
+ */
+async function posicoesDaFila(ctx: McpContext, onde: string): Promise<Map<string, number>> {
+  try {
+    return await getQueuePositions(ctx.supabase, ctx.organizationId);
+  } catch (causa) {
+    throw new Error(falhaInterna(ctx, onde, causa));
+  }
 }
 
 const listInputShape = {
@@ -137,7 +151,7 @@ export const crmListConversations: McpToolDefinition<typeof listInputShape> = {
       conversations.map((c) => c.assigned_to_user_id),
     );
     const queueMap = conversations.some(isInQueue)
-      ? await getQueuePositions(ctx.supabase, ctx.organizationId)
+      ? await posicoesDaFila(ctx, "crm_list_conversations.fila")
       : new Map<string, number>();
     return {
       conversations: conversations.map((c) => ({
@@ -261,7 +275,7 @@ export const crmGetConversation: McpToolDefinition<typeof getInputShape> = {
     }
     const names = await nomesDosAtendentesCom(ctx.supabase, ctx.organizationId, [conv.assigned_to_user_id]);
     const queue_position = isInQueue(conv)
-      ? ((await getQueuePositions(ctx.supabase, ctx.organizationId)).get(conv.id) ?? null)
+      ? ((await posicoesDaFila(ctx, "crm_get_conversation.fila")).get(conv.id) ?? null)
       : null;
     let last_inbound_message_id: string | null = null;
     try {
