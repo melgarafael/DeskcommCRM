@@ -14,6 +14,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger } from "@/lib/logger";
+import type { Actor } from "@/lib/api/handlers/types";
+import { COLUNAS_DA_MARCA, marcaPermite } from "@/lib/inbox/pessoal";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { lerPaginado } from "@/lib/supabase/pagina";
 
@@ -73,6 +75,10 @@ function recorte(visiveisPara: ConversasVisiveis): string[] | null {
  * seria pior ainda: no dia em que `visibility_mode` mudasse, a tela e o banco
  * passariam a discordar sobre quem vê o quê, e a tela ganharia.
  *
+ * O contato pessoal é a segunda régua (`marcaPermite`): só quem o marcou o alcança,
+ * em qualquer papel. Por ela a rota do token também passa por aqui — com o cliente
+ * de serviço, o recorte é a organização menos o que é pessoal.
+ *
  * **O universo sai dos CASOS, não do histórico de conversas**, porque os ids
  * voltam para a consulta seguinte dentro de uma query string até o PostgREST:
  * enumerar todas as conversas de uma instalação antiga montaria uma URL de
@@ -98,6 +104,7 @@ function recorte(visiveisPara: ConversasVisiveis): string[] | null {
 export async function conversasVisiveisDosCasos(
   sessao: SupabaseClient,
   organizationId: string,
+  actor: Actor,
   opts: { caseId?: string; estado?: "abertos" | "fechados" } = {},
 ): Promise<string[]> {
   const dosCasos = await lerPaginado<{ conversation_id: string }>(
@@ -136,13 +143,13 @@ export async function conversasVisiveisDosCasos(
     (lote) =>
       sessao
         .from("conversations")
-        .select("id")
+        .select(`id, ${COLUNAS_DA_MARCA}`)
         .eq("organization_id", organizationId)
         .in("id", lote),
   );
   if (erroVisiveis) throw new Error(erroVisiveis.message);
 
-  return visiveis.map((c) => c.id);
+  return visiveis.filter((c) => marcaPermite(actor, c)).map((c) => c.id);
 }
 
 /**

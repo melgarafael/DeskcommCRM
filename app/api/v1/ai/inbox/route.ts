@@ -49,9 +49,10 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
   const { status, limit } = parsed.data;
 
-  const admin = createAdminClient();
+  // A sessão lê: aviso ligado a conversa, caso ou proposta segue a visibilidade do que aponta.
+  const leitor = await createClient();
   const buscar = (severity?: (typeof GRAVIDADES)[number]) => {
-    let query = admin
+    let query = leitor
       .from("agent_inbox_items")
       .select("id, kind, severity, title, body, ref_kind, ref_id, negocios, status, created_at")
       .eq("organization_id", org.orgId)
@@ -74,15 +75,13 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
   const data = resultados.flatMap((r) => r.data ?? []).slice(0, limit);
 
-  const { count: openCount } = await admin
+  const { count: openCount } = await leitor
     .from("agent_inbox_items")
     .select("id", { count: "exact", head: true })
     .eq("organization_id", org.orgId)
     .or(visivel)
     .eq("status", "open");
 
-  // Um client autenticado para as duas leituras da sessão: destino e negócio.
-  const leitor = await createClient();
   // O idioma é o de QUEM LÊ: o título do aviso de negócio parado é montado aqui,
   // com o nome do negócio resolvido ao vivo (o aviso não guarda nome — #5238).
   const comDestino = await resolverDestinosDosAvisos(leitor, org.orgId, org.role, data, authz.user.idioma);
@@ -90,6 +89,6 @@ export async function GET(req: NextRequest): Promise<Response> {
   // que a tela agrupe avisos E tarefas do mesmo negócio. A lista continua 1:1
   // com `agent_inbox_items` — o sino e o som leem esta mesma resposta.
   const comNegocio = await resolverNegocioDosAvisos(leitor, org.orgId, comDestino);
-  const items = await anexarLinkDePagamento(admin, org.orgId, org.role, comNegocio);
+  const items = await anexarLinkDePagamento(createAdminClient(), org.orgId, org.role, comNegocio);
   return ok({ items, open_count: openCount ?? 0 }, { requestId });
 }

@@ -50,6 +50,7 @@ import { z } from "zod";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { channelBrand } from "@/lib/channels/presentation";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
 import {
@@ -80,6 +81,13 @@ export async function GET(_req: NextRequest, { params }: RouteParams): Promise<R
   }
 
   const supabase = await createClient();
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId: org.orgId, actor: { type: "user", id: user.id } },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
   const { data: conversa } = await supabase
     .from("conversations")
     .select("id, channel_sessions:channel_session_id (provider, social_platform:metadata->>social_platform)")

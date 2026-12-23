@@ -36,6 +36,9 @@ import { avisoVisivelPara, PAPEL_MINIMO_DA_CENTRAL } from "@/lib/ai/inbox-destin
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { buscaEmLotes } from "@/lib/supabase/em-lotes";
+import { lerPaginado } from "@/lib/supabase/pagina";
+import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -55,23 +58,45 @@ export async function POST(): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { user: authUser, org } = authz;
 
+  // Só o que ESTA pessoa vê: a sessão lê os abertos (a policy segue o destinatário e a
+  // conversa, o caso ou a proposta do aviso), e o servidor grava exatamente esses.
+  const sessao = await createClient();
+  const abertos = await lerPaginado<{ id: string }>((inicio, fim, contar) =>
+    sessao
+      .from("agent_inbox_items")
+      .select("id", contar ? { count: "exact" } : undefined)
+      .eq("organization_id", org.orgId)
+      .or(avisoVisivelPara(authUser.id))
+      .eq("status", "open")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(inicio, fim),
+  );
+  if (abertos.erro) {
+    return fail("internal_error", t("Falha ao resolver os avisos."), 500, { requestId });
+  }
+
   // Service role bypassa RLS: o filtro por organização é EXPLÍCITO e vem da org
   // ativa resolvida do cookie, nunca do corpo. Sem ele o update alcançaria os
   // avisos de todos os tenants da instalação.
   const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("agent_inbox_items")
-    .update({ status: "resolved" })
-    .eq("organization_id", org.orgId)
-    // Só o que ESTA pessoa vê: o aviso pessoal do colega (0689) não é dela para resolver.
-    .or(avisoVisivelPara(authUser.id))
-    .eq("status", "open")
-    .select("id");
+  const { data, error } = await buscaEmLotes<{ id: string }>(
+    abertos.linhas.map((l) => l.id),
+    (lote) =>
+      admin
+        .from("agent_inbox_items")
+        .update({ status: "resolved" })
+        .eq("organization_id", org.orgId)
+        .or(avisoVisivelPara(authUser.id))
+        .eq("status", "open")
+        .in("id", lote)
+        .select("id"),
+  );
   if (error) {
     return fail("internal_error", t("Falha ao resolver os avisos."), 500, { requestId });
   }
 
-  const count = data?.length ?? 0;
+  const count = data.length;
   if (count > 0) {
     await audit({
       action: "ai.inbox_item_status_changed",

@@ -19,6 +19,7 @@ import { openConversationWithContactSchema, validateRequest } from "@/lib/schema
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { assumirConversaComEfeitos } from "@/lib/inbox/assumir-conversa";
 
 export const dynamic = "force-dynamic";
@@ -139,6 +140,17 @@ export async function POST(req: NextRequest): Promise<Response> {
         role: authz.actor.role,
         requestId,
       });
+      // Quem não ficou com a conversa só recebe o id dela se a enxerga.
+      const fora = await conversaForaDoAlcance(authz.supabase, authz, result.conversation_id, { requestId, t });
+      if (fora) {
+        if (fora.status !== 404) return fora;
+        return fail(
+          "state_conflict",
+          t("Este contato já tem uma conversa em atendimento na equipe. Peça a um gerente para passá-la a você."),
+          409,
+          { requestId },
+        );
+      }
     }
     return ok(result, { requestId });
   } catch (err) {

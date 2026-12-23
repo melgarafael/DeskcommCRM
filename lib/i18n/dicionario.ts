@@ -14834,6 +14834,9 @@ export const DICIONARIO: Traducoes = {
   "O WhatsApp respondeu, mas não conseguimos salvar o estado da conexão. Tente de novo; se repetir, veja o log do app com o código abaixo.": {
     es: "El WhatsApp respondió, pero no pudimos guardar el estado de la conexión. Vuelve a intentarlo; si se repite, revisa el registro de la app con el código de abajo.",
   },
+  "Este contato já tem uma conversa em atendimento na equipe. Peça a um gerente para passá-la a você.": {
+    es: "Este contacto ya tiene una conversación en atención en el equipo. Pide a un gerente que te la pase.",
+  },
   "Caso não encontrado.": { es: "Caso no encontrado." },
   "chave não encontrada nesta organização": { es: "clave no encontrada en esta organización" },
   "Conexão não encontrada nesta organização.": { es: "Conexión no encontrada en esta organización." },

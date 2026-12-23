@@ -43,12 +43,21 @@ const CONVERSA_DA_ORG = { id: CONV, organization_id: ORG_A, contact_id: CONTATO 
 type Rpc = { nome: string; params: Record<string, unknown> };
 
 /** O dublê do cliente: registra os RPC e responde o que o caso pedir. */
-function clienteFake(resposta: { data: unknown; error: { message: string } | null }): {
+function clienteFake(
+  resposta: { data: unknown; error: { message: string } | null },
+  aVista: { id: string } | null = { id: CONV },
+): {
   cliente: SupabaseClient;
   rpcs: Rpc[];
 } {
   const rpcs: Rpc[] = [];
+  const consulta = {
+    select: () => consulta,
+    eq: () => consulta,
+    maybeSingle: async () => ({ data: aVista, error: null }),
+  };
   const cliente = {
+    from: () => consulta,
     rpc: async (nome: string, params: Record<string, unknown>) => {
       rpcs.push({ nome, params });
       if (nome === "emit_event") return { data: null, error: null };
@@ -169,6 +178,15 @@ describe("#3479 — abrir a conversa assume a conversa SEM dono", () => {
     await expect(res.json()).resolves.toMatchObject({
       data: { conversation_id: CONV, contact_id: CONTATO },
     });
+  });
+
+  it("conversa que a pessoa não assumiu nem enxerga: 409, sem o id dela", async () => {
+    const { cliente } = clienteFake({ data: [], error: null }, null);
+    mResolve.mockResolvedValue(authzDeSessao(cliente));
+
+    const res = await POST(requisicao());
+    expect(res.status).toBe(409);
+    expect(await res.text()).not.toContain(CONV);
   });
 
   it("falha do claim não derruba a abertura (a conversa já existe)", async () => {

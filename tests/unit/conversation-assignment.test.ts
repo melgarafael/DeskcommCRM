@@ -53,11 +53,11 @@ const CONV_ROW = {
 
 function makeSupabaseStub(state: StubState) {
   // A transferência lê o número da conversa ANTES da troca, para a auditoria
-  // registrar o antigo e o novo (#3642). Aqui a leitura não acha nada.
+  // registrar o antigo e o novo (#3642). Aqui a leitura devolve só a conversa, à vista.
   const leitura = {
     select: () => leitura,
     eq: () => leitura,
-    maybeSingle: () => Promise.resolve({ data: null, error: null }),
+    maybeSingle: () => Promise.resolve({ data: { id: CONV_ID }, error: null }),
   };
   return {
     from: () => leitura,
