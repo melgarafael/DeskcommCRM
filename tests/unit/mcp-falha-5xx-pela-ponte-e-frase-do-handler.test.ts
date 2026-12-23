@@ -20,6 +20,8 @@ import type * as Retomada from "@/lib/escalacao/retomada";
  *     mensagem do handler.
  *   - `crm_get_channel_status`, com a leitura dos canais falhando: a orientação
  *     sai na resposta e o detalhe é gravado uma vez.
+ *   - a lista de mensagens do aparelho a ignorar: a leitura que falha sai com a
+ *     frase de leitura, e a gravação que falha sai com a frase do handler.
  */
 // Sem aspas nem barra: o texto tem de ser achável igual dentro de um JSON.
 const DETALHE = "detalhe tecnico do teste 4b8d, linha 19";
@@ -30,9 +32,12 @@ const CONV = "00000000-0000-4000-8000-000000000009";
 const FUNIL = "00000000-0000-4000-8000-000000000010";
 const ETAPA = "00000000-0000-4000-8000-000000000011";
 const DESTINO = "00000000-0000-4000-8000-000000000012";
+const CANAL = "00000000-0000-4000-8000-000000000014";
 const LINHA_DA_REGRA = "[mcp] a ferramenta não concluiu";
 const ETAPA_CONTINUA = "Não consegui mover os negócios de «Proposta». A etapa continua no quadro — tente de novo.";
 const SINAL_FALHOU = "Atendimento devolvido, mas o sinal de retomada do acompanhamento falhou — tente de novo.";
+const LISTA_NAO_SALVA = "Não foi possível salvar a lista. Verifique se o banco está atualizado.";
+const FRASE_DE_LEITURA = `não foi possível concluir agora. Tente de novo em instantes; se repetir, informe o request_id ${REQUEST_ID} a quem administra a instalação (o detalhe fica no log do servidor).`;
 const CONTATO_ILEGIVEL = "Não foi possível conferir o contato desta conversa — nada foi alterado. Tente de novo.";
 
 const auditSpy = vi.fn();
@@ -175,9 +180,7 @@ describe("crm_get_conversation — a leitura da conversa responde 500", () => {
 
     expect(resultado.isError).toBe(true);
     const texto = textoDe(resultado);
-    expect(texto).toContain("Tente de novo em instantes");
-    expect(texto).toContain(REQUEST_ID);
-    expect(texto).not.toContain(DETALHE);
+    expect(texto).toBe(FRASE_DE_LEITURA);
     expect(auditSpy).toHaveBeenCalledOnce();
     expect(auditSpy.mock.lastCall?.[0]).toMatchObject({ success: false, errorMessage: texto });
     expect(JSON.stringify(auditSpy.mock.calls)).not.toContain(DETALHE);
@@ -189,10 +192,7 @@ describe("crm_get_conversation — a leitura da conversa responde 500", () => {
   it("pelo turno do assistente: o modelo recebe `{ error: <orientação> }`, e a auditoria guarda o mesmo texto", async () => {
     const resultado = (await chamarPeloTurno("crm_get_conversation", { conversation_id: CONV })) as { error: string };
 
-    expect(Object.keys(resultado)).toEqual(["error"]);
-    expect(resultado.error).toContain("Tente de novo em instantes");
-    expect(resultado.error).toContain(REQUEST_ID);
-    expect(resultado.error).not.toContain(DETALHE);
+    expect(resultado).toEqual({ error: FRASE_DE_LEITURA });
     expect(auditSpy).toHaveBeenCalledOnce();
     expect(auditSpy.mock.lastCall?.[0]).toMatchObject({ success: false, errorMessage: resultado.error });
     expect(JSON.stringify(auditSpy.mock.calls)).not.toContain(DETALHE);
@@ -318,5 +318,47 @@ describe("crm_get_channel_status — a leitura dos canais falha", () => {
     expect(linhasDaRegra()).toEqual([
       { onde: "crm_get_channel_status", organization_id: ORG, request_id: REQUEST_ID, error: DETALHE, code: "XX000" },
     ]);
+  });
+});
+
+describe("lista de mensagens do aparelho a ignorar — a leitura e a gravação falham", () => {
+  it("crm_get_ignored_device_messages pelo servidor MCP: a frase de leitura, e a mensagem do handler vai ao log", async () => {
+    banco.respostas.channel_sessions = { data: null, error: { message: DETALHE, code: "XX000" } };
+
+    const resultado = await chamarPeloMcp("crm_get_ignored_device_messages", { channel_session_id: CANAL });
+
+    expect(resultado.isError).toBe(true);
+    expect(resultado.content).toEqual([{ type: "text", text: FRASE_DE_LEITURA }]);
+    expect(auditSpy.mock.lastCall?.[0]).toMatchObject({ success: false, errorMessage: FRASE_DE_LEITURA });
+    expect(linhasDaRegra()).toEqual([
+      {
+        onde: "crm_get_ignored_device_messages",
+        organization_id: ORG,
+        request_id: REQUEST_ID,
+        error: "Não foi possível ler a lista do canal.",
+        code: "internal_error",
+      },
+    ]);
+  });
+
+  it("crm_set_ignored_device_messages pelo servidor MCP: a frase do handler sai inteira, na resposta e na auditoria", async () => {
+    banco.respostas.fn_configurar_mensagens_do_aparelho_ignoradas = {
+      data: null,
+      error: { message: DETALHE, code: "42883" },
+    };
+
+    const resultado = await chamarPeloMcp("crm_set_ignored_device_messages", {
+      channel_session_id: CANAL,
+      ignorar: [{ texto: "Acabamos de receber seu contato", modo: "contem" }],
+    });
+
+    expect(resultado.isError).toBe(true);
+    expect(resultado.content).toEqual([{ type: "text", text: LISTA_NAO_SALVA }]);
+    expect(auditSpy.mock.lastCall?.[0]).toMatchObject({
+      toolName: "crm_set_ignored_device_messages",
+      success: false,
+      errorMessage: LISTA_NAO_SALVA,
+    });
+    expect(linhasDaRegra()).toEqual([]);
   });
 });

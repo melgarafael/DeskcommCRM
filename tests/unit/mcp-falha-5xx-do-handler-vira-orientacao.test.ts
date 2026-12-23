@@ -5,16 +5,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, FalhaExplicada } from "@/lib/api/types";
 
 /**
- * PELA ROTA MCP, O `ApiError` DE STATUS 500 OU MAIOR QUE A FERRAMENTA LANÇA SAI
- * COMO ORIENTAÇÃO.
+ * O `ApiError` DE STATUS 500 OU MAIOR QUE A FERRAMENTA LANÇA SAI COMO ORIENTAÇÃO.
  *
- * Duas ferramentas de teste, uma de leitura e uma de escrita, chamadas pelo
- * servidor de verdade. O handler lança o que o caso mandar:
+ * Três ferramentas de teste, uma de cada categoria, chamadas pelo servidor de
+ * verdade e, a de escrita, também pelo turno do assistente. O handler lança o
+ * que o caso mandar:
  *
- *   - `ApiError` de 500 para cima: a resposta e a auditoria trazem a orientação
- *     de `falhaInterna`, com o `request_id`; a mensagem do erro está no log, uma
- *     vez, na linha com o nome da ferramenta. Na leitura a frase é a de tentar
- *     de novo; na escrita, a de conferir antes de repetir.
+ *   - `ApiError` de 500 para cima: a resposta e a auditoria trazem uma das duas
+ *     frases de `mensagemDaExcecao`, com o `request_id`; a mensagem do erro está
+ *     no log, uma vez, na linha com o nome da ferramenta. Na leitura a frase é
+ *     a de tentar de novo; nas outras categorias, a de conferir antes de
+ *     repetir. Nenhuma das duas diz de quem é a causa.
  *   - `ApiError` abaixo de 500, `FalhaExplicada`, `Error` comum e o que não é
  *     `Error`: como eram.
  */
@@ -23,8 +24,11 @@ const DETALHE = "detalhe tecnico do teste 9c1e, linha 77";
 const REQUEST_ID = "req-5xx-1";
 const ORG = "00000000-0000-4000-8000-000000000001";
 const LEITURA = "crm_get_lead";
-const ESCRITA = "crm_update_lead";
+const ESCRITA = "crm_confirm_appointment";
+const PASSAGEM = "crm_request_human_handoff";
 const LINHA_DA_REGRA = "[mcp] a ferramenta não concluiu";
+const FRASE_DE_LEITURA = `não foi possível concluir agora. Tente de novo em instantes; se repetir, informe o request_id ${REQUEST_ID} a quem administra a instalação (o detalhe fica no log do servidor).`;
+const FRASE_DAS_OUTRAS = `não foi possível concluir. Daqui não dá para saber se algo foi gravado: antes de repetir, confira o que ficou gravado, para não gravar em dobro. Se repetir, informe o request_id ${REQUEST_ID} a quem administra a instalação (o detalhe fica no log do servidor).`;
 
 const auditSpy = vi.fn();
 const logSpy = vi.fn();
@@ -34,10 +38,10 @@ vi.mock("@/lib/logger", () => ({
   logger: { error: (...a: unknown[]) => logSpy(...a), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
-/** O que o handler das duas ferramentas lança, do jeito que veio. */
+/** O que o handler das três ferramentas lança, do jeito que veio. */
 const handler = vi.hoisted(() => ({ lancar: undefined as unknown }));
 vi.mock("@/lib/mcp/tools", () => {
-  const ferramenta = (name: string, category: "read" | "write") => ({
+  const ferramenta = (name: string, category: "read" | "write" | "handoff") => ({
     name,
     description: "ferramenta de teste",
     inputSchema: {},
@@ -48,9 +52,16 @@ vi.mock("@/lib/mcp/tools", () => {
       throw handler.lancar;
     },
   });
-  return { allTools: [ferramenta("crm_get_lead", "read"), ferramenta("crm_update_lead", "write")] };
+  const allTools = [
+    ferramenta("crm_get_lead", "read"),
+    ferramenta("crm_confirm_appointment", "write"),
+    ferramenta("crm_request_human_handoff", "handoff"),
+  ];
+  return { allTools, getToolByName: (nome: string) => allTools.find((f) => f.name === nome) };
 });
 
+const { pickToolsFromMcp } = await import("@/lib/ai/runtime/tools");
+const { falhaInterna, mensagemDaExcecao } = await import("@/lib/mcp/falha-interna");
 const { createMcpServer } = await import("@/lib/mcp/server");
 
 async function chamar(name: string) {
@@ -71,6 +82,21 @@ async function chamar(name: string) {
   const resultado = await client.callTool({ name, arguments: {} });
   await client.close();
   return resultado;
+}
+
+/** Chamada pelo turno do assistente, como o turno monta a ferramenta. */
+async function chamarPeloTurno(nome: string) {
+  const ator = { type: "ai_agent", id: "ag-1", role: "ai_operator" };
+  const ferramentas = pickToolsFromMcp({
+    toolIds: [nome],
+    auth: { organizationId: ORG, role: "ai_operator", scopes: ["mcp:read", "mcp:write"], actor: ator, apiTokenId: "tok" },
+    ctx: { organizationId: ORG, role: "ai_operator", actor: ator, apiTokenId: "tok", requestId: REQUEST_ID, supabase: {} },
+    supabase: {},
+    pipelineIds: [],
+    handoffToolEnabled: false,
+    handoffSignal: { triggered: false },
+  } as never);
+  return ferramentas[nome]!.execute!({}, { toolCallId: "c1", messages: [] } as never);
 }
 
 const textoDe = (resultado: Awaited<ReturnType<typeof chamar>>) =>
@@ -115,10 +141,7 @@ describe("rota MCP — `ApiError` de status 500 ou maior lançado pela ferrament
   it("LEITURA: a resposta e a auditoria trazem a frase de tentar de novo, e a mensagem do erro vai ao log", async () => {
     handler.lancar = new ApiError(500, "internal_error", undefined, REQUEST_ID, DETALHE);
 
-    const texto = esperaOrientacao(await chamar(LEITURA), LEITURA, "internal_error");
-
-    expect(texto).toContain("Tente de novo em instantes");
-    expect(texto).not.toContain("não dá para saber");
+    expect(esperaOrientacao(await chamar(LEITURA), LEITURA, "internal_error")).toBe(FRASE_DE_LEITURA);
   });
 
   it("ESCRITA: a frase diz que dali não dá para saber se algo foi gravado, e manda conferir antes de repetir", async () => {
@@ -126,19 +149,25 @@ describe("rota MCP — `ApiError` de status 500 ou maior lançado pela ferrament
 
     const texto = esperaOrientacao(await chamar(ESCRITA), ESCRITA, "internal_error");
 
-    expect(texto).toContain("Daqui não dá para saber se algo foi gravado");
-    expect(texto).toContain("antes de repetir, confira o que ficou gravado");
+    expect(texto).toBe(FRASE_DAS_OUTRAS);
     expect(texto).not.toMatch(/tente de novo em instantes/i);
     expect(texto).not.toContain("JÁ foi gravada");
   });
 
+  it("PASSAGEM (`category: \"handoff\"`): a mesma frase da escrita", async () => {
+    handler.lancar = new ApiError(500, "internal_error", undefined, REQUEST_ID, DETALHE);
+
+    expect(esperaOrientacao(await chamar(PASSAGEM), PASSAGEM, "internal_error")).toBe(FRASE_DAS_OUTRAS);
+  });
+
   it.each([
-    [LEITURA, "Tente de novo em instantes"],
-    [ESCRITA, "Daqui não dá para saber se algo foi gravado"],
-  ])("503 com frase, em %s: vale a mesma regra do 500", async (ferramenta, trecho) => {
+    [LEITURA, FRASE_DE_LEITURA],
+    [ESCRITA, FRASE_DAS_OUTRAS],
+    [PASSAGEM, FRASE_DAS_OUTRAS],
+  ])("503 com frase, em %s: vale a mesma regra do 500", async (ferramenta, frase) => {
     handler.lancar = new ApiError(503, "upstream_unavailable", undefined, REQUEST_ID, DETALHE);
 
-    expect(esperaOrientacao(await chamar(ferramenta), ferramenta, "upstream_unavailable")).toContain(trecho);
+    expect(esperaOrientacao(await chamar(ferramenta), ferramenta, "upstream_unavailable")).toBe(frase);
   });
 
   it("503 sem mensagem: a mensagem do erro é o código, e é o código que sai", async () => {
@@ -157,6 +186,20 @@ describe("rota MCP — `ApiError` de status 500 ou maior lançado pela ferrament
         error: "upstream_unavailable",
         code: "upstream_unavailable",
       },
+    ]);
+  });
+});
+
+describe("turno do assistente — `ApiError` de status 500 ou maior lançado pela ferramenta", () => {
+  it("ESCRITA: o modelo recebe `{ error: <frase de conferir antes de repetir> }`, e a auditoria guarda o mesmo texto", async () => {
+    handler.lancar = new ApiError(500, "internal_error", undefined, REQUEST_ID, DETALHE);
+
+    expect(await chamarPeloTurno(ESCRITA)).toEqual({ error: FRASE_DAS_OUTRAS });
+    expect(auditSpy).toHaveBeenCalledOnce();
+    expect(auditSpy.mock.lastCall?.[0]).toMatchObject({ toolName: ESCRITA, success: false, errorMessage: FRASE_DAS_OUTRAS });
+    expect(JSON.stringify(auditSpy.mock.calls)).not.toContain(DETALHE);
+    expect(linhasDaRegra()).toEqual([
+      { onde: ESCRITA, organization_id: ORG, request_id: REQUEST_ID, error: DETALHE, code: "internal_error" },
     ]);
   });
 });
@@ -217,33 +260,51 @@ describe("rota MCP — CONTROLES: o que sai com a própria mensagem", () => {
   });
 });
 
-describe("falhaInterna — quando não se sabe se algo foi gravado", () => {
+describe("mensagemDaExcecao — as duas frases, e o que sai com a própria mensagem", () => {
   const ctx = { organizationId: ORG, requestId: REQUEST_ID };
 
-  it("a frase não manda tentar de novo nem afirma gravação: diz que dali não dá para saber, nos dois idiomas", async () => {
-    const { falhaInterna } = await import("@/lib/mcp/falha-interna");
+  it.each([
+    ["read", FRASE_DE_LEITURA],
+    ["write", FRASE_DAS_OUTRAS],
+    ["handoff", FRASE_DAS_OUTRAS],
+  ] as const)("category %s: a frase não diz de quem é a causa, e a mensagem do erro vai ao log uma vez", (category, frase) => {
+    const erro = new ApiError(500, "internal_error", undefined, REQUEST_ID, DETALHE);
 
-    for (const idioma of ["pt", "en"] as const) {
-      const texto = falhaInterna(ctx, "x", { message: DETALHE }, idioma, "nao_se_sabe");
-      expect(texto).toMatch(/não dá para saber se algo foi gravado|no way to tell whether anything was saved/);
-      expect(texto).toMatch(/antes de repetir|before repeating/);
-      expect(texto).not.toMatch(/tente de novo|try again/i);
-      expect(texto).not.toMatch(/JÁ foi gravada|WAS already saved/);
-      expect(texto).toContain(REQUEST_ID);
-      expect(texto).not.toContain(DETALHE);
-    }
-    expect(linhasDaRegra()).toHaveLength(2);
-    expect(linhasDaRegra()[0]).toMatchObject({ onde: "x", request_id: REQUEST_ID, error: DETALHE });
+    const texto = mensagemDaExcecao(ctx, { name: "x", category }, erro);
+
+    expect(texto).toBe(frase);
+    expect(texto).not.toMatch(/motivo|seu pedido/);
+    expect(linhasDaRegra()).toEqual([
+      { onde: "x", organization_id: ORG, request_id: REQUEST_ID, error: DETALHE, code: "internal_error" },
+    ]);
   });
 
-  it("as duas frases que já existiam seguem iguais, e texto com forma de nome segue na resposta", async () => {
-    const { falhaInterna } = await import("@/lib/mcp/falha-interna");
+  it.each(["read", "write", "handoff"] as const)(
+    "category %s: mensagem com forma de nome sai como está, e também vai ao log",
+    (category) => {
+      const erro = new ApiError(500, "internal_error", undefined, REQUEST_ID, "assignee_not_eligible_member");
 
-    expect(falhaInterna(ctx, "x", { message: DETALHE })).toContain("Tente de novo em instantes");
-    expect(falhaInterna(ctx, "x", { message: DETALHE }, "pt", false)).toContain("Tente de novo em instantes");
-    expect(falhaInterna(ctx, "x", { message: DETALHE }, "pt", true)).toContain("Parte da operação JÁ foi gravada");
-    expect(falhaInterna(ctx, "x", { message: "assignee_not_eligible_member" }, "pt", "nao_se_sabe")).toBe(
-      "assignee_not_eligible_member",
+      expect(mensagemDaExcecao(ctx, { name: "x", category }, erro)).toBe("assignee_not_eligible_member");
+      expect(linhasDaRegra()).toHaveLength(1);
+      expect(linhasDaRegra()[0]).toMatchObject({ onde: "x", error: "assignee_not_eligible_member" });
+    },
+  );
+
+  it("`FalhaExplicada`, `ApiError` abaixo de 500 e `Error` comum: a própria mensagem, sem linha de log", () => {
+    const ferramenta = { name: "x", category: "write" } as const;
+
+    expect(mensagemDaExcecao(ctx, ferramenta, new FalhaExplicada(500, "internal_error", undefined, REQUEST_ID, DETALHE))).toBe(DETALHE);
+    expect(mensagemDaExcecao(ctx, ferramenta, new ApiError(499, "state_conflict", undefined, REQUEST_ID, DETALHE))).toBe(DETALHE);
+    expect(mensagemDaExcecao(ctx, ferramenta, new Error(DETALHE))).toBe(DETALHE);
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
+  it("as duas frases de `falhaInterna` seguem iguais", () => {
+    expect(falhaInterna(ctx, "x", { message: DETALHE })).toBe(
+      `não foi possível concluir agora, e o motivo não está no seu pedido. Tente de novo em instantes; se repetir, informe o request_id ${REQUEST_ID} a quem administra a instalação (o detalhe fica no log do servidor).`,
+    );
+    expect(falhaInterna(ctx, "x", { message: DETALHE }, "pt", true)).toBe(
+      `não foi possível concluir, e o motivo não está no seu pedido. Parte da operação JÁ foi gravada: antes de repetir, confira o que ficou gravado, para não gravar em dobro. Para investigar, informe o request_id ${REQUEST_ID} a quem administra a instalação (o detalhe fica no log do servidor).`,
     );
   });
 });

@@ -38,8 +38,8 @@ export class ApiError extends Error {
  *
  * Na REST é um `ApiError` como os outros. `mensagemDaExcecao`
  * (`lib/mcp/falha-interna.ts`), que o servidor MCP e o turno do assistente
- * chamam para a exceção de uma ferramenta, passa por `falhaInterna` a mensagem
- * de um `ApiError` de status 500 ou maior e devolve a desta classe como foi
- * escrita.
+ * chamam para a exceção de uma ferramenta, registra no log a mensagem de um
+ * `ApiError` de status 500 ou maior e escolhe ali o que responder; a desta
+ * classe ela devolve como foi escrita, sem registrar.
  */
 export class FalhaExplicada extends ApiError {}
