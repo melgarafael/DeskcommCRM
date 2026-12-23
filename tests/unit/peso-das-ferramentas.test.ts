@@ -104,7 +104,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_knowledge_sources": { tokens: 86, motivo: BASE },
   "crm_list_improvement_proposals": { tokens: 85, motivo: BASE },
   "crm_get_org_memory": { tokens: 114, motivo: BASE },
-  "crm_save_org_memory": { tokens: 285, motivo: BASE },
+  "crm_save_org_memory": { tokens: 296, motivo: "+11 da descrição que diz que a anotação nasce pendente e só vale depois que uma pessoa aprova; medida em 2026-12-23" },
   // Editar os assistentes de IA (só admin, por um aplicativo conectado como o
   // ChatGPT). Pesam aqui porque a cerca mede `allTools` inteira; no turno do
   // agente nenhuma é montada (`apenasHumano`, `lib/ai/runtime/tools.ts`).
@@ -386,7 +386,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +94 na mesma ferramenta (período encerrado, `taxa null`, origem). MEDIDO pelo próprio teste: 56443.
 // +15 na mesma ferramenta (cada taxa é de UMA passagem; não há taxa do funil inteiro). MEDIDO pelo
 // próprio teste: 56458.
-const TETO_TOTAL = 56458;
+// +11 da descrição de `crm_save_org_memory` (a anotação nasce pendente). MEDIDO: 56469 (2026-12-23).
+const TETO_TOTAL = 56469;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

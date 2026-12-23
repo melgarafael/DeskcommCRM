@@ -13,6 +13,7 @@
  */
 import { z } from "zod";
 
+import { avisarAnotacaoPendente } from "@/lib/ai/aviso-de-anotacao-pendente";
 import {
   LIMIAR_PADRAO_BUSCA,
   buscarConhecimento,
@@ -205,15 +206,15 @@ const gravarMemoriaInputShape = {
 export const crmSaveOrgMemory: McpToolDefinition<typeof gravarMemoriaInputShape> = {
   name: "crm_save_org_memory",
   description:
-    "Registra um aprendizado que vale para toda a operação, não para um cliente só. Nasce com " +
-    "origem 'agent' para o humano distinguir o que a IA anotou do que ele mesmo escreveu. " +
+    "Propõe um aprendizado que vale para toda a operação, não para um cliente só. Nasce PENDENTE, " +
+    "com origem 'agent': só vale depois que uma pessoa aprova em IA › Memória. Até lá, não a " +
+    "trate como regra. " +
     "Quando o conteúdo tem prazo (programação da semana, promoção do mês), mande `valido_ate`; " +
     "depois dessa data ele deixa de ser lido sozinho.",
   inputSchema: gravarMemoriaInputShape,
   category: "write",
-  // `ai_operator`: a rota equivalente (`ai/memory/entries` POST) exige `manager`
-  // — um atendente humano não escreve política da empresa pela tela, e a IA não
-  // pode ter mais poder que uma pessoa do mesmo papel.
+  // `ai_operator` propõe; quem aprova é `manager`, pelo PATCH de
+  // `ai/memory/entries/[id]` — o mesmo papel que escreve regra pela tela.
   requiresRole: "ai_operator",
   requiresScope: "mcp:write",
   handler: async (input, ctx) => {
@@ -224,13 +225,14 @@ export const crmSaveOrgMemory: McpToolDefinition<typeof gravarMemoriaInputShape>
         title: input.titulo,
         body: input.corpo,
         source: "agent",
-        status: "active",
+        status: "proposed",
         valid_until: input.valido_ate ?? null,
       })
       .select("id, title, status, created_at, valid_until")
       .single();
 
     if (error) throw new Error(`gravar_memoria_falhou: ${falhaInterna(ctx, "gravar_memoria_falhou", error)}`);
-    return { anotacao: data };
+    await avisarAnotacaoPendente(ctx.supabase, ctx.organizationId, data.id as string);
+    return { anotacao: data, pendente_de_aprovacao: true };
   },
 };

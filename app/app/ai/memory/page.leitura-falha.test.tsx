@@ -76,6 +76,8 @@ const ERRO_DO_BANCO = { message: "canceling statement due to statement timeout",
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (tabela: string) => {
+      // O `neq` filtra de verdade: a página que escondesse uma linha apareceria aqui.
+      let aprendizados = banco.aprendizados;
       const cadeia: Record<string, unknown> = {
         maybeSingle: async () => {
           if (tabela === "org_memory_pointers") {
@@ -105,7 +107,7 @@ vi.mock("@/lib/supabase/server", () => ({
             return Promise.resolve(
               banco.erroEm.aprendizados
                 ? { data: null, error: ERRO_DO_BANCO }
-                : { data: banco.aprendizados, error: null },
+                : { data: aprendizados, error: null },
             ).then(ok, erro);
           }
           if (tabela === "org_memory_versions") {
@@ -116,7 +118,11 @@ vi.mock("@/lib/supabase/server", () => ({
           return Promise.resolve({ data: [], error: null }).then(ok, erro);
         },
       };
-      for (const m of ["select", "eq", "neq", "order"]) cadeia[m] = () => cadeia;
+      for (const m of ["select", "eq", "order"]) cadeia[m] = () => cadeia;
+      cadeia.neq = (coluna: string, valor: unknown) => {
+        aprendizados = aprendizados.filter((l) => l[coluna] !== valor);
+        return cadeia;
+      };
       return cadeia;
     },
   }),
@@ -144,6 +150,26 @@ beforeEach(() => {
   banco.aprendizados = [];
 });
 afterEach(cleanup);
+
+describe("anotação do agente à espera de aprovação", () => {
+  it("chega à tela junto com a página, com Aprovar e Descartar", async () => {
+    banco.aprendizados = [
+      {
+        id: "p1",
+        title: "Entrega aos sábados",
+        body: "A loja entrega aos sábados.",
+        source: "agent",
+        status: "proposed",
+        created_at: "2026-10-02T00:00:00Z",
+        valid_until: null,
+      },
+    ];
+    await abrir();
+    expect(screen.getByText("A loja entrega aos sábados.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Aprovar: Entrega aos sábados" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Descartar: Entrega aos sábados" })).toBeTruthy();
+  });
+});
 
 describe("leitura que falha não pode ter a cara de memória vazia", () => {
   it("ponteiro ilegível: não diz 'nenhuma versão publicada', diz que não conseguiu ler", async () => {
