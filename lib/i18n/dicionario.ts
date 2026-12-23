@@ -379,6 +379,10 @@ export const DICIONARIO: Traducoes = {
   "quem agendou não tem mais acesso": { es: "quien lo programó ya no tiene acceso" },
   "contato anonimizado": { es: "contacto anonimizado" },
   "o anexo não estava disponível no armazenamento": { es: "el adjunto no estaba disponible en el almacenamiento" },
+  "o envio foi recusado; veja o motivo na mensagem, dentro da conversa": { es: "el envío fue rechazado; vea el motivo en el mensaje, dentro de la conversación" },
+  "Este número está em modo de teste e este contato não está na lista de teste: a mensagem agendada não vai sair. Para liberar, um administrador abre Conexões › esse número › “Configurar acesso da IA”.": {
+    es: "Este número está en modo de prueba y este contacto no está en la lista de prueba: el mensaje programado no va a salir. Para liberarlo, un administrador abre Conexiones › ese número › «Configurar acceso de la IA».",
+  },
   "cancela se o número estiver desconectado": { es: "se cancela si el número está desconectado" },
   "Título (opcional)": { es: "Título (opcional)" },
   "Insira aqui o título": { es: "Escriba aquí el título" },

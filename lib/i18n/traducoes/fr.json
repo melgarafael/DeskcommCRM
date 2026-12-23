@@ -16774,6 +16774,8 @@
   "o agente não respondeu a tempo; cada espera usa o máximo configurado": "l'agent n'a pas répondu à temps ; chaque attente utilise le maximum configuré",
   "o agente não tem versão publicada": "l'agent n'a pas de version publiée",
   "o anexo não estava disponível no armazenamento": "la pièce jointe n'était pas disponible dans le stockage",
+  "o envio foi recusado; veja o motivo na mensagem, dentro da conversa": "l'envoi a été refusé ; voyez le motif sur le message, dans la conversation",
+  "Este número está em modo de teste e este contato não está na lista de teste: a mensagem agendada não vai sair. Para liberar, um administrador abre Conexões › esse número › “Configurar acesso da IA”.": "Ce numéro est en mode test et ce contact n'est pas dans la liste de test : le message programmé ne partira pas. Pour le débloquer, un administrateur ouvre Connexions › ce numéro › “Configurer l'accès de l'IA”.",
   "o arquivo do material está vazio ou sem tamanho registrado": "le fichier du support est vide ou sans taille enregistrée",
   "o arquivo do material não está na pasta desta empresa": "le fichier du support ne se trouve pas dans le dossier de cette entreprise",
   "o arquivo do material passa do limite de tamanho do canal": "le fichier du support dépasse la limite de taille du canal",
