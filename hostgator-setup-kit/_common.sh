@@ -912,7 +912,7 @@ atualizar_supabase_single_server() {
   # motivo do #1653 logo abaixo. Antes do `up -d --wait`: o compose recria o
   # auth com o ambiente novo, sem reinício à parte.
   gravar_modelos_do_gotrue "$dir/.env" "$BASE_INTERNA_DO_APP" "${PROJECT_DIR:-$PWD}/.env"
-  if acesso_pendente; then
+  if acesso_pendente || api_parada; then
     # A API do banco fica de fora até o acesso conferir. ponytail: as três peças
     # voltam depois com `docker start`, na imagem que já tinham; se a versão do
     # Supabase mudou aqui, é a próxima atualização que as recria.
@@ -1093,6 +1093,58 @@ veredito_da_imagem_do_app() {  # veredito_da_imagem_do_app <versão alvo> <vers�
   fi
 }
 
+# ── O cadeado de quem mexe no banco: `.update.lock` ─────────────────────────
+#
+# Um só para o `agent.sh`, o `update.sh` e o `restore.sh`. Por que ele existe, por
+# que é tomado antes de tudo e por que ninguém o solta à mão: cabeçalho do
+# `update.sh`.
+# Preserva o valor: o update.sh relê este arquivo depois do checkout, já com o
+# cadeado na mão.
+TRAVA_PROPRIA="${TRAVA_PROPRIA:-}"
+# O descritor já aberto aponta para o NOSSO `.update.lock`? `exec 8>&N` falha
+# quando o fd está fechado, e é assim que "herdado" se distingue de "não
+# existe". O `readlink` cobre o caso de quem chama o update.sh de dentro de um
+# processo que já segura o cadeado sem declarar o fd (o `agent.sh` declara).
+trava_herdada() {  # imprime o número do fd herdado; 1 quando não há
+  local fd="${DESKCOMM_UPDATE_LOCK_FD:-9}" alvo aponta
+  ( exec 8>&"$fd" ) 2>/dev/null || return 1
+  if [ -n "${DESKCOMM_UPDATE_LOCK_FD:-}" ]; then printf '%s' "$fd"; return 0; fi
+  alvo="$(readlink -f "$PROJECT_DIR/.update.lock" 2>/dev/null || printf '%s' "$PROJECT_DIR/.update.lock")"
+  aponta="$(readlink -f "/proc/self/fd/$fd" 2>/dev/null || true)"
+  [ -n "$aponta" ] && [ "$aponta" = "$alvo" ] || return 1
+  printf '%s' "$fd"
+}
+tomar_trava_de_atualizacao() {  # 1 = outro processo está com ele; quem chama decide como sair
+  local fd="" alvo="$PROJECT_DIR/.update.lock"
+  if ! command -v flock >/dev/null 2>&1; then
+    # Host sem util-linux (o kit não instala pacote nenhum): seguir como antes é
+    # melhor que inventar uma recusa que o operador não consegue resolver — e o
+    # `agent.sh` já sai sem o flock, então a corrida do painel não existe por
+    # esse caminho.
+    c_ylw "⚠ O comando 'flock' não existe neste servidor: sigo SEM o cadeado que impede duas atualizações ao mesmo tempo. Não clique em \"Atualizar agora\" no painel enquanto esta estiver rodando."
+    return 0
+  fi
+  if fd="$(trava_herdada)"; then
+    # Trava herdada do agent.sh: o cadeado já é desta execução. `flock -n` aqui
+    # só CONFIRMA — falhar significa que o fd herdado não é dono de nada e
+    # outro processo é, o que é a mesma corrida que a trava própria barra.
+    flock -n "$fd" || return 1
+    DESKCOMM_UPDATE_LOCK_FD="$fd"; export DESKCOMM_UPDATE_LOCK_FD
+    return 0
+  fi
+  # `||` explícito: quem chama testa o retorno, e aí o `set -e` não vale aqui dentro.
+  exec 9>"$alvo" || die "Não consegui abrir o cadeado $alvo (disco cheio ou sem permissão?): nada foi alterado."
+  # `-n` e não bloqueante: quem não pegou SAI. Ficar na fila faria a segunda
+  # atualização rodar logo depois da primeira, aplicando um baseline que já não
+  # precisa e reiniciando o app de novo, sem ninguém ter pedido.
+  if ! flock -n 9; then
+    exec 9>&-
+    return 1
+  fi
+  TRAVA_PROPRIA=1
+  DESKCOMM_UPDATE_LOCK_FD=9; export DESKCOMM_UPDATE_LOCK_FD
+}
+
 # ── O ACESSO AINDA NÃO CONFERIDO DEIXA MARCA ─────────────────────────────────
 #
 # O restore.sh grava este arquivo antes de carregar o dump e o apaga quando as
@@ -1104,7 +1156,9 @@ veredito_da_imagem_do_app() {  # veredito_da_imagem_do_app <versão alvo> <vers�
 #
 # Ela vale enquanto existir, qualquer que seja a conexão do .env: quem a tira é
 # a conferência, feita no banco que o .env aponta, e é esse o banco que o CRM usa.
-# Só a API é de UM banco, e por isso só volta quando ELE é o conferido.
+# Só a API é de UM banco, e por isso só volta quando ELE é o conferido. Se o CRM
+# segue em outro banco, a marca da API (mesmo formato, sufixo -api) guarda as peças
+# que ficaram desligadas até a conferência fechar no banco delas.
 #
 #   linha 1 → o endereço do banco (servidor, porta e base), sem conta nem senha;
 #   linha 2 → a identidade que o próprio Postgres informa;
@@ -1118,27 +1172,80 @@ identidade_do_banco() {
   pg_container postgres:17-alpine psql "$(url_do_schema)" -tA -c "/*id-do-banco*/
     select system_identifier || '/' || current_database() from pg_control_system()" </dev/null 2>/dev/null || true
 }
-# As peças da API que a marca guarda, só se são do banco que o .env aponta agora.
+# ponytail: uma marca de API por servidor, que é quantas o kit sobe.
+arquivo_da_api_parada() { printf '%s-api' "$(arquivo_do_acesso_pendente)"; }
+api_parada() { [ -f "$(arquivo_da_api_parada)" ]; }
+marca_deste_banco() {  # marca_deste_banco <marca> — é do banco que o .env aponta agora?
+  local id
+  [ "$(sed -n 1p "$1")" = "$(endereco_do_banco)" ] && return 0
+  id="$(sed -n 2p "$1")"
+  [ -n "$id" ] && [ "$id" = "$(identidade_do_banco)" ]
+}
+# As peças da API que as marcas guardam, só se são do banco que o .env aponta agora.
 # De outro banco, elas seguem desligadas: lá a conferência não fechou.
 pecas_do_acesso_pendente() {
-  local marca id; marca="$(arquivo_do_acesso_pendente)"
-  [ -f "$marca" ] || return 0
-  if [ "$(sed -n 1p "$marca")" != "$(endereco_do_banco)" ]; then
-    id="$(sed -n 2p "$marca")"
-    [ -n "$id" ] && [ "$id" = "$(identidade_do_banco)" ] || return 0
+  local marca
+  for marca in "$(arquivo_do_acesso_pendente)" "$(arquivo_da_api_parada)"; do
+    if [ -f "$marca" ] && marca_deste_banco "$marca"; then tail -n +4 "$marca"; fi
+  done
+}
+# A marca vai sair ou dar lugar a outra: as peças dela que são de outro banco ficam
+# na marca da API, para seguirem desligadas.
+guardar_api_de_outro_banco() {
+  local marca; marca="$(arquivo_do_acesso_pendente)"
+  if [ -f "$marca" ] && [ -n "$(tail -n +4 "$marca")" ] && ! marca_deste_banco "$marca"; then
+    cp -f "$marca" "$(arquivo_da_api_parada)"
   fi
-  tail -n +4 "$marca"
 }
 # Troca o arquivo de uma vez: uma escrita que falha não estraga a marca anterior.
 marcar_acesso_pendente() {  # marcar_acesso_pendente <serviços do CRM que estavam no ar>
   local marca; marca="$(arquivo_do_acesso_pendente)"
+  guardar_api_de_outro_banco || return 1
   # shellcheck disable=SC2086
   if printf '%s\n' "$(endereco_do_banco)" "$(identidade_do_banco)" "$1" $PARADOS > "$marca.novo" \
      && mv -f "$marca.novo" "$marca"; then return 0; fi
   rm -f "$marca.novo"
   return 1
 }
-acesso_concluido() { rm -f "$(arquivo_do_acesso_pendente)"; }
+# Só para quem acabou de fechar a conferência no banco que o .env aponta.
+acesso_concluido() {
+  local api; api="$(arquivo_da_api_parada)"
+  if [ -f "$api" ] && marca_deste_banco "$api"; then rm -f "$api" || return 1; fi
+  guardar_api_de_outro_banco || return 1
+  rm -f "$(arquivo_do_acesso_pendente)"
+}
+
+# O que fazer com o sistema desligado por uma restauração sem conferência. `dados`
+# (os dados entraram) ou `meio` (a carga parou); sem saber qual, mostra os dois.
+avisar_sistema_desligado() {  # avisar_sistema_desligado [dados|meio]
+  local versao
+  versao="$(git -C "${PROJECT_DIR:-$PWD}" describe --tags --exact-match HEAD 2>/dev/null || printf '<a versão instalada, ex.: v1.2.3>')"
+  c_red "⛔ O SISTEMA ESTÁ DESLIGADO DE PROPÓSITO: o app, o worker, o scheduler e a API do banco ficam parados"
+  c_red "   até as regras de acesso do banco conferirem. Não ligue nada à mão."
+  [ -z "${NUVEM:-}" ] || c_red "   No painel do Supabase, mantenha a Data API desligada até aparecer \"✓ banco atualizado\"."
+  if [ "${1:-}" != meio ]; then
+    [ -n "${1:-}" ] || c_ylw "  Se o restore.sh disse que os dados já estão no banco:"
+    c_ylw "  Os dados já estão no banco: não rode o restore.sh de novo."
+    c_ylw "  1. Confira se o banco está no ar e se a conexão do .env é a do dono dele."
+    c_ylw "  2. Rode:  bash hostgator-setup-kit/update.sh --to $versao --force"
+    c_ylw "     Ele reaplica as regras de acesso, confere e liga o sistema sozinho."
+    c_ylw "  3. Se o erro voltar, guarde o arquivo .deskcomm-banco.log desta pasta e peça ajuda."
+  fi
+  if [ "${1:-}" != dados ]; then
+    [ -n "${1:-}" ] || c_ylw "  Se o restore.sh disse que parou no meio:"
+    c_ylw "  A restauração parou no meio, e este banco está incompleto. Para seguir, escolha um:"
+    c_ylw "  - Tentar de novo: prepare um banco vazio e rode o restore.sh nele. Ele liga o sistema ao terminar."
+    c_ylw "  - Desistir: aponte o .env para o banco que você usava e rode"
+    c_ylw "      bash hostgator-setup-kit/update.sh --to $versao --force"
+  fi
+}
+# Para os instaladores, antes de qualquer efeito: eles sobem o app e a API.
+recusar_instalacao_com_acesso_pendente() {
+  if acesso_pendente; then
+    avisar_sistema_desligado
+    die "Instalação interrompida: nada foi alterado."
+  fi
+}
 
 # Quem do CRM está no ar, pelos rótulos que o compose grava em cada contêiner.
 crm_no_ar() {
@@ -1150,8 +1257,10 @@ crm_no_ar() {
 pausar_o_que_fala_com_o_banco() {
   PARADOS="$(supabase_local_containers)"
   API_DE_OUTRO_BANCO=""
-  if acesso_pendente; then
+  if acesso_pendente || api_parada; then
     PARADOS="$(printf '%s\n' "$PARADOS" "$(pecas_do_acesso_pendente)" | sed '/^$/d' | sort -u)"
+  fi
+  if acesso_pendente; then
     API_DE_OUTRO_BANCO="$(tail -n +4 "$(arquivo_do_acesso_pendente)" | grep -vxF -- "${PARADOS:--}" | tr '\n' ' ' || true)"
   fi
   c_ylw "$(t "Pausando o sistema para mexer no banco com segurança.")"
@@ -1164,8 +1273,9 @@ pausar_o_que_fala_com_o_banco() {
 
 avisar_api_de_outro_banco() {
   [ -n "${API_DE_OUTRO_BANCO:-}" ] || return 0
-  c_ylw "⚠ A API de outro banco segue desligada: a restauração feita nele não terminou, e o CRM não usa mais esse banco."
-  c_ylw "  Não a ligue. Se um dia você voltar a usá-lo, conclua a restauração e rode:  docker start $API_DE_OUTRO_BANCO"
+  c_ylw "⚠ A API do banco em que a restauração não terminou segue desligada: $API_DE_OUTRO_BANCO"
+  c_ylw "  Não a ligue à mão. Para voltar a usar aquele banco, aponte o .env para ele, conclua a restauração e rode"
+  c_ylw "  o update.sh com --force: ele confere as regras de acesso e a liga."
   API_DE_OUTRO_BANCO=""
 }
 
@@ -1186,6 +1296,13 @@ avisar_api_de_outro_banco() {
 # alarme falso.
 religar_o_supabase() {
   if acesso_pendente; then return 0; fi
+  if api_parada; then
+    local da_api sem_ela
+    da_api="$(tail -n +4 "$(arquivo_da_api_parada)")"
+    sem_ela="$(printf '%s\n' "${PARADOS:-}" | grep -vxF -- "$da_api" || true)"
+    [ "$sem_ela" = "${PARADOS:-}" ] || API_DE_OUTRO_BANCO="$(printf '%s' "$da_api" | tr '\n' ' ')"
+    PARADOS="$sem_ela"
+  fi
   avisar_api_de_outro_banco
   if [ -n "${PARADOS:-}" ]; then
     # ── A VOLTA DEIXA DE SER MUDA ────────────────────────────────────────────

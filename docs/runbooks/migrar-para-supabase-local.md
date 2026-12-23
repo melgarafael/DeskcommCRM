@@ -9,7 +9,7 @@ O que este runbook **não** é: instalação nova. Para instalação do zero, o 
 o `install-single-server.sh` ([`.agents/skills/deskcomm-instalar/references/supabase-local.md`](../../.agents/skills/deskcomm-instalar/references/supabase-local.md)).
 **Não rode o `install-single-server.sh` numa instalação com dados**: ele termina sempre no
 `install.sh --yes`, que grava um dono novo e aplica o schema. Com o schema aplicado, o `restore.sh`
-recusa o backup, porque só restaura em banco vazio (`hostgator-setup-kit/restore.sh:69-93`: conta
+recusa o backup, porque só restaura em banco vazio (`hostgator-setup-kit/restore.sh:74-98`: conta
 as tabelas de `public` e para se houver alguma).
 
 Não existe script que faça esta migração: os passos abaixo são feitos à mão, com as funções que o

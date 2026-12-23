@@ -46,6 +46,10 @@ case " $* " in
   *"create extension"*|*" -f /b.sql "*) ;;
   *" psql "*)
     tr '\n' ' ' < "$NO_AR" > "$NO_AR.na-carga"; cat > /dev/null
+    if [ -e .update.lock ] && command -v flock >/dev/null; then
+      if flock -n .update.lock true; then echo livre; else echo ocupado; fi > "$NO_AR.cadeado"
+    fi
+    [ -z "${SOME_A_MARCA:-}" ] || rm -f .deskcomm-acesso-pendente
     [ -z "${DORME:-}" ] || { : > "$DORMINDO"; sleep "$DORME"; } ;;
   *" alpine:"*) exit "${EXTRACAO_RC:-0}" ;;
 esac
@@ -125,8 +129,58 @@ check 'saída antes da carga: a marca anterior fica como estava' cmp -s "$MARCA"
 rodar
 check 'sai com zero' igual "$RC" 0
 check 'o CRM volta; a API do banco que não terminou, não' igual "$(no_ar)" 'app scheduler supabase-db worker '
-check 'e a tela diz quais peças ficaram' contem "$WORK/saida" 'docker start realtime-dev.supabase-realtime supabase-rest supabase-studio'
+check 'e a tela diz quais peças ficaram' contem "$WORK/saida" 'segue desligada: realtime-dev.supabase-realtime supabase-rest supabase-studio'
+check 'e guarda essas peças à parte' contem "$MARCA-api" 'supabase-rest'
 unset BANCO_ID
+printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:segr3do@supabase-db:5432/postgres"' \
+  'NEXT_PUBLIC_SUPABASE_URL="https://banco.exemplo.com"' > "$PROJ/.env"
+rodar
+check 'de volta ao primeiro banco, conferida: a API dele religa' igual "$(no_ar)" "$TUDO"
+check 'e nenhuma marca sobra' test ! -e "$MARCA" -a ! -e "$MARCA-api"
+
+echo 'a marca some no meio da carga:'
+preparar; SOME_A_MARCA=1 LINHAS=0 rodar
+check 'sem conferência fechada: só o banco segue no ar' igual "$(no_ar)" "$SO_O_BANCO"
+check 'e a marca volta, com o que religar' contem "$MARCA" 'supabase-rest'
+preparar; SOME_A_MARCA=1 rodar
+check 'com a conferência fechada: tudo voltou' igual "$(no_ar)" "$TUDO"
+
+echo 'os instaladores com uma restauração pendente:'
+preparar; LINHAS=0 rodar
+cp -RL "$KIT_DIR" "$PROJ/"; cp "$PROJ/.env" "$WORK/env-antes"
+instalar() {  # instalar <pasta de onde roda> <script...>
+  local de="$1"; shift
+  : > "$LOG"; RC=0
+  (cd "$de" && bash "$PROJ/hostgator-setup-kit/$1" "${@:2}") > "$WORK/saida" 2>&1 </dev/null || RC=$?
+}
+recusou() {
+  check "$1: sai com erro" test "$RC" -ne 0
+  check "$1: não chama o docker" test ! -s "$LOG"
+  check "$1: o .env fica como estava" cmp -s "$PROJ/.env" "$WORK/env-antes"
+  check "$1: não cria nada" test ! -e "$PROJ/.runtime"
+  check "$1: diz o comando que conclui" contem "$WORK/saida" 'update.sh --to'
+  check "$1: não manda apagar o .env" nao_contem "$WORK/saida" 'rm -f .env'
+}
+instalar "$PROJ" install.sh --yes; recusou 'install.sh'
+instalar "$WORK" install.sh --yes; recusou 'install.sh, da pasta de cima'
+instalar "$PROJ" install-single-server.sh --domain crm.exemplo.com; recusou 'install-single-server.sh'
+mv "$MARCA" "$MARCA-api"
+instalar "$PROJ" install-single-server.sh --domain crm.exemplo.com; recusou 'install-single-server.sh, só com a API desligada'
+
+if command -v flock >/dev/null; then
+  echo 'o cadeado da atualização:'
+  preparar; rodar
+  check 'está tomado durante a carga' igual "$(cat "$NO_AR.cadeado")" 'ocupado'
+  check 'e livre no fim' flock -n "$PROJ/.update.lock" true
+  preparar; exec 7> "$PROJ/.update.lock"; flock -n 7; rodar 7>&-
+  check 'ocupado: sai com erro' test "$RC" -ne 0
+  check 'ocupado: diz que há outra em andamento' contem "$WORK/saida" 'em andamento'
+  check 'ocupado: não chama o docker' test ! -s "$LOG"
+  check 'ocupado: tudo segue no ar' igual "$(no_ar)" "$TUDO"
+  exec 7>&-
+else
+  echo '  (sem flock nesta máquina: o cadeado não foi provado aqui)'
+fi
 
 for sinal in INT TERM HUP; do
   echo "interrupção no meio da carga ($sinal):"

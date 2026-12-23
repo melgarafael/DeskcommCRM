@@ -46,20 +46,8 @@ enter_project
 # processo termina. Soltá-lo no `trap ... INT TERM HUP` seria pior que inútil —
 # o `restaurar_servicos` não chama `exit`, então depois de um Ctrl-C o script
 # SEGUE rodando, já sem o cadeado.
-TRAVA_PROPRIA=""
-# O descritor já aberto aponta para o NOSSO `.update.lock`? `exec 8>&N` falha
-# quando o fd está fechado, e é assim que "herdado" se distingue de "não
-# existe". O `readlink` cobre o caso de quem chama o update.sh de dentro de um
-# processo que já segura o cadeado sem declarar o fd (o `agent.sh` declara).
-trava_herdada() {  # imprime o número do fd herdado; 1 quando não há
-  local fd="${DESKCOMM_UPDATE_LOCK_FD:-9}" alvo aponta
-  ( exec 8>&"$fd" ) 2>/dev/null || return 1
-  if [ -n "${DESKCOMM_UPDATE_LOCK_FD:-}" ]; then printf '%s' "$fd"; return 0; fi
-  alvo="$(readlink -f "$PROJECT_DIR/.update.lock" 2>/dev/null || printf '%s' "$PROJECT_DIR/.update.lock")"
-  aponta="$(readlink -f "/proc/self/fd/$fd" 2>/dev/null || true)"
-  [ -n "$aponta" ] && [ "$aponta" = "$alvo" ] || return 1
-  printf '%s' "$fd"
-}
+#
+# As funções do cadeado moram no `_common.sh`: o `restore.sh` toma o mesmo.
 # A recusa é DIDÁTICA de propósito: quem roda o update.sh no terminal precisa
 # saber que quem está trabalhando é o painel, e que a saída foi limpa. Sai com 0
 # porque nada falhou — a atualização vai acontecer, só não é esta execução (o
@@ -74,36 +62,7 @@ recusar_por_trava_ocupada() {
   c_ylw "  Para acompanhar a que está rodando:  tail -f $PROJECT_DIR/.update.log"
   exit 0
 }
-tomar_trava_de_atualizacao() {
-  local fd="" alvo="$PROJECT_DIR/.update.lock"
-  if ! command -v flock >/dev/null 2>&1; then
-    # Host sem util-linux (o kit não instala pacote nenhum): seguir como antes é
-    # melhor que inventar uma recusa que o operador não consegue resolver — e o
-    # `agent.sh` já sai sem o flock, então a corrida do painel não existe por
-    # esse caminho.
-    c_ylw "⚠ O comando 'flock' não existe neste servidor: sigo SEM o cadeado que impede duas atualizações ao mesmo tempo. Não clique em \"Atualizar agora\" no painel enquanto esta estiver rodando."
-    return 0
-  fi
-  if fd="$(trava_herdada)"; then
-    # Trava herdada do agent.sh: o cadeado já é desta execução. `flock -n` aqui
-    # só CONFIRMA — falhar significa que o fd herdado não é dono de nada e
-    # outro processo é, o que é a mesma corrida que a trava própria barra.
-    if ! flock -n "$fd"; then recusar_por_trava_ocupada; fi
-    DESKCOMM_UPDATE_LOCK_FD="$fd"; export DESKCOMM_UPDATE_LOCK_FD
-    return 0
-  fi
-  exec 9>"$alvo"
-  # `-n` e não bloqueante: quem não pegou SAI. Ficar na fila faria a segunda
-  # atualização rodar logo depois da primeira, aplicando um baseline que já não
-  # precisa e reiniciando o app de novo, sem ninguém ter pedido.
-  if ! flock -n 9; then
-    exec 9>&-
-    recusar_por_trava_ocupada
-  fi
-  TRAVA_PROPRIA=1
-  DESKCOMM_UPDATE_LOCK_FD=9; export DESKCOMM_UPDATE_LOCK_FD
-}
-tomar_trava_de_atualizacao
+tomar_trava_de_atualizacao || recusar_por_trava_ocupada
 
 aviso_rede_do_supabase
 
@@ -253,6 +212,22 @@ MESMA_TAG=""
 # Uma restauração que não fechou o acesso ao banco deixa o sistema desligado
 # (ver `acesso_pendente`, _common.sh): na mesma versão há, sim, o que fazer.
 if [ -n "$MESMA_TAG" ] && acesso_pendente; then FORCE=1; fi
+
+# Depois do checkout quem manda é o kit do alvo, e só o que conhece a marca mantém
+# desligado o que ainda não foi conferido. A comparação é pela função, não pelo
+# número da versão. `git grep` que falha conta como "não conhece".
+if [ -z "$MESMA_TAG" ] && { acesso_pendente || { [ "${SINGLE_SERVER:-0}" = "1" ] && api_parada; }; } \
+   && ! git grep -q '^acesso_pendente()' "$TARGET_TAG" -- hostgator-setup-kit/_common.sh 2>/dev/null; then
+  if acesso_pendente; then
+    avisar_sistema_desligado
+  else
+    c_ylw "⚠ A API do Supabase desta VPS está desligada: a restauração feita nele não terminou."
+    c_ylw "  Para concluir, aponte o .env para esse banco, termine a restauração e rode:"
+    c_ylw "    bash hostgator-setup-kit/update.sh --to ${CURRENT_TAG:-<a versão instalada, ex.: v1.2.3>} --force"
+  fi
+  refuse "Não dá para ir para a versão $TARGET_TAG antes de concluir a restauração: ela não sabe manter desligado o que ainda não foi conferido.
+     Conclua primeiro na versão instalada (acima) e depois rode este comando de novo. Não mexi no banco nem na versão do app."
+fi
 
 if [ -n "$MESMA_TAG" ] && [ -z "$FORCE" ] && ! image_desatualizada; then
   # ⛔ O AVISO TAMBÉM DESCE AQUI — esta saída é anterior ao `manutencao_desce`
@@ -930,7 +905,12 @@ if [ -f supabase/baseline.sql ]; then
     # saida — que religa o banco e deixa o CRM parado, como deve.
     # Banco, acesso e isolamento conferidos: é o que uma restauração pendente
     # esperava para o sistema poder voltar.
-    if [ -n "$BANCO_OK" ]; then acesso_concluido; fi
+    if [ -n "$BANCO_OK" ]; then
+      if acesso_pendente && [ "${SINGLE_SERVER:-0}" != "1" ] && [ -z "$PARADOS" ]; then
+        c_ylw "⚠ Supabase na nuvem: se a Data API está desligada no painel, ligue-a agora; se a conferência de saúde do app falhar abaixo, repita-a com: bash hostgator-setup-kit/healthcheck.sh"
+      fi
+      acesso_concluido
+    fi
     religar_o_supabase
   fi
 else

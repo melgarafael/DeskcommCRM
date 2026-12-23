@@ -417,6 +417,23 @@ rm -f "$PROJ/.deskcomm-acesso-pendente"
 check "com o acesso ao banco pendente, a API dele não sobe" \
   bash -c '[ "$1" -eq 0 ] && grep -qxF "compose up -d --no-deps --wait db auth storage" "$2"' _ "$rc" "$LOG"
 
+# O CRM segue em outro banco, conferido lá: a API do banco que não terminou
+# continua fora nas atualizações seguintes, até a conferência fechar nele.
+LOCAL=postgresql://postgres:x@supabase-db:5432/postgres OUTRO=postgresql://postgres:x@outro:5432/postgres
+PROJECT_DIR="$PROJ" SUPABASE_DB_URL="$LOCAL" kit 'PARADOS=sb-rest-1; marcar_acesso_pendente app' >/dev/null 2>&1
+PROJECT_DIR="$PROJ" SUPABASE_DB_URL="$OUTRO" kit 'acesso_concluido' >/dev/null 2>&1
+: > "$LOG"
+SUPABASE_DB_URL="$OUTRO" atualiza >/dev/null
+check "CRM em outro banco: a API que não foi conferida não sobe" \
+  bash -c 'grep -qxF "compose up -d --no-deps --wait db auth storage" "$1" && ! grep -qF "compose up -d --wait" "$1"' _ "$LOG"
+PROJECT_DIR="$PROJ" SUPABASE_DB_URL="$OUTRO" kit 'acesso_concluido' >/dev/null 2>&1; : > "$LOG"
+SUPABASE_DB_URL="$OUTRO" atualiza >/dev/null
+check "e uma segunda conferência no outro banco não muda isso" nao_contem "$LOG" 'compose up -d --wait'
+PROJECT_DIR="$PROJ" SUPABASE_DB_URL="$LOCAL" kit 'acesso_concluido' >/dev/null 2>&1; : > "$LOG"
+SUPABASE_DB_URL="$LOCAL" atualiza >/dev/null
+check "conferida no banco dela, a API volta a subir com o resto" contem "$LOG" 'compose up -d --wait'
+rm -f "$PROJ/.deskcomm-acesso-pendente-api"
+
 printf 'ref=self-hosted/v0.8.0\n' > "$SB/.supabase-version"; : > "$LOG"
 touch "$FLAGS/upstream-falha"
 saida="$(atualiza)"; rc=$?

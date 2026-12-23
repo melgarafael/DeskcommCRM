@@ -238,6 +238,12 @@ O que continua sendo do **operador**, e o kit não faz por conta própria:
 > sozinho. Não ligue nada à mão antes disso. Use a versão do kit do backup ou uma mais nova,
 > nunca uma mais antiga.
 >
+> **Enquanto a conferência não fecha**, os instaladores e a ida para uma versão que não a conhece
+> param antes de mudar qualquer coisa e mostram como concluir. A restauração e a atualização usam o
+> mesmo cadeado: se uma está em andamento, a outra sai sem fazer nada. Se você desistir e apontar o
+> `.env` para outro banco, o CRM volta e a API do banco que não terminou segue desligada, também nas
+> atualizações seguintes, até a conferência fechar nele.
+>
 > **Supabase na nuvem: desligue a Data API antes.** Ela não roda no seu servidor, e o script não
 > tem como desligá-la. No painel do Supabase do projeto que vai receber o backup, procure por
 > "Data API" nas configurações, desligue-a e só então confirme a restauração (que funciona com ela

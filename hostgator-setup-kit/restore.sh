@@ -29,6 +29,11 @@ enter_project
 DUMP="${1:-}"
 [ -n "$DUMP" ] && [ -f "$DUMP" ] || die "Uso: restore.sh <arquivo-db-*.sql.gz>"
 
+# O cadeado da atualização, até este script sair: nem o painel nem o update.sh
+# mexem no mesmo banco enquanto isto roda.
+tomar_trava_de_atualizacao \
+  || die "Já há uma atualização ou outra restauração em andamento nesta instalação: nada foi alterado. Espere terminar e rode este comando de novo."
+
 # Confira os arquivos ANTES de escrever no banco ou limpar um volume. Descobrir
 # um .tgz cortado só no `tar xzf` já teria apagado as sessões/anexos anteriores;
 # e, com o banco restaurado, a guarda de banco vazio impediria repetir o script.
@@ -117,9 +122,11 @@ read -r -p "Digite 'RESTAURAR' para confirmar: " a
 # script sair no meio, e o que diz ao update.sh --force o que religar. Ela é
 # escrita por último, encostada na carga.
 #
-# Um gatilho só, para toda saída: limpa os temporários e decide os serviços. Sem
-# marca, desfaz a pausa; com ela, deixa desligado e diz o que fazer.
-conf_dir=""; psql_log=""; pausou=""; dados_ok=""; CRM_NO_AR=""
+# Um gatilho só, para toda saída: limpa os temporários e decide os serviços. Antes
+# da carga, e sem marca de outra execução, desfaz a pausa. Depois que ela começa
+# (`marca_da_carga`), só a conferência fechada NESTA execução religa (ela esvazia a
+# variável): o arquivo pode sumir, e aí ele é escrito de novo.
+conf_dir=""; psql_log=""; pausou=""; dados_ok=""; CRM_NO_AR=""; marca_da_carga=""
 
 religar_tudo() {
   manutencao_desce
@@ -131,27 +138,6 @@ religar_tudo() {
   pausou=""
 }
 
-avisar_sistema_desligado() {
-  local versao
-  versao="$(git describe --tags --exact-match HEAD 2>/dev/null || printf '<a versão instalada, ex.: v1.2.3>')"
-  c_red "⛔ O SISTEMA ESTÁ DESLIGADO DE PROPÓSITO: o app, o worker, o scheduler e a API do banco ficam parados"
-  c_red "   até as regras de acesso do banco conferirem. Não ligue nada à mão."
-  [ -z "$NUVEM" ] || c_red "   No painel do Supabase, mantenha a Data API desligada até aparecer \"✓ banco atualizado\"."
-  if [ -n "$dados_ok" ]; then
-    c_ylw "  Os dados já estão no banco: não rode o restore.sh de novo."
-    c_ylw "  1. Confira se o banco está no ar e se a conexão do .env é a do dono dele."
-    c_ylw "  2. Rode:  bash hostgator-setup-kit/update.sh --to $versao --force"
-    c_ylw "     Ele reaplica as regras de acesso, confere e liga o sistema sozinho."
-    c_ylw "  3. Se o erro voltar, guarde o arquivo .deskcomm-banco.log desta pasta e peça ajuda."
-  else
-    c_ylw "  A restauração parou no meio, e este banco está incompleto. Para seguir, escolha um:"
-    c_ylw "  - Tentar de novo: prepare um banco vazio e rode o restore.sh nele. Ele liga o sistema ao terminar."
-    c_ylw "  - Desistir: aponte o .env para o banco que você usava e rode"
-    c_ylw "      bash hostgator-setup-kit/update.sh --to $versao --force"
-  fi
-  avisar_api_de_outro_banco
-}
-
 ao_sair() {
   local rc=$?
   set +e
@@ -159,7 +145,15 @@ ao_sair() {
   # Os blocos de auth guardados em conf_dir têm hash de senha e segredo de MFA.
   rm -rf ${conf_dir:+"$conf_dir"} ${psql_log:+"$psql_log"}
   if [ -n "$pausou" ]; then
-    if acesso_pendente; then avisar_sistema_desligado; else religar_tudo; fi
+    if [ -n "$marca_da_carga" ] && ! acesso_pendente; then
+      printf '%s\n' "$marca_da_carga" > "$(arquivo_do_acesso_pendente)"
+    fi
+    if [ -n "$marca_da_carga" ] || acesso_pendente; then
+      if [ -n "$dados_ok" ]; then avisar_sistema_desligado dados; else avisar_sistema_desligado meio; fi
+      avisar_api_de_outro_banco
+    else
+      religar_tudo
+    fi
   fi
   exit "$rc"
 }
@@ -200,6 +194,7 @@ psql_log="$(mktemp "${TMPDIR:-/tmp}/restore-psql.XXXXXX")" \
   || die "Não consegui criar o arquivo temporário do log em ${TMPDIR:-/tmp} (disco cheio?): nada foi restaurado."
 marcar_acesso_pendente "$CRM_NO_AR" \
   || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
+marca_da_carga="$(cat "$(arquivo_do_acesso_pendente)")"
 rc_restore=0
 gunzip -c "$DUMP" | pg_container -i postgres:17-alpine psql "$(url_do_restore)" 2>&1 \
   | tee "$psql_log" || rc_restore=$?
@@ -460,6 +455,7 @@ if [ -n "$motivo" ]; then
   c_red "✗ Os dados voltaram, mas a etapa das regras de acesso do banco não fechou: $motivo."
 else
   acesso_concluido
+  marca_da_carga=""
   religar_tudo
   c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth conferidas contra os COPY do dump ($linhas_conferidas linha(s)); regras de acesso reaplicadas"
 fi
