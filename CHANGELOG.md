@@ -8,6 +8,75 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.174.1] — 2026-12-23
+
+### Alterado
+
+- **Limite de tentativas de senha e de verificação em duas etapas no serviço de login do servidor único** Quem erra a senha ou o código de verificação várias vezes seguidas espera alguns minutos para tentar de novo. No servidor único (CRM e Supabase na mesma VPS), o serviço de login usa a mesma régua da tela: 5 erros de senha pedem 5 minutos de espera, 10 no mesmo dia pedem 30, e 3 códigos errados pedem 1 minuto. Trocar a senha por «Esqueci a senha» libera a conta na hora. O kit cuida disso sozinho.
+
+  No servidor único, o link dos e-mails de confirmação e de redefinição de senha vale por 1 hora. Depois disso, use «Esqueci a senha» ou faça o cadastro de novo para receber outro.
+
+  O código de recuperação tem limite de tentativas, e cada código recusado aparece na auditoria.
+
+  Com o Supabase na nuvem, veja a recomendação «Limite de tentativas de login» em `docs/deploy-selfhost/README.md`. Você não precisa fazer nada para continuar usando o sistema.
+
+### Corrigido
+
+- **A configuração do agente e as conexões seguem o papel de cada pessoa** A configuração do agente, a memória, as habilidades, o ritmo de envio e os avisos
+  da Central são gravados pelo servidor, depois de a tela conferir o papel de quem
+  pede. Os modelos de mensagem são alterados por administradores, e os números de
+  telefone, por gerentes ou acima.
+
+  O endereço de recebimento das conexões e das fontes de captação aparece para quem
+  tem o papel da tela que o mostra, e os segredos das conexões ficam no servidor.
+
+  Você não precisa fazer nada: a atualização aplica a regra sozinha.
+
+- **As ferramentas de fila avisam quando a leitura da fila falha** Quem opera a instalação não precisa fazer nada.
+
+  `crm_get_queue_status` devolve o tamanho da fila, a espera média e quantos atendentes podem atender agora. `crm_list_conversations` e `crm_get_conversation` devolvem, em `queue_position`, a posição da conversa na fila.
+
+  Quando a leitura das conversas da fila falhava e as demais leituras da ferramenta respondiam, `crm_get_queue_status` devolvia `queue_size: 0` e `avg_wait_seconds: 0`, e as outras duas devolviam `queue_position: null` para conversa que estava na fila. Agora, quando essa leitura falha, a ferramenta responde com erro, com a mesma mensagem que outras ferramentas já usam para falha interna: tentar de novo em instantes e, se repetir, informar o `request_id` a quem administra a instalação. O detalhe técnico fica no log do servidor, na linha com esse `request_id`.
+
+  Em `crm_get_queue_status`, a falha nas leituras que contam os atendentes sai com essa mesma mensagem.
+
+  Fila sem conversa segue respondendo `queue_size: 0`, e conversa que não está na fila segue com `queue_position: null`.
+
+- **A conversão da tela Vendas não conta mais como perdido o negócio levado para outro funil** Levar um negócio para outro funil encerra o card na origem e abre uma cópia no destino. O cartão Conversão de Análise › Vendas contava esse encerramento como perda, e a taxa saía menor do que era. Agora ele fica fora da conta, como já acontecia no relatório de Perdas: o negócio conta no funil de destino, quando for ganho ou perdido lá. Vale também para períodos passados.
+
+- **O painel do Google Ads não conta mais em dobro o negócio levado para outro funil** Levar um negócio para outro funil encerra o card na origem e abre uma cópia no destino, que guarda a campanha do Google. A aba "Resultados no CRM" contava os dois: um negócio a mais em "Negócios atribuídos", uma perda que não houve, e uma taxa de ganho menor do que era. Agora ele conta uma vez, pela cópia, no dia em que ela foi criada. Vale também para os negócios já levados.
+
+- **Passagem para humano, inscrição em fluxo e edição de assistente: o que a resposta diz na falha interna** O que a passagem para humano, a inscrição em fluxo de acompanhamento (individual e em lote) e a edição e publicação de assistente respondem quando uma leitura ou gravação não conclui por motivo interno. O detalhe técnico fica no log do servidor.
+
+  **Passagem para humano (`crm_request_human_handoff`).**
+
+  - Quando a passagem já foi registrada e a leitura de quem pode receber não conclui (por motivo interno, ou porque o número da conversa não foi encontrado, `routing_channel_invalid`), a conversa segue para a fila, como quando ninguém pode receber naquele momento, e a resposta é a de fila (`queued: true` e a posição). A causa fica no log do servidor.
+  - Quando a passagem já foi registrada e a conferência do atendimento ou a entrada na fila não conclui por motivo interno, a mensagem diz que parte já foi gravada e que é para conferir antes de repetir. Quando a conferência do atendimento para numa recusa com nome (`service_boundary_stale`, por exemplo), a mensagem traz o nome e diz que a passagem já foi registrada e que não é para repetir.
+  - Quando o próprio registro da passagem não conclui por motivo interno, a resposta diz para tentar de novo em instantes e traz o `request_id`.
+  - A chamada sobre uma conversa que já tem uma pessoa como responsável responde que ela já estava fora do atendimento automático.
+  - A chamada sobre uma conversa que não está no atendimento automático (contato marcado para atendimento humano, canal desativado e casos parecidos) responde que a passagem não foi registrada e que ninguém foi avisado por aquela chamada.
+
+  **Inscrição em fluxo de acompanhamento.** Pela ferramenta `crm_enroll_followup_flow` e pela rota `POST /api/v1/ai/followups/enrollments`: quando o banco recusa a inscrição por uma regra de dados, a mensagem diz que repetir o mesmo pedido não muda o resultado e pede para conferir o fluxo e o contato; quando a abertura do atendimento do contato, a leitura do assistente do fluxo ou a leitura do negócio do atendimento não responde, a mensagem traz a orientação de tentar de novo, com o `request_id`. Pela automação, nos dois casos, a ação que inicia o fluxo fica registrada como falha, com `internal_error`.
+
+  **Inscrição em lote (`POST /api/v1/ai/followups/enrollments/bulk`).** Quando uma leitura do lote não responde, a resposta vem no formato de erro da API, com o `request_id`. Se parte do lote já tinha sido inscrita, a mensagem diz quantos contatos já entraram e pede para conferir antes de repetir; com parte do lote já inscrita, qualquer outra exceção no meio do lote responde do mesmo jeito. Quando a inscrição de um contato não conclui por motivo interno, esse contato sai na lista com `motivo: internal_error` e o lote segue para os demais.
+
+  **Edição e publicação de assistente.** Quando a leitura da versão não responde, a publicação responde erro interno onde respondia versão não encontrada: `internal_error` no lugar de `version_not_found` na tela e na ferramenta `crm_publish_ai_agent_version`, e 500 `internal_error` no lugar de 404 `version_not_found` na rota `POST /api/v1/ai/agents/{id}/publish`. Salvar rascunho e reverter para uma versão seguem a mesma linha. Pela tela: a leitura do assistente que não responde sai como `internal_error` no lugar de `not_found`; a da versão de origem, como `internal_error` no lugar de `version_not_found`; quando a lista de versões ou o maior número de versão não é lido, a resposta é `internal_error` e nenhuma versão é criada; e, quando a gravação não conclui, o código de erro é o mesmo de antes. As ferramentas `crm_save_ai_agent_draft` e `crm_rollback_ai_agent` recebem esses mesmos resultados e respondem `internal_error` com a orientação do que fazer e o `request_id`. Em `crm_save_ai_agent_draft`, a leitura da versão de partida que não responde sai do mesmo jeito, no lugar de `versao_nao_encontrada`. Em todos esses casos, a causa fica no log.
+
+  Para quem administra, as linhas novas no log do servidor, com o identificador do pedido quando há um:
+
+  - `[mcp] a ferramenta não concluiu`, com `onde` igual a `crm_request_human_handoff.passagem`, `crm_request_human_handoff.elegiveis`, `crm_request_human_handoff.atendimento` ou `crm_save_ai_agent_draft.ler_versao`;
+  - `[followup/enroll] a inscrição não concluiu`, com `onde` igual a `atendimento`, `agente_do_fluxo` ou `demandas`;
+  - `[followups/bulk] o lote não concluiu`, com `onde` (a tabela que não respondeu, ou `excecao`) e, quando o lote já tinha começado, quantos contatos já tinham sido inscritos;
+  - `[ai_agents/edicao] a edição não concluiu` e `[ai_agents/publish] a leitura da versão não concluiu`.
+
+  O que não muda: o conjunto de códigos de erro (`internal_error`, `version_not_found`, `conflict` e os demais), as recusas de regra de negócio e o formato das respostas de sucesso. Não há nada a fazer.
+
+- **Resposta fora do padrão de um endereço externo vira falha daquela chamada** Quando um site, webhook ou serviço externo responde fora do padrão HTTP, a chamada termina como falha.
+
+- **A taxa de ganho por etapa e a conversão do funil contam os negócios fechados pelos botões Ganhar e Perder** A taxa de ganho sugerida em cada etapa (Configurações › Funis) e a conversão entre etapas do relatório do funil só contavam o negócio arrastado ou movido em lote até a etapa de ganho ou de perda. O negócio fechado pelos botões Ganhar e Perder, pelo agente de IA ou pelo aviso de pagamento ficava de fora, como se ainda estivesse aberto.
+
+  Agora todos contam, inclusive os que já foram fechados. O negócio levado para outro funil continua fora: ele não foi ganho nem perdido. As taxas podem mudar ao abrir a tela; a probabilidade que você já gravou numa etapa não muda sozinha.
+
 ## [1.174.0] — 2026-12-23
 
 ### Adicionado
@@ -25302,7 +25371,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.174.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.174.1...HEAD
+[1.174.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.174.0...v1.174.1
 [1.174.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.173.0...v1.174.0
 [1.173.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.172.0...v1.173.0
 [1.172.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.171.0...v1.172.0
