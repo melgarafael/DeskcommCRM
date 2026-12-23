@@ -169,7 +169,7 @@ function entrega(segredo: string, valor?: object) {
     ],
   });
   return {
-    text: async () => cru,
+    body: new Response(cru).body,
     headers: new Headers({
       "x-hub-signature-256": `sha256=${createHmac("sha256", segredo).update(cru, "utf8").digest("hex")}`,
     }),

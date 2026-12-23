@@ -96,7 +96,7 @@ describe("crm_get_channel_status", () => {
     const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
     await expect(
       crmGetChannelStatus.handler({}, ctxCom([{ data: null, error: { code: "XX000", message: "detalhe-sentinela do teste" } }], [])),
-    ).rejects.toThrow("Não foi possível ler o estado dos canais.");
+    ).rejects.toThrow(/Tente de novo em instantes; se repetir, informe o request_id req /);
     expect(noLog).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({ onde: "crm_get_channel_status", request_id: "req", error: "detalhe-sentinela do teste", code: "XX000" }),

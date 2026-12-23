@@ -89,6 +89,14 @@ async function pedir(query = "") {
 }
 
 describe("GET /api/v1/ai/runs", () => {
+  it("a mensagem do provedor sai com a redação do motor, inteira quando são duas falhas", async () => {
+    const duas = `assinatura: ${"motivo um ".repeat(45)}| reserva: sk-${"a1".repeat(12)} motivo dois`;
+    linhas = [linha({ status: "erro", error_message: duas }), linha({})];
+    const { corpo } = await pedir();
+    expect(corpo.data.execucoes[0].error_message).toMatch(/^assinatura: .*\| reserva: \[CHAVE\] motivo dois$/);
+    expect(corpo.data.execucoes[1].error_message).toBeNull();
+  });
+
   it("linha na reserva da assinatura traz origem própria e motivo da queda (#6304)", async () => {
     linhas = [
       linha({

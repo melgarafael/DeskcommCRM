@@ -499,6 +499,11 @@ vi.mock("@/lib/messaging/media/url-de-midia-externa", () => ({
     sonda.guardadas.push(url);
   },
 }));
+// O salto de rede conecta no endereço conferido e tem teste próprio
+// (saida-conecta-no-endereco-conferido.test.ts); aqui ele é o `fetch` do caso.
+vi.mock("@/lib/messaging/media/nota-de-voz-por-url", () => ({
+  buscarUmSalto: (alvo: string, signal: AbortSignal) => fetch(alvo, { redirect: "manual", signal }),
+}));
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
 const URL_DA_FOTO = "https://cdn.revenda.com.br/carro-1/frente.jpg";

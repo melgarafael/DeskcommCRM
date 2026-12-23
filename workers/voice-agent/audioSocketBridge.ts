@@ -57,8 +57,9 @@ const REALTIME_MODEL_FALLBACK = process.env.OPENAI_REALTIME_MODEL?.trim() || "gp
 // Quanto esperar antes de responder (ver ./espera-da-vez.ts). Padrão "low".
 const ESPERA_DA_VEZ = esperaDaVez(process.env.VOICE_VAD_EAGERNESS);
 
-// Quanto esperar o WebSocket abrir. Com a linha segura por silêncio, o Asterisk
-// não corta mais a chamada sozinho: sem prazo, quem ligou ficaria no mudo.
+// Bound the entire session startup, including the knowledge source lookup after
+// the WebSocket handshake. AudioSocket keepalive frames otherwise keep a silent
+// call alive indefinitely if that lookup stalls.
 const PRAZO_DE_ABERTURA_MS = 10_000;
 
 const FRAME_TYPE = { HANGUP: 0x00, UUID: 0x01, DTMF: 0x03, AUDIO: 0x10 } as const;
@@ -409,6 +410,7 @@ export class AudioSocketCallBridge {
    * que a sessão fica pronta.
    */
   private realtimeReady = false;
+  private openingTimer: ReturnType<typeof setTimeout> | undefined;
   private preOpenAudioBuffer: Buffer[] = [];
 
   // Fila de PCM16 pendente pra mandar pro Asterisk + um pacer que dreia um
@@ -458,6 +460,11 @@ export class AudioSocketCallBridge {
     // buffer maior antes de mandar — ouvido ao vivo como áudio picado
     // mesmo com os frames certos chegando no Asterisk.
     this.socket.setNoDelay(true);
+
+    this.openingTimer = setTimeout(() => {
+      this.erroDeAbertura = { message: `Prazo de abertura da sessão de voz (${PRAZO_DE_ABERTURA_MS} ms)` };
+      this.handleEnd(this.erroDeAbertura.message);
+    }, PRAZO_DE_ABERTURA_MS);
 
     this.setupSocket();
     this.setupRealtime();
@@ -578,6 +585,7 @@ export class AudioSocketCallBridge {
       // ao mesmo tempo) — só espera aqui, no momento em que já precisamos
       // saber se oferece a tool de RAG ou não.
       const knowledgeSourceIds = await this.ctx.knowledgeSourceIdsPromise;
+      if (this.closed || this.realtimeWs.readyState !== WebSocket.OPEN) return;
 
       console.info(`[realtime] call=${this.ctx.callId} websocket aberto, enviando session.update`);
       this.realtimeWs.send(
@@ -675,6 +683,7 @@ export class AudioSocketCallBridge {
       // que ficou acumulado em preOpenAudioBuffer enquanto o WS ainda abria
       // (ver comentário do campo).
       this.realtimeReady = true;
+      clearTimeout(this.openingTimer);
       for (const chunk of this.preOpenAudioBuffer) {
         this.realtimeWs.send(JSON.stringify({ type: "input_audio_buffer.append", audio: chunk.toString("base64") }));
       }
@@ -1038,6 +1047,8 @@ export class AudioSocketCallBridge {
   }
 
   close() {
+    clearTimeout(this.openingTimer);
+    this.preOpenAudioBuffer = [];
     if (this.pacerTimer) clearInterval(this.pacerTimer);
     // O preparo morre com a ligação: código de uma chamada nunca confirma em outra.
     this.agendaPendente.clear();

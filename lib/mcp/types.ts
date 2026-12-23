@@ -77,6 +77,12 @@ export interface McpToolDefinition<TInput extends z.ZodRawShape = z.ZodRawShape>
    */
   requiresScope: "mcp:read" | "mcp:write";
   /**
+   * Os campos de id OPCIONAIS que são filtro: sem eles a ferramenta responde
+   * por todos os registros. Uuid de aterro neles é recusado com mensagem, em vez
+   * de descartado (`recusaDeFiltroDeAterro`). Campo com valor padrão não entra.
+   */
+  camposDeFiltro?: readonly (keyof TInput & string)[];
+  /**
    * Teto PRÓPRIO de chamadas por minuto, por organização, cobrado além dos
    * tetos gerais e depois do papel (`verificarTetoDaFerramenta`). Para a ferramenta que custa caro ao
    * banco a cada chamada: no teto geral de 60 por minuto, uma chave em laço

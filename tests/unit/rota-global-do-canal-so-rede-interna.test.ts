@@ -75,7 +75,7 @@ const EVENTO = {
 
 const pedido = (cabecalhos: Record<string, string>) =>
   ({
-    text: async () => JSON.stringify(EVENTO),
+    body: new Response(JSON.stringify(EVENTO)).body,
     headers: new Headers({ "x-webhook-hmac": "sha512=abc", ...cabecalhos }),
   }) as never;
 
