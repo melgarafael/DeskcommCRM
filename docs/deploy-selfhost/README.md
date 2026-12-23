@@ -281,6 +281,18 @@ GOTRUE_MAILER_SUBJECTS_CONFIRMATION="Confirme seu e-mail · SUA MARCA"
 GOTRUE_MAILER_SUBJECTS_RECOVERY="Redefinir sua senha · SUA MARCA"
 ```
 
+O limite de tentativas de senha e de verificação em duas etapas usa a função
+`fn_limite_de_tentativas_do_auth`, que vem no `baseline.sql`. Ligue os ganchos só
+depois de aplicar o baseline neste banco: com o gancho ligado e a função ausente,
+o login responde erro. No kit de servidor único, o `update.sh` cuida disso.
+
+```bash
+GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_ENABLED=true
+GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_URI=pg-functions://postgres/public/fn_limite_de_tentativas_do_auth
+GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED=true
+GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_URI=pg-functions://postgres/public/fn_limite_de_tentativas_do_auth
+```
+
 O assunto acompanha o idioma da instalação (`APP_LOCALE`): numa instalação em
 espanhol o kit grava `Confirma tu correo` e `Restablecer tu contraseña`, para o
 cabeçalho não destoar do corpo — que o app serve no mesmo idioma. No servidor
