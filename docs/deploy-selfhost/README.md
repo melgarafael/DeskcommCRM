@@ -253,7 +253,11 @@ sem quebrar nada.
    existe impede todo mundo de entrar. Em qualquer plano, peça a verificação em
    duas etapas aos administradores (Configurações › Segurança).
 
-   No servidor único o kit liga o limite sozinho.
+6. **Prazo do link dos e-mails** (Authentication → Sign In / Providers → Email):
+   use *Email OTP Expiration* de `3600` segundos (1 hora) e *Email OTP Length*
+   de `10`. O CRM entra pelo link do e-mail; ninguém precisa digitar o código.
+
+   No servidor único o kit cuida dos passos 5 e 6 sozinho.
 
 **GoTrue self-hosted:** equivalente por env:
 `GOTRUE_DISABLE_SIGNUP=false` (`true` em "só convite", pela mesma razão do
@@ -262,6 +266,8 @@ No kit de servidor único, o `update.sh` grava essa chave sozinho a partir do
 modo da instalação. A troca feita em `/admin/cadastro` só chega ao Supabase na
 próxima atualização, nos dois sentidos),
 `GOTRUE_MAILER_AUTOCONFIRM=false`,
+`GOTRUE_MAILER_OTP_LENGTH=10`,
+`GOTRUE_MAILER_OTP_EXP=3600`,
 `GOTRUE_SITE_URL=https://SEU_DOMINIO`,
 `GOTRUE_URI_ALLOW_LIST=https://SEU_DOMINIO/auth/confirm`,
 `GOTRUE_SMTP_{HOST,PORT,USER,PASS}` e

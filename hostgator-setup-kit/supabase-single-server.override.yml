@@ -123,6 +123,12 @@ services:
       GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED: "${LIMITE_DE_TENTATIVAS_NO_AUTH:-false}"
       GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_URI: "pg-functions://postgres/public/fn_limite_de_tentativas_do_auth"
 
+      # E-mails de acesso (confirmação, redefinição de senha): código de 10
+      # dígitos, o máximo que o GoTrue aceita, e link válido por 1 hora
+      # (3600 s). Os modelos do CRM levam o link; nenhuma tela pede o código.
+      GOTRUE_MAILER_OTP_LENGTH: "10"
+      GOTRUE_MAILER_OTP_EXP: "3600"
+
     # O Auth busca os modelos no app. No modo single-server, o app está na
     # rede privada `deskcomm_private`; sem esta ligação, a URL pública pode
     # dar timeout quando a VPS usa Traefik externo (hairpin inexistente).
