@@ -26,9 +26,11 @@
  *    negócio cuja última passagem aterrissa numa etapa comum está ABERTO e fica
  *    de fora — inclusive o que foi ganho e reabriu. É a leitura de «os abertos
  *    ficam de fora» sem depender de nenhuma coluna nova: tudo sai de
- *    `crm_lead_activities.type = 'stage_changed'`, que todos os caminhos de
- *    movimento já emitem (arrasto, lote, handler, IA, handoff, agendamento,
- *    arquivamento de etapa).
+ *    `crm_lead_activities`, dos tipos de `TIPOS_DE_PASSAGEM`: `stage_changed`
+ *    (arrasto, lote, handler, IA, handoff, agendamento, arquivamento de etapa)
+ *    e `demand_closed` (botões Ganhar e Perder, agente de IA, pagamento). O
+ *    negócio levado para outro funil não encerrou aqui: segue de fora, como os
+ *    abertos.
  *
  * ─── Duas grafias de payload, e por que as duas entram ──────────────────────
  *
@@ -49,6 +51,7 @@
  * Declarado no PR, em «O que NÃO medi», em vez de escondido num número.
  */
 import type { Json } from "@/lib/database.types";
+import { ehIdaParaOutroFunil } from "@/lib/metrics/passagem-de-etapa";
 
 /**
  * Abaixo disso não há sugestão, só a contagem. Issue #1753: «sem sugestão
@@ -56,7 +59,7 @@ import type { Json } from "@/lib/database.types";
  */
 export const MINIMO_DE_CASOS = 10;
 
-/** Uma linha de `crm_lead_activities` com `type = 'stage_changed'`. */
+/** Uma linha de `crm_lead_activities` de um dos `TIPOS_DE_PASSAGEM`. */
 export interface AtividadeDaEtapa {
   lead_id: string;
   performed_at: string;
@@ -135,6 +138,7 @@ export function calcularTaxas(
   for (const atividade of atividades) {
     const quando = Date.parse(atividade.performed_at);
     if (!Number.isFinite(quando) || quando < inicio || quando > fim) continue;
+    if (ehIdaParaOutroFunil(atividade.payload)) continue;
     const mudancas = porNegocio.get(atividade.lead_id) ?? [];
     mudancas.push({
       quando,
