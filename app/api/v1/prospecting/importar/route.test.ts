@@ -215,6 +215,22 @@ describe("POST /api/v1/prospecting/importar", () => {
     expect(deps.importar).not.toHaveBeenCalled();
   });
 
+  it.each(["true", "false"])("rejects an unclosed CSV field before classifying prospects (preview=%s)", async (previa) => {
+    const res = await POST(await post(formulario({
+      arquivo: {
+        nome: "lista.csv",
+        conteudo: 'empresa;telefone;site\nPadaria Um;(11) 99999-0001;https://a.com.br\nPadaria Dois;(11) 99999-0002;"https://b.com.br\nPadaria Tres;(11) 99999-0003;https://c.com.br\n',
+      },
+      extras: { previa },
+    })));
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.message).toBe(
+      "O CSV terminou com aspas abertas. Feche as aspas do campo e tente novamente.",
+    );
+    expect(deps.previa).not.toHaveBeenCalled();
+    expect(deps.importar).not.toHaveBeenCalled();
+  });
+
   it("CSV de 3 linhas, 1 sem telefone: 200, a organização é a da AUTENTICAÇÃO e a recusada traz a linha", async () => {
     const res = await POST(await post(formulario({})));
     expect(res.status).toBe(200);

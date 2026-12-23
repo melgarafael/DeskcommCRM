@@ -173,7 +173,7 @@ type SB = SupabaseClient;
  * do próprio CRM.
  */
 async function removerEcoDoProprioEnvio(
-  supabase: SB,
+  cliente: () => SB,
   organizationId: string,
   conversationId: string,
   minhaLinhaId: string,
@@ -188,6 +188,7 @@ async function removerEcoDoProprioEnvio(
   // trocar uma duplicata visível por um status mentiroso. O pior caso aceitável
   // é não conseguir remover, que é exatamente o mundo de antes desta função.
   try {
+    const supabase = cliente();
     const { error } = await supabase
       .from("messages")
       .delete()
@@ -2123,8 +2124,13 @@ export async function sendMessageHandler(
       const candidatosDoEco = externalId
         ? (adapter.echoExternalIds?.({ externalId, recipient: chatId }) ?? [externalId])
         : [];
+      // Mensagem é apagada só pelo servidor (migration 9792). O escopo é o da função: a
+      // organização da autenticação e a conversa que a leitura acima já autorizou.
       const limparEco = () =>
-        removerEcoDoProprioEnvio(supabase, ctx.organization_id, c.id, message.id, externalId, candidatosDoEco);
+        removerEcoDoProprioEnvio(
+          () => (ctx.actor.type === "user" ? createAdminClient() : supabase),
+          ctx.organization_id, c.id, message.id, externalId, candidatosDoEco,
+        );
       // A FORMA GRAVADA É A CANÔNICA DO CANAL (`adapter.canonicalExternalId`),
       // não o id cru que o adapter devolveu: é a string que o eco do webhook
       // grava (a cauda na conversa individual, desde o #1855; o id intacto em
