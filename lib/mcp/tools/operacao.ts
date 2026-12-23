@@ -520,6 +520,7 @@ export const crmListAutomationRuns: McpToolDefinition<typeof listRunsShape> = {
   category: "read",
   requiresRole: "agent",
   requiresScope: "mcp:read",
+  camposDeFiltro: ["rule_id"],
   handler: async (input, ctx) => {
     return {
       execucoes: await execucoesDasRegras(deps(ctx), {

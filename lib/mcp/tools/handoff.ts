@@ -16,6 +16,7 @@ import { beginServiceAtOrigin, assertServiceBoundarySupabase } from "@/lib/atend
  *     worker de roteamento — o antigo pickRoundRobinAssignee random foi removido);
  *   - sem ninguém elegível → fila (fallback), retornando a posição.
  *   Retorno estruturado: { assigned_to } OU { queued: true, position }.
+ *   Na fila, `position` é a posição lida; leitura da posição que não conclui ⇒ `position: null`.
  *   Efeitos auditados (assignment event reason='handoff') preservados nos dois casos.
  */
 import { z } from "zod";
@@ -209,6 +210,16 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
     let queued = false;
     let position: number | null = null;
 
+    // A posição é lida com a conversa JÁ na fila. A leitura que não conclui vai
+    // ao log, com o `request_id`, e a resposta segue a de fila, com `position: null`.
+    const posicaoNaFila = (agora: Date): Promise<number | null> =>
+      getQueuePosition(ctx.supabase, ctx.organizationId, conv.awaiting_since ?? null, agora).catch(
+        (causa: unknown) => {
+          falhaInterna(ctx, "crm_request_human_handoff.posicao", causa);
+          return null;
+        },
+      );
+
     /**
      * #3804, item 3 — o motor já entregou a conversa a quem a configuração da
      * organização mandou (responsável do negócio / dono da carteira).
@@ -227,12 +238,7 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
       assignedUserId = decisaoDoMotor.user_id;
     } else if (decisaoDoMotor) {
       queued = true;
-      position = await getQueuePosition(
-        ctx.supabase,
-        ctx.organizationId,
-        conv.awaiting_since ?? null,
-        new Date(),
-      );
+      position = await posicaoNaFila(new Date());
     }
 
     if (result.triggered && decisaoDoMotor === null) {
@@ -295,12 +301,7 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
           if (error) throw new Error(falhaInterna(ctx, "crm_request_human_handoff.fila", error, "pt", true));
         }
         queued = Boolean(queuedRows?.length);
-        position = queued ? await getQueuePosition(
-          ctx.supabase,
-          ctx.organizationId,
-          conv.awaiting_since ?? null,
-          now,
-        ) : null;
+        position = queued ? await posicaoNaFila(now) : null;
       }
     }
 

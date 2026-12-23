@@ -1093,3 +1093,111 @@ describe("PainelDeProvedores — o serviço compatível com OpenAI no material (
     expect(screen.getByTestId("salvar-embedding_indexar")).toBeDisabled();
   });
 });
+
+describe("PainelDeProvedores — o aviso de áudio sai da escada (#6324)", () => {
+  beforeAll(() => {
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.setPointerCapture ??= () => {};
+    Element.prototype.releasePointerCapture ??= () => {};
+    Element.prototype.scrollIntoView ??= () => {};
+  });
+
+  const AVISO_DA_ESCADA =
+    "O provedor escolhido não tem leitura de áudio e não há chave de transcrição utilizável: notas de voz do cliente não serão transcritas. Cadastre uma chave da OpenAI ou do ElevenLabs para o agente ouvir áudios.";
+
+  const OFERECIDOS = [
+    {
+      id: "anthropic",
+      rotulo: "Anthropic (Claude)",
+      quandoUsar: "Padrão.",
+      ondePegarAChave: "https://console.anthropic.com/settings/keys",
+      aceitaEndpointProprio: false,
+      pais: "US",
+      fonteDoPais: null,
+    },
+    {
+      id: "google",
+      rotulo: "Google (Gemini)",
+      quandoUsar: "Alternativa.",
+      ondePegarAChave: "https://aistudio.google.com/apikey",
+      aceitaEndpointProprio: false,
+      pais: "US",
+      fonteDoPais: null,
+    },
+  ];
+
+  const MODELOS = [
+    {
+      provider: "anthropic",
+      model_id: "claude-haiku-4-5",
+      display_name: "Claude Haiku 4.5",
+      supports_tools: true,
+      supports_vision: false,
+      input_price_per_million_cents: 100,
+    },
+  ];
+
+  function dublar(opcoes: { padrao: { provider: string; defaultModel: string }; avisos: string[] }) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const data =
+          url === "/api/v1/ai/jev"
+            ? jev(false)
+            : url === "/api/v1/ai/voz"
+              ? { voiceId: null, vozesDisponiveis: [], temCredencial: false }
+              : {
+                  ...PROVEDORES,
+                  padrao: opcoes.padrao,
+                  provedores: OFERECIDOS,
+                  modelos: MODELOS,
+                  pontos: [
+                    {
+                      ...PROVEDORES.pontos[0]!,
+                      id: "transcricao_de_audio",
+                      rotulo: "Ouvir o áudio do cliente",
+                      papel: "perceber",
+                      exige: { audio: true },
+                      fixo: { razao: "Transcrição não fala a API de chat." },
+                      avisos: opcoes.avisos,
+                    },
+                  ],
+                  podeEditar: true,
+                };
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }),
+    );
+  }
+
+  it("com Anthropic no padrão e a escada sem aviso, o cartão não acusa provedor sem áudio", async () => {
+    dublar({ padrao: { provider: "anthropic", defaultModel: "claude-haiku-4-5" }, avisos: [] });
+    montar();
+
+    const padrao = await screen.findByTestId("cartao-do-padrao");
+    expect(within(padrao).queryByTestId("padrao-aviso-sem-audio")).toBeNull();
+  });
+
+  it("mostra o aviso da escada no cartão do padrão e o esconde quando a escolha muda", async () => {
+    dublar({
+      padrao: { provider: "openai-assinatura", defaultModel: "gpt-5.6-sol" },
+      avisos: [AVISO_DA_ESCADA],
+    });
+    montar();
+
+    const padrao = await screen.findByTestId("cartao-do-padrao");
+    expect(within(padrao).getByTestId("padrao-aviso-sem-audio")).toHaveTextContent(
+      /não tem leitura de áudio/i,
+    );
+
+    const usuario = userEvent.setup();
+    const seletor = within(padrao).getByTestId("padrao-provider");
+    expect(seletor).not.toHaveAttribute("disabled");
+    await usuario.click(seletor);
+    await usuario.click(await screen.findByRole("option", { name: "Google (Gemini)" }));
+
+    // A escada reflete o que está GRAVADO: trocar o provedor na tela esconde a
+    // prévia até salvar, quando o servidor recalcula os avisos.
+    expect(within(padrao).getByTestId("padrao-provider")).toHaveTextContent("Google (Gemini)");
+    expect(within(padrao).queryByTestId("padrao-aviso-sem-audio")).toBeNull();
+  });
+});

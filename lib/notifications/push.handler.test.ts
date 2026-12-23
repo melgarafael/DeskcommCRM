@@ -170,6 +170,34 @@ describe("webPushInboundHandler", () => {
     });
   });
 
+  describe("a foto do contato no push é da organização dele", () => {
+    it.each([
+      ["org1/avatars/ct.jpg", "https://storage.test/org1/avatars/ct.jpg"],
+      ["org2/avatars/ct.jpg", null],
+      ["org1/../org2/avatars/ct.jpg", null],
+    ])("caminho %s", async (caminho, icone) => {
+      state.vapidPronto = true;
+      const assinar = vi.fn(async (c: string) => ({ data: { signedUrl: `https://storage.test/${c}` }, error: null }));
+      createAdminClientMock.mockReturnValue({ from: fromMock, storage: { from: () => ({ createSignedUrl: assinar }) } });
+      fromMock.mockImplementation(() => {
+        const q = {
+          select: () => q,
+          eq: () => q,
+          maybeSingle: async () => ({ data: { display_name: "Maria", avatar_storage_path: caminho }, error: null }),
+        };
+        return q;
+      });
+      await webPushInboundHandler.handle({
+        id: "e-foto", organization_id: "org1", event_type: "message.received", entity_kind: "message", entity_id: "m-foto",
+        payload: { conversation_id: "conv-foto", contact_id: "ct", body_preview: "oi", type: "text" },
+        metadata: {}, consumed_by: [], attempts: 0,
+      });
+      createAdminClientMock.mockReturnValue({ from: fromMock });
+      expect(assinar).toHaveBeenCalledTimes(icone ? 1 : 0);
+      expect(enviarPushAQuemVeAConversaMock.mock.calls[0]![2].icon ?? null).toBe(icone);
+    });
+  });
+
   describe("a empresa do chamado no título (#5886)", () => {
     beforeEach(() => {
       state.vapidPronto = true;

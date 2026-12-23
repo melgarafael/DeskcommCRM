@@ -6696,6 +6696,9 @@ export const DICIONARIO: Traducoes = {
   "o modelo de conversa da organização declara a capacidade audio e transcreve com a própria chave": {
     es: "el modelo de conversación de la organización declara la capacidad audio y transcribe con su propia clave",
   },
+  "O provedor escolhido não tem leitura de áudio e não há chave de transcrição utilizável: notas de voz do cliente não serão transcritas. Cadastre uma chave da OpenAI ou do ElevenLabs para o agente ouvir áudios.": {
+    es: "El proveedor elegido no tiene lectura de audio y no hay una clave de transcripción utilizable: las notas de voz del cliente no se transcribirán. Registra una clave de OpenAI o de ElevenLabs para que el agente escuche audios.",
+  },
   "não consegui resolver o modelo de conversa desta organização e não há chave OpenAI para transcrever": {
     es: "no pude resolver el modelo de conversación de esta organización y no hay clave de OpenAI para transcribir",
   },
@@ -9666,6 +9669,7 @@ export const DICIONARIO: Traducoes = {
   "Módulo desativado e token revogado.": { es: "Módulo desactivado y token revocado." },
   "Saia do acompanhamento para desativar módulos.": { es: "Sal del modo de seguimiento para desactivar módulos." },
   "O escopo actor:module é reservado aos módulos conectados.": { es: "El alcance actor:module está reservado a los módulos conectados." },
+  "O escopo integration é reservado às chaves de integração.": { es: "El alcance integration está reservado a las claves de integración." },
   Revogar: { es: "Revocar" },
   "Criar novo token": { es: "Crear nuevo token" },
   "O plaintext será mostrado apenas uma vez.": {
@@ -12515,6 +12519,8 @@ export const DICIONARIO: Traducoes = {
   "Digite para buscar etiquetas…": { es: "Escribe para buscar etiquetas…" },
   "Sugestões de etiquetas": { es: "Sugerencias de etiquetas" },
   "Criar etiqueta": { es: "Crear etiqueta" },
+  // #6404 — o aviso da prévia para nomes que não existem como etiqueta.
+  "Estas etiquetas não existem na organização:": { es: "Estas etiquetas no existen en la organización:" },
   "contato(s) importado(s)": { es: "contacto(s) importado(s)" },
   "linha(s) com problema": { es: "fila(s) con problema" },
   "Não foi possível importar o arquivo.": { es: "No se pudo importar el archivo." },

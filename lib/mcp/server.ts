@@ -38,7 +38,7 @@ import { verificarTetoDaFerramenta, verificarTetoMcp } from "./rate-limit";
 import { tamanhoDoResultado } from "./resultado-bytes";
 import { allTools } from "./tools";
 import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "./tools/catalog";
-import { higienizarUuidsDeAterro } from "./uuid-de-aterro";
+import { FILTRO_SEM_REGISTRO, higienizarUuidsDeAterro, recusaDeFiltroDeAterro } from "./uuid-de-aterro";
 import { higienizarEmailsDeAterro } from "./email-de-aterro";
 import { INSTRUCOES, crmGetGuide, versaoEmExecucao } from "./guia";
 import type { McpContext, McpToolDefinition } from "./types";
@@ -342,6 +342,20 @@ export function createMcpServer(
             motivo: recusaDosArgumentos.motivo,
           });
           return { isError: true, content: [{ type: "text", text: recusaDosArgumentos.mensagem }] };
+        }
+        const recusaDoFiltro = recusaDeFiltroDeAterro(tool.camposDeFiltro, higiene.descartados);
+        if (recusaDoFiltro !== null) {
+          await auditMcpToolCall({
+            ctx,
+            toolName: tool.name,
+            args: argsAudit,
+            durationMs: Date.now() - startedAt,
+            success: false,
+            errorMessage: FILTRO_SEM_REGISTRO,
+            desfecho: "recusa",
+            motivo: FILTRO_SEM_REGISTRO,
+          });
+          return { isError: true, content: [{ type: "text", text: recusaDoFiltro }] };
         }
         // Empresa suspensa: só a privacidade responde (LGPD nunca é
         // bloqueada). Depois do teto — a integração em laço não escreve

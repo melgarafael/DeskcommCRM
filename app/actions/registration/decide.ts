@@ -103,7 +103,7 @@ export async function decideRegistrationRequest(
             ...chavesDoCadastro(conta.user.user_metadata),
           },
         },
-        { source: "signup" },
+        { source: "signup", aprovadoPelaInstalacao: true },
       );
       organizationId = provisionado.organizationId ?? null;
     } catch {
