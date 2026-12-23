@@ -4,6 +4,15 @@ import { getAdapter } from "@/lib/channels";
 import { resolveMetaCreds } from "@/lib/channels/meta/credentials";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+/** O download da mídia: DNS e conexão dublados, a saída cai no `fetch` do caso. */
+vi.mock("node:dns/promises", () => {
+  const lookup = async () => [{ address: "93.184.216.34", family: 4 }];
+  return { lookup, default: { lookup } };
+});
+vi.mock("@/lib/automation/outbound-fetch", () => ({
+  fetchNoEnderecoConferido: (url: string | URL, init: RequestInit) => fetch(String(url), init),
+}));
+
 /**
  * O adapter resolve a credencial POR SESSÃO (banco) com o env como fallback. Sem
  * mockar o admin client, o `fetch` stubado captura a query do Supabase em vez da
@@ -385,7 +394,7 @@ describe("adapter meta_cloud — mídia recebida", () => {
         status: 200,
         statusText: "OK",
         headers: new Headers({ "content-type": "audio/ogg" }),
-        arrayBuffer: async () => bytes.buffer,
+        body: new Response(bytes).body,
       });
     vi.stubGlobal("fetch", spy);
 
@@ -407,6 +416,42 @@ describe("adapter meta_cloud — mídia recebida", () => {
         "Bearer token-da-sessao",
       );
     }
+  });
+
+  /** Responde o lookup da Graph e, em seguida, as respostas do download. */
+  function baixarCom(...respostas: Response[]) {
+    configurar();
+    sessaoNoBanco.token = "token-da-sessao";
+    const spy = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+    spy.mockResolvedValueOnce(Response.json({ id: "1", url: "https://lookaside.fbsbx.com/a" }));
+    for (const r of respostas) spy.mockResolvedValueOnce(r);
+    vi.stubGlobal("fetch", spy);
+    const pedido = a().fetchInboundMedia!({
+      organizationId: ORG,
+      sessionRef: "sessao-pn",
+      url: "meta-media:1",
+      hintMime: "image/jpeg",
+    });
+    return { spy, pedido };
+  }
+  const desvio = (location: string) => new Response(null, { status: 302, headers: { location } });
+
+  it("redirecionamento para fora dos hosts de mídia da Meta não é buscado", async () => {
+    const { spy, pedido } = baixarCom(desvio("https://interno.exemplo.test/x"), new Response("nunca"));
+    await expect(pedido).rejects.toThrow(/host de mídia inesperado/);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it("redirecionamento entre hosts da Meta é seguido, e a chave fica na origem anunciada", async () => {
+    const { spy, pedido } = baixarCom(desvio("https://scontent.fbcdn.net/b"), new Response("foto"));
+    expect((await pedido).buffer.toString()).toBe("foto");
+    expect(new Headers(spy.mock.calls[1]![1]?.headers).get("authorization")).toBe("Bearer token-da-sessao");
+    expect(new Headers(spy.mock.calls[2]![1]?.headers).get("authorization")).toBeNull();
+  });
+
+  it("arquivo acima do teto de mídia é recusado", async () => {
+    const { pedido } = baixarCom(new Response("x", { headers: { "content-length": "52428801" } }));
+    await expect(pedido).rejects.toThrow(/media exceeds/);
   });
 });
 
