@@ -87,8 +87,10 @@ um deles, rode `pnpm skills:sync`, que regrava a cópia que vai dentro da imagem
 - `references/pelo-mcp/inventario.md`: o que a instalação tem e em que estado está.
 - `references/pelo-mcp/fila-e-atencao.md`: o que precisa de atenção agora, atribuir e criar tarefa.
 - `references/pelo-mcp/cadastro-e-agenda.md`: cadastrar contato, abrir negócio, mover de etapa e marcar compromisso.
+- `references/pelo-mcp/retornos-e-follow-up.md`: marcar retorno para um contato e inscrever num fluxo de follow-up.
 - `references/pelo-mcp/retrato-do-funil.md`: os números do funil que dá para medir e os que não dá.
-- `references/pelo-mcp/diagnostico-do-assistente.md`: o assistente de IA não responde ou o teste falha.
+- `references/pelo-mcp/diagnostico-do-assistente.md`: o assistente de IA não responde ou o teste falha, e o que o cala.
+- `references/pelo-mcp/ajustar-o-assistente.md`: mudar as instruções de um assistente por rascunho, teste e publicação a pedido.
 
 Para a pessoa que vai ligar uma IA ao servidor MCP (criar o token, escolher as permissões e configurar o cliente), use `references/conectar-uma-ia.md`.
 

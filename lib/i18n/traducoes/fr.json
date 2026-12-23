@@ -17939,5 +17939,8 @@
   "Abrir o projeto no GitHub": "Ouvrir le projet sur GitHub",
   "Já dei / não mostrar de novo": "C'est fait / ne plus afficher",
   "Não pausar a IA antes da primeira resposta do contato (prospecção externa)": "Ne pas mettre l'IA en pause avant la première réponse du contact (prospection externe)",
-  "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "S'applique à toute conversation que votre équipe commence sur ce compte, jusqu'à la première réponse du contact. Ensuite, chaque message envoyé en dehors du CRM met l'IA en pause comme d'habitude."
+  "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "S'applique à toute conversation que votre équipe commence sur ce compte, jusqu'à la première réponse du contact. Ensuite, chaque message envoyé en dehors du CRM met l'IA en pause comme d'habitude.",
+  "Tokens no período": "Tokens sur la période",
+  "de entrada (com o cache)": "en entrée (cache compris)",
+  "de saída": "en sortie"
 }
