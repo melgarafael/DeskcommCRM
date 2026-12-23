@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { NextRequest } from "next/server";
 
+import { redigirTextoDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
 import { PROVEDOR_DO_JEV } from "@/lib/ai/decisao/credencial";
@@ -147,6 +148,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     const chamadaSemPonto = [PEDIDOS_DO_CLIENTE, CONFERENCIA_DE_CAMPO].find((c) => c.purpose === l.purpose);
     return {
       ...l,
+      error_message: l.error_message && redigirTextoDoProvedor(l.error_message),
       // O nome de gente do ponto. Sem isto a tela mostraria `flywheel_judge`, e
       // o operador não tem por que saber o que é isso. A chamada do Jev que não
       // é de ponto nenhum (os pedidos do cliente) tem o nome dela.

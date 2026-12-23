@@ -65,6 +65,21 @@ describe("registrarChamadaDeIa", () => {
     ]);
   });
 
+  it("a mensagem do provedor é gravada com a redação do motor", async () => {
+    const { admin, linhas } = adminQueGrava();
+    await registrarChamadaDeIa(admin, {
+      organization_id: "org-1",
+      purpose: "x",
+      model: "m",
+      input_tokens: 0,
+      output_tokens: 0,
+      cost_cents: 0,
+      latency_ms: 1,
+      erro: { message: `recusada: sk-${"a1".repeat(12)}` },
+    });
+    expect(linhas[0]!.row.error_message).toBe("recusada: [CHAVE]");
+  });
+
   it("falha vira status erro com o código canônico do motor", async () => {
     const { admin, linhas } = adminQueGrava();
     await registrarChamadaDeIa(admin, {
