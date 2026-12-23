@@ -22,6 +22,11 @@ describe("layout HTML — storage privado", () => {
   });
   it("com controle positivo de existência, a sessão não lê nem o próprio arquivo nem o de outro tenant", () => {
     expect(sql(`select count(*) from storage.objects where bucket_id='${BUCKET_LAYOUTS}';`)).toBe("2");
-    expect(countAs(GOV_VIEWER, `select count(*) from storage.objects where bucket_id='${BUCKET_LAYOUTS}';`)).toBe(0);
+    const ler = () => countAs(GOV_VIEWER, `select count(*) from storage.objects where bucket_id='${BUCKET_LAYOUTS}';`);
+    // O stub pode negar já no GRANT; o Supabase real também aplica RLS.
+    // As duas negações contam, mas um erro inesperado continua vermelho.
+    if (sql("select has_table_privilege('authenticated', 'storage.objects', 'select');") === "f") {
+      expect(ler).toThrow(/permission denied for table objects/);
+    } else expect(ler()).toBe(0);
   });
 });

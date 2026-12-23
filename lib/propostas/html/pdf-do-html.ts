@@ -1,5 +1,6 @@
 import { chromium, type Browser } from "playwright-core";
 import { request } from "node:http";
+import { AJUSTAR_TEXTO } from "./ajustar-texto.mjs";
 
 const LIMITE_MS = 10_000;
 let fila: Promise<unknown> = Promise.resolve();
@@ -53,6 +54,8 @@ export function gerarPdfDoHtml(html: string): Promise<Buffer> {
       const pagina = await contexto.newPage();
       pagina.setDefaultTimeout(Math.max(1, prazo - Date.now()));
       await pagina.setContent(html, { waitUntil: "load", timeout: Math.max(1, prazo - Date.now()) });
+      await pagina.emulateMedia({ media: "print" });
+      await pagina.evaluate(AJUSTAR_TEXTO);
       const pdf = await pagina.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true });
       if (expirou) throw new Error("Tempo limite para gerar o PDF da proposta.");
       return Buffer.from(pdf);

@@ -5,8 +5,22 @@ import { extractPdfText } from "@/lib/ai/rag/extractors/pdf";
 import { gerarPdfDoHtml } from "./pdf-do-html";
 import { validarHtmlDoModelo } from "./validar-html";
 import { substituirVariaveisEmHtml } from "../documento/variaveis";
+import { chromium } from "playwright-core";
+import { AJUSTAR_TEXTO } from "./ajustar-texto.mjs";
 
 describe("PDF de HTML", () => {
+  it("ajusta somente o texto marcado, com JavaScript da página ainda bloqueado", async () => {
+    const browser = await chromium.launch();
+    try {
+      const contexto = await browser.newContext({ javaScriptEnabled: false });
+      const pagina = await contexto.newPage();
+      await pagina.setContent('<span data-fit-text="true" style="display:block;width:80px;white-space:nowrap;font-size:30px">Nome completo do cliente</span><script>document.body.dataset.executou="sim"</script>');
+      expect(await pagina.locator("span").evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+      await pagina.evaluate(AJUSTAR_TEXTO);
+      expect(await pagina.locator("span").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+      expect(await pagina.locator("body").getAttribute("data-executou")).toBeNull();
+    } finally { await browser.close(); }
+  });
   it("preenche dados reais como texto e preserva pendências no PDF", async () => {
     const validado = validarHtmlDoModelo('<style>@page { size: A4; } h1 { color: #123456; }</style><h1>Proposta</h1><p>{{client.name}} — {{lead.plano}}</p>');
     expect(validado.ok).toBe(true);

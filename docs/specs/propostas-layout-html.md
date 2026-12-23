@@ -5,6 +5,26 @@ HTML vazio mantém o PDF padrão. O editor existente em Configurações →
 Propostas → Modelos permite colar HTML, enviar um arquivo e vincular imagens
 por seus nomes (`logo.png` ou `./logo.png`, inclusive `url()` no CSS).
 
+## Mapeamento dos campos
+
+A seção **Mapear campos do HTML** encontra elementos marcados com
+`data-field="nome"` e placeholders como `{{nome}}`. Para cada um, a pessoa
+escolhe um campo do cliente, da proposta ou do negócio, inclusive campos
+personalizados dos funis. A escolha vira `{{client.name}}`, `{{lead.chave}}`
+ou outra variável canônica dentro do HTML. Não há uma segunda tabela de
+mapeamento: salvar/reabrir, prévia e envio leem o mesmo conteúdo. Unidades
+em volta de um placeholder, como `%` ou `kWh`, são preservadas.
+
+O parser do editor não insere o HTML no DOM e não executa scripts nem busca
+imagens. Scripts e formulários de um editor manual devem sair da versão
+para impressão. As fórmulas do editor manual não são executadas: valores
+calculados devem vir dos dados do negócio, conforme a fase própria do PRD.
+
+Os marcadores mapeados recebem `data-fit-text="true"`. O renderizador aplica
+apenas seu ajuste fixo de fonte, com limite de elementos e iterações, após
+carregar as fontes e usar o CSS de impressão. JavaScript do HTML continua
+desativado. Classes e cores do template continuam definidas pelo autor.
+
 ## Limites e armazenamento
 
 - HTML: até 2 MB, profundidade até 128. Script, eventos HTML, frames,

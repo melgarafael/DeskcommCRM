@@ -12,6 +12,7 @@ import type { ApiSuccess } from "@/lib/api/wrappers";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import type { NegocioParaProposta } from "@/lib/propostas/buscar-negocios";
 import { MAXIMO_HTML_LAYOUT, MAXIMO_RECURSOS_LAYOUT } from "@/lib/propostas/html/recursos-identidade";
+import { camposMapeaveisDoHtml, mapearCampoDoHtml } from "@/lib/propostas/html/mapear-campos";
 import {
   rotuloDaVariavel,
   rotulosDoNegocio,
@@ -116,6 +117,12 @@ export function EditorDeModelo({
     return [...achadas];
   }, [modelo]);
 
+  const htmlAtual = modelo?.layoutHtml ?? "";
+  const camposDoHtml = useMemo(() => {
+    try { return { campos: camposMapeaveisDoHtml(htmlAtual), erro: null }; }
+    catch (erro) { return { campos: [], erro: erro instanceof Error ? erro.message : "Não foi possível identificar os campos do HTML." }; }
+  }, [htmlAtual]);
+
   /**
    * C4 — o que o sistema calcula sozinho não é pergunta ao cliente: sai do
    * quadro "Este modelo vai pedir ao cliente:". O resto (briefing, prazo,
@@ -128,6 +135,7 @@ export function EditorDeModelo({
 
   if (!modelo) return <div className="p-6">{t("Carregando…")}</div>;
   const somenteLeitura = modelo.origem === "plataforma";
+  const variaveisDisponiveis = [...new Set([...Object.keys(ROTULO_DA_VARIAVEL), ...Object.keys(rotulosDoNegocioDoFunil)])];
 
   const mudarSecao = (i: number, patch: Partial<Secao>) =>
     setModelo((m) => m && { ...m, sections: m.sections.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
@@ -274,6 +282,29 @@ export function EditorDeModelo({
           <Button type="button" variant="outline" disabled={somenteLeitura || !modelo.layoutHtml || !imagens.length || enviandoImagens || gerandoPrevia} onClick={() => void enviarImagens()}>
             {enviandoImagens ? t("Enviando…") : t("Vincular imagens ao layout")}
           </Button>
+          {camposDoHtml.erro ? <p role="alert" className="text-sm text-destructive">{t(camposDoHtml.erro)}</p> : null}
+          {camposDoHtml.campos.length ? (
+            <section aria-label={t("Mapear campos do HTML")} className="space-y-3 border-t pt-3">
+              <h2 className="text-sm font-medium">{t("Mapear campos do HTML")}</h2>
+              <p className="text-xs text-muted-foreground">{t("Escolha qual dado do CRM preenche cada campo. O vínculo fica salvo no modelo e vale para a prévia e para o envio.")}</p>
+              {camposDoHtml.campos.map((campo) => (
+                <label key={`${campo.tipo}:${campo.chave}`} className="grid gap-1 text-sm sm:grid-cols-[minmax(8rem,1fr)_2fr] sm:items-center">
+                  <span>{campo.chave.replaceAll("_", " ")}</span>
+                  <select aria-label={`${t("Preencher campo")} ${campo.chave}`} className="min-w-0 rounded-md border bg-background p-2 text-sm" value={campo.variavel ?? ""} disabled={somenteLeitura || gerandoPrevia || enviandoImagens} onChange={(e) => {
+                    try {
+                      const html = mapearCampoDoHtml(modelo.layoutHtml ?? "", campo, e.target.value);
+                      setModelo({ ...modelo, layoutHtml: html });
+                      setPdfPrevia(null);
+                    } catch (erro) { setErros([{ campo: "layout_html", mensagem: erro instanceof Error ? erro.message : "Não foi possível identificar os campos do HTML." }]); }
+                  }}>
+                    <option value="" disabled>{t("Escolha um campo do CRM")}</option>
+                    {campo.variavel && !variaveisDisponiveis.includes(campo.variavel) ? <option value={campo.variavel} disabled>{t("Escolha um campo do CRM")}</option> : null}
+                    {variaveisDisponiveis.map((v) => <option key={v} value={v}>{rotulosDoNegocioDoFunil[v] ?? t(rotuloDaVariavel(v))} — {`{{${v}}}`}</option>)}
+                  </select>
+                </label>
+              ))}
+            </section>
+          ) : modelo.layoutHtml ? <p className="text-xs text-muted-foreground">{t("Não encontrei campos no HTML. Use marcadores como {{nome}} ou elementos com data-field para mapear os dados.")}</p> : null}
           {modelo.layoutHtml ? (
             <div className="space-y-2 border-t pt-3">
               <p className="text-sm font-medium">{t("Prévia com um negócio")}</p>
@@ -308,6 +339,8 @@ export function EditorDeModelo({
               ))}
             </ul>
           </div>
+        ) : modelo.layoutHtml ? (
+          <p className="text-sm text-muted-foreground">{t("Confira na prévia se todos os campos necessários foram preenchidos.")}</p>
         ) : (
           <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
             {t("Este modelo quase não pede nada ao cliente: a IA não saberá o que perguntar. Troque por {{campo}} o que muda de um projeto para outro.")}
@@ -353,7 +386,7 @@ export function EditorDeModelo({
       <aside className="space-y-2 text-sm">
         <h2 className="font-medium">{t("Variáveis disponíveis")}</h2>
         <ul className="space-y-1">
-          {[...new Set([...Object.keys(ROTULO_DA_VARIAVEL), ...Object.keys(rotulosDoNegocioDoFunil)])].map((variavel) => (
+          {variaveisDisponiveis.map((variavel) => (
             <li key={variavel} className="flex items-center justify-between gap-1">
               <span><code className="text-xs">{`{{${variavel}}}`}</code> — <RotuloDaVariavel caminho={variavel} rotulos={rotulosDoNegocioDoFunil} /></span>
               <Button type="button" size="sm" variant="ghost" aria-label={`${t("Copiar variável")} ${variavel}`} onClick={() => {

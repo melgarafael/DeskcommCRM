@@ -15644,5 +15644,12 @@
   "Envie de 1 a 20 imagens para o layout.": "Upload 1 to 20 images for the layout.",
   "Envie imagens com nomes diferentes, sem pastas.": "Upload images with different names, without folders.",
   "Envie imagens PNG, JPG, GIF, WebP ou SVG sem conteúdo externo.": "Upload PNG, JPG, GIF, WebP or SVG images without external content.",
-  "O HTML não usa nenhuma das imagens enviadas. Confira os nomes dos arquivos.": "The HTML does not use any uploaded images. Check the file names."
+  "O HTML não usa nenhuma das imagens enviadas. Confira os nomes dos arquivos.": "The HTML does not use any uploaded images. Check the file names.",
+  "Mapear campos do HTML": "Map HTML fields",
+  "Escolha qual dado do CRM preenche cada campo. O vínculo fica salvo no modelo e vale para a prévia e para o envio.": "Choose which CRM value fills each field. The mapping is saved in the template and used for previews and sending.",
+  "Preencher campo": "Fill field",
+  "Escolha um campo do CRM": "Choose a CRM field",
+  "Não encontrei campos no HTML. Use marcadores como {{nome}} ou elementos com data-field para mapear os dados.": "No fields found in the HTML. Use placeholders such as {{nome}} or elements with data-field to map the values.",
+  "Não foi possível identificar os campos do HTML.": "Could not identify the HTML fields.",
+  "Confira na prévia se todos os campos necessários foram preenchidos.": "Check the preview to confirm that all required fields have been filled in."
 }

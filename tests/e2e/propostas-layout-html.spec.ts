@@ -16,7 +16,7 @@ const slug = `empresa_${marca}`;
 const cliente = (url: string, chave: string) => createClient(url, chave, { auth: { autoRefreshToken: false, persistSession: false } });
 let admin: ReturnType<typeof cliente>;
 let creds: Creds;
-let pipeline = "", contato = "", lead = "", template = "";
+let pipeline = "", contato = "", lead = "", template = "", proposta = "";
 let settings: Record<string, unknown>;
 let flag: Record<string, unknown> | null;
 const imagens: string[] = [];
@@ -54,6 +54,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (!admin || !creds) return;
   if (imagens.length) await admin.storage.from("proposta-layouts").remove(imagens.map((nome) => `${creds.org_id}/${nome}`));
+  if (proposta) await admin.from("crm_proposals").delete().eq("organization_id", creds.org_id).eq("id", proposta);
   if (template) await admin.from("proposal_templates").delete().eq("organization_id", creds.org_id).eq("id", template);
   if (lead) await admin.from("crm_leads").delete().eq("organization_id", creds.org_id).eq("id", lead);
   if (contato) await admin.from("contacts").delete().eq("organization_id", creds.org_id).eq("id", contato);
@@ -76,7 +77,9 @@ test("vincular imagem, conferir PDF com negócio e salvar o layout", async ({ pa
   await page.goto("/app/settings/tenant/proposals/modelos");
   await page.getByRole("listitem").filter({ hasText: `Modelo ${marca}` }).getByRole("link", { name: "Editar", exact: true }).click();
   const html = page.getByLabel("Layout HTML personalizado", { exact: true });
-  await html.fill('<style>@page {size:A4;margin:20mm} h1{color:#1646a0} img{width:80px}</style><img src="logo.svg"><h1>Proposta comercial</h1><p>{{client.name}}</p><p>{{lead.titulo}}</p>');
+  await html.fill('<style>@page {size:A4;margin:20mm} h1{color:#1646a0} img{width:80px}</style><img src="logo.svg"><h1>Proposta comercial</h1><p data-field="cliente">{{cliente}}</p><p data-field="negocio">{{negocio}}</p>');
+  await page.getByRole("combobox", { name: "Preencher campo cliente", exact: true }).selectOption("client.name");
+  await page.getByRole("combobox", { name: "Preencher campo negocio", exact: true }).selectOption("lead.titulo");
   await page.getByLabel("Imagens do layout", { exact: true }).setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" fill="#1646a0"/></svg>') });
   await page.getByRole("button", { name: "Vincular imagens ao layout", exact: true }).click();
   await expect(html).toHaveValue(/cid:/);
@@ -86,10 +89,14 @@ test("vincular imagem, conferir PDF com negócio e salvar o layout", async ({ pa
   await page.getByRole("button", { name: "Buscar", exact: true }).click();
   await page.getByLabel("Negócio para prévia", { exact: true }).selectOption(lead);
   const respostaPdf = page.waitForResponse((r) => r.url().endsWith("/api/v1/proposals/previa-html") && r.request().method() === "POST");
+  const inicio = Date.now();
   await page.getByRole("button", { name: "Gerar prévia em PDF", exact: true }).click();
   const pdf = await respostaPdf;
   expect(pdf.status()).toBe(200);
   const bytes = await pdf.body();
+  const duracao = Date.now() - inicio;
+  writeFileSync(`${evidencia}/medicoes.json`, JSON.stringify({ duracao_ms: duracao, bytes_pdf: bytes.length, dados: "sintéticos", renderizador: "Docker isolado por socket" }, null, 2));
+  expect(duracao).toBeLessThanOrEqual(5_000);
   writeFileSync(`${evidencia}/previa-com-imagem.pdf`, bytes);
   const texto = await extractPdfText(bytes);
   expect(texto).toContain("Proposta comercial");
@@ -103,8 +110,27 @@ test("vincular imagem, conferir PDF com negócio e salvar o layout", async ({ pa
   expect(salvo.error).toBeNull();
   expect(salvo.data!.layout_html).toContain("cid:");
   expect(salvo.data!.layout_html).not.toContain("base64");
+
+  await page.goto(`/app/proposals/novo?lead_id=${lead}`);
+  await page.locator("#titulo-input").fill(`Proposta ${marca}`);
+  await page.getByRole("button", { name: "Criar e abrir editor", exact: true }).click();
+  await page.waitForURL(/\/proposals\/[a-f0-9-]{36}$/);
+  proposta = page.url().split("/").pop()!;
+  await page.locator("select").filter({ has: page.locator(`option[value="${slug}"]`) }).selectOption(slug);
+  await expect(page.getByText("Esta proposta usa o layout HTML do modelo. Abra a prévia em PDF para conferir o documento.", { exact: true })).toBeVisible();
+  const respostaDaProposta = page.waitForResponse((r) => r.url().endsWith(`/api/v1/proposals/${proposta}/previa`));
+  await page.getByRole("button", { name: "Ver como o cliente recebe", exact: true }).click();
+  const previaDaProposta = await respostaDaProposta;
+  expect(previaDaProposta.status()).toBe(200);
+  const bytesDaProposta = await previaDaProposta.body();
+  writeFileSync(`${evidencia}/previa-da-proposta-com-imagem.pdf`, bytesDaProposta);
+  expect(await extractPdfText(bytesDaProposta)).toBe(texto);
+  await page.screenshot({ path: `${evidencia}/proposta-com-layout-html.png`, fullPage: true });
+
   await page.goto(`/app/settings/tenant/proposals/modelos/${slug}`);
   await expect(html).toHaveValue(/cid:/);
+  await expect(page.getByRole("combobox", { name: "Preencher campo cliente", exact: true })).toHaveValue("client.name");
+  await expect(page.getByRole("combobox", { name: "Preencher campo negocio", exact: true })).toHaveValue("lead.titulo");
   await html.fill('<script>alert("x")</script>');
   await page.getByRole("button", { name: "Salvar modelo", exact: true }).click();
   await expect(page.getByText("Elemento não permitido: script.", { exact: true })).toBeVisible();

@@ -78,6 +78,17 @@ describe("EditorDeModelo", () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it("mapeia um campo do designer para um campo do negócio e salva o vínculo no HTML", async () => {
+    get.mockResolvedValueOnce({ data: { ...MODELO_EMPRESA, layoutHtml: '<span data-field="economia">{{economia}}</span>' } });
+    render(<EditorDeModelo slug="ecommerce" camposDoFunil={[{ key: "economia_mensal", label: "Economia mensal", type: "currency" }]} />);
+    const campo = await screen.findByRole("combobox", { name: "Preencher campo economia", exact: true });
+    fireEvent.change(campo, { target: { value: "lead.economia_mensal" } });
+    expect((await screen.findByLabelText("Layout HTML personalizado") as HTMLTextAreaElement).value).toContain("{{lead.economia_mensal}}");
+    expect(campo).toHaveValue("lead.economia_mensal");
+    fireEvent.click(screen.getByRole("button", { name: "Salvar modelo" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ layout_html: expect.stringContaining("{{lead.economia_mensal}}") })));
+  });
+
   it("permite dispensar itens no modelo e grava a escolha", async () => {
     render(<EditorDeModelo slug="ecommerce" />);
     const opcao = await screen.findByRole("checkbox", { name: "Mostrar tabela de itens e total na proposta" });

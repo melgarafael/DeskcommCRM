@@ -91,6 +91,14 @@
       "type": "tabela",
       "label": "Storage privado proposta-layouts",
       "sublabel": "caminho org da sessão/UUID; sem policy direta; até 5 MB somados; SVG validado"
+    },
+    {
+      "id": "mapeamento",
+      "lane": "tela",
+      "col": 2,
+      "type": "frontend",
+      "label": "Mapear campos do HTML",
+      "sublabel": "camposMapeaveisDoHtml + mapearCampoDoHtml; seleção de variáveis do CRM, sem executar o HTML"
     }
   ],
   "edges": [
@@ -165,6 +173,24 @@
       "from": "storage",
       "to": "previa",
       "label": "Mesma incorporação de imagens e limite agregado"
+    },
+    {
+      "id": "e13",
+      "from": "editor",
+      "to": "mapeamento",
+      "label": "Encontra data-field e placeholders no arquivo"
+    },
+    {
+      "id": "e14",
+      "from": "mapeamento",
+      "to": "modelo",
+      "label": "Grava variáveis canônicas no próprio HTML"
+    },
+    {
+      "id": "e15",
+      "from": "modelo",
+      "to": "mapeamento",
+      "label": "Reabrir o modelo recupera os vínculos"
     }
   ],
   "cards": [
