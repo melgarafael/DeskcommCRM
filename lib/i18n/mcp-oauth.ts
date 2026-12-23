@@ -27,10 +27,18 @@ export const TEXTOS_MCP_OAUTH = {
   "Consultar contatos, conversas, negócios e relatórios.": {
     es: "Consultar contactos, conversaciones, negocios e informes.",
   },
+  "Ler as instruções dos assistentes de IA, os aprendizados anotados e o registro do que o assistente fez em cada conversa.":
+    {
+      es: "Leer las instrucciones de los asistentes de IA, los aprendizajes anotados y el registro de lo que el asistente hizo en cada conversación.",
+    },
   "Ler e alterar": { es: "Leer y modificar" },
   "Também criar e alterar contatos, negócios, agenda, tarefas e automações, como um administrador.": {
     es: "También crear y modificar contactos, negocios, agenda, tareas y automatizaciones, como un administrador.",
   },
+  "Nos assistentes de IA, preparar e testar rascunhos. Publicar, voltar a uma versão anterior e anotar aprendizado continuam sendo feitos por você, na tela do CRM.":
+    {
+      es: "En los asistentes de IA, preparar y probar borradores. Publicar, volver a una versión anterior y anotar aprendizajes los sigues haciendo tú, en la pantalla del CRM.",
+    },
   "Também gravar a ficha direto e comandar o atendimento": {
     es: "También guardar la ficha directamente y controlar la atención",
   },

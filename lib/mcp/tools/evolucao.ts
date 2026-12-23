@@ -220,6 +220,7 @@ export const crmSaveOrgMemory: McpToolDefinition<typeof gravarMemoriaInputShape>
   requiresRole: "ai_operator",
   requiresScope: "mcp:write",
   escopoDeConfiguracao: "config:write",
+  foraDaConexao: true,
   handler: async (input, ctx) => {
     const { data, error } = await ctx.supabase
       .from("org_memory_entries")

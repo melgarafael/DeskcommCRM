@@ -4,7 +4,7 @@ Serve para quando a pessoa pede para melhorar, corrigir ou reescrever o que um a
 
 ## Antes de começar
 
-`crm_get_guide` sem argumentos devolve `seu_token`: `papel`, `escreve` e `configura`. Todas as ferramentas de assistente deste roteiro pedem papel `admin`. Ler uma versão ou as anotações da empresa pede ainda `configura.le: true`; gravar rascunho, testar, publicar e voltar atrás pedem `escreve: true` e `configura.altera: true`. Sem isso a chamada é recusada: pare e diga que o trabalho pede um token de administrador com `config:read` e `config:write`.
+`crm_get_guide` sem argumentos devolve `seu_token`: `papel`, `escreve` e `configura`. As ferramentas de assistente daqui pedem papel `admin`. Ler versão ou anotações da empresa pede `configura.le: true`; rascunho e teste, `configura.altera: true`; publicar e voltar atrás, `configura.publica: true`. Na conexão por autorização `publica` é `false`: entregue o rascunho testado e diga que publicar é na tela Agentes ou com token de administrador com `config:write`. O que faltar é recusado.
 
 Se o assistente não responde a ninguém, o problema raramente é o texto: use antes o roteiro `diagnostico-do-assistente`.
 
@@ -25,7 +25,7 @@ Se o assistente não responde a ninguém, o problema raramente é o texto: use a
 
 ## O que faz uma instrução funcionar aqui
 
-- O texto do assistente é uma camada. O sistema acrescenta regras próprias (apresentar-se como assistente virtual, respeitar o pedido de parar) e confere cada resposta antes de enviar. Repetir essas regras só gasta espaço.
+- O texto do assistente é uma camada. O sistema acrescenta regras próprias (apresentar-se como assistente virtual, respeitar o pedido de parar) e confere cada resposta antes de enviar.
 - Escreva com o vocabulário do cliente. Nome de ferramenta, "lead", "etapa" e termos de sistema costumam fazer a resposta ser barrada. Diga o que fazer ("ofereça horários", "consulte os materiais"), não o nome da ferramenta.
 - Passagem para uma pessoa por situação, não por nome. "Encaminhe tudo ao gerente" faz o assistente parar de usar a agenda.
 - Não use marcadores entre chaves para nome ou empresa: o sistema não os substitui.

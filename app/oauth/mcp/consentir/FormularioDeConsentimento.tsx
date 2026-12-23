@@ -116,6 +116,9 @@ export function FormularioDeConsentimento({
           <span>
             <strong>{t("Somente ler")}</strong>
             <span className="block text-muted-foreground">{t("Consultar contatos, conversas, negócios e relatórios.")}</span>
+            <span className="block text-muted-foreground" data-testid="consentimento-assistente-leitura">
+              {t("Ler as instruções dos assistentes de IA, os aprendizados anotados e o registro do que o assistente fez em cada conversa.")}
+            </span>
           </span>
         </label>
         {escritaOferecida ? (
@@ -133,6 +136,9 @@ export function FormularioDeConsentimento({
               <strong>{t("Ler e alterar")}</strong>
               <span className="block text-muted-foreground">
                 {t("Também criar e alterar contatos, negócios, agenda, tarefas e automações, como um administrador.")}
+              </span>
+              <span className="block text-muted-foreground" data-testid="consentimento-assistente-rascunho">
+                {t("Nos assistentes de IA, preparar e testar rascunhos. Publicar, voltar a uma versão anterior e anotar aprendizado continuam sendo feitos por você, na tela do CRM.")}
               </span>
               <span className="block font-medium" data-testid="consentimento-envio">
                 {t("E enviar mensagens de WhatsApp e materiais diretamente aos seus clientes, em nome da empresa.")}

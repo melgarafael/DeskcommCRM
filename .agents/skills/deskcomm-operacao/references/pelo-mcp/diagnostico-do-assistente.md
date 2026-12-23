@@ -6,7 +6,7 @@ Estas leituras não mostram o registro do servidor, a credencial do provedor de 
 
 ## Antes de começar
 
-`crm_get_guide` sem argumentos devolve `seu_token`: `papel`, `escreve` e `configura`. Os passos 1 e 4 e a busca do passo 6 aceitam `agent`. O resto pede `admin`; ler turnos, versão e materiais (passos 3, 5 e 6) pede ainda `configura.le: true`, e o teste do passo 7, `escreve: true` e `configura.altera: true`. Sem isso, faça o que der e diga o que falta: token de administrador com `config:read` (e `config:write` para o teste).
+`crm_get_guide` sem argumentos devolve `seu_token`: `papel`, `escreve` e `configura`. Os passos 1 e 4 e a busca do passo 6 aceitam `agent`. O resto pede `admin`; ler turnos, versão e materiais (3, 5 e 6) pede `configura.le: true`, e o teste do passo 7, `configura.altera: true`. Sem isso, faça o que der e diga o que falta: a conexão por autorização, ou token de administrador com `config:read` (e `config:write` para o teste).
 
 Sem assistente ou cliente, pergunte.
 

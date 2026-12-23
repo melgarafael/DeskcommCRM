@@ -504,11 +504,21 @@ Para o dono corrigir, por um aplicativo conectado com token, como o assistente r
 `lib/ai/agents/edicao.ts` e `lib/ai/agents/teste-da-versao.ts`.
 
 Ler e alterar a configuração do assistente pede ainda a permissão de configuração do token. A ferramenta a
-declara em `escopoDeConfiguracao` (`lib/mcp/types.ts`), e `lib/mcp/server.ts` a cobra depois do escopo da
-ferramenta (`requiresScope`) e antes do papel dela (`requiresRole`), junto do papel de administrador:
-`config:read` para ler e `config:write` para alterar. É o escopo e o papel que a rota da API de mesmo efeito
-pede do token (`scope` e `tokenRole` em `resolveAuthDual`, `lib/api/auth-dual.ts`), na mesma ordem: o escopo,
-depois o papel. O MCP pede, a mais que a rota, o `requiresScope` da ferramenta (`mcp:read` ou `mcp:write`).
+declara em `escopoDeConfiguracao` (`lib/mcp/types.ts`), e `lib/mcp/server.ts` a confere depois do escopo da
+ferramenta (`requiresScope`) e antes do papel dela (`requiresRole`), pela regra de
+`lib/mcp/alcance-de-configuracao.ts` (`recusaDeConfiguracao`). Do token comum a regra pede o papel de
+administrador e `config:read` para ler ou `config:write` para alterar: é o escopo e o papel que a rota da API
+de mesmo efeito pede do token (`scope` e `tokenRole` em `resolveAuthDual`, `lib/api/auth-dual.ts`), na mesma
+ordem: o escopo, depois o papel. O MCP pede, a mais que a rota, o `requiresScope` da ferramenta (`mcp:read`
+ou `mcp:write`).
+
+A conexão por autorização (§2.2.1) é o token que o banco grava com `aud:mcp` e `role:admin`. Dela a regra pede
+o papel de administrador e o escopo de MCP: com `mcp:read` lê (as ferramentas de `config:read`) e com
+`mcp:write` salva rascunho e testa. As ferramentas marcadas com `foraDaConexao` em `lib/mcp/types.ts`
+(`crm_publish_ai_agent_version`, `crm_rollback_ai_agent` e `crm_save_org_memory`) a conexão não executa, com
+qualquer escopo: a recusa abre com um código próprio (`publicar_e_na_tela`, `voltar_versao_e_na_tela`,
+`aprendizado_e_na_tela`) e diz em qual tela a pessoa faz. `POST /api/v1/settings/api-tokens` responde 422 ao
+pedido de token com `aud:mcp`, como responde a `actor:module:` e a `integration:`.
 
 | Ferramenta | Rota da API de mesmo efeito |
 |---|---|
@@ -523,23 +533,30 @@ depois o papel. O MCP pede, a mais que a rota, o `requiresScope` da ferramenta (
 | `crm_list_knowledge_sources` | `GET /api/v1/ai/knowledge/sources` |
 | `crm_list_improvement_proposals` | `GET /api/v1/ai/evolution` e `GET /api/v1/ai/agents/{id}/proposals` |
 
-Listar os assistentes e criar um assistente pela API (`GET` e `POST /api/v1/ai/agents`) pedem do token a
-mesma dupla, porque a listagem da API devolve o `system_prompt` do cadastro. `crm_list_ai_agents` não devolve
-o texto das instruções e pede `mcp:read` e papel `admin`. Na sessão da tela, `resolveAuthDual` cobra só o
+Criar um assistente pela API (`POST /api/v1/ai/agents`) pede do token `config:write` e papel `admin`. Listar
+os assistentes pela API (`GET /api/v1/ai/agents`) pede `mcp:read` e papel de gerente, e o `system_prompt` de
+cada item sai para o token que lê a configuração (`config:read` e papel `admin`, a mesma regra de alcance) e
+para a sessão; para os demais tokens o item vem sem essa chave. `crm_list_ai_agents` não devolve o texto das
+instruções e pede `mcp:read` e papel `admin`. Na sessão da tela, `resolveAuthDual` cobra só o
 papel da rota (`role`): `scope` e `tokenRole` são lidos no ramo do token. A tabela e a regra são conferidas
 por `tests/unit/mcp-configuracao-pede-a-permissao-da-api.test.ts`.
 
-A recusa responde `Token missing required scope '<escopo>'.` e é gravada em `api_audit_log`
-(`mcp.tool_called`, `success: false`). O campo é lido só no servidor MCP: o turno do assistente
+A recusa do token comum responde `Token missing required scope '<escopo>'.` ou
+`Role '<papel>' insufficient (required: 'admin').`. Toda recusa é gravada em `api_audit_log`
+(`mcp.tool_called`, `success: false`), com o texto. O campo é lido só no servidor MCP: o turno do assistente
 (`lib/ai/runtime/tools.ts`) cobra `requiresRole` e `requiresScope`, como antes.
 
 As ferramentas da memória da empresa, dos materiais e das sugestões de melhoria seguem a mesma regra pelo
 servidor MCP:
 `crm_get_org_memory`, `crm_list_knowledge_sources` e `crm_list_improvement_proposals` pedem `config:read`, e
-`crm_save_org_memory` pede `config:write`. `crm_get_guide` informa em `seu_token.configura` (`le`, `altera`)
-o que o token alcança: `le` com `mcp:read`, `config:read` e papel `admin`; `altera` com `mcp:write`,
-`config:write` e papel `admin`. A conexão por autorização (OAuth) leva os escopos de `ESCOPOS_CONHECIDOS`
-(`lib/mcp/oauth/config.ts`), que não incluem `config:read` nem `config:write`.
+`crm_save_org_memory` pede `config:write`. `crm_get_guide` informa em `seu_token.configura` (`le`, `altera`,
+`publica`) o que o token alcança, pela mesma regra de alcance. No token comum: `le` com `mcp:read`,
+`config:read` e papel `admin`; `altera` e `publica` com `mcp:write`, `config:write` e papel `admin`. Na conexão
+por autorização de administrador: `le` com `mcp:read`, `altera` com `mcp:write` e `publica: false`, com uma
+`regra` no índice que diz onde concluir. A conexão por autorização (OAuth) leva os escopos de
+`ESCOPOS_CONHECIDOS` (`lib/mcp/oauth/config.ts`), que não incluem `config:read` nem `config:write`.
+
+Na tabela, o escopo de configuração é o que o token comum apresenta.
 
 | Tool | Escopo | O que faz |
 |---|---|---|

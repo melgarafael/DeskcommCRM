@@ -2,18 +2,24 @@
  * PELO MCP, CONFIGURAR O ASSISTENTE DE IA PEDE A PERMISSÃO DE CONFIGURAÇÃO DO TOKEN.
  *
  * A ferramenta que lê ou altera o que o assistente recebe como instrução
- * declara `escopoDeConfiguracao`. `lib/mcp/server.ts` cobra do token, além do
- * papel e do escopo de sempre, esse escopo e o papel de administrador: a mesma
- * dupla que a rota da API cobra do mesmo token (`scope` e `tokenRole` em
- * `resolveAuthDual`), na mesma ordem (o escopo, depois o papel).
+ * declara `escopoDeConfiguracao`, e quem decide se o token a alcança é a regra
+ * de `lib/mcp/alcance-de-configuracao.ts`, lida por `lib/mcp/server.ts`:
+ *   - do token comum, além do papel e do escopo de sempre, esse escopo e o
+ *     papel de administrador: a mesma dupla que a rota da API cobra do mesmo
+ *     token (`scope` e `tokenRole` em `resolveAuthDual`), na mesma ordem (o
+ *     escopo, depois o papel);
+ *   - da conexão por autorização (o token com `aud:mcp`), o papel de
+ *     administrador e o escopo de MCP: `mcp:read` lê, `mcp:write` prepara e
+ *     testa rascunho. As ferramentas marcadas com `foraDaConexao` ela não
+ *     executa, e a recusa diz em qual tela a pessoa faz.
  *
  * O turno do assistente que atende (`lib/ai/runtime/tools.ts`) não lê o campo:
  * com o token do turno ele segue lendo e anotando os aprendizados da empresa.
  *
- * Seis partes: a chamada pelo servidor de verdade, a paridade ferramenta a
- * ferramenta com as rotas da API, a varredura das rotas de `app/api/v1`, a
- * varredura de `lib/mcp/tools`, o turno do assistente e o índice do manual
- * (`crm_get_guide`).
+ * Sete partes: a chamada pelo servidor de verdade com o token comum, a mesma
+ * chamada com a conexão por autorização, a paridade ferramenta a ferramenta
+ * com as rotas da API, a varredura das rotas de `app/api/v1`, a varredura de
+ * `lib/mcp/tools`, o turno do assistente e o índice do manual (`crm_get_guide`).
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -23,7 +29,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Role } from "@/lib/auth/types";
-import type { McpAuthResult } from "@/lib/mcp/auth";
+import { ESCOPO_SO_MCP, type McpAuthResult } from "@/lib/mcp/auth";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
@@ -64,7 +70,8 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => bancoFalso() }
 const { createMcpServer } = await import("@/lib/mcp/server");
 const { allTools, getToolByName } = await import("@/lib/mcp/tools");
 const { pickToolsFromMcp } = await import("@/lib/ai/runtime/tools");
-const { crmGetGuide } = await import("@/lib/mcp/guia");
+const { crmGetGuide, REGRA_DA_CONEXAO_QUE_PREPARA, REGRA_DO_TOKEN_QUE_SO_LE } = await import("@/lib/mcp/guia");
+const { alcanceDeConfiguracao, recusaDeConfiguracao } = await import("@/lib/mcp/alcance-de-configuracao");
 
 type Escopo = NonNullable<McpToolDefinition["escopoDeConfiguracao"]>;
 
@@ -151,6 +158,19 @@ const FERRAMENTAS_DE_CONFIGURACAO: Record<string, FerramentaDeConfiguracao> = {
 };
 
 const LINHAS = Object.entries(FERRAMENTAS_DE_CONFIGURACAO);
+
+/**
+ * As ferramentas de `config:write`, em duas listas fechadas. Ferramenta nova de
+ * `config:write` entra numa delas à mão: a varredura da parte 5 reprova a que
+ * ficar sem lista e a que tiver a marca `foraDaConexao` diferente da lista.
+ */
+const PREPARAM = ["crm_save_ai_agent_draft", "crm_test_ai_agent_version"];
+/** Ações que podem mudar o que o assistente diz aos clientes: a conexão por autorização não as executa. */
+const FORA_DA_CONEXAO: Readonly<Record<string, string>> = {
+  crm_publish_ai_agent_version: "publicar_e_na_tela: ",
+  crm_rollback_ai_agent: "voltar_versao_e_na_tela: ",
+  crm_save_org_memory: "aprendizado_e_na_tela: ",
+};
 /** Uma linha por par ferramenta × rota. */
 const PARES = LINHAS.flatMap(([nome, { escopo, rotas }]) =>
   rotas.map(([arquivo, metodo]) => [nome, metodo, arquivo, escopo] as const),
@@ -185,6 +205,8 @@ async function chamarPelaRota(nome: string, args: Record<string, unknown>, papel
   await client.close();
   return resultado;
 }
+
+const fonteDoArquivo = (arquivo: string): string => readFileSync(join(process.cwd(), arquivo), "utf8");
 
 const textoDe = (resultado: unknown): string =>
   (resultado as { content?: Array<{ text: string }> }).content?.[0]?.text ?? "";
@@ -284,11 +306,145 @@ describe("servidor MCP — ferramenta de configuração pede o escopo de configu
 });
 
 // ---------------------------------------------------------------------------
-// 2. Paridade com a rota da API.
+// 2. Pelo servidor MCP, com a conexão por autorização.
+// ---------------------------------------------------------------------------
+
+/** Os escopos que o banco grava na conexão: os consentidos, o papel e a marca. */
+const SOMENTE_LER = ["mcp:read", "role:admin", ESCOPO_SO_MCP];
+const LER_E_ALTERAR = ["mcp:read", "mcp:write", "role:admin", ESCOPO_SO_MCP];
+const DE_LEITURA = LINHAS.filter(([, { escopo }]) => escopo === "config:read");
+const DE_ESCRITA = LINHAS.filter(([, { escopo }]) => escopo === "config:write");
+const QUE_PREPARAM = LINHAS.filter(([nome]) => PREPARAM.includes(nome));
+const FEITAS_NA_TELA = LINHAS.filter(([nome]) => nome in FORA_DA_CONEXAO);
+
+describe("servidor MCP — a conexão por autorização lê com mcp:read e prepara rascunho com mcp:write", () => {
+  it("as dez ferramentas estão na matriz: cinco de leitura, duas que preparam e três feitas na tela", () => {
+    expect(DE_LEITURA).toHaveLength(5);
+    expect(QUE_PREPARAM).toHaveLength(2);
+    expect(FEITAS_NA_TELA).toHaveLength(3);
+    expect(DE_LEITURA.length + QUE_PREPARAM.length + FEITAS_NA_TELA.length).toBe(LINHAS.length);
+  });
+
+  it.each(DE_LEITURA)('%s: "Somente ler" passa, sem config:read', async (nome, { args }) => {
+    const handler = espiarHandler(nome);
+
+    const resultado = await chamarPelaRota(nome, args, "admin", SOMENTE_LER);
+
+    expect(resultado.isError).toBeFalsy();
+    expect(handler).toHaveBeenCalledOnce();
+    expect(auditSpy.mock.lastCall?.[0]).toMatchObject({ toolName: nome, success: true });
+  });
+
+  it.each(DE_LEITURA)('%s: "Ler e alterar" passa', async (nome, { args }) => {
+    const handler = espiarHandler(nome);
+
+    const resultado = await chamarPelaRota(nome, args, "admin", LER_E_ALTERAR);
+
+    expect(resultado.isError).toBeFalsy();
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
+  it.each(DE_ESCRITA)('%s: "Somente ler" é recusada pelo escopo de escrita do MCP', async (nome, { args }) => {
+    const handler = espiarHandler(nome);
+
+    const resultado = await chamarPelaRota(nome, args, "admin", SOMENTE_LER);
+
+    expect(resultado.isError).toBe(true);
+    expect(textoDe(resultado)).toBe("Token missing required scope 'mcp:write'.");
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it.each(QUE_PREPARAM)('%s: "Ler e alterar" passa, sem config:write', async (nome, { args }) => {
+    const handler = espiarHandler(nome);
+
+    const resultado = await chamarPelaRota(nome, args, "admin", LER_E_ALTERAR);
+
+    expect(resultado.isError).toBeFalsy();
+    expect(handler).toHaveBeenCalledOnce();
+    expect(auditSpy.mock.lastCall?.[0]).toMatchObject({ toolName: nome, success: true });
+  });
+
+  it.each(FEITAS_NA_TELA)(
+    '%s: "Ler e alterar" recebe a recusa que diz onde a pessoa faz, e a recusa é auditada',
+    async (nome, { args }) => {
+      const handler = espiarHandler(nome);
+
+      const resultado = await chamarPelaRota(nome, args, "admin", LER_E_ALTERAR);
+
+      expect(resultado.isError).toBe(true);
+      const texto = textoDe(resultado);
+      expect(texto.startsWith(FORA_DA_CONEXAO[nome]!), texto).toBe(true);
+      expect(texto).toContain("por uma pessoa na tela");
+      expect(texto).toContain("token de administrador e a permissão config:write");
+      expect(handler).not.toHaveBeenCalled();
+      expect(auditSpy).toHaveBeenCalledOnce();
+      expect(auditSpy.mock.lastCall?.[0]).toMatchObject({ toolName: nome, success: false, errorMessage: texto });
+    },
+  );
+
+  it.each(FEITAS_NA_TELA)("%s: a conexão que carrega config:read e config:write recebe a mesma recusa", async (nome, { args }) => {
+    const handler = espiarHandler(nome);
+
+    const resultado = await chamarPelaRota(nome, args, "admin", [...LER_E_ALTERAR, "config:read", "config:write"]);
+
+    expect(resultado.isError).toBe(true);
+    expect(textoDe(resultado).startsWith(FORA_DA_CONEXAO[nome]!)).toBe(true);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  // O papel da conexão acompanha o de quem a autorizou (`escoposPeloVinculo`).
+  it.each(LINHAS)("%s: a conexão de quem deixou de administrar é recusada pelo papel", async (nome, { args }) => {
+    const handler = espiarHandler(nome);
+
+    const resultado = await chamarPelaRota(nome, args, "manager", LER_E_ALTERAR);
+
+    expect(resultado.isError).toBe(true);
+    expect(textoDe(resultado)).toBe(`Role 'manager' insufficient (required: '${PAPEL_DA_CONFIGURACAO}').`);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("a recusa de publicar diz que o rascunho continua salvo", () => {
+    const publicar = recusaDeConfiguracao(definicao("crm_publish_ai_agent_version"), LER_E_ALTERAR, "admin");
+    expect(publicar).toContain("O rascunho continua salvo.");
+  });
+
+  // Cada recusa nomeia a tela pelo que a tela mostra: o texto cai junto com o rótulo.
+  it.each([
+    ["crm_publish_ai_agent_version", "tela Agentes (menu Agente de IA)", "lib/navigation/catalogo.ts", 'label: "Agentes"'],
+    ["crm_publish_ai_agent_version", "botão Publicar", "app/app/ai/agents/[id]/_components/AgentForm.tsx", 't("Publicar")'],
+    ["crm_rollback_ai_agent", "tela Agentes (menu Agente de IA)", "lib/navigation/catalogo.ts", 'label: "Agente de IA"'],
+    ["crm_rollback_ai_agent", "aba Desempenho", "app/app/ai/agents/[id]/_components/AgentTabs.tsx", 't("Desempenho")'],
+    ["crm_rollback_ai_agent", "Histórico de versões", "app/app/ai/agents/[id]/_components/AgentTabs.tsx", 't("Histórico de versões")'],
+    ["crm_rollback_ai_agent", "botão Reverter", "app/app/ai/agents/[id]/_components/VersionHistory.tsx", 't("Reverter")'],
+    ["crm_save_org_memory", "tela Memória (Agente de IA › Ver tudo em IA)", "lib/navigation/catalogo.ts", 'label: "Memória"'],
+    ["crm_save_org_memory", "Ver tudo em IA", "lib/navigation/catalogo.ts", 'label: "Ver tudo em IA"'],
+    ["crm_save_org_memory", "botão Novo aprendizado", "app/app/ai/memory/_client.tsx", 't("Novo aprendizado")'],
+  ])("%s: a recusa cita «%s», e %s mostra esse rótulo", (nome, trecho, arquivo, rotulo) => {
+    expect(recusaDeConfiguracao(definicao(nome), LER_E_ALTERAR, "admin")).toContain(trecho);
+    expect(fonteDoArquivo(arquivo)).toContain(rotulo);
+  });
+
+  it("a regra reconhece a conexão pela marca que `lib/mcp/auth.ts` exporta", () => {
+    expect(alcanceDeConfiguracao([ESCOPO_SO_MCP, "mcp:read", "mcp:write"], "admin")).toEqual({
+      conexao: true,
+      le: true,
+      altera: true,
+      publica: false,
+    });
+    expect(alcanceDeConfiguracao(["mcp:read", "mcp:write"], "admin")).toEqual({
+      conexao: false,
+      le: false,
+      altera: false,
+      publica: false,
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 3. Paridade com a rota da API.
 // ---------------------------------------------------------------------------
 
 const METODOS: readonly Metodo[] = ["GET", "POST", "PATCH", "PUT", "DELETE"];
-const fonteDoArquivo = (arquivo: string): string => readFileSync(join(process.cwd(), arquivo), "utf8");
 
 /** O trecho do fonte que vai da declaração do método até a do método seguinte. */
 function corpoDoMetodo(fonte: string, metodo: string): string | null {
@@ -343,7 +499,7 @@ describe("paridade — a ferramenta pede do token o mesmo escopo e o mesmo papel
     }
   });
 
-  it("a API confere o escopo antes do papel, e o servidor MCP confere a dupla antes do papel da ferramenta", () => {
+  it("a API confere o escopo antes do papel, e o servidor MCP confere a configuração antes do papel da ferramenta", () => {
     const api = fonteDoArquivo("lib/api/auth-dual.ts");
     const escopoNaApi = api.indexOf("ensureScope(auth.scopes, scope)");
     const papelNaApi = api.indexOf("ensureRole(papelDoBearer, tokenRole ?? role)");
@@ -353,8 +509,7 @@ describe("paridade — a ferramenta pede do token o mesmo escopo e o mesmo papel
     const mcp = fonteDoArquivo("lib/mcp/server.ts");
     const ordem = [
       "ensureScope(auth.scopes, tool.requiresScope)",
-      "ensureScope(auth.scopes, tool.escopoDeConfiguracao)",
-      'ensureRole(auth.role, "admin")',
+      "recusaDeConfiguracao(tool, auth.scopes, auth.role)",
       "ensureRole(auth.role, tool.requiresRole)",
     ].map((trecho) => mcp.indexOf(trecho));
     expect(ordem.every((posicao) => posicao > 0)).toBe(true);
@@ -381,7 +536,7 @@ describe("paridade — a ferramenta pede do token o mesmo escopo e o mesmo papel
 });
 
 // ---------------------------------------------------------------------------
-// 3. Varredura das rotas: toda rota da API que cita tabela de instrução e aceita
+// 4. Varredura das rotas: toda rota da API que cita tabela de instrução e aceita
 //    token cobra a dupla de configuração.
 // ---------------------------------------------------------------------------
 
@@ -405,6 +560,9 @@ const tocaInstrucao = (fonte: string): boolean =>
 
 /** Porta que cita tabela de instrução, aceita token e não cobra a dupla, com o motivo. */
 const ROTAS_SEM_A_DUPLA: Readonly<Record<string, string>> = {
+  "GET app/api/v1/ai/agents/route.ts":
+    "Lista os assistentes para quem opera com `mcp:read`. O texto das instruções (`system_prompt`) sai só para " +
+    "o token que lê a configuração, pela regra de `lib/mcp/alcance-de-configuracao.ts`.",
   "GET app/api/v1/channel-sessions/[id]/route.ts":
     "Conta as versões ligadas ao canal para decidir entre apagar e arquivar; não devolve linha de versão.",
   "GET app/api/v1/conversations/[id]/passagens/route.ts":
@@ -476,6 +634,13 @@ describe("varredura — rota da API que cita tabela de instrução e aceita toke
     }
   });
 
+  it("a listagem de assistentes tira o system_prompt do item pela regra de alcance, e só ele", () => {
+    const listagem = corpoDoMetodo(fonteDoArquivo("app/api/v1/ai/agents/route.ts"), "GET") ?? "";
+    expect(cobrancaNoCorpo(listagem)).toEqual({ scope: "mcp:read", tokenRole: null });
+    expect(listagem).toContain('alcanceDeConfiguracao(authz.scopes ?? [], authz.papelDoToken ?? "viewer").le');
+    expect(listagem).toContain('campo !== "system_prompt"');
+  });
+
   it("CONTROLE POSITIVO: rota nova sobre tabela de instrução que aceita token com mcp:* é apanhada", () => {
     const corpo = (escopo: string, papel: string) =>
       "export async function GET(req) {\n  const a = await resolveAuthDual(req, {\n" +
@@ -497,14 +662,14 @@ describe("varredura — rota da API que cita tabela de instrução e aceita toke
 });
 
 // ---------------------------------------------------------------------------
-// 4. Varredura das ferramentas: a que toca uma tabela de instrução nasce com o campo.
+// 5. Varredura das ferramentas: a que toca uma tabela de instrução nasce com o campo.
 // ---------------------------------------------------------------------------
 
 /** Ferramenta de arquivo que toca tabela de instrução e não declara o campo, com o motivo. */
 const SEM_ESCOPO_DE_CONFIGURACAO: Readonly<Record<string, string>> = {
   crm_list_ai_agents:
     "Lista nome, canal, pausa e o número das versões de cada assistente, sem o texto das instruções. " +
-    "A listagem da API devolve também o `system_prompt` do cadastro, e por isso pede `config:read`.",
+    "A listagem da API entrega esse texto só ao token que lê a configuração.",
   crm_search_knowledge:
     "É a consulta aos materiais que o atendimento faz a cada resposta: o assistente e as integrações " +
     "que respondem clientes a chamam com `mcp:read`.",
@@ -559,12 +724,35 @@ describe("varredura — arquivo de lib/mcp/tools que toca tabela de instrução 
       expect(definicao(nome).escopoDeConfiguracao, nome).toBeUndefined();
       expect(motivo.length, nome).toBeGreaterThan(40);
     }
-    // A listagem do MCP não seleciona o texto das instruções; a da API seleciona.
+    // A listagem do MCP não seleciona o texto das instruções; a da API seleciona, e o entrega pela regra de alcance.
     const fonte = fonteDe("agentes.ts");
     const listagem = fonte.slice(fonte.indexOf('name: "crm_list_ai_agents"'), fonte.indexOf('name: "crm_get_ai_agent_version"'));
     expect(listagem.length).toBeGreaterThan(200);
     expect(listagem).not.toContain("system_prompt");
     expect(fonteDoArquivo("app/api/v1/ai/agents/route.ts")).toMatch(/const AGENT_COLUMNS =\s*"[^"]*\bsystem_prompt\b/);
+  });
+
+  it("toda ferramenta de config:write está numa das duas listas, e a marca foraDaConexao bate com a lista", () => {
+    const deEscrita = allTools.filter((t) => t.escopoDeConfiguracao === "config:write");
+    const naTela = Object.keys(FORA_DA_CONEXAO);
+    expect(deEscrita.map((t) => t.name).sort()).toEqual([...PREPARAM, ...naTela].sort());
+    expect(deEscrita.filter((t) => t.foraDaConexao === true).map((t) => t.name).sort()).toEqual([...naTela].sort());
+    // A marca é só de ferramenta de `config:write`.
+    expect(allTools.filter((t) => t.foraDaConexao && t.escopoDeConfiguracao !== "config:write").map((t) => t.name)).toEqual([]);
+  });
+
+  it("toda ferramenta com a marca tem a sua recusa escrita, com o código próprio na frente", () => {
+    for (const [nome, codigo] of Object.entries(FORA_DA_CONEXAO)) {
+      const texto = recusaDeConfiguracao(definicao(nome), LER_E_ALTERAR, "admin") ?? "";
+      expect(texto.startsWith(codigo), `${nome}: ${texto}`).toBe(true);
+    }
+    // Ferramenta com a marca e sem texto próprio recebe a recusa geral, nunca a passagem.
+    const semTexto = recusaDeConfiguracao(
+      { name: "crm_nova", requiresScope: "mcp:write", escopoDeConfiguracao: "config:write", foraDaConexao: true },
+      LER_E_ALTERAR,
+      "admin",
+    );
+    expect(semTexto).toMatch(/^feito_na_tela: /);
   });
 
   it("CONTROLE POSITIVO: ferramenta nova sobre tabela de instrução, sem o campo, é apanhada", () => {
@@ -583,7 +771,7 @@ describe("varredura — arquivo de lib/mcp/tools que toca tabela de instrução 
 });
 
 // ---------------------------------------------------------------------------
-// 5. O turno do assistente que atende.
+// 6. O turno do assistente que atende.
 // ---------------------------------------------------------------------------
 
 /** Os escopos do token do turno, como `lib/ai/runtime/agent.ts` os monta. */
@@ -666,10 +854,17 @@ describe("turno do assistente que atende — segue lendo e anotando os aprendiza
 });
 
 // ---------------------------------------------------------------------------
-// 6. O índice do manual diz o que o token alcança.
+// 7. O índice do manual diz o que o token alcança.
 // ---------------------------------------------------------------------------
 
-type Indice = { seu_token: { papel: string; escreve: boolean; configura: { le: boolean; altera: boolean } } };
+type Indice = {
+  seu_token: {
+    papel: string;
+    escreve: boolean;
+    configura: { le: boolean; altera: boolean; publica: boolean };
+    regra?: string;
+  };
+};
 
 async function indiceDoGuia(papel: Role, escopos: string[]): Promise<Indice> {
   const ctx = {
@@ -688,8 +883,12 @@ const PAPEIS: Role[] = ["agent", "ai_operator", "manager", "admin"];
 const CONJUNTOS: string[][] = [[], ["config:read"], ["config:write"], ["config:read", "config:write"]];
 /** Com e sem `mcp:write`: a ferramenta de alterar pede os dois escopos. */
 const BASES: string[][] = [["mcp:read"], ["mcp:read", "mcp:write"]];
+/** Cada token comum e a conexão por autorização de mesmos escopos. */
+const MARCAS: string[][] = [[], [ESCOPO_SO_MCP]];
 const TOKENS = PAPEIS.flatMap((papel) =>
-  BASES.flatMap((base) => CONJUNTOS.map((config): [Role, string[]] => [papel, [...base, ...config]])),
+  BASES.flatMap((base) =>
+    CONJUNTOS.flatMap((config) => MARCAS.map((marca): [Role, string[]] => [papel, [...base, ...config, ...marca]])),
+  ),
 );
 
 describe("crm_get_guide — seu_token.configura reflete o token", () => {
@@ -698,50 +897,82 @@ describe("crm_get_guide — seu_token.configura reflete o token", () => {
     expect((await indiceDoGuia("admin", [...base, "config:read", "config:write"])).seu_token.configura).toEqual({
       le: true,
       altera: true,
+      publica: true,
     });
     expect((await indiceDoGuia("admin", [...base, "config:read"])).seu_token.configura).toEqual({
       le: true,
       altera: false,
+      publica: false,
     });
     expect((await indiceDoGuia("admin", [...base, "config:write"])).seu_token.configura).toEqual({
       le: false,
       altera: true,
+      publica: true,
     });
-    expect((await indiceDoGuia("admin", base)).seu_token.configura).toEqual({ le: false, altera: false });
+    expect((await indiceDoGuia("admin", base)).seu_token.configura).toEqual({ le: false, altera: false, publica: false });
   });
 
   it("administrador com config:write e sem mcp:write não altera; com config:read e sem mcp:read não lê", async () => {
     const config = ["config:read", "config:write"];
     expect((await indiceDoGuia("admin", ["mcp:read", ...config])).seu_token).toMatchObject({
       escreve: false,
-      configura: { le: true, altera: false },
+      configura: { le: true, altera: false, publica: false },
     });
-    expect((await indiceDoGuia("admin", ["mcp:write", ...config])).seu_token.configura).toEqual({ le: false, altera: true });
+    expect((await indiceDoGuia("admin", ["mcp:write", ...config])).seu_token.configura).toEqual({
+      le: false,
+      altera: true,
+      publica: true,
+    });
   });
 
   it("papel abaixo de administrador não configura, com ou sem os escopos", async () => {
     for (const papel of ["agent", "ai_operator", "manager"] as const) {
       const indice = await indiceDoGuia(papel, ["mcp:read", "mcp:write", "config:read", "config:write"]);
-      expect(indice.seu_token.configura, papel).toEqual({ le: false, altera: false });
+      expect(indice.seu_token.configura, papel).toEqual({ le: false, altera: false, publica: false });
     }
+  });
+
+  it('a conexão "Ler e alterar" lê, prepara e não publica, e o índice leva a regra de onde concluir', async () => {
+    const indice = await indiceDoGuia("admin", LER_E_ALTERAR);
+    expect(indice.seu_token).toEqual({
+      papel: "admin",
+      escreve: true,
+      configura: { le: true, altera: true, publica: false },
+      regra: REGRA_DA_CONEXAO_QUE_PREPARA,
+    });
+    // O teto do índice em `lib/mcp/guia/guia.test.ts`, com a regra mais longa das duas.
+    expect(JSON.stringify(indice).length).toBeLessThanOrEqual(2000);
+    expect(REGRA_DA_CONEXAO_QUE_PREPARA).toContain("Publicar, voltar versão e anotar aprendizado");
+  });
+
+  it('a conexão "Somente ler" lê, e o índice leva a regra de quem só lê', async () => {
+    expect((await indiceDoGuia("admin", SOMENTE_LER)).seu_token).toEqual({
+      papel: "admin",
+      escreve: false,
+      configura: { le: true, altera: false, publica: false },
+      regra: REGRA_DO_TOKEN_QUE_SO_LE,
+    });
+  });
+
+  it("o token comum que altera também publica, e o índice dele não leva regra", async () => {
+    const indice = await indiceDoGuia("admin", ["mcp:read", "mcp:write", "config:read", "config:write"]);
+    expect(indice.seu_token.regra).toBeUndefined();
   });
 
   // O índice e o servidor respondem a mesma pergunta por caminhos diferentes:
   // para cada token, o que o índice anuncia é o que a chamada de verdade aceita.
   it.each(TOKENS)("papel %s com %j: o índice anuncia o que o servidor aceita", async (papel, escopos) => {
-    espiarHandler("crm_get_org_memory");
-    espiarHandler("crm_save_org_memory");
+    const passa = async (nome: string): Promise<boolean> => {
+      espiarHandler(nome);
+      const resultado = await chamarPelaRota(nome, FERRAMENTAS_DE_CONFIGURACAO[nome]!.args, papel, escopos);
+      return resultado.isError !== true;
+    };
 
     const { configura } = (await indiceDoGuia(papel, escopos)).seu_token;
-    const leitura = await chamarPelaRota("crm_get_org_memory", {}, papel, escopos);
-    const escrita = await chamarPelaRota(
-      "crm_save_org_memory",
-      FERRAMENTAS_DE_CONFIGURACAO.crm_save_org_memory!.args,
-      papel,
-      escopos,
-    );
 
-    expect(configura.le).toBe(leitura.isError !== true);
-    expect(configura.altera).toBe(escrita.isError !== true);
+    expect(configura.le).toBe(await passa("crm_get_org_memory"));
+    expect(configura.altera).toBe(await passa("crm_save_ai_agent_draft"));
+    expect(configura.publica).toBe(await passa("crm_publish_ai_agent_version"));
+    expect(configura.publica).toBe(await passa("crm_save_org_memory"));
   });
 });

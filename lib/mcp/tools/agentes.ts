@@ -667,6 +667,7 @@ export const crmPublishAiAgentVersion: McpToolDefinition<typeof publishShape> = 
   requiresRole: "admin",
   requiresScope: "mcp:write",
   escopoDeConfiguracao: "config:write",
+  foraDaConexao: true,
   handler: async (input, ctx) => {
     const [agente] = await lerAgentes(ctx, [input.agent_id]);
     if (!agente) return { erro: "assistente_nao_encontrado", mensagem: "No assistant with this id in this organization." };
@@ -712,6 +713,7 @@ export const crmRollbackAiAgent: McpToolDefinition<typeof rollbackShape> = {
   requiresRole: "admin",
   requiresScope: "mcp:write",
   escopoDeConfiguracao: "config:write",
+  foraDaConexao: true,
   handler: async (input, ctx) => {
     const [agente] = await lerAgentes(ctx, [input.agent_id]);
     if (!agente) return { erro: "assistente_nao_encontrado", mensagem: "No assistant with this id in this organization." };

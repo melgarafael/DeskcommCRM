@@ -2,7 +2,7 @@
 
 Roteiro só de leitura: nenhum passo altera nada. Serve para o primeiro contato com a instalação e para responder "o que existe aqui e em que estado está?".
 
-Antes de começar, `crm_get_guide` sem argumentos devolve `seu_token.papel` e `seu_token.configura`. Os passos 1 a 7 pedem o papel `agent` ou maior, que é o de um token criado sem papel declarado; com `viewer` eles são recusados. A lista de materiais do passo 7 pede `configura.le: true` (papel `admin` com `config:read`). O passo 8 exige o papel `admin`.
+Antes de começar, `crm_get_guide` sem argumentos devolve `seu_token.papel` e `seu_token.configura`. Os passos 1 a 7 pedem o papel `agent` ou maior, que é o de um token criado sem papel declarado; com `viewer` eles são recusados. A lista de materiais do passo 7 pede `configura.le: true` (papel `admin` com `config:read`, ou a conexão por autorização feita por um administrador). O passo 8 exige o papel `admin`.
 
 ## Leituras, nesta ordem
 

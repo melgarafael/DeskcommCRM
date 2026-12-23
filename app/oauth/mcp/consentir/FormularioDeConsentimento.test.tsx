@@ -53,6 +53,49 @@ describe("consentimento: o que 'Ler e alterar' permite", () => {
 });
 
 /**
+ * O que a conexão alcança no assistente de IA, dito em cada opção: quem lê, lê
+ * as instruções e o registro do atendimento; quem altera, prepara e testa
+ * rascunho. É a regra de `lib/mcp/alcance-de-configuracao.ts`.
+ */
+const LE_O_ASSISTENTE =
+  "Ler as instruções dos assistentes de IA, os aprendizados anotados e o registro do que o assistente fez em cada conversa.";
+const PREPARA_RASCUNHO =
+  "Nos assistentes de IA, preparar e testar rascunhos. Publicar, voltar a uma versão anterior e anotar aprendizado continuam sendo feitos por você, na tela do CRM.";
+
+describe("consentimento: o que cada opção alcança no assistente de IA", () => {
+  it('"Somente ler" diz o que a conexão lê do assistente, com ou sem escrita oferecida', () => {
+    for (const escritaOferecida of [true, false]) {
+      const { unmount } = render(formulario(escritaOferecida));
+      expect(screen.getByTestId("consentimento-assistente-leitura").textContent).toBe(LE_O_ASSISTENTE);
+      unmount();
+    }
+  });
+
+  it('"Ler e alterar" diz que a conexão prepara e testa rascunho, e que publicar segue na tela', () => {
+    render(formulario(true));
+    const texto = screen.getByTestId("consentimento-assistente-rascunho").textContent;
+    expect(texto).toBe(PREPARA_RASCUNHO);
+    expect(texto).toContain("preparar e testar rascunhos");
+    expect(texto).toContain("continuam sendo feitos por você, na tela do CRM");
+  });
+
+  it("sem escrita oferecida, a tela não fala de rascunho", () => {
+    expect(tela(false)).not.toContain("consentimento-assistente-rascunho");
+  });
+
+  it("as duas frases têm tradução", () => {
+    expect(TEXTOS_MCP_OAUTH[LE_O_ASSISTENTE].es).toContain("instrucciones de los asistentes");
+    expect(TEXTOS_MCP_OAUTH[PREPARA_RASCUNHO].es).toContain("preparar y probar borradores");
+  });
+
+  it("a tela segue com duas opções e uma caixa", () => {
+    const { container } = render(formulario(true));
+    expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(2);
+    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
+  });
+});
+
+/**
  * #5313, doc de decisão 442 (opção B): gravar a ficha direto e comandar o
  * atendimento é uma CAIXA À PARTE, desmarcada de fábrica. "Ler e alterar"
  * sozinho envia `escrita_direta: false`; só quem marca a caixa envia `true`.

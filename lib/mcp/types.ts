@@ -90,6 +90,13 @@ export interface McpToolDefinition<TInput extends z.ZodRawShape = z.ZodRawShape>
    */
   escopoDeConfiguracao?: "config:read" | "config:write";
   /**
+   * Marca, entre as ferramentas de `config:write`, as ações que podem mudar o
+   * que o assistente diz aos clientes. A conexão por autorização não as
+   * executa: são feitas por uma pessoa na tela ou com token de configuração.
+   * Lido só em `lib/mcp/alcance-de-configuracao.ts`.
+   */
+  foraDaConexao?: true;
+  /**
    * Teto PRÓPRIO de chamadas por minuto, por organização, cobrado além dos
    * tetos gerais e depois do papel (`verificarTetoDaFerramenta`). Para a ferramenta que custa caro ao
    * banco a cada chamada: no teto geral de 60 por minuto, uma chave em laço

@@ -1690,6 +1690,7 @@ jobs:
         respostas-rapidas-conteudos.spec.ts
         b2b-vinculos-pela-tela.spec.ts
         mcp-oauth-chatgpt.spec.ts
+        mcp-oauth-alcance-no-assistente.spec.ts
         editar-horario-cabe-na-caixa.spec.ts
         agente-novo-e-uso.spec.ts
         capacidades-do-agente.spec.ts

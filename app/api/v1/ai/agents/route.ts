@@ -22,16 +22,19 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  *
  * Auth: sessão de navegador OU Bearer `dsk_...` (api_tokens), resolvidos por
  * `lib/api/auth-dual.ts`. `organization_id` sai do JWT (sessão) ou da LINHA DO
- * TOKEN — nunca do body. Do token a rota pede `config:read` (GET) ou
- * `config:write` (POST) e papel admin: a listagem devolve o `system_prompt` do
- * cadastro, e criar grava as instruções da primeira versão. A sessão segue
- * com o papel de cada método.
+ * TOKEN — nunca do body. O GET pede do token `mcp:read` e papel de gerente, e
+ * entrega o `system_prompt` de cada cadastro ao token que lê a configuração
+ * (`config:read` e papel admin, a regra de `lib/mcp/alcance-de-configuracao.ts`);
+ * para os demais tokens o item sai sem essa chave. O POST pede do token
+ * `config:write` e papel admin: criar grava as instruções da primeira versão.
+ * A sessão segue com o papel de cada método e recebe o item inteiro.
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { alcanceDeConfiguracao } from "@/lib/mcp/alcance-de-configuracao";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { mcpAgentDraftRecords } from "@/lib/ai/agents/create-draft";
 import {
@@ -130,8 +133,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     requestId,
     resource: "ai_agents",
     role: "manager",
-    scope: "config:read",
-    tokenRole: "admin",
+    scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
   const { organizationId, supabase } = authz;
@@ -150,7 +152,16 @@ export async function GET(req: NextRequest): Promise<Response> {
   const { data, error } = await query.order("created_at", { ascending: false });
   if (error) return fail("internal_error", "Erro ao listar agents.", 500, { requestId });
 
-  return ok(data ?? [], { requestId });
+  const agentes = data ?? [];
+  const comInstrucoes =
+    authz.via !== "token" || alcanceDeConfiguracao(authz.scopes ?? [], authz.papelDoToken ?? "viewer").le;
+  if (comInstrucoes) return ok(agentes, { requestId });
+  return ok(
+    agentes.map((agente) =>
+      Object.fromEntries(Object.entries(agente).filter(([campo]) => campo !== "system_prompt")),
+    ),
+    { requestId },
+  );
 }
 
 // ---------------------------------------------------------------------------
