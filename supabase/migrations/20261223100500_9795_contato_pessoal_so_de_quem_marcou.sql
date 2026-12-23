@@ -169,12 +169,8 @@ begin
   drop policy if exists cae_select on public.conversation_assignment_events;
   create policy cae_select on public.conversation_assignment_events
     for select using (
-      -- O filtro de org fica, mesmo com o `exists` ao lado. Os dois predicados
-      -- respondem perguntas DIFERENTES: o `exists` diz "você enxerga esta
-      -- conversa?", e este diz "esta LINHA é da sua organização?". A policy de
-      -- INSERT (intocada) permite gravar uma linha com o `organization_id` de um
-      -- tenant e o `conversation_id` de outro; sem esta metade, quem enxerga a
-      -- conversa apontada leria a linha do tenant vizinho.
+      -- Duas perguntas: a linha é da sua organização, e a conversa apontada está ao seu
+      -- alcance (o `exists` herda a RLS de `conversations`).
       (public.fn_is_platform_admin() or organization_id in (select public.fn_user_org_ids()))
       and exists (
         select 1
