@@ -7,7 +7,9 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { countAs, sql, writeCountAs } from "./gov-helpers";
+import { REFERENCIAS_DE_AVISO } from "@/lib/ai/inbox-destino";
+
+import { countAs, lastLine, sql, writeCountAs } from "./gov-helpers";
 
 const id = (n: number) => `97930000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ORG = id(1);
@@ -26,6 +28,26 @@ const NEGOCIO = id(61);
 const NEGOCIO_DA_ANA = id(62);
 const CASO = id(71);
 const PROPOSTA = { doNegocio: id(81), daConversa: id(82), semVinculo: id(83), negocioDaAna: id(84) };
+const CONTATO_SOLTO = id(33);
+const FLUXO = id(53);
+const VERSAO_DO_FLUXO = id(54);
+/** Ficha apontada → a do Bruno e a da Ana. */
+const FICHAS = {
+  lead: [NEGOCIO, NEGOCIO_DA_ANA],
+  contact: [CONTATO, CONTATO_DA_ANA],
+  jailbreak_escalation: [CONTATO, CONTATO_DA_ANA],
+  lgpd_escalation: [CONTATO, CONTATO_DA_ANA],
+  followup_enrollment: [id(55), id(56)],
+  appointment: [id(57), id(58)],
+  task: [id(63), id(64)],
+} as const;
+/** Os tipos da empresa: de toda a organização. */
+const DA_EMPRESA = [
+  "organization", "plano", "ai_budget", "ai_agent", "ai_provider_credential", "ai_knowledge_source",
+  "cache_hit_ratio", "followup_flow", "automation_rule_run", "job_queue", "cron_jobs", "channel_session",
+  "number_health", "numero_mudo", "janela_de_envio_fechada", "agenda_reminder_sender", "catalog_feed_source",
+  "hotelaria_propriedade", "hotelaria_reserva",
+];
 const AVISO = {
   daConversa: id(91), doCaso: id(92), daProposta: id(93), daOrg: id(94),
   daAna: id(95), doBruno: id(96), conversaApagada: id(97), pessoalDaConversa: id(98),
@@ -40,7 +62,7 @@ beforeAll(() => {
       ('${ANA}', 'ana-9793@invariant.test'), ('${BRUNO}', 'bruno-9793@invariant.test'),
       ('${GESTORA}', 'gestora-9793@invariant.test'), ('${PLATAFORMA}', 'plataforma-9793@invariant.test');
     insert into public.organizations (id, slug, legal_name, display_name, settings)
-      values ('${ORG}', 'segue-9793', 'Segue 9793', 'Segue 9793', '{"visibility_mode":"own"}');
+      values ('${ORG}', 'segue-9793', 'Segue 9793', 'Segue 9793', '{"visibility_mode":"own","colegas_podem_mexer_na_agenda":false}');
     insert into public.user_organizations (user_id, organization_id, role, accepted_at) values
       ('${ANA}', '${ORG}', 'agent', now()), ('${BRUNO}', '${ORG}', 'agent', now()), ('${GESTORA}', '${ORG}', 'manager', now());
     insert into public.platform_admins (user_id, granted_by, scope, mfa_required, reason)
@@ -48,7 +70,8 @@ beforeAll(() => {
     insert into public.channel_sessions (id, organization_id, waha_session_name, webhook_secret_encrypted)
       values ('${SESSAO}', '${ORG}', 'segue-9793', '\\x00'::bytea);
     insert into public.contacts (id, organization_id, display_name) values
-      ('${CONTATO}', '${ORG}', 'Contato do Bruno'), ('${CONTATO_DA_ANA}', '${ORG}', 'Contato da Ana');
+      ('${CONTATO}', '${ORG}', 'Contato do Bruno'), ('${CONTATO_DA_ANA}', '${ORG}', 'Contato da Ana'),
+      ('${CONTATO_SOLTO}', '${ORG}', 'Contato sem negócio nem conversa');
     insert into public.conversations (id, organization_id, contact_id, channel_session_id, status, assigned_to_user_id, assigned_at) values
       ('${CONVERSA}', '${ORG}', '${CONTATO}', '${SESSAO}', 'claimed', '${BRUNO}', now()),
       ('${CONVERSA_DA_ANA}', '${ORG}', '${CONTATO_DA_ANA}', '${SESSAO}', 'claimed', '${ANA}', now());
@@ -68,6 +91,21 @@ beforeAll(() => {
       ('${PROPOSTA.negocioDaAna}', '${ORG}', '${NEGOCIO_DA_ANA}', '${CONTATO_DA_ANA}', '${CONVERSA}', 'Negócio da Ana');
     insert into public.crm_proposal_items (proposal_id, organization_id, descricao, preco_unitario_cents, position)
       select p.id, p.organization_id, 'Item', 100, 1000 from public.crm_proposals p where p.organization_id = '${ORG}';
+    alter table storage.objects enable row level security;
+    grant select on storage.objects to anon, authenticated, service_role;
+    insert into storage.objects (bucket_id, name) values
+      ('propostas', '${ORG}/${PROPOSTA.doNegocio}.pdf'), ('ai-policy', '${ORG}/politica.pdf');
+    insert into public.followup_flow_pointers (id, organization_id, name) values ('${FLUXO}', '${ORG}', 'Fluxo 9793');
+    insert into public.followup_flow_versions (id, organization_id, graph)
+      values ('${VERSAO_DO_FLUXO}', '${ORG}', '{}'::jsonb);
+    insert into public.followup_enrollments (id, organization_id, pointer_id, version_id, contact_id, current_node_id, status) values
+      ('${FICHAS.followup_enrollment[0]}', '${ORG}', '${FLUXO}', '${VERSAO_DO_FLUXO}', '${CONTATO}', 'n', 'completed'),
+      ('${FICHAS.followup_enrollment[1]}', '${ORG}', '${FLUXO}', '${VERSAO_DO_FLUXO}', '${CONTATO_DA_ANA}', 'n', 'completed');
+    insert into public.calendar_appointments (id, organization_id, contact_id, owner_user_id, title, starts_at, ends_at) values
+      ('${FICHAS.appointment[0]}', '${ORG}', '${CONTATO}', '${BRUNO}', 'Do Bruno', now(), now() + interval '1 hour'),
+      ('${FICHAS.appointment[1]}', '${ORG}', '${CONTATO_DA_ANA}', '${ANA}', 'Da Ana', now(), now() + interval '1 hour');
+    insert into public.crm_tasks (id, organization_id, title, assigned_to) values
+      ('${FICHAS.task[0]}', '${ORG}', 'Do Bruno', '${BRUNO}'), ('${FICHAS.task[1]}', '${ORG}', 'Da Ana', '${ANA}');
     insert into public.agent_inbox_items (id, organization_id, kind, ref_kind, ref_id, para_user_id, title) values
       ('${AVISO.daConversa}', '${ORG}', 'other', 'conversation', '${CONVERSA}', null, 'a conversa'),
       ('${AVISO.doCaso}', '${ORG}', 'other', 'agent_case', '${CASO}', null, 'o caso'),
@@ -139,6 +177,40 @@ describe("avisos da Central", () => {
     expect(quem(AVISO.conversaApagada)).toEqual([1, 1, 1]);
   });
 
+  /** Abre um aviso e diz quem o vê: Ana, Bruno e a gestora. */
+  const quemVe = (tipo: string | null, ref: string | null, para: string | null = null) => {
+    const texto = (v: string | null) => (v === null ? "null" : `'${v}'`);
+    const aviso = lastLine(sql(`with a as (
+      insert into public.agent_inbox_items (organization_id, kind, ref_kind, ref_id, para_user_id, title)
+      values ('${ORG}', 'other', ${texto(tipo)}, ${texto(ref)}, ${texto(para)}, gen_random_uuid()::text) returning id) select id from a;`));
+    return quem(aviso);
+  };
+
+  it.each(Object.entries(FICHAS))("%s: segue a ficha apontada", (tipo, [doBruno, daAna]) => {
+    expect(quemVe(tipo, doBruno)).toEqual([0, 1, 1]);
+    expect(quemVe(tipo, daAna)).toEqual([1, 0, 1]);
+    // Destinatário: só ele, e ele vê mesmo com a ficha fora da sua vista.
+    expect(quemVe(tipo, doBruno, ANA)).toEqual([1, 0, 0]);
+    // Apagada: continua na lista, para ser resolvida.
+    expect(quemVe(tipo, id(109))).toEqual([1, 1, 1]);
+  });
+
+  it("contato sem negócio nem conversa não tem dono a seguir: é de todos", () => {
+    expect(quemVe("contact", CONTATO_SOLTO)).toEqual([1, 1, 1]);
+  });
+
+  it("os tipos da empresa são de todos; tipo que a policy não conhece, de manager ou acima", () => {
+    for (const tipo of [...DA_EMPRESA, null]) expect(quemVe(tipo, id(109)), String(tipo)).toEqual([1, 1, 1]);
+    expect(quemVe("tipo_novo", id(109))).toEqual([0, 0, 1]);
+    expect(quemVe("tipo_novo", null)).toEqual([0, 0, 1]);
+    expect(quemVe("tipo_novo", id(109), ANA)).toEqual([1, 0, 0]);
+  });
+
+  it("todo tipo com destino na Central está classificado aqui", () => {
+    const classificados = [...DA_EMPRESA, ...Object.keys(FICHAS), "conversation", "agent_case", "proposal"];
+    expect(Object.keys(REFERENCIAS_DE_AVISO).filter((t) => !classificados.includes(t))).toEqual([]);
+  });
+
   it("a pergunta de existência responde só a quem é da organização", () => {
     const existe = (q: string, ref: string) =>
       countAs(q, `select public.fn_aviso_aponta_para_algo_que_existe('${ORG}', 'conversation', '${ref}')::int;`);
@@ -151,5 +223,18 @@ describe("avisos da Central", () => {
     for (const comando of ["INSERT", "UPDATE", "DELETE"]) {
       expect(sql(`select has_table_privilege('authenticated', 'public.agent_inbox_items', '${comando}');`)).toBe("f");
     }
+  });
+});
+
+describe("o PDF da proposta", () => {
+  const objetos = (bucket: string) => `select count(*) from storage.objects where bucket_id = '${bucket}' and name like '${ORG}/%';`;
+
+  it("a sessão não o lê direto no Storage, em nenhum papel; a service role, que assina a URL, lê", () => {
+    for (const quem of [ANA, BRUNO, GESTORA]) {
+      expect(countAs(quem, objetos("propostas"))).toBe(0);
+      // Controle: a mesma pessoa, na mesma tabela, lê o bucket aberto à organização.
+      expect(countAs(quem, objetos("ai-policy"))).toBe(1);
+    }
+    expect(lastLine(sql(`set role service_role; ${objetos("propostas")}`))).toBe("1");
   });
 });

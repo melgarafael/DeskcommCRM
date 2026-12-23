@@ -112,7 +112,10 @@ vi.mock("@/lib/api/auth-dual", () => ({
   tetoDeEscritaDoToken: vi.fn(),
 }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/supabase/admin", () => {
+  const nada = { select: () => nada, eq: () => nada, is: () => nada, maybeSingle: async () => ({ data: null, error: null }) };
+  return { createAdminClient: () => ({ from: () => nada }) };
+});
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/inbox/atividade-de-comando", () => ({ registrarTrocaDeComando: vi.fn(async () => undefined) }));
 vi.mock("@/lib/messaging/open-shared-contact-conversation", () => ({
@@ -187,6 +190,28 @@ describe("#3479 — abrir a conversa assume a conversa SEM dono", () => {
     const res = await POST(requisicao());
     expect(res.status).toBe(409);
     expect(await res.text()).not.toContain(CONV);
+  });
+
+  it("conversa existente fora do alcance: 409 com o motivo, sem assumir", async () => {
+    // Nada à vista da sessão, e o cliente de serviço diz que a conversa tem dono.
+    const { cliente, rpcs } = clienteFake({ data: [CONVERSA_DA_ORG], error: null }, null);
+    mResolve.mockResolvedValue(authzDeSessao(cliente));
+    mAbrir.mockImplementation(async (_admin, _org, _input, podeAbrir) => {
+      if (!(await podeAbrir!(CONV))) throw new Error("conversation_out_of_reach");
+      return { conversation_id: CONV, contact_id: CONTATO };
+    });
+
+    const res = await POST(requisicao());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: { code: "state_conflict" } });
+    expect(rpcs).toHaveLength(0);
+  });
+
+  it("o token alcança a organização: abre sem a pergunta da sessão", async () => {
+    const { cliente } = clienteFake({ data: [CONVERSA_DA_ORG], error: null });
+    mResolve.mockResolvedValue(authzDeToken(cliente));
+    await POST(requisicao());
+    expect(mAbrir.mock.calls[0]?.[3]).toBeUndefined();
   });
 
   it("falha do claim não derruba a abertura (a conversa já existe)", async () => {

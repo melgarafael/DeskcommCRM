@@ -1,4 +1,4 @@
--- manifest: **Caso, proposta e aviso da Central seguem a visibilidade da conversa e do negócio.** Policies restritivas em `agent_cases`, `agent_case_events`, `crm_proposals`, `crm_proposal_items` e `agent_inbox_items`: o caso segue a conversa; a proposta segue o negócio ou a conversa (sem nenhum dos dois, é da organização); o aviso com destinatário é só dele, e o que aponta para conversa, caso ou proposta segue o que aponta — o que aponta para algo apagado continua na lista. `fn_conversation_assign`: a exceção da conversa sem dono vale para a conversa nova, sem mensagem recebida, e para a que quem chama enxerga pelo setor ou como participante; a conversa de contato pessoal é só de quem o marcou.
+-- manifest: **Caso, proposta e aviso da Central seguem a visibilidade da conversa e do negócio.** Policies restritivas em `agent_cases`, `agent_case_events`, `crm_proposals`, `crm_proposal_items` e `agent_inbox_items`: o caso segue a conversa; a proposta segue o negócio ou a conversa (sem nenhum dos dois, é da organização); o aviso com destinatário é só dele, e o que aponta para um cliente (conversa, caso, proposta, negócio, contato, acompanhamento, compromisso, tarefa) segue o que aponta — o que aponta para algo apagado continua na lista, e o de tipo que a policy não conhece é de manager ou acima. O PDF da proposta (bucket `propostas`) não tem policy de leitura: sai pelo servidor, que assina a URL. `fn_conversation_assign`: a exceção da conversa sem dono vale para a conversa nova, sem mensagem recebida, e para a que quem chama enxerga pelo setor ou como participante; a conversa de contato pessoal é só de quem o marcou.
 --
 -- `fn_conversation_assign` vai inteira: é `create or replace` com a mesma assinatura.
 create or replace function public.fn_conversation_assign(
@@ -287,6 +287,10 @@ revoke execute on function public.fn_conversation_assign(uuid, uuid, uuid, text,
 grant  execute on function public.fn_conversation_assign(uuid, uuid, uuid, text, uuid, boolean, uuid, boolean)
   to authenticated, service_role;
 
+-- O PDF da proposta sai pelo servidor, que assina a URL com a service role
+-- (`lib/propostas/storage.ts`): o bucket não tem policy de leitura.
+drop policy if exists "propostas: leitura por organizacao" on storage.objects;
+
 -- ── Casos, propostas e avisos seguem a conversa e o negócio (migration 9793) ──
 -- Policies RESTRITIVAS: somam às de organização e papel que cada tabela já tem, sem as
 -- reescrever. Os `exists` rodam sob a RLS da tabela de dentro — o `visibility_mode`, a
@@ -297,6 +301,9 @@ grant  execute on function public.fn_conversation_assign(uuid, uuid, uuid, text,
 -- foi apagado continua na lista, para alguém poder resolvê-lo. Quem não é da organização
 -- recebe `true`, que não abre nada. A organização de quem chama fica por último, porque é a
 -- parte cara e só decide quando o alvo não existe.
+--
+-- `ficha_do_contato` não é um tipo de aviso: pergunta se o contato tem negócio ou conversa.
+-- O contato que não tem nenhum dos dois não tem dono a seguir.
 create or replace function public.fn_aviso_aponta_para_algo_que_existe(
   p_org uuid,
   p_ref_kind text,
@@ -315,11 +322,118 @@ as $$
       select 1 from public.agent_cases k where k.id = p_ref_id and k.organization_id = p_org) then true
     when p_ref_kind = 'proposal' and exists (
       select 1 from public.crm_proposals p where p.id = p_ref_id and p.organization_id = p_org) then true
+    when p_ref_kind = 'lead' and exists (
+      select 1 from public.crm_leads l where l.id = p_ref_id and l.organization_id = p_org) then true
+    when p_ref_kind in ('contact', 'jailbreak_escalation', 'lgpd_escalation') and exists (
+      select 1 from public.contacts k where k.id = p_ref_id and k.organization_id = p_org) then true
+    when p_ref_kind = 'followup_enrollment' and exists (
+      select 1 from public.followup_enrollments e where e.id = p_ref_id and e.organization_id = p_org) then true
+    when p_ref_kind = 'appointment' and exists (
+      select 1 from public.calendar_appointments a where a.id = p_ref_id and a.organization_id = p_org) then true
+    when p_ref_kind = 'task' and exists (
+      select 1 from public.crm_tasks t where t.id = p_ref_id and t.organization_id = p_org) then true
+    when p_ref_kind = 'ficha_do_contato' and (
+      exists (select 1 from public.crm_leads l where l.contact_id = p_ref_id and l.organization_id = p_org)
+      or exists (select 1 from public.conversations c where c.contact_id = p_ref_id and c.organization_id = p_org)) then true
     else p_org not in (select public.fn_user_org_ids())
   end
 $$;
 revoke execute on function public.fn_aviso_aponta_para_algo_que_existe(uuid, text, uuid) from public, anon;
 grant  execute on function public.fn_aviso_aponta_para_algo_que_existe(uuid, text, uuid) to authenticated, service_role;
+
+-- Este aviso está ao alcance de quem lê? Por tipo do que ele aponta:
+--   · os da EMPRESA (conexão, agente, fluxo, orçamento, plano, filas...) são de toda a
+--     organização. Lista explícita, a mesma vigiada pelo invariante desta migration;
+--   · os de um CLIENTE seguem a ficha apontada, com a RLS dela: conversa, caso, proposta,
+--     negócio, compromisso e tarefa. O contato e o acompanhamento seguem o negócio ou a
+--     conversa do contato; sem nenhum dos dois, basta o contato;
+--   · o destinatário recebe o aviso dele mesmo quando a ficha não está à sua vista. Conversa,
+--     caso e proposta ficam de fora: ali a ficha manda também sobre ele;
+--   · o que aponta para algo apagado continua na lista, para ser resolvido;
+--   · tipo que esta lista não conhece é de manager ou acima, até ser classificado.
+-- `jailbreak_escalation` e `lgpd_escalation` guardam o id do CONTATO.
+--
+-- SECURITY INVOKER de propósito: quem decide é a RLS de cada tabela, com a sessão de quem lê.
+-- É plpgsql, e não `exists` na policy, pelo custo: cada linha roda só a consulta do seu tipo,
+-- com plano guardado, em vez de a Central inteira carregar a RLS de todas as tabelas num plano.
+-- ponytail: uma consulta por aviso de cliente; a contagem dos abertos cresce com eles.
+create or replace function public.fn_aviso_ao_alcance(
+  p_org uuid,
+  p_ref_kind text,
+  p_ref_id uuid,
+  p_para uuid
+)
+returns boolean
+language plpgsql
+stable
+security invoker
+set search_path = public
+as $$
+declare
+  v_contato uuid;
+begin
+  if p_ref_kind is null or p_ref_kind in (
+    'organization', 'plano', 'ai_budget', 'ai_agent', 'ai_provider_credential',
+    'ai_knowledge_source', 'cache_hit_ratio', 'followup_flow', 'automation_rule_run',
+    'job_queue', 'cron_jobs', 'channel_session', 'number_health', 'numero_mudo',
+    'janela_de_envio_fechada', 'agenda_reminder_sender', 'catalog_feed_source',
+    'hotelaria_propriedade', 'hotelaria_reserva') then
+    return true;
+  end if;
+  if p_para = auth.uid() and p_ref_kind not in ('conversation', 'agent_case', 'proposal') then
+    return true;
+  end if;
+
+  if p_ref_kind = 'conversation' then
+    if exists (select 1 from public.conversations c where c.id = p_ref_id and c.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind = 'agent_case' then
+    if exists (select 1 from public.agent_cases k where k.id = p_ref_id and k.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind = 'proposal' then
+    if exists (select 1 from public.crm_proposals p where p.id = p_ref_id and p.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind = 'lead' then
+    if exists (select 1 from public.crm_leads l where l.id = p_ref_id and l.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind = 'appointment' then
+    if exists (select 1 from public.calendar_appointments a where a.id = p_ref_id and a.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind = 'task' then
+    if exists (select 1 from public.crm_tasks t where t.id = p_ref_id and t.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind in ('contact', 'jailbreak_escalation', 'lgpd_escalation', 'followup_enrollment') then
+    if p_ref_kind = 'followup_enrollment' then
+      select e.contact_id into v_contato
+        from public.followup_enrollments e where e.id = p_ref_id and e.organization_id = p_org;
+    else
+      select k.id into v_contato
+        from public.contacts k where k.id = p_ref_id and k.organization_id = p_org;
+    end if;
+    if v_contato is not null then
+      if exists (select 1 from public.crm_leads l where l.contact_id = v_contato and l.organization_id = p_org) then
+        return true;
+      end if;
+      if exists (select 1 from public.conversations c where c.contact_id = v_contato and c.organization_id = p_org) then
+        return true;
+      end if;
+      return not public.fn_aviso_aponta_para_algo_que_existe(p_org, 'ficha_do_contato', v_contato);
+    end if;
+  else
+    return public.fn_is_platform_admin() or public.fn_role_at_least(p_org, 'manager');
+  end if;
+
+  return not public.fn_aviso_aponta_para_algo_que_existe(p_org, p_ref_kind, p_ref_id);
+end
+$$;
+revoke execute on function public.fn_aviso_ao_alcance(uuid, text, uuid, uuid) from public, anon;
+grant  execute on function public.fn_aviso_ao_alcance(uuid, text, uuid, uuid) to authenticated, service_role;
 
 do $$
 begin
@@ -374,28 +488,12 @@ begin
        where p.id = crm_proposal_items.proposal_id
          and p.organization_id = crm_proposal_items.organization_id));
 
-  -- Aviso da Central: o que tem destinatário é só dele; o que aponta para conversa, caso
-  -- ou proposta segue a visibilidade do que aponta.
+  -- Aviso da Central: o que tem destinatário é só dele; o resto, `fn_aviso_ao_alcance`.
   drop policy if exists agent_inbox_items_segue_o_que_aponta on public.agent_inbox_items;
   create policy agent_inbox_items_segue_o_que_aponta on public.agent_inbox_items
     as restrictive for select to authenticated
     using (
       (para_user_id is null or para_user_id = (select auth.uid()))
-      and (
-        ref_id is null
-        or coalesce(ref_kind, '') not in ('conversation', 'agent_case', 'proposal')
-        or (ref_kind = 'conversation' and exists (
-          select 1 from public.conversations c
-           where c.id = agent_inbox_items.ref_id
-             and c.organization_id = agent_inbox_items.organization_id))
-        or (ref_kind = 'agent_case' and exists (
-          select 1 from public.agent_cases k
-           where k.id = agent_inbox_items.ref_id
-             and k.organization_id = agent_inbox_items.organization_id))
-        or (ref_kind = 'proposal' and exists (
-          select 1 from public.crm_proposals p
-           where p.id = agent_inbox_items.ref_id
-             and p.organization_id = agent_inbox_items.organization_id))
-        or not public.fn_aviso_aponta_para_algo_que_existe(organization_id, ref_kind, ref_id)));
+      and public.fn_aviso_ao_alcance(organization_id, ref_kind, ref_id, para_user_id));
 end
 $$;

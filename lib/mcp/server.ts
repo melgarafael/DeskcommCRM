@@ -24,6 +24,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
+import { escritaAlcancaAConversa } from "@/lib/ai/runtime/escopo-das-escritas";
 import { mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
 import { env } from "@/lib/env";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
@@ -361,7 +362,14 @@ export function createMcpServer(
           await verificarTetoDaFerramenta(auth, tool.name, tool.tetoPorMinuto);
         }
 
-        const result = await tool.handler(args as never, ctx);
+        // A conversa que a escrita recebe por id tem de estar ao alcance de quem
+        // chama. Um ponto só, antes de qualquer handler; a recusa sai pela mesma
+        // régua das outras (`recusaDaChamada`), auditada e com `isError`.
+        const alcance =
+          tool.category === "read"
+            ? null
+            : await escritaAlcancaAConversa(ctx.supabase, ctx.organizationId, ctx.actor, tool.name, args);
+        const result = alcance?.permitido === false ? alcance : await tool.handler(args as never, ctx);
         const durationMs = Date.now() - startedAt;
         // Mesma regra do ingresso do agente (`lib/ai/runtime/tools.ts`, #484):
         // o vazio que a tool declara não é sucesso. Sem isto, a mesma busca

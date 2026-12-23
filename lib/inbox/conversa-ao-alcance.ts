@@ -65,6 +65,43 @@ export async function conversaForaDoAlcance(
 }
 
 /**
+ * Quem está na sessão pode ABRIR esta conversa? Sim quando a enxerga, e quando ela é
+ * nova: sem dono e sem mensagem do cliente, que é a que o claim entrega a quem a abre
+ * (`fn_conversation_assign`, #3479). `admin` lê só esses dois fatos; quem responde pela
+ * visibilidade é a sessão.
+ */
+export async function podeAbrirConversa(
+  sessao: SupabaseClient,
+  admin: SupabaseClient,
+  quem: QuemPede,
+  conversationId: string,
+  requestId: string,
+): Promise<boolean> {
+  const fora = await conversaForaDoAlcance(sessao, quem, conversationId, { requestId });
+  if (!fora) return true;
+  if (fora.status !== 404) throw new Error("conversation_read_failed");
+  const semDono = await admin
+    .from("conversations")
+    .select("id")
+    .eq("organization_id", quem.organizationId)
+    .eq("id", conversationId)
+    .is("assigned_to_user_id", null)
+    .maybeSingle();
+  if (semDono.error) throw new Error(semDono.error.message);
+  if (!semDono.data) return false;
+  const recebida = await admin
+    .from("messages")
+    .select("id")
+    .eq("organization_id", quem.organizationId)
+    .eq("conversation_id", conversationId)
+    .eq("direction", "inbound")
+    .limit(1)
+    .maybeSingle();
+  if (recebida.error) throw new Error(recebida.error.message);
+  return !recebida.data;
+}
+
+/**
  * A mesma pergunta quando o que a rota recebe é o id de algo LIGADO a uma conversa.
  * Fora do alcance e inexistente têm a mesma frase, a de quem não achou a linha
  * (`naoEncontrado`, já no idioma de quem pede).

@@ -58,8 +58,8 @@ export async function POST(): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { user: authUser, org } = authz;
 
-  // Só o que ESTA pessoa vê: a sessão lê os abertos (a policy segue o destinatário e a
-  // conversa, o caso ou a proposta do aviso), e o servidor grava exatamente esses.
+  // Só o que ESTA pessoa vê: a sessão lê os abertos (a policy segue o destinatário e o
+  // que o aviso aponta), e o servidor grava exatamente esses.
   const sessao = await createClient();
   const abertos = await lerPaginado<{ id: string }>((inicio, fim, contar) =>
     sessao

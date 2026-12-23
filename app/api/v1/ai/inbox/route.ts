@@ -49,7 +49,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
   const { status, limit } = parsed.data;
 
-  // A sessão lê: aviso ligado a conversa, caso ou proposta segue a visibilidade do que aponta.
+  // A sessão lê: o aviso de um cliente segue a visibilidade do que aponta (`fn_aviso_ao_alcance`).
   const leitor = await createClient();
   const buscar = (severity?: (typeof GRAVIDADES)[number]) => {
     let query = leitor

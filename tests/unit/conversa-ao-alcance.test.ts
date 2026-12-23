@@ -11,6 +11,7 @@ import {
   conversaForaDoAlcance,
   linhasAoAlcance,
   mensagemForaDoAlcance,
+  podeAbrirConversa,
 } from "@/lib/inbox/conversa-ao-alcance";
 
 const ORG = "org-1";
@@ -32,6 +33,8 @@ function banco(tabelas: Record<string, Linha[]>, erro: { code?: string } | null 
       const c = {
         select: () => c,
         eq: (k: string, v: unknown) => ((linhas = linhas.filter((l) => l[k] === v)), c),
+        is: (k: string, v: unknown) => ((linhas = linhas.filter((l) => (l[k] ?? null) === v)), c),
+        limit: () => c,
         in: (k: string, v: unknown[]) => ((linhas = linhas.filter((l) => v.includes(l[k]))), c),
         maybeSingle: async () => ({ data: erro ? null : (linhas[0] ?? null), error: erro }),
         then: (ok: (r: unknown) => unknown) => Promise.resolve({ data: erro ? null : linhas, error: erro }).then(ok),
@@ -75,6 +78,35 @@ describe("conversaForaDoAlcance", () => {
   it("falha de leitura é 500, e id sem forma de uuid é 404: nenhum dos dois segue", async () => {
     expect(await status(conversaForaDoAlcance(banco({}, { code: "57014" }), quem(DONO), "comum", saida))).toBe(500);
     expect(await status(conversaForaDoAlcance(banco({}, { code: "22P02" }), quem(DONO), "x", saida))).toBe(404);
+  });
+});
+
+describe("podeAbrirConversa", () => {
+  const linha = (id: string, dono: string | null) => ({ ...comum, id, assigned_to_user_id: dono });
+  const doBanco = banco({
+    conversations: [linha("do-colega", "colega"), linha("nova", null), linha("da-fila", null)],
+    messages: [
+      { id: "m1", organization_id: ORG, conversation_id: "nova", direction: "outbound" },
+      { id: "m2", organization_id: ORG, conversation_id: "da-fila", direction: "inbound" },
+    ],
+  });
+  /** O que a sessão enxerga; o resto só o cliente de serviço lê. */
+  const abre = (id: string, aVista: Linha[] = [], admin = doBanco) =>
+    podeAbrirConversa(banco({ conversations: aVista }), admin, quem("ana"), id, "req");
+
+  it("a que a pessoa enxerga, e a nova: sem dono e sem mensagem do cliente", async () => {
+    expect(await abre("do-colega", [linha("do-colega", "colega")])).toBe(true);
+    expect(await abre("nova")).toBe(true);
+  });
+
+  it("a do colega e a da fila, fora da vista, não", async () => {
+    expect(await abre("do-colega")).toBe(false);
+    expect(await abre("da-fila")).toBe(false);
+  });
+
+  it("falha de leitura não é resposta: lança", async () => {
+    await expect(abre("nova", [], banco({}, { code: "57014" }))).rejects.toBeTruthy();
+    await expect(podeAbrirConversa(banco({}, { code: "57014" }), doBanco, quem("ana"), "nova", "req")).rejects.toThrow();
   });
 });
 

@@ -10,8 +10,9 @@
  * O que a tela e o agente NÃO compartilham é o alcance: `conversations` tem RLS
  * por atendente, e esta lista devolve nome e telefone do contato. Por isso o
  * conjunto de conversas visíveis é resolvido ANTES, com o cliente de SESSÃO — é
- * a policy do banco que responde, não uma cópia da regra aqui —, e a divergência
- * vai declarada no argumento `visiveisPara` (o agente passa `"todas"`).
+ * a policy do banco que responde, não uma cópia da regra aqui — e entregue no
+ * argumento `visiveisPara`. O agente não tem sessão: o alcance dele é a organização,
+ * menos o que é de contato pessoal, e durante um turno só o contato da conversa.
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
