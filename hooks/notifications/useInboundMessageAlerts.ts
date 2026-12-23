@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
 import { getOpenConversationId } from "@/hooks/notifications/OpenConversationContext";
@@ -170,7 +170,17 @@ async function decisaoDoAviso(conversationId: string | null): Promise<{
 export function useInboundMessageAlerts(): void {
   const orgId = useActiveOrg()?.orgId ?? null;
 
+  // ⚠️ O `onChange` é estável (`useCallback(..., [])`) e o canal pode entregar
+  // uma linha da assinatura ANTERIOR logo depois da troca de organização: ela
+  // ainda chega no callback quando a sessão já está na organização nova, e
+  // perguntar pela conversa da outra organização dá 404 por desenho (quem não
+  // enxerga a conversa recebe 404), que o Chromium ecoa como `console.error`.
+  // A ref entrega ao callback a organização ATIVA do render corrente sem trocar
+  // a identidade do callback (trocar identidade faria o canal re-assinar).
+  const orgAtivaRef = useRef<string | null>(orgId);
+
   useEffect(() => {
+    orgAtivaRef.current = orgId;
     if (!orgId) return;
     void syncPushSubscription();
   }, [orgId]);
@@ -178,6 +188,12 @@ export function useInboundMessageAlerts(): void {
   const onChange = useCallback((payload: unknown) => {
     const row = rowFromRealtime(payload);
     if (!row) return;
+    // Linha de outra organização (atraso na troca de assinatura): ignora antes
+    // de qualquer pedido. Payload sem o campo (mocks/legado) segue o caminho
+    // normal; a linha real de `messages` sempre traz `organization_id`.
+    if (typeof row.organization_id === "string" && row.organization_id !== orgAtivaRef.current) {
+      return;
+    }
     const conversationId = typeof row.conversation_id === "string" ? row.conversation_id : null;
     const direction = typeof row.direction === "string" ? row.direction : null;
     if (

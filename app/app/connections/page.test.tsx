@@ -35,6 +35,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/connections/RedesSociaisClient", () => ({ RedesSociaisClient: () => null }));
 vi.mock("@/components/connections/CanalBotClient", () => ({ CanalBotClient: () => null }));
 vi.mock("@/components/connections/CanalChatClient", () => ({ CanalChatClient: () => null }));
+vi.mock("@/components/connections/CanalEmailClient", () => ({ CanalEmailClient: () => null }));
 vi.mock("@/components/connections/CanalGraphParceiroClient", () => ({
   CanalGraphParceiroClient: () => null,
 }));

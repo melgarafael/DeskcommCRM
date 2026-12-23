@@ -23,9 +23,15 @@
 import { describe, expect, it } from "vitest";
 
 import { detectarVazamentoInterno } from "@/lib/agent-engine/guardrails/vazamento-interno";
-import { CHANNEL_CAPABILITIES } from "@/lib/channels/capabilities";
+import { CHANNEL_CAPABILITIES, PROVIDERS_COM_NOME_DE_PALAVRA_COMUM } from "@/lib/channels/capabilities";
 
-const PROVIDERS = Object.keys(CHANNEL_CAPABILITIES);
+/**
+ * Menos os providers cujo id é palavra comum do português: esses o cliente escreve e lê
+ * todo dia, e barrá-los é o falso positivo vigiado no último caso deste arquivo.
+ */
+const PROVIDERS = Object.keys(CHANNEL_CAPABILITIES).filter(
+  (p) => !PROVIDERS_COM_NOME_DE_PALAVRA_COMUM.includes(p),
+);
 
 describe("nome de provider de canal é vazamento", () => {
   /**
@@ -56,6 +62,25 @@ describe("nome de provider de canal é vazamento", () => {
     ]) {
       const r = detectarVazamentoInterno(frase);
       expect(r.achou, `barrado por ${r.categorias.join(",")}: ${r.termos.join(", ")}`).toBe(false);
+    }
+  });
+
+  /**
+   * Provider cujo id é palavra comum (#6730): com o canal de e-mail na matriz, a derivação
+   * sem filtro passou a barrar pedido de contato em TODA instalação, com o canal ligado ou
+   * não. Medido no head do PR antes do conserto: as frases abaixo barradas; na main, nenhuma.
+   */
+  it("não barra provider cujo nome é palavra comum do cliente", () => {
+    for (const frase of [
+      "Me passa seu email que eu envio a proposta.",
+      "Pode me passar seu email para eu enviar a proposta?",
+      "Enviei o orçamento no seu email agora há pouco.",
+      "Me manda por email que eu confiro.",
+      "Meu contato é joao@email.com.br",
+      "Pode me passar seu E-mail ou Email?",
+    ]) {
+      const r = detectarVazamentoInterno(frase);
+      expect(r.achou, `"${frase}" barrado por ${r.categorias.join(",")}: ${r.termos.join(", ")}`).toBe(false);
     }
   });
 });

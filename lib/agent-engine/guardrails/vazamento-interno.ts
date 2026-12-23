@@ -52,7 +52,7 @@
  * resíduo de falso-positivo ACEITO — congelado, não escondido. Regressão reprova o CI.
  */
 import { TOOL_CATALOG, catalogEntry } from '@/lib/mcp/tools/catalog';
-import { CHANNEL_CAPABILITIES } from '@/lib/channels/capabilities';
+import { CHANNEL_CAPABILITIES, PROVIDERS_COM_NOME_DE_PALAVRA_COMUM } from '@/lib/channels/capabilities';
 
 /** Categoria da regra que pegou o termo — vai ao trace (rótulo nosso, nunca o corpo). */
 export type CategoriaVazamento = 'snake_case' | 'tool' | 'papel' | 'arquitetura' | 'erro_cru';
@@ -135,8 +135,14 @@ const PALAVRAS_ARQUITETURA = [
  * logo acima: provider novo entra na cobertura sozinho, e a lista não envelhece
  * mentindo. `lib/channels/capabilities.ts` importa só tipos — não arrasta peso
  * para dentro deste módulo puro.
+ *
+ * Fica de fora o provider cujo id é palavra comum do português
+ * (`PROVIDERS_COM_NOME_DE_PALAVRA_COMUM`): derivado sem filtro, ele fazia "me passa
+ * seu e-mail" escrito sem hífen virar vazamento, em toda instalação (#6730).
  */
-const PROVIDERES_DE_CANAL = Object.keys(CHANNEL_CAPABILITIES);
+const PROVIDERES_DE_CANAL = Object.keys(CHANNEL_CAPABILITIES).filter(
+  (p) => !PROVIDERS_COM_NOME_DE_PALAVRA_COMUM.includes(p),
+);
 
 /**
  * (C) PAPEL/PERMISSÃO — o vocabulário de controle de acesso. Nenhuma destas é palavra

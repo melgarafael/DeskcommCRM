@@ -48,6 +48,8 @@ interface ConversaParaPresenca {
   group_chat_id: string | null;
   contacts: {
     phone_number: string | null;
+    email?: string | null;
+    email_normalized?: string | null;
     wa_identity: string | null;
     wa_lid: string | null;
   } | null;
@@ -72,7 +74,7 @@ export async function sinalizarDigitando(
   const { data } = await supabase
     .from("conversations")
     .select(
-      `contact_id, is_group, group_chat_id, contacts:contact_id(phone_number, wa_identity, wa_lid), ` +
+      `contact_id, is_group, group_chat_id, contacts:contact_id(phone_number, wa_identity, wa_lid, email, email_normalized), ` +
         `channel_sessions:channel_session_id(${CHANNEL_SESSION_REF_COLUMNS}, status)`,
     )
     .eq("id", input.conversationId)
@@ -107,6 +109,7 @@ export async function sinalizarDigitando(
     phoneNumber: conversa.contacts?.phone_number,
     waIdentity: conversa.contacts?.wa_identity,
     waLid: conversa.contacts?.wa_lid,
+    email: conversa.contacts?.email_normalized ?? conversa.contacts?.email,
     ultimoRecebidoChatId,
   });
   if (!recipient) return;

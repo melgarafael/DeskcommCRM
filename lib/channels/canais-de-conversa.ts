@@ -62,6 +62,12 @@ import { leComentarios, SOCIAL_NETWORKS } from "./social/catalog";
  * O chat no site (Spec 36) não é rede social: não há catálogo de onde derivá-lo.
  * O valor é o do provider `webchat`, e a coluna `conversations.channel` o aceita
  * pelo mesmo CHECK que o Telegram ganhou (migração 9342, a do Telegram; o chat no site soma o valor na 9471).
+ *
+ * ## `email` é o quarto, escrito à mão pelo mesmo motivo
+ *
+ * O e-mail de atendimento (#1121) não é rede social nem intermediário: tem
+ * provider próprio (`email`) e a conversa que ele abre leva `channel = 'email'`
+ * — valor que a migration da fatia T1 acrescenta ao `conversations_channel_check`.
  */
 export const CANAIS_DE_CONVERSA = [
   "whatsapp",
@@ -69,6 +75,7 @@ export const CANAIS_DE_CONVERSA = [
   // SMS (#4415): canal próprio, não rede do catálogo do parceiro.
   "sms",
   "webchat",
+  "email",
   ...SOCIAL_NETWORKS.filter((rede) => rede.inbox || leComentarios(rede.id)).map(
     (rede) => rede.id,
   ),

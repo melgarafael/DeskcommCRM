@@ -6,6 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RedesSociaisClient } from "./RedesSociaisClient";
 import { CanalBotClient } from "./CanalBotClient";
 import { CanalChatClient } from "./CanalChatClient";
+import { CanalEmailClient } from "./CanalEmailClient";
 import { CanalGraphParceiroClient } from "./CanalGraphParceiroClient";
 import { CanalSmsClient } from "./CanalSmsClient";
 import { CanalOficialClient } from "./CanalOficialClient";
@@ -55,6 +56,7 @@ export function ConexoesShell({
   bot = null,
   sms = false,
   chat = null,
+  email = null,
   aceiteDoRiscoNoQr,
 }: {
   wahaConfigured: boolean;
@@ -84,6 +86,12 @@ export function ConexoesShell({
    * `null`, e a aba nem é montada, nem por `?aba=`. O rótulo vem do servidor pelo mesmo motivo.
    */
   chat?: { label: string } | null;
+  /**
+   * A caixa de e-mail (#1121) não depende de módulo opcional nesta fatia: a
+   * aba aparece sempre, com o rótulo vindo do servidor pelo mesmo motivo das
+   * outras (a tela não nomeia provider).
+   */
+  email?: { label: string } | null;
 }) {
   const t = useT();
   const router = useRouter();
@@ -108,7 +116,9 @@ export function ConexoesShell({
                 ? "bot"
                 : abaParam === "chat" && chat
                   ? "chat"
-                  : "numeros";
+                  : abaParam === "email" && email
+                    ? "email"
+                    : "numeros";
   const sub = params.get("sub") === "templates" ? "templates" : "conexao";
 
   const irPara = (proximaAba: string, proximaSub?: string): void => {
@@ -148,6 +158,7 @@ export function ConexoesShell({
         {graphParceiro && <TabsTrigger value="graph">{graphParceiro.label}</TabsTrigger>}
         {bot && <TabsTrigger value="bot">{bot.label}</TabsTrigger>}
         {chat && <TabsTrigger value="chat">{chat.label}</TabsTrigger>}
+        {email && <TabsTrigger value="email">{email.label}</TabsTrigger>}
       </TabsList>
 
       {bot && (
@@ -159,6 +170,12 @@ export function ConexoesShell({
       {chat && (
         <TabsContent value="chat" className="mt-0">
           <CanalChatClient />
+        </TabsContent>
+      )}
+
+      {email && (
+        <TabsContent value="email" className="mt-0">
+          <CanalEmailClient />
         </TabsContent>
       )}
 

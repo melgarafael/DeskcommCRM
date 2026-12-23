@@ -39,7 +39,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!conversation || conversation.channel_session_id !== target.channel_session_id) return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
   const [{ data: session }, { data: contact }] = await Promise.all([
     db.from("channel_sessions").select(`${CHANNEL_SESSION_REF_COLUMNS}, archived_at`).eq("id", target.channel_session_id).eq("organization_id", org).maybeSingle(),
-    db.from("contacts").select("phone_number, wa_identity, wa_lid, is_blocked, is_personal").eq("id", conversation.contact_id).eq("organization_id", org).maybeSingle(),
+    db.from("contacts").select("phone_number, wa_identity, wa_lid, email, email_normalized, is_blocked, is_personal").eq("id", conversation.contact_id).eq("organization_id", org).maybeSingle(),
   ]);
   // Reação também chega ao celular do contato: as mesmas recusas do envio (_handler.ts).
   if (contact?.is_blocked) return fail("forbidden", t("Contato bloqueou o atendimento."), 403, { requestId });
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!adapter?.sendReaction || !sessionRef) return fail("unsupported_channel", t("Este canal não permite reações."), 409, { requestId });
   if (!adapter.isConfigured()) return fail("channel_unavailable", t("WhatsApp indisponível no momento."), 503, { requestId });
   const ultimoRecebidoChatId = await enderecoDaUltimaRecebida(db, { provider: session?.provider, isGroup: conversation.is_group, organizationId: org, conversationId: conversation.id, contactId: conversation.contact_id });
-  const recipient = adapter.resolveRecipient({ isGroup: conversation.is_group, groupChatId: conversation.group_chat_id, phoneNumber: contact?.phone_number, waIdentity: contact?.wa_identity, waLid: contact?.wa_lid, ultimoRecebidoChatId });
+  const recipient = adapter.resolveRecipient({ isGroup: conversation.is_group, groupChatId: conversation.group_chat_id, phoneNumber: contact?.phone_number, waIdentity: contact?.wa_identity, waLid: contact?.wa_lid, email: contact?.email_normalized ?? contact?.email, ultimoRecebidoChatId });
   let externalId: string | null;
   try {
     ({ externalId } = await adapter.sendReaction({ organizationId: org, sessionRef, recipient, externalId: target.external_id, emoji: parsed.data.emoji }));
