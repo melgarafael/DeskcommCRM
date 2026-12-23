@@ -83,7 +83,7 @@ create table if not exists conversation_assignment_events (
 create index if not exists idx_cae_conversation
   on conversation_assignment_events (conversation_id, created_at desc);
 
--- RLS de SELECT: escopo da conversa (cae_select, migration 0173).
+-- RLS de SELECT: escopo da conversa (cae_select, migrations 0173 e 9795).
 -- INSERT: NÃO existe policy nem GRANT para authenticated desde a 0279 — a linha
 --   é escrita por dentro de fn_conversation_assign, que é security definer. Um
 --   INSERT forjado pelo PostgREST fazia o histórico dizer que alguém assumiu o
