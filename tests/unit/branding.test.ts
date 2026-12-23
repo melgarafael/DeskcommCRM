@@ -1040,6 +1040,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "endpoint da AI/ML API (agregador OpenAI-compatível) no registry de produção, no runtime de ensaio, no validador de chave e na prova de crédito. É o destino do request, não texto de interface.",
   },
+  "router.flatkey.ai": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endpoint da Flatkey (agregador OpenAI-compatível) no registry de produção, no runtime de ensaio, no validador de chave e na prova de crédito. É o destino do request, não texto de interface.",
+  },
   "generativelanguage.googleapis.com": {
     categoria: "FORNECEDOR",
     motivo:
@@ -1183,6 +1188,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     categoria: "CONSOLE",
     motivo:
       "painel onde o usuário gera a PRÓPRIA chave da AI/ML API (`ondePegarAChave` em lib/ai/pontos/provedores.ts, `/app/keys`). Endereço do fornecedor, não nosso.",
+  },
+  "console.flatkey.ai": {
+    categoria: "CONSOLE",
+    motivo:
+      "painel onde o usuário gera a PRÓPRIA chave da Flatkey (`ondePegarAChave` em lib/ai/pontos/provedores.ts, `/keys`). Endereço do fornecedor, não nosso.",
   },
   "app.requesty.ai": {
     categoria: "CONSOLE",
@@ -1561,6 +1571,9 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // apenas `api.openai.com` no fluxo SIWC.
       "chatgpt.com",
       "console.anthropic.com",
+      // Decisão escrita: painel de chaves da Flatkey, o mesmo caso da AI/ML API
+      // (o link "Onde pegar a chave" da tela de Credenciais).
+      "console.flatkey.ai",
       // Decisão escrita: é o painel de chaves do Jev, o mesmo caso dos outros
       // CONSOLE — o link "Onde pegar a chave" da tela de Credenciais.
       "console.typesafe.ai",

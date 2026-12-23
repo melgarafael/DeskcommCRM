@@ -66,6 +66,7 @@ const MEDIDO: readonly LinhaMedida[] = [
   },
   { id: "requesty", pais: "desconhecido", sede: null, paisDeclarado: null, fonte: null },
   { id: "aimlapi", pais: "desconhecido", sede: null, paisDeclarado: null, fonte: null },
+  { id: "flatkey", pais: "US", sede: "US", paisDeclarado: null, fonte: null },
   { id: "custom", pais: "operador", sede: null, paisDeclarado: null, fonte: null },
   { id: "typesafe", pais: "US", sede: "US", paisDeclarado: null, fonte: null },
   { id: "elevenlabs", pais: "desconhecido", sede: null, paisDeclarado: null, fonte: null },
@@ -190,9 +191,9 @@ describe("cláusula 9 — quem declarou aparece com fonte e data", () => {
 
     expect(texto.match(/declaração do provedor/g)).toHaveLength(1);
     expect(texto).toContain("DeepSeek (China — declaração do provedor, consultada em 12/11/2026)");
-    // As seis sedes aparecem como sede, e a frase do defeito não volta em
+    // As sete sedes aparecem como sede, e a frase do defeito não volta em
     // nenhuma forma.
-    expect(texto.match(/sede nos Estados Unidos/g)).toHaveLength(6);
+    expect(texto.match(/sede nos Estados Unidos/g)).toHaveLength(7);
     expect(texto).not.toContain("conforme a declaração de cada provedor");
   });
 

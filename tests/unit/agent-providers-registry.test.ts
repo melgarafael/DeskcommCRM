@@ -17,6 +17,7 @@ describe("createDefaultRegistry", () => {
       // canônico — a factory recusa a chamada quando falta o endereço.
       "custom",
       "deepseek",
+      "flatkey",
       "google",
       "openai",
       // A assinatura do ChatGPT (#1639/#1672): mesma fábrica da OpenAI, com o
@@ -35,6 +36,7 @@ describe("createDefaultRegistry", () => {
     expect(() => reg.deepseek!("k", "deepseek-flash")).not.toThrow();
     expect(() => reg.requesty!("k", "openai/gpt-4o-mini")).not.toThrow();
     expect(() => reg.aimlapi!("k", "openai/gpt-4o-mini")).not.toThrow();
+    expect(() => reg.flatkey!("k", "deepseek-v4-1-flash-1214")).not.toThrow();
     // Endpoint próprio (gateway compatível, ou modelo local no roteiro).
     expect(() => reg.openrouter!("k", "x/y", "https://gateway.exemplo/v1")).not.toThrow();
     expect(() => reg.deepseek!("k", "deepseek-flash", "https://gateway.exemplo/v1")).not.toThrow();

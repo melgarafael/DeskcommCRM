@@ -39,7 +39,8 @@
  */
 import type pg from 'pg';
 
-import { FRASES_DE_SEM_SALDO } from './frases-de-sem-saldo';
+import { corpoDaRecusa } from '../edge/llm/erro-do-provedor';
+import { FRASES_DE_SEM_SALDO, type ProvedorComFraseDeSaldo } from './frases-de-sem-saldo';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { normalizarIdioma } from '@/lib/i18n/idiomas';
 
@@ -81,9 +82,14 @@ function mensagens(err: unknown): string[] {
   return saida;
 }
 
-/** De qual provedor é a falta de saldo — `null` quando o erro é outro. */
-export function provedorSemSaldo(err: unknown): 'anthropic' | 'openai' | null {
-  for (const texto of mensagens(err)) {
+/**
+ * De qual provedor é a falta de saldo — `null` quando o erro é outro.
+ *
+ * O corpo da recusa entra depois das mensagens: a Flatkey identifica a conta
+ * vazia por um CÓDIGO, e o SDK só leva a mensagem adiante.
+ */
+export function provedorSemSaldo(err: unknown): ProvedorComFraseDeSaldo | null {
+  for (const texto of [...mensagens(err), corpoDaRecusa(err) ?? '']) {
     for (const f of FRASES_DE_SEM_SALDO) if (f.padrao.test(texto)) return f.provedor;
   }
   return null;

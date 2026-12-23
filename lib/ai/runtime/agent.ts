@@ -34,6 +34,7 @@ import {
   cabecalhosDeAtribuicaoOpenRouter,
   DEEPSEEK_ENDPOINT,
   fetchDoProvedor,
+  FLATKEY_ENDPOINT,
   OPENAI_CODEX_ENDPOINT,
   OPENROUTER_ENDPOINT,
   REQUESTY_ENDPOINT,
@@ -239,6 +240,13 @@ export function buildModel(
         apiKey,
         baseURL: AIMLAPI_ENDPOINT,
         fetch: fetchDoProvedor(AIMLAPI_ENDPOINT),
+      }).chat(modelId);
+    // Flatkey: o mesmo transporte contido (chave só para `router.flatkey.ai`).
+    case "flatkey":
+      return createOpenAI({
+        apiKey,
+        baseURL: FLATKEY_ENDPOINT,
+        fetch: fetchDoProvedor(FLATKEY_ENDPOINT),
       }).chat(modelId);
     // Provedor personalizado (#1642): o endereço vem da credencial, junto da
     // chave. SEM endereço a chamada é RECUSADA — ensaio que fosse para a

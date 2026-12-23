@@ -377,6 +377,29 @@ export const PROVEDORES = [
     prefixoDaChave: "a1b2c3…",
   },
   {
+    id: "flatkey",
+    rotulo: "Flatkey",
+    // Flatkey Inc., em San Jose, Califórnia (flatkey.ai/terms, lido em
+    // 2026-12-22). O que se registra é a SEDE de quem responde a API (#4588).
+    pais: "US",
+    sede: "US",
+    paisDeclarado: null,
+    fonteDoPais: null,
+    // flatkey.ai/privacy, seção 10, lida em 2026-12-22.
+    motivoDaRegiaoNaoDeclarada:
+      "a política de privacidade cita Estados Unidos, Europa, Ásia e outros países, sem fixar um só",
+    // Endpoint fixo em `router.flatkey.ai`: não há base URL própria a apontar.
+    ondeExecutaComEndpointProprio: null,
+    quandoUsar:
+      "Uma chave só para DeepSeek, Qwen, GLM, Kimi e outros modelos, com saldo pré-pago que aceita Pix. Bom para quem não tem cartão internacional.",
+    aceitaEndpointProprio: false,
+    // A lista de modelos pede a chave, então não há API pública para sincronizar:
+    // valem as linhas curadas na migration 9790.
+    catalogoSincronizavel: false,
+    ondePegarAChave: "https://console.flatkey.ai/keys",
+    prefixoDaChave: "sk-fk-…",
+  },
+  {
     id: "custom",
     rotulo: "Provedor personalizado (compatível com OpenAI)",
     // O endpoint é do próprio operador (gateway, LiteLLM, proxy corporativo):

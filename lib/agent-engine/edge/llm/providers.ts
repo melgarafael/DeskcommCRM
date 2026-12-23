@@ -95,6 +95,19 @@ export const REQUESTY_ENDPOINT = 'https://router.requesty.ai/v1';
 export const AIMLAPI_ENDPOINT = 'https://api.aimlapi.com/v1';
 
 /**
+ * A Flatkey é um agregador OpenAI-compatível: uma chave dá acesso a modelos de
+ * vários fabricantes, em Chat Completions. Mesma fábrica, sem SDK novo.
+ *
+ * Duas diferenças para a AI/ML API. Os ids vêm SEM o prefixo do fabricante
+ * (`deepseek-v4-1-flash-1214`, `glm-5.4`), então a capacidade de cada modelo sai
+ * do catálogo (`ai_models`), nunca do id. E o `/v1` é obrigatório: sem ele o
+ * servidor responde com um redirect para o painel, não com um erro. Por isso o
+ * endpoint é FIXO (`aceitaEndpointProprio: false`), e a chave só viaja para
+ * `router.flatkey.ai`.
+ */
+export const FLATKEY_ENDPOINT = 'https://router.flatkey.ai/v1';
+
+/**
  * O endpoint do CODEX — o mesmo login do ChatGPT, falando a API de resposta.
  *
  * A assinatura (`openai-assinatura`) não tem chave: o `access_token` SIWC
@@ -485,6 +498,14 @@ export function createDefaultRegistry(opts?: {
      */
     aimlapi: (apiKey, modelId) =>
       createOpenAI({ apiKey, baseURL: AIMLAPI_ENDPOINT, fetch: contain(AIMLAPI_ENDPOINT) }).chat(
+        modelId,
+      ),
+    /**
+     * Flatkey: agregador OpenAI-compatível, em `.chat()` e sem `baseUrl`, pelas
+     * mesmas razões da AI/ML API: a chave vai sempre para o endpoint canônico.
+     */
+    flatkey: (apiKey, modelId) =>
+      createOpenAI({ apiKey, baseURL: FLATKEY_ENDPOINT, fetch: contain(FLATKEY_ENDPOINT) }).chat(
         modelId,
       ),
     /**

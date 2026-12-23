@@ -17,6 +17,7 @@
  * chama `normalizarErroDoProvedor(err, redigirMensagemDoProvedor)`, e a função
  * de redação recebida é aplicada em toda mensagem que sai daqui.
  */
+import { trechoDeSemSaldo } from '../../queue/frases-de-sem-saldo';
 import { identificarConteudoBloqueado } from './conteudo-bloqueado';
 
 /** Teto mensal da org esgotado — runs recusados ANTES do provider (zero tokens). */
@@ -280,8 +281,23 @@ export function normalizarErroDoProvedor(
     };
   }
 
+  // Conta sem saldo que chega com status de CHAVE RECUSADA: a Flatkey responde
+  // 403 e diz o motivo num código do corpo. Sem este ramo a tela mandaria
+  // conferir a chave de quem só precisa recarregar. Vale também para o 402
+  // ("Payment Required"), que não tem outro sentido. O código vai na frente da
+  // mensagem porque a faixa de saldo do app (`lib/ai/saude-do-saldo.ts`) só lê o
+  // que fica gravado aqui. Os outros status seguem decididos como antes.
+  const podeSerSaldo = status === 402 || status === 403;
+  const codigoDeSaldo =
+    podeSerSaldo && trechoDeSemSaldo(completo) === null
+      ? trechoDeSemSaldo(corpoDaRecusa(err) ?? '')
+      : null;
+  const mensagem = codigoDeSaldo === null ? completo : `${codigoDeSaldo}: ${completo}`;
+
   let codigo = 'erro_desconhecido';
-  if (status === 401 || status === 403 || /unauthor|invalid.*api.?key|authentication|incorrect api key/i.test(completo)) {
+  if (podeSerSaldo && trechoDeSemSaldo(mensagem) !== null) {
+    codigo = 'limite_ou_saldo';
+  } else if (status === 401 || status === 403 || /unauthor|invalid.*api.?key|authentication|incorrect api key/i.test(completo)) {
     codigo = 'credencial_recusada';
   } else if (status === 404 || /model.*not.*found|does not exist/i.test(completo)) {
     codigo = 'modelo_inexistente';
@@ -309,7 +325,7 @@ export function normalizarErroDoProvedor(
     // qualquer `manager` da organização. Um endpoint OpenAI-compatível
     // apontado por `base_url` — caminho que o painel de provedores abre — pode
     // ecoar no corpo de erro o header de autorização ou o prompt recebido.
-    error_message: redigirMensagem(completo),
+    error_message: redigirMensagem(mensagem),
     http_status: typeof status === 'number' ? status : null,
   };
 }

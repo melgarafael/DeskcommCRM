@@ -23,6 +23,7 @@ import {
   AIMLAPI_ENDPOINT,
   cabecalhosDeAtribuicaoOpenRouter,
   DEEPSEEK_ENDPOINT,
+  FLATKEY_ENDPOINT,
   OPENROUTER_ENDPOINT,
   REQUESTY_ENDPOINT,
 } from "@/lib/agent-engine/edge/llm/providers";
@@ -133,6 +134,15 @@ export function montarRequisicaoDeProva(
       // `redirect: "error"`: a chave não segue redirect para outro host.
       return {
         url: `${AIMLAPI_ENDPOINT}/chat/completions`,
+        headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+        body: { model: modelo, max_tokens: 16, messages: msg },
+        redirect: "error",
+      };
+    case "flatkey":
+      // OpenAI-compatível, endpoint fixo: os mesmos `max_tokens: 16` e
+      // `redirect: "error"` da AI/ML API, pelos mesmos motivos.
+      return {
+        url: `${FLATKEY_ENDPOINT}/chat/completions`,
         headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
         body: { model: modelo, max_tokens: 16, messages: msg },
         redirect: "error",

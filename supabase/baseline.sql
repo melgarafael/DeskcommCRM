@@ -100675,6 +100675,49 @@ values
   ('anthropic/claude-sonnet-4.5', 317, 1587, 'catálogo 9475 (AI/ML API)')
 on conflict (model) do nothing;
 
+-- ---- Catálogo da Flatkey (migration 9790) ----
+--
+-- Espelho de supabase/migrations/20261223003500_9790_catalogo_flatkey.sql.
+-- Agregador OpenAI-compatível, como a AI/ML API logo acima, com ids sem o prefixo
+-- do fabricante. Preço da lista pública da Flatkey em CENTAVOS por milhão.
+-- Não cria função nem grant. Racional inteiro na migration 9790.
+insert into public.ai_models
+  (provider, model_id, display_name, description, context_window,
+   input_price_per_million_cents, output_price_per_million_cents,
+   supports_tools, supports_vision)
+values
+  ('flatkey', 'deepseek-v4-1-flash-1214', 'DeepSeek V4.1 Flash (Flatkey)',
+   'O mais barato dos quatro, para atendimento de volume. Enxerga imagem.',
+   1000000, 12, 48, true, true),
+  ('flatkey', 'glm-5.4', 'GLM 5.4 (Flatkey)',
+   'Contexto longo, para conversas com muitas ferramentas. Enxerga imagem.',
+   1000000, 112, 352, true, true),
+  ('flatkey', 'qwen4-max', 'Qwen4 Max (Flatkey)',
+   'O maior da linha Qwen, com contexto longo. Enxerga imagem.',
+   1000000, 120, 360, true, true),
+  ('flatkey', 'kimi-k3.1-pro', 'Kimi K3.1 Pro (Flatkey)',
+   'O maior da linha Kimi, com contexto longo. Enxerga imagem.',
+   1048576, 200, 1000, true, true)
+on conflict (provider, model_id) do update set
+  display_name = excluded.display_name,
+  description = excluded.description,
+  context_window = excluded.context_window,
+  input_price_per_million_cents = excluded.input_price_per_million_cents,
+  output_price_per_million_cents = excluded.output_price_per_million_cents,
+  supports_tools = excluded.supports_tools,
+  supports_vision = excluded.supports_vision;
+
+-- O preço nasce aqui, como no bloco da AI/ML API (9475). Nenhum destes ids é de
+-- outro provedor do catálogo; `do nothing` não pisa na linha que um clone já tem.
+insert into public.ai_pricing
+  (model, prompt_cents_per_million_tokens, completion_cents_per_million_tokens, notes)
+values
+  ('deepseek-v4-1-flash-1214',  12,   48, 'catálogo 9790 (Flatkey), fora do horário de pico'),
+  ('glm-5.4',                  112,  352, 'catálogo 9790 (Flatkey)'),
+  ('qwen4-max',                120,  360, 'catálogo 9790 (Flatkey)'),
+  ('kimi-k3.1-pro',            200, 1000, 'catálogo 9790 (Flatkey)')
+on conflict (model) do nothing;
+
 -- ---- menu lateral por EMPRESA (migration 0367, issue #1341) ----
 --
 -- `organizations.interface_settings` é a escolha da EMPRESA: o universo de portas

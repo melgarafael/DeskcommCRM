@@ -8,7 +8,7 @@
  *
  * Timeout 5s, sem retry. Erros 401 são distintos de erros de rede.
  */
-import { AIMLAPI_ENDPOINT } from "@/lib/agent-engine/edge/llm/providers";
+import { AIMLAPI_ENDPOINT, FLATKEY_ENDPOINT } from "@/lib/agent-engine/edge/llm/providers";
 import { baseDaApiDoJev } from "@/lib/ai/decisao/cliente";
 import { caminhoDaProva, ORIGEM_PADRAO, type OrigemDoJev } from "@/lib/ai/decisao/origem";
 import { PROVEDOR_POR_ASSINATURA, type ProvedorComChave } from "@/lib/ai/pontos/provedores";
@@ -338,6 +338,42 @@ export async function validateAimlapiKey(apiKey: string): Promise<ValidationResu
   }
 }
 
+/** O `type` das linhas do `GET /v1/models` da Flatkey que conversam por texto. */
+export const FLATKEY_TIPO_DE_TEXTO = "text";
+
+/**
+ * A Flatkey prova a chave pelo `GET /v1/models`, que EXIGE a credencial (medido
+ * em 2026-12-22: 401 sem chave e 401 com chave falsa) e não gasta token. A
+ * resposta traz os modelos que a conta pode usar, cada um com `type` (`text`,
+ * `image`, `video` ou `audio`); ficam só os de texto, que é o que a fábrica
+ * `.chat()` fala. Linha sem `type` passa: esconder um modelo bom seria pior que
+ * listar um a mais. `redirect: "error"`: a chave nunca segue um redirect para
+ * fora de `router.flatkey.ai`.
+ */
+export async function validateFlatkeyKey(apiKey: string): Promise<ValidationResult> {
+  try {
+    const res = await timedFetch(`${FLATKEY_ENDPOINT}/models`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${apiKey}` },
+      redirect: "error",
+    });
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, error: "auth_failed_401" };
+    }
+    if (!res.ok) {
+      return { ok: false, error: `provider_status_${res.status}` };
+    }
+    const json = (await res.json()) as { data?: { id?: string; type?: string }[] };
+    const models = (json.data ?? [])
+      .filter((m) => (m.type ?? FLATKEY_TIPO_DE_TEXTO) === FLATKEY_TIPO_DE_TEXTO)
+      .map((m) => m.id ?? "")
+      .filter(Boolean);
+    return { ok: true, models };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.name : "network_error" };
+  }
+}
+
 /**
  * O Jev (TypeSafe AI) prova a chave pelo `GET /v1/models`, que EXIGE a
  * credencial (medido: 401 com chave falsa, 403 sem chave, 200 com a real) e não
@@ -500,6 +536,8 @@ export function validateProviderKey(
       return validateRequestyKey(apiKey);
     case "aimlapi":
       return validateAimlapiKey(apiKey);
+    case "flatkey":
+      return validateFlatkeyKey(apiKey);
     case "custom":
       return validateCustomKey(apiKey, baseUrl);
     case "typesafe":
