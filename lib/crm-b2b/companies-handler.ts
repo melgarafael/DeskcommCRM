@@ -242,21 +242,46 @@ export async function patchCompanyHandler(
     if (k === "enrich" || k === "cnpj") continue;
     if (v !== undefined) patch[k] = v === "" ? null : v;
   }
+  let anterior: { cnpj: string | null; normalized_cnpj: string | null } | undefined;
   if (body.cnpj !== undefined) {
     const normalized = body.cnpj ? normalizeCnpj(body.cnpj) : null;
     if (body.cnpj && !normalized) err(ctx, 422, "validation_failed", MENSAGEM_DE_CNPJ_INVALIDO);
+    const { data, error } = await supabase
+      .from("companies")
+      .select("cnpj, normalized_cnpj")
+      .eq("organization_id", ctx.organization_id)
+      .eq("id", id)
+      .maybeSingle();
+    if (error) err(ctx, 500, "internal_error", error.message);
+    if (!data) err(ctx, 404, "not_found", "Empresa não encontrada.");
+    anterior = data;
     patch.cnpj = normalized ? formatCnpj(normalized) : null;
     patch.normalized_cnpj = normalized;
+    if (data.normalized_cnpj !== normalized || (normalized === null && data.cnpj !== null)) {
+      patch.enrichment_status = "pending";
+      patch.enrichment_error = null;
+      patch.enriched_at = null;
+      patch.brasilapi_raw = null;
+    }
   }
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("companies")
     .update(patch)
     .eq("organization_id", ctx.organization_id)
-    .eq("id", id)
-    .select(SELECT)
-    .maybeSingle();
+    .eq("id", id);
+  if (anterior) {
+    // A competing document edit must not invalidate the enrichment reset decision.
+    if (anterior.normalized_cnpj == null) {
+      query = query.is("normalized_cnpj", null);
+      query = anterior.cnpj == null ? query.is("cnpj", null) : query.eq("cnpj", anterior.cnpj);
+    } else {
+      query = query.eq("normalized_cnpj", anterior.normalized_cnpj);
+    }
+  }
+  const { data, error } = await query.select(SELECT).maybeSingle();
   if (error) err(ctx, 500, "internal_error", error.message);
+  if (!data && anterior) err(ctx, 409, "conflict", "A configuração mudou. Recarregue a página e tente novamente.");
   if (!data) err(ctx, 404, "not_found", "Empresa não encontrada.");
 
   await audit({
