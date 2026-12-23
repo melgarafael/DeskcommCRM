@@ -1,4 +1,4 @@
-import { PERMANENT_ACCESS_MESSAGE, requireSupportWrite } from "@/lib/impersonate/support";
+import { permanentAccessError, requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * GET  /api/v1/settings/api-tokens — list tokens for the active org (no plaintext).
  * POST /api/v1/settings/api-tokens — create token. Plaintext returned UMA VEZ.
@@ -58,10 +58,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { user: authUser, org: activeOrg } = authz;
-  // Token sobrevive ao acesso delegado da agência: quem cria é administrador direto da empresa.
-  if (authUser.support?.agency_id) {
-    return fail("forbidden", PERMANENT_ACCESS_MESSAGE, 403, { requestId });
-  }
+  // O token sobrevive ao acompanhamento: quem cria é administrador direto da empresa.
+  const acessoPermanente = permanentAccessError(authUser.support);
+  if (acessoPermanente) return fail("forbidden", acessoPermanente, 403, { requestId });
 
   let input;
   try {

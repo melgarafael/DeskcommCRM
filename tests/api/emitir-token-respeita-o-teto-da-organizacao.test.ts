@@ -25,9 +25,10 @@ const deps = vi.hoisted(() => ({
   insert: vi.fn(),
 }));
 
-vi.mock("@/lib/impersonate/support", () => ({
+// A regra de acesso permanente é a real; só a guarda que lê a sessão é dublê.
+vi.mock("@/lib/impersonate/support", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/impersonate/support")>()),
   requireSupportWrite: deps.support,
-  PERMANENT_ACCESS_MESSAGE: "só administrador direto",
 }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: deps.role }));
 vi.mock("@/lib/audit", () => ({ audit: deps.audit }));
@@ -45,6 +46,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import { POST } from "@/app/api/v1/settings/api-tokens/route";
 import { ApiErrorCodes } from "@/lib/api/errors";
+import { PERMANENT_ACCESS_MESSAGE } from "@/lib/impersonate/support";
 import { NextRequest } from "next/server";
 
 /** A frase que o gatilho levanta, tal como o Postgres a devolve. */
@@ -131,14 +133,23 @@ it("acompanhamento somente leitura não emite token", async () => {
   expect(deps.insert).not.toHaveBeenCalled();
 });
 
-it("acesso delegado de agência não emite token", async () => {
+it.each([
+  ["da plataforma, com acesso completo", { access_mode: "full" }],
+  ["de agência, com acesso completo", { agency_id: "agencia", access_mode: "full" }],
+])("acompanhamento %s não emite token: quem cria é administrador direto", async (_nome, support) => {
+  deps.single.mockResolvedValue({ data: { id: "tok-1" }, error: null });
   deps.role.mockResolvedValue({
     ok: true,
-    user: { id: "human", idioma: "pt-BR", support: { agency_id: "agencia", access_mode: "full" } },
+    user: { id: "human", idioma: "pt-BR", support },
     org: { orgId: "org-teto" },
   });
-  expect((await POST(request())).status).toBe(403);
+
+  const res = await POST(request());
+  expect(res.status).toBe(403);
+  const corpo = (await res.json()) as { error: { code: string; message: string } };
+  expect(corpo.error).toMatchObject({ code: "forbidden", message: PERMANENT_ACCESS_MESSAGE });
   expect(deps.insert).not.toHaveBeenCalled();
+  expect(deps.audit).not.toHaveBeenCalled();
 });
 
 it("dentro do teto a emissão segue devolvendo o token uma única vez, com audit", async () => {
