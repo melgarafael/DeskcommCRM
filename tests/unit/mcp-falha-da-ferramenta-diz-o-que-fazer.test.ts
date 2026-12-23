@@ -175,7 +175,7 @@ const MENSAGENS_ESCRITAS_PARA_QUEM_CHAMOU: ReadonlyArray<{ arquivo: string; codi
   },
   {
     arquivo: "lib/mcp/tools/retencao.ts",
-    codigo: "if (r.status >= 500) throw new ApiError(r.status, r.code, undefined, ctx.requestId, r.message);",
+    codigo: "if (r.status >= 500) throw new FalhaExplicada(r.status, r.code, undefined, ctx.requestId, r.message);",
     motivo:
       "`crm_enroll_followup_flow`, de 500 para cima: a frase vem pronta de `enrollFollowupFlow`, que registra o " +
       "detalhe no log de lá (`lib/followup/enroll.ts`, medido por este mesmo arquivo).",

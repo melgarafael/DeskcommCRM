@@ -12,7 +12,7 @@
  *
  *   throw new Error(`listar_pedidos_falhou: ${falhaInterna(ctx, "listar_pedidos_falhou", error)}`);
  *   return { erro: "falha_na_leitura", mensagem: falhaInterna(ctx, "crm_get_ai_agent_turn", error, "en") };
- *   throw new ApiError(500, "internal_error", undefined, ctx.requestId, falhaInterna(ctx, "…", error));
+ *   throw new FalhaExplicada(500, "internal_error", undefined, ctx.requestId, falhaInterna(ctx, "…", error));
  *
  * `onde` é a chave de busca no log (o código que a ferramenta já usa, ou o nome
  * dela); não vai na resposta.
@@ -20,7 +20,9 @@
  * `jaGravouParte` é para a falha que vem DEPOIS de uma gravação da mesma
  * chamada (a passagem já registrada, um dos assistentes já salvo). Ali
  * "tente de novo" gravaria em dobro: a frase diz que parte já foi gravada e
- * que é para conferir antes de repetir.
+ * que é para conferir antes de repetir. Com `"nao_se_sabe"`, quem chama não tem
+ * como saber se algo foi gravado antes da falha: a frase diz isso e manda
+ * conferir antes de repetir.
  *
  * O texto com FORMA DE NOME (`assignee_not_eligible_member`) segue na resposta:
  * é a recusa que uma função nossa do banco escreveu para ser lida, a mesma
@@ -28,17 +30,18 @@
  *
  * Vigiado por `tests/unit/mcp-falha-da-ferramenta-diz-o-que-fazer.test.ts`.
  */
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { logger } from "@/lib/logger";
 
 import { PARECE_CODIGO } from "./desfecho-da-chamada";
-import type { McpContext } from "./types";
+import type { McpContext, McpToolDefinition } from "./types";
 
 export function falhaInterna(
   ctx: Pick<McpContext, "organizationId" | "requestId">,
   onde: string,
   causa: unknown,
   idioma: "pt" | "en" = "pt",
-  jaGravouParte = false,
+  jaGravouParte: boolean | "nao_se_sabe" = false,
 ): string {
   const { message, code } = (typeof causa === "object" && causa !== null ? causa : { message: causa }) as {
     message?: unknown;
@@ -53,6 +56,16 @@ export function falhaInterna(
     ...(typeof code === "string" ? { code } : {}),
   });
   if (PARECE_CODIGO.test(detalhe)) return detalhe;
+  if (jaGravouParte === "nao_se_sabe") {
+    return idioma === "en"
+      ? `this could not be completed, and the cause is not in your request. From here there is no way to tell ` +
+          `whether anything was saved: before repeating, check what was saved, so nothing is saved twice. To ` +
+          `investigate, give the request_id ${ctx.requestId} to whoever administers the installation (the detail ` +
+          `is in the server log).`
+      : `não foi possível concluir, e o motivo não está no seu pedido. Daqui não dá para saber se algo foi ` +
+          `gravado: antes de repetir, confira o que ficou gravado, para não gravar em dobro. Para investigar, ` +
+          `informe o request_id ${ctx.requestId} a quem administra a instalação (o detalhe fica no log do servidor).`;
+  }
   if (jaGravouParte) {
     return idioma === "en"
       ? `this could not be completed, and the cause is not in your request. Part of the operation WAS already saved: ` +
@@ -69,4 +82,27 @@ export function falhaInterna(
     : `não foi possível concluir agora, e o motivo não está no seu pedido. Tente de novo em instantes; ` +
         `se repetir, informe o request_id ${ctx.requestId} a quem administra a instalação ` +
         `(o detalhe fica no log do servidor).`;
+}
+
+/**
+ * A mensagem da exceção que o `handler` de uma ferramenta lançou, para os dois
+ * pontos que o executam: `lib/mcp/server.ts` e `lib/ai/runtime/tools.ts`.
+ *
+ * `ApiError` de status 500 ou maior: a mensagem é o retorno de `falhaInterna`,
+ * com o nome da ferramenta em `onde`. Para ferramenta de leitura a chamada é a
+ * comum, a da frase de tentar de novo. Nas outras categorias, quem executa não
+ * tem como saber se o handler gravou algo antes de falhar, e a chamada leva
+ * `"nao_se_sabe"`.
+ *
+ * `FalhaExplicada` e todo outro `Error` saem com a própria mensagem.
+ */
+export function mensagemDaExcecao(
+  ctx: Pick<McpContext, "organizationId" | "requestId">,
+  ferramenta: Pick<McpToolDefinition, "name" | "category">,
+  err: Error,
+): string {
+  if (err instanceof ApiError && err.status >= 500 && !(err instanceof FalhaExplicada)) {
+    return falhaInterna(ctx, ferramenta.name, err, "pt", ferramenta.category === "read" ? false : "nao_se_sabe");
+  }
+  return err.message;
 }

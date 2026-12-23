@@ -19,6 +19,7 @@ import { auditMcpToolCall } from "@/lib/mcp/audit";
 import { McpAuthError, ensureRole, ensureScope } from "@/lib/mcp/auth";
 import type { McpAuthResult } from "@/lib/mcp/auth";
 import { recusaDaChamada, rotuloDaRecusa } from "@/lib/mcp/desfecho-da-chamada";
+import { mensagemDaExcecao } from "@/lib/mcp/falha-interna";
 import { logger } from "@/lib/logger";
 import { allTools, getToolByName } from "@/lib/mcp/tools";
 import {
@@ -787,7 +788,8 @@ function wrapMcpTool(
         }
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "unknown_error";
+        // A mesma função do servidor MCP para a mensagem da exceção.
+        const message = err instanceof Error ? mensagemDaExcecao(input.ctx, def, err) : "unknown_error";
         void auditMcpToolCall({
           ctx: input.ctx,
           toolName: def.name,

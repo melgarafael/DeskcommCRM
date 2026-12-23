@@ -29,7 +29,7 @@ import { logger } from "@/lib/logger";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { ApiError } from "@/lib/api/types";
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { decidirPreGoLiveDoCanalViaSupabase } from "@/lib/ai/elegibilidade/consulta-pre-go-live";
 import { lerModoIaComDono } from "@/lib/ai/elegibilidade/ia-com-dono";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
@@ -939,7 +939,7 @@ export async function sendMessageHandler(
     if (numero.leitura === "indisponivel") {
       // Falha FECHADA: um erro transitório não pode reabrir o vazamento em
       // silêncio, e nada foi enviado.
-      throw new ApiError(
+      throw new FalhaExplicada(
         503,
         "numero_do_atendente_indisponivel",
         undefined,

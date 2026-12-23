@@ -31,3 +31,15 @@ export class ApiError extends Error {
     this.name = "ApiError";
   }
 }
+
+/**
+ * `ApiError` de status 500 ou maior cuja `message` foi escrita para quem
+ * chamou: diz em que estado a operação ficou, ou o que fazer em seguida.
+ *
+ * Na REST é um `ApiError` como os outros. `mensagemDaExcecao`
+ * (`lib/mcp/falha-interna.ts`), que o servidor MCP e o turno do assistente
+ * chamam para a exceção de uma ferramenta, passa por `falhaInterna` a mensagem
+ * de um `ApiError` de status 500 ou maior e devolve a desta classe como foi
+ * escrita.
+ */
+export class FalhaExplicada extends ApiError {}
