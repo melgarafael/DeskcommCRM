@@ -14,7 +14,7 @@ import { createHash, createHmac } from "node:crypto";
 
 import { createClient as createSupabaseJs } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createClient } from "@/lib/supabase/server";
 
@@ -96,7 +96,8 @@ const cliente = createSupabaseJs("http://banco.teste", "chave-de-servico", {
 
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => ({ get: () => null })) }));
-vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined), isServiceRoleConfigured: () => true }));
+const auditoria = vi.hoisted(() => vi.fn(async (_e: { action: string; metadata: unknown }) => undefined));
+vi.mock("@/lib/audit", () => ({ audit: auditoria, hashEmail: (e: string) => `hash(${e})`, isServiceRoleConfigured: () => true }));
 vi.mock("@/lib/auth/server", () => ({ sessionAal: async () => "aal2" }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({
@@ -114,7 +115,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 import { regenerateRecoveryCodes } from "@/app/actions/settings/regenerateRecoveryCodes";
 import { useRecoveryCode as consumirCodigo } from "@/app/actions/auth/useRecoveryCode";
 
-const usar = (code: string) => consumirCodigo({ email: "eu@exemplo.com", code });
+const usar = (code: string, email = "eu@exemplo.com") => consumirCodigo({ email, code });
 const entrou = () => vi.mocked(redirect).mock.calls.some(([u]) => String(u).startsWith("/login?recovery_used=1"));
 
 async function emitir(): Promise<string[]> {
@@ -123,10 +124,15 @@ async function emitir(): Promise<string[]> {
   return r.recovery_codes;
 }
 
+let relogio = Date.parse("2026-12-22T12:00:00Z");
+afterEach(() => void vi.useRealTimers());
 beforeEach(() => {
   vi.stubEnv("INTERNAL_SECRET", "segredo-da-instalacao");
   banco.linhas = [];
   vi.mocked(redirect).mockClear();
+  auditoria.mockClear();
+  // O limite de tentativas é por e-mail e por janela: cada caso começa numa janela nova.
+  vi.useFakeTimers({ toFake: ["Date"], now: (relogio += 3_600_000) });
   vi.mocked(createClient).mockResolvedValue({
     auth: {
       getUser: async () => ({ data: { user: { id: "eu" } }, error: null }),
@@ -160,6 +166,27 @@ describe("código de recuperação: gerar e usar", () => {
     expect(await usar(inventado)).toEqual({ ok: false, error: "invalid_or_used" });
     expect(entrou()).toBe(false);
     expect(banco.linhas.every((l) => l.used_at === null)).toBe(true);
+  });
+
+  it.each([
+    ["conta que existe", "eu@exemplo.com"],
+    ["e-mail sem conta", "ninguem@exemplo.com"],
+  ])("%s: cinco tentativas por janela, a sexta é barrada, e cada recusa é auditada", async (_nome, email) => {
+    const codigos = await emitir();
+    auditoria.mockClear();
+    const respostas = [];
+    for (let i = 0; i < 6; i++) respostas.push((await usar("AAAAAAAA", email))?.error);
+    expect(respostas).toEqual([...Array(5).fill("invalid_or_used"), "rate_limited"]);
+    expect(auditoria.mock.calls.map(([e]) => [e.action, e.metadata])).toEqual(
+      respostas.map((reason) => ["auth.recovery_code_failed", { email_hash: `hash(${email})`, reason }]),
+    );
+
+    // O bloqueio tem fim: na janela seguinte o código certo entra.
+    vi.setSystemTime(relogio + 300_000);
+    if (email === "eu@exemplo.com") {
+      expect(await usar(codigos[0]!)).toBeUndefined();
+      expect(entrou()).toBe(true);
+    }
   });
 
   // Linhas gravadas antes desta versão — o texto JSON do Buffer, que era o que

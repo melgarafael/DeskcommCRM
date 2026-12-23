@@ -2877,6 +2877,31 @@ export type Database = {
           },
         ];
       };
+      auth_tentativas: {
+        Row: {
+          bloqueado_ate: string | null;
+          dia: string;
+          falhas: number;
+          tipo: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          bloqueado_ate?: string | null;
+          dia: string;
+          falhas?: number;
+          tipo: string;
+          user_id: string;
+        };
+        Update: {
+          bloqueado_ate?: string | null;
+          dia?: string;
+          falhas?: number;
+          tipo?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       automation_rule_runs: {
         Row: {
           actions_result: NonNullable<Json>;
@@ -17195,6 +17220,7 @@ export type Database = {
       };
       fn_lgpd_redigir_tool_calls: { Args: { p_tool_calls: Json }; Returns: Json };
       fn_lgpd_rotulo_anonimizado: { Args: { p_contact_id: string }; Returns: string };
+      fn_limite_de_tentativas_do_auth: { Args: { event: Json }; Returns: Json };
       fn_limite_do_plano: { Args: { p_org: string; p_recurso: string }; Returns: number };
       fn_log_event: {
         Args: { p_event_type: string; p_organization_id: string; p_payload?: Json };
