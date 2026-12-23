@@ -104,22 +104,6 @@ it("erro que não é o teto continua sendo internal_error 500", async () => {
   expect(deps.audit).not.toHaveBeenCalled();
 });
 
-it("dentro do teto a emissão segue devolvendo o token uma única vez, com audit", async () => {
-  deps.single.mockResolvedValue({
-    data: { id: "tok-1", name: "integracao", prefix: "dsk_abcd1234" },
-    error: null,
-  });
-
-  const res = await POST(request());
-  expect(res.status).toBe(201);
-
-  const corpo = (await res.json()) as { data: { plaintext: string; _warning: string } };
-  expect(corpo.data.plaintext).toMatch(/^dsk_[0-9a-f]{8}_/);
-  expect(deps.audit).toHaveBeenCalledWith(
-    expect.objectContaining({ action: "token.created", organizationId: "org-teto" }),
-  );
-});
-
 it("organização e autoria da linha vêm da sessão, nunca do corpo", async () => {
   deps.single.mockResolvedValue({ data: { id: "tok-1" }, error: null });
 
@@ -155,4 +139,20 @@ it("acesso delegado de agência não emite token", async () => {
   });
   expect((await POST(request())).status).toBe(403);
   expect(deps.insert).not.toHaveBeenCalled();
+});
+
+it("dentro do teto a emissão segue devolvendo o token uma única vez, com audit", async () => {
+  deps.single.mockResolvedValue({
+    data: { id: "tok-1", name: "integracao", prefix: "dsk_abcd1234" },
+    error: null,
+  });
+
+  const res = await POST(request());
+  expect(res.status).toBe(201);
+
+  const corpo = (await res.json()) as { data: { plaintext: string; _warning: string } };
+  expect(corpo.data.plaintext).toMatch(/^dsk_[0-9a-f]{8}_/);
+  expect(deps.audit).toHaveBeenCalledWith(
+    expect.objectContaining({ action: "token.created", organizationId: "org-teto" }),
+  );
 });
