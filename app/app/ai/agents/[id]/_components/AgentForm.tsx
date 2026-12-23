@@ -70,7 +70,7 @@ import { BasesDoAgente, type MaterialDoAcervo } from "./BasesDoAgente";
 import { SkillsDoAgente } from "./SkillsDoAgente";
 import type { SkillDisponivel } from "@/lib/ai/skills/skills-do-agente";
 import { FunisDoAgente, type CoberturaPorFunil, type NumeroDoAgente } from "./FunisDoAgente";
-import { PublishConfirmDialog } from "./PublishConfirmDialog";
+import { nomesParaACaixaDePublicar, PublishConfirmDialog } from "./PublishConfirmDialog";
 import { ComandosDoCelular } from "./ComandosDoCelular";
 import { FraseDoAviso } from "./FraseDoAviso";
 import { ServidorExternoNoAtendimento } from "./ServidorExternoNoAtendimento";
@@ -202,8 +202,13 @@ type Props = (EditProps | CreateProps) & {
    * para dizer algo importante.
    */
   funis?: FunilDaResposta[];
-  /** Funis ARQUIVADOS que seguem marcados no agente (#6594) — ver `FunisDoAgente`. */
+  /**
+   * Funis ARQUIVADOS que as versões da tela citam (#6594) — ver `FunisDoAgente`,
+   * que só desenha os marcados. A caixa de publicar nomeia todos.
+   */
   funisArquivadosMarcados?: FunilDaResposta[];
+  /** Os fluxos de follow-up que as versões da tela citam, para a caixa de publicar nomeá-los. */
+  fluxosCitados?: Array<{ id: string; name: string }>;
   /** Quanto de cada funil o assistente sabe percorrer (spec 17 passo 4). */
   cobertura?: CoberturaPorFunil;
   /**
@@ -1198,17 +1203,6 @@ export function AgentForm(props: Props) {
     } finally {
       setPublishing(false);
     }
-  }
-
-  /** id → nome, para a caixa de publicar dizer "Tabela de preços", e não um identificador. */
-  function nomesParaACaixaDePublicar(): Record<string, string> {
-    const nomes: Record<string, string> = {};
-    for (const m of materiais) nomes[m.id] = m.name;
-    for (const f of [...funis, ...(props.funisArquivadosMarcados ?? [])]) nomes[f.id] = f.name;
-    for (const c of props.channelSessions) nomes[c.id] = c.display_name;
-    for (const c of props.credentials) nomes[c.id] = c.label;
-    for (const c of catalogoDeFerramentas.data?.tools ?? []) nomes[c.name] = c.rotulo;
-    return nomes;
   }
 
   function handleReset() {
@@ -2408,7 +2402,18 @@ export function AgentForm(props: Props) {
           published={props.published}
           onConfirm={handlePublish}
           isPending={publishing}
-          nomes={nomesParaACaixaDePublicar()}
+          nomes={nomesParaACaixaDePublicar(
+            {
+              materiais,
+              funis,
+              funisArquivados: props.funisArquivadosMarcados ?? [],
+              fluxos: props.fluxosCitados ?? [],
+              canais: props.channelSessions,
+              credenciais: props.credentials,
+              capacidades: catalogoDeFerramentas.data?.tools ?? [],
+            },
+            t,
+          )}
           rascunhoMudou={rascunhoMudou}
           rascunhoChegando={atualizando}
         />

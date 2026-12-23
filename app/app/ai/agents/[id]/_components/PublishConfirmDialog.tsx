@@ -32,7 +32,7 @@ import {
 import { useT } from "@/hooks/i18n/useT";
 
 import { linhaDoRascunhoClonado, type LinhaDaVersao } from "@/lib/ai/agents/linha-da-versao";
-import { textoEstavel } from "@/lib/ai/agents/mesmo-rascunho";
+import { gatilhoComparavel, textoEstavel } from "@/lib/ai/agents/mesmo-rascunho";
 import { PROVEDORES } from "@/lib/ai/pontos/provedores";
 import { callbacksHabilitados } from "@/lib/followup/callback-policy";
 import type { AgentVersionRow } from "@/hooks/ai/useAgentVersions";
@@ -46,7 +46,12 @@ interface Props {
   published: AgentVersionRow | null;
   onConfirm: () => void;
   isPending: boolean;
-  /** Nome de material, funil, número, chave e capacidade, por id. Sem nome, aparece o id. */
+  /**
+   * Nome de material, funil, fluxo, número, chave e capacidade, por id
+   * (`nomesParaACaixaDePublicar`). Sem nome, funil, material e fluxo aparecem
+   * como "item que não existe mais" (`RESOLVIDOS_PELA_PAGINA`); os outros, pelo
+   * próprio id.
+   */
   nomes?: Record<string, string>;
   /** A publicação foi recusada porque o rascunho mudou com a caixa aberta. */
   rascunhoMudou?: boolean;
@@ -156,11 +161,15 @@ function valorLegivel(campo: Campo, valor: unknown, t: Traduz, nome: (id: string
 
 /**
  * O valor de um campo do jeito que a COMPARAÇÃO o lê: o que dá no mesmo para o
- * atendimento não é mudança. Hoje, só o follow-up — sem a chave de retornos o
- * agente pode marcá-los (`callbacksHabilitados`), então ausente e ligado são
- * iguais, e a caixa não acusa "Follow-up: alterado" em quem não mexeu nele.
+ * atendimento não é mudança.
+ *   - Follow-up: sem a chave de retornos o agente pode marcá-los
+ *     (`callbacksHabilitados`), então ausente e ligado são iguais, e a caixa não
+ *     acusa "Follow-up: alterado" em quem não mexeu nele.
+ *   - Gatilho: `gatilhoComparavel`, a mesma régua do Histórico — lista do público
+ *     vazia (como a tela grava) e ausente (como a API grava) são iguais.
  */
 function comparavel(campo: Campo, valor: unknown): unknown {
+  if (campo === "trigger_config") return gatilhoComparavel(valor);
   if (campo !== "followup") return valor ?? null;
   const f = (valor ?? {}) as Partial<AgentVersionRow["followup"]>;
   return {
@@ -189,6 +198,50 @@ function antesDaPrimeiraPublicacao(draft: AgentVersionRow): AgentVersionRow {
   };
 }
 
+/**
+ * Os campos cujos ids a página resolve POR INTEIRO: os funis e materiais vivos,
+ * mais os que alguma versão da tela cita, arquivados inclusive, e os fluxos de
+ * follow-up citados (`itensCitadosForaDaListaViva`). Sem nome aqui, o item foi
+ * apagado, e o uuid não diria isso a ninguém.
+ *
+ * Número, chave e capacidade ficam de fora: a lista deles não traz o arquivado,
+ * e o catálogo de capacidades ainda pode estar chegando. Dizer "não existe mais"
+ * de quem existe seria pior do que o id.
+ */
+const RESOLVIDOS_PELA_PAGINA = new Set<Campo>(["pipeline_ids", "knowledge_source_ids", "followup"]);
+
+/**
+ * id → nome, para a caixa dizer "Tabela de preços", e não um identificador.
+ *
+ * Arquivado aparece pelo nome, com a MESMA marca que tem no editor
+ * (`FunisDoAgente`, `BasesDoAgente`): é o caso em que o nome mais faz falta,
+ * porque desmarcar o arquivado é o que o editor pede para voltar a salvar.
+ */
+export function nomesParaACaixaDePublicar(
+  fontes: {
+    materiais: ReadonlyArray<{ id: string; name: string; is_active?: boolean }>;
+    funis: ReadonlyArray<{ id: string; name: string }>;
+    funisArquivados: ReadonlyArray<{ id: string; name: string }>;
+    fluxos: ReadonlyArray<{ id: string; name: string }>;
+    canais: ReadonlyArray<{ id: string; display_name: string }>;
+    credenciais: ReadonlyArray<{ id: string; label: string }>;
+    capacidades: ReadonlyArray<{ name: string; rotulo: string }>;
+  },
+  t: Traduz,
+): Record<string, string> {
+  const nomes: Record<string, string> = {};
+  for (const m of fontes.materiais) {
+    nomes[m.id] = m.is_active === false ? `${m.name} (${t("arquivado no acervo")})` : m.name;
+  }
+  for (const f of fontes.funis) nomes[f.id] = f.name;
+  for (const f of fontes.funisArquivados) nomes[f.id] = `${f.name} ${t("(arquivado em Funis)")}`;
+  for (const f of fontes.fluxos) nomes[f.id] = f.name;
+  for (const c of fontes.canais) nomes[c.id] = c.display_name;
+  for (const c of fontes.credenciais) nomes[c.id] = c.label;
+  for (const c of fontes.capacidades) nomes[c.name] = c.rotulo;
+  return nomes;
+}
+
 export function PublishConfirmDialog({
   open,
   onOpenChange,
@@ -207,7 +260,8 @@ export function PublishConfirmDialog({
   const mudou = (Object.keys(ROTULO_DO_CAMPO) as Campo[]).filter(
     (campo) => textoEstavel(comparavel(campo, antes[campo])) !== textoEstavel(comparavel(campo, depois[campo])),
   );
-  const nome = (id: string) => nomes?.[id] ?? id;
+  const nomePara = (campo: Campo) => (id: string) =>
+    nomes?.[id] ?? (RESOLVIDOS_PELA_PAGINA.has(campo) ? t("item que não existe mais") : id);
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -258,7 +312,7 @@ export function PublishConfirmDialog({
                     campo={campo}
                     antes={antes[campo]}
                     depois={depois[campo]}
-                    nome={nome}
+                    nome={nomePara(campo)}
                     t={t}
                   />
                 ))}

@@ -60,6 +60,44 @@ export function mesmoRascunho(a: unknown, b: unknown): boolean {
 }
 
 /**
+ * As seis listas do PÚBLICO do gatilho (#3722, `trigger_config.filters`).
+ *
+ * Lista vazia e chave ausente dão no mesmo no motor (`lerPublicoDoGatilho` lê as
+ * duas como "sem filtro"), mas cada porta grava de um jeito: a tela passa pelo
+ * schema, que completa as seis com `.default([])`, e a API de versões grava sem
+ * elas. Comparadas cruas, uma versão de cada porta acusava "Quando ele entra em
+ * ação: alterado" sem que nada tivesse mudado.
+ */
+const LISTAS_DO_PUBLICO = new Set([
+  "include_tags",
+  "exclude_tags",
+  "include_pipeline_ids",
+  "exclude_pipeline_ids",
+  "include_sources",
+  "exclude_sources",
+]);
+
+/**
+ * O gatilho do jeito que uma COMPARAÇÃO entre versões o lê — a caixa de publicar
+ * e o Histórico usam esta mesma função: lista do público vazia vale o mesmo que
+ * ausente.
+ *
+ * Só essas seis, e não "toda lista vazia": `events` ausente vira `["message"]` no
+ * schema, então `events: []` diz outra coisa. E `textoEstavel` fica como está: lá
+ * `[]` e ausente são diferentes de propósito (`skill_names` nulo é "todas", lista
+ * vazia é "nenhuma"), e a impressão do conteúdo depende dele.
+ */
+export function gatilhoComparavel(gatilho: unknown): unknown {
+  if (gatilho === null || typeof gatilho !== "object") return gatilho ?? null;
+  const { filters } = gatilho as { filters?: unknown };
+  if (filters === null || typeof filters !== "object" || Array.isArray(filters)) return gatilho;
+  const filtros = Object.entries(filters).filter(
+    ([chave, valor]) => !(LISTAS_DO_PUBLICO.has(chave) && Array.isArray(valor) && valor.length === 0),
+  );
+  return { ...gatilho, filters: Object.fromEntries(filtros) };
+}
+
+/**
  * O código da recusa quando o rascunho a publicar já não é o que a caixa de
  * publicar mostrou. Mora aqui, no módulo puro, porque o servidor o devolve
  * (`publicarVersao`) e a tela o reconhece.

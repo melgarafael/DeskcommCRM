@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { useT } from "@/hooks/i18n/useT";
 import type { AgentVersionRow } from "@/hooks/ai/useAgentVersions";
 import { callbacksHabilitados } from "@/lib/followup/callback-policy";
+import { gatilhoComparavel, textoEstavel } from "@/lib/ai/agents/mesmo-rascunho";
 
 interface Props {
   versionA: AgentVersionRow; // mais antiga / base
@@ -125,6 +126,12 @@ export function VersionDiff({ versionA, versionB }: Props) {
   const callbackEnabledB = callbacksHabilitados(versionB.followup);
   const callbackEnabledChanged = callbackEnabledA !== callbackEnabledB;
   const fields = buildFieldChanges(versionA, versionB);
+  // O gatilho é um conjunto de ajustes: aqui só se diz que mudou, pela MESMA régua
+  // da caixa de publicar (`gatilhoComparavel`) — lista do público vazia e ausente
+  // são iguais, e as duas telas não discordam sobre as mesmas versões.
+  const gatilhoMudou =
+    textoEstavel(gatilhoComparavel(versionA.trigger_config)) !==
+    textoEstavel(gatilhoComparavel(versionB.trigger_config));
 
   return (
     <div className="flex flex-col gap-4">
@@ -135,9 +142,9 @@ export function VersionDiff({ versionA, versionB }: Props) {
       </div>
 
       <Section title={t("Configuração")}>
-        {fields.length === 0 ? (
+        {fields.length === 0 && !gatilhoMudou ? (
           <p className="text-xs text-muted-foreground">{t("Sem mudanças.")}</p>
-        ) : (
+        ) : fields.length === 0 ? null : (
           // `overflow-x-auto` isolado: campos como `channel_session_id`
           // (uuid, monoespaçado) em 3 colunas passavam da largura de um
           // celular pequeno sem isso.
@@ -162,6 +169,11 @@ export function VersionDiff({ versionA, versionB }: Props) {
             </table>
           </div>
         )}
+        {gatilhoMudou ? (
+          <p className="text-xs" data-testid="diff-gatilho">
+            {t("Quando ele entra em ação")}: {t("alterado")}
+          </p>
+        ) : null}
       </Section>
 
       <Section title={t("Tools")}>

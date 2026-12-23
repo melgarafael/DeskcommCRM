@@ -161,6 +161,10 @@ test.describe("A caixa de publicar mostra o que muda", () => {
       // O ajuste: com o rótulo do formulário, nunca com o nome da coluna.
       await expect(oQueMuda).toContainText("Ver as fotos que o cliente envia: Ligado → Desligado");
       await expect(oQueMuda).not.toContainText("image_vision_enabled");
+      // O agente nasceu pela API (gatilho sem as listas do público) e o rascunho
+      // foi salvo pela tela (as seis listas vazias): para o motor dá no mesmo, e
+      // a caixa não pode acusar o gatilho como alterado.
+      await expect(oQueMuda).not.toContainText("Quando ele entra em ação");
       console.info(`[prova-caixa] o-que-muda="${(await oQueMuda.innerText()).trim().replace(/\n/g, " | ")}"`);
 
       // Medido, não a olho: a caixa inteira cabe na janela, e o botão de

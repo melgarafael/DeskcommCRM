@@ -66,6 +66,7 @@ export const DICIONARIO: Traducoes = {
   "Chave da instalação": { es: "Clave de la instalación" },
   "alterado": { es: "modificado" },
   "As instruções não mudaram.": { es: "Las instrucciones no cambiaron." },
+  "item que não existe mais": { es: "elemento que ya no existe" },
   "Este rascunho é igual à versão publicada: publicar não muda o atendimento.": { es: "Este borrador es igual a la versión publicada: publicar no cambia la atención." },
   "O rascunho mudou depois que você abriu esta caixa, e nada foi publicado. O que aparece abaixo já é o conteúdo novo: confira e publique de novo.": { es: "El borrador cambió después de que abriste este cuadro, y no se publicó nada. Lo que aparece abajo ya es el contenido nuevo: revísalo y publica de nuevo." },
   "Materiais que ele consulta": { es: "Materiales que consulta" },

@@ -72,6 +72,7 @@ const NOMES = {
   "material-2": "Política de trocas",
   "funil-1": "Vendas",
   "funil-2": "Pós-venda",
+  "fluxo-1": "Boas-vindas",
   "canal-2": "WhatsApp da loja",
   "cred-2": "Chave da matriz",
   crm_criar_tarefa: "Criar tarefa",
@@ -290,7 +291,7 @@ describe("a caixa de publicar — todo campo que a versão carrega", () => {
 
     expect(texto).toContain("Habilitar gatilhos automáticos de follow-up: Desligado → Ligado");
     expect(texto).toContain("Permitir que o agente marque novos retornos por conta própria: Ligado → Desligado");
-    expect(texto).toContain("Fluxos adicionados:+ fluxo-1");
+    expect(texto).toContain("Fluxos adicionados:+ Boas-vindas");
   });
 
   it("follow-up: mudança que não tem linha própria (o horário de envio) ainda aparece como alterada", () => {

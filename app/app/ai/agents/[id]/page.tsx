@@ -15,6 +15,7 @@ import { AgentOperation } from "./_components/AgentOperation";
 import type { MaterialDoAcervo } from "./_components/BasesDoAgente";
 import { AgentTabs } from "./_components/AgentTabs";
 import { AgentEditorClient } from "./_client";
+import { itensCitadosForaDaListaViva } from "./_itens-citados";
 import type { FunilDaResposta } from "@/hooks/pipelines/usePipelines";
 import { coberturaDoFunil, type EtapaDoMapa } from "@/lib/leads/agent-mapping";
 import { entradasDoAgente } from "@/lib/leads/entrada-dos-numeros-do-agente";
@@ -218,46 +219,18 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
   // publicar mostra: é o que o servidor confere antes de publicar.
   const impressaoDoRascunho = draft ? impressaoDaVersao(draft) : null;
 
-  // Material ARQUIVADO que ficou MARCADO (issue #774). O acervo vem filtrado por
-  // `is_active = true`, então o id marcado e arquivado não voltava para a tela: o
-  // formulário seguia com ele em `knowledge_source_ids` (o `base` é a versão
-  // vigente, mesma régua do AgentForm), o salvar recusava com "um dos materiais
-  // marcados não existe mais, ou foi arquivado" e não havia onde desmarcar — a
-  // seção não desenhava a linha dele. A marcação é vínculo material-agente e não
-  // pode impedir o arquivamento: quem arquiva está certo. Aqui a linha volta só
-  // quando FALTA algum marcado, então o caminho comum — nada arquivado marcado —
-  // continua com a MESMA consulta de antes, sem ida extra ao banco.
-  const idsMarcadosForaDaLista = (base?.knowledge_source_ids ?? []).filter(
-    (id) => !materiaisVivos.some((m) => m.id === id),
+  // Funis e materiais ARQUIVADOS, e os fluxos de follow-up, que as versões da
+  // tela citam: o editor precisa do arquivado marcado para desmarcá-lo (#774,
+  // #6594), e a caixa de publicar precisa do nome do que saiu. A régua mora em
+  // `_itens-citados.ts`.
+  const citados = await itensCitadosForaDaListaViva(
+    supabase,
+    activeOrg.orgId,
+    { vigente: base, rascunho: draft, publicada: published },
+    { funis, materiais: materiaisVivos },
   );
-  const arquivadosMarcadosRes = idsMarcadosForaDaLista.length
-    ? await supabase
-        .from("ai_knowledge_sources")
-        .select("id, name, source_type, chunks_count, last_index_status, is_active")
-        .eq("organization_id", activeOrg.orgId)
-        .in("id", idsMarcadosForaDaLista)
-    : null;
-  const materiaisArquivadosMarcados = (arquivadosMarcadosRes?.data ??
-    []) as unknown as MaterialDoAcervo[];
-  const materiais = [...materiaisVivos, ...materiaisArquivadosMarcados];
-
-  // Funil marcado que saiu da lista viva (issue #6594, o irmão do #774). A lista
-  // vem filtrada por `is_archived = false`: o ARQUIVADO marcado sumia da tela e o
-  // EXCLUÍDO marcado fazia o salvar recusar sem caixinha para desmarcar. Aqui só
-  // se busca o arquivado (o excluído não tem linha; quem o mostra é
-  // `FunisDoAgente`, pelo id que sobra), e só quando FALTA algum marcado.
-  const funisMarcadosForaDaLista = (base?.pipeline_ids ?? []).filter(
-    (pid) => !funis.some((f) => f.id === pid),
-  );
-  const funisArquivadosMarcadosRes = funisMarcadosForaDaLista.length
-    ? await supabase
-        .from("crm_pipelines")
-        .select("id, name, slug, description, position, is_default")
-        .eq("organization_id", activeOrg.orgId)
-        .in("id", funisMarcadosForaDaLista)
-    : null;
-  const funisArquivadosMarcados = (funisArquivadosMarcadosRes?.data ??
-    []) as unknown as FunilDaResposta[];
+  const materiais = [...materiaisVivos, ...citados.materiais];
+  const funisArquivadosMarcados = citados.funis;
 
   return (
     <div className="flex h-full flex-col gap-6 p-6">
@@ -287,6 +260,7 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         channelSessions={channelSessions}
         funis={funis}
         funisArquivadosMarcados={funisArquivadosMarcados}
+        fluxosCitados={citados.fluxos}
         cobertura={cobertura}
         funilDeEntradaPorNumero={funilDeEntradaPorNumero}
         numerosDoRoteador={numerosDoRoteador}
