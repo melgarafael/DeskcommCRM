@@ -8,6 +8,68 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.174.0] — 2026-12-23
+
+### Adicionado
+
+- **Uso de IA mostra o total de tokens do período** A tela **Uso e orçamento** ganhou o cartão **Tokens no período**: quanto texto a IA leu e escreveu nas datas escolhidas, com a entrada e a saída separadas. Antes o número só aparecia dia a dia, no gráfico. Quem vende a IA dentro de um plano em tokens passa a ter ali o consumo do mês para conferir. O cartão respeita os filtros de agente, tipo de uso e período, e o custo em dólar continua onde estava. Crédito: @LukasWyver.
+
+- **O material do agente pode ser lido por um serviço compatível com OpenAI** Em Provedores, "Indexar o seu material" e "Buscar no seu material" agora aceitam uma chave de provedor personalizado, como Azure OpenAI ou um gateway da empresa. Antes, essa chave era ignorada, e a busca exigia uma conta na OpenAI, na OpenRouter ou no Google. O serviço precisa oferecer o modelo `text-embedding-3-small` com esse nome. O material já indexado continua valendo.
+
+- **O manual do servidor MCP ganhou dois roteiros, ajustar o assistente de IA e marcar retornos, e o de diagnóstico passou a listar o que cala o assistente** Quem liga uma IA de fora ao sistema pelo servidor MCP recebe o manual de operação pela ferramenta `crm_get_guide`. Nesta versão ele ganhou dois roteiros e teve três corrigidos.
+
+  - **Ajustar as instruções de um assistente de IA** (novo). A ordem que a IA de fora segue: ler a versão no ar, gravar um rascunho, testar, mostrar a diferença e só publicar quando a pessoa pedir. Diz também como voltar atrás, o que continua sendo feito só na tela e como o sistema escolhe qual assistente responde quando há mais de um.
+  - **Retornos e follow-up** (novo). A diferença entre marcar um retorno para um contato e inscrevê-lo num fluxo já publicado, o que cada chamada exige, as recusas e o que continua sendo feito na tela Follow-ups.
+  - **O assistente de IA não responde** (corrigido). Passou a listar os motivos que calam o assistente, entre eles o período de teste do canal, dizendo quais as leituras mostram, quais só a tela mostra e que nenhum deles é caso para quem administra o servidor. Diz também que, sem chave de IA cadastrada, o conserto é na tela Credenciais.
+  - **Fila e atenção do dia** (corrigido). Manda conferir se o token escreve antes de oferecer qualquer ação; com token só de leitura, a IA relata e não oferece.
+  - **Retrato do funil** (corrigido). Acompanha o comportamento atual do servidor: argumento que a ferramenta não conhece é recusado.
+  - **Índice do manual.** Quando o token só lê, o índice (`crm_get_guide` sem argumentos) traz, junto do papel do token, o campo `seu_token.regra`, que diz para não oferecer ação que grava. Com token que escreve, o índice é o mesmo de antes.
+
+  Os roteiros são texto fixo, igual para toda empresa, e nenhuma permissão mudou: publicar um assistente por token continua pedindo token de administrador que escreve. Não há nada a fazer.
+
+### Alterado
+
+- **Anexo de campanha ganha dropzone com prévia e passa a aparecer em Editar e Detalhes** O seletor de imagem, vídeo ou PDF da campanha deixou de ser o campo nativo cru e agora é uma dropzone compacta com arraste, botão "Escolher arquivo", prévia visual (miniatura para imagens e ícone para vídeo/PDF) e botões "Trocar" e "Remover". A mesma mídia agora também pode ser vista na tela de detalhes e trocada ou removida na tela de edição do rascunho. Crédito: @fabiohsouza.
+
+- **Restaurar um backup mantém o sistema desligado até as regras de acesso do banco conferirem** Durante o `restore.sh`, o app, o worker, o scheduler e a API do banco ficam parados. Depois de trazer os dados, ele reaplica o `baseline.sql`, confere as regras de acesso do banco, religa o que estava no ar e só então mostra "✓ banco restaurado". O comando leva alguns minutos. Com o Supabase na nuvem, ele pede, antes de começar, para desligar a Data API no painel do projeto até o fim.
+
+  Se a conferência não fechar, as sessões do WhatsApp e os anexos voltam do mesmo jeito, o sistema fica desligado e a tela mostra o comando que resolve: `bash hostgator-setup-kit/update.sh --to <versão> --force`. Ele confere de novo e liga tudo sozinho. Use sempre a versão do kit em que o backup foi feito, ou uma mais nova.
+
+  A atualização (`update.sh`) faz a mesma conferência e só mostra "✓ banco atualizado" quando ela fecha.
+
+  Enquanto a conferência não fecha, os instaladores e a ida para uma versão que não a conhece param antes de mudar qualquer coisa e mostram como concluir. A restauração e a atualização usam o mesmo cadeado: se uma está em andamento, a outra sai sem fazer nada.
+
+### Corrigido
+
+- **Duplicar campanha agora copia a mídia anexada, o agente/funil e os números extras** Ao duplicar uma campanha, a cópia vinha sem a imagem/vídeo/PDF anexado, voltava para o funil e o agente padrão do número e perdia os números extras do rodízio. Agora a cópia preserva esses seis campos e o pool extra de números, mantendo fora agenda, destinatários e resultados da campanha original. Crédito: @fabiohsouza.
+
+- **O papel de cada pessoa da equipe vale igual na tela e no banco** Quem tem o papel de leitura só lê, e quem é atendente ou acima continua
+  escrevendo como antes. O banco confere o papel nas mensagens, nos contatos,
+  nas demandas, nas propostas de dado e de retomada, na pontuação e no risco dos
+  negócios e no espelho dos modelos de mensagem, com a mesma regra das telas.
+
+  A mensagem criada por uma pessoa fica sempre no nome dela, e só ela muda o próprio
+  texto. O arquivo enviado na conversa é registrado pelo servidor, e a mídia enviada por
+  endereço aparece na conversa a partir desse mesmo endereço. Foto, PDF, áudio e vídeo
+  abrem na tela; os outros arquivos são baixados. Na API, `media_mime` segue a forma
+  `tipo/subtipo`, como `image/jpeg`.
+
+  Você não precisa fazer nada: a atualização aplica a regra sozinha.
+
+- **O download de anexos funciona com o servidor do WhatsApp atrás de um subcaminho** Foto, áudio, vídeo e documento recebidos pelo WhatsApp conectado por QR são baixados da pasta de arquivos do próprio número, e isso vale também quando o servidor do WhatsApp fica atrás de um subcaminho, como `https://seu-dominio/waha`. Nos canais ligados por provedor parceiro, o download segue a documentação dele: a mídia do WhatsApp pela rota de mídia do provedor, a das outras redes por link direto. Você não precisa fazer nada.
+
+- **O pacote de dados do titular sai pela tela de quem administra** O relatório, o arquivo de dados e o atestado dos pedidos de LGPD são entregues pelos botões de baixar da tela do pedido, para administradores. Você não precisa fazer nada.
+
+- **Planilhas, cartões de contato e avisos longos são lidos no mesmo ritmo dos curtos** O sistema lê no mesmo ritmo dos curtos os textos longos de planilhas do Excel, cartões de contato recebidos, avisos e resumos para a equipe, prazos de proposta, descrições de produto e motivos de falha de envio. Uma planilha importada tem até 2 milhões de células, contando as linhas vezes as colunas do cabeçalho; acima disso, a importação avisa que ela é grande demais.
+
+- **Mensagens e formulários muito longos são lidos no mesmo ritmo dos curtos** O sistema lê textos longos no mesmo ritmo dos curtos: respostas de formulário, mensagens do cliente, planilhas de contatos, descrições de produto e conversas que viram exemplo para a IA. E-mails continuam sendo ocultados antes de a conversa virar exemplo; dois endereços colados um no outro aparecem como um marcador só.
+
+  O envio de formulário para uma fonte de captação vai até 1 MB. Um envio maior não vira lead e aparece em «Leads recebidos» com o motivo. Se o seu formulário manda um arquivo dentro da própria resposta, mande o link do arquivo no lugar dele.
+
+  A palavra-chave do agente («Só responder quando a mensagem falar de algo específico») tem um tempo máximo de conferência. Se a expressão for complexa demais para terminar a tempo, o agente responde, como já acontecia com uma expressão inválida.
+
+- **Trocar de organização não dispara mais aviso da organização que ficou para trás, pelo seletor ou pelo link de uma conversa** Ao trocar de organização, pelo seletor ou abrindo o link de uma conversa de outra organização, uma mensagem que chegasse na organização anterior durante a troca podia virar um aviso "Nova mensagem" sem o nome do cliente, apontando para uma conversa que a organização nova não enxerga. Agora o sistema para de ouvir a organização anterior assim que a troca começa; a organização nova abre já ouvindo só o que é dela. Se a troca não acontecer, a tela relê o que chegou durante a tentativa. Não há nada a fazer.
+
 ## [1.173.0] — 2026-12-22
 
 ### Adicionado
@@ -25230,7 +25292,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.173.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.174.0...HEAD
+[1.174.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.173.0...v1.174.0
 [1.173.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.172.0...v1.173.0
 [1.172.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.171.0...v1.172.0
 [1.171.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.170.0...v1.171.0
