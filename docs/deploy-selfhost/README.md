@@ -242,6 +242,19 @@ sem quebrar nada.
    `mailer_templates_*` responde 200 e persiste num projeto com
    `smtp_host: null`).
 
+5. **Limite de tentativas de login** (Authentication → Rate Limits): deixe os
+   valores de fábrica e não os aumente. Abaixá-los também atrapalha: quem entra
+   pela tela do CRM chega ao Supabase pelo mesmo endereço, o do seu servidor, e
+   a equipe inteira divide a mesma cota. Nos planos Team e Enterprise, em
+   Authentication → Hooks, ligue *Password Verification Attempt* e *MFA
+   Verification Attempt*: tipo *Postgres*, esquema `public`, função
+   `fn_limite_de_tentativas_do_auth`. **Só salve se a função aparecer na lista**;
+   se não aparecer, atualize o CRM antes. Gancho que aponta para função que não
+   existe impede todo mundo de entrar. Em qualquer plano, peça a verificação em
+   duas etapas aos administradores (Configurações › Segurança).
+
+   No servidor único o kit liga o limite sozinho.
+
 **GoTrue self-hosted:** equivalente por env:
 `GOTRUE_DISABLE_SIGNUP=false` (`true` em "só convite", pela mesma razão do
 passo 1; no Supabase self-hosted oficial a chave do `.env` é `DISABLE_SIGNUP`.
