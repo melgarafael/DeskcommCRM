@@ -4,6 +4,7 @@
  * Strips HTML from descriptions and produces a labeled, human-readable template
  * that embeds well for semantic search.
  */
+import { semTags } from "@/lib/prospecting/leitura-do-html";
 
 export interface NuvemshopProductVariant {
   price?: string;
@@ -31,7 +32,7 @@ export interface NuvemshopProduct {
 }
 
 function stripHtml(html: string): string {
-  return html.replace(/<[^>]+>/g, " ").replace(/\s{2,}/g, " ").trim();
+  return semTags(html).replace(/\s{2,}/g, " ").trim();
 }
 
 /**

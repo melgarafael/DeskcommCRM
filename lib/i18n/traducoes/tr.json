@@ -9833,6 +9833,7 @@
   "Uma regra de envio impediu a mensagem. Confira o aviso na Central antes de tentar novamente.": "Bir gönderim kuralı mesajı engelledi. Tekrar denemeden önce Bildirim merkezindeki uyarıyı kontrol edin.",
   "Uma resposta ficou presa e não chegou ao cliente": "Bir yanıt takıldı ve müşteriye ulaşmadı",
   "Uma resposta numérica não estava no formato aceito pelo formulário. Confira se o campo contém apenas números e use o formato BRL na pergunta de moeda.": "Sayısal bir yanıt, formun kabul ettiği biçimde değildi. Alanda yalnızca rakam olduğunu kontrol edin ve para tutarı sorusunda 1.200,00 biçimini kullanın.",
+  "O envio passou de 1 MB e não foi lido. Confira se o formulário está mandando um arquivo dentro da resposta; mande o link do arquivo no lugar dele.": "Gönderim 1 MB sınırını aştı ve okunmadı. Formun yanıtın içinde dosya gönderip göndermediğini kontrol edin; bunun yerine dosyanın bağlantısını gönderin.",
   "Uma saída por regra": "Kural başına bir çıkış",
   "Uma segunda inteligência decide as partes rápidas do atendimento.": "İkinci bir zekâ, görüşmenin hızlı bölümlerine karar verir.",
   "Uma segunda leitura, feita por um modelo, para pegar a promessa escrita de um jeito que a regra fixa não reconhece.": "Sabit kuralın tanımadığı bir biçimde yazılmış sözü yakalamak için bir modelin yaptığı ikinci okuma.",

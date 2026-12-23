@@ -34,6 +34,9 @@ export function ehCanalDeIdentidade(valor: string): valor is CanalDeIdentidade {
   return (CANAIS_DE_IDENTIDADE as readonly string[]).includes(valor);
 }
 
+/** O maior link de perfil que faz sentido colar; acima disso não é identificador. */
+const TETO_DO_TEXTO = 2_048;
+
 /**
  * A forma canônica do identificador por rede — ou `null` quando o valor não é
  * um identificador daquela rede.
@@ -53,7 +56,7 @@ export function normalizarIdentificador(
 ): string | null {
   if (typeof bruto !== "string") return null;
   const texto = bruto.trim();
-  if (!texto) return null;
+  if (!texto || texto.length > TETO_DO_TEXTO) return null;
   const perfil = perfilDaUrl(texto).toLowerCase();
 
   switch (canal) {
