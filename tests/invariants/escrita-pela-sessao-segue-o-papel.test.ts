@@ -151,7 +151,9 @@ describe.each(TABELAS)("%s — piso de papel na escrita", (tabela) => {
   );
   it.each(quemEscreve)("%s escreve", (_papel, usuario) => {
     expect(Number(como(usuario, atualizar))).toBeGreaterThan(0);
-    expect(Number(como(usuario, apagar))).toBeGreaterThan(0);
+    // Mensagem é apagada só pelo servidor (9792): mensagem-na-propria-conversa.test.ts.
+    if (tabela === "messages") expect(como(usuario, apagar)).toBe("0");
+    else expect(Number(como(usuario, apagar))).toBeGreaterThan(0);
     expect(como(usuario, criar)).not.toContain("row-level security");
   });
 });
