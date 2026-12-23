@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import type { ApiSuccess } from "@/lib/api/wrappers";
+import { copyToClipboard } from "@/lib/clipboard";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import type { NegocioParaProposta } from "@/lib/propostas/buscar-negocios";
 import { MAXIMO_HTML_LAYOUT, MAXIMO_RECURSOS_LAYOUT } from "@/lib/propostas/html/recursos-identidade";
@@ -258,7 +259,7 @@ export function EditorDeModelo({
           label={t("Mostrar condições da proposta no PDF")}
         />
         <div className="space-y-2 rounded-lg border p-4">
-          <label htmlFor="layout-html" className="text-sm font-medium">{t("Layout HTML personalizado")}</label>
+          <label htmlFor="layout-html" className="block text-sm font-medium">{t("Layout HTML personalizado")}</label>
           <p className="text-sm text-muted-foreground">{t("Cole o HTML ou escolha um arquivo de até 2 MB. Sem HTML, o PDF usa o layout padrão. Imagens podem estar incorporadas ou ser enviadas abaixo.")}</p>
           <Input type="file" accept=".html,text/html" disabled={somenteLeitura || gerandoPrevia} aria-label={t("Escolher arquivo HTML")} onChange={(e) => {
             const arquivo = e.target.files?.[0];
@@ -398,11 +399,9 @@ export function EditorDeModelo({
             <li key={variavel} className="flex items-center justify-between gap-1">
               <span><code className="text-xs">{`{{${variavel}}}`}</code> — <RotuloDaVariavel caminho={variavel} rotulos={rotulosDoNegocioDoFunil} /></span>
               <Button type="button" size="sm" variant="ghost" aria-label={`${t("Copiar variável")} ${variavel}`} onClick={() => {
-                if (!navigator.clipboard) {
-                  setErros([{ campo: "clipboard", mensagem: "Não foi possível copiar a variável." }]);
-                  return;
-                }
-                void navigator.clipboard.writeText(`{{${variavel}}}`).catch(() => setErros([{ campo: "clipboard", mensagem: "Não foi possível copiar a variável." }]));
+                void copyToClipboard(`{{${variavel}}}`).then((copiou) => {
+                  if (!copiou) setErros([{ campo: "clipboard", mensagem: "Não foi possível copiar a variável." }]);
+                });
               }}>{t("Copiar")}</Button>
             </li>
           ))}
