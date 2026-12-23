@@ -25,7 +25,7 @@ test.describe("PDF de HTML", () => {
       await pagina.setContent(
         '<span id="largura" data-fit-text="true" style="display:block;width:80px;white-space:nowrap;font-size:30px">Nome completo do cliente</span>' +
           '<div id="altura" data-fit-text="true" style="width:110px;height:55px;font-size:30px;overflow:hidden">Nome completo do cliente</div>' +
-          '<span id="centralizado" data-fit-text="true" style="display:flex;align-items:center;justify-content:center;overflow:hidden;width:206px;height:84px;line-height:1;font-size:88px">20%</span>' +
+          '<span id="centralizado" data-fit-text="true" style="display:flex;align-items:center;justify-content:center;overflow:hidden;width:206.11px;height:83.56px;line-height:1;font-size:88.03px;font-family:Arial,Helvetica,sans-serif;font-weight:800;letter-spacing:-.02em;white-space:nowrap">20%</span>' +
           '<span id="fixo" style="display:block;width:80px;white-space:nowrap;font-size:30px">Texto sem ajuste</span>' +
           '<script>document.body.dataset.executou="sim"</script>',
       );

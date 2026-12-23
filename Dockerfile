@@ -147,7 +147,8 @@ RUN apk add --no-cache ffmpeg
 # chromium: só o serviço `proposta_pdf`, que roda esta mesma imagem, o usa (HTML do
 # modelo de proposta → PDF). Linha própria: a do ffmpeg é igual à do worker, que não
 # gera PDF e não deve carregar o navegador.
-RUN apk add --no-cache chromium ttf-dejavu
+# Liberation Sans tem as métricas de Arial, usada em layouts HTML de propostas.
+RUN apk add --no-cache chromium ttf-dejavu font-liberation
 # non-root
 RUN addgroup -g 1001 -S nodejs && adduser -S nextjs -u 1001
 RUN mkdir -p /run/proposta-pdf && chown nextjs:nodejs /run/proposta-pdf
