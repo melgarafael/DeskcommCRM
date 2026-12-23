@@ -114,8 +114,11 @@ const FATIA: ReadonlyArray<readonly [string, string, { update: string; insert: s
   }],
 ];
 
-/** O `USING` da LEITURA antes da 9619 — a policy de leitura não foi tocada. */
+/** O `USING` da LEITURA. `webhook_sources` pede `manager` (9790); as outras seguem as de antes da 9619. */
 function leituraAntiga(tabela: string): string {
+  if (tabela === "webhook_sources") {
+    return "(organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, 'manager')) or public.fn_is_platform_admin()";
+  }
   return tabela === "api_tokens"
     ? "public.fn_role_at_least(organization_id, 'admin') or public.fn_is_platform_admin()"
     : "organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()";
