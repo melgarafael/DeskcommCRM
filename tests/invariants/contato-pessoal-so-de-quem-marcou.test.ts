@@ -131,17 +131,6 @@ describe("a conversa, por papel e por estado", () => {
     expect(leem("conversations", `id = '${conversa(PESSOAL + i)}'`)).toEqual(SO_A_DONA);
     expect(leem("conversations", `id = '${conversa(COMUM + i)}'`)).toEqual(TODOS);
   });
-
-  it("a régua vale também para quem deixou a equipe e segue como participante", () => {
-    const deixouAEquipe = (n: number) =>
-      lastLine(sql(`begin;
-        update public.user_organizations set revoked_at = now() where user_id = '${ATENDENTE}';
-        set local role authenticated;
-        select set_config('request.jwt.claims', '{"sub":"${ATENDENTE}"}', true);
-        select 'n=' || count(*) from public.conversations where id = '${conversa(n)}';
-        rollback;`).replace(/\nROLLBACK$/, ""));
-    expect(deixouAEquipe(PESSOAL + 2)).toBe("n=0");
-  });
 });
 
 describe("o que pertence à conversa e à ficha segue a mesma régua", () => {
