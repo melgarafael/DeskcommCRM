@@ -30,6 +30,11 @@ import {
   type RelatorioDeFunil,
 } from "@/lib/metrics/funil";
 import { moedaDaOrganizacao } from "@/lib/metrics/moeda-da-organizacao";
+import {
+  ehIdaParaOutroFunil,
+  CHAVE_DO_ATENDIMENTO,
+  TIPOS_DE_PASSAGEM,
+} from "@/lib/metrics/passagem-de-etapa";
 import { separarValoresDoPeriodo, type ValoresDoPeriodo } from "@/lib/metrics/valores-do-periodo";
 import { lerPaginado } from "@/lib/supabase/pagina";
 
@@ -208,7 +213,8 @@ export async function carregarFunilDaOrganizacao(
         .from("crm_lead_activities")
         .select("lead_id, payload, performed_at", contar ? { count: "exact" } : undefined)
         .eq("organization_id", orgId)
-        .eq("type", "stage_changed")
+        .in("type", TIPOS_DE_PASSAGEM)
+        .is(CHAVE_DO_ATENDIMENTO, null)
         .gte("performed_at", de)
         .lt("performed_at", ate)
         .order("performed_at", { ascending: false })
@@ -269,6 +275,7 @@ export async function carregarFunilDaOrganizacao(
         de: p.from_stage_id ?? p.de ?? null,
         para: p.to_stage_id ?? p.para ?? "",
         quando: a.performed_at,
+        idaParaOutroFunil: ehIdaParaOutroFunil(a.payload),
       };
     })
     .filter((a) => Boolean(a.lead_id) && Boolean(a.para))

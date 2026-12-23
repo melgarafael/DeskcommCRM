@@ -122,6 +122,18 @@ function bancoFalso(
           filtros.push((l) => l[c] === v);
           return b;
         },
+        in(c: string, vs: readonly unknown[]) {
+          registro.filtros.push([c, vs]);
+          filtros.push((l) => vs.includes(l[c]));
+          return b;
+        },
+        // `payload->>chave` com `null`: a chave ausente é NULL, como no Postgres.
+        is(caminho: string, v: null) {
+          registro.filtros.push([caminho, v]);
+          const [coluna = "", chave = ""] = caminho.split("->>");
+          filtros.push((l) => ((l[coluna] ?? {}) as Linha)[chave] == null);
+          return b;
+        },
         gte(c: string, v: string) {
           registro.filtros.push([`${c} >=`, v]);
           filtros.push((l) => (texto(l, c) ?? "") >= v && texto(l, c) !== null);
@@ -422,7 +434,7 @@ describe("carregarFunilDaOrganizacao — a conta contra dados montados", () => {
         .filter((c) => c.tabela === tabela)
         .map((c) => c.filtros.map(([nome]) => nome));
     expect(filtrosDe("crm_lead_activities")).toEqual([
-      ["organization_id", "type", "performed_at >=", "performed_at <"],
+      ["organization_id", "type", "payload->>demanda_id", "performed_at >=", "performed_at <"],
     ]);
     expect(filtrosDe("crm_leads")).toEqual([
       ["organization_id", "created_at >=", "created_at <"],
