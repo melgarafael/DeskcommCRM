@@ -22,14 +22,24 @@ const deps = vi.hoisted(() => ({
   role: vi.fn(),
   audit: vi.fn(),
   single: vi.fn(),
+  insert: vi.fn(),
 }));
 
-vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: deps.support }));
+vi.mock("@/lib/impersonate/support", () => ({
+  requireSupportWrite: deps.support,
+  PERMANENT_ACCESS_MESSAGE: "só administrador direto",
+}));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: deps.role }));
 vi.mock("@/lib/audit", () => ({ audit: deps.audit }));
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({
-    from: () => ({ insert: () => ({ select: () => ({ single: deps.single }) }) }),
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => ({
+      insert: (linha: unknown) => {
+        deps.insert(linha);
+        return { select: () => ({ single: deps.single }) };
+      },
+    }),
   }),
 }));
 
@@ -43,11 +53,11 @@ const MENSAGEM_DO_BANCO =
   "(Configurações → Tokens de API → Revogar) para liberar espaço — tokens revogados ou expirados não contam " +
   "— e tente criar outro.";
 
-const request = () =>
+const request = (extra: Record<string, unknown> = {}) =>
   new NextRequest("http://localhost/api/v1/settings/api-tokens", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "integracao", scopes: ["mcp:read"] }),
+    body: JSON.stringify({ name: "integracao", scopes: ["mcp:read"], ...extra }),
   });
 
 beforeEach(() => {
@@ -108,4 +118,41 @@ it("dentro do teto a emissão segue devolvendo o token uma única vez, com audit
   expect(deps.audit).toHaveBeenCalledWith(
     expect.objectContaining({ action: "token.created", organizationId: "org-teto" }),
   );
+});
+
+it("organização e autoria da linha vêm da sessão, nunca do corpo", async () => {
+  deps.single.mockResolvedValue({ data: { id: "tok-1" }, error: null });
+
+  const res = await POST(request({ organization_id: "org-do-corpo", created_by: "pessoa-do-corpo", token_hash: "x" }));
+  expect(res.status).toBe(201);
+  expect(deps.insert).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      organization_id: "org-teto",
+      created_by: "human",
+      token_hash: expect.stringMatching(/^\\x[0-9a-f]{64}$/),
+    }),
+  );
+});
+
+it("sem o papel de administrador, nada é gravado", async () => {
+  deps.role.mockResolvedValue({ ok: false, response: new Response(null, { status: 403 }) });
+  expect((await POST(request())).status).toBe(403);
+  expect(deps.role).toHaveBeenCalledWith("admin", expect.anything());
+  expect(deps.insert).not.toHaveBeenCalled();
+});
+
+it("acompanhamento somente leitura não emite token", async () => {
+  deps.support.mockResolvedValue(new Response(null, { status: 403 }));
+  expect((await POST(request())).status).toBe(403);
+  expect(deps.insert).not.toHaveBeenCalled();
+});
+
+it("acesso delegado de agência não emite token", async () => {
+  deps.role.mockResolvedValue({
+    ok: true,
+    user: { id: "human", idioma: "pt-BR", support: { agency_id: "agencia", access_mode: "full" } },
+    org: { orgId: "org-teto" },
+  });
+  expect((await POST(request())).status).toBe(403);
+  expect(deps.insert).not.toHaveBeenCalled();
 });

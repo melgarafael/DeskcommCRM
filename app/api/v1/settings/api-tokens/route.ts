@@ -1,4 +1,4 @@
-import { requireSupportWrite } from "@/lib/impersonate/support";
+import { PERMANENT_ACCESS_MESSAGE, requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * GET  /api/v1/settings/api-tokens — list tokens for the active org (no plaintext).
  * POST /api/v1/settings/api-tokens — create token. Plaintext returned UMA VEZ.
@@ -14,6 +14,7 @@ import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createApiTokenSchema, validateRequest } from "@/lib/schemas";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -57,6 +58,10 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { user: authUser, org: activeOrg } = authz;
+  // Token sobrevive ao acesso delegado da agência: quem cria é administrador direto da empresa.
+  if (authUser.support?.agency_id) {
+    return fail("forbidden", PERMANENT_ACCESS_MESSAGE, 403, { requestId });
+  }
 
   let input;
   try {
@@ -91,8 +96,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     ? new Date(Date.now() + input.expires_in_days * 24 * 60 * 60 * 1000).toISOString()
     : null;
 
-  const supabase = await createClient();
-  const { data: created, error: insErr } = await supabase
+  // `api_tokens` é escrita só pelo servidor (migration 9794). Organização e autoria vêm da
+  // sessão conferida acima, nunca do corpo.
+  const { data: created, error: insErr } = await createAdminClient()
     .from("api_tokens")
     .insert({
       organization_id: activeOrg.orgId,

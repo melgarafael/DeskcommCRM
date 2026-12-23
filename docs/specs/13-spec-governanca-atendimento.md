@@ -251,7 +251,8 @@ Notas:
    de G5-01/G5-04. As demais chaves de `settings` (perfil da org etc.) ficam
    admin-only (derivado: sem decisão explícita do dono, conservador — manager
    gerencia a operação de atendimento, não a configuração geral da org).
-6. Baseline já aplica `api_tokens_admin_only` (baseline.sql:3289) — manter.
+6. `api_tokens` é escrita só pelo servidor: as rotas conferem `admin` e gravam pelo cliente de
+   serviço; a sessão do `admin` lê as colunas que a tela mostra (migration 9794).
 7. Manager lê a lista de membros para o painel de atendentes (G5-04); gestão de
    papéis (PATCH role) é admin-only (G2-02, "último admin não rebaixa").
 8. Hoje o baseline restringe select de `api_audit_log` a admin
