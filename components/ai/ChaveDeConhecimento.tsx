@@ -117,6 +117,35 @@ export function ChaveDeConhecimento({ estado, onChaveCadastrada }: Props) {
     }
   }
 
+  // O painel escolheu o serviço compatível com OpenAI e a chave dele não serve:
+  // o motivo é o mesmo do cartão e do indexador, e NADA aqui oferece outro
+  // provedor — cadastrar OpenAI ou trocar para o Google seria desfazer a escolha.
+  if (estado.servico_compativel_sem_chave) {
+    return (
+      <Card
+        data-testid="conhecimento-servico-compativel-sem-chave"
+        className="space-y-2 border-warning-bg bg-warning-bg/20 p-4"
+      >
+        <div className="flex items-start gap-2">
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning-fg" aria-hidden />
+          <div className="space-y-1">
+            <h3 className="text-sm font-medium">
+              {t("O material espera a chave do serviço compatível com OpenAI")}
+            </h3>
+            {estado.avisos.map((a) => (
+              <p key={a} className="text-xs text-text-muted">
+                {t(a)}
+              </p>
+            ))}
+            <Link className="text-xs underline underline-offset-4" href="/app/ai/providers">
+              {t("Abrir IA › Provedores")}
+            </Link>
+          </div>
+        </div>
+      </Card>
+    );
+  }
+
   // A chave existe e ainda não serve: a validação com o provedor está em curso.
   // Sem dizer isto, a tela repete "falta uma chave" para quem acabou de colar
   // uma — e a pessoa cola outra, achando que errou a primeira.
