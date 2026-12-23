@@ -17944,5 +17944,13 @@
   "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "S'applique à toute conversation que votre équipe commence sur ce compte, jusqu'à la première réponse du contact. Ensuite, chaque message envoyé en dehors du CRM met l'IA en pause comme d'habitude.",
   "Tokens no período": "Tokens sur la période",
   "de entrada (com o cache)": "en entrée (cache compris)",
-  "de saída": "en sortie"
+  "de saída": "en sortie",
+  "Chave da instalação": "Clé de l'installation",
+  "alterado": "modifié",
+  "As instruções não mudaram.": "Les instructions n'ont pas changé.",
+  "Este rascunho é igual à versão publicada: publicar não muda o atendimento.": "Ce brouillon est identique à la version publiée : le publier ne change rien au service.",
+  "O rascunho mudou depois que você abriu esta caixa, e nada foi publicado. O que aparece abaixo já é o conteúdo novo: confira e publique de novo.": "Le brouillon a changé après l'ouverture de cette fenêtre, et rien n'a été publié. Ce qui s'affiche ci-dessous est déjà le nouveau contenu : vérifiez-le et publiez à nouveau.",
+  "Materiais que ele consulta": "Documents qu'il consulte",
+  "Um aplicativo conectado preparou um rascunho do agente «{nome}»": "Une application connectée a préparé un brouillon de l'agent «{nome}»",
+  "Um aplicativo conectado a esta conta salvou um rascunho do agente «{nome}». Nada foi ao ar: abra o agente, confira o que mudou e publique se estiver de acordo.": "Une application connectée à ce compte a enregistré un brouillon de l'agent «{nome}». Rien n'a été mis en ligne : ouvrez l'agent, vérifiez ce qui a changé et publiez-le si vous êtes d'accord."
 }

@@ -23,7 +23,14 @@ vi.mock("@/lib/ai/agents/escopo", () => ({
   mensagemDoEscopo: () => "Escopo inválido.",
 }));
 
+// O aviso de rascunho salvo por aplicativo tem teste próprio
+// (`tests/unit/aviso-de-rascunho-por-aplicativo.test.ts`); aqui se confere que
+// salvar o chama com QUEM salvou.
+const avisoSpy = vi.hoisted(() => vi.fn(async () => false));
+vi.mock("@/lib/ai/agents/aviso-de-rascunho-por-aplicativo", () => ({ avisaRascunhoPorAplicativo: avisoSpy }));
+
 const { publicarVersao, reverterParaVersao, salvarRascunhoDaVersao } = await import("./edicao");
+const { impressaoDaVersao } = await import("./impressao-da-versao");
 const { publishAgentVersion } = await import("./publish");
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -119,7 +126,10 @@ function esperaACausaNoLog(onde: string) {
   );
 }
 
-beforeEach(() => logSpy.mockClear());
+beforeEach(() => {
+  logSpy.mockClear();
+  avisoSpy.mockClear();
+});
 
 describe("publicarVersao — a publicação não concluiu", () => {
   it("motivo interno: sai `internal_error` sem a causa, e a causa fica no log com o request_id", async () => {
@@ -164,6 +174,57 @@ describe("publicarVersao — a publicação não concluiu", () => {
 
     expect(r).toEqual({ ok: false, error: "version_not_found" });
     expect(logSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("publicarVersao — publica-se o que foi visto", () => {
+  // O rascunho que a caixa de publicar mostrou, e a mesma linha regravada depois.
+  const VISTA = { ...LINHA_DA_VERSAO, system_prompt: "Atenda com calma.", knowledge_source_ids: ["material-1"] };
+  const REGRAVADA = { ...VISTA, knowledge_source_ids: ["material-1", "material-2"] };
+  const publicacao = semErro({
+    agent_id: AGENTE,
+    version_id: VERSAO,
+    previous_version_id: null,
+    published_at: "2026-12-23T12:00:00.000Z",
+  });
+  const vista = impressaoDaVersao(VISTA as never);
+
+  it("a linha de agora é a que a pessoa viu: publica", async () => {
+    const db = banco({ leituraDaVersao: [semErro(VISTA)], publicacao });
+    const funcaoDePublicar = vi.spyOn(db, "rpc");
+
+    const r = await publicarVersao(db as never, { ...pedido, impressaoVista: vista });
+
+    expect(r).toMatchObject({ ok: true, data: { version_id: VERSAO } });
+    expect(funcaoDePublicar).toHaveBeenCalledOnce();
+  });
+
+  it("o rascunho foi regravado depois: recusa com `rascunho_mudou`, e nada é publicado", async () => {
+    const db = banco({ leituraDaVersao: [semErro(REGRAVADA)], publicacao });
+    const funcaoDePublicar = vi.spyOn(db, "rpc");
+
+    const r = await publicarVersao(db as never, { ...pedido, impressaoVista: vista });
+
+    expect(r).toEqual({ ok: false, error: "rascunho_mudou" });
+    expect(funcaoDePublicar, "publicou o que ninguém viu").not.toHaveBeenCalled();
+    // Recusa de regra, não falha: sem linha de erro no log.
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
+  it("CONTROLE: sem impressão (quem publica sem caixa, como o MCP do CRM), publica como sempre", async () => {
+    const db = banco({ leituraDaVersao: [semErro(REGRAVADA)], publicacao });
+    const funcaoDePublicar = vi.spyOn(db, "rpc");
+
+    const r = await publicarVersao(db as never, pedido);
+
+    expect(r).toMatchObject({ ok: true, data: { version_id: VERSAO } });
+    expect(funcaoDePublicar).toHaveBeenCalledOnce();
+  });
+
+  it("a versão que não existe segue `version_not_found`, com ou sem impressão", async () => {
+    const r = await publicarVersao(banco({ leituraDaVersao: [semErro(null)] }) as never, { ...pedido, impressaoVista: vista });
+
+    expect(r).toEqual({ ok: false, error: "version_not_found" });
   });
 });
 
@@ -321,6 +382,30 @@ describe("salvarRascunhoDaVersao — a gravação não concluiu", () => {
 
     expect(r).toMatchObject({ ok: true, data: { version_id: NOVA, criada: true } });
     expect(logSpy).not.toHaveBeenCalled();
+  });
+
+  it("rascunho CRIADO: o aviso é chamado com quem salvou — token (sem pessoa) ou a pessoa da tela", async () => {
+    const db = banco();
+    await salvarRascunhoDaVersao(db as never, salvar);
+    await salvarRascunhoDaVersao(db as never, { ...salvar, ator: { ...ator, userId: "pessoa-1", apiTokenId: null } });
+
+    expect(avisoSpy.mock.calls).toEqual([
+      [db, { organizationId: ORG, agentId: AGENTE, userId: null }],
+      [db, { organizationId: ORG, agentId: AGENTE, userId: "pessoa-1" }],
+    ]);
+  });
+
+  it("rascunho REGRAVADO: o aviso é chamado do mesmo jeito", async () => {
+    const db = banco({ versoes: [{ id: VERSAO, version_number: 1, status: "draft" }] });
+    await salvarRascunhoDaVersao(db as never, salvar);
+
+    expect(avisoSpy.mock.calls).toEqual([[db, { organizationId: ORG, agentId: AGENTE, userId: null }]]);
+  });
+
+  it("CONTROLE: o rascunho que não foi gravado não avisa", async () => {
+    await salvarRascunhoDaVersao(banco({ gravacao: FALHOU }) as never, salvar);
+
+    expect(avisoSpy).not.toHaveBeenCalled();
   });
 
   it("a leitura do assistente não respondeu: sai `internal_error`, não `not_found`, e nenhuma versão é criada", async () => {

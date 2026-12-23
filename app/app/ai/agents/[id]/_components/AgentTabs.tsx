@@ -44,6 +44,8 @@ interface Props {
   base?: AgentVersionRow | null;
   /** Rascunho anterior à publicada: existe, mas não abre nem publica. */
   draftObsoleto?: AgentVersionRow | null;
+  /** A impressão do conteúdo de `draft` — ver `AgentForm`. */
+  impressaoDoRascunho?: string | null;
   versions: AgentVersionRow[];
   credentials: CredentialRow[];
   /** Provedores cuja chave veio na instalação — ver `AgentForm`. */
@@ -91,6 +93,7 @@ export function AgentTabs(props: Props) {
           published={props.published}
           base={props.base}
           draftObsoleto={props.draftObsoleto}
+          impressaoDoRascunho={props.impressaoDoRascunho}
           credentials={props.credentials}
           provedoresDaInstalacao={props.provedoresDaInstalacao}
           provedoresOferecidos={props.provedoresOferecidos}

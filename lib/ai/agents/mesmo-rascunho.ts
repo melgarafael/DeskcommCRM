@@ -58,3 +58,10 @@ function canonico(valor: unknown): unknown {
 export function mesmoRascunho(a: unknown, b: unknown): boolean {
   return textoEstavel(a) === textoEstavel(b);
 }
+
+/**
+ * O código da recusa quando o rascunho a publicar já não é o que a caixa de
+ * publicar mostrou. Mora aqui, no módulo puro, porque o servidor o devolve
+ * (`publicarVersao`) e a tela o reconhece.
+ */
+export const RASCUNHO_MUDOU = "rascunho_mudou";

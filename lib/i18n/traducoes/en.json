@@ -16353,5 +16353,13 @@
   "Arraste o arquivo aqui ou clique para escolher": "Drag the file here or click to choose",
   "Solte o arquivo aqui": "Drop the file here",
   "Mídia anexada": "Attached media",
-  "Não foi possível carregar a prévia do arquivo.": "Could not load the file preview."
+  "Não foi possível carregar a prévia do arquivo.": "Could not load the file preview.",
+  "Chave da instalação": "Installation key",
+  "alterado": "changed",
+  "As instruções não mudaram.": "The instructions did not change.",
+  "Este rascunho é igual à versão publicada: publicar não muda o atendimento.": "This draft is identical to the published version: publishing will not change how customers are served.",
+  "O rascunho mudou depois que você abriu esta caixa, e nada foi publicado. O que aparece abaixo já é o conteúdo novo: confira e publique de novo.": "The draft changed after you opened this box, and nothing was published. What you see below is already the new content: review it and publish again.",
+  "Materiais que ele consulta": "Materials it consults",
+  "Um aplicativo conectado preparou um rascunho do agente «{nome}»": "A connected app prepared a draft of the agent «{nome}»",
+  "Um aplicativo conectado a esta conta salvou um rascunho do agente «{nome}». Nada foi ao ar: abra o agente, confira o que mudou e publique se estiver de acordo.": "An app connected to this account saved a draft of the agent «{nome}». Nothing went live: open the agent, review what changed and publish it if you agree."
 }

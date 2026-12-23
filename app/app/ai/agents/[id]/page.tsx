@@ -21,6 +21,7 @@ import { entradasDoAgente } from "@/lib/leads/entrada-dos-numeros-do-agente";
 import type { CoberturaPorFunil } from "./_components/FunisDoAgente";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
+import { impressaoDaVersao } from "@/lib/ai/agents/impressao-da-versao";
 import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import { skillsDisponiveis } from "@/lib/ai/skills/skills-do-agente";
@@ -213,6 +214,9 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
     versions,
     agent.published_version_id ?? null,
   );
+  // A impressão do rascunho, calculada AQUI, sobre a mesma linha que a caixa de
+  // publicar mostra: é o que o servidor confere antes de publicar.
+  const impressaoDoRascunho = draft ? impressaoDaVersao(draft) : null;
 
   // Material ARQUIVADO que ficou MARCADO (issue #774). O acervo vem filtrado por
   // `is_active = true`, então o id marcado e arquivado não voltava para a tela: o
@@ -273,6 +277,7 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         published={published}
         base={base}
         draftObsoleto={draftObsoleto}
+        impressaoDoRascunho={impressaoDoRascunho}
         versions={versions}
         credentials={credentials}
         provedoresDaInstalacao={provedoresDaInstalacao()}
