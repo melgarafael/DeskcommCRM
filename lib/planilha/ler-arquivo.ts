@@ -32,11 +32,15 @@ type LinhaLida = { cells: string[]; rowNumber: number };
 export const IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 export const IMPORT_MAX_DATA_ROWS = 2_000;
 /**
- * Teto do XML DESCOMPACTADO por arquivo do zip; só se abrem os quatro que a leitura usa. Os 2 MB do upload são do zip; XML
- * repetitivo comprime 100x, e sem este teto um arquivo pequeno vira centenas de
- * megabytes de memória no servidor.
+ * Teto do XML DESCOMPACTADO da aba somada aos textos compartilhados. Os 2 MB do
+ * upload são do zip; XML repetitivo comprime 100x, e sem este teto um arquivo
+ * pequeno vira centenas de megabytes de memória no servidor.
  */
 const XLSX_MAX_XML_BYTES = 40 * 1024 * 1024;
+/** O mesmo teto para a lista de abas e os vínculos dela, somados. */
+const XLSX_MAX_INDICE_BYTES = 2 * 1024 * 1024;
+/** Um texto do XML, antes de decodificar. A célula do Excel tem até 32.767 caracteres. */
+const XLSX_MAX_TEXTO = 1024 * 1024;
 const XLSX_MAX_ROW_NUMBER = 1_048_576;
 /** `XFD`, a última coluna do formato. */
 const XLSX_MAX_COLUNAS = 16_384;
@@ -47,6 +51,8 @@ const MAX_CARACTERES = XLSX_MAX_XML_BYTES;
 const ILEGIVEL = "Não consegui ler o arquivo XLSX.";
 const linhasDemais = (maxLinhas: number) => `Máximo de ${maxLinhas} linhas de dados.`;
 const GRANDE_DEMAIS = "Planilha grande demais para importar de uma vez.";
+
+class TextoGrandeDemais extends Error {}
 
 export type Leitura = { ok: true; sheet: SheetMatrix } | { ok: false; error: string };
 
@@ -69,7 +75,14 @@ export async function parseImportFile(
   if (bytes.byteLength > IMPORT_MAX_BYTES) {
     return { ok: false, error: `Arquivo maior que ${IMPORT_MAX_BYTES} bytes.` };
   }
-  if (isXlsxFilename(filename)) return parseXlsx(bytes, maxLinhas);
+  if (isXlsxFilename(filename)) {
+    try {
+      return parseXlsx(bytes, maxLinhas);
+    } catch (erro) {
+      if (erro instanceof TextoGrandeDemais) return { ok: false, error: GRANDE_DEMAIS };
+      throw erro;
+    }
+  }
   if (isCsvFilename(filename)) return parseCsvBytes(bytes, maxLinhas);
   return { ok: false, error: "Formato não suportado — envie .csv ou .xlsx." };
 }
@@ -106,6 +119,7 @@ function parseCsvBytes(bytes: ArrayBuffer, maxLinhas: number): Leitura {
 const ENTIDADES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
 function decodificarXml(texto: string): string {
+  if (texto.length > XLSX_MAX_TEXTO) throw new TextoGrandeDemais();
   return texto.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (inteira, e: string) => {
     if (e[0] === "#") {
       const codigo = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
@@ -173,9 +187,10 @@ function valorDaCelula(attrs: string, corpo: string, compartilhados: string[]): 
   return Number.isFinite(n) ? String(n) : v;
 }
 
-/** Descompacta só os arquivos pedidos. `null` quando o zip não abre ou repete o nome de um deles. */
-function abrirDoZip(bytes: ArrayBuffer, nomes: string[]): Map<string, string> | "grande" | null {
+/** Descompacta só os arquivos pedidos, até `teto` bytes somados. `null` quando o zip não abre ou repete o nome de um deles. */
+function abrirDoZip(bytes: ArrayBuffer, nomes: string[], teto: number): Map<string, string> | "grande" | null {
   const vistos = new Set<string>();
+  let soma = 0;
   let recusa: "grande" | "repetido" | undefined;
   let arquivos: Record<string, Uint8Array>;
   try {
@@ -183,7 +198,7 @@ function abrirDoZip(bytes: ArrayBuffer, nomes: string[]): Map<string, string> | 
       filter: (f) => {
         if (recusa || !nomes.includes(f.name)) return false;
         if (vistos.has(f.name)) recusa = "repetido";
-        else if (f.originalSize > XLSX_MAX_XML_BYTES) recusa = "grande";
+        else if ((soma += f.originalSize) > teto) recusa = "grande";
         vistos.add(f.name);
         return !recusa;
       },
@@ -196,7 +211,7 @@ function abrirDoZip(bytes: ArrayBuffer, nomes: string[]): Map<string, string> | 
 }
 
 function parseXlsx(bytes: ArrayBuffer, maxLinhas: number): Leitura {
-  const indice = abrirDoZip(bytes, ["xl/workbook.xml", "xl/_rels/workbook.xml.rels"]);
+  const indice = abrirDoZip(bytes, ["xl/workbook.xml", "xl/_rels/workbook.xml.rels"], XLSX_MAX_INDICE_BYTES);
   if (indice === "grande") return { ok: false, error: GRANDE_DEMAIS };
   const workbook = indice?.get("xl/workbook.xml");
   if (workbook === undefined) return { ok: false, error: ILEGIVEL };
@@ -213,7 +228,7 @@ function parseXlsx(bytes: ArrayBuffer, maxLinhas: number): Leitura {
     if (m[1] && m[0].includes(`Id="${rid}"`)) alvo = /Target="([^"]+)"/.exec(m[0])?.[1];
   }
   const caminho = alvo ? `xl/${alvo.replace(/^\/?xl\//, "").replace(/^\//, "")}` : "xl/worksheets/sheet1.xml";
-  const conteudo = abrirDoZip(bytes, [caminho, "xl/sharedStrings.xml"]);
+  const conteudo = abrirDoZip(bytes, [caminho, "xl/sharedStrings.xml"], XLSX_MAX_XML_BYTES);
   if (conteudo === "grande") return { ok: false, error: GRANDE_DEMAIS };
   if (conteudo === null) return { ok: false, error: ILEGIVEL };
   const aba = conteudo.get(caminho);
@@ -248,8 +263,7 @@ function parseXlsx(bytes: ArrayBuffer, maxLinhas: number): Leitura {
       if (caracteres > MAX_CARACTERES) return { ok: false, error: GRANDE_DEMAIS };
       if (!temTexto && valor.trim() !== "") temTexto = true;
       if (i >= largura) continue;
-      if (valor === "") valores.delete(i);
-      else valores.set(i, valor);
+      valores.set(i, valor);
     }
     if (!temTexto) continue;
     // Cabeçalho + limite + 1: já dá para recusar pela quantidade de linhas.

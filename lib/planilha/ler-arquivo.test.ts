@@ -291,7 +291,7 @@ describe("parseImportFile — largura da planilha", () => {
       "l.xlsx",
     );
     expect(r.ok && r.sheet.rows).toEqual([["Ana"]]);
-    // Preencher as 100 mil linhas são 1,6 bilhão de posições; sem isso, é uma fração de segundo.
+    // A linha em branco não é montada.
     expect(performance.now() - inicio).toBeLessThan(5_000);
   });
 
@@ -310,6 +310,35 @@ describe("parseImportFile — largura da planilha", () => {
     expect(await com(41, "x".repeat(1024 * 1024))).toEqual(grande);
     expect(await com(41, " ".repeat(1024 * 1024))).toEqual(grande);
     expect((await com(39, "x".repeat(1024 * 1024))).ok).toBe(true);
+  });
+
+  it("um texto do arquivo tem limite antes de decodificar", async () => {
+    const grande = { ok: false, error: "Planilha grande demais para importar de uma vez." };
+    const com = (texto: string) =>
+      parseImportFile(planilha(`<row>${t("", "nome")}</row><row>${t("", texto)}</row>`), "l.xlsx");
+    expect((await com("&amp;".repeat(32_767))).ok).toBe(true);
+    expect(await com("&amp;".repeat(250_000))).toEqual(grande);
+    const compartilhado = xlsx({
+      abas: [{ nome: "A", arquivo: "sheet1.xml" }],
+      compartilhados: ["nome", "&amp;".repeat(250_000)],
+      celulas: () => `<worksheet><sheetData><row><c t="s"><v>0</v></c></row></sheetData></worksheet>`,
+    });
+    expect(await parseImportFile(compartilhado, "l.xlsx")).toEqual(grande);
+  });
+
+  it("a aba e os textos compartilhados dividem o mesmo limite de tamanho", async () => {
+    const com = (mb: number) =>
+      parseImportFile(
+        xlsx({
+          abas: [{ nome: "A", arquivo: "sheet1.xml" }],
+          compartilhados: Array.from({ length: mb }, () => "x".repeat(1024 * 1024)),
+          celulas: () =>
+            `<worksheet><sheetData><row>${t("", "nome")}</row><row>${t("", "Ana")}</row></sheetData>${" ".repeat(mb * 1024 * 1024)}</worksheet>`,
+        }),
+        "l.xlsx",
+      );
+    expect((await com(19)).ok).toBe(true);
+    expect(await com(21)).toEqual({ ok: false, error: "Planilha grande demais para importar de uma vez." });
   });
 
   it("abre só a aba lida e recusa o zip que repete o nome dela", async () => {
