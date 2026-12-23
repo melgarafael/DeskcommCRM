@@ -157,6 +157,12 @@ describe("o que pertence à conversa e à ficha segue a mesma régua", () => {
     }
   });
 
+  it("proposta sem contato segue visível a quem enxerga o negócio", () => {
+    const proposta = lastLine(sql(`with p as (insert into public.crm_proposals (organization_id, lead_id, contact_id, titulo, status)
+      values ('${ORG}', '${negocio(COMUM)}', null, 'Sem contato', 'cancelada') returning id) select id from p;`));
+    expect(leem("crm_proposals", `id = '${proposta}'`).slice(0, 5)).toEqual([1, 1, 1, 1, 1]);
+  });
+
   it("contacts: a ficha é só da dona, e a comum é de todos", () => {
     for (const i of ESTADOS.keys()) {
       expect(leem("contacts", `id = '${contato(PESSOAL + i)}'`)).toEqual(SO_A_DONA);

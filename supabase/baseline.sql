@@ -82982,7 +82982,8 @@ begin
   drop policy if exists crm_proposals_pessoal_so_de_quem_marcou on public.crm_proposals;
   create policy crm_proposals_pessoal_so_de_quem_marcou on public.crm_proposals
     as restrictive for all to authenticated
-    using (contact_id not in (select public.fn_contatos_pessoais_de_outras_pessoas()));
+    using (contact_id is null
+           or contact_id not in (select public.fn_contatos_pessoais_de_outras_pessoas()));
 
   -- O evento cita o contato ou a conversa no payload ou como entidade; o da mensagem leva o
   -- começo do texto. A comparação é em texto: payload fora do formato não derruba a leitura.
