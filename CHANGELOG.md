@@ -8,6 +8,129 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.175.0] — 2026-12-23
+
+### ⚠️ Requer atenção
+
+- **O token de API acompanha o acesso de quem o criou** Se uma integração sua responder 401 depois da atualização, o token dela foi
+  criado por alguém que não faz mais parte da empresa. Em Configurações, Tokens de
+  API, gere um token novo com uma pessoa ativa e troque-o na integração.
+
+  Se responder 403, o papel de quem criou o token não alcança a operação: gere
+  outro com uma pessoa que tenha esse papel. Integração que segue respondendo não
+  precisa de nada.
+
+### Adicionado
+
+- **Campanhas: aviso na prévia para etiqueta que não existe na organização** Em **Nova campanha** e **Editar campanha**, ao montar o público por etiquetas, os nomes escolhidos que não existem como etiqueta da organização aparecem num aviso na área do público. Assim um erro de digitação não deixa contatos de fora em silêncio. A conferência de cada nome usa a busca do vocabulário curado inteiro, não a lista curta de sugestões.
+
+### Alterado
+
+- **Acesso retirado e filtro com id de preenchimento respondem com o motivo** Quem teve o acesso à empresa retirado volta ao login com a explicação ao
+  confirmar o e-mail, e entra de novo por convite. O poder de administrador da
+  plataforma pede o segundo fator de quem o tem, para ler e para escrever.
+
+  Nas ferramentas para agentes, um filtro com id de preenchimento, como o zerado,
+  é recusado, e a mensagem diz como corrigir a chamada.
+
+  Você não precisa fazer nada.
+
+- **Imagens e listas buscadas por endereço têm destino conferido e tamanho máximo** Foto de produto, imagem da proposta em PDF, foto de contato, mídia do canal
+  oficial e lista de produtos por endereço são baixadas só de endereço público,
+  com tamanho máximo e tempo limite. Imagem que não puder ser baixada fica de fora
+  da proposta, e o PDF sai do mesmo jeito.
+
+  Você não precisa fazer nada.
+
+- **Os avisos recebidos de canais, lojas e cobranças têm tamanho máximo** Cada endereço que recebe avisos aceita até um limite folgado para o que os
+  serviços enviam: 10 MB nos canais de mensagem e 1 MB nas lojas, nas cobranças e
+  nos pagamentos. Acima disso, a resposta é 413.
+
+  Você não precisa fazer nada.
+
+- **A conexão com o banco na nuvem do Supabase usa TLS** A conexão direta do sistema com o banco na nuvem do Supabase é cifrada. Banco
+  próprio, na mesma máquina ou em outro provedor, segue o que o endereço de
+  conexão diz.
+
+  Você não precisa fazer nada. Para exigir certificado conferido, declare a CA e
+  use `sslmode=verify-full`: o passo está em `.env.example`, junto de
+  `SUPABASE_DB_URL`.
+
+- **O botão de tema mostra o tema atual e o atalho ao passar o mouse** O botão de sol, lua ou monitor no topo do painel era só um ícone. Agora, ao passar o mouse, aparecem o tema em uso e o atalho de teclado para trocar.
+
+- **A tela de execuções da IA mostra o erro do provedor sem chaves nem dados pessoais** A mensagem de erro do provedor de IA é gravada e mostrada com as chaves de acesso
+  e os dados pessoais mascarados. O motivo da falha continua legível.
+
+  Você não precisa fazer nada.
+
+- **O token de API acompanha o acesso de quem o criou** O token de API vale enquanto a pessoa que o criou faz parte da empresa, e com o
+  papel que ela tem hoje. Os tokens da instalação, os de quem administra a
+  plataforma e os das integrações valem por si.
+
+### Corrigido
+
+- **A tela de Provedores avisa no ponto "Ouvir o áudio do cliente" quando a escada de transcrição não lê áudio** Quando a escada de transcrição termina em `nada` e o provedor escolhido para o padrão não tem leitura de áudio, o ponto "Ouvir o áudio do cliente" passa a mostrar o aviso, explicando que notas de voz do cliente não serão transcritas e que falta uma chave de transcrição utilizável (OpenAI ou ElevenLabs). O aviso também aparece no cartão do Modelo padrão enquanto a escolha na tela é a mesma que está gravada — o texto sai da escada já resolvida pelo servidor, e não de uma régua de provedor, então quem transcreve pelo serviço da instalação ou por uma chave OpenAI não vê o aviso.
+
+  A assinatura do ChatGPT (`openai-assinatura`) não é anunciada como quem transcreve: o transcritor que o degrau 4 monta para ela fala a Responses API, que recusa a parte de áudio antes da chamada sair da máquina. Com a assinatura como provedor e sem chave de transcrição, a escada fecha em `nada` e o motivo aparece na tela.
+
+- **Pedidos de agendamento vencidos liberam o horário mesmo com muitas confirmações pendentes** Quando havia muitos pedidos aguardando confirmação, os mais antigos podiam ocupar toda a consulta mesmo quando ainda estavam dentro do prazo. Pedidos mais recentes com prazo já vencido continuavam reservando horários. Agora a agenda busca também os pedidos das próximas páginas e respeita o prazo de cada organização. Crédito: @samirhvbr.
+
+- **Duas rodadas de lembretes de agenda não enviam o mesmo aviso em dobro** Quando duas rodadas do agendador liam o mesmo compromisso antes de uma registrar o lembrete como enviado, ambas podiam mandar a mensagem. Agora só a rodada que conseguir registrar o lembrete no estado atual do compromisso pode enviá-lo. Crédito: @samirhvbr.
+
+- **Uma falha ao consultar avisos anteriores não repete disparos por data** Se a consulta ao histórico falhar, as automações de aniversário e de data do funil tentam consultar mais uma vez antes de enviar. Se as duas tentativas falharem, só o lote afetado fica sem aviso naquela rodada, para evitar uma mensagem ou cobrança em duplicidade.
+
+- **A correção do turno sem resposta não falha mais em modelos com raciocínio** Quando o agente encerrava um turno sem responder ao cliente, o sistema pede a ele uma segunda tentativa. Em modelos da Anthropic com raciocínio, essa tentativa era recusada pelo provedor, e o atendimento repetia o turno inteiro até esgotar as tentativas e parar. Agora a segunda tentativa sai sem o raciocínio da primeira e fecha na primeira vez. A tabela de custo também passa a conhecer o Claude Sonnet 5.6 e o Claude Opus 5.6. Contribuição de @dannielpedro.
+
+- **A importação de produtos recusa planilhas com aspas abertas** Uma descrição de produto com aspas sem fechamento podia engolir as próximas linhas do CSV, alterando o catálogo e deixando produtos de fora sem aviso. Agora a importação recusa o arquivo antes de alterar o catálogo e orienta a corrigir as aspas. Descrições com quebras de linha e aspas fechadas continuam válidas.
+
+- **Os campos personalizados do negócio acompanham a releitura na Inbox** Ao atualizar o resumo do contato, os campos personalizados do negócio agora mostram os valores mais recentes que a equipe ou o agente gravaram, preservando as alterações ainda não salvas por quem está atendendo. Ao salvar, continuam sendo enviados somente os campos editados.
+
+- **Ferramentas do MCP e do assistente: o que a resposta diz quando a execução termina em erro de status 500 ou maior** Quem opera a instalação não precisa fazer nada.
+
+  Quando a execução de uma ferramenta do MCP termina num erro da API de status 500 ou maior, a resposta traz uma orientação no lugar da mensagem do erro, salvo nos casos listados no fim:
+
+  - em ferramenta de leitura, a mensagem diz que não foi possível concluir agora e que é para tentar de novo em instantes e, se repetir, informar o `request_id` a quem administra a instalação;
+  - nas outras ferramentas, a mensagem diz que não foi possível concluir, que dali não dá para saber se algo foi gravado e que é para conferir antes de repetir. Ela traz o `request_id`.
+
+  Quando a resposta traz a orientação, a mensagem do erro fica no log do servidor (os primeiros 500 caracteres), na linha `[mcp] a ferramenta não concluiu`, com o nome da ferramenta em `onde` e o `request_id` da chamada. A linha de auditoria da chamada guarda o mesmo texto da resposta.
+
+  No atendimento pelo assistente, a mesma regra vale para a mensagem que a auditoria guarda e, quando o resultado da ferramenta leva a mensagem da exceção, para o que o assistente recebe.
+
+  Em `crm_get_channel_status`, a leitura dos canais que falha deixa de responder "Não foi possível ler o estado dos canais." e passa a responder com a mensagem que outras ferramentas já usam para falha interna, a de tentar de novo em instantes e, se repetir, informar o `request_id`; ou com o nome do erro, quando o texto dele é só um nome. O detalhe fica no log, na mesma linha de antes.
+
+  O que a resposta traz como antes:
+
+  - quando a execução termina num erro de status abaixo de 500, a mensagem do erro;
+  - quando a mensagem do erro é só um nome, o nome. O erro criado sem mensagem tem o próprio código como mensagem, e um código como `internal_error` sai como está;
+  - quando o erro de status 500 ou maior tem a mensagem marcada no código como escrita para quem chamou, a mensagem inteira. Um exemplo é a resposta de `crm_archive_stage` "Não consegui mover os negócios de «…». A etapa continua no quadro — tente de novo.", com o nome da etapa no lugar das reticências.
+
+- **A mensagem é da conversa que a pessoa vê, e o histórico é apagado pelo servidor** Uma mensagem criada pela equipe pertence a uma conversa que quem escreve enxerga. O
+  contato e o canal, da conversa e da mensagem, são da mesma empresa. Quem participa de
+  um atendimento conjunto responde normalmente.
+
+  O histórico sai junto com o contato, numa exclusão que confere o papel e as conversas
+  de quem pede. A foto do contato é gravada pelo servidor, na pasta da própria empresa.
+
+  Você não precisa fazer nada: a atualização aplica a regra sozinha.
+
+- **A passagem para humano deixa a posição na fila vazia quando a leitura da posição não conclui** Quem opera a instalação não precisa fazer nada.
+
+  Na resposta de fila de `crm_request_human_handoff`, a que traz `queued: true`, o campo `position` é a posição da conversa na fila.
+
+  Quando a leitura dessa posição voltava com erro, a resposta trazia `position: 1`. Agora, quando essa leitura não conclui, a resposta traz `position: null`, e os demais campos saem como na resposta de fila de sempre: a passagem já foi registrada e a conversa já entrou na fila. O detalhe técnico fica no log do servidor, na linha `[mcp] a ferramenta não concluiu`, com `onde` igual a `crm_request_human_handoff.posicao` e o `request_id` da chamada.
+
+  Quando a leitura responde, `position` segue trazendo o número.
+
+- **Importações de empresas, prospecção e tabelas de valores recusam CSV com aspas abertas** Uma célula sem aspas de fechamento podia juntar as próximas linhas do CSV e deixar registros de fora da prévia e da importação. O arquivo agora é recusado com a orientação de fechar as aspas, antes de gravar os registros. Células com quebras de linha e aspas fechadas continuam válidas.
+
+- **A taxa de ganho por etapa não conta mais como perdido o negócio que o cliente reabriu ao voltar a escrever** Nos funis com a opção de reabrir o negócio perdido quando o contato volta a escrever, o negócio reaberto continuava contando como perdido na taxa de ganho sugerida em cada etapa (Configurações › Funis). E, se ele fosse ganho depois, a conversão entre etapas do relatório do funil não contava esse ganho como passagem.
+
+  Agora o negócio reaberto conta como aberto até ser fechado de novo. As taxas podem mudar ao abrir a tela, também para períodos passados; a probabilidade que você já gravou numa etapa não muda sozinha. Quem não usa essa opção não percebe diferença.
+
+- **Desistir da ligação antes da IA atender não deixa a chamada em andamento** Se a pessoa desligar enquanto o sistema consulta o banco para preparar o atendimento, a sessão de voz não será aberta. A ligação não fica marcada como atendida sem ter sido atendida, e o aviso de ligação perdida continua sendo publicado uma vez. Crédito: @samirhvbr.
+
+- **A sessão de voz tem prazo mesmo quando o acervo não responde** Se a preparação da sessão de voz travar ao consultar os materiais do agente, a ligação será encerrada após o prazo de abertura da sessão, com o motivo registrado. A pessoa não fica esperando indefinidamente em silêncio. Crédito: @samirhvbr.
+
 ## [1.174.1] — 2026-12-23
 
 ### Alterado
@@ -25377,7 +25500,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.174.1...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.175.0...HEAD
+[1.175.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.174.1...v1.175.0
 [1.174.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.174.0...v1.174.1
 [1.174.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.173.0...v1.174.0
 [1.173.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.172.0...v1.173.0
