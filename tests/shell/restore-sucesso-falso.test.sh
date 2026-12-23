@@ -50,6 +50,7 @@
 # que recebe, e o dump é um .sql.gz de mentira com tabelas e blocos COPY.
 set -uo pipefail
 unset COMPOSE_PROJECT_NAME PSQL_DOCKER_NETWORK REVERSE_PROXY SINGLE_SERVER
+export BASELINE_ESPERA_S=0
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 KIT_DIR="$ROOT/hostgator-setup-kit"
@@ -134,6 +135,18 @@ case " $* " in
       benignos|supabase_admin) printf '%s\n' 'public.contacts|2' 'auth.users|1' ;;
     esac
     exit 0 ;;
+esac
+
+# As regras de acesso: extensões, o baseline reaplicado e a conferência.
+#   DUBLE_BASELINE → o que o psql do baseline imprime; DUBLE_ACESSO → as funções
+#   que a conferência acusa; DUBLE_ACESSO_RC → a própria conferência falha;
+#   DUBLE_ACESSO_AVISO → aviso do servidor no stderr, com a conferência fechando.
+case " $* " in
+  *"create extension"*) exit 0 ;;
+  *" -f /b.sql "*) [ -z "${DUBLE_BASELINE:-}" ] || printf '%s\n' "$DUBLE_BASELINE" >&2; exit 0 ;;
+  *"/*conf-acesso*/"*) [ -z "${DUBLE_ACESSO_AVISO:-}" ] || printf '%s\n' "$DUBLE_ACESSO_AVISO" >&2
+    [ -z "${DUBLE_ACESSO:-}" ] || printf '%s\n' "$DUBLE_ACESSO"; exit "${DUBLE_ACESSO_RC:-0}" ;;
+  *modulos_instalados*) exit 0 ;;
 esac
 
 for a in "$@"; do
@@ -221,6 +234,7 @@ dump() {
 PROJ="$WORK/projeto"
 mkdir -p "$PROJ/.runtime/supabase" "$PROJ/backups"
 : > "$PROJ/docker-compose.prod.yml"
+mkdir -p "$PROJ/supabase"; : > "$PROJ/supabase/baseline.sql"
 printf '%s\n' 'SINGLE_SERVER="1"' \
   'SUPABASE_DB_URL="postgresql://postgres:***@supabase-db:5432/postgres"' \
   'PSQL_DOCKER_NETWORK="deskcommcrm_supabase"' \
@@ -233,6 +247,7 @@ dump "$PROJ/backups/db-20261004-030000.sql.gz"
 NUVEM="$WORK/nuvem"
 mkdir -p "$NUVEM/backups"
 : > "$NUVEM/docker-compose.prod.yml"
+mkdir -p "$NUVEM/supabase"; : > "$NUVEM/supabase/baseline.sql"
 printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:***@db.projeto.supabase.co:5432/postgres"' \
   'NEXT_PUBLIC_SUPABASE_URL="https://projeto.supabase.co"' > "$NUVEM/.env"
 dump "$NUVEM/backups/db-20261004-030000.sql.gz"
@@ -253,19 +268,55 @@ check "sai com rc 0 (só erros benignos de banco vazio)" igual "$RC_DONO" 0
 check "imprime '✓ banco restaurado'" contem "$WORK/dono.txt" "✓ banco restaurado"
 check "anuncia a conferência do resultado, com as tabelas e as linhas medidas" \
   contem "$WORK/dono.txt" "2 tabela(s) de public/auth conferidas contra os COPY do dump (3 linha(s))"
-# 4 chamadas com a MESMA conexão: a checagem de banco vazio, o restore e as
-# duas consultas da conferência. A conta é a de `url_do_schema` — a MESMA que o
+# 8 chamadas com a MESMA conexão: a checagem de banco vazio, a identidade do
+# banco, o restore, as duas
+# consultas da conferência e as três das regras de acesso (extensões, baseline
+# e a conferência delas). A conta é a de `url_do_schema` — a MESMA que o
 # update.sh passa ao psql do baseline. Restaurar por outra conta (o
 # `supabase_admin` de antes) devolvia as tabelas e funções de `public` com outro
 # dono, e a atualização seguinte não reaplicava o banco (2.714 `must be owner`).
 check "a checagem, o restore e a conferência usam a conta da atualização (postgres)" \
-  igual "$(grep -c 'psql postgresql://postgres:' "$DUBLE_LOG")" 4
+  igual "$(grep -c 'psql postgresql://postgres:' "$DUBLE_LOG")" 8
 check "nenhum psql pela conexão de supabase_admin (o dono errado que a suíte prendia)" \
   igual "$(grep -c 'supabase_admin' "$DUBLE_LOG")" 0
 check "a conta usada é a mesma que o update.sh passa ao psql do baseline" \
   contem "$KIT_DIR/update.sh" 'psql "$(url_do_schema)"'
 check "a senha crua do .env do Supabase nem é lida (não vaza em URL nenhuma)" \
   nao_contem "$DUBLE_LOG" 's3nh'
+
+check "o baseline do projeto é reaplicado depois da carga" \
+  contem "$DUBLE_LOG" "$PROJ/supabase/baseline.sql:/b.sql:ro"
+check "e a conferência do acesso vem depois dele" \
+  test "$(grep -n 'conf-acesso' "$DUBLE_LOG" | cut -d: -f1)" -gt "$(grep -n -- '-f /b.sql' "$DUBLE_LOG" | cut -d: -f1)"
+
+echo "regras de acesso: sem elas de volta, o restore NÃO anuncia sucesso:"
+acesso_reprova() {  # acesso_reprova <caso> <trecho esperado>
+  local rc; rc="$(rodar_restore "$WORK/acesso.txt" benignos)"
+  check "$1: sai com rc diferente de 0" diferente "$rc" 0
+  check "$1: não imprime '✓ banco restaurado'" nao_contem "$WORK/acesso.txt" "✓ banco restaurado"
+  check "$1: diz o que faltou" contem "$WORK/acesso.txt" "$2"
+  check "$1: diz qual comando rodar" contem "$WORK/acesso.txt" "bash hostgator-setup-kit/update.sh --to"
+  check "$1: não manda ligar o sistema" nao_contem "$WORK/acesso.txt" "Para ligar:"
+}
+export DUBLE_ACESSO='fn_de_exemplo(uuid)'
+acesso_reprova "função fora do que o baseline declara" "fn_de_exemplo(uuid)"
+unset DUBLE_ACESSO
+export DUBLE_ACESSO_RC=2
+acesso_reprova "a conferência não rodou" "a conferência das regras de acesso do banco não rodou"
+unset DUBLE_ACESSO_RC
+export DUBLE_BASELINE='psql:/b.sql:10: ERROR:  must be owner of function fn_de_exemplo'
+acesso_reprova "baseline com erro fora do esperado" "must be owner of function fn_de_exemplo"
+unset DUBLE_BASELINE
+mv "$PROJ/supabase/baseline.sql" "$WORK/baseline.guardado"
+acesso_reprova "sem o baseline na pasta" "não achei supabase/baseline.sql"
+mv "$WORK/baseline.guardado" "$PROJ/supabase/baseline.sql"
+export DUBLE_BASELINE='psql:/b.sql:10: ERROR:  relation "contacts" already exists'
+check "ruído esperado do baseline ('already exists') não reprova" igual "$(rodar_restore "$WORK/acesso.txt" benignos)" 0
+unset DUBLE_BASELINE
+export DUBLE_ACESSO_AVISO='WARNING:  database "postgres" has a collation version mismatch'
+check "aviso do servidor durante a conferência não reprova" igual "$(rodar_restore "$WORK/acesso.txt" benignos)" 0
+check "e o aviso aparece na tela" contem "$WORK/acesso.txt" "collation version mismatch"
+unset DUBLE_ACESSO_AVISO
 
 echo "o log da issue: permission denied com psql saindo 0 → NUNCA verde:"
 : > "$DUBLE_LOG"
@@ -366,7 +417,7 @@ check "tabela faltando: nomeia a tabela, o esperado e o obtido" \
 #   recarrega  → a recarga traz a linha.
 AUTH="$WORK/auth"
 mkdir -p "$AUTH/backups"
-cp "$PROJ/.env" "$PROJ/docker-compose.prod.yml" "$AUTH/"
+cp -R "$PROJ/.env" "$PROJ/supabase" "$PROJ/docker-compose.prod.yml" "$AUTH/"
 mkdir -p "$AUTH/.runtime/supabase"; cp "$PROJ/.runtime/supabase/.env" "$AUTH/.runtime/supabase/"
 { printf '%s\n' '-- dump do backup.sh (sem --clean)' \
   'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');' \
@@ -415,7 +466,7 @@ check "nem auth.schema_migrations" nao_contem "$DUBLE_LOG" "COPY auth.schema_mig
 echo "#6835: COPY recusado na recarga — a linha de dado com SQL dentro NÃO é executada:"
 INJ="$WORK/injecao"
 mkdir -p "$INJ/backups" "$INJ/.runtime/supabase"
-cp "$PROJ/.env" "$PROJ/docker-compose.prod.yml" "$INJ/"; cp "$PROJ/.runtime/supabase/.env" "$INJ/.runtime/supabase/"
+cp -R "$PROJ/.env" "$PROJ/supabase" "$PROJ/docker-compose.prod.yml" "$INJ/"; cp "$PROJ/.runtime/supabase/.env" "$INJ/.runtime/supabase/"
 { printf '%s\n' '-- dump do backup.sh (sem --clean)' \
   'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');' \
   'COPY auth.identities (provider_id, user_id, coluna_nova) FROM stdin;' \
@@ -444,7 +495,7 @@ check "e sai com rc diferente de 0" diferente "$RC_INJ" 0
 dump_com() {  # dump_com <projeto> <linhas do bloco extra...>
   local proj="$1"; shift
   rm -rf "$proj"; mkdir -p "$proj/backups" "$proj/.runtime/supabase"
-  cp "$PROJ/.env" "$PROJ/docker-compose.prod.yml" "$proj/"; cp "$PROJ/.runtime/supabase/.env" "$proj/.runtime/supabase/"
+  cp -R "$PROJ/.env" "$PROJ/supabase" "$PROJ/docker-compose.prod.yml" "$proj/"; cp "$PROJ/.runtime/supabase/.env" "$proj/.runtime/supabase/"
   { printf '%s\n' '-- dump do backup.sh (sem --clean)' \
     'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');'
     printf '%s\n' "$@"

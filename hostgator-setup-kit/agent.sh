@@ -804,7 +804,8 @@ if [ $RC -eq "$REFUSED_RC" ]; then
   STATUS="failed"
 elif [ $RC -ne 0 ]; then
   STATUS="failed"
-  if [ -n "$PREV_IMAGE" ]; then
+  # Com o acesso ao banco pendente o sistema fica desligado de propósito.
+  if [ -n "$PREV_IMAGE" ] && ! acesso_pendente; then
     # Os serviços que temos como voltar. Worker e scheduler entram só se o
     # `images -q` deles respondeu: numa instalação que ainda não tinha as
     # imagens novas, voltar o app sozinho continua sendo o comportamento certo,

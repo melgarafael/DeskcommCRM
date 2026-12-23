@@ -314,6 +314,8 @@ describe("a rota messages/[id]/media não re-busca do provedor o que expirou", (
     mensagem = {
       id: "mensagem-1",
       media_url: "https://provider.test/a.jpg",
+      direction: "inbound",
+      sent_via: "external_device",
       media_storage_path: null,
       media_mime: "image/jpeg",
       channel_session_id: "s",

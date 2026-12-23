@@ -20,7 +20,7 @@ import { corpoDoEnvio } from '@/lib/agent-engine/edge/crm/send-message';
 import type { HandlerCtx } from '@/lib/api/handlers/types';
 import { deriveActor } from '@/lib/mcp/auth';
 import type { SendMessageInput } from '@/lib/schemas';
-import { criarDubleDoHandler } from '@/tests/helpers/duble-do-handler';
+import { criarDubleDoHandler, ultimoDubleDoHandler } from '@/tests/helpers/duble-do-handler';
 import { env } from '@/lib/env';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -37,8 +37,16 @@ const URL_ASSINADA_DO_PROPRIO_STORAGE = `${env.NEXT_PUBLIC_SUPABASE_URL}/storage
 const signedUrl = vi.fn<() => Promise<{ data: { signedUrl: string } | null; error: { message: string } | null }>>(
   async () => ({ data: { signedUrl: 'https://signed.example/a.jpg' }, error: null }),
 );
+/** As tabelas que o handler alcançou pelo cliente do servidor. */
+const escritasDoServidor = vi.fn<(tabela: string) => void>();
 vi.mock('@/lib/supabase/admin', () => ({
-  createAdminClient: () => ({ storage: { from: () => ({ createSignedUrl: signedUrl }) } }),
+  createAdminClient: () => ({
+    storage: { from: () => ({ createSignedUrl: signedUrl }) },
+    from: (tabela: string) => {
+      escritasDoServidor(tabela);
+      return ultimoDubleDoHandler().from(tabela);
+    },
+  }),
 }));
 // Audit é fire-and-forget e escreve em outra tabela; fora do escopo dos desfechos.
 vi.mock('@/lib/audit', () => ({ audit: vi.fn(async () => {}) }));
@@ -278,6 +286,42 @@ describe('sendMessageHandler — os 6 desfechos do envio', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url) === `${WAHA_BASE}/api/sendImage`)).toBe(
       true,
     );
+  });
+
+  it('a linha de mídia de uma pessoa é gravada pelo servidor, na organização da sessão; a de texto, pela sessão', async () => {
+    wahaConfigured(true);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: { _serialized: 'M1' } })));
+
+    escritasDoServidor.mockClear();
+    await sendMessageHandler(dubleDo(conversationRow()), ctx, textInput());
+    expect(escritasDoServidor).not.toHaveBeenCalledWith('messages');
+
+    const msg = await sendMessageHandler(
+      dubleDo(conversationRow()),
+      ctx,
+      textInput({ type: 'image', body: undefined, media_storage_path: `${ORG}/${CONV}/a.jpg`, media_mime: 'image/jpeg' }),
+    );
+    expect(escritasDoServidor.mock.calls.filter(([tabela]) => tabela === 'messages')).toHaveLength(1);
+    expect(msg.organization_id).toBe(ORG);
+    expect(msg.sent_by_user_id).toBe(USER);
+  });
+
+  it('com arquivo próprio e media_url juntos, a linha guarda só o arquivo próprio', async () => {
+    wahaConfigured(true);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: { _serialized: 'M2' } })));
+    const msg = await sendMessageHandler(
+      dubleDo(conversationRow()),
+      ctx,
+      textInput({
+        type: 'image',
+        body: undefined,
+        media_storage_path: `${ORG}/${CONV}/a.jpg`,
+        media_url: 'https://cdn.exemplo.test/b.jpg',
+        media_mime: 'image/jpeg',
+      }),
+    );
+    expect(msg.media_storage_path).toBe(`${ORG}/${CONV}/a.jpg`);
+    expect(msg.media_url).toBeNull();
   });
 
   // Achado ao investigar "proposta manda PDF e o cliente não recebe nada
