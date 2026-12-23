@@ -7,6 +7,7 @@ export function channelBrand(
     case "meta_cloud":
     case "zernio":
     case "datafy":
+    case "fzap":
     case "wacalls":
       return "whatsapp";
     case "telegram":

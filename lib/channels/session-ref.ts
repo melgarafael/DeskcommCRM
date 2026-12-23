@@ -32,7 +32,16 @@ export type ChannelSessionRef =
    * canal para o widget. Ela é pública por desenho — o que autentica o visitante
    * é o token de sessão, não esta chave.
    */
-  | { provider: "webchat"; webchat_public_key: string };
+  | { provider: "webchat"; webchat_public_key: string }
+  /**
+   * FZAP: a instância é endereçada pelo id; no modo manual sem id, a URL base é
+   * o identificador estável.
+   */
+  | {
+      provider: "fzap";
+      fzap_instance_id: string | null;
+      fzap_base_url: string;
+    };
 
 /**
  * Colunas que um `select` do PostgREST precisa trazer para `resolveSessionRef`
@@ -40,7 +49,7 @@ export type ChannelSessionRef =
  * nomeia coluna de provider, e ela some da feature junto com a decisão.
  */
 export const CHANNEL_SESSION_REF_COLUMNS =
-  "provider, waha_session_name, meta_phone_number_id, zernio_account_id, datafy_phone_number_id, telegram_bot_id, webchat_public_key, twilio_phone_number_sid";
+  "provider, waha_session_name, meta_phone_number_id, zernio_account_id, datafy_phone_number_id, telegram_bot_id, webchat_public_key, twilio_phone_number_sid, fzap_instance_id, fzap_base_url";
 
 export function resolveSessionRef(session: ChannelSessionRef): string {
   switch (session.provider) {
@@ -63,6 +72,11 @@ export function resolveSessionRef(session: ChannelSessionRef): string {
     // widget carrega e a rota pública confere contra a linha.
     case "webchat":
       return session.webchat_public_key;
+    // O FZAP endereça a instância pelo id; no modo manual em que a instância não
+    // informa id, a URL base é o identificador estável que o resolver de
+    // credenciais confere junto com o token decifrado.
+    case "fzap":
+      return session.fzap_instance_id ?? session.fzap_base_url;
     // O `accountId` que o provider devolve ao conectar a WABA. NÃO é o
     // phone_number_id da Meta: quem intermedeia guarda o número por dentro e
     // endereça pelo id dele. Mandar o id da Meta aqui responde 404.

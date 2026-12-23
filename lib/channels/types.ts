@@ -40,6 +40,12 @@ export type ChannelProvider =
    */
   | "twilio"
   /**
+   * FZAP: instância de WhatsApp por REST própria. A conversa continua sendo do
+   * canal `whatsapp` — o provider muda o transporte, não a rede. Ver
+   * `lib/channels/fzap/`.
+   */
+  | "fzap"
+  /**
    * Chat no site (Spec 36): o widget que o visitante abre no próprio site da
    * empresa. Sem telefone e sem rede por trás — o endereço é o `visitante_id` da
    * conversa. Ver `./adapters/webchat.ts` e a ausência dele em `PROVIDERS_DE_TELEFONE`.

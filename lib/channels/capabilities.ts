@@ -354,6 +354,36 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     figurinha: false,
     notaDeVideo: false,
   },
+  // Auto-restrição: fala pelo aparelho via REST, sem WABA atrás — texto livre a
+  // qualquer hora, e o risco de banimento é o do WhatsApp por volume/padrão.
+  //
+  // `voiceNote: "opus-only"` porque o PTT documenta OGG/Opus e não converte:
+  // quem envia precisa entregar ogg/opus mono.
+  //
+  // `confirmaAckPorMensagem: false` até a amostra viva de `Receipt` mostrar que
+  // o ack chega por mensagem; enquanto isso o sinal de envio sem ack não conta
+  // este canal.
+  fzap: {
+    freeformOutsideWindow: true,
+    requiresTemplates: false,
+    canManageTemplates: false,
+    banRisk: true,
+    minIntervalMs: null,
+    voiceNote: "opus-only",
+    groups: "none",
+    costPerMessage: false,
+    alteraMensagemEnviada: false,
+    podeReagir: true,
+    transmissao: false,
+    phonebook: false,
+    whatsappLabels: false,
+    statusUpdates: false,
+    reportaConversao: false,
+    marcaLidasPorMensagem: true,
+    confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
+  },
 };
 
 /**
@@ -398,6 +428,8 @@ export const CHANNEL_PROVIDER_WACALLS: ChannelProvider = "wacalls";
 export const CHANNEL_PROVIDER_TELEGRAM: ChannelProvider = "telegram";
 /** SMS (#4415) — o fornecedor; a conversa que ele abre é `channel = 'sms'`. */
 export const CHANNEL_PROVIDER_TWILIO: ChannelProvider = "twilio";
+/** FZAP: instância própria de WhatsApp por REST, auto-restrita. */
+export const CHANNEL_PROVIDER_FZAP: ChannelProvider = "fzap";
 
 /**
  * O provider em que o NÚMERO é a conexão: pareado por QR, a linha só vira
@@ -467,6 +499,7 @@ export const PROVIDERS_DE_MENSAGEM = [
   // e o motivo está lá embaixo.
   "telegram",
   "twilio",
+  "fzap",
   // Chat no site (Spec 36): texto livre na conversa aberta pelo visitante. Sem
   // telefone, pela mesma razão do Telegram.
   "webchat",
@@ -498,6 +531,7 @@ export const PROVIDERS_DE_TELEFONE = [
   "zernio",
   "datafy",
   "twilio",
+  "fzap",
 ] as const satisfies readonly Exclude<(typeof PROVIDERS_DE_MENSAGEM)[number], "zernio_social" | "telegram" | "webchat">[];
 
 /**
@@ -598,7 +632,7 @@ export function canalConhecidoSemMensagem(provider: string | null | undefined): 
  * O chat no site (Spec 36) pelo mesmo motivo: só responde a quem está na página
  * e abriu a conversa; não há a quem disparar em massa.
  */
-const PROVIDERS_SEM_CAMPANHA = ["telegram", "twilio", "webchat"] as const satisfies readonly ProviderDeMensagem[];
+const PROVIDERS_SEM_CAMPANHA = ["telegram", "twilio", "webchat", "fzap"] as const satisfies readonly ProviderDeMensagem[];
 
 /**
  * O canal de campanha por E-MAIL (#3441, fatia E2a).
