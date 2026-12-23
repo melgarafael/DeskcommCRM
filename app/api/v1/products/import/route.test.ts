@@ -815,6 +815,36 @@ describe("POST /api/v1/products/import — a descrição da planilha", () => {
     expect(corpo.data.descricoes).toBe(1);
   });
 
+  it("rejects an unclosed CSV field before any catalog writes", async () => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["P1", "P2", "P3"]) as never);
+    const { POST } = await import("./route");
+    const response = await POST(await pedido(planilha(
+      'codigo;nome;preco;descricao\nP1;Coffee;12;Ground coffee\nP2;Tea;8;"Herbal tea\nP3;Milk;5;Whole milk\n',
+    )));
+
+    expect(response.status).toBe(422);
+    expect((await response.json()).error.message).toBe(
+      "O CSV terminou com aspas abertas. Feche as aspas do campo e tente novamente.",
+    );
+    expect(upserts).toEqual([]);
+    expect(atualizacoes).toEqual([]);
+  });
+
+  it("accepts a correctly closed multiline description and imports the following product", async () => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["P1", "P2"]) as never);
+    const { POST } = await import("./route");
+    const response = await POST(await pedido(planilha(
+      'codigo;nome;preco;descricao\nP1;Coffee;12;"Ground coffee\nFresh roast"\nP2;Tea;8;Herbal tea\n',
+    )));
+
+    expect(response.status).toBe(200);
+    expect(upserts.flat().map((product) => product.codigo)).toEqual(["P1", "P2"]);
+    expect(atualizacoes.map(({ valores }) => valores.descricao)).toEqual([
+      "Ground coffee\nFresh roast",
+      "Herbal tea",
+    ]);
+  });
+
   it("planilha sem a coluna de descrição não toca a descrição de ninguém", async () => {
     vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["AND-01"]) as never);
     const { POST } = await import("./route");
