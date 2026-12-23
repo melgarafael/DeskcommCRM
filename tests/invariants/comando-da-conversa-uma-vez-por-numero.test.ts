@@ -1,5 +1,5 @@
 /**
- * MIGRATION 9793 — O COMANDO PERGUNTA PELO NÚMERO UMA VEZ POR CONSULTA.
+ * MIGRATION 9797 — O COMANDO PERGUNTA PELO NÚMERO UMA VEZ POR CONSULTA.
  *
  * `comando_da_conversa` é campo calculado: a PostgREST o avalia por conversa, e
  * cada conversa que sairia `automatico` perguntava de novo se a organização tem
@@ -47,20 +47,20 @@ const TELEFONE_NA_LISTA = "+5511987650001";
 const GATE_ABERTO = '{"ai_gate":"open"}';
 const PRE_GO_LIVE = `{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":["${TELEFONE_NA_LISTA}"]}`;
 
-describe("comando_da_conversa pergunta pelo número uma vez por consulta (9793)", () => {
+describe("comando_da_conversa pergunta pelo número uma vez por consulta (9797)", () => {
   beforeAll(() => {
     sql(`
       insert into public.organizations (id, slug, legal_name, display_name) values
-        ('${ORG}', 'comando-uma-vez-9793', 'Comando Uma Vez Org', 'Comando Uma Vez')
+        ('${ORG}', 'comando-uma-vez-9797', 'Comando Uma Vez Org', 'Comando Uma Vez')
       on conflict (id) do nothing;
 
       insert into public.channel_sessions
         (id, organization_id, provider, waha_session_name, webhook_secret_encrypted, status, display_name, metadata)
       values
-        ('${SESSAO_COM_AGENTE}', '${ORG}', 'waha', 'comando-9793-1', '\\x00'::bytea, 'WORKING', 'Com agente', '${GATE_ABERTO}'::jsonb),
-        ('${SESSAO_SEM_AGENTE}', '${ORG}', 'waha', 'comando-9793-2', '\\x00'::bytea, 'WORKING', 'Sem agente', '${GATE_ABERTO}'::jsonb),
-        ('${SESSAO_OUTRA}',      '${ORG}', 'waha', 'comando-9793-3', '\\x00'::bytea, 'WORKING', 'Outro numero', '${GATE_ABERTO}'::jsonb),
-        ('${SESSAO_PRE}',        '${ORG}', 'waha', 'comando-9793-4', '\\x00'::bytea, 'WORKING', 'Pre go live', '${PRE_GO_LIVE}'::jsonb)
+        ('${SESSAO_COM_AGENTE}', '${ORG}', 'waha', 'comando-9797-1', '\\x00'::bytea, 'WORKING', 'Com agente', '${GATE_ABERTO}'::jsonb),
+        ('${SESSAO_SEM_AGENTE}', '${ORG}', 'waha', 'comando-9797-2', '\\x00'::bytea, 'WORKING', 'Sem agente', '${GATE_ABERTO}'::jsonb),
+        ('${SESSAO_OUTRA}',      '${ORG}', 'waha', 'comando-9797-3', '\\x00'::bytea, 'WORKING', 'Outro numero', '${GATE_ABERTO}'::jsonb),
+        ('${SESSAO_PRE}',        '${ORG}', 'waha', 'comando-9797-4', '\\x00'::bytea, 'WORKING', 'Pre go live', '${PRE_GO_LIVE}'::jsonb)
       on conflict (id) do nothing;
 
       -- O agente do número 3 mantém a organização com agente no ar quando o do

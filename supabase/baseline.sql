@@ -99326,8 +99326,8 @@ begin
   end if;
 end $$;
 
--- ---- 9793: comando_da_conversa pergunta pelo número uma vez por consulta ----
--- Espelho de supabase/migrations/20261223110000_9793_comando_da_conversa_uma_vez_por_numero.sql.
+-- ---- 9797: comando_da_conversa pergunta pelo número uma vez por consulta ----
+-- Espelho de supabase/migrations/20261223153400_9797_comando_da_conversa_uma_vez_por_numero.sql.
 -- ANTES da VARREDURA anon: cria função; os revokes explícitos valem mesmo assim.
 -- manifest: comando_da_conversa pergunta pelo número uma vez por consulta (Inbox: contagem da Fila de 546 ms para poucas dezenas); regra igual, guardada só durante a consulta.
 
@@ -99346,6 +99346,13 @@ end $$;
 -- outra marca e pergunta de novo — quem pausa um agente e consulta logo depois
 -- vê a resposta nova. O contato só é lido onde a resposta depende dele: canal em
 -- pré-go-live com lista de teste preenchida.
+--
+-- LIMITE: a marca é a da instrução que o CLIENTE mandou. Dentro de uma mesma
+-- função plpgsql, `statement_timestamp()` não avança: uma função que alterasse
+-- agente, roteador ou canal e depois lesse o comando na mesma chamada veria a
+-- resposta guardada. Nenhuma faz isso hoje (quem lê o comando no banco:
+-- fn_conversation_assign, fn_definir_carteira_do_cliente e fn_inbox_contagens);
+-- quem passar a fazer precisa chamar fn_automatico_do_numero_calcular.
 --
 -- Respostas de `fn_automatico_do_numero`:
 --   sem_agente — a organização não tem agente no ar (o comando diz `ninguem`);
@@ -99376,7 +99383,7 @@ begin
   end if;
 
   -- (a) HÁ QUEM ATENDA ESTE NÚMERO? O mesmo texto de `fn_automatico_da_conversa`
-  -- até a migration 9793.
+  -- até a migration 9797.
   select
     exists (
       select 1
@@ -99457,7 +99464,7 @@ end;
 $numero_calcular$;
 
 comment on function public.fn_automatico_do_numero_calcular(uuid, uuid)
-  is 'A resposta do NÚMERO, calculada: sem_agente | nao | sim | lista. Não chame direto: use fn_automatico_do_numero, que guarda a resposta durante a consulta. Migration 9793.';
+  is 'A resposta do NÚMERO, calculada: sem_agente | nao | sim | lista. Não chame direto: use fn_automatico_do_numero, que guarda a resposta durante a consulta. Migration 9797.';
 
 revoke execute on function public.fn_automatico_do_numero_calcular(uuid, uuid) from public, anon, authenticated;
 grant  execute on function public.fn_automatico_do_numero_calcular(uuid, uuid) to service_role;
@@ -99492,7 +99499,7 @@ end;
 $numero$;
 
 comment on function public.fn_automatico_do_numero(uuid, uuid)
-  is 'Este número tem quem atenda? sem_agente | nao | sim | lista. Calcula uma vez por número em cada consulta e guarda a resposta numa variável local da transação marcada com statement_timestamp(); a consulta seguinte pergunta de novo. Migration 9793.';
+  is 'Este número tem quem atenda? sem_agente | nao | sim | lista. Calcula uma vez por número em cada consulta e guarda a resposta numa variável local da transação marcada com statement_timestamp(); a consulta seguinte pergunta de novo. Limite: dentro de uma mesma função plpgsql a marca não avança, e quem alterar agente, roteador ou canal e ler o comando na mesma chamada vê a resposta guardada. Migration 9797.';
 
 revoke execute on function public.fn_automatico_do_numero(uuid, uuid) from public, anon, authenticated;
 grant  execute on function public.fn_automatico_do_numero(uuid, uuid) to service_role;
@@ -99517,7 +99524,7 @@ declare
   v_identidades jsonb;
   v_identidade  text;
 begin
-  -- (a) e o portão do canal: uma vez por número na consulta (migration 9793).
+  -- (a) e o portão do canal: uma vez por número na consulta (migration 9797).
   v_resposta := public.fn_automatico_do_numero(p_organization_id, p_channel_session_id);
   if v_resposta = 'sim' then
     return true;
@@ -99591,7 +99598,7 @@ end;
 $automatico$;
 
 comment on function public.fn_automatico_da_conversa(uuid, uuid, uuid)
-  is 'Há agente que vai responder ESTA conversa? Espelho SQL do portão do dreno (haQuemAtendaASessao) + pré-go-live (contatoPodeTestar: telefone OU identidade social). A parte do NÚMERO vem de fn_automatico_do_numero, uma vez por consulta (migration 9793); o contato só é lido em canal de pré-go-live com lista. Issues #4012, #2739 e testadores sociais.';
+  is 'Há agente que vai responder ESTA conversa? Espelho SQL do portão do dreno (haQuemAtendaASessao) + pré-go-live (contatoPodeTestar: telefone OU identidade social). A parte do NÚMERO vem de fn_automatico_do_numero, uma vez por consulta (migration 9797); o contato só é lido em canal de pré-go-live com lista. Issues #4012, #2739 e testadores sociais.';
 
 revoke execute on function public.fn_automatico_da_conversa(uuid, uuid, uuid) from public, anon, authenticated;
 grant  execute on function public.fn_automatico_da_conversa(uuid, uuid, uuid) to service_role;
@@ -99606,7 +99613,7 @@ as $comando$
   select case
     -- Dono, fim e trava decidem ANTES (`fn_comando_da_conversa`); só o
     -- `automatico` pergunta pelo número, e a pergunta sai uma vez por número
-    -- em cada consulta (migration 9793).
+    -- em cada consulta (migration 9797).
     when base.comando <> 'automatico' then base.comando
     else (
       select case numero.resposta
@@ -99649,7 +99656,7 @@ as $comando$
 $comando$;
 
 comment on function public.comando_da_conversa(public.conversations)
-  is 'Campo calculado exposto pelo PostgREST: ?select=comando_da_conversa e ?comando_da_conversa=in.(...). A regra é fn_comando_da_conversa; `automatico` vira `ninguem` sem agente no ar na organização e `aguardando` quando nenhum agente vai responder o número. A pergunta pelo número sai uma vez por número em cada consulta (fn_automatico_do_numero, migration 9793). SECURITY DEFINER desde a 0404 (issue #1571); parâmetro SEM NOME de propósito.';
+  is 'Campo calculado exposto pelo PostgREST: ?select=comando_da_conversa e ?comando_da_conversa=in.(...). A regra é fn_comando_da_conversa; `automatico` vira `ninguem` sem agente no ar na organização e `aguardando` quando nenhum agente vai responder o número. A pergunta pelo número sai uma vez por número em cada consulta (fn_automatico_do_numero, migration 9797). SECURITY DEFINER desde a 0404 (issue #1571); parâmetro SEM NOME de propósito.';
 
 revoke execute on function public.comando_da_conversa(public.conversations) from public, anon;
 grant  execute on function public.comando_da_conversa(public.conversations) to authenticated, service_role;
