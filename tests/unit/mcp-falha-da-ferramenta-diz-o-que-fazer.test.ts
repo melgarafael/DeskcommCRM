@@ -48,6 +48,17 @@ import { RAIZ_DO_REPO, arquivosDeCodigo, caminhoRelativo } from "./helpers/varre
  * chega ao log, com o `request_id`, e que a resposta é a orientação, quem prova
  * é o teste de `falhaInterna` no fim deste arquivo — uma vez, para todas as
  * chamadas — junto da conferência de que toda chamada passa uma causa.
+ *
+ * ## A exceção que leva a mensagem
+ *
+ * `mensagemDaExcecao` (`lib/mcp/falha-interna.ts`) registra por `falhaInterna`
+ * o `ApiError` de status 500 ou maior que não é `FalhaExplicada`. Por isso, em
+ * `lib/mcp/tools/**`, a ferramenta que já chamou `falhaInterna` lança
+ * `FalhaExplicada` com o retorno, e a falha fica registrada uma vez:
+ * `new ApiError(` com `falhaInterna(` na mensagem reprova. E, em `lib/**` e
+ * `app/**`, a mensagem de todo `new FalhaExplicada(` é texto escrito ali (ver
+ * `ehTextoLiteral`) ou chamada de `falhaInterna`; a que vem pronta de outro
+ * lugar entra em `FALHAS_EXPLICADAS_COM_MENSAGEM_PRONTA`, com o motivo.
  */
 
 type Achado = { arquivo: string; linha: number; trecho: string; codigo: string };
@@ -175,7 +186,7 @@ const MENSAGENS_ESCRITAS_PARA_QUEM_CHAMOU: ReadonlyArray<{ arquivo: string; codi
   },
   {
     arquivo: "lib/mcp/tools/retencao.ts",
-    codigo: "if (r.status >= 500) throw new ApiError(r.status, r.code, undefined, ctx.requestId, r.message);",
+    codigo: "if (r.status >= 500) throw new FalhaExplicada(r.status, r.code, undefined, ctx.requestId, r.message);",
     motivo:
       "`crm_enroll_followup_flow`, de 500 para cima: a frase vem pronta de `enrollFollowupFlow`, que registra o " +
       "detalhe no log de lá (`lib/followup/enroll.ts`, medido por este mesmo arquivo).",
@@ -263,7 +274,7 @@ describe("a falha de uma ferramenta do MCP diz o que fazer, e o detalhe técnico
         throw new Error(\`ler_falhou: \${falhaInterna(ctx, "ler_falhou", error)}\`);
       }
       function b(ctx, r) {
-        throw new ApiError(r.status, r.code, undefined, ctx.requestId, falhaInterna(ctx, "x", r.message));
+        throw new FalhaExplicada(r.status, r.code, undefined, ctx.requestId, falhaInterna(ctx, "x", r.message));
       }
       function c(r) { return [r.messages, r.messageId, r.message_count]; }
     `;
@@ -326,6 +337,171 @@ describe("a falha de uma ferramenta do MCP diz o que fazer, e o detalhe técnico
     }
     expect(chamadas).toBeGreaterThan(30);
     expect(semCausa).toEqual([]);
+  });
+});
+
+/** A posição da mensagem em `new ApiError(status, code, details, requestId, message)`. */
+const POSICAO_DA_MENSAGEM = 4;
+
+type Novo = { arquivo: string; linha: number; codigo: string; mensagem: ts.Expression | undefined };
+
+/** Todo `new <classe>(…)` do arquivo, com o argumento de mensagem. `codigo` é a linha onde o `new` começa. */
+function novosDe(classe: string, arquivo: string, texto: string): Novo[] {
+  const fonte = ts.createSourceFile(arquivo, texto, ts.ScriptTarget.Latest, true);
+  const linhas = texto.split("\n");
+  const achados: Novo[] = [];
+  const visitar = (no: ts.Node): void => {
+    if (ts.isNewExpression(no) && ts.isIdentifier(no.expression) && no.expression.text === classe) {
+      const linha = fonte.getLineAndCharacterOfPosition(no.getStart(fonte)).line;
+      achados.push({
+        arquivo,
+        linha: linha + 1,
+        codigo: (linhas[linha] ?? "").trim(),
+        mensagem: no.arguments?.[POSICAO_DA_MENSAGEM],
+      });
+    }
+    ts.forEachChild(no, visitar);
+  };
+  visitar(fonte);
+  return achados;
+}
+
+const ehChamadaDe = (no: ts.Node, nomes: readonly string[]): no is ts.CallExpression =>
+  ts.isCallExpression(no) && ts.isIdentifier(no.expression) && nomes.includes(no.expression.text);
+
+/** Há, dentro do nó, uma chamada de `falhaInterna(…)`? */
+function chamaFalhaInterna(no: ts.Node): boolean {
+  return ehChamadaDe(no, ["falhaInterna"]) || (ts.forEachChild(no, (filho) => chamaFalhaInterna(filho) || undefined) ?? false);
+}
+
+/** Há, dentro do nó, a leitura de um `.message`? */
+function leMessage(no: ts.Node): boolean {
+  if (ts.isPropertyAccessExpression(no) && no.name.text === "message") return true;
+  return ts.forEachChild(no, (filho) => leMessage(filho) || undefined) ?? false;
+}
+
+/** Texto literal: string, ou template sem `.message`; com ou sem `t(…)` / `traduzir(…)` em volta. */
+function ehTextoLiteral(no: ts.Expression): boolean {
+  if (ehChamadaDe(no, ["t", "traduzir"])) {
+    const texto = no.arguments[0];
+    return texto !== undefined && ehTextoLiteral(texto);
+  }
+  return ts.isStringLiteralLike(no) || (ts.isTemplateExpression(no) && !leMessage(no));
+}
+
+/** `new ApiError(…)` com `falhaInterna(…)` na mensagem. */
+const apiErrorComFalhaInterna = (arquivo: string, texto: string) =>
+  novosDe("ApiError", arquivo, texto).filter((n) => n.mensagem !== undefined && chamaFalhaInterna(n.mensagem));
+
+/** `new FalhaExplicada(…)` cuja mensagem não é texto literal nem chamada de `falhaInterna(…)`. */
+const falhaExplicadaComOutraMensagem = (arquivo: string, texto: string) =>
+  novosDe("FalhaExplicada", arquivo, texto).filter(
+    (n) => n.mensagem === undefined || !(ehTextoLiteral(n.mensagem) || ehChamadaDe(n.mensagem, ["falhaInterna"])),
+  );
+
+/**
+ * `new FalhaExplicada(…)` cuja mensagem vem pronta de outro lugar. `codigo` é a
+ * linha inteira onde o `new` começa, sem a indentação.
+ */
+const FALHAS_EXPLICADAS_COM_MENSAGEM_PRONTA: ReadonlyArray<{ arquivo: string; codigo: string; motivo: string }> = [
+  {
+    arquivo: "lib/mcp/tools/retencao.ts",
+    codigo: "if (r.status >= 500) throw new FalhaExplicada(r.status, r.code, undefined, ctx.requestId, r.message);",
+    motivo:
+      "`crm_enroll_followup_flow`: a frase vem pronta de `enrollFollowupFlow` (`lib/followup/enroll.ts`), que a " +
+      "escreve para quem chamou e registra o detalhe no log de lá.",
+  },
+];
+
+describe("a exceção que leva a mensagem: `FalhaExplicada`, e não `ApiError` com `falhaInterna`", () => {
+  const ler = (absoluto: string) => ({ arquivo: caminhoRelativo(absoluto), texto: readFileSync(absoluto, "utf8") });
+  const ferramentas = arquivosDeCodigo(["lib/mcp/tools"]).map(ler);
+  const comAMarca = arquivosDeCodigo(["lib", "app"])
+    .map(ler)
+    .filter(({ texto }) => texto.includes("new FalhaExplicada("));
+
+  it("CONTROLE POSITIVO: `new ApiError(…, falhaInterna(…))` é apontado, e as outras formas não", () => {
+    const plantado = `
+      function a(ctx, error) {
+        throw new ApiError(500, "internal_error", undefined, ctx.requestId, falhaInterna(ctx, "x", error));
+      }
+      function b(ctx, error) {
+        throw new ApiError(500, "internal_error", undefined, ctx.requestId, \`ler_falhou: \${falhaInterna(ctx, "x", error)}\`);
+      }
+      function c(ctx, error) {
+        throw new FalhaExplicada(500, "internal_error", undefined, ctx.requestId, falhaInterna(ctx, "x", error));
+      }
+      function d(ctx) {
+        throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível ler a lista.");
+      }
+    `;
+    expect(apiErrorComFalhaInterna("plantado.ts", plantado).map((n) => n.linha)).toEqual([3, 6]);
+  });
+
+  it("em `lib/mcp/tools`, nenhum `new ApiError(` leva `falhaInterna(` na mensagem", () => {
+    // A forma que a regra indica existe nas ferramentas de verdade: a varredura leu o que tinha de ler.
+    const comAFormaIndicada = ferramentas.flatMap(({ arquivo, texto }) =>
+      novosDe("FalhaExplicada", arquivo, texto).filter((n) => n.mensagem !== undefined && chamaFalhaInterna(n.mensagem)),
+    );
+    expect(comAFormaIndicada.length).toBeGreaterThan(0);
+
+    expect(
+      ferramentas
+        .flatMap(({ arquivo, texto }) => apiErrorComFalhaInterna(arquivo, texto))
+        .map((n) => `${n.arquivo}:${n.linha} :: ${n.codigo}`),
+      "A ferramenta que já chamou `falhaInterna` lança `new FalhaExplicada(…, falhaInterna(…))`: com `new ApiError`, " +
+        "`mensagemDaExcecao` registra a falha uma segunda vez.",
+    ).toEqual([]);
+  });
+
+  it("CONTROLE POSITIVO: a mensagem de `new FalhaExplicada(` que não é texto literal nem `falhaInterna(` é apontada", () => {
+    const plantado = `
+      function a(id, error) {
+        throw new FalhaExplicada(500, "internal_error", undefined, id, error.message);
+      }
+      function b(id, error) {
+        throw new FalhaExplicada(500, "internal_error", undefined, id, \`Não consegui salvar: \${error.message}\`);
+      }
+      function c(id, mensagem) {
+        throw new FalhaExplicada(500, "internal_error", undefined, id, mensagem);
+      }
+      function d(id) {
+        throw new FalhaExplicada(500, "internal_error", undefined, id);
+      }
+      function e(id, etapa, idioma, ctx, error) {
+        throw new FalhaExplicada(500, "internal_error", undefined, id, "A etapa continua no quadro.");
+        throw new FalhaExplicada(500, "internal_error", undefined, id, \`A etapa «\${etapa.name}» continua no quadro.\`);
+        throw new FalhaExplicada(503, "indisponivel", undefined, id, t("Nada foi enviado."));
+        throw new FalhaExplicada(503, "indisponivel", undefined, id, traduzir("Nada foi enviado.", idioma));
+        throw new FalhaExplicada(500, "internal_error", undefined, id, falhaInterna(ctx, "x", error));
+      }
+    `;
+    expect(falhaExplicadaComOutraMensagem("plantado.ts", plantado).map((n) => n.linha)).toEqual([3, 6, 9, 12]);
+  });
+
+  it("em `lib` e `app`, a mensagem de todo `new FalhaExplicada(` é texto literal ou `falhaInterna(`, salvo as linhas declaradas", () => {
+    const todos = comAMarca.flatMap(({ arquivo, texto }) => novosDe("FalhaExplicada", arquivo, texto));
+    expect(todos.length).toBeGreaterThan(5);
+    expect(todos.map((n) => n.arquivo)).toContain("lib/leads/stage-operations.ts");
+
+    const medido = comAMarca
+      .flatMap(({ arquivo, texto }) => falhaExplicadaComOutraMensagem(arquivo, texto))
+      .map((n) => chave(n.arquivo, n.codigo))
+      .sort();
+    const declarado = FALHAS_EXPLICADAS_COM_MENSAGEM_PRONTA.map((d) => chave(d.arquivo, d.codigo)).sort();
+
+    expect(
+      medido,
+      "A mensagem de `FalhaExplicada` sai inteira para quem chamou: escreva o texto no próprio `new`, ou passe o " +
+        "retorno de `falhaInterna(ctx, onde, erro)`. Se a frase vem pronta de outro lugar, declare a linha em " +
+        "FALHAS_EXPLICADAS_COM_MENSAGEM_PRONTA com o motivo.",
+    ).toEqual(declarado);
+  });
+
+  it("toda declaração tem motivo escrito", () => {
+    for (const d of FALHAS_EXPLICADAS_COM_MENSAGEM_PRONTA) {
+      expect(d.motivo.trim().length, chave(d.arquivo, d.codigo)).toBeGreaterThan(20);
+    }
   });
 });
 

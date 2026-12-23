@@ -33,6 +33,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { auditMcpToolCall } from "./audit";
 import { McpAuthError, ensureRole, ensureScope, type McpAuthResult } from "./auth";
 import { recusaDaChamada, rotuloDaRecusa } from "./desfecho-da-chamada";
+import { mensagemDaExcecao } from "./falha-interna";
 import { verificarTetoDaFerramenta, verificarTetoMcp } from "./rate-limit";
 import { tamanhoDoResultado } from "./resultado-bytes";
 import { allTools } from "./tools";
@@ -432,7 +433,9 @@ export function createMcpServer(
       } catch (err) {
         let message: string;
         if (err instanceof Error) {
-          message = err.message;
+          // `ApiError` de status 500 ou maior passa por `falhaInterna`, salvo
+          // `FalhaExplicada`; todo outro `Error` sai com a própria mensagem.
+          message = mensagemDaExcecao(ctx, tool, err);
         } else {
           // O ERRO DO BANCO NÃO É `Error`: `if (error) throw error` com o
           // retorno do supabase-js lança `{ code, message, details, hint }`.

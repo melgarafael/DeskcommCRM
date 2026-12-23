@@ -73,7 +73,7 @@ import {
   NOME_GENERICO_DO_TIPO,
   VINCULO_DE_AGENDAMENTO,
 } from "@/lib/agenda/tipos";
-import { ApiError } from "@/lib/api/types";
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { comIdempotencia, hashDoCorpo } from "@/lib/api/idempotency";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
@@ -1261,7 +1261,7 @@ async function executarAlteracaoDeAgendamento(
       .eq("appointment_id", input.id);
     // A alteração já foi gravada: não há estado real a devolver, então 500 nomeado.
     if (erroDepois) {
-      throw new ApiError(500, "internal_error", undefined, ctx.requestId,
+      throw new FalhaExplicada(500, "internal_error", undefined, ctx.requestId,
         "A alteração foi salva, mas não foi possível reler os responsáveis. Consulte o compromisso.");
     }
     responsaveisDepois = ((depois ?? []) as Array<{ user_id: string }>).map((m) => m.user_id);
