@@ -59,7 +59,7 @@ describe("mapear campos de um HTML", () => {
   });
   it("preserva markup de um marcador estático e não sobrescreve um marcador aninhado", () => {
     const html =
-      '<div data-field="cliente"><b>Cliente exemplo</b><span data-field="valor">{{lead.valor}}</span></div>';
+      '<div data-field="cliente">\n  <b>Cliente exemplo</b><span data-field="valor">{{lead.valor}}</span>\n</div>';
     const campo = camposMapeaveisDoHtml(html)[0]!;
     const mapeado = mapearCampoDoHtml(html, campo, "client.name");
     expect(mapeado).toContain("<b>{{client.name}}</b>");

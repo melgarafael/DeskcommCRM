@@ -125,8 +125,11 @@ export function mapearCampoDoHtml(html: string, campo: CampoDoHtml, variavel: st
       for (const filho of filhos)
         filho.value = filho.value.replaceAll(`{{${antigas[0]}}}`, preenchimento);
     } else if (filhos.length) {
-      filhos[0]!.value = preenchimento;
-      for (const filho of filhos.slice(1)) filho.value = "";
+      const alvo = filhos.find((filho) => filho.value.trim()) ?? filhos[0]!;
+      alvo.value = preenchimento;
+      for (const filho of filhos) {
+        if (filho !== alvo && filho.value.trim()) filho.value = "";
+      }
     } else {
       defaultTreeAdapter.insertText(no, preenchimento);
     }
