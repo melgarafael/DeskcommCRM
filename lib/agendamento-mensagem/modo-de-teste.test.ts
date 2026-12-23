@@ -5,6 +5,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_CHANNEL_PROVIDER } from "@/lib/channels/capabilities";
+
 import { agendadaSeraBarradaPeloModoDeTeste } from "./modo-de-teste";
 
 type Linha = Record<string, unknown>;
@@ -34,7 +36,7 @@ function banco(tabelas: Record<string, Linha[]>, tabelaComErro?: string) {
 }
 
 function cenario(o: { telefone?: string | null; social?: string | null; metadata?: unknown; extras?: Linha[]; recebidas?: Linha[] }) {
-  const sessao = { id: "s1", organization_id: "org", status: "WORKING", phone_number: "+5511300000000", provider: "waha", metadata: o.metadata ?? EM_TESTE };
+  const sessao = { id: "s1", organization_id: "org", status: "WORKING", phone_number: "+5511300000000", provider: DEFAULT_CHANNEL_PROVIDER, metadata: o.metadata ?? EM_TESTE };
   const contato = { id: "c1", organization_id: "org", phone_number: o.telefone === undefined ? CLIENTE : o.telefone, wa_lid: null, social_identity: o.social ?? null };
   return {
     channel_sessions: [sessao] as Linha[],
