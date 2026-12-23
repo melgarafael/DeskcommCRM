@@ -22,7 +22,7 @@ const lida = {
   organization_id: "org1",
   conversation_id: "conv1",
   channel_session_id: "sess1",
-  media_url: "http://localhost:3030/api/files/abc.jpg",
+  media_url: "http://localhost:3030/api/files/default/abc.jpg",
   media_mime: "image/jpeg",
   media_storage_path: null as string | null,
   metadata: { raw_type: "image", push_name: "Maria Silva" } as Record<string, unknown>,
