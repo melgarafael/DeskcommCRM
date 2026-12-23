@@ -105,10 +105,38 @@ function decodificarXml(texto: string): string {
   });
 }
 
+/**
+ * As tags `<nome …>`, na ordem: atributos e corpo (vazio na que se fecha
+ * sozinha). A que abre e não fecha fica de fora. O XML é lido uma vez só.
+ */
+function* elementos(xml: string, nome: "row" | "c"): Generator<[attrs: string, corpo: string]> {
+  const abertura = new RegExp(`<${nome}\\b([^>]*)(>|$)`, "g");
+  const fecho = `</${nome}>`;
+  let temFecho = true;
+  for (let m = abertura.exec(xml); m?.[2]; m = abertura.exec(xml)) {
+    const attrs = m[1] ?? "";
+    if (attrs.endsWith("/")) {
+      yield [attrs.slice(0, -1), ""];
+      continue;
+    }
+    const inicio = abertura.lastIndex;
+    const fim: number = temFecho ? xml.indexOf(fecho, inicio) : -1;
+    temFecho = fim >= 0;
+    if (!temFecho) continue;
+    yield [attrs, xml.slice(inicio, fim)];
+    abertura.lastIndex = fim + fecho.length;
+  }
+}
+
+// Nas leituras com `(fecho|$)`, o grupo do fecho vazio é a tag que não fecha: a
+// leitura vai até o fim do texto uma vez só, e a tag fica de fora.
+
 /** O texto de um `<si>` ou `<is>`: todos os `<t>`, inclusive os de texto rico (`<r><t>`). */
 function textoDosRuns(xml: string): string {
   let out = "";
-  for (const m of xml.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)) out += decodificarXml(m[1] ?? "");
+  for (const m of xml.matchAll(/<t(?:\s[^>]*)?(?:>([\s\S]*?)(<\/t>|$)|$)/g)) {
+    if (m[2]) out += decodificarXml(m[1] ?? "");
+  }
   return out;
 }
 
@@ -122,8 +150,8 @@ function indiceDaColuna(ref: string): number {
 function valorDaCelula(attrs: string, corpo: string, compartilhados: string[]): string {
   const tipo = /\bt="([^"]+)"/.exec(attrs)?.[1];
   if (tipo === "inlineStr") return textoDosRuns(corpo);
-  const v = /<v>([\s\S]*?)<\/v>/.exec(corpo)?.[1];
-  if (v === undefined) return "";
+  const [, v, fecho] = /<v>([\s\S]*?)(<\/v>|$)/.exec(corpo) ?? [];
+  if (v === undefined || !fecho) return "";
   if (tipo === "s") return compartilhados[Number(v)] ?? "";
   if (tipo === "b") return v === "1" ? "TRUE" : "FALSE";
   if (tipo === "str" || tipo === "e" || tipo === "d") return decodificarXml(v);
@@ -163,34 +191,34 @@ function parseXlsx(bytes: ArrayBuffer, maxLinhas: number): Leitura {
   if (workbook === null) return { ok: false, error: "Não consegui ler o arquivo XLSX." };
 
   // A PRIMEIRA aba na ordem das abas, que não é necessariamente `sheet1.xml`.
-  const rid = /<sheet\b[^>]*\br:id="([^"]+)"/.exec(workbook)?.[1];
+  const abas = workbook.matchAll(/<sheet\b[^>]*\br:id="([^"]+)"|<sheet\b[^>]*/g);
+  const rid = Array.from(abas, (m) => m[1]).find(Boolean);
   const rels = texto("xl/_rels/workbook.xml.rels") ?? "";
   let alvo: string | undefined;
-  for (const m of rels.matchAll(/<Relationship\b[^>]*>/g)) {
-    if (m[0].includes(`Id="${rid}"`)) alvo = /Target="([^"]+)"/.exec(m[0])?.[1];
+  for (const m of rels.matchAll(/<Relationship\b[^>]*(>|$)/g)) {
+    if (m[1] && m[0].includes(`Id="${rid}"`)) alvo = /Target="([^"]+)"/.exec(m[0])?.[1];
   }
   const caminho = alvo ? `xl/${alvo.replace(/^\/?xl\//, "").replace(/^\//, "")}` : "xl/worksheets/sheet1.xml";
   const aba = texto(caminho);
   if (aba === null) return { ok: false, error: "Planilha vazia." };
 
-  const compartilhados = [...(texto("xl/sharedStrings.xml") ?? "").matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) =>
-    textoDosRuns(m[1] ?? ""),
+  const compartilhados = [...(texto("xl/sharedStrings.xml") ?? "").matchAll(/<si>([\s\S]*?)(<\/si>|$)/g)].flatMap((m) =>
+    m[2] ? [textoDosRuns(m[1] ?? "")] : [],
   );
 
   const matriz: LinhaLida[] = [];
   let rowNumber = 0;
-  for (const [, attrs, corpo] of aba.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+  for (const [attrs, corpo] of elementos(aba, "row")) {
     // O XLSX pode omitir os registros das linhas em branco. O atributo r é o
     // índice na aba. Se estiver ausente, segue a sequência das linhas lidas.
-    const declarado = Number(/(?:^|\s)r="(\d+)"/.exec(attrs ?? "")?.[1]);
+    const declarado = Number(/(?:^|\s)r="(\d+)"/.exec(attrs)?.[1]);
     rowNumber = declarado > rowNumber && declarado <= XLSX_MAX_ROW_NUMBER ? declarado : rowNumber + 1;
     const celulas: string[] = [];
-    for (const c of (corpo ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-      const attrs = c[1] ?? "";
+    for (const [attrs, conteudo] of elementos(corpo, "c")) {
       const ref = /\br="([A-Z]+\d*)"/i.exec(attrs)?.[1];
       const i = ref ? indiceDaColuna(ref) : celulas.length;
       while (celulas.length < i) celulas.push("");
-      celulas[i] = valorDaCelula(attrs, c[2] ?? "", compartilhados);
+      celulas[i] = valorDaCelula(attrs, conteudo, compartilhados);
     }
     if (celulas.some((v) => v.trim() !== "")) matriz.push({ cells: celulas, rowNumber });
   }
