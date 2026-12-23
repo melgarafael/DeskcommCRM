@@ -85,6 +85,64 @@ recente**, é porque não havia nada novo pra baixar; está tudo certo.
 5. Baixa a versão nova do aplicativo e reinicia.
 6. Confere se o CRM voltou no ar.
 
+## Se você troca a imagem por conta própria
+
+Vale para quem publica a imagem do CRM com Docker Swarm, Portainer, Kubernetes ou parecido, **sem
+rodar o `update.sh`**. Se você atualiza pela tela ou pelo `update.sh`, pule esta parte: o banco já
+é atualizado junto.
+
+**Trocar só a imagem não atualiza o banco.** O sintoma: o app sobe, o `/api/v1/health` responde 200,
+mas algumas telas dão **erro 500**, porque falta no banco uma coluna, tabela ou função que a versão
+nova usa. Se você já está assim, os passos abaixo, com a versão que está no ar, são o conserto.
+
+A cada versão, **antes de subir a imagem nova**:
+
+1. **Baixe o `baseline.sql` da mesma versão da imagem.** A imagem `1.2.3` usa a tag `v1.2.3`. Troque
+   `vX.Y.Z` pela sua:
+
+   ```bash
+   git clone --depth 1 --branch vX.Y.Z https://github.com/melgarafael/DeskcommCRM.git deskcomm-vX.Y.Z
+   cd deskcomm-vX.Y.Z
+   ```
+
+2. **Informe a conexão do dono do banco:** a `SUPABASE_DB_ADMIN_URL`, se você a declarou; senão, a
+   `SUPABASE_DB_URL`. Se o banco só é alcançável por uma rede do Docker, acrescente
+   `--network <nome-da-rede>` logo depois de `docker run --rm` nos comandos seguintes.
+
+   ```bash
+   export DB_URL='postgresql://...'
+   ```
+
+3. **Faça o backup** e só siga se aparecer `backup ok`. O arquivo tem os dados dos seus clientes:
+   guarde-o em lugar seguro.
+
+   ```bash
+   (umask 077; docker run --rm postgres:17-alpine pg_dump "$DB_URL" --no-owner --no-privileges > backup-antes.sql) && echo "backup ok"
+   ```
+
+4. **Pare o CRM** (`app`, `worker` e `scheduler`). Com ele no ar, o banco pode travar no meio e
+   deixar uma regra de acesso de fora. Num Supabase próprio, pare também o `rest`, o `realtime` e o
+   `studio`, e religue-os depois do passo 5.
+
+5. **Re-aplique o banco:**
+
+   ```bash
+   docker run --rm postgres:17-alpine psql "$DB_URL" -c "create extension if not exists vector with schema public; create extension if not exists citext with schema public; create extension if not exists pg_trgm with schema public;"
+
+   docker run --rm -v "$PWD/supabase/baseline.sql:/b.sql:ro" postgres:17-alpine psql "$DB_URL" -q -f /b.sql > baseline.log 2>&1 && echo "chegou ao fim"
+
+   grep -iE 'ERROR|FATAL' baseline.log | grep -viE 'already exists|multiple primary keys|multiple default values|is already a member|already a partition'
+   ```
+
+   Deu certo quando aparece `chegou ao fim` **e** o último comando não mostra nada. Não acrescente
+   `ON_ERROR_STOP`: num banco que já existe, os erros de "já existe" são esperados, e a opção pararia
+   o arquivo antes das novidades. Se aparecer `deadlock detected` ou queda de conexão, rode o segundo
+   comando de novo: re-aplicar é seguro. `must be owner` ou `permission denied` quer dizer que a
+   conexão do passo 2 não é a do dono do banco. Outro erro: não suba a imagem nova, guarde o
+   `baseline.log` e peça ajuda.
+
+6. **Suba a imagem nova**, com todas as imagens do CRM que você usa na mesma versão.
+
 ## Coisas normais que você pode ver (não se assuste)
 
 - **Um monte de linhas com "already exists" / "multiple primary keys"** durante a parte

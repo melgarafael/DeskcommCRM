@@ -437,6 +437,7 @@ fi
 # vivem separados (este arquivo é shell, com saída em ASCII), e é o teste de
 # shell que cobra o porquê nos dois.
 load_env "$app_env"
+sincronizar_limite_de_tentativas_do_gotrue
 if sincronizar_smtp_do_gotrue; then
   dc_supabase up -d --no-deps auth
   aviso_email="O e-mail de acesso (senha, cadastro) sai pelo SMTP configurado no CRM."
