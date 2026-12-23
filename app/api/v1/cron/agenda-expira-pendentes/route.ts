@@ -51,7 +51,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { patchDeExpiracao } from "@/lib/agenda/patch-de-expiracao";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
-import { agendaSettingsSchema } from "@/lib/schemas/settings";
+import { agendaSettingsSchema, MIN_AGENDA_PENDING_EXPIRY_MINUTES } from "@/lib/schemas/settings";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buscaEmLotes, IDS_POR_LOTE } from "@/lib/supabase/em-lotes";
 import { aposVagaLiberada, varrerOfertasVencidas } from "@/lib/agenda/encaixe-supabase";
@@ -72,6 +72,7 @@ async function handle(req: NextRequest): Promise<Response> {
 
   const admin = createAdminClient();
   const agora = new Date();
+  const corte = new Date(agora.getTime() - MIN_AGENDA_PENDING_EXPIRY_MINUTES * 60_000).toISOString();
 
   // A oferta de encaixe tem prazo próprio, mais curto que o do pendente. Com o
   // módulo desligado esta chamada não toca na tabela.
@@ -92,7 +93,9 @@ async function handle(req: NextRequest): Promise<Response> {
       .from("calendar_appointments")
       .select("id, organization_id, created_at, starts_at")
       .eq("status", "pending")
-      .eq("authority", AUTORIDADE_LOCAL);
+      .eq("authority", AUTORIDADE_LOCAL)
+      // No organization can expire a request younger than the schema minimum.
+      .lte("created_at", corte);
     if (cursor) {
       consulta = consulta.or(`created_at.gt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.gt.${cursor.id})`);
     }
