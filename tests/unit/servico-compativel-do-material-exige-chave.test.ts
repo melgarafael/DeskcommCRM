@@ -34,10 +34,12 @@ let listas: Record<string, unknown[]> = {};
 
 const resolverChave = vi.hoisted(() => vi.fn());
 const familiaDaBase = vi.hoisted(() => vi.fn());
+const escolheuServico = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/ai/embeddings/chave", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   resolverChaveDeEmbedding: resolverChave,
   familiaDaBase,
+  pontoEscolheuServicoCompativel: escolheuServico,
 }));
 
 function banco() {
@@ -89,6 +91,8 @@ beforeEach(() => {
   gravado = null;
   listas = {};
   resolverChave.mockReset();
+  escolheuServico.mockReset();
+  escolheuServico.mockResolvedValue(false);
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
     user: { id: "actor", idioma: "pt-BR" },
@@ -176,5 +180,31 @@ describe("Conhecimento — o estado da chave com a escolha do painel ilegível",
     expect(estado.familia_sem_chave).toBeNull();
     expect(estado.pode_trocar_para).toBeNull();
     expect(estado.avisos).toContain(AVISO_DA_ESCOLHA_ILEGIVEL);
+  });
+});
+
+describe("Conhecimento — o serviço compatível sem chave não empurra para outro provedor", () => {
+  // A chave da outra família existe: é exatamente a troca que NÃO pode ser oferecida.
+  const porFamilia = async (_org: string, _ponto: string, opcoes?: { familia?: string | null }) =>
+    opcoes?.familia === "google" ? { provedor: "google", origem: "credencial_da_organizacao", avisos: [] } : null;
+
+  it("diz o motivo do serviço compatível, sem 'a chave da OpenAI sumiu' e sem oferecer o Google", async () => {
+    familiaDaBase.mockResolvedValue({ familia: "openai", origem: "indice" });
+    resolverChave.mockImplementation(porFamilia);
+    escolheuServico.mockResolvedValue(true);
+    const estado = await montarEstadoDaChave(banco() as never, ORG_ID);
+    expect(estado.servico_compativel_sem_chave).toBe(true);
+    expect(estado.familia_sem_chave).toBeNull();
+    expect(estado.pode_trocar_para).toBeNull();
+    expect(estado.avisos).toContain(AVISO_SERVICO_COMPATIVEL_SEM_CHAVE);
+  });
+
+  it("sem o serviço compatível escolhido, a chave sumida da família segue como antes (controle)", async () => {
+    familiaDaBase.mockResolvedValue({ familia: "openai", origem: "indice" });
+    resolverChave.mockImplementation(porFamilia);
+    const estado = await montarEstadoDaChave(banco() as never, ORG_ID);
+    expect(estado.servico_compativel_sem_chave).toBe(false);
+    expect(estado.familia_sem_chave).toBe("openai");
+    expect(estado.pode_trocar_para).toBe("google");
   });
 });

@@ -213,6 +213,14 @@ export const EXPLICACAO_DA_ORIGEM: Record<OrigemDaChave, string> = {
 export const AVISO_SERVICO_COMPATIVEL_SEM_CHAVE =
   "A chave do serviço compatível com OpenAI escolhida para o material não está disponível (apagada, desativada ou não validada). Enquanto isso, o material não é processado por nenhum outro provedor: escolha uma chave válida em IA › Provedores e ele volta sozinho.";
 
+/**
+ * Pontos (org:ponto) cujo serviço compatível está sem chave utilizável e já
+ * foram registrados no log: a tela relê o estado a cada abertura, e uma linha
+ * por leitura enterraria o aviso.
+ * ponytail: memória do processo; reinício registra de novo, uma vez — basta.
+ */
+const SERVICO_COMPATIVEL_SEM_CHAVE_REGISTRADO = new Set<string>();
+
 /** O ponto foi gravado no painel como serviço compatível com OpenAI? */
 export async function pontoEscolheuServicoCompativel(
   organizationId: string,
@@ -277,15 +285,23 @@ export async function resolverChaveDeEmbedding(
   const credencial = binding?.credential_id
     ? await decifrarCredencial(binding.credential_id, organizationId)
     : null;
-  if (
-    binding?.provider === "custom" &&
-    (!credencial || credencial.provedor !== "custom" || familia === "google")
-  ) {
-    logger.warn("[embedding] serviço compatível escolhido sem chave utilizável; nada é enviado", {
-      organization_id: organizationId,
-      purpose: ponto,
-    });
-    return null;
+  if (binding?.provider === "custom") {
+    const registro = `${organizationId}:${ponto}`;
+    if (!credencial || credencial.provedor !== "custom") {
+      if (!SERVICO_COMPATIVEL_SEM_CHAVE_REGISTRADO.has(registro)) {
+        SERVICO_COMPATIVEL_SEM_CHAVE_REGISTRADO.add(registro);
+        logger.warn("[embedding] serviço compatível escolhido sem chave utilizável; nada é enviado", {
+          organization_id: organizationId,
+          purpose: ponto,
+        });
+      }
+      return null;
+    }
+    // A chave voltou: se ela sumir de novo, a próxima vez é registrada.
+    SERVICO_COMPATIVEL_SEM_CHAVE_REGISTRADO.delete(registro);
+    // Base do Google (ou a pergunta "e a outra família?" da tela): o serviço
+    // compatível não serve a ela. Não é falta de chave, e não vai para o log.
+    if (familia === "google") return null;
   }
   if (binding?.credential_id) {
     if (credencial && familia !== null && provedorDaBase(credencial) !== familia) {

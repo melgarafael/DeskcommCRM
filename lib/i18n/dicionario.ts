@@ -14444,6 +14444,7 @@ export const DICIONARIO: Traducoes = {
   "Não consegui confirmar agora com que provedor a base é preparada. Tente de novo em instantes.": { es: "No pude confirmar ahora con qué proveedor se prepara la base. Inténtalo de nuevo en unos instantes." },
   "Não consegui confirmar agora com que provedor a base é preparada. Recarregue em instantes.": { es: "No pude confirmar ahora con qué proveedor se prepara la base. Recarga en unos instantes." },
   "Não consegui confirmar agora qual chave o painel de Provedores escolheu para o material. Recarregue em instantes.": { es: "No pude confirmar ahora qué clave eligió el panel de Proveedores para el material. Recarga en unos instantes." },
+  "O material espera a chave do serviço compatível com OpenAI": { es: "El material espera la clave del servicio compatible con OpenAI" },
   "Não consegui confirmar agora qual chave o painel de Provedores escolheu para o material. Tente de novo em instantes.": { es: "No pude confirmar ahora qué clave eligió el panel de Proveedores para el material. Inténtalo de nuevo en unos instantes." },
   "A base é preparada pelo Google, e a chave do Google não está mais utilizável": { es: "La base la prepara Google, y la clave de Google ya no se puede usar" },
   "A base é preparada pela OpenAI, e não há mais chave da OpenAI utilizável": { es: "La base la prepara OpenAI, y ya no hay una clave de OpenAI utilizable" },
