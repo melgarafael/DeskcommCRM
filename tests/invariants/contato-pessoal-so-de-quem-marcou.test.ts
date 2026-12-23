@@ -315,15 +315,20 @@ describe("as funções que leem fora da RLS", () => {
     expect([DONA, ADMIN].map((q) => previa(q, COMUM))).toEqual([1, 1]);
   });
 
-  it("juntar fichas: a pessoal só é absorvida por quem a marcou", () => {
-    const junta = (q: string, secundaria: string) => () =>
+  it("juntar fichas: a pessoal só entra por quem a marcou, dos dois lados", () => {
+    const junta = (q: string, secundaria: string, principal = contato(COMUM)) => () =>
       sql(`begin; set local role authenticated;
         select set_config('request.jwt.claims', '{"sub":"${q}"}', true);
-        select public.fn_mesclar_contatos('${ORG}', '${contato(COMUM)}', array['${secundaria}']::uuid[]);
+        select public.fn_mesclar_contatos('${ORG}', '${principal}', array['${secundaria}']::uuid[]);
         rollback;`);
     expect(junta(ADMIN, contato(PESSOAL + 1))).toThrow(/contato_secundario_indisponivel/);
     expect(junta(DONA, contato(PESSOAL + 1))).not.toThrow();
     expect(junta(ADMIN, contato(COMUM + 1))).not.toThrow();
+    // A ficha que FICA é a pessoal.
+    for (const quem of [ADMIN, GERENTE])
+      expect(junta(quem, contato(COMUM + 1), contato(PESSOAL + 1))).toThrow(/contato_principal_indisponivel/);
+    expect(junta(ADMIN, contato(COMUM + 1), contato(SEM_DONO))).toThrow(/contato_principal_indisponivel/);
+    expect(junta(DONA, contato(COMUM + 1), contato(PESSOAL + 1))).not.toThrow();
   });
 
   it("sem pessoa na sessão (servidor), o conjunto é vazio", () => {

@@ -82863,15 +82863,25 @@ $$;
 revoke execute on function public.fn_aviso_de_contato_pessoal(uuid, text, uuid) from public, anon;
 grant  execute on function public.fn_aviso_de_contato_pessoal(uuid, text, uuid) to authenticated, service_role;
 
--- A ficha pessoal só é absorvida em outra por quem a marcou. A mensagem é a de
--- `fn_mesclar_contatos` para ficha indisponível.
+-- A ficha pessoal só entra numa junção por quem a marcou, seja a que fica, seja a absorvida.
+-- As mensagens são as de `fn_mesclar_contatos` para ficha indisponível.
 create or replace function public.fn_ficha_pessoal_so_o_dono_junta()
 returns trigger
 language plpgsql
 set search_path = public
 as $$
 begin
-  if auth.uid() is not null and old.personal_owner_user_id is distinct from auth.uid() then
+  if auth.uid() is null then
+    return new;
+  end if;
+  if exists (
+    select 1 from public.contacts k
+     where k.id = new.is_merged_into
+       and k.is_personal
+       and k.personal_owner_user_id is distinct from auth.uid()) then
+    raise exception using errcode = 'P0002', message = 'contato_principal_indisponivel';
+  end if;
+  if old.is_personal and old.personal_owner_user_id is distinct from auth.uid() then
     raise exception using errcode = 'P0002', message = 'contato_secundario_indisponivel';
   end if;
   return new;
@@ -82882,7 +82892,7 @@ drop trigger if exists trg_ficha_pessoal_so_o_dono_junta on public.contacts;
 create trigger trg_ficha_pessoal_so_o_dono_junta
   before update of is_merged_into on public.contacts
   for each row
-  when (old.is_personal and old.is_merged_into is null and new.is_merged_into is not null)
+  when (old.is_merged_into is null and new.is_merged_into is not null)
   execute function public.fn_ficha_pessoal_so_o_dono_junta();
 
 -- A marca de pessoal e o dono dela são gravados pelo servidor (a rota `contacts/[id]/personal`,
