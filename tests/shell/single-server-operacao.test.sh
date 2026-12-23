@@ -414,6 +414,13 @@ check "banco que não respondeu não muda o valor" \
 PSQL_LIMITE='f\n' limite
 check "banco restaurado sem a função: desliga" grep -qx 'LIMITE_DE_TENTATIVAS_NO_AUTH=false' "$SB/.env"
 check "e reinicia o auth" contem "$LOG" '--no-deps auth'
+env_sb_inicial; touch "$FLAGS/compose-falha"
+PSQL_LIMITE='t\n' limite >/dev/null; rc=$?
+rm -f "$FLAGS/compose-falha"
+check "auth que não reiniciou: o valor volta, sem derrubar quem chamou" \
+  bash -c '[ "$1" -eq 0 ] && grep -qx "LIMITE_DE_TENTATIVAS_NO_AUTH=false" "$2"' _ "$rc" "$SB/.env"
+: > "$LOG"; PSQL_LIMITE='t\n' limite
+check "e a chamada seguinte tenta de novo" contem "$LOG" '--no-deps auth'
 
 # O update.sh anterior relê o _common.sh e chama religar_o_supabase depois do
 # baseline: é o corpo novo dela que entrega isto já na atualização que o traz.

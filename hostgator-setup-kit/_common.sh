@@ -648,7 +648,8 @@ sincronizar_signup_mode_do_gotrue() {
 # (migration 9791) está no banco e o papel do GoTrue pode executá-la, e desliga
 # quando não está: gancho sem função é 500 em todo login. Por isso a chamada vem
 # sempre DEPOIS do baseline ou do restore. Banco que não respondeu não muda nada.
-# Só reinicia o auth quando o valor mudou.
+# Só reinicia o auth quando o valor mudou; se o reinício falhar, o valor volta e
+# a próxima chamada tenta de novo.
 SONDA_DO_LIMITE_DE_TENTATIVAS="select to_regclass('public.auth_tentativas') is not null
   and has_schema_privilege('supabase_auth_admin', 'public', 'usage')
   and coalesce(has_function_privilege('supabase_auth_admin',
@@ -663,8 +664,10 @@ sincronizar_limite_de_tentativas_do_gotrue() {
   atual="$(valor_do_env "$env_sb" LIMITE_DE_TENTATIVAS_NO_AUTH)"
   [ "${atual:-false}" = "$alvo" ] && return 0
   set_env_var "$env_sb" LIMITE_DE_TENTATIVAS_NO_AUTH "$alvo"
-  dc_supabase up -d --no-deps auth >/dev/null 2>&1 \
-    || c_ylw "$(t "⚠ Não consegui reiniciar o auth do Supabase com o limite de tentativas de login.")"
+  if ! dc_supabase up -d --no-deps auth >/dev/null 2>&1; then
+    set_env_var "$env_sb" LIMITE_DE_TENTATIVAS_NO_AUTH "${atual:-false}"
+    c_ylw "$(t "⚠ Não consegui reiniciar o auth do Supabase com o limite de tentativas de login.")"
+  fi
   return 0
 }
 
