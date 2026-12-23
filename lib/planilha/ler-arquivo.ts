@@ -38,6 +38,11 @@ export const IMPORT_MAX_DATA_ROWS = 2_000;
  */
 const XLSX_MAX_XML_BYTES = 40 * 1024 * 1024;
 const XLSX_MAX_ROW_NUMBER = 1_048_576;
+/** `XFD`, a última coluna do formato. */
+const XLSX_MAX_COLUNAS = 16_384;
+/** Linhas vezes a largura do cabeçalho: é o que a planilha normalizada ocupa. */
+const MAX_CELULAS = 2_000_000;
+const GRANDE_DEMAIS = "Planilha grande demais para importar de uma vez.";
 
 export type Leitura = { ok: true; sheet: SheetMatrix } | { ok: false; error: string };
 
@@ -76,6 +81,7 @@ function matrizParaPlanilha(matrix: LinhaLida[], maxLinhas: number): Leitura {
     return { ok: false, error: `Máximo de ${maxLinhas} linhas de dados.` };
   }
   const width = headers.length;
+  if (width * rows.length > MAX_CELULAS) return { ok: false, error: GRANDE_DEMAIS };
   const normalized = rows.map(({ cells }) => {
     const out = cells.slice(0, width);
     while (out.length < width) out.push("");
@@ -99,7 +105,7 @@ function decodificarXml(texto: string): string {
   return texto.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (inteira, e: string) => {
     if (e[0] === "#") {
       const codigo = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return Number.isFinite(codigo) ? String.fromCodePoint(codigo) : inteira;
+      return codigo <= 0x10ffff ? String.fromCodePoint(codigo) : inteira;
     }
     return ENTIDADES[e.toLowerCase()] ?? inteira;
   });
@@ -181,7 +187,7 @@ function parseXlsx(bytes: ArrayBuffer, maxLinhas: number): Leitura {
   } catch {
     return { ok: false, error: "Não consegui ler o arquivo XLSX." };
   }
-  if (grandeDemais) return { ok: false, error: "Planilha grande demais para importar de uma vez." };
+  if (grandeDemais) return { ok: false, error: GRANDE_DEMAIS };
 
   const texto = (nome: string) => {
     const a = arquivos[nome];
@@ -214,13 +220,24 @@ function parseXlsx(bytes: ArrayBuffer, maxLinhas: number): Leitura {
     const declarado = Number(/(?:^|\s)r="(\d+)"/.exec(attrs)?.[1]);
     rowNumber = declarado > rowNumber && declarado <= XLSX_MAX_ROW_NUMBER ? declarado : rowNumber + 1;
     const celulas: string[] = [];
+    // A largura é a do cabeçalho: o que passa dela conta só para saber se a linha tem texto.
+    const largura = matriz[0]?.cells.length ?? XLSX_MAX_COLUNAS;
+    let temTexto = false;
+    let proxima = 0;
     for (const [attrs, conteudo] of elementos(corpo, "c")) {
       const ref = /\br="([A-Z]+\d*)"/i.exec(attrs)?.[1];
-      const i = ref ? indiceDaColuna(ref) : celulas.length;
+      const i = ref ? indiceDaColuna(ref) : proxima;
+      if (i >= XLSX_MAX_COLUNAS) return { ok: false, error: "Não consegui ler o arquivo XLSX." };
+      proxima = Math.max(proxima, i + 1);
+      const valor = valorDaCelula(attrs, conteudo, compartilhados);
+      if (valor.trim() !== "") temTexto = true;
+      if (i >= largura) continue;
       while (celulas.length < i) celulas.push("");
-      celulas[i] = valorDaCelula(attrs, conteudo, compartilhados);
+      celulas[i] = valor;
     }
-    if (celulas.some((v) => v.trim() !== "")) matriz.push({ cells: celulas, rowNumber });
+    if (temTexto) matriz.push({ cells: celulas, rowNumber });
+    // Cabeçalho + limite + 1: já dá para recusar pela quantidade de linhas.
+    if (matriz.length > maxLinhas + 1) break;
   }
   return matrizParaPlanilha(matriz, maxLinhas);
 }

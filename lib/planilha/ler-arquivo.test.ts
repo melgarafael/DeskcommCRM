@@ -235,3 +235,49 @@ describe("parseImportFile — XLSX", () => {
     if (!r.ok) expect(r.error).toContain("cabeçalho");
   });
 });
+
+describe("parseImportFile — largura da planilha", () => {
+  const planilha = (linhas: string) =>
+    xlsx({
+      abas: [{ nome: "A", arquivo: "sheet1.xml" }],
+      celulas: () => `<worksheet><sheetData>${linhas}</sheetData></worksheet>`,
+    });
+  const t = (ref: string, v: string) => `<c${ref ? ` r="${ref}"` : ""} t="str"><v>${v}</v></c>`;
+
+  it("lê até a coluna XFD, a última do formato, e recusa a que não existe", async () => {
+    const com = (coluna: string) =>
+      parseImportFile(planilha(`<row r="1">${t("A1", "nome")}${t(`${coluna}1`, "fim")}</row><row r="2">${t("A2", "Ana")}</row>`), "l.xlsx");
+    const ultima = await com("XFD");
+    expect(ultima.ok && ultima.sheet.headers.length).toBe(16_384);
+    expect(await com("XFE")).toEqual({ ok: false, error: "Não consegui ler o arquivo XLSX." });
+  });
+
+  it("a linha tem a largura do cabeçalho, e a que só tem texto fora dela continua contada", async () => {
+    const r = await parseImportFile(
+      planilha(
+        `<row r="1">${t("A1", "nome")}${t("B1", "fone")}</row>` +
+          `<row r="2">${t("D2", "fora")}${t("", "depois")}</row>` +
+          `<row r="3">${t("", "Ana")}${t("", "119")}</row>`,
+      ),
+      "l.xlsx",
+    );
+    expect(r.ok && r.sheet).toEqual({ headers: ["nome", "fone"], rows: [["", ""], ["Ana", "119"]], rowNumbers: [2, 3] });
+  });
+
+  it("recusa a planilha em que as linhas vezes a largura passam do limite", async () => {
+    const linhas = (n: number) => csv(`a${";".repeat(1_999)}\n${"b\n".repeat(n)}`);
+    expect((await parseImportFile(linhas(1_000), "l.csv")).ok).toBe(true);
+    expect(await parseImportFile(linhas(1_001), "l.csv")).toEqual({
+      ok: false,
+      error: "Planilha grande demais para importar de uma vez.",
+    });
+  });
+
+  it("um código de caractere que não existe fica como está escrito", async () => {
+    const r = await parseImportFile(
+      planilha(`<row r="1">${t("A1", "nome")}</row><row r="2">${t("A2", "&#65;&#x110000;")}</row>`),
+      "l.xlsx",
+    );
+    expect(r.ok && r.sheet.rows).toEqual([["A&#x110000;"]]);
+  });
+});
