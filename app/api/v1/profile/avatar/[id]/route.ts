@@ -45,6 +45,7 @@ import {
   lerIdPublicoDoAvatar,
 } from "@/lib/profile/avatar";
 import { logger } from "@/lib/logger";
+import { cabecalhosDoArquivo } from "@/lib/messaging/media/midia-no-navegador";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -85,13 +86,12 @@ export async function GET(
   }
 
   const bytes = new Uint8Array(await data.arrayBuffer());
-  const tipo = data.type && data.type.startsWith("image/") ? data.type : "application/octet-stream";
 
   return comIdDaRequisicao(
     new Response(bytes, {
       status: 200,
       headers: {
-        "Content-Type": tipo,
+        ...cabecalhosDoArquivo(data.type),
         "Content-Length": String(bytes.byteLength),
         "Cache-Control": `private, max-age=${CACHE_DO_NAVEGADOR_SEGUNDOS}`,
         // O arquivo é de quem subiu: nada de sniffing do navegador por cima do

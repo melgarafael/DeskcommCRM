@@ -29,7 +29,7 @@
  */
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import type { Role } from "@/lib/auth/types";
@@ -1325,8 +1325,14 @@ describe("crm_get_funnel_report — pelo servidor MCP", () => {
 // ---------------------------------------------------------------------------
 
 describe("crm_get_funnel_report — no catálogo, fora do alcance do assistente", () => {
+  // Carregar todas as ferramentas leva segundos com a máquina ocupada: fica no
+  // preparo, com tempo próprio, e não dentro do tempo de cada caso.
+  let allTools: (typeof Ferramentas)["allTools"];
+  beforeAll(async () => {
+    ({ allTools } = await vi.importActual<typeof Ferramentas>("@/lib/mcp/tools"));
+  }, 60_000);
+
   it("está registrada entre as ferramentas e declarada no catálogo como operada por pessoa", async () => {
-    const { allTools } = await vi.importActual<typeof Ferramentas>("@/lib/mcp/tools");
     const { catalogEntry } = await import("@/lib/mcp/tools/catalog");
 
     expect(allTools.filter((t) => t.name === "crm_get_funnel_report")).toHaveLength(1);
@@ -1350,7 +1356,6 @@ describe("crm_get_funnel_report — no catálogo, fora do alcance do assistente"
   });
 
   it("⭐ na tela de capacidades do assistente ela não é marcável, tem motivo, e nenhum pacote a liga", async () => {
-    const { allTools } = await vi.importActual<typeof Ferramentas>("@/lib/mcp/tools");
     const { TOOL_CATALOG } = await import("@/lib/mcp/tools/catalog");
     const { juntarCatalogoComHandlers } = await import("@/lib/mcp/tools/catalogo-servido");
     const { PACOTES } = await import("@/lib/mcp/tools/pacotes");

@@ -91,8 +91,6 @@ if (!CONTAINER) {
 const MIGRATIONS_QUE_NAO_RODAM: Record<string, string> = {
   "20260429080000_0014_storage_policies_ai_policy.sql":
     'policy "tenant_read_ai_policy" for table "objects" already exists',
-  "20260429100000_0017_storage_policies_lgpd_exports.sql":
-    'policy "tenant_read_lgpd_exports" for table "objects" already exists',
   "20260429130000_0021_incidents.sql":
     'trigger "incidents_updated_at" for relation "incidents" already exists',
   "20260805180000_0108_revoke_definer_exposto.sql":
