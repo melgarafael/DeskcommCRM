@@ -19,8 +19,9 @@ instruções, pede `mcp:read` e papel de administrador.
 O ChatGPT ou o Claude conectado pelo botão de autorização, por um
 administrador, lê essas mesmas informações com "Somente ler" e, com "Ler e
 alterar", salva rascunho e testa. Publicar, voltar a uma versão anterior e
-anotar aprendizado não são feitos por essa conexão: a resposta diz em qual tela
-a pessoa faz. A tela de autorizar diz, em cada opção, o que a conexão alcança
+anotar aprendizado não são feitos por essa conexão. Com "Ler e alterar", a
+resposta diz em qual tela a pessoa faz; com "Somente ler", a resposta é
+"Token missing required scope 'mcp:write'.". A tela de autorizar diz, em cada opção, o que a conexão alcança
 no assistente.
 
 Pela API, listar as versões de um assistente
@@ -60,11 +61,16 @@ tela, clique em Revogar na linha do token antigo.
 Um token de gerente, um token criado sem papel e a chave que a instalação
 entrega a um sistema parceiro ao criar uma organização deixam, pelo MCP, de ler os
 aprendizados da empresa e de listar os materiais e as sugestões de melhoria; o
-token de gerente deixa também de anotar aprendizados. O caminho é um token de
+token de gerente deixa também de anotar aprendizados. Pela API, o token de
+gerente deixa de listar as versões de um assistente, e a lista de assistentes
+passa a vir para ele sem o texto das instruções. O caminho é um token de
 administrador com as permissões de configuração, criado como acima.
 
 Enquanto o aplicativo usar o token antigo, essas chamadas respondem "Token
-missing required scope", com o nome da permissão que falta. O token antigo
+missing required scope", com o nome da permissão que falta. O token de gerente
+ou sem papel que já tinha `config:read` ou `config:write` recebe "Role 'manager'
+insufficient (required: 'admin').", com `agent` no lugar de `manager` no token
+sem papel. O token antigo
 segue valendo para todo o resto.
 
 Um módulo conectado com a área de agentes de IA deixa de listar as versões de

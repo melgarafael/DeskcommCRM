@@ -4,7 +4,7 @@ Serve para quando a pessoa pede para melhorar, corrigir ou reescrever o que um a
 
 ## Antes de começar
 
-`crm_get_guide` sem argumentos devolve `seu_token`: `papel`, `escreve` e `configura`. As ferramentas de assistente daqui pedem papel `admin`. Ler versão ou anotações da empresa pede `configura.le: true`; rascunho e teste, `configura.altera: true`; publicar e voltar atrás, `configura.publica: true`. Na conexão por autorização `publica` é `false`: entregue o rascunho testado e diga que publicar é na tela Agentes ou com token de administrador com `config:write`. O que faltar é recusado.
+`crm_get_guide` sem argumentos devolve `seu_token`: `papel` e `configura`. Tudo aqui pede papel `admin`. Ler versão ou anotações da empresa pede `configura.le: true`; rascunho e teste, `configura.altera: true`; publicar e voltar atrás, `configura.publica: true`, que é `false` na conexão por autorização: entregue o rascunho testado e diga que publicar é na tela Agentes ou com token de administrador com `config:write`.
 
 Se o assistente não responde a ninguém, o problema raramente é o texto: use antes o roteiro `diagnostico-do-assistente`.
 
@@ -25,7 +25,7 @@ Se o assistente não responde a ninguém, o problema raramente é o texto: use a
 
 ## O que faz uma instrução funcionar aqui
 
-- O texto do assistente é uma camada. O sistema acrescenta regras próprias (apresentar-se como assistente virtual, respeitar o pedido de parar) e confere cada resposta antes de enviar.
+- O texto do assistente é uma camada. O sistema acrescenta regras próprias (apresentar-se como assistente virtual, respeitar o pedido de parar) e confere cada resposta antes de enviar. Repetir essas regras só gasta espaço.
 - Escreva com o vocabulário do cliente. Nome de ferramenta, "lead", "etapa" e termos de sistema costumam fazer a resposta ser barrada. Diga o que fazer ("ofereça horários", "consulte os materiais"), não o nome da ferramenta.
 - Passagem para uma pessoa por situação, não por nome. "Encaminhe tudo ao gerente" faz o assistente parar de usar a agenda.
 - Não use marcadores entre chaves para nome ou empresa: o sistema não os substitui.
@@ -44,4 +44,4 @@ Nenhuma ferramenta faz o que segue; diga à pessoa em qual tela fazer.
 
 O sistema escolhe quem responde a cada conversa assim. Se um roteador já fixou a conversa num assistente, é ele. Senão, entre os assistentes publicados ligados ao número da conversa, vale a ordem: não pausado antes de pausado, maior prioridade, mais antigo; responde o primeiro cujo público aceita o contato. Pausar um deles passa a vez ao próximo não pausado; se só pausados aceitam, ninguém responde. Se nenhum público aceita o contato, ninguém responde.
 
-Por aqui você lê `canal` e `pausado` de cada assistente. Prioridade, público e roteador não são lidos nem mudados por aqui: telas Agentes e Roteadores.
+Por aqui você lê `canal` e `pausado` de cada assistente e aplica a mesma edição em até 5 de uma vez. Prioridade, público e roteador não são lidos nem mudados por aqui: telas Agentes e Roteadores.

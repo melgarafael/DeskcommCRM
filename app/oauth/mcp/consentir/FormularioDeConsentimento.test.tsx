@@ -60,7 +60,7 @@ describe("consentimento: o que 'Ler e alterar' permite", () => {
 const LE_O_ASSISTENTE =
   "Ler as instruções dos assistentes de IA, os aprendizados anotados e o registro do que o assistente fez em cada conversa.";
 const PREPARA_RASCUNHO =
-  "Nos assistentes de IA, preparar e testar rascunhos. Publicar, voltar a uma versão anterior e anotar aprendizado continuam sendo feitos por você, na tela do CRM.";
+  "Nos assistentes de IA, preparar e testar rascunhos, que podem mudar as instruções, as ferramentas e o modelo. Publicar, voltar a uma versão anterior e anotar aprendizado continuam sendo feitos por você, na tela do CRM.";
 
 describe("consentimento: o que cada opção alcança no assistente de IA", () => {
   it('"Somente ler" diz o que a conexão lê do assistente, com ou sem escrita oferecida', () => {
@@ -76,6 +76,7 @@ describe("consentimento: o que cada opção alcança no assistente de IA", () =>
     const texto = screen.getByTestId("consentimento-assistente-rascunho").textContent;
     expect(texto).toBe(PREPARA_RASCUNHO);
     expect(texto).toContain("preparar e testar rascunhos");
+    expect(texto).toContain("podem mudar as instruções, as ferramentas e o modelo");
     expect(texto).toContain("continuam sendo feitos por você, na tela do CRM");
   });
 

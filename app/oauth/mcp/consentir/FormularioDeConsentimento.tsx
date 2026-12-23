@@ -138,7 +138,7 @@ export function FormularioDeConsentimento({
                 {t("Também criar e alterar contatos, negócios, agenda, tarefas e automações, como um administrador.")}
               </span>
               <span className="block text-muted-foreground" data-testid="consentimento-assistente-rascunho">
-                {t("Nos assistentes de IA, preparar e testar rascunhos. Publicar, voltar a uma versão anterior e anotar aprendizado continuam sendo feitos por você, na tela do CRM.")}
+                {t("Nos assistentes de IA, preparar e testar rascunhos, que podem mudar as instruções, as ferramentas e o modelo. Publicar, voltar a uma versão anterior e anotar aprendizado continuam sendo feitos por você, na tela do CRM.")}
               </span>
               <span className="block font-medium" data-testid="consentimento-envio">
                 {t("E enviar mensagens de WhatsApp e materiais diretamente aos seus clientes, em nome da empresa.")}

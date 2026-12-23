@@ -35,9 +35,9 @@ export const TEXTOS_MCP_OAUTH = {
   "Também criar e alterar contatos, negócios, agenda, tarefas e automações, como um administrador.": {
     es: "También crear y modificar contactos, negocios, agenda, tareas y automatizaciones, como un administrador.",
   },
-  "Nos assistentes de IA, preparar e testar rascunhos. Publicar, voltar a uma versão anterior e anotar aprendizado continuam sendo feitos por você, na tela do CRM.":
+  "Nos assistentes de IA, preparar e testar rascunhos, que podem mudar as instruções, as ferramentas e o modelo. Publicar, voltar a uma versão anterior e anotar aprendizado continuam sendo feitos por você, na tela do CRM.":
     {
-      es: "En los asistentes de IA, preparar y probar borradores. Publicar, volver a una versión anterior y anotar aprendizajes los sigues haciendo tú, en la pantalla del CRM.",
+      es: "En los asistentes de IA, preparar y probar borradores, que pueden cambiar las instrucciones, las herramientas y el modelo. Publicar, volver a una versión anterior y anotar aprendizajes los sigues haciendo tú, en la pantalla del CRM.",
     },
   "Também gravar a ficha direto e comandar o atendimento": {
     es: "También guardar la ficha directamente y controlar la atención",

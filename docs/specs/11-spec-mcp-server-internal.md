@@ -516,8 +516,10 @@ A conexão por autorização (§2.2.1) é o token que o banco grava com `aud:mcp
 o papel de administrador e o escopo de MCP: com `mcp:read` lê (as ferramentas de `config:read`) e com
 `mcp:write` salva rascunho e testa. As ferramentas marcadas com `foraDaConexao` em `lib/mcp/types.ts`
 (`crm_publish_ai_agent_version`, `crm_rollback_ai_agent` e `crm_save_org_memory`) a conexão não executa, com
-qualquer escopo: a recusa abre com um código próprio (`publicar_e_na_tela`, `voltar_versao_e_na_tela`,
-`aprendizado_e_na_tela`) e diz em qual tela a pessoa faz. `POST /api/v1/settings/api-tokens` responde 422 ao
+qualquer escopo. Com `mcp:write`, a recusa abre com um código próprio (`publicar_e_na_tela`,
+`voltar_versao_e_na_tela`, `aprendizado_e_na_tela`) e diz em qual tela a pessoa faz. Com só `mcp:read`, a
+recusa é a do escopo da ferramenta, que `lib/mcp/server.ts` confere antes da regra de configuração:
+`Token missing required scope 'mcp:write'.`, porque as três pedem `mcp:write`. `POST /api/v1/settings/api-tokens` responde 422 ao
 pedido de token com `aud:mcp`, como responde a `actor:module:` e a `integration:`.
 
 | Ferramenta | Rota da API de mesmo efeito |

@@ -160,7 +160,7 @@ Nos planos Team e Enterprise, quem adiciona o conector é um dono da organizaç�
 - **Ler e alterar**: também cria e altera contatos, negócios, agenda, tarefas e automações, como um administrador, e envia mensagens de WhatsApp aos seus clientes em nome da empresa. Nos assistentes de IA, prepara e testa rascunhos. Escolha só se for isso que você quer.
 - **Também gravar a ficha direto e comandar o atendimento**: uma caixa à parte, desmarcada. Sem ela o aplicativo não cadastra contato novo.
 
-Publicar um assistente, voltar a uma versão anterior e anotar um aprendizado da empresa não são feitos pela conexão por autorização. Quem faz é você, na tela Agentes (menu Agente de IA) e na tela Memória (Agente de IA › Ver tudo em IA), ou um aplicativo que se conecta com token (Claude Code, Codex, Gemini CLI), com o token da seção 2. Quando a IA tenta por essa conexão, a resposta diz em qual tela fazer.
+Publicar um assistente, voltar a uma versão anterior e anotar um aprendizado da empresa não são feitos pela conexão por autorização. Quem faz é você, na tela Agentes (menu Agente de IA) e na tela Memória (Agente de IA › Ver tudo em IA), ou um aplicativo que se conecta com token (Claude Code, Codex, Gemini CLI), com o token da seção 2. Quando a IA tenta por uma conexão com "Ler e alterar", a resposta diz em qual tela fazer; com "Somente ler", a resposta é "Token missing required scope 'mcp:write'.".
 
 Clique em **Permitir**. A própria tela avisa: a conexão pode ser desligada quando você quiser, na tela API Tokens. Uma conexão parada por 60 dias pede a autorização de novo.
 
@@ -178,7 +178,7 @@ Ela recebe a lista de roteiros do próprio servidor e o papel do token. Antes de
 - **"Token missing required scope"**: faltou escolher um botão em **Escopos**. A mensagem diz o código dele.
 - **"Role ... insufficient"**: a ação pede um papel maior. Veja a tabela de botões.
 - **A IA diz que não cadastra contato**: falta o botão `contacts:write` (ou, na autorização, a caixa à parte).
-- **A IA conectada por autorização diz que não publica o assistente**: ela prepara e testa o rascunho, e você publica na tela Agentes, pelo botão Publicar.
+- **A IA conectada por autorização diz que não publica o assistente**: com "Ler e alterar" ela prepara e testa o rascunho, e você publica na tela Agentes, pelo botão Publicar; com "Somente ler" ela só lê.
 
 ## Fontes dos comandos (conferidas em 21/12/2026)
 

@@ -28,7 +28,7 @@ const REDIRECT_URI = "http://127.0.0.1:53917/callback";
 const LE_O_ASSISTENTE =
   "Ler as instruções dos assistentes de IA, os aprendizados anotados e o registro do que o assistente fez em cada conversa.";
 const PREPARA_RASCUNHO =
-  "Nos assistentes de IA, preparar e testar rascunhos. Publicar, voltar a uma versão anterior e anotar aprendizado continuam sendo feitos por você, na tela do CRM.";
+  "Nos assistentes de IA, preparar e testar rascunhos, que podem mudar as instruções, as ferramentas e o modelo. Publicar, voltar a uma versão anterior e anotar aprendizado continuam sendo feitos por você, na tela do CRM.";
 
 async function registrar(nome: string): Promise<string> {
   const res = await fetch(`${APP_URL}/api/mcp/oauth/register`, {

@@ -6,7 +6,7 @@ Estas leituras não mostram o registro do servidor, a credencial do provedor de 
 
 ## Antes de começar
 
-`crm_get_guide` sem argumentos devolve `seu_token`: `papel`, `escreve` e `configura`. Os passos 1 e 4 e a busca do passo 6 aceitam `agent`. O resto pede `admin`; ler turnos, versão e materiais (3, 5 e 6) pede `configura.le: true`, e o teste do passo 7, `configura.altera: true`. Sem isso, faça o que der e diga o que falta: a conexão por autorização, ou token de administrador com `config:read` (e `config:write` para o teste).
+`crm_get_guide` sem argumentos devolve `seu_token`: `papel` e `configura`. Os passos 1 e 4 e a busca do 6 aceitam `agent`. O resto pede `admin`; 3, 5 e 6 pedem `configura.le: true`, e o 7, `configura.altera: true`. Sem isso, faça o que der e diga o que falta: token de administrador com `config:read` (`config:write` no 7) ou a conexão por autorização.
 
 Sem assistente ou cliente, pergunte.
 
@@ -34,12 +34,12 @@ Sem assistente ou cliente, pergunte.
 
 ## Por que o assistente fica calado, e de quem é o próximo passo
 
-Em todos os motivos desta seção o próximo passo é da pessoa, na tela indicada.
+Em todos os motivos desta seção o próximo passo é da pessoa, na tela indicada. Nenhum é caso para quem administra o servidor.
 
 O que as leituras mostram:
 
 - Canal fora de `WORKING`: tela Conexões. `pausado: true` ou `publicada: null`: tela Agentes.
-- `assignee_kind: user`: a conversa tem uma pessoa como dona e o assistente não responde nela. Diga quem é a dona; ela devolve com "Devolver ao automático", na tela da conversa.
+- `assignee_kind: user`: a conversa tem uma pessoa como dona e o assistente não responde nela, o que é o esperado. Diga quem é a dona; ela devolve com "Devolver ao automático", na tela da conversa.
 - `is_group: true`: por padrão o assistente não responde em grupo.
 - `is_blocked: true`: o contato está bloqueado e nada é enviado a ele.
 - Caso aberto para a conversa: o atendimento foi passado para a equipe.
