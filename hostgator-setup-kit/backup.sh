@@ -79,9 +79,18 @@ if [ "${1:-}" = "--podar" ]; then
   exit 0
 fi
 
-# Timestamp vem do host (não do script) pra manter determinismo do kit.
-# Depois da trava de propósito: dois processos não podem nascer com o mesmo nome.
-ts="$(date +%Y%m%d-%H%M%S)"
+# The lock serializes writers, but the host clock can repeat a second. Keep
+# all files from a previous attempt together, including surviving companions
+# whose database dump has already been removed by retention.
+base_ts="$(date +%Y%m%d-%H%M%S)"
+ts="$base_ts"
+sequencia=0
+while [ -e "$BACKUP_DIR/db-$ts.sql.gz" ] || [ -e "$BACKUP_DIR/waha-$ts.tgz" ] ||
+      [ -e "$BACKUP_DIR/storage-$ts.tgz" ] || [ -e "$BACKUP_DIR/.db-$ts.sql.gz.parcial" ] ||
+      [ -e "$BACKUP_DIR/.waha-$ts.tgz.parcial" ] || [ -e "$BACKUP_DIR/.storage-$ts.tgz.parcial" ]; do
+  sequencia=$((sequencia + 1))
+  ts="$base_ts-$sequencia"
+done
 
 step "Dump do banco → $BACKUP_DIR/db-$ts.sql.gz"
 # Pela conexão de SCHEMA (url_do_schema), não pela do app: `pg_dump` só despeja
