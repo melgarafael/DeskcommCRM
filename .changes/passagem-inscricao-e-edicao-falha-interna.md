@@ -8,7 +8,8 @@ O que a passagem para humano, a inscrição em fluxo de acompanhamento (individu
 
 **Passagem para humano (`crm_request_human_handoff`).**
 
-- Quando a passagem já foi registrada e o passo seguinte não conclui por motivo interno (a leitura de quem pode receber, a conferência do atendimento ou a entrada na fila), a mensagem diz que parte já foi gravada e que é para conferir antes de repetir. Quando a leitura de quem pode receber ou a conferência do atendimento para numa recusa com nome (`service_boundary_stale`, por exemplo), a mensagem traz o nome e diz que a passagem já foi registrada e que não é para repetir.
+- Quando a passagem já foi registrada e a leitura de quem pode receber não conclui (por motivo interno, ou porque o número da conversa não foi encontrado, `routing_channel_invalid`), a conversa segue para a fila, como quando ninguém pode receber naquele momento, e a resposta é a de fila (`queued: true` e a posição). A causa fica no log do servidor.
+- Quando a passagem já foi registrada e a conferência do atendimento ou a entrada na fila não conclui por motivo interno, a mensagem diz que parte já foi gravada e que é para conferir antes de repetir. Quando a conferência do atendimento para numa recusa com nome (`service_boundary_stale`, por exemplo), a mensagem traz o nome e diz que a passagem já foi registrada e que não é para repetir.
 - Quando o próprio registro da passagem não conclui por motivo interno, a resposta diz para tentar de novo em instantes e traz o `request_id`.
 - A chamada sobre uma conversa que já tem uma pessoa como responsável responde que ela já estava fora do atendimento automático.
 - A chamada sobre uma conversa que não está no atendimento automático (contato marcado para atendimento humano, canal desativado e casos parecidos) responde que a passagem não foi registrada e que ninguém foi avisado por aquela chamada.

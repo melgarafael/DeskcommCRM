@@ -251,7 +251,7 @@ describe("crm_request_human_handoff v2 (INB-12 — roteamento G5 unificado)", ()
 });
 
 /**
- * A escolha de quem recebe e a entrada na fila vêm DEPOIS de o orquestrador
+ * A conferência do atendimento e a entrada na fila vêm DEPOIS de o orquestrador
  * registrar a passagem (aviso ao cliente, conversa pendente, automático
  * calado). Se um desses passos não conclui, mandar "tentar de novo" está
  * errado: a chamada repetida não refaz a passagem.
@@ -271,7 +271,6 @@ describe("crm_request_human_handoff · um passo não concluiu depois de a passag
   }
 
   const PASSOS: Array<[string, Partial<StubState>, string]> = [
-    ["a leitura de quem pode receber", { erroDosElegiveis: { message: DETALHE } }, "crm_request_human_handoff.elegiveis"],
     ["a gravação que põe a conversa na fila", { attendants: [], erroDoKind: { message: DETALHE } }, "crm_request_human_handoff.fila"],
     [
       "a leitura de quem ficou com a conversa",
@@ -327,18 +326,6 @@ describe("crm_request_human_handoff · um passo não concluiu depois de a passag
     );
   }
 
-  it("a leitura de quem pode receber para numa recusa com nome: a mensagem traz o nome e diz que a passagem já foi registrada", async () => {
-    const state = stubState({ erroDosElegiveis: { message: "routing_channel_invalid" } });
-    const erro = await crmRequestHumanHandoff.handler(baseInput, makeCtx(state)).then(
-      () => null,
-      (e: Error) => e,
-    );
-
-    expect(vi.mocked(triggerHandoff)).toHaveBeenCalledTimes(1);
-    esperaNomeComAPassagemRegistrada(erro, "routing_channel_invalid", "crm_request_human_handoff.elegiveis");
-    expect(state.rpcCalls).toEqual([]);
-  });
-
   it("a conferência do atendimento para em `service_boundary_stale`: a mensagem traz o nome e diz que a passagem já foi registrada", async () => {
     vi.mocked(beginServiceAtOrigin).mockResolvedValueOnce({
       organization_id: ORG_ID,
@@ -356,6 +343,117 @@ describe("crm_request_human_handoff · um passo não concluiu depois de a passag
     esperaNomeComAPassagemRegistrada(erro, "service_boundary_stale", "crm_request_human_handoff.atendimento");
     // Parou antes de atribuir.
     expect(state.rpcCalls).toEqual([]);
+  });
+});
+
+/**
+ * A leitura de quem pode receber também vem DEPOIS de o orquestrador registrar
+ * a passagem. Quando ela não conclui, a causa vai ao log e a conversa segue
+ * para a fila, como quando ninguém pode receber agora: a resposta é a de fila.
+ */
+describe("crm_request_human_handoff · a leitura de quem pode receber não concluiu depois de a passagem já estar registrada", () => {
+  const DETALHE = "detalhe-sentinela do teste 7c1e, linha 3";
+
+  type RespostaDeFila = {
+    handoff_recorded: boolean;
+    assigned_to: string | null;
+    assigned_to_user_id: string | null;
+    queued: boolean;
+    position: number | null;
+    next_action: string;
+  };
+
+  /** A conversa entrou na fila, ninguém foi escolhido, e a causa está no log com o `request_id`. */
+  function esperaFilaComACausaNoLog(r: RespostaDeFila, state: StubState, causa: string) {
+    expect(r).toMatchObject({
+      handoff_recorded: true,
+      assigned_to: null,
+      assigned_to_user_id: null,
+      queued: true,
+      position: 4,
+    });
+    expect(JSON.stringify(r)).not.toContain(causa);
+    expect(state.updates).toEqual([{ table: "conversations", values: { assignee_kind: null } }]);
+    expect(state.rpcCalls).toEqual([
+      { fn: "fn_request_channel_routing", args: { p_org: ORG_ID, p_conversation: CONV_ID } },
+    ]);
+    expect(vi.mocked(logger.error)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(logger.error)).toHaveBeenCalledWith("[mcp] a ferramenta não concluiu", {
+      onde: "crm_request_human_handoff.elegiveis",
+      organization_id: ORG_ID,
+      request_id: "req",
+      error: causa,
+    });
+  }
+
+  it("sem `target_user_id`: a resposta é a de fila, ninguém é atribuído, e a causa fica no log", async () => {
+    vi.mocked(triggerHandoff).mockResolvedValueOnce({
+      triggered: true,
+      reason: "requested_human",
+      aviso: { avisado: true },
+    });
+    const state = stubState({ erroDosElegiveis: { message: DETALHE } });
+
+    const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(state))) as RespostaDeFila;
+
+    expect(vi.mocked(triggerHandoff)).toHaveBeenCalledTimes(1);
+    esperaFilaComACausaNoLog(r, state, DETALHE);
+    expect(r.next_action).toBe("O cliente já foi avisado de que uma pessoa vai assumir — encerre o turno.");
+  });
+
+  it("com `target_user_id`: a leitura feita antes da passagem conta como alvo não confirmado, e a resposta é a de fila", async () => {
+    const state = stubState({ erroDosElegiveis: { message: DETALHE } });
+
+    const r = (await crmRequestHumanHandoff.handler(
+      { ...baseInput, target_user_id: AGENT_ID },
+      makeCtx(state),
+    )) as RespostaDeFila;
+
+    expect(vi.mocked(triggerHandoff)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(triggerHandoff).mock.calls[0]?.[0].pularEntregaAoDono).toBe(false);
+    esperaFilaComACausaNoLog(r, state, DETALHE);
+  });
+
+  it("a leitura para numa recusa com nome (`routing_channel_invalid`): a resposta é a de fila, e o nome fica no log", async () => {
+    const state = stubState({ erroDosElegiveis: { message: "routing_channel_invalid" } });
+
+    const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(state))) as RespostaDeFila;
+
+    expect(vi.mocked(triggerHandoff)).toHaveBeenCalledTimes(1);
+    esperaFilaComACausaNoLog(r, state, "routing_channel_invalid");
+  });
+
+  it("a entrada na fila também não conclui: a mensagem diz que parte já foi gravada, e as duas causas ficam no log", async () => {
+    const DETALHE_DA_FILA = "detalhe-sentinela do teste 7c1e, linha 8";
+    const state = stubState({
+      erroDosElegiveis: { message: DETALHE },
+      erroDaFila: { message: DETALHE_DA_FILA },
+    });
+
+    const erro = await crmRequestHumanHandoff.handler(baseInput, makeCtx(state)).then(
+      () => null,
+      (e: Error) => e,
+    );
+
+    expect(vi.mocked(triggerHandoff)).toHaveBeenCalledTimes(1);
+    expect(erro?.message).toContain("JÁ foi gravada");
+    expect(erro?.message).toContain("request_id req ");
+    expect(erro?.message).not.toMatch(/tente de novo/i);
+    expect(erro?.message).not.toContain(DETALHE);
+    expect(erro?.message).not.toContain(DETALHE_DA_FILA);
+    expect(vi.mocked(logger.error)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(logger.error)).toHaveBeenNthCalledWith(
+      1,
+      "[mcp] a ferramenta não concluiu",
+      expect.objectContaining({ onde: "crm_request_human_handoff.elegiveis", request_id: "req", error: DETALHE }),
+    );
+    expect(vi.mocked(logger.error)).toHaveBeenNthCalledWith(
+      2,
+      "[mcp] a ferramenta não concluiu",
+      expect.objectContaining({ onde: "crm_request_human_handoff.fila", request_id: "req", error: DETALHE_DA_FILA }),
+    );
+    // Ninguém foi escolhido: só o pedido de distribuição foi tentado.
+    expect(state.rpcCalls.map((c) => c.fn)).toEqual(["fn_request_channel_routing"]);
   });
 });
 
