@@ -41,9 +41,11 @@ Medições locais desta rodada:
   reproduzidas no `upstream/main` neste Mac. O teste usa um compose sintético
   vazio. O CI Linux deve executar a suíte integral.
 
-**Gate pendente:** build da imagem inteira, typecheck integral e jornada
-`propostas-layout-html.spec.ts` pela tela com o banco fresco. As tentativas de
-build local foram interrompidas durante a compilação do aplicativo nesta
+**Tela, em 23/12:** `propostas-layout-html.spec.ts` passou com build de produção
+e banco fresco; execução e limites em `docs/testing/user-journey-map.md`.
+
+**Gate pendente:** build da imagem inteira, typecheck integral e a jornada da
+tela contra essa imagem. As tentativas de build local da imagem foram interrompidas durante a compilação do aplicativo nesta
 máquina de 8 GB; a prova do renderizador isolado cobre o serviço, não a imagem
 integral. O envio por canal externo real ainda não foi medido. O PR segue em
 rascunho até as validações necessárias serem concluídas.

@@ -77,6 +77,16 @@ test("vincular imagem, conferir PDF com negócio e salvar o layout", async ({ pa
   await page.goto("/app/settings/tenant/proposals/modelos");
   await page.getByRole("listitem").filter({ hasText: `Modelo ${marca}` }).getByRole("link", { name: "Editar", exact: true }).click();
   const html = page.getByLabel("Layout HTML personalizado", { exact: true });
+  // Nome de variável comprido não pode empurrar o "Copiar" para fora da tela.
+  const copiar = page.getByRole("button", { name: /^Copiar variável/ });
+  await expect(copiar.first()).toBeVisible();
+  const tamanho = page.viewportSize()!;
+  for (const width of [1280, 1024, 390]) {
+    await page.setViewportSize({ width, height: tamanho.height });
+    const fora = await copiar.evaluateAll((botoes) => botoes.filter((b) => b.getBoundingClientRect().right > window.innerWidth).map((b) => b.getAttribute("aria-label")));
+    expect(fora, `botões cortados em ${width}px`).toEqual([]);
+  }
+  await page.setViewportSize(tamanho);
   await html.fill('<style>@page {size:A4;margin:20mm} h1{color:#1646a0} img{width:80px}</style><img src="logo.svg"><h1>Proposta comercial</h1><p data-field="cliente">{{cliente}}</p><p data-field="negocio">{{negocio}}</p>');
   await page.getByRole("combobox", { name: "Preencher campo cliente", exact: true }).selectOption("client.name");
   await page.getByRole("combobox", { name: "Preencher campo negocio", exact: true }).selectOption("lead.titulo");
@@ -95,7 +105,7 @@ test("vincular imagem, conferir PDF com negócio e salvar o layout", async ({ pa
   expect(pdf.status()).toBe(200);
   const bytes = await pdf.body();
   const duracao = Date.now() - inicio;
-  writeFileSync(`${evidencia}/medicoes.json`, JSON.stringify({ duracao_ms: duracao, bytes_pdf: bytes.length, dados: "sintéticos", renderizador: "Docker isolado por socket" }, null, 2));
+  writeFileSync(`${evidencia}/medicoes.json`, JSON.stringify({ duracao_ms: duracao, bytes_pdf: bytes.length, dados: "sintéticos", renderizador: "serviço separado, por socket Unix" }, null, 2));
   expect(duracao).toBeLessThanOrEqual(5_000);
   writeFileSync(`${evidencia}/previa-com-imagem.pdf`, bytes);
   const texto = await extractPdfText(bytes);

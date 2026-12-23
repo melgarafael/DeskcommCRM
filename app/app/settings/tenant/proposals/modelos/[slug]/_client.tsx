@@ -397,8 +397,8 @@ export function EditorDeModelo({
         <ul className="space-y-1">
           {variaveisDisponiveis.map((variavel) => (
             <li key={variavel} className="flex items-center justify-between gap-1">
-              <span><code className="text-xs">{`{{${variavel}}}`}</code> — <RotuloDaVariavel caminho={variavel} rotulos={rotulosDoNegocioDoFunil} /></span>
-              <Button type="button" size="sm" variant="ghost" aria-label={`${t("Copiar variável")} ${variavel}`} onClick={() => {
+              <span className="min-w-0"><code className="text-xs break-all">{`{{${variavel}}}`}</code> — <RotuloDaVariavel caminho={variavel} rotulos={rotulosDoNegocioDoFunil} /></span>
+              <Button type="button" size="sm" variant="ghost" className="shrink-0" aria-label={`${t("Copiar variável")} ${variavel}`} onClick={() => {
                 void copyToClipboard(`{{${variavel}}}`).then((copiou) => {
                   if (!copiou) setErros([{ campo: "clipboard", mensagem: "Não foi possível copiar a variável." }]);
                 });
