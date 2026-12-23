@@ -64,8 +64,16 @@ export interface AgenteDaEdicao {
   published_version_id: string | null;
 }
 
-async function proximoNumero(admin: SupabaseClient, orgId: string, agentId: string): Promise<number> {
-  const { data: maxRow } = await admin
+/** O erro de uma leitura que não respondeu, como o cliente do banco o devolve. */
+type ErroDaLeitura = { message?: string; code?: string } | null;
+
+/** O número da próxima versão (o maior + 1). Com `erro`, a leitura não respondeu e o número não vale. */
+async function proximoNumero(
+  admin: SupabaseClient,
+  orgId: string,
+  agentId: string,
+): Promise<{ numero: number; erro: ErroDaLeitura }> {
+  const { data: maxRow, error } = await admin
     .from("ai_agent_versions")
     .select("version_number")
     .eq("agent_id", agentId)
@@ -73,17 +81,22 @@ async function proximoNumero(admin: SupabaseClient, orgId: string, agentId: stri
     .order("version_number", { ascending: false })
     .limit(1)
     .maybeSingle();
-  return ((maxRow as { version_number?: number } | null)?.version_number ?? 0) + 1;
+  return { numero: ((maxRow as { version_number?: number } | null)?.version_number ?? 0) + 1, erro: error };
 }
 
-async function lerAgente(admin: SupabaseClient, orgId: string, agentId: string): Promise<AgenteDaEdicao | null> {
-  const { data } = await admin
+/** O assistente da organização, ou `null` quando ele não existe. Com `erro`, a leitura não respondeu. */
+async function lerAgente(
+  admin: SupabaseClient,
+  orgId: string,
+  agentId: string,
+): Promise<{ agente: AgenteDaEdicao | null; erro: ErroDaLeitura }> {
+  const { data, error } = await admin
     .from("ai_agents")
     .select("id, kind, archived_at, name, description, priority, published_version_id")
     .eq("id", agentId)
     .eq("organization_id", orgId)
     .maybeSingle();
-  return (data as AgenteDaEdicao | null) ?? null;
+  return { agente: (data as AgenteDaEdicao | null) ?? null, erro: error };
 }
 
 /**
@@ -123,7 +136,9 @@ export async function salvarRascunhoDaVersao(
   }
   const v = parsed.data;
 
-  const agente = await lerAgente(admin, orgId, agentId);
+  const { agente, erro: erroDoAgente } = await lerAgente(admin, orgId, agentId);
+  // Leitura que não respondeu não é "assistente não encontrado".
+  if (erroDoAgente) return edicaoQueNaoConcluiu(args, "salvar_rascunho.ler_agente", erroDoAgente);
   if (!agente) return { ok: false, error: "not_found" };
   if (agente.archived_at) return { ok: false, error: "agent_archived" };
 
@@ -143,12 +158,14 @@ export async function salvarRascunhoDaVersao(
   // Em QUAL rascunho esta escrita cai — pela MESMA régua que a tela usa para
   // decidir qual versão abrir. Ver o histórico do defeito em `_actions.ts`
   // (rascunho SUPERADO não é regravado; o ponteiro é medida, não palpite).
-  const { data: versoes } = await admin
+  const { data: versoes, error: erroDasVersoes } = await admin
     .from("ai_agent_versions")
     .select("id, version_number, status")
     .eq("organization_id", orgId)
     .eq("agent_id", agentId)
     .order("version_number", { ascending: false });
+  // Leitura que não respondeu não é "sem rascunho em aberto".
+  if (erroDasVersoes) return edicaoQueNaoConcluiu(args, "salvar_rascunho.ler_versoes", erroDasVersoes);
   const { draft: rascunhoVigente } = escolherVersoesDaTela(versoes ?? [], agente.published_version_id ?? null);
 
   if (rascunhoVigente) {
@@ -190,7 +207,9 @@ export async function salvarRascunhoDaVersao(
 
   // Cria rascunho v(max+1) com nova tentativa em 23505.
   for (let tentativa = 0; tentativa < 3; tentativa++) {
-    const numero = await proximoNumero(admin, orgId, agentId);
+    const { numero, erro: erroDoNumero } = await proximoNumero(admin, orgId, agentId);
+    // Leitura que não respondeu não é "nenhuma versão até aqui".
+    if (erroDoNumero) return edicaoQueNaoConcluiu(args, "salvar_rascunho.ler_numero", erroDoNumero);
     const { data: criada, error } = await admin
       .from("ai_agent_versions")
       .insert({
@@ -376,7 +395,9 @@ export async function reverterParaVersao(
 > {
   const { orgId, agentId, versionId, ator } = args;
 
-  const agente = await lerAgente(admin, orgId, agentId);
+  const { agente, erro: erroDoAgente } = await lerAgente(admin, orgId, agentId);
+  // Leitura que não respondeu não é "assistente não encontrado".
+  if (erroDoAgente) return edicaoQueNaoConcluiu(args, "reverter.ler_agente", erroDoAgente);
   if (!agente) return { ok: false, error: "not_found" };
   if (agente.archived_at) return { ok: false, error: "agent_archived" };
 
@@ -405,7 +426,9 @@ export async function reverterParaVersao(
   let criadaId: string | null = null;
   let criadaNumero: number | null = null;
   for (let tentativa = 0; tentativa < 3; tentativa++) {
-    const numero = await proximoNumero(admin, orgId, agentId);
+    const { numero, erro: erroDoNumero } = await proximoNumero(admin, orgId, agentId);
+    // Leitura que não respondeu não é "nenhuma versão até aqui".
+    if (erroDoNumero) return edicaoQueNaoConcluiu(args, "reverter.ler_numero", erroDoNumero);
     const { data: criada, error } = await admin
       .from("ai_agent_versions")
       .insert({
