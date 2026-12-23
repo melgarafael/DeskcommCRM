@@ -111,6 +111,15 @@ describe("A26 — o dado do contato não mexe nas variações, nos dois caminhos
     expect(saidas(() => envioDeTeste("Ana"))).toEqual(esperado);
   });
 
+  it.each([
+    ["{{{saudacao}}|Olá}, {{primeiro_nome}}!", ["Boa tarde, Ana!", "Olá, Ana!"]],
+    ["{Oi, {{saudacao}}|Olá}, tudo bem?", ["Oi, Boa tarde, tudo bem?", "Olá, tudo bem?"]],
+  ])("a saudação dentro da opção varia, no envio real e no de teste: %s", (modelo, esperado) => {
+    const congelado = renderizar(modelo, { nome: "Ana" }).texto;
+    expect(saidas((i) => renderizar(congelado, { nome: "Ana" }, QUANDO, `d${i}`).texto)).toEqual(esperado);
+    expect(saidas(() => renderizarComoNoEnvio(modelo, { nome: "Ana" }, QUANDO).texto)).toEqual(esperado);
+  });
+
   it("'Ana|Bia' não vira uma terceira opção: a barra do nome sai literal", () => {
     const esperado = ["Oi Ana|Bia, tudo bem?", "Olá, tudo bem?"].sort();
     expect(saidas((i) => envioReal("Ana|Bia", `d${i}`))).toEqual(esperado);

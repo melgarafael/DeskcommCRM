@@ -49,6 +49,7 @@
 import { aplicarVariacoes } from "@/lib/campanhas/variacoes-no-texto";
 import { variavelDoCatalogo, variaveisDe } from "@/lib/variaveis/catalogo";
 import {
+  desblindar,
   MARCACAO_DE_VARIAVEL,
   resolverVariaveis,
   saudacaoDaHora,
@@ -105,10 +106,8 @@ export function renderizar(
   /** O id do destinatário: fixa qual opção de cada `{a|b}` sai (re-tentar não troca a frase). */
   semente?: string,
 ): TextoRenderizado {
-  // A26: a variação `{a|b}` é sorteada só NO ENVIO (`quando`), e ANTES de trocar as variáveis.
-  const comVariacao = quando ? aplicarVariacoes(template, semente) : template;
   const resolvido = resolverVariaveis(
-    comVariacao,
+    template,
     {
       nome: valores.nome,
       camposDoNegocio: valores.lead ?? null,
@@ -121,12 +120,15 @@ export function renderizar(
       // O corpo é renderizado DUAS vezes (preparação e envio): o valor entra
       // blindado para a segunda passada não reler o dado como token.
       blindarValores: true,
-      desblindarValores: quando !== undefined,
     },
   );
 
+  // A26: a variação `{a|b}` é sorteada só NO ENVIO (`quando`), DEPOIS de trocar as variáveis —
+  // senão `{{saudacao}}`, que só resolve agora, impede o grupo de casar. Os valores ainda estão
+  // blindados no sorteio e só voltam ao normal no fim.
+
   return {
-    texto: resolvido.texto,
+    texto: quando ? desblindar(aplicarVariacoes(resolvido.texto, semente)) : resolvido.texto,
     faltando: resolvido.vazias,
     desconhecidas: resolvido.desconhecidas,
   };

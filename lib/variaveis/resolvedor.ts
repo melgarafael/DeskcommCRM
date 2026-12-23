@@ -323,12 +323,7 @@ export function resolverVariaveis(
   // pedaço também não pode sobrar — " chegou" não é frase.
   if (removeu) saida = saida.replace(/^\s+/, "");
   if (saida.includes(BLOCO_REMOVIDO)) saida = textoSemLinhaDoBlocoRemovido(saida);
-  if (opcoes.desblindarValores) {
-    saida = saida
-      .replaceAll(CHAVE_BLINDADA, "{")
-      .replaceAll(BARRA_BLINDADA, "|")
-      .replaceAll(FECHA_BLINDADA, "}");
-  }
+  if (opcoes.desblindarValores) saida = desblindar(saida);
 
   return {
     texto: saida,
@@ -336,6 +331,14 @@ export function resolverVariaveis(
     desconhecidas: [...desconhecidas],
     pular: quandoVazio === "pular" && vazias.size > 0,
   };
+}
+
+/** Devolve os símbolos blindados ao normal. Exportada para quem ainda mexe no texto resolvido (A26). */
+export function desblindar(texto: string): string {
+  return texto
+    .replaceAll(CHAVE_BLINDADA, "{")
+    .replaceAll(BARRA_BLINDADA, "|")
+    .replaceAll(FECHA_BLINDADA, "}");
 }
 
 function prepararValor(valor: string, opcoes: OpcoesDaResolucao): string {
