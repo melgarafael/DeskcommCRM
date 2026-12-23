@@ -31,10 +31,14 @@ const BASE = path.join(RAIZ, "app", "app");
  * e quem revisar o PR a lê.
  */
 const NAV_ALLOWLIST: Record<string, string> = {
+  "/app/settings/recados":
+    "porta é o ícone de recados no cabeçalho (de 360 px para cima), as faixas do topo e o cartão Recados no hub de Configurações, os três desenhados só para quem passa em `podeVerRecados` — fora do catálogo porque um cartão `minRole: \"admin\"` levaria o administrador de uma organização a um 404",
   "/app": "redirect para /app/inbox — não é tela, é o ponto de entrada",
   "/app/ai/agents/new":
     "sub-fluxo de criar agente, alcançado pelo botão dentro da lista de Agentes",
   "/app/team/invite": "sub-fluxo de convite, alcançado de dentro de Equipe",
+  "/app/hotelaria/hoteis/novo":
+    "sub-fluxo de cadastrar hotel (módulo hotelaria), alcançado pelo botão «Cadastrar hotel» na lista de Hotéis",
   "/app/team/novo":
     "sub-fluxo de criar usuário com senha provisória (#3876), alcançado pelo botão dentro de Equipe — mesma natureza do /app/team/invite",
   "/app/campaigns/new":

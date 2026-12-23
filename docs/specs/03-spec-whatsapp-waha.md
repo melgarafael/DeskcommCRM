@@ -551,7 +551,7 @@ create index idx_webhook_events_external_id
   on public.webhook_events_log (organization_id, external_id)
   where external_id is not null;
 
--- RLS: super-admin lê tudo; tenant lê apenas o seu (via app, com filtro manual)
+-- RLS: segunda camada; o app lê pelo servidor, com filtro manual de organização
 alter table public.webhook_events_log enable row level security;
 create policy "webhook_events_log_tenant_read"
   on public.webhook_events_log for select
@@ -559,8 +559,9 @@ create policy "webhook_events_log_tenant_read"
     organization_id is not null
     and organization_id in (select organization_id from public.fn_user_org_ids())
   );
--- INSERT/UPDATE: apenas service role (handler de webhook)
-revoke insert, update, delete on public.webhook_events_log from anon, authenticated;
+-- Leitura e escrita: apenas service role. A linha guarda endereço de recebimento, cabeçalhos
+-- e corpo; a tela dos recebimentos lê pela rota, que pede `manager`.
+revoke all on public.webhook_events_log from anon, authenticated;
 ```
 
 ### 3.5 RLS — recap & policies extras
@@ -814,6 +815,8 @@ export class WahaClient {
 ### 4.4 Tratamento de erros
 
 `WahaError` carrega `code` semântico pra que callers decidam: retry (network/timeout/upstream_5xx) vs falha terminal (session_not_found/qr_not_available). O worker de envio (vide §7) usa essa classificação pra distinguir "retry com backoff" de "falha definitiva → mark message failed".
+
+Quando o WAHA já executou stop/start e a gravação do novo estado em `channel_sessions` falha, a rota de reconexão responde **`502 connection_sync_failed`** — código próprio, para não atribuir ao WAHA uma falha do banco do CRM. O `syncError` (code/message, com PII mascarada) vai para o log com o `requestId`, que também chega à tela.
 
 ---
 

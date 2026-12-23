@@ -23,7 +23,7 @@ Stack canônica (major; a versão exata é o `package.json`):
 
 Next.js 16 (App Router, Turbopack) · React 19 · TypeScript 6 estrito · Tailwind 4 (config em CSS) ·
 shadcn/ui (`new-york`) · Supabase (Postgres + Auth + Realtime + Storage) · Zod 4 · Vitest 4 ·
-Playwright 1 · Sentry 11 · WAHA 2026.7.2 (engine NOWEB) · Upstash Redis · Vercel AI Gateway
+Playwright 1 · Sentry 11 · WAHA 2026.11.1 (engine NOWEB) · Upstash Redis · Vercel AI Gateway
 (`@ai-sdk/anthropic|openai|google`).
 
 > As majors acima são verificadas contra o `package.json` por
@@ -94,7 +94,7 @@ disparar. Entrada do turno em `lib/agent-engine/agent/inbound-turn.ts`; diagrama
 | `workers/` | workers de `event_log` + crons |
 | `supabase/migrations/` | schema versionado · `supabase/baseline.sql` = o que o self-host aplica |
 | `proxy.ts` | middleware do Next 16 (auth de borda, `X-Request-Id`) |
-Idempotência de worker: `unique (organization_id, external_id)` + captura de `code === '23505'`.
+Idempotência de worker: `unique (organization_id, channel_session_id, external_id)` + captura de `code === '23505'`.
 Contrato completo em [`docs/specs/07-spec-events-workers.md`](docs/specs/07-spec-events-workers.md).
 
 ## Key Directories
@@ -445,12 +445,15 @@ itens envelhecem em ritmos diferentes, e o cabeçalho passava a mentir por todos
   (DoD 12). E o gate só vale em PR que alcança o `e2e` (regra em `scripts/pr-alcanca-o-e2e.sh`):
   o que pula as partes sai com `e2e` verde sem ter provado tela nenhuma, a da instalação fresca
   inclusive. O número e a contagem que ficavam aqui eram de uma fotografia de agosto.
-- Rate limit HTTP: `lib/auth/rate-limit.ts` cobre **login, signup, recuperação de senha e
-  aceite de convite** (contando por IP **e** por identificador hasheado); `checkRateLimit` cobre
+- Rate limit HTTP: `lib/auth/rate-limit.ts` cobre **login, signup, recuperação de senha,
+  aceite de convite, segundo fator e código de recuperação** (contando por IP **e** por
+  identificador hasheado), e `fn_limite_de_tentativas_do_auth` (migration 9791) aplica a régua
+  de senha e segundo fator dentro do GoTrue; `checkRateLimit` cobre
   o webhook de captação e outros pontos de `app/` e `lib/` (a régua abaixo lista). **Crons seguem sem.** O MCP conta em dois pontos:
   a recusa de token, antes da autenticação (`lib/mcp/auth.ts`, #1449), e o teto de chamadas de
   token válido — por token, por organização e de escrita, Spec 11 §7 (`lib/mcp/rate-limit.ts`,
-  #1446). Meça antes de agir:
+  #1446), mais o teto próprio da ferramenta que o declara (`tetoPorMinuto`; quais são:
+  `git grep -n 'tetoPorMinuto:' -- lib/mcp/tools`). Meça antes de agir:
   `grep -rln 'authRateLimited\|checkRateLimit(' app lib --include='*.ts' --include='*.tsx'`.
   Esta linha dizia "existe em 2 pontos; login e signup estão sem" — era o estado anterior à
   issue #64, e o `docs/threat-model.md` ainda carrega a versão velha, com nota de reauditoria.

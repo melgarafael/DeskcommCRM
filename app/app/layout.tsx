@@ -1,6 +1,6 @@
 import { InterfaceRefresh } from "@/hooks/auth/InterfaceRefresh";
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import {
   exigirProvaDeMfa,
   isMfaEnrolled,
@@ -12,6 +12,8 @@ import { DEFAULT_VISIBILITY_MODE, roleAtLeast, type VisibilityMode } from "@/lib
 import { clientePelaAgendaLigado, clientePelaVendaLigado } from "@/lib/schemas/settings";
 import { AuthProvider } from "@/hooks/auth/AuthProvider";
 import { ProvedorDeCoresDasEtiquetas } from "@/components/tags/CoresDasEtiquetas";
+import { AssistenteFlutuante } from "@/components/assistente-gerencial/AssistenteFlutuante";
+import { homeDaInterface } from "@/lib/navigation/interface";
 import { AppShell } from "./_components/AppShell";
 import { EstiloDaMarcaDaOrganizacao } from "./_components/EstiloDaMarcaDaOrganizacao";
 import { EstiloDoTemaDaExtensao } from "./_components/EstiloDoTemaDaExtensao";
@@ -31,16 +33,25 @@ import { modulosLigados } from "@/lib/instalacao/modulos";
 import { capacidadesLigadas } from "@/lib/organizacao/capacidades";
 import { modulosNaTela } from "@/lib/extensions/modulos-na-tela";
 import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
+import { redeSocialEmUso } from "@/lib/channels/social/em-uso";
 import { ehOperante } from "@/lib/organizacao/operante";
 import {
   ImpersonateBanner,
 } from "@/components/app/ImpersonateBanner";
 import { ConexaoCaidaBanner } from "@/components/app/ConexaoCaidaBanner";
+import { AtualizacaoAgendadaBanner } from "@/components/app/AtualizacaoAgendadaBanner";
+import { AtualizacaoAgendadaModal } from "@/components/app/AtualizacaoAgendadaModal";
 import { SaldoDaIaBanner } from "@/components/app/SaldoDaIaBanner";
+import { FaixaDeVersaoNova } from "@/components/app/FaixaDeVersaoNova";
 import { FaixaDaCobranca } from "@/components/cobranca/FaixaDaCobranca";
+import { FaixaDeRecado } from "@/components/recados/FaixaDeRecado";
 import { FaixasDeCima } from "@/components/shell/FaixasDeCima";
 import { faixaDaCobranca, type FaixaDaCobranca as Faixa } from "@/lib/cobranca/faixa";
+import { recadosNoCabecalho } from "@/lib/recados/painel";
 import { logger } from "@/lib/logger";
+import type { AtalhoDoMenu } from "@/lib/branding/atalhos-do-menu";
+import { atalhosDoMenu } from "@/lib/branding/atalhos-do-menu-leitura";
+import { AtalhosDoMenuProvider } from "@/lib/branding/atalhos-contexto";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { listarConexoesCaidas, type ConexaoCaida } from "@/lib/channels/health";
 import { VoiceCallProvider } from "@/components/voice/VoiceCallContext";
@@ -91,6 +102,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   let orgFuso: string | null = null;
   let enrolled = false;
   let needsMfaGate = false;
+  // Os atalhos externos da INSTALAÇÃO (até 3, `/admin/marca`): lidos uma vez por
+  // render, no MESMO `Promise.all` de cada ramo abaixo — nunca em fila. A leitura
+  // é memoizada por 30 s e nunca rejeita (`lib/branding/atalhos-do-menu-leitura.ts`).
+  let atalhos: AtalhoDoMenu[] = [];
 
   if (activeOrg) {
     const admin = createAdminClient();
@@ -148,7 +163,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
      *    aplica. Vigiado por
      *    `tests/unit/faixa-respeita-os-canais-do-atendente.test.tsx`.
      */
-    const [orgRes, conexoes, isEnrolled, mfaRequired, modulos, telefonia, conectados] = await Promise.all([
+    const [orgRes, conexoes, isEnrolled, mfaRequired, modulos, telefonia, redeSocial, conectados, atalhosLidos] = await Promise.all([
       admin
         .from("organizations")
         .select("onboarded_at, status, settings, timezone")
@@ -169,13 +184,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       // leia — o que se mede é o tronco SIP que esta empresa salvou. Entra no
       // mesmo `Promise.all`, então custa a consulta mais lenta, não uma espera.
       telefoniaEmUso(admin, activeOrg.orgId),
+      // #4075: conta social conectada — decide se o gatilho do comentário no
+      // Instagram aparece no editor de regras. Pela SESSÃO: a leitura de canal
+      // respeita a policy de quem pergunta, como a faixa de conexão caída.
+      redeSocialEmUso(daSessao, activeOrg.orgId),
       // Módulos CONECTADOS desta organização (Spec 33, F4): alimenta o grupo "Módulos" do menu e
       // o ⌘K. Uma vez por requisição, no mesmo `Promise.all`. Lado seguro: erro vira lista vazia
       // e o CRM segue inteiro.
       modulosNaTela(activeOrg.orgId, user.idioma ? { locale: user.idioma } : {}).catch(
         (): Awaited<ReturnType<typeof modulosNaTela>> => [],
       ),
+      atalhosDoMenu(),
     ]);
+    atalhos = atalhosLidos;
 
     const orgRow = orgRes.data;
     // Erro de leitura LANÇA: `orgRow` nulo passava por "sem onboarding pendente
@@ -251,7 +272,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       cliente_pela_venda: clientePelaVendaLigado(orgRow?.settings),
       modulos_ligados: modulos,
       // Mesma linha de `settings` já lida acima — nenhuma consulta a mais.
-      capacidades_ligadas: capacidadesLigadas(orgRow?.settings, modulos, telefonia),
+      capacidades_ligadas: capacidadesLigadas(orgRow?.settings, modulos, telefonia, redeSocial),
       // Só slug e título descem ao navegador; o endereço do serviço fica no servidor.
       modulos_conectados: conectados.map((m) => ({ slug: m.slug, titulo: m.titulo })),
     };
@@ -334,10 +355,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       activeOrg = { ...activeOrg, marca: marcaDoTenant };
     }
   } else {
-    const [isEnrolled, mfaRequired] = await Promise.all([
+    const [isEnrolled, mfaRequired, atalhosLidos] = await Promise.all([
       isMfaEnrolled(),
       requiresMfa(undefined, user.is_platform_admin, user.id, undefined),
+      atalhosDoMenu(),
     ]);
+    atalhos = atalhosLidos;
     enrolled = isEnrolled;
     needsMfaGate = mfaRequired;
   }
@@ -346,6 +369,33 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // de quem a política obriga a cadastrar; isto, de quem JÁ tem fator e ainda
   // não o provou nesta sessão — com ou sem política.
   await exigirProvaDeMfa();
+
+  // A entrada `/app` redireciona AQUI, e não só em `page.tsx`: a página vive
+  // dentro do Suspense de `loading.tsx`, e um `redirect()` ali sai DEPOIS de o
+  // Next ter respondido 200 com a casca — vira redireção no navegador, segundo
+  // documento, e as chamadas do primeiro são abortadas. O layout fica fora
+  // dessa fronteira, então aqui ainda dá 307. Depois de todas as guardas acima,
+  // para nenhuma delas (onboarding, suspensão, MFA) ser pulada.
+  //
+  // SÓ na carga de documento, que o navegador marca com `Sec-Fetch-Dest:
+  // document` (Fetch Metadata). Num pedido RSC — navegação do cliente, prefetch,
+  // e o `redirect("/app")` de uma Server Action, que o Next busca por dentro — o
+  // redirect no layout entrou em laço: medido depois do login, 1.346 pedidos a
+  // `/app/inbox` abortados com `ERR_INSUFFICIENT_RESOURCES` (provável: o roteador
+  // reusa nas rotas irmãs o layout que guardou com o redirect). Filtrar pelo
+  // cabeçalho `rsc` NÃO bastou — a resposta da Server Action seguiu trazendo o
+  // redirect do layout e o laço continuou. Fora da carga de documento, quem
+  // redireciona segue sendo `page.tsx`, como antes.
+  const pedido = await headers();
+  if (pedido.get("x-pathname") === "/app" && pedido.get("sec-fetch-dest") === "document") {
+    redirect(
+      homeDaInterface(
+        activeOrg?.interface_settings,
+        user.is_platform_admin && !user.support,
+        activeOrg?.role ?? null,
+      ),
+    );
+  }
 
   // Read sidebar collapsed state SSR to avoid flash.
   const store = await cookies();
@@ -361,16 +411,34 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // ou seja: o painel é IRMÃO do `AppShell`, não filho dele. Um provedor por
   // dentro do `VoiceCallProvider` deixaria o painel de fora — ele declararia o
   // que ocupa e ninguém descontaria, que é exatamente o defeito da #1305.
+  // Os recados de quem mantém o sistema: decidido AQUI, no servidor, para o
+  // cabeçalho não pular e para o navegador de quem não vê não pedir rota
+  // nenhuma. Com o canal dormente (sem chave), é `false` sem tocar no banco;
+  // com ele ativo, só o dono da instalação paga a leitura.
+  const comRecados = await recadosNoCabecalho(user);
+
   const shell = (
     <ProvedorDaOcupacaoDoRodape>
+      <AtalhosDoMenuProvider atalhos={atalhos}>
       <VoiceCallProvider>
         <AppShell
           sidebarCollapsed={collapsed}
           podeAtender={Boolean(activeOrg && roleAtLeast(activeOrg.role, "agent"))}
+          recados={comRecados}
         >
           {children}
         </AppShell>
+        {activeOrg?.capacidades_ligadas?.includes("assistente_do_crm") &&
+          user.support?.access_mode !== "support_readonly" &&
+          roleAtLeast(activeOrg.role, "manager") && (
+            <AssistenteFlutuante
+              key={`${activeOrg.orgId}:${user.id}`}
+              organizacao={activeOrg.orgId}
+              usuario={user.id}
+            />
+          )}
       </VoiceCallProvider>
+      </AtalhosDoMenuProvider>
     </ProvedorDaOcupacaoDoRodape>
   );
 
@@ -418,8 +486,22 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <ImpersonateBanner impersonating={impersonating} />
           <ConexaoCaidaBanner caidas={conexoesCaidas} />
           <SaldoDaIaBanner />
+          <AtualizacaoAgendadaBanner />
           {faixa !== null && <FaixaDaCobranca faixa={faixa} fuso={orgFuso} />}
+          {/* Montada UMA vez, e só para quem vê recados. A de segurança e a de
+              estreia empilham; as outras esperam o topo livre. */}
+          {comRecados && <FaixaDeRecado />}
+          {/* Sempre a ÚLTIMA: não disputa o topo com os avisos de cobrança e de conexão. */}
+          <FaixaDeVersaoNova versaoCarregada={process.env.APP_VERSION ?? ""} />
         </FaixasDeCima>
+        {/* Sempre montado: quem tem o cadastro obrigatório de MFA por fazer não
+            recebe o modal (a faixa já avisa), e o modal TRAVA essa decisão no
+            primeiro render — a revalidação da Server Action de cadastro vira
+            `enrolled` e abriria o modal por cima dos códigos de recuperação. */}
+        <AtualizacaoAgendadaModal
+          suporte={!!user.support}
+          mfaPendente={needsMfaGate && !enrolled}
+        />
         {needsMfaGate ? (
           // Gate always mounted for MFA-required roles; it latches the blocking
           // decision client-side so the enroll Server Action's revalidation

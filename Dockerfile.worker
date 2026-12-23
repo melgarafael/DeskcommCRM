@@ -10,6 +10,21 @@ LABEL org.opencontainers.image.source="https://github.com/melgarafael/DeskcommCR
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.title="DeskcommCRM worker"
 
+# ffmpeg: o follow-up (`followup_turn`) envia pelo MESMO `sendMessageHandler` do
+# app, no processo do worker — e num canal `opus-only` o áudio publicado por URL
+# é convertido para ogg/opus antes do envelope (`nota-de-voz-por-url.ts`). O
+# conversor chama `ffmpeg` pelo PATH (`voice-transcode.ts`); sem o binário ele
+# devolve o original, o log registra `messages.send.audio_por_url_sem_conversao`
+# e a mensagem chega como ANEXO em vez de nota de voz. O envio NÃO morre, e é
+# por isso que a falta do binário nunca apareceu como erro: só no formato que o
+# destinatário recebe (#5990).
+#
+# Mesma receita da imagem do app (`Dockerfile`, estágio runner): Alpine,
+# `--no-cache`, sem pin de versão — duas receitas divergem na primeira mudança.
+# Acima das camadas caras (`pnpm install` / `COPY . .`) de propósito: abaixo
+# delas o `apk add` de dezenas de MB seria refeito a cada commit.
+RUN apk add --no-cache ffmpeg
+
 # pnpm fixado na versão do lockfile do repo (pnpm 10 bloquearia build scripts).
 RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
 

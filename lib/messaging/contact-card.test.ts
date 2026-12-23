@@ -16,6 +16,13 @@ describe("contact-card", () => {
     expect(parsed?.phone_number).toBe("+5511999887766");
   });
 
+  it("buildVcard escapa `;` e `,` do nome e o parse desescapa na volta", () => {
+    const vcard = buildVcard("Silva; Filhos, Ltda.", "+551****7766");
+    expect(vcard).toContain(String.raw`FN:Silva\; Filhos\, Ltda.`);
+    expect(vcard).toContain(String.raw`N:Silva\; Filhos\, Ltda.;;;;`);
+    expect(parseVcard(vcard)?.name).toBe("Silva; Filhos, Ltda.");
+  });
+
   it("parseVcard reconhece telefone agrupado do WhatsApp", () => {
     const vcard = "BEGIN:VCARD\nVERSION:3.0\nFN:Maria Sant Projetista\nitem1.TEL;waid=5511968914004:+55 11 96891-4004\nEND:VCARD";
     expect(parseVcard(vcard)).toEqual({ name: "Maria Sant Projetista", phone_number: "+55 11 96891-4004" });

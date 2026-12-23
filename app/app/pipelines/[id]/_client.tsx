@@ -6,6 +6,8 @@ import { useT } from "@/hooks/i18n/useT";
 import { useBoard } from "@/hooks/kanban/useBoard";
 import { useDensidadeDoQuadro } from "@/hooks/kanban/useDensidadeDoQuadro";
 import { useCorDaEtapaNoQuadro } from "@/hooks/kanban/useCorDaEtapaNoQuadro";
+import { CoresDosCanaisProvider } from "@/hooks/channels/useCoresDosCanais";
+import { ChatFlutuanteProvider } from "@/components/kanban/chat-flutuante/ChatFlutuante";
 
 function formatError(err: unknown, t: (texto: string) => string): string {
   if (err instanceof Error) return err.message;
@@ -31,16 +33,24 @@ import { BulkActionBar } from "@/components/kanban/BulkActionBar";
 import { NewLeadDialog } from "@/components/kanban/NewLeadDialog";
 import { Button } from "@/components/ui/button";
 import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus } from "@/lib/ui/icons";
+import { DotsThree, Plus } from "@/lib/ui/icons";
 import type { LeadFilters } from "@/lib/kanban/filters";
 import { applyFilters, filtersFromParams, filtersToParams } from "@/lib/kanban/filters";
 import type { Pipeline, Stage } from "@/lib/kanban/types";
+import { camposDoFunil } from "@/lib/leads/campos-do-funil";
 import { categoriaDoMotivo } from "@/lib/leads/motivos-de-perda-do-funil";
 import { hrefDaPaginaDoNegocio } from "@/lib/leads/pagina-do-negocio";
 import { ROLE_RANK, type Role } from "@/lib/auth/types";
@@ -244,11 +254,26 @@ export function PipelinePageClient({
     const settings = data?.pipeline.settings;
     return (motivo: string) => categoriaDoMotivo(motivo, settings);
   }, [data?.pipeline.settings]);
+  /**
+   * Os campos do funil que a busca do quadro consulta (#6412, fatia 1): a
+   * definição diz o tipo do campo e os rótulos das opções; o card guarda só o
+   * valor. Lido do mesmo `settings` do funil que o payload do quadro já traz.
+   */
+  const camposDaBusca = useMemo(
+    () => camposDoFunil(data?.pipeline.settings),
+    [data?.pipeline.settings],
+  );
   // `useMemo` (#4788): um array novo a cada render (tecla da busca, clique de
   // seleção) chegava ao quadro como `leads` novo e redesenhava todos os cards.
   const filteredLeads = useMemo(
-    () => (data ? applyFilters(data.leads, filters, { categoriaDo }) : []),
-    [data, filters, categoriaDo],
+    () =>
+      data
+        ? applyFilters(data.leads, filters, {
+            categoriaDo,
+            camposDoFunil: camposDaBusca,
+          })
+        : [],
+    [data, filters, categoriaDo, camposDaBusca],
   );
   // NÃO é a conta do FilterBar: o seletor de filtro lista as três caixas
   // (`marcadoresDoCard`: negócio, contato e conversa), e esta lista, a da tag em
@@ -285,8 +310,29 @@ export function PipelinePageClient({
   const nomeAtual = data?.pipeline.name ?? initialName;
   // Um funil só = nada para trocar: o seletor seria ruído permanente.
   const podeTrocar = funis.length > 1;
+  /**
+   * A PORTA DE VOLTA QUANDO HÁ UM FUNIL SÓ (#5769).
+   *
+   * `/app/kanban` passou a abrir ESTE quadro quando a organização tem um único
+   * funil vivo — e a lista é onde se cria o segundo funil, se importa planilha
+   * e se tira funil da gaveta (o "Cuidado" do corpo da issue). Sem esta saída,
+   * quem administra ficaria preso no quadro. `?lista=1` é o endereço que a
+   * página respeita; o link aparece para agent+, o mesmo critério do
+   * `podeImportar` de `app/app/kanban/page.tsx`: quem atende também tem o que
+   * fazer na lista (importar planilha só existe lá), e a instalação fresca
+   * nasce com UM funil — sem o link, o atendente perdia o caminho até a
+   * importação. Para viewer, que não importa nem gerencia, é ruído.
+   */
+  const verTodosOsFunis = !podeTrocar && !arquivado && ROLE_RANK[role] >= ROLE_RANK.agent;
 
   return (
+    // #5469: a cor de cada número nasce UMA vez por tela e desce por contexto
+    // até o rótulo do canal no card — a mesma cor da Inbox para o mesmo número.
+    <CoresDosCanaisProvider>
+    {/* O chat flutuante (responder sem sair do quadro) vale para a tela do
+        funil inteira: o card pede, a janela aparece por cima, e fechar não
+        navega — rolagem, filtros e funil ficam como estavam. */}
+    <ChatFlutuanteProvider pipelineId={pipelineId}>
     <div
       // O QUADRO CABE NA TELA. A página rolava com a janela: o quadro media o
       // que media a coluna mais comprida, e a barra de rolagem horizontal ficava
@@ -310,7 +356,7 @@ export function PipelinePageClient({
       // `components/inbox/InboxLayout.tsx`, e é o que o gate
       // `tests/unit/altura-fixa-le-a-reserva-do-rodape.test.ts` cobra: altura
       // fixa não desconta número próprio, lê a reserva.
-      className="flex h-[calc(100dvh-3.5rem-var(--space-6)-max(var(--space-6),var(--rodape-ocupado,0px)))] min-h-[28rem] flex-col gap-4"
+      className="flex h-[calc(100dvh-3.5rem-var(--space-6)-max(var(--space-6),var(--rodape-ocupado,0px)))] min-h-[28rem] flex-col gap-2 md:gap-4"
       // OBSERVÁVEL de propósito, e é a razão de existir desta linha: "a
       // assinatura morreu" e "nada aconteceu" produzem o MESMO silêncio na
       // tela, e sem este valor nem o produto nem o teste conseguem separar as
@@ -330,11 +376,23 @@ export function PipelinePageClient({
       data-refetch-divergencias={seguranca.divergencias}
       data-refetch-em={seguranca.ultimaVerificacao ?? ""}
     >
-      {/* `flex-col` no mobile: nome de funil comprido (é texto livre, sem
-          limite curto) + botão na mesma linha sem quebra empurrava o botão pra
-          fora da viewport em telas estreitas. De `sm:` pra cima volta a ser
-          uma linha só, como sempre foi. */}
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* #6466: no celular o cabeçalho vira UMA linha — nome do funil, abas,
+          menu «⋯» — para o quadro começar mais alto. O `flex-nowrap` é o que
+          impede as abas de caírem para a segunda linha (o nome trunca). De
+          `md:` para cima o desenho é o mesmo de sempre, com as ações visíveis.
+
+          #6562: entre `md` e `lg` (768–1023 px) a janela é larga o bastante
+          para sair do desenho de celular mas a barra lateral ainda come 240 px.
+          Com o cabeçalho em `flex-nowrap` e as ações em `shrink-0`, o título
+          encolhia até largura ZERO e «Novo negócio» saía da tela. Nessa faixa o
+          cabeçalho passa a QUEBRAR em duas linhas: o título fica na primeira e o
+          grupo de ações desce inteiro para a segunda, onde também pode encolher
+          e quebrar por dentro. Em `lg:` (1024 px ou mais) o `flex-nowrap` de
+          sempre volta — o desktop não muda. */}
+      <header
+        data-testid="cabecalho-do-funil"
+        className="flex flex-nowrap items-center gap-2 md:flex-wrap md:justify-between md:gap-3 lg:flex-nowrap"
+      >
         {/*
           O TÍTULO É O SELETOR. Com um funil só, `h1` puro (nada para trocar);
           com vários, o gatilho do `Select` veste o título e o `h1` real vai
@@ -342,36 +400,43 @@ export function PipelinePageClient({
           o leitor de tela perde o título da página. Trocar zera a query
           string: filtro de um funil aplicado no outro é resultado fantasma.
         */}
-        <h1
-          className={
-            podeTrocar ? "sr-only" : "min-w-0 truncate text-2xl font-semibold tracking-tight"
-          }
-        >
-          {nomeAtual}
-        </h1>
-        {podeTrocar && (
-          <Select
-            value={funis.some((f) => f.id === pipelineId) ? pipelineId : undefined}
-            onValueChange={(id) => {
-              if (id !== pipelineId) router.push(`/app/pipelines/${id}`);
-            }}
+        {/* #6466: no celular nome+seletor é o item que encolhe (`flex-1 min-w-0`)
+            e fica entre a borda e as abas; no desktop `md:contents` devolve os
+            dois como filhos diretos do cabeçalho, exatamente como antes. */}
+        <div className="flex min-w-0 flex-1 items-center md:contents">
+          <h1
+            className={
+              podeTrocar
+                ? "sr-only"
+                : "min-w-0 max-md:flex-1 truncate text-2xl font-semibold tracking-tight"
+            }
           >
-            <SelectTrigger
-              aria-label={`${t("Trocar de funil")}: ${nomeAtual}`}
-              data-testid="trocar-funil"
-              className="h-auto w-auto max-w-full min-w-0 gap-1.5 border-0 bg-transparent p-0 text-2xl font-semibold tracking-tight shadow-none focus:ring-1 focus:ring-ring sm:max-w-[60%] [&>span]:truncate"
+            {nomeAtual}
+          </h1>
+          {podeTrocar && (
+            <Select
+              value={funis.some((f) => f.id === pipelineId) ? pipelineId : undefined}
+              onValueChange={(id) => {
+                if (id !== pipelineId) router.push(`/app/pipelines/${id}`);
+              }}
             >
-              <SelectValue placeholder={nomeAtual} />
-            </SelectTrigger>
-            <SelectContent>
-              {funis.map((f) => (
-                <SelectItem key={f.id} value={f.id} data-testid={`trocar-funil-opcao-${f.id}`}>
-                  {f.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
+              <SelectTrigger
+                aria-label={`${t("Trocar de funil")}: ${nomeAtual}`}
+                data-testid="trocar-funil"
+                className="h-auto w-auto max-w-full min-w-0 max-md:flex-1 gap-1.5 border-0 bg-transparent p-0 text-2xl font-semibold tracking-tight shadow-none focus:ring-1 focus:ring-ring sm:max-w-[60%] [&>span]:truncate"
+              >
+                <SelectValue placeholder={nomeAtual} />
+              </SelectTrigger>
+              <SelectContent>
+                {funis.map((f) => (
+                  <SelectItem key={f.id} value={f.id} data-testid={`trocar-funil-opcao-${f.id}`}>
+                    {f.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
         {/*
           AS ABAS DO FUNIL (#2770, #3172), ao lado do quadro. O seletor fica no
           cabeçalho e não dentro do conteúdo: quem troca de visão está mudando
@@ -383,7 +448,23 @@ export function PipelinePageClient({
           (#3172, item 4 do CR), e é o endereço que faz a aba ser alcançável sem
           passar pelo quadro.
         */}
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        {/* #6562: entre `md` e `lg` o grupo de ações pode encolher
+            (`min-w-0`/`shrink`) para caber na área de conteúdo e quebrar por
+            dentro; de `lg:` para cima volta o `shrink-0` de sempre, com as ações
+            numa linha só. */}
+        <div
+          data-testid="acoes-do-cabecalho"
+          className="flex shrink-0 flex-wrap items-center justify-end gap-2 max-md:contents max-lg:min-w-0 max-lg:shrink"
+        >
+          {verTodosOsFunis && (
+            <Link
+              href="/app/kanban?lista=1"
+              data-testid="ir-para-todos-os-funis"
+              className="text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline max-md:hidden"
+            >
+              {t("Todos os funis")}
+            </Link>
+          )}
           {/* A DENSIDADE DOS CARDS (issue #3461, item 2) mora AO LADO das abas
               da visão, e só no Quadro: é a mesma família de escolha ("como eu
               olho este funil"), mas ela não muda o que se vê — muda quanto cabe.
@@ -398,6 +479,7 @@ export function PipelinePageClient({
               title={t("Cards compactos")}
               data-testid="densidade-do-quadro"
               onClick={alternarDensidade}
+              className="max-md:hidden"
             >
               {t("Compacta")}
             </Button>
@@ -413,6 +495,7 @@ export function PipelinePageClient({
               title={t("Pintar a coluna com a cor da etapa")}
               data-testid="cor-da-etapa-no-quadro"
               onClick={alternarCorNaColuna}
+              className="max-md:hidden"
             >
               {t("Cor na coluna")}
             </Button>
@@ -422,7 +505,10 @@ export function PipelinePageClient({
               funil que não recebe mais escrita seria a mesma promessa falsa
               que o "Novo negócio" apagado. Por isso as abas nem aparecem. */}
           {!arquivado && (
-            <div className="flex items-center gap-0.5 rounded-md border bg-muted p-0.5">
+            <div
+              data-testid="abas-da-visao"
+              className="flex items-center gap-0.5 rounded-md border bg-muted p-0.5 max-md:shrink-0"
+            >
               <button
                 type="button"
                 data-testid="visao-quadro"
@@ -467,6 +553,56 @@ export function PipelinePageClient({
               </button>
             </div>
           )}
+          {/* #6466: no celular as ações secundárias (Todos os funis, Compacta,
+              Cor na coluna) moram no menu «⋯» — a mesma saída do Inbox #5465.
+              Funil arquivado também ganha o menu: «Compacta» e «Cor na coluna»
+              são preferências de leitura, e na main elas aparecem no quadro
+              arquivado; sem o menu, no celular elas ficariam sem lugar.
+              «Todos os funis» já some ali (`verTodosOsFunis` exige
+              `!arquivado`). `md:hidden`: no computador os botões de sempre
+              continuam à vista. */}
+          {(verTodosOsFunis || visao === "quadro") && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t("Mais ações")}
+                  data-testid="menu-do-funil"
+                  className="h-9 w-9 shrink-0 md:hidden"
+                >
+                  <DotsThree size={20} aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {verTodosOsFunis && (
+                  <DropdownMenuItem asChild>
+                    <Link href="/app/kanban?lista=1" data-testid="menu-todos-os-funis">
+                      {t("Todos os funis")}
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+                {visao === "quadro" && (
+                  <DropdownMenuCheckboxItem
+                    checked={cardsCompactos}
+                    onCheckedChange={alternarDensidade}
+                    data-testid="menu-compacta"
+                  >
+                    {t("Compacta")}
+                  </DropdownMenuCheckboxItem>
+                )}
+                {visao === "quadro" && (
+                  <DropdownMenuCheckboxItem
+                    checked={corNaColuna}
+                    onCheckedChange={alternarCorNaColuna}
+                    data-testid="menu-cor-na-coluna"
+                  >
+                    {t("Cor na coluna")}
+                  </DropdownMenuCheckboxItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           {/* O portão do diálogo é a EXISTÊNCIA DE ETAPA, não a de quadro: numa
               tela aberta direto na Lista (#3172, item 4 do CR) não há quadro, e
               um botão apagado ao lado de uma lista que abriu seria dizer que a
@@ -475,7 +611,18 @@ export function PipelinePageClient({
             <Button
               onClick={() => setNewOpen(true)}
               disabled={etapasIniciais.length === 0}
-              className="shrink-0"
+              data-testid="novo-negocio"
+              className={cn(
+                "shrink-0",
+                // #6466: no celular vira botão flutuante. Com cards marcados
+                // ele some para não cobrir a BulkActionBar (sticky no rodapé);
+                // no computador nada muda.
+                selectedIds.length > 0 && "max-md:hidden",
+                "max-md:fixed max-md:right-4 max-md:z-40 max-md:rounded-full max-md:shadow-lg",
+              )}
+              style={{
+                bottom: "calc(env(safe-area-inset-bottom) + var(--rodape-ocupado, 0px) + 1rem)",
+              }}
             >
               <Plus size={16} className="mr-2" /> {t("Novo negócio")}
             </Button>
@@ -490,7 +637,7 @@ export function PipelinePageClient({
           {t(
             "Este funil está arquivado: o quadro abre em leitura, e nada aqui grava até você tirá-lo do arquivo em Funis.",
           )}{" "}
-          <Link href="/app/kanban" className="underline" data-testid="funil-arquivado-ir-para-funis">
+          <Link href="/app/kanban?lista=1" className="underline" data-testid="funil-arquivado-ir-para-funis">
             {t("Funis")}
           </Link>
         </p>
@@ -592,5 +739,7 @@ export function PipelinePageClient({
         />
       )}
     </div>
+    </ChatFlutuanteProvider>
+    </CoresDosCanaisProvider>
   );
 }

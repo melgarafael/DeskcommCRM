@@ -15,6 +15,7 @@
  * A prévia do público fica ao lado do filtro, e não depois: o número que o
  * operador precisa ver antes de apertar é "quantas pessoas isto pega".
  */
+import { NativeSelect } from "@/components/ui/native-select";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
@@ -30,10 +31,21 @@ import {
 } from "@/hooks/campanhas/useCampanhas";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useT } from "@/hooks/i18n/useT";
+import { useDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
+import { ArquivoDaCampanha } from "@/components/campaigns/ArquivoDaCampanha";
+import { ImportContactsDialog } from "@/components/contacts/ImportContactsDialog";
 import { SeletorDeVariavel } from "@/components/variaveis/SeletorDeVariavel";
 import { PreviaComValores } from "@/components/variaveis/PreviaComValores";
+import {
+  acrescentarEtiqueta,
+  etiquetaDaLeva as gerarEtiquetaDaLeva,
+} from "@/lib/campanhas/leva-da-planilha";
+import type { MidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 
+import { JanelaDeEnvio, janelaIncompleta } from "../_components/JanelaDeEnvio";
+import { ConteudoDoEmail } from "../_components/ConteudoDoEmail";
+import { EtiquetasDoPublico, etiquetasDoFiltro } from "../_components/EtiquetasDoPublico";
 import {
   ModeloDaCampanha,
   variaveisIncompletas,
@@ -49,22 +61,52 @@ import {
 export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean }) {
   const t = useT();
   const router = useRouter();
-  const canais = useChannelSessions();
+  // A lista de números vem por react-query e o SSR nunca a tem; o shell
+  // (`ConnectionHealthDot`) busca a mesma consulta antes de esta página
+  // hidratar. Quando ela chegava primeiro, as `<option>` nasciam num render
+  // comparado com um HTML só com "Escolha um número" (React #418) — o mesmo
+  // caso do seletor do Inbox (#6697). Ver `hooks/ui/useDepoisDeMontar.ts`.
+  const depoisDeMontar = useDepoisDeMontar();
+  const sessoes = useChannelSessions();
+  const canais = { data: depoisDeMontar ? sessoes.data : undefined };
   const criar = useCriarCampanha();
-  const previa = usePreviaDaAudiencia();
+  const consulta = usePreviaDaAudiencia();
 
   const [nome, setNome] = useState("");
   const [canal, setCanal] = useState("");
   const [baseLegal, setBaseLegal] = useState<"consent" | "legitimate_interest">("consent");
   const [liaRef, setLiaRef] = useState("");
   const [comAlgumaTag, setComAlgumaTag] = useState("");
+  // O texto AINDA digitado nos campos de etiquetas, sem Enter: conta na prévia e
+  // no salvar, como o `<Input>` antigo em que o valor do campo era o filtro.
+  const [pendenteComAlgumaTag, setPendenteComAlgumaTag] = useState<string | null>(null);
+  /**
+   * #5649 — a planilha de fora entra pela porta da importação de Contatos e
+   * deixa em cada contato uma etiqueta única da leva; é por ela que o público
+   * desta campanha é recortado. O estado fica aqui porque a leva é DA TELA: a
+   * mesma etiqueta vale para todas as planilhas que a pessoa subir enquanto
+   * monta esta campanha, e o resumo conta quem entrou.
+   */
+  const [planilhaAberta, setPlanilhaAberta] = useState(false);
+  const [etiquetaDaLeva, setEtiquetaDaLeva] = useState("");
+  // #6227 — o resumo da leva mostra QUEM ENTROU na lista (ganharam a etiqueta
+  // dela: os novos e, com "acrescentar etiquetas", os que já existiam), e não
+  // só os contatos criados.
+  const [leva, setLeva] = useState<{
+    importados: number;
+    jaExistiam: number;
+    entraramNaLista: number;
+  } | null>(null);
   const [semTags, setSemTags] = useState("");
+  const [pendenteSemTags, setPendenteSemTags] = useState<string | null>(null);
   const [semInteracao, setSemInteracao] = useState("");
   const [limite, setLimite] = useState("100");
   const [texto, setTexto] = useState("");
+  /** #5310: a mídia do número por QR — referência devolvida pela rota de upload. */
+  const [midia, setMidia] = useState<MidiaDaAbordagem | undefined>(undefined);
   const [intervalo, setIntervalo] = useState("");
-  const [janelaInicio, setJanelaInicio] = useState("");
-  const [janelaFim, setJanelaFim] = useState("");
+  const [intervaloMax, setIntervaloMax] = useState("");
+  const [janela, setJanela] = useState({ inicio: "", fim: "" });
   const [tetoDiario, setTetoDiario] = useState("");
   const [tetoHorario, setTetoHorario] = useState("");
   const [extras, setExtras] = useState<string[]>([]);
@@ -118,14 +160,14 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
 
   const filtro = useMemo(
     () => ({
-      com_alguma_tag: listar(comAlgumaTag),
-      sem_tags: listar(semTags),
+      com_alguma_tag: etiquetasDoFiltro(comAlgumaTag, pendenteComAlgumaTag),
+      sem_tags: etiquetasDoFiltro(semTags, pendenteSemTags),
       sem_interacao_ha_dias: semInteracao ? Number(semInteracao) : null,
       funis: funilDoPublico ? [funilDoPublico] : [],
       etapas: etapaDoPublico ? [etapaDoPublico] : [],
       limite: Number(limite) || 100,
     }),
-    [comAlgumaTag, semTags, semInteracao, funilDoPublico, etapaDoPublico, limite],
+    [comAlgumaTag, semTags, pendenteComAlgumaTag, pendenteSemTags, semInteracao, funilDoPublico, etapaDoPublico, limite],
   );
 
   const temCriterio =
@@ -135,56 +177,118 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
     filtro.etapas.length > 0 ||
     filtro.sem_interacao_ha_dias !== null;
 
+  const pedidoDaPrevia = useMemo(
+    () => ({
+      audience_filter: filtro,
+      message_body: ehOficial ? "" : texto,
+      ...(canalDeEmail ? { canal: "email" as const } : {}),
+      ...(ehOficial && modelo
+        ? {
+            modelo: {
+              channel_session_id: canal,
+              name: modelo.name,
+              language: modelo.language,
+              variables: modelo.variables,
+            },
+          }
+        : {}),
+    }),
+    [filtro, texto, canalDeEmail, canal, ehOficial, modelo],
+  );
+  // A pending or completed preview belongs only to the request that produced it.
+  const previa =
+    consulta.variables && consulta.variables !== pedidoDaPrevia
+      ? { isPending: false, data: undefined }
+      : consulta;
+
   const podeSalvar =
+    (canalDeEmail || !janelaIncompleta(janela)) &&
     nome.trim() !== "" &&
     (canalDeEmail ? assunto.trim() !== "" && texto.trim() !== "" : canal !== "") &&
-    (ehOficial ? modeloPronto : texto.trim() !== "") &&
+    // Com mídia, o texto vira legenda: a campanha pode sair sem legenda nenhuma.
+    (ehOficial ? modeloPronto : texto.trim() !== "" || midia !== undefined) &&
     !broadcastTravado &&
     temCriterio &&
     (baseLegal !== "legitimate_interest" || liaRef.trim() !== "");
 
+  /**
+   * #5649 — abre o MESMO diálogo de Contatos › Importar CSV, com a etiqueta da
+   * leva. A etiqueta nasce uma vez por tela: subir uma segunda planilha soma
+   * contatos à mesma lista, em vez de trocar o recorte e deixar de fora quem já
+   * tinha entrado.
+   */
+  function abrirPlanilha() {
+    setEtiquetaDaLeva((atual) => atual || gerarEtiquetaDaLeva());
+    setPlanilhaAberta(true);
+  }
+
+  function aoImportarDaLeva(d: {
+    importados: number;
+    jaExistiam: number;
+    entraramNaLista: number;
+    etiqueta: string | null;
+  }) {
+    setLeva({ importados: d.importados, jaExistiam: d.jaExistiam, entraramNaLista: d.entraramNaLista });
+    // Even an import with zero inserts can tag existing contacts under the same filter.
+    consulta.reset();
+    const tag = d.etiqueta ?? etiquetaDaLeva;
+    // O público passa a ser a leva; o que a pessoa já tinha digitado continua
+    // valendo (a lista é a UNIÃO dos critérios, então a etiqueta só acrescenta).
+    if (tag) setComAlgumaTag((atual) => acrescentarEtiqueta(atual, tag));
+  }
+
   async function salvar() {
-    const criada = await criar.mutateAsync({
-      name: nome.trim(),
-      // Sem número, o canal é e-mail: `channel_session_id` fica de fora (o
-      // esquema recusa número junto com `canal: "email"`), e o conteúdo é
-      // assunto + corpo — a mesma conferência que a prévia usa.
-      ...(canalDeEmail
-        ? {
-            canal: "email" as const,
-            message_mode: "email" as const,
-            email_subject: assunto.trim(),
-            message_body: texto.trim(),
-            channel_session_ids: [],
-          }
-        : {
-            channel_session_id: canal,
-            ...(ehOficial && modelo
-              ? {
-                  message_mode: "template" as const,
-                  provider_template_name: modelo.name,
-                  provider_template_language: modelo.language,
-                  provider_template_variables: modelo.variables,
-                }
-              : { message_body: texto.trim() }),
-            channel_session_ids: ehOficial ? [] : extras,
-          }),
-      base_legal: baseLegal,
-      lia_ref: liaRef.trim() || null,
-      audience_filter: filtro,
-      // Na rápida o intervalo não vale (a rajada tem o próprio espaçamento); no
-      // broadcast a tela não oferece os máximos da campanha: a lista sai inteira,
-      // e quem freia é o teto diário do número (`tetoDaTransmissao`).
-      intervalo_segundos: intervalo && velocidadeEfetiva === "gradual" ? Number(intervalo) : null,
-      velocidade: velocidadeEfetiva,
-      janela_inicio_hora: janelaInicio ? Number(janelaInicio) : null,
-      janela_fim_hora: janelaFim ? Number(janelaFim) : null,
-      teto_diario: tetoDiario && !emBroadcast ? Number(tetoDiario) : null,
-      teto_horario: tetoHorario && !emBroadcast ? Number(tetoHorario) : null,
-      pipeline_id: funil || null,
-      stage_id: etapa || null,
-      agent_id: agente || null,
-    });
+    let criada: Awaited<ReturnType<typeof criar.mutateAsync>>;
+    try {
+      criada = await criar.mutateAsync({
+        name: nome.trim(),
+        // Sem número, o canal é e-mail: `channel_session_id` fica de fora (o
+        // esquema recusa número junto com `canal: "email"`), e o conteúdo é
+        // assunto + corpo — a mesma conferência que a prévia usa.
+        ...(canalDeEmail
+          ? {
+              canal: "email" as const,
+              message_mode: "email" as const,
+              email_subject: assunto.trim(),
+              message_body: texto.trim(),
+              channel_session_ids: [],
+            }
+          : {
+              channel_session_id: canal,
+              ...(ehOficial && modelo
+                ? {
+                    message_mode: "template" as const,
+                    provider_template_name: modelo.name,
+                    provider_template_language: modelo.language,
+                    provider_template_variables: modelo.variables,
+                  }
+                : { message_body: texto.trim(), ...(midia ? { midia } : {}) }),
+              channel_session_ids: ehOficial ? [] : extras,
+            }),
+        base_legal: baseLegal,
+        lia_ref: liaRef.trim() || null,
+        audience_filter: filtro,
+        // Na rápida o intervalo não vale (a rajada tem o próprio espaçamento); no
+        // broadcast a tela não oferece os máximos da campanha: a lista sai inteira,
+        // e quem freia é o teto diário do número (`tetoDaTransmissao`).
+        intervalo_segundos: intervalo && velocidadeEfetiva === "gradual" ? Number(intervalo) : null,
+        intervalo_max_segundos:
+          intervalo && intervaloMax && velocidadeEfetiva === "gradual" ? Number(intervaloMax) : null,
+        velocidade: velocidadeEfetiva,
+        janela_inicio_hora: !canalDeEmail && janela.inicio ? Number(janela.inicio) : null,
+        janela_fim_hora: !canalDeEmail && janela.fim ? Number(janela.fim) : null,
+        teto_diario: tetoDiario && !emBroadcast ? Number(tetoDiario) : null,
+        teto_horario: tetoHorario && !emBroadcast ? Number(tetoHorario) : null,
+        pipeline_id: funil || null,
+        stage_id: etapa || null,
+        agent_id: agente || null,
+      });
+    } catch {
+      // A recusa (ex.: 409 "Este canal não envia campanhas.") já aparece na
+      // tela pelo onError do hook; aqui ela só não escapa como rejeição não
+      // tratada (#6378).
+      return;
+    }
     router.push(`/app/campaigns/${criada.id}`);
   }
 
@@ -245,9 +349,8 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         {!canalDeEmail && (
         <div className="space-y-2">
           <Label htmlFor="canal">{t("Enviar pelo número")}</Label>
-          <select
+          <NativeSelect
             id="canal"
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
             value={canal}
             onChange={(e) => {
               setCanal(e.target.value);
@@ -261,7 +364,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                 {channelLabel(c, t)}
               </option>
             ))}
-          </select>
+          </NativeSelect>
           {canais.data?.length === 0 && (
             <p className="text-sm text-warning-fg">
               {t("Nenhum número conectado. Conecte um em Conexões antes de criar a campanha.")}
@@ -365,23 +468,58 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
             )}
           </p>
         )}
+        <div
+          className="space-y-2 rounded-md border border-border bg-surface p-3"
+          data-testid="planilha-na-campanha"
+        >
+          <p className="text-sm font-medium">{t("Lista de fora? Suba a planilha aqui")}</p>
+          <p className="text-sm text-muted-foreground">
+            {t(
+              "O CSV entra pela mesma importação de Contatos — mesma validação, telefone normalizado, sem repetir quem já existe — e estes contatos passam a ser a lista desta campanha.",
+            )}
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="button" variant="outline" onClick={abrirPlanilha}>
+              {t("Carregar planilha CSV")}
+            </Button>
+            {etiquetaDaLeva && (
+              <span className="text-xs text-muted-foreground">
+                {t("Etiqueta desta lista:")}{" "}
+                <code className="rounded-sm bg-bg px-1 py-0.5 font-mono text-xs">
+                  {etiquetaDaLeva}
+                </code>
+              </span>
+            )}
+          </div>
+          {leva && (
+            <p className="text-sm" data-testid="resumo-da-planilha">
+              <strong>{leva.entraramNaLista}</strong>{" "}
+              {t("contatos desta planilha entraram nesta lista")}
+              {leva.jaExistiam > 0
+                ? ` · ${leva.jaExistiam} ${t("já existiam no CRM e não entraram por esta lista")}`
+                : ""}
+            </p>
+          )}
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="com-tags">{t("Com alguma destas etiquetas")}</Label>
-            <Input
+            <EtiquetasDoPublico
               id="com-tags"
               value={comAlgumaTag}
-              onChange={(e) => setComAlgumaTag(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setComAlgumaTag}
+              onPendente={setPendenteComAlgumaTag}
+              rotulo={t("Com alguma destas etiquetas")}
             />
           </div>
           <div className="space-y-2">
             <Label htmlFor="sem-tags">{t("Sem nenhuma destas etiquetas")}</Label>
-            <Input
+            <EtiquetasDoPublico
               id="sem-tags"
               value={semTags}
-              onChange={(e) => setSemTags(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setSemTags}
+              onPendente={setPendenteSemTags}
+              rotulo={t("Sem nenhuma destas etiquetas")}
             />
           </div>
           <div className="space-y-2">
@@ -396,9 +534,8 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
           </div>
           <div className="space-y-2">
             <Label htmlFor="pub-funil">{t("Com negócio no funil")}</Label>
-            <select
+            <NativeSelect
               id="pub-funil"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
               value={funilDoPublico}
               onChange={(e) => {
                 setFunilDoPublico(e.target.value);
@@ -411,13 +548,12 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                   {f.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div className="space-y-2">
             <Label htmlFor="pub-etapa">{t("Na etapa")}</Label>
-            <select
+            <NativeSelect
               id="pub-etapa"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
               value={etapaDoPublico}
               onChange={(e) => setEtapaDoPublico(e.target.value)}
               disabled={!funilDoPublico}
@@ -428,7 +564,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                   {e.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div className="space-y-2">
             <Label htmlFor="limite">{t("Máximo de contatos nesta campanha")}</Label>
@@ -447,23 +583,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
             type="button"
             variant="outline"
             disabled={!temCriterio || previa.isPending}
-            onClick={() =>
-              previa.mutate({
-                audience_filter: filtro,
-                message_body: ehOficial ? "" : texto,
-                ...(canalDeEmail ? { canal: "email" as const } : {}),
-                ...(ehOficial && modelo
-                  ? {
-                      modelo: {
-                        channel_session_id: canal,
-                        name: modelo.name,
-                        language: modelo.language,
-                        variables: modelo.variables,
-                      },
-                    }
-                  : {}),
-              })
-            }
+            onClick={() => consulta.mutate(pedidoDaPrevia)}
           >
             {previa.isPending ? t("Contando…") : t("Ver quantas pessoas")}
           </Button>
@@ -494,22 +614,14 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
 
       <Card className="space-y-4 p-4">
         <h2 className="font-medium">{t("Mensagem")}</h2>
-        {canalDeEmail && (
-          <div className="space-y-2">
-            <Label htmlFor="assunto">{t("Assunto do e-mail")}</Label>
-            <Input
-              id="assunto"
-              value={assunto}
-              onChange={(e) => setAssunto(e.target.value)}
-              maxLength={150}
-              placeholder={t("Escreva o assunto do e-mail: é ele que o cliente vê antes de abrir.")}
-            />
-            <p className="text-sm text-muted-foreground">
-              {t("Até 150 caracteres: o cliente de e-mail corta o resto.")}
-            </p>
-          </div>
-        )}
-        {ehOficial ? (
+        {canalDeEmail ? (
+          <ConteudoDoEmail
+            assunto={assunto}
+            onAssunto={setAssunto}
+            texto={texto}
+            onTexto={setTexto}
+          />
+        ) : ehOficial ? (
           <ModeloDaCampanha
             channelSessionId={canal}
             provider={providerDoCanal}
@@ -519,16 +631,13 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         ) : (
           <>
             <Textarea
-              rows={canalDeEmail ? 12 : 6}
+              rows={6}
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
-              placeholder={
-                canalDeEmail
-                  ? t("Escreva o corpo do e-mail.")
-                  : t("Escreva como você falaria com uma pessoa só.")
-              }
-              aria-label={canalDeEmail ? t("Corpo do e-mail (texto puro)") : t("Texto da mensagem")}
+              placeholder={t("Escreva como você falaria com uma pessoa só.")}
+              aria-label={t("Texto da mensagem")}
             />
+            {!canalDeEmail && <ArquivoDaCampanha valor={midia} onChange={setMidia} />}
             <PreviaComValores texto={texto} fonte="campanha" />
             <div className="space-y-1 text-sm text-muted-foreground">
               <div className="flex items-center gap-2">
@@ -561,9 +670,8 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="funil">{t("Vira card no funil")}</Label>
-            <select
+            <NativeSelect
               id="funil"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
               value={funil}
               onChange={(e) => {
                 setFunil(e.target.value);
@@ -576,13 +684,12 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                   {f.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div className="space-y-2">
             <Label htmlFor="etapa">{t("Na etapa")}</Label>
-            <select
+            <NativeSelect
               id="etapa"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
               value={etapa}
               onChange={(e) => setEtapa(e.target.value)}
               disabled={!funil}
@@ -595,14 +702,13 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                     {e.name}
                   </option>
                 ))}
-            </select>
+            </NativeSelect>
           </div>
         </div>
         <div className="space-y-2">
           <Label htmlFor="agente">{t("Quem atende a resposta")}</Label>
-          <select
+          <NativeSelect
             id="agente"
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
             value={agente}
             onChange={(e) => setAgente(e.target.value)}
           >
@@ -612,7 +718,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                 {a.name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
           <p className="text-sm text-muted-foreground">
             {t(
               "Vale só para conversas que nascem desta campanha: quem já falava com você continua com quem o atendia. Quem aborda precisa saber dizer de onde veio o contato — essa resposta tem de estar no material do agente escolhido.",
@@ -654,6 +760,21 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
               />
             </div>
           )}
+          {velocidadeEfetiva === "gradual" && (
+            <div className="space-y-2">
+              <Label htmlFor="intervalo-max">{t("Intervalo máximo (segundos, opcional)")}</Label>
+              <Input
+                id="intervalo-max"
+                type="number"
+                min={1}
+                value={intervaloMax}
+                onChange={(e) => setIntervaloMax(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                {t("Com o máximo, cada envio espera um tempo entre o mínimo e o máximo, para a lista não sair em ritmo de metrônomo. Em branco, a espera é sempre o mínimo.")}
+              </p>
+            </div>
+          )}
           {!emBroadcast && (
             <div className="space-y-2">
               <Label htmlFor="teto">{t("Máximo por dia")}</Label>
@@ -678,31 +799,17 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
               />
             </div>
           )}
-          <div className="space-y-2">
-            <Label htmlFor="janela-inicio">{t("Enviar só a partir das (hora)")}</Label>
-            <Input
-              id="janela-inicio"
-              type="number"
-              min={0}
-              max={23}
-              value={janelaInicio}
-              onChange={(e) => setJanelaInicio(e.target.value)}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="janela-fim">{t("Parar de enviar às (hora)")}</Label>
-            <Input
-              id="janela-fim"
-              type="number"
-              min={1}
-              max={24}
-              value={janelaFim}
-              onChange={(e) => setJanelaFim(e.target.value)}
-            />
-          </div>
+          <JanelaDeEnvio prefixo="janela" valor={janela} onChange={setJanela} />
         </div>
       </Card>
       )}
+
+      <ImportContactsDialog
+        open={planilhaAberta}
+        onOpenChange={setPlanilhaAberta}
+        etiquetaDaLeva={etiquetaDaLeva || undefined}
+        aoImportar={aoImportarDaLeva}
+      />
 
       <div className="flex items-center justify-end gap-2">
         <Button variant="outline" onClick={() => router.push("/app/campaigns")}>
@@ -714,11 +821,4 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
       </div>
     </div>
   );
-}
-
-function listar(bruto: string): string[] {
-  return bruto
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
 }

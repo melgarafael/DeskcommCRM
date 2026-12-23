@@ -108,7 +108,9 @@ import { StaleServiceBoundaryError, parseServiceBoundary, assertCurrentServiceBo
  * `exige_resposta_da_equipe` fecha isso: só entra quem já tem resposta nossa
  * DEPOIS da última mensagem dele, medido por conversa (`last_outbound_at >` o
  * inbound vencedor), na MESMA consulta que já decide o silêncio — nenhuma ida
- * a mais ao banco. Fica **desligado por default**: ligá-lo para todos calaria
+ * a mais ao banco. A resposta só conta depois de envelhecer o limiar inteiro:
+ * com o knob ligado, o silêncio que vale é o do cliente DEPOIS da nossa
+ * resposta, não desde a última mensagem dele. Fica **desligado por default**: ligá-lo para todos calaria
  * fluxos de silêncio já publicados em outras instalações, que é dado alheio.
  * Quem quer a proteção liga no painel do gatilho.
  *
@@ -583,7 +585,10 @@ type ContactEmbed =
  * decisão de silêncio consome.
  */
 type LinhaDaConversa = {
-  id: string; service_revision: number; current_demanda_id: string | null; demandas: { revision: number; fechada_em: string | null } | null;
+  id: string;
+  /** Carimbado porque a ordem GLOBAL da leitura por keyset é (`created_at`, `id`) — #6458. */
+  created_at: string;
+  service_revision: number; current_demanda_id: string | null; demandas: { revision: number; fechada_em: string | null } | null;
   status: string; messages: Array<ServiceBoundary & { sent_at: string }>;
   assignee_kind?: string | null; bot_silenced_until?: string | null;
   contact_id: string;
@@ -825,8 +830,17 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
             // OUTRA conversa do mesmo contato não quita a última mensagem dele.
             // `Date.parse` de valor inválido é NaN, e `NaN > at` é falso — data
             // estragada lê como "não respondido", nunca como respondido.
+            //
+            // E a resposta tem de ter o SEU silêncio também: o limiar passa a
+            // contar dela. Sem isto, quem a equipe respondeu agora há pouco
+            // (depois de dias sem responder) virava "silencioso há dias e
+            // respondido" no tick seguinte, e o fluxo falava por cima da
+            // pessoa — medido numa instalação em 07/12/2026: vendedora escreveu
+            // 11:59, inscrição 12:00, a IA repetiu o recado às 12:03.
             respondido:
-              row.last_outbound_at != null && Date.parse(row.last_outbound_at) > at,
+              row.last_outbound_at != null &&
+              Date.parse(row.last_outbound_at) > at &&
+              Date.parse(row.last_outbound_at) <= cutoff,
             pessoaNoComando:
               row.assignee_kind === "user" ||
               row.contacts?.force_human === true ||
@@ -1008,6 +1022,42 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
 }
 
 /**
+ * O teto de linhas por resposta do PostgREST (`max-rows` em `supabase/config.toml`).
+ * Uma página maior que isso volta CORTADA em silêncio — por isso o fim só é
+ * provado por CONTAS, nunca por uma página curta (#6458).
+ */
+const PAGINA_DAS_CONVERSAS = 1000;
+
+/** Cursor de keyset: a última conversa LIDA da página anterior. */
+interface CursorDaLeitura {
+  created_at: string;
+  id: string;
+}
+
+/**
+ * O filtro `.or()` do PostgREST para "depois deste cursor", na ordem
+ * (`created_at`, `id`) — o mesmo desenho de `lib/campanhas/consulta-de-audiencia.ts`
+ * e de `lib/agenda/protecao-followup.ts`.
+ */
+function filtroDepoisDoCursor(cursor: CursorDaLeitura): string {
+  return `created_at.gt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.gt.${cursor.id})`;
+}
+
+/**
+ * Comparação ORDINAL, não `localeCompare`: o cursor tem de casar com a ordem de
+ * bytes do `ORDER BY` do Postgres — com timestamp em UTC no formato do PostgREST
+ * e uuid em hex minúsculo, a ordem de bytes é a do banco.
+ */
+function ordinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** O cursor AVANÇOU? Página que repete linhas põe a leitura em laço. */
+function avancou(anterior: CursorDaLeitura, novo: CursorDaLeitura): boolean {
+  return (ordinal(novo.created_at, anterior.created_at) || ordinal(novo.id, anterior.id)) > 0;
+}
+
+/**
  * A leitura de conversas da varredura de silêncio — a MESMA consulta de sempre
  * (filtros, janela e embeds intactos), agora servida uma vez por organização
  * por varredura (`carregarConversas`, #4311).
@@ -1021,26 +1071,54 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
  * daqui. Ele repetia o mesmo objeto de ~7,7 KB em CADA linha da resposta; os
  * dois campos que a decisão consome vêm de `consultarFatosDaOrganizacao`, uma
  * leitura por organização por varredura.
+ *
+ * #6458: a leitura pagina por keyset em (`created_at`, `id`) — uma org grande
+ * tinha as conversas cortadas em silêncio no teto da resposta (o `max_rows` do
+ * kit Supabase corta QUALQUER resposta, vencendo o `.limit` do client). Cada
+ * página pede o total EXATO (`count: 'exact'`) e o fim é provado POR CONTAS:
+ * o que resta depois da página é `count - página`, então uma org inteira
+ * dentro de UMA página custa UMA chamada por varredura, e uma resposta CORTADA
+ * pelo `max-rows` ainda declara o total que falta — o cursor obrigatório
+ * continua. Sem o total na resposta (dublês de teste), só a página VAZIA prova
+ * o fim, e página que repete linhas falha alto
+ * (`conversations_page_did_not_advance`) em vez de varrer em laço.
  */
 async function consultarConversasDoSilencio(
   admin: SupabaseClient,
   orgId: string,
 ): Promise<LinhaDaConversa[]> {
-  const { data, error } = await admin
-    .from("conversations")
-    .select(
-      "id, service_revision, current_demanda_id, demandas!conversations_current_demanda_id_fkey(revision,fechada_em), status, assignee_kind, bot_silenced_until, last_outbound_at, messages!messages_conversation_id_fkey(organization_id,contact_id,conversation_id,service_revision,demanda_id,demanda_revision,sent_at), contact_id, last_inbound_at, channel_session_id, contacts:contact_id(tags, is_blocked, ai_authorized_at, phone_number, social_identity, force_human, ai_opt_out), sessao:channel_session_id(metadata)",
-    )
-    .eq("organization_id", orgId).eq("demandas.organization_id", orgId)
-    .eq("contacts.organization_id", orgId).eq("sessao.organization_id", orgId)
-    .eq("messages.organization_id", orgId).eq("messages.direction", "inbound")
-    .not("messages.service_revision", "is", null)
-    .order("sent_at", { referencedTable: "messages", ascending: false })
-    .limit(1, { referencedTable: "messages" })
-    .not("last_inbound_at", "is", null)
-    .not("status", "in", `(${CONVERSATION_TERMINAL_STATUSES.join(",")})`);
-  if (error) throw new Error(error.message);
-  return (data ?? []) as unknown as LinhaDaConversa[];
+  const conversas: LinhaDaConversa[] = [];
+  let cursor: CursorDaLeitura | null = null;
+  for (;;) {
+    let consulta = admin
+      .from("conversations")
+      .select(
+        "id, created_at, service_revision, current_demanda_id, demandas!conversations_current_demanda_id_fkey(revision,fechada_em), status, assignee_kind, bot_silenced_until, last_outbound_at, messages!messages_conversation_id_fkey(organization_id,contact_id,conversation_id,service_revision,demanda_id,demanda_revision,sent_at), contact_id, last_inbound_at, channel_session_id, contacts:contact_id(tags, is_blocked, ai_authorized_at, phone_number, social_identity, force_human, ai_opt_out), sessao:channel_session_id(metadata)",
+        { count: "exact" },
+      )
+      .eq("organization_id", orgId).eq("demandas.organization_id", orgId)
+      .eq("contacts.organization_id", orgId).eq("sessao.organization_id", orgId)
+      .eq("messages.organization_id", orgId).eq("messages.direction", "inbound")
+      .not("messages.service_revision", "is", null)
+      .order("sent_at", { referencedTable: "messages", ascending: false })
+      .limit(1, { referencedTable: "messages" })
+      .not("last_inbound_at", "is", null)
+      .not("status", "in", `(${CONVERSATION_TERMINAL_STATUSES.join(",")})`)
+      .order("created_at")
+      .order("id")
+      .limit(PAGINA_DAS_CONVERSAS);
+    if (cursor) consulta = consulta.or(filtroDepoisDoCursor(cursor));
+    const { data, error, count } = await consulta;
+    if (error) throw new Error(error.message);
+    const pagina = (data ?? []) as unknown as LinhaDaConversa[];
+    if (pagina.length === 0) return conversas;
+    const ultima = pagina[pagina.length - 1]!;
+    const novo = { created_at: ultima.created_at, id: ultima.id };
+    if (cursor && !avancou(cursor, novo)) throw new Error("conversations_page_did_not_advance");
+    cursor = novo;
+    conversas.push(...pagina);
+    if (count != null && count - pagina.length <= 0) return conversas;
+  }
 }
 
 /**

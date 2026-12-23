@@ -92,9 +92,10 @@ function instalacao(organizacoes: number, porOrg: number): FonteDaProspeccao {
     async organizacoes() {
       return orgs;
     },
-    async caminhosReferenciados() {
-      // Nenhuma campanha referencia nada: todo arquivo é órfão.
-      return [];
+    async estadoDasAbordagens() {
+      // Nenhuma campanha referencia nada — e não há campanha nenhuma: todo
+      // arquivo é órfão e a carência cai no relógio do arquivo (#5331, item 4).
+      return { caminhosReferenciados: [], ultimaAtividadeEm: null, emFila: false };
     },
     storageDaAbordagem(org) {
       return storages.get(org)!;

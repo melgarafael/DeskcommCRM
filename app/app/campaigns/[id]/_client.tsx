@@ -33,17 +33,23 @@ import {
   useModelosDaCampanha,
   type AcaoDeCampanha,
   type CampanhaDetalhada,
+  type Metricas,
 } from "@/hooks/campanhas/useCampanhas";
 import { useAgentesPublicados, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useContactList } from "@/hooks/contacts/useContactList";
 import { useT } from "@/hooks/i18n/useT";
-import { ArrowBendUpLeft } from "@/lib/ui/icons";
+import { ArrowBendUpLeft, ArrowSquareOut, FileText, ImageIcon, VideoCamera } from "@/lib/ui/icons";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { lerMidiaDaCampanha } from "@/lib/campanhas/midia";
 import { TEXTO_DA_EXCLUSAO } from "@/lib/campanhas/tipos";
+import { oQueSegura } from "@/lib/campanhas/o-que-segura";
+import { tamanhoLegivel } from "@/lib/materiais/materiais";
+import { classificarMidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 
 import { AvisoDeModoDeTeste } from "../_components/AvisoDeModoDeTeste";
 import { ModeloDaCampanhaNoDetalhe } from "../_components/ModeloDaCampanhaNoDetalhe";
+import { JanelaDeEnvio, janelaIncompleta, type HorasDeEnvio } from "../_components/JanelaDeEnvio";
 import {
   VelocidadeDaCampanha,
   minutosParaEnviar,
@@ -61,6 +67,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   const acao = useAcaoDeCampanha(id);
   const [confirmando, setConfirmando] = useState<AcaoDeCampanha | null>(null);
   const [testando, setTestando] = useState(false);
+  const [edicao, setEdicao] = useState<{ id: string; janela: HorasDeEnvio } | null>(null);
   // O número que a campanha usa, pelo nome que a pessoa reconhece na Central de
   // Conexões: a frase do modo de teste precisa apontar para AQUELE número, não
   // para "um número qualquer" (issue #5386). Hook ANTES dos retornos de
@@ -90,6 +97,14 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   }
 
   const c = campanha.data;
+  const janela = edicao?.id === id
+    ? edicao.janela
+    : { inicio: texto(c.janela_inicio_hora), fim: texto(c.janela_fim_hora) };
+  // Start and resume use the saved hours, even while a correction is being saved.
+  const envioBloqueado =
+    janelaIncompleta(janela) ||
+    numero(janela.inicio) !== (c.janela_inicio_hora ?? null) ||
+    numero(janela.fim) !== (c.janela_fim_hora ?? null);
   const m = metricas.data;
   const linhas = destinatarios.data?.pages.flatMap((p) => p.data) ?? [];
   // Campanha de e-mail não tem número (`channel_session_id` nulo, baseline
@@ -156,7 +171,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
             <Button
               key={a}
               variant={a === "cancelar" ? "outline" : "default"}
-              disabled={acao.isPending}
+              disabled={acao.isPending || (envioBloqueado && (a === "iniciar" || a === "retomar"))}
               onClick={() => {
                 // Iniciar e cancelar mexem com gente de verdade: confirmação
                 // explícita (PRD §34). As outras não pedem cerimônia.
@@ -172,6 +187,12 @@ export function DetalheDaCampanha({ id }: { id: string }) {
           ))}
         </div>
       </header>
+
+      {envioBloqueado && (c.status === "ready" || c.status === "paused") && (
+        <p role="alert" className="text-sm text-warning-fg">
+          {t("Antes de enviar, confira e salve os horários em “Ritmo desta campanha”.")}
+        </p>
+      )}
 
       {/* O aviso do modo de teste fica ao lado dos botões, não depois do clique:
           quem vai apertar "Iniciar envio" precisa saber ANTES que a fila inteira
@@ -198,7 +219,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
           </p>
           <div className="flex gap-2">
             <Button
-              disabled={acao.isPending}
+              disabled={acao.isPending || (envioBloqueado && confirmando === "iniciar")}
               onClick={() => {
                 acao.mutate({ acao: confirmando });
                 setConfirmando(null);
@@ -228,10 +249,19 @@ export function DetalheDaCampanha({ id }: { id: string }) {
 
       <div className="grid gap-4 sm:grid-cols-4">
         <Numero titulo={t("Na lista")} valor={c.snapshot_eligible} />
-        <Numero titulo={t("Enviadas")} valor={m?.contagem.enviados ?? 0} />
-        <Numero titulo={t("Entregues")} valor={m?.contagem.entregues ?? 0} />
-        <Numero titulo={t("Responderam")} valor={m?.contagem.responderam ?? 0} />
+        <Numero titulo={t("Enviadas")} valor={m?.contagem.enviados ?? null} />
+        <Numero titulo={t("Entregues")} valor={m?.contagem.entregues ?? null} />
+        <Numero titulo={t("Responderam")} valor={m?.contagem.responderam ?? null} />
       </div>
+
+      {metricas.isError && (
+        <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-error-fg">
+          <p>{t("Não foi possível atualizar as métricas da campanha.")}</p>
+          <Button variant="outline" size="sm" disabled={metricas.isFetching} onClick={() => metricas.refetch()}>
+            {t("Tentar novamente")}
+          </Button>
+        </div>
+      )}
 
       {m && (
         <Card className="space-y-2 p-4">
@@ -254,6 +284,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
             {m.contagem.pendentes} {t("ainda não enviadas")} · {m.contagem.falharam} {t("falharam")}{" "}
             · {m.contagem.optOut} {t("pediram para parar")}
           </p>
+          <OQueSeguraOEnvio campanha={c} metricas={m} />
         </Card>
       )}
 
@@ -261,7 +292,11 @@ export function DetalheDaCampanha({ id }: { id: string }) {
 
       <NumerosDaCampanha campanha={c} />
 
-      <RitmoDaCampanha campanha={c} />
+      <RitmoDaCampanha
+        campanha={c}
+        janela={janela}
+        onJanelaChange={(horas) => setEdicao({ id, janela: horas })}
+      />
 
       <Card className="space-y-2 p-4">
         <h2 className="font-medium">{t("Mensagem")}</h2>
@@ -274,7 +309,8 @@ export function DetalheDaCampanha({ id }: { id: string }) {
                 <strong>{t("Assunto")}</strong>: {c.email_subject}
               </p>
             )}
-            <p className="text-sm whitespace-pre-wrap">{c.message_body}</p>
+            {c.message_mode !== "email" && <MidiaDaCampanhaNoDetalhe campanha={c} />}
+            {c.message_body && <p className="text-sm whitespace-pre-wrap">{c.message_body}</p>}
           </>
         )}
         <p className="text-xs text-muted-foreground">
@@ -511,6 +547,67 @@ function NumerosDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
 }
 
 /**
+ * O QUE SEGURA O ENVIO, no card de Progresso.
+ *
+ * A pessoa da #5421 viu "Na fila" e 0% por ~5 minutos e pausou sem saber o que
+ * travava. O motivo FINO da rodada (`canal:sem_numero_livre`, `ritmo:*`, teto)
+ * mora só na memória do worker — não há coluna e esta onda não abre migration.
+ * O que a tela tem é o estado das conexões: com nenhum número `WORKING` a frase
+ * é um fato, não um palpite; com todos no ar ela aponta onde conferir o resto.
+ */
+function OQueSeguraOEnvio({
+  campanha,
+  metricas,
+}: {
+  campanha: CampanhaDetalhada;
+  metricas: Metricas;
+}) {
+  const t = useT();
+  const canais = useChannelSessions();
+  // O pool são só os ids que existem: campanha de e-mail tem
+  // `channel_session_id` NULO (#5440, `campaigns_numero_ou_email_check`) e não
+  // tem número nenhum. "Número sem id" não é número — entrando na lista, ele
+  // virava um item sem rótulo (o `.slice` abaixo estourava no nulo) e diria
+  // "nenhum número conectado" para uma campanha que não usa número.
+  const ids = [campanha.channel_session_id, ...(campanha.channel_session_ids ?? [])].filter(
+    (id): id is string => id !== null,
+  );
+  const numeros = ids.map((id) => {
+    const canal = (canais.data ?? []).find((x) => x.id === id);
+    return {
+      id,
+      rotulo: canal ? channelLabel(canal, t) : id.slice(0, 8),
+      status: canal?.status ?? null,
+    };
+  });
+  const espera = oQueSegura({
+    status: campanha.status,
+    pendentes: metricas.contagem.pendentes,
+    enviados: metricas.contagem.enviados,
+    numeros,
+  });
+  if (!espera) return null;
+
+  return (
+    <p className="text-sm text-warning-fg" data-testid="o-que-segura">
+      {espera.tipo === "sem_numero_conectado" ? (
+        <>
+          <strong>{t("Nenhum número desta campanha está conectado agora")}</strong>{" "}
+          ({espera.numeros.join(", ")}).{" "}
+          {t("Reconecte em Conexões: enquanto nenhum número estiver no ar, a fila não anda.")}
+        </>
+      ) : (
+        <>
+          {t(
+            "Os números estão conectados, então o que segura é o ritmo: janela do número (padrão 7h–22h no fuso da conexão), aquecimento ou teto diário. Confira em Conexões › Proteção de envio.",
+          )}
+        </>
+      )}
+    </p>
+  );
+}
+
+/**
  * O ritmo, editável com a campanha EM PÉ.
  *
  * A API aceita mexer no ritmo em qualquer estado vivo (só conteúdo e público
@@ -518,14 +615,21 @@ function NumerosDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
  * andando rápido demais tem de poder desacelerá-la agora, não duplicá-la. Em
  * branco herda o número — que é onde mora a proteção de envio da conexão.
  */
-function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
+function RitmoDaCampanha({
+  campanha,
+  janela,
+  onJanelaChange,
+}: {
+  campanha: CampanhaDetalhada;
+  janela: HorasDeEnvio;
+  onJanelaChange: (horas: HorasDeEnvio) => void;
+}) {
   const t = useT();
   const editar = useEditarCampanha(campanha.id);
   const [intervalo, setIntervalo] = useState(texto(campanha.intervalo_segundos));
+  const [intervaloMax, setIntervaloMax] = useState(texto(campanha.intervalo_max_segundos ?? null));
   const [tetoDia, setTetoDia] = useState(texto(campanha.teto_diario));
   const [tetoHora, setTetoHora] = useState(texto(campanha.teto_horario));
-  const [inicio, setInicio] = useState(texto(campanha.janela_inicio_hora));
-  const [fim, setFim] = useState(texto(campanha.janela_fim_hora));
   const [velocidade, setVelocidade] = useState<Velocidade>(campanha.velocidade ?? "gradual");
   const [emBaloes, setEmBaloes] = useState(campanha.split_messages === true);
   const ehOficial = campanha.message_mode === "template";
@@ -583,6 +687,14 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
             onChange={setIntervalo}
           />
         )}
+        {velocidadeEfetiva === "gradual" && (
+          <CampoDeRitmo
+            id="r-intervalo-max"
+            rotulo={t("Intervalo máximo (segundos, opcional)")}
+            valor={intervaloMax}
+            onChange={setIntervaloMax}
+          />
+        )}
         {!emBroadcast && (
           <CampoDeRitmo
             id="r-dia"
@@ -601,18 +713,7 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
         )}
         {/* Na rápida, sem o intervalo, os tetos já ocupam a linha inteira. */}
         {velocidadeEfetiva === "gradual" && <div />}
-        <CampoDeRitmo
-          id="r-inicio"
-          rotulo={t("Enviar só a partir das (hora)")}
-          valor={inicio}
-          onChange={setInicio}
-        />
-        <CampoDeRitmo
-          id="r-fim"
-          rotulo={t("Parar de enviar às (hora)")}
-          valor={fim}
-          onChange={setFim}
-        />
+        <JanelaDeEnvio prefixo="r" valor={janela} onChange={onJanelaChange} />
       </div>
       {/* Modelo aprovado sai como a plataforma aprovou: nunca se divide. */}
       {!ehOficial && (
@@ -631,18 +732,20 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
       <div className="flex items-center gap-3">
         <Button
           size="sm"
-          disabled={editar.isPending || broadcastTravado}
+          disabled={editar.isPending || broadcastTravado || janelaIncompleta(janela)}
           onClick={() =>
             editar.mutate({
               // Na rápida o intervalo não vale: a rajada tem o próprio espaçamento.
               // No broadcast a tela não oferece os máximos da campanha: a lista sai inteira,
               // e quem freia é o teto diário do número (`tetoDaTransmissao`).
               intervalo_segundos: velocidadeEfetiva === "gradual" ? numero(intervalo) : null,
+              intervalo_max_segundos:
+                velocidadeEfetiva === "gradual" && numero(intervalo) !== null ? numero(intervaloMax) : null,
               ...(ehOficial && !listaEntregue ? { velocidade: velocidadeEfetiva } : {}),
               teto_diario: emBroadcast ? null : numero(tetoDia),
               teto_horario: emBroadcast ? null : numero(tetoHora),
-              janela_inicio_hora: numero(inicio),
-              janela_fim_hora: numero(fim),
+              janela_inicio_hora: numero(janela.inicio),
+              janela_fim_hora: numero(janela.fim),
               ...(ehOficial ? {} : { split_messages: emBaloes }),
             })
           }
@@ -694,11 +797,11 @@ function numero(valor: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function Numero({ titulo, valor }: { titulo: string; valor: number }) {
+function Numero({ titulo, valor }: { titulo: string; valor: number | null }) {
   return (
     <Card className="p-4">
       <p className="text-sm text-muted-foreground">{titulo}</p>
-      <p className="text-2xl font-semibold">{valor}</p>
+      <p className="text-2xl font-semibold">{valor ?? "—"}</p>
     </Card>
   );
 }
@@ -731,4 +834,85 @@ const ROTULO_DO_DESTINATARIO: Record<string, string> = {
 function rotuloDoMotivo(motivo: string | null): string {
   if (!motivo) return "Fora da lista";
   return (TEXTO_DA_EXCLUSAO as Record<string, string>)[motivo] ?? motivo;
+}
+
+function MidiaDaCampanhaNoDetalhe({ campanha }: { campanha: CampanhaDetalhada }) {
+  const t = useT();
+  // Em envio o detalhe recarrega a cada 10 s, e cada GET assina uma URL nova:
+  // trocar o `src` a cada recarga baixava a imagem de novo. A MINIATURA fica
+  // com a primeira URL enquanto o arquivo (o caminho) for o mesmo. O LINK usa
+  // sempre a mais recente: a URL vale 24 h, e a tela aberta num envio longo
+  // abriria um link vencido. Se a miniatura falhar (URL vencida), ela troca
+  // para a mais recente; se a mais recente também falhar, aparece o aviso.
+  const caminho = campanha.midia_storage_path ?? null;
+  const recebida = campanha.midia_url ?? null;
+  const [fixada, setFixada] = useState<{ caminho: string; url: string } | null>(null);
+  const [quebrada, setQuebrada] = useState<string | null>(null);
+  if (caminho && recebida && fixada?.caminho !== caminho) {
+    setFixada({ caminho, url: recebida });
+  }
+  const midia = lerMidiaDaCampanha(campanha);
+  if (!midia) return null;
+  const info = classificarMidiaDaAbordagem(midia);
+  const tipo = info.ok ? info.tipo : null;
+  const rotuloTipo =
+    tipo === "image"
+      ? t("Imagem")
+      : tipo === "video"
+        ? t("Vídeo")
+        : tipo === "document"
+          ? t("PDF")
+          : t("Arquivo configurado");
+  const miniatura = fixada && fixada.caminho === caminho ? fixada.url : recebida;
+  const link = recebida ?? miniatura;
+  const semPrevia = !miniatura || quebrada === miniatura;
+  function aoFalharMiniatura() {
+    if (caminho && recebida && recebida !== miniatura) setFixada({ caminho, url: recebida });
+    else setQuebrada(miniatura);
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface/50 p-3">
+      {tipo === "image" && miniatura && !semPrevia ? (
+        <img
+          src={miniatura}
+          alt={t("Mídia anexada")}
+          onError={aoFalharMiniatura}
+          className="size-20 shrink-0 rounded-md border border-border object-cover"
+        />
+      ) : (
+        <div className="flex size-12 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+          {tipo === "video" ? (
+            <VideoCamera className="size-6" aria-hidden />
+          ) : tipo === "document" ? (
+            <FileText className="size-6" aria-hidden />
+          ) : (
+            <ImageIcon className="size-6" aria-hidden />
+          )}
+        </div>
+      )}
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p className="text-sm font-medium">{t("Mídia anexada")}</p>
+        <p className="text-xs text-muted-foreground">
+          {rotuloTipo} · {tamanhoLegivel(midia.media_size_bytes)}
+        </p>
+        {semPrevia && (
+          <p className="text-xs text-muted-foreground">
+            {t("Não foi possível carregar a prévia do arquivo.")}
+          </p>
+        )}
+      </div>
+      {link && (
+        <a
+          href={link}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-muted"
+        >
+          <ArrowSquareOut className="size-3.5" aria-hidden />
+          {t("Abrir arquivo")}
+        </a>
+      )}
+    </div>
+  );
 }

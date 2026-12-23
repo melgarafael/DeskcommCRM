@@ -31,6 +31,9 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
+import type { LookupAddress } from "node:dns";
+
+import { fetchNoEnderecoConferido } from "@/lib/automation/outbound-fetch";
 import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
 import {
   EgressBlockedError,
@@ -124,9 +127,13 @@ export const NOME_DO_CLIENTE_MCP = "deskcomm-crm";
 export interface GuardaDeSaida {
   /** Pedaço textual (`assertSafeOutboundUrl`). */
   conferirUrl?: (url: string) => void;
-  /** Pedaço de DNS (`assertDestinoResolvidoSeguro`) — reduz a janela do rebinding. */
-  conferirIp?: (host: string) => Promise<void>;
-  /** Fetch nativo por baixo (teste); default = `fetch` global. */
+  /**
+   * Pedaço de DNS (`assertDestinoResolvidoSeguro`). Devolve os endereços
+   * conferidos, e é neles que a conexão sai. Sem devolução (guarda de teste),
+   * só IP literal conecta.
+   */
+  conferirIp?: (host: string) => Promise<LookupAddress[] | void>;
+  /** Fetch por baixo (teste); default = `fetchNoEnderecoConferido`. */
   fetchImpl?: typeof fetch;
 }
 
@@ -137,8 +144,8 @@ export interface GuardaDeSaida {
  * 1. `assertSafeOutboundUrl` — esquema, literal privado, IPv6 literal, `http://`
  *    em produção. Recusa barata, sem rede.
  * 2. `assertDestinoResolvidoSeguro` — resolve o host e recusa se QUALQUER
- *    endereço cair em faixa especial (é o que reduz a janela do DNS rebinding;
- *    a janela residual está declarada em `outbound-ip.ts`).
+ *    endereço cair em faixa especial. A conexão sai pelos endereços que ele
+ *    devolveu (`fetchNoEnderecoConferido`), sem resolver o nome de novo.
  * 3. `redirect: "manual"` — dentro de `allowlistedFetch`, que segue um 3xx só
  *    se o `Location` também estiver na allowlist.
  *
@@ -167,10 +174,12 @@ export function fetchDeSaida(endpoint: string | readonly string[], guarda?: Guar
     // recusa é a mesma `EgressBlockedError` (fail closed) do resto do runtime.
     if (host === null || !allowlist.has(host)) throw new EgressBlockedError(host ?? "unparseable");
     // `hostOf` traz a PORTA (é o que a allowlist usa); o DNS quer só o nome.
-    await conferirIp(new URL(url).hostname);
+    const enderecos = (await conferirIp(new URL(url).hostname)) ?? [];
     return allowlistedFetch(url, { ...init, redirect: "manual" }, {
       allowlist,
-      ...(guarda?.fetchImpl ? { fetchImpl: guarda.fetchImpl } : {}),
+      fetchImpl:
+        guarda?.fetchImpl ??
+        ((alvo, opcoes) => fetchNoEnderecoConferido(alvo as string | URL, opcoes ?? {}, enderecos)),
     });
   };
 }

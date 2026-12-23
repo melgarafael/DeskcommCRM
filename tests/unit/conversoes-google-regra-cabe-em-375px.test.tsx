@@ -21,7 +21,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RegrasDeConversaoGoogle } from "@/app/app/settings/conversoes/_regrasGoogle";
-import type { RegraDeConversaoGoogle } from "@/lib/conversoes/regras-google";
+import { regraDeConversaoGoogle } from "@/tests/helpers/regra-de-conversao";
 
 vi.mock("@/app/actions/settings/salvarRegrasDeConversaoGoogle", () => ({
   salvarRegrasDeConversaoGoogle: vi.fn(),
@@ -35,20 +35,7 @@ vi.mock("@/app/app/settings/conversoes/_reprocessar", () => ({ ReprocessarConver
 vi.mock("@/app/app/settings/conversoes/_linkDoNegocio", () => ({ LinkDoNegocio: () => null }));
 
 const ETAPA = { id: "et1", nome: "Qualificado", funil: "Vendas", primeira: false };
-const REGRA: RegraDeConversaoGoogle = {
-  id: "r1",
-  stageId: ETAPA.id,
-  eventName: `Etapa:${ETAPA.id}`,
-  label: "Lead qualificado",
-  googleActionId: "123456",
-  googleCustomerId: null,
-  googleLoginCustomerId: null,
-  category: "QUALIFIED_LEAD",
-  includedInConversions: true,
-  channel: "todos",
-  enabled: true,
-  configuredAt: "2026-11-25T12:00:00Z",
-};
+const REGRA = regraDeConversaoGoogle({ id: "r1", stageId: ETAPA.id, label: "Lead qualificado" });
 
 afterEach(cleanup);
 

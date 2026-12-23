@@ -1,5 +1,5 @@
 import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
-import { ERRO_SEM_CANAL, ehSemCanalDeAtendimento } from "@/lib/atendimento/erro-de-canal";
+import { ERRO_SEM_CANAL, ehSemCanalDeAtendimento, mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
 import { assertServiceBoundarySupabase } from "@/lib/atendimento/origem";
 import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
 /**
@@ -18,6 +18,7 @@ import {
 } from "@/lib/followup/agent-followup-gate";
 import { resolverNegocioDaFronteira } from "@/lib/followup/elegibilidade-do-negocio";
 import { flowGraphSchema } from "@/lib/followup/graph-schema";
+import { logger } from "@/lib/logger";
 
 /**
  * A frase da recusa por falta de canal — a mesma que a tela mostra (#3923).
@@ -41,6 +42,13 @@ export type EnrollFollowupInput = {
   agentId?: string;
   actorUserId: string | null;
   requestId: string;
+  /**
+   * #5349 — início AGENDADO, só para a inscrição em lote (`inscricao-em-lote.ts`).
+   * Ausente, a inscrição individual continua imediata: `default now()` da coluna
+   * (migration 0147) resolve com o relógio do banco. Presente, precisa ser
+   * FUTURO — é o ritmo por número que impede a rajada de primeiras mensagens.
+   */
+  nextEvalAt?: Date;
 };
 
 export type EnrollFollowupOk = { ok: true; enrollment: Record<string, unknown> };
@@ -51,6 +59,47 @@ export type EnrollFollowupErr = {
   status: number;
 };
 export type EnrollFollowupResult = EnrollFollowupOk | EnrollFollowupErr;
+
+/**
+ * O banco RECUSOU por regra, e não por instabilidade: violação de integridade
+ * (classe 23 do SQLSTATE) ou `raise exception` de uma função nossa (classe P0).
+ * Repetir o mesmo pedido dá a mesma recusa.
+ */
+const RECUSA_POR_REGRA_DO_BANCO = /^(23|P0)/;
+
+/** Erro com NOME (`service_boundary_stale`): a recusa que quem chama reconhece pelo nome. */
+const NOME_DE_RECUSA = /^[a-z][a-z0-9_]{0,60}$/;
+
+/**
+ * A inscrição que não concluiu por motivo interno. A causa fica no log, com o
+ * `request_id` do pedido; quem chamou recebe o que fazer, igual em todas as
+ * portas (API, automação, ferramenta do MCP): tentar de novo quando o banco não
+ * respondeu, conferir o pedido quando o banco recusou por regra.
+ */
+function falhaDaInscricao(
+  input: Pick<EnrollFollowupInput, "organizationId" | "requestId">,
+  onde: string,
+  causa: { message?: string; code?: string } | null,
+): EnrollFollowupErr {
+  logger.error("[followup/enroll] a inscrição não concluiu", {
+    onde,
+    organization_id: input.organizationId,
+    request_id: input.requestId,
+    error: (causa?.message ?? "sem detalhe").slice(0, 500),
+    ...(causa?.code ? { code: causa.code } : {}),
+  });
+  const investigar = `informe o request_id ${input.requestId} a quem administra a instalação (o detalhe fica no log do servidor).`;
+  return {
+    ok: false,
+    code: "internal_error",
+    status: 500,
+    message: RECUSA_POR_REGRA_DO_BANCO.test(causa?.code ?? "")
+      ? "A inscrição foi recusada por uma regra de dados do banco, e repetir o mesmo pedido não muda o resultado. " +
+        `Confira se o fluxo e o contato continuam existindo e ativos; se estiver tudo certo, ${investigar}`
+      : "Não foi possível concluir a inscrição agora, e o motivo não está no seu pedido. Tente de novo em instantes; " +
+        `se repetir, ${investigar}`,
+  };
+}
 
 export async function enrollFollowupFlow(
   supabase: SupabaseClient,
@@ -64,7 +113,7 @@ export async function enrollFollowupFlow(
     .eq("organization_id", organizationId)
     .eq("id", pointerId)
     .maybeSingle();
-  if (pointerErr) return { ok: false, code: "internal_error", message: pointerErr.message, status: 500 };
+  if (pointerErr) return falhaDaInscricao(input, "followup_flow_pointers", pointerErr);
   if (!pointer) return { ok: false, code: "not_found", message: "Fluxo não encontrado.", status: 404 };
   // Roteiro de atendimento não se inscreve pelo relógio: ele começa no turno do
   // agente (palavra-gatilho ou roteador). O banco recusaria a linha
@@ -93,7 +142,7 @@ export async function enrollFollowupFlow(
     .eq("organization_id", organizationId)
     .eq("id", contactId)
     .maybeSingle();
-  if (contactErr) return { ok: false, code: "internal_error", message: contactErr.message, status: 500 };
+  if (contactErr) return falhaDaInscricao(input, "contacts", contactErr);
   if (!contact) return { ok: false, code: "not_found", message: "Contato não encontrado.", status: 404 };
 
   const { data: version, error: versionErr } = await supabase
@@ -102,7 +151,7 @@ export async function enrollFollowupFlow(
     .eq("organization_id", organizationId)
     .eq("id", pointer.active_version_id)
     .maybeSingle();
-  if (versionErr) return { ok: false, code: "internal_error", message: versionErr.message, status: 500 };
+  if (versionErr) return falhaDaInscricao(input, "followup_flow_versions", versionErr);
   if (!version) {
     return { ok: false, code: "internal_error", message: "Version ativa do fluxo não encontrada.", status: 500 };
   }
@@ -125,15 +174,19 @@ export async function enrollFollowupFlow(
       .eq("organization_id", organizationId)
       .eq("id", input.agentId)
       .maybeSingle();
-    if (agentErr) return { ok: false, code: "internal_error", message: agentErr.message, status: 500 };
+    if (agentErr) return falhaDaInscricao(input, "ai_agents", agentErr);
     if (!agent) return { ok: false, code: "not_found", message: "Agente não encontrado.", status: 404 };
     agentId = input.agentId;
   } else {
-    agentId = await resolveAgentForAutomaticTrigger(
-      createSupabaseFollowupGateDb(supabase),
-      organizationId,
-      pointerId,
-    );
+    try {
+      agentId = await resolveAgentForAutomaticTrigger(
+        createSupabaseFollowupGateDb(supabase),
+        organizationId,
+        pointerId,
+      );
+    } catch (erro) {
+      return falhaDaInscricao(input, "agente_do_fluxo", erro as { message?: string; code?: string } | null);
+    }
   }
 
   // #3923 — SEM CANAL CONECTADO, ISSO NÃO É UM BUG: É UM ESTADO.
@@ -144,8 +197,9 @@ export async function enrollFollowupFlow(
   // nascer —, então o que muda é só o reconhecimento: a mesma régua de
   // `lib/contacts/conversa-ao-criar.ts` (mensagem `service_channel_not_found`),
   // devolvida como erro tratado para a rota montar o envelope e a tela dizer o
-  // que fazer. Qualquer OUTRO erro segue propagando: não é desta fatia decidir
-  // que 500 virou 4xx.
+  // que fazer. Outra recusa COM NOME (a fronteira que mudou, o contato que não
+  // pode ser atendido) segue propagando: quem chama a reconhece pelo nome. O que
+  // sobra é o banco que não respondeu, e sai como falha interna.
   let boundary: ServiceBoundary;
   try {
     boundary = input.resolveServiceBoundary
@@ -153,20 +207,28 @@ export async function enrollFollowupFlow(
       : await beginServiceAtOrigin(supabase, organizationId, contactId);
     if (input.resolveServiceBoundary) await assertServiceBoundarySupabase(supabase, boundary);
   } catch (erro) {
-    if (!ehSemCanalDeAtendimento(erro)) throw erro;
-    return {
-      ok: false,
-      code: ERRO_SEM_CANAL,
-      message: MENSAGEM_SEM_NUMERO_CONECTADO,
-      status: 409,
-    };
+    if (ehSemCanalDeAtendimento(erro)) {
+      return {
+        ok: false,
+        code: ERRO_SEM_CANAL,
+        message: MENSAGEM_SEM_NUMERO_CONECTADO,
+        status: 409,
+      };
+    }
+    if (NOME_DE_RECUSA.test(mensagemDoErro(erro))) throw erro;
+    return falhaDaInscricao(input, "atendimento", erro as { message?: string; code?: string } | null);
   }
 
   // #4191: a inscrição passa a carregar o NEGÓCIO (não só o contato). Sem isto a
   // guarda de cobrança não teria como distinguir o card marcado como não
   // comercial do outro negócio aberto da mesma pessoa, e a única saída seria
   // calar o contato — que é justamente o que a issue proíbe.
-  const negocioId = await resolverNegocioDaFronteira(supabase, boundary);
+  let negocioId: string | null;
+  try {
+    negocioId = await resolverNegocioDaFronteira(supabase, boundary);
+  } catch (erro) {
+    return falhaDaInscricao(input, "demandas", erro as { message?: string; code?: string } | null);
+  }
 
   const { data: created, error: insErr } = await supabase
     .from("followup_enrollments")
@@ -178,8 +240,11 @@ export async function enrollFollowupFlow(
       lead_id: negocioId,
       current_node_id: triggerNode.id,
       status: "active",
-      // next_eval_at omite: default now() do banco (migration 0147). new Date()
-      // do processo fica 17–34 ms à frente e o claim `<= now()` pula o tick.
+      // Sem `nextEvalAt`, next_eval_at omite: default now() do banco (migration
+      // 0147). new Date() do processo fica 17–34 ms à frente e o claim `<= now()`
+      // pula o tick. Com `nextEvalAt` (lote), o instante é FUTURO por construção,
+      // então o desvio do relógio do processo é irrelevante.
+      ...(input.nextEvalAt ? { next_eval_at: input.nextEvalAt.toISOString() } : {}),
       agent_id: agentId,
       service_boundary: boundary,
       conversation_id: boundary.conversation_id,
@@ -196,12 +261,7 @@ export async function enrollFollowupFlow(
         status: 409,
       };
     }
-    return {
-      ok: false,
-      code: "internal_error",
-      message: insErr?.message ?? "followup_enrollment_insert_failed",
-      status: 500,
-    };
+    return falhaDaInscricao(input, "followup_enrollments", insErr);
   }
 
   // #3694: o cron do follow-up pula o tick quando não há inscrição vencida, e o

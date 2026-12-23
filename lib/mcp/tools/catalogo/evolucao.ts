@@ -71,4 +71,19 @@ export const TOOLS_EVOLUCAO = declararTools([
     risco: "atencao",
     pacotes: ["evoluir"],
   },
+  {
+    // De GESTÃO, não de atendimento: números da empresa inteira, para quem
+    // gerencia, por um aplicativo conectado. `apenasHumano` + papel `manager`
+    // tiram do turno do assistente; `ferramentas-do-administrador.ts` tira do
+    // seletor e da conta de vagas do pacote.
+    name: "crm_get_funnel_report",
+    category: "read",
+    rotulo: "Ver o relatório do funil por período",
+    explicacao:
+      "Mostra, para um período, quantos negócios passaram de cada etapa para a seguinte, quantos dias levou até fechar e de que origem vieram os ganhos e as perdas. Para um período que já acabou, a conta é aproximada. Não lê o cadastro dos clientes; a origem de cada negócio aparece como foi digitada, com tamanho limitado, e pode trazer o que alguém escreveu ali.",
+    oQueToca: "Funil de vendas",
+    risco: "seguro",
+    pacotes: ["evoluir"],
+    apenasHumano: true,
+  },
 ]);

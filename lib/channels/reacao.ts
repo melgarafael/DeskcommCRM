@@ -55,7 +55,14 @@ import { logger } from "@/lib/logger";
 
 export type DesfechoDaReacao =
   /** A linha nasceu ligada ao alvo. */
-  | { status: "gravada"; messageId: string | null; conversationId: string }
+  | {
+      status: "gravada";
+      messageId: string | null;
+      conversationId: string;
+      contactId?: string;
+      /** O alvo lido na resolução — quem decide se a reação abre turno (#6519). */
+      alvo?: { id: string; direction: string | null; sentVia: string | null; type: string | null };
+    }
   /** Era uma REMOÇÃO: a reação anterior do mesmo autor sobre o mesmo alvo saiu. */
   | { status: "removida"; conversationId: string }
   /** O alvo não está no CRM (ou o payload não trouxe id nenhum). Nada gravado. */
@@ -75,6 +82,9 @@ type AlvoLido = {
   id: string;
   conversation_id: string | null;
   contact_id: string | null;
+  direction?: string | null;
+  sent_via?: string | null;
+  type?: string | null;
 };
 
 export async function gravarReacaoDeMensagem(
@@ -123,8 +133,9 @@ export async function gravarReacaoDeMensagem(
   }> => {
     const porFormas = await admin
       .from("messages")
-      .select("id, conversation_id, contact_id, external_id")
+      .select("id, conversation_id, contact_id, external_id, direction, sent_via, type")
       .eq("organization_id", args.organizationId)
+      .eq("channel_session_id", args.channelSessionId)
       .in("external_id", args.candidatosDoAlvo)
       .limit(1)
       .maybeSingle();
@@ -135,6 +146,7 @@ export async function gravarReacaoDeMensagem(
       .from("messages")
       .select("id, conversation_id, contact_id, external_id")
       .eq("organization_id", args.organizationId)
+      .eq("channel_session_id", args.channelSessionId)
       .like("external_id", `%\\${args.sufixoDoAlvo}`)
       .limit(1)
       .maybeSingle();
@@ -225,7 +237,18 @@ export async function gravarReacaoDeMensagem(
       return { status: "falha", motivo: `mensagem: ${error.message ?? ""}`.trim(), codigo: error.code ?? null };
     }
     const messageId = (data as { id?: string } | null)?.id ?? null;
-    return { status: "gravada", messageId, conversationId: alvo.conversation_id ?? "" };
+    return {
+      status: "gravada",
+      messageId,
+      conversationId: alvo.conversation_id ?? "",
+      contactId: alvo.contact_id ?? "",
+      alvo: {
+        id: alvo.id,
+        direction: alvo.direction ?? null,
+        sentVia: alvo.sent_via ?? null,
+        type: alvo.type ?? null,
+      },
+    };
   } catch (err) {
     return { status: "falha", motivo: `mensagem: ${err instanceof Error ? err.message : "erro"}`, codigo: null };
   }

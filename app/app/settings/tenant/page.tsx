@@ -1,3 +1,6 @@
+import { AssistenteDaEmpresaForm } from "./_assistente";
+import { moduloLigado } from "@/lib/instalacao/modulos";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
@@ -66,6 +69,7 @@ export default async function TenantSettingsPage() {
   const camposDeCompra = camposDoNegocioDosFunis(funis ?? []);
 
   const row = (data ?? null) as OrgRow | null;
+  const ofereceAssistente = row && (await moduloLigado(createAdminClient(), "studio", activeOrg.orgId));
   const idioma = user.idioma;
   // O bloco lido pela MESMA função que o relatório lê (`art15DoControlador`):
   // o que a tela mostra é o que o PDF vai imprimir, inclusive o `null` de quem
@@ -92,8 +96,8 @@ export default async function TenantSettingsPage() {
             // do default implícito.
             country: row.country ?? "BR",
             timezone: row.timezone,
-            // `en-US` saiu da lista (nunca teve tradução). Uma linha antiga
-            // com ele cai no padrão em vez de quebrar a tela.
+            // Uma etiqueta regional antiga ou desconhecida cai no padrão
+            // servido em vez de quebrar a tela.
             locale: normalizarIdioma(row.locale),
             currency: moedaServidaOu(row.currency),
             media_retention_days: row.media_retention_days,
@@ -118,6 +122,13 @@ export default async function TenantSettingsPage() {
           initial={row.interface_settings}
           role={activeOrg.role}
           camposDeCompra={camposDeCompra}
+        />
+      )}
+      {ofereceAssistente && (
+        <AssistenteDaEmpresaForm
+          key={activeOrg.orgId}
+          organizacao={activeOrg.orgId}
+          habilitado={capacidadesLigadas(row.settings, ["studio"]).includes("assistente_do_crm")}
         />
       )}
       {row && <InboxDaEmpresaForm initial={row.interface_settings} />}

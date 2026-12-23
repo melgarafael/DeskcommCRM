@@ -10,6 +10,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import { rotuloDoStatus, tomDoStatus } from "@/lib/followup/eventos-legiveis";
+import { statusCancelavel } from "@/lib/followup/vocabulario";
 
 /**
  * O enrollment vivo, como `ENROLLMENT_LIST_COLUMNS` o devolve.
@@ -38,23 +39,22 @@ type FlowRow = {
 /**
  * Os status que OCUPAM A VAGA do contato: a lista do índice único
  * `idx_followup_enrollments_one_live` (`baseline.sql`) — a mesma de
- * `STATUS_VIVOS` em `lib/followup/silence-sweep.ts`, copiada aqui porque aquele
+ * `STATUS_VIVOS` em `lib/followup/inscricao-viva.ts`, copiada aqui porque aquele
  * módulo é de servidor. Com um deles de pé, iniciar outro volta 409; por isso é
- * esta lista que decide entre oferecer Iniciar. O Parar cobre o que a seção
- * mostra — quem ocupa a vaga e o `dormente` (ver `STATUS_DORMENTE`) —, que é
- * exatamente o que o cancel aceita.
+ * esta lista que decide oferecer Iniciar.
  *
- * NÃO é o `LIVE_STATUSES` de `lib/followup/reactivity.ts` (quem reage a
- * mensagem, sem `paused_manual`) nem o do cancel (que aceita também
- * `coletando`, do roteiro de atendimento, e o `dormente`).
+ * NÃO é a lista do CANCEL: o Parar pergunta ao servidor por `statusCancelavel`
+ * (`lib/followup/vocabulario.ts`), a mesma `STATUS_CANCELAVEIS` que a rota do
+ * cancel, a fila e o dossiê leem (#3434). Aquela inclui `coletando` (roteiro de
+ * atendimento) e o `dormente`, que mostra Parar sem ocupar a vaga.
  */
 const STATUS_QUE_OCUPAM_A_VAGA = ["active", "waiting_reply", "paused_handoff", "paused_manual"];
 
 /**
  * A espera longa (migration 0308): a fila a mostra como viva, mas ela NÃO ocupa
- * a vaga — Iniciar segue oferecido ao lado do Parar. O cancel A ACEITA desde o
- * #3292 (`LIVE_STATUSES` em `.../enrollments/[id]/cancel/route.ts`), então ela
- * aparece com as duas portas: quem opera desiste de uma espera de dias sem
+ * a vaga — Iniciar segue oferecido ao lado do Parar. O cancel A ACEITA (o
+ * `dormente` está em `STATUS_CANCELAVEIS`, `lib/followup/vocabulario.ts`), então
+ * ela aparece com as duas portas: quem opera desiste de uma espera de dias sem
  * sair da conversa.
  */
 const STATUS_DORMENTE = "dormente";
@@ -167,6 +167,11 @@ export function FollowupDoContato({
   const vivo = (doContato ?? []).find((e) => STATUS_QUE_OCUPAM_A_VAGA.includes(e.status)) ?? null;
   const dormente = vivo ? null : ((doContato ?? []).find((e) => e.status === STATUS_DORMENTE) ?? null);
   const exibido = vivo ?? dormente;
+  // O Parar pergunta à MESMA lista que a rota do cancel lê (#3375): oferecer
+  // botão para estado que o POST recusa com 409 é promessa falsa na tela — foi
+  // assim que o `dormente` ficou meses sem Parar (#3407). A tela não decide
+  // sozinha quem é cancelável; o `dormente` entra e sai daqui com a rota.
+  const podeCancelar = exibido !== null && statusCancelavel(exibido.status);
   const fluxosAtivos = (fluxos ?? []).filter((f) => f.status === "active" && f.active_version_id);
   const nomeDoFluxo = (pointerId: string) => (fluxos ?? []).find((f) => f.id === pointerId)?.name ?? null;
 
@@ -200,7 +205,8 @@ export function FollowupDoContato({
   }, [escolhido, contactId, conversationId, t, recarregar]);
 
   const parar = useCallback(async () => {
-    if (!exibido) return;
+    // A guarda é a mesma da tela e da rota: sem estado cancelável, não há POST.
+    if (!exibido || !statusCancelavel(exibido.status)) return;
     setSalvando(true);
     try {
       await apiClient.post(`/api/v1/ai/followups/enrollments/${exibido.id}/cancel`, {});
@@ -227,15 +233,16 @@ export function FollowupDoContato({
     <section data-testid="inbox-followup">
       <h3 className="text-xs font-semibold text-text">{t("Follow-up")}</h3>
       {exibido && (
-        <div className="mt-2 rounded-md border border-border p-2 text-xs">
+        <div data-testid="cartao-followup" className="mt-2 rounded-md border border-border p-2 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="truncate font-medium">
               {nomeDoFluxo(exibido.pointer_id) ?? t("Fluxo de follow-up")}
             </span>
             <Badge variant={tomDoStatus(exibido.status)}>{rotuloDoStatus(exibido.status, t)}</Badge>
           </div>
-          {/* Parar para tudo que a seção mostra: o cancel aceita os vivos e o dormente (#3292). */}
-          {exibido && podeParar && (
+          {/* Parar para o que a rota aceita e a seção mostra — a lista é a do
+              cancel (`STATUS_CANCELAVEIS`), via `statusCancelavel`. */}
+          {exibido && podeCancelar && podeParar && (
             <Button
               variant="outline"
               size="sm"

@@ -22,6 +22,8 @@ import {
   MODULOS_DA_LATERAL,
   ROTULO_DO_MODULO,
   lerModulosDaLateral,
+  modulosDisponiveis,
+  moverModuloOferecido,
   modulosPadrao,
   moverModulo,
   normalizarModulos,
@@ -40,11 +42,12 @@ const LATERAL_DE_HOJE = [
   "contato",
   // O bloco de notas da equipe: logo abaixo do contato, à mão.
   "anotacoes",
-  "tags-do-contato",
+  // As duas fontes de etiqueta viraram UM bloco (#5212, item 3), na posição
+  // em que as do contato já estavam: agrupar não reordena a lateral.
+  "tags",
   "carteira",
   "anuncio",
   "perfil-enriquecido",
-  "tags-da-conversa",
   "demandas",
   "tarefas",
   "followup",
@@ -52,6 +55,8 @@ const LATERAL_DE_HOJE = [
   "roteiros",
   "leads",
   "compras",
+  // A estadia do contato (hotelaria, T7): só desenha com a capacidade ligada.
+  "hospedagem",
   "pedidos",
   "atividade",
   "acervo",
@@ -89,8 +94,7 @@ describe("#3008 — o padrão é a lateral de hoje", () => {
     // entrega incompleta.
     const daIssue = [
       "contato",
-      "tags-do-contato",
-      "tags-da-conversa",
+      "tags",
       "demandas",
       "tarefas",
       "memoria",
@@ -194,7 +198,7 @@ describe("#3008 — mover módulo é conta de índice, e ela não pode errar", (
     const desceu = moverModulo(base, 0, 3);
     const subiu = moverModulo(desceu, 3, 0);
 
-    expect(ids(desceu).slice(0, 4)).toEqual(["anotacoes", "tags-do-contato", "carteira", "contato"]);
+    expect(ids(desceu).slice(0, 4)).toEqual(["anotacoes", "tags", "carteira", "contato"]);
     expect(new Set(ids(desceu)).size).toBe(base.length);
     expect(ids(subiu)).toEqual(ids(base));
   });
@@ -227,6 +231,99 @@ describe("#3008 — cada módulo tem nome traduzível", () => {
   it("o rótulo é o título que o bloco desenha — a escolha tem o nome da tela", () => {
     expect(ROTULO_DO_MODULO.acervo).toBe("Acervo");
     expect(ROTULO_DO_MODULO.demandas).toBe("Demandas abertas");
-    expect(ROTULO_DO_MODULO["tags-da-conversa"]).toBe("Tags da conversa");
+    // As duas fontes num bloco só (#5212, item 3): o nome do bloco é o que as
+    // duas têm em comum, e os rótulos "Do contato"/"Desta conversa" moram
+    // DENTRO dele.
+    expect(ROTULO_DO_MODULO.tags).toBe("Tags");
+  });
+});
+
+/**
+ * A PREFERÊNCIA GRAVADA ANTES DO ITEM 3 (#5212) NÃO PODE SUMIR.
+ *
+ * Até a #5212 o painel tinha dois módulos de etiqueta, e o metadata de quem
+ * usa o produto guarda `tags-do-contato` e `tags-da-conversa` — ids que deixam
+ * de existir no catálogo quando os dois viram um. Sem a tradução, a leitura os
+ * descarta como "id que não existe mais" e o bloco volta para o FIM da lateral
+ * (a regra do módulo que faltou), desfazendo em silêncio a ordem que a pessoa
+ * escolheu.
+ *
+ * Duas regras, medidas abaixo:
+ *   - a POSIÇÃO é a da primeira das duas (a do contato, que vem antes no
+ *     desenho de hoje) — agrupar não reordena;
+ *   - a VISIBILIDADE é OU: quem escondeu um dos dois e manteve o outro
+ *     visível continua vendo as etiquetas. Esconder por engano é o erro caro.
+ */
+describe("#5212 item 3 — os dois ids antigos de etiqueta viram um módulo", () => {
+  it("a lateral gravada com os dois ids antigos vira UM módulo, na posição do primeiro", () => {
+    const lido = normalizarModulos([
+      { id: "contato", visivel: true },
+      { id: "tags-do-contato", visivel: true },
+      { id: "carteira", visivel: true },
+      { id: "tags-da-conversa", visivel: true },
+      { id: "demandas", visivel: true },
+    ]);
+
+    expect(ids(lido).slice(0, 4)).toEqual(["contato", "tags", "carteira", "demandas"]);
+    // Nada duplicado e nada inventado: o catálogo inteiro, uma vez cada.
+    expect(lido).toHaveLength(MODULOS_DA_LATERAL.length);
+    expect(new Set(ids(lido))).toEqual(new Set(MODULOS_DA_LATERAL));
+  });
+
+  it("um dos dois escondido e o outro visível: o bloco único fica VISÍVEL", () => {
+    const lido = normalizarModulos([
+      { id: "tags-do-contato", visivel: false },
+      { id: "tags-da-conversa", visivel: true },
+    ]);
+
+    expect(lido[0]).toEqual({ id: "tags", visivel: true });
+  });
+
+  it("os dois escondidos: o bloco continua escondido", () => {
+    const lido = normalizarModulos([
+      { id: "tags-do-contato", visivel: false },
+      { id: "tags-da-conversa", visivel: false },
+    ]);
+
+    expect(lido[0]).toEqual({ id: "tags", visivel: false });
+  });
+
+  it("a leitura pelo metadata inteiro passa pela mesma tradução", () => {
+    const lido = lerModulosDaLateral({
+      modulos_da_lateral: [
+        { id: "tags-da-conversa", visivel: true },
+        { id: "contato", visivel: true },
+      ],
+    });
+
+    expect(ids(lido).slice(0, 2)).toEqual(["tags", "contato"]);
+    expect(lido).toHaveLength(MODULOS_DA_LATERAL.length);
+  });
+});
+
+describe("Hotelaria T7 — bloco de módulo opcional na lateral", () => {
+  it("`hospedagem` vem logo depois de `compras`", () => {
+    const i = MODULOS_DA_LATERAL.indexOf("compras");
+    expect(MODULOS_DA_LATERAL[i + 1]).toBe("hospedagem");
+  });
+
+  it("sem a capacidade `hotelaria`, o diálogo não oferece o bloco; com ela, oferece no lugar de sempre", () => {
+    const padrao = modulosPadrao();
+    expect(ids(modulosDisponiveis(padrao, []))).toEqual(MODULOS_DA_LATERAL.filter((id) => id !== "hospedagem"));
+    expect(ids(modulosDisponiveis(padrao, ["telefonia"]))).not.toContain("hospedagem");
+    expect(ids(modulosDisponiveis(padrao, ["hotelaria"]))).toEqual([...MODULOS_DA_LATERAL]);
+  });
+
+  it("mover entre os oferecidos não tira do lugar o bloco que não é oferecido", () => {
+    const padrao = modulosPadrao();
+    const oferecidos = ids(modulosDisponiveis(padrao, []));
+    // "pedidos" sobe uma posição NA TELA: passa a ficar antes de "compras".
+    const movido = moverModuloOferecido(padrao, [], oferecidos.indexOf("pedidos"), oferecidos.indexOf("compras"));
+    const lista = ids(movido);
+    expect(lista).toHaveLength(MODULOS_DA_LATERAL.length);
+    expect(lista.indexOf("pedidos")).toBe(lista.indexOf("compras") - 1);
+    expect(ids(modulosDisponiveis(movido, []))).toEqual(ids(moverModulo(modulosDisponiveis(padrao, []), 13, 12)));
+    // Fora de faixa: a mesma lista.
+    expect(moverModuloOferecido(padrao, [], 0, 99)).toBe(padrao);
   });
 });

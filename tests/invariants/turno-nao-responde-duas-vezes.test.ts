@@ -106,6 +106,15 @@ async function turnoTerminado(opts: {
   return jobId;
 }
 
+/** A marca `resposta_sem_texto` (#5309/#5928) gravada na conversa, como o turno a deixa. */
+async function marcaSemTexto(marca: Record<string, string>): Promise<void> {
+  await pool.query(
+    `update conversations set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('resposta_sem_texto', $3::jsonb)
+      where organization_id = $1 and id = $2`,
+    [ORG, CONV, JSON.stringify({ marcado_em: T("04:10"), ...marca })],
+  );
+}
+
 const alvo = (jobId: string, conversationId = CONV) => ({
   organizationId: ORG,
   contactId: CONTACT,
@@ -286,6 +295,24 @@ describe("a régua: outro turno já viu e respondeu a última mensagem do client
     await turnoTerminado({ vistoAte: T("04:04"), envio: { status: "accepted", em: T("04:26") } });
     await inbound("e como funciona o teste?", T("04:40"));
     expect(await m.regua.ultimaInboundJaRespondida(pool, alvo(crypto.randomUUID()))).toBe(false);
+  });
+
+  it("#5309: o turno que respondeu SEM o texto não cala o tardio que a marca autorizou", async () => {
+    const audio = await inbound("[audio]", T("04:04"));
+    const original = await turnoTerminado({ vistoAte: T("04:04"), envio: { status: "accepted", em: T("04:26") } });
+    await marcaSemTexto({ message_id: audio, job_id: original });
+    expect(
+      await m.regua.ultimaInboundJaRespondida(pool, alvo(crypto.randomUUID()), { inboundMessageId: audio }),
+    ).toBe(false);
+  });
+
+  it("#5928: marca com `texto_usado_em` — o original respondeu COM o texto e cala o tardio já enfileirado", async () => {
+    const audio = await inbound("[audio]", T("04:04"));
+    const original = await turnoTerminado({ vistoAte: T("04:04"), envio: { status: "accepted", em: T("04:26") } });
+    await marcaSemTexto({ message_id: audio, job_id: original, texto_usado_em: T("04:26") });
+    expect(
+      await m.regua.ultimaInboundJaRespondida(pool, alvo(crypto.randomUUID()), { inboundMessageId: audio }),
+    ).toBe(true);
   });
 
   it("o próprio job não conta (retentativa depois de enviar é assunto do send_ledger)", async () => {

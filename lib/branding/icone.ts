@@ -70,6 +70,29 @@ export function iconeDaAba(
 }
 
 /**
+ * O símbolo da marca para a barra lateral recolhida — o MESMO arquivo do ícone
+ * da aba, e só quando ele foi subido.
+ *
+ * Diferente de `iconeDaAba`, NÃO cai no ícone desenhado: a rota `/icon` é um
+ * ladrilho com a inicial, e o trilho de 64px já desenha a inicial sozinho (com o
+ * `text-primary` do tema). Sem arquivo, ou sem base de storage, `null` — e quem
+ * chama segue com a letra, que é o comportamento de hoje.
+ *
+ * Reusa `urlPublicaDoLogo` pelo mesmo motivo de `iconeDaAba`: é o caminho que o
+ * logo já percorre, então o símbolo sai do mesmo storage, com a mesma
+ * validação de `favicon_path` no banco (prefixo `platform/`, uuid, png|jpg) e
+ * sem coluna, migration ou consulta nova.
+ */
+export function simboloDaMarca(
+  faviconPath: string | null | undefined,
+  base: string = baseDoStorage(),
+): string | null {
+  const caminho = (faviconPath ?? "").trim();
+  if (caminho.length === 0 || base.length === 0) return null;
+  return urlPublicaDoLogo(caminho, base);
+}
+
+/**
  * O `?v=` dos ícones do app instalado: muda quando o operador troca o arquivo,
  * para o navegador não ficar com o PNG antigo. Manifest e `<head>` usam o
  * mesmo sufixo, senão o cache de um diverge do outro.

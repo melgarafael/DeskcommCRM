@@ -27,6 +27,9 @@ import {
   pacingKnobsUpdateSchema,
   knobsView,
   effectiveKnobs,
+  effectiveSpinningKnobs,
+  spinningParaGravar,
+  spinningIsValid,
   windowIsValid,
   WARMUP_PULADO,
   type ChannelKnobsRow,
@@ -37,7 +40,7 @@ export const dynamic = "force-dynamic";
 const KNOB_COLUMNS =
   // As duas janelas entram no SELECT: sem `resposta_*` aqui, a ficha Anti-ban
   // mostraria 7h-22h como se fosse a janela da resposta — e é a de DISPARO.
-  "throttle_ms, jitter_max_ms, window_start_hour, window_end_hour, resposta_start_hour, resposta_end_hour, allow_sunday, teto_so_abordagem, prospeccao_dias, timezone, warmup_daily_caps, number_activated_at, atraso_notar_ms, ms_por_caractere, atraso_minimo_ms, atraso_maximo_ms";
+  "throttle_ms, jitter_max_ms, window_start_hour, window_end_hour, resposta_start_hour, resposta_end_hour, allow_sunday, teto_so_abordagem, prospeccao_dias, horario_por_dia, timezone, warmup_daily_caps, number_activated_at, atraso_notar_ms, ms_por_caractere, atraso_minimo_ms, atraso_maximo_ms, spinning_knobs";
 
 /**
  * `organizations.timezone`, para a tela mostrar o fuso em que o motor avalia a
@@ -136,6 +139,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
     daily_message_limit,
     skip_warmup,
     number_activated_at,
+    spinning_knobs,
     ...camposDiretos
   } = parsed.data;
   // `skip_warmup` é pergunta da TELA; a coluna guarda a forma que o motor lê.
@@ -182,6 +186,18 @@ export async function PUT(req: NextRequest): Promise<Response> {
     .eq("organization_id", org.orgId)
     .eq("channel_session_id", channel_session_id)
     .maybeSingle();
+  // O jsonb do gate de repetição (#4943): a tela manda os três campos que edita
+  // (ou nenhum deles, quando o operador limpou o campo = default). O porquê de
+  // NÃO fundir os três sobre o gravado, e de as isenções do banco sobreviverem,
+  // está em `spinningParaGravar`.
+  const spinningGravado = spinningParaGravar(
+    spinning_knobs,
+    (currentRow as unknown as ChannelKnobsRow | null)?.spinning_knobs ?? null,
+  );
+  const knobsParaGravar = {
+    ...knobFields,
+    ...(spinningGravado !== undefined ? { spinning_knobs: spinningGravado } : {}),
+  };
   const merged: ChannelKnobsRow = {
     ...((currentRow as unknown as ChannelKnobsRow) ?? {
       throttle_ms: null,
@@ -199,8 +215,9 @@ export async function PUT(req: NextRequest): Promise<Response> {
       prospeccao_dias: null,
       timezone: null,
       warmup_daily_caps: null,
+      spinning_knobs: null,
     }),
-    ...knobFields,
+    ...knobsParaGravar,
   };
   const eff = effectiveKnobs(merged);
   if (!windowIsValid(eff.windowStartHour, eff.windowEndHour)) {
@@ -235,13 +252,30 @@ export async function PUT(req: NextRequest): Promise<Response> {
       { requestId },
     );
   }
+  // A trava de repetição (#4943) precisa poder DISPARAR: com `repetitionThreshold`
+  // maior que a janela, o máximo de cópias comparáveis é a própria janela, e a
+  // proteção vira enfeite — o operador salvaria "10 repetições numa janela de 5"
+  // achando que apertou o limite. O número que decide é o RESULTANTE (o que o
+  // motor vai aplicar), não só o que veio no payload.
+  //
+  // Só vale quando o payload MEXEU em repetição: uma linha legada fora dessa
+  // régua não pode travar o salvar do throttle, que é outra pergunta.
+  const spinningEfetivo = effectiveSpinningKnobs(merged);
+  if (spinning_knobs !== undefined && !spinningIsValid(spinningEfetivo)) {
+    return fail(
+      "validation_failed",
+      `Repetição inválida: o limite de cópias (${spinningEfetivo.repetitionThreshold}) é maior que a janela de mensagens comparadas (${spinningEfetivo.windowSize}) — a proteção nunca dispararia. Use menos cópias ou uma janela maior.`,
+      422,
+      { requestId },
+    );
+  }
 
-  if (Object.keys(knobFields).length > 0) {
+  if (Object.keys(knobsParaGravar).length > 0) {
     const { error: upErr } = await admin.from("channel_knobs").upsert(
       {
         organization_id: org.orgId,
         channel_session_id,
-        ...knobFields,
+        ...knobsParaGravar,
       },
       { onConflict: "organization_id,channel_session_id" },
     );
@@ -309,7 +343,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
     organizationId: org.orgId,
     resourceType: "channel_knobs",
     resourceId: channel_session_id,
-    metadata: { ...knobFields, daily_message_limit: daily_message_limit ?? null },
+    metadata: { ...knobsParaGravar, daily_message_limit: daily_message_limit ?? null },
   });
 
   const { data: savedRow } = await admin

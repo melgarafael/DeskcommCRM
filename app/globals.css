@@ -12,6 +12,11 @@
 @source "../lib";
 @source "../hooks";
 
+/* Teste que mora ao lado do componente também fica de fora, pelo mesmo motivo de
+   `tests/`: um exemplo de classe num comentário de teste virou `env(...)`, CSS
+   inválido, e o `pnpm dev` respondia 500 em toda tela. */
+@source not "../**/*.test.{ts,tsx}";
+
 /* Escuro por atributo, não por classe. Equivale ao `darkMode: ["class",
    "[data-theme='dark']"]` do v3: a forma de duas casas do v3 NÃO acumula com
    `.dark` — ela SUBSTITUI o seletor padrão, e o produto inteiro liga o tema
@@ -40,11 +45,14 @@
   /* Text (light) */
   --color-text: #1c1a16;
   --color-text-muted: #5d594f;
-  --color-text-subtle: #7d786c;
+  --color-text-subtle: #726d62;
 
   /* Borders (light) */
   --color-border: #e7e3da;
   --color-border-strong: #d2cdbf;
+  /* Borda de CONTROLE (campo, seletor): 3:1 contra bg/surface/surface-elevated
+     (WCAG 1.4.11). `border` e `border-strong` seguem decorativas. */
+  --color-border-control: #8e8a7e;
 
   /* ---- Identidade de canal (#4094) -------------------------------------
    * A cor da faixa/ícone que marca DE ONDE veio a mensagem (aviso da esquina
@@ -59,6 +67,8 @@
   --color-canal-telegram: #0088cc;
   --color-canal-webchat: #6d28d9;
   --color-canal-tiktok: #111111;
+  --color-canal-youtube: #c4302b;
+  --color-canal-sms: #b45309;
 
   /* Accent — Sage (11 stops) */
   --color-accent-50: #f3f6f1;
@@ -90,11 +100,31 @@
   --color-neutral-900: #1c1a16;
   --color-neutral-950: #0e0d0a;
 
-  /* States (light) */
+  /* States (light)
+     A cor CHEIA de cada estado tem dois papéis: preenchimento (`bg-success`,
+     `border-warning`) e, em muitas telas, a própria tinta do texto
+     (`<p className="text-warning">`). Por isso ela também é medida como texto,
+     no piso de 4,5:1 contra as três superfícies.
+
+     `warning` media 3,34 sobre a elevada e desce um degrau na MESMA matiz e no
+     MESMO croma (`h` 72,6° → 72°, C 0,114): é a cor de antes, mais escura.
+     `success` fica de fora por medição, não por esquecimento: escurecer o verde
+     da Sage o aproxima do accent verde o bastante para a reconciliação de
+     semânticas (lib/branding/contraste.ts) passar a girar a cor — e girar é
+     justamente o que apaga a cor da marca. Varri 16.740 hexes (matiz 120°–180°,
+     croma 0,6×–1,8×, L 0,40–0,58): os 5.463 que fecham o piso E mantêm a
+     reconciliação intacta só aparecem de `h` 126° para baixo com croma 1,2× ou
+     mais — verde-oliva, outra cor, não um degrau desta. Então a cor cheia aqui
+     é PREENCHIMENTO e ícone (piso 3:1; mede 4,01) e a tinta de texto é
+     `success-fg` (5,85:1 na elevada), sem `text-success` sobrando em texto.
+     Medido em tests/unit/contraste-dos-tokens-de-base.test.ts.
+
+     Os `-bg` continuam com o literal antigo de propósito: são a TINTA de fundo
+     do selo, e escurecê-la junto mudaria o chip inteiro, não só a legibilidade. */
   --color-success: #5a8a5f;
   --color-success-bg: rgba(90, 138, 95, 0.12);
   --color-success-fg: #41673f;
-  --color-warning: #b07a2b;
+  --color-warning: #966102;
   --color-warning-bg: rgba(176, 122, 43, 0.12);
   --color-warning-fg: #875a1a;
   --color-error: #a94a3c;
@@ -187,7 +217,7 @@
   --destructive: var(--color-error);
   --destructive-foreground: #ffffff;
   --border: var(--color-border);
-  --input: var(--color-border);
+  --input: var(--color-border-control);
   --ring: var(--color-accent-500);
   --radius: var(--radius-md);
   /* ---- Agenda · cor de pessoa (8 trilhas) ------------------------------
@@ -243,6 +273,25 @@
   --agenda-pessoa-8: #cc77b1; /* framboesa */
 }
 
+.fundo-do-editor-canvas {
+  --altura-do-editor: calc(100dvh - 3.5rem - var(--faixas-de-cima, 0px) - var(--rodape-ocupado, 0px));
+  height: var(--altura-do-editor);
+  min-height: var(--altura-do-editor);
+  background-image: radial-gradient(circle, var(--color-border) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.react-flow.canvas-conexoes-compartilhadas {
+  background-color: var(--color-bg);
+  --xy-edge-stroke-width: 1.5px;
+  --xy-connectionline-stroke-width: 1.5px;
+}
+
+.react-flow.canvas-conexoes-compartilhadas .react-flow__handle {
+  width: 0.625rem;
+  height: 0.625rem;
+}
+
 /* ─────────────────────────────────────────────────────────────────────────
    Espelho do tema claro para SUBÁRVORE.
 
@@ -283,9 +332,12 @@
   --color-overlay: rgba(28, 26, 22, 0.42);
   --color-text: #1c1a16;
   --color-text-muted: #5d594f;
-  --color-text-subtle: #7d786c;
+  --color-text-subtle: #726d62;
   --color-border: #e7e3da;
   --color-border-strong: #d2cdbf;
+  /* Borda de CONTROLE (campo, seletor): 3:1 contra bg/surface/surface-elevated
+     (WCAG 1.4.11). `border` e `border-strong` seguem decorativas. */
+  --color-border-control: #8e8a7e;
 
   /* ---- Identidade de canal (#4094) -------------------------------------
    * A cor da faixa/ícone que marca DE ONDE veio a mensagem (aviso da esquina
@@ -300,6 +352,8 @@
   --color-canal-telegram: #0088cc;
   --color-canal-webchat: #6d28d9;
   --color-canal-tiktok: #111111;
+  --color-canal-youtube: #c4302b;
+  --color-canal-sms: #b45309;
   --color-accent: var(--color-accent-600);
   --color-accent-fg: #ffffff;
   --color-accent-soft: var(--color-accent-100);
@@ -318,7 +372,7 @@
   --color-success: #5a8a5f;
   --color-success-bg: rgba(90, 138, 95, 0.12);
   --color-success-fg: #41673f;
-  --color-warning: #b07a2b;
+  --color-warning: #966102;
   --color-warning-bg: rgba(176, 122, 43, 0.12);
   --color-warning-fg: #875a1a;
   --color-error: #a94a3c;
@@ -348,7 +402,7 @@
   --destructive: var(--color-error);
   --destructive-foreground: #ffffff;
   --border: var(--color-border);
-  --input: var(--color-border);
+  --input: var(--color-border-control);
   --ring: var(--color-accent-500);
   /* ---- Agenda · cor de pessoa (espelho do :root) -----------------------
    * Espelhado aqui porque o tema escuro sobrescreve estas oito chaves, e
@@ -376,12 +430,13 @@
 
   /* Text (dark) */
   --color-text: #f5f4ef;
-  --color-text-muted: #8e8b7f;
-  --color-text-subtle: #605e54;
+  --color-text-muted: #a19e92;
+  --color-text-subtle: #918f84;
 
   /* Borders (dark) */
   --color-border: #33312a;
   --color-border-strong: #444239;
+  --color-border-control: #747167;
 
   /* ---- Identidade de canal (#4094) -------------------------------------
    * A cor da faixa/ícone que marca DE ONDE veio a mensagem (aviso da esquina
@@ -396,6 +451,8 @@
   --color-canal-telegram: #38bdf8;
   --color-canal-webchat: #a78bfa;
   --color-canal-tiktok: #f1f1f2;
+  --color-canal-youtube: #ff4e45;
+  --color-canal-sms: #fbbf24;
 
   /* Accent stays same hex stops; default shifts up for dark contrast */
   --color-accent-50: #f3f6f1;
@@ -427,7 +484,17 @@
   --color-neutral-900: #161510;
   --color-neutral-950: #0c0b08;
 
-  /* States (dark) */
+  /* States (dark)
+     Mesma regra do claro: a cor cheia também vira tinta de texto e mede 4,5:1
+     contra as três superfícies. Aqui ela já cabe — `success` 5,23, `warning`
+     5,81 e `info` 6,00 na elevada. A exceção é `error`: 4,37 na elevada.
+
+     Ela continua em 4,37 porque o teto é medido, não escolhido: clarear um
+     degrau fecha o piso da Sage (4,59 em L 0,656), mas muda a contagem de
+     movimentos da reconciliação nas 16 sementes de `branding-contraste.test.ts`
+     (23 → 24) e um degrau a mais já deixa `error` sem rotação. Ou seja, o
+     conserto aqui é de PAPEL, não de hex: a tinta de erro no escuro é
+     `error-fg` (6,01 na elevada) e não sobrou `text-error` em texto. */
   --color-success: #82a077;
   --color-success-bg: rgba(130, 160, 119, 0.18);
   --color-success-fg: #a4ba9a;
@@ -463,9 +530,9 @@
   --muted-foreground: var(--color-text-muted);
   --accent-foreground: var(--color-accent-fg);
   --destructive: var(--color-error);
-  --destructive-foreground: #ffffff;
+  --destructive-foreground: #161510;
   --border: var(--color-border);
-  --input: var(--color-border);
+  --input: var(--color-border-control);
   --ring: var(--color-accent-400);
   /* ---- Agenda · cor de pessoa (tema escuro) ----------------------------
    * Mais claras e menos saturadas que as do claro: sobre `#161510` a versão
@@ -569,7 +636,8 @@
      é decisão de design, não de migração. */
   --color-border: var(--color-border);
   --color-border-strong: var(--color-border-strong);
-  --color-input: var(--color-border);
+  --color-border-control: var(--color-border-control);
+  --color-input: var(--color-border-control);
   --color-ring: var(--color-accent-500);
   --color-background: var(--color-bg);
   --color-foreground: var(--color-text);
@@ -578,7 +646,7 @@
   --color-secondary: var(--color-surface-elevated);
   --color-secondary-foreground: var(--color-text);
   --color-destructive: var(--color-error);
-  --color-destructive-foreground: #ffffff;
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-muted: var(--color-surface-elevated);
   --color-muted-foreground: var(--color-text-muted);
   --color-popover: var(--color-surface);
@@ -702,6 +770,43 @@
   }
 }
 
+/* Mesma área de 44 px para o controle que SÓ existe à vista na seleção em lote
+   (as caixas da lista do Inbox: `selecionar-todas-visiveis` e as de cada
+   cartão). Ele fica com `opacity: 0` fora do modo seleção e continua recebendo
+   toque — por isso a área extra só nasce quando a caixa aparece: com a lista em
+   `data-selecionando`, ou no tablet (`md` com toque), onde a caixa fica sempre à
+   vista. No celular em repouso vale o tamanho de antes, e o toque no cartão
+   continua abrindo a conversa — a caixa escondida não pode roubar o gesto. */
+.ds-alvo-44-na-selecao {
+  position: relative;
+}
+
+@media (width < 64rem) {
+  [data-selecionando] .ds-alvo-44-na-selecao::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    z-index: 1;
+    width: max(100%, 2.75rem);
+    height: max(100%, 2.75rem);
+  }
+}
+
+@media (48rem <= width < 64rem) and (pointer: coarse) {
+  .ds-alvo-44-na-selecao::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    z-index: 1;
+    width: max(100%, 2.75rem);
+    height: max(100%, 2.75rem);
+  }
+}
+
 /* ---- O X do aviso (sonner) -------------------------------------------------
    O botão de fechar do toast mede **20×20** — medido em 360px, e ele aparece em
    TODA tela do produto, porque `closeButton` está ligado no `app/layout.tsx`.
@@ -771,6 +876,15 @@
 
   :disabled {
     cursor: default;
+  }
+
+  /* Checkbox e radio nativos saem azuis do navegador, fora da paleta. O token
+     `--color-accent` acompanha a marca da instalação e o tema (claro/escuro),
+     então a caixa marcada ganha a cor da marca sem tocar nas ocorrências.
+     Camada base: qualquer `accent-*` de classe continua vencendo. */
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-accent);
   }
 
   html {
@@ -927,6 +1041,12 @@
    bloco — não precisa do `colorMode` do React Flow (que no SSR nasceria
    `light` e divergiria do `data-theme` já pintado pelo script do layout). */
 .react-flow {
+  /* O @xyflow 13 aplica `color-scheme: dark` sob `[data-theme='dark']`, e os
+     `light-dark()` padrão dele passam a resolver para o lado escuro: o fundo saía
+     #141414 e os pontos #555, fora dos tokens (prova pela tela do #5121). Na v12
+     o fundo ficava transparente sobre o `bg-background` do canvas. */
+  --xy-background-color: transparent;
+  --xy-background-pattern-color: var(--color-border-strong);
   --xy-controls-button-background-color: var(--color-surface);
   --xy-controls-button-background-color-hover: var(--color-surface-elevated);
   --xy-controls-button-color: var(--color-text);
@@ -938,8 +1058,10 @@
   /* A linha que liga dois passos é o desenho do fluxo, não enfeite: no cinza
      padrão da lib (#b1b1b7) ela dava 2,03:1 sobre o fundo claro — abaixo dos
      3:1 que a WCAG pede para elemento gráfico essencial, e no print do canvas
-     ela some. `text-muted` é o único token que passa nos DOIS temas
-     (claro 6,63:1, escuro 5,35:1); `text-subtle` cairia para 2,81:1 no escuro. */
+     ela some. `text-muted` passa nos DOIS temas (claro 6,63:1, escuro 6,81:1
+     contra `bg`); `text-subtle` também passa desde o #5850 (claro 4,89:1,
+     escuro 5,63:1), mas fica com a margem menor no escuro — a aresta segue
+     no `text-muted`. */
   --xy-edge-stroke: var(--color-text-muted);
   --xy-edge-stroke-selected: var(--color-accent);
   /* A linha que segue o cursor enquanto se arrasta uma ligação lia a mesma var
@@ -947,6 +1069,19 @@
   --xy-connectionline-stroke: var(--color-accent);
   --xy-handle-background-color: var(--color-accent);
   --xy-handle-border-color: var(--color-surface);
+}
+
+/* #6633 — a bolinha de ligação tem 10px de desenho; com o enquadramento de um
+   fluxo longo o zoom cai a 0,5 e o alvo que recebe o ponteiro vira 5px. Quem
+   errava o ponto começava a ARRASTAR O NÓ em vez de puxar a aresta. A área que
+   recebe o ponteiro ganha 26px por baixo do desenho, sem mudar o círculo
+   visível nem o lugar da saída — o evento continua sendo do handle. */
+.react-flow.canvas-conexoes-compartilhadas .react-flow__handle::before {
+  content: "";
+  position: absolute;
+  inset: -0.5rem;
+  border-radius: 9999px;
+  background: transparent;
 }
 
 .react-flow__controls {
@@ -966,7 +1101,8 @@
    As alças de ligação (`.react-flow__handle`) ficaram de fora de propósito:
    moram dentro do viewport com zoom (44px de CSS viram 22px a 50%), e uma área
    para fora do nó cobre o vão de 80px entre dois passos, onde passa a aresta
-   que o toque seleciona. */
+   que o toque seleciona. A área de 26px por baixo da bolinha (#6633, acima)
+   vale para todo ponteiro e passa só ~8px do círculo: não chega ao vão. */
 @media (pointer: coarse) {
   .react-flow .react-flow__controls-button {
     width: 44px;

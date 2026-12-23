@@ -29,7 +29,9 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "@/app/api/v1/cron/channel-health/route";
-import { listarConexoesCaidas } from "@/lib/channels/health";
+import {
+  CONFIRMACOES_PARA_QUEDA, listarConexoesCaidas, type SaudeObservada,
+} from "@/lib/channels/health";
 import { NOMES_DE_SESSAO_E2E } from "@/lib/channels/sessoes-e2e";
 
 const duble = vi.hoisted(() => {
@@ -41,6 +43,7 @@ const duble = vi.hoisted(() => {
     ops: [] as { tabela: string; op: string; payload?: unknown }[],
     /** O que o vigia checou, sessão a sessão — é esta lista que decide o caso. */
     perguntas: [] as string[],
+    observation: null as SaudeObservada | null,
   };
 
   /**
@@ -61,6 +64,8 @@ const duble = vi.hoisted(() => {
     eq(coluna: string, valor: unknown): Cadeia;
     is(coluna: string, valor: unknown): Cadeia;
     in(coluna: string, valores: readonly unknown[]): Cadeia;
+    order(coluna: string, opcoes?: { ascending?: boolean; nullsFirst?: boolean }): Cadeia;
+    range(de: number, ate: number): Cadeia;
     limit(n: number): Cadeia;
     insert(payload?: unknown): Cadeia;
     update(payload?: unknown): Cadeia;
@@ -83,6 +88,11 @@ const duble = vi.hoisted(() => {
         eq: () => cadeia,
         is: () => cadeia,
         in: () => cadeia,
+        // A fila da vez (#5722): a varredura ordena e pagina. O dublê devolve o
+        // mesmo lote em todo recorte, e a rota para quando a página não traz
+        // linha nova — o que mantém o caso valendo para uma rodada só.
+        order: () => cadeia,
+        range: () => cadeia,
         limit: () => cadeia,
         insert(payload?: unknown) {
           estado.ops.push({ tabela, op: "insert", payload });
@@ -134,6 +144,7 @@ vi.mock("@/lib/channels", () => ({
   getAdapter: () => ({
     checkHealth: async ({ sessionRef }: { organizationId: string; sessionRef: string }) => {
       duble.estado.perguntas.push(sessionRef);
+      if (duble.estado.observation) return duble.estado.observation;
       // A realidade do resíduo: a linha de seed fica parada (`STOPPED`) — é o
       // status que abre aviso na Central.
       const status = sessionRef === NOMES_DE_SESSAO_E2E[2] ? "STOPPED" : "WORKING";
@@ -181,6 +192,39 @@ beforeEach(() => {
   duble.estado.linhas = [SESSAO_DE_SEED, SESSAO_REAL];
   duble.estado.ops = [];
   duble.estado.perguntas = [];
+  duble.estado.observation = null;
+});
+
+describe("health alerts during QR pairing", () => {
+  it.each([
+    { scenario: "first QR", provider: "waha", status: "SCAN_QR_CODE", alerts: 0 },
+    { scenario: "expired first QR", provider: "waha", status: "FAILED", alerts: 0 },
+    { scenario: "paired QR", provider: "waha", status: "SCAN_QR_CODE", phone: "+5511999990001", alerts: 1 },
+    { scenario: "transport outage", provider: "waha", status: null, alerts: 1 },
+    { scenario: "official channel without a phone", provider: "meta_cloud", status: "FAILED", alerts: 1 },
+    { scenario: "warmup started", provider: "waha", status: "FAILED", warmup: "2026-09-03T00:00:00Z", alerts: 1 },
+    { scenario: "warmup complete", provider: "waha", status: "FAILED", warmed: true, alerts: 1 },
+  ])("$scenario opens $alerts alerts", async ({ provider, phone, status, alerts, warmup, warmed }) => {
+    duble.estado.linhas = [{
+      ...SESSAO_REAL,
+      provider,
+      phone_number: phone ?? null,
+      warmup_started_at: warmup ?? null,
+      is_warmup_complete: warmed ?? false,
+      waha_session_name: provider === "waha" ? "session" : null,
+      meta_phone_number_id: provider === "meta_cloud" ? "official" : null,
+      consecutive_health_fails: CONFIRMACOES_PARA_QUEDA - 1,
+    }];
+    duble.estado.observation = { reachable: status !== null, status, detail: null };
+
+    const res = await GET(requisicao());
+    expect((await res.json()).data).toMatchObject({
+      verificadas: 1,
+      [alerts ? "avisado" : "sem_mudanca"]: 1,
+    });
+    const inserts = duble.estado.ops.filter((op) => op.tabela === "agent_inbox_items" && op.op === "insert");
+    expect(inserts).toHaveLength(alerts);
+  });
 });
 
 describe("o vigia de saúde ignora a sessão de seed (#1032)", () => {

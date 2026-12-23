@@ -116,6 +116,7 @@ const MARCAS_DE_A = [ORG_A, "Agenda A", "Ana A", "venda-a"];
 const CONFIG_A = {
   atribuicao_horas: 48,
   intervalo_segundos: 30,
+  intervalo_max_segundos: null,
   janela_inicio_hora: 8,
   janela_fim_hora: 18,
   teto_diario: 100,

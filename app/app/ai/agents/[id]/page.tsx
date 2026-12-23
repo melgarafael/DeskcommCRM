@@ -106,7 +106,7 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
   }
 
   // mcp_agent: busca versions + lookups.
-  const [versionsRes, credentialsRes, channelSessions, routerMemberRes, funisRes, acervoRes] =
+  const [versionsRes, credentialsRes, channelSessions, routerMemberRes, funisRes, acervoRes, orgRes] =
     await Promise.all([
       supabase
         .from("ai_agent_versions")
@@ -144,7 +144,13 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         .eq("organization_id", activeOrg.orgId)
         .eq("is_active", true)
         .order("created_at", { ascending: true }),
+      // O par provedor/modelo da organização: agente que usa outro abre o
+      // editor no modo avançado (doc 434).
+      supabase.from("organizations").select("settings").eq("id", activeOrg.orgId).maybeSingle(),
     ]);
+  const llmDaOrg = (
+    orgRes.data?.settings as { llm?: { provider?: string; default_model?: string } } | null
+  )?.llm;
 
   const versions = (versionsRes.data ?? []) as unknown as AgentVersionRow[];
   const funis = (funisRes.data ?? []) as unknown as FunilDaResposta[];
@@ -231,6 +237,24 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
     []) as unknown as MaterialDoAcervo[];
   const materiais = [...materiaisVivos, ...materiaisArquivadosMarcados];
 
+  // Funil marcado que saiu da lista viva (issue #6594, o irmão do #774). A lista
+  // vem filtrada por `is_archived = false`: o ARQUIVADO marcado sumia da tela e o
+  // EXCLUÍDO marcado fazia o salvar recusar sem caixinha para desmarcar. Aqui só
+  // se busca o arquivado (o excluído não tem linha; quem o mostra é
+  // `FunisDoAgente`, pelo id que sobra), e só quando FALTA algum marcado.
+  const funisMarcadosForaDaLista = (base?.pipeline_ids ?? []).filter(
+    (pid) => !funis.some((f) => f.id === pid),
+  );
+  const funisArquivadosMarcadosRes = funisMarcadosForaDaLista.length
+    ? await supabase
+        .from("crm_pipelines")
+        .select("id, name, slug, description, position, is_default")
+        .eq("organization_id", activeOrg.orgId)
+        .in("id", funisMarcadosForaDaLista)
+    : null;
+  const funisArquivadosMarcados = (funisArquivadosMarcadosRes?.data ??
+    []) as unknown as FunilDaResposta[];
+
   return (
     <div className="flex h-full flex-col gap-6 p-6">
       <AgentOperation agent={agent} readOnly={readOnly} />
@@ -253,8 +277,11 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         credentials={credentials}
         provedoresDaInstalacao={provedoresDaInstalacao()}
         provedoresOferecidos={await idsDosProvedoresOferecidos(createAdminClient())}
+        provedorPadrao={llmDaOrg?.provider}
+        modeloPadrao={llmDaOrg?.default_model}
         channelSessions={channelSessions}
         funis={funis}
+        funisArquivadosMarcados={funisArquivadosMarcados}
         cobertura={cobertura}
         funilDeEntradaPorNumero={funilDeEntradaPorNumero}
         numerosDoRoteador={numerosDoRoteador}

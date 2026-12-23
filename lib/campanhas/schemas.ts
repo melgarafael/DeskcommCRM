@@ -8,6 +8,8 @@ import { z } from "zod";
 import { filtroDeAudienciaSchema } from "./audiencia";
 import { LIMITE_DO_ASSUNTO_DO_EMAIL, LIMITE_DO_CORPO_DO_EMAIL } from "./conteudo-de-email";
 import { variaveisDaCampanhaSchema } from "./modelo";
+import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
+
 import { MODOS_DA_MENSAGEM, VELOCIDADES_DA_CAMPANHA } from "./tipos";
 
 /** O teto do corpo de TEXTO no WhatsApp — o que já era, e o que o envio comporta. */
@@ -31,6 +33,8 @@ export type CanalDaCampanha = (typeof CANAIS_DA_CAMPANHA)[number];
  */
 export const ritmoSchema = z.object({
   intervalo_segundos: z.number().int().min(1).max(86_400).nullable().optional(),
+  /** A27: com o mínimo, a espera de cada envio fica entre os dois. `null` = intervalo fixo. */
+  intervalo_max_segundos: z.number().int().min(1).max(86_400).nullable().optional(),
   janela_inicio_hora: z.number().int().min(0).max(23).nullable().optional(),
   janela_fim_hora: z.number().int().min(1).max(24).nullable().optional(),
   teto_diario: z.number().int().min(1).max(10_000).nullable().optional(),
@@ -45,6 +49,18 @@ export const ritmoSchema = z.object({
    * (`false` numa campanha nova). Modelo aprovado nunca se divide.
    */
   split_messages: z.boolean().optional(),
+});
+
+/**
+ * A mídia da campanha por QR (#5310). O cliente manda a REFERÊNCIA que a rota
+ * de upload devolveu (`{org}/campaigns/<uuid>.<ext>`); a posse e o tipo são
+ * conferidos no servidor por `conferirMidiaDaCampanha` — o schema só recusa o
+ * formato grosseiro antes do banco.
+ */
+export const midiaDaCampanhaSchema = z.object({
+  storage_path: z.string().trim().min(1).max(512),
+  media_mime: z.string().trim().min(1).max(100),
+  media_size_bytes: z.number().int().positive().max(MAX_MEDIA_BYTES),
 });
 
 const baseDaCampanha = {
@@ -75,6 +91,8 @@ const baseDaCampanha = {
    * (`modoDeCampanhaDoCanal`), nunca uma escolha solta do corpo.
    */
   message_mode: z.enum(MODOS_DA_MENSAGEM).optional(),
+  /** #5310: mídia do número por QR; `null` limpa a que existia. */
+  midia: midiaDaCampanhaSchema.nullable().optional(),
   provider_template_name: z.string().trim().min(1).max(512).nullable().optional(),
   provider_template_language: z.string().trim().min(2).max(15).nullable().optional(),
   provider_template_variables: variaveisDaCampanhaSchema.optional(),
@@ -114,6 +132,30 @@ function corpoDoWhatsappCabe(c: {
   return (c.message_body ?? "").length <= LIMITE_DO_TEXTO_DO_WHATSAPP;
 }
 
+/**
+ * O texto da regra da janela diária: é o mesmo que a rota devolve quando o
+ * banco recusa pela `campaigns_janela_check` (0375), para a tela mostrar o
+ * motivo em vez do texto cru da restrição.
+ */
+export const MENSAGEM_DA_JANELA_INVALIDA = "A janela precisa terminar depois de começar.";
+
+/** A janela só vale quando as duas pontas estão preenchidas e o fim é depois do início. */
+function janelaTerminaDepoisDeComecar(c: {
+  janela_inicio_hora?: number | null;
+  janela_fim_hora?: number | null;
+}): boolean {
+  return (
+    c.janela_inicio_hora == null ||
+    c.janela_fim_hora == null ||
+    c.janela_fim_hora > c.janela_inicio_hora
+  );
+}
+
+const regraDaJanela = {
+  message: MENSAGEM_DA_JANELA_INVALIDA,
+  path: ["janela_fim_hora"],
+};
+
 export const criarCampanhaSchema = z
   .object({ ...baseDaCampanha })
   .merge(ritmoSchema)
@@ -146,13 +188,7 @@ export const criarCampanhaSchema = z
     message: "Escolha o funil antes da etapa — etapa sem funil seria um card sem coluna.",
     path: ["stage_id"],
   })
-  .refine(
-    (c) =>
-      c.janela_inicio_hora == null ||
-      c.janela_fim_hora == null ||
-      c.janela_fim_hora > c.janela_inicio_hora,
-    { message: "A janela precisa terminar depois de começar.", path: ["janela_fim_hora"] },
-  );
+  .refine(janelaTerminaDepoisDeComecar, regraDaJanela);
 
 /** Edição de rascunho: tudo opcional, e a mesma checagem de base legal na rota. */
 export const editarCampanhaSchema = z
@@ -163,6 +199,8 @@ export const editarCampanhaSchema = z
     message_body: baseDaCampanha.message_body,
     email_subject: baseDaCampanha.email_subject,
     message_mode: baseDaCampanha.message_mode,
+    /** #5310: `null` limpa a mídia; ausente mantém a que a campanha tem. */
+    midia: baseDaCampanha.midia,
     provider_template_name: baseDaCampanha.provider_template_name,
     provider_template_language: baseDaCampanha.provider_template_language,
     provider_template_variables: baseDaCampanha.provider_template_variables,
@@ -174,7 +212,8 @@ export const editarCampanhaSchema = z
     stage_id: baseDaCampanha.stage_id,
     agent_id: baseDaCampanha.agent_id,
   })
-  .merge(ritmoSchema);
+  .merge(ritmoSchema)
+  .refine(janelaTerminaDepoisDeComecar, regraDaJanela);
 
 export const previaSchema = z.object({
   audience_filter: filtroDeAudienciaSchema,

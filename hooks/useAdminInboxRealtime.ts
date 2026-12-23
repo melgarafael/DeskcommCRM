@@ -29,5 +29,6 @@ export function useAdminInboxRealtime() {
     },
     onChange,
     enabled: true,
+    queryKeys: [["admin", "inbox"]],
   });
 }

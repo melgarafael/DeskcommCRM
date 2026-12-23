@@ -16,15 +16,17 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { carregarCampanha } from "@/lib/campanhas/acoes";
 import { ehEditavel, ehTerminal } from "@/lib/campanhas/maquina-de-estados";
 import { gravarPool, lerPoolExtra } from "@/lib/campanhas/pool-de-numeros";
+import { conferirIntervalo } from "@/lib/campanhas/ritmo";
 import {
   decidirConteudo,
   decidirVelocidade,
   fraseDaRecusa,
   lerModoDoCanal,
 } from "@/lib/campanhas/conteudo-do-canal";
+import { colunasDaMidia, lerMidiaDaCampanha, prepararMidiaDaCampanha } from "@/lib/campanhas/midia";
 import { variaveisDaCampanhaSchema } from "@/lib/campanhas/modelo";
 import { avisoDoModoDeTesteDoCanal } from "@/lib/campanhas/modo-de-teste-do-canal";
-import { editarCampanhaSchema } from "@/lib/campanhas/schemas";
+import { editarCampanhaSchema, MENSAGEM_DA_JANELA_INVALIDA } from "@/lib/campanhas/schemas";
 import { ehVelocidadeDaCampanha } from "@/lib/campanhas/tipos";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -34,13 +36,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 export const dynamic = "force-dynamic";
 
 const COLUNAS =
-  "id, name, description, status, channel_session_id, message_body, base_legal, lia_ref, " +
+  "id, name, description, status, channel_session_id, message_body, email_subject, base_legal, lia_ref, " +
   "audience_filter, audience_version, content_version, snapshot_total, snapshot_eligible, " +
   "snapshot_excluded, scheduled_at, prepared_at, started_at, paused_at, completed_at, " +
-  "cancelled_at, failure_code, failure_detail, intervalo_segundos, janela_inicio_hora, janela_fim_hora, " +
+  "cancelled_at, failure_code, failure_detail, intervalo_segundos, intervalo_max_segundos, janela_inicio_hora, janela_fim_hora, " +
   "teto_diario, teto_horario, pipeline_id, stage_id, agent_id, created_at, created_by, " +
   "message_mode, provider_template_name, provider_template_language, provider_template_variables, velocidade, " +
-  "provider_broadcast_id, split_messages";
+  "provider_broadcast_id, split_messages, midia_storage_path, midia_media_mime, midia_media_size_bytes";
 
 export async function GET(
   req: NextRequest,
@@ -69,9 +71,21 @@ export async function GET(
     .maybeSingle();
   if (!data) return fail("campanha_nao_encontrada", t("Campanha não encontrada."), 404, { requestId });
 
+  const admin = createAdminClient();
   // O pool vem junto: a tela precisa dele para mostrar por quantos números a
   // campanha fala, e uma segunda chamada para isso seria round-trip à toa.
-  const extras = await lerPoolExtra(createAdminClient(), org.orgId, id);
+  const extras = await lerPoolExtra(admin, org.orgId, id);
+  // A prévia da mídia salva (#6888): assina a URL se houver arquivo configurado.
+  // Se o arquivo faltar no Storage, devolve `null` sem derrubar o GET da campanha.
+  const midia = lerMidiaDaCampanha(
+    data as {
+      midia_storage_path?: string | null;
+      midia_media_mime?: string | null;
+      midia_media_size_bytes?: number | null;
+    },
+  );
+  const midiaPreparada = midia ? await prepararMidiaDaCampanha(admin, org.orgId, midia) : null;
+  const midiaUrl = midiaPreparada?.ok ? midiaPreparada.url : null;
   // O aviso ANTES de "Iniciar envio" (#5386, saída 2): com o número em modo de
   // teste, a lista quase inteira falha. Só é calculado onde as ações existem
   // ("ready" tem Iniciar e Enviar teste) — a contagem lê a fila, e não vale
@@ -79,13 +93,16 @@ export async function GET(
   const status = (data as { status?: string }).status;
   const modoDeTeste =
     status === "ready"
-      ? await avisoDoModoDeTesteDoCanal(createAdminClient(), {
+      ? await avisoDoModoDeTesteDoCanal(admin, {
           organizationId: org.orgId,
           channelSessionId: (data as { channel_session_id?: string | null }).channel_session_id ?? null,
           campaignId: id,
         })
       : null;
-  return ok({ ...(data as object), channel_session_ids: extras, modo_de_teste: modoDeTeste }, { requestId });
+  return ok(
+    { ...(data as object), channel_session_ids: extras, modo_de_teste: modoDeTeste, midia_url: midiaUrl },
+    { requestId },
+  );
 }
 
 export async function PATCH(
@@ -113,10 +130,21 @@ export async function PATCH(
 
   const parsed = editarCampanhaSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return fail("validation_failed", t("Dados inválidos."), 422, {
-      requestId,
-      details: parsed.error.flatten().fieldErrors as Record<string, unknown>,
-    });
+    // A regra da janela já traz a frase que a tela mostra; os demais erros de
+    // forma seguem no texto genérico (as mensagens do Zod são em inglês).
+    const janelaInvalida = parsed.error.issues.some(
+      (issue) =>
+        issue.path[0] === "janela_fim_hora" && issue.message === MENSAGEM_DA_JANELA_INVALIDA,
+    );
+    return fail(
+      "validation_failed",
+      t(janelaInvalida ? MENSAGEM_DA_JANELA_INVALIDA : "Dados inválidos."),
+      422,
+      {
+        requestId,
+        details: parsed.error.flatten().fieldErrors as Record<string, unknown>,
+      },
+    );
   }
   const entrada = parsed.data;
 
@@ -143,6 +171,7 @@ export async function PATCH(
   const CAMPOS_DE_RITMO = [
     "channel_session_ids",
     "intervalo_segundos",
+    "intervalo_max_segundos",
     "janela_inicio_hora",
     "janela_fim_hora",
     "teto_diario",
@@ -172,6 +201,25 @@ export async function PATCH(
     );
   }
 
+  // A tela pode ter sido aberta quando a campanha ainda era texto livre; nesse
+  // meio-tempo o número virou oficial e o modelo entrou. Gravar o corpo sozinho
+  // deixaria o modo template com um texto que o envio ignora — peça recarregar.
+  // `message_body: null` não é texto novo (é o valor que o GET devolve, ou um
+  // pedido de limpar): segue o caminho de sempre, como na `main`.
+  if (
+    entrada.message_body != null &&
+    campanha.message_mode === "template" &&
+    entrada.message_mode === undefined &&
+    entrada.channel_session_id === undefined
+  ) {
+    return fail(
+      "campanha_modo_do_canal",
+      t("Esta campanha passou a usar modelo aprovado. Recarregue a tela para editar o modelo."),
+      422,
+      { requestId },
+    );
+  }
+
   const baseLegal = entrada.base_legal ?? campanha.base_legal;
   const liaRef = entrada.lia_ref === undefined ? campanha.lia_ref : entrada.lia_ref;
   if (baseLegal === "legitimate_interest" && (liaRef ?? "").trim() === "") {
@@ -183,6 +231,54 @@ export async function PATCH(
     );
   }
 
+  // A27: o intervalo máximo só existe com o mínimo, e nunca abaixo dele. Quem esvazia o mínimo sem
+  // dizer o máximo leva o máximo junto (a tela manda os dois, mas um cliente de API pode não mandar).
+  const minimoAlvo = entrada.intervalo_segundos !== undefined ? entrada.intervalo_segundos : campanha.intervalo_segundos;
+  const limparMaximo = entrada.intervalo_segundos === null && entrada.intervalo_max_segundos === undefined;
+  const maximoAlvo = limparMaximo
+    ? null
+    : entrada.intervalo_max_segundos !== undefined
+      ? entrada.intervalo_max_segundos
+      : campanha.intervalo_max_segundos;
+  const erroDoIntervalo = conferirIntervalo(minimoAlvo, maximoAlvo);
+  if (erroDoIntervalo) {
+    return fail(
+      "campanha_estado_invalido",
+      erroDoIntervalo === "sem_minimo"
+        ? t("Para usar o intervalo máximo, preencha também o mínimo.")
+        : t("O intervalo máximo não pode ser menor que o mínimo."),
+      422,
+      { requestId },
+    );
+  }
+
+  // Funil e etapa são um par: uma etapa do funil antigo não pode ser gravada num
+  // funil novo (o card de resposta nasceria com um destino impossível).
+  if (entrada.pipeline_id !== undefined || entrada.stage_id !== undefined) {
+    const pipelineAlvo = entrada.pipeline_id !== undefined ? entrada.pipeline_id : campanha.pipeline_id;
+    const etapaAlvo = entrada.stage_id !== undefined ? entrada.stage_id : campanha.stage_id;
+    if (etapaAlvo !== null && pipelineAlvo === null) {
+      return fail("campanha_estado_invalido", t("Escolha o funil antes da etapa."), 422, { requestId });
+    }
+    if (etapaAlvo !== null && pipelineAlvo !== null) {
+      const { data: etapa } = await supabase
+        .from("crm_stages")
+        .select("id")
+        .eq("organization_id", org.orgId)
+        .eq("id", etapaAlvo)
+        .eq("pipeline_id", pipelineAlvo)
+        .maybeSingle();
+      if (!etapa) {
+        return fail(
+          "campanha_estado_invalido",
+          t("A etapa escolhida não pertence ao funil atual da campanha. Recarregue a tela."),
+          409,
+          { requestId },
+        );
+      }
+    }
+  }
+
   const mudanca: Record<string, unknown> = { updated_by: autor };
   for (const campo of [
     "name",
@@ -190,6 +286,7 @@ export async function PATCH(
     "message_body",
     "audience_filter",
     "intervalo_segundos",
+    "intervalo_max_segundos",
     "janela_inicio_hora",
     "janela_fim_hora",
     "teto_diario",
@@ -202,6 +299,7 @@ export async function PATCH(
   ] as const) {
     if (entrada[campo] !== undefined) mudanca[campo] = entrada[campo];
   }
+  if (limparMaximo) mudanca.intervalo_max_segundos = null;
   if (entrada.base_legal !== undefined) mudanca.base_legal = entrada.base_legal;
   if (entrada.lia_ref !== undefined) mudanca.lia_ref = entrada.lia_ref;
   // Mexer no TEXTO sobe a versão do conteúdo: é ela que o destinatário carrega,
@@ -216,19 +314,35 @@ export async function PATCH(
   // pela MESMA decisão da criação: texto livre no QR, modelo aprovado e
   // conferido no oficial, um número só quando há modelo. Trocar de número sem
   // dizer o modelo descarta o anterior — cada número tem os próprios modelos.
-  const tocaConteudo = (
-    [
-      "channel_session_id",
-      "channel_session_ids",
-      "message_mode",
-      "email_subject",
-      "provider_template_name",
-      "provider_template_language",
-      "provider_template_variables",
-    ] as const
-  ).some((campo) => entrada[campo] !== undefined);
+  // A campanha salva é a autoridade: um pedido de `message_mode: "email"` num
+  // rascunho de WhatsApp não pode trocar o canal em silêncio; ele segue para a
+  // conferência do número e é recusado se o número não for de e-mail.
+  const ehEmail = campanha.message_mode === "email";
+  // #5310: com mídia salva, o texto é legenda e tem teto próprio.
+  const midiaSalva = lerMidiaDaCampanha(campanha);
+  const tocaConteudo =
+    (
+      [
+        "channel_session_id",
+        "channel_session_ids",
+        "message_mode",
+        "email_subject",
+        "provider_template_name",
+        "provider_template_language",
+        "provider_template_variables",
+        "midia",
+      ] as const
+    ).some((campo) => entrada[campo] !== undefined) ||
+    // Corpo sozinho também é conteúdo de e-mail — e é legenda quando a campanha
+    // tem mídia: sem isto, um PATCH parcial gravaria um e-mail sem corpo ou uma
+    // legenda acima do teto.
+    ((ehEmail || midiaSalva !== null) && entrada.message_body !== undefined);
   if (tocaConteudo) {
-    const canalAlvo = entrada.channel_session_id ?? campanha.channel_session_id;
+    // E-mail não tem número: sem `channel_session_id` no pedido, ignora resíduo.
+    const canalAlvo =
+      ehEmail && entrada.channel_session_id === undefined
+        ? null
+        : (entrada.channel_session_id ?? campanha.channel_session_id);
     const canal = await lerModoDoCanal(supabase, org.orgId, canalAlvo);
     if (!canal.existe) {
       return fail(
@@ -238,7 +352,9 @@ export async function PATCH(
         { requestId },
       );
     }
-    const trocouDeNumero = canalAlvo !== campanha.channel_session_id;
+    const trocouDeNumero =
+      entrada.channel_session_id !== undefined &&
+      entrada.channel_session_id !== campanha.channel_session_id;
     const antigo = <T,>(novo: T | undefined, velho: T): T | null =>
       novo !== undefined ? novo : trocouDeNumero ? null : velho;
     const variaveisAntigas = variaveisDaCampanhaSchema.safeParse(campanha.provider_template_variables ?? {});
@@ -249,6 +365,12 @@ export async function PATCH(
       modoDoCanal: canal.modo,
       pedido: {
         message_mode: entrada.message_mode,
+        // Só `undefined` herda o valor salvo; `null`/vazio explícito é recusado.
+        // Com mídia, a legenda é conferida contra o corpo que a campanha VAI ter.
+        message_body: entrada.message_body !== undefined ? entrada.message_body : campanha.message_body,
+        // A mídia salva segue enquanto o número for por QR; num número oficial ou
+        // no e-mail ela não vale, e é limpa abaixo em vez de recusar a troca.
+        midia: entrada.midia !== undefined ? entrada.midia : canal.modo === "text" ? midiaSalva : null,
         email_subject: antigo(entrada.email_subject, campanha.email_subject),
         provider_template_name: antigo(entrada.provider_template_name, campanha.provider_template_name),
         provider_template_language: antigo(entrada.provider_template_language, campanha.provider_template_language),
@@ -260,11 +382,28 @@ export async function PATCH(
     if (!decisao.ok) {
       return fail(decisao.codigo, t(decisao.mensagem), decisao.status, { requestId });
     }
-    Object.assign(mudanca, decisao.colunas);
+    const { email_subject: assuntoDoCanal, ...restoDoConteudo } = decisao.colunas;
+    Object.assign(mudanca, restoDoConteudo);
+    // PATCH parcial não reescreve o campo que não veio.
+    if (
+      entrada.email_subject !== undefined ||
+      (decisao.modo !== "email" && campanha.email_subject !== null)
+    ) {
+      mudanca.email_subject = assuntoDoCanal;
+    }
+    // A mídia só muda quando o pedido a toca; trocar para modelo/e-mail grava o
+    // estado novo (o CHECK do banco recusaria mídia fora de `text`).
+    if (entrada.midia !== undefined || decisao.modo !== "text") {
+      Object.assign(mudanca, colunasDaMidia(decisao.modo === "text" ? decisao.midia : null));
+      if (entrada.midia !== undefined) {
+        mudanca.content_version = campanha.content_version + 1;
+      }
+    }
     if (decisao.modo === "template") mudanca.message_body = null;
-    // No e-mail, o corpo gravado é o que a conferência aparou — a mesma função
-    // que a tela usa (`conferirConteudoDeEmail`).
-    if (decisao.conteudoDeEmail) mudanca.message_body = decisao.conteudoDeEmail.corpo;
+    // O corpo do e-mail é gravado com o trim que a conferência fez.
+    if (decisao.conteudoDeEmail && entrada.message_body !== undefined) {
+      mudanca.message_body = decisao.conteudoDeEmail.corpo;
+    }
     // Trocar o modelo, o mapa, o assunto ou o corpo do e-mail é trocar o texto:
     // sobe a versão do conteúdo.
     const mudouOModelo =
@@ -286,8 +425,11 @@ export async function PATCH(
   // existe). O broadcast pede ainda o número que o faz e variáveis de texto fixo
   // — e por isso a decisão roda também quando o modelo ou o mapa mudam.
   if (entrada.velocidade !== undefined || tocaConteudo) {
+    // O mesmo resíduo não pode decidir a velocidade do canal de e-mail.
     const canalAlvo =
-      (mudanca.channel_session_id as string | null | undefined) ?? campanha.channel_session_id;
+      (mudanca.message_mode ?? campanha.message_mode) === "email"
+        ? null
+        : ((mudanca.channel_session_id as string | null | undefined) ?? campanha.channel_session_id);
     const canal = await lerModoDoCanal(supabase, authz.organizationId, canalAlvo);
     const variaveis = variaveisDaCampanhaSchema.safeParse(
       mudanca.provider_template_variables ?? campanha.provider_template_variables ?? {},
@@ -329,7 +471,22 @@ export async function PATCH(
     .eq("status", campanha.status)
     .select(COLUNAS)
     .maybeSingle();
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error) {
+    const codigo = (error as { code?: string }).code;
+    // Um PATCH parcial (só uma ponta da janela) pode encostar no CHECK da
+    // 0375; o texto cru da restrição (`campaigns_janela_check`) nunca vai para
+    // a resposta.
+    if (codigo === "23514") {
+      const violouJanela = error.message.includes("campaigns_janela_check");
+      return fail(
+        "validation_failed",
+        t(violouJanela ? MENSAGEM_DA_JANELA_INVALIDA : "Dados inválidos."),
+        422,
+        { requestId },
+      );
+    }
+    return fail("internal_error", error.message, 500, { requestId });
+  }
   if (!data) {
     return fail(
       "campanha_nao_editavel",

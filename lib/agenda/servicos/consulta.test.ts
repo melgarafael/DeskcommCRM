@@ -14,7 +14,7 @@ const servicoComSalas: DadosDoServico = {
   name: "Serviço com salas", slug: "servico-salas", is_active: true, service_enabled: true,
   booking_mode: "individual", service_capacity: null, service_timezone: "America/Sao_Paulo",
   duration_minutes: 60, slot_interval_minutes: 60, service_revision: 1, requires_confirmation: false,
-  destination_calendar_id: null, service_publication_mode: "none",
+  destination_calendar_id: null, service_publication_mode: "none", google_event_uses_slot: false,
   schedule: [{ weekday: 3, timing_kind: "fixed", start_minute: 540, capacity_rule: "inherit" }],
   professionals: [],
   resources: [

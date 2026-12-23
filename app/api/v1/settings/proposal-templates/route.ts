@@ -27,6 +27,8 @@ const postSchema = z.union([
     descricao: z.string().max(300).nullable().optional(),
     sections: z.array(secaoSchema).max(40).optional(),
     section_order: z.array(z.string().max(60)).max(40).optional(),
+    mostrar_itens: z.boolean().optional(),
+    mostrar_condicoes: z.boolean().optional(),
   }),
   z.object({ acao: z.union([z.literal("ocultar"), z.literal("mostrar")]), slug: z.string().min(1).max(100) }),
 ]);
@@ -81,7 +83,8 @@ export async function POST(req: NextRequest): Promise<Response> {
     if (!Object.hasOwn(ROTULO_DO_MODELO, slug)) {
       return fail("validation_failed", t("Modelo desconhecido."), 422, { requestId });
     }
-    const { data: atual } = await admin.from("organizations").select("settings").eq("id", orgId).maybeSingle();
+    const { data: atual, error: readErr } = await admin.from("organizations").select("settings").eq("id", orgId).maybeSingle();
+    if (readErr || !atual) return fail("internal_error", t("Não consegui ler esta configuração agora."), 500, { requestId });
     const bruto = (atual as { settings?: unknown } | null)?.settings;
     const settingsAtual = bruto && typeof bruto === "object" && !Array.isArray(bruto) ? (bruto as Record<string, unknown>) : {};
     const brutoPropostas = settingsAtual.proposals;
@@ -173,6 +176,8 @@ export async function POST(req: NextRequest): Promise<Response> {
       descricao: parsed.data.descricao ?? null,
       sections: secoesParaGravar(sections),
       section_order: sectionOrder,
+      mostrar_itens: parsed.data.mostrar_itens ?? true,
+      mostrar_condicoes: parsed.data.mostrar_condicoes ?? true,
       is_active: true,
     };
   } else {

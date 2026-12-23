@@ -67,6 +67,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   corpoTemTexto,
   lerFiltroDePalavraChave,
+  turnoDisparaNaPalavraChave,
 } from "@/lib/agent-engine/agent/palavra-chave-do-gatilho";
 import { agenteAtende, type FatosDoAgente } from "@/lib/ai/agents/no-ar";
 import { decidirElegibilidadeDaConversaViaSupabase } from "@/lib/ai/elegibilidade/consulta-supabase";
@@ -337,7 +338,7 @@ async function iaAtendeNoNumero(
     const filtro = filtroDaVersao.get(versao) ?? null;
     // Sem filtro preenchido (regex torta ou campo vazio vira `null`), o
     // agente entra em tudo, como antes. Com texto que casa, o filtro aceita.
-    if (filtro === null || (typeof corpo === "string" && corpoTemTexto(corpo) && filtro.test(corpo))) {
+    if (filtro === null || (typeof corpo === "string" && corpoTemTexto(corpo) && turnoDisparaNaPalavraChave(filtro, corpo))) {
       executam.push(a);
       continue;
     }
@@ -462,14 +463,17 @@ async function filaDistribuida(
 
   const disponiveis = await (db
     .from("attendant_availability")
-    .select("user_id, schedule")
+    .select("user_id, schedule, online_any_time")
     .eq("organization_id", organizationId)
-    .eq("is_available", true) as Resultado<Array<{ user_id: string; schedule: unknown }>>);
+    .eq("is_available", true) as Resultado<Array<{ user_id: string; schedule: unknown; online_any_time: boolean | null }>>);
   if (disponiveis.error) throw new Error(disponiveis.error.message);
   const dePlantao = (disponiveis.data ?? [])
     .filter((d) => ativos.has(d.user_id) && (permitidos === null || permitidos.has(d.user_id)))
     .filter((d) =>
-      estaDePlantao({ isAvailable: true, schedule: availabilityScheduleSchema.parse(d.schedule ?? {}) }, agora),
+      estaDePlantao(
+        { isAvailable: true, onlineAnyTime: d.online_any_time === true, schedule: availabilityScheduleSchema.parse(d.schedule ?? {}) },
+        agora,
+      ),
     )
     .map((d) => d.user_id);
   return { dePlantao, gestores };

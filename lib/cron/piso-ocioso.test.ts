@@ -14,7 +14,7 @@ import { join } from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CANAIS_QUE_RESPONDEM_ANTES } from "@/lib/channels/capabilities";
+import { CANAIS_QUE_RESPONDEM_ANTES, CANAIS_RETOMADOS_PELO_REPLAY } from "@/lib/channels/capabilities";
 
 import {
   type BancoDoPortao,
@@ -55,6 +55,13 @@ beforeEach(() => {
 });
 
 describe("portão do piso ocioso", () => {
+  it("a confirmação considera compromissos pendentes e confirmados no retrato compartilhado", async () => {
+    const db = banco({ ...TUDO_VAZIO, confirmacao_de_presenca: true });
+    expect(await recursoTemTrabalho("confirmacao_de_presenca", 1_000, db.portao)).toBe(true);
+    const sql = db.consultas[0]?.replace(/\s+/g, " ");
+    expect(sql).toContain("from calendar_appointments where status in ('pending', 'confirmed') ) as confirmacao_de_presenca");
+  });
+
   it("o sinal do histórico também olha a recuperação de queda (Spec 32), não só a importação rodando", async () => {
     // Sem isto a rota sairia antes de abrir a recuperação: uma queda do número numa
     // instalação sem importação alguma nunca recuperaria nada.
@@ -88,8 +95,10 @@ describe("portão do piso ocioso", () => {
     // O filtro de canal vem por parâmetro (o nome não sai de lib/channels/): sem
     // ele, a captação por webhook, que grava `received` com assinatura válida e
     // nunca fecha a linha, manteria o replay rodando a cada minuto.
-    expect(parametros[1]).toEqual([[...CANAIS_QUE_RESPONDEM_ANTES]]);
+    expect(parametros[1]).toEqual([[...CANAIS_RETOMADOS_PELO_REPLAY]]);
+    // Os que respondem antes continuam na lista; o oficial da Meta entra (#6301).
     expect(CANAIS_QUE_RESPONDEM_ANTES.length).toBeGreaterThan(0);
+    for (const canal of CANAIS_QUE_RESPONDEM_ANTES) expect(CANAIS_RETOMADOS_PELO_REPLAY).toContain(canal);
   });
 
   it("uma consulta responde por todos os recursos", async () => {

@@ -56,7 +56,9 @@ test.describe("Extensões da instalação", () => {
       await porta.click();
 
       await expect(page).toHaveURL(/\/admin\/extensoes/);
-      await expect(page.getByTestId("tela-extensoes-da-instalacao")).toBeVisible();
+      // No `<main>`: o clique escapa da espera da revelação (ver
+      // agenda-tela-do-produto.spec.ts) e a cópia escondida `S:N` mora fora dele.
+      await expect(page.getByRole("main").getByTestId("tela-extensoes-da-instalacao")).toBeVisible();
     });
 
     test("sem catálogo admitido, a tela DIZ isso — não fica em branco", async ({ page }) => {

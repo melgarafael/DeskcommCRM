@@ -55,6 +55,11 @@ import { baloesDaCampanha, enviarEmBaloes, pausaEntreBaloes } from "./baloes";
 import { motivoParaExcluir, recusouMarketing, statusDaSaida } from "./elegibilidade";
 import { estadoDeEnvio } from "./estado-de-envio";
 import { hashDoEndereco } from "./exclusoes";
+import {
+  conteudoDeEnvioDaCampanha,
+  lerMidiaDaCampanha,
+  prepararMidiaDaCampanha,
+} from "./midia";
 import type { ConteudoDoEnvio } from "./modelo";
 import { renderizar } from "./renderizador";
 import { RAJADA, rodarEmRajada } from "./rajada";
@@ -153,6 +158,7 @@ interface CampanhaRow {
   message_body: string | null;
   content_version: number;
   intervalo_segundos: number | null;
+  intervalo_max_segundos: number | null;
   janela_inicio_hora: number | null;
   janela_fim_hora: number | null;
   teto_diario: number | null;
@@ -168,15 +174,20 @@ interface CampanhaRow {
   provider_broadcast_id: string | null;
   /** Migration 0765: texto sai em balões, um por parágrafo. Modelo nunca se divide. */
   split_messages: boolean;
+  /** #5310: a mídia da campanha por QR — referência no Storage, nunca o arquivo. */
+  midia_storage_path: string | null;
+  midia_media_mime: string | null;
+  midia_media_size_bytes: number | null;
   started_at: string | null;
   paused_at: string | null;
 }
 
 const COLUNAS_DA_CAMPANHA =
   "id, organization_id, channel_session_id, name, message_body, content_version, " +
-  "intervalo_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
+  "intervalo_segundos, intervalo_max_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
   "message_mode, provider_template_name, provider_template_language, velocidade, started_at, paused_at, " +
-  "provider_template_variables, provider_broadcast_id, split_messages";
+  "provider_template_variables, provider_broadcast_id, split_messages, " +
+  "midia_storage_path, midia_media_mime, midia_media_size_bytes";
 
 /**
  * O status da organização embutido com `!inner` no `select`, e filtrado na
@@ -636,6 +647,8 @@ async function rodarUmaCampanha(
     // Na rápida o intervalo não vale: a rajada tem o próprio espaçamento, e um
     // intervalo de campanha a reduziria a uma mensagem por rodada.
     intervaloSegundos: emRajada(campanha) ? null : campanha.intervalo_segundos,
+    intervaloMaxSegundos: emRajada(campanha) ? null : campanha.intervalo_max_segundos,
+    semente: campanha.id,
     janelaInicioHora: campanha.janela_inicio_hora,
     janelaFimHora: campanha.janela_fim_hora,
     tetoDiario: campanha.teto_diario,
@@ -787,6 +800,26 @@ async function rodarUmaCampanha(
   const corpo = comModelo
     ? congelado
     : renderizar(congelado, { nome: nomeDoContato(contato) }, { agora, fuso: knobs.timezone }).texto;
+  // ─── A mídia da campanha por QR (#5310) ───
+  // A URL é assinada por destinatário (validade de 24 h), o arquivo é o mesmo
+  // para a lista inteira. Falha de preparo FALHA o destinatário: entregar a
+  // mensagem "só com texto" seria mandar algo diferente do que foi configurado.
+  const midiaDaCampanha = comModelo ? null : lerMidiaDaCampanha(campanha);
+  const midia = await prepararMidiaDaCampanha(admin, campanha.organization_id, midiaDaCampanha);
+  if (midia && !midia.ok) {
+    await admin
+      .from("campaign_recipients")
+      .update({
+        status: "failed",
+        last_error_code: "midia_indisponivel",
+        last_error_detail: midia.motivo.slice(0, 300),
+        sending_at: null,
+      })
+      .eq("id", alvo.id)
+      .eq("status", "sending");
+    return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "falha:midia_indisponivel" };
+  }
+
   const conteudo: ConteudoDoEnvio = comModelo
     ? {
         type: "template",
@@ -795,7 +828,10 @@ async function rodarUmaCampanha(
         template_values: valoresDoModelo ?? {},
         body: corpo,
       }
-    : { type: "text", body: corpo };
+    : conteudoDeEnvioDaCampanha({
+        corpo,
+        midia: midia && midia.ok ? { tipo: midia.tipo, mime: midia.mime, url: midia.url } : null,
+      });
 
   try {
     const boundary = await beginServiceAtOrigin(
@@ -813,7 +849,11 @@ async function rodarUmaCampanha(
     // idempotência): com a divisão desligada o envio é byte a byte o de antes.
     // Os seguintes ganham o índice nas chaves, para uma repetição não os fundir.
     // `maxBaloes = baloesPrevistos`: o teto foi conferido para esse número.
-    const baloes = comModelo ? [corpo] : baloesDaCampanha(corpo, dividir, baloesPrevistos);
+    // Com mídia a mensagem é UMA: o texto vai como legenda dela. Dividir em
+    // balões repetiria o arquivo em cada um (e o provider só aceita mídia com
+    // legenda no primeiro envio).
+    const baloes =
+      comModelo || midia ? [corpo] : baloesDaCampanha(corpo, dividir, baloesPrevistos);
     const relogioDosBaloes = Date.now();
     const { primeira, desfecho: mensagem, indiceDoDesfecho } = await enviarEmBaloes(baloes, {
       enviar: (texto, i) =>

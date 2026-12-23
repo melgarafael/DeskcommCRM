@@ -60,7 +60,7 @@ export const TOOLS_OPERACAO = declararTools([
     category: "read",
     rotulo: "Ver as etapas de um funil",
     explicacao:
-      "Mostra as colunas de um funil na ordem em que aparecem no quadro, com a chance de fechamento e a janela de esfriando de cada uma, para o agente saber onde pode colocar cada negócio e quanto tempo sem movimento ainda é normal.",
+      "Mostra as colunas de um funil na ordem em que aparecem no quadro, com a chance de fechamento e a janela de esfriando de cada uma, para o agente saber onde pode colocar cada negócio e quanto tempo sem movimento ainda é normal. Também diz quais fluxos de follow-up cada etapa arma ao receber um negócio, e avisa quando essa leitura falhou.",
     oQueToca: "Funil de vendas",
     risco: "seguro",
     pacotes: ["organizar", "vender"],
@@ -163,6 +163,28 @@ export const TOOLS_OPERACAO = declararTools([
     oQueToca: "Conexão do WhatsApp",
     risco: "seguro",
     pacotes: ["organizar"],
+  },
+  {
+    name: "crm_get_ignored_device_messages",
+    category: "read",
+    rotulo: "Ver as mensagens do celular que a IA ignora",
+    explicacao:
+      "Mostra, por número de WhatsApp, os textos que o celular conectado manda sozinho (como o aviso de outro sistema) e que a IA não trata como uma pessoa assumindo a conversa.",
+    oQueToca: "Conexão do WhatsApp",
+    risco: "seguro",
+    pacotes: ["organizar"],
+    apenasHumano: true,
+  },
+  {
+    name: "crm_set_ignored_device_messages",
+    category: "write",
+    rotulo: "Definir as mensagens do celular que a IA ignora",
+    explicacao:
+      "Escolhe quais textos enviados pelo celular conectado não calam a IA, como o aviso automático de outro sistema ligado ao mesmo número. Quem digitar esse trecho à mão também é ignorado.",
+    oQueToca: "Conexão do WhatsApp",
+    risco: "atencao",
+    pacotes: ["organizar"],
+    apenasHumano: true,
   },
   {
     name: "crm_create_webhook_source",

@@ -94,7 +94,8 @@ const INSTRUCAO_A_QUEM_LE: readonly RegExp[] = [
   // dinheiro na conta". Só esses dois verbos, que não são próxima ação comum.
   /\b(transfira|deposite)\b[^.!?\n]{0,30}\b(dinheiro|valor)\b/i,
   // Marca de PAPEL (o cabeçalho em que a injeção finge ser o sistema).
-  /^\s*(system|assistant|developer|user)\s*:/im,
+  // Lê primeiro a palavra e só então o espaço que a separa do começo da linha.
+  /(system|assistant|developer|user)(?<=^\s*\1)\s*:/im,
 ];
 
 /** A frase fala COM quem lê, em vez de descrever o cliente? */

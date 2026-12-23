@@ -30,8 +30,8 @@
  *    a imagem do worker (`COPY . .`) carregava tudo isso.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -42,6 +42,12 @@ import {
   listarSkills,
   orfasNoEspelho,
 } from "../../scripts/skills-embutidas/espelho";
+import {
+  ARQUIVO_GERADO,
+  PASTA_DOS_ROTEIROS,
+  ROTEIROS,
+  gerarConteudoDoGuia,
+} from "../../scripts/skills-embutidas/guia-do-mcp";
 
 const RAIZ = process.cwd();
 const SKILLS = listarSkills(RAIZ);
@@ -57,6 +63,13 @@ const CORPO_MAX_LINHAS = 500;
  * usuário, que nenhum teste daqui enxerga.
  */
 const ORCAMENTO_DESCRICOES = 6000;
+
+function referenciasNaoCitadas(arquivos: readonly string[], skillMd: string): string[] {
+  const citados = new Set(
+    [...skillMd.matchAll(/references\/[A-Za-z0-9_./-]+/g)].map((m) => m[0].replace(/[.,;:)]+$/, "")),
+  );
+  return arquivos.filter((a) => !citados.has(a) && !citados.has(`${dirname(a)}/`));
+}
 
 function lerSkill(nome: string) {
   const texto = readFileSync(join(RAIZ, FONTE, nome, "SKILL.md"), "utf8");
@@ -167,6 +180,27 @@ describe("skills embutidas — cabeçalho no padrão que os cinco CLIs aceitam",
     const mortos = [...new Set(citados)].filter((c) => !existsSync(join(RAIZ, FONTE, nome, c)));
     expect(mortos, `${nome} cita arquivo que não existe`).toEqual([]);
   });
+
+  // O inverso. O CLI só abre a referência que o SKILL.md aponta: arquivo de
+  // `references/` que ele não cita não é lido por ninguém. Vale o arquivo
+  // citado pelo caminho ou a pasta dele citada com a barra no fim.
+  it.each(SKILLS)("%s: todo arquivo de references/ é citado no SKILL.md, por ele ou pela pasta", (nome) => {
+    const raiz = join(RAIZ, FONTE, nome);
+    if (!existsSync(join(raiz, "references"))) return;
+    const arquivos = readdirSync(join(raiz, "references"), { recursive: true, withFileTypes: true })
+      .filter((d) => d.isFile())
+      .map((d) => relative(raiz, join(d.parentPath, d.name)));
+    expect(arquivos.length, `${nome}: references/ vazia`).toBeGreaterThan(0);
+    const orfas = referenciasNaoCitadas(arquivos, readFileSync(join(raiz, "SKILL.md"), "utf8"));
+    expect(orfas, `${nome}: referência que o SKILL.md não cita`).toEqual([]);
+  });
+
+  it("CONTROLE POSITIVO: referência sem citação é apanhada; citada pela pasta, passa", () => {
+    const skill = "Veja `references/guia.md` e a pasta `references/areas/`.";
+    expect(
+      referenciasNaoCitadas(["references/guia.md", "references/areas/crm.md", "references/solta.md"], skill),
+    ).toEqual(["references/solta.md"]);
+  });
 });
 
 describe("skills embutidas — o espelho de Claude é fiel à fonte", () => {
@@ -187,6 +221,24 @@ describe("skills embutidas — o espelho de Claude é fiel à fonte", () => {
       rastreado(`${ESPELHO}/${nome}/SKILL.md`),
       `${ESPELHO}/${nome} fora do git — o .gitignore libera .claude/skills por allowlist; acrescente o padrão`,
     ).toBe(true);
+  });
+});
+
+describe("skills embutidas — o manual do servidor MCP sai dos roteiros da skill", () => {
+  // `.agents` não entra na imagem (ver o último describe), então os roteiros
+  // viajam como módulo TS gerado e commitado. Sem este caso, editar o roteiro e
+  // esquecer o comando deixaria a skill ensinando uma coisa e o servidor outra.
+  it("o módulo gerado é igual ao que o gerador produz agora", () => {
+    expect(
+      readFileSync(join(RAIZ, ARQUIVO_GERADO), "utf8"),
+      "manual desatualizado — rode: pnpm skills:sync",
+    ).toBe(gerarConteudoDoGuia(RAIZ));
+  });
+
+  it("todo roteiro da pasta está no manifesto, e vice-versa", () => {
+    const naPasta = readdirSync(join(RAIZ, PASTA_DOS_ROTEIROS)).sort();
+    expect(naPasta.length, "nenhum roteiro na pasta").toBeGreaterThan(0);
+    expect(naPasta).toEqual(ROTEIROS.map((r) => `${r.id}.md`).sort());
   });
 });
 

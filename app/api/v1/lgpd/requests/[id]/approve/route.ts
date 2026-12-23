@@ -6,6 +6,12 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * Emits the canonical event to event_log, writes audit lgpd.manually_approved,
  * and transitions status → 'processing'.
  *
+ * Também REPROCESSA um pedido de exclusão em 'pending_review' (falha parcial
+ * da loja, contato não achado): volta a 'processing' com as tentativas a zero,
+ * e o worker refaz a passada inteira. Não aceita nenhum identificador do
+ * corpo: o worker usa o mesmo `contact_id`/`external_customer_id` de antes.
+ * Pedido de dados em revisão não entra (o export não melhora por repetição).
+ *
  * Para o pedido de dados, esta rota é o ÚNICO gatilho da exportação (doc 134):
  * o webhook da Nuvemshop só cria o pedido, e o worker ignora evento sem
  * `manually_approved` + `approved_by` — a marca que só este emissor grava.
@@ -21,6 +27,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { logger } from "@/lib/logger";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import { exclusaoForaDoBrasil } from "@/lib/lgpd/atestado-de-anonimizacao";
@@ -116,7 +123,7 @@ export async function POST(
   const { data: request, error: reqErr } = await admin
     .from("lgpd_requests")
     .select(
-      "id, organization_id, request_type, status, contact_id, external_customer_id, due_at, request_payload",
+      "id, organization_id, request_type, status, attempts, error_message, contact_id, external_customer_id, due_at, request_payload",
     )
     .eq("organization_id", orgId)
     .eq("id", id)
@@ -129,11 +136,11 @@ export async function POST(
     return fail("not_found", t("Solicitação não encontrada."), 404, { requestId });
   }
 
-  // Only 'received' can be approved
-  if (request.status !== "received") {
+  const reprocessar = request.status === "pending_review" && request.request_type !== "data_request";
+  if (request.status !== "received" && !reprocessar) {
     return fail(
       "conflict",
-      `Solicitação está em status '${request.status}' — apenas 'received' pode ser aprovada.`,
+      `Solicitação está em status '${request.status}' — apenas 'received' (ou exclusão em 'pending_review') pode ser aprovada.`,
       409,
       { requestId },
     );
@@ -144,33 +151,6 @@ export async function POST(
     request.request_type === "data_request"
       ? "lgpd.data_request_received"
       : "lgpd.redact_received";
-
-  // Emit event to event_log (triggers async worker)
-  const { error: emitErr } = await admin.rpc("emit_event", {
-    p_event_type: eventType,
-    p_entity_kind: "lgpd_request",
-    p_entity_id: id,
-    p_payload: {
-      request_id: id,
-      organization_id: orgId,
-      manually_approved: true,
-      approved_by: authUser.id,
-      approved_reason,
-      contact_id: request.contact_id,
-      external_customer_id: request.external_customer_id,
-      due_at: request.due_at,
-    } as unknown as Record<string, unknown>,
-    p_metadata: {
-      manually_approved: true,
-      idempotency_key: idempotencyKey,
-    },
-    p_organization_id: orgId,
-  });
-
-  if (emitErr) {
-    console.error("[lgpd-approve] emit_event failed", emitErr.message);
-    // Non-blocking — worker can recover via cron
-  }
 
   // ─── A EVIDÊNCIA DO ATO, para o atestado do pedido ───────────────────────
   //
@@ -205,28 +185,98 @@ export async function POST(
     em: new Date().toISOString(),
   };
 
-  // Transition status → processing
-  const { error: updateErr } = await admin
+  // Transition status → processing, sob guarda do estado lido: um pedido que
+  // fechou (ou foi aprovado por outra aba) nesse meio-tempo não é reaberto.
+  const { data: transicionou, error: updateErr } = await admin
     .from("lgpd_requests")
     .update({
       status: "processing",
       updated_at: new Date().toISOString(),
-      ...(geraAtestado
+      // O motivo da revisão é do estado que a aprovação encerra: um motivo velho
+      // (a trava da reinstalação recente) faria o pedido aprovado parecer
+      // recusável quando voltasse à revisão (#6680).
+      error_message: null,
+      // As 3 tentativas automáticas já foram gastas; quem reprocessa é a pessoa.
+      ...(reprocessar ? { attempts: 0 } : {}),
+      // Na exclusão, a marca da aprovação manual mora no PEDIDO, gravada junto
+      // da transição: o worker a lê de lá, e nem um evento automático antigo
+      // nem uma queda no meio da última tentativa levam o pedido a `failed`.
+      ...(request.request_type !== "data_request"
         ? {
             request_payload: {
               ...(typeof request.request_payload === "object" && request.request_payload !== null
                 ? (request.request_payload as Record<string, unknown>)
                 : {}),
-              execucao: evidenciaDaExecucao,
+              aprovacao_manual: true,
+              ...(geraAtestado ? { execucao: evidenciaDaExecucao } : {}),
             },
           }
         : {}),
     })
     .eq("organization_id", orgId)
-    .eq("id", id);
+    .eq("id", id)
+    .eq("status", request.status)
+    .select("id");
 
   if (updateErr) {
     return fail("internal_error", updateErr.message, 500, { requestId });
+  }
+  if (!transicionou?.length) {
+    return fail("conflict", "Solicitação mudou de status durante a aprovação.", 409, { requestId });
+  }
+
+  // Emit event to event_log (triggers async worker)
+  const { error: emitErr } = await admin.rpc("emit_event", {
+    p_event_type: eventType,
+    p_entity_kind: "lgpd_request",
+    p_entity_id: id,
+    p_payload: {
+      request_id: id,
+      organization_id: orgId,
+      manually_approved: true,
+      approved_by: authUser.id,
+      approved_reason,
+      contact_id: request.contact_id,
+      external_customer_id: request.external_customer_id,
+      due_at: request.due_at,
+    } as unknown as Record<string, unknown>,
+    p_metadata: {
+      manually_approved: true,
+      idempotency_key: idempotencyKey,
+    },
+    p_organization_id: orgId,
+  });
+
+  if (emitErr) {
+    // Sem evento, nada leva o pedido adiante (não há varredura de 'processing'
+    // parado): ele volta ao estado e às tentativas de antes, e quem aprovou vê o
+    // erro. Sem auditoria de aprovação e sem idempotência — a nova tentativa é
+    // uma aprovação nova.
+    logger.error("[lgpd-approve] emit_event failed", { request_id: id, error: emitErr.message });
+    const { error: voltaErr } = await admin
+      .from("lgpd_requests")
+      .update({
+        status: request.status,
+        attempts: request.attempts,
+        error_message: request.error_message,
+        // A marca `aprovacao_manual` sai junto: sem ela gravada, o pedido não
+        // foi aprovado — e com ela, a recusa ficaria barrada e o evento
+        // automático pularia a trava da reinstalação recente (#6680).
+        ...(request.request_type !== "data_request" ? { request_payload: request.request_payload } : {}),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("organization_id", orgId)
+      .eq("id", id)
+      .eq("status", "processing")
+      // As tentativas que ESTA aprovação gravou: se o worker já assumiu o pedido
+      // (pelo evento antigo), ele não é puxado de volta no meio da passada.
+      .eq("attempts", reprocessar ? 0 : request.attempts);
+    if (voltaErr) {
+      logger.error("[lgpd-approve] revert after emit failure failed", { request_id: id, error: voltaErr.message });
+    }
+    return fail("internal_error", "Não foi possível enfileirar o processamento. Tente de novo.", 503, {
+      requestId,
+    });
   }
 
   // Audit — fire-and-forget
@@ -241,6 +291,7 @@ export async function POST(
       approved_reason,
       idempotency_key: idempotencyKey,
       request_type: request.request_type,
+      status_anterior: request.status,
     },
   });
 

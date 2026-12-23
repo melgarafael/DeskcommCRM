@@ -17,7 +17,7 @@
  * ele nunca é visto por aquela função. Este módulo é o que enxerga o bucket
  * diretamente e fecha exatamente esse buraco.
  *
- * ── As três cercas (nunca afrouxar) ────────────────────────────────────────
+ * ── As quatro cercas (nunca afrouxar) ──────────────────────────────────────
  *
  *   1. SÓ `{org}/prospecting/` — o caminho é conferido por
  *      `caminhoPertenceAPastaDaAbordagem`, que exige o prefixo da PRÓPRIA
@@ -30,6 +30,11 @@
  *      `updated_at`. Arquivo novo pode ser de um upload cuja configuração ainda
  *      não foi salva; a carência dá a essa janela tempo de sobra. Sem idade
  *      conhecida, o arquivo é PRESERVADO: não dá para provar que está velho.
+ *   4. NUNCA com a ABORDAGEM viva (#5331, item 4) — a carência é da abordagem,
+ *      não do arquivo: campanha com atividade recente (`max(updated_at)`) ou
+ *      ainda na fila do canal (`running`) preserva o órfão, ainda que ele seja
+ *      velho. O arquivo órfão é material de uma campanha, e a troca de mídia de
+ *      uma campanha retomada ontem não pode apagar hoje o arquivo de um mês.
  *
  * Módulo PURO no que importa: recebe um cliente de Storage de interface mínima
  * (`list`, `remove`) e o conjunto de caminhos referenciados, devolve o
@@ -126,6 +131,13 @@ export interface ResultadoDaLimpezaDaAbordagem {
   preservados_por_referencia: number;
   /** Preservados porque ainda estão dentro da carência. */
   preservados_pela_carencia: number;
+  /**
+   * Preservados porque a ABORDAGEM a que pertencem ainda não ficou parada além
+   * da carência (#5331, item 4) — campanha com atividade recente, ou campanha
+   * ainda na fila do canal (`running`). O arquivo pode ser velho; a abordagem
+   * não está.
+   */
+  preservados_pela_abordagem: number;
   /** Preservados porque o `list` não informou idade — não dá para provar que são velhos. */
   preservados_sem_idade: number;
   /** Preservados porque o caminho não é `{org}/prospecting/` desta organização. */
@@ -169,6 +181,7 @@ function vazio(organizationId: string, erro: string | null = null): ResultadoDaL
     recusados: [],
     preservados_por_referencia: 0,
     preservados_pela_carencia: 0,
+    preservados_pela_abordagem: 0,
     preservados_sem_idade: 0,
     preservados_fora_da_pasta: 0,
     erro,
@@ -177,12 +190,13 @@ function vazio(organizationId: string, erro: string | null = null): ResultadoDaL
 
 /**
  * Remove, numa organização, os arquivos de `{org}/prospecting/` que NENHUMA
- * campanha referencia e que já passaram da carência.
+ * campanha referencia e cuja ABORDAGEM já ficou parada além da carência.
  *
  * A ordem das guardas é deliberada: pasta primeiro (nunca apagar de outro dono),
- * referência depois (nunca apagar o que está em uso), idade por último (nunca
- * apagar upload em andamento). Um arquivo só entra na remoção quando passa nas
- * três.
+ * referência depois (nunca apagar o que está em uso), idade do arquivo (nunca
+ * apagar upload em andamento) e, por último, a idade da ABORDAGEM (#5331, item
+ * 4) — arquivo velho de campanha viva é material em uso. Um arquivo só entra na
+ * remoção quando passa nas quatro.
  *
  * `erro` no `list` aborta a passada sem remover nada; `erro` no `remove`
  * devolve as contagens zeradas com o motivo. Nunca lança por falha de Storage —
@@ -190,18 +204,46 @@ function vazio(organizationId: string, erro: string | null = null): ResultadoDaL
  */
 export async function limparArquivosOrfaosDaAbordagem(args: {
   organizationId: string;
-  referenciados: readonly string[];
+  /** Referências e atividade das abordagens da organização (uma leitura só). */
+  referencias: EstadoDasAbordagensDaOrganizacao;
   storage: ClienteDeStorageDaAbordagem;
   carenciaDias?: number;
   agora?: Date;
 }): Promise<ResultadoDaLimpezaDaAbordagem> {
-  const { organizationId, referenciados, storage } = args;
+  const { organizationId, referencias, storage } = args;
   const carenciaDias = args.carenciaDias ?? CARENCIA_DOS_ARQUIVOS_ORFAOS_DIAS;
   const agora = args.agora ?? new Date();
   const limite = agora.getTime() - carenciaDias * 86_400_000;
 
-  const referenciadosSet = new Set(referenciados);
+  const referenciadosSet = new Set(referencias.caminhosReferenciados);
   const resultado = vazio(organizationId);
+
+  /**
+   * A ABORDAGEM AINDA ESTÁ VIVA? A carência da poda é da abordagem, não do
+   * arquivo (#5331, item 4). Duas perguntas, nesta ordem:
+   *
+   *   · `emFila` — campanha `running`: a fila do canal está ANDANDO. É o caso
+   *     literal do item 4 ("enquanto a abordagem ainda está na fila do canal")
+   *     e não depende de carimbo: o envio diário mexe nos candidatos, não em
+   *     `updated_at` da campanha.
+   *   · `ultimaAtividadeEm` — a última gravação de QUALQUER campanha da
+   *     organização depois do limite prova que uma abordagem foi criada,
+   *     configurada, iniciada, retomada ou pausada DENTRO da carência, e o
+   *     arquivo órfão pode ser material dela.
+   *
+   * FALLBACK DECLARADO: `null` = organização sem campanha nenhuma — não há
+   * abordagem a proteger, e a carência volta a ser a do ARQUIVO, exatamente
+   * como antes desta fatia (é o caminho que impede a mudança de virar poda
+   * zero por falta de dado). Carimbo ILEGÍVEL não cai nesse fallback: sem
+   * prova de que a abordagem parou, o arquivo é preservado — um campo
+   * corrompido não pode virar permissão para apagar material de campanha viva.
+   */
+  const ultimaAtividade = referencias.ultimaAtividadeEm;
+  const atividadeIlegivel =
+    ultimaAtividade !== null && Number.isNaN(ultimaAtividade.getTime());
+  const ultimaAtividadeMs = atividadeIlegivel ? null : ultimaAtividade?.getTime() ?? null;
+  const abordagemViva =
+    referencias.emFila || atividadeIlegivel || (ultimaAtividadeMs !== null && ultimaAtividadeMs > limite);
 
   const listado = await storage.list(pastaDosArquivosDaAbordagem(organizationId));
   if (listado.erro) return { ...resultado, erro: listado.erro };
@@ -226,6 +268,14 @@ export async function limparArquivosOrfaosDaAbordagem(args: {
     }
     if (instante.getTime() > limite) {
       resultado.preservados_pela_carencia += 1;
+      continue;
+    }
+    // 4. Arquivo velho NÃO basta: a abordagem a que ele pertence também tem de
+    //    estar parada há mais de uma carência. Sem esta guarda, trocar a mídia
+    //    de uma campanha retomada ontem apagava hoje o arquivo enviado há um
+    //    mês — material da abordagem que está na fila do canal.
+    if (abordagemViva) {
+      resultado.preservados_pela_abordagem += 1;
       continue;
     }
     aRemover.push(arquivo);
@@ -258,8 +308,43 @@ export async function limparArquivosOrfaosDaAbordagem(args: {
 }
 
 /**
+ * O RETRATO DAS ABORDAGENS DE UMA ORGANIZAÇÃO — o que o cron precisa ler para
+ * decidir a poda: as referências e a ATIVIDADE das campanhas (#5331, item 4).
+ *
+ * A carência da poda é da ABORDAGEM, não do arquivo. A tabela
+ * `prospecting_campaigns` já carrega as duas coisas que respondem "esta
+ * abordagem está parada?" — `updated_at` (última gravação da campanha: criar,
+ * configurar, iniciar, retomar, pausar, arquivar) e `status` —, e o
+ * `caminhosReferenciados` JÁ lê essa tabela inteira para montar a prova de
+ * posse-por-referência. Trazer os dois campos na MESMA consulta custa zero ida
+ * ao banco: por isso o retrato sai de uma leitura só, e não de uma segunda
+ * varredura da mesma tabela.
+ *
+ * Não existe vínculo arquivo → campanha no schema (o `midia_da_abordagem` é um
+ * ponteiro ÚNICO, sobrescrito na troca — é justamente por isso que o arquivo
+ * antigo vira órfão). O dono mais próximo que se pode provar é o CONJUNTO de
+ * abordagens da organização: o arquivo órfão é material de uma delas.
+ */
+export interface EstadoDasAbordagensDaOrganizacao {
+  /** Os `storage_path` de `midia_da_abordagem` de TODAS as campanhas da organização. */
+  caminhosReferenciados: readonly string[];
+  /**
+   * O instante da última atividade conhecida das abordagens (`max(updated_at)`),
+   * ou `null` quando a organização não tem campanha nenhuma — não há abordagem
+   * a proteger, e a carência volta a ser a do arquivo (fallback declarado).
+   */
+  ultimaAtividadeEm: Date | null;
+  /**
+   * Há campanha `running`: a fila do canal está ANDANDO, e o arquivo pode estar
+   * a caminho do próximo envio. Independe de carimbo — uma campanha em envio
+   * diário não regrava `updated_at` a cada mensagem.
+   */
+  emFila: boolean;
+}
+
+/**
  * A fonte que o cron precisa para limpar a instalação inteira: as organizações,
- * os caminhos que as campanhas delas referenciam e o Storage de cada uma.
+ * o retrato das abordagens delas e o Storage de cada uma.
  *
  * É interface (e não o admin client direto) para o teste exercitar o laço de
  * organizações com um falso — o mesmo motivo de `PodaDb` no cron.
@@ -267,8 +352,8 @@ export async function limparArquivosOrfaosDaAbordagem(args: {
 export interface FonteDaProspeccao {
   /** As organizações da instalação (hoje: `admin.from("organizations").select("id")`). */
   organizacoes(): Promise<string[]>;
-  /** Os `storage_path` de `midia_da_abordagem` de TODAS as campanhas da organização. */
-  caminhosReferenciados(organizationId: string): Promise<string[]>;
+  /** Referências e atividade das campanhas da organização, numa leitura só. */
+  estadoDasAbordagens(organizationId: string): Promise<EstadoDasAbordagensDaOrganizacao>;
   /** O Storage de `{org}/prospecting/` da organização. */
   storageDaAbordagem(organizationId: string): ClienteDeStorageDaAbordagem;
 }
@@ -319,10 +404,10 @@ export async function drenarArquivosOrfaosDaAbordagem(
 
   for (const organizationId of organizacoes) {
     try {
-      const referenciados = await fonte.caminhosReferenciados(organizationId);
+      const referencias = await fonte.estadoDasAbordagens(organizationId);
       const limpeza = await limparArquivosOrfaosDaAbordagem({
         organizationId,
-        referenciados,
+        referencias,
         storage: fonte.storageDaAbordagem(organizationId),
         carenciaDias: opcoes.carenciaDias,
         agora: opcoes.agora,

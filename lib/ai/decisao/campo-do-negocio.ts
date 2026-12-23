@@ -38,7 +38,7 @@
  *
  * Nunca lança: quem chama recebe `{ gravaveis, recusados }` e decide.
  */
-import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
+import { costCentsComDegrau } from "@/lib/agent-engine/edge/llm/pricing";
 import { logger } from "@/lib/logger";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
@@ -93,7 +93,8 @@ export interface ConferenciaDosCampos {
 
 // ── Degrau 1: código, sem rede ──────────────────────────────────────────────
 
-const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// No domínio, o ponto lido é o primeiro depois do caractere inicial.
+const RE_EMAIL = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/;
 const RE_DATA = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -422,7 +423,7 @@ async function gravarCusto(
     input_tokens: r.uso.tokensDeEntrada,
     output_tokens: r.uso.tokensDeSaida,
     // Versão sem preço na tabela sai `null`, nunca o preço de outra.
-    cost_cents: costCents(r.modelo, {
+    cost_cents: costCentsComDegrau(r.modelo, {
       inputTokens: r.uso.tokensDeEntrada,
       outputTokens: r.uso.tokensDeSaida,
       cacheReadTokens: 0,

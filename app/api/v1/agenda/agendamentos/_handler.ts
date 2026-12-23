@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { randomUUID } from "node:crypto";
 import type { Json } from "@/lib/database.types";
 import { AUTORIDADE_LOCAL, RECUSA_DE_AUTORIDADE_EXTERNA, RECUSA_DE_TIPO_EXTERNO } from "@/lib/agenda/autoridade";
-import { agendaAuthority, changeAmigoAppointment, createAmigoAppointment, type AmigoBookingContext } from "@/lib/amigo/agenda";
+import { agendaAuthority, FEEGOW_AGENDA_PATH, FEEGOW_CONTEXT_REQUIRED, changeAmigoAppointment, createAmigoAppointment, type AmigoBookingContext } from "@/lib/amigo/agenda";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 /**
  * A REGRA de marcar, remarcar e cancelar — fora da rota, de propósito.
@@ -44,6 +44,11 @@ import {
   duracaoEscolhidaValida,
 } from "@/lib/agenda/duracao-escolhida";
 import { aposVagaLiberada, fecharEncaixeConfirmado } from "@/lib/agenda/encaixe-supabase";
+import {
+  liberaAgendaDosColegas,
+  regraDosColegasNaAgenda,
+  setorDoAtorNaRegra,
+} from "@/lib/agenda/colegas-na-agenda";
 import { colide } from "@/lib/agenda/horarios-livres";
 import {
   atividadeDaTransicao,
@@ -191,6 +196,7 @@ const CODIGO_DA_RECUSA = {
   tipo_desativado: { status: 422, code: "agenda_tipo_desativado" },
   tipo_de_sistema_externo: { status: 422, code: "agenda_tipo_de_sistema_externo" },
   amigo_context_required: { status: 422, code: "agenda_amigo_context_required" },
+  feegow_context_required: { status: 422, code: "agenda_feegow_context_required" },
   sem_responsavel: { status: 422, code: "agenda_sem_responsavel" },
   jornada_mal_configurada: { status: 422, code: "agenda_disponibilidade_invalida" },
   erro_interno: { status: 500, code: "internal_error" },
@@ -336,6 +342,11 @@ export interface CancelarInput {
  *   LIGADA    (o padrão, e o que já existia): este bloco não faz nada.
  *   DESLIGADA: o Atendente só mexe no compromisso de que é DONO. Gerente e
  *              Administrador seguem mexendo em tudo.
+ *   POR SETOR (#5304): quem está num dos setores escolhidos (Equipe →
+ *              Atendimento) mexe na agenda de todos; quem está fora fica
+ *              exatamente como em DESLIGADA. A comparação é feita no banco
+ *              (`auth.uid()` → `attendant_sector_members`), e a rota lê a
+ *              mesma resposta.
  *
  * ─── A MESMA REGRA ESTÁ NO BANCO, E DE PROPÓSITO ──────────────────────────
  *
@@ -368,13 +379,18 @@ export interface CancelarInput {
  * não é efeito colateral desta migration.
  */
 async function colegasPodemMexerNaAgenda(supabase: SB, ctx: HandlerCtx): Promise<boolean> {
-  const { data, error } = await supabase.rpc("fn_colegas_podem_mexer_na_agenda", {
+  // A REGRA INTEIRA, e não só o booleano: desde a #5304 a opção tem uma terceira
+  // posição (setores), e a resposta vale por CHAMADOR — `setor` é o setor de
+  // quem pede, resolvido no banco por `auth.uid()`. Deixar a comparação de setor
+  // só na tela faria a rota aceitar quem o banco recusa; ler o booleano
+  // pré-mastigado esconderia o modo escolhido de quem precisa explicá-lo.
+  const { data, error } = await supabase.rpc("fn_regra_dos_colegas_na_agenda", {
     p_org: ctx.organization_id,
   });
   if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
-  // Ausente ou corpo estranho é LIGADO — o padrão, a mesma régua do banco e de
+  // Corpo ausente ou estranho é LIGADO — o padrão, a mesma régua do banco e de
   // `colegasPodemMexerNaAgendaLigado` (lib/schemas/settings.ts).
-  return data !== false;
+  return liberaAgendaDosColegas(regraDosColegasNaAgenda(data), setorDoAtorNaRegra(data));
 }
 
 /** A recusa de mexer na agenda alheia com a opção desligada — uma frase só. */
@@ -470,6 +486,15 @@ export async function marcarAgendamentoHandler(
   // marcar é marcar lá (etapa 2 do #4227). `agendaAuthority` devolve `local`
   // com o módulo desligado, e então nada abaixo muda.
   const autoridade = await agendaAuthority(supabase, ctx.organization_id);
+  if (autoridade.provider === "feegow") {
+    throw new ApiError(
+      422,
+      "agenda_feegow_context_required",
+      { provider: "feegow", path: FEEGOW_AGENDA_PATH },
+      ctx.requestId,
+      FEEGOW_CONTEXT_REQUIRED,
+    );
+  }
   if (autoridade.provider === "amigo" && autoridade.connection) {
     await guardServiceEffect();
     return createAmigoAppointment(supabase, ctx, input, autoridade.connection);

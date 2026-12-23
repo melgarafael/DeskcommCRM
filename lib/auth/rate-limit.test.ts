@@ -131,22 +131,58 @@ describe("sem IP identificável — o balde global que era um DoS", () => {
   });
 });
 
-describe("mfaBloqueadoPorFalhas & registrarFalhaDeMfa", () => {
+describe("segundo fator: reservar e devolver a tentativa", () => {
   beforeEach(() => {
     vi.resetModules();
   });
 
-  it("barra após 3 falhas de TOTP na mesma conta mesmo sem cookie e trocando de IP", async () => {
-    const { mfaBloqueadoPorFalhas, registrarFalhaDeMfa } = await import("./rate-limit");
+  it("barra após 3 falhas de TOTP na mesma conta, trocando de IP", async () => {
+    const { mfaBloqueadoPorFalhas, reservarTentativaDeMfa } = await import("./rate-limit");
     const userId = "user-mfa-123";
 
     for (let i = 0; i < 3; i++) {
       comIp(`198.51.100.${50 + i}`);
-      expect(await mfaBloqueadoPorFalhas(userId)).toBe(false);
-      await registrarFalhaDeMfa(userId);
+      expect(await reservarTentativaDeMfa(userId)).toBe(i + 1);
     }
 
     comIp("198.51.100.99");
     expect(await mfaBloqueadoPorFalhas(userId)).toBe(true);
+    expect(await reservarTentativaDeMfa(userId)).toBeNull();
+  });
+
+  it("dez tentativas simultâneas disputam as mesmas três vagas", async () => {
+    const { reservarTentativaDeMfa } = await import("./rate-limit");
+    comIp("198.51.100.60");
+    const vagas = await Promise.all(Array.from({ length: 10 }, () => reservarTentativaDeMfa("user-mfa-simultaneo")));
+    expect(vagas.filter((v) => v !== null)).toHaveLength(3);
+  });
+
+  it("código certo devolve a vaga: entrar várias vezes no mesmo minuto não bloqueia", async () => {
+    const { devolverTentativaDeMfa, reservarTentativaDeMfa } = await import("./rate-limit");
+    comIp("198.51.100.61");
+    for (let i = 0; i < 20; i++) {
+      expect(await reservarTentativaDeMfa("user-mfa-certo")).toBe(1);
+      await devolverTentativaDeMfa("user-mfa-certo");
+    }
+  });
+
+  it("insistir durante o bloqueio não gasta a janela do dia; a liberação zera as duas", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-22T12:00:00Z") });
+    try {
+      const { liberarBloqueioDeMfa, reservarTentativaDeMfa } = await import("./rate-limit");
+      comIp("198.51.100.62");
+      const id = "user-mfa-dia";
+      for (let minuto = 0; minuto < 5; minuto++) {
+        for (let i = 0; i < 3; i++) expect(await reservarTentativaDeMfa(id)).toBe(i + 1);
+        for (let i = 0; i < 10; i++) expect(await reservarTentativaDeMfa(id)).toBeNull();
+        vi.advanceTimersByTime(60_000);
+      }
+      // 15 falhas no dia: nem um minuto novo reabre.
+      expect(await reservarTentativaDeMfa(id)).toBeNull();
+      await liberarBloqueioDeMfa(id);
+      expect(await reservarTentativaDeMfa(id)).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

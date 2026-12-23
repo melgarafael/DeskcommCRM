@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { format } from "date-fns";
-import { enUS, tr, zhCN } from "date-fns/locale";
+import { enUS, fr, pt, tr, zhCN } from "date-fns/locale";
 import { describe, expect, it } from "vitest";
 
 import { IDIOMA_PADRAO, IDIOMAS } from "@/lib/i18n/idiomas";
@@ -28,7 +28,7 @@ const RAIZ = join(__dirname, "..", "..");
 const PASTA = join(RAIZ, "lib", "i18n", "traducoes");
 
 /** Os `Locale` do date-fns de quem tem catálogo — só para o teste formatar. */
-const LOCALE_DO_CATALOGO: Record<string, typeof zhCN> = { "zh-CN": zhCN, en: enUS, tr };
+const LOCALE_DO_CATALOGO: Record<string, typeof zhCN> = { "zh-CN": zhCN, en: enUS, tr, "pt-PT": pt, fr };
 
 const catalogos = readdirSync(PASTA)
   .filter((arquivo) => arquivo.endsWith(".json"))
@@ -87,8 +87,13 @@ describe("todo catálogo de idioma", () => {
   });
 });
 
-/** O único arquivo que pode importar um catálogo (ver o cabeçalho dele). */
+/**
+ * Os dois arquivos que podem importar um catálogo (ver os cabeçalhos): o leitor,
+ * só por `import()`, que vira um arquivo por idioma; e o embutido, de forma
+ * estática, que não chega ao navegador.
+ */
 const LEITOR = "lib/i18n/catalogos.ts";
+const EMBUTIDO = "lib/i18n/catalogos-embutidos.ts";
 
 const IMPORTACAO = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)["']([^"']+)["']/g;
 
@@ -127,7 +132,7 @@ describe("o catálogo só viaja para o navegador pelo leitor, e só o de quem ap
     expect(catalogosImportados(em("lib/i18n/x.ts"), 'import { a } from "./traducoes-util";')).toEqual([]);
   });
 
-  it(`só ${LEITOR} importa catálogo, e nunca o de um idioma em construção`, () => {
+  it(`só ${LEITOR} e ${EMBUTIDO} importam catálogo, e nunca o de um idioma em construção`, () => {
     // Um catálogo importado vai no pacote de TODO usuário. O de um idioma em
     // construção não é servido a ninguém: seriam centenas de KB por uma língua
     // que ninguém pode escolher. O de um idioma visível entra uma vez, pelo
@@ -143,7 +148,8 @@ describe("o catálogo só viaja para o navegador pelo leitor, e só o de quem ap
           const rel = relative(RAIZ, caminho).split(sep).join("/");
           for (const codigo of catalogosImportados(caminho, readFileSync(caminho, "utf8"))) {
             if (!visiveis.has(codigo)) indevidos.push(`${rel} → ${codigo}.json (idioma em construção)`);
-            else if (rel !== LEITOR) indevidos.push(`${rel} → ${codigo}.json (só ${LEITOR} lê catálogo)`);
+            else if (rel !== LEITOR && rel !== EMBUTIDO)
+              indevidos.push(`${rel} → ${codigo}.json (só ${LEITOR} e ${EMBUTIDO} leem catálogo)`);
           }
         }
       }

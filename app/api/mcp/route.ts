@@ -17,18 +17,34 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 
 import { MENSAGEM_DA_RECUSA_DO_MODULO, MODULO_NAO_ENTRA_AQUI } from "@/lib/auth/modulo-autorizado";
 import { createMcpServer } from "@/lib/mcp/server";
-import { extractBearer, McpAuthError, validateBearerToken } from "@/lib/mcp/auth";
+import { ACESSO_NAO_VALIDADO_AGORA, extractBearer, McpAuthError, validateBearerToken } from "@/lib/mcp/auth";
 import { enderecosOAuth } from "@/lib/mcp/oauth/config";
 import { desafioBearer } from "@/lib/mcp/oauth/metadados";
 import { modulosLigados } from "@/lib/instalacao/modulos";
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { chaveDaRequisicao } from "@/lib/api/idempotency";
+import { MAX_MEDIA_BASE64_CHARS } from "@/lib/messaging/media/upload-da-conversa";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 300;
+
+/**
+ * Teto do corpo JSON-RPC que o transporte aceita (#5836).
+ *
+ * O SDK recusa com 413 qualquer corpo acima de 4 MiB por padrão — antes de
+ * qualquer ferramenta rodar. Com `crm_upload_conversation_media`, o corpo
+ * carrega o arquivo em base64: 10 MB de arquivo são ~13,3 MB de string, e o
+ * padrão recusaria todo arquivo acima de ~3 MB com uma mensagem genérica. O
+ * teto é o base64 do maior arquivo aceito mais 1 MiB para o envelope e para
+ * base64 quebrado em linhas de 76 colunas (o `\r\n` escapado soma ~5%).
+ * Só se chega aqui com bearer válido; a rota REST irmã já aceita 51 MB do
+ * mesmo token.
+ */
+const TETO_DO_CORPO_JSON_RPC = MAX_MEDIA_BASE64_CHARS + 1024 * 1024;
 
 function jsonRpcError(
   code: number,
@@ -58,7 +74,7 @@ async function handle(req: NextRequest): Promise<Response> {
     // Empresa suspensa entra marcada: o servidor só deixa a privacidade
     // responder (LGPD nunca é bloqueada — decisão do dono, 30/09).
     // `portaDoMcp`: aqui vale também o token da conexão OAuth (`aud:mcp`).
-    auth = await validateBearerToken(req.headers.get("authorization"), { permiteOrgSuspensa: true, portaDoMcp: true });
+    auth = await validateBearerToken(req.headers.get("authorization"), { permiteOrgSuspensa: true, portaDoMcp: true, requestId });
   } catch (err) {
     if (err instanceof McpAuthError) {
       // O 401 diz ONDE conseguir um token (RFC 9728 §5.1): é por este
@@ -70,8 +86,13 @@ async function handle(req: NextRequest): Promise<Response> {
           : undefined;
       return jsonRpcError(err.mcpCode, err.message, err.httpStatus, requestId, desafio);
     }
-    const msg = err instanceof Error ? err.message : "auth_failed";
-    return jsonRpcError(-32603, msg, 500, requestId);
+    // Não é recusa do token: a conferência não pôde ser feita. O detalhe fica
+    // no log com o `request_id`; quem chama lê que vale tentar de novo.
+    logger.error("[mcp] a validação do acesso falhou", {
+      request_id: requestId,
+      error: (err instanceof Error ? err.message : String(err)).slice(0, 500),
+    });
+    return jsonRpcError(-32603, ACESSO_NAO_VALIDADO_AGORA, 500, requestId);
   }
 
   // Token de MÓDULO não entra no servidor MCP (spec 33, F3): ele lê pelos escopos do token e não
@@ -85,7 +106,7 @@ async function handle(req: NextRequest): Promise<Response> {
     return jsonRpcError(-32602, "Idempotency-Key deve ser UUID", 400, requestId);
   }
 
-  const transport = new WebStandardStreamableHTTPServerTransport({});
+  const transport = new WebStandardStreamableHTTPServerTransport({ maxRequestBodySize: TETO_DO_CORPO_JSON_RPC });
   const admin = createAdminClient();
   const server = createMcpServer(
     auth,

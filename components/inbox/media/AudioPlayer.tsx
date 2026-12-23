@@ -72,6 +72,7 @@ export function AudioPlayer({ messageId, isOutbound, src, mime }: Props) {
   // nunca em Cache Storage nem IndexedDB (D4 da ADR-0006).
   const [erroLigouConversao, setErroLigouConversao] = useState(false);
   const blobRef = useRef<string | null>(null);
+  const conversaoRef = useRef<AbortController | null>(null);
   const podeConverter = !src && convertivel(mime);
   // O que o aparelho responde para este mime. `null` no servidor e na
   // hidratação: ali ninguém sabe o que o aparelho toca, e o `<audio>` nasce SEM
@@ -87,6 +88,7 @@ export function AudioPlayer({ messageId, isOutbound, src, mime }: Props) {
 
   useEffect(
     () => () => {
+      conversaoRef.current?.abort();
       if (blobRef.current) URL.revokeObjectURL(blobRef.current);
     },
     [],
@@ -140,8 +142,16 @@ export function AudioPlayer({ messageId, isOutbound, src, mime }: Props) {
     // e tudo bem.
     el.play().catch(() => {});
     setCarregando(true);
+    const controller = new AbortController();
+    conversaoRef.current = controller;
+    // The ref can detach before the passive cleanup aborts the request.
+    const encerrada = () => controller.signal.aborted || audioRef.current !== el;
     try {
-      const resposta = await fetch(`${mediaSrc(messageId)}?formato=aac`, { cache: "no-store" });
+      const resposta = await fetch(`${mediaSrc(messageId)}?formato=aac`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (encerrada()) return;
       // Teto de conversões (429) ou conversor ocupado (503) é espera, não
       // defeito: o botão fica, e o próximo toque tenta de novo.
       if (resposta.status === 429 || resposta.status === 503) {
@@ -149,12 +159,16 @@ export function AudioPlayer({ messageId, isOutbound, src, mime }: Props) {
         return;
       }
       if (!resposta.ok) throw new Error(String(resposta.status));
-      blobRef.current = URL.createObjectURL(await resposta.blob());
+      const blob = await resposta.blob();
+      // Leaving the conversation may happen while either await is pending.
+      if (encerrada()) return;
+      blobRef.current = URL.createObjectURL(blob);
     } catch {
-      setFailed(true);
+      if (!encerrada()) setFailed(true);
       return;
     } finally {
-      setCarregando(false);
+      if (conversaoRef.current === controller) conversaoRef.current = null;
+      if (!encerrada()) setCarregando(false);
     }
     el.src = blobRef.current;
     if (RATES[rateIdx] !== 1) el.playbackRate = RATES[rateIdx]!;
@@ -226,7 +240,7 @@ export function AudioPlayer({ messageId, isOutbound, src, mime }: Props) {
           onChange={(e) => seek(Number(e.target.value))}
           className="h-1 w-full cursor-pointer accent-current"
         />
-        <span className="text-[10px] tabular-nums opacity-70">
+        <span className="text-xs tabular-nums opacity-70">
           {fmt(current)} / {fmt(safeDuration)}
         </span>
       </div>
@@ -239,7 +253,7 @@ export function AudioPlayer({ messageId, isOutbound, src, mime }: Props) {
       >
         <span
           className={cn(
-            "rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums transition-colors",
+            "rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums transition-colors",
             isOutbound
               ? "bg-primary-foreground/20 text-primary-foreground"
               : "bg-primary/10 text-primary",

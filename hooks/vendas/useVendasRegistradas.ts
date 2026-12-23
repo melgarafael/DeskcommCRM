@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { apiClient } from "@/lib/api/client";
+import { randomId } from "@/lib/random-id";
 import type { VendaRegistrada } from "@/lib/vendas/registradas";
 
 /** As vendas registradas de um negócio, da mais recente para a mais antiga. */
@@ -44,13 +45,38 @@ function invalidarVendas(qc: ReturnType<typeof useQueryClient>) {
   void qc.invalidateQueries({ queryKey: ["lead"] });
 }
 
+/** Por quanto tempo uma tentativa sem resposta guarda a chave dela. */
+const REAPROVEITA_CHAVE_MS = 10 * 60 * 1000;
+
+/**
+ * As vendas enviadas que ainda não confirmaram. Fica no MÓDULO, e não num ref:
+ * quem fecha a janela depois do erro e a reabre com os mesmos dados tem de
+ * reenviar a mesma chave — é o servidor que então devolve a venda já gravada.
+ * Confirmou, a entrada sai: a mesma compra feita de novo é uma venda nova.
+ */
+const semConfirmacao = new Map<string, { chave: string; em: number }>();
+
 export function useRegistrarVenda() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (venda: NovaVenda) =>
-      (await apiClient.post<{ data: VendaRegistrada }>("/api/v1/vendas", venda)).data,
+    mutationFn: async (venda: NovaVenda) => {
+      const identidade = JSON.stringify(venda);
+      const anterior = semConfirmacao.get(identidade);
+      const chave =
+        anterior && Date.now() - anterior.em < REAPROVEITA_CHAVE_MS ? anterior.chave : randomId();
+      semConfirmacao.set(identidade, { chave, em: Date.now() });
+      const resposta = await apiClient.post<{ data: VendaRegistrada }>("/api/v1/vendas", venda, {
+        idempotencyKey: chave,
+      });
+      semConfirmacao.delete(identidade);
+      return resposta.data;
+    },
     onSuccess: () => invalidarVendas(qc),
-    onError: showApiError,
+    onError: (erro) => {
+      showApiError(erro);
+      // O erro não garante que nada foi gravado: a tela relê para a pessoa ver.
+      invalidarVendas(qc);
+    },
   });
 }
 

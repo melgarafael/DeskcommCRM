@@ -49,7 +49,8 @@
  * contrato escrito acima.
  */
 
-import { multiplicadorDoDegrau } from '@/lib/ai/custo-escalonado';
+import { multiplicadorDoDegrau, centsComDegrau } from '@/lib/ai/custo-escalonado';
+import { idSemVariante } from '@/lib/ai/modelo-id';
 
 import type { CacheTtl } from './stable-prefix';
 
@@ -281,20 +282,30 @@ function chaveDoModelo(model: string): string | undefined {
   // ponto trocado por hífen entram no FIM: o id exato, o sem data e o sem prefixo
   // continuam vencendo, e um id que a tabela já conhece COM ponto (`gpt-6.1-terra`)
   // não é reescrito (issue #1931).
-  const semPrefixo = model.includes("/") ? model.slice(model.indexOf("/") + 1) : model;
+  //
+  // O roteador também anexa a VARIANTE (`anthropic/claude-haiku-4.5:beta`): é o
+  // MESMO modelo, logo a mesma linha, e só o recorte do sufixo a acha. As formas
+  // da variante também entram no FIM, pela mesma razão do ponto — e `:free` fica
+  // de fora (`idSemVariante`): a linha gratuita não herda a tarifa da paga.
   const comHifen = (id: string) => id.replace(/\./g, "-");
-  const candidatos = [
-    model,
-    model.replace(/-\d{8}$/, ""),
-    model.replace(/-\d{4}-\d{2}-\d{2}$/, ""),
-    semPrefixo,
-    semPrefixo.replace(/-\d{8}$/, ""),
-    semPrefixo.replace(/-\d{4}-\d{2}-\d{2}$/, ""),
-    comHifen(semPrefixo),
-    comHifen(semPrefixo.replace(/-\d{8}$/, "")),
-    comHifen(semPrefixo.replace(/-\d{4}-\d{2}-\d{2}$/, "")),
-    comHifen(model),
-  ];
+  const formas = (id: string): string[] => {
+    const semPrefixo = id.includes("/") ? id.slice(id.indexOf("/") + 1) : id;
+    return [
+      id,
+      id.replace(/-\d{8}$/, ""),
+      id.replace(/-\d{4}-\d{2}-\d{2}$/, ""),
+      semPrefixo,
+      semPrefixo.replace(/-\d{8}$/, ""),
+      semPrefixo.replace(/-\d{4}-\d{2}-\d{2}$/, ""),
+      comHifen(semPrefixo),
+      comHifen(semPrefixo.replace(/-\d{8}$/, "")),
+      comHifen(semPrefixo.replace(/-\d{4}-\d{2}-\d{2}$/, "")),
+      comHifen(id),
+    ];
+  };
+  const semVariante = idSemVariante(model);
+  const candidatos =
+    semVariante === null ? formas(model) : [...formas(model), ...formas(semVariante)];
   return candidatos.find((id) => USD_PER_MTOK[id] !== undefined);
 }
 
@@ -347,6 +358,28 @@ export function costCents(
       usage.outputTokens * p.output * fatorSaida) /
     1_000_000;
   return usd * 100;
+}
+
+/**
+ * O centavo de UMA requisição, com o degrau do Haiku 5.5 aplicado (#5239).
+ *
+ * Para quem precifica uma chamada SÓ — sem `steps`, porque não há laço de
+ * ferramentas atrás do número (as tarefas do Jev, o classificador de sentimento,
+ * a mídia). É a MESMA regra de `lib/ai/custo-escalonado.ts`, e o `inputTokens`
+ * recebido é a entrada dessa requisição — nada de contagem inventada.
+ *
+ * Preço desconhecido continua `null` (ver `centsComDegrau`). Quem tem mais de
+ * um passo NÃO usa esta função: passa os `steps` para `computeCostCents` (rota
+ * nativa) ou cai em `custoPorPassosComDegrauDoHaiku` (seam do agente), que
+ * aplicam o fator sobre a entrada de CADA passo.
+ */
+export function costCentsComDegrau(
+  model: string,
+  usage: TokenUsage,
+  cacheTtl: CacheTtl = '1h',
+  em: Date = new Date(),
+): number | null {
+  return centsComDegrau(costCents(model, usage, cacheTtl, em), model, usage.inputTokens);
 }
 
 // US$ por minuto, só modelos cobrados por DURAÇÃO e só da OpenAI. Fonte:
@@ -487,6 +520,13 @@ export function custoPorPassosComFaixaLonga(model: string, result: {
  * `undefined` quando nenhum passo passa do degrau (ou o modelo não o tem): aí
  * vale o `costCents` do turno, o mesmo número de antes. A gravação de cache de
  * cada passo é dividida por TTL pelo `usage` cru do PRÓPRIO passo, como no turno.
+ *
+ * Compactação no servidor: quando a Anthropic roda a compactação de contexto, a
+ * MESMA requisição devolve `usage.iterations` com a iteração de compactação e a
+ * de mensagem; o `usage.inputTokens` que o SDK entrega já é a SOMA delas
+ * (`convertAnthropicUsage` do provider). O degrau incide sobre essa soma — uma
+ * requisição, um degrau — e nunca iteração a iteração, que cobraria 1× de cada
+ * metade de um prompt que passou do limite (#5239).
  */
 export function custoPorPassosComDegrauDoHaiku(
   model: string,

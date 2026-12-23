@@ -21,8 +21,9 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { alterarComandaSchema } from "@/lib/financeiro/comanda";
 import { requireSupportWrite } from "@/lib/impersonate/support";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lerPaginado } from "@/lib/supabase/pagina";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +36,6 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   // linha ativa as cinco tabelas não existem e a rota não existe. 404,
   // mesmo molde da cobrança desligada (falha fechada, dois lados).
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "financeiro"))) return fail("not_found", "Not found", 404, { requestId });
   // Leitura: sessão OU token `mcp:read`. O papel mínimo é o da sessão.
   const authz = await resolveAuthDual(req, {
     requestId,
@@ -44,6 +44,11 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
+  // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
+  // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
+  if (!(await moduloDaEmpresaLigado(admin, authz.organizationId, "comandas"))) {
+    return fail("not_found", "Not found", 404, { requestId });
+  }
   const teto = await tetoDeEscritaDoToken(authz, "financeiro_comanda_ler", requestId);
   if (teto) return teto;
 
@@ -66,15 +71,24 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (error) return fail("internal_error", error.message, 500, { requestId });
   if (!data) return fail("not_found", "Comanda não encontrada.", 404, { requestId });
 
-  const { data: itensDaVenda } = await supabase
-    .from("sale_items")
-    .select(
-      "id, description, quantity, unit_price_cents, discount_cents, total_cents, commission_percent, attendant_user_id, event_type_id, created_at",
-    )
-    .eq("sale_id", id)
-    .eq("organization_id", authz.organizationId);
+  const { linhas: itens, erro, truncado } = await lerPaginado<{ total_cents: number }>(
+    (inicio, fim, contar) =>
+      supabase
+        .from("sale_items")
+        .select(
+          "id, description, quantity, unit_price_cents, discount_cents, total_cents, commission_percent, attendant_user_id, event_type_id, created_at",
+          contar ? { count: "exact" } : undefined,
+        )
+        .eq("sale_id", id)
+        .eq("organization_id", authz.organizationId)
+        .order("created_at")
+        .order("id")
+        .range(inicio, fim),
+  );
+  if (erro || truncado) {
+    return fail("internal_error", "Não consegui carregar os dados agora.", 500, { requestId });
+  }
 
-  const itens = (itensDaVenda ?? []) as Array<{ total_cents: number }>;
   const soma = itens.reduce((acc, i) => acc + Number(i.total_cents), 0);
   return ok(
     {
@@ -96,12 +110,16 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   // linha ativa as cinco tabelas não existem e a rota não existe. 404,
   // mesmo molde da cobrança desligada (falha fechada, dois lados).
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "financeiro"))) return fail("not_found", "Not found", 404, { requestId });
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
   const authz = await requireRole("agent", { requestId, resource: "financeiro" });
   if (!authz.ok) return authz.response;
+  // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
+  // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
+  if (!(await moduloDaEmpresaLigado(admin, authz.org.orgId, "comandas"))) {
+    return fail("not_found", "Not found", 404, { requestId });
+  }
 
   const lido = alterarComandaSchema.safeParse(await req.json().catch(() => ({})));
   if (!lido.success) {
@@ -143,15 +161,20 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     mudanca.cancelled_at = new Date().toISOString();
   }
 
-  // O filtro de empresa vai também no UPDATE, e não só na leitura acima: é o
-  // mesmo molde de `tasks/[id]`, e é o que impede que uma corrida entre a leitura
-  // e a escrita mude a linha de outra empresa.
-  const { error } = await supabase
+  // Checkout can commit after the status check. Recheck on the write so a
+  // losing edit cannot change the closed sale or produce a success audit.
+  const { data: alterada, error } = await supabase
     .from("sales")
     .update(mudanca)
     .eq("id", id)
-    .eq("organization_id", authz.org.orgId);
+    .eq("organization_id", authz.org.orgId)
+    .eq("status", "open")
+    .select("id")
+    .maybeSingle();
   if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (!alterada) {
+    return fail("conflict", "A comanda não está mais aberta. Atualize a tela.", 409, { requestId });
+  }
 
   // ⚠️ NUNCA espalhe o corpo lido aqui. `lib/audit` grava `metadata` CRU em
   // `api_audit_log`, sem sanitizador, com retenção de anos — e a cascata de

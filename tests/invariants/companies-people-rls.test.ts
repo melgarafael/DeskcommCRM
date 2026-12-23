@@ -138,16 +138,38 @@ describe("escrita por papel no banco (RLS por operação)", () => {
     expect(writeCountAs(GOV_MANAGER, apagar("pelo agent"))).toBe(1);
   });
 
+  // Migration 9740 (#6415): o piso do DELETE do vínculo desceu de `manager` para `agent`.
+  // Desfazer o vínculo apaga só a linha da junção; a pessoa e a empresa ficam.
+  it("viewer e quem é de outra organização não desfazem o vínculo; agent desfaz, e pessoa e empresa ficam", () => {
+    const PESSOA_DO_VINCULO = "b2b00000-3333-4000-8000-000000000002";
+    sql(`
+      insert into public.people (id, organization_id, full_name)
+        values ('${PESSOA_DO_VINCULO}', '${GOV_ORG}', 'Ligada por Engano') on conflict (id) do nothing;
+      insert into public.company_people (organization_id, company_id, person_id)
+        values ('${GOV_ORG}', '${EMPRESA}', '${PESSOA_DO_VINCULO}');
+    `);
+    const desfazer = `delete from public.company_people where person_id = '${PESSOA_DO_VINCULO}'`;
+    expect(writeCountAs(GOV_VIEWER, desfazer)).toBe(0);
+    expect(writeCountAs(USER_B, desfazer)).toBe(0);
+    expect(writeCountAs(GOV_AGENT_A, desfazer)).toBe(1);
+    expect(lastLine(sql(`select count(*) from public.people where id = '${PESSOA_DO_VINCULO}';`))).toBe("1");
+    expect(lastLine(sql(`select count(*) from public.companies where id = '${EMPRESA}';`))).toBe("1");
+  });
+
   it("viewer não edita a pessoa; agent edita (o PATCH da rota é agent)", () => {
     const editar = `update public.people set notes = 'editado' where id = '${PESSOA}'`;
     expect(writeCountAs(GOV_VIEWER, editar)).toBe(0);
     expect(writeCountAs(GOV_AGENT_A, editar)).toBe(1);
   });
 
-  it("agent não escreve no importador; manager escreve", () => {
-    const lote = `insert into public.import_batches (organization_id, filename) values ('${GOV_ORG}', 'x.csv')`;
-    expect(writeCountAs(GOV_AGENT_A, lote)).toBe(0);
-    expect(writeCountAs(GOV_MANAGER, lote)).toBe(1);
+  it("viewer não escreve no importador; agent (A23 parte 2, migration 9635) e manager escrevem", () => {
+    // O lote nasce com o PRÓPRIO autor em `created_by` (a rota sempre grava assim; a policy de
+    // INSERT recusa autor de outra pessoa ou nulo na sessão — ver importacao-dono-e-atendente).
+    const lote = (autor: string) =>
+      `insert into public.import_batches (organization_id, filename, created_by) values ('${GOV_ORG}', 'x.csv', '${autor}')`;
+    expect(writeCountAs(GOV_VIEWER, lote(GOV_VIEWER))).toBe(0);
+    expect(writeCountAs(GOV_AGENT_A, lote(GOV_AGENT_A))).toBe(1);
+    expect(writeCountAs(GOV_MANAGER, lote(GOV_MANAGER))).toBe(1);
   });
 
   it("manager de B não cria empresa em A", () => {

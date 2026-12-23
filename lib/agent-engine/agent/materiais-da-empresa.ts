@@ -32,13 +32,13 @@ import {
   materialPertenceAOrganizacao,
   motivoIncompativelComCanal,
   nomeDoMaterialParaOCliente,
-  tamanhoLegivel,
-  TAMANHO_MAXIMO_DO_MATERIAL,
+  tamanhoDoMaterialAceito,
   tipoDeMaterial,
   type TipoDeMaterial,
 } from '@/lib/materiais/materiais';
 import type { CopiarMaterial } from '@/lib/materiais/copiar-no-storage';
 import { instanteDoBanco } from '@/lib/tempo/agora';
+import { PASTA_DE_TESTE_DE_MIDIA } from './fotos-do-produto';
 
 /** Quantos materiais a descrição da ferramenta lista. Acima disso, o prompt paga. */
 export const MAXIMO_DE_MATERIAIS_NA_DESCRICAO = 20;
@@ -165,7 +165,8 @@ export function descreverMateriais(materiais: readonly MaterialOferecivel[]): st
   });
   return (
     '\n\nMateriais da empresa que você PODE enviar nesta conversa ' +
-    '(use o id em `material_id`; o material vai como DOCUMENTO e o texto de `body` vira a legenda dele):\n' +
+    '(use o id em `material_id`; o material vai como ARQUIVO — documento, imagem ou vídeo — ' +
+    'e o texto de `body` vira a legenda dele):\n' +
     linhas.join('\n')
   );
 }
@@ -194,6 +195,14 @@ export async function historicoDoMaterial(
   db: Queryable,
   input: { tenantId: string; conversationId: string; materialId: string },
 ): Promise<{ nasUltimas24h: number; ultimo: Date | null }> {
+  // #6422 — a pasta de teste do dry-run não é conversa: `messages.conversation_id`
+  // é uuid e o cast de 'dry-run' falhava com 22P02. Mesma guarda de
+  // `canalDaConversa`: sem conversa não há histórico, e histórico vazio deixa os
+  // freios de reenvio passarem — o contrato do ensaio, que nunca escreve nem lê
+  // o histórico real (declarado no caminho da prévia, #4129).
+  if (input.conversationId === PASTA_DE_TESTE_DE_MIDIA) {
+    return { nasUltimas24h: 0, ultimo: null };
+  }
   const { rows } = await db.query<{ nas_ultimas_24h: string | number; ultimo: Date | string | null }>(
     `select count(*) filter (
               where coalesce(sent_at, created_at) >= now() - interval '24 hours'
@@ -283,7 +292,7 @@ export async function prepararMaterialDaEmpresa(
 
   const tipo = tipoDeMaterial(material.storage_path, material.mime);
   if (!tipo.ok) {
-    return { ok: false, code: 'material_tipo_recusado', message: tipo.motivo };
+    return { ok: false, code: tipo.code, message: tipo.motivo };
   }
   if (!materialCompativelComCanal(tipo.type, tipo.mime, input.canal)) {
     return {
@@ -293,25 +302,11 @@ export async function prepararMaterialDaEmpresa(
     };
   }
 
-  const tamanho = Number(material.tamanho);
-  if (!Number.isFinite(tamanho) || tamanho <= 0) {
-    return {
-      ok: false,
-      code: 'material_tamanho_invalido',
-      message:
-        'o arquivo deste material está vazio ou sem tamanho registrado — ele não é enviado. ' +
-        'Avise a equipe; responda sem prometer o material.',
-    };
-  }
-  if (tamanho > TAMANHO_MAXIMO_DO_MATERIAL) {
-    return {
-      ok: false,
-      code: 'material_grande_demais',
-      message:
-        `o arquivo deste material tem ${tamanhoLegivel(tamanho)}, acima do limite de ` +
-        `${tamanhoLegivel(TAMANHO_MAXIMO_DO_MATERIAL)} — ele não é enviado. ` +
-        'Avise a equipe; responda sem prometer o material.',
-    };
+  // O teto é por TIPO (#5326): vídeo tem os 16 MB do WhatsApp; documento e
+  // imagem, os 50 MB do bucket. A régua é a mesma que a lista consulta.
+  const tamanho = tamanhoDoMaterialAceito(tipo.type, Number(material.tamanho));
+  if (!tamanho.ok) {
+    return { ok: false, code: tamanho.code, message: tamanho.motivo };
   }
 
   // ── Freios de reenvio ────────────────────────────────────────────────────

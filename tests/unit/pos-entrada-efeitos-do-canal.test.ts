@@ -85,7 +85,11 @@ let filtrosDeMessages: Array<[string, unknown]> = [];
  * O que a tabela do ref devolve quando o UPDATE de consumo roda. `null` é o
  * ref que NÃO casa: já consumido, de outra organização, ou nunca gravado.
  */
-let refCasado: { utm: Record<string, string>; created_at?: string } | null = null;
+let refCasado: {
+  utm: Record<string, string>;
+  created_at?: string;
+  query_raw?: Record<string, unknown>;
+} | null = null;
 let refGoogleCasado: { gclid: string; query_raw: Record<string, unknown> } | null = null;
 let filtrosDoRefGoogle: Record<string, unknown> = {};
 let caminhoWaha: "sem conversa" | "pessoal" | "módulo" | "reentrega" | "comercial" = "comercial";
@@ -183,8 +187,11 @@ const admin = {
        * resposta inventada para as vizinhas mudaria o que os outros casos veem.
        */
       select(_colunas: string, _opcoes?: unknown) {
+        /** Os filtros DESTA consulta, para o dublê responder o que foi perguntado. */
+        const filtros: Array<[string, unknown]> = [];
         const consulta = {
           eq(coluna: string, valor: unknown) {
+            filtros.push([coluna, valor]);
             if (tabela === "messages") filtrosDeMessages.push([coluna, valor]);
             if (tabela === "crm_leads") filtrosDeLeads.push([coluna, valor]);
             if (tabela === "demandas") filtrosDeDemandas.push([coluna, valor]);
@@ -201,6 +208,13 @@ const admin = {
               return { data: { is_personal: caminhoWaha === "pessoal" }, error: null };
             }
             if (tabela !== "messages") return { data: null, count: null, error: null };
+            // A pergunta por UMA mensagem (`external_id`) não é a pergunta pelo
+            // histórico do contato: o `historicoDoContato` responde a segunda.
+            // Quem pergunta pelo `external_id` é o dedup da reentrega (#5219),
+            // e aqui a resposta honesta é "esta mensagem ainda não existe".
+            if (filtros.some(([coluna]) => coluna === "external_id")) {
+              return { data: null, count: null, error: null };
+            }
             sequencia.push("select:messages");
             return {
               data: historicoDoContato.id ? { id: historicoDoContato.id } : null,
@@ -404,6 +418,44 @@ describe("opt-out", () => {
   ])("bloqueia o pedido de descadastro escrito por extenso: %s", async (texto) => {
     // O outro lado do mesmo defeito: a regex antiga só via a palavra solta, então
     // "não quero mais receber" — opt-out inequívoco — passava batido.
+    await rodar({ texto });
+    expect(ultimoUpdate, `não bloqueou "${texto}"`).toMatchObject({
+      is_blocked: true,
+      blocked_reason: "stop_keyword",
+    });
+  });
+
+  it.each([
+    "Ele não para de me ligar",
+    "essa loja nao para de me mandar mensagem",
+    "essa empresa nao para de me mandar mensagem, que saco",
+    "sua empresa nao para de me mandar mensagem",
+    "seu robo nao para de mandar msg",
+    "esse bot nao para de me mandar mensagem",
+    "essa ia nao para de me mandar mensagem",
+    "a lia nao para de me mandar mensagem",
+    "a atendente nao para de me ligar",
+    "o vendedor nao para de me ligar",
+    "esse numero nao para de me mandar mensagem",
+    "esse zap nao para de mandar msg",
+    "ela nao para de me mandar msg",
+    "Não para de me mandar mensagem por favor",
+    "Meu marido pediu pra parar de mandar mensagem",
+    "ele não para de mandar mensagem",
+    "minha sogra não para de mandar mensagem",
+    "o cliente não para de mandar mensagem pra gente",
+    "esse cliente não para de ligar aqui",
+    "esse cliente não para de mandar mensagem no meu zap",
+    "o paciente não para de mandar mensagem pra nós",
+    "esse cliente não para de mandar mensagem, resolve comigo",
+    "esse lead não para de ligar, fala conosco",
+    // doc 552: não afrouxa a saída em nenhum caminho que hoje bloqueia
+    "Esse cliente não para de mandar mensagem",
+  ])("#6807: negação e relato antes de “parar de” bloqueiam NA INGESTÃO, sem agente: %s", async (texto) => {
+    // A faixa ambígua (parar de responder e chamar uma pessoa) só existe no turno
+    // do agente. Sem agente, pausado, em modo externo ou em resposta de campanha,
+    // o único efeito de opt-out é este bloqueio — se ele não sai aqui, quem pediu
+    // para sair continua recebendo.
     await rodar({ texto });
     expect(ultimoUpdate, `não bloqueou "${texto}"`).toMatchObject({
       is_blocked: true,
@@ -1048,6 +1100,44 @@ describe("o ref curto da página que veio no texto", () => {
     expect(metadata.fbc).toBe(`fb.1.${Date.parse(cliqueEm)}.${fbclid}`);
     // A hora da mensagem continua sendo a da captura da origem, à parte.
     expect(Date.parse(String(metadata.origem_capturada_em))).toBeGreaterThan(Date.parse(cliqueEm));
+  });
+
+  it("clique com cookies `_fbc` e `_fbp` no `query_raw`: cookie vence o remontado e `fbp` é estampado (#5391)", async () => {
+    const fbclid = "IwZXh0bgNhZW0BMABwZG9mA2FkaWQ_aem_sCQGDxQ4J562Tyyhpw7vtg";
+    const cliqueEm = "2026-11-20T12:00:00.000Z";
+    const cookieFbc = `fb.2.1700000000123.${fbclid}`;
+    const cookieFbp = "fb.1.1700000000123.1098115397";
+    refCasado = {
+      utm: { utm_source: "ig", fbclid },
+      created_at: cliqueEm,
+      query_raw: { utm_source: "ig", fbclid, fbc: cookieFbc, fbp: cookieFbp, lixo: "ignorar" },
+    };
+
+    await rodar({ texto: `Olá! Vim pelo site. ${REF}` });
+
+    const estampa = rpcChamadas.find((c) => c.nome === "fn_estampar_atribuicao_de_anuncio");
+    const metadata = estampa?.args.p_metadata as Record<string, unknown>;
+    expect(metadata.fbc).toBe(cookieFbc);
+    expect(metadata.fbp).toBe(cookieFbp);
+    expect(metadata).not.toHaveProperty("lixo");
+  });
+
+  it("clique só com `_fbp` no `query_raw` (sem `_fbc`): grava o `fbp` e mantém o `fbc` remontado do `fbclid` (C7)", async () => {
+    const fbclid = "IwZXh0bgNhZW0BMABwZG9mA2FkaWQ_aem_sCQGDxQ4J562Tyyhpw7vtg";
+    const cliqueEm = "2026-11-20T12:00:00.000Z";
+    const cookieFbp = "fb.1.1700000000123.1098115397";
+    refCasado = {
+      utm: { utm_source: "ig", fbclid },
+      created_at: cliqueEm,
+      query_raw: { utm_source: "ig", fbclid, fbp: cookieFbp },
+    };
+
+    await rodar({ texto: `Olá! Vim pelo site. ${REF}` });
+
+    const estampa = rpcChamadas.find((c) => c.nome === "fn_estampar_atribuicao_de_anuncio");
+    const metadata = estampa?.args.p_metadata as Record<string, unknown>;
+    expect(metadata.fbp).toBe(cookieFbp);
+    expect(metadata.fbc).toBe(`fb.1.${Date.parse(cliqueEm)}.${fbclid}`);
   });
 });
 

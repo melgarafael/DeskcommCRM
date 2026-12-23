@@ -11,6 +11,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { comIdDaRequisicao, fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
@@ -19,7 +20,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createLeadHandler, moveLeadHandler, updateLeadHandler } from "@/app/api/v1/leads/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
-import { estamparAtribuicaoDoContato } from "@/lib/leads/atribuicao-de-anuncio";
+import {
+  estamparAtribuicaoDoContato,
+  metadadosDaAtribuicao,
+} from "@/lib/leads/atribuicao-de-anuncio";
 import { classificarLeadInicial, type ResultadoClassificacaoInicial } from "@/lib/leads/classificacao-inicial";
 import type { CreateLeadInput } from "@/lib/schemas";
 import { mapInboundPayload, extrairAtribuicaoDoInbound, verifyInboundSignature, type FieldMap } from "@/lib/webhooks/inbound";
@@ -39,6 +43,7 @@ import {
   type RdStationMapped,
 } from "@/lib/webhooks/rdstation";
 import { isElementorPayload, mapElementorPayload, type ElementorMapped } from "@/lib/webhooks/elementor";
+import { isHotmartPayload, mapHotmartPayload, type HotmartMapped } from "@/lib/webhooks/hotmart";
 import {
   motivoDaRecusaDaCriacao,
   origemDaPagina,
@@ -51,6 +56,7 @@ import { cardAbertoQueACaptacaoReusa } from "@/lib/automation/captacao-reusa-car
 import { ApiError } from "@/lib/api/types";
 import { autorizarCaptacaoParaIA, camposDaCaptacao } from "@/lib/ai/elegibilidade/formulario";
 import { autorizarContatoParaIA } from "@/lib/ai/elegibilidade/autorizacao";
+import { preservarRecusaDoAtendimentoAutomatizado } from "@/lib/lgpd/recusa-registrada";
 import { kickLocalPipeline } from "@/lib/dev/kick-local-pipeline";
 import {
   normalizarCamposNumericos,
@@ -65,6 +71,9 @@ interface RouteCtx {
 }
 
 const RATE_LIMIT_PER_MIN = 60;
+
+/** Um envio de formulário é texto: 1 MB é folga de sobra sobre o maior deles. */
+const TETO_DO_ENVIO = 1_048_576;
 
 // ponytail: mirrors the default phone aliases in lib/webhooks/inbound.ts —
 // duplicated (not exported there) only so the route can flag a phone-looking
@@ -163,7 +172,7 @@ async function etapaAlvoDoEnvio(
   return alvo.id;
 }
 
-export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextResponse> {
+export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const requestId = randomUUID();
   const { token } = await ctx.params;
   if (!token || token.length < 8) {
@@ -189,20 +198,6 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return fail("not_found", "unknown webhook token", 404, { requestId });
   }
 
-  const rawBody = await req.text();
-  const contentType = req.headers.get("content-type") ?? "";
-  const isForm = contentType.includes("application/x-www-form-urlencoded");
-  let payload: Record<string, unknown>;
-  if (isForm) {
-    payload = Object.fromEntries(new URLSearchParams(rawBody));
-  } else {
-    try {
-      payload = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
-    } catch {
-      return fail("invalid_request", "invalid_json", 400, { requestId });
-    }
-  }
-
   // A ORIGEM, lida uma vez e usada em todos os desfechos abaixo — inclusive nos
   // que recusam. Quem publicou um formulário que não está entrando precisa ver
   // que a batida CHEGOU e por que morreu; sem isto o registro só existe quando
@@ -218,6 +213,32 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     webhookSourceId: source.id as string,
     sourceName: (source.name as string) ?? "Fonte sem nome",
   };
+
+  const lido = await lerCorpoComTeto(req, TETO_DO_ENVIO, { requestId });
+  if (!lido.ok) {
+    if (lido.response.status === 413) {
+      await registrarCaptacao(admin, {
+        ...fonteDaCaptacao,
+        ...origemDaCaptacao,
+        outcome: "recusado",
+        rejectReason: "envio_grande_demais",
+      });
+    }
+    return lido.response;
+  }
+  const rawBody = await lido.corpo.text();
+  const contentType = req.headers.get("content-type") ?? "";
+  const isForm = contentType.includes("application/x-www-form-urlencoded");
+  let payload: Record<string, unknown>;
+  if (isForm) {
+    payload = Object.fromEntries(new URLSearchParams(rawBody));
+  } else {
+    try {
+      payload = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
+    } catch {
+      return fail("invalid_request", "invalid_json", 400, { requestId });
+    }
+  }
 
   const sigHeader = req.headers.get(HEADER_ASSINATURA_DE_ENTRADA);
   // secret cifrado at-rest (migration 0041). A fonte que TEM segredo exige
@@ -312,6 +333,25 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       ? mapElementorPayload(payload)
       : null;
 
+  // Hotmart manda a compra em `{ event: "PURCHASE_*", data: { buyer, purchase } }`
+  // — dois níveis de envelope, o mesmo problema dos três acima: nenhuma chave de
+  // topo chama `nome`. É o último da precedência porque a detecção é por forma
+  // estrita (família `PURCHASE_*` + bloco `data`), e nenhum payload é de duas
+  // origens.
+  const hotmartMapped: HotmartMapped | null =
+    respondiMapped === null &&
+    rdStationMapped === null &&
+    elementorMapped === null &&
+    isHotmartPayload(payload)
+      ? mapHotmartPayload(payload)
+      : null;
+  // Só a compra paga (`PURCHASE_APPROVED`/`PURCHASE_COMPLETE`) cria ou move
+  // card. Carrinho abandonado, boleto gerado, cancelamento, reembolso e
+  // chargeback chegam pelo mesmo leitor, mas só atualizam os campos `hotmart_*`
+  // de um card que JÁ existe: sem card novo, sem título, sem contato novo e sem
+  // mexer na etapa (`EVENTOS_QUE_MOVEM_O_CARD`, em `lib/webhooks/hotmart.ts`).
+  const hotmartSoAtualiza = hotmartMapped !== null && !hotmartMapped.compraAprovada;
+
   // Idempotência (spec §5): `external_id` é campo reservado do envio — quem
   // integra via sistema (Zapier/n8n/loja) manda o ID único do disparo e o
   // reenvio automático (retry por timeout) NUNCA duplica o lead. O índice
@@ -336,6 +376,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       // tipo de coisa que só aparece quando alguém manda um corpo fabricado.
       : (respondiMapped?.externalId?.slice(0, 255) ??
         rdStationMapped?.externalId?.slice(0, 255) ??
+        hotmartMapped?.externalId?.slice(0, 255) ??
         null);
 
   const respondWithLead = (leadId: string): NextResponse => {
@@ -453,6 +494,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     respondiMapped ??
     rdStationMapped ??
     elementorMapped ??
+    hotmartMapped ??
     mapInboundPayload(externalId ? payloadForMapping : payload, fieldMap);
   if (!mapped.phone) {
     const rawPhone = findRawPhoneIfUnnormalized(payload, fieldMap);
@@ -755,8 +797,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       fichaDoCard = titular ?? null;
     }
 
+    // Evento do Hotmart que não é compra aprovada (reembolso, chargeback…):
+    // só os campos `hotmart_*` entram — nem contato, nem título, nem etapa.
     const contatoMudou =
-      lead.contactId && fichaDoCard && !respondiMapped
+      lead.contactId && fichaDoCard && !respondiMapped && !hotmartSoAtualiza
         ? (await completarContatoDoCard(lead.contactId, fichaDoCard)).length > 0
         : false;
 
@@ -764,15 +808,20 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     // O título vem do nome só nos caminhos que usam o mapeador genérico (RD
     // Station e Elementor também): o Respondi tem formato próprio de título,
     // e compará-lo com o nome de hoje faria TODO retry do Respondi virar
-    // "atualizado".
-    const tituloMudou = !respondiMapped && !!mapped.name && mapped.name !== lead.title;
-    const etapaAlvo = await etapaAlvoDoEnvio(
-      admin,
-      source.organization_id as string,
-      lead.pipelineId,
-      lead.stageId,
-      etapaPedida,
-    );
+    // "atualizado". Nem o Hotmart, em evento NENHUM: o card que a transação
+    // alcança pode ser o da conversa, adotado com o título que a equipe deu, e
+    // o nome do comprador não o substitui (lote O da triagem do #4906).
+    const tituloMudou =
+      !respondiMapped && !hotmartMapped && !!mapped.name && mapped.name !== lead.title;
+    const etapaAlvo = hotmartSoAtualiza
+      ? null
+      : await etapaAlvoDoEnvio(
+          admin,
+          source.organization_id as string,
+          lead.pipelineId,
+          lead.stageId,
+          etapaPedida,
+        );
 
     // Mesmo envio repetido: nada é recriado — a ferramenta que reenviou recebe
     // sucesso e para de tentar.
@@ -946,6 +995,92 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     ...(consentDoEnvio ? { consent: consentDoEnvio } : {}),
   });
 
+  /**
+   * EVENTO DO HOTMART QUE NÃO É COMPRA APROVADA: só atualiza card que já existe.
+   *
+   * O id da transação não apontou para card nenhum (o fast-path acima não
+   * achou), então o único card que este evento pode alcançar é o card aberto do
+   * comprador no funil da fonte — com os MESMOS portões do reuso de baixo
+   * (opção da fonte ligada, card desta fonte ou de nenhuma, card sem outro id).
+   *
+   * Diferente do reuso de baixo, aqui nada nasce e nada anda:
+   * - o contato é só PROCURADO (telefone, depois e-mail), nunca criado nem
+   *   completado — carrinho abandonado não é cadastro;
+   * - o card recebe só os campos `hotmart_*` que mudaram: sem título e sem
+   *   etapa;
+   * - o `external_id` da transação NÃO é carimbado: carimbado por um boleto
+   *   gerado, a compra aprovada da mesma transação cairia no fast-path do
+   *   reenvio, que não move etapa, e o card nunca chegaria à etapa da fonte.
+   *
+   * Sem card para atualizar, a captação é recusada com motivo legível e a
+   * resposta é 200: repetir o aviso não muda nada, e o Hotmart reenvia o que
+   * não recebe 2xx.
+   */
+  if (hotmartSoAtualiza) {
+    const { data: porTelefone } = await selectActiveByPhone();
+    const porEmail = porTelefone ? null : selectActiveByEmail();
+    const { data: porEmailAchado } = porEmail ? await porEmail : { data: null };
+    const contatoDoComprador = (porTelefone?.id ?? porEmailAchado?.id ?? null) as string | null;
+    const cardDoComprador = await cardAbertoQueACaptacaoReusa(admin, {
+      opcaoDaFonteLigada: Boolean(source.reuse_open_lead_on_capture),
+      organizationId: source.organization_id as string,
+      contactId: contatoDoComprador,
+      pipelineId: source.default_pipeline_id as string,
+    });
+    const cardAlcancavel =
+      cardDoComprador &&
+      (!cardDoComprador.webhook_source_id || cardDoComprador.webhook_source_id === source.id) &&
+      (!externalId || !cardDoComprador.external_id || cardDoComprador.external_id === externalId)
+        ? cardDoComprador
+        : null;
+    if (!cardAlcancavel) {
+      await registrarCaptacao(admin, {
+        ...fonteDaCaptacao,
+        ...origemDaCaptacao,
+        ...dadosDaCaptacao,
+        contactId: contatoDoComprador,
+        outcome: "recusado",
+        rejectReason: "hotmart_evento_sem_card",
+      });
+      return ok({ lead_id: null }, { requestId });
+    }
+    const camposDoHotmart = camposQueMudaram(cardAlcancavel.custom_fields, mapped.custom_fields);
+    if (Object.keys(camposDoHotmart).length > 0) {
+      try {
+        await updateLeadHandler(
+          admin,
+          {
+            organization_id: source.organization_id,
+            actor: { type: "webhook_source", id: source.id },
+            requestId,
+          },
+          cardAlcancavel.id,
+          { custom_fields: camposDoHotmart },
+          { manterForaDaLista: true },
+        );
+      } catch (err) {
+        // Mesma régua do reuso de baixo: o card já existe e o Hotmart reenvia;
+        // a recusa do UPDATE fica no log, e a linha de captação sai mesmo assim.
+        logger.error("[webhooks.in] evento do Hotmart não pôde atualizar o card aberto", {
+          organizationId: source.organization_id,
+          webhookSourceId: source.id,
+          leadId: cardAlcancavel.id,
+          requestId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    await registrarCaptacao(admin, {
+      ...fonteDaCaptacao,
+      ...origemDaCaptacao,
+      ...dadosDaCaptacao,
+      leadId: cardAlcancavel.id,
+      contactId: contatoDoComprador ?? cardAlcancavel.contact_id,
+      outcome: Object.keys(camposDoHotmart).length > 0 ? "atualizado" : "duplicado",
+    });
+    return respondWithLead(cardAlcancavel.id);
+  }
+
   if (mapped.phone) {
     const { data: existing } = await selectActiveByPhone();
     if (existing) {
@@ -1071,11 +1206,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
    * Sem contato resolvido não há onde carimbar: o envio sem telefone (e sem
    * e-mail) segue criando o lead sem contato, como sempre.
    */
-  if (contactId) {
-    const atribuicao = extrairAtribuicaoDoInbound(mapped.source_metadata);
-    if (atribuicao) {
-      await estamparAtribuicaoDoContato(admin, source.organization_id, contactId, atribuicao);
-    }
+  const atribuicao = extrairAtribuicaoDoInbound(mapped.source_metadata);
+  if (contactId && atribuicao) {
+    await estamparAtribuicaoDoContato(admin, source.organization_id, contactId, atribuicao);
   }
 
   /**
@@ -1097,11 +1230,28 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
    * no log, como as demais bordas desta rota.
    */
   if (consentDoEnvio && contactId && !contatoNasceuAqui) {
-    const { error: eConsent } = await admin
+    // A RECUSA DO ATENDIMENTO AUTOMATIZADO é registrada pelo titular e não é
+    // assunto deste envio, que só afirma `marketing`: ela sai da regravação como
+    // estava (`preservarRecusaDoAtendimentoAutomatizado`). Por isso o
+    // consentimento atual é lido antes — e, se a leitura falhar, nada é gravado.
+    const { data: contatoAtual, error: eLeitura } = await admin
       .from("contacts")
-      .update({ consent: consentDoEnvio })
+      .select("consent")
       .eq("id", contactId)
-      .eq("organization_id", source.organization_id);
+      .eq("organization_id", source.organization_id)
+      .maybeSingle();
+    const { error: eConsent } = eLeitura
+      ? { error: eLeitura }
+      : await admin
+          .from("contacts")
+          .update({
+            consent: preservarRecusaDoAtendimentoAutomatizado(
+              (contatoAtual as { consent?: unknown } | null)?.consent,
+              consentDoEnvio,
+            ),
+          })
+          .eq("id", contactId)
+          .eq("organization_id", source.organization_id);
     if (eConsent) {
       logger.error("[webhooks.inbound] consent write failed", {
         webhookSourceId: source.id,
@@ -1279,8 +1429,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     // O título segue a régua da opção irmã: escrito só quando o nome do envio
     // difere do que o card tem, e nunca no Respondi, que tem formato próprio
     // de título ("Empresa — Nome", `respondiLeadTitle`) — compará-lo com o nome
-    // reescreveria o título a cada envio.
-    const tituloMudou = !respondiMapped && !!mapped.name && mapped.name !== cardAberto.title;
+    // reescreveria o título a cada envio. Nem no Hotmart: o card adotado é o
+    // da conversa, e o título que a equipe deu a ele fica — a compra aprovada
+    // traz o nome do comprador, não o nome do negócio.
+    const tituloMudou =
+      !respondiMapped && !hotmartMapped && !!mapped.name && mapped.name !== cardAberto.title;
     // A etapa é a MESMA em que o card novo nasceria (`default_stage_id`), e só
     // para a FRENTE: a etapa da fonte é fixa e chega em todo envio, e um card
     // que a equipe já levou adiante não pode voltar para o começo do funil.
@@ -1355,7 +1508,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     tags: [],
     source: "webhook",
     custom_fields: mapped.custom_fields,
-    source_metadata: { ...mapped.source_metadata, webhook_source_id: source.id },
+    source_metadata: {
+      ...mapped.source_metadata,
+      ...(atribuicao ? metadadosDaAtribuicao(atribuicao) : {}),
+      webhook_source_id: source.id,
+    },
     // A coluna que responde "de quem é este card" para a atualização por
     // integração (migration 0683). Vai junto do `source_metadata` porque é o
     // MESMO fato em dois lugares: o jsonb é o registro histórico do envio, e a

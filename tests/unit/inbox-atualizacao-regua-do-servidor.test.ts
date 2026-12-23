@@ -23,6 +23,11 @@ describe("julgarAtualizacao segue a régua da rota", () => {
     expect(julgarAtualizacao(base, { id: "c1", status: "closed" }, { exclude_finished: true })).toBe("sai");
   });
 
+  it("exclude_archived (aba Todas, #5619) tira só a arquivada; a fechada continua", () => {
+    expect(julgarAtualizacao(base, { id: "c1", status: "archived" }, { exclude_archived: true })).toBe("sai");
+    expect(julgarAtualizacao(base, { id: "c1", status: "closed" }, { exclude_archived: true })).toBe("fica");
+  });
+
   it("Minhas: dono trocado não é decidível no cliente — a conversa pode estar lá por participação (#2848)", () => {
     expect(
       julgarAtualizacao(base, { id: "c1", assigned_to_user_id: "u-terceira" }, { assigned_to: "me" }),

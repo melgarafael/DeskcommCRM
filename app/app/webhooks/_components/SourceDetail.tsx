@@ -146,7 +146,7 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
       ? reusoDoCardAberto.ativa
       : source.reuse_open_lead_on_capture;
   const [testing, setTesting] = React.useState(false);
-  const [testOk, setTestOk] = React.useState(false);
+  const [testLeadId, setTestLeadId] = React.useState<string | null>(null);
   const [formFields, setFormFields] = React.useState<WebhookFormField[]>(source.form_fields ?? []);
   const [savedFormFields, setSavedFormFields] = React.useState<WebhookFormField[]>(source.form_fields ?? []);
   const sourceIdDosCampos = React.useRef(source.id);
@@ -238,7 +238,9 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
     try {
       const res = await update.mutateAsync({ id: source.id, form_fields: parsed.data });
       const fields = res.data.form_fields ?? parsed.data;
-      setFormFields(fields);
+      // The editor stays interactive during the request. Only replace the
+      // submitted draft with the normalized response if it is still current.
+      setFormFields((current) => current === formFields ? fields : current);
       setSavedFormFields(fields);
       toast.success(t("Perguntas do formulário salvas."));
     } catch {
@@ -248,7 +250,7 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
 
   const sendTestLead = async () => {
     setTesting(true);
-    setTestOk(false);
+    setTestLeadId(null);
     try {
       // URL relativa de propósito: o teste bate no host que está servindo a
       // página, mesmo que NEXT_PUBLIC_APP_URL (usada na URL exibida p/ forms
@@ -273,7 +275,9 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
         return;
       }
       toast.success(t("Funcionou! Um lead de teste entrou no seu funil."));
-      setTestOk(true);
+      const result = (await res.json().catch(() => null)) as { data?: { lead_id?: unknown } } | null;
+      const leadId = result?.data?.lead_id;
+      if (typeof leadId === "string" && leadId.length > 0) setTestLeadId(leadId);
       void refetchEvents();
     } catch {
       toast.error(t("Não conseguimos falar com o endereço. Confira sua internet e tente de novo."));
@@ -542,9 +546,9 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
                 {t("Com assinatura ativa, teste a partir do sistema que envia os dados.")}
               </p>
             ) : null}
-            {testOk ? (
+            {testLeadId ? (
               <p className="text-sm">
-                <Link href="/app/kanban" className="text-accent underline underline-offset-4">
+                <Link href={`/app/leads/${encodeURIComponent(testLeadId)}`} className="text-accent underline underline-offset-4">
                   {t("Ver no Kanban")}
                 </Link>
               </p>
@@ -592,7 +596,7 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
                     <Copy aria-hidden />
                   </Button>
                 </div>
-                <p className="text-xs text-error">
+                <p className="text-xs text-error-fg">
                   {t("Guarde agora. Ele não será mostrado de novo.")}
                 </p>
               </div>
@@ -691,7 +695,7 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
                       {relativeReceivedAt(ev.created_at, localeDaData)}
                     </span>
                     {ev.valid_signature === false ? (
-                      <span className="text-xs text-error">{t("assinatura inválida")}</span>
+                      <span className="text-xs text-error-fg">{t("assinatura inválida")}</span>
                     ) : null}
                   </li>
                 ))}

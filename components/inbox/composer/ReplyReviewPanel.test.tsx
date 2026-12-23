@@ -107,6 +107,96 @@ describe("o painel diz QUAL veto barrou a sugestão (issue #2975)", () => {
       /CONTRADIZ/,
     ],
     ["falha de geração", "generation_failed", /A geração da sugestão falhou/, /CONTRADIZ/],
+    // #2975 — os vetos que existiam no motor e NÃO tinham frase: cada um caía na
+    // genérica. Um caso por código que a prévia assistida pode gravar.
+    ["contato interno (etiqueta)", "contato_interno", /contato é interno/, /opt-out/],
+    [
+      "concessão sem lastro",
+      "concessao_sem_lastro",
+      /não há lastro na tabela de valores/,
+      /fora da tabela aprovada/,
+    ],
+    [
+      "promessa de passagem sem passagem",
+      "handoff_promise_without_handoff",
+      /passagem não foi acionada/,
+      /follow-up/,
+    ],
+    [
+      "restrição comercial",
+      "commercial_requires_human",
+      /valores e negociação só com a equipe/,
+      /CONTRADIZ|sem apoio/,
+    ],
+    ["fora da janela do número", "outside_window", /fora da janela de envio/, /24 horas/],
+    ["número em aquecimento", "warmup_cap", /em aquecimento/, /follow-ups/],
+    ["teto diário do número", "daily_cap", /limite diário de envios deste número/, /follow-ups/],
+    ["teto diário de follow-ups", "followup_cap", /limite diário de follow-ups/, /aquecimento/],
+    ["repetição em massa", "mass_identical", /em massa por este número/, /limite diário/],
+    [
+      "anexo: foto e imagem juntas",
+      "imagem_e_produto_juntos",
+      /imagem por link na mesma mensagem/,
+      /documento da empresa/,
+    ],
+    [
+      "anexo: material e catálogo juntos",
+      "material_e_produto_juntos",
+      /documento da empresa e fotos do catálogo/,
+      /imagem por link/,
+    ],
+    [
+      "material fora da lista do agente",
+      "material_nao_encontrado",
+      /não está ativo na lista deste agente/,
+      /pasta desta empresa/,
+    ],
+    [
+      "material de outra empresa",
+      "material_fora_da_organizacao",
+      /não está na pasta desta empresa/,
+      /lista deste agente/,
+    ],
+    [
+      "material incompatível com o canal",
+      "material_incompativel_com_canal",
+      /não é aceito por este canal/,
+      /sem tamanho registrado/,
+    ],
+    ["material de tipo não enviável", "material_tipo_recusado", /não é enviável/, /vazio/],
+    [
+      "material sem tamanho",
+      "material_tamanho_invalido",
+      /vazio ou sem tamanho registrado/,
+      /passa do limite/,
+    ],
+    ["material grande demais", "material_grande_demais", /passa do limite de tamanho/, /vazio/],
+    ["material no teto do dia", "material_limite_do_dia", /três vezes nesta conversa/, /7 dias/],
+    ["material já enviado", "material_ja_enviado", /nos últimos 7 dias/, /três vezes/],
+    [
+      "material não copiado",
+      "material_nao_copiado",
+      /preparar o arquivo deste material/,
+      /não conseguiu preparar o anexo/,
+    ],
+    [
+      "anexo não preparado (material)",
+      "material_nao_preparado",
+      /não conseguiu preparar o anexo/,
+      /arquivo deste material/,
+    ],
+    [
+      "anexo não preparado (mídia)",
+      "midia_nao_preparada",
+      /não conseguiu preparar o anexo/,
+      /arquivo deste material/,
+    ],
+    [
+      "capacidades do agente não carregaram",
+      "capabilities_unavailable",
+      /capacidades configuradas no agente/,
+      /CONTRADIZ|sem apoio/,
+    ],
   ];
 
   it.each(FAMILIAS)(
@@ -127,7 +217,9 @@ describe("o painel diz QUAL veto barrou a sugestão (issue #2975)", () => {
    * mesma rodada, e quem atende passa a saber disso e da causa.
    */
   it("pendente com texto e código conta que uma versão anterior foi barrada, e por quê", async () => {
-    montar([draft({ status: "pending", original_body: "Oi", error_code: "messaging_window_closed" })]);
+    montar([
+      draft({ status: "pending", original_body: "Oi", error_code: "messaging_window_closed" }),
+    ]);
 
     expect(await screen.findByText("Sugestão para revisar")).toBeTruthy();
     const aviso = screen.getByText(REESCRITA);
@@ -182,7 +274,13 @@ describe("a sugestão que veio depois de uma versão barrada avisa no painel (do
    * barrada" ali seria falso — por isso o código não tem `causa` no mapa.
    */
   it("CONTROLE: ferramenta desconhecida na prévia não é versão barrada", async () => {
-    montar([draft({ status: "pending", original_body: "Oi, tudo bem?", error_code: "unknown_preview_tool" })]);
+    montar([
+      draft({
+        status: "pending",
+        original_body: "Oi, tudo bem?",
+        error_code: "unknown_preview_tool",
+      }),
+    ]);
 
     expect(await screen.findByText("Sugestão para revisar")).toBeTruthy();
     expect(screen.queryByText(REESCRITA)).toBeNull();
@@ -229,11 +327,43 @@ describe("o aviso da versão barrada não manda agir nem afirma o que não sabe 
     "CONTROLE: %s com texto e código de veto não mostra o aviso",
     async (status) => {
       montar([
-        draft({ status, original_body: "Temos o plano anual.", error_code: "factual_claim_unsupported" }),
+        draft({
+          status,
+          original_body: "Temos o plano anual.",
+          error_code: "factual_claim_unsupported",
+        }),
       ]);
 
-      expect(await screen.findByText(/Resposta aprovada: aguardando envio|Não foi possível concluir/)).toBeTruthy();
+      expect(
+        await screen.findByText(/Resposta aprovada: aguardando envio|Não foi possível concluir/),
+      ).toBeTruthy();
       expect(screen.queryByText(REESCRITA)).toBeNull();
     },
   );
+});
+
+describe("o painel mostra o TIPO do veto e só o primeiro que barrou (#2975)", () => {
+  it("⭐ o tipo (a família) aparece acima da frase, e a frase não é a genérica", async () => {
+    montar([draft({ error_code: "material_nao_copiado" })]);
+
+    expect(await screen.findByText("Anexo da resposta")).toBeTruthy();
+    expect(screen.getByText(/preparar o arquivo deste material/)).toBeTruthy();
+    expect(screen.queryByText(GENERICA)).toBeNull();
+  });
+
+  /**
+   * DOIS VETOS NO MESMO RASCUNHO: o rascunho guarda `impediments[0].code` — o
+   * primeiro que barrou — e o segundo morre no servidor (a mensagem do veto não
+   * é persistida). O teste fixa as duas metades do requisito: a tela mostra o
+   * PRIMEIRO, e o estado `failed` é o sinal de que a sugestão não saiu, em vez de
+   * sumir sem aviso.
+   */
+  it("dois vetos: mostra o primeiro que barrou, e não some a sugestão sem sinal", async () => {
+    montar([draft({ error_code: "commercial_requires_human" })]);
+
+    expect(await screen.findByText("Restrição comercial")).toBeTruthy();
+    expect(screen.getByText(/valores e negociação só com a equipe/)).toBeTruthy();
+    expect(screen.queryByText(/arquivo deste material/)).toBeNull();
+    expect(screen.queryByText(GENERICA)).toBeNull();
+  });
 });

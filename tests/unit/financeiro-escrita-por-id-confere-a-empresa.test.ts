@@ -27,6 +27,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { bancoDeDuasEmpresas } from "@/tests/helpers/postgrest-de-duas-empresas";
 
+
+// #5178 — a rota pergunta pela EMPRESA (instalação E empresa) antes de tocar na
+// tabela do módulo. O gate tem teste próprio, com banco de verdade:
+// `tests/unit/modulos-por-empresa-5178.test.ts`. Aqui ele responde "pode", para o
+// caso sob teste continuar sendo o que o nome do arquivo diz.
+vi.mock("@/lib/organizacao/capacidades", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/organizacao/capacidades")>()),
+  moduloDaEmpresaLigado: vi.fn(async () => true),
+}));
+
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
@@ -37,6 +47,7 @@ vi.mock("@/lib/financeiro/comissao-do-item", () => ({
   percentualDoItem: vi.fn(async () => ({ ok: true, percent: 10 })),
 }));
 
+import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 
@@ -124,6 +135,55 @@ beforeEach(() => {
 });
 
 describe("GET /api/v1/financeiro/comandas/[id] — ler uma comanda", () => {
+  // Model a PostgREST instance with a smaller row cap than the requested page.
+  async function readBill(failedPage?: number, size = 3) {
+    semearComandas();
+    const items = Array.from({ length: size }, (_, id) => ({ id, total_cents: (id + 1) * 1000 }));
+    const offsets: number[] = [];
+    vi.mocked(createClient).mockResolvedValue({
+      from(table: string) {
+        if (table !== "sale_items") return mundo.cliente.from(table);
+        let offset = 0;
+        return {
+          select() { return this; },
+          eq() { return this; },
+          order() { return this; },
+          range(start: number) { offset = start; return this; },
+          then(resolve: (result: unknown) => void) {
+            offsets.push(offset);
+            resolve(offsets.length === failedPage
+              ? { data: null, error: { message: "timeout" } }
+              : { data: items.slice(offset, offset + 2), count: items.length, error: null });
+          },
+        };
+      },
+    } as never);
+    const { GET } = await import("@/app/api/v1/financeiro/comandas/[id]/route");
+    const res = await GET(pedido("POST"), { params: Promise.resolve({ id: COMANDA_DA_A }) });
+    return { res, offsets, body: await res.json() };
+  }
+
+  it("adds every item even when the first page is short", async () => {
+    const { res, offsets, body } = await readBill();
+    expect(res.status).toBe(200);
+    expect(body.data.sale_items).toHaveLength(3);
+    expect(body.data.items_total_cents).toBe(6000);
+    expect(body.data.total_cents).toBe(6000);
+    expect(offsets).toEqual([0, 2]);
+  });
+
+  it("rejects the subtotal when the page limit is reached", async () => {
+    const { res, body } = await readBill(undefined, 11);
+    expect(res.status).toBe(500);
+    expect(body.data).toBeUndefined();
+  });
+
+  it.each([1, 2])("never returns a partial bill if page %i fails", async (page) => {
+    const { res, body } = await readBill(page);
+    expect(res.status).toBe(500);
+    expect(body.data).toBeUndefined();
+  });
+
   it("A não lê a comanda da B: 404, e a resposta não cita o registro alheio", async () => {
     semearComandas();
     const { GET } = await import("@/app/api/v1/financeiro/comandas/[id]/route");
@@ -158,6 +218,33 @@ describe("PATCH /api/v1/financeiro/comandas/[id] — desconto, observação e ca
     const { PATCH } = await import("@/app/api/v1/financeiro/comandas/[id]/route");
     return PATCH(pedido("PATCH", corpo), { params: Promise.resolve({ id }) });
   }
+
+  it.each([{ discount_cents: 500 }, { cancel: true }])(
+    "rejects %j if checkout wins the race before the update",
+    async (change) => {
+      semearComandas();
+      const sale = mundo.porId("sales", COMANDA_DA_A)!;
+      const from = mundo.cliente.from.bind(mundo.cliente);
+      vi.spyOn(mundo.cliente, "from").mockImplementation((table) => {
+        const query = from(table);
+        if (table !== "sales") return query;
+        return {
+          ...query,
+          update(values) {
+            sale.status = "finalized";
+            return query.update(values);
+          },
+        };
+      });
+
+      const res = await alterar(COMANDA_DA_A, change);
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.code).toBe("conflict");
+      expect(sale).toMatchObject({ status: "finalized", discount_cents: 0 });
+      expect(audit).not.toHaveBeenCalled();
+    },
+  );
 
   it("A não cancela a comanda da B — 404 e NADA é escrito", async () => {
     semearComandas();

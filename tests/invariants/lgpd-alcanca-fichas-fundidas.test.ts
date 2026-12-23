@@ -26,7 +26,7 @@ import { sql } from "./gov-helpers";
 const ORG = "92430000-0000-4000-8000-00000000000a";
 const VIZINHA = "92430000-0000-4000-8000-00000000000b";
 const MEMBRO = "92430000-1111-4000-8000-000000000001";
-const LEITOR = "92430000-1111-4000-8000-000000000002";
+const ATENDENTE = "92430000-1111-4000-8000-000000000002";
 
 let seq = 0;
 function novoId(): string {
@@ -137,14 +137,14 @@ function blocoDeDados(arquivo: string): string {
 beforeAll(() => {
   sql(`
     insert into auth.users (id, email) values ('${MEMBRO}', 'fichas-fundidas@invariant.test'),
-      ('${LEITOR}', 'fichas-fundidas-leitor@invariant.test')
+      ('${ATENDENTE}', 'fichas-fundidas-atendente@invariant.test')
       on conflict (id) do nothing;
     insert into public.organizations (id, slug, legal_name, display_name) values
       ('${ORG}', 'fichas-fundidas-a', 'Fundidas A', 'Fundidas A'),
       ('${VIZINHA}', 'fichas-fundidas-b', 'Fundidas B', 'Fundidas B')
       on conflict (id) do nothing;
     insert into public.user_organizations (user_id, organization_id, role, accepted_at)
-      values ('${MEMBRO}', '${ORG}', 'admin', now()), ('${LEITOR}', '${ORG}', 'viewer', now()) on conflict do nothing;
+      values ('${MEMBRO}', '${ORG}', 'admin', now()), ('${ATENDENTE}', '${ORG}', 'agent', now()) on conflict do nothing;
     insert into public.crm_pipelines (id, organization_id, name, slug)
       values ('${FUNIL}', '${ORG}', 'Funil', 'fichas-fundidas') on conflict do nothing;
     insert into public.crm_stages (id, organization_id, pipeline_id, name, slug, position)
@@ -264,7 +264,7 @@ describe("a cascata alcança as fichas absorvidas", () => {
   it("fusão e anonimização são gravadas pelo servidor, não pela sessão", () => {
     const alvo = criar(ORG, "Ficha A Sessao", novoTelefone());
     const colega = criar(ORG, "Ficha B Sessao", novoTelefone());
-    const claims = JSON.stringify({ sub: LEITOR, aal: "aal2", role: "authenticated" });
+    const claims = JSON.stringify({ sub: ATENDENTE, aal: "aal2", role: "authenticated" });
     const comoMembro = (dml: string): string => {
       try {
         sql(`
@@ -316,6 +316,11 @@ describe("a cascata alcança as fichas absorvidas", () => {
       `${ORG}/avatars/../${outra}.jpg`,
       `${ORG}/x/${fica}.jpg`,
       `${VIZINHA}/avatars/${outra}.jpg`,
+      // a foto manual (9663) só entra na forma exata, e só da própria organização
+      `${VIZINHA}/avatars/manual/${novoId()}.jpg`,
+      `${ORG}/avatars/manual/../${novoId()}.jpg`,
+      `${ORG}/avatars/manual/${novoId()}.webp`,
+      `${ORG}/avatars/manual/${outra}-x.png`,
     ];
 
     for (const caminho of caminhos) {
@@ -325,6 +330,37 @@ describe("a cascata alcança as fichas absorvidas", () => {
       expect(sql(`select avatar_storage_path is null from public.contacts where id = '${contato}';`)).toBe("t");
       expect(sql(`select count(*) from public.storage_redaction_queue where object_path = '${caminho}';`), caminho).toBe("0");
     }
+  });
+
+  it("pelo botão da ficha, a foto que a EQUIPE enviou entra na fila (9663)", () => {
+    const contato = criar(ORG, "Foto Manual", novoTelefone());
+    const png = `${ORG}/avatars/manual/${novoId()}.png`;
+    sql(`update public.contacts set avatar_storage_path = '${png}', avatar_source = 'manual' where id = '${contato}';`);
+    const claims = JSON.stringify({ sub: MEMBRO, aal: "aal2", role: "authenticated" });
+
+    sql(`
+      begin;
+      set local role authenticated;
+      select set_config('request.jwt.claims', '${claims}', true);
+      select public.fn_lgpd_anonymize_contact('${ORG}', '${contato}');
+      commit;
+    `);
+
+    apagadaDeVerdade(contato);
+    expect(sql(`select avatar_storage_path is null from public.contacts where id = '${contato}';`)).toBe("t");
+    expect(
+      sql(`select organization_id || '|' || status from public.storage_redaction_queue
+            where bucket = 'whatsapp-media' and object_path = '${png}';`),
+      "a foto manual perdeu o ponteiro sem entrar na fila",
+    ).toBe(`${ORG}|pending`);
+
+    const outro = criar(ORG, "Foto Manual Jpg", novoTelefone());
+    const jpg = `${ORG}/avatars/manual/${novoId()}.jpg`;
+    sql(`update public.contacts set avatar_storage_path = '${jpg}', avatar_source = 'manual' where id = '${outro}';`);
+    cascata(ORG, outro);
+    expect(
+      sql(`select status from public.storage_redaction_queue where bucket = 'whatsapp-media' and object_path = '${jpg}';`),
+    ).toBe("pending");
   });
 
   it("linha da fila com o mesmo caminho sob outra organização passa a ser desta, pendente", () => {
@@ -447,7 +483,7 @@ describe("a cascata alcança as fichas absorvidas", () => {
 
   it("a sessão não cria ficha com fusão ou anonimização, e cria a comum", () => {
     const alvo = criar(ORG, "Alvo Criacao", novoTelefone());
-    const claims = JSON.stringify({ sub: LEITOR, aal: "aal2", role: "authenticated" });
+    const claims = JSON.stringify({ sub: ATENDENTE, aal: "aal2", role: "authenticated" });
     const inserir = (colunas: string, valores: string): string => {
       try {
         sql(`
@@ -575,7 +611,10 @@ describe("o bloco de dados alcança o que ficou para trás", () => {
       join(process.cwd(), "supabase", "migrations", "20261111031952_9243_anonimizar_alcanca_fichas_fundidas.sql"),
       "utf8",
     );
-    const noBaseline = baseline.slice(baseline.indexOf(INICIO), baseline.indexOf("-- ---- VARREDURA anon:"));
+    // Até o próximo cabeçalho de bloco: a 9663 redefine a cascata logo abaixo,
+    // entre este bloco e a VARREDURA anon.
+    const comeco = baseline.indexOf(INICIO);
+    const noBaseline = baseline.slice(comeco, baseline.indexOf("\n-- ---- ", comeco));
     const naMigration = migration.slice(migration.indexOf(INICIO), migration.indexOf(`do ${TAG}`));
     expect(noBaseline.length, "CONTROLE: o trecho foi achado").toBeGreaterThan(1000);
     expect(noBaseline.trim()).toBe(naMigration.trim());

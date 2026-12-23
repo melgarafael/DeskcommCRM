@@ -40,20 +40,24 @@ import { logger } from "@/lib/logger";
 
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "../archived";
 import { extrairAtribuicaoMeta } from "../atribuicao-de-anuncio-oficial";
-import { aplicarEfeitosPosEntrada } from "../pos-entrada";
+import { aplicarEfeitosPosEntrada, aplicarOptOutPendente } from "../pos-entrada";
 import { encontrarContatoPorTelefone, encontrarContatoPorTelefoneComAnonimizacao } from "../contato-por-telefone";
 import { marcarConversaComMensagem } from "../marcar-conversa";
-import { gravarReacaoDeMensagem } from "../reacao";
+import { gravarReacaoDeMensagem, type DesfechoDaReacao } from "../reacao";
+import { lerReacaoAbreTurno, reacaoQualificaContraAlvo } from "@/lib/agent-engine/agent/reacao-abre-turno";
+import { opcaoDoAgenteDaConversaCom, type AgenteComVersao } from "@/lib/escalacao/retomada-ao-devolver";
 import { canonicalPhoneBR, phoneLookupVariants } from "../phone-variants";
 import type { ChannelTenantScope } from "../types";
 import { nomeDeArquivoLimpo } from "@/lib/messaging/media/nome-de-arquivo";
 import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
+import { ehFalhaTransitoria, type ErroDoBanco } from "@/lib/waha/falha-transitoria";
 import type {
   AppContactSyncEvent,
   InboundMessageEvent,
   OutboundEchoEvent,
   ReactionEvent,
 } from "./webhook";
+import { concluirEfeitos, marcaDosEfeitos, reivindicarEfeitos } from "./efeitos-da-entrada";
 import { MOTIVO_CONTATO_ANONIMIZADO, MOTIVO_TITULAR_APAGADO, type ApagadosNoLote } from "./titular-apagado";
 
 type Admin = SupabaseClient;
@@ -69,8 +73,21 @@ export type IngestOutcome =
        * tratá-lo como "IA pausada".
        */
       pausaDaIANaoGravada?: MotivoDaPausaNaoGravada;
+      /**
+       * Só da recebida (#6301). `concluidos` = esta chamada rodou os efeitos até o
+       * fim; `de_outro` = outro processo reivindicou os efeitos antes (o
+       * reprocessamento pegou a linha com esta entrega ainda viva).
+       */
+      efeitos?: "concluidos" | "de_outro";
     }
-  | { status: "duplicate" }
+  | {
+      status: "duplicate";
+      /**
+       * Só no reprocessamento (`retomada`, #6301): o que a repetição fez com a
+       * mensagem que já estava gravada. Ausente = nada a retomar.
+       */
+      retomada?: "efeitos_rodados" | "so_o_seguro";
+    }
   | { status: "no_session" }
   /**
    * Recusa DELIBERADA, e por isso um status próprio.
@@ -95,7 +112,31 @@ export type IngestOutcome =
    * que entrou coisa na caixa de entrada. `contactId` é o da linha gravada.
    */
   | { status: "synced"; contactId: string }
-  | { status: "failed"; reason: string };
+  /**
+   * `transitoria` diz à rota se vale pedir a reentrega: "o banco não respondeu
+   * agora" (503, a Meta manda de novo) é o oposto de "este dado nunca vai
+   * entrar" (200, e o corpo fica arquivado). A régua é a do canal por QR —
+   * `lib/waha/falha-transitoria.ts`, que na dúvida diz transitória.
+   */
+  | { status: "failed"; reason: string; transitoria: boolean };
+
+/** Sem `erro` e sem id é corrida perdida nas funções de upsert (a dona sumiu no meio): repetir resolve. */
+function falhou(etapa: string, erro: ErroDoBanco | null): IngestOutcome {
+  return {
+    status: "failed",
+    reason: `${etapa}: ${erro?.message ?? "sem resposta"}`,
+    transitoria: ehFalhaTransitoria(erro ?? {}),
+  };
+}
+
+/** A leitura da sessão LANÇA, com o erro do banco em `cause` (`sessionByPhoneNumberId`); aqui vira desfecho. */
+function falhouNaSessao(err: unknown): IngestOutcome {
+  return {
+    status: "failed",
+    reason: err instanceof Error ? err.message : "sessao_do_numero",
+    transitoria: ehFalhaTransitoria((err instanceof Error ? (err.cause as ErroDoBanco) : null) ?? {}),
+  };
+}
 
 /**
  * Sessão dona do número que RECEBEU, **dentro da organização do token**.
@@ -140,6 +181,7 @@ async function sessionByPhoneNumberId(
   if (error) {
     throw new Error(
       `sessao_do_numero: ${error.code ?? "sem_codigo"} ${error.message ?? ""}`.trim(),
+      { cause: error },
     );
   }
   return data;
@@ -203,6 +245,24 @@ export async function ingestMetaInbound(
      */
     channelSessionId?: string;
   },
+  /**
+   * `retomada`: quem chama é o reprocessamento do arquivo (#6301), e o `23505`
+   * pode ser uma entrega que caiu depois do INSERT. A entrega ao vivo não passa
+   * isto: lá o `23505` é reentrega, e a primeira pode estar viva e lenta.
+   * `vencida`: a entrega passou da janela do reprocessamento; nada acorda o
+   * agente horas depois, só o que é seguro repetir. Quem passa `vencida` só
+   * chama para mensagem que já está gravada.
+   */
+  opcoes: {
+    retomada?: "na_janela" | "vencida";
+    /**
+     * A entrega está no arquivo e o `webhook-replay` a retoma se ela não fechar
+     * (a rota da Meta, com `arquivarEntregaAceita` bem-sucedido). Só com isso a
+     * falha da marca pode pedir a reentrega: sem retomada (Datafy, ou arquivo
+     * recusado), ninguém viria rodar os efeitos depois.
+     */
+    retomadaDisponivel?: boolean;
+  } = {},
 ): Promise<IngestOutcome> {
   let sessao: { id: string; organization_id: string } | null;
   if (dono.channelSessionId) {
@@ -213,7 +273,7 @@ export async function ingestMetaInbound(
     } catch (err) {
       // Falhar FECHADO na ação (nada é gravado) e ABERTO na informação: o motivo
       // sobe como `failed` e o chamador o escreve no log e no corpo.
-      return { status: "failed", reason: err instanceof Error ? err.message : "sessao_do_numero" };
+      return falhouNaSessao(err);
     }
   }
   // Sem sessão: a mensagem é de um número que não administramos. Devolver 200 (o
@@ -264,7 +324,7 @@ export async function ingestMetaInbound(
     } as never,
   );
   if (erroContato || !contactId) {
-    return { status: "failed", reason: `contato: ${erroContato?.message ?? "sem id"}` };
+    return falhou("contato", erroContato);
   }
 
   // Clique em anúncio: o `referral` vem na própria mensagem e só nela. Estampar
@@ -278,7 +338,7 @@ export async function ingestMetaInbound(
     { p_org: orgId, p_contact: contactId as string, p_session: sessao.id } as never,
   );
   if (erroConversa || !conversationId) {
-    return { status: "failed", reason: `conversa: ${erroConversa?.message ?? "sem id"}` };
+    return falhou("conversa", erroConversa);
   }
 
   const nomeDoArquivo = nomeDeArquivoLimpo(e.media?.filename);
@@ -324,12 +384,198 @@ export async function ingestMetaInbound(
     .select("id")
     .maybeSingle();
 
-  // 23505 = a mesma `external_id` já entrou. Não é erro: é a Meta re-entregando.
+  // 23505 = a mesma `external_id` já entrou. Ao vivo não é erro: é a Meta
+  // re-entregando. No reprocessamento pode ser a entrega que caiu depois do
+  // INSERT, e quem decide o que falta é a marca dos efeitos (#6301).
   if (erroInsert) {
-    if (erroInsert.code === "23505") return { status: "duplicate" };
-    return { status: "failed", reason: `mensagem: ${erroInsert.message}` };
+    if (erroInsert.code === "23505") {
+      return opcoes.retomada ? retomarEntrada(admin, orgId, sessao.id, e, opcoes.retomada) : { status: "duplicate" };
+    }
+    return falhou("mensagem", erroInsert);
   }
 
+  const messageId = (inserida as { id: string } | null)?.id ?? "";
+  // A reivindicação dos efeitos vem logo depois do INSERT (#6301).
+  //   - sem a tabela (migration 9731 não aplicada): os efeitos rodam como antes;
+  //   - outra falha do banco, COM retomada: `failed` transitória. A rota pede a
+  //     reentrega, a reentrega vira `duplicate`, e o replay acha a mensagem sem
+  //     marca e roda tudo UMA vez, uns minutos depois. Rodar agora sem a marca
+  //     deixaria a retomada repetir os efeitos se o processo caísse no meio;
+  //   - outra falha do banco, SEM retomada: os efeitos rodam como antes. Sem
+  //     ninguém para retomar, ninguém repete, e pedir a reentrega só faria a
+  //     reentrega virar `duplicate` e a mensagem ficar sem efeito nenhum.
+  const temRetomada = Boolean(opcoes.retomada) || opcoes.retomadaDisponivel === true;
+  let semMarca = !messageId;
+  if (messageId) {
+    let reivindicacao: Awaited<ReturnType<typeof reivindicarEfeitos>>;
+    try {
+      reivindicacao = await reivindicarEfeitos(admin, orgId, messageId);
+    } catch (err) {
+      if (temRetomada) {
+        return {
+          status: "failed",
+          reason: `marca_dos_efeitos: ${err instanceof Error ? err.message : "sem resposta"}`,
+          transitoria: true,
+        };
+      }
+      logger.warn("[meta.ingest] marca dos efeitos não gravada, sem retomada: os efeitos rodam como antes", {
+        organization_id: orgId,
+        message_id: messageId,
+        detail: err instanceof Error ? err.message.slice(0, 160) : "sem resposta",
+      });
+      reivindicacao = "sem_tabela";
+    }
+    if (reivindicacao === "de_outro") {
+      return { status: "ingested", messageId, conversationId: conversationId as string, efeitos: "de_outro" };
+    }
+    if (reivindicacao === "sem_tabela") semMarca = true;
+  }
+
+  await rodarEfeitosDaEntrada(admin, {
+    orgId,
+    sessaoId: sessao.id,
+    contactId: contactId as string,
+    conversationId: conversationId as string,
+    messageId,
+    e,
+  });
+  // Sem marca, ou com o fim não gravado: os efeitos rodaram até aqui do mesmo
+  // jeito, e a entrega fecha o arquivo. Retomar depois repetiria tudo.
+  if (!semMarca) await concluirEfeitos(admin, orgId, messageId);
+
+  return {
+    status: "ingested",
+    messageId,
+    conversationId: conversationId as string,
+    efeitos: "concluidos",
+  };
+}
+
+/**
+ * A recebida que já estava gravada, no reprocessamento (#6301). Decide pela marca
+ * dos efeitos (`./efeitos-da-entrada.ts`):
+ *
+ *   - sem marca (e dentro da janela): ninguém começou. Reivindica e roda tudo,
+ *     como a primeira entrega faria;
+ *   - marca sem fim, ou a entrega vencida: só o que aguenta repetir. O pedido de
+ *     sair (`aplicarOptOutPendente`, que não audita quem já está bloqueado) e o
+ *     carimbo, só se a conversa ainda não chegou à hora desta mensagem. Quem
+ *     chama avisa a equipe (`so_o_seguro`);
+ *   - marca com fim: nada.
+ *
+ * Lança se uma leitura ou o opt-out falharem: a linha do arquivo continua
+ * pendente para a rodada seguinte.
+ */
+async function retomarEntrada(
+  admin: Admin,
+  orgId: string,
+  sessaoId: string,
+  e: InboundMessageEvent,
+  modo: "na_janela" | "vencida",
+): Promise<IngestOutcome> {
+  const { data, error } = await admin
+    .from("messages")
+    .select("id, conversation_id, contact_id, direction, sent_at")
+    .eq("organization_id", orgId)
+    .eq("external_id", e.externalId)
+    .maybeSingle();
+  if (error) return falhou("retomada", error);
+  const gravada = data as {
+    id: string;
+    conversation_id: string;
+    contact_id: string;
+    direction: string;
+    sent_at: string;
+  } | null;
+  if (!gravada || gravada.direction !== "inbound") return { status: "duplicate" };
+
+  let marca: Awaited<ReturnType<typeof marcaDosEfeitos>>;
+  try {
+    marca = await marcaDosEfeitos(admin, orgId, gravada.id);
+  } catch (err) {
+    return { status: "failed", reason: `retomada: ${(err as Error).message}`, transitoria: true };
+  }
+  if (marca === "concluida") return { status: "duplicate" };
+
+  if (marca === "nenhuma" && modo === "na_janela") {
+    let reivindicacao: Awaited<ReturnType<typeof reivindicarEfeitos>>;
+    try {
+      reivindicacao = await reivindicarEfeitos(admin, orgId, gravada.id);
+    } catch (err) {
+      return { status: "failed", reason: `retomada: ${(err as Error).message}`, transitoria: true };
+    }
+    if (reivindicacao !== "minha") return { status: "duplicate" };
+    await rodarEfeitosDaEntrada(admin, {
+      orgId,
+      sessaoId,
+      contactId: gravada.contact_id,
+      conversationId: gravada.conversation_id,
+      messageId: gravada.id,
+      e,
+    });
+    await concluirEfeitos(admin, orgId, gravada.id);
+    return { status: "duplicate", retomada: "efeitos_rodados" };
+  }
+
+  try {
+    await aplicarOptOutPendente(admin, {
+      organizationId: orgId,
+      contactId: gravada.contact_id,
+      conversationId: gravada.conversation_id,
+      texto: e.text ?? null,
+      requestId: `retomada:${gravada.id}`,
+      origem: "meta_webhook_retomada",
+    });
+  } catch (err) {
+    return { status: "failed", reason: `retomada: ${(err as Error).message}`, transitoria: true };
+  }
+  await carimbarSeAtrasada(admin, orgId, gravada.conversation_id, e, gravada.sent_at);
+  return { status: "duplicate", retomada: "so_o_seguro" };
+}
+
+/**
+ * O carimbo só anda para a FRENTE: soma a não lida e move a janela de 24 h, e a
+ * conversa que já chegou à hora desta mensagem (outra mensagem carimbou depois)
+ * não volta para trás. Mesma régua da retomada do outro canal.
+ */
+async function carimbarSeAtrasada(
+  admin: Admin,
+  orgId: string,
+  conversationId: string,
+  e: InboundMessageEvent,
+  sentAt: string,
+): Promise<void> {
+  const { data, error } = await admin
+    .from("conversations")
+    .select("last_inbound_at")
+    .eq("organization_id", orgId)
+    .eq("id", conversationId)
+    .maybeSingle();
+  if (error) return;
+  const carimbo = (data as { last_inbound_at: string | null } | null)?.last_inbound_at ?? null;
+  if (carimbo !== null && Date.parse(carimbo) >= Date.parse(sentAt)) return;
+  await marcarConversaComMensagem(admin, {
+    organizationId: orgId,
+    conversationId,
+    direction: "inbound",
+    preview: previewOf(e),
+    at: sentAt,
+    canal: "meta",
+  });
+}
+
+interface ContextoDosEfeitos {
+  orgId: string;
+  sessaoId: string;
+  contactId: string;
+  conversationId: string;
+  messageId: string;
+  e: InboundMessageEvent;
+}
+
+/** O que vem depois do INSERT da recebida: carimbo, mídia e os efeitos de negócio. */
+async function rodarEfeitosDaEntrada(admin: Admin, c: ContextoDosEfeitos): Promise<void> {
+  const { orgId, conversationId, messageId, e } = c;
   // Carimba a conversa — é ISTO que move `last_message_at`, `last_inbound_at` e
   // abre a janela de 24h. Falha aqui não derruba a ingestão (a mensagem já
   // entrou), mas a prévia, a ordenação da Inbox e a janela ficariam paradas.
@@ -342,20 +588,19 @@ export async function ingestMetaInbound(
   // fechar. Quem decide o que fazer com a falha agora é uma função só.
   await marcarConversaComMensagem(admin, {
     organizationId: orgId,
-    conversationId: conversationId as string,
+    conversationId: conversationId,
     direction: "inbound",
     preview: previewOf(e),
     at: e.sentAt.toISOString(),
     canal: "meta",
   });
 
-  const messageId = (inserida as { id: string } | null)?.id ?? "";
   if (e.media && messageId) {
     const { error: erroPersistencia } = await admin.rpc("emit_event" as never, {
       p_event_type: "media.persist_requested",
       p_entity_kind: "message",
       p_entity_id: messageId,
-      p_payload: { message_id: messageId, conversation_id: conversationId as string },
+      p_payload: { message_id: messageId, conversation_id: conversationId },
       p_metadata: { source: "meta_webhook" },
       p_organization_id: orgId,
     } as never);
@@ -368,21 +613,17 @@ export async function ingestMetaInbound(
   }
   await aplicarEfeitosPosEntrada(admin, {
     organizationId: orgId,
-    contactId: contactId as string,
-    conversationId: conversationId as string,
+    contactId: c.contactId,
+    conversationId: conversationId,
     messageId: messageId || null,
-    channelSessionId: sessao.id,
+    channelSessionId: c.sessaoId,
     texto: e.text ?? null,
     nomeDoContato: e.profileName ?? null,
     origem: "meta_webhook",
   });
 
-  return {
-    status: "ingested",
-    messageId,
-    conversationId: conversationId as string,
-  };
 }
+
 
 /** Prévia do eco: a MESMA régua da recebida (`previaDaMensagem`), com a legenda no lugar do texto. */
 function previewOfEcho(e: OutboundEchoEvent): string {
@@ -423,7 +664,7 @@ export async function ingestMetaEcho(
     try {
       sessao = await sessionByPhoneNumberId(admin, dono.organizationId, e.phoneNumberId);
     } catch (err) {
-      return { status: "failed", reason: err instanceof Error ? err.message : "sessao_do_numero" };
+      return falhouNaSessao(err);
     }
   }
   if (!sessao) return { status: "no_session" };
@@ -454,7 +695,7 @@ export async function ingestMetaEcho(
     } as never,
   );
   if (erroContato || !contactId) {
-    return { status: "failed", reason: `contato: ${erroContato?.message ?? "sem id"}` };
+    return falhou("contato", erroContato);
   }
 
   const { data: conversationId, error: erroConversa } = await admin.rpc(
@@ -462,7 +703,7 @@ export async function ingestMetaEcho(
     { p_org: orgId, p_contact: contactId as string, p_session: sessao.id } as never,
   );
   if (erroConversa || !conversationId) {
-    return { status: "failed", reason: `conversa: ${erroConversa?.message ?? "sem id"}` };
+    return falhou("conversa", erroConversa);
   }
 
   const nomeDoArquivo = nomeDeArquivoLimpo(e.media?.filename);
@@ -497,7 +738,7 @@ export async function ingestMetaEcho(
 
   if (erroInsert) {
     if (erroInsert.code === "23505") return { status: "duplicate" };
-    return { status: "failed", reason: `mensagem: ${erroInsert.message}` };
+    return falhou("mensagem", erroInsert);
   }
 
   await marcarConversaComMensagem(admin, {
@@ -632,7 +873,7 @@ export async function ingestMetaAppContactSync(
     try {
       sessao = await sessionByPhoneNumberId(admin, dono.organizationId, e.phoneNumberId);
     } catch (err) {
-      return { status: "failed", reason: err instanceof Error ? err.message : "sessao_do_numero" };
+      return falhouNaSessao(err);
     }
   }
   // Sessão não é dona do número: o endereço é de OUTRO número, e nada do que ele
@@ -672,10 +913,7 @@ export async function ingestMetaAppContactSync(
       { p_org: orgId, p_telefone: telefoneCanonico, p_lid: null } as never,
     );
     if (erroApagado || typeof apagado !== "boolean") {
-      return {
-        status: "failed",
-        reason: `titular_apagado: ${erroApagado?.message ?? "resposta sem booleano"}`,
-      };
+      return falhou("titular_apagado", erroApagado);
     }
     if (apagado) return { status: "ignored", reason: MOTIVO_TITULAR_APAGADO };
   }
@@ -705,7 +943,7 @@ export async function ingestMetaAppContactSync(
     } as never,
   );
   if (erroContato || !contactId) {
-    return { status: "failed", reason: `contato: ${erroContato?.message ?? "sem id"}` };
+    return falhou("contato", erroContato);
   }
 
   const { error: erroNome } = await admin
@@ -715,7 +953,7 @@ export async function ingestMetaAppContactSync(
     .eq("organization_id", orgId)
     .eq("is_anonymized", false);
   if (erroNome) {
-    return { status: "failed", reason: `nome_da_agenda: ${erroNome.message}` };
+    return falhou("nome_da_agenda", erroNome);
   }
 
   return { status: "synced", contactId: contactId as string };
@@ -756,7 +994,7 @@ export async function ingestMetaReaction(
     try {
       sessao = await sessionByPhoneNumberId(admin, dono.organizationId, e.phoneNumberId);
     } catch (err) {
-      return { status: "failed", reason: err instanceof Error ? err.message : "sessao_do_numero" };
+      return falhouNaSessao(err);
     }
   }
   // Número que não administramos: 200 e nada gravado, como nas outras duas.
@@ -798,7 +1036,13 @@ export async function ingestMetaReaction(
     canal: "meta",
   });
 
-  if (desfecho.status === "falha") return { status: "failed", reason: desfecho.motivo };
+  if (desfecho.status === "falha") {
+    return {
+      status: "failed",
+      reason: desfecho.motivo,
+      transitoria: ehFalhaTransitoria({ code: desfecho.codigo }),
+    };
+  }
   // O descarte com log já saiu de `gravarReacaoDeMensagem`; aqui fica o
   // desfecho contável que a rota escreve no corpo da resposta.
   if (desfecho.status === "sem_alvo") return { status: "ignored", reason: "reacao_sem_alvo" };
@@ -806,9 +1050,154 @@ export async function ingestMetaReaction(
   // `gravada` e `removida` são a mesma entrega vista pelos dois lados. A
   // remoção apagou uma linha, então não há `messageId` a reportar — `""` é o
   // valor que o chamador já trata como "sem mensagem" nos outros caminhos.
+  if (desfecho.status === "gravada" && e.emoji) {
+    await abrirTurnoDaReacaoSeLigado(admin, orgId, sessao.id, desfecho);
+  }
   return {
     status: "ingested",
     messageId: desfecho.status === "gravada" ? (desfecho.messageId ?? "") : "",
     conversationId: desfecho.conversationId,
   };
+}
+
+/**
+ * #6519 — com a opção do agente ligada, a reação à ÚLTIMA mensagem do agente
+ * (IA) abre um turno como se fosse um texto. Nada aqui pode derrubar a
+ * ingestão: a reação já está gravada e a falha de leitura vira log.
+ *
+ * A decisão é toda fail-closed: sem alvo legível, alvo que não é outbound da
+ * IA, alvo que não é a última mensagem enviada, ou agente que não atende esta
+ * conversa/está assistido ⇒ fica só o registro, o comportamento de antes.
+ */
+async function abrirTurnoDaReacaoSeLigado(
+  admin: Admin,
+  orgId: string,
+  sessionId: string,
+  desfecho: Extract<DesfechoDaReacao, { status: "gravada" }>,
+): Promise<void> {
+  const alvo = desfecho.alvo;
+  if (!desfecho.messageId || !alvo || !desfecho.contactId) return;
+  if (alvo.direction !== "outbound" || alvo.sentVia !== "ai" || alvo.type === "reaction") return;
+  try {
+    const { data: ultima, error: erroUltima } = await admin
+      .from("messages")
+      .select("id")
+      .eq("organization_id", orgId)
+      .eq("conversation_id", desfecho.conversationId)
+      .eq("direction", "outbound")
+      .neq("type", "reaction")
+      .order("sent_at", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (erroUltima) throw new Error(erroUltima.message ?? "erro");
+    const ultimoEnviadoId = (ultima as { id?: string } | null)?.id ?? null;
+    if (!reacaoQualificaContraAlvo(alvo, ultimoEnviadoId)) return;
+
+    const { data: conversa, error: erroConversa } = await admin
+      .from("conversations")
+      .select("active_ai_agent_id, channel_session_id, status, service_revision, current_demanda_id")
+      .eq("organization_id", orgId)
+      .eq("id", desfecho.conversationId)
+      .maybeSingle();
+    if (erroConversa) throw new Error(erroConversa.message ?? "erro");
+    const c = conversa as {
+      active_ai_agent_id?: string | null;
+      channel_session_id?: string | null;
+      status?: string | null;
+      service_revision?: number | null;
+      current_demanda_id?: string | null;
+    } | null;
+
+    const { data: agentes, error: erroAgentes } = await admin
+      .from("ai_agents")
+      .select(
+        "id, channel, kind, is_active, paused_at, operation_mode, published_version_id, archived_at, priority, created_at, " +
+          "versao:ai_agent_versions!ai_agents_published_version_id_fkey(status, channel_session_id, trigger_config)",
+      )
+      .eq("organization_id", orgId)
+      .is("archived_at", null);
+    if (erroAgentes) throw new Error(erroAgentes.message ?? "erro");
+
+    const ligada = opcaoDoAgenteDaConversaCom(
+      (agentes ?? []) as unknown as AgenteComVersao[],
+      { channelSessionId: c?.channel_session_id ?? sessionId, activeAgentId: c?.active_ai_agent_id ?? null },
+      lerReacaoAbreTurno,
+    );
+    if (ligada !== true) return;
+
+    // A FRONTEIRA DO ATENDIMENTO. O `inbound_turn` só roda se a mensagem que o
+    // abriu traz o carimbo do episódio (`fn_job_service_boundary` lê
+    // `messages.service_revision`); sem ele o worker cancela o turno como
+    // `service_boundary_stale` antes do modelo. A recebida de texto ganha o
+    // carimbo do gatilho `fn_demanda_abre_no_inbound`, que pula a reação de
+    // propósito: um gesto não reabre conversa nem abre demanda. Então a reação
+    // que vai abrir turno recebe aqui o carimbo do episódio EM CURSO — o mesmo
+    // que o texto ganha numa conversa aberta — e nunca reabre nada: conversa
+    // encerrada, demanda fechada ou carimbo que não pegou ficam sem turno.
+    //
+    // DECISÃO (#6683): o carimbo dispara `trg_appointment_inbound` (AFTER UPDATE
+    // OF service_revision), e a reação passa a CONTAR COMO RESPOSTA — cancela a
+    // recuperação de quem faltou à consulta com "O cliente respondeu. Revise o
+    // próximo passo.". É de propósito: um 👍 à mensagem do agente é engajamento.
+    // Só a reação que abre turno é carimbada; com a opção desligada, a reação
+    // segue sem carimbo e não cancela nada. O cabeçalho da migration 0684 no
+    // baseline ("o gatilho nunca a vê") ficou desatualizado por isto.
+    if (!c || typeof c.service_revision !== "number" || ["closed", "resolved", "archived"].includes(c.status ?? "")) return;
+    let demandaRevision: number | null = null;
+    if (c.current_demanda_id) {
+      const { data: demanda, error: erroDemanda } = await admin
+        .from("demandas")
+        .select("revision, fechada_em")
+        .eq("organization_id", orgId)
+        .eq("id", c.current_demanda_id)
+        .maybeSingle();
+      if (erroDemanda) throw new Error(erroDemanda.message ?? "erro");
+      const d = demanda as { revision?: number | null; fechada_em?: string | null } | null;
+      if (!d || d.fechada_em || typeof d.revision !== "number") return;
+      demandaRevision = d.revision;
+    }
+    const { data: carimbada, error: erroCarimbo } = await admin
+      .from("messages")
+      .update({
+        service_revision: c.service_revision,
+        demanda_id: c.current_demanda_id ?? null,
+        demanda_revision: demandaRevision,
+      })
+      .eq("organization_id", orgId)
+      .eq("id", desfecho.messageId)
+      .is("service_revision", null)
+      .select("id");
+    if (erroCarimbo) throw new Error(erroCarimbo.message ?? "erro");
+    if (!Array.isArray(carimbada) || carimbada.length !== 1) return;
+
+    const { error } = await admin.rpc("emit_event" as never, {
+      p_event_type: "ai_agent.dispatch_requested",
+      p_entity_kind: "message",
+      p_entity_id: desfecho.messageId,
+      p_payload: {
+        organization_id: orgId,
+        conversation_id: desfecho.conversationId,
+        contact_id: desfecho.contactId,
+        channel_session_id: c?.channel_session_id ?? sessionId,
+        inbound_message_id: desfecho.messageId,
+        reacao: true,
+      },
+      p_metadata: { source: "meta.reaction", request_id: null },
+      p_organization_id: orgId,
+    } as never);
+    if (error) {
+      logger.warn("meta.ingest: emit ai_agent.dispatch_requested da reação falhou", {
+        organization_id: orgId,
+        message_id: desfecho.messageId,
+        detail: error.message.slice(0, 160),
+      });
+    }
+  } catch (err) {
+    logger.warn("meta.ingest: reação não abriu turno — leitura falhou", {
+      organization_id: orgId,
+      message_id: desfecho.messageId,
+      detail: err instanceof Error ? err.message.slice(0, 160) : "unknown",
+    });
+  }
 }

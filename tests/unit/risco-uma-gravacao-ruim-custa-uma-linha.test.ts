@@ -52,6 +52,7 @@ vi.mock("@/lib/leads/reactivation", () => ({
     throw new Error("travessia silenciosa não propõe reativação");
   },
   venceReativacoes: async () => ({ vencidas: 0, itensDeCaixa: 0, falhasDeAtividade: 0 }),
+  encerraPropostaDeReativacao: async () => false,
 }));
 
 let recusarLead: string | null = null;
@@ -72,7 +73,15 @@ function adminDuble() {
       }
       if (tabela === "crm_lead_risk_states") {
         return {
-          select: () => ({ eq: async () => ({ data: [], error: null }) }),
+          // Leitura PAGINADA por lote de ids (`.in().order().range()`): nenhum
+          // estado gravado, fim provado por count 0.
+          select: () => ({
+            eq: () => ({
+              in: () => ({
+                order: () => ({ range: async () => ({ data: [], error: null, count: 0 }) }),
+              }),
+            }),
+          }),
           upsert: async (linha: { lead_id: string }) => {
             if (linha.lead_id === recusarLead) return { error: { message: RECUSA } };
             gravados.push(linha.lead_id);

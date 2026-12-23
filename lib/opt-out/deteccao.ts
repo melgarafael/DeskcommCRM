@@ -201,6 +201,10 @@ const OBJETOS_DE_COMPRA_RECEBIDOS =
 const DETERMINANTES_DE_OBJETO =
   "o|a|os|as|el|los|la|las|meu|minha|meus|minhas|seu|sua|seus|suas|" +
   "mi|mis|tu|tus|esse|essa|esses|essas|ese|esa|esos|esas|nesse|nessa";
+// Nos padrões, o determinante opcional leva o PRÓPRIO espaço:
+// `\s+(?:(?:DET)\s+)?OBJ`. A forma `\s+(?:DET)?\s*OBJ` deixava dois `\s`
+// seguidos disputando a mesma corrida de espaços, e "para de mandar" + 100 mil
+// espaços levava segundos (backtracking quadrático, texto de fora). Medido.
 
 /**
  * Listas que são a MENSAGEM em si: contatos, transmissão, mensagens, promoções.
@@ -337,7 +341,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // padrão de cessação espanhol, abaixo.
   new RegExp(
     `\\bpar(?:ar|a|e|em)\\s+de\\s+(?:me\\s+)?(?:${VERBOS_DE_COMUNICACAO})\\b` +
-      `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
+      `(?!\\s+(?:(?:${DETERMINANTES_DE_OBJETO})\\s+)?(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
     "u",
   ),
   // "não quero (mais) receber" — mas "não quero receber ligação, só whatsapp" é
@@ -353,12 +357,12 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   new RegExp(
     "\\bnao\\s+(?:quero|desejo|gostaria)\\s+(?:de\\s+)?(?:mais\\s+)?receber\\b" +
       "(?!\\s+(?:ligacao|ligacoes|chamada|chamadas|telefonema|telefonemas|telefone)\\b)" +
-      `(?!\\s+(?:mais\\s+)?(?:${DETERMINANTES_DE_OBJETO})?\\s*(?!envios?\\b)(?:${OBJETOS_NAO_COMUNICATIVOS}|${OBJETOS_DE_COMPRA_RECEBIDOS})\\b${FREIO_DE_OBJETO_PROMOCIONAL})`,
+      `(?!\\s+(?:mais\\s+)?(?:(?:${DETERMINANTES_DE_OBJETO})\\s+)?(?!envios?\\b)(?:${OBJETOS_NAO_COMUNICATIVOS}|${OBJETOS_DE_COMPRA_RECEBIDOS})\\b${FREIO_DE_OBJETO_PROMOCIONAL})`,
     "u",
   ),
   new RegExp(
     "\\bnao\\s+quero\\s+receber\\s+mais\\b" +
-      `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?!envios?\\b)(?:${OBJETOS_NAO_COMUNICATIVOS}|${OBJETOS_DE_COMPRA_RECEBIDOS})\\b${FREIO_DE_OBJETO_PROMOCIONAL})`,
+      `(?!\\s+(?:(?:${DETERMINANTES_DE_OBJETO})\\s+)?(?!envios?\\b)(?:${OBJETOS_NAO_COMUNICATIVOS}|${OBJETOS_DE_COMPRA_RECEBIDOS})\\b${FREIO_DE_OBJETO_PROMOCIONAL})`,
     "u",
   ),
   /\bnao\s+quero\s+mais\s+(?:mensagem|mensagens|contato|nada\s+de\s+voces)\b/u,
@@ -392,7 +396,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
     `\\bnao\\s+me\\s+(?!(?:${FORMAS_DESCRITIVAS_DEPOIS_DE_ME})\\b)` +
       `(?!(?=${SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA})(?:manda|chama|liga|envia)\\s+mais\\b)` +
       `(?:${VERBOS_DE_COMUNICACAO})\\s+mais\\b` +
-      `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
+      `(?!\\s+(?:(?:${DETERMINANTES_DE_OBJETO})\\s+)?(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
     "u",
   ),
   // "não entre (mais) em contato", "parem de entrar em contato comigo" (#1607).
@@ -480,7 +484,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // cliente que está pedindo justamente para CONTINUAR sendo atendido.
   new RegExp(
     `\\bno\\s+(?:quiero|deseo)\\s+(?:mas\\s+)?(?:${VERBOS_DE_COMUNICACAO})\\b` +
-      "(?!\\s+(?:la|el|los|las|mi|mis)?\\s*(?:factura|facturas|boleta|boletas|presupuesto|" +
+      "(?!\\s+(?:(?:la|el|los|las|mi|mis)\\s+)?(?:factura|facturas|boleta|boletas|presupuesto|" +
       "presupuestos|recibo|recibos|comprobante|comprobantes|llamada|llamadas|contrato|contratos)\\b)",
     "u",
   ),
@@ -510,7 +514,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // cobrança, não pedido de descadastro.
   new RegExp(
     `\\bno\\s+me\\s+(?:escriba|escriban|escribas|mande|manden|mandes|llame|llamen|contacte|contacten|contactes)\\s+mas\\b` +
-      `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
+      `(?!\\s+(?:(?:${DETERMINANTES_DE_OBJETO})\\s+)?(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
     "u",
   ),
   // "deja de escribirme", "para de mandarme mensajes" — o pronome PRESO ao
@@ -523,7 +527,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   new RegExp(
     `\\b(?:dej(?:ar|a|e|en)|par(?:ar|a|e|en))\\s+de\\s+` +
       `(?:${VERBOS_DE_COMUNICACAO})(?:me|nos|le|les)?\\b` +
-      `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
+      `(?!\\s+(?:(?:${DETERMINANTES_DE_OBJETO})\\s+)?(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
     "u",
   ),
   // "dar de baja" já É o pedido — a plantilla usa a palavra nesse sentido.

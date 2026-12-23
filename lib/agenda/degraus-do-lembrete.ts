@@ -74,7 +74,8 @@ export function linkDaReuniao(linha: {
   const url = typeof linha.meeting_url === "string" && /^https:\/\//i.test(linha.meeting_url.trim())
     ? linha.meeting_url.trim()
     : null;
-  if (linha.location_kind !== "google_meet") {
+  // O Teams guarda o link nas mesmas colunas do Meet e nasce quando o compromisso chega ao Outlook.
+  if (linha.location_kind !== "google_meet" && linha.location_kind !== "microsoft_teams") {
     return linha.location_kind === "video_link" && url ? { estado: "pronto", url } : { estado: "nao_e_meet", url: null };
   }
   if (linha.meeting_state === "ready" && url) return { estado: "pronto", url };

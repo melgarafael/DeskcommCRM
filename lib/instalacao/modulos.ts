@@ -51,8 +51,8 @@ import type pg from "pg";
 import { logger } from "@/lib/logger";
 
 /**
- * `banco_externo`, `fluxos_atendimento`, `propostas`, `crm_b2b`, `cobranca`, `login_codex`, `setores`, `avisos`, `conferir_whatsapp`, `mcp_por_agente`, `cold_call`, `status_whatsapp`, `painel_atendimento`, `reservas_de_lugar`, `link_de_pagamento`, `canal_bot`, `canal_webchat`, `campanha_por_email`, `revisao_por_km`, `agencias` e `catalogo_por_feed` ligam/desligam por uma linha em `platform_config`
- * (ver o resto deste arquivo). `honorarios`, `financeiro`, `lista_de_espera`, `cadencias`, `ouvidoria`, `amigo` e `catalogo_servicos` são MÓDULOS DE TABELA (ADR-0002): a fonte da
+ * `banco_externo`, `fluxos_atendimento`, `propostas`, `crm_b2b`, `cobranca`, `login_codex`, `setores`, `avisos`, `conferir_whatsapp`, `mcp_por_agente`, `cold_call`, `status_whatsapp`, `painel_atendimento`, `reservas_de_lugar`, `link_de_pagamento`, `canal_bot`, `canal_webchat`, `campanha_por_email`, `revisao_por_km`, `agencias`, `catalogo_por_feed` e `canal_sms` ligam/desligam por uma linha em `platform_config`
+ * (ver o resto deste arquivo). `honorarios`, `financeiro`, `lista_de_espera`, `cadencias`, `ouvidoria`, `amigo`, `catalogo_servicos` e `hotelaria` são MÓDULOS DE TABELA (ADR-0002): a fonte da
  * verdade é `modulos_instalados`, escrita só por `fn_modulo_instalar` (`lib/modulos/service.ts`),
  * nunca por esta tela. Os dois mecanismos convivem na mesma lista porque é isso que
  * `deModuloDesligado` (catálogo de tools MCP) precisa: "este módulo, seja qual for o mecanismo
@@ -107,13 +107,26 @@ export const MODULOS_OPCIONAIS = [
   // O `amigo` é módulo de TABELA — entra na lista geral, nunca na de flag.
   "agencias",
   "catalogo_por_feed",
+  // #5315: a ponte com a Loja Integrada. Entra DESLIGADA de fábrica — a rota
+  // de webhook, a tela de conexão e a porta do menu só existem depois que quem
+  // administra a instalação liga. Sem isto a rota ficava no ar recebendo corpo
+  // de terceiro em toda instalação, sem ninguém ter pedido.
+  "loja_integrada",
+  "canal_sms",
+  "yampi",
   "amigo",
+  "feegow",
+  // Migration 9636: hotéis, resorts e pousadas. Módulo de TABELA — as três
+  // tabelas nascem só em `fn_hotelaria_provisionar`; a empresa ainda liga o uso
+  // dela em `settings.hotelaria.ativa` (capacidade `hotelaria`).
+  "hotelaria",
+  "studio",
 ] as const;
 export type ModuloOpcional = (typeof MODULOS_OPCIONAIS)[number];
 
 /** Os módulos de tabela do ADR-0002 dentro de `MODULOS_OPCIONAIS` — resolvidos por
  * `modulos_instalados.estado = 'ativo'`, nunca por `platform_config`. */
-const MODULOS_DE_TABELA = ["honorarios", "financeiro", "lista_de_espera", "cadencias", "ouvidoria", "amigo", "catalogo_servicos"] as const satisfies readonly ModuloOpcional[];
+const MODULOS_DE_TABELA = ["honorarios", "financeiro", "lista_de_espera", "cadencias", "ouvidoria", "amigo", "catalogo_servicos", "hotelaria", "studio", "feegow"] as const satisfies readonly ModuloOpcional[];
 
 /**
  * Só os módulos por FLAG — os que a tela `/admin/sistema` liga e desliga via
@@ -145,6 +158,9 @@ export const MODULOS_OPCIONAIS_POR_FLAG = [
   "menu_de_atendimento",
   "agencias",
   "catalogo_por_feed",
+  "loja_integrada",
+  "canal_sms",
+  "yampi",
 ] as const satisfies readonly ModuloOpcional[];
 
 /**
@@ -183,6 +199,10 @@ export const MODULOS_POR_EMPRESA = [
   "cold_call",
   "catalogo_por_feed",
   "canal_webchat",
+  // O SMS (#4415) entra pela mesma razão do chat no site: numa instalação com
+  // várias empresas, a que não usa SMS não vê a aba nem a rota de conexão.
+  "canal_sms",
+  "yampi",
 ] as const satisfies readonly (typeof MODULOS_OPCIONAIS_POR_FLAG)[number][];
 export type ModuloPorEmpresa = (typeof MODULOS_POR_EMPRESA)[number];
 
@@ -297,6 +317,19 @@ export const CHAVE_DO_MODULO: Record<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]
   // rota responde 404, a seção some da tela de Produtos e o cron não lê nenhuma
   // fonte — nem a de quem configurou antes de desligar (`sincronizarFontes`).
   catalogo_por_feed: "MODULO_CATALOGO_POR_FEED",
+
+  // #5315: a Loja Integrada escreve pedido em `orders`. A chave nasce
+  // desligada; desligada, a rota de webhook responde 404 antes de qualquer
+  // leitura de banco, a tela de conexão não abre e a porta não entra no menu.
+  loja_integrada: "MODULO_LOJA_INTEGRADA",
+
+  // #4415 (PR #4574): o canal de SMS é integração OPCIONAL, no molde do
+  // `canal_bot`. Serve a quem atende por SMS (em geral fora do Brasil), não à
+  // maioria, e abre conexão com um fornecedor a mais. Desligado, a aba de
+  // Conexões some e conectar responde 404; um número já conectado segue
+  // atendendo até a empresa desconectá-lo.
+  canal_sms: "MODULO_CANAL_SMS",
+  yampi: "MODULO_YAMPI",
 };
 
 const LIGADO = "ligado";
@@ -321,16 +354,20 @@ export async function modulosLigados(
   organizacaoId?: string | null,
 ): Promise<ModuloOpcional[]> {
   const [porFlag, porTabela, daEmpresa] = await Promise.all([
-    modulosLigadosPorFlag(db),
-    modulosDeTabelaAtivos(db),
+    lerModulosPorFlag(db),
+    lerModulosDeTabela(db),
     organizacaoId ? modulosDesligadosNaEmpresa(db, organizacaoId) : Promise.resolve(null),
   ]);
+  // `ok:false` = a leitura daquele mecanismo falhou. Falha fechada: nenhum
+  // módulo daquele mecanismo liga, como antes (`[]`).
+  const flagsLigadas = porFlag.ok ? porFlag.valor : [];
+  const tabelaLigada = porTabela.ok ? porTabela.valor : [];
   // `null` = não perguntaram pela empresa. `ok:false` = a leitura da empresa falhou:
   // falha fechada nos módulos por FLAG, como a chave da instalação ilegível. Os módulos
   // de TABELA não dependem desta leitura e seguem a instalação, como hoje.
   const desligados = daEmpresa === null ? null : daEmpresa.ok ? daEmpresa.desligados : "todos";
-  const flags = desligados === "todos" ? [] : porFlag.filter((m) => !desligados?.has(m));
-  return [...flags, ...porTabela];
+  const flags = desligados === "todos" ? [] : flagsLigadas.filter((m) => !desligados?.has(m));
+  return [...flags, ...tabelaLigada];
 }
 
 /**
@@ -419,9 +456,18 @@ async function modulosDesligadosNaEmpresa(
   }
 }
 
-async function modulosLigadosPorFlag(
+/** O resultado de uma leitura de chave de módulo: `ok:false` = NÃO deu para ler.
+ *
+ * A distinção existe porque os dois consumidores precisam de lados opostos dela:
+ * `modulosLigados` falha FECHADO (erro = nenhum módulo, o certo para um portão)
+ * e o caminho de autorização precisa saber que houve erro para NÃO guardá-lo
+ * como se fosse um "desligado" de verdade (`estadoDoModulo`).
+ */
+type LeituraDosModulos<T> = { ok: true; valor: T } | { ok: false };
+
+async function lerModulosPorFlag(
   db: SupabaseClient,
-): Promise<Array<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]>> {
+): Promise<LeituraDosModulos<Array<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]>>> {
   try {
     const { data, error } = await db
       .from("platform_config")
@@ -432,23 +478,26 @@ async function modulosLigadosPorFlag(
         codigo: error.code,
         detalhe: error.message,
       });
-      return [];
+      return { ok: false };
     }
     const linhas = (data ?? []) as Array<{ chave: string; valor: string | null }>;
-    return MODULOS_OPCIONAIS_POR_FLAG.filter((m) =>
-      linhas.some((l) => l.chave === CHAVE_DO_MODULO[m] && l.valor === LIGADO),
-    );
+    return {
+      ok: true,
+      valor: MODULOS_OPCIONAIS_POR_FLAG.filter((m) =>
+        linhas.some((l) => l.chave === CHAVE_DO_MODULO[m] && l.valor === LIGADO),
+      ),
+    };
   } catch (erro) {
     logger.warn("módulos da instalação: leitura falhou — tratando todos como desligados", {
       detalhe: erro instanceof Error ? erro.message : String(erro),
     });
-    return [];
+    return { ok: false };
   }
 }
 
-async function modulosDeTabelaAtivos(
+async function lerModulosDeTabela(
   db: SupabaseClient,
-): Promise<Array<(typeof MODULOS_DE_TABELA)[number]>> {
+): Promise<LeituraDosModulos<Array<(typeof MODULOS_DE_TABELA)[number]>>> {
   try {
     const { data, error } = await db
       .from("modulos_instalados")
@@ -462,17 +511,45 @@ async function modulosDeTabelaAtivos(
         codigo: error.code,
         detalhe: error.message,
       });
-      return [];
+      return { ok: false };
     }
     const linhas = (data ?? []) as Array<{ modulo: string }>;
-    return MODULOS_DE_TABELA.filter((m) => linhas.some((l) => l.modulo === m));
+    return { ok: true, valor: MODULOS_DE_TABELA.filter((m) => linhas.some((l) => l.modulo === m)) };
   } catch (erro) {
     logger.warn("módulos de tabela: leitura falhou — tratando todos como desligados", {
       detalhe: erro instanceof Error ? erro.message : String(erro),
     });
-    return [];
+    return { ok: false };
   }
 }
+
+/** Os TRÊS estados de um módulo, para quem precisa distinguir "desligado" de
+ * "não deu para ler" (`erro`).
+ *
+ * `moduloLigado` responde sim/não e, por contrato, falha FECHADO: erro de banco
+ * vira "desligado". Num portão isso é o certo. No caminho de AUTORIZAÇÃO que se
+ * cacheia por 30 s, não: guardar um erro de leitura como "desligado" faria a
+ * agência perder a delegação até o TTL por causa de um incidente de rede — e o
+ * erro não é estado, é incidente. Com o estado próprio, quem chama não guarda
+ * `erro` e a requisição seguinte já pergunta de novo.
+ *
+ * Custa as MESMAS duas leituras de `modulosLigados` (`platform_config` e
+ * `modulos_instalados`), no mesmo `Promise.all`: é a régua única de módulo do
+ * repositório, não uma segunda leitura só-de-flag. `agencias` é módulo de FLAG,
+ * então `modulos_instalados` não decide a resposta dele — mas sai da mesma
+ * consulta que todo o resto do produto faz.
+ */
+export type EstadoDoModulo = "ligado" | "desligado" | "erro";
+
+export async function estadoDoModulo(
+  db: SupabaseClient,
+  modulo: ModuloOpcional,
+): Promise<EstadoDoModulo> {
+  const [porFlag, porTabela] = await Promise.all([lerModulosPorFlag(db), lerModulosDeTabela(db)]);
+  if (!porFlag.ok || !porTabela.ok) return "erro";
+  return [...porFlag.valor, ...porTabela.valor].includes(modulo) ? "ligado" : "desligado";
+}
+
 
 export async function moduloLigado(
   db: SupabaseClient,
@@ -510,6 +587,55 @@ export async function moduloLigadoComMemo(
   const ligado = await moduloLigado(db, modulo);
   memoDoModulo.set(modulo, { ligado, ate: agora + MEMO_DO_MODULO_MS });
   return ligado;
+}
+
+/**
+ * O MESMO memo, guardando só o "ligado".
+ *
+ * `moduloLigadoComMemo` memoriza os dois lados, e do lado do "desligado" isso
+ * NEGA poder: a chave é ligada (`platform_config`, outra instância, SQL direto)
+ * e a resposta continua "desligado" por até 30 s. No turno do agente o custo
+ * declarado é desligar valer em até 30 s — mas em `agenciasQueAdministro` quem
+ * paga é a pessoa: `agency_org_ids` volta vazio, `TenantSwitcher` devolve
+ * `null` (uma organização e nenhuma agência) e a tela fica SEM "Gerenciar
+ * organizações" até o memo expirar. Foi assim que o e2e `agencias-organizacoes`
+ * estourou 240 s (#5802): a pessoa dona abriu a tela com o módulo desligado,
+ * ligou a chave, e a agência que entrou em seguida não tinha seletor nenhum.
+ *
+ * Guardar só o "ligado" mantém o ganho do caminho quente — com o módulo em uso,
+ * zero leituras depois da primeira — e devolve o "desligado" ao banco. Um
+ * "ligado" obsoleto não abre nada: quem decide a lista é a RLS
+ * `fn_agencia_pode_gerir`, que também consulta a chave; ele só custa a leitura
+ * que o gate queria evitar, por no máximo `MEMO_DO_MODULO_MS`.
+ */
+export async function moduloLigadoComMemoPositivo(
+  db: SupabaseClient,
+  modulo: ModuloOpcional,
+  agora: number = Date.now(),
+): Promise<boolean> {
+  return (await estadoDoModuloComMemoPositivo(db, modulo, agora)) === "ligado";
+}
+
+/**
+ * O `estadoDoModulo` com o MESMO memo positivo: só o "ligado" fica guardado, e
+ * `desligado`/`erro` vão ao banco toda vez.
+ *
+ * É o que o caminho de autorização usa DENTRO da carga do cache curto: com o
+ * módulo em uso o memo economiza as leituras mesmo quando a lista de agências
+ * não pode ser guardada (lista não vazia); com o módulo desligado, quem segura
+ * o custo é o `comCacheCurto` por sessão — um "desligado" memorizado no
+ * PROCESSO negaria a delegação recém-concedida por até 30 s (#5802).
+ */
+export async function estadoDoModuloComMemoPositivo(
+  db: SupabaseClient,
+  modulo: ModuloOpcional,
+  agora: number = Date.now(),
+): Promise<EstadoDoModulo> {
+  const memo = memoDoModulo.get(modulo);
+  if (memo?.ligado === true && memo.ate > agora) return "ligado";
+  const estado = await estadoDoModulo(db, modulo);
+  if (estado === "ligado") memoDoModulo.set(modulo, { ligado: true, ate: agora + MEMO_DO_MODULO_MS });
+  return estado;
 }
 
 /**

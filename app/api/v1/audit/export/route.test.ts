@@ -250,14 +250,29 @@ describe("o CSV de auditoria lê além de 1.000", () => {
     expect(audit[0]!.contou).toBe(true);
   });
 
-  it("o teto de 10.000 continua respeitado (a leitura para lá dele)", async () => {
-    const linhas = Array.from({ length: 15_000 }, (_, k) => auditoria(k + 1));
+  it("marks the browser download and API response when an event falls beyond the cap", async () => {
+    const linhas = Array.from({ length: TETO_DO_EXPORT + 1 }, (_, k) => auditoria(k + 1));
     const { client } = fakeSupabase({ api_audit_log: linhas });
     vi.mocked(createClient).mockResolvedValue(client as never);
 
-    const csv = await (await chamar()).text();
+    const res = await chamar();
 
-    expect(dadosDoCsv(csv)).toHaveLength(TETO_DO_EXPORT);
+    expect(dadosDoCsv(await res.text())).toHaveLength(TETO_DO_EXPORT);
+    expect(res.headers.get("Content-Disposition")).toMatch(/audit-\d{4}-\d{2}-\d{2}-parcial\.csv"$/);
+    expect(res.headers.get("X-Export-Truncado")).toBe("true");
+  });
+
+  it("keeps the original filename when exactly 10,000 events match the filter", async () => {
+    const linhas = Array.from({ length: TETO_DO_EXPORT }, (_, k) => auditoria(k + 1));
+    linhas.push(auditoria(TETO_DO_EXPORT + 1, { actor_user_id: ACTOR_B }));
+    const { client } = fakeSupabase({ api_audit_log: linhas });
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const res = await chamar(`${URL_BASE}?actor_id=${ACTOR_A}`);
+
+    expect(dadosDoCsv(await res.text())).toHaveLength(TETO_DO_EXPORT);
+    expect(res.headers.get("Content-Disposition")).toMatch(/audit-\d{4}-\d{2}-\d{2}\.csv"$/);
+    expect(res.headers.get("X-Export-Truncado")).toBeNull();
   });
 
   it("os filtros sobrevivem à paginação: `actor_id` traz só o ator, com mais de 1.000 linhas", async () => {

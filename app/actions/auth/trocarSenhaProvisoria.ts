@@ -7,11 +7,13 @@ import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resetPasswordSchema, type ResetPasswordInput } from "@/lib/auth/schemas";
+import { validarSenhaComContexto } from "@/lib/auth/senha-contextual";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { loadAuthUser } from "@/lib/auth/server";
 import { permanentAccessError } from "@/lib/impersonate/support";
 import { organizacoesComSenhaProvisoria } from "@/lib/auth/senha-provisoria";
 import { bloqueioProgressivoDeConta } from "@/lib/auth/rate-limit";
+import { zerarTentativasNoServico } from "@/lib/auth/tentativas-no-servico";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 
@@ -90,6 +92,16 @@ export async function trocarSenhaProvisoria(
     if (bloqueio.bloqueado) return { ok: false, error: "rate_limited" };
   }
 
+  const erroDeContexto = await validarSenhaComContexto({
+    senha: parsed.data.password,
+    email: emailDaConta,
+    organizationId: orgs[0] ?? null,
+    idioma: user.idioma,
+  });
+  if (erroDeContexto) {
+    return { ok: false, error: "validation_error", details: { password: [erroDeContexto] } };
+  }
+
   const hdrs = await headers();
   const requestId = hdrs.get("x-request-id");
   const ip = ipDoCliente(hdrs);
@@ -112,6 +124,9 @@ export async function trocarSenhaProvisoria(
     });
     return { ok: false, error: "update_failed" };
   }
+
+  // As falhas contadas com a senha antiga não seguram a nova.
+  await zerarTentativasNoServico(user.id, "senha");
 
   // Quem escreve é o service-role: a coluna não tem caminho de escrita para o
   // usuário comum (ver o cabeçalho de `lib/auth/senha-provisoria.ts`). O filtro

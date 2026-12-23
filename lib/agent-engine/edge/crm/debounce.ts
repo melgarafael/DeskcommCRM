@@ -7,11 +7,26 @@
  * e a exclusão do job em HOLD — e as duas precisam de régua própria.
  *
  * Contrato:
- *   - mensagem que chega enquanto há job PENDING **do mesmo contato** dentro da
- *     janela viaja de carona nele: o turno lê o histórico completo e responde a
- *     todas as mensagens do lote;
+ *   - mensagem que chega enquanto há job PENDING **do mesmo contato NA MESMA
+ *     CONVERSA** dentro da janela viaja de carona nele: o turno lê o histórico
+ *     completo daquela conversa e responde a todas as mensagens do lote;
  *   - mensagem que chega fora da janela abre janela nova;
  *   - `debounceMs = 0` desliga a coalescência: job imediato, zero consulta.
+ *
+ * ─── A carona é da CONVERSA, não do contato (#5926) ─────────────────────────
+ *
+ * O contato fala com a empresa por mais de um número — uma `channel_sessions` e
+ * uma conversa em cada (`uniq_conversations_1to1_per_contact_session`,
+ * `baseline.sql:5002`) — e o turno lê UM `payload.conversation_id` só. Enquanto a
+ * consulta procurava por `organization_id` + `contact_id`, a mensagem do número 2
+ * pegava carona no job do número 1, o evento dela virava `done` e ninguém
+ * respondia no número 2: o job pendente não tem como responder em duas conversas.
+ * Medido: contato com duas conversas, job pendente só na primeira, mensagem na
+ * segunda devolvia `coalescido` apontando para o job da primeira.
+ *
+ * Por isso a janela — o SELECT, o `alvo` e o UPDATE que a estende — é chaveada
+ * pela CONVERSA. Duas mensagens seguidas no MESMO número continuam coalescendo
+ * (é a mesma conversa); duas em números diferentes abrem um turno cada.
  *
  * ─── A janela é DESLIZANTE, com TETO (issue #196, parte (b)) ──────────────────
  *
@@ -37,6 +52,20 @@
 import type pg from 'pg';
 
 import { adiadoPelaJanelaDeResposta } from '../../pacing/adiados-da-janela';
+import { jobNaoRetidoSql } from '../../queue/queue';
+
+/**
+ * A quem a janela pertence: a conversa da mensagem que chegou.
+ *
+ * `conversationId` é OBRIGATÓRIO de propósito. Ele é a chave que separa os
+ * números do mesmo contato, e o `payload` do job é a única coluna que a guarda
+ * (a `job_queue` não tem coluna de conversa, `baseline.sql:6299-6318`).
+ */
+export interface AlvoDaRajada {
+  organizationId: string;
+  contactId: string;
+  conversationId: string;
+}
 
 /**
  * Job pendente do contato que pode receber a mensagem de carona.
@@ -64,15 +93,37 @@ import { adiadoPelaJanelaDeResposta } from '../../pacing/adiados-da-janela';
  * em produção (2026-09-14): 6 mensagens ao longo de 7h, zero resposta, zero job
  * novo — só o coalescing silencioso repetido no mesmo job.
  *
- * `order by created_at asc`: com dois jobs pendentes do mesmo contato (um
+ * `order by created_at asc`: com dois jobs pendentes da MESMA conversa (um
  * adiado pela janela + um da rajada), a âncora é o MAIS ANTIGO — é dele que o
  * teto conta e é ele que o contato está esperando.
+ *
+ * ─── A retenção que cai ENTRE a busca e o UPDATE (#6128) ────────────────────
+ *
+ * A exclusão do retido vale nos DOIS lados: aqui, no `SELECT`, e também no
+ * `SQL_ESTENDER_JANELA`. Ela nasceu só no `SELECT`, e a janela entre as duas
+ * consultas é real: o `enforceHolds` roda no mesmo dreno, e se o canal cai nesse
+ * intervalo o job é retido (`held_run_after` no payload, `run_after = 'infinity'`)
+ * e o UPDATE logo depois devolvia à coluna um horário finito. O job seguia
+ * retido — e por isso recusado pelo claim — mas com cara de vencido: o relógio
+ * da fila (`faltaParaOProximoJob`) respondia 0 ms e o worker dava a volta a
+ * cada 250 ms até o canal voltar. Eficiência pura, nenhuma mensagem se perdia:
+ * a mensagem nova viaja de carona e o turno lê o histórico inteiro.
+ *
+ * Quem lê a marca é a régua de `queue.ts` (`jobRetidoSql`), a MESMA que o claim,
+ * o relógio e a janela de resposta usam — a assimetria era o defeito.
+ *
+ * `payload->>'conversation_id' = $4`: a carona é da CONVERSA (#5926). Sem esta
+ * linha, a mensagem do segundo número do contato entra no job do primeiro — que
+ * lê só o `payload.conversation_id` dele — e o número 2 fica sem resposta.
+ * Comparação por TEXTO de propósito: payload sem a chave (ou com id malformado)
+ * simplesmente não recebe carona, em vez de derrubar o dreno com cast de uuid.
  */
 const SQL_JOB_PARA_COALESCER = `select id, payload, created_at, run_after from job_queue
  where organization_id = $1 and contact_id = $2
+   and payload->>'conversation_id' = $4::text
    and kind = 'inbound_turn' and status = 'pending'
    and (run_after > now() or created_at + ($3::int * interval '1 millisecond') > now())
-   and not (payload ? 'held_run_after')
+   and ${jobNaoRetidoSql()}
  order by created_at asc
  limit 1`;
 
@@ -87,10 +138,18 @@ const SQL_JOB_PARA_COALESCER = `select id, payload, created_at, run_after from j
  *     com service role, onde RLS não filtra nada por nós;
  *   - `kind = 'inbound_turn'`: id de outro tipo de job nunca chega aqui, mas o
  *     UPDATE é a única escrita deste módulo e ela fica presa ao tipo que ele
- *     governa.
+ *     governa;
+ *   - NÃO RETIDO (#6128), a MESMA condição da busca acima e da régua de
+ *     `queue.ts`. O `SELECT` exclui o retido, mas entre ele e este UPDATE a
+ *     sessão pode cair e o `enforceHolds` reter o job — aí esta escrita devolvia
+ *     à coluna um horário FINITO num job ainda retido. O relógio da fila o
+ *     contava como vencido (0 ms), o claim o recusava por estar retido, e o
+ *     worker girava a fila a cada 250 ms até o canal voltar. Retido é do hold:
+ *     só a liberação (`session-watchdog.ts`) mexe no horário dele.
  */
 const SQL_ESTENDER_JANELA = `update job_queue set run_after = $2::timestamptz
- where id = $1 and organization_id = $3 and kind = 'inbound_turn' and status = 'pending'`;
+ where id = $1 and organization_id = $3 and kind = 'inbound_turn' and status = 'pending'
+   and ${jobNaoRetidoSql()}`;
 
 /** O que fazer com a mensagem que acabou de chegar. */
 export type DecisaoDeRajada =
@@ -100,7 +159,8 @@ export type DecisaoDeRajada =
       /**
        * Novo `run_after` quando esta mensagem empurrou a janela; `null` quando
        * não havia o que empurrar (teto alcançado, job adiado pela janela de
-       * resposta, dublê sem `created_at`) ou quando o UPDATE falhou.
+       * resposta, dublê sem `created_at`) ou quando o UPDATE não acertou linha
+       * nenhuma — job claimado ou retido entre a busca e a escrita (#6128).
        */
       janelaEstendidaAte: Date | null;
       /** Preenchido só quando o UPDATE falhou — o chamador loga, o evento segue. */
@@ -150,7 +210,7 @@ export function emMs(valor: Date | string | null | undefined): number | null {
 
 export async function buscarJobParaCoalescer(
   pool: pg.Pool,
-  alvo: { organizationId: string; contactId: string },
+  alvo: AlvoDaRajada,
   tetoMs: number,
 ): Promise<CandidatoDeCarona | undefined> {
   const { rows } = await pool.query<{
@@ -158,7 +218,12 @@ export async function buscarJobParaCoalescer(
     payload: unknown;
     created_at?: Date | string | null;
     run_after?: Date | string | null;
-  }>(SQL_JOB_PARA_COALESCER, [alvo.organizationId, alvo.contactId, tetoMs]);
+  }>(SQL_JOB_PARA_COALESCER, [
+    alvo.organizationId,
+    alvo.contactId,
+    tetoMs,
+    alvo.conversationId,
+  ]);
   const row = rows[0];
   if (row === undefined) return undefined;
   return {
@@ -244,10 +309,17 @@ export function debounceEfetivo(
  * o evento por causa de um UPDATE de conveniência custaria um retry inteiro (e,
  * no limite, um evento morto na Central). O erro sobe em `erroAoEstender` para
  * quem chama logar.
+ *
+ * `ate` é `null` quando NADA foi escrito. Isso vale para o teto alcançado, para
+ * o job adiado pela janela de resposta e agora também para `rowCount = 0`: com a
+ * guarda do retido no próprio UPDATE (#6128), a corrida com o `enforceHolds`
+ * deixa de mover o horário do job retido, e o UPDATE acerta zero linhas. Devolver
+ * a data mesmo assim faria `janelaEstendidaAte` afirmar uma extensão que não
+ * houve — o chamador loga o número errado e o teste não vê a corrida.
  */
 async function estenderJanelaDaRajada(
   pool: pg.Pool,
-  alvo: { organizationId: string; contactId: string },
+  alvo: AlvoDaRajada,
   candidato: CandidatoDeCarona,
   p: { agora: number; debounceMs: number; tetoMs: number },
 ): Promise<{ ate: Date | null; erro?: string }> {
@@ -259,11 +331,14 @@ async function estenderJanelaDaRajada(
   // caso da janela de resposta, furaria o horário combinado.
   if (alvoEm <= candidato.runAfterEm) return { ate: null };
   try {
-    await pool.query(SQL_ESTENDER_JANELA, [
+    const { rowCount } = await pool.query(SQL_ESTENDER_JANELA, [
       candidato.id,
       new Date(alvoEm).toISOString(),
       alvo.organizationId,
     ]);
+    // Zero linhas: o job deixou de ser pending (claim) ou foi retido entre o
+    // SELECT e este UPDATE. Nos dois casos o horário não andou.
+    if ((rowCount ?? 0) === 0) return { ate: null };
     return { ate: new Date(alvoEm) };
   } catch (err) {
     return { ate: null, erro: err instanceof Error ? err.message : String(err) };
@@ -289,7 +364,7 @@ async function estenderJanelaDaRajada(
  */
 export async function decidirRajada(
   pool: pg.Pool,
-  alvo: { organizationId: string; contactId: string },
+  alvo: AlvoDaRajada,
   debounceMs: number,
   agora: number = Date.now(),
   janelaDeRespostaAberta?: () => Promise<boolean>,

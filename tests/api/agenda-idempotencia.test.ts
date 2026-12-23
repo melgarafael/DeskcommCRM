@@ -1,7 +1,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import type * as Modulos from "@/lib/instalacao/modulos";
 
 const deps = vi.hoisted(() => ({ audit: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: deps.audit }));
+vi.mock("@/lib/instalacao/modulos", async (importOriginal) => ({
+  ...(await importOriginal<typeof Modulos>()),
+  modulosLigados: vi.fn(async () => []),
+}));
 
 const consulta = vi.hoisted(() => ({
   horarios: vi.fn(async (db: unknown, _org: string, intervalo: { de: Date; ate: Date }) => ({

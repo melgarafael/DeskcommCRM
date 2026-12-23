@@ -30,7 +30,16 @@ import WebSocket from "ws";
 import type { Socket } from "node:net";
 import { pcm16ToUlaw, ulawToPcm16 } from "@/lib/voip/ulaw";
 import { somarUsoDaResposta, usoVazio, type UsoDaSessao } from "./uso-da-sessao";
+import { sessaoDeVoz } from "./destino-da-voz";
 import { esperaDaVez } from "./espera-da-vez";
+import { idiomaDaTranscricao } from "./idioma-da-transcricao";
+import { QUADRO_DE_SILENCIO } from "./linha-viva";
+import {
+  AVISO_DESPEDIR,
+  AVISO_PERGUNTAR,
+  limiteDeSilencioMs,
+  VigiaDoSilencio,
+} from "./silencio-na-linha";
 // Só TIPO: a ponte não importa o módulo da agenda em runtime. Quem monta as
 // cinco operações (com o handler de verdade) é o worker — ver
 // `agenda-da-voz.ts` e o comentário de `AudioSocketCallContext.agenda`.
@@ -47,6 +56,10 @@ const REALTIME_MODEL_FALLBACK = process.env.OPENAI_REALTIME_MODEL?.trim() || "gp
 
 // Quanto esperar antes de responder (ver ./espera-da-vez.ts). Padrão "low".
 const ESPERA_DA_VEZ = esperaDaVez(process.env.VOICE_VAD_EAGERNESS);
+
+// Quanto esperar o WebSocket abrir. Com a linha segura por silêncio, o Asterisk
+// não corta mais a chamada sozinho: sem prazo, quem ligou ficaria no mudo.
+const PRAZO_DE_ABERTURA_MS = 10_000;
 
 const FRAME_TYPE = { HANGUP: 0x00, UUID: 0x01, DTMF: 0x03, AUDIO: 0x10 } as const;
 
@@ -228,6 +241,14 @@ export interface AudioSocketCallContext {
   voiceSpeed: number;
   /** Modelo Realtime (gpt-realtime, gpt-realtime-2.1, ...) -- ver guardrails-schema.ts. */
   voiceModel?: string;
+  /**
+   * `organizations.locale` da ligação (#6030) — o idioma ATIVO da organização,
+   * cru como veio do banco (`pt-BR`, `es-AR`, ...). Opcional de propósito: os
+   * testes que montam o contexto à mão continuam válidos, e ausência vale
+   * português, que é o comportamento de antes. Quem converte para o código do
+   * Whisper é `idiomaDaTranscricao` (./idioma-da-transcricao.ts).
+   */
+  locale?: string | null;
   /** Chave da OpenAI pra esta org -- ver resolverChaveOpenAiDaVoz em lib/ai/agents.ts. */
   apiKey?: string;
   onTranscriptTurn: (turn: { speaker: "agent" | "customer"; text: string }) => void;
@@ -297,6 +318,8 @@ function buildFrame(type: number, payload: Buffer): Buffer {
 }
 
 const FRAME_MS = 20;
+/** `event_id` do `response.create` da despedida: o `error` que o recusa o traz de volta. */
+const ID_DA_DESPEDIDA = "despedida-por-silencio";
 const FRAME_BYTES = 320; // 20ms @ 8kHz, PCM16 mono
 
 export class AudioSocketCallBridge {
@@ -342,6 +365,39 @@ export class AudioSocketCallBridge {
   /** Só o contador: o código é `prep-1`, `prep-2` — opaco, curto e nunca um UUID. */
   private agendaSeq = 0;
 
+  /** Silêncio na linha (ver ./silencio-na-linha.ts). `null` = desligado. */
+  private readonly vigia: VigiaDoSilencio | null;
+  /** Entre `response.created` e `response.done`: a IA está pensando ou falando. */
+  private respostaEmAndamento = false;
+  /** Entre `speech_started` e o fim do turno: a pessoa está falando. */
+  private pessoaFalando = false;
+  /** Functions rodando agora (busca, agenda): a pausa é nossa, não da pessoa. */
+  private functionsEmCurso = 0;
+  /** A despedida por silêncio foi pedida: a ligação cai quando ela terminar. */
+  private despedindoPorSilencio = false;
+  /**
+   * A despedida por silêncio já foi gerada inteira (`response.done`): a ligação
+   * cai quando a fila de áudio esvaziar. Separado de `endCallRequested` porque,
+   * ao contrário do pedido do modelo, a fala da pessoa o desfaz — e ela costuma
+   * falar DEPOIS do `response.done`, já que o áudio chega mais rápido do que toca.
+   */
+  private desligarPorSilencio = false;
+  /**
+   * A resposta em curso é a despedida por silêncio. O `AVISO_DESPEDIR` manda
+   * dizer "vou desligar", e as instruções da sessão mandam chamar
+   * `encerrar_chamada` junto: nessa resposta o pedido do modelo é o mesmo
+   * desligar por silêncio, e a fala da pessoa tem de poder desfazê-lo.
+   */
+  private respostaDaDespedida = false;
+  /**
+   * A despedida foi pedida e a resposta dela ainda não nasceu. Marca o PEDIDO,
+   * e não a ausência de fala: a pessoa pode falar entre o pedido e o
+   * `response.created`, e a resposta que nasce ainda é a despedida. Passa para
+   * `respostaDaDespedida` no próximo `response.created`; some se a API recusar
+   * o pedido, para não marcar a resposta comum que vem depois.
+   */
+  private despedidaPendente = false;
+
   /**
    * false até o session.update ser enviado com sucesso (ver setupRealtime,
    * evento "open"). Áudio do cliente que chega ANTES disso (handshake TLS +
@@ -385,11 +441,16 @@ export class AudioSocketCallBridge {
     private socket: Socket,
     private ctx: AudioSocketCallContext,
   ) {
-    this.realtimeModel = ctx.voiceModel ?? REALTIME_MODEL_FALLBACK;
-    const apiKey = ctx.apiKey || process.env.OPENAI_API_KEY!;
-    const realtimeUrl = `wss://api.openai.com/v1/realtime?model=${this.realtimeModel}`;
-    this.realtimeWs = new WebSocket(realtimeUrl, {
-      headers: { Authorization: `Bearer ${apiKey}` },
+    const sessao = sessaoDeVoz({
+      modelo: ctx.voiceModel ?? REALTIME_MODEL_FALLBACK,
+      apiKey: ctx.apiKey || process.env.OPENAI_API_KEY!,
+    });
+    this.realtimeModel = sessao.modelo;
+    const limite = limiteDeSilencioMs(process.env.VOICE_SILENCE_SECONDS);
+    this.vigia = limite === null ? null : new VigiaDoSilencio(limite);
+    this.realtimeWs = new WebSocket(sessao.url, {
+      headers: sessao.headers,
+      handshakeTimeout: PRAZO_DE_ABERTURA_MS,
     });
 
     // Sem isto o algoritmo de Nagle empaca nossos writes pequenos e
@@ -413,19 +474,65 @@ export class AudioSocketCallBridge {
       this.outboundQueue = this.outboundQueue.subarray(FRAME_BYTES);
       this.socket.write(buildFrame(FRAME_TYPE.AUDIO, frame));
       this.isTalkspurtStart = false;
+      this.vigia?.ocupada();
       return;
     }
 
     // Sem áudio cheio de 320 bytes pendente: só encerra se o modelo já
     // pediu (endCallRequested) — a despedida some do meio da frase se a
     // gente fechar sem antes drenar o restinho que sobrou (< 1 frame).
-    if (!this.endCallRequested) return;
+    if (!this.endCallRequested && !this.desligarPorSilencio) {
+      // Nada a dizer agora (sessão abrindo, IA pensando): o silêncio segura a
+      // linha no Asterisk. Ver ./linha-viva.ts. A sobra menor que um quadro
+      // fica na fila e sai junto da próxima fala.
+      this.socket.write(QUADRO_DE_SILENCIO);
+      this.vigiarSilencio();
+      return;
+    }
     if (this.outboundQueue.length > 0) {
       this.socket.write(buildFrame(FRAME_TYPE.AUDIO, this.outboundQueue));
       this.outboundQueue = Buffer.alloc(0);
       return; // mais um tick de 20ms pro Asterisk tocar isto antes do hangup
     }
-    this.handleEnd("ia encerrou a chamada");
+    this.handleEnd(this.endCallRequested ? "ia encerrou a chamada" : "silêncio na linha");
+  }
+
+  /** Roda a cada tick em que a IA não tem o que tocar. */
+  private vigiarSilencio() {
+    if (!this.vigia) return;
+    const ocupada =
+      !this.realtimeReady || this.respostaEmAndamento || this.pessoaFalando || this.functionsEmCurso > 0;
+    if (ocupada) {
+      this.vigia.ocupada();
+      return;
+    }
+    const passo = this.vigia.linhaQuieta();
+    if (passo === null) return;
+    console.info(`[realtime] call=${this.ctx.callId} silêncio na linha: ${passo}`);
+    if (passo === "desligar") {
+      this.handleEnd("silêncio na linha");
+      return;
+    }
+    this.despedindoPorSilencio = passo === "despedir";
+    this.despedidaPendente = passo === "despedir";
+    if (passo === "despedir") this.pedirFala(AVISO_DESPEDIR, ID_DA_DESPEDIDA);
+    else this.pedirFala(AVISO_PERGUNTAR);
+  }
+
+  /**
+   * Pede uma fala que o cliente não provocou. O aviso entra como item `system`
+   * da conversa, e não em `response.instructions`: lá ele SUBSTITUIRIA as
+   * instruções do agente, e a IA perderia o nome e o tom no meio da ligação.
+   */
+  private pedirFala(aviso: string, eventId?: string) {
+    if (this.realtimeWs.readyState !== WebSocket.OPEN) return;
+    this.realtimeWs.send(
+      JSON.stringify({
+        type: "conversation.item.create",
+        item: { type: "message", role: "system", content: [{ type: "input_text", text: aviso }] },
+      }),
+    );
+    this.realtimeWs.send(JSON.stringify({ type: "response.create", event_id: eventId }));
   }
 
   private setupSocket() {
@@ -501,8 +608,14 @@ export class AudioSocketCallBridge {
                 // Sem `language`, o Whisper detecta automaticamente a cada
                 // trecho -- e erra de vez em quando (ruído de linha, palavra
                 // ambígua), transcrevendo em outro idioma no meio da
-                // ligação. Forçar "pt" corta a detecção errada de vez.
-                transcription: { model: "whisper-1", language: "pt" },
+                // ligação. Fixar o idioma corta a detecção errada de vez — e
+                // o idioma fixado é o ATIVO da organização (#6030), com
+                // português como reserva quando o locale falta ou é
+                // desconhecido (ver ./idioma-da-transcricao.ts).
+                transcription: {
+                  model: "whisper-1",
+                  language: idiomaDaTranscricao(this.ctx.locale),
+                },
               },
               output: {
                 format: { type: "audio/pcmu" },
@@ -578,6 +691,20 @@ export class AudioSocketCallBridge {
       switch (event.type) {
         case "response.created":
           this.isTalkspurtStart = true;
+          this.respostaEmAndamento = true;
+          this.respostaDaDespedida = this.despedidaPendente;
+          this.despedidaPendente = false;
+          break;
+        // A pessoa voltou: o silêncio recomeça do zero, e a despedida em curso
+        // deixa de derrubar a ligação.
+        case "input_audio_buffer.speech_started":
+          this.pessoaFalando = true;
+          this.despedindoPorSilencio = false;
+          this.desligarPorSilencio = false;
+          this.vigia?.pessoaFalou();
+          break;
+        case "input_audio_buffer.speech_stopped":
+          this.pessoaFalando = false;
           break;
         case "response.output_audio.delta":
           this.sendAudioToAsterisk(Buffer.from(event.delta, "base64"));
@@ -598,7 +725,7 @@ export class AudioSocketCallBridge {
           const narracaoDeEncerrar = new RegExp(ENCERRAR_CHAMADA_TOOL_NAME, "i").test(event.transcript);
           if (narracaoDeEncerrar) {
             console.info(`[realtime] call=${this.ctx.callId} modelo narrou a function de encerrar em texto (fallback ativado)`);
-            this.endCallRequested = true;
+            this.modeloPediuEncerrar();
           }
           // A limpeza tira qualquer trecho entre parênteses/chaves que
           // mencione a tool, mais a forma solta sem wrapper nenhum -- não dá
@@ -630,13 +757,14 @@ export class AudioSocketCallBridge {
           const nome = this.pendingFunctionCalls.get(event.call_id);
           this.pendingFunctionCalls.delete(event.call_id);
           if (nome === CONSULTAR_CONHECIMENTO_TOOL_NAME) {
-            void this.handleKnowledgeQuery(event.call_id, event.arguments);
+            void this.contarFunction(this.handleKnowledgeQuery(event.call_id, event.arguments));
           } else if (nome !== undefined && NOMES_DE_AGENDA.has(nome)) {
-            void this.handleAgendaCall(nome, event.call_id, event.arguments);
+            void this.contarFunction(this.handleAgendaCall(nome, event.call_id, event.arguments));
           }
           break;
         }
         case "response.done": {
+          this.respostaEmAndamento = false;
           this.uso = somarUsoDaResposta(this.uso, event.response?.usage);
           const output = (event.response?.output ?? []) as Array<{ type?: string; name?: string }>;
           const pediuEncerrar = output.some(
@@ -644,12 +772,28 @@ export class AudioSocketCallBridge {
           );
           if (pediuEncerrar) {
             console.info(`[realtime] call=${this.ctx.callId} agente pediu pra encerrar a chamada`);
-            this.endCallRequested = true;
+            this.modeloPediuEncerrar();
           }
+          // A despedida por silêncio terminou: desliga mesmo que o modelo não
+          // chame a function. O áudio que falta ainda toca (pumpOutboundQueue),
+          // e a fala da pessoa enquanto ele toca ainda desfaz o desligar.
+          if (this.despedindoPorSilencio) this.desligarPorSilencio = true;
           break;
         }
         case "error":
           console.error(`[realtime] call=${this.ctx.callId} erro:`, JSON.stringify(event.error));
+          // A API recusou a despedida (ex.: já havia uma resposta em curso, que
+          // então herdou a marca no response.created): ela não vai existir.
+          // ponytail: depende de o `error` trazer o `event_id` de volta. Se a API
+          // recusar sem ele, a marca passa para a próxima resposta comum e o
+          // `encerrar_chamada` legítimo dela é ignorado (a pessoa já falou); a
+          // linha cai pelo vigia, em até ~3× VOICE_SILENCE_SECONDS (~31 s com 10).
+          // Falha para o lado de não cortar ninguém; se aparecer em log, marque a
+          // despedida pelo `response.metadata`, que o `response.created` devolve.
+          if (event.error?.event_id === ID_DA_DESPEDIDA) {
+            this.despedidaPendente = false;
+            this.respostaDaDespedida = false;
+          }
           break;
       }
     });
@@ -663,13 +807,48 @@ export class AudioSocketCallBridge {
           ...(typeof res.statusCode === "number" ? { status: res.statusCode } : {}),
         };
         console.error(`[realtime] call=${this.ctx.callId} handshake rejeitado, HTTP ${res.statusCode}: ${body}`);
+        // Com este listener, o `ws` não emite `close`: sem encerrar aqui, a
+        // ligação ficaria aberta e muda.
+        this.handleEnd("sessão de voz recusada");
       });
+    });
+
+    // Sem este listener, QUALQUER erro do WebSocket derruba o processo inteiro,
+    // e com ele todas as ligações em andamento. Acontece até no caminho normal:
+    // fechar o WebSocket antes de ele abrir (quem ligou desistiu) emite `error`.
+    this.realtimeWs.on("error", (err) => {
+      if (this.closed) return;
+      console.error(`[realtime] call=${this.ctx.callId} erro no websocket:`, err.message);
+      if (!this.realtimeReady) this.erroDeAbertura = { message: err.message.slice(0, 500) };
+      this.handleEnd("falha no websocket da voz");
     });
 
     this.realtimeWs.on("close", (code, reason) => {
       console.info(`[realtime] call=${this.ctx.callId} ws fechado, code=${code} reason=${reason}`);
       this.handleEnd("openai ws fechado");
     });
+  }
+
+  /**
+   * O modelo pediu para encerrar. Fora da despedida por silêncio o pedido é
+   * irrevogável. Nela, vira o desligar por silêncio, que a fala desfaz; e se a
+   * pessoa já falou durante a despedida, o pedido não vale mais.
+   */
+  private modeloPediuEncerrar() {
+    if (!this.respostaDaDespedida) {
+      this.endCallRequested = true;
+      return;
+    }
+    if (this.despedindoPorSilencio) this.desligarPorSilencio = true;
+  }
+
+  private async contarFunction(tarefa: Promise<void>) {
+    this.functionsEmCurso += 1;
+    try {
+      await tarefa;
+    } finally {
+      this.functionsEmCurso -= 1;
+    }
   }
 
   private sendAudioToRealtime(ulawChunk: Buffer) {

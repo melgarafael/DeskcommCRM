@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fail } from "@/lib/api/wrappers";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 const mocks = vi.hoisted(() => ({
   requireRole: vi.fn(),
@@ -48,6 +49,8 @@ interface MundoOpts {
   outraOrg?: boolean;
   ausente?: boolean;
   falha?: "proposta.select" | "proposta.update" | "itens.select" | "itens.delete" | "itens.insert";
+  /** Força a falha da troca atômica só na primeira chamada (para provar o retry). */
+  falhaSoNaPrimeira?: boolean;
   /** Preço que o mock de catalog_products devolve; null = produto não resolve. */
   precoDoCatalogo?: number | null;
   /** Moeda que o mock de catalog_products devolve (D11). Default: "BRL". */
@@ -81,7 +84,52 @@ function montarMundoDeEdicao(opts: MundoOpts = {}) {
   ];
   const consultas: Consulta[] = [];
   const inseridos: Linha[] = [];
+  const rpcs: Array<{ nome: string; args: Record<string, unknown> }> = [];
+  const falhasDaTroca = new Set(["proposta.update", "itens.delete", "itens.insert"]);
+  let falhasRestantes = opts.falha && falhasDaTroca.has(opts.falha)
+    ? (opts.falhaSoNaPrimeira ? 1 : Number.POSITIVE_INFINITY)
+    : 0;
   mocks.createClient.mockResolvedValue({
+    rpc: async (nome: string, args: Record<string, unknown>) => {
+      rpcs.push({ nome, args: { ...args } });
+      if (nome !== "fn_proposta_substitui_itens") {
+        return { data: null, error: { message: `RPC inesperada: ${nome}` } };
+      }
+      if (falhasRestantes > 0) {
+        falhasRestantes -= 1;
+        return { data: null, error: { message: "Falha simulada" } };
+      }
+      const pOrg = String(args.p_org);
+      const pProposal = String(args.p_proposal);
+      const pRevision = Number(args.p_revision);
+      if (
+        proposta.organization_id !== pOrg ||
+        proposta.id !== pProposal ||
+        Number(proposta.revision) !== pRevision ||
+        proposta.status !== "rascunho"
+      ) {
+        return { data: null, error: null };
+      }
+      const campos = (args.p_campos ?? {}) as Linha;
+      for (const [campo, valor] of Object.entries(campos)) {
+        if (valor !== undefined) proposta[campo] = valor;
+      }
+      proposta.total_cents = args.p_total_cents;
+      proposta.pricing_status = args.p_pricing_status;
+      proposta.revision = pRevision + 1;
+      propostaAtualizada = { ...proposta };
+      itens = itens.filter(
+        (linha) => !(linha.organization_id === pOrg && linha.proposal_id === pProposal),
+      );
+      const novos = ((args.p_itens ?? []) as Linha[]).map((linha) => ({
+        ...linha,
+        organization_id: pOrg,
+        proposal_id: pProposal,
+      }));
+      inseridos.push(...novos);
+      itens.push(...novos);
+      return { data: proposta.revision, error: null };
+    },
     from(tabela: string) {
       // Preço do catálogo (C3): select→eq→eq→eq→maybeSingle. Não entra na
       // lista de `consultas` — é leitura auxiliar, não escrita da edição.
@@ -156,6 +204,8 @@ function montarMundoDeEdicao(opts: MundoOpts = {}) {
   return {
     consultas,
     inseridos,
+    rpcs,
+    get proposta() { return proposta; },
     get propostaAtualizada() { return propostaAtualizada; },
     get itens() { return itens; },
     async PATCH(corpo: unknown, id = PROPOSAL_ID, jsonCru?: string) {
@@ -250,6 +300,7 @@ describe("PATCH /api/v1/proposals/[id]", () => {
     const mundo = montarMundoDeEdicao();
     const res = await mundo.PATCH({ revision: 1, itens: [item] });
     expect(res.status).toBe(200);
+    expect(mocks.resolverAvisoDeRevisaoSeProntaOuEncerrada.mock.calls.at(-1)?.[0]).toBe(createAdminClient());
     expect(mocks.resolverAvisoDeRevisaoSeProntaOuEncerrada).toHaveBeenCalledWith(expect.anything(), ORG_ID, PROPOSAL_ID);
   });
 
@@ -341,6 +392,28 @@ describe("PATCH /api/v1/proposals/[id]", () => {
     if (falha === "proposta.update") expect(mundo.propostaAtualizada).toBeNull();
   });
 
+  it("falha forçada no INSERT dos itens preserva revisão, total e itens antigos, sem revisão órfã, e permite repetir a edição", async () => {
+    const mundo = montarMundoDeEdicao({ falha: "itens.insert", falhaSoNaPrimeira: true });
+    const itensAntes = mundo.itens.map((linha) => ({ ...linha }));
+
+    const primeira = await mundo.PATCH({ revision: 1, itens: [item] });
+    expect(primeira.status).toBe(500);
+    expect(mundo.proposta).toMatchObject({ revision: 1, total_cents: 300 });
+    expect(mundo.propostaAtualizada).toBeNull();
+    expect(mundo.itens).toEqual(itensAntes);
+    expect(mundo.inseridos).toHaveLength(0);
+    expect(mocks.audit).not.toHaveBeenCalled();
+
+    // A edição é repetida com a MESMA revision 1: não pode dar 409.
+    const segunda = await mundo.PATCH({ revision: 1, itens: [item] });
+    expect(segunda.status).toBe(200);
+    expect(await segunda.json()).toEqual({ data: { id: PROPOSAL_ID, revision: 2, total_cents: 700000 } });
+    expect(mundo.proposta).toMatchObject({ revision: 2, total_cents: 700000 });
+    expect(mundo.itens.filter((linha) => linha.proposal_id === PROPOSAL_ID)).toEqual([
+      { ...item, organization_id: ORG_ID, proposal_id: PROPOSAL_ID },
+    ]);
+  });
+
   it("grava prazo em dias úteis e pagamento (P1 — nada no produto escrevia essas colunas)", async () => {
     const mundo = montarMundoDeEdicao();
     const res = await mundo.PATCH({ revision: 1, prazo_dias_uteis: 30, pagamento: "50% no aceite, 50% na entrega", itens: [item] });
@@ -402,6 +475,7 @@ describe("DELETE /api/v1/proposals/[id]", () => {
     const mundo = montarMundoDeEdicao({ status: "rascunho" });
     const res = await mundo.DELETE();
     expect(res.status).toBe(200);
+    expect(mocks.resolverAvisoDeRevisaoSeProntaOuEncerrada.mock.calls.at(-1)?.[0]).toBe(createAdminClient());
     expect(mocks.resolverAvisoDeRevisaoSeProntaOuEncerrada).toHaveBeenCalledWith(expect.anything(), ORG_ID, PROPOSAL_ID, { forcar: true });
   });
 });

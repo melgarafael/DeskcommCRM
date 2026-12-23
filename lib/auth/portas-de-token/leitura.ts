@@ -27,16 +27,19 @@ export const MODELOS_DA_LEITURA: readonly ModeloDePorta[] = [
   // metrics, reports (R3, tarefa 1 e conversão dos GET de análise). Quem autentica
   // é a própria rota, por `resolveAuthDual` (a organização sai da linha do token).
   // Escopo `mcp:read` nos GET e `mcp:write` no PATCH de `metrics/atrito`. Papel da
-  // sessão: agent em `attendants`, `serie`, `atrito` GET, `channels`, `funil` e
-  // `metas` GET; manager em `lost` e no PATCH de `atrito`; viewer em `reports/*`. Papel
+  // sessão: agent em `attendants`, `serie`, `atrito` GET, `channels`,
+  // `contatos-novos`, `funil` e `metas` GET; manager em `lost` e no PATCH de
+  // `atrito`; viewer em `reports/*`. Papel
   // do TOKEN: igual ao da sessão, exceto `attendants`, `serie`, `atrito` GET,
-  // `channels`, `funil`, `metas` e `reports/activities`, que exigem `manager`
+  // `channels`, `contatos-novos`, `funil`, `metas` e `reports/activities`, que
+  // exigem `manager`
   // (`tokenRole`): o token lê a
   // organização inteira, e na sessão um agent só vê as conversas dele. Nenhuma
   // tool MCP faz estas ações, então não há `tokenRole` por causa de tool.
   "/api/v1/metrics/atrito",
   "/api/v1/metrics/attendants",
   "/api/v1/metrics/channels",
+  "/api/v1/metrics/contatos-novos",
   "/api/v1/metrics/funil",
   "/api/v1/metrics/lost",
   "/api/v1/metrics/metas",
@@ -50,9 +53,11 @@ export const MODELOS_DA_LEITURA: readonly ModeloDePorta[] = [
   // Escopo `mcp:read` nos GET; papel do token = papel da sessão: viewer em
   // `channel-sessions`, `channel-sessions/[id]` e `voice/sessions/status`; agent em
   // `voice/calls/history`; manager em `voice/opt-in` e `channel-sessions/[id]/groups`;
-  // admin em `channel-sessions/[id]/acervo`, `ai-access`, `disabled` e `historico`.
+  // admin em `channel-sessions/[id]/acervo`, `ai-access`, `disabled`,
+  // `pausa-antes-da-primeira-resposta` e `historico`.
   // Sem `tokenRole`, porque nenhuma tool MCP faz estas ações. Os métodos de escrita
-  // dessas rotas (acervo PATCH, ai-access PATCH, disabled PATCH, groups PUT,
+  // dessas rotas (acervo PATCH, ai-access PATCH, disabled PATCH,
+  // pausa-antes-da-primeira-resposta PATCH, groups PUT,
   // historico POST, DELETE de `[id]`, `voice/opt-in` PUT) e as demais rotas de
   // `channel-sessions` (qr, pairing-code, reconnect, name) e de `voice/*` de escrita
   // seguem só de sessão e não entram.
@@ -61,6 +66,7 @@ export const MODELOS_DA_LEITURA: readonly ModeloDePorta[] = [
   "/api/v1/channel-sessions/[id]/acervo",
   "/api/v1/channel-sessions/[id]/ai-access",
   "/api/v1/channel-sessions/[id]/disabled",
+  "/api/v1/channel-sessions/[id]/pausa-antes-da-primeira-resposta",
   "/api/v1/channel-sessions/[id]/groups",
   "/api/v1/channel-sessions/[id]/historico",
   "/api/v1/voice/calls/history",

@@ -31,12 +31,16 @@
 export const AUDIT_ACTIONS = [
   // Módulo opcional `amigo` (#4227).
   "amigo.configured",
+  "feegow.configured",
+  "feegow.appointment_created",
+  "feegow.patient_created",
   "amigo.disconnected",
   "amigo.operation",
   "amigo.patient_linked",
   "amigo.synced",
   "cold_call.result",
   "cold_call.script_updated",
+  "cold_call.scripts_updated",
   "settings.agenda_presentation_updated",
   "ad_tracking_link.saved",
   "auth.login_success",
@@ -61,11 +65,16 @@ export const AUDIT_ACTIONS = [
   "auth.mfa_device_trusted",
   "auth.mfa_trusted_devices_forgotten",
   "auth.recovery_code_used",
+  "auth.recovery_code_failed",
   "nuvemshop.connected",
   "nuvemshop.disconnected",
   "nuvemshop.oauth_failed",
   "nuvemshop.webhook_received",
   "nuvemshop.webhook_invalid_signature",
+  "yampi.connected",
+  "yampi.disconnected",
+  "yampi.webhook_received",
+  "yampi.webhook_invalid_signature",
   "lead.created",
   "lead.updated",
   "lead.deleted",
@@ -91,6 +100,12 @@ export const AUDIT_ACTIONS = [
   // Uma linha por empresa, em cada rodada que preencheu alguém dela — não uma por contato.
   "contact.address_book_name_filled",
   "contacts.imported",
+  // A foto do contato colocada pela EQUIPE (migration 9663). Par ligar/desligar:
+  // enviar audita o que a rota mediu (tipo declarado × tipo medido nos bytes,
+  // tamanho, se havia foto manual antes), nunca o conteúdo da imagem; remover
+  // audita se o que saiu era mesmo nosso ou foto do WhatsApp.
+  "contacts.avatar_uploaded",
+  "contacts.avatar_removed",
   "contact.anonymized",
   "contact.merge_pending",
   "contact.merged",
@@ -275,8 +290,20 @@ export const AUDIT_ACTIONS = [
   "lgpd.redact_completed",
   "lgpd.redact_failed",
   "lgpd.tenant_redacted",
+  // A organização que o `store/redact` antigo deixou `redacted` voltou ao estado
+  // de antes (migration 9774, doc 564). Uma linha por organização, sem ator; o
+  // metadata diz o status restaurado e que os contatos anonimizados não voltam.
+  "lgpd.store_redact_org_restored",
   "lgpd.consent_changed",
   "lgpd.art12_notice_sent",
+  // O titular foi avisado da RECUSA do pedido LGPD, com o motivo (#6739). Vale
+  // só para organização fora do Brasil (mesma decisão de 2026-10-16 do art.
+  // 12.º); `resource_id` é o pedido e o motivo entra só em `motivo_hash`.
+  "lgpd.refusal_notice_sent",
+  // A recusa do pedido LGPD foi gravada, mas o aviso ao titular NÃO saiu
+  // (#6739): `causa` diz por quê (sem e-mail do titular, envio falhou ou
+  // e-mail não configurado). A recusa não volta atrás.
+  "lgpd.refusal_notice_not_sent",
   "lgpd.manually_approved",
   "webhook.hmac_invalid",
   // Uma rodada do cron `webhook-replay` que reprocessou ou desistiu de algum
@@ -343,6 +370,8 @@ export const AUDIT_ACTIONS = [
   /** Provedor/modelo de um ponto do sistema que usa IA foi trocado no painel. */
   "ai.purpose_binding_updated",
   "ai.org_default_updated",
+  /** O operador declarou que um modelo do provedor personalizado enxerga imagens (#5523). */
+  "ai.model_vision_updated",
   /** Voz da organização (voice_id/model_id do ElevenLabs) trocada no painel — plano de voz, Fase 7. */
   "ai.voz_settings_updated",
   // Ligar/desligar uma das duas verificações que consultam modelo. Auditável
@@ -391,8 +420,19 @@ export const AUDIT_ACTIONS = [
   // Reescreve a URL da assinatura de webhook do canal social pela origem atual
   // (#2863): não arquiva a linha nem cria canal — só reconcilia o endereço.
   "channel.social_webhook_ressincronizado",
+  // Lê os comentários de um vídeo do canal de comentários do YouTube (#5756)
+  // e os grava como conversas na Inbox. A ação é sob demanda e auditada por
+  // conta, vídeo e quantas conversas novas entraram; nada de texto de comentário.
+  "channel.social_comments_read",
   "channel.ai_access_updated",
+  // A lista de textos do aparelho que NÃO contam como "uma pessoa assumiu" (por canal).
+  "channel.device_messages_ignored_updated",
   "channel.acervo_updated",
+  // #4916: o proxy de saída do número (e o padrão da empresa). A auditoria
+  // registra QUEM trocou, o endereço e se a sessão foi reconfigurada — nunca a
+  // senha do proxy.
+  "channel.proxy_updated",
+  "organization.proxy_default_updated",
   // #4670: o interruptor "conversas novas criam negócio" do cartão da conexão.
   // Por CONEXÃO — nunca da organização inteira.
   "channel.negocio_da_conversa_updated",
@@ -407,6 +447,10 @@ export const AUDIT_ACTIONS = [
   "channel.historico_import_failed",
   "channel.historico_analysis_started",
   "channel.reconnected",
+  // Restart automático da sessão que dizia `WORKING` e estava muda (#5557):
+  // feito pelo vigia (`cron/channel-health`), com teto por sessão. Aparece no
+  // filtro do painel porque este array É o filtro.
+  "channel.session_restarted",
   // Duas ações distintas de propósito: `deleted` apagou a linha (canal virgem),
   // `archived` só a escondeu porque conversas/mensagens ainda a referenciam.
   // A auditoria precisa distinguir o que sumiu do que continua no banco.
@@ -423,9 +467,17 @@ export const AUDIT_ACTIONS = [
   // trilha dizer nos dois sentidos, como `archived`/`reactivated`.
   "channel.disabled",
   "channel.enabled",
+  // Opção POR CONEXÃO de não pausar a IA antes da primeira resposta do contato
+  // (#6779): ação própria para a trilha distinguir do toggle de pausa, nos dois
+  // sentidos (ligar/desligar).
+  "channel.pausa_antes_da_primeira_resposta_ligada",
+  "channel.pausa_antes_da_primeira_resposta_desligada",
   // Rótulo interno do canal (channel_sessions.display_name); nada vai ao
   // provedor. Emitida por app/api/v1/channel-sessions/[id]/name.
   "channel.renamed",
+  // Cor do rótulo do canal (channel_sessions.label_color, #5469). Separada de
+  // `renamed` para a trilha distinguir "mudou o nome" de "mudou a cor".
+  "channel.recolored",
   // Funil de entrada do número (migration 9430): onde a conversa nova daquele
   // número vira negócio. Emitida por app/api/v1/channel-sessions/[id]/entrada.
   "channel.entry_pipeline_changed",
@@ -445,6 +497,11 @@ export const AUDIT_ACTIONS = [
   // painel rotula a partir daqui.
   "voice.session_prepared",
   "voice.session_pair_started",
+  // #6386 — a pessoa leu e aceitou o aviso de risco antes de parear a chamada
+  // de voz (o pareamento também vincula um segundo aparelho ao mesmo número).
+  // `resource_type` é `organization` e `resource_id` é a organização: o aceite
+  // antecede a sessão de voz. Metadata: o texto aceito e o SHA-256 dele.
+  "voice.qr_risk_accepted",
   // As mutações da chamada em si. Todas auditadas porque todas têm efeito no
   // mundo: uma ligação sai do CRM para o telefone de uma pessoa, alguém a
   // atende ou a recusa, e alguém a derruba. Um registro em `voice_calls` diz o
@@ -488,6 +545,9 @@ export const AUDIT_ACTIONS = [
   "automation.rule_created",
   "automation.rule_updated",
   "automation.rule_deleted",
+  // A cópia é uma regra NOVA e nasce pausada: quem auditou a original precisa
+  // ver que ela foi clonada, e `metadata.source_rule_id` diz de qual (#6019).
+  "automation.rule_duplicated",
   "automation.rule_executed",
   "automation.run_resent",
   "ai.skill_imported",
@@ -575,6 +635,12 @@ export const AUDIT_ACTIONS = [
   // Rodada do cron que devolve ao agente o handoff parado além do prazo da
   // organização — só quando devolveu (ou falhou) alguma.
   "conversation.handoff_auto_return_run",
+  // Rodada do cron `nota-da-equipe` (#5348) que gravou nota em conversa
+  // conduzida pela equipe, ou falhou. Metadata só com contagens.
+  "lead.nota_da_equipe_run",
+  // A chave por empresa da mesma rotina (#5348): liga/desliga a leitura que
+  // gasta IA. Nasce desligada.
+  "settings.nota_da_equipe_updated",
   // A devolução AO RODÍZIO (issue #2985, fatia 1): a conversa que o rodízio
   // entregou e ninguém respondeu volta para a fila, e a pessoa fica fora dela
   // por 24 h. O par é o mesmo do handoff acima: uma linha por conversa devolvida
@@ -618,6 +684,28 @@ export const AUDIT_ACTIONS = [
   "pipeline.negocios_removidos",
   "system.update_requested",
   "system.update_finished",
+  "system.update_window_missed",
+  // O dono agenda a atualização para uma data e hora, troca o horário ou cancela;
+  // o agendamento pendente some quando alguém atualiza na hora (`update_now`) ou
+  // quando a regra de elegibilidade o torna impossível (`customized`,
+  // `already_installed`). O despacho em si audita `system.update_requested`.
+  "system.update_scheduled",
+  "system.update_schedule_cancelled",
+  "system.update_schedule_dismissed",
+  // Canal de recados (`lib/recados/busca.ts`): efeito do sistema, sem
+  // `organization_id`. `recebidos` só quando o arquivo aceito é mais novo que o
+  // anterior (o mesmo arquivo rebuscado a cada 6 h não audita); `recusados` só na
+  // TRANSIÇÃO para recusado — repetir a cada busca seria ruído.
+  "recados.recebidos",
+  "recados.recusados",
+  // As escritas do dono do servidor pelas rotas `app/api/v1/system/recados/*`,
+  // só quando houve efeito: `estreia` na primeira gravação do evento,
+  // `preferencias_alteradas` quando o estado efetivo mudou (`{ de, para, origem }`),
+  // `faixa` e `marcado` quando alguma linha mudou.
+  "recados.estreia",
+  "recados.preferencias_alteradas",
+  "recados.faixa",
+  "recados.marcado",
   // IA 360 · wave 2 — o retorno agendado deixou de ser exclusividade do motor e
   // virou capacidade configurável. `followup_enrollment.*` é o motor de FLUXOS;
   // estas duas são a PROMESSA avulsa (cron_jobs), que é outra coisa e precisava
@@ -638,6 +726,12 @@ export const AUDIT_ACTIONS = [
   // (nenhum handler o consumiria — ver register-handlers.ts) e a troca não
   // deixa rastro em nenhuma outra tabela.
   "platform.signup_mode_updated",
+  // A comissão de indicação da INSTALAÇÃO trocada na aba Indicações de
+  // `/admin/cobranca` (chave `COBRANCA_COMISSAO_INDICACAO_PERCENTUAL` em
+  // `platform_config`) — mutação de plataforma, sem `organization_id`. Auditável porque a
+  // comissão vale para o relatório de todas as indicações da instalação e
+  // "quem mudou o percentual?" não tem resposta em nenhuma outra tabela.
+  "platform.indicacao_comissao_updated",
   // Configuração da INSTALAÇÃO trocada pela tela (migration 0341): credencial de
   // e-mail, remetente, contatos. Auditável pelo mesmo motivo das vizinhas — é
   // mutação de plataforma, sem `organization_id`, e "por que parou de enviar
@@ -1120,6 +1214,10 @@ export const AUDIT_ACTIONS = [
   // continua sendo atendido e deixa de ser passado a humano por clima — "desde
   // quando o sócio parou de ser repassado?" só tem resposta aqui.
   "crm.tags_da_equipe_alteradas",
+  // A tag que a ficha NOVA recebe ao nascer (doc 436, migration 9611) mudou,
+  // ligou ou desligou. "Desde quando os contatos novos chegam marcados?" só
+  // tem resposta aqui; metadata leva a tag nova e a anterior.
+  "crm.tag_de_contato_novo_alterada",
   // A etiqueta da ORGANIZAÇÃO renomeada, juntada ou excluída na tela de Tags
   // (issue #852, fatia S4). É um código só porque a linha já carrega
   // `metadata.acao` (renomear/juntar/excluir) e o alcance da operação (contatos,
@@ -1324,6 +1422,21 @@ export const AUDIT_ACTIONS = [
   // decisões opostas e o painel filtra por `action`, não por metadata.
   "channel.group_enabled",
   "channel.group_disabled",
+  // #5365 — "Liberar a leitura de grupos" pela aba: abre `ignore.groups` desta
+  // conexão e REGISTRA a decisão no CRM (para a (re)conexão não desfazê-la).
+  // Ação própria porque a pergunta que ela responde não é "quem ligou um grupo",
+  // e sim "quem abriu o número para receber TODOS os grupos, e quando" — é a
+  // mesma trilha que explica um volume de mensagem de grupo fora da fila.
+  "channel.groups_intake_released",
+  // #5849 — "Ligar grupos novos automaticamente": a chave por NÚMERO que faz o
+  // grupo novo entrar já ligado na inbox. Ação própria (e o par desligado)
+  // porque a pergunta é outra: não "quem ligou ESTE grupo", e sim "quem disse
+  // que grupo novo entra sozinho neste número, e desde quando". Cada grupo que
+  // a chave abrir entra como `channel.group_enabled` com ator SISTEMA e
+  // `metadata.origem = "ligar_grupos_novos"` — a trilha de quem causou o quê.
+  "channel.groups_auto_enabled",
+  "channel.groups_auto_disabled",
+
   // "Enviar vendas pelo canal da conversa" (doc 76, PR #1819): ligar faz o
   // valor da venda e o telefone do cliente saírem para o provedor do canal.
   "conversions.report_via_channel_updated",
@@ -1346,6 +1459,8 @@ export const AUDIT_ACTIONS = [
   // #3198, fatia 3: o contato da prospecção virou (ou foi ligado a) uma Empresa.
   "contacts.company_linked",
   "imports.companies_people",
+  // A24: o administrador desfez uma importação (metadata: só contagens e o que ficou, nunca nomes).
+  "imports.undone",
   // A chave de Mapas da organização (0504, Agente de IA › Provedores): gravada ou
   // trocada, e removida. O metadata diz O QUE mudou — nunca a chave.
   "ai.maps_credential_saved",
@@ -1372,6 +1487,9 @@ export const AUDIT_ACTIONS = [
   "cobranca.plano_arquivado",
   "cobranca.plano_trocado",
   "cobranca.prazo_concedido",
+  // Pagamento recebido fora de provedor e confirmado À MÃO pelo dono (#5430):
+  // metadata leva valor, dia, referência, o estado anterior e até quando ativou.
+  "cobranca.pagamento_registrado",
   "cobranca.isencao_definida",
   "cobranca.modulo_desligado",
   // ── Cobrança do revendedor — provedor e régua (PR 3a, spec §13) ──────────
@@ -1517,6 +1635,17 @@ export const AUDIT_ACTIONS = [
   // O admin ligou/desligou o PRIMEIRO nome do cliente na mensagem do aviso de
   // transferência. Nasce desligado por privacidade.
   "crm.aviso_nome_na_transferencia_alterado",
+  // A empresa cadastrou um MATERIAL que a IA envia na conversa (#5326). A
+  // pergunta depois é "quem pôs este arquivo na boca do agente, e quando": a
+  // linha da tabela guarda só o estado de agora, e o arquivo no bucket não tem
+  // autor. O metadata leva tipo, tamanho e quantos agentes receberam o material
+  // — nunca o nome do arquivo, porque a trilha é lida por quem opera a
+  // plataforma inteira.
+  "crm.material_created",
+  // O material cadastrado foi ALTERADO (#6078): nome, "quando enviar", agentes
+  // ou o estado `ativo`. O metadata diz QUAIS campos e quantos agentes entraram
+  // e saíram — o texto novo não entra, pela mesma razão do cadastro.
+  "crm.material_updated",
   // O admin da plataforma exportou o INVENTÁRIO das instalações em CSV (#2777).
   // É leitura, mas é leitura EM ESCALA DE PLATAFORMA: grava quem, quando, QUANTO
   // saiu, se o teto cortou e QUE filtros valiam — nunca o texto da busca, que é
@@ -1702,6 +1831,14 @@ export const AUDIT_ACTIONS = [
   // booleano: o CONTEÚDO das manifestações nunca entra na trilha, que é
   // append-only e a cascata de LGPD não alcança.
   "settings.ouvidoria_updated",
+  // O interruptor da EMPRESA nos três módulos de tabela (#5178, emenda D3.1 da
+  // ADR-0002): Honorários, Comandas e Serviços ligados/desligados para um
+  // cliente, sem desinstalar nada. Fica ao lado da Ouvidoria porque a pergunta
+  // que responde é a mesma — "desde quando esta empresa podia isto?" — e porque
+  // a chave mora no mesmo lugar (`organizations.settings`), que guarda estado e
+  // não histórico. Não confundir com `organization.modulo_updated`, que é o
+  // módulo de FLAG dado ou negado pelo administrador da instalação.
+  "settings.modulo_da_empresa_updated",
   // O link de pagamento do cliente final (#3509): registrar o link na conversa
   // (`POST /conversations/[id]/pagamentos`) e o aviso do provedor que marca
   // "pago" (`/webhooks/pagamento/[provedor]`). O metadata leva ids, provedor e
@@ -1793,6 +1930,84 @@ export const AUDIT_ACTIONS = [
   "channel.webchat_paused",
   // Destino da venda Google por conta: cadastro/pausa, sem tokens nem dados do contato.
   "google_ads_purchase_destinations.updated",
+  // O convite em aberto mandado pelo WhatsApp de um número conectado (#5714).
+  // Metadata com o convite, o canal, o destino MASCARADO e o desfecho — nunca o
+  // telefone do convidado, pela mesma razão do aviso de caso.
+  "member.invite_whatsapp_sent",
+  /**
+   * #5315 — a Loja Integrada entra no molde da Nuvemshop. O recebedor do
+   * webhook autentica pelo segredo combinado no header e registra na trilha
+   * cada desfecho que NÃO é sucesso (sem segredo, segredo ilegível, assinatura
+   * errada) mais o aviso aceito. Ações próprias, e não `channel.updated`, para
+   * que quem audita filtre pela plataforma sem ler metadata.
+   */
+  "loja_integrada.webhook_sem_segredo",
+  "loja_integrada.webhook_segredo_ilegivel",
+  "loja_integrada.webhook_invalid_signature",
+  "loja_integrada.webhook_received",
+  // #5315: a conexão salva pela tela (chave da loja + segredo cifrado). Metadata:
+  // a chave da loja e se o segredo foi trocado; nunca o segredo.
+  "loja_integrada.connected",
+  // #4916 F3: o "Testar proxy" que PASSOU — grava a medição no canal e usou a
+  // credencial guardada. Metadata: servidor, esquema e IP medido; nunca a senha.
+  "channel.proxy_tested",
+  // Módulo Hotelaria (migration 9636). Metadata leva ids e NOMES de campos —
+  // nunca segredo, credencial, amostra do webhook nem dado do hóspede.
+  "hotelaria.settings_updated",
+  "hotelaria.property_created",
+  "hotelaria.property_updated",
+  "hotelaria.secret_rotated",
+  "hotelaria.mapping_saved",
+  "hotelaria.sample_capture_changed",
+  "hotelaria.funnel_created",
+  "hotelaria.journey_created",
+  "hotelaria.reservation_received",
+  // Rodadas dos robôs da hotelaria: só auditam quando houve efeito.
+  "cron.hotelaria_sync",
+  "cron.hotelaria_stay_date",
+  "assistant.enabled_changed",
+  "assistant.history_saved",
+  // #5894 — outro celular foi pareado na MESMA conexão e o aquecimento do número
+  // anterior deixou de valer. Metadata leva os QUATRO últimos dígitos do número
+  // que saiu e do que entrou (o suficiente para reconhecer a linha) e se a idade
+  // do número novo chegou a voltar a zero: é a pergunta "por que este número
+  // começou a prospectar no primeiro dia?" respondida sem abrir o histórico.
+  "channel.numero_trocado",
+  // #6286 — a pessoa leu e aceitou o aviso de risco antes de mostrar o QR ou o
+  // código de pareamento. Topo: ator, organização e a sessão de canal em
+  // `resource_id`; metadata: o texto aceito e a versão (SHA-256) dele.
+  "channel.qr_risk_accepted",
+  // #1941 — o passo OPCIONAL de configuração pronta aplicou o blueprint que a
+  // pessoa aprovou na tela: ator, organização, id do blueprint, quantidade e
+  // títulos aplicados. Quem aplicou o quê fica respondível sem abrir a tabela.
+  "onboarding.blueprint_aplicado",
+  // Pular o passo opcional também é decisão (mesma razão de
+  // `onboarding.quadro_pulado`: sem rastro ninguém explica por que uma
+  // configuração pronta não foi aplicada).
+  "onboarding.blueprint_pulado",
+  // A mesma loja da Nuvemshop está conectada em duas organizações, e um webhook
+  // dela foi recusado com 409 em vez de ir para uma das duas. Sem organização no
+  // topo; metadata: `store_id` e o evento. Ver `lib/nuvemshop/loja-em-varias-empresas.ts`.
+  "nuvemshop.webhook_store_in_multiple_orgs",
+  // A loja foi conectada em OUTRA organização e esta linha a perdeu: número
+  // retirado, credenciais apagadas, status `disconnected`. Registrado na
+  // organização que perdeu a loja, só com ids (`resource_id` é a integração;
+  // metadata `store_id`). A trava do `store/redact` lê esta linha.
+  "nuvemshop.store_released_to_other_org",
+  // Uma pessoa (admin) recusou um pedido LGPD que nada tinha executado (#6680).
+  // `resource_id` é o pedido; metadata `refused_reason` (texto de quem recusou),
+  // `request_type` e `status_anterior`.
+  "lgpd.request_refused",
+  // O pedido LGPD derivado para a organização que já teve a loja da Nuvemshop
+  // não nasceu (#6680). Registrado na organização de DESTINO, só com ids:
+  // `resource_id` é o ponteiro derivado em `webhook_events_log`; metadata
+  // `store_id`, `external_customer_id`, `event_type` e `motivo`.
+  "lgpd.derived_request_failed",
+  // No nível da plataforma (sem `organization_id`): os ids dos pedidos
+  // derivados criados a partir do pedido em `resource_id` (#6680). Nem o
+  // destino recebe o id do pedido de origem, nem a origem vê os ids dos
+  // derivados.
+  "lgpd.derived_requests_created",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

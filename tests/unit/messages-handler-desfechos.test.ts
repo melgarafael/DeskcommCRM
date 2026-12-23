@@ -20,7 +20,7 @@ import { corpoDoEnvio } from '@/lib/agent-engine/edge/crm/send-message';
 import type { HandlerCtx } from '@/lib/api/handlers/types';
 import { deriveActor } from '@/lib/mcp/auth';
 import type { SendMessageInput } from '@/lib/schemas';
-import { criarDubleDoHandler } from '@/tests/helpers/duble-do-handler';
+import { criarDubleDoHandler, ultimoDubleDoHandler } from '@/tests/helpers/duble-do-handler';
 import { env } from '@/lib/env';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -37,11 +37,27 @@ const URL_ASSINADA_DO_PROPRIO_STORAGE = `${env.NEXT_PUBLIC_SUPABASE_URL}/storage
 const signedUrl = vi.fn<() => Promise<{ data: { signedUrl: string } | null; error: { message: string } | null }>>(
   async () => ({ data: { signedUrl: 'https://signed.example/a.jpg' }, error: null }),
 );
+/** As tabelas que o handler alcançou pelo cliente do servidor. */
+const escritasDoServidor = vi.fn<(tabela: string) => void>();
 vi.mock('@/lib/supabase/admin', () => ({
-  createAdminClient: () => ({ storage: { from: () => ({ createSignedUrl: signedUrl }) } }),
+  createAdminClient: () => ({
+    storage: { from: () => ({ createSignedUrl: signedUrl }) },
+    from: (tabela: string) => {
+      escritasDoServidor(tabela);
+      return ultimoDubleDoHandler().from(tabela);
+    },
+  }),
 }));
 // Audit é fire-and-forget e escreve em outra tabela; fora do escopo dos desfechos.
 vi.mock('@/lib/audit', () => ({ audit: vi.fn(async () => {}) }));
+
+// O endereço da última recebida (ficha com telefone extra) é injetado por caso;
+// `null` é o padrão da instalação: resposta pelo endereço de sempre.
+const ultimaRecebida = vi.hoisted(() => ({ chat: null as string | null }));
+vi.mock('@/lib/channels/endereco-da-ultima-recebida', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/channels/endereco-da-ultima-recebida')>()),
+  enderecoDaUltimaRecebida: async () => ultimaRecebida.chat,
+}));
 
 type Row = Record<string, unknown>;
 
@@ -50,6 +66,7 @@ interface ConversationShape {
   groupChatId?: string | null;
   phoneNumber?: string | null;
   waIdentity?: string | null;
+  waLid?: string | null;
   isBlocked?: boolean;
   sessionStatus?: string | null;
   provider?: string;
@@ -68,6 +85,7 @@ function conversationRow(shape: ConversationShape = {}): Row {
     contacts: {
       phone_number: shape.phoneNumber === undefined ? '+5531999998888' : shape.phoneNumber,
       wa_identity: shape.waIdentity ?? null,
+      wa_lid: shape.waLid ?? null,
       is_blocked: shape.isBlocked ?? false,
     },
     channel_sessions:
@@ -116,6 +134,7 @@ function wahaConfigured(configured: boolean) {
 }
 
 afterEach(() => {
+  ultimaRecebida.chat = null;
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   signedUrl.mockResolvedValue({ data: { signedUrl: 'https://signed.example/a.jpg' }, error: null });
@@ -144,6 +163,58 @@ describe('sendMessageHandler — os 6 desfechos do envio', () => {
       channelMetadata: { ...channelMetadata, ai_test_phone_numbers: [] },
     }), ctx, textInput());
     expect(human.status).toBe("queued");
+  });
+  describe('modo de teste: a lista vale para o destino efetivo do envio', () => {
+    const listado = '+5531999998888';
+    const channelMetadata = {
+      ai_gate: 'allowlist', ai_gate_mode: 'pre_go_live', ai_test_phone_numbers: [listado],
+    };
+    const ia: HandlerCtx = { ...ctx, actor: { type: 'ai_agent', id: USER, role: 'agent' } };
+    const casos: Array<[string, string | null, 'queued' | 'failed']> = [
+      ['última recebida de um telefone fora da lista', '5531988887777@c.us', 'failed'],
+      ['idem, no sufixo s.whatsapp.net', '5531988887777@s.whatsapp.net', 'failed'],
+      ['última recebida de um @lid que não é o da ficha', '999999@lid', 'failed'],
+      ['última recebida do telefone listado', '5531999998888@c.us', 'queued'],
+      ['última recebida do telefone listado, sem o nono dígito', '553199998888@c.us', 'queued'],
+      ['última recebida do @lid da ficha', '123456@lid', 'queued'],
+      ['sem telefone extra: endereço de sempre', null, 'queued'],
+    ];
+    it.each(casos)('IA, %s => %s', async (_nome, chat, esperado) => {
+      wahaConfigured(false);
+      ultimaRecebida.chat = chat;
+      const message = await sendMessageHandler(
+        dubleDo(conversationRow({ waLid: '123456' }), null, { channelMetadata }), ia, textInput(),
+      );
+      expect(message.status).toBe(esperado);
+      expect(message.error_code).toBe(esperado === 'failed' ? 'pre_go_live' : null);
+    });
+
+    it('identidade social listada não cobre o telefone de destino fora da lista', async () => {
+      wahaConfigured(false);
+      ultimaRecebida.chat = '5531988887777@c.us';
+      const linha = conversationRow();
+      (linha.contacts as Row).social_identity = 'instagram:123';
+      const message = await sendMessageHandler(dubleDo(linha, null, {
+        channelMetadata: { ...channelMetadata, ai_test_social_identities: ['instagram:123'] },
+      }), ia, textInput());
+      expect(message).toMatchObject({ status: 'failed', error_code: 'pre_go_live' });
+    });
+
+    it('envio humano ao telefone fora da lista continua passando', async () => {
+      wahaConfigured(false);
+      ultimaRecebida.chat = '5531988887777@c.us';
+      const message = await sendMessageHandler(
+        dubleDo(conversationRow(), null, { channelMetadata }), ctx, textInput(),
+      );
+      expect(message.status).toBe('queued');
+    });
+
+    it('canal fora do modo de teste: IA responde ao telefone extra', async () => {
+      wahaConfigured(false);
+      ultimaRecebida.chat = '5531988887777@c.us';
+      const message = await sendMessageHandler(dubleDo(conversationRow()), ia, textInput());
+      expect(message.status).toBe('queued');
+    });
   });
   it('1. WAHA não configurado: fica queued com queued_reason, nada sai pela rede', async () => {
     wahaConfigured(false);
@@ -215,6 +286,42 @@ describe('sendMessageHandler — os 6 desfechos do envio', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url) === `${WAHA_BASE}/api/sendImage`)).toBe(
       true,
     );
+  });
+
+  it('a linha de mídia de uma pessoa é gravada pelo servidor, na organização da sessão; a de texto, pela sessão', async () => {
+    wahaConfigured(true);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: { _serialized: 'M1' } })));
+
+    escritasDoServidor.mockClear();
+    await sendMessageHandler(dubleDo(conversationRow()), ctx, textInput());
+    expect(escritasDoServidor).not.toHaveBeenCalledWith('messages');
+
+    const msg = await sendMessageHandler(
+      dubleDo(conversationRow()),
+      ctx,
+      textInput({ type: 'image', body: undefined, media_storage_path: `${ORG}/${CONV}/a.jpg`, media_mime: 'image/jpeg' }),
+    );
+    expect(escritasDoServidor.mock.calls.filter(([tabela]) => tabela === 'messages')).toHaveLength(1);
+    expect(msg.organization_id).toBe(ORG);
+    expect(msg.sent_by_user_id).toBe(USER);
+  });
+
+  it('com arquivo próprio e media_url juntos, a linha guarda só o arquivo próprio', async () => {
+    wahaConfigured(true);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: { _serialized: 'M2' } })));
+    const msg = await sendMessageHandler(
+      dubleDo(conversationRow()),
+      ctx,
+      textInput({
+        type: 'image',
+        body: undefined,
+        media_storage_path: `${ORG}/${CONV}/a.jpg`,
+        media_url: 'https://cdn.exemplo.test/b.jpg',
+        media_mime: 'image/jpeg',
+      }),
+    );
+    expect(msg.media_storage_path).toBe(`${ORG}/${CONV}/a.jpg`);
+    expect(msg.media_url).toBeNull();
   });
 
   // Achado ao investigar "proposta manda PDF e o cliente não recebe nada

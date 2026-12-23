@@ -7,10 +7,17 @@
  * reprova espelho desatualizado é `tests/unit/skills-embutidas.test.ts`; este
  * script é o conserto que a mensagem dele manda rodar.
  *
- *   pnpm skills:sync            # regrava os espelhos
+ * Regrava também `lib/mcp/guia/conteudo.gerado.ts`, o manual que o servidor MCP
+ * entrega, a partir dos roteiros da skill de operação.
+ *
+ *   pnpm skills:sync            # regrava os espelhos e o manual
  *   pnpm skills:sync --check    # só lista divergências; exit 1 se houver
  */
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { divergencias, espelhar, listarSkills, orfasNoEspelho } from "./skills-embutidas/espelho";
+import { ARQUIVO_GERADO, PASTA_DOS_ROTEIROS, gerarConteudoDoGuia } from "./skills-embutidas/guia-do-mcp";
 
 const raiz = process.cwd();
 const soConferir = process.argv.includes("--check");
@@ -35,6 +42,20 @@ for (const nome of skills) {
   }
   espelhar(raiz, nome);
   console.info(`✎ ${nome}: espelho regravado (${antes.length} diferença(s))`);
+}
+
+// O manual do servidor MCP: os roteiros da skill de operação viram módulo TS,
+// porque `.agents` não entra na imagem (ver `skills-embutidas/guia-do-mcp.ts`).
+const gerado = gerarConteudoDoGuia(raiz);
+const caminhoDoGerado = join(raiz, ARQUIVO_GERADO);
+if (existsSync(caminhoDoGerado) && readFileSync(caminhoDoGerado, "utf8") === gerado) {
+  console.info(`= ${ARQUIVO_GERADO}: fiel aos roteiros`);
+} else if (soConferir) {
+  problemas += 1;
+  console.info(`≠ ${ARQUIVO_GERADO}: diferente dos roteiros de ${PASTA_DOS_ROTEIROS}`);
+} else {
+  writeFileSync(caminhoDoGerado, gerado);
+  console.info(`✎ ${ARQUIVO_GERADO}: regravado a partir de ${PASTA_DOS_ROTEIROS}`);
 }
 
 const orfas = orfasNoEspelho(raiz);

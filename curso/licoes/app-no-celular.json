@@ -1,13 +1,13 @@
 {
   "id": "app-no-celular",
-  "titulo": "App no celular",
+  "titulo": "Instalar o aplicativo",
   "tela": "/app/settings/aplicativo",
   "resumo": "Como colocar o sistema na tela de início do celular, como um aplicativo, e onde ligar os avisos de mensagem nova depois de instalar.",
   "licoes": [
     {
       "id": "conhecendo-a-tela",
-      "titulo": "Conhecendo a tela App no celular",
-      "objetivo": "Achar a tela App no celular em Configurações e entender o que ela mostra no computador e no celular.",
+      "titulo": "Conhecendo a tela Instalar o aplicativo",
+      "objetivo": "Achar a tela Instalar o aplicativo em Configurações e entender o que ela mostra no computador e no celular.",
       "papel": "admin",
       "busca": [
         "app no celular",
@@ -22,14 +22,14 @@
         {
           "id": "p1",
           "titulo": "Onde fica a tela",
-          "texto": "Clique em \"Configurações\", no rodapé do menu lateral. Na parte \"Sua conta\" fica o cartão \"App no celular\". Não existe app para baixar em loja: o próprio sistema vira um ícone na tela de início do celular, e abre como um aplicativo. Cada pessoa da equipe faz isso no próprio aparelho.",
+          "texto": "Clique em \"Configurações\", no rodapé do menu lateral. Na parte \"Sua conta\" fica o cartão \"Instalar o aplicativo\". Não existe app para baixar em loja: o próprio sistema vira um ícone na tela de início do celular, e abre como um aplicativo. Cada pessoa da equipe faz isso no próprio aparelho.",
           "rota": "/app/settings",
           "antes": [
             {
               "acao": "rolar",
               "alvo": {
                 "role": "link",
-                "nome": "^App no celular",
+                "nome": "^Instalar o aplicativo",
                 "regex": true
               }
             }
@@ -47,16 +47,16 @@
             {
               "alvo": {
                 "role": "link",
-                "nome": "^App no celular",
+                "nome": "^Instalar o aplicativo",
                 "regex": true
               },
-              "rotulo": "Abrir App no celular",
+              "rotulo": "Abrir a tela Instalar o aplicativo",
               "tipo": "caixa"
             }
           ],
           "clicar": {
             "role": "link",
-            "nome": "^App no celular",
+            "nome": "^Instalar o aplicativo",
             "regex": true
           }
         },
@@ -69,7 +69,7 @@
               "acao": "click",
               "alvo": {
                 "role": "link",
-                "nome": "^App no celular",
+                "nome": "^Instalar o aplicativo",
                 "regex": true
               }
             },
@@ -84,10 +84,10 @@
             {
               "alvo": {
                 "role": "heading",
-                "nome": "App no celular",
+                "nome": "Instalar o aplicativo",
                 "exato": true
               },
-              "rotulo": "App no celular",
+              "rotulo": "Instalar o aplicativo",
               "tipo": "caixa"
             },
             {
@@ -102,13 +102,13 @@
         {
           "id": "p3",
           "titulo": "No computador",
-          "texto": "Num computador cujo navegador não oferece instalação, a caixa diz: \"Abra este endereço no celular. No computador, Chrome e Edge instalam pelo ícone na barra de endereço.\" Ou seja: copie o endereço que está no alto do navegador e abra no celular. Se quiser o sistema como programa no computador, use o Chrome ou o Edge: a caixa mostra o botão \"Instalar app\" ou, se não mostrar, clique no ícone de instalar no canto da barra de endereço.",
+          "texto": "Num computador cujo navegador não oferece instalação, a caixa diz: \"No computador, o Chrome e o Edge instalam pelo ícone na barra de endereço. No celular, abra este endereço no Chrome (Android) ou no Safari (iPhone).\" Ou seja: para instalar no computador, clique no ícone de instalar; para usar no celular, copie o endereço que está no alto do navegador e abra no celular. Se quiser instalar no computador, use o Chrome ou o Edge: a caixa mostra o botão \"Instalar app\" ou, se não mostrar, clique no ícone de instalar no canto da barra de endereço.",
           "dica": "No celular, abra o endereço no Chrome (Android) ou no Safari (iPhone). Se o link veio pelo Instagram ou pelo Facebook, a tela avisa que esse navegador de dentro do aplicativo não instala e ensina a abrir no navegador certo. Se veio pelo WhatsApp e a opção de instalar não aparece, toque em Abrir no Safari ou Abrir no Chrome e repita.",
           "antes": [],
           "destaques": [
             {
               "alvo": {
-                "texto": "Abra este endereço no celular",
+                "texto": "No computador, o Chrome e o Edge instalam",
                 "exato": false
               },
               "rotulo": "O que fazer no computador",
@@ -151,7 +151,7 @@
         {
           "id": "p1",
           "titulo": "Notificações e o atalho para o app",
-          "texto": "Depois de instalar, o passo a passo do celular manda você ligar os avisos em \"Notificações\", também em Configurações. No alto dessa tela, o link \"Receber no celular: instalar o app\" traz de volta para a tela App no celular. A caixa de aviso logo abaixo diz se o sistema consegue avisar mesmo fechado. Aqui ela diz que os avisos só aparecem com o site aberto: falta um ajuste no servidor, que quem administra o servidor faz rodando a atualização da instalação. Os comandos que aparecem nela são para quem cuida do servidor, não para você. A última linha avisa que os avisos por e-mail ainda não existem: por isso a coluna Email da tabela fica apagada.",
+          "texto": "Depois de instalar, o passo a passo do celular manda você ligar os avisos em \"Notificações\", também em Configurações. No alto dessa tela, o link \"Receber no celular: instalar o app\" traz de volta para a tela Instalar o aplicativo. A caixa de aviso logo abaixo diz se o sistema consegue avisar mesmo fechado. Aqui ela diz que os avisos só aparecem com o site aberto: falta um ajuste no servidor, que quem administra o servidor faz rodando a atualização da instalação. Os comandos que aparecem nela são para quem cuida do servidor, não para você. A última linha avisa que os avisos por e-mail ainda não existem: por isso a coluna Email da tabela fica apagada.",
           "rota": "/app/settings/notifications",
           "antes": [],
           "destaques": [
@@ -159,7 +159,7 @@
               "alvo": {
                 "testid": "link-app-no-celular"
               },
-              "rotulo": "Atalho para App no celular",
+              "rotulo": "Atalho para Instalar o aplicativo",
               "tipo": "caixa"
             },
             {
@@ -204,7 +204,7 @@
         {
           "id": "p3",
           "titulo": "Voltando para a instalação",
-          "texto": "Clique em \"Receber no celular: instalar o app\" para abrir a tela App no celular. É o caminho mais curto quando alguém da equipe diz que o celular não está avisando. Confira três coisas: se a caixa de aviso de Notificações diz que os avisos só aparecem com o site aberto (aí quem resolve é quem administra o servidor), se o app foi instalado naquele celular, e se o Push de \"Nova mensagem\" está ligado nele.",
+          "texto": "Clique em \"Receber no celular: instalar o app\" para abrir a tela Instalar o aplicativo. É o caminho mais curto quando alguém da equipe diz que o celular não está avisando. Confira três coisas: se a caixa de aviso de Notificações diz que os avisos só aparecem com o site aberto (aí quem resolve é quem administra o servidor), se o app foi instalado naquele celular, e se o Push de \"Nova mensagem\" está ligado nele.",
           "antes": [
             {
               "acao": "click",
@@ -223,7 +223,7 @@
             {
               "alvo": {
                 "role": "heading",
-                "nome": "App no celular",
+                "nome": "Instalar o aplicativo",
                 "exato": true
               },
               "rotulo": "De volta à instalação",

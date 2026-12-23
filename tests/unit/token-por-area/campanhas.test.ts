@@ -776,9 +776,9 @@ describe("POST /campaigns/preview — prévia do público, sem gravar", () => {
     );
     expect(res.status).toBe(200);
     const corpo = await corpoDe<{ data: { total: number; amostra: Array<{ nome: string | null }> } }>(res);
-    // O incluído à mão é buscado com `organization_id` de B: o de A não entra.
-    expect(corpo.data.amostra.map((a) => a.nome)).toEqual(["Contato de B"]);
-    expect(corpo.data.total).toBe(1);
+    // An unavailable manual selection must not be replaced by a different contact.
+    expect(corpo.data.amostra).toEqual([]);
+    expect(corpo.data.total).toBe(0);
     expect(JSON.stringify(corpo)).not.toContain("Contato de A");
     expect(cadeiasForaDaOrganizacao(falso.cadeias, ORG_B)).toEqual([]);
   });

@@ -40,7 +40,8 @@ describe("API Central projeta destinos com sessão", () => {
     // Fila aberta: uma consulta por gravidade + a contagem de abertos.
     expect(calls.filter(c => c[0] === "admin")).toEqual(Array(4).fill(["admin", "agent_inbox_items"]));
     expect(calls).toContainEqual(["authenticated", "conversations"]);
-    expect(calls.filter(c => c[0] === "organization_id")).toEqual(Array(5).fill(["organization_id", org]));
+    // #5351: 4 da fila + a conversa do destino + a conversa do negócio.
+    expect(calls.filter(c => c[0] === "organization_id")).toEqual(Array(6).fill(["organization_id", org]));
     expect(requireRole).toHaveBeenCalledWith("agent", expect.any(Object));
     expect(audit).not.toHaveBeenCalled();
   });

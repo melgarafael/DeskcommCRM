@@ -15,6 +15,7 @@ import { prazoEmBr } from "@/lib/lgpd/sla";
 import { SlaTimeline } from "./SlaTimeline";
 import { PreviewPanel } from "./PreviewPanel";
 import { ApproveButton } from "./ApproveButton";
+import { RefuseButton } from "./RefuseButton";
 import { AuditTrail } from "./AuditTrail";
 import type { LgpdRequestStatus, LgpdRequestType } from "@/hooks/useLgpdRequests";
 
@@ -36,6 +37,7 @@ const STATUS_LABELS: Record<LgpdRequestStatus, string> = {
   completed: "Concluído",
   failed: "Falhou",
   pending_review: "Revisão pendente",
+  refused: "Recusado",
 };
 
 const STATUS_VARIANT: Record<
@@ -47,6 +49,7 @@ const STATUS_VARIANT: Record<
   completed: "outline",
   failed: "destructive",
   pending_review: "secondary",
+  refused: "outline",
 };
 
 export function LgpdRequestDetail({ id, hrefDaLista = "/app/lgpd/requests" }: Props) {
@@ -151,6 +154,16 @@ export function LgpdRequestDetail({ id, hrefDaLista = "/app/lgpd/requests" }: Pr
           requestType={request.request_type}
           status={request.status}
           titular={titular}
+          motivo={request.error_message}
+        />
+        <RefuseButton
+          requestId={request.id}
+          requestType={request.request_type}
+          status={request.status}
+          attempts={request.attempts}
+          errorMessage={request.error_message}
+          execucaoIniciadaEm={request.execucao_iniciada_em}
+          requestPayload={request.request_payload}
         />
       </div>
 
@@ -201,7 +214,14 @@ export function LgpdRequestDetail({ id, hrefDaLista = "/app/lgpd/requests" }: Pr
             {request.error_message && (
               <div className="rounded-md border border-destructive/30 bg-destructive/5 px-2 py-1">
                 <p className="text-xs text-muted-foreground">{t("Erro")}</p>
-                <p className="text-destructive text-xs">{request.error_message}</p>
+                <p className="text-destructive text-xs">
+                  {/* Motivo de revisão com frase própria; o resto aparece como o código. */}
+                  {request.error_message === "store_redact_reinstalacao_recente"
+                    ? t(
+                        "A loja foi conectada ou mudou de empresa perto da chegada deste aviso. Ele pode ser da instalação anterior, e nada foi apagado.",
+                      )
+                    : request.error_message}
+                </p>
               </div>
             )}
           </CardContent>

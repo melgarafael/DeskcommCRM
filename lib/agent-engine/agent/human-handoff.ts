@@ -47,6 +47,7 @@ import {
   type DesfechoDoAvisoDaPassagem,
   type MotivoDaPassagem,
   type OrigemDaPassagem,
+  type PassagemNova,
 } from '@/lib/escalacao/passagem';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { donoHumanoVetaIA, lerModoIaComDono } from '@/lib/ai/elegibilidade/ia-com-dono';
@@ -56,6 +57,8 @@ import { CONVERSATION_TERMINAL_STATUSES } from '@/lib/schemas';
 import { ehOptOutProvavel } from '@/lib/opt-out/deteccao';
 import { semACitacao } from './citacao-da-bolha';
 import { emitAgentActivityForContact } from '@/lib/leads/agent-activity';
+import { entregarAoDonoDoHandoff } from '@/lib/escalacao/destino-do-handoff';
+import { portaDaEntregaPg } from '@/lib/escalacao/destino-do-handoff-pg';
 
 import type { DesfechoDoAviso } from './aviso-de-escalacao';
 
@@ -81,12 +84,30 @@ function normalize(text: string): string {
 /**
  * Padrões PT-BR CONSERVADORES de pedido explícito de atendimento humano (evita falso
  * positivo: exige o verbo de contato + o alvo humano, ou expressões inequívocas). Rodam
- * sobre o texto normalizado (sem acento).
+ * sobre o texto normalizado (sem acento). Expressão que só NOMEIA o atendimento humano,
+ * sem pedir, não casa: o turno segue para o modelo (issue 5631).
  */
 const HUMAN_HANDOFF_PATTERNS: readonly RegExp[] = [
   /\b(?:falar|conversar)\s+com\s+(?:um[a]?\s+)?(?:atendente|humano|pessoa|gente|consultor|vendedor|representante|responsavel)\b/,
   /\bme\s+(?:passa|passe|transfere|transfira|encaminha|encaminhe|manda|mande)\s+(?:pra|para|pro)\s+(?:um[a]?\s+)?(?:atendente|humano|pessoa|gente|setor|comercial)\b/,
-  /\batendimento\s+humano\b/,
+  // "atendimento humano" só é PEDIDO com intenção junto (issue 5631): a expressão
+  // solta casava a fala DESCRITIVA do lead ("estamos com o atendimento humano nos
+  // horários tranquilos") e passava a conversa antes do modelo. Sem intenção, o
+  // turno segue para o modelo, que tem a tool `request_human_handoff` e decide.
+  //   - verbo de vontade/necessidade: "quero / preciso do / prefiro … atendimento humano";
+  /(?<!\bnao\s)\b(?:quero|queria|gostaria\s+de|prefiro|preferia|preciso\s+d[eo]|precisava\s+d[eo]|solicito|peco)\s+(?:um\s+|o\s+)?atendimento\s+humano\b/,
+  //   - encaminhamento: "me passa pro / me transfere para o atendimento humano";
+  /\bme\s+(?:passa|passe|passar|transfere|transfira|transferir|encaminha|encaminhe|encaminhar|manda|mande|mandar|coloca|coloque|colocar)\s+(?:pra|para|pro|ao|no)\s+(?:o\s+)?atendimento\s+humano\b/,
+  //   - contato: "falar com o atendimento humano";
+  /\b(?:falar|conversar)\s+com\s+(?:o\s+|um\s+)?atendimento\s+humano\b/,
+  //   - chamado no INÍCIO da frase: "chama o atendimento humano", "cadê o atendimento humano?".
+  //     A âncora impede "a gente chama o atendimento humano de suporte" (descrição);
+  /(?=\w)(?<=(?:^|[.!?,])\W*)(?:(?:pode|poderia|consegue)\s+)?(?:me\s+)?(?:chama|chame|chamar|aciona|acione|acionar|cade)\s+(?:o\s+|um\s+)?atendimento\s+humano\b/,
+  //   - a mensagem INTEIRA é o pedido: "Atendimento humano", "por favor atendimento humano", "atendimento humano urgente";
+  /^\W*(?:(?:oi|ola|bom\s+dia|boa\s+tarde|boa\s+noite|por\s+favor)\W+)?atendimento\s+humano(?:\W+(?:por\s+favor|pf|pfv|pfvr|agora|urgente|ja))*\W*$/,
+  //   - a mensagem ABRE com a pergunta: "tem atendimento humano?", "vcs tem atendimento humano? preciso…".
+  //     Pergunta respondida na sequência ("Tem atendimento humano? Temos sim…") é descrição.
+  /^\W*(?:(?:voces|vcs|vc)\s+)?(?:tem|teria|existe|ha)\s+(?:algum\s+|um\s+|o\s+)?atendimento\s+humano(?:\s+(?:ai|aqui))?\s*\?(?![?!\s]*(?:temos|sim|nao|claro|tem\s+(?:sim|nao))\b)/,
   /\b(?:atendente|humano|pessoa)\s+de\s+verdade\b/,
 ];
 
@@ -168,7 +189,7 @@ const SEPARADOR_DE_ITEM = /\n|\s[/|•]\s/;
  * (ver `SEPARADOR_DE_ITEM`), não números soltos no meio de uma frase: quem
  * escreve "chegou em 2 minutos" não está montando um menu.
  */
-const OPCAO_NUMERADA = /(?:^|\n|\s[/|•]\s)\s*\*{0,2}\d{1,2}\s*[-–—.)\]]|\*\d{1,2}\*|\d\ufe0f?\u20e3/g;
+const OPCAO_NUMERADA = /(?:^\s*|\n[^\S\n]*|\s[/|•]\s+)\*{0,2}\d{1,2}\s*[-–—.)\]]|\*\d{1,2}\*|\d\ufe0f?\u20e3/g;
 
 /** O mesmo rótulo, perguntado a UM item já separado (sem `g`: `test` sem estado). */
 const ITEM_NUMERADO = /^\s*\*{0,2}\d{1,2}\s*[-–—.)\]]|\*\d{1,2}\*|\d\ufe0f?\u20e3/;
@@ -680,6 +701,14 @@ export async function performHumanHandoff(
   await guardServiceEffect();
   await cancelPendingCronsForLead(db, ids.tenantId, ids.leadId);
 
+  // O vocabulário que o log FINAL registra: o motivo/origem da LINHA que este
+  // chamador gravou (ou tentou gravar). O caminho (c3) os escreve com
+  // `verificacao_manual`/`runtime_nativo` — o log que dizia `nao_declarado`
+  // enquanto a linha dizia `verificacao_manual` contava o mesmo atendimento em
+  // duas formas diferentes (nota do mantenedor no PR #3052, portada do #3063).
+  let motivoGravado: string = opts.passagem?.motivoCodigo ?? 'nao_declarado';
+  let origemGravada: string = opts.passagem?.origem ?? 'nao_declarada';
+
   // (c2) A LINHA DE FATO. Vem antes do aviso porque o aviso REMETE a ela: o
   // corpo da Central diz "abra a conversa para ver o contexto", e o contexto é
   // esta linha. Não deduplica — uma passagem é uma passagem, e duas seguidas são
@@ -719,13 +748,19 @@ export async function performHumanHandoff(
   // que houve, porque é a primeira frase de quem abre a conversa.
   if (opts.passagem === undefined && temCamposColetados(opts.camposColetados)) {
     await guardServiceEffect();
+    motivoGravado = 'verificacao_manual';
+    origemGravada = 'runtime_nativo';
     const briefing = montarBriefingDaPassagem({
       checkpoint: null,
       camposColetados: opts.camposColetados,
       motivo: { codigo: 'verificacao_manual' },
       idioma: await idiomaDaOrganizacao(db, ids.tenantId, opts.log),
     });
-    const gravou = await registrarPassagem(db, {
+    // `avisoAoLead` do chamador vira LINHA nesta passagem, como no (c2): gravar
+    // o desfecho não é notificar — o aviso da Central continua sendo o statement
+    // (d), uma vez só. Sem isso, a tela da passagem dizia "ninguém tentou avisar"
+    // sobre um cliente que recebeu o aviso do gancho (#3076, nota do mantenedor).
+    const nova: PassagemNova = {
       organizationId: ids.tenantId,
       contactId: ids.leadId,
       conversationId: ids.conversationId,
@@ -733,7 +768,9 @@ export async function performHumanHandoff(
       origem: 'runtime_nativo',
       motivoCodigo: 'verificacao_manual',
       briefing,
-    });
+      ...(opts.avisoAoLead !== undefined ? { aviso: desfechoDaPassagem(opts.avisoAoLead) } : {}),
+    };
+    const gravou = await registrarPassagem(db, nova);
     // Mesma disciplina do (c2): a passagem já aconteceu, o erro vira log.
     if (!gravou.gravada) {
       opts.log.warn('passagem com dados coletados não registrada — o aviso sai, os campos não', {
@@ -843,13 +880,90 @@ export async function performHumanHandoff(
     });
   }
 
+  // (f) A ENTREGA AO DONO — item 3 da #3804.
+  //
+  // A conversa que a IA passa para uma pessoa vai para QUEM É O DONO dela: o
+  // responsável do negócio e/ou o dono da carteira do contato, conforme a
+  // configuração da organização (`settings.atendimento.destino_do_handoff`, a
+  // MESMA forma do modo `destino` da ação de atribuir). A decisão inteira mora
+  // em `entregarAoDonoDoHandoff`; aqui só se entrega a porta do pool e o
+  // desfecho vira linha de log.
+  //
+  // Sem a chave, `entregarAoDonoDoHandoff` devolve `sem_configuracao` ANTES de
+  // qualquer leitura de negócio/contato e sem escrita nenhuma: o handoff de
+  // quem não configurou é byte a byte o de hoje. E passagem feita por uma
+  // PESSOA (o "Assumir eu" dos casos) devolve `origem_humana`: quem está na
+  // conversa não perde o dono por causa de uma configuração.
+  //
+  // Falhar AQUI não pode derrubar a passagem — `force_human` já está gravado, a
+  // conversa já saiu do automático e a Central já tem o aviso. O erro vira log,
+  // e a conversa fica na fila humana como ficava antes desta entrega.
+  try {
+    await guardServiceEffect();
+    const desfecho = await entregarAoDonoDoHandoff(portaDaEntregaPg(db), {
+      organizationId: ids.tenantId,
+      conversationId: ids.conversationId,
+      origem: opts.passagem?.origem ?? null,
+    });
+    if (desfecho.entregue) {
+      opts.log.info('handoff entregue ao dono configurado pela organização', {
+        destino: desfecho.motivo,
+        para_user_id: desfecho.user_id,
+        descartes: desfecho.descartes.length,
+      });
+    } else if (desfecho.motivo !== 'sem_configuracao' && desfecho.motivo !== 'origem_humana') {
+      // `sem_configuracao`/`origem_humana` são o caminho de sempre, não notícia.
+      // O resto é a entrega tentada e não concluída, e quem opera precisa saber.
+      opts.log.warn('handoff não entregue ao dono configurado', {
+        motivo: desfecho.motivo,
+        ...(desfecho.erro !== undefined ? { erro: desfecho.erro.slice(0, 200) } : {}),
+        descartes: desfecho.descartes.length,
+      });
+    }
+  } catch (err) {
+    opts.log.warn('handoff: entrega ao dono não concluída', {
+      error: err instanceof Error ? err.message.slice(0, 200) : 'erro desconhecido',
+    });
+  }
+
+  // (g) A DISTRIBUIÇÃO — #5684.
+  //
+  // A passagem que NÃO nasce de mensagem do cliente não acordava a distribuição:
+  // até aqui o pedido só existia no número que ligou `ai_wait_minutes` (#3966) e
+  // nos casos em que a organização configurou `destino_do_handoff` (passo f).
+  // Numa instalação em rodízio ou menor carga, a passagem técnica ou de
+  // segurança deixava a conversa parada — e, depois do teto do #5683, ela não
+  // voltava mais sozinha.
+  //
+  // A porta é a de sempre: `fn_request_channel_routing`, por dentro de
+  // `fn_pedir_roteamento_da_conversa`, que aplica a MESMA régua do worker
+  // (número que distribui sozinho) e pula conversa com dono — por isso este
+  // passo vem DEPOIS da entrega ao dono: quem acabou de ser atribuído não pede.
+  //
+  // Falhar aqui não derruba a passagem, pela mesma razão do passo (f):
+  // `force_human` já está gravado e a Central já tem o aviso. O erro vira log.
+  try {
+    await guardServiceEffect();
+    const distribuiu = await db.query<{ pediu: boolean }>(
+      'select public.fn_pedir_roteamento_da_conversa($1, $2) as pediu',
+      [ids.tenantId, ids.conversationId],
+    );
+    if (distribuiu.rows[0]?.pediu === true) {
+      opts.log.info('handoff: conversa devolvida à distribuição do número');
+    }
+  } catch (err) {
+    opts.log.warn('handoff: pedido de distribuição não nasceu', {
+      error: err instanceof Error ? err.message.slice(0, 200) : 'erro desconhecido',
+    });
+  }
+
   // PII fora do log — e agora de verdade. A linha anterior logava `opts.reason`,
   // que no caminho do caso escalado É O TEXTO QUE O ATENDENTE ESCREVEU sobre o
   // cliente: o comentário "PII fora do log" já era falso quando foi escrito. O
   // que sai agora é o código canônico do motivo, que é vocabulário fechado.
   opts.log.info('handoff humano aplicado (force_human + silêncio + crons cancelados + inbox)', {
-    motivo_codigo: opts.passagem?.motivoCodigo ?? 'nao_declarado',
-    origem: opts.passagem?.origem ?? 'nao_declarada',
+    motivo_codigo: motivoGravado,
+    origem: origemGravada,
   });
 }
 
@@ -929,11 +1043,15 @@ async function corpoDaCentral(
   const idioma = opts.passagem?.idioma ?? (await idiomaDaOrganizacao(db, tenantId, opts.log));
   const t = (texto: string): string => traduzir(texto, idioma);
   const aviso = opts.avisoAoLead === undefined ? null : desfechoDaPassagem(opts.avisoAoLead);
+  // O código técnico fica fora da LINHA (a coluna é traduzida pela tela), mas a
+  // Central o lê no instante: o corte de 24 h do #5793 não tem valor novo no
+  // vocabulário fechado e precisa de uma frase de gente mesmo assim.
+  const porque = opts.avisoAoLead?.avisado === false ? opts.avisoAoLead.porque : null;
   if (opts.passagem === undefined) {
-    const linha = linhaDoAvisoAoCliente(aviso, t);
+    const linha = linhaDoAvisoAoCliente(aviso, t, porque);
     return [`${t('Motivo')}: ${opts.reason}.`, ...(linha === null ? [] : [linha])].join(' · ');
   }
-  return corpoCurtoDoAviso({ motivoCodigo: opts.passagem.motivoCodigo, aviso }, t);
+  return corpoCurtoDoAviso({ motivoCodigo: opts.passagem.motivoCodigo, aviso, porque }, t);
 }
 
 /**

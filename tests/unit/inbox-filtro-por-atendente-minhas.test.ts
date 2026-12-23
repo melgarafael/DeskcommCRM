@@ -41,6 +41,39 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: GERENTE } }, error: null }) },
     from: () => consulta(),
+    /**
+     * #4325, causa 1 — o badge passou a sair de `fn_inbox_contagens`. O dublê
+     * imita só o que ESTE arquivo mede: `mine` ignora o atendente escolhido
+     * (`p_usuario`) e `all` o aplica (`p_atendente`). A régua inteira da função
+     * — pessoal, pré-filtro do comando, teto das pastas — é provada em Postgres
+     * por `tests/invariants/contagens-em-uma-passada.test.ts`.
+     */
+    rpc: async (nome: string, argumentos: Record<string, unknown>) => {
+      if (nome !== "fn_inbox_contagens") throw new Error(`rpc inesperado: ${nome}`);
+      const atendente = (argumentos.p_atendente ?? null) as string | null;
+      const daOrg = linhas.filter((l) => l.organization_id === argumentos.p_org);
+      return {
+        data: {
+          fila: 0,
+          automatico: 0,
+          mine: daOrg.filter(
+            (l) => l.assigned_to_user_id === argumentos.p_usuario && l.status !== "archived",
+          ).length,
+          all: daOrg.filter(
+            (l) =>
+              (atendente === null || l.assigned_to_user_id === atendente) &&
+              l.status !== "archived",
+          ).length,
+          closed: 0,
+          closed_truncada: false,
+          archived: 0,
+          archived_truncada: false,
+          pessoal: 0,
+          por_fila: {},
+        },
+        error: null,
+      };
+    },
   }),
 }));
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: async () => ({ id: GERENTE }) }));
@@ -49,13 +82,8 @@ vi.mock("@/lib/auth/require-role", () => ({
 }));
 vi.mock("@/lib/channels/desativado", () => ({ idsDosCanaisDesativados: async () => [] }));
 vi.mock("@/lib/ai/agents/org-tem-automatico", () => ({ orgTemAutomatico: async () => false }));
-// `idsDeContatosPessoaisVisiveis` (#4434) é novo no handler, e a rota de counts
-// o chama em TODA leitura: sem ele no dublê o vitest explode antes do caso.
-// Vazio é o cenário destes arquivos — nenhum contato pessoal marcado.
-vi.mock("@/app/api/v1/conversations/_handler", () => ({
-  idsDeContatosPessoais: async () => [],
-  idsDeContatosPessoaisVisiveis: async () => [],
-}));
+// O corte de pessoal agora é o campo calculado `contato_pessoal` (9765) dentro
+// do RPC `fn_inbox_contagens`; não há mais mock de `_handler` com listas de ids.
 
 const { GET } = await import("@/app/api/v1/conversations/counts/route");
 
@@ -70,6 +98,9 @@ const conversa = (dono: string): Linha => ({
   assigned_to_user_id: dono,
   status: "open",
   comando_da_conversa: "humano",
+  // Campo calculado 9765: este cenário não tem pessoal.
+  contato_pessoal: false,
+  contato_dono_pessoal: null,
 });
 
 describe("filtro por atendente — o badge de Minhas espelha a aba Minhas", () => {

@@ -19,18 +19,20 @@ ser fonte sem ninguém decidir isso.
 | arquivo | escopo |
 |---|---|
 | `atendimento-alerta-humano-nome-informado.architecture.json` | aviso interno por episódio, reserva sem reenvio incerto, nome selecionado pela ferramenta com escopo inbound e ficha vazia; limites da timeline declarados |
+| `idioma-interface-en.architecture.json` | idioma EN nas telas principais: registro, preferência, catálogo, fallback e data |
 | `apresentacao-do-catalogo.architecture.json` | apresentação de produto pela IA, opcional por empresa: chave, seção, ferramenta no turno, snapshot, retomada e envio em ordem |
 | `catalogo-de-modelos.architecture.json` | descoberta diária de modelos nativos OpenAI/Anthropic via Models.dev, conciliação OpenRouter, seletores e auditoria |
 | `lista-de-espera.architecture.json` | módulo opcional da agenda: vaga que abre, oferta atômica, aviso pelo caminho proativo, aceite pela agenda, recusa e vencimento chamam o próximo |
 | `etiquetas-paginadas.architecture.json` | vocabulário paginado, busca e sugestões nos editores do Inbox |
 | `nomes-internos-das-conexoes.architecture.json` | renomeação interna dos canais — cartões de WhatsApp, parceiro e redes sociais → rota tenant-aware → `channel_sessions.display_name` → cartões e seletores, com auditoria e sem alterar o nome público no provedor |
+| `canal-de-sms.architecture.json` | canal de SMS (#4415) — 14 peças, 17 arestas, 4 faixas; a conexão conferida na conta do fornecedor antes de gravar, a entrada assinada pela URL pública + formulário (sem URL falha fechado), o contato casado pelo telefone sem afirmar WhatsApp, e a desconexão que devolve o recebimento do número |
 | `conversoes-de-anuncios.architecture.json` | Purchase, etapas e LeadSubmitted por clique CTWA; entrega, livro de cliques e reprocessamento |
 | `prospeccao-nativa.architecture.json` | busca comercial, fila gradual, configuração conversacional persistente, sandbox e assistente de voz opcional |
 | `pre-go-live-whatsapp.architecture.json` | modo de teste por canal (issue #573): configuração administrativa, gate compartilhado, releitura no envio e validação pelo Inbox |
 | `app-da-meta-da-instalacao.architecture.json` | App da Meta da instalação (issue #850, migration 0257) — 10 peças, 12 arestas; a tela `/admin/meta` que grava a chave e mostra o token uma vez, o resolvedor que serve o par inteiro de UMA fonte (banco, com o `.env` de reserva) e por que Conexões só mostra o token quando ele veio do `.env` |
 | `agenda-camada-datas-dos-negocios.architecture.json` | camada de leitura das datas do funil na Agenda: 10 peças, 13 arestas; desligada de fábrica, a data no `where` com ordem e teto, e as **não-ligações declaradas** (não vira compromisso, não grava a escolha, não escreve no negócio) |
 | `agenda-google-sync.architecture.json` | fontes/destino por dono, tupla estável, três vias, claim/CAS e cobertura de calendário; presença e LGPD integradas |
-| `agenda-outlook.architecture.json` | aplicativo da instalação, conta de cada pessoa, releitura da janela e o espelho que ocupa os horários (#1754, somente leitura) |
+| `agenda-outlook.architecture.json` | aplicativo da instalação, conta de cada pessoa, releitura da janela o espelho que ocupa os horários e a publicação dos compromissos com volta e conflito (#1754) |
 | `encerramento-atendimento.architecture.json` | conversa/demanda independentes, mutex no inbound, origem imutável dos jobs, memória vigente e guardas antes dos efeitos |
 | `agent-turn.workflow.json` | Conversador e Operador, entregas determinísticas de Meet e respostas aprovadas; revisão humana ligada ao mesmo core e à cadeia de envio. O JSON é a fonte atual; o HTML é um render anterior |
 | `crm-vivo.architecture.json` | subsistema **CRM Vivo** — 24 peças, 44 arestas, 6 faixas |
@@ -57,6 +59,7 @@ ser fonte sem ninguém decidir isso.
 | `entrada-que-responde-antes.architecture.json` | a entrada do número oficial pelo provedor parceiro responde antes de processar — 11 peças, 14 arestas; o arquivo como caixa durável (sem a marca de aceita, 503), a ingestão no `after()` e no cron `webhook-replay` pela mesma função, e por que só mensagem nova entra por aqui |
 | `molde-de-ia.architecture.json` | molde de IA das empresas novas (migration 9096) — 17 peças, 23 arestas; a escolha em Recursos opcionais, a cópia por gatilho de `organizations` (o único ponto comum aos quatro caminhos de criação), o padrão decidido num lugar só (`fn_seed_org_llm_defaults`) e o laço de retorno: a auditoria da empresa nova aparece na página dela |
 | `mensagens-institucionais.architecture.json` | mensagens institucionais com `dispatch_mode = "institutional"` — escopo `messages:institutional`, bloqueio de `ai_agent`/`on_behalf`/`phone_number`, corte de conversa encerrada, preservação de fila/IA/relógios/unread no envio e nos ecos WAHA/Zernio, watchdog e selo visual na Inbox |
+| `canal-de-recados.architecture.json` | canal de recados — 19 peças, 29 arestas, 4 faixas; o arquivo assinado que a instalação busca (nunca empurrado), a régua única de quem vê, a busca só depois da estreia e com algum tipo ligado, e as **não-ligações declaradas** (nada volta para a equipe, sem cron, nenhum agente lê). Nasce dormente: sem chave embutida, nada é buscado |
 
 > **Esta tabela já apodreceu uma vez:** ela listava 8 mapas quando o disco tinha 9 — faltava
 > `indice-de-atrito`. Nenhum teste lê este README (o gate lê os `.json`), então mapa novo que
@@ -128,3 +131,14 @@ implementação, com a peça já meio pronta.
 ### Módulo opcional Amigo
 
 `amigo-api.architecture.json` liga a configuração e os formulários às ferramentas de IA, aos recibos duráveis, à projeção no CRM, à sincronização e à revalidação de lembretes — tudo atrás do módulo `amigo` (ADR-0002). Operação e limitações em [Amigo](../amigo-api.md).
+
+### Módulo opcional Hotelaria
+
+`hotelaria.architecture.json` liga o sistema do hotel (PMS, n8n) e a API ao webhook, aos adaptadores e ao tradutor, à `processarEntrega` (contato, reserva, negócio, recibo, avisos), ao `event_log` e ao motor de automações que fala com o hóspede pelo WhatsApp; e as leituras: painel do dia, bloco Hospedagem, ferramentas da IA e estadia no turno. Tudo atrás do módulo `hotelaria` (ADR-0002) e da chave da empresa. Guia em [Hotelaria — adaptadores](../integracao/hotelaria-adaptadores.md).
+
+## Regra de fronteira de imports de `lib/`
+
+[fronteira-de-imports-de-lib.md](fronteira-de-imports-de-lib.md) escreve a direção de dependência
+entre as pastas de primeiro nível de `lib/`: o núcleo não importa de pasta de módulo opcional
+(`MODULOS_OPCIONAIS`), salvo as exceções declaradas com motivo. A regra é vigiada por
+`tests/unit/fronteira-de-imports-de-lib.test.ts`, cujo baseline só encolhe.

@@ -134,6 +134,8 @@ beforeEach(() => {
           filtros[`neq.${k}`] = v;
           return q;
         },
+        // lerRegrasDaEtapa declara a ordem (#5359); o dublê só encadeia.
+        order: () => q,
         limit: () =>
           tabela === "google_ads_reporting_accounts" ||
           tabela === "google_ads_conversion_rules" ||
@@ -717,6 +719,26 @@ describe("qualificação por etapa", () => {
         }),
       }),
       expect.anything(),
+    );
+  });
+
+  it("a nova tentativa da mesma mudança de etapa leva a escolha da regra (#5391)", async () => {
+    // O primeiro envio falha de passagem; a mesma `lead.stage_changed` roda de
+    // novo e cai no ramo de registro existente. A escolha vem da regra de
+    // agora — sem ela a nova tentativa sairia com o padrão.
+    config = { ...config!, identificadores: ["ph", "em"] };
+    mocks.enviar.mockResolvedValueOnce({ tipo: "transitorio", detalhe: "rede" });
+    expect(await conversaoDeQualificacaoHandler.handle(row)).toMatchObject({ status: "retry" });
+    expect(mocks.enviar).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ identificadores: ["ph", "em"] }),
+    );
+
+    expect(await conversaoDeQualificacaoHandler.handle(row)).toMatchObject({ status: "ok" });
+    expect(mocks.enviar).toHaveBeenCalledTimes(2);
+    expect(mocks.enviar).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ identificadores: ["ph", "em"] }),
     );
   });
 

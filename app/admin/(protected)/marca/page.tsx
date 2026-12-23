@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { AtalhosDoMenuDaInstalacao } from "./_atalhos-do-menu";
 import { CssPersonalizado } from "./_css-personalizado";
 import { TemaDaPlataforma } from "./_tema-da-plataforma";
 import { loadAuthUser } from "@/lib/auth/server";
@@ -8,6 +9,7 @@ import {
   cssPersonalizadoEscuroDaInstalacao,
   validarCssPersonalizado,
 } from "@/lib/branding/css-personalizado";
+import { atalhosDoMenu } from "@/lib/branding/atalhos-do-menu-leitura";
 import { marcaDaInstalacao } from "@/lib/branding/instalacao";
 import { logoDaCamada } from "@/lib/branding/logo";
 import { REGUA_DO_PRODUTO } from "@/lib/branding/regua-do-produto";
@@ -71,13 +73,14 @@ export default async function Page() {
   if (!usuario?.is_platform_admin) notFound();
   const idioma = normalizarIdioma(usuario.locale);
 
-  const [linha, cssPersonalizado, cssPersonalizadoEscuro, temasInstalados, temaEscolhido] =
+  const [linha, cssPersonalizado, cssPersonalizadoEscuro, temasInstalados, temaEscolhido, atalhos] =
     await Promise.all([
       marcaDaInstalacao(),
       cssPersonalizadoDaInstalacao(),
       cssPersonalizadoEscuroDaInstalacao(),
       temasInstaladosDaPlataforma(),
       idDoTemaDaPlataforma(),
+      atalhosDoMenu(),
     ]);
   // Cada campo com o SEU escopo: é o mesmo prefixo que o layout aplica, então a
   // tela relata exatamente o que está valendo (ou o erro do campo certo).
@@ -151,6 +154,8 @@ export default async function Page() {
         erroAtual={validacaoCss.erro}
         erroAtualEscuro={validacaoCssEscuro.erro}
       />
+      {/* Atalhos externos no menu: aparência da instalação, como o CSS e o tema. */}
+      <AtalhosDoMenuDaInstalacao gravados={atalhos} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -25,6 +25,10 @@ import { CRMSidePanel } from "@/components/inbox/CRMSidePanel";
  *  2) quem está abaixo do piso (viewer) VÊ o valor e NÃO recebe input;
  *  3) campo vazio não apaga o valor existente em silêncio: nada é enviado;
  *  4) texto inválido também não apaga: nada é enviado e o aviso aparece.
+ *
+ * Com a #5124 (doc 413, resposta B) o campo passou a se chamar "Valor previsto"
+ * e só existe enquanto o negócio não tem venda; com venda, fica só o bloco
+ * Vendas, com "Registrar venda" e a soma (casos 5 e 6).
  */
 
 // O piso de escrita do card é `agent` (`PATCH /api/v1/leads/[id]`,
@@ -149,6 +153,26 @@ describe("painel do inbox — quem pode apagar venda (#5087)", () => {
 });
 
 describe("painel do inbox — valor do negócio editável", () => {
+  it("nome do contato longo trunca com reticências e guarda o nome inteiro no title (#6269)", async () => {
+    renderPainel();
+    const cartao = await screen.findByTestId("inbox-contato");
+    const nome = within(cartao).getByText("Fulana");
+    const classes = (nome.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+    // O aside não rola mais para o lado (`overflow-x-hidden`): sem `truncate` +
+    // `min-w-0` um nome sem espaço é cortado na borda, sem reticências.
+    expect(classes).toContain("truncate");
+    expect(classes).toContain("min-w-0");
+    expect(nome.getAttribute("title")).toBe("Fulana");
+  });
+
+  it("o campo de valor usa text-base no celular para não disparar o zoom do iOS (#6269)", async () => {
+    renderPainel();
+    const campo = await screen.findByTestId("inbox-valor-input");
+    const classes = (campo.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+    expect(classes).toContain("text-base");
+    expect(classes).toContain("md:text-xs");
+  });
+
   it("1. o campo aparece abaixo de 'Etapa do funil' e grava «1.234,56» como 123456 centavos", async () => {
     renderPainel();
     const user = userEvent.setup();
@@ -173,6 +197,48 @@ describe("painel do inbox — valor do negócio editável", () => {
     // Inteiro de centavos — nunca float (float no `int` do banco é 422).
     expect(Number.isInteger(enviado.value_cents)).toBe(true);
     expect(enviado.value_cents).toBe(123456);
+  });
+
+  it("keeps a newer estimate editable after the first save finishes", async () => {
+    const pending = Promise.withResolvers<void>();
+    patch.mockReturnValueOnce(pending.promise);
+    renderPainel();
+    const user = userEvent.setup();
+    const field = await screen.findByTestId("inbox-valor-input");
+    const save = screen.getByTestId("inbox-valor-salvar");
+    await user.clear(field);
+    await user.type(field, "120");
+    await user.click(save);
+    await waitFor(() => expect(save).toBeDisabled());
+
+    await user.clear(field);
+    await user.type(field, "235,75");
+    get.mockResolvedValue(resumo([{ ...NEGOCIO, value_cents: 12000 }]));
+    pending.resolve();
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(screen.getByTestId("inbox-valor-input")).toHaveValue("235,75");
+    expect(patch).toHaveBeenCalledOnce();
+
+    await user.click(save);
+    await waitFor(() => expect(patch).toHaveBeenNthCalledWith(2, "/api/v1/leads/l-1", { value_cents: 23575 }));
+  });
+
+  it("blocks a second save via Enter while the Save button is disabled", async () => {
+    const pending = Promise.withResolvers<void>();
+    patch.mockReturnValueOnce(pending.promise);
+    renderPainel();
+    const user = userEvent.setup();
+    const field = await screen.findByTestId("inbox-valor-input");
+    const save = screen.getByTestId("inbox-valor-salvar");
+    await user.clear(field);
+    await user.type(field, "120{Enter}");
+    await waitFor(() => expect(save).toBeDisabled());
+    await user.keyboard("{Enter}");
+    pending.resolve();
+    await waitFor(() => expect(save).toBeEnabled());
+
+    expect(patch).toHaveBeenCalledOnce();
+    expect((field as HTMLInputElement).value).toContain("120,00");
   });
 
   it("2. quem está abaixo do piso vê o valor e NÃO recebe input", async () => {
@@ -212,5 +278,29 @@ describe("painel do inbox — valor do negócio editável", () => {
 
     await new Promise((r) => setTimeout(r, 50));
     expect(patch).not.toHaveBeenCalled();
+  });
+});
+
+describe("painel do inbox — Valor previsto só enquanto não há venda (#5124, doc 413 B)", () => {
+  it("5. sem venda: 'Valor previsto' com Salvar, e o bloco de vendas logo abaixo", async () => {
+    renderPainel();
+    const bloco = await screen.findByTestId("inbox-valor-do-negocio");
+    expect(bloco.textContent).toContain("Valor previsto (R$)");
+    const campo = screen.getByTestId("inbox-valor-input");
+    const vendas = within(bloco).getByTestId("vendas-do-negocio");
+    expect(campo.compareDocumentPosition(vendas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // O "+" ao lado do campo saiu: a porta de registrar é o botão do bloco.
+    expect(screen.queryByTestId("inbox-valor-registrar-venda")).toBeNull();
+  });
+
+  it("6. com venda registrada: o campo some e fica só o bloco de vendas", async () => {
+    get.mockResolvedValue(resumo([{ ...NEGOCIO, valor_pelas_vendas: true }]));
+    renderPainel();
+    const bloco = await screen.findByTestId("inbox-valor-do-negocio");
+    expect(within(bloco).getByTestId("vendas-do-negocio")).toBeTruthy();
+    expect(screen.queryByTestId("inbox-valor-input")).toBeNull();
+    expect(screen.queryByTestId("inbox-valor-salvar")).toBeNull();
+    expect(screen.queryByTestId("inbox-valor-somente-leitura")).toBeNull();
+    expect(bloco.textContent).not.toContain("Valor previsto");
   });
 });

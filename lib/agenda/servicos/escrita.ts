@@ -7,6 +7,7 @@ import { claimOfJob } from "@/lib/agent-engine/queue/claim";
 import { googleRpc } from "../google/sync-store";
 import { MOTIVOS_DO_SERVICO } from "./consulta";
 import { traduzErroResponsaveis } from "@/lib/agenda/responsaveis";
+import { logger } from "@/lib/logger";
 
 /** Origem interna. Não há um campo de ferramenta que permita fornecer esta autorização. */
 export function execucaoDoServico() {
@@ -61,8 +62,20 @@ export async function rpcDoServico(db: SupabaseClient, ctx: HandlerCtx, name: st
     const nomeado = traduzErroResponsaveis(e, ctx.requestId);
     if (nomeado) throw nomeado;
     const reason = e.message ?? "";
+    // O ID QUE A TELA MOSTRA SÓ LEVA À CAUSA SE A CAUSA FOR REGISTRADA (#5661).
+    // Até aqui a recusa do banco era descartada: o operador lia
+    // "…ID: <request id>" e nem ele nem quem administra a instalação tinha onde
+    // procurar o motivo. O cru mora AQUI, no log — a tela recebe a frase.
+    logger.error("[agenda.servicos] recusa do banco", {
+      requestId: ctx.requestId, rpc: name, code: e.code ?? null, motivo: reason,
+    });
+    // Motivo desconhecido continua genérico, mas leva o CÓDIGO técnico junto:
+    // é o que a pessoa consegue relatar. Texto de SQL não vai para a tela —
+    // nome de constraint e de tabela não é linguagem de quem marca horário —,
+    // então o que não é um código vira o SQLSTATE.
+    const tecnico = /^[a-z0-9_]{3,64}$/.test(reason) ? reason : (e.code ?? "desconhecido");
     throw new ApiError(e.code === "42501" ? 403 : e.code === "P0002" ? 404 : e.code === "PT409" || e.code === "40001" ? 409 : 422,
       e.code === "42501" ? "forbidden" : e.code === "P0002" ? "not_found" : "validation_failed", undefined, ctx.requestId,
-      MOTIVOS_DO_SERVICO[reason] ?? "Não foi possível concluir a reserva. Confira o pedido e consulte os horários novamente.");
+      MOTIVOS_DO_SERVICO[reason] ?? `Não foi possível concluir a reserva. Confira o pedido e consulte os horários novamente. (motivo: ${tecnico})`);
   }
 }

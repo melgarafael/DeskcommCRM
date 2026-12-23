@@ -22,7 +22,7 @@ import type { AuditAction } from "@/lib/audit/actions";
 import { invalidarOrg } from "@/lib/auth/cache-curto";
 import { textoDoAviso, type TextoDoAviso } from "@/lib/cobranca/avisos";
 import { toleranciaDias } from "@/lib/cobranca/configuracao";
-import { primeiroPagamentoPendente } from "@/lib/cobranca/contratacao";
+import { primeiroPagamentoConfirmado, primeiroPagamentoPendente } from "@/lib/cobranca/contratacao";
 import { enviarAvisoAosAdmins } from "@/lib/cobranca/emails";
 import { aplicarLeitura } from "@/lib/cobranca/estado";
 import { SEM_TROCA } from "@/lib/cobranca/prorata";
@@ -95,7 +95,7 @@ interface Linha {
 
 const SUSPENSAO_DE_COBRANCA: TipoDeSuspensao = "cobranca";
 const MOTIVO_DA_SUSPENSAO = "Falta de pagamento";
-const emData = (v: string | null) => (v === null ? null : new Date(v));
+const emData = (v: string | null | undefined) => (v == null ? null : new Date(v));
 const emTexto = (d: Date | null) => (d === null ? null : d.toISOString());
 
 async function lerLinha(admin: SupabaseClient, orgId: string): Promise<Linha | null> {
@@ -247,7 +247,16 @@ export async function sincronizar(
       provedor_assinatura_id: r.provedorAssinaturaId,
       assinaturas_vivas: r.assinaturasVivas,
       relida_em: lidoEm.toISOString(),
-      ...(linha.pagamento_inicial_pendente && situacao.existe ? { pagamento_inicial_pendente: false } : {}),
+      // A entrada paga (#5800) NÃO é zerada aqui: quem espera o primeiro
+      // pagamento é justamente quem não tem período pago, então a marca é o
+      // único lugar onde "este pagamento é o primeiro" sobrevive até a régua.
+      // Ela sai em `reconhecerEntradaPaga`, depois do aviso — assim a rodada que
+      // reativar primeiro (sinal ou cron) escolhe o texto certo. Exceção: quando
+      // o provedor não devolve período pago, a marca não guardaria informação
+      // nenhuma e é zerada aqui, como antes.
+      ...(linha.pagamento_inicial_pendente && situacao.existe && situacao.periodoPagoDesde == null
+        ? { pagamento_inicial_pendente: false }
+        : {}),
       ultimo_erro: r.ultimoErro,
       ultimo_erro_em: r.ultimoErro === null ? null : lidoEm.toISOString(),
       link_de_pagamento: situacao.linkDePagamento,
@@ -393,6 +402,7 @@ export async function aplicarRegua(
       ultimoAvisoEm: emData(linha.ultimo_aviso_em),
       relidaEm: emData(linha.relida_em),
       entradaPendente: primeiroPagamentoPendente(linha),
+      periodoPagoDesde: emData(linha.periodo_pago_desde),
     },
     { status: org.status, suspendedKind: org.suspended_kind },
     agora,
@@ -415,7 +425,12 @@ export async function aplicarRegua(
     if (error) throw new Error(`cobranca: transição de tempo não gravada (${error.code ?? "sem_codigo"})`);
     if (!gravou) return "nada";
     if (decisao.estado !== linha.estado) {
-      auditar("cobranca.estado_mudou", orgId, { de: linha.estado, para: decisao.estado, status_bruto: "regua:fim_do_teste" });
+      auditar("cobranca.estado_mudou", orgId, {
+        de: linha.estado,
+        para: decisao.estado,
+        // Sem provedor, `ativa` só vira `em_atraso` pelo fim do período pago à mão (#5430).
+        status_bruto: linha.estado === "ativa" ? "regua:fim_do_periodo_pago" : "regua:fim_do_teste",
+      });
     }
   }
 
@@ -425,6 +440,11 @@ export async function aplicarRegua(
   const acao = decisao.acao;
   switch (acao.tipo) {
     case "nada":
+      // #5800: o primeiro pagamento pode chegar numa passada em que não há o que
+      // reativar — a empresa já foi liberada por outro caminho (painel, rodada
+      // concorrente) e o aviso já saiu por lá. A entrada é reconhecida aqui para
+      // a linha não ficar "aguardando o primeiro pagamento" com a empresa ativa.
+      if (primeiroPagamentoConfirmado(linha)) await reconhecerEntradaPaga(admin, orgId, agora);
       return "nada";
     case "reativar": {
       const { data, error } = await admin.rpc("fn_reativar_organizacao", {
@@ -439,9 +459,21 @@ export async function aplicarRegua(
       // admin/cobranca/conexao. Pelo webhook do provedor ela roda no worker
       // (`sinal.handler` via event_log), e lá o teto do app segue sendo o TTL.
       invalidarOrg(orgId);
-      if (!mudou(data)) return "nada";
+      // #5800: a entrada paga e o atraso quitado liberam a empresa pelo MESMO
+      // caminho, e o texto é o único que difere. Quem pagou a entrada nunca viu
+      // o produto funcionar: "tudo voltou a funcionar" e "as conversas da
+      // suspensão" descrevem uma perda que ele não teve.
+      const primeiroPagamento = primeiroPagamentoConfirmado(linha);
+      if (!mudou(data)) {
+        // Outra rodada (cron, painel) reativou primeiro — ela mandou o aviso.
+        // Se esta era a entrada paga, a marca sai aqui para a linha não ficar
+        // "aguardando o primeiro pagamento" com a empresa já liberada.
+        if (primeiroPagamento) await reconhecerEntradaPaga(admin, orgId, agora);
+        return "nada";
+      }
       auditar("cobranca.org_reativada", orgId, { motivo: "pagamento_confirmado" });
-      await enviar(admin, { id: orgId, idioma }, textoDoAviso("liberada", { ...contexto, data: null, origem: "atraso" }), null);
+      await enviar(admin, { id: orgId, idioma }, textoDoAviso(primeiroPagamento ? "primeiro_pagamento" : "liberada", { ...contexto, data: null, origem: "atraso" }), null);
+      if (primeiroPagamento) await reconhecerEntradaPaga(admin, orgId, agora);
       return "reativar";
     }
     case "suspender": {
@@ -482,6 +514,21 @@ export async function aplicarRegua(
       return "cancelar_no_provedor";
     }
   }
+}
+
+/**
+ * A entrada paga foi reconhecida (#5800): o primeiro pagamento deixa de estar
+ * pendente na linha. Só acontece DEPOIS do aviso — é o que faz o texto da
+ * liberação sobreviver à corrida entre o sinal e a rodada do cron. Falha aqui
+ * não desfaz a reativação nem engole o e-mail: a próxima passada da régua
+ * reconhece a marca (empresa já ativa, `mudou` falso).
+ */
+async function reconhecerEntradaPaga(admin: SupabaseClient, orgId: string, agora: Date): Promise<void> {
+  const { error } = await admin
+    .from("cobranca_assinaturas")
+    .update({ pagamento_inicial_pendente: false, updated_at: agora.toISOString() })
+    .eq("organization_id", orgId);
+  if (error) logger.warn("cobranca.entrada_paga_nao_reconhecida", { organization_id: orgId, codigo: error.code ?? null });
 }
 
 function reservaEmAndamento(linha: Linha, agora: Date): boolean {

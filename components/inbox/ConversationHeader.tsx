@@ -1,5 +1,5 @@
 "use client";
-import { useState, type RefObject } from "react";
+import { useEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import Link from "next/link";
 import {
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { RotuloDoCanal } from "@/components/channels/RotuloDoCanal";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -48,7 +49,7 @@ import { comandoDaConversa, ROTULO_DO_MOTIVO } from "@/lib/inbox/comando-da-conv
 import { ReassignDialog } from "@/components/inbox/ReassignDialog";
 import { SnoozeButton } from "@/components/inbox/SnoozeButton";
 import { DialogoDeConvite, ParticipantesDaConversa } from "@/components/inbox/ParticipantesDaConversa";
-import { DialogoMoverParaFila, ItemMoverParaFila } from "@/components/inbox/MoverParaFila";
+import { DialogoMoverParaFila, ItemMoverParaFila, podeMoverParaFila } from "@/components/inbox/MoverParaFila";
 import { DialButton } from "@/components/voice/DialButton";
 import { VideoCallButton } from "@/components/inbox/VideoCallButton";
 import { ItemReservarServico, ReservarServicoNaConversa } from "@/components/agenda/ReservarServicoNaConversa";
@@ -58,6 +59,7 @@ import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { useEnderecoDaResposta } from "@/hooks/inbox/useEnderecoDaResposta";
 import { rotuloDoCanalDaConversa } from "@/lib/channels/estado";
+import { conversaSemMensagemDireta } from "@/lib/inbox/travas-do-composer";
 
 interface Props {
   conversation: ConversationWithContact;
@@ -82,6 +84,12 @@ interface Props {
   onAbrirFicha?: (porta: HTMLElement) => void;
   /** Se a gaveta está aberta — vira o `aria-expanded` da porta. */
   fichaAberta?: boolean;
+  /**
+   * O instante da tela (#6512), vindo do layout: o selo da janela de 24h e o
+   * botão de vídeo dizem "fechada há…" a partir dele, para o primeiro render
+   * bater com o HTML do servidor. Ausente = relógio local (teste isolado).
+   */
+  agora?: Date;
 }
 
 /**
@@ -110,6 +118,62 @@ const STATUS_LABEL: Record<string, string> = {
   archived: "Arquivada",
 };
 
+/**
+ * AS DUAS CERCADAS DO ATALHO DA BUSCA (#5978, item 2).
+ *
+ * `Ctrl+F`/`Cmd+F` é o gesto que a pessoa TENTA para buscar dentro da conversa,
+ * e o que ele abria era o "localizar" do navegador — que só alcança o que está
+ * pintado na tela e ignora as mensagens que o fio ainda não carregou. O atalho
+ * faz o MESMO que o clique na lupa; o que estas duas funções garantem é que ele
+ * não atropele nada que já existia:
+ *
+ *   1. **Campo de texto focado não é sequestrado.** Quem está escrevendo (ou
+ *      corrigindo o termo da busca) pode querer o localizar do navegador, e
+ *      trocar o gesto por um campo que filtra mensagens seria uma armadilha
+ *      muda — o texto digitado iria para outro lugar.
+ *   2. **Diálogo aberto não é atravessado.** Fechar/Arquivar, o convite e a
+ *      reserva são modais: abrir a busca POR BAIXO deles deixaria a pessoa
+ *      digitando num campo que ela não vê. O Radix só monta o conteúdo do
+ *      diálogo com ele aberto, então a pergunta ao documento basta.
+ */
+function focoEstaEmCampoDeTexto(): boolean {
+  const alvo = document.activeElement;
+  if (!(alvo instanceof HTMLElement)) return false;
+  if (alvo.isContentEditable) return true;
+  return alvo.tagName === "INPUT" || alvo.tagName === "TEXTAREA" || alvo.tagName === "SELECT";
+}
+
+function haDialogoAberto(): boolean {
+  return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+}
+
+/**
+ * CELULAR DEITADO (altura curta E dedo, `(max-height: 600px) and (pointer: coarse)`):
+ * a barra do chat guarda só
+ * o essencial e o resto vai para o menu ⋯, e o cabeçalho perde as linhas que
+ * não são identidade.
+ *
+ * `useSyncExternalStore` e não `useEffect` + `useState`: a primeira pintura já
+ * sai certa (o `getServerSnapshot` diz "não"), sem efeito depois da hidratação
+ * — o mesmo motivo de o layout não usar `useMediaQuery` em JS.
+ *
+ * `pointer: coarse` e não só a altura: um notebook com escala de 150 % ou
+ * zoom fica com ~600 px úteis no navegador, e a altura sozinha tirava dele
+ * Transferir/Fechar da barra. Ponteiro fino = barra inteira, como antes.
+ */
+function useAlturaCurta(): boolean {
+  return useSyncExternalStore(
+    (aoMudar) => {
+      if (typeof window === "undefined" || !window.matchMedia) return () => {};
+      const mq = window.matchMedia("(max-height: 600px) and (pointer: coarse)");
+      mq.addEventListener("change", aoMudar);
+      return () => mq.removeEventListener("change", aoMudar);
+    },
+    () => (typeof window !== "undefined" && !!window.matchMedia ? window.matchMedia("(max-height: 600px) and (pointer: coarse)").matches : false),
+    () => false,
+  );
+}
+
 export function ConversationHeader({
   conversation,
   onAbrirConversa,
@@ -118,6 +182,7 @@ export function ConversationHeader({
   botaoBuscaRef,
   onAbrirFicha,
   fichaAberta,
+  agora,
 }: Props) {
   const t = useT();
   const { user, activeOrg } = useAuth();
@@ -132,6 +197,7 @@ export function ConversationHeader({
   // "Existe automático nesta org?" — sem isto o selo afirmava que o robô estava
   // atendendo em instalação que nunca configurou agente nenhum.
   const automaticoDaOrg = useAutomaticoAtivo();
+  const alturaCurta = useAlturaCurta();
   const [reassignOpen, setReassignOpen] = useState(false);
   const [confirmFecharOpen, setConfirmFecharOpen] = useState(false);
   /**
@@ -200,7 +266,18 @@ export function ConversationHeader({
    * por OUTRA pessoa também (é o gesto de reatribuir). O que sai é só o botão
    * que não faz nada.
    */
-  const podeAssumir = isOpen && !isMineAssigned;
+  //
+  // E a conversa de OUTRA pessoa chega aqui com status `claimed` — é o que a
+  // própria `fn_conversation_assign` grava ao assumir —, não `open`. Com só
+  // `isOpen`, o "gesto de reatribuir" descrito acima nunca aparecia: o vendedor
+  // não conseguia pegar a conversa que estava com a recepção, e "Transferir
+  // para…" tira quem clica da lista (é para passar a OUTRA pessoa). A rota
+  // `claim` já aceita esse caso pelo `expected_assignee`; faltava o botão.
+  const deOutraPessoa =
+    conversation.assigned_to_user_id != null &&
+    !isMineAssigned &&
+    !["closed", "archived", "resolved"].includes(status);
+  const podeAssumir = (isOpen || deOutraPessoa) && !isMineAssigned;
 
   // Marcar/desmarcar pessoal (spec 21, etapa 15 — botão no cabeçalho).
   //
@@ -252,6 +329,37 @@ export function ConversationHeader({
   // leitura-só, porque a ordem dos hooks não pode mudar entre renderizações.
   const enderecoDaResposta = useEnderecoDaResposta(conversation.id, conversation.last_inbound_at ?? null);
   const endereco = enderecoDaResposta.data?.data ?? null;
+
+  /**
+   * O ATALHO DA BUSCA (#5978, item 2) — o mesmo `onBuscar` que a lupa chama.
+   *
+   * A lupa existia desde a #1793 e passava despercebida: um membro só a achou
+   * dois meses depois (relato da comunidade). O atalho é a porta que ele tentou
+   * primeiro, e é o que o `title` do botão passa a anunciar.
+   *
+   * Sem `onBuscar` — cabeçalho montado por tela que não tem busca — não existe
+   * atalho. Em leitura-só também não: ali a lupa nem é desenhada, e um atalho
+   * que abre um campo invisível seria pior que nenhum.
+   *
+   * Com a busca JÁ aberta o atalho não a fecha: `Ctrl+F` é gesto de ABRIR, e
+   * quem fecha é a lupa (o X) e o Esc. O `preventDefault` continua, para o
+   * "localizar" do navegador não abrir por cima do campo nenhum.
+   */
+  const leituraSo = user.support?.access_mode === "support_readonly";
+  useEffect(() => {
+    if (!onBuscar || leituraSo) return;
+    const abrir = onBuscar;
+    function aoTeclar(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "f") return;
+      if (focoEstaEmCampoDeTexto() || haDialogoAberto()) return;
+      event.preventDefault();
+      if (buscaAberta) return;
+      abrir();
+    }
+    window.addEventListener("keydown", aoTeclar);
+    return () => window.removeEventListener("keydown", aoTeclar);
+  }, [onBuscar, buscaAberta, leituraSo]);
 
   /**
    * QUEM MANDA, uma pergunta com uma resposta.
@@ -317,7 +425,9 @@ export function ConversationHeader({
    * ninguém pediu para reabrir. Oferecer uma ação que não deveria acontecer é
    * pior que não oferecer nenhuma.
    */
-  const podeDevolver = travaVigente;
+  // Conversa sem mensagem direta (comentário do YouTube) não volta ao
+  // automático: a IA não tem por onde responder ali.
+  const podeDevolver = travaVigente && !conversaSemMensagemDireta(conversation);
   /**
    * PAUSAR só aparece quando pausar é um gesto DIFERENTE de assumir.
    *
@@ -378,7 +488,7 @@ export function ConversationHeader({
     // fileira que rola na horizontal — a mesma régua de não esconder ação, sem
     // pagar em altura. `py-2` pelo mesmo motivo: cada pixel de altura ali é
     // tirado da conversa.
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-background px-3 py-2 md:gap-3 md:px-4 md:py-3">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-background px-3 py-2 md:gap-3 md:px-4 md:py-3 [@media(max-height:600px)_and_(pointer:coarse)]:py-1 [@media(max-height:600px)_and_(pointer:coarse)]:md:py-1">
       {/* FAIXA DA CARTEIRA (#2591, regra 2): "este cliente pertence à carteira de
           A". `w-full` a põe numa linha própria acima da identidade, sem disputar
           espaço com a barra de ações — a faixa só existe quando o dono é OUTRA
@@ -390,15 +500,21 @@ export function ConversationHeader({
         <div className="flex min-w-0 items-center gap-1.5">
           <ChannelLogo channel={conversation.channel_sessions} size={20} />
           <h2 className="min-w-0 truncate text-sm font-semibold" title={displayName}>{displayName}</h2>
-          <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-[10px]">
+          <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-xs">
             {t(STATUS_LABEL[status] ?? status)}
           </Badge>
+          {conversation.metadata?.origem_da_conversa === "comentario_do_youtube" && (
+            <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-xs">
+              {t("Comentário público do YouTube")}
+            </Badge>
+          )}
           {/* Ao lado do estado, não escondido num painel: a pergunta "dá para
               escrever agora?" se faz ANTES de digitar, não depois de receber um
               `failed` com um código de cinco dígitos. */}
           <JanelaSelo
             provider={conversation.channel_sessions?.provider ?? null}
             lastInboundAt={conversation.last_inbound_at}
+            agora={agora}
           />
           {/* #2383: O CANAL DESTA CONVERSA, NO CABEÇALHO — a acepção que faltava
               da issue: a lista já dizia por onde a conversa entrou, a conversa
@@ -416,14 +532,13 @@ export function ConversationHeader({
               não-WA) não há rótulo nenhum e esta barra fica exatamente como
               estava — o badge é acréscimo, não substituição. */}
           {rotuloCanal && (
-            <Badge
-              variant="outline"
-              className="h-4 min-w-0 max-w-[9rem] truncate px-1.5 text-[10px]"
+            // #5469: a MESMA cor da linha da Inbox, tirada do id do canal.
+            <RotuloDoCanal
+              canalId={conversation.channel_session_id}
+              nome={rotuloCanal}
               title={`${t("Entrou por")} ${rotuloCanal}`}
-              data-testid="canal-da-conversa"
-            >
-              <span className="truncate">{rotuloCanal}</span>
-            </Badge>
+              testid="canal-da-conversa"
+            />
           )}
         </div>
 
@@ -446,7 +561,7 @@ export function ConversationHeader({
         {phone && (
           // No celular o telefone sai: cada linha do cabeçalho é altura tirada
           // do fio, e o número continua na Ficha.
-          <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground max-md:hidden">
+          <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground max-md:hidden [@media(max-height:600px)_and_(pointer:coarse)]:hidden">
             <Phone size={11} weight="regular" aria-hidden /> {phone}
           </p>
         )}
@@ -460,7 +575,7 @@ export function ConversationHeader({
           // inteiro: o `title` é onde ele continua legível quando o corte
           // acontece.
           <p
-            className="mt-0.5 min-w-0 truncate text-xs text-muted-foreground max-md:hidden"
+            className="mt-0.5 min-w-0 truncate text-xs text-muted-foreground max-md:hidden [@media(max-height:600px)_and_(pointer:coarse)]:hidden"
             data-testid="resposta-sai-por"
             title={`${t("A resposta sai por:")} ${phoneForDisplay(endereco.phone_number)}`}
           >
@@ -481,13 +596,13 @@ export function ConversationHeader({
           máscara apaga a borda direita para dizer que a fileira rola, e o `pr-8`
           deixa o último botão fora da máscara quando rolado até o fim. Tudo
           `max-md:` — no computador encolher a janela não é teclado. */}
-      <div className="flex min-w-0 flex-col items-end gap-1 max-md:w-full max-md:items-stretch max-md:group-data-[teclado-aberto]/conversa:hidden">
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5 max-md:flex-nowrap max-md:overflow-x-auto max-md:pb-1 max-md:pr-8 max-md:[&>*]:shrink-0 max-md:[mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)]">
+      <div className="flex min-w-0 flex-col items-end gap-1 [@media(max-height:600px)_and_(pointer:coarse)]:w-full [@media(max-height:600px)_and_(pointer:coarse)]:items-stretch max-md:w-full max-md:items-stretch max-md:group-data-[teclado-aberto]/conversa:hidden">
+      <div data-testid="barra-de-acoes-do-chat" className="flex min-w-0 flex-wrap items-center gap-1.5 [@media(max-height:600px)_and_(pointer:coarse)]:flex-nowrap [@media(max-height:600px)_and_(pointer:coarse)]:overflow-x-auto [@media(max-height:600px)_and_(pointer:coarse)]:[&>*]:shrink-0 max-md:flex-nowrap max-md:overflow-x-auto max-md:pb-1 max-md:pr-8 max-md:[&>*]:shrink-0 max-md:[mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)]">
         {/* Primeira da barra e sem rótulo escrito: é ferramenta de LEITURA, não
             ação de atendimento, e não muda de lugar com o estado da conversa.
             Só o ícone porque a barra já quebrou a caixa útil em 1280px uma vez
             (ver o comentário do interruptor abaixo). */}
-        {onBuscar && (
+        {onBuscar && !alturaCurta && (
           <Button
             ref={botaoBuscaRef}
             size="sm"
@@ -495,7 +610,11 @@ export function ConversationHeader({
             className="w-11 px-0 lg:w-8"
             onClick={onBuscar}
             aria-label={t("Buscar nesta conversa")}
-            title={t("Buscar nesta conversa")}
+            // O ATALHO NO `title` (#5978, item 2): a lupa continua só ícone
+            // pela decisão de espaço comentada acima, e o `title` é onde a
+            // ferramenta se apresenta. O `aria-label` NÃO muda — ele é o nome
+            // acessível que o e2e e a régua do #3003 procuram.
+            title={t("Buscar nesta conversa (Ctrl+F)")}
             data-testid="buscar-na-conversa"
             aria-expanded={buscaAberta}
           >
@@ -598,7 +717,7 @@ export function ConversationHeader({
             {retomar.isPending ? t("Devolvendo...") : t("Devolver ao automático")}
           </Button>
         )}
-        {!encerrada && (
+        {!encerrada && !alturaCurta && (
           <Button
             size="sm"
             variant="outline"
@@ -614,7 +733,7 @@ export function ConversationHeader({
             {t("Transferir")}
           </Button>
         )}
-        {!encerrada && (
+        {!encerrada && !alturaCurta && (
           <Button
             size="sm"
             variant="outline"
@@ -633,7 +752,7 @@ export function ConversationHeader({
             {t("Fechar")}
           </Button>
         )}
-        {encerrada && <Button size="sm" variant="outline" data-testid="acao-reabrir" disabled={reopen.isPending}
+        {encerrada && !alturaCurta && <Button size="sm" variant="outline" data-testid="acao-reabrir" disabled={reopen.isPending}
           // GUIA CURTA (#3003): o par de "Fechar" precisa da mesma clareza — o
           // rótulo não diz que a conversa volta a ser atendida.
           title={t("Reabre o atendimento desta conversa, que estava encerrada.")}
@@ -654,23 +773,6 @@ export function ConversationHeader({
             coluna está à vista. O invólucro carrega as classes de exibição
             porque `hidden` e `inline-flex` disputam a mesma propriedade e a
             ordem no CSS compilado não é a ordem escrita aqui. */}
-        {onAbrirFicha && (
-          <div className="hidden md:block xl:hidden">
-            <Button
-              size="sm"
-              variant="outline"
-              className="gap-1 px-2"
-              data-testid="acao-abrir-ficha"
-              title={t("Ficha do contato")}
-              aria-haspopup="dialog"
-              aria-expanded={fichaAberta ?? false}
-              onClick={(e) => onAbrirFicha(e.currentTarget)}
-            >
-              <IdentificationCard size={16} aria-hidden />
-              {t("Ficha")}
-            </Button>
-          </div>
-        )}
         {/* ─── O MENU ⋯ (#3003): o que NÃO é do dia a dia ──────────────────────
             A issue relata a confusão de quem está começando: a barra oferecia
             doze controles ao mesmo tempo e nenhum deles respondia "o que
@@ -704,7 +806,63 @@ export function ConversationHeader({
               <DotsThree size={16} weight="bold" aria-hidden />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-64" data-testid="menu-de-acoes-conteudo">
+          <DropdownMenuContent
+            // CELULAR DEITADO: o menu abre à ESQUERDA do botão, dentro da tela,
+            // com a altura do espaço livre e rolagem por dentro — Transferir,
+            // Fechar e Reabrir, que saíram da barra, ficam alcançáveis.
+            side={alturaCurta ? "left" : "bottom"}
+            align={alturaCurta ? "start" : "end"}
+            collisionPadding={8}
+            className={alturaCurta ? "w-52 max-h-[calc(100dvh-1rem)]" : "w-64"}
+            data-testid="menu-de-acoes-conteudo"
+          >
+            {/* CELULAR DEITADO: o que saiu da barra entra aqui, com o MESMO
+                gesto e os mesmos textos. Os `data-testid` levam o sufixo
+                `-menu` para não colidirem com os do botão da barra — a
+                `inbox-barra-enxuta-3003` afirma a união `barra ∪ menu`. */}
+            {alturaCurta && onBuscar && (
+              <DropdownMenuItem data-testid="buscar-na-conversa-menu" onSelect={() => onBuscar()}>
+                {t("Buscar nesta conversa")}
+              </DropdownMenuItem>
+            )}
+            {alturaCurta && !encerrada && (
+              <>
+                <DropdownMenuItem
+                  data-testid="acao-transferir-menu"
+                  title={t("Passa esta conversa para outro atendente. Se houver outro número conectado, dá para continuar o atendimento por ele.")}
+                  onSelect={() => setReassignOpen(true)}
+                >
+                  {t("Transferir")}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  data-testid="acao-fechar-menu"
+                  disabled={close.isPending}
+                  title={t("Encerra o atendimento. Depois você pode reabrir a conversa.")}
+                  onSelect={() => {
+                    setDevolverAoFechar(true);
+                    setConfirmFecharOpen(true);
+                  }}
+                >
+                  {t("Fechar")}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
+            {alturaCurta && encerrada && (
+              <>
+                <DropdownMenuItem
+                  data-testid="acao-reabrir-menu"
+                  disabled={reopen.isPending}
+                  title={t("Reabre o atendimento desta conversa, que estava encerrada.")}
+                  onSelect={() =>
+                    reopen.mutate({ conversation_id: conversation.id, expected_revision: conversation.service_revision })
+                  }
+                >
+                  {t("Reabrir")}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
             {/* Por onde entrar em contato com a pessoa. Era `xl:hidden` na barra
                 porque a partir de 1280px o painel de CRM tem um "Ver contato"
                 próprio; dentro do menu a duplicata não custa fileira nenhuma,
@@ -746,6 +904,7 @@ export function ConversationHeader({
               conversationId={conversation.id}
               provider={conversation.channel_sessions?.provider ?? null}
               lastInboundAt={conversation.last_inbound_at}
+              agora={agora}
               bloqueio={motivoDoContato(c, t)}
               encerrada={status === "closed"}
               comoItemDeMenu
@@ -842,8 +1001,9 @@ export function ConversationHeader({
                 // GUIA CURTA (#3003): "Arquivar" parece "guardar e pronto", e não é —
                 // numa conversa ainda aberta ele ENCERRA o atendimento (o diálogo de
                 // confirmação diz isso com todas as letras, e a guia diz antes dele).
-                // Ela NÃO some do inbox: sai da Fila e de Minhas, e segue em Todas e
-                // em Arquivadas (`tabToFilter` em InboxLayout).
+                // Ela NÃO some do inbox: sai da Fila, de Minhas e de Todas, e
+                // segue em Arquivadas (`tabToFilter` em InboxLayout) — de onde
+                // o botão Reabrir a devolve ao fluxo vivo (#5619).
                 title={t("Guarda a conversa na aba Arquivadas. Se ainda estiver aberta, o atendimento é encerrado.")}
                 onSelect={() => setConfirmArquivarOpen(true)}
               >
@@ -908,6 +1068,27 @@ export function ConversationHeader({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
+        {/* Depois do menu e não antes: no celular deitado a ficha é o último
+            botão da fileira (só o ícone, 40 px); nas demais larguras segue
+            como antes, com o texto "Ficha", entre o tablet e o monitor. */}
+        {onAbrirFicha && (
+          <div className="hidden md:block xl:hidden">
+            <Button
+              size="sm"
+              variant="outline"
+              className={alturaCurta ? "size-10 px-0" : "gap-1 px-2"}
+              data-testid="acao-abrir-ficha"
+              title={t("Ficha do contato")}
+              aria-label={alturaCurta ? t("Ficha do contato") : undefined}
+              aria-haspopup="dialog"
+              aria-expanded={fichaAberta ?? false}
+              onClick={(e) => onAbrirFicha(e.currentTarget)}
+            >
+              <IdentificationCard size={16} aria-hidden />
+              {!alturaCurta && t("Ficha")}
+            </Button>
+          </div>
+        )}
       </div>
         {/* O aviso pertence à operação automática. Abaixo da barra ele não
             alarga a ficha do contato nem muda a posição dos botões.
@@ -915,7 +1096,7 @@ export function ConversationHeader({
             a mesma cara de uma conversa normal. O testid é contrato:
             `escalacao-ciclo.spec.ts` o clica. */}
         {motivo !== null && (
-          <Badge variant="outline" className="h-4 w-fit max-w-full truncate px-1.5 text-[10px]"
+          <Badge variant="outline" className="h-4 w-fit max-w-full truncate px-1.5 text-xs"
             title={t(ROTULO_DO_MOTIVO[motivo])} data-testid="badge-atendimento-humano">
             {t(ROTULO_DO_MOTIVO[motivo])}
           </Badge>
@@ -925,7 +1106,7 @@ export function ConversationHeader({
             tem a cara de qualquer outra. Com o automático calado por outro
             motivo, quem fala é o selo de cima. */}
         {podeModoIaComDono && modoLigado && motivo === null && (
-          <Badge variant="outline" className="h-4 w-fit max-w-full truncate px-1.5 text-[10px]"
+          <Badge variant="outline" className="h-4 w-fit max-w-full truncate px-1.5 text-xs"
             data-testid="badge-ia-com-o-dono">
             {t("IA com o dono")}
           </Badge>
@@ -935,6 +1116,17 @@ export function ConversationHeader({
         conversationId={conversation.id}
         open={reassignOpen}
         onOpenChange={setReassignOpen}
+        podeTransferirParaFila={podeMoverParaFila({
+          papel: activeOrg?.role,
+          modulos: activeOrg?.modulos_ligados ?? [],
+          encerrada,
+          plataformaAdmin: user.is_platform_admin === true && !user.support,
+        })}
+        filaAtual={conversation.sector_id ?? null}
+        // #4950: só o DONO pode soltar — `POST /release` devolve 409 a quem não
+        // é o `assigned_to_user_id` atual. Conversa sem dono já é redistribuída
+        // pelo próprio `PUT /sector`, então ali o interruptor não é oferecido.
+        conversaEhMinha={isMineAssigned}
         numero={
           onAbrirConversa && c?.id
             ? {

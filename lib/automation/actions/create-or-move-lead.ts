@@ -24,7 +24,7 @@ import {
 } from "@/lib/leads/clonar-para-funil";
 // A cópia dos anexos do card de origem — a MESMA dos outros dois caminhos de
 // troca de funil, e idempotente de propósito (#4544).
-import { criarCloneNoFunil, reporAnexosNaCopiaExistente } from "@/lib/leads/clone-com-anexos";
+import { AnexosNaoCopiaram, criarCloneNoFunil, reporAnexosNaCopiaExistente } from "@/lib/leads/clone-com-anexos";
 import type { ResultadoDaCopiaDeAnexos } from "@/lib/leads/anexos-do-clone";
 // MESMA transferência do roteador de intenção (#2155): duas implementações de
 // "trocar de funil" divergiriam na primeira mudança de uma delas.
@@ -32,6 +32,8 @@ import { COLUNAS_DA_ORIGEM, transfereParaOFunil } from "@/lib/leads/transfere-pa
 // O degrau compartilhado com a captação por webhook (#3101): "o negócio aberto
 // do contato neste funil" é UMA pergunta, com um dono só.
 import { negocioAbertoDoContato } from "@/lib/leads/negocio-aberto-do-contato";
+// O recorte do CASO (#4900): as duas regras que valem só no gatilho de caso.
+import { ehGatilhoDeCaso } from "@/lib/schemas/webhooks";
 
 /** O que a linha do tempo diz de quem levou o card — o roteador de intenção diz outra coisa. */
 const RAZAO_DA_AUTOMACAO = "Levado para outro funil pela automação";
@@ -269,9 +271,23 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
           // pós-venda abria o card de Experiência sem eles: a cópia é do passo
           // único dos caminhos de troca de funil, e o `anexos` do retorno conta
           // o que veio (o que falhou não interrompe a continuação).
-          const { clone: criado, anexos, reaproveitada } = await criarCloneNoFunil(ctx.admin, handlerCtx, lead, destino.etapa, {
+          const clonagem = await criarCloneNoFunil(ctx.admin, handlerCtx, lead, destino.etapa, {
             ajustes: { retomado_de_lead_id: null },
+          }).catch((erro: unknown) => {
+            // O card nasce COM os anexos ou não nasce (#4544): se o Storage
+            // recusou um arquivo, a continuação não é criada vazia. A regra
+            // falha com a causa, e a próxima execução tenta o card inteiro.
+            if (erro instanceof AnexosNaoCopiaram) return null;
+            throw erro;
           });
+          if (!clonagem) {
+            return {
+              type: "create_or_move_lead",
+              status: "failed",
+              error: "os anexos do card de origem não puderam ir junto; a continuação só nasce com eles",
+            };
+          }
+          const { clone: criado, anexos, reaproveitada } = clonagem;
           // Outra execução gravou a continuação entre a busca acima e o INSERT, e
           // o índice único recusou a segunda (#5281): a resposta é a da busca.
           if (reaproveitada) {
@@ -322,13 +338,40 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
       return { type: "create_or_move_lead", status: "success", detail: { moved: lead.id } };
     }
     if (contact) {
+      // ── O CASO (#4900): DUAS RÉGUAS SÓ DELE ─────────────────────────────
+      //
+      // O gatilho de caso é o único que nasce de um fato da CENTRAL e aponta
+      // para o funil de ATENDIMENTO. Duas coisas que valem em todos os outros
+      // gatilhos de contato estão erradas aqui, e o recorte é estreito de
+      // propósito (`ehGatilhoDeCaso`), como o de `lead.tag_added` acima:
+      //
+      //   1. NADA DE TRANSFERIR O CARD DE OUTRO FUNIL. O contato quase sempre
+      //      tem um card ABERTO em Vendas quando abre um caso no atendimento.
+      //      A regra de `negocioAbertoEmOutroFunil` levaria (clonando e
+      //      encerrando a origem) o card de vendas para o funil de atendimento:
+      //      o board de quem vende esvaziaria a cada caso aberto. O card do
+      //      atendimento é OUTRO card, criado no funil da regra.
+      //   2. MESMA ETAPA É NADA A FAZER. O mesmo evento pode chegar duas vezes
+      //      (o dreno re-tenta uma entrega que já moveu o card, o Reenviar da
+      //      aba Atividade reenfileira a linha). `moveLeadHandler` não é no-op
+      //      na mesma etapa: ele reescreve `updated_at`, reordena e emite
+      //      `lead.stage_changed`. Aqui o card já está onde a regra manda, e a
+      //      resposta diz isso (`ja_na_etapa`) sem escrever nada — é a
+      //      idempotência que o gatilho de caso promete.
+      const deCaso = ehGatilhoDeCaso(ctx.event?.event_type);
       // Gatilho de CONTATO não traz lead no contexto (`lib/automation/engine.ts`),
       // e sem isto a ação chamada de "criar/mover" só sabia criar: o contato
       // ganhava um negócio novo a cada vez que a regra rodava (#958). O negócio
       // procurado é o ABERTO no funil de destino — negócio de outro funil segue
       // fora, pela mesma regra que recusa mover entre funis.
-      const existente = await negocioAbertoDoContato(ctx.admin, ctx.organizationId, contact.id, pipelineId);
+      const existente = await negocioAbertoDoContato(ctx.admin, ctx.organizationId, contact.id, pipelineId, {
+        propagarErro: true,
+      });
       if (existente) {
+        if (deCaso && existente.stage_id === stageId) {
+          publicaNoContexto(ctx, { ...existente }, contact.id);
+          return { type: "create_or_move_lead", status: "success", detail: { ja_na_etapa: existente.id } };
+        }
         const movido = await moveLeadHandler(ctx.admin, handlerCtx, existente.id, {
           to_stage_id: stageId,
           ...(motivoDaPerda ? { lost_reason: motivoDaPerda } : {}),
@@ -349,7 +392,9 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
       // `lib/leads/clonar-para-funil.ts` decide o que se copia e qual etapa
       // recebe o clone; `encerraDemanda` fecha a origem). Duas implementações de
       // "trocar de funil" divergiriam na primeira mudança de uma delas.
-      const emOutroFunil = await negocioAbertoEmOutroFunil(ctx, contact.id, pipelineId);
+      const emOutroFunil = deCaso
+        ? null
+        : await negocioAbertoEmOutroFunil(ctx, contact.id, pipelineId);
       if (emOutroFunil) {
         const transferencia = await transfereParaOFunil(ctx.admin, ctx.organizationId, handlerCtx, emOutroFunil, pipelineId, stageId, RAZAO_DA_AUTOMACAO);
         if (!transferencia.ok) {
@@ -415,20 +460,19 @@ function codigoDaRecusa(err: unknown): string {
 }
 
 /**
- * O negócio ABERTO do contato em qualquer OUTRO funil, se houver um.
+ * Find the most recent open deal in another pipeline. As in #992, if the
+ * contact already has a deal in A and the rule targets B, transfer the deal
+ * instead of opening a second one in B. Use the same tie-breaker as
+ * `negocioAbertoDoContato`.
  *
- * É o caso que a #992 mediu: o contato tem negócio aberto no funil A, a regra
- * aponta para o funil B, e sem esta leitura a ação criava um segundo negócio em
- * B em vez de levar o de A. O mais recente primeiro — o mesmo desempate de
- * `negocioAbertoDoContato`, e o mesmo comportamento quando a leitura falha
- * (`null`: a ação cria, como criava antes).
+ * Both lookups must succeed before we can safely create a new deal.
  */
 async function negocioAbertoEmOutroFunil(
   ctx: ActionCtx,
   contactId: string,
   pipelineId: string,
 ): Promise<OrigemParaClonar | null> {
-  const { data } = await ctx.admin
+  const { data, error } = await ctx.admin
     .from("crm_leads")
     .select(COLUNAS_DA_ORIGEM)
     .eq("organization_id", ctx.organizationId)
@@ -438,6 +482,7 @@ async function negocioAbertoEmOutroFunil(
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+  if (error) throw error;
   return (data as OrigemParaClonar | null) ?? null;
 }
 

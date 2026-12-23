@@ -21,11 +21,15 @@ import { lerRemetenteDeGrupo } from '@/lib/messaging/remetente-de-grupo';
 // A mesma régua de "primeiro nome" do balão (#4031): o rótulo do prompt e o da
 // tela saem iguais para a mesma pessoa.
 import { primeiroNomeDeQuemEnviou } from '@/lib/inbox/nome-no-balao';
-import { frameMediaBody, INICIO_DA_MOLDURA_DE_MIDIA, MARCADOR_IMAGEM_NAO_VISTA } from './moldura-de-midia';
+import { frameMediaBody, frameMidiaEnviada, INICIO_DA_MOLDURA_DE_MIDIA, MARCADOR_IMAGEM_NAO_VISTA } from './moldura-de-midia';
+import { MARCADOR_NAO_LIDA } from '@/lib/messaging/media/derivable';
 
 // A régua mora num módulo folha para a tela usar a mesma conta (ver o cabeçalho de lá).
 import { countPayloadTokens } from '@/lib/ai/estimativa-de-tokens';
 import { corpoComACitacao, semACitacao } from '../../agent/citacao-da-bolha';
+// #4880 (ponto 2) — o rótulo curto que o modelo devolve em `send_message.citando`.
+import { refDaMensagem } from '../../agent/citacao-do-envio';
+import { marcadorDaReacaoNoHistorico } from '../../agent/reacao-abre-turno';
 export { CHARS_PER_TOKEN, countPayloadTokens } from '@/lib/ai/estimativa-de-tokens';
 
 /** Knobs do payload (env LEAD_CONTEXT_*; defaults documentados no .env.example). */
@@ -45,6 +49,8 @@ export interface LeadContextKnobs {
 
 /** Uma mensagem do histórico, já curada. */
 export interface LeadContextMessage {
+  /** Proveniência do host; não enumerável, fica fora do prompt e do orçamento. */
+  proveniencia?: { organization_id: string; conversation_id: string };
   direction: 'inbound' | 'outbound';
   /** Corpo textual; mídia usa o derivado (transcrição/visão/pdf) ou marcador [tipo]. */
   body: string;
@@ -81,6 +87,20 @@ export interface LeadContextMessage {
    * parseável por `Date.parse` (o offset preserva o instante exato).
    */
   sent_at: string;
+  /**
+   * O rótulo CURTO desta mensagem (#4880, ponto 2) — os 8 primeiros caracteres
+   * do id, que é o que o modelo vê no histórico e devolve em `send_message`
+   * (`citando`) para responder citando.
+   *
+   * Curto porque o prompt é caro: um UUID inteiro por mensagem custaria ~12
+   * tokens em cada uma das 20 da janela. Estável porque é prefixo do id — a
+   * janela pode deslizar entre duas leituras e o rótulo continua apontando para
+   * a MESMA linha (um índice posicional não continuaria).
+   *
+   * Ausente quando a linha não trouxe id (fixture antiga): sem rótulo, aquela
+   * mensagem não é citável, e o resto do histórico segue como sempre.
+   */
+  ref?: string;
   /** Metadados de mídia (Onda 3): presentes só em mensagens com mídia. */
   type?: string;
   media_storage_path?: string | null;
@@ -232,6 +252,8 @@ function paraDecisao(row: DecisionRow): UltimaDecisaoHumana | null {
 }
 
 interface HistoryRow {
+  organization_id?: string;
+  conversation_id?: string;
   id?: string;
   direction: 'inbound' | 'outbound';
   type: string;
@@ -456,7 +478,7 @@ export async function getLeadContext(
         ? db
             .query<HistoryRow>(
               `select * from (
-                (select id, direction, type, body, media_url, media_storage_path, media_mime,
+                (select id, organization_id, conversation_id, direction, type, body, media_url, media_storage_path, media_mime,
                         media_derived_text, sent_at, metadata, sent_via, sent_by_user_id, sent_on_behalf_of_user_id, reply_to_message_id, false as fixado
                  from messages
                  where organization_id = $1 and conversation_id = $2
@@ -468,7 +490,7 @@ export async function getLeadContext(
                  order by sent_at desc, id desc
                  limit $3)
                 union all
-                (select id, direction, type, body, media_url, media_storage_path, media_mime,
+                (select id, organization_id, conversation_id, direction, type, body, media_url, media_storage_path, media_mime,
                         media_derived_text, sent_at, metadata, sent_via, sent_by_user_id, sent_on_behalf_of_user_id, reply_to_message_id, true as fixado
                  from messages
                  where organization_id = $1 and conversation_id = $2
@@ -607,6 +629,8 @@ export interface CorpoDaMensagemRow {
   media_derived_text: string | null;
   /** Ausente = recebida (a linha do job só lê inbound). Decide o aviso de imagem não vista. */
   direction?: string;
+  /** Só a reação o lê (`metadata.reaction.emoji`); quem não seleciona a coluna recebe o marcador genérico. */
+  metadata?: unknown;
 }
 
 /**
@@ -629,6 +653,9 @@ export interface CorpoDaMensagemRow {
  * `messages` para o prompt passa por aqui, senão a composição volta a divergir.
  */
 export function corpoDaMensagem(m: CorpoDaMensagemRow, verImagens = true): string {
+  // #6519 — a reação não tem corpo; a que abriu turno entra no histórico dos
+  // turnos seguintes e, lida crua, seria uma recebida vazia.
+  if (m.type === 'reaction') return marcadorDaReacaoNoHistorico(m.metadata);
   // Agente que não vê imagens (9108): o aviso, nunca a descrição nem o `[image]`
   // cru. Com `[documento]` o agente já inventou o conteúdo de um PDF que nunca
   // leu (17/09, ver `MARCADOR_NAO_LIDA`); o aviso diz que chegou e que ele não viu.
@@ -639,13 +666,17 @@ export function corpoDaMensagem(m: CorpoDaMensagemRow, verImagens = true): strin
     return legenda === '' ? MARCADOR_IMAGEM_NAO_VISTA : `${MARCADOR_IMAGEM_NAO_VISTA}\nLegenda do cliente: ${legenda}`;
   }
   const hasMedia = Boolean(m.media_storage_path || m.media_url);
-  const derived = m.media_derived_text;
+  const enviada = m.direction === 'outbound';
+  // O marcador de leitura falha diz "o cliente enviou": na mídia que NÓS
+  // enviamos ele vira o `[tipo]` de sempre (#5585).
+  const derived = enviada && m.media_derived_text === MARCADOR_NAO_LIDA ? null : m.media_derived_text;
   // Onda 3: legenda e derivado (transcrição/visão/pdf) COEXISTEM, e o derivado
   // vem ENQUADRADO (frameMediaBody) — sem isso o agente caía no reflexo
   // "não consigo ver mídia" mesmo tendo o conteúdo. Sem derivado, marcador [tipo].
-  return derived
-    ? frameMediaBody(m.type, m.body, derived)
-    : (m.body ?? (hasMedia ? `[${m.type}]` : ''));
+  // A mídia que enviamos leva a moldura de saída: a do cliente atribuía a ele a
+  // fala do atendente.
+  if (!derived) return m.body ?? (hasMedia ? `[${m.type}]` : '');
+  return enviada ? frameMidiaEnviada(m.type, m.body, derived) : frameMediaBody(m.type, m.body, derived);
 }
 
 /**
@@ -752,18 +783,29 @@ function fitToBudget(
     // escreveu como se fosse dele.
     const remetente =
       m.direction === 'inbound' ? lerRemetenteDeGrupo(m.metadata) : remetenteDaSaida(m, nomesDaEquipe);
-    return {
+    // #4880 (ponto 2) — o rótulo que o modelo devolve em `send_message.citando`.
+    // Sem id não há rótulo, e a linha segue sem ele (o resto não muda).
+    const ref = refDaMensagem(m.id);
+    const mensagem: LeadContextMessage = {
       direction: m.direction,
       body,
       // Hora de PAREDE do tenant, não UTC cru — ver o comentário de `sent_at` na
       // interface acima e o cabeçalho de `isoLocalComOffset`.
       sent_at: isoLocalComOffset(m.sent_at, fuso),
+      ...(ref !== null ? { ref } : {}),
       ...(remetente !== null &&
       (remetente.name !== null || remetente.phone !== null)
         ? { sender: { name: remetente.name, phone: remetente.phone } }
         : {}),
       ...(hasMedia ? { type: m.type, media_storage_path: m.media_storage_path, media_mime: m.media_mime } : {}),
     };
+    if (typeof m.organization_id === 'string' && typeof m.conversation_id === 'string') {
+      Object.defineProperty(mensagem, 'proveniencia', {
+        value: { organization_id: m.organization_id, conversation_id: m.conversation_id },
+        enumerable: false,
+      });
+    }
+    return mensagem;
   });
   const build = (msgs: LeadContextMessage[]): LeadContext => ({ ...base, messages: msgs });
   const over = (msgs: LeadContextMessage[]): boolean =>

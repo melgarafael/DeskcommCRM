@@ -35,14 +35,81 @@ import {
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useT } from "@/hooks/i18n/useT";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
+import { ArquivoDaCampanha } from "@/components/campaigns/ArquivoDaCampanha";
 import { PreviaComValores } from "@/components/variaveis/PreviaComValores";
 import { SeletorDeVariavel } from "@/components/variaveis/SeletorDeVariavel";
+import { temAlgumCriterio, type FiltroDeAudiencia } from "@/lib/campanhas/audiencia";
+import { lerMidiaDaCampanha } from "@/lib/campanhas/midia";
+import type { MidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 
+import { ConteudoDoEmail } from "../../_components/ConteudoDoEmail";
+import { EtiquetasDoPublico, acrescentarPendente } from "../../_components/EtiquetasDoPublico";
 import {
   ModeloDaCampanha,
   variaveisIncompletas,
   type EscolhaDoModelo,
 } from "../../_components/ModeloDaCampanha";
+
+type ValoresOriginais = {
+  nome: string;
+  canal: string;
+  baseLegal: "consent" | "legitimate_interest";
+  liaRef: string | null;
+  comAlgumaTag: string;
+  semTags: string;
+  semInteracao: string;
+  limite: string;
+  texto: string;
+  assunto: string;
+  funil: string;
+  etapa: string;
+  agente: string;
+  modelo: EscolhaDoModelo | null;
+  midia: MidiaDaAbordagem | undefined;
+};
+
+/**
+ * Monta o filtro a partir de uma base (a carga ou a leitura fresca do banco),
+ * preservando os arrays salvos quando a pessoa não editou aquele campo. Um
+ * rótulo pode conter vírgula; o split só vale para o que foi digitado agora.
+ */
+function montarFiltroComBase(
+  base: Partial<FiltroDeAudiencia>,
+  atual: {
+    original: ValoresOriginais | null;
+    comAlgumaTag: string;
+    semTags: string;
+    semInteracao: string;
+    limite: string;
+    /** O texto ainda digitado nos campos de etiquetas, sem Enter. */
+    comAlgumaTagPendente: string | null;
+    semTagsPendente: string | null;
+  },
+): Record<string, unknown> {
+  const original = atual.original;
+  return {
+    ...base,
+    com_alguma_tag: acrescentarPendente(
+      original === null || atual.comAlgumaTag === original.comAlgumaTag
+        ? ((base.com_alguma_tag as string[] | undefined) ?? [])
+        : listar(atual.comAlgumaTag),
+      atual.comAlgumaTagPendente,
+    ),
+    sem_tags: acrescentarPendente(
+      original === null || atual.semTags === original.semTags
+        ? ((base.sem_tags as string[] | undefined) ?? [])
+        : listar(atual.semTags),
+      atual.semTagsPendente,
+    ),
+    sem_interacao_ha_dias:
+      original === null || atual.semInteracao === original.semInteracao
+        ? ((base.sem_interacao_ha_dias as number | null | undefined) ?? null)
+        : atual.semInteracao
+          ? Number(atual.semInteracao)
+          : null,
+    limite: Number(atual.limite) || 100,
+  };
+}
 
 export function EditarCampanha({ id }: { id: string }) {
   const t = useT();
@@ -58,14 +125,23 @@ export function EditarCampanha({ id }: { id: string }) {
   const [liaRef, setLiaRef] = useState("");
   const [comAlgumaTag, setComAlgumaTag] = useState("");
   const [semTags, setSemTags] = useState("");
+  // O texto AINDA digitado nos campos de etiquetas, sem Enter: conta na prévia e
+  // no salvar, como o `<Input>` antigo em que o valor do campo era o filtro.
+  const [pendenteComAlgumaTag, setPendenteComAlgumaTag] = useState<string | null>(null);
+  const [pendenteSemTags, setPendenteSemTags] = useState<string | null>(null);
   const [semInteracao, setSemInteracao] = useState("");
   const [limite, setLimite] = useState("100");
   const [texto, setTexto] = useState("");
+  const [assunto, setAssunto] = useState("");
+  const [filtroBase, setFiltroBase] = useState<Partial<FiltroDeAudiencia>>({});
+  const [original, setOriginal] = useState<ValoresOriginais | null>(null);
   const [funil, setFunil] = useState("");
   const [etapa, setEtapa] = useState("");
   const [agente, setAgente] = useState("");
   const [carregado, setCarregado] = useState(false);
   const [modelo, setModelo] = useState<EscolhaDoModelo | null>(null);
+  const [midia, setMidia] = useState<MidiaDaAbordagem | undefined>(undefined);
+  const [midiaUrlInicial, setMidiaUrlInicial] = useState<string | null>(null);
 
   const funis = useFunis();
   const etapas = useEtapas(funil || null);
@@ -86,35 +162,71 @@ export function EditarCampanha({ id }: { id: string }) {
     setSemInteracao(f.sem_interacao_ha_dias == null ? "" : String(f.sem_interacao_ha_dias));
     setLimite(f.limite == null ? "100" : String(f.limite));
     setTexto(c.message_body ?? "");
-    setModelo(
+    setAssunto(c.email_subject ?? "");
+    // O que a tela edita é um pedaço do filtro: o resto (funil, etapa, dono,
+    // origem, incluir/excluir) é preservado como veio, em vez de sumir no save.
+    setFiltroBase(f as Partial<FiltroDeAudiencia>);
+    const modeloOriginal =
       c.provider_template_name && c.provider_template_language
         ? {
             name: c.provider_template_name,
             language: c.provider_template_language,
             variables: c.provider_template_variables ?? {},
           }
-        : null,
-    );
+        : null;
+    setModelo(modeloOriginal);
     setFunil(c.pipeline_id ?? "");
     setEtapa(c.stage_id ?? "");
     setAgente(c.agent_id ?? "");
+    const midiaSalva = lerMidiaDaCampanha(c) ?? undefined;
+    setMidia(midiaSalva);
+    setMidiaUrlInicial(c.midia_url ?? null);
+    setOriginal({
+      nome: c.name,
+      canal: c.channel_session_id ?? "",
+      baseLegal: c.base_legal === "legitimate_interest" ? "legitimate_interest" : "consent",
+      liaRef: (c.lia_ref ?? "").trim() || null,
+      comAlgumaTag: juntar(f.com_alguma_tag),
+      semTags: juntar(f.sem_tags),
+      semInteracao: f.sem_interacao_ha_dias == null ? "" : String(f.sem_interacao_ha_dias),
+      limite: f.limite == null ? "100" : String(f.limite),
+      texto: c.message_body ?? "",
+      assunto: c.email_subject ?? "",
+      funil: c.pipeline_id ?? "",
+      etapa: c.stage_id ?? "",
+      agente: c.agent_id ?? "",
+      modelo: modeloOriginal,
+      midia: midiaSalva,
+    });
     setCarregado(true);
   }, [campanha.data, carregado]);
 
+  // O filtro mostrado (prévia e botão) usa a carga; o salvar busca a versão
+  // fresca antes de montar, para não apagar o que outra pessoa acabou de salvar.
   const filtro = useMemo(
-    () => ({
-      com_alguma_tag: listar(comAlgumaTag),
-      sem_tags: listar(semTags),
-      sem_interacao_ha_dias: semInteracao ? Number(semInteracao) : null,
-      limite: Number(limite) || 100,
-    }),
-    [comAlgumaTag, semTags, semInteracao, limite],
+    () =>
+      montarFiltroComBase(filtroBase, {
+        original,
+        comAlgumaTag,
+        semTags,
+        semInteracao,
+        limite,
+        comAlgumaTagPendente: pendenteComAlgumaTag,
+        semTagsPendente: pendenteSemTags,
+      }),
+    [
+      filtroBase,
+      original,
+      comAlgumaTag,
+      semTags,
+      semInteracao,
+      limite,
+      pendenteComAlgumaTag,
+      pendenteSemTags,
+    ],
   );
 
-  const temCriterio =
-    filtro.com_alguma_tag.length > 0 ||
-    filtro.sem_tags.length > 0 ||
-    filtro.sem_interacao_ha_dias !== null;
+  const temCriterio = temAlgumCriterio(filtro);
 
   // O que o número escolhido aceita: texto livre (QR) ou modelo aprovado (oficial).
   // Antes dos retornos de carregamento: hook não pode ser condicional.
@@ -161,7 +273,8 @@ export function EditarCampanha({ id }: { id: string }) {
     );
   }
 
-  const ehOficial = doCanal.data?.modo === "template";
+  const ehEmail = c.message_mode === "email";
+  const ehOficial = !ehEmail && doCanal.data?.modo === "template";
   const providerDoCanal = (canais.data ?? []).find((c) => c.id === canal)?.provider ?? null;
   const modeloEscolhido =
     modelo && doCanal.data
@@ -176,10 +289,64 @@ export function EditarCampanha({ id }: { id: string }) {
 
   const podeSalvar =
     nome.trim() !== "" &&
-    canal !== "" &&
-    (ehOficial ? modeloPronto : texto.trim() !== "") &&
+    (ehEmail
+      ? assunto.trim() !== "" && texto.trim() !== ""
+      : canal !== "" && (ehOficial ? modeloPronto : texto.trim() !== "" || midia !== undefined)) &&
     temCriterio &&
     (baseLegal !== "legitimate_interest" || liaRef.trim() !== "");
+
+  /**
+   * Só o que a pessoa mudou desde a carga vai no PATCH. O formulário fica aberto
+   * enquanto outra pessoa salva; reenviar o corpo/filtro antigos apagaria a
+   * edição dela. O público é comparado pelo que a tela edita — os campos que ela
+   * não mostra já viajam intactos dentro de `filtro`.
+   */
+  function corpoDaEdicao(filtroAtual: Record<string, unknown>): Record<string, unknown> {
+    if (!original) return {};
+    const corpo: Record<string, unknown> = {};
+    if (nome.trim() !== original.nome) corpo.name = nome.trim();
+
+    if (ehEmail) {
+      if (assunto.trim() !== original.assunto) corpo.email_subject = assunto.trim();
+      if (texto.trim() !== original.texto) corpo.message_body = texto.trim();
+    } else {
+      const trocouCanal = canal !== original.canal;
+      const trocouModelo = JSON.stringify(modelo) !== JSON.stringify(original.modelo);
+      if (trocouCanal) corpo.channel_session_id = canal;
+      if (ehOficial && modelo && (trocouCanal || trocouModelo)) {
+        corpo.message_mode = "template";
+        corpo.provider_template_name = modelo.name;
+        corpo.provider_template_language = modelo.language;
+        corpo.provider_template_variables = modelo.variables;
+      } else if (!ehOficial) {
+        if (texto.trim() !== original.texto) corpo.message_body = texto.trim();
+        if ((midia?.storage_path ?? null) !== (original.midia?.storage_path ?? null)) {
+          corpo.midia = midia ?? null;
+        }
+      }
+    }
+
+    if (
+      comAlgumaTag !== original.comAlgumaTag ||
+      semTags !== original.semTags ||
+      semInteracao !== original.semInteracao ||
+      limite !== original.limite ||
+      // Só o rascunho digitado (sem Enter) já muda o filtro e precisa viajar.
+      pendenteComAlgumaTag !== null ||
+      pendenteSemTags !== null
+    ) {
+      corpo.audience_filter = filtroAtual;
+    }
+    if (baseLegal !== original.baseLegal) corpo.base_legal = baseLegal;
+    if ((liaRef.trim() || null) !== original.liaRef) corpo.lia_ref = liaRef.trim() || null;
+    const trocouFunil = funil !== original.funil;
+    if (trocouFunil) corpo.pipeline_id = funil || null;
+    // Funnel e etapa andam juntos: trocar o funil sem mandar a etapa deixaria a
+    // etapa do funil ANTIGO no registro (o padrão novo é a primeira do funil).
+    if (trocouFunil || etapa !== original.etapa) corpo.stage_id = etapa || null;
+    if (agente !== original.agente) corpo.agent_id = agente || null;
+    return corpo;
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-6">
@@ -196,25 +363,27 @@ export function EditarCampanha({ id }: { id: string }) {
           <Label htmlFor="e-nome">{t("Nome da campanha")}</Label>
           <Input id="e-nome" value={nome} onChange={(e) => setNome(e.target.value)} />
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="e-canal">{t("Enviar pelo número")}</Label>
-          <select
-            id="e-canal"
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
-            value={canal}
-            onChange={(e) => {
-              setCanal(e.target.value);
-              // Cada número tem os próprios modelos: o escolhido no outro não vale aqui.
-              setModelo(null);
-            }}
-          >
-            {(canais.data ?? []).map((s) => (
-              <option key={s.id} value={s.id}>
-                {channelLabel(s, t)}
-              </option>
-            ))}
-          </select>
-        </div>
+        {!ehEmail && (
+          <div className="space-y-2">
+            <Label htmlFor="e-canal">{t("Enviar pelo número")}</Label>
+            <select
+              id="e-canal"
+              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+              value={canal}
+              onChange={(e) => {
+                setCanal(e.target.value);
+                // Cada número tem os próprios modelos: o escolhido no outro não vale aqui.
+                setModelo(null);
+              }}
+            >
+              {(canais.data ?? []).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {channelLabel(s, t)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">{t("Base legal do envio")}</legend>
           <label className="flex items-center gap-2 text-sm">
@@ -249,20 +418,22 @@ export function EditarCampanha({ id }: { id: string }) {
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="e-com-tags">{t("Com alguma destas etiquetas")}</Label>
-            <Input
+            <EtiquetasDoPublico
               id="e-com-tags"
               value={comAlgumaTag}
-              onChange={(e) => setComAlgumaTag(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setComAlgumaTag}
+              onPendente={setPendenteComAlgumaTag}
+              rotulo={t("Com alguma destas etiquetas")}
             />
           </div>
           <div className="space-y-2">
             <Label htmlFor="e-sem-tags">{t("Sem nenhuma destas etiquetas")}</Label>
-            <Input
+            <EtiquetasDoPublico
               id="e-sem-tags"
               value={semTags}
-              onChange={(e) => setSemTags(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setSemTags}
+              onPendente={setPendenteSemTags}
+              rotulo={t("Sem nenhuma destas etiquetas")}
             />
           </div>
           <div className="space-y-2">
@@ -291,11 +462,17 @@ export function EditarCampanha({ id }: { id: string }) {
             type="button"
             variant="outline"
             disabled={!temCriterio || previa.isPending}
-            onClick={() =>
+            onClick={async () => {
+              const fresca = await campanha.refetch();
+              const filtroAtual = montarFiltroComBase(
+                (fresca.data?.audience_filter ?? filtroBase) as Partial<FiltroDeAudiencia>,
+                { original, comAlgumaTag, semTags, semInteracao, limite, comAlgumaTagPendente: pendenteComAlgumaTag, semTagsPendente: pendenteSemTags },
+              );
               previa.mutate({
-                audience_filter: filtro,
+                audience_filter: filtroAtual,
                 message_body: ehOficial ? "" : texto,
                 campaign_id: id,
+                ...(ehEmail ? { canal: "email" as const } : {}),
                 ...(ehOficial && modelo
                   ? {
                       modelo: {
@@ -306,8 +483,8 @@ export function EditarCampanha({ id }: { id: string }) {
                       },
                     }
                   : {}),
-              })
-            }
+              });
+            }}
           >
             {previa.isPending ? t("Contando…") : t("Ver quantas pessoas")}
           </Button>
@@ -327,6 +504,7 @@ export function EditarCampanha({ id }: { id: string }) {
         </div>
       </Card>
 
+      {!ehEmail && (
       <Card className="space-y-4 p-4">
         <h2 className="font-medium">{t("Quem responder")}</h2>
         <p className="text-sm text-muted-foreground">
@@ -391,10 +569,18 @@ export function EditarCampanha({ id }: { id: string }) {
           </select>
         </div>
       </Card>
+      )}
 
       <Card className="space-y-4 p-4">
         <h2 className="font-medium">{t("Mensagem")}</h2>
-        {ehOficial ? (
+        {ehEmail ? (
+          <ConteudoDoEmail
+            assunto={assunto}
+            onAssunto={setAssunto}
+            texto={texto}
+            onTexto={setTexto}
+          />
+        ) : ehOficial ? (
           <ModeloDaCampanha
             channelSessionId={canal}
             provider={providerDoCanal}
@@ -415,6 +601,11 @@ export function EditarCampanha({ id }: { id: string }) {
               onInserir={(token) => setTexto((atual) => `${atual}${token}`)}
             />
             <p className="text-sm text-muted-foreground">{t('Para não depender do dado, ponha um texto de reserva: {{primeiro_nome|"aluno"}}.')}</p>
+            <ArquivoDaCampanha
+              valor={midia}
+              onChange={setMidia}
+              urlInicial={midiaUrlInicial}
+            />
           </>
         )}
       </Card>
@@ -426,24 +617,19 @@ export function EditarCampanha({ id }: { id: string }) {
         <Button
           disabled={!podeSalvar || salvar.isPending}
           onClick={async () => {
-            await salvar.mutateAsync({
-              name: nome.trim(),
-              channel_session_id: canal,
-              ...(ehOficial && modelo
-                ? {
-                    message_mode: "template",
-                    provider_template_name: modelo.name,
-                    provider_template_language: modelo.language,
-                    provider_template_variables: modelo.variables,
-                  }
-                : { message_body: texto.trim() }),
-              base_legal: baseLegal,
-              lia_ref: liaRef.trim() || null,
-              audience_filter: filtro,
-              pipeline_id: funil || null,
-              stage_id: etapa || null,
-              agent_id: agente || null,
-            });
+            const fresca = await campanha.refetch();
+            const filtroAtual = montarFiltroComBase(
+              (fresca.data?.audience_filter ?? filtroBase) as Partial<FiltroDeAudiencia>,
+              { original, comAlgumaTag, semTags, semInteracao, limite, comAlgumaTagPendente: pendenteComAlgumaTag, semTagsPendente: pendenteSemTags },
+            );
+            try {
+              await salvar.mutateAsync(corpoDaEdicao(filtroAtual));
+            } catch {
+              // A recusa já virou aviso no `onError` do hook; ficar na tela
+              // basta. Sem este catch a promessa rejeitada vaza para o console
+              // como erro não tratado (#5624).
+              return;
+            }
             router.push(`/app/campaigns/${id}`);
           }}
         >

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api/types";
 import {
   listLeadsHandler,
+  countLeadsHandler,
   getLeadHandler,
   updateLeadHandler,
   moveLeadHandler,
@@ -30,7 +31,7 @@ import { crmStartConversationAndSend } from "@/lib/mcp/tools/start-conversation"
  *   "ficha recusa" cai (vaza telefone/e-mail ao assistente externo).
  * - Tirar o diagnóstico de 404 da conversa/histórico/lead: o modelo recebe
  *   "não encontrado" para o que existe e o caso do motivo cai.
- * - Tirar o `.not("contact_id", ...)` do `listLeadsHandler`: o negócio de
+ * - Tirar o `.eq("contato_pessoal", false)` do `listLeadsHandler`: o negócio de
  *   pessoal volta à lista e o caso da lista cai.
  * - Tirar a checagem de `openSharedContactConversation`: a rota
  *   `open-with-contact` volta a abrir conversa para pessoal.
@@ -387,73 +388,121 @@ describe("crm_get_lead recusa pessoal; escrita de lead recusa no handler", () =>
   });
 });
 
-describe("listLeadsHandler exclui pessoal no banco (leitura exclui)", () => {
+describe("listLeadsHandler e countLeadsHandler excluem pessoal mantendo negócios sem contato (#6008)", () => {
   function bancoLista() {
-    const excluidos = new Set<string>();
-    const cadeia = (dados: Array<Record<string, unknown>>) => {
+    const filtros: Array<(row: Record<string, unknown>) => boolean> = [];
+    const chamadasOr: string[] = [];
+    const cadeia = (
+      dados: Array<Record<string, unknown>>,
+      opts?: { count?: string; head?: boolean },
+    ) => {
+      const filtrosLocais: Array<(row: Record<string, unknown>) => boolean> = [];
       const q: {
-        eq: () => unknown;
+        eq: (col: string, val: unknown) => unknown;
         in: () => unknown;
-        not: (_c: string, _op: string, v: string) => unknown;
-        or: () => unknown;
+        not: (c: string, op: string, v: string) => unknown;
+        or: (expr: string) => unknown;
         order: () => unknown;
         limit: () => unknown;
         then: (ok: (v: unknown) => unknown) => unknown;
       } = {
-        eq: () => q,
-        in: () => q,
-        not: (_c, _op, v) => {
-          String(v)
-            .replace(/[()]/g, "")
-            .split(",")
-            .filter(Boolean)
-            .forEach((id) => excluidos.add(id));
+        eq: (col, val) => {
+          // Filtro de verdade: o novo corte `.eq("contato_pessoal", false)`
+          // (e organization_id/status) tem que excluir as linhas da fixture.
+          filtrosLocais.push((r) => r[col] === val);
           return q;
         },
-        or: () => q,
+        in: () => q,
+        not: (c, op, v) => {
+          if (c === "contact_id" && op === "in") {
+            const ids = new Set(String(v).replace(/[()]/g, "").split(",").filter(Boolean));
+            // Simula semântica real do SQL: NULL NOT IN (...) avalia para NULL (descarta a linha).
+            filtrosLocais.push((r) => r.contact_id != null && !ids.has(String(r.contact_id)));
+          }
+          return q;
+        },
+        or: (expr) => {
+          chamadasOr.push(expr);
+          const m = expr.match(/^contact_id\.is\.null,contact_id\.not\.in\.\(([^)]+)\)$/);
+          const lista = m?.[1];
+          if (lista) {
+            const ids = new Set(lista.split(",").filter(Boolean));
+            filtrosLocais.push((r) => r.contact_id == null || !ids.has(String(r.contact_id)));
+          }
+          return q;
+        },
         order: () => q,
         limit: () => q,
-        then: (ok) =>
-          Promise.resolve({
-            data: dados.filter((r) => !excluidos.has(String(r.contact_id ?? r.id))),
-            error: null,
-          }).then(ok),
+        then: (ok) => {
+          const filtrados = dados.filter((r) =>
+            [...filtros, ...filtrosLocais].every((fn) => fn(r)),
+          );
+          if (opts?.head) {
+            return Promise.resolve({ data: null, count: filtrados.length, error: null }).then(ok);
+          }
+          return Promise.resolve({ data: filtrados, error: null }).then(ok);
+        },
       };
       return q;
     };
     return {
-      from: (tabela: string) => ({
-        select: () =>
-          cadeia(
-            tabela === "contacts"
-              ? [{ id: CONTATO_PESSOAL }]
-              : [
-                  {
-                    id: "lead-p",
-                    organization_id: ORG,
-                    contact_id: CONTATO_PESSOAL,
-                    created_at: "2026-10-01T00:00:00.000Z",
-                  },
-                  {
-                    id: "lead-ok",
-                    organization_id: ORG,
-                    contact_id: CONTATO_LIVRE,
-                    created_at: "2026-10-02T00:00:00.000Z",
-                  },
-                ],
-          ),
-      }),
-    } as never;
+      chamadasOr,
+      client: {
+        from: (tabela: string) => ({
+          select: (_cols: string, opts?: { count?: string; head?: boolean }) =>
+            cadeia(
+              tabela === "contacts"
+                ? [{ id: CONTATO_PESSOAL }]
+                : [
+                    {
+                      id: "lead-p",
+                      organization_id: ORG,
+                      contact_id: CONTATO_PESSOAL,
+                      contato_pessoal: true,
+                      status: "open",
+                      created_at: "2026-10-01T00:00:00.000Z",
+                    },
+                    {
+                      id: "lead-ok",
+                      organization_id: ORG,
+                      contact_id: CONTATO_LIVRE,
+                      contato_pessoal: false,
+                      status: "open",
+                      created_at: "2026-10-02T00:00:00.000Z",
+                    },
+                    {
+                      id: "lead-sem-contato",
+                      organization_id: ORG,
+                      contact_id: null,
+                      // Coalesce do campo calculado 9765: linha sem contato é false.
+                      contato_pessoal: false,
+                      status: "open",
+                      created_at: "2026-10-03T00:00:00.000Z",
+                    },
+                  ],
+              opts,
+            ),
+        }),
+      } as never,
+    };
   }
 
-  it("negócio de pessoal não sai na lista; o normal sai", async () => {
-    const r = await listLeadsHandler(bancoLista(), ctxHandler(), {});
+  it("negócio de pessoal não sai na lista; o normal e o sem contato saem", async () => {
+    const banco = bancoLista();
+    const r = await listLeadsHandler(banco.client, ctxHandler(), {});
     const ids = r.leads.map((l) => String(l.id));
     expect(ids).not.toContain("lead-p");
     expect(ids).toContain("lead-ok");
+    expect(ids).toContain("lead-sem-contato");
+  });
+
+  it("countLeadsHandler exclui pessoal e conta negócios sem contato", async () => {
+    const banco = bancoLista();
+    const r = await countLeadsHandler(banco.client, ctxHandler(), {});
+    expect(r.total).toBe(2);
+    expect(r.by_status).toEqual({ open: 2, won: 0, lost: 0 });
   });
 });
-
 describe("abrir conversa com pessoal recusa antes de nascer (tool + ponto único + rota)", () => {
   function bancoAbertura() {
     return {
@@ -530,14 +579,22 @@ describe("envio e chamadas: herança e cercas no código", () => {
     expect(src).toMatch(/forbidden/);
   });
 
-  it("GET /api/v1/calls e o histórico de voz escondem pessoal (mesma primitiva do inbox)", () => {
+  it("as TRÊS leituras escondem pessoal pela mesma régua do campo calculado", () => {
     for (const partes of [
       ["app", "api", "v1", "calls", "route.ts"],
       ["app", "api", "v1", "voice", "calls", "history", "route.ts"],
+      ["app", "api", "v1", "leads", "_handler.ts"],
     ] as Array<string[]>) {
       const src = semComentarios(fonte(...partes));
-      expect(src).toMatch(/idsDeContatosPessoais/);
-      expect(src).toMatch(/\.not\("contact_id",\s*"in"/);
+      // Novo contrato (migration 9765): as três emitem `.eq("contato_pessoal",
+      // false)` direto na consulta, sem lista de ids (`idsDeContatosPessoais`)
+      // nem helper de exclusão em memória (`excluirContatosPessoais`).
+      expect(src).toMatch(/\.eq\("contato_pessoal", false\)/);
+      expect(src).not.toMatch(/idsDeContatosPessoais/);
+      expect(src).not.toMatch(/excluirContatosPessoais\(/);
+      // A regra do #6013 não voltou: não pode haver `not("contact_id", "in"`
+      // puro, que descartaria a linha sem contato (NULL NOT IN = NULL).
+      expect(src).not.toMatch(/\.not\(\s*"contact_id"/);
     }
   });
 });

@@ -44,7 +44,27 @@ export async function meetingAction(
       { requestId },
     );
   try {
-    const changed = await googleRpc(await createClient(), "fn_meet_action", {
+    const db = await createClient();
+    // Refazer o link é conversa com o GOOGLE. O compromisso do Teams também guarda
+    // `failed` nas colunas do link, mas nada trata `pending` nele: aceitar o retry
+    // ali deixaria o compromisso "criando link" para sempre, sem aviso.
+    if (action === "retry") {
+      const { data: alvo, error: erroDoAlvo } = await db
+        .from("calendar_appointments")
+        .select("location_kind")
+        .eq("organization_id", auth.org.orgId)
+        .eq("id", id)
+        .maybeSingle();
+      if (erroDoAlvo) throw erroDoAlvo;
+      if (alvo && alvo.location_kind !== "google_meet")
+        return fail(
+          "state_conflict",
+          traduzir("Só o link do Google Meet pode ser criado de novo.", auth.user.idioma),
+          409,
+          { requestId },
+        );
+    }
+    const changed = await googleRpc(db, "fn_meet_action", {
       p_org: auth.org.orgId,
       p_id: id,
       p_revision: parsed.data.revision,

@@ -12,7 +12,7 @@
  * ── Por que os valores moram em TS, e não num `.css` ────────────────────────
  *
  * Porque o teste precisa LER as cores para medir contraste (`aparencia.test.ts`
- * mede os 10 templates nos dois modos contra o piso da WCAG que
+ * mede todos os templates do catálogo nos dois modos contra o piso da WCAG que
  * `lib/branding/contraste.ts` já usa) — e porque a cor de ação de cada template
  * passa pelo MESMO gerador da cor da marca (`resolverMarca` + `cssDaMarca`),
  * que deriva a rampa e o texto por cima com conferência de contraste. Um `.css`
@@ -589,6 +589,152 @@ export const TEMPLATES: readonly Template[] = [
           fundoSolido: "#2f0817", texto: "#f3d8df", textoSuave: "#b58591", borda: "rgb(255 255 255 / 0.05)",
           ativoFundo: "rgb(231 178 160 / 0.14)", ativoFundoSolido: "#47202a", ativoTexto: "#ffffff",
           brilho: "none", indicador: sec("#e7b2a0"),
+        },
+      },
+    },
+  },
+  {
+    id: "grafite",
+    nome: "Grafite",
+    categoria: "Sóbrio com destaque",
+    descricao:
+      "Papel quente, menu grafite e um acento amarelo: vivo no item ativo e no modo escuro; no modo claro, os botões e os selos ganham um tom mostarda para o texto seguir legível. Títulos geométricos em Sora, interface em Inter.",
+    fonteTexto: "inter",
+    fonteTitulo: "sora",
+    forma: {
+      ...SEM_RESPIRO,
+      raios: ["6px", "8px", "12px", "16px"],
+      menuRaioItem: "8px", menuDesfoque: "0px", indicadorLargura: "3px",
+      tituloPeso: "600", tituloEspaco: "-0.02em",
+    },
+    cores: {
+      claro: {
+        // Papel #F4F3EF no fundo; superfícies um tom acima para os cartões
+        // descolarem do papel sem precisar de sombra pesada.
+        fundo: "#f4f3ef", superficie: "#fbfaf7", elevada: "#ecebe6",
+        texto: "#121315", textoSuave: "#55575c", textoSutil: "#6e7075", borda: "#e2e0da", bordaForte: "#cfccc4",
+        // Amarelo como semente da ação. O gerador da marca (lib/branding/contraste.ts)
+        // mede o acento como TEXTO sobre o papel e desloca a rampa até fechar 4,5:
+        // no modo claro isso escurece botões e selos para mostarda (#735A1A, texto
+        // branco); o amarelo vivo fica no item ativo do menu e no modo escuro.
+        // O grafite não serve de semente — sem croma, o gerador o recusaria.
+        acento: "#ffc61a",
+        casca: "#f4f3ef", cascaSutil: "#f4f3ef",
+        conteudo: "transparent", conteudoSombra: "none", topo: "rgb(244 243 239 / 0.9)",
+        sombras: sombras("18 19 21", 0.8),
+        menu: {
+          fundo: "#121315", fundoSolido: "#121315", texto: "#e9e8e4", textoSuave: "#9d9ea3", borda: "transparent",
+          ativoFundo: "rgb(255 255 255 / 0.08)", ativoFundoSolido: "#26272a", ativoTexto: "#ffffff",
+          brilho: "none", indicador: sec("#ffc61a"),
+        },
+      },
+      escuro: {
+        fundo: "#000000", superficie: "#121315", elevada: "#1b1c1f",
+        texto: "#f4f3ef", textoSuave: "#a3a4a8", textoSutil: "#85878c", borda: "#232427", bordaForte: "#323337",
+        acento: "#ffc61a",
+        casca: "#000000", cascaSutil: "#000000",
+        conteudo: "transparent", conteudoSombra: "none", topo: "rgb(0 0 0 / 0.82)",
+        sombras: sombras("0 0 0", 4),
+        menu: {
+          fundo: "#0a0a0b", fundoSolido: "#0a0a0b", texto: "#e9e8e4", textoSuave: "#8e8f94", borda: "#1c1d20",
+          ativoFundo: "rgb(255 198 26 / 0.12)", ativoFundoSolido: "#2a2414", ativoTexto: "#ffffff",
+          brilho: "none", indicador: sec("#ffc61a"),
+        },
+      },
+    },
+  },
+  {
+    id: "estudio",
+    nome: "Estúdio",
+    categoria: "Neutro e leve",
+    descricao:
+      "Papel off-white limpo, cantos generosos, sombras suaves e azul cobalto nas ações. Visual leve e arejado com Plus Jakarta Sans.",
+    fonteTexto: "jakarta",
+    fonteTitulo: "jakarta",
+    forma: {
+      ...SEM_RESPIRO,
+      raios: ["10px", "12px", "16px", "20px"],
+      menuRaioItem: "12px", menuDesfoque: "0px", indicadorLargura: "0px",
+      tituloPeso: "600", tituloEspaco: "-0.025em",
+    },
+    cores: {
+      claro: {
+        fundo: "#f7f7f4", superficie: "#ffffff", elevada: "#f0f0eb",
+        texto: "#111111", textoSuave: "#555555", textoSutil: "#737370", borda: "#e5e5e0", bordaForte: "#d4d4ce",
+        acento: "#2563eb",
+        casca: `radial-gradient(820px 380px at 85% -10%, ${tinta(sec("#2563eb"), 8)}, transparent 60%), #f7f7f4`,
+        cascaSutil: "#f7f7f4",
+        conteudo: "transparent", conteudoSombra: "none", topo: "rgb(247 247 244 / 0.88)",
+        sombras: sombras("17 17 17", 0.9),
+        menu: {
+          fundo: "#ffffff", fundoSolido: "#ffffff", texto: "#111111", textoSuave: "#5c5c58", borda: "#e5e5e0",
+          ativoFundo: "#eff4ff", ativoFundoSolido: "#eff4ff", ativoTexto: "#1d4ed8",
+          brilho: "none", indicador: "transparent",
+        },
+      },
+      escuro: {
+        fundo: "#0f1012", superficie: "#17181c", elevada: "#1f2126",
+        texto: "#f5f5f2", textoSuave: "#a6a8ad", textoSutil: "#85888f", borda: "#26282e", bordaForte: "#343740",
+        acento: "#60a5fa",
+        casca: `radial-gradient(820px 420px at 85% -10%, ${tinta(sec("#2563eb"), 16)}, transparent 60%), #0f1012`,
+        cascaSutil: "#0f1012",
+        conteudo: "transparent", conteudoSombra: "none", topo: "rgb(15 16 18 / 0.86)",
+        sombras: sombras("0 0 0", 3.5),
+        menu: {
+          fundo: "#131417", fundoSolido: "#131417", texto: "#ecece9", textoSuave: "#96989e", borda: "#26282e",
+          ativoFundo: "rgb(37 99 235 / 0.18)", ativoFundoSolido: "#1c2842", ativoTexto: "#93c5fd",
+          brilho: "none", indicador: "transparent",
+        },
+      },
+    },
+  },
+  {
+    id: "jade",
+    nome: "Jade",
+    categoria: "Vidro líquido",
+    descricao:
+      "Menu preto de vidro líquido, conteúdo branco e verde vivo nas ações; no escuro, verde profundo com luz verde e ciano. Cantos bem arredondados e Inter.",
+    fonteTexto: "inter",
+    fonteTitulo: "inter",
+    forma: {
+      raios: ["10px", "14px", "18px", "24px"],
+      menuRecuoY: "6px", menuRecuoX: "8px", menuRaio: "22px", menuRaioItem: "999px", menuDesfoque: "24px",
+      indicadorLargura: "0px", conteudoRespiro: "8px", conteudoRaio: "28px",
+      tituloPeso: "700", tituloEspaco: "-0.03em",
+    },
+    cores: {
+      claro: {
+        fundo: "#f4f7f5", superficie: "#ffffff", elevada: "#f1f5f2",
+        texto: "#0a0f0c", textoSuave: "#4a5a51", textoSutil: "#5f6f66", borda: "#e3e9e5", bordaForte: "#cdd7d1",
+        acento: "#15803d",
+        casca: `radial-gradient(560px 440px at 4% 0%, rgb(61 255 138 / 0.22) 0%, transparent 62%), radial-gradient(640px 480px at 98% 4%, ${tinta(sec("#22d3ee"), 18)} 0%, transparent 62%), #f1f5f2`,
+        cascaSutil: `linear-gradient(160deg, #eef5f0, ${tinta(sec("#22d3ee"), 8)}), #f4f7f5`,
+        conteudo: "#ffffff", conteudoSombra: "0 30px 60px -30px rgb(10 40 25 / 0.28)", topo: "rgb(255 255 255 / 0.8)",
+        sombras: sombras("10 40 25", 1.3),
+        menu: {
+          fundo: "rgb(8 12 10 / 0.9)", fundoSolido: "#0a0e0c", texto: "#f2f7f4", textoSuave: "#9aaba2",
+          borda: "rgb(255 255 255 / 0.06)",
+          ativoFundo: "linear-gradient(135deg, rgb(61 255 138 / 0.18), rgb(34 211 238 / 0.1))",
+          ativoFundoSolido: "#12301f", ativoTexto: "#ffffff",
+          brilho: "inset 0 0 0 1px rgb(61 255 138 / 0.28), 0 0 22px -8px rgb(61 255 138 / 0.45)",
+          indicador: "transparent",
+        },
+      },
+      escuro: {
+        fundo: "#04110b", superficie: "#0a1b13", elevada: "#10251b",
+        texto: "#eafff3", textoSuave: "#a3c2b2", textoSutil: "#80a091", borda: "#173326", bordaForte: "#22463a",
+        acento: "#3dff8a",
+        casca: `radial-gradient(560px 440px at 4% 0%, rgb(61 255 138 / 0.26) 0%, transparent 62%), radial-gradient(640px 480px at 98% 4%, ${tinta(sec("#22d3ee"), 22)} 0%, transparent 62%), #030d08`,
+        cascaSutil: `linear-gradient(160deg, #06190f, ${tinta(sec("#22d3ee"), 8)}), #04110b`,
+        conteudo: "rgb(6 20 13 / 0.6)", conteudoSombra: "0 30px 70px -30px rgb(0 0 0 / 0.8)", topo: "rgb(6 20 13 / 0.72)",
+        sombras: sombras("0 0 0", 4),
+        menu: {
+          fundo: "rgb(8 23 15 / 0.3)", fundoSolido: "#08170f", texto: "#e6f7ee", textoSuave: "#8fb3a1",
+          borda: "rgb(255 255 255 / 0.08)",
+          ativoFundo: "linear-gradient(135deg, rgb(61 255 138 / 0.2), rgb(34 211 238 / 0.14))",
+          ativoFundoSolido: "#123526", ativoTexto: "#ffffff",
+          brilho: "inset 0 0 0 1px rgb(61 255 138 / 0.3), 0 0 26px -8px rgb(61 255 138 / 0.5)",
+          indicador: "transparent",
         },
       },
     },

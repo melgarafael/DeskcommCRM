@@ -1,0 +1,9 @@
+{
+  "assinaturas": [
+    {
+      "chave": "LOCAL",
+      "assinatura": "8wmEcSeu3c5UXkNmSFotqjTfckLrpDpwcOztj3kHJatuLAA7dtI0RwKYY8QTn6F6fXxLwcUl4e2979ZWoF0ECg=="
+    }
+  ],
+  "conteudo": "{\"formato\":1,\"emitido_em\":\"2026-12-22T02:45:21.202Z\",\"chaves_revogadas\":[],\"recados\":[{\"id\":\"exemplo-versao-corrige-audio\",\"tipo\":\"aviso\",\"gravidade\":\"normal\",\"titulo\":\"Exemplo: a versão 1.170 corrige o envio de áudio pelo WhatsApp\",\"resumo\":\"Se áudios enviados pelo sistema chegam sem som, atualize.\",\"corpo\":\"A correção já está publicada.\\nAtualize em Configurações › Atualização do sistema.\",\"acao\":{\"rotulo\":\"Ver o que mudou\",\"url\":\"https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.170.0\"},\"publicado_em\":\"2026-12-22T02:45:21.202Z\",\"expira_em\":\"2027-01-21T02:45:21.202Z\"},{\"id\":\"exemplo-oportunidade-sem-botao\",\"tipo\":\"oportunidade\",\"titulo\":\"Exemplo: uma oportunidade sem botão\",\"resumo\":\"Por enquanto, oportunidade sai sem botão: a lista de endereços dela ainda está vazia no produto.\",\"corpo\":\"Este é só um exemplo de texto.\\nQuando o produto tiver um endereço aprovado para oportunidades, o recado poderá ter botão.\",\"publicado_em\":\"2026-12-22T02:45:21.202Z\",\"expira_em\":\"2027-01-05T02:45:21.202Z\"}]}"
+}

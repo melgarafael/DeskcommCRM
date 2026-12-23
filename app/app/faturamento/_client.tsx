@@ -25,11 +25,13 @@ import { RankingsDeNegociosGanhos } from "@/components/relatorios/rankings-de-ne
 import { useT } from "@/hooks/i18n/useT";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { apiClient } from "@/lib/api/client";
-import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { rotuloDoContato, type ContatoNomeavel } from "@/lib/contacts/rotulo-do-contato";
 import { formatCents } from "@/lib/money";
 
 import { ListaDeLancamentos, type Conta, type Lancamento } from "./_lancamentos";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
+
+const CONTATOS_POR_PAGINA = 100;
 
 type Forma = { nome: string; quantidade: number; total_cents: number };
 type Profissional = { attendant_user_id: string | null; itens: number; comissao_cents: number };
@@ -104,15 +106,15 @@ export function Faturamento({
   const qc = useQueryClient();
   const [de, setDe] = useState(primeiroDoMes);
   const [ate, setAte] = useState(hoje);
+  const [paginaLancamentos, setPaginaLancamentos] = useState(1);
+  const [tamanhoLancamentos, setTamanhoLancamentos] = useState(20);
+  const [ordemLancamentos, setOrdemLancamentos] = useState<"asc" | "desc">("desc");
 
   const relatorio = useQuery({
     queryKey: ["relatorio", "financeiro", de, ate],
     queryFn: async () =>
-      (
-        await apiClient.get<{ data: Relatorio }>(
-          `/api/v1/reports/financeiro?de=${de}&ate=${ate}`,
-        )
-      ).data,
+      (await apiClient.get<{ data: Relatorio }>(`/api/v1/reports/financeiro?de=${de}&ate=${ate}`))
+        .data,
   });
 
   // Os nomes de quem atendeu não vêm do relatório: ele devolve o id, e juntar
@@ -128,33 +130,54 @@ export function Faturamento({
     return p ? rotuloDoMembro(p, t) : t("Sem responsável");
   };
 
-  // Os nomes dos clientes, pelo mesmo motivo dos da equipe: o relatório devolve
-  // id, e resolver aqui evita que a função no banco precise conhecer contatos.
+  const blocos = relatorio.data ? blocosPorMoeda(relatorio.data, moedaDaOrg) : [];
+  const idsDosClientes = [
+    ...new Set(blocos.flatMap(([, totais]) => totais.por_cliente.map((cliente) => cliente.contact_id))),
+  ].sort();
   const contatos = useQuery({
-    queryKey: ["contacts", "para-relatorio"],
-    queryFn: async () =>
-      (
-        await apiClient.get<{ data: Array<{ id: string; display_name: string | null; name: string | null }> }>(
-          "/api/v1/contacts?limit=100",
-        )
-      ).data,
+    queryKey: ["contacts", "para-relatorio", idsDosClientes],
+    enabled: idsDosClientes.length > 0,
+    queryFn: async ({ signal }) => {
+      const porId: Record<string, ContatoNomeavel> = {};
+      for (let i = 0; i < idsDosClientes.length; i += CONTATOS_POR_PAGINA) {
+        const lote = idsDosClientes.slice(i, i + CONTATOS_POR_PAGINA);
+        const params = new URLSearchParams({ limit: String(lote.length) });
+        for (const id of lote) params.append("id", id);
+        const { data } = await apiClient.get<{ data: Array<ContatoNomeavel & { id: string }> }>(
+          `/api/v1/contacts?${params}`,
+          { signal },
+        );
+        for (const contato of data) porId[contato.id] = contato;
+      }
+      return porId;
+    },
   });
-
-  const nomeDoContato = (id: string) =>
-    rotuloDoContato(
-      (contatos.data ?? []).find((x) => x.id === id),
-      t,
-    );
+  const nomeDoContato = (id: string) => rotuloDoContato(contatos.data?.[id], t);
 
   const lancamentos = useQuery({
-    queryKey: ["lancamentos", de, ate],
-    queryFn: async () =>
-      (
-        await apiClient.get<{ data: Lancamento[] }>(
-          `/api/v1/financeiro/lancamentos?de=${de}&ate=${ate}`,
-        )
-      ).data,
+    queryKey: ["lancamentos", de, ate, paginaLancamentos, tamanhoLancamentos, ordemLancamentos],
+    queryFn: () => {
+      const qs = new URLSearchParams({
+        de,
+        ate,
+        page: String(paginaLancamentos),
+        limit: String(tamanhoLancamentos),
+        order_dir: ordemLancamentos,
+      });
+      return apiClient.get<{ data: Lancamento[]; meta?: { total: number } }>(
+        `/api/v1/financeiro/lancamentos?${qs}`,
+      );
+    },
   });
+
+  // Sem `meta` (resposta de quem não pagina), o total é o que veio: a tela não
+  // derruba o faturamento inteiro por causa do rodapé.
+  const totalLancamentos =
+    lancamentos.data?.meta?.total ?? lancamentos.data?.data?.length ?? 0;
+  const paginasLancamentos = Math.max(1, Math.ceil(totalLancamentos / tamanhoLancamentos));
+  if (lancamentos.data && paginaLancamentos > paginasLancamentos) {
+    setPaginaLancamentos(paginasLancamentos);
+  }
 
   const contas = useQuery({
     queryKey: ["financeiro", "catalogo", "contas"],
@@ -190,8 +213,6 @@ export function Faturamento({
     onError: showApiError,
   });
 
-  const r = relatorio.data;
-  const blocos = r ? blocosPorMoeda(r, moedaDaOrg) : [];
   const variasMoedas = blocos.length > 1;
 
   return (
@@ -203,7 +224,10 @@ export function Faturamento({
             type="date"
             value={de}
             data-testid="periodo-de"
-            onChange={(e) => setDe(e.target.value)}
+            onChange={(e) => {
+              setDe(e.target.value);
+              setPaginaLancamentos(1);
+            }}
             className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
           />
         </label>
@@ -213,7 +237,10 @@ export function Faturamento({
             type="date"
             value={ate}
             data-testid="periodo-ate"
-            onChange={(e) => setAte(e.target.value)}
+            onChange={(e) => {
+              setAte(e.target.value);
+              setPaginaLancamentos(1);
+            }}
             className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
           />
         </label>
@@ -262,7 +289,23 @@ export function Faturamento({
       <RankingsDeNegociosGanhos de={de} ate={ate} />
 
       <ListaDeLancamentos
-        lancamentos={lancamentos.data ?? []}
+        lancamentos={lancamentos.data?.data ?? []}
+        pagina={paginaLancamentos}
+        tamanho={tamanhoLancamentos}
+        total={totalLancamentos}
+        carregando={lancamentos.isLoading}
+        erro={lancamentos.isError}
+        tentarNovamente={() => void lancamentos.refetch()}
+        ordem={ordemLancamentos}
+        onPagina={setPaginaLancamentos}
+        onTamanho={(n) => {
+          setTamanhoLancamentos(n);
+          setPaginaLancamentos(1);
+        }}
+        onOrdenar={() => {
+          setOrdemLancamentos((v) => (v === "asc" ? "desc" : "asc"));
+          setPaginaLancamentos(1);
+        }}
         contas={contas.data ?? []}
         // A moeda da organização é a régua do valor digitado (#3367) — mesma
         // moeda que ordena os blocos acima. A `currency` gravada na linha ainda
