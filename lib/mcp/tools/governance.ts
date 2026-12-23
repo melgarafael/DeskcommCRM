@@ -396,6 +396,10 @@ export const crmGetQueueStatus: McpToolDefinition<typeof queueInputShape> = {
   requiresRole: "agent",
   requiresScope: "mcp:read",
   handler: async (_input, ctx) => {
-    return getQueueStatus(ctx.supabase, ctx.organizationId, new Date());
+    try {
+      return await getQueueStatus(ctx.supabase, ctx.organizationId, new Date());
+    } catch (causa) {
+      throw new Error(falhaInterna(ctx, "crm_get_queue_status", causa));
+    }
   },
 };
