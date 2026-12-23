@@ -177,10 +177,17 @@ async function main(): Promise<void> {
     const evento = await admin.from("event_log").select("*").eq("id", eventoId).eq("organization_id", orgA).single();
     assert.equal(evento.error, null);
     const { deriveMessageMedia } = await import("@/workers/media-derive-worker");
+    // O caminho do arquivo é do servidor: a sessão não o muda nem na linha própria.
+    fase = "caminho-e-do-servidor";
+    const antesDaSessao = await lerMensagem(msgA, orgA);
+    const pelaSessao = await sessao.from("messages").update({ media_storage_path: objetos[1]! })
+      .eq("id", msgA).eq("organization_id", orgA).select("id");
+    assert.equal(pelaSessao.error?.code, "42501", "o caminho do arquivo não muda pela sessão");
+    assert.deepEqual(await lerMensagem(msgA, orgA), antesDaSessao);
     const trocarCaminho = async (caminho: string) => {
-      const alteracao = await sessao.from("messages").update({ media_storage_path: caminho, media_derived_status: null })
+      const alteracao = await admin.from("messages").update({ media_storage_path: caminho, media_derived_status: null })
         .eq("id", msgA).eq("organization_id", orgA).select("id").single();
-      assert.equal(alteracao.error, null, "JWT próprio precisa alterar só a linha própria");
+      assert.equal(alteracao.error, null, "o servidor precisa preparar o caminho da linha");
       assert.equal(alteracao.data?.id, msgA);
     };
     fase = "negativos-sem-efeitos";
@@ -223,7 +230,7 @@ async function main(): Promise<void> {
       head: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
       run_id: process.env.GITHUB_RUN_ID ?? null,
       banco_e_storage: "reais locais", handler: "deriveMessageMedia real sobre EventRow persistido",
-      jwt_proprio: { mensagem_a: "permitida", mensagem_b: "negada", storage_direto_a: "negado", storage_direto_b: "negado", alteracao_linha_a: "permitida" },
+      jwt_proprio: { mensagem_a: "permitida", mensagem_b: "negada", storage_direto_a: "negado", storage_direto_b: "negado", alteracao_do_caminho_a: "negada" },
       negativos: 3, downloads_negativos: 0, marcas_skipped_negativas: 3, outras_escritas_negativas: 0,
       positivo: { downloads: 1, status: "ready", texto: textoA, extrator: "PDF real" },
       controle_b_inalterado: true, chamadas_provedor_externo: redeExterna,

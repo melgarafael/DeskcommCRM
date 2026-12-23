@@ -243,7 +243,8 @@ export function mapLinha(
 
   const email = get("email");
   if (email !== "") {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    // No domínio, o ponto lido é o primeiro depois do caractere inicial.
+    if (!/^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(email)) {
       return { contato: {}, motivo: _t("e-mail inválido: ") + `"${email}"` };
     }
     contato.email = email;

@@ -102,7 +102,7 @@ const HUMAN_HANDOFF_PATTERNS: readonly RegExp[] = [
   /\b(?:falar|conversar)\s+com\s+(?:o\s+|um\s+)?atendimento\s+humano\b/,
   //   - chamado no INÍCIO da frase: "chama o atendimento humano", "cadê o atendimento humano?".
   //     A âncora impede "a gente chama o atendimento humano de suporte" (descrição);
-  /(?:^|[.!?,]\s*)\W*(?:(?:pode|poderia|consegue)\s+)?(?:me\s+)?(?:chama|chame|chamar|aciona|acione|acionar|cade)\s+(?:o\s+|um\s+)?atendimento\s+humano\b/,
+  /(?=\w)(?<=(?:^|[.!?,])\W*)(?:(?:pode|poderia|consegue)\s+)?(?:me\s+)?(?:chama|chame|chamar|aciona|acione|acionar|cade)\s+(?:o\s+|um\s+)?atendimento\s+humano\b/,
   //   - a mensagem INTEIRA é o pedido: "Atendimento humano", "por favor atendimento humano", "atendimento humano urgente";
   /^\W*(?:(?:oi|ola|bom\s+dia|boa\s+tarde|boa\s+noite|por\s+favor)\W+)?atendimento\s+humano(?:\W+(?:por\s+favor|pf|pfv|pfvr|agora|urgente|ja))*\W*$/,
   //   - a mensagem ABRE com a pergunta: "tem atendimento humano?", "vcs tem atendimento humano? preciso…".
@@ -189,7 +189,7 @@ const SEPARADOR_DE_ITEM = /\n|\s[/|•]\s/;
  * (ver `SEPARADOR_DE_ITEM`), não números soltos no meio de uma frase: quem
  * escreve "chegou em 2 minutos" não está montando um menu.
  */
-const OPCAO_NUMERADA = /(?:^|\n|\s[/|•]\s)\s*\*{0,2}\d{1,2}\s*[-–—.)\]]|\*\d{1,2}\*|\d\ufe0f?\u20e3/g;
+const OPCAO_NUMERADA = /(?:^\s*|\n[^\S\n]*|\s[/|•]\s+)\*{0,2}\d{1,2}\s*[-–—.)\]]|\*\d{1,2}\*|\d\ufe0f?\u20e3/g;
 
 /** O mesmo rótulo, perguntado a UM item já separado (sem `g`: `test` sem estado). */
 const ITEM_NUMERADO = /^\s*\*{0,2}\d{1,2}\s*[-–—.)\]]|\*\d{1,2}\*|\d\ufe0f?\u20e3/;

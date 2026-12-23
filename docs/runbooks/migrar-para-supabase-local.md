@@ -9,7 +9,7 @@ O que este runbook **não** é: instalação nova. Para instalação do zero, o 
 o `install-single-server.sh` ([`.agents/skills/deskcomm-instalar/references/supabase-local.md`](../../.agents/skills/deskcomm-instalar/references/supabase-local.md)).
 **Não rode o `install-single-server.sh` numa instalação com dados**: ele termina sempre no
 `install.sh --yes`, que grava um dono novo e aplica o schema. Com o schema aplicado, o `restore.sh`
-recusa o backup, porque só restaura em banco vazio (`hostgator-setup-kit/restore.sh:69-93`: conta
+recusa o backup, porque só restaura em banco vazio (`hostgator-setup-kit/restore.sh:74-98`: conta
 as tabelas de `public` e para se houver alguma).
 
 Não existe script que faça esta migração: os passos abaixo são feitos à mão, com as funções que o
@@ -334,7 +334,10 @@ bash hostgator-setup-kit/restore.sh backups/db-<data>.sql.gz
 
 Ele confere o arquivo, confere que o banco local está vazio, pede `RESTAURAR` e, ao fim, compara
 tabela a tabela o que o dump declara com o que entrou. O sucesso é a linha
-`✓ banco restaurado — N tabela(s) de public/auth conferidas`. No meio aparecem **centenas** de
+`✓ banco restaurado — N tabela(s) de public/auth conferidas`, que só sai depois de o script
+reaplicar o `baseline.sql` e conferir as regras de acesso. Enquanto isso, a API do Supabase local
+fica parada; se a conferência das regras não fechar, ela continua parada até o passo 5 concluí-la.
+O CRM, que você parou no passo 1.3, segue parado até lá. No meio aparecem **centenas** de
 erros, e são esperados: na prova foram 398 e 459, quase todos `permission denied for schema auth`
 (e `storage`, `realtime`), `must be owner of table ...`, `already exists` e `Non-superuser owned
 event trigger`. O dump traz `auth`, `storage` e `realtime`, que o Supabase novo já tem e cujos

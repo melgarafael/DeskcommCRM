@@ -36,8 +36,8 @@ describe("mediaUrlOf / mediaMimeOf", () => {
   });
 
   it("mantém o formato legado (payload.mediaUrl) com precedência", () => {
-    const p: WahaPayload = { mediaUrl: "http://w/legacy.jpg", mimetype: "image/png" };
-    expect(mediaUrlOf(p)).toBe("http://w/legacy.jpg");
+    const p: WahaPayload = { mediaUrl: "http://w/api/files/sessao/legacy.jpg", mimetype: "image/png" };
+    expect(mediaUrlOf(p)).toBe("http://w/api/files/sessao/legacy.jpg");
     expect(mediaMimeOf(p)).toBe("image/png");
   });
 

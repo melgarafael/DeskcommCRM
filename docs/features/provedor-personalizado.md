@@ -63,5 +63,20 @@ selecione a credencial, digite o id do modelo (a lista vem do que o endpoint
 devolveu no teste) e publique. O ensaio e a mensagem de verdade vão para o
 mesmo endereço.
 
+## Usando no material (base de conhecimento)
+
+Em **IA › Provedores**, os pontos **Indexar o seu material** e **Buscar no seu
+material** oferecem **Serviço compatível com OpenAI**. Escolha a credencial nos
+dois. O endpoint precisa servir o modelo `text-embedding-3-small` com esse
+nome; no Azure OpenAI, é o nome do deployment. Como o modelo é o mesmo, o
+material já indexado continua valendo.
+
+Sem essa escolha, a credencial personalizada não é usada no material: nem todo
+gateway serve embedding, e o CRM não adivinha.
+
+Quem escolhe o serviço compatível nunca tem o material enviado a outro
+provedor. Se a chave escolhida for apagada, desativada ou deixar de passar na
+validação, o material espera, e o cartão do ponto e a Central dizem por quê.
+
 Os quatro provedores nativos não mudam nada: continua valendo para eles o que
 sempre valeu.

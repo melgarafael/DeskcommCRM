@@ -4,7 +4,7 @@ import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import { acumularNegociosGoogle, type LinhaPainelGoogle } from "./painel";
 
 // Só as dimensões públicas atravessam a consulta. O restante dos metadados pode conter identificadores de clique.
-const COLUNAS = "id,created_at,status,currency,value_cents,google_customer_id:source_metadata->>google_customer_id,utm_campaign:source_metadata->>utm_campaign,google_campaign_id:source_metadata->>google_campaign_id,utm_adset:source_metadata->>utm_adset,google_adgroup_id:source_metadata->>google_adgroup_id,utm_ad:source_metadata->>utm_ad,utm_content:source_metadata->>utm_content,google_ad_id:source_metadata->>google_ad_id,utm_term:source_metadata->>utm_term";
+const COLUNAS = "id,created_at,status,lost_reason,currency,value_cents,google_customer_id:source_metadata->>google_customer_id,utm_campaign:source_metadata->>utm_campaign,google_campaign_id:source_metadata->>google_campaign_id,utm_adset:source_metadata->>utm_adset,google_adgroup_id:source_metadata->>google_adgroup_id,utm_ad:source_metadata->>utm_ad,utm_content:source_metadata->>utm_content,google_ad_id:source_metadata->>google_ad_id,utm_term:source_metadata->>utm_term";
 
 // Origem Google sem clique (#6272): o sufixo da campanha salvo no negócio diz
 // que veio do Google mesmo o navegador tendo apagado `gclid`/`gbraid`/`wbraid`.

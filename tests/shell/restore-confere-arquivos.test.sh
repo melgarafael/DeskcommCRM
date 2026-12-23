@@ -35,6 +35,8 @@ case " $* " in
   *"/*conf-tabelas*/"*) printf 'public.contacts\n'; exit 0 ;;
   *"/*conf-linhas*/"*) printf 'public.contacts|1\n'; exit 0 ;;
   *"pg_tables"*) printf '0\n'; exit 0 ;;
+  *"/*conf-acesso*/"*) printf '%s' "${DUBLE_ACESSO:-}"; exit 0 ;;
+  *"create extension"*|*" -f /b.sql "*) exit 0 ;;
   *" psql "*) cat > /dev/null; touch "$DUBLE_ROOT/banco-escrito"; exit 0 ;;
   *" ps -a -q waha "*) printf 'waha-duble\n'; exit 0 ;;
   *" inspect "*) printf 'bind||%s/sessoes\n' "$DUBLE_ROOT"; exit 0 ;;
@@ -87,6 +89,7 @@ preparar() {
   rm -f "$WORK/banco-escrito"
   mkdir -p "$PROJ/backups" "$PROJ/.runtime/supabase/volumes/storage" "$WORK/sessoes"
   : > "$PROJ/docker-compose.prod.yml"
+  mkdir -p "$PROJ/supabase"; : > "$PROJ/supabase/baseline.sql"
   printf '%s\n' 'SINGLE_SERVER="1"' \
     'SUPABASE_DB_URL="postgresql://postgres@db.exemplo:5432/postgres"' \
     'NEXT_PUBLIC_SUPABASE_URL="https://exemplo.supabase.co"' > "$PROJ/.env"
@@ -213,7 +216,27 @@ for tipo in waha storage; do
   check "$tipo: falha de extração sai com erro" test "$RC" -ne 0
   check "$tipo: diz que o banco JÁ foi restaurado" contem "$WORK/saida" 'O banco JÁ foi restaurado'
   check "$tipo: não manda repetir o restore sobre o banco populado" contem "$WORK/saida" 'repetir este script não restaura por cima do banco'
-  check "$tipo: não chega à instrução final de reiniciar o app" nao_contem "$WORK/saida" 'Reinicie o app:'
+  check "$tipo: não chega à instrução final de ligar o sistema" nao_contem "$WORK/saida" 'Para ligar:'
+done
+
+echo 'regras de acesso pendentes: o que veio no backup volta mesmo assim, e a saída é erro:'
+preparar
+export DUBLE_ACESSO='fn_de_exemplo(uuid)'
+rodar
+unset DUBLE_ACESSO
+check 'acesso pendente: sai com erro' test "$RC" -ne 0
+check 'acesso pendente: não anuncia o banco restaurado' nao_contem "$WORK/saida" '✓ banco restaurado'
+check 'acesso pendente: a sessão volta (o script não roda de novo)' contem "$WORK/sessoes/sessao" 'sessão do backup'
+check 'acesso pendente: o anexo volta' contem "$PROJ/.runtime/supabase/volumes/storage/anexo" 'anexo do backup'
+check 'acesso pendente: não chega à instrução de ligar o sistema' nao_contem "$WORK/saida" 'Para ligar:'
+for tipo in waha storage; do
+  preparar
+  export DUBLE_ACESSO='fn_de_exemplo(uuid)'
+  rodar "$tipo"
+  unset DUBLE_ACESSO
+  check "acesso pendente e falha em $tipo: sai com erro" test "$RC" -ne 0
+  check "acesso pendente e falha em $tipo: ainda mostra o passo que conclui a etapa" \
+    contem "$WORK/saida" 'bash hostgator-setup-kit/update.sh --to'
 done
 
 [ "$FAILS" -eq 0 ] || { echo "✖ $FAILS falha(s)" >&2; exit 1; }

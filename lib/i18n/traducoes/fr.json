@@ -15106,6 +15106,7 @@
   "Uma reserva por entrega": "Une réserve par livraison",
   "Uma resposta ficou presa e não chegou ao cliente": "Une réponse est restée bloquée et n'est pas arrivée au client",
   "Uma resposta numérica não estava no formato aceito pelo formulário. Confira se o campo contém apenas números e use o formato BRL na pergunta de moeda.": "Une réponse numérique n'avait pas le format accepté par le formulaire. Vérifiez que le champ ne contient que des chiffres et utilisez le format BRL pour la question sur la monnaie.",
+  "O envio passou de 1 MB e não foi lido. Confira se o formulário está mandando um arquivo dentro da resposta; mande o link do arquivo no lugar dele.": "L'envoi dépassait 1 Mo et n'a pas été lu. Vérifiez si le formulaire envoie un fichier dans la réponse ; envoyez plutôt le lien du fichier.",
   "Uma resposta não chegou ao cliente": "Une réponse n'est pas arrivée au client",
   "Uma resposta rápida leva no máximo um vídeo. O restante vai em texto ou em imagem.": "Une réponse rapide contient au plus une vidéo. Le reste va en texte ou en image.",
   "Uma resposta rápida leva no máximo um áudio. O restante vai em texto ou em imagem.": "Une réponse rapide contient au plus un audio. Le reste va en texte ou en image.",
@@ -17939,5 +17940,8 @@
   "Abrir o projeto no GitHub": "Ouvrir le projet sur GitHub",
   "Já dei / não mostrar de novo": "C'est fait / ne plus afficher",
   "Não pausar a IA antes da primeira resposta do contato (prospecção externa)": "Ne pas mettre l'IA en pause avant la première réponse du contact (prospection externe)",
-  "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "S'applique à toute conversation que votre équipe commence sur ce compte, jusqu'à la première réponse du contact. Ensuite, chaque message envoyé en dehors du CRM met l'IA en pause comme d'habitude."
+  "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "S'applique à toute conversation que votre équipe commence sur ce compte, jusqu'à la première réponse du contact. Ensuite, chaque message envoyé en dehors du CRM met l'IA en pause comme d'habitude.",
+  "Tokens no período": "Tokens sur la période",
+  "de entrada (com o cache)": "en entrée (cache compris)",
+  "de saída": "en sortie"
 }

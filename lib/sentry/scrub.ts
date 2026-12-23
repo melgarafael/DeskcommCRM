@@ -283,7 +283,10 @@ function mascarar<T>(input: T, op: Escrita<T>): T {
   t = op.trocar(t, /\$aact_[\w+/=:-]{8,}/g, "[CHAVE]");
   // E-mail antes dos números, para o telefone não comer dígito de dentro do
   // endereço e deixar o resto dele passar.
-  t = op.trocar(t, /[\w.+-]+@[\w-]+\.[\w.-]+/g, "[EMAIL]");
+  // A leitura começa no início da sequência (o lookbehind), para o custo crescer
+  // junto com o texto; endereços colados ("ana@x.com+bia@y.com") viram um
+  // marcador só. A mesma forma do e-mail em `lib/ai/anonymize`.
+  t = op.trocar(t, /(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+(?:[\w.+-]+@[\w-]+\.[\w.-]+)*/g, "[EMAIL]");
   return op.foraDoUuid(t, (trecho) => apagarCpfETelefone(trecho, op));
 }
 
@@ -380,8 +383,10 @@ export function scrubUrl(input: string): string {
   // O `^` da alternância não é adorno: o Sentry preenche `request.query_string`
   // com a query CRUA, sem o `?` na frente (`sig=abc`, não `?sig=abc`). Sem ele a
   // assinatura sobrevivia nesse campo — medido, não suposto.
+  // O nome do parâmetro pode conter `?`, então só o primeiro `?` da sequência
+  // abre um: é o que o lookbehind diz, e o custo cresce junto com a URL.
   const withoutQueryValues = withoutToken.replace(
-    /(^|[?&])([^=&#\s]+)=[^&#\s]*/g,
+    /(^|&|(?<!\?[^?=&#\s]*)\?)([^=&#\s]+)=[^&#\s]*/g,
     "$1$2=[REDACTED]",
   );
   return scrubMessage(withoutQueryValues);

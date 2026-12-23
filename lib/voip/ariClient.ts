@@ -94,7 +94,16 @@ export async function originateCall(params: OriginateParams) {
   // invalid URI" pra número cru (testado ao vivo, os dois com e sem "+").
   // PJSIP/<destino>@<nome-do-endpoint> é o que este trunk aceita — Asterisk
   // resolve o host/porta pelo AOR do endpoint, não pelo que vem depois do "/".
-  const [tech, endpointName] = params.trunkEndpoint.split("/");
+  // O tronco salvo pela tela (`org-<uuid>-trunk-endpoint`) vem SEM tecnologia —
+  // é o nome da seção em `asterisk/pjsip.conf` (migration 0349). Sem o cuidado
+  // abaixo, o split deixava tech = nome inteiro e endpointName undefined, e o
+  // destino virava `org-.../<número>@undefined` (#6839): o tronco cadastrado
+  // e ativo derrubava toda ligação de saída. O env antigo
+  // (`VOIP_TRUNK_ENDPOINT=PJSIP/<endpoint>`) continua com o par tech/nome.
+  const techENome = params.trunkEndpoint.includes("/")
+    ? params.trunkEndpoint.split("/")
+    : ["PJSIP", params.trunkEndpoint];
+  const [tech, endpointName] = techENome;
   const endpoint = `${tech}/${dialNumber}@${endpointName}`;
 
   return ariFetch("/ari/channels", {
