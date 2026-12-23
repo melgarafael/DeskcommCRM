@@ -88,10 +88,10 @@ runs:
 
     - uses: actions/setup-node@v7
       with:
-        # A mesma do `.nvmrc` e dos Dockerfiles (22.23.5, que corrige o
-        # CVE-2026-111497); o `engines` pede >=22.23.5. Verificar numa versão que o
+        # A mesma do `.nvmrc` e dos Dockerfiles (22.24.0; a correção do
+        # CVE-2026-111497 entrou na 22.23.4); o `engines` pede >=22.23.5. Verificar numa versão que o
         # produto não suporta esconde quebra ou inventa falha.
-        node-version: 22.23.5
+        node-version: 22.24.0
         cache: pnpm
 
     - shell: bash
