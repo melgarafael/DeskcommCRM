@@ -10,7 +10,7 @@ import net from 'node:net';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createPool, QUERY_TIMEOUT_MS } from './pool';
+import { createPool, QUERY_TIMEOUT_MS, tlsDaNuvemDoSupabase } from './pool';
 
 function servidorMudo(): Promise<{ porta: number; queryChegou: Promise<void>; fechar: () => void }> {
   let avisar: () => void = () => undefined;
@@ -102,5 +102,52 @@ describe('createPool', () => {
       srv.fechar();
       await pool.end().catch(() => undefined);
     }
+  });
+});
+
+describe('TLS da conexão', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  /** O que o `pg` de verdade resolveu, já com URL, ambiente e opção somados. */
+  async function sslResolvido(url: string): Promise<unknown> {
+    const pool = createPool(url, () => undefined);
+    const Cliente = (pool as unknown as { Client: new (o: unknown) => { connectionParameters: { ssl: unknown } } }).Client;
+    const { ssl } = new Cliente((pool as unknown as { options: unknown }).options).connectionParameters;
+    await pool.end();
+    return ssl;
+  }
+
+  it.each([
+    'postgresql://postgres:s@db.projeto.supabase.co:5432/postgres',
+    'postgresql://postgres.projeto:s@aws-0-sa-east-1.pooler.supabase.com:5432/postgres',
+    'postgresql://postgres.projeto:s@AWS-0-sa-east-1.POOLER.SUPABASE.COM:6543/postgres?pgbouncer=true',
+  ])('a nuvem do Supabase usa TLS: %s', async (url) => {
+    vi.stubEnv('PGSSLMODE', '');
+    expect(await sslResolvido(url)).toEqual({ rejectUnauthorized: false });
+  });
+
+  it.each([
+    'postgresql://postgres:s@127.0.0.1:54322/postgres',
+    'postgresql://postgres:s@db:5432/postgres',
+    'postgresql://postgres:s@supabase-db:5432/postgres',
+    'postgresql://postgres:s@banco.example.com:5432/postgres',
+    'postgresql://postgres:s@supabase.co.example.com:5432/postgres',
+  ])('banco próprio conecta do jeito que a URL diz: %s', async (url) => {
+    vi.stubEnv('PGSSLMODE', '');
+    expect(await sslResolvido(url)).toBe(false);
+  });
+
+  it('a escolha escrita na URL vale: verify-full confere o certificado, disable não usa TLS', async () => {
+    vi.stubEnv('PGSSLMODE', '');
+    const base = 'postgresql://postgres:s@db.projeto.supabase.co:5432/postgres';
+    expect(await sslResolvido(`${base}?sslmode=verify-full`)).toEqual({});
+    expect(await sslResolvido(`${base}?sslmode=disable`)).toBe(false);
+  });
+
+  it('a escolha escrita no ambiente vale, e URL que o Node não lê fica com o pg', () => {
+    vi.stubEnv('PGSSLMODE', 'verify-full');
+    expect(tlsDaNuvemDoSupabase('postgresql://postgres:s@db.projeto.supabase.co/postgres')).toBeUndefined();
+    vi.stubEnv('PGSSLMODE', '');
+    expect(tlsDaNuvemDoSupabase('/var/run/postgresql banco')).toBeUndefined();
   });
 });

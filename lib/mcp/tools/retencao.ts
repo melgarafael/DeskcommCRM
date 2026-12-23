@@ -345,6 +345,7 @@ export const crmListFollowups: McpToolDefinition<typeof listarShape> = {
   category: "read",
   requiresRole: "agent",
   requiresScope: "mcp:read",
+  camposDeFiltro: ["lead_id", "contact_id"],
   handler: async (input, ctx) => {
     // ── OS RETORNOS, DURANTE UM TURNO, SÃO OS DO CONTATO DESTA CONVERSA ─────
     //
