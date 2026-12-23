@@ -683,3 +683,249 @@ describe("a chave morta no metadata não bloqueia a posse (#5327)", () => {
     expect(estadoGravado(registro)?.estado).toBe("repetiu");
   });
 });
+
+// ---------------------------------------------------------------------------
+// 7. O CLIENTE QUE VOLTA: `voltar_apos_fechamento`
+// ---------------------------------------------------------------------------
+
+const HORA = 60 * 60 * 1000;
+const ha = (horas: number) => new Date(AGORA.getTime() - horas * HORA).toISOString();
+
+/**
+ * A conversa como `fn_service_inbound` a deixa ao reabrir: o atendimento anterior
+ * teve menu, passagem e resposta, foi fechado há 2 h e o cliente escreveu agora.
+ * O silêncio da passagem SOBREVIVE à reabertura — é o que o banco faz.
+ */
+const REABERTA = {
+  status: "open",
+  assigned_to_user_id: null,
+  bot_silenced_until: "infinity",
+  last_handoff_at: ha(5),
+  last_outbound_at: ha(3),
+  service_closed_at: ha(2),
+  service_started_at: ha(0.01),
+};
+const ESTADO_DO_ANTERIOR = {
+  [CHAVE_NO_METADATA]: {
+    estado: "concluido",
+    atualizado_em: ha(5),
+    repeticao: 0,
+    desfecho: "fila:2",
+  },
+};
+const MENU_QUE_VOLTA = { ...MENU, voltar_apos_fechamento: true };
+
+const linhaDaConversa = (registro: Db) => registro.tabelas.conversations[0] as Record<string, unknown>;
+
+describe("o cliente que volta depois do atendimento fechado", () => {
+  it("⭐ recebe o menu de novo, e a escolha dele leva à fila", async () => {
+    const registro = db({ menu: MENU_QUE_VOLTA, escrita: REABERTA, metadata: ESTADO_DO_ANTERIOR });
+
+    await passar(registro, { messageId: "msg-20", texto: "oi, voltei" });
+
+    expect(menusEnviados()).toHaveLength(1);
+    expect(estadoGravado(registro)).toMatchObject({
+      estado: "aguardando",
+      atendimento: REABERTA.service_started_at,
+    });
+    // O silêncio era da passagem anterior. Com ele de pé, `triggerHandoff`
+    // recusaria a passagem desta escolha por `nao_elegivel`.
+    expect(linhaDaConversa(registro).bot_silenced_until).toBeNull();
+
+    // O envio carimba a saída, como em produção; a escolha ainda é do menu.
+    linhaDaConversa(registro).last_outbound_at = new Date().toISOString();
+    await passar(registro, { messageId: "msg-21", texto: "2" });
+    expect(triggerHandoff).toHaveBeenCalledTimes(1);
+    expect(estadoGravado(registro)).toMatchObject({ estado: "concluido", desfecho: "fila:2" });
+    expect(despachouIA(registro)).toBe(false);
+
+    // E, neste mesmo atendimento, o menu não volta.
+    await passar(registro, { messageId: "msg-22", texto: "obrigado" });
+    expect(menusEnviados()).toHaveLength(1);
+  });
+
+  it("⭐ sem a opção ligada, nada muda: o menu não volta e o silêncio fica", async () => {
+    for (const menu of [MENU, { ...MENU, voltar_apos_fechamento: false }]) {
+      enviados.length = 0;
+      const registro = db({ menu, escrita: REABERTA, metadata: ESTADO_DO_ANTERIOR });
+      await passar(registro, { texto: "oi, voltei" });
+      expect(enviados).toHaveLength(0);
+      expect(linhaDaConversa(registro).bot_silenced_until).toBe("infinity");
+    }
+  });
+
+  it("⭐ se a empresa já escreveu NESTE atendimento, o menu não entra no meio dele", async () => {
+    const registro = db({
+      menu: MENU_QUE_VOLTA,
+      escrita: { ...REABERTA, service_started_at: ha(1), last_outbound_at: ha(0.5) },
+      metadata: ESTADO_DO_ANTERIOR,
+    });
+    await passar(registro, { texto: "e o prazo?" });
+    expect(enviados).toHaveLength(0);
+    expect(linhaDaConversa(registro).bot_silenced_until).toBe("infinity");
+  });
+
+  it("conversa que nunca foi fechada segue a régua de sempre", async () => {
+    const registro = db({
+      menu: MENU_QUE_VOLTA,
+      escrita: { service_started_at: ha(1), service_closed_at: null, last_outbound_at: ha(30) },
+    });
+    await passar(registro, { texto: "bom dia" });
+    expect(enviados).toHaveLength(0);
+  });
+
+  it("silêncio posto NESTE atendimento é respeitado", async () => {
+    const registro = db({
+      menu: MENU_QUE_VOLTA,
+      escrita: { ...REABERTA, service_started_at: ha(1), last_handoff_at: ha(0.5) },
+      metadata: ESTADO_DO_ANTERIOR,
+    });
+    await passar(registro, { texto: "oi" });
+    expect(enviados).toHaveLength(0);
+    expect(linhaDaConversa(registro).bot_silenced_until).toBe("infinity");
+  });
+
+  it("conversa reaberta que ficou com quem atendeu não recebe menu", async () => {
+    const registro = db({
+      menu: MENU_QUE_VOLTA,
+      escrita: { ...REABERTA, status: "claimed", assigned_to_user_id: PESSOA },
+      metadata: ESTADO_DO_ANTERIOR,
+    });
+    await passar(registro, { texto: "oi" });
+    expect(enviados).toHaveLength(0);
+  });
+
+  it("contato 'sempre humano' continua fora do menu na volta", async () => {
+    const registro = db({
+      menu: MENU_QUE_VOLTA,
+      contato: { force_human: true },
+      escrita: REABERTA,
+      metadata: ESTADO_DO_ANTERIOR,
+    });
+    await passar(registro, { texto: "oi" });
+    expect(enviados).toHaveLength(0);
+  });
+
+  it("⭐ duas mensagens SIMULTÂNEAS na volta: um menu só", async () => {
+    const registro = db({ menu: MENU_QUE_VOLTA, escrita: REABERTA, metadata: ESTADO_DO_ANTERIOR });
+    await Promise.all([
+      passar(registro, { messageId: "msg-20", texto: "oi" }),
+      passar(registro, { messageId: "msg-21", texto: "tudo bem?" }),
+    ]);
+    expect(menusEnviados()).toHaveLength(1);
+  });
+
+  it("⭐ envio do menu FALHOU na volta: o silêncio que a posse levantou é devolvido", async () => {
+    const registro = db({ menu: MENU_QUE_VOLTA, escrita: REABERTA, metadata: ESTADO_DO_ANTERIOR });
+    vi.mocked(sendMessageHandler).mockResolvedValueOnce({ status: "failed" } as Awaited<ReturnType<typeof sendMessageHandler>>);
+
+    await passar(registro, { messageId: "msg-20", texto: "oi" });
+    expect(estadoGravado(registro)).toBeNull();
+    expect(linhaDaConversa(registro).bot_silenced_until).toBe("infinity");
+
+    await passar(registro, { messageId: "msg-21", texto: "oi?" });
+    expect(menusEnviados()).toHaveLength(1);
+  });
+
+  it("relógio do canal adiantado: o estado recém-gravado não é lido como do atendimento anterior", async () => {
+    // `service_started_at` pode vir do `sent_at` do provedor, alguns segundos à
+    // frente do servidor. Comparar só os relógios reenviaria o menu à escolha.
+    const registro = db({
+      menu: MENU_QUE_VOLTA,
+      escrita: { ...REABERTA, service_started_at: new Date(Date.now() + 60_000).toISOString() },
+      metadata: ESTADO_DO_ANTERIOR,
+    });
+    await passar(registro, { messageId: "msg-20", texto: "oi" });
+    await passar(registro, { messageId: "msg-21", texto: "2" });
+    expect(menusEnviados()).toHaveLength(1);
+    expect(triggerHandoff).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 8. A OPÇÃO QUE LEVA À FILA DE UM SETOR
+// ---------------------------------------------------------------------------
+
+const SETOR = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const OUTRO_SETOR = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const MENU_COM_SETOR = {
+  ...MENU,
+  opcoes: [{ tipo: "setor" as const, rotulo: "Financeiro", sector_id: SETOR }],
+};
+const ESPERANDO = {
+  [CHAVE_NO_METADATA]: { estado: "aguardando", atualizado_em: AGORA.toISOString(), repeticao: 0 },
+};
+
+function dbComSetor(over: { setores?: string[]; escrita?: Record<string, unknown>; metadata?: Record<string, unknown> } = {}): Db {
+  const registro: Db = db({
+    menu: MENU_COM_SETOR,
+    metadata: { ...ESPERANDO, ...(over.metadata ?? {}) },
+    escrita: { sector_id: null, ...(over.escrita ?? {}) },
+    // `fn_conversation_patch` como o banco a aplica: merge por chave e colunas.
+    rpcResult: (nome, args) => {
+      if (nome !== "fn_conversation_patch") return { data: null, error: null };
+      const a = args as { p_metadata_set: Record<string, unknown>; p_columns: Record<string, unknown> };
+      const linha = registro.tabelas.conversations[0] as Record<string, unknown>;
+      linha.metadata = { ...(linha.metadata as Record<string, unknown>), ...a.p_metadata_set };
+      Object.assign(linha, a.p_columns);
+      return { data: { ...linha }, error: null };
+    },
+  });
+  (registro.tabelas as unknown as Record<string, unknown[]>).attendant_sectors = (over.setores ?? [SETOR]).map((id) => ({
+    id,
+    organization_id: ORG_ID,
+  }));
+  return registro;
+}
+
+describe("a opção que leva à fila de um setor", () => {
+  it("o modelo aceita `setor` com id e recusa sem", () => {
+    expect(validarMenu(MENU_COM_SETOR).ok).toBe(true);
+    expect(validarMenu({ ...MENU, opcoes: [{ tipo: "setor", rotulo: "Financeiro" }] }).ok).toBe(false);
+  });
+
+  it("⭐ grava o setor ANTES de passar para a fila e preserva a origem dele", async () => {
+    const registro = dbComSetor();
+    let setorNaPassagem: unknown;
+    triggerHandoff.mockImplementationOnce(async () => {
+      setorNaPassagem = linhaDaConversa(registro).sector_id;
+      return { triggered: true, reason: "requested_human" };
+    });
+
+    await passar(registro, { messageId: "msg-2", texto: "1" });
+
+    expect(setorNaPassagem).toBe(SETOR);
+    expect(triggerHandoff).toHaveBeenCalledTimes(1);
+    expect(estadoGravado(registro)).toMatchObject({ estado: "concluido", desfecho: "setor:1" });
+    // Sem a marca, o setor passaria a valer como escolhido à mão.
+    expect((linhaDaConversa(registro).metadata as Record<string, unknown>).setor_origem).toBe("automacao");
+    expect(linhaDaConversa(registro).assigned_to_user_id).toBeNull();
+    expect(enviados.at(-1)?.body).toContain("passando para um atendente");
+    expect(despachouIA(registro)).toBe(false);
+  });
+
+  it("⭐ a escolha do cliente vale mais que o setor manual de antes", async () => {
+    const registro = dbComSetor({
+      setores: [SETOR, OUTRO_SETOR],
+      escrita: { sector_id: OUTRO_SETOR },
+      metadata: { setor_origem: "manual" },
+    });
+    await passar(registro, { messageId: "msg-2", texto: "1" });
+    expect(linhaDaConversa(registro).sector_id).toBe(SETOR);
+  });
+
+  it("⭐ setor apagado ou módulo desligado: o cliente segue para a fila", async () => {
+    const apagado = dbComSetor({ setores: [] });
+    await passar(apagado, { messageId: "msg-2", texto: "1" });
+    expect(triggerHandoff).toHaveBeenCalledTimes(1);
+    expect(linhaDaConversa(apagado).sector_id).toBeNull();
+    expect(estadoGravado(apagado)).toMatchObject({ estado: "concluido", desfecho: "fila:1" });
+
+    triggerHandoff.mockClear();
+    moduloLigado.mockImplementation(async (_db: unknown, modulo: string) => modulo !== "setores");
+    const desligado = dbComSetor();
+    await passar(desligado, { messageId: "msg-2", texto: "1" });
+    expect(triggerHandoff).toHaveBeenCalledTimes(1);
+    expect(linhaDaConversa(desligado).sector_id).toBeNull();
+  });
+});

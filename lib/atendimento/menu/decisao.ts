@@ -82,6 +82,13 @@ export interface EstadoDoMenu {
   ultima_mensagem_id?: string | null;
   /** Por que concluiu — rastro para o log e para quem investiga depois. */
   desfecho?: string;
+  /**
+   * O `service_started_at` do atendimento em que este estado nasceu. Só é
+   * gravado com `voltar_apos_fechamento` ligado, e é o que diz se o estado é
+   * deste atendimento ou do anterior sem comparar o relógio do servidor com o do
+   * provedor do canal (`service_started_at` pode vir do `sent_at` da mensagem).
+   */
+  atendimento?: string;
 }
 
 const SITUACOES: readonly SituacaoDoMenu[] = ["aguardando", "repetiu", "concluido"];
@@ -129,6 +136,7 @@ export function lerEstadoDoMenu(
       ? { ultima_mensagem_id: bruto.ultima_mensagem_id as string | null }
       : {}),
     ...(typeof bruto.desfecho === "string" ? { desfecho: bruto.desfecho } : {}),
+    ...(typeof bruto.atendimento === "string" ? { atendimento: bruto.atendimento } : {}),
   };
 }
 
@@ -184,8 +192,12 @@ export function limiteDeValidade(
  * aqui: nenhuma das duas condições do banco o reconhece, a posse continua
  * recusando e aquela conversa precisa de correção no `metadata` — declarado no
  * PR como o que ficou de fora.
+ *
+ * `de_outro_atendimento` é a terceira forma, e quem a nomeia é
+ * `lerRetornoDoCliente`: o estado está vivo, mas é do atendimento que já foi
+ * fechado. A posse casa com o carimbo exato que foi lido.
  */
-export type EstadoDescartado = "sem_carimbo" | "vencido";
+export type EstadoDescartado = "sem_carimbo" | "vencido" | "de_outro_atendimento";
 
 export function estadoDescartadoDoMenu(
   metadata: unknown,
@@ -204,6 +216,67 @@ export function estadoDescartadoDoMenu(
   const quando = Date.parse(carimbo);
   if (!Number.isFinite(quando)) return null;
   return quando < agora.getTime() - validadeMs ? "vencido" : null;
+}
+
+/** Os carimbos da conversa que dizem em que atendimento ela está. */
+export interface CarimbosDoAtendimento {
+  metadata?: unknown;
+  last_outbound_at?: string | null;
+  last_handoff_at?: string | null;
+  service_started_at?: string | null;
+  service_closed_at?: string | null;
+}
+
+/** O cliente voltou depois de um atendimento fechado: o que é deste e o que é do anterior. */
+export interface RetornoDoCliente {
+  /** `service_started_at` do atendimento atual, para carimbar o estado. */
+  atendimento: string;
+  /** Nem a empresa escreveu nem o menu atuou NESTE atendimento. */
+  primeiraMensagem: boolean;
+  /** O estado gravado é deste atendimento (e não do que foi fechado). */
+  estadoEDesteAtendimento: boolean;
+  /**
+   * O silêncio da IA veio de uma passagem do atendimento ANTERIOR. A reabertura
+   * o conserva (`fn_service_inbound`), e com ele a passagem para a fila seria
+   * recusada por `nao_elegivel`: quem toma a posse do menu precisa levantá-lo.
+   */
+  silencioDoAnterior: boolean;
+}
+
+function instante(valor: string | null | undefined): number | null {
+  if (typeof valor !== "string") return null;
+  const quando = Date.parse(valor);
+  return Number.isFinite(quando) ? quando : null;
+}
+
+/**
+ * O cliente que VOLTA: a conversa já foi fechada e reaberta. PURA.
+ *
+ * `null` = a conversa nunca foi fechada, ou os carimbos não provam a reabertura.
+ * Nesse caso vale a régua de sempre ("a empresa nunca escreveu nesta conversa").
+ */
+export function lerRetornoDoCliente(conversa: CarimbosDoAtendimento): RetornoDoCliente | null {
+  const inicio = instante(conversa.service_started_at);
+  const fechamento = instante(conversa.service_closed_at);
+  if (inicio === null || fechamento === null || inicio < fechamento) return null;
+
+  // Sem validade de propósito: um estado vencido DESTE atendimento continua
+  // provando que o menu já atuou nele.
+  const estado = lerEstadoDoMenu(conversa.metadata, new Date(inicio), Number.POSITIVE_INFINITY);
+  const estadoEDesteAtendimento =
+    estado !== null &&
+    (estado.atendimento !== undefined
+      ? instante(estado.atendimento) === inicio
+      : Date.parse(estado.atualizado_em) >= inicio);
+
+  const saida = instante(conversa.last_outbound_at);
+  const passagem = instante(conversa.last_handoff_at);
+  return {
+    atendimento: conversa.service_started_at as string,
+    primeiraMensagem: !estadoEDesteAtendimento && (saida === null || saida < inicio),
+    estadoEDesteAtendimento,
+    silencioDoAnterior: passagem !== null && passagem < inicio,
+  };
 }
 
 /**
@@ -234,7 +307,9 @@ export interface EntradaDaDecisao {
   /** A mensagem que chegou AGORA — comparada com a que criou o estado. */
   messageId?: string | null;
   /**
-   * A empresa JÁ escreveu nesta conversa (`conversations.last_outbound_at`)?
+   * A empresa JÁ escreveu nesta conversa (`conversations.last_outbound_at`)? Com
+   * `voltar_apos_fechamento`, a pergunta é sobre o atendimento ATUAL
+   * (`lerRetornoDoCliente`), e não sobre a vida inteira da conversa.
    *
    * Obrigatório de propósito: um chamador novo que esqueça de dizer não compila,
    * em vez de mandar o menu para todo mundo. `false` é "primeira mensagem" — a
