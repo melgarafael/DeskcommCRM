@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -40,5 +40,24 @@ describe("rotas de upload leem o corpo pelo teto", () => {
     expect(leitura).toBeGreaterThan(teto);
     expect(post).not.toMatch(/\b(req|request)\.(formData|text|arrayBuffer|blob)\(\)/);
     expect(post).not.toMatch(/headers\.get\("content-length"\)/);
+  });
+});
+
+/** Todo aviso recebido de fora, pela pasta: rota nova entra na conta sozinha. */
+describe("rotas de webhook leem o corpo pelo teto", () => {
+  const LEITURA_DIRETA = /\b(req|request)\.(json|formData|text|arrayBuffer|blob|clone)\(|\b(req|request)\.body\b/;
+  const pasta = join(process.cwd(), "app/api/v1/webhooks");
+  const rotas = globSync("**/route.ts", { cwd: pasta }).map((rota) => ({
+    rota,
+    // Sem as linhas de comentário: a prosa cita `req.json()`.
+    fonte: readFileSync(join(pasta, rota), "utf8").replace(/^\s*(\*|\/\/|\/\*).*$/gm, ""),
+  }));
+
+  it("nenhuma lê a Request direto", () => {
+    expect(rotas.filter((r) => LEITURA_DIRETA.test(r.fonte)).map((r) => r.rota)).toEqual([]);
+  });
+
+  it("a varredura acha as rotas que recebem corpo", () => {
+    expect(rotas.filter((r) => r.fonte.includes("lerCorpoComTeto(")).length).toBeGreaterThanOrEqual(14);
   });
 });
