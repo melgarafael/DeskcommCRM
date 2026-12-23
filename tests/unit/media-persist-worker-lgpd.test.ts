@@ -24,7 +24,7 @@ const lida = {
   channel_session_id: "sess1",
   direction: "inbound",
   sent_via: "external_device",
-  media_url: "http://localhost:3030/api/files/abc.jpg",
+  media_url: "http://localhost:3030/api/files/default/abc.jpg",
   media_mime: "image/jpeg",
   media_storage_path: null as string | null,
   metadata: { raw_type: "image", push_name: "Maria Silva" } as Record<string, unknown>,

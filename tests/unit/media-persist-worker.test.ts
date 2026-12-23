@@ -14,7 +14,7 @@ const messageRow = {
   // Os casos de sempre não dizem o tipo: a trava da foto (abaixo) só alcança
   // quem diz `image`, e eles continuam exercitando o caminho de antes.
   type: undefined as string | undefined,
-  media_url: "http://localhost:3030/api/files/abc.jpg" as string | null,
+  media_url: "http://localhost:3030/api/files/default/abc.jpg" as string | null,
   media_mime: "image/jpeg",
   media_storage_path: null as string | null,
   metadata: { raw_type: "image" } as Record<string, unknown>,
@@ -156,7 +156,7 @@ describe("persistMessageMedia", () => {
     updateEqMock.mockReset();
     rpcMock.mockReset().mockResolvedValue({ error: null });
     messageRow.media_storage_path = null;
-    messageRow.media_url = "http://localhost:3030/api/files/abc.jpg";
+    messageRow.media_url = "http://localhost:3030/api/files/default/abc.jpg";
     messageRow.metadata = { raw_type: "image" };
     messageRow.type = undefined;
     leitor.knob = "always";
@@ -415,7 +415,7 @@ describe("foto só com leitor (MEDIA_VISION_WITHOUT_READER)", () => {
     rpcMock.mockReset().mockResolvedValue({ error: null });
     loggerWarnMock.mockReset();
     messageRow.media_storage_path = null;
-    messageRow.media_url = "http://localhost:3030/api/files/abc.jpg";
+    messageRow.media_url = "http://localhost:3030/api/files/default/abc.jpg";
     messageRow.metadata = { raw_type: "image" };
     messageRow.type = "image";
     conversationRow.is_group = false;

@@ -30,7 +30,7 @@ const messageRow: Record<string, unknown> = {
   channel_session_id: "s1",
   direction: "inbound",
   sent_via: "external_device",
-  media_url: "http://localhost:3030/api/files/abc.ogg",
+  media_url: "http://localhost:3030/api/files/default/abc.ogg",
   media_mime: "audio/ogg",
   media_storage_path: null as string | null,
   metadata: { raw_type: "audio" } as Record<string, unknown> | null,
