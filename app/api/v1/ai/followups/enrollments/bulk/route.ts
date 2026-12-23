@@ -25,6 +25,7 @@ import { z } from "zod";
 import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
 import { enrollFollowupFlow } from "@/lib/followup/enroll";
 import {
   MAX_CONTATOS_POR_LOTE,
@@ -38,8 +39,22 @@ import { nomeDoCanal } from "@/lib/channels/estado";
 import { RITMO_DO_LOTE_PADRAO, ritmoDoLoteSchema, type RitmoDoLote } from "@/lib/followup/ritmo-do-lote";
 import { fusoUtilizavel, fusoValido } from "@/lib/tempo/fusos";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * Uma leitura do lote que não respondeu. Sobe até o fim da rota, que registra a
+ * causa no log, com o `request_id`, e responde no envelope de erro da API.
+ */
+class LeituraDoLoteNaoConcluiu extends Error {
+  constructor(
+    readonly onde: string,
+    readonly causa: { message?: string; code?: string },
+  ) {
+    super("leitura_do_lote_nao_concluiu");
+  }
+}
 
 const inscricaoEmLoteSchema = z
   .strictObject({
@@ -138,6 +153,13 @@ export async function POST(req: NextRequest): Promise<Response> {
       .eq("id", organizationId)
       .maybeSingle();
     if (error) {
+      logger.error("[followups/bulk] o lote não concluiu", {
+        onde: "organizations",
+        organization_id: organizationId,
+        requestId,
+        error: (error.message ?? "sem detalhe").slice(0, 500),
+        ...(error.code ? { code: error.code } : {}),
+      });
       return fail("internal_error", t("Não foi possível ler o fuso da organização."), 500, {
         requestId,
       });
@@ -148,6 +170,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   const ritmo: RitmoDoLote = { ...RITMO_DO_LOTE_PADRAO, ...parsed.data.ritmo, fuso };
 
   const admin = createAdminClient();
+  // Quantos contatos ESTA chamada já inscreveu: se o lote parar no meio, a
+  // resposta diz que parte já entrou, em vez de mandar repetir.
+  let inscritos = 0;
   const db: DbDaInscricaoEmLote = {
     // A seleção do quadro traz NEGÓCIOS, não contatos: resolve o contato DENTRO
     // da organização (o filtro de tenancy vai na própria consulta; negócio de
@@ -159,7 +184,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         .eq("organization_id", organizationId)
         .eq("id", leadId)
         .maybeSingle();
-      if (error) throw new Error(error.message);
+      if (error) throw new LeituraDoLoteNaoConcluiu("crm_leads", error);
       return (data as { contact_id?: string | null } | null)?.contact_id ?? null;
     },
     // O número é o da conversa mais recente do contato — a mesma sessão que o
@@ -173,7 +198,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         .order("updated_at", { ascending: false })
         .limit(1)
         .maybeSingle();
-      if (error) throw new Error(error.message);
+      if (error) throw new LeituraDoLoteNaoConcluiu("conversations", error);
       return data?.channel_session_id ?? null;
     },
     async inscreve(contactId, nextEvalAt) {
@@ -188,6 +213,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       if (!resultado.ok) {
         return { ok: false, code: resultado.code, message: resultado.message };
       }
+      inscritos += 1;
       const id = resultado.enrollment.id;
       return { ok: true, enrollment_id: typeof id === "string" ? id : null };
     },
@@ -208,7 +234,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         .select("id, display_name, phone_number")
         .eq("organization_id", organizationId)
         .in("id", ids);
-      if (error) throw new Error(error.message);
+      if (error) throw new LeituraDoLoteNaoConcluiu("channel_sessions", error);
       for (const s of data ?? []) sessoes.set(s.id, s);
     }
     return previa.map((p) => ({
@@ -218,8 +244,23 @@ export async function POST(req: NextRequest): Promise<Response> {
     }));
   }
 
-  if (parsed.data.simular) {
-    const simulacao = await preverEmLote(
+  try {
+    if (parsed.data.simular) {
+      const simulacao = await preverEmLote(
+        { db, clock: () => new Date() },
+        {
+          leadIds: parsed.data.lead_ids,
+          contactIds: parsed.data.contact_ids,
+          ritmo,
+        },
+      );
+      return ok(
+        { simulado: true, ...simulacao, previa: await rotular(simulacao.previa) },
+        { requestId },
+      );
+    }
+
+    const resumo = await inscreverEmLote(
       { db, clock: () => new Date() },
       {
         leadIds: parsed.data.lead_ids,
@@ -227,20 +268,34 @@ export async function POST(req: NextRequest): Promise<Response> {
         ritmo,
       },
     );
-    return ok(
-      { simulado: true, ...simulacao, previa: await rotular(simulacao.previa) },
+
+    return ok({ ...resumo, previa: await rotular(resumo.previa) }, { requestId, status: 201 });
+  } catch (erro) {
+    // Com parte do lote já inscrita, qualquer exceção responde quantos contatos
+    // já entraram. Sem ninguém inscrito, só a leitura do lote responde aqui: a
+    // outra exceção segue subindo.
+    const leitura = erro instanceof LeituraDoLoteNaoConcluiu ? erro : null;
+    if (leitura === null && inscritos === 0) throw erro;
+    const causa: { message?: string; code?: string } = leitura?.causa ?? { message: mensagemDoErro(erro) };
+    logger.error("[followups/bulk] o lote não concluiu", {
+      onde: leitura?.onde ?? "excecao",
+      organization_id: organizationId,
+      requestId,
+      inscritos,
+      error: (causa.message ?? "sem detalhe").slice(0, 500),
+      ...(causa.code ? { code: causa.code } : {}),
+    });
+    const investigar = `informe o request_id ${requestId} a quem administra a instalação (o detalhe fica no log do servidor).`;
+    return fail(
+      "internal_error",
+      inscritos > 0
+        ? "Não foi possível concluir o lote, e o motivo não está no seu pedido. Parte do lote JÁ foi inscrita por " +
+            `esta chamada (${inscritos} contato(s)): antes de repetir, confira quem já entrou no fluxo. ` +
+            `Para investigar, ${investigar}`
+        : "Não foi possível concluir o lote agora, e o motivo não está no seu pedido. Tente de novo em instantes; " +
+            `se repetir, ${investigar}`,
+      500,
       { requestId },
     );
   }
-
-  const resumo = await inscreverEmLote(
-    { db, clock: () => new Date() },
-    {
-      leadIds: parsed.data.lead_ids,
-      contactIds: parsed.data.contact_ids,
-      ritmo,
-    },
-  );
-
-  return ok({ ...resumo, previa: await rotular(resumo.previa) }, { requestId, status: 201 });
 }
