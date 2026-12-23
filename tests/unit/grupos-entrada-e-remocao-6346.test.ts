@@ -67,6 +67,8 @@ let participantes: Array<Record<string, unknown>> = [];
 let aprovacaoLigada = false;
 let metadataDaSessao: Record<string, unknown> = {};
 let chamadas: Chamada[] = [];
+/** Os `eq` da leitura de `channel_sessions`: é o que prende a sessão à organização. */
+let filtrosDaSessao: Array<[string, unknown]> = [];
 
 function json(corpo: unknown, status = 200): Response {
   return new Response(JSON.stringify(corpo), { status, headers: { "content-type": "application/json" } });
@@ -108,16 +110,19 @@ function adminFalso() {
     from(tabela: string) {
       if (tabela !== "channel_sessions") throw new Error(`tabela inesperada: ${tabela}`);
       return {
-        select: () => ({
-          eq: () => ({
-            eq: () => ({
-              maybeSingle: async () => ({
-                data: { ...sessao, metadata: metadataDaSessao },
-                error: null,
-              }),
+        select: () => {
+          const consulta = {
+            eq(coluna: string, valor: unknown) {
+              filtrosDaSessao.push([coluna, valor]);
+              return consulta;
+            },
+            maybeSingle: async () => ({
+              data: { ...sessao, metadata: metadataDaSessao },
+              error: null,
             }),
-          }),
-        }),
+          };
+          return consulta;
+        },
         update: (valores: { metadata: Record<string, unknown> }) => ({
           eq: () => ({
             eq: () => ({
@@ -172,6 +177,7 @@ beforeEach(() => {
   aprovacaoLigada = false;
   metadataDaSessao = {};
   chamadas = [];
+  filtrosDaSessao = [];
   instalarFetchFalso();
 
   const admin = adminFalso();
@@ -432,6 +438,105 @@ describe("POST remover participante pelo telefone", () => {
     expect(corpo.error.message).toContain("Ninguém foi removido");
     expect(chamadasDe("/participants/remove")).toEqual([]);
     expect(participantes).toHaveLength(2);
+  });
+});
+
+describe("POST remover: telefone repetido", () => {
+  it("dois participantes com o mesmo telefone = ambíguo: 409 e NINGUÉM é removido", async () => {
+    participantes.push({ id: "10000000000003@lid", pn: "5531988887777@c.us", role: "member" });
+    const res = await remover(
+      requisicao(`http://crm.teste/api/v1/channel-sessions/${SESSAO}/groups/participants/remove`, {
+        method: "POST",
+        body: { group_chat_id: GRUPO, phone: "5531988887777" },
+      }),
+      ctx,
+    );
+    expect(res.status).toBe(409);
+    const corpo = (await res.json()) as { error: { code: string; message: string } };
+    expect(corpo.error.code).toBe("participante_ambiguo");
+    expect(corpo.error.message).toContain("Ninguém foi removido");
+    expect(chamadasDe("/participants/remove")).toEqual([]);
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("papel, escopo e organização pedidos nas escritas", () => {
+  const url = (sufixo: string) => `http://crm.teste/api/v1/channel-sessions/${SESSAO}/groups/${sufixo}`;
+  const ESCRITAS = [
+    {
+      nome: "remover",
+      chamar: (bearer?: string) =>
+        remover(
+          requisicao(url("participants/remove"), {
+            method: "POST",
+            bearer,
+            body: { group_chat_id: GRUPO, phone: "5531988887777" },
+          }),
+          ctx,
+        ),
+    },
+    {
+      nome: "recusar",
+      chamar: (bearer?: string) =>
+        recusarPedido(
+          requisicao(url("join-requests/reject"), {
+            method: "POST",
+            bearer,
+            body: { group_chat_id: GRUPO, requester_id: "10000000000002@lid" },
+          }),
+          ctx,
+        ),
+    },
+    {
+      nome: "ligar a aprovação",
+      chamar: (bearer?: string) =>
+        definirAprovacao(
+          requisicao(url("membership-approval"), {
+            method: "PUT",
+            bearer,
+            body: { group_chat_id: GRUPO, new_members_approval_required: true },
+          }),
+          ctx,
+        ),
+    },
+  ];
+
+  it.each(ESCRITAS)("$nome pela sessão pede Gerente e lê só a sessão desta organização", async ({ chamar }) => {
+    const res = await chamar();
+    expect(res.status).toBe(200);
+    expect(resolveAuthDualMock).not.toHaveBeenCalled();
+    expect(requireRoleMock).toHaveBeenCalledTimes(1);
+    expect(requireRoleMock).toHaveBeenCalledWith("manager", {
+      requestId: expect.any(String),
+      resource: "channel_session_groups",
+    });
+    expect(filtrosDaSessao).toEqual([
+      ["organization_id", ORG],
+      ["id", SESSAO],
+    ]);
+  });
+
+  it.each(ESCRITAS)("$nome com a sessão recusada não toca no WhatsApp", async ({ chamar }) => {
+    requireRoleMock.mockResolvedValueOnce({ ok: false, response: json({ error: { code: "forbidden_role" } }, 403) });
+    const res = await chamar();
+    expect(res.status).toBe(403);
+    expect(chamadas).toEqual([]);
+  });
+
+  it.each(ESCRITAS)("$nome por chave pede Gerente e o escopo de escrita", async ({ chamar }) => {
+    metadataDaSessao = { controle_de_entrada_por_api: true };
+    const res = await chamar("dsk_teste");
+    expect(res.status).toBe(200);
+    expect(requireRoleMock).not.toHaveBeenCalled();
+    expect(resolveAuthDualMock).toHaveBeenCalledTimes(1);
+    expect(resolveAuthDualMock).toHaveBeenCalledWith(
+      expect.any(NextRequest),
+      expect.objectContaining({ resource: "channel_session_groups", role: "manager", scope: "mcp:write" }),
+    );
+    expect(filtrosDaSessao).toEqual([
+      ["organization_id", ORG],
+      ["id", SESSAO],
+    ]);
   });
 });
 
