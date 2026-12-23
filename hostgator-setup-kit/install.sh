@@ -960,6 +960,17 @@ sb_carrega_credenciais() {
 # `test-validators.sh` exercita os validadores:  INSTALL_SH_LIB=1 . install.sh
 if [ "${INSTALL_SH_LIB:-}" = "1" ]; then trap - EXIT; return 0; fi
 
+# Restauração sem as regras de acesso conferidas (`acesso_pendente`, _common.sh):
+# este instalador sobe o app, então para aqui, antes de perguntar ou mudar
+# qualquer coisa. Sem o trap de saída: "apague o .env e recomece" não vale aqui.
+pasta_do_projeto="$PWD"; [ -f "$COMPOSE" ] || pasta_do_projeto="$PWD/$REPO_DIR"
+if [ -f "$pasta_do_projeto/.deskcomm-acesso-pendente" ]; then
+  trap - EXIT
+  PROJECT_DIR="$pasta_do_projeto"
+  source "$KIT_DIR/_common.sh"
+  recusar_instalacao_com_acesso_pendente
+fi
+
 # Primeiro passo interativo de todos — antes do banner, para o resto da
 # instalação já nascer no idioma escolhido.
 perguntar_idioma_cli

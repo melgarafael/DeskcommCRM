@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
+import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 import { esquecerRetrato, recursoTemTrabalho } from "@/lib/cron/piso-ocioso";
 import { logger } from "@/lib/logger";
 
@@ -355,21 +356,51 @@ describe("enrollFollowupFlow", () => {
     noLog.mockRestore();
   });
 
-  it("#3923 — a recusa lançada como `Error` na abertura do atendimento segue propagando, com o texto dela", async () => {
+  it("#3923 — a recusa com nome lançada como `Error` na abertura do atendimento segue propagando, a mesma que foi lançada", async () => {
     const base = fakeDb({ id: POINTER, organization_id: ORG, status: "active", active_version_id: VERSION });
+    const recusa = new StaleServiceBoundaryError();
 
     await expect(
       enrollFollowupFlow(base as never, {
         organizationId: ORG,
         resolveServiceBoundary: async () => {
-          throw new Error("Contato fora do atendimento desta regra.");
+          throw recusa;
         },
         pointerId: POINTER,
         contactId: CONTACT,
         actorUserId: null,
         requestId: "r-recusa",
       }),
-    ).rejects.toThrow("Contato fora do atendimento desta regra.");
+    ).rejects.toBe(recusa);
+  });
+
+  it("abertura do atendimento que lança `Error` sem nome de recusa: sai como falha interna, com o que fazer, e a causa fica no log", async () => {
+    const detalhe = "detalhe-sentinela do teste 2e7f, linha 10";
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const base = fakeDb({ id: POINTER, organization_id: ORG, status: "active", active_version_id: VERSION });
+
+    const result = await enrollFollowupFlow(base as never, {
+      organizationId: ORG,
+      resolveServiceBoundary: async () => {
+        throw new Error(detalhe);
+      },
+      pointerId: POINTER,
+      contactId: CONTACT,
+      actorUserId: null,
+      requestId: "req-erro",
+    });
+
+    expect(result).toMatchObject({ ok: false, code: "internal_error", status: 500 });
+    if (!result.ok) {
+      expect(result.message).toContain("Tente de novo");
+      expect(result.message).toContain("req-erro");
+      expect(result.message).not.toContain(detalhe);
+    }
+    expect(noLog).toHaveBeenCalledWith(
+      "[followup/enroll] a inscrição não concluiu",
+      expect.objectContaining({ onde: "atendimento", request_id: "req-erro", error: detalhe }),
+    );
+    noLog.mockRestore();
   });
 
   it("leitura do assistente do fluxo que não respondeu: sai como falha interna, com o que fazer, e a causa fica no log", async () => {

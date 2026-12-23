@@ -79,6 +79,8 @@ type Linha = {
   media_storage_path: string | null;
   metadata: Record<string, unknown> | null;
   channel_session_id: string | null;
+  direction: string;
+  sent_via: string;
   sent_at?: string | null;
 };
 
@@ -99,6 +101,8 @@ function linha(over: Partial<Linha> = {}): Linha {
     media_storage_path: `${ORG_ID}/conv/${MENSAGEM}.xlsx`,
     metadata: null,
     channel_session_id: SESSAO,
+    direction: "inbound",
+    sent_via: "external_device",
     ...over,
   };
 }

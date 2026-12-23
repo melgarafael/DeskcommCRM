@@ -215,7 +215,7 @@ export async function enrollFollowupFlow(
         status: 409,
       };
     }
-    if (erro instanceof Error || NOME_DE_RECUSA.test(mensagemDoErro(erro))) throw erro;
+    if (NOME_DE_RECUSA.test(mensagemDoErro(erro))) throw erro;
     return falhaDaInscricao(input, "atendimento", erro as { message?: string; code?: string } | null);
   }
 

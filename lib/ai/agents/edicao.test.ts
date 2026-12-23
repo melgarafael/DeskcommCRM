@@ -4,8 +4,9 @@
  * `salvarRascunhoDaVersao`, `publicarVersao` e `reverterParaVersao` devolvem
  * `internal_error` sem mensagem quando a leitura ou a gravação não conclui fora
  * das recusas de regra. Quem recebe esse código procura a causa no log, pelo
- * `request_id` do pedido: ela tem de estar lá. E a leitura da versão que não
- * respondeu não se confunde com "versão não encontrada".
+ * `request_id` do pedido: ela tem de estar lá. E a leitura que não respondeu
+ * não se confunde com "versão não encontrada", "assistente não encontrado",
+ * "sem rascunho em aberto" nem "nenhuma versão até aqui".
  *
  *     pnpm vitest run lib/ai/agents/edicao.test.ts
  */
@@ -56,35 +57,55 @@ const LINHA_DA_VERSAO = {
 };
 
 /**
- * Banco programável. `leituraDaVersao` é o que cada leitura de UMA versão
- * responde, em ordem (a última resposta vale para as seguintes); `versoes`, a
- * lista de versões do agente; `gravacao`, o que o `insert`/`update` responde;
- * `publicacao`, a função de publicar. Sem programar, tudo responde bem.
+ * Banco programável. `agente` é o que a leitura do assistente responde;
+ * `leituraDaVersao`, o que cada leitura de UMA versão responde, em ordem (a
+ * última resposta vale para as seguintes), e a leitura do maior número de
+ * versão entra na mesma ordem; `versoes`, a lista de versões do agente, e
+ * `listaDeVersoes`, a resposta inteira dessa leitura; `gravacao`, o que o
+ * `insert`/`update` responde; `publicacao`, a função de publicar. Sem
+ * programar, tudo responde bem. `criadas` guarda cada linha de versão mandada
+ * ao `insert`.
  */
 function banco(
-  r: { leituraDaVersao?: Resposta[]; versoes?: unknown[]; gravacao?: Resposta; publicacao?: Resposta } = {},
+  r: {
+    agente?: Resposta;
+    leituraDaVersao?: Resposta[];
+    versoes?: unknown[];
+    listaDeVersoes?: Resposta;
+    gravacao?: Resposta;
+    publicacao?: Resposta;
+  } = {},
 ) {
   const leituras = [...(r.leituraDaVersao ?? [semErro(LINHA_DA_VERSAO)])];
   const apagadas: string[] = [];
+  const criadas: Array<Record<string, unknown>> = [];
   const from = (tabela: string) => {
     let apagando = false;
     const c: Record<string, unknown> = {};
-    for (const metodo of ["select", "eq", "order", "limit", "insert", "update"]) c[metodo] = () => c;
+    for (const metodo of ["select", "eq", "order", "limit", "update"]) c[metodo] = () => c;
+    c.insert = (linha: Record<string, unknown>) => {
+      if (tabela === "ai_agent_versions") criadas.push(linha);
+      return c;
+    };
     c.delete = () => {
       apagando = true;
       return c;
     };
     c.maybeSingle = async () =>
-      tabela === "ai_agents" ? semErro(LINHA_DO_AGENTE) : leituras.length > 1 ? leituras.shift() : leituras[0];
+      tabela === "ai_agents"
+        ? (r.agente ?? semErro(LINHA_DO_AGENTE))
+        : leituras.length > 1
+          ? leituras.shift()
+          : leituras[0];
     c.single = async () => r.gravacao ?? semErro({ id: NOVA, version_number: 2 });
     // A cadeia aguardada direto: a lista de versões, ou o `delete`.
     c.then = (ok: (v: Resposta) => unknown) => {
       if (apagando) apagadas.push(tabela);
-      return Promise.resolve(semErro(r.versoes ?? [])).then(ok);
+      return Promise.resolve(r.listaDeVersoes ?? semErro(r.versoes ?? [])).then(ok);
     };
     return c;
   };
-  return { from, rpc: async () => r.publicacao ?? semErro(null), apagadas };
+  return { from, rpc: async () => r.publicacao ?? semErro(null), apagadas, criadas };
 }
 
 const ator = { userId: null, apiTokenId: "tok-1", requestId: "req-publicar" };
@@ -207,6 +228,48 @@ describe("reverterParaVersao — a reversão não concluiu", () => {
     expect(r).toEqual({ ok: false, error: "version_not_found" });
     expect(logSpy).not.toHaveBeenCalled();
   });
+
+  it("a leitura do assistente não respondeu: sai `internal_error`, não `not_found`, e a cópia não é criada", async () => {
+    const db = banco({ agente: FALHOU });
+    const r = await reverterParaVersao(db as never, pedido);
+
+    expect(r).toEqual({ ok: false, error: "internal_error" });
+    esperaACausaNoLog("reverter.ler_agente");
+    expect(db.criadas).toEqual([]);
+  });
+
+  it("CONTROLE: o assistente que não existe segue `not_found`, sem linha de falha", async () => {
+    const r = await reverterParaVersao(banco({ agente: semErro(null) }) as never, pedido);
+
+    expect(r).toEqual({ ok: false, error: "not_found" });
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
+  it("o maior número de versão não foi lido: sai `internal_error`, e a cópia não é criada", async () => {
+    const db = banco({ leituraDaVersao: [semErro(LINHA_DA_VERSAO), FALHOU] });
+    const r = await reverterParaVersao(db as never, pedido);
+
+    expect(r).toEqual({ ok: false, error: "internal_error" });
+    esperaACausaNoLog("reverter.ler_numero");
+    expect(db.criadas).toEqual([]);
+  });
+
+  it("CONTROLE: com as leituras respondendo, a cópia leva o número seguinte ao maior e é publicada", async () => {
+    const db = banco({
+      leituraDaVersao: [semErro({ ...LINHA_DA_VERSAO, version_number: 3 })],
+      publicacao: semErro({
+        agent_id: AGENTE,
+        version_id: NOVA,
+        previous_version_id: null,
+        published_at: "2026-01-01T00:00:00.000Z",
+      }),
+    });
+    const r = await reverterParaVersao(db as never, pedido);
+
+    expect(r).toMatchObject({ ok: true, data: { new_version_id: NOVA } });
+    expect(db.criadas).toEqual([expect.objectContaining({ version_number: 4, status: "draft" })]);
+    expect(logSpy).not.toHaveBeenCalled();
+  });
 });
 
 describe("salvarRascunhoDaVersao — a gravação não concluiu", () => {
@@ -257,6 +320,67 @@ describe("salvarRascunhoDaVersao — a gravação não concluiu", () => {
     const r = await salvarRascunhoDaVersao(banco() as never, salvar);
 
     expect(r).toMatchObject({ ok: true, data: { version_id: NOVA, criada: true } });
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
+  it("a leitura do assistente não respondeu: sai `internal_error`, não `not_found`, e nenhuma versão é criada", async () => {
+    const db = banco({ agente: FALHOU });
+    const r = await salvarRascunhoDaVersao(db as never, salvar);
+
+    expect(r).toEqual({ ok: false, error: "internal_error" });
+    esperaACausaNoLog("salvar_rascunho.ler_agente");
+    expect(db.criadas).toEqual([]);
+  });
+
+  it("CONTROLE: o assistente que não existe segue `not_found`, sem linha de falha", async () => {
+    const r = await salvarRascunhoDaVersao(banco({ agente: semErro(null) }) as never, salvar);
+
+    expect(r).toEqual({ ok: false, error: "not_found" });
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
+  it("a lista de versões não respondeu: sai `internal_error`, e nenhuma versão é criada", async () => {
+    const db = banco({ listaDeVersoes: FALHOU });
+    const r = await salvarRascunhoDaVersao(db as never, salvar);
+
+    expect(r).toEqual({ ok: false, error: "internal_error" });
+    esperaACausaNoLog("salvar_rascunho.ler_versoes");
+    expect(db.criadas).toEqual([]);
+  });
+
+  it("CONTROLE: com rascunho em aberto na lista, é ele que é regravado, e nenhuma versão é criada", async () => {
+    const db = banco({ versoes: [{ id: VERSAO, version_number: 1, status: "draft" }] });
+    const r = await salvarRascunhoDaVersao(db as never, salvar);
+
+    expect(r).toMatchObject({ ok: true, data: { version_id: VERSAO, criada: false } });
+    expect(db.criadas).toEqual([]);
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
+  it("o maior número de versão não foi lido: sai `internal_error`, e nenhuma versão é criada", async () => {
+    const db = banco({ leituraDaVersao: [FALHOU] });
+    const r = await salvarRascunhoDaVersao(db as never, salvar);
+
+    expect(r).toEqual({ ok: false, error: "internal_error" });
+    esperaACausaNoLog("salvar_rascunho.ler_numero");
+    expect(db.criadas).toEqual([]);
+  });
+
+  it("CONTROLE: sem rascunho em aberto, a versão criada leva o número seguinte ao maior", async () => {
+    const db = banco({ leituraDaVersao: [semErro({ version_number: 4 })] });
+    const r = await salvarRascunhoDaVersao(db as never, salvar);
+
+    expect(r).toMatchObject({ ok: true, data: { criada: true } });
+    expect(db.criadas).toEqual([expect.objectContaining({ version_number: 5, status: "draft" })]);
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
+  it("CONTROLE: assistente sem versão nenhuma: a primeira leva o número 1", async () => {
+    const db = banco({ leituraDaVersao: [semErro(null)] });
+    const r = await salvarRascunhoDaVersao(db as never, salvar);
+
+    expect(r).toMatchObject({ ok: true, data: { criada: true } });
+    expect(db.criadas).toEqual([expect.objectContaining({ version_number: 1, status: "draft" })]);
     expect(logSpy).not.toHaveBeenCalled();
   });
 });

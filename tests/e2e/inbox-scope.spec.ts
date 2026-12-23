@@ -189,7 +189,8 @@ test.describe("G4-02 — inbox com escopo", () => {
       await conferirA();
 
       const trocarCaminho = async (caminho: string) => {
-        const alteracao = await sessao.from("messages")
+        // O caminho do arquivo é gravado pelo servidor (migration 9788).
+        const alteracao = await db.from("messages")
           .update({ media_storage_path: caminho })
           .eq("id", mensagem)
           .eq("organization_id", creds.org_id)
