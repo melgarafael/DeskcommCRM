@@ -66,6 +66,7 @@ import {
 import { logger } from "@/lib/logger";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { lerPaginado, lerPaginadoEmLotes } from "@/lib/supabase/pagina";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { BoardData, Pipeline, Stage } from "@/lib/kanban/types";
 import type { Lead } from "@/lib/types/leads";
@@ -175,16 +176,18 @@ async function withOwnerAgents(
  * do handler — o que não pode é o usuário perder o board por causa do aviso.
  */
 async function avisaAmbiguas(
-  supabase: SupabaseClient,
   organizationId: string,
   ambiguas: PropostaAmbigua[],
 ): Promise<void> {
   if (ambiguas.length === 0) return;
 
+  // A Central é escrita só pelo servidor; a organização é a do funil já lido pela RLS.
+  const admin = createAdminClient();
+
   const { data: jaAbertos } = await buscaEmLotes(
     ambiguas.map((a) => a.contact_id),
     (lote) =>
-      supabase
+      admin
         .from("agent_inbox_items")
         .select("ref_id")
         .eq("organization_id", organizationId)
@@ -210,7 +213,7 @@ async function avisaAmbiguas(
     }));
   if (novos.length === 0) return;
 
-  await supabase.from("agent_inbox_items").insert(novos);
+  await admin.from("agent_inbox_items").insert(novos);
 }
 
 /**
@@ -506,7 +509,7 @@ async function withNextActions(
   // `agent_inbox_items` como efeito colateral (nem sai em `api_audit_log`). A
   // resposta continua trazendo o `next_action` calculado; o aviso aparece quando
   // alguém abre o quadro pela sessão.
-  if (abreAvisos) await avisaAmbiguas(supabase, organizationId, ambiguas);
+  if (abreAvisos) await avisaAmbiguas(organizationId, ambiguas);
 
   if (porLead.size === 0) return { leads, error: null };
 

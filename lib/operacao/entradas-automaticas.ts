@@ -343,6 +343,7 @@ export async function recebimentosDaEntrada(
   const { data, error } = await deps.supabase
     .from("webhook_events_log")
     .select("id, received_at, valid_signature, payload_parsed, status")
+    .eq("organization_id", deps.organizationId)
     .eq("webhook_path_token", fonte.path_token)
     .order("received_at", { ascending: false })
     .limit(input.limite);

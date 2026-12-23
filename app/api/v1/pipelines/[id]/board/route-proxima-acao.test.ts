@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/auth/server", () => ({
   loadAuthUser: vi.fn(async () => ({
     id: "11111111-1111-4111-8111-111111111111",
@@ -20,6 +21,7 @@ vi.mock("@/lib/auth/server", () => ({
   })),
 }));
 
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { ORG_ID, PIPE, etapa, funilRow, makeDb, negocio } from "@/tests/helpers/stages-db-double";
 
@@ -55,6 +57,7 @@ function montar(opts: { comProposta: number[]; outrosNegocios?: ReturnType<typeo
     rpc: real.rpc,
     auth: real.auth,
     from(tabela: string) {
+      if (tabela === "agent_inbox_items") throw new Error("a sessão não escreve na Central");
       const alvo = real.from(tabela);
       const soma: unknown = new Proxy(alvo, {
         get(obj, prop) {
@@ -72,7 +75,8 @@ function montar(opts: { comProposta: number[]; outrosNegocios?: ReturnType<typeo
       return soma as never;
     },
   } as never);
-  return { candidatos };
+  vi.mocked(createAdminClient).mockReturnValue(real as never);
+  return { candidatos, avisos: tabelas.agent_inbox_items! };
 }
 
 async function lerQuadro() {
@@ -106,8 +110,8 @@ describe("GET /board — candidatos da próxima ação (#4321)", () => {
     expect(comAcao).toEqual([]);
   });
 
-  it("o candidato de OUTRO funil continua contando: com dois abertos, ninguém recebe a proposta", async () => {
-    montar({
+  it("o candidato de OUTRO funil continua contando: com dois abertos, ninguém recebe a proposta e o servidor abre o aviso", async () => {
+    const { avisos } = montar({
       comProposta: [7],
       outrosNegocios: [
         negocio("de-outro-funil", "e9", {
@@ -121,5 +125,8 @@ describe("GET /board — candidatos da próxima ação (#4321)", () => {
 
     expect(status).toBe(200);
     expect(comAcao).toEqual([]);
+    expect(avisos).toEqual([
+      expect.objectContaining({ organization_id: ORG_ID, kind: "next_action_ambiguous", ref_id: contato(7) }),
+    ]);
   });
 });
