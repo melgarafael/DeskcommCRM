@@ -301,6 +301,12 @@ const schema = z.object({
   // é `canalGraphParceiroLigado()` em `lib/channels/graph-parceiro/credentials.ts`.
   DATAFY_ENABLED: z.string().optional().default(""),
 
+  // Canal FZAP (opcional). Só as duas juntas habilitam o modo gerenciado
+  // (provisionar instância via POST /admin/users). Vazias não quebram o boot,
+  // não escondem a aba e não afetam nenhum outro canal; o modo manual sempre existe.
+  FZAP_BASE_URL: z.string().optional().default(""),
+  FZAP_ADMIN_TOKEN: z.string().optional().default(""),
+
   // ─── Número oficial com um clique (migration 9093) — OPCIONAL ───
   //
   // Chave da conta do provedor parceiro DA INSTALAÇÃO. Vazia = a tela de
