@@ -25,6 +25,12 @@ vi.mock("node:dns/promises", () => {
   return { lookup, default: { lookup } };
 });
 
+/** O download da imagem: só a conexão é dublada, a guarda é a real. */
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const PNG_EMBUTIDO = `data:image/png;base64,${Buffer.from(PNG).toString("base64")}`;
+const saida = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/automation/outbound-fetch", () => ({ fetchNoEnderecoConferido: saida }));
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mocks: Record<string, any> = vi.hoisted(() => ({
   requireRole: vi.fn(),
@@ -564,6 +570,7 @@ beforeEach(() => {
   dns.porHost.clear();
   dns.porHost.set("cdn", ["8.8.8.8"]);
   dns.porHost.set("cdn.exemplo.com", ["8.8.8.8"]);
+  saida.mockImplementation(async () => new Response(PNG));
 });
 
 describe("POST /api/v1/proposals/[id]/send", () => {
@@ -835,7 +842,7 @@ describe("POST /api/v1/proposals/[id]/send", () => {
     const res = await mundo.POST();
     expect(res.status).toBe(200);
     expect(mocks.renderDocumentoPdf).toHaveBeenCalledWith(
-      expect.objectContaining({ itens: expect.arrayContaining([expect.objectContaining({ imagemUrl: "https://cdn/produto.png" })]) }),
+      expect.objectContaining({ itens: expect.arrayContaining([expect.objectContaining({ imagemUrl: PNG_EMBUTIDO })]) }),
     );
   });
 
@@ -866,12 +873,12 @@ describe("POST /api/v1/proposals/[id]/send", () => {
     },
   );
 
-  it("imagem_url do catálogo é https pública normal: PDF recebe a URL normalmente", async () => {
+  it("imagem_url do catálogo é https pública normal: PDF recebe a imagem embutida", async () => {
     const mundo = montarMundoDeEnvio({ papel: "manager", itemDeCatalogo: true, imagemUrlDoCatalogo: "https://cdn.exemplo.com/produto.png" });
     const res = await mundo.POST();
     expect(res.status).toBe(200);
     expect(mocks.renderDocumentoPdf).toHaveBeenCalledWith(
-      expect.objectContaining({ itens: expect.arrayContaining([expect.objectContaining({ imagemUrl: "https://cdn.exemplo.com/produto.png" })]) }),
+      expect.objectContaining({ itens: expect.arrayContaining([expect.objectContaining({ imagemUrl: PNG_EMBUTIDO })]) }),
     );
   });
 

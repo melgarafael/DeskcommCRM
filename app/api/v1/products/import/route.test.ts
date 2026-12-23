@@ -499,6 +499,11 @@ vi.mock("@/lib/messaging/media/url-de-midia-externa", () => ({
     sonda.guardadas.push(url);
   },
 }));
+// O salto de rede conecta no endereço conferido e tem teste próprio
+// (saida-conecta-no-endereco-conferido.test.ts); aqui ele é o `fetch` do caso.
+vi.mock("@/lib/messaging/media/nota-de-voz-por-url", () => ({
+  buscarUmSalto: (alvo: string, signal: AbortSignal) => fetch(alvo, { redirect: "manual", signal }),
+}));
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
 const URL_DA_FOTO = "https://cdn.revenda.com.br/carro-1/frente.jpg";
@@ -813,6 +818,36 @@ describe("POST /api/v1/products/import — a descrição da planilha", () => {
       },
     ]);
     expect(corpo.data.descricoes).toBe(1);
+  });
+
+  it("rejects an unclosed CSV field before any catalog writes", async () => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["P1", "P2", "P3"]) as never);
+    const { POST } = await import("./route");
+    const response = await POST(await pedido(planilha(
+      'codigo;nome;preco;descricao\nP1;Coffee;12;Ground coffee\nP2;Tea;8;"Herbal tea\nP3;Milk;5;Whole milk\n',
+    )));
+
+    expect(response.status).toBe(422);
+    expect((await response.json()).error.message).toBe(
+      "O CSV terminou com aspas abertas. Feche as aspas do campo e tente novamente.",
+    );
+    expect(upserts).toEqual([]);
+    expect(atualizacoes).toEqual([]);
+  });
+
+  it("accepts a correctly closed multiline description and imports the following product", async () => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["P1", "P2"]) as never);
+    const { POST } = await import("./route");
+    const response = await POST(await pedido(planilha(
+      'codigo;nome;preco;descricao\nP1;Coffee;12;"Ground coffee\nFresh roast"\nP2;Tea;8;Herbal tea\n',
+    )));
+
+    expect(response.status).toBe(200);
+    expect(upserts.flat().map((product) => product.codigo)).toEqual(["P1", "P2"]);
+    expect(atualizacoes.map(({ valores }) => valores.descricao)).toEqual([
+      "Ground coffee\nFresh roast",
+      "Herbal tea",
+    ]);
   });
 
   it("planilha sem a coluna de descrição não toca a descrição de ninguém", async () => {

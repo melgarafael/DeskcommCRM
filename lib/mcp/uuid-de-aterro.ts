@@ -118,3 +118,26 @@ export function higienizarUuidsDeAterro(
 
   return { limpos, descartados };
 }
+
+/** O código da recusa, na auditoria e no corpo que o agente lê. */
+export const FILTRO_SEM_REGISTRO = "filtro_sem_registro";
+
+/**
+ * A recusa quando o uuid de aterro veio num campo que a ferramenta declara como
+ * FILTRO (`camposDeFiltro`), ou `null`.
+ *
+ * Num campo com valor padrão, a ausência tem dono certo e apagar a chave basta.
+ * Num filtro, a ausência significa "todos", que é outra pergunta: por isso ele é
+ * recusado, com o caminho das duas intenções possíveis.
+ */
+export function recusaDeFiltroDeAterro(
+  camposDeFiltro: readonly string[] | undefined,
+  descartados: readonly string[],
+): string | null {
+  const campos = descartados.filter((c) => camposDeFiltro?.includes(c));
+  if (campos.length === 0) return null;
+  return (
+    `O filtro ${campos.join(", ")} recebeu um id que não aponta para registro nenhum. ` +
+    "Para filtrar, envie um id que você já recebeu de outra ferramenta; para listar sem esse filtro, não envie o campo."
+  );
+}

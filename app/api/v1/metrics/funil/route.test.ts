@@ -319,6 +319,70 @@ describe("GET /api/v1/metrics/funil", () => {
     expect(da("P")).toMatchObject({ entraram: 1 });
   });
 
+  /**
+   * O perdido que o contato reabriu ao voltar a escrever (`lead_reopened`, só com
+   * a etapa de destino). Quatro negócios nasceram em Proposta, contados à mão:
+   *   r1 perdido, reaberto e ganho; r2 perdido, reaberto e ainda aberto;
+   *   n1 ganho direto; n2 perdido.
+   * Mais r3: perdido em agosto, reaberto em setembro e ganho.
+   * Proposta: entraram os 5, passaram para Ganho r1, n1 e r3 → 3/5 = 60%.
+   * Sem ler a reabertura: entraram 4 (r3 não), passou só n1 → 25%.
+   */
+  it("o perdido reaberto volta à etapa: o ganho dele conta como passagem", async () => {
+    permitido();
+    const dia = (n: number) => `2026-09-${String(n).padStart(2, "0")}T10:00:00.000Z`;
+    const fecha = (id: string, para: "W" | "P", n: number): Linha => ({
+      lead_id: id,
+      type: "demand_closed",
+      performed_at: dia(n),
+      payload: { desfecho: para === "W" ? "won" : "lost", from_stage_id: "B", to_stage_id: para },
+    });
+    const reabre = (id: string, n: number): Linha => ({
+      lead_id: id,
+      type: "lead_reopened",
+      performed_at: dia(n),
+      payload: { conversation_id: "c", etapa_da_perda: "B", etapa_de_volta: "B", lost_reason: "preco", janela_dias: 30 },
+    });
+    const { client } = fakeSupabase(
+      {
+        crm_pipelines: FUNIS,
+        crm_stages: [
+          ...ETAPAS,
+          { id: "W", name: "Ganho", pipeline_id: "f1", position: 3 },
+          { id: "P", name: "Perdido", pipeline_id: "f1", position: 4 },
+        ],
+        crm_leads: [
+          lead("r1", { stage_id: "W", status: "won", closed_at: dia(20) }),
+          lead("r2", { stage_id: "B" }),
+          lead("n1", { stage_id: "W", status: "won", closed_at: dia(20) }),
+          lead("n2", { stage_id: "P", status: "lost", closed_at: dia(14) }),
+          lead("r3", { stage_id: "W", status: "won", created_at: "2026-08-05T10:00:00.000Z", closed_at: dia(20) }),
+        ],
+        crm_lead_activities: [
+          fecha("r1", "P", 14),
+          reabre("r1", 16),
+          fecha("r1", "W", 20),
+          fecha("r2", "P", 14),
+          reabre("r2", 16),
+          fecha("n1", "W", 20),
+          fecha("n2", "P", 14),
+          reabre("r3", 2),
+          fecha("r3", "W", 20),
+        ],
+      },
+      RPC_OK,
+    );
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const corpo = ((await (await chamar()).json()) as { data: Record<string, unknown> }).data;
+    const etapas = (corpo.conversao as { etapas: Array<{ etapa: { id: string } } & Linha> }).etapas;
+    const da = (id: string) => etapas.find((l) => l.etapa.id === id);
+    expect(da("B")).toMatchObject({ entraram: 5, passaram: 3, taxa: 0.6, saidas_sem_entrada_na_janela: 0 });
+    expect(da("W")).toMatchObject({ entraram: 3 });
+    // A perda que houve continua contada: r1, r2 e n2 passaram por Perdido.
+    expect(da("P")).toMatchObject({ entraram: 3 });
+  });
+
   it("devolve conversão com amostra, mediana de dias e ganho × perda por origem", async () => {
     permitido();
     const { consultas, client } = fakeSupabase(alegria(), RPC_OK);
@@ -384,7 +448,7 @@ describe("GET /api/v1/metrics/funil", () => {
     const atividades = consultas.find((c) => c.tabela === "crm_lead_activities");
     expect(atividades?.filtros).toEqual([
       ["organization_id", ORG_ID],
-      ["type", ["stage_changed", "demand_closed"]],
+      ["type", ["stage_changed", "demand_closed", "lead_reopened"]],
       ["payload->>demanda_id", null],
       ["performed_at >=", "2026-09-01T00:00:00.000Z"],
       ["performed_at <", "2026-10-01T00:00:00.000Z"],

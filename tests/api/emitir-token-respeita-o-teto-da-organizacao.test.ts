@@ -109,3 +109,15 @@ it("dentro do teto a emissão segue devolvendo o token uma única vez, com audit
     expect.objectContaining({ action: "token.created", organizationId: "org-teto" }),
   );
 });
+
+it("o escopo `integration:` é das chaves de integração: a emissão por pessoa devolve 422", async () => {
+  const res = await POST(
+    new NextRequest("http://localhost/api/v1/settings/api-tokens", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "integracao", scopes: ["mcp:read", "integration:n8n"] }),
+    }),
+  );
+  expect(res.status).toBe(422);
+  expect(deps.single).not.toHaveBeenCalled();
+});

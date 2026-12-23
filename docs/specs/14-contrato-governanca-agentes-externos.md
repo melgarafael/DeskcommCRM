@@ -221,7 +221,8 @@ scope `mcp:write`.
 ```
 
 - Atribuído: `assigned_to` = uuid, `queued=false`, `position=null`.
-- Enfileirado: `assigned_to=null`, `queued=true`, `position=<1-based>`.
+- Enfileirado: `assigned_to=null`, `queued=true`, `position=<1-based>`; `position=null` quando a
+  leitura da posição não conclui.
 - `assigned_to_user_id` é alias de compat com o contrato anterior (`handoff.ts:170-171`).
 - `idempotent=true` quando o handoff foi suprimido pela janela de 5s (`handoff.ts:172`).
 

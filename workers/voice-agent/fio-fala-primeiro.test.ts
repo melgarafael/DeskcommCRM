@@ -129,7 +129,11 @@ beforeEach(() => {
   fakes.direcao = "inbound";
 });
 
-function abrirPonte(falaPrimeiro: boolean | undefined) {
+function abrirPonte(
+  falaPrimeiro: boolean | undefined,
+  knowledgeSourceIdsPromise = Promise.resolve<string[]>([]),
+  onCallEnded = () => {},
+) {
   const socket = socketDeBrinquedo();
   ponte = new AudioSocketCallBridge(socket as never, {
     callId: "call1",
@@ -139,8 +143,8 @@ function abrirPonte(falaPrimeiro: boolean | undefined) {
     voiceSpeed: 1,
     voiceModel: "gpt-realtime",
     onTranscriptTurn: () => {},
-    onCallEnded: () => {},
-    knowledgeSourceIdsPromise: Promise.resolve([]),
+    onCallEnded,
+    knowledgeSourceIdsPromise,
     searchKnowledge: async () => ({ trechos: [] }),
     ...(falaPrimeiro === undefined ? {} : { falaPrimeiro }),
   });
@@ -218,5 +222,43 @@ describe("o fio: o idioma da organização chega à transcrição (#6030)", () =
 
   it("organização sem locale: português", async () => {
     expect(await idiomaDaSessao()).toBe("pt");
+  });
+});
+
+
+describe("voice session startup deadline", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("ends a silent call when the WebSocket is open but the knowledge lookup is stuck", async () => {
+    let resolveSources!: (sources: string[]) => void;
+    const sources = new Promise<string[]>((resolve) => { resolveSources = resolve; });
+    const ended = vi.fn();
+    const socket = abrirPonte(true, sources, ended);
+    fakes.ultimoWs!.emit("open");
+
+    await vi.advanceTimersByTimeAsync(9_900);
+    expect(ended).not.toHaveBeenCalled();
+    expect(enviados()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(socket.end).toHaveBeenCalledTimes(1);
+    expect(ponte!.usoDaSessao().erro?.message).toContain("10000");
+
+    resolveSources(["source-1"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(enviados()).toEqual([]);
+    expect(ended).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a ready call open beyond startup deadline and retains the knowledge tool", async () => {
+    const ended = vi.fn();
+    abrirPonte(true, Promise.resolve(["source-1"]), ended);
+    fakes.ultimoWs!.emit("open");
+    await vi.advanceTimersByTimeAsync(10_100);
+    expect(ended).not.toHaveBeenCalled();
+    expect(enviados()).toEqual(["session.update", "response.create"]);
+    const session = JSON.parse(fakes.ultimoWs!.send.mock.calls[0]![0] as string);
+    expect(session.session.tools).toEqual(expect.arrayContaining([expect.objectContaining({ name: "consultar_conhecimento" })]));
   });
 });

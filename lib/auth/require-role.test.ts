@@ -323,6 +323,17 @@ describe("org não operante e scope do platform admin (spec cobrança §4 item 4
     expect((await requireRole("admin", { allowPlatformAdmin: "leitura" })).ok).toBe(true);
   });
 
+  it.each(["support_readonly", "full"] as const)(
+    "allowPlatformAdmin:'leitura' com MFA em dívida (%s) → 403 mfa_required",
+    async (scope) => {
+      session("viewer", { platformAdmin: true, scope });
+      vi.mocked(mfaEmDividaEstrita).mockResolvedValueOnce(true);
+      const res = await requireRole("admin", { allowPlatformAdmin: "leitura" });
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect((await res.response.json()).error.code).toBe("mfa_required");
+    },
+  );
+
   it("CONTROLE: full com sessão em dia bypassa sem ler papel", async () => {
     session("viewer", { platformAdmin: true });
     expect((await requireRole("admin", { allowPlatformAdmin: true })).ok).toBe(true);

@@ -13,6 +13,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { PREFIXO_DE_INTEGRACAO } from "@/lib/mcp/auth";
 import { createApiTokenSchema, validateRequest } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -77,6 +78,16 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail(
       "validation_failed",
       t("O escopo actor:module é reservado aos módulos conectados."),
+      422,
+      { requestId },
+    );
+  }
+
+  // `integration:…` é a marca da chave de integração, emitida só no provisionamento (`lib/tenants/api-key.ts`).
+  if (input.scopes.some((s) => s.startsWith(PREFIXO_DE_INTEGRACAO))) {
+    return fail(
+      "validation_failed",
+      t("O escopo integration é reservado às chaves de integração."),
       422,
       { requestId },
     );

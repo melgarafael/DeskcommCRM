@@ -33,7 +33,11 @@ vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: vi.fn() }));
 // DNS em teste de unidade é dependência de rede) e apenas ESPIADA.
 vi.mock("@/lib/messaging/media/url-de-midia-externa", () => ({
   assertUrlDeMidiaSegura: vi.fn(async () => undefined),
+  ehUrlAssinadaDoProprioStorage: () => false,
 }));
+/** O download sai por aqui: conexão no endereço conferido, sem seguir desvio. */
+const buscar = vi.hoisted(() => vi.fn<(url: string) => Promise<Response>>());
+vi.mock("@/lib/prospecting/site-fetch", () => ({ fetchDeSiteComDnsFixado: buscar }));
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -117,16 +121,12 @@ describe("#3587 — o download da planilha é o mesmo da API", () => {
 
   it("POST baixa as URLs, sobe os arquivos e grava os caminhos na ordem", async () => {
     const pedidas: string[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string | URL) => {
-        pedidas.push(String(url));
-        return new Response(JPEG, { status: 200 });
-      }),
-    );
+    buscar.mockImplementation(async (url) => {
+      pedidas.push(url);
+      return new Response(JPEG, { status: 200 });
+    });
 
     const resposta = await POST(corpo({ ...produtoNovo, fotos: [URL_A, URL_B] }));
-    vi.unstubAllGlobals();
 
     expect(resposta.status).toBe(201);
     expect(pedidas).toEqual([URL_A, URL_B]);
@@ -142,37 +142,29 @@ describe("#3587 — o download da planilha é o mesmo da API", () => {
   });
 
   it("corpo interrompido devolve 422 e limpa a primeira foto sem criar produto", async () => {
-    vi.stubGlobal("fetch", async (url: string | URL) => {
-      if (String(url) !== URL_B) return new Response(JPEG, { status: 200 });
+    buscar.mockImplementation(async (url) => {
+      if (url !== URL_B) return new Response(JPEG, { status: 200 });
       return new Response(new ReadableStream<Uint8Array>({
         start(controller) { controller.error(new TypeError("conexão interrompida")); },
       }), { status: 200 });
     });
 
-    try {
-      const resposta = await POST(corpo({ ...produtoNovo, fotos: [URL_A, URL_B] }));
-      const json = await resposta.json();
+    const resposta = await POST(corpo({ ...produtoNovo, fotos: [URL_A, URL_B] }));
+    const json = await resposta.json();
 
-      expect(resposta.status).toBe(422);
-      expect(json.error.message).toContain(URL_B);
-      expect(insercoes).toHaveLength(0);
-      expect(uploads).toHaveLength(1);
-      expect(removidos).toEqual([uploads[0]!.caminho]);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    expect(resposta.status).toBe(422);
+    expect(json.error.message).toContain(URL_B);
+    expect(insercoes).toHaveLength(0);
+    expect(uploads).toHaveLength(1);
+    expect(removidos).toEqual([uploads[0]!.caminho]);
   });
 
   it("uma foto que não baixa derruba o cadastro inteiro e limpa o que já subiu", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string | URL) =>
-        String(url) === URL_B ? new Response("", { status: 404 }) : new Response(JPEG, { status: 200 }),
-      ),
+    buscar.mockImplementation(async (url) =>
+      url === URL_B ? new Response("", { status: 404 }) : new Response(JPEG, { status: 200 }),
     );
 
     const resposta = await POST(corpo({ ...produtoNovo, fotos: [URL_A, URL_B] }));
-    vi.unstubAllGlobals();
     const json = (await resposta.json()) as { error: { message: string } };
 
     expect(resposta.status).toBe(422);
