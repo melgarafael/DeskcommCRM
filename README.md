@@ -260,6 +260,13 @@ declara saudável (status geral `healthy`) — por isso serve de alarme para cro
 > vezes**: a primeira execução ainda é a do script velho (que baixa o novo); a segunda instala
 > o agente e liga o botão.
 
+> ⚠️ **Você troca a imagem por conta própria (Docker Swarm, Portainer, Kubernetes), sem o `update.sh`?**
+> Trocar só a imagem **pula a atualização do banco**. O app sobe, o `/api/v1/health` responde 200 e
+> algumas telas dão **erro 500**, porque falta no banco o que a versão nova usa. A cada versão, antes
+> de subir a imagem nova: faça backup e re-aplique o `supabase/baseline.sql` **da mesma versão da
+> imagem**. Os comandos estão em
+> [Se você troca a imagem por conta própria](docs/ATUALIZANDO.md#se-você-troca-a-imagem-por-conta-própria).
+
 Passo a passo em linguagem simples: [`docs/ATUALIZANDO.md`](docs/ATUALIZANDO.md).
 
 ### Outros comandos do kit
