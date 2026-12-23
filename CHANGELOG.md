@@ -24,6 +24,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Campanhas: aviso na prévia para etiqueta que não existe na organização** Em **Nova campanha** e **Editar campanha**, ao montar o público por etiquetas, os nomes escolhidos que não existem como etiqueta da organização aparecem num aviso na área do público. Assim um erro de digitação não deixa contatos de fora em silêncio. A conferência de cada nome usa a busca do vocabulário curado inteiro, não a lista curta de sugestões.
 
+  Contribuição de @webtecnica (#6725, a partir da #6404).
+
 ### Alterado
 
 - **Acesso retirado e filtro com id de preenchimento respondem com o motivo** Quem teve o acesso à empresa retirado volta ao login com a explicação ao
@@ -58,6 +60,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **O botão de tema mostra o tema atual e o atalho ao passar o mouse** O botão de sol, lua ou monitor no topo do painel era só um ícone. Agora, ao passar o mouse, aparecem o tema em uso e o atalho de teclado para trocar.
 
+  Contribuição de @fazal-bhinder (#6924, a partir da #6920).
+
 - **A tela de execuções da IA mostra o erro do provedor sem chaves nem dados pessoais** A mensagem de erro do provedor de IA é gravada e mostrada com as chaves de acesso
   e os dados pessoais mascarados. O motivo da falha continua legível.
 
@@ -73,17 +77,31 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   A assinatura do ChatGPT (`openai-assinatura`) não é anunciada como quem transcreve: o transcritor que o degrau 4 monta para ela fala a Responses API, que recusa a parte de áudio antes da chamada sair da máquina. Com a assinatura como provedor e sem chave de transcrição, a escada fecha em `nada` e o motivo aparece na tela.
 
-- **Pedidos de agendamento vencidos liberam o horário mesmo com muitas confirmações pendentes** Quando havia muitos pedidos aguardando confirmação, os mais antigos podiam ocupar toda a consulta mesmo quando ainda estavam dentro do prazo. Pedidos mais recentes com prazo já vencido continuavam reservando horários. Agora a agenda busca também os pedidos das próximas páginas e respeita o prazo de cada organização. Crédito: @samirhvbr.
+  Contribuição de @webtecnica (#6383, a partir da #6324).
 
-- **Duas rodadas de lembretes de agenda não enviam o mesmo aviso em dobro** Quando duas rodadas do agendador liam o mesmo compromisso antes de uma registrar o lembrete como enviado, ambas podiam mandar a mensagem. Agora só a rodada que conseguir registrar o lembrete no estado atual do compromisso pode enviá-lo. Crédito: @samirhvbr.
+- **Pedidos de agendamento vencidos liberam o horário mesmo com muitas confirmações pendentes** Quando havia muitos pedidos aguardando confirmação, os mais antigos podiam ocupar toda a consulta mesmo quando ainda estavam dentro do prazo. Pedidos mais recentes com prazo já vencido continuavam reservando horários. Agora a agenda busca também os pedidos das próximas páginas e respeita o prazo de cada organização.
+
+  Contribuição de @samirhvbr (#6935).
+
+- **Duas rodadas de lembretes de agenda não enviam o mesmo aviso em dobro** Quando duas rodadas do agendador liam o mesmo compromisso antes de uma registrar o lembrete como enviado, ambas podiam mandar a mensagem. Agora só a rodada que conseguir registrar o lembrete no estado atual do compromisso pode enviá-lo.
+
+  Contribuição de @samirhvbr (#6941).
 
 - **Uma falha ao consultar avisos anteriores não repete disparos por data** Se a consulta ao histórico falhar, as automações de aniversário e de data do funil tentam consultar mais uma vez antes de enviar. Se as duas tentativas falharem, só o lote afetado fica sem aviso naquela rodada, para evitar uma mensagem ou cobrança em duplicidade.
 
-- **A correção do turno sem resposta não falha mais em modelos com raciocínio** Quando o agente encerrava um turno sem responder ao cliente, o sistema pede a ele uma segunda tentativa. Em modelos da Anthropic com raciocínio, essa tentativa era recusada pelo provedor, e o atendimento repetia o turno inteiro até esgotar as tentativas e parar. Agora a segunda tentativa sai sem o raciocínio da primeira e fecha na primeira vez. A tabela de custo também passa a conhecer o Claude Sonnet 5.6 e o Claude Opus 5.6. Contribuição de @dannielpedro.
+  Contribuição de @samirhvbr (#6709).
+
+- **A correção do turno sem resposta não falha mais em modelos com raciocínio** Quando o agente encerrava um turno sem responder ao cliente, o sistema pede a ele uma segunda tentativa. Em modelos da Anthropic com raciocínio, essa tentativa era recusada pelo provedor, e o atendimento repetia o turno inteiro até esgotar as tentativas e parar. Agora a segunda tentativa sai sem o raciocínio da primeira e fecha na primeira vez. A tabela de custo também passa a conhecer o Claude Sonnet 5.6 e o Claude Opus 5.6.
+
+  Contribuição de @dannielpedro (#6925).
 
 - **A importação de produtos recusa planilhas com aspas abertas** Uma descrição de produto com aspas sem fechamento podia engolir as próximas linhas do CSV, alterando o catálogo e deixando produtos de fora sem aviso. Agora a importação recusa o arquivo antes de alterar o catálogo e orienta a corrigir as aspas. Descrições com quebras de linha e aspas fechadas continuam válidas.
 
+  Contribuição de @samirhvbr (#6934).
+
 - **Os campos personalizados do negócio acompanham a releitura na Inbox** Ao atualizar o resumo do contato, os campos personalizados do negócio agora mostram os valores mais recentes que a equipe ou o agente gravaram, preservando as alterações ainda não salvas por quem está atendendo. Ao salvar, continuam sendo enviados somente os campos editados.
+
+  Contribuição de @samirhvbr (#6938).
 
 - **Ferramentas do MCP e do assistente: o que a resposta diz quando a execução termina em erro de status 500 ou maior** Quem opera a instalação não precisa fazer nada.
 
@@ -123,13 +141,21 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Importações de empresas, prospecção e tabelas de valores recusam CSV com aspas abertas** Uma célula sem aspas de fechamento podia juntar as próximas linhas do CSV e deixar registros de fora da prévia e da importação. O arquivo agora é recusado com a orientação de fechar as aspas, antes de gravar os registros. Células com quebras de linha e aspas fechadas continuam válidas.
 
+  Contribuição de @samirhvbr (#6939).
+
 - **A taxa de ganho por etapa não conta mais como perdido o negócio que o cliente reabriu ao voltar a escrever** Nos funis com a opção de reabrir o negócio perdido quando o contato volta a escrever, o negócio reaberto continuava contando como perdido na taxa de ganho sugerida em cada etapa (Configurações › Funis). E, se ele fosse ganho depois, a conversão entre etapas do relatório do funil não contava esse ganho como passagem.
 
   Agora o negócio reaberto conta como aberto até ser fechado de novo. As taxas podem mudar ao abrir a tela, também para períodos passados; a probabilidade que você já gravou numa etapa não muda sozinha. Quem não usa essa opção não percebe diferença.
 
-- **Desistir da ligação antes da IA atender não deixa a chamada em andamento** Se a pessoa desligar enquanto o sistema consulta o banco para preparar o atendimento, a sessão de voz não será aberta. A ligação não fica marcada como atendida sem ter sido atendida, e o aviso de ligação perdida continua sendo publicado uma vez. Crédito: @samirhvbr.
+  Contribuição de @davidcelekli (#6930).
 
-- **A sessão de voz tem prazo mesmo quando o acervo não responde** Se a preparação da sessão de voz travar ao consultar os materiais do agente, a ligação será encerrada após o prazo de abertura da sessão, com o motivo registrado. A pessoa não fica esperando indefinidamente em silêncio. Crédito: @samirhvbr.
+- **Desistir da ligação antes da IA atender não deixa a chamada em andamento** Se a pessoa desligar enquanto o sistema consulta o banco para preparar o atendimento, a sessão de voz não será aberta. A ligação não fica marcada como atendida sem ter sido atendida, e o aviso de ligação perdida continua sendo publicado uma vez.
+
+  Contribuição de @samirhvbr (#6936).
+
+- **A sessão de voz tem prazo mesmo quando o acervo não responde** Se a preparação da sessão de voz travar ao consultar os materiais do agente, a ligação será encerrada após o prazo de abertura da sessão, com o motivo registrado. A pessoa não fica esperando indefinidamente em silêncio.
+
+  Contribuição de @samirhvbr (#6942).
 
 ## [1.174.1] — 2026-12-23
 
