@@ -5,14 +5,15 @@
  * declara `escopoDeConfiguracao`. `lib/mcp/server.ts` cobra do token, além do
  * papel e do escopo de sempre, esse escopo e o papel de administrador: a mesma
  * dupla que a rota da API cobra do mesmo token (`scope` e `tokenRole` em
- * `resolveAuthDual`).
+ * `resolveAuthDual`), na mesma ordem (o escopo, depois o papel).
  *
  * O turno do assistente que atende (`lib/ai/runtime/tools.ts`) não lê o campo:
  * com o token do turno ele segue lendo e anotando os aprendizados da empresa.
  *
- * Cinco partes: a chamada pelo servidor de verdade, a paridade com a rota da
- * API, a varredura de `lib/mcp/tools`, o turno do assistente e o índice do
- * manual (`crm_get_guide`).
+ * Seis partes: a chamada pelo servidor de verdade, a paridade ferramenta a
+ * ferramenta com as rotas da API, a varredura das rotas de `app/api/v1`, a
+ * varredura de `lib/mcp/tools`, o turno do assistente e o índice do manual
+ * (`crm_get_guide`).
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -67,80 +68,93 @@ const { crmGetGuide } = await import("@/lib/mcp/guia");
 
 type Escopo = NonNullable<McpToolDefinition["escopoDeConfiguracao"]>;
 
+type Metodo = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+
 interface FerramentaDeConfiguracao {
   escopo: Escopo;
-  /** A rota da API que faz o mesmo, e o método dela. */
-  rota: string;
-  metodo: "GET" | "POST" | "PATCH";
+  /** Toda rota da API por onde um token faz o mesmo que a ferramenta, com o método. */
+  rotas: ReadonlyArray<readonly [arquivo: string, metodo: Metodo]>;
+  /** Só para a ferramenta sem rota que faça o mesmo: o motivo, por extenso. */
+  semRota?: string;
   /** Argumentos que o `inputSchema` aceita: a chamada chega à conferência do token. */
   args: Record<string, unknown>;
 }
 
+const VERSOES = "app/api/v1/ai/agents/[id]/versions/route.ts";
+const UMA_VERSAO = "app/api/v1/ai/agents/[id]/versions/[vid]/route.ts";
+const PUBLICAR = "app/api/v1/ai/agents/[id]/publish/route.ts";
+
 const FERRAMENTAS_DE_CONFIGURACAO: Record<string, FerramentaDeConfiguracao> = {
   crm_get_ai_agent_version: {
     escopo: "config:read",
-    rota: "app/api/v1/ai/agents/[id]/versions/[vid]/route.ts",
-    metodo: "GET",
+    rotas: [
+      [UMA_VERSAO, "GET"],
+      [VERSOES, "GET"],
+    ],
     args: { agent_id: UUID },
   },
   crm_get_ai_agent_turn: {
     escopo: "config:read",
-    rota: "app/api/v1/ai/turn-traces/route.ts",
-    metodo: "GET",
+    rotas: [["app/api/v1/ai/turn-traces/route.ts", "GET"]],
     args: { conversation_id: UUID },
   },
   crm_save_ai_agent_draft: {
     escopo: "config:write",
-    rota: "app/api/v1/ai/agents/[id]/versions/[vid]/route.ts",
-    metodo: "PATCH",
+    // A ferramenta edita o rascunho e, quando não há um, cria: as duas rotas.
+    rotas: [
+      [UMA_VERSAO, "PATCH"],
+      [VERSOES, "POST"],
+    ],
     args: { agent_ids: [UUID], anexar_ao_final: "Responda sempre em português." },
   },
   crm_test_ai_agent_version: {
     escopo: "config:write",
-    rota: "app/api/v1/ai/agents/[id]/versions/[vid]/test/route.ts",
-    metodo: "POST",
+    rotas: [["app/api/v1/ai/agents/[id]/versions/[vid]/test/route.ts", "POST"]],
     args: { agent_id: UUID, mensagem: "Oi, qual o horário de atendimento?" },
   },
   crm_publish_ai_agent_version: {
     escopo: "config:write",
-    rota: "app/api/v1/ai/agents/[id]/publish/route.ts",
-    metodo: "POST",
+    rotas: [[PUBLICAR, "POST"]],
     args: { agent_id: UUID, versao: 7 },
   },
-  // Pela API, voltar a uma versão anterior é publicar essa versão: a mesma rota.
   crm_rollback_ai_agent: {
     escopo: "config:write",
-    rota: "app/api/v1/ai/agents/[id]/publish/route.ts",
-    metodo: "POST",
+    rotas: [],
+    semRota:
+      "A API não tem rota de voltar a uma versão anterior. A ferramenta copia a versão antiga para uma " +
+      "versão nova e a publica; pela API são criar rascunho e publicar, as duas rotas das ferramentas vizinhas.",
     args: { agent_id: UUID, para_versao: 6 },
   },
   crm_save_org_memory: {
     escopo: "config:write",
-    rota: "app/api/v1/ai/memory/entries/route.ts",
-    metodo: "POST",
+    rotas: [["app/api/v1/ai/memory/entries/route.ts", "POST"]],
     args: { titulo: "Horário de sábado", corpo: "Aos sábados o atendimento vai das 9h às 13h." },
   },
   crm_get_org_memory: {
     escopo: "config:read",
-    rota: "app/api/v1/ai/memory/route.ts",
-    metodo: "GET",
+    rotas: [["app/api/v1/ai/memory/route.ts", "GET"]],
     args: {},
   },
   crm_list_knowledge_sources: {
     escopo: "config:read",
-    rota: "app/api/v1/ai/knowledge/sources/route.ts",
-    metodo: "GET",
+    rotas: [["app/api/v1/ai/knowledge/sources/route.ts", "GET"]],
     args: {},
   },
   crm_list_improvement_proposals: {
     escopo: "config:read",
-    rota: "app/api/v1/ai/evolution/route.ts",
-    metodo: "GET",
+    rotas: [
+      ["app/api/v1/ai/evolution/route.ts", "GET"],
+      ["app/api/v1/ai/agents/[id]/proposals/route.ts", "GET"],
+    ],
     args: {},
   },
 };
 
 const LINHAS = Object.entries(FERRAMENTAS_DE_CONFIGURACAO);
+/** Uma linha por par ferramenta × rota. */
+const PARES = LINHAS.flatMap(([nome, { escopo, rotas }]) =>
+  rotas.map(([arquivo, metodo]) => [nome, metodo, arquivo, escopo] as const),
+);
 const outroEscopo = (escopo: Escopo): Escopo => (escopo === "config:read" ? "config:write" : "config:read");
 
 function definicao(nome: string): McpToolDefinition {
@@ -232,6 +246,17 @@ describe("servidor MCP — ferramenta de configuração pede o escopo de configu
     expect(auditSpy.mock.lastCall?.[0]).toMatchObject({ toolName: nome, success: false });
   });
 
+  // A ordem de `resolveAuthDual`: quem não tem o escopo nem o papel lê primeiro a recusa do escopo.
+  it.each(LINHAS)("%s: gerente sem o escopo de configuração lê primeiro a recusa do escopo", async (nome, { escopo, args }) => {
+    const handler = espiarHandler(nome);
+
+    const resultado = await chamarPelaRota(nome, args, "manager", ["mcp:read", "mcp:write"]);
+
+    expect(resultado.isError).toBe(true);
+    expect(textoDe(resultado)).toBe(`Token missing required scope '${escopo}'.`);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it.each(LINHAS)(
     "%s: o escopo cobrado é o da ferramenta; o outro escopo de configuração não o substitui",
     async (nome, { escopo, args }) => {
@@ -262,32 +287,54 @@ describe("servidor MCP — ferramenta de configuração pede o escopo de configu
 // 2. Paridade com a rota da API.
 // ---------------------------------------------------------------------------
 
-/** O que a rota cobra do token nesse método: os literais de `resolveAuthDual`. */
-function cobrancaDaRota(arquivo: string, metodo: string): { scope: string | null; tokenRole: string | null } {
-  const fonte = readFileSync(join(process.cwd(), arquivo), "utf8");
-  const inicio = fonte.indexOf(`export async function ${metodo}(`);
-  if (inicio < 0) return { scope: null, tokenRole: null };
-  const fim = fonte.indexOf("\nexport async function ", inicio + 1);
-  const corpo = fonte.slice(inicio, fim < 0 ? undefined : fim);
-  const chamada = /resolveAuthDual\(\s*req\s*,\s*\{([\s\S]*?)\}\s*\)/.exec(corpo)?.[1] ?? "";
-  return {
-    scope: /\bscope:\s*"([^"]+)"/.exec(chamada)?.[1] ?? null,
-    tokenRole: /\btokenRole:\s*"([^"]+)"/.exec(chamada)?.[1] ?? null,
-  };
+const METODOS: readonly Metodo[] = ["GET", "POST", "PATCH", "PUT", "DELETE"];
+const fonteDoArquivo = (arquivo: string): string => readFileSync(join(process.cwd(), arquivo), "utf8");
+
+/** O trecho do fonte que vai da declaração do método até a do método seguinte. */
+function corpoDoMetodo(fonte: string, metodo: string): string | null {
+  const inicio = new RegExp(`^export (?:async function|const) ${metodo}\\b`, "m").exec(fonte)?.index;
+  if (inicio === undefined) return null;
+  const resto = fonte.slice(inicio + 1);
+  const fim = /^export (?:async function|const) (?:GET|POST|PATCH|PUT|DELETE)\b/m.exec(resto)?.index;
+  return fim === undefined ? resto : resto.slice(0, fim);
 }
 
-describe("paridade — a ferramenta pede do token o mesmo escopo e o mesmo papel que a rota da API", () => {
+type Cobranca = { scope: string | null; tokenRole: string | null };
+
+/** O que a rota cobra do token nesse método: os literais do primeiro `resolveAuthDual` dele. */
+function cobrancaNoCorpo(corpo: string | null): Cobranca {
+  const chamada = /resolveAuthDual\([^{]*\{([\s\S]*?)\}\s*\)/.exec(corpo ?? "")?.[1] ?? "";
+  return {
+    scope: /\bscope:\s*["']([^"']+)["']/.exec(chamada)?.[1] ?? null,
+    tokenRole: /\btokenRole:\s*["']([^"']+)["']/.exec(chamada)?.[1] ?? null,
+  };
+}
+const cobrancaDaRota = (arquivo: string, metodo: string): Cobranca =>
+  cobrancaNoCorpo(corpoDoMetodo(fonteDoArquivo(arquivo), metodo));
+
+describe("paridade — a ferramenta pede do token o mesmo escopo e o mesmo papel que cada rota da API que faz o mesmo", () => {
   it("a tabela deste teste lista exatamente as ferramentas que declaram o campo", () => {
     const declaram = allTools.filter((t) => t.escopoDeConfiguracao !== undefined).map((t) => t.name);
     expect([...declaram].sort()).toEqual(Object.keys(FERRAMENTAS_DE_CONFIGURACAO).sort());
   });
 
-  it.each(LINHAS)("%s: o campo é o escopo que a rota cobra, e a rota cobra o papel de administrador", (nome, linha) => {
+  it.each(LINHAS)("%s: declara o escopo da tabela, e tem rota pareada ou o motivo escrito de não ter", (nome, linha) => {
     expect(definicao(nome).escopoDeConfiguracao).toBe(linha.escopo);
-    expect(cobrancaDaRota(linha.rota, linha.metodo)).toEqual({
-      scope: linha.escopo,
-      tokenRole: PAPEL_DA_CONFIGURACAO,
-    });
+    expect(linha.rotas.length > 0 || (linha.semRota?.length ?? 0) > 40, `${nome} está sem par e sem motivo`).toBe(true);
+    // O motivo é só de quem não tem rota: com par declarado, quem fala é a rota.
+    if (linha.rotas.length > 0) expect(linha.semRota, nome).toBeUndefined();
+  });
+
+  it.each(PARES)("%s × %s %s: a rota cobra o escopo da ferramenta e o papel de administrador", (_nome, metodo, arquivo, escopo) => {
+    expect(cobrancaDaRota(arquivo, metodo)).toEqual({ scope: escopo, tokenRole: PAPEL_DA_CONFIGURACAO });
+  });
+
+  it("a ferramenta sem rota aponta o efeito pela API, e as rotas desse efeito cobram o mesmo que ela", () => {
+    const semRota = LINHAS.filter(([, linha]) => linha.rotas.length === 0).map(([nome]) => nome);
+    expect(semRota).toEqual(["crm_rollback_ai_agent"]);
+    for (const [arquivo, metodo] of [[VERSOES, "POST"], [PUBLICAR, "POST"]] as const) {
+      expect(cobrancaDaRota(arquivo, metodo)).toEqual({ scope: "config:write", tokenRole: PAPEL_DA_CONFIGURACAO });
+    }
   });
 
   it("leitura declara config:read e escrita declara config:write", () => {
@@ -296,18 +343,46 @@ describe("paridade — a ferramenta pede do token o mesmo escopo e o mesmo papel
     }
   });
 
-  it("CONTROLE POSITIVO: o leitor da rota distingue o método e a rota que cobra outro escopo", () => {
+  it("a API confere o escopo antes do papel, e o servidor MCP confere a dupla antes do papel da ferramenta", () => {
+    const api = fonteDoArquivo("lib/api/auth-dual.ts");
+    const escopoNaApi = api.indexOf("ensureScope(auth.scopes, scope)");
+    const papelNaApi = api.indexOf("ensureRole(papelDoBearer, tokenRole ?? role)");
+    expect(escopoNaApi).toBeGreaterThan(0);
+    expect(papelNaApi).toBeGreaterThan(escopoNaApi);
+
+    const mcp = fonteDoArquivo("lib/mcp/server.ts");
+    const ordem = [
+      "ensureScope(auth.scopes, tool.requiresScope)",
+      "ensureScope(auth.scopes, tool.escopoDeConfiguracao)",
+      'ensureRole(auth.role, "admin")',
+      "ensureRole(auth.role, tool.requiresRole)",
+    ].map((trecho) => mcp.indexOf(trecho));
+    expect(ordem.every((posicao) => posicao > 0)).toBe(true);
+    expect(ordem).toEqual([...ordem].sort((a, b) => a - b));
+  });
+
+  it("CONTROLE POSITIVO: o leitor da rota distingue o método, o método ausente e a aspa simples", () => {
     // A mesma rota cobra escopos diferentes por método.
     expect(cobrancaDaRota("app/api/v1/ai/memory/route.ts", "GET").scope).toBe("config:read");
     expect(cobrancaDaRota("app/api/v1/ai/memory/route.ts", "POST").scope).toBe("config:write");
-    // A listagem de assistentes pede `mcp:read`, sem `tokenRole`.
-    expect(cobrancaDaRota("app/api/v1/ai/agents/route.ts", "GET")).toEqual({ scope: "mcp:read", tokenRole: null });
     expect(cobrancaDaRota("app/api/v1/ai/agents/route.ts", "DELETE")).toEqual({ scope: null, tokenRole: null });
+    // Rota fora da classe: pede `mcp:read`, sem `tokenRole`.
+    expect(cobrancaDaRota("app/api/v1/conversations/[id]/passagens/route.ts", "GET")).toEqual({
+      scope: "mcp:read",
+      tokenRole: null,
+    });
+    const comAspaSimples =
+      "export async function GET(req) {\n  const a = await resolveAuthDual(req, {\n    role: 'manager',\n" +
+      "    scope: 'config:read',\n    tokenRole: 'admin',\n  });\n}\nexport async function POST(req) {\n" +
+      "  const a = await resolveAuthDual(req ?? outro, { role: 'admin', scope: 'mcp:write' });\n}\n";
+    expect(cobrancaNoCorpo(corpoDoMetodo(comAspaSimples, "GET"))).toEqual({ scope: "config:read", tokenRole: "admin" });
+    expect(cobrancaNoCorpo(corpoDoMetodo(comAspaSimples, "POST"))).toEqual({ scope: "mcp:write", tokenRole: null });
   });
 });
 
 // ---------------------------------------------------------------------------
-// 3. Varredura: ferramenta nova que toca uma tabela de instrução nasce com o campo.
+// 3. Varredura das rotas: toda rota da API que cita tabela de instrução e aceita
+//    token cobra a dupla de configuração.
 // ---------------------------------------------------------------------------
 
 /** As tabelas de onde o assistente lê instrução, mais as do que ele propôs e do que fez no turno. */
@@ -324,21 +399,118 @@ const TABELAS_DE_INSTRUCAO = [
   "agent_turn_traces",
 ] as const;
 
+const tocaInstrucao = (fonte: string): boolean =>
+  TABELAS_DE_INSTRUCAO.some((tabela) => new RegExp(`["'\`]${tabela}["'\`]`).test(fonte)) ||
+  /["']@\/lib\/ai\/agents\/edicao["']/.test(fonte);
+
+/** Porta que cita tabela de instrução, aceita token e não cobra a dupla, com o motivo. */
+const ROTAS_SEM_A_DUPLA: Readonly<Record<string, string>> = {
+  "GET app/api/v1/channel-sessions/[id]/route.ts":
+    "Conta as versões ligadas ao canal para decidir entre apagar e arquivar; não devolve linha de versão.",
+  "GET app/api/v1/conversations/[id]/passagens/route.ts":
+    "É o cartão de quem assume a conversa: lê a hora e as ferramentas dos turnos para dizer quantos " +
+    "envios saíram no turno da passagem. Leitura do atendimento, sem texto de instrução.",
+};
+
+const PASTA_DA_API = "app/api/v1";
+
+function rotasDaApi(pasta: string = PASTA_DA_API): string[] {
+  return readdirSync(join(process.cwd(), pasta), { withFileTypes: true }).flatMap((entrada) => {
+    if (entrada.isDirectory()) return rotasDaApi(`${pasta}/${entrada.name}`);
+    return entrada.name === "route.ts" ? [`${pasta}/${entrada.name}`] : [];
+  });
+}
+
+const ocorrencias = (texto: string, trecho: string): number => texto.split(trecho).length - 1;
+
+/**
+ * As portas de uma rota que cita tabela de instrução, aceitam token e cobram outra coisa
+ * que `config:read` (GET) ou `config:write` (os demais) com papel de administrador.
+ */
+function foraDaDupla(arquivo: string, fonte: string): string[] {
+  if (!tocaInstrucao(fonte)) return [];
+  const corpos = METODOS.map((metodo) => [metodo, corpoDoMetodo(fonte, metodo)] as const);
+  const achados = corpos.flatMap(([metodo, corpo]) => {
+    if (corpo === null || !corpo.includes("resolveAuthDual(")) return [];
+    if (`${metodo} ${arquivo}` in ROTAS_SEM_A_DUPLA) return [];
+    const { scope, tokenRole } = cobrancaNoCorpo(corpo);
+    const esperado = metodo === "GET" ? "config:read" : "config:write";
+    return scope === esperado && tokenRole === PAPEL_DA_CONFIGURACAO ? [] : [`${metodo} ${arquivo}: ${scope} / ${tokenRole}`];
+  });
+  // Chamada fora do corpo de um método exportado não é lida acima: o arquivo é apontado.
+  const noArquivo = ocorrencias(fonte, "await resolveAuthDual(");
+  const nosMetodos = corpos.reduce((soma, [, corpo]) => soma + ocorrencias(corpo ?? "", "await resolveAuthDual("), 0);
+  return noArquivo === nosMetodos ? achados : [...achados, `${arquivo}: resolveAuthDual fora de método exportado`];
+}
+
+describe("varredura — rota da API que cita tabela de instrução e aceita token cobra a dupla de configuração", () => {
+  const rotas = rotasDaApi();
+  const daClasse = rotas.filter((arquivo) => tocaInstrucao(fonteDoArquivo(arquivo)));
+
+  it("há rota para varrer, e as de listar, criar e ler versões são alcançadas", () => {
+    expect(rotas.length).toBeGreaterThan(300);
+    expect(daClasse.length).toBeGreaterThan(20);
+    for (const arquivo of [
+      "app/api/v1/ai/agents/route.ts",
+      VERSOES,
+      UMA_VERSAO,
+      PUBLICAR,
+      "app/api/v1/ai/memory/route.ts",
+      "app/api/v1/ai/knowledge/sources/route.ts",
+      "app/api/v1/ai/turn-traces/route.ts",
+    ]) {
+      expect(daClasse, arquivo).toContain(arquivo);
+    }
+  });
+
+  it("nenhuma porta da classe cobra outra coisa do token", () => {
+    expect(daClasse.flatMap((arquivo) => foraDaDupla(arquivo, fonteDoArquivo(arquivo)))).toEqual([]);
+  });
+
+  it("a lista de exceção só nomeia porta que existe, aceita token e cita a tabela, com motivo escrito", () => {
+    for (const [porta, motivo] of Object.entries(ROTAS_SEM_A_DUPLA)) {
+      const [metodo = "", arquivo = ""] = porta.split(" ");
+      expect(daClasse, porta).toContain(arquivo);
+      expect(corpoDoMetodo(fonteDoArquivo(arquivo), metodo) ?? "", porta).toContain("resolveAuthDual(");
+      expect(motivo.length, porta).toBeGreaterThan(40);
+    }
+  });
+
+  it("CONTROLE POSITIVO: rota nova sobre tabela de instrução que aceita token com mcp:* é apanhada", () => {
+    const corpo = (escopo: string, papel: string) =>
+      "export async function GET(req) {\n  const a = await resolveAuthDual(req, {\n" +
+      `    role: "manager",\n    scope: "${escopo}",\n${papel}  });\n` +
+      '  return a.supabase.from("skill_versions").select("body");\n}\n';
+    const arquivo = "app/api/v1/ai/nova/route.ts";
+    expect(foraDaDupla(arquivo, corpo("mcp:read", ""))).toEqual([`GET ${arquivo}: mcp:read / null`]);
+    expect(foraDaDupla(arquivo, corpo("config:read", ""))).toEqual([`GET ${arquivo}: config:read / null`]);
+    expect(foraDaDupla(arquivo, corpo("config:write", '    tokenRole: "admin",\n'))).toEqual([`GET ${arquivo}: config:write / admin`]);
+    expect(foraDaDupla(arquivo, corpo("config:read", '    tokenRole: "admin",\n'))).toEqual([]);
+    // Rota que não cita tabela de instrução não entra.
+    expect(foraDaDupla(arquivo, corpo("mcp:read", "").replace("skill_versions", "crm_tasks"))).toEqual([]);
+    // Só sessão (`requireRole`): não há token para cobrar.
+    expect(foraDaDupla(arquivo, corpo("mcp:read", "").replace("resolveAuthDual(req, {", "requireRole({"))).toEqual([]);
+    // A chamada num ajudante, fora do método exportado, não passa calada.
+    const comAjudante = "async function porta(req) {\n  return await resolveAuthDual(req, {});\n}\n" + corpo("config:read", '    tokenRole: "admin",\n');
+    expect(foraDaDupla(arquivo, comAjudante)).toEqual([`${arquivo}: resolveAuthDual fora de método exportado`]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 4. Varredura das ferramentas: a que toca uma tabela de instrução nasce com o campo.
+// ---------------------------------------------------------------------------
+
 /** Ferramenta de arquivo que toca tabela de instrução e não declara o campo, com o motivo. */
 const SEM_ESCOPO_DE_CONFIGURACAO: Readonly<Record<string, string>> = {
   crm_list_ai_agents:
     "Lista nome, canal, pausa e o número das versões de cada assistente, sem o texto das instruções. " +
-    "A listagem da API pede `mcp:read` (app/api/v1/ai/agents/route.ts, GET).",
+    "A listagem da API devolve também o `system_prompt` do cadastro, e por isso pede `config:read`.",
   crm_search_knowledge:
     "É a consulta aos materiais que o atendimento faz a cada resposta: o assistente e as integrações " +
     "que respondem clientes a chamam com `mcp:read`.",
 };
 
 const PASTA_DAS_FERRAMENTAS = "lib/mcp/tools";
-
-const tocaInstrucao = (fonte: string): boolean =>
-  TABELAS_DE_INSTRUCAO.some((tabela) => new RegExp(`["'\`]${tabela}["'\`]`).test(fonte)) ||
-  /["']@\/lib\/ai\/agents\/edicao["']/.test(fonte);
 
 const nomesDeclarados = (fonte: string): string[] =>
   [...fonte.matchAll(/^\s*name:\s*"(crm_[a-z0-9_]+)"/gm)].map((m) => m[1] ?? "");
@@ -387,7 +559,12 @@ describe("varredura — arquivo de lib/mcp/tools que toca tabela de instrução 
       expect(definicao(nome).escopoDeConfiguracao, nome).toBeUndefined();
       expect(motivo.length, nome).toBeGreaterThan(40);
     }
-    expect(cobrancaDaRota("app/api/v1/ai/agents/route.ts", "GET").scope).toBe("mcp:read");
+    // A listagem do MCP não seleciona o texto das instruções; a da API seleciona.
+    const fonte = fonteDe("agentes.ts");
+    const listagem = fonte.slice(fonte.indexOf('name: "crm_list_ai_agents"'), fonte.indexOf('name: "crm_get_ai_agent_version"'));
+    expect(listagem.length).toBeGreaterThan(200);
+    expect(listagem).not.toContain("system_prompt");
+    expect(fonteDoArquivo("app/api/v1/ai/agents/route.ts")).toMatch(/const AGENT_COLUMNS =\s*"[^"]*\bsystem_prompt\b/);
   });
 
   it("CONTROLE POSITIVO: ferramenta nova sobre tabela de instrução, sem o campo, é apanhada", () => {
@@ -406,7 +583,7 @@ describe("varredura — arquivo de lib/mcp/tools que toca tabela de instrução 
 });
 
 // ---------------------------------------------------------------------------
-// 4. O turno do assistente que atende.
+// 5. O turno do assistente que atende.
 // ---------------------------------------------------------------------------
 
 /** Os escopos do token do turno, como `lib/ai/runtime/agent.ts` os monta. */
@@ -489,7 +666,7 @@ describe("turno do assistente que atende — segue lendo e anotando os aprendiza
 });
 
 // ---------------------------------------------------------------------------
-// 5. O índice do manual diz o que o token alcança.
+// 6. O índice do manual diz o que o token alcança.
 // ---------------------------------------------------------------------------
 
 type Indice = { seu_token: { papel: string; escreve: boolean; configura: { le: boolean; altera: boolean } } };
@@ -509,7 +686,11 @@ async function indiceDoGuia(papel: Role, escopos: string[]): Promise<Indice> {
 
 const PAPEIS: Role[] = ["agent", "ai_operator", "manager", "admin"];
 const CONJUNTOS: string[][] = [[], ["config:read"], ["config:write"], ["config:read", "config:write"]];
-const TOKENS = PAPEIS.flatMap((papel) => CONJUNTOS.map((config) => [papel, config] as const));
+/** Com e sem `mcp:write`: a ferramenta de alterar pede os dois escopos. */
+const BASES: string[][] = [["mcp:read"], ["mcp:read", "mcp:write"]];
+const TOKENS = PAPEIS.flatMap((papel) =>
+  BASES.flatMap((base) => CONJUNTOS.map((config): [Role, string[]] => [papel, [...base, ...config]])),
+);
 
 describe("crm_get_guide — seu_token.configura reflete o token", () => {
   it("administrador com os dois escopos lê e altera; com um só, só o que o escopo dá", async () => {
@@ -529,6 +710,15 @@ describe("crm_get_guide — seu_token.configura reflete o token", () => {
     expect((await indiceDoGuia("admin", base)).seu_token.configura).toEqual({ le: false, altera: false });
   });
 
+  it("administrador com config:write e sem mcp:write não altera; com config:read e sem mcp:read não lê", async () => {
+    const config = ["config:read", "config:write"];
+    expect((await indiceDoGuia("admin", ["mcp:read", ...config])).seu_token).toMatchObject({
+      escreve: false,
+      configura: { le: true, altera: false },
+    });
+    expect((await indiceDoGuia("admin", ["mcp:write", ...config])).seu_token.configura).toEqual({ le: false, altera: true });
+  });
+
   it("papel abaixo de administrador não configura, com ou sem os escopos", async () => {
     for (const papel of ["agent", "ai_operator", "manager"] as const) {
       const indice = await indiceDoGuia(papel, ["mcp:read", "mcp:write", "config:read", "config:write"]);
@@ -538,8 +728,7 @@ describe("crm_get_guide — seu_token.configura reflete o token", () => {
 
   // O índice e o servidor respondem a mesma pergunta por caminhos diferentes:
   // para cada token, o que o índice anuncia é o que a chamada de verdade aceita.
-  it.each(TOKENS)("papel %s com %j: o índice anuncia o que o servidor aceita", async (papel, config) => {
-    const escopos = ["mcp:read", "mcp:write", ...config];
+  it.each(TOKENS)("papel %s com %j: o índice anuncia o que o servidor aceita", async (papel, escopos) => {
     espiarHandler("crm_get_org_memory");
     espiarHandler("crm_save_org_memory");
 

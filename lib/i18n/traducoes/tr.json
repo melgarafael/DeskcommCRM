@@ -9677,7 +9677,7 @@
   "Transforma os bons atendimentos em orientação prática para o agente aplicar nos próximos.": "İyi görüşmeleri, asistanın sonrakilerde uygulayabileceği pratik yönlendirmelere dönüştürür.",
   "Transformar proposta da empresa em modelo": "Şirketin teklifini şablona dönüştür",
   "Transformar áudio, imagem e vídeo do cliente em texto que o agente entende.": "Müşterinin ses, görsel ve videosunu asistanın anlayacağı metne dönüştür.",
-  "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, cria agentes de IA e rascunhos e configura, busca e pausa a prospecção)": "Token'ı yönetici gibi ele al: işaretlenen yetkiler yönetici gücüyle çalışır (CRM'de İŞLEM YAP ile birlikte AI asistanları ve taslaklar oluşturur, müşteri adayı bulmayı yapılandırır, arar ve duraklatır)",
+  "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, configura, busca e pausa a prospecção)": "Token'ı yönetici gibi ele al: işaretlenen yetkiler yönetici gücüyle çalışır (CRM'de İŞLEM YAP ile birlikte müşteri adayı bulmayı yapılandırır, arar ve duraklatır)",
   "Tratar o token como gerente (necessário p/ criar e atribuir)": "Token'ı müdür gibi ele al (oluşturmak ve atamak için gerekli)",
   "Trecho": "Parça",
   "Trechos da base de conhecimento (RAG)": "Bilgi bankası parçaları (RAG)",

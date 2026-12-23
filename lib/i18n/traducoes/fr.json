@@ -14879,7 +14879,7 @@
   "Transformar em empresa": "Transformer en entreprise",
   "Transformar proposta da empresa em modelo": "Transformer la proposition de l'entreprise en modèle",
   "Transformar áudio, imagem e vídeo do cliente em texto que o agente entende.": "Transformer l'audio, l'image et la vidéo du client en texte que l'agent comprend.",
-  "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, cria agentes de IA e rascunhos e configura, busca e pausa a prospecção)": "Traiter le jeton comme un administrateur : les permissions cochées agissent avec les pouvoirs d'administrateur (avec AGIR dans le CRM, il crée des agents IA et des brouillons, et configure, recherche et met en pause la prospection)",
+  "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, configura, busca e pausa a prospecção)": "Traiter le jeton comme un administrateur : les permissions cochées agissent avec les pouvoirs d'administrateur (avec AGIR dans le CRM, il configure, recherche et met en pause la prospection)",
   "Tratar o token como gerente (necessário p/ criar e atribuir)": "Traiter le jeton comme un manager (nécessaire pour créer et attribuer)",
   "Trava de repetição (proteção do número)": "Verrou anti-répétition (protection du numéro)",
   "Traz só as conversas de quem já tem ficha no CRM, sem criar fichas novas.": "Importe uniquement les conversations des personnes qui ont déjà une fiche dans le CRM, sans créer de nouvelles fiches.",

@@ -9,6 +9,9 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  *
  * Auth: sessão de navegador OU Bearer `dsk_...` (api_tokens), resolvidos por
  * `lib/api/auth-dual.ts` — a org sai do JWT (sessão) ou da linha do token.
+ * Do token a rota pede `config:read` (GET, que devolve o `system_prompt` de
+ * cada versão) ou `config:write` (POST) e papel admin, como a rota de uma
+ * versão (`[vid]/route.ts`). A sessão segue com o papel de cada método.
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -55,7 +58,8 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     requestId,
     resource: "ai_agents",
     role: "manager",
-    scope: "mcp:read",
+    scope: "config:read",
+    tokenRole: "admin",
   });
   if (!authz.ok) return authz.response;
   const { organizationId, supabase } = authz;
@@ -83,7 +87,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     requestId,
     resource: "ai_agents",
     role: "admin",
-    scope: "mcp:write",
+    scope: "config:write",
+    tokenRole: "admin",
   });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? "pt-BR");

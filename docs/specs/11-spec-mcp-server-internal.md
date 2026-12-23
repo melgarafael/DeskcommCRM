@@ -504,9 +504,31 @@ Para o dono corrigir, por um aplicativo conectado com token, como o assistente r
 `lib/ai/agents/edicao.ts` e `lib/ai/agents/teste-da-versao.ts`.
 
 Ler e alterar a configuração do assistente pede ainda a permissão de configuração do token. A ferramenta a
-declara em `escopoDeConfiguracao` (`lib/mcp/types.ts`), e `lib/mcp/server.ts` a cobra logo depois do papel e
-do escopo da ferramenta, junto do papel de administrador: `config:read` para ler e `config:write` para
-alterar. É a mesma regra das rotas da API (`scope` e `tokenRole` em `resolveAuthDual`, `lib/api/auth-dual.ts`).
+declara em `escopoDeConfiguracao` (`lib/mcp/types.ts`), e `lib/mcp/server.ts` a cobra depois do escopo da
+ferramenta (`requiresScope`) e antes do papel dela (`requiresRole`), junto do papel de administrador:
+`config:read` para ler e `config:write` para alterar. É o escopo e o papel que a rota da API de mesmo efeito
+pede do token (`scope` e `tokenRole` em `resolveAuthDual`, `lib/api/auth-dual.ts`), na mesma ordem: o escopo,
+depois o papel. O MCP pede, a mais que a rota, o `requiresScope` da ferramenta (`mcp:read` ou `mcp:write`).
+
+| Ferramenta | Rota da API de mesmo efeito |
+|---|---|
+| `crm_get_ai_agent_version` | `GET /api/v1/ai/agents/{id}/versions/{vid}` e `GET /api/v1/ai/agents/{id}/versions` |
+| `crm_get_ai_agent_turn` | `GET /api/v1/ai/turn-traces` |
+| `crm_save_ai_agent_draft` | `PATCH /api/v1/ai/agents/{id}/versions/{vid}` e `POST /api/v1/ai/agents/{id}/versions` |
+| `crm_test_ai_agent_version` | `POST /api/v1/ai/agents/{id}/versions/{vid}/test` |
+| `crm_publish_ai_agent_version` | `POST /api/v1/ai/agents/{id}/publish` |
+| `crm_rollback_ai_agent` | sem rota própria: pela API são criar rascunho e publicar, as duas rotas acima |
+| `crm_get_org_memory` | `GET /api/v1/ai/memory` |
+| `crm_save_org_memory` | `POST /api/v1/ai/memory/entries` |
+| `crm_list_knowledge_sources` | `GET /api/v1/ai/knowledge/sources` |
+| `crm_list_improvement_proposals` | `GET /api/v1/ai/evolution` e `GET /api/v1/ai/agents/{id}/proposals` |
+
+Listar os assistentes e criar um assistente pela API (`GET` e `POST /api/v1/ai/agents`) pedem do token a
+mesma dupla, porque a listagem da API devolve o `system_prompt` do cadastro. `crm_list_ai_agents` não devolve
+o texto das instruções e pede `mcp:read` e papel `admin`. Na sessão da tela, `resolveAuthDual` cobra só o
+papel da rota (`role`): `scope` e `tokenRole` são lidos no ramo do token. A tabela e a regra são conferidas
+por `tests/unit/mcp-configuracao-pede-a-permissao-da-api.test.ts`.
+
 A recusa responde `Token missing required scope '<escopo>'.` e é gravada em `api_audit_log`
 (`mcp.tool_called`, `success: false`). O campo é lido só no servidor MCP: o turno do assistente
 (`lib/ai/runtime/tools.ts`) cobra `requiresRole` e `requiresScope`, como antes.
@@ -515,8 +537,9 @@ As ferramentas da memória da empresa, dos materiais e das sugestões de melhori
 servidor MCP:
 `crm_get_org_memory`, `crm_list_knowledge_sources` e `crm_list_improvement_proposals` pedem `config:read`, e
 `crm_save_org_memory` pede `config:write`. `crm_get_guide` informa em `seu_token.configura` (`le`, `altera`)
-o que o token alcança. A conexão por autorização (OAuth) leva os escopos de `ESCOPOS_CONHECIDOS`
-(`lib/mcp/oauth/config.ts`); ler e alterar a configuração do assistente são feitos com token.
+o que o token alcança: `le` com `mcp:read`, `config:read` e papel `admin`; `altera` com `mcp:write`,
+`config:write` e papel `admin`. A conexão por autorização (OAuth) leva os escopos de `ESCOPOS_CONHECIDOS`
+(`lib/mcp/oauth/config.ts`), que não incluem `config:read` nem `config:write`.
 
 | Tool | Escopo | O que faz |
 |---|---|---|

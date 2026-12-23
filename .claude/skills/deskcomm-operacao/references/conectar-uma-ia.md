@@ -41,7 +41,7 @@ As frases dos botões desta tabela, como a tela as escreve:
 - `mcp:write`: "Agentes de IA podem AGIR no CRM (MCP)"
 - `contacts:write`: "Criar e editar contatos"
 - `role:manager`: "Tratar o token como gerente (necessário p/ criar e atribuir)"
-- `role:admin`: "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, cria agentes de IA e rascunhos e configura, busca e pausa a prospecção)"
+- `role:admin`: "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, configura, busca e pausa a prospecção)"
 - `config:read`: "Ler a configuração do agente de IA e dos roteadores de IA (exige papel de administrador)"
 - `config:write`: "Editar, testar, PUBLICAR, PAUSAR, DESLIGAR e ARQUIVAR o agente de IA que atende seus clientes, e criar, editar, testar e APAGAR os roteadores de IA que escolhem qual agente responde (exige papel de administrador)"
 
@@ -160,7 +160,7 @@ Nos planos Team e Enterprise, quem adiciona o conector é um dono da organizaç�
 - **Ler e alterar**: também cria e altera contatos, negócios, agenda, tarefas e automações, como um administrador, e envia mensagens de WhatsApp aos seus clientes em nome da empresa. Escolha só se for isso que você quer.
 - **Também gravar a ficha direto e comandar o atendimento**: uma caixa à parte, desmarcada. Sem ela o aplicativo não cadastra contato novo.
 
-A conexão por autorização lê e opera o CRM. Ler as instruções de um assistente, editar, testar e publicar são feitos com um token (seção 2), com `config:read` e `config:write`.
+A conexão por autorização lê e opera o CRM e não leva `config:read` nem `config:write`. Ler as instruções de um assistente, editar, testar e publicar são feitos num aplicativo que se conecta com token (Claude Code, Codex, Gemini CLI), com o token da seção 2.
 
 Clique em **Permitir**. A própria tela avisa: a conexão pode ser desligada quando você quiser, na tela API Tokens. Uma conexão parada por 60 dias pede a autorização de novo.
 
