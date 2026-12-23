@@ -1610,6 +1610,7 @@ jobs:
         navegacao.spec.ts
         comercial-no-celular.spec.ts
         propostas-de-campos-do-card.spec.ts
+        propostas-renderizador.spec.ts
         aviso-pelo-numero-oficial.spec.ts
         molde-de-ia-empresas-novas.spec.ts
         blueprint-de-funis.spec.ts
@@ -1739,6 +1740,10 @@ jobs:
       # versão sem chave não mostra nem pede nada. Sem as variáveis, a ativa
       # pula; o cabeçalho dela tem a receita. Ela TEM de rodar antes do PR que
       # embute a chave, que também aposenta a dormente.
+      # propostas-layout-html exige app + proposta_pdf da mesma imagem Docker,
+      # com socket Unix compartilhado. Este job sobe next start no host e não
+      # provisiona esse serviço. Roda com playwright.propostas.config.ts contra
+      # a instalação local completa; unitários cobrem contrato e isolamento.
       FORA_DO_CI: >-
         cadastro-sem-confirmacao-de-email.spec.ts
         aviso-de-caso-chega-no-whatsapp.spec.ts
@@ -1746,6 +1751,7 @@ jobs:
         modelos-do-parceiro-editar-apagar.spec.ts
         cobranca-stripe-teste.spec.ts
         recados-canal-ativo.spec.ts
+        propostas-layout-html.spec.ts
     steps:
       # ── O RELÓGIO DESTA PARTE: ONDE O TETO DE 30 MIN COMEÇA A CONTAR ──────
       #

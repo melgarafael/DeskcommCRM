@@ -16,4 +16,5 @@ export interface ModeloBase {
   /** Modelos antigos exibem e exigem itens. */
   mostrarItens?: boolean;
   mostrarCondicoes?: boolean;
+  layoutHtml?: string | null;
 }

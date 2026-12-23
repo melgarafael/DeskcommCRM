@@ -116,6 +116,7 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     temSecaoEditada: Object.keys(lerSecoesEditadas(proposta.secoes_editadas)).length > 0,
     prontidao: null as unknown,
     resumoComercial: null,
+    layoutPersonalizado: false,
   };
   if (!proposta.template_slug) return ok(base, { requestId });
 
@@ -149,6 +150,7 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     {
       ...base,
       modeloSlug: documento.modelo.slug,
+      layoutPersonalizado: Boolean(documento.modelo.layoutHtml),
       secoes: documento.secoes,
       variaveisFaltando: documento.pendencias,
       camposFaltando: documento.camposFaltando,
@@ -193,7 +195,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     if (!documento) {
       return fail("validation_failed", t("Escolha o modelo da proposta antes de preencher campos."), 422, { requestId });
     }
-    const variaveisDoModelo = new Set(documento.modelo.sections.flatMap((s) => extrairVariaveis(s.body)));
+    const variaveisDoModelo = new Set(documento.modelo.layoutHtml
+      ? extrairVariaveis(documento.modelo.layoutHtml)
+      : documento.modelo.sections.flatMap((s) => extrairVariaveis(s.body)));
     if (!variaveisDoModelo.has(campo) || ondePreencher(campo) !== "briefing") {
       return fail("validation_failed", t("Este campo não se preenche por aqui."), 422, { requestId });
     }

@@ -9,6 +9,7 @@ export interface DadosDaPropostaParaDocumento {
   total_cents: number;
   /** `missing` inclui propostas sem itens e itens cujo preço ainda falta. */
   pricing_status?: string;
+  codigo_documento?: string;
   moeda: string;
   prazo_dias_uteis: number | null;
   valid_until: string | null;
@@ -88,6 +89,11 @@ export function montarDadosDoDocumento(
     },
     investment: {
       total_formatted: proposta.pricing_status === "missing" ? null : formatCents(proposta.total_cents, proposta.moeda),
+    },
+    proposta: {
+      codigo: proposta.codigo_documento ?? "Será atribuído no envio",
+      validade: proposta.valid_until ? proposta.valid_until.split("-").reverse().join("/") : null,
+      total: proposta.pricing_status === "missing" ? null : formatCents(proposta.total_cents, proposta.moeda),
     },
     schedule: { estimated_days: proposta.prazo_dias_uteis },
     commercial_terms: {

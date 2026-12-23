@@ -239,6 +239,7 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     renderedSnapshot = {
       secoes: montagem.documento.secoes,
       variaveisFaltando: montagem.documento.pendencias,
+      ...(montagem.documento.htmlRenderizado ? { html: montagem.documento.htmlRenderizado } : {}),
     };
     const pdfBuffer = montagem.buffer;
     const salvo = await salvarPdfDaProposta(admin, {

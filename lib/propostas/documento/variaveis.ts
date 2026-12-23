@@ -39,6 +39,7 @@ function formatarValor(valor: unknown): string {
 export function substituirVariaveis(
   texto: string,
   dados: Record<string, unknown>,
+  escaparValor?: (valor: string) => string,
 ): { textoRenderizado: string; faltantes: string[] } {
   const faltantes: string[] = [];
   const textoRenderizado = texto.replace(PADRAO_VARIAVEL, (_match, caminho: string) => {
@@ -47,7 +48,18 @@ export function substituirVariaveis(
       faltantes.push(caminho);
       return "[a definir]";
     }
-    return formatarValor(valor);
+    const formatado = formatarValor(valor);
+    return escaparValor ? escaparValor(formatado) : formatado;
   });
   return { textoRenderizado, faltantes };
+}
+
+/** Valor inserido em HTML nunca deve virar marcação nem atributo adicional. */
+export function escaparValorHtml(valor: string): string {
+  return valor.replace(/[&<>"'`=\s]/g, (caractere) => `&#${caractere.codePointAt(0)};`);
+}
+
+/** A validação do HTML e o isolamento da renderização são responsabilidades próprias. */
+export function substituirVariaveisEmHtml(texto: string, dados: Record<string, unknown>) {
+  return substituirVariaveis(texto, dados, escaparValorHtml);
 }

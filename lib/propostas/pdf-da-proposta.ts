@@ -24,6 +24,9 @@ import {
 } from "./documento/documento-da-proposta";
 import { renderDocumentoPdf } from "./documento/pdf-do-documento";
 import { marcaDaOrganizacaoParaPdf } from "./marca-da-organizacao-para-pdf";
+import { gerarPdfDoHtml } from "./html/pdf-do-html";
+import { validarHtmlDoModelo } from "./html/validar-html";
+import { incorporarRecursosDoHtml } from "./html/recursos";
 
 /** A proposta como o PDF a lê — as colunas que `crm_proposals` precisa entregar. */
 export interface PropostaParaPdf extends PropostaParaDocumento {
@@ -120,7 +123,8 @@ export async function montarPdfDaProposta(
         .eq("id", proposta.contact_id)
         .maybeSingle()
     : { data: null };
-  const documento = await montarDocumentoDaProposta(admin, orgId, proposta, contatoParaDoc ?? null);
+  const codigo = opcoes.numero !== null && opcoes.ano !== null ? `${String(opcoes.numero).padStart(4, "0")}/${opcoes.ano}` : "Prévia — sem número";
+  const documento = await montarDocumentoDaProposta(admin, orgId, { ...proposta, codigo_documento: codigo }, contatoParaDoc ?? null);
   // Sem `template_slug` não há documento, e o que o cliente recebia nesse caso
   // era o PDF legado — sem as seções do modelo. É a diferença que o gestor não
   // consegue ver na tela, e a mesma recusa serve ao envio e à prévia (C1 da
@@ -136,6 +140,17 @@ export async function montarPdfDaProposta(
         .replace("{n}", String(documento.camposFaltando.length))
         .replace("{lista}", documento.camposFaltando.map((c) => t(c.rotulo)).join(", ")),
     };
+  }
+
+  if (documento.htmlRenderizado) {
+    const validacao = validarHtmlDoModelo(documento.modelo.layoutHtml ?? "");
+    if (!validacao.ok) return { ok: false, code: "validation_failed", motivo: t(validacao.motivo) };
+    try {
+      const html = await incorporarRecursosDoHtml(admin, orgId, documento.htmlRenderizado);
+      return { ok: true, buffer: await gerarPdfDoHtml(html), documento: { ...documento, htmlRenderizado: html } };
+    } catch {
+      return { ok: false, code: "internal_error", motivo: t("Não foi possível gerar o PDF personalizado. Tente novamente.") };
+    }
   }
 
   // A imagem do item de catálogo (primeira foto/capa) viaja para o PDF.

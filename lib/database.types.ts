@@ -13612,6 +13612,7 @@ export type Database = {
           descricao: string | null;
           id: string;
           is_active: boolean;
+          layout_html: string | null;
           nome: string | null;
           organization_id: string;
           section_order: string[];
@@ -13628,6 +13629,7 @@ export type Database = {
           descricao?: string | null;
           id?: string;
           is_active?: boolean;
+          layout_html?: string | null;
           nome?: string | null;
           organization_id: string;
           section_order?: string[];
@@ -13643,6 +13645,7 @@ export type Database = {
           descricao?: string | null;
           id?: string;
           is_active?: boolean;
+          layout_html?: string | null;
           nome?: string | null;
           organization_id?: string;
           section_order?: string[];

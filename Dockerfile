@@ -86,6 +86,12 @@ RUN PDFJS_DIR=$(basename node_modules/.pnpm/pdfjs-dist@*) && \
     cp "node_modules/.pnpm/$PDFJS_DIR/node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs" \
        ".next/standalone/.next/server/chunks/pdf.worker.mjs"
 
+# O `renderer-service.mjs` importa `playwright-core` pelo NOME, fora do bundle do
+# Next: leva o pacote inteiro e o link de topo, sem depender do que o tracer copiou.
+RUN cp -a node_modules/.pnpm/playwright-core@* .next/standalone/node_modules/.pnpm/ && \
+    rm -rf .next/standalone/node_modules/playwright-core && \
+    cp -a node_modules/playwright-core .next/standalone/node_modules/playwright-core
+
 # `.next/static` entra no PRÓPRIO standalone para que servidor e estáticos saiam de
 # UMA cópia só (#4967). O `output: standalone` não leva `.next/static`, e a receita
 # antiga o copiava num `COPY --from=build` SEPARADO. O BuildKit resolve cada `COPY`
@@ -138,8 +144,14 @@ ENV NODE_ENV=production \
 # event-log-drain executa o media_derive handler, que chama `ffmpeg` via spawn
 # pra extrair áudio+frames. Sem o binário, todo vídeo recebido falha a derivação.
 RUN apk add --no-cache ffmpeg
+# chromium: só o serviço `proposta_pdf`, que roda esta mesma imagem, o usa (HTML do
+# modelo de proposta → PDF). Linha própria: a do ffmpeg é igual à do worker, que não
+# gera PDF e não deve carregar o navegador.
+# Liberation Sans tem as métricas de Arial, usada em layouts HTML de propostas.
+RUN apk add --no-cache chromium ttf-dejavu font-liberation
 # non-root
 RUN addgroup -g 1001 -S nodejs && adduser -S nextjs -u 1001
+RUN mkdir -p /run/proposta-pdf && chown nextjs:nodejs /run/proposta-pdf
 # A versão que /api/v1/health reporta (invariante 7). Precisa vir por ARG: a
 # alternativa anterior era `process.env.npm_package_version`, que é `undefined`
 # sob `CMD ["node","server.js"]` — só existe quando o processo nasce de um
@@ -154,6 +166,8 @@ ENV APP_VERSION=$APP_VERSION
 # servidos de snapshots diferentes e montar a imagem de dois builds (#4967).
 COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=build --chown=nextjs:nodejs /app/public ./public
+COPY --from=build --chown=nextjs:nodejs /app/lib/propostas/html/renderer-service.mjs ./renderer-service.mjs
+COPY --from=build --chown=nextjs:nodejs /app/lib/propostas/html/ajustar-texto.mjs ./ajustar-texto.mjs
 USER nextjs
 EXPOSE 3000
 # server.js é o entrypoint gerado pelo output standalone.

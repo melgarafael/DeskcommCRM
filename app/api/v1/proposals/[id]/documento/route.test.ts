@@ -257,6 +257,16 @@ describe("PATCH /documento — P1 (spec de 26/09)", () => {
     );
   });
 
+  it("permite preencher uma variável que existe no HTML do modelo", async () => {
+    const mundo = montarMundo({ templateSlug: "site_institucional" });
+    mocks.resolverModelo.mockResolvedValueOnce({
+      slug: "site_institucional", version: 1, sectionOrder: [], sections: [], origem: "organizacao",
+      layoutHtml: "<p>{{project.objective}}</p>",
+    });
+    expect((await patch({ campo: "project.objective", valor: "Mais clientes" })).status).toBe(200);
+    expect(mundo.capturedBriefing()).toEqual({ project: { objective: "Mais clientes" } });
+  });
+
   it("campo que o modelo não usa é recusado (422)", async () => {
     const mundo = montarMundo({ templateSlug: "site_institucional" });
     expect((await patch({ campo: "scope.pages_list", valor: "x" })).status).toBe(422);

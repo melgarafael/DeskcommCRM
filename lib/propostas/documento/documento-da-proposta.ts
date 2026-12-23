@@ -6,6 +6,7 @@ import { resolverModelo, type ModeloResolvido } from "../modelos/resolver";
 import { montarDadosDoDocumento, type ContatoParaDocumento, type DadosDaPropostaParaDocumento } from "./montar-dados";
 import { lerNegocioDoDocumento } from "./negocio-do-documento";
 import { renderizarDocumento, type SecaoRenderizada } from "./renderer";
+import { substituirVariaveisEmHtml } from "./variaveis";
 import { ondePreencher, rotuloDaVariavel, type OndePreencher } from "./rotulos-das-variaveis";
 
 export interface PropostaParaDocumento extends DadosDaPropostaParaDocumento {
@@ -31,6 +32,7 @@ export interface DocumentoDaProposta {
   pendencias: string[];
   /** Uma entrada por VARIÁVEL, na ordem em que aparece no documento. */
   camposFaltando: CampoFaltando[];
+  htmlRenderizado?: string | null;
 }
 
 /** `secoes_editadas` é jsonb sem CHECK: só entra o que for texto. */
@@ -43,7 +45,7 @@ export function lerSecoesEditadas(valor: unknown): Record<string, string> {
   return saida;
 }
 
-const CAMINHO_DO_TOTAL = "investment.total_formatted";
+const CAMINHOS_DO_TOTAL: ReadonlySet<string> = new Set(["investment.total_formatted", "proposta.total"]);
 
 function camposFaltandoDe(
   secoes: SecaoDoDocumento[],
@@ -98,14 +100,14 @@ export async function montarDocumentoDaProposta(
     proposta.valid_until ? fusoDaOrganizacao(db, organizationId) : undefined,
   ]);
 
-  const renderizado = renderizarDocumento(
-    modelo,
-    montarDadosDoDocumento(proposta, contato, negocio?.dados ?? null, fuso),
-  );
+  const dados = montarDadosDoDocumento(proposta, contato, negocio?.dados ?? null, fuso);
+  const renderizado = renderizarDocumento(modelo, dados);
+  const html = modelo.layoutHtml ? substituirVariaveisEmHtml(modelo.layoutHtml, dados) : null;
   const editadas = lerSecoesEditadas(proposta.secoes_editadas);
   // Modelo que dispensa a tabela de itens aceita proposta sem preço: o total
   // não é campo a preencher, e cobrá-lo travaria o envio que o modelo permite.
-  const exigido = (caminho: string) => modelo.mostrarItens !== false || caminho !== CAMINHO_DO_TOTAL;
+  const exigido = (caminho: string) => modelo.mostrarItens !== false || !CAMINHOS_DO_TOTAL.has(caminho);
+  const faltantesDoHtml = html ? html.faltantes.filter(exigido) : null;
   const secoes: SecaoDoDocumento[] = renderizado.secoes.map((s) =>
     editadas[s.id] !== undefined
       ? { ...s, body: editadas[s.id]!, faltantes: [], editada: true }
@@ -115,7 +117,10 @@ export async function montarDocumentoDaProposta(
   return {
     modelo,
     secoes,
-    pendencias: secoes.flatMap((s) => s.faltantes),
-    camposFaltando: camposFaltandoDe(secoes, negocio?.rotulos),
+    pendencias: faltantesDoHtml ?? secoes.flatMap((s) => s.faltantes),
+    camposFaltando: faltantesDoHtml
+      ? camposFaltandoDe([{ id: "layout_html", title: "Layout HTML", body: "", faltantes: faltantesDoHtml, editada: false }], negocio?.rotulos)
+      : camposFaltandoDe(secoes, negocio?.rotulos),
+    htmlRenderizado: html?.textoRenderizado ?? null,
   };
 }

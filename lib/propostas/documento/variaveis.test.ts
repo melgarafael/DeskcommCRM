@@ -1,7 +1,21 @@
 // lib/propostas/documento/variaveis.test.ts
 import { describe, expect, it } from "vitest";
 
-import { extrairVariaveis, substituirVariaveis } from "./variaveis";
+import { extrairVariaveis, substituirVariaveis, substituirVariaveisEmHtml } from "./variaveis";
+
+describe("substituirVariaveisEmHtml", () => {
+  it("escapa marcação, aspas e espaço para não criar elementos nem atributos", () => {
+    const resultado = substituirVariaveisEmHtml('<p title="{{nome}}">{{nome}}</p>', { nome: '<img onerror="x"> &' });
+    expect(resultado.textoRenderizado).toBe('<p title="&#60;img&#32;onerror&#61;&#34;x&#34;&#62;&#32;&#38;">&#60;img&#32;onerror&#61;&#34;x&#34;&#62;&#32;&#38;</p>');
+    expect(resultado.faltantes).toEqual([]);
+  });
+
+  it("preserva pendências e zero", () => {
+    expect(substituirVariaveisEmHtml("{{ausente}}: {{total}}", { total: 0 })).toEqual({
+      textoRenderizado: "[a definir]: 0", faltantes: ["ausente"],
+    });
+  });
+});
 
 describe("extrairVariaveis", () => {
   it("acha um caminho simples", () => {

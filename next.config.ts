@@ -49,6 +49,7 @@ const nextConfig: NextConfig = {
   // desligado porque Next 16.3 + adapter + standalone quebra o onBuildComplete
   // com ENOENT next-server.js.nft.json (#96646).
   output: process.env.VERCEL ? undefined : "standalone",
+  serverExternalPackages: ["playwright-core"],
   /**
    * O `standalone` copia SÓ o que o file tracing detecta — e ele não detecta
    * tudo de `@swc/helpers`.
@@ -113,6 +114,7 @@ const nextConfig: NextConfig = {
       // em `MODULE_NOT_FOUND …/pdfkit/js/standard-fonts/Helvetica.cjs`. A
       // linha deixa os dois builds iguais (192 KB, já presentes no Turbopack).
       "./node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**",
+      "./node_modules/.pnpm/playwright-core@*/node_modules/playwright-core/**",
     ],
   },
   reactStrictMode: true,

@@ -39,6 +39,70 @@ describe("EditorDeModelo", () => {
     post.mockResolvedValue({ data: { slug: "empresa_portal" } });
   });
 
+  it("gera a prévia do HTML ainda não salvo com o negócio escolhido", async () => {
+    get.mockResolvedValueOnce({ data: { ...MODELO_EMPRESA, layoutHtml: "<p>{{client.name}}</p>" } })
+      .mockResolvedValueOnce({ data: [{ id: "negocio-1", title: "Cliente da loja", contact: null }] });
+    const buscarPdf = vi.fn(async () => ({ ok: true, blob: async () => new Blob(["PDF"]) }));
+    vi.stubGlobal("fetch", buscarPdf);
+    const criarUrl = vi.fn(() => "blob:previa");
+    const revogarUrl = vi.fn();
+    vi.stubGlobal("URL", { createObjectURL: criarUrl, revokeObjectURL: revogarUrl });
+    try {
+      render(<EditorDeModelo slug="ecommerce" />);
+      await screen.findByLabelText("Layout HTML personalizado");
+      fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+      const seletor = await screen.findByLabelText("Negócio para prévia");
+      fireEvent.change(seletor, { target: { value: "negocio-1" } });
+      fireEvent.click(screen.getByRole("button", { name: "Gerar prévia em PDF" }));
+      expect(await screen.findByRole("link", { name: "Abrir prévia em PDF" })).toHaveAttribute("href", "blob:previa");
+      expect(buscarPdf).toHaveBeenCalledWith("/api/v1/proposals/previa-html", expect.objectContaining({
+        body: JSON.stringify({ lead_id: "negocio-1", layout_html: "<p>{{client.name}}</p>" }),
+      }));
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("vincula arquivos ao HTML e salva a referência devolvida pelo servidor", async () => {
+    get.mockResolvedValueOnce({ data: { ...MODELO_EMPRESA, layoutHtml: '<img src="logo.png">' } });
+    const enviar = vi.fn(async () => ({ ok: true, json: async () => ({ data: { layout_html: '<img src="cid:privada.png">' } }) }));
+    vi.stubGlobal("fetch", enviar);
+    try {
+      render(<EditorDeModelo slug="ecommerce" />);
+      const campo = await screen.findByLabelText("Imagens do layout");
+      fireEvent.change(campo, { target: { files: [new File(["png"], "logo.png", { type: "image/png" })] } });
+      expect(screen.getByRole("button", { name: "Salvar modelo" })).toBeDisabled();
+      fireEvent.click(screen.getByRole("button", { name: "Vincular imagens ao layout" }));
+      await waitFor(() => expect(screen.getByLabelText("Layout HTML personalizado")).toHaveValue('<img src="cid:privada.png">'));
+      expect(enviar).toHaveBeenCalledWith("/api/v1/settings/proposal-templates/recursos", expect.objectContaining({ method: "POST", body: expect.any(FormData) }));
+      fireEvent.click(screen.getByRole("button", { name: "Salvar modelo" }));
+      await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ layout_html: '<img src="cid:privada.png">' })));
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("mapeia um campo do designer para um campo do negócio e salva o vínculo no HTML", async () => {
+    get.mockResolvedValueOnce({ data: { ...MODELO_EMPRESA, layoutHtml: '<span data-field="economia">{{economia}}</span>' } });
+    render(<EditorDeModelo slug="ecommerce" camposDoFunil={[{ key: "economia_mensal", label: "Economia mensal", type: "currency" }]} />);
+    const campo = await screen.findByRole("combobox", { name: "Preencher campo economia" });
+    fireEvent.change(campo, { target: { value: "lead.economia_mensal" } });
+    expect((await screen.findByLabelText("Layout HTML personalizado") as HTMLTextAreaElement).value).toContain("{{lead.economia_mensal}}");
+    expect(campo).toHaveValue("lead.economia_mensal");
+    fireEvent.click(screen.getByRole("button", { name: "Salvar modelo" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ layout_html: expect.stringContaining("{{lead.economia_mensal}}") })));
+  });
+
+  it("mostra apenas campos do HTML ativo para o briefing, sem contar a seção padrão", async () => {
+    get.mockResolvedValueOnce({ data: { ...MODELO_EMPRESA,
+      sections: [{ id: "summary", title: "Resumo", body: "{{project.name}} {{scope.pages_list}}", required: true, conditional: false }],
+      layoutHtml: "<article>{{project.objective}} {{scope.actions}} {{lead.titulo}} {{proposta.codigo}}</article>",
+    } });
+    render(<EditorDeModelo slug="ecommerce" />);
+    const quadro = (await screen.findByText("Este modelo vai pedir ao cliente:")).parentElement as HTMLElement;
+    expect(quadro).toHaveTextContent("Objetivo do projeto");
+    expect(quadro).toHaveTextContent("Ações da automação");
+    expect(quadro).not.toHaveTextContent("Nome do projeto");
+    expect(quadro).not.toHaveTextContent("Título do negócio");
+    expect(quadro).not.toHaveTextContent("Código da proposta");
+  });
+
   it("permite dispensar itens no modelo e grava a escolha", async () => {
     render(<EditorDeModelo slug="ecommerce" />);
     const opcao = await screen.findByRole("checkbox", { name: "Mostrar tabela de itens e total na proposta" });

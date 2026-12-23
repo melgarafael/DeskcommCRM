@@ -4928,6 +4928,17 @@ Prova de 11 de dezembro de 2026, com a versão compilada do app e Supabase local
 - Negócio que já tem rascunho oferece abrir, descartar e criar outro, ou cancelar (`evidence/propostas-nova-proposta/4-rascunho-existente.png`).
 - Descartar pede confirmação na janela do sistema (`evidence/propostas-nova-proposta/5-descartar.png`).
 
+### Modelo de proposta: layout HTML da empresa
+
+Prova de 12 de dezembro de 2026, com a versão compilada do app e Supabase local.
+
+- A lista de modelos leva ao editor, onde fica o layout HTML (`evidence/proposta-html/1-lista-de-modelos.png`).
+- HTML com `<script>` é recusado ao salvar, e a tela diz qual elemento não é permitido (`evidence/proposta-html/2-recusa-script.png`).
+- Com um negócio escolhido, a tela gera a prévia e oferece abrir o PDF (`evidence/proposta-html/3-previa-gerada.png`).
+- O PDF traz os dados do negócio e mostra `[a definir]` no que falta (`evidence/proposta-html/previa-com-negocio-pag1.png`).
+
+**Não provado:** a imagem Docker completa. Nesta prova, o renderizador rodou fora do contêiner.
+
 ## J77 — Hotelaria: instalar, ligar, cadastrar o hotel e a reserva chegar na conversa `[P0]` (2026-12-11)
 
 Módulo opcional `hotelaria` (ADR-0002, migration 9636; PR #5644). Guia de quem conecta um PMS:
@@ -5020,3 +5031,12 @@ sobre um Supabase local novo do `supabase/baseline.sql`, sem chave de IA e com 2
 | J80.3 | Período sem uso | P2 | O cartão mostra 0 | o mesmo teste |
 
 **Não provado pela tela:** o build de produção e uma chamada real de IA.
+
+### [P0] Modelo de proposta com imagens próprias
+
+- Jornada: `tests/e2e/propostas-layout-html.spec.ts`, config `playwright.propostas.config.ts`.
+- Editor pela lista → HTML → mapeamento dos campos → seleção de imagem → vínculo no storage privado → escolha do negócio → prévia em PDF → salvar → conferir o PDF da proposta → recusa de script.
+- `tests/e2e/propostas-renderizador.spec.ts` complementa a jornada na parte 7 do CI com Chromium real, PDF preenchido, ajuste em largura/altura e bloqueio de JavaScript e rede.
+- Requer app e renderizador da imagem completa em Docker; declarada em `FORA_DO_CI` com motivo no workflow.
+- Executada em 2026-12-23 com `next build` + `next start` e Supabase local novo do `supabase/baseline.sql`; evidência em `evidence/proposta-html-recursos/editor-com-imagem-e-previa.png` (editor e prévia), `evidence/proposta-html-recursos/proposta-com-layout-html.png` (proposta com o modelo) e `evidence/proposta-html-recursos/recusa-html-inseguro.png` (recusa de script). Nenhum botão "Copiar" sai da tela em 1280, 1024 e 390 px.
+- **Não provado:** a mesma jornada com a imagem completa em Docker. O renderizador rodou como processo separado no macOS, com os caminhos do socket e do Chromium adaptados. Com a máquina sobrecarregada, uma prévia deu 500 (causa não confirmada) e duas passaram de 5 s; nas três últimas execuções levou 3,9 s, 1,6 s e 2,6 s.

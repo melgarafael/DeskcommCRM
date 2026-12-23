@@ -77,10 +77,10 @@ function lerServicos(yaml: string): Map<string, string> {
 const servicos = lerServicos(compose);
 
 /** Só as imagens que NÓS publicamos. Upstream tem regra própria, mais abaixo. */
-const NOSSOS = ["app", "worker", "scheduler", "voice-agent"] as const;
+const NOSSOS = ["app", "proposta_pdf", "worker", "scheduler", "voice-agent"] as const;
 
 describe("packaging — o artefato que o cliente instala", () => {
-  it("o parser enxerga os 10 serviços de produção", () => {
+  it("o parser enxerga os serviços de produção", () => {
     // Guarda do próprio instrumento: se o parser parar de enxergar os serviços,
     // todos os testes abaixo passariam vazios — verde por não ter medido nada.
     //
@@ -100,6 +100,7 @@ describe("packaging — o artefato que o cliente instala", () => {
         "app",
         "asterisk",
         "caddy",
+        "proposta_pdf",
         "redis",
         "scheduler",
         "srh",
@@ -109,6 +110,22 @@ describe("packaging — o artefato que o cliente instala", () => {
         "worker",
       ].sort(),
     );
+  });
+
+  it("o renderizador usa a imagem do app, sem rede nem segredos", () => {
+    const renderizador = servicos.get("proposta_pdf")!;
+    expect(renderizador).toMatch(/^\s{4}image:\s*\$\{APP_IMAGE:-ghcr\.io\/melgarafael\/deskcommcrm:stable\}/m);
+    expect(renderizador).toMatch(/^\s{4}network_mode:\s*none/m);
+    expect(renderizador).toMatch(/^\s{4}read_only:\s*true/m);
+    expect(renderizador).not.toMatch(/^\s{4}env_file:/m);
+    expect(renderizador).not.toMatch(/^\s{4}ports:/m);
+  });
+
+  it("o renderizador tem init: o node como PID 1 não recolhe os processos do Chromium", () => {
+    // Medido em 12/12/2026 com a imagem do runner: sem init, cada PDF deixa 3
+    // zumbis, que contam no pids_limit, e o 4º PDF já devolve 500 para sempre
+    // (o processo segue vivo, então o restart não o recupera).
+    expect(servicos.get("proposta_pdf")!).toMatch(/^\s{4}init:\s*true/m);
   });
 
   it.each(NOSSOS)("o serviço '%s' declara image: — nunca só build:", (nome) => {

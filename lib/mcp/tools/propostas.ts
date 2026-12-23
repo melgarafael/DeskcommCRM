@@ -11,7 +11,7 @@ import {
 } from "@/lib/propostas/briefing-universal";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { fusoDaOrganizacao, somarDiasNoFuso } from "@/lib/propostas/data-no-fuso";
-import { rotuloDaVariavel } from "@/lib/propostas/documento/rotulos-das-variaveis";
+import { ondePreencher, rotuloDaVariavel } from "@/lib/propostas/documento/rotulos-das-variaveis";
 import { extrairVariaveis } from "@/lib/propostas/documento/variaveis";
 import { resolverItensDaProposta } from "@/lib/propostas/itens";
 import { listarModelosAtivos } from "@/lib/propostas/modelos/catalogo-da-organizacao";
@@ -471,17 +471,10 @@ export const crmPrepararProposta: McpToolDefinition<typeof prepararPropostaInput
         modelos_validos: ativos.map((m) => ({ slug: m.slug, nome: m.nome })),
       };
     }
-    const vistos = new Set<string>();
-    const caminhos: string[] = [];
-    for (const secao of modelo.sections) {
-      for (const texto of [secao.title, secao.body]) {
-        for (const caminho of extrairVariaveis(texto ?? "")) {
-          if (vistos.has(caminho) || variavelCalculadaPeloSistema(caminho)) continue;
-          vistos.add(caminho);
-          caminhos.push(caminho);
-        }
-      }
-    }
+    const textos = modelo.layoutHtml ? [modelo.layoutHtml] : modelo.sections.flatMap((secao) => [secao.title, secao.body]);
+    const caminhos = extrairVariaveis(textos.join("\n")).filter((caminho) => modelo.layoutHtml
+      ? ["briefing", "campo_prazo"].includes(ondePreencher(caminho))
+      : !variavelCalculadaPeloSistema(caminho));
     return { ...resposta, campos_do_modelo: caminhos.map((caminho) => rotuloDaVariavel(caminho)) };
   },
 };

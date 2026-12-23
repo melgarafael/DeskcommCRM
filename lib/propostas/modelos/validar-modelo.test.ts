@@ -14,6 +14,10 @@ function modelo(over: Partial<ModeloEditavel> = {}): ModeloEditavel {
 }
 
 describe("validarModelo", () => {
+  it("aceita um modelo somente HTML e exige seções quando não há HTML", () => {
+    expect(validarModelo(modelo({ sections: [], sectionOrder: [], layoutHtml: "<p>{{client.name}}</p>" }))).toEqual([]);
+    expect(validarModelo(modelo({ sections: [], sectionOrder: [], layoutHtml: " " })).map((e) => e.campo)).toContain("sections");
+  });
   it("os 8 modelos da plataforma são válidos (controle positivo)", () => {
     for (const [slug, m] of Object.entries(MODELOS_BASE)) {
       expect(validarModelo({ nome: ROTULO_DO_MODELO[slug]!, descricao: null, sections: m.sections, sectionOrder: m.sectionOrder }), slug).toEqual([]);

@@ -8,6 +8,7 @@ const mocks: Record<string, any> = vi.hoisted(() => ({
   montarDocumentoDaProposta: vi.fn(),
   renderDocumentoPdf: vi.fn(),
   marcaDaOrganizacaoParaPdf: vi.fn(),
+  gerarPdfDoHtml: vi.fn(),
 }));
 
 const estado: { camposFaltando: CampoFaltando[] } = vi.hoisted(() => ({ camposFaltando: [] }));
@@ -17,6 +18,7 @@ vi.mock("./documento/documento-da-proposta", async (importOriginal) => {
   return { ...original, montarDocumentoDaProposta: mocks.montarDocumentoDaProposta };
 });
 vi.mock("./documento/pdf-do-documento", () => ({ renderDocumentoPdf: mocks.renderDocumentoPdf }));
+vi.mock("./html/pdf-do-html", () => ({ gerarPdfDoHtml: mocks.gerarPdfDoHtml }));
 vi.mock("./marca-da-organizacao-para-pdf", () => ({
   marcaDaOrganizacaoParaPdf: mocks.marcaDaOrganizacaoParaPdf,
 }));
@@ -103,9 +105,46 @@ beforeEach(() => {
   );
   mocks.marcaDaOrganizacaoParaPdf.mockResolvedValue({ appName: "Loja X", accentHex: "#111111", logoUrl: null });
   mocks.renderDocumentoPdf.mockImplementation(async () => Buffer.from("%PDF-1.4 proposta"));
+  mocks.gerarPdfDoHtml.mockResolvedValue(Buffer.from("%PDF-1.4 HTML"));
 });
 
 describe("montarPdfDaProposta", () => {
+  it("usa o HTML preenchido quando o modelo tem layout personalizado", async () => {
+    mocks.montarDocumentoDaProposta.mockResolvedValue({
+      modelo: { slug: "site", layoutHtml: "<p>{{client.name}}</p>" },
+      htmlRenderizado: "<p>Maria</p>", secoes: [], pendencias: [], camposFaltando: [],
+    });
+    const resultado = await montarPdfDaProposta(montarAdmin() as never, ORG_ID, propostaBase("site"), {
+      numero: 1, ano: 2026, t: (texto: string) => texto,
+    });
+    expect(resultado.ok).toBe(true);
+    expect(mocks.gerarPdfDoHtml).toHaveBeenCalledWith("<p>Maria</p>");
+    expect(mocks.renderDocumentoPdf).not.toHaveBeenCalled();
+  });
+
+  it("recusa HTML inseguro mesmo quando chegou direto ao banco", async () => {
+    mocks.montarDocumentoDaProposta.mockResolvedValue({
+      modelo: { slug: "site", layoutHtml: "<script>alert(1)</script>" },
+      htmlRenderizado: "<script>alert(1)</script>", secoes: [], pendencias: [], camposFaltando: [],
+    });
+    const resultado = await montarPdfDaProposta(montarAdmin() as never, ORG_ID, propostaBase("site"), {
+      numero: 1, ano: 2026, t: (texto: string) => texto,
+    });
+    expect(resultado.ok).toBe(false);
+    expect(resultado).toMatchObject({ code: "validation_failed" });
+    expect(mocks.gerarPdfDoHtml).not.toHaveBeenCalled();
+  });
+  it("classifica falha do renderizador como erro interno para a rota responder 500", async () => {
+    mocks.montarDocumentoDaProposta.mockResolvedValue({
+      modelo: { slug: "site", layoutHtml: "<p>Maria</p>" },
+      htmlRenderizado: "<p>Maria</p>", secoes: [], pendencias: [], camposFaltando: [],
+    });
+    mocks.gerarPdfDoHtml.mockRejectedValueOnce(new Error("socket indisponível"));
+    const resultado = await montarPdfDaProposta(montarAdmin() as never, ORG_ID, propostaBase("site"), {
+      numero: 1, ano: 2026, t: (texto: string) => texto,
+    });
+    expect(resultado).toMatchObject({ ok: false, code: "internal_error" });
+  });
   it("respeita a escolha do modelo de não repetir as condições da proposta", async () => {
     mocks.montarDocumentoDaProposta.mockResolvedValue({
       modelo: { slug: "site", mostrarCondicoes: false },

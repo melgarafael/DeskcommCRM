@@ -6,6 +6,10 @@
 # O caminho normal (leigo) NÃO usa este arquivo — puxa a imagem pronta do GHCR.
 
 services:
+  proposta_pdf:
+    image: ${APP_IMAGE:-deskcomm-app:local}
+    pull_policy: never
+
   app:
     build:
       context: .

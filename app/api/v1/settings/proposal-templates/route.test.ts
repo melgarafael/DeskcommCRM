@@ -157,6 +157,13 @@ describe("POST /api/v1/settings/proposal-templates", () => {
     expect((mundo.capturado()?.sections as unknown[])).toHaveLength(1);
   });
 
+  it("cria um modelo de qualquer layout HTML sem exigir seções de texto", async () => {
+    const mundo = montarMundo();
+    const res = await POST(post({ acao: "novo", nome: "Orçamento personalizado", layout_html: "<article><h1>{{client.name}}</h1></article>" }) as never);
+    expect(res.status).toBe(200);
+    expect(mundo.capturado()).toMatchObject({ sections: [], section_order: [], layout_html: expect.stringContaining("{{client.name}}") });
+  });
+
   it("novo com seções inválidas (id repetido) → 422 com details.erros e nenhum insert", async () => {
     const mundo = montarMundo();
     const secao = (id: string) => ({ id, title: `T ${id}`, body: "Texto.", required: true, conditional: false });

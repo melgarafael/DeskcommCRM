@@ -46,6 +46,7 @@ interface MundoOpts {
   produtosPorCodigo?: Record<string, string>;
   /** Slugs desligados em settings.proposals.modelos_ocultos (C3). */
   modelosOcultos?: string[];
+  modeloHtml?: Record<string, unknown>;
   /** Linhas da tabela messages; default: turno com confirmação válida. */
   mensagens?: MensagemMock[];
 }
@@ -267,8 +268,8 @@ function montarMundoDeFerramenta(opts?: MundoOpts) {
         const cadeia: any = {
           select: () => cadeia,
           eq: () => cadeia,
-          maybeSingle: async () => ({ data: null, error: null }),
-          then: (resolve: any) => Promise.resolve({ data: [], error: null }).then(resolve),
+          maybeSingle: async () => ({ data: opts?.modeloHtml ?? null, error: null }),
+          then: (resolve: any) => Promise.resolve({ data: opts?.modeloHtml ? [opts.modeloHtml] : [], error: null }).then(resolve),
         };
         return cadeia;
       }
@@ -1043,6 +1044,16 @@ describe("crm_preparar_proposta", () => {
       expect(r.campos_do_modelo).not.toContain(calculado);
     }
     expect(new Set(r.campos_do_modelo).size).toBe(r.campos_do_modelo?.length);
+  });
+
+  it("com modelo HTML, orienta a IA pelos campos do layout e não pelas seções do PDF padrão", async () => {
+    const mundo = montarMundoDeFerramenta({ modeloHtml: {
+      slug: "empresa_layout", nome: "Layout personalizado", version: 1, mostrar_itens: false,
+      mostrar_condicoes: true, section_order: ["summary"], sections: [{ id: "summary", title: "Resumo", body: "{{project.name}}", required: true, conditional: false }],
+      layout_html: "<article>{{client.name}} {{lead.titulo}} {{proposta.codigo}} {{project.objective}} {{scope.actions}} {{project.objective}}</article>",
+    } });
+    const r = await crmPrepararProposta.handler({ template_slug: "empresa_layout" }, mundo.ctx) as { campos_do_modelo?: string[] };
+    expect(r.campos_do_modelo).toEqual(["Objetivo do projeto", "Ações da automação"]);
   });
 
   it("com template_slug desligado ou inexistente: recusa com os válidos", async () => {

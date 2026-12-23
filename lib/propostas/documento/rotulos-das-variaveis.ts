@@ -18,6 +18,9 @@ export const ROTULO_DA_VARIAVEL: Readonly<Record<string, string>> = Object.freez
   "lead.responsavel_nome": "Responsável pelo negócio",
   "lead.responsavel_telefone": "WhatsApp do responsável",
   "lead.titulo": "Título do negócio",
+  "proposta.codigo": "Código da proposta",
+  "proposta.validade": "Validade da proposta",
+  "proposta.total": "Total da proposta",
   "project.business_context": "Contexto do negócio",
   "project.description": "Descrição da solução",
   "project.name": "Nome do projeto",
@@ -126,6 +129,9 @@ export type OndePreencher = "briefing" | "campo_prazo" | "itens" | "contato" | "
  * sobrescreve. Quem preenche é o funil.
  */
 export function ondePreencher(caminho: string): OndePreencher {
+  if (caminho === "proposta.total") return "itens";
+  if (caminho === "proposta.validade") return "sistema";
+  if (caminho === "proposta.codigo") return "sistema";
   if (caminho === "schedule.estimated_days") return "campo_prazo";
   if (caminho === "investment" || caminho.startsWith("investment.")) return "itens";
   if (caminho === "client.name" || caminho === "client.company_or_name") return "contato";

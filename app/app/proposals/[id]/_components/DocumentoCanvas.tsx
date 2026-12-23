@@ -65,6 +65,7 @@ interface Documento {
   camposFaltando?: CampoFaltando[];
   temSecaoEditada?: boolean;
   prontidao: { status: string; checklist: Record<string, boolean> } | null;
+  layoutPersonalizado?: boolean;
   resumoComercial: string | null;
 }
 
@@ -380,7 +381,9 @@ export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = 
         </div>
       )}
 
-      <div className="space-y-4">
+      {doc.layoutPersonalizado ? (
+        <p className="text-sm text-muted-foreground">{t("Esta proposta usa o layout HTML do modelo. Abra a prévia em PDF para conferir o documento.")}</p>
+      ) : <div className="space-y-4">
         {secoes.map((s) =>
           editavel ? (
             <EditorDeSecao
@@ -402,7 +405,7 @@ export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = 
             </div>
           ),
         )}
-      </div>
+      </div>}
     </div>
   );
 }

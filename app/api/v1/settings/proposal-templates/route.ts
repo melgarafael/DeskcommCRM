@@ -15,6 +15,8 @@ import { proximaVersao, secaoSchema, secoesParaGravar } from "@/lib/propostas/mo
 import { ROTULO_DO_MODELO } from "@/lib/propostas/modelos/rotulos";
 import { slugDaEmpresa, validarModelo } from "@/lib/propostas/modelos/validar-modelo";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
+import { validarHtmlDoModelo } from "@/lib/propostas/html/validar-html";
+import { prepararHtmlDoModelo, RecursoDoLayoutInvalido } from "@/lib/propostas/html/recursos";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +31,7 @@ const postSchema = z.union([
     section_order: z.array(z.string().max(60)).max(40).optional(),
     mostrar_itens: z.boolean().optional(),
     mostrar_condicoes: z.boolean().optional(),
+    layout_html: z.string().max(2 * 1024 * 1024).nullable().optional(),
   }),
   z.object({ acao: z.union([z.literal("ocultar"), z.literal("mostrar")]), slug: z.string().min(1).max(100) }),
 ]);
@@ -142,14 +145,17 @@ export async function POST(req: NextRequest): Promise<Response> {
       is_active: true,
     };
   } else if (parsed.data.acao === "novo") {
+    const html = parsed.data.layout_html?.trim() ? validarHtmlDoModelo(parsed.data.layout_html) : null;
+    if (html && !html.ok) return fail("validation_failed", t(html.motivo), 422, { requestId });
     const nome = parsed.data.nome.trim();
-    const sections = parsed.data.sections ?? [SECAO_INICIAL];
+    const sections = parsed.data.sections ?? (html?.ok ? [] : [SECAO_INICIAL]);
     const sectionOrder = parsed.data.section_order ?? sections.map((s) => s.id);
     const erros = validarModelo({
       nome,
       descricao: parsed.data.descricao ?? null,
       sections: sections.map((s) => ({ ...s, titleEs: null, bodyEs: null })),
       sectionOrder,
+      layoutHtml: html?.ok ? html.html : null,
     });
     if (erros.length > 0) {
       return fail("validation_failed", t("O modelo tem problemas."), 422, { requestId, details: { erros } });
@@ -178,8 +184,17 @@ export async function POST(req: NextRequest): Promise<Response> {
       section_order: sectionOrder,
       mostrar_itens: parsed.data.mostrar_itens ?? true,
       mostrar_condicoes: parsed.data.mostrar_condicoes ?? true,
+      layout_html: null,
       is_active: true,
     };
+    if (html?.ok) {
+      try { linha.layout_html = await prepararHtmlDoModelo(admin, orgId, html.html); }
+      catch (erro) {
+        return fail(erro instanceof RecursoDoLayoutInvalido ? "validation_failed" : "internal_error",
+          t(erro instanceof RecursoDoLayoutInvalido ? erro.message : "Não foi possível guardar as imagens do layout."),
+          erro instanceof RecursoDoLayoutInvalido ? 422 : 500, { requestId });
+      }
+    }
   } else {
     // Inalcançável pelo schema — ocultar/mostrar já retornou acima. O else
     // existe para o TS estreitar o union no ramo "novo".

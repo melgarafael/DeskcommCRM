@@ -261,6 +261,7 @@
       "PATCH /api/v1/settings/task-plans",
       "POST /api/v1/settings/proposal-templates",
       "POST /api/v1/settings/proposal-templates/importar",
+      "POST /api/v1/settings/proposal-templates/recursos",
       "POST /api/v1/settings/sons"
     ],
     "contatos": [
@@ -438,7 +439,8 @@
       "POST /api/v1/proposals/[id]/assistant/apply",
       "POST /api/v1/proposals/[id]/decide",
       "POST /api/v1/proposals/[id]/preencher-com-conversa",
-      "POST /api/v1/proposals/[id]/revise"
+      "POST /api/v1/proposals/[id]/revise",
+      "POST /api/v1/proposals/previa-html"
     ],
     "tarefas": []
   },
@@ -1758,6 +1760,16 @@
       ],
       "resposta": []
     },
+    "/api/v1/proposals/previa-html": {
+      "corpo": [
+        {
+          "nome": "schema",
+          "origem": "local",
+          "hash": "aba14ad400d9e842"
+        }
+      ],
+      "resposta": []
+    },
     "/api/v1/reports/activities": {
       "corpo": [
         {
@@ -1883,7 +1895,7 @@
         {
           "nome": "postSchema",
           "origem": "local",
-          "hash": "7b89ad95fd1d41da"
+          "hash": "7f124a60e4b9a8ea"
         }
       ],
       "resposta": []
@@ -1893,7 +1905,7 @@
         {
           "nome": "patchSchema",
           "origem": "local",
-          "hash": "b050b072bd3c602e"
+          "hash": "c38d14a95dff6d1e"
         }
       ],
       "resposta": []

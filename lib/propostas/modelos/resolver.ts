@@ -20,6 +20,7 @@ interface LinhaDeModelo {
   section_order: string[];
   mostrar_itens: boolean | null;
   mostrar_condicoes: boolean | null;
+  layout_html: string | null;
 }
 
 function mapeiaSecoes(linhas: LinhaDeModelo["sections"]): SecaoDoModelo[] {
@@ -48,7 +49,7 @@ export async function resolverModelo(
 ): Promise<ModeloResolvido | null> {
   const { data } = await db
     .from("proposal_templates")
-    .select("slug, version, sections, section_order, mostrar_itens, mostrar_condicoes")
+    .select("slug, version, sections, section_order, mostrar_itens, mostrar_condicoes, layout_html")
     .eq("organization_id", organizationId)
     .eq("slug", slug)
     .eq("is_active", true)
@@ -63,6 +64,7 @@ export async function resolverModelo(
       sectionOrder: linha.section_order,
       mostrarItens: linha.mostrar_itens ?? true,
       mostrarCondicoes: linha.mostrar_condicoes ?? true,
+      layoutHtml: linha.layout_html ?? null,
       origem: "organizacao",
     };
   }

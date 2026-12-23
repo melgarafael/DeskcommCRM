@@ -119,6 +119,38 @@ describe("GET /api/v1/settings/proposal-templates/[slug]", () => {
 describe("PATCH /api/v1/settings/proposal-templates/[slug]", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("recusa HTML com script antes de gravar", async () => {
+    const mundo = montarMundo({ copiaAtiva: COPIA });
+    const req = new Request("http://x", { method: "PATCH", body: JSON.stringify({
+      nome: "Modelo", descricao: null, sections: COPIA.sections, section_order: COPIA.section_order,
+      layout_html: "<script>alert(1)</script>",
+    }) });
+    expect((await PATCH(req as never, ctx("ecommerce"))).status).toBe(422);
+    expect(mundo.atualizado()).toBeUndefined();
+  });
+
+  it("permite salvar um modelo somente HTML e editar seus dados sem reenviar o HTML", async () => {
+    const layout_html = "<p>{{client.name}}</p>";
+    const req = (layout?: string | null) => new Request("http://x", { method: "PATCH", body: JSON.stringify({ nome: "Modelo HTML", descricao: null, sections: [], section_order: [], layout_html: layout }) });
+    const mundo = montarMundo({ copiaAtiva: { ...COPIA, layout_html } });
+    expect((await PATCH(req(layout_html) as never, ctx("ecommerce"))).status).toBe(200);
+    expect(mundo.atualizado()).toMatchObject({ sections: [], layout_html: expect.stringContaining("{{client.name}}") });
+    expect((await PATCH(req() as never, ctx("ecommerce"))).status).toBe(200);
+    expect(mundo.atualizado()).not.toHaveProperty("layout_html");
+    expect((await PATCH(req(null) as never, ctx("ecommerce"))).status).toBe(422);
+  });
+
+  it("grava o HTML seguro e permite removê-lo", async () => {
+    const mundo = montarMundo({ copiaAtiva: COPIA });
+    const req = (layout_html: string | null) => new Request("http://x", { method: "PATCH", body: JSON.stringify({
+      nome: "Modelo", descricao: null, sections: COPIA.sections, section_order: COPIA.section_order, layout_html,
+    }) });
+    expect((await PATCH(req("<p>Olá {{client.name}}</p>") as never, ctx("ecommerce"))).status).toBe(200);
+    expect(mundo.atualizado()?.layout_html).toContain("{{client.name}}");
+    expect((await PATCH(req(null) as never, ctx("ecommerce"))).status).toBe(200);
+    expect(mundo.atualizado()?.layout_html).toBeNull();
+  });
+
   it("sem cópia ativa → 409", async () => {
     const mundo = montarMundo({ copiaAtiva: null });
     const res = await PATCH(patchValido() as never, ctx("ecommerce"));

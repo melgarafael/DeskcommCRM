@@ -236,6 +236,11 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   { arquivo: "app/api/v1/ai/followup-flows/midia/route.ts", fronteira: "storage.chave-de-objeto" },
   // O PDF da proposta comercial (#1832): `<org>/<proposta>.pdf`, dois uuids.
   { arquivo: "lib/propostas/storage.ts", fronteira: "storage.chave-de-objeto" },
+  // As imagens do layout HTML da proposta: a chave é `<org>/<uuid>.<ext>`. O org
+  // vem da AUTORIZAÇÃO, o uuid nasce no servidor (`randomUUID`) e a extensão sai
+  // do tipo farejado nos BYTES. O nome do arquivo enviado só casa a referência
+  // dentro do HTML; nunca entra na chave.
+  { arquivo: "lib/propostas/html/recursos.ts", fronteira: "storage.chave-de-objeto" },
   // A foto do produto por URL na planilha (#3587, fatia 1): a chave é
   // `<org>/<produto>/<uuid>.<ext>` — os mesmos pedaços que a tela grava. O uuid
   // nasce aqui (`randomUUID`), a extensão vem do tipo farejado nos BYTES (não
