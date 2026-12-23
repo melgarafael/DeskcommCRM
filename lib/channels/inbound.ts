@@ -28,10 +28,13 @@ import { TELEGRAM_SECRET_HEADER, verifyTelegramSecretToken } from "./bot/webhook
 import {
   CANAIS_QUE_RESPONDEM_ANTES,
   CHANNEL_PROVIDER_DATAFY,
+  CHANNEL_PROVIDER_FZAP,
   CHANNEL_PROVIDER_TELEGRAM,
   CHANNEL_PROVIDER_TWILIO,
   CHANNEL_PROVIDER_ZERNIO,
 } from "./capabilities";
+import { aplicarEstadoFzap, aplicarReciboFzap, ingerirEnvelopeFzap } from "./fzap/inbound";
+import { FZAP_ACEITA_TOKEN_DO_CORPO, lerEntregaFzap, verifyFzapInbound } from "./fzap/webhook";
 import { canalGraphParceiroLigado } from "./graph-parceiro/credentials";
 import { graphPartnerRefsDaSessao } from "./graph-parceiro/session";
 import {
@@ -155,7 +158,8 @@ export function acceptsInboundWebhook(provider: string): boolean {
     provider === CHANNEL_PROVIDER_ZERNIO ||
     provider === CHANNEL_PROVIDER_SOCIAL ||
     provider === CHANNEL_PROVIDER_TELEGRAM ||
-    provider === CHANNEL_PROVIDER_TWILIO
+    provider === CHANNEL_PROVIDER_TWILIO ||
+    provider === CHANNEL_PROVIDER_FZAP
   );
 }
 
@@ -186,6 +190,15 @@ export function verifyInboundWebhookSignature(
   // exceção de protocolo deste fornecedor, sem equivalência com um HMAC.
   if (provider === CHANNEL_PROVIDER_TELEGRAM) {
     return verifyTelegramSecretToken(headers.get(TELEGRAM_SECRET_HEADER), secret);
+  }
+  if (provider === CHANNEL_PROVIDER_FZAP) {
+    return verifyFzapInbound({
+      rawBody: raw,
+      headers,
+      secret,
+      instanceToken: null,
+      aceitaTokenDoCorpo: FZAP_ACEITA_TOKEN_DO_CORPO,
+    });
   }
   return verifyZernioSignature(raw, headers.get("x-zernio-signature"), secret);
 }
@@ -296,6 +309,8 @@ export async function handleInboundWebhook(
       return telegramInbound(admin, input);
     case CHANNEL_PROVIDER_TWILIO:
       return smsInbound(admin, input);
+    case CHANNEL_PROVIDER_FZAP:
+      return fzapInbound(admin, input);
     default:
       // Token de um canal que não entra por aqui. É configuração trocada, não
       // ataque — mas processar seria ler o payload com o parser errado.
@@ -931,4 +946,59 @@ async function telegramInbound(
   });
 
   return { ok: true, body: { ...resultado } };
+}
+
+/**
+ * O canal FZAP entra por aqui. Confere a assinatura de novo (o handler também
+ * serve a quem não passou pela rota HTTP), lê o envelope documentado e roteia
+ * cada tipo para o seu efeito: mensagem, recibo, estado ou observação.
+ */
+async function fzapInbound(
+  admin: SupabaseClient,
+  input: InboundWebhookInput,
+): Promise<InboundWebhookOutcome> {
+  if (!verifyInboundWebhookSignature(input.session.provider, input.rawBody, input.headers, input.secret)) {
+    return { ok: false, code: "unauthorized", message: "bad_signature" };
+  }
+  const leitura = lerEntregaFzap(input.rawBody, input.headers);
+  if (!leitura.ok) {
+    return leitura.motivo === "json_invalido"
+      ? { ok: false, code: "invalid_json", message: "invalid_json" }
+      : {
+          ok: false,
+          code: "contrato_violado",
+          message: `payload fora do contrato do canal: ${leitura.campos.join(", ")}`,
+        };
+  }
+  const { envelope } = leitura;
+  if (envelope.tipo === "Message") {
+    const r = await ingerirEnvelopeFzap(admin, {
+      organizationId: input.session.organization_id,
+      channelSessionId: input.session.id,
+      envelope,
+    });
+    return { ok: true, body: { ...r } };
+  }
+  if (envelope.tipo === "Receipt" || envelope.tipo === "ReadReceipt") {
+    const r = await aplicarReciboFzap(admin, {
+      organizationId: input.session.organization_id,
+      channelSessionId: input.session.id,
+      evento: envelope.evento,
+      lido: envelope.tipo === "ReadReceipt",
+    });
+    return { ok: true, body: { ...r } };
+  }
+  if (envelope.tipo === "Connected" || envelope.tipo === "Disconnected") {
+    const r = await aplicarEstadoFzap(admin, {
+      organizationId: input.session.organization_id,
+      channelSessionId: input.session.id,
+      conectado: envelope.tipo === "Connected",
+      evento: envelope.evento,
+    });
+    return { ok: true, body: { ...r } };
+  }
+  if (envelope.tipo === "MediaRetry") {
+    return { ok: true, body: { status: "ignored", reason: "media_retry_observado" } };
+  }
+  return { ok: true, body: { status: "ignored", reason: "evento_desconhecido" } };
 }
