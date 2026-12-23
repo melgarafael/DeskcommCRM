@@ -817,7 +817,9 @@ export const crmCreateContact: McpToolDefinition<typeof criacaoShape> = {
           ...(existente ? { contato: existente } : {}),
           mensagem:
             "já existe um contato com este telefone ou e-mail nesta empresa — nada foi criado; " +
-            "use o contato devolvido para decidir o próximo passo.",
+            (existente
+              ? "use o contato devolvido para decidir o próximo passo."
+              : "a ficha não está disponível para este acesso."),
         };
       }
 

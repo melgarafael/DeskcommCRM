@@ -253,17 +253,20 @@ describe("createContactHandler — telefone repetido (fatia S1 da #852)", () => 
     expect(auditSpy).not.toHaveBeenCalledWith(expect.objectContaining({ action: "contact.created" }));
   });
 
-  it("a ficha com o número está fora da vista de quem cadastra: 409, e não 500", async () => {
+  it("a ficha com o número está fora da vista de quem cadastra: 409 com a mesma frase, sem o id", async () => {
     soDoServidor.push(contatoDaOrg(ORG));
     const falhaDoInsert = {
       code: "23505",
       message: 'duplicate key value violates unique constraint "uniq_contacts_org_phone"',
     };
     try {
-      expect(await erroDe(criar(clienteFalso({ falhaDoInsert })))).toMatchObject({
+      const erro = await erroDe(criar(clienteFalso({ falhaDoInsert })));
+      expect(erro).toMatchObject({
         status: 409,
         code: "contact_exists",
+        message: "Já existe um contato com este telefone.",
       });
+      expect(erro.details).toBeUndefined();
     } finally {
       soDoServidor.length = 0;
     }
