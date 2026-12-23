@@ -73,6 +73,8 @@ Em produção, `gerarPdfDoHtml` chama o serviço `proposta_pdf` pelo socket Unix
 compartilhado. O serviço usa a imagem publicada do app, sem rede, credenciais
 ou volumes de dados do app. A4, fundos de impressão e CSS `@page` são usados.
 A imagem inclui Liberation e DejaVu para famílias tipográficas comuns como Arial.
+O serviço usa o próprio tmpfs para o cache de fontes, mantendo o restante
+do sistema de arquivos somente leitura.
 Sem HTML, permanece `renderDocumentoPdf`.
 
 Os valores entram com escape. Campos ausentes aparecem como `[a definir]`;
