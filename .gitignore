@@ -159,6 +159,9 @@ backups/
 # de instalação existente numa VPS ARM (#1778). É estado da máquina de quem
 # instalou, nunca entra no repositório — igual ao `.env` que mora ao lado dele.
 .deskcomm-instalado
+# O restore.sh ainda não conferiu o acesso ao banco: o sistema fica desligado e o
+# update.sh --force lê daqui o que religar (acesso_pendente, _common.sh).
+.deskcomm-acesso-pendente*
 # O pedido da estrela já saiu nesta instalação (pedido_de_estrela, _common.sh).
 .deskcomm-estrela-pedida
 # Diagnóstico de toda execução do update.sh e o snapshot dos pins de versão
