@@ -341,6 +341,20 @@ describe("parseImportFile — largura da planilha", () => {
     expect(await com(21)).toEqual({ ok: false, error: "Planilha grande demais para importar de uma vez." });
   });
 
+  it("a lista de abas tem limite de tamanho", async () => {
+    const com = (mb: number) => {
+      const zip = zipSync({
+        "xl/workbook.xml": strToU8(`<workbook>${" ".repeat(mb * 1024 * 1024)}</workbook>`),
+        "xl/worksheets/sheet1.xml": strToU8(
+          `<worksheet><sheetData><row>${t("", "nome")}</row><row>${t("", "Ana")}</row></sheetData></worksheet>`,
+        ),
+      });
+      return parseImportFile(zip.buffer.slice(zip.byteOffset, zip.byteOffset + zip.byteLength) as ArrayBuffer, "l.xlsx");
+    };
+    expect((await com(7)).ok).toBe(true);
+    expect(await com(9)).toEqual({ ok: false, error: "Planilha grande demais para importar de uma vez." });
+  });
+
   it("abre só a aba lida e recusa o zip que repete o nome dela", async () => {
     const partes = (abas: string[]) => {
       const zip = zipSync({

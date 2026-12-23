@@ -37,8 +37,8 @@ export const IMPORT_MAX_DATA_ROWS = 2_000;
  * pequeno vira centenas de megabytes de memória no servidor.
  */
 const XLSX_MAX_XML_BYTES = 40 * 1024 * 1024;
-/** O mesmo teto para a lista de abas e os vínculos dela, somados. */
-const XLSX_MAX_INDICE_BYTES = 2 * 1024 * 1024;
+/** O teto para a lista de abas e os vínculos dela, somados. */
+const XLSX_MAX_INDICE_BYTES = 8 * 1024 * 1024;
 /** Um texto do XML, antes de decodificar. A célula do Excel tem até 32.767 caracteres. */
 const XLSX_MAX_TEXTO = 1024 * 1024;
 const XLSX_MAX_ROW_NUMBER = 1_048_576;
