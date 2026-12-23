@@ -107735,37 +107735,14 @@ comment on column public.channel_sessions.fzap_base_url is
 comment on column public.channel_sessions.fzap_webhook_id is
   'Id do webhook criado por nós no FZAP (data.id de POST /webhook). Usado para atualizar/remover somente o nosso webhook.';
 
-alter table public.channel_sessions
-  drop constraint if exists channel_sessions_provider_check;
+-- O vocabulário de `channel_sessions_provider_check` e de
+-- `channel_sessions_provider_ref_check` já vive nos blocos ÚNICOS acima, que
+-- receberam 'fzap' e o ramo que exige token cifrado + base URL (regra da #159).
+-- Este apêndice não recria constraint nenhuma, como a nota da 9714 no baseline.
 
-alter table public.channel_sessions
-  add constraint channel_sessions_provider_check
-    check (provider in ('waha', 'meta_cloud', 'zernio', 'zernio_social', 'wacalls', 'datafy', 'telegram', 'twilio', 'webchat', 'fzap'));
-
-alter table public.channel_sessions
-  drop constraint if exists channel_sessions_provider_ref_check;
-
-alter table public.channel_sessions
-  add constraint channel_sessions_provider_ref_check check (
-    (provider = 'waha' and waha_session_name is not null) or
-    (provider = 'meta_cloud' and meta_phone_number_id is not null) or
-    (provider in ('zernio', 'zernio_social') and zernio_account_id is not null) or
-    (provider = 'wacalls' and wacalls_session_id is not null) or
-    (provider = 'datafy' and datafy_phone_number_id is not null) or
-    (provider = 'telegram' and telegram_bot_id is not null) or
-    (provider = 'twilio' and twilio_phone_number_sid is not null) or
-    (provider = 'webchat' and webchat_public_key is not null) or
-    (provider = 'fzap' and fzap_token_encrypted is not null and fzap_base_url is not null)
-  );
-
-alter table public.webhook_events_log
-  drop constraint if exists webhook_events_log_provider_check;
-
-alter table public.webhook_events_log
-  add constraint webhook_events_log_provider_check check (provider in (
-    'waha', 'nuvemshop', 'generic', 'meta_cloud', 'zernio', 'datafy', 'telegram', 'twilio',
-    'stripe', 'asaas', 'efi', 'loja_integrada', 'yampi', 'fzap'
-  ));
+-- O vocabulário de `webhook_events_log_provider_check` já vive no bloco ÚNICO
+-- da 0151 acima, que recebeu 'fzap'. Este apêndice não recria a constraint
+-- (regra da #159).
 
 create unique index if not exists channel_sessions_fzap_instance_id_ativo_unique
   on public.channel_sessions (organization_id, fzap_instance_id)
