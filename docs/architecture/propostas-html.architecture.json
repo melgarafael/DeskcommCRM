@@ -66,7 +66,7 @@
       "col": 4,
       "type": "regra",
       "label": "proposta_pdf / renderer-service.mjs",
-      "sublabel": "Socket Unix; Chromium sem JavaScript; contêiner sem rede e sem credenciais"
+      "sublabel": "Socket Unix; Chromium sem JavaScript; ajuste de texto marcado em largura e altura; contêiner sem rede e sem credenciais"
     },
     {
       "id": "saida",
@@ -98,7 +98,7 @@
       "col": 2,
       "type": "frontend",
       "label": "Mapear campos do HTML",
-      "sublabel": "camposMapeaveisDoHtml + mapearCampoDoHtml; seleção de variáveis do CRM, sem executar o HTML"
+      "sublabel": "camposMapeaveisDoHtml + mapearCampoDoHtml; marcadores e placeholders independentes, sem executar o HTML"
     }
   ],
   "edges": [

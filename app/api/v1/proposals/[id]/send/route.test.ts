@@ -42,6 +42,7 @@ const mocks: Record<string, any> = vi.hoisted(() => ({
   alocarNumero: vi.fn(),
   decidirVersao: vi.fn(),
   renderDocumentoPdf: vi.fn(),
+  gerarPdfDoHtml: vi.fn(),
   salvarPdfDaProposta: vi.fn(),
   marcaDaSaida: vi.fn(),
   marcaDaOrganizacaoParaPdf: vi.fn(),
@@ -64,6 +65,7 @@ vi.mock("@/lib/automation/throttle", () => ({ checkDailyLimit: mocks.checkDailyL
 vi.mock("@/lib/propostas/numeracao", () => ({ alocarNumero: mocks.alocarNumero }));
 vi.mock("@/lib/propostas/versao", () => ({ decidirVersao: mocks.decidirVersao }));
 vi.mock("@/lib/propostas/documento/pdf-do-documento", () => ({ renderDocumentoPdf: mocks.renderDocumentoPdf }));
+vi.mock("@/lib/propostas/html/pdf-do-html", () => ({ gerarPdfDoHtml: mocks.gerarPdfDoHtml }));
 vi.mock("@/lib/propostas/storage", () => ({ salvarPdfDaProposta: mocks.salvarPdfDaProposta }));
 vi.mock("@/lib/branding/saida", () => ({ marcaDaSaida: mocks.marcaDaSaida }));
 vi.mock("@/lib/propostas/marca-da-organizacao-para-pdf", () => ({ marcaDaOrganizacaoParaPdf: mocks.marcaDaOrganizacaoParaPdf }));
@@ -984,6 +986,39 @@ it("proposta COM template_slug: grava template_snapshot e rendered_snapshot no e
   expect(mundo.propostaEnviada?.rendered_snapshot).toMatchObject({
     secoes: [{ id: "resumo", body: "Projeto: Site Catálogo" }],
   });
+});
+
+it("envia o PDF personalizado com o número atribuído e registra o HTML que foi renderizado", async () => {
+  const mundo = montarMundoDeEnvio({ papel: "manager" });
+  const layoutHtml = "<p>{{client.name}} — {{proposta.codigo}}</p>";
+  mocks.resolverModelo.mockResolvedValue({
+    ...MODELOS_BASE.site_institucional!, origem: "organizacao", layoutHtml,
+  });
+  const pdf = Buffer.from("PDF-PERSONALIZADO");
+  mocks.gerarPdfDoHtml.mockResolvedValue(pdf);
+
+  const res = await mundo.POST();
+
+  expect(res.status).toBe(200);
+  const html = "<p>Cliente — 0042/2026</p>";
+  expect(mocks.gerarPdfDoHtml).toHaveBeenCalledWith(html);
+  expect(mocks.renderDocumentoPdf).not.toHaveBeenCalled();
+  expect(mocks.salvarPdfDaProposta).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ buffer: pdf, orgId: ORG_ID }));
+  expect(mocks.sendMessageHandler).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ type: "document", media_mime: "application/pdf", media_url: "https://url" }));
+  expect(mundo.propostaEnviada?.template_snapshot).toMatchObject({ layoutHtml });
+  expect(mundo.propostaEnviada?.rendered_snapshot).toMatchObject({ html, variaveisFaltando: [] });
+});
+
+it("recusa o HTML com variável pendente antes de gerar PDF, alocar número ou enviar", async () => {
+  const mundo = montarMundoDeEnvio({ papel: "manager" });
+  mocks.resolverModelo.mockResolvedValue({
+    ...MODELOS_BASE.site_institucional!, origem: "organizacao", layoutHtml: "<p>{{lead.campo_ausente}}</p>",
+  });
+  const res = await mundo.POST();
+  expect(res.status).toBe(422);
+  expect(mundo.numeroFoiAlocado).toBe(false);
+  expect(mocks.gerarPdfDoHtml).not.toHaveBeenCalled();
+  expect(mocks.sendMessageHandler).not.toHaveBeenCalled();
 });
 
 it("seção sobrescrita à mão (M3) entra no rendered_snapshot com o texto FINAL, não com [a definir] (Review Focus)", async () => {

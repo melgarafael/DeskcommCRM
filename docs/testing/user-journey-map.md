@@ -5035,6 +5035,7 @@ sobre um Supabase local novo do `supabase/baseline.sql`, sem chave de IA e com 2
 ### [P0] Modelo de proposta com imagens próprias
 
 - Jornada: `tests/e2e/propostas-layout-html.spec.ts`, config `playwright.propostas.config.ts`.
-- Editor pela lista → HTML → seleção de imagem → vínculo no storage privado → escolha do negócio → prévia em PDF → salvar → recusa de script.
+- Editor pela lista → HTML → mapeamento dos campos → seleção de imagem → vínculo no storage privado → escolha do negócio → prévia em PDF → salvar → conferir o PDF da proposta → recusa de script.
+- `tests/e2e/propostas-renderizador.spec.ts` complementa a jornada na parte 7 do CI com Chromium real, PDF preenchido, ajuste em largura/altura e bloqueio de JavaScript e rede.
 - Requer app e renderizador da imagem completa em Docker; declarada em `FORA_DO_CI` com motivo no workflow.
 - Evidência prevista em `evidence/proposta-html-recursos/`; execução da versão atual ainda pendente.

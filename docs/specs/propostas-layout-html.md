@@ -13,7 +13,9 @@ escolhe um campo do cliente, da proposta ou do negócio, inclusive campos
 personalizados dos funis. A escolha vira `{{client.name}}`, `{{lead.chave}}`
 ou outra variável canônica dentro do HTML. Não há uma segunda tabela de
 mapeamento: salvar/reabrir, prévia e envio leem o mesmo conteúdo. Unidades
-em volta de um placeholder, como `%` ou `kWh`, são preservadas.
+em volta de um placeholder, como `%` ou `kWh`, são preservadas. Um marcador
+repetido aplica o vínculo a todas as suas ocorrências; um placeholder solto
+permanece independente mesmo quando usa a mesma variável de um marcador.
 
 O parser do editor não insere o HTML no DOM e não executa scripts nem busca
 imagens. Scripts e formulários de um editor manual devem sair da versão
@@ -21,7 +23,7 @@ para impressão. As fórmulas do editor manual não são executadas: valores
 calculados devem vir dos dados do negócio, conforme a fase própria do PRD.
 
 Os marcadores mapeados recebem `data-fit-text="true"`. O renderizador aplica
-apenas seu ajuste fixo de fonte, com limite de elementos e iterações, após
+apenas seu ajuste fixo de fonte para largura e altura disponíveis, com limite de elementos e iterações, após
 carregar as fontes e usar o CSS de impressão. JavaScript do HTML continua
 desativado. Classes e cores do template continuam definidas pelo autor.
 
@@ -76,7 +78,9 @@ Erro de validação usa `validation_failed`; falha de geração usa
 ## Prova
 
 - Unitários de recursos: prefixo por organização, tipos, limite agregado,
-  expansão de imagens repetidas, recusa de rede/script e rollback.
+  expansão de imagens repetidas, validação do HTML e rollback.
+- `tests/e2e/propostas-renderizador.spec.ts` roda com o Chromium do Playwright
+  no CI e prova PDF, ajuste de texto e bloqueio de JavaScript/rede local.
 - Invariantes: `proposta-layout-html-storage.test.ts` e isolamento dos modelos
   contra o banco aplicado pelo baseline, incluindo segunda aplicação.
 - Tela: `pnpm exec playwright test --config=playwright.propostas.config.ts`,
