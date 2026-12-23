@@ -14,7 +14,9 @@ de integração e nas ferramentas do MCP, que também só escrevem na conversa q
 Na Central, o aviso com destinatário é só dele, e o de um cliente segue o que ele aponta: a
 conversa, o negócio, o contato, o acompanhamento, o compromisso ou a tarefa. O aviso da empresa
 (conexão, agente, orçamento) é de toda a equipe, e o do que não existe mais continua na lista para
-ser resolvido. "Resolver todos" resolve os que a pessoa vê.
+ser resolvido. "Marcar todos resolvidos" resolve os que a pessoa vê. A lista examina primeiro os
+avisos mais recentes; quando há mais, a contagem aparece com "+" e, se a lista não encheu, um botão
+busca os mais antigos.
 
 No modo "Só os seus", o atendente fica com a conversa nova que ele mesmo abre. A conversa sem dono
 em que o cliente já escreveu é distribuída pela gestão ou pela fila; ao tentar abri-la, a tela diz

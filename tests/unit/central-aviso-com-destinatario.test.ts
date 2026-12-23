@@ -61,7 +61,7 @@ function casaOr(linha: Linha, filtro: string): boolean {
 
 /** `foraDaVista`: os ids que a policy não devolve à sessão. O servidor não a tem. */
 let foraDaVista: string[] = [];
-let contagemFalha = false;
+let leituraFalha = false;
 function cliente(ocultos: () => string[] = () => []) {
   return {
     from(nome: string) {
@@ -69,24 +69,18 @@ function cliente(ocultos: () => string[] = () => []) {
       const eqs: Array<[string, unknown]> = [];
       const ors: string[] = [];
       let patch: Linha | null = null;
-      let soContar = false;
       let ids: string[] | null = null;
       const alvo = () =>
         tabela.filter((l) => !ocultos().includes(l.id!) && (ids === null || ids.includes(l.id!)) && eqs.every(([c, v]) => l[c] === v) && ors.every((f) => casaOr(l, f)));
       const resultado = () => {
         const linhas = alvo();
         if (patch) for (const l of linhas) Object.assign(l, patch);
-        return soContar
-          ? contagemFalha
-            ? { data: null, count: null, error: { message: "statement timeout" } }
-            : { data: null, count: linhas.length, error: null }
+        return leituraFalha
+          ? { data: null, error: { message: "statement timeout" } }
           : { data: linhas.map((l) => ({ ...l })), error: null };
       };
       const cadeia = {
-        select(_c?: string, opts?: { head?: boolean }) {
-          soContar = Boolean(opts?.head);
-          return cadeia;
-        },
+        select: () => cadeia,
         update(p: Linha) {
           patch = p;
           return cadeia;
@@ -154,7 +148,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   semear();
   foraDaVista = [];
-  contagemFalha = false;
+  leituraFalha = false;
   vi.mocked(createAdminClient).mockImplementation(() => cliente() as unknown as ReturnType<typeof createAdminClient>);
   vi.mocked(createClient).mockResolvedValue(autenticado() as unknown as Awaited<ReturnType<typeof createClient>>);
 });
@@ -201,8 +195,8 @@ describe("Central: o aviso com destinatário é só dele", () => {
     expect(statusDe(ID.empresa)).toBe("open");
   });
 
-  it("contagem que falha é erro, e não zero aviso", async () => {
-    contagemFalha = true;
+  it("leitura que falha é erro, e não zero aviso", async () => {
+    leituraFalha = true;
     comoUsuario(ANA);
     const r = await GET(new NextRequest("http://localhost/api/v1/ai/inbox"));
     expect(r.status).toBe(500);

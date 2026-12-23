@@ -79714,6 +79714,11 @@ $$;
 revoke execute on function public.fn_aviso_ao_alcance(uuid, text, uuid, uuid) from public, anon;
 grant  execute on function public.fn_aviso_ao_alcance(uuid, text, uuid, uuid) to authenticated, service_role;
 
+-- A Central lê por estado, do mais recente para o mais antigo: com este índice só os avisos
+-- da janela pedida passam pela policy de leitura.
+create index if not exists idx_agent_inbox_items_por_estado
+  on public.agent_inbox_items (organization_id, status, created_at desc);
+
 do $$
 begin
   -- Caso: `conversation_id` é obrigatório, então não há caso sem conversa.

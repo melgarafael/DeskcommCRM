@@ -5998,6 +5998,9 @@ export const DICIONARIO: Traducoes = {
   "Nenhum aprendizado arquivado.": { es: "No hay aprendizajes archivados." },
   "Nenhum aviso em aberto": { es: "No hay avisos abiertos" },
   "Nenhum aviso resolvido": { es: "No hay avisos resueltos" },
+  "Nenhum aviso para você entre os mais recentes": { es: "No hay avisos para ti entre los más recientes" },
+  "Pode haver avisos mais antigos.": { es: "Puede haber avisos más antiguos." },
+  "Buscar avisos mais antigos": { es: "Buscar avisos más antiguos" },
   "Nenhuma conversa foi classificada por assunto. Os assuntos são os que você cadastra no roteador do seu número.": {
     es: "No se clasificó ninguna conversación por asunto. Los asuntos son los que registras en el enrutador de tu número.",
   },

@@ -18,7 +18,7 @@ function client(admin: boolean, readable = false) {
   return { from(table: string) {
     calls.push([admin ? "admin" : "authenticated", table]);
     const chain = {
-      select: () => chain, order: () => chain, limit: () => chain,
+      select: () => chain, order: () => chain, limit: () => chain, range: () => chain,
       eq: (key: string, value: string) => { calls.push([key, value]); return chain; },
       in: () => chain, update: () => chain, or: () => chain,
       maybeSingle: async () => ({ data: item, error: null }),
@@ -44,11 +44,12 @@ describe("API Central projeta destinos com sessão", () => {
     const response = await GET(new NextRequest("http://localhost/api/v1/ai/inbox"));
     expect(response.status).toBe(200);
     expect((await response.json()).data.items[0].destination.estado).toBe("indisponivel");
-    // Fila aberta: uma consulta por gravidade + a contagem de abertos.
-    expect(calls.filter(c => c[1] === "agent_inbox_items")).toEqual(Array(4).fill(["authenticated", "agent_inbox_items"]));
+    // Fila aberta: por gravidade, o servidor marca a janela e a sessão a lê.
+    for (const quem of ["admin", "authenticated"])
+      expect(calls.filter(c => c[0] === quem && c[1] === "agent_inbox_items"), quem).toHaveLength(3);
     expect(calls).toContainEqual(["authenticated", "conversations"]);
-    // #5351: 4 da fila + a conversa do destino + a conversa do negócio.
-    expect(calls.filter(c => c[0] === "organization_id")).toEqual(Array(6).fill(["organization_id", org]));
+    // #5351: 6 da fila + a conversa do destino + a conversa do negócio.
+    expect(calls.filter(c => c[0] === "organization_id")).toEqual(Array(8).fill(["organization_id", org]));
     expect(requireRole).toHaveBeenCalledWith("agent", expect.any(Object));
     expect(audit).not.toHaveBeenCalled();
   });

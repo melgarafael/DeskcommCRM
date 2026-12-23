@@ -70,15 +70,11 @@ function sessaoFalsa() {
           filtros.push([coluna, valor]);
           return cadeia;
         },
-        range(inicio: number, fim: number) {
+        then(resolve: (r: unknown) => unknown) {
           const vistos = tabela.filter(
             (l) => !foraDaVista.includes(l.id) && filtros.every(([c, v]) => l[c] === v),
           );
-          return Promise.resolve({
-            data: vistos.slice(inicio, fim + 1).map((l) => ({ id: l.id })),
-            error: null,
-            count: vistos.length,
-          });
+          return Promise.resolve({ data: vistos.map((l) => ({ id: l.id })), error: null }).then(resolve);
         },
       };
       return cadeia;
@@ -112,7 +108,11 @@ function adminFalso() {
         or() {
           return cadeia;
         },
+        order: () => cadeia,
+        // A marca da janela: esta tabela cabe numa só.
+        range: () => Promise.resolve({ data: [], error: null }),
         select() {
+          if (!patch) return cadeia;
           if (erroDoBanco) return Promise.resolve({ data: null, error: erroDoBanco });
           const alvo = tabela.filter(
             (linha) => (ids === null || ids.includes(linha.id)) && filtros.every(([c, v]) => linha[c] === v),

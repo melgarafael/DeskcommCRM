@@ -1,4 +1,4 @@
--- manifest: **Caso, proposta e aviso da Central seguem a visibilidade da conversa e do negócio.** Policies restritivas em `agent_cases`, `agent_case_events`, `crm_proposals`, `crm_proposal_items` e `agent_inbox_items`: o caso segue a conversa; a proposta segue o negócio ou a conversa (sem nenhum dos dois, é da organização); o aviso com destinatário é só dele, e o que aponta para um cliente (conversa, caso, proposta, negócio, contato, acompanhamento, compromisso, tarefa) segue o que aponta — o que aponta para algo apagado continua na lista, e o de tipo que a policy não conhece é de manager ou acima. O PDF da proposta (bucket `propostas`) não tem policy de leitura: sai pelo servidor, que assina a URL. `fn_conversation_assign`: a exceção da conversa sem dono vale para a conversa nova, sem mensagem recebida, e para a que quem chama enxerga pelo setor ou como participante; a conversa de contato pessoal é só de quem o marcou.
+-- manifest: **Caso, proposta e aviso da Central seguem a visibilidade da conversa e do negócio.** Policies restritivas em `agent_cases`, `agent_case_events`, `crm_proposals`, `crm_proposal_items` e `agent_inbox_items`: o caso segue a conversa; a proposta segue o negócio ou a conversa (sem nenhum dos dois, é da organização); o aviso com destinatário é só dele, e o que aponta para um cliente (conversa, caso, proposta, negócio, contato, acompanhamento, compromisso, tarefa) segue o que aponta — o que aponta para algo apagado continua na lista, e o de tipo que a policy não conhece é de manager ou acima. O PDF da proposta (bucket `propostas`) não tem policy de leitura: sai pelo servidor, que assina a URL. Índice por estado e data para a leitura da Central. `fn_conversation_assign`: a exceção da conversa sem dono vale para a conversa nova, sem mensagem recebida, e para a que quem chama enxerga pelo setor ou como participante; a conversa de contato pessoal é só de quem o marcou.
 --
 -- `fn_conversation_assign` vai inteira: é `create or replace` com a mesma assinatura.
 create or replace function public.fn_conversation_assign(
@@ -434,6 +434,11 @@ end
 $$;
 revoke execute on function public.fn_aviso_ao_alcance(uuid, text, uuid, uuid) from public, anon;
 grant  execute on function public.fn_aviso_ao_alcance(uuid, text, uuid, uuid) to authenticated, service_role;
+
+-- A Central lê por estado, do mais recente para o mais antigo: com este índice só os avisos
+-- da janela pedida passam pela policy de leitura.
+create index if not exists idx_agent_inbox_items_por_estado
+  on public.agent_inbox_items (organization_id, status, created_at desc);
 
 do $$
 begin

@@ -154,7 +154,8 @@ describe("propostas", () => {
       writeCountAs(quem, `insert into public.crm_proposals (organization_id, lead_id, contact_id, titulo, status)
         select '${ORG}', '${negocio}', '${CONTATO_DA_ANA}', 'Nova', 'rascunho'`);
     sql(`delete from public.crm_proposals where id = '${PROPOSTA.negocioDaAna}';`);
-    expect(() => cria(ANA, NEGOCIO)).toThrow();
+    // Quem recusa primeiro é o gatilho de organização, que lê com a sessão de quem cria.
+    expect(() => cria(ANA, NEGOCIO)).toThrow(/crm_proposal_lead_org_mismatch|row-level security/);
     expect(cria(ANA, NEGOCIO_DA_ANA)).toBe(1);
   });
 });
@@ -217,6 +218,18 @@ describe("avisos da Central", () => {
     expect([existe(ANA, CONVERSA), existe(ANA, id(103))]).toEqual([1, 0]);
     // Fora da organização a resposta é a mesma, exista ou não.
     expect([existe(PLATAFORMA, CONVERSA), existe(PLATAFORMA, id(103))]).toEqual([1, 1]);
+  });
+
+  it("a leitura por estado e data usa o índice: só a janela pedida passa pela policy", () => {
+    const plano = sql(`set role authenticated;
+      select set_config('request.jwt.claims', '{"sub":"${ANA}"}', false);
+      set enable_seqscan = off; set enable_bitmapscan = off; set enable_sort = off;
+      explain (costs off) select id from public.agent_inbox_items
+       where organization_id = '${ORG}' and status = 'resolved' and created_at >= now() - interval '1 day'
+       order by created_at desc limit 50;`);
+    expect(plano).toMatch(/Index Scan using idx_agent_inbox_items_por_estado/);
+    expect(plano).toMatch(/Index Cond: .*status.*created_at/);
+    expect(plano).not.toMatch(/Sort/);
   });
 
   it("a sessão lê e não escreve", () => {
