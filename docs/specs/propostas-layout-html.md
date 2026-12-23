@@ -3,7 +3,7 @@
 Cada modelo da organização pode guardar `proposal_templates.layout_html`.
 HTML vazio mantém o PDF padrão. O editor existente em Configurações →
 Propostas → Modelos permite colar HTML, enviar um arquivo e vincular imagens
-por seus nomes (`logo.png` ou `./logo.png`, inclusive `url()` no CSS).
+pelo nome do arquivo (com ou sem `./` na frente, inclusive em `url()` no CSS).
 Um modelo com HTML pode ter zero seções de texto. Para remover o HTML e
 voltar ao PDF padrão, é preciso manter ou acrescentar uma seção de texto.
 A ferramenta `crm_preparar_proposta` e a lista de campos no editor consultam

@@ -9,17 +9,20 @@ import { chromium } from "playwright-core";
 import { AJUSTAR_TEXTO } from "../../lib/propostas/html/ajustar-texto.mjs";
 
 test.describe("PDF de HTML", () => {
-  const ambiente = process.env.NODE_ENV;
+  // O tipo do Next declara NODE_ENV como somente leitura; aqui a troca é deliberada.
+  const env = process.env as Record<string, string | undefined>;
+  const ambiente = env.NODE_ENV;
   test.beforeAll(() => {
-    process.env.NODE_ENV = "test";
+    env.NODE_ENV = "test";
   });
   test.afterAll(() => {
-    if (ambiente === undefined) delete process.env.NODE_ENV;
-    else process.env.NODE_ENV = ambiente;
+    if (ambiente === undefined) delete env.NODE_ENV;
+    else env.NODE_ENV = ambiente;
   });
   test("ajusta somente o texto marcado, com JavaScript da página ainda bloqueado", async () => {
     const browser = await chromium.launch();
     try {
+      // dispensa-da-espera: contexto SEM JavaScript que só recebe HTML por `setContent`; não abre página do app, então não há streaming SSR.
       const contexto = await browser.newContext({ javaScriptEnabled: false });
       const pagina = await contexto.newPage();
       await pagina.setContent(

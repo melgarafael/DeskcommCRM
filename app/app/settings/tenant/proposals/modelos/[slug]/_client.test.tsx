@@ -81,7 +81,7 @@ describe("EditorDeModelo", () => {
   it("mapeia um campo do designer para um campo do negócio e salva o vínculo no HTML", async () => {
     get.mockResolvedValueOnce({ data: { ...MODELO_EMPRESA, layoutHtml: '<span data-field="economia">{{economia}}</span>' } });
     render(<EditorDeModelo slug="ecommerce" camposDoFunil={[{ key: "economia_mensal", label: "Economia mensal", type: "currency" }]} />);
-    const campo = await screen.findByRole("combobox", { name: "Preencher campo economia", exact: true });
+    const campo = await screen.findByRole("combobox", { name: "Preencher campo economia" });
     fireEvent.change(campo, { target: { value: "lead.economia_mensal" } });
     expect((await screen.findByLabelText("Layout HTML personalizado") as HTMLTextAreaElement).value).toContain("{{lead.economia_mensal}}");
     expect(campo).toHaveValue("lead.economia_mensal");
