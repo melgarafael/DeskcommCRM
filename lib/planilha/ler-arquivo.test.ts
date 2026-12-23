@@ -273,6 +273,71 @@ describe("parseImportFile — largura da planilha", () => {
     });
   });
 
+  it("o XLSX tem o mesmo limite de células", async () => {
+    const linhas = Array.from({ length: 123 }, (_, n) => `<row r="${n + 2}">${t(`A${n + 2}`, "b")}</row>`);
+    const cabecalho = `<row r="1">${t("A1", "a")}${t("XFD1", "z")}</row>`;
+    expect((await parseImportFile(planilha(cabecalho + linhas.slice(1).join("")), "l.xlsx")).ok).toBe(true);
+    expect(await parseImportFile(planilha(cabecalho + linhas.join("")), "l.xlsx")).toEqual({
+      ok: false,
+      error: "Planilha grande demais para importar de uma vez.",
+    });
+  });
+
+  it("linha em branco não ocupa a largura dela", async () => {
+    const vazias = `<row><c r="XFD1"/></row>`.repeat(50_000);
+    const inicio = performance.now();
+    const r = await parseImportFile(
+      planilha(`${vazias}<row>${t("", "nome")}</row>${vazias}<row>${t("", "Ana")}</row>`),
+      "l.xlsx",
+    );
+    expect(r.ok && r.sheet.rows).toEqual([["Ana"]]);
+    // Preencher as 100 mil linhas são 1,6 bilhão de posições; sem isso, é uma fração de segundo.
+    expect(performance.now() - inicio).toBeLessThan(5_000);
+  });
+
+  it("o texto das células somado tem limite, contando cada uso do texto compartilhado", async () => {
+    const com = (vezes: number, texto: string) =>
+      parseImportFile(
+        xlsx({
+          abas: [{ nome: "A", arquivo: "sheet1.xml" }],
+          compartilhados: ["nome", texto],
+          celulas: () =>
+            `<worksheet><sheetData><row><c t="s"><v>0</v></c></row>${`<row><c t="s"><v>1</v></c></row>`.repeat(vezes)}</sheetData></worksheet>`,
+        }),
+        "l.xlsx",
+      );
+    const grande = { ok: false, error: "Planilha grande demais para importar de uma vez." };
+    expect(await com(41, "x".repeat(1024 * 1024))).toEqual(grande);
+    expect(await com(41, " ".repeat(1024 * 1024))).toEqual(grande);
+    expect((await com(39, "x".repeat(1024 * 1024))).ok).toBe(true);
+  });
+
+  it("abre só a aba lida e recusa o zip que repete o nome dela", async () => {
+    const partes = (abas: string[]) => {
+      const zip = zipSync({
+        "xl/workbook.xml": strToU8(`<workbook><sheets><sheet name="A" r:id="rId1"/></sheets></workbook>`),
+        "xl/_rels/workbook.xml.rels": strToU8(`<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`),
+        ...Object.fromEntries(
+          abas.map((nome, n) => [
+            nome,
+            n === 0
+              ? strToU8(`<worksheet><sheetData><row>${t("", "nome")}</row><row>${t("", "Ana")}</row></sheetData></worksheet>`)
+              : new Uint8Array(41 * 1024 * 1024),
+          ]),
+        ),
+      });
+      return zip;
+    };
+    const ler = (zip: Uint8Array) =>
+      parseImportFile(zip.buffer.slice(zip.byteOffset, zip.byteOffset + zip.byteLength) as ArrayBuffer, "l.xlsx");
+    expect((await ler(partes(["xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml"]))).ok).toBe(true);
+
+    // Mesmo comprimento de nome: troca-se o nome da segunda aba pelo da primeira, sem mexer no resto do zip.
+    const zip = Buffer.from(partes(["xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml"]));
+    for (let em = zip.indexOf("sheet2.xml"); em >= 0; em = zip.indexOf("sheet2.xml")) zip.write("sheet1.xml", em);
+    expect(await ler(zip)).toEqual({ ok: false, error: "Não consegui ler o arquivo XLSX." });
+  });
+
   it("um código de caractere que não existe fica como está escrito", async () => {
     const r = await parseImportFile(
       planilha(`<row r="1">${t("A1", "nome")}</row><row r="2">${t("A2", "&#65;&#x110000;")}</row>`),

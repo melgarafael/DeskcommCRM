@@ -32,7 +32,7 @@ type LinhaLida = { cells: string[]; rowNumber: number };
 export const IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 export const IMPORT_MAX_DATA_ROWS = 2_000;
 /**
- * Teto do XML DESCOMPACTADO por arquivo do zip. Os 2 MB do upload são do zip; XML
+ * Teto do XML DESCOMPACTADO por arquivo do zip; só se abrem os quatro que a leitura usa. Os 2 MB do upload são do zip; XML
  * repetitivo comprime 100x, e sem este teto um arquivo pequeno vira centenas de
  * megabytes de memória no servidor.
  */
@@ -42,6 +42,10 @@ const XLSX_MAX_ROW_NUMBER = 1_048_576;
 const XLSX_MAX_COLUNAS = 16_384;
 /** Linhas vezes a largura do cabeçalho: é o que a planilha normalizada ocupa. */
 const MAX_CELULAS = 2_000_000;
+/** Soma do texto das células: a planilha lida não passa do tamanho do XML que a trouxe. */
+const MAX_CARACTERES = XLSX_MAX_XML_BYTES;
+const ILEGIVEL = "Não consegui ler o arquivo XLSX.";
+const linhasDemais = (maxLinhas: number) => `Máximo de ${maxLinhas} linhas de dados.`;
 const GRANDE_DEMAIS = "Planilha grande demais para importar de uma vez.";
 
 export type Leitura = { ok: true; sheet: SheetMatrix } | { ok: false; error: string };
@@ -78,7 +82,7 @@ function matrizParaPlanilha(matrix: LinhaLida[], maxLinhas: number): Leitura {
   const headers = matrix[0]!.cells.map((h) => h.trim());
   const rows = matrix.slice(1);
   if (rows.length > maxLinhas) {
-    return { ok: false, error: `Máximo de ${maxLinhas} linhas de dados.` };
+    return { ok: false, error: linhasDemais(maxLinhas) };
   }
   const width = headers.length;
   if (width * rows.length > MAX_CELULAS) return { ok: false, error: GRANDE_DEMAIS };
@@ -169,75 +173,91 @@ function valorDaCelula(attrs: string, corpo: string, compartilhados: string[]): 
   return Number.isFinite(n) ? String(n) : v;
 }
 
-function parseXlsx(bytes: ArrayBuffer, maxLinhas: number): Leitura {
+/** Descompacta só os arquivos pedidos. `null` quando o zip não abre ou repete o nome de um deles. */
+function abrirDoZip(bytes: ArrayBuffer, nomes: string[]): Map<string, string> | "grande" | null {
+  const vistos = new Set<string>();
+  let recusa: "grande" | "repetido" | undefined;
   let arquivos: Record<string, Uint8Array>;
-  let grandeDemais = false;
   try {
     arquivos = unzipSync(new Uint8Array(bytes), {
       filter: (f) => {
-        const util =
-          f.name === "xl/workbook.xml" ||
-          f.name === "xl/_rels/workbook.xml.rels" ||
-          f.name === "xl/sharedStrings.xml" ||
-          /^xl\/worksheets\/[^/]+\.xml$/.test(f.name);
-        if (util && f.originalSize > XLSX_MAX_XML_BYTES) grandeDemais = true;
-        return util && !grandeDemais;
+        if (recusa || !nomes.includes(f.name)) return false;
+        if (vistos.has(f.name)) recusa = "repetido";
+        else if (f.originalSize > XLSX_MAX_XML_BYTES) recusa = "grande";
+        vistos.add(f.name);
+        return !recusa;
       },
     });
   } catch {
-    return { ok: false, error: "Não consegui ler o arquivo XLSX." };
+    return null;
   }
-  if (grandeDemais) return { ok: false, error: GRANDE_DEMAIS };
+  if (recusa) return recusa === "grande" ? recusa : null;
+  return new Map(Object.entries(arquivos).map(([nome, conteudo]) => [nome, strFromU8(conteudo)]));
+}
 
-  const texto = (nome: string) => {
-    const a = arquivos[nome];
-    return a ? strFromU8(a) : null;
-  };
-  const workbook = texto("xl/workbook.xml");
-  if (workbook === null) return { ok: false, error: "Não consegui ler o arquivo XLSX." };
+function parseXlsx(bytes: ArrayBuffer, maxLinhas: number): Leitura {
+  const indice = abrirDoZip(bytes, ["xl/workbook.xml", "xl/_rels/workbook.xml.rels"]);
+  if (indice === "grande") return { ok: false, error: GRANDE_DEMAIS };
+  const workbook = indice?.get("xl/workbook.xml");
+  if (workbook === undefined) return { ok: false, error: ILEGIVEL };
 
   // A PRIMEIRA aba na ordem das abas, que não é necessariamente `sheet1.xml`.
-  const abas = workbook.matchAll(/<sheet\b[^>]*\br:id="([^"]+)"|<sheet\b[^>]*/g);
-  const rid = Array.from(abas, (m) => m[1]).find(Boolean);
-  const rels = texto("xl/_rels/workbook.xml.rels") ?? "";
+  let rid: string | undefined;
+  for (const m of workbook.matchAll(/<sheet\b[^>]*\br:id="([^"]+)"|<sheet\b[^>]*/g)) {
+    rid = m[1];
+    if (rid) break;
+  }
+  const rels = indice?.get("xl/_rels/workbook.xml.rels") ?? "";
   let alvo: string | undefined;
   for (const m of rels.matchAll(/<Relationship\b[^>]*(>|$)/g)) {
     if (m[1] && m[0].includes(`Id="${rid}"`)) alvo = /Target="([^"]+)"/.exec(m[0])?.[1];
   }
   const caminho = alvo ? `xl/${alvo.replace(/^\/?xl\//, "").replace(/^\//, "")}` : "xl/worksheets/sheet1.xml";
-  const aba = texto(caminho);
-  if (aba === null) return { ok: false, error: "Planilha vazia." };
+  const conteudo = abrirDoZip(bytes, [caminho, "xl/sharedStrings.xml"]);
+  if (conteudo === "grande") return { ok: false, error: GRANDE_DEMAIS };
+  if (conteudo === null) return { ok: false, error: ILEGIVEL };
+  const aba = conteudo.get(caminho);
+  if (aba === undefined) return { ok: false, error: "Planilha vazia." };
 
-  const compartilhados = [...(texto("xl/sharedStrings.xml") ?? "").matchAll(/<si>([\s\S]*?)(<\/si>|$)/g)].flatMap((m) =>
-    m[2] ? [textoDosRuns(m[1] ?? "")] : [],
-  );
+  const compartilhados: string[] = [];
+  for (const m of (conteudo.get("xl/sharedStrings.xml") ?? "").matchAll(/<si>([\s\S]*?)(<\/si>|$)/g)) {
+    if (m[2]) compartilhados.push(textoDosRuns(m[1] ?? ""));
+  }
 
   const matriz: LinhaLida[] = [];
   let rowNumber = 0;
+  let caracteres = 0;
   for (const [attrs, corpo] of elementos(aba, "row")) {
     // O XLSX pode omitir os registros das linhas em branco. O atributo r é o
     // índice na aba. Se estiver ausente, segue a sequência das linhas lidas.
     const declarado = Number(/(?:^|\s)r="(\d+)"/.exec(attrs)?.[1]);
     rowNumber = declarado > rowNumber && declarado <= XLSX_MAX_ROW_NUMBER ? declarado : rowNumber + 1;
-    const celulas: string[] = [];
     // A largura é a do cabeçalho: o que passa dela conta só para saber se a linha tem texto.
     const largura = matriz[0]?.cells.length ?? XLSX_MAX_COLUNAS;
+    // Só as células com valor; a linha inteira é montada depois de se saber que ela tem texto.
+    const valores = new Map<number, string>();
     let temTexto = false;
     let proxima = 0;
     for (const [attrs, conteudo] of elementos(corpo, "c")) {
       const ref = /\br="([A-Z]+\d*)"/i.exec(attrs)?.[1];
       const i = ref ? indiceDaColuna(ref) : proxima;
-      if (i >= XLSX_MAX_COLUNAS) return { ok: false, error: "Não consegui ler o arquivo XLSX." };
+      if (i >= XLSX_MAX_COLUNAS) return { ok: false, error: ILEGIVEL };
       proxima = Math.max(proxima, i + 1);
       const valor = valorDaCelula(attrs, conteudo, compartilhados);
-      if (valor.trim() !== "") temTexto = true;
+      caracteres += valor.length;
+      if (caracteres > MAX_CARACTERES) return { ok: false, error: GRANDE_DEMAIS };
+      if (!temTexto && valor.trim() !== "") temTexto = true;
       if (i >= largura) continue;
-      while (celulas.length < i) celulas.push("");
-      celulas[i] = valor;
+      if (valor === "") valores.delete(i);
+      else valores.set(i, valor);
     }
-    if (temTexto) matriz.push({ cells: celulas, rowNumber });
+    if (!temTexto) continue;
     // Cabeçalho + limite + 1: já dá para recusar pela quantidade de linhas.
-    if (matriz.length > maxLinhas + 1) break;
+    if (matriz.length > maxLinhas) return { ok: false, error: linhasDemais(maxLinhas) };
+    if (matriz.length * largura > MAX_CELULAS) return { ok: false, error: GRANDE_DEMAIS };
+    const cells = new Array<string>(matriz.length === 0 ? proxima : largura).fill("");
+    for (const [i, valor] of valores) cells[i] = valor;
+    matriz.push({ cells, rowNumber });
   }
   return matrizParaPlanilha(matriz, maxLinhas);
 }
