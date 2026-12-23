@@ -7,7 +7,7 @@
     {
       "id": "uso-conhecendo-a-tela",
       "titulo": "Conhecendo a tela de Uso e orçamento",
-      "objetivo": "Achar a tela e ler o orçamento do mês, os seis números do período e os gráficos por dia.",
+      "objetivo": "Achar a tela e ler o orçamento do mês, os sete números do período e os gráficos por dia.",
       "papel": "manager",
       "busca": [
         "quanto a ia gastou",
@@ -45,7 +45,7 @@
         {
           "id": "p3",
           "titulo": "Custo, chamadas e turnos",
-          "texto": "Embaixo vêm seis números dos últimos 30 dias. \"Custo no período\" é quanto a IA custou. \"Chamadas de IA\" conta cada vez que o sistema perguntou algo a uma IA. \"Turnos do agente\" conta as respostas que o agente deu ao cliente. Uma resposta pode fazer várias chamadas, como responder e, junto, medir o clima da conversa. Por isso há mais chamadas que turnos.",
+          "texto": "Embaixo vêm sete números dos últimos 30 dias. \"Custo no período\" é quanto a IA custou. \"Tokens no período\" é quanto texto ela leu e escreveu, na medida que os provedores usam para cobrar. \"Chamadas de IA\" conta cada vez que o sistema perguntou algo a uma IA. \"Turnos do agente\" conta as respostas que o agente deu ao cliente. Uma resposta pode fazer várias chamadas, como responder e, junto, medir o clima da conversa. Por isso há mais chamadas que turnos.",
           "destaques": [
             { "alvo": { "texto": "Custo no período", "exato": true }, "rotulo": "Custo", "tipo": "numero" },
             { "alvo": { "texto": "Chamadas de IA", "exato": true }, "rotulo": "Chamadas", "tipo": "numero" },
