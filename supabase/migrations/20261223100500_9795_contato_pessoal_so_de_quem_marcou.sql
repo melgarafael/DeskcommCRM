@@ -288,7 +288,7 @@ begin
     'ai_knowledge_source', 'cache_hit_ratio', 'followup_flow', 'automation_rule_run',
     'job_queue', 'cron_jobs', 'channel_session', 'number_health', 'numero_mudo',
     'janela_de_envio_fechada', 'agenda_reminder_sender', 'catalog_feed_source',
-    'hotelaria_propriedade', 'hotelaria_reserva') then
+    'hotelaria_propriedade') then
     return true;
   end if;
   if public.fn_aviso_de_contato_pessoal(p_org, p_ref_kind, p_ref_id) then
@@ -340,6 +340,7 @@ begin
       return not public.fn_aviso_aponta_para_algo_que_existe(p_org, 'ficha_do_contato', v_contato);
     end if;
   else
+    -- `hotelaria_reserva` (o texto leva o nome do hóspede) e tipo ainda não classificado.
     return public.fn_is_platform_admin() or public.fn_role_at_least(p_org, 'manager');
   end if;
 
