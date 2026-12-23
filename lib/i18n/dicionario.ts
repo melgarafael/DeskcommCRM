@@ -5310,6 +5310,9 @@ export const DICIONARIO: Traducoes = {
   "Este modelo enxerga imagens": { es: "Este modelo ve imágenes" },
   "Agora este modelo enxerga imagens.": { es: "Ahora este modelo ve imágenes." },
   "Este modelo não enxerga imagens.": { es: "Este modelo no ve imágenes." },
+  "Este modelo não enxerga imagens. Fotos e comprovantes que o cliente enviar serão ignorados neste ponto.": {
+    es: "Este modelo no ve imágenes. Las fotos y comprobantes que envíe el cliente se ignorarán en este punto.",
+  },
   "Marque só se o seu endpoint aceita imagens neste modelo. Desmarcado, fotos e comprovantes que o cliente enviar não são lidos.": {
     es: "Márcalo solo si tu endpoint acepta imágenes en este modelo. Sin marcar, las fotos y comprobantes que envíe el cliente no se leen.",
   },
