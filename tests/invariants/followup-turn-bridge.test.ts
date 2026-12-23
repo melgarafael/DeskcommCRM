@@ -935,7 +935,12 @@ it("o recibo segue a mesma regra de escrita do sistema que o ledger", async () =
     "select crm_message_id from send_ledger where organization_id=$1 and job_id=$2", [cenario.org, cenario.job.id],
   );
   const enviadas = async () => (await cenario.eventos()).filter((e) => e.event_type === "followup_message_sent");
+  // A situação do envio de IA só o administrador da instalação muda pela sessão (migration 9788).
   const membro = await criarMembro(cenario.org);
+  await pool.query(
+    "insert into platform_admins (user_id, granted_by, scope, mfa_required, reason) values ($1,$1,'full',false,'invariante')",
+    [membro],
+  );
 
   const conexao = await pool.connect();
   try {

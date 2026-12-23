@@ -28,6 +28,8 @@ const messageRow: Record<string, unknown> = {
   organization_id: "org1",
   conversation_id: "conv1",
   channel_session_id: "s1",
+  direction: "inbound",
+  sent_via: "external_device",
   media_url: "http://localhost:3030/api/files/default/abc.ogg",
   media_mime: "audio/ogg",
   media_storage_path: null as string | null,
