@@ -21,6 +21,7 @@ vi.mock("@/lib/auth/server", () => ({
   })),
 }));
 
+import { loadAuthUser } from "@/lib/auth/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { ORG_ID, PIPE, etapa, funilRow, makeDb, negocio } from "@/tests/helpers/stages-db-double";
@@ -128,5 +129,24 @@ describe("GET /board — candidatos da próxima ação (#4321)", () => {
     expect(avisos).toEqual([
       expect.objectContaining({ organization_id: ORG_ID, kind: "next_action_ambiguous", ref_id: contato(7) }),
     ]);
+  });
+
+  it.each([
+    ["support_readonly", 0],
+    ["full", 1],
+  ])("acompanhamento %s: o quadro abre e grava %i aviso(s)", async (access_mode, quantos) => {
+    vi.mocked(loadAuthUser).mockResolvedValueOnce({
+      id: "11111111-1111-4111-8111-111111111111",
+      idioma: "pt-BR",
+      support: { organization_id: ORG_ID, status: "active", access_mode },
+    } as never);
+    const { avisos } = montar({
+      comProposta: [7],
+      outrosNegocios: [negocio("segundo", "e1", { status: "open", contact_id: contato(7) })],
+    });
+    const { status } = await lerQuadro();
+
+    expect(status).toBe(200);
+    expect(avisos).toHaveLength(quantos);
   });
 });

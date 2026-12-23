@@ -1,7 +1,7 @@
 ---
 impacto: nada_mudou
 secao: corrigido
-titulo: O papel de cada pessoa vale também na configuração do agente e nas conexões
+titulo: A configuração do agente e as conexões seguem o papel de cada pessoa
 ---
 
 A configuração do agente, a memória, as habilidades, o ritmo de envio e os avisos
@@ -10,6 +10,6 @@ pede. Os modelos de mensagem são alterados por administradores, e os números d
 telefone, por gerentes ou acima.
 
 O endereço de recebimento das conexões e das fontes de captação aparece para quem
-tem o papel da tela que o mostra, e os segredos ficam no servidor.
+tem o papel da tela que o mostra, e os segredos das conexões ficam no servidor.
 
 Você não precisa fazer nada: a atualização aplica a regra sozinha.

@@ -26,6 +26,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
 import { loadAuthUser } from "@/lib/auth/server";
+import { supportWriteError } from "@/lib/impersonate/support";
 import { extractBearer } from "@/lib/mcp/auth";
 import { moduloSemContato, redigirContatoParaModulo } from "@/lib/modulo/redigir-contato";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
@@ -508,7 +509,8 @@ async function withNextActions(
   // o GET do token tem escopo `config:read` e não pode gravar em
   // `agent_inbox_items` como efeito colateral (nem sai em `api_audit_log`). A
   // resposta continua trazendo o `next_action` calculado; o aviso aparece quando
-  // alguém abre o quadro pela sessão.
+  // alguém abre o quadro pela sessão. O acompanhamento administrativo de somente
+  // leitura também só lê.
   if (abreAvisos) await avisaAmbiguas(organizationId, ambiguas);
 
   if (porLead.size === 0) return { leads, error: null };
@@ -770,6 +772,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       req,
       requestId,
       authz.idioma ?? IDIOMA_PADRAO,
+      false,
       authz,
     );
   }
@@ -783,7 +786,15 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("unauthenticated", "Auth required.", 401, { requestId });
   }
   const authUser = await loadAuthUser();
-  return responder(supabase, null, pipelineId, req, requestId, authUser?.idioma ?? "pt-BR");
+  return responder(
+    supabase,
+    null,
+    pipelineId,
+    req,
+    requestId,
+    authUser?.idioma ?? "pt-BR",
+    supportWriteError(authUser?.support) === null,
+  );
 }
 
 /**
@@ -814,6 +825,8 @@ async function responder(
   req: NextRequest,
   requestId: string,
   idioma: Idioma,
+  /** Aviso de ambiguidade é escrita: só a sessão que pode escrever o abre (ver `withNextActions`). */
+  abreAvisos: boolean,
   /** Só no caminho do token: módulo sem a área `contatos` não recebe dado de contato (Spec 33, F3). */
   quemChama?: { actor: { type: string }; contatoVisivel?: boolean },
 ): Promise<Response> {
@@ -988,9 +1001,7 @@ async function responder(
     (pipeline as Pipeline).organization_id,
     leadsComNomeDoDono,
     (pipelinePadrao as { id: string } | null)?.id ?? null,
-    // Aviso de ambiguidade é efeito de escrita: só a sessão o abre (ver
-    // `withNextActions`). Com token (`orgDoToken` preenchido) a leitura é pura.
-    orgDoToken === null,
+    abreAvisos,
   );
   if (leadsComAcao.error) {
     return fail("internal_error", leadsComAcao.error, 500, { requestId });
