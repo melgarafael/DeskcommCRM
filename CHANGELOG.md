@@ -44,7 +44,11 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **A conversão da tela Vendas não conta mais como perdido o negócio levado para outro funil** Levar um negócio para outro funil encerra o card na origem e abre uma cópia no destino. O cartão Conversão de Análise › Vendas contava esse encerramento como perda, e a taxa saía menor do que era. Agora ele fica fora da conta, como já acontecia no relatório de Perdas: o negócio conta no funil de destino, quando for ganho ou perdido lá. Vale também para períodos passados.
 
+  Contribuição de @davidcelekli (#6912).
+
 - **O painel do Google Ads não conta mais em dobro o negócio levado para outro funil** Levar um negócio para outro funil encerra o card na origem e abre uma cópia no destino, que guarda a campanha do Google. A aba "Resultados no CRM" contava os dois: um negócio a mais em "Negócios atribuídos", uma perda que não houve, e uma taxa de ganho menor do que era. Agora ele conta uma vez, pela cópia, no dia em que ela foi criada. Vale também para os negócios já levados.
+
+  Contribuição de @davidcelekli (#6916).
 
 - **Passagem para humano, inscrição em fluxo e edição de assistente: o que a resposta diz na falha interna** O que a passagem para humano, a inscrição em fluxo de acompanhamento (individual e em lote) e a edição e publicação de assistente respondem quando uma leitura ou gravação não conclui por motivo interno. O detalhe técnico fica no log do servidor.
 
@@ -76,6 +80,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 - **A taxa de ganho por etapa e a conversão do funil contam os negócios fechados pelos botões Ganhar e Perder** A taxa de ganho sugerida em cada etapa (Configurações › Funis) e a conversão entre etapas do relatório do funil só contavam o negócio arrastado ou movido em lote até a etapa de ganho ou de perda. O negócio fechado pelos botões Ganhar e Perder, pelo agente de IA ou pelo aviso de pagamento ficava de fora, como se ainda estivesse aberto.
 
   Agora todos contam, inclusive os que já foram fechados. O negócio levado para outro funil continua fora: ele não foi ganho nem perdido. As taxas podem mudar ao abrir a tela; a probabilidade que você já gravou numa etapa não muda sozinha.
+
+  Contribuição de @davidcelekli (#6911).
 
 ## [1.174.0] — 2026-12-23
 
