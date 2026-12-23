@@ -1011,3 +1011,85 @@ describe("PainelDeProvedores — o serviço compatível com OpenAI no menu da tr
     expect(seletor).not.toHaveTextContent("Serviço compatível com OpenAI");
   });
 });
+
+describe("PainelDeProvedores — o serviço compatível com OpenAI no material (#6883)", () => {
+  function dublarEmbedding(credentialId: string | null) {
+    const ponto = {
+      ...PROVEDORES.pontos[0]!,
+      id: "embedding_indexar",
+      rotulo: "Indexar o seu material",
+      papel: "lembrar",
+      fixo: {
+        razao: "O material e a busca usam o mesmo modelo.",
+        opcoes: [
+          { provider: "openai", modelId: "text-embedding-3-small", rotulo: "Automático" },
+          { provider: "custom", modelId: "text-embedding-3-small", rotulo: "Serviço compatível com OpenAI" },
+        ],
+      },
+      efetivo: {
+        provider: "custom",
+        modelId: "text-embedding-3-small",
+        credentialId,
+        baseUrl: null,
+        origem: "binding",
+        porQue: "escolha da organização",
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const data =
+          url === "/api/v1/ai/jev"
+            ? jev(false)
+            : url === "/api/v1/ai/voz"
+              ? { voiceId: null, vozesDisponiveis: [], temCredencial: false }
+              : {
+                  ...PROVEDORES,
+                  papeis: { lembrar: { rotulo: "Lembrar", explicacao: "" } },
+                  pontos: [ponto],
+                  credenciais: [{ id: "cred-custom", provider: "custom", label: "Azure", api_key_last4: "abcd" }],
+                  podeEditar: true,
+                };
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }),
+    );
+  }
+
+  it("sem chave escolhida, o Salvar fica bloqueado e o cartão diz por quê", async () => {
+    dublarEmbedding(null);
+    montar();
+    fireEvent.click(await screen.findByTestId("avancado-lembrar"));
+    expect(screen.getByTestId("servico-embedding_indexar")).toHaveTextContent("Serviço compatível com OpenAI");
+    expect(screen.getByTestId("salvar-embedding_indexar")).toBeDisabled();
+    expect(screen.getByText(/Escolha a chave do serviço para salvar esta escolha/)).toBeInTheDocument();
+  });
+
+  it("com a chave escolhida, o Salvar volta (controle)", async () => {
+    dublarEmbedding("cred-custom");
+    montar();
+    fireEvent.click(await screen.findByTestId("avancado-lembrar"));
+    expect(screen.getByTestId("salvar-embedding_indexar")).toBeEnabled();
+    expect(screen.queryByText(/Escolha a chave do serviço para salvar esta escolha/)).toBeNull();
+  });
+
+  it("trocar o serviço zera a chave: ir a 'Automático' e voltar pede a chave de novo", async () => {
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.setPointerCapture ??= () => {};
+    Element.prototype.releasePointerCapture ??= () => {};
+    Element.prototype.scrollIntoView ??= () => {};
+    dublarEmbedding("cred-custom");
+    montar();
+    fireEvent.click(await screen.findByTestId("avancado-lembrar"));
+    expect(screen.getByTestId("salvar-embedding_indexar")).toBeEnabled();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("servico-embedding_indexar"));
+    await user.click(await screen.findByRole("option", { name: "Automático" }));
+    await user.click(screen.getByTestId("servico-embedding_indexar"));
+    await user.click(await screen.findByRole("option", { name: "Serviço compatível com OpenAI" }));
+
+    // A chave de um serviço não pode seguir valendo para o outro.
+    expect(screen.getByTestId("chave-embedding_indexar")).not.toHaveTextContent("Azure");
+    expect(screen.getByTestId("salvar-embedding_indexar")).toBeDisabled();
+  });
+});

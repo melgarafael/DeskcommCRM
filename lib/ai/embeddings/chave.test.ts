@@ -7,6 +7,8 @@ const state = vi.hoisted(() => ({
   versions: [] as Array<Record<string, unknown>>,
   /** Tabelas cuja leitura devolve `error` — o supabase-js não lança. */
   falhas: new Set<string>(),
+  /** O `code` do erro de leitura, por tabela (ex.: PGRST205 = tabela ausente). */
+  codigos: {} as Record<string, string>,
   env: {
     AI_GATEWAY_API_KEY: "",
     AI_GATEWAY_BASE_URL: "",
@@ -56,7 +58,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           ok(state.falhas.has(table) ? { data: null, error: { message: "falha" } } : { data: achadas(), error: null }),
         maybeSingle: async () =>
           state.falhas.has(table)
-            ? { data: null, error: { message: "connection reset" } }
+            ? { data: null, error: { message: "connection reset", code: state.codigos[table] } }
             : { data: achadas()[0] ?? null, error: null },
       };
       return query;
@@ -65,7 +67,9 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 
 import { embedText } from "@/lib/ai/embed";
+import { logger } from "@/lib/logger";
 import {
+  BindingDeEmbeddingIlegivelError,
   FamiliaDaBaseIlegivelError,
   modeloDeEmbedding,
   resolverChaveDeEmbedding,
@@ -95,6 +99,7 @@ beforeEach(() => {
   state.organizations = [];
   state.versions = [];
   state.falhas = new Set();
+  state.codigos = {};
   state.env.AI_GATEWAY_API_KEY = "";
   state.env.OPENAI_API_KEY = "";
   state.env.OPENROUTER_API_KEY = "";
@@ -239,6 +244,184 @@ describe("resolverChaveDeEmbedding", () => {
     expect(
       await resolverChaveDeEmbedding("org-1", "embedding_consultar", { familia: "openai" }),
     ).toMatchObject({ provedor: "openai", origem: "chave_da_instalacao" });
+  });
+
+  describe("credencial personalizada (compatível com OpenAI)", () => {
+    const personalizada = (extra: Record<string, unknown> = {}) =>
+      credential({
+        id: "cred-custom",
+        provider: "custom",
+        label: "Gateway da empresa",
+        api_key_encrypted: "chave-ficticia-gateway",
+        base_url: "https://gateway.exemplo/openai/v1",
+        ...extra,
+      });
+    const openai = () =>
+      credential({ id: "cred-openai", provider: "openai", api_key_encrypted: "chave-ficticia-openai" });
+    const escolher = (purpose: string, base_url: string | null = null) => ({
+      organization_id: "org-1",
+      purpose,
+      provider: "custom",
+      is_enabled: true,
+      credential_id: "cred-custom",
+      model_id: "text-embedding-3-small",
+      base_url,
+    });
+
+    it.each(["embedding_indexar", "embedding_consultar"] as const)(
+      "escolhida para %s, vence a chave OpenAI e leva o endereço da credencial",
+      async (ponto) => {
+        state.bindings = [escolher(ponto)];
+        state.credentials = [openai(), personalizada()];
+
+        const chave = await resolverChaveDeEmbedding("org-1", ponto);
+        expect(chave).toMatchObject({
+          apiKey: "chave-ficticia-gateway",
+          baseUrl: "https://gateway.exemplo/openai/v1",
+          enderecoDaOrganizacao: true,
+          provedor: "custom",
+          origem: "binding_do_ponto",
+          avisos: [],
+        });
+        // O mesmo modelo da base: trocar de serviço não pede reindexação.
+        expect(modeloDeEmbedding(chave!.provedor)).toBe("openai/text-embedding-3-small");
+      },
+    );
+
+    it("o endereço do ponto vence o da credencial", async () => {
+      state.bindings = [escolher("embedding_indexar", "https://outro.exemplo/v1")];
+      state.credentials = [personalizada()];
+      expect(await resolverChaveDeEmbedding("org-1")).toMatchObject({
+        baseUrl: "https://outro.exemplo/v1",
+      });
+    });
+
+    it("sem escolha no painel, a escada não a usa sozinha", async () => {
+      state.credentials = [personalizada()];
+      expect(await resolverChaveDeEmbedding("org-1")).toBeNull();
+    });
+
+    it("sem endereço, a chave do gateway nunca sai para a OpenAI", async () => {
+      state.bindings = [escolher("embedding_indexar")];
+      state.credentials = [personalizada({ base_url: null })];
+      expect(await resolverChaveDeEmbedding("org-1")).toBeNull();
+    });
+
+    // Quem escolheu o serviço compatível nunca tem o material enviado a outro
+    // provedor. Com a escada toda armada (OpenAI da org, gateway, chave da
+    // instalação), qualquer degrau seria "outro provedor".
+    const escadaArmada = () => {
+      state.env.OPENAI_API_KEY = "chave-ficticia-instalacao";
+      state.env.AI_GATEWAY_API_KEY = "chave-ficticia-gateway-da-instalacao";
+    };
+
+    it.each(["embedding_indexar", "embedding_consultar"] as const)(
+      "%s: chave apagada (a ligação vira nula) — nenhum outro provedor recebe o material",
+      async (ponto) => {
+        state.bindings = [{ ...escolher(ponto), credential_id: null }];
+        state.credentials = [openai()];
+        escadaArmada();
+        expect(await resolverChaveDeEmbedding("org-1", ponto)).toBeNull();
+        await expect(embedText("oi", { organizationId: "org-1", ponto })).rejects.toThrow();
+      },
+    );
+
+    it.each(["embedding_indexar", "embedding_consultar"] as const)(
+      "%s: chave que não passou na validação — nenhum outro provedor recebe o material",
+      async (ponto) => {
+        state.bindings = [escolher(ponto)];
+        state.credentials = [openai(), personalizada({ validated_at: null })];
+        escadaArmada();
+        expect(await resolverChaveDeEmbedding("org-1", ponto)).toBeNull();
+        await expect(embedText("oi", { organizationId: "org-1", ponto })).rejects.toThrow();
+      },
+    );
+
+    it("chave desativada — idem", async () => {
+      state.bindings = [escolher("embedding_indexar")];
+      state.credentials = [openai(), personalizada({ is_active: false })];
+      escadaArmada();
+      expect(await resolverChaveDeEmbedding("org-1")).toBeNull();
+    });
+
+    it("sem endereço, mesmo com a escada armada, nada sai", async () => {
+      state.bindings = [escolher("embedding_indexar")];
+      state.credentials = [openai(), personalizada({ base_url: null })];
+      escadaArmada();
+      expect(await resolverChaveDeEmbedding("org-1")).toBeNull();
+    });
+
+    it.each(["embedding_indexar", "embedding_consultar"] as const)(
+      "%s: a leitura da escolha do painel falha — nenhuma chave sai da escada",
+      async (ponto) => {
+        state.bindings = [escolher(ponto)];
+        state.credentials = [openai(), personalizada()];
+        state.falhas.add("ai_purpose_bindings");
+        escadaArmada();
+        await expect(resolverChaveDeEmbedding("org-1", ponto)).rejects.toBeInstanceOf(
+          BindingDeEmbeddingIlegivelError,
+        );
+        await expect(embedText("oi", { organizationId: "org-1", ponto })).rejects.toBeInstanceOf(
+          BindingDeEmbeddingIlegivelError,
+        );
+        expect(await temChaveDeEmbedding("org-1")).toBe(false);
+      },
+    );
+
+    it("tabela de escolhas ausente (clone antigo): segue a escada como sem escolha (controle)", async () => {
+      state.credentials = [openai()];
+      state.falhas.add("ai_purpose_bindings");
+      state.codigos.ai_purpose_bindings = "PGRST205";
+      expect(await resolverChaveDeEmbedding("org-1")).toMatchObject({ provedor: "openai" });
+    });
+
+    describe("o log do serviço compatível parado", () => {
+      // Org própria: o registro "já avisado" é da memória do processo, e os
+      // casos acima deixam a org-1 marcada.
+      const ORG = "org-log";
+      const daOrg = <T extends Record<string, unknown>>(linha: T) => ({ ...linha, organization_id: ORG });
+      const linhasDoAviso = () =>
+        vi.mocked(logger.warn).mock.calls.filter(([msg]) => String(msg).includes("serviço compatível escolhido sem chave"));
+
+      beforeEach(() => vi.mocked(logger.warn).mockClear());
+
+      it("com a chave funcionando, a pergunta da tela pela outra família não grava nada", async () => {
+        state.bindings = [daOrg(escolher("embedding_indexar"))];
+        state.credentials = [daOrg(personalizada())];
+        expect(await resolverChaveDeEmbedding(ORG, "embedding_indexar", { familia: "openai" })).toMatchObject({
+          provedor: "custom",
+        });
+        expect(await resolverChaveDeEmbedding(ORG, "embedding_indexar", { familia: "google" })).toBeNull();
+        expect(linhasDoAviso()).toHaveLength(0);
+      });
+
+      it("sem chave utilizável, registra UMA vez por mais que a tela releia — e de novo se voltar a faltar", async () => {
+        state.bindings = [daOrg({ ...escolher("embedding_indexar"), credential_id: null })];
+        for (let i = 0; i < 3; i++) expect(await resolverChaveDeEmbedding(ORG)).toBeNull();
+        expect(linhasDoAviso()).toHaveLength(1);
+
+        // A chave volta e some de novo: é um episódio novo, e ele vai ao log.
+        state.bindings = [daOrg(escolher("embedding_indexar"))];
+        state.credentials = [daOrg(personalizada())];
+        expect(await resolverChaveDeEmbedding(ORG)).not.toBeNull();
+        state.credentials = [daOrg(personalizada({ validated_at: null }))];
+        expect(await resolverChaveDeEmbedding(ORG)).toBeNull();
+        expect(await resolverChaveDeEmbedding(ORG)).toBeNull();
+        expect(linhasDoAviso()).toHaveLength(2);
+      });
+    });
+
+    it("não serve a uma base preparada com o Google", async () => {
+      state.bindings = [escolher("embedding_indexar")];
+      // Nem a chave do Google da própria base assume a escolha.
+      state.credentials = [
+        personalizada(),
+        credential({ id: "cred-google", provider: "google", api_key_encrypted: "chave-ficticia-google" }),
+      ];
+      expect(
+        await resolverChaveDeEmbedding("org-1", "embedding_indexar", { familia: "google" }),
+      ).toBeNull();
+    });
   });
 
   it("credencial do Google sem escolha só vale quando não há NENHUMA via OpenAI", async () => {
