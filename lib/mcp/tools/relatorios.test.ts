@@ -91,7 +91,10 @@ vi.mock("@/lib/mcp/tools", async () => ({
 type Linha = Record<string, unknown>;
 interface Consulta {
   tabela: string;
-  /** A lista de colunas pedida. O falso não a aplica: devolve a linha inteira. */
+  /**
+   * A lista de colunas pedida. O falso devolve a linha inteira; da lista ele só
+   * aplica o caminho de JSON com apelido (`apelido:coluna->a->>b`).
+   */
   colunas?: string;
   filtros: Array<[string, unknown]>;
 }
@@ -117,7 +120,26 @@ function bancoFalso(
         const base = casadas();
         const fatia = faixa ? base.slice(faixa[0], faixa[1] + 1) : base;
         // `max_rows = 1000` do PostgREST: toda resposta é cortada aqui.
-        return { data: fatia.slice(0, 1000), count: contar ? base.length : null, error: null };
+        return {
+          data: fatia.slice(0, 1000).map(projetar),
+          count: contar ? base.length : null,
+          error: null,
+        };
+      };
+      // `apelido:coluna->a->>b` vira o campo `apelido`, como no PostgREST. Sem
+      // isto a linha não teria o campo que só existe na projeção, e o teste
+      // passaria com a projeção errada ou ausente.
+      const projetar = (l: Linha): Linha => {
+        const calculados: Linha = {};
+        for (const item of (registro.colunas ?? "").split(",")) {
+          const [apelido = "", caminho] = item.trim().split(":");
+          if (!caminho?.includes("->")) continue;
+          const [coluna = "", ...chaves] = caminho.split(/->>?/);
+          calculados[apelido] =
+            chaves.reduce<unknown>((v, k) => (v as Linha | null | undefined)?.[k], l[coluna]) ??
+            null;
+        }
+        return { ...l, ...calculados };
       };
       const texto = (l: Linha, c: string) => (typeof l[c] === "string" ? (l[c] as string) : null);
       const b = {
@@ -1305,6 +1327,67 @@ describe("crm_get_funnel_report — a taxa do funil inteiro", () => {
     );
     const r = await relatorio({ ...SETEMBRO, funil_id: F1 }, bancoFalso(conjunto, ATRITO));
     expect(r.taxa_do_funil).toMatchObject({ criados: 1, ganhos: 0, taxa: 0 });
+  });
+
+  /**
+   * A mesma troca, feita pela ROTA com um motivo informado por quem chama: o
+   * card de saída fica perdido por "price", e o que diz que ele saiu por troca
+   * é o vínculo com o destino (`source_metadata.movido_para`), que a rota
+   * sempre grava. `saida` troca campos do card de saída.
+   */
+  function conjuntoDaTrocaPelaRota(saida: Linha = {}): Record<string, Linha[]> {
+    const conjunto = conjuntoDaTroca();
+    conjunto.crm_leads = (conjunto.crm_leads ?? []).map((l) =>
+      l.id === "o1"
+        ? {
+            ...l,
+            lost_reason: "price",
+            source_metadata: { movido_para: { lead_id: "d1", pipeline_id: F2, stage_id: "P2" } },
+            ...saida,
+          }
+        : l,
+    );
+    return conjunto;
+  }
+  const pelaRota = async (entrada: Entrada, saida: Linha = {}) =>
+    relatorio(entrada, bancoFalso(conjuntoDaTrocaPelaRota(saida), ATRITO));
+
+  it("⭐ troca pela rota com motivo informado: o vínculo com o destino reconhece o card de saída", async () => {
+    const todos = await pelaRota(SETEMBRO);
+    expect(todos.taxa_do_funil).toMatchObject({
+      criados: 1,
+      ganhos: 1,
+      taxa: 1,
+      por_funil: [{ pipeline_id: F2, funil: "Pós-venda", criados: 1, ganhos: 1, taxa: 1 }],
+    });
+    // O que a leitura trouxe a mais para reconhecer a troca não sai na resposta.
+    expect(JSON.stringify(todos)).not.toMatch(/levado_para|movido_para|source_metadata/);
+    expect((await pelaRota({ ...SETEMBRO, funil_id: F1 })).taxa_do_funil).toMatchObject({
+      criados: 0,
+      ganhos: 0,
+      taxa: null,
+      por_funil: [],
+    });
+    expect((await pelaRota({ ...SETEMBRO, funil_id: F2 })).taxa_do_funil).toMatchObject({
+      criados: 1,
+      ganhos: 1,
+      taxa: 1,
+    });
+    // Controle: o MESMO card, perdido por "price" e sem o vínculo, é perda comum e conta.
+    const semVinculo = await pelaRota({ ...SETEMBRO, funil_id: F1 }, { source_metadata: {} });
+    expect(semVinculo.taxa_do_funil).toMatchObject({ criados: 1, ganhos: 0, taxa: 0 });
+  });
+
+  it("⭐ o vínculo só tira de criados o card PERDIDO: reaberto ou ganho, ele conta", async () => {
+    // Reaberto pelo quadro, o card volta a ser negócio vivo do funil, e o vínculo fica na linha.
+    const reaberto = await pelaRota(
+      { ...SETEMBRO, funil_id: F1 },
+      { status: "open", lost_reason: null, closed_at: null },
+    );
+    expect(reaberto.taxa_do_funil).toMatchObject({ criados: 1, ganhos: 0, taxa: 0 });
+    // Ganho que seguiu para outro funil como nova tentativa: o vínculo também fica.
+    const ganho = await pelaRota({ ...SETEMBRO, funil_id: F1 }, { status: "won", lost_reason: null });
+    expect(ganho.taxa_do_funil).toMatchObject({ criados: 1, ganhos: 1, taxa: 1 });
   });
 
   it("a régua diz onde o negócio levado para outro funil conta", async () => {

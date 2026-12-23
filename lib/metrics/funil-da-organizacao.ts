@@ -22,7 +22,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { apenasComerciais } from "@/lib/leads/elegibilidade-comercial";
-import { MOTIVO_DA_TRANSFERENCIA } from "@/lib/leads/motivo-da-perda";
+import { saiuPorTrocaDeFunil } from "@/lib/leads/motivo-da-perda";
 import {
   type AtividadeDeEtapa,
   type EtapaReferencia,
@@ -101,12 +101,14 @@ interface LeadCru {
   recurring_period: string | null;
   /** #4191 — classificação não comercial; `null` é o estado comercial. */
   nao_comercial_em: string | null;
-  /** Só para reconhecer a troca de funil na contagem de criados; não vai para o relatório. */
+  /** Os dois só para reconhecer a troca de funil na contagem de criados; não vão para o relatório. */
   lost_reason: string | null;
+  /** O id do card de destino. Só a chave: `source_metadata` inteiro pesa e não é lido aqui. */
+  levado_para: string | null;
 }
 
 const COLUNAS_DO_LEAD =
-  "id, pipeline_id, stage_id, status, source, value_cents, currency, created_at, closed_at, recurring_value_cents, recurring_period, nao_comercial_em, lost_reason";
+  "id, pipeline_id, stage_id, status, source, value_cents, currency, created_at, closed_at, recurring_value_cents, recurring_period, nao_comercial_em, lost_reason, levado_para:source_metadata->movido_para->>lead_id";
 
 /** Número do jsonb vira `null` se não for número de verdade — nunca NaN. */
 function numeroOuNull(valor: unknown): number | null {
@@ -349,10 +351,10 @@ export async function carregarFunilDaOrganizacao(
   //
   // O negócio levado para outro funil sai: a troca o encerra na saída como
   // perdido e cria a cópia no destino, e contar os dois cards é contar um
-  // negócio duas vezes. É o critério do relatório de Perdas (`lib/metrics/perdas.ts`).
+  // negócio duas vezes. Quem diz qual é o card de saída é `saiuPorTrocaDeFunil`.
   const criados = new Map(
     apenasComerciais(leituraDeCriados.linhas)
-      .filter((l) => !(l.status === "lost" && l.lost_reason?.trim() === MOTIVO_DA_TRANSFERENCIA))
+      .filter((l) => !saiuPorTrocaDeFunil(l))
       .map((l) => [l.id, l]),
   );
   const criadosDoFunil = new Map<string, { criados: number; ganhos: number }>();

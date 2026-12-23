@@ -69,6 +69,31 @@ import { CANONICAL_LOST_REASONS, rotuloDoMotivoDePerda } from "@/lib/schemas/lea
  */
 export const MOTIVO_DA_TRANSFERENCIA = "moved_to_another_pipeline";
 
+/**
+ * O card de SAÍDA de uma troca de funil: está perdido e tem um dos dois sinais
+ * que a troca deixa. Nenhum dos dois cobre todos os caminhos sozinho:
+ *
+ * - o motivo próprio é o que a automação e o roteador de intenção gravam
+ *   (`transfereParaOFunil`), e eles NÃO gravam o vínculo;
+ * - o vínculo `source_metadata.movido_para` é o que a rota grava
+ *   (`fn_levar_negocio_para_funil`), com o motivo que o chamador informar.
+ *
+ * `levado_para` é o id do card de destino (`source_metadata->movido_para->>lead_id`).
+ *
+ * ⚠️ Limite conhecido: o vínculo também fica na origem de uma NOVA TENTATIVA em outro
+ * funil (funil em modo `novo_negocio`, origem já perdida por motivo comercial),
+ * e pela linha da origem os dois casos são iguais. Separá-los pede ler
+ * `retomado_de_lead_id` do card de destino.
+ */
+export function saiuPorTrocaDeFunil(card: {
+  status: string;
+  lost_reason?: string | null;
+  levado_para?: string | null;
+}): boolean {
+  if (card.status !== "lost") return false;
+  return card.lost_reason?.trim() === MOTIVO_DA_TRANSFERENCIA || Boolean(card.levado_para?.trim());
+}
+
 /** O motivo com que a troca de funil encerra a ORIGEM. */
 export const MOTIVO_PADRAO_DA_TROCA = MOTIVO_DA_TRANSFERENCIA;
 
