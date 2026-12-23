@@ -153,7 +153,8 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
     // abaixo atribui ao alvo. Alvo inelegível não pula nada: a entrega ao dono
     // age como se o alvo não tivesse sido pedido (e, sem ela, o rodízio G5).
     // Leitura que falhou aqui não impede a passagem: conta como alvo não
-    // confirmado, e o erro reaparece no rodízio abaixo, como sempre apareceu.
+    // confirmado, e, quando a escolha de quem recebe roda abaixo, a mesma falha
+    // vai ao log lá.
     const alvo = input.target_user_id;
     const alvoElegivel = alvo
       ? await elegiveis().then((lista) => lista.some((e) => e.userId === alvo), () => false)
@@ -238,8 +239,12 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
       const now = new Date();
       // Daqui em diante a passagem JÁ foi registrada pelo orquestrador (a conversa
       // saiu do atendimento automático): a falha não manda repetir a chamada.
+      // A leitura de quem pode receber que não conclui vai ao log, com o
+      // `request_id`, e a conversa segue para a fila, como quando ninguém pode
+      // receber agora.
       const eligibles = await elegiveis().catch((error: unknown) => {
-        throw new Error(depoisDaPassagem(falhaInterna(ctx, "crm_request_human_handoff.elegiveis", error, "pt", true)));
+        falhaInterna(ctx, "crm_request_human_handoff.elegiveis", error);
+        return [];
       });
       const picked =
         input.target_user_id && eligibles.some((e) => e.userId === input.target_user_id)
