@@ -122,7 +122,7 @@ export function centavosDe(bruto: string): number | null {
   // Símbolo de moeda antes ou depois do número ("R$ 10", "10 US$", "USD 10").
   t = t
     .replace(/^(us\$|u\$s|r\$|usd|brl)\s*/i, "")
-    .replace(/\s*(us\$|u\$s|r\$|usd|brl)$/i, "")
+    .replace(/(us\$|u\$s|r\$|usd|brl)$/i, "")
     .replace(/\s+/g, "");
   if (!/^[\d.,]+$/.test(t)) return null;
 

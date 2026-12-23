@@ -5811,6 +5811,7 @@
   "Atendimento por IA autorizado pelo consentimento explícito deste formulário.": "已根据此表单中的明确同意授权 AI 接待。",
   "Este envio não concedeu nova autorização de IA. Confira o consentimento e o estado do contato antes de configurar o atendimento.": "此次提交未授予新的 AI 授权。配置接待前，请先核对同意情况和联系人状态。",
   "Uma resposta numérica não estava no formato aceito pelo formulário. Confira se o campo contém apenas números e use o formato BRL na pergunta de moeda.": "数字答案格式不符合表单要求。请确认字段仅包含数字，货币问题请使用巴西雷亚尔格式。",
+  "O envio passou de 1 MB e não foi lido. Confira se o formulário está mandando um arquivo dentro da resposta; mande o link do arquivo no lugar dele.": "提交内容超过 1 MB，未被读取。请检查表单是否在答案中直接发送了文件；请改为发送文件链接。",
   "Buscar etiqueta": "搜索标签",
   "Nenhuma etiqueta com esse texto": "没有与此文字匹配的标签",
   "Destino da etiqueta": "标签目标",
@@ -6250,5 +6251,8 @@
   "Uma estrela no GitHub ajuda este projeto": "在 GitHub 上点一颗星，就是在帮助这个项目",
   "Este sistema é gratuito e de código aberto, mantido por uma comunidade. A estrela é um marcador público no GitHub: mostra que o projeto é útil e faz ele aparecer para mais gente. Para dar a sua, entre na sua conta do GitHub e clique em ☆ Star, no topo da página. Não muda nada na sua instalação.": "本系统免费且开源，由社区维护。星标是 GitHub 上的公开标记：它表明这个项目有用，并让更多人发现它。要点亮星标，请登录你的 GitHub 账号，然后点击页面顶部的 ☆ Star。这不会改变你的安装中的任何内容。",
   "Abrir o projeto no GitHub": "在 GitHub 上打开项目",
-  "Já dei / não mostrar de novo": "已点过 / 不再显示"
+  "Já dei / não mostrar de novo": "已点过 / 不再显示",
+  "Tokens no período": "该期间 token 数",
+  "de entrada (com o cache)": "输入（含缓存）",
+  "de saída": "输出"
 }

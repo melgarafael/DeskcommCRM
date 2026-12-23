@@ -5,9 +5,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * fronteira com o fornecedor: o webhook só entrega ids, o download remonta o
  * endereço sobre a conta DA CONEXÃO, e a chave nunca segue o redirecionamento.
  */
-const destinoResolvido = vi.fn(async (_host: string) => undefined);
+const CONFERIDO = [{ address: "93.184.216.34", family: 4 }];
+const destinoResolvido = vi.fn(async (_host: string) => CONFERIDO);
+const segundoPedido = vi.fn();
 vi.mock("@/lib/automation/outbound-ip", () => ({
   assertDestinoResolvidoSeguro: (host: string) => destinoResolvido(host),
+}));
+
+vi.mock("@/lib/automation/outbound-fetch", () => ({
+  fetchNoEnderecoConferido: (...args: unknown[]) => segundoPedido(...args),
 }));
 
 import { MAX_MEDIA_BYTES, MediaTooLargeError } from "@/lib/messaging/media/types";
@@ -87,21 +93,28 @@ describe("referência da mídia", () => {
 });
 
 describe("download da mídia", () => {
-  beforeEach(() => destinoResolvido.mockClear());
+  beforeEach(() => {
+    destinoResolvido.mockClear();
+    segundoPedido.mockReset();
+  });
   const REF = referenciaDaMidia({ mensagemId: MM, midiaId: ME1 });
   const CDN = "https://media.cdn.exemplo.com/arquivo/abc.jpg";
 
   it("vai à API na conta da conexão com a chave, e segue o redirecionamento SEM a chave", async () => {
-    const f = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>
-      String(url).startsWith("https://api.twilio.com")
-        ? new Response(null, { status: 307, headers: { location: CDN } })
-        : new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "image/jpeg" } }),
+    const f = vi.fn(
+      async (_url: string | URL | Request, _init?: RequestInit) =>
+        new Response(null, { status: 307, headers: { location: CDN } }),
+    );
+    segundoPedido.mockResolvedValueOnce(
+      new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "image/jpeg" } }),
     );
     const r = await baixarMidiaDoSms(CREDS, REF, "image/png", f as unknown as typeof fetch);
     expect(r.mime).toBe("image/jpeg");
     expect([...r.buffer]).toEqual([1, 2, 3]);
 
-    const [primeira, segunda] = f.mock.calls;
+    expect(f).toHaveBeenCalledTimes(1);
+    const [primeira] = f.mock.calls;
+    const [segunda] = segundoPedido.mock.calls;
     expect(String(primeira?.[0])).toBe(urlDaMidia(CONTA, MM, ME1));
     expect((primeira?.[1]?.headers as Record<string, string>).Authorization).toBe(
       "Basic " + Buffer.from(`${CONTA}:test_auth_token_123`).toString("base64"),
@@ -110,12 +123,14 @@ describe("download da mídia", () => {
     expect(String(segunda?.[0])).toBe(CDN);
     expect(JSON.stringify(segunda?.[1] ?? {})).not.toContain("Authorization");
     expect(destinoResolvido).toHaveBeenCalledWith("media.cdn.exemplo.com");
+    expect(segunda?.[2]).toEqual(CONFERIDO);
   });
 
   it("redirecionamento para endereço privado é recusado antes do segundo pedido", async () => {
     const f = vi.fn(async () => new Response(null, { status: 307, headers: { location: "http://10.0.0.5/x" } }));
     await expect(baixarMidiaDoSms(CREDS, REF, null, f as unknown as typeof fetch)).rejects.toThrow();
     expect(f).toHaveBeenCalledTimes(1);
+    expect(segundoPedido).not.toHaveBeenCalled();
   });
 
   it("referência que não é de mídia de SMS nem sai da máquina", async () => {

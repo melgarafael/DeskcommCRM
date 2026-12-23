@@ -9,9 +9,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
+  AVISO_SERVICO_COMPATIVEL_SEM_CHAVE,
+  BindingDeEmbeddingIlegivelError,
   EXPLICACAO_DA_ORIGEM,
   FamiliaDaBaseIlegivelError,
   familiaDaBase,
+  pontoEscolheuServicoCompativel,
   provedorDaBase,
   resolverChaveDeEmbedding,
   type ProvedorDaBase,
@@ -31,6 +34,11 @@ export interface EstadoDaChave {
    * troca explícita, que refaz a base.
    */
   familia_sem_chave: ProvedorDaBase | null;
+  /**
+   * O painel escolheu o serviço compatível com OpenAI e a chave dele não serve.
+   * A tela diz isso e NÃO oferece outro provedor: a pessoa escolheu não usá-lo.
+   */
+  servico_compativel_sem_chave: boolean;
   /** Para onde dá para trocar AGORA (há chave utilizável do outro lado); `null` = nenhum. */
   pode_trocar_para: ProvedorDaBase | null;
   credenciais_embedding: Array<{
@@ -47,6 +55,9 @@ export interface EstadoDaChave {
 export const AVISO_DA_FAMILIA_ILEGIVEL =
   "Não consegui confirmar agora com que provedor a base é preparada. Recarregue em instantes.";
 
+export const AVISO_DA_ESCOLHA_ILEGIVEL =
+  "Não consegui confirmar agora qual chave o painel de Provedores escolheu para o material. Recarregue em instantes.";
+
 export async function montarEstadoDaChave(
   supabase: SupabaseClient,
   organizationId: string,
@@ -61,8 +72,20 @@ export async function montarEstadoDaChave(
     if (!(err instanceof FamiliaDaBaseIlegivelError)) throw err;
     familiaIlegivel = true;
   }
+  // Sem a escolha do painel, a tela não afirma chave nenhuma — nem que ela
+  // sumiu, nem para onde trocar.
+  let escolhaIlegivel = false;
+  const chaveDa = async (f: ProvedorDaBase | null) => {
+    try {
+      return await resolverChaveDeEmbedding(organizationId, "embedding_indexar", { familia: f });
+    } catch (err) {
+      if (!(err instanceof BindingDeEmbeddingIlegivelError)) throw err;
+      escolhaIlegivel = true;
+      return null;
+    }
+  };
   const [chave, { data }] = await Promise.all([
-    resolverChaveDeEmbedding(organizationId, "embedding_indexar", { familia }),
+    chaveDa(familia),
     supabase
       .from("ai_provider_credentials_safe")
       .select("id, provider, label, api_key_last4, validated_at, validation_error, is_active")
@@ -76,11 +99,17 @@ export async function montarEstadoDaChave(
   // A troca só é oferecida quando a OUTRA família tem chave utilizável agora.
   const outra: ProvedorDaBase | null =
     provedor === "openai" ? "google" : provedor === "google" ? "openai" : null;
+  let servicoCompativelSemChave = false;
+  if (chave === null && !escolhaIlegivel) {
+    try {
+      servicoCompativelSemChave = await pontoEscolheuServicoCompativel(organizationId, "embedding_indexar");
+    } catch (err) {
+      if (!(err instanceof BindingDeEmbeddingIlegivelError)) throw err;
+      escolhaIlegivel = true;
+    }
+  }
   const podeTrocarPara =
-    outra &&
-    (await resolverChaveDeEmbedding(organizationId, "embedding_indexar", { familia: outra }))
-      ? outra
-      : null;
+    outra && !escolhaIlegivel && !servicoCompativelSemChave && (await chaveDa(outra)) ? outra : null;
 
   return {
     pode_indexar: chave !== null,
@@ -90,9 +119,13 @@ export async function montarEstadoDaChave(
     avisos: [
       ...(chave?.avisos ?? []),
       ...(familiaIlegivel ? [AVISO_DA_FAMILIA_ILEGIVEL] : []),
+      ...(escolhaIlegivel ? [AVISO_DA_ESCOLHA_ILEGIVEL] : []),
+      ...(servicoCompativelSemChave ? [AVISO_SERVICO_COMPATIVEL_SEM_CHAVE] : []),
     ],
     provedor,
-    familia_sem_chave: familia !== null && chave === null ? familia : null,
+    familia_sem_chave:
+      familia !== null && chave === null && !escolhaIlegivel && !servicoCompativelSemChave ? familia : null,
+    servico_compativel_sem_chave: servicoCompativelSemChave,
     pode_trocar_para: podeTrocarPara,
     credenciais_embedding: credenciais,
   };

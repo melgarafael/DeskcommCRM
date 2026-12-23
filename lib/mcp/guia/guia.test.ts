@@ -44,7 +44,7 @@ import { TOOL_CATALOG, VALID_TOOL_IDS, catalogEntry } from "@/lib/mcp/tools/cata
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 
 import { GUIA } from "./conteudo.gerado";
-import { INSTRUCOES, crmGetGuide } from "./index";
+import { INSTRUCOES, REGRA_DO_TOKEN_QUE_SO_LE, crmGetGuide } from "./index";
 
 const TETO_DO_ROTEIRO = 8000;
 const TETO_DO_INDICE = 2000;
@@ -187,7 +187,12 @@ const ALTO_DANO = new Set([
   // Não é `critico` no catálogo, mas muda o que o assistente diz sem publicar.
   "crm_save_org_memory",
 ]);
-const PARES_DE_ALTO_DANO: ReadonlyArray<readonly [roteiro: string, ferramenta: string]> = [];
+const PARES_DE_ALTO_DANO: ReadonlyArray<readonly [roteiro: string, ferramenta: string]> = [
+  // O roteiro de ajuste ensina o caminho inteiro: rascunho, teste, e publicar ou
+  // voltar atrás só com pedido explícito da pessoa, com token de administrador.
+  ["ajustar-o-assistente", "crm_publish_ai_agent_version"],
+  ["ajustar-o-assistente", "crm_rollback_ai_agent"],
+];
 
 const altoDanoSemPar = (r: { id: string; texto: string }): string[] =>
   citadas(r.texto).filter((n) => ALTO_DANO.has(n) && !PARES_DE_ALTO_DANO.some(([a, b]) => a === r.id && b === n));
@@ -373,7 +378,7 @@ function ctx(extra: Partial<McpContext> = {}): McpContext {
 
 const INDICE = {
   versao: VERSAO,
-  seu_token: { papel: "agent", escreve: false },
+  seu_token: { papel: "agent", escreve: false, regra: REGRA_DO_TOKEN_QUE_SO_LE },
   roteiros: GUIA.map((r) => ({ id: r.id, titulo: r.titulo, quando: r.quando, tamanho: r.texto.length })),
 };
 
@@ -397,6 +402,13 @@ describe("crm_get_guide — a ferramenta", () => {
   it("a descrição não cita ferramenta inexistente nem marca", () => {
     expect(inexistentes(crmGetGuide.description)).toEqual([]);
     expect(crmGetGuide.description).not.toMatch(MARCA);
+  });
+
+  it("a regra de quem só lê diz o que não oferecer e para onde mandar a pessoa", () => {
+    expect(REGRA_DO_TOKEN_QUE_SO_LE).toContain("Não ofereça");
+    expect(REGRA_DO_TOKEN_QUE_SO_LE).toContain("token que escreve");
+    expect(inexistentes(REGRA_DO_TOKEN_QUE_SO_LE)).toEqual([]);
+    expect(REGRA_DO_TOKEN_QUE_SO_LE).not.toMatch(MARCA);
   });
 
   // A forma INTEIRA, e não campo a campo: chave a mais na saída (o id de quem

@@ -457,6 +457,7 @@ export const crmSaveAiAgentDraft: McpToolDefinition<typeof saveDraftShape> = {
 
     const resultados = [];
     const naoSalvos: Array<{ entrada: { mensagem: string }; salvo: { error: string; message?: string } }> = [];
+    const naoLidos: Array<{ entrada: { mensagem: string }; causa: unknown }> = [];
     for (const id of ids) {
       const agente = agentes.get(id);
       if (!agente) {
@@ -468,12 +469,20 @@ export const crmSaveAiAgentDraft: McpToolDefinition<typeof saveDraftShape> = {
         resultados.push({ agent_id: id, nome: agente.name, ok: false, erro: "sem_versao", mensagem: "This assistant has no version to start from." });
         continue;
       }
-      const { data: linha } = await ctx.supabase
+      const { data: linha, error: erroDaLeitura } = await ctx.supabase
         .from("ai_agent_versions")
         .select(VERSION_COLUMNS)
         .eq("organization_id", ctx.organizationId)
         .eq("id", base.id)
         .maybeSingle();
+      if (erroDaLeitura) {
+        // Leitura que não respondeu não é "versão não encontrada". A mensagem é
+        // escrita depois da volta inteira, como a do rascunho que não foi salvo.
+        const entrada = { agent_id: id, nome: agente.name, ok: false, erro: "internal_error", mensagem: "" };
+        resultados.push(entrada);
+        naoLidos.push({ entrada, causa: erroDaLeitura });
+        continue;
+      }
       if (!linha) {
         resultados.push({ agent_id: id, nome: agente.name, ok: false, erro: "versao_nao_encontrada" });
         continue;
@@ -541,6 +550,9 @@ export const crmSaveAiAgentDraft: McpToolDefinition<typeof saveDraftShape> = {
     const algumOk = resultados.some((r) => r.ok);
     for (const { entrada, salvo } of naoSalvos) {
       entrada.mensagem = mensagemDaEdicao(ctx, "crm_save_ai_agent_draft", salvo, "The draft could not be saved.", algumOk);
+    }
+    for (const { entrada, causa } of naoLidos) {
+      entrada.mensagem = falhaInterna(ctx, "crm_save_ai_agent_draft.ler_versao", causa, "en", algumOk);
     }
     if (!algumOk) {
       const primeiro = resultados[0] as { erro?: string; mensagem?: string } | undefined;

@@ -58,6 +58,16 @@ describe("GET /api/v1/profile/avatar/{id}", () => {
     expect(new Uint8Array(await resposta.arrayBuffer())).toEqual(PNG);
   });
 
+  it("tipo que a tela não mostra sai como anexo", async () => {
+    vi.mocked(createAdminClient).mockReturnValue({
+      storage: { from: () => ({ download: async () => ({ data: new Blob([PNG], { type: "image/tiff" }), error: null }) }) },
+    } as never);
+
+    const resposta = await GET(pedido(`${USER_ID}.${ARQUIVO_ID}`), ctx(`${USER_ID}.${ARQUIVO_ID}`));
+
+    expect(resposta.headers.get("Content-Disposition")).toBe("attachment");
+  });
+
   it("id fora do formato é 404 e NÃO alcança o Storage (nada de `../`)", async () => {
     const resposta = await GET(pedido("../../etc/passwd"), ctx("../../etc/passwd"));
 

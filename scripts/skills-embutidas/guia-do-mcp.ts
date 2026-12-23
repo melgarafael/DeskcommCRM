@@ -35,12 +35,20 @@ export const ROTEIROS = [
     quando: "Quando pedirem para cadastrar contato, abrir negócio, mover de etapa ou marcar compromisso. Diz o que cada passo exige do token.",
   },
   {
+    id: "retornos-e-follow-up",
+    quando: "Quando pedirem para voltar a falar com um cliente mais adiante, ou para pôr um contato num fluxo de follow-up.",
+  },
+  {
     id: "retrato-do-funil",
     quando: "Quando pedirem números do funil: por etapa, previsão, negócios em risco, conversão num período. Diz também o que não dá para medir por aqui.",
   },
   {
     id: "diagnostico-do-assistente",
-    quando: "Quando o assistente de IA não responde, responde errado ou o teste falha. Só leitura e teste: não altera o assistente.",
+    quando: "Quando o assistente de IA não responde, responde errado ou o teste falha. Diz o que cala o assistente e quem resolve. Só leitura e teste.",
+  },
+  {
+    id: "ajustar-o-assistente",
+    quando: "Quando pedirem para melhorar ou corrigir as instruções de um assistente de IA: rascunho, teste e, só a pedido, publicação.",
   },
 ] as const;
 

@@ -141,6 +141,16 @@ while (($#)); do
   shift
 done
 
+# Este instalador sobe o app e a API do Supabase desta VPS. Com uma restauração sem
+# as regras de acesso conferidas, ele para antes de perguntar ou mudar qualquer coisa.
+recusar_instalacao_com_acesso_pendente
+if api_parada; then
+  die "A API do Supabase desta VPS está desligada de propósito: a restauração feita nele não terminou, e este instalador a ligaria.
+Para concluir, aponte o .env para esse banco, termine a restauração e rode bash hostgator-setup-kit/update.sh --to <a versão instalada> --force.
+Ele confere as regras de acesso e a liga. O passo a passo para recomeçar está em docs/runbooks/migrar-para-supabase-local.md.
+Nada foi alterado."
+fi
+
 # #5531 — ANTES de perguntar o domínio e de criar qualquer coisa (.runtime,
 # Supabase local, credenciais): numa pasta cujo .env usa o Supabase da nuvem, o
 # fim deste script troca NEXT_PUBLIC_SUPABASE_URL pelo Supabase local, que nasce
@@ -427,6 +437,7 @@ fi
 # vivem separados (este arquivo é shell, com saída em ASCII), e é o teste de
 # shell que cobra o porquê nos dois.
 load_env "$app_env"
+sincronizar_limite_de_tentativas_do_gotrue
 if sincronizar_smtp_do_gotrue; then
   dc_supabase up -d --no-deps auth
   aviso_email="O e-mail de acesso (senha, cadastro) sai pelo SMTP configurado no CRM."

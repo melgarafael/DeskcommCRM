@@ -221,6 +221,9 @@ export const ApiErrorCodes = {
 
   // 422 — semântica
   unprocessable_entity: "unprocessable_entity",
+  // PUT /api/v1/ai/providers: a opção do menu foi escolhida sem o que a cumpre
+  // (endereço na transcrição, chave no serviço compatível do material).
+  escolha_incompleta: "escolha_incompleta",
   // 422, e é PRODUTO, não erro: o aviso do art. 12.º vale só para organizações
   // FORA do Brasil (decisão de 2026-10-16). A organização brasileira não recebe
   // "recusa parcial" — recebe a porta fechada, e a recebe ANTES de o e-mail
