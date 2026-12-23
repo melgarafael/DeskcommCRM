@@ -191,6 +191,8 @@ describe("gravarMensagemDeGrupo", () => {
         mencoes: [{ name: null, phone: null, lid: "75235009282237" }],
       }),
     );
+    // #6944 — a conversa do grupo vai junto: é nela que se procura o nome já visto.
+    expect(d.rotulosDasMencoes).toHaveBeenCalledWith(ORG, [{ name: null, phone: null, lid: "75235009282237" }], "v");
     expect(d.marcarConversa).toHaveBeenCalledWith(
       ORG,
       "v",
@@ -360,6 +362,7 @@ function adminDeMentira(cfg: {
       eq: (c: string, v: unknown) => { cmd.filtros.push([c, v]); return q; },
       in: (c: string, v: unknown) => { cmd.filtros.push([c, v]); return q; },
       is: (c: string, v: unknown) => { cmd.filtros.push([c, v]); return q; },
+      order: (c: string, o: unknown) => { cmd.filtros.push([`order:${c}`, o]); return q; },
       limit: () => q,
       single: fim,
       maybeSingle: fim,
@@ -433,6 +436,98 @@ describe("criarIngestDeGrupoDb — rótulo das menções (#3566)", () => {
       criarIngestDeGrupoDb(admin as never).rotulosDasMencoes(ORG, [{ lid: null, phone: null, name: null }]),
     ).resolves.toEqual([{ lid: null, phone: null, name: null }]);
     expect(comandos).toEqual([]);
+  });
+});
+
+/**
+ * #6944 — quem não é contato do CRM, mas já escreveu NESTE grupo, é rotulado pelo
+ * nome de perfil gravado no `group_sender` das mensagens dele.
+ */
+describe("criarIngestDeGrupoDb — nome já visto no grupo (#6944)", () => {
+  it("contato vence; quem sobrou recebe o nome mais recente do grupo; '.' não serve de nome", async () => {
+    const { admin, comandos } = adminDeMentira({
+      leitura: {
+        contacts: {
+          data: [{ name: null, display_name: "Maria Exemplo", phone_number: null, wa_lid: "75235009282237" }],
+          error: null,
+        },
+        messages: {
+          data: [
+            // Mais recente primeiro (`order created_at desc`): o nome atual vence o antigo.
+            { group_sender: { lid: "10000000000001", name: "Alan Novo", phone: "+5548999990001" } },
+            { group_sender: { lid: "10000000000001", name: "Alan Antigo", phone: "+5548999990001" } },
+            // Perfil só com pontuação: a menção fica com a palavra do dicionário.
+            { group_sender: { lid: "20000000000002", name: ".", phone: "+5548999990002" } },
+            // Fora do contrato: ignorado sem derrubar os outros.
+            { group_sender: { lid: "x", name: "Torto", phone: null } },
+          ],
+          error: null,
+        },
+      },
+    });
+    const r = await criarIngestDeGrupoDb(admin as never).rotulosDasMencoes(
+      ORG,
+      [
+        { lid: "75235009282237", phone: null, name: null },
+        { lid: "10000000000001", phone: null, name: null },
+        { lid: "20000000000002", phone: null, name: null },
+        { lid: "30000000000003", phone: null, name: null },
+      ],
+      "conversa-g",
+    );
+    expect(r).toEqual([
+      { lid: "75235009282237", phone: null, name: "Maria Exemplo" },
+      { lid: "10000000000001", phone: "+5548999990001", name: "Alan Novo" },
+      { lid: "20000000000002", phone: null, name: null },
+      { lid: "30000000000003", phone: null, name: null },
+    ]);
+    const leitura = comandos.find((c) => c.tabela === "messages");
+    expect(leitura?.filtros).toEqual(
+      expect.arrayContaining([
+        ["organization_id", ORG],
+        ["conversation_id", "conversa-g"],
+        ["direction", "inbound"],
+        // Só quem SAIU sem nome dos contatos é procurado.
+        ["metadata->group_sender->>lid", ["10000000000001", "20000000000002", "30000000000003"]],
+        ["order:created_at", { ascending: false }],
+      ]),
+    );
+  });
+
+  it("sem conversa, ou com todos já rotulados, não lê mensagem nenhuma", async () => {
+    const semConversa = adminDeMentira({});
+    await criarIngestDeGrupoDb(semConversa.admin as never).rotulosDasMencoes(ORG, [
+      { lid: "10000000000001", phone: null, name: null },
+    ]);
+    expect(semConversa.comandos.some((c) => c.tabela === "messages")).toBe(false);
+
+    const todos = adminDeMentira({
+      leitura: {
+        contacts: {
+          data: [{ name: "Ana", display_name: null, phone_number: null, wa_lid: "10000000000001" }],
+          error: null,
+        },
+      },
+    });
+    await criarIngestDeGrupoDb(todos.admin as never).rotulosDasMencoes(
+      ORG,
+      [{ lid: "10000000000001", phone: null, name: null }],
+      "conversa-g",
+    );
+    expect(todos.comandos.some((c) => c.tabela === "messages")).toBe(false);
+  });
+
+  it("leitura das mensagens que falha não derruba nada: a menção volta como estava", async () => {
+    const { admin } = adminDeMentira({
+      leitura: { messages: { data: null, error: { message: "sem rede" } } },
+    });
+    await expect(
+      criarIngestDeGrupoDb(admin as never).rotulosDasMencoes(
+        ORG,
+        [{ lid: "10000000000001", phone: null, name: null }],
+        "conversa-g",
+      ),
+    ).resolves.toEqual([{ lid: "10000000000001", phone: null, name: null }]);
   });
 });
 

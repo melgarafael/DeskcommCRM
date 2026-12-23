@@ -17,7 +17,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-variants";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { logger } from "@/lib/logger";
-import type { RemetenteDeGrupo } from "@/lib/messaging/remetente-de-grupo";
+import { remetenteDeGrupoSchema, type RemetenteDeGrupo } from "@/lib/messaging/remetente-de-grupo";
 
 /**
  * Quantos valores vão num `in (...)`. Um grupo chega a 1024 participantes, e a
@@ -103,5 +103,82 @@ export async function rotularParticipantes(
     const porLid = m.lid !== null ? nomePorLid.get(m.lid) : undefined;
     const porTelefone = m.phone !== null ? nomePorTelefone.get(canonicalPhoneBR(m.phone)) : undefined;
     return { ...m, name: m.name ?? porLid ?? porTelefone ?? null };
+  });
+}
+
+/**
+ * Tem letra ou dígito? O WhatsApp aceita nome de perfil só com pontuação
+ * ("."), e um rótulo assim na menção ("@.") é pior que a palavra do dicionário.
+ */
+const NOME_LEGIVEL = /[\p{L}\p{N}]/u;
+
+/**
+ * O NOME QUE O GRUPO JÁ VIU (#6944): quem não é contato do CRM, mas já ESCREVEU
+ * no mesmo grupo, tem o nome de perfil gravado em `metadata.group_sender` das
+ * mensagens dele. Uma menção a essa pessoa saía "@Participante" com o nome dela
+ * a poucas linhas de distância, na mesma conversa.
+ *
+ * ─── Por que só a MESMA conversa, e só o remetente ───────────────────────────
+ *
+ * O `group_sender` é quem escreveu aquela mensagem: o `lid` dele é o mesmo
+ * identificador que a menção traz, então a correlação é exata, sem inferência
+ * por nome. A leitura fica na conversa do grupo (índice da conversa) porque um
+ * grupo é onde menção e mensagem convivem; varrer a organização inteira por um
+ * caminho de `jsonb` não teria índice. A mensagem mais recente vence: o nome de
+ * perfil pode mudar, e a menção deve mostrar o atual.
+ *
+ * O contato do CRM continua acima disto: só recebe nome aqui quem saiu sem nome
+ * de `rotularParticipantes`. Leitura que falha não lança, pelo mesmo motivo de lá.
+ */
+export async function completarPeloQueOGrupoJaViu(
+  db: SupabaseClient,
+  org: string,
+  conversationId: string,
+  participantes: readonly RemetenteDeGrupo[],
+): Promise<RemetenteDeGrupo[]> {
+  const lids = [
+    ...new Set(participantes.filter((m) => m.name === null && m.lid !== null).map((m) => m.lid as string)),
+  ];
+  if (lids.length === 0) return [...participantes];
+
+  const vistoPorLid = new Map<string, { name: string; phone: string | null }>();
+  try {
+    const { data, error } = await db
+      .from("messages")
+      .select("group_sender:metadata->group_sender")
+      .eq("organization_id", org)
+      .eq("conversation_id", conversationId)
+      .eq("direction", "inbound")
+      .in("metadata->group_sender->>lid", lids.slice(0, LOTE))
+      .order("created_at", { ascending: false })
+      .limit(LOTE);
+    if (error) {
+      logger.warn("[grupos] nome visto no grupo não lido", {
+        organization_id: org,
+        conversation_id: conversationId,
+        causa: error.message,
+      });
+      return [...participantes];
+    }
+    for (const linha of (data ?? []) as Array<{ group_sender: unknown }>) {
+      const r = remetenteDeGrupoSchema.safeParse(linha.group_sender);
+      if (!r.success || r.data.lid === null || r.data.name === null) continue;
+      const nome = r.data.name.trim();
+      if (!NOME_LEGIVEL.test(nome) || vistoPorLid.has(r.data.lid)) continue;
+      vistoPorLid.set(r.data.lid, { name: nome, phone: r.data.phone });
+    }
+  } catch (err) {
+    logger.warn("[grupos] nome visto no grupo não lido", {
+      organization_id: org,
+      conversation_id: conversationId,
+      causa: err instanceof Error ? err.message : "unknown",
+    });
+    return [...participantes];
+  }
+
+  return participantes.map((m) => {
+    if (m.name !== null || m.lid === null) return m;
+    const visto = vistoPorLid.get(m.lid);
+    return visto ? { ...m, name: visto.name, phone: m.phone ?? visto.phone } : m;
   });
 }
