@@ -95,6 +95,7 @@ type Aviso = {
   title: string;
   body: string | null;
   para_user_id: string | null;
+  somente_admin: boolean;
 };
 
 /**
@@ -138,7 +139,7 @@ export async function pushDoAvisoDaCentral(
   // ⚠️ Organização junto do id: o client é service-role e ignora RLS.
   const { data, error } = await admin
     .from("agent_inbox_items")
-    .select("id, kind, ref_kind, ref_id, title, body, para_user_id")
+    .select("id, kind, ref_kind, ref_id, title, body, para_user_id, somente_admin")
     .eq("organization_id", orgId)
     .eq("id", itemId)
     .maybeSingle();
@@ -152,18 +153,19 @@ export async function pushDoAvisoDaCentral(
   // Aviso com destinatário (`para_user_id`) vai a UMA pessoa, por fora da régua
   // de quem vê o negócio: na etapa ele sai sem valor, para nunca levar número
   // que a tela dela não mostra. Hoje nenhum aviso de etapa grava destinatário.
+  const papelMinimo = item.somente_admin ? "admin" : PAPEL_MINIMO_DA_CENTRAL;
   if (item.para_user_id) {
     return {
       payload: montagem.etapa?.semValor ?? montagem.payload,
-      para: { papelMinimo: PAPEL_MINIMO_DA_CENTRAL, soUsuario: item.para_user_id },
+      para: { papelMinimo, soUsuario: item.para_user_id },
     };
   }
-  const doTime: DestinoDoPush = { papelMinimo: PAPEL_MINIMO_DA_CENTRAL };
+  const doTime: DestinoDoPush = { papelMinimo };
   const responsaveis = await responsaveisDaPassagem(admin, orgId, item);
   if (responsaveis.length > 0) {
     return {
       ...montagem,
-      para: { papelMinimo: PAPEL_MINIMO_DA_CENTRAL, soUsuarios: responsaveis },
+      para: { papelMinimo, soUsuarios: responsaveis },
       seNinguemRecebeu: doTime,
     };
   }

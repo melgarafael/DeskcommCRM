@@ -75,6 +75,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       estado,
       visiveisPara,
       contatoSeparado: authz.via === "token",
+      incluirAdministrativos: authz.via === "token" || authz.papelDaSessao === "admin",
     });
     return ok({ cases: chamados, open_count: abertos }, { requestId });
   } catch (erro) {

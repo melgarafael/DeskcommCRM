@@ -36,7 +36,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { org } = authz;
   // Aviso com destinatário (0689) só aparece para ele — na lista E no sino.
-  const visivel = avisoVisivelPara(authz.user.id);
+  const visivel = avisoVisivelPara(authz.user.id, org.role);
 
   const parsed = querySchema.safeParse(
     Object.fromEntries(new URL(req.url).searchParams.entries()),
