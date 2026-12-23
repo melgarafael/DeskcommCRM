@@ -86,6 +86,27 @@ async function lerAgente(admin: SupabaseClient, orgId: string, agentId: string):
   return (data as AgenteDaEdicao | null) ?? null;
 }
 
+/**
+ * A edição que não concluiu por motivo interno (a leitura ou a gravação não
+ * respondeu). A causa fica no log, com o `request_id` do pedido; quem chamou
+ * recebe `internal_error`, sem mensagem.
+ */
+function edicaoQueNaoConcluiu(
+  args: { orgId: string; agentId: string; ator: AtorDaEdicao },
+  onde: string,
+  causa: { message?: string; code?: string } | null,
+): { ok: false; error: "internal_error" } {
+  logger.error("[ai_agents/edicao] a edição não concluiu", {
+    onde,
+    organization_id: args.orgId,
+    agent_id: args.agentId,
+    request_id: args.ator.requestId,
+    error: (causa?.message ?? "sem detalhe").slice(0, 500),
+    ...(causa?.code ? { code: causa.code } : {}),
+  });
+  return { ok: false, error: "internal_error" };
+}
+
 // ---------------------------------------------------------------------------
 // Salvar rascunho
 // ---------------------------------------------------------------------------
@@ -144,7 +165,7 @@ export async function salvarRascunhoDaVersao(
       .select(VERSION_COLUMNS)
       .single();
     if (error || !atualizada) {
-      return { ok: false, error: "internal_error", message: error?.message };
+      return edicaoQueNaoConcluiu(args, "salvar_rascunho.atualizar", error);
     }
     void audit({
       action: "ai_agent.version_updated",
@@ -230,7 +251,7 @@ export async function salvarRascunhoDaVersao(
       };
     }
     if (error?.code !== "23505") {
-      return { ok: false, error: "internal_error", message: error?.message };
+      return edicaoQueNaoConcluiu(args, "salvar_rascunho.criar", error);
     }
   }
   return { ok: false, error: "internal_error", message: "Conflito de versionamento." };
@@ -294,12 +315,14 @@ export async function publicarVersao(
 ): Promise<ResultadoDaEdicao<{ version_id: string; previous_version_id: string | null; published_at: string }>> {
   const { orgId, agentId, versionId, ator } = args;
 
-  const { data: alvo } = await admin
+  const { data: alvo, error: erroDaLeitura } = await admin
     .from("ai_agent_versions")
     .select("id, agent_id, tool_ids")
     .eq("id", versionId)
     .eq("organization_id", orgId)
     .maybeSingle();
+  // Leitura que não respondeu não é "versão não encontrada".
+  if (erroDaLeitura) return edicaoQueNaoConcluiu(args, "publicar.ler_versao", erroDaLeitura);
   if (!alvo || (alvo as { agent_id: string }).agent_id !== agentId) {
     return { ok: false, error: "version_not_found" };
   }
@@ -357,13 +380,15 @@ export async function reverterParaVersao(
   if (!agente) return { ok: false, error: "not_found" };
   if (agente.archived_at) return { ok: false, error: "agent_archived" };
 
-  const { data: origem } = await admin
+  const { data: origem, error: erroDaLeitura } = await admin
     .from("ai_agent_versions")
     .select(VERSION_COLUMNS)
     .eq("id", versionId)
     .eq("organization_id", orgId)
     .eq("agent_id", agentId)
     .maybeSingle();
+  // Leitura que não respondeu não é "versão não encontrada".
+  if (erroDaLeitura) return edicaoQueNaoConcluiu(args, "reverter.ler_versao", erroDaLeitura);
   if (!origem) return { ok: false, error: "version_not_found" };
   const src = origem as unknown as LinhaDaVersao;
 
@@ -399,7 +424,7 @@ export async function reverterParaVersao(
       break;
     }
     if (error?.code !== "23505") {
-      return { ok: false, error: "internal_error", message: error?.message };
+      return edicaoQueNaoConcluiu(args, "reverter.criar", error);
     }
   }
   if (!criadaId || criadaNumero == null) {

@@ -228,7 +228,7 @@ describe("enrollFollowupFlow", () => {
       expect(result.message).not.toContain(detalhe);
     }
     expect(noLog).toHaveBeenCalledWith(
-      expect.any(String),
+      "[followup/enroll] a inscrição não concluiu",
       expect.objectContaining({
         onde: "followup_flow_pointers",
         organization_id: ORG,
@@ -266,6 +266,203 @@ describe("enrollFollowupFlow", () => {
         requestId: "r-3923",
       }),
     ).rejects.toMatchObject({ message: "parcela_nao_encontrada" });
+  });
+
+  /** O banco de sempre, com a gravação da inscrição respondendo o erro dado. */
+  function comGravacaoRecusada(erro: { message: string; code: string }) {
+    const base = fakeDb({ id: POINTER, organization_id: ORG, status: "active", active_version_id: VERSION });
+    return {
+      ...base,
+      from: (table: string) => {
+        const b = base.from(table);
+        if (table !== "followup_enrollments") return b;
+        return { ...b, insert: () => ({ select: () => ({ single: async () => ({ data: null, error: erro }) }) }) };
+      },
+    };
+  }
+
+  it.each(["23514", "P0001"])("gravação recusada por regra de dados (SQLSTATE %s): a mensagem não manda tentar de novo, e a causa fica no log", async (code) => {
+    const detalhe = "detalhe-sentinela do teste 2e7f, linha 5";
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
+
+    const result = await enrollFollowupFlow(comGravacaoRecusada({ message: detalhe, code }) as never, {
+      organizationId: ORG,
+      pointerId: POINTER,
+      contactId: CONTACT,
+      actorUserId: null,
+      requestId: "req-regra",
+    });
+
+    expect(result).toMatchObject({ ok: false, code: "internal_error", status: 500 });
+    if (!result.ok) {
+      expect(result.message).toContain("regra de dados");
+      expect(result.message).not.toMatch(/tente de novo/i);
+      expect(result.message).toContain("req-regra");
+      expect(result.message).not.toContain(detalhe);
+    }
+    expect(noLog).toHaveBeenCalledWith(
+      "[followup/enroll] a inscrição não concluiu",
+      expect.objectContaining({ onde: "followup_enrollments", request_id: "req-regra", error: detalhe, code }),
+    );
+    noLog.mockRestore();
+  });
+
+  it("CONTROLE: gravação que não respondeu segue mandando tentar de novo", async () => {
+    const detalhe = "detalhe-sentinela do teste 2e7f, linha 6";
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
+
+    const result = await enrollFollowupFlow(comGravacaoRecusada({ message: detalhe, code: "57014" }) as never, {
+      organizationId: ORG,
+      pointerId: POINTER,
+      contactId: CONTACT,
+      actorUserId: null,
+      requestId: "req-instavel",
+    });
+
+    expect(result).toMatchObject({ ok: false, code: "internal_error", status: 500 });
+    if (!result.ok) {
+      expect(result.message).toContain("Tente de novo");
+      expect(result.message).not.toContain("regra de dados");
+      expect(result.message).not.toContain(detalhe);
+    }
+    noLog.mockRestore();
+  });
+
+  it("abertura do atendimento que não respondeu: sai como falha interna, com o que fazer, e a causa fica no log", async () => {
+    const detalhe = "detalhe-sentinela do teste 2e7f, linha 7";
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const base = fakeDb({ id: POINTER, organization_id: ORG, status: "active", active_version_id: VERSION });
+    const semResposta = { ...base, rpc: async () => ({ data: null, error: { code: "57014", message: detalhe } }) };
+
+    const result = await enrollFollowupFlow(semResposta as never, {
+      organizationId: ORG,
+      pointerId: POINTER,
+      contactId: CONTACT,
+      actorUserId: null,
+      requestId: "req-atendimento",
+    });
+
+    expect(result).toMatchObject({ ok: false, code: "internal_error", status: 500 });
+    if (!result.ok) {
+      expect(result.message).toContain("Tente de novo");
+      expect(result.message).toContain("req-atendimento");
+      expect(result.message).not.toContain(detalhe);
+    }
+    expect(noLog).toHaveBeenCalledWith(
+      "[followup/enroll] a inscrição não concluiu",
+      expect.objectContaining({ onde: "atendimento", request_id: "req-atendimento", error: detalhe, code: "57014" }),
+    );
+    noLog.mockRestore();
+  });
+
+  it("#3923 — a recusa lançada como `Error` na abertura do atendimento segue propagando, com o texto dela", async () => {
+    const base = fakeDb({ id: POINTER, organization_id: ORG, status: "active", active_version_id: VERSION });
+
+    await expect(
+      enrollFollowupFlow(base as never, {
+        organizationId: ORG,
+        resolveServiceBoundary: async () => {
+          throw new Error("Contato fora do atendimento desta regra.");
+        },
+        pointerId: POINTER,
+        contactId: CONTACT,
+        actorUserId: null,
+        requestId: "r-recusa",
+      }),
+    ).rejects.toThrow("Contato fora do atendimento desta regra.");
+  });
+
+  it("leitura do assistente do fluxo que não respondeu: sai como falha interna, com o que fazer, e a causa fica no log", async () => {
+    const detalhe = "detalhe-sentinela do teste 2e7f, linha 8";
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const base = fakeDb({ id: POINTER, organization_id: ORG, status: "active", active_version_id: VERSION });
+    const leitura = {
+      select: () => leitura,
+      eq: () => leitura,
+      then: (ok: (v: unknown) => unknown) =>
+        Promise.resolve({ data: null, error: { message: detalhe, code: "57014" } }).then(ok),
+    };
+    const semResposta = {
+      ...base,
+      from: (table: string) => (table === "ai_agent_versions" ? leitura : base.from(table)),
+    };
+
+    const result = await enrollFollowupFlow(semResposta as never, {
+      organizationId: ORG,
+      pointerId: POINTER,
+      contactId: CONTACT,
+      actorUserId: null,
+      requestId: "req-assistente",
+    });
+
+    expect(result).toMatchObject({ ok: false, code: "internal_error", status: 500 });
+    if (!result.ok) {
+      expect(result.message).toContain("Tente de novo");
+      expect(result.message).toContain("req-assistente");
+      expect(result.message).not.toContain(detalhe);
+    }
+    expect(noLog).toHaveBeenCalledWith(
+      "[followup/enroll] a inscrição não concluiu",
+      expect.objectContaining({
+        onde: "agente_do_fluxo",
+        request_id: "req-assistente",
+        error: expect.stringContaining(detalhe),
+      }),
+    );
+    noLog.mockRestore();
+  });
+
+  it("leitura do negócio do atendimento que não respondeu: sai como falha interna, com o que fazer, e a causa fica no log", async () => {
+    const detalhe = "detalhe-sentinela do teste 2e7f, linha 9";
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const base = fakeDb({ id: POINTER, organization_id: ORG, status: "active", active_version_id: VERSION });
+    const leitura = {
+      select: () => leitura,
+      eq: () => leitura,
+      maybeSingle: async () => ({ data: null, error: { message: detalhe, code: "57014" } }),
+    };
+    const semResposta = {
+      ...base,
+      // O atendimento aberto já tem demanda: é dela que a inscrição lê o negócio.
+      rpc: async () => ({
+        data: {
+          organization_id: ORG,
+          contact_id: CONTACT,
+          conversation_id: "conv-1",
+          service_revision: 1,
+          demanda_id: "demanda-1",
+          demanda_revision: 1,
+          status: "open",
+          demanda_fechada_em: null,
+        },
+        error: null,
+      }),
+      from: (table: string) => (table === "demandas" ? leitura : base.from(table)),
+    };
+
+    const result = await enrollFollowupFlow(semResposta as never, {
+      organizationId: ORG,
+      pointerId: POINTER,
+      contactId: CONTACT,
+      actorUserId: null,
+      requestId: "req-negocio",
+    });
+
+    expect(result).toMatchObject({ ok: false, code: "internal_error", status: 500 });
+    if (!result.ok) {
+      expect(result.message).toContain("Tente de novo");
+      expect(result.message).toContain("req-negocio");
+      expect(result.message).not.toContain(detalhe);
+    }
+    expect(noLog).toHaveBeenCalledWith(
+      "[followup/enroll] a inscrição não concluiu",
+      expect.objectContaining({
+        onde: "demandas",
+        request_id: "req-negocio",
+        error: expect.stringContaining(detalhe),
+      }),
+    );
+    noLog.mockRestore();
   });
 
   it("#5349 — individual continua imediata; só o lote manda next_eval_at agendado", async () => {
