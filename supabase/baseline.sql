@@ -79361,14 +79361,26 @@ begin
        or public.fn_can_view_conversation(organization_id, assigned_to_user_id)
        or (assigned_to_user_id is null and p_to_user_id = auth.uid()
            and p_reason = 'claim' and p_enforce_expected
-           -- Só a conversa NOVA, aberta pela equipe: a que já recebeu mensagem
-           -- do cliente é da fila, e quem a enxerga pelo modo a assume pelo
-           -- predicado de cima.
-           and not exists (
-             select 1 from public.messages m
-              where m.organization_id = conversations.organization_id
-                and m.conversation_id = conversations.id
-                and m.direction = 'inbound'))
+           -- A conversa NOVA, aberta pela equipe, ou a que quem chama enxerga
+           -- pelo setor ou como participante — os dois termos de
+           -- `conversations_select` que `fn_can_view_conversation` não conhece.
+           -- A que já recebeu mensagem do cliente e está fora da vista de quem
+           -- chama é da fila.
+           and (
+             not exists (
+               select 1 from public.messages m
+                where m.organization_id = conversations.organization_id
+                  and m.conversation_id = conversations.id
+                  and m.direction = 'inbound')
+             or (organization_id, sector_id) in (
+               select s.organization_id, s.sector_id
+                 from public.fn_conversation_sector_scope() s)
+             or exists (
+               select 1 from public.conversation_participants cp
+                where cp.organization_id = conversations.organization_id
+                  and cp.conversation_id = conversations.id
+                  and cp.user_id = auth.uid()
+                  and cp.left_at is null)))
      )
      -- Contato pessoal: só quem o marcou mexe na conversa dele. Service role segue.
      and (
@@ -79567,7 +79579,8 @@ grant  execute on function public.fn_conversation_assign(uuid, uuid, uuid, text,
 -- Diz SÓ se o que o aviso aponta ainda existe na organização. Existe porque a policy do
 -- aviso precisa separar "não está à vista de quem lê" de "já foi apagado": o aviso do que
 -- foi apagado continua na lista, para alguém poder resolvê-lo. Quem não é da organização
--- recebe `true`, que não abre nada.
+-- recebe `true`, que não abre nada. A organização de quem chama fica por último, porque é a
+-- parte cara e só decide quando o alvo não existe.
 create or replace function public.fn_aviso_aponta_para_algo_que_existe(
   p_org uuid,
   p_ref_kind text,
@@ -79580,14 +79593,13 @@ security definer
 set search_path = public
 as $$
   select case
-    when p_org not in (select public.fn_user_org_ids()) then true
-    when p_ref_kind = 'conversation' then exists (
-      select 1 from public.conversations c where c.id = p_ref_id and c.organization_id = p_org)
-    when p_ref_kind = 'agent_case' then exists (
-      select 1 from public.agent_cases k where k.id = p_ref_id and k.organization_id = p_org)
-    when p_ref_kind = 'proposal' then exists (
-      select 1 from public.crm_proposals p where p.id = p_ref_id and p.organization_id = p_org)
-    else false
+    when p_ref_kind = 'conversation' and exists (
+      select 1 from public.conversations c where c.id = p_ref_id and c.organization_id = p_org) then true
+    when p_ref_kind = 'agent_case' and exists (
+      select 1 from public.agent_cases k where k.id = p_ref_id and k.organization_id = p_org) then true
+    when p_ref_kind = 'proposal' and exists (
+      select 1 from public.crm_proposals p where p.id = p_ref_id and p.organization_id = p_org) then true
+    else p_org not in (select public.fn_user_org_ids())
   end
 $$;
 revoke execute on function public.fn_aviso_aponta_para_algo_que_existe(uuid, text, uuid) from public, anon;
