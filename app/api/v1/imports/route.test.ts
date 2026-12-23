@@ -75,9 +75,9 @@ import { POST } from "./route";
 
 const CSV = "Pessoa,Telefone,Email\nAna,11988887777,ana@x.com\nBia,11977776666,bia@x.com\nCida,,cida@x.com\n";
 
-function pedido(extra: Record<string, string> = {}): Request {
+function pedido(extra: Record<string, string> = {}, conteudo = CSV): Request {
   const form = new FormData();
-  form.set("file", new File([CSV], "lista.csv", { type: "text/csv" }));
+  form.set("file", new File([conteudo], "lista.csv", { type: "text/csv" }));
   for (const [k, v] of Object.entries(extra)) form.set(k, v);
   return new Request("https://crm.exemplo/api/v1/imports", { method: "POST", body: form });
 }
@@ -165,6 +165,17 @@ function bancoDoLote() {
 }
 
 describe("POST /api/v1/imports sem previa", () => {
+  it("rejects an unclosed CSV field before creating a B2B import batch", async () => {
+    bancoDoLote();
+    const res = await POST(pedido({}, 'Pessoa,Telefone,Email\nAna,11988887777,ana@x.com\nBia,11977776666,"bia@x.com\nCida,11966665555,cida@x.com\n') as never);
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.message).toBe(
+      "O CSV terminou com aspas abertas. Feche as aspas do campo e tente novamente.",
+    );
+    expect(h.from).not.toHaveBeenCalled();
+    expect(h.processar).not.toHaveBeenCalled();
+  });
+
   it("cria o lote e passa o veredito ao processador, que grava só as novas", async () => {
     bancoDoLote();
 
