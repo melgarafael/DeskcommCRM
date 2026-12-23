@@ -34,7 +34,12 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 // A conversa do contato novo abre pelo cliente de serviço; sem canal nenhum
 // aqui, ela não abre e o cadastro segue — sem rede de verdade no teste.
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({ from: (tabela: string) => cadeiaQualquer(tabela) }),
+  createAdminClient: () => ({
+    from: (tabela: string) =>
+      tabela === "contacts" && soDoServidor.length > 0
+        ? cadeiaDeContatos(undefined, soDoServidor)
+        : cadeiaQualquer(tabela),
+  }),
 }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 
@@ -75,6 +80,8 @@ interface Cadeia {
 
 const buscas: Array<{ tabela: string; filtros: Array<[string, unknown]> }> = [];
 const inserts: Array<Record<string, unknown>> = [];
+/** Fichas que só o cliente do servidor lê (a RLS as esconde de quem cadastra). */
+const soDoServidor: LinhaContato[] = [];
 
 /** Cadeia de qualquer tabela que não seja `contacts`: responde vazio. */
 function cadeiaQualquer(tabela: string): Cadeia {
@@ -244,6 +251,22 @@ describe("createContactHandler — telefone repetido (fatia S1 da #852)", () => 
     // Nada foi criado: não há audit de `contact.created` para um cadastro que
     // não passou.
     expect(auditSpy).not.toHaveBeenCalledWith(expect.objectContaining({ action: "contact.created" }));
+  });
+
+  it("a ficha com o número está fora da vista de quem cadastra: 409, e não 500", async () => {
+    soDoServidor.push(contatoDaOrg(ORG));
+    const falhaDoInsert = {
+      code: "23505",
+      message: 'duplicate key value violates unique constraint "uniq_contacts_org_phone"',
+    };
+    try {
+      expect(await erroDe(criar(clienteFalso({ falhaDoInsert })))).toMatchObject({
+        status: 409,
+        code: "contact_exists",
+      });
+    } finally {
+      soDoServidor.length = 0;
+    }
   });
 
   it("mesmo telefone em OUTRA organização: cria normalmente", async () => {

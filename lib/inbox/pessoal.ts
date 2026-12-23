@@ -26,6 +26,9 @@
  *
  * Ator que não é pessoa (`api_token`/`ai_agent`/automação) nunca passa: o MCP e
  * a automação continuam sem ver pessoal (spec 21 §6.1, mantida).
+ *
+ * No banco, a mesma régua é `fn_contatos_pessoais_de_outras_pessoas()` e as policies
+ * `*_pessoal_so_de_quem_marcou` (migration 9795): mudou aqui, muda lá.
  */
 import type { Actor } from "@/lib/api/handlers/types";
 

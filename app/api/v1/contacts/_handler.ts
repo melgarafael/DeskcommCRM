@@ -637,7 +637,9 @@ async function erroDeConflitoUnico(
   if (indice === INDICE_EMAIL) {
     const email = typeof campos.email === "string" ? campos.email : null;
     if (email) {
-      const existente = await encontrarContatoPorEmail(supabase, ctx.organization_id, email);
+      const existente =
+        (await encontrarContatoPorEmail(supabase, ctx.organization_id, email)) ??
+        (await encontrarContatoPorEmail(createAdminClient(), ctx.organization_id, email));
       if (existente) {
         return new ApiError(
           409,
@@ -657,7 +659,11 @@ async function erroDeConflitoUnico(
   if (indice === INDICE_CPF || indice === INDICE_EMAIL) return null;
   const telefone = typeof campos.phone_number === "string" ? campos.phone_number : null;
   if (telefone) {
-    const existente = await encontrarContatoPorTelefone(supabase, ctx.organization_id, telefone);
+    // A ficha que guarda o número pode estar fora da vista de quem cadastra (pessoal de outra
+    // pessoa): o servidor a encontra, e a resposta continua sendo o 409.
+    const existente =
+      (await encontrarContatoPorTelefone(supabase, ctx.organization_id, telefone)) ??
+      (await encontrarContatoPorTelefone(createAdminClient(), ctx.organization_id, telefone));
     if (existente && existente.id !== excluirId) {
       return new ApiError(
         409,

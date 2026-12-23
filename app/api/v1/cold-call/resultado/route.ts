@@ -21,6 +21,7 @@ import {
   resultadoSchema,
 } from "@/lib/cold-call/regras";
 import { seColdCallDesligado } from "@/lib/cold-call/modulo";
+import { contatoEhPessoal } from "@/lib/inbox/contato-e-pessoal";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { encerraDemanda } from "@/lib/leads/encerramento";
@@ -103,7 +104,9 @@ export async function POST(req: NextRequest): Promise<Response> {
       .eq("organization_id", orgId)
       .maybeSingle();
     if (erroContato) return fail("internal_error", erroContato.message, 500, { requestId });
-    const motivo = motivoParaNaoLigar(contato);
+    const motivo = motivoParaNaoLigar(
+      contato ?? { is_personal: await contatoEhPessoal(supabase, orgId, lead.contact_id) },
+    );
     if (motivo === "bloqueado") return fail("forbidden", t("Contato bloqueou o atendimento."), 403, { requestId });
     if (motivo === "pessoal") return fail("forbidden", t("Contato marcado como pessoal."), 403, { requestId });
     if (motivo === "anonimizado") {
