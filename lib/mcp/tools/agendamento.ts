@@ -618,6 +618,7 @@ export const crmListAppointments: McpToolDefinition<typeof listarShape> = {
   category: "read",
   requiresRole: "agent",
   requiresScope: "mcp:read",
+  camposDeFiltro: ["contact_id", "lead_id", "owner_user_id"],
   handler: async (input, ctx) => {
     // ── A AGENDA, DURANTE UM TURNO, É A DO CONTATO DESTA CONVERSA ───────────
     //

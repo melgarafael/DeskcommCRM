@@ -264,6 +264,7 @@ export const crmListLeads: McpToolDefinition<typeof listInputShape> = {
   category: "read",
   requiresRole: "agent",
   requiresScope: "mcp:read",
+  camposDeFiltro: ["pipeline_id", "stage_id", "owner_user_id"],
   handler: async (input, ctx) => {
     const result = await listLeadsHandler(
       ctx.supabase,
@@ -313,6 +314,7 @@ export const crmCountLeads: McpToolDefinition<typeof countInputShape> = {
   category: "read",
   requiresRole: "agent",
   requiresScope: "mcp:read",
+  camposDeFiltro: ["pipeline_id", "stage_id"],
   handler: async (input, ctx) => {
     return countLeadsHandler(
       ctx.supabase,
