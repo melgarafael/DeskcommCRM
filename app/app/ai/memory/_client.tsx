@@ -133,7 +133,7 @@ export function PesoDaMemoria({
   );
 }
 
-const ERROS_DO_LIMITE: Record<ErroLimiteDoPeso, string> = {
+export const ERROS_DO_LIMITE: Record<ErroLimiteDoPeso, string> = {
   invalido: "Use um número inteiro de tokens dentro da faixa do campo.",
   sessao: "Sua sessão expirou. Entre de novo.",
   somente_leitura: "Acompanhamento somente leitura ou encerrado.",

@@ -294,7 +294,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     handoffEvents,
     stages,
   ] = await Promise.all([
-    // Só conta o que foi aprendido: a anotação do agente entra depois de aprovada.
+    // Só conta o que foi aprendido: a anotação do agente entra quando passa a valer.
     // A pendente e a descartada (`archived` com origem `agent`) ficam de fora.
     ler<{ created_at: string; title: string; status: string; source: string }>(
       "org_memory_entries",

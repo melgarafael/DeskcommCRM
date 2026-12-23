@@ -13,8 +13,9 @@
  *
  * DECISAO DELIBERADA — a IA nao aprova a propria melhoria. As propostas do
  * flywheel (`flywheel_distiller_proposals`) sao expostas para LEITURA, e a
- * anotacao de `crm_save_org_memory` nasce pendente (`status = 'proposed'`). Nenhuma
- * capacidade de aprovar entra neste catalogo: o gate humano e o desenho do
+ * anotacao de `crm_save_org_memory` nasce pendente (`status = 'proposed'`), a nao ser
+ * que um administrador da empresa desligue essa espera na tela Memória da IA. Nenhuma
+ * capacidade de aprovar, nem de desligar a espera, entra neste catalogo: o gate humano e o desenho do
  * flywheel, e dar ao agente o poder de aprovar mudancas em si mesmo removeria
  * exatamente a trava que torna a auto-melhoria segura. Aprovar continua sendo
  * um clique de pessoa, na tela do agente ou na Memória da IA.
@@ -67,7 +68,7 @@ export const TOOLS_EVOLUCAO = declararTools([
     category: "write",
     rotulo: "Anotar uma regra aprendida",
     explicacao:
-      "Propõe um aprendizado que vale para todos os atendimentos, marcado como escrito pelo assistente. Ele só passa a valer depois que uma pessoa aprova, na tela Memória. Pode ter prazo: a anotação com data de validade deixa de ser lida sozinha depois dela.",
+      "Propõe um aprendizado que vale para todos os atendimentos, marcado como escrito pelo assistente. Ele só passa a valer depois que uma pessoa aprova, na tela Memória, a não ser que a empresa tenha desligado essa aprovação. Pode ter prazo: a anotação com data de validade deixa de ser lida sozinha depois dela.",
     oQueToca: "Regras da empresa",
     risco: "atencao",
     pacotes: ["evoluir"],

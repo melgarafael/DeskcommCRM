@@ -57,6 +57,9 @@ vi.mock("@/hooks/auth/AuthProvider", async (orig) => ({
 vi.mock("@/app/actions/settings/definirLimiteDoPesoDaMemoria", () => ({
   definirLimiteDoPesoDaMemoria: vi.fn(),
 }));
+vi.mock("@/app/actions/settings/definirAprovacaoDasAnotacoes", () => ({
+  definirAprovacaoDasAnotacoes: vi.fn(),
+}));
 vi.mock("@/lib/auth/server", () => ({
   requireAuth: vi.fn(async () => ({
     id: "actor",

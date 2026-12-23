@@ -3,7 +3,7 @@
  *
  * Doc-mãe versionado+ponteiro (mesmo padrão do playbook 0004) + entradas de
  * aprendizado (manual | flywheel aprovado | agent, via MCP). Só `active` entra: a
- * anotação do agente nasce `proposed` e espera uma pessoa aprovar. Resolvida no início de CADA run —
+ * anotação do agente nasce `proposed` e espera uma pessoa aprovar, salvo na empresa que desligou essa espera. Resolvida no início de CADA run —
  * sem cache de processo, de propósito: publicar ⇒ próximo turno já vê.
  * O bloco renderizado entra no PREFIXO ESTÁVEL: determinístico byte-a-byte
  * para a mesma versão+entradas VIGENTES (ordem estável por created_at, id).

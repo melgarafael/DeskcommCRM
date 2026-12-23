@@ -178,8 +178,8 @@ material nem exige nova configuração.
 O recorte é o mesmo do lastro de concessão (`memoriaEscritaPorPessoas`): só o que
 uma PESSOA escreveu (`manual`) ou aprovou (`flywheel`). A anotação que o próprio
 agente gravou (`source = 'agent'`) nasce pendente, entra no prompt depois que uma
-pessoa a aprova em IA › Memória, e NÃO prova oferta: o texto continua sendo do
-agente, e a condição comercial precisa estar escrita pela empresa. Entrada vencida
+pessoa a aprova em IA › Memória (ou na hora, se um administrador da empresa desligou
+essa aprovação), e NÃO prova oferta: o texto continua sendo do agente, e a condição comercial precisa estar escrita pela empresa. Entrada vencida
 não chega ao coletor: o loader a descarta pelo `valid_until` no fuso da organização.
 
 A instrução com evidências passa a nomear `memoria` ao lado de `catalogo` e

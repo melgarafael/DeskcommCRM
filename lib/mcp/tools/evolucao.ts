@@ -13,7 +13,7 @@
  */
 import { z } from "zod";
 
-import { avisarAnotacaoPendente } from "@/lib/ai/aviso-de-anotacao-pendente";
+import { anotacaoEsperaAprovacao, avisarAnotacaoPendente } from "@/lib/ai/aviso-de-anotacao-pendente";
 import {
   LIMIAR_PADRAO_BUSCA,
   buscarConhecimento,
@@ -206,18 +206,20 @@ const gravarMemoriaInputShape = {
 export const crmSaveOrgMemory: McpToolDefinition<typeof gravarMemoriaInputShape> = {
   name: "crm_save_org_memory",
   description:
-    "Propõe um aprendizado que vale para toda a operação, não para um cliente só. Nasce PENDENTE, " +
-    "com origem 'agent': só vale depois que uma pessoa aprova em IA › Memória. Até lá, não a " +
-    "trate como regra. " +
+    "Propõe um aprendizado que vale para toda a operação, não para um cliente só. Com " +
+    "`pendente_de_aprovacao: true` na resposta, só vale depois que uma pessoa aprova em " +
+    "IA › Memória: até lá, não a trate como regra. Com `false`, já vale. " +
     "Quando o conteúdo tem prazo (programação da semana, promoção do mês), mande `valido_ate`; " +
     "depois dessa data ele deixa de ser lido sozinho.",
   inputSchema: gravarMemoriaInputShape,
   category: "write",
   // `ai_operator` propõe; quem aprova é `manager`, pelo PATCH de
-  // `ai/memory/entries/[id]` — o mesmo papel que escreve regra pela tela.
+  // `ai/memory/entries/[id]` — o mesmo papel que escreve regra pela tela. A empresa
+  // pode dispensar a aprovação (`definirAprovacaoDasAnotacoes`, só administrador).
   requiresRole: "ai_operator",
   requiresScope: "mcp:write",
   handler: async (input, ctx) => {
+    const pendente = await anotacaoEsperaAprovacao(ctx.supabase, ctx.organizationId);
     const { data, error } = await ctx.supabase
       .from("org_memory_entries")
       .insert({
@@ -225,14 +227,14 @@ export const crmSaveOrgMemory: McpToolDefinition<typeof gravarMemoriaInputShape>
         title: input.titulo,
         body: input.corpo,
         source: "agent",
-        status: "proposed",
+        status: pendente ? "proposed" : "active",
         valid_until: input.valido_ate ?? null,
       })
       .select("id, title, status, created_at, valid_until")
       .single();
 
     if (error) throw new Error(`gravar_memoria_falhou: ${falhaInterna(ctx, "gravar_memoria_falhou", error)}`);
-    await avisarAnotacaoPendente(ctx.supabase, ctx.organizationId, data.id as string);
-    return { anotacao: data, pendente_de_aprovacao: true };
+    if (pendente) await avisarAnotacaoPendente(ctx.supabase, ctx.organizationId, data.id as string);
+    return { anotacao: data, pendente_de_aprovacao: pendente };
   },
 };

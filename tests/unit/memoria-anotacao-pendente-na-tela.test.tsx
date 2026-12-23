@@ -94,3 +94,15 @@ describe("Aguardando aprovação", () => {
     );
   });
 });
+
+describe("anotação ativa do agente", () => {
+  it("aparece em Aprendizados com o selo de quem escreveu, e Arquivar a tira do atendimento", async () => {
+    const user = userEvent.setup();
+    montar([{ ...PENDENTE, id: "a2", status: "active" }]);
+    expect(screen.queryByTestId("memoria-pendentes")).toBeNull();
+    expect(screen.getByText("anotado pelo agente")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /Entrega aos sábados/ }));
+    await user.click(screen.getByRole("button", { name: "Arquivar" }));
+    expect(h.decidir).toHaveBeenLastCalledWith({ id: "a2", status: "archived" });
+  });
+});

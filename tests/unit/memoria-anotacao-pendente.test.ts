@@ -156,3 +156,51 @@ describe("anotação do agente na memória da organização", () => {
     expect((await anotar("Entrega aos sábados")).pendente_de_aprovacao).toBe(true);
   });
 });
+
+describe("a empresa que desligou a aprovação das anotações", () => {
+  const escolher = (valor: unknown) => {
+    banco.linhas.organizations![0]!.settings = { memoria_da_ia: { aprovar_anotacoes_do_agente: valor } };
+  };
+
+  it("a anotação nova vale na hora, sem aviso, e a ferramenta diz isso", async () => {
+    escolher(false);
+    const r = await anotar("Entrega aos sábados");
+    expect(r.pendente_de_aprovacao).toBe(false);
+    expect(r.anotacao.status).toBe("active");
+    expect(await lidasPeloAgente()).toEqual(["Da equipe", "Entrega aos sábados"]);
+    expect(avisos()).toEqual([]);
+  });
+
+  it("a troca não mexe no que já existe: a pendente segue pendente e a ativa segue ativa", async () => {
+    await anotar("Primeira regra");
+    escolher(false);
+    await anotar("Segunda regra");
+    expect(await lidasPeloAgente()).toEqual(["Da equipe", "Segunda regra"]);
+    expect(avisos()[0]?.status).toBe("open");
+    escolher(true);
+    expect((await anotar("Terceira regra")).pendente_de_aprovacao).toBe(true);
+    expect(await lidasPeloAgente()).toEqual(["Da equipe", "Segunda regra"]);
+  });
+
+  it("valor de outro tipo é ligada", async () => {
+    escolher("false");
+    expect((await anotar("Entrega aos sábados")).anotacao.status).toBe("proposed");
+  });
+
+  it.each([
+    ["erro", () => ({ data: null, error: { message: "indisponível" } })],
+    ["exceção", () => { throw new Error("indisponível"); }],
+  ])("leitura com %s: a anotação espera aprovação", async (_nome, responder) => {
+    escolher(false);
+    const cliente = banco.cliente as unknown as { from: (t: string) => unknown };
+    const semOpcao = {
+      from: (tabela: string) => {
+        if (tabela !== "organizations") return cliente.from(tabela);
+        const cadeia = { select: () => cadeia, eq: () => cadeia, maybeSingle: async () => responder() };
+        return cadeia;
+      },
+    };
+    ctx = { organizationId: ORG, supabase: semOpcao } as unknown as McpContext;
+    expect((await anotar("Entrega aos sábados")).pendente_de_aprovacao).toBe(true);
+  });
+});

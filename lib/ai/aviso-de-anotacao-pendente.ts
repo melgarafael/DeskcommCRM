@@ -1,5 +1,6 @@
 /**
- * O aviso da Central para a anotação do agente que espera aprovação.
+ * A espera por aprovação da anotação do agente: se a empresa a pede, e o aviso da
+ * Central enquanto houver pendente.
  *
  * UM aviso aberto por organização, não um por anotação: quem aprova abre a tela
  * Memória da IA e vê todas. O texto é fixo e não cita o conteúdo da anotação — a
@@ -12,6 +13,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoAviso } from "@/lib/i18n/idioma-do-aviso";
 import { logger } from "@/lib/logger";
+import { aprovarAnotacoesDoAgente } from "@/lib/schemas/settings";
 
 export const REF_DA_ANOTACAO = "org_memory_entry";
 
@@ -20,6 +22,25 @@ function registrarFalha(mensagem: string, organizationId: string, erro: unknown)
     organization_id: organizationId,
     erro: erro instanceof Error ? erro.message : String(erro),
   });
+}
+
+/** A opção da empresa. Sem conseguir ler, a anotação espera aprovação. */
+export async function anotacaoEsperaAprovacao(
+  admin: SupabaseClient,
+  organizationId: string,
+): Promise<boolean> {
+  try {
+    const { data, error } = await admin
+      .from("organizations")
+      .select("settings")
+      .eq("id", organizationId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return aprovarAnotacoesDoAgente(data?.settings);
+  } catch (erro) {
+    registrarFalha("a opção de aprovar anotações não pôde ser lida", organizationId, erro);
+    return true;
+  }
 }
 
 // ponytail: a dedup é pela leitura; duas anotações no mesmo instante podem abrir
