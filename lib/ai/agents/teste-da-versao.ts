@@ -27,6 +27,7 @@ import { testAgentVersion } from "@/lib/agent-engine/agent/sandbox";
 import { somarCustoDoRunDePrevia } from "@/lib/ai/agents/custo-do-run-de-previa";
 import { codigo } from "@/lib/agent-engine/agent/recibo-do-traco";
 import { requestTurnDeps } from "@/lib/agent-engine/agent/request-deps";
+import { redigirMensagemDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { logger } from "@/lib/logger";
 import { LlmConteudoBloqueadoError } from "@/lib/agent-engine/edge/llm/conteudo-bloqueado";
@@ -307,10 +308,10 @@ export async function testarVersaoDoAgente(
       // depois; antes era sempre `preview_failed`, o que fazia um timeout de
       // banco parecer problema de configuração de agente também na tabela.
       error_code: falhaDoBanco ? "preview_banco_indisponivel" : "preview_failed",
-      // Guardado na linha para quem for diagnosticar depois. A tela NUNCA lê
+      // Guardado na linha, com a redação do motor, para quem for diagnosticar depois. A tela NUNCA lê
       // este texto: ela recebe a frase da causa (a de banco ou a genérica),
       // porque `message` de driver pode carregar host, usuário e SQL.
-      error_message: mensagem.slice(0, 2000),
+      error_message: redigirMensagemDoProvedor(mensagem),
     });
     if (err instanceof LlmConteudoBloqueadoError) {
       // Recusa nossa, com texto próprio e sem detalhe interno — não é caso de

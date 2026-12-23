@@ -21,6 +21,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { redigirMensagemDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { STATUS_ENCERRADOS_LISTA } from "@/lib/inbox/comando-da-conversa";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { nomeDoCanal } from "@/lib/channels/estado";
@@ -647,7 +648,7 @@ export async function montarOperacaoDoDia(entrada: EntradaDaOperacao): Promise<O
     conversation_id: r.conversation_id,
     contato: contatoDaLinha(r.contact_id, r.contact_id ? contatos.get(r.contact_id) : undefined),
     codigo: r.error_code,
-    erro: r.error_message?.slice(0, 300) ?? null,
+    erro: r.error_message === null ? null : redigirMensagemDoProvedor(r.error_message).slice(0, 300),
     quando: r.started_at,
   }));
 
