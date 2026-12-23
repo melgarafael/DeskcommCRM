@@ -112,6 +112,17 @@ services:
       GOTRUE_DB_MAX_IDLE_POOL_SIZE: "${GOTRUE_DB_MAX_IDLE_POOL_SIZE:-10}"
       GOTRUE_DB_CONN_MAX_IDLE_TIME: "${GOTRUE_DB_CONN_MAX_IDLE_TIME:-5m}"
 
+      # Limite de tentativas de senha e de segundo fator por conta, na função
+      # `fn_limite_de_tentativas_do_auth` do banco do CRM (migration 9791). Nasce
+      # desligado: o banco é criado DEPOIS deste contêiner, e com o gancho
+      # apontando para função que não existe o GoTrue responde 500 a todo login.
+      # Quem liga é `sincronizar_limite_de_tentativas_do_gotrue` (_common.sh),
+      # depois de conferir que a função está lá.
+      GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_ENABLED: "${LIMITE_DE_TENTATIVAS_NO_AUTH:-false}"
+      GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_URI: "pg-functions://postgres/public/fn_limite_de_tentativas_do_auth"
+      GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED: "${LIMITE_DE_TENTATIVAS_NO_AUTH:-false}"
+      GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_URI: "pg-functions://postgres/public/fn_limite_de_tentativas_do_auth"
+
     # O Auth busca os modelos no app. No modo single-server, o app está na
     # rede privada `deskcomm_private`; sem esta ligação, a URL pública pode
     # dar timeout quando a VPS usa Traefik externo (hairpin inexistente).

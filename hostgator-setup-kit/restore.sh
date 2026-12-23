@@ -374,4 +374,7 @@ if [ "${SINGLE_SERVER:-0}" = "1" ]; then
   fi
 fi
 
+# O dump pode ser de uma versão sem a função que o serviço de login consulta.
+sincronizar_limite_de_tentativas_do_gotrue
+
 c_ylw "Reinicie o app: docker compose $(dc_files) restart app"

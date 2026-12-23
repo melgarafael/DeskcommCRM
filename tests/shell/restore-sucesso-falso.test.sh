@@ -253,13 +253,13 @@ check "sai com rc 0 (só erros benignos de banco vazio)" igual "$RC_DONO" 0
 check "imprime '✓ banco restaurado'" contem "$WORK/dono.txt" "✓ banco restaurado"
 check "anuncia a conferência do resultado, com as tabelas e as linhas medidas" \
   contem "$WORK/dono.txt" "2 tabela(s) de public/auth conferidas contra os COPY do dump (3 linha(s))"
-# 4 chamadas com a MESMA conexão: a checagem de banco vazio, o restore e as
-# duas consultas da conferência. A conta é a de `url_do_schema` — a MESMA que o
+# 5 chamadas com a MESMA conexão: a checagem de banco vazio, o restore, as duas
+# consultas da conferência e a sonda do limite de tentativas de login. A conta é a de `url_do_schema` — a MESMA que o
 # update.sh passa ao psql do baseline. Restaurar por outra conta (o
 # `supabase_admin` de antes) devolvia as tabelas e funções de `public` com outro
 # dono, e a atualização seguinte não reaplicava o banco (2.714 `must be owner`).
 check "a checagem, o restore e a conferência usam a conta da atualização (postgres)" \
-  igual "$(grep -c 'psql postgresql://postgres:' "$DUBLE_LOG")" 4
+  igual "$(grep -c 'psql postgresql://postgres:' "$DUBLE_LOG")" 5
 check "nenhum psql pela conexão de supabase_admin (o dono errado que a suíte prendia)" \
   igual "$(grep -c 'supabase_admin' "$DUBLE_LOG")" 0
 check "a conta usada é a mesma que o update.sh passa ao psql do baseline" \

@@ -642,6 +642,32 @@ sincronizar_signup_mode_do_gotrue() {
   return 0
 }
 
+# ── O GoTrue conta as tentativas de senha e de segundo fator ────────────────
+#
+# Liga os dois ganchos do `supabase-single-server.override.yml` quando a função
+# (migration 9791) está no banco e o papel do GoTrue pode executá-la, e desliga
+# quando não está: gancho sem função é 500 em todo login. Por isso a chamada vem
+# sempre DEPOIS do baseline ou do restore. Banco que não respondeu não muda nada.
+# Só reinicia o auth quando o valor mudou.
+SONDA_DO_LIMITE_DE_TENTATIVAS="select to_regclass('public.auth_tentativas') is not null
+  and has_schema_privilege('supabase_auth_admin', 'public', 'usage')
+  and coalesce(has_function_privilege('supabase_auth_admin',
+    to_regprocedure('public.fn_limite_de_tentativas_do_auth(jsonb)')::oid, 'execute'), false)"
+sincronizar_limite_de_tentativas_do_gotrue() {
+  local env_sb alvo atual
+  [ "${SINGLE_SERVER:-0}" = "1" ] || return 0
+  env_sb="$(dir_do_supabase)/.env"
+  [ -f "$env_sb" ] || return 0
+  alvo="$(psql_run -tA -c "$SONDA_DO_LIMITE_DE_TENTATIVAS" 2>/dev/null)" || return 0
+  case "$alvo" in t) alvo=true ;; f) alvo=false ;; *) return 0 ;; esac
+  atual="$(valor_do_env "$env_sb" LIMITE_DE_TENTATIVAS_NO_AUTH)"
+  [ "${atual:-false}" = "$alvo" ] && return 0
+  set_env_var "$env_sb" LIMITE_DE_TENTATIVAS_NO_AUTH "$alvo"
+  dc_supabase up -d --no-deps auth >/dev/null 2>&1 \
+    || c_ylw "$(t "⚠ Não consegui reiniciar o auth do Supabase com o limite de tentativas de login.")"
+  return 0
+}
+
 # ── E-mails de acesso: o GoTrue busca o MOLDE no app (#2109) ────────────────
 #
 # O molde padrão do GoTrue linka para `/auth/v1/verify`, e o clique em "esqueci
@@ -1148,6 +1174,10 @@ religar_o_supabase() {
       c_ylw "$(t "   Para subir à mão:  docker start {1}" "$ainda_fora")"
     fi
     PARADOS=""
+    # Aqui, e não numa linha do update.sh, pelo motivo do #1653: a atualização
+    # que traz isto é executada pelo update.sh anterior, que relê este arquivo e
+    # chama esta função logo depois do baseline.
+    sincronizar_limite_de_tentativas_do_gotrue
   fi
 }
 

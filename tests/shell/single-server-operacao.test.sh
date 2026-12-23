@@ -62,6 +62,9 @@ case " $* " in
     case " $* " in
       *platform_smtp_settings*) printf '%b' "${PSQL_SMTP:-}" ;;
       *signup_mode*) printf '%b' "${PSQL_SIGNUP:-}" ;;
+      *fn_limite_de_tentativas_do_auth*)
+        [ "${PSQL_LIMITE:-}" = falha ] && exit 2
+        printf '%b' "${PSQL_LIMITE:-}" ;;
       *platform_config*) printf '%b' "${PSQL_RESEND:-}" ;;
       # a checagem do restore.sh conta as tabelas de public antes de pedir a
       # confirmação; a instalação simulada aqui está vazia, então 0
@@ -297,6 +300,7 @@ tar czf "$PROJ/backups/storage-20260922-030000.tgz" -C "$SB/volumes/storage" .
 (cd "$PROJ" && printf 'RESTAURAR\n' | bash "$KIT_DIR/restore.sh" backups/db-20260922-030000.sql.gz) > "$WORK/rs.out" 2>&1; rc=$?
 check "restore.sh single-server termina bem" test "$rc" -eq 0
 check "restore.sh devolve os anexos ao Storage" contem "$LOG" "-v $SB/volumes/storage:/data "
+check "restore.sh confere se a função do limite de login voltou com o dump" contem "$LOG" 'fn_limite_de_tentativas_do_auth'
 check "restore.sh usa o arquivo PAR do dump" contem "$LOG" 'tar xzf /in/storage-20260922-030000.tgz'
 rm -f "$PROJ/backups/storage-20260922-030000.tgz"
 (cd "$PROJ" && printf 'RESTAURAR\n' | bash "$KIT_DIR/restore.sh" backups/db-20260922-030000.sql.gz) > "$WORK/rs.out" 2>&1
@@ -380,6 +384,41 @@ env_sb_inicial
 RESEND_API_KEY=re_doEnv RESEND_FROM_EMAIL=env@loja.com \
   PSQL_SMTP='smtp.loja.com\x1f587\x1fu\x1fs\x1fa@loja.com\x1f\n' smtp
 check "com SMTP no CRM, a Resend não entra (o app também prefere o SMTP)" grep -qx 'SMTP_HOST="smtp.loja.com"' "$SB/.env"
+
+# ════════════════════════════════════════════════════════════════════════════
+echo "(c3) o GoTrue conta as tentativas de login quando a função está no banco:"
+OVR="$KIT_DIR/supabase-single-server.override.yml"
+for g in PASSWORD MFA; do
+  check "gancho de $g nasce desligado e segue a chave do .env" \
+    grep -qF "GOTRUE_HOOK_${g}_VERIFICATION_ATTEMPT_ENABLED: \"\${LIMITE_DE_TENTATIVAS_NO_AUTH:-false}\"" "$OVR"
+  check "gancho de $g aponta para a função da migration" \
+    grep -qF "GOTRUE_HOOK_${g}_VERIFICATION_ATTEMPT_URI: \"pg-functions://postgres/public/fn_limite_de_tentativas_do_auth\"" "$OVR"
+done
+check "a função do gancho é a do baseline" \
+  grep -qF 'function public.fn_limite_de_tentativas_do_auth(event jsonb)' "$KIT_DIR/../supabase/baseline.sql"
+limite() { PROJECT_DIR="$PROJ" SINGLE_SERVER=1 SUPABASE_DB_URL=postgresql://x@supabase-db/postgres kit "${1:-sincronizar_limite_de_tentativas_do_gotrue}"; }
+
+env_sb_inicial; : > "$LOG"
+PSQL_LIMITE='f\n' limite; rc=$?
+check "função ausente: o gancho fica desligado e o auth não reinicia" \
+  bash -c '[ "$1" -eq 0 ] && ! grep -q LIMITE_DE_TENTATIVAS "$2" && ! grep -qF -- "--no-deps auth" "$3"' _ "$rc" "$SB/.env" "$LOG"
+PSQL_LIMITE='t\n' limite
+check "função no banco: liga" grep -qx 'LIMITE_DE_TENTATIVAS_NO_AUTH=true' "$SB/.env"
+check "e reinicia só o auth" contem "$LOG" 'compose up -d --no-deps auth'
+: > "$LOG"; PSQL_LIMITE='t\n' limite
+check "rodar de novo não reinicia o auth (idempotente)" nao_contem "$LOG" '--no-deps auth'
+PSQL_LIMITE=falha limite; rc=$?
+check "banco que não respondeu não muda o valor" \
+  bash -c '[ "$1" -eq 0 ] && grep -qx "LIMITE_DE_TENTATIVAS_NO_AUTH=true" "$2"' _ "$rc" "$SB/.env"
+PSQL_LIMITE='f\n' limite
+check "banco restaurado sem a função: desliga" grep -qx 'LIMITE_DE_TENTATIVAS_NO_AUTH=false' "$SB/.env"
+check "e reinicia o auth" contem "$LOG" '--no-deps auth'
+
+# O update.sh anterior relê o _common.sh e chama religar_o_supabase depois do
+# baseline: é o corpo novo dela que entrega isto já na atualização que o traz.
+env_sb_inicial; : > "$LOG"
+PSQL_LIMITE='t\n' PS_NOMES='peca\n' limite 'PARADOS=peca; religar_o_supabase'
+check "religar as peças depois do banco liga o limite" grep -qx 'LIMITE_DE_TENTATIVAS_NO_AUTH=true' "$SB/.env"
 
 # ════════════════════════════════════════════════════════════════════════════
 echo "(d) o update.sh leva o Supabase à versão pinada:"
