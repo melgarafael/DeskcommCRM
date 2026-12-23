@@ -16353,5 +16353,13 @@
   "Arraste o arquivo aqui ou clique para escolher": "Drag the file here or click to choose",
   "Solte o arquivo aqui": "Drop the file here",
   "Mídia anexada": "Attached media",
-  "Não foi possível carregar a prévia do arquivo.": "Could not load the file preview."
+  "Não foi possível carregar a prévia do arquivo.": "Could not load the file preview.",
+  "A IA pode ler este campo": "The AI can read this field",
+  "Ligado, o valor deste campo pode chegar ao assistente de IA: no follow-up escrito por IA e na leitura que o agente faz do negócio. Desligado, o valor fica só no card. Desligado por padrão.": "When on, this field's value can reach the AI assistant: in AI-written follow-ups and when the agent reads the deal. When off, the value stays only on the card. Off by default.",
+  "A IA preenche este campo": "The AI fills in this field",
+  "Quando e como preencher": "When and how to fill it in",
+  "Ex.: quando o cliente disser o bairro da obra": "E.g.: when the customer mentions the neighborhood of the job site",
+  "Ligado, o assistente recebe a instrução de gravar neste campo o que o cliente contar na conversa. Ele vê a chave, o tipo, as opções e o valor atual — inclusive quando o campo está vazio — e é orientado a não sobrescrever o que uma pessoa da equipe escreveu; essa regra é instrução ao modelo, não uma trava no banco. Desligado por padrão.": "When on, the assistant is told to save in this field what the customer says in the conversation. It sees the key, the type, the options and the current value — even when the field is empty — and is told not to overwrite what a team member wrote; that rule is an instruction to the model, not a lock in the database. Off by default.",
+  "Só tem efeito quando a versão publicada do agente já traz a ferramenta crm_update_lead; esta opção não acrescenta ferramenta ao agente.": "Only takes effect when the agent's published version already includes the crm_update_lead tool; this option does not add a tool to the agent.",
+  "Buscar por nome ou etapa…": "Search by name or stage…"
 }
