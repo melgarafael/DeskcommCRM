@@ -47,7 +47,7 @@ import {
   listaRetornosNoCrm,
 } from "@/lib/followup/retorno-crm";
 import { duracaoLegivel } from "@/lib/followup/retorno";
-import { ApiError } from "@/lib/api/types";
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { encerraDemanda } from "@/lib/leads/encerramento";
 import { carregaRadarDeRisco } from "@/lib/leads/radar-de-risco";
 import { contatoDoNegocio } from "@/lib/operacao/modelos-de-mensagem";
@@ -663,7 +663,7 @@ export const crmEnrollFollowupFlow: McpToolDefinition<typeof inscreverShape> = {
       // Recusa de negócio vira RESPOSTA. Só falha de infraestrutura sobe como
       // exceção — o wrapper do runtime a devolve como `{ error }` e o audit
       // marca a chamada como malsucedida.
-      if (r.status >= 500) throw new ApiError(r.status, r.code, undefined, ctx.requestId, r.message);
+      if (r.status >= 500) throw new FalhaExplicada(r.status, r.code, undefined, ctx.requestId, r.message);
       return {
         inscrito: false,
         motivo: r.code,
