@@ -22,6 +22,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { redigirMensagemDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
+import { lerAvisosEmJanelas } from "@/lib/ai/avisos-em-janelas";
 import { STATUS_ENCERRADOS_LISTA } from "@/lib/inbox/comando-da-conversa";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { nomeDoCanal } from "@/lib/channels/estado";
@@ -137,7 +138,11 @@ export type NomesDaEquipe = (ids: string[]) => Promise<Map<string, string | null
 
 export interface EntradaDaOperacao {
   db: SupabaseClient;
+  /** O servidor: só marca a data em que a janela de avisos termina (`lerAvisosEmJanelas`). */
+  admin: SupabaseClient;
   orgId: string;
+  /** Quem lê; `null` no relatório da organização, que não leva aviso com destinatário. */
+  userId: string | null;
   dia: string;
   fuso: string;
   config: ConfiguracaoDaOperacao;
@@ -201,7 +206,7 @@ function contatoDaLinha(id: string | null, c: ContatoLido | undefined): ContatoD
 }
 
 export async function montarOperacaoDoDia(entrada: EntradaDaOperacao): Promise<OperacaoDoDia> {
-  const { db, orgId, dia, fuso, config } = entrada;
+  const { db, admin, orgId, userId, dia, fuso, config } = entrada;
   const agora = entrada.agora ?? new Date();
   const { inicio, fim } = limitesDoDia(dia, fuso);
   const ini = inicio.toISOString();
@@ -447,18 +452,18 @@ export async function montarOperacaoDoDia(entrada: EntradaDaOperacao): Promise<O
   );
 
   type AvisoLido = { id: string; kind: string; title: string; severity: string; created_at: string };
-  const avisosLidos: AvisoLido[] = !estadoDoMomento ? [] : exigir<AvisoLido[]>(
-    "avisos abertos",
-    await db
-      .from("agent_inbox_items")
-      .select("id, kind, title, severity, created_at")
-      .eq("organization_id", orgId)
-      .eq("status", "open")
-      .in("kind", [...AVISOS_DE_FALHA])
-      .order("created_at", { ascending: false })
-      .limit(TETO_POR_SECAO),
-  );
-  tetado("avisos", avisosLidos.length);
+  let avisosLidos: AvisoLido[] = [];
+  if (estadoDoMomento) {
+    const lidos = await lerAvisosEmJanelas<AvisoLido>(
+      { sessao: db, admin },
+      { orgId, userId, status: "open", kinds: AVISOS_DE_FALHA },
+      { colunas: "id, kind, title, severity, created_at", janelas: 1, parar: TETO_POR_SECAO },
+    );
+    if (lidos.erro) throw new LeituraDaOperacaoError("avisos abertos", lidos.erro);
+    avisosLidos = lidos.linhas;
+    // Há avisos além da janela examinada, ou a lista encheu: a tela diz que há mais.
+    if (!lidos.completo || avisosLidos.length >= TETO_POR_SECAO) truncado.push("avisos");
+  }
 
   // ── 7. Hidratar: contatos, números, resumos, próximas ações, conversas dos negócios ──
   const negocios = [...ganhos, ...perdidos, ...emProposta];
