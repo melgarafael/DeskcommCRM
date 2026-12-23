@@ -99152,20 +99152,13 @@ begin
       and sent_on_behalf_of_user_id is null
       and media_url is null
       and media_storage_path is null
-      -- 9792: conversa, contato e canal da organização da linha, e conversa que a pessoa
-      -- vê (a subconsulta roda com a `conversations_select` de quem escreve).
+      -- 9792: conversa da organização da linha, e que a pessoa vê (a subconsulta roda com
+      -- a `conversations_select` de quem escreve). O contato e o canal são conferidos por
+      -- `fn_contato_e_canal_da_organizacao_da_linha`.
       and exists (
         select 1 from public.conversations c
          where c.id = messages.conversation_id
            and c.organization_id = messages.organization_id
-           and (c.contact_id = messages.contact_id or exists (
-             select 1 from public.contacts ct
-              where ct.id = messages.contact_id
-                and ct.organization_id = messages.organization_id))
-           and (c.channel_session_id = messages.channel_session_id or exists (
-             select 1 from public.channel_sessions cs
-              where cs.id = messages.channel_session_id
-                and cs.organization_id = messages.organization_id))
       )
     );
   drop policy if exists papel_minimo_update on public.messages;
@@ -99305,6 +99298,54 @@ create trigger trg_contacts_foto_so_pelo_servidor_ao_criar
   for each row
   when (new.avatar_storage_path is not null)
   execute function public.fn_contacts_foto_so_pelo_servidor();
+
+-- ─── 4. O contato e o canal são da organização da linha ─────────────────────
+--
+-- Vale para a conversa e para a mensagem que a sessão grava. `security definer`: a
+-- ficha pode estar fora do recorte de quem só participa da conversa, e a pergunta aqui
+-- é só de quem ela é. `after`: a RLS decide a linha primeiro. Na conversa, só quando
+-- uma das três colunas muda; na mensagem existente elas são do servidor
+-- (`fn_messages_sessao_so_altera_o_que_e_seu`).
+create or replace function public.fn_contato_e_canal_da_organizacao_da_linha()
+returns trigger language plpgsql security definer
+set search_path = '' as $$
+begin
+  if not exists (
+    select 1 from public.contacts ct
+     where ct.id = new.contact_id and ct.organization_id = new.organization_id
+  ) or not exists (
+    select 1 from public.channel_sessions cs
+     where cs.id = new.channel_session_id and cs.organization_id = new.organization_id
+  ) then
+    raise exception 'contato_e_canal_da_organizacao_da_linha' using errcode = '42501';
+  end if;
+  return null;
+end $$;
+revoke execute on function public.fn_contato_e_canal_da_organizacao_da_linha() from public, anon, authenticated, service_role;
+
+-- A `when` é avaliada com o papel de quem grava: o caminho do servidor segue sem custo.
+drop trigger if exists trg_conversations_contato_e_canal_ao_criar on public.conversations;
+create trigger trg_conversations_contato_e_canal_ao_criar
+  after insert on public.conversations
+  for each row
+  when (current_user in ('authenticated', 'anon'))
+  execute function public.fn_contato_e_canal_da_organizacao_da_linha();
+
+drop trigger if exists trg_conversations_contato_e_canal on public.conversations;
+create trigger trg_conversations_contato_e_canal
+  after update on public.conversations
+  for each row
+  when (current_user in ('authenticated', 'anon')
+    and (old.organization_id, old.contact_id, old.channel_session_id)
+      is distinct from (new.organization_id, new.contact_id, new.channel_session_id))
+  execute function public.fn_contato_e_canal_da_organizacao_da_linha();
+
+drop trigger if exists trg_messages_contato_e_canal_ao_criar on public.messages;
+create trigger trg_messages_contato_e_canal_ao_criar
+  after insert on public.messages
+  for each row
+  when (current_user in ('authenticated', 'anon'))
+  execute function public.fn_contato_e_canal_da_organizacao_da_linha();
 
 notify pgrst, 'reload schema';
 

@@ -1,12 +1,11 @@
--- manifest: **A mensagem criada pela sessão é da conversa que a pessoa vê, e a exclusão de histórico é do servidor.** `papel_minimo_insert` de `messages` confere que conversa, contato e canal são da organização da linha e que a conversa é visível para quem escreve, participante incluído; mensagens e conversas são apagadas só pelo servidor; `fn_apagar_contato_com_historico` é `security definer` e confere papel, suporte, segundo fator e visibilidade; o caminho da foto do contato é gravado pelo servidor.
+-- manifest: **A mensagem criada pela sessão é da conversa que a pessoa vê, e a exclusão de histórico é do servidor.** `papel_minimo_insert` de `messages` confere que a conversa é da organização da linha e visível para quem escreve, participante incluído; `fn_contato_e_canal_da_organizacao_da_linha` confere que o contato e o canal de `conversations` e de `messages` gravados pela sessão são da organização da linha; mensagens e conversas são apagadas só pelo servidor; `fn_apagar_contato_com_historico` é `security definer` e confere papel, suporte, segundo fator e visibilidade; o caminho da foto do contato é gravado pelo servidor.
 --
 -- ─── 1. A mensagem nasce na conversa que a pessoa vê ────────────────────────
 --
 -- A subconsulta em `conversations` roda com a RLS de quem escreve: a regra de
 -- visibilidade é a `conversations_select`, a mesma da tela, e já traz o dono, o
 -- modo da empresa, o setor e a participação no atendimento conjunto.
--- O contato e o canal são, no caso comum, os da própria conversa, e aí não há
--- segunda leitura: a ficha pode estar fora do recorte de quem só participa.
+-- O contato e o canal são conferidos pelo gatilho da seção 4.
 drop policy if exists papel_minimo_insert on public.messages;
 create policy papel_minimo_insert on public.messages
   as restrictive for insert to authenticated
@@ -23,14 +22,6 @@ create policy papel_minimo_insert on public.messages
       select 1 from public.conversations c
        where c.id = messages.conversation_id
          and c.organization_id = messages.organization_id
-         and (c.contact_id = messages.contact_id or exists (
-           select 1 from public.contacts ct
-            where ct.id = messages.contact_id
-              and ct.organization_id = messages.organization_id))
-         and (c.channel_session_id = messages.channel_session_id or exists (
-           select 1 from public.channel_sessions cs
-            where cs.id = messages.channel_session_id
-              and cs.organization_id = messages.organization_id))
     )
   );
 
@@ -167,5 +158,53 @@ create trigger trg_contacts_foto_so_pelo_servidor_ao_criar
   for each row
   when (new.avatar_storage_path is not null)
   execute function public.fn_contacts_foto_so_pelo_servidor();
+
+-- ─── 4. O contato e o canal são da organização da linha ─────────────────────
+--
+-- Vale para a conversa e para a mensagem que a sessão grava. `security definer`: a
+-- ficha pode estar fora do recorte de quem só participa da conversa, e a pergunta aqui
+-- é só de quem ela é. `after`: a RLS decide a linha primeiro. Na conversa, só quando
+-- uma das três colunas muda; na mensagem existente elas são do servidor
+-- (`fn_messages_sessao_so_altera_o_que_e_seu`).
+create or replace function public.fn_contato_e_canal_da_organizacao_da_linha()
+returns trigger language plpgsql security definer
+set search_path = '' as $$
+begin
+  if not exists (
+    select 1 from public.contacts ct
+     where ct.id = new.contact_id and ct.organization_id = new.organization_id
+  ) or not exists (
+    select 1 from public.channel_sessions cs
+     where cs.id = new.channel_session_id and cs.organization_id = new.organization_id
+  ) then
+    raise exception 'contato_e_canal_da_organizacao_da_linha' using errcode = '42501';
+  end if;
+  return null;
+end $$;
+revoke execute on function public.fn_contato_e_canal_da_organizacao_da_linha() from public, anon, authenticated, service_role;
+
+-- A `when` é avaliada com o papel de quem grava: o caminho do servidor segue sem custo.
+drop trigger if exists trg_conversations_contato_e_canal_ao_criar on public.conversations;
+create trigger trg_conversations_contato_e_canal_ao_criar
+  after insert on public.conversations
+  for each row
+  when (current_user in ('authenticated', 'anon'))
+  execute function public.fn_contato_e_canal_da_organizacao_da_linha();
+
+drop trigger if exists trg_conversations_contato_e_canal on public.conversations;
+create trigger trg_conversations_contato_e_canal
+  after update on public.conversations
+  for each row
+  when (current_user in ('authenticated', 'anon')
+    and (old.organization_id, old.contact_id, old.channel_session_id)
+      is distinct from (new.organization_id, new.contact_id, new.channel_session_id))
+  execute function public.fn_contato_e_canal_da_organizacao_da_linha();
+
+drop trigger if exists trg_messages_contato_e_canal_ao_criar on public.messages;
+create trigger trg_messages_contato_e_canal_ao_criar
+  after insert on public.messages
+  for each row
+  when (current_user in ('authenticated', 'anon'))
+  execute function public.fn_contato_e_canal_da_organizacao_da_linha();
 
 notify pgrst, 'reload schema';

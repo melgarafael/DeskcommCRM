@@ -257,7 +257,7 @@ describe("WEBJS em GRUPO: o envio grava o id intacto, como o eco de grupo", () =
       indiceUnicoMensagem: true,
     });
     banco = supabase as unknown as typeof banco;
-  return { supabase, messages: mensagens };
+    return { supabase, messages: mensagens };
   }
 
   function wahaRespondendo(serializado: string) {

@@ -1,12 +1,13 @@
 /**
  * 9792 — A MENSAGEM NASCE NA CONVERSA QUE A PESSOA VÊ, E O HISTÓRICO É APAGADO PELO SERVIDOR.
  *
- * Três regras, medidas com a sessão da pessoa (papel `authenticated` + claims):
+ * Quatro regras, medidas com a sessão da pessoa (papel `authenticated` + claims):
  *   1. criar mensagem: conversa, contato e canal da organização da linha, e a conversa
  *      visível para quem escreve — dono, modo da empresa ou participação;
  *   2. mensagem e conversa são apagadas só pelo servidor; a exclusão do contato, com o
  *      papel da tela, continua levando o histórico dele inteiro;
- *   3. o caminho da foto do contato é gravado só pelo servidor.
+ *   3. o caminho da foto do contato é gravado só pelo servidor;
+ *   4. a conversa gravada pela sessão tem contato e canal da organização da linha.
  *
  * Cada recusa tem o par que passa. Cada caso roda numa transação desfeita. ANA é
  * `agent` nas DUAS organizações: assim a recusa por organização não se confunde com a
@@ -96,6 +97,7 @@ const excluir = (contato: string, org = ORG_A) =>
   `select public.fn_apagar_contato_com_historico('${contato}', '${org}') as saiu \\gset
    select 'R:' || :'saiu' || '|' || count(*) from public.contacts where id = '${contato}';`;
 
+const RECUSA_DO_VINCULO = "contato_e_canal_da_organizacao_da_linha";
 const COM_OPCAO_DE_ESCONDER = `update public.organizations
   set settings = settings || '{"crm":{"esconder_contatos_de_outros_vendedores":true}}'::jsonb where id = '${ORG_A}';`;
 
@@ -162,15 +164,63 @@ describe("criar mensagem: conversa, contato e canal são da organização da lin
   });
 
   it.each([
-    ["conversa", { conversation_id: CONV_B }],
+    ["conversa", { conversation_id: CONV_B }, "row-level security"],
+    ["contato", { contact_id: CONTATO_B }, RECUSA_DO_VINCULO],
+    ["canal", { channel_session_id: CANAL_B }, RECUSA_DO_VINCULO],
+  ])("%s de outra organização é recusado", (_caso, campos, recusa) => {
+    expect(rodar(pessoa(ANA), nova(ANA, campos))).toContain(recusa);
+  });
+
+  it.each([
     ["contato", { contact_id: CONTATO_B }],
     ["canal", { channel_session_id: CANAL_B }],
-  ])("%s de outra organização é recusado", (_caso, campos) => {
-    expect(rodar(pessoa(ANA), nova(ANA, campos))).toContain("row-level security");
+  ])("o %s é conferido na organização da linha, e não na conversa", (_caso, campos) => {
+    const [coluna, valor] = Object.entries(campos)[0]!;
+    const conversa = `update public.conversations set ${coluna} = '${valor}' where id = '${CONV_ANA}';`;
+    expect(rodar(pessoa(ANA), nova(ANA, campos), conversa)).toContain(RECUSA_DO_VINCULO);
   });
 
   it("outro contato e outro canal da mesma organização passam", () => {
     expect(rodar(pessoa(ANA), nova(ANA, { contact_id: CONTATO_BETO, channel_session_id: CANAL_A2 }))).toBe("1");
+  });
+});
+
+describe("gravar conversa: contato e canal são da organização da linha", () => {
+  const mudar = (set: string) => linhas(`update public.conversations set ${set} where id = '${CONV_ANA}'`);
+  const criar = (contato: string, canal: string) => linhas(
+    `insert into public.conversations (organization_id, contact_id, channel_session_id, status, assigned_to_user_id, assignee_kind)
+     values ('${ORG_A}', '${contato}', '${canal}', 'closed', '${BETO}', 'user')`,
+  );
+
+  // BETO é só da organização A; ANA é das duas.
+  it.each([
+    ["contato", CONTATO_B, CANAL_A2],
+    ["canal", CONTATO_BETO, CANAL_B],
+  ])("criar com %s de outra organização é recusado; com os da linha, cria", (_caso, contato, canal) => {
+    expect(rodar(pessoa(BETO), criar(contato, canal))).toContain(RECUSA_DO_VINCULO);
+    expect(rodar(pessoa(BETO), criar(CONTATO_BETO, CANAL_A2))).toBe("1");
+  });
+
+  it.each([
+    ["contato", `contact_id = '${CONTATO_B}'`, `contact_id = '${CONTATO_BETO}', channel_session_id = '${CANAL_A2}'`],
+    ["canal", `channel_session_id = '${CANAL_B}'`, `channel_session_id = '${CANAL_A2}'`],
+  ])("trocar o %s: o de outra organização é recusado; o da mesma passa", (_caso, deFora, daMesma) => {
+    expect(rodar(pessoa(ANA), mudar(deFora))).toContain(RECUSA_DO_VINCULO);
+    expect(rodar(pessoa(ANA), mudar(daMesma))).toBe("1");
+  });
+
+  it("trocar só a organização da conversa é recusado; com contato e canal dela, passa", () => {
+    expect(rodar(pessoa(ANA), mudar(`organization_id = '${ORG_B}'`))).toContain(RECUSA_DO_VINCULO);
+    const livre = `delete from public.messages where conversation_id = '${CONV_B}';
+      delete from public.conversations where id = '${CONV_B}';`;
+    expect(rodar(pessoa(ANA), mudar(
+      `organization_id = '${ORG_B}', contact_id = '${CONTATO_B}', channel_session_id = '${CANAL_B}'`,
+    ), livre)).toBe("1");
+  });
+
+  it("CONTROLE: mudar o resto da conversa não confere contato nem canal", () => {
+    const comContatoDeFora = `update public.conversations set contact_id = '${CONTATO_B}' where id = '${CONV_ANA}';`;
+    expect(rodar(pessoa(ANA), mudar("unread_count_for_assignee = 0"), comContatoDeFora)).toBe("1");
   });
 });
 
@@ -213,6 +263,17 @@ describe("o histórico é apagado pelo servidor", () => {
   it("ficha escondida pela opção da empresa não é alcançada", () => {
     expect(rodar(pessoa(ANA), excluir(CONTATO_BETO), COM_OPCAO_DE_ESCONDER)).toBe("f|0");
     expect(rodar(pessoa(BETO), excluir(CONTATO_BETO), COM_OPCAO_DE_ESCONDER)).toBe("t|0");
+  });
+
+  it("compromisso cancelado do colega: a exclusão segue a opção da agenda", () => {
+    const doColega = `insert into public.calendar_appointments
+      (organization_id, contact_id, owner_user_id, title, starts_at, ends_at, status, cancelled_at)
+      values ('${ORG_A}', '${CONTATO_ANA}', '${BETO}', 'Cancelado', now() + interval '1 day', now() + interval '25 hours', 'cancelled', now());`;
+    const agendaFechada = `update public.organizations
+      set settings = settings || '{"colegas_podem_mexer_na_agenda":false}'::jsonb where id = '${ORG_A}';`;
+    expect(rodar(pessoa(ANA), excluir(CONTATO_ANA), doColega)).toBe("t|0");
+    expect(rodar(pessoa(ANA), excluir(CONTATO_ANA), doColega + agendaFechada)).toContain("calendar_appointments");
+    expect(rodar(pessoa(GERENTE), excluir(CONTATO_ANA), doColega + agendaFechada)).toBe("t|0");
   });
 
   it("viewer e quem é de outra organização não excluem", () => {
