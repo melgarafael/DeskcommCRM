@@ -173,6 +173,19 @@ describe("persistMessageMedia", () => {
     });
   });
 
+  it.each([
+    ["AUDIO/OGG; codecs=opus", "audio/ogg; codecs=opus", "ogg"],
+    ["audio/ogg,image/png", "application/octet-stream", "bin"],
+    ["text/plain;charset=utf-8", "text/plain", "txt"],
+  ])("guarda no arquivo e na linha o tipo canônico de %j: %j", async (doCanal, tipo, extensao) => {
+    vi.mocked(fetchWahaMedia).mockResolvedValue({ buffer: Buffer.from([1]), mime: doCanal });
+    expect((await persistMessageMedia(eventRow())).status).toBe("ok");
+    expect(uploadMock).toHaveBeenCalledWith(
+      `org1/conv1/msg1.${extensao}`, expect.any(Buffer), expect.objectContaining({ contentType: tipo }),
+    );
+    expect(updateEqMock).toHaveBeenCalledWith(expect.objectContaining({ media_mime: tipo }));
+  });
+
   it("baixa, sobe pro bucket e atualiza a mensagem", async () => {
     const result = await persistMessageMedia(eventRow());
     expect(result.status).toBe("ok");

@@ -28,6 +28,7 @@ import {
   MOTIVO_SEM_LEITOR,
 } from "@/lib/messaging/media/leitura-adiada";
 import { midiaVeioDoCanal } from "@/lib/messaging/media/midia-do-canal";
+import { tipoCanonico } from "@/lib/messaging/media/tipo-canonico";
 import { storagePathFor } from "@/lib/messaging/media/types";
 import { MENSAGEM_REDIGIDA } from "@/lib/lgpd/cascata";
 import { logger } from "@/lib/logger";
@@ -197,10 +198,11 @@ export async function persistMessageMedia(row: EventRow): Promise<HandlerResult>
     return { consumer_key, status: "error", detail };
   }
 
-  const path = storagePathFor(msg.organization_id, msg.conversation_id, msg.id, media.mime);
+  const mime = tipoCanonico(media.mime);
+  const path = storagePathFor(msg.organization_id, msg.conversation_id, msg.id, mime);
   const { error: uploadErr } = await admin.storage
     .from("whatsapp-media")
-    .upload(path, media.buffer, { contentType: media.mime, upsert: true });
+    .upload(path, media.buffer, { contentType: mime, upsert: true });
   if (uploadErr) {
     if (isLastAttempt) {
       logger.error("[media-persist] upload failed permanently", {
@@ -218,7 +220,7 @@ export async function persistMessageMedia(row: EventRow): Promise<HandlerResult>
   const gravada = await markStatus("stored", {
     media_storage_path: path,
     media_size_bytes: media.buffer.byteLength,
-    media_mime: media.mime,
+    media_mime: mime,
   });
   if (!gravada) {
     // A mensagem foi anonimizada enquanto a mídia descia. A cascata já apagou

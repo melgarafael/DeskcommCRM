@@ -37,6 +37,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
+import { cabecalhosDoArquivo } from "@/lib/messaging/media/midia-no-navegador";
 import {
   aceiteDoRiscoRegistrado,
   lerConfiguracaoDoAceiteDoRiscoNoQr,
@@ -195,6 +196,6 @@ export async function GET(
   const buf = await upstream.arrayBuffer();
   return comIdDaRequisicao(new NextResponse(buf, {
     status: 200,
-    headers: { "content-type": ct, "cache-control": "no-store, max-age=0" },
+    headers: { ...cabecalhosDoArquivo(ct), "cache-control": "no-store, max-age=0" },
   }), _req);
 }

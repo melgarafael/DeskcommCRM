@@ -265,3 +265,51 @@ describe("mídia da mensagem respeita o namespace autorizado", () => {
     },
   );
 });
+
+describe("tipo do arquivo na resposta", () => {
+  const casos: Array<[string, string, string | null]> = [
+    ["image/png", "image/png", null],
+    ["IMAGE/JPEG", "image/jpeg", null],
+    ["application/pdf", "application/pdf", null],
+    ["audio/ogg; codecs=opus", "audio/ogg; codecs=opus", null],
+    ["video/mp4", "video/mp4", null],
+    ["image/svg+xml", "image/svg+xml", "attachment"],
+    ["text/html", "text/html", "attachment"],
+    ["application/xml", "application/xml", "attachment"],
+    ["audio/ogg,image/png", "application/octet-stream", "attachment"],
+    ["audio/ogg;codecs=opus,image/png", "application/octet-stream", "attachment"],
+    ["audio/ogg image/png", "application/octet-stream", "attachment"],
+    ["audio/ogg\r\nimage/png", "application/octet-stream", "attachment"],
+    ["", "application/octet-stream", "attachment"],
+  ];
+
+  it.each(casos)("enviada por endereço, tipo da linha %j → %j, %j", async (mime, tipo, anexo) => {
+    Object.assign(estado.mensagem, {
+      media_storage_path: null, media_url: "https://cdn.exemplo.test/arquivo", media_mime: mime,
+      direction: "outbound", sent_via: "user",
+    });
+    const resposta = await pedir();
+    expect(resposta.status).toBe(200);
+    expect(resposta.headers.get("content-type")).toBe(tipo);
+    const disposicao = resposta.headers.get("content-disposition");
+    if (anexo) expect(disposicao).toMatch(/^attachment/);
+    else expect(disposicao).toBeNull();
+  });
+
+  it.each(casos)("vinda do canal, que responde %j → %j, %j", async (mime, tipo, anexo) => {
+    Object.assign(estado.mensagem, { media_storage_path: null, media_mime: "image/png" });
+    estado.buscarNoCanal.mockResolvedValueOnce({ buffer: Buffer.from("canal"), mime });
+    const resposta = await pedir();
+    expect(resposta.status).toBe(200);
+    expect(resposta.headers.get("content-type")).toBe(tipo);
+    expect(resposta.headers.get("content-disposition")).toBe(anexo);
+  });
+
+  it.each(casos)("guardada no Storage, tipo %j: abre na aba só o que a lista nomeia (%j, %j)", async (mime, _tipo, anexo) => {
+    estado.mensagem.media_mime = mime;
+    expect((await pedir()).status).toBe(302);
+    const opcoes = estado.assinar.mock.calls[0]![2];
+    if (anexo) expect(opcoes?.download).toBeTruthy();
+    else expect(opcoes).toBeUndefined();
+  });
+});

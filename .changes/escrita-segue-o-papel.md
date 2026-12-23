@@ -11,6 +11,8 @@ negócios e no espelho dos modelos de mensagem, com a mesma regra das telas.
 
 A mensagem criada por uma pessoa fica sempre no nome dela, e só ela muda o próprio
 texto. O arquivo enviado na conversa é registrado pelo servidor, e a mídia enviada por
-endereço aparece na conversa a partir desse mesmo endereço.
+endereço aparece na conversa a partir desse mesmo endereço. Foto, PDF, áudio e vídeo
+abrem na tela; os outros arquivos são baixados. Na API, `media_mime` segue a forma
+`tipo/subtipo`, como `image/jpeg`.
 
 Você não precisa fazer nada: a atualização aplica a regra sozinha.

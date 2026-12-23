@@ -32,7 +32,7 @@ import { logger } from "@/lib/logger";
 import { cabecalhoDeDownload } from "@/lib/messaging/media/download-com-nome";
 import { VALIDADE_DO_LINK_DE_MIDIA_S } from "@/lib/messaging/media/link-temporario";
 import { midiaVeioDoCanal } from "@/lib/messaging/media/midia-do-canal";
-import { assinarMidiaParaONavegador, exibivelEmLinha } from "@/lib/messaging/media/midia-no-navegador";
+import { assinarMidiaParaONavegador, cabecalhosDoArquivo, exibivelEmLinha } from "@/lib/messaging/media/midia-no-navegador";
 import { nomeOriginalDaMensagem } from "@/lib/messaging/media/nome-de-arquivo";
 import { baixarMidiaExterna } from "@/lib/messaging/media/nota-de-voz-por-url";
 import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
@@ -299,19 +299,15 @@ async function responder(
       return comIdDaRequisicao(new Response(new Uint8Array(media.buffer), {
         status: 200,
         headers: {
-          "Content-Type": media.mime,
+          // O tipo que o CANAL devolveu, não só o da linha: estes bytes saem
+          // da NOSSA origem, e a regra do link assinado vale aqui também.
+          ...cabecalhosDoArquivo(media.mime),
           "Cache-Control": "private, max-age=60",
           // Mesmo nome do caminho persistido, pelo cabeçalho: aqui os bytes
           // saem da NOSSA resposta (o worker ainda não subiu pro Storage), e
           // sem isto o download desta janela perderia o nome mesmo tendo sido
           // pedido com `?baixar=1`.
-          // E o tipo que o CANAL devolveu, não só o da linha: estes bytes saem
-          // da NOSSA origem, e a regra do link assinado vale aqui também.
-          ...(nomeDoArquivo
-            ? { "Content-Disposition": cabecalhoDeDownload(nomeDoArquivo) }
-            : !exibivelEmLinha(media.mime)
-              ? { "Content-Disposition": "attachment" }
-              : {}),
+          ...(nomeDoArquivo ? { "Content-Disposition": cabecalhoDeDownload(nomeDoArquivo) } : {}),
           "X-Request-Id": requestId,
         },
       }), requestId);
