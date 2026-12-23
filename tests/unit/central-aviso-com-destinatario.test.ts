@@ -61,6 +61,7 @@ function casaOr(linha: Linha, filtro: string): boolean {
 
 /** `foraDaVista`: os ids que a policy não devolve à sessão. O servidor não a tem. */
 let foraDaVista: string[] = [];
+let contagemFalha = false;
 function cliente(ocultos: () => string[] = () => []) {
   return {
     from(nome: string) {
@@ -76,7 +77,9 @@ function cliente(ocultos: () => string[] = () => []) {
         const linhas = alvo();
         if (patch) for (const l of linhas) Object.assign(l, patch);
         return soContar
-          ? { data: null, count: linhas.length, error: null }
+          ? contagemFalha
+            ? { data: null, count: null, error: { message: "statement timeout" } }
+            : { data: null, count: linhas.length, error: null }
           : { data: linhas.map((l) => ({ ...l })), error: null };
       };
       const cadeia = {
@@ -151,6 +154,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   semear();
   foraDaVista = [];
+  contagemFalha = false;
   vi.mocked(createAdminClient).mockImplementation(() => cliente() as unknown as ReturnType<typeof createAdminClient>);
   vi.mocked(createClient).mockResolvedValue(autenticado() as unknown as Awaited<ReturnType<typeof createClient>>);
 });
@@ -195,5 +199,12 @@ describe("Central: o aviso com destinatário é só dele", () => {
     expect(r.status).toBe(404);
     expect((await (await resolverTodos()).json()).data).toEqual({ resolved_count: 1 });
     expect(statusDe(ID.empresa)).toBe("open");
+  });
+
+  it("contagem que falha é erro, e não zero aviso", async () => {
+    contagemFalha = true;
+    comoUsuario(ANA);
+    const r = await GET(new NextRequest("http://localhost/api/v1/ai/inbox"));
+    expect(r.status).toBe(500);
   });
 });

@@ -75,12 +75,16 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
   const data = resultados.flatMap((r) => r.data ?? []).slice(0, limit);
 
-  const { count: openCount } = await leitor
+  const { count: openCount, error: erroDaContagem } = await leitor
     .from("agent_inbox_items")
     .select("id", { count: "exact", head: true })
     .eq("organization_id", org.orgId)
     .or(visivel)
     .eq("status", "open");
+  // Contagem que falhou não é zero aviso.
+  if (erroDaContagem) {
+    return fail("internal_error", t("Falha ao carregar os avisos."), 500, { requestId });
+  }
 
   // O idioma é o de QUEM LÊ: o título do aviso de negócio parado é montado aqui,
   // com o nome do negócio resolvido ao vivo (o aviso não guarda nome — #5238).
