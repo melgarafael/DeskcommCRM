@@ -207,8 +207,8 @@ export const crmSaveOrgMemory: McpToolDefinition<typeof gravarMemoriaInputShape>
   name: "crm_save_org_memory",
   description:
     "Propõe um aprendizado que vale para toda a operação, não para um cliente só. Com " +
-    "`pendente_de_aprovacao: true` na resposta, só vale depois que uma pessoa aprova em " +
-    "IA › Memória: até lá, não a trate como regra. Com `false`, já vale. " +
+    "`pendente_de_aprovacao: true`, só vale depois que uma pessoa aprova em " +
+    "IA › Memória; com `false`, já vale. " +
     "Quando o conteúdo tem prazo (programação da semana, promoção do mês), mande `valido_ate`; " +
     "depois dessa data ele deixa de ser lido sozinho.",
   inputSchema: gravarMemoriaInputShape,

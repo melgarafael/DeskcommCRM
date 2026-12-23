@@ -104,7 +104,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_knowledge_sources": { tokens: 86, motivo: BASE },
   "crm_list_improvement_proposals": { tokens: 85, motivo: BASE },
   "crm_get_org_memory": { tokens: 114, motivo: BASE },
-  "crm_save_org_memory": { tokens: 296, motivo: "+11 da descrição que diz que a anotação nasce pendente e só vale depois que uma pessoa aprova; medida em 2026-12-23" },
+  "crm_save_org_memory": { tokens: 296, motivo: "a descrição diz que `pendente_de_aprovacao` decide se a anotação já vale ou espera uma pessoa aprovar; medida em 2026-12-23" },
   // Editar os assistentes de IA (só admin, por um aplicativo conectado como o
   // ChatGPT). Pesam aqui porque a cerca mede `allTools` inteira; no turno do
   // agente nenhuma é montada (`apenasHumano`, `lib/ai/runtime/tools.ts`).
