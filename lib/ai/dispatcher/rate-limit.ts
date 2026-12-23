@@ -217,6 +217,33 @@ export async function peekRateLimit(bucket: string, windowSec: number): Promise<
 }
 
 /**
+ * Devolve UMA contagem que `checkRateLimit` reservou — o par de quem reserva a
+ * vaga ANTES da operação e só a gasta se ela falhar.
+ *
+ * Contador que desce abaixo de zero (a janela virou entre a reserva e a
+ * devolução) é apagado: deixá-lo daria folga à janela nova, numa chave sem TTL.
+ */
+export async function devolverRateLimit(bucket: string, windowSec: number): Promise<void> {
+  const key = `${bucket}:${Math.floor(Date.now() / (windowSec * 1000))}`;
+  const emMemoria = _memBuckets.get(key);
+  if (emMemoria && emMemoria.count > 0) {
+    // A reserva só está na memória quando a escrita no Redis não valeu.
+    emMemoria.count -= 1;
+    return;
+  }
+  const redis = getRedis();
+  if (!redis) return;
+  try {
+    if ((await redis.decr(key)) < 0) await redis.del(key);
+  } catch (err) {
+    logger.warn("[ai-dispatcher.rate-limit] redis decr da devolução falhou", {
+      error: err instanceof Error ? err.message : String(err),
+      bucket,
+    });
+  }
+}
+
+/**
  * PENALIDADE COM PRAZO — o contador de janela fixa não sabe expressar
  * "bloqueado pelos próximos 30 minutos a partir de AGORA".
  *

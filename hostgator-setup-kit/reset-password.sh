@@ -23,3 +23,5 @@ curl -fsS -X PUT "${NEXT_PUBLIC_SUPABASE_URL}/auth/v1/admin/users/${uid}" \
   -d "{\"password\":\"${pw}\"}" >/dev/null \
   && c_grn "✓ senha redefinida para $EMAIL" \
   || die "Falha ao redefinir. Confira a service_role key."
+# As falhas contadas com a senha antiga não seguram a nova.
+psql_run -c "delete from public.auth_tentativas where user_id = '${uid}' and tipo = 'senha'" >/dev/null 2>&1 || true

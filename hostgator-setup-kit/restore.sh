@@ -486,6 +486,9 @@ if [ "${SINGLE_SERVER:-0}" = "1" ]; then
   fi
 fi
 
+# O dump pode ser de uma versão sem a função que o serviço de login consulta.
+sincronizar_limite_de_tentativas_do_gotrue
+
 [ -z "$motivo" ] || die "Restauração INCOMPLETA: $motivo."
 
 if [ -n "$NUVEM" ]; then
