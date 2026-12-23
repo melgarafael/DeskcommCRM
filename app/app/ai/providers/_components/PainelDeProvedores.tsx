@@ -901,6 +901,9 @@ function CartaoDoPonto({
   // A escolha incompleta não sai daqui: a porta de escrita recusa (422) e a
   // escada cairia para o degrau seguinte — o cartão evita os dois.
   const faltouEndereco = modeloLivre && baseUrl.trim() === "";
+  // O serviço compatível de par fechado (os pontos de embedding) lê o endereço
+  // da credencial `custom`: sem chave escolhida, nada a cumpre.
+  const faltouChave = opcaoNaTela?.provider === "custom" && !modeloLivre && credentialId === "";
 
   async function salvar() {
     setSalvando(true);
@@ -1137,7 +1140,7 @@ function CartaoDoPonto({
           <div className="sm:col-span-2">
             <Button
               size="sm"
-              disabled={salvando || !modelId || faltouEndereco}
+              disabled={salvando || !modelId || faltouEndereco || faltouChave}
               onClick={() => void salvar()}
               data-testid={`salvar-${ponto.id}`}
             >
@@ -1146,6 +1149,11 @@ function CartaoDoPonto({
             {faltouEndereco && (
               <p className="mt-1 text-xs text-amber-700 dark:text-amber-500">
                 {t("Informe o endereço do serviço para salvar esta escolha.")}
+              </p>
+            )}
+            {faltouChave && (
+              <p className="mt-1 text-xs text-amber-700 dark:text-amber-500">
+                {t("Escolha a chave do serviço para salvar esta escolha. Ela é cadastrada em Credenciais, como provedor personalizado.")}
               </p>
             )}
           </div>

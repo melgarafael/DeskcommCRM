@@ -98,7 +98,7 @@ const REAL = {
     platformMessageId: "wamid.ABC",
     direction: "incoming",
     text: "hola",
-    attachments: [{ type: "image", url: "https://api.exemplo.invalid/m/1" }],
+    attachments: [{ type: "image", url: "https://zernio.com/api/v1/whatsapp/media/abc123" }],
     sender: { phoneNumber: "+595991733685", name: "Marcelo", businessScopedUserId: "PY.138367" },
     sentAt: "2026-08-08T01:00:00.000Z",
     isRead: false,

@@ -1,5 +1,5 @@
 import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
-import { ERRO_SEM_CANAL, ehSemCanalDeAtendimento } from "@/lib/atendimento/erro-de-canal";
+import { ERRO_SEM_CANAL, ehSemCanalDeAtendimento, mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
 import { assertServiceBoundarySupabase } from "@/lib/atendimento/origem";
 import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
 /**
@@ -61,9 +61,20 @@ export type EnrollFollowupErr = {
 export type EnrollFollowupResult = EnrollFollowupOk | EnrollFollowupErr;
 
 /**
- * A inscrição que não concluiu por falha interna (o banco não respondeu). A
- * causa fica no log, com o `request_id` do pedido; quem chamou recebe o que
- * fazer, igual em todas as portas (API, automação, ferramenta do MCP).
+ * O banco RECUSOU por regra, e não por instabilidade: violação de integridade
+ * (classe 23 do SQLSTATE) ou `raise exception` de uma função nossa (classe P0).
+ * Repetir o mesmo pedido dá a mesma recusa.
+ */
+const RECUSA_POR_REGRA_DO_BANCO = /^(23|P0)/;
+
+/** Erro com NOME (`service_boundary_stale`): a recusa que quem chama reconhece pelo nome. */
+const NOME_DE_RECUSA = /^[a-z][a-z0-9_]{0,60}$/;
+
+/**
+ * A inscrição que não concluiu por motivo interno. A causa fica no log, com o
+ * `request_id` do pedido; quem chamou recebe o que fazer, igual em todas as
+ * portas (API, automação, ferramenta do MCP): tentar de novo quando o banco não
+ * respondeu, conferir o pedido quando o banco recusou por regra.
  */
 function falhaDaInscricao(
   input: Pick<EnrollFollowupInput, "organizationId" | "requestId">,
@@ -77,13 +88,16 @@ function falhaDaInscricao(
     error: (causa?.message ?? "sem detalhe").slice(0, 500),
     ...(causa?.code ? { code: causa.code } : {}),
   });
+  const investigar = `informe o request_id ${input.requestId} a quem administra a instalação (o detalhe fica no log do servidor).`;
   return {
     ok: false,
     code: "internal_error",
     status: 500,
-    message:
-      "Não foi possível concluir a inscrição agora, e o motivo não está no seu pedido. Tente de novo em instantes; " +
-      `se repetir, informe o request_id ${input.requestId} a quem administra a instalação (o detalhe fica no log do servidor).`,
+    message: RECUSA_POR_REGRA_DO_BANCO.test(causa?.code ?? "")
+      ? "A inscrição foi recusada por uma regra de dados do banco, e repetir o mesmo pedido não muda o resultado. " +
+        `Confira se o fluxo e o contato continuam existindo e ativos; se estiver tudo certo, ${investigar}`
+      : "Não foi possível concluir a inscrição agora, e o motivo não está no seu pedido. Tente de novo em instantes; " +
+        `se repetir, ${investigar}`,
   };
 }
 
@@ -164,11 +178,15 @@ export async function enrollFollowupFlow(
     if (!agent) return { ok: false, code: "not_found", message: "Agente não encontrado.", status: 404 };
     agentId = input.agentId;
   } else {
-    agentId = await resolveAgentForAutomaticTrigger(
-      createSupabaseFollowupGateDb(supabase),
-      organizationId,
-      pointerId,
-    );
+    try {
+      agentId = await resolveAgentForAutomaticTrigger(
+        createSupabaseFollowupGateDb(supabase),
+        organizationId,
+        pointerId,
+      );
+    } catch (erro) {
+      return falhaDaInscricao(input, "agente_do_fluxo", erro as { message?: string; code?: string } | null);
+    }
   }
 
   // #3923 — SEM CANAL CONECTADO, ISSO NÃO É UM BUG: É UM ESTADO.
@@ -179,8 +197,9 @@ export async function enrollFollowupFlow(
   // nascer —, então o que muda é só o reconhecimento: a mesma régua de
   // `lib/contacts/conversa-ao-criar.ts` (mensagem `service_channel_not_found`),
   // devolvida como erro tratado para a rota montar o envelope e a tela dizer o
-  // que fazer. Qualquer OUTRO erro segue propagando: não é desta fatia decidir
-  // que 500 virou 4xx.
+  // que fazer. Outra recusa COM NOME (a fronteira que mudou, o contato que não
+  // pode ser atendido) segue propagando: quem chama a reconhece pelo nome. O que
+  // sobra é o banco que não respondeu, e sai como falha interna.
   let boundary: ServiceBoundary;
   try {
     boundary = input.resolveServiceBoundary
@@ -188,20 +207,28 @@ export async function enrollFollowupFlow(
       : await beginServiceAtOrigin(supabase, organizationId, contactId);
     if (input.resolveServiceBoundary) await assertServiceBoundarySupabase(supabase, boundary);
   } catch (erro) {
-    if (!ehSemCanalDeAtendimento(erro)) throw erro;
-    return {
-      ok: false,
-      code: ERRO_SEM_CANAL,
-      message: MENSAGEM_SEM_NUMERO_CONECTADO,
-      status: 409,
-    };
+    if (ehSemCanalDeAtendimento(erro)) {
+      return {
+        ok: false,
+        code: ERRO_SEM_CANAL,
+        message: MENSAGEM_SEM_NUMERO_CONECTADO,
+        status: 409,
+      };
+    }
+    if (NOME_DE_RECUSA.test(mensagemDoErro(erro))) throw erro;
+    return falhaDaInscricao(input, "atendimento", erro as { message?: string; code?: string } | null);
   }
 
   // #4191: a inscrição passa a carregar o NEGÓCIO (não só o contato). Sem isto a
   // guarda de cobrança não teria como distinguir o card marcado como não
   // comercial do outro negócio aberto da mesma pessoa, e a única saída seria
   // calar o contato — que é justamente o que a issue proíbe.
-  const negocioId = await resolverNegocioDaFronteira(supabase, boundary);
+  let negocioId: string | null;
+  try {
+    negocioId = await resolverNegocioDaFronteira(supabase, boundary);
+  } catch (erro) {
+    return falhaDaInscricao(input, "demandas", erro as { message?: string; code?: string } | null);
+  }
 
   const { data: created, error: insErr } = await supabase
     .from("followup_enrollments")

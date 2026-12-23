@@ -133,7 +133,7 @@ export function lerRespostaDoGoogle(corpo: unknown): ResultadoDaGeocodificacao {
  * (medido: "X Department" num pino e "X" no pino vizinho, na mesma região).
  */
 function semSufixoDeDepartamento(nome: string | undefined): string | undefined {
-  const limpo = nome?.replace(/\s+Department$/i, "").replace(/^Department of\s+/i, "").trim();
+  const limpo = nome?.replace(/(?<!\s)\s+Department$/i, "").replace(/^Department of\s+/i, "").trim();
   return limpo || undefined;
 }
 

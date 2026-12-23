@@ -389,6 +389,22 @@ describe("aceite do risco do pareamento por QR (#6286)", () => {
     );
   });
 
+  it("a imagem do QR sai com o tipo canônico; o que não é imagem conhecida sai como anexo", async () => {
+    for (const [doCanal, tipo, anexo] of [
+      ["IMAGE/PNG", "image/png", null],
+      ["image/png,image/jpeg", "application/octet-stream", "attachment"],
+    ] as const) {
+      h.fetch.mockImplementation(
+        async () => ({ ok: true, status: 200, headers: { get: () => doCanal }, arrayBuffer: async () => new ArrayBuffer(1) }),
+      );
+      for (const resposta of [await chamarQr(), await chamarQrDoOnboarding()]) {
+        expect(resposta.status).toBe(200);
+        expect(resposta.headers.get("content-type")).toBe(tipo);
+        expect(resposta.headers.get("content-disposition")).toBe(anexo);
+      }
+    }
+  });
+
   it("controle: configuração lida, com a exigência ausente, segue o fluxo de hoje nas três portas", async () => {
     // Um Response por chamada: o corpo só pode ser lido uma vez, e aqui o QR sai duas.
     h.fetch.mockImplementation(
