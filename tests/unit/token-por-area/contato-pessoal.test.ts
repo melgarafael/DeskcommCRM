@@ -14,6 +14,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DELETE as cancelar, PATCH as alterar, POST as marcar } from "@/app/api/v1/agenda/agendamentos/route";
 import { GET as enderecos } from "@/app/api/v1/agenda/enderecos/route";
 import { GET as auditoria } from "@/app/api/v1/audit/route";
+import { GET as execucoesDaRegra } from "@/app/api/v1/automation-rules/[id]/runs/route";
+import { GET as execucoes } from "@/app/api/v1/automation-rules/runs/route";
+import { POST as enriquecer } from "@/app/api/v1/companies/[id]/enrich/route";
+import { POST as importarContatos } from "@/app/api/v1/contacts/import/route";
 import { POST as marcarPessoal } from "@/app/api/v1/contacts/[id]/personal/route";
 import { POST as juntar } from "@/app/api/v1/contacts/merge/route";
 import { GET as historico } from "@/app/api/v1/conversations/[id]/messages/route";
@@ -23,6 +27,8 @@ import { GET as pendentes } from "@/app/api/v1/financeiro/comandas/pendentes/rou
 import { GET as comandas } from "@/app/api/v1/financeiro/comandas/route";
 import { GET as fidelidade } from "@/app/api/v1/financeiro/fidelidade/route";
 import { GET as reservas } from "@/app/api/v1/hotelaria/reservas/route";
+import { GET as importacao } from "@/app/api/v1/imports/[id]/route";
+import { GET as importacoes, POST as importar } from "@/app/api/v1/imports/route";
 import { GET as fichas } from "@/app/api/v1/modulos/[modulo]/[objeto]/route";
 import { DELETE as desligarContato } from "@/app/api/v1/leads/[id]/contatos-relacionados/route";
 import { GET as prospeccao } from "@/app/api/v1/prospecting/route";
@@ -34,7 +40,9 @@ import { testarVersaoDoAgente, type PedidoDeTeste } from "@/lib/ai/agents/teste-
 import { requireRole } from "@/lib/auth/require-role";
 import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
 import { createAdminClient } from "@/lib/supabase/admin";
+import type * as RouteHelpers from "@/lib/crm-b2b/route-helpers";
 import { createClient } from "@/lib/supabase/server";
+import type * as NomeDoAtendente from "@/lib/users/nome-do-atendente";
 
 import { cadeiasForaDaOrganizacao, criarClienteAdminFalso } from "../helpers/cliente-admin-falso";
 
@@ -53,6 +61,17 @@ vi.mock("@/lib/mcp/auth", async (original) => ({
 vi.mock("@/lib/organizacao/capacidades", async (original) => ({
   ...(await original<typeof import("@/lib/organizacao/capacidades")>()),
   moduloDaEmpresaLigado: vi.fn(async () => true),
+}));
+vi.mock("@/lib/crm-b2b/route-helpers", async (original) => ({
+  ...(await original<typeof RouteHelpers>()),
+  seModuloB2bDesligado: vi.fn(async () => null),
+}));
+vi.mock("@/lib/crm-b2b/enrich", () => ({ enrichCompanyFromBrasilApi: vi.fn(async () => ({ status: "failed" })) }));
+vi.mock("@/lib/users/nome-do-atendente", async (original) => ({
+  ...(await original<typeof NomeDoAtendente>()),
+  nomesDosAtendentes: vi.fn(async (_org: string, ids: Iterable<string | null | undefined>) =>
+    new Map([...ids].flatMap((i) => (i ? [[i, "Atendente"] as [string, string]] : []))),
+  ),
 }));
 vi.mock("@/lib/hotelaria/modulo", () => ({ hotelariaLigada: vi.fn(async () => true) }));
 vi.mock("@/lib/modulos/dados/tabela", () => ({
@@ -131,7 +150,7 @@ beforeEach(() => {
     role: "admin",
     actor: { type: "api_token", id: "tok", role: "admin" },
     apiTokenId: "tok",
-    scopes: ["mcp:read", "mcp:write"],
+    scopes: ["mcp:read", "mcp:write", "config:read"],
   } as never);
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
@@ -298,6 +317,44 @@ describe("histórico da conversa", () => {
   });
 });
 
+describe("histórico da conversa, pela sessão", () => {
+  const CONVERSA = id(85);
+  const ler = (cliente: unknown) =>
+    listMessagesHandler(
+      cliente as never,
+      { organization_id: ORG, actor: { type: "user", id: PESSOA }, requestId: "req" },
+      CONVERSA,
+      { limit: 50 },
+      { confirmarConversa: true },
+    );
+  const banco = (conversa: Linha | null) => {
+    // A ficha do contato não está à vista de quem pede: não há linha em `contacts`.
+    semear({
+      contacts: [],
+      conversations: conversa ? [{ id: CONVERSA, contact_id: COMUM, ...conversa }] : [],
+      messages: [{ id: id(86), conversation_id: CONVERSA, body: "oi", sent_at: ONTEM }],
+    });
+    return falso.cliente;
+  };
+  const NAO_EXISTE = { status: 404, code: "not_found" };
+
+  it("quem alcança a conversa lê, mesmo sem enxergar a ficha; a pessoal é de quem a marcou", async () => {
+    expect((await ler(banco({ contato_pessoal: false }))).messages.map((m) => m.id)).toEqual([id(86)]);
+    expect((await ler(banco({ contato_pessoal: true, contato_dono_pessoal: PESSOA }))).messages).toHaveLength(1);
+    await expect(ler(banco({ contato_pessoal: true, contato_dono_pessoal: id(87) }))).rejects.toMatchObject(NAO_EXISTE);
+    await expect(ler(banco(null))).rejects.toMatchObject(NAO_EXISTE);
+  });
+
+  it("falha ao ler a conversa responde 500", async () => {
+    const quebrada = {
+      select: () => quebrada,
+      eq: () => quebrada,
+      limit: async () => ({ data: null, error: { message: "fora do ar" } }),
+    };
+    await expect(ler({ from: () => quebrada })).rejects.toMatchObject({ status: 500 });
+  });
+});
+
 describe("saldo de fidelidade", () => {
   it("o de contato pessoal responde sem movimento e sem consultar o saldo; o comum e a pessoa recebem o deles", async () => {
     semear(
@@ -382,6 +439,235 @@ describe("auditoria", () => {
 
     const daPessoa = (await (await auditoria(pedido("audit", "GET", undefined, true))).json()) as { data: Linha[] };
     expect(daPessoa.data[0]!.metadata).toEqual({ old_name: "Nome Reservado" });
+  });
+});
+
+describe("auditoria: todo alvo da linha precisa existir e ser comum", () => {
+  const APAGADO = id(79);
+  const linhas: Array<[resource_type: string, resource_id: string, metadata: Linha, sai: boolean]> = [
+    ["crm_lead", APAGADO, { title: "Negócio" }, false],
+    ["contact", APAGADO, { old_name: "Nome" }, false],
+    ["crm_lead", NEGOCIO_COMUM, { title: "Negócio", contact_id: APAGADO }, false],
+    ["contact", COMUM, { merged_contact_ids: [PESSOAL] }, false],
+    ["contact", COMUM, { candidates: [COMUM, PESSOAL] }, false],
+    ["crm_lead", NEGOCIO_COMUM, { lead_ids: [NEGOCIO_COMUM, NEGOCIO_PESSOAL] }, false],
+    // O mesmo id existe em `contacts`; a linha fala de um negócio que não existe.
+    ["crm_lead", COMUM, { title: "Negócio" }, false],
+    ["crm_lead", NEGOCIO_COMUM, { title: "Negócio", contact_id: COMUM }, true],
+    ["contact", COMUM, { merged_contact_ids: [OUTRO_COMUM] }, true],
+    ["campaign", id(78), { status: "sent" }, true],
+  ];
+
+  it("alvo apagado, pessoal ou dentro de lista tira o detalhe; com todos comuns ele sai", async () => {
+    semear({
+      api_audit_log: linhas.map(([resource_type, resource_id, metadata], i) => ({
+        id: id(200 + i),
+        action: "x",
+        resource_type,
+        resource_id,
+        metadata,
+      })),
+    });
+    const ler = async (sessao: boolean) =>
+      ((await (await auditoria(pedido("audit", "GET", undefined, sessao))).json()) as { data: Linha[] }).data.map(
+        (l) => l.metadata,
+      );
+    expect(await ler(false)).toEqual(linhas.map(([, , metadata, sai]) => (sai ? metadata : null)));
+    expect(await ler(true)).toEqual(linhas.map(([, , metadata]) => metadata));
+  });
+});
+
+describe("importação", () => {
+  const LOTE = id(300);
+  const PESSOA_DO_PESSOAL = id(301);
+  const linha = (n: number, status: string, vinculo: Linha = {}) => ({
+    id: id(300 + n),
+    batch_id: LOTE,
+    row_number: n,
+    status,
+    contact_id: null,
+    person_id: null,
+    raw_data: { nome: `Linha ${n}` },
+    normalized_data: { phone: `${n}` },
+    ...vinculo,
+  });
+  const semearLote = () =>
+    semear({
+      contacts: [
+        { id: PESSOAL, is_personal: true, person_id: PESSOA_DO_PESSOAL },
+        { id: COMUM, is_personal: false, person_id: id(399) },
+      ],
+      import_batches: [
+        { id: LOTE, total_rows: 6, processed_rows: 6, successful_rows: 3, failed_rows: 1, conflict_rows: 2 },
+        { id: id(398), total_rows: 4, processed_rows: 4, successful_rows: 4, failed_rows: 0, conflict_rows: 0 },
+      ],
+      import_rows: [
+        linha(2, "success", { contact_id: PESSOAL }),
+        linha(3, "success", { contact_id: COMUM, person_id: id(399) }),
+        linha(4, "conflict", { person_id: PESSOA_DO_PESSOAL }),
+        linha(5, "conflict"),
+        linha(6, "failed"),
+        linha(7, "success", { contact_id: COMUM }),
+      ],
+    });
+  const ler = async (consulta = "", sessao = false) =>
+    (await (
+      await importacao(pedido(`imports/${LOTE}${consulta}`, "GET", undefined, sessao), params({ id: LOTE }))
+    ).json()) as { data: { batch: Linha; rows: Linha[] }; meta?: { total: number } };
+
+  it("a linha de contato pessoal não sai, pela ficha nem pela pessoa, e as contagens acompanham", async () => {
+    semearLote();
+    const { data } = await ler();
+    expect(data.rows.map((l) => l.row_number)).toEqual([3, 5, 6, 7]);
+    expect(data.batch).toMatchObject({ total_rows: 4, processed_rows: 4, successful_rows: 2, failed_rows: 1, conflict_rows: 1 });
+
+    const pagina = await ler("?page=1&limit=2");
+    expect(pagina.data.rows.map((l) => l.row_number)).toEqual([3, 5]);
+    expect(pagina.meta!.total).toBe(4);
+    expect((await ler("?page=2&limit=2")).data.rows.map((l) => l.row_number)).toEqual([6, 7]);
+
+    const lotes = (await (await importacoes(pedido("imports"))).json()) as { data: Linha[] };
+    expect(lotes.data.map((l) => l.total_rows)).toEqual([4, 4]);
+    expect(cadeiasForaDaOrganizacao(falso.cadeias, ORG)).toEqual([]);
+
+    const daPessoa = await ler("", true);
+    expect(daPessoa.data.rows).toHaveLength(6);
+    expect(daPessoa.data.batch.total_rows).toBe(6);
+    const lotesDaPessoa = (await (await importacoes(pedido("imports", "GET", undefined, true))).json()) as { data: Linha[] };
+    expect(lotesDaPessoa.data.map((l) => l.total_rows)).toEqual([6, 4]);
+  });
+
+  it("a linha que ficou de fora por já existir ficha sai sem os dados; as outras saem com eles", async () => {
+    semearLote();
+    const dados = (r: { data: { rows: Linha[] } }) =>
+      Object.fromEntries(r.data.rows.map((l) => [String(l.row_number), [l.raw_data, l.normalized_data]]));
+    const doToken = dados(await ler());
+    expect(doToken["5"]).toEqual([null, null]);
+    expect(doToken["3"]).toEqual([{ nome: "Linha 3" }, { phone: "3" }]);
+    expect(doToken["6"]).toEqual([{ nome: "Linha 6" }, { phone: "6" }]);
+    expect(dados(await ler("", true))["5"]).toEqual([{ nome: "Linha 5" }, { phone: "5" }]);
+  });
+
+  const formulario = (campos: Record<string, string>, csv: string) => {
+    const form = new FormData();
+    form.set("file", new File([csv], "contatos.csv", { type: "text/csv" }));
+    for (const [nome, valor] of Object.entries(campos)) form.set(nome, valor);
+    return form;
+  };
+  const enviar = (caminho: string, form: FormData, sessao = false) =>
+    new NextRequest(`http://localhost/api/v1/${caminho}`, {
+      method: "POST",
+      headers: sessao ? {} : { authorization: "Bearer dsk_teste" },
+      body: form,
+    });
+  const FICHAS = [
+    { id: PESSOAL, is_personal: true, display_name: "Nome Reservado", phone_number: "+5511987650001", email: null, email_normalized: null, carteira_user_id: id(310), tags: ["antiga"], is_anonymized: false },
+    { id: COMUM, is_personal: false, display_name: "Cliente", phone_number: "+5511987650002", email: null, email_normalized: null, carteira_user_id: id(311), tags: ["antiga"], is_anonymized: false },
+  ];
+
+  it("a prévia reconhece a ficha pessoal sem dizer o nome dela nem o de quem a tem", async () => {
+    const previa = async (sessao: boolean) => {
+      semear({ contacts: FICHAS, contact_phones: [], companies: [] });
+      const form = formulario({ previa: "true" }, "nome,telefone\nA,11987650001\nB,11987650002\n");
+      const res = await importar(enviar("imports", form, sessao));
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { data: { linhas_fora: Linha[] } }).data.linhas_fora.map((l) => [
+        l.status,
+        l.existente_nome,
+        l.de_quem,
+      ]);
+    };
+    expect(await previa(false)).toEqual([["ja_existe", null, null], ["ja_existe", "Cliente", "Atendente"]]);
+    expect(await previa(true)).toEqual([["ja_existe", "Nome Reservado", "Atendente"], ["ja_existe", "Cliente", "Atendente"]]);
+  });
+
+  it("acrescentar etiquetas não altera a ficha pessoal, que conta como duplicada pulada", async () => {
+    const importarComEtiqueta = async (sessao: boolean) => {
+      semear({ contacts: FICHAS, contact_phones: [], event_log: [] });
+      const form = formulario(
+        { acrescentar_etiquetas: "true" },
+        "nome,telefone,tags\nA,11987650001,nova\nB,11987650002,nova\n",
+      );
+      const res = await importarContatos(enviar("contacts/import", form, sessao));
+      expect(res.status).toBe(200);
+      const { data } = (await res.json()) as { data: Linha };
+      return { data, etiquetas: falso.linhas.contacts!.map((c) => c.tags) };
+    };
+    const doToken = await importarComEtiqueta(false);
+    expect(doToken.etiquetas).toEqual([["antiga"], ["antiga", "nova"]]);
+    expect(doToken.data).toMatchObject({ skipped_duplicates: 1, tagged_existing: 1 });
+    expect((await importarComEtiqueta(true)).etiquetas).toEqual([["antiga", "nova"], ["antiga", "nova"]]);
+  });
+});
+
+describe("enriquecer empresa", () => {
+  it("por token, a resposta é lida pelo cliente que não traz contato pessoal", async () => {
+    const EMPRESA = id(320);
+    const [doPessoal, doComum] = [
+      { id: PESSOAL, person_id: id(321), display_name: "Nome Reservado", is_personal: true, is_anonymized: false },
+      { id: COMUM, person_id: id(321), display_name: "Cliente", is_personal: false, is_anonymized: false },
+    ];
+    const daEmpresa = {
+      companies: [{ id: EMPRESA, trade_name: "Empresa" }],
+      company_people: [{ id: id(322), company_id: EMPRESA, person_id: id(321) }],
+      people: [{ id: id(321), full_name: "Pessoa" }],
+    };
+    semear({ ...daEmpresa, contacts: [doComum] });
+    const recortado = falso;
+    semear({ ...daEmpresa, contacts: [doPessoal, doComum] });
+    vi.mocked(createAdminClient).mockImplementation(
+      (opcoes?: { semPessoal?: boolean }) => (opcoes?.semPessoal ? recortado : falso).cliente as never,
+    );
+    const contatos = async (sessao: boolean) => {
+      const res = await enriquecer(pedido(`companies/${EMPRESA}/enrich`, "POST", undefined, sessao), params({ id: EMPRESA }));
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { data: { contacts: Linha[] } }).data.contacts.map((c) => c.id);
+    };
+    expect(await contatos(false)).toEqual([COMUM]);
+    expect(await contatos(true)).toEqual([PESSOAL, COMUM]);
+  });
+});
+
+describe("execuções de automação", () => {
+  const REGRA = id(400);
+  const execucao = (n: number, campos: Linha) => ({
+    id: id(400 + n),
+    rule_id: REGRA,
+    contact_id: null,
+    event_id: null,
+    actions_result: [],
+    ...campos,
+  });
+
+  it("as de contato pessoal não saem para o token, pelo contato, pelo negócio ou pelo evento", async () => {
+    semear({
+      automation_rules: [{ id: REGRA, name: "Regra" }],
+      event_log: [
+        { id: id(451), entity_kind: "crm_lead", entity_id: NEGOCIO_PESSOAL, payload: {} },
+        { id: id(452), entity_kind: "message", entity_id: id(453), payload: { contact_id: PESSOAL } },
+        { id: id(454), entity_kind: "crm_lead", entity_id: NEGOCIO_COMUM, payload: { contact_id: COMUM } },
+      ],
+      automation_rule_runs: [
+        execucao(1, { contact_id: PESSOAL }),
+        execucao(2, { contact_id: COMUM }),
+        execucao(3, { actions_result: [{ type: "x", detail: { lead_id: NEGOCIO_PESSOAL, data: "2027-01-10" } }] }),
+        execucao(4, { actions_result: [{ type: "x", detail: { lead_id: NEGOCIO_COMUM, data: "2027-01-10" } }] }),
+        execucao(5, { actions_result: [{ type: "x", detail: { alvo: "contacts", alvo_id: PESSOAL } }] }),
+        execucao(6, { event_id: id(451) }),
+        execucao(7, { event_id: id(452) }),
+        execucao(8, { event_id: id(454) }),
+        execucao(9, {}),
+      ],
+    });
+    const comuns = [2, 4, 8, 9].map((n) => id(400 + n));
+    const daRegra = (sessao = false) =>
+      execucoesDaRegra(pedido(`automation-rules/${REGRA}/runs`, "GET", undefined, sessao), params({ id: REGRA }));
+    const daEmpresa = (sessao = false) => execucoes(pedido("automation-rules/runs", "GET", undefined, sessao));
+    expect(idsDe(await (await daRegra()).json())).toEqual(comuns);
+    expect(idsDe(await (await daEmpresa()).json())).toEqual(comuns);
+    expect(cadeiasForaDaOrganizacao(falso.cadeias, ORG)).toEqual([]);
+    expect(idsDe(await (await daRegra(true)).json())).toHaveLength(9);
+    expect(idsDe(await (await daEmpresa(true)).json())).toHaveLength(9);
   });
 });
 

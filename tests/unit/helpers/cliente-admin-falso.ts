@@ -250,7 +250,14 @@ class Cadeia {
     return this.filtrar(coluna, `${operador}.${String(valor)}`, null);
   }
   not(coluna: string, operador: string, valor: unknown): this {
-    return this.filtrar(coluna, { not: [operador, valor] }, null);
+    // `not.in` é aplicado: quem o usa corta linha, e sem ele a linha cortada apareceria. Como no banco,
+    // coluna nula não passa.
+    const lista = operador === "in" && typeof valor === "string" ? valor.replace(/^\(|\)$/g, "").split(",") : null;
+    return this.filtrar(
+      coluna,
+      { not: [operador, valor] },
+      lista && ((l) => l[coluna] != null && !lista.includes(String(l[coluna]))),
+    );
   }
   or(expressao: string, _opcoes?: unknown): this {
     return this.filtrar("or", expressao, null);

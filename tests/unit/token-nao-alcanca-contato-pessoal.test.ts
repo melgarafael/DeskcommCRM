@@ -32,8 +32,6 @@ const CAMINHO_PROPRIO: Record<string, readonly string[]> = {
     "ai/runs",
     "ai/turn-traces",
     "attendants/availability",
-    "automation-rules/[id]/runs",
-    "automation-rules/runs",
     "campaign-suppressions",
     "campaign-suppressions/[id]",
     "channel-sessions/[id]/historico",
@@ -57,13 +55,10 @@ const CAMINHO_PROPRIO: Record<string, readonly string[]> = {
     "tags/vocabulario",
   ],
   "Importação: enxerga toda ficha para não criar outra igual.": [
-    "contacts/import",
     "contacts/import/agenda",
-    "imports",
-    "imports/[id]",
   ],
 };
-const TETO_DO_CAMINHO_PROPRIO = 32;
+const TETO_DO_CAMINHO_PROPRIO = 27;
 
 /** Rotas que atendem à regra sem citar um auxiliar dela, ou que não leem contato. */
 const NAO_PRECISA_DO_AUXILIAR: Record<string, readonly string[]> = {
@@ -81,6 +76,9 @@ const NAO_PRECISA_DO_AUXILIAR: Record<string, readonly string[]> = {
     "ai/agents/[id]/versions/[vid]/test",
     "ai/cases",
     "ai/cases/[id]",
+    "automation-rules/[id]/runs",
+    "automation-rules/runs",
+    "imports/[id]",
     "messages",
     "prospecting/[id]/exportar",
   ],

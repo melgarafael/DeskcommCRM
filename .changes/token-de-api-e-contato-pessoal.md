@@ -26,7 +26,12 @@ Se você tem uma integração que usa a API com token, conte com estas respostas
   conversa que não existe.
 - **No saldo de fidelidade**: saldo zero e extrato vazio, igual a um contato sem movimento.
 - **Na auditoria**: a linha ligada a um desses contatos continua na lista, com `metadata` nulo. Também sai
-  com `metadata` nulo a linha que não permite saber a que contato pertence.
+  com `metadata` nulo a linha que não permite saber a que contato pertence, como a de um negócio apagado.
+- **Na importação**: a prévia responde `ja_existe` sem o nome do contato nem o de quem o atende. Em
+  `/imports/<id>`, a linha ligada a contato pessoal não vem nem entra nas contagens, e a que ficou de fora
+  por já existir um contato vem com `raw_data` e `normalized_data` nulos. Acrescentar etiquetas pela
+  planilha não altera a ficha pessoal: ela conta como duplicada pulada.
+- **Nas execuções de automação**: a execução ligada a um contato pessoal não vem.
 - **Ao desligar um contato pessoal de um negócio**: `removido: false`, igual a um contato sem vínculo.
 - **Nas métricas** lidas por token: algumas contagens deixam de fora o que é de contato pessoal e podem
   ficar abaixo do número da tela.
