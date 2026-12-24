@@ -25,6 +25,10 @@ import { GET as exclusoes, POST as excluirDeCampanha } from "@/app/api/v1/campai
 import { GET as destinatarios } from "@/app/api/v1/campaigns/[id]/recipients/route";
 import { GET as andamentoDoHistorico } from "@/app/api/v1/channel-sessions/[id]/historico/route";
 import { POST as enriquecer } from "@/app/api/v1/companies/[id]/enrich/route";
+import { GET as empresa } from "@/app/api/v1/companies/[id]/route";
+import { PATCH as mudarVinculo } from "@/app/api/v1/company-people/[id]/route";
+import { POST as vincular } from "@/app/api/v1/company-people/route";
+import { PATCH as ligarPessoa } from "@/app/api/v1/contacts/[id]/person/route";
 import { POST as dispensarDuplicata } from "@/app/api/v1/contacts/duplicates/dismiss/route";
 import { POST as importarContatos } from "@/app/api/v1/contacts/import/route";
 import { POST as marcarPessoal } from "@/app/api/v1/contacts/[id]/personal/route";
@@ -44,6 +48,9 @@ import { GET as fichas } from "@/app/api/v1/modulos/[modulo]/[objeto]/route";
 import { DELETE as desligarContato } from "@/app/api/v1/leads/[id]/contatos-relacionados/route";
 import { GET as retomadas } from "@/app/api/v1/leads/reactivations/route";
 import { GET as perdas } from "@/app/api/v1/metrics/lost/route";
+import { GET as pessoa, PATCH as mudarPessoa } from "@/app/api/v1/people/[id]/route";
+import { GET as pessoas } from "@/app/api/v1/people/route";
+import { GET as quadro } from "@/app/api/v1/pipelines/[id]/board/route";
 import { GET as prospeccao } from "@/app/api/v1/prospecting/route";
 import { GET as atividades } from "@/app/api/v1/reports/activities/route";
 import { GET as faturamento } from "@/app/api/v1/reports/financeiro/route";
@@ -81,6 +88,7 @@ vi.mock("@/lib/crm-b2b/route-helpers", async (original) => ({
   ...(await original<typeof RouteHelpers>()),
   seModuloB2bDesligado: vi.fn(async () => null),
 }));
+vi.mock("@/lib/kanban/empresa-no-card-ligada", () => ({ empresaNoCardLigada: vi.fn(async () => true) }));
 vi.mock("@/lib/crm-b2b/enrich", () => ({ enrichCompanyFromBrasilApi: vi.fn(async () => ({ status: "failed" })) }));
 vi.mock("@/lib/users/nome-do-atendente", async (original) => ({
   ...(await original<typeof NomeDoAtendente>()),
@@ -1321,5 +1329,144 @@ describe("dispensar duplicata", () => {
     expect(((await doPessoal.json()) as { error: Linha }).error.message).toBe(
       ((await inexistente.json()) as { error: Linha }).error.message,
     );
+  });
+});
+
+describe("pessoa do cadastro ligada a contato pessoal", () => {
+  const EMPRESA = id(700);
+  const OUTRA_EMPRESA = id(701);
+  const RESERVADA = id(702);
+  const VISIVEL = id(703);
+  const SEM_CONTATO = id(704);
+  const VINCULO_RESERVADO = id(705);
+  const VINCULO_VISIVEL = id(706);
+  const FUNIL = id(707);
+  const ETAPA = id(708);
+
+  // A pessoa reservada tem um contato pessoal e um comum: basta um pessoal. O recorte da leitura é medido em
+  // `cliente-sem-pessoal.test.ts`; aqui o cliente recortado é o mesmo banco sem o que é pessoal.
+  let completo: typeof falso;
+  let recortado: typeof falso;
+  beforeEach(() => {
+    const contatos = [
+      { id: PESSOAL, person_id: RESERVADA, is_personal: true, is_anonymized: false, email: "reservado@exemplo.com" },
+      { id: COMUM, person_id: RESERVADA, is_personal: false, is_anonymized: false, phone_number: null, custom_fields: {}, tags: [] },
+      { id: OUTRO_COMUM, person_id: VISIVEL, is_personal: false, is_anonymized: false, phone_number: null, custom_fields: {}, tags: [] },
+    ];
+    const gente = [
+      { id: RESERVADA, full_name: "Pessoa Reservada", email: null, contato_pessoal: true },
+      { id: VISIVEL, full_name: "Pessoa Visível", email: null, contato_pessoal: false },
+      { id: SEM_CONTATO, full_name: "Pessoa sem contato", email: null, contato_pessoal: false },
+    ];
+    const vinculo = (vinculoId: string, person_id: string, company_id: string) => ({
+      id: vinculoId, person_id, company_id, job_title: "Cargo", is_primary: true,
+    });
+    const negocio = (n: number, contact_id: string) => ({
+      id: id(n), pipeline_id: FUNIL, stage_id: ETAPA, contact_id, status: "open", title: "Negócio", position_in_stage: n,
+      owner_user_id: null, owner_agent_id: null, owner_kind: null, tags: [], custom_fields: {}, stage_changed_at: ONTEM,
+      contato_pessoal: false,
+    });
+    const banco = (soComuns: boolean) => {
+      semear({
+        contacts: contatos.filter((c) => !soComuns || !c.is_personal),
+        people: gente.filter((p) => !soComuns || !p.contato_pessoal),
+        companies: [{ id: EMPRESA, trade_name: "Empresa" }, { id: OUTRA_EMPRESA, trade_name: "Outra empresa" }],
+        company_people: [vinculo(VINCULO_RESERVADO, RESERVADA, EMPRESA), vinculo(VINCULO_VISIVEL, VISIVEL, EMPRESA)],
+        crm_pipelines: [{ id: FUNIL, name: "Funil", settings: {}, vocabulary: null, is_archived: false }],
+        crm_stages: [{ id: ETAPA, pipeline_id: FUNIL, name: "Novo", slug: "novo", position: 1, is_archived: false }],
+        crm_leads: [negocio(710, COMUM), negocio(711, OUTRO_COMUM)],
+      });
+      return falso;
+    };
+    recortado = banco(true);
+    completo = banco(false);
+    vi.mocked(createAdminClient).mockImplementation(
+      (opcoes?: { semPessoal?: boolean }) => (opcoes?.semPessoal ? recortado : completo).cliente as never,
+    );
+  });
+  /** Status e erro, sem o que muda a cada pedido. */
+  const recusa = async (res: Response) => {
+    const { error } = (await res.json()) as { error: Linha };
+    return [res.status, error.code, error.message];
+  };
+  const dados = async (res: Response) => ((await res.json()) as { data: Linha }).data;
+
+  it("a lista não a traz, nem no total; a sem contato continua, e a sessão recebe todas", async () => {
+    const doToken = (await (await pessoas(pedido("people?page=1&limit=10"))).json()) as { data: Linha[]; meta: Linha };
+    expect(idsDe(doToken)).toEqual([VISIVEL, SEM_CONTATO]);
+    expect(doToken.meta.total).toBe(2);
+    expect(idsDe(await (await pessoas(pedido("people", "GET", undefined, true))).json())).toEqual([
+      RESERVADA, VISIVEL, SEM_CONTATO,
+    ]);
+  });
+
+  it("pelo endereço, ler e alterar respondem como a inexistente, e nada é gravado", async () => {
+    const ler = (p: string, sessao = false) => pessoa(pedido(`people/${p}`, "GET", undefined, sessao), params({ id: p }));
+    const alterarNota = (p: string, sessao = false) =>
+      mudarPessoa(pedido(`people/${p}`, "PATCH", { notes: "Nova" }, sessao), params({ id: p }));
+    for (const pedir of [ler, alterarNota]) {
+      const daReservada = await recusa(await pedir(RESERVADA));
+      expect(daReservada).toEqual([404, "not_found", "Pessoa não encontrada."]);
+      expect(await recusa(await pedir(id(799)))).toEqual(daReservada);
+      expect((await pedir(VISIVEL)).status).toBe(200);
+      expect((await pedir(SEM_CONTATO)).status).toBe(200);
+    }
+    expect(completo.linhas.people!.map((p) => p.notes)).toEqual([undefined, "Nova", "Nova"]);
+    expect((await ler(RESERVADA, true)).status).toBe(200);
+    expect((await alterarNota(RESERVADA, true)).status).toBe(200);
+  });
+
+  it("a ficha da empresa não traz o vínculo dela; a sessão recebe os dois", async () => {
+    const vinculos = async (sessao = false) => {
+      const res = await empresa(pedido(`companies/${EMPRESA}`, "GET", undefined, sessao), params({ id: EMPRESA }));
+      expect(res.status).toBe(200);
+      return ((await dados(res)).people as Linha[]).map((v) => v.person_id);
+    };
+    expect(await vinculos()).toEqual([VISIVEL]);
+    expect(await vinculos(true)).toEqual([RESERVADA, VISIVEL]);
+  });
+
+  it("vincular a uma empresa responde como a pessoa inexistente e não grava; a comum é vinculada", async () => {
+    const pedir = (person_id: string, sessao = false) =>
+      vincular(pedido("company-people", "POST", { company_id: OUTRA_EMPRESA, person_id }, sessao));
+    const daReservada = await recusa(await pedir(RESERVADA));
+    expect(daReservada).toEqual([404, "not_found", "Pessoa não encontrada."]);
+    expect(await recusa(await pedir(id(799)))).toEqual(daReservada);
+    expect(recortado.linhas.company_people).toHaveLength(2);
+    expect((await pedir(VISIVEL)).status).toBe(201);
+    expect((await pedir(RESERVADA, true)).status).toBe(201);
+  });
+
+  it("alterar o vínculo dela responde como o vínculo inexistente e não grava; o comum muda", async () => {
+    const pedir = (vinculo: string, sessao = false) =>
+      mudarVinculo(pedido(`company-people/${vinculo}`, "PATCH", { job_title: "Novo" }, sessao), params({ id: vinculo }));
+    const daReservada = await recusa(await pedir(VINCULO_RESERVADO));
+    expect(daReservada).toEqual([404, "not_found", "Vínculo não encontrado."]);
+    expect(await recusa(await pedir(id(799)))).toEqual(daReservada);
+    expect((await pedir(VINCULO_VISIVEL)).status).toBe(200);
+    expect(recortado.linhas.company_people!.map((v) => v.job_title)).toEqual(["Cargo", "Novo"]);
+    expect((await pedir(VINCULO_RESERVADO, true)).status).toBe(200);
+  });
+
+  it("ligar um contato a ela responde como a pessoa inexistente e não grava; à comum, liga", async () => {
+    const pedir = (person_id: string, sessao = false) =>
+      ligarPessoa(pedido(`contacts/${OUTRO_COMUM}/person`, "PATCH", { person_id }, sessao), params({ id: OUTRO_COMUM }));
+    const daReservada = await recusa(await pedir(RESERVADA));
+    expect(daReservada).toEqual([404, "not_found", "Pessoa não encontrada."]);
+    expect(await recusa(await pedir(id(799)))).toEqual(daReservada);
+    expect(recortado.linhas.contacts!.find((c) => c.id === OUTRO_COMUM)!.person_id).toBe(VISIVEL);
+    expect((await pedir(SEM_CONTATO)).status).toBe(200);
+    expect((await pedir(RESERVADA, true)).status).toBe(200);
+  });
+
+  // A sessão, no quadro: `app/api/v1/pipelines/[id]/board/route-empresa-no-card.test.ts`.
+  it("no quadro, a empresa não chega pelo vínculo dela; pelo da comum, chega", async () => {
+    const res = await quadro(pedido(`pipelines/${FUNIL}/board`), params({ id: FUNIL }));
+    expect(res.status).toBe(200);
+    const leads = (await dados(res)).leads as Linha[];
+    expect(leads.map((l) => [l.id, l.contact_company_name])).toEqual([
+      [id(710), undefined],
+      [id(711), "Empresa"],
+    ]);
   });
 });

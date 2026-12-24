@@ -31,6 +31,7 @@ import { createClient } from "@/lib/supabase/server";
 
 import {
   arquivosForaDaOrganizacao,
+  cadeiasDepoisDaGuarda,
   cadeiasDeEscrita,
   cadeiasForaDaOrganizacao,
   criarClienteAdminFalso,
@@ -654,9 +655,9 @@ function json<T>(texto: string): T {
   return JSON.parse(texto) as T;
 }
 
-/** Cadeias de tabela que não são a flag de módulo: o que a rota fez de verdade. */
-function cadeiasDeDados(falso: { cadeias: { tabela: string }[] }) {
-  return falso.cadeias.filter((ch) => !SEM_ORGANIZACAO.includes(ch.tabela));
+/** Cadeias que não são a flag de módulo nem a guarda por endereço: o que a rota fez de verdade. */
+function cadeiasDeDados(falso: Pick<ReturnType<typeof criarClienteAdminFalso>, "cadeias">) {
+  return cadeiasDepoisDaGuarda(falso.cadeias.filter((ch) => !SEM_ORGANIZACAO.includes(ch.tabela)));
 }
 
 const RESPOSTA_BRASILAPI = {
