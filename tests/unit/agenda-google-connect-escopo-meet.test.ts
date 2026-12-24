@@ -89,11 +89,11 @@ const CONFIGURADO = {
   INTERNAL_SECRET: "um-segredo-de-instalacao-bem-comprido",
 };
 
-async function escoposDoPedido(): Promise<string[]> {
+async function escoposDoPedido(consulta = ""): Promise<string[]> {
   vi.resetModules();
   const { GET } = await import("@/app/api/v1/agenda/google/connect/route");
   const res = await GET(
-    new NextRequest("https://crm.exemplo/api/v1/agenda/google/connect", {
+    new NextRequest(`https://crm.exemplo/api/v1/agenda/google/connect${consulta}`, {
       headers: { "x-request-id": "req-1" },
     }),
   );
@@ -130,5 +130,27 @@ describe("GET /agenda/google/connect — escopo opcional do Meet (#2063)", () =>
   it("falha ao ler o settings: sem escopo, e sem estourar a tela de conectar", async () => {
     estado.erroDeLeitura = true;
     await expect(escoposDoPedido()).resolves.toEqual([...ESCOPOS_OBRIGATORIOS]);
+  });
+});
+
+describe("GET /agenda/google/connect — escopo opcional de tarefas (#5951)", () => {
+  it("sem `?tarefas=1`, o pedido continua byte a byte o de sempre", async () => {
+    estado.settings = {};
+    await expect(escoposDoPedido()).resolves.toEqual([...ESCOPOS_OBRIGATORIOS]);
+    await expect(escoposDoPedido("?tarefas=0")).resolves.toEqual([...ESCOPOS_OBRIGATORIOS]);
+  });
+
+  it("com `?tarefas=1`, o consentimento pede o escopo de tarefas junto dos obrigatórios", async () => {
+    estado.settings = {};
+    const { ESCOPO_TAREFAS_GOOGLE } = await import("@/lib/agenda/google/oauth");
+    const escopos = await escoposDoPedido("?tarefas=1");
+    expect(escopos).toEqual([...ESCOPOS_OBRIGATORIOS, ESCOPO_TAREFAS_GOOGLE]);
+  });
+
+  it("com `?tarefas=1` e o Meet ligado, os dois opcionais entram juntos", async () => {
+    estado.settings = { google_meet_acesso_aberto: true };
+    const { ESCOPO_TAREFAS_GOOGLE } = await import("@/lib/agenda/google/oauth");
+    const escopos = await escoposDoPedido("?tarefas=1");
+    expect(escopos).toEqual([...ESCOPOS_OBRIGATORIOS, ESCOPO_TAREFAS_GOOGLE, ESCOPO_MEET_ESPACO_ABERTO]);
   });
 });

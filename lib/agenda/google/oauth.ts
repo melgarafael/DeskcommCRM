@@ -76,20 +76,33 @@ export const ESCOPOS_OBRIGATORIOS: readonly string[] = [
  */
 export const ESCOPOS_OPCIONAIS: readonly string[] = [
   "https://www.googleapis.com/auth/meetings.space.created",
+  "https://www.googleapis.com/auth/tasks",
 ];
 
 /** O escopo do Meet pedido por #2063, isolado para o gate do executor. */
 export const ESCOPO_MEET_ESPACO_ABERTO: string = ESCOPOS_OPCIONAIS[0]!;
 
-/** Um `scope` concedido contém o escopo do espaço aberto do Meet? */
-export function temEscopoDeEspacoAberto(concedidos: string[] | string | null | undefined): boolean {
-  const lista =
+/** O escopo de leitura/escrita das tarefas do Google, opcional como o do Meet (#5951). */
+export const ESCOPO_TAREFAS_GOOGLE: string = ESCOPOS_OPCIONAIS[1]!;
+
+function listaDeEscopos(concedidos: string[] | string | null | undefined): string[] {
+  return (
     typeof concedidos === "string"
       ? concedidos.split(/\s+/).filter(Boolean)
       : Array.isArray(concedidos)
         ? concedidos.filter((s): s is string => typeof s === "string")
-        : [];
-  return lista.map((s) => s.trim()).includes(ESCOPO_MEET_ESPACO_ABERTO);
+        : []
+  ).map((s) => s.trim());
+}
+
+/** Um `scope` concedido contém o escopo do espaço aberto do Meet? */
+export function temEscopoDeEspacoAberto(concedidos: string[] | string | null | undefined): boolean {
+  return listaDeEscopos(concedidos).includes(ESCOPO_MEET_ESPACO_ABERTO);
+}
+
+/** Um `scope` concedido contém o escopo de tarefas do Google? */
+export function temEscopoDeTarefas(concedidos: string[] | string | null | undefined): boolean {
+  return listaDeEscopos(concedidos).includes(ESCOPO_TAREFAS_GOOGLE);
 }
 
 /**

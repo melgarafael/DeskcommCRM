@@ -42,6 +42,7 @@ import { createClient } from "@/lib/supabase/server";
 import { meetAbertoLigado } from "@/lib/schemas/settings";
 import {
   ESCOPO_MEET_ESPACO_ABERTO,
+  ESCOPO_TAREFAS_GOOGLE,
   montarUrlDeConsentimento,
 } from "@/lib/agenda/google/oauth";
 import { env } from "@/lib/env";
@@ -65,16 +66,21 @@ export const dynamic = "force-dynamic";
  * Caminho frio (um clique, uma consulta) e falha FECHADA: erro de leitura vale
  * como "opção desligada", a mesma disciplina de `decidirEspacoAberto`.
  */
-async function escoposOpcionaisDaOrganizacao(orgId: string): Promise<string[]> {
+async function escoposOpcionaisDaOrganizacao(
+  orgId: string,
+  pediuTarefas: boolean,
+): Promise<string[]> {
+  let opcionais: string[] = pediuTarefas ? [ESCOPO_TAREFAS_GOOGLE] : [];
   try {
     const supabase = await createClient();
     const { data } = await supabase.from("organizations").select("settings").eq("id", orgId).maybeSingle();
-    return meetAbertoLigado((data as { settings?: unknown } | null)?.settings)
-      ? [ESCOPO_MEET_ESPACO_ABERTO]
-      : [];
+    if (meetAbertoLigado((data as { settings?: unknown } | null)?.settings)) {
+      opcionais = [...opcionais, ESCOPO_MEET_ESPACO_ABERTO];
+    }
   } catch {
-    return [];
+    // Falha fechada: erro de leitura vale como "opção desligada".
   }
+  return opcionais;
 }
 
 /** Volta para a Agenda com um código que a tela sabe traduzir. */
@@ -128,13 +134,15 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   // `contaSugerida` evita o erro mais comum do fluxo: autorizar com a conta
   // pessoal que já estava logada no navegador e ver a agenda errada aparecer.
   //
-  // `escoposOpcionais` (#2063): só quando a organização ligou "Meet com acesso
-  // aberto" é que o consentimento pede o escopo de criação de espaços — é aqui,
-  // e não depois, que ele pode entrar.
+  // `escoposOpcionais` (#2063 e #5951): o escopo do Meet só entra quando a
+  // organização ligou "Meet com acesso aberto"; o de tarefas só entra quando a
+  // pessoa pede a exportação explicitamente (`?tarefas=1`, o link do cartão da
+  // Agenda). É aqui, e não depois, que eles podem entrar no consentimento.
+  const pediuTarefas = req.nextUrl.searchParams.get("tarefas") === "1";
   const url = montarUrlDeConsentimento(app, {
     state,
     contaSugerida: user.email,
-    escoposOpcionais: await escoposOpcionaisDaOrganizacao(org.orgId),
+    escoposOpcionais: await escoposOpcionaisDaOrganizacao(org.orgId, pediuTarefas),
   });
 
   await audit({

@@ -24,6 +24,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { audit } from "@/lib/audit";
+import { exportarTarefaParaGoogleTasks } from "@/lib/agenda/google/tarefas";
 import { comIdempotencia, hashDoCorpo } from "@/lib/api/idempotency";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { existeNaOrganizacao } from "@/lib/api/token-operacao";
@@ -31,6 +32,7 @@ import { ApiError } from "@/lib/api/types";
 import { seSetoresDesligado } from "@/lib/atendimento/setores-modulo";
 import { fusoDaOrganizacao } from "@/lib/automation/cron-de-data";
 import { portaDaAplicacao } from "@/lib/db";
+import { logger } from "@/lib/logger";
 import { registraAtividadeDaTarefa } from "@/lib/tarefas/atividade";
 import { conferirDemanda } from "@/lib/tarefas/demanda";
 import {
@@ -166,6 +168,29 @@ function autorDoAudit(ctx: HandlerCtx): {
 /** O ator que assina a linha da timeline; `created_by` só aceita pessoa. */
 function pessoaDoAtor(actor: Actor): string | null {
   return actor.type === "user" ? actor.id : null;
+}
+
+/**
+ * Exporta a tarefa ao Google Tasks SEM DERRUBAR a escrita do CRM (#5951).
+ *
+ * A tarefa já foi gravada (e auditada) quando isto roda. Falha de rede, de
+ * banco ou do Google não pode virar 500 numa criação que já aconteceu: o
+ * `push` do Google é um espelho de ida, não a transação principal. O motivo
+ * fica no log, sem token nem descrição da tarefa.
+ */
+async function exportarParaGoogleTasksSemDerrubar(
+  organizationId: string,
+  tarefa: Tarefa,
+): Promise<void> {
+  try {
+    await exportarTarefaParaGoogleTasks(organizationId, tarefa);
+  } catch (erro) {
+    logger.warn("[tarefas.google] falha ao exportar a tarefa", {
+      organization_id: organizationId,
+      tarefa_id: tarefa.id,
+      error: erro instanceof Error ? erro.message : String(erro),
+    });
+  }
 }
 
 export async function listarTarefasHandler(
@@ -489,8 +514,11 @@ export async function criarTarefaHandler(
       actor: ctx.actor,
     });
 
-    // A tarefa já está gravada: se a junção do negócio falhar, a resposta sai
-    // com `lead: null` em vez de um 500 que convidaria o cliente a criar de novo.
+    // A tarefa já está gravada e auditada; o espelho no Google Tasks é um
+    // efeito de ida e não pode derrubar esta resposta.
+    await exportarParaGoogleTasksSemDerrubar(ctx.organization_id, tarefa);
+    // Se a junção do negócio falhar, a resposta sai com `lead: null` em vez de
+    // um 500 que convidaria o cliente a criar de novo.
     if (!doToken) return { task: tarefa };
     const comNegocio = await anexarNegocioDaTarefa(supabase, ctx.organization_id, [tarefa]);
     return { task: comNegocio?.[0] ?? { ...tarefa, lead: null } };
@@ -672,8 +700,10 @@ export async function editarTarefaHandler(
     });
   }
 
-  // Mesma régua da criação: pelo token o `lead` não veio por embed, e um erro na
-  // junção não pode transformar uma edição JÁ GRAVADA em 500.
+  // Mesma régua da criação: o espelho no Google roda depois da gravação e não
+  // pode derrubar a edição; pelo token o `lead` não veio por embed, e um erro na
+  // junção também não pode transformar uma edição JÁ GRAVADA em 500.
+  await exportarParaGoogleTasksSemDerrubar(ctx.organization_id, tarefa);
   if (!doToken) return { task: tarefa };
   const comNegocio = await anexarNegocioDaTarefa(supabase, ctx.organization_id, [tarefa]);
   return { task: comNegocio?.[0] ?? { ...tarefa, lead: null } };
