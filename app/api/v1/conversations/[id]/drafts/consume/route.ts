@@ -7,6 +7,7 @@ import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { validateRequest } from "@/lib/schemas";
@@ -51,6 +52,13 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (!z.string().uuid().safeParse(id).success) {
     return fail("validation_error", t("Conversa inválida."), 422, { requestId });
   }
+  const foraDoAlcance = await conversaForaDoAlcance(
+    authz.supabase,
+    { organizationId: authz.organizationId, actor: authz.actor },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
 
   let input;
   try {

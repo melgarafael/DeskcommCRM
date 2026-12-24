@@ -160,7 +160,22 @@ export async function getCompanyHandler(supabase: SB, ctx: HandlerCtx, id: strin
     contacts = cts ?? [];
   }
 
-  return { company: data, people: links, contacts };
+  // Contatos ligados DIRETO à empresa (`contacts.company_id`: prospecção e
+  // "Transformar em empresa"). Quem já aparece sob uma pessoa daqui não se repete.
+  // Anonimizado e pessoal ficam de fora, como no card do funil e na lista.
+  const { data: diretos } = await supabase
+    .from("contacts")
+    .select("id, person_id, phone_number, display_name, name, email, is_blocked")
+    .eq("organization_id", ctx.organization_id)
+    .eq("company_id", id)
+    .eq("is_anonymized", false)
+    .eq("is_personal", false)
+    .is("is_merged_into", null);
+  const direct_contacts = (diretos ?? []).filter(
+    (c) => !c.person_id || !personIds.includes(c.person_id as string),
+  );
+
+  return { company: data, people: links, contacts, direct_contacts };
 }
 
 export async function createCompanyHandler(

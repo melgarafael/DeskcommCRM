@@ -12,7 +12,7 @@ import { countAs, lastLine, sql } from "./gov-helpers";
  *
  * O stub de `storage.objects` do harness nasce sem RLS e sem SELECT para
  * `authenticated`; o Storage real tem os dois (medido no storage-api v1.74.0), então
- * o teste os liga. O controle é o bucket `propostas`, aberto à organização: a mesma
+ * o teste os liga. O controle é o bucket `ai-policy`, aberto à organização: a mesma
  * pessoa lê ali, na mesma tabela, e isso prova que o instrumento enxerga.
  */
 
@@ -51,7 +51,7 @@ beforeAll(() => {
     insert into storage.objects (bucket_id, name) values
       ('lgpd-exports', '${ORG_A}/${PEDIDO}/report.pdf'),
       ('lgpd-exports', '${ORG_A}/${PEDIDO}/data.json'),
-      ('propostas', '${ORG_A}/${PEDIDO}.pdf');
+      ('ai-policy', '${ORG_A}/${PEDIDO}.pdf');
   `);
 });
 
@@ -59,12 +59,12 @@ describe("bucket lgpd-exports — só a service role alcança o pacote", () => {
   it.each(Object.entries(PESSOAS))("%s da organização não lê o pacote direto no Storage", (_papel, id) => {
     expect(countAs(id, doBucket("lgpd-exports"))).toBe(0);
     // Controle: a mesma pessoa, na mesma tabela, lê o bucket que é aberto à organização.
-    expect(countAs(id, doBucket("propostas"))).toBe(1);
+    expect(countAs(id, doBucket("ai-policy"))).toBe(1);
   });
 
   it("admin de outra organização não lê nenhum dos dois", () => {
     expect(countAs(ADMIN_DE_FORA, doBucket("lgpd-exports"))).toBe(0);
-    expect(countAs(ADMIN_DE_FORA, doBucket("propostas"))).toBe(0);
+    expect(countAs(ADMIN_DE_FORA, doBucket("ai-policy"))).toBe(0);
   });
 
   it("a service role, que assina a URL na rota, continua lendo os dois arquivos", () => {

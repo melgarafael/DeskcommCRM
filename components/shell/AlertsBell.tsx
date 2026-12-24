@@ -31,6 +31,7 @@ function VisibleAlertsBell() {
   // O som da organização para a etapa que avisa e o pedido de pessoa.
   useSonsDaCentral(data?.items);
   const count = data?.open_count ?? 0;
+  const contagem = data?.open_count_parcial ? `${count}+` : `${count}`;
   /**
    * O sino aparece em TODA tela de `/app`, e o `<Link>` do App Router prefetcharia
    * `/app/ai/inbox` sozinho na montagem — um render RSC completo (`proxy.ts` +
@@ -51,7 +52,7 @@ function VisibleAlertsBell() {
       {...intencao("/app/ai/inbox")}
       aria-label={
         count > 0
-          ? `${t("Central de avisos")} — ${count} ${t("em aberto")}`
+          ? `${t("Central de avisos")} — ${contagem} ${t("em aberto")}`
           : t("Central de avisos")
       }
       data-testid="alerts-bell"
@@ -63,7 +64,7 @@ function VisibleAlertsBell() {
           data-testid="alerts-bell-count"
           className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-destructive-foreground"
         >
-          {count > 99 ? "99+" : count}
+          {count > 99 ? "99+" : contagem}
         </span>
       ) : null}
     </Link>
