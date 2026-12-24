@@ -32,15 +32,21 @@ export function taxaDePassagensVale(registroDesde: string | null | undefined, pr
   return !registroDesde || new Date(registroDesde).toISOString().slice(0, 10) <= primeiroDia;
 }
 
-/** O que aparece embaixo do traço quando a taxa não vale. `from` e `to` são dias UTC. */
+/**
+ * O que aparece embaixo da taxa, ou do traço quando ela não vale. `from` e `to` são dias UTC.
+ * Registro que começou durante o primeiro dia: a taxa aparece, com o "Contado desde".
+ */
 export function avisoDaTaxaDePassagens(
   registroDesde: string | null | undefined,
   { from, to }: { from: string; to: string },
   formatarData: (iso: string) => string,
   t: (texto: string) => string,
 ): string | null {
-  if (!registroDesde || taxaDePassagensVale(registroDesde, from)) return null;
-  if (Date.parse(registroDesde) >= Date.parse(`${to}T23:59:59.999Z`)) return t(NAO_EXISTIA);
+  if (!registroDesde || Date.parse(registroDesde) <= Date.parse(`${from}T00:00:00Z`)) return null;
+  const fim = `${to}T23:59:59.999Z`;
+  if (taxaDePassagensVale(registroDesde, from) || Date.parse(registroDesde) >= Date.parse(fim)) {
+    return avisoDoRegistroDePassagens(registroDesde, fim, formatarData, t);
+  }
   return t(
     "Este registro começou em {data}. Para ver a taxa, escolha um período a partir dessa data.",
   ).replace("{data}", formatarData(registroDesde));

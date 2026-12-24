@@ -195,7 +195,19 @@ describe("Painel de Evolução — desde quando a conta de passagens vale", () =
     );
   });
 
-  it.each([null, undefined, "2026-07-01T15:00:00+00:00"])("%s: a taxa, sem aviso", (desde) => {
+  it("registro que começou no primeiro dia do período: a taxa e desde quando ela conta", () => {
+    const texto = pintaDesde("2026-07-01T15:00:00+00:00");
+    expect(texto).toContain("20 a cada 100");
+    expect(texto).toContain("Contado desde 01/07/2026. Antes disso, este registro não existia.");
+  });
+
+  it("o cartão não promete que a conversa conta uma vez só", () => {
+    expect(pintaDesde(null)).toContain(
+      "Cada passagem registrada conta uma vez; a mesma conversa pode ter mais de uma.",
+    );
+  });
+
+  it.each([null, undefined, "2026-07-01T00:00:00+00:00"])("%s: a taxa, sem aviso", (desde) => {
     const texto = pintaDesde(desde);
     expect(texto).toContain("20 a cada 100");
     expect(texto).not.toMatch(/este registro/i);

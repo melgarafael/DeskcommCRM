@@ -62,7 +62,13 @@ it("período inteiro anterior ao registro: traço, nunca 0,00%", () => {
   expect(cartao(null, "2026-07-04T00:00:00+00:00")).toContain("—Neste período este registro ainda não existia.");
 });
 
-it.each([null, undefined, "2026-07-01T15:00:00+00:00"])("%s: a taxa, sem aviso", (desde) => {
+it("registro que começou no primeiro dia do período: a taxa e desde quando ela conta", () => {
+  expect(cartao(0.12, "2026-07-01T15:00:00+00:00")).toContain(
+    "12.00%Contado desde 01/07/2026. Antes disso, este registro não existia.",
+  );
+});
+
+it.each([null, undefined, "2026-07-01T00:00:00+00:00"])("%s: a taxa, sem aviso", (desde) => {
   const texto = cartao(0.12, desde);
   expect(texto).toContain("12.00%das mensagens recebidas");
   expect(texto).not.toContain("registro");

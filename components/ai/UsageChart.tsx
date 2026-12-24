@@ -83,6 +83,8 @@ export function UsageChart({ payload }: Props) {
   const hasCost = series.cost_cents.some((p) => p.value > 0);
   const hasTokens = series.total_tokens.some((p) => p.value > 0);
   const hasLatency = latencyData.some((p) => p.p50 > 0 || p.p95 > 0);
+  // Os `null` ficam todos no começo da série. Com um dia só depois deles não há linha a traçar.
+  const umDiaSo = handoffData.filter((p) => p.pct !== null).length === 1;
   const hasHandoff = handoffData.some((p) => p.pct !== null && p.pct > 0);
 
   return (
@@ -268,7 +270,7 @@ export function UsageChart({ payload }: Props) {
                 dataKey="pct"
                 stroke="hsl(38 92% 50%)"
                 strokeWidth={2}
-                dot={false}
+                dot={umDiaSo}
               />
             </LineChart>
           </ResponsiveContainer>

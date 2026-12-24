@@ -46,10 +46,17 @@ describe("a taxa só vale com o período todo coberto pelo registro", () => {
 
   it("seguir o aviso resolve: o dia em que o registro começou, mesmo no meio do dia, conta como coberto", () => {
     expect(taxaDePassagensVale(DESDE, "2026-08-10")).toBe(true);
-    expect(aviso("2026-08-10", "2026-08-31")).toBeNull();
     // 22h30 em São Paulo: a data mostrada é a UTC (dia 11), e é a partir dela que vale.
     expect(taxaDePassagensVale("2026-08-10T22:30:00-03:00", "2026-08-10")).toBe(false);
     expect(taxaDePassagensVale("2026-08-10T22:30:00-03:00", "2026-08-11")).toBe(true);
+  });
+
+  it("registro começou depois da meia-noite do primeiro dia: a taxa vale, e o aviso diz desde quando conta", () => {
+    const contado = "Contado desde 10/08/2026. Antes disso, este registro não existia.";
+    expect(aviso("2026-08-10", "2026-08-31")).toBe(contado);
+    expect(aviso("2026-08-10", "2026-08-10", "2026-08-10T22:00:00+00:00")).toBe(contado);
+    expect(aviso("2026-08-10", "2026-08-31", "2026-08-10T00:00:00+00:00")).toBeNull();
+    expect(aviso("2026-08-11", "2026-08-31")).toBeNull();
   });
 
   it("período inteiro anterior: não vale, mesmo sendo de um dia só", () => {

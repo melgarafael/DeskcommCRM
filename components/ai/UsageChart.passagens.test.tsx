@@ -1,40 +1,45 @@
 /** O gráfico diário não desenha 0% nos dias em que a passagem ainda não era registrada. */
-import type { ReactNode } from "react";
+import { cloneElement, type ReactElement } from "react";
 import { expect, it, vi } from "vitest";
 import { render } from "@testing-library/react";
 
 import type { UsagePayload } from "@/lib/ai/usage/aggregate";
 
-const visto = vi.hoisted(() => ({ dados: [] as unknown[] }));
+// O jsdom não mede: sem largura e altura o gráfico não desenha nada.
 vi.mock("recharts", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  ResponsiveContainer: ({ children }: { children: ReactNode }) => children,
-  LineChart: ({ data }: { data: unknown }) => {
-    visto.dados.push(data);
-    return null;
-  },
+  ResponsiveContainer: ({ children }: { children: ReactElement<object> }) =>
+    cloneElement(children, { width: 400, height: 200 }),
 }));
 
 import { UsageChart } from "./UsageChart";
 
-it("dia anterior ao registro fica sem ponto; dia coberto sem passagem é 0", () => {
+function desenha(valores: Array<number | null>) {
   const series = {
     cost_cents: [],
     total_tokens: [],
     p50_latency_ms: [],
     p95_latency_ms: [],
-    handoff_rate: [
-      { day: "2026-07-01", value: null },
-      { day: "2026-07-02", value: 0 },
-      { day: "2026-07-03", value: 0.1 },
-    ],
+    handoff_rate: valores.map((value, i) => ({ day: `2026-07-0${i + 1}`, value })),
   };
-  render(<UsageChart payload={{ series } as unknown as UsagePayload} />);
-  expect(visto.dados).toEqual([
-    [
-      { day: "2026-07-01", pct: null },
-      { day: "2026-07-02", pct: 0 },
-      { day: "2026-07-03", pct: 10 },
-    ],
-  ]);
+  const { container } = render(<UsageChart payload={{ series } as unknown as UsagePayload} />);
+  return {
+    linha: container.querySelector(".recharts-line-curve")?.getAttribute("d") ?? "",
+    pontos: container.querySelectorAll("circle.recharts-line-dot").length,
+  };
+}
+
+it("a linha começa no primeiro dia coberto, sem 0% nos anteriores", () => {
+  const xInicial = (valores: Array<number | null>) => Number(/^M([\d.]+),/.exec(desenha(valores).linha)?.[1]);
+  const semBuraco = xInicial([0, 0, 0.1]);
+  expect(semBuraco).toBeGreaterThan(0);
+  expect(xInicial([null, 0, 0.1])).toBeGreaterThan(semBuraco);
+});
+
+it("um dia coberto só, no fim do período, aparece como ponto", () => {
+  expect(desenha([null, null, 0.1]).pontos).toBe(1);
+});
+
+it("com linha para mostrar, nenhum ponto", () => {
+  expect(desenha([null, 0, 0.1]).pontos).toBe(0);
 });
