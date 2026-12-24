@@ -11,9 +11,9 @@ import { erroDoCssDaJanela, folhaDaJanela, PROPRIEDADES_DA_JANELA } from "./css-
 import { ESTILO_DO_AVISO, montarJanela, type EntradaDaJanela } from "./janela-html";
 
 /**
- * A lista FECHADA, item a item. Só entra propriedade que não muda tamanho nem posição de nada:
- * com letra ou espaçamento livres, um botão ou o campo ficava maior que a janela e o foco do aceite
- * rolava o aviso para fora da tela. Acrescentar aqui exige decidir isso de novo, e medir.
+ * A lista FECHADA, item a item. Só entra propriedade que não mexe na métrica do texto: fonte (família
+ * e peso inclusive) e espaçamento mudam a altura da linha, e o aviso tem de continuar visível enquanto
+ * o visitante digita a primeira mensagem. Acrescentar aqui exige decidir isso de novo, e medir.
  */
 const LISTA_DA_JANELA = [
   "color",
@@ -21,9 +21,6 @@ const LISTA_DA_JANELA = [
   "border-color",
   "border-style",
   "border-radius",
-  "font-family",
-  "font-weight",
-  "font-style",
 ];
 
 /** Fixadas no `.aviso` por `ESTILO_DO_AVISO`: a folha do cliente pode usá-las, mas não no aviso. */
@@ -32,9 +29,6 @@ const FIXADAS_NO_AVISO = [
   "border-radius",
   "border-style",
   "color",
-  "font-family",
-  "font-style",
-  "font-weight",
 ];
 
 /**
@@ -44,9 +38,6 @@ const FIXADAS_NO_AVISO = [
 const VALOR_SEM_FOLHA: Record<string, string> = {
   color: "var(--suave)",
   "background-color": "var(--fundo)",
-  "font-family": 'system-ui, -apple-system, "Segoe UI", sans-serif',
-  "font-weight": "400",
-  "font-style": "normal",
   "border-style": "none",
   "border-radius": "0",
 };
@@ -131,6 +122,16 @@ describe("CSS da janela: o aviso de privacidade continua legível", () => {
     ".entrada { font-size: 30rem }",
     ".entrada { line-height: 40rem }",
   ])("regressão: a janela recusa tamanho de letra e altura de linha (%s)", async (css) => {
+    expect(await erroDoCssDaJanela(css)).not.toBeNull();
+    expect(await folhaDaJanela(css)).toBeNull();
+  });
+
+  it.each([
+    ".botao { font-family: cursive }",
+    ".botao { font-weight: 900 }",
+    ".botao { font-style: italic }",
+    ".entrada { font-family: cursive }",
+  ])("regressão: a janela recusa fonte, que muda a altura da linha (%s)", async (css) => {
     expect(await erroDoCssDaJanela(css)).not.toBeNull();
     expect(await folhaDaJanela(css)).toBeNull();
   });

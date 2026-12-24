@@ -19,12 +19,12 @@
 import { logger } from "@/lib/logger";
 
 /**
- * O que o CSS da janela aceita: cores, bordas (cor, estilo e cantos) e fonte (família, peso e
- * estilo). Nenhuma delas faz um elemento crescer mais que alguns pixels: `border-style` não mexe
- * na espessura (os botões têm `border: 0`, os campos 1px, e o resto ganha no máximo os 3px da
- * espessura padrão); peso e família só alargam a letra, e sem `@font-face` a família é só fonte
- * do sistema. Tamanho de letra, altura de linha e espaçamento ficam de fora. A lista é FECHADA: `css-da-janela.test.ts` a compara item a item e
- * reprova qualquer adição.
+ * O que o CSS da janela aceita: cores e bordas (cor, estilo e cantos). Nenhuma delas mexe na métrica
+ * do texto, e a única que muda tamanho é `border-style`, em poucos pixels: não mexe na espessura (os
+ * botões têm `border: 0`, os campos 1px, e o resto ganha no máximo os 3px da espessura padrão).
+ * Fonte fica de fora inteira, e não só tamanho, altura de linha e espaçamento: família, peso e até o
+ * itálico mudam a altura da linha (medido: o itálico de algumas fontes do sistema é mais alto que o
+ * regular). A lista é FECHADA: `css-da-janela.test.ts` a compara item a item e reprova qualquer adição.
  */
 export const PROPRIEDADES_DA_JANELA: ReadonlySet<string> = new Set([
   "color",
@@ -32,9 +32,6 @@ export const PROPRIEDADES_DA_JANELA: ReadonlySet<string> = new Set([
   "border-color",
   "border-style",
   "border-radius",
-  "font-family",
-  "font-weight",
-  "font-style",
 ]);
 
 /** A frase do que está errado, para quem salva; `null` = folha aceita (ou vazia, que remove). */

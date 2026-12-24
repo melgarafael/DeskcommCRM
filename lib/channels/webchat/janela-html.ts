@@ -157,7 +157,7 @@ html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--tex
  * regras vencem. O `<strong>` (controlador) e o `<a>` (política) herdam daqui: a folha do cliente
  * só mira classes, e eles não têm classe.
  *
- * Tamanho de letra, altura de linha e espaçamento não aparecem aqui porque a folha do cliente não
+ * Fonte, tamanho de letra, altura de linha e espaçamento não aparecem aqui porque a folha do cliente não
  * os alcança em elemento nenhum (`PROPRIEDADES_DA_JANELA`). O aviso tem ainda camada própria
  * (`position: relative` + `z-index`), pintada acima de todo elemento não posicionado, com o fundo
  * opaco cobrindo a letra de um vizinho que transborde a linha dele (uma fonte do sistema de glifos
@@ -170,8 +170,6 @@ html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--tex
  */
 export const ESTILO_DO_AVISO = `
 .aviso { color: var(--suave) !important; background-color: var(--fundo) !important;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif !important;
-  font-weight: 400 !important; font-style: normal !important;
   border-style: none !important; border-radius: 0 !important;
   position: relative !important; z-index: 1 !important; }
 `;
