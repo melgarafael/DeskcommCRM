@@ -16469,5 +16469,9 @@
   "O prazo informado termina em": "The reported period ends on",
   "O que faz a restrição passar é esperar: ela se desfaz sozinha no prazo.": "Waiting is what clears the restriction: it lifts automatically when the period ends.",
   "Reconectar mesmo assim": "Reconnect anyway",
-  "Esperar": "Wait"
+  "Esperar": "Wait",
+  "Mensagem apagada · ver": "Message deleted · view",
+  "Trazendo o arquivo do WhatsApp…": "Fetching file from WhatsApp…",
+  "Veja no WhatsApp do celular.": "Check WhatsApp on your phone.",
+  "O arquivo não está no CRM. Veja no WhatsApp do celular.": "The file isn't in the CRM. Check WhatsApp on your phone."
 }
