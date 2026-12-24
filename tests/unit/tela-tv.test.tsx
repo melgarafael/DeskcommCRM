@@ -274,6 +274,12 @@ describe("modo TV dentro do Desempenho (estrutura)", () => {
 });
 
 describe("ModoTvDoDesempenho (componente)", () => {
+  it("quem tem uma venda só aparece com «1 venda», e não «1 vendas»", () => {
+    const ranking = [{ posicao: 1, vendedor_id: V2, nome: "Bruno", vendas: 1, centavos: 150_000 }];
+    comIdioma(createElement(ModoTvDoDesempenho, { tela: telaExemplo({ ranking }), lojas: lojasExemplo(), papel: "viewer" }));
+    expect(document.querySelector("[data-ranking-vendas]")?.textContent).toBe("1 venda");
+  });
+
   it("renderiza em tela cheia a meta por loja, o ranking e a faixa «Hoje»", () => {
     comIdioma(createElement(ModoTvDoDesempenho, { tela: telaExemplo(), lojas: lojasExemplo(), papel: "viewer" }));
 
@@ -302,6 +308,8 @@ describe("ModoTvDoDesempenho (componente)", () => {
     expect(ranking.textContent).toContain("Bruno");
     expect(ranking.textContent).toContain("Ana");
     expect(semNbsp(ranking.querySelector('[data-ranking-vendedor="' + V2 + '"] [data-ranking-valor]'))).toBe("R$ 1.500,00");
+
+    expect(semNbsp(ranking.querySelector("[data-ranking-vendas]"))).toBe("2 vendas");
 
     const hoje = screen.getByTestId("tv-hoje");
     expect(hoje.querySelector('[data-hoje="leads_novos"]')?.textContent).toContain("3");

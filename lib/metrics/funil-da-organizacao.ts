@@ -102,7 +102,7 @@ interface LeadCru {
   recurring_period: string | null;
   /** #4191 — classificação não comercial; `null` é o estado comercial. */
   nao_comercial_em: string | null;
-  /** Os dois só para reconhecer a troca de funil na contagem de criados; não vão para o relatório. */
+  /** Os dois só para reconhecer o card de saída de uma troca de funil (fora de `origem` e de criados); não vão para o relatório. */
   lost_reason: string | null;
   /** O id do card de destino. Só a chave: `source_metadata` inteiro pesa e não é lido aqui. */
   levado_para: string | null;
@@ -315,44 +315,14 @@ export async function carregarFunilDaOrganizacao(
   const linhasDeLead = [...leituraDeCriados.linhas, ...leituraDeEncerrados.linhas];
   const porId = new Map<string, LeadCru>();
   for (const l of linhasDeLead) if (l.id) porId.set(l.id, l);
-  const leads: LeadDaJanela[] = [...porId.values()].map((l) => ({
-    id: l.id,
-    pipeline_id: l.pipeline_id,
-    stage_id: l.stage_id,
-    status: l.status === "won" || l.status === "lost" ? l.status : "open",
-    source: l.source ?? "",
-    value_cents: l.value_cents,
-    currency: l.currency,
-    created_at: l.created_at,
-    closed_at: l.closed_at,
-    nao_comercial_em: l.nao_comercial_em ?? null,
-  }));
-
-  const funis: FunilReferencia[] = (
-    (funisRes.data ?? []) as Array<{
-      id: string;
-      name: string;
-      position: number | string;
-    }>
-  ).map((f) => ({ id: f.id, nome: f.name, posicao: Number(f.position) }));
-
-  const relatorio = montarRelatorioDeFunil({
-    janela: { from: de, to: ate },
-    atividades,
-    leads,
-    etapas,
-    funis,
-  });
-
-  // ─── Criados na janela e ganhos AGORA (a taxa do funil inteiro) ───────────
+  // ─── O card de saída de uma troca de funil ────────────────────────────────
   //
-  // Conta sobre a leitura de CRIADOS, e não sobre a união com os encerrados:
-  // com a leitura de criados cortada, a união traria a mais justamente quem já
-  // fechou. O corte de não comercial e o `won` são os mesmos do relatório.
-  //
-  // O negócio levado para outro funil sai: a troca o encerra na saída como
-  // perdido e cria a cópia no destino, e contar os dois cards é contar um
-  // negócio duas vezes. Quem diz qual é o card de saída é `saiuPorTrocaDeFunil`.
+  // O card de saída de uma troca de funil sai de `origem` e de criados: a troca o
+  // encerra como perdido e cria a cópia no destino, e contar os dois cards é
+  // contar um negócio duas vezes. Quem conta é a cópia, quando cai no período.
+  // Quem diz qual é o card de saída é `saiuPorTrocaDeFunil`.
+  // A decisão vale para a UNIÃO de criados e encerrados (o negócio criado antes
+  // da janela e levado dentro dela também sai) e alimenta `origem` e a taxa.
   //
   // O vínculo `movido_para` também fica na origem de uma nova tentativa em outro
   // funil, e só a cópia separa os dois casos. Por isso as cópias são lidas, em
@@ -360,7 +330,7 @@ export async function carregarFunilDaOrganizacao(
   // (com o motivo próprio ele já sai).
   const idsDasCopias = [
     ...new Set(
-      leituraDeCriados.linhas.flatMap((l) =>
+      [...porId.values()].flatMap((l) =>
         l.status === "lost" &&
         l.lost_reason?.trim() !== MOTIVO_DA_TRANSFERENCIA &&
         l.levado_para?.trim()
@@ -388,14 +358,56 @@ export async function carregarFunilDaOrganizacao(
   const retomadaDe = new Map(leituraDasCopias.data.map((c) => [c.id, c.retomado_de_lead_id]));
   const destinoETroca = (l: LeadCru): boolean => {
     const copia = l.levado_para?.trim();
-    // Vínculo para uma cópia que não está nesta organização (apagada): a origem fica, senão o negócio não
-    // contaria em lugar nenhum. A origem com o motivo próprio sai de qualquer jeito (`saiuPorTrocaDeFunil`).
+    // Vínculo para uma cópia que a leitura não vê (apagada, ou fora do que quem está na sessão enxerga): a
+    // origem fica, senão o negócio não contaria em lugar nenhum. A origem com o motivo próprio sai de qualquer jeito (`saiuPorTrocaDeFunil`).
     if (!copia || !retomadaDe.has(copia)) return false;
     return retomadaDe.get(copia) !== l.id;
   };
+  const saiuDaTroca = new Set(
+    [...porId.values()]
+      .filter((l) => saiuPorTrocaDeFunil({ ...l, destino_e_troca: destinoETroca(l) }))
+      .map((l) => l.id),
+  );
+
+  const leads: LeadDaJanela[] = [...porId.values()].map((l) => ({
+    id: l.id,
+    pipeline_id: l.pipeline_id,
+    stage_id: l.stage_id,
+    status: l.status === "won" || l.status === "lost" ? l.status : "open",
+    source: l.source ?? "",
+    value_cents: l.value_cents,
+    currency: l.currency,
+    created_at: l.created_at,
+    closed_at: l.closed_at,
+    nao_comercial_em: l.nao_comercial_em ?? null,
+    saiu_por_troca: saiuDaTroca.has(l.id),
+  }));
+
+  const funis: FunilReferencia[] = (
+    (funisRes.data ?? []) as Array<{
+      id: string;
+      name: string;
+      position: number | string;
+    }>
+  ).map((f) => ({ id: f.id, nome: f.name, posicao: Number(f.position) }));
+
+  const relatorio = montarRelatorioDeFunil({
+    janela: { from: de, to: ate },
+    atividades,
+    leads,
+    etapas,
+    funis,
+  });
+
+  // ─── Criados na janela e ganhos AGORA (a taxa do funil inteiro) ───────────
+  //
+  // Conta sobre a leitura de CRIADOS, e não sobre a união com os encerrados:
+  // com a leitura de criados cortada, a união traria a mais justamente quem já
+  // fechou. O corte de não comercial e o `won` são os mesmos do relatório; o
+  // card de saída de uma troca (acima) fica de fora.
   const criados = new Map(
     apenasComerciais(leituraDeCriados.linhas)
-      .filter((l) => !saiuPorTrocaDeFunil({ ...l, destino_e_troca: destinoETroca(l) }))
+      .filter((l) => !saiuDaTroca.has(l.id))
       .map((l) => [l.id, l]),
   );
   const criadosDoFunil = new Map<string, { criados: number; ganhos: number }>();

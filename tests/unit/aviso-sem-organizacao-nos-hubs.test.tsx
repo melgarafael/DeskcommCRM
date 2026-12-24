@@ -10,16 +10,18 @@
  * escapar.
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { posix, sep } from "node:path";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type * as ModulosReais from "@/lib/instalacao/modulos";
+import { requireAuth } from "@/lib/auth/server";
+import type { AuthUser } from "@/lib/auth/types";
 
 const { orgMock } = vi.hoisted(() => ({ orgMock: vi.fn() }));
 
 vi.mock("@/lib/auth/server", () => ({
-  requireAuth: vi.fn().mockResolvedValue({ idioma: "pt-BR", is_platform_admin: false, support: false }),
+  requireAuth: vi.fn().mockResolvedValue({ idioma: "pt-BR", is_platform_admin: false, support: null }),
   resolveActiveOrg: orgMock,
 }));
 vi.mock("@/lib/instalacao/modulos", async (original) => {
@@ -48,13 +50,26 @@ const HUBS = {
 };
 
 const PORTA = /Configurar minha organização/i;
+const PORTA_DO_ADMIN = /Gerenciar organizações/i;
+
+const ADMIN_DA_PLATAFORMA: AuthUser = {
+  id: "00000000-0000-4000-8000-0000000000aa",
+  email: "admin@example.com",
+  full_name: null,
+  avatar_url: null,
+  is_platform_admin: true,
+  support: null,
+  idioma: "pt-BR",
+  organizations: [],
+};
 
 describe("hub aberto por conta sem organização mostra a porta para /get-started (#6449)", () => {
   it("a lista de hubs testados é a de páginas que renderizam o NavHub", () => {
     const paginas = readdirSync("app/app", { recursive: true })
       .map(String)
       .filter((f) => f.endsWith("page.tsx"))
-      .map((f) => join("app/app", f))
+      // `readdirSync` devolve `\` no Windows; as chaves de HUBS usam `/`.
+      .map((f) => posix.join("app/app", f.split(sep).join("/")))
       .filter((f) => /<NavHub\b/.test(readFileSync(f, "utf8")));
     expect(paginas.sort()).toEqual(Object.keys(HUBS).sort());
   });
@@ -66,6 +81,16 @@ describe("hub aberto por conta sem organização mostra a porta para /get-starte
       screen.getByText(/Você não tem nenhuma organização ativa\. Configure sua organização/),
     ).toBeTruthy();
     expect(screen.getByRole("link", { name: PORTA }).getAttribute("href")).toBe("/get-started");
+  });
+
+  it.each(Object.entries(HUBS))("%s: administrador de plataforma sem organização vai a /admin/tenants, não a /get-started (#6513)", async (_, Hub) => {
+    // `Once`: os casos de CONTROLE abaixo têm de continuar com o usuário comum.
+    vi.mocked(requireAuth).mockResolvedValueOnce(ADMIN_DA_PLATAFORMA);
+    orgMock.mockResolvedValue(null);
+    render(await Hub());
+    expect(screen.getByRole("link", { name: PORTA_DO_ADMIN }).getAttribute("href")).toBe("/admin/tenants");
+    expect(screen.queryByRole("link", { name: PORTA })).toBeNull();
+    expect(document.querySelector('a[href="/get-started"]')).toBeNull();
   });
 
   it.each(Object.entries(HUBS))("%s: CONTROLE — com organização, o aviso não aparece", async (_, Hub) => {

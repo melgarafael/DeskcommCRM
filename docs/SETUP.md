@@ -355,9 +355,24 @@ ANTHROPIC_API_KEY=sk-ant-api03-...
 
 ## 5. OpenAI ou OpenRouter — embeddings do RAG
 
+**Só tem a chave da Anthropic?** Ela cobre a conversa e o acervo em **Leitura direta**, sem nenhuma chave desta seção. O que fica de fora é a **Busca por assunto** (o modo padrão) e ouvir os áudios do cliente.
+
+- **Leitura direta:** o agente lê as perguntas e respostas, o texto colado e o arquivo guardado com a mesma chave da conversa, sem preparar o material. Para ligar: **IA → Agentes**, abra o agente, marque o material e, em **Como ele consulta esse material**, escolha **Leitura direta**. Conversas anteriores e catálogo da loja só existem no índice, então continuam precisando da chave de embedding.
+- **Busca por assunto:** precisa de uma chave de embedding, como descrito abaixo.
+
 O acervo usa `openai/text-embedding-3-small` com 1536 dimensões para indexar e buscar. A chave pode vir da OpenAI ou da OpenRouter; não troque o modelo só de um lado, porque o agente deixaria de encontrar o material.
 
-Cadastre a chave em **IA → Credenciais** ou no próprio acervo, escolhendo o provedor. Também é possível definir `OPENAI_API_KEY` ou `OPENROUTER_API_KEY` na instalação. A OpenAI vem primeiro: a chave OpenRouter só é usada quando não há chave OpenAI (da organização ou da instalação) nem gateway de IA configurado. Assim, quem já indexava com a OpenAI continua com ela depois de cadastrar a OpenRouter para a conversa. Entre as duas OpenRouter, a da organização vence a da instalação. A chave OpenAI continua sendo necessária para transcrever áudio, mesmo que o acervo use OpenRouter.
+Cadastre a chave em **IA → Credenciais** ou no próprio acervo, escolhendo o provedor. Também é possível definir `OPENAI_API_KEY` ou `OPENROUTER_API_KEY` na instalação. A OpenAI vem primeiro: a chave OpenRouter só é usada quando não há chave OpenAI (da organização ou da instalação) nem gateway de IA configurado. Assim, quem já indexava com a OpenAI continua com ela depois de cadastrar a OpenRouter para a conversa. Entre as duas OpenRouter, a da organização vence a da instalação.
+
+**Áudio do cliente.** A chave da OpenAI é o caminho mais comum, mas não o único. O sistema usa o primeiro destes que estiver disponível:
+
+1. O serviço escolhido em **IA → Provedores**, no ponto **Ouvir o áudio do cliente**: ElevenLabs (Scribe) ou um serviço compatível com OpenAI, com a chave da organização.
+2. O serviço de transcrição da instalação (`TRANSCRIPTION_API_KEY` e `TRANSCRIPTION_BASE_URL` no `.env`).
+3. A chave da OpenAI, da organização ou da instalação.
+4. A OpenRouter, quando ela é o provedor da conversa.
+5. O próprio modelo da conversa, quando ele aceita áudio (por exemplo, o Gemini).
+
+Os modelos da Anthropic não ouvem áudio: com a conversa ligada direto na Anthropic, é preciso um dos três primeiros. O cartão **Ouvir o áudio do cliente** mostra qual caminho está valendo.
 
 ---
 
