@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { traduzir } from "@/lib/i18n/dicionario";
 import { NAV_CATALOG } from "@/lib/navigation/catalogo";
 
 // O cartão do Painel de vendas chama a conta de "Taxa de fechamento" (ganhos ÷ fechados),
@@ -18,5 +19,17 @@ describe("Painel de vendas — uma palavra por conta", () => {
     const destino = NAV_CATALOG.find((d) => d.href === "/app/vendas");
     expect(destino?.description).toContain("taxa de fechamento");
     expect(destino?.description).not.toMatch(/convers[ãa]o/i);
+  });
+
+  it.each([
+    ["en", "close rate"],
+    ["es", "tasa de cierre"],
+    ["fr", "taux de conclusion"],
+  ] as const)("em %s, o subtítulo e a descrição do menu saem traduzidos", (idioma, taxa) => {
+    const pagina = fs.readFileSync(path.join(process.cwd(), "app/app/vendas/page.tsx"), "utf8");
+    const subtitulo = /t\("(Quanto você vendeu[^"]+)"\)/.exec(pagina)?.[1] ?? "";
+    const descricao = NAV_CATALOG.find((d) => d.href === "/app/vendas")?.description ?? "";
+    expect(traduzir(subtitulo, idioma)).toContain(taxa);
+    expect(traduzir(descricao, idioma)).toContain(taxa);
   });
 });
