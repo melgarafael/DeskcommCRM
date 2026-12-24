@@ -16406,5 +16406,14 @@
   "Ex.: quando o cliente disser o bairro da obra": "E.g.: when the customer mentions the neighborhood of the job site",
   "Ligado, o assistente recebe a instrução de gravar neste campo o que o cliente contar na conversa. Ele vê a chave, o tipo, as opções e o valor atual — inclusive quando o campo está vazio — e é orientado a não sobrescrever o que uma pessoa da equipe escreveu; essa regra é instrução ao modelo, não uma trava no banco. Desligado por padrão.": "When on, the assistant is told to save in this field what the customer says in the conversation. It sees the key, the type, the options and the current value — even when the field is empty — and is told not to overwrite what a team member wrote; that rule is an instruction to the model, not a lock in the database. Off by default.",
   "Só tem efeito quando a versão publicada do agente já traz a ferramenta crm_update_lead; esta opção não acrescenta ferramenta ao agente.": "Only takes effect when the agent's published version already includes the crm_update_lead tool; this option does not add a tool to the agent.",
-  "Buscar por nome ou etapa…": "Search by name or stage…"
+  "Buscar por nome ou etapa…": "Search by name or stage…",
+  "Se não der pelo WhatsApp, avisar por e-mail": "If WhatsApp isn't possible, notify by email",
+  "Vale para o contato com e-mail na ficha, quando a empresa não tem número que possa enviar, o contato não tem telefone ou a reserva veio pelo chat do site, que ele já pode ter fechado. Se o chat for o canal escolhido acima, o lembrete sai por ele. O e-mail leva o mesmo texto do lembrete, com a sua marca.": "Applies to contacts with an email on file, when the company has no number able to send, the contact has no phone, or the booking came from the website chat, which they may have already closed. If the chat is the channel chosen above, the reminder goes through it. The email carries the same reminder text, with your brand.",
+  "Para usar, configure antes o envio de e-mail desta empresa ou da instalação.": "To use this, first set up email sending for this company or the installation.",
+  "O lembrete por e-mail não foi enviado": "The email reminder was not sent",
+  "O serviço de e-mail recusou o envio, e este lembrete não será tentado de novo. Avise o cliente por outro meio e confira o e-mail da ficha e a configuração de envio.": "The email service refused the message, and this reminder will not be retried. Notify the client another way and check the email on file and the sending settings.",
+  "Lembrete:": "Reminder:",
+  "Lembrete do seu compromisso": "Reminder of your appointment",
+  "Entrar na reunião": "Join the meeting",
+  "Você recebe este e-mail porque tem um compromisso marcado conosco.": "You are receiving this email because you have an appointment with us."
 }

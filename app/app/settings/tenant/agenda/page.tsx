@@ -5,7 +5,9 @@ import { redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { ROLE_RANK } from "@/lib/auth/types";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { organizacaoEnviaEmail } from "@/lib/email/envio-da-organizacao";
 import { clientePelaAgendaLigado, colegasPodemMexerNaAgendaLigado, meetAbertoLigado } from "@/lib/schemas/settings";
 import { regraDaOrganizacao } from "@/lib/agenda/colegas-na-agenda";
 import { listSelectableChannels } from "@/lib/channels/selectable";
@@ -146,6 +148,7 @@ export default async function TiposDeAgendamentoPage() {
           nome: `${t(c.display_name)}${c.phone_number && c.display_name !== c.phone_number ? ` · ${c.phone_number}` : ""}${c.status === "WORKING" ? "" : ` · ${rotuloDoEstadoDoCanal(c.status, t)}`}`,
         }))}
         erroModelos={erroModelos ? erroModelos.message : null}
+        emailDisponivel={await organizacaoEnviaEmail(createAdminClient(), activeOrg.orgId)}
         // O rótulo leva o número dono: o modelo só sai por ele. Modelo de número
         // que não está mais entre os canais da organização não é oferecido.
         modelos={modelos.flatMap((m) => {

@@ -3851,6 +3851,7 @@ export type Database = {
           reminder_bodies: NonNullable<Json>;
           reminder_body: string | null;
           reminder_channel_session_id: string | null;
+          reminder_email_enabled: boolean;
           reminder_enabled: boolean;
           reminder_extra_offsets_minutes: number[];
           reminder_sem_link_offsets_minutes: number[];
@@ -3899,6 +3900,7 @@ export type Database = {
           reminder_bodies?: NonNullable<Json>;
           reminder_body?: string | null;
           reminder_channel_session_id?: string | null;
+          reminder_email_enabled?: boolean;
           reminder_enabled?: boolean;
           reminder_extra_offsets_minutes?: number[];
           reminder_sem_link_offsets_minutes?: number[];
@@ -3946,6 +3948,7 @@ export type Database = {
           reminder_bodies?: NonNullable<Json>;
           reminder_body?: string | null;
           reminder_channel_session_id?: string | null;
+          reminder_email_enabled?: boolean;
           reminder_enabled?: boolean;
           reminder_extra_offsets_minutes?: number[];
           reminder_sem_link_offsets_minutes?: number[];

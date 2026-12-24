@@ -21,6 +21,13 @@
  * recusa, é perder a entrega. Bloqueio de contato (`is_blocked`) e ausência de
  * telefone barram, porque aí não há para onde mandar.
  *
+ * **E-mail é a segunda porta, nunca a segunda mensagem.** Com `reminder_email_enabled`
+ * no tipo (desligado de fábrica), o lembrete que não pode sair por mensagem vai ao
+ * e-mail do contato, com o mesmo texto e o mesmo carimbo. Se há número que possa
+ * enviar, é por ele que sai, e só por ele. O canal que só fala com quem está com a
+ * conversa aberta (`avisaForaDaTela`) também cede ao e-mail: horas depois, a janela
+ * provavelmente já foi fechada. Escolhido no tipo, ele vale, como todo canal escolhido.
+ *
  * **A janela de envio vale.** Um lembrete que chega às 6h da manhã é o tipo de
  * mensagem que faz o número ser denunciado. Fora da janela do canal a rodada
  * simplesmente não marca `reminder_sent_at`, e a próxima tenta de novo — o
@@ -146,14 +153,27 @@ import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AUTORIDADE_LOCAL } from "@/lib/agenda/autoridade";
+import { avisaForaDaTela } from "@/lib/channels/capabilities";
 import { aplicarMolde } from "@/lib/agenda/molde";
-import { resolverRemetenteDoLembrete, type CanalDoLembrete } from "@/lib/agenda/remetente-do-lembrete";
+import {
+  resolverRemetenteDoLembrete,
+  type CanalDoLembrete,
+  type RemetenteDoLembrete,
+} from "@/lib/agenda/remetente-do-lembrete";
 import {
   lerModeloDoLembrete,
   valoresDoModeloDoLembrete,
   type ModeloDoLembrete,
 } from "@/lib/agenda/lembrete-por-modelo";
-import { atualizarAvisoDeRemetente } from "@/lib/agenda/aviso-de-remetente";
+import { atualizarAvisoDeRemetente, avisarFalhaDoLembretePorEmail } from "@/lib/agenda/aviso-de-remetente";
+import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
+import { marcaDaSaida } from "@/lib/branding/saida";
+import {
+  enderecoDeEmail,
+  enviarEmailDaOrganizacao,
+  organizacaoEnviaEmail,
+} from "@/lib/email/envio-da-organizacao";
+import { buildEmailDoLembrete } from "@/lib/email/templates/lembrete-da-agenda";
 import { levaOLinkNoLembrete, moldeDoDegrau } from "@/lib/agenda/lembretes";
 import {
   esperaPeloLink,
@@ -181,6 +201,12 @@ export const dynamic = "force-dynamic";
 /** Teto de compromissos examinados por rodada — a varredura roda a cada 5 min. */
 const LIMITE_DA_VARREDURA = 200;
 
+/**
+ * Teto de lembretes por e-mail, por organização e por hora. O remetente pode ser o da
+ * instalação, compartilhado entre empresas: uma só não pode queimar a reputação de todas.
+ */
+const LIMITE_DE_EMAILS_POR_HORA = 200;
+
 /** Maior antecedência aceita pela coluna (43200 min = 30 dias). */
 const MAIOR_ANTECEDENCIA_MS = 43_200 * 60_000;
 
@@ -190,6 +216,8 @@ interface TipoDoCompromisso {
   reminder_meta_template_id?: string | null;
   name: string;
   reminder_enabled: boolean;
+  /** Sem canal que alcance o contato (ver `paraEmail`): o lembrete vai por e-mail (migration 9800). */
+  reminder_email_enabled?: boolean;
   reminder_minutes_before: number;
   reminder_extra_offsets_minutes: number[] | null;
   reminder_template_name: string | null;
@@ -603,11 +631,14 @@ const PASSOS_DEPOIS_DO_PORTAO = [
   "const linhas",
   "let enviados",
   "let enviadosPorModelo",
+  "let enviadosPorEmail",
   "let pulados",
   "const motivos",
   "const pular",
   "const organizacoes",
   "const organizacaoDe",
+  "const temEnvioDeEmail",
+  "const enviaEmail",
   "for (linha of linhas)",
   "if (enviados > 0)",
   "return",
@@ -644,7 +675,7 @@ async function handle(req: NextRequest): Promise<Response> {
     .from("calendar_appointments")
     .select(
       "id, organization_id, contact_id, conversation_id, title, starts_at, created_at, starts_at_marked_at, location_details, location_kind, service_space_id, meeting_state, meeting_url, reminder_sent_offsets_minutes, reminder_sent_at, authority, external_connection_id, " +
-        "calendar_event_types!inner(name, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_template_name, reminder_body, reminder_bodies, reminder_sem_link_offsets_minutes, location_details), calendar_resources!calendar_appointments_service_space_fk(name), organizations:organization_id!inner(status)",
+        "calendar_event_types!inner(name, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, reminder_email_enabled, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_template_name, reminder_body, reminder_bodies, reminder_sem_link_offsets_minutes, location_details), calendar_resources!calendar_appointments_service_space_fk(name), organizations:organization_id!inner(status)",
     )
     .eq("status", "confirmed"),
     // Compromisso de um sistema externo (9392) só recebe lembrete quando o
@@ -687,6 +718,7 @@ async function handle(req: NextRequest): Promise<Response> {
   const linhas = (data ?? []) as unknown as CompromissoAVencer[];
   let enviados = 0;
   let enviadosPorModelo = 0;
+  let enviadosPorEmail = 0;
   let pulados = 0;
   const motivos: Record<string, number> = {};
   const pular = (motivo: string) => {
@@ -707,6 +739,13 @@ async function handle(req: NextRequest): Promise<Response> {
       organizacoes.set(id, o ?? null);
     }
     return organizacoes.get(id) ?? null;
+  };
+
+  const temEnvioDeEmail = new Map<string, boolean>();
+  const enviaEmail = async (id: string) => {
+    const lido = temEnvioDeEmail.get(id) ?? (await organizacaoEnviaEmail(admin, id));
+    temEnvioDeEmail.set(id, lido);
+    return lido;
   };
 
   for (const linha of linhas) {
@@ -789,7 +828,7 @@ async function handle(req: NextRequest): Promise<Response> {
 
     const { data: contato } = await admin
       .from("contacts")
-      .select("id, name, display_name, phone_number, is_blocked")
+      .select("id, name, display_name, phone_number, email, is_blocked")
       .eq("id", linha.contact_id)
       .eq("organization_id", org)
       .maybeSingle();
@@ -802,20 +841,26 @@ async function handle(req: NextRequest): Promise<Response> {
       pular("contato_bloqueado");
       continue;
     }
-    if (!contato.phone_number) {
+    // O e-mail só entra na conta com a opção do tipo ligada, endereço válido na
+    // ficha e envio configurado; faltando um dos três, tudo segue como sem ele.
+    const enderecoValido = tipo.reminder_email_enabled ? enderecoDeEmail(contato.email) : null;
+    const emailDoContato = enderecoValido && (await enviaEmail(org)) ? enderecoValido : null;
+    if (!contato.phone_number && !emailDoContato) {
       pular("sem_telefone");
       continue;
     }
 
     // Configuração explícita do tipo → conversa da reserva → único canal elegível.
     // Um vínculo indisponível não autoriza atravessar para outro número.
-    const escolha = await resolverRemetenteDoLembrete(
-      admin,
-      linha,
-      tipo.reminder_channel_session_id ?? null,
-      agora,
-      contato.phone_number,
-    );
+    const escolha: RemetenteDoLembrete = contato.phone_number
+      ? await resolverRemetenteDoLembrete(
+          admin,
+          linha,
+          tipo.reminder_channel_session_id ?? null,
+          agora,
+          contato.phone_number,
+        )
+      : { canal: null, motivo: "sem_canal" };
     // Fora da janela de 24 h, com UM número certo e um modelo aprovado dele no
     // tipo, o lembrete sai pelo modelo (`lib/agenda/lembrete-por-modelo.ts`).
     // Sem modelo configurado, nada muda: não envia, não carimba, avisa a equipe.
@@ -848,8 +893,21 @@ async function handle(req: NextRequest): Promise<Response> {
     // continua avisada — o aviso só se resolve quando algo vai mesmo sair.
     const porModelo = modelo ? valoresDoModeloDoLembrete(modelo, pecasParaOModelo(dadosDoLembrete)) : null;
 
-    await atualizarAvisoDeRemetente(admin, org, linha.id, escolha.canal || porModelo ? null : escolha.motivo);
-    if (!escolha.canal && !porModelo) {
+    // Falha de LEITURA do canal não vira e-mail: a próxima rodada lê de novo e o
+    // número que existe continua sendo a porta. Com canal, o e-mail só passa à frente
+    // do que não avisa fora da tela, e só se ninguém o escolheu no tipo.
+    const cedeAoEmail = escolha.canal
+      ? !tipo.reminder_channel_session_id && !avisaForaDaTela(escolha.canal.provider)
+      : !porModelo && escolha.motivo !== "falha_ao_ler_remetente";
+    const paraEmail = cedeAoEmail ? emailDoContato : null;
+
+    await atualizarAvisoDeRemetente(
+      admin,
+      org,
+      linha.id,
+      escolha.canal || porModelo || paraEmail ? null : escolha.motivo,
+    );
+    if (!escolha.canal && !porModelo && !paraEmail) {
       logger.warn("[agenda-reminder] lembrete sem remetente seguro", {
         appointmentId: linha.id,
         organizationId: org,
@@ -872,12 +930,15 @@ async function handle(req: NextRequest): Promise<Response> {
       continue;
     }
     const canal: CanalDoLembrete | undefined = escolha.canal ?? numeroForaDaJanela;
-    if (!canal) continue; // inalcançável: com modelo há `numeroForaDaJanela`
+    if (!canal && !paraEmail) continue; // inalcançável: com modelo há `numeroForaDaJanela`
 
-    const foraDaJanela = await adiarAteAJanelaAbrir(admin, org, canal.id);
-    if (foraDaJanela) {
-      pular("fora_da_janela");
-      continue;
+    // A janela é do NÚMERO (mensagem de madrugada vira denúncia); e-mail não tem.
+    if (!paraEmail && canal) {
+      const foraDaJanela = await adiarAteAJanelaAbrir(admin, org, canal.id);
+      if (foraDaJanela) {
+        pular("fora_da_janela");
+        continue;
+      }
     }
 
     let molde = moldeDoDegrauDaVez;
@@ -906,9 +967,19 @@ async function handle(req: NextRequest): Promise<Response> {
     const corpo = montarLembrete({
       ...dadosDoLembrete,
       molde,
-      linkDaReuniao: link,
+      // "O link chega por aqui" é promessa da CONVERSA: o e-mail não a cumpriria.
+      linkDaReuniao: paraEmail && !link?.url ? null : link,
       incluirLink: incluirLink || moldeUsaOLink,
     });
+
+    // Antes do carimbo: quem bate no teto não gasta o degrau e volta na próxima rodada.
+    if (paraEmail) {
+      const teto = await checkRateLimit(`lembrete-email:${org}`, LIMITE_DE_EMAILS_POR_HORA, 3600);
+      if (!teto.allowed) {
+        pular("email_limite_atingido");
+        continue;
+      }
+    }
 
     // ─── O CARIMBO ANTES DO ENVIO (issue #2223) ────────────────────────────
     //
@@ -960,6 +1031,56 @@ async function handle(req: NextRequest): Promise<Response> {
       pular("carimbo_desatualizado");
       continue;
     }
+
+    if (paraEmail) {
+      let saiu = false;
+      let motivo: string | null = null;
+      try {
+        const pecas = pecasDoLembrete(dadosDoLembrete);
+        const email = buildEmailDoLembrete({
+          corpo,
+          titulo: linha.title,
+          quando: pecas.quando ?? "",
+          link: incluirLink || moldeUsaOLink ? (link?.url ?? null) : null,
+          marca: await marcaDaSaida(org),
+          idioma: dadosDoLembrete.idioma,
+        });
+        const r = await enviarEmailDaOrganizacao(admin, org, {
+          to: paraEmail,
+          ...email,
+          origem: "lembrete_de_agenda",
+        });
+        saiu = r.ok;
+        motivo = r.error ?? null;
+      } catch (err) {
+        motivo = err instanceof Error ? err.message : String(err);
+      }
+      if (saiu) {
+        enviados += 1;
+        enviadosPorEmail += 1;
+        // Por compromisso, e não só no resumo da rodada: o e-mail não deixa mensagem
+        // no Inbox, então é aqui que se confere que ele saiu. Sem o endereço (LGPD).
+        await audit({
+          action: "agenda.lembrete_enviado",
+          organizationId: org,
+          resourceType: "calendar_appointment",
+          resourceId: linha.id,
+          requestId,
+          metadata: { por: "email", degraus: pendentes },
+        });
+      } else {
+        logger.error("[agenda-reminder] e-mail do lembrete não saiu", {
+          appointmentId: linha.id,
+          organizationId: org,
+          motivo,
+          requestId,
+        });
+        await avisarFalhaDoLembretePorEmail(admin, org, linha.id);
+        pular("erro_no_envio");
+      }
+      continue;
+    }
+    if (!canal) continue; // inalcançável: sem e-mail, há canal (conferido acima)
 
     try {
       await espacarEnvio(canal.id);
@@ -1017,7 +1138,7 @@ async function handle(req: NextRequest): Promise<Response> {
       action: "agenda.lembrete_enviado",
       resourceType: "calendar_appointment",
       requestId,
-      metadata: { enviados, por_modelo: enviadosPorModelo, pulados, motivos },
+      metadata: { enviados, por_modelo: enviadosPorModelo, por_email: enviadosPorEmail, pulados, motivos },
     });
   }
 
