@@ -60,7 +60,8 @@ let mensagem: Record<string, unknown> | null = null;
 const cadeiaMensagem = {
   select: () => cadeiaMensagem,
   eq: () => cadeiaMensagem,
-  maybeSingle: async () => ({ data: mensagem, error: null }),
+  // A mesma linha serve à mensagem e à conversa dela.
+  maybeSingle: async () => ({ data: mensagem && { conversation_id: "conversa-1", ...mensagem }, error: null }),
 };
 
 /** O apêndice do baseline, da marca da 0557 até a função SEGUINTE a ela. */

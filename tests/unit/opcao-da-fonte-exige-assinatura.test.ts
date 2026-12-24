@@ -35,8 +35,9 @@ vi.mock("@/lib/auth/require-role", () => ({
   }),
 }));
 vi.mock("@/lib/audit", () => ({ audit: async () => undefined }));
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => {
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => {
     const cadeia: Record<string, unknown> = {
       select: () => cadeia,
       eq: () => cadeia,

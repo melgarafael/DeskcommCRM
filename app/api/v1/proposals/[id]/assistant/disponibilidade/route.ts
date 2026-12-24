@@ -39,7 +39,8 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   const { id } = await ctx.params;
   const admin = createAdminClient();
 
-  const { data: proposta } = await admin
+  // Lida com o cliente de quem pede: a proposta segue a visibilidade do negócio e da conversa.
+  const { data: proposta } = await authz.supabase
     .from("crm_proposals")
     .select("id")
     .eq("organization_id", authz.organizationId)

@@ -20,10 +20,10 @@ import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
 import {
-  conferirConversaDaOrganizacao,
   gravarMidiaDaConversa,
   statusHttpDaRecusaDeMidia,
 } from "@/lib/messaging/media/upload-da-conversa";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
@@ -71,16 +71,14 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
 
   // A posse da conversa vem ANTES do corpo: um pedido sem conversa (ou com a
   // conversa de outra organização) não deve nem ler a multipart — e a ordem das
-  // recusas é a de sempre (404 antes de 422). A regra é a mesma que a ferramenta
-  // do MCP consome.
-  const posse = await conferirConversaDaOrganizacao(supabase, {
-    organizationId: authz.organizationId,
+  // recusas é a de sempre (404 antes de 422).
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId: authz.organizationId, actor: authz.actor },
     conversationId,
-    traduzir: t,
-  });
-  if (!posse.ok) {
-    return fail(posse.code, posse.message, statusHttpDaRecusaDeMidia(posse.code), { requestId });
-  }
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
 
   // Guard de DoS: o corpo nunca passa do teto, nem sem Content-Length. 1MB de
   // slack pro overhead de multipart; o check autoritativo continua o file.size.
