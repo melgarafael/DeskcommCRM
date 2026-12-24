@@ -25,6 +25,7 @@ import { criarExclusaoSchema } from "@/lib/campanhas/schemas";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { pessoaisEntre, semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -53,6 +54,11 @@ export async function GET(req: NextRequest): Promise<Response> {
     .limit(500);
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
+  if (authz.via === "token") {
+    const linhas = await semLinhasPessoais(org.orgId, data ?? [], { contact_id: "contacts" });
+    // Sem contato na linha não há como saber de quem é o número: o motivo, texto livre, não sai.
+    return ok(linhas.map((l) => (l.contact_id ? l : { ...l, reason: null })), { requestId });
+  }
   return ok(data ?? [], { requestId });
 }
 
@@ -101,7 +107,10 @@ export async function POST(req: NextRequest): Promise<Response> {
       .eq("id", contact_id)
       .maybeSingle();
     if (erroContato) return fail("internal_error", erroContato.message, 500, { requestId });
-    if (!contato) return fail("not_found", t("Contato não encontrado."), 404, { requestId });
+    // Por token, contato pessoal responde como o que não existe.
+    const pessoal =
+      authz.via === "token" && (await pessoaisEntre(org.orgId, "contacts", [contact_id])).size > 0;
+    if (!contato || pessoal) return fail("not_found", t("Contato não encontrado."), 404, { requestId });
   }
   const { data, error } = await admin
     .from("campaign_suppressions")

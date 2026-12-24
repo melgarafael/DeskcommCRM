@@ -16221,6 +16221,13 @@ export type Database = {
       // `decrypt_cpf(uuid, text)` com o propósito da leitura. O argumento é opcional
       // no cliente porque a chamada de um argumento continua válida — é o export.
       decrypt_cpf: { Args: { p_contact_id: string; p_purpose?: string | null }; Returns: string };
+      contato_pessoal:
+        | { Args: { p: Database["public"]["Tables"]["crm_proposals"]["Row"] }; Returns: boolean }
+        | { Args: { t: Database["public"]["Tables"]["crm_tasks"]["Row"] }; Returns: boolean }
+        | { Args: { d: Database["public"]["Tables"]["demandas"]["Row"] }; Returns: boolean }
+        | { Args: { e: Database["public"]["Tables"]["followup_enrollments"]["Row"] }; Returns: boolean }
+        | { Args: { j: Database["public"]["Tables"]["cron_jobs"]["Row"] }; Returns: boolean }
+        | { Args: { a: Database["public"]["Tables"]["crm_lead_activities"]["Row"] }; Returns: boolean };
       emit_event: {
         Args: {
           p_entity_id: string;
