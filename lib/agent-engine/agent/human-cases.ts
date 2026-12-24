@@ -716,8 +716,8 @@ async function encerrarChamadoComAutor(
  * escolhe "encerrar sem avisar" está dizendo que o cliente NÃO precisa de
  * mensagem. Qualquer efeito colateral aqui seria o defeito de volta.
  *
- * @returns false quando o caso não é da organização ou já não está aberto (a
- * corrida com outro atendente é perdida sem efeito nenhum).
+ * @returns false quando o caso não é da organização ou já não espera pela
+ * equipe (a corrida com outro atendente é perdida sem efeito nenhum).
  */
 export async function encerrarChamadoPelaPessoa(
   db: Queryable,

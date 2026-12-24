@@ -79707,31 +79707,33 @@ begin
        where k.id = agent_case_events.case_id
          and k.organization_id = agent_case_events.organization_id));
 
-  -- Proposta: basta enxergar o negócio OU a conversa. A que não tem nenhum dos dois
-  -- (o negócio e a conversa foram apagados; o documento fica) é da organização.
+  -- Proposta: segue o negócio; sem negócio, a conversa. A que não tem nenhum dos dois
+  -- (o negócio e a conversa foram apagados; o documento fica) é da organização (9805).
   drop policy if exists crm_proposals_segue_o_negocio_ou_a_conversa on public.crm_proposals;
   create policy crm_proposals_segue_o_negocio_ou_a_conversa on public.crm_proposals
     as restrictive for all to authenticated
-    using (
-      (lead_id is null and conversation_id is null)
-      or exists (
+    using (case
+      when lead_id is not null then exists (
         select 1 from public.crm_leads l
          where l.id = crm_proposals.lead_id
            and l.organization_id = crm_proposals.organization_id)
-      or exists (
+      when conversation_id is not null then exists (
         select 1 from public.conversations c
          where c.id = crm_proposals.conversation_id
-           and c.organization_id = crm_proposals.organization_id))
-    with check (
-      (lead_id is null and conversation_id is null)
-      or exists (
+           and c.organization_id = crm_proposals.organization_id)
+      else true
+    end)
+    with check (case
+      when lead_id is not null then exists (
         select 1 from public.crm_leads l
          where l.id = crm_proposals.lead_id
            and l.organization_id = crm_proposals.organization_id)
-      or exists (
+      when conversation_id is not null then exists (
         select 1 from public.conversations c
          where c.id = crm_proposals.conversation_id
-           and c.organization_id = crm_proposals.organization_id));
+           and c.organization_id = crm_proposals.organization_id)
+      else true
+    end);
 
   drop policy if exists crm_proposal_items_segue_a_proposta on public.crm_proposal_items;
   create policy crm_proposal_items_segue_a_proposta on public.crm_proposal_items

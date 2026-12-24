@@ -216,10 +216,10 @@ async function responsaveisDaPassagem(admin: SupabaseClient, orgId: string, item
 }
 
 /**
- * Quem recebe o aviso de proposta: a régua da policy de `crm_proposals`. Contato
- * pessoal, só quem o marcou; com negócio, quem vê o negócio; sem ele, quem vê a
- * conversa. `null` = o time: outro aviso, ou proposta sem nenhum dos dois. Falha
- * aqui LANÇA: nada foi enviado ainda, e a retentativa do dreno decide.
+ * Quem recebe o aviso de proposta, como nas policies de `crm_proposals`: com
+ * negócio, quem vê o negócio; sem ele, quem vê a conversa; e, se o contato é
+ * pessoal, dentre esses só quem o marcou. `null` = o time: outro aviso, ou
+ * proposta sem negócio nem conversa. Falha aqui LANÇA: nada foi enviado ainda, e a retentativa do dreno decide.
  */
 async function quemVeAProposta(admin: SupabaseClient, orgId: string, item: Aviso): Promise<string[] | null> {
   if (item.ref_kind !== "proposal" || !item.ref_id) return null;
@@ -234,6 +234,7 @@ async function quemVeAProposta(admin: SupabaseClient, orgId: string, item: Aviso
   const proposta = data as { lead_id: string | null; contact_id: string | null; conversation_id: string | null } | null;
   // Proposta apagada: o aviso não tem mais o que abrir no celular.
   if (!proposta) return [];
+  let soDoDono: string[] | null = null;
   if (proposta.contact_id) {
     const { data: ficha, error: erroDaFicha } = await admin
       .from("contacts")
@@ -243,14 +244,16 @@ async function quemVeAProposta(admin: SupabaseClient, orgId: string, item: Aviso
       .maybeSingle();
     if (erroDaFicha) throw new Error(`Não foi possível ler o contato da proposta: ${erroDaFicha.message}`);
     const contato = ficha as { is_personal: boolean | null; personal_owner_user_id: string | null } | null;
-    if (contato?.is_personal) return contato.personal_owner_user_id ? [contato.personal_owner_user_id] : [];
+    if (contato?.is_personal) soDoDono = contato.personal_owner_user_id ? [contato.personal_owner_user_id] : [];
   }
-  if (!proposta.lead_id && !proposta.conversation_id) return null;
+  if (!proposta.lead_id && !proposta.conversation_id) return soDoDono;
   const { data: inscricoes, error: erroDeQuemVe } = proposta.lead_id
     ? await admin.rpc("fn_push_inscricoes_que_veem_o_negocio", { p_org: orgId, p_lead: proposta.lead_id })
     : await admin.rpc("fn_push_inscricoes_que_veem_a_conversa", { p_org: orgId, p_conversation: proposta.conversation_id });
   if (erroDeQuemVe) throw new Error(`Não foi possível ler quem vê a proposta: ${erroDeQuemVe.message}`);
-  return [...new Set(((inscricoes ?? []) as Array<{ user_id: string }>).map((i) => i.user_id))];
+  const veem = [...new Set(((inscricoes ?? []) as Array<{ user_id: string }>).map((i) => i.user_id))];
+  const dono = soDoDono;
+  return dono ? veem.filter((id) => dono.includes(id)) : veem;
 }
 
 async function montarPush(admin: SupabaseClient, orgId: string, item: Aviso): Promise<Montagem | null> {

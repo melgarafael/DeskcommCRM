@@ -148,7 +148,7 @@ describe("propostas", () => {
     },
   );
 
-  it("o aviso da proposta também: a conversa do Bruno não abre o do negócio da Ana", () => {
+  it("o aviso da proposta segue o negócio", () => {
     expect([ANA, BRUNO, GESTORA].map((q) => ve(q, "agent_inbox_items", AVISO.daPropostaDaAna))).toEqual([1, 0, 1]);
   });
 
@@ -158,6 +158,9 @@ describe("propostas", () => {
     expect(edita(ANA, PROPOSTA.doNegocio)).toBe(0);
     expect(edita(BRUNO, PROPOSTA.doNegocio)).toBe(1);
     expect(edita(BRUNO, PROPOSTA.negocioDaAna)).toBe(0);
+    // Gravar numa proposta que se vê não a leva para um negócio que não se vê.
+    expect(() => writeCountAs(ANA, `update public.crm_proposals set lead_id = '${NEGOCIO}' where id = '${PROPOSTA.negocioDaAna}'`))
+      .toThrow(/crm_proposal_lead_org_mismatch|row-level security/);
     expect(writeCountAs(ANA, `delete from public.crm_proposal_items where proposal_id = '${PROPOSTA.doNegocio}'`)).toBe(0);
     const cria = (quem: string, negocio: string) =>
       writeCountAs(quem, `insert into public.crm_proposals (organization_id, lead_id, contact_id, titulo, status)

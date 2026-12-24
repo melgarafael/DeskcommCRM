@@ -241,11 +241,18 @@ describe("aviso da Central → celular", () => {
       expect(destinos()).toEqual([{ papelMinimo: PAPEL_MINIMO_DA_CENTRAL }]);
     });
 
-    it("contato pessoal, só quem o marcou; sem dono, ninguém", async () => {
-      const crm_proposals = proposta({ lead_id: "l1" });
-      await entregar({ crm_proposals, contacts: { is_personal: true, personal_owner_user_id: "u-marcou" } }, DOIS_APARELHOS);
-      await entregar({ crm_proposals, contacts: { is_personal: true, personal_owner_user_id: null } }, DOIS_APARELHOS);
-      expect(destinos()).toEqual([...so("u-marcou"), ...so()]);
+    it("contato pessoal: só quem o marcou, e se vê o negócio; sem dono, ninguém", async () => {
+      const comDono = (personal_owner_user_id: string | null) =>
+        entregar({ crm_proposals: proposta({ lead_id: "l1" }), contacts: { is_personal: true, personal_owner_user_id } }, DOIS_APARELHOS);
+      await comDono("u-dono");
+      await comDono("u-fora-do-negocio");
+      await comDono(null);
+      expect(destinos()).toEqual([...so("u-dono"), ...so(), ...so()]);
+    });
+
+    it("contato pessoal sem negócio nem conversa: só quem o marcou", async () => {
+      await entregar({ crm_proposals: proposta({}), contacts: { is_personal: true, personal_owner_user_id: "u-dono" } });
+      expect(destinos()).toEqual(so("u-dono"));
     });
 
     it("proposta apagada não vai a ninguém", async () => {
