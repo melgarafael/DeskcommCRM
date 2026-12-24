@@ -65,8 +65,12 @@ type Declarada = { funcao: string; origem: string; classe: ClasseDaSuperficie };
 const INVENTARIO: readonly Declarada[] = [
   { funcao: "abrirAcesso", origem: "lib/external-db/acesso.ts", classe: "dual" },
   { funcao: "alterarAgendamentoHandler", origem: "app/api/v1/agenda/agendamentos/_handler.ts", classe: "dual" },
+  // `crm_save_org_memory`: lê a opção da empresa e abre o aviso da Central, as duas
+  // filtrando pelo `organizationId` do contexto da ferramenta.
+  { funcao: "anotacaoEsperaAprovacao", origem: "lib/ai/aviso-de-anotacao-pendente.ts", classe: "dual" },
   { funcao: "apresentacaoOferecidaNoTurno", origem: "lib/catalogo/apresentacao-ligada.ts", classe: "dual" },
   { funcao: "assertServiceBoundarySupabase", origem: "lib/atendimento/origem.ts", classe: "dual" },
+  { funcao: "avisarAnotacaoPendente", origem: "lib/ai/aviso-de-anotacao-pendente.ts", classe: "dual" },
   { funcao: "avisarQuePropostaPrecisaDeRevisao", origem: "lib/propostas/aviso-de-revisao.ts", classe: "dual" },
   { funcao: "beginServiceAtOrigin", origem: "lib/atendimento/origem.ts", classe: "dual" },
   { funcao: "buscarConhecimento", origem: "lib/ai/knowledge/busca.ts", classe: "dual" },
