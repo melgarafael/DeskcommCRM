@@ -29,6 +29,12 @@ describe("fusos: uma lista só", () => {
     expect(fusoOferecidoOuPadrao("Europe/Madrid")).toBe("Europe/Madrid");
   });
 
+  // Sem Kyiv no primeiro acesso, a empresa ucraniana era regravada em São Paulo.
+  it("quem opera da Ucrânia encontra Kyiv no primeiro acesso e em Configurações", () => {
+    expect(FUSOS_DO_ONBOARDING.map((f) => f.id)).toContain("Europe/Kyiv");
+    expect(fusoOferecidoOuPadrao("Europe/Kyiv")).toBe("Europe/Kyiv");
+  });
+
   // O Equador faltava (#2102): quem operava de Quito escolhia Bogotá ou Lima,
   // que batem no relógio, mas não no nome do lugar.
   it("quem opera do Equador encontra o próprio fuso", () => {
