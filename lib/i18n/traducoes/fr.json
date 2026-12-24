@@ -16930,7 +16930,7 @@
   "pendência de cobrança": "problème de facturation",
   "pendência(s)": "élément(s) en attente",
   "perderá acesso ao tenant. Esta ação pode ser desfeita reconvidando o membro.": "perdra l'accès à l'organisation. Cette action peut être annulée en réinvitant le membre.",
-  "Os contatos pessoais dessa pessoa ficam sem dono, e gerente e administrador poderão desmarcá-los.": "Les contacts personnels de cette personne restent sans responsable, et le manager et l'administrateur pourront retirer la marque.",
+  "Os contatos pessoais dessa pessoa ficam sem dono: gerente e administrador poderão desmarcá-los ou assumi-los e, com isso, ler as conversas.": "Les contacts personnels de cette personne restent sans responsable : le manager et l'administrateur pourront retirer la marque ou les reprendre et, dès lors, lire les conversations.",
   "perdidos": "perdus",
   "permitir": "autoriser",
   "pessoa?": "personne ?",

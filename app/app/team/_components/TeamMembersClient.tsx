@@ -298,7 +298,7 @@ export function TeamMembersClient({ currentUserId, canManage, interfaceDaEmpresa
             <DialogDescription>
               {revokeDialog?.email ?? revokeDialog?.user_id}{" "}
               {t("perderá acesso ao tenant. Esta ação pode ser desfeita reconvidando o membro.")}{" "}
-              {t("Os contatos pessoais dessa pessoa ficam sem dono, e gerente e administrador poderão desmarcá-los.")}
+              {t("Os contatos pessoais dessa pessoa ficam sem dono: gerente e administrador poderão desmarcá-los ou assumi-los e, com isso, ler as conversas.")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

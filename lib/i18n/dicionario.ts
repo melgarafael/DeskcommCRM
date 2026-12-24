@@ -13144,8 +13144,8 @@ export const DICIONARIO: Traducoes = {
   "perderá acesso ao tenant. Esta ação pode ser desfeita reconvidando o membro.": {
     es: "perderá el acceso al tenant. Puedes deshacerlo volviendo a invitar al miembro.",
   },
-  "Os contatos pessoais dessa pessoa ficam sem dono, e gerente e administrador poderão desmarcá-los.": {
-    es: "Los contactos personales de esa persona quedan sin dueño, y el gerente y el administrador podrán desmarcarlos.",
+  "Os contatos pessoais dessa pessoa ficam sem dono: gerente e administrador poderão desmarcá-los ou assumi-los e, com isso, ler as conversas.": {
+    es: "Los contactos personales de esa persona quedan sin dueño: el gerente y el administrador podrán desmarcarlos o asumirlos y, con ello, leer las conversaciones.",
   },
   "Acesso revogado.": { es: "Acceso revocado." },
   "Manual (atendente puxa da fila)": { es: "Manual (el asesor toma de la cola)" },

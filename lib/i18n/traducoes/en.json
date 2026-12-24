@@ -5632,7 +5632,7 @@
   "Revogar acesso": "Revoke access",
   "você": "you",
   "perderá acesso ao tenant. Esta ação pode ser desfeita reconvidando o membro.": "will lose access to the tenant. This action can be undone by re-inviting the member.",
-  "Os contatos pessoais dessa pessoa ficam sem dono, e gerente e administrador poderão desmarcá-los.": "This person's personal contacts are left without an owner, and managers and administrators can unmark them.",
+  "Os contatos pessoais dessa pessoa ficam sem dono: gerente e administrador poderão desmarcá-los ou assumi-los e, com isso, ler as conversas.": "This person's personal contacts are left without an owner: managers and administrators can unmark them or take them over, and then read the conversations.",
   "Acesso revogado.": "Access revoked.",
   "Manual (atendente puxa da fila)": "Manual (agent pulls from the queue)",
   "Rodízio (distribui automático)": "Round robin (distributes automatically)",
