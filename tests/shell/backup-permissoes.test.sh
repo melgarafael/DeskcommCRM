@@ -72,6 +72,7 @@ while [ $# -gt 0 ]; do
         origem="${origem%\",target=/data,readonly}"
         origem="${origem//\"\"/\"}"
         [ -d "$origem" ] || { echo "bind source path does not exist: $origem" >&2; exit 125; }
+        if [ -n "${CORRUPTED_STORAGE:-}" ]; then cat "$CORRUPTED_STORAGE"; exit 0; fi
         monta[/data]="$origem"; shift 2 ;;
     *) break ;;
   esac
@@ -145,6 +146,24 @@ check 'Storage ausente: o backup não cria a origem vazia' test ! -e "$STORAGE_D
 check 'Storage ausente: o backup não publica snapshot dos anexos' test -z "$(find "$WORK/backup-sem-storage" -name '*storage-*.tgz*' -print)"
 check 'Storage ausente: explica que o backup está incompleto' grep -qF 'este backup NÃO está completo' "$WORK/saida-sem-storage.txt"
 check 'Storage ausente: não anuncia conclusão' nao_contem "$WORK/saida-sem-storage.txt" 'backup concluído'
+
+echo 'Storage archive damaged despite a successful transport:'
+mkdir -p "$STORAGE_DIR" "$WORK/backup-corrupted-storage"
+printf 'example attachment' > "$STORAGE_DIR/file.txt"
+tar czf "$WORK/valid-storage.tgz" -C "$STORAGE_DIR" .
+size="$(wc -c < "$WORK/valid-storage.tgz")"
+dd if="$WORK/valid-storage.tgz" of="$WORK/corrupted-storage.tgz" bs=1 count="$((size - 4))" 2>/dev/null
+old_storage="$WORK/backup-corrupted-storage/storage-20260101-000000.tgz"
+cp "$WORK/valid-storage.tgz" "$old_storage"
+touch -d '5 days ago' "$old_storage"
+( cd "$PROJ" && CORRUPTED_STORAGE="$WORK/corrupted-storage.tgz" BACKUP_KEEP=1 \
+  BACKUP_DIR="$WORK/backup-corrupted-storage" bash "$KIT_DIR/backup.sh" ) > "$WORK/saida-corrupted-storage.txt" 2>&1; rc=$?
+check 'corrupt mandatory Storage snapshot: fails the backup' test "$rc" -ne 0
+check 'corrupt mandatory Storage snapshot: previous valid archive survives' gzip -t "$old_storage"
+check 'corrupt mandatory Storage snapshot: only the previous archive remains' test "$(find "$WORK/backup-corrupted-storage" -name 'storage-*.tgz' -print)" = "$old_storage"
+check 'corrupt mandatory Storage snapshot: no temporary archive remains' test -z "$(find "$WORK/backup-corrupted-storage" -name '*.parcial' -print)"
+check 'corrupt mandatory Storage snapshot: explains that backup is incomplete' grep -qF 'este backup NÃO está completo' "$WORK/saida-corrupted-storage.txt"
+check 'corrupt mandatory Storage snapshot: does not report success' nao_contem "$WORK/saida-corrupted-storage.txt" 'backup concluído'
 
 # O outro backup do repositório: scripts/backup-db.sh (o "Backup diário" do
 # docs/deploy-selfhost) chama o pg_dump do host, e o dump seguia o umask de
