@@ -56,6 +56,8 @@ interface LinhaContato {
 interface OpcoesFake {
   /** O que já está gravado na tabela antes da chamada. */
   contatos?: LinhaContato[];
+  /** A sessão não lê os contatos gravados; o servidor lê. */
+  foraDaVista?: boolean;
   /** Erro cru do INSERT, no lugar do simulador dos índices. */
   falhaDoInsert?: { code: string; message: string } | null;
   /** Erro cru do UPDATE do PATCH, no lugar do simulador dos índices. */
@@ -123,7 +125,8 @@ function linhaCasaCom(linha: LinhaContato, filtros: Filtro[], variantes: string[
 }
 
 function cadeiaDeContatos(opts: OpcoesFake = {}, quem: Quem = "sessao"): Cadeia {
-  const gravados: LinhaContato[] = [...(opts.contatos ?? [])];
+  const gravados: LinhaContato[] =
+    opts.foraDaVista && quem === "sessao" ? [] : [...(opts.contatos ?? [])];
   const filtros: Filtro[] = [];
   let variantes: string[] | null = null;
   let limite: number | null = null;
@@ -505,6 +508,30 @@ describe("#3084 — PATCH com e-mail repetido vira 409 contact_exists", () => {
     })) as { id: string };
     expect(out.id).toBe(EXISTENTE);
     expect(updates[0]?.email).toBe("novo@example.com");
+  });
+});
+
+describe("a ficha com o dado está fora da vista de quem cadastra: 409 sem o id", () => {
+  it.each([
+    ["CPF", INDICE_CPF, { cpf_hash: CPF_HASH }, { cpf: CPF }, "Já existe um contato com este CPF."],
+    ["e-mail", INDICE_EMAIL, { email: EMAIL }, { email: EMAIL }, "Já existe um contato com este e-mail."],
+  ])("%s", async (_dado, indice, gravado, entrada, message) => {
+    const erro = await erroDe(
+      criar(
+        clienteFalso({
+          foraDaVista: true,
+          contatos: [{ id: EXISTENTE, organization_id: ORG, ...gravado }],
+          falhaDoInsert: {
+            code: "23505",
+            message: `duplicate key value violates unique constraint "${indice}"`,
+          },
+        }),
+        { name: "Ana", ...entrada },
+      ),
+    );
+
+    expect(erro).toMatchObject({ status: 409, code: "contact_exists", message });
+    expect(erro.details).toBeUndefined();
   });
 });
 

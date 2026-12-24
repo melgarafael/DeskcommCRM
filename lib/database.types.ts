@@ -16387,6 +16387,10 @@ export type Database = {
         Args: { p_org: string; p_ref_id: string; p_ref_kind: string };
         Returns: boolean;
       };
+      fn_aviso_de_contato_pessoal: {
+        Args: { p_org: string; p_ref_id: string; p_ref_kind: string };
+        Returns: boolean;
+      };
       fn_buscar_trechos_das_fontes: {
         Args: {
           p_embedding: string;
@@ -16636,10 +16640,12 @@ export type Database = {
         Args: { p_contact: string; p_org: string };
         Returns: number;
       };
+      fn_contatos_pessoais_de_outras_pessoas: { Args: Record<PropertyKey, never>; Returns: string[] };
       fn_conversa_remove_trechos_do_rag: {
         Args: { p_conversation: string; p_org: string };
         Returns: number;
       };
+      fn_conversas_pessoais_de_outras_pessoas: { Args: Record<PropertyKey, never>; Returns: string[] };
       fn_conversation_assign: {
         Args: {
           p_conversation_id: string;

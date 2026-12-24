@@ -190,6 +190,7 @@ async function passagemCruzada(org: string, lead: string, alvo: Semeada): Promis
 }
 
 interface Saida {
+  taxa_do_funil: { criados: number | null; ganhos: number | null; taxa: number | null };
   conversao: {
     etapas: Array<{
       pipeline_id: string;
@@ -273,6 +274,9 @@ describe("o relatório do funil pelo servidor MCP", () => {
       entraram: 1,
       passaram: 1,
     });
+    // A taxa do funil inteiro: o aberto e o ganho da janela. O antigo, de 60
+    // dias atrás, fica fora; lidos os negócios de B, seriam 4 criados.
+    expect(saida.taxa_do_funil).toMatchObject({ criados: 2, ganhos: 1, taxa: 0.5 });
     // Uma linha por origem × situação: A tem um aberto e um ganho na mesma origem.
     expect([...new Set(saida.origem.linhas.map((l) => l.origem))]).toEqual(["origem-funil-a"]);
   });
@@ -289,6 +293,7 @@ describe("o relatório do funil pelo servidor MCP", () => {
   it("a empresa sem dado nenhum recebe 'sem dado', e não o movimento das outras", async () => {
     const saida = (await relatorio(ORG_VAZIA, {})) as Saida;
     expect(saida.vazio).not.toBeNull();
+    expect(saida.taxa_do_funil).toMatchObject({ criados: 0, ganhos: 0, taxa: null });
     expect(saida.conversao.etapas).toEqual([]);
     expect(saida.origem.linhas).toEqual([]);
   });

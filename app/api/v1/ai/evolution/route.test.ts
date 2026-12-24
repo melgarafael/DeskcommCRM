@@ -6,6 +6,8 @@ vi.mock('@/lib/auth/require-role', () => ({ requireRole: (...a: unknown[]) => re
 const from = vi.fn();
 const rpc = vi.fn();
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ from, rpc }) }));
+const fromDoServidor = vi.fn((tabela: string) => from(tabela));
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({ from: fromDoServidor }) }));
 
 /** Agregado zerado no formato de `fn_uso_de_ia` (`usoDeIaSchema`). */
 function agregado(custo: number | string = 0) {
@@ -122,9 +124,10 @@ function fakeDb(
 beforeEach(() => {
   requireRole.mockReset();
   from.mockReset();
+  fromDoServidor.mockClear();
   rpc.mockReset();
   responderRpc();
-  requireRole.mockResolvedValue({ ok: true, org: { orgId: 'org-1' }, user: { idioma: 'pt-BR' } });
+  requireRole.mockResolvedValue({ ok: true, org: { orgId: 'org-1', role: 'manager' }, user: { id: 'ana', idioma: 'pt-BR' } });
   fakeDb();
 });
 
@@ -244,6 +247,19 @@ describe('GET /api/v1/ai/evolution', () => {
     expect(body.data.outcome.handoff_rate).toBe(0.5);
     expect(body.data.outcome.passagens_registro_desde).toBeNull();
     expect(body.data.fontes_incompletas).toEqual([]);
+  });
+
+  it('nada vai pelo servidor nem pelos avisos da Central: passagens sai da conta única, pela sessão', async () => {
+    const espiao = fakeDb();
+    await GET(req('?from=2026-07-01&to=2026-07-03'));
+    expect(fromDoServidor).not.toHaveBeenCalled();
+    expect(espiao.tabelas).not.toContain('agent_inbox_items');
+    expect(espiao.tabelas).not.toContain('event_log');
+
+    rpc.mockClear();
+    requireRole.mockResolvedValue({ ok: false, response: new Response('nao', { status: 403 }) });
+    await GET(req());
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it('assere os filtros que definem numerador e denominador', async () => {

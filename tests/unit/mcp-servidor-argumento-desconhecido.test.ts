@@ -114,7 +114,8 @@ const AUTH = {
   role: "admin" as const,
   actor: { type: "api_token" as const, id: "tok", role: "admin" as const },
   apiTokenId: "tok",
-  scopes: ["mcp:read", "mcp:write"],
+  // Com os escopos de configuração: a varredura chama o catálogo inteiro.
+  scopes: ["mcp:read", "mcp:write", "config:read", "config:write"],
 };
 const UUID = "00000000-0000-4000-8000-000000000009";
 const INVENTADO = "argumento_que_nao_existe";

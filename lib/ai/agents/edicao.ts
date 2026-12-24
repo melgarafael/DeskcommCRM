@@ -210,6 +210,22 @@ export async function salvarRascunhoDaVersao(
     };
   }
 
+  let reserva: { reserve_provider: string | null; reserve_model: string | null } = {
+    reserve_provider: null,
+    reserve_model: null,
+  };
+  if (agente.published_version_id) {
+    const { data, error } = await admin
+      .from("ai_agent_versions")
+      .select("reserve_provider, reserve_model")
+      .eq("id", agente.published_version_id)
+      .eq("organization_id", orgId)
+      .eq("agent_id", agentId)
+      .maybeSingle();
+    if (error || !data) return edicaoQueNaoConcluiu(args, "salvar_rascunho.ler_reserva", error);
+    reserva = data;
+  }
+
   // Cria rascunho v(max+1) com nova tentativa em 23505.
   for (let tentativa = 0; tentativa < 3; tentativa++) {
     const { numero, erro: erroDoNumero } = await proximoNumero(admin, orgId, agentId);
@@ -252,6 +268,8 @@ export async function salvarRascunhoDaVersao(
         followup: v.followup,
         voz_enabled: v.voz_enabled,
         voz_quando: v.voz_quando,
+        reserve_provider: reserva.reserve_provider,
+        reserve_model: reserva.reserve_model,
         status: "draft",
         created_by: ator.userId,
       })

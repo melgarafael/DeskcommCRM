@@ -20,6 +20,14 @@
  *     testa, publica, pausa e arquiva, e a auditoria grava o id do token.
  *  3. Sem `Authorization`, o caminho é a SESSÃO de sempre: `requireRole` manda
  *     e, sem sessão, 401 — igual antes desta issue.
+ *  5. Listar as versões, criar assistente e criar rascunho cobram do token a
+ *     mesma dupla: `config:read` para ler, `config:write` para gravar, e papel
+ *     admin. A sessão por cookie segue com o papel de cada rota
+ *     (`requireRole`), e escopo é só do token.
+ *  6. Listar os assistentes pede do token `mcp:read` e papel de gerente. O
+ *     `system_prompt` de cada item sai para o token que lê a configuração
+ *     (`config:read` e papel admin) e para a sessão; para os demais tokens a
+ *     chave não vem.
  *
  * Os quatro caminhos também precisam de entrada em `lib/auth/public-paths.ts`
  * (sem ela o `proxy.ts` devolve 401 antes do handler); a cobertura deles está
@@ -32,6 +40,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { validateBearerToken } from "@/lib/mcp/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({})) }));
@@ -65,6 +74,16 @@ function supabaseVazio() {
   return n;
 }
 
+/** Cliente que responde lista vazia a qualquer leitura encadeada (rotas de coleção). */
+function clienteDeListaVazia() {
+  const cadeia: Record<string, unknown> = {
+    then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok),
+    maybeSingle: async () => ({ data: null, error: null }),
+  };
+  const p: unknown = new Proxy(cadeia, { get: (alvo, prop: string) => (prop in alvo ? alvo[prop] : () => p) });
+  return { from: () => p };
+}
+
 function token(cenarios: { scopes: string[]; role: string }): void {
   vi.mocked(validateBearerToken).mockResolvedValue({
     organizationId: ORG_DO_TOKEN,
@@ -88,6 +107,8 @@ async function get(headers?: Record<string, string>): Promise<Response> {
 // catálogo de ferramentas): fica no preparo, com tempo próprio, e não dentro do
 // tempo do primeiro caso que usa cada uma.
 beforeAll(async () => {
+  await import("@/app/api/v1/ai/agents/route");
+  await import("@/app/api/v1/ai/agents/[id]/versions/route");
   await import("@/app/api/v1/ai/agents/[id]/route");
   await import("@/app/api/v1/ai/agents/[id]/versions/[vid]/route");
   await import("@/app/api/v1/ai/agents/[id]/publish/route");
@@ -154,6 +175,16 @@ describe("configurar o agente por token (issue #2052)", () => {
     expect(requireRole).not.toHaveBeenCalled();
   });
 
+  it("sem o escopo e sem o papel, a recusa que o token lê primeiro é a do escopo", async () => {
+    // `resolveAuthDual` confere o escopo e depois o papel; o servidor MCP segue a mesma ordem.
+    token({ scopes: ["mcp:read", "mcp:write"], role: "manager" });
+
+    const res = await get({ authorization: "Bearer dsk_abc_def" });
+
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.message).toBe("Token missing required scope 'config:read'.");
+  });
+
   it("recusa token inválido com 401 e não cai na sessão", async () => {
     const { McpAuthError } = await import("@/lib/mcp/auth");
     vi.mocked(validateBearerToken).mockRejectedValue(
@@ -183,13 +214,44 @@ const BEARER = { authorization: "Bearer dsk_abc_def", "content-type": "applicati
 
 type Porta = { nome: string; chamar: () => Promise<Response> };
 
-function req(caminho: string, method: string, body?: unknown): NextRequest {
+const SO_JSON = { "content-type": "application/json" };
+
+function req(caminho: string, method: string, body?: unknown, headers: Record<string, string> = BEARER): NextRequest {
   return new NextRequest(`http://localhost/api/v1/ai/agents/${AGENT}${caminho}`, {
     method,
-    headers: BEARER,
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
+
+/** A coleção `/api/v1/ai/agents`: listar e criar. */
+function reqDaColecao(method: string, body?: unknown, headers: Record<string, string> = BEARER): NextRequest {
+  return new NextRequest("http://localhost/api/v1/ai/agents", {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+const criarAssistente = async (headers?: Record<string, string>): Promise<Response> => {
+  const { POST } = await import("@/app/api/v1/ai/agents/route");
+  // Corpo que o Zod recusa: depois da auth a rota responde 422, sem tocar o banco.
+  return POST(reqDaColecao("POST", {}, headers));
+};
+const criarRascunho = async (headers?: Record<string, string>): Promise<Response> => {
+  const { POST } = await import("@/app/api/v1/ai/agents/[id]/versions/route");
+  return POST(req("/versions", "POST", { system_prompt: "x" }, headers), {
+    params: Promise.resolve({ id: AGENT }),
+  });
+};
+const listarAssistentes = async (headers?: Record<string, string>): Promise<Response> => {
+  const { GET } = await import("@/app/api/v1/ai/agents/route");
+  return GET(reqDaColecao("GET", undefined, headers));
+};
+const listarVersoes = async (headers?: Record<string, string>): Promise<Response> => {
+  const { GET } = await import("@/app/api/v1/ai/agents/[id]/versions/route");
+  return GET(req("/versions", "GET", undefined, headers), { params: Promise.resolve({ id: AGENT }) });
+};
 
 const PORTAS_DE_ESCRITA: Porta[] = [
   {
@@ -208,6 +270,8 @@ const PORTAS_DE_ESCRITA: Porta[] = [
       return DELETE(req("", "DELETE"), { params: Promise.resolve({ id: AGENT }) });
     },
   },
+  { nome: "POST /agents (criar assistente)", chamar: () => criarAssistente() },
+  { nome: "POST /agents/:id/versions (criar rascunho)", chamar: () => criarRascunho() },
   {
     nome: "PATCH /agents/:id/versions/:vid (editar rascunho)",
     chamar: async () => {
@@ -246,6 +310,7 @@ const PORTAS_DE_LEITURA: Porta[] = [
     },
   },
   { nome: "GET /agents/:id/versions/:vid", chamar: () => get({ authorization: "Bearer dsk_abc_def" }) },
+  { nome: "GET /agents/:id/versions (listar versões)", chamar: () => listarVersoes() },
 ];
 
 describe("token que JÁ existe não ganha poder de configuração (decisão do PR #2194)", () => {
@@ -264,6 +329,15 @@ describe("token que JÁ existe não ganha poder de configuração (decisão do P
 
   it.each(PORTAS_DE_LEITURA)("$nome: mcp:read + role:admin → 403", async ({ chamar }) => {
     token({ scopes: ["mcp:read", "mcp:write", "role:admin"], role: "admin" });
+
+    const res = await chamar();
+
+    expect(res.status).toBe(403);
+    expect(filtros).toEqual([]);
+  });
+
+  it.each(PORTAS_DE_LEITURA)("$nome: config:read sem papel admin → 403", async ({ chamar }) => {
+    token({ scopes: ["config:read", "role:manager"], role: "manager" });
 
     const res = await chamar();
 
@@ -304,6 +378,144 @@ describe("config:read não escreve; config:write passa da auth", () => {
     // qualquer coisa, menos a porta fechada.
     expect([401, 403]).not.toContain(res.status);
     expect(requireRole).not.toHaveBeenCalled();
+  });
+});
+
+describe("config:read lê: o token novo passa da auth nas portas de leitura", () => {
+  it.each(PORTAS_DE_LEITURA)("$nome: config:read + role:admin passa da auth", async ({ chamar }) => {
+    token({ scopes: ["config:read", "role:admin"], role: "admin" });
+    vi.mocked(createAdminClient).mockReturnValue(clienteDeListaVazia() as never);
+
+    const res = await chamar();
+
+    expect([401, 403]).not.toContain(res.status);
+    expect(requireRole).not.toHaveBeenCalled();
+  });
+
+  it.each(PORTAS_DE_LEITURA)("$nome: config:write não lê → 403", async ({ chamar }) => {
+    token({ scopes: ["config:write", "role:admin"], role: "admin" });
+
+    const res = await chamar();
+
+    expect(res.status).toBe(403);
+    expect(filtros).toEqual([]);
+  });
+});
+
+// A dupla é do TOKEN. Sem `Authorization`, `resolveAuthDual` chama `requireRole`
+// com o papel da rota: a pessoa logada lê e grava como antes, sem escopo nenhum.
+describe("sessão por cookie segue com o papel de cada rota", () => {
+  const PELA_SESSAO: { nome: string; papel: string; chamar: () => Promise<Response> }[] = [
+    { nome: "GET /agents", papel: "manager", chamar: () => listarAssistentes(SO_JSON) },
+    { nome: "GET /agents/:id/versions", papel: "manager", chamar: () => listarVersoes(SO_JSON) },
+    { nome: "POST /agents", papel: "admin", chamar: () => criarAssistente(SO_JSON) },
+    { nome: "POST /agents/:id/versions", papel: "admin", chamar: () => criarRascunho(SO_JSON) },
+  ];
+
+  it.each(PELA_SESSAO)("$nome: a pessoa com papel $papel passa, e o token nem é consultado", async ({ papel, chamar }) => {
+    vi.mocked(requireRole).mockResolvedValue({
+      ok: true,
+      user: { id: "55555555-5555-4555-8555-555555555555", idioma: "pt-BR" },
+      org: { orgId: ORG_DO_TOKEN, name: "Org", role: papel },
+    } as never);
+    vi.mocked(createClient).mockResolvedValue(clienteDeListaVazia() as never);
+    vi.mocked(createAdminClient).mockReturnValue(clienteDeListaVazia() as never);
+
+    const res = await chamar();
+
+    expect(requireRole).toHaveBeenCalledOnce();
+    expect(requireRole).toHaveBeenCalledWith(papel, expect.objectContaining({ resource: "ai_agents" }));
+    expect(validateBearerToken).not.toHaveBeenCalled();
+    expect([401, 403]).not.toContain(res.status);
+  });
+
+  it.each(PELA_SESSAO.filter((p) => p.nome.startsWith("GET")))("$nome: a leitura responde 200", async ({ papel, chamar }) => {
+    vi.mocked(requireRole).mockResolvedValue({
+      ok: true,
+      user: { id: "55555555-5555-4555-8555-555555555555", idioma: "pt-BR" },
+      org: { orgId: ORG_DO_TOKEN, name: "Org", role: papel },
+    } as never);
+    vi.mocked(createClient).mockResolvedValue(clienteDeListaVazia() as never);
+
+    const res = await chamar();
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual([]);
+  });
+});
+
+// A listagem serve quem opera com `mcp:read`. O texto das instruções acompanha a
+// regra de `lib/mcp/alcance-de-configuracao.ts`: a mesma dupla de `GET …/versions`.
+describe("GET /agents: lista com mcp:read, e o system_prompt sai para o token que lê a configuração", () => {
+  const ASSISTENTE = {
+    id: AGENT,
+    organization_id: ORG_DO_TOKEN,
+    name: "Atendimento",
+    system_prompt: "Você atende os clientes da loja.",
+    paused_at: null,
+    config: {},
+  };
+  const { system_prompt: _texto, ...SEM_O_TEXTO } = ASSISTENTE;
+
+  function clienteComUmAssistente() {
+    const cadeia: Record<string, unknown> = {
+      then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: [ASSISTENTE], error: null }).then(ok),
+    };
+    const p: unknown = new Proxy(cadeia, { get: (alvo, prop: string) => (prop in alvo ? alvo[prop] : () => p) });
+    return { from: () => p };
+  }
+
+  async function listar(cenario: { scopes: string[]; role: string }): Promise<Response> {
+    token(cenario);
+    vi.mocked(createAdminClient).mockReturnValue(clienteComUmAssistente() as never);
+    return listarAssistentes();
+  }
+
+  it.each([
+    ["gerente com mcp:read", { scopes: ["mcp:read", "role:manager"], role: "manager" }],
+    ["administrador com mcp:read e mcp:write", { scopes: ["mcp:read", "mcp:write", "role:admin"], role: "admin" }],
+    ["gerente com mcp:read e config:read", { scopes: ["mcp:read", "config:read", "role:manager"], role: "manager" }],
+    ["administrador com mcp:read e config:write", { scopes: ["mcp:read", "config:write", "role:admin"], role: "admin" }],
+  ])("token de %s lista, e o item sai sem a chave system_prompt", async (_nome, cenario) => {
+    const res = await listar(cenario);
+
+    expect(res.status).toBe(200);
+    const { data } = (await res.json()) as { data: Record<string, unknown>[] };
+    expect(data).toEqual([SEM_O_TEXTO]);
+    expect(Object.keys(data[0]!)).not.toContain("system_prompt");
+    expect(requireRole).not.toHaveBeenCalled();
+  });
+
+  it("token de administrador com mcp:read e config:read recebe o system_prompt", async () => {
+    const res = await listar({ scopes: ["mcp:read", "config:read", "role:admin"], role: "admin" });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual([ASSISTENTE]);
+  });
+
+  it.each([
+    ["sem mcp:read, mesmo com config:read e papel admin", { scopes: ["config:read", "role:admin"], role: "admin" }],
+    ["de papel abaixo de gerente", { scopes: ["mcp:read", "role:agent"], role: "agent" }],
+  ])("token %s → 403, sem tocar o banco", async (_nome, cenario) => {
+    const res = await listar(cenario);
+
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe("forbidden_role");
+  });
+
+  it("a sessão de gerente recebe o item inteiro", async () => {
+    vi.mocked(requireRole).mockResolvedValue({
+      ok: true,
+      user: { id: "55555555-5555-4555-8555-555555555555", idioma: "pt-BR" },
+      org: { orgId: ORG_DO_TOKEN, name: "Org", role: "manager" },
+    } as never);
+    vi.mocked(createClient).mockResolvedValue(clienteComUmAssistente() as never);
+
+    const res = await listarAssistentes(SO_JSON);
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual([ASSISTENTE]);
+    expect(validateBearerToken).not.toHaveBeenCalled();
   });
 });
 

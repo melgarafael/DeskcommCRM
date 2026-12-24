@@ -24,6 +24,7 @@ vi.mock("@/lib/api/auth-dual", () => ({
   }),
   tetoDeEscritaDoToken: async () => null,
 }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from }) }));
 
 const { GET } = await import("@/app/api/v1/ai/evolution/route");
 
@@ -33,7 +34,7 @@ function fakeDb(porTabela: Record<string, unknown[]>, totais: Record<string, num
     let head = false;
     let pediuCount = false;
     const b: Record<string, unknown> = {};
-    for (const m of ["not", "limit", "in", "eq", "gte", "lte", "order"]) b[m] = () => b;
+    for (const m of ["not", "limit", "in", "eq", "or", "gte", "lte", "order"]) b[m] = () => b;
     b.select = (_c: string, opts?: { head?: boolean; count?: string }) => {
       head = opts?.head === true;
       pediuCount = opts?.count === "exact";

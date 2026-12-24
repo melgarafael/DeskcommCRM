@@ -211,13 +211,19 @@ describe("participação não herda o controle da conversa", () => {
       where organization_id = '${ORG_A}' and id = '${RESPOSTA}'`, respostaPersistida)).toBe(0);
   });
 
-  it("marcar o contato como pessoal retira só o acesso concedido pelo convite", () => {
+  it("a conversa do contato pessoal é lida só por quem o marcou, convite ou atribuição à parte", () => {
     const marcarPessoal = `update public.contacts set is_personal = true
       where organization_id = '${ORG_A}' and id = '${CONTATO_A}';`;
     expect(contarComo(CONVIDADA, CONVERSA, marcarPessoal)).toBe(0);
     expect(contarComo(CONVIDADA, MENSAGEM, marcarPessoal)).toBe(0);
-    // A visão raw RLS anterior do dono é preservada: a API é quem a oculta.
-    expect(contarComo(DONO, CONVERSA, marcarPessoal)).toBe(1);
+    // Só quem marcou lê, seja qual for o papel ou a atribuição: a marca sem dono é de ninguém.
+    expect(contarComo(DONO, CONVERSA, marcarPessoal)).toBe(0);
+    const marcadoPeloDono = marcarPessoal.replace(
+      "is_personal = true",
+      `is_personal = true, personal_owner_user_id = '${DONO}'`,
+    );
+    expect(contarComo(DONO, CONVERSA, marcadoPeloDono)).toBe(1);
+    expect(contarComo(CONVIDADA, CONVERSA, marcadoPeloDono)).toBe(0);
   });
 
   it("a convidada não troca o dono por UPDATE direto", () => {

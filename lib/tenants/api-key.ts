@@ -27,11 +27,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * ## O papel é `agent`, e o recorte é DELIBERADO (decisão do dono, 19/09)
  *
  * A chave é de MÁQUINA e nasce numa empresa recém-criada, então vale o menor
- * privilégio: `role:agent` (rank 2) já cobre 46 das 63 ferramentas — alimentar
+ * privilégio: `role:agent` (rank 2) alcança as ferramentas cujo `requiresRole`
+ * é `agent` ou `viewer` e que não declaram `escopoDeConfiguracao` — alimentar
  * dados e conversar, que é o que um parceiro precisa.
  *
- * As 17 de fora são as de `ai_operator` (10) e `manager` (7): configurar
- * agente e ação de gestão. Ninguém ganha isso por provisionamento automático.
+ * De fora ficam as de `ai_operator`, `manager` e `admin` e as que declaram
+ * `escopoDeConfiguracao` (a chave não leva `config:*`): configurar agente e
+ * ação de gestão. Ninguém ganha isso por provisionamento automático.
  * **Quem precisar de mais emite uma chave pela tela** (Configurações › Chaves
  * de API), onde um humano da empresa decide o papel — não é esquecimento aqui,
  * é o caminho.
@@ -60,7 +62,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
  *    chamar integração de IA inflava o número do agente no painel.
  * 2. **`crm_resume_agent` ficava barrada.** `lib/mcp/tools/escalacao.ts:315`
  *    lança `resume_requires_person` para ator `ai_agent` — e essa ferramenta é
- *    `requiresRole: "agent"`, ou seja, está DENTRO das 46 que esta chave
+ *    `requiresRole: "agent"`, ou seja, está DENTRO do que esta chave
  *    promete. A regra ali é "o agente não desfaz a própria passagem"; um
  *    parceiro que não fez passagem nenhuma não é o alvo dela.
  * 3. **`run_id` mentia.** Sem nenhum `agent_run:` na lista, `deriveActor` cai
@@ -68,9 +70,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
  *    id do TOKEN na chave `run_id` — um id que não existe em `ai_agent_runs`.
  *
  * ⚠️ E o recorte NÃO encolhe: o despacho do MCP barra por `ensureScope` +
- * `ensureRole` (`lib/mcp/server.ts:73-74`), nunca por espécie de ator. As 46
- * ferramentas de `role:agent` continuam as mesmas 46 — `crm_resume_agent`
- * deixa de ser recusada no handler, que é o item 2 acima.
+ * `ensureRole` e, na ferramenta que declara `escopoDeConfiguracao`, pela
+ * permissão de configuração (`lib/mcp/server.ts`), nunca por espécie de ator.
+ * As ferramentas ao alcance de `role:agent` continuam as mesmas —
+ * `crm_resume_agent` deixa de ser recusada no handler, que é o item 2 acima.
  */
 export async function rotateIntegrationApiKey(input: {
   organizationId: string;

@@ -232,9 +232,10 @@ describe("credencial de enfeite não derruba a leitura (#754)", () => {
       .map((n) => definicoesDeFuncao(readFileSync(join(MIGRATIONS, n), "utf8"), "decrypt_cpf"))
       .filter((d) => d.length > 0);
     const naMigration = definidoras.at(-1) ?? [];
-    expect(naMigration.length, "a migration não define decrypt_cpf").toBe(1);
+    expect(naMigration.length, "a migration não define decrypt_cpf").toBeGreaterThan(0);
+    // Uma migration pode redefinir as duas assinaturas: a última dela é a última do baseline.
     expect(
-      naMigration[0]!.corpo,
+      naMigration.at(-1)!.corpo,
       "corpo divergente entre baseline (install) e a última migration de decrypt_cpf (update)",
     ).toBe(corpo);
   });
