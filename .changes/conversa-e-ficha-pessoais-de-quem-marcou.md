@@ -10,6 +10,9 @@ avisos da Central ligados a ele seguem a mesma regra, assim como as buscas, a le
 junção de fichas, tanto para a ficha que fica quanto para a absorvida. A marca é gravada só pelos botões da ficha e da conversa
 ou pela API do contato.
 
+Quando alguém sai da equipe, os contatos pessoais dessa pessoa ficam sem dono e continuam marcados
+como pessoais; a conversa só aparece para a equipe depois que a ficha é desmarcada.
+
 A ficha pessoal que ficou sem dono aparece em Contatos, no filtro "Pessoais", para gerente e
 administrador. Na ficha, "Desmarcar pessoal" a devolve à equipe; quem quiser ficar com ela marca de
 novo como pessoal. O pedido de anonimização de um titular é

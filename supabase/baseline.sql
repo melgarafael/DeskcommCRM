@@ -83002,6 +83002,47 @@ begin
 end
 $$;
 
+-- Quem sai da equipe deixa sem dono os contatos pessoais que marcou naquela organização: a marca
+-- continua, e gerente e administrador leem a ficha e podem desmarcá-la. Vale para o acesso
+-- retirado e para o vínculo apagado. `security definer` porque a retirada vem da sessão do
+-- administrador, e a posse é gravada só pelo servidor. Devolver o acesso não devolve a posse.
+create or replace function public.fn_contato_pessoal_de_quem_sai_fica_sem_dono()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'UPDATE' and (old.revoked_at is not null or new.revoked_at is null) then
+    return null;
+  end if;
+  update public.contacts
+     set personal_owner_user_id = null
+   where organization_id = old.organization_id
+     and personal_owner_user_id = old.user_id
+     and is_personal;
+  return null;
+end
+$$;
+revoke execute on function public.fn_contato_pessoal_de_quem_sai_fica_sem_dono() from public, anon, authenticated;
+drop trigger if exists trg_contato_pessoal_de_quem_sai_fica_sem_dono on public.user_organizations;
+create trigger trg_contato_pessoal_de_quem_sai_fica_sem_dono
+  after update of revoked_at or delete on public.user_organizations
+  for each row execute function public.fn_contato_pessoal_de_quem_sai_fica_sem_dono();
+
+-- A mesma regra para quem está com o acesso retirado. Dono sem vínculo na organização fica como
+-- está: pode ser administrador da plataforma.
+update public.contacts c
+   set personal_owner_user_id = null
+  from public.user_organizations uo
+ where c.is_personal
+   and uo.organization_id = c.organization_id
+   and uo.user_id = c.personal_owner_user_id
+   and uo.revoked_at is not null;
+
+comment on column public.contacts.personal_owner_user_id is
+  'Dono da marca pessoal: quem marcou o contato, e só essa pessoa lê e responde a conversa; papel não é exceção. Nulo = sem dono (marcado sem uma pessoa, usuário removido ou dono que saiu da equipe): a conversa não é de ninguém, e gerente e administrador leem a ficha, que podem adotar ou desmarcar. Zera ao desmarcar e quando o dono sai da equipe; quem e quando ficam em auditoria e linha do tempo.';
+
 -- ---- o MCP do CRM aceita OAuth 2.1 — ChatGPT e afins (migration 9390) ----
 
 -- O CRM COMO SERVIDOR DE AUTORIZAÇÃO DO PRÓPRIO MCP

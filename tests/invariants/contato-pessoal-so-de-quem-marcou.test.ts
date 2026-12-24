@@ -6,6 +6,8 @@
  * com a atendente como participante e uma no setor dela), e o par comum de cada uma: o par
  * é o controle — quem não alcança a pessoal alcança a comum no mesmo estado.
  */
+import { readFileSync } from "node:fs";
+
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { countAs, lastLine, sql, writeCountAs } from "./gov-helpers";
@@ -339,6 +341,118 @@ describe("as funções que leem fora da RLS", () => {
 
   it("sem pessoa na sessão (servidor), o conjunto é vazio", () => {
     expect(lastLine(sql("select count(*) from public.fn_contatos_pessoais_de_outras_pessoas();"))).toBe("0");
+  });
+});
+
+describe("quem sai da equipe", () => {
+  const OUTRA = id(2);
+  const pessoalDe = (n: number) => id(1100 + n);
+  const conversaDe = (n: number) => id(1200 + n);
+  const naOutra = (n: number) => id(1300 + n);
+
+  /** Pessoa com vínculo nas duas organizações e um contato pessoal em cada uma. */
+  const pessoa = (n: number) => {
+    const quem = id(1000 + n);
+    sql(`
+      insert into auth.users (id, email) values ('${quem}', '${quem}@invariant.test');
+      insert into public.organizations (id, slug, legal_name, display_name)
+        values ('${OUTRA}', 'pessoal-9795-b', 'Outra 9795', 'Outra 9795') on conflict (id) do nothing;
+      insert into public.user_organizations (user_id, organization_id, role, accepted_at)
+        values ('${quem}', '${ORG}', 'manager', now()), ('${quem}', '${OUTRA}', 'manager', now());
+      insert into public.contacts (id, organization_id, display_name, is_personal, personal_owner_user_id) values
+        ('${pessoalDe(n)}', '${ORG}', 'Pessoal', true, '${quem}'),
+        ('${naOutra(n)}', '${OUTRA}', 'Pessoal', true, '${quem}');
+      insert into public.conversations (id, organization_id, contact_id, channel_session_id, status)
+        values ('${conversaDe(n)}', '${ORG}', '${pessoalDe(n)}', '${SESSAO}', 'open');`);
+    return quem;
+  };
+  /** `true|<dono>`: a marca e o dono; `true|` é a ficha pessoal sem dono. */
+  const marca = (c: string) =>
+    lastLine(sql(`select is_personal || '|' || coalesce(personal_owner_user_id::text, '') from public.contacts where id = '${c}';`));
+  const doVinculo = (quem: string) => `where organization_id = '${ORG}' and user_id = '${quem}'`;
+  const RETIRA = "update public.user_organizations set revoked_at = now()";
+  const eventosDe = (n: number) =>
+    lastLine(sql(`select count(*) from public.event_log where entity_id in ('${pessoalDe(n)}', '${conversaDe(n)}')
+      or payload::text ~ '${pessoalDe(n)}|${conversaDe(n)}';`));
+
+  it("pela sessão do administrador: fica sem dono, a ficha é da gestão e a conversa só abre desmarcada", () => {
+    const quem = pessoa(1);
+    const eventos = eventosDe(1);
+    expect(leem("contacts", `id = '${pessoalDe(1)}'`)).toEqual(NINGUEM);
+    expect(writeCountAs(ADMIN, `${RETIRA} ${doVinculo(quem)}`)).toBe(1);
+
+    expect(marca(pessoalDe(1))).toBe("true|");
+    expect(marca(naOutra(1))).toBe(`true|${quem}`);
+    expect(eventosDe(1)).toBe(eventos);
+    expect(leem("contacts", `id = '${pessoalDe(1)}'`)).toEqual([1, 1, 1, 0, 0, 0]);
+    expect(leem("conversations", `id = '${conversaDe(1)}'`)).toEqual(NINGUEM);
+
+    sql(`set role service_role; update public.contacts set is_personal = false where id = '${pessoalDe(1)}';`);
+    expect(leem("contacts", `id = '${pessoalDe(1)}'`)).toEqual(TODOS);
+    expect(leem("conversations", `id = '${conversaDe(1)}'`).slice(0, 4)).toEqual([1, 1, 1, 1]);
+  });
+
+  it("pelo servidor", () => {
+    const quem = pessoa(2);
+    sql(`set role service_role; ${RETIRA} ${doVinculo(quem)};`);
+    expect(marca(pessoalDe(2))).toBe("true|");
+    expect(marca(naOutra(2))).toBe(`true|${quem}`);
+  });
+
+  it("com o vínculo apagado", () => {
+    const quem = pessoa(3);
+    expect(writeCountAs(ADMIN, `delete from public.user_organizations ${doVinculo(quem)}`)).toBe(1);
+    expect(marca(pessoalDe(3))).toBe("true|");
+    expect(marca(naOutra(3))).toBe(`true|${quem}`);
+  });
+
+  it("trocar o papel, sem saída, não mexe na posse", () => {
+    const quem = pessoa(4);
+    expect(writeCountAs(ADMIN, `update public.user_organizations set role = 'agent', revoked_at = null ${doVinculo(quem)}`)).toBe(1);
+    expect(marca(pessoalDe(4))).toBe(`true|${quem}`);
+  });
+
+  it("devolver o acesso não devolve a posse, nem tira a de quem adotou", () => {
+    const quem = pessoa(5);
+    expect(writeCountAs(ADMIN, `${RETIRA} ${doVinculo(quem)}`)).toBe(1);
+    expect(writeCountAs(ADMIN, `update public.user_organizations set revoked_at = null ${doVinculo(quem)}`)).toBe(1);
+    expect(marca(pessoalDe(5))).toBe("true|");
+    sql(`update public.contacts set personal_owner_user_id = '${GERENTE}' where id = '${pessoalDe(5)}';`);
+    expect(writeCountAs(ADMIN, `${RETIRA} ${doVinculo(quem)}`)).toBe(1);
+    expect(marca(pessoalDe(5))).toBe(`true|${GERENTE}`);
+  });
+
+  it("excluir o usuário ou a organização inteira funciona", () => {
+    const quem = pessoa(6);
+    sql(`delete from auth.users where id = '${quem}';`);
+    expect([marca(pessoalDe(6)), marca(naOutra(6))]).toEqual(["true|", "true|"]);
+
+    const dono = pessoa(7);
+    sql(`delete from public.organizations where id = '${OUTRA}';`);
+    expect(lastLine(sql(`select count(*) from public.contacts where organization_id = '${OUTRA}';`))).toBe("0");
+    expect(marca(pessoalDe(7))).toBe(`true|${dono}`);
+  });
+
+  it("quem está com o acesso retirado: a atualização do schema deixa sem dono, e só esses", () => {
+    const [saiu, ativo] = [pessoa(8), pessoa(9)];
+    sql(`${RETIRA} ${doVinculo(saiu)};
+      update public.contacts set personal_owner_user_id = '${saiu}' where id = '${pessoalDe(8)}';
+      insert into public.contacts (id, organization_id, display_name, is_personal, personal_owner_user_id)
+        values ('${id(1400)}', '${ORG}', 'Sem vínculo', true, '${PLATAFORMA}');`);
+    const comando = /^update public\.contacts c\n {3}set personal_owner_user_id = null\n[^;]*;/m;
+    const [daMigration, doBaseline] = [
+      "supabase/migrations/20261223100500_9795_contato_pessoal_so_de_quem_marcou.sql",
+      "supabase/baseline.sql",
+    ].map((arquivo) => readFileSync(arquivo, "utf8").match(comando)?.[0]);
+    expect(daMigration).toBeTruthy();
+    expect(doBaseline).toBe(daMigration);
+    for (let vez = 0; vez < 2; vez++) {
+      sql(daMigration!);
+      expect(marca(pessoalDe(8))).toBe("true|");
+      expect(marca(naOutra(8))).toBe(`true|${saiu}`);
+      expect(marca(pessoalDe(9))).toBe(`true|${ativo}`);
+      expect(marca(id(1400))).toBe(`true|${PLATAFORMA}`);
+    }
   });
 });
 

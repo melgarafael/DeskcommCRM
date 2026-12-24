@@ -21,8 +21,9 @@
  * de outro, e é por isso que a função não recebe `role` nem `verTodos`: sem
  * parâmetro, não há como ligar a exceção por papel sem escrever código novo.
  *
- * Contato sem dono (marcado antes da migration 9360, ou cujo dono foi removido)
- * não casa ninguém: fica invisível até alguém marcar de novo e adotar.
+ * Contato sem dono (marcado antes da migration 9360, ou cujo dono foi removido ou
+ * saiu da equipe) não casa ninguém: a conversa fica fechada até gerente ou
+ * administrador, que leem a ficha, a desmarcarem ou marcarem de novo e adotarem.
  *
  * Ator que não é pessoa (`api_token`/`ai_agent`/automação) nunca passa: o MCP e
  * a automação continuam sem ver pessoal (spec 21 §6.1, mantida).

@@ -1,4 +1,4 @@
--- manifest: **Conversa e ficha pessoais são lidas só por quem as marcou.** `fn_contatos_pessoais_de_outras_pessoas()` leva a régua de `podeVerPessoal` (lib/inbox/pessoal.ts) ao banco: papel não é exceção, plataforma inclusive, e a marca sem dono não casa ninguém. Policies restritivas em `conversations`, `contacts`, `contact_phones`, `contact_identities`, `contact_field_proposals`, `crm_proposals` e `event_log`; mensagens, notas, rascunhos, casos e histórico de atribuição herdam pela conversa, e os avisos da Central pela ficha apontada. A ficha pessoal sem dono é lida por manager ou acima, que a adota ou desmarca. A mesma régua vale nas funções que leem fora da RLS (buscas do Inbox, CPF, prévia da transferência) e na junção de fichas. A marca e o dono (`is_personal`, `personal_owner_user_id`) são gravados só pelo servidor.
+-- manifest: **Conversa e ficha pessoais são lidas só por quem as marcou.** `fn_contatos_pessoais_de_outras_pessoas()` leva a régua de `podeVerPessoal` (lib/inbox/pessoal.ts) ao banco: papel não é exceção, plataforma inclusive, e a marca sem dono não casa ninguém. Policies restritivas em `conversations`, `contacts`, `contact_phones`, `contact_identities`, `contact_field_proposals`, `crm_proposals` e `event_log`; mensagens, notas, rascunhos, casos e histórico de atribuição herdam pela conversa, e os avisos da Central pela ficha apontada. A ficha pessoal sem dono é lida por manager ou acima, que a adota ou desmarca. Quem sai da equipe deixa sem dono os contatos pessoais que marcou naquela organização. A mesma régua vale nas funções que leem fora da RLS (buscas do Inbox, CPF, prévia da transferência) e na junção de fichas. A marca e o dono (`is_personal`, `personal_owner_user_id`) são gravados só pelo servidor.
 --
 -- As funções existentes vão inteiras: são `create or replace` com a mesma assinatura.
 
@@ -263,6 +263,47 @@ begin
         select x::text from public.fn_conversas_pessoais_de_outras_pessoas() x));
 end
 $$;
+
+-- Quem sai da equipe deixa sem dono os contatos pessoais que marcou naquela organização: a marca
+-- continua, e gerente e administrador leem a ficha e podem desmarcá-la. Vale para o acesso
+-- retirado e para o vínculo apagado. `security definer` porque a retirada vem da sessão do
+-- administrador, e a posse é gravada só pelo servidor. Devolver o acesso não devolve a posse.
+create or replace function public.fn_contato_pessoal_de_quem_sai_fica_sem_dono()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'UPDATE' and (old.revoked_at is not null or new.revoked_at is null) then
+    return null;
+  end if;
+  update public.contacts
+     set personal_owner_user_id = null
+   where organization_id = old.organization_id
+     and personal_owner_user_id = old.user_id
+     and is_personal;
+  return null;
+end
+$$;
+revoke execute on function public.fn_contato_pessoal_de_quem_sai_fica_sem_dono() from public, anon, authenticated;
+drop trigger if exists trg_contato_pessoal_de_quem_sai_fica_sem_dono on public.user_organizations;
+create trigger trg_contato_pessoal_de_quem_sai_fica_sem_dono
+  after update of revoked_at or delete on public.user_organizations
+  for each row execute function public.fn_contato_pessoal_de_quem_sai_fica_sem_dono();
+
+-- A mesma regra para quem está com o acesso retirado. Dono sem vínculo na organização fica como
+-- está: pode ser administrador da plataforma.
+update public.contacts c
+   set personal_owner_user_id = null
+  from public.user_organizations uo
+ where c.is_personal
+   and uo.organization_id = c.organization_id
+   and uo.user_id = c.personal_owner_user_id
+   and uo.revoked_at is not null;
+
+comment on column public.contacts.personal_owner_user_id is
+  'Dono da marca pessoal: quem marcou o contato, e só essa pessoa lê e responde a conversa; papel não é exceção. Nulo = sem dono (marcado sem uma pessoa, usuário removido ou dono que saiu da equipe): a conversa não é de ninguém, e gerente e administrador leem a ficha, que podem adotar ou desmarcar. Zera ao desmarcar e quando o dono sai da equipe; quem e quando ficam em auditoria e linha do tempo.';
 
 create or replace function public.fn_aviso_ao_alcance(
   p_org uuid,
