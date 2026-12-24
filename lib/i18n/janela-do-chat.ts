@@ -17,6 +17,14 @@ export const TEXTOS_JANELA_DO_CHAT = {
     en: "By sending the first message, you agree to the processing of your data by",
   },
   "Chat indisponível": { es: "Chat no disponible", en: "Chat unavailable" },
+  "Com DDD. De outro país? Comece com + e o código do país.": {
+    es: "Con código de área. ¿De otro país? Empieza con + y el código del país.",
+    en: "With area code. From another country? Start with + and the country code.",
+  },
+  "Confira o telefone: DDD e número, por exemplo (11) 99999-9999.": {
+    es: "Revisa el teléfono: código de área y número, por ejemplo (11) 99999-9999.",
+    en: "Check the phone number: area code and number, for example (11) 99999-9999.",
+  },
   "Confira os dados e tente de novo.": {
     es: "Revisa los datos e inténtalo de nuevo.",
     en: "Check your details and try again.",
