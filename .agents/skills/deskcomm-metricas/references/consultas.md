@@ -68,7 +68,7 @@ select p.name as funil, s.name as etapa, s.position, count(*) as abertos,
  group by 1,2,3 order by 1,3;
 ```
 
-**P5 — Handoffs por agente (proxy) e por mensagem recebida — um por episódio**
+**P5 — Handoffs por agente (proxy) e por mensagem recebida — um por passagem registrada**
 ```sql
 with h as (
   select c.active_ai_agent_id as agent_id

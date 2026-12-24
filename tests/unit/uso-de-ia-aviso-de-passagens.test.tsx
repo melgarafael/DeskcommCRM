@@ -5,7 +5,7 @@
 import { expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-const uso = vi.hoisted(() => ({ desde: null as string | null | undefined }));
+const uso = vi.hoisted(() => ({ desde: null as string | null | undefined, taxa: 0.12 as number | null }));
 
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/components/ai/UsageFilters", () => ({ UsageFilters: () => null }));
@@ -29,7 +29,7 @@ vi.mock("@/hooks/ai/useAiUsage", () => ({
         avg_cost_per_turn_cents: null,
         p50_latency_ms: 0,
         p95_latency_ms: 0,
-        handoff_rate: 0.12,
+        handoff_rate: uso.taxa,
         passagens_registro_desde: uso.desde,
       },
       by_kind: {},
@@ -40,31 +40,34 @@ vi.mock("@/hooks/ai/useAiUsage", () => ({
 import { UsageDashboardClient } from "@/app/app/ai/usage/_client";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 
-function cartao(desde: string | null | undefined, locale = "pt-BR"): string {
+function cartao(taxa: number | null, desde: string | null | undefined, locale = "pt-BR"): string {
+  uso.taxa = taxa;
   uso.desde = desde;
   render(
     <IdiomaProvider locale={locale}>
       <UsageDashboardClient agents={[]} initial={{}} />
     </IdiomaProvider>,
   );
-  return screen.getByText("12.00%").parentElement?.textContent ?? "";
+  return screen.getByText(/para uma pessoa|a una persona/).parentElement?.textContent ?? "";
 }
 
-it("registro que começou no meio do período: a data vem logo abaixo do número, no dia UTC", () => {
+it("registro que começou no meio do período: traço e o aviso, com a data no dia UTC", () => {
   // 22h30 do dia 1 em São Paulo já é dia 2 em UTC.
-  expect(cartao("2026-07-01T22:30:00-03:00")).toContain(
-    "12.00%Contado desde 02/07/2026. Antes disso, este registro não existia.",
+  expect(cartao(null, "2026-07-01T22:30:00-03:00")).toContain(
+    "—Este registro começou em 02/07/2026. Para ver a taxa, escolha um período a partir dessa data.",
   );
 });
 
-it("período inteiro anterior: a função devolve o fim já com o milissegundo", () => {
-  expect(cartao("2026-07-04T00:00:00+00:00")).toContain("12.00%Neste período este registro ainda não existia.");
+it("período inteiro anterior ao registro: traço, nunca 0,00%", () => {
+  expect(cartao(null, "2026-07-04T00:00:00+00:00")).toContain("—Neste período este registro ainda não existia.");
 });
 
-it.each([null, undefined])("%s: nenhum aviso", (desde) => {
-  expect(cartao(desde)).not.toContain("registro");
+it.each([null, undefined, "2026-07-01T15:00:00+00:00"])("%s: a taxa, sem aviso", (desde) => {
+  const texto = cartao(0.12, desde);
+  expect(texto).toContain("12.00%das mensagens recebidas");
+  expect(texto).not.toContain("registro");
 });
 
 it("em espanhol, o aviso sai em espanhol", () => {
-  expect(cartao("2026-07-02T09:00:00Z", "es")).toContain("Contado desde el 2/7/2026.");
+  expect(cartao(null, "2026-07-02T09:00:00Z", "es")).toContain("Este registro comenzó el 2/7/2026.");
 });

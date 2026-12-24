@@ -11,6 +11,7 @@
  */
 import { daysBetween, toUtcDay } from '@/lib/ai/usage/aggregate';
 import { LEAD_STAGES } from '@/lib/agent-engine/agent/lead-state';
+import { taxaDePassagensVale } from '@/lib/metrics/aviso-do-registro-de-passagens';
 
 /**
  * Uma fonte do painel que não veio inteira (#5016): `cortada` bateu o teto de
@@ -98,7 +99,8 @@ export interface EvolutionPayload {
     stage_transitions: number;
     won: number;
     lost: number;
-    handoff_rate: number;
+    /** `null`: o registro de passagens não cobre o período, e a taxa sairia menor do que foi. */
+    handoff_rate: number | null;
     /** Desde quando a conta de passagens (o numerador acima) vale; nulo = sem aviso. */
     passagens_registro_desde: string | null;
     cost_cents: number;
@@ -263,7 +265,11 @@ export function aggregateEvolution(input: EvolutionInput): EvolutionPayload {
       stage_transitions: input.stageTransitions.length,
       won: input.stageTransitions.filter((t) => t.to_stage === 'won').length,
       lost: input.stageTransitions.filter((t) => t.to_stage === 'lost').length,
-      handoff_rate: input.inboundCount > 0 ? input.handoffCount / input.inboundCount : 0,
+      handoff_rate: !taxaDePassagensVale(input.passagensRegistroDesde, toUtcDay(input.range.from))
+        ? null
+        : input.inboundCount > 0
+          ? input.handoffCount / input.inboundCount
+          : 0,
       passagens_registro_desde: input.passagensRegistroDesde,
       cost_cents: input.costCents,
       messages_received: input.inboundCount,

@@ -22,7 +22,7 @@ import { EvolutionTimeline } from "@/components/ai/EvolutionTimeline";
 import { useEvolution } from "@/hooks/ai/useEvolution";
 import type { EvolutionPayload } from "@/lib/ai/evolution/aggregate";
 import { useT } from "@/hooks/i18n/useT";
-import { avisoDoRegistroDePassagens } from "@/lib/metrics/aviso-do-registro-de-passagens";
+import { avisoDaTaxaDePassagens } from "@/lib/metrics/aviso-do-registro-de-passagens";
 
 /**
  * O painel responde UMA pergunta do dono do negócio: "o que meu agente aprendeu
@@ -75,7 +75,7 @@ const SIGNIFICA_MUDANCAS =
 
 /** Uma linha de `passagens_de_atendimento` por passagem (`fn_passagens_para_pessoa`). */
 const SIGNIFICA_AJUDA =
-  "Conversas que o agente passou para um atendente humano, a cada 100 mensagens recebidas. Cada passagem conta uma vez: se a conversa voltar para o agente e ele chamar alguém de novo, conta outra.";
+  "Conversas que o agente passou para um atendente humano, a cada 100 mensagens recebidas. Cada passagem registrada conta uma vez; a mesma conversa pode ter mais de uma.";
 
 /**
  * Uma ajuda em 5.000 mensagens é 0,02 a cada 100 — com uma casa decimal isso
@@ -84,10 +84,11 @@ const SIGNIFICA_AJUDA =
  * ser o único jeito de alcançar o ramo `< 0,1`: a org de prova não o produz.
  */
 export function taxaDeAjuda(
-  rate: number,
+  rate: number | null,
   t: (texto: string) => string = (texto) => texto,
   idioma = "pt-BR",
 ): string {
+  if (rate === null) return "—";
   if (rate <= 0) return "0";
   const porCem = rate * 100;
   if (porCem < 0.1) return t("menos de 0,1 a cada 100");
@@ -719,9 +720,9 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
             aviso={
               ajudaIncompleta
                 ? null
-                : avisoDoRegistroDePassagens(
+                : avisoDaTaxaDePassagens(
                     outcome.passagens_registro_desde,
-                    `${payload.range.to}T23:59:59.999Z`,
+                    payload.range,
                     // Dia UTC, como o período e os gráficos desta tela.
                     (iso) => new Date(iso).toLocaleDateString(tagDoIdioma, { timeZone: "UTC" }),
                     t,

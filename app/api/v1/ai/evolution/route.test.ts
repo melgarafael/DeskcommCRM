@@ -199,12 +199,11 @@ describe('GET /api/v1/ai/evolution', () => {
       event_log: [{}],
     });
     responderRpc({
-      passagens: { data: { total: 3, por_dia: {}, registro_desde: '2026-07-02T09:00:00+00:00' }, error: null },
+      passagens: { data: { total: 3, por_dia: {}, registro_desde: null }, error: null },
     });
     const r = await GET(req('?from=2026-07-01&to=2026-07-03'));
     const body = await r.json();
     expect(body.data.outcome.handoff_rate).toBe(3 / 8);
-    expect(body.data.outcome.passagens_registro_desde).toBe('2026-07-02T09:00:00+00:00');
     // A função vai até [desde, ate): sem o milissegundo, perderia o último do dia.
     expect(rpc).toHaveBeenCalledWith('fn_passagens_para_pessoa', {
       p_org: 'org-1',
@@ -226,6 +225,16 @@ describe('GET /api/v1/ai/evolution', () => {
     const body = await r.json();
     expect(body.data.fontes_incompletas).toEqual([{ fonte: 'passagens_de_atendimento', motivo: 'falhou' }]);
     expect(body.data.outcome.passagens_registro_desde).toBeNull();
+  });
+
+  it('registro que começou no meio do período: a taxa vai null, com a data', async () => {
+    fakeDb({ messages: [{}, {}] });
+    const registro_desde = '2026-07-02T09:00:00+00:00';
+    responderRpc({ passagens: { data: { total: 1, por_dia: {}, registro_desde }, error: null } });
+    const body = await (await GET(req('?from=2026-07-01&to=2026-07-03'))).json();
+    expect(body.data.outcome.handoff_rate).toBeNull();
+    expect(body.data.outcome.passagens_registro_desde).toBe(registro_desde);
+    expect(body.data.fontes_incompletas).toEqual([]);
   });
 
   it('sem a chave registro_desde, o número vale e não há data', async () => {

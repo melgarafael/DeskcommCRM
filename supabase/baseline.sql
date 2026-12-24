@@ -99691,8 +99691,8 @@ notify pgrst, 'reload schema';
 --
 -- As três telas que mostram "passagem para pessoa" contavam fontes diferentes: Uso lia o
 -- evento, Atrito a atividade do negócio (que não existe para contato sem negócio) e Evolução
--- o aviso somado ao evento. A conta passa a ser uma: UM POR EPISÓDIO DE PASSAGEM, A PARTIR
--- DO REGISTRO `passagens_de_atendimento`.
+-- o aviso somado ao evento. A conta passa a ser uma: UMA POR LINHA DO REGISTRO
+-- `passagens_de_atendimento`. Não há deduplicação: a mesma conversa pode ter mais de uma.
 --
 -- O passado anterior ao registro não é reconstruído. Quando o período pedido tem sinal
 -- antigo de passagem anterior à primeira linha do registro, `registro_desde` diz desde
@@ -99822,7 +99822,7 @@ as $$
 $$;
 
 comment on function public.fn_passagens_para_pessoa(uuid, timestamptz, timestamptz) is
-  'A conta única de passagens para pessoa: uma por episódio, a partir de passagens_de_atendimento, em [p_desde, p_ate). Devolve total, por_dia (UTC) e registro_desde (desde quando a conta vale, só quando o período tem sinal antigo anterior ao registro). security invoker: a RLS isola; p_org é defesa em profundidade.';
+  'A conta única de passagens para pessoa: uma por linha de passagens_de_atendimento, sem deduplicar, em [p_desde, p_ate). Devolve total, por_dia (UTC) e registro_desde (desde quando a conta vale, só quando o período tem sinal antigo anterior ao registro). security invoker: a RLS isola; p_org é defesa em profundidade.';
 
 revoke execute on function public.fn_passagens_para_pessoa(uuid, timestamptz, timestamptz)
   from public, anon;

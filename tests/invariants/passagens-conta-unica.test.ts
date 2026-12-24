@@ -2,8 +2,8 @@
  * PASSAGEM PARA PESSOA TEM UMA CONTA SÓ (migration 9799).
  *
  * Uso lia o evento, Atrito a atividade do negócio e Evolução o aviso somado ao
- * evento: três números para o mesmo fato. A definição agora é uma: um por episódio
- * de passagem, a partir do registro `passagens_de_atendimento`.
+ * evento: três números para o mesmo fato. A definição agora é uma: uma por
+ * linha do registro `passagens_de_atendimento`.
  *
  * As três passagens da organização A são semeadas para separar as fontes: a primeira
  * está também no evento, no aviso e na atividade; as outras duas só no registro. Quem
@@ -160,8 +160,8 @@ afterAll(() => {
   `);
 });
 
-describe("um por episódio, a partir do registro", () => {
-  it("um episódio conta uma vez, mesmo gravado em quatro lugares", () => {
+describe("uma por linha do registro", () => {
+  it("uma passagem conta uma vez, mesmo gravada em quatro lugares", () => {
     expect(passagens(ORG_A, DESDE, ATE).total).toBe(3);
   });
 

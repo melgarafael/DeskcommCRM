@@ -6,13 +6,16 @@ Medido no código em setembro de 2026 (v1.17.0). Nomes de tabela e coluna são o
 ## "Handoffs": uma conta só, em todas as telas
 
 Uso e orçamento, Evolução da IA e Desempenho › Atrito contam pela mesma função,
-**`fn_passagens_para_pessoa(p_org, p_desde, p_ate)`**, que é também a régua deste guia: um por episódio, a
-partir do registro `passagens_de_atendimento`, em `[p_desde, p_ate)` — nunca a soma de aviso
+**`fn_passagens_para_pessoa(p_org, p_desde, p_ate)`**, que é também a régua deste guia: um por
+linha do registro `passagens_de_atendimento`, em `[p_desde, p_ate)`, sem deduplicar (a mesma conversa
+pode ter mais de um) — nunca a soma de aviso
 (`agent_inbox_items`) e evento (`event_log`), que conta a mesma passagem mais de uma vez. Ainda podem
 diferir entre telas o período (dia UTC em Uso e Evolução, fuso da organização em Desempenho) e quem olha:
 no Atrito, o atendente vê só as passagens das conversas que ele pode ver.
 
-Se a função devolver `registro_desde`, declare: antes dessa data a conta não existe. Handoff **não tem
+Uso e Evolução mostram taxa sobre as mensagens recebidas; o Atrito mostra o total. Se a função devolver
+`registro_desde`, declare: antes dessa data a conta não existe, e taxa de período que começa antes dela
+sai menor do que foi (as telas mostram um traço). Handoff **não tem
 `agent_id`**: a atribuição por agente é um proxy pelo agente atual da conversa
 (`conversations.active_ai_agent_id`), que pode ter mudado depois.
 

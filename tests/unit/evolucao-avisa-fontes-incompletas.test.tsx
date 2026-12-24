@@ -32,7 +32,7 @@ import { EvolutionClient } from "@/app/app/ai/evolution/_client";
 
 const RANGE = { from: "2026-07-01", to: "2026-07-03" };
 
-function payload(fontes: FonteIncompleta[], extra: { inbound?: number } = {}): EvolutionPayload {
+function payload(fontes: FonteIncompleta[], extra: { inbound?: number; handoff?: number; desde?: string | null } = {}): EvolutionPayload {
   return aggregateEvolution({
     range: { from: new Date("2026-07-01T00:00:00Z"), to: new Date("2026-07-03T00:00:00Z") },
     memoryEntries: [],
@@ -44,8 +44,8 @@ function payload(fontes: FonteIncompleta[], extra: { inbound?: number } = {}): E
     stageTransitions: [],
     costCents: 0,
     inboundCount: extra.inbound ?? 10,
-    handoffCount: 0,
-    passagensRegistroDesde: null,
+    handoffCount: extra.handoff ?? 0,
+    passagensRegistroDesde: extra.desde as string | null,
     pipelines: [{ name: "Vendas", hints: ["new", "contacted", "qualifying", "qualified", "negotiating", "won", "lost"] }],
     fontesIncompletas: fontes,
   } as Parameters<typeof aggregateEvolution>[0]);
@@ -170,10 +170,9 @@ describe("Painel de Evolução — aviso de fontes incompletas (#5016)", () => {
 });
 
 describe("Painel de Evolução — desde quando a conta de passagens vale", () => {
-  function pintaDesde(desde: string | null | undefined, locale = "pt-BR", fontes: FonteIncompleta[] = []) {
-    const dados = payload(fontes);
-    dados.outcome.passagens_registro_desde = desde as string | null;
-    resposta.atual = dados;
+  function pintaDesde(desde: string | null | undefined, locale = "pt-BR") {
+    // A taxa sai do agregador de verdade: 2 passagens em 10 mensagens.
+    resposta.atual = payload([], { handoff: 2, desde: desde as string | null });
     render(
       <IdiomaProvider locale={locale}>
         <EvolutionClient defaultRange={RANGE} />
@@ -182,24 +181,27 @@ describe("Painel de Evolução — desde quando a conta de passagens vale", () =
     return screen.getByTestId("bloco-resultado").textContent ?? "";
   }
 
-  it("registro que começou no meio do período: a data sai no dia UTC, como o resto da tela", () => {
+  it("registro que começou no meio do período: traço e aviso, com a data no dia UTC", () => {
     // 22h30 do dia 1 em São Paulo já é dia 2 em UTC.
-    expect(pintaDesde("2026-07-01T22:30:00-03:00")).toContain(
-      "Contado desde 02/07/2026. Antes disso, este registro não existia.",
+    const texto = pintaDesde("2026-07-01T22:30:00-03:00");
+    expect(texto).toContain(
+      "Casos que precisaram de uma pessoa—Este registro começou em 02/07/2026. Para ver a taxa, escolha um período a partir dessa data.",
     );
   });
 
-  it("período inteiro anterior ao registro", () => {
-    expect(pintaDesde("2026-07-04T00:00:00+00:00")).toContain("Neste período este registro ainda não existia.");
+  it("período inteiro anterior ao registro: traço, nunca 0", () => {
+    expect(pintaDesde("2026-07-04T00:00:00+00:00")).toContain(
+      "Casos que precisaram de uma pessoa—Neste período este registro ainda não existia.",
+    );
   });
 
-  it.each([null, undefined])("%s: nenhum aviso, e a tela não quebra", (desde) => {
+  it.each([null, undefined, "2026-07-01T15:00:00+00:00"])("%s: a taxa, sem aviso", (desde) => {
     const texto = pintaDesde(desde);
-    expect(texto).toContain("Casos que precisaram de uma pessoa");
-    expect(texto).not.toContain("este registro");
+    expect(texto).toContain("20 a cada 100");
+    expect(texto).not.toMatch(/este registro/i);
   });
 
   it("em inglês, frase e data saem em inglês", () => {
-    expect(pintaDesde("2026-07-02T09:00:00Z", "en")).toContain("Counted since 7/2/2026.");
+    expect(pintaDesde("2026-07-02T09:00:00Z", "en")).toContain("This record began on 7/2/2026.");
   });
 });

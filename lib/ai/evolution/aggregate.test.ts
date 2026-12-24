@@ -171,6 +171,14 @@ describe('aggregateEvolution', () => {
     expect(vazio.outcome.handoff_rate).toBe(0);
   });
 
+  it('taxa de handoff é null quando o registro não cobre o período; o dia em que ele começou já cobre', () => {
+    const taxa = (passagensRegistroDesde: string) =>
+      aggregateEvolution({ ...base(), inboundCount: 200, handoffCount: 20, passagensRegistroDesde }).outcome.handoff_rate;
+    expect(taxa('2026-07-02T09:00:00+00:00')).toBeNull();
+    expect(taxa('2026-07-04T00:00:00+00:00')).toBeNull();
+    expect(taxa('2026-07-01T15:00:00+00:00')).toBeCloseTo(0.1);
+  });
+
   it('conta ganhos e perdas pelas transições terminais do funil do agente', () => {
     const p = aggregateEvolution({
       ...base(),

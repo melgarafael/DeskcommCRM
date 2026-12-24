@@ -51,7 +51,7 @@ antes de rodar qualquer coisa.
 
 Rode o bloco "panorama" de `references/consultas.md`: volume de mensagens recebidas por semana e
 por origem de resposta (IA, pessoa, celular), funil por origem com taxa de ganho sobre fechados e
-dias até ganhar, estagnação por etapa, handoffs (um por episódio), custo de IA por
+dias até ganhar, estagnação por etapa, handoffs (um por passagem registrada), custo de IA por
 propósito com o furo de preço declarado, follow-ups por desfecho, conversas esperando resposta
 agora. Apresente em uma tabela por bloco, com a régua embaixo.
 

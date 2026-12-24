@@ -6,7 +6,7 @@ import { useAiUsage, type AiUsageFilters } from "@/hooks/ai/useAiUsage";
 import { UsageFilters, type UsageFiltersAgent } from "@/components/ai/UsageFilters";
 import { UsageChart } from "@/components/ai/UsageChart";
 import { formatCentsUSD } from "@/lib/money";
-import { avisoDoRegistroDePassagens } from "@/lib/metrics/aviso-do-registro-de-passagens";
+import { avisoDaTaxaDePassagens } from "@/lib/metrics/aviso-do-registro-de-passagens";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 
@@ -175,15 +175,19 @@ export function UsageDashboardClient({ agents, initial }: Props) {
             />
             <StatCard
               label={t("Passaram para uma pessoa")}
-              value={`${(q.data.totals.handoff_rate * 100).toFixed(2)}%`}
-              aviso={avisoDoRegistroDePassagens(
+              value={
+                q.data.totals.handoff_rate === null
+                  ? "—"
+                  : `${(q.data.totals.handoff_rate * 100).toFixed(2)}%`
+              }
+              aviso={avisoDaTaxaDePassagens(
                 q.data.totals.passagens_registro_desde,
-                `${q.data.range.to}T23:59:59.999Z`,
+                q.data.range,
                 // Dia UTC, como o período e os gráficos desta tela.
                 (iso) => new Date(iso).toLocaleDateString(tag, { timeZone: "UTC" }),
                 t,
               )}
-              hint={t("quanto mais alto, mais a IA precisou de ajuda")}
+              hint={t("das mensagens recebidas; quanto mais alto, mais a IA precisou de ajuda")}
             />
             {/*
               "p95" quer dizer: em 95 das 100 chamadas o tempo foi ATÉ isso. É a

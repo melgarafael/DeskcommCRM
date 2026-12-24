@@ -482,14 +482,15 @@ describe("o número próprio da automação (#652)", () => {
 });
 
 describe("passagens para humano: de quem é o número e desde quando vale", () => {
-  const nota = (desde: string | null | undefined) =>
+  const medida = (desde: string | null | undefined) =>
     montarPares(
       { ...RAW, cliente: { ...RAW.cliente, passagens_registro_desde: desde as string | null } },
       undefined,
       (iso) => `<${iso}>`,
     )
       .find((p) => p.chave === "automacao")!
-      .danos.find((d) => d.chave === "pedidos_de_humano")!.nota;
+      .danos.find((d) => d.chave === "pedidos_de_humano")!;
+  const nota = (desde: string | null | undefined) => medida(desde).nota;
   const BASE =
     "Confiança perdida na automação. O atendente vê só as passagens das conversas que ele pode ver.";
 
@@ -505,7 +506,10 @@ describe("passagens para humano: de quem é o número e desde quando vale", () =
     );
   });
 
-  it("período inteiro anterior ao registro: o fim é o `ate` do escopo", () => {
+  it("período inteiro anterior ao registro: traço, porque zero afirmaria que ninguém foi passado", () => {
+    expect(formatarMedida(medida("2026-08-01T00:00:00+00:00"))).toBe("—");
+    // O total parcial continua sendo um total.
+    expect(formatarMedida(medida("2026-07-10T12:00:00+00:00"))).toBe("11");
     expect(nota("2026-08-01T00:00:00+00:00")).toBe(`${BASE} Neste período este registro ainda não existia.`);
   });
 });

@@ -1,9 +1,9 @@
--- manifest: **Passagem para pessoa tem uma conta só.** `fn_passagens_para_pessoa` conta um por episódio de passagem, a partir do registro `passagens_de_atendimento`; `fn_uso_de_ia` (`handoffs`) e `fn_atrito_metrics` (`cliente.pedidos_de_humano`) passam a usá-la no lugar do evento e da atividade do negócio, e ganham `passagens_registro_desde`, que diz desde quando a conta vale no período pedido. A data vem de `fn_passagens_registro_desde` (`security definer`, só a data: ela é da empresa, não de quem olha), que ignora o alerta de resposta retida pelo teto de envio. A policy de leitura de `passagens_de_atendimento` mantém a MESMA visibilidade e deixa de chamar `fn_role_at_least` e `fn_can_view_conversation` por linha. Índice `passagens_por_data`. Assinaturas, chaves anteriores e grants inalterados. Gates: `tests/invariants/passagens-conta-unica.test.ts` e `passagens-policy-segue-a-conversa.test.ts`.
+-- manifest: **Passagem para pessoa tem uma conta só.** `fn_passagens_para_pessoa` conta uma por linha do registro `passagens_de_atendimento`; `fn_uso_de_ia` (`handoffs`) e `fn_atrito_metrics` (`cliente.pedidos_de_humano`) passam a usá-la no lugar do evento e da atividade do negócio, e ganham `passagens_registro_desde`, que diz desde quando a conta vale no período pedido. A data vem de `fn_passagens_registro_desde` (`security definer`, só a data: ela é da empresa, não de quem olha), que ignora o alerta de resposta retida pelo teto de envio. A policy de leitura de `passagens_de_atendimento` mantém a MESMA visibilidade e deixa de chamar `fn_role_at_least` e `fn_can_view_conversation` por linha. Índice `passagens_por_data`. Assinaturas, chaves anteriores e grants inalterados. Gates: `tests/invariants/passagens-conta-unica.test.ts` e `passagens-policy-segue-a-conversa.test.ts`.
 --
 -- As três telas que mostram "passagem para pessoa" contavam fontes diferentes: Uso lia o
 -- evento, Atrito a atividade do negócio (que não existe para contato sem negócio) e Evolução
--- o aviso somado ao evento. A conta passa a ser uma: UM POR EPISÓDIO DE PASSAGEM, A PARTIR
--- DO REGISTRO `passagens_de_atendimento`.
+-- o aviso somado ao evento. A conta passa a ser uma: UMA POR LINHA DO REGISTRO
+-- `passagens_de_atendimento`. Não há deduplicação: a mesma conversa pode ter mais de uma.
 --
 -- O passado anterior ao registro não é reconstruído. Quando o período pedido tem sinal
 -- antigo de passagem anterior à primeira linha do registro, `registro_desde` diz desde
@@ -133,7 +133,7 @@ as $$
 $$;
 
 comment on function public.fn_passagens_para_pessoa(uuid, timestamptz, timestamptz) is
-  'A conta única de passagens para pessoa: uma por episódio, a partir de passagens_de_atendimento, em [p_desde, p_ate). Devolve total, por_dia (UTC) e registro_desde (desde quando a conta vale, só quando o período tem sinal antigo anterior ao registro). security invoker: a RLS isola; p_org é defesa em profundidade.';
+  'A conta única de passagens para pessoa: uma por linha de passagens_de_atendimento, sem deduplicar, em [p_desde, p_ate). Devolve total, por_dia (UTC) e registro_desde (desde quando a conta vale, só quando o período tem sinal antigo anterior ao registro). security invoker: a RLS isola; p_org é defesa em profundidade.';
 
 revoke execute on function public.fn_passagens_para_pessoa(uuid, timestamptz, timestamptz)
   from public, anon;

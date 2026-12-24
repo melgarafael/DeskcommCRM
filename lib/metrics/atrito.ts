@@ -197,6 +197,9 @@ export function montarPares(
   formatarData: (iso: string) => string = (iso) => iso.slice(0, 10),
 ): Par[] {
   const { cliente, empresa, eficiencia, escopo } = raw;
+  const registroNaoExistia =
+    !!cliente.passagens_registro_desde &&
+    Date.parse(cliente.passagens_registro_desde) >= Date.parse(escopo.ate);
   const avisoDePassagens = avisoDoRegistroDePassagens(
     cliente.passagens_registro_desde,
     escopo.ate,
@@ -274,7 +277,8 @@ export function montarPares(
         {
           chave: "pedidos_de_humano",
           rotulo: t("Passagens para humano"),
-          valor: cliente.pedidos_de_humano,
+          // Período todo anterior ao registro: não se sabe, e zero diria que não houve.
+          valor: registroNaoExistia ? null : cliente.pedidos_de_humano,
           unidade: "contagem",
           nota: [
             t("Confiança perdida na automação."),

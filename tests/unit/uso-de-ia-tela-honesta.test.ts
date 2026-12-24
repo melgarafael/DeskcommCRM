@@ -221,6 +221,20 @@ describe("montarPayloadDeUso", () => {
     expect(montarPayloadDeUso(usoDeIaSchema.parse(uso), range).totals.passagens_registro_desde).toBeNull();
   });
 
+  it("registro que não cobre o período: taxa null, e nenhum 0% nos dias anteriores a ele", () => {
+    const p = (desde: string) => montarPayloadDeUso({ ...uso, passagens_registro_desde: desde }, range);
+    const meio = p("2026-09-02T12:00:00+00:00");
+    expect(meio.totals.handoff_rate).toBeNull();
+    expect(meio.series.handoff_rate.map((d) => d.value)).toEqual([null, 0, 0.1]);
+    const antes = p("2026-09-04T00:00:00+00:00");
+    expect(antes.totals.handoff_rate).toBeNull();
+    expect(antes.series.handoff_rate.map((d) => d.value)).toEqual([null, null, null]);
+    // A partir do dia em que o registro começou, a taxa aparece.
+    const coberto = p("2026-09-01T18:00:00+00:00");
+    expect(coberto.totals.handoff_rate).toBe(0.075);
+    expect(coberto.series.handoff_rate.map((d) => d.value)).toEqual([0, 0, 0.1]);
+  });
+
   it("sem turno, o custo por turno é null — nunca um zero inventado", () => {
     const p = montarPayloadDeUso({ ...uso, totais: { ...uso.totais, turnos: 0 } }, range);
     expect(p.totals.avg_cost_per_turn_cents).toBeNull();
