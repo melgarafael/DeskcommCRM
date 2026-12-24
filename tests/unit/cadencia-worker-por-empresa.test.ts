@@ -184,7 +184,7 @@ function bancada(opcoes: {
         const alvo = inscricoes.find((i) => filtros.every(([campo, valor]) => (i as unknown as Record<string, unknown>)[campo] === valor));
         if (!alvo) return { data: null, error: null };
         if (opcoes.falhaNoRegistroDaPrimeiraInscricao && alvo.id === id(1)) {
-          return { data: null, error: { message: "synthetic enrollment write failure" } };
+          return { data: null, error: { message: "synthetic enrollment write failure", code: "57014" } };
         }
         Object.assign(alvo, patch);
         return { data: { id: alvo.id }, error: null };
@@ -316,9 +316,13 @@ describe("cadencia-worker — o piso do módulo por empresa (#4871)", () => {
       tentativasDaPrimeiraInscricao: tentativas,
     });
 
-    await expect(processarCadencias(b.admin, agora, "synthetic")).rejects.toThrow(
-      "cadencia_progress_write_failed",
-    );
+    // A rodada já enviou quando a gravação falhou: o resumo e o código do banco
+    // viajam com o erro, para a rota auditar o que saiu (o 500 continua).
+    await expect(processarCadencias(b.admin, agora, "synthetic")).rejects.toMatchObject({
+      message: "cadencia_progress_write_failed",
+      resultado: { processadas: 2, emailsEnviados: 1, falhas: 1 },
+      dbCode: "57014",
+    });
 
     expect(b.inscricao(ORG_LIGADA)).toMatchObject({
       status: "ativa",
