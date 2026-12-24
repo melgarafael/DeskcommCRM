@@ -218,3 +218,159 @@ describe("o Valor do negócio e as vendas registradas", () => {
     expect(patch).not.toHaveProperty("value_cents");
   });
 });
+
+describe.each([
+  { editor: "dossier", renderEditor: (lead: Lead, _close: (open: boolean) => void) => <LeadFieldsForm lead={lead} pipelineId={lead.pipeline_id} /> },
+  { editor: "dialog", renderEditor: (lead: Lead, close: (open: boolean) => void) => <EditLeadDialog open onOpenChange={close} lead={lead} pipelineId={lead.pipeline_id} /> },
+])("$editor field-level edits (#6940)", ({ editor, renderEditor }) => {
+  const original: Lead = {
+    ...negocio,
+    description: "Original description",
+    expected_close_date: "2026-12-30",
+    recurring_value_cents: 50_000,
+    recurring_period: "monthly",
+    recurring_months: 12,
+  };
+
+  function change(label: string | RegExp, value: string) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+
+  function save() {
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+  }
+
+  it("adopts refreshed untouched values and sends only the edited title", async () => {
+    const close = vi.fn();
+    const { rerender } = render(renderEditor(original, close));
+    change("Título", "New title");
+    rerender(renderEditor({
+      ...original,
+      description: "Updated by colleague",
+      expected_close_date: "2027-01-15",
+      value_cents: 45_000,
+      recurring_value_cents: null,
+      recurring_period: null,
+      recurring_months: null,
+      contact_id: null,
+    }, close));
+
+    expect(screen.getByLabelText("Título")).toHaveValue("New title");
+    expect(screen.getByLabelText("Descrição")).toHaveValue("Updated by colleague");
+    expect(screen.getByLabelText("Fechamento previsto")).toHaveValue("2027-01-15");
+    expect(screen.getByLabelText(/^Valor(?: previsto)? \(/)).toHaveValue("450,00");
+    expect(screen.getByLabelText("Duração (meses)")).toHaveValue("");
+    if (editor === "dialog") expect(screen.getByText("Este negócio não tem contato vinculado.")).toBeInTheDocument();
+    save();
+    await waitFor(() => expect(estado.editarLead).toHaveBeenCalledTimes(1));
+    expect(estado.editarLead.mock.calls[0]![0].patch).toEqual({ title: "New title" });
+  });
+
+  it("sends explicit nulls when the operator clears optional fields", async () => {
+    const close = vi.fn();
+    render(renderEditor(original, close));
+    change("Descrição", "");
+    change("Fechamento previsto", "");
+    change(/^Valor(?: previsto)? \(/, "");
+    save();
+    await waitFor(() => expect(estado.editarLead).toHaveBeenCalledTimes(1));
+    expect(estado.editarLead.mock.calls[0]![0].patch).toEqual({ description: null, expected_close_date: null, value_cents: null });
+  });
+
+  it("preserves the complete recurrence draft if a colleague removes the amount after a duration edit", async () => {
+    const close = vi.fn();
+    const { rerender } = render(renderEditor(original, close));
+    change("Duração (meses)", "24");
+    rerender(renderEditor({ ...original, recurring_value_cents: null, recurring_period: null, recurring_months: null }, close));
+    expect(screen.getByLabelText(/^Valor recorrente \(mensal\)/)).toHaveValue("500,00");
+    expect(screen.getByLabelText("Duração (meses)")).toHaveValue("24");
+    save();
+    await waitFor(() => expect(estado.editarLead).toHaveBeenCalledTimes(1));
+    expect(estado.editarLead.mock.calls[0]![0].patch).toEqual({
+      recurring_value_cents: 50_000,
+      recurring_period: "monthly",
+      recurring_months: 24,
+    });
+  });
+
+  it("does not send a previous save again and retains input made during the request", async () => {
+    let finish: (value: { data: Lead }) => void = () => {};
+    estado.editarLead.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const close = vi.fn();
+    const { rerender } = render(renderEditor(original, close));
+    change("Título", "First save");
+    save();
+    await waitFor(() => expect(estado.editarLead).toHaveBeenCalledTimes(1));
+    change("Descrição", "Next draft");
+    rerender(renderEditor({ ...original, title: "First save", expected_close_date: "2027-01-15", updated_at: "2026-11-20T12:00:02.000Z" }, close));
+    finish({ data: { ...original, title: "First save", updated_at: "2026-11-20T12:00:01.000Z" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Salvar" })).not.toBeDisabled());
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Descrição")).toHaveValue("Next draft");
+    expect(screen.getByLabelText("Fechamento previsto")).toHaveValue("2027-01-15");
+    rerender(renderEditor({ ...original, title: "Changed again by colleague", expected_close_date: "2027-01-15", updated_at: "2026-11-20T12:00:03.000Z" }, close));
+    expect(screen.getByLabelText("Título")).toHaveValue("Changed again by colleague");
+    save();
+    await waitFor(() => expect(estado.editarLead).toHaveBeenCalledTimes(2));
+    expect(estado.editarLead.mock.calls[1]![0].patch).toEqual({ description: "Next draft" });
+  });
+
+  it("advances the saved baseline before another save even without refreshed props", async () => {
+    render(renderEditor(original, vi.fn()));
+    change("Título", "First save");
+    save();
+    await waitFor(() => expect(estado.editarLead).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Salvar" })).not.toBeDisabled());
+    change("Descrição", "Second save");
+    save();
+    await waitFor(() => expect(estado.editarLead).toHaveBeenCalledTimes(2));
+    expect(estado.editarLead.mock.calls[1]![0].patch).toEqual({ description: "Second save" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Salvar" })).not.toBeDisabled());
+    expect(screen.getByLabelText("Título")).toHaveValue("First save");
+    save();
+    await waitFor(() => expect(estado.editarLead).toHaveBeenCalledTimes(3));
+    expect(estado.editarLead.mock.calls[2]![0].patch).toEqual({});
+  });
+
+  it("keeps a deliberate edit back to the original value while the first save is pending", async () => {
+    let finish: (value: { data: Lead }) => void = () => {};
+    estado.editarLead.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const close = vi.fn();
+    const { rerender } = render(renderEditor(original, close));
+    change("Título", "First save");
+    save();
+    await waitFor(() => expect(estado.editarLead).toHaveBeenCalledTimes(1));
+    change("Título", original.title);
+    const saved = { ...original, title: "First save" };
+    rerender(renderEditor(saved, close));
+    finish({ data: saved });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Salvar" })).not.toBeDisabled());
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Título")).toHaveValue(original.title);
+    save();
+    await waitFor(() => expect(estado.editarLead).toHaveBeenCalledTimes(2));
+    expect(estado.editarLead.mock.calls[1]![0].patch).toEqual({ title: original.title });
+  });
+
+
+  it("shows fresh untouched values from the save response before any props refresh", async () => {
+    estado.editarLead.mockResolvedValueOnce({ data: {
+      ...original, title: "New title", description: "Updated by colleague", updated_at: "2026-11-20T12:00:01.000Z",
+    } });
+    const close = vi.fn();
+    const { rerender } = render(renderEditor(original, close));
+    change("Título", "New title");
+    save();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Salvar" })).not.toBeDisabled());
+    expect(screen.getByLabelText("Descrição")).toHaveValue("Updated by colleague");
+    // An older cache read must not undo the values acknowledged by the server.
+    rerender(renderEditor({ ...original }, close));
+    expect(screen.getByLabelText("Título")).toHaveValue("New title");
+    expect(screen.getByLabelText("Descrição")).toHaveValue("Updated by colleague");
+    change("Fechamento previsto", "2027-01-15");
+    save();
+    await waitFor(() => expect(estado.editarLead).toHaveBeenCalledTimes(2));
+    expect(estado.editarLead.mock.calls[1]![0].patch).toEqual({ expected_close_date: "2027-01-15" });
+  });
+
+});

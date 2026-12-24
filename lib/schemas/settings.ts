@@ -1375,6 +1375,22 @@ export function limiteDoPesoDaMemoria(settings: unknown): number {
 }
 
 /**
+ * `organizations.settings.memoria_da_ia.aprovar_anotacoes_do_agente` — a anotação
+ * do agente na memória da empresa espera uma pessoa aprovar antes de valer?
+ *
+ * LIGADA por padrão: só o booleano `false` desliga; ausente ou torto é ligada.
+ * Lida por `crm_save_org_memory` (via `anotacaoEsperaAprovacao`) e pela tela
+ * Memória da IA; gravada só por `definirAprovacaoDasAnotacoes`.
+ */
+export function aprovarAnotacoesDoAgente(settings: unknown): boolean {
+  const bloco = (settings as { memoria_da_ia?: unknown } | null | undefined)?.memoria_da_ia;
+  return (
+    (bloco as { aprovar_anotacoes_do_agente?: unknown } | null | undefined)
+      ?.aprovar_anotacoes_do_agente !== false
+  );
+}
+
+/**
  * O MÓDULO DE OUVIDORIA (#3611, fatia 1) — `settings.ouvidoria`.
  *
  * A empresa LIGA o módulo para si: recebe manifestações (reclamação, denúncia,

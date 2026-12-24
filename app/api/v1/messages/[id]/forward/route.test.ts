@@ -35,8 +35,14 @@ type Linha = Record<string, unknown>;
 
 /** As cadeias que `comIdempotencia` encadeia, sobre uma tabela em memória. */
 function bancoFalso() {
-  const linhas: Linha[] = [];
-  const from = () => {
+  const recibos: Linha[] = [];
+  // A mensagem e a conversa dela, ao alcance de quem pede.
+  const aoAlcance: Record<string, Linha[]> = {
+    messages: [{ id: MENSAGEM, organization_id: ORG_ID, conversation_id: "c1" }],
+    conversations: [{ id: "c1", organization_id: ORG_ID }],
+  };
+  const from = (tabela: string) => {
+    const linhas = aoAlcance[tabela] ?? recibos;
     const eq: Array<[string, unknown]> = [];
     let gt: [string, unknown] | null = null;
     let patch: Linha | null = null;

@@ -42,6 +42,23 @@ vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 // teste prova que a recusa DELA chega ao cliente intacta.
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/agent-engine/db/request-pool", () => ({ getRequestPool: vi.fn() }));
+// A sessão da pessoa: o caso e a conversa dele, quando ela os enxerga.
+const alcance = vi.hoisted(() => ({ enxerga: true }));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({
+    from: (tabela: string) => {
+      const c = {
+        select: () => c,
+        eq: () => c,
+        maybeSingle: async () => ({
+          data: tabela === "agent_cases" ? { conversation_id: "conv" } : alcance.enxerga ? { id: "conv" } : null,
+          error: null,
+        }),
+      };
+      return c;
+    },
+  }),
+}));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 // Espiões dos três efeitos que NÃO podem acontecer. A rota não os importa hoje;
 // se alguém os trouxer para cá, esta é a linha que acusa.
@@ -133,9 +150,19 @@ async function importarRota() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  alcance.enxerga = true;
 });
 
 describe("POST /api/v1/ai/cases/:id/close — encerrar sem avisar o cliente", () => {
+  it("caso cuja conversa a pessoa não enxerga → 404, sem abrir o pool", async () => {
+    session("agent");
+    alcance.enxerga = false;
+    const { POST } = await importarRota();
+    const res = await POST(closeReq({ note: NOTA }), { params: Promise.resolve({ id: CASE_ID }) });
+    expect(res.status).toBe(404);
+    expect(vi.mocked(getRequestPool)).not.toHaveBeenCalled();
+  });
+
   it("cancela o caso, grava a nota no evento, resolve o sino e NÃO enfileira nada", async () => {
     session("agent");
     const pool = makePoolStub({ status: "awaiting_human" });

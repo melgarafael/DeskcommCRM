@@ -43,12 +43,21 @@ const CONVERSA_DA_ORG = { id: CONV, organization_id: ORG_A, contact_id: CONTATO 
 type Rpc = { nome: string; params: Record<string, unknown> };
 
 /** O dublê do cliente: registra os RPC e responde o que o caso pedir. */
-function clienteFake(resposta: { data: unknown; error: { message: string } | null }): {
+function clienteFake(
+  resposta: { data: unknown; error: { message: string } | null },
+  aVista: { id: string } | null = { id: CONV },
+): {
   cliente: SupabaseClient;
   rpcs: Rpc[];
 } {
   const rpcs: Rpc[] = [];
+  const consulta = {
+    select: () => consulta,
+    eq: () => consulta,
+    maybeSingle: async () => ({ data: aVista, error: null }),
+  };
   const cliente = {
+    from: () => consulta,
     rpc: async (nome: string, params: Record<string, unknown>) => {
       rpcs.push({ nome, params });
       if (nome === "emit_event") return { data: null, error: null };
@@ -103,7 +112,10 @@ vi.mock("@/lib/api/auth-dual", () => ({
   tetoDeEscritaDoToken: vi.fn(),
 }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/supabase/admin", () => {
+  const nada = { select: () => nada, eq: () => nada, is: () => nada, maybeSingle: async () => ({ data: null, error: null }) };
+  return { createAdminClient: () => ({ from: () => nada }) };
+});
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/inbox/atividade-de-comando", () => ({ registrarTrocaDeComando: vi.fn(async () => undefined) }));
 vi.mock("@/lib/messaging/open-shared-contact-conversation", () => ({
@@ -169,6 +181,37 @@ describe("#3479 — abrir a conversa assume a conversa SEM dono", () => {
     await expect(res.json()).resolves.toMatchObject({
       data: { conversation_id: CONV, contact_id: CONTATO },
     });
+  });
+
+  it("conversa que a pessoa não assumiu nem enxerga: 409, sem o id dela", async () => {
+    const { cliente } = clienteFake({ data: [], error: null }, null);
+    mResolve.mockResolvedValue(authzDeSessao(cliente));
+
+    const res = await POST(requisicao());
+    expect(res.status).toBe(409);
+    expect(await res.text()).not.toContain(CONV);
+  });
+
+  it("conversa existente fora do alcance: 409 com o motivo, sem assumir", async () => {
+    // Nada à vista da sessão, e o cliente de serviço diz que a conversa tem dono.
+    const { cliente, rpcs } = clienteFake({ data: [CONVERSA_DA_ORG], error: null }, null);
+    mResolve.mockResolvedValue(authzDeSessao(cliente));
+    mAbrir.mockImplementation(async (_admin, _org, _input, podeAbrir) => {
+      if (!(await podeAbrir!(CONV))) throw new Error("conversation_out_of_reach");
+      return { conversation_id: CONV, contact_id: CONTATO };
+    });
+
+    const res = await POST(requisicao());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: { code: "state_conflict" } });
+    expect(rpcs).toHaveLength(0);
+  });
+
+  it("o token alcança a organização: abre sem a pergunta da sessão", async () => {
+    const { cliente } = clienteFake({ data: [CONVERSA_DA_ORG], error: null });
+    mResolve.mockResolvedValue(authzDeToken(cliente));
+    await POST(requisicao());
+    expect(mAbrir.mock.calls[0]?.[3]).toBeUndefined();
   });
 
   it("falha do claim não derruba a abertura (a conversa já existe)", async () => {

@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { lastLine, sql, writeCountAs } from "./gov-helpers";
 
@@ -394,5 +394,48 @@ describe("#4022 — bordas do escopo do setor", () => {
   it("membro REVOGADO com vínculo de setor vê nada", () => {
     expect(visiveis(REVOGADO)).toEqual([]);
     expect(setoresDoEscopo(REVOGADO)).toBe(0);
+  });
+});
+
+// Quem enxerga a conversa sem dono a assume, com ou sem mensagem do cliente.
+describe("assumir a conversa sem dono em que o cliente já escreveu", () => {
+  const assume = (usuario: string, conversa: string) =>
+    contar(usuario, "true", `public.fn_conversation_assign('${ORG_A}', '${conversa}', '${usuario}', 'claim', null, true)`);
+  const solta = () =>
+    sql(`update public.conversations set assigned_to_user_id = null, assignee_kind = null, assigned_at = null, status = 'open'
+          where id in ('${FILA_DO_SETOR}', '${SEM_SETOR}');`);
+
+  beforeAll(() => {
+    sql(`insert into public.messages (organization_id, conversation_id, channel_session_id, contact_id, type, direction, body, status)
+           select organization_id, id, channel_session_id, contact_id, 'text', 'inbound', 'oi', 'received'
+             from public.conversations where id in ('${FILA_DO_SETOR}', '${SEM_SETOR}');`);
+  });
+  afterEach(solta);
+
+  it("a fila do próprio setor é assumida por quem é do setor", () => {
+    expect(abrirPeloId(ANA, FILA_DO_SETOR)).toBe(1);
+    expect(assume(ANA, FILA_DO_SETOR)).toBe(1);
+  });
+
+  it("a de outro setor e a sem setor, não", () => {
+    expect(assume(CAIO, FILA_DO_SETOR)).toBe(0);
+    expect(assume(BIA, FILA_DO_SETOR)).toBe(0);
+    expect(assume(ANA, SEM_SETOR)).toBe(0);
+    // Controle: a recusa é do alcance de quem chama, e não da conversa.
+    expect(assume(GERENTE, SEM_SETOR)).toBe(1);
+  });
+
+  it("o participante ativo assume a de que participa; o que saiu, não", () => {
+    sql(`insert into public.conversation_participants (organization_id, conversation_id, user_id)
+           values ('${ORG_A}', '${SEM_SETOR}', '${BIA}');`);
+    try {
+      expect(abrirPeloId(BIA, SEM_SETOR)).toBe(1);
+      expect(assume(BIA, SEM_SETOR)).toBe(1);
+      solta();
+      sql(`update public.conversation_participants set left_at = now() where conversation_id = '${SEM_SETOR}' and user_id = '${BIA}';`);
+      expect(assume(BIA, SEM_SETOR)).toBe(0);
+    } finally {
+      sql(`delete from public.conversation_participants where conversation_id = '${SEM_SETOR}';`);
+    }
   });
 });

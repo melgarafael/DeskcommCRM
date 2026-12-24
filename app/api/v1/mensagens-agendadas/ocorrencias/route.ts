@@ -12,6 +12,7 @@ import { z } from "zod";
 import { requireRole } from "@/lib/auth/require-role";
 import { ok, fail } from "@/lib/api/wrappers";
 import { createClient } from "@/lib/supabase/server";
+import { conversaForaDoAlcance, linhasAoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { paginaDaConsulta, temMaisPagina } from "@/lib/agendamento-mensagem/lista";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +32,11 @@ export async function GET(req: NextRequest): Promise<Response> {
   const { limite, deslocamento } = paginaDaConsulta(parametros);
 
   const sessao = await createClient();
+  const quem = { organizationId: auth.org.orgId, actor: { type: "user" as const, id: auth.user.id } };
+  if (conversationId !== null) {
+    const foraDoAlcance = await conversaForaDoAlcance(sessao, quem, conversationId, { requestId });
+    if (foraDoAlcance) return foraDoAlcance;
+  }
   let consulta = sessao
     .from("mensagens_agendadas_envios")
     .select(COLUNAS, { count: "exact" })
@@ -42,7 +48,9 @@ export async function GET(req: NextRequest): Promise<Response> {
   const { data, error, count } = await consulta;
   if (error) return fail("internal_error", "Erro ao listar ocorrências.", 500, { requestId });
   const linhas = data ?? [];
-  return ok(linhas, {
+  const aoAlcance = await linhasAoAlcance(sessao, quem, linhas);
+  if (!aoAlcance) return fail("internal_error", "Erro ao listar ocorrências.", 500, { requestId });
+  return ok(aoAlcance, {
     requestId,
     meta: {
       total: count ?? null,
