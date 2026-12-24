@@ -56,7 +56,7 @@ export const TEXTOS_PAINEL_GOOGLE_ADS = {
   "Negócios atribuídos": { es: "Negocios atribuidos", en: "Attributed deals" },
   "Criados no período": { es: "Creados en el periodo", en: "Created in the period" },
   "Marcados como ganhos": { es: "Marcados como ganados", en: "Marked as won" },
-  "Taxa de ganho": { es: "Tasa de cierre", en: "Win rate" },
+  "Taxa de ganho": { es: "Tasa de éxito", en: "Win rate" },
   "Ganhos ÷ atribuídos": { es: "Ganados ÷ atribuidos", en: "Won ÷ attributed" },
   "Valor ganho": { es: "Valor ganado", en: "Won value" },
   "Valor dos ganhos no CRM": { es: "Valor de los negocios ganados en el CRM", en: "Value of won CRM deals" },

@@ -32,4 +32,10 @@ describe("Painel de vendas — uma palavra por conta", () => {
     expect(traduzir(subtitulo, idioma)).toContain(taxa);
     expect(traduzir(descricao, idioma)).toContain(taxa);
   });
+
+  // "Taxa de ganho" é a conta do Google Ads (ganhos ÷ atribuídos, com os abertos): outra conta,
+  // outro nome. Se as duas voltarem a ter a mesma tradução, o leitor confunde os dois números.
+  it.each(["es", "en", "fr"] as const)("em %s, 'Taxa de fechamento' e 'Taxa de ganho' não têm a mesma tradução", (idioma) => {
+    expect(traduzir("Taxa de fechamento", idioma)).not.toBe(traduzir("Taxa de ganho", idioma));
+  });
 });

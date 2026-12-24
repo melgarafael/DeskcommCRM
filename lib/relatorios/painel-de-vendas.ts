@@ -26,8 +26,8 @@
  *  - TICKET MÉDIO = valor vendido ÷ vendas COM valor. Venda sem valor não puxa a
  *    média para baixo; é contada à parte (`vendas_sem_valor`). Sem base, `null`.
  *  - TAXA DE FECHAMENTO (campo `conversao`, nome mantido para as integrações; não é a
- *    conversão do funil) = negócios ganhos ÷ (ganhos + perdidos) FECHADOS na janela — é
- *    a taxa de ganho dos NEGÓCIOS, não das vendas (uma recompra não é um negócio
+ *    conversão do funil) = negócios ganhos ÷ (ganhos + perdidos) FECHADOS na janela —
+ *    conta NEGÓCIOS, não vendas (uma recompra não é um negócio
  *    novo ganho). Sem nenhum fechado, `null` — nunca 0%. Negócio levado para
  *    outro funil fecha como `lost` na origem, mas não foi perdido (a mesma regra
  *    de `lib/metrics/perdas.ts`): fica fora, e conta no funil de destino quando
