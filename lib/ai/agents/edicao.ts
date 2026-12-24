@@ -169,7 +169,7 @@ export async function salvarRascunhoDaVersao(
     .order("version_number", { ascending: false });
   // Leitura que não respondeu não é "sem rascunho em aberto".
   if (erroDasVersoes) return edicaoQueNaoConcluiu(args, "salvar_rascunho.ler_versoes", erroDasVersoes);
-  const { draft: rascunhoVigente } = escolherVersoesDaTela(versoes ?? [], agente.published_version_id ?? null);
+  const { draft: rascunhoVigente, base } = escolherVersoesDaTela(versoes ?? [], agente.published_version_id ?? null);
 
   if (rascunhoVigente) {
     const patch = versionPatchSchema.safeParse(payload);
@@ -214,11 +214,11 @@ export async function salvarRascunhoDaVersao(
     reserve_provider: null,
     reserve_model: null,
   };
-  if (agente.published_version_id) {
+  if (base) {
     const { data, error } = await admin
       .from("ai_agent_versions")
       .select("reserve_provider, reserve_model")
-      .eq("id", agente.published_version_id)
+      .eq("id", base.id)
       .eq("organization_id", orgId)
       .eq("agent_id", agentId)
       .maybeSingle();
@@ -457,7 +457,10 @@ export async function reverterParaVersao(
   // Leitura que não respondeu não é "versão não encontrada".
   if (erroDaLeitura) return edicaoQueNaoConcluiu(args, "reverter.ler_versao", erroDaLeitura);
   if (!origem) return { ok: false, error: "version_not_found" };
-  const src = origem as unknown as LinhaDaVersao;
+  const src = origem as unknown as LinhaDaVersao & {
+    reserve_provider?: string | null;
+    reserve_model?: string | null;
+  };
 
   const invalidas = ferramentasInvalidas(src.tool_ids);
   if (invalidas.length > 0) {
@@ -482,6 +485,8 @@ export async function reverterParaVersao(
         agent_id: agentId,
         version_number: numero,
         ...linhaDoRascunhoClonado(src),
+        reserve_provider: src.reserve_provider ?? null,
+        reserve_model: src.reserve_model ?? null,
         status: "draft",
         created_by: ator.userId,
       })
