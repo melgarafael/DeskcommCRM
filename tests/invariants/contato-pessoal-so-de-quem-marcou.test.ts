@@ -441,7 +441,7 @@ describe("quem sai da equipe", () => {
         values ('${id(1400)}', '${ORG}', 'Sem vínculo', true, '${PLATAFORMA}');`);
     const comando = /^update public\.contacts c\n {3}set personal_owner_user_id = null\n[^;]*;/m;
     const [daMigration, doBaseline] = [
-      "supabase/migrations/20261223100500_9795_contato_pessoal_so_de_quem_marcou.sql",
+      "supabase/migrations/20261223120000_9795_contato_pessoal_so_de_quem_marcou.sql",
       "supabase/baseline.sql",
     ].map((arquivo) => readFileSync(arquivo, "utf8").match(comando)?.[0]);
     expect(daMigration).toBeTruthy();
