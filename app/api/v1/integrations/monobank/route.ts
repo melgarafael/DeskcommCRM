@@ -44,7 +44,7 @@ async function contexto() {
 
 export async function GET() {
   const c = await contexto();
-  if ("resposta" in c) return c.resposta;
+  if (c.resposta) return c.resposta;
   const credencial = c.disponivel ? await lerCredencialDaMono(c.admin, c.orgId) : null;
   return ok(
     { disponivel: c.disponivel, conectada: credencial !== null, fiscal: credencial?.fiscal ?? FISCAL_PADRAO },
@@ -56,7 +56,7 @@ export async function PUT(req: Request) {
   const suporte = await requireSupportWrite();
   if (suporte) return suporte;
   const c = await contexto();
-  if ("resposta" in c) return c.resposta;
+  if (c.resposta) return c.resposta;
   const { requestId, admin, orgId, t } = c;
 
   const corpo = corpoSchema.safeParse(await req.json().catch(() => ({})));
@@ -113,7 +113,7 @@ export async function DELETE() {
   const suporte = await requireSupportWrite();
   if (suporte) return suporte;
   const c = await contexto();
-  if ("resposta" in c) return c.resposta;
+  if (c.resposta) return c.resposta;
   const { error } = await c.admin
     .from("tenant_integrations")
     .delete()

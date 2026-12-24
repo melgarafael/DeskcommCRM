@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock("@/lib/api/client", () => ({ apiClient: api }));
+const copiar = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/clipboard", () => ({ copyToClipboard: copiar }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 
 import { DialogoLinkDaMono } from "./LinkDaMono";
@@ -33,6 +35,26 @@ describe("link de pagamento do monobank na conversa", () => {
 
     expect(api.post).toHaveBeenCalledWith("/api/v1/conversations/conv-1/pagamentos", { valor_cents: 125050 });
     expect(await screen.findByDisplayValue("https://pay.mbnk.biz/abc")).toBeTruthy();
+  });
+
+  it("copia o link e confirma", async () => {
+    copiar.mockResolvedValue(true);
+    montar();
+    await gerar("10");
+    await userEvent.click(await screen.findByRole("button", { name: "Copiar link" }));
+
+    expect(copiar).toHaveBeenCalledWith("https://pay.mbnk.biz/abc");
+    expect(await screen.findByRole("button", { name: "Link copiado" })).toBeTruthy();
+  });
+
+  it("quando a cópia falha, avisa em vez de fingir que copiou", async () => {
+    copiar.mockResolvedValue(false);
+    montar();
+    await gerar("10");
+    await userEvent.click(await screen.findByRole("button", { name: "Copiar link" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Não consegui copiar");
+    expect(screen.queryByRole("button", { name: "Link copiado" })).toBeNull();
   });
 
   it("valor ilegível não chama o servidor", async () => {

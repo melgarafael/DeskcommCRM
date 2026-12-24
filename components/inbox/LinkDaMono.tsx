@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
+import { copyToClipboard } from "@/lib/clipboard";
 import { parseReaisToCents } from "@/lib/money";
 
 interface Props {
@@ -72,6 +73,12 @@ function Conteudo({ conversationId }: { conversationId: string }) {
     }
   }
 
+  async function copiar(texto: string) {
+    const ok = await copyToClipboard(texto);
+    setCopiado(ok);
+    setErro(ok ? null : t("Não consegui copiar — selecione e copie o link manualmente."));
+  }
+
   if (disponibilidade.isLoading) return <p className="text-sm text-muted-foreground">{t("Carregando…")}</p>;
   if (!disponibilidade.data?.data.disponivel) {
     return (
@@ -85,12 +92,12 @@ function Conteudo({ conversationId }: { conversationId: string }) {
     return (
       <div className="flex flex-col gap-3">
         <Input readOnly value={link} aria-label={t("Link de pagamento")} onFocus={(e) => e.currentTarget.select()} />
-        <Button
-          type="button"
-          onClick={() => {
-            void navigator.clipboard?.writeText(link).then(() => setCopiado(true));
-          }}
-        >
+        {erro ? (
+          <p role="alert" className="text-sm text-destructive">
+            {erro}
+          </p>
+        ) : null}
+        <Button type="button" onClick={() => void copiar(link)}>
           {copiado ? t("Link copiado") : t("Copiar link")}
         </Button>
       </div>
