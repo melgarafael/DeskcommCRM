@@ -29,10 +29,10 @@ Todo número sai com a régua: o que foi contado, com qual filtro e o que ficou 
    - Não há argumento de funil: `pipeline_id` é recusado (ou ignorado, se a instalação desligou a recusa). Para um funil só, filtre `items[]` pelo `pipeline_id`. `counts` e `total` são de todos os funis e contam antes do corte de `limit`: com `total` maior que o tamanho de `items[]`, o seu filtro por funil está incompleto. Diga.
    - A varredura lê no máximo os 500 negócios abertos mais parados. Funil arquivado e negócio marcado como não comercial ficam de fora.
 6. **Nomes e valores, quando pedirem a lista.** `crm_list_leads` com `{"pipeline_id": "<pipelines[].id>", "status": "open", "limit": 100}`. Sem `limit` vêm 20; o máximo é 100. Vem do mais novo para o mais antigo, com `has_more` e `cursor`. Cada negócio traz, entre outros, `title`, `value_cents`, `currency`, `stage`, `stage_changed_at`, `closed_at` e `lost_reason`. Com `has_more: true` você leu uma parte: diga quantos leu, de quantos (o `total` do passo 3).
-7. **Conversão e dias até fechar, num período.** `crm_get_funnel_report` com `{"de": "2026-12-01", "ate": "2026-12-22"}`: dias inteiros no fuso da empresa, os dois juntos, até 90 dias. Sem datas, os últimos 30 dias. `funil_id` (o `id` do passo 1) traz um funil só. Como ler:
+7. **Conversão e dias até fechar, num período.** `crm_get_funnel_report` com `{"de": "2026-12-01", "ate": "2026-12-22"}`: dias inteiros no fuso da empresa, os dois juntos, até 90 dias. `funil_id` (o `id` do passo 1) traz um funil só. Como ler:
    - `regua` abre a resposta. Repita-a junto de qualquer número deste passo, sem trocar por uma sua. Se `regua.janela.leitura` fala em últimos 30 dias e você pediu outro período, as datas não foram reconhecidas.
    - `regua.periodo_encerrado` preenchido: o período já acabou e a conta é aproximada. Repita a ressalva inteira.
-   - `taxa_do_funil`: a taxa de conversão do funil, `ganhos` ÷ `criados` do período. Use esta e não monte outra conta. Com vários funis, use `por_funil`.
+   - `taxa_do_funil`: conversão do funil inteiro, `ganhos` ÷ `criados`; por funil em `por_funil`.
    - `conversao.etapas[]`: `entraram`, `passaram` e `taxa`, de 0 a 1. `taxa: null` é a última etapa (`proxima: null`) ou etapa em que ninguém entrou, nunca zero.
    - `dias_ate_fechar`: `mediana` em dias, da criação ao ganho, só dos ganhos fechados na janela.
    - `origem.linhas[]`: ganhos, perdidos e abertos por `origem`. O que não coube vai em `origem.omitidas`.
@@ -41,10 +41,10 @@ Todo número sai com a régua: o que foi contado, com qual filtro e o que ficou 
 
 Diga "isto eu não consigo medir por aqui". Não estime.
 
-- **Conversão pela contagem do passo 3.** O total de uma etapa dividido pelo da anterior não é conversão: use o passo 7.
+- **Conversão pela contagem do passo 3.** Uma etapa dividida pela anterior não é conversão: use o passo 7.
 - **Tempo médio por etapa.** Só há `stage_changed_at`, a entrada na etapa atual: dá para dizer há quanto tempo um negócio aberto está onde está. O tempo em etapas anteriores não está aqui, nem no passo 7.
 - **Período nos passos 1 a 6.** `created_after`, `from` ou `periodo` não filtram: são recusados (ou ignorados, na mesma condição).
-- **Comparação entre meses, com precisão.** Mês já fechado sai aproximado no passo 7. Meça o mês corrente; para um fechado, repita `regua.periodo_encerrado`, sem igualar os dois.
+- **Comparação entre meses, com precisão.** Mês fechado sai aproximado no passo 7: repita `regua.periodo_encerrado` e não o iguale ao mês corrente.
 - **Motivos de perda por período.** O passo 7 conta perdidos por origem, não por motivo. `lost_reason` só vem no passo 6, e contar à mão só vale lendo todas as páginas, até `has_more: false`. Não meça por amostra: diga que não dá.
 
 A taxa de ganho do histórico inteiro dá: `won` dividido por `won` mais `lost`, de `by_status`. Declare que é do histórico todo e sem os abertos.

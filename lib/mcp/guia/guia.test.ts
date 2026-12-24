@@ -46,8 +46,7 @@ import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 import { GUIA } from "./conteudo.gerado";
 import { INSTRUCOES, REGRA_DO_TOKEN_QUE_SO_LE, crmGetGuide } from "./index";
 
-// 8000 até 23/12; subiu para o retrato do funil levar a taxa do funil inteiro sem perder a indicação da tela Análise.
-const TETO_DO_ROTEIRO = 8150;
+const TETO_DO_ROTEIRO = 8000;
 const TETO_DO_INDICE = 2000;
 const TETO_DO_BILHETE = 1200;
 

@@ -388,7 +388,8 @@ export async function carregarFunilDaOrganizacao(
   const retomadaDe = new Map(leituraDasCopias.data.map((c) => [c.id, c.retomado_de_lead_id]));
   const destinoETroca = (l: LeadCru): boolean => {
     const copia = l.levado_para?.trim();
-    // Cópia que não está nesta organização (apagada): a origem fica, senão o negócio não contaria em lugar nenhum.
+    // Vínculo para uma cópia que não está nesta organização (apagada): a origem fica, senão o negócio não
+    // contaria em lugar nenhum. A origem com o motivo próprio sai de qualquer jeito (`saiuPorTrocaDeFunil`).
     if (!copia || !retomadaDe.has(copia)) return false;
     return retomadaDe.get(copia) !== l.id;
   };
