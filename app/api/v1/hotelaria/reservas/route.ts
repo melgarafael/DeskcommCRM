@@ -246,7 +246,12 @@ export async function GET(req: NextRequest): Promise<Response> {
     logger.error("[hotelaria.reservas] listagem falhou", { requestId, organization_id: organizationId, erro: error.message });
     return fail("internal_error", t("Falha ao listar as reservas."), 500, { requestId });
   }
-  const linhas = (data ?? []) as unknown as Array<{ id: string; chegada: string; propriedade_id: string }>;
+  const linhas = (data ?? []) as unknown as Array<{
+    id: string;
+    chegada: string;
+    propriedade_id: string;
+    contact_id: string | null;
+  }>;
   const temMais = linhas.length > f.limit;
   const pagina = temMais ? linhas.slice(0, f.limit) : linhas;
   const ultima = pagina[pagina.length - 1];
@@ -277,7 +282,12 @@ export async function GET(req: NextRequest): Promise<Response> {
     authz.via === "token"
       ? await semLinhasPessoais(organizationId, pagina, { contact_id: "contacts", lead_id: "crm_leads" })
       : pagina;
-  const comNome = visiveis.map((r) => ({ ...r, propriedade_nome: nomes.get(r.propriedade_id) ?? null }));
+  const comNome = visiveis.map((r) => ({
+    ...r,
+    // Texto livre sobre o hóspede: sem contato ligado, não dá para saber de quem é.
+    ...(authz.via === "token" && !r.contact_id ? { observacoes: null } : {}),
+    propriedade_nome: nomes.get(r.propriedade_id) ?? null,
+  }));
   return ok(comNome, {
     requestId,
     meta: { cursor: temMais && ultima ? codificarCursor({ c: ultima.chegada, i: ultima.id }) : null, has_more: temMais },

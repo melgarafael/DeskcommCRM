@@ -227,10 +227,10 @@ async function lerHistorico(
       previaAnalise = lida.previa;
     }
   }
-  // O texto depois do código do erro pode citar o endereço do chat: o token recebe só o código.
+  // O texto do erro pode citar o endereço do chat: o token recebe só o código, que vem antes dos dois-pontos.
   const andamento = (linha: unknown) => {
     const lida = linha as { erro?: string | null } | null;
-    return porToken && lida?.erro ? { ...lida, erro: lida.erro.split(":")[0] } : lida;
+    return porToken && lida?.erro ? { ...lida, erro: /^[a-z][a-z0-9_]*(?=:|$)/.exec(lida.erro)?.[0] ?? "erro" } : lida;
   };
   return ok(
     {
