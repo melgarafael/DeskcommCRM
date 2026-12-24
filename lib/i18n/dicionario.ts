@@ -14247,6 +14247,7 @@ export const DICIONARIO: Traducoes = {
   "Confiança perdida na automação.": { es: "Confianza perdida en la automatización." },
   "Contenção": { es: "Contención" },
   "Conversão": { es: "Conversión" },
+  "Taxa de fechamento": { es: "Tasa de cierre" },
   "Custo humano": { es: "Costo humano" },
   "Demandas abertas sem próximo passo": { es: "Casos abiertos sin siguiente paso" },
   "Demandas encerradas": { es: "Casos cerrados" },
