@@ -13828,7 +13828,7 @@ export const DICIONARIO: Traducoes = {
   "Razoável": { es: "Aceptable" },
   "Boa": { es: "Buena" },
   "Forte": { es: "Fuerte" },
-  "8 ou mais caracteres": { es: "8 o más caracteres" },
+  "12 ou mais caracteres": { es: "12 o más caracteres" },
   "Uma letra": { es: "Una letra" },
   "Um número": { es: "Un número" },
   "Um símbolo": { es: "Un símbolo" },
