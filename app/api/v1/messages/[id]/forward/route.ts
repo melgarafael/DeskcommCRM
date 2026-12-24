@@ -19,6 +19,7 @@ import { chaveDaRequisicao, comIdempotencia, type DesfechoIdempotente } from "@/
 import { ApiError } from "@/lib/api/types";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
+import { mensagemForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { encaminharMensagem } from "@/lib/inbox/encaminhar-mensagem";
@@ -71,6 +72,13 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   }
 
   const supabase = await createClient();
+  const foraDoAlcance = await mensagemForaDoAlcance(
+    supabase,
+    { organizationId: authz.org.orgId, actor: { type: "user", id: authz.user.id } },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
   const encaminhar = () =>
     encaminharMensagem(
       supabase,

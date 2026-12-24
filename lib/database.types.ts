@@ -16379,6 +16379,14 @@ export type Database = {
         Returns: Json;
       };
       fn_autonomous_turn_revoked: { Args: { p_job: string; p_org: string }; Returns: boolean };
+      fn_aviso_ao_alcance: {
+        Args: { p_org: string; p_para: string; p_ref_id: string; p_ref_kind: string };
+        Returns: boolean;
+      };
+      fn_aviso_aponta_para_algo_que_existe: {
+        Args: { p_org: string; p_ref_id: string; p_ref_kind: string };
+        Returns: boolean;
+      };
       fn_buscar_trechos_das_fontes: {
         Args: {
           p_embedding: string;

@@ -1782,6 +1782,9 @@ export const AUDIT_ACTIONS = [
   // O admin mudou o limite em tokens acima do qual a tela Memória da IA avisa
   // que a memória pesa (`settings.memoria_da_ia`); metadata com o anterior e o novo.
   "ai.org_memory_weight_limit_updated",
+  // O admin escolheu se a anotação do agente espera aprovação antes de valer
+  // (`settings.memoria_da_ia`); metadata com o anterior e o novo.
+  "ai.org_memory_note_approval_updated",
   // Telefones extras da ficha (Spec 31, B2). Código próprio, e não
   // `contact.phone_added`, que é o evento de "a ficha vazia ganhou o principal"
   // e tem consumidores próprios. O metadata leva ids, tipo e WhatsApp, nunca o

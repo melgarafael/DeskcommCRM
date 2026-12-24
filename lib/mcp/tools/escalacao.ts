@@ -32,7 +32,7 @@ import {
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { audit } from "@/lib/audit";
 import { carregarRosterDeAtendimento, podeAssumirAgora } from "@/lib/escalacao/atendentes";
-import { lerChamado, listarChamados, type ConversasVisiveis } from "@/lib/escalacao/chamados";
+import { conversasVisiveisDosCasos, lerChamado, listarChamados } from "@/lib/escalacao/chamados";
 import { lerContinuidadeHumana } from "@/lib/escalacao/continuidade";
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
 import type { McpContext, McpToolDefinition } from "../types";
@@ -131,13 +131,19 @@ export const crmListAvailableAttendants: McpToolDefinition<typeof atendentesInpu
 // ---------------------------------------------------------------------------
 
 /**
- * O recorte dos casos humanos para quem pede: sem contato do turno, `"todas"`
- * (ver o comentário de `crm_list_human_cases`); com ele, só as conversas desse
- * contato — o caso é de uma conversa, e a conversa tem dono em
- * `conversations.contact_id`. Lista vazia é recorte válido: nenhum caso passa.
+ * O recorte dos casos humanos para quem pede. Sem contato do turno, a mesma régua
+ * das rotas de casos (`conversasVisiveisDosCasos`): a organização, menos o que é de
+ * contato pessoal. Com ele, só as conversas desse contato — o caso é de uma
+ * conversa, e a conversa tem dono em `conversations.contact_id`. Lista vazia é
+ * recorte válido: nenhum caso passa.
  */
-async function casosVisiveisNoTurno(ctx: McpContext): Promise<ConversasVisiveis> {
-  if (!ctx.contatoDoTurno) return "todas";
+async function casosVisiveis(
+  ctx: McpContext,
+  alvo: { caseId?: string; estado?: "abertos" | "fechados" },
+): Promise<string[]> {
+  if (!ctx.contatoDoTurno) {
+    return conversasVisiveisDosCasos(ctx.supabase, ctx.organizationId, ctx.actor, alvo);
+  }
   const { data, error } = await ctx.supabase
     .from("conversations")
     .select("id")
@@ -167,15 +173,12 @@ export const crmListHumanCases: McpToolDefinition<typeof listaChamadosInputShape
     const { chamados, abertos } = await listarChamados(ctx.supabase, ctx.organizationId, {
       estado: input.state,
       limite: input.limit,
-      // `"todas"`, e não o recorte por atendente que a TELA aplica: `ctx.supabase`
-      // é admin por contrato (o agente não é um usuário com sessão, e a org vem
-      // do `ctx`, nunca do input). Recortar aqui faria o agente de IA enxergar
-      // MENOS casos do que enxerga hoje — ele abriu esses casos e é quem
-      // acompanha a fila inteira. A divergência com a tela é deliberada e está
-      // declarada no tipo (`ConversasVisiveis`), não escondida num default.
-      // DURANTE UM TURNO, o recorte é o do contato da conversa — lista e
-      // `open_count` pelo mesmo recorte, como `listarChamados` já garante.
-      visiveisPara: await casosVisiveisNoTurno(ctx),
+      // `ctx.supabase` é admin por contrato (quem pede não tem sessão, e a org vem
+      // do `ctx`, nunca do input): o recorte por atendente, que é a RLS da tela, não
+      // se aplica aqui, e a fila é a da organização. O contato pessoal se aplica.
+      // DURANTE UM TURNO, o recorte é o do contato da conversa. Lista e
+      // `open_count` saem do mesmo recorte, como `listarChamados` já garante.
+      visiveisPara: await casosVisiveis(ctx, { estado: input.state }),
     });
     return { cases: chamados, open_count: abertos };
   },
@@ -201,13 +204,11 @@ export const crmGetHumanCase: McpToolDefinition<typeof chamadoInputShape> = {
   requiresRole: "agent",
   requiresScope: "mcp:read",
   handler: async (input, ctx) => {
-    // `"todas"` pela mesma razão de `crm_list_human_cases`: cliente admin por
-    // contrato, e um caso que o agente abriu não pode sumir para ele porque a
-    // conversa não está atribuída a ninguém. DURANTE UM TURNO, o recorte é o
-    // do contato da conversa, e `null` (não existe, outra organização, outro
-    // cliente) vira UMA recusa só — um uuid não vira oráculo de existência.
+    // O mesmo recorte de `crm_list_human_cases`. `null` (não existe, outra
+    // organização, fora do recorte) vira UMA recusa só — um uuid não vira
+    // oráculo de existência.
     const chamado = await lerChamado(ctx.supabase, ctx.organizationId, input.case_id, {
-      visiveisPara: await casosVisiveisNoTurno(ctx),
+      visiveisPara: await casosVisiveis(ctx, { caseId: input.case_id }),
     });
     if (!chamado && ctx.contatoDoTurno) {
       return {

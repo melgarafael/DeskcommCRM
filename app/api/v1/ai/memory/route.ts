@@ -5,8 +5,8 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * `ai_agents`/`ai_agent_versions`) e entradas de aprendizado (manual/flywheel).
  *
  * GET: estado completo para a tela — documento ativo, histórico de versões e
- * entradas não-propostas. POST: publica conteúdo novo como versão e move o
- * ponteiro (o clique É o gate humano — mesmo padrão de publish de agente).
+ * entradas, com as que esperam aprovação (`proposed`). POST: publica conteúdo
+ * novo como versão e move o ponteiro (o clique É o gate humano — mesmo padrão de publish de agente).
  *
  * Aceita sessão de navegador OU Bearer `dsk_…` com escopo `config:read`/`config:write`
  * e papel admin (`tokenRole`). A organização vem da linha do token, nunca do corpo.
@@ -100,7 +100,6 @@ export async function GET(req: NextRequest): Promise<Response> {
     .from("org_memory_entries")
     .select("id, title, body, source, status, created_at, valid_until")
     .eq("organization_id", authz.organizationId)
-    .neq("status", "proposed")
     .order("created_at", { ascending: false });
   if (entriesErr) {
     return fail("internal_error", t("Erro ao carregar entradas da memória."), 500, { requestId });

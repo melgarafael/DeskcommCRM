@@ -21,14 +21,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { requireRole } from "@/lib/auth/require-role";
+import { moedaDaOrganizacao } from "@/lib/metrics/moeda-da-organizacao";
 import type { AuthUser } from "@/lib/auth/types";
 import { createClient } from "@/lib/supabase/server";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-// A moeda da organização vem do cliente de serviço (Spec 33, R3); aqui, sem moeda.
+// The organization currency comes from a separate service-role read (Spec 33, R3).
 vi.mock("@/lib/metrics/moeda-da-organizacao", () => ({
-  moedaDaOrganizacao: vi.fn(async () => null),
+  moedaDaOrganizacao: vi.fn(),
 }));
 
 const ORG_ID = "22222222-2222-4222-8222-222222222222";
@@ -239,6 +240,7 @@ function permitido(): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(moedaDaOrganizacao).mockResolvedValue("BRL");
 });
 
 describe("GET /api/v1/metrics/metas", () => {
@@ -537,9 +539,7 @@ describe("GET /api/v1/metrics/metas", () => {
     expect(m.percentual).toBe(2);
     expect(m.falta).toBe(48_900_000);
     expect(m.atingida).toBe(false);
-    // A moeda da organização não está declarada nesta fixture (o helper está
-    // mockado em `null`): a resposta diz `null` em vez de inventar "BRL".
-    expect(m.moeda).toBeNull();
+    expect(m.moeda).toBe("BRL");
 
     // A soma em valor usa a MESMA janela da contagem: `won` + `closed_at`.
     const leitura = consultas.find(
@@ -548,6 +548,60 @@ describe("GET /api/v1/metrics/metas", () => {
     expect(leitura.filtros).toContainEqual(["status", "won"]);
     expect(leitura.filtros).toContainEqual(["closed_at >=", DE]);
     expect(leitura.filtros).toContainEqual(["closed_at <", ATE]);
+  });
+
+  it("refuses to calculate a monetary goal when the organization currency read is unavailable", async () => {
+    permitido();
+    const dados = setembro();
+    dados.crm_metas = [meta("mv", { indicador: "valor_vendido", alvo: 300_000 })];
+    dados.crm_leads = [
+      lead("g1", { currency: "BRL", value_cents: 200_000 }),
+      lead("g2", { currency: "USD", value_cents: 200_000 }),
+    ];
+    const { client } = fakeSupabase(dados);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+    vi.mocked(moedaDaOrganizacao).mockResolvedValueOnce(null);
+
+    const { GET } = await import("./route");
+    const res = await GET(new NextRequest(URL));
+    const corpo = await res.json();
+    expect(corpo).toMatchObject({
+      error: { code: "internal_error", details: { motivo: "moeda_da_organizacao_indisponivel" } },
+    });
+    expect(res.status).toBe(500);
+    expect(corpo.data).toBeUndefined();
+
+    // Recovering the currency restores the correct result, below the goal.
+    const retry = await chamar();
+    const m = (retry.data.metas as MetaNaResposta[])[0]!;
+    expect(retry.status).toBe(200);
+    expect(m.realizado).toBe(200_000);
+    expect(m.atingida).toBe(false);
+  });
+
+  it("still counts won deals and keeps currency buckets separate for a quantity-only goal", async () => {
+    permitido();
+    const dados = setembro();
+    dados.crm_leads = [
+      lead("g1", { currency: "BRL", value_cents: 200_000 }),
+      lead("g2", { currency: "USD", value_cents: 200_000 }),
+    ];
+    const { client } = fakeSupabase(dados);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+    vi.mocked(moedaDaOrganizacao).mockResolvedValueOnce(null);
+
+    const { status, data } = await chamar();
+    expect(status).toBe(200);
+    expect((data.metas as MetaNaResposta[])[0]!.realizado).toBe(2);
+    expect(data.valores_do_periodo).toMatchObject({
+      moeda: null,
+      moeda_mista: true,
+      unico: { centavos: null, negocios: 2 },
+      por_moeda: [
+        { moeda: "BRL", unico_centavos: 200_000 },
+        { moeda: "USD", unico_centavos: 200_000 },
+      ],
+    });
   });
 
   it("meta antiga, SEM indicador, continua valendo por QUANTIDADE", async () => {

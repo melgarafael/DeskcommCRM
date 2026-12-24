@@ -545,13 +545,24 @@ async function desligarGrupo(deps: DepsDeGrupos, s: SessaoComGrupos, e: Alternar
     enabled_at: null,
     enabled_by_user_id: null,
   });
-  const restantes = await deps.db.contarLigados(e.organizationId, e.channelSessionId);
+  let restantes: number | null = null;
+  let motivoFalhaDoFiltro: string | null = null;
+  try {
+    restantes = await deps.db.contarLigados(e.organizationId, e.channelSessionId);
+  } catch (err) {
+    motivoFalhaDoFiltro = err instanceof Error ? err.message : String(err);
+    logger.warn("grupos: não deu para conferir quantos grupos continuam ligados", {
+      organizationId: e.organizationId,
+      channelSessionId: e.channelSessionId,
+      groupChatId: e.groupChatId,
+      causa: motivoFalhaDoFiltro,
+    });
+  }
   // #5849 — com "Ligar grupos novos automaticamente" ligada, o filtro é o que
   // deixa o grupo novo chegar: fechá-lo no último desligado deixaria a chave
   // ligada na tela e muda até a próxima reconexão.
   const precisaDesligarFiltro = restantes === 0 && !lerLigarGruposNovos(s.metadata);
   let filtroDesligado: boolean | null = null;
-  let motivoFalhaDoFiltro: string | null = null;
   if (precisaDesligarFiltro) {
     try {
       filtroDesligado = await deps.setGroupIntake(s.provider, s.sessionRef, false);
@@ -822,13 +833,16 @@ export function criarDepsDeGrupos(admin: SupabaseClient): DepsDeGrupos {
         return (data ?? []) as LinhaDeGrupo[];
       },
       async contarLigados(org, sessionId) {
-        const { count } = await admin
+        const { count, error } = await admin
           .from("channel_session_groups")
           .select("id", { count: "exact", head: true })
           .eq("organization_id", org)
           .eq("channel_session_id", sessionId)
           .eq("enabled", true);
-        return count ?? 0;
+        if (error || typeof count !== "number") {
+          throw new Error(error?.message ?? "Group count unavailable");
+        }
+        return count;
       },
       async gravarLinha(org, sessionId, row) {
         const { data, error } = await admin
