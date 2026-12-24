@@ -317,9 +317,9 @@ export async function carregarFunilDaOrganizacao(
   for (const l of linhasDeLead) if (l.id) porId.set(l.id, l);
   // ─── O card de saída de uma troca de funil ────────────────────────────────
   //
-  // O negócio levado para outro funil sai da conta: a troca o encerra na saída
-  // como perdido e cria a cópia no destino, e contar os dois cards é contar um
-  // negócio duas vezes. Quem diz qual é o card de saída é `saiuPorTrocaDeFunil`.
+  // O card de saída de uma troca de funil sai de `origem` e de criados: a troca o
+  // encerra como perdido e cria a cópia no destino, e contar os dois cards é
+  // contar um negócio duas vezes. Quem conta é a cópia, quando cai no período. Quem diz qual é o card de saída é `saiuPorTrocaDeFunil`.
   // A decisão vale para a UNIÃO de criados e encerrados (o negócio criado antes
   // da janela e levado dentro dela também sai) e alimenta `origem` e a taxa.
   //

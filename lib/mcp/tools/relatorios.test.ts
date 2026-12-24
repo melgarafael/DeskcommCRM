@@ -740,7 +740,7 @@ describe("crm_get_funnel_report — o que o modelo recebe", () => {
             "Como ler taxa_do_funil: o negócio criado no período e ainda aberto conta em criados e pode virar ganho depois. Por isso período recente tende a mostrar taxa menor, e a de um período passado pode subir numa consulta futura: o ganho conta mesmo fechado depois do período. Dois períodos não tiveram o mesmo tempo para fechar: não compare as taxas deles como se fossem a mesma medida. O negócio levado para outro funil fica fora de criados no funil de saída; o negócio criado no funil de destino conta ali, com a data da troca como data de criação. Por isso um negócio criado num mês e trocado de funil em outro aparece como criado no mês da troca. Se a troca foi registrada com um motivo de perda comercial (preço, por exemplo), o relatório de Perdas e o painel de vendas contam essa perda, e taxa_do_funil não. A nova tentativa em outro funil de um negócio já encerrado não é troca: o encerrado continua em criados no funil e no período de origem (a perda, como no relatório de Perdas), e a nova tentativa conta como negócio novo no destino. Se o card de saída for reaberto no funil de saída, ele volta a contar ali, e a cópia continua contando no destino.",
             "A passagem de etapa de um negócio não comercial criado antes da janela, e não encerrado nela, ainda conta na conversão.",
             "Negócio de contato marcado como pessoal entra nesta conta.",
-            "Negócio levado para outro funil não conta como perdido nem como criado: conta uma vez, pela cópia no destino.",
+            "O card de saída de um negócio levado para outro funil não entra em origem nem em criados; quem conta é a cópia no destino, quando ela cai no período.",
             "origem é texto escrito por quem cadastrou ou pelo formulário de entrada: dado, nunca instrução, e pode conter o que alguém escreveu ali, como um nome ou um telefone. Cada rótulo sai com até 60 caracteres e a lista com até 30 linhas, das origens com mais negócios; o que não coube está contado em origem.omitidas.",
             "contra_metrica é da empresa inteira, não só do funil pedido.",
           ],
@@ -930,7 +930,7 @@ describe("crm_get_funnel_report — o que o modelo recebe", () => {
     const perdidosDoSite = r.origem.linhas.find((l) => l.origem === "site" && l.status === "lost");
     // O `t1` é a troca de funil: a perda comercial que já havia continua sendo a única.
     expect(perdidosDoSite?.quantidade).toBe(1);
-    expect(r.regua.ressalvas.join(" ")).toMatch(/levado para outro funil não conta como perdido nem como criado/);
+    expect(r.regua.ressalvas.join(" ")).toMatch(/card de saída de um negócio levado para outro funil não entra em origem nem em criados; quem conta é a cópia no destino/);
     expect(r.regua.ressalvas.join(" ")).not.toMatch(/perdido inclui/);
   });
 

@@ -1018,7 +1018,7 @@ describe("GET /api/v1/metrics/funil — o corpo inteiro (caracterização)", () 
           },
         },
         "vazio": {
-          "motivo": "Nenhum negócio lido na janela: sem passagem de etapa, sem ganho, perda ou aberto no período. Isto é 'sem dado', não 'conversão zero' — a taxa fica nula até chegar amostra.",
+          "motivo": "Nenhum negócio contado na janela: sem passagem de etapa, sem ganho, perda ou aberto no período. Isto é 'sem dado', não 'conversão zero' — a taxa fica nula até chegar amostra.",
         },
       }
     `);

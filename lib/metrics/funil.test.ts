@@ -283,6 +283,14 @@ describe("ganho × perda por origem (#1750)", () => {
     expect(calcularOrigem([perdido("saida", { saiu_por_troca: true })], JANELA)).toEqual([]);
   });
 
+  it("só o cartão de saída de uma troca na janela: sem passagem é 'sem dado'; com passagem, não", () => {
+    const saida = lead({ id: "o1", status: "lost", closed_at: "2026-09-12T00:00:00.000Z", saiu_por_troca: true });
+    const montar = (atividades: AtividadeDeEtapa[]) =>
+      montarRelatorioDeFunil({ janela: JANELA, etapas: ETAPAS, funis: FUNIS, leads: [saida], atividades });
+    expect(montar([]).vazio?.motivo).toMatch(/sem dado/);
+    expect(montar([passagem("o1", "A", "B", "2026-09-11T10:00:00.000Z")]).vazio).toBeNull();
+  });
+
   it("origem vazia vira rótulo honesto, não linha some", () => {
     const linhas = calcularOrigem(
       [lead({ id: "g1", status: "won", source: "   ", closed_at: "2026-09-12T00:00:00.000Z" })],
