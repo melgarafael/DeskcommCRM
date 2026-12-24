@@ -85,6 +85,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 import { fail } from "@/lib/api/wrappers";
+import { CHANNEL_PROVIDER_META, DEFAULT_CHANNEL_PROVIDER } from "@/lib/channels/capabilities";
 import { avisarQuemAtende } from "@/lib/atendimento/avisar-quem-atende";
 import { avisoDeQuemAtende, textoDoAviso } from "@/lib/atendimento/aviso-de-quem-atende";
 import { requireRole } from "@/lib/auth/require-role";
@@ -210,14 +211,33 @@ describe("o envio", () => {
     expect(sendMessageHandler).not.toHaveBeenCalled();
   });
 
+  it("⭐ número oficial com a janela de 24 h fechada: o envio nem é chamado", async () => {
+    const haHoras = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+    const oficial = { channel_sessions: { provider: CHANNEL_PROVIDER_META } };
+
+    banco.conversa = { ...banco.conversa, ...oficial, last_inbound_at: haHoras(25) };
+    expect(await avisar()).toEqual({ enviado: false, motivo: "janela_fechada" });
+    expect(sendMessageHandler).not.toHaveBeenCalled();
+
+    // Aberta no oficial, e canal sem janela: sai.
+    banco.conversa = { ...banco.conversa, last_inbound_at: haHoras(23) };
+    expect((await avisar()).enviado).toBe(true);
+    banco.conversa = {
+      ...banco.conversa,
+      channel_sessions: { provider: DEFAULT_CHANNEL_PROVIDER },
+      last_inbound_at: haHoras(25),
+    };
+    expect((await avisar()).enviado).toBe(true);
+  });
+
   it("atendente sem nome no cadastro: não manda frase com buraco", async () => {
     nomesDosAtendentes.mockResolvedValue(new Map([[ANA, null]]));
     expect((await avisar()).motivo).toBe("atendente_sem_nome");
     expect(sendMessageHandler).not.toHaveBeenCalled();
   });
 
-  it("⭐ envio recusado (janela fechada, contato bloqueado) ou leitura que falha não lançam", async () => {
-    sendMessageHandler.mockRejectedValueOnce(new Error("janela_fechada"));
+  it("⭐ envio recusado (contato bloqueado) ou leitura que falha não lançam", async () => {
+    sendMessageHandler.mockRejectedValueOnce(new Error("Contato bloqueou o atendimento."));
     expect(await avisar()).toEqual({ enviado: false, motivo: "erro" });
     sendMessageHandler.mockResolvedValueOnce({ id: "m1", status: "failed" });
     expect(await avisar()).toEqual({ enviado: false, motivo: "canal_recusou" });

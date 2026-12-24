@@ -28,6 +28,7 @@
 import { after } from "next/server";
 
 import { uuidV5 } from "@/lib/automation/actions/call-webhook";
+import { canalAceitaTextoLivreAgora } from "@/lib/channels/janela";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
@@ -55,6 +56,7 @@ interface ConversaDoAviso {
   assigned_to_user_id: string | null;
   last_inbound_at: string | null;
   service_started_at: string | null;
+  channel_sessions: { provider: string | null } | null;
 }
 
 /** Envia o aviso, se couber. Devolve o desfecho nomeado; nunca lança. */
@@ -84,16 +86,28 @@ export async function avisarQuemAtende(p: PedidoDeAviso): Promise<{ enviado: boo
 
     const { data, error } = await admin
       .from("conversations")
-      .select("status, is_group, assigned_to_user_id, last_inbound_at, service_started_at")
+      .select("status, is_group, assigned_to_user_id, last_inbound_at, service_started_at, channel_sessions:channel_session_id(provider)")
       .eq("organization_id", p.organizationId)
       .eq("id", p.conversationId)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    const conversa = data as ConversaDoAviso | null;
+    const conversa = data as unknown as ConversaDoAviso | null;
     if (!conversa) return desfecho(false, "conversa_nao_encontrada");
     if (conversa.is_group) return desfecho(false, "grupo");
     if (STATUS_ENCERRADOS.includes(conversa.status)) return desfecho(false, "conversa_encerrada");
     if (!conversa.last_inbound_at) return desfecho(false, "cliente_nunca_escreveu");
+    // O envio só recusa a janela fechada para token e agente de IA. Sem esta
+    // conferência, o texto iria à plataforma, voltaria `failed` e a espera do
+    // cliente na Fila seria encerrada sem ele ter recebido nada.
+    if (
+      !canalAceitaTextoLivreAgora(
+        conversa.channel_sessions?.provider,
+        conversa.last_inbound_at,
+        new Date(),
+      )
+    ) {
+      return desfecho(false, "janela_fechada");
+    }
     // Outra troca de dono pode ter vencido entre o clique e esta leitura.
     if (conversa.assigned_to_user_id !== p.atendenteId) return desfecho(false, "outro_dono");
 
