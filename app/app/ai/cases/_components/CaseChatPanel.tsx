@@ -36,6 +36,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { format, type Locale } from "date-fns";
 
+import { LinkPorPapel } from "@/components/auth/LinkPorPapel";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -262,9 +263,13 @@ export function CaseChatPanel({ caseId }: { caseId: string }) {
               "Nenhum provedor de IA está configurado. Peça a quem administra para configurar em IA › Provedores.",
             )}
           </p>
-          <a className="text-sm text-accent underline underline-offset-2" href="/app/ai/providers">
+          <LinkPorPapel
+            className="text-sm text-accent underline underline-offset-2"
+            href="/app/ai/providers"
+            soPeloPapel
+          >
             {t("Abrir IA › Provedores")}
-          </a>
+          </LinkPorPapel>
         </div>
       ) : null}
 

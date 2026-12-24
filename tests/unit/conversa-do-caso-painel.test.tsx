@@ -26,6 +26,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type * as ModuloDeAuth from "@/hooks/auth/AuthProvider";
 
 import { ApiError } from "@/lib/api/types";
 import type { CaseChatData } from "@/hooks/ai/useCaseChat";
@@ -34,6 +35,11 @@ const useCaseChatMock = vi.fn();
 const mutateMock = vi.fn();
 const askState: { isPending: boolean; error: unknown } = { isPending: false, error: null };
 
+const papel = vi.hoisted(() => ({ atual: "manager", plataforma: false }));
+vi.mock("@/hooks/auth/AuthProvider", async (original) => ({
+  ...(await original<typeof ModuloDeAuth>()),
+  useAuth: () => ({ user: { is_platform_admin: papel.plataforma }, activeOrg: { role: papel.atual } }),
+}));
 vi.mock("@/hooks/ai/useCaseChat", () => ({
   useCaseChat: (...args: unknown[]) => useCaseChatMock(...args),
   useAskCase: () => ({ mutate: mutateMock, isPending: askState.isPending, error: askState.error }),
@@ -68,6 +74,8 @@ function pintar() {
 }
 
 beforeEach(() => {
+  papel.atual = "manager";
+  papel.plataforma = false;
   useCaseChatMock.mockReset();
   mutateMock.mockReset();
   askState.isPending = false;
@@ -175,6 +183,19 @@ describe("CaseChatPanel — instalação fresca, sem chave de IA", () => {
       "/app/ai/providers",
     );
   });
+
+  it.each([false, true])(
+    "o atendente lê a quem pedir, sem o link que a página recusa (plataforma: %s)",
+    (plataforma) => {
+      papel.atual = "agent";
+      papel.plataforma = plataforma;
+      comChat(dados({ estado: { ...ESTADO_BOM, ia_configurada: false } }));
+      pintar();
+
+      expect(screen.getByText(/Peça a quem administra para configurar em IA › Provedores/)).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Abrir IA › Provedores" })).toBeNull();
+    },
+  );
 });
 
 describe("CaseChatPanel — recusas e avisos sobre o contato", () => {

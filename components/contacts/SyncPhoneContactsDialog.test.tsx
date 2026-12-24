@@ -17,11 +17,17 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as ModuloDeAuth from "@/hooks/auth/AuthProvider";
 
 import type { ResumoDaAgenda } from "@/hooks/contacts/useSyncPhoneContacts";
 import { SyncPhoneContactsDialog } from "./SyncPhoneContactsDialog";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+const papel = vi.hoisted(() => ({ atual: "admin" }));
+vi.mock("@/hooks/auth/AuthProvider", async (original) => ({
+  ...(await original<typeof ModuloDeAuth>()),
+  useAuth: () => ({ user: { is_platform_admin: false }, activeOrg: { role: papel.atual } }),
+}));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 // O seletor de número é dublado (a lista de canais tem testes próprios); o
 // `channelLabel` vem do mesmo módulo, então o dublê precisa dos dois.
@@ -87,6 +93,7 @@ function montar() {
 }
 
 beforeEach(() => {
+  papel.atual = "admin";
   canaisFixture.ids = ["canal-1"];
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
@@ -244,6 +251,22 @@ describe("SyncPhoneContactsDialog — o motivo da falha (#4102)", () => {
     expect(screen.getByRole("link", { name: "Abrir Conexões" })).toHaveAttribute("href", "/app/connections");
     // O toast também conta a causa certa — e não a de conexão.
     expect(vi.mocked(toast.error)).toHaveBeenCalledWith(expect.stringContaining("Guardar o histórico"));
+  });
+
+  it.each(["agent", "manager"])("%s lê a causa e a quem pedir, sem o link", async (quem) => {
+    papel.atual = quem;
+    const usuario = userEvent.setup();
+    fetchMock.mockReturnValueOnce(
+      erroDaRota(409, "channel_acervo_desligado", "Ligue a opção 'Guardar o histórico anterior à vinculação' em Conexões."),
+    );
+
+    montar();
+    await usuario.click(await screen.findByRole("button", { name: "Sincronizar" }));
+
+    const aviso = await screen.findByRole("alert");
+    expect(aviso).toHaveTextContent("Guardar o histórico anterior à vinculação");
+    expect(aviso).toHaveTextContent("Peça a quem administra");
+    expect(screen.queryByRole("link", { name: "Abrir Conexões" })).toBeNull();
   });
 
   it("timeout real continua dizendo que o WhatsApp não respondeu, sem prometer opção nenhuma", async () => {

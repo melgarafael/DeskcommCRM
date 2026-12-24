@@ -126,4 +126,19 @@ describe("estado do catálogo na tela da Nuvemshop", () => {
     expect(screen.getByText("42")).toBeTruthy();
     expect(screen.queryByTestId("catalogo-preparar-de-novo")).toBeNull();
   });
+
+  it.each([
+    ["com a fonte preparada", [FONTE], "Abrir no Conhecimento", `/app/ai/knowledge/sources/${FONTE.id}`],
+    ["sem fonte", [], "Ver o acervo do agente", "/app/ai/knowledge/sources"],
+  ])("%s, só quem abre o Conhecimento recebe o link", (_caso, data, name, href) => {
+    sourcesMock.mockReturnValue({ data, isError: false, isLoading: false });
+
+    const { unmount } = montar(<EstadoDoCatalogo podePreparar />);
+    expect(screen.getByRole("link", { name })).toHaveAttribute("href", href);
+    unmount();
+
+    montar(<EstadoDoCatalogo podePreparar={false} />);
+    expect(screen.getByTestId("catalogo-nuvemshop")).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
 });

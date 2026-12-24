@@ -16,6 +16,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
+import { LinkPorPapel } from "@/components/auth/LinkPorPapel";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -873,12 +874,13 @@ export function AgentForm(props: Props) {
         {props.channelSessions.length === 0 ? (
           <>
             {t("Nenhum número conectado ainda — o rascunho salva sem ele.")}{" "}
-            <Link
+            <LinkPorPapel
               href="/app/connections"
               className="font-medium text-foreground underline underline-offset-4"
+              semAcesso={t("Peça a quem administra que conecte o WhatsApp")}
             >
               {t("Conectar WhatsApp")}
-            </Link>{" "}
+            </LinkPorPapel>{" "}
             {t("para poder publicar.")}
           </>
         ) : (

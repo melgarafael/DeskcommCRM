@@ -17,6 +17,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { LinkPorPapel } from "@/components/auth/LinkPorPapel";
 import { EstadoDaCampanha } from "@/components/campanhas/EstadoDaCampanha";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -374,9 +375,13 @@ export function DetalheDaCampanha({ id }: { id: string }) {
                           ? "O número {numero} desta campanha está em modo de teste: só os números da lista de teste recebem. Libere em Conexões › esse número › “Configurar acesso da IA”."
                           : "Não foi possível verificar o acesso do número {numero}: nenhuma mensagem foi enviada. Confira em Conexões › esse número › “Configurar acesso da IA”.",
                       ).replace("{numero}", nomeDoNumero)}{" "}
-                      <Link href="/app/connections" className="underline">
+                      <LinkPorPapel
+                        href="/app/connections"
+                        className="underline"
+                        semAcesso={t("Peça a quem administra para revisar a situação do número nas conexões.")}
+                      >
                         {t("Abrir Conexões")}
-                      </Link>
+                      </LinkPorPapel>
                     </span>
                   ) : (
                     d.motivo_da_falha && (

@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -15,6 +14,7 @@ import {
 } from "@/lib/channels/capabilities";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useSyncPhoneContacts, type ResumoDaAgenda } from "@/hooks/contacts/useSyncPhoneContacts";
+import { LinkPorPapel } from "@/components/auth/LinkPorPapel";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -157,9 +157,13 @@ export function SyncPhoneContactsDialog({ open, onOpenChange }: Props) {
             <div className="space-y-1">
               <p>{falha.mensagem}</p>
               {falha.acervo && (
-                <Link href="/app/connections" className="underline">
+                <LinkPorPapel
+                  href="/app/connections"
+                  className="underline"
+                  semAcesso={<p>{t("Peça a quem administra para revisar a conexão do WhatsApp.")}</p>}
+                >
                   {t("Abrir Conexões")}
-                </Link>
+                </LinkPorPapel>
               )}
             </div>
           </div>
