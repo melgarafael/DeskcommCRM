@@ -1,5 +1,5 @@
 ---
-impacto: correcao
+impacto: nada_mudou
 secao: corrigido
 titulo: As contagens das abas do Inbox deixam de ficar lentas quando o volume de conversas cresce
 ---
