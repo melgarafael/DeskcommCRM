@@ -201,6 +201,22 @@ describe("duplicateAgentWithVersion", () => {
     expect(agente.row.name).toBe("Suporte (cópia)");
   });
 
+  it.each([
+    ["com reserva", { reserve_provider: "openai", reserve_model: "gpt-5-mini" }],
+    ["sem reserva", { reserve_provider: null, reserve_model: null }],
+  ])("origem %s: a cópia grava as duas colunas como estavam", async (_caso, reserva) => {
+    const { db, inserts } = makeDb({ agent: AGENTE_MCP, published: { ...VERSAO_PUBLICADA, ...reserva } });
+    await duplicateAgentWithVersion(db, {
+      orgId: ORG,
+      agentId: "agent-1",
+      actorUserId: ACTOR,
+      requireVersion: false,
+    });
+
+    const versao = inserts.find((i) => i.table === "ai_agent_versions")!;
+    expect(versao.row).toMatchObject(reserva);
+  });
+
   it("prefere a draft mais recente à published", async () => {
     const draft = {
       ...VERSAO_PUBLICADA,
