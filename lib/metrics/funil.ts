@@ -73,6 +73,12 @@ export interface LeadDaJanela {
    * coluna, e `montarRelatorioDeFunil` corta os classificados da conta.
    */
   nao_comercial_em?: string | null;
+  /**
+   * O card de SAÍDA de uma troca de funil, decidido por quem lê o banco
+   * (`saiuPorTrocaDeFunil`): ele fica fora de `origem`, porque o negócio conta
+   * uma vez, pela cópia no destino. Ausente é `false`.
+   */
+  saiu_por_troca?: boolean;
 }
 
 export interface EtapaReferencia {
@@ -429,7 +435,7 @@ export function calcularOrigem(
   janela: Janela,
 ): LinhaDeOrigem[] {
   const naJanela = leads.filter(
-    (l) => dentro(l.created_at, janela) || dentro(l.closed_at, janela),
+    (l) => !l.saiu_por_troca && (dentro(l.created_at, janela) || dentro(l.closed_at, janela)),
   );
 
   const quantidade = new Map<string, Map<LeadDaJanela["status"], number>>();

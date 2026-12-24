@@ -265,6 +265,24 @@ describe("ganho × perda por origem (#1750)", () => {
     ]);
   });
 
+  it("o cartão de saída de uma troca de funil não conta como perdido; a perda comum e a sem motivo contam", () => {
+    const perdido = (id: string, extra: Partial<LeadDaJanela>) =>
+      lead({ id, status: "lost", source: "site", closed_at: "2026-09-12T00:00:00.000Z", ...extra });
+    const linhas = calcularOrigem(
+      [
+        perdido("saida", { saiu_por_troca: true }),
+        perdido("preco", {}),
+        perdido("sem-motivo", { saiu_por_troca: false }),
+      ],
+      JANELA,
+    );
+    expect(linhas.map((l) => ({ status: l.status, quantidade: l.quantidade }))).toEqual([
+      { status: "lost", quantidade: 2 },
+    ]);
+    // Só o cartão de saída na janela: a origem fica sem linha, não com uma perda inventada.
+    expect(calcularOrigem([perdido("saida", { saiu_por_troca: true })], JANELA)).toEqual([]);
+  });
+
   it("origem vazia vira rótulo honesto, não linha some", () => {
     const linhas = calcularOrigem(
       [lead({ id: "g1", status: "won", source: "   ", closed_at: "2026-09-12T00:00:00.000Z" })],

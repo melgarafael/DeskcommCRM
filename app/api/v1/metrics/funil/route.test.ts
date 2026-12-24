@@ -1056,3 +1056,53 @@ describe("GET /api/v1/metrics/funil — o corpo inteiro (caracterização)", () 
     expect(consultas).toHaveLength(0);
   });
 });
+
+describe("GET /api/v1/metrics/funil: origem e troca de funil", () => {
+  const SET = (dia: number) => `2026-09-${String(dia).padStart(2, "0")}T12:00:00.000Z`;
+  const MOTIVO = "moved_to_another_pipeline";
+  const saida = (parcial: Record<string, unknown> = {}) =>
+    lead("o1", { status: "lost", lost_reason: MOTIVO, closed_at: SET(10), ...parcial });
+  const copia = (parcial: Record<string, unknown> = {}) =>
+    lead("d1", { pipeline_id: "f2", status: "won", created_at: SET(10), closed_at: SET(20), retomado_de_lead_id: null, ...parcial });
+
+  async function origemDe(leads: Linha[]): Promise<string[]> {
+    permitido();
+    const { client } = fakeSupabase(
+      { crm_pipelines: FUNIS, crm_stages: ETAPAS, crm_lead_activities: [], crm_leads: leads },
+      RPC_OK,
+    );
+    vi.mocked(createClient).mockResolvedValue(client as never);
+    const corpo = ((await (await chamar()).json()) as { data: Record<string, unknown> }).data;
+    return (corpo.origem as { linhas: Array<{ status: string; quantidade: number }> }).linhas.map(
+      (l) => `${l.status}:${l.quantidade}`,
+    );
+  }
+
+  it("troca com o motivo próprio: o cartão de saída não é perdido; a cópia ganha conta uma vez", async () => {
+    expect(await origemDe([saida(), copia()])).toEqual(["won:1"]);
+  });
+
+  it("troca só com o vínculo e outro motivo: também não é perdido", async () => {
+    const vinculada = saida({ lost_reason: "price", levado_para: "d1" });
+    expect(await origemDe([vinculada, copia()])).toEqual(["won:1"]);
+  });
+
+  it("criada antes da janela e levada dentro dela: sai de origem", async () => {
+    const antiga = saida({ created_at: "2026-07-01T12:00:00.000Z" });
+    expect(await origemDe([antiga, copia()])).toEqual(["won:1"]);
+  });
+
+  it("nova tentativa em outro funil (origem encerrada, cópia aponta para ela): a perda continua", async () => {
+    const origem = saida({ lost_reason: "price", levado_para: "d1" });
+    const tentativa = copia({ status: "open", closed_at: null, retomado_de_lead_id: "o1" });
+    expect(await origemDe([origem, tentativa])).toEqual(["lost:1", "open:1"]);
+  });
+
+  it("vínculo para cópia que não existe, com outro motivo: a perda continua", async () => {
+    expect(await origemDe([saida({ lost_reason: "price", levado_para: "sumiu" })])).toEqual(["lost:1"]);
+  });
+
+  it("perda sem motivo continua perda", async () => {
+    expect(await origemDe([saida({ lost_reason: null })])).toEqual(["lost:1"]);
+  });
+});
