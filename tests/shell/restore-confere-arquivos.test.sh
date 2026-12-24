@@ -164,6 +164,17 @@ check 'arquivos íntegros: o anexo é extraído de verdade' contem "$PROJ/.runti
 check 'arquivos íntegros: a sessão anterior é substituída' test ! -f "$WORK/sessoes/anterior"
 check 'arquivos íntegros: o anexo anterior é substituído' test ! -f "$PROJ/.runtime/supabase/volumes/storage/anterior"
 
+# The backup script can allocate a numeric suffix when a timestamp repeats.
+# The restore must still find both companion snapshots by the full identifier.
+preparar
+mv "$DUMP" "${DUMP%.sql.gz}-1.sql.gz"
+mv "$WAHA" "${WAHA%.tgz}-1.tgz"
+mv "$STORAGE" "${STORAGE%.tgz}-1.tgz"
+rodar "" "${DUMP%.sql.gz}-1.sql.gz"
+check 'timestamp suffix: restore succeeds' igual "$RC" 0
+check 'timestamp suffix: the matching WhatsApp snapshot is restored' contem "$WORK/sessoes/sessao" 'sessão do backup'
+check 'timestamp suffix: the matching Storage snapshot is restored' contem "$PROJ/.runtime/supabase/volumes/storage/anexo" 'anexo do backup'
+
 preparar
 mv "$PROJ/backups" "$PROJ/db-backups"
 rodar "" "$PROJ/db-backups/${DUMP##*/}"
