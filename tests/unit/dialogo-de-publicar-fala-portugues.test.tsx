@@ -5,8 +5,12 @@
  * "A versão atual (nenhuma) será marcada como **superseded**", "**Provider:**
  * openai" e "Prompt: **+65 chars**" — inglês e id cru para o dono da clínica.
  *
- * Este teste guarda as três frases novas E as três que sumiram: o vermelho
- * abaixo é o jargão voltando à tela.
+ * Este teste guarda as frases novas E as que sumiram: o vermelho abaixo é o
+ * jargão voltando à tela.
+ *
+ * A contagem de caracteres do prompt saiu de vez: a caixa mostra o TEXTO que
+ * mudou, linha a linha (`tests/unit/caixa-de-publicar-mostra-o-que-mudou.test.tsx`).
+ * Os dois últimos casos guardam que ela não volta, nem em português.
  */
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -22,7 +26,7 @@ function versao(campo: Partial<AgentVersionRow>): AgentVersionRow {
     version_number: 7,
     provider: "anthropic",
     model: "claude-sonnet-5",
-    // 100 caracteres: o delta de 65 vem do rascunho de 165.
+    // 100 caracteres: o rascunho de 165 tem 65 a mais.
     system_prompt: "p".repeat(100),
     tool_ids: [],
     ...campo,
@@ -73,21 +77,23 @@ describe("Publicar v? — o texto que o operador lê", () => {
     expect(texto).toContain("Anthropic (Claude) → OpenAI (GPT)");
   });
 
-  it("o delta do prompt vira 'caracteres a mais', não '+65 chars'", () => {
+  it("prompt que cresceu aparece como TEXTO que saiu e que entrou, não como contagem", () => {
     const texto = abrir(
       versao({ version_number: 8, system_prompt: "p".repeat(165) }),
       versao({}),
     );
 
     expect(texto, "'chars' voltou ao diálogo").not.toMatch(/chars/i);
-    expect(texto).not.toContain("+65");
-    expect(texto).toContain("65 caracteres a mais");
+    expect(texto, "a contagem voltou no lugar do texto").not.toMatch(/\b65\b|caracteres/);
+    expect(texto).toContain(`- ${"p".repeat(100)}`);
+    expect(texto).toContain(`+ ${"p".repeat(165)}`);
   });
 
-  it("prompt encurtado conta para menos, sem sinal negativo solto", () => {
+  it("prompt encurtado: idem, sem sinal negativo solto", () => {
     const texto = abrir(versao({ version_number: 8 }), versao({ system_prompt: "p".repeat(165) }));
 
-    expect(texto).toContain("65 caracteres a menos");
-    expect(texto).not.toContain("-65");
+    expect(texto).not.toMatch(/-65|caracteres/);
+    expect(texto).toContain(`- ${"p".repeat(165)}`);
+    expect(texto).toContain(`+ ${"p".repeat(100)}`);
   });
 });
