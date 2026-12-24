@@ -23,6 +23,7 @@ import { PERFIS_DO_PAIS, type PerfilDoPais } from "@/lib/legal/perfil-do-pais";
 
 const orgAtiva = vi.hoisted(() => ({ atual: null as { currency?: string | null; country?: string | null } | null }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useActiveOrg: () => orgAtiva.atual,
   // O ContactTagsEditor (renderizado dentro do formulário de negócio desde o
   // #2979) lê o papel da organização por aqui. Sem o export, o mock estoura e
