@@ -43,12 +43,21 @@ const CONVERSA_DA_ORG = { id: CONV, organization_id: ORG_A, contact_id: CONTATO 
 type Rpc = { nome: string; params: Record<string, unknown> };
 
 /** O dublê do cliente: registra os RPC e responde o que o caso pedir. */
-function clienteFake(resposta: { data: unknown; error: { message: string } | null }): {
+function clienteFake(
+  resposta: { data: unknown; error: { message: string } | null },
+  aVista: { id: string } | null = { id: CONV },
+): {
   cliente: SupabaseClient;
   rpcs: Rpc[];
 } {
   const rpcs: Rpc[] = [];
+  const consulta = {
+    select: () => consulta,
+    eq: () => consulta,
+    maybeSingle: async () => ({ data: aVista, error: null }),
+  };
   const cliente = {
+    from: () => consulta,
     rpc: async (nome: string, params: Record<string, unknown>) => {
       rpcs.push({ nome, params });
       if (nome === "emit_event") return { data: null, error: null };
@@ -78,11 +87,11 @@ function authzDeToken(cliente: SupabaseClient) {
   };
 }
 
-function requisicao(): NextRequest {
+function requisicao(corpo: Record<string, string> = { contact_id: CONTATO }): NextRequest {
   return new NextRequest("http://localhost/api/v1/conversations/open-with-contact", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ contact_id: CONTATO }),
+    body: JSON.stringify(corpo),
   });
 }
 
@@ -103,7 +112,10 @@ vi.mock("@/lib/api/auth-dual", () => ({
   tetoDeEscritaDoToken: vi.fn(),
 }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/supabase/admin", () => {
+  const nada = { select: () => nada, eq: () => nada, is: () => nada, maybeSingle: async () => ({ data: null, error: null }) };
+  return { createAdminClient: () => ({ from: () => nada }) };
+});
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/inbox/atividade-de-comando", () => ({ registrarTrocaDeComando: vi.fn(async () => undefined) }));
 vi.mock("@/lib/messaging/open-shared-contact-conversation", () => ({
@@ -171,6 +183,37 @@ describe("#3479 — abrir a conversa assume a conversa SEM dono", () => {
     });
   });
 
+  it("conversa que a pessoa não assumiu nem enxerga: 409, sem o id dela", async () => {
+    const { cliente } = clienteFake({ data: [], error: null }, null);
+    mResolve.mockResolvedValue(authzDeSessao(cliente));
+
+    const res = await POST(requisicao());
+    expect(res.status).toBe(409);
+    expect(await res.text()).not.toContain(CONV);
+  });
+
+  it("conversa existente fora do alcance: 409 com o motivo, sem assumir", async () => {
+    // Nada à vista da sessão, e o cliente de serviço diz que a conversa tem dono.
+    const { cliente, rpcs } = clienteFake({ data: [CONVERSA_DA_ORG], error: null }, null);
+    mResolve.mockResolvedValue(authzDeSessao(cliente));
+    mAbrir.mockImplementation(async (_admin, _org, _input, podeAbrir) => {
+      if (!(await podeAbrir!(CONV))) throw new Error("conversation_out_of_reach");
+      return { conversation_id: CONV, contact_id: CONTATO };
+    });
+
+    const res = await POST(requisicao());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: { code: "state_conflict" } });
+    expect(rpcs).toHaveLength(0);
+  });
+
+  it("o token alcança a organização: abre sem a pergunta da sessão", async () => {
+    const { cliente } = clienteFake({ data: [CONVERSA_DA_ORG], error: null });
+    mResolve.mockResolvedValue(authzDeToken(cliente));
+    await POST(requisicao());
+    expect(mAbrir.mock.calls[0]?.[3]).toBeUndefined();
+  });
+
   it("falha do claim não derruba a abertura (a conversa já existe)", async () => {
     const erro = vi.spyOn(console, "error").mockImplementation(() => {});
     const { cliente } = clienteFake({ data: null, error: { message: "boom" } });
@@ -214,4 +257,27 @@ it("número sem conta volta como 422 com motivo legível, sem assumir conversa",
   expect(response.status).toBe(422);
   expect(await response.json()).toMatchObject({ error: { code: "numero_sem_whatsapp", message: "Este número não tem WhatsApp." } });
   expect(rpcs).toHaveLength(0);
+});
+
+describe("contato pessoal", () => {
+  const recusar = async (motivo: string, authz: unknown, corpo?: Record<string, string>) => {
+    mResolve.mockResolvedValue(authz as never);
+    mAbrir.mockRejectedValue(new Error(motivo));
+    const res = await POST(requisicao(corpo));
+    const { error } = (await res.json()) as { error: { code: string; message: string } };
+    return { status: res.status, code: error.code, message: error.message };
+  };
+  const { cliente } = clienteFake({ data: [], error: null });
+
+  it("por token e pelo id, responde como contato que não existe", async () => {
+    const pessoal = await recusar("contact_personal", authzDeToken(cliente));
+    expect(pessoal).toEqual(await recusar("contact_not_found", authzDeToken(cliente)));
+    expect(pessoal.status).toBe(404);
+  });
+
+  it("pelo telefone, e na sessão, a recusa diz que o contato é pessoal", async () => {
+    const telefone = { phone_number: "+5511999990001" };
+    expect((await recusar("contact_personal", authzDeToken(cliente), telefone)).status).toBe(403);
+    expect((await recusar("contact_personal", authzDeSessao(cliente))).status).toBe(403);
+  });
 });

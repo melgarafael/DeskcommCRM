@@ -250,7 +250,14 @@ class Cadeia {
     return this.filtrar(coluna, `${operador}.${String(valor)}`, null);
   }
   not(coluna: string, operador: string, valor: unknown): this {
-    return this.filtrar(coluna, { not: [operador, valor] }, null);
+    // `not.in` é aplicado: quem o usa corta linha, e sem ele a linha cortada apareceria. Como no banco,
+    // coluna nula não passa.
+    const lista = operador === "in" && typeof valor === "string" ? valor.replace(/^\(|\)$/g, "").split(",") : null;
+    return this.filtrar(
+      coluna,
+      { not: [operador, valor] },
+      lista && ((l) => l[coluna] != null && !lista.includes(String(l[coluna]))),
+    );
   }
   or(expressao: string, _opcoes?: unknown): this {
     return this.filtrar("or", expressao, null);
@@ -361,6 +368,7 @@ class Cadeia {
 
 class ChamadaRpc {
   private resultado: Promise<Resultado> | null = null;
+  private intervalo: [number, number] | null = null;
   constructor(
     private readonly ctx: Contexto,
     private readonly nome: string,
@@ -377,6 +385,11 @@ class ChamadaRpc {
     return this;
   }
   limit(): this {
+    return this;
+  }
+  /** Aplicado ao `data` declarado em lista: sem o corte, quem lê em páginas receberia a mesma linha várias vezes. */
+  range(de: number, ate: number): this {
+    this.intervalo = [de, ate];
     return this;
   }
   returns(): this {
@@ -404,11 +417,13 @@ class ChamadaRpc {
   ): Promise<A | B> {
     this.resultado ??= Promise.resolve().then(() => {
       const valor = this.ctx.rpc[this.nome];
+      const corte = this.intervalo;
+      const pagina = (data: unknown) => (corte && Array.isArray(data) ? data.slice(corte[0], corte[1] + 1) : data);
       if (typeof valor === "function") {
         const r = (valor as (args: Record<string, unknown>) => { data?: unknown; error?: unknown })(this.args);
-        return { data: r?.data ?? null, error: r?.error ?? null, count: null, status: r?.error ? 400 : 200 };
+        return { data: pagina(r?.data ?? null), error: r?.error ?? null, count: null, status: r?.error ? 400 : 200 };
       }
-      return { data: valor ?? null, error: null, count: null, status: 200 };
+      return { data: pagina(valor ?? null), error: null, count: null, status: 200 };
     });
     return this.resultado.then(aoCumprir, aoFalhar);
   }
@@ -502,6 +517,21 @@ export function criarClienteAdminFalso(opts: OpcoesDoFalso): {
     "cliente",
   );
   return { cliente, cadeias: ctx.cadeias, rpcs: ctx.rpcs, uploads: ctx.uploads, linhas };
+}
+
+/**
+ * As cadeias que a ROTA fez, sem a leitura da guarda por endereço (`lib/api/recurso-pessoal.ts`), que
+ * roda na autenticação, antes do teto. Só sai a PRIMEIRA cadeia, e só se for exatamente a da guarda:
+ * leitura por organização, id e marca. Qualquer outra continua aparecendo.
+ */
+export function cadeiasDepoisDaGuarda(cadeias: CadeiaRegistrada[]): CadeiaRegistrada[] {
+  const primeira = cadeias[0];
+  const colunas = primeira?.filtros.map(([coluna]) => coluna).join() ?? "";
+  const daGuarda =
+    primeira?.operacao === "select" &&
+    /^organization_id,id,(is_personal|contato_pessoal)$/.test(colunas) &&
+    primeira.filtros[2]?.[1] === false;
+  return daGuarda ? cadeias.slice(1) : cadeias;
 }
 
 /**

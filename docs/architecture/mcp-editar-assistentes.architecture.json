@@ -1,17 +1,21 @@
 {
   "schema_version": 1,
-  "titulo": "Editar os assistentes de IA pelo MCP (ChatGPT)",
-  "descricao": "O administrador corrige, por um aplicativo conectado ao MCP do CRM, como o assistente responde: lê as instruções e o traço de uma resposta, grava a correção num rascunho (um ou vários assistentes), testa na prévia, publica e reverte. As regras são as da tela do assistente, extraídas para lib/ai/agents/edicao.ts e teste-da-versao.ts.",
+  "titulo": "Editar os assistentes de IA pelo MCP",
+  "descricao": "O administrador corrige, por um aplicativo conectado ao MCP do CRM com um token de configuração, como o assistente responde: lê as instruções e o traço de uma resposta, grava a correção num rascunho (um ou vários assistentes), testa na prévia, publica e reverte. A conexão por autorização lê, grava o rascunho e testa; publicar e reverter, por ela, são feitos pela pessoa na tela do assistente. As regras são as da tela do assistente, extraídas para lib/ai/agents/edicao.ts e teste-da-versao.ts.",
   "lanes": [
-    { "id": "cliente", "label": "Aplicativo conectado (ChatGPT)" },
-    { "id": "mcp", "label": "Ferramentas MCP (só admin)" },
+    { "id": "cliente", "label": "Aplicativo conectado por token ou por autorização" },
+    { "id": "mcp", "label": "Ferramentas MCP e rotas da API (só admin)" },
     { "id": "regras", "label": "Regras compartilhadas com a tela" },
     { "id": "dados", "label": "Banco" },
     { "id": "tela", "label": "Tela do assistente" }
   ],
   "mainPath": ["chatgpt", "turno", "rascunho", "edicao", "versoes", "testar", "teste", "publicar", "agentes"],
   "nodes": [
-    { "id": "chatgpt", "lane": "cliente", "label": "ChatGPT · @Neon Jungle CRM", "sublabel": "OAuth: mcp:write + role:admin", "type": "external", "dot": "gray" },
+    { "id": "chatgpt", "lane": "cliente", "label": "Aplicativo de IA com token", "sublabel": "mcp:read + mcp:write + role:admin + config:read + config:write", "type": "external", "dot": "gray" },
+    { "id": "conexao", "lane": "cliente", "label": "Conexão por autorização (ChatGPT, Claude)", "sublabel": "aud:mcp + role:admin · mcp:read lê · mcp:write grava rascunho e testa", "type": "external", "dot": "gray" },
+    { "id": "alcance", "lane": "mcp", "label": "lib/mcp/alcance-de-configuracao.ts", "sublabel": "alcanceDeConfiguracao: le / altera / publica · foraDaConexao", "type": "lib", "dot": "green" },
+    { "id": "portao", "lane": "mcp", "label": "lib/mcp/server.ts", "sublabel": "escopo da ferramenta · recusaDeConfiguracao · papel da ferramenta", "type": "lib", "dot": "green" },
+    { "id": "rotas", "lane": "mcp", "label": "/api/v1/ai/agents e /versions", "sublabel": "resolveAuthDual: listar com mcp:read, system_prompt para quem lê a configuração; versões e criar, config:read ou config:write + admin; na sessão, o papel da rota", "type": "api", "dot": "blue" },
     { "id": "listar", "lane": "mcp", "label": "crm_list_ai_agents / crm_get_ai_agent_version", "sublabel": "publicada, rascunho, instruções", "type": "api", "dot": "blue" },
     { "id": "turno", "lane": "mcp", "label": "crm_get_ai_agent_turn", "sublabel": "versão usada, ferramentas, interrupções", "type": "api", "dot": "blue" },
     { "id": "rascunho", "lane": "mcp", "label": "crm_save_ai_agent_draft", "sublabel": "troca exata / anexar / texto inteiro · vários assistentes", "type": "api", "dot": "blue" },
@@ -24,7 +28,10 @@
     { "id": "tracos", "lane": "dados", "label": "agent_turn_traces + messages", "sublabel": "o que o turno real fez", "type": "table", "dot": "sky" },
     { "id": "audit", "lane": "dados", "label": "api_audit_log", "sublabel": "ai_agent.version_* / published / reverted / tested · actor_api_token_id", "type": "table", "dot": "sky" },
     { "id": "acoes", "lane": "tela", "label": "app/app/ai/agents/[id]/_actions.ts", "sublabel": "Salvar rascunho, Publicar, Reverter", "type": "api", "dot": "green" },
-    { "id": "picker", "lane": "tela", "label": "ToolPicker", "sublabel": "capacidades só do administrador: não marcáveis, com motivo", "type": "ui", "dot": "green" }
+    { "id": "picker", "lane": "tela", "label": "ToolPicker", "sublabel": "capacidades só do administrador: não marcáveis, com motivo", "type": "ui", "dot": "green" },
+    { "id": "aviso", "lane": "regras", "label": "lib/ai/agents/aviso-de-rascunho-por-aplicativo.ts", "sublabel": "rascunho salvo por token avisa; pela tela, não · um aviso aberto por agente", "type": "lib", "dot": "green" },
+    { "id": "central", "lane": "dados", "label": "agent_inbox_items", "sublabel": "aviso other / ai_agent · botão «Revisar agente»", "type": "table", "dot": "sky" },
+    { "id": "caixa", "lane": "tela", "label": "PublishConfirmDialog", "sublabel": "mostra o que muda entre a publicada e o rascunho; publica só o que mostrou (impressão do conteúdo)", "type": "ui", "dot": "green" }
   ],
   "edges": [
     { "id": "e1", "from": "chatgpt", "to": "listar", "label": "ler" },
@@ -42,6 +49,18 @@
     { "id": "e13", "from": "teste", "to": "audit", "label": "ai_agent.tested" },
     { "id": "e14", "from": "acoes", "to": "edicao", "label": "a mesma regra" },
     { "id": "e15", "from": "listar", "to": "versoes", "label": "escolherVersoesDaTela" },
-    { "id": "e16", "from": "picker", "to": "rascunho", "label": "não oferece ao assistente" }
+    { "id": "e16", "from": "picker", "to": "rascunho", "label": "não oferece ao assistente" },
+    { "id": "e17", "from": "edicao", "to": "aviso", "label": "rascunho salvo, com quem salvou" },
+    { "id": "e18", "from": "aviso", "to": "central", "label": "só quando foi um token" },
+    { "id": "e19", "from": "central", "to": "caixa", "label": "Revisar agente → conferir e publicar" },
+    { "id": "e20", "from": "caixa", "to": "acoes", "label": "publicar com a impressão do que foi visto" },
+    { "id": "e21", "from": "chatgpt", "to": "portao", "label": "toda chamada passa aqui" },
+    { "id": "e22", "from": "portao", "to": "audit", "label": "mcp.tool_called · recusa com o nome do escopo" },
+    { "id": "e23", "from": "chatgpt", "to": "rotas", "label": "o mesmo token, pela API" },
+    { "id": "e24", "from": "rotas", "to": "versoes", "label": "listar, criar assistente, criar rascunho" },
+    { "id": "e25", "from": "conexao", "to": "portao", "label": "toda chamada passa aqui" },
+    { "id": "e26", "from": "portao", "to": "alcance", "label": "o token alcança a ferramenta?" },
+    { "id": "e27", "from": "rotas", "to": "alcance", "label": "system_prompt da listagem" },
+    { "id": "e28", "from": "conexao", "to": "acoes", "label": "publicar e reverter: a pessoa, na tela" }
   ]
 }

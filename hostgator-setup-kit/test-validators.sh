@@ -3810,6 +3810,8 @@ TMP_AVISO_TOPO="$(mktemp -d)"
 printf '%s\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
   compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
+  # The successful backup fixture models an empty but valid Storage archive.
+  run) case " $* " in *" tar czf - "*) exec tar czf - -T /dev/null ;; esac ;;
 esac
 exit 0
 STUB
@@ -3872,6 +3874,8 @@ TMP_AVISO_ANTIGO="$(mktemp -d)"
 printf '%s\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
   compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
+  # The successful backup fixture models an empty but valid Storage archive.
+  run) case " $* " in *" tar czf - "*) exec tar czf - -T /dev/null ;; esac ;;
 esac
 exit 0
 STUB

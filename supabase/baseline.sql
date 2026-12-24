@@ -4601,8 +4601,6 @@ revoke update, delete, truncate on table public.api_audit_log from public, anon,
 
 
 
-GRANT ALL ON TABLE "public"."api_tokens" TO "anon";
-GRANT ALL ON TABLE "public"."api_tokens" TO "authenticated";
 GRANT ALL ON TABLE "public"."api_tokens" TO "service_role";
 
 
@@ -5445,8 +5443,7 @@ drop policy if exists "messages_delete" on public.messages;
 
 create policy "messages_select" on public.messages
   for select using (
-    public.fn_is_platform_admin()
-    or exists (
+    exists (
       select 1 from public.conversations c
       where c.id = messages.conversation_id
     )
@@ -13978,20 +13975,17 @@ grant  execute on function public.fn_conversation_assign(uuid, uuid, uuid, text,
 drop policy if exists cae_select on public.conversation_assignment_events;
 create policy cae_select on public.conversation_assignment_events
   for select using (
-    public.fn_is_platform_admin()
-    or (
-      -- O filtro de org fica, mesmo com o `exists` ao lado. Os dois predicados
-      -- respondem perguntas DIFERENTES: o `exists` diz "você enxerga esta
-      -- conversa?", e este diz "esta LINHA é da sua organização?". A policy de
-      -- INSERT (intocada) permite gravar uma linha com o `organization_id` de um
-      -- tenant e o `conversation_id` de outro; sem esta metade, quem enxerga a
-      -- conversa apontada leria a linha do tenant vizinho.
-      organization_id in (select public.fn_user_org_ids())
-      and exists (
-        select 1
-          from public.conversations c
-         where c.id = conversation_assignment_events.conversation_id
-      )
+    -- O filtro de org fica, mesmo com o `exists` ao lado. Os dois predicados
+    -- respondem perguntas DIFERENTES: o `exists` diz "você enxerga esta
+    -- conversa?", e este diz "esta LINHA é da sua organização?". A policy de
+    -- INSERT (intocada) permite gravar uma linha com o `organization_id` de um
+    -- tenant e o `conversation_id` de outro; sem esta metade, quem enxerga a
+    -- conversa apontada leria a linha do tenant vizinho.
+    (public.fn_is_platform_admin() or organization_id in (select public.fn_user_org_ids()))
+    and exists (
+      select 1
+        from public.conversations c
+       where c.id = conversation_assignment_events.conversation_id
     )
   );
 
@@ -40901,12 +40895,11 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values ('propostas', 'propostas', false, 52428800, array['application/pdf'])
 on conflict (id) do nothing;
 
+-- Sem policy de leitura (migration 9793): o PDF sai pelo servidor, que assina a URL
+-- com a service role. O `drop` fica neste ponto, e não no fim do apêndice, para
+-- nenhuma passada do update.sh criar a policy
+-- (tests/unit/baseline-nao-constroi-o-que-derruba.test.ts).
 drop policy if exists "propostas: leitura por organizacao" on storage.objects;
-create policy "propostas: leitura por organizacao" on storage.objects
-  for select using (
-    bucket_id = 'propostas'
-    and (split_part(name, '/', 1))::uuid in (select public.fn_user_org_ids())
-  );
 
 -- Sem policy de escrita: `service_role` ignora RLS (é o papel que faz bypass),
 -- então uma policy aqui seria decorativa — mesmo padrão dos outros buckets do
@@ -61741,6 +61734,11 @@ begin
     raise exception 'forbidden_org';
   end if;
 
+  -- Contato pessoal: só quem o marcou, em qualquer papel.
+  if p_contact_id in (select public.fn_contatos_pessoais_de_outras_pessoas()) then
+    raise exception 'forbidden_contact';
+  end if;
+
   -- Papel: a mesma régua de getContactHandler (manager+), conferida também
   -- dentro da função, como fazem as funções irmãs.
   if not public.fn_role_at_least(v_org, 'manager') and not public.fn_is_platform_admin_full() then
@@ -79324,7 +79322,37 @@ begin
        auth.uid() is null
        or public.fn_can_view_conversation(organization_id, assigned_to_user_id)
        or (assigned_to_user_id is null and p_to_user_id = auth.uid()
-           and p_reason = 'claim' and p_enforce_expected)
+           and p_reason = 'claim' and p_enforce_expected
+           -- A conversa NOVA, aberta pela equipe, ou a que quem chama enxerga
+           -- pelo setor ou como participante — os dois termos de
+           -- `conversations_select` que `fn_can_view_conversation` não conhece.
+           -- A que já recebeu mensagem do cliente e está fora da vista de quem
+           -- chama é da fila.
+           and (
+             not exists (
+               select 1 from public.messages m
+                where m.organization_id = conversations.organization_id
+                  and m.conversation_id = conversations.id
+                  and m.direction = 'inbound')
+             or (organization_id, sector_id) in (
+               select s.organization_id, s.sector_id
+                 from public.fn_conversation_sector_scope() s)
+             or exists (
+               select 1 from public.conversation_participants cp
+                where cp.organization_id = conversations.organization_id
+                  and cp.conversation_id = conversations.id
+                  and cp.user_id = auth.uid()
+                  and cp.left_at is null)))
+     )
+     -- Contato pessoal: só quem o marcou mexe na conversa dele. Service role segue.
+     and (
+       auth.uid() is null
+       or not exists (
+         select 1 from public.contacts k
+          where k.organization_id = conversations.organization_id
+            and k.id = conversations.contact_id
+            and k.is_personal
+            and k.personal_owner_user_id is distinct from auth.uid())
      )
    for no key update;
 
@@ -79505,6 +79533,223 @@ revoke all     on function public.fn_conversation_assign(uuid, uuid, uuid, text,
 revoke execute on function public.fn_conversation_assign(uuid, uuid, uuid, text, uuid, boolean, uuid, boolean) from anon;
 grant  execute on function public.fn_conversation_assign(uuid, uuid, uuid, text, uuid, boolean, uuid, boolean)
   to authenticated, service_role;
+-- ── Casos, propostas e avisos seguem a conversa e o negócio (migration 9793) ──
+-- Policies RESTRITIVAS: somam às de organização e papel que cada tabela já tem, sem as
+-- reescrever. Os `exists` rodam sob a RLS da tabela de dentro — o `visibility_mode`, a
+-- fila e a participação são decididos num lugar só. O service role não passa por aqui.
+
+-- Diz SÓ se o que o aviso aponta ainda existe na organização. Existe porque a policy do
+-- aviso precisa separar "não está à vista de quem lê" de "já foi apagado": o aviso do que
+-- foi apagado continua na lista, para alguém poder resolvê-lo. Quem não é da organização
+-- recebe `true`, que não abre nada. A organização de quem chama fica por último, porque é a
+-- parte cara e só decide quando o alvo não existe.
+--
+-- `ficha_do_contato` não é um tipo de aviso: pergunta se o contato tem negócio ou conversa.
+-- O contato que não tem nenhum dos dois não tem dono a seguir.
+create or replace function public.fn_aviso_aponta_para_algo_que_existe(
+  p_org uuid,
+  p_ref_kind text,
+  p_ref_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case
+    when p_ref_kind = 'conversation' and exists (
+      select 1 from public.conversations c where c.id = p_ref_id and c.organization_id = p_org) then true
+    when p_ref_kind = 'agent_case' and exists (
+      select 1 from public.agent_cases k where k.id = p_ref_id and k.organization_id = p_org) then true
+    when p_ref_kind = 'proposal' and exists (
+      select 1 from public.crm_proposals p where p.id = p_ref_id and p.organization_id = p_org) then true
+    when p_ref_kind = 'lead' and exists (
+      select 1 from public.crm_leads l where l.id = p_ref_id and l.organization_id = p_org) then true
+    when p_ref_kind in ('contact', 'jailbreak_escalation', 'lgpd_escalation') and exists (
+      select 1 from public.contacts k where k.id = p_ref_id and k.organization_id = p_org) then true
+    when p_ref_kind = 'followup_enrollment' and exists (
+      select 1 from public.followup_enrollments e where e.id = p_ref_id and e.organization_id = p_org) then true
+    when p_ref_kind = 'appointment' and exists (
+      select 1 from public.calendar_appointments a where a.id = p_ref_id and a.organization_id = p_org) then true
+    when p_ref_kind = 'task' and exists (
+      select 1 from public.crm_tasks t where t.id = p_ref_id and t.organization_id = p_org) then true
+    when p_ref_kind = 'ficha_do_contato' and (
+      exists (select 1 from public.crm_leads l where l.contact_id = p_ref_id and l.organization_id = p_org)
+      or exists (select 1 from public.conversations c where c.contact_id = p_ref_id and c.organization_id = p_org)) then true
+    else p_org not in (select public.fn_user_org_ids())
+  end
+$$;
+revoke execute on function public.fn_aviso_aponta_para_algo_que_existe(uuid, text, uuid) from public, anon;
+grant  execute on function public.fn_aviso_aponta_para_algo_que_existe(uuid, text, uuid) to authenticated, service_role;
+
+-- Este aviso está ao alcance de quem lê? Por tipo do que ele aponta:
+--   · os da EMPRESA (conexão, agente, fluxo, orçamento, plano, filas...) são de toda a
+--     organização. Lista explícita, a mesma vigiada pelo invariante desta migration;
+--   · os de um CLIENTE seguem a ficha apontada, com a RLS dela: conversa, caso, proposta,
+--     negócio, compromisso e tarefa. O contato e o acompanhamento seguem o negócio ou a
+--     conversa do contato; sem nenhum dos dois, basta o contato;
+--   · o de contato pessoal é só de quem o marcou, também para o destinatário;
+--   · o destinatário recebe o aviso dele mesmo quando a ficha não está à sua vista. Conversa,
+--     caso e proposta ficam de fora: ali a ficha manda também sobre ele;
+--   · o que aponta para algo apagado continua na lista, para ser resolvido;
+--   · o da reserva de hotel leva o nome do hóspede: é de manager ou acima;
+--   · tipo que esta lista não conhece é de manager ou acima, até ser classificado.
+-- `jailbreak_escalation` e `lgpd_escalation` guardam o id do CONTATO.
+--
+-- SECURITY INVOKER de propósito: quem decide é a RLS de cada tabela, com a sessão de quem lê.
+-- É plpgsql, e não `exists` na policy, pelo custo: cada linha roda só a consulta do seu tipo,
+-- com plano guardado, em vez de a Central inteira carregar a RLS de todas as tabelas num plano.
+-- ponytail: uma consulta por aviso de cliente; a contagem dos abertos cresce com eles.
+create or replace function public.fn_aviso_ao_alcance(
+  p_org uuid,
+  p_ref_kind text,
+  p_ref_id uuid,
+  p_para uuid
+)
+returns boolean
+language plpgsql
+stable
+security invoker
+set search_path = public
+as $$
+declare
+  v_contato uuid;
+begin
+  if p_ref_kind is null or p_ref_kind in (
+    'organization', 'plano', 'ai_budget', 'ai_agent', 'ai_provider_credential',
+    'ai_knowledge_source', 'cache_hit_ratio', 'followup_flow', 'automation_rule_run',
+    'job_queue', 'cron_jobs', 'channel_session', 'number_health', 'numero_mudo',
+    'janela_de_envio_fechada', 'agenda_reminder_sender', 'catalog_feed_source',
+    'hotelaria_propriedade') then
+    return true;
+  end if;
+  if public.fn_aviso_de_contato_pessoal(p_org, p_ref_kind, p_ref_id) then
+    return false;
+  end if;
+  if p_para = auth.uid() and p_ref_kind not in ('conversation', 'agent_case', 'proposal') then
+    return true;
+  end if;
+
+  if p_ref_kind = 'conversation' then
+    if exists (select 1 from public.conversations c where c.id = p_ref_id and c.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind = 'agent_case' then
+    if exists (select 1 from public.agent_cases k where k.id = p_ref_id and k.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind = 'proposal' then
+    if exists (select 1 from public.crm_proposals p where p.id = p_ref_id and p.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind = 'lead' then
+    if exists (select 1 from public.crm_leads l where l.id = p_ref_id and l.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind = 'appointment' then
+    if exists (select 1 from public.calendar_appointments a where a.id = p_ref_id and a.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind = 'task' then
+    if exists (select 1 from public.crm_tasks t where t.id = p_ref_id and t.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind in ('contact', 'jailbreak_escalation', 'lgpd_escalation', 'followup_enrollment') then
+    if p_ref_kind = 'followup_enrollment' then
+      select e.contact_id into v_contato
+        from public.followup_enrollments e where e.id = p_ref_id and e.organization_id = p_org;
+    else
+      select k.id into v_contato
+        from public.contacts k where k.id = p_ref_id and k.organization_id = p_org;
+    end if;
+    if v_contato is not null then
+      if exists (select 1 from public.crm_leads l where l.contact_id = v_contato and l.organization_id = p_org) then
+        return true;
+      end if;
+      if exists (select 1 from public.conversations c where c.contact_id = v_contato and c.organization_id = p_org) then
+        return true;
+      end if;
+      return not public.fn_aviso_aponta_para_algo_que_existe(p_org, 'ficha_do_contato', v_contato);
+    end if;
+  else
+    -- `hotelaria_reserva` (o texto leva o nome do hóspede) e tipo ainda não classificado.
+    return public.fn_is_platform_admin() or public.fn_role_at_least(p_org, 'manager');
+  end if;
+
+  return not public.fn_aviso_aponta_para_algo_que_existe(p_org, p_ref_kind, p_ref_id);
+end
+$$;
+revoke execute on function public.fn_aviso_ao_alcance(uuid, text, uuid, uuid) from public, anon;
+grant  execute on function public.fn_aviso_ao_alcance(uuid, text, uuid, uuid) to authenticated, service_role;
+
+-- A Central lê por estado, do mais recente para o mais antigo: com este índice só os avisos
+-- da janela pedida passam pela policy de leitura.
+create index if not exists idx_agent_inbox_items_por_estado
+  on public.agent_inbox_items (organization_id, status, created_at desc);
+
+do $$
+begin
+  -- Caso: `conversation_id` é obrigatório, então não há caso sem conversa.
+  drop policy if exists agent_cases_segue_a_conversa on public.agent_cases;
+  create policy agent_cases_segue_a_conversa on public.agent_cases
+    as restrictive for select to authenticated
+    using (exists (
+      select 1 from public.conversations c
+       where c.id = agent_cases.conversation_id
+         and c.organization_id = agent_cases.organization_id));
+
+  drop policy if exists agent_case_events_segue_o_caso on public.agent_case_events;
+  create policy agent_case_events_segue_o_caso on public.agent_case_events
+    as restrictive for select to authenticated
+    using (exists (
+      select 1 from public.agent_cases k
+       where k.id = agent_case_events.case_id
+         and k.organization_id = agent_case_events.organization_id));
+
+  -- Proposta: basta enxergar o negócio OU a conversa. A que não tem nenhum dos dois
+  -- (o negócio e a conversa foram apagados; o documento fica) é da organização.
+  drop policy if exists crm_proposals_segue_o_negocio_ou_a_conversa on public.crm_proposals;
+  create policy crm_proposals_segue_o_negocio_ou_a_conversa on public.crm_proposals
+    as restrictive for all to authenticated
+    using (
+      (lead_id is null and conversation_id is null)
+      or exists (
+        select 1 from public.crm_leads l
+         where l.id = crm_proposals.lead_id
+           and l.organization_id = crm_proposals.organization_id)
+      or exists (
+        select 1 from public.conversations c
+         where c.id = crm_proposals.conversation_id
+           and c.organization_id = crm_proposals.organization_id))
+    with check (
+      (lead_id is null and conversation_id is null)
+      or exists (
+        select 1 from public.crm_leads l
+         where l.id = crm_proposals.lead_id
+           and l.organization_id = crm_proposals.organization_id)
+      or exists (
+        select 1 from public.conversations c
+         where c.id = crm_proposals.conversation_id
+           and c.organization_id = crm_proposals.organization_id));
+
+  drop policy if exists crm_proposal_items_segue_a_proposta on public.crm_proposal_items;
+  create policy crm_proposal_items_segue_a_proposta on public.crm_proposal_items
+    as restrictive for select to authenticated
+    using (exists (
+      select 1 from public.crm_proposals p
+       where p.id = crm_proposal_items.proposal_id
+         and p.organization_id = crm_proposal_items.organization_id));
+
+  -- Aviso da Central: o que tem destinatário é só dele; o resto, `fn_aviso_ao_alcance`.
+  drop policy if exists agent_inbox_items_segue_o_que_aponta on public.agent_inbox_items;
+  create policy agent_inbox_items_segue_o_que_aponta on public.agent_inbox_items
+    as restrictive for select to authenticated
+    using (
+      (para_user_id is null or para_user_id = (select auth.uid()))
+      and public.fn_aviso_ao_alcance(organization_id, ref_kind, ref_id, para_user_id));
+end
+$$;
 -- ─── (1b) a prévia do negócio para o diálogo de Transferir ─────────────────
 -- A MESMA regra da escrita, numa função só, porque DUAS peças precisam da
 -- mesma resposta: `fn_conversation_assign` (que aplica) e o diálogo de
@@ -79547,7 +79792,9 @@ begin
   select c.assigned_to_user_id into v_dono_da_conversa
     from public.conversations c
    where c.id = p_conversation_id
-     and c.organization_id = p_organization_id;
+     and c.organization_id = p_organization_id
+     and (c.contact_id is null
+          or c.contact_id not in (select public.fn_contatos_pessoais_de_outras_pessoas()));
   if not found then
     return;
   end if;
@@ -79743,6 +79990,10 @@ begin
   end if;
   if coalesce(p_termo, '') = '' and cardinality(v_digitos) = 0 then
     return;
+  end if;
+  -- Para uma pessoa, o dono do pessoal é sempre ela mesma, seja qual for o parâmetro.
+  if v_pessoal and auth.uid() is not null then
+    p_dono := auth.uid();
   end if;
 
   -- ─── 1. NOME E TELEFONE PRINCIPAL, NUM `or` SÓ ────────────────────────────
@@ -82518,6 +82769,278 @@ create index if not exists idx_contacts_org_personal_dono
   on public.contacts (organization_id, personal_owner_user_id)
   where (is_personal = true);
 
+-- ---- conversa e ficha pessoais são lidas só por quem as marcou (migration 9795) ----
+-- Espelho da 9795. As policies de mensagens, notas e histórico de atribuição, e as funções de
+-- avisos, buscas, CPF e prévia da transferência, ficam onde cada uma é definida neste arquivo.
+-- Os contatos pessoais que NÃO são de quem está na sessão: a régua de `podeVerPessoal`
+-- (lib/inbox/pessoal.ts) no banco. Só quem marcou alcança; papel não é exceção, plataforma
+-- inclusive, e a marca sem dono não casa ninguém. Devolve o conjunto, e não uma resposta por
+-- linha, porque as policies o avaliam uma vez por consulta. `conversation_participants` entra
+-- para a régua valer também para o convidado. Sem pessoa na sessão (service role) é vazio.
+create or replace function public.fn_contatos_pessoais_de_outras_pessoas()
+returns setof uuid
+language sql
+stable
+security definer
+rows 50
+set search_path = public
+as $$
+  select k.id
+    from public.contacts k
+   where k.is_personal
+     and auth.uid() is not null
+     and k.personal_owner_user_id is distinct from auth.uid()
+     and ((select public.fn_is_platform_admin())
+          or k.organization_id in (select public.fn_user_org_ids())
+          or k.organization_id in (
+            select cp.organization_id from public.conversation_participants cp
+             where cp.user_id = auth.uid()))
+$$;
+revoke execute on function public.fn_contatos_pessoais_de_outras_pessoas() from public, anon;
+grant  execute on function public.fn_contatos_pessoais_de_outras_pessoas() to authenticated, service_role;
+
+-- As conversas desses contatos, para o que aponta só para a conversa (`event_log`).
+create or replace function public.fn_conversas_pessoais_de_outras_pessoas()
+returns setof uuid
+language sql
+stable
+security definer
+rows 50
+set search_path = public
+as $$
+  select c.id
+    from public.conversations c
+   where c.contact_id in (select public.fn_contatos_pessoais_de_outras_pessoas())
+$$;
+revoke execute on function public.fn_conversas_pessoais_de_outras_pessoas() from public, anon;
+grant  execute on function public.fn_conversas_pessoais_de_outras_pessoas() to authenticated, service_role;
+
+-- O aviso da Central aponta para contato pessoal de outra pessoa? Conversa, caso e proposta
+-- não passam por aqui: a RLS da ficha apontada já responde.
+create or replace function public.fn_aviso_de_contato_pessoal(
+  p_org uuid,
+  p_ref_kind text,
+  p_ref_id uuid
+)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_contato uuid;
+begin
+  if p_ref_kind = 'lead' then
+    select l.contact_id into v_contato
+      from public.crm_leads l where l.id = p_ref_id and l.organization_id = p_org;
+  elsif p_ref_kind = 'appointment' then
+    select a.contact_id into v_contato
+      from public.calendar_appointments a where a.id = p_ref_id and a.organization_id = p_org;
+  elsif p_ref_kind = 'task' then
+    select coalesce(t.contact_id, l.contact_id) into v_contato
+      from public.crm_tasks t
+      left join public.crm_leads l on l.id = t.lead_id and l.organization_id = t.organization_id
+     where t.id = p_ref_id and t.organization_id = p_org;
+  elsif p_ref_kind = 'followup_enrollment' then
+    select e.contact_id into v_contato
+      from public.followup_enrollments e where e.id = p_ref_id and e.organization_id = p_org;
+  elsif p_ref_kind in ('contact', 'jailbreak_escalation', 'lgpd_escalation') then
+    v_contato := p_ref_id;
+  end if;
+  if v_contato is null then
+    return false;
+  end if;
+  return exists (
+    select 1 from public.contacts k
+     where k.id = v_contato
+       and k.is_personal
+       and k.id in (select public.fn_contatos_pessoais_de_outras_pessoas()));
+end
+$$;
+revoke execute on function public.fn_aviso_de_contato_pessoal(uuid, text, uuid) from public, anon;
+grant  execute on function public.fn_aviso_de_contato_pessoal(uuid, text, uuid) to authenticated, service_role;
+
+-- A ficha pessoal só entra numa junção por quem a marcou, seja a que fica, seja a absorvida.
+-- As mensagens são as de `fn_mesclar_contatos` para ficha indisponível.
+create or replace function public.fn_ficha_pessoal_so_o_dono_junta()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    return new;
+  end if;
+  if exists (
+    select 1 from public.contacts k
+     where k.id = new.is_merged_into
+       and k.is_personal
+       and k.personal_owner_user_id is distinct from auth.uid()) then
+    raise exception using errcode = 'P0002', message = 'contato_principal_indisponivel';
+  end if;
+  if old.is_personal and old.personal_owner_user_id is distinct from auth.uid() then
+    raise exception using errcode = 'P0002', message = 'contato_secundario_indisponivel';
+  end if;
+  return new;
+end
+$$;
+revoke execute on function public.fn_ficha_pessoal_so_o_dono_junta() from public, anon, authenticated;
+drop trigger if exists trg_ficha_pessoal_so_o_dono_junta on public.contacts;
+create trigger trg_ficha_pessoal_so_o_dono_junta
+  before update of is_merged_into on public.contacts
+  for each row
+  when (old.is_merged_into is null and new.is_merged_into is not null)
+  execute function public.fn_ficha_pessoal_so_o_dono_junta();
+
+-- A marca de pessoal e o dono dela são gravados pelo servidor (a rota `contacts/[id]/personal`,
+-- que confere papel e posse). Como em `fn_contacts_carteira_so_pelo_servidor`: o alvo é o papel
+-- da sessão.
+create or replace function public.fn_contacts_pessoal_so_pelo_servidor()
+returns trigger language plpgsql
+set search_path = '' as $$
+begin
+  if current_user in ('authenticated', 'anon') then
+    raise exception 'contacts_pessoal_so_pelo_servidor'
+      using errcode = '42501',
+            detail = 'A marca de contato pessoal é gravada pela rota do contato, nunca pela sessão.';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.fn_contacts_pessoal_so_pelo_servidor() from public, anon, authenticated, service_role;
+
+drop trigger if exists trg_contacts_pessoal_so_pelo_servidor on public.contacts;
+create trigger trg_contacts_pessoal_so_pelo_servidor
+  before update on public.contacts
+  for each row
+  when (old.is_personal is distinct from new.is_personal
+     or old.personal_owner_user_id is distinct from new.personal_owner_user_id)
+  execute function public.fn_contacts_pessoal_so_pelo_servidor();
+
+drop trigger if exists trg_contacts_pessoal_so_pelo_servidor_ao_criar on public.contacts;
+create trigger trg_contacts_pessoal_so_pelo_servidor_ao_criar
+  before insert on public.contacts
+  for each row
+  when (new.is_personal or new.personal_owner_user_id is not null)
+  execute function public.fn_contacts_pessoal_so_pelo_servidor();
+
+-- Policies RESTRITIVAS: somam às de organização, papel e visibilidade que cada tabela já tem.
+-- Mensagens, notas, rascunhos, casos e histórico de atribuição herdam pelo `exists` na conversa.
+do $$
+begin
+  drop policy if exists conversations_pessoal_so_de_quem_marcou on public.conversations;
+  create policy conversations_pessoal_so_de_quem_marcou on public.conversations
+    as restrictive for all to authenticated
+    using (contact_id is null
+           or contact_id not in (select public.fn_contatos_pessoais_de_outras_pessoas()));
+
+  -- A ficha decide pelas próprias colunas. A pessoal sem dono é lida por manager ou acima,
+  -- que é quem a adota ou desmarca na rota `contacts/[id]/personal`.
+  -- Uma policy por comando, e não `for all`: a leitura não paga regra de escrita (9614).
+  drop policy if exists contacts_pessoal_so_de_quem_marcou_select on public.contacts;
+  create policy contacts_pessoal_so_de_quem_marcou_select on public.contacts
+    as restrictive for select to authenticated
+    using (not is_personal
+           or personal_owner_user_id = (select auth.uid())
+           or (personal_owner_user_id is null and organization_id in (
+                 select o from public.fn_user_org_ids() o
+                  where public.fn_user_role_in_org(o) in ('manager', 'admin'))));
+  drop policy if exists contacts_pessoal_so_de_quem_marcou_update on public.contacts;
+  create policy contacts_pessoal_so_de_quem_marcou_update on public.contacts
+    as restrictive for update to authenticated
+    using (not is_personal
+           or personal_owner_user_id = (select auth.uid())
+           or (personal_owner_user_id is null and organization_id in (
+                 select o from public.fn_user_org_ids() o
+                  where public.fn_user_role_in_org(o) in ('manager', 'admin'))));
+  drop policy if exists contacts_pessoal_so_de_quem_marcou_delete on public.contacts;
+  create policy contacts_pessoal_so_de_quem_marcou_delete on public.contacts
+    as restrictive for delete to authenticated
+    using (not is_personal
+           or personal_owner_user_id = (select auth.uid())
+           or (personal_owner_user_id is null and organization_id in (
+                 select o from public.fn_user_org_ids() o
+                  where public.fn_user_role_in_org(o) in ('manager', 'admin'))));
+
+  drop policy if exists contact_phones_pessoal_so_de_quem_marcou on public.contact_phones;
+  create policy contact_phones_pessoal_so_de_quem_marcou on public.contact_phones
+    as restrictive for all to authenticated
+    using (contact_id not in (select public.fn_contatos_pessoais_de_outras_pessoas()));
+
+  drop policy if exists contact_identities_pessoal_so_de_quem_marcou on public.contact_identities;
+  create policy contact_identities_pessoal_so_de_quem_marcou on public.contact_identities
+    as restrictive for all to authenticated
+    using (contact_id not in (select public.fn_contatos_pessoais_de_outras_pessoas()));
+
+  drop policy if exists contact_field_proposals_pessoal_so_de_quem_marcou on public.contact_field_proposals;
+  create policy contact_field_proposals_pessoal_so_de_quem_marcou on public.contact_field_proposals
+    as restrictive for all to authenticated
+    using (contact_id not in (select public.fn_contatos_pessoais_de_outras_pessoas()));
+
+  drop policy if exists crm_proposals_pessoal_so_de_quem_marcou on public.crm_proposals;
+  create policy crm_proposals_pessoal_so_de_quem_marcou on public.crm_proposals
+    as restrictive for all to authenticated
+    using (contact_id is null
+           or contact_id not in (select public.fn_contatos_pessoais_de_outras_pessoas()));
+
+  -- O evento cita o contato ou a conversa no payload ou como entidade; o da mensagem leva o
+  -- começo do texto. A comparação é em texto: payload fora do formato não derruba a leitura.
+  drop policy if exists event_log_pessoal_so_de_quem_marcou on public.event_log;
+  create policy event_log_pessoal_so_de_quem_marcou on public.event_log
+    as restrictive for select to authenticated
+    using (
+      coalesce(payload ->> 'contact_id', '') not in (
+        select x::text from public.fn_contatos_pessoais_de_outras_pessoas() x)
+      and coalesce(payload ->> 'conversation_id', '') not in (
+        select x::text from public.fn_conversas_pessoais_de_outras_pessoas() x)
+      and coalesce(entity_id::text, '') not in (
+        select x::text from public.fn_contatos_pessoais_de_outras_pessoas() x
+        union all
+        select x::text from public.fn_conversas_pessoais_de_outras_pessoas() x));
+end
+$$;
+
+-- Quem sai da equipe deixa sem dono os contatos pessoais que marcou naquela organização: a marca
+-- continua, e gerente e administrador leem a ficha e podem desmarcá-la. Vale para o acesso
+-- retirado e para o vínculo apagado. `security definer` porque a retirada vem da sessão do
+-- administrador, e a posse é gravada só pelo servidor. Devolver o acesso não devolve a posse.
+create or replace function public.fn_contato_pessoal_de_quem_sai_fica_sem_dono()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'UPDATE' and (old.revoked_at is not null or new.revoked_at is null) then
+    return null;
+  end if;
+  update public.contacts
+     set personal_owner_user_id = null
+   where organization_id = old.organization_id
+     and personal_owner_user_id = old.user_id
+     and is_personal;
+  return null;
+end
+$$;
+revoke execute on function public.fn_contato_pessoal_de_quem_sai_fica_sem_dono() from public, anon, authenticated;
+drop trigger if exists trg_contato_pessoal_de_quem_sai_fica_sem_dono on public.user_organizations;
+create trigger trg_contato_pessoal_de_quem_sai_fica_sem_dono
+  after update of revoked_at or delete on public.user_organizations
+  for each row execute function public.fn_contato_pessoal_de_quem_sai_fica_sem_dono();
+
+-- A mesma regra para quem está com o acesso retirado. Dono sem vínculo na organização fica como
+-- está: pode ser administrador da plataforma.
+update public.contacts c
+   set personal_owner_user_id = null
+  from public.user_organizations uo
+ where c.is_personal
+   and uo.organization_id = c.organization_id
+   and uo.user_id = c.personal_owner_user_id
+   and uo.revoked_at is not null;
+
+comment on column public.contacts.personal_owner_user_id is
+  'Dono da marca pessoal: quem marcou o contato, e só essa pessoa lê e responde a conversa; papel não é exceção. Nulo = sem dono (marcado sem uma pessoa, usuário removido ou dono que saiu da equipe): a conversa não é de ninguém, e gerente e administrador leem a ficha, que podem adotar ou desmarcar. Zera ao desmarcar e quando o dono sai da equipe; quem e quando ficam em auditoria e linha do tempo.';
+
 -- ---- o MCP do CRM aceita OAuth 2.1 — ChatGPT e afins (migration 9390) ----
 
 -- O CRM COMO SERVIDOR DE AUTORIZAÇÃO DO PRÓPRIO MCP
@@ -83302,6 +83825,11 @@ begin
     select 1 from public.fn_user_org_ids() o where o = v_org
   ) and not public.fn_is_platform_admin_full() then
     raise exception 'forbidden_org';
+  end if;
+
+  -- Contato pessoal: só quem o marcou, em qualquer papel.
+  if p_contact_id in (select public.fn_contatos_pessoais_de_outras_pessoas()) then
+    raise exception 'forbidden_contact';
   end if;
 
   -- Papel: a mesma régua de getContactHandler (manager+), conferida também
@@ -87700,6 +88228,8 @@ begin
              from public.conversations c
             where c.id = m.conversation_id
               and c.organization_id = p_org
+              and (c.contact_id is null
+                   or c.contact_id not in (select public.fn_contatos_pessoais_de_outras_pessoas()))
               and (
                 public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id)
                 or (
@@ -90411,7 +90941,7 @@ begin
     public.hotelaria_recebimentos to service_role;
   grant select on public.hotelaria_reservas, public.hotelaria_recebimentos to authenticated;
   grant select (id, organization_id, nome, fuso, horario_checkin, horario_checkout, link_de_avaliacao,
-    channel_session_id, adaptador, path_token, mapeamento, etapa_por_status, capturando_amostra,
+    channel_session_id, adaptador, mapeamento, etapa_por_status, capturando_amostra,
     amostra_em, funil_id, ativa, falhas_seguidas, ultimo_recebimento_em, ultimo_erro, ultimo_erro_em,
     ultima_sincronizacao_em, created_by, created_at, updated_at)
     on public.hotelaria_propriedades to authenticated;
@@ -99445,6 +99975,112 @@ create trigger trg_messages_contato_e_canal_ao_criar
 
 notify pgrst, 'reload schema';
 
+-- ---- contato pessoal fora da leitura por token (migration 9798) ----
+-- Espelho de supabase/migrations/20261223130000_9798_contato_pessoal_fora_da_leitura_por_token.sql.
+-- Campos calculados do PostgREST, no molde da 9765: linha sem contato é false, para continuar
+-- aparecendo. Quem lê é só o servidor, pelo cliente do token (lib/supabase/sem-pessoal.ts) e pela
+-- guarda por endereço (lib/api/recurso-pessoal.ts). `security invoker`: o servidor já enxerga as
+-- tabelas, e a sessão não executa.
+create or replace function public.contato_pessoal(p public.crm_proposals)
+  returns boolean
+  language sql
+  stable
+  security invoker
+  set search_path = public
+as $$
+  select exists (
+    select 1 from public.contacts k
+     where k.organization_id = p.organization_id and k.is_personal
+       and k.id in (
+         p.contact_id,
+         (select l.contact_id from public.crm_leads l
+           where l.id = p.lead_id and l.organization_id = p.organization_id)))
+$$;
+
+-- A tarefa é pessoal pelo contato dela, pelo do negócio ou pelo da demanda.
+create or replace function public.contato_pessoal(t public.crm_tasks)
+  returns boolean
+  language sql
+  stable
+  security invoker
+  set search_path = public
+as $$
+  select exists (
+    select 1 from public.contacts k
+     where k.organization_id = t.organization_id and k.is_personal
+       and k.id in (
+         t.contact_id,
+         (select l.contact_id from public.crm_leads l
+           where l.id = t.lead_id and l.organization_id = t.organization_id),
+         (select d.contact_id from public.demandas d
+           where d.id = t.demanda_id and d.organization_id = t.organization_id)))
+$$;
+
+create or replace function public.contato_pessoal(d public.demandas)
+  returns boolean
+  language sql
+  stable
+  security invoker
+  set search_path = public
+as $$
+  select exists (select 1 from public.contacts k
+                  where k.id = d.contact_id and k.organization_id = d.organization_id and k.is_personal)
+$$;
+
+create or replace function public.contato_pessoal(e public.followup_enrollments)
+  returns boolean
+  language sql
+  stable
+  security invoker
+  set search_path = public
+as $$
+  select exists (select 1 from public.contacts k
+                  where k.id = e.contact_id and k.organization_id = e.organization_id and k.is_personal)
+$$;
+
+create or replace function public.contato_pessoal(j public.cron_jobs)
+  returns boolean
+  language sql
+  stable
+  security invoker
+  set search_path = public
+as $$
+  select exists (select 1 from public.contacts k
+                  where k.id = j.contact_id and k.organization_id = j.organization_id and k.is_personal)
+$$;
+
+-- A atividade é pessoal pelo contato dela ou pelo do negócio.
+create or replace function public.contato_pessoal(a public.crm_lead_activities)
+  returns boolean
+  language sql
+  stable
+  security invoker
+  set search_path = public
+as $$
+  select exists (
+    select 1 from public.contacts k
+     where k.organization_id = a.organization_id and k.is_personal
+       and k.id in (
+         a.contact_id,
+         (select l.contact_id from public.crm_leads l
+           where l.id = a.lead_id and l.organization_id = a.organization_id)))
+$$;
+
+revoke execute on function public.contato_pessoal(public.crm_proposals) from public, anon, authenticated;
+grant  execute on function public.contato_pessoal(public.crm_proposals) to service_role;
+revoke execute on function public.contato_pessoal(public.crm_tasks) from public, anon, authenticated;
+grant  execute on function public.contato_pessoal(public.crm_tasks) to service_role;
+revoke execute on function public.contato_pessoal(public.demandas) from public, anon, authenticated;
+grant  execute on function public.contato_pessoal(public.demandas) to service_role;
+revoke execute on function public.contato_pessoal(public.followup_enrollments) from public, anon, authenticated;
+grant  execute on function public.contato_pessoal(public.followup_enrollments) to service_role;
+revoke execute on function public.contato_pessoal(public.cron_jobs) from public, anon, authenticated;
+grant  execute on function public.contato_pessoal(public.cron_jobs) to service_role;
+revoke execute on function public.contato_pessoal(public.crm_lead_activities) from public, anon, authenticated;
+grant  execute on function public.contato_pessoal(public.crm_lead_activities) to service_role;
+
+notify pgrst, 'reload schema';
+
 -- ---- os vínculos são da organização da linha (migration 9796) ----
 -- Espelho de supabase/migrations/20261223140000_9796_vinculos_da_organizacao_da_linha.sql.
 -- As funções entram aqui, antes da VARREDURA anon; os gatilhos, no fim do arquivo, depois
@@ -100675,6 +101311,8 @@ grant execute on function public.fn_is_platform_admin_full() to authenticated, s
 -- Tabela nova no apêndice passa a precisar de `grant` próprio: o invariante acima
 -- reprova a que nascer sem ele e sem entrada na lista de exceções.
 
+-- `calendar_connections`, `external_db_connections`, `voip_trunk_settings` e
+-- `webhook_sources` guardam segredo: o privilégio delas é por coluna, no bloco da 9794.
 do $grants_9037$
 begin
   -- authenticated com as quatro: a RLS tem policy permissiva para cada comando.
@@ -100706,8 +101344,6 @@ begin
   grant select, insert, update, delete on table public.demanda_conversas to authenticated, service_role;
   revoke all on table public.demandas from anon, authenticated, service_role;
   grant select, insert, update, delete on table public.demandas to authenticated, service_role;
-  revoke all on table public.external_db_connections from anon, authenticated, service_role;
-  grant select, insert, update, delete on table public.external_db_connections to authenticated, service_role;
   revoke all on table public.financial_accounts from anon, authenticated, service_role;
   grant select, insert, update, delete on table public.financial_accounts to authenticated, service_role;
   revoke all on table public.financial_entries from anon, authenticated, service_role;
@@ -100728,10 +101364,6 @@ begin
   grant select, insert, update, delete on table public.recurring_entries to authenticated, service_role;
   revoke all on table public.voice_calls from anon, authenticated, service_role;
   grant select, insert, update, delete on table public.voice_calls to authenticated, service_role;
-  revoke all on table public.voip_trunk_settings from anon, authenticated, service_role;
-  grant select, insert, update, delete on table public.voip_trunk_settings to authenticated, service_role;
-  revoke all on table public.webhook_sources from anon, authenticated, service_role;
-  grant select, insert, update, delete on table public.webhook_sources to authenticated, service_role;
 
   -- A única exceção à régua: a RLS só tem policy permissiva de select, mas
   -- `tests/invariants/webhooks-rls.test.ts` mede a recusa da escrita direta
@@ -100749,9 +101381,6 @@ begin
   revoke all on table public.calendar_connection_calendars from anon, authenticated, service_role;
   grant select on table public.calendar_connection_calendars to authenticated;
   grant select, insert, update, delete on table public.calendar_connection_calendars to service_role;
-  revoke all on table public.calendar_connections from anon, authenticated, service_role;
-  grant select on table public.calendar_connections to authenticated;
-  grant select, insert, update, delete on table public.calendar_connections to service_role;
   revoke all on table public.calendar_resources from anon, authenticated, service_role;
   grant select on table public.calendar_resources to authenticated;
   grant select, insert, update, delete on table public.calendar_resources to service_role;
@@ -101313,7 +101942,10 @@ create policy "conversation_notes_delete" on public.conversation_notes
 -- o admin de plataforma não é membro de organização nenhuma por definição.
 drop policy if exists "conversation_notes_select_platform_admin" on public.conversation_notes;
 create policy "conversation_notes_select_platform_admin" on public.conversation_notes
-  for select using (public.fn_is_platform_admin());
+  for select using (
+    public.fn_is_platform_admin()
+    and exists (select 1 from public.conversations c where c.id = conversation_notes.conversation_id)
+  );
 -- ---- busca humana na telemetria: author_kind (migration 0484) ----
 -- 0484 — a busca HUMANA do acervo entra na telemetria (F2 da #1869).
 -- `knowledge_searches` só recebia o caminho do agente; o grafico de
@@ -107782,6 +108414,52 @@ $sem_endereco_nem_segredo$;
 do $travas$ begin perform public.fn_aplicar_travas_de_suporte(); end $travas$;
 
 notify pgrst, 'reload schema';
+
+-- ---- segredo de token e de conexão fica no servidor (migration 9794) ----
+-- Espelho de supabase/migrations/20261223110000_9794_segredo_de_token_e_conexao_fica_no_servidor.sql.
+-- `fn_hotelaria_provisionar()` é definida uma vez, no lugar dela acima. No FIM do arquivo de
+-- propósito: a lista de colunas sai do catálogo, e colunas destas tabelas nascem em blocos acima.
+-- O token de API é criado e revogado pelas rotas, que conferem o papel de administrador
+-- e gravam pelo cliente de serviço. A sessão lê coluna a coluna, menos o que é segredo.
+-- As policies ficam: a de leitura decide a linha.
+--
+-- ⚠️ REGRA PARA QUEM VEM DEPOIS: coluna nova nestas tabelas leva, na mesma migration e no
+-- mesmo bloco do baseline, `grant select (<coluna>) on public.<tabela> to authenticated`.
+-- Segredo fica SEM o grant: o nome termina em `_encrypted`, `_iv`, `_tag` ou `_hash`,
+-- porque este bloco roda a cada atualização e concede todo o resto.
+do $segredo_no_servidor$
+declare
+  v_tabela text;
+  v_sessao_escreve boolean;
+  v_colunas text;
+begin
+  for v_tabela, v_sessao_escreve in values
+    ('api_tokens', false), ('calendar_connections', false),
+    ('external_db_connections', true), ('voip_trunk_settings', true), ('webhook_sources', true)
+  loop
+    select string_agg(quote_ident(a.attname), ', ' order by a.attnum)
+      into v_colunas
+      from pg_attribute a
+     where a.attrelid = format('public.%I', v_tabela)::regclass
+       and a.attnum > 0
+       and not a.attisdropped
+       and a.attname !~ '_(encrypted|iv|tag|hash)$';
+    execute format('revoke all on table public.%I from public, anon, authenticated', v_tabela);
+    execute format('grant select (%s) on public.%I to authenticated', v_colunas, v_tabela);
+    if v_sessao_escreve then
+      execute format('grant insert, update, delete on table public.%I to authenticated', v_tabela);
+    end if;
+  end loop;
+
+  revoke all on table public.api_tokens, public.calendar_connections, public.external_db_connections,
+    public.voip_trunk_settings, public.webhook_sources from service_role;
+  grant select, insert, update, delete on table public.api_tokens, public.calendar_connections,
+    public.external_db_connections, public.voip_trunk_settings, public.webhook_sources to service_role;
+end
+$segredo_no_servidor$;
+
+-- As travas do suporte acompanham o privilégio: tabela sem escrita da sessão não as leva.
+do $travas$ begin perform public.fn_aplicar_travas_de_suporte(); end $travas$;
 
 -- ---- os vínculos são da organização da linha: gatilhos (migration 9796) ----
 -- Espelho de supabase/migrations/20261223140000_9796_vinculos_da_organizacao_da_linha.sql.

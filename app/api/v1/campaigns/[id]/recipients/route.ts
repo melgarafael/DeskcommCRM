@@ -30,6 +30,7 @@ import {
   TEXTO_DA_EXCLUSAO,
   type CampanhaQuePrende,
 } from "@/lib/campanhas/tipos";
+import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -90,15 +91,16 @@ export async function GET(
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
   const brutas = (data ?? []) as unknown as Array<Record<string, unknown>>;
-  let linhas = brutas;
-  if (authz.via === "token") {
-    const juntadas = await juntarContatos(supabase, org.orgId, brutas);
-    if (!juntadas.ok) return fail("internal_error", juntadas.erro, 500, { requestId });
-    linhas = juntadas.linhas;
-  }
-  const temMais = linhas.length > q.limit;
-  const pagina = temMais ? linhas.slice(0, q.limit) : linhas;
+  const temMais = brutas.length > q.limit;
+  let pagina = temMais ? brutas.slice(0, q.limit) : brutas;
   const ultima = pagina[pagina.length - 1] as { created_at: string; id: string } | undefined;
+  if (authz.via === "token") {
+    // O cursor é o da página lida; a linha de contato pessoal não sai.
+    const comuns = await semLinhasPessoais(org.orgId, pagina, { contact_id: "contacts" });
+    const juntadas = await juntarContatos(supabase, org.orgId, comuns);
+    if (!juntadas.ok) return fail("internal_error", juntadas.erro, 500, { requestId });
+    pagina = juntadas.linhas;
+  }
 
   // "Já está em outra campanha" mandava o operador adivinhar QUAL campanha
   // prende o contato — e a saída dele era duplicar de novo. A conta é a mesma da

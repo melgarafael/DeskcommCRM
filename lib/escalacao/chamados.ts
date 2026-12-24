@@ -14,6 +14,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger } from "@/lib/logger";
+import type { Actor } from "@/lib/api/handlers/types";
+import { COLUNAS_DA_MARCA, marcaPermite } from "@/lib/inbox/pessoal";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { lerPaginado } from "@/lib/supabase/pagina";
 
@@ -30,15 +32,14 @@ export const ESTADOS_FECHADOS = ["resolved", "escalated", "cancelled"] as const;
  * contato — o que a tela de conversas escondia, a tela de casos entregava.
  *
  * **Por que argumento e não filtro embutido:** o MCP chama as MESMAS funções
- * (`lib/mcp/tools/escalacao.ts`), onde o cliente é admin por contrato. Embutir o
- * recorte faria o agente de IA enxergar menos casos que hoje — e o cabeçalho de
- * `app/api/v1/ai/cases/route.ts` declara que a tela e o agente discordarem sobre
- * o que está aberto seria o pior tipo de divergência. A divergência passa a ser
- * DECLARADA no tipo.
+ * (`lib/mcp/tools/escalacao.ts`), onde o cliente é admin por contrato e, durante um
+ * turno, o recorte é o do contato da conversa. Rotas e ferramentas resolvem o
+ * conjunto antes e o entregam aqui; fora do turno, as duas pela mesma função,
+ * `conversasVisiveisDosCasos`. `"todas"` é só para consulta que não chega a quem
+ * tem alcance a conferir: rota e ferramenta entregam sempre um conjunto.
  *
- * **Por que sem default:** um default escolheria um dos dois lados para todo
- * chamador futuro, e os dois estão certos em contextos diferentes. Quem chama
- * declara; o tipo cobra (e `pnpm typecheck` cobre `tests/**`, então o
+ * **Por que sem default:** um default escolheria por todo chamador futuro, em
+ * silêncio. Quem chama declara; o tipo cobra (e `pnpm typecheck` cobre `tests/**`, então o
  * `@ts-expect-error` de `tests/unit/chamados-visibilidade.test.ts` é gate).
  */
 export type ConversasVisiveis = string[] | "todas";
@@ -57,8 +58,8 @@ function recorte(visiveisPara: ConversasVisiveis): string[] | null {
   if (visiveisPara === "todas") return null;
   if (!Array.isArray(visiveisPara)) {
     throw new Error(
-      "chamados: `visiveisPara` é obrigatório — declare `\"todas\"` (cliente admin por " +
-        "contrato, como o MCP) ou o conjunto de conversas que a RLS devolveu para a sessão.",
+      "chamados: `visiveisPara` é obrigatório — declare o conjunto de conversas ao alcance de " +
+        "quem pede (`conversasVisiveisDosCasos`), ou `\"todas\"` quando não há quem conferir.",
     );
   }
   return visiveisPara;
@@ -68,17 +69,21 @@ function recorte(visiveisPara: ConversasVisiveis): string[] | null {
  * As conversas que ESTA sessão enxerga entre as dos casos da organização.
  *
  * Quem responde é a RLS de `conversations` — por isso o cliente passado aqui tem
- * de ser o de SESSÃO (`lib/supabase/server.ts`), nunca o admin: com o admin a
- * policy não se aplica e o recorte vira enfeite. Repetir a regra em TypeScript
+ * de ser o de SESSÃO (`lib/supabase/server.ts`) sempre que houver uma: com o admin a
+ * policy não se aplica e o recorte por atendente vira enfeite. Repetir a regra em TypeScript
  * seria pior ainda: no dia em que `visibility_mode` mudasse, a tela e o banco
  * passariam a discordar sobre quem vê o quê, e a tela ganharia.
+ *
+ * O contato pessoal é a segunda régua (`marcaPermite`): só quem o marcou o alcança,
+ * em qualquer papel. Por ela a rota do token e as ferramentas do MCP passam por aqui — com o cliente
+ * de serviço, o recorte é a organização menos o que é pessoal.
  *
  * **O universo sai dos CASOS, não do histórico de conversas**, porque os ids
  * voltam para a consulta seguinte dentro de uma query string até o PostgREST:
  * enumerar todas as conversas de uma instalação antiga montaria uma URL de
- * megabytes. `agent_cases` é legível org-wide pelo papel
- * (`tenant_isolation_agent_cases_select`) e `conversation_id` é uuid opaco —
- * este primeiro passo não mostra nada sobre a pessoa atendida.
+ * megabytes. Na sessão, `agent_cases` já segue a conversa
+ * (`agent_cases_segue_a_conversa`, migration 9793); no cliente de serviço, quem
+ * recorta é a pergunta a `conversations` abaixo.
  *
  * **Mesmo vindo dos casos, o universo cresce com a organização (#5255).** O
  * PostgREST devolve a query no header `Content-Location`, e acima de 16 KB o
@@ -98,6 +103,7 @@ function recorte(visiveisPara: ConversasVisiveis): string[] | null {
 export async function conversasVisiveisDosCasos(
   sessao: SupabaseClient,
   organizationId: string,
+  actor: Actor,
   opts: { caseId?: string; estado?: "abertos" | "fechados" } = {},
 ): Promise<string[]> {
   const dosCasos = await lerPaginado<{ conversation_id: string }>(
@@ -136,13 +142,13 @@ export async function conversasVisiveisDosCasos(
     (lote) =>
       sessao
         .from("conversations")
-        .select("id")
+        .select(`id, ${COLUNAS_DA_MARCA}`)
         .eq("organization_id", organizationId)
         .in("id", lote),
   );
   if (erroVisiveis) throw new Error(erroVisiveis.message);
 
-  return visiveis.map((c) => c.id);
+  return visiveis.filter((c) => marcaPermite(actor, c)).map((c) => c.id);
 }
 
 /**

@@ -5,6 +5,7 @@ import { resolveAuthDual, tetoDeEscritaDoToken } from '@/lib/api/auth-dual';
 import { fail, ok } from '@/lib/api/wrappers';
 import { requireRole } from '@/lib/auth/require-role';
 import { roleAtLeast } from '@/lib/auth/types';
+import { semLinhasPessoais } from '@/lib/inbox/contato-e-pessoal';
 import { extractBearer } from '@/lib/mcp/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -36,7 +37,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   // do token, nunca da query, e `pode_revisar` é fixo: o token só entra como admin.
   let organizationId: string;
   let podeRevisar: boolean;
-  if (extractBearer(req.headers.get('authorization'))) {
+  const porToken = extractBearer(req.headers.get('authorization')) !== null;
+  if (porToken) {
     const requestId = randomUUID();
     const authz = await resolveAuthDual(req, {
       requestId, resource: 'jev_router_decisions', role: 'manager', scope: 'config:read', tokenRole: 'admin',
@@ -67,7 +69,9 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (filtro.contexto !== undefined) q = q.eq('context_message_count', filtro.contexto);
   const { data, error } = await q;
   if (error) return fail('query_failed', 'Não foi possível carregar o roteamento.', 500);
-  const linhas = (data ?? []) as unknown as Linha[];
+  const lidas = (data ?? []) as unknown as Linha[];
+  // Por token, a decisão sobre conversa de contato pessoal não sai nem entra no resumo.
+  const linhas = porToken ? await semLinhasPessoais(organizationId, lidas, { conversation_id: 'conversations' }) : lidas;
   const ids = linhas.flatMap((l) => l.message_id ? [l.message_id] : []);
   const jobs = [...new Set(linhas.flatMap((l) => l.job_id ? [l.job_id] : []))];
   const routers = [...new Set(linhas.map((l) => l.router_id))];

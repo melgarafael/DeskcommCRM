@@ -19,6 +19,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
 import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -69,7 +70,7 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   // contrato de outra empresa responde o mesmo 404 do inexistente (padrão #4845).
   const { data: contrato, error: erroContrato } = await supabase
     .from("honorarios_contratos")
-    .select("id")
+    .select("id, lead_id")
     .eq("id", contratoId)
     .eq("organization_id", org)
     .maybeSingle();
@@ -79,7 +80,10 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     }
     return fail("internal_error", erroContrato.message, 500, { requestId });
   }
-  if (!contrato) return fail("not_found", "Contrato não encontrado.", 404, { requestId });
+  // Por token, o contrato de negócio de contato pessoal responde como o que não existe.
+  const pessoal =
+    authz.via === "token" && (await pessoaisEntre(org, "crm_leads", [contrato?.lead_id])).size > 0;
+  if (!contrato || pessoal) return fail("not_found", "Contrato não encontrado.", 404, { requestId });
 
   const { data, error } = await supabase
     .from("honorarios_parcelas")

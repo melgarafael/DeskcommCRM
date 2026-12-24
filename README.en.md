@@ -243,6 +243,13 @@ backup back over the database in use: it only restores into an empty database (s
 > the first run is still the old script (which downloads the new one); the second installs the
 > agent and turns the button on.
 
+> ⚠️ **Deploying images directly with Docker Swarm, Portainer, or Kubernetes?** If you skip
+> `update.sh` and only replace the image, the database stays on the old schema. Some screens
+> can return HTTP 500 even when `/api/v1/health` returns 200. Before starting the new image,
+> back up the database, stop the CRM services, and reapply `supabase/baseline.sql` from
+> **the same release as the image**. Follow the
+> [manual update steps and verification commands (in Portuguese)](docs/ATUALIZANDO.md#se-você-troca-a-imagem-por-conta-própria).
+
 ### Other kit commands
 
 | Script | What it does |

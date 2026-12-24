@@ -19,6 +19,7 @@ import { agendaRetornoNoCrm } from "@/lib/followup/retorno-crm";
 import { buscarPadroesDaOrganizacao } from "@/lib/propostas/padroes-da-organizacao";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
 import { resolverAvisoDeRevisaoSeProntaOuEncerrada } from "@/lib/propostas/aviso-de-revisao";
@@ -39,6 +40,7 @@ function motivoDaRecusa(codigo: string): string {
   if (codigo === "negocio_nao_encontrado") return "o negócio não foi encontrado";
   if (codigo === "negocio_sem_contato") return "o negócio está sem contato vinculado";
   if (codigo === "cliente_nao_encontrado") return "o contato não foi encontrado";
+  if (codigo === "contato_bloqueado") return "o contato bloqueou o atendimento";
   return codigo;
 }
 
@@ -54,8 +56,10 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { id } = await ctx.params;
   const admin = createAdminClient();
+  const sessao = await createClient();
 
-  const { data: proposta } = await admin
+  // Lida com o cliente de quem pede: a proposta segue a visibilidade do negócio e da conversa.
+  const { data: proposta } = await sessao
     .from("crm_proposals")
     .select("*")
     .eq("organization_id", authz.org.orgId)

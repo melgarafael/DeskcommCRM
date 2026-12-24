@@ -13,6 +13,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { versionPatchSchema } from "@/lib/ai/agents/validation";
+import { avisaRascunhoPorAplicativo } from "@/lib/ai/agents/aviso-de-rascunho-por-aplicativo";
 import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -201,6 +202,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     requestId,
     metadata: { agent_id: id, fields: Object.keys(update) },
   });
+  // Rascunho regravado por token avisa na Central; por sessão, não (a régua é dele).
+  void avisaRascunhoPorAplicativo(admin, { organizationId, agentId: id, userId: authUserId });
 
   return ok(data, { requestId });
 }

@@ -55,6 +55,7 @@ import { conversationSectorSchema, validateRequest } from "@/lib/schemas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
@@ -88,6 +89,13 @@ export async function PUT(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     const orgId = authz.organizationId;
     const supabase = authz.supabase;
     const actorUserId = authz.actor.type === "user" ? authz.actor.id : null;
+    const foraDoAlcance = await conversaForaDoAlcance(
+      supabase,
+      { organizationId: orgId, actor: authz.actor },
+      id,
+      { requestId, t },
+    );
+    if (foraDoAlcance) return foraDoAlcance;
     return responderSetorPut(supabase, orgId, id, req, requestId, t, actorUserId, authz.apiTokenId ?? null);
   }
 
@@ -97,6 +105,13 @@ export async function PUT(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const orgId = authz.org.orgId;
   const supabase = await createClient();
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId: orgId, actor: { type: "user", id: authz.user.id } },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
   return responderSetorPut(supabase, orgId, id, req, requestId, t, authz.user.id, null);
 }
 
@@ -195,6 +210,13 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
     if (teto) return teto;
     const orgId = authz.organizationId;
     const supabase = authz.supabase;
+    const foraDoAlcance = await conversaForaDoAlcance(
+      supabase,
+      { organizationId: orgId, actor: authz.actor },
+      id,
+      { requestId, t: (texto) => traduzir(texto, authz.idioma ?? "pt-BR") },
+    );
+    if (foraDoAlcance) return foraDoAlcance;
     return responderSetorGet(supabase, orgId, id, requestId);
   }
 
@@ -203,6 +225,13 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   if (!authz.ok) return authz.response;
   const orgId = authz.org.orgId;
   const supabase = await createClient();
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId: orgId, actor: { type: "user", id: authz.user.id } },
+    id,
+    { requestId, t: (texto) => traduzir(texto, authz.user.idioma) },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
   return responderSetorGet(supabase, orgId, id, requestId);
 }
 

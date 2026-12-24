@@ -296,6 +296,22 @@ describe("reconstrução das passagens (#1750)", () => {
     expect(conversao.amostra).toBe(3);
   });
 
+  it("reabertura sem o fecho gravado: a etapa atual não vira a de nascimento", () => {
+    const conversao = calcularConversao(
+      [
+        { lead_id: "l1", de: null, para: "B", quando: "2026-09-12T10:00:00.000Z" },
+        passagem("l1", "B", "C", "2026-09-20T10:00:00.000Z"),
+      ],
+      [lead({ id: "l1", stage_id: "C" })],
+      ETAPAS,
+      JANELA,
+    );
+    const b = conversao.etapas.find((l) => l.etapa.id === "B");
+    const c = conversao.etapas.find((l) => l.etapa.id === "C");
+    expect(b).toMatchObject({ entraram: 1, passaram: 1, desvios: 0 });
+    expect(c).toMatchObject({ entraram: 1, desvios: 0 });
+  });
+
   it("ordem das atividades no banco não muda a sequência", () => {
     const conversao = calcularConversao(
       [
