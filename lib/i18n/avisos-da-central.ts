@@ -7,7 +7,21 @@
  * de antes. Os valores de runtime (nome de regra, de fluxo, número) entram nos
  * `{marcadores}` DEPOIS da tradução.
  */
+/**
+ * O aviso de rascunho salvo por um aplicativo conectado
+ * (`lib/ai/agents/aviso-de-rascunho-por-aplicativo.ts`). `{nome}` é o nome do
+ * agente, preenchido DEPOIS da tradução. A constante é a chave do dicionário: a
+ * frase não é escrita duas vezes.
+ */
+export const AVISO_DE_RASCUNHO_POR_APLICATIVO = {
+  titulo: "Um aplicativo conectado preparou um rascunho do agente «{nome}»",
+  corpo:
+    "Um aplicativo conectado a esta conta salvou um rascunho do agente «{nome}». Nada foi ao ar: abra o agente, confira o que mudou e publique se estiver de acordo.",
+} as const;
+
 export const TEXTOS_AVISOS_DA_CENTRAL = {
+  [AVISO_DE_RASCUNHO_POR_APLICATIVO.titulo]: { es: "Una aplicación conectada preparó un borrador del agente «{nome}»" },
+  [AVISO_DE_RASCUNHO_POR_APLICATIVO.corpo]: { es: "Una aplicación conectada a esta cuenta guardó un borrador del agente «{nome}». Nada salió al aire: abre el agente, revisa qué cambió y publícalo si estás de acuerdo." },
   "Este canal está em modo de teste — a IA não responde ninguém": { es: "Este canal está en modo de prueba — la IA no le responde a nadie" },
   "Este canal está em modo de teste e não tem nenhum número autorizado, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. {saida}": { es: "Este canal está en modo de prueba y no tiene ningún número autorizado, así que la IA no le responde a nadie en él — los mensajes llegan al Inbox y se quedan sin respuesta automática. {saida}" },
   "O canal «{canal}» está em modo de teste — a IA não responde ninguém nele": { es: "El canal «{canal}» está en modo de prueba — la IA no le responde a nadie en él" },

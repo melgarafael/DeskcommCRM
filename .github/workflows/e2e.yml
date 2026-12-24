@@ -1599,6 +1599,14 @@ jobs:
       # para a empresa que liga, e o `afterAll` desliga. Semeia a própria
       # conversa pelo service role e a apaga no fim. Não posta no webhook do
       # WAHA nem usa o Graph. PREVISÃO, não medida no CI: ~1,5 min de caso.
+      #
+      # `publicar-mostra-o-que-mudou` entrou em 2026-12-23: a caixa de publicar
+      # do agente mostra o que muda, e o rascunho regravado com ela aberta não
+      # é publicado. Na 7, ao lado de `fotos-skills-e-peso-da-memoria-pela-tela`,
+      # de quem usa as mesmas fixtures (seed de credenciais + elegibilidade) e o
+      # mesmo agente criado e arquivado pela API. Não fala com WAHA nem com
+      # provedor de IA. PREVISÃO, não medida no CI: ~1,5 min (dois casos, quatro
+      # publicações).
       SPECS_PARTE_7: >-
         celular-toque-nos-controles.spec.ts
         fotos-skills-e-peso-da-memoria-pela-tela.spec.ts
@@ -1615,6 +1623,7 @@ jobs:
         blueprint-de-funis.spec.ts
         operacao-do-dia.spec.ts
         hotelaria-reserva-chega-na-conversa.spec.ts
+        publicar-mostra-o-que-mudou.spec.ts
       # Ambiente isolado: esta spec exige HMAC WAHA e Graph sintético no
       # processo next start. As demais partes preservam a configuração WAHA.
       #

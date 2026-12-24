@@ -28,7 +28,10 @@
     { "id": "tracos", "lane": "dados", "label": "agent_turn_traces + messages", "sublabel": "o que o turno real fez", "type": "table", "dot": "sky" },
     { "id": "audit", "lane": "dados", "label": "api_audit_log", "sublabel": "ai_agent.version_* / published / reverted / tested · actor_api_token_id", "type": "table", "dot": "sky" },
     { "id": "acoes", "lane": "tela", "label": "app/app/ai/agents/[id]/_actions.ts", "sublabel": "Salvar rascunho, Publicar, Reverter", "type": "api", "dot": "green" },
-    { "id": "picker", "lane": "tela", "label": "ToolPicker", "sublabel": "capacidades só do administrador: não marcáveis, com motivo", "type": "ui", "dot": "green" }
+    { "id": "picker", "lane": "tela", "label": "ToolPicker", "sublabel": "capacidades só do administrador: não marcáveis, com motivo", "type": "ui", "dot": "green" },
+    { "id": "aviso", "lane": "regras", "label": "lib/ai/agents/aviso-de-rascunho-por-aplicativo.ts", "sublabel": "rascunho salvo por token avisa; pela tela, não · um aviso aberto por agente", "type": "lib", "dot": "green" },
+    { "id": "central", "lane": "dados", "label": "agent_inbox_items", "sublabel": "aviso other / ai_agent · botão «Revisar agente»", "type": "table", "dot": "sky" },
+    { "id": "caixa", "lane": "tela", "label": "PublishConfirmDialog", "sublabel": "mostra o que muda entre a publicada e o rascunho; publica só o que mostrou (impressão do conteúdo)", "type": "ui", "dot": "green" }
   ],
   "edges": [
     { "id": "e1", "from": "chatgpt", "to": "listar", "label": "ler" },
@@ -47,6 +50,10 @@
     { "id": "e14", "from": "acoes", "to": "edicao", "label": "a mesma regra" },
     { "id": "e15", "from": "listar", "to": "versoes", "label": "escolherVersoesDaTela" },
     { "id": "e16", "from": "picker", "to": "rascunho", "label": "não oferece ao assistente" },
+    { "id": "e17", "from": "edicao", "to": "aviso", "label": "rascunho salvo, com quem salvou" },
+    { "id": "e18", "from": "aviso", "to": "central", "label": "só quando foi um token" },
+    { "id": "e19", "from": "central", "to": "caixa", "label": "Revisar agente → conferir e publicar" },
+    { "id": "e20", "from": "caixa", "to": "acoes", "label": "publicar com a impressão do que foi visto" },
     { "id": "e21", "from": "chatgpt", "to": "portao", "label": "toda chamada passa aqui" },
     { "id": "e22", "from": "portao", "to": "audit", "label": "mcp.tool_called · recusa com o nome do escopo" },
     { "id": "e23", "from": "chatgpt", "to": "rotas", "label": "o mesmo token, pela API" },
