@@ -6,7 +6,7 @@ titulo: Token de API não lê nem altera contato marcado como pessoal
 
 Contato marcado como pessoal é lido só pela pessoa que o marcou, e um token de API não é uma pessoa.
 A regra vale para o contato e para conversa, negócio, proposta, tarefa, demanda, retorno, compromisso,
-comanda, reserva e ficha de módulo ligados a ele. Você não precisa fazer nada, e as telas não mudam.
+comanda, reserva, saldo de fidelidade e ficha de módulo ligados a ele. Você não precisa fazer nada, e as telas não mudam.
 
 Se você tem uma integração que usa a API com token, conte com estas respostas:
 
@@ -22,7 +22,12 @@ Se você tem uma integração que usa a API com token, conte com estas respostas
 - **Com o id no corpo do pedido**, ao juntar contatos, marcar compromisso, criar tarefa ou proposta e
   testar um agente: a mesma resposta de um id que não existe. Criar negócio e enviar mensagem para
   esse contato respondem `403`, com o texto "Contato marcado como pessoal.".
-- **Na auditoria**: a linha ligada a um desses contatos continua na lista, com `metadata` nulo.
+- **No histórico de uma conversa**, em `/conversations/<id>/messages`: `404 not_found`, igual a uma
+  conversa que não existe.
+- **No saldo de fidelidade**: saldo zero e extrato vazio, igual a um contato sem movimento.
+- **Na auditoria**: a linha ligada a um desses contatos continua na lista, com `metadata` nulo. Também sai
+  com `metadata` nulo a linha que não permite saber a que contato pertence.
+- **Ao desligar um contato pessoal de um negócio**: `removido: false`, igual a um contato sem vínculo.
 - **Nas métricas** lidas por token: algumas contagens deixam de fora o que é de contato pessoal e podem
   ficar abaixo do número da tela.
 

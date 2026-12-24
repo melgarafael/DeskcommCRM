@@ -12,12 +12,16 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DELETE as cancelar, PATCH as alterar, POST as marcar } from "@/app/api/v1/agenda/agendamentos/route";
+import { GET as enderecos } from "@/app/api/v1/agenda/enderecos/route";
 import { GET as auditoria } from "@/app/api/v1/audit/route";
 import { POST as marcarPessoal } from "@/app/api/v1/contacts/[id]/personal/route";
 import { POST as juntar } from "@/app/api/v1/contacts/merge/route";
+import { GET as historico } from "@/app/api/v1/conversations/[id]/messages/route";
+import { listMessagesHandler } from "@/app/api/v1/messages/_handler";
 import { GET as comanda } from "@/app/api/v1/financeiro/comandas/[id]/route";
 import { GET as pendentes } from "@/app/api/v1/financeiro/comandas/pendentes/route";
 import { GET as comandas } from "@/app/api/v1/financeiro/comandas/route";
+import { GET as fidelidade } from "@/app/api/v1/financeiro/fidelidade/route";
 import { GET as reservas } from "@/app/api/v1/hotelaria/reservas/route";
 import { GET as fichas } from "@/app/api/v1/modulos/[modulo]/[objeto]/route";
 import { DELETE as desligarContato } from "@/app/api/v1/leads/[id]/contatos-relacionados/route";
@@ -255,6 +259,80 @@ describe("agenda", () => {
   });
 });
 
+describe("histórico da conversa", () => {
+  const CONVERSA_PESSOAL = id(81);
+  const CONVERSA_COMUM = id(82);
+  const mensagem = (n: number, conversation_id: string) => ({ id: id(n), conversation_id, body: `texto ${n}`, sent_at: ONTEM });
+  const comum = { id: CONVERSA_COMUM, contact_id: COMUM, contato_pessoal: false };
+  const messages = [mensagem(83, CONVERSA_PESSOAL), mensagem(84, CONVERSA_COMUM)];
+  let recortado: typeof falso;
+  beforeEach(() => {
+    // O cliente do token não traz a conversa nem o contato pessoal (`cliente-sem-pessoal.test.ts`); as
+    // mensagens, que não têm a marca, ele traz.
+    semear({ contacts: [{ id: COMUM, is_personal: false }], conversations: [comum], messages });
+    recortado = falso;
+    semear({ conversations: [{ id: CONVERSA_PESSOAL, contact_id: PESSOAL, contato_pessoal: true }, comum], messages });
+    vi.mocked(createAdminClient).mockImplementation(
+      (opcoes?: { semPessoal?: boolean }) => (opcoes?.semPessoal ? recortado : falso).cliente as never,
+    );
+  });
+  const ler = (conversa: string) =>
+    historico(pedido(`conversations/${conversa}/messages`), params({ id: conversa }));
+
+  it("a de contato pessoal responde como a inexistente, sem ler as mensagens; a comum responde 200", async () => {
+    const pessoal = await ler(CONVERSA_PESSOAL);
+    expect(pessoal.status).toBe(404);
+    expect(recortado.cadeias.filter((c) => c.tabela === "messages")).toEqual([]);
+    expect((await ler(id(89))).status).toBe(404);
+    const resposta = await ler(CONVERSA_COMUM);
+    expect(resposta.status).toBe(200);
+    expect(idsDe(await resposta.json())).toEqual([id(84)]);
+  });
+
+  it("quem chama sem pedir a confirmação recebe lista vazia, e não as mensagens", async () => {
+    const ctx = { organization_id: ORG, actor: { type: "api_token", id: "tok", role: "admin" }, requestId: "r" } as never;
+    const pagina = await listMessagesHandler(recortado.cliente as never, ctx, CONVERSA_PESSOAL, { limit: 10 } as never);
+    expect(pagina).toEqual({ messages: [], cursor: null, has_more: false });
+    const daComum = await listMessagesHandler(recortado.cliente as never, ctx, CONVERSA_COMUM, { limit: 10 } as never);
+    expect(daComum.messages).toHaveLength(1);
+  });
+});
+
+describe("saldo de fidelidade", () => {
+  it("o de contato pessoal responde sem movimento e sem consultar o saldo; o comum e a pessoa recebem o deles", async () => {
+    semear(
+      { loyalty_ledger: [{ id: id(91), contact_id: PESSOAL, points: 5 }, { id: id(92), contact_id: COMUM, points: 5 }] },
+      { fn_saldo_de_fidelidade: () => ({ data: 5 }) },
+    );
+    const ler = async (contato: string) =>
+      ((await (await fidelidade(pedido(`financeiro/fidelidade?contact_id=${contato}`))).json()) as { data: Linha }).data;
+    expect(await ler(PESSOAL)).toEqual({ contact_id: PESSOAL, saldo: 0, extrato: [] });
+    expect(falso.rpcs).toEqual([]);
+    expect(await ler(COMUM)).toMatchObject({ saldo: 5, extrato: [{ id: id(92) }] });
+  });
+});
+
+describe("endereços da agenda", () => {
+  it("o endereço do compromisso de contato pessoal não sai para o token; para a pessoa, sai", async () => {
+    semear({
+      calendar_locations: [],
+      calendar_event_types: [],
+      calendar_appointments: [
+        { id: id(95), contact_id: PESSOAL, location_details: "Rua Reservada, 1", starts_at: ONTEM },
+        { id: id(96), contact_id: COMUM, location_details: "Rua Comum, 2", starts_at: ONTEM },
+        { id: id(97), contact_id: null, location_details: "Rua Livre, 3", starts_at: ONTEM },
+      ],
+    });
+    const ler = async (sessao: boolean) =>
+      JSON.stringify(await (await enderecos(pedido("agenda/enderecos", "GET", undefined, sessao))).json());
+    const doToken = await ler(false);
+    expect(doToken).toContain("Rua Comum");
+    expect(doToken).toContain("Rua Livre");
+    expect(doToken).not.toContain("Rua Reservada");
+    expect(await ler(true)).toContain("Rua Reservada");
+  });
+});
+
 describe("auditoria", () => {
   const linha = (n: number, resource_type: string, resource_id: string | null, metadata: Linha | null) => ({
     id: id(n),
@@ -279,6 +357,9 @@ describe("auditoria", () => {
         linha(38, "calendar_appointment", id(61), { reason: "Motivo" }),
         linha(39, "sale", id(71), { appointment_id: id(61) }),
         linha(40, "calendar_appointment", id(62), { reason: "Motivo" }),
+        linha(41, "voice_call", id(72), { to_number: "5511" }),
+        linha(42, "tipo_que_ainda_nao_existe", id(73), { nota: "x" }),
+        linha(43, "organization", ORG, { ligado: true }),
       ],
     });
     const corpo = (await (await auditoria(pedido("audit"))).json()) as { data: Linha[] };
@@ -293,6 +374,9 @@ describe("auditoria", () => {
       [id(38), null],
       [id(39), null],
       [id(40), { reason: "Motivo" }],
+      [id(41), null],
+      [id(42), null],
+      [id(43), { ligado: true }],
     ]);
     expect(cadeiasForaDaOrganizacao(falso.cadeias, ORG)).toEqual([]);
 

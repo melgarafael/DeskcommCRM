@@ -426,7 +426,7 @@ function conversaNaoEncontrada(ctx: HandlerCtx): ApiError {
 
 async function conferirConversaDoHistorico(
   supabase: SB, ctx: HandlerCtx, conversationId: string, confirmarConversa: boolean,
-) {
+): Promise<boolean> {
   // Pessoal não é alcançável pelo histórico de QUEM NÃO É DONO (spec 21, etapa
   // 7): a conversa sumiu da lista e o link direto dá 404, então o histórico
   // recusa junto — defesa em profundidade, com o mesmo 404 mudo para não
@@ -436,6 +436,10 @@ async function conferirConversaDoHistorico(
   // metade — a conversa abriria no cabeçalho e a thread viria vazia, que é pior
   // que o 404, porque parece que as mensagens sumiram.
   //
+  // Linha que não veio não é "não é pessoal": o cliente do token não traz a conversa
+  // pessoal, e a RLS não traz a de outra pessoa. Sem a linha, `false`: não há histórico
+  // a ler. Falha de leitura é 500, porque sem saber a marca não há resposta.
+  //
   // Duas consultas planas (sem embed, sem `maybeSingle`): o dublê do invariante
   // de paginação traduz a cadeia em SQL literal e só modela esses métodos.
   const { data: donas, error: erroDaConversa } = await supabase
@@ -444,13 +448,14 @@ async function conferirConversaDoHistorico(
     .eq("id", conversationId)
     .eq("organization_id", ctx.organization_id)
     .limit(1);
-  if (confirmarConversa && erroDaConversa) {
+  if (erroDaConversa) {
     throw new ApiError(500, "internal_error", undefined, ctx.requestId, erroDaConversa.message);
   }
-  if (confirmarConversa && !donas?.length) {
-    throw conversaNaoEncontrada(ctx);
+  if (!donas?.length) {
+    if (confirmarConversa) throw conversaNaoEncontrada(ctx);
+    return false;
   }
-  const contatoId = ((donas ?? []) as Array<{ contact_id?: string | null }>)[0]?.contact_id ?? null;
+  const contatoId = (donas as Array<{ contact_id?: string | null }>)[0]?.contact_id ?? null;
   let contatoDaConversa: { is_personal?: boolean; personal_owner_user_id?: string | null } | null =
     null;
   if (contatoId) {
@@ -460,7 +465,7 @@ async function conferirConversaDoHistorico(
       .eq("id", contatoId)
       .eq("organization_id", ctx.organization_id)
       .limit(1);
-    if (confirmarConversa && erroDoContato) {
+    if (erroDoContato) {
       throw new ApiError(500, "internal_error", undefined, ctx.requestId, erroDoContato.message);
     }
     contatoDaConversa =
@@ -468,10 +473,12 @@ async function conferirConversaDoHistorico(
         is_personal?: boolean;
         personal_owner_user_id?: string | null;
       }>)[0] ?? null;
+    if (!contatoDaConversa) throw conversaNaoEncontrada(ctx);
   }
   if (!podeVerPessoal(ctx.actor, contatoDaConversa)) {
     throw conversaNaoEncontrada(ctx);
   }
+  return true;
 }
 
 export async function listMessagesHandler(
@@ -481,7 +488,9 @@ export async function listMessagesHandler(
   q: ListMessagesQuery,
   { confirmarConversa = false }: { confirmarConversa?: boolean } = {},
 ): Promise<ListMessagesResult> {
-  await conferirConversaDoHistorico(supabase, ctx, conversationId, confirmarConversa);
+  if (!(await conferirConversaDoHistorico(supabase, ctx, conversationId, confirmarConversa))) {
+    return { messages: [], cursor: null, has_more: false };
+  }
 
   // A CONSULTA VAI DO MAIS NOVO PARA O MAIS VELHO — de propósito.
   //

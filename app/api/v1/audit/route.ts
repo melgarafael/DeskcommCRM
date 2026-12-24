@@ -55,9 +55,25 @@ const TABELA_DO_ID_NA_METADATA: Readonly<Record<string, string>> = {
   demanda_id: "demandas",
   appointment_id: "calendar_appointments",
 };
+/**
+ * Recursos de configuração, catálogo e equipe: o detalhe deles não é de contato. O que não está aqui e
+ * não aponta para nada das tabelas acima sai sem detalhe, porque não dá para saber de quem ele é.
+ */
+const RECURSOS_SEM_CONTATO: ReadonlySet<string> = new Set([
+  "organization", "organization_modules", "membership", "user", "api_token", "platform_config",
+  "platform_settings", "platform_branding", "channel_session", "channel_schedule", "channel_knobs",
+  "ai_agent", "ai_agent_version", "ai_router", "ai_provider_credential", "ai_purpose_binding", "ai_budgets",
+  "crm_pipeline", "pipeline", "crm_stage", "crm_meta", "automation_rule", "followup_flow_pointer",
+  "message_template", "message_template_group", "proposal_templates", "catalog_products",
+  "calendar_event_types", "calendar_location", "attendant_sectors", "attendant_sector_members",
+  "attendant_availability", "extension_installation", "webhook_source", "campaign",
+]);
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-/** A linha continua na lista (a trilha é completa); o detalhe da que é de contato pessoal sai nulo. */
+/**
+ * A linha continua na lista (a trilha é completa). O detalhe sai quando a linha aponta para algo que não é
+ * de contato pessoal, ou quando o recurso não é de contato; nos outros casos sai nulo.
+ */
 async function semDetalheDePessoal<
   T extends { resource_type: string | null; resource_id: string | null; metadata: unknown },
 >(organizationId: string, linhas: T[]): Promise<T[]> {
@@ -78,9 +94,11 @@ async function semDetalheDePessoal<
   for (const [tabela, ids] of porTabela) {
     for (const id of await pessoaisEntre(organizationId, tabela, ids)) pessoais.add(id);
   }
-  return linhas.map((linha) =>
-    alvosDe(linha).some(([, id]) => pessoais.has(id)) ? { ...linha, metadata: null } : linha,
-  );
+  return linhas.map((linha) => {
+    const alvos = alvosDe(linha);
+    const conhecida = alvos.length > 0 || RECURSOS_SEM_CONTATO.has(linha.resource_type ?? "");
+    return conhecida && !alvos.some(([, id]) => pessoais.has(id)) ? linha : { ...linha, metadata: null };
+  });
 }
 
 export async function GET(req: NextRequest): Promise<Response> {

@@ -25,7 +25,6 @@ import { semComentarios } from "./helpers/sem-comentarios";
 /** Rotas com consulta própria, fora do cliente do token. Lista fechada: rota nova aplica a regra. */
 const CAMINHO_PROPRIO: Record<string, readonly string[]> = {
   "Consulta própria da rota, fora do cliente do token.": [
-    "agenda/enderecos",
     "ai/agents/[id]/proposals",
     "ai/agents/[id]/runs",
     "ai/routing-results",
@@ -39,7 +38,6 @@ const CAMINHO_PROPRIO: Record<string, readonly string[]> = {
     "campaign-suppressions/[id]",
     "channel-sessions/[id]/historico",
     "contacts/duplicates/dismiss",
-    "financeiro/fidelidade",
     "honorarios/contratos",
     "honorarios/contratos/[id]/parcelas",
   ],
@@ -65,7 +63,7 @@ const CAMINHO_PROPRIO: Record<string, readonly string[]> = {
     "imports/[id]",
   ],
 };
-const TETO_DO_CAMINHO_PROPRIO = 34;
+const TETO_DO_CAMINHO_PROPRIO = 32;
 
 /** Rotas que atendem à regra sem citar um auxiliar dela, ou que não leem contato. */
 const NAO_PRECISA_DO_AUXILIAR: Record<string, readonly string[]> = {
