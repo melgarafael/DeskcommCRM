@@ -18,6 +18,7 @@ import type { MarcaDeSaida } from "@/lib/branding/saida";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 import { idiomaVisivelPorCodigo } from "@/lib/i18n/registro";
+import { PAIS_PADRAO, type CodigoDePais } from "@/lib/legal/perfil-do-pais";
 
 import { TEXTO_DO_AVISO_VERSAO, type ConfiguracaoDoChat } from "./config";
 import { textosDoScriptDaJanela } from "./textos-da-janela";
@@ -30,6 +31,8 @@ export interface EntradaDaJanela {
   origens: string[];
   /** O idioma da organização (`organizations.locale`). Ausente: português do Brasil. */
   idioma?: Idioma;
+  /** O país da organização (`perfilDaOrganizacao(...).codigo`). Ausente: Brasil, como a coluna vazia. */
+  pais?: CodigoDePais;
 }
 
 export interface JanelaMontada {
@@ -126,6 +129,10 @@ html, body { margin: 0; height: 100%; background: #fff; color: #1f2937;
 .coleta input { box-sizing: border-box; width: 100%; padding: .55rem .7rem; border: 1px solid #d1d5db;
   border-radius: 8px; font: inherit; color: inherit; background: #fff; }
 .coleta input[aria-invalid="true"] { border-color: #b91c1c; }
+.coleta .dica { color: #4b5563; font-size: .75rem; }
+.coleta .telefone { display: flex; align-items: center; gap: .4rem; }
+.coleta .ddi { font-size: .9rem; color: #4b5563; }
+.coleta .ddi[hidden] { display: none; }
 .coleta span[role="alert"]:empty { display: none; }
 `;
 
@@ -185,6 +192,11 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
       telefone: config.coleta?.telefone ?? "opcional",
       email: config.coleta?.email ?? "opcional",
     },
+    // Empresa do Brasil: o visitante digita DDD + número e o script completa o +55. O país é o
+    // da organização, a mesma régua de `telefoneDoPais` (lib/schemas/contacts.ts), e não o
+    // idioma: uma empresa de Portugal pode usar o sistema em pt-BR. Fora do Brasil, o telefone
+    // segue pedido com + e o código. Só "BR" ou nulo chega ao visitante.
+    paisDoTelefone: (entrada.pais ?? PAIS_PADRAO) === PAIS_PADRAO ? "BR" : null,
     versaoDoAviso: TEXTO_DO_AVISO_VERSAO,
     controlador: { razaoSocial: controlador.razaoSocial, politicaUrl: politica },
     // Ajustes da janela (Tarefa 10a): valores com padrao quando ausentes.

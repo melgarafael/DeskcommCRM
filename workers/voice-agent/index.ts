@@ -435,6 +435,13 @@ async function atenderAudioSocket(socket: net.Socket, uuid: string, leftover: Bu
   if (!preparo) return;
   const { callRow, agent, locale, answeredAt, contactIdDaChamada, knowledgeSourceIdsPromise } = preparo;
 
+  // The caller may hang up while the database processes the claim. The bridge
+  // would miss the socket's close event and open a paid voice session anyway.
+  if (socket.destroyed || socket.readableEnded || socket.writableEnded) {
+    await desfazerAtendimentoSemPonte(callRow);
+    return;
+  }
+
   const bridge = new AudioSocketCallBridge(socket, {
     callId: callRow.id,
     organizationId: callRow.organization_id,
@@ -628,7 +635,7 @@ async function prepararAtendimento(
   // era sobrescrita, e a IA atendia a ligação recusada. Antes do bridge, para a
   // sessão paga nem abrir quando o claim perde.
   const locale = await localeDaLigacao;
-  if (fase.prazoVencido) return null;
+  if (fase.prazoVencido || socket.destroyed || socket.readableEnded || socket.writableEnded) return null;
 
   const answeredAt = new Date().toISOString();
   const { data: atendida, error: claimErr } = await supabaseAdmin
@@ -660,16 +667,13 @@ async function prepararAtendimento(
 }
 
 /**
- * Desfaz o claim `connected` de uma ligação cuja ponte não abriu porque o prazo
- * da fase de banco venceu (#6799): a linha volta a dizer o que aconteceu — não
- * atendida, encerrada por `timeout` —, como o ChannelDestroyed a fecharia se o
- * claim não tivesse entrado.
+ * Undo the `connected` claim when the database deadline expires (#6799) or
+ * the caller disconnects before the voice bridge opens. Record the call as
+ * unanswered (`timeout`), matching ChannelDestroyed if the claim had not won.
  *
- * O filtro `status = 'connected'` é a idempotência, como o `ringing` do
- * ChannelDestroyed: o aviso de ligação perdida só é publicado quando ESTE
- * update casou a linha. `publicarLigacaoPerdida` é um INSERT sem chave única;
- * publicar sem conferir o casamento abriria o evento em dobro quando outro
- * caminho já fechou a linha.
+ * The `status = 'connected'` filter makes this idempotent. Publish the missed
+ * call event only if this update matches the row, because the event insert
+ * has no unique key.
  */
 async function desfazerAtendimentoSemPonte(callRow: Record<string, unknown>) {
   const { data: desfeita, error } = await supabaseAdmin
@@ -687,11 +691,11 @@ async function desfazerAtendimentoSemPonte(callRow: Record<string, unknown>) {
     .eq("status", "connected")
     .select("id");
   if (error) {
-    console.error(`[audiosocket] falha ao desfazer o atendimento da chamada ${callRow.id} depois do prazo:`, error.message);
+    console.error(`[audiosocket] falha ao desfazer o atendimento da chamada ${callRow.id} antes de abrir a ponte:`, error.message);
     return;
   }
   if (!desfeita || desfeita.length === 0) return;
-  console.info(`[audiosocket] chamada ${callRow.id} marcada sem resposta (prazo do banco ao atender)`);
+  console.info(`[audiosocket] chamada ${callRow.id} marcada sem resposta (ponte de voz não abriu)`);
 
   if (callRow.direction !== "inbound") return;
   await publicarLigacaoPerdida(supabaseAdmin, {

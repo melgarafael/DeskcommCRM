@@ -319,7 +319,15 @@ export async function GET(req: NextRequest): Promise<Response> {
     handoffEvents,
     stages,
   ] = await Promise.all([
-    ler<{ created_at: string; title: string }>("org_memory_entries", "created_at, title", "created_at"),
+    // Só conta o que foi aprendido: a anotação do agente entra quando passa a valer.
+    // A pendente e a descartada (`archived` com origem `agent`) ficam de fora.
+    ler<{ created_at: string; title: string; status: string; source: string }>(
+      "org_memory_entries",
+      "created_at, title, status, source",
+      "created_at",
+    ).then((linhas) =>
+      linhas.filter((l) => l.status !== "proposed" && !(l.status === "archived" && l.source === "agent")),
+    ),
     // `applied_at` é nulo enquanto a proposta não foi aplicada, e `NULL` não
     // satisfaz `gte`/`lte` — a própria janela já deixa só as aplicadas de fora.
     ler<{ applied_at: string; type: string; content: string }>(

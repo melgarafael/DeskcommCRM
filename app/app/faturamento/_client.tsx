@@ -312,7 +312,7 @@ export function Faturamento({
         // nasce no padrão do banco, BRL (ver #3379).
         moeda={moedaDaOrg}
         podeLancar={podeLancar}
-        onCriar={(corpo) => criar.mutate(corpo)}
+        onCriar={(corpo) => criar.mutateAsync(corpo)}
         onPagar={(id) => pagar.mutate(id)}
         onRemover={(id) => remover.mutate(id)}
       />

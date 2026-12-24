@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { MarcaDeSaida } from "@/lib/branding/saida";
+import { PAIS_GENERICO } from "@/lib/legal/perfil-do-pais";
 
 import { montarJanela } from "./janela-html";
 
@@ -258,5 +259,22 @@ describe("montarJanela: dados da janela (Tarefa 10a)", () => {
       janela({ config: { respostas_rapidas: ["texto <tag> e & mais"] } }).html,
     ) as Record<string, unknown>;
     expect(dados.respostasRapidas).toEqual(["texto <tag> e & mais"]);
+  });
+});
+
+describe("montarJanela: país do telefone", () => {
+  const paisDoTelefone = (entrada: Partial<Parameters<typeof montarJanela>[0]>) =>
+    (dadosDaJanela(janela(entrada).html) as Record<string, unknown>).paisDoTelefone;
+
+  it("sem país declarado vale o Brasil, em qualquer idioma", () => {
+    expect(paisDoTelefone({})).toBe("BR");
+    expect(paisDoTelefone({ idioma: "en" })).toBe("BR");
+    expect(paisDoTelefone({ idioma: "es" })).toBe("BR");
+  });
+
+  it("o país vem da organização, não do idioma: Portugal em pt-BR fica sem o +55", () => {
+    expect(paisDoTelefone({ pais: "PT", idioma: "pt-BR" })).toBeNull();
+    expect(paisDoTelefone({ pais: PAIS_GENERICO, idioma: "pt-BR" })).toBeNull();
+    expect(paisDoTelefone({ pais: "BR", idioma: "en" })).toBe("BR");
   });
 });

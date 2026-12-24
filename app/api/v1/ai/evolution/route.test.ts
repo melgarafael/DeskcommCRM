@@ -379,6 +379,21 @@ describe('GET /api/v1/ai/evolution', () => {
     expect(body.data.outcome.handoff_rate).toBe(0.25);
   });
 
+  it('conta a anotação do agente só depois de aprovada; pendente e descartada ficam de fora', async () => {
+    const em = '2026-07-02T10:00:00.000Z';
+    fakeDb({
+      org_memory_entries: [
+        { created_at: em, title: 'aprovada', status: 'active', source: 'agent' },
+        { created_at: em, title: 'pendente', status: 'proposed', source: 'agent' },
+        { created_at: em, title: 'descartada', status: 'archived', source: 'agent' },
+        { created_at: em, title: 'da equipe', status: 'archived', source: 'manual' },
+      ],
+    });
+    const body = await (await GET(req('?from=2026-07-01&to=2026-07-03'))).json();
+    expect(body.data.learned.memory_entries).toBe(2);
+    expect(body.data.learned.timeline.map((l: { title: string }) => l.title).sort()).toEqual(['aprovada', 'da equipe']);
+  });
+
   it('uma fonte fora do ar zera o bloco dela e nomeia tabela + requestId no log', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     fakeDb(

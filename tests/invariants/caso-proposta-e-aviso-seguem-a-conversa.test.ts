@@ -46,8 +46,10 @@ const DA_EMPRESA = [
   "organization", "plano", "ai_budget", "ai_agent", "ai_provider_credential", "ai_knowledge_source",
   "cache_hit_ratio", "followup_flow", "automation_rule_run", "job_queue", "cron_jobs", "channel_session",
   "number_health", "numero_mudo", "janela_de_envio_fechada", "agenda_reminder_sender", "catalog_feed_source",
-  "hotelaria_propriedade", "hotelaria_reserva",
+  "hotelaria_propriedade",
 ];
+/** De manager ou acima: a reserva leva o nome do hóspede, e a anotação pendente é da gestão, que a aprova. */
+const DA_GESTAO = ["hotelaria_reserva", "org_memory_entry"];
 const AVISO = {
   daConversa: id(91), doCaso: id(92), daProposta: id(93), daOrg: id(94),
   daAna: id(95), doBruno: id(96), conversaApagada: id(97), pessoalDaConversa: id(98),
@@ -200,8 +202,9 @@ describe("avisos da Central", () => {
     expect(quemVe("contact", CONTATO_SOLTO)).toEqual([1, 1, 1]);
   });
 
-  it("os tipos da empresa são de todos; tipo que a policy não conhece, de manager ou acima", () => {
+  it("os tipos da empresa são de todos; reserva de hotel e tipo que a policy não conhece, de manager ou acima", () => {
     for (const tipo of [...DA_EMPRESA, null]) expect(quemVe(tipo, id(109)), String(tipo)).toEqual([1, 1, 1]);
+    for (const tipo of DA_GESTAO) expect(quemVe(tipo, id(109)), tipo).toEqual([0, 0, 1]);
     expect(quemVe("tipo_novo", id(109))).toEqual([0, 0, 1]);
     expect(quemVe("tipo_novo", null)).toEqual([0, 0, 1]);
     expect(quemVe("tipo_novo", id(109), ANA)).toEqual([1, 0, 0]);
@@ -217,7 +220,7 @@ describe("avisos da Central", () => {
   });
 
   it("todo tipo com destino na Central está classificado aqui", () => {
-    const classificados = [...DA_EMPRESA, ...Object.keys(FICHAS), "conversation", "agent_case", "proposal"];
+    const classificados = [...DA_EMPRESA, ...DA_GESTAO, ...Object.keys(FICHAS), "conversation", "agent_case", "proposal"];
     expect(Object.keys(REFERENCIAS_DE_AVISO).filter((t) => !classificados.includes(t))).toEqual([]);
   });
 

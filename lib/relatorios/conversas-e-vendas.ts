@@ -129,8 +129,10 @@ export async function consultarConversasEVendas(
     `with conversas as (
       select * from (${conversasDoPeriodoSql}) c where $7 = 'todas' or c.origem = $7
     ), contatos as (
-      select contact_id, min(created_at) as primeira_conversa, origem
-      from conversas group by contact_id, origem
+      -- Uma linha por contato, na origem da primeira conversa dele no recorte: cada conversa pode
+      -- ter a sua origem, e agrupar por ela somaria a mesma venda uma vez em cada uma.
+      select distinct on (contact_id) contact_id, created_at as primeira_conversa, origem
+      from conversas order by contact_id, created_at
     ), funil as (
       select c.contact_id, true as negociou,
         bool_or(n.status = 'won' and n.closed_at >= $2 and n.closed_at < $3) as converteu

@@ -35,6 +35,11 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/messaging/media/url-de-midia-externa", () => ({
   assertUrlDeMidiaSegura: vi.fn(async () => undefined),
 }));
+// O salto de rede conecta no endereço conferido e tem teste próprio
+// (saida-conecta-no-endereco-conferido.test.ts); aqui ele é o `fetch` do caso.
+vi.mock("@/lib/messaging/media/nota-de-voz-por-url", () => ({
+  buscarUmSalto: (alvo: string, signal: AbortSignal) => fetch(alvo, { redirect: "manual", signal }),
+}));
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const URL_A = "https://cdn.revenda.test/fone/frente.jpg";
