@@ -154,7 +154,7 @@ describe("TeamMembersClient — revogar acesso", () => {
     await user.click(await screen.findByRole("button", { name: "Ações" }));
     await user.click(await screen.findByRole("menuitem", { name: "Revogar acesso" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent(
-      "Os contatos pessoais dessa pessoa ficam sem dono: gerente e administrador poderão desmarcá-los ou assumi-los e, com isso, ler as conversas.",
+      "Os contatos pessoais dessa pessoa ficam sem dono: gerente e administrador poderão desmarcá-los, e as conversas voltam a aparecer para a equipe.",
     );
   });
 });
