@@ -5,8 +5,8 @@ titulo: Token de API não lê nem altera contato marcado como pessoal
 ---
 
 Contato marcado como pessoal é lido só pela pessoa que o marcou, e um token de API não é uma pessoa.
-A regra vale para o contato e para conversa, negócio, proposta, tarefa, demanda, retorno, compromisso,
-comanda, reserva, saldo de fidelidade e ficha de módulo ligados a ele. Você não precisa fazer nada, e as telas não mudam.
+A regra vale para a ficha do contato e, nos pontos listados abaixo, para o que está ligado a ela.
+Você não precisa fazer nada, e as telas não mudam.
 
 Se você tem uma integração que usa a API com token, conte com estas respostas:
 
@@ -15,13 +15,18 @@ Se você tem uma integração que usa a API com token, conte com estas respostas
   `PATCH /leads/<id>` e as consultas ligadas a um contato, como `/contacts/<id>/compras` e
   `/contacts/<id>/proposals`, que com id inexistente respondem `404`, e não uma lista vazia.
   Alterar, apagar ou decidir uma proposta que não existe também responde `404`.
-- **Nas listas** desses itens: a linha não vem. `GET /contacts?pessoais=true` devolve uma lista vazia.
-  Nas comandas, atividades, reservas e fichas de módulo a página pode vir com menos linhas do que o
-  limite pedido: siga pelo cursor ou pelo total, não pelo tamanho da página.
-- **Nos destinatários de campanha**: a linha vem sem o nome do contato.
-- **Com o id no corpo do pedido**, ao juntar contatos, marcar compromisso, criar tarefa ou proposta e
-  testar um agente: a mesma resposta de um id que não existe. Criar negócio e enviar mensagem para
-  esse contato respondem `403`, com o texto "Contato marcado como pessoal.".
+- **Nas listas** de contatos, conversas, negócios, propostas, tarefas, demandas, retornos, compromissos,
+  comandas, atividades, reservas, fichas de módulo, retomadas de negócio, destinatários de campanha e
+  contratos de honorários: a linha não vem. `GET /contacts?pessoais=true` devolve uma lista vazia.
+  Em algumas delas a página pode vir com menos linhas do que o limite pedido, ou até vazia: siga pelo
+  cursor ou pelo total, não pelo tamanho da página.
+- **Nos contratos de honorários**: as parcelas do contrato de um negócio de contato pessoal respondem `404`.
+- **Na lista de exclusão de campanhas**: a linha de um contato pessoal não vem, e criar ou apagar uma
+  responde `404`. A linha que não aponta para nenhum contato vem com `reason` nulo.
+- **Com o id no corpo do pedido**, ao juntar contatos, dispensar uma duplicata, marcar compromisso (pelo
+  contato ou pela conversa), abrir conversa, criar tarefa ou proposta e testar um agente: a mesma
+  resposta de um id que não existe. Criar negócio, enviar mensagem e abrir conversa pelo telefone desse
+  contato respondem `403`, com o texto "Contato marcado como pessoal.".
 - **No histórico de uma conversa**, em `/conversations/<id>/messages`: `404 not_found`, igual a uma
   conversa que não existe.
 - **No saldo de fidelidade**: saldo zero e extrato vazio, igual a um contato sem movimento.
@@ -31,7 +36,11 @@ Se você tem uma integração que usa a API com token, conte com estas respostas
   `/imports/<id>`, a linha ligada a contato pessoal não vem nem entra nas contagens, e a que ficou de fora
   por já existir um contato vem com `raw_data` e `normalized_data` nulos. Acrescentar etiquetas pela
   planilha não altera a ficha pessoal: ela conta como duplicada pulada.
-- **Nas execuções de automação**: a execução ligada a um contato pessoal não vem.
+- **Nas execuções de automação e da IA**: a execução ligada a um contato pessoal não vem. Isso inclui as
+  execuções de um agente, o registro de cada resposta e as decisões do roteador.
+- **No relatório de faturamento**: o contato pessoal não aparece em `por_cliente`. Os totais são os da empresa.
+- **No andamento da importação do histórico de um número**: `erro` traz só o código do erro. O estado
+  interno da rodada (`cursor`) não sai na resposta, com token ou não.
 - **Ao desligar um contato pessoal de um negócio**: `removido: false`, igual a um contato sem vínculo.
 - **Nas métricas** lidas por token: algumas contagens deixam de fora o que é de contato pessoal e podem
   ficar abaixo do número da tela.
