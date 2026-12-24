@@ -769,6 +769,16 @@ describe("POST /campaigns/preview — prévia do público, sem gravar", () => {
     expect(cadeiasDeEscrita(falso.cadeias)).toEqual([]);
   });
 
+  it("contato pessoal entra na contagem e não aparece na amostra, qualquer que seja o motivo de sair", async () => {
+    tokenDe(ORG_A, TOKEN_A, "manager");
+    for (const is_blocked of [false, true]) {
+      Object.assign(falso.linhas.contacts!.find((c) => c.id === CONTATO_A)!, { is_personal: true, is_blocked });
+      const res = await rotaPrevia.POST(reqJson({ audience_filter: PUBLICO_DA_PREVIA, message_body: "Olá" }, TOKEN_A));
+      const corpo = await corpoDe<{ data: { total: number; amostra: unknown[] } }>(res);
+      expect(corpo.data).toMatchObject({ total: 1, amostra: [] });
+    }
+  });
+
   it("token de B com o contato de A em incluir_contatos não vê esse contato na prévia", async () => {
     tokenDe(ORG_B, TOKEN_B, "manager");
     const res = await rotaPrevia.POST(

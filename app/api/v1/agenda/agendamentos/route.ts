@@ -34,6 +34,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 import { amigoBookingContextSchema } from "@/lib/amigo/agenda";
@@ -519,6 +520,13 @@ async function despachar<T>(
     // (`i18n-espanhol-cobre-a-tela` proíbe a forma). Traduzir de verdade pede
     // a frase no dicionário, como qualquer outra mensagem de erro.
     return fail("forbidden_role", RECUSA_DO_COMPARECIMENTO, 403, { requestId });
+  }
+
+  // Contato pessoal responde ao token como contato que não existe. Fica aqui, e não no handler, para
+  // valer nos três caminhos de marcar: serviço, Amigo e agenda local.
+  const contatoDoCorpo = (parsed.data as { contact_id?: unknown }).contact_id;
+  if (authz.via === "token" && (await pessoaisEntre(organizationId, "contacts", [contatoDoCorpo])).size > 0) {
+    return fail("not_found", t("Contato não encontrado."), 404, { requestId });
   }
 
   try {

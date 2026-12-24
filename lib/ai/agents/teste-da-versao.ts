@@ -28,6 +28,7 @@ import { somarCustoDoRunDePrevia } from "@/lib/ai/agents/custo-do-run-de-previa"
 import { codigo } from "@/lib/agent-engine/agent/recibo-do-traco";
 import { requestTurnDeps } from "@/lib/agent-engine/agent/request-deps";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
+import { contatoEhPessoal } from "@/lib/inbox/contato-e-pessoal";
 import { logger } from "@/lib/logger";
 import { LlmConteudoBloqueadoError } from "@/lib/agent-engine/edge/llm/conteudo-bloqueado";
 
@@ -169,7 +170,12 @@ export async function testarVersaoDoAgente(
   const contatoDoTeste = pedido.contact_id
     ? await resolverContatoDoTeste(admin, organizationId, pedido.contact_id)
     : null;
-  if (pedido.contact_id && !contatoDoTeste)
+  // Só pessoa testa com contato pessoal: para token e agente ele responde como indisponível.
+  const alheioAoAtor =
+    args.ator.userId === null &&
+    !!contatoDoTeste &&
+    (await contatoEhPessoal(admin, organizationId, contatoDoTeste.id));
+  if (pedido.contact_id && (!contatoDoTeste || alheioAoAtor))
     return { ok: false, codigo: "not_found", mensagem: "Contato não disponível para este teste.", traduzivel: true, status: 404 };
 
   const startedAt = new Date();

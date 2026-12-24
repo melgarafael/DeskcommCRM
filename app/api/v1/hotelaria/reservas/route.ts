@@ -33,6 +33,7 @@ import { hotelariaLigada } from "@/lib/hotelaria/modulo";
 import { propriedadeDaOrganizacao } from "@/lib/hotelaria/propriedade";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -266,7 +267,12 @@ export async function GET(req: NextRequest): Promise<Response> {
     }
     for (const p of (dadosDasPropriedades ?? []) as Array<{ id: string; nome: string }>) nomes.set(p.id, p.nome);
   }
-  const comNome = pagina.map((r) => ({ ...r, propriedade_nome: nomes.get(r.propriedade_id) ?? null }));
+  // Token não lê reserva de contato pessoal. O cursor sai da página lida, para a próxima não pular linha.
+  const visiveis =
+    authz.via === "token"
+      ? await semLinhasPessoais(organizationId, pagina, { contact_id: "contacts", lead_id: "crm_leads" })
+      : pagina;
+  const comNome = visiveis.map((r) => ({ ...r, propriedade_nome: nomes.get(r.propriedade_id) ?? null }));
   return ok(comNome, {
     requestId,
     meta: { cursor: temMais && ultima ? codificarCursor({ c: ultima.chegada, i: ultima.id }) : null, has_more: temMais },

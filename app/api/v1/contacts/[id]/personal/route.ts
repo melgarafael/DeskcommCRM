@@ -501,7 +501,9 @@ export async function POST(req: NextRequest, ctx: Context): Promise<Response> {
   efeitos.trechos_de_rag_removidos = (trechosRemovidos as number | null) ?? 0;
 
   if (eraPessoal) {
-    return ok({ contact: marcado, effects: efeitos }, { requestId });
+    // Repetir a marca por token reaplica os efeitos, e a resposta não traz a ficha.
+    const contact = authz.via === "token" ? { id: marcado.id, is_personal: marcado.is_personal } : marcado;
+    return ok({ contact, effects: efeitos }, { requestId });
   }
 
   // 7) Espelha o registro do desbloqueio (`unblock/route.ts`): mesmo

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { COLUNA_DA_MARCA_POR_TABELA } from "@/lib/supabase/sem-pessoal";
 
 /**
  * O contato está marcado como pessoal?
@@ -25,4 +26,52 @@ export async function contatoEhPessoal(
     return data as { is_personal?: boolean } | null;
   };
   return ((await ler(supabase)) ?? (await ler(createAdminClient())))?.is_personal === true;
+}
+
+/** Quantos ids vão em cada consulta: o `.in` viaja no endereço, que tem tamanho máximo. */
+const IDS_POR_CONSULTA = 100;
+
+/**
+ * Dos `ids` de `tabela`, os que são de contato pessoal. Para rota que responde a token por um caminho
+ * que não passa pelo cliente recortado dele (`lib/supabase/sem-pessoal.ts`): RPC, SQL direto ou tabela
+ * fora do recorte. Lança se a leitura falha: sem saber a marca, não há resposta.
+ */
+export async function pessoaisEntre(
+  organizationId: string,
+  tabela: string,
+  ids: Iterable<unknown>,
+): Promise<Set<string>> {
+  const coluna = COLUNA_DA_MARCA_POR_TABELA.get(tabela);
+  if (!coluna) throw new Error(`tabela sem marca de contato pessoal: ${tabela}`);
+  const unicos = [...new Set(ids)].filter((id): id is string => typeof id === "string" && id !== "");
+  const pessoais = new Set<string>();
+  for (let i = 0; i < unicos.length; i += IDS_POR_CONSULTA) {
+    const { data, error } = await createAdminClient()
+      .from(tabela)
+      .select("id")
+      .eq("organization_id", organizationId)
+      .eq(coluna, true)
+      .in("id", unicos.slice(i, i + IDS_POR_CONSULTA));
+    if (error) throw new Error(error.message);
+    for (const linha of (data ?? []) as Array<{ id: string }>) pessoais.add(linha.id);
+  }
+  return pessoais;
+}
+
+/**
+ * As `linhas` sem as de contato pessoal. `vinculos` diz que coluna da linha aponta para que tabela:
+ * `{ contact_id: "contacts", lead_id: "crm_leads" }`. Basta um vínculo pessoal para a linha sair.
+ */
+export async function semLinhasPessoais<T extends object>(
+  organizationId: string,
+  linhas: T[],
+  vinculos: Record<string, string>,
+): Promise<T[]> {
+  let restantes = linhas;
+  for (const [coluna, tabela] of Object.entries(vinculos)) {
+    const valor = (linha: T) => (linha as Record<string, unknown>)[coluna];
+    const pessoais = await pessoaisEntre(organizationId, tabela, restantes.map(valor));
+    restantes = restantes.filter((linha) => !pessoais.has(String(valor(linha))));
+  }
+  return restantes;
 }
