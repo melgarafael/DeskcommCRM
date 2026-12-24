@@ -4601,8 +4601,6 @@ revoke update, delete, truncate on table public.api_audit_log from public, anon,
 
 
 
-GRANT ALL ON TABLE "public"."api_tokens" TO "anon";
-GRANT ALL ON TABLE "public"."api_tokens" TO "authenticated";
 GRANT ALL ON TABLE "public"."api_tokens" TO "service_role";
 
 
@@ -90653,7 +90651,7 @@ begin
     public.hotelaria_recebimentos to service_role;
   grant select on public.hotelaria_reservas, public.hotelaria_recebimentos to authenticated;
   grant select (id, organization_id, nome, fuso, horario_checkin, horario_checkout, link_de_avaliacao,
-    channel_session_id, adaptador, path_token, mapeamento, etapa_por_status, capturando_amostra,
+    channel_session_id, adaptador, mapeamento, etapa_por_status, capturando_amostra,
     amostra_em, funil_id, ativa, falhas_seguidas, ultimo_recebimento_em, ultimo_erro, ultimo_erro_em,
     ultima_sincronizacao_em, created_by, created_at, updated_at)
     on public.hotelaria_propriedades to authenticated;
@@ -100863,6 +100861,8 @@ grant execute on function public.fn_is_platform_admin_full() to authenticated, s
 -- Tabela nova no apêndice passa a precisar de `grant` próprio: o invariante acima
 -- reprova a que nascer sem ele e sem entrada na lista de exceções.
 
+-- `calendar_connections`, `external_db_connections`, `voip_trunk_settings` e
+-- `webhook_sources` guardam segredo: o privilégio delas é por coluna, no bloco da 9794.
 do $grants_9037$
 begin
   -- authenticated com as quatro: a RLS tem policy permissiva para cada comando.
@@ -100894,8 +100894,6 @@ begin
   grant select, insert, update, delete on table public.demanda_conversas to authenticated, service_role;
   revoke all on table public.demandas from anon, authenticated, service_role;
   grant select, insert, update, delete on table public.demandas to authenticated, service_role;
-  revoke all on table public.external_db_connections from anon, authenticated, service_role;
-  grant select, insert, update, delete on table public.external_db_connections to authenticated, service_role;
   revoke all on table public.financial_accounts from anon, authenticated, service_role;
   grant select, insert, update, delete on table public.financial_accounts to authenticated, service_role;
   revoke all on table public.financial_entries from anon, authenticated, service_role;
@@ -100916,10 +100914,6 @@ begin
   grant select, insert, update, delete on table public.recurring_entries to authenticated, service_role;
   revoke all on table public.voice_calls from anon, authenticated, service_role;
   grant select, insert, update, delete on table public.voice_calls to authenticated, service_role;
-  revoke all on table public.voip_trunk_settings from anon, authenticated, service_role;
-  grant select, insert, update, delete on table public.voip_trunk_settings to authenticated, service_role;
-  revoke all on table public.webhook_sources from anon, authenticated, service_role;
-  grant select, insert, update, delete on table public.webhook_sources to authenticated, service_role;
 
   -- A única exceção à régua: a RLS só tem policy permissiva de select, mas
   -- `tests/invariants/webhooks-rls.test.ts` mede a recusa da escrita direta
@@ -100937,9 +100931,6 @@ begin
   revoke all on table public.calendar_connection_calendars from anon, authenticated, service_role;
   grant select on table public.calendar_connection_calendars to authenticated;
   grant select, insert, update, delete on table public.calendar_connection_calendars to service_role;
-  revoke all on table public.calendar_connections from anon, authenticated, service_role;
-  grant select on table public.calendar_connections to authenticated;
-  grant select, insert, update, delete on table public.calendar_connections to service_role;
   revoke all on table public.calendar_resources from anon, authenticated, service_role;
   grant select on table public.calendar_resources to authenticated;
   grant select, insert, update, delete on table public.calendar_resources to service_role;
@@ -107965,6 +107956,54 @@ begin
   end loop;
 end
 $sem_endereco_nem_segredo$;
+
+-- As travas do suporte acompanham o privilégio: tabela sem escrita da sessão não as leva.
+do $travas$ begin perform public.fn_aplicar_travas_de_suporte(); end $travas$;
+
+notify pgrst, 'reload schema';
+
+-- ---- segredo de token e de conexão fica no servidor (migration 9794) ----
+-- Espelho de supabase/migrations/20261223110000_9794_segredo_de_token_e_conexao_fica_no_servidor.sql.
+-- `fn_hotelaria_provisionar()` é definida uma vez, no lugar dela acima. No FIM do arquivo de
+-- propósito: a lista de colunas sai do catálogo, e colunas destas tabelas nascem em blocos acima.
+-- O token de API é criado e revogado pelas rotas, que conferem o papel de administrador
+-- e gravam pelo cliente de serviço. A sessão lê coluna a coluna, menos o que é segredo.
+-- As policies ficam: a de leitura decide a linha.
+--
+-- ⚠️ REGRA PARA QUEM VEM DEPOIS: coluna nova nestas tabelas leva, na mesma migration e no
+-- mesmo bloco do baseline, `grant select (<coluna>) on public.<tabela> to authenticated`.
+-- Segredo fica SEM o grant: o nome termina em `_encrypted`, `_iv`, `_tag` ou `_hash`,
+-- porque este bloco roda a cada atualização e concede todo o resto.
+do $segredo_no_servidor$
+declare
+  v_tabela text;
+  v_sessao_escreve boolean;
+  v_colunas text;
+begin
+  for v_tabela, v_sessao_escreve in values
+    ('api_tokens', false), ('calendar_connections', false),
+    ('external_db_connections', true), ('voip_trunk_settings', true), ('webhook_sources', true)
+  loop
+    select string_agg(quote_ident(a.attname), ', ' order by a.attnum)
+      into v_colunas
+      from pg_attribute a
+     where a.attrelid = format('public.%I', v_tabela)::regclass
+       and a.attnum > 0
+       and not a.attisdropped
+       and a.attname !~ '_(encrypted|iv|tag|hash)$';
+    execute format('revoke all on table public.%I from public, anon, authenticated', v_tabela);
+    execute format('grant select (%s) on public.%I to authenticated', v_colunas, v_tabela);
+    if v_sessao_escreve then
+      execute format('grant insert, update, delete on table public.%I to authenticated', v_tabela);
+    end if;
+  end loop;
+
+  revoke all on table public.api_tokens, public.calendar_connections, public.external_db_connections,
+    public.voip_trunk_settings, public.webhook_sources from service_role;
+  grant select, insert, update, delete on table public.api_tokens, public.calendar_connections,
+    public.external_db_connections, public.voip_trunk_settings, public.webhook_sources to service_role;
+end
+$segredo_no_servidor$;
 
 -- As travas do suporte acompanham o privilégio: tabela sem escrita da sessão não as leva.
 do $travas$ begin perform public.fn_aplicar_travas_de_suporte(); end $travas$;

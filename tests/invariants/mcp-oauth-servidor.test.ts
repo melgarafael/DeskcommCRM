@@ -182,8 +182,10 @@ describe("troca do código (authorization_code + PKCE)", () => {
   });
 
   it("isolamento: a RLS de api_tokens mostra a conexão ao admin dono e a ninguém da vizinha", () => {
-    expect(contarSob(ADMIN_X, `select count(*) from public.api_tokens where token_hash = ${h("dsk_t_ok")}`)).toBe("1");
-    expect(contarSob(ADMIN_Y, `select count(*) from public.api_tokens where token_hash = ${h("dsk_t_ok")}`)).toBe("0");
+    // A sessão não lê o hash (9794): o `id` sai do servidor.
+    const id = sql(`select id from public.api_tokens where token_hash = ${h("dsk_t_ok")};`);
+    expect(contarSob(ADMIN_X, `select count(*) from public.api_tokens where id = '${id}'`)).toBe("1");
+    expect(contarSob(ADMIN_Y, `select count(*) from public.api_tokens where id = '${id}'`)).toBe("0");
   });
 
   it("reuso do código: recusa e REVOGA o que ele emitiu (OAuth 2.1 §4.1.3)", () => {
