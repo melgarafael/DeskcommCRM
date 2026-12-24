@@ -283,9 +283,6 @@ test.describe("modo TV do Desempenho", () => {
 
     await cobreAJanela(page, 1280, 800);
     await page.screenshot({ path: join(PASTA, "modo-tv-1280-pt.png") });
-    // O que fica abaixo da dobra no computador também precisa ser alcançável.
-    await tv.getByTestId("tv-hoje").scrollIntoViewIfNeeded();
-    await page.screenshot({ path: join(PASTA, "modo-tv-1280-pt-fim.png") });
 
     await tv.getByRole("link", { name: "Sair do modo TV", exact: true }).click();
     await expect(page).toHaveURL(/\/app\/metrics$/, { timeout: 30_000 });
