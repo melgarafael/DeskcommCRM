@@ -3,13 +3,13 @@
 Medido no código em setembro de 2026 (v1.17.0). Nomes de tabela e coluna são os reais do
 `supabase/baseline.sql`.
 
-## Três "handoffs", três números
+## "Handoffs": a conta de cada tela
 
 | onde | conta o quê |
 |---|---|
-| Uso e orçamento | só `event_log.event_type = 'ai.handoff_triggered'` (runtime legado) |
-| Evolução da IA | `agent_inbox_items.kind = 'handoff'` (motor atual) **mais** o `event_log` acima |
-| Desempenho › Atrito | `crm_lead_activities.type = 'handoff_triggered'` |
+| Uso e orçamento | `passagens_de_atendimento`, uma por episódio (`fn_passagens_para_pessoa`) |
+| Evolução da IA | `agent_inbox_items.kind = 'handoff'` (motor atual) **mais** `event_log.event_type = 'ai.handoff_triggered'` (runtime legado) |
+| Desempenho › Atrito | a mesma conta de Uso (`fn_passagens_para_pessoa`) |
 
 Régua deste guia: **somar `agent_inbox_items` (motor atual) e `event_log` (legado)**, como a
 Evolução faz — e declarar. Handoff **não tem `agent_id`**: a atribuição por agente é um proxy pelo

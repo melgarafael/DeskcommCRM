@@ -17365,6 +17365,10 @@ export type Database = {
         Args: { p_conversation_id: string; p_organization_id: string };
         Returns: number;
       };
+      fn_passagens_para_pessoa: {
+        Args: { p_ate: string; p_desde: string; p_org: string };
+        Returns: Json;
+      };
       fn_passar_conversas_do_contato: {
         Args: { p_contact: string; p_dono: string; p_org: string };
         Returns: number;
