@@ -36,7 +36,7 @@ import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit, isServiceRoleConfigured } from "@/lib/audit";
 import { metadataDoModulo } from "@/lib/audit/ator-modulo";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { podeVerPessoal } from "@/lib/inbox/pessoal";
+import { COLUNAS_DA_MARCA, marcaPermite } from "@/lib/inbox/pessoal";
 import { assertOrgOperante } from "@/lib/organizacao/operante";
 import {
   CHANNEL_SESSION_REF_COLUMNS,
@@ -436,48 +436,26 @@ async function conferirConversaDoHistorico(
   // metade — a conversa abriria no cabeçalho e a thread viria vazia, que é pior
   // que o 404, porque parece que as mensagens sumiram.
   //
-  // Linha que não veio não é "não é pessoal": o cliente do token não traz a conversa
-  // pessoal, e a RLS não traz a de outra pessoa. Sem a linha, `false`: não há histórico
-  // a ler. Falha de leitura é 500, porque sem saber a marca não há resposta.
+  // A marca vem na própria linha da conversa (campos calculados, `COLUNAS_DA_MARCA`):
+  // responde também a quem alcança a conversa sem enxergar a ficha do contato. Sem a
+  // linha não há histórico a ler. Falha de leitura é 500: sem saber a marca não há resposta.
   //
-  // Duas consultas planas (sem embed, sem `maybeSingle`): o dublê do invariante
-  // de paginação traduz a cadeia em SQL literal e só modela esses métodos.
-  const { data: donas, error: erroDaConversa } = await supabase
+  // Consulta plana (sem embed, sem `maybeSingle`): o dublê do invariante de paginação
+  // traduz a cadeia em SQL literal e só modela esses métodos.
+  const { data: conversas, error } = await supabase
     .from("conversations")
-    .select("contact_id")
+    .select(COLUNAS_DA_MARCA)
     .eq("id", conversationId)
     .eq("organization_id", ctx.organization_id)
     .limit(1);
-  if (erroDaConversa) {
-    throw new ApiError(500, "internal_error", undefined, ctx.requestId, erroDaConversa.message);
+  if (error) {
+    throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
   }
-  if (!donas?.length) {
+  if (!conversas?.length) {
     if (confirmarConversa) throw conversaNaoEncontrada(ctx);
     return false;
   }
-  const contatoId = (donas as Array<{ contact_id?: string | null }>)[0]?.contact_id ?? null;
-  let contatoDaConversa: { is_personal?: boolean; personal_owner_user_id?: string | null } | null =
-    null;
-  if (contatoId) {
-    const { data: contato, error: erroDoContato } = await supabase
-      .from("contacts")
-      .select("is_personal, personal_owner_user_id")
-      .eq("id", contatoId)
-      .eq("organization_id", ctx.organization_id)
-      .limit(1);
-    if (erroDoContato) {
-      throw new ApiError(500, "internal_error", undefined, ctx.requestId, erroDoContato.message);
-    }
-    contatoDaConversa =
-      ((contato ?? []) as Array<{
-        is_personal?: boolean;
-        personal_owner_user_id?: string | null;
-      }>)[0] ?? null;
-    if (!contatoDaConversa) throw conversaNaoEncontrada(ctx);
-  }
-  if (!podeVerPessoal(ctx.actor, contatoDaConversa)) {
-    throw conversaNaoEncontrada(ctx);
-  }
+  if (!marcaPermite(ctx.actor, conversas[0])) throw conversaNaoEncontrada(ctx);
   return true;
 }
 
