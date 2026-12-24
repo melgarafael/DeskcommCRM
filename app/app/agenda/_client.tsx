@@ -660,8 +660,8 @@ export function AgendaClient({
   // `isError` junto, e não só `data`: sem ele a tela MENTE por default. O
   // `publicouHorarios={horarios?.publicou_horarios ?? true}` abaixo transforma
   // "a consulta falhou" em "publicou, só não tem vaga" — dias travados e aviso
-  // nenhum, que é exatamente o que uma instalação fresca produz (a rota devolve
-  // 422 porque ninguém está em `attendant_availability`).
+  // nenhum, que é exatamente o que uma jornada gravada em formato inválido
+  // produz (a rota responde com 422).
   const { data: disponibilidade, isError: horariosFalharam } = useHorariosLivres(
     !agendaExterna && marcando && tipo
       ? {
