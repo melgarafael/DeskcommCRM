@@ -126,6 +126,10 @@ html, body { margin: 0; height: 100%; background: #fff; color: #1f2937;
 .coleta input { box-sizing: border-box; width: 100%; padding: .55rem .7rem; border: 1px solid #d1d5db;
   border-radius: 8px; font: inherit; color: inherit; background: #fff; }
 .coleta input[aria-invalid="true"] { border-color: #b91c1c; }
+.coleta .dica { color: #4b5563; font-size: .75rem; }
+.coleta .telefone { display: flex; align-items: center; gap: .4rem; }
+.coleta .ddi { font-size: .9rem; color: #4b5563; }
+.coleta .ddi[hidden] { display: none; }
 .coleta span[role="alert"]:empty { display: none; }
 `;
 
@@ -185,6 +189,9 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
       telefone: config.coleta?.telefone ?? "opcional",
       email: config.coleta?.email ?? "opcional",
     },
+    // Empresa do Brasil: o visitante digita DDD + número e o script completa o +55. Nos outros
+    // idiomas não há um país só, e o telefone segue pedido com + e o código.
+    paisDoTelefone: idioma === "pt-BR" ? "BR" : null,
     versaoDoAviso: TEXTO_DO_AVISO_VERSAO,
     controlador: { razaoSocial: controlador.razaoSocial, politicaUrl: politica },
     // Ajustes da janela (Tarefa 10a): valores com padrao quando ausentes.

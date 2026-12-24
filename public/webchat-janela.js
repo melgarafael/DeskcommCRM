@@ -30,6 +30,8 @@
   var ROTA_MENSAGENS = "/api/v1/webchat/mensagens";
   var ROTA_EVENTOS = "/api/v1/webchat/eventos";
   var TELEFONE_INTERNACIONAL = /^\+[0-9]{8,15}$/;
+  /** DDD (dois dígitos, sem zero) e celular de 9 dígitos com 9 na frente, ou fixo de 8. */
+  var TELEFONE_BR = /^[1-9][1-9](9[0-9]{8}|[2-5][0-9]{7})$/;
   var SEPARADORES_DO_TELEFONE = /[\s().-]/g;
   var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   var POLITICA_HTTP = /^https?:\/\/\S+$/i;
@@ -217,12 +219,61 @@
     return modo === "oculto" || modo === "obrigatorio" ? modo : "opcional";
   }
 
+  /** Os dígitos do número nacional: sem o zero de tronco e sem o 55 de quem o digitou sem o +. */
+  function digitosNacionaisBR(texto) {
+    var digitos = texto.replace(/\D/g, "").replace(/^0+/, "");
+    if ((digitos.length === 12 || digitos.length === 13) && digitos.slice(0, 2) === "55") {
+      return digitos.slice(2);
+    }
+    return digitos;
+  }
+
+  /** `(11) 99999-9999` enquanto a pessoa digita. Com + na frente é outro país: fica como está. */
+  function mascararTelefoneBR(texto) {
+    var valor = String(texto == null ? "" : texto);
+    if (valor.trim().charAt(0) === "+") return valor;
+    var digitos = digitosNacionaisBR(valor);
+    if (digitos.length <= 2) return digitos;
+    var resto = digitos.slice(2);
+    var corte = resto.length > 8 ? 5 : 4;
+    var numero = resto.length > corte ? resto.slice(0, corte) + "-" + resto.slice(corte) : resto;
+    return "(" + digitos.slice(0, 2) + ") " + numero;
+  }
+
+  /** O telefone em formato internacional, ou nulo. Só com `pais` "BR" o +55 é completado. */
+  function telefoneInternacional(bruto, pais) {
+    var limpo = bruto.replace(SEPARADORES_DO_TELEFONE, "");
+    if (TELEFONE_INTERNACIONAL.test(limpo)) return limpo;
+    if (pais !== "BR" || !/^[0-9]+$/.test(limpo)) return null;
+    var nacional = digitosNacionaisBR(limpo);
+    return TELEFONE_BR.test(nacional) ? "+55" + nacional : null;
+  }
+
+  /** Reescreve o campo com a máscara, com o cursor depois do mesmo dígito em que estava. */
+  function aplicarMascara(entrada) {
+    var antes = entrada.value;
+    var depois = mascararTelefoneBR(antes);
+    if (depois === antes) return;
+    var cursor = entrada.selectionStart;
+    var noFim = cursor === null || cursor >= antes.length;
+    var faltam = noFim ? 0 : antes.slice(0, cursor).replace(/\D/g, "").length;
+    entrada.value = depois;
+    if (noFim) return;
+    var posicao = 0;
+    while (posicao < depois.length && faltam > 0) {
+      if (/\d/.test(depois.charAt(posicao))) faltam -= 1;
+      posicao += 1;
+    }
+    entrada.setSelectionRange(posicao, posicao);
+  }
+
   /**
    * Confere o formulário de coleta. Campo oculto não entra. Obrigatório vazio recusa.
-   * Telefone só em formato internacional, depois de tirar separadores. E-mail com formato.
+   * Telefone sai em formato internacional: com `pais` "BR", DDD + número ganha o +55; sem país,
+   * só o que veio com +. E-mail com formato.
    * `contato` leva só o que foi preenchido, ou fica nulo.
    */
-  function validarColeta(valores, coleta) {
+  function validarColeta(valores, coleta, pais) {
     var erros = {};
     var contato = {};
     CAMPOS.forEach(function (campo) {
@@ -231,15 +282,16 @@
       var bruto = String(valores[campo] == null ? "" : valores[campo]).trim();
       var obrigatorio = modo === "obrigatorio";
       if (campo === "telefone") {
-        var limpo = bruto.replace(SEPARADORES_DO_TELEFONE, "");
-        if (limpo === "") {
+        var telefone = telefoneInternacional(bruto, pais);
+        if (bruto.replace(SEPARADORES_DO_TELEFONE, "") === "") {
           if (obrigatorio) erros[campo] = t("Informe seu telefone.");
-        } else if (!TELEFONE_INTERNACIONAL.test(limpo)) {
-          erros[campo] = t(
-            "Use o telefone com + e o código do país, por exemplo +55 11 99999-9999.",
-          );
+        } else if (telefone === null) {
+          erros[campo] =
+            pais === "BR"
+              ? t("Confira o telefone: DDD e número, por exemplo (11) 99999-9999.")
+              : t("Use o telefone com + e o código do país, por exemplo +55 11 99999-9999.");
         } else {
-          contato.telefone = limpo;
+          contato.telefone = telefone;
         }
       } else if (campo === "email") {
         if (bruto === "") {
@@ -716,6 +768,32 @@
       botao.focus();
     }
 
+    /** O telefone do Brasil: +55 à vista, exemplo no campo, máscara e a saída para outro país. */
+    function montarTelefoneBR(bloco, entrada, id) {
+      var linha = criar(doc, "div", "telefone", null);
+      var ddi = criar(doc, "span", "ddi", "+55");
+      var dica = criar(
+        doc,
+        "span",
+        "dica",
+        t("Com DDD. De outro país? Comece com + e o código do país."),
+      );
+      ddi.setAttribute("aria-hidden", "true");
+      dica.id = id + "-dica";
+      entrada.placeholder = "(11) 99999-9999";
+      entrada.setAttribute("aria-describedby", dica.id + " " + id + "-erro");
+      function atualizar() {
+        aplicarMascara(entrada);
+        ddi.hidden = entrada.value.trim().charAt(0) === "+";
+      }
+      entrada.addEventListener("input", atualizar);
+      atualizar();
+      linha.appendChild(ddi);
+      linha.appendChild(entrada);
+      bloco.appendChild(linha);
+      bloco.appendChild(dica);
+    }
+
     /* Passo 2: coleta, só com os campos que não estão ocultos. */
     function telaColeta() {
       mostrarPasso(true);
@@ -757,7 +835,11 @@
         erros[campo] = erro;
         var bloco = criar(doc, "div", null, null);
         bloco.appendChild(rotulo);
-        bloco.appendChild(entrada);
+        if (campo === "telefone" && config.paisDoTelefone === "BR") {
+          montarTelefoneBR(bloco, entrada, id);
+        } else {
+          bloco.appendChild(entrada);
+        }
         bloco.appendChild(erro);
         formulario.appendChild(bloco);
       });
@@ -773,7 +855,7 @@
           valores[campo] = entradas[campo].value;
         });
         estado.valoresColeta = valores;
-        var resultado = validarColeta(valores, config.coleta);
+        var resultado = validarColeta(valores, config.coleta, config.paisDoTelefone);
         var primeiroComErro = null;
         campos.forEach(function (campo) {
           erros[campo].textContent = resultado.erros[campo] || "";
@@ -1151,6 +1233,7 @@
       montarMensagem: montarMensagem,
       lerEventos: lerEventos,
       validarColeta: validarColeta,
+      mascararTelefoneBR: mascararTelefoneBR,
       normalizarContexto: normalizarContexto,
       iniciar: iniciar,
     };
