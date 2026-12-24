@@ -28,6 +28,9 @@ export async function contatoEhPessoal(
   return ((await ler(supabase)) ?? (await ler(createAdminClient())))?.is_personal === true;
 }
 
+/** Tabela sem campo de marca: a linha é pessoal quando o contato dela é. */
+const MARCA_VEM_DO_CONTATO: ReadonlySet<string> = new Set(["calendar_appointments"]);
+
 /** Quantos ids vão em cada consulta: o `.in` viaja no endereço, que tem tamanho máximo. */
 const IDS_POR_CONSULTA = 100;
 
@@ -42,18 +45,22 @@ export async function pessoaisEntre(
   ids: Iterable<unknown>,
 ): Promise<Set<string>> {
   const coluna = COLUNA_DA_MARCA_POR_TABELA.get(tabela);
-  if (!coluna) throw new Error(`tabela sem marca de contato pessoal: ${tabela}`);
+  if (!coluna && !MARCA_VEM_DO_CONTATO.has(tabela)) throw new Error(`tabela sem marca de contato pessoal: ${tabela}`);
   const unicos = [...new Set(ids)].filter((id): id is string => typeof id === "string" && id !== "");
   const pessoais = new Set<string>();
   for (let i = 0; i < unicos.length; i += IDS_POR_CONSULTA) {
-    const { data, error } = await createAdminClient()
+    let consulta = createAdminClient()
       .from(tabela)
-      .select("id")
-      .eq("organization_id", organizationId)
-      .eq(coluna, true)
-      .in("id", unicos.slice(i, i + IDS_POR_CONSULTA));
+      .select(coluna ? "id" : "id, contact_id")
+      .eq("organization_id", organizationId);
+    if (coluna) consulta = consulta.eq(coluna, true);
+    const { data, error } = await consulta.in("id", unicos.slice(i, i + IDS_POR_CONSULTA));
     if (error) throw new Error(error.message);
-    for (const linha of (data ?? []) as Array<{ id: string }>) pessoais.add(linha.id);
+    const linhas = (data ?? []) as unknown as Array<{ id: string; contact_id?: string | null }>;
+    const contatos = coluna
+      ? null
+      : await pessoaisEntre(organizationId, "contacts", linhas.map((l) => l.contact_id));
+    for (const l of linhas) if (!contatos || contatos.has(String(l.contact_id))) pessoais.add(l.id);
   }
   return pessoais;
 }

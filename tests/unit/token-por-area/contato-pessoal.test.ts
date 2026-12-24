@@ -20,6 +20,7 @@ import { GET as pendentes } from "@/app/api/v1/financeiro/comandas/pendentes/rou
 import { GET as comandas } from "@/app/api/v1/financeiro/comandas/route";
 import { GET as reservas } from "@/app/api/v1/hotelaria/reservas/route";
 import { GET as fichas } from "@/app/api/v1/modulos/[modulo]/[objeto]/route";
+import { DELETE as desligarContato } from "@/app/api/v1/leads/[id]/contatos-relacionados/route";
 import { GET as prospeccao } from "@/app/api/v1/prospecting/route";
 import { GET as atividades } from "@/app/api/v1/reports/activities/route";
 import { marcarAgendamentoHandler } from "@/app/api/v1/agenda/agendamentos/_handler";
@@ -152,7 +153,8 @@ describe("pessoaisEntre", () => {
     const quebrada = { select: () => quebrada, eq: () => quebrada, in: async () => ({ data: null, error: { message: "fora do ar" } }) };
     vi.mocked(createAdminClient).mockReturnValue({ from: () => quebrada } as never);
     await expect(pessoaisEntre(ORG, "contacts", [COMUM])).rejects.toThrow("fora do ar");
-    await expect(pessoaisEntre(ORG, "calendar_appointments", [COMUM])).rejects.toThrow("sem marca");
+    await expect(pessoaisEntre(ORG, "calendar_appointments", [COMUM])).rejects.toThrow("fora do ar");
+    await expect(pessoaisEntre(ORG, "messages", [COMUM])).rejects.toThrow("sem marca");
   });
 });
 
@@ -181,6 +183,32 @@ describe("juntar contatos", () => {
     expect((await pedir(COMUM, OUTRO_COMUM)).status).toBe(200);
     expect((await pedir(COMUM, PESSOAL, true)).status).toBe(200);
     expect(falso.rpcs.map((r) => r.nome)).toEqual(["fn_mesclar_contatos", "fn_mesclar_contatos"]);
+  });
+});
+
+describe("desligar contato de um negócio", () => {
+  const vinculo = (target_id: string) => ({
+    lead_id: NEGOCIO_COMUM,
+    target_kind: "contact",
+    link_kind: "related",
+    target_id,
+  });
+  const desligar = async (contato: string, sessao = false) => {
+    const res = await desligarContato(
+      pedido(`leads/${NEGOCIO_COMUM}/contatos-relacionados?contact_id=${contato}`, "DELETE", undefined, sessao),
+      params({ id: NEGOCIO_COMUM }),
+    );
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { data: Linha }).data;
+  };
+
+  it("o pessoal responde como contato sem vínculo, e o vínculo fica; o comum e a pessoa desligam", async () => {
+    semear({ crm_lead_links: [vinculo(PESSOAL), vinculo(COMUM)] });
+    expect(await desligar(PESSOAL)).toEqual({ contact_id: PESSOAL, removido: false });
+    expect(await desligar(OUTRO_COMUM)).toEqual({ contact_id: OUTRO_COMUM, removido: false });
+    expect(await desligar(COMUM)).toEqual({ contact_id: COMUM, removido: true });
+    expect(falso.linhas.crm_lead_links!.map((l) => l.target_id)).toEqual([PESSOAL]);
+    expect(await desligar(PESSOAL, true)).toEqual({ contact_id: PESSOAL, removido: true });
   });
 });
 
@@ -239,6 +267,7 @@ describe("auditoria", () => {
   it("a linha de contato pessoal fica, sem o detalhe; a do comum sai inteira", async () => {
     semear({
       demandas: [{ id: id(30), contato_pessoal: true }],
+      calendar_appointments: [{ id: id(61), contact_id: PESSOAL }, { id: id(62), contact_id: COMUM }],
       api_audit_log: [
         linha(31, "contact", PESSOAL, { old_name: "Nome Reservado" }),
         linha(32, "crm_lead", NEGOCIO_PESSOAL, { title: "Negócio" }),
@@ -247,6 +276,9 @@ describe("auditoria", () => {
         linha(35, "contact", COMUM, { old_name: "Cliente" }),
         linha(36, "organization", "sem-uuid", { contact_id: 7 }),
         linha(37, "contact", null, null),
+        linha(38, "calendar_appointment", id(61), { reason: "Motivo" }),
+        linha(39, "sale", id(71), { appointment_id: id(61) }),
+        linha(40, "calendar_appointment", id(62), { reason: "Motivo" }),
       ],
     });
     const corpo = (await (await auditoria(pedido("audit"))).json()) as { data: Linha[] };
@@ -258,6 +290,9 @@ describe("auditoria", () => {
       [id(35), { old_name: "Cliente" }],
       [id(36), { contact_id: 7 }],
       [id(37), null],
+      [id(38), null],
+      [id(39), null],
+      [id(40), { reason: "Motivo" }],
     ]);
     expect(cadeiasForaDaOrganizacao(falso.cadeias, ORG)).toEqual([]);
 
@@ -289,15 +324,16 @@ describe("relatório de atividades", () => {
 });
 
 describe("comandas", () => {
-  const venda = (n: number, contact_id: string | null) => ({ id: id(n), contact_id, status: "finalized", total_cents: 10 });
+  const venda = (n: number, contact_id: string | null, appointment_id: string | null = null) => ({ id: id(n), contact_id, appointment_id, status: "finalized", total_cents: 10 });
   beforeEach(() =>
     semear({
-      sales: [venda(51, PESSOAL), venda(52, COMUM), venda(53, null)],
+      sales: [venda(51, PESSOAL), venda(52, COMUM), venda(53, null), venda(54, null, id(63)), venda(55, null, id(64))],
       sale_items: [],
       calendar_event_types: [],
-      calendar_appointments: [61, 62].map((n) => ({
+      // 61 e 62 esperam comanda; 63 e 64 já têm a delas (54 e 55).
+      calendar_appointments: [61, 62, 63, 64].map((n) => ({
         id: id(n),
-        contact_id: n === 61 ? PESSOAL : COMUM,
+        contact_id: n % 2 ? PESSOAL : COMUM,
         service_block: false,
         status: "completed",
         starts_at: ONTEM,
@@ -306,14 +342,14 @@ describe("comandas", () => {
   );
 
   it("a lista e a página não trazem a de contato pessoal; o total da página é o da empresa", async () => {
-    expect(idsDe(await (await comandas(pedido("financeiro/comandas"))).json())).toEqual([id(52), id(53)]);
+    expect(idsDe(await (await comandas(pedido("financeiro/comandas"))).json())).toEqual([id(52), id(53), id(55)]);
     const pagina = (await (await comandas(pedido("financeiro/comandas?page=1&per_page=20"))).json()) as {
       data: Linha[];
       meta: { total: number };
     };
-    expect(idsDe(pagina)).toEqual([id(52), id(53)]);
-    expect(pagina.meta.total).toBe(3);
-    expect(idsDe(await (await comandas(pedido("financeiro/comandas", "GET", undefined, true))).json())).toHaveLength(3);
+    expect(idsDe(pagina)).toEqual([id(52), id(53), id(55)]);
+    expect(pagina.meta.total).toBe(5);
+    expect(idsDe(await (await comandas(pedido("financeiro/comandas", "GET", undefined, true))).json())).toHaveLength(5);
   });
 
   it("o detalhe da de contato pessoal responde 404; as outras, 200", async () => {
@@ -321,6 +357,8 @@ describe("comandas", () => {
     expect((await ler(51)).status).toBe(404);
     expect((await ler(52)).status).toBe(200);
     expect((await ler(53)).status).toBe(200);
+    expect((await ler(54)).status).toBe(404);
+    expect((await ler(55)).status).toBe(200);
   });
 
   it("os atendimentos sem comanda não trazem o de contato pessoal", async () => {
@@ -357,6 +395,22 @@ describe("módulos", () => {
     expect(idsDe(pagina)).toEqual([id(81)]);
     expect(pagina.meta.has_more).toBe(true);
     expect(Buffer.from(pagina.meta.cursor, "base64url").toString()).toContain(id(82));
+
+    // Pedir pelo contato: o pessoal responde como contato sem reserva, e o comum traz a dele.
+    const doContato = async (contato: string, sessao = false) =>
+      (await (
+        await reservas(pedido(`hotelaria/reservas?contato_id=${contato}&limit=1`, "GET", undefined, sessao))
+      ).json()) as { data: Linha[]; meta: unknown };
+    semear({
+      hotelaria_propriedades: [{ id: id(80), nome: "Hotel" }],
+      hotelaria_reservas: [reserva(85, PESSOAL, null), reserva(86, PESSOAL, null), reserva(87, COMUM, null)],
+    });
+    const doPessoal = await doContato(PESSOAL);
+    expect(doPessoal.data).toEqual([]);
+    expect(doPessoal.meta).toMatchObject({ cursor: null, has_more: false });
+    expect(doPessoal.meta).toEqual((await doContato(id(99))).meta);
+    expect(idsDe(await doContato(COMUM))).toEqual([id(87)]);
+    expect(idsDe(await doContato(PESSOAL, true))).toEqual([id(85)]);
   });
 
   it("as fichas de um módulo saem sem as ligadas a contato pessoal", async () => {

@@ -30,7 +30,7 @@ import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-/** De onde sai o contato, o negócio ou a demanda de uma linha: o recurso dela e os ids da metadata. */
+/** De onde sai o contato de uma linha: o recurso dela e os ids da metadata. */
 const TABELA_DO_RECURSO: Readonly<Record<string, string>> = {
   contact: "contacts",
   contacts: "contacts",
@@ -45,6 +45,7 @@ const TABELA_DO_RECURSO: Readonly<Record<string, string>> = {
   demanda: "demandas",
   followup_enrollment: "followup_enrollments",
   cron_job: "cron_jobs",
+  calendar_appointment: "calendar_appointments",
 };
 const TABELA_DO_ID_NA_METADATA: Readonly<Record<string, string>> = {
   contact_id: "contacts",
@@ -52,6 +53,7 @@ const TABELA_DO_ID_NA_METADATA: Readonly<Record<string, string>> = {
   lead_id: "crm_leads",
   conversation_id: "conversations",
   demanda_id: "demandas",
+  appointment_id: "calendar_appointments",
 };
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 

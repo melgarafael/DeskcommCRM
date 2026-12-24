@@ -33,7 +33,7 @@ import { hotelariaLigada } from "@/lib/hotelaria/modulo";
 import { propriedadeDaOrganizacao } from "@/lib/hotelaria/propriedade";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
-import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
+import { pessoaisEntre, semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -214,6 +214,11 @@ export async function GET(req: NextRequest): Promise<Response> {
   const f = q.data;
   const cursor = f.cursor ? decodificarCursor(f.cursor) : null;
   if (f.cursor && !cursor) return fail("invalid_cursor", t("Cursor inválido."), 400, { requestId });
+
+  // Pedir pelo contato pessoal responde ao token como contato sem reserva, sem cursor.
+  if (authz.via === "token" && (await pessoaisEntre(organizationId, "contacts", [f.contato_id])).size > 0) {
+    return ok([], { requestId, meta: { cursor: null, has_more: false } });
+  }
 
   // Service role: a organização é a PRIMEIRA cláusula, sempre.
   const crescente = f.ordem === "chegada";

@@ -123,10 +123,13 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
-  // Token não lê comanda de contato pessoal. O total da página é o da empresa.
+  // Token não lê comanda de contato pessoal, seja o vínculo direto ou pelo compromisso. O total da página é o da empresa.
   const vendas =
     authz.via === "token"
-      ? await semLinhasPessoais(authz.organizationId, data ?? [], { contact_id: "contacts" })
+      ? await semLinhasPessoais(authz.organizationId, data ?? [], {
+          contact_id: "contacts",
+          appointment_id: "calendar_appointments",
+        })
       : (data ?? []);
   // Os itens vêm em lotes de comandas, e cada lote pagina por `range`: o PostgREST
   // corta toda resposta em `max_rows` (1000 linhas), e um `.in` sem paginação

@@ -70,10 +70,11 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     .maybeSingle();
 
   if (error) return fail("internal_error", error.message, 500, { requestId });
-  // Comanda de contato pessoal responde ao token como comanda que não existe.
+  // Comanda de contato pessoal, pelo vínculo direto ou pelo compromisso, responde ao token como comanda que não existe.
   const alheiaAoToken =
     authz.via === "token" &&
-    (await pessoaisEntre(authz.organizationId, "contacts", [data?.contact_id])).size > 0;
+    ((await pessoaisEntre(authz.organizationId, "contacts", [data?.contact_id])).size > 0 ||
+      (await pessoaisEntre(authz.organizationId, "calendar_appointments", [data?.appointment_id])).size > 0);
   if (!data || alheiaAoToken) {
     return fail("not_found", "Comanda não encontrada.", 404, { requestId });
   }

@@ -34,6 +34,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { loadAuthUser } from "@/lib/auth/server";
 import { extractBearer } from "@/lib/mcp/auth";
+import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createClient } from "@/lib/supabase/server";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
@@ -229,10 +230,16 @@ export async function DELETE(req: NextRequest, ctx: RouteCtx): Promise<Response>
     });
   }
 
+  // Contato pessoal responde ao token como contato sem vínculo com o negócio, e o vínculo fica.
+  const contactId = parsed.data.contact_id;
+  if (authz.via === "token" && (await pessoaisEntre(organizationId, "contacts", [contactId])).size > 0) {
+    return ok({ contact_id: contactId, removido: false }, { requestId });
+  }
+
   const r = await desligarContatoDoNegocio(supabase, {
     organizationId,
     leadId,
-    contactId: parsed.data.contact_id,
+    contactId,
     requestId,
     actorUserId: actor.type === "user" ? actor.id : null,
     actorApiTokenId: authz.apiTokenId ?? null,
