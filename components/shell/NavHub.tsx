@@ -102,7 +102,7 @@ export function NavHub({
 
       {/* Sem organização, `role` é null e nenhuma seção sobra: sem isto o hub
           fica só com o título, sem dizer o que falta nem onde ligar (#6449). */}
-      {role === null && !isPlatformAdmin && (
+      {role === null && (
         <AvisoSemOrganizacao
           idioma={locale}
           className="flex flex-col items-start gap-3 text-sm text-muted-foreground"
