@@ -35,6 +35,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 import { amigoBookingContextSchema } from "@/lib/amigo/agenda";
@@ -527,6 +528,11 @@ async function despachar<T>(
   const contatoDoCorpo = (parsed.data as { contact_id?: unknown }).contact_id;
   if (authz.via === "token" && (await pessoaisEntre(organizationId, "contacts", [contatoDoCorpo])).size > 0) {
     return fail("not_found", t("Contato não encontrado."), 404, { requestId });
+  }
+  const conversaDoCorpo = (parsed.data as { conversation_id?: string | null }).conversation_id;
+  if (authz.via === "token" && conversaDoCorpo) {
+    const fora = await conversaForaDoAlcance(supabase, authz, conversaDoCorpo, { requestId, t });
+    if (fora) return fora;
   }
 
   try {
