@@ -84,7 +84,7 @@
       "id": "rota",
       "lane": "conta",
       "label": "GET /api/v1/metrics/funil",
-      "sublabel": "app/api/v1/metrics/funil/route.ts · corpo inalterado",
+      "sublabel": "app/api/v1/metrics/funil/route.ts · mesmo formato",
       "type": "api",
       "dot": "blue"
     },
