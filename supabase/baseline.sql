@@ -108518,7 +108518,7 @@ $vinculos$;
 notify pgrst, 'reload schema';
 
 -- ---- a memória da IA é lida pela gestão (migration 9803) ----
--- Espelho de supabase/migrations/20261224150000_9803_memoria_da_ia_lida_pela_gestao.sql.
+-- Espelho de supabase/migrations/20261224150000_9803_memoria_lida_pela_gestao.sql.
 -- As telas da memória e das sugestões de melhoria do agente pedem `manager`; a leitura pela
 -- sessão pede o mesmo, ou quem administra a plataforma. O motor e as rotas de escrita usam o
 -- cliente de serviço. Restritiva: a policy `tenant_isolation_*_all` continua decidindo a
