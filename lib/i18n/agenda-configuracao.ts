@@ -1,5 +1,22 @@
 /** Textos fixos de apresentação; nomes de serviços não são chaves. */
 export const TEXTOS_AGENDA_CONFIGURACAO = {
+  "Se não der pelo WhatsApp, avisar por e-mail": { es: "Si no se puede por WhatsApp, avisar por correo" },
+  "Vale para o contato com e-mail na ficha, quando a empresa não tem número que possa enviar, o contato não tem telefone ou a reserva veio pelo chat do site, que ele já pode ter fechado. Se o chat for o canal escolhido acima, o lembrete sai por ele. O e-mail leva o mesmo texto do lembrete, com a sua marca.": {
+    es: "Vale para el contacto con correo en su ficha, cuando la empresa no tiene un número que pueda enviar, el contacto no tiene teléfono o la reserva llegó por el chat del sitio, que ya puede haber cerrado. Si el chat es el canal elegido arriba, el recordatorio sale por él. El correo lleva el mismo texto del recordatorio, con tu marca.",
+  },
+  "Para usar, configure antes o envio de e-mail desta empresa ou da instalação.": {
+    es: "Para usarlo, configura antes el envío de correo de esta empresa o de la instalación.",
+  },
+  "O lembrete por e-mail não foi enviado": { es: "El recordatorio por correo no se envió" },
+  "O serviço de e-mail recusou o envio, e este lembrete não será tentado de novo. Avise o cliente por outro meio e confira o e-mail da ficha e a configuração de envio.": {
+    es: "El servicio de correo rechazó el envío y este recordatorio no se intentará de nuevo. Avisa al cliente por otro medio y revisa el correo de la ficha y la configuración de envío.",
+  },
+  "Lembrete:": { es: "Recordatorio:" },
+  "Lembrete do seu compromisso": { es: "Recordatorio de tu cita" },
+  "Entrar na reunião": { es: "Entrar a la reunión" },
+  "Você recebe este e-mail porque tem um compromisso marcado conosco.": {
+    es: "Recibes este correo porque tienes una cita con nosotros.",
+  },
   "Configurar": { es: "Configurar" },
   "Configuração do serviço": { es: "Configuración del servicio" },
   "Horários": { es: "Horarios" },

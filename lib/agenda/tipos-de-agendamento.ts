@@ -112,6 +112,8 @@ export const camposDoTipo = {
    * mensagem para o telefone de um cliente é irreversível.
    */
   reminder_enabled: z.boolean().optional(),
+  /** Lembrete por e-mail quando não dá por mensagem. Sem `.default()`: quem não manda, não liga. */
+  reminder_email_enabled: z.boolean().optional(),
   /**
    * O BLOCO DO NEGÓCIO na descrição do evento do Google (#4006, doc 272 = B).
    *

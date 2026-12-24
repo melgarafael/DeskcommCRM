@@ -49,6 +49,8 @@ export interface TipoRow {
   requires_confirmation: boolean;
   is_active: boolean;
   reminder_enabled: boolean;
+  /** Lembrete por e-mail quando não dá pelo WhatsApp (migration 9800). */
+  reminder_email_enabled?: boolean;
   /** Bloco do negócio na descrição do evento do Google (migration 9209). Desligado de fábrica. */
   levar_dados_do_negocio?: boolean;
   reminder_channel_session_id?: string | null;
@@ -159,12 +161,14 @@ function LembreteDoCompromisso({
   erroCanais,
   modelos,
   erroModelos,
+  emailDisponivel,
 }: {
   tipo: TipoRow;
   canais: CanalParaLembrete[];
   erroCanais: string | null;
   modelos: ModeloParaLembrete[];
   erroModelos: string | null;
+  emailDisponivel: boolean;
 }) {
   const t = useT();
   const [ligado, setLigado] = React.useState(tipo.reminder_enabled);
@@ -331,6 +335,28 @@ function LembreteDoCompromisso({
           </span>
         ) : null}
       </label>
+      {/* Só com envio de e-mail configurado. Sem ele a caixa fica desabilitada, e o
+          PATCH não manda o campo: a escolha guardada volta a valer quando houver envio. */}
+      <div className="grid gap-1 text-xs text-text-muted">
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            name="reminder_email_enabled"
+            defaultChecked={tipo.reminder_email_enabled === true}
+            disabled={!ligado || !emailDisponivel}
+            data-testid={`editar-lembrete-email-${tipo.id}`}
+            className="size-4 shrink-0 rounded-sm border-border accent-accent"
+          />
+          {t("Se não der pelo WhatsApp, avisar por e-mail")}
+        </label>
+        <span>
+          {emailDisponivel
+            ? t(
+                "Vale para o contato com e-mail na ficha, quando a empresa não tem número que possa enviar, o contato não tem telefone ou a reserva veio pelo chat do site, que ele já pode ter fechado. Se o chat for o canal escolhido acima, o lembrete sai por ele. O e-mail leva o mesmo texto do lembrete, com a sua marca.",
+              )
+            : t("Para usar, configure antes o envio de e-mail desta empresa ou da instalação.")}
+        </span>
+      </div>
       <input
         type="hidden"
         name="reminder_steps"
@@ -485,6 +511,7 @@ export function TiposDeAgendamentoClient({
   erroCanais = null,
   modelos = [],
   erroModelos = null,
+  emailDisponivel = false,
   tituloDaAgenda = null,
   pessoas,
   podeEditar,
@@ -507,6 +534,8 @@ export function TiposDeAgendamentoClient({
   /** Modelos aprovados que o lembrete consegue mandar fora da janela de 24 h. */
   modelos?: ModeloParaLembrete[];
   erroModelos?: string | null;
+  /** A organização tem por onde mandar e-mail (conta própria ou a da instalação). */
+  emailDisponivel?: boolean;
   tituloDaAgenda?: string | null;
   pessoas: Array<{ id: string; papel: string; nome: string }>;
   podeEditar: boolean;
@@ -929,6 +958,9 @@ export function TiposDeAgendamentoClient({
                                 lerPassosDoFormulario(String(dados.get("reminder_steps") ?? "")),
                               );
                               return {
+                                ...(emailDisponivel
+                                  ? { reminder_email_enabled: dados.get("reminder_email_enabled") === "on" }
+                                  : {}),
                                 ...(dados.has("reminder_channel_session_id")
                                   ? {
                                       reminder_channel_session_id:
@@ -1076,6 +1108,7 @@ export function TiposDeAgendamentoClient({
                   erroCanais={erroCanais}
                   modelos={modelos}
                   erroModelos={erroModelos}
+                  emailDisponivel={emailDisponivel}
                 />
                 <div className="flex justify-end">
                   <Button
