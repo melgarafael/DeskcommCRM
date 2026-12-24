@@ -23,41 +23,16 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
-import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
+import { alvosDoRegistro, alvosPelaMarca } from "@/lib/inbox/contato-e-pessoal";
 import { extractBearer } from "@/lib/mcp/auth";
 import { auditQuerySchema, decodeAuditCursor, encodeAuditCursor } from "@/lib/schemas/audit";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-/** De onde sai o contato de uma linha: o recurso dela e os ids da metadata. */
-const TABELA_DO_RECURSO: Readonly<Record<string, string>> = {
-  contact: "contacts",
-  contacts: "contacts",
-  lead: "crm_leads",
-  crm_lead: "crm_leads",
-  crm_leads: "crm_leads",
-  conversation: "conversations",
-  conversations: "conversations",
-  crm_proposals: "crm_proposals",
-  crm_task: "crm_tasks",
-  crm_tasks: "crm_tasks",
-  demanda: "demandas",
-  followup_enrollment: "followup_enrollments",
-  cron_job: "cron_jobs",
-  calendar_appointment: "calendar_appointments",
-};
-const TABELA_DO_ID_NA_METADATA: Readonly<Record<string, string>> = {
-  contact_id: "contacts",
-  contato_id: "contacts",
-  lead_id: "crm_leads",
-  conversation_id: "conversations",
-  demanda_id: "demandas",
-  appointment_id: "calendar_appointments",
-};
 /**
  * Recursos de configuração, catálogo e equipe: o detalhe deles não é de contato. O que não está aqui e
- * não aponta para nada das tabelas acima sai sem detalhe, porque não dá para saber de quem ele é.
+ * não aponta para contato, negócio, conversa ou afim sai sem detalhe, porque não dá para saber de quem ele é.
  */
 const RECURSOS_SEM_CONTATO: ReadonlySet<string> = new Set([
   "organization", "organization_modules", "membership", "user", "api_token", "platform_config",
@@ -68,36 +43,23 @@ const RECURSOS_SEM_CONTATO: ReadonlySet<string> = new Set([
   "calendar_event_types", "calendar_location", "attendant_sectors", "attendant_sector_members",
   "attendant_availability", "extension_installation", "webhook_source", "campaign",
 ]);
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
- * A linha continua na lista (a trilha é completa). O detalhe sai quando a linha aponta para algo que não é
- * de contato pessoal, ou quando o recurso não é de contato; nos outros casos sai nulo.
+ * A linha continua na lista (a trilha é completa). O detalhe sai quando TODOS os alvos dela existem na
+ * organização e nenhum é de contato pessoal, ou quando ela não tem alvo e o recurso não é de contato. Alvo
+ * que não existe mais não diz de quem era: a linha sai sem detalhe.
  */
 async function semDetalheDePessoal<
   T extends { resource_type: string | null; resource_id: string | null; metadata: unknown },
 >(organizationId: string, linhas: T[]): Promise<T[]> {
-  const alvosDe = (linha: T): Array<[tabela: string, id: string]> => {
-    const metadata = (linha.metadata ?? {}) as Record<string, unknown>;
-    return [
-      [TABELA_DO_RECURSO[linha.resource_type ?? ""], linha.resource_id],
-      ...Object.entries(TABELA_DO_ID_NA_METADATA).map(([chave, tabela]) => [tabela, metadata[chave]]),
-    ]
-      .filter((alvo): alvo is [string, string] => !!alvo[0] && typeof alvo[1] === "string" && UUID.test(alvo[1]))
-      .map(([tabela, id]) => [tabela, id.toLowerCase()]);
-  };
-  const porTabela = new Map<string, string[]>();
-  for (const [tabela, id] of linhas.flatMap(alvosDe)) {
-    porTabela.set(tabela, [...(porTabela.get(tabela) ?? []), id]);
-  }
-  const pessoais = new Set<string>();
-  for (const [tabela, ids] of porTabela) {
-    for (const id of await pessoaisEntre(organizationId, tabela, ids)) pessoais.add(id);
-  }
+  const alvosDe = (linha: T) => alvosDoRegistro(linha.resource_type, linha.resource_id, linha.metadata);
+  const comuns = await alvosPelaMarca(organizationId, linhas.flatMap(alvosDe), false);
   return linhas.map((linha) => {
     const alvos = alvosDe(linha);
-    const conhecida = alvos.length > 0 || RECURSOS_SEM_CONTATO.has(linha.resource_type ?? "");
-    return conhecida && !alvos.some(([, id]) => pessoais.has(id)) ? linha : { ...linha, metadata: null };
+    const liberada = alvos.length
+      ? alvos.every((alvo) => comuns.has(alvo))
+      : RECURSOS_SEM_CONTATO.has(linha.resource_type ?? "");
+    return liberada ? linha : { ...linha, metadata: null };
   });
 }
 
