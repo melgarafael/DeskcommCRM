@@ -17961,5 +17961,7 @@
   "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "S'applique à toute conversation que votre équipe commence sur ce compte, jusqu'à la première réponse du contact. Ensuite, chaque message envoyé en dehors du CRM met l'IA en pause comme d'habitude.",
   "Tokens no período": "Tokens sur la période",
   "de entrada (com o cache)": "en entrée (cache compris)",
-  "de saída": "en sortie"
+  "de saída": "en sortie",
+  "Com DDD. De outro país? Comece com + e o código do país.": "Avec l'indicatif régional. D'un autre pays ? Commencez par + et l'indicatif du pays.",
+  "Confira o telefone: DDD e número, por exemplo (11) 99999-9999.": "Vérifiez le téléphone : indicatif régional et numéro, par exemple (11) 99999-9999."
 }
