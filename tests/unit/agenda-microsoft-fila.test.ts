@@ -36,12 +36,15 @@ const noOutlook = (n: number, hora = "11") => ({
 const http = (status: number, corpo: unknown = {}) =>
   ({ ok: status < 300, status, json: async () => corpo }) as unknown as Response;
 
-function db(urgentes: LinhaDaFila[], emDia: LinhaDaFila[]) {
+function db(urgentes: LinhaDaFila[], emDia: LinhaDaFila[], falharReconexao = false) {
+  const marcacoes: Array<Record<string, unknown>> = [];
   const adiados: Array<{ ids: string[]; quando: string; filtros: string[] }> = [];
   const cliente = {
     from: (tabela: string) => {
       let urgente = false;
-      let valores: { next_attempt_at: string } | null = null;
+      let valores: Record<string, unknown> | null = null;
+      let conexaoId = "con";
+      let orgId = "org";
       let ids: string[] = [];
       const filtros: string[] = [];
       const elo: Record<string, unknown> = {};
@@ -50,9 +53,12 @@ function db(urgentes: LinhaDaFila[], emDia: LinhaDaFila[]) {
       elo.limit = () => elo;
       elo.eq = (coluna: string, valor: unknown) => {
         if (coluna === "urgente") urgente = valor as boolean;
+        if (coluna === "id") conexaoId = String(valor);
+        if (coluna === "organization_id") orgId = String(valor);
         filtros.push(coluna);
         return elo;
       };
+      elo.neq = () => elo;
       elo.lte = (coluna: string) => {
         filtros.push(`${coluna}<=`);
         return elo;
@@ -61,33 +67,41 @@ function db(urgentes: LinhaDaFila[], emDia: LinhaDaFila[]) {
         ids = v;
         return elo;
       };
-      elo.update = (v: { next_attempt_at: string }) => {
+      elo.update = (v: Record<string, unknown>) => {
         valores = v;
         return elo;
       };
       elo.single = async () => ({
         data: {
-          id: "con",
-          organization_id: "org",
+          id: conexaoId,
+          organization_id: orgId,
           user_id: "dono",
           oauth_access_token_encrypted: "\\x01",
-          token_expires_at: "2026-11-30T20:00:00Z",
+          oauth_refresh_token_encrypted: null,
+          token_expires_at: conexaoId === "con-expirada" ? "2026-11-30T08:00:00Z" : "2026-11-30T20:00:00Z",
         },
         error: null,
       });
       elo.then = (ok: (r: unknown) => unknown) => {
-        if (valores) adiados.push({ ids, quando: valores.next_attempt_at, filtros });
+        if (valores && tabela === "calendar_connections") {
+          marcacoes.push({ id: conexaoId, ...valores });
+          return Promise.resolve({
+            data: null,
+            error: falharReconexao ? { code: "57014", message: "query canceled" } : null,
+          }).then(ok);
+        }
+        if (valores) adiados.push({ ids, quando: String(valores.next_attempt_at), filtros });
         const data = tabela === "calendar_outlook_push_queue" ? (urgente ? urgentes : emDia) : null;
         return Promise.resolve({ data, error: null }).then(ok);
       };
       return elo;
     },
   } as never;
-  return { cliente, adiados };
+  return { cliente, adiados, marcacoes };
 }
 
-async function rodar(urgentes: LinhaDaFila[], emDia: LinhaDaFila[], buscar: unknown) {
-  const banco = db(urgentes, emDia);
+async function rodar(urgentes: LinhaDaFila[], emDia: LinhaDaFila[], buscar: unknown, falharReconexao = false) {
+  const banco = db(urgentes, emDia, falharReconexao);
   const publicar = vi.fn(async (): Promise<Desfecho> => "processado");
   const efeitos = await publicarPendentes(banco.cliente, app, {
     agora: AGORA,
@@ -97,7 +111,7 @@ async function rodar(urgentes: LinhaDaFila[], emDia: LinhaDaFila[], buscar: unkn
   const publicados = (publicar.mock.calls as unknown as Array<[unknown, unknown, LinhaDaFila]>).map(
     (c) => c[2].appointment_id,
   );
-  return { efeitos, publicados, adiados: banco.adiados };
+  return { efeitos, publicados, adiados: banco.adiados, marcacoes: banco.marcacoes };
 }
 
 describe("publicarPendentes", () => {
@@ -138,6 +152,23 @@ describe("publicarPendentes", () => {
     expect(r.publicados).toEqual([]);
     expect(r.adiados[0]).toMatchObject({ ids: ["ap1", "ap2"], quando: "2026-11-30T09:15:00.000Z" });
     expect(r.efeitos.get("org")).toMatchObject({ falhas: 1 });
+  });
+
+  it.each([false, true])("processes later calendars even when marking a connection for reconnection fails (%s)", async (falharReconexao) => {
+    const buscar = vi.fn(async () => http(200, { value: [noOutlook(2)] }));
+    const r = await rodar([], [
+      linha(1, { organization_id: "org-expirada", connection_id: "con-expirada" }),
+      linha(2),
+    ], buscar, falharReconexao);
+
+    expect(r.marcacoes).toEqual([expect.objectContaining({ id: "con-expirada", status: "token_expired" })]);
+    expect(r.efeitos.get("org-expirada")).toMatchObject({ falhas: 1 });
+    expect(r.publicados).toEqual([]);
+    expect(buscar).toHaveBeenCalledTimes(1);
+    expect(r.adiados).toMatchObject([
+      { ids: ["ap1"], quando: "2026-11-30T09:15:00.000Z" },
+      { ids: ["ap2"], quando: "2026-11-30T09:05:00.000Z" },
+    ]);
   });
 
   it("o caminho individual tem teto por rodada", async () => {

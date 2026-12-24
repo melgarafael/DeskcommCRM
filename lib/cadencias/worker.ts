@@ -625,6 +625,7 @@ export async function processarCadencias(admin: Admin, agora: Date, requestId: s
   const { data: candidatas, error: erroLeitura } = await admin.rpc("fn_cadencias_reivindicar", { p_agora: agora.toISOString() });
   if (erroLeitura || !Array.isArray(candidatas)) throw new Error("cadencia_queue_claim_failed");
   const resultado: ResultadoDoTick = vazio;
+  let falhaAoRegistrar = false;
   for (const linha of candidatas as InscricaoRow[]) {
     if (!linha.processamento_id) throw new Error("cadencia_invalid_claim");
     // A linha é o estado ATUAL devolvido pelo claim atômico, nunca um snapshot
@@ -643,10 +644,21 @@ export async function processarCadencias(admin: Admin, agora: Date, requestId: s
         erro: "cadencia_processing_failed",
       });
       const codigo = erro instanceof Error && ["cadencia_variable_missing", "cadencia_task_create_failed", "cadencia_open_count_failed"].includes(erro.message) ? erro.message : "cadencia_processing_failed";
-      if (codigo === "cadencia_variable_missing") await pararInscricao(admin, linha, "falha", codigo);
-      else await registrarTentativaFalha(admin, linha, codigo, agora);
+      try {
+        if (codigo === "cadencia_variable_missing") await pararInscricao(admin, linha, "falha", codigo);
+        else await registrarTentativaFalha(admin, linha, codigo, agora);
+      } catch {
+        // The failed enrollment remains recoverable when its claim expires.
+        // Process the other claimed enrollments before reporting a failed tick.
+        falhaAoRegistrar = true;
+        logger.error("[cadencia-worker] falha ao registrar a tentativa", {
+          enrollment_id: linha.id,
+          codigo: "cadencia_progress_write_failed",
+        });
+      }
       resultado.falhas++;
     }
   }
+  if (falhaAoRegistrar) throw new Error("cadencia_progress_write_failed");
   return resultado;
 }
