@@ -49,6 +49,8 @@ Diga "isto eu não consigo medir por aqui". Não estime.
 
 A taxa de ganho do histórico inteiro dá: `won` dividido por `won` mais `lost`, de `by_status`. Declare que é do histórico todo e sem os abertos.
 
+Para o resto, indique a tela Análise → Desempenho (atrito, funil e desempenho por atendente), sem afirmar que o número pedido está lá.
+
 ## Como relatar
 
 - Comece pelo nome do funil. Exemplo de forma: "Funil Vendas, histórico inteiro, sem contatos pessoais: 42 abertos, 18 ganhos, 31 perdidos." Os números são os que você leu, nunca os deste exemplo.

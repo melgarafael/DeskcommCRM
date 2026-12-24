@@ -22,7 +22,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { apenasComerciais } from "@/lib/leads/elegibilidade-comercial";
-import { saiuPorTrocaDeFunil } from "@/lib/leads/motivo-da-perda";
+import { MOTIVO_DA_TRANSFERENCIA, saiuPorTrocaDeFunil } from "@/lib/leads/motivo-da-perda";
 import {
   type AtividadeDeEtapa,
   type EtapaReferencia,
@@ -38,6 +38,7 @@ import {
   TIPOS_DE_PASSAGEM,
 } from "@/lib/metrics/passagem-de-etapa";
 import { separarValoresDoPeriodo, type ValoresDoPeriodo } from "@/lib/metrics/valores-do-periodo";
+import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { lerPaginado } from "@/lib/supabase/pagina";
 
 /** A janela de quem não informa período: os últimos 30 dias até agora. */
@@ -352,9 +353,48 @@ export async function carregarFunilDaOrganizacao(
   // O negócio levado para outro funil sai: a troca o encerra na saída como
   // perdido e cria a cópia no destino, e contar os dois cards é contar um
   // negócio duas vezes. Quem diz qual é o card de saída é `saiuPorTrocaDeFunil`.
+  //
+  // O vínculo `movido_para` também fica na origem de uma nova tentativa em outro
+  // funil, e só a cópia separa os dois casos. Por isso as cópias são lidas, em
+  // lote e na organização, para o perdido com vínculo e sem o motivo próprio
+  // (com o motivo próprio ele já sai).
+  const idsDasCopias = [
+    ...new Set(
+      leituraDeCriados.linhas.flatMap((l) =>
+        l.status === "lost" &&
+        l.lost_reason?.trim() !== MOTIVO_DA_TRANSFERENCIA &&
+        l.levado_para?.trim()
+          ? [l.levado_para.trim()]
+          : [],
+      ),
+    ),
+  ];
+  const leituraDasCopias = await buscaEmLotes<{ id: string; retomado_de_lead_id: string | null }>(
+    idsDasCopias,
+    (lote) =>
+      supabase
+        .from("crm_leads")
+        .select("id, retomado_de_lead_id")
+        .eq("organization_id", orgId)
+        .in("id", lote),
+  );
+  if (leituraDasCopias.error) {
+    return {
+      ok: false,
+      motivo: "leitura",
+      erro: `crm_leads: cópias da troca: ${leituraDasCopias.error.message}`,
+    };
+  }
+  const retomadaDe = new Map(leituraDasCopias.data.map((c) => [c.id, c.retomado_de_lead_id]));
+  const destinoETroca = (l: LeadCru): boolean => {
+    const copia = l.levado_para?.trim();
+    // Cópia que não está nesta organização (apagada): a origem fica, senão o negócio não contaria em lugar nenhum.
+    if (!copia || !retomadaDe.has(copia)) return false;
+    return retomadaDe.get(copia) !== l.id;
+  };
   const criados = new Map(
     apenasComerciais(leituraDeCriados.linhas)
-      .filter((l) => !saiuPorTrocaDeFunil(l))
+      .filter((l) => !saiuPorTrocaDeFunil({ ...l, destino_e_troca: destinoETroca(l) }))
       .map((l) => [l.id, l]),
   );
   const criadosDoFunil = new Map<string, { criados: number; ganhos: number }>();

@@ -14,7 +14,9 @@ Como ler o número:
 
 - O negócio criado no período e ainda aberto entra na conta e pode virar ganho depois. Um período recente tende a mostrar taxa menor, e a taxa de um mês passado pode subir se você perguntar de novo mais tarde.
 - Negócio criado antes do período fica fora, mesmo que tenha sido ganho dentro dele. Negócio marcado como não comercial também fica fora.
-- Negócio levado para outro funil conta uma vez só, no funil para onde foi, com a data em que foi levado.
+- Negócio levado para outro funil conta uma vez, no funil para onde foi, com a data em que foi levado. Se a troca foi registrada com um motivo de perda (preço, por exemplo), o relatório de Perdas conta essa perda, e a taxa do funil não.
+- Uma nova tentativa em outro funil, a partir de um negócio já perdido ou ganho, não é troca: o negócio encerrado continua contando no funil e no mês em que foi criado (a perda, como no relatório de Perdas), e a nova tentativa conta como negócio novo.
+- Se o negócio levado para outro funil for reaberto no funil de onde saiu, ele volta a contar lá, e continua contando no funil para onde foi.
 - Período sem nenhum negócio criado sai sem taxa, e não como zero.
 - "Ganho" é o negócio fechado como ganho, com o nome que o seu funil dá a isso ("Pago", por exemplo).
 - Quando o período pedido tem mais de 5.000 negócios criados, a taxa não sai pela metade: a IA recebe o aviso para pedir um período menor.

@@ -78,20 +78,19 @@ export const MOTIVO_DA_TRANSFERENCIA = "moved_to_another_pipeline";
  * - o vínculo `source_metadata.movido_para` é o que a rota grava
  *   (`fn_levar_negocio_para_funil`), com o motivo que o chamador informar.
  *
- * `levado_para` é o id do card de destino (`source_metadata->movido_para->>lead_id`).
- *
- * ⚠️ Limite conhecido: o vínculo também fica na origem de uma NOVA TENTATIVA em outro
- * funil (funil em modo `novo_negocio`, origem já perdida por motivo comercial),
- * e pela linha da origem os dois casos são iguais. Separá-los pede ler
- * `retomado_de_lead_id` do card de destino.
+ * O vínculo sozinho não basta: ele também fica na origem de uma NOVA TENTATIVA em
+ * outro funil (funil em modo `novo_negocio`, origem já encerrada), e essa origem
+ * é perda ou ganho de verdade. Só a cópia separa os dois casos — a da nova
+ * tentativa tem `retomado_de_lead_id` = a origem —, então quem lê a cópia diz
+ * em `destino_e_troca` se o card de destino existe e NÃO é nova tentativa.
  */
 export function saiuPorTrocaDeFunil(card: {
   status: string;
   lost_reason?: string | null;
-  levado_para?: string | null;
+  destino_e_troca?: boolean;
 }): boolean {
   if (card.status !== "lost") return false;
-  return card.lost_reason?.trim() === MOTIVO_DA_TRANSFERENCIA || Boolean(card.levado_para?.trim());
+  return card.lost_reason?.trim() === MOTIVO_DA_TRANSFERENCIA || card.destino_e_troca === true;
 }
 
 /** O motivo com que a troca de funil encerra a ORIGEM. */

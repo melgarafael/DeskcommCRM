@@ -326,7 +326,7 @@ export const crmGetFunnelReport: McpToolDefinition<typeof funnelReportShape> = {
           "Negócio criado antes da janela que não mudou de etapa nem foi encerrado dentro dela.",
           "Em dias_ate_fechar: negócios abertos e perdidos. Só entram os ganhos fechados na janela.",
           "Em taxa_do_funil: negócio criado antes da janela, mesmo que tenha sido ganho dentro dela.",
-          "Em taxa_do_funil: negócio levado para outro funil, no funil de saída. Ele conta no funil de destino.",
+          "Em taxa_do_funil: negócio levado para outro funil, no funil de saída. Ele conta no funil de destino. A nova tentativa em outro funil de um negócio já encerrado não é troca: o encerrado conta na origem.",
         ],
         ressalvas: [
           "taxa null quer dizer: em conversao, última etapa do funil (não há etapa seguinte) ou etapa em que ninguém entrou na janela; em taxa_do_funil, nenhum negócio criado na janela, ou leitura cortada, com o motivo em nota. Nunca é conversão zero.",
@@ -337,7 +337,10 @@ export const crmGetFunnelReport: McpToolDefinition<typeof funnelReportShape> = {
             "Por isso período recente tende a mostrar taxa menor, e a de um período passado pode subir numa consulta futura: o ganho conta mesmo fechado depois do período. " +
             "Dois períodos não tiveram o mesmo tempo para fechar: não compare as taxas deles como se fossem a mesma medida. " +
             "O negócio levado para outro funil fica fora de criados no funil de saída; o negócio criado no funil de destino conta ali, com a data da troca como data de criação. " +
-            "Por isso um negócio criado num mês e trocado de funil em outro aparece como criado no mês da troca.",
+            "Por isso um negócio criado num mês e trocado de funil em outro aparece como criado no mês da troca. " +
+            "Se a troca foi registrada com um motivo de perda comercial (preço, por exemplo), o relatório de Perdas e o painel de vendas contam essa perda, e taxa_do_funil não. " +
+            "A nova tentativa em outro funil de um negócio já encerrado não é troca: o encerrado continua em criados no funil e no período de origem (a perda, como no relatório de Perdas), e a nova tentativa conta como negócio novo no destino. " +
+            "Se o card de saída for reaberto no funil de saída, ele volta a contar ali, e a cópia continua contando no destino.",
           "A passagem de etapa de um negócio não comercial criado antes da janela, e não encerrado nela, ainda conta na conversão.",
           "Negócio de contato marcado como pessoal entra nesta conta.",
           "Em origem, perdido inclui o negócio levado para outro funil: a troca encerra o negócio no funil de saída como perdido, e origem não separa isso da perda comercial (taxa_do_funil separa).",
