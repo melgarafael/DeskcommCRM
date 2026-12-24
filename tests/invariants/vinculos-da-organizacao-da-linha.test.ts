@@ -149,8 +149,8 @@ describe("as outras tabelas que a sessão grava", () => {
 
   it.each(TABELAS)("%s: o vínculo é da organização da linha", (tabela, dml, daMesma, deFora) => {
     const preparar = tabela === "contact_field_proposals" ? PROPOSTA : "";
-    expect(rodar("authenticated", linhas(dml.replace("$", daMesma)), preparar)).toBe("1");
-    expect(rodar("authenticated", linhas(dml.replace("$", deFora)), preparar)).toContain(`23503: ${RECUSA}`);
+    expect(rodar("authenticated", linhas(dml.replaceAll("$", daMesma)), preparar)).toBe("1");
+    expect(rodar("authenticated", linhas(dml.replaceAll("$", deFora)), preparar)).toContain(`23503: ${RECUSA}`);
   });
 
   // Censo pelo catálogo: tabela que a sessão grava, com vínculo de uma destas colunas, tem
