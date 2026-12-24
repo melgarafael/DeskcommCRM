@@ -49,7 +49,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { test, expect } from "./helpers/test";
+import { esperarARevelacao, test, expect } from "./helpers/test";
 
 const RAIZ = path.resolve(__dirname, "../..");
 
@@ -132,6 +132,7 @@ async function trocarParaEspanhol(page: import("@playwright/test").Page): Promis
   const reload = page.waitForEvent("load");
   await page.getByTestId("idioma-es").click();
   await reload;
+  await esperarARevelacao(page);
   await expect(page.getByTestId("seletor-de-idioma")).toHaveText("ES");
 }
 

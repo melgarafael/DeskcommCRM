@@ -3,9 +3,11 @@
 /**
  * Server Action: mark the active org's Nuvemshop integration as disconnected.
  *
- * MVP scope: flips `status='disconnected'`, clears tokens, and audits. Webhook
- * cleanup on Nuvemshop's side is best-effort (deferred to a worker because we
- * may not have a valid token if the disconnect was triggered by token expiry).
+ * Flips `status='disconnected'`, wipes the stored tokens and audits. Before
+ * the wipe, the webhooks this connection registered on the store are removed
+ * (best-effort — #7070): with the token gone nobody could take them down, and
+ * reconnecting registers them again. The wipe itself mirrors `store/redact`:
+ * the column is NOT NULL, so it keeps the empty bytea (`"\x"`).
  */
 
 import { supportWriteError } from "@/lib/impersonate/support";
@@ -13,6 +15,7 @@ import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
 import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
 import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
+import { desligarNuvemshop, inventariarNuvemshop } from "@/lib/nuvemshop/webhooks-da-loja";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type DisconnectResult =
@@ -43,11 +46,20 @@ export async function disconnectNuvemshop(): Promise<DisconnectResult> {
   if (lookupErr) return { ok: false, error: "db_error" };
   if (!existing) return { ok: false, error: "not_connected" };
 
+  // Best-effort: derrubar os webhooks registrados na loja enquanto o token
+  // ainda abre. Falha aqui NÃO recusa a desconexão — o dono clicou para
+  // desconectar, e a reconexão registra os webhooks de novo.
+  const loja = await inventariarNuvemshop(admin, activeOrg.orgId);
+  if (loja) await desligarNuvemshop(activeOrg.orgId, loja);
+
   const { error: updErr } = await admin
     .from("tenant_integrations")
     .update({
       status: "disconnected",
       status_reason: "user_disconnected",
+      // A coluna é NOT NULL: bytea vazio, como o `store/redact` grava.
+      oauth_access_token_encrypted: "\\x",
+      oauth_refresh_token_encrypted: null,
     })
     .eq("organization_id", activeOrg.orgId)
     .eq("id", existing.id);
