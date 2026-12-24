@@ -268,3 +268,139 @@ test("o dono cria o plano, os limites valem pela tela, e prazo e desligar a chav
     }
   }
 });
+
+test("#6464 — o dono marca o repasse da indicação, estorna, marca de novo, e o histórico sobrevive à exclusão da indicadora", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  page.setDefaultTimeout(20_000);
+  const pasta = "evidence/repasse-da-indicacao-6464";
+  mkdirSync(pasta, { recursive: true });
+  const marca = randomUUID().slice(0, 8);
+  const INDICADORA = `Indicadora ${marca}`;
+  const pessoas: string[] = [];
+  const orgs: string[] = [];
+  let planoId: string | null = null;
+  let falhaDoCenario: unknown;
+  const chaveAntes = await db.from("platform_config").select("valor, eh_segredo, semeado_do_env").eq("chave", CHAVE).maybeSingle();
+  if (chaveAntes.error) throw chaveAntes.error;
+
+  const repasses = async () => {
+    const r = await db
+      .from("indicacao_repasses")
+      .select("organization_id, valor_cents, moeda, marcado_por, estornado_em, estornado_por")
+      .eq("indicadora_nome", INDICADORA)
+      .order("created_at");
+    if (r.error) throw r.error;
+    return r.data;
+  };
+
+  try {
+    const dono = await criarPessoa(`repasse-${marca}`);
+    pessoas.push(dono.id);
+    const agora = new Date().toISOString();
+    const orgDoDono = await inserir("organizations", {
+      slug: `rep-dono-${marca}`, display_name: `Casa do dono ${marca}`, legal_name: "Casa do dono", onboarded_at: agora,
+    });
+    orgs.push(orgDoDono);
+    const indicadora = await inserir("organizations", {
+      slug: `rep-a-${marca}`, display_name: INDICADORA, legal_name: "Indicadora", onboarded_at: agora,
+    });
+    orgs.push(indicadora);
+    const indicada = await inserir("organizations", {
+      slug: `rep-b-${marca}`, display_name: `Indicada ${marca}`, legal_name: "Indicada", onboarded_at: agora,
+      settings: { indicacao: { codigo: `rep-a-${marca}`, indicador_organization_id: indicadora, em: agora } },
+    });
+    orgs.push(indicada);
+    const vinculo = await db.from("user_organizations").insert({ organization_id: orgDoDono, user_id: dono.id, role: "admin", accepted_at: agora });
+    if (vinculo.error) throw vinculo.error;
+    const pa = await db.from("platform_admins").insert({ user_id: dono.id, granted_by: dono.id, scope: "full", mfa_required: false, reason: "E2E repasse da indicação" });
+    if (pa.error) throw pa.error;
+    // R$ 100,00 por mês, paga: a comissão do mês existe, seja qual for o percentual.
+    planoId = await inserir("cobranca_planos", { nome: `Plano repasse ${marca}`, preco_cents: 10_000, intervalo: "mes" });
+    const assinatura = await db.from("cobranca_assinaturas").upsert(
+      { organization_id: indicada, plano_id: planoId, estado: "ativa", periodo_pago_desde: agora },
+      { onConflict: "organization_id" },
+    );
+    if (assinatura.error) throw assinatura.error;
+    const liga = await db.from("platform_config").upsert(
+      { chave: CHAVE, valor: "ligado", eh_segredo: false, semeado_do_env: false },
+      { onConflict: "chave" },
+    );
+    if (liga.error) throw liga.error;
+
+    await entrar(page, dono.email);
+    await page.goto("/admin/cobranca?aba=indicacoes");
+    const cartao = page.getByRole("article").filter({ hasText: INDICADORA });
+    const numero = (rotulo: string) => cartao.locator("dl > div").filter({ hasText: rotulo }).locator("dd");
+    await expect(numero("A pagar neste mês")).toContainText("R$");
+    await expect(numero("Já pago neste mês")).toHaveText("—");
+
+    // ── Marcar: o valor digitado é o que fica no histórico ─────────────────
+    await cartao.getByLabel("Valor pago").fill("20,00");
+    await cartao.getByRole("button", { name: "Marcar como pago" }).click();
+    await expect(numero("Já pago neste mês")).toContainText("20,00");
+    await expect(cartao.getByRole("button", { name: "Mês já pago" })).toBeDisabled();
+    expect(await repasses()).toMatchObject([
+      { organization_id: indicadora, valor_cents: 2_000, moeda: "BRL", marcado_por: dono.id, estornado_em: null },
+    ]);
+    await page.screenshot({ path: `${pasta}/01-mes-pago-1280.png`, fullPage: true });
+
+    // ── Estornar: a linha fica, e o mês volta a aceitar lançamento ─────────
+    await cartao.getByRole("button", { name: "Estornar" }).click();
+    await expect(cartao.getByText("Estornado", { exact: true })).toBeVisible();
+    await expect(numero("Já pago neste mês")).toHaveText("—");
+    await expect(cartao.getByRole("button", { name: "Marcar como pago" })).toBeEnabled();
+    await cartao.getByLabel("Valor pago").fill("18,50");
+    await cartao.getByRole("button", { name: "Marcar como pago" }).click();
+    await expect(numero("Já pago neste mês")).toContainText("18,50");
+    const depois = await repasses();
+    expect(depois.map((r) => [r.valor_cents, r.estornado_em !== null, r.estornado_por])).toEqual([
+      [2_000, true, dono.id],
+      [1_850, false, null],
+    ]);
+    await page.screenshot({ path: `${pasta}/02-estornado-e-pago-de-novo-1280.png`, fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await cartao.scrollIntoViewIfNeeded();
+    await cartao.screenshot({ path: `${pasta}/03-cartao-390.png` });
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // ── Excluir a indicadora: o histórico continua, com o nome dela ────────
+    const exclui = await db.from("organizations").delete().eq("id", indicadora);
+    if (exclui.error) throw exclui.error;
+    await page.goto("/admin/cobranca?aba=indicacoes");
+    await expect(cartao).toContainText("Indicadora excluída — o histórico continua visível.");
+    await expect(cartao).toContainText("18,50");
+    expect((await repasses()).map((r) => r.organization_id)).toEqual([null, null]);
+    await page.screenshot({ path: `${pasta}/04-indicadora-excluida-1280.png`, fullPage: true });
+  } catch (erro) {
+    falhaDoCenario = erro;
+    throw erro;
+  } finally {
+    try {
+      const volta = chaveAntes.data
+        ? await db.from("platform_config").upsert({ chave: CHAVE, ...chaveAntes.data }, { onConflict: "chave" })
+        : await db.from("platform_config").delete().eq("chave", CHAVE);
+      if (volta.error) throw volta.error;
+      const historico = await db.from("indicacao_repasses").delete().eq("indicadora_nome", INDICADORA);
+      if (historico.error) throw historico.error;
+      for (const org of orgs) {
+        const r = await db.from("organizations").delete().eq("id", org);
+        if (r.error) throw r.error;
+      }
+      if (planoId) {
+        const plano = await db.from("cobranca_planos").delete().eq("id", planoId);
+        if (plano.error) throw plano.error;
+      }
+      const pa = await db.from("platform_admins").delete().in("user_id", pessoas);
+      if (pa.error) throw pa.error;
+      for (const id of pessoas) {
+        const r = await db.auth.admin.deleteUser(id);
+        if (r.error) throw r.error;
+      }
+    } catch (erroDaLimpeza) {
+      test.info().annotations.push({ type: "cleanup", description: `limpeza incompleta: orgs ${orgs.join(",")}, plano ${planoId ?? "-"}` });
+      if (!falhaDoCenario) throw erroDaLimpeza;
+    }
+  }
+});

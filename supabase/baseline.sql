@@ -99429,11 +99429,11 @@ begin
 end
 $cura_9774$;
 
--- ---- o repasse da comissão de indicação (migration 9749, #6464) ----
--- Espelho de supabase/migrations/20261217210000_9749_indicacao_repasses.sql.
+-- ---- o repasse da comissão de indicação (migration 9802, #6464) ----
+-- Espelho de supabase/migrations/20261224140000_9802_indicacao_repasses.sql.
 -- Não cria função; fica antes da VARREDURA anon pela ordem do apêndice.
 -- manifest: **O repasse da comissão de indicação fica registrado por indicador, mês e moeda (#6464, saída 2), sobrevive à exclusão da empresa indicadora e aceita estorno auditado.** Tabela nova `indicacao_repasses`: uma linha por indicadora (`organization_id`), competência (`YYYY-MM`) e moeda, com valor em centavos, dia do pagamento, nome da indicadora no momento da marcação (`indicadora_nome`) e quem marcou. A chave única parcial `(organization_id, competencia, moeda)` com `where estornado_em is null` torna a marcação idempotente no mesmo par e libera o mês para um novo lançamento depois de um estorno; o estorno grava `estornado_em`/`estornado_por` e mantém a linha original para auditoria. `organization_id`, `marcado_por` e `estornado_por` são `on delete set null`: excluir a empresa ou o usuário não apaga o histórico (o nome da indicadora fica na linha e o campo de quem marcou vira null). O painel da aba Indicações separa o que já foi pago do que está a pagar no mês, mostra o histórico (inclusive estornados e empresas excluídas) e o total já repassado por indicadora. As saídas 1 (só texto na tela) e 3 (confirmação do indicador em Plano e cobrança) ficam fora desta entrega. Só `service_role`: RLS ligada SEM policy e `revoke` de `public`/`anon`/`authenticated` (o molde de `cobranca_planos` e `efeitos_da_entrada`). Nenhum dado existente muda. Baseline INSTALL/UPDATE idempotente.
--- 9749 — o repasse da comissão de indicação (#6464, saída 2).
+-- 9802 — o repasse da comissão de indicação (#6464, saída 2).
 
 create table if not exists public.indicacao_repasses (
   id uuid primary key default gen_random_uuid(),

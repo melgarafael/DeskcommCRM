@@ -4,7 +4,7 @@ import { sql } from "./gov-helpers";
 import { comoAnon, comoServidor, comoUsuario, criarOrg, criarUsuarios, erroDe, numero, uuid, valor } from "./cobranca-helpers";
 
 /**
- * O REPASSE DA COMISSÃO DE INDICAÇÃO (#6464, saída 2; migration 9749).
+ * O REPASSE DA COMISSÃO DE INDICAÇÃO (#6464, saída 2; migration 9802).
  *
  * Marcar um mês grava uma linha em `indicacao_repasses`; o histórico lê de
  * volta; repetir o mesmo (indicadora, competência, MOEDA) NÃO duplica — a chave
