@@ -80,6 +80,7 @@ import {
   estadoConcluido,
   estadoDescartadoDoMenu,
   lerRetornoDoCliente,
+  marcaDoSilencioHerdado,
   estadoRepetiu,
   lerEstadoDoMenu,
   limiteDeValidade,
@@ -163,8 +164,8 @@ export interface PortasDoMenu {
    *
    * `silencioHerdado` é o silêncio da passagem do atendimento ANTERIOR, que o
    * menu deixou de pé. A régua da passagem recusa conversa calada
-   * (`nao_elegivel`), então a porta o levanta logo antes dela e o devolve se ela
-   * não passar: o silêncio só cai na ação que o põe de volta.
+   * (`nao_elegivel`), então a porta pede a ela que ignore ESSE valor, e só ele:
+   * o silêncio não sai do banco, e a passagem o regrava.
    */
   passaParaFila: (p: {
     chave: string;
@@ -221,6 +222,7 @@ interface ConversaDoMenu {
   last_outbound_at?: string | null;
   /** Os três carimbos que separam o atendimento atual do que já foi fechado. */
   last_handoff_at?: string | null;
+  last_handoff_reason?: string | null;
   service_started_at?: string | null;
   service_closed_at?: string | null;
 }
@@ -398,7 +400,7 @@ export async function atenderMenuSemIa(
     const { data, error } = await admin
       .from("conversations")
       .select(
-        "status, assigned_to_user_id, bot_silenced_until, metadata, last_outbound_at, last_handoff_at, service_started_at, service_closed_at",
+        "status, assigned_to_user_id, bot_silenced_until, metadata, last_outbound_at, last_handoff_at, last_handoff_reason, service_started_at, service_closed_at",
       )
       .eq("organization_id", entrada.organizationId)
       .eq("id", entrada.conversationId)
@@ -428,13 +430,19 @@ export async function atenderMenuSemIa(
   // (`fn_service_status`), e qualquer saída do menu que não passa a conversa a
   // ninguém (arquivo, fila indisponível, menu sem resposta, entrada que perdeu
   // a posse) devolve a mensagem à IA. O menu só o IGNORA na primeira mensagem
-  // deste atendimento e enquanto o estado dele, deste atendimento, está vivo e
-  // não concluiu; quem o levanta é a passagem para a fila, que o regrava.
+  // deste atendimento e enquanto o estado dele, deste atendimento, está vivo, não
+  // concluiu e guarda a MESMA marca do silêncio: uma pausa posta por cima com o
+  // menu aberto muda a marca, e o menu para. Quem o regrava é a passagem.
+  const marcaDoSilencio = marcaDoSilencioHerdado(conversa);
   const menuSobSilencioHerdado =
     retorno !== null &&
     retorno.silencioDoAnterior &&
+    marcaDoSilencio !== null &&
     (retorno.primeiraMensagem ||
-      (retorno.estadoEDesteAtendimento && estadoLido !== null && estadoLido.estado !== "concluido"));
+      (retorno.estadoEDesteAtendimento &&
+        estadoLido !== null &&
+        estadoLido.estado !== "concluido" &&
+        estadoLido.silencio_herdado === marcaDoSilencio));
   const silencioHerdado = menuSobSilencioHerdado ? (conversa.bot_silenced_until ?? null) : null;
 
   const disponivel = conversaDisponivel(
@@ -470,7 +478,15 @@ export async function atenderMenuSemIa(
 
   /** O estado novo carimbado com o atendimento a que pertence (só com a opção ligada). */
   const comAtendimento = (novo: EstadoDoMenu): EstadoDoMenu =>
-    retorno ? { ...novo, atendimento: retorno.atendimento } : novo;
+    retorno
+      ? {
+          ...novo,
+          atendimento: retorno.atendimento,
+          ...(menuSobSilencioHerdado && marcaDoSilencio !== null
+            ? { silencio_herdado: marcaDoSilencio }
+            : {}),
+        }
+      : novo;
 
   /**
    * Grava o estado e diz se deu. Usado pelos caminhos que DECIDEM depois da

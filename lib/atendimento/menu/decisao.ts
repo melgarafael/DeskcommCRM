@@ -89,6 +89,12 @@ export interface EstadoDoMenu {
    * provedor do canal (`service_started_at` pode vir do `sent_at` da mensagem).
    */
   atendimento?: string;
+  /**
+   * A marca do silêncio herdado que o menu conduz por cima
+   * (`marcaDoSilencioHerdado`). Gravada na posse; nas mensagens seguintes o
+   * menu só ignora o silêncio se a marca ainda bater.
+   */
+  silencio_herdado?: string;
 }
 
 const SITUACOES: readonly SituacaoDoMenu[] = ["aguardando", "repetiu", "concluido"];
@@ -137,6 +143,7 @@ export function lerEstadoDoMenu(
       : {}),
     ...(typeof bruto.desfecho === "string" ? { desfecho: bruto.desfecho } : {}),
     ...(typeof bruto.atendimento === "string" ? { atendimento: bruto.atendimento } : {}),
+    ...(typeof bruto.silencio_herdado === "string" ? { silencio_herdado: bruto.silencio_herdado } : {}),
   };
 }
 
@@ -221,6 +228,8 @@ export function estadoDescartadoDoMenu(
 /** Os carimbos da conversa que dizem em que atendimento ela está. */
 export interface CarimbosDoAtendimento {
   metadata?: unknown;
+  bot_silenced_until?: string | null;
+  last_handoff_reason?: string | null;
   last_outbound_at?: string | null;
   last_handoff_at?: string | null;
   service_started_at?: string | null;
@@ -242,6 +251,24 @@ export interface RetornoDoCliente {
    * (sem isso ela seria recusada por `nao_elegivel`).
    */
   silencioDoAnterior: boolean;
+}
+
+/**
+ * A IMPRESSÃO do silêncio em vigor: o valor e os dois campos da passagem que
+ * anda com ele. PURA. `null` = não há silêncio.
+ *
+ * O valor sozinho não serve: uma pausa nova também grava `infinity`. Quem pausa
+ * por cima muda um dos três (a pausa pela tela ou por token troca
+ * `last_handoff_reason`; a do atendimento manual, `last_handoff_at`; o teto de
+ * respostas, o valor), e a marca deixa de bater: o menu para de ignorar o
+ * silêncio e a conversa fica calada. Limite conhecido: uma pausa que repete o
+ * MESMO motivo da passagem anterior, com o mesmo valor, não muda nada que a
+ * linha guarde; distingui-la pediria o instante do silêncio, que a tabela não tem.
+ */
+export function marcaDoSilencioHerdado(conversa: CarimbosDoAtendimento): string | null {
+  const silencio = conversa.bot_silenced_until ?? null;
+  if (silencio === null) return null;
+  return JSON.stringify([silencio, conversa.last_handoff_at ?? null, conversa.last_handoff_reason ?? null]);
 }
 
 function instante(valor: string | null | undefined): number | null {

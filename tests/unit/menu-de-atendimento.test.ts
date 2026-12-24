@@ -717,6 +717,17 @@ const MENU_QUE_VOLTA = { ...MENU, voltar_apos_fechamento: true };
 
 const linhaDaConversa = (registro: Db) => registro.tabelas.conversations[0] as Record<string, unknown>;
 
+/** Alguma escrita tirou o silêncio da conversa? O menu nunca pode fazer isso. */
+const silencioFoiTirado = (registro: Db) =>
+  registro.escritas.some(
+    (e) =>
+      e.tipo === "update" &&
+      e.table === "conversations" &&
+      !Array.isArray(e.patch) &&
+      "bot_silenced_until" in e.patch &&
+      e.patch.bot_silenced_until === null,
+  );
+
 describe("o cliente que volta depois do atendimento fechado", () => {
   it("⭐ recebe o menu de novo, e a escolha dele leva à fila", async () => {
     const registro = db({ menu: MENU_QUE_VOLTA, escrita: REABERTA, metadata: ESTADO_DO_ANTERIOR });
@@ -734,17 +745,20 @@ describe("o cliente que volta depois do atendimento fechado", () => {
 
     // O envio carimba a saída, como em produção; a escolha ainda é do menu.
     linhaDaConversa(registro).last_outbound_at = new Date().toISOString();
-    // Com o silêncio de pé, `triggerHandoff` recusaria por `nao_elegivel`: ele só
-    // cai colado na passagem, que o regrava.
+    // Com o silêncio de pé, `triggerHandoff` recusaria por `nao_elegivel`: a
+    // passagem recebe o valor herdado para ignorar, e a linha nunca fica sem ele.
     let silencioNaPassagem: unknown = "não chamado";
     triggerHandoff.mockImplementationOnce(async () => {
       silencioNaPassagem = linhaDaConversa(registro).bot_silenced_until;
-      linhaDaConversa(registro).bot_silenced_until = "infinity";
       return { triggered: true, reason: "requested_human" };
     });
     await passar(registro, { messageId: "msg-21", texto: "2" });
     expect(triggerHandoff).toHaveBeenCalledTimes(1);
-    expect(silencioNaPassagem).toBeNull();
+    expect(triggerHandoff).toHaveBeenCalledWith(
+      expect.objectContaining({ silencioHerdadoDoMenu: "infinity" }),
+    );
+    expect(silencioNaPassagem).toBe("infinity");
+    expect(silencioFoiTirado(registro)).toBe(false);
     expect(estadoGravado(registro)).toMatchObject({ estado: "concluido", desfecho: "fila:2" });
     expect(despachouIA(registro)).toBe(false);
 
@@ -873,7 +887,7 @@ describe("o cliente que volta depois do atendimento fechado", () => {
     expect(linhaDaConversa(registro).bot_silenced_until).toBe("infinity");
   });
 
-  it("⭐ na volta, FILA INDISPONÍVEL: o silêncio levantado para a passagem é devolvido", async () => {
+  it("⭐ na volta, FILA INDISPONÍVEL: o silêncio continua de pé", async () => {
     const registro = db({ menu: MENU_QUE_VOLTA, escrita: REABERTA, metadata: ESTADO_DO_ANTERIOR });
     await passar(registro, { messageId: "msg-20", texto: "oi, voltei" });
     linhaDaConversa(registro).last_outbound_at = new Date().toISOString();
@@ -885,6 +899,32 @@ describe("o cliente que volta depois do atendimento fechado", () => {
     expect(triggerHandoff).toHaveBeenCalledTimes(2);
     expect(enviados.at(-1)?.body).toContain("não consegui te encaminhar");
     expect(estadoGravado(registro)).toMatchObject({ estado: "concluido", desfecho: "fila_indisponivel" });
+    expect(linhaDaConversa(registro).bot_silenced_until).toBe("infinity");
+    expect(silencioFoiTirado(registro)).toBe(false);
+  });
+
+  it("⭐ PAUSA POR TOKEN com o menu aguardando: o menu para e a conversa fica calada", async () => {
+    const registro = db({
+      menu: MENU_QUE_VOLTA,
+      escrita: { ...REABERTA, last_handoff_reason: "requested_human" },
+      metadata: ESTADO_DO_ANTERIOR,
+    });
+    await passar(registro, { messageId: "msg-20", texto: "oi, voltei" });
+    linhaDaConversa(registro).last_outbound_at = new Date().toISOString();
+    expect(menusEnviados()).toHaveLength(1);
+
+    // A pausa da integração (`PATCH /conversations/:id`): grava `infinity`, o
+    // MESMO valor herdado, e troca o motivo. Só a marca a distingue.
+    Object.assign(linhaDaConversa(registro), {
+      bot_silenced_until: "infinity",
+      last_handoff_reason: "Automático pausado pela integração",
+    });
+    const antes = enviados.length;
+    await passar(registro, { messageId: "msg-21", texto: "2" });
+
+    expect(triggerHandoff).not.toHaveBeenCalled();
+    expect(enviados).toHaveLength(antes);
+    expect(estadoGravado(registro)?.estado).toBe("aguardando");
     expect(linhaDaConversa(registro).bot_silenced_until).toBe("infinity");
   });
 

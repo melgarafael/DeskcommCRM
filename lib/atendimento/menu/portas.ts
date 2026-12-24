@@ -190,21 +190,6 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
     },
 
     async passaParaFila({ chave, silencioHerdado }) {
-      // O silêncio herdado só cai aqui, colado na passagem que o regrava
-      // (`infinity`). Sem dono, porque quem assumiu no meio já calou a conversa
-      // de novo, e o silêncio de um dono não é do menu para mexer.
-      const silencio = async (valor: string | null): Promise<boolean> => {
-        const { error } = await admin
-          .from("conversations")
-          .update({ bot_silenced_until: valor })
-          .eq("organization_id", entrada.organizationId)
-          .eq("id", entrada.conversationId)
-          .is("assigned_to_user_id", null);
-        return !error;
-      };
-      if (silencioHerdado !== undefined && !(await silencio(null))) {
-        return { ok: false, motivo: "silencio_nao_levantado" };
-      }
       const resultado = await triggerHandoff({
         organizationId: entrada.organizationId,
         conversationId: entrada.conversationId,
@@ -214,10 +199,10 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
         // diria "motor B" e nada mais.
         origem: "runtime_nativo",
         metadata: { menu_de_atendimento: true, chave },
+        // O silêncio herdado NÃO sai do banco: a checagem da passagem o ignora
+        // se ele ainda for o mesmo, e a passagem o regrava `infinity`.
+        ...(silencioHerdado !== undefined ? { silencioHerdadoDoMenu: silencioHerdado } : {}),
       });
-      // A passagem não aconteceu: o silêncio volta, senão a IA responderia numa
-      // conversa que a main mantém calada depois de passada a um humano.
-      if (!resultado.triggered && silencioHerdado !== undefined) await silencio(silencioHerdado);
       return { ok: resultado.triggered, motivo: resultado.reason };
     },
 
