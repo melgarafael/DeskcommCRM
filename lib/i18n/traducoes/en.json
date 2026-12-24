@@ -11353,6 +11353,7 @@
   "Um arquivo CSV com uma linha por lead. Os leads entram na primeira etapa aberta do funil escolhido. Planilhas grandes são enviadas em lotes de 500 linhas, automaticamente.": "A CSV file with one lead per row. Leads are added to the first open stage of the selected pipeline. Large spreadsheets are automatically uploaded in batches of 500 rows.",
   "Parar depois deste lote": "Stop after this batch",
   "Continuar de onde parou": "Continue where you left off",
+  "Reconecte o número usado na sincronização para continuar de onde parou.": "Reconnect the number used for syncing to continue where you left off.",
   "Não consegui contar os negócios deste funil agora. Tente de novo em instantes.": "Couldn't count the deals in this pipeline. Try again in a moment.",
   "Conferindo quantos negócios estão vinculados…": "Checking how many deals are linked…",
   "«{nome}» tem 1 negócio vinculado. Escolha o que fazer com ele antes de continuar.": "“{nome}” has 1 linked deal. Choose what to do with it before continuing.",

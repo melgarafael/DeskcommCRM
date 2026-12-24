@@ -144,6 +144,22 @@ export const REGISTRO_DE_IDIOMAS = [
     mantenedor: null,
   },
   {
+    codigo: "uk",
+    nomeNativo: "Українська",
+    rotuloCurto: "UK",
+    // `uk` e não `uk-UA`, pela mesma razão do `es` e do `fr`: o público é a
+    // língua inteira, e com a tag pura o navegador resolve pela região de quem lê.
+    tagBcp47: "uk",
+    subtagsDoNavegador: ["uk"],
+    // Em construção: o catálogo `lib/i18n/traducoes/uk.json` existe e é medido,
+    // mas nada aparece para ninguém até a régua de telas principais passar.
+    // Promover é mudar esta linha (e registrar o `Locale` de data em `datas.ts`).
+    nivel: "em_construcao",
+    // `null` até alguém assumir a manutenção do vocabulário; o nome não entra
+    // numa promessa sem o consentimento de quem vai cumpri-la.
+    mantenedor: null,
+  },
+  {
     codigo: "fr",
     nomeNativo: "Français",
     rotuloCurto: "FR",
