@@ -19,7 +19,6 @@ const LISTA_DA_JANELA = [
   "color",
   "background-color",
   "border-color",
-  "border-style",
   "border-radius",
 ];
 
@@ -27,7 +26,6 @@ const LISTA_DA_JANELA = [
 const FIXADAS_NO_AVISO = [
   "background-color",
   "border-radius",
-  "border-style",
   "color",
 ];
 
@@ -97,9 +95,7 @@ describe("CSS da janela: o aviso de privacidade continua legível", () => {
     );
   });
 
-  it("o fundo do aviso não muda de forma: cantos e borda fixados", async () => {
-    // Com cantos redondos, o fundo opaco vira elipse e as letras dos cantos caem no fundo do vizinho.
-    expect(await folhaDaJanela(".passo, .rodape { background-color: #4b5563 } .aviso { border-radius: 50% }")).not.toBeNull();
+  it("o aviso fica com cantos e borda fixos", () => {
     expect(ESTILO_DO_AVISO).toMatch(/(^|[\s;{])border-radius:\s*0\s*!important/);
     expect(ESTILO_DO_AVISO).toMatch(/(^|[\s;{])border-style:\s*none\s*!important/);
   });
@@ -117,10 +113,10 @@ describe("CSS da janela: o aviso de privacidade continua legível", () => {
   });
 
   it.each([
-    ".botao { font-size: 30rem }",
-    ".botao { line-height: 40rem }",
-    ".entrada { font-size: 30rem }",
-    ".entrada { line-height: 40rem }",
+    ".botao { font-size: 1.5rem }",
+    ".botao { line-height: 2 }",
+    ".entrada { font-size: 1.5rem }",
+    ".entrada { line-height: 2 }",
   ])("regressão: a janela recusa tamanho de letra e altura de linha (%s)", async (css) => {
     expect(await erroDoCssDaJanela(css)).not.toBeNull();
     expect(await folhaDaJanela(css)).toBeNull();
@@ -137,16 +133,32 @@ describe("CSS da janela: o aviso de privacidade continua legível", () => {
   });
 
   it.each([
-    ".aviso { box-shadow: inset 0 0 0 100px #4b5563 }",
-    ".passo { text-decoration: line-through 1.5em #ffffff }",
+    ".rodape { border-style: solid }",
+    ".botao { border-style: solid }",
+    ".rodape { border: 3px solid #000000 }",
+    ".botao { border: 3px solid #000000 }",
+  ])("regressão: a janela recusa estilo de borda (%s)", async (css) => {
+    expect(await erroDoCssDaJanela(css)).not.toBeNull();
+    expect(await folhaDaJanela(css)).toBeNull();
+  });
+
+  it("a janela aceita cores e cantos", async () => {
+    const css = ".rodape { color: #111111; background-color: #eeeeee; border-color: #cccccc; border-radius: 8px }";
+    expect(await erroDoCssDaJanela(css)).toBeNull();
+    expect(await folhaDaJanela(css)).not.toBeNull();
+  });
+
+  it.each([
+    ".botao { box-shadow: 0 1px 2px #000000 }",
+    ".botao { text-decoration: underline }",
     ".rodape { text-decoration-line: underline }",
-    ".aviso { text-underline-offset: -1em }",
-    ".mensagens { outline-width: 3rem }",
+    ".botao { text-underline-offset: 2px }",
+    ".mensagens { outline-width: 1px }",
     ".mensagens { outline-style: solid }",
     ".mensagens { outline-color: #ffffff }",
-    ".cabecalho { border-width: 40rem }",
-    ".botao { letter-spacing: 10rem }",
-    ".botao { word-spacing: 10rem }",
+    ".cabecalho { border-width: 1px }",
+    ".botao { letter-spacing: 1px }",
+    ".botao { word-spacing: 1px }",
     ".rodape { text-align: right }",
     ".msg-atendente { text-transform: uppercase }",
     ".botao { border-top-color: #ffffff }",

@@ -157,16 +157,10 @@ html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--tex
  * regras vencem. O `<strong>` (controlador) e o `<a>` (política) herdam daqui: a folha do cliente
  * só mira classes, e eles não têm classe.
  *
- * Fonte, tamanho de letra, altura de linha e espaçamento não aparecem aqui porque a folha do cliente não
- * os alcança em elemento nenhum (`PROPRIEDADES_DA_JANELA`). O aviso tem ainda camada própria
- * (`position: relative` + `z-index`), pintada acima de todo elemento não posicionado, com o fundo
- * opaco cobrindo a letra de um vizinho que transborde a linha dele (uma fonte do sistema de glifos
- * altos). A folha do cliente não alcança `position` nem `z-index`, então nenhum vizinho sobe para
- * essa camada.
- *
- * Os cantos e a borda também são fixados: um `border-radius` no aviso transforma o fundo opaco numa
- * elipse e deixa as letras dos cantos sobre o fundo do vizinho. Todo valor aqui é o que a janela já
- * tem sem CSS do cliente (`ESTILO` acima e o padrão do navegador): sem folha, nada muda na tela.
+ * O aviso fica com estilo fixo e camada própria (`position: relative` + `z-index`); o CSS da janela
+ * aceita só cores e cantos, que não mudam o tamanho de nada (`PROPRIEDADES_DA_JANELA`). Todo valor
+ * aqui é o que a janela já tem sem CSS do cliente (`ESTILO` acima e o padrão do navegador): sem
+ * folha, nada muda na tela.
  */
 export const ESTILO_DO_AVISO = `
 .aviso { color: var(--suave) !important; background-color: var(--fundo) !important;

@@ -211,7 +211,7 @@ const CLASSES_DA_JANELA =
   ".cabecalho, .mensagens, .msg-atendente, .msg-visitante, .msg-hora, .rodape, .entrada, .coleta, .botao";
 
 /** O que o CSS da janela aceita (`PROPRIEDADES_DA_JANELA`; um teste confere que as duas listas batem). */
-const PROPRIEDADES_DA_JANELA_NA_AJUDA = "color, background-color, border-color, border-style, border-radius";
+const PROPRIEDADES_DA_JANELA_NA_AJUDA = "color, background-color, border-color, border-radius";
 
 const EXEMPLO_DE_CSS = `.msg-atendente {
   background-color: #e0f2fe;
