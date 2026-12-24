@@ -77,7 +77,8 @@ export async function pessoaisEntre(
 
 /**
  * As `linhas` sem as de contato pessoal. `vinculos` diz que coluna da linha aponta para que tabela:
- * `{ contact_id: "contacts", lead_id: "crm_leads" }`. Basta um vínculo pessoal para a linha sair.
+ * `{ contact_id: "contacts", lead_id: "crm_leads" }`. Basta um vínculo pessoal para a linha sair, e o
+ * vínculo com registro que não existe na organização conta como pessoal: não dá para saber de quem era.
  */
 export async function semLinhasPessoais<T extends object>(
   organizationId: string,
@@ -87,8 +88,8 @@ export async function semLinhasPessoais<T extends object>(
   let restantes = linhas;
   for (const [coluna, tabela] of Object.entries(vinculos)) {
     const valor = (linha: T) => (linha as Record<string, unknown>)[coluna];
-    const pessoais = await pessoaisEntre(organizationId, tabela, restantes.map(valor));
-    restantes = restantes.filter((linha) => !pessoais.has(String(valor(linha))));
+    const comuns = await idsPelaMarca(organizationId, tabela, restantes.map(valor), false);
+    restantes = restantes.filter((linha) => !valor(linha) || comuns.has(String(valor(linha))));
   }
   return restantes;
 }

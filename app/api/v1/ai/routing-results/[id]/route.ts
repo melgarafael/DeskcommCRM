@@ -5,7 +5,7 @@ import { fail, ok } from '@/lib/api/wrappers';
 import { audit } from '@/lib/audit';
 import { resolveAuthDual, tetoDeEscritaDoToken } from '@/lib/api/auth-dual';
 import { requireSupportWrite } from '@/lib/impersonate/support';
-import { pessoaisEntre } from '@/lib/inbox/contato-e-pessoal';
+import { semLinhasPessoais } from '@/lib/inbox/contato-e-pessoal';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 const bodySchema = z.object({
@@ -39,8 +39,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     .eq('organization_id', organizationId).eq('id', id).maybeSingle();
   if (error) return fail('query_failed', 'Não foi possível carregar a decisão.', 500, { requestId });
   // Por token, a decisão sobre conversa de contato pessoal responde como a que não existe.
-  const conversa = (atual as { conversation_id?: string | null } | null)?.conversation_id;
-  const pessoal = authz.via === 'token' && (await pessoaisEntre(organizationId, 'conversations', [conversa])).size > 0;
+  const pessoal = authz.via === 'token' && atual !== null
+    && (await semLinhasPessoais(organizationId, [atual], { conversation_id: 'conversations' })).length === 0;
   if (!atual || pessoal) return fail('not_found', 'Decisão não encontrada.', 404, { requestId });
   const antes = atual as unknown as { router_id: string; revisao: string | null; agent_id_esperado: string | null };
   const esperado = parsed.data.revisao === 'incorreto' ? parsed.data.agent_id_esperado ?? null : null;

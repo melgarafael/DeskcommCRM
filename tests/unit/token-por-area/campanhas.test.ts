@@ -182,7 +182,7 @@ const SUPRESSAO_A = {
 };
 const SUPRESSAO_B = { ...SUPRESSAO_A, id: SUP_B, organization_id: ORG_B, recipient_address_hash: "hash-b", address_tail: "0002" };
 
-const CONTATO_DE_A = { id: CONTATO_A, organization_id: ORG_A, kind: "person", name: "Contato de A", display_name: null, is_blocked: false };
+const CONTATO_DE_A = { id: CONTATO_A, organization_id: ORG_A, kind: "person", name: "Contato de A", display_name: null, is_blocked: false, is_personal: false };
 const CONTATO_DE_B = { ...CONTATO_DE_A, id: CONTATO_B, organization_id: ORG_B, name: "Contato de B" };
 
 /** Linhas das DUAS organizações: o dublê precisa ver as duas para acusar vazamento. */
