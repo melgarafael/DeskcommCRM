@@ -41,6 +41,8 @@ interface Props {
    * quando não tem — inclusive dentro do menu.
    */
   comoItemDeMenu?: boolean;
+  /** O instante da tela (#6512); ausente = relógio local (teste isolado). */
+  agora?: Date;
 }
 
 /**
@@ -97,6 +99,7 @@ export function VideoCallButton({
   bloqueio,
   encerrada = false,
   comoItemDeMenu = false,
+  agora,
 }: Props) {
   const t = useT();
   const servidor = useMemo(() => servidorDeVideo(), []);
@@ -107,7 +110,7 @@ export function VideoCallButton({
 
   // Reavaliada a cada render, como o selo de janela faz: a régua é uma conta
   // sobre `last_inbound_at`, não estado guardado (cabeçalho de lib/channels/janela.ts).
-  const janela = estadoDaJanela(provider, lastInboundAt, new Date());
+  const janela = estadoDaJanela(provider, lastInboundAt, agora ?? new Date());
   const janelaFechada = janela.tipo === "fechada";
   // O MESMO texto do composer, inclusive o da rede sem modelo aprovado.
   const motivoJanela = motivoDaJanelaFechada(janela, provider, t);

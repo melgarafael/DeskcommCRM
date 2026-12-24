@@ -101,6 +101,23 @@ describe("allowlist de esquema — a recusa na GRAVAÇÃO", () => {
     expect(motivoDaRecusaDoModelo("tel:")).toBe("sem_destino");
   });
 
+  it("recusa `http:`/`https:` sem ponto no domínio já na gravação (#6598)", () => {
+    for (const url of [
+      "https://pedidos/?cliente={{erp_id}}",
+      "http://pedidos/lista",
+      "https://localhost:3000/?c={{erp_id}}",
+    ]) {
+      expect(modeloAceito(url), url).toBe(false);
+      expect(motivoDaRecusaDoModelo(url), url).toBe("dominio_sem_ponto");
+      expect(
+        pipelineConfigPatchSchema.safeParse({ atalhos: [atalho({ url })] }).success,
+        url,
+      ).toBe(false);
+    }
+    expect(modeloAceito("https://pedidos.exemplo.com/?cliente={{erp_id}}")).toBe(true);
+    expect(motivoDaRecusaDoModelo("https://pedidos.exemplo.com/?cliente={{erp_id}}")).toBeNull();
+  });
+
   it("o domínio fica fixo no modelo: marcador só entra depois da primeira `/`", () => {
     // O valor do campo é escrito por quem atende e pela captação; ele preenche
     // o caminho e a busca, nunca o destino. `encodeURIComponent` não codifica

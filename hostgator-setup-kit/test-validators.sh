@@ -3726,6 +3726,76 @@ VAPID_PRIVATE_KEY=\"\""
 ) || fail=1
 rm -rf "$TMP_AVISO"
 
+echo "estrela: o kit pede uma vez por instalação, e nunca pelo painel"
+# O pedido mora em pedido_de_estrela (_common.sh), chamado pelo fim do install.sh
+# e pelo fim do update.sh. Três defeitos possíveis, os três medidos aqui: o
+# pedido some; o pedido volta a cada atualização (resmungo que ensina a ignorar
+# a saída); o pedido sai pelo painel, cujo rabo de saída vai para a tela do app,
+# onde vale a marca própria.
+(
+  PROJECT_DIR="$(mktemp -d)"
+  inst="$(pedido_de_estrela instalacao)"
+  inst2="$(pedido_de_estrela instalacao)"
+  atual="$(pedido_de_estrela atualizacao)"
+  rm -rf "$PROJECT_DIR"
+  if [ "$(grep -c 'docs/obrigado.md' <<<"$inst")" != 1 ] || ! grep -q '☆ Star' <<<"$inst"; then
+    printf '  ✗ o fim da instalação não pede a estrela (com o link de docs/obrigado.md)\n'; exit 1
+  fi
+  if [ -n "$inst2$atual" ]; then
+    printf '  ✗ o pedido repetiu depois de já ter saído na instalação\n'; exit 1
+  fi
+  printf '  ✓ a instalação pede uma vez, e nem ela nem a atualização repetem\n'
+) || fail=1
+TMP_ESTRELA="$(mktemp -d)"
+(
+  montar_vps "$TMP_ESTRELA" "crmestrela" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$DOCKER_LOG"
+case "$1" in
+  compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
+esac
+exit 0
+STUB
+  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  (cd "$VPS_PROJ" && git init -q -b main . \
+    && git -c user.email=t@exemplo -c user.name=teste add -A \
+    && git -c user.email=t@exemplo -c user.name=teste commit -qm base \
+    && git tag v9.9.9) >/dev/null 2>&1
+  unset SUPABASE_ACCESS_TOKEN
+  extra="INTERNAL_SECRET='segredo-de-teste'
+NEXT_PUBLIC_APP_URL='https://crm.exemplo.com.br'"
+  um="$(rodar update.sh "" "$extra")"
+  dois="$(rodar update.sh "" "$extra")"
+  rm -f "$VPS_PROJ/.deskcomm-estrela-pedida"
+  # O painel: o agent.sh segura o cadeado e o update.sh o HERDA pelo fd.
+  painel="$(exec 9>"$VPS_PROJ/.update.lock"; export DESKCOMM_UPDATE_LOCK_FD=9; rodar update.sh "" "$extra")"
+
+  # CONTROLE POSITIVO: sem chegar ao fim, a ausência do pedido não mede nada.
+  for par in "terminal:$um" "terminal-de-novo:$dois" "painel:$painel"; do
+    nome="${par%%:*}"; saida="${par#*:}"
+    if ! grep -q 'Atualização concluída' <<<"$saida"; then
+      printf '  ✗ %s: o update.sh não chegou ao fim — cenário inconclusivo, não verde\n' "$nome"
+      printf '     última linha: %s\n' "$(printf '%s' "$saida" | grep -v '^$' | tail -1)"
+      exit 1
+    fi
+  done
+  # CONTROLE: a rodada do painel tomou mesmo o caminho do cadeado herdado.
+  if ! grep -q 'próximo heartbeat' <<<"$um" || grep -q 'próximo heartbeat' <<<"$painel"; then
+    printf '  ✗ as rodadas não separaram terminal e painel — cenário inconclusivo, não verde\n'; exit 1
+  fi
+  if [ "$(grep -c 'docs/obrigado.md' <<<"$um")" != 1 ]; then
+    printf '  ✗ a 1ª atualização pelo terminal não pediu a estrela uma vez (pediu %s)\n' "$(grep -c 'docs/obrigado.md' <<<"$um")"; exit 1
+  fi
+  if grep -q 'docs/obrigado.md' <<<"$dois"; then
+    printf '  ✗ a 2ª atualização repetiu o pedido da estrela\n'; exit 1
+  fi
+  if grep -q 'docs/obrigado.md' <<<"$painel" || [ -e "$VPS_PROJ/.deskcomm-estrela-pedida" ]; then
+    printf '  ✗ a atualização pelo painel pediu a estrela (ou gastou o marcador sem pedir)\n'; exit 1
+  fi
+  printf '  ✓ a 1ª atualização pelo terminal pede, a 2ª fica calada, e o painel nunca pede\n'
+) || fail=1
+rm -rf "$TMP_ESTRELA"
+
 echo "e-mails de acesso: o aviso da 1ª atualização respeita a topologia"
 # O aviso acima é o da NUVEM (painel do Supabase + token sbp_). Ele saía em TODA
 # topologia — o install.sh nunca cria o marcador —, e mandava quem tem o
@@ -3740,6 +3810,8 @@ TMP_AVISO_TOPO="$(mktemp -d)"
 printf '%s\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
   compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
+  # The successful backup fixture models an empty but valid Storage archive.
+  run) case " $* " in *" tar czf - "*) exec tar czf - -T /dev/null ;; esac ;;
 esac
 exit 0
 STUB
@@ -3802,6 +3874,8 @@ TMP_AVISO_ANTIGO="$(mktemp -d)"
 printf '%s\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
   compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
+  # The successful backup fixture models an empty but valid Storage archive.
+  run) case " $* " in *" tar czf - "*) exec tar czf - -T /dev/null ;; esac ;;
 esac
 exit 0
 STUB

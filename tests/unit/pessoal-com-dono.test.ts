@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   getConversationHandler,
-  idsDeContatosPessoaisVisiveis,
   listConversationsHandler,
 } from "@/app/api/v1/conversations/_handler";
 import { ApiError } from "@/lib/api/types";
@@ -38,9 +37,10 @@ import { podeVerPessoal } from "@/lib/inbox/pessoal";
  *    `p_dono: null` na chamada a `fn_contatos_da_busca` (#4326) → cai "o dono
  *    procura Mãe e a busca não nomeia o do colega" (o `contact_id.in.` passa a
  *    listar `ct-colega`). Medido em 17/11 no head b0889fb40.
- * 3. CONTAGEM ESQUECIDA. Trocar `countExact(auxiliares, pessoaisVisiveis)` por
- *    `countExact()` → caem "a contagem pessoal usa a mesma primitiva" e "o
- *    conjunto vazio responde zero sem consultar".
+ * 3. CONTAGEM ESQUECIDA. Trocar `countExact(auxiliares, user.id)` por
+ *    `countExact()` (ou soltar o `contato_dono_pessoal` do par de eqs da
+ *    fábrica) → cai "a contagem pessoal usa o dono da sessão" e "as outras
+ *    contagens continuam excluindo pessoal".
  *
  * Linha para reverter: `lib/inbox/pessoal.ts`,
  * `app/api/v1/conversations/_handler.ts`, `.../counts/route.ts`,
@@ -234,6 +234,9 @@ const CONVERSAS: Linha[] = [
     id: "cv-mae",
     organization_id: ORG,
     contact_id: "ct-mae",
+    // Campo calculado 9765: pessoal da MÃE, dono = DONO.
+    contato_pessoal: true,
+    contato_dono_pessoal: DONO,
     status: "closed",
     channel_session_id: "cs-1",
     last_message_at: "2026-11-12T10:00:00.000Z",
@@ -244,6 +247,8 @@ const CONVERSAS: Linha[] = [
     id: "cv-colega",
     organization_id: ORG,
     contact_id: "ct-colega",
+    contato_pessoal: true,
+    contato_dono_pessoal: COLEGA,
     status: "closed",
     channel_session_id: "cs-1",
     last_message_at: "2026-11-12T11:00:00.000Z",
@@ -254,6 +259,9 @@ const CONVERSAS: Linha[] = [
     id: "cv-legado",
     organization_id: ORG,
     contact_id: "ct-legado",
+    // Dono nulo: o campo calculado não casa ninguém (eq contato_dono = id).
+    contato_pessoal: true,
+    contato_dono_pessoal: null,
     status: "closed",
     channel_session_id: "cs-1",
     last_message_at: "2026-11-12T12:00:00.000Z",
@@ -264,6 +272,8 @@ const CONVERSAS: Linha[] = [
     id: "cv-cliente",
     organization_id: ORG,
     contact_id: "ct-cliente",
+    contato_pessoal: false,
+    contato_dono_pessoal: null,
     status: "open",
     channel_session_id: "cs-1",
     last_message_at: "2026-11-12T13:00:00.000Z",
@@ -334,26 +344,6 @@ describe("podeVerPessoal — a única entrada é ser o dono da marca", () => {
   });
 });
 
-describe("idsDeContatosPessoaisVisiveis — o conjunto é escopado no banco", () => {
-  it("devolve SÓ o pessoal do dono: nada do colega, nada do legado", async () => {
-    const { client } = banco();
-    const ids = await idsDeContatosPessoaisVisiveis(client, ORG, DONO);
-    expect(ids).toEqual(["ct-mae"]);
-  });
-
-  it("o admin não tem conjunto próprio: vê o que é dele, e só", async () => {
-    const { client } = banco();
-    expect(await idsDeContatosPessoaisVisiveis(client, ORG, ADMIN)).toEqual([]);
-  });
-
-  it("sem pessoa não há dono — falha fechada, não filtro ausente", async () => {
-    const { client, registros } = banco();
-    expect(await idsDeContatosPessoaisVisiveis(client, ORG, null)).toEqual([]);
-    // Nem chegou a consultar: `undefined` no `.eq` viraria "todo o pessoal da org".
-    expect(registros).toHaveLength(0);
-  });
-});
-
 // ---------------------------------------------------------------------------
 // Porta 1 — a lista
 // ---------------------------------------------------------------------------
@@ -399,17 +389,18 @@ describe("porta 1: a lista da aba Pessoal tem dono", () => {
 
   it("as abas de TRABALHO continuam sem pessoal (spec 21 preservada)", async () => {
     const { client, registros } = banco();
-    await listConversationsHandler(client, ctxDe({ type: "user", id: DONO }), {
+    const r = await listConversationsHandler(client, ctxDe({ type: "user", id: DONO }), {
       limit: 50,
     } as never);
-    const principal = registros.find((r) => r.tabela === "conversations");
-    const exclusao = principal?.nao.find(([col]) => col === "contact_id");
-    expect(exclusao?.[1]).toBe("in");
-    // Os TRÊS pessoais da organização — o do dono inclusive — ficam fora da
-    // lista de trabalho. É a catraca da spec 21, e ela não afrouxou.
-    expect(exclusao?.[2]).toContain("ct-mae");
-    expect(exclusao?.[2]).toContain("ct-colega");
-    expect(exclusao?.[2]).toContain("ct-legado");
+    // O dublê filtra de verdade pelo campo calculado: só a conversa comum passa
+    // — as três pessoais (dono, colega, legado) ficam fora da lista de trabalho.
+    expect(idsDas(r)).toEqual(["cv-cliente"]);
+    const principal = registros.find((reg) => reg.tabela === "conversations");
+    // Novo contrato (9765): o corte é o eq do campo calculado, sem lista de ids
+    // e sem `not contact_id in (...)`.
+    expect(principal?.eq).toContainEqual(["contato_pessoal", false]);
+    expect(principal?.nao.some(([col]) => col === "contact_id")).toBe(false);
+    expect(principal?.em.some(([col]) => col === "contact_id")).toBe(false);
   });
 });
 
@@ -468,23 +459,33 @@ describe("porta 3: a contagem nasce do MESMO conjunto da lista", () => {
     fonte("app", "api", "v1", "conversations", "counts", "route.ts"),
   );
 
-  it("a contagem pessoal usa a mesma primitiva e o mesmo usuário da sessão", () => {
-    expect(CONTAS).toMatch(/idsDeContatosPessoaisVisiveis\(supabase, org, user\.id\)/);
-    expect(CONTAS).toMatch(/countExact\(auxiliares, pessoaisVisiveis\)/);
+  it("a contagem pessoal passa o dono da sessão para a fábrica e emite os dois eqs", () => {
+    // Novo contrato (9765): a aba Pessoal chama a mesma fábrica com
+    // `donoId = user.id`; a fábrica vira o par de eqs do campo calculado.
+    expect(CONTAS).toMatch(/countExact\(auxiliares, user\.id\)/);
+    expect(CONTAS).toMatch(
+      /if \(donoId\) \{\s*q = q\.eq\("contato_pessoal", true\)\.eq\("contato_dono_pessoal", donoId\);\s*\} else \{\s*q = q\.eq\("contato_pessoal", false\);\s*\}/,
+    );
     expect(CONTAS).toMatch(/pessoal: pessoal\.count \?\? 0/);
+    // A passada única (#4325) também recebe o usuário para o RPC decidir dono.
+    expect(CONTAS).toMatch(/usuario: user\.id/);
   });
 
-  it("o conjunto vazio responde zero SEM consultar (não vira `in ()`)", () => {
-    expect(CONTAS).toMatch(/pessoaisVisiveis\.length === 0/);
-    expect(CONTAS).toMatch(/Promise\.resolve\(\{ count: 0, error: null \}\)/);
+  it("não existe mais lista de ids pessoais nem atalho de conjunto vazio", () => {
+    // O antigo `pessoaisVisiveis.length === 0 → Promise.resolve(0)` e o
+    // `in ("")` desapareceram: com o campo calculado o dono vai como eq e o
+    // próprio banco devolve zero quando não há pessoal. O que tem que continuar
+    // ausente é qualquer rastro da lista finita de ids.
+    expect(CONTAS).not.toMatch(/idsDeContatosPessoais/);
+    expect(CONTAS).not.toMatch(/pessoaisVisiveis/);
+    expect(CONTAS).not.toMatch(/contact_id",\s*"in"/);
   });
 
   it("as outras contagens continuam excluindo pessoal — a régua não vazou", () => {
-    // `if (pessoalVisivel) …in… else if (pessoais.length) …not…`: o `not` da
-    // spec 21 tem de sobreviver no ramo padrão, e o `in` só entra quando o
-    // conjunto pessoal é passado de propósito.
-    expect(CONTAS).toMatch(/if \(pessoalVisivel\) q = q\.in\("contact_id"/);
-    expect(CONTAS).toMatch(/else if \(pessoais\.length > 0\) q = q\.not\("contact_id", "in"/);
+    // Todo countExact/linhasCom sem dono cai no ramo `else` da fábrica e leva
+    // `.eq("contato_pessoal", false)`; o erro da contagem pessoal continua
+    // entrando no primeiroErro da rota.
+    expect(CONTAS).toMatch(/q = q\.eq\("contato_pessoal", false\)/);
     expect(CONTAS).toMatch(/pessoal\.error/);
   });
 });
@@ -538,9 +539,9 @@ describe("o histórico da conversa acompanha o link direto", () => {
   it("o corte do histórico usa a MESMA régua de dono, não `is_personal` cru", () => {
     // Sem isto a conversa abriria no cabeçalho e a thread viria vazia — pior que
     // o 404, porque parece que as mensagens sumiram.
-    expect(HISTORICO).toMatch(/import \{ podeVerPessoal \} from "@\/lib\/inbox\/pessoal"/);
-    expect(HISTORICO).toMatch(/select\("is_personal, personal_owner_user_id"\)/);
-    expect(HISTORICO).toMatch(/if \(!podeVerPessoal\(ctx\.actor, contatoDaConversa\)\)/);
+    expect(HISTORICO).toMatch(/import \{ COLUNAS_DA_MARCA, marcaPermite \} from "@\/lib\/inbox\/pessoal"/);
+    expect(HISTORICO).toMatch(/\.select\(COLUNAS_DA_MARCA\)/);
+    expect(HISTORICO).toMatch(/if \(!marcaPermite\(ctx\.actor, conversas\[0\]\)\)/);
   });
 });
 

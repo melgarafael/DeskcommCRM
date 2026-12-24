@@ -63,7 +63,7 @@ export default async function ConexaoExternaPage({
     enabled: boolean;
     source_mode: "all" | "list";
     sources_count: number;
-    db_type: "postgres" | "mysql";
+    db_type: "postgres" | "mysql" | "oracle";
     customer_key_column: string | null;
   };
 

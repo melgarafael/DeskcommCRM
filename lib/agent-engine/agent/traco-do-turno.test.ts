@@ -197,6 +197,16 @@ describe("montarTracoDoTurno", () => {
     expect(linha.error_message).toHaveLength(LIMITE_DO_ERRO);
   });
 
+  it("grava o erro do turno com a redação do motor, feita antes do corte", () => {
+    const chave = `sk-${"a1".repeat(12)}`;
+    const enchimento = "e".repeat(LIMITE_DO_ERRO - 10);
+
+    expect(montarTracoDoTurno({ ...base, errorMessage: `recusada: ${chave}` }).error_message).toBe(
+      "recusada: [CHAVE]",
+    );
+    expect(montarTracoDoTurno({ ...base, errorMessage: `${enchimento} ${chave}` }).error_message).not.toContain("sk-");
+  });
+
   it("nunca grava mensagens_sent nem duração negativas", () => {
     const linha = montarTracoDoTurno({
       ...base,

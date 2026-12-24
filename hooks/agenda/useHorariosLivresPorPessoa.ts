@@ -2,9 +2,19 @@
 
 import { useQueries } from "@tanstack/react-query";
 
-import { apiClient } from "@/lib/api/client";
+import type { AgendaExterna } from "@/lib/agenda/agenda-externa";
+import {
+  consultarHorariosLivres,
+  type HorariosLivresFiltro,
+  type HorariosLivresResposta,
+} from "./useHorariosLivres";
 
-import type { HorariosLivresFiltro, HorariosLivresResposta } from "./useHorariosLivres";
+type HorariosDaPessoa = {
+  slots: HorariosLivresResposta["slots"] | null;
+  falhou: boolean;
+  publicou: boolean;
+  agendaExterna?: AgendaExterna;
+};
 
 /**
  * Os horários livres de CADA profissional, para o quadro (#4186).
@@ -23,10 +33,7 @@ export function useHorariosLivresPorPessoa(
   tipoId: string | null,
   pessoaIds: string[],
   recorte: { de: string; ate: string },
-): Record<
-  string,
-  { slots: HorariosLivresResposta["slots"] | null; falhou: boolean; publicou: boolean }
-> {
+): Record<string, HorariosDaPessoa> {
   const resultados = useQueries({
     queries: pessoaIds.map((pessoaId) => {
       const filtro: HorariosLivresFiltro | null = tipoId
@@ -36,35 +43,28 @@ export function useHorariosLivresPorPessoa(
         queryKey: ["agenda", "horarios-livres", filtro],
         enabled: filtro !== null,
         retry: false,
-        queryFn: async () => {
-          const qs = new URLSearchParams({
-            event_type_id: filtro!.event_type_id,
-            owner_user_id: pessoaId,
-            de: filtro!.de,
-            ate: filtro!.ate,
-          });
-          const r = await apiClient.get<{ data: HorariosLivresResposta }>(
-            `/api/v1/agenda/horarios-livres?${qs.toString()}`,
-          );
-          return (
-            (r as unknown as { data: HorariosLivresResposta }).data ??
-            (r as unknown as HorariosLivresResposta)
-          );
-        },
+        queryFn: () => consultarHorariosLivres(filtro!),
       };
     }),
   });
 
-  const porPessoa: Record<
-    string,
-    { slots: HorariosLivresResposta["slots"] | null; falhou: boolean; publicou: boolean }
-  > = {};
+  const porPessoa: Record<string, HorariosDaPessoa> = {};
   pessoaIds.forEach((id, i) => {
     const r = resultados[i];
+    const data = r?.data;
+    if (data && "agendaExterna" in data) {
+      porPessoa[id] = {
+        slots: null,
+        falhou: false,
+        publicou: false,
+        agendaExterna: data.agendaExterna,
+      };
+      return;
+    }
     porPessoa[id] = {
-      slots: r?.data?.slots ?? null,
+      slots: data?.slots ?? null,
       falhou: r?.isError ?? false,
-      publicou: r?.data?.publicou_horarios ?? true,
+      publicou: data?.publicou_horarios ?? true,
     };
   });
   return porPessoa;

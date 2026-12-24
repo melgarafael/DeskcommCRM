@@ -67,6 +67,7 @@
   --color-canal-telegram: #0088cc;
   --color-canal-webchat: #6d28d9;
   --color-canal-tiktok: #111111;
+  --color-canal-youtube: #c4302b;
   --color-canal-sms: #b45309;
 
   /* Accent — Sage (11 stops) */
@@ -351,6 +352,7 @@
   --color-canal-telegram: #0088cc;
   --color-canal-webchat: #6d28d9;
   --color-canal-tiktok: #111111;
+  --color-canal-youtube: #c4302b;
   --color-canal-sms: #b45309;
   --color-accent: var(--color-accent-600);
   --color-accent-fg: #ffffff;
@@ -449,6 +451,7 @@
   --color-canal-telegram: #38bdf8;
   --color-canal-webchat: #a78bfa;
   --color-canal-tiktok: #f1f1f2;
+  --color-canal-youtube: #ff4e45;
   --color-canal-sms: #fbbf24;
 
   /* Accent stays same hex stops; default shifts up for dark contrast */
@@ -767,6 +770,43 @@
   }
 }
 
+/* Mesma área de 44 px para o controle que SÓ existe à vista na seleção em lote
+   (as caixas da lista do Inbox: `selecionar-todas-visiveis` e as de cada
+   cartão). Ele fica com `opacity: 0` fora do modo seleção e continua recebendo
+   toque — por isso a área extra só nasce quando a caixa aparece: com a lista em
+   `data-selecionando`, ou no tablet (`md` com toque), onde a caixa fica sempre à
+   vista. No celular em repouso vale o tamanho de antes, e o toque no cartão
+   continua abrindo a conversa — a caixa escondida não pode roubar o gesto. */
+.ds-alvo-44-na-selecao {
+  position: relative;
+}
+
+@media (width < 64rem) {
+  [data-selecionando] .ds-alvo-44-na-selecao::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    z-index: 1;
+    width: max(100%, 2.75rem);
+    height: max(100%, 2.75rem);
+  }
+}
+
+@media (48rem <= width < 64rem) and (pointer: coarse) {
+  .ds-alvo-44-na-selecao::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    z-index: 1;
+    width: max(100%, 2.75rem);
+    height: max(100%, 2.75rem);
+  }
+}
+
 /* ---- O X do aviso (sonner) -------------------------------------------------
    O botão de fechar do toast mede **20×20** — medido em 360px, e ele aparece em
    TODA tela do produto, porque `closeButton` está ligado no `app/layout.tsx`.
@@ -1031,6 +1071,19 @@
   --xy-handle-border-color: var(--color-surface);
 }
 
+/* #6633 — a bolinha de ligação tem 10px de desenho; com o enquadramento de um
+   fluxo longo o zoom cai a 0,5 e o alvo que recebe o ponteiro vira 5px. Quem
+   errava o ponto começava a ARRASTAR O NÓ em vez de puxar a aresta. A área que
+   recebe o ponteiro ganha 26px por baixo do desenho, sem mudar o círculo
+   visível nem o lugar da saída — o evento continua sendo do handle. */
+.react-flow.canvas-conexoes-compartilhadas .react-flow__handle::before {
+  content: "";
+  position: absolute;
+  inset: -0.5rem;
+  border-radius: 9999px;
+  background: transparent;
+}
+
 .react-flow__controls {
   overflow: hidden;
   border: 1px solid var(--color-border);
@@ -1048,7 +1101,8 @@
    As alças de ligação (`.react-flow__handle`) ficaram de fora de propósito:
    moram dentro do viewport com zoom (44px de CSS viram 22px a 50%), e uma área
    para fora do nó cobre o vão de 80px entre dois passos, onde passa a aresta
-   que o toque seleciona. */
+   que o toque seleciona. A área de 26px por baixo da bolinha (#6633, acima)
+   vale para todo ponteiro e passa só ~8px do círculo: não chega ao vão. */
 @media (pointer: coarse) {
   .react-flow .react-flow__controls-button {
     width: 44px;

@@ -123,13 +123,21 @@ async function handle(req: NextRequest): Promise<Response> {
         batch_size: summary.batch_size,
         outcomes: summary.outcomes,
         errors: summary.errors.length,
+        queue_saturated: summary.queue_saturated,
+        time_budget_exhausted: summary.time_budget_exhausted,
       },
       requestId,
     });
   }
 
   return ok(
-    { batch_size: summary.batch_size, outcomes: summary.outcomes, errors: summary.errors },
+    {
+      batch_size: summary.batch_size,
+      outcomes: summary.outcomes,
+      errors: summary.errors,
+      queue_saturated: summary.queue_saturated,
+      time_budget_exhausted: summary.time_budget_exhausted,
+    },
     { requestId },
   );
 }

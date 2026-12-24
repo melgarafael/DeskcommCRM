@@ -23,6 +23,7 @@ import { toolIdAceito } from "@/lib/mcp/servidor-externo/ids";
 import { VALID_TOOL_IDS } from "@/lib/mcp/tools";
 import { publishAgentVersion } from "@/lib/ai/agents/publish";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { logger } from "@/lib/logger";
 
 const VALID_TOOL_IDS_RUNTIME = new Set<string>(VALID_TOOL_IDS as readonly string[]);
 
@@ -79,12 +80,26 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   // Pre-flight: tool_ids do target version são válidos no catálogo MCP atual?
   // (catálogo evolui — validar à hora do publish, fora da transação SQL.)
-  const { data: targetV } = await admin
+  const { data: targetV, error: erroDaLeitura } = await admin
     .from("ai_agent_versions")
     .select("id, agent_id, organization_id, tool_ids, status")
     .eq("id", parsed.data.version_id)
     .eq("organization_id", organizationId)
     .maybeSingle();
+
+  // Leitura que não respondeu não é "versão não encontrada": sai como falha
+  // interna, e a causa fica no log com o `request_id` do pedido.
+  if (erroDaLeitura) {
+    logger.error("[ai_agents/publish] a leitura da versão não concluiu", {
+      organization_id: organizationId,
+      agent_id: id,
+      version_id: parsed.data.version_id,
+      request_id: requestId,
+      error: (erroDaLeitura.message ?? "sem detalhe").slice(0, 500),
+      ...(erroDaLeitura.code ? { code: erroDaLeitura.code } : {}),
+    });
+    return fail("internal_error", t("Erro ao publicar."), 500, { requestId });
+  }
 
   if (!targetV || targetV.agent_id !== id) {
     return fail("version_not_found", t("Version não encontrada."), 404, { requestId });

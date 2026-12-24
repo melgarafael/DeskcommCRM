@@ -253,12 +253,12 @@ describe("o que a ingestão GRAVA", () => {
   it("anexo define o tipo e a url fica no metadata, não no body", async () => {
     await ingestZernioInbound(admin, {
       ...ENTRADA,
-      payload: evento({ attachments: [{ type: "image", url: "https://z/media/1" }] }),
+      payload: evento({ attachments: [{ type: "image", url: "https://zernio.com/api/v1/whatsapp/media/abc123" }] }),
     });
     const ins = ops.find((o) => o.tabela === "messages" && o.op === "insert")?.payload as Record<string, unknown>;
     expect(ins.type).toBe("image");
     // A url é endpoint AUTENTICADO e expira: guardar é ponteiro, não conteúdo.
-    expect(ins.metadata).toEqual({ provider_attachments: [{ type: "image", url: "https://z/media/1" }] });
+    expect(ins.metadata).toEqual({ provider_attachments: [{ type: "image", url: "https://zernio.com/api/v1/whatsapp/media/abc123" }] });
   });
 
   it("grava o TELEFONE mesmo quando a âncora é o id opaco", async () => {

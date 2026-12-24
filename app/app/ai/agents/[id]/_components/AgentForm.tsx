@@ -33,6 +33,7 @@ import {
 import { TokenCounter } from "@/lib/ui/TokenCounter";
 import { Info } from "@/lib/ui/icons";
 import { useT } from "@/hooks/i18n/useT";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import Link from "next/link";
 
 import { ehToolIdRemoto } from "@/lib/mcp/servidor-externo/ids";
@@ -50,7 +51,7 @@ import { rotuloDoEstadoDoCanal } from "@/lib/channels/estado";
 import { decidirAvisoDoModoDeTeste } from "@/lib/ai/elegibilidade/aviso-do-modo-de-teste";
 import { AvisoDoModoDeTeste } from "./AvisoDoModoDeTeste";
 import { bloqueioDePublicacao } from "@/lib/ai/agents/bloqueio-de-publicacao";
-import { mesmoRascunho } from "@/lib/ai/agents/mesmo-rascunho";
+import { RASCUNHO_MUDOU, mesmoRascunho } from "@/lib/ai/agents/mesmo-rascunho";
 import {
   CODIGO_NOME_DE_AGENTE_EM_USO,
   NOME_DE_AGENTE_EM_USO,
@@ -70,7 +71,7 @@ import { BasesDoAgente, type MaterialDoAcervo } from "./BasesDoAgente";
 import { SkillsDoAgente } from "./SkillsDoAgente";
 import type { SkillDisponivel } from "@/lib/ai/skills/skills-do-agente";
 import { FunisDoAgente, type CoberturaPorFunil, type NumeroDoAgente } from "./FunisDoAgente";
-import { PublishConfirmDialog } from "./PublishConfirmDialog";
+import { nomesParaACaixaDePublicar, PublishConfirmDialog } from "./PublishConfirmDialog";
 import { ComandosDoCelular } from "./ComandosDoCelular";
 import { FraseDoAviso } from "./FraseDoAviso";
 import { ServidorExternoNoAtendimento } from "./ServidorExternoNoAtendimento";
@@ -180,6 +181,12 @@ interface EditProps extends BaseProps {
   base?: AgentVersionRow | null;
   /** Rascunho anterior à publicada — mostrado como aviso, nunca aberto. */
   draftObsoleto?: AgentVersionRow | null;
+  /**
+   * A impressão do conteúdo de `draft`, calculada no servidor sobre a mesma
+   * linha que a caixa de publicar mostra (`impressaoDaVersao`). Vai junto no
+   * publicar: se o rascunho mudou desde então, o servidor recusa.
+   */
+  impressaoDoRascunho?: string | null;
 }
 
 interface CreateProps extends BaseProps {
@@ -196,8 +203,15 @@ type Props = (EditProps | CreateProps) & {
    * para dizer algo importante.
    */
   funis?: FunilDaResposta[];
-  /** Funis ARQUIVADOS que seguem marcados no agente (#6594) — ver `FunisDoAgente`. */
+  /**
+   * Funis ARQUIVADOS que as versões da tela citam (#6594) — ver `FunisDoAgente`,
+   * que só desenha os marcados. A caixa de publicar nomeia todos.
+   */
   funisArquivadosMarcados?: FunilDaResposta[];
+  /** Os fluxos de follow-up que as versões da tela citam, para a caixa de publicar nomeá-los. */
+  fluxosCitados?: Array<{ id: string; name: string }>;
+  /** A leitura dos itens citados falhou: a caixa de publicar não afirma que o que falta foi apagado. */
+  citadosIncompletos?: boolean;
   /** Quanto de cada funil o assistente sabe percorrer (spec 17 passo 4). */
   cobertura?: CoberturaPorFunil;
   /**
@@ -601,6 +615,7 @@ export function temConfiguracaoAvancada(
 
 export function AgentForm(props: Props) {
   const t = useT();
+  const tagDoIdioma = useTagDeIdioma();
   const funis = props.funis ?? [];
   const materiais = props.materiais ?? [];
   const skills = props.skills ?? [];
@@ -628,6 +643,16 @@ export function AgentForm(props: Props) {
   const [saving, setSaving] = React.useState(false);
   const [publishing, setPublishing] = React.useState(false);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
+  /** O servidor recusou publicar: o rascunho já não é o que a caixa mostrou. */
+  const [rascunhoMudou, setRascunhoMudou] = React.useState(false);
+  /** A impressão que o servidor recusou — até o rascunho novo chegar pelo refresh. */
+  const [impressaoRecusada, setImpressaoRecusada] = React.useState<string | null>(null);
+  /**
+   * A página está sendo buscada de novo (depois de salvar, ou da recusa do
+   * publicar). Enquanto isso a caixa de publicar não confirma: o rascunho que
+   * ela mostra ainda é o de antes, e o servidor o recusaria.
+   */
+  const [atualizando, comecarAtualizacao] = React.useTransition();
   /**
    * A chegada pelo link «Abrir o agente» da tela de Casos (`#cases_enabled`, #3975).
    * O catálogo de capacidades carrega depois e empurra o interruptor para baixo
@@ -641,7 +666,8 @@ export function AgentForm(props: Props) {
     }
   }, []);
   const terminarChegada = React.useCallback(() => setChegada(null), []);
-  const catalogoChegando = useCatalogoDeFerramentas().isFetching;
+  const catalogoDeFerramentas = useCatalogoDeFerramentas();
+  const catalogoChegando = catalogoDeFerramentas.isFetching;
   /**
    * Qual papel está aberto. Estado LOCAL e não rota: trocar de papel não é
    * navegação — o rascunho é um só, e uma URL por papel faria o usuário achar
@@ -733,6 +759,31 @@ export function AgentForm(props: Props) {
     formulario: FormState;
     payload: ReturnType<typeof payloadQueSeraGravado>;
   } | null>(null);
+
+  /**
+   * O rascunho novo chegou depois da recusa: o formulário passa a mostrar o que
+   * o servidor tem. Publicar só acende sem alteração pendente, então não há
+   * edição local a perder — e, sem isto, o formulário ficaria com o conteúdo
+   * antigo marcado como "alteração pendente", e salvar gravaria o antigo por
+   * cima do rascunho que a pessoa acabou de ver na caixa.
+   *
+   * Ajuste de estado durante o render (e não num efeito): a tela nunca chega a
+   * pintar o formulário antigo ao lado da caixa já recarregada.
+   */
+  if (
+    impressaoRecusada !== null &&
+    props.mode === "edit" &&
+    (props.impressaoDoRascunho ?? null) !== impressaoRecusada
+  ) {
+    setImpressaoRecusada(null);
+    setSalvo(null);
+    setForm(baseline);
+    // Sem rascunho (alguém o publicou nesse meio-tempo), não há o que confirmar.
+    if (!props.draft) {
+      setConfirmOpen(false);
+      setRascunhoMudou(false);
+    }
+  }
 
   const idDesteAgente = props.mode === "edit" ? props.agent.id : "";
   /**
@@ -857,7 +908,8 @@ export function AgentForm(props: Props) {
                   : "text-xs text-muted-foreground"
               }
             >
-              {form.system_prompt.trim().length.toLocaleString("pt-BR")}/20.000
+              {form.system_prompt.trim().length.toLocaleString(tagDoIdioma)}/
+              {(20000).toLocaleString(tagDoIdioma)}
             </span>
             <TokenCounter
               text={form.system_prompt}
@@ -927,8 +979,8 @@ export function AgentForm(props: Props) {
     const tamanhoDoPrompt = form.system_prompt.trim().length;
     if (tamanhoDoPrompt > 20000)
       errors.system_prompt =
-        `${t("As instruções têm")} ${tamanhoDoPrompt.toLocaleString("pt-BR")} ${t("caracteres, e o máximo é 20.000. Corte")} ` +
-        `${(tamanhoDoPrompt - 20000).toLocaleString("pt-BR")} ${t("para conseguir salvar.")}`;
+        `${t("As instruções têm")} ${tamanhoDoPrompt.toLocaleString(tagDoIdioma)} ${t("caracteres, e o máximo é 20.000. Corte")} ` +
+        `${(tamanhoDoPrompt - 20000).toLocaleString(tagDoIdioma)} ${t("para conseguir salvar.")}`;
     if (!form.model) errors.model = t("Escolha o modelo de inteligência artificial.");
     if (!form.credential_id)
       errors.credential_id = t("Escolha a chave de acesso da empresa de inteligência artificial.");
@@ -964,7 +1016,7 @@ export function AgentForm(props: Props) {
       }
     }
     return errors;
-  }, [form, t]);
+  }, [form, t, tagDoIdioma]);
 
   const isValid = Object.keys(validation).length === 0;
 
@@ -1092,7 +1144,7 @@ export function AgentForm(props: Props) {
           payload: payloadQueSeraGravado(form),
         });
         toast.success(`${t("Rascunho")} v${res.data!.version_number} ${t("salvo.")}`);
-        router.refresh();
+        comecarAtualizacao(() => router.refresh());
       } else {
         const payload = {
           name: form.name,
@@ -1128,13 +1180,30 @@ export function AgentForm(props: Props) {
     const alvo = rascunhoParaPublicar;
     setPublishing(true);
     try {
-      const res = await publishAgentAction(props.agent.id, alvo.id);
+      // A impressão é a do rascunho que a caixa mostrou: o servidor só publica
+      // se a linha de agora ainda for aquela.
+      const res = await publishAgentAction(
+        props.agent.id,
+        alvo.id,
+        props.impressaoDoRascunho ?? "",
+      );
       if (!res.ok) {
+        if (res.error === RASCUNHO_MUDOU) {
+          // Outra aba, outra pessoa ou um aplicativo conectado regravou o
+          // rascunho. A caixa segue aberta e recarrega com o conteúdo novo.
+          setRascunhoMudou(true);
+          setImpressaoRecusada(props.impressaoDoRascunho ?? "");
+          comecarAtualizacao(() => router.refresh());
+          return;
+        }
         toast.error(`${t("Falha ao publicar:")} ${res.error}`);
+        // Como sempre foi: a falha fecha a caixa e fica no aviso do canto.
+        setConfirmOpen(false);
         return;
       }
       toast.success(`v${alvo.version_number} ${t("publicada e ativa.")}`);
       setConfirmOpen(false);
+      setRascunhoMudou(false);
       router.refresh();
     } finally {
       setPublishing(false);
@@ -2330,11 +2399,29 @@ export function AgentForm(props: Props) {
       {isEdit && props.draft ? (
         <PublishConfirmDialog
           open={confirmOpen}
-          onOpenChange={setConfirmOpen}
+          onOpenChange={(aberta) => {
+            setConfirmOpen(aberta);
+            if (!aberta) setRascunhoMudou(false);
+          }}
           draft={props.draft}
           published={props.published}
           onConfirm={handlePublish}
           isPending={publishing}
+          nomes={nomesParaACaixaDePublicar(
+            {
+              materiais,
+              funis,
+              funisArquivados: props.funisArquivadosMarcados ?? [],
+              fluxos: props.fluxosCitados ?? [],
+              canais: props.channelSessions,
+              credenciais: props.credentials,
+              capacidades: catalogoDeFerramentas.data?.tools ?? [],
+            },
+            t,
+          )}
+          nomesIncompletos={props.citadosIncompletos}
+          rascunhoMudou={rascunhoMudou}
+          rascunhoChegando={atualizando}
         />
       ) : null}
     </div>

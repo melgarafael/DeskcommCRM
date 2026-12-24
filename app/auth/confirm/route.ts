@@ -317,10 +317,20 @@ async function confirmar({
       pistas: { acceptLanguage: request.headers.get("accept-language") },
     });
   } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e);
+    if (reason.includes("acesso_revogado")) {
+      await audit({
+        action: "auth.signup_provision_recusado",
+        actorUserId: usuario.id,
+        metadata: { motivo: "acesso_revogado" },
+        requestId,
+      });
+      return redirectTo("/login?error=acesso_revogado");
+    }
     await audit({
       action: "auth.signup_provision_failed",
       actorUserId: usuario.id,
-      metadata: { reason: e instanceof Error ? e.message : String(e) },
+      metadata: { reason },
       requestId,
     });
     // A sessão JÁ está firmada (o `verifyOtp`/`exchangeCodeForSession` acima

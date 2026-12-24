@@ -4,6 +4,7 @@ import {
   GOV_AGENT_A,
   GOV_CONTACT_1,
   GOV_CONV_UNASSIGNED,
+  GOV_MANAGER,
   GOV_ORG,
   GOV_PIPELINE,
   GOV_SESSION,
@@ -132,7 +133,8 @@ describe("LeadSubmitted: prova causal no banco", () => {
   });
 
   it("authenticated não cria nem muda a chave da mensagem; metadados comuns continuam graváveis", () => {
-    const claims = `select set_config('request.jwt.claims','{"sub":"${GOV_AGENT_A}"}',true);`;
+    // `manager`: é quem oculta mensagem pela sessão (migration 9788), então a recusa abaixo é da chave.
+    const claims = `select set_config('request.jwt.claims','{"sub":"${GOV_MANAGER}"}',true);`;
     expect(() =>
       sql(`begin; ${fixture("{}")} set local role authenticated; ${claims}
       update public.messages set metadata='${ANCHOR}'::jsonb where id='${MESSAGE}'; rollback;`),

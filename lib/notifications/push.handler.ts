@@ -2,6 +2,7 @@ import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/disp
 import { PAPEL_MINIMO_DA_CENTRAL } from "@/lib/ai/inbox-destino";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { canalDoEventoDesativado } from "@/lib/channels/desativado";
+import { isMediaPathInOrganization } from "@/lib/messaging/media/upload-validation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { NOTIFY_KINDS } from "./kinds";
 import { corpoDoAvisoDeMensagem, marcaDaOrganizacaoNoPush, montarPayloadDeInbound, truncar } from "./push_payload";
@@ -95,7 +96,11 @@ async function handleInbound(row: EventRow): Promise<HandlerResult> {
     // trocá-lo por "Sem nome" pioraria o título sem ninguém pedir.
     const rotulo = rotuloDoContato(c);
     contactName = rotulo === SEM_NOME ? null : rotulo;
-    if (c?.avatar_storage_path && !c.is_anonymized) {
+    if (
+      c?.avatar_storage_path &&
+      !c.is_anonymized &&
+      isMediaPathInOrganization(c.avatar_storage_path, row.organization_id)
+    ) {
       const { data: signed } = await admin.storage
         .from("whatsapp-media")
         .createSignedUrl(c.avatar_storage_path, 300);

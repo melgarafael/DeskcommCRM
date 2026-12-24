@@ -119,6 +119,11 @@ check "override leva a chave oficial DISABLE_SIGNUP ao container auth" \
 check "override reaproveita as conexoes do Auth com o Postgres (supabase/auth#2831)" \
   grep -qF 'GOTRUE_DB_MAX_IDLE_POOL_SIZE: "${GOTRUE_DB_MAX_IDLE_POOL_SIZE:-10}"' "$OVERRIDE"
 
+check "override: codigo dos e-mails de acesso com 10 digitos" \
+  grep -qxF '      GOTRUE_MAILER_OTP_LENGTH: "10"' "$OVERRIDE"
+check "override: link dos e-mails de acesso vale 1 hora" \
+  grep -qxF '      GOTRUE_MAILER_OTP_EXP: "3600"' "$OVERRIDE"
+
 # (f) #5531 — instalação com Supabase da NUVEM: o instalador grava
 # NEXT_PUBLIC_SUPABASE_URL=https://<domínio> e ligaria o CRM a um banco vazio.
 # Prova de comportamento numa árvore descartável, com um `docker` dublê que

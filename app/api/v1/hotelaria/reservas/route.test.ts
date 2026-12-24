@@ -212,6 +212,10 @@ describe("GET /api/v1/hotelaria/reservas", () => {
   }
 
   beforeEach(() => {
+    estado.banco.semear("contacts", [
+      { id: CONTATO, organization_id: ORG_A, is_personal: false },
+      { id: CONTATO, organization_id: ORG_B, is_personal: false },
+    ]);
     estado.banco.semear("hotelaria_reservas", [
       reserva("a1000000-0000-4000-8000-000000000001", ORG_A, PROP_A, "2027-01-10", CONTATO),
       reserva("a1000000-0000-4000-8000-000000000002", ORG_A, PROP_A, "2027-01-10", CONTATO),

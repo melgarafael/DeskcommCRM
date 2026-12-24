@@ -3,6 +3,7 @@ import { parametrosDaPagina } from "@/lib/crm-b2b/paginacao-lista";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
 import { audit } from "@/lib/audit";
 import { processCompaniesPeopleImport } from "@/lib/crm-b2b/import-process";
 import {
@@ -11,6 +12,7 @@ import {
   type LinhaClassificada,
 } from "@/lib/crm-b2b/import-previa";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
+import { linhasDeContatoPessoal, loteSemAsLinhas } from "@/lib/crm-b2b/linhas-de-contato-pessoal";
 import { definirCarteiraDoLote } from "@/lib/crm-b2b/import-carteira";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { donoDaImportacaoSchema, importColumnMappingSchema } from "@/lib/crm-b2b/schemas";
@@ -85,7 +87,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     let consulta = supabase
       .from("import_batches")
       .select(
-        "id, filename, status, kind, total_rows, processed_rows, successful_rows, failed_rows, conflict_rows, created_by, created_at, completed_at",
+        "id, filename, status, kind, total_rows, processed_rows, successful_rows, failed_rows, conflict_rows, created_by, created_at, completed_at, undone_at",
         pagina ? { count: "exact" } : undefined,
       )
       .eq("organization_id", authz.organizationId);
@@ -114,7 +116,11 @@ export async function GET(req: NextRequest): Promise<Response> {
       });
     }
     if (error) return fail("internal_error", error.message, 500, { requestId });
-    return ok(data ?? [], {
+    const lotes = data ?? [];
+    // Token não lê linha de contato pessoal, e a contagem do lote é a das linhas que ele lê.
+    const fora =
+      authz.via === "token" ? await linhasDeContatoPessoal(authz.organizationId, lotes.map((l) => l.id)) : [];
+    return ok(lotes.map((lote) => loteSemAsLinhas(lote, fora)), {
       requestId,
       ...(pagina
         ? {
@@ -252,16 +258,28 @@ export async function POST(req: NextRequest): Promise<Response> {
       mapping,
     });
     if (form.get("previa") === "true") {
+      // Para o token, a linha que já existe em contato pessoal sai sem o nome dele e sem o de quem o tem.
+      const pessoais =
+        authz.via === "token"
+          ? await pessoaisEntre(
+              authz.organizationId,
+              "contacts",
+              classificadas.map((l) => (l.existente?.tipo === "contato" ? l.existente.id : null)),
+            )
+          : null;
+      const visiveis = classificadas.map((l) =>
+        l.existente && pessoais?.has(l.existente.id) ? { ...l, existente: undefined } : l,
+      );
       const donos = await nomesDosAtendentes(
         authz.organizationId,
-        classificadas.map((l) => l.existente?.donoId),
+        visiveis.map((l) => l.existente?.donoId),
       );
       return ok(
         {
           previa: totaisDaPrevia(classificadas),
           headers: parsed.sheet.headers,
           suggested_mapping: suggestColumnMapping(parsed.sheet.headers),
-          linhas_fora: linhasDeFora(classificadas, parsed.sheet, donos),
+          linhas_fora: linhasDeFora(visiveis, parsed.sheet, donos),
         },
         { requestId },
       );

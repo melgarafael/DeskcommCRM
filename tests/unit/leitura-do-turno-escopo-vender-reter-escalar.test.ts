@@ -91,7 +91,12 @@ function bancoFalso(tabelas: Record<string, Linha[]>) {
       },
       eq: (coluna: string, valor: unknown) => {
         registro.filtros[coluna] = valor;
-        linhas = linhas.filter((l) => l[coluna] === valor);
+        // #6473: `contato_pessoal` é campo calculado com coalesce false; fixture
+        // sem a chave é não-pessoal (só `true` explícito cai no eq = false).
+        linhas = linhas.filter((l) => {
+          const atual = coluna === "contato_pessoal" ? l.contato_pessoal === true : l[coluna];
+          return atual === valor;
+        });
         return cadeia;
       },
       in: (coluna: string, valores: unknown[]) => {
@@ -212,6 +217,7 @@ describe("crm_list_leads: só os negócios do contato do turno, filtrados antes 
 
 describe("crm_get_lead: uma recusa só para outro cliente e para inexistente", () => {
   const tabelas = () => ({
+    contacts: [DE_OUTRO_CLIENTE, DA_CONVERSA].map((id) => ({ id, organization_id: ORG, is_personal: false })),
     crm_leads: [negocio(NEGOCIO_DE_B, DE_OUTRO_CLIENTE), negocio(NEGOCIO_DO_TURNO, DA_CONVERSA)],
   });
 

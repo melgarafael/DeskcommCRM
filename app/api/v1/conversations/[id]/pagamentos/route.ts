@@ -33,6 +33,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { env } from "@/lib/env";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -105,21 +106,13 @@ export async function POST(req: NextRequest, ctx: Contexto) {
   // quem pede enxerga. O `registrarRecebimento` lê de novo com o admin para
   // achar o contato; esta leitura é a que decide se pode.
   const supabase = await createClient();
-  const { data: visivel, error: erroDaLeitura } = await supabase
-    .from("conversations")
-    .select("id")
-    .eq("id", conversationId)
-    .eq("organization_id", authz.org.orgId)
-    .maybeSingle();
-  if (erroDaLeitura) {
-    logger.error("[pagamentos.registrar] conversa ilegível pela sessão", {
-      requestId,
-      organization_id: authz.org.orgId,
-      codigo: erroDaLeitura.code ?? null,
-    });
-    return fail("internal_error", t("Não foi possível ler a conversa."), 500, { requestId });
-  }
-  if (!visivel) return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId: authz.org.orgId, actor: { type: "user", id: authz.user.id } },
+    conversationId,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
 
   const r = await registrarRecebimento(admin, {
     organizationId: authz.org.orgId,

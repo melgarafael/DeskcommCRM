@@ -87,6 +87,7 @@ import {
   type QuemDevolveu,
 } from "@/lib/routing/retomada-da-ia";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { conversaSemMensagemDireta } from "@/lib/inbox/travas-do-composer";
 
 import { lerContinuidadeHumana, type ContinuidadeHumana } from "./continuidade";
 
@@ -147,7 +148,14 @@ export type RetomadaFalha =
    * custo de um defeito de banco, e nunca o de devolver um contato que pediu
    * para ficar com humano.
    */
-  | "contact_state_unreadable";
+  | "contact_state_unreadable"
+  /**
+   * Conversa sem mensagem direta — o comentário público do YouTube (#5756). A IA
+   * não tem por onde responder ali: o turno gastaria o modelo e o envio seria
+   * recusado no adapter. Recusa esperada, antes de qualquer escrita: a conversa
+   * segue calada e nenhum `ai.handoff_resolved` é emitido.
+   */
+  | "conversa_sem_mensagem_direta";
 
 /**
  * De onde veio a devolução. Ausente = alguém clicou (tela ou tool do agente).
@@ -221,6 +229,13 @@ export async function devolverAtendimentoAoAgente(
   // Recusa antes da primeira escrita no contato, inclusive quando estava vaga.
   if (input.expectedAssignee !== undefined && conv.assigned_to_user_id !== input.expectedAssignee) {
     return { ok: false, erro: "assignment_conflict" };
+  }
+  if (conversaSemMensagemDireta({ metadata: conv.metadata as Record<string, unknown> | null })) {
+    logger.info("[escalacao.retomada] devolução recusada: conversa sem mensagem direta", {
+      conversation_id: input.conversationId,
+      origem: input.origem ? "automatica" : "manual",
+    });
+    return { ok: false, erro: "conversa_sem_mensagem_direta" };
   }
 
   // (0) A TRAVA PERMANENTE (issue 2379) — ANTES de ler continuidade e, sobretudo,
@@ -521,7 +536,8 @@ export async function devolverAtendimentoAoAgente(
 
   // (5) O input estruturado que a IA lê para retomar (invariante 2 da doutrina).
   if (conv.contact_id !== null && continuidade.houveAtendimentoHumano) {
-    await gravarCheckpointDeRetomada(supabase, organizationId, conv.contact_id, continuidade);
+    // Pelo cliente de serviço: a memória durável do lead é escrita só pelo servidor.
+    await gravarCheckpointDeRetomada(createAdminClient(), organizationId, conv.contact_id, continuidade);
   }
 
   // (6) Passagem de atendimento é evento de vida do negócio — a ida já emitia

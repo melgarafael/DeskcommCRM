@@ -15,14 +15,17 @@ import { AgentOperation } from "./_components/AgentOperation";
 import type { MaterialDoAcervo } from "./_components/BasesDoAgente";
 import { AgentTabs } from "./_components/AgentTabs";
 import { AgentEditorClient } from "./_client";
+import { itensCitadosForaDaListaViva } from "./_itens-citados";
 import type { FunilDaResposta } from "@/hooks/pipelines/usePipelines";
 import { coberturaDoFunil, type EtapaDoMapa } from "@/lib/leads/agent-mapping";
 import { entradasDoAgente } from "@/lib/leads/entrada-dos-numeros-do-agente";
 import type { CoberturaPorFunil } from "./_components/FunisDoAgente";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
+import { impressaoDaVersao } from "@/lib/ai/agents/impressao-da-versao";
 import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
+import { materiaisParaATela, type LinhaDoAcervo } from "@/lib/ai/knowledge/leitura-sem-preparo";
 import { skillsDisponiveis } from "@/lib/ai/skills/skills-do-agente";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +34,7 @@ const AGENT_COLUMNS =
   "id, organization_id, name, description, model, system_prompt, is_active, is_default, kind, channel, priority, published_version_id, paused_at, operation_mode, operation_revision, archived_at, config, guardrails, active_kb_version_id, created_at, updated_at";
 
 const VERSION_COLUMNS =
-  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,skill_names,image_vision_enabled,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms";
+  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,skill_names,image_vision_enabled,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms,reserve_provider,reserve_model";
 
 const CREDENTIAL_COLUMNS =
   "id, organization_id, provider, label, api_key_last4, validated_at, validation_error, models_available, is_active, created_by, created_at, updated_at";
@@ -140,10 +143,15 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
       // no primeiro render diria isso por engano.
       supabase
         .from("ai_knowledge_sources")
-        .select("id, name, source_type, chunks_count, last_index_status, is_active")
+        .select(
+          "id, name, source_type, chunks_count, last_index_status, is_active, source_metadata, pares:ai_faq_items(id)",
+        )
         .eq("organization_id", activeOrg.orgId)
         .eq("is_active", true)
-        .order("created_at", { ascending: true }),
+        .order("created_at", { ascending: true })
+        // Um par basta: a tela só precisa saber se o FAQ tem o que ler (#7022).
+        .eq("pares.organization_id", activeOrg.orgId)
+        .limit(1, { referencedTable: "pares" }),
       // O par provedor/modelo da organização: agente que usa outro abre o
       // editor no modo avançado (doc 434).
       supabase.from("organizations").select("settings").eq("id", activeOrg.orgId).maybeSingle(),
@@ -154,7 +162,10 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
 
   const versions = (versionsRes.data ?? []) as unknown as AgentVersionRow[];
   const funis = (funisRes.data ?? []) as unknown as FunilDaResposta[];
-  const materiaisVivos = (acervoRes.data ?? []) as unknown as MaterialDoAcervo[];
+  const materiaisVivos: MaterialDoAcervo[] = materiaisParaATela(
+    (acervoRes.data ?? []) as unknown as LinhaDoAcervo[],
+    activeOrg.orgId,
+  );
 
   // Quanto de cada funil o assistente sabe percorrer (spec 17 passo 4). Vem
   // junto com a página porque a lacuna precisa aparecer no MESMO lugar em que o
@@ -213,47 +224,22 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
     versions,
     agent.published_version_id ?? null,
   );
+  // A impressão do rascunho, calculada AQUI, sobre a mesma linha que a caixa de
+  // publicar mostra: é o que o servidor confere antes de publicar.
+  const impressaoDoRascunho = draft ? impressaoDaVersao(draft) : null;
 
-  // Material ARQUIVADO que ficou MARCADO (issue #774). O acervo vem filtrado por
-  // `is_active = true`, então o id marcado e arquivado não voltava para a tela: o
-  // formulário seguia com ele em `knowledge_source_ids` (o `base` é a versão
-  // vigente, mesma régua do AgentForm), o salvar recusava com "um dos materiais
-  // marcados não existe mais, ou foi arquivado" e não havia onde desmarcar — a
-  // seção não desenhava a linha dele. A marcação é vínculo material-agente e não
-  // pode impedir o arquivamento: quem arquiva está certo. Aqui a linha volta só
-  // quando FALTA algum marcado, então o caminho comum — nada arquivado marcado —
-  // continua com a MESMA consulta de antes, sem ida extra ao banco.
-  const idsMarcadosForaDaLista = (base?.knowledge_source_ids ?? []).filter(
-    (id) => !materiaisVivos.some((m) => m.id === id),
+  // Funis e materiais ARQUIVADOS, e os fluxos de follow-up, que as versões da
+  // tela citam: o editor precisa do arquivado marcado para desmarcá-lo (#774,
+  // #6594), e a caixa de publicar precisa do nome do que saiu. A régua mora em
+  // `_itens-citados.ts`.
+  const citados = await itensCitadosForaDaListaViva(
+    supabase,
+    activeOrg.orgId,
+    { vigente: base, rascunho: draft, publicada: published },
+    { funis, materiais: materiaisVivos },
   );
-  const arquivadosMarcadosRes = idsMarcadosForaDaLista.length
-    ? await supabase
-        .from("ai_knowledge_sources")
-        .select("id, name, source_type, chunks_count, last_index_status, is_active")
-        .eq("organization_id", activeOrg.orgId)
-        .in("id", idsMarcadosForaDaLista)
-    : null;
-  const materiaisArquivadosMarcados = (arquivadosMarcadosRes?.data ??
-    []) as unknown as MaterialDoAcervo[];
-  const materiais = [...materiaisVivos, ...materiaisArquivadosMarcados];
-
-  // Funil marcado que saiu da lista viva (issue #6594, o irmão do #774). A lista
-  // vem filtrada por `is_archived = false`: o ARQUIVADO marcado sumia da tela e o
-  // EXCLUÍDO marcado fazia o salvar recusar sem caixinha para desmarcar. Aqui só
-  // se busca o arquivado (o excluído não tem linha; quem o mostra é
-  // `FunisDoAgente`, pelo id que sobra), e só quando FALTA algum marcado.
-  const funisMarcadosForaDaLista = (base?.pipeline_ids ?? []).filter(
-    (pid) => !funis.some((f) => f.id === pid),
-  );
-  const funisArquivadosMarcadosRes = funisMarcadosForaDaLista.length
-    ? await supabase
-        .from("crm_pipelines")
-        .select("id, name, slug, description, position, is_default")
-        .eq("organization_id", activeOrg.orgId)
-        .in("id", funisMarcadosForaDaLista)
-    : null;
-  const funisArquivadosMarcados = (funisArquivadosMarcadosRes?.data ??
-    []) as unknown as FunilDaResposta[];
+  const materiais = [...materiaisVivos, ...citados.materiais];
+  const funisArquivadosMarcados = citados.funis;
 
   return (
     <div className="flex h-full flex-col gap-6 p-6">
@@ -273,6 +259,7 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         published={published}
         base={base}
         draftObsoleto={draftObsoleto}
+        impressaoDoRascunho={impressaoDoRascunho}
         versions={versions}
         credentials={credentials}
         provedoresDaInstalacao={provedoresDaInstalacao()}
@@ -282,6 +269,8 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         channelSessions={channelSessions}
         funis={funis}
         funisArquivadosMarcados={funisArquivadosMarcados}
+        fluxosCitados={citados.fluxos}
+        citadosIncompletos={citados.leituraFalhou}
         cobertura={cobertura}
         funilDeEntradaPorNumero={funilDeEntradaPorNumero}
         numerosDoRoteador={numerosDoRoteador}

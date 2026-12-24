@@ -53,8 +53,10 @@
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
+import { redigirTextoDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
+import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { logger } from "@/lib/logger";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -221,7 +223,7 @@ export function paraLinhaDeExecucao(
     status: STATUS_DO_BANCO_PARA_A_TELA[c.status ?? ""] ?? (c.status ?? "completed"),
     abort_reason: null,
     error_code: c.error_code,
-    error_message: c.error_message,
+    error_message: c.error_message && redigirTextoDoProvedor(c.error_message),
     tokens_in: c.input_tokens,
     tokens_out: c.output_tokens,
     cost_cents: c.cost_cents,
@@ -349,7 +351,10 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
       ? encodeCursor({ started_at: last.started_at as string, id: last.id as string })
       : null;
 
-  return ok(slice, {
+  // O cursor é o da página lida; por token, a execução de contato pessoal não sai.
+  const visiveis =
+    authz.via === "token" ? await semLinhasPessoais(organizationId, slice, { contact_id: "contacts" }) : slice;
+  return ok(visiveis, {
     requestId,
     meta: { cursor: nextCursor, has_more: hasMore },
   });

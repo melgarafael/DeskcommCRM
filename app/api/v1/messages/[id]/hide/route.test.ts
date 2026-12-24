@@ -29,7 +29,7 @@ vi.mock("@/lib/supabase/server", () => ({
             ? state.calls.some((call) => call.table === "messages")
               ? { id: state.message?.id, metadata: state.calls.find((call) => call.table === "messages")?.update.metadata }
               : state.message
-            : null,
+            : table === "conversations" ? { id: "conversa-1" } : null,
           error: null,
         }),
       };

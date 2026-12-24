@@ -13,7 +13,7 @@ let contato: Record<string, unknown> = contatoPadrao;
 let conversa: Record<string, unknown> = { id: conv, contact_id: "contact", channel_session_id: session, is_group: false, group_chat_id: null };
 const audit = vi.hoisted(() => vi.fn(async (_entry: unknown) => undefined));
 const resolveRecipient = vi.fn((_input: unknown) => "123@c.us");
-const message = { id, organization_id: org, conversation_id: conv, channel_session_id: session, contact_id: "contact", external_id: "false_123@c.us_ABC", type: "text", revoked_at: null };
+const message = { id, organization_id: org, conversation_id: conv, channel_session_id: session, contact_id: "ficha-que-ficou", external_id: "false_123@c.us_ABC", type: "text", revoked_at: null };
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn(async () => ({ ok: true, user: { id: "user", idioma: "pt-BR" }, org: { orgId: org } })) }));
 vi.mock("@/lib/audit", () => ({ audit }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
@@ -31,7 +31,7 @@ describe("envio de reação", () => {
     const response = await POST(request("👍"), ctx);
     expect(response.status).toBe(200);
     expect(sendReaction).toHaveBeenCalledWith(expect.objectContaining({ organizationId: org, externalId: message.external_id, emoji: "👍" }));
-    expect(writes).toEqual([expect.objectContaining({ type: "reaction", direction: "outbound", reply_to_message_id: id, external_id: "reaction-1", metadata: { reaction: expect.objectContaining({ emoji: "👍", target_external_id: message.external_id }) } })]);
+    expect(writes).toEqual([expect.objectContaining({ type: "reaction", contact_id: "contact", channel_session_id: session, direction: "outbound", reply_to_message_id: id, external_id: "reaction-1", metadata: { reaction: expect.objectContaining({ emoji: "👍", target_external_id: message.external_id }) } })]);
   });
   it("recusa entrada que não é emoji antes de enviar", async () => {
     sendReaction.mockClear(); writes.length = 0;

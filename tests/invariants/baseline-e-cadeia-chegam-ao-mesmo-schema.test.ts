@@ -91,8 +91,6 @@ if (!CONTAINER) {
 const MIGRATIONS_QUE_NAO_RODAM: Record<string, string> = {
   "20260429080000_0014_storage_policies_ai_policy.sql":
     'policy "tenant_read_ai_policy" for table "objects" already exists',
-  "20260429100000_0017_storage_policies_lgpd_exports.sql":
-    'policy "tenant_read_lgpd_exports" for table "objects" already exists',
   "20260429130000_0021_incidents.sql":
     'trigger "incidents_updated_at" for relation "incidents" already exists',
   "20260805180000_0108_revoke_definer_exposto.sql":
@@ -105,6 +103,8 @@ const MIGRATIONS_QUE_NAO_RODAM: Record<string, string> = {
     "cannot drop column needs_google_push of table calendar_appointments because other objects depend on it",
   "20260914170000_0243_chamada_de_api_tem_prazo_de_trava.sql":
     'role "authenticator" does not exist',
+  "20260915160000_0260_ocupacao_do_google_do_dono.sql":
+    "cannot change return type of existing function",
 };
 
 /**
@@ -511,7 +511,7 @@ function formata(lista: { linha: string; lado: "cadeia" | "espelho" }[]): string
 }
 
 describe("baseline e cadeia de migrations chegam ao mesmo schema", () => {
-  it("a cadeia inteira aplica sobre o estado de instalação, menos as 8 declaradas", () => {
+  it("a cadeia inteira aplica sobre o estado de instalação, menos as declaradas", () => {
     const medidas = resultado.falhas.map((f) => f.arquivo).sort();
     const declaradas = Object.keys(MIGRATIONS_QUE_NAO_RODAM).sort();
 

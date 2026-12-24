@@ -310,6 +310,14 @@ const schema = z.object({
   // cada chamada — nunca por `env.`, para a troca na tela valer na hora.
   ZERNIO_PLATFORM_API_KEY: z.string().optional().default(""),
 
+  // ─── Comentários do YouTube (#5756) — OPCIONAL ───
+  //
+  // Chave da YouTube Data API v3, só para LER comentários públicos de um vídeo
+  // do canal conectado. Vazia = o botão "Ler comentários do vídeo" explica que
+  // falta esta chave; nada mais muda. Quem lê é `chaveDaApiDoYoutube()` em
+  // `lib/channels/social/youtube/comentarios.ts`, a cada leitura.
+  YOUTUBE_API_KEY: z.string().optional().default(""),
+
   // Upstash Redis
   UPSTASH_REDIS_REST_URL: required("UPSTASH_REDIS_REST_URL"),
   UPSTASH_REDIS_REST_TOKEN: required("UPSTASH_REDIS_REST_TOKEN"),
@@ -712,6 +720,21 @@ const schema = z.object({
   SIGNUP_MODE: z.string().optional().default(""),
 
   /**
+   * O que o servidor MCP (`/api/mcp`) faz com argumento que a ferramenta não
+   * declara: `reject` (padrão — recusa e diz qual é) ou `ignore` (descarta em
+   * silêncio, como era antes). Vazio = `reject`. É a válvula de quem opera uma
+   * integração cujo cliente manda chave por conta própria e que parou depois de
+   * atualizar; as que o n8n manda já são descartadas sem isto, em
+   * `lib/mcp/server.ts`. Valor inválido em argumento que existe segue recusado
+   * nos dois modos.
+   *
+   * `z.string()` e não `z.enum`, pelo motivo escrito em `SIGNUP_MODE`: valor
+   * irreconhecível não pode derrubar o app na primeira requisição. Ele vale
+   * como `reject`.
+   */
+  MCP_UNKNOWN_ARGUMENTS: z.string().optional().default(""),
+
+  /**
    * Par VAPID do Web Push. Opcionais: sem elas a bandeja só funciona com a aba
    * viva (Notification API + SW local). O kit gera o par sozinho no install e na
    * atualização; fora dele, `npx web-push generate-vapid-keys`. Nunca troque um par
@@ -728,6 +751,23 @@ const schema = z.object({
    * pessoa, com teto `manager`. Instalação fresca não precisa dela. Nunca vai a log.
    */
   MODULE_JWT_PRIVATE_KEY: z.string().optional().default(""),
+
+  /**
+   * Canal de recados (`lib/recados/`). Vazio ou `ligado` deixam a decisão com a
+   * tela — um `ligado` aqui nunca religa o que alguém desligou por lá. Qualquer
+   * outro valor desliga e trava (`lib/recados/preferencias.ts`): a chave de
+   * privacidade falha para o lado de desligar, não para o de buscar.
+   */
+  RECADOS_GERAL: z.string().optional().default(""),
+  RECADOS_AVISOS: z.string().optional().default(""),
+  RECADOS_OPORTUNIDADES: z.string().optional().default(""),
+  /**
+   * Origem e chave pública (SPKI DER em base64, Ed25519) de outro canal — o e2e
+   * e um fork com canal próprio. A chave daqui SUBSTITUI as embutidas, não soma:
+   * uma origem trocada sem a chave dela não mostra nada. Vazio = o canal oficial.
+   */
+  RECADOS_ORIGEM: z.string().optional().default(""),
+  RECADOS_CHAVE_PUBLICA: z.string().optional().default(""),
 });
 
 let parsed = schema.safeParse(process.env);

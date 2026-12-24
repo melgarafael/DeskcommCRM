@@ -185,7 +185,9 @@ export function ListaDeConexoes({ initialData, canWrite }: Props) {
                   {conexao.label}
                 </Link>
                 <EstadoDaConexao conexao={conexao} />
-                <Badge variant="outline">{conexao.db_type === "mysql" ? "MySQL" : "PostgreSQL"}</Badge>
+                <Badge variant="outline">
+                  {conexao.db_type === "mysql" ? "MySQL" : conexao.db_type === "oracle" ? "Oracle" : "PostgreSQL"}
+                </Badge>
               </div>
               <p className="truncate text-sm text-muted-foreground">
                 {conexao.host}:{conexao.port}/{conexao.database_name} · {conexao.username}
@@ -218,13 +220,20 @@ export function ListaDeConexoes({ initialData, canWrite }: Props) {
               </Button>
               {canWrite && (
                 <>
-                  <Button variant="ghost" size="icon" aria-label={t("Editar")} onClick={() => abrirEdicao(conexao)}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t("Editar")}
+                    title={t("Editar")}
+                    onClick={() => abrirEdicao(conexao)}
+                  >
                     <PencilSimple size={16} aria-hidden />
                   </Button>
                   <Button
                     variant="ghost"
                     size="icon"
                     aria-label={t("Remover")}
+                    title={t("Remover")}
                     onClick={() => setParaRemover(conexao)}
                   >
                     <Trash size={16} aria-hidden />

@@ -202,6 +202,7 @@ export function modeloAceito(bruto: string | null | undefined): boolean {
   if (esquema === "http:" || esquema === "https:") {
     if (!cauda.startsWith("//")) return false;
     if (marcadorNoDominio(cauda)) return false;
+    if (!hostDoModeloTemPonto(modelo)) return false;
   }
 
   return true;
@@ -224,7 +225,8 @@ export type RecusaDoModelo =
   | "esquema_proibido"
   | "sem_destino"
   | "sem_barras"
-  | "marcador_no_dominio";
+  | "marcador_no_dominio"
+  | "dominio_sem_ponto";
 
 export function motivoDaRecusaDoModelo(
   bruto: string | null | undefined,
@@ -241,6 +243,7 @@ export function motivoDaRecusaDoModelo(
   if (esquema === "http:" || esquema === "https:") {
     if (!cauda.startsWith("//")) return "sem_barras";
     if (marcadorNoDominio(cauda)) return "marcador_no_dominio";
+    if (!hostDoModeloTemPonto(modelo)) return "dominio_sem_ponto";
   }
   return null;
 }

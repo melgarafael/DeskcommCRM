@@ -135,7 +135,7 @@ function indisponivel(detalhe: string): FalhaAoPrepararAudioPorUrl {
 function grandeDemais(bytes: number): FalhaAoPrepararAudioPorUrl {
   return new FalhaAoPrepararAudioPorUrl(
     "audio_url_grande",
-    `o áudio da URL passa do teto de nota de voz (${bytes} bytes)`,
+    `o arquivo da URL passa do teto (${bytes} bytes)`,
   );
 }
 
@@ -144,7 +144,7 @@ function grandeDemais(bytes: number): FalhaAoPrepararAudioPorUrl {
  * da guarda e pode morar em rede local: fetch comum. Qualquer outra conecta nos
  * endereços que a guarda acabou de validar, sem segunda resolução de DNS.
  */
-function buscarUmSalto(alvo: string, signal: AbortSignal): Promise<Response> {
+export function buscarUmSalto(alvo: string, signal: AbortSignal): Promise<Response> {
   if (ehUrlAssinadaDoProprioStorage(new URL(alvo))) {
     return fetch(alvo, { redirect: "manual", signal });
   }
@@ -152,7 +152,7 @@ function buscarUmSalto(alvo: string, signal: AbortSignal): Promise<Response> {
 }
 
 /** Lê o corpo aos poucos e PARA ao passar do teto — `Content-Length` é opcional. */
-async function lerAteOTeto(resposta: Response): Promise<Buffer> {
+async function lerAteOTeto(resposta: Response, teto: number): Promise<Buffer> {
   const leitor = resposta.body?.getReader();
   if (!leitor) return Buffer.alloc(0);
   const pedacos: Uint8Array[] = [];
@@ -161,7 +161,7 @@ async function lerAteOTeto(resposta: Response): Promise<Buffer> {
     const { done, value } = await leitor.read();
     if (done) break;
     recebido += value.byteLength;
-    if (recebido > MAX_VOICE_BYTES) {
+    if (recebido > teto) {
       await leitor.cancel().catch(() => undefined);
       throw grandeDemais(recebido);
     }
@@ -178,7 +178,7 @@ async function lerAteOTeto(resposta: Response): Promise<Buffer> {
  * conexão usa os endereços já validados. O teto vale pelo `Content-Length` e,
  * de novo, durante a leitura.
  */
-export async function baixarMidiaExterna(url: string): Promise<Buffer> {
+export async function baixarMidiaExterna(url: string, teto = MAX_VOICE_BYTES): Promise<Buffer> {
   const signal = AbortSignal.timeout(PRAZO_DO_DOWNLOAD_MS);
   let alvo = url;
   for (let salto = 0; salto <= MAXIMO_DE_SALTOS; salto += 1) {
@@ -210,13 +210,13 @@ export async function baixarMidiaExterna(url: string): Promise<Buffer> {
       throw indisponivel(`a URL do áudio respondeu ${resposta.status}`);
     }
     const declarado = Number(resposta.headers.get("content-length") ?? "");
-    if (Number.isFinite(declarado) && declarado > MAX_VOICE_BYTES) {
+    if (Number.isFinite(declarado) && declarado > teto) {
       await resposta.body?.cancel().catch(() => undefined);
       throw grandeDemais(declarado);
     }
     let bytes: Buffer;
     try {
-      bytes = await lerAteOTeto(resposta);
+      bytes = await lerAteOTeto(resposta, teto);
     } catch (erro) {
       if (erro instanceof FalhaAoPrepararAudioPorUrl) throw erro;
       throw indisponivel(`a leitura do áudio falhou (${erro instanceof Error ? erro.message : String(erro)})`);

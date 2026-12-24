@@ -1,5 +1,5 @@
 {
-  "host_api_version": 2,
+  "host_api_version": 3,
   "areas": [
     "contatos",
     "negocios",
@@ -483,7 +483,7 @@
         {
           "nome": "agendaSettingsWriteSchema",
           "origem": "@/lib/schemas/settings",
-          "hash": "e5b0ab5a9419b500"
+          "hash": "35421081b1da0084"
         }
       ],
       "resposta": []
@@ -698,7 +698,7 @@
         {
           "nome": "testRunSchema",
           "origem": "@/lib/ai/agents/validation",
-          "hash": "41e23329e62f2637"
+          "hash": "0866ce10cc536a4d"
         }
       ],
       "resposta": []
@@ -853,7 +853,7 @@
         {
           "nome": "querySchema",
           "origem": "local",
-          "hash": "d756cf9ca31cad76"
+          "hash": "271d8cc98e331e68"
         }
       ],
       "resposta": []
@@ -1853,7 +1853,7 @@
         {
           "nome": "configuracaoDeCampanhasSchema",
           "origem": "@/lib/campanhas/configuracao",
-          "hash": "af8d65667f1e2056"
+          "hash": "e4f4dac744d29299"
         }
       ],
       "resposta": []

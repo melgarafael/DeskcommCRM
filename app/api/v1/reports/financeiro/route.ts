@@ -23,6 +23,7 @@ import { z } from "zod";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
+import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { periodoPadrao, periodoPassaDoTeto } from "@/lib/relatorios/janela";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
 
@@ -89,5 +90,25 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
-  return ok(data, { requestId });
+  return ok(authz.via === "token" ? await semClientesPessoais(authz.organizationId, data) : data, { requestId });
+}
+
+interface BlocoDoRelatorio {
+  por_cliente?: Array<{ contact_id: string }>;
+}
+
+/**
+ * O relatório que o token lê: contato pessoal não aparece em `por_cliente`, no topo nem em cada moeda.
+ * Os totais são os da empresa.
+ */
+async function semClientesPessoais(organizationId: string, dados: unknown): Promise<unknown> {
+  const relatorio = dados as (BlocoDoRelatorio & { por_moeda?: Record<string, BlocoDoRelatorio> }) | null;
+  if (!relatorio) return relatorio;
+  const recortar = async <T extends BlocoDoRelatorio>(bloco: T): Promise<T> => ({
+    ...bloco,
+    por_cliente: await semLinhasPessoais(organizationId, bloco.por_cliente ?? [], { contact_id: "contacts" }),
+  });
+  const porMoeda: Record<string, BlocoDoRelatorio> = {};
+  for (const [moeda, bloco] of Object.entries(relatorio.por_moeda ?? {})) porMoeda[moeda] = await recortar(bloco);
+  return { ...(await recortar(relatorio)), por_moeda: porMoeda };
 }

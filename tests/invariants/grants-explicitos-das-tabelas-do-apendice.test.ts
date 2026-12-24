@@ -76,7 +76,12 @@ const LE_E_CRIA = ["SELECT", "INSERT"] as const;
 const SO_LE = ["SELECT"] as const;
 const NADA = [] as const;
 
-/** O contrato: privilégio de `authenticated` por tabela. `service_role` tem as quatro em todas; `anon`, nada. */
+/**
+ * O contrato: privilégio de `authenticated` por tabela. `service_role` tem as quatro em todas; `anon`, nada.
+ * As quatro tabelas da lista da 9037 que guardam segredo (`calendar_connections`, `external_db_connections`,
+ * `voip_trunk_settings`, `webhook_sources`) são lidas coluna a coluna:
+ * `segredo-de-token-e-conexao-no-servidor.test.ts` (9794).
+ */
 const MAPA: Record<string, readonly string[]> = {
   account_plans: DML,
   ai_purpose_bindings: DML,
@@ -92,7 +97,6 @@ const MAPA: Record<string, readonly string[]> = {
   crm_lead_scores: DML,
   demanda_conversas: DML,
   demandas: DML,
-  external_db_connections: DML,
   financial_accounts: DML,
   financial_entries: DML,
   lead_field_proposals: DML,
@@ -103,12 +107,9 @@ const MAPA: Record<string, readonly string[]> = {
   phone_numbers: DML,
   recurring_entries: DML,
   voice_calls: DML,
-  voip_trunk_settings: DML,
-  webhook_sources: DML,
   automation_rule_runs: DML, // excesso declarado: ver EXCESSO_DECLARADO
   calendar_locations: LE_E_CRIA,
   calendar_connection_calendars: SO_LE,
-  calendar_connections: SO_LE,
   calendar_resources: SO_LE,
   calendar_service_blocks: SO_LE,
   calendar_service_calendar_sources: SO_LE,

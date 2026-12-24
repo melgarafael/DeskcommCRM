@@ -504,7 +504,7 @@ describe("ai/cases — o contato de outra organização não vaza pelo embed", (
   };
 
   for (const base of CASOS.slice(0, 2)) {
-    it(`${nomeDe(base)}: caso de A apontando para a conversa de B volta sem o contato de B`, async () => {
+    it(`${nomeDe(base)}: caso de A apontando para a conversa de B não aparece, nem o contato de B`, async () => {
       const caso: Caso = { ...base, linhas: ARMADILHA };
       const falso = falsoDe(caso, ORG_A, ARMADILHA);
       tokenDe(ORG_A, TOKEN_A, [caso.escopo], caso.papelDoToken);
@@ -512,13 +512,13 @@ describe("ai/cases — o contato de outra organização não vaza pelo embed", (
       const res = await chamar(caso, true);
       const texto = await res.text();
 
-      expect(res.status, texto).toSatisfy(ehSucesso);
+      expect(res.status, texto).toBe(base.params ? 404 : 200);
+      expect(texto).not.toContain(A.caso);
       expect(texto).not.toContain("Contato B");
       expect(texto).not.toContain("5521900000002");
-      expect(texto).toContain('"contact_name":null');
       // Nenhuma leitura de conversa ou contato sem a organização do token.
       expect(cadeiasForaDaOrganizacao(falso.cadeias, ORG_A)).toEqual([]);
-      // O contato foi buscado por consulta própria (conversa da organização A), sem embed.
+      // Quem decide é a conversa, lida na organização do token.
       expect(falso.cadeias.map((c) => c.tabela)).toContain("conversations");
     });
   }

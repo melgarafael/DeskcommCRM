@@ -37,10 +37,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  */
 
 import { audit } from "@/lib/audit";
-import { ApiError } from "@/lib/api/types";
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { pedirSatisfacaoAoEncerrar } from "@/lib/atendimento/satisfacao";
 import { logger } from "@/lib/logger";
 import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
+import { COLUNAS_DA_MARCA, marcaPermite } from "@/lib/inbox/pessoal";
+import { conversaSemMensagemDireta } from "@/lib/inbox/travas-do-composer";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { roleAtLeast } from "@/lib/auth/types";
 import {
@@ -57,13 +59,10 @@ import {
   usaEncerramentoSeguro,
   type OpcoesEncerramentoSeguro,
 } from "@/lib/conversations/encerramento-seguro";
+import { MOTIVO_PAUSA_HUMANA, MOTIVO_PAUSA_INTEGRACAO } from "@/lib/conversations/motivos-de-pausa";
 
 /** O mesmo literal do handoff: `bot_silenced_until > now()` é sempre verdadeiro. */
 export const SILENCIO_DURAVEL = "infinity";
-
-/** O motivo canônico (português; quem traduz é a LEITURA da timeline). */
-export const MOTIVO_PAUSA_HUMANA = "Automático pausado pelo atendente";
-export const MOTIVO_PAUSA_INTEGRACAO = "Automático pausado pela integração";
 
 /** O ctx do handler, e nada além: é ele que as rotas e as tools montam. */
 export type CtxDoComando = Pick<
@@ -92,7 +91,7 @@ async function lerConversa(
   const { data, error } = await supabase
     .from("conversations")
     .select(
-      "id, organization_id, contact_id, channel_session_id, status, assigned_to_user_id, assignee_kind, service_revision, bot_silenced_until, metadata",
+      `id, organization_id, contact_id, channel_session_id, status, assigned_to_user_id, assignee_kind, service_revision, bot_silenced_until, metadata, ${COLUNAS_DA_MARCA}`,
     )
     .eq("id", conversationId)
     // ⚠️ O FILTRO DE ORGANIZAÇÃO É A ÚNICA BARREIRA no caminho do token: com
@@ -101,7 +100,10 @@ async function lerConversa(
     .eq("organization_id", ctx.organization_id)
     .maybeSingle();
   if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
-  if (!data) throw new ApiError(404, "not_found", undefined, ctx.requestId, "Conversa não encontrada.");
+  // Contato pessoal: só o dono da marca comanda a conversa, e o token nunca.
+  if (!data || !marcaPermite(ctx.actor, data)) {
+    throw new ApiError(404, "not_found", undefined, ctx.requestId, "Conversa não encontrada.");
+  }
   return data as unknown as LinhaDaConversa;
 }
 
@@ -232,7 +234,7 @@ export interface ResultadoDaRetomada {
   /** `false` quando uma pessoa segura a conversa ou o contato está travado. */
   automacao_liberada: boolean;
   /** `null` quando liberou; senão, o que segura o automático. */
-  motivo_bloqueio: "responsavel_humano" | "contato_sempre_humano" | null;
+  motivo_bloqueio: "responsavel_humano" | "contato_sempre_humano" | "conversa_sem_mensagem_direta" | null;
   continuidade?: {
     houve_atendimento_humano: boolean;
     resumo: string | null;
@@ -337,8 +339,17 @@ export async function retomarIaHandler(
           "Este contato recusou o atendimento por IA. A conversa continua com a equipe.",
         );
       }
-      if (resultado.erro === "contact_state_unreadable") {
+      if (resultado.erro === "conversa_sem_mensagem_direta") {
         throw new ApiError(
+          409,
+          "state_conflict",
+          undefined,
+          ctx.requestId,
+          "Comentário público do YouTube não volta ao automático: a IA não tem como responder por mensagem direta. A conversa continua com a equipe.",
+        );
+      }
+      if (resultado.erro === "contact_state_unreadable") {
+        throw new FalhaExplicada(
           500,
           "internal_error",
           undefined,
@@ -346,7 +357,7 @@ export async function retomarIaHandler(
           "Não foi possível conferir o contato desta conversa — nada foi alterado. Tente de novo.",
         );
       }
-      throw new ApiError(
+      throw new FalhaExplicada(
         500,
         "internal_error",
         undefined,
@@ -368,6 +379,12 @@ export async function retomarIaHandler(
   }
 
   // ── TOKEN: só o silêncio sai; a marca da retomada entra junto (#5568) ─────
+  // Exceção: conversa sem mensagem direta (comentário do YouTube) não perde o
+  // silêncio — a IA não tem por onde responder ali. Mesma régua de
+  // `devolverAtendimentoAoAgente`; a resposta diz que o automático não voltou.
+  if (conversaSemMensagemDireta(conv as { metadata?: Record<string, unknown> | null })) {
+    return { automacao_liberada: false, motivo_bloqueio: "conversa_sem_mensagem_direta" };
+  }
   const { data: contato, error: contatoErr } = await supabase
     .from("contacts")
     .select("force_human, ai_opt_out")
@@ -590,7 +607,8 @@ export async function fecharConversaHandler(
       if (
         !resultado.ok &&
         resultado.erro !== "contato_sempre_humano" &&
-        resultado.erro !== RECUSA_DO_ATENDIMENTO_AUTOMATIZADO
+        resultado.erro !== RECUSA_DO_ATENDIMENTO_AUTOMATIZADO &&
+        resultado.erro !== "conversa_sem_mensagem_direta"
       ) {
         // A recusa esperada (marca permanente ou recusa do titular) não é notícia; o resto é
         // falha de banco no meio do gesto e precisa de rastro — o fechamento já

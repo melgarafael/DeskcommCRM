@@ -48,8 +48,8 @@ export function AnotacoesDoCliente({ contactId, usuarioId, podeEditar }: Props) 
   const t = useT();
   const { data, isLoading, refetch } = useContact(contactId);
   const atualizar = useUpdateContact(contactId);
-  const [editando, setEditando] = useState(false);
-  const [texto, setTexto] = useState("");
+  // null closes the editor. An empty string is a draft that clears the note.
+  const [texto, setTexto] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
 
   const anotacao = lerDiagnostico(data?.data?.custom_fields).observacoes ?? "";
@@ -65,10 +65,10 @@ export function AnotacoesDoCliente({ contactId, usuarioId, podeEditar }: Props) 
 
   function abrir() {
     setTexto(anotacao);
-    setEditando(true);
   }
 
   async function salvar() {
+    if (texto === null) return;
     setSalvando(true);
     try {
       let relido: Contact;
@@ -88,7 +88,7 @@ export function AnotacoesDoCliente({ contactId, usuarioId, podeEditar }: Props) 
         ),
       });
       toast.success(t("Anotação salva."));
-      setEditando(false);
+      setTexto((current) => current === texto ? null : current);
     } catch {
       // `useUpdateContact` já mostrou o erro da API.
     } finally {
@@ -100,7 +100,7 @@ export function AnotacoesDoCliente({ contactId, usuarioId, podeEditar }: Props) 
     <section data-testid="inbox-anotacoes" className="min-w-0">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-xs font-semibold text-text">{t("Anotações do cliente")}</h3>
-        {podeEscrever && !editando && anotacao && (
+        {podeEscrever && texto === null && anotacao && (
           <button
             type="button"
             onClick={abrir}
@@ -123,7 +123,7 @@ export function AnotacoesDoCliente({ contactId, usuarioId, podeEditar }: Props) 
             {t("Tentar novamente")}
           </Button>
         </div>
-      ) : editando ? (
+      ) : texto !== null ? (
         <div className="mt-2 space-y-2">
           <Textarea
             autoFocus
@@ -137,11 +137,11 @@ export function AnotacoesDoCliente({ contactId, usuarioId, podeEditar }: Props) 
             className="text-xs"
           />
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] text-text-muted">
+            <span className="text-xs text-text-muted">
               {texto.length}/{TETO_DO_DIAGNOSTICO.observacoes}
             </span>
             <div className="flex gap-1">
-              <Button size="sm" variant="outline" onClick={() => setEditando(false)} disabled={salvando}>
+              <Button size="sm" variant="outline" onClick={() => setTexto(null)} disabled={salvando}>
                 {t("Cancelar")}
               </Button>
               <Button size="sm" onClick={() => void salvar()} disabled={salvando} data-testid="salvar-anotacao">

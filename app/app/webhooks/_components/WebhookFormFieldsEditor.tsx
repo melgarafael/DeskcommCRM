@@ -32,7 +32,7 @@ export function WebhookFormFieldsEditor({ fields, onChange }: Props) {
   return (
     <div className="space-y-3">
       {fields.map((field, index) => (
-        <div key={`${field.key}-${index}`} className="space-y-3 rounded-sm border border-border p-3">
+        <div key={index} className="space-y-3 rounded-sm border border-border p-3">
           <div className="flex items-start justify-between gap-3">
             <p className="text-sm font-medium text-text">
               {t("Pergunta")} {index + 1}

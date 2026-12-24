@@ -7,7 +7,21 @@
  * de antes. Os valores de runtime (nome de regra, de fluxo, número) entram nos
  * `{marcadores}` DEPOIS da tradução.
  */
+/**
+ * O aviso de rascunho salvo por um aplicativo conectado
+ * (`lib/ai/agents/aviso-de-rascunho-por-aplicativo.ts`). `{nome}` é o nome do
+ * agente, preenchido DEPOIS da tradução. A constante é a chave do dicionário: a
+ * frase não é escrita duas vezes.
+ */
+export const AVISO_DE_RASCUNHO_POR_APLICATIVO = {
+  titulo: "Um aplicativo conectado preparou um rascunho do agente «{nome}»",
+  corpo:
+    "Um aplicativo conectado a esta conta salvou um rascunho do agente «{nome}». Nada foi ao ar: abra o agente, confira o que mudou e publique se estiver de acordo.",
+} as const;
+
 export const TEXTOS_AVISOS_DA_CENTRAL = {
+  [AVISO_DE_RASCUNHO_POR_APLICATIVO.titulo]: { es: "Una aplicación conectada preparó un borrador del agente «{nome}»" },
+  [AVISO_DE_RASCUNHO_POR_APLICATIVO.corpo]: { es: "Una aplicación conectada a esta cuenta guardó un borrador del agente «{nome}». Nada salió al aire: abre el agente, revisa qué cambió y publícalo si estás de acuerdo." },
   "Este canal está em modo de teste — a IA não responde ninguém": { es: "Este canal está en modo de prueba — la IA no le responde a nadie" },
   "Este canal está em modo de teste e não tem nenhum número autorizado, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. {saida}": { es: "Este canal está en modo de prueba y no tiene ningún número autorizado, así que la IA no le responde a nadie en él — los mensajes llegan al Inbox y se quedan sin respuesta automática. {saida}" },
   "O canal «{canal}» está em modo de teste — a IA não responde ninguém nele": { es: "El canal «{canal}» está en modo de prueba — la IA no le responde a nadie en él" },
@@ -111,6 +125,7 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "o provedor {provedor} não está disponível nesta instalação": { es: "el proveedor {provedor} no está disponible en esta instalación" },
   "falta uma chave da OpenAI para transcrever": { es: "falta una clave de OpenAI para transcribir" },
   "o endereço configurado para a transcrição não foi aceito como destino, então não enviei o áudio nem a chave para lá — confira TRANSCRIPTION_BASE_URL; se o serviço roda na rede interna, quem administra a instalação libera o endereço em Administração › Destinos internos": { es: "la dirección configurada para la transcripción no se aceptó como destino, así que no envié el audio ni la clave allí — revisa TRANSCRIPTION_BASE_URL; si el servicio corre en la red interna, quien administra la instalación habilita la dirección en Administración › Destinos internos" },
+  "o endereço escolhido pela empresa para a transcrição não foi aceito como destino, então não enviei o áudio nem a chave para lá — confira o endereço do serviço de transcrição em Agente de IA e Provedores; endereço escolhido pela empresa não pode apontar para a rede interna do servidor": { es: "la dirección elegida por la empresa para la transcripción no se aceptó como destino, así que no envié el audio ni la clave allí — revisa la dirección del servicio de transcripción en Agente de IA y Proveedores; una dirección elegida por la empresa no puede apuntar a la red interna del servidor" },
   // ─── segunda leva: os escritores restantes da Central ───
   "E-mail de login trocado pelo administrador da plataforma": { es: "Correo de inicio de sesión cambiado por el administrador de la plataforma" },
   "O e-mail de login de {nome} foi trocado pelo administrador da plataforma em {data}.": { es: "El administrador de la plataforma cambió el correo de inicio de sesión de {nome} el {data}." },
@@ -228,4 +243,6 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "Reconecte uma vez em Conexões. Se voltar a ficar mudo depois disso, o aparelho provavelmente foi desvinculado: reconecte pelo QR.": { es: "Reconecta una vez en Conexiones. Si vuelve a quedarse mudo después de eso, probablemente el dispositivo se desvinculó: reconecta con el QR." },
   "Verificado em {hora}.": { es: "Verificado a las {hora}." },
   "A correção automática terminou sem enviar resposta e sem declarar uma decisão válida de não responder.": { es: "La corrección automática terminó sin enviar una respuesta y sin declarar una decisión válida de no responder." },
+  "Uma anotação do agente espera a sua aprovação": { es: "Una anotación del agente espera tu aprobación" },
+  "Um agente de IA anotou uma regra durante o atendimento. Leia em IA › Memória e escolha Aprovar ou Descartar: nenhum agente segue a anotação antes disso. Este aviso se resolve sozinho quando não houver mais anotação esperando.": { es: "Un agente de IA anotó una regla durante la atención. Léela en IA › Memoria y elige Aprobar o Descartar: ningún agente sigue la anotación antes de eso. Este aviso se resuelve solo cuando no quede ninguna anotación en espera." },
 } as const;

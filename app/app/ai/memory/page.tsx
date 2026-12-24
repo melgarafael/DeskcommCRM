@@ -8,7 +8,8 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { supportWriteError } from "@/lib/impersonate/support";
 import { dataIsoNoFuso } from "@/lib/propostas/data-no-fuso";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
-import { limiteDoPesoDaMemoria } from "@/lib/schemas/settings";
+import { aprovarAnotacoesDoAgente, limiteDoPesoDaMemoria } from "@/lib/schemas/settings";
+import { AprovacaoDasAnotacoes } from "./_aprovacao";
 import { OrgMemoryClient, type FalhasDeLeitura } from "./_client";
 
 export const dynamic = "force-dynamic";
@@ -66,7 +67,6 @@ export default async function OrgMemoryPage() {
     .from("org_memory_entries")
     .select("id, title, body, source, status, created_at, valid_until")
     .eq("organization_id", activeOrg.orgId)
-    .neq("status", "proposed")
     .order("created_at", { ascending: false });
 
   const { data: org } = await supabase
@@ -82,7 +82,8 @@ export default async function OrgMemoryPage() {
     aprendizados: Boolean(erroDosAprendizados),
   };
 
-  // O critério de `definirLimiteDoPesoDaMemoria`, que cobra de novo.
+  // O critério de `definirLimiteDoPesoDaMemoria` e de `definirAprovacaoDasAnotacoes`,
+  // que cobram de novo.
   const podeEditarOLimite = activeOrg.role === "admin" && supportWriteError(user.support) === null;
 
   const initialState: OrgMemoryState = {
@@ -102,6 +103,10 @@ export default async function OrgMemoryPage() {
           )}
         </p>
       </header>
+      <AprovacaoDasAnotacoes
+        ligada={aprovarAnotacoesDoAgente(org?.settings)}
+        podeMudar={podeEditarOLimite}
+      />
       <OrgMemoryClient
         initialState={initialState}
         falhasDeLeitura={falhasDeLeitura}

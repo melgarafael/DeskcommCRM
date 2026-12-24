@@ -76,4 +76,13 @@ describe("GET /api/v1/channel-sessions entrega a marca do webhook social", () =>
     };
     expect(corpo.data[0]?.webhook_social_desatualizado).toBe(false);
   });
+
+  it("canal de comentário do YouTube não vem marcado: ele não assina webhook", async () => {
+    banco({ canal_de_comentarios: true, social_platform: "youtube" });
+    const response = await GET(new NextRequest("http://localhost/api/v1/channel-sessions"));
+    const corpo = (await response.json()) as {
+      data: Array<{ webhook_social_desatualizado?: boolean }>;
+    };
+    expect(corpo.data[0]?.webhook_social_desatualizado).toBeUndefined();
+  });
 });

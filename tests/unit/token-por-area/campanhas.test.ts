@@ -182,7 +182,7 @@ const SUPRESSAO_A = {
 };
 const SUPRESSAO_B = { ...SUPRESSAO_A, id: SUP_B, organization_id: ORG_B, recipient_address_hash: "hash-b", address_tail: "0002" };
 
-const CONTATO_DE_A = { id: CONTATO_A, organization_id: ORG_A, kind: "person", name: "Contato de A", display_name: null, is_blocked: false };
+const CONTATO_DE_A = { id: CONTATO_A, organization_id: ORG_A, kind: "person", name: "Contato de A", display_name: null, is_blocked: false, is_personal: false };
 const CONTATO_DE_B = { ...CONTATO_DE_A, id: CONTATO_B, organization_id: ORG_B, name: "Contato de B" };
 
 /** Linhas das DUAS organizações: o dublê precisa ver as duas para acusar vazamento. */
@@ -769,6 +769,16 @@ describe("POST /campaigns/preview — prévia do público, sem gravar", () => {
     expect(cadeiasDeEscrita(falso.cadeias)).toEqual([]);
   });
 
+  it("contato pessoal entra na contagem e não aparece na amostra, qualquer que seja o motivo de sair", async () => {
+    tokenDe(ORG_A, TOKEN_A, "manager");
+    for (const is_blocked of [false, true]) {
+      Object.assign(falso.linhas.contacts!.find((c) => c.id === CONTATO_A)!, { is_personal: true, is_blocked });
+      const res = await rotaPrevia.POST(reqJson({ audience_filter: PUBLICO_DA_PREVIA, message_body: "Olá" }, TOKEN_A));
+      const corpo = await corpoDe<{ data: { total: number; amostra: unknown[] } }>(res);
+      expect(corpo.data).toMatchObject({ total: 1, amostra: [] });
+    }
+  });
+
   it("token de B com o contato de A em incluir_contatos não vê esse contato na prévia", async () => {
     tokenDe(ORG_B, TOKEN_B, "manager");
     const res = await rotaPrevia.POST(
@@ -776,9 +786,9 @@ describe("POST /campaigns/preview — prévia do público, sem gravar", () => {
     );
     expect(res.status).toBe(200);
     const corpo = await corpoDe<{ data: { total: number; amostra: Array<{ nome: string | null }> } }>(res);
-    // O incluído à mão é buscado com `organization_id` de B: o de A não entra.
-    expect(corpo.data.amostra.map((a) => a.nome)).toEqual(["Contato de B"]);
-    expect(corpo.data.total).toBe(1);
+    // An unavailable manual selection must not be replaced by a different contact.
+    expect(corpo.data.amostra).toEqual([]);
+    expect(corpo.data.total).toBe(0);
     expect(JSON.stringify(corpo)).not.toContain("Contato de A");
     expect(cadeiasForaDaOrganizacao(falso.cadeias, ORG_B)).toEqual([]);
   });

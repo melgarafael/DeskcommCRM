@@ -214,6 +214,7 @@ describe("'chamadas sem preço' conta o que de fato ficou sem preço", () => {
       ai_tokens_total: 260,
       ai_cost_cents: 0,
       ai_unpriced_count: 1,
+      ai_reserva_da_assinatura_count: 0,
       conversations_count: 1,
       agent_name: null,
     });

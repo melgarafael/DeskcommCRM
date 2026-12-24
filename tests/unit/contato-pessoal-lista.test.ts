@@ -15,8 +15,8 @@ import { listMessagesHandler } from "@/app/api/v1/messages/_handler";
  * conversa some de tudo, com o histórico inteiro no banco para a volta.
  *
  * ─── SABOTAGEM (prova no CI) ───────────────────────────────────────────────
- * - Tirar o `.not("contact_id", ...)` da lista mas manter o da busca: a busca
- *   por prévia acha a conversa escondida (critério 2 acusa pelo `.not`).
+ * - Tirar o `.eq("contato_pessoal", false)` da lista principal: a busca por
+ *   prévia passa a achar a conversa escondida (critério 2 acusa pelo eq).
  * - Tirar o `is_personal = v_pessoal` de `fn_contatos_da_busca` (migration 9421):
  *   busca por nome/telefone volta a achar pessoal.
  * - Manter somando no counts: o badge diverge da lista (critério 3).
@@ -52,14 +52,20 @@ const FUNCAO_DA_BUSCA = ARQUIVO_9421
   : "";
 
 describe("lista do inbox esconde pessoal (critério 1)", () => {
-  it("a query principal exclui os contatos pessoais", () => {
-    expect(LISTA).toMatch(/idsDeContatosPessoais/);
-    expect(LISTA).toMatch(/\.not\("contact_id",\s*"in"/);
+  it("a query principal exclui os contatos pessoais pelo campo calculado 9765", () => {
+    // Novo contrato: corte direto `.eq("contato_pessoal", false)` no campo
+    // calculado (coalesce false para linha sem contato), sem lista de ids.
+    expect(LISTA).toMatch(/query = query\.eq\("contato_pessoal", false\)/);
+    expect(LISTA).not.toMatch(/idsDeContatosPessoais/);
+    expect(LISTA).not.toMatch(/\.not\("contact_id",\s*"in"/);
   });
 
-  it("a primitiva de ids é a mesma da busca (uma régua só)", () => {
-    expect(LISTA).toMatch(/export async function idsDeContatosPessoais/);
-    expect(LISTA).toMatch(/\.eq\("is_personal",\s*true\)/);
+  it("a aba Pessoal inverte o corte com o dono na mesma query", () => {
+    expect(LISTA).toMatch(
+      /query = query\s*\.eq\("contato_pessoal", true\)\s*\.eq\("contato_dono_pessoal", atorHumanoId\)/,
+    );
+    // Ator sem pessoa (token/agente) falha fechado antes de montar a query.
+    expect(LISTA).toMatch(/if \(!atorHumanoId\) return \{ conversations: \[\], cursor: null, has_more: false \};/);
   });
 });
 
@@ -101,17 +107,24 @@ describe("busca zera para pessoal (critério 2: nome, telefone e prévia)", () =
     expect(FUNCAO_DA_BUSCA.match(/is_personal\s*=\s*v_pessoal/g) ?? []).toHaveLength(3);
   });
 
-  it("a prévia segue coberta pelo .not da query principal", () => {
+  it("a prévia segue coberta pelo corte do campo calculado na query principal", () => {
     // Sem ids casados a busca por conteúdo segue sozinha — mas a conversa de
-    // pessoal nunca está na query principal para ser achada por ela.
-    expect(LISTA).toMatch(/\.not\("contact_id",\s*"in"/);
+    // pessoal nunca está na query principal para ser achada por ela: o eq
+    // `contato_pessoal=false` é aplicado antes da composição da busca.
+    expect(LISTA).toMatch(/query = query\.eq\("contato_pessoal", false\)/);
+    expect(LISTA).not.toMatch(/\.not\("contact_id",\s*"in"/);
   });
 });
 
 describe("contagem cai junto com a lista (critério 3)", () => {
-  it("toda contagem nasce com a mesma exclusão", () => {
-    expect(CONTAS).toMatch(/idsDeContatosPessoais/);
-    expect(CONTAS).toMatch(/\.not\("contact_id",\s*"in"/);
+  it("toda contagem nasce com a mesma exclusão no campo calculado", () => {
+    expect(CONTAS).toMatch(/q = q\.eq\("contato_pessoal", false\)/);
+    // A aba Pessoal da contagem usa o dono da sessão na mesma fábrica.
+    expect(CONTAS).toMatch(
+      /q = q\.eq\("contato_pessoal", true\)\.eq\("contato_dono_pessoal", donoId\)/,
+    );
+    expect(CONTAS).not.toMatch(/idsDeContatosPessoais/);
+    expect(CONTAS).not.toMatch(/\.not\("contact_id",\s*"in"/);
   });
 });
 
@@ -131,9 +144,8 @@ describe("link direto e histórico recusam (defesa em profundidade)", () => {
     };
     return { from: () => ({ select: () => q }) } as never;
   }
-  // O histórico lê em DUAS consultas planas (sem embed, sem `maybeSingle` —
-  // o dublê do invariante de paginação traduz a cadeia em SQL literal):
-  // conversa → `contact_id`, contato → `is_personal`.
+  // O histórico lê a marca na linha da conversa, em consulta plana (sem embed, sem
+  // `maybeSingle` — o dublê do invariante de paginação traduz a cadeia em SQL literal).
   function bancoHistorico(pessoal: boolean) {
     const q: EloLeitura & {
       then(ok: (v: { data: unknown[]; error: null }) => unknown): unknown;
@@ -145,7 +157,7 @@ describe("link direto e histórico recusam (defesa em profundidade)", () => {
       },
       then(ok) {
         return Promise.resolve(
-          ok({ data: [{ contact_id: "ct-1", is_personal: pessoal }], error: null }),
+          ok({ data: [{ contato_pessoal: pessoal, contato_dono_pessoal: null }], error: null }),
         );
       },
     };
@@ -193,11 +205,8 @@ describe("link direto e histórico recusam (defesa em profundidade)", () => {
     expect((err as ApiError).status).toBe(404);
   });
 
-  it("o corte do histórico está no fonte (duas consultas planas, antes de tudo)", () => {
-    expect(HISTORICO).toMatch(/\.select\("contact_id"\)/);
-    // #4434: o histórico precisa do DONO para deixar o dono ler — sem ele o
-    // corte teria de continuar sendo "pessoal some para todos", e a thread do
-    // dono abriria vazia.
-    expect(HISTORICO).toMatch(/\.select\("is_personal, personal_owner_user_id"\)/);
+  it("o corte do histórico está no fonte (a marca sai na linha da conversa, antes de tudo)", () => {
+    // Com o DONO junto: sem ele a thread de quem marcou abriria vazia.
+    expect(HISTORICO).toMatch(/\.from\("conversations"\)\s*\.select\(COLUNAS_DA_MARCA\)/);
   });
 });

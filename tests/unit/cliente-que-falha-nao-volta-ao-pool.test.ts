@@ -51,6 +51,9 @@ vi.mock('@/lib/agent-engine/agent/human-handoff', () => ({
   performHumanHandoff: vi.fn(async () => undefined),
 }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn(() => ({})) }));
+vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn(async () => ({})) }));
+// O alcance do caso é medido em conversa-ao-alcance.test.ts; aqui, quem pede o alcança.
+vi.mock('@/lib/inbox/conversa-ao-alcance', () => ({ casoForaDoAlcance: vi.fn(async () => null) }));
 // A autoridade de suporte é exercitada na suíte própria daquele módulo.
 vi.mock('@/lib/impersonate/support', async (importOriginal) => ({
   ...(await importOriginal<typeof SuporteDeImpersonate>()),

@@ -382,6 +382,17 @@ export async function marcaDaInstalacao(
   return lido === "erro" ? null : lido;
 }
 
+/**
+ * A mesma leitura, sem memo e com a falha VISÍVEL: `"erro"` em vez de `null`.
+ *
+ * Para quem decide por falha fechada (o canal de recados esconde oportunidade de
+ * instalação com marca própria): com `marcaDaInstalacao`, uma marca ilegível
+ * vira `null`, o resolvedor cai no `.env` e a instalação parece "do produto".
+ */
+export async function marcaDaInstalacaoOuErro(): Promise<LinhaDaMarca | null | "erro"> {
+  return lerOuSemear();
+}
+
 async function lerOuSemear(): Promise<LinhaDaMarca | null | "erro"> {
   const atual = await lerLinha();
   if (atual === "erro") return "erro";
@@ -400,8 +411,10 @@ async function lerOuSemear(): Promise<LinhaDaMarca | null | "erro"> {
   // MESMO `.env` —, e reler é mais honesto que devolver o que eu queria ter
   // gravado.
   if (semeada) return semeada;
-  const relida = await lerLinha();
-  return relida === "erro" ? null : relida;
+  // A releitura que falha sai como `"erro"`, igual à primeira: quem decide por
+  // falha fechada (`marcaDaInstalacaoOuErro`) precisa ver a falha em qualquer
+  // ponto do caminho, e `marcaDaInstalacao` já a traduz para `null`.
+  return lerLinha();
 }
 
 async function lerLinha(): Promise<LinhaDaMarca | null | "erro"> {

@@ -22,6 +22,7 @@ import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
 import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
 import { supportWriteError } from "@/lib/impersonate/support";
+import { traduzir } from "@/lib/i18n/dicionario";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
@@ -39,6 +40,8 @@ import {
 import { publicarVersao, reverterParaVersao, salvarRascunhoDaVersao } from "@/lib/ai/agents/edicao";
 
 const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A forma de `impressaoDaVersao`: sha256 em hexadecimal. */
+const IMPRESSAO_RX = /^[0-9a-f]{64}$/;
 
 type ActionResult<T = void> =
   | { ok: true; data?: T }
@@ -130,6 +133,7 @@ export async function saveAgentDraftAction(
   const guard = await ensureAdmin();
   if (!guard.ok) return guard;
   const { authUser, activeOrg } = guard;
+  const t = (texto: string) => traduzir(texto, authUser.idioma);
 
   const parsed = versionCreateSchema.safeParse(payload);
   if (!parsed.success) {
@@ -197,7 +201,10 @@ export async function saveAgentDraftAction(
       return {
         ok: false,
         error: "internal_error",
-        message: `O rascunho foi salvo, mas o cadastro do agente não: ${r.erro}`,
+        message: t("O rascunho foi salvo, mas o cadastro do agente não: {erro}").replace(
+          "{erro}",
+          () => r.erro,
+        ),
       };
     }
     if (r.mudou.length > 0) revalidatePath("/app/ai/agents");
@@ -217,8 +224,20 @@ export async function saveAgentDraftAction(
 export async function publishAgentAction(
   agentId: string,
   versionId: string,
+  /**
+   * A impressão do rascunho que a caixa de publicar mostrou (a página a calcula
+   * com `impressaoDaVersao`). OBRIGATÓRIA: pela tela só se publica o que foi
+   * visto. Se a linha de agora já não der a mesma, a resposta é `rascunho_mudou`
+   * e nada é publicado.
+   */
+  impressaoVista: string,
 ): Promise<ActionResult<{ version_id: string; previous_version_id: string | null }>> {
-  if (!UUID_RX.test(agentId) || !UUID_RX.test(versionId)) {
+  if (
+    !UUID_RX.test(agentId) ||
+    !UUID_RX.test(versionId) ||
+    typeof impressaoVista !== "string" ||
+    !IMPRESSAO_RX.test(impressaoVista)
+  ) {
     return { ok: false, error: "invalid_request" };
   }
   const guard = await ensureAdmin();
@@ -235,6 +254,7 @@ export async function publishAgentAction(
     agentId,
     versionId,
     ator: { userId: authUser.id, apiTokenId: null, requestId },
+    impressaoVista,
   });
   if (!r.ok) return r;
 

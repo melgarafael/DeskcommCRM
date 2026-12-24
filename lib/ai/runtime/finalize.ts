@@ -10,6 +10,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import type { Actor } from "@/lib/api/handlers/types";
+import { redigirMensagemDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { SerializedStep } from "./serialize";
@@ -54,7 +55,7 @@ export async function finalizeRun(input: FinalizeRunInput): Promise<void> {
   if (input.abortReason !== undefined) updateRow.abort_reason = input.abortReason;
   if (input.errorCode !== undefined) updateRow.error_code = input.errorCode;
   if (input.errorMessage !== undefined) {
-    updateRow.error_message = (input.errorMessage ?? "").slice(0, 500);
+    updateRow.error_message = redigirMensagemDoProvedor(input.errorMessage ?? "");
   }
 
   await admin

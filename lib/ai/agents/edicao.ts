@@ -31,8 +31,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
+import { avisaRascunhoPorAplicativo } from "@/lib/ai/agents/aviso-de-rascunho-por-aplicativo";
 import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
-import { publishAgentVersion } from "@/lib/ai/agents/publish";
+import { impressaoDaVersao } from "@/lib/ai/agents/impressao-da-versao";
+import { RASCUNHO_MUDOU } from "@/lib/ai/agents/mesmo-rascunho";
+import { publishAgentVersion, type PublishFail } from "@/lib/ai/agents/publish";
 import { PUBLISH_ERROR_CODES, versionCreateSchema, versionPatchSchema } from "@/lib/ai/agents/validation";
 import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
 import { toolIdAceito } from "@/lib/mcp/servidor-externo/ids";
@@ -64,8 +67,16 @@ export interface AgenteDaEdicao {
   published_version_id: string | null;
 }
 
-async function proximoNumero(admin: SupabaseClient, orgId: string, agentId: string): Promise<number> {
-  const { data: maxRow } = await admin
+/** O erro de uma leitura que não respondeu, como o cliente do banco o devolve. */
+type ErroDaLeitura = { message?: string; code?: string } | null;
+
+/** O número da próxima versão (o maior + 1). Com `erro`, a leitura não respondeu e o número não vale. */
+async function proximoNumero(
+  admin: SupabaseClient,
+  orgId: string,
+  agentId: string,
+): Promise<{ numero: number; erro: ErroDaLeitura }> {
+  const { data: maxRow, error } = await admin
     .from("ai_agent_versions")
     .select("version_number")
     .eq("agent_id", agentId)
@@ -73,17 +84,43 @@ async function proximoNumero(admin: SupabaseClient, orgId: string, agentId: stri
     .order("version_number", { ascending: false })
     .limit(1)
     .maybeSingle();
-  return ((maxRow as { version_number?: number } | null)?.version_number ?? 0) + 1;
+  return { numero: ((maxRow as { version_number?: number } | null)?.version_number ?? 0) + 1, erro: error };
 }
 
-async function lerAgente(admin: SupabaseClient, orgId: string, agentId: string): Promise<AgenteDaEdicao | null> {
-  const { data } = await admin
+/** O assistente da organização, ou `null` quando ele não existe. Com `erro`, a leitura não respondeu. */
+async function lerAgente(
+  admin: SupabaseClient,
+  orgId: string,
+  agentId: string,
+): Promise<{ agente: AgenteDaEdicao | null; erro: ErroDaLeitura }> {
+  const { data, error } = await admin
     .from("ai_agents")
     .select("id, kind, archived_at, name, description, priority, published_version_id")
     .eq("id", agentId)
     .eq("organization_id", orgId)
     .maybeSingle();
-  return (data as AgenteDaEdicao | null) ?? null;
+  return { agente: (data as AgenteDaEdicao | null) ?? null, erro: error };
+}
+
+/**
+ * A edição que não concluiu por motivo interno (a leitura ou a gravação não
+ * respondeu). A causa fica no log, com o `request_id` do pedido; quem chamou
+ * recebe `internal_error`, sem mensagem.
+ */
+function edicaoQueNaoConcluiu(
+  args: { orgId: string; agentId: string; ator: AtorDaEdicao },
+  onde: string,
+  causa: { message?: string; code?: string } | null,
+): { ok: false; error: "internal_error" } {
+  logger.error("[ai_agents/edicao] a edição não concluiu", {
+    onde,
+    organization_id: args.orgId,
+    agent_id: args.agentId,
+    request_id: args.ator.requestId,
+    error: (causa?.message ?? "sem detalhe").slice(0, 500),
+    ...(causa?.code ? { code: causa.code } : {}),
+  });
+  return { ok: false, error: "internal_error" };
 }
 
 // ---------------------------------------------------------------------------
@@ -102,7 +139,9 @@ export async function salvarRascunhoDaVersao(
   }
   const v = parsed.data;
 
-  const agente = await lerAgente(admin, orgId, agentId);
+  const { agente, erro: erroDoAgente } = await lerAgente(admin, orgId, agentId);
+  // Leitura que não respondeu não é "assistente não encontrado".
+  if (erroDoAgente) return edicaoQueNaoConcluiu(args, "salvar_rascunho.ler_agente", erroDoAgente);
   if (!agente) return { ok: false, error: "not_found" };
   if (agente.archived_at) return { ok: false, error: "agent_archived" };
 
@@ -122,13 +161,15 @@ export async function salvarRascunhoDaVersao(
   // Em QUAL rascunho esta escrita cai — pela MESMA régua que a tela usa para
   // decidir qual versão abrir. Ver o histórico do defeito em `_actions.ts`
   // (rascunho SUPERADO não é regravado; o ponteiro é medida, não palpite).
-  const { data: versoes } = await admin
+  const { data: versoes, error: erroDasVersoes } = await admin
     .from("ai_agent_versions")
     .select("id, version_number, status")
     .eq("organization_id", orgId)
     .eq("agent_id", agentId)
     .order("version_number", { ascending: false });
-  const { draft: rascunhoVigente } = escolherVersoesDaTela(versoes ?? [], agente.published_version_id ?? null);
+  // Leitura que não respondeu não é "sem rascunho em aberto".
+  if (erroDasVersoes) return edicaoQueNaoConcluiu(args, "salvar_rascunho.ler_versoes", erroDasVersoes);
+  const { draft: rascunhoVigente, base } = escolherVersoesDaTela(versoes ?? [], agente.published_version_id ?? null);
 
   if (rascunhoVigente) {
     const patch = versionPatchSchema.safeParse(payload);
@@ -144,7 +185,7 @@ export async function salvarRascunhoDaVersao(
       .select(VERSION_COLUMNS)
       .single();
     if (error || !atualizada) {
-      return { ok: false, error: "internal_error", message: error?.message };
+      return edicaoQueNaoConcluiu(args, "salvar_rascunho.atualizar", error);
     }
     void audit({
       action: "ai_agent.version_updated",
@@ -156,6 +197,8 @@ export async function salvarRascunhoDaVersao(
       requestId: ator.requestId,
       metadata: { agent_id: agentId, fields: Object.keys(update) },
     });
+    // Rascunho salvo por token avisa na Central; pela tela, não (a régua é dele).
+    void avisaRascunhoPorAplicativo(admin, { organizationId: orgId, agentId, userId: ator.userId });
     return {
       ok: true,
       data: {
@@ -167,9 +210,27 @@ export async function salvarRascunhoDaVersao(
     };
   }
 
+  let reserva: { reserve_provider: string | null; reserve_model: string | null } = {
+    reserve_provider: null,
+    reserve_model: null,
+  };
+  if (base) {
+    const { data, error } = await admin
+      .from("ai_agent_versions")
+      .select("reserve_provider, reserve_model")
+      .eq("id", base.id)
+      .eq("organization_id", orgId)
+      .eq("agent_id", agentId)
+      .maybeSingle();
+    if (error || !data) return edicaoQueNaoConcluiu(args, "salvar_rascunho.ler_reserva", error);
+    reserva = data;
+  }
+
   // Cria rascunho v(max+1) com nova tentativa em 23505.
   for (let tentativa = 0; tentativa < 3; tentativa++) {
-    const numero = await proximoNumero(admin, orgId, agentId);
+    const { numero, erro: erroDoNumero } = await proximoNumero(admin, orgId, agentId);
+    // Leitura que não respondeu não é "nenhuma versão até aqui".
+    if (erroDoNumero) return edicaoQueNaoConcluiu(args, "salvar_rascunho.ler_numero", erroDoNumero);
     const { data: criada, error } = await admin
       .from("ai_agent_versions")
       .insert({
@@ -207,6 +268,8 @@ export async function salvarRascunhoDaVersao(
         followup: v.followup,
         voz_enabled: v.voz_enabled,
         voz_quando: v.voz_quando,
+        reserve_provider: reserva.reserve_provider,
+        reserve_model: reserva.reserve_model,
         status: "draft",
         created_by: ator.userId,
       })
@@ -224,13 +287,14 @@ export async function salvarRascunhoDaVersao(
         requestId: ator.requestId,
         metadata: { agent_id: agentId, version_number: criada.version_number },
       });
+      void avisaRascunhoPorAplicativo(admin, { organizationId: orgId, agentId, userId: ator.userId });
       return {
         ok: true,
         data: { version_id: criada.id, version_number: criada.version_number, criada: true, agente },
       };
     }
     if (error?.code !== "23505") {
-      return { ok: false, error: "internal_error", message: error?.message };
+      return edicaoQueNaoConcluiu(args, "salvar_rascunho.criar", error);
     }
   }
   return { ok: false, error: "internal_error", message: "Conflito de versionamento." };
@@ -269,22 +333,65 @@ function ferramentasInvalidas(toolIds: string[] | null | undefined): string[] {
   return (toolIds ?? []).filter((t) => !toolIdAceito(t, validos));
 }
 
+/**
+ * A publicação que não entrou. Recusa de regra segue com o código dela. O que
+ * não é recusa sai como `internal_error`, e a causa fica no log, com o
+ * `request_id` do pedido.
+ */
+function publicacaoQueNaoEntrou(
+  r: PublishFail,
+  args: { orgId: string; agentId: string; ator: AtorDaEdicao },
+): { ok: false; error: string } {
+  if (PUBLISH_ERROR_CODES.has(r.code)) return { ok: false, error: r.code };
+  logger.error("[ai_agents/edicao] a publicação não concluiu", {
+    organization_id: args.orgId,
+    agent_id: args.agentId,
+    request_id: args.ator.requestId,
+    error: r.message.slice(0, 500),
+  });
+  return { ok: false, error: "internal_error" };
+}
+
 export async function publicarVersao(
   admin: SupabaseClient,
-  args: { orgId: string; agentId: string; versionId: string; ator: AtorDaEdicao },
+  args: {
+    orgId: string;
+    agentId: string;
+    versionId: string;
+    ator: AtorDaEdicao;
+    /**
+     * A impressão do rascunho que a pessoa VIU na caixa de publicar
+     * (`impressaoDaVersao`). Presente: a linha de agora tem de dar a mesma, ou a
+     * publicação é recusada com `rascunho_mudou`. Ausente (o MCP do CRM, que
+     * não mostra caixa nenhuma): publica como sempre.
+     */
+    impressaoVista?: string;
+  },
 ): Promise<ResultadoDaEdicao<{ version_id: string; previous_version_id: string | null; published_at: string }>> {
-  const { orgId, agentId, versionId, ator } = args;
+  const { orgId, agentId, versionId, ator, impressaoVista } = args;
 
-  const { data: alvo } = await admin
+  const { data, error: erroDaLeitura } = await admin
     .from("ai_agent_versions")
-    .select("id, agent_id, tool_ids")
+    .select(VERSION_COLUMNS)
     .eq("id", versionId)
     .eq("organization_id", orgId)
     .maybeSingle();
-  if (!alvo || (alvo as { agent_id: string }).agent_id !== agentId) {
+  // Leitura que não respondeu não é "versão não encontrada".
+  if (erroDaLeitura) return edicaoQueNaoConcluiu(args, "publicar.ler_versao", erroDaLeitura);
+  const alvo = data as unknown as (LinhaDaVersao & { agent_id: string }) | null;
+  if (!alvo || alvo.agent_id !== agentId) {
     return { ok: false, error: "version_not_found" };
   }
-  const invalidas = ferramentasInvalidas((alvo as { tool_ids: string[] | null }).tool_ids);
+  // Publica-se o que foi visto. `ai_agent_versions` não tem `updated_at`, então
+  // a conferência é pelo conteúdo: outra aba, outra pessoa ou um aplicativo
+  // conectado pode ter regravado o rascunho com a caixa aberta.
+  // ponytail: sobra a janela de milissegundos entre esta leitura e a função de
+  // publicar. Fechá-la pede a conferência dentro de `fn_publish_ai_agent_version`
+  // (migration) — quando alguém medir a corrida acontecendo.
+  if (impressaoVista !== undefined && impressaoDaVersao(alvo) !== impressaoVista) {
+    return { ok: false, error: RASCUNHO_MUDOU };
+  }
+  const invalidas = ferramentasInvalidas(alvo.tool_ids);
   if (invalidas.length > 0) {
     return { ok: false, error: "tool_id_invalid", details: { invalid: invalidas } };
   }
@@ -296,7 +403,7 @@ export async function publicarVersao(
     quemPublicou: { actorUserId: ator.userId, actorApiTokenId: ator.apiTokenId, requestId: ator.requestId },
   });
   if (!r.ok) {
-    return { ok: false, error: PUBLISH_ERROR_CODES.has(r.code as string) ? r.code : "internal_error" };
+    return publicacaoQueNaoEntrou(r, args);
   }
 
   registrarPublicacao(admin, orgId, r);
@@ -334,19 +441,26 @@ export async function reverterParaVersao(
 > {
   const { orgId, agentId, versionId, ator } = args;
 
-  const agente = await lerAgente(admin, orgId, agentId);
+  const { agente, erro: erroDoAgente } = await lerAgente(admin, orgId, agentId);
+  // Leitura que não respondeu não é "assistente não encontrado".
+  if (erroDoAgente) return edicaoQueNaoConcluiu(args, "reverter.ler_agente", erroDoAgente);
   if (!agente) return { ok: false, error: "not_found" };
   if (agente.archived_at) return { ok: false, error: "agent_archived" };
 
-  const { data: origem } = await admin
+  const { data: origem, error: erroDaLeitura } = await admin
     .from("ai_agent_versions")
     .select(VERSION_COLUMNS)
     .eq("id", versionId)
     .eq("organization_id", orgId)
     .eq("agent_id", agentId)
     .maybeSingle();
+  // Leitura que não respondeu não é "versão não encontrada".
+  if (erroDaLeitura) return edicaoQueNaoConcluiu(args, "reverter.ler_versao", erroDaLeitura);
   if (!origem) return { ok: false, error: "version_not_found" };
-  const src = origem as unknown as LinhaDaVersao;
+  const src = origem as unknown as LinhaDaVersao & {
+    reserve_provider?: string | null;
+    reserve_model?: string | null;
+  };
 
   const invalidas = ferramentasInvalidas(src.tool_ids);
   if (invalidas.length > 0) {
@@ -361,7 +475,9 @@ export async function reverterParaVersao(
   let criadaId: string | null = null;
   let criadaNumero: number | null = null;
   for (let tentativa = 0; tentativa < 3; tentativa++) {
-    const numero = await proximoNumero(admin, orgId, agentId);
+    const { numero, erro: erroDoNumero } = await proximoNumero(admin, orgId, agentId);
+    // Leitura que não respondeu não é "nenhuma versão até aqui".
+    if (erroDoNumero) return edicaoQueNaoConcluiu(args, "reverter.ler_numero", erroDoNumero);
     const { data: criada, error } = await admin
       .from("ai_agent_versions")
       .insert({
@@ -369,6 +485,8 @@ export async function reverterParaVersao(
         agent_id: agentId,
         version_number: numero,
         ...linhaDoRascunhoClonado(src),
+        reserve_provider: src.reserve_provider ?? null,
+        reserve_model: src.reserve_model ?? null,
         status: "draft",
         created_by: ator.userId,
       })
@@ -380,7 +498,7 @@ export async function reverterParaVersao(
       break;
     }
     if (error?.code !== "23505") {
-      return { ok: false, error: "internal_error", message: error?.message };
+      return edicaoQueNaoConcluiu(args, "reverter.criar", error);
     }
   }
   if (!criadaId || criadaNumero == null) {
@@ -400,7 +518,7 @@ export async function reverterParaVersao(
       .eq("id", criadaId)
       .eq("organization_id", orgId)
       .eq("status", "draft");
-    return { ok: false, error: PUBLISH_ERROR_CODES.has(r.code as string) ? r.code : "internal_error" };
+    return publicacaoQueNaoEntrou(r, args);
   }
 
   registrarPublicacao(admin, orgId, r);

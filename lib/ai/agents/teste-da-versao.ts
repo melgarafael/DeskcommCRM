@@ -18,6 +18,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { z } from "zod";
 
 import { audit } from "@/lib/audit";
+import { resolverContatoDoTeste } from "@/lib/ai/agents/contato-do-teste";
 import { perguntaDoTeste, respostaDoTeste } from "@/lib/ai/agents/texto-do-teste";
 import { avaliarRespostaDeTeste } from "@/lib/ai/agents/avaliar-resposta-de-teste";
 import { ehFalhaDoBanco } from "@/lib/ai/agents/falha-do-banco";
@@ -26,7 +27,9 @@ import { testAgentVersion } from "@/lib/agent-engine/agent/sandbox";
 import { somarCustoDoRunDePrevia } from "@/lib/ai/agents/custo-do-run-de-previa";
 import { codigo } from "@/lib/agent-engine/agent/recibo-do-traco";
 import { requestTurnDeps } from "@/lib/agent-engine/agent/request-deps";
+import { redigirMensagemDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
+import { contatoEhPessoal } from "@/lib/inbox/contato-e-pessoal";
 import { logger } from "@/lib/logger";
 import { LlmConteudoBloqueadoError } from "@/lib/agent-engine/edge/llm/conteudo-bloqueado";
 
@@ -165,6 +168,17 @@ export async function testarVersaoDoAgente(
 
   if (!version) return { ok: false, codigo: "not_found", mensagem: "Version não encontrada.", traduzivel: true, status: 404 };
 
+  const contatoDoTeste = pedido.contact_id
+    ? await resolverContatoDoTeste(admin, organizationId, pedido.contact_id)
+    : null;
+  // Só pessoa testa com contato pessoal: para token e agente ele responde como indisponível.
+  const alheioAoAtor =
+    args.ator.userId === null &&
+    !!contatoDoTeste &&
+    (await contatoEhPessoal(admin, organizationId, contatoDoTeste.id));
+  if (pedido.contact_id && (!contatoDoTeste || alheioAoAtor))
+    return { ok: false, codigo: "not_found", mensagem: "Contato não disponível para este teste.", traduzivel: true, status: 404 };
+
   const startedAt = new Date();
 
   const { data: runRow, error: runErr } = await admin
@@ -174,7 +188,7 @@ export async function testarVersaoDoAgente(
       agent_id: id,
       agent_version_id: vid,
       conversation_id: null,
-      contact_id: null,
+      contact_id: contatoDoTeste?.id ?? null,
       channel_session_id: version.channel_session_id,
       inbound_message_id: null,
       outbound_message_id: null,
@@ -207,6 +221,7 @@ export async function testarVersaoDoAgente(
       sampleMessage: pedido.sample_message,
       history: pedido.history,
       sampleContact: pedido.sample_contact,
+      authorizedContact: contatoDoTeste ?? undefined,
       sampleTags: pedido.sample_tags,
       channelId: version.channel_session_id,
     });
@@ -219,13 +234,18 @@ export async function testarVersaoDoAgente(
       // #4129 — o material da empresa entra na MESMA régua: dry-run com arquivo
       // não preparado é teste reprovado, nunca "aprovado com pendência".
       result.materiais.some((m) => m.falha !== undefined);
+    const completedAt = new Date();
+    const latency = completedAt.getTime() - startedAt.getTime();
+    // Reuse the run-scoped totals (#4664) for both the test panel and the saved run.
+    const usage = await camposDoCustoDoTeste(getRequestPool(), organizationId, runRow.id, requestId);
     resultPayload = {
       run_id: runRow.id,
       status: result.candidates.length && !midiaPendente ? "ok" : "blocked",
-      latency_ms: Date.now() - startedAt.getTime(),
+      latency_ms: latency,
       final_text: finalText,
       tool_calls: result.proposals,
       ...result,
+      ...usage,
       // #4424 — o `erro` de cada ferramenta é texto livre do coletor; a tela
       // recebe o mesmo vocabulário fechado do leitor do traço (`codigo()`).
       ferramentas: (result.ferramentas ?? []).map((f) => ({ ...f, erro: codigo(f.erro) })),
@@ -241,18 +261,9 @@ export async function testarVersaoDoAgente(
     // Medido numa VPS v1.20.0: 16 execuções, 16 linhas em `running`.
     await atualizarRun(admin, organizationId, runRow.id, requestId, {
       status: "completed",
-      completed_at: new Date().toISOString(),
-      latency_ms: Date.now() - startedAt.getTime(),
-      // #4664: o custo REAL do teste, somado das chamadas que apontam para ESTE
-      // run (`llm_calls.preview_run_id`). Antes estas três colunas ficavam no
-      // padrão 0 e a linha dizia que o teste não gastou nada; o dinheiro estava
-      // a uma tabela de distância, sem nada ligando as duas pontas.
-      ...(await camposDoCustoDoTeste(
-        getRequestPool(),
-        organizationId,
-        runRow.id,
-        requestId,
-      )),
+      completed_at: completedAt.toISOString(),
+      latency_ms: latency,
+      ...usage,
       // #4426: a RESPOSTA final, o MESMO texto que o painel mostrou ao vivo.
       // Antes ela só existia no corpo da resposta HTTP: quem abrisse a linha
       // depois via tokens, custo e "Sem trace disponível." — o histórico
@@ -303,10 +314,10 @@ export async function testarVersaoDoAgente(
       // depois; antes era sempre `preview_failed`, o que fazia um timeout de
       // banco parecer problema de configuração de agente também na tabela.
       error_code: falhaDoBanco ? "preview_banco_indisponivel" : "preview_failed",
-      // Guardado na linha para quem for diagnosticar depois. A tela NUNCA lê
+      // Guardado na linha, com a redação do motor, para quem for diagnosticar depois. A tela NUNCA lê
       // este texto: ela recebe a frase da causa (a de banco ou a genérica),
       // porque `message` de driver pode carregar host, usuário e SQL.
-      error_message: mensagem.slice(0, 2000),
+      error_message: redigirMensagemDoProvedor(mensagem),
     });
     if (err instanceof LlmConteudoBloqueadoError) {
       // Recusa nossa, com texto próprio e sem detalhe interno — não é caso de
@@ -334,7 +345,7 @@ export async function testarVersaoDoAgente(
     resourceType: "ai_agent_version",
     resourceId: vid,
     requestId,
-    metadata: { run_id: runRow.id, dry_run: true },
+    metadata: { run_id: runRow.id, dry_run: true, contact_id: contatoDoTeste?.id ?? null },
   });
 
   return { ok: true, data: resultPayload };

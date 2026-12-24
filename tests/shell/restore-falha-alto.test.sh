@@ -66,6 +66,8 @@ case " $* " in *" psql "*) ;; *) exit 0 ;; esac
 case " $* " in
   *"/*conf-tabelas*/"*) printf 'public.contacts\n'; exit 0 ;;
   *"/*conf-linhas*/"*)  printf 'public.contacts|1\n'; exit 0 ;;
+  # As regras de acesso: extensões, baseline e a conferência (nada a acusar).
+  *"create extension"*|*" -f /b.sql "*|*"/*conf-acesso*/"*) exit 0 ;;
 esac
 
 for a in "$@"; do
@@ -106,7 +108,8 @@ PATH="$WORK/bin:$PATH"
 
 # ── Projeto falso com o que o restore.sh exige ───────────────────────────────
 PROJ="$WORK/projeto"
-mkdir -p "$PROJ/backups"
+mkdir -p "$PROJ/backups" "$PROJ/supabase"
+: > "$PROJ/supabase/baseline.sql"
 : > "$PROJ/docker-compose.prod.yml"
 printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:***@db.exemplo.supabase.co:5432/postgres"' \
   'NEXT_PUBLIC_SUPABASE_URL="https://exemplo.supabase.co"' > "$PROJ/.env"
@@ -146,10 +149,10 @@ check "imprime '✓ banco restaurado'" contem "$WORK/vazio.txt" "✓ banco resta
 check "o dublê emitiu o erro de schema do dump real" contem "$WORK/vazio.txt" 'schema "auth" already exists'
 check "o dublê emitiu o erro de extensão do dump real" contem "$WORK/vazio.txt" 'extension "pg_net" is not available'
 check "o psql não recebe ON_ERROR_STOP=1 (sem ela ele segue e sai 0)" nao_contem "$DUBLE_LOG" "ON_ERROR_STOP"
-check "o psql do restore foi chamado (4 chamadas: checagem + restore + as 2 da conferência)" \
-  igual "$(grep -c 'psql' "$DUBLE_LOG")" 4
+check "o psql foi chamado 8 vezes (checagem, identidade do banco, restore, 2 da conferência, extensões, baseline, conferência do acesso)" \
+  igual "$(grep -c 'psql' "$DUBLE_LOG")" 8
 check "a conferência do resultado fechou e nomeia o que foi medido" \
-  contem "$WORK/vazio.txt" "1 tabela(s) de public/auth.users conferidas contra os COPY do dump (1 linha(s))"
+  contem "$WORK/vazio.txt" "1 tabela(s) de public/auth conferidas contra os COPY do dump (1 linha(s))"
 
 echo "contagem com rc 0 mas sem número (vazia ou lixo): falha fechada, o restore não roda:"
 for resposta in "" "NOTICE:  algo no stdout"; do

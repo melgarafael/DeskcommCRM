@@ -50,7 +50,13 @@ const PADROES_UNIVERSAIS: readonly PadraoDePiiDoPais[] = [
   {
     tipo: "email",
     marcador: "[EMAIL]",
-    fonte: "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}",
+    // A leitura começa só no início da sequência (o lookbehind), para o custo
+    // crescer junto com o texto. A repetição no fim cobre endereços colados um
+    // no outro ("ana@x.com-bia@y.com"), que viram um marcador só. Sem teto na
+    // parte local: endereço comprido também é dado pessoal.
+    fonte:
+      "(?<![a-zA-Z0-9._%+-])[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}" +
+      "(?:[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,})*",
     naoCobre: "e-mail quebrado por espaço ou com o arroba escrito por extenso",
   },
   {

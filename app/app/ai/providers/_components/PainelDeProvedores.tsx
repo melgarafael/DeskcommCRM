@@ -65,7 +65,7 @@ interface Ponto {
   fixo: {
     razao: string;
     /** Menu fechado de serviços — ver o cabeçalho de `fixo` em registro.ts. */
-    opcoes?: { provider: string; modelId: string; rotulo: string }[];
+    opcoes?: { provider: string; modelId: string; rotulo: string; modeloLivre?: boolean }[];
   } | null;
   mandadoPeloAgente: boolean;
   efetivo: {
@@ -73,6 +73,8 @@ interface Ponto {
     modelId: string | null;
     credentialId: string | null;
     baseUrl: string | null;
+    /** Idioma do ponto (#4713) — só o serviço compatível com OpenAI usa. */
+    languages?: string[] | null;
     origem: string;
     porQue: string;
   };
@@ -399,6 +401,17 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
   // troca o provedor no seletor precisa ver para onde o texto passa a ir antes
   // de salvar.
   const provedorEscolhido = dados.provedores.find((p) => p.id === provider);
+  // #6324: o aviso de áudio sai da decisão da ESCADA (os `avisos` do ponto
+  // `transcricao_de_audio`, que o servidor já resolveu), não de uma régua de
+  // provedor: quem usa Anthropic no padrão mas tem chave OpenAI (ou o serviço
+  // de transcrição da instalação) transcreve e não pode ver aviso. A escada
+  // reflete o que está GRAVADO; por isso o aviso do cartão só aparece enquanto
+  // a escolha na tela é a mesma que foi salva — mudar o seletor esconde a
+  // prévia até salvar, quando a escada é recalculada.
+  const pontoDeTranscricao = dados.pontos.find((p) => p.id === "transcricao_de_audio");
+  const escolhaGravada =
+    provider === dados.padrao.provider && modelId === (dados.padrao.defaultModel ?? "");
+  const avisosDeAudio = escolhaGravada ? (pontoDeTranscricao?.avisos ?? []) : [];
 
   async function salvar() {
     setSalvando(true);
@@ -538,6 +551,17 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
       )}
 
       {provedorEscolhido && <OndeOTextoEProcessado provedor={provedorEscolhido} className="mt-3" />}
+
+      {avisosDeAudio.map((a) => (
+        <p
+          key={a}
+          role="status"
+          className="mt-3 rounded-md bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-500"
+          data-testid="padrao-aviso-sem-audio"
+        >
+          {t(a)}
+        </p>
+      ))}
 
       {especialistas.length > 0 && (
         <p className="mt-3 text-xs text-muted-foreground" data-testid="padrao-especialistas">
@@ -843,13 +867,25 @@ function CartaoDoPonto({
   // opção, a padrão do ponto. Só o estado inicial; nada é gravado sem Salvar.
   const opcaoInicial = ponto.fixo?.opcoes?.length
     ? (ponto.fixo.opcoes.find(
-        (o) => o.provider === ponto.efetivo.provider && o.modelId === ponto.efetivo.modelId,
+        (o) =>
+          o.provider === ponto.efetivo.provider &&
+          // `modeloLivre` (#4713): a opção aceita qualquer modelo do provedor, e
+          // o `modelId` dela é só o valor inicial — casar pelo par exato faria
+          // a tela abrir em "Automático" para quem gravou `whisper-large-v3`.
+          (o.modeloLivre === true || o.modelId === ponto.efetivo.modelId),
       ) ?? ponto.fixo.opcoes[0])
     : undefined;
   const [provider, setProvider] = useState(opcaoInicial?.provider ?? ponto.efetivo.provider);
-  const [modelId, setModelId] = useState(opcaoInicial?.modelId ?? ponto.efetivo.modelId ?? "");
+  const [modelId, setModelId] = useState(
+    opcaoInicial?.modeloLivre === true && ponto.efetivo.provider === opcaoInicial.provider
+      ? (ponto.efetivo.modelId ?? opcaoInicial.modelId)
+      : (opcaoInicial?.modelId ?? ponto.efetivo.modelId ?? ""),
+  );
   const [credentialId, setCredentialId] = useState(ponto.efetivo.credentialId ?? "");
   const [baseUrl, setBaseUrl] = useState(ponto.efetivo.baseUrl ?? "");
+  // Idioma do ponto (#4713), como o operador digita: "pt" ou "es, pt". Vazio =
+  // o serviço detecta sozinho.
+  const [idiomas, setIdiomas] = useState((ponto.efetivo.languages ?? []).join(", "));
   const [salvando, setSalvando] = useState(false);
 
   const modelosDoProvider = semAposentados(
@@ -874,6 +910,22 @@ function CartaoDoPonto({
   const opcoesFixas = ponto.fixo?.opcoes;
   const temMenuFixo = (opcoesFixas?.length ?? 0) > 0;
   const editavelComoMenu = dados.podeEditar && temMenuFixo;
+  // A opção escolhida AGORA na tela (não a gravada): é ela que decide se o
+  // cartão pede endereço, modelo e idioma (#4713).
+  const opcaoNaTela = opcoesFixas?.find(
+    (o) => o.provider === provider && (o.modeloLivre === true || o.modelId === modelId),
+  );
+  const modeloLivre = opcaoNaTela?.modeloLivre === true;
+  const idiomasDigitados = idiomas
+    .split(",")
+    .map((x) => x.trim().toLowerCase())
+    .filter((x) => /^[a-z]{2,3}$/.test(x));
+  // A escolha incompleta não sai daqui: a porta de escrita recusa (422) e a
+  // escada cairia para o degrau seguinte — o cartão evita os dois.
+  const faltouEndereco = modeloLivre && baseUrl.trim() === "";
+  // O serviço compatível de par fechado (os pontos de embedding) lê o endereço
+  // da credencial `custom`: sem chave escolhida, nada a cumpre.
+  const faltouChave = opcaoNaTela?.provider === "custom" && !modeloLivre && credentialId === "";
 
   async function salvar() {
     setSalvando(true);
@@ -892,6 +944,9 @@ function CartaoDoPonto({
           // local) só conseguia pela API. Configuração sem superfície é
           // capacidade que ninguém alcança.
           base_url: aceitaEndpointProprio && baseUrl.trim() !== "" ? baseUrl.trim() : null,
+          // Idioma do ponto (#4713). Só o serviço compatível com OpenAI o lê —
+          // nos outros degraus a coluna fica nula, e o corpo não a manda.
+          languages: modeloLivre ? idiomasDigitados : null,
         }),
       });
       const json = await res.json();
@@ -907,8 +962,7 @@ function CartaoDoPonto({
       else {
         // No ponto com menu, quem escolheu "Automático" lê "Automático", e não o
         // par técnico por trás da opção (openai/whisper-1 mesmo sem chave OpenAI).
-        const escolhida = opcoesFixas?.find((o) => o.provider === provider && o.modelId === modelId);
-        toast.success(`"${t(ponto.rotulo)}" ${t("agora usa")} ${escolhida ? t(escolhida.rotulo) : modelId}`);
+        toast.success(`"${t(ponto.rotulo)}" ${t("agora usa")} ${opcaoNaTela ? t(opcaoNaTela.rotulo) : modelId}`);
       }
       await aoSalvar();
     } finally {
@@ -1018,7 +1072,10 @@ function CartaoDoPonto({
           <div>
             <Label className="text-xs">{t("Serviço")}</Label>
             <Select
-              value={`${provider}|${modelId}`}
+              // A opção de modelo livre (#4713) tem um valor só no menu, com o
+              // modelo inicial dela; o modelo gravado ou digitado mora no campo
+              // "Modelo do serviço". Sem isto, o seletor ficava vazio.
+              value={opcaoNaTela ? `${opcaoNaTela.provider}|${opcaoNaTela.modelId}` : `${provider}|${modelId}`}
               onValueChange={(v) => {
                 const [p, m] = v.split("|");
                 setProvider(p ?? "");
@@ -1032,7 +1089,7 @@ function CartaoDoPonto({
               <SelectContent>
                 {opcoesFixas.map((o) => (
                   <SelectItem key={`${o.provider}|${o.modelId}`} value={`${o.provider}|${o.modelId}`}>
-                    {o.rotulo}
+                    {t(o.rotulo)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -1055,15 +1112,72 @@ function CartaoDoPonto({
             </Select>
           </div>
 
+          {/* #4713 · O serviço compatível com OpenAI precisa de endereço,
+              modelo e (opcionalmente) idioma. O menu só oferece o PAR; aqui os
+              três campos que o degrau 0b lê do binding aparecem. */}
+          {modeloLivre && (
+            <>
+              <div className="sm:col-span-2">
+                <Label className="text-xs">{t("Endereço do serviço (base URL)")}</Label>
+                <Input
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                  placeholder="https://seu-gateway.exemplo/v1"
+                  data-testid={`base-url-${ponto.id}`}
+                />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t(
+                    "O endereço que fala a API de transcrição da OpenAI — o gateway da sua empresa, um LiteLLM, um Whisper próprio. A chave sai da credencial escolhida acima.",
+                  )}
+                </p>
+              </div>
+
+              <div>
+                <Label className="text-xs">{t("Modelo do serviço")}</Label>
+                <Input
+                  value={modelId}
+                  onChange={(e) => setModelId(e.target.value)}
+                  placeholder="whisper-large-v3"
+                  data-testid={`modelo-servico-${ponto.id}`}
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs">{t("Idioma do áudio (opcional)")}</Label>
+                <Input
+                  value={idiomas}
+                  onChange={(e) => setIdiomas(e.target.value)}
+                  placeholder="pt"
+                  data-testid={`idiomas-${ponto.id}`}
+                />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t(
+                    "Os idiomas que chegam nos áudios desta organização, como pt ou es, pt. Em branco, o serviço detecta sozinho — o idioma desta instalação não vale para cá.",
+                  )}
+                </p>
+              </div>
+            </>
+          )}
+
           <div className="sm:col-span-2">
             <Button
               size="sm"
-              disabled={salvando || !modelId}
+              disabled={salvando || !modelId || faltouEndereco || faltouChave}
               onClick={() => void salvar()}
               data-testid={`salvar-${ponto.id}`}
             >
               {salvando ? t("Salvando…") : t("Salvar")}
             </Button>
+            {faltouEndereco && (
+              <p className="mt-1 text-xs text-amber-700 dark:text-amber-500">
+                {t("Informe o endereço do serviço para salvar esta escolha.")}
+              </p>
+            )}
+            {faltouChave && (
+              <p className="mt-1 text-xs text-amber-700 dark:text-amber-500">
+                {t("Escolha a chave do serviço para salvar esta escolha. Ela é cadastrada em Credenciais, como provedor personalizado.")}
+              </p>
+            )}
           </div>
         </div>
       )}

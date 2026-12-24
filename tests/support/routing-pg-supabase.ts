@@ -52,12 +52,17 @@ export function routingPgSupabase(pool: pg.Pool) {
       this.conditions.push([k, "in", v]);
       return this;
     }
+    like(k: string, v: unknown) {
+      this.conditions.push([k, "like", v]);
+      return this;
+    }
     limit(n: number) {
       this.limitN = n;
       return this;
     }
     lte(k: string, v: unknown) { this.conditions.push([k, "<=", v]); return this; }
     lt(k: string, v: unknown) { this.conditions.push([k, "<", v]); return this; }
+    gte(k: string, v: unknown) { this.conditions.push([k, ">=", v]); return this; }
     gt(k: string, v: unknown) { this.conditions.push([k, ">", v]); return this; }
     not(k: string, op: string, v: unknown) {
       // `not(coluna, "in", [...])` é o `coluna not in (...)` do PostgREST — o
@@ -83,8 +88,9 @@ export function routingPgSupabase(pool: pg.Pool) {
       if (!match) throw new Error("unsupported routing OR");
       this.conditions.push(["next_attempt_at", "null_or_lte", match[1]]); return this;
     }
-    order(key: string, opts?: { ascending?: boolean }) {
-      this.ordering.push(`${identifier(key)} ${opts?.ascending === false ? "desc" : "asc"}`); return this;
+    order(key: string, opts?: { ascending?: boolean; nullsFirst?: boolean }) {
+      const nulos = opts?.nullsFirst === undefined ? "" : opts.nullsFirst ? " nulls first" : " nulls last";
+      this.ordering.push(`${identifier(key)} ${opts?.ascending === false ? "desc" : "asc"}${nulos}`); return this;
     }
     maybeSingle() {
       this.one = true;
@@ -136,7 +142,9 @@ export function routingPgSupabase(pool: pg.Pool) {
                     ? `${field(k)}=any(${param(v)})`
                     : op === "not_in"
                       ? `${field(k)}<>all(${param(v)})`
-                      : `${field(k)}${op}${param(v)}`,
+                      : op === "like"
+                        ? `${field(k)} like ${param(v)}`
+                        : `${field(k)}${op}${param(v)}`,
               )
               .join(" and ")
           : "";

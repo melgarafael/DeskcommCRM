@@ -120,6 +120,7 @@ export function LgpdAdminClient() {
             <SelectItem value="pending_review">{t("Revisão")}</SelectItem>
             <SelectItem value="completed">{t("Concluído")}</SelectItem>
             <SelectItem value="failed">{t("Falhou")}</SelectItem>
+            <SelectItem value="refused">{t("Recusado")}</SelectItem>
           </SelectContent>
         </Select>
 

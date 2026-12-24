@@ -139,6 +139,8 @@ MCP error codes mapeados:
 | 429 rate limit | `-32004` Rate Limited |
 | 500 | `-32603` Internal Error |
 
+Quando a conferência do token não pôde ser feita por falha da instalação (a leitura de `api_tokens` não respondeu, ou a validação lançou por outro motivo), a resposta é a de 500 / `-32603` com a mensagem `Could not validate access right now. Try again in a moment.` (`ACESSO_NAO_VALIDADO_AGORA`, `lib/mcp/auth.ts`). O detalhe técnico fica no log — `[mcp.auth] a leitura do token falhou` ou `[mcp] a validação do acesso falhou` — com o `request_id` que a resposta devolve em `X-Request-Id`. As recusas do token (não reconhecido, revogado, expirado, organização suspensa) mantêm status e mensagem próprios. A mesma conferência serve às rotas da API que aceitam token (`lib/api/auth-dual.ts`, `app/api/v1/contacts/route.ts`): nelas, quando a leitura de `api_tokens` não respondeu, a resposta é o 500 no envelope de erro da API, com a mesma mensagem, e a linha de log leva o `request_id` do pedido. Preso em `tests/unit/mcp-acesso-nao-validado-diz-o-que-fazer.test.ts`.
+
 ---
 
 ## 3. Catálogo de Tools (MVP)
@@ -326,7 +328,7 @@ inputSchema: z.object({
   media_url: z.string().url().optional(),
   media_storage_path: z.string().optional(),   // #5034
   media_filename: z.string().optional(),       // #5034 (caminho e nome ficam fora da auditoria)
-  media_mime: z.string().optional(),
+  media_mime: mediaMimeSchema.optional(),
   dispatch_mode: z.enum(['operational', 'institutional']).optional() // #5284: apenas token de integração com messages:institutional (bloqueado para ai_agent)
 })
 // Precisa de body, media_url ou media_storage_path.
@@ -496,20 +498,77 @@ outputSchema: z.object({
 
 ### 3.4 Editar os assistentes de IA (só admin, por aplicativo conectado)
 
-Para o dono corrigir pelo ChatGPT como o assistente responde. Todas pedem papel `admin`, são
+Para o dono corrigir, por um aplicativo conectado com token, como o assistente responde. Todas pedem papel `admin`, são
 `apenasHumano` (o turno do agente não as monta) e ficam fora dos pacotes do seletor do assistente
 (`lib/mcp/tools/ferramentas-do-administrador.ts`). As regras são as da tela, em
 `lib/ai/agents/edicao.ts` e `lib/ai/agents/teste-da-versao.ts`.
 
+Ler e alterar a configuração do assistente pede ainda a permissão de configuração do token. A ferramenta a
+declara em `escopoDeConfiguracao` (`lib/mcp/types.ts`), e `lib/mcp/server.ts` a confere depois do escopo da
+ferramenta (`requiresScope`) e antes do papel dela (`requiresRole`), pela regra de
+`lib/mcp/alcance-de-configuracao.ts` (`recusaDeConfiguracao`). Do token comum a regra pede o papel de
+administrador e `config:read` para ler ou `config:write` para alterar: é o escopo e o papel que a rota da API
+de mesmo efeito pede do token (`scope` e `tokenRole` em `resolveAuthDual`, `lib/api/auth-dual.ts`), na mesma
+ordem: o escopo, depois o papel. O MCP pede, a mais que a rota, o `requiresScope` da ferramenta (`mcp:read`
+ou `mcp:write`).
+
+A conexão por autorização (§2.2.1) é o token que o banco grava com `aud:mcp` e `role:admin`. Dela a regra pede
+o papel de administrador e o escopo de MCP: com `mcp:read` lê (as ferramentas de `config:read`) e com
+`mcp:write` salva rascunho e testa. As ferramentas marcadas com `foraDaConexao` em `lib/mcp/types.ts`
+(`crm_publish_ai_agent_version`, `crm_rollback_ai_agent` e `crm_save_org_memory`) a conexão não executa, com
+qualquer escopo. Com `mcp:write`, a recusa abre com um código próprio (`publicar_e_na_tela`,
+`voltar_versao_e_na_tela`, `aprendizado_e_na_tela`) e diz em qual tela a pessoa faz. Com só `mcp:read`, a
+recusa é a do escopo da ferramenta, que `lib/mcp/server.ts` confere antes da regra de configuração:
+`Token missing required scope 'mcp:write'.`, porque as três pedem `mcp:write`. `POST /api/v1/settings/api-tokens` responde 422 ao
+pedido de token com `aud:mcp`, como responde a `actor:module:` e a `integration:`.
+
+| Ferramenta | Rota da API de mesmo efeito |
+|---|---|
+| `crm_get_ai_agent_version` | `GET /api/v1/ai/agents/{id}/versions/{vid}` e `GET /api/v1/ai/agents/{id}/versions` |
+| `crm_get_ai_agent_turn` | `GET /api/v1/ai/turn-traces` |
+| `crm_save_ai_agent_draft` | `PATCH /api/v1/ai/agents/{id}/versions/{vid}` e `POST /api/v1/ai/agents/{id}/versions` |
+| `crm_test_ai_agent_version` | `POST /api/v1/ai/agents/{id}/versions/{vid}/test` |
+| `crm_publish_ai_agent_version` | `POST /api/v1/ai/agents/{id}/publish` |
+| `crm_rollback_ai_agent` | sem rota própria: pela API são criar rascunho e publicar, as duas rotas acima |
+| `crm_get_org_memory` | `GET /api/v1/ai/memory` |
+| `crm_save_org_memory` | `POST /api/v1/ai/memory/entries` |
+| `crm_list_knowledge_sources` | `GET /api/v1/ai/knowledge/sources` |
+| `crm_list_improvement_proposals` | `GET /api/v1/ai/evolution` e `GET /api/v1/ai/agents/{id}/proposals` |
+
+Criar um assistente pela API (`POST /api/v1/ai/agents`) pede do token `config:write` e papel `admin`. Listar
+os assistentes pela API (`GET /api/v1/ai/agents`) pede `mcp:read` e papel de gerente, e o `system_prompt` de
+cada item sai para o token que lê a configuração (`config:read` e papel `admin`, a mesma regra de alcance) e
+para a sessão; para os demais tokens o item vem sem essa chave. `crm_list_ai_agents` não devolve o texto das
+instruções e pede `mcp:read` e papel `admin`. Na sessão da tela, `resolveAuthDual` cobra só o
+papel da rota (`role`): `scope` e `tokenRole` são lidos no ramo do token. A tabela e a regra são conferidas
+por `tests/unit/mcp-configuracao-pede-a-permissao-da-api.test.ts`.
+
+A recusa do token comum responde `Token missing required scope '<escopo>'.` ou
+`Role '<papel>' insufficient (required: 'admin').`. Toda recusa é gravada em `api_audit_log`
+(`mcp.tool_called`, `success: false`), com o texto. O campo é lido só no servidor MCP: o turno do assistente
+(`lib/ai/runtime/tools.ts`) cobra `requiresRole` e `requiresScope`, como antes.
+
+As ferramentas da memória da empresa, dos materiais e das sugestões de melhoria seguem a mesma regra pelo
+servidor MCP:
+`crm_get_org_memory`, `crm_list_knowledge_sources` e `crm_list_improvement_proposals` pedem `config:read`, e
+`crm_save_org_memory` pede `config:write`. `crm_get_guide` informa em `seu_token.configura` (`le`, `altera`,
+`publica`) o que o token alcança, pela mesma regra de alcance. No token comum: `le` com `mcp:read`,
+`config:read` e papel `admin`; `altera` e `publica` com `mcp:write`, `config:write` e papel `admin`. Na conexão
+por autorização de administrador: `le` com `mcp:read`, `altera` com `mcp:write` e `publica: false`, com uma
+`regra` no índice que diz onde concluir. A conexão por autorização (OAuth) leva os escopos de
+`ESCOPOS_CONHECIDOS` (`lib/mcp/oauth/config.ts`), que não incluem `config:read` nem `config:write`.
+
+Na tabela, o escopo de configuração é o que o token comum apresenta.
+
 | Tool | Escopo | O que faz |
 |---|---|---|
 | `crm_list_ai_agents` | `mcp:read` | assistentes, canal, versão publicada e rascunho |
-| `crm_get_ai_agent_version` | `mcp:read` | instruções e configuração de uma versão (`publicada`, `rascunho` ou número) |
-| `crm_get_ai_agent_turn` | `mcp:read` | últimos turnos de uma conversa: versão usada, ferramentas, interrupção, mensagens |
-| `crm_save_ai_agent_draft` | `mcp:write` | correção como RASCUNHO, por troca exata / anexar / texto inteiro, em 1–5 assistentes |
-| `crm_test_ai_agent_version` | `mcp:write` | prévia (`is_dry_run`), nada é enviado |
-| `crm_publish_ai_agent_version` | `mcp:write` | `critico` → `destructiveHint`; número explícito, devolve o anterior |
-| `crm_rollback_ai_agent` | `mcp:write` | `critico`; clona uma versão antiga e publica |
+| `crm_get_ai_agent_version` | `mcp:read` + `config:read` | instruções e configuração de uma versão (`publicada`, `rascunho` ou número) |
+| `crm_get_ai_agent_turn` | `mcp:read` + `config:read` | últimos turnos de uma conversa: versão usada, ferramentas, interrupção, mensagens |
+| `crm_save_ai_agent_draft` | `mcp:write` + `config:write` | correção como RASCUNHO, por troca exata / anexar / texto inteiro, em 1–5 assistentes |
+| `crm_test_ai_agent_version` | `mcp:write` + `config:write` | prévia (`is_dry_run`), nada é enviado |
+| `crm_publish_ai_agent_version` | `mcp:write` + `config:write` | `critico` → `destructiveHint`; número explícito, devolve o anterior |
+| `crm_rollback_ai_agent` | `mcp:write` + `config:write` | `critico`; clona uma versão antiga e publica |
 
 O servidor manda a cada cliente as dicas do protocolo (`annotations`) a partir do risco do
 catálogo: `readOnlyHint` para leitura, `destructiveHint` para `critico` (`dicasDaFerramenta`,
@@ -600,6 +659,15 @@ export const crmSearchContacts: McpToolHandler = {
 
 ### 5.3 Server core (`lib/mcp/server.ts`)
 
+> **O bloco abaixo é o desenho de 2026-05, não o código.** O servidor de hoje difere dele em três
+> pontos: a versão declarada é a do produto em execução, o `initialize` devolve `instructions`, e a
+> lista registrada começa por `crm_get_guide`, que fica fora de `allTools` (mapa em
+> `docs/architecture/mcp-manual-embutido.architecture.json`). Para ver o que vale, leia o código:
+>
+> ```bash
+> grep -n "new McpServer" -A14 lib/mcp/server.ts
+> ```
+
 ```ts
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp'
@@ -627,6 +695,24 @@ export function createMcpServer() {
   return server
 }
 ```
+
+**Como a recusa e o erro voltam.** O bloco acima é o desenho original; o que vale é `lib/mcp/server.ts`:
+
+- **Recusa que o handler devolve** — qualquer formato que `recusaDaChamada` reconhece (`lib/mcp/desfecho-da-chamada.ts`), menos o desfecho incerto — sai com `isError: true`. O corpo não muda: `content` e `structuredContent` trazem o objeto do handler, com `motivo` e `mensagem`. Cliente que trata `isError` como exceção cai nesse ramo.
+- **Desfecho incerto** (`resultado_incerto: true`) sai SEM `isError`, mesmo quando a resposta também traz `error`. Não é recusa: a escrita pode ter sido feita no sistema de fora, e a marca convidaria o cliente a repetir. Continua auditado como não-sucesso.
+- **Vazio declarado** ("não achei") é resposta: sai sem `isError`.
+- **Argumento que a ferramenta não declara** é recusado, em toda ferramenta: `isError: true`, nada é executado, e o texto diz quais argumentos não existem e quais ela aceita — só nomes. Vale para a raiz de `arguments`; o campo que a ferramenta declara aberto (`custom_fields`, `metadata`) aceita o que aceitava, e `_meta` do protocolo não é argumento. O `inputSchema` que o `tools/list` publica é o de antes: o teste compara o de cada ferramenta com o que o SDK publica da mesma forma crua.
+  - **Chaves que o cliente injeta.** `sessionId`, `action`, `chatInput` e `toolCallId` — que o nó de agente do n8n põe em toda chamada, sem ajuste que desligue — são descartadas antes da validação quando a ferramenta não as declara: a chamada não é recusada, não vira linha de falha e a ferramenta não as recebe. Ferramenta que declara uma delas vale pelo esquema dela. A lista é uma constante em `lib/mcp/server.ts`, com a origem de cada nome.
+  - **Válvula.** `MCP_UNKNOWN_ARGUMENTS=ignore` (`lib/env.ts`) volta a descartar em silêncio o argumento desconhecido da raiz. Vazio, `reject` ou qualquer outro valor recusa. O valor inválido segue recusado, auditado e contado nos dois modos.
+  - **Nome é texto de quem chamou.** O nome de uma chave desconhecida, na raiz ou dentro de um objeto aninhado, só volta se tiver forma de nome (`^[A-Za-z_][A-Za-z0-9_]{0,63}$`), até 20 por problema; o resto vira `(+N not shown)`. O caminho do problema (`at campo.subcampo`) sai só até onde é chave do esquema. O nome da ferramenta que não existe segue a mesma regra: fora da forma, a resposta é `Tool not found`, sem o nome.
+- **Valor inválido em argumento declarado** segue recusado com o texto de sempre (`MCP error -32602: Input validation error: Invalid arguments for tool …`).
+- As duas recusas acima passam pelo teto (§7) e pela auditoria (§6) como qualquer chamada. Quem faz a validação é `lib/mcp/server.ts`, no tratador de `tools/call`, e não mais o SDK antes de o nosso código rodar. O contrato está preso em `tests/unit/mcp-servidor-argumento-desconhecido.test.ts`, que varre o catálogo inteiro.
+- **Exceção** sai com `isError: true` e o texto do erro (para o `ApiError` de status 500 ou maior vale o item próprio, mais abaixo nesta lista) — a que a ferramenta lança e a que a validação dos argumentos lança (um `refine` ou `transform` do esquema), as duas com linha na auditoria. Se o próprio tratamento falhar (a escrita da auditoria), a resposta é `isError` com `unknown_error` e a causa vai ao log: nenhuma exceção de dentro do tratador de `tools/call` sai como erro JSON-RPC. Quando o que foi lançado não é `Error`, só um objeto com `message` de texto em forma de nome (o erro do banco, `{ code, message, details, hint }`, com `message: "service_channel_not_found"`) sai com esse NOME; qualquer outra coisa sai `unknown_error`. `details` e `hint` nunca saem, e a causa fica no log do servidor, com o `request_id` da linha de auditoria.
+- **Falha interna registrada por `falhaInterna`** (`lib/mcp/falha-interna.ts`): a ferramenta que registra por essa função a leitura ou a gravação que não concluiu grava o detalhe técnico no log, com o `request_id`, e a mensagem que sai diz o que fazer — tentar de novo em instantes e, se repetir, informar o `request_id` a quem administra a instalação. As oito ferramentas do item «`ApiError` que a ferramenta responde sem lançar», mais abaixo nesta lista, usam a função só para o registro, e a mensagem delas é a descrita lá. Quando parte da operação já tinha sido gravada antes do ponto que falhou (a passagem para humano já registrada, um dos assistentes já salvo numa chamada com vários), a função é chamada com `jaGravouParte` e a frase é outra: não manda tentar de novo, diz que parte já foi gravada e que é para conferir antes de repetir. A ferramenta segue avisando no formato dela: exceção com o código que já usava, `{ erro, mensagem }` ou `FalhaExplicada`. Texto em forma de nome segue na mensagem, pela mesma régua da exceção acima. Em `crm_request_human_handoff`, a conferência do atendimento, que vem depois de a passagem estar registrada, sai com essa segunda frase; quando o texto dela tem forma de nome (`service_boundary_stale`), a mensagem é o nome seguido de `: a passagem JÁ foi registrada nesta chamada (a conversa saiu do atendimento automático). Não repita a passagem.`; a leitura de quem pode receber, que também vem depois de a passagem estar registrada, quando não conclui registra a causa no log pela mesma função (`onde: crm_request_human_handoff.elegiveis`), a conversa segue para a fila como quando ninguém pode receber, e a resposta é a de fila (`queued: true` e `position`), também quando a causa tem forma de nome (`routing_channel_invalid`); a leitura da posição, feita com a conversa já na fila, quando não conclui registra a causa no log pela mesma função (`onde: crm_request_human_handoff.posicao`) e a resposta de fila sai com `position: null`; se a própria entrada na fila não conclui, vale a segunda frase; e quando o próprio motor da passagem não conclui por motivo interno (`orchestrator_error`, `elegibilidade_indeterminada`, ou `conversation_not_found` para a conversa que a ferramenta acabou de ler), a resposta mantém a forma de sempre (`handoff_recorded: false`) e o `next_action` traz a orientação de tentar de novo, com o `request_id`. `crm_get_channel_status` registra o detalhe pela mesma função e responde com o retorno dela. `crm_enroll_followup_flow` repassa a frase da inscrição (`lib/followup/enroll.ts`), que registra o detalhe na linha `[followup/enroll] a inscrição não concluiu`. O contrato está preso em `tests/unit/mcp-falha-da-ferramenta-diz-o-que-fazer.test.ts`, que varre `lib/mcp/tools` e a inscrição, e em `tests/unit/mcp-falha-interna-pela-rota.test.ts`.
+- **`ApiError` de status 500 ou maior na execução da ferramenta** (`mensagemDaExcecao`, em `lib/mcp/falha-interna.ts`): quando a exceção capturada no tratador de `tools/call` é um `ApiError` com `status` de 500 para cima e não é `FalhaExplicada`, o servidor chama `falhaInterna` com o nome da ferramenta em `onde`, e a mensagem do erro vai ao log (até 500 caracteres), na linha `[mcp] a ferramenta não concluiu`, com o `request_id`. O texto da resposta é o mesmo que a auditoria grava. Mensagem em forma de nome volta como está: o `ApiError` criado sem mensagem tem o próprio código como mensagem, e um código como `internal_error` sai como está. Para as outras mensagens, a resposta é uma das duas frases de `mensagemDaExcecao`, e nenhuma das duas diz de quem é a causa: em ferramenta de leitura (`category: "read"`), que não foi possível concluir agora e que é para tentar de novo em instantes e, se repetir, informar o `request_id` a quem administra a instalação; nas outras categorias, que não foi possível concluir, que dali não dá para saber se algo foi gravado, que é para conferir antes de repetir e, se repetir, informar o `request_id`. `FalhaExplicada` (`lib/api/types.ts`) é a subclasse de `ApiError` para a mensagem de status 500 ou maior escrita para quem chamou, a que diz em que estado a operação ficou ou o que fazer em seguida: sai com a própria mensagem, e o servidor não chama `falhaInterna` para ela. Para ler onde ela é usada: `git grep -n "new FalhaExplicada(" -- lib app`. Em `crm_get_channel_status`, a leitura dos canais que falha lança `FalhaExplicada` com o retorno de `falhaInterna` como mensagem. `ApiError` abaixo de 500 e os outros `Error` saem com a própria mensagem, como no item da exceção. No turno do assistente, `lib/ai/runtime/tools.ts` chama a mesma função para o `Error` capturado na execução da ferramenta: a mensagem que ela devolve vai para a auditoria e, nos ramos que respondem ao modelo com a mensagem da exceção, é o `error` que o modelo recebe. O contrato está preso em `tests/unit/mcp-falha-5xx-do-handler-vira-orientacao.test.ts` e em `tests/unit/mcp-falha-5xx-pela-ponte-e-frase-do-handler.test.ts`. A varredura de `tests/unit/mcp-falha-da-ferramenta-diz-o-que-fazer.test.ts` reprova, em `lib/mcp/tools`, o `new ApiError(` com `falhaInterna(` na mensagem, e confere, em `lib` e `app`, que a mensagem de todo `new FalhaExplicada(` é texto escrito ali (string, ou template sem `.message`, com ou sem `t(…)` ou `traduzir(…)` em volta) ou chamada de `falhaInterna`, salvo as linhas declaradas nela com o motivo.
+- **`ApiError` que a ferramenta responde sem lançar**: `crm_book_appointment`, `crm_reschedule_appointment`, `crm_cancel_appointment`, `crm_confirm_appointment`, `crm_set_appointment_outcome`, `crm_update_contact`, `crm_create_contact` e `crm_delete_task` capturam o `ApiError` da operação e respondem com um objeto em que o campo do verbo é `false` (`marcado`, `remarcado`, `cancelado`, `confirmado`, `registrado`, `atualizado`, `criado`, `deleted`), com `motivo` e `mensagem`. Abaixo de 500, `mensagem` é a recusa escrita na própria ferramenta. Com `status` de 500 para cima (nas cinco de agenda, salvo `FalhaExplicada`, adiante neste item), a ferramenta chama `falhaInterna` uma vez, com o próprio nome em `onde`, e a mensagem do erro vai ao log na linha `[mcp] a ferramenta não concluiu`, com o `request_id`; `mensagem` começa pelo texto da ferramenta para o erro e termina com uma frase que traz o `request_id`. O começo é, nas cinco de agenda e em `crm_delete_task`, o texto que a ferramenta dá para o código do erro; em `crm_update_contact`, `não consegui gravar agora; o cadastro ficou como estava.`; em `crm_create_contact`, `não consegui cadastrar agora; o cadastro ficou como estava.`. O fim é, nas cinco de agenda, `Daqui não dá para saber se algo foi gravado. Para investigar, informe o request_id … a quem administra a instalação (o detalhe fica no log do servidor).`; nas outras três, `Se repetir, informe o request_id … a quem administra a instalação (o detalhe fica no log do servidor).`. O agente de voz (`workers/voice-agent/agenda-da-voz.ts`) repassa só as duas primeiras frases de `mensagem`, e por isso, nas de agenda, o texto do código vem primeiro. Só nas cinco de agenda, `FalhaExplicada` sai com a própria mensagem em `mensagem`, e a captura não chama `falhaInterna` para ela. O que não é `ApiError` sobe, e vale o item da exceção. `crm_find_and_book_appointment` marca pelo handler de `crm_book_appointment`: a linha do log sai com `onde: crm_book_appointment`. O contrato está preso em `tests/unit/mcp-ferramenta-que-responde-ao-erro-do-handler.test.ts`.
+
+Recusa em formato que a régua não reconhece volta sem a marca. Para ler os formatos que ela reconhece hoje: `grep -n -A11 "OS FORMATOS RECONHECIDOS" lib/mcp/desfecho-da-chamada.ts`. O contrato está preso em `tests/unit/mcp-servidor-recusa-nao-e-sucesso.test.ts`.
 
 ### 5.4 Route handler
 
@@ -672,6 +758,8 @@ insert into api_audit_log (
 ```
 
 `actor_type='ai_agent'` permite filtrar audit por origem (humana vs automática) — útil pra LGPD e investigações.
+
+O bloco acima é o desenho original; o que é gravado hoje está em `lib/mcp/audit.ts` (`metadata`). A chamada recusada por validação de argumentos também deixa linha: `success: false`, `desfecho: "recusa"`, `motivo` `argumento_desconhecido` ou `argumento_invalido`, e em `args` só `recusados`, com o campo e o tipo do problema de cada um. Quando é a própria validação que lança, a linha sai com `args` vazio.
 
 ---
 

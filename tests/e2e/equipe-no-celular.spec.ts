@@ -204,6 +204,20 @@ test.describe("cuidar da equipe pelo celular", () => {
     if (falhas.length > 0) throw new Error(`limpeza da spec não saiu: ${falhas.join("; ")}`);
   });
 
+  // O `finally` do caso devolve o idioma pela TELA; se a falha foi na tela, ele
+  // falha junto e o `e2e-admin` fica em espanhol para as specs seguintes do job
+  // (navegacao, fotos-skills…). Aqui a volta vai direto ao banco, sem a página.
+  test.afterEach(async () => {
+    const adminDaSpec = c.users.admin;
+    if (!adminDaSpec?.id) throw new Error("restauração do idioma: sem `users.admin.id` no .e2e-creds.json");
+    const { data, error: erroDeLeitura } = await admin.auth.admin.getUserById(adminDaSpec.id);
+    if (erroDeLeitura) throw new Error(`restauração do idioma: ${erroDeLeitura.message}`);
+    const { error } = await admin.auth.admin.updateUserById(adminDaSpec.id, {
+      user_metadata: { ...data.user.user_metadata, locale: "pt-BR" },
+    });
+    if (error) throw new Error(`restauração do idioma falhou: ${error.message}`);
+  });
+
   test("[P1] equipe, plantão, LGPD e etiquetas cabem a 390px e as ações ficam ao alcance", async ({ page }) => {
     mkdirSync(EVIDENCIA, { recursive: true });
     await loginComoAdmin(page, lerCreds());
@@ -290,7 +304,9 @@ test.describe("cuidar da equipe pelo celular", () => {
     try {
       await trocarIdiomaPelaTela(page, "es");
       await page.getByRole("tab", { name: "Atención", exact: true }).click();
-      await verificarHorarioA375px(page, editar, "es");
+      // O aria-label passa por `t()` (#6630): em espanhol o botão é "Editar horario de".
+      const editarEs = atendente.getByRole("button", { name: /^Editar horario de / });
+      await verificarHorarioA375px(page, editarEs, "es");
     } finally {
       await page.setViewportSize({ width: 1280, height: 844 });
       await trocarIdiomaPelaTela(page, "pt-BR");

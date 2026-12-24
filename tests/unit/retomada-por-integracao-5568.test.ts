@@ -40,7 +40,8 @@ vi.mock("@/lib/api/auth-dual", () => ({
   tetoDeEscritaDoToken: vi.fn(async () => null),
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+const servico = vi.hoisted(() => ({ from: (_tabela: never): unknown => undefined }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => servico }));
 vi.mock("@/lib/atendimento/setor-da-conversa", () => ({
   limparSetorDaIaNaDevolucao: vi.fn(async () => ({ limpou: true, motivo: null })),
 }));
@@ -177,6 +178,7 @@ function banco(estado: Estado) {
       return { data: null, error: null };
     },
   };
+  servico.from = cliente.from;
   return { cliente: cliente as unknown as SupabaseClient, estado };
 }
 
