@@ -219,6 +219,10 @@ export async function POST(req: NextRequest, ctx: Context): Promise<Response> {
   // contato sem dono — fora da operação e invisível para todos, como o legado —
   // até uma pessoa marcar de novo e adotar.
   const donoNovo = authz.actor.type === "user" ? authz.actor.id : null;
+  // A ficha pessoal é de quem a marcou: para os demais, nem a resposta nem os efeitos.
+  if (eraPessoal && donoAtual !== null && donoAtual !== donoNovo) {
+    return fail("forbidden", t("Não foi possível marcar o contato como pessoal."), 403, { requestId });
+  }
   const precisaAdotar = eraPessoal && donoAtual === null && donoNovo !== null;
 
   let marcado = contato as {

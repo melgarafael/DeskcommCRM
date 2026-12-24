@@ -243,6 +243,17 @@ describe("marcar contato como pessoal (spec 21, etapa 3)", () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
+  it("a ficha que já é pessoal de outra pessoa responde 403, sem dado dela e sem efeito", async () => {
+    Object.assign(contatos[CONTATO]!, { is_personal: true, personal_owner_user_id: OUTRO });
+    const resposta = await POST(req(), contexto());
+    expect(resposta.status).toBe(403);
+    const texto = await resposta.text();
+    expect(texto).not.toContain(OUTRO);
+    expect(texto).not.toContain("display_name");
+    expect(contatos[CONTATO]!.personal_owner_user_id).toBe(OUTRO);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
   it("duas pessoas marcando ao mesmo tempo: a segunda recebe 409 e a posse fica com a primeira", async () => {
     antesDaEscrita = () => {
       Object.assign(contatos[CONTATO]!, { is_personal: true, personal_owner_user_id: OUTRO });
@@ -326,6 +337,20 @@ describe("desmarcar segue o dono (#4434, doc 362 = A)", () => {
     const res = await DELETE(del(), contexto());
     expect(res.status).toBe(409);
     expect(contatos[CONTATO]).toMatchObject({ is_personal: true, personal_owner_user_id: OUTRO });
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["sem dono, desmarcada por outra pessoa", null, { is_personal: false }],
+    ["do dono, que deixou de ser o dono", ORG, { personal_owner_user_id: null }],
+  ])("a ficha %s nesse meio-tempo: 409, sem auditoria", async (_nome, dono, mudanca) => {
+    pessoalDe(dono);
+    antesDaEscrita = () => {
+      Object.assign(contatos[CONTATO]!, mudanca);
+    };
+    const res = await DELETE(del(), contexto());
+    expect(res.status).toBe(409);
+    expect(contatos[CONTATO]).toMatchObject(mudanca);
     expect(audit).not.toHaveBeenCalled();
   });
 
