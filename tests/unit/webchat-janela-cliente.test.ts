@@ -1192,3 +1192,73 @@ describe("telefone do Brasil na tela", () => {
     expect(temTexto("código do país")).toBe(true);
   });
 });
+
+describe("verificação humana e teto diário na janela", () => {
+  const COM_VERIFICACAO = { ...SOMENTE_CONVERSA, chaveDaVerificacao: "0xchave" };
+  const recusa = (status: number, code: string) => json(status, { error: { code } });
+  const comTurnstile = (render: unknown) => {
+    (window as unknown as { turnstile?: unknown }).turnstile = { render };
+  };
+
+  afterEach(() => {
+    delete (window as unknown as { turnstile?: unknown }).turnstile;
+    document.body.textContent = "";
+  });
+
+  async function enviarPrimeira(fn: Fetch) {
+    const aberta = await abrirJanela(fn, COM_VERIFICACAO);
+    botao("Aceitar e continuar").click();
+    digitarEEnviar("oi");
+    await esperarTudo();
+    await esperarTudo();
+    return aberta;
+  }
+
+  it("403 abre o desafio e reenvia a MESMA mensagem com o token, ainda com o aceite", async () => {
+    comTurnstile((_el: unknown, o: { sitekey: string; action: string; callback: (t: string) => void }) => {
+      expect(o.sitekey).toBe("0xchave");
+      expect(o.action).toBe("webchat");
+      o.callback("TOKEN");
+    });
+    const { fn, chamadas } = roteador({
+      mensagens: (corpo, n) =>
+        n === 1
+          ? recusa(403, "human_verification_required")
+          : json(201, { data: { mensagem_id: corpo.mensagem_id, token_novo: "T2" } }),
+    });
+    await enviarPrimeira(fn);
+    const [primeiro, segundo] = corposDeMensagens(chamadas);
+    expect(primeiro).not.toHaveProperty("verificacao");
+    expect(segundo).toMatchObject({
+      mensagem_id: primeiro!.mensagem_id,
+      verificacao: "TOKEN",
+      aceite: { versao: "v1" },
+    });
+    expect(temTexto("enviada")).toBe(true);
+  });
+
+  it("desafio que o servidor recusa não vira laço: marca como não enviada", async () => {
+    comTurnstile((_el: unknown, o: { callback: (t: string) => void }) => o.callback("RUIM"));
+    const { fn, chamadas } = roteador({ mensagens: () => recusa(403, "human_verification_required") });
+    await enviarPrimeira(fn);
+    expect(corposDeMensagens(chamadas)).toHaveLength(2);
+    expect(temTexto("não enviada")).toBe(true);
+  });
+
+  it("falha do desafio devolve o controle ao visitante", async () => {
+    comTurnstile((_el: unknown, o: { "error-callback": () => void }) => o["error-callback"]());
+    const { fn, chamadas } = roteador({ mensagens: () => recusa(403, "human_verification_required") });
+    await enviarPrimeira(fn);
+    expect(corposDeMensagens(chamadas)).toHaveLength(1);
+    expect(temTexto("Não consegui confirmar a verificação")).toBe(true);
+    expect((document.getElementById("webchat-enviar") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("teto do dia avisa e não reagenda o envio", async () => {
+    const { fn } = roteador({ mensagens: () => recusa(429, "daily_limit_reached") });
+    const { agendados } = await enviarPrimeira(fn);
+    const antes = agendados.filter((a) => a.ms >= 60000).length;
+    expect(antes).toBe(0);
+    expect(temTexto("limite de mensagens de hoje")).toBe(true);
+  });
+});

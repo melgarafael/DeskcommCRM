@@ -18,6 +18,7 @@ import { conexaoPelaChave } from "@/lib/channels/webchat/conexao-pela-chave";
 import { folhaDaJanela } from "@/lib/channels/webchat/css-da-janela";
 import { descreverErro } from "@/lib/channels/webchat/entrada-publica";
 import { montarJanela, PAGINA_INDISPONIVEL } from "@/lib/channels/webchat/janela-html";
+import { chaveDaVerificacaoHumana } from "@/lib/channels/webchat/verificacao-humana";
 import { idiomaDoAviso } from "@/lib/i18n/idioma-do-aviso";
 import { lerControladorDoChat } from "@/lib/legal/controlador-do-chat";
 import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
@@ -89,6 +90,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ chave: s
       idioma,
       pais: perfil.codigo,
       folha,
+      chaveDaVerificacao: chaveDaVerificacaoHumana(),
     });
 
     return new Response(html, {

@@ -405,8 +405,12 @@ Status: **F5 entregue** (código das tarefas 1 e 2 da fatia; sem migration e sem
 
 ## Fora desta spec (de propósito)
 
-- **Anti-robô de serviço externo** (Turnstile e parecidos): ele manda dado do visitante para fora.
-  Pode vir depois, desligado de fábrica. O limite por IP e por visitante fica sempre ligado.
+- **Anti-robô de serviço externo ligado de fábrica.** O Turnstile existe desde 24/12/2026, mas
+  desligado: ele manda dado do visitante para fora, então só liga com `TURNSTILE_SITE_KEY` e
+  `TURNSTILE_SECRET_KEY`, e só carrega depois do aceite do aviso. Os limites por
+  minuto (20 por visitante, 600 por conexão) ficam sempre ligados. Os 60 por minuto por IP e os tetos
+  do dia (100 por visitante, 300 por IP, `teto_diario` da conexão, padrão 1.000) só valem com
+  `WEBCHAT_LIMITES_DIARIOS=true`: atrás de um proxy que esconde o IP, visitantes dividiriam o balde.
 - **Arquivo, foto e áudio do visitante:** só texto, até haver um pedido medido.
 - **Mais de uma conexão por organização.**
 - **Chamada de voz pelo chat.**

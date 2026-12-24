@@ -143,6 +143,16 @@ const schema = z.object({
   // por `urlDoEco()` direto do process.env, no clique; declarado aqui para
   // constar do contrato de env.
   PROXY_ECHO_URL: z.string().optional().default(""),
+  // Verificação humana do chat no site (Cloudflare Turnstile). Só liga com as DUAS preenchidas.
+  TURNSTILE_SITE_KEY: z.string().optional().default(""),
+  TURNSTILE_SECRET_KEY: z.string().optional().default(""),
+  // Tetos diários (e o de 60/min por IP) do chat no site. Só "true" liga; em branco = desligado,
+  // sem derrubar o boot como um `z.enum` faria com a linha vazia do `.env.example`.
+  WEBCHAT_LIMITES_DIARIOS: z
+    .string()
+    .optional()
+    .default("")
+    .transform((v) => v.trim().toLowerCase() === "true"),
 
   /**
    * Retenção do arquivo do corpo cru dos webhooks (`webhook_events_log`).
