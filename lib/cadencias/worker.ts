@@ -98,6 +98,31 @@ export interface ResultadoDoTick {
   falhas: number;
 }
 
+/**
+ * A rodada que já mexeu em inscrições (e pode ter enviado e-mail) e terminou em
+ * erro. O resumo viaja com o erro para a rota auditar o que saiu antes do 500 —
+ * sem isso a rodada que fez trabalho sumia da trilha (CLAUDE.md, audit log).
+ */
+export class RodadaComErro extends Error {
+  readonly resultado: ResultadoDoTick;
+  readonly dbCode: string | null;
+
+  constructor(mensagem: string, resultado: ResultadoDoTick, dbCode: string | null) {
+    super(mensagem);
+    this.name = "RodadaComErro";
+    this.resultado = resultado;
+    this.dbCode = dbCode;
+  }
+}
+
+/** O SQLSTATE do PostgREST que a gravação levou como `cause`, quando há. */
+function dbCodeDa(erro: unknown): string | null {
+  const causa = erro instanceof Error ? erro.cause : undefined;
+  return typeof causa === "object" && causa !== null && "code" in causa && typeof causa.code === "string"
+    ? causa.code
+    : null;
+}
+
 async function carregarCadencia(admin: Admin, cadenceId: string, orgId: string) {
   const { data } = await admin
     .from("email_cadences")
@@ -562,7 +587,7 @@ async function pararInscricao(
     })
     .eq("id", inscricao.id)
     .eq("organization_id", inscricao.organization_id).eq("status", "ativa").eq("processamento_id", inscricao.processamento_id ?? "00000000-0000-0000-0000-000000000000").select("id").maybeSingle();
-  if (erroGravacao) throw new Error("cadencia_progress_write_failed");
+  if (erroGravacao) throw new Error("cadencia_progress_write_failed", { cause: erroGravacao });
   if (!mudou) return;
   await admin.from("email_cadence_events").insert({
     organization_id: inscricao.organization_id,
@@ -595,7 +620,7 @@ async function registrarTentativaFalha(admin: Admin, inscricao: InscricaoRow, er
     })
     .eq("id", inscricao.id)
     .eq("organization_id", inscricao.organization_id).eq("status", "ativa").eq("processamento_id", inscricao.processamento_id ?? "00000000-0000-0000-0000-000000000000").select("id").maybeSingle();
-  if (erroGravacao) throw new Error("cadencia_progress_write_failed");
+  if (erroGravacao) throw new Error("cadencia_progress_write_failed", { cause: erroGravacao });
   if (!mudou) return;
   await admin.from("email_cadence_events").insert({
     organization_id: inscricao.organization_id,
@@ -626,6 +651,7 @@ export async function processarCadencias(admin: Admin, agora: Date, requestId: s
   if (erroLeitura || !Array.isArray(candidatas)) throw new Error("cadencia_queue_claim_failed");
   const resultado: ResultadoDoTick = vazio;
   let falhaAoRegistrar = false;
+  let dbCode: string | null = null;
   for (const linha of candidatas as InscricaoRow[]) {
     if (!linha.processamento_id) throw new Error("cadencia_invalid_claim");
     // A linha é o estado ATUAL devolvido pelo claim atômico, nunca um snapshot
@@ -647,18 +673,21 @@ export async function processarCadencias(admin: Admin, agora: Date, requestId: s
       try {
         if (codigo === "cadencia_variable_missing") await pararInscricao(admin, linha, "falha", codigo);
         else await registrarTentativaFalha(admin, linha, codigo, agora);
-      } catch {
+      } catch (erroRegistro) {
         // The failed enrollment remains recoverable when its claim expires.
         // Process the other claimed enrollments before reporting a failed tick.
         falhaAoRegistrar = true;
+        const codigoDoBanco = dbCodeDa(erroRegistro);
+        dbCode ??= codigoDoBanco;
         logger.error("[cadencia-worker] falha ao registrar a tentativa", {
           enrollment_id: linha.id,
           codigo: "cadencia_progress_write_failed",
+          db_code: codigoDoBanco,
         });
       }
       resultado.falhas++;
     }
   }
-  if (falhaAoRegistrar) throw new Error("cadencia_progress_write_failed");
+  if (falhaAoRegistrar) throw new RodadaComErro("cadencia_progress_write_failed", resultado, dbCode);
   return resultado;
 }
