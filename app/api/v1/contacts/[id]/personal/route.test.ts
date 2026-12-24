@@ -49,6 +49,8 @@ let leadsAbertos: Array<Record<string, unknown>>;
 let funilPadrao: { id: string } | null;
 let atividades: Array<Record<string, unknown>>;
 let falharUpdate = false;
+/** O que acontece no banco entre a leitura da rota e a escrita da adoção. */
+let aoFiltrarSemDono: () => void = () => {};
 
 const contexto = (id = CONTATO) => ({ params: Promise.resolve({ id }) });
 const req = () => new NextRequest(`http://localhost/api/v1/contacts/${CONTATO}/personal`, { method: "POST" });
@@ -58,6 +60,7 @@ function fakeQuery(tabela: string) {
     op: "select" as "select" | "update" | "insert",
     patch: {} as Record<string, unknown>,
     filtros: {} as Record<string, unknown>,
+    semDono: false,
   };
   const resultado = () => {
     if (tabela === "contacts" && estado.op === "update") {
@@ -65,7 +68,7 @@ function fakeQuery(tabela: string) {
         (c) => c.id === estado.filtros["id"] && c.organization_id === estado.filtros["organization_id"],
       );
       if (falharUpdate) return { data: null, error: { message: "boom" } };
-      if (!linha) return { data: null, error: null };
+      if (!linha || (estado.semDono && linha.personal_owner_user_id)) return { data: null, error: null };
       Object.assign(linha, estado.patch);
       return { data: { ...linha }, error: null };
     }
@@ -97,7 +100,13 @@ function fakeQuery(tabela: string) {
       return q;
     },
     in: () => q,
-    is: () => q,
+    is: (k: string, v: unknown) => {
+      if (k === "personal_owner_user_id" && v === null) {
+        estado.semDono = true;
+        aoFiltrarSemDono();
+      }
+      return q;
+    },
     order: () => q,
     limit: () => q,
     maybeSingle: async () => resultado(),
@@ -116,6 +125,7 @@ beforeEach(() => {
   funilPadrao = null;
   atividades = [];
   falharUpdate = false;
+  aoFiltrarSemDono = () => {};
   vi.mocked(loadAuthUser).mockResolvedValue(null);
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
@@ -193,11 +203,39 @@ describe("marcar contato como pessoal (spec 21, etapa 3)", () => {
   });
 
   it("já pessoal é idempotente: não reaudita nem relinha a timeline", async () => {
-    contatos[CONTATO]!.is_personal = true;
+    Object.assign(contatos[CONTATO]!, { is_personal: true, personal_owner_user_id: ORG });
     const resposta = await POST(req(), contexto());
     expect(resposta.status).toBe(200);
     expect(audit).not.toHaveBeenCalled();
     expect(atividades).toHaveLength(0);
+  });
+
+  it("adotar a ficha sem dono audita quem ficou com ela, uma vez", async () => {
+    Object.assign(contatos[CONTATO]!, { is_personal: true, personal_owner_user_id: null });
+    expect((await POST(req(), contexto())).status).toBe(200);
+    expect((await POST(req(), contexto())).status).toBe(200);
+    expect(contatos[CONTATO]!.personal_owner_user_id).toBe(ORG);
+    expect(audit).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "contact.marked_personal",
+        actorUserId: ORG,
+        organizationId: ORG,
+        resourceId: CONTATO,
+        metadata: { contact_id: CONTATO, origem: "tela_do_contato", adotado: true },
+      }),
+    );
+  });
+
+  it("duas pessoas adotando ao mesmo tempo: a segunda recebe 409 e a posse fica com a primeira", async () => {
+    Object.assign(contatos[CONTATO]!, { is_personal: true, personal_owner_user_id: null });
+    aoFiltrarSemDono = () => {
+      contatos[CONTATO]!.personal_owner_user_id = OUTRO;
+    };
+    const resposta = await POST(req(), contexto());
+    expect(resposta.status).toBe(409);
+    expect(contatos[CONTATO]!.personal_owner_user_id).toBe(OUTRO);
+    expect(audit).not.toHaveBeenCalled();
   });
 
   it("sem negócio aberto: só auditoria, timeline pulada em silêncio (D6)", async () => {

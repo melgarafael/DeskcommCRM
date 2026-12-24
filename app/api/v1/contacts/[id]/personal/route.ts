@@ -53,7 +53,7 @@ type Context = { params: Promise<{ id: string }> };
  * conversa volta ao RAG quando alguém a marcar de novo como útil. Quem marcou e
  * quando continua em auditoria + timeline (spec §3.6); desde a #4434 a coluna
  * `personal_owner_user_id` guarda a POSSE — quem marcou —, porque é ela que
- * decide quem lê e responde a conversa. Marcar contato legado sem dono ADOTA;
+ * decide quem lê e responde a conversa. Marcar contato sem dono ADOTA, com auditoria;
  * desmarcar zera.
  *
  * ## Ordem dos efeitos do marcar (fixa, toda nesta rota)
@@ -209,11 +209,9 @@ export async function POST(req: NextRequest, ctx: Context): Promise<Response> {
   const eraPessoal = (contato as { is_personal?: boolean }).is_personal === true;
   // #4434 — quem marca é o DONO, e só ele lê e responde o que marcou.
   //
-  // Contato marcado antes da migration 9360 tem dono nulo. Marcar de novo ADOTA:
-  // sem isso a fila pessoal herdada ficaria órfã para sempre, e o recorte só
-  // prevê uma saída para o pessoal antigo — alguém assumir. Adotar não gera
-  // auditoria nova: o fato "virou pessoal" já está na trilha; o que muda é de
-  // quem é a posse.
+  // Contato sem dono (marcado antes da migration 9360, por token, ou de quem saiu da
+  // equipe): marcar de novo ADOTA. Quem adota lê a conversa, então a adoção tem a sua
+  // própria auditoria.
   const donoAtual =
     (contato as { personal_owner_user_id?: string | null }).personal_owner_user_id ?? null;
   // Dono é sempre uma PESSOA. Desde a #4142 esta rota aceita token de
@@ -230,19 +228,40 @@ export async function POST(req: NextRequest, ctx: Context): Promise<Response> {
     personal_owner_user_id?: string | null;
   };
   if (!eraPessoal || precisaAdotar) {
-    const { data, error: updateErro } = await admin
+    const escrita = admin
       .from("contacts")
       .update({ is_personal: true, personal_owner_user_id: donoNovo })
       .eq("organization_id", authz.organizationId)
-      .eq("id", id)
+      .eq("id", id);
+    // Adotar vale só enquanto a ficha está sem dono: de duas pessoas ao mesmo tempo, uma fica com ela.
+    const { data, error: updateErro } = await (
+      precisaAdotar ? escrita.is("personal_owner_user_id", null) : escrita
+    )
       .select("id, display_name, is_personal, personal_owner_user_id")
       .maybeSingle();
+    if (precisaAdotar && !updateErro && !data) {
+      return fail("state_conflict", t("Não foi possível marcar o contato como pessoal."), 409, {
+        requestId,
+      });
+    }
     if (updateErro || !data) {
       return fail("internal_error", t("Não foi possível marcar o contato como pessoal."), 500, {
         requestId,
       });
     }
     marcado = data as typeof marcado;
+    // Logo depois da escrita, e não no fim: a posse já mudou, mesmo que um efeito abaixo falhe.
+    if (precisaAdotar) {
+      await audit({
+        action: "contact.marked_personal",
+        actorUserId: donoNovo,
+        organizationId: authz.organizationId,
+        resourceType: "contact",
+        resourceId: id,
+        requestId,
+        metadata: { contact_id: id, origem: "tela_do_contato", adotado: true },
+      });
+    }
   }
 
   const efeitos: EfeitosDoMarcar = { ...SEM_EFEITO };
