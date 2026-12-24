@@ -24,7 +24,8 @@ import { semComentarios } from "./helpers/sem-comentarios";
 
 /** Rotas com consulta própria, fora do cliente do token. Lista fechada: rota nova aplica a regra. */
 const CAMINHO_PROPRIO: Record<string, readonly string[]> = {
-  "Devolve identificadores, datas ou estado, sem o cadastro do contato.": [
+  "Consulta própria da rota, fora do cliente do token.": [
+    "agenda/enderecos",
     "ai/agents/[id]/proposals",
     "ai/agents/[id]/runs",
     "ai/routing-results",
@@ -38,6 +39,7 @@ const CAMINHO_PROPRIO: Record<string, readonly string[]> = {
     "campaign-suppressions/[id]",
     "channel-sessions/[id]/historico",
     "contacts/duplicates/dismiss",
+    "financeiro/fidelidade",
     "honorarios/contratos",
     "honorarios/contratos/[id]/parcelas",
   ],
@@ -61,10 +63,6 @@ const CAMINHO_PROPRIO: Record<string, readonly string[]> = {
     "contacts/import/agenda",
     "imports",
     "imports/[id]",
-  ],
-  "Consulta de um módulo ou da agenda da empresa, com filtro próprio.": [
-    "agenda/enderecos",
-    "financeiro/fidelidade",
   ],
 };
 const TETO_DO_CAMINHO_PROPRIO = 34;
