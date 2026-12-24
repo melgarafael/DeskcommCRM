@@ -20,4 +20,5 @@ Se você tem uma integração que usa a API com token, conte com estas respostas
 - **Na importação**, em `/imports/<id>`: a linha sem contato ligado vem com `raw_data` nulo. Nela,
   `normalized_data` vem só quando a linha é só de empresa, sem nome de pessoa, telefone nem e-mail.
 
-A importação continua reconhecendo todas as fichas, para não criar uma repetida.
+A importação continua reconhecendo os contatos que já existem, inclusive os pessoais, para não criar um
+repetido.
