@@ -8,7 +8,7 @@ import type { UsagePayload } from "@/lib/ai/usage/aggregate";
 // O jsdom não mede: sem largura e altura o gráfico não desenha nada.
 vi.mock("recharts", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  ResponsiveContainer: ({ children }: { children: ReactElement<object> }) =>
+  ResponsiveContainer: ({ children }: { children: ReactElement<{ width?: number; height?: number }> }) =>
     cloneElement(children, { width: 400, height: 200 }),
 }));
 
