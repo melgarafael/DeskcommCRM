@@ -7,7 +7,9 @@
  *
  * A lista de propriedades é MENOR que a de `/admin/marca` (`PROPRIEDADES_DA_JANELA`): a janela
  * mostra o aviso de privacidade que o visitante aceita, e ele tem de continuar legível. O estilo
- * do próprio aviso é fixado depois da folha do cliente (`ESTILO_DO_AVISO`, em `janela-html.ts`).
+ * do próprio aviso é fixado depois da folha do cliente (`ESTILO_DO_AVISO`, em `janela-html.ts`),
+ * com camada própria contra o vizinho que derrama letras por cima dele; por isso `position` e
+ * `z-index` nunca entram nesta lista.
  *
  * O validador entra por import dinâmico porque traz o PostCSS, externo ao bundle: se ele faltar na
  * imagem, a janela perde o CSS personalizado, e não a conversa.
@@ -18,7 +20,7 @@ import { logger } from "@/lib/logger";
  * O que o CSS da janela aceita: cor, fundo, borda (cor, estilo, cantos) e letra. Sombra, contorno,
  * espessura de borda e decoração de texto ficam de fora. Ampliar esta lista reprova
  * `css-da-janela.test.ts` até alguém decidir se a propriedade nova é fixada pelo estilo do aviso
- * ou é inofensiva para ele.
+ * ou é inofensiva para ele, também quando aplicada a um vizinho.
  */
 export const PROPRIEDADES_DA_JANELA: ReadonlySet<string> = new Set([
   "color",
