@@ -15233,6 +15233,7 @@
   "o item do feed não é um objeto": "the feed item is not an object",
   "o item traz {quantidade} fotos — o produto aceita até {limite}": "the item has {quantidade} photos — the product accepts up to {limite}",
   "preço não reconhecido (\"{valor}\") — escreva assim: 5.499,00": "unrecognized price (\"{valor}\") — write it like this: 5.499,00",
+  "preço em centavos inválido (\"{valor}\") — use um número inteiro não negativo": "invalid price in cents (\"{valor}\") — use a nonnegative whole number",
   "quantidade inválida (\"{valor}\") — use um número inteiro": "invalid quantity (\"{valor}\") — use a whole number",
   "sem mudança": "no changes",
   "Última leitura:": "Last read:",

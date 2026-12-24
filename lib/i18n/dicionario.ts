@@ -16204,6 +16204,9 @@ export const DICIONARIO: Traducoes = {
   'preço não reconhecido ("{valor}") — escreva assim: 5.499,00': {
     es: 'precio no reconocido ("{valor}") — escríbelo así: 5.499,00',
   },
+  'preço em centavos inválido ("{valor}") — use um número inteiro não negativo': {
+    es: 'precio en centavos no válido ("{valor}") — usa un número entero no negativo',
+  },
   'quantidade inválida ("{valor}") — use um número inteiro': {
     es: 'cantidad no válida ("{valor}") — usa un número entero',
   },
