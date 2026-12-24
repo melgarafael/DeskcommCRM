@@ -387,3 +387,110 @@ test("o follow-up tem modelo próprio — está em 'Atender o cliente', aceita e
   await page.screenshot({ path: "evidence/modelo-do-follow-up/02-escolha-gravada.png", fullPage: true });
   await gravado.screenshot({ path: "evidence/modelo-do-follow-up/03-cartao-do-follow-up.png" });
 });
+
+test("#6296 — o cartão do padrão mostra os dois avisos, o de imagem e o de áudio, e nenhum deles bloqueia", async ({ page }) => {
+  // O aviso de áudio (#6383) e o de imagem (#6296) entraram no mesmo ponto do
+  // cartão, em PRs diferentes. A prova é com os dois juntos na tela.
+  const env = carregarEnvLocal();
+  const url = env.NEXT_PUBLIC_SUPABASE_URL!;
+  if (!["localhost", "127.0.0.1"].includes(new URL(url).hostname)) {
+    throw new Error("A prova dos avisos exige banco local");
+  }
+  const admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY!, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const orgId = (creds as CredsE2E & { org_id?: string }).org_id;
+  if (!orgId) throw new Error(".e2e-creds.json sem org_id");
+
+  const sufixo = Date.now().toString(36);
+  // OpenRouter porque é o provedor em que o CATÁLOGO decide a visão: nos
+  // diretos, o registro do motor responde e a linha semeada não valeria.
+  const soTexto = { id: `prova/so-texto-${sufixo}`, nome: `Prova só texto ${sufixo}` };
+  const comVisao = { id: `prova/com-visao-${sufixo}`, nome: `Prova com visão ${sufixo}` };
+  const lerSettings = async () => {
+    const { data, error } = await admin.from("organizations").select("settings").eq("id", orgId).single();
+    if (error) throw new Error(`organizations: ${error.message}`);
+    return (data.settings ?? {}) as Record<string, unknown>;
+  };
+  const llmAnterior = (await lerSettings()).llm;
+  const pastaDaProva = "evidence/avisos-de-imagem-e-audio-6296";
+
+  try {
+    const { error } = await admin.from("ai_models").insert(
+      [soTexto, comVisao].map((m) => ({
+        provider: "openrouter",
+        model_id: m.id,
+        display_name: m.nome,
+        context_window: 128_000,
+        input_price_per_million_cents: 10,
+        output_price_per_million_cents: 20,
+        supports_tools: true,
+        supports_vision: m === comVisao,
+      })),
+    );
+    if (error) throw new Error(`ai_models: ${error.message}`);
+
+    await page.goto("/app/ai/providers");
+    const cartao = page.getByTestId("cartao-do-padrao");
+    await expect(cartao).toBeVisible({ timeout: 30_000 });
+    // Precondição: só o ponto que HERDA o padrão sente a escolha deste cartão.
+    const origem = await page.evaluate(async () => {
+      const j = await (await fetch("/api/v1/ai/providers")).json();
+      const pontos = j.data.pontos as Array<{ id: string; efetivo: { origem: string } }>;
+      return pontos.find((p) => p.id === "visao_de_imagem")?.efetivo.origem;
+    });
+    expect(origem).toBe("padrao_da_organizacao");
+
+    const escolher = async (nome: string) => {
+      await page.getByTestId("padrao-modelo").click();
+      await page.getByRole("option", { name: nome, exact: true }).click();
+      await expect(page.getByTestId("padrao-modelo")).toHaveText(nome);
+    };
+    const avisoDeImagem = page.getByTestId("aviso-visao-padrao");
+    const avisoDeAudio = page.getByTestId("padrao-aviso-sem-audio");
+
+    await page.getByTestId("padrao-provider").click();
+    await page.getByRole("option", { name: /OpenRouter/ }).click();
+    await escolher(soTexto.nome);
+    // O de imagem aparece já na escolha; e a escolha continua salvável.
+    await expect(avisoDeImagem).toContainText("não enxerga imagens");
+    await expect(page.getByTestId("salvar-padrao")).toBeEnabled();
+    await page.getByTestId("salvar-padrao").click();
+
+    // Gravado: o servidor recalcula a escada, e o de áudio se junta ao outro.
+    await expect(avisoDeAudio).toContainText("não tem leitura de áudio", { timeout: 15_000 });
+    await expect(avisoDeImagem).toBeVisible();
+    expect((await lerSettings()).llm).toEqual({ provider: "openrouter", default_model: soTexto.id });
+    await cartao.screenshot({ path: `${pastaDaProva}/01-os-dois-avisos-1280.png` });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(avisoDeAudio).toBeVisible();
+    await expect(avisoDeImagem).toBeVisible();
+    await cartao.screenshot({ path: `${pastaDaProva}/02-os-dois-avisos-390.png` });
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // Controle: com um modelo que enxerga, o aviso de imagem some.
+    await escolher(comVisao.nome);
+    await expect(avisoDeImagem).toHaveCount(0);
+    await cartao.screenshot({ path: `${pastaDaProva}/03-modelo-com-visao-1280.png` });
+
+    // O mesmo aviso no cartão do próprio ponto, também sem bloquear.
+    await page.getByTestId("avancado-perceber").click();
+    const ponto = page.getByTestId("ponto-visao_de_imagem");
+    await page.getByTestId("provider-visao_de_imagem").click();
+    await page.getByRole("option", { name: /OpenRouter/ }).click();
+    await page.getByTestId("modelo-visao_de_imagem").click();
+    await page.getByRole("option", { name: soTexto.nome, exact: true }).click();
+    await expect(page.getByTestId("aviso-visao-visao_de_imagem")).toContainText("não enxerga imagens");
+    await expect(page.getByTestId("salvar-visao_de_imagem")).toBeEnabled();
+    await ponto.screenshot({ path: `${pastaDaProva}/04-aviso-no-ponto-1280.png` });
+  } finally {
+    // Só a chave `llm` volta: o jsonb é compartilhado com marca e segurança.
+    const { llm: _daProva, ...resto } = await lerSettings();
+    const settings = llmAnterior === undefined ? resto : { ...resto, llm: llmAnterior };
+    const volta = await admin.from("organizations").update({ settings }).eq("id", orgId);
+    const limpeza = await admin.from("ai_models").delete().in("model_id", [soTexto.id, comVisao.id]);
+    if (volta.error) throw new Error(`devolver o padrão: ${volta.error.message}`);
+    if (limpeza.error) throw new Error(`limpeza dos modelos: ${limpeza.error.message}`);
+  }
+});
