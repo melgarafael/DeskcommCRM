@@ -84,6 +84,8 @@ function textoDoMotivo(motivo: string | undefined, t: (texto: string) => string)
       return t("Contato já está em um follow-up ativo.");
     case "not_found":
       return t("Contato não encontrado.");
+    case "contact_blocked":
+      return t("Contato bloqueou o atendimento.");
     case "flow_not_active":
       return t("Fluxo de follow-up inativo.");
     case "flow_not_enrollable":
