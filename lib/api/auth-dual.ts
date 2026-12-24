@@ -154,6 +154,11 @@ export type AuthDual =
        * no ator ela mesma (`close`, `reactivate-bot` — regra do #3436).
        */
       papelDaSessao?: Role;
+      /**
+       * Só token: o papel efetivo do Bearer nesta requisição, o mesmo que a
+       * rota cobrou. Serve à rota que entrega um campo conforme o papel do token.
+       */
+      papelDoToken?: Role;
     }
   | { ok: false; response: Response };
 
@@ -316,6 +321,7 @@ export async function resolveAuthDual(
       supabase: createAdminClient(),
       via: "token",
       scopes: auth.scopes,
+      papelDoToken: papelDoBearer,
       apiTokenId: auth.apiTokenId,
       ...(pessoaDoModulo ? { pessoaDoModulo } : {}),
       ...(contatoVisivel !== undefined ? { contatoVisivel } : {}),

@@ -96,7 +96,7 @@ describe("a chave abre o que promete", () => {
   // para dizer POR QUÊ, e para que quem reintroduzir o escopo leia o motivo no
   // nome do teste que ficou vermelho. `deriveActor` escolhe a espécie do ator
   // pela presença de `actor:ai_agent`: com ele, a linha do tempo atribui à "IA"
-  // o que um sistema parceiro fez, `crm_resume_agent` (uma das 46 de
+  // o que um sistema parceiro fez, `crm_resume_agent` (ao alcance de
   // `role:agent`) responde `resume_requires_person`, e o `run_id` do handoff
   // recebe o id do TOKEN. O parceiro é uma integração — `api_token`, a variante
   // que `lib/api/handlers/types.ts` criou para este caso.
