@@ -505,6 +505,21 @@ export function criarClienteAdminFalso(opts: OpcoesDoFalso): {
 }
 
 /**
+ * As cadeias que a ROTA fez, sem a leitura da guarda por endereço (`lib/api/recurso-pessoal.ts`), que
+ * roda na autenticação, antes do teto. Só sai a PRIMEIRA cadeia, e só se for exatamente a da guarda:
+ * leitura por organização, id e marca. Qualquer outra continua aparecendo.
+ */
+export function cadeiasDepoisDaGuarda(cadeias: CadeiaRegistrada[]): CadeiaRegistrada[] {
+  const primeira = cadeias[0];
+  const colunas = primeira?.filtros.map(([coluna]) => coluna).join() ?? "";
+  const daGuarda =
+    primeira?.operacao === "select" &&
+    /^organization_id,id,(is_personal|contato_pessoal)$/.test(colunas) &&
+    primeira.filtros[2]?.[1] === false;
+  return daGuarda ? cadeias.slice(1) : cadeias;
+}
+
+/**
  * Linhas vivas de uma tabela do cliente falso. Tabela sem entrada LANÇA (com o
  * nome dela) em vez de virar lista vazia: um teste que lê uma tabela que não
  * existe no cenário continua vermelho, como antes.

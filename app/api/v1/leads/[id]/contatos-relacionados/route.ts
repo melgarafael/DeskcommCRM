@@ -169,6 +169,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     resource: "crm_lead_links",
     role: "agent",
     scope: "mcp:write",
+    leituraSemPessoal: true,
   });
   if (!authz.ok) return authz.response;
   const teto = await tetoDeEscritaDoToken(authz, "leads_contatos_relacionados", requestId);
