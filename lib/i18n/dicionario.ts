@@ -11361,6 +11361,9 @@ export const DICIONARIO: Traducoes = {
     es: "No tienes ninguna organización activa. Configura tu organización o acepta una invitación.",
   },
   "Configurar minha organização": { es: "Configurar mi organización" },
+  "Você não pertence a nenhuma organização. Abra “Gerenciar organizações” para escolher ou criar uma.": {
+    es: "No perteneces a ninguna organización. Abre “Administrar organizaciones” para elegir o crear una.",
+  },
   "Campos personalizados": { es: "Campos personalizados" },
   "Campos definidos no funil padrão da organização.": {
     es: "Campos definidos en el embudo predeterminado de la organización.",
