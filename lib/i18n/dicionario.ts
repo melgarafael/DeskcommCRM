@@ -22564,6 +22564,9 @@ export const DICIONARIO: Traducoes = {
   "Dê um nome ao plano.": { es: "Dale un nombre al plan." },
   "O plano precisa de pelo menos um passo.": { es: "El plan necesita al menos un paso." },
   "Escreva o título de todos os passos.": { es: "Escribe el título de todos los pasos." },
+  "Este plano foi excluído enquanto você editava. Nada foi salvo.": {
+    es: "Este plan se eliminó mientras lo editabas. No se guardó nada.",
+  },
   "O nome do plano pode ter até {n} caracteres.": {
     es: "El nombre del plan puede tener hasta {n} caracteres.",
   },

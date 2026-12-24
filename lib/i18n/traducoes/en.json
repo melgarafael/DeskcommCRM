@@ -9729,6 +9729,7 @@
   "Dê um nome ao plano.": "Give the plan a name.",
   "O plano precisa de pelo menos um passo.": "The plan needs at least one step.",
   "Escreva o título de todos os passos.": "Write the title of every step.",
+  "Este plano foi excluído enquanto você editava. Nada foi salvo.": "This plan was deleted while you were editing it. Nothing was saved.",
   "O nome do plano pode ter até {n} caracteres.": "The plan name can have up to {n} characters.",
   "A descrição do plano pode ter até {n} caracteres.": "The plan description can have up to {n} characters.",
   "O plano pode ter no máximo {n} passos.": "The plan can have at most {n} steps.",

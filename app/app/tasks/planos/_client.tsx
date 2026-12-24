@@ -148,28 +148,32 @@ export function camposDeDataDosFunis(
   }));
 }
 
+async function lerPlanos() {
+  return (
+    await apiClient.get<{ data: { planos: PlanoDeTarefas[] } }>("/api/v1/settings/task-plans")
+  ).data;
+}
+
 export function PlanosDeTarefa() {
   const t = useT();
   const qc = useQueryClient();
   const [rascunho, setRascunho] = useState<PlanoDeTarefas | null>(null);
+  const [criando, setCriando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
-  const q = useQuery({
-    queryKey: CHAVE_DA_CONSULTA,
-    queryFn: async () =>
-      (await apiClient.get<{ data: { planos: PlanoDeTarefas[] } }>(
-        "/api/v1/settings/task-plans",
-      )).data,
-  });
+  const q = useQuery({ queryKey: CHAVE_DA_CONSULTA, queryFn: lerPlanos });
 
   const salvar = useMutation({
-    mutationFn: async (planos: PlanoDeTarefas[]) =>
-      (
+    mutationFn: async (mudar: (atuais: PlanoDeTarefas[]) => PlanoDeTarefas[]) => {
+      const atual = await lerPlanos();
+      qc.setQueryData(CHAVE_DA_CONSULTA, atual);
+      return (
         await apiClient.patch<{ data: { planos: PlanoDeTarefas[] } }>(
           "/api/v1/settings/task-plans",
-          { planos },
+          { planos: mudar(atual.planos) },
         )
-      ).data,
+      ).data;
+    },
     onSuccess: (saved) => {
       // Each PATCH replaces the whole list. Start the next edit from the
       // confirmed response, even if the background refresh stalls or fails.
@@ -245,13 +249,20 @@ export function PlanosDeTarefa() {
         };
       }),
     };
-    const outraVez = planos.some((p) => p.id === pronto.id);
-    salvar.mutate(outraVez ? planos.map((p) => (p.id === pronto.id ? pronto : p)) : [...planos, pronto]);
+    salvar.mutate((atuais) => {
+      if (atuais.some((p) => p.id === pronto.id)) {
+        return atuais.map((p) => (p.id === pronto.id ? pronto : p));
+      }
+      if (!criando) {
+        throw new Error(t("Este plano foi excluído enquanto você editava. Nada foi salvo."));
+      }
+      return [...atuais, pronto];
+    });
   }
 
   function excluir(plano: PlanoDeTarefas) {
     if (!listaLida || salvar.isPending) return;
-    salvar.mutate(planos.filter((p) => p.id !== plano.id));
+    salvar.mutate((atuais) => atuais.filter((p) => p.id !== plano.id));
   }
 
   return (
@@ -280,6 +291,7 @@ export function PlanosDeTarefa() {
           disabled={!listaLida || salvar.isPending}
           onClick={() => {
             setErro(null);
+            setCriando(true);
             setRascunho(novoPlano());
           }}
         >
@@ -343,6 +355,7 @@ export function PlanosDeTarefa() {
                 disabled={salvar.isPending}
                 onClick={() => {
                   setErro(null);
+                  setCriando(false);
                   setRascunho({
                     ...plano,
                     descricao: plano.descricao,
