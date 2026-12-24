@@ -449,6 +449,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         atualizadoEm: versaoPorContato.get(idExistente),
         etiquetas: tags,
         requestId,
+        semPessoal: authz.via === "token",
       });
       if (resultado.tipo === "acrescentado") {
         taggedExisting += 1;

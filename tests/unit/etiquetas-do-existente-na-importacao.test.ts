@@ -334,6 +334,28 @@ describe("#6288 — importações concorrentes não apagam a etiqueta uma da out
     expect(estado.rpcsDoServico).toHaveLength(0);
   });
 
+  it.each([
+    ["na versão lida", "versao-1"],
+    ["com a versão trocada no meio", "versao-0"],
+  ])("por token, a ficha marcada como pessoal depois da leitura não ganha etiqueta (%s)", async (_, atualizadoEm) => {
+    const gravar = async (semPessoal: boolean) => {
+      const estado = estadoNovo([contato(EXISTENTE, { tags: ["old"], is_personal: true })]);
+      instalarAdmin(estado);
+      const resultado = await acrescentarEtiquetasAoContato(banco(estado) as never, {
+        organizationId: ORG,
+        contatoId: EXISTENTE,
+        tagsAtuais: ["old"],
+        atualizadoEm,
+        etiquetas: ["expo"],
+        requestId: "req-1",
+        semPessoal,
+      });
+      return { tipo: resultado.tipo, tags: estado.contatos[0]!.tags, eventos: estado.rpcsDoServico.length, updates: estado.updates.length };
+    };
+    expect(await gravar(true)).toEqual({ tipo: "sem_novidade", tags: ["old"], eventos: 0, updates: 1 });
+    expect(await gravar(false)).toMatchObject({ tipo: "acrescentado", tags: ["old", "expo"], eventos: 1 });
+  });
+
   it("o mesmo e-mail repetido no lote continua somando a etiqueta uma vez só (regressão)", async () => {
     const estado = estadoNovo([
       contato(EXISTENTE, { email_normalized: "ana@example.com", tags: ["old"] }),
