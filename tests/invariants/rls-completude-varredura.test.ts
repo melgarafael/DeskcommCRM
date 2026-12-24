@@ -79,6 +79,13 @@ interface Excecao {
  * linhas da OUTRA organização, não uma leitura como superusuário.
  */
 const PROVA_PROPRIA: readonly Excecao[] = [
+  ...["org_memory_entries", "org_memory_pointers", "org_memory_versions"].map((tabela) => ({
+    tabela,
+    razao:
+      "tests/invariants/memoria-da-ia-lida-pela-gestao.test.ts (migration 9803): duas organizações, manager e " +
+      "admin leem a própria e zero da outra; agent e viewer leem zero. Fora de TABLES porque o usuário " +
+      "semeado lá é `agent`, e o controle positivo destas tabelas pede `manager`.",
+  })),
   { tabela: "efeitos_da_entrada", razao: "tests/invariants/webhook-meta-retoma-entrada-interrompida.test.ts (migration 9731, #6301) — marca interna do servidor: anon e authenticated sem privilégio nenhum; com o grant de leitura reintroduzido, o JWT authenticated lê zero linhas (RLS sem policy); service_role conserva o acesso." },
   { tabela: "calendar_appointment_outlook", razao: "tests/invariants/agenda-microsoft-publicacao.test.ts (migration 9631) — duas organizações por JWT authenticated, cada membro lê só o vínculo da própria (sem filtro de organização na consulta) e quem não tem vínculo lê zero; insert/update/delete recusados (42501), a escrita é do servidor; FK composta recusa conexão de outra organização." },
   { tabela: "google_ads_purchase_destinations", razao: "tests/invariants/google-destinos-venda.test.ts — configuração exclusiva do servidor: anon/authenticated sem leitura ou escrita; duas organizações com a mesma conta externa permanecem invisíveis sob JWT authenticated mesmo se um GRANT de leitura for reintroduzido (RLS sem policy); service_role conserva o acesso." },
@@ -585,7 +592,6 @@ const DEBITO_CONHECIDO: readonly Excecao[] = [
   "metrics",
   "nuvemshop_products",
   "orders",
-  "org_memory_pointers",
   "outbound_copies",
   "pacing_ledger",
   "playbook_pointers",

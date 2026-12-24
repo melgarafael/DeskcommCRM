@@ -784,8 +784,6 @@ export const TABLES = [
   "messages",
   "contacts",
   "crm_leads",
-  "org_memory_versions",
-  "org_memory_entries",
   "skill_activations",
   "ai_routers",
   "ai_router_decisions",
