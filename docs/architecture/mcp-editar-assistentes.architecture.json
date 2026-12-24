@@ -47,13 +47,13 @@
     { "id": "e14", "from": "acoes", "to": "edicao", "label": "a mesma regra" },
     { "id": "e15", "from": "listar", "to": "versoes", "label": "escolherVersoesDaTela" },
     { "id": "e16", "from": "picker", "to": "rascunho", "label": "não oferece ao assistente" },
-    { "id": "e17", "from": "chatgpt", "to": "portao", "label": "toda chamada passa aqui" },
-    { "id": "e18", "from": "portao", "to": "audit", "label": "mcp.tool_called · recusa com o nome do escopo" },
-    { "id": "e19", "from": "chatgpt", "to": "rotas", "label": "o mesmo token, pela API" },
-    { "id": "e20", "from": "rotas", "to": "versoes", "label": "listar, criar assistente, criar rascunho" },
-    { "id": "e21", "from": "conexao", "to": "portao", "label": "toda chamada passa aqui" },
-    { "id": "e22", "from": "portao", "to": "alcance", "label": "o token alcança a ferramenta?" },
-    { "id": "e23", "from": "rotas", "to": "alcance", "label": "system_prompt da listagem" },
-    { "id": "e24", "from": "conexao", "to": "acoes", "label": "publicar e reverter: a pessoa, na tela" }
+    { "id": "e21", "from": "chatgpt", "to": "portao", "label": "toda chamada passa aqui" },
+    { "id": "e22", "from": "portao", "to": "audit", "label": "mcp.tool_called · recusa com o nome do escopo" },
+    { "id": "e23", "from": "chatgpt", "to": "rotas", "label": "o mesmo token, pela API" },
+    { "id": "e24", "from": "rotas", "to": "versoes", "label": "listar, criar assistente, criar rascunho" },
+    { "id": "e25", "from": "conexao", "to": "portao", "label": "toda chamada passa aqui" },
+    { "id": "e26", "from": "portao", "to": "alcance", "label": "o token alcança a ferramenta?" },
+    { "id": "e27", "from": "rotas", "to": "alcance", "label": "system_prompt da listagem" },
+    { "id": "e28", "from": "conexao", "to": "acoes", "label": "publicar e reverter: a pessoa, na tela" }
   ]
 }

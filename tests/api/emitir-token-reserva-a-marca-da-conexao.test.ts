@@ -19,11 +19,16 @@ const deps = vi.hoisted(() => ({
   single: vi.fn(),
 }));
 
-vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: deps.support }));
+// A regra de acesso permanente é a real; só a guarda que lê a sessão é dublê.
+vi.mock("@/lib/impersonate/support", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/impersonate/support")>()),
+  requireSupportWrite: deps.support,
+}));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: deps.role }));
 vi.mock("@/lib/audit", () => ({ audit: deps.audit }));
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
     from: () => ({
       insert: (linha: unknown) => {
         deps.insert(linha);
