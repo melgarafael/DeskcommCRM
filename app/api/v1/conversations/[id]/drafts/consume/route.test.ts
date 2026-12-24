@@ -107,6 +107,11 @@ function montarFalso(): Falso {
   return criarClienteAdminFalso({
     orgDona: ORG_A,
     linhas: {
+      conversations: [
+        { id: CONV_A, organization_id: ORG_A },
+        { id: OUTRA_CONV_DE_A, organization_id: ORG_A },
+        { id: CONV_B, organization_id: ORG_B },
+      ],
       conversation_drafts: [rascunho(DRAFT_A, ORG_A, CONV_A), rascunho(DRAFT_B, ORG_B, CONV_B)],
     },
     tabelasSemOrganizacao: TABELAS_SEM_ORGANIZACAO,
@@ -205,19 +210,13 @@ describe("POST /api/v1/conversations/[id]/drafts/consume — token de integraç�
     expect(requireRole).not.toHaveBeenCalled();
   });
 
-  it("token de B não alcança o recurso de A: consumido false, o rascunho de A continua intacto e nada é auditado", async () => {
+  it("token de B não alcança a conversa de A: 404, sem escrita, e nada é auditado", async () => {
     tokenDe(ORG_B, TOKEN_B);
     const res = await chamar({ draft_id: DRAFT_A }, CONV_A, COMO_B);
 
-    // Rascunho que não é da organização do token não é erro: é `consumido: false`, como o de um rascunho vencido.
-    expect(res.status, await res.clone().text()).toBe(200);
-    expect(await jsonDe(res)).toEqual({ data: { consumido: false } });
-
-    // A rota SEMPRE tenta o UPDATE (é o consumo). Para o token de B ele roda com o
-    // filtro de B e não casa linha alguma: a única escrita registrada é a de B.
-    const escritas = cadeiasDeEscrita(falso.cadeias);
-    expect(escritas).toHaveLength(1);
-    expect(escritas[0]?.filtros).toContainEqual(["organization_id", ORG_B]);
+    expect(res.status, await res.clone().text()).toBe(404);
+    expect((await jsonDe(res)).error?.code).toBe("not_found");
+    expect(cadeiasDeEscrita(falso.cadeias)).toEqual([]);
     expect(
       cadeiasForaDaOrganizacao(falso.cadeias, ORG_B, { tabelasSemOrganizacao: TABELAS_SEM_ORGANIZACAO }),
     ).toEqual([]);
@@ -255,8 +254,7 @@ describe("POST /api/v1/conversations/[id]/drafts/consume — token de integraç�
     tokenDe(ORG_B, TOKEN_B);
     const res = await chamar({ draft_id: DRAFT_A, organization_id: ORG_A }, CONV_A, COMO_B);
 
-    expect(res.status, await res.clone().text()).toBe(200);
-    expect(await jsonDe(res)).toEqual({ data: { consumido: false } });
+    expect(res.status, await res.clone().text()).toBe(404);
     expect(
       cadeiasForaDaOrganizacao(falso.cadeias, ORG_B, { tabelasSemOrganizacao: TABELAS_SEM_ORGANIZACAO }),
     ).toEqual([]);
@@ -304,7 +302,10 @@ describe("POST /api/v1/conversations/[id]/drafts/consume — sessão de navegado
   it("sessão continua com o mesmo portão: requireRole agent, o cliente da sessão, o usuário como autor e sem teto", async () => {
     const sessao = criarClienteAdminFalso({
       orgDona: ORG_A,
-      linhas: { conversation_drafts: [rascunho(DRAFT_A, ORG_A, CONV_A)] },
+      linhas: {
+        conversations: [{ id: CONV_A, organization_id: ORG_A }],
+        conversation_drafts: [rascunho(DRAFT_A, ORG_A, CONV_A)],
+      },
       tabelasSemOrganizacao: TABELAS_SEM_ORGANIZACAO,
     });
     vi.mocked(createClient).mockResolvedValue(sessao.cliente as never);

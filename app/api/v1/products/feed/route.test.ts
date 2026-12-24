@@ -237,6 +237,28 @@ describe("POST /api/v1/products/feed — dry_run", () => {
 });
 
 describe("POST /api/v1/products/feed — aplicar", () => {
+  it("writes feed prices already expressed in cents without scaling them again", async () => {
+    const { POST } = await import("./route");
+    const itens = [
+      { id: "SKU-1", nome: "Fone Bluetooth", preco_cents: 8990 },
+      { id: "SKU-2", nome: "Carregador turbo", "preco em centavos": 2500 },
+    ];
+
+    const res = await POST(pedido({ itens, dry_run: false }));
+
+    expect(res.status).toBe(200);
+    expect(estado.escritas).toContainEqual(expect.objectContaining({
+      tabela: "catalog_products",
+      tipo: "update",
+      valor: expect.objectContaining({ preco_cents: 8990 }),
+    }));
+    expect(estado.escritas).toContainEqual(expect.objectContaining({
+      tabela: "catalog_products",
+      tipo: "insert",
+      valor: expect.objectContaining({ id_externo: "SKU-2", preco_cents: 2500 }),
+    }));
+  });
+
   it("rejects a CSV cut inside a quoted field before writing even the complete rows", async () => {
     const { POST } = await import("./route");
     const conteudo = 'id,nome,preco\nSKU-1,Headphones,50\nSKU-2,"Cable';

@@ -77,6 +77,13 @@ function bancoDePatch() {
   const atualizacoes: Array<Record<string, unknown>> = [];
   const banco = {
     from: () => ({
+      select: () => {
+        const consulta = {
+          eq: () => consulta,
+          maybeSingle: async () => ({ data: { cnpj: NUMERICO_FORMATADO, normalized_cnpj: NUMERICO }, error: null }),
+        };
+        return consulta;
+      },
       update: (dados: Record<string, unknown>) => {
         atualizacoes.push(dados);
         const consulta = {

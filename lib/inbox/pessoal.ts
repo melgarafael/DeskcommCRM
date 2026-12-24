@@ -51,3 +51,15 @@ export function podeVerPessoal(
   // Dono nulo (legado) não casa ninguém: `null === id` é falso por construção.
   return contato.personal_owner_user_id === actor.id;
 }
+
+/** As colunas de `conversations` (campos calculados, migration 9765) que `marcaPermite` lê: somadas ao select de quem já lê a conversa. */
+export const COLUNAS_DA_MARCA = "contato_pessoal, contato_dono_pessoal";
+
+/** A régua do contato pessoal sobre uma linha de `conversations` lida com `COLUNAS_DA_MARCA`. */
+export function marcaPermite(actor: Actor, linha: unknown): boolean {
+  const marca = linha as { contato_pessoal?: boolean | null; contato_dono_pessoal?: string | null };
+  return podeVerPessoal(actor, {
+    is_personal: marca.contato_pessoal,
+    personal_owner_user_id: marca.contato_dono_pessoal,
+  });
+}

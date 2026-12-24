@@ -159,8 +159,10 @@ class Consulta {
   private async executar(): Promise<Resposta<unknown>> {
     try {
       if (this.modo === "select") {
+        // Campo calculado (função da linha): o SQL só o resolve qualificado pela tabela.
+        const colunas = this.colunas.replace(/\bcontato_(?:dono_)?pessoal\b/g, (c) => `${this.tabela}.${c}`);
         const r = await pool.query(
-          `select ${this.colunas} from public.${this.tabela}${this.where()}${this.ordenacao}${this.teto}`,
+          `select ${colunas} from public.${this.tabela}${this.where()}${this.ordenacao}${this.teto}`,
           this.params,
         );
         return { data: r.rows, error: null };
