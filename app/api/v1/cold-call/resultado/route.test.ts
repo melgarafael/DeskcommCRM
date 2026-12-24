@@ -7,6 +7,7 @@ import { MOTIVOS_DE_PERDA_DO_COLD_CALL } from "@/lib/cold-call/regras";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { encerraDemanda } from "@/lib/leads/encerramento";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 import { POST } from "./route";
@@ -31,7 +32,7 @@ vi.mock("@/lib/leads/activity-emitter", () => ({ emitLeadActivity: vi.fn(async (
 const ORG = "22222222-2222-4222-8222-222222222222";
 const LEAD = "33333333-3333-4333-8333-333333333333";
 
-function banco(contato: Record<string, boolean>) {
+function banco(contato: Record<string, boolean> | null) {
   const linhas: Record<string, unknown> = {
     crm_leads: {
       id: LEAD,
@@ -40,7 +41,7 @@ function banco(contato: Record<string, boolean>) {
       contact_id: "contato",
       crm_pipelines: { settings: { cold_call: { ativo: true, roteiro: "" }, lost_reasons: [...MOTIVOS_DE_PERDA_DO_COLD_CALL] } },
     },
-    contacts: { is_blocked: false, is_personal: false, is_anonymized: false, ...contato },
+    contacts: contato && { is_blocked: false, is_personal: false, is_anonymized: false, ...contato },
     crm_stages: { id: "etapa-nao-atendeu" },
   };
   return {
@@ -55,7 +56,7 @@ function banco(contato: Record<string, boolean>) {
   };
 }
 
-async function registrar(resultado: string, contato: Record<string, boolean> = {}, extra: Record<string, unknown> = {}) {
+async function registrar(resultado: string, contato: Record<string, boolean> | null = {}, extra: Record<string, unknown> = {}) {
   vi.mocked(createClient).mockResolvedValue(banco(contato) as never);
   const resposta = await POST(
     new NextRequest("http://localhost/api/v1/cold-call/resultado", {
@@ -88,6 +89,14 @@ describe("quem não recebe ligação não ganha resultado de ligação", () => {
       expect(emitLeadActivity).not.toHaveBeenCalled();
     });
   }
+
+  it("ficha que a sessão não lê: a marca vem do servidor, e o pessoal é recusado", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(banco({ is_personal: true }) as never);
+    const r = await registrar("nao_atendeu", null);
+    vi.mocked(createAdminClient).mockReturnValue({} as never);
+    expect(r.status).toBe(403);
+    expect(moveLeadHandler).not.toHaveBeenCalled();
+  });
 
   it("tirar da fila passa, mesmo bloqueado", async () => {
     const r = await registrar("removido", { is_blocked: true });

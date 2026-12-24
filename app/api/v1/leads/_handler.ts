@@ -16,6 +16,7 @@ import { ApiError } from "@/lib/api/types";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
 import { metadataDoModulo } from "@/lib/audit/ator-modulo";
+import { contatoEhPessoal } from "@/lib/inbox/contato-e-pessoal";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { resolveOwnerPatch, type OwnerPatch, type OwnerPatchInput } from "@/lib/leads/owner-patch";
 import { emitLeadActivity, stageChangeReason } from "@/lib/leads/activity-emitter";
@@ -230,16 +231,11 @@ async function contatoEfetivoEhPessoal(
   contactId: string | null | undefined,
 ): Promise<boolean> {
   if (!contactId) return false;
-  const { data, error } = await supabase
-    .from("contacts")
-    .select("is_personal")
-    .eq("id", contactId)
-    .eq("organization_id", ctx.organization_id)
-    .maybeSingle();
-  if (error) {
-    throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+  try {
+    return await contatoEhPessoal(supabase, ctx.organization_id, contactId);
+  } catch (err) {
+    throw new ApiError(500, "internal_error", undefined, ctx.requestId, (err as Error).message);
   }
-  return (data as { is_personal?: boolean } | null)?.is_personal === true;
 }
 
 /** Recusa 403 padrão de escrita para pessoal (mesma mensagem do veto de envio). */
