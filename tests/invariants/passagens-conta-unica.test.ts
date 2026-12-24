@@ -26,7 +26,8 @@ const ORG_SO_ANTIGA = randomUUID();
 const ORG_NOVA = randomUUID();
 /** Modo de visibilidade padrão: o atendente não vê a conversa do colega. */
 const ORG_PADRAO = randomUUID();
-const ORGS = [ORG_A, ORG_B, ORG_SO_ANTIGA, ORG_NOVA, ORG_PADRAO];
+const ORG_PESSOAL = randomUUID();
+const ORGS = [ORG_A, ORG_B, ORG_SO_ANTIGA, ORG_NOVA, ORG_PADRAO, ORG_PESSOAL];
 const USUARIO_A = randomUUID();
 const ATENDENTE = randomUUID();
 const COLEGA = randomUUID();
@@ -117,7 +118,9 @@ beforeAll(() => {
     insert into user_organizations (user_id, organization_id, role, accepted_at)
       values ('${USUARIO_A}', '${ORG_A}', 'manager', now()),
              ('${ATENDENTE}', '${ORG_PADRAO}', 'agent', now()),
-             ('${COLEGA}', '${ORG_PADRAO}', 'agent', now());
+             ('${COLEGA}', '${ORG_PADRAO}', 'agent', now()),
+             ('${USUARIO_A}', '${ORG_PESSOAL}', 'manager', now()),
+             ('${ATENDENTE}', '${ORG_PESSOAL}', 'agent', now());
   `);
 
   const { contato, conversa } = semearPassagens(ORG_A, [PRIMEIRA]);
@@ -259,6 +262,15 @@ describe("isolamento e acesso", () => {
   it("pessoa da org A que pede a B recebe zero, e a B tem dados", () => {
     expect(como(USUARIO_A, () => passagens(ORG_B, DESDE, ATE)).total).toBe(0);
     expect(passagens(ORG_B, DESDE, ATE).total).toBe(5);
+  });
+
+  it("contato pessoal: a passagem dele conta só para quem o marcou (9795)", () => {
+    const { contato } = semearPassagens(ORG_PESSOAL, [PRIMEIRA], ATENDENTE);
+    const total = (pessoa: string) => como(pessoa, () => passagens(ORG_PESSOAL, DESDE, ATE)).total;
+    // Controle: sem a marca, a gestora também conta.
+    expect([total(ATENDENTE), total(USUARIO_A)]).toEqual([1, 1]);
+    sql(`update contacts set is_personal = true, personal_owner_user_id = '${ATENDENTE}' where id = '${contato}';`);
+    expect([total(ATENDENTE), total(USUARIO_A)]).toEqual([1, 0]);
   });
 
   it("pessoa de outra organização não recebe a data, e o servidor recebe", () => {
