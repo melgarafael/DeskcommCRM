@@ -13,10 +13,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DELETE as cancelar, PATCH as alterar, POST as marcar } from "@/app/api/v1/agenda/agendamentos/route";
 import { GET as enderecos } from "@/app/api/v1/agenda/enderecos/route";
+import { GET as execucoesDoAgente } from "@/app/api/v1/ai/agents/[id]/runs/route";
+import { PATCH as revisarRoteamento } from "@/app/api/v1/ai/routing-results/[id]/route";
+import { GET as roteamentos } from "@/app/api/v1/ai/routing-results/route";
+import { GET as tracos } from "@/app/api/v1/ai/turn-traces/route";
 import { GET as auditoria } from "@/app/api/v1/audit/route";
 import { GET as execucoesDaRegra } from "@/app/api/v1/automation-rules/[id]/runs/route";
 import { GET as execucoes } from "@/app/api/v1/automation-rules/runs/route";
+import { DELETE as tirarExclusao } from "@/app/api/v1/campaign-suppressions/[id]/route";
+import { GET as exclusoes, POST as excluirDeCampanha } from "@/app/api/v1/campaign-suppressions/route";
+import { GET as destinatarios } from "@/app/api/v1/campaigns/[id]/recipients/route";
+import { GET as andamentoDoHistorico } from "@/app/api/v1/channel-sessions/[id]/historico/route";
 import { POST as enriquecer } from "@/app/api/v1/companies/[id]/enrich/route";
+import { POST as dispensarDuplicata } from "@/app/api/v1/contacts/duplicates/dismiss/route";
 import { POST as importarContatos } from "@/app/api/v1/contacts/import/route";
 import { POST as marcarPessoal } from "@/app/api/v1/contacts/[id]/personal/route";
 import { POST as juntar } from "@/app/api/v1/contacts/merge/route";
@@ -26,18 +35,24 @@ import { GET as comanda } from "@/app/api/v1/financeiro/comandas/[id]/route";
 import { GET as pendentes } from "@/app/api/v1/financeiro/comandas/pendentes/route";
 import { GET as comandas } from "@/app/api/v1/financeiro/comandas/route";
 import { GET as fidelidade } from "@/app/api/v1/financeiro/fidelidade/route";
+import { GET as parcelas } from "@/app/api/v1/honorarios/contratos/[id]/parcelas/route";
+import { GET as contratos } from "@/app/api/v1/honorarios/contratos/route";
 import { GET as reservas } from "@/app/api/v1/hotelaria/reservas/route";
 import { GET as importacao } from "@/app/api/v1/imports/[id]/route";
 import { GET as importacoes, POST as importar } from "@/app/api/v1/imports/route";
 import { GET as fichas } from "@/app/api/v1/modulos/[modulo]/[objeto]/route";
 import { DELETE as desligarContato } from "@/app/api/v1/leads/[id]/contatos-relacionados/route";
+import { GET as retomadas } from "@/app/api/v1/leads/reactivations/route";
+import { GET as perdas } from "@/app/api/v1/metrics/lost/route";
 import { GET as prospeccao } from "@/app/api/v1/prospecting/route";
 import { GET as atividades } from "@/app/api/v1/reports/activities/route";
+import { GET as faturamento } from "@/app/api/v1/reports/financeiro/route";
 import { marcarAgendamentoHandler } from "@/app/api/v1/agenda/agendamentos/_handler";
 import { testAgentVersion } from "@/lib/agent-engine/agent/sandbox";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { testarVersaoDoAgente, type PedidoDeTeste } from "@/lib/ai/agents/teste-da-versao";
 import { requireRole } from "@/lib/auth/require-role";
+import { dispensarParDeContatos } from "@/lib/contacts/dispensar-par";
 import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type * as RouteHelpers from "@/lib/crm-b2b/route-helpers";
@@ -73,6 +88,7 @@ vi.mock("@/lib/users/nome-do-atendente", async (original) => ({
     new Map([...ids].flatMap((i) => (i ? [[i, "Atendente"] as [string, string]] : []))),
   ),
 }));
+vi.mock("@/lib/contacts/dispensar-par", () => ({ dispensarParDeContatos: vi.fn() }));
 vi.mock("@/lib/hotelaria/modulo", () => ({ hotelariaLigada: vi.fn(async () => true) }));
 vi.mock("@/lib/modulos/dados/tabela", () => ({
   tabelaDoObjeto: vi.fn(async () => ({
@@ -150,7 +166,7 @@ beforeEach(() => {
     role: "admin",
     actor: { type: "api_token", id: "tok", role: "admin" },
     apiTokenId: "tok",
-    scopes: ["mcp:read", "mcp:write", "config:read"],
+    scopes: ["mcp:read", "mcp:write", "config:read", "config:write"],
   } as never);
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
@@ -257,6 +273,32 @@ describe("agenda", () => {
     expect((await marcar(pedido("agenda/agendamentos", "POST", { ...corpo, contact_id: COMUM }))).status).toBe(201);
     expect((await marcar(pedido("agenda/agendamentos", "POST", corpo))).status).toBe(201);
     expect((await marcar(pedido("agenda/agendamentos", "POST", { ...corpo, contact_id: PESSOAL }, true))).status).toBe(201);
+  });
+
+  it("marcar com conversa de contato pessoal responde como conversa inexistente; com a comum, marca", async () => {
+    semear({
+      conversations: [
+        { id: id(31), contact_id: PESSOAL, contato_pessoal: true, contato_dono_pessoal: PESSOA },
+        { id: id(32), contact_id: COMUM, contato_pessoal: false },
+      ],
+    });
+    const pedir = (conversation_id: string, sessao = false) =>
+      marcar(
+        pedido(
+          "agenda/agendamentos",
+          "POST",
+          { event_type_id: id(9), starts_at: "2027-01-10T12:00:00Z", conversation_id },
+          sessao,
+        ),
+      );
+    const [doPessoal, inexistente] = [await pedir(id(31)), await pedir(id(39))];
+    expect([doPessoal.status, inexistente.status]).toEqual([404, 404]);
+    expect(((await doPessoal.json()) as { error: Linha }).error.message).toBe(
+      ((await inexistente.json()) as { error: Linha }).error.message,
+    );
+    expect(marcarAgendamentoHandler).not.toHaveBeenCalled();
+    expect((await pedir(id(32))).status).toBe(201);
+    expect((await pedir(id(31), true)).status).toBe(201);
   });
 
   it("alterar e cancelar o de contato pessoal respondem como compromisso inexistente", async () => {
@@ -845,5 +887,360 @@ describe("marcar de novo um contato que já é pessoal", () => {
     semear(vazias);
     expect(await marcarFicha(PESSOAL)).toEqual({ id: PESSOAL, is_personal: true });
     expect(await marcarFicha(COMUM)).toMatchObject({ id: COMUM, is_personal: true, display_name: "Cliente" });
+  });
+});
+
+describe("honorários", () => {
+  const contrato = (n: number, lead_id: string | null) => ({ id: id(n), lead_id, modelo: "fixo", valor_fixo_cents: 1000 });
+  const parcela = (n: number, contrato_id: string) => ({ id: id(n), contrato_id, numero: 1, valor_cents: 500 });
+  beforeEach(() =>
+    semear({
+      honorarios_contratos: [contrato(501, NEGOCIO_PESSOAL), contrato(502, NEGOCIO_COMUM), contrato(503, null)],
+      honorarios_parcelas: [parcela(511, id(501)), parcela(512, id(502)), parcela(513, id(503))],
+    }),
+  );
+  const listar = async (busca = "", sessao = false) =>
+    (await (await contratos(pedido(`honorarios/contratos${busca}`, "GET", undefined, sessao))).json()) as {
+      data: Linha[];
+      meta?: Linha;
+    };
+
+  it("a lista não traz o contrato de negócio pessoal", async () => {
+    expect(idsDe(await listar())).toEqual([id(502), id(503)]);
+    expect(idsDe(await listar("?page=1"))).toEqual([id(502), id(503)]);
+    expect(idsDe(await listar("", true))).toHaveLength(3);
+  });
+
+  it("pedir pelo negócio pessoal responde como negócio que não existe, com o total", async () => {
+    for (const pagina of ["", "&page=1", "&page=2"]) {
+      const doPessoal = await listar(`?lead_id=${NEGOCIO_PESSOAL}${pagina}`);
+      expect(doPessoal).toEqual(await listar(`?lead_id=${id(99)}${pagina}`));
+      expect(doPessoal.data).toEqual([]);
+    }
+    expect((await listar(`?lead_id=${NEGOCIO_COMUM}&page=1`)).meta).toMatchObject({ total: 1 });
+    expect((await listar(`?lead_id=${NEGOCIO_PESSOAL}&page=1`, true)).meta).toMatchObject({ total: 1 });
+  });
+
+  it("as parcelas do contrato de negócio pessoal respondem 404; as dos outros saem", async () => {
+    const ler = (n: number, sessao = false) =>
+      parcelas(pedido(`honorarios/contratos/${id(n)}/parcelas`, "GET", undefined, sessao), params({ id: id(n) }));
+    const [doPessoal, inexistente] = [await ler(501), await ler(599)];
+    expect([doPessoal.status, inexistente.status]).toEqual([404, 404]);
+    expect(((await doPessoal.json()) as { error: Linha }).error.message).toBe(
+      ((await inexistente.json()) as { error: Linha }).error.message,
+    );
+    expect(idsDe(await (await ler(502)).json())).toEqual([id(512)]);
+    expect(idsDe(await (await ler(503)).json())).toEqual([id(513)]);
+    expect(idsDe(await (await ler(501, true)).json())).toEqual([id(511)]);
+  });
+});
+
+describe("lista de exclusão de campanha", () => {
+  const exclusao = (n: number, contact_id: string | null) => ({
+    id: id(n),
+    contact_id,
+    address_tail: "0001",
+    reason: `motivo ${n}`,
+    source: "manual",
+  });
+  beforeEach(() =>
+    semear({ campaign_suppressions: [exclusao(521, PESSOAL), exclusao(522, COMUM), exclusao(523, null)] }),
+  );
+  const vivas = () => falso.linhas.campaign_suppressions!.map((l) => l.id);
+
+  it("a lista não traz a de contato pessoal, e a linha sem contato sai sem o motivo", async () => {
+    const ler = async (sessao = false) =>
+      ((await (await exclusoes(pedido("campaign-suppressions", "GET", undefined, sessao))).json()) as { data: Linha[] })
+        .data.map((l) => [l.id, l.reason]);
+    expect(await ler()).toEqual([
+      [id(522), "motivo 522"],
+      [id(523), null],
+    ]);
+    expect(await ler(true)).toEqual([521, 522, 523].map((n) => [id(n), `motivo ${n}`]));
+  });
+
+  it("excluir com contato pessoal responde 404 e não grava; com o comum, grava", async () => {
+    const criar = (contact_id: string, sessao = false) =>
+      excluirDeCampanha(pedido("campaign-suppressions", "POST", { address: "+5511999990001", contact_id }, sessao));
+    const [doPessoal, inexistente] = [await criar(PESSOAL), await criar(id(99))];
+    expect([doPessoal.status, inexistente.status]).toEqual([404, 404]);
+    expect(((await doPessoal.json()) as { error: Linha }).error.message).toBe(
+      ((await inexistente.json()) as { error: Linha }).error.message,
+    );
+    expect(vivas()).toHaveLength(3);
+    expect((await criar(COMUM)).status).toBe(201);
+    expect((await criar(PESSOAL, true)).status).toBe(201);
+  });
+
+  it("tirar a de contato pessoal responde 404 e ela fica; as outras saem", async () => {
+    const tirar = async (n: number, sessao = false) =>
+      (
+        await tirarExclusao(
+          pedido(`campaign-suppressions/${id(n)}`, "DELETE", undefined, sessao),
+          params({ id: id(n) }),
+        )
+      ).status;
+    expect(await tirar(521)).toBe(404);
+    expect(vivas()).toContain(id(521));
+    expect([await tirar(522), await tirar(523)]).toEqual([200, 200]);
+    expect(await tirar(521, true)).toBe(200);
+    expect(vivas()).toEqual([]);
+  });
+});
+
+describe("relatórios", () => {
+  it("o do faturamento não traz contato pessoal em por_cliente, no topo nem por moeda; os totais ficam", async () => {
+    const por_cliente = [PESSOAL, COMUM].map((contact_id) => ({ contact_id, comandas: 1, total_cents: 700 }));
+    const relatorio = {
+      faturado_cents: 1400,
+      por_cliente,
+      por_moeda: { BRL: { faturado_cents: 1400, por_cliente }, EUR: { faturado_cents: 0, por_cliente: [] } },
+    };
+    semear({}, { fn_relatorio_financeiro: relatorio });
+    const ler = async (sessao = false) =>
+      (
+        (await (
+          await faturamento(pedido("reports/financeiro?de=2026-12-01&ate=2026-12-02", "GET", undefined, sessao))
+        ).json()) as { data: Linha }
+      ).data;
+    expect(await ler()).toEqual({
+      faturado_cents: 1400,
+      por_cliente: [por_cliente[1]],
+      por_moeda: { BRL: { faturado_cents: 1400, por_cliente: [por_cliente[1]] }, EUR: { faturado_cents: 0, por_cliente: [] } },
+    });
+    expect(await ler(true)).toEqual(relatorio);
+  });
+
+  it("o de perdas conta, por token, só o que o cliente dele traz", async () => {
+    const perdido = (n: number, valor: number) => ({
+      id: id(n),
+      status: "lost",
+      closed_at: ONTEM,
+      value_cents: valor,
+      currency: "BRL",
+      lost_reason: "preco",
+    });
+    semear({ crm_pipelines: [], crm_stages: [], crm_leads: [perdido(532, 200)] });
+    const recortado = falso;
+    semear({ crm_pipelines: [], crm_stages: [], crm_leads: [perdido(531, 900), perdido(532, 200)] });
+    vi.mocked(createAdminClient).mockImplementation(
+      (opcoes?: { semPessoal?: boolean }) => (opcoes?.semPessoal ? recortado : falso).cliente as never,
+    );
+    const ler = async (sessao = false) =>
+      ((await (await perdas(pedido("metrics/lost", "GET", undefined, sessao))).json()) as { data: Linha }).data;
+    expect(await ler()).toMatchObject({ total: 1, porMoeda: [{ moeda: "BRL", quantidade: 1, valor_cents: 200 }] });
+    expect(await ler(true)).toMatchObject({ total: 2, porMoeda: [{ moeda: "BRL", quantidade: 2, valor_cents: 1100 }] });
+  });
+});
+
+describe("execuções da IA", () => {
+  const CONVERSA_PESSOAL = id(541);
+  const CONVERSA_COMUM = id(542);
+  const conversations = [
+    { id: CONVERSA_PESSOAL, contact_id: PESSOAL, contato_pessoal: true },
+    { id: CONVERSA_COMUM, contact_id: COMUM, contato_pessoal: false },
+  ];
+
+  it("os traços de contato ou conversa pessoal não saem, e o vazio diz o mesmo que o do inexistente", async () => {
+    const traco = (n: number, contact_id: string | null, conversation_id: string | null) => ({
+      id: id(n),
+      contact_id,
+      conversation_id,
+      abort_reason: null,
+      skills: [],
+      ferramentas: [],
+      kb_sources: [],
+    });
+    semear({
+      conversations,
+      agent_turn_traces: [
+        traco(543, PESSOAL, null),
+        traco(544, null, CONVERSA_PESSOAL),
+        traco(545, COMUM, CONVERSA_COMUM),
+        traco(546, null, null),
+      ],
+    });
+    const ler = async (busca = "", sessao = false) =>
+      ((await (await tracos(pedido(`ai/turn-traces${busca}`, "GET", undefined, sessao))).json()) as {
+        data: { tracos: Linha[]; total: number; motivo_do_vazio: string | null };
+      }).data;
+    const todos = await ler();
+    expect(todos.tracos.map((l) => l.id)).toEqual([id(545), id(546)]);
+    expect(todos.total).toBe(2);
+    const semHora = ({ tracos: linhas, total, motivo_do_vazio }: typeof todos) => ({ linhas, total, motivo_do_vazio });
+    expect(semHora(await ler(`?contact_id=${PESSOAL}`))).toEqual(semHora(await ler(`?contact_id=${id(99)}`)));
+    expect((await ler("", true)).tracos).toHaveLength(4);
+  });
+
+  it("as execuções do agente saem sem as de contato pessoal, e o cursor é o da página lida", async () => {
+    const AGENTE = id(550);
+    const chamada = (n: number, contact_id: string | null) => ({
+      id: id(n),
+      agent_id: AGENTE,
+      contact_id,
+      purpose: "agent_turn",
+      status: "ok",
+      preview_run_id: null,
+    });
+    semear({ llm_calls: [chamada(551, PESSOAL), chamada(552, COMUM), chamada(553, null)] });
+    const ler = async (busca = "", sessao = false) =>
+      (await (
+        await execucoesDoAgente(pedido(`ai/agents/${AGENTE}/runs${busca}`, "GET", undefined, sessao), params({ id: AGENTE }))
+      ).json()) as { data: Linha[]; meta: { cursor: string; has_more: boolean } };
+    expect(idsDe(await ler())).toEqual([id(552), id(553)]);
+    const pagina = await ler("?limit=1");
+    expect(pagina.data).toEqual([]);
+    expect(pagina.meta.has_more).toBe(true);
+    expect(Buffer.from(pagina.meta.cursor, "base64url").toString()).toContain(id(551));
+    expect(idsDe(await ler("", true))).toHaveLength(3);
+  });
+
+  describe("decisões do roteador", () => {
+    const decisao = (n: number, conversation_id: string | null) => ({
+      id: id(n),
+      router_id: id(560),
+      conversation_id,
+      message_id: null,
+      job_id: null,
+      revisao: null,
+      agent_id_esperado: null,
+      tempo_total_ms: 10,
+    });
+    beforeEach(() =>
+      semear({
+        conversations,
+        jev_router_decisions: [decisao(561, CONVERSA_PESSOAL), decisao(562, CONVERSA_COMUM), decisao(563, null)],
+      }),
+    );
+
+    it("as de conversa pessoal não saem nem entram no resumo", async () => {
+      const ler = async (sessao = false) =>
+        ((await (await roteamentos(pedido("ai/routing-results", "GET", undefined, sessao))).json()) as {
+          data: { casos: Linha[]; resumo: { total: number } };
+        }).data;
+      const porToken = await ler();
+      expect(porToken.casos.map((c) => c.id)).toEqual([id(562), id(563)]);
+      expect(porToken.resumo.total).toBe(2);
+      expect((await ler(true)).resumo.total).toBe(3);
+    });
+
+    it("revisar a de conversa pessoal responde 404 e não grava; a comum é revisada", async () => {
+      const revisar = async (n: number, sessao = false) =>
+        (
+          await revisarRoteamento(
+            pedido(`ai/routing-results/${id(n)}`, "PATCH", { revisao: "correto" }, sessao),
+            params({ id: id(n) }),
+          )
+        ).status;
+      expect(await revisar(561)).toBe(404);
+      expect(falso.linhas.jev_router_decisions!.map((l) => l.revisao)).toEqual([null, null, null]);
+      expect(await revisar(562)).toBe(200);
+      expect(await revisar(561, true)).toBe(200);
+    });
+  });
+});
+
+describe("retomadas pendentes", () => {
+  it("a de negócio pessoal não sai para o token", async () => {
+    const retomada = (n: number, lead_id: string) => ({ id: id(n), lead_id, status: "pending", expires_at: ONTEM });
+    semear({ crm_lead_reactivations: [retomada(571, NEGOCIO_PESSOAL), retomada(572, NEGOCIO_COMUM)] });
+    const ler = async (sessao = false) =>
+      ((await (await retomadas(pedido("leads/reactivations", "GET", undefined, sessao))).json()) as {
+        data: { items: Linha[] };
+      }).data.items.map((l) => l.lead_id);
+    expect(await ler()).toEqual([NEGOCIO_COMUM]);
+    expect(await ler(true)).toEqual([NEGOCIO_PESSOAL, NEGOCIO_COMUM]);
+  });
+});
+
+describe("destinatários de campanha", () => {
+  it("a linha de contato pessoal não sai, e o cursor é o da página lida", async () => {
+    const CAMPANHA = id(580);
+    const destinatario = (n: number, contact_id: string) => ({
+      id: id(n),
+      campaign_id: CAMPANHA,
+      contact_id,
+      status: "sent",
+      exclusion_reason: null,
+    });
+    semear({ campaign_recipients: [destinatario(581, PESSOAL), destinatario(582, COMUM), destinatario(583, OUTRO_COMUM)] });
+    const ler = async (busca = "", sessao = false) =>
+      (await (
+        await destinatarios(
+          pedido(`campaigns/${CAMPANHA}/recipients${busca}`, "GET", undefined, sessao),
+          params({ id: CAMPANHA }),
+        )
+      ).json()) as { data: Linha[]; meta: { cursor: string | null; has_more: boolean } };
+    const todos = await ler();
+    expect(idsDe(todos)).toEqual([id(582), id(583)]);
+    expect(todos.data[0]!.contacts).toMatchObject({ display_name: "Cliente" });
+    const pagina = await ler("?limit=1");
+    expect(pagina.data).toEqual([]);
+    expect(pagina.meta).toMatchObject({ has_more: true, cursor: expect.any(String) });
+    expect(idsDe(await ler("", true))).toHaveLength(3);
+  });
+});
+
+describe("importação do histórico do número", () => {
+  it("as leituras não pedem o cursor, e o token recebe só o código do erro", async () => {
+    const CANAL = id(590);
+    const erro = "waha_timeout: sem resposta (http://canal/chats/5511999990001@c.us/messages)";
+    const importacao = (n: number, origem: string, status: string) => ({
+      id: id(n),
+      channel_session_id: CANAL,
+      origem,
+      status,
+      erro,
+    });
+    semear({
+      channel_sessions: [{ id: CANAL, metadata: {} }],
+      importacoes_de_historico: [importacao(591, "manual", "erro"), importacao(592, "queda", "rodando")],
+    });
+    const colunas: string[] = [];
+    type Leitor = { select: (c: string) => unknown };
+    const real = falso.cliente as { from: (tabela: string) => Leitor };
+    const from = (tabela: string) => {
+      const cadeia = real.from(tabela);
+      if (tabela !== "importacoes_de_historico") return cadeia;
+      return { select: (c: string) => (colunas.push(c), cadeia.select(c)) };
+    };
+    vi.mocked(createAdminClient).mockImplementation(() => ({ from }) as never);
+    const ler = async (sessao = false) => {
+      const res = await andamentoDoHistorico(
+        pedido(`channel-sessions/${CANAL}/historico`, "GET", undefined, sessao),
+        params({ id: CANAL }),
+      );
+      expect(res.status).toBe(200);
+      const { data } = (await res.json()) as { data: Record<"importacao" | "recuperacao_da_queda", Linha> };
+      return [data.importacao.erro, data.recuperacao_da_queda.erro];
+    };
+    expect(await ler()).toEqual(["waha_timeout", "waha_timeout"]);
+    expect(await ler(true)).toEqual([erro, erro]);
+    expect(colunas).toHaveLength(4);
+    for (const lidas of colunas) {
+      const lista = lidas.split(",").map((c) => c.trim());
+      expect(lista).toEqual(expect.arrayContaining(["id", "status", "dias", "previa", "erro", "conversas_feitas"]));
+      expect(lista).not.toContain("cursor");
+      expect(lista).not.toContain("*");
+    }
+  });
+});
+
+describe("dispensar duplicata", () => {
+  it("com contato pessoal responde como o inexistente e não grava; com dois comuns, dispensa", async () => {
+    vi.mocked(dispensarParDeContatos).mockResolvedValue({ ok: true, criada: true, candidatos: [COMUM, OUTRO_COMUM] });
+    const dispensar = (a: string, b: string, sessao = false) =>
+      dispensarDuplicata(pedido("contacts/duplicates/dismiss", "POST", { contact_ids: [a, b] }, sessao));
+    const doPessoal = await dispensar(COMUM, PESSOAL);
+    expect(doPessoal.status).toBe(404);
+    expect(dispensarParDeContatos).not.toHaveBeenCalled();
+    expect((await dispensar(COMUM, OUTRO_COMUM)).status).toBe(201);
+    expect((await dispensar(COMUM, PESSOAL, true)).status).toBe(201);
+    vi.mocked(dispensarParDeContatos).mockResolvedValue({ ok: false, motivo: "nao_encontrado" });
+    const inexistente = await dispensar(COMUM, id(99));
+    expect(inexistente.status).toBe(404);
+    expect(((await doPessoal.json()) as { error: Linha }).error.message).toBe(
+      ((await inexistente.json()) as { error: Linha }).error.message,
+    );
   });
 });

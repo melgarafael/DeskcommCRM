@@ -6,8 +6,8 @@
  * (`lib/api/recurso-pessoal.ts`) e o cliente de leitura recortado (`lib/supabase/sem-pessoal.ts`).
  * Esta varredura lê toda `route.ts` de `app/api/v1/` e cobra decisão escrita de quem sai das duas:
  *
- *  1. rota que usa o cliente de serviço, SQL direto, função do banco ou tabela com `contact_id` fora do
- *     recorte precisa aplicar um auxiliar da regra, ou constar de uma lista com motivo;
+ *  1. rota que usa o cliente de serviço, SQL direto, função do banco ou tabela fora do recorte ligada a
+ *     contato, negócio ou conversa precisa aplicar um auxiliar da regra, ou constar de uma lista com motivo;
  *  2. todo `/api/v1/<recurso>/[id]` precisa estar no mapa da guarda, ou constar de uma lista com motivo.
  *
  * `CAMINHO_PROPRIO` só encolhe: `TETO_DO_CAMINHO_PROPRIO` desce junto, e nunca sobe.
@@ -24,20 +24,10 @@ import { semComentarios } from "./helpers/sem-comentarios";
 
 /** Rotas com consulta própria, fora do cliente do token. Lista fechada: rota nova aplica a regra. */
 const CAMINHO_PROPRIO: Record<string, readonly string[]> = {
-  "Consulta própria da rota, fora do cliente do token.": [
+  "Consulta própria da rota, pelo cliente de serviço ou em tabela fora do recorte.": [
     "ai/agents/[id]/proposals",
-    "ai/agents/[id]/runs",
-    "ai/routing-results",
-    "ai/routing-results/[id]",
     "ai/runs",
-    "ai/turn-traces",
     "attendants/availability",
-    "campaign-suppressions",
-    "campaign-suppressions/[id]",
-    "channel-sessions/[id]/historico",
-    "contacts/duplicates/dismiss",
-    "honorarios/contratos",
-    "honorarios/contratos/[id]/parcelas",
   ],
   "Devolve totais da empresa ou nomes de etiqueta.": [
     "ai/agents/[id]/tool-usage",
@@ -49,8 +39,6 @@ const CAMINHO_PROPRIO: Record<string, readonly string[]> = {
     "metrics/atrito",
     "metrics/attendants",
     "metrics/channels",
-    "metrics/lost",
-    "reports/financeiro",
     "reports/tags",
     "tags/vocabulario",
   ],
@@ -58,19 +46,22 @@ const CAMINHO_PROPRIO: Record<string, readonly string[]> = {
     "contacts/import/agenda",
   ],
 };
-const TETO_DO_CAMINHO_PROPRIO = 27;
+const TETO_DO_CAMINHO_PROPRIO = 15;
 
 /** Rotas que atendem à regra sem citar um auxiliar dela, ou que não leem contato. */
 const NAO_PRECISA_DO_AUXILIAR: Record<string, readonly string[]> = {
   "O contato sai pelo cliente do token; a outra consulta lê o que não é cadastro.": [
     "ai/followups/enrollments",
     "ai/followups/queue",
-    "campaigns/[id]/recipients",
     "channel-sessions/[id]/ai-access",
     "contacts/compare",
     "contacts/duplicates",
     "leads",
     "leads/proposals",
+    "metrics/lost",
+  ],
+  "Andamento da importação do número, em colunas fechadas: não devolve contato nem conversa.": [
+    "channel-sessions/[id]/historico",
   ],
   "A regra mora na biblioteca que a rota chama.": [
     "ai/agents/[id]/versions/[vid]/test",
@@ -202,19 +193,26 @@ const ENDERECO_FORA_DO_MAPA: Record<string, readonly string[]> = {
     "people",
     "prospecting",
   ],
-  "A rota confere o alcance da linha.": ["ai/cases", "conversations", "financeiro/comandas", "messages"],
-  "Consulta própria, na lista CAMINHO_PROPRIO.": ["ai/routing-results", "campaign-suppressions", "honorarios/contratos"],
+  "A rota confere o alcance da linha.": [
+    "ai/cases",
+    "ai/routing-results",
+    "campaign-suppressions",
+    "conversations",
+    "financeiro/comandas",
+    "honorarios/contratos",
+    "messages",
+  ],
 };
 
 const APLICA_A_REGRA =
   /\b(pessoaisEntre|semLinhasPessoais|contatoEhPessoal|conversaForaDoAlcance|mensagemForaDoAlcance|marcaPermite|podeVerPessoal)\(|\b(amostraSemPessoal|leituraSemPessoal|semPessoal):|\b(contato_pessoal|is_personal)\b/;
 const CLIENTE_DE_SERVICO = /\bcreateAdminClient\(\)|\bget\w*Pool\(\)|\.rpc\(/;
 
-/** Tabelas com `contact_id` que o recorte não cobre, lidas dos tipos do banco. */
-const TABELAS_COM_CONTATO = [
+/** Tabelas ligadas a contato, negócio ou conversa que o recorte não cobre, lidas dos tipos do banco. */
+const TABELAS_COM_VINCULO = [
   ...readFileSync("lib/database.types.ts", "utf8").matchAll(/\n {6}(\w+): \{\n {8}Row: \{([\s\S]*?)\n {8}\}/g),
 ]
-  .filter(([, tabela, colunas]) => /\bcontact_id:/.test(colunas!) && !COLUNA_DA_MARCA_POR_TABELA.has(tabela!))
+  .filter(([, tabela, colunas]) => /\b(contact_id|lead_id|conversation_id):/.test(colunas!) && !COLUNA_DA_MARCA_POR_TABELA.has(tabela!))
   .map(([, tabela]) => tabela!);
 
 /** O recurso do endereço: o que vem antes do primeiro segmento dinâmico. */
@@ -228,7 +226,7 @@ function precisaDeMotivo(rota: string, fonte: string): boolean {
   if (rota !== "contacts/[id]/personal" && RECURSOS_COM_MARCA_PESSOAL.has(recursoComId(rota) ?? "")) return false;
   const foraDoRecorte =
     CLIENTE_DE_SERVICO.test(fonte) ||
-    TABELAS_COM_CONTATO.some((tabela) => new RegExp(`\\.from\\(\\s*"${tabela}"`).test(fonte));
+    TABELAS_COM_VINCULO.some((tabela) => new RegExp(`\\.from\\(\\s*["']${tabela}["']`).test(fonte));
   return foraDoRecorte && !APLICA_A_REGRA.test(fonte);
 }
 
@@ -248,7 +246,9 @@ const listadas = [...proprias, ...Object.values(NAO_PRECISA_DO_AUXILIAR).flat()]
 describe("rota que aceita token e consulta por fora do cliente dele", () => {
   it("a varredura acha as rotas e as tabelas (controle de vacuidade)", () => {
     expect(rotas.length).toBeGreaterThanOrEqual(200);
-    expect(TABELAS_COM_CONTATO).toEqual(expect.arrayContaining(["messages", "calendar_appointments"]));
+    expect(TABELAS_COM_VINCULO).toEqual(
+      expect.arrayContaining(["messages", "calendar_appointments", "crm_lead_reactivations", "jev_router_decisions"]),
+    );
   });
 
   it("cada uma aplica a regra do contato pessoal ou tem motivo escrito, e a lista não tem sobra", () => {
@@ -265,6 +265,8 @@ describe("rota que aceita token e consulta por fora do cliente dele", () => {
     expect(precisaDeMotivo("contatos-novos", nova)).toBe(true);
     expect(precisaDeMotivo("contatos-novos", `${nova} await pessoaisEntre(org, "contacts", ids);`)).toBe(false);
     expect(precisaDeMotivo("agenda-nova", 'authz.supabase.from("calendar_appointments").select("title")')).toBe(true);
+    expect(precisaDeMotivo("retomadas-novas", 'authz.supabase.from("crm_lead_reactivations").select("id")')).toBe(true);
+    expect(precisaDeMotivo("roteador-novo", "authz.supabase.from('jev_router_decisions').select('id')")).toBe(true);
     expect(precisaDeMotivo("negocios-novos", 'authz.supabase.from("crm_leads").select("id")')).toBe(false);
   });
 });
