@@ -234,22 +234,25 @@ async function fksReversas(pool: pg.Pool, tabela: string, colunas: string): Prom
 }
 
 /**
- * Projeção do `select`, já com os embeds traduzidos. Devolve também se houve
- * embed: quando há, o FROM precisa de alias para a subquery poder apontar para
+ * Projeção do `select`, já com os embeds e as colunas calculadas traduzidos. Devolve
+ * também se houve um dos dois: quando há, o FROM precisa de alias para a subquery poder apontar para
  * a coluna de FK da linha externa.
  */
 function projecaoSql(
   colunas: string,
   aliasExterno: string,
   fkReversa: ReadonlyMap<string, string>,
+  calculadas: ReadonlySet<string> = new Set(),
 ): { sql: string; temEmbed: boolean } {
   if (colunas.trim() === "*") return { sql: "*", temEmbed: false };
   let temEmbed = false;
   const sql = fatiarNoTopo(colunas)
     .map((pedaco) => {
       const embed = lerEmbed(pedaco);
-      if (!embed) return itemDeProjecaoSql(pedaco);
+      const calculada = pedaco.trim();
+      if (!embed && !calculadas.has(calculada)) return itemDeProjecaoSql(pedaco);
       temEmbed = true;
+      if (!embed) return `public.${calculada}(${aliasExterno}) as "${calculada}"`;
       return embedSql(embed, aliasExterno, fkReversa);
     })
     .join(", ");
@@ -421,7 +424,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
 
   private montar(contagem = false): { texto: string; valores: unknown[] } {
     const valores: unknown[] = [];
-    const projecao = projecaoSql(this.colunas, "linha", this.fkReversa);
+    const projecao = projecaoSql(this.colunas, "linha", this.fkReversa, COLUNAS_CALCULADAS[this.tabela]);
     // Coluna calculada é função f(linha): precisa do alias da linha.
     const temCalculada = this.filtros.some(
       ([, c]) => COLUNAS_CALCULADAS[this.tabela]?.has(nomeBaseDaColuna(c)) ?? false,

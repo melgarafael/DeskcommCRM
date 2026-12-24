@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * Mesma regra das leituras (`leitura-do-turno-escopo*.test.ts`), agora na
  * ponte, para toda escrita que recebe o alvo por identificador: id de outro
  * cliente e id inexistente recebem a MESMA recusa, com o mesmo número de
- * consultas, e o handler não roda. Sem contato do turno, nada muda.
+ * consultas, e o handler não roda. Sem contato do turno, o alcance é o da
+ * organização, e a conversa de contato pessoal é só de quem o marcou.
  *
  * A asserção é sobre a CADEIA: monta a ferramenta como o turno monta
  * (`pickToolsFromMcp`). O handler é substituído por um espião: o que se mede
@@ -18,7 +19,7 @@ vi.mock("@/lib/mcp/audit", () => ({ auditMcpToolCall: vi.fn().mockResolvedValue(
 const { pickToolsFromMcp } = await import("@/lib/ai/runtime/tools");
 const { allTools, getToolByName } = await import("@/lib/mcp/tools");
 const { catalogEntry } = await import("@/lib/mcp/tools/catalog");
-const { ESCOPO_DAS_ESCRITAS, escritaCabeNoTurno } = await import("@/lib/ai/runtime/escopo-das-escritas");
+const { ESCOPO_DAS_ESCRITAS, escritaAlcancaAConversa, escritaCabeNoTurno } = await import("@/lib/ai/runtime/escopo-das-escritas");
 const { MODULOS_OPCIONAIS } = await import("@/lib/instalacao/modulos");
 const { CAPACIDADES_DA_ORGANIZACAO } = await import("@/lib/organizacao/capacidades");
 
@@ -31,6 +32,9 @@ const NEGOCIO_DO_TURNO = "33333333-3333-4333-8333-333333333333";
 const NEGOCIO_DE_B = "44444444-4444-4444-8444-444444444444";
 const CONVERSA_DO_TURNO = "aaaaaaaa-1111-4111-8111-111111111111";
 const CONVERSA_DE_B = "aaaaaaaa-2222-4222-8222-222222222222";
+const CONVERSA_PESSOAL = "aaaaaaaa-3333-4333-8333-333333333333";
+const CASO_PESSOAL = "bbbbbbbb-3333-4333-8333-333333333333";
+const DONO_DO_PESSOAL = "ffffffff-1111-4111-8111-111111111111";
 const COMPROMISSO_DO_TURNO = "cccccccc-1111-4111-8111-111111111111";
 const COMPROMISSO_DE_B = "cccccccc-2222-4222-8222-222222222222";
 const RETORNO_DO_TURNO = "dddddddd-1111-4111-8111-111111111111";
@@ -47,6 +51,7 @@ const TABELAS: Record<string, Linha[]> = {
   conversations: [
     { id: CONVERSA_DE_B, organization_id: ORG, contact_id: DE_B },
     { id: CONVERSA_DO_TURNO, organization_id: ORG, contact_id: DO_TURNO },
+    { id: CONVERSA_PESSOAL, organization_id: ORG, contact_id: "outro", contato_pessoal: true, contato_dono_pessoal: DONO_DO_PESSOAL },
   ],
   calendar_appointments: [
     { id: COMPROMISSO_DE_B, organization_id: ORG, contact_id: DE_B },
@@ -59,6 +64,7 @@ const TABELAS: Record<string, Linha[]> = {
   agent_cases: [
     { id: CASO_DE_B, organization_id: ORG, conversation_id: CONVERSA_DE_B },
     { id: CASO_DO_TURNO, organization_id: ORG, conversation_id: CONVERSA_DO_TURNO },
+    { id: CASO_PESSOAL, organization_id: ORG, conversation_id: CONVERSA_PESSOAL },
   ],
   crm_leads: [
     { id: NEGOCIO_DE_B, organization_id: ORG, contact_id: DE_B, pipeline_id: FUNIL, status: "open", last_activity_at: "2020-01-01T00:00:00Z", created_at: "2020-01-01T00:00:00Z" },
@@ -101,11 +107,12 @@ function bancoFalso() {
   return { from, contagem: () => consultas };
 }
 
-async function executar(nome: string, args: Linha, contatoDoTurno?: string) {
+const AGENTE = { type: "ai_agent", id: "ag-1", role: "ai_operator" };
+
+async function executar(nome: string, args: Linha, contatoDoTurno?: string, ator: Linha = AGENTE) {
   const def = getToolByName(nome)!;
   const handler = vi.spyOn(def, "handler").mockResolvedValue({ chegou_ao_handler: true } as never);
   const supabase = bancoFalso();
-  const ator = { type: "ai_agent", id: "ag-1", role: "ai_operator" };
   const ferramentas = pickToolsFromMcp({
     toolIds: [nome],
     auth: { organizationId: ORG, role: "ai_operator", scopes: ["mcp:read", "mcp:write"], actor: ator, apiTokenId: "tok-1" },
@@ -181,6 +188,66 @@ describe.each(CASOS)("$nome $args", ({ nome, args, doTurno, deB }) => {
     const semTurno = await executar(nome, args(deB));
     expect(semTurno.r).toEqual({ chegou_ao_handler: true });
   });
+});
+
+describe("sem turno: a escrita alcança a conversa que quem chama alcança", () => {
+  const escritas = allTools
+    .filter((t) => t.category !== "read")
+    .flatMap((t) =>
+      Object.entries(ESCOPO_DAS_ESCRITAS[t.name] ?? {}).flatMap(([campo, dono]) =>
+        dono === "conversa" ? [{ nome: t.name, campo, pessoal: CONVERSA_PESSOAL, extra: {} }]
+        : dono === "chamado" ? [{ nome: t.name, campo, pessoal: CASO_PESSOAL, extra: {} }]
+        : dono === "alvo_de_tag" ? [{ nome: t.name, campo, pessoal: CONVERSA_PESSOAL, extra: { target_kind: "conversation" } }]
+        : [],
+      ),
+    );
+
+  it("a lista não está vazia e traz as escritas de caso e de conversa", () => {
+    expect(escritas.map((e) => e.nome)).toEqual(expect.arrayContaining([
+      "crm_add_case_note", "crm_close_human_case", "crm_assign_conversation", "crm_create_conversation_draft",
+      "crm_manage_tags", "crm_request_human_handoff",
+    ]));
+  });
+
+  it.each(escritas)("$nome ($campo): contato pessoal só de quem o marcou; inexistente tem a mesma recusa", async ({ campo, extra, nome, pessoal }) => {
+    const deOutro = await executar(nome, { ...extra, [campo]: pessoal });
+    const inexistente = await executar(nome, { ...extra, [campo]: INEXISTENTE });
+    expect(deOutro.r).toMatchObject({ permitido: false, motivo: "conversa_nao_encontrada" });
+    expect(inexistente.r).toEqual(deOutro.r);
+    expect([deOutro.chamou, inexistente.chamou]).toEqual([false, false]);
+
+    const doDono = await executar(nome, { ...extra, [campo]: pessoal }, undefined, { type: "user", id: DONO_DO_PESSOAL, role: "ai_operator" });
+    expect(doDono.chamou).toBe(true);
+  });
+
+  it("leitura que falha recusa como indisponível, e não como inexistente", async () => {
+    const falha = { from: () => { throw new Error("banco fora"); } };
+    expect(
+      await escritaAlcancaAConversa(falha as never, ORG, AGENTE as never, "crm_add_case_note", { case_id: CASO_DE_B }),
+    ).toMatchObject({ permitido: false, motivo: "indisponivel" });
+  });
+});
+
+/**
+ * As leituras não passam pela ponte acima: cada uma aplica a régua no próprio handler.
+ * Leitura nova que receba conversa ou caso entra aqui com o ponto que a confere.
+ */
+const LEITURAS_QUE_CONFEREM: Record<string, string> = {
+  crm_get_conversation: "getConversationHandler",
+  crm_get_conversation_history: "listMessagesHandler",
+  crm_get_ai_agent_turn: "marcaPermite",
+  crm_get_human_case: "casosVisiveis",
+};
+
+it("toda leitura que recebe conversa ou caso por id tem o ponto que a confere declarado", () => {
+  const leituras = allTools
+    .filter((t) => t.category === "read")
+    .filter((t) => ["conversation_id", "case_id", "message_id", "proposal_id"].some((c) => c in t.inputSchema))
+    .map((t) => t.name);
+  expect(leituras.sort()).toEqual(Object.keys(LEITURAS_QUE_CONFEREM).sort());
+  for (const [nome, ponto] of Object.entries(LEITURAS_QUE_CONFEREM)) {
+    expect(String(getToolByName(nome)!.handler), nome).toContain(ponto);
+  }
 });
 
 describe("tarefa presa só ao NEGÓCIO (#4516)", () => {

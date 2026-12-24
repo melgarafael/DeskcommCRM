@@ -5998,6 +5998,9 @@ export const DICIONARIO: Traducoes = {
   "Nenhum aprendizado arquivado.": { es: "No hay aprendizajes archivados." },
   "Nenhum aviso em aberto": { es: "No hay avisos abiertos" },
   "Nenhum aviso resolvido": { es: "No hay avisos resueltos" },
+  "Nenhum aviso para você entre os mais recentes": { es: "No hay avisos para ti entre los más recientes" },
+  "Pode haver avisos mais antigos.": { es: "Puede haber avisos más antiguos." },
+  "Buscar avisos mais antigos": { es: "Buscar avisos más antiguos" },
   "Nenhuma conversa foi classificada por assunto. Os assuntos são os que você cadastra no roteador do seu número.": {
     es: "No se clasificó ninguna conversación por asunto. Los asuntos son los que registras en el enrutador de tu número.",
   },
@@ -14839,6 +14842,9 @@ export const DICIONARIO: Traducoes = {
   "Canal não encontrado.": { es: "Canal no encontrado." },
   "O WhatsApp respondeu, mas não conseguimos salvar o estado da conexão. Tente de novo; se repetir, veja o log do app com o código abaixo.": {
     es: "El WhatsApp respondió, pero no pudimos guardar el estado de la conexión. Vuelve a intentarlo; si se repite, revisa el registro de la app con el código de abajo.",
+  },
+  "Este contato já tem uma conversa em atendimento na equipe. Peça a um gerente para passá-la a você.": {
+    es: "Este contacto ya tiene una conversación en atención en el equipo. Pide a un gerente que te la pase.",
   },
   "Caso não encontrado.": { es: "Caso no encontrado." },
   "chave não encontrada nesta organização": { es: "clave no encontrada en esta organización" },

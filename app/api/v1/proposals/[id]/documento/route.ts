@@ -1,6 +1,7 @@
 // app/api/v1/proposals/[id]/documento/route.ts
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { ok, fail } from "@/lib/api/wrappers";
@@ -63,8 +64,8 @@ interface LinhaDaProposta {
   created_at: string;
 }
 
-async function buscarProposta(admin: Admin, orgId: string, id: string): Promise<LinhaDaProposta | null> {
-  const { data } = await admin
+async function buscarProposta(db: SupabaseClient, orgId: string, id: string): Promise<LinhaDaProposta | null> {
+  const { data } = await db
     .from("crm_proposals")
     .select("*")
     .eq("organization_id", orgId)
@@ -103,7 +104,8 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   const { id } = await ctx.params;
   const admin = createAdminClient();
 
-  const proposta = await buscarProposta(admin, authz.organizationId, id);
+  // Lida com o cliente de quem pede: a proposta segue a visibilidade do negócio e da conversa.
+  const proposta = await buscarProposta(authz.supabase, authz.organizationId, id);
   if (!proposta) return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
 
   const base = {
@@ -176,7 +178,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (!parsed.success) return fail("validation_failed", t("Campos inválidos."), 422, { requestId });
 
   const admin = createAdminClient();
-  const proposta = await buscarProposta(admin, authz.organizationId, id);
+  // Lida com o cliente de quem pede: a proposta segue a visibilidade do negócio e da conversa.
+  const proposta = await buscarProposta(authz.supabase, authz.organizationId, id);
   if (!proposta) return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
   // Achado do plano M6 que ficou sem dono: editar uma proposta já enviada
   // mudava a tela sem mudar o que o cliente recebeu.
