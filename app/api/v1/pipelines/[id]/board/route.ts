@@ -625,7 +625,7 @@ async function withAnexos(
 
 /**
  * Anexa o NOME DA EMPRESA do contato — só com o módulo Empresas e pessoas ligado (`crm_b2b`).
- * Três leituras por QUADRO, em lote, nunca por card; nenhuma quando o módulo está desligado ou o quadro
+ * Três leituras por QUADRO (quatro por token), em lote, nunca por card; nenhuma quando o módulo está desligado ou o quadro
  * não tem contato. Falha aqui NÃO derruba o quadro (é exibição, como o nome do dono): o card só fica sem a
  * empresa, e o motivo vai para o log sem dado pessoal. `organization_id` explícito em toda consulta: no
  * caminho do token o cliente é o admin.
@@ -634,6 +634,8 @@ async function withEmpresaDoContato(
   supabase: SupabaseClient,
   organizationId: string,
   leads: Lead[],
+  /** O cliente do token não traz a pessoa de contato pessoal, e o vínculo dela com a empresa não conta. */
+  porToken: boolean,
 ): Promise<{ leads: Lead[] }> {
   const contactIds = [...new Set(leads.map((l) => l.contact_id).filter((c): c is string => !!c))];
   if (contactIds.length === 0) return { leads };
@@ -652,7 +654,17 @@ async function withEmpresaDoContato(
   }
   const vivos = ((contatos.data ?? []) as ContatoComEmpresa[]).filter((c) => !c.is_anonymized);
 
-  const pessoas = [...new Set(vivos.map((c) => c.person_id).filter((p): p is string => !!p))];
+  let pessoas = [...new Set(vivos.map((c) => c.person_id).filter((p): p is string => !!p))];
+  if (porToken) {
+    const visiveis = await buscaEmLotes(pessoas, (lote) =>
+      supabase.from("people").select("id").eq("organization_id", organizationId).in("id", lote),
+    );
+    if (visiveis.error) {
+      logger.warn("[quadro] empresa do contato não lida (pessoas)", { organizationId, erro: visiveis.error.message });
+      return { leads };
+    }
+    pessoas = visiveis.data.map((p) => p.id as string);
+  }
   // `truncado` é ignorado de propósito: só faltaria a empresa em algum card, nunca um card.
   const vinculos = await lerPaginadoEmLotes<VinculoDaPessoa>(pessoas, (lote, inicio, fim, contar) =>
     supabase
@@ -1028,6 +1040,7 @@ async function responder(
     supabase,
     (pipeline as Pipeline).organization_id,
     leadsComScore.leads,
+    orgDoToken !== null,
   );
   const leadsComTarefas = await withTarefas(
     supabase,

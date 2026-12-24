@@ -190,7 +190,7 @@ export function ModoTvDoDesempenho({
                     {linha.nome ?? t("Sem nome")}
                   </span>
                   <span className="whitespace-nowrap text-base tabular-nums" data-ranking-vendas>
-                    {linha.vendas} {t("vendas")}
+                    {linha.vendas} {linha.vendas === 1 ? t("venda") : t("vendas")}
                   </span>
                   <span className="whitespace-nowrap text-base font-semibold tabular-nums" data-ranking-valor>
                     {formatValorDoNegocio(linha.centavos, tela.moeda)}
