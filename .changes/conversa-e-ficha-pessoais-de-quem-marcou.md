@@ -4,8 +4,8 @@ secao: corrigido
 titulo: Conversa e ficha pessoais são lidas só por quem as marcou
 ---
 
-A conversa e a ficha de um contato marcado como pessoal são lidas só por quem o marcou, em qualquer
-papel, inclusive o administrador da plataforma. Mensagens, notas, casos, propostas, telefones e
+Entre as pessoas que entram no sistema, a conversa e a ficha de um contato marcado como pessoal são
+lidas só por quem o marcou, em qualquer papel, inclusive o administrador da plataforma. Mensagens, notas, casos, propostas, telefones e
 avisos da Central ligados a ele seguem a mesma regra, assim como as buscas, a leitura do CPF e a
 junção de fichas, tanto para a ficha que fica quanto para a absorvida. A marca é gravada só pelos botões da ficha e da conversa
 ou pela API do contato.

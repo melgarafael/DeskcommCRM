@@ -202,7 +202,7 @@ export async function POST(req: NextRequest, ctx: Context): Promise<Response> {
 
   // Idempotente na PROVA, não nos efeitos: quem já era pessoal, e com dono,
   // não gera nova auditoria nem nova linha de timeline (recontar a história a cada clique
-  // duplicaria a prova sem fato novo) — mas os efeitos SEMPRE rodam, porque
+  // duplicaria a prova sem fato novo) — mas, para quem pode marcar, os efeitos SEMPRE rodam, porque
   // são condicionais e viram no-op quando já aplicados. Sem isso, uma falha no
   // meio dos efeitos deixaria a prova pela metade para sempre: a retentativa
   // bateria no "já é pessoal" e nunca completaria o que faltou.
