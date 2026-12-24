@@ -18,3 +18,5 @@ setor conta em um só — o primeiro por nome — para não somar em dobro. A TV
 mostra ainda o ranking de vendas do mês e a faixa «Hoje» com leads novos, leads
 passados pela IA, visitas, propostas e vendas. Os dados são sempre os da
 organização da sessão.
+
+Contribuição de @webtecnica (#6548).
