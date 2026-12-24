@@ -237,8 +237,9 @@ export interface RetornoDoCliente {
   estadoEDesteAtendimento: boolean;
   /**
    * O silêncio da IA veio de uma passagem do atendimento ANTERIOR. A reabertura
-   * o conserva (`fn_service_inbound`), e com ele a passagem para a fila seria
-   * recusada por `nao_elegivel`: quem toma a posse do menu precisa levantá-lo.
+   * o conserva (`fn_service_inbound`), e ele fica de pé enquanto o menu conduz:
+   * o menu só o ignora, e quem o levanta é a passagem para a fila, que o regrava
+   * (sem isso ela seria recusada por `nao_elegivel`).
    */
   silencioDoAnterior: boolean;
 }

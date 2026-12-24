@@ -83,19 +83,14 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
       return (mensagem as unknown as { status?: string | null } | null)?.status !== "failed";
     },
 
-    async liberaPosse({ metadata, silencioAnterior }) {
+    async liberaPosse({ metadata }) {
       // Só o dono da posse chega aqui (o perdedor nunca envia, logo nunca
       // libera), então a escrita não precisa de condição: ela devolve a
-      // conversa ao `metadata` de antes, sem a chave do menu — e devolve o
-      // silêncio que a posse levantou, senão a IA voltaria a falar numa conversa
-      // calada só porque o envio do menu falhou.
+      // conversa ao `metadata` de antes, sem a chave do menu.
       try {
         const { error } = await admin
           .from("conversations")
-          .update({
-            metadata,
-            ...(silencioAnterior !== undefined ? { bot_silenced_until: silencioAnterior } : {}),
-          })
+          .update({ metadata })
           .eq("organization_id", entrada.organizationId)
           .eq("id", entrada.conversationId);
         return !error;
@@ -104,7 +99,7 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
       }
     },
 
-    async tomaPosse({ metadata, estadoDescartado, limite, carimboDescartado, levantaSilencio }) {
+    async tomaPosse({ metadata, estadoDescartado, limite, carimboDescartado }) {
       // ── A TRAVA DA CORRIDA (#5137), e por que ela mora AQUI ──────────────
       //
       // Um UPDATE com o filtro no próprio jsonb: o PostgREST traduz o
@@ -143,14 +138,11 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
       const condicoes: CondicaoDaPosse[] = ["ausente", ...(estadoDescartado ? [estadoDescartado] : [])];
 
       const tentar = (condicao: CondicaoDaPosse) => {
-        const escrita = admin
+        const base = admin
           .from("conversations")
-          .update({ metadata, ...(levantaSilencio ? { bot_silenced_until: null } : {}) })
+          .update({ metadata })
           .eq("organization_id", entrada.organizationId)
           .eq("id", entrada.conversationId);
-        // Quem assumiu a conversa entre a leitura e esta escrita a silenciou de
-        // novo, e o silêncio de um dono não é do menu para levantar.
-        const base = levantaSilencio ? escrita.is("assigned_to_user_id", null) : escrita;
         return (
           condicao === "ausente"
             ? base.is("metadata->menu_de_atendimento", null)
@@ -197,7 +189,22 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
       return (mensagem as unknown as { status?: string | null } | null)?.status !== "failed";
     },
 
-    async passaParaFila({ chave }) {
+    async passaParaFila({ chave, silencioHerdado }) {
+      // O silêncio herdado só cai aqui, colado na passagem que o regrava
+      // (`infinity`). Sem dono, porque quem assumiu no meio já calou a conversa
+      // de novo, e o silêncio de um dono não é do menu para mexer.
+      const silencio = async (valor: string | null): Promise<boolean> => {
+        const { error } = await admin
+          .from("conversations")
+          .update({ bot_silenced_until: valor })
+          .eq("organization_id", entrada.organizationId)
+          .eq("id", entrada.conversationId)
+          .is("assigned_to_user_id", null);
+        return !error;
+      };
+      if (silencioHerdado !== undefined && !(await silencio(null))) {
+        return { ok: false, motivo: "silencio_nao_levantado" };
+      }
       const resultado = await triggerHandoff({
         organizationId: entrada.organizationId,
         conversationId: entrada.conversationId,
@@ -208,6 +215,9 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
         origem: "runtime_nativo",
         metadata: { menu_de_atendimento: true, chave },
       });
+      // A passagem não aconteceu: o silêncio volta, senão a IA responderia numa
+      // conversa que a main mantém calada depois de passada a um humano.
+      if (!resultado.triggered && silencioHerdado !== undefined) await silencio(silencioHerdado);
       return { ok: resultado.triggered, motivo: resultado.reason };
     },
 

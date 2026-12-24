@@ -132,9 +132,6 @@ export interface PortasDoMenu {
    * `carimboDescartado` acompanha `de_outro_atendimento`: é o `atualizado_em` do
    * estado do atendimento fechado, e a posse só casa se ele ainda for o gravado.
    *
-   * `levantaSilencio` tira, na MESMA escrita, o silêncio que sobrou da passagem
-   * do atendimento anterior, e só se a conversa continuar sem dono.
-   *
    * `{ ok: false, motivo: "menu_em_disputa" }` = outra entrada chegou primeiro.
    * Quem perde NÃO manda menu: cai no comportamento normal da entrada. Sem esta
    * trava, duas mensagens diferentes da mesma conversa decidiam as duas enviar
@@ -146,28 +143,33 @@ export interface PortasDoMenu {
     estadoDescartado: EstadoDescartado | null;
     limite: string;
     carimboDescartado: string | null;
-    levantaSilencio: boolean;
   }) => Promise<{ ok: true } | { ok: false; motivo: string }>;
   /**
    * Devolve a posse quando o envio falhou (best-effort).
    *
    * A posse já gravou `aguardando`; sem o menu enviado, esse estado mentiria que
    * o cliente recebeu uma lista. Removê-lo devolve a conversa ao estado de
-   * antes, e a próxima mensagem pode tentar de novo. `silencioAnterior` devolve
-   * o silêncio que a posse levantou; ausente = a posse não mexeu nele.
+   * antes, e a próxima mensagem pode tentar de novo.
    */
-  liberaPosse: (p: {
-    metadata: Record<string, unknown>;
-    silencioAnterior?: string;
-  }) => Promise<boolean>;
+  liberaPosse: (p: { metadata: Record<string, unknown> }) => Promise<boolean>;
   /** Arquivo que já existe, por URL. */
   enviaArquivo: (p: {
     mediaUrl: string;
     legenda: string | null;
     chave: string;
   }) => Promise<boolean>;
-  /** Passa a conversa para o atendimento humano (a fila, sem dono). */
-  passaParaFila: (p: { chave: string }) => Promise<{ ok: boolean; motivo?: string }>;
+  /**
+   * Passa a conversa para o atendimento humano (a fila, sem dono).
+   *
+   * `silencioHerdado` é o silêncio da passagem do atendimento ANTERIOR, que o
+   * menu deixou de pé. A régua da passagem recusa conversa calada
+   * (`nao_elegivel`), então a porta o levanta logo antes dela e o devolve se ela
+   * não passar: o silêncio só cai na ação que o põe de volta.
+   */
+  passaParaFila: (p: {
+    chave: string;
+    silencioHerdado?: string;
+  }) => Promise<{ ok: boolean; motivo?: string }>;
   /** Grava o setor escolhido na conversa. Não a passa para ninguém. */
   defineSetor: (p: { sectorId: string; chave: string }) => Promise<{ ok: boolean; motivo?: string }>;
   /** Atribui a conversa a uma pessoa. */
@@ -419,19 +421,28 @@ export async function atenderMenuSemIa(
   // sobre o atendimento ATUAL. `null` = opção desligada ou conversa que nunca
   // foi fechada: tudo abaixo segue exatamente como sem a opção.
   const retorno = menu?.voltar_apos_fechamento === true ? lerRetornoDoCliente(conversa) : null;
-  const levantaSilencio =
+  const estadoLido = lerEstadoDoMenu(conversa.metadata, agora);
+
+  // O silêncio herdado da passagem anterior FICA de pé enquanto o menu conduz:
+  // a main mantém calada a conversa que a IA passou a um humano
+  // (`fn_service_status`), e qualquer saída do menu que não passa a conversa a
+  // ninguém (arquivo, fila indisponível, menu sem resposta, entrada que perdeu
+  // a posse) devolve a mensagem à IA. O menu só o IGNORA na primeira mensagem
+  // deste atendimento e enquanto o estado dele, deste atendimento, está vivo e
+  // não concluiu; quem o levanta é a passagem para a fila, que o regrava.
+  const menuSobSilencioHerdado =
     retorno !== null &&
-    retorno.primeiraMensagem &&
     retorno.silencioDoAnterior &&
-    (conversa.bot_silenced_until ?? null) !== null;
+    (retorno.primeiraMensagem ||
+      (retorno.estadoEDesteAtendimento && estadoLido !== null && estadoLido.estado !== "concluido"));
+  const silencioHerdado = menuSobSilencioHerdado ? (conversa.bot_silenced_until ?? null) : null;
 
   const disponivel = conversaDisponivel(
-    levantaSilencio ? { ...conversa, bot_silenced_until: null } : conversa,
+    menuSobSilencioHerdado ? { ...conversa, bot_silenced_until: null } : conversa,
     agora,
   );
   if (!disponivel.livre) return { tratado: false, motivo: disponivel.motivo };
 
-  const estadoLido = lerEstadoDoMenu(conversa.metadata, agora);
   const estadoDoAnterior = retorno !== null && !retorno.estadoEDesteAtendimento ? estadoLido : null;
   const estado = estadoDoAnterior ? null : estadoLido;
   /**
@@ -501,7 +512,10 @@ export async function atenderMenuSemIa(
 
   const passarParaFila = async (sufixo: string): Promise<boolean> => {
     try {
-      const resultado = await portas.passaParaFila({ chave: chave(sufixo) });
+      const resultado = await portas.passaParaFila({
+        chave: chave(sufixo),
+        ...(silencioHerdado !== null ? { silencioHerdado } : {}),
+      });
       if (!resultado.ok) {
         log.warn("[menu-de-atendimento] passagem para a fila recusada", {
           organization_id: entrada.organizationId,
@@ -618,7 +632,6 @@ export async function atenderMenuSemIa(
           estadoDescartado,
           limite,
           carimboDescartado: estadoDoAnterior?.atualizado_em ?? null,
-          levantaSilencio,
         });
         if (!posse.ok) {
           log.info("[menu-de-atendimento] outra entrada tomou o menu — esta segue o fluxo", {
@@ -632,12 +645,7 @@ export async function atenderMenuSemIa(
 
         const enviou = await responder(renderizarMenu(menu), "menu");
         if (!enviou) {
-          await portas.liberaPosse({
-            metadata: comEstadoDoMenu(conversa.metadata, null),
-            ...(levantaSilencio && conversa.bot_silenced_until
-              ? { silencioAnterior: conversa.bot_silenced_until }
-              : {}),
-          });
+          await portas.liberaPosse({ metadata: comEstadoDoMenu(conversa.metadata, null) });
           return { tratado: false, motivo: "envio_falhou" };
         }
         log.info("[menu-de-atendimento] menu enviado", {

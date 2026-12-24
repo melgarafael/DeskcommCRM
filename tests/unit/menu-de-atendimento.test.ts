@@ -728,14 +728,23 @@ describe("o cliente que volta depois do atendimento fechado", () => {
       estado: "aguardando",
       atendimento: REABERTA.service_started_at,
     });
-    // O silêncio era da passagem anterior. Com ele de pé, `triggerHandoff`
-    // recusaria a passagem desta escolha por `nao_elegivel`.
-    expect(linhaDaConversa(registro).bot_silenced_until).toBeNull();
+    // O silêncio da passagem anterior continua de pé enquanto o menu conduz:
+    // qualquer saída que não passe a conversa a ninguém a devolve calada.
+    expect(linhaDaConversa(registro).bot_silenced_until).toBe("infinity");
 
     // O envio carimba a saída, como em produção; a escolha ainda é do menu.
     linhaDaConversa(registro).last_outbound_at = new Date().toISOString();
+    // Com o silêncio de pé, `triggerHandoff` recusaria por `nao_elegivel`: ele só
+    // cai colado na passagem, que o regrava.
+    let silencioNaPassagem: unknown = "não chamado";
+    triggerHandoff.mockImplementationOnce(async () => {
+      silencioNaPassagem = linhaDaConversa(registro).bot_silenced_until;
+      linhaDaConversa(registro).bot_silenced_until = "infinity";
+      return { triggered: true, reason: "requested_human" };
+    });
     await passar(registro, { messageId: "msg-21", texto: "2" });
     expect(triggerHandoff).toHaveBeenCalledTimes(1);
+    expect(silencioNaPassagem).toBeNull();
     expect(estadoGravado(registro)).toMatchObject({ estado: "concluido", desfecho: "fila:2" });
     expect(despachouIA(registro)).toBe(false);
 
@@ -815,7 +824,7 @@ describe("o cliente que volta depois do atendimento fechado", () => {
     expect(menusEnviados()).toHaveLength(1);
   });
 
-  it("⭐ envio do menu FALHOU na volta: o silêncio que a posse levantou é devolvido", async () => {
+  it("⭐ envio do menu FALHOU na volta: o silêncio continua de pé", async () => {
     const registro = db({ menu: MENU_QUE_VOLTA, escrita: REABERTA, metadata: ESTADO_DO_ANTERIOR });
     vi.mocked(sendMessageHandler).mockResolvedValueOnce({ status: "failed" } as Awaited<ReturnType<typeof sendMessageHandler>>);
 
@@ -825,6 +834,58 @@ describe("o cliente que volta depois do atendimento fechado", () => {
 
     await passar(registro, { messageId: "msg-21", texto: "oi?" });
     expect(menusEnviados()).toHaveLength(1);
+  });
+
+  it("⭐ na volta, a opção de ARQUIVO deixa a conversa calada como a passagem anterior a deixou", async () => {
+    const registro = db({ menu: MENU_QUE_VOLTA, escrita: REABERTA, metadata: ESTADO_DO_ANTERIOR });
+    await passar(registro, { messageId: "msg-20", texto: "oi, voltei" });
+    linhaDaConversa(registro).last_outbound_at = new Date().toISOString();
+
+    await passar(registro, { messageId: "msg-21", texto: "1" });
+
+    expect(enviados.some((e) => e.mediaUrl === "https://exemplo.com/tabela.pdf")).toBe(true);
+    expect(estadoGravado(registro)).toMatchObject({ estado: "concluido", desfecho: "arquivo:1" });
+    // A main mantém calada a conversa que a IA passou a um humano
+    // (`fn_service_status`); o arquivo não passa a ninguém e não muda isso.
+    expect(linhaDaConversa(registro).bot_silenced_until).toBe("infinity");
+    expect(triggerHandoff).not.toHaveBeenCalled();
+  });
+
+  it("⭐ na volta, menu SEM RESPOSTA há 25 h: a mensagem seguinte encontra a conversa calada", async () => {
+    const registro = db({ menu: MENU_QUE_VOLTA, escrita: REABERTA, metadata: ESTADO_DO_ANTERIOR });
+    await passar(registro, { messageId: "msg-20", texto: "oi, voltei" });
+    linhaDaConversa(registro).last_outbound_at = new Date().toISOString();
+    expect(menusEnviados()).toHaveLength(1);
+
+    // O atendimento não fecha por inatividade, então o carimbo do estado ainda
+    // casa com este atendimento; só a validade de 24 h venceu.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(Date.now() + 25 * HORA));
+      await passar(registro, { messageId: "msg-21", texto: "alguém aí?" });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(menusEnviados()).toHaveLength(1);
+    // A mensagem já não é resposta ao menu e segue para a IA: quem a barra é o
+    // silêncio, que o worker lê (`silencioVigente`). Ele tem de estar de pé.
+    expect(linhaDaConversa(registro).bot_silenced_until).toBe("infinity");
+  });
+
+  it("⭐ na volta, FILA INDISPONÍVEL: o silêncio levantado para a passagem é devolvido", async () => {
+    const registro = db({ menu: MENU_QUE_VOLTA, escrita: REABERTA, metadata: ESTADO_DO_ANTERIOR });
+    await passar(registro, { messageId: "msg-20", texto: "oi, voltei" });
+    linhaDaConversa(registro).last_outbound_at = new Date().toISOString();
+    triggerHandoff.mockResolvedValue({ triggered: false, reason: "nao_elegivel:allowlist" });
+
+    await passar(registro, { messageId: "msg-21", texto: "2" });
+
+    // A opção e a queda para humano tentaram as duas, e as duas foram recusadas.
+    expect(triggerHandoff).toHaveBeenCalledTimes(2);
+    expect(enviados.at(-1)?.body).toContain("não consegui te encaminhar");
+    expect(estadoGravado(registro)).toMatchObject({ estado: "concluido", desfecho: "fila_indisponivel" });
+    expect(linhaDaConversa(registro).bot_silenced_until).toBe("infinity");
   });
 
   it("relógio do canal adiantado: o estado recém-gravado não é lido como do atendimento anterior", async () => {
