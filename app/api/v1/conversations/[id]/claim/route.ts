@@ -17,6 +17,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
+import { agendarAvisoDeQuemAtende } from "@/lib/atendimento/avisar-quem-atende";
 import { assumirConversaComEfeitos } from "@/lib/inbox/assumir-conversa";
 import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
@@ -67,6 +68,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   });
   if (error) return fail("internal_error", error.message, 500, { requestId });
   if (!conv) return fail("state_conflict", t("Outro atendente já assumiu."), 409, { requestId });
+
+  agendarAvisoDeQuemAtende({
+    organizationId: authz.org.orgId,
+    conversationId: conv.id,
+    atendenteId: user.id,
+    requestId,
+  });
 
   return ok(conv, { requestId });
 }

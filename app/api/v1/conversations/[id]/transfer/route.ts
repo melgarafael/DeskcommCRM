@@ -18,6 +18,7 @@ import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { audit, isServiceRoleConfigured } from "@/lib/audit";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { extractBearer } from "@/lib/mcp/auth";
+import { agendarAvisoDeQuemAtende } from "@/lib/atendimento/avisar-quem-atende";
 import { registrarTrocaDeComando } from "@/lib/inbox/atividade-de-comando";
 import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
@@ -199,6 +200,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
           }
         : {}),
     },
+  });
+
+  agendarAvisoDeQuemAtende({
+    organizationId: orgId,
+    conversationId: conv.id,
+    atendenteId: input.to_user_id,
+    requestId,
   });
 
   return ok(conv, { requestId });
