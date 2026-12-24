@@ -99700,6 +99700,100 @@ notify pgrst, 'reload schema';
 create index if not exists passagens_por_data
   on public.passagens_de_atendimento (organization_id, criado_em);
 
+-- A MESMA visibilidade, resolvida uma vez por consulta. `fn_role_at_least` e
+-- `fn_can_view_conversation` rodavam por linha (cerca de 1 ms cada passagem), e a tela de Uso
+-- passava do limite de tempo do banco com alguns milhares de passagens. O predicado de dentro
+-- é `fn_can_view_conversation` escrita em conjunto, e NÃO pode sair: a policy de
+-- `conversations` admite também participante e colega de setor, que não leem o briefing.
+-- Gate: tests/invariants/passagens-policy-segue-a-conversa.test.ts.
+alter policy tenant_isolation_passagens_de_atendimento_select
+  on public.passagens_de_atendimento
+  using (
+    organization_id in (
+      select m.org from public.fn_user_org_ids() as m(org)
+       where public.fn_role_at_least(m.org, 'agent')
+    )
+    and exists (
+      select 1
+        from public.conversations c
+       where c.organization_id = passagens_de_atendimento.organization_id
+         and c.id = passagens_de_atendimento.conversation_id
+         and (
+           (select public.fn_is_platform_admin())
+           or c.organization_id in (
+             select s.organization_id from public.fn_conversation_scope() s where s.org_wide_read
+           )
+           or (
+             c.assigned_to_user_id = (select auth.uid())
+             and c.organization_id in (select s.organization_id from public.fn_conversation_scope() s)
+           )
+           or (
+             c.assigned_to_user_id is null
+             and c.organization_id in (
+               select s.organization_id from public.fn_conversation_scope() s where s.sees_unassigned
+             )
+           )
+         )
+    )
+  );
+
+-- A data em que o registro começou é fato da EMPRESA, não de quem olha. Com a RLS, o
+-- atendente que não vê a primeira passagem (de um colega) compararia os sinais antigos que
+-- alcança com a primeira linha que ELE alcança, e a tela avisaria uma falta que não existe.
+-- Por isso os dois lados da comparação moram aqui, sobre o mesmo conjunto. Sai só a data:
+-- nenhuma contagem, nenhuma linha, nada de quem é o contato ou a conversa.
+create or replace function public.fn_passagens_registro_desde(
+  p_org uuid,
+  p_desde timestamptz,
+  p_ate timestamptz
+)
+returns timestamptz
+  language sql
+  stable
+  security definer
+  set search_path = ''
+as $$
+  with registro as (
+    select min(p.criado_em) as desde
+      from public.passagens_de_atendimento p
+     where p.organization_id = p_org
+  ),
+  sinal_antigo as (
+    select least(
+      (select min(e.created_at) from public.event_log e
+        where e.organization_id = p_org and e.event_type = 'ai.handoff_triggered'
+          and e.created_at >= p_desde and e.created_at < p_ate),
+      -- O alerta de resposta retida pelo teto de envio usa o mesmo `kind` sem haver passagem.
+      -- Os títulos vêm de lib/agent-engine/agent/fim/titulos-do-teto.ts.
+      (select min(i.created_at) from public.agent_inbox_items i
+        where i.organization_id = p_org and i.kind = 'handoff'
+          and i.title not like 'Lead com % represado pelo cap de envio%'
+          and i.created_at >= p_desde and i.created_at < p_ate),
+      (select min(a.performed_at) from public.crm_lead_activities a
+        where a.organization_id = p_org and a.type = 'handoff_triggered'
+          and a.performed_at >= p_desde and a.performed_at < p_ate)
+    ) as em
+  )
+  -- Folga de 5 minutos: na MESMA passagem, a atividade e o evento são gravados instantes
+  -- antes da linha do registro, e a primeira passagem de uma empresa nova não é passado.
+  select case
+           when r.desde is null and s.em is not null then p_ate
+           when s.em < r.desde - interval '5 minutes' then r.desde
+         end
+    from registro r, sinal_antigo s
+   -- Sem pessoa na sessão é o servidor (`anon` não executa); pessoa, só da própria empresa.
+   where auth.uid() is null
+      or p_org in (select public.fn_user_org_ids());
+$$;
+
+comment on function public.fn_passagens_registro_desde(uuid, timestamptz, timestamptz) is
+  'Desde quando a conta de passagens vale, só quando [p_desde, p_ate) tem sinal antigo anterior ao registro; nulo fora disso e para quem não é da organização. security definer porque a data é da organização, não de quem olha; devolve só a data.';
+
+revoke execute on function public.fn_passagens_registro_desde(uuid, timestamptz, timestamptz)
+  from public, anon;
+grant  execute on function public.fn_passagens_registro_desde(uuid, timestamptz, timestamptz)
+  to authenticated, service_role;
+
 create or replace function public.fn_passagens_para_pessoa(
   p_org uuid,
   p_desde timestamptz,
@@ -99718,37 +99812,11 @@ as $$
        and p.criado_em >= p_desde
        and p.criado_em < p_ate
      group by 1
-  ),
-  registro as (
-    select min(p.criado_em) as desde
-      from public.passagens_de_atendimento p
-     where p.organization_id = p_org
-  ),
-  sinal_antigo as (
-    select least(
-      (select min(e.created_at) from public.event_log e
-        where e.organization_id = p_org and e.event_type = 'ai.handoff_triggered'
-          and e.created_at >= p_desde and e.created_at < p_ate),
-      (select min(i.created_at) from public.agent_inbox_items i
-        where i.organization_id = p_org and i.kind = 'handoff'
-          and i.created_at >= p_desde and i.created_at < p_ate),
-      (select min(a.performed_at) from public.crm_lead_activities a
-        where a.organization_id = p_org and a.type = 'handoff_triggered'
-          and a.performed_at >= p_desde and a.performed_at < p_ate)
-    ) as em
   )
   select jsonb_build_object(
     'total', (select coalesce(sum(d.n), 0) from por_dia d),
     'por_dia', (select coalesce(jsonb_object_agg(d.dia::text, d.n), '{}'::jsonb) from por_dia d),
-    -- Folga de 5 minutos: na MESMA passagem, a atividade e o evento são gravados instantes
-    -- antes da linha do registro, e a primeira passagem de uma empresa nova não é passado.
-    'registro_desde', (
-      select case
-               when r.desde is null and s.em is not null then p_ate
-               when s.em < r.desde - interval '5 minutes' then r.desde
-             end
-        from registro r, sinal_antigo s
-    )
+    'registro_desde', public.fn_passagens_registro_desde(p_org, p_desde, p_ate)
   );
 $$;
 

@@ -11,8 +11,9 @@ Medido no código em setembro de 2026 (v1.17.0). Nomes de tabela e coluna são o
 | Evolução da IA | `agent_inbox_items.kind = 'handoff'` (motor atual) **mais** `event_log.event_type = 'ai.handoff_triggered'` (runtime legado) |
 | Desempenho › Atrito | a mesma conta de Uso (`fn_passagens_para_pessoa`) |
 
-Régua deste guia: **somar `agent_inbox_items` (motor atual) e `event_log` (legado)**, como a
-Evolução faz — e declarar. Handoff **não tem `agent_id`**: a atribuição por agente é um proxy pelo
+Régua deste guia: **`fn_passagens_para_pessoa(p_org, p_desde, p_ate)`**, um por episódio, a partir do
+registro `passagens_de_atendimento` — nunca a soma de aviso e evento, que conta a mesma passagem mais de
+uma vez. Se ela devolver `registro_desde`, declare: antes dessa data a conta não existe. Handoff **não tem `agent_id`**: a atribuição por agente é um proxy pelo
 agente atual da conversa (`conversations.active_ai_agent_id`), que pode ter mudado depois.
 
 ## "Ganhou" e "perdeu"
