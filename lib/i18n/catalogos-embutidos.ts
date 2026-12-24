@@ -15,9 +15,11 @@ import type { Idioma } from "./idiomas";
 import en from "./traducoes/en.json";
 import fr from "./traducoes/fr.json";
 import ptPT from "./traducoes/pt-PT.json";
+import uk from "./traducoes/uk.json";
 
 export const CATALOGOS_EMBUTIDOS: Partial<Record<Idioma, Readonly<Record<string, string>>>> = {
   en,
   fr,
   "pt-PT": ptPT,
+  uk,
 };
