@@ -53,6 +53,11 @@ interface Props {
    * próprio id.
    */
   nomes?: Record<string, string>;
+  /**
+   * A página não conseguiu ler todos os itens citados: o que falta em `nomes`
+   * pode existir, então aparece pelo id, nunca como "item que não existe mais".
+   */
+  nomesIncompletos?: boolean;
   /** A publicação foi recusada porque o rascunho mudou com a caixa aberta. */
   rascunhoMudou?: boolean;
   /**
@@ -250,6 +255,7 @@ export function PublishConfirmDialog({
   onConfirm,
   isPending,
   nomes,
+  nomesIncompletos,
   rascunhoMudou,
   rascunhoChegando,
 }: Props) {
@@ -261,7 +267,7 @@ export function PublishConfirmDialog({
     (campo) => textoEstavel(comparavel(campo, antes[campo])) !== textoEstavel(comparavel(campo, depois[campo])),
   );
   const nomePara = (campo: Campo) => (id: string) =>
-    nomes?.[id] ?? (RESOLVIDOS_PELA_PAGINA.has(campo) ? t("item que não existe mais") : id);
+    nomes?.[id] ?? (RESOLVIDOS_PELA_PAGINA.has(campo) && !nomesIncompletos ? t("item que não existe mais") : id);
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>

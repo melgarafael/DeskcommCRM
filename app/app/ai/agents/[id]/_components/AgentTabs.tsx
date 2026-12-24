@@ -26,6 +26,8 @@ interface Props {
   funisArquivadosMarcados?: FunilDaResposta[];
   /** Fluxos de follow-up que as versões da tela citam — ver `AgentForm`. */
   fluxosCitados?: Array<{ id: string; name: string }>;
+  /** A leitura dos itens citados falhou — ver `AgentForm`. */
+  citadosIncompletos?: boolean;
   cobertura?: CoberturaPorFunil;
   /**
    * Funil de entrada por número (#4921) — ver `AgentForm`. Obrigatório aqui (a
@@ -105,6 +107,7 @@ export function AgentTabs(props: Props) {
           funis={props.funis}
           funisArquivadosMarcados={props.funisArquivadosMarcados}
           fluxosCitados={props.fluxosCitados}
+          citadosIncompletos={props.citadosIncompletos}
           cobertura={props.cobertura}
           funilDeEntradaPorNumero={props.funilDeEntradaPorNumero}
           numerosDoRoteador={props.numerosDoRoteador}

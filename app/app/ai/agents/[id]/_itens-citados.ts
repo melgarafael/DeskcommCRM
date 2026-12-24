@@ -20,12 +20,16 @@
  *
  * Toda leitura filtra a empresa: o id dentro da versão é só texto, e o nome de um
  * item de outra empresa nunca pode aparecer nesta tela. O que não volta de jeito
- * nenhum foi apagado; a caixa diz "item que não existe mais".
+ * nenhum foi apagado; a caixa diz "item que não existe mais". Se uma leitura
+ * FALHAR, `leituraFalhou` avisa e a caixa mostra o id: dizer "não existe mais"
+ * de quem só não foi lido seria afirmar algo falso.
  *
  * Só vai ao banco quando FALTA algum id: no caminho comum (nada arquivado citado,
  * nenhum fluxo) não há ida extra.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { logger } from "@/lib/logger";
 
 import type { FunilDaResposta } from "@/hooks/pipelines/usePipelines";
 import type { LinhaDaVersao } from "@/lib/ai/agents/linha-da-versao";
@@ -38,6 +42,8 @@ export interface ItensCitados {
   funis: FunilDaResposta[];
   materiais: MaterialDoAcervo[];
   fluxos: Array<{ id: string; name: string }>;
+  /** Alguma das leituras falhou: o que não voltou pode existir. */
+  leituraFalhou: boolean;
 }
 
 /** Os ids que alguma versão cita num campo, menos os que a lista viva já traz. */
@@ -94,7 +100,16 @@ export async function itensCitadosForaDaListaViva(
       : null,
   ]);
 
+  const erros = [funisRes?.error, materiaisRes?.error, fluxosRes?.error].filter(Boolean);
+  if (erros.length) {
+    logger.warn("[ai/agents] não consegui ler os itens citados pelas versões — a caixa de publicar mostra o id", {
+      organization_id: organizationId,
+      erros: erros.map((e) => e?.message),
+    });
+  }
+
   return {
+    leituraFalhou: erros.length > 0,
     funis: (funisRes?.data ?? []) as unknown as FunilDaResposta[],
     materiais: (materiaisRes?.data ?? []) as unknown as MaterialDoAcervo[],
     fluxos: (fluxosRes?.data ?? []) as Array<{ id: string; name: string }>,

@@ -261,6 +261,7 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         funis={funis}
         funisArquivadosMarcados={funisArquivadosMarcados}
         fluxosCitados={citados.fluxos}
+        citadosIncompletos={citados.leituraFalhou}
         cobertura={cobertura}
         funilDeEntradaPorNumero={funilDeEntradaPorNumero}
         numerosDoRoteador={numerosDoRoteador}

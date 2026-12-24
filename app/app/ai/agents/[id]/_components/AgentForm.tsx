@@ -209,6 +209,8 @@ type Props = (EditProps | CreateProps) & {
   funisArquivadosMarcados?: FunilDaResposta[];
   /** Os fluxos de follow-up que as versões da tela citam, para a caixa de publicar nomeá-los. */
   fluxosCitados?: Array<{ id: string; name: string }>;
+  /** A leitura dos itens citados falhou: a caixa de publicar não afirma que o que falta foi apagado. */
+  citadosIncompletos?: boolean;
   /** Quanto de cada funil o assistente sabe percorrer (spec 17 passo 4). */
   cobertura?: CoberturaPorFunil;
   /**
@@ -2414,6 +2416,7 @@ export function AgentForm(props: Props) {
             },
             t,
           )}
+          nomesIncompletos={props.citadosIncompletos}
           rascunhoMudou={rascunhoMudou}
           rascunhoChegando={atualizando}
         />

@@ -37,7 +37,7 @@ const FLUXO = "0b0b6968-0000-4000-8000-0000000000f1";
 type Linha = Record<string, unknown> & { id: string; organization_id: string };
 
 /** Um banco que devolve só o que a consulta filtrou: quem esquece um filtro recebe a mais. */
-function bancoFalso() {
+function bancoFalso(tabelaQueFalha?: string) {
   const tabelas: Record<string, Linha[]> = {
     crm_pipelines: [
       { id: FUNIL_ARQUIVADO, organization_id: EMPRESA, name: "Retorno", is_archived: true },
@@ -63,8 +63,15 @@ function bancoFalso() {
           linhas = linhas.filter((l) => valores.includes(l[coluna]));
           return consulta;
         },
-        then: (ok: (r: { data: Linha[]; error: null }) => unknown, falha?: (e: unknown) => unknown) =>
-          Promise.resolve({ data: linhas, error: null }).then(ok, falha),
+        then: (
+          ok: (r: { data: Linha[] | null; error: { message: string } | null }) => unknown,
+          falha?: (e: unknown) => unknown,
+        ) =>
+          Promise.resolve(
+            tabela === tabelaQueFalha
+              ? { data: null, error: { message: "canceling statement due to statement timeout" } }
+              : { data: linhas, error: null },
+          ).then(ok, falha),
       };
       return consulta;
     },
@@ -128,8 +135,12 @@ const RASCUNHO: AgentVersionRow = {
 };
 
 /** O que a página faz: a busca dos citados, o mapa de nomes, a caixa. */
-async function abrirACaixa(publicada: AgentVersionRow, rascunho: AgentVersionRow = RASCUNHO) {
-  const banco = bancoFalso();
+async function abrirACaixa(
+  publicada: AgentVersionRow,
+  rascunho: AgentVersionRow = RASCUNHO,
+  tabelaQueFalha?: string,
+) {
+  const banco = bancoFalso(tabelaQueFalha);
   const citados = await itensCitadosForaDaListaViva(
     banco.cliente,
     EMPRESA,
@@ -157,6 +168,7 @@ async function abrirACaixa(publicada: AgentVersionRow, rascunho: AgentVersionRow
       onConfirm={() => {}}
       isPending={false}
       nomes={nomes}
+      nomesIncompletos={citados.leituraFalhou}
     />,
   );
   return { citados, nomes, consultas: banco.consultas, texto: screen.getByTestId("o-que-muda").textContent ?? "" };
@@ -194,6 +206,16 @@ describe("a caixa de publicar nomeia o que saiu da versão publicada", () => {
     expect(nomes[FUNIL_DA_OUTRA_EMPRESA]).toBeUndefined();
     expect(texto).not.toContain("Funil secreto da outra empresa");
     expect(texto).toContain("Funis:− item que não existe mais");
+  });
+
+  it("leitura que falha mostra o id: nunca afirma que um item que só não foi lido não existe mais", async () => {
+    const { citados, texto } = await abrirACaixa(PUBLICADA, RASCUNHO, "crm_pipelines");
+
+    expect(citados.leituraFalhou).toBe(true);
+    expect(texto).toContain(`Funis:− ${FUNIL_ARQUIVADO}`);
+    expect(texto).not.toContain("item que não existe mais");
+    // As outras leituras seguem valendo.
+    expect(texto).toContain("Materiais que ele consulta:− Política antiga (arquivado no acervo)");
   });
 
   it("sem nada fora da lista viva, a página não vai ao banco", async () => {
