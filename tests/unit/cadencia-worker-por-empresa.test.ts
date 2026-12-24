@@ -81,7 +81,11 @@ interface InscricaoFalsa {
  * Um banco falso com DUAS inscrições, de duas empresas, na mesma fila — é a
  * forma de a rodada provar que pular uma não custa a outra.
  */
-function bancada(opcoes: { settingsDaDesligada?: unknown } = {}) {
+function bancada(opcoes: {
+  settingsDaDesligada?: unknown;
+  falhaNoRegistroDaPrimeiraInscricao?: boolean;
+  tentativasDaPrimeiraInscricao?: number;
+} = {}) {
   const inscricoes: InscricaoFalsa[] = [ORG_LIGADA, ORG_DESLIGADA].map((org, i) => ({
     id: id(i + 1),
     organization_id: org,
@@ -94,7 +98,7 @@ function bancada(opcoes: { settingsDaDesligada?: unknown } = {}) {
     aberturas: 0,
     aberturas_ultimo_email: 0,
     emails_enviados: 0,
-    tentativas: 0,
+    tentativas: i === 0 ? opcoes.tentativasDaPrimeiraInscricao ?? 0 : 0,
     inscrito_por: null,
     rastreio_consentido: false,
     envio_pendente_passo_id: null,
@@ -154,6 +158,9 @@ function bancada(opcoes: { settingsDaDesligada?: unknown } = {}) {
       }
       if (tabela === "contacts") {
         const contato = String(filtros.find(([campo]) => campo === "id")?.[1] ?? "");
+        if (opcoes.falhaNoRegistroDaPrimeiraInscricao && contato === id(20)) {
+          return { data: null, error: { message: "synthetic contact read failure" } };
+        }
         return {
           data: {
             email: `contato-${contato}@synthetic.test`,
@@ -176,6 +183,9 @@ function bancada(opcoes: { settingsDaDesligada?: unknown } = {}) {
         if (!patch) return { data: [...inscricoes], error: null };
         const alvo = inscricoes.find((i) => filtros.every(([campo, valor]) => (i as unknown as Record<string, unknown>)[campo] === valor));
         if (!alvo) return { data: null, error: null };
+        if (opcoes.falhaNoRegistroDaPrimeiraInscricao && alvo.id === id(1)) {
+          return { data: null, error: { message: "synthetic enrollment write failure" } };
+        }
         Object.assign(alvo, patch);
         return { data: { id: alvo.id }, error: null };
       }
@@ -297,6 +307,35 @@ describe("cadencia-worker — o piso do módulo por empresa (#4871)", () => {
     expect(resultado.emailsEnviados).toBe(0);
     expect(b.inscricao(ORG_LIGADA).emails_enviados).toBe(0);
     expect(b.inscricao(ORG_DESLIGADA).emails_enviados).toBe(0);
+  });
+
+  it.each([0, 2])("processes the rest of the claimed batch when recording the first enrollment failure fails (attempts=%s)", async (tentativas) => {
+    const b = bancada({
+      settingsDaDesligada: { cadencias: { enabled: true } },
+      falhaNoRegistroDaPrimeiraInscricao: true,
+      tentativasDaPrimeiraInscricao: tentativas,
+    });
+
+    await expect(processarCadencias(b.admin, agora, "synthetic")).rejects.toThrow(
+      "cadencia_progress_write_failed",
+    );
+
+    expect(b.inscricao(ORG_LIGADA)).toMatchObject({
+      status: "ativa",
+      tentativas,
+      processamento_id: id(90),
+      emails_enviados: 0,
+      envio_pendente_passo_id: null,
+    });
+    expect(b.inscricao(ORG_DESLIGADA)).toMatchObject({
+      status: "concluida",
+      emails_enviados: 1,
+      processamento_id: null,
+    });
+    expect(mocks.enviar).toHaveBeenCalledTimes(1);
+    expect(mocks.enviar.mock.calls[0]?.[0]).toMatchObject({
+      to: `contato-${ORG_DESLIGADA}@synthetic.test`,
+    });
   });
 
   it("controle positivo: as duas empresas ligadas recebem na MESMA rodada", async () => {
