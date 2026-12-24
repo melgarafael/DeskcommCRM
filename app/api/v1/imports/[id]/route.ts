@@ -15,6 +15,13 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
+/** Os dados são de uma pessoa, e nenhuma ficha diz qual. A linha só de empresa não entra aqui. */
+function semFicha(linha: { contact_id: string | null; normalized_data: unknown }): boolean {
+  if (linha.contact_id) return false;
+  const dados = linha.normalized_data as { phone?: unknown; email?: unknown } | null;
+  return !dados || Boolean(dados.phone || dados.email);
+}
+
 /**
  * GET /api/v1/imports/[id] — um lote da org e as linhas dele.
  *
@@ -23,7 +30,7 @@ type Ctx = { params: Promise<{ id: string }> };
  * pelo id do path sozinho.
  *
  * O token não lê linha de contato pessoal: ela sai da lista e das contagens. A linha
- * que ficou de fora por já existir uma ficha não diz qual é, então sai sem os dados.
+ * com telefone ou e-mail e sem ficha ligada não diz de quem é, então sai sem os dados.
  */
 export async function GET(req: NextRequest, { params }: Ctx): Promise<Response> {
   const requestId = requestIdOf(req);
@@ -81,6 +88,8 @@ export async function GET(req: NextRequest, { params }: Ctx): Promise<Response> 
 
     if (statusFilter) rowsQ = rowsQ.eq("status", statusFilter);
     // Pelo número da linha, único no lote e curto: a lista viaja no endereço da consulta.
+    // ponytail: lote com milhares de linhas de contato pessoal passa do tamanho do endereço e responde 500;
+    // a saída é filtrar por campo calculado em `import_rows`.
     if (fora.length) rowsQ = rowsQ.not("row_number", "in", numerosFora);
 
     const { data: rows, error: erroRows, count } = await rowsQ;
@@ -104,7 +113,7 @@ export async function GET(req: NextRequest, { params }: Ctx): Promise<Response> 
     }
     if (erroRows) return fail("internal_error", erroRows.message, 500, { requestId });
     const linhas = (rows ?? []).map((linha) =>
-      porToken && !linha.contact_id && linha.status === "conflict"
+      porToken && semFicha(linha)
         ? { ...linha, raw_data: null, normalized_data: null }
         : linha,
     );
