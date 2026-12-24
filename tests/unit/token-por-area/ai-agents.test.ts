@@ -404,7 +404,7 @@ const CASOS: Caso[] = [
         propostaDe(B, B.proposta, "playbook_bullet"),
       ],
     },
-    papel: "agent",
+    papel: "manager",
     escopo: "config:read",
     papelDoToken: "admin",
     resource: "flywheel_proposals",

@@ -320,16 +320,6 @@ beforeAll(() => {
             values (v_org, 'jailbreak', true);
         end if;
 
-        if not exists (select 1 from public.org_memory_versions where organization_id = v_org) then
-          insert into public.org_memory_versions (organization_id, version_number, content)
-            values (v_org, 1, 'RLS invariant memory doc');
-        end if;
-
-        if not exists (select 1 from public.org_memory_entries where organization_id = v_org) then
-          insert into public.org_memory_entries (organization_id, title, body, source)
-            values (v_org, 'RLS invariant entry', 'RLS invariant body', 'manual');
-        end if;
-
         if not exists (select 1 from public.skill_activations where organization_id = v_org) then
           insert into public.skill_activations (organization_id, skill_name, trigger)
             values (v_org, 's', 'hard');

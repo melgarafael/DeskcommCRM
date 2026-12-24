@@ -79,7 +79,7 @@ interface Excecao {
  * linhas da OUTRA organização, não uma leitura como superusuário.
  */
 const PROVA_PROPRIA: readonly Excecao[] = [
-  ...["org_memory_entries", "org_memory_pointers", "org_memory_versions"].map((tabela) => ({
+  ...["org_memory_entries", "org_memory_pointers", "org_memory_versions", "flywheel_distiller_proposals"].map((tabela) => ({
     tabela,
     razao:
       "tests/invariants/memoria-da-ia-lida-pela-gestao.test.ts (migration 9803): duas organizações, manager e " +
@@ -575,7 +575,6 @@ const DEBITO_CONHECIDO: readonly Excecao[] = [
   "disclosure_template_pointers",
   "disclosure_template_versions",
   "event_log",
-  "flywheel_distiller_proposals",
   "flywheel_judge_verdicts",
   "idempotency_keys",
   "incidents",

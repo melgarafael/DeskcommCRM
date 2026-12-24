@@ -28,7 +28,9 @@ const ORG_A = id(1);
 const ORG_B = id(2);
 const PESSOAS = { admin: id(11), manager: id(12), agent: id(13), viewer: id(14) } as const;
 const MANAGER_B = id(15);
-const TABELAS = ["org_memory_entries", "org_memory_pointers", "org_memory_versions"] as const;
+const TABELAS = [
+  "org_memory_entries", "org_memory_pointers", "org_memory_versions", "flywheel_distiller_proposals",
+] as const;
 
 /** Quantas linhas das duas organizações a pessoa lê, no formato `A|B`. */
 function leitura(pessoa: string, tabela: string): string {
@@ -66,6 +68,10 @@ beforeAll(() => {
     insert into public.org_memory_entries (id, organization_id, title, body, source, status) values
       ('${id(31)}', '${ORG_A}', 'anotação A', 'texto', 'agent', 'proposed'),
       ('${id(32)}', '${ORG_B}', 'anotação B', 'texto', 'agent', 'proposed')
+      on conflict do nothing;
+    insert into public.flywheel_distiller_proposals (id, organization_id, run_id, dataset, type, target, content, evidence) values
+      ('${id(41)}', '${ORG_A}', '${id(51)}', 'teste', 'org_memory_entry', 'memoria', 'texto', '{}'),
+      ('${id(42)}', '${ORG_B}', '${id(52)}', 'teste', 'org_memory_entry', 'memoria', 'texto', '{}')
       on conflict do nothing;
   `);
 });
