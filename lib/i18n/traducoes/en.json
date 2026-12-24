@@ -16435,5 +16435,11 @@
   "Classes da janela: {classes}. Aceita só estas propriedades: {propriedades}. Tamanho de letra, espaçamento, posição, sombra, contorno, URL, @regras e !important ficam de fora. Se trocar uma cor aqui, confira a leitura pelo link direto. Em branco, remove.": "Window classes: {classes}. Only these properties are accepted: {propriedades}. Font size, spacing, positioning, shadows, outlines, URLs, @rules and !important are not. If you change a color here, check readability with the direct link. Leave empty to remove.",
   "Salvar fundo e CSS": "Save background and CSS",
   "Olá! Como posso ajudar?": "Hi! How can I help?",
-  "Quero saber o preço": "I'd like to know the price"
+  "Quero saber o preço": "I'd like to know the price",
+  "Reconectar não desfaz a restrição": "Reconnecting does not lift the restriction",
+  "O WhatsApp restringiu este número para contatos novos. Reconectar não tira a restrição: o número pode desconectar de novo, e o aparelho pode ser desvinculado.": "WhatsApp restricted this number from reaching new contacts. Reconnecting does not remove the restriction: the number may disconnect again, and the device may be unlinked.",
+  "O prazo informado termina em": "The reported period ends on",
+  "O que faz a restrição passar é esperar: ela se desfaz sozinha no prazo.": "Waiting is what clears the restriction: it lifts automatically when the period ends.",
+  "Reconectar mesmo assim": "Reconnect anyway",
+  "Esperar": "Wait"
 }
