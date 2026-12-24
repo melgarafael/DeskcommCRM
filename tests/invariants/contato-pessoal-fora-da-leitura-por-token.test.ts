@@ -27,7 +27,12 @@ const TABELAS = [
 ] as const;
 
 /** linha → é pessoal? */
-const PROPOSTAS = { [id(101)]: false, [id(102)]: true };
+const PROPOSTAS = {
+  [id(101)]: false,
+  [id(102)]: true,
+  [id(103)]: true, // contato comum, negócio pessoal
+  [id(104)]: true, // contato pessoal, negócio comum
+};
 const TAREFAS = {
   [id(201)]: false, // sem vínculo nenhum
   [id(202)]: false, // contato, negócio e demanda comuns
@@ -67,9 +72,11 @@ beforeAll(() => {
       ('${NEGOCIO_PESSOAL}', '${ORG}', '${FUNIL}', '${ETAPA}', 'Pessoal', '${PESSOAL}');
     insert into public.demandas (id, organization_id, contact_id) values
       ('${DEMANDA_COMUM}', '${ORG}', '${COMUM}'), ('${DEMANDA_PESSOAL}', '${ORG}', '${PESSOAL}');
-    insert into public.crm_proposals (id, organization_id, lead_id, contact_id, titulo) values
-      ('${id(101)}', '${ORG}', '${NEGOCIO_COMUM}', '${COMUM}', 'Comum'),
-      ('${id(102)}', '${ORG}', '${NEGOCIO_PESSOAL}', '${PESSOAL}', 'Pessoal');
+    insert into public.crm_proposals (id, organization_id, lead_id, contact_id, titulo, status) values
+      ('${id(101)}', '${ORG}', '${NEGOCIO_COMUM}', '${COMUM}', 'Comum', 'rascunho'),
+      ('${id(102)}', '${ORG}', '${NEGOCIO_PESSOAL}', '${PESSOAL}', 'Pessoal', 'rascunho'),
+      ('${id(103)}', '${ORG}', '${NEGOCIO_PESSOAL}', '${COMUM}', 'Negócio pessoal', 'substituida'),
+      ('${id(104)}', '${ORG}', '${NEGOCIO_COMUM}', '${PESSOAL}', 'Contato pessoal', 'substituida');
     insert into public.crm_tasks (id, organization_id, title, contact_id, lead_id, demanda_id) values
       ('${id(201)}', '${ORG}', 't', null, null, null),
       ('${id(202)}', '${ORG}', 't', '${COMUM}', '${NEGOCIO_COMUM}', '${DEMANDA_COMUM}'),

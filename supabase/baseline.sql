@@ -99986,8 +99986,13 @@ create or replace function public.contato_pessoal(p public.crm_proposals)
   security invoker
   set search_path = public
 as $$
-  select exists (select 1 from public.contacts k
-                  where k.id = p.contact_id and k.organization_id = p.organization_id and k.is_personal)
+  select exists (
+    select 1 from public.contacts k
+     where k.organization_id = p.organization_id and k.is_personal
+       and k.id in (
+         p.contact_id,
+         (select l.contact_id from public.crm_leads l
+           where l.id = p.lead_id and l.organization_id = p.organization_id)))
 $$;
 
 -- A tarefa é pessoal pelo contato dela, pelo do negócio ou pelo da demanda.

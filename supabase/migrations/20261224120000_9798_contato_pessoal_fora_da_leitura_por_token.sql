@@ -1,10 +1,11 @@
--- manifest: **Contato pessoal fica fora do que o token de integração lê.** Campo calculado `contato_pessoal` em `crm_proposals`, `crm_tasks` (contato da tarefa, do negócio ou da demanda), `demandas`, `followup_enrollments`, `cron_jobs` e `crm_lead_activities` (contato da atividade ou do negócio), executável só por `service_role`: o servidor filtra por ele as leituras feitas por token.
+-- manifest: **Contato pessoal fica fora do que o token de integração lê.** Campo calculado `contato_pessoal` em `crm_proposals` (contato da proposta ou do negócio), `crm_tasks` (contato da tarefa, do negócio ou da demanda), `demandas`, `followup_enrollments`, `cron_jobs` e `crm_lead_activities` (contato da atividade ou do negócio), executável só por `service_role`: o servidor filtra por ele as leituras feitas por token.
 --
 -- Campos calculados do PostgREST, no molde da 9765: linha sem contato é false, para continuar
 -- aparecendo. Quem lê é só o servidor, pelo cliente do token (lib/supabase/sem-pessoal.ts) e pela
 -- guarda por endereço (lib/api/recurso-pessoal.ts). `security invoker`: o servidor já enxerga as
 -- tabelas, e a sessão não executa.
 
+-- A proposta é pessoal pelo contato dela ou pelo do negócio.
 create or replace function public.contato_pessoal(p public.crm_proposals)
   returns boolean
   language sql
@@ -12,8 +13,13 @@ create or replace function public.contato_pessoal(p public.crm_proposals)
   security invoker
   set search_path = public
 as $$
-  select exists (select 1 from public.contacts k
-                  where k.id = p.contact_id and k.organization_id = p.organization_id and k.is_personal)
+  select exists (
+    select 1 from public.contacts k
+     where k.organization_id = p.organization_id and k.is_personal
+       and k.id in (
+         p.contact_id,
+         (select l.contact_id from public.crm_leads l
+           where l.id = p.lead_id and l.organization_id = p.organization_id)))
 $$;
 
 -- A tarefa é pessoal pelo contato dela, pelo do negócio ou pelo da demanda.
