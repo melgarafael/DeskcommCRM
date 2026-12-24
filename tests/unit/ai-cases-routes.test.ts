@@ -55,10 +55,9 @@ const CONTACT_ID = "55555555-5555-4555-8555-555555555555";
 const CONV_ALHEIA = "66666666-6666-4666-8666-666666666666";
 
 /**
- * O cliente de SESSÃO, imitando o que a RLS faz: `agent_cases` é org-wide (a
- * policy `tenant_isolation_agent_cases_select` não olha a conversa), e
- * `conversations` devolve SÓ o que este usuário enxerga
- * (`fn_can_view_conversation`).
+ * O cliente de SESSÃO, imitando o que a RLS faz: `conversations` devolve SÓ o
+ * que este usuário enxerga. `casos` à parte mede que a rota pergunta à conversa mesmo
+ * quando a leitura do caso a devolveria.
  */
 function sessaoComVisibilidade(opts: { casos?: string[]; visiveis: string[] }) {
   const linhasPorTabela = (tabela: string) =>
@@ -76,6 +75,7 @@ function sessaoComVisibilidade(opts: { casos?: string[]; visiveis: string[] }) {
       faixa = [inicio, fim];
       return c;
     };
+    c.maybeSingle = async () => ({ data: linhas[0] ?? null, error: null });
     c.then = (aceita: (v: unknown) => unknown) =>
       Promise.resolve({
         data: faixa ? linhas.slice(faixa[0], faixa[1] + 1) : linhas,
@@ -470,6 +470,21 @@ describe("GET /api/v1/ai/cases/:id", () => {
 // ---------------------------------------------------------------------------
 
 describe("POST /api/v1/ai/cases/:id/reply", () => {
+  beforeEach(() => {
+    sessaoComVisibilidade({ visiveis: [CONV_ID] });
+  });
+
+  it("caso cuja conversa a pessoa não enxerga → 404, sem abrir o pool", async () => {
+    session("agent");
+    sessaoComVisibilidade({ casos: [CONV_ALHEIA], visiveis: [] });
+    const { POST } = await import("@/app/api/v1/ai/cases/[id]/reply/route");
+    const res = await POST(replyReq({ action: "resolved", body: "ok" }), {
+      params: Promise.resolve({ id: CASE_ID }),
+    });
+    expect(res.status).toBe(404);
+    expect(vi.mocked(getRequestPool)).not.toHaveBeenCalled();
+  });
+
   /**
    * O pool devolve a linha do caso na leitura e um client de transação em
    * `connect()`. O client registra os `begin`/`commit`/`rollback` para os testes

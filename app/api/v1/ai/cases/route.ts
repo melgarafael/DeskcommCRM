@@ -10,8 +10,9 @@
  * O que a tela e o agente NÃO compartilham é o alcance: `conversations` tem RLS
  * por atendente, e esta lista devolve nome e telefone do contato. Por isso o
  * conjunto de conversas visíveis é resolvido ANTES, com o cliente de SESSÃO — é
- * a policy do banco que responde, não uma cópia da regra aqui —, e a divergência
- * vai declarada no argumento `visiveisPara` (o agente passa `"todas"`).
+ * a policy do banco que responde, não uma cópia da regra aqui — e entregue no
+ * argumento `visiveisPara`. O agente não tem sessão: o alcance dele é a organização,
+ * menos o que é de contato pessoal, e durante um turno só o contato da conversa.
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -19,7 +20,7 @@ import { z } from "zod";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
-import { conversasVisiveisDosCasos, listarChamados, type ConversasVisiveis } from "@/lib/escalacao/chamados";
+import { conversasVisiveisDosCasos, listarChamados } from "@/lib/escalacao/chamados";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -62,15 +63,12 @@ export async function GET(req: NextRequest): Promise<Response> {
     // aplicada) ANTES da leitura privilegiada. Manager e admin seguem vendo
     // tudo porque é `fn_can_view_conversation` que decide — eles são org-wide
     // por desenho, e não há regra de papel repetida aqui para desatualizar.
-    // Token: admin é org-wide por desenho (o mesmo que a RLS devolveria), então
-    // o recorte é "todas"; a organização continua filtrada em toda consulta.
+    // Token: admin é org-wide por desenho, e o cliente dele é o de serviço — o
+    // recorte é a organização inteira, menos o contato pessoal de alguém.
     // O universo acompanha a aba: na de abertos, só as conversas dos casos
     // abertos entram no recorte (#5255).
     const estado = parsed.data.status === "open" ? "abertos" : "fechados";
-    const visiveisPara: ConversasVisiveis =
-      authz.via === "token"
-        ? "todas"
-        : await conversasVisiveisDosCasos(authz.supabase, org.orgId, { estado });
+    const visiveisPara = await conversasVisiveisDosCasos(authz.supabase, org.orgId, authz.actor, { estado });
     const { chamados, abertos } = await listarChamados(createAdminClient(), org.orgId, {
       estado,
       visiveisPara,

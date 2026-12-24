@@ -59,6 +59,7 @@ import {
 } from "@/lib/ai/elegibilidade/ia-com-dono";
 import { patchDaConversa } from "@/lib/conversations/patch-da-conversa";
 import { createClient } from "@/lib/supabase/server";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Conversation } from "@/lib/types/messaging";
 
@@ -92,6 +93,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const { ligado } = parse.data;
 
   const supabase = await createClient();
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId: org.orgId, actor: { type: "user", id: authz.user.id } },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
 
   // Client do REQUEST, nunca admin: é a policy `conversations_select` que aplica
   // o `visibility_mode`. Ler com service role deixaria um agent fora de escopo

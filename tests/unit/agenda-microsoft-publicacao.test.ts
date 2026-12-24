@@ -81,6 +81,8 @@ let escritas: Array<{ tabela: string; operacao: string; valores?: Record<string,
 const rpc = vi.fn(async () => ({ data: { applied: true }, error: null }));
 
 let failNextLinkWrite = false;
+let expiredAccess = false;
+let failReconnectMarker = false;
 let linkFilters: Record<string, unknown> = {};
 function db() {
   return {
@@ -97,7 +99,8 @@ function db() {
               user_id: "dono",
               scopes: escopos,
               oauth_access_token_encrypted: "\\x01",
-              token_expires_at: "2026-11-30T20:00:00Z",
+              oauth_refresh_token_encrypted: null,
+              token_expires_at: expiredAccess ? "2026-11-30T08:00:00Z" : "2026-11-30T20:00:00Z",
             },
             error: null,
           };
@@ -120,6 +123,9 @@ function db() {
       elo.single = async () => fim();
       elo.maybeSingle = async () => fim();
       elo.then = (ok: (r: unknown) => unknown) => {
+        if (tabela === "calendar_connections" && operacao === "update" && failReconnectMarker) {
+          return Promise.resolve({ data: null, error: { code: "57014", message: "query canceled" } }).then(ok);
+        }
         if (tabela === "calendar_appointments" && operacao === "update") {
           linkFilters = equalities;
           if (failNextLinkWrite) {
@@ -152,12 +158,32 @@ beforeEach(() => {
   escopos = ["Calendars.ReadWrite"];
   escritas = [];
   failNextLinkWrite = false;
+  expiredAccess = false;
+  failReconnectMarker = false;
   linkFilters = {};
   rpc.mockClear();
   emitir.mockClear();
 });
 
 describe("publicarNoOutlook", () => {
+  it.each([false, true])("releases and backs off the appointment even when marking the connection for reconnection fails (%s)", async (falharReconexao) => {
+    expiredAccess = true;
+    failReconnectMarker = falharReconexao;
+    const buscar = vi.fn();
+    await expect(rodar(buscar)).resolves.toBe("falha");
+    expect(buscar).not.toHaveBeenCalled();
+    expect(escritas).toContainEqual({
+      tabela: "calendar_connections",
+      operacao: "update",
+      valores: expect.objectContaining({ status: "token_expired" }),
+    });
+    expect(ultimoVinculo()).toMatchObject({
+      claim_until: null,
+      next_attempt_at: "2026-11-30T09:15:00.000Z",
+      last_error: expect.any(String),
+    });
+  });
+
   it("cria o evento, guarda o vínculo e tira o espelho dele", async () => {
     const buscar = vi.fn(async () => http(201, evento("2026-11-30T11:00:00", "2026-11-30T12:00:00")));
     await expect(rodar(buscar)).resolves.toBe("processado");

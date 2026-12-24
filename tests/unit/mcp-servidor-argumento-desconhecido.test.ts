@@ -36,7 +36,11 @@ vi.mock("@/lib/mcp/rate-limit", () => ({
   // O teto próprio de uma ferramenta (o relatório do funil tem um) vem depois do papel.
   verificarTetoDaFerramenta: async () => {},
 }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+// A conversa existe: a escrita que a recebe por id é conferida antes do handler.
+vi.mock("@/lib/supabase/admin", () => {
+  const conversa = { select: () => conversa, eq: () => conversa, maybeSingle: async () => ({ data: { id: "conversa" }, error: null }) };
+  return { createAdminClient: () => ({ from: () => conversa }) };
+});
 vi.mock("@/lib/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));

@@ -38,6 +38,8 @@ import { conversasVisiveisDosCasos, listarChamados } from "@/lib/escalacao/chama
 import { IDS_POR_LOTE } from "@/lib/supabase/em-lotes";
 
 const ORG = "aaaaaaaa-0000-4000-8000-00000000000a";
+/** Quem pede: a régua do contato pessoal é por pessoa. */
+const QUEM = { type: "user", id: "quem-pede" } as const;
 
 /** O teto de header do Node (`--max-http-header-size`, padrão 16 KB). */
 const TETO_DO_HEADER = 16 * 1024;
@@ -211,7 +213,7 @@ describe("a fila de casos com 1.200 conversas com caso (#5255)", () => {
   it("a aba de abertos lista e conta, pelo caminho da tela", async () => {
     const { casos, visiveis, sessao, admin } = organizacaoGrande();
 
-    const visiveisPara = await conversasVisiveisDosCasos(sessao.cliente, ORG, { estado: "abertos" });
+    const visiveisPara = await conversasVisiveisDosCasos(sessao.cliente, ORG, QUEM, { estado: "abertos" });
     const { chamados, abertos } = await listarChamados(admin.cliente, ORG, {
       estado: "abertos",
       visiveisPara,
@@ -225,7 +227,7 @@ describe("a fila de casos com 1.200 conversas com caso (#5255)", () => {
   it("a aba de resolvidos lista todos os visíveis, mesmo com mais de 1.000 casos na organização", async () => {
     const { casos, visiveis, sessao, admin } = organizacaoGrande();
 
-    const visiveisPara = await conversasVisiveisDosCasos(sessao.cliente, ORG, { estado: "fechados" });
+    const visiveisPara = await conversasVisiveisDosCasos(sessao.cliente, ORG, QUEM, { estado: "fechados" });
     const { chamados, abertos } = await listarChamados(admin.cliente, ORG, {
       estado: "fechados",
       visiveisPara,
@@ -240,7 +242,7 @@ describe("a fila de casos com 1.200 conversas com caso (#5255)", () => {
   it("nenhuma consulta leva mais ids do que um lote", async () => {
     const { sessao, admin } = organizacaoGrande();
 
-    const visiveisPara = await conversasVisiveisDosCasos(sessao.cliente, ORG, { estado: "fechados" });
+    const visiveisPara = await conversasVisiveisDosCasos(sessao.cliente, ORG, QUEM, { estado: "fechados" });
     await listarChamados(admin.cliente, ORG, { estado: "fechados", visiveisPara });
 
     const maiores = [...sessao.consultas, ...admin.consultas].flatMap((c) =>
