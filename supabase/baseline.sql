@@ -99974,7 +99974,7 @@ create trigger trg_messages_contato_e_canal_ao_criar
 notify pgrst, 'reload schema';
 
 -- ---- contato pessoal fora da leitura por token (migration 9798) ----
--- Espelho de supabase/migrations/20261224120000_9798_contato_pessoal_fora_da_leitura_por_token.sql.
+-- Espelho de supabase/migrations/20261223130000_9798_contato_pessoal_fora_da_leitura_por_token.sql.
 -- Campos calculados do PostgREST, no molde da 9765: linha sem contato é false, para continuar
 -- aparecendo. Quem lê é só o servidor, pelo cliente do token (lib/supabase/sem-pessoal.ts) e pela
 -- guarda por endereço (lib/api/recurso-pessoal.ts). `security invoker`: o servidor já enxerga as
