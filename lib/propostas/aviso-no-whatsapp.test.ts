@@ -1,9 +1,9 @@
 // lib/propostas/aviso-no-whatsapp.test.ts
 import { describe, expect, it, vi } from "vitest";
 
-import type { MundoDoAviso } from "@/lib/escalacao/membros-do-aviso";
+import { carregaMundoDoAviso, type MundoDoAviso } from "@/lib/escalacao/membros-do-aviso";
 
-import { aplicaAvisoDeProposta, montarAvisoDeProposta, type AvisoDePropostaDeps } from "./aviso-no-whatsapp";
+import { aplicaAvisoDeProposta, carregaPropostaDoAviso, montarAvisoDeProposta, type AvisoDePropostaDeps } from "./aviso-no-whatsapp";
 
 const AGORA = new Date("2026-09-26T12:00:00.000Z");
 
@@ -210,6 +210,84 @@ describe("aplicaAvisoDeProposta", () => {
         metadata: expect.objectContaining({ codigo: "destino_da_propria_organizacao" }),
       }),
     );
+  });
+
+  describe("de quem é o aviso, no modo responsável", () => {
+    const DA_CONVERSA = "11111111-1111-4111-8111-111111111111";
+    const DO_NEGOCIO = "22222222-2222-4222-8222-222222222222";
+    const DE_OUTRO_NEGOCIO = "33333333-3333-4333-8333-333333333333";
+    const config = {
+      organization_id: "org-1",
+      channel_session_id: "canal-1",
+      telefone_destino: "+5511999990000",
+      destino_jid: null,
+      ligado: true,
+      destino_modo: "responsavel",
+    };
+
+    /** Um banco em memória que aplica os filtros `eq`/`in` e a ordem que a leitura pedir. */
+    function banco(donoDoNegocio: string | null, proposta: Record<string, unknown> = {}, pessoal = false) {
+      const tabelas: Record<string, Array<Record<string, unknown>>> = {
+        conversations: [{ id: "conv-1", organization_id: "org-1", assigned_to_user_id: DA_CONVERSA, assignee_kind: "human" }],
+        contacts: [{ id: "c-1", organization_id: "org-1", carteira_user_id: DA_CONVERSA, is_personal: pessoal }],
+        crm_proposals: [
+          { id: "prop-1", organization_id: "org-1", titulo: "x", status: "rascunho", contact_id: "c-1", conversation_id: "conv-1", ...proposta },
+        ],
+        crm_leads: [
+          { id: "lead-2", organization_id: "org-1", contact_id: "c-1", status: "open", owner_user_id: DE_OUTRO_NEGOCIO, owner_kind: "human" },
+          { id: "lead-1", organization_id: "org-1", contact_id: "c-1", status: "open", owner_user_id: donoDoNegocio, owner_kind: "human" },
+        ],
+        user_organizations: [
+          { organization_id: "org-1", user_id: DA_CONVERSA, whatsapp_e164: "+5531911111111", revoked_at: null },
+          { organization_id: "org-1", user_id: DO_NEGOCIO, whatsapp_e164: "+5531922222222", revoked_at: null },
+          { organization_id: "org-1", user_id: DE_OUTRO_NEGOCIO, whatsapp_e164: "+5531933333333", revoked_at: null },
+        ],
+      };
+      return {
+        from(tabela: string) {
+          let linhas = tabelas[tabela] ?? [];
+          const q = {
+            select: () => q,
+            order: () => q,
+            limit: () => q,
+            eq: (c: string, v: unknown) => ((linhas = linhas.filter((l) => l[c] === v)), q),
+            is: (c: string, v: unknown) => ((linhas = linhas.filter((l) => l[c] === v)), q),
+            in: (c: string, v: unknown[]) => ((linhas = linhas.filter((l) => v.includes(l[c]))), q),
+            maybeSingle: async () => ({ data: linhas[0] ?? null, error: null }),
+            then: (ok: (r: unknown) => unknown) => Promise.resolve({ data: linhas, error: null }).then(ok),
+          };
+          return q;
+        },
+      } as never;
+    }
+
+    /** Lê a proposta e o mundo pelas funções de produção. */
+    async function destino(proposta: Record<string, unknown>, donoDoNegocio: string | null = DO_NEGOCIO, pessoal = false) {
+      const m = deps({ config });
+      const db = banco(donoDoNegocio, proposta, pessoal);
+      m.d.db.carregaProposta = (org, id) => carregaPropostaDoAviso(db, org, id);
+      m.d.db.carregaMundoDoAviso = (entrada) => carregaMundoDoAviso(db, entrada);
+      const r = await aplicaAvisoDeProposta(m.d, evento());
+      return { r, envia: m.envia, telefone: m.destinoEhDaPropriaOrganizacao.mock.calls[0]?.[1] };
+    }
+
+    it("com negócio, vai ao responsável por ELE, e não a quem está com a conversa ou com outro negócio", async () => {
+      expect((await destino({ lead_id: "lead-1" })).telefone).toBe("+5531922222222");
+    });
+
+    it("negócio sem responsável: vai ao número da empresa, e não a quem está com a conversa", async () => {
+      expect((await destino({ lead_id: "lead-1" }, null)).telefone).toBe("+5511999990000");
+    });
+
+    it("sem negócio, vai a quem está com a conversa", async () => {
+      expect((await destino({ lead_id: null })).telefone).toBe("+5531911111111");
+    });
+
+    it("contato pessoal: o aviso não vai ao WhatsApp", async () => {
+      const { r, envia } = await destino({ lead_id: "lead-1" }, DO_NEGOCIO, true);
+      expect(r).toMatchObject({ status: "skipped", detail: "contato_pessoal" });
+      expect(envia).not.toHaveBeenCalled();
+    });
   });
 
   it("o número fixo virou conexão ativa depois de configurado: também não envia", async () => {

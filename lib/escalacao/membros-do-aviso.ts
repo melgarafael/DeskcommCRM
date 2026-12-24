@@ -118,14 +118,22 @@ export async function carregaWhatsappsDosMembros(
  */
 export async function carregaMundoDoAviso(
   admin: SupabaseClient,
-  entrada: { organizationId: string; conversationId: string | null; contactId: string | null },
+  entrada: {
+    organizationId: string;
+    conversationId: string | null;
+    contactId: string | null;
+    /** O negócio do próprio aviso (proposta). Presente, só o responsável por ele entra na cadeia. */
+    leadId?: string | null;
+  },
   /**
    * `comMarca` lê também "Não enviar aviso de caso" (#4989). Só o aviso de
    * CASO pede: o de proposta não respeita a marca e não deve esperar por ela.
    */
   opcoes: { comMarca?: boolean } = {},
 ): Promise<MundoDoAviso> {
-  const { organizationId, conversationId, contactId } = entrada;
+  const { organizationId, leadId = null } = entrada;
+  const conversationId = leadId ? null : entrada.conversationId;
+  const contactId = leadId ? null : entrada.contactId;
 
   const [conversa, contato, negocio] = await Promise.all([
     conversationId
@@ -144,17 +152,24 @@ export async function carregaMundoDoAviso(
           .eq("id", contactId)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
-    contactId
+    leadId
       ? admin
           .from("crm_leads")
           .select("owner_user_id, owner_kind")
           .eq("organization_id", organizationId)
-          .eq("contact_id", contactId)
-          .eq("status", "open")
-          .order("updated_at", { ascending: false })
-          .limit(1)
+          .eq("id", leadId)
           .maybeSingle()
-      : Promise.resolve({ data: null, error: null }),
+      : contactId
+        ? admin
+            .from("crm_leads")
+            .select("owner_user_id, owner_kind")
+            .eq("organization_id", organizationId)
+            .eq("contact_id", contactId)
+            .eq("status", "open")
+            .order("updated_at", { ascending: false })
+            .limit(1)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
   ]);
 
   // Falha de leitura NÃO derruba o aviso: quem chama trata cada linha ausente
@@ -273,18 +288,21 @@ export async function resolveDestinoDoEnvio(entrada: {
   organizationId: string;
   conversationId: string | null;
   contactId: string | null;
+  /** O negócio da proposta, quando ela tem um (ver `carregaMundoDoAviso`). */
+  leadId?: string | null;
   carregaMundo?: (pedido: {
     organizationId: string;
     conversationId: string | null;
     contactId: string | null;
+    leadId?: string | null;
   }) => Promise<MundoDoAviso>;
   /** Rótulo do log. `"caso"` ou `"proposta"`. */
   aviso: "caso" | "proposta";
 }): Promise<ReturnType<typeof resolverDestinoDoAviso>> {
-  const { config, organizationId, conversationId, contactId, carregaMundo, aviso } = entrada;
+  const { config, organizationId, conversationId, contactId, leadId, carregaMundo, aviso } = entrada;
   if (modoDoDestinoDoAviso(config) === "responsavel" && carregaMundo) {
     try {
-      const mundo = await carregaMundo({ organizationId, conversationId, contactId });
+      const mundo = await carregaMundo({ organizationId, conversationId, contactId, ...(leadId ? { leadId } : {}) });
       return destinoDoAvisoComMundo(config, mundo, { respeitaNaoAvisar: aviso === "caso" });
     } catch (err) {
       logger.warn(`[aviso-de-${aviso}] destino do responsável não pôde ser lido; usando o número da empresa`, {

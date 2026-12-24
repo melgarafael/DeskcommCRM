@@ -9,6 +9,8 @@
  * Uma queda exatamente entre o envio e a baixa pode repetir o aviso — para a
  * equipe, nunca para o cliente.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import {
   ADIAMENTO_DO_CANAL_MS,
@@ -39,6 +41,10 @@ export interface AvisoDePropostaDb {
     contact_id: string | null;
     /** A conversa que gerou o rascunho — de onde a #3803 tira o responsável. */
     conversation_id?: string | null;
+    /** O negócio da proposta: com ele, o destino é o responsável pelo negócio. */
+    lead_id?: string | null;
+    /** Contato marcado como pessoal: o aviso fica na Central e não vai ao WhatsApp. */
+    contato_pessoal?: boolean;
   } | null>;
   /**
    * O mundo do destino dinâmico (#3803), o MESMO do aviso de caso. Opcional
@@ -49,6 +55,7 @@ export interface AvisoDePropostaDb {
     organizationId: string;
     conversationId: string | null;
     contactId: string | null;
+    leadId?: string | null;
   }): Promise<MundoDoAviso>;
   avisoAberto(orgId: string, propostaId: string): Promise<boolean>;
   nomeDoContato(orgId: string, contactId: string): Promise<string | null>;
@@ -57,6 +64,38 @@ export interface AvisoDePropostaDb {
   destinoEhDaPropriaOrganizacao(orgId: string, telefone: string): Promise<boolean>;
   registraJidDoAviso(orgId: string, jid: string): Promise<void>;
   marcaDaOrganizacao(orgId: string): Promise<{ nome: string; idioma: Idioma }>;
+}
+
+/** A proposta do aviso, com o negócio dela e a marca de pessoal do contato. */
+export async function carregaPropostaDoAviso(
+  admin: SupabaseClient,
+  orgId: string,
+  propostaId: string,
+): ReturnType<AvisoDePropostaDb["carregaProposta"]> {
+  // ⚠️ Organização junto do id: o client é service-role e ignora RLS.
+  const { data } = await admin
+    .from("crm_proposals")
+    .select("titulo, status, contact_id, conversation_id, lead_id")
+    .eq("organization_id", orgId)
+    .eq("id", propostaId)
+    .maybeSingle();
+  const proposta = data as {
+    titulo: string | null;
+    status: string;
+    contact_id: string | null;
+    conversation_id: string | null;
+    lead_id: string | null;
+  } | null;
+  if (!proposta?.contact_id) return proposta;
+  const { data: ficha, error } = await admin
+    .from("contacts")
+    .select("is_personal")
+    .eq("organization_id", orgId)
+    .eq("id", proposta.contact_id)
+    .maybeSingle();
+  // Nada foi enviado ainda: sem saber se o contato é pessoal, o dreno tenta de novo.
+  if (error) throw new Error(`Não foi possível ler o contato da proposta: ${error.message}`);
+  return { ...proposta, contato_pessoal: (ficha as { is_personal: boolean | null } | null)?.is_personal === true };
 }
 
 export interface AvisoDePropostaDeps {
@@ -129,6 +168,7 @@ export async function aplicaAvisoDeProposta(deps: AvisoDePropostaDeps, row: Even
 
   const proposta = await deps.db.carregaProposta(orgId, propostaId);
   if (!proposta || proposta.status !== "rascunho") return skipped("proposta_fora_de_rascunho");
+  if (proposta.contato_pessoal) return skipped("contato_pessoal");
   if (!(await deps.db.avisoAberto(orgId, propostaId))) return skipped("aviso_ja_resolvido");
 
   const tentativa = row.attempts + 1;
@@ -164,13 +204,15 @@ export async function aplicaAvisoDeProposta(deps: AvisoDePropostaDeps, row: Even
   // ── PARA QUEM vai o aviso (#3803) ─────────────────────────────────────────
   // Mesma decisão do aviso de caso, pela mesma função: o modo `fixo` (o
   // `default` da coluna) devolve o número da empresa sem uma consulta a mais, e
-  // o modo `responsavel` lê a conversa do rascunho, o negócio aberto do contato,
-  // a carteira e os telefones — e cai no número da empresa quando ninguém serve.
+  // o modo `responsavel` lê o responsável pelo negócio da proposta; sem negócio
+  // nela, a conversa do rascunho, o negócio aberto do contato e a carteira. Cai
+  // no número da empresa quando ninguém serve.
   const destino = await resolveDestinoDoEnvio({
     config: { destino_modo: cfg.destino_modo, telefone_destino: cfg.telefone_destino },
     organizationId: orgId,
     conversationId: proposta.conversation_id ?? null,
     contactId: proposta.contact_id,
+    leadId: proposta.lead_id ?? null,
     carregaMundo: deps.db.carregaMundoDoAviso,
     aviso: "proposta",
   });
