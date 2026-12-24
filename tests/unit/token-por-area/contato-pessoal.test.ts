@@ -579,15 +579,38 @@ describe("importação", () => {
     expect(lotesDaPessoa.data.map((l) => l.total_rows)).toEqual([6, 4]);
   });
 
-  it("a linha que ficou de fora por já existir ficha sai sem os dados; as outras saem com eles", async () => {
+  it("a linha que ficou de fora por já existir ficha sai sem os dados; a de ficha comum sai com eles", async () => {
     semearLote();
     const dados = (r: { data: { rows: Linha[] } }) =>
       Object.fromEntries(r.data.rows.map((l) => [String(l.row_number), [l.raw_data, l.normalized_data]]));
     const doToken = dados(await ler());
     expect(doToken["5"]).toEqual([null, null]);
     expect(doToken["3"]).toEqual([{ nome: "Linha 3" }, { phone: "3" }]);
-    expect(doToken["6"]).toEqual([{ nome: "Linha 6" }, { phone: "6" }]);
+    expect(doToken["7"]).toEqual([{ nome: "Linha 7" }, { phone: "7" }]);
     expect(dados(await ler("", true))["5"]).toEqual([{ nome: "Linha 5" }, { phone: "5" }]);
+  });
+
+  it("sem ficha ligada, a linha com telefone ou e-mail sai sem os dados; a só de empresa sai com eles", async () => {
+    const soEmpresa = { phone: "", email: "", company_name: "Empresa" };
+    semear({
+      import_batches: [{ id: LOTE, total_rows: 5 }],
+      import_rows: [
+        linha(2, "success"),
+        linha(3, "failed", { normalized_data: { phone: "", email: "a@exemplo.com" } }),
+        linha(4, "success", { normalized_data: null }),
+        linha(5, "success", { normalized_data: soEmpresa }),
+        linha(6, "success", { contact_id: COMUM }),
+      ],
+    });
+    const { data } = await ler();
+    expect(data.rows.map((l) => [l.row_number, l.raw_data, l.normalized_data])).toEqual([
+      [2, null, null],
+      [3, null, null],
+      [4, null, null],
+      [5, { nome: "Linha 5" }, soEmpresa],
+      [6, { nome: "Linha 6" }, { phone: "6" }],
+    ]);
+    expect((await ler("", true)).data.rows[0]!.raw_data).toEqual({ nome: "Linha 2" });
   });
 
   const formulario = (campos: Record<string, string>, csv: string) => {
@@ -711,6 +734,42 @@ describe("execuções de automação", () => {
     expect(idsDe(await (await daRegra(true)).json())).toHaveLength(9);
     expect(idsDe(await (await daEmpresa(true)).json())).toHaveLength(9);
   });
+
+  it("o resultado só sai com o contato conhecido e todos os citados existentes e comuns", async () => {
+    const APAGADO = id(79);
+    const feito = (detail: Linha = {}) => ({ actions_result: [{ type: "x", detail: { texto_gerado: "Olá", ...detail } }], error: "motivo" });
+    const casos: Array<[campos: Linha, resposta: "inteira" | "sem resultado" | "fora"]> = [
+      [{ contact_id: COMUM, ...feito() }, "inteira"],
+      [{ contact_id: COMUM, ...feito({ moved: NEGOCIO_COMUM }) }, "inteira"],
+      [{ event_id: id(451), ...feito() }, "inteira"],
+      // O contato do evento não existe mais, e o negócio dele ficou.
+      [{ event_id: id(452), ...feito() }, "sem resultado"],
+      [feito({ moved: NEGOCIO_COMUM }), "sem resultado"],
+      [feito({ message_id: id(453) }), "sem resultado"],
+      ...["moved", "created", "transferido", "origem", "ja_na_etapa", "criado", "ja_existia"].flatMap(
+        (chave): typeof casos => [
+          [{ contact_id: COMUM, ...feito({ [chave]: APAGADO }) }, "sem resultado"],
+          [{ contact_id: COMUM, ...feito({ [chave]: NEGOCIO_PESSOAL }) }, "fora"],
+        ],
+      ),
+    ];
+    semear({
+      automation_rules: [{ id: REGRA, name: "Regra" }],
+      event_log: [
+        { id: id(451), entity_kind: "contact", entity_id: COMUM, payload: {} },
+        { id: id(452), entity_kind: "crm_lead", entity_id: NEGOCIO_COMUM, payload: { contact_id: APAGADO } },
+      ],
+      automation_rule_runs: casos.map(([campos], i) => execucao(1 + i, campos)),
+    });
+    const resumo = (corpo: { data: Linha[] }) =>
+      corpo.data.map((l) => [l.id, l.actions_result === null && l.error === null ? "sem resultado" : "inteira"]);
+    const esperado = casos.flatMap(([, resposta], i) => (resposta === "fora" ? [] : [[id(401 + i), resposta]]));
+    const daRegra = await execucoesDaRegra(pedido(`automation-rules/${REGRA}/runs`), params({ id: REGRA }));
+    expect(resumo(await daRegra.json())).toEqual(esperado);
+    expect(resumo(await (await execucoes(pedido("automation-rules/runs"))).json())).toEqual(esperado);
+    const daPessoa = await execucoes(pedido("automation-rules/runs", "GET", undefined, true));
+    expect(resumo(await daPessoa.json())).toEqual(casos.map((_, i) => [id(401 + i), "inteira"]));
+  });
 });
 
 describe("relatório de atividades", () => {
@@ -833,6 +892,17 @@ describe("módulos", () => {
       ).json()) as { data: { fichas: Linha[] } }).data.fichas.map((f) => f.id);
     expect(await ler(false)).toEqual([id(92), id(93)]);
     expect(await ler(true)).toHaveLength(3);
+  });
+
+  it("a reserva sem contato ligado vem sem as observações", async () => {
+    const reserva = (n: number, contact_id: string | null) => ({ id: id(n), contact_id, lead_id: null, chegada: "2027-01-10", propriedade_id: id(80), observacoes: "Berço" });
+    semear({ hotelaria_propriedades: [{ id: id(80), nome: "Hotel" }], hotelaria_reservas: [reserva(81, COMUM), reserva(82, null)] });
+    const ler = async (sessao: boolean) =>
+      ((await (await reservas(pedido("hotelaria/reservas", "GET", undefined, sessao))).json()) as { data: Linha[] }).data.map(
+        (r) => r.observacoes,
+      );
+    expect(await ler(false)).toEqual(["Berço", null]);
+    expect(await ler(true)).toEqual(["Berço", "Berço"]);
   });
 });
 
@@ -1058,6 +1128,9 @@ describe("execuções da IA", () => {
         traco(544, null, CONVERSA_PESSOAL),
         traco(545, COMUM, CONVERSA_COMUM),
         traco(546, null, null),
+        // Contato e conversa que não existem mais.
+        traco(547, id(98), null),
+        traco(548, null, id(97)),
       ],
     });
     const ler = async (busca = "", sessao = false) =>
@@ -1069,7 +1142,7 @@ describe("execuções da IA", () => {
     expect(todos.total).toBe(2);
     const semHora = ({ tracos: linhas, total, motivo_do_vazio }: typeof todos) => ({ linhas, total, motivo_do_vazio });
     expect(semHora(await ler(`?contact_id=${PESSOAL}`))).toEqual(semHora(await ler(`?contact_id=${id(99)}`)));
-    expect((await ler("", true)).tracos).toHaveLength(4);
+    expect((await ler("", true)).tracos).toHaveLength(6);
   });
 
   it("as execuções do agente saem sem as de contato pessoal, e o cursor é o da página lida", async () => {
@@ -1109,7 +1182,7 @@ describe("execuções da IA", () => {
     beforeEach(() =>
       semear({
         conversations,
-        jev_router_decisions: [decisao(561, CONVERSA_PESSOAL), decisao(562, CONVERSA_COMUM), decisao(563, null)],
+        jev_router_decisions: [decisao(561, CONVERSA_PESSOAL), decisao(562, CONVERSA_COMUM), decisao(563, null), decisao(564, id(97))],
       }),
     );
 
@@ -1121,7 +1194,7 @@ describe("execuções da IA", () => {
       const porToken = await ler();
       expect(porToken.casos.map((c) => c.id)).toEqual([id(562), id(563)]);
       expect(porToken.resumo.total).toBe(2);
-      expect((await ler(true)).resumo.total).toBe(3);
+      expect((await ler(true)).resumo.total).toBe(4);
     });
 
     it("revisar a de conversa pessoal responde 404 e não grava; a comum é revisada", async () => {
@@ -1133,7 +1206,8 @@ describe("execuções da IA", () => {
           )
         ).status;
       expect(await revisar(561)).toBe(404);
-      expect(falso.linhas.jev_router_decisions!.map((l) => l.revisao)).toEqual([null, null, null]);
+      expect(await revisar(564)).toBe(404);
+      expect(falso.linhas.jev_router_decisions!.map((l) => l.revisao)).toEqual([null, null, null, null]);
       expect(await revisar(562)).toBe(200);
       expect(await revisar(561, true)).toBe(200);
     });
@@ -1185,7 +1259,8 @@ describe("importação do histórico do número", () => {
   it("as leituras não pedem o cursor, e o token recebe só o código do erro", async () => {
     const CANAL = id(590);
     const erro = "waha_timeout: sem resposta (http://canal/chats/5511999990001@c.us/messages)";
-    const importacao = (n: number, origem: string, status: string) => ({
+    const semCodigo = "sem resposta de 5511999990001@c.us";
+    const importacao = (n: number, origem: string, status: string, erro: string) => ({
       id: id(n),
       channel_session_id: CANAL,
       origem,
@@ -1194,7 +1269,7 @@ describe("importação do histórico do número", () => {
     });
     semear({
       channel_sessions: [{ id: CANAL, metadata: {} }],
-      importacoes_de_historico: [importacao(591, "manual", "erro"), importacao(592, "queda", "rodando")],
+      importacoes_de_historico: [importacao(591, "manual", "erro", erro), importacao(592, "queda", "rodando", semCodigo)],
     });
     const colunas: string[] = [];
     type Leitor = { select: (c: string) => unknown };
@@ -1214,8 +1289,8 @@ describe("importação do histórico do número", () => {
       const { data } = (await res.json()) as { data: Record<"importacao" | "recuperacao_da_queda", Linha> };
       return [data.importacao.erro, data.recuperacao_da_queda.erro];
     };
-    expect(await ler()).toEqual(["waha_timeout", "waha_timeout"]);
-    expect(await ler(true)).toEqual([erro, erro]);
+    expect(await ler()).toEqual(["waha_timeout", "erro"]);
+    expect(await ler(true)).toEqual([erro, semCodigo]);
     expect(colunas).toHaveLength(4);
     for (const lidas of colunas) {
       const lista = lidas.split(",").map((c) => c.trim());
