@@ -74,7 +74,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   passados pela IA, visitas, propostas e vendas. Os dados são sempre os da
   organização da sessão.
 
-  Contribuição de @webtecnica (#6548).
+  Contribuição de @webtecnica (#6548, a partir do pedido de @rglucchini-ai na #6429).
 
 - **Guia para trocar o texto de base antigo que faz o agente se dizer "assistente virtual"** Quem instalou antes da v1.22.0 continua com o texto de base antigo, que manda o agente se apresentar como "assistente virtual" mesmo com outra instrução na tela. O guia `docs/runbooks/trocar-texto-de-base-antigo.md` mostra como ver qual texto está gravado, publicar o novo e voltar atrás. Nada é trocado sozinho: quem opera a instalação decide.
 
@@ -193,13 +193,15 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **O administrador da instalação é levado a "Gerenciar organizações", não ao link que cria outra organização** Na instalação vazia, o administrador da plataforma sem organização selecionada via o aviso "Configure sua organização ou aceite um convite" com o link "Configurar minha organização", que abria `/get-started` e criava uma organização nova em vez de escolher a que já existe. Agora, para esse usuário, o aviso diz que ele não pertence a nenhuma organização e oferece o link "Gerenciar organizações" para `/admin/tenants` (o seletor do topo só lista os vínculos da pessoa e abriria vazio), e não oferece o link para `/get-started`. Para os demais usuários, a frase e o link continuam iguais.
 
+  Contribuição de @webtecnica (#6682, a partir da #6513), com os testes dos quatro hubs de @P-r-e-m-i-u-m (#6698).
+
 - **O modelo reserva se mantém ao reverter, duplicar e criar versão** Reverter para uma versão anterior, duplicar um assistente, aplicar uma proposta de melhoria e criar uma versão pela API mantêm o provedor e o modelo reserva. Antes os dois ficavam vazios. Num assistente sem versão publicada, o rascunho novo mantém a reserva da última versão.
 
   Contribuição de @AbdAlrahmanAlQaroot (#7049, a partir da #7002).
 
 - **O modelo reserva do assistente continua no rascunho novo** Ao salvar uma alteração em um assistente sem rascunho em aberto, o rascunho criado mantém o provedor e o modelo reserva da versão publicada. Antes os dois ficavam vazios.
 
-  Contribuição de @AbdAlrahmanAlQaroot (#7020, a partir da #7002).
+  Primeira contribuição de @AbdAlrahmanAlQaroot (#7020, a partir da #7002). Boas-vindas!
 
 - **A tela diz o que a chave da Anthropic cobre, e o agente em Leitura direta não recebe mais um aviso falso** Quem cadastrava só a chave da Anthropic não descobria pela tela que a Busca por
   assunto e os áudios do cliente ficavam de fora, nem que a Leitura direta dispensa
@@ -213,9 +215,11 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Contador das instruções do agente segue o idioma do painel** Com o idioma em English, o contador das instruções do agente e o aviso de texto longo agora mostram os números com vírgula, como «20,500/20,000», em vez do formato brasileiro.
 
-  Refs #7032.
+  Contribuição de @yashnimde-ship-it (#7036, a partir da #7032).
 
-- **O agente confirma a consulta que acabou de marcar, mesmo quando também cancelou outra** Quando o agente marcava uma consulta e cancelava outra na mesma resposta (o caso de quem troca de profissional), a consulta ficava gravada na agenda, mas a confirmação ao cliente podia ser barrada pela conferência de promessas, e a conversa terminava sem resposta ou ia para a equipe. O mesmo acontecia quando ele citava outra consulta do cliente logo depois de marcar. Agora, terminadas as mudanças na agenda, a conferência lê as consultas já gravadas daquele cliente e reconhece a confirmação. Se alguma mudança falhar ou ficar em dúvida, ela continua tão rigorosa quanto antes. Crédito: @seax-trophy.
+- **O agente confirma a consulta que acabou de marcar, mesmo quando também cancelou outra** Quando o agente marcava uma consulta e cancelava outra na mesma resposta (o caso de quem troca de profissional), a consulta ficava gravada na agenda, mas a confirmação ao cliente podia ser barrada pela conferência de promessas, e a conversa terminava sem resposta ou ia para a equipe. O mesmo acontecia quando ele citava outra consulta do cliente logo depois de marcar. Agora, terminadas as mudanças na agenda, a conferência lê as consultas já gravadas daquele cliente e reconhece a confirmação. Se alguma mudança falhar ou ficar em dúvida, ela continua tão rigorosa quanto antes.
+
+  Contribuição de @seax-trophy (#7047).
 
 - **Conversa e ficha pessoais são lidas só por quem as marcou** Entre as pessoas que entram no sistema, a conversa e a ficha de um contato marcado como pessoal são
   lidas só por quem o marcou, em qualquer papel, inclusive o administrador da plataforma. Mensagens, notas, casos, propostas, telefones e
@@ -242,9 +246,13 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   das passagens para uma pessoa cobre o período inteiro e deixa de fora o aviso destinado a outra
   pessoa.
 
-- **Honorários reconhece o separador de milhar no valor fixo do contrato** Ao criar um contrato fixo ou misto, o campo de valor fixo agora lê os separadores conforme a moeda da empresa, como já acontecia nas parcelas. Digitar `1.300` ou `1.300,00` em reais e `1,300` ou `1,300.00` em dólares registra mil e trezentos. Antes, o formulário podia gravar apenas 1,30 ou impedir a criação do contrato. Contratos já salvos mantêm o valor anterior. Crédito: @samirhvbr.
+- **Honorários reconhece o separador de milhar no valor fixo do contrato** Ao criar um contrato fixo ou misto, o campo de valor fixo agora lê os separadores conforme a moeda da empresa, como já acontecia nas parcelas. Digitar `1.300` ou `1.300,00` em reais e `1,300` ou `1,300.00` em dólares registra mil e trezentos. Antes, o formulário podia gravar apenas 1,30 ou impedir a criação do contrato. Contratos já salvos mantêm o valor anterior.
+
+  Contribuição de @samirhvbr (#7025).
 
 - **Aviso antes de reconectar número restrito em inglês** Adicionadas ao catálogo em inglês (`en.json`) as seis frases do diálogo exibido em Conexões antes de reconectar um número restrito pelo WhatsApp (#7029).
+
+  Primeira contribuição de @volkan-creator (#7038, a partir da #7029). Boas-vindas!
 
 - **Voltar da conversa no celular, logo depois de abri-la, deixava a conversa presa na tela** Na Inbox do celular, abrir uma conversa pela lista e voltar em seguida — pelo
   gesto do sistema ou pelo botão «‹ Conversas» — podia deixar a conversa aberta
@@ -252,15 +260,21 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   agora fecha a conversa e devolve a lista na hora, venha a conversa da lista, da
   busca, do aviso da Central ou dos atalhos de teclado.
 
-- **Em inglês, a tela "Materiais da empresa" aparece traduzida** Quem usa o painel em inglês via quase toda em português a tela Configurações › Materiais da empresa. Agora o formulário, as listas e os avisos ao salvar aparecem em inglês. Nos outros idiomas nada muda. Crédito: @PatrikPavlin.
+- **Em inglês, a tela "Materiais da empresa" aparece traduzida** Quem usa o painel em inglês via quase toda em português a tela Configurações › Materiais da empresa. Agora o formulário, as listas e os avisos ao salvar aparecem em inglês. Nos outros idiomas nada muda.
+
+  Contribuição de @PatrikPavlin (#7046).
 
 - **O relatório de funil não conta mais como perdido o negócio levado para outro funil** Levar um negócio para outro funil encerra o card no funil de origem e abre uma cópia no destino. O relatório de funil, na API e na ferramenta de IA, mostrava esse encerramento como um negócio perdido na contagem por origem. Agora o card de origem fica fora dessa contagem e da de negócios criados: quem conta é a cópia no funil de destino, quando ela cai no período.
 
   O número de perdidos por origem pode diminuir depois da atualização, inclusive em períodos que já passaram, porque o relatório é calculado na hora com os dados de hoje. A perda comum continua contada, e a nova tentativa em outro funil de um negócio já encerrado também. Se a troca foi registrada com um motivo de perda, como preço, o relatório de Perdas ainda a conta, e este não. As passagens entre etapas não mudam. Nenhuma ação é necessária.
 
-- **O relatório de traduções dos READMEs aceita os comandos documentados com pnpm** Quem mantém as traduções já pode usar `pnpm defasagem:readmes -- --traducao README.es.md` para conferir o espanhol. Antes, o comando parava no separador `--`. O relatório continua apenas avisando por padrão. Com `--falhar`, a mensagem agora informa o código de saída 1 quando há diferenças. Crédito: @samirhvbr.
+- **O relatório de traduções dos READMEs aceita os comandos documentados com pnpm** Quem mantém as traduções já pode usar `pnpm defasagem:readmes -- --traducao README.es.md` para conferir o espanhol. Antes, o comando parava no separador `--`. O relatório continua apenas avisando por padrão. Com `--falhar`, a mensagem agora informa o código de saída 1 quando há diferenças.
+
+  Contribuição de @samirhvbr (#7026).
 
 - **Restauração avisa quando os metadados dos anexos não conferem** Ao restaurar um backup single-server com o arquivo de anexos correspondente, o kit compara com o dump a quantidade de objetos e buckets do Storage antes de reaplicar o baseline. Se houver diferença ou a contagem falhar, o aviso identifica a tabela e o resultado da conferência. A extração dos arquivos e a retomada do sistema seguem normalmente.
+
+  Contribuição de @samirhvbr (#7023, a partir da #6982).
 
 - **O ranking do modo TV diz "1 venda", e o aviso ao administrador sem organização aparece em francês** No modo TV do Desempenho, quem tinha uma única venda no mês aparecia com
   "1 vendas". Agora o singular sai certo em todos os idiomas da tela.
