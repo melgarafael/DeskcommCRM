@@ -108409,7 +108409,7 @@ do $travas$ begin perform public.fn_aplicar_travas_de_suporte(); end $travas$;
 
 notify pgrst, 'reload schema';
 
--- ---- as contagens do Inbox não pagam compilação JIT (migration 9803) ----
+-- ---- as contagens do Inbox não pagam compilação JIT (migration 9806) ----
 -- O custo estimado do corpo cresce com o número de conversas e passava dos
 -- limiares do JIT: cada chamada gastava mais tempo compilando do que contando.
 -- Fica DEPOIS da última definição da função, porque `create or replace` descarta

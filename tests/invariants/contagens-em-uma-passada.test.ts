@@ -564,13 +564,13 @@ describe("Automático respeita o atendente escolhido (9765)", () => {
 });
 
 /**
- * A função não paga compilação JIT (9803). O corpo dela chama os campos
+ * A função não paga compilação JIT (9806). O corpo dela chama os campos
  * calculados por linha, e o custo estimado cresce com o número de conversas:
  * passa dos limiares do JIT com algumas centenas delas, e cada chamada gastava
  * mais tempo compilando do que contando (3 mil conversas: ~1.200 ms com JIT,
  * ~70 ms sem). O Inbox chama esta função a cada 30 s, por pessoa logada.
  */
-describe("a função das contagens não compila com JIT (9803)", () => {
+describe("a função das contagens não compila com JIT (9806)", () => {
   const ASSINATURA =
     "public.fn_inbox_contagens(uuid,uuid,uuid,uuid,boolean,uuid,uuid[],text[],boolean,text[],text[],uuid[],uuid[],integer)";
 
