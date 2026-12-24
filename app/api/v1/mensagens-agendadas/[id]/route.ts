@@ -21,6 +21,7 @@ import {
   proximoScheduledAtDaEdicao,
   regraDoCorpo,
 } from "@/lib/agendamento-mensagem/schema";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { isMediaPathOwnedBy } from "@/lib/messaging/media/upload-validation";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +45,7 @@ type StoredSchedule = {
 };
 
 /** O agendamento existe, é desta organização e a sessão enxerga a conversa dele? */
-async function agendamentoVisivel(id: string, orgId: string): Promise<StoredSchedule | "erro" | null> {
+async function agendamentoVisivel(id: string, orgId: string, userId: string, requestId: string): Promise<StoredSchedule | "erro" | null> {
   const sessao = await createClient();
   const { data, error } = await sessao
     .from("mensagens_agendadas")
@@ -53,7 +54,15 @@ async function agendamentoVisivel(id: string, orgId: string): Promise<StoredSche
     .eq("organization_id", orgId)
     .maybeSingle();
   if (error) return "erro";
-  return data;
+  if (!data?.conversation_id) return data;
+  const fora = await conversaForaDoAlcance(
+    sessao,
+    { organizationId: orgId, actor: { type: "user", id: userId } },
+    data.conversation_id,
+    { requestId },
+  );
+  if (!fora) return data;
+  return fora.status === 404 ? null : "erro";
 }
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -84,7 +93,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
 
   const orgId = auth.org.orgId;
-  const visivel = await agendamentoVisivel(id, orgId);
+  const visivel = await agendamentoVisivel(id, orgId, auth.user.id, requestId);
   if (visivel === "erro") return fail("internal_error", "Erro ao ler o agendamento.", 500, { requestId });
   if (!visivel) return fail("not_found", "Agendamento não encontrado, já terminado ou saindo agora.", 404, { requestId });
 
@@ -162,7 +171,7 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
   if (!z.uuid().safeParse(id).success) return fail("validation_failed", "id inválido.", 422, { requestId });
 
   const orgId = auth.org.orgId;
-  const visivel = await agendamentoVisivel(id, orgId);
+  const visivel = await agendamentoVisivel(id, orgId, auth.user.id, requestId);
   if (visivel === "erro") return fail("internal_error", "Erro ao ler o agendamento.", 500, { requestId });
   if (!visivel) return fail("not_found", "Agendamento não encontrado, já terminado ou saindo agora.", 404, { requestId });
 

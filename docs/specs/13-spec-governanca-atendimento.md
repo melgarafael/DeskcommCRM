@@ -335,6 +335,10 @@ a migration `20260716120000_0030_config_rls_role_policies.sql` aplica
 - Mecânica: evento `conversation.routing_requested` no `event_log`; worker
   consome com claim + dedup (at-least-once seguro: conversa que já tem dono nunca
   é reatribuída pelo replay).
+- Fila maior que o lote ⇒ a rodada divide as vagas entre pedidos recentes, mais
+  antigos e vencidos há mais tempo (`lib/routing/fila-da-rodada.ts`); se cabe no
+  lote, vale a ordem de chegada. A rodada para de reclamar pedidos quando acaba
+  o seu tempo (`ORCAMENTO_DA_RODADA_MS`), e o resto fica para a seguinte.
 - Sem elegível ⇒ fila (visível, com posição) + re-agenda com backoff.
 - **Notificação e Central** (reconciliação 2026-09): a atribuição continua
   aparecendo ao novo dono pelo par **unread badge + realtime**:

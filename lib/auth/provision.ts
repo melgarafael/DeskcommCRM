@@ -41,6 +41,11 @@ type ProvisionUser = {
 type ProvisionOptions = {
   source?: "signup" | "recovery";
   /**
+   * Quem administra a instalação aprovou este pedido: a decisão é dele, e vale
+   * também para quem teve o acesso a outra empresa retirado.
+   */
+  aprovadoPelaInstalacao?: boolean;
+  /**
    * De onde a pessoa está chegando — idioma da tela, fuso do navegador e o
    * `Accept-Language`. O cadastro por e-mail as guarda no `user_metadata`
    * (`signUp`); a entrada com Google as traz na URL de volta. As do metadado
@@ -97,6 +102,8 @@ export async function vinculoAtivo(userId: string): Promise<string | null> {
  *
  * Idempotente: se o usuário já tem membership ativa (link de confirmação
  * clicado duas vezes, ou usuário que entrou antes por convite), não faz nada.
+ * Quem só tem vínculo retirado não ganha empresa: lança `acesso_revogado`, salvo
+ * com a aprovação de quem administra a instalação.
  *
  * Service role é intencional aqui — o usuário ainda não pertence a nenhuma org,
  * então RLS bloquearia os INSERTs. A fonte confiável é o JWT já validado por
@@ -110,6 +117,22 @@ export async function ensureTenantForUser(
 
   const organizationId = await vinculoAtivo(user.id);
   if (organizationId) return { provisioned: false, organizationId };
+
+  // Quem teve o acesso retirado não abre empresa por aqui: volta por convite. Vale
+  // para toda porta que provisiona, e a leitura que falha para antes da escrita.
+  if (!options.aprovadoPelaInstalacao) {
+    const { data: retirado, error: erroDoRetirado } = await admin
+      .from("user_organizations")
+      .select("organization_id")
+      .eq("user_id", user.id)
+      .not("revoked_at", "is", null)
+      .limit(1)
+      .maybeSingle();
+    if (erroDoRetirado) {
+      throw new Error(`provisioning: leitura do vínculo retirado falhou: ${erroDoRetirado.message}`);
+    }
+    if (retirado) throw new Error("provisioning: acesso_revogado");
+  }
 
   const orgName =
     (user.user_metadata?.org_name as string | undefined)?.trim() ||

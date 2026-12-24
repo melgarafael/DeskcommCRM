@@ -53,6 +53,7 @@
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
+import { redigirTextoDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { logger } from "@/lib/logger";
@@ -221,7 +222,7 @@ export function paraLinhaDeExecucao(
     status: STATUS_DO_BANCO_PARA_A_TELA[c.status ?? ""] ?? (c.status ?? "completed"),
     abort_reason: null,
     error_code: c.error_code,
-    error_message: c.error_message,
+    error_message: c.error_message && redigirTextoDoProvedor(c.error_message),
     tokens_in: c.input_tokens,
     tokens_out: c.output_tokens,
     cost_cents: c.cost_cents,

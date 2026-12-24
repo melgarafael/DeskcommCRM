@@ -31,12 +31,6 @@ vi.mock("@/lib/api/corpo-com-teto", () => ({
 }));
 vi.mock("@/lib/agent-engine/db/request-pool", () => ({ getRequestPool: () => ({}) }));
 vi.mock("@/lib/audit", () => ({ audit: async () => undefined }));
-vi.mock("@/lib/planilha/ler-arquivo", () => ({
-  IMPORT_MAX_BYTES: 2 * 1024 * 1024,
-  isCsvFilename: (n: string) => n.endsWith(".csv"),
-  isXlsxFilename: (n: string) => n.endsWith(".xlsx"),
-  parseImportFile: async () => ({ ok: true, sheet: {} }),
-}));
 vi.mock("@/lib/tabela-de-valores/planilha", () => ({
   lerPlanilhaDaTabelaDeValores: () => ({ colunasIgnoradas: [] }),
 }));
@@ -55,9 +49,9 @@ vi.mock("@/lib/tabela-de-valores/store", () => ({
 
 import { POST } from "./route";
 
-function pedido(): import("next/server").NextRequest {
+function pedido(conteudo = "codigo;descricao\nP1;Procedimento"): import("next/server").NextRequest {
   const form = new FormData();
-  form.set("file", new File(["codigo;descricao\nP1;Procedimento"], "tabela.csv", { type: "text/csv" }));
+  form.set("file", new File([conteudo], "tabela.csv", { type: "text/csv" }));
   return new Request("http://localhost/api/v1/tabelas-de-valores/tabela-1/importar", {
     method: "POST",
     body: form,
@@ -80,6 +74,16 @@ beforeEach(() => {
 });
 
 describe("POST /tabelas-de-valores/[id]/importar — a mesma planilha de novo", () => {
+  it("rejects an unclosed CSV field before importing a price table", async () => {
+    estado.jaImportado = true;
+    const r = await POST(pedido('codigo;descricao\nP1;"Procedure one\nP2;Procedure two'), ctx);
+    expect(r.status).toBe(422);
+    expect((await r.json()).error.message).toBe(
+      "O CSV terminou com aspas abertas. Feche as aspas do campo e tente novamente.",
+    );
+    expect(estado.importar).not.toHaveBeenCalled();
+  });
+
   it("planilha já importada devolve repetida: true, e não um 422", async () => {
     estado.jaImportado = true;
     const r = await POST(pedido(), ctx);

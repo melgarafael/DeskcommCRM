@@ -40899,12 +40899,11 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values ('propostas', 'propostas', false, 52428800, array['application/pdf'])
 on conflict (id) do nothing;
 
+-- Sem policy de leitura (migration 9793): o PDF sai pelo servidor, que assina a URL
+-- com a service role. O `drop` fica neste ponto, e não no fim do apêndice, para
+-- nenhuma passada do update.sh criar a policy
+-- (tests/unit/baseline-nao-constroi-o-que-derruba.test.ts).
 drop policy if exists "propostas: leitura por organizacao" on storage.objects;
-create policy "propostas: leitura por organizacao" on storage.objects
-  for select using (
-    bucket_id = 'propostas'
-    and (split_part(name, '/', 1))::uuid in (select public.fn_user_org_ids())
-  );
 
 -- Sem policy de escrita: `service_role` ignora RLS (é o papel que faz bypass),
 -- então uma policy aqui seria decorativa — mesmo padrão dos outros buckets do
@@ -44353,46 +44352,10 @@ insert into public.modulos_instalados (modulo, estado, instalado_por, reaplicado
 -- Issue #1862: a rota apagava `messages`, `conversations` e `contacts` em três
 -- chamadas separadas, e o `contacts` era recusado com 42501 pelo gatilho de
 -- follow-up quando a ficha tinha turno — histórico apagado, ficha ficando.
--- A função nova abaixo é a chamada ÚNICA que a rota passa a fazer: as três
--- saem numa transação só. SECURITY INVOKER de propósito, como os três DELETE
--- separados que ela substitui: a RLS de quem chama continua valendo, e
--- `p_organization_id` fecha a linha por dentro — sem service role.
+-- `fn_apagar_contato_com_historico` é a chamada ÚNICA que a rota faz: as três saem
+-- numa transação só. A definição mora no bloco da 9405, adiante (última versão: 9792).
 -- O conserto da outra metade (a guarda do gatilho, `pg_trigger_depth() > 1`)
 -- está no bloco da 0224, EDITADO NO LUGAR, porque é a MESMA função.
-create or replace function public.fn_apagar_contato_com_historico(
-  p_contact_id uuid,
-  p_organization_id uuid
-)
-returns boolean
-language plpgsql
-volatile
-security invoker
-set search_path to 'public', 'pg_temp'
-as $$
-begin
-  -- RESTRICT da #752: o histórico sai antes da ficha, na mesma transação.
-  delete from public.messages
-   where contact_id = p_contact_id
-     and organization_id = p_organization_id;
-
-  delete from public.conversations
-   where contact_id = p_contact_id
-     and organization_id = p_organization_id;
-
-  delete from public.contacts
-   where id = p_contact_id
-     and organization_id = p_organization_id;
-
-  -- `found` é do DELETE da ficha: false = a ficha não estava acessível para quem
-  -- chamou (outra organização, RLS, corrida) — a rota devolve 404 nesse caso.
-  return found;
-end;
-$$;
-
--- Função nova em `public` nasce exposta (ALTER DEFAULT PRIVILEGES do dump):
--- o revoke tira anon e o grant deixa só quem a rota usa.
-revoke execute on function public.fn_apagar_contato_com_historico(uuid, uuid) from public, anon;
-grant  execute on function public.fn_apagar_contato_com_historico(uuid, uuid) to authenticated, service_role;
 
 notify pgrst, 'reload schema';
 
@@ -79358,7 +79321,37 @@ begin
        auth.uid() is null
        or public.fn_can_view_conversation(organization_id, assigned_to_user_id)
        or (assigned_to_user_id is null and p_to_user_id = auth.uid()
-           and p_reason = 'claim' and p_enforce_expected)
+           and p_reason = 'claim' and p_enforce_expected
+           -- A conversa NOVA, aberta pela equipe, ou a que quem chama enxerga
+           -- pelo setor ou como participante — os dois termos de
+           -- `conversations_select` que `fn_can_view_conversation` não conhece.
+           -- A que já recebeu mensagem do cliente e está fora da vista de quem
+           -- chama é da fila.
+           and (
+             not exists (
+               select 1 from public.messages m
+                where m.organization_id = conversations.organization_id
+                  and m.conversation_id = conversations.id
+                  and m.direction = 'inbound')
+             or (organization_id, sector_id) in (
+               select s.organization_id, s.sector_id
+                 from public.fn_conversation_sector_scope() s)
+             or exists (
+               select 1 from public.conversation_participants cp
+                where cp.organization_id = conversations.organization_id
+                  and cp.conversation_id = conversations.id
+                  and cp.user_id = auth.uid()
+                  and cp.left_at is null)))
+     )
+     -- Contato pessoal: só quem o marcou mexe na conversa dele. Service role segue.
+     and (
+       auth.uid() is null
+       or not exists (
+         select 1 from public.contacts k
+          where k.organization_id = conversations.organization_id
+            and k.id = conversations.contact_id
+            and k.is_personal
+            and k.personal_owner_user_id is distinct from auth.uid())
      )
    for no key update;
 
@@ -79539,6 +79532,219 @@ revoke all     on function public.fn_conversation_assign(uuid, uuid, uuid, text,
 revoke execute on function public.fn_conversation_assign(uuid, uuid, uuid, text, uuid, boolean, uuid, boolean) from anon;
 grant  execute on function public.fn_conversation_assign(uuid, uuid, uuid, text, uuid, boolean, uuid, boolean)
   to authenticated, service_role;
+-- ── Casos, propostas e avisos seguem a conversa e o negócio (migration 9793) ──
+-- Policies RESTRITIVAS: somam às de organização e papel que cada tabela já tem, sem as
+-- reescrever. Os `exists` rodam sob a RLS da tabela de dentro — o `visibility_mode`, a
+-- fila e a participação são decididos num lugar só. O service role não passa por aqui.
+
+-- Diz SÓ se o que o aviso aponta ainda existe na organização. Existe porque a policy do
+-- aviso precisa separar "não está à vista de quem lê" de "já foi apagado": o aviso do que
+-- foi apagado continua na lista, para alguém poder resolvê-lo. Quem não é da organização
+-- recebe `true`, que não abre nada. A organização de quem chama fica por último, porque é a
+-- parte cara e só decide quando o alvo não existe.
+--
+-- `ficha_do_contato` não é um tipo de aviso: pergunta se o contato tem negócio ou conversa.
+-- O contato que não tem nenhum dos dois não tem dono a seguir.
+create or replace function public.fn_aviso_aponta_para_algo_que_existe(
+  p_org uuid,
+  p_ref_kind text,
+  p_ref_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case
+    when p_ref_kind = 'conversation' and exists (
+      select 1 from public.conversations c where c.id = p_ref_id and c.organization_id = p_org) then true
+    when p_ref_kind = 'agent_case' and exists (
+      select 1 from public.agent_cases k where k.id = p_ref_id and k.organization_id = p_org) then true
+    when p_ref_kind = 'proposal' and exists (
+      select 1 from public.crm_proposals p where p.id = p_ref_id and p.organization_id = p_org) then true
+    when p_ref_kind = 'lead' and exists (
+      select 1 from public.crm_leads l where l.id = p_ref_id and l.organization_id = p_org) then true
+    when p_ref_kind in ('contact', 'jailbreak_escalation', 'lgpd_escalation') and exists (
+      select 1 from public.contacts k where k.id = p_ref_id and k.organization_id = p_org) then true
+    when p_ref_kind = 'followup_enrollment' and exists (
+      select 1 from public.followup_enrollments e where e.id = p_ref_id and e.organization_id = p_org) then true
+    when p_ref_kind = 'appointment' and exists (
+      select 1 from public.calendar_appointments a where a.id = p_ref_id and a.organization_id = p_org) then true
+    when p_ref_kind = 'task' and exists (
+      select 1 from public.crm_tasks t where t.id = p_ref_id and t.organization_id = p_org) then true
+    when p_ref_kind = 'ficha_do_contato' and (
+      exists (select 1 from public.crm_leads l where l.contact_id = p_ref_id and l.organization_id = p_org)
+      or exists (select 1 from public.conversations c where c.contact_id = p_ref_id and c.organization_id = p_org)) then true
+    else p_org not in (select public.fn_user_org_ids())
+  end
+$$;
+revoke execute on function public.fn_aviso_aponta_para_algo_que_existe(uuid, text, uuid) from public, anon;
+grant  execute on function public.fn_aviso_aponta_para_algo_que_existe(uuid, text, uuid) to authenticated, service_role;
+
+-- Este aviso está ao alcance de quem lê? Por tipo do que ele aponta:
+--   · os da EMPRESA (conexão, agente, fluxo, orçamento, plano, filas...) são de toda a
+--     organização. Lista explícita, a mesma vigiada pelo invariante desta migration;
+--   · os de um CLIENTE seguem a ficha apontada, com a RLS dela: conversa, caso, proposta,
+--     negócio, compromisso e tarefa. O contato e o acompanhamento seguem o negócio ou a
+--     conversa do contato; sem nenhum dos dois, basta o contato;
+--   · o destinatário recebe o aviso dele mesmo quando a ficha não está à sua vista. Conversa,
+--     caso e proposta ficam de fora: ali a ficha manda também sobre ele;
+--   · o que aponta para algo apagado continua na lista, para ser resolvido;
+--   · o da reserva de hotel leva o nome do hóspede: é de manager ou acima;
+--   · tipo que esta lista não conhece é de manager ou acima, até ser classificado.
+-- `jailbreak_escalation` e `lgpd_escalation` guardam o id do CONTATO.
+--
+-- SECURITY INVOKER de propósito: quem decide é a RLS de cada tabela, com a sessão de quem lê.
+-- É plpgsql, e não `exists` na policy, pelo custo: cada linha roda só a consulta do seu tipo,
+-- com plano guardado, em vez de a Central inteira carregar a RLS de todas as tabelas num plano.
+-- ponytail: uma consulta por aviso de cliente; a contagem dos abertos cresce com eles.
+create or replace function public.fn_aviso_ao_alcance(
+  p_org uuid,
+  p_ref_kind text,
+  p_ref_id uuid,
+  p_para uuid
+)
+returns boolean
+language plpgsql
+stable
+security invoker
+set search_path = public
+as $$
+declare
+  v_contato uuid;
+begin
+  if p_ref_kind is null or p_ref_kind in (
+    'organization', 'plano', 'ai_budget', 'ai_agent', 'ai_provider_credential',
+    'ai_knowledge_source', 'cache_hit_ratio', 'followup_flow', 'automation_rule_run',
+    'job_queue', 'cron_jobs', 'channel_session', 'number_health', 'numero_mudo',
+    'janela_de_envio_fechada', 'agenda_reminder_sender', 'catalog_feed_source',
+    'hotelaria_propriedade') then
+    return true;
+  end if;
+  if p_para = auth.uid() and p_ref_kind not in ('conversation', 'agent_case', 'proposal') then
+    return true;
+  end if;
+
+  if p_ref_kind = 'conversation' then
+    if exists (select 1 from public.conversations c where c.id = p_ref_id and c.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind = 'agent_case' then
+    if exists (select 1 from public.agent_cases k where k.id = p_ref_id and k.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind = 'proposal' then
+    if exists (select 1 from public.crm_proposals p where p.id = p_ref_id and p.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind = 'lead' then
+    if exists (select 1 from public.crm_leads l where l.id = p_ref_id and l.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind = 'appointment' then
+    if exists (select 1 from public.calendar_appointments a where a.id = p_ref_id and a.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind = 'task' then
+    if exists (select 1 from public.crm_tasks t where t.id = p_ref_id and t.organization_id = p_org) then
+      return true;
+    end if;
+  elsif p_ref_kind in ('contact', 'jailbreak_escalation', 'lgpd_escalation', 'followup_enrollment') then
+    if p_ref_kind = 'followup_enrollment' then
+      select e.contact_id into v_contato
+        from public.followup_enrollments e where e.id = p_ref_id and e.organization_id = p_org;
+    else
+      select k.id into v_contato
+        from public.contacts k where k.id = p_ref_id and k.organization_id = p_org;
+    end if;
+    if v_contato is not null then
+      if exists (select 1 from public.crm_leads l where l.contact_id = v_contato and l.organization_id = p_org) then
+        return true;
+      end if;
+      if exists (select 1 from public.conversations c where c.contact_id = v_contato and c.organization_id = p_org) then
+        return true;
+      end if;
+      return not public.fn_aviso_aponta_para_algo_que_existe(p_org, 'ficha_do_contato', v_contato);
+    end if;
+  else
+    -- `hotelaria_reserva` (o texto leva o nome do hóspede) e tipo ainda não classificado.
+    return public.fn_is_platform_admin() or public.fn_role_at_least(p_org, 'manager');
+  end if;
+
+  return not public.fn_aviso_aponta_para_algo_que_existe(p_org, p_ref_kind, p_ref_id);
+end
+$$;
+revoke execute on function public.fn_aviso_ao_alcance(uuid, text, uuid, uuid) from public, anon;
+grant  execute on function public.fn_aviso_ao_alcance(uuid, text, uuid, uuid) to authenticated, service_role;
+
+-- A Central lê por estado, do mais recente para o mais antigo: com este índice só os avisos
+-- da janela pedida passam pela policy de leitura.
+create index if not exists idx_agent_inbox_items_por_estado
+  on public.agent_inbox_items (organization_id, status, created_at desc);
+
+do $$
+begin
+  -- Caso: `conversation_id` é obrigatório, então não há caso sem conversa.
+  drop policy if exists agent_cases_segue_a_conversa on public.agent_cases;
+  create policy agent_cases_segue_a_conversa on public.agent_cases
+    as restrictive for select to authenticated
+    using (exists (
+      select 1 from public.conversations c
+       where c.id = agent_cases.conversation_id
+         and c.organization_id = agent_cases.organization_id));
+
+  drop policy if exists agent_case_events_segue_o_caso on public.agent_case_events;
+  create policy agent_case_events_segue_o_caso on public.agent_case_events
+    as restrictive for select to authenticated
+    using (exists (
+      select 1 from public.agent_cases k
+       where k.id = agent_case_events.case_id
+         and k.organization_id = agent_case_events.organization_id));
+
+  -- Proposta: basta enxergar o negócio OU a conversa. A que não tem nenhum dos dois
+  -- (o negócio e a conversa foram apagados; o documento fica) é da organização.
+  drop policy if exists crm_proposals_segue_o_negocio_ou_a_conversa on public.crm_proposals;
+  create policy crm_proposals_segue_o_negocio_ou_a_conversa on public.crm_proposals
+    as restrictive for all to authenticated
+    using (
+      (lead_id is null and conversation_id is null)
+      or exists (
+        select 1 from public.crm_leads l
+         where l.id = crm_proposals.lead_id
+           and l.organization_id = crm_proposals.organization_id)
+      or exists (
+        select 1 from public.conversations c
+         where c.id = crm_proposals.conversation_id
+           and c.organization_id = crm_proposals.organization_id))
+    with check (
+      (lead_id is null and conversation_id is null)
+      or exists (
+        select 1 from public.crm_leads l
+         where l.id = crm_proposals.lead_id
+           and l.organization_id = crm_proposals.organization_id)
+      or exists (
+        select 1 from public.conversations c
+         where c.id = crm_proposals.conversation_id
+           and c.organization_id = crm_proposals.organization_id));
+
+  drop policy if exists crm_proposal_items_segue_a_proposta on public.crm_proposal_items;
+  create policy crm_proposal_items_segue_a_proposta on public.crm_proposal_items
+    as restrictive for select to authenticated
+    using (exists (
+      select 1 from public.crm_proposals p
+       where p.id = crm_proposal_items.proposal_id
+         and p.organization_id = crm_proposal_items.organization_id));
+
+  -- Aviso da Central: o que tem destinatário é só dele; o resto, `fn_aviso_ao_alcance`.
+  drop policy if exists agent_inbox_items_segue_o_que_aponta on public.agent_inbox_items;
+  create policy agent_inbox_items_segue_o_que_aponta on public.agent_inbox_items
+    as restrictive for select to authenticated
+    using (
+      (para_user_id is null or para_user_id = (select auth.uid()))
+      and public.fn_aviso_ao_alcance(organization_id, ref_kind, ref_id, para_user_id));
+end
+$$;
 -- ─── (1b) a prévia do negócio para o diálogo de Transferir ─────────────────
 -- A MESMA regra da escrita, numa função só, porque DUAS peças precisam da
 -- mesma resposta: `fn_conversation_assign` (que aplica) e o diálogo de
@@ -82996,6 +83202,8 @@ grant execute on function public.fn_mcp_oauth_registrar_cliente(text, bytea, tex
 -- como todo bloco que traz `create function`, e os `revoke`/`grant` repetem os da 0488.
 -- Compromisso CANCELADO do contato é desvinculado (contact_id e conversation_id a NULL) antes
 -- de o histórico sair; vivo, realizado, falta e reserva de serviço continuam barrando.
+-- Corpo da migration 9792: `security definer`, que confere papel, suporte, segundo fator
+-- e visibilidade de quem chama.
 create or replace function public.fn_apagar_contato_com_historico(
   p_contact_id uuid,
   p_organization_id uuid
@@ -83003,41 +83211,83 @@ create or replace function public.fn_apagar_contato_com_historico(
 returns boolean
 language plpgsql
 volatile
-security invoker
+security definer
 set search_path to 'public', 'pg_temp'
 as $$
+declare
+  v_pessoa boolean := auth.uid() is not null;
 begin
+  if v_pessoa then
+    -- Papel da rota, na organização pedida, e suporte com escrita.
+    if not (public.fn_role_at_least(p_organization_id, 'agent')
+            or public.fn_is_platform_admin_full())
+       or not public.fn_support_write_allowed(p_organization_id) then
+      return false;
+    end if;
+    if not public.fn_session_mfa_proven() then
+      raise exception 'contact_delete_mfa_required' using errcode = '42501';
+    end if;
+    -- A ficha é visível para quem chama: a regra de `tenant_isolation_contacts_read`.
+    if not exists (
+      select 1 from public.contacts c
+       where c.id = p_contact_id
+         and c.organization_id = p_organization_id
+         and case
+               when public.fn_is_platform_admin() then true
+               when p_organization_id in (
+                 select s.organization_id from public.fn_contact_scope() s where s.org_wide_read) then true
+               when c.created_by_user_id = auth.uid() then true
+               else public.fn_contact_visivel_por_dono(c.organization_id, c.id, c.created_by_user_id)
+             end
+    ) then
+      return false;
+    end if;
+  end if;
+
   -- 9405: compromisso CANCELADO não segura a ficha. Ele fica na agenda, sem
   -- o contato. Reserva de serviço fica de fora (ver cabeçalho da 9405).
-  update public.calendar_appointments
+  -- Para uma pessoa, só o que ela pode mudar na agenda (`calendar_appointments_write`).
+  update public.calendar_appointments a
      set contact_id = null,
          conversation_id = null
-   where contact_id = p_contact_id
-     and organization_id = p_organization_id
-     and status = 'cancelled'
-     and service_occurrence_id is null;
+   where a.contact_id = p_contact_id
+     and a.organization_id = p_organization_id
+     and a.status = 'cancelled'
+     and a.service_occurrence_id is null
+     and (not v_pessoa
+          or public.fn_is_platform_admin_full()
+          or public.fn_role_at_least(a.organization_id, 'manager')
+          or public.fn_can_view_appointment(a.organization_id, a.owner_user_id)
+          or public.fn_colegas_podem_mexer_na_agenda(a.organization_id));
 
-  -- RESTRICT da #752: o histórico sai antes da ficha, na mesma transação.
-  delete from public.messages
-   where contact_id = p_contact_id
-     and organization_id = p_organization_id;
+  -- RESTRICT da #752: o histórico sai antes da ficha, na mesma transação. Para uma
+  -- pessoa, só as conversas que ela vê; havendo outra, a chave estrangeira recusa a
+  -- ficha (23503) e nada sai.
+  delete from public.messages m
+   where m.contact_id = p_contact_id
+     and m.organization_id = p_organization_id
+     and (not v_pessoa or exists (
+       select 1 from public.conversations c
+        where c.id = m.conversation_id
+          and c.organization_id = m.organization_id
+          and public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id)));
 
-  delete from public.conversations
-   where contact_id = p_contact_id
-     and organization_id = p_organization_id;
+  delete from public.conversations c
+   where c.contact_id = p_contact_id
+     and c.organization_id = p_organization_id
+     and (not v_pessoa
+          or public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id));
 
   delete from public.contacts
    where id = p_contact_id
      and organization_id = p_organization_id;
 
   -- `found` é do DELETE da ficha: false = a ficha não estava acessível para quem
-  -- chamou (outra organização, RLS, corrida) — a rota devolve 404 nesse caso.
+  -- chamou (outra organização, papel, corrida) — a rota devolve 404 nesse caso.
   return found;
 end;
 $$;
 
--- Mesmas permissões da 0488, repetidas: `create or replace` preserva a ACL, mas
--- o bloco fica correto sozinho em quem aplica fora de ordem.
 revoke execute on function public.fn_apagar_contato_com_historico(uuid, uuid) from public, anon;
 grant  execute on function public.fn_apagar_contato_com_historico(uuid, uuid) to authenticated, service_role;
 
@@ -99142,6 +99392,14 @@ begin
       and sent_on_behalf_of_user_id is null
       and media_url is null
       and media_storage_path is null
+      -- 9792: conversa da organização da linha, e que a pessoa vê (a subconsulta roda com
+      -- a `conversations_select` de quem escreve). O contato e o canal são conferidos por
+      -- `fn_contato_e_canal_da_organizacao_da_linha`.
+      and exists (
+        select 1 from public.conversations c
+         where c.id = messages.conversation_id
+           and c.organization_id = messages.organization_id
+      )
     );
   drop policy if exists papel_minimo_update on public.messages;
   create policy papel_minimo_update on public.messages
@@ -99323,6 +99581,105 @@ begin
     grant execute on function public.fn_limite_de_tentativas_do_auth(jsonb) to supabase_auth_admin;
   end if;
 end $$;
+
+notify pgrst, 'reload schema';
+
+-- ---- exclusão de histórico e foto do contato pelo servidor (migration 9792) ----
+-- Espelho de supabase/migrations/20261223100000_9792_mensagem_na_propria_conversa_e_exclusao_pelo_servidor.sql.
+-- A policy de inserção de `messages` e `fn_apagar_contato_com_historico` são definidas
+-- uma vez, no lugar delas acima.
+-- ─── 2. O histórico é apagado só pelo servidor ──────────────────────────────
+--
+-- Apagar a conversa leva as mensagens dela em cascata, então a regra é uma só para
+-- as duas tabelas. "Apagar mensagem" na tela marca `revoked_at`; a exclusão de
+-- verdade é a do contato, por `fn_apagar_contato_com_historico`.
+do $exclusao$
+declare
+  v_tabela text;
+begin
+  foreach v_tabela in array array['messages', 'conversations'] loop
+    execute format('drop policy if exists exclusao_so_do_servidor on public.%I', v_tabela);
+    execute format('create policy exclusao_so_do_servidor on public.%I as restrictive for delete to authenticated using (false)', v_tabela);
+  end loop;
+end
+$exclusao$;
+
+-- ─── 3. O caminho da foto do contato é gravado pelo servidor ────────────────
+--
+-- Quem grava é a rota da foto e o cron, sempre em `{organização}/avatars/…`. Como em
+-- `fn_contacts_carteira_so_pelo_servidor`: o alvo é o papel da sessão.
+create or replace function public.fn_contacts_foto_so_pelo_servidor()
+returns trigger language plpgsql
+set search_path = '' as $$
+begin
+  if current_user in ('authenticated', 'anon') then
+    raise exception 'contacts_foto_so_pelo_servidor' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.fn_contacts_foto_so_pelo_servidor() from public, anon, authenticated, service_role;
+
+drop trigger if exists trg_contacts_foto_so_pelo_servidor on public.contacts;
+create trigger trg_contacts_foto_so_pelo_servidor
+  before update on public.contacts
+  for each row
+  when (old.avatar_storage_path is distinct from new.avatar_storage_path)
+  execute function public.fn_contacts_foto_so_pelo_servidor();
+
+drop trigger if exists trg_contacts_foto_so_pelo_servidor_ao_criar on public.contacts;
+create trigger trg_contacts_foto_so_pelo_servidor_ao_criar
+  before insert on public.contacts
+  for each row
+  when (new.avatar_storage_path is not null)
+  execute function public.fn_contacts_foto_so_pelo_servidor();
+
+-- ─── 4. O contato e o canal são da organização da linha ─────────────────────
+--
+-- Vale para a conversa e para a mensagem que a sessão grava. `security definer`: a
+-- ficha pode estar fora do recorte de quem só participa da conversa, e a pergunta aqui
+-- é só de quem ela é. `after`: a RLS decide a linha primeiro. Na conversa, só quando
+-- uma das três colunas muda; na mensagem existente elas são do servidor
+-- (`fn_messages_sessao_so_altera_o_que_e_seu`).
+create or replace function public.fn_contato_e_canal_da_organizacao_da_linha()
+returns trigger language plpgsql security definer
+set search_path = '' as $$
+begin
+  if not exists (
+    select 1 from public.contacts ct
+     where ct.id = new.contact_id and ct.organization_id = new.organization_id
+  ) or not exists (
+    select 1 from public.channel_sessions cs
+     where cs.id = new.channel_session_id and cs.organization_id = new.organization_id
+  ) then
+    raise exception 'contato_e_canal_da_organizacao_da_linha' using errcode = '42501';
+  end if;
+  return null;
+end $$;
+revoke execute on function public.fn_contato_e_canal_da_organizacao_da_linha() from public, anon, authenticated, service_role;
+
+-- A `when` é avaliada com o papel de quem grava: o caminho do servidor segue sem custo.
+drop trigger if exists trg_conversations_contato_e_canal_ao_criar on public.conversations;
+create trigger trg_conversations_contato_e_canal_ao_criar
+  after insert on public.conversations
+  for each row
+  when (current_user in ('authenticated', 'anon'))
+  execute function public.fn_contato_e_canal_da_organizacao_da_linha();
+
+drop trigger if exists trg_conversations_contato_e_canal on public.conversations;
+create trigger trg_conversations_contato_e_canal
+  after update on public.conversations
+  for each row
+  when (current_user in ('authenticated', 'anon')
+    and (old.organization_id, old.contact_id, old.channel_session_id)
+      is distinct from (new.organization_id, new.contact_id, new.channel_session_id))
+  execute function public.fn_contato_e_canal_da_organizacao_da_linha();
+
+drop trigger if exists trg_messages_contato_e_canal_ao_criar on public.messages;
+create trigger trg_messages_contato_e_canal_ao_criar
+  after insert on public.messages
+  for each row
+  when (current_user in ('authenticated', 'anon'))
+  execute function public.fn_contato_e_canal_da_organizacao_da_linha();
 
 notify pgrst, 'reload schema';
 

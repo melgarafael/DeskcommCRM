@@ -19,6 +19,7 @@ import { auditMcpToolCall } from "@/lib/mcp/audit";
 import { McpAuthError, ensureRole, ensureScope } from "@/lib/mcp/auth";
 import type { McpAuthResult } from "@/lib/mcp/auth";
 import { recusaDaChamada, rotuloDaRecusa } from "@/lib/mcp/desfecho-da-chamada";
+import { mensagemDaExcecao } from "@/lib/mcp/falha-interna";
 import { logger } from "@/lib/logger";
 import { allTools, getToolByName } from "@/lib/mcp/tools";
 import {
@@ -35,7 +36,7 @@ import { recusaDaEscritaNaoLiberada } from "@/lib/mcp/servidor-externo/escrita-l
 import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "@/lib/mcp/tools/catalog";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
-import { higienizarUuidsDeAterro } from "@/lib/mcp/uuid-de-aterro";
+import { FILTRO_SEM_REGISTRO, higienizarUuidsDeAterro, recusaDeFiltroDeAterro } from "@/lib/mcp/uuid-de-aterro";
 import { higienizarEmailsDeAterro } from "@/lib/mcp/email-de-aterro";
 import { recusaDeCapacidadeParaOModelo } from "@/lib/mcp/recusa-para-o-modelo";
 import { tamanhoDoResultado } from "@/lib/mcp/resultado-bytes";
@@ -44,7 +45,7 @@ import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
 import { completarDestinoDoNegocio } from "@/lib/external-db/receitas/destino-pela-referencia";
 import { podeChamarFerramenta, recusaParaOModelo } from "@/lib/leads/escopo-de-funil";
-import { escritaCabeNoTurno } from "./escopo-das-escritas";
+import { escritaAlcancaAConversa, escritaCabeNoTurno } from "./escopo-das-escritas";
 import type { DesfechoDaEscrita, EfeitoDasEscrituras } from "./efeito-das-escritas";
 import { ESCRITAS_DE_AGENDAMENTO } from "./recibos-de-agendamento";
 import {
@@ -480,25 +481,33 @@ function wrapMcpTool(
         //
         // `write` E `handoff`: a passagem também age sobre uma conversa. A regra
         // e o mapa campo → dono moram em `escopo-das-escritas.ts`; o `lead_id`
-        // segue com a guarda logo abaixo. Sem contato do turno, nada muda.
+        // segue com a guarda logo abaixo. Sem contato do turno, o alcance é o da
+        // organização (`escritaAlcancaAConversa`).
         //
         // A escrita de servidor MCP EXTERNO fica FORA desta conferência (#4445):
         // ela não grava registro do CRM — acontece no sistema do terceiro, com a
         // identidade e a chave daquele sistema. Quem a governa é a liberação
         // explícita logo acima (e, no caso delegado, o token do próprio contato).
         if (
-          input.contatoDoTurno &&
           def.category !== "read" &&
           def.escritaDelegadaAoContato !== true &&
           def.remotoExterno === undefined
         ) {
-          const escopo = await escritaCabeNoTurno(
-            input.supabase,
-            input.ctx.organizationId,
-            input.contatoDoTurno,
-            def.name,
-            argsRecord,
-          );
+          const escopo = input.contatoDoTurno
+            ? await escritaCabeNoTurno(
+                input.supabase,
+                input.ctx.organizationId,
+                input.contatoDoTurno,
+                def.name,
+                argsRecord,
+              )
+            : await escritaAlcancaAConversa(
+                input.supabase,
+                input.ctx.organizationId,
+                input.ctx.actor,
+                def.name,
+                argsRecord,
+              );
           if (!escopo.permitido) {
             void auditMcpToolCall({
               ctx: input.ctx,
@@ -564,6 +573,23 @@ function wrapMcpTool(
             });
             argsRecord.lead_id = alvo.leadId;
           }
+        }
+
+        // Com contato do turno a lista já é só dele, e o id de aterro cai nele.
+        const recusaDoFiltro = input.contatoDoTurno
+          ? null
+          : recusaDeFiltroDeAterro(def.camposDeFiltro, higiene.descartados);
+        if (recusaDoFiltro !== null) {
+          void auditMcpToolCall({
+            ctx: input.ctx,
+            toolName: def.name,
+            args: argsAudit,
+            durationMs: Date.now() - startedAt,
+            success: false,
+            errorMessage: FILTRO_SEM_REGISTRO,
+          });
+          anotarEfeito("falhou");
+          return { permitido: false, motivo: FILTRO_SEM_REGISTRO, mensagem: recusaDoFiltro };
         }
 
         // ── ESCOPO DE FUNIL (spec 17 passo 3) ────────────────────────────────
@@ -787,7 +813,8 @@ function wrapMcpTool(
         }
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "unknown_error";
+        // A mesma função do servidor MCP para a mensagem da exceção.
+        const message = err instanceof Error ? mensagemDaExcecao(input.ctx, def, err) : "unknown_error";
         void auditMcpToolCall({
           ctx: input.ctx,
           toolName: def.name,

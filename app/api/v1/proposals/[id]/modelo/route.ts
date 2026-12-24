@@ -42,7 +42,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (!parsed.success) return fail("validation_failed", t("Campos inválidos."), 422, { requestId });
 
   const admin = createAdminClient();
-  const { data: proposta } = await admin
+  // Lida com o cliente de quem pede: a proposta segue a visibilidade do negócio e da conversa.
+  const { data: proposta } = await authz.supabase
     .from("crm_proposals")
     .select("id, status, template_slug, secoes_editadas")
     .eq("organization_id", authz.organizationId)

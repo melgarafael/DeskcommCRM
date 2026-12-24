@@ -264,8 +264,9 @@ export function calcularConversao(
 
     if (nasceuNaJanela && lead) {
       // Etapa de nascimento = `de` da primeira passagem (nada mudou antes
-      // dela), ou a etapa atual quando ele não se moveu.
-      const nascimento = transicoes[0]?.de ?? lead.stage_id;
+      // dela), ou a etapa atual quando ele não se moveu. Se a primeira não diz de
+      // onde ele saiu (a reabertura automática), a etapa atual não é o nascimento.
+      const nascimento = transicoes[0] ? transicoes[0].de : lead.stage_id;
       if (nascimento) sequencia.push(nascimento);
     }
     for (const t of transicoes) if (!t.idaParaOutroFunil) sequencia.push(t.para);
