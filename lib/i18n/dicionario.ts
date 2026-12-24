@@ -9707,6 +9707,7 @@ export const DICIONARIO: Traducoes = {
   "Saia do acompanhamento para desativar módulos.": { es: "Sal del modo de seguimiento para desactivar módulos." },
   "O escopo actor:module é reservado aos módulos conectados.": { es: "El alcance actor:module está reservado a los módulos conectados." },
   "O escopo integration é reservado às chaves de integração.": { es: "El alcance integration está reservado a las claves de integración." },
+  "O escopo aud:mcp é reservado às conexões por autorização.": { es: "El alcance aud:mcp está reservado a las conexiones por autorización." },
   Revogar: { es: "Revocar" },
   "Criar novo token": { es: "Crear nuevo token" },
   "O plaintext será mostrado apenas uma vez.": {
@@ -9738,8 +9739,8 @@ export const DICIONARIO: Traducoes = {
   "Tratar o token como gerente (necessário p/ criar e atribuir)": {
     es: "Tratar el token como gerente (necesario para crear y asignar)",
   },
-  "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, cria agentes de IA e rascunhos e configura, busca e pausa a prospecção)": {
-    es: "Tratar el token como administrador: los permisos marcados actúan con poder de administrador (junto con ACTUAR en el CRM, crea agentes de IA y borradores y configura, busca y pausa la prospección)",
+  "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, configura, busca e pausa a prospecção)": {
+    es: "Tratar el token como administrador: los permisos marcados actúan con poder de administrador (junto con ACTUAR en el CRM, configura, busca y pausa la prospección)",
   },
   "Ler a configuração do agente de IA e dos roteadores de IA (exige papel de administrador)": {
     es: "Leer la configuración del agente de IA y de los enrutadores de IA (requiere rol de administrador)",
@@ -11360,6 +11361,9 @@ export const DICIONARIO: Traducoes = {
     es: "No tienes ninguna organización activa. Configura tu organización o acepta una invitación.",
   },
   "Configurar minha organização": { es: "Configurar mi organización" },
+  "Você não pertence a nenhuma organização. Abra “Gerenciar organizações” para escolher ou criar uma.": {
+    es: "No perteneces a ninguna organización. Abre “Administrar organizaciones” para elegir o crear una.",
+  },
   "Campos personalizados": { es: "Campos personalizados" },
   "Campos definidos no funil padrão da organização.": {
     es: "Campos definidos en el embudo predeterminado de la organización.",
@@ -13180,6 +13184,9 @@ export const DICIONARIO: Traducoes = {
   "você": { es: "tú" },
   "perderá acesso ao tenant. Esta ação pode ser desfeita reconvidando o membro.": {
     es: "perderá el acceso al tenant. Puedes deshacerlo volviendo a invitar al miembro.",
+  },
+  "Os contatos pessoais dessa pessoa ficam sem dono: gerente e administrador poderão desmarcá-los, e as conversas voltam a aparecer para a equipe.": {
+    es: "Los contactos personales de esa persona quedan sin dueño: el gerente y el administrador podrán desmarcarlos, y las conversaciones vuelven a aparecer para el equipo.",
   },
   "Acesso revogado.": { es: "Acceso revocado." },
   "Manual (atendente puxa da fila)": { es: "Manual (el asesor toma de la cola)" },
@@ -20671,6 +20678,7 @@ export const DICIONARIO: Traducoes = {
   "propostas": { es: "propuestas" },
   "pedidos": { es: "pedidos" },
   "tarefas": { es: "tareas" },
+  "venda": { es: "venta" },
   "vendas": { es: "ventas" },
   "recebimentos": { es: "cobros" },
   "captações de lead": { es: "capturas de leads" },
@@ -26321,6 +26329,34 @@ export const DICIONARIO: Traducoes = {
   "Este é o texto mostrado na tela de pareamento. A versão aceita fica guardada na auditoria (SHA-256), então mudar o texto depois não altera o que alguém já aceitou.": { es: "Este es el texto que se muestra en la pantalla de emparejamiento. La versión aceptada queda guardada en la auditoría (SHA-256), así que cambiar el texto después no altera lo que alguien ya aceptó." },
   "Aceite do risco salvo.": { es: "Aceptación del riesgo guardada." },
   "Salvar aceite do risco": { es: "Guardar aceptación del riesgo" },
+  // Modo TV dentro do Desempenho (#6429, decisão A' — meta por loja, ranking do mês e faixa «Hoje»)
+  "Modo TV": { es: "Modo TV" },
+  "Abrir modo TV": { es: "Abrir modo TV" },
+  "Sair do modo TV": { es: "Salir del modo TV" },
+  "Aberta numa conta que não é «Somente leitura»: os números seguem o que essa conta pode ver. Para a TV, use uma conta «Somente leitura».": {
+    es: "Abierta en una cuenta que no es «Solo lectura»: los números siguen lo que esa cuenta puede ver. Para la TV, usa una cuenta «Solo lectura».",
+  },
+  "Meta do mês e o dia de hoje, atualizados sozinhos a cada 20 segundos.": {
+    es: "Meta del mes y el día de hoy, actualizados solos cada 20 segundos.",
+  },
+  "Meta do mês por loja": { es: "Meta del mes por tienda" },
+  "A meta de cada loja é a soma das metas dos vendedores dela.": {
+    es: "La meta de cada tienda es la suma de las metas de sus vendedores.",
+  },
+  "Nenhuma meta de vendedor cadastrada para este mês.": {
+    es: "Ninguna meta de vendedor registrada para este mes.",
+  },
+  "Sem loja": { es: "Sin tienda" },
+  "Vendido": { es: "Vendido" },
+  "Meta": { es: "Meta" },
+  "Ranking do mês": { es: "Ranking del mes" },
+  "Nenhuma venda fechada neste mês.": { es: "Ninguna venta cerrada en este mes." },
+  "Leads novos": { es: "Leads nuevos" },
+  "Passados pela IA": { es: "Pasados por la IA" },
+  "Visitas": { es: "Visitas" },
+  "Alguns números podem estar incompletos porque a leitura atingiu o limite de linhas.": {
+    es: "Algunos números pueden estar incompletos porque la lectura alcanzó el límite de líneas.",
+  },
   "Parar sem responder quando o cliente mandar áudio": { es: "Detenerse sin responder cuando el cliente envíe un audio" },
   "Ao chegar um áudio, o agente não envia nenhuma mensagem e a conversa fica para a equipe. Para a IA voltar, clique em Devolver ao automático.": { es: "Cuando llega un audio, el agente no envía ningún mensaje y la conversación queda para el equipo. Para que la IA vuelva, haz clic en Devolver al automático." },
   // Horário do agente por dia da semana (#6313).

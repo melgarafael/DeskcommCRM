@@ -26,6 +26,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { audit } from "@/lib/audit";
 import { comIdempotencia, hashDoCorpo } from "@/lib/api/idempotency";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
+import { existeNaOrganizacao } from "@/lib/api/token-operacao";
 import { ApiError } from "@/lib/api/types";
 import { seSetoresDesligado } from "@/lib/atendimento/setores-modulo";
 import { fusoDaOrganizacao } from "@/lib/automation/cron-de-data";
@@ -345,7 +346,12 @@ async function confereVinculos(
     if (veredito === "falha_na_consulta") {
       throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Erro ao salvar a tarefa.");
     }
-    if (veredito === "fora_da_organizacao") {
+    // O SQL direto não passa pelo recorte de leitura do token: a demanda de contato pessoal é
+    // conferida pelo cliente da chamada, e responde como inexistente.
+    const semAlcance =
+      ctx.via === "token" &&
+      !(await existeNaOrganizacao(supabase, "demandas", ctx.organization_id, input.demanda_id));
+    if (veredito === "fora_da_organizacao" || semAlcance) {
       throw new ApiError(
         422,
         "validation_failed",

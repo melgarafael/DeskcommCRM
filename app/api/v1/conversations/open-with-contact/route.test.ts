@@ -87,11 +87,11 @@ function authzDeToken(cliente: SupabaseClient) {
   };
 }
 
-function requisicao(): NextRequest {
+function requisicao(corpo: Record<string, string> = { contact_id: CONTATO }): NextRequest {
   return new NextRequest("http://localhost/api/v1/conversations/open-with-contact", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ contact_id: CONTATO }),
+    body: JSON.stringify(corpo),
   });
 }
 
@@ -257,4 +257,27 @@ it("número sem conta volta como 422 com motivo legível, sem assumir conversa",
   expect(response.status).toBe(422);
   expect(await response.json()).toMatchObject({ error: { code: "numero_sem_whatsapp", message: "Este número não tem WhatsApp." } });
   expect(rpcs).toHaveLength(0);
+});
+
+describe("contato pessoal", () => {
+  const recusar = async (motivo: string, authz: unknown, corpo?: Record<string, string>) => {
+    mResolve.mockResolvedValue(authz as never);
+    mAbrir.mockRejectedValue(new Error(motivo));
+    const res = await POST(requisicao(corpo));
+    const { error } = (await res.json()) as { error: { code: string; message: string } };
+    return { status: res.status, code: error.code, message: error.message };
+  };
+  const { cliente } = clienteFake({ data: [], error: null });
+
+  it("por token e pelo id, responde como contato que não existe", async () => {
+    const pessoal = await recusar("contact_personal", authzDeToken(cliente));
+    expect(pessoal).toEqual(await recusar("contact_not_found", authzDeToken(cliente)));
+    expect(pessoal.status).toBe(404);
+  });
+
+  it("pelo telefone, e na sessão, a recusa diz que o contato é pessoal", async () => {
+    const telefone = { phone_number: "+5511999990001" };
+    expect((await recusar("contact_personal", authzDeToken(cliente), telefone)).status).toBe(403);
+    expect((await recusar("contact_personal", authzDeSessao(cliente))).status).toBe(403);
+  });
 });

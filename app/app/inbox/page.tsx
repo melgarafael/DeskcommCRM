@@ -26,6 +26,7 @@ export default async function InboxPage({
     return (
       <AvisoSemOrganizacao
         idioma={user.idioma}
+        podeEscolherOrg={user.is_platform_admin && !user.support}
         className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground"
       />
     );

@@ -22,13 +22,19 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  *
  * Auth: sessão de navegador OU Bearer `dsk_...` (api_tokens), resolvidos por
  * `lib/api/auth-dual.ts`. `organization_id` sai do JWT (sessão) ou da LINHA DO
- * TOKEN — nunca do body.
+ * TOKEN — nunca do body. O GET pede do token `mcp:read` e papel de gerente, e
+ * entrega o `system_prompt` de cada cadastro ao token que lê a configuração
+ * (`config:read` e papel admin, a regra de `lib/mcp/alcance-de-configuracao.ts`);
+ * para os demais tokens o item sai sem essa chave. O POST pede do token
+ * `config:write` e papel admin: criar grava as instruções da primeira versão.
+ * A sessão segue com o papel de cada método e recebe o item inteiro.
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { alcanceDeConfiguracao } from "@/lib/mcp/alcance-de-configuracao";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { mcpAgentDraftRecords } from "@/lib/ai/agents/create-draft";
 import {
@@ -114,7 +120,7 @@ const AGENT_COLUMNS_COM_VERSAO =
   ", versao_publicada:ai_agent_versions!ai_agents_published_version_id_fkey(provider, model)";
 
 const VERSION_COLUMNS =
-  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,skill_names,image_vision_enabled,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms";
+  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,skill_names,image_vision_enabled,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms,reserve_provider,reserve_model";
 
 // ---------------------------------------------------------------------------
 // GET — list
@@ -146,7 +152,16 @@ export async function GET(req: NextRequest): Promise<Response> {
   const { data, error } = await query.order("created_at", { ascending: false });
   if (error) return fail("internal_error", "Erro ao listar agents.", 500, { requestId });
 
-  return ok(data ?? [], { requestId });
+  const agentes = data ?? [];
+  const comInstrucoes =
+    authz.via !== "token" || alcanceDeConfiguracao(authz.scopes ?? [], authz.papelDoToken ?? "viewer").le;
+  if (comInstrucoes) return ok(agentes, { requestId });
+  return ok(
+    agentes.map((agente) =>
+      Object.fromEntries(Object.entries(agente).filter(([campo]) => campo !== "system_prompt")),
+    ),
+    { requestId },
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -170,7 +185,8 @@ export async function POST(req: NextRequest): Promise<Response> {
     requestId,
     resource: "ai_agents",
     role: "admin",
-    scope: "mcp:write",
+    scope: "config:write",
+    tokenRole: "admin",
   });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? "pt-BR");

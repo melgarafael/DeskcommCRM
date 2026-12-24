@@ -38,7 +38,7 @@
 
 import type pg from "pg";
 import { recusaDaChamada } from "@/lib/mcp/desfecho-da-chamada";
-import type { ToolSet } from "../edge/llm/run-model-call";
+import { redigirMensagemDoProvedor, type ToolSet } from "../edge/llm/run-model-call";
 import type { Logger } from "../obs/logger";
 import type { TurnAgentResolution } from "./resolve-turn-agent";
 
@@ -332,7 +332,9 @@ export function montarTracoDoTurno(entrada: EntradaDoTraco): TracoDoTurno {
     abort_reason: entrada.abortReason,
     error_code: entrada.errorCode,
     error_message:
-      entrada.errorMessage === null ? null : entrada.errorMessage.slice(0, limiteDoErro),
+      entrada.errorMessage === null
+        ? null
+        : redigirMensagemDoProvedor(entrada.errorMessage).slice(0, limiteDoErro),
     provider: entrada.provider,
     model: entrada.model,
     messages_sent: Math.max(0, entrada.messagesSent),

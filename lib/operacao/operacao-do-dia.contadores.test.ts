@@ -46,7 +46,9 @@ function operation(total: number, maxRows = 1000, failAt?: number) {
   });
   const result = montarOperacaoDoDia({
     db,
+    admin: db,
     orgId: "organization-1",
+    userId: null,
     dia: "2026-12-19",
     fuso: "UTC",
     agora: new Date("2026-12-20T12:00:00Z"),

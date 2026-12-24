@@ -132,7 +132,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_webhook_sources": { tokens: 82, motivo: BASE },
   "crm_list_webhook_source_events": { tokens: 229, motivo: BASE },
   "crm_get_channel_status": { tokens: 94, motivo: "#5427, @diogoamorim2: estado da conexão de cada número, sem entrada; só leitura" },
-  "crm_get_funnel_report": { tokens: 650, motivo: "ferramenta nova: o relatório do funil num período, para quem gerencia (`apenasHumano`, papel manager, fora do turno do agente). A descrição carrega a régua: o que mede, o que NÃO mede, o formato das datas e que a origem é dado de terceiro. +94 da revisão a frio, MEDIDO pelo próprio teste: a descrição passou a dizer que período já encerrado sai APROXIMADO (e onde a resposta diz o que distorce), os dois motivos de `taxa null`, e que a origem pode conter o que alguém digitou ali (2026-12-22). +15 da prova por chamada real, MEDIDO pelo próprio teste: um cliente de verdade apresentou a taxa de uma passagem como a conversão do funil, e a lista do que NÃO mede passou a abrir com a taxa do funil inteiro (2026-12-22)" },
+  "crm_get_funnel_report": { tokens: 650, motivo: "ferramenta nova: o relatório do funil num período, para quem gerencia (`apenasHumano`, papel manager, fora do turno do agente). A descrição carrega a régua: o que mede, o que NÃO mede, o formato das datas e que a origem é dado de terceiro. +94 da revisão a frio, MEDIDO pelo próprio teste: a descrição passou a dizer que período já encerrado sai APROXIMADO (e onde a resposta diz o que distorce), os dois motivos de `taxa null`, e que a origem pode conter o que alguém digitou ali (2026-12-22). +15 da prova por chamada real, MEDIDO pelo próprio teste: um cliente de verdade apresentou a taxa de uma passagem como a conversão do funil, e a lista do que NÃO mede passou a abrir com a taxa do funil inteiro (2026-12-22). +0 da taxa do funil inteiro, MEDIDO pelo próprio teste: o relatório passou a dar essa taxa (`taxa_do_funil`), e a descrição foi reescrita no mesmo peso, com a definição no lugar do item que dizia não medi-la (2026-12-23)" },
   "crm_get_ignored_device_messages": { tokens: 228, motivo: "mensagens do aparelho a ignorar, por canal: leitura da lista; só administrador, fora do turno do agente (`apenasHumano`)" },
   "crm_set_ignored_device_messages": { tokens: 362, motivo: "mensagens do aparelho a ignorar, por canal: grava a lista (texto que a mensagem contém); só administrador, fora do turno do agente (`apenasHumano`)" },
   "crm_list_automation_rules": { tokens: 99, motivo: BASE },
@@ -386,6 +386,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +94 na mesma ferramenta (período encerrado, `taxa null`, origem). MEDIDO pelo próprio teste: 56443.
 // +15 na mesma ferramenta (cada taxa é de UMA passagem; não há taxa do funil inteiro). MEDIDO pelo
 // próprio teste: 56458.
+// +0 na mesma ferramenta (a taxa do funil inteiro passou a existir; a descrição foi reescrita no
+// mesmo peso). MEDIDO pelo próprio teste: 56458.
 // +11 da descrição de `crm_save_org_memory` (a anotação nasce pendente). MEDIDO: 56469 (2026-12-23).
 const TETO_TOTAL = 56469;
 

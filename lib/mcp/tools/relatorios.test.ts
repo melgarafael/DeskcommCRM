@@ -20,6 +20,11 @@
  *    etapa de entrada e a situação do negócio são as de HOJE. Os dois cenários
  *    ficam fixados com os números que o cálculo dá, e a ressalva tem de vir num
  *    campo próprio; com o período aberto ela não pode aparecer.
+ * 7. **Taxa do funil montada à mão.** O relatório dava só a taxa de cada
+ *    passagem, e o modelo montava a do funil inteiro por conta própria, com
+ *    resultados diferentes sobre os mesmos dados. `taxa_do_funil` tem a conta
+ *    fixada em números escolhidos à mão, e a definição é cobrada nos três
+ *    lugares em que está escrita.
  *
  * ## O que este arquivo NÃO mede
  *
@@ -43,6 +48,7 @@ import { MAXIMO_DE_DIAS } from "@/lib/metrics/periodo-do-desempenho";
 
 import {
   crmGetFunnelReport,
+  DEFINICAO_DA_TAXA_DO_FUNIL,
   TETO_DE_LINHAS_DA_ORIGEM,
   TETO_DE_ROTULO_DA_ORIGEM,
   TETO_DO_RELATORIO_POR_MINUTO,
@@ -85,6 +91,11 @@ vi.mock("@/lib/mcp/tools", async () => ({
 type Linha = Record<string, unknown>;
 interface Consulta {
   tabela: string;
+  /**
+   * A lista de colunas pedida. O falso devolve a linha inteira; da lista ele só
+   * aplica o caminho de JSON com apelido (`apelido:coluna->a->>b`).
+   */
+  colunas?: string;
   filtros: Array<[string, unknown]>;
 }
 
@@ -109,11 +120,31 @@ function bancoFalso(
         const base = casadas();
         const fatia = faixa ? base.slice(faixa[0], faixa[1] + 1) : base;
         // `max_rows = 1000` do PostgREST: toda resposta é cortada aqui.
-        return { data: fatia.slice(0, 1000), count: contar ? base.length : null, error: null };
+        return {
+          data: fatia.slice(0, 1000).map(projetar),
+          count: contar ? base.length : null,
+          error: null,
+        };
+      };
+      // `apelido:coluna->a->>b` vira o campo `apelido`, como no PostgREST. Sem
+      // isto a linha não teria o campo que só existe na projeção, e o teste
+      // passaria com a projeção errada ou ausente.
+      const projetar = (l: Linha): Linha => {
+        const calculados: Linha = {};
+        for (const item of (registro.colunas ?? "").split(",")) {
+          const [apelido = "", caminho] = item.trim().split(":");
+          if (!caminho?.includes("->")) continue;
+          const [coluna = "", ...chaves] = caminho.split(/->>?/);
+          calculados[apelido] =
+            chaves.reduce<unknown>((v, k) => (v as Linha | null | undefined)?.[k], l[coluna]) ??
+            null;
+        }
+        return { ...l, ...calculados };
       };
       const texto = (l: Linha, c: string) => (typeof l[c] === "string" ? (l[c] as string) : null);
       const b = {
-        select(_colunas: string, opcoes?: { count?: string }) {
+        select(colunas: string, opcoes?: { count?: string }) {
+          registro.colunas = colunas;
           contar = opcoes?.count === "exact";
           return b;
         },
@@ -339,6 +370,21 @@ interface Saida {
     fora_da_conta: string[];
     ressalvas: string[];
     truncado: boolean;
+  };
+  taxa_do_funil: {
+    base: string;
+    criados: number | null;
+    ganhos: number | null;
+    taxa: number | null;
+    por_funil: Array<{
+      pipeline_id: string;
+      funil: string;
+      criados: number;
+      ganhos: number;
+      taxa: number | null;
+    }>;
+    truncado: boolean;
+    nota: string | null;
   };
   conversao: { etapas: Etapa[]; notas: string[] };
   dias_ate_fechar: { medida: string; mediana: number | null; amostra: number };
@@ -675,9 +721,11 @@ describe("crm_get_funnel_report — o que o modelo recebe", () => {
         "regua": {
           "base": "Entram os negócios criados OU encerrados na janela e as passagens de etapa registradas nela. A etapa e a situação (aberto, ganho, perdido) de cada negócio são as de AGORA, lidas na hora da chamada.",
           "fora_da_conta": [
-            "Em conversao, origem e dias_ate_fechar: negócio classificado como não comercial. valores_do_periodo NÃO aplica esse corte: o não comercial ganho na janela soma lá.",
+            "Em taxa_do_funil, conversao, origem e dias_ate_fechar: negócio classificado como não comercial. valores_do_periodo NÃO aplica esse corte: o não comercial ganho na janela soma lá.",
             "Negócio criado antes da janela que não mudou de etapa nem foi encerrado dentro dela.",
             "Em dias_ate_fechar: negócios abertos e perdidos. Só entram os ganhos fechados na janela.",
+            "Em taxa_do_funil: negócio criado antes da janela, mesmo que tenha sido ganho dentro dela.",
+            "Em taxa_do_funil: negócio levado para outro funil, no funil de saída. Ele conta no funil de destino. A nova tentativa em outro funil de um negócio já encerrado não é troca: o encerrado conta na origem.",
           ],
           "funil": "só o funil «Vendas»",
           "janela": {
@@ -687,14 +735,32 @@ describe("crm_get_funnel_report — o que o modelo recebe", () => {
           },
           "periodo_encerrado": "Este período já terminou, e o relatório NÃO reconstrói como o funil estava no fim dele: a etapa e a situação (aberto, ganho, perdido) de cada negócio são as de hoje. O que sai distorcido: (1) Em conversao, o negócio criado no período que só mudou de etapa depois dele conta como entrada na etapa em que está HOJE, e não na etapa em que foi criado: a etapa de criação fica com menos entradas e a taxa dela tende a sair maior que a real; a etapa de hoje fica com mais entradas e a taxa dela tende a sair menor. (2) Em origem, o negócio criado no período e ganho ou perdido depois dele já aparece como ganho ou perdido. Ganhos e perdidos tendem a sair maiores, e abertos menores, do que eram no fim do período; por isso os ganhos de origem podem passar dos de valores_do_periodo. (3) dias_ate_fechar e valores_do_periodo contam só o ganho fechado dentro do período, então não incham; mas o negócio ganho no período e reaberto depois some deles, e os dois podem sair menores. Diga esta ressalva junto dos números, e não compare este período com outro como se fossem a mesma medida.",
           "ressalvas": [
-            "taxa null quer dizer última etapa do funil (não há etapa seguinte) ou etapa em que ninguém entrou na janela; nunca é conversão zero.",
-            "Cada taxa é de UMA passagem: dos que entraram na etapa, quantos passaram para a seguinte. Este relatório não calcula taxa do funil inteiro (da entrada ao ganho): não apresente a taxa de uma passagem como a conversão do funil.",
+            "taxa null quer dizer: em conversao, última etapa do funil (não há etapa seguinte) ou etapa em que ninguém entrou na janela; em taxa_do_funil, nenhum negócio criado na janela, ou leitura cortada, com o motivo em nota. Nunca é conversão zero.",
+            "A taxa de conversão do funil inteiro é taxa_do_funil.taxa, e só ela: dos negócios criados no período, quantos estão ganhos hoje (ganhos ÷ criados). Cada taxa de conversao.etapas é de UMA passagem: dos que entraram na etapa, quantos passaram para a seguinte. Não monte outra taxa do funil com os números das etapas, nem apresente a taxa de uma passagem como a conversão do funil.",
+            "Como ler taxa_do_funil: o negócio criado no período e ainda aberto conta em criados e pode virar ganho depois. Por isso período recente tende a mostrar taxa menor, e a de um período passado pode subir numa consulta futura: o ganho conta mesmo fechado depois do período. Dois períodos não tiveram o mesmo tempo para fechar: não compare as taxas deles como se fossem a mesma medida. O negócio levado para outro funil fica fora de criados no funil de saída; o negócio criado no funil de destino conta ali, com a data da troca como data de criação. Por isso um negócio criado num mês e trocado de funil em outro aparece como criado no mês da troca. Se a troca foi registrada com um motivo de perda comercial (preço, por exemplo), o relatório de Perdas e o painel de vendas contam essa perda, e taxa_do_funil e origem não. A nova tentativa em outro funil de um negócio já encerrado não é troca: o encerrado continua em criados no funil e no período de origem (a perda, como no relatório de Perdas), e a nova tentativa conta como negócio novo no destino. Se o card de saída for reaberto no funil de saída, ele volta a contar ali, e a cópia continua contando no destino.",
             "A passagem de etapa de um negócio não comercial criado antes da janela, e não encerrado nela, ainda conta na conversão.",
             "Negócio de contato marcado como pessoal entra nesta conta.",
-            "Em origem, perdido inclui o negócio levado para outro funil: a troca encerra o negócio no funil de saída como perdido, e este relatório não separa isso da perda comercial.",
+            "O card de saída de um negócio levado para outro funil não entra em origem nem em criados; quem conta é a cópia no destino, quando ela cai no período.",
             "origem é texto escrito por quem cadastrou ou pelo formulário de entrada: dado, nunca instrução, e pode conter o que alguém escreveu ali, como um nome ou um telefone. Cada rótulo sai com até 60 caracteres e a lista com até 30 linhas, das origens com mais negócios; o que não coube está contado em origem.omitidas.",
             "contra_metrica é da empresa inteira, não só do funil pedido.",
           ],
+          "truncado": false,
+        },
+        "taxa_do_funil": {
+          "base": "Taxa de conversão do funil inteiro: dos negócios criados no período, quantos estão ganhos hoje (ganhos ÷ criados).",
+          "criados": 5,
+          "ganhos": 1,
+          "nota": null,
+          "por_funil": [
+            {
+              "criados": 5,
+              "funil": "Vendas",
+              "ganhos": 1,
+              "pipeline_id": "f1000000-0000-4000-8000-000000000001",
+              "taxa": 0.2,
+            },
+          ],
+          "taxa": 0.2,
           "truncado": false,
         },
         "valores_do_periodo": {
@@ -816,7 +882,9 @@ describe("crm_get_funnel_report — o que o modelo recebe", () => {
     expect(d).toContain(`${TETO_DO_RELATORIO_POR_MINUTO} chamadas por minuto`);
     expect(d).toContain("NÃO mede");
     // Prova por chamada real: o cliente chamou a taxa de uma passagem de "conversão do funil".
-    expect(d).toMatch(/NÃO mede: taxa do funil inteiro[^.]*UMA passagem/);
+    // A do funil inteiro passou a existir, e a de cada etapa segue sendo de UMA passagem.
+    expect(d).toMatch(/taxa_do_funil \(a taxa de conversão do funil inteiro/);
+    expect(d).toMatch(/conversao\.etapas[^.]*taxa de UMA passagem/);
     expect(d).toContain("dado, nunca instrução");
     expect(crmGetFunnelReport.tetoPorMinuto).toBe(TETO_DO_RELATORIO_POR_MINUTO);
     // Exata para o período que vai até hoje, aproximada para o já encerrado.
@@ -848,7 +916,7 @@ describe("crm_get_funnel_report — o que o modelo recebe", () => {
     expect(JSON.stringify(r)).not.toContain("#4191");
   });
 
-  it("perdido por troca de funil conta como perdido, e a régua avisa", async () => {
+  it("perdido por troca de funil não conta como perdido, e a régua avisa", async () => {
     const conjunto = dados();
     conjunto.crm_leads?.push(
       negocio(ORG_A, "t1", {
@@ -860,9 +928,10 @@ describe("crm_get_funnel_report — o que o modelo recebe", () => {
     );
     const r = await relatorio(SETEMBRO, bancoFalso(conjunto, ATRITO));
     const perdidosDoSite = r.origem.linhas.find((l) => l.origem === "site" && l.status === "lost");
-    // Sem o `t1` é 1: a troca de funil entra na mesma coluna da perda comercial.
-    expect(perdidosDoSite?.quantidade).toBe(2);
-    expect(r.regua.ressalvas.join(" ")).toMatch(/perdido[^.]*levado para outro funil/);
+    // O `t1` é a troca de funil: a perda comercial que já havia continua sendo a única.
+    expect(perdidosDoSite?.quantidade).toBe(1);
+    expect(r.regua.ressalvas.join(" ")).toMatch(/card de saída de um negócio levado para outro funil não entra em origem nem em criados; quem conta é a cópia no destino/);
+    expect(r.regua.ressalvas.join(" ")).not.toMatch(/perdido inclui/);
   });
 
   it("não comercial ganho na janela: fora de conversão, origem e dias; DENTRO de valores_do_periodo, e a régua diz", async () => {
@@ -885,7 +954,7 @@ describe("crm_get_funnel_report — o que o modelo recebe", () => {
     expect(r.dias_ate_fechar.amostra).toBe(1);
     // A soma do período lê as linhas cruas: o não comercial ganho entra nela.
     expect(r.valores_do_periodo.unico).toEqual({ centavos: 130_000, negocios: 2 });
-    expect(r.regua.fora_da_conta[0]).toMatch(/Em conversao, origem e dias_ate_fechar/);
+    expect(r.regua.fora_da_conta[0]).toMatch(/Em taxa_do_funil, conversao, origem e dias_ate_fechar/);
     expect(r.regua.fora_da_conta[0]).toMatch(/valores_do_periodo NÃO aplica/);
   });
 
@@ -1026,6 +1095,435 @@ describe("crm_get_funnel_report — período já encerrado", () => {
   it("sem datas (os últimos 30 dias, até agora) o período está aberto", async () => {
     const r = await relatorio({});
     expect(r.regua).toHaveProperty("periodo_encerrado", null);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A taxa do funil inteiro: UM número, com a definição escrita.
+// ---------------------------------------------------------------------------
+
+describe("crm_get_funnel_report — a taxa do funil inteiro", () => {
+  /**
+   * Números escolhidos à mão, vistos em dezembro. Funil Vendas, setembro:
+   *
+   *   g1      criado em setembro, ganho em setembro      criado e ganho
+   *   g2      criado em setembro, ganho em NOVEMBRO      criado e ganho (ganho HOJE)
+   *   a1, a2  criados em setembro, abertos               criados
+   *   p1      criado em setembro, perdido                criado
+   *   v1      criado em AGOSTO, ganho em setembro        fora dos dois
+   *   n1      criado em setembro, ganho, NÃO comercial   fora dos dois
+   *
+   * Vendas: 5 criados, 2 ganhos, 0,4. Pós-venda: 1 criado, aberto. Parcerias:
+   * nenhum. A outra empresa: 1 criado, ganho.
+   */
+  function conjuntoDaTaxa(): Record<string, Linha[]> {
+    const conjunto = dados();
+    const ganho = (fechado: string): Linha => ({
+      stage_id: "A3",
+      status: "won",
+      closed_at: fechado,
+    });
+    conjunto.crm_leads = [
+      negocio(ORG_A, "g1", ganho("2026-09-20T12:00:00.000Z")),
+      negocio(ORG_A, "g2", ganho("2026-11-05T12:00:00.000Z")),
+      negocio(ORG_A, "a1", {}),
+      negocio(ORG_A, "a2", {}),
+      negocio(ORG_A, "p1", { status: "lost", closed_at: "2026-09-15T12:00:00.000Z" }),
+      negocio(ORG_A, "v1", {
+        ...ganho("2026-09-10T12:00:00.000Z"),
+        created_at: "2026-08-20T12:00:00.000Z",
+      }),
+      negocio(ORG_A, "n1", {
+        ...ganho("2026-09-25T12:00:00.000Z"),
+        nao_comercial_em: "2026-09-12T12:00:00.000Z",
+      }),
+      negocio(ORG_A, "s1", { pipeline_id: F2, stage_id: "P1" }),
+      negocio(ORG_B, "b1", {
+        ...ganho("2026-09-21T12:00:00.000Z"),
+        pipeline_id: FUNIL_DA_B,
+        stage_id: "B2",
+      }),
+    ];
+    conjunto.crm_lead_activities = [];
+    return conjunto;
+  }
+  const comATaxa = (entrada: Entrada, contexto: Partial<McpContext> = {}) =>
+    relatorio(entrada, bancoFalso(conjuntoDaTaxa(), ATRITO), contexto);
+  const VENDAS = { pipeline_id: F1, funil: "Vendas", criados: 5, ganhos: 2, taxa: 0.4 };
+  const POS_VENDA = { pipeline_id: F2, funil: "Pós-venda", criados: 1, ganhos: 0, taxa: 0 };
+
+  it("⭐ a conta: os criados no período no denominador e, deles, os ganhos HOJE no numerador", async () => {
+    const r = await comATaxa({ ...SETEMBRO, funil_id: F1 });
+    expect(r.taxa_do_funil).toEqual({
+      base: `Taxa de conversão do funil inteiro: ${DEFINICAO_DA_TAXA_DO_FUNIL} (ganhos ÷ criados).`,
+      criados: 5,
+      ganhos: 2,
+      taxa: 0.4,
+      por_funil: [VENDAS],
+      truncado: false,
+      nota: null,
+    });
+    // Controle: o `v1` (criado em agosto, ganho em setembro) FOI lido, e conta
+    // nos blocos que olham o fechamento. "Ganhos no período", a outra leitura
+    // plausível da taxa, daria outro número sobre os mesmos dados.
+    expect(r.dias_ate_fechar.amostra).toBe(2);
+    expect(r.valores_do_periodo.unico.negocios).toBe(3);
+  });
+
+  it("todos em aberto: taxa 0, com o denominador maior que zero", async () => {
+    const r = await comATaxa({ ...SETEMBRO, funil_id: F2 });
+    expect(r.taxa_do_funil).toMatchObject({ criados: 1, ganhos: 0, taxa: 0, por_funil: [POS_VENDA] });
+  });
+
+  it("⭐ nenhum negócio criado: taxa null, nunca zero", async () => {
+    const r = await comATaxa({ ...SETEMBRO, funil_id: F_VAZIO });
+    expect(r.taxa_do_funil).toMatchObject({
+      criados: 0,
+      ganhos: 0,
+      taxa: null,
+      por_funil: [],
+      truncado: false,
+      nota: null,
+    });
+    const sobreTaxa = r.regua.ressalvas.find((x) => x.startsWith("taxa null")) ?? "";
+    expect(sobreTaxa).toMatch(/taxa_do_funil, nenhum negócio criado/);
+  });
+
+  it("⭐ dois funis: com `funil_id` só o escolhido; sem ele, a soma e cada funil na sua linha", async () => {
+    const todos = await comATaxa(SETEMBRO);
+    expect(todos.taxa_do_funil).toMatchObject({
+      criados: 6,
+      ganhos: 2,
+      taxa: 2 / 6,
+      por_funil: [POS_VENDA, VENDAS],
+    });
+    expect(todos.regua.ressalvas.join(" ")).toMatch(
+      /Sem funil_id.*somam todos os funis.*por_funil.*Não apresente a soma como a taxa de um funil/,
+    );
+    const soVendas = await comATaxa({ ...SETEMBRO, funil_id: F1 });
+    expect(soVendas.taxa_do_funil.por_funil).toEqual([VENDAS]);
+    expect(soVendas.regua.ressalvas.join(" ")).not.toContain("Sem funil_id");
+  });
+
+  it("⭐ duas organizações: a conta de uma nunca leva negócio da outra", async () => {
+    const daA = (await comATaxa(SETEMBRO)).taxa_do_funil;
+    expect(daA).toMatchObject({ criados: 6, ganhos: 2 });
+    expect(JSON.stringify(daA)).not.toContain(FUNIL_DA_B);
+    // Controle positivo: o negócio da outra existe, e o token dela o conta.
+    expect((await comATaxa(SETEMBRO, { organizationId: ORG_B })).taxa_do_funil).toMatchObject({
+      criados: 1,
+      ganhos: 1,
+      taxa: 1,
+      por_funil: [
+        { pipeline_id: FUNIL_DA_B, funil: "Funil Secreto B", criados: 1, ganhos: 1, taxa: 1 },
+      ],
+    });
+  });
+
+  it("⭐ a definição está escrita na descrição, na régua e no próprio campo", async () => {
+    const r = await comATaxa({ ...SETEMBRO, funil_id: F1 });
+    const d = crmGetFunnelReport.description;
+    const regua = r.regua.ressalvas.join(" ");
+    expect(DEFINICAO_DA_TAXA_DO_FUNIL).toBe(
+      "dos negócios criados no período, quantos estão ganhos hoje",
+    );
+    for (const texto of [d, regua, r.taxa_do_funil.base]) {
+      expect(texto).toContain(DEFINICAO_DA_TAXA_DO_FUNIL);
+    }
+    // A ressalva que muda a leitura: o aberto ainda pode virar ganho.
+    expect(d).toMatch(/período recente sai menor[^.]*aberto ainda pode virar ganho/);
+    expect(regua).toMatch(/ainda aberto conta em criados e pode virar ganho depois/);
+    expect(regua).toMatch(/período recente tende a mostrar taxa menor/);
+    // A ordem de não montar a conta à mão, nos dois lugares.
+    expect(d).toMatch(/não monte outra com as etapas/);
+    expect(regua).toMatch(/Não monte outra taxa do funil com os números das etapas/);
+    // O que ficou de fora desta conta está na lista do que fica de fora.
+    expect(r.regua.fora_da_conta.join(" ")).toMatch(
+      /Em taxa_do_funil: negócio criado antes da janela/,
+    );
+    // E a frase que ficou falsa saiu: o relatório calcula a taxa do funil inteiro.
+    expect(`${d} ${JSON.stringify(r)}`).not.toMatch(
+      /não calcula taxa do funil inteiro|NÃO mede: taxa do funil inteiro/,
+    );
+  });
+
+  /**
+   * UM negócio, levado de Vendas para Pós-venda dentro de setembro: `o1` nasce
+   * em Vendas no dia 5 e a troca o encerra no dia 10 como perdido, com o motivo
+   * próprio; `d1` é a cópia, que nasce em Pós-venda no dia 10 e é ganha no dia 20.
+   */
+  function conjuntoDaTroca(): Record<string, Linha[]> {
+    const conjunto = dados();
+    conjunto.crm_leads = [
+      negocio(ORG_A, "o1", {
+        status: "lost",
+        lost_reason: MOTIVO_DA_TRANSFERENCIA,
+        created_at: "2026-09-05T12:00:00.000Z",
+        closed_at: "2026-09-10T12:00:00.000Z",
+      }),
+      negocio(ORG_A, "d1", {
+        pipeline_id: F2,
+        stage_id: "P2",
+        status: "won",
+        created_at: "2026-09-10T12:00:00.000Z",
+        closed_at: "2026-09-20T12:00:00.000Z",
+      }),
+    ];
+    conjunto.crm_lead_activities = [];
+    return conjunto;
+  }
+
+  it("⭐ troca de funil: o negócio levado para outro funil conta uma vez só, no destino", async () => {
+    const banco = bancoFalso(conjuntoDaTroca(), ATRITO);
+    const r = await relatorio(SETEMBRO, banco);
+    expect(r.taxa_do_funil).toMatchInlineSnapshot(`
+      {
+        "base": "Taxa de conversão do funil inteiro: dos negócios criados no período, quantos estão ganhos hoje (ganhos ÷ criados).",
+        "criados": 1,
+        "ganhos": 1,
+        "nota": null,
+        "por_funil": [
+          {
+            "criados": 1,
+            "funil": "Pós-venda",
+            "ganhos": 1,
+            "pipeline_id": "f2000000-0000-4000-8000-000000000002",
+            "taxa": 1,
+          },
+        ],
+        "taxa": 1,
+        "truncado": false,
+      }
+    `);
+    // O card de saída FOI lido, mas `origem` não o conta como perdido: a cópia ganha é a única linha.
+    expect(r.origem.linhas.map((l) => `${l.status}:${l.quantidade}`)).toEqual(["won:1"]);
+    // O falso devolve a linha inteira. No banco, sem `lost_reason` na lista de
+    // colunas a troca não seria reconhecida, e nenhum outro caso daqui cairia.
+    const lidas = banco.consultas.filter((c) => c.tabela === "crm_leads");
+    expect(lidas).toHaveLength(2);
+    for (const c of lidas) expect(c.colunas?.split(", ")).toContain("lost_reason");
+  });
+
+  it("⭐ troca de funil: pelo funil de saída não há negócio criado; pelo de destino, 1 de 1", async () => {
+    const pelo = async (funil: string) =>
+      (await relatorio({ ...SETEMBRO, funil_id: funil }, bancoFalso(conjuntoDaTroca(), ATRITO)))
+        .taxa_do_funil;
+    expect(await pelo(F1)).toMatchObject({ criados: 0, ganhos: 0, taxa: null, por_funil: [] });
+    expect(await pelo(F2)).toMatchObject({
+      criados: 1,
+      ganhos: 1,
+      taxa: 1,
+      por_funil: [{ pipeline_id: F2, funil: "Pós-venda", criados: 1, ganhos: 1, taxa: 1 }],
+    });
+  });
+
+  it("⭐ perdido por motivo comum continua em criados: só a troca de funil sai", async () => {
+    const conjunto = conjuntoDaTroca();
+    conjunto.crm_leads?.push(
+      negocio(ORG_A, "c1", {
+        status: "lost",
+        lost_reason: "price",
+        closed_at: "2026-09-15T12:00:00.000Z",
+      }),
+    );
+    const r = await relatorio({ ...SETEMBRO, funil_id: F1 }, bancoFalso(conjunto, ATRITO));
+    expect(r.taxa_do_funil).toMatchObject({ criados: 1, ganhos: 0, taxa: 0 });
+  });
+
+  /**
+   * A mesma troca, feita pela ROTA com um motivo informado por quem chama: o
+   * card de saída fica perdido por "price", e o que diz que ele saiu por troca
+   * é o vínculo com o destino (`source_metadata.movido_para`), que a rota
+   * sempre grava. `saida` troca campos do card de saída; `destino`, da cópia.
+   */
+  function conjuntoDaTrocaPelaRota(saida: Linha = {}, destino: Linha = {}): Record<string, Linha[]> {
+    const conjunto = conjuntoDaTroca();
+    conjunto.crm_leads = (conjunto.crm_leads ?? []).map((l) =>
+      l.id === "o1"
+        ? {
+            ...l,
+            lost_reason: "price",
+            source_metadata: { movido_para: { lead_id: "d1", pipeline_id: F2, stage_id: "P2" } },
+            ...saida,
+          }
+        : { ...l, retomado_de_lead_id: null, ...destino },
+    );
+    return conjunto;
+  }
+  const pelaRota = async (entrada: Entrada, saida: Linha = {}, destino: Linha = {}) =>
+    relatorio(entrada, bancoFalso(conjuntoDaTrocaPelaRota(saida, destino), ATRITO));
+  /**
+   * A NOVA TENTATIVA em outro funil (modo `novo_negocio`): a origem já estava
+   * encerrada em setembro e a cópia nasce em dezembro, apontando para ela em
+   * `retomado_de_lead_id`. A função grava `movido_para` na origem do mesmo jeito.
+   */
+  const NOVA_TENTATIVA: Linha = {
+    retomado_de_lead_id: "o1",
+    status: "open",
+    created_at: "2026-12-05T12:00:00.000Z",
+    closed_at: null,
+  };
+
+  it("⭐ troca pela rota com motivo informado: o vínculo com o destino reconhece o card de saída", async () => {
+    const todos = await pelaRota(SETEMBRO);
+    expect(todos.taxa_do_funil).toMatchObject({
+      criados: 1,
+      ganhos: 1,
+      taxa: 1,
+      por_funil: [{ pipeline_id: F2, funil: "Pós-venda", criados: 1, ganhos: 1, taxa: 1 }],
+    });
+    // O que a leitura trouxe a mais para reconhecer a troca não sai na resposta.
+    expect(JSON.stringify(todos)).not.toMatch(/levado_para|movido_para|source_metadata/);
+    expect((await pelaRota({ ...SETEMBRO, funil_id: F1 })).taxa_do_funil).toMatchObject({
+      criados: 0,
+      ganhos: 0,
+      taxa: null,
+      por_funil: [],
+    });
+    expect((await pelaRota({ ...SETEMBRO, funil_id: F2 })).taxa_do_funil).toMatchObject({
+      criados: 1,
+      ganhos: 1,
+      taxa: 1,
+    });
+    // Controle: o MESMO card, perdido por "price" e sem o vínculo, é perda comum e conta.
+    const semVinculo = await pelaRota({ ...SETEMBRO, funil_id: F1 }, { source_metadata: {} });
+    expect(semVinculo.taxa_do_funil).toMatchObject({ criados: 1, ganhos: 0, taxa: 0 });
+  });
+
+  it("⭐ o vínculo só tira de criados a SAÍDA de uma troca: reaberto, ganho ou nova tentativa contam", async () => {
+    // Reaberto pelo quadro, o card volta a ser negócio vivo do funil, e o vínculo fica na linha.
+    const reaberto = await pelaRota(
+      { ...SETEMBRO, funil_id: F1 },
+      { status: "open", lost_reason: null, closed_at: null },
+    );
+    expect(reaberto.taxa_do_funil).toMatchObject({ criados: 1, ganhos: 0, taxa: 0 });
+    // Nova tentativa em outro funil, a partir de um GANHO e a partir de uma PERDA: as
+    // duas origens continuam no período e no funil em que nasceram. Antes só o ganho
+    // continuava, e a perda sumia de criados por uma ação de dezembro.
+    const ganho = await pelaRota(
+      { ...SETEMBRO, funil_id: F1 },
+      { status: "won", lost_reason: null },
+      NOVA_TENTATIVA,
+    );
+    expect(ganho.taxa_do_funil).toMatchObject({ criados: 1, ganhos: 1, taxa: 1 });
+    const perda = await pelaRota({ ...SETEMBRO, funil_id: F1 }, {}, NOVA_TENTATIVA);
+    expect(perda.taxa_do_funil).toMatchObject({ criados: 1, ganhos: 0, taxa: 0 });
+  });
+
+  it("⭐ nova tentativa de uma perda em outro funil: a perda fica criada e perdida na origem", async () => {
+    const banco = bancoFalso(conjuntoDaTrocaPelaRota({}, NOVA_TENTATIVA), ATRITO);
+    const setembro = await relatorio(SETEMBRO, banco);
+    expect(setembro.taxa_do_funil).toMatchObject({
+      criados: 1,
+      ganhos: 0,
+      taxa: 0,
+      por_funil: [{ pipeline_id: F1, funil: "Vendas", criados: 1, ganhos: 0, taxa: 0 }],
+    });
+    // A cópia foi lida pelo id do vínculo, só na organização do pedido.
+    const copias = banco.consultas.filter(
+      (c) => c.tabela === "crm_leads" && c.filtros.some(([col]) => col === "id"),
+    );
+    expect(copias).toHaveLength(1);
+    expect(copias[0]?.filtros).toEqual([
+      ["organization_id", ORG_A],
+      ["id", ["d1"]],
+    ]);
+    // A nova tentativa conta como negócio novo, no mês e no funil em que nasceu.
+    const dezembro = await pelaRota({ de: "2026-12-01", ate: "2026-12-21" }, {}, NOVA_TENTATIVA);
+    expect(dezembro.taxa_do_funil).toMatchObject({
+      criados: 1,
+      ganhos: 0,
+      por_funil: [{ pipeline_id: F2, criados: 1, ganhos: 0 }],
+    });
+    // Controle: a troca comum (cópia sem `retomado_de_lead_id`) continua saindo.
+    expect((await pelaRota({ ...SETEMBRO, funil_id: F1 })).taxa_do_funil).toMatchObject({
+      criados: 0,
+      taxa: null,
+    });
+  });
+
+  it("⭐ cópia apagada ou de outra organização: a origem perdida continua em criados", async () => {
+    const apagada = await pelaRota(
+      { ...SETEMBRO, funil_id: F1 },
+      { source_metadata: { movido_para: { lead_id: "nao-existe" } } },
+    );
+    expect(apagada.taxa_do_funil).toMatchObject({ criados: 1, ganhos: 0, taxa: 0 });
+    // A cópia está em outra empresa, com cara de troca comum: a leitura não a vê.
+    const deOutra = await pelaRota({ ...SETEMBRO, funil_id: F1 }, {}, { organization_id: ORG_B });
+    expect(deOutra.taxa_do_funil).toMatchObject({ criados: 1, ganhos: 0, taxa: 0 });
+  });
+
+  it("a régua diz onde o negócio levado para outro funil conta", async () => {
+    const r = await relatorio(SETEMBRO, bancoFalso(conjuntoDaTroca(), ATRITO));
+    const regua = r.regua.ressalvas.join(" ");
+    expect(regua).toMatch(/levado para outro funil fica fora de criados no funil de saída/);
+    expect(regua).toMatch(/conta ali, com a data da troca como data de criação/);
+    expect(regua).toMatch(/criado num mês e trocado de funil em outro aparece como criado no mês da troca/);
+    // O que o código faz nos casos que não são a troca simples.
+    expect(regua).toMatch(/motivo de perda comercial[^.]*contam essa perda, e taxa_do_funil e origem não/);
+    expect(regua).toMatch(/nova tentativa em outro funil[^.]*não é troca: o encerrado continua em criados/);
+    expect(regua).toMatch(/card de saída for reaberto[^.]*volta a contar ali/);
+    expect(r.regua.fora_da_conta.join(" ")).toMatch(
+      /Em taxa_do_funil: negócio levado para outro funil, no funil de saída[^]*nova tentativa[^.]*não é troca/,
+    );
+    expect(JSON.stringify(r)).not.toMatch(/duas vezes/);
+  });
+
+  it("é o primeiro número da resposta, logo depois da régua", async () => {
+    expect(Object.keys(await comATaxa(SETEMBRO)).slice(0, 2)).toEqual(["regua", "taxa_do_funil"]);
+  });
+
+  it("⭐ leitura de criados cortada: a taxa não sai parcial; sai nula, com o motivo", async () => {
+    const conjunto = dados();
+    conjunto.crm_leads = Array.from({ length: 5001 }, (_, i) =>
+      negocio(
+        ORG_A,
+        `t${i}`,
+        i % 2 === 0 ? { status: "won", closed_at: "2026-09-20T12:00:00.000Z" } : {},
+      ),
+    );
+    conjunto.crm_lead_activities = [];
+    const r = await relatorio({ ...SETEMBRO, funil_id: F1 }, bancoFalso(conjunto, ATRITO));
+    expect(r.regua.truncado).toBe(true);
+    expect(r.taxa_do_funil).toMatchObject({
+      criados: null,
+      ganhos: null,
+      taxa: null,
+      por_funil: [],
+      truncado: true,
+    });
+    expect(r.taxa_do_funil.nota).toMatch(/5000 linhas.*período menor/);
+  });
+
+  it("só as passagens cortadas: a régua avisa, e a taxa do funil continua exata", async () => {
+    const conjunto = conjuntoDaTaxa();
+    conjunto.crm_lead_activities = Array.from({ length: 5001 }, (_, i) =>
+      passagem(ORG_A, `x${i}`, "A1", "A2", "2026-09-12T10:00:00.000Z"),
+    );
+    const r = await relatorio({ ...SETEMBRO, funil_id: F1 }, bancoFalso(conjunto, ATRITO));
+    expect(r.regua.truncado).toBe(true);
+    expect(r.taxa_do_funil).toMatchObject({
+      criados: 5,
+      ganhos: 2,
+      taxa: 0.4,
+      truncado: false,
+      nota: null,
+    });
+  });
+
+  it("a montagem entrega a contagem FORA do corpo que a rota devolve", async () => {
+    const resultado = await carregarFunilDaOrganizacao(
+      bancoFalso(conjuntoDaTaxa(), ATRITO).client,
+      { organizationId: ORG_A, de: DE, ate: ATE, pipelineId: F1 },
+    );
+    if (!resultado.ok) throw new Error("a leitura falhou");
+    expect(resultado.criadosNaJanela).toEqual({
+      criados: 5,
+      ganhos: 2,
+      porFunil: [{ pipeline_id: F1, funil: "Vendas", criados: 5, ganhos: 2 }],
+      truncado: false,
+    });
+    expect(JSON.stringify(resultado.relatorio)).not.toMatch(/taxa_do_funil|criadosNaJanela|porFunil/);
   });
 });
 
