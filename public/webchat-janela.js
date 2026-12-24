@@ -40,29 +40,20 @@
   var ESTADOS_DO_ATENDIMENTO = ["sem_agente", "aberto", "fechado"];
   var TAG_BCP47 = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/;
 
+  // Só posição e espaço. Cor, borda e letra ficam nas classes da folha da janela
+  // (janela-html.ts): estilo no elemento venceria o CSS personalizado da organização.
   var ESTILO_VISITANTE = {
     alignSelf: "flex-end",
     maxWidth: "80%",
-    background: "var(--cor)",
-    color: "var(--cor-texto)",
     padding: ".5rem .7rem",
-    borderRadius: "10px",
   };
   var ESTILO_ATENDENTE = {
     alignSelf: "flex-start",
     maxWidth: "80%",
-    background: "#f3f4f6",
-    color: "#1f2937",
     padding: ".5rem .7rem",
-    borderRadius: "10px",
   };
   var ESTILO_BOTAO = {
     padding: ".55rem .9rem",
-    border: "0",
-    borderRadius: "8px",
-    background: "var(--cor)",
-    color: "var(--cor-texto)",
-    font: "inherit",
     cursor: "pointer",
     alignSelf: "flex-start",
   };
@@ -456,7 +447,7 @@
   }
 
   function botaoPrimario(doc, texto) {
-    var botao = criar(doc, "button", null, texto);
+    var botao = criar(doc, "button", "botao", texto);
     botao.type = "button";
     estilo(botao, ESTILO_BOTAO);
     return botao;
@@ -481,7 +472,6 @@
     linha.appendChild(p);
     if (hora) {
       var span = criar(doc, "span", "msg-hora", hora);
-      estilo(span, { fontSize: ".7rem", color: "#6b7280" });
       linha.appendChild(span);
     }
     return linha;
@@ -503,9 +493,9 @@
     var passo = criar(doc, "div", "passo", null);
     app.insertBefore(passo, rodape);
     // Fora do rodapé: o status (reconexão, erro de envio) precisa aparecer também no aviso e na coleta.
-    var status = criar(doc, "p", null, "");
+    var status = criar(doc, "p", "estado", "");
     status.setAttribute("role", "status");
-    estilo(status, { margin: "0 .8rem", fontSize: ".75rem", color: "#4b5563", minHeight: "0" });
+    estilo(status, { margin: "0 .8rem", fontSize: ".75rem", minHeight: "0" });
     app.insertBefore(status, passo);
 
     return {
@@ -611,7 +601,7 @@
       var container = criar(doc, "div", null, null);
       estilo(container, { display: "flex", flexDirection: "column", gap: ".4rem", margin: ".8rem 0" });
       lista.forEach(function (texto) {
-        var btn = criar(doc, "button", null, texto);
+        var btn = criar(doc, "button", "botao", texto);
         btn.type = "button";
         estilo(btn, ESTILO_BOTAO);
         btn.addEventListener("click", function () {
@@ -702,7 +692,7 @@
     function mostrarPasso(comAviso) {
       ui.passo.textContent = "";
       // Mesma margem do cabeçalho (1rem), para o botão não colar na borda de baixo.
-      estilo(ui.passo, { display: "block", padding: "1rem", borderTop: "1px solid #e5e7eb" });
+      estilo(ui.passo, { display: "block", padding: "1rem" });
       if (comAviso) ui.passo.appendChild(ui.aviso);
     }
 
@@ -710,9 +700,9 @@
       if (estado.encerrado) return;
       estado.encerrado = true;
       mostrarPasso(false);
-      var aviso = criar(doc, "p", null, t("Chat indisponível"));
+      var aviso = criar(doc, "p", "estado", t("Chat indisponível"));
       aviso.setAttribute("role", "status");
-      estilo(aviso, { margin: "0", color: "#4b5563" });
+      estilo(aviso, { margin: "0" });
       ui.passo.appendChild(aviso);
       estilo(ui.rodape, { display: "none" });
     }
@@ -826,11 +816,10 @@
         entrada.maxLength = LIMITES_COLETA[campo];
         entrada.value = typeof anteriores[campo] === "string" ? anteriores[campo] : "";
         if (modo === "obrigatorio") entrada.setAttribute("aria-required", "true");
-        var erro = criar(doc, "span", null, "");
+        var erro = criar(doc, "span", "erro", "");
         erro.id = id + "-erro";
         erro.setAttribute("role", "alert");
         entrada.setAttribute("aria-describedby", erro.id);
-        estilo(erro, { color: "#b91c1c", fontSize: ".75rem" });
         entradas[campo] = entrada;
         erros[campo] = erro;
         var bloco = criar(doc, "div", null, null);
@@ -923,7 +912,7 @@
     function criarLinhaDoVisitante(m) {
       var linha = criarLinha(doc, "visitante", m.texto, horaLocal(null));
       var estadoEl = criar(doc, "span", "msg-estado", null);
-      estilo(estadoEl, { display: "block", fontSize: ".7rem", textAlign: "right", marginTop: ".2rem" });
+      estilo(estadoEl, { display: "block", textAlign: "right", marginTop: ".2rem" });
       estadoEl.addEventListener("click", function () {
         if (m.estado === "falhou") enviarMensagem(m);
       });
@@ -950,11 +939,8 @@
       m.estadoEl.tabIndex = falhou ? 0 : -1;
       if (falhou) m.estadoEl.setAttribute("role", "button");
       else m.estadoEl.removeAttribute("role");
-      estilo(m.estadoEl, {
-        color: falhou ? "#b91c1c" : "#6b7280",
-        cursor: falhou ? "pointer" : "default",
-        textDecoration: falhou ? "underline" : "none",
-      });
+      m.estadoEl.className = falhou ? "msg-estado msg-falhou" : "msg-estado";
+      estilo(m.estadoEl, { cursor: falhou ? "pointer" : "default" });
     }
 
     function enviarMensagem(m) {

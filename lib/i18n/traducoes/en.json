@@ -16416,5 +16416,14 @@
   "Ex.: quando o cliente disser o bairro da obra": "E.g.: when the customer mentions the neighborhood of the job site",
   "Ligado, o assistente recebe a instrução de gravar neste campo o que o cliente contar na conversa. Ele vê a chave, o tipo, as opções e o valor atual — inclusive quando o campo está vazio — e é orientado a não sobrescrever o que uma pessoa da equipe escreveu; essa regra é instrução ao modelo, não uma trava no banco. Desligado por padrão.": "When on, the assistant is told to save in this field what the customer says in the conversation. It sees the key, the type, the options and the current value — even when the field is empty — and is told not to overwrite what a team member wrote; that rule is an instruction to the model, not a lock in the database. Off by default.",
   "Só tem efeito quando a versão publicada do agente já traz a ferramenta crm_update_lead; esta opção não acrescenta ferramenta ao agente.": "Only takes effect when the agent's published version already includes the crm_update_lead tool; this option does not add a tool to the agent.",
-  "Buscar por nome ou etapa…": "Search by name or stage…"
+  "Buscar por nome ou etapa…": "Search by name or stage…",
+  "Fundo e CSS da janela": "Window background and CSS",
+  "Cor de fundo": "Background color",
+  "Escolher cor de fundo": "Choose background color",
+  "A cor da letra se ajusta sozinha ao fundo, para o texto continuar legível. Em branco, o fundo volta a ser branco.": "The text color adjusts to the background so it stays readable. Leave empty to go back to white.",
+  "CSS personalizado da janela": "Custom window CSS",
+  "Classes da janela: {classes}. Aceita só estas propriedades: {propriedades}. Tamanho de letra, espaçamento, posição, sombra, contorno, URL, @regras e !important ficam de fora. Se trocar uma cor aqui, confira a leitura pelo link direto. Em branco, remove.": "Window classes: {classes}. Only these properties are accepted: {propriedades}. Font size, spacing, positioning, shadows, outlines, URLs, @rules and !important are not. If you change a color here, check readability with the direct link. Leave empty to remove.",
+  "Salvar fundo e CSS": "Save background and CSS",
+  "Olá! Como posso ajudar?": "Hi! How can I help?",
+  "Quero saber o preço": "I'd like to know the price"
 }

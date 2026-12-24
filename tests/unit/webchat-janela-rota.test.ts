@@ -172,6 +172,19 @@ describe("GET /chat/<chave>", () => {
     expect(await paisDoTelefone()).toBe("null");
   });
 
+  it("CSS gravado direto no banco passa pelo validador ao montar a janela", async () => {
+    cenario("ok", {
+      webchat: { css: '</style><meta http-equiv="refresh" content="0;url=https://x.test">' },
+    });
+    const recusado = String((await resposta(CHAVE)).body);
+    expect(recusado).not.toContain("x.test");
+    expect(recusado).not.toContain("</style><meta");
+
+    h.contador.clear();
+    cenario("ok", { webchat: { css: ".msg-atendente { color: #123123 }" } });
+    expect(String((await resposta(CHAVE)).body)).toContain("#123123");
+  });
+
   it("o CSP da resposta traz as origens da conexão em frame-ancestors", async () => {
     const res = await GET(...pedido(CHAVE));
     expect(res.headers.get("Content-Security-Policy")).toContain(

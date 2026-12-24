@@ -136,10 +136,16 @@ function erroDeSecaoDesconhecida(classe: string): string {
  * `escopo` decide só o PREFIXO, nunca a allowlist: `escuro` gera
  * `:root:root[data-theme="dark"]` e a regra passa a valer apenas com o tema
  * escuro ativo (#4463).
+ *
+ * `propriedades` só pode ESTREITAR a lista: quem chama passa um subconjunto de
+ * `PROPRIEDADES_VISUAIS` (a janela do chat no site usa uma lista menor). Uma
+ * propriedade fora de `PROPRIEDADES_VISUAIS` continua recusada mesmo que venha
+ * na lista do chamador.
  */
 export function validarCssPersonalizado(
   entrada: string,
   escopo: EscopoDoCssPersonalizado = "claro",
+  propriedades: ReadonlySet<string> = PROPRIEDADES_VISUAIS,
 ): ResultadoCss {
   const fonte = entrada.trim();
   if (!fonte) return { css: null, erro: null, regras: 0, declaracoes: 0 };
@@ -210,7 +216,8 @@ export function validarCssPersonalizado(
         erro = "O CSS pode ter no máximo 500 declarações.";
         return false;
       }
-      if (!PROPRIEDADES_VISUAIS.has(filho.prop.toLowerCase())) {
+      const propriedade = filho.prop.toLowerCase();
+      if (!PROPRIEDADES_VISUAIS.has(propriedade) || !propriedades.has(propriedade)) {
         erro = "Essa propriedade não é permitida; use apenas propriedades visuais.";
         return false;
       }
