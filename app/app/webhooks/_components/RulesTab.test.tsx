@@ -131,3 +131,18 @@ describe("cartão da automação — botão «Duplicar» (#6019)", () => {
     expect(toastFalso.success).not.toHaveBeenCalled();
   });
 });
+
+describe("cartão da automação — dica ao passar o mouse (#7030)", () => {
+  it("os quatro ícones do cartão têm `title` igual ao `aria-label`", async () => {
+    montar();
+
+    const designer = await screen.findByRole("link", { name: "Abrir no designer" });
+    const botoes = ["Editar automação", "Duplicar automação", "Excluir automação"].map((nome) =>
+      screen.getByRole("button", { name: nome }),
+    );
+
+    for (const alvo of [designer, ...botoes]) {
+      expect(alvo.getAttribute("title")).toBe(alvo.getAttribute("aria-label"));
+    }
+  });
+});
