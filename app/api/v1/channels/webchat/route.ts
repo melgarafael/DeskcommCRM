@@ -58,7 +58,7 @@ function atualizacaoSchema(emLoopback: boolean) {
 
 export async function GET(_req: NextRequest): Promise<NextResponse> {
   const requestId = randomUUID();
-  const authz = await requireRole("admin", { requestId, resource: "channels_webchat" });
+  const authz = await requireRole("admin", { area: "canais", requestId, resource: "channels_webchat" });
   if (!authz.ok) return authz.response;
 
   const admin = createAdminClient();
@@ -97,7 +97,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const requestId = randomUUID();
   // Abrir o chat no site põe a empresa para conversar com visitantes: decisão de dono.
-  const authz = await requireRole("admin", { requestId, resource: "channels_webchat" });
+  const authz = await requireRole("admin", { area: "canais", requestId, resource: "channels_webchat" });
   if (!authz.ok) return authz.response;
 
   const admin = createAdminClient();
@@ -162,7 +162,7 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const authz = await requireRole("admin", { requestId, resource: "channels_webchat" });
+  const authz = await requireRole("admin", { area: "canais", requestId, resource: "channels_webchat" });
   if (!authz.ok) return authz.response;
 
   const admin = createAdminClient();

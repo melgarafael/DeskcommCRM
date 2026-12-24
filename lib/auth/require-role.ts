@@ -28,6 +28,7 @@ import type { NextResponse } from "next/server";
 
 import { fail, type ApiError } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { alcancaArea, type AreaDeAlcance } from "@/lib/auth/alcance";
 import { CODIGO_ORG_DIVERGENTE, HEADER_ORG_DA_ABA } from "@/lib/auth/org-da-aba";
 import { loadAuthUser, mfaEmDivida, mfaEmDividaEstrita, orgAtivaSemPortao } from "@/lib/auth/server";
 import {
@@ -70,6 +71,23 @@ interface RequireRoleOpts {
   organizationId?: string;
   /** Deixa passar org NÃO operante. Só rotas de LGPD e de cobrança. */
   permiteOrgSuspensa?: boolean;
+  /**
+   * Área do catálogo (`NAV_GROUPS`) que esta rota atende (issue #6239).
+   *
+   * Só morde no `admin` com `user_organizations.alcance` preenchido: fora da
+   * lista → 403 `forbidden_area`; rota SEM `area` também é recusada para quem
+   * tem limites (falha fechada, até a rota ganhar área).
+   * `agent`, `manager` e o administrador completo (`alcance` nulo) não mudam.
+   *
+   * Decisão de direção (A, mantenedor — 19/12): a recusa vale para QUALQUER
+   * rota sem `area`, e não só para as que exigem `admin`. Enquanto a rota não
+   * declara a área, o administrador com limites não a alcança — inclusive as
+   * rotas de `agent`/`manager`/`viewer`, em que ele fica com menos acesso que
+   * um atendente. É a regra única deste helper; não recortar por `min`.
+   * O teste `admin com lista chamando rota de atendente` em
+   * `tests/unit/alcance-do-administrador-por-area.test.ts` fixa isso.
+   */
+  area?: AreaDeAlcance;
 }
 
 /** O 403 da org não operante — o MESMO em `requireRole` e em `orgAtivaDaApi`. */
@@ -141,6 +159,7 @@ export async function requireRole(min: Role, opts: RequireRoleOpts = {}): Promis
     allowPlatformAdmin = false,
     organizationId,
     permiteOrgSuspensa = false,
+    area,
   } = opts;
 
   const user = await loadAuthUser();
@@ -344,6 +363,45 @@ export async function requireRole(min: Role, opts: RequireRoleOpts = {}): Promis
         requestId,
       }),
     };
+  }
+
+  // #6239 — O ADMINISTRADOR COM ALCANCE POR ÁREA.
+  //
+  // `user_organizations.alcance` só vale para o papel `admin`: nulo é o
+  // administrador completo (nada muda); lista é o recorte. A leitura é fresca
+  // do banco, como o papel — cookie/membership em memória não decide acesso.
+  // Acompanhamento do suporte com `access_mode === "full"` conta como completo
+  // (alcance nulo), como manda a issue.
+  if (effectiveRole === "admin" && user.support?.access_mode !== "full") {
+    const { data: alcanceBruto, error: erroAlcance } = await supabase.rpc("fn_user_alcance_in_org", {
+      p_org: org.orgId,
+    });
+    if (erroAlcance) {
+      return { ok: false, response: fail("internal_error", erroAlcance.message, 500, { requestId }) };
+    }
+    const alcance = Array.isArray(alcanceBruto)
+      ? alcanceBruto.filter((valor): valor is string => typeof valor === "string")
+      : null;
+    if (!alcancaArea(alcance, area)) {
+      void audit({
+        action: "authz.denied",
+        actorUserId: user.id,
+        organizationId: org.orgId,
+        resourceType: resource ?? null,
+        requestId,
+        metadata: {
+          reason: "forbidden_area",
+          area: area ?? null,
+          effective_role: effectiveRole,
+        },
+      });
+      return {
+        ok: false,
+        response: fail("forbidden_area", t("Você não tem acesso a essa área."), 403, {
+          requestId,
+        }),
+      };
+    }
   }
 
   return { ok: true, user, org: { ...org, role: effectiveRole as Role } };

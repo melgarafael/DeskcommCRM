@@ -84,12 +84,16 @@ describe("#3202 channel_sessions: a regra de escrita não roda na leitura", () =
     expect(n).toBe("0");
   });
 
-  it("a escrita continua exigindo admin: insert, update e delete têm a regra", () => {
+  it("a escrita continua exigindo admin (com a área canais, #6239): insert, update e delete têm a regra", () => {
+    // Desde a #6239 a conferência de administrador é por área
+    // (`fn_alcanca_area`, falha fechada sem área): a escrita de canais declara
+    // `canais`. O administrador sem `alcance` continua completo e passa — é o
+    // caso do controle positivo abaixo.
     const cmds = sql(`
       select string_agg(polcmd::text, '' order by polcmd::text) from pg_policy
        where polrelid = 'public.channel_sessions'::regclass
          and polname like 'channel_sessions_tenant_%'
-         and coalesce(pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)) ~ 'fn_role_at_least\\(organization_id, ''admin''';
+         and coalesce(pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)) ~ 'fn_alcanca_area\\(organization_id, ''canais''';
     `);
     expect(cmds).toBe("adw");
   });
