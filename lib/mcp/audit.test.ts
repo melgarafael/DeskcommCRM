@@ -43,7 +43,8 @@ describe("auditMcpToolCall", () => {
     // Contrato entre as duas pontas. `fn_agent_tool_usage` (migration 0103)
     // agrega por `action='mcp.tool_called'`, lê `metadata->>'tool_name'`,
     // conta falha por `metadata->>'success' = 'false'` e amarra a chamada ao
-    // agente por `request_id = ai_agent_runs.id`. Renomear qualquer um destes
+    // agente por `metadata.actor_type`/`actor_id` (migration 9801) ou, nos
+    // registros antigos, por `request_id = ai_agent_runs.id`. Renomear qualquer um destes
     // aqui zera o painel na tela sem quebrar teste nenhum do emissor — e "0
     // usos" é indistinguível de "nunca usada".
     await auditMcpToolCall({
@@ -53,6 +54,8 @@ describe("auditMcpToolCall", () => {
     const e = auditSpy.mock.calls[0]![0];
     expect(e.action).toBe("mcp.tool_called");
     expect(e.requestId).toBe(ctx.requestId);
+    expect(e.metadata.actor_type).toBe(ctx.actor.type);
+    expect(e.metadata.actor_id).toBe(ctx.actor.id);
     expect(e.metadata.tool_name).toBe("crm_move_lead_stage");
     expect(e.metadata.success).toBe(false);
   });

@@ -144,10 +144,13 @@ function bancoDeMentira(
   return { from: (tabela: string) => (tabela === "api_audit_log" ? auditoria : cadeia) };
 }
 
+/** O agente do turno, como `buildMcpTurnTools` o põe no contexto. */
+const AGENTE = "33333333-3333-4333-8333-333333333333";
+
 const auth = {
   organizationId: "bcc12320-f555-4fef-8d90-38a0ac5950e0",
   role: "ai_operator",
-  actor: { type: "ai_agent", id: "ag-1", role: "ai_operator" },
+  actor: { type: "ai_agent", id: AGENTE, agent_id: AGENTE, role: "ai_operator" },
   apiTokenId: "d7ba0e68-0000-4000-8000-000000000001",
   scopes: ["mcp:read", "mcp:write"],
 } as unknown as McpAuthResult;
@@ -404,6 +407,10 @@ describe("a busca vazia avisa na Central (#484, caminho 3)", () => {
       organization_id: auth.organizationId,
       kind: "other",
       severity: "warn",
+      // Não há linha em `ai_agent_runs` (o dublê devolve null), como no
+      // atendimento do WhatsApp: o botão do aviso sai do contexto do turno.
+      ref_kind: "ai_agent",
+      ref_id: AGENTE,
     });
     // O termo do título é o NORMALIZADO: «IPHONE» e «iphone» são a mesma busca.
     expect(String(avisosNaCentral[0]!.title)).toContain("«iphone»");

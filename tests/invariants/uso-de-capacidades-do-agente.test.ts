@@ -9,7 +9,9 @@
  * O que se prova aqui, além da soma:
  *   - a chamada de OUTRO agente da mesma organização não entra;
  *   - a chamada de OUTRA organização não entra (o painel é por tenant);
- *   - a janela `p_since` corta pelo início do run;
+ *   - a janela `p_since` corta pela data da chamada;
+ *   - o atendimento do WhatsApp, que registra com o id do job e não tem linha em
+ *     `ai_agent_runs`, entra na conta (#484, migration 9801);
  *   - audit de outra `action` não é contado como uso de capacidade.
  *
  * O shape do `metadata` inserido aqui é o que `auditMcpToolCall` escreve — o
@@ -251,7 +253,7 @@ describe("fn_agent_tool_usage", () => {
     expect(await usar(ORG_B, AGENTE, 7)).toEqual([]);
   });
 
-  it("a janela corta pelo início da execução", async () => {
+  it("a janela corta o que é mais antigo que ela", async () => {
     const janelaCurta = await usar(ORG_A, AGENTE, 7);
     const janelaLonga = await usar(ORG_A, AGENTE, 90);
     expect(janelaCurta.find((l) => l.tool_name === "crm_get_lead")!.total).toBe("3");
@@ -265,6 +267,91 @@ describe("fn_agent_tool_usage", () => {
     const linhas = await usar(ORG_A, AGENTE, 7);
     const total = linhas.reduce((acc, l) => acc + Number(l.total), 0);
     expect(total).toBe(5);
+  });
+
+  describe("atendimento real do WhatsApp: request_id é o job, sem linha em ai_agent_runs (#484)", () => {
+    const AGENTE_WHATS = "a5500000-0000-4000-8000-000000000023";
+    const RUN_DE_TESTE = "a5500000-0000-4000-8000-000000000105";
+    const TOOL = "crm_search_products";
+
+    /** O shape de `auditMcpToolCall` com o ator que `buildMcpTurnTools` monta. */
+    async function chamada(c: {
+      orgId?: string; requestId: string; actorId?: string; actorType?: string; ok: boolean; diasAtras?: number;
+    }): Promise<void> {
+      await pool.query(
+        `insert into api_audit_log
+           (organization_id, action, resource_type, resource_id, request_id, metadata, created_at)
+         values ($1, 'mcp.tool_called', 'mcp_tool', null, $2, $3::jsonb,
+                 now() - ($4 || ' days')::interval)`,
+        [
+          c.orgId ?? ORG_A,
+          c.requestId,
+          JSON.stringify({
+            actor_type: c.actorType ?? "ai_agent",
+            actor_id: c.actorId ?? AGENTE_WHATS,
+            tool_name: TOOL,
+            success: c.ok,
+            termo: "iphone",
+            duration_ms: 5,
+          }),
+          String(c.diasAtras ?? 1),
+        ],
+      );
+    }
+
+    const job = (n: number) => `a5500000-0000-4000-8000-0000000002${String(n).padStart(2, "0")}`;
+
+    beforeAll(async () => {
+      await seedAgente(AGENTE_WHATS, ORG_A, "Agente do WhatsApp");
+      const versao = "a5500000-0000-4000-8000-000000000033";
+      await pool.query(
+        `insert into ai_agent_versions
+           (id, organization_id, agent_id, version_number, system_prompt, provider, model, channel_session_id, status, tool_ids)
+         values ($1, $2, $3, 1, 'system', 'anthropic', 'claude-sonnet-4-6', $4, 'published', array['crm_search_products'])
+         on conflict (id) do nothing`,
+        [versao, ORG_A, AGENTE_WHATS, SESSION_A],
+      );
+      await pool.query(
+        `insert into ai_agent_runs
+           (id, organization_id, agent_id, agent_version_id, status, is_dry_run, started_at)
+         values ($1, $2, $3, $4, 'completed', true, now() - interval '1 day')
+         on conflict (id) do nothing`,
+        [RUN_DE_TESTE, ORG_A, AGENTE_WHATS, versao],
+      );
+
+      // Três do atendimento (duas não acharam) e uma do teste da versão.
+      await chamada({ requestId: job(1), ok: false });
+      await chamada({ requestId: job(2), ok: false });
+      await chamada({ requestId: job(3), ok: true });
+      await chamada({ requestId: RUN_DE_TESTE, ok: true });
+      // Fora da conta: outra organização com o MESMO agente no registro, outro
+      // agente, um ator que não é agente e uma chamada fora da janela.
+      await chamada({ orgId: ORG_B, requestId: job(4), ok: false });
+      await chamada({ requestId: job(5), actorId: "a5500000-0000-4000-8000-000000000099", ok: false });
+      await chamada({ requestId: job(6), actorType: "api_token", ok: false });
+      await chamada({ requestId: job(7), ok: false, diasAtras: 40 });
+    });
+
+    it("conta o atendimento e o teste, e só o teste é em_teste", async () => {
+      expect(await usar(ORG_A, AGENTE_WHATS, 7)).toMatchObject([
+        { tool_name: TOOL, total: "4", falhas: "2", em_teste: "1" },
+      ]);
+    });
+
+    it("a leitura por termo conta as mesmas chamadas", async () => {
+      const { rows } = await pool.query(
+        `select tool_name, termo, total, falhas
+           from fn_agent_tool_usage_por_termo($1::uuid, $2::uuid, now() - interval '7 days')`,
+        [ORG_A, AGENTE_WHATS],
+      );
+      expect(rows).toEqual([{ tool_name: TOOL, termo: "iphone", total: "4", falhas: "2" }]);
+    });
+
+    it("cada organização lê só o próprio registro, mesmo com o id de agente repetido", async () => {
+      expect(await usar(ORG_B, AGENTE_WHATS, 7)).toMatchObject([
+        { tool_name: TOOL, total: "1", falhas: "1", em_teste: "0" },
+      ]);
+    });
   });
 
   it("agente sem nenhuma execução devolve lista vazia, não erro", async () => {

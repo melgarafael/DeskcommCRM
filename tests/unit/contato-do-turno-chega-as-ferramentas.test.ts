@@ -122,6 +122,14 @@ describe("motor: buildMcpTurnTools repassa o contato do turno", () => {
     expect((await montar(CONTATO)).contatoDoTurno).toBe(CONTATO);
   });
 
+  // O painel de uso (`fn_agent_tool_usage`, migration 9801) acha a chamada do
+  // atendimento por `metadata.actor_id`, que sai daqui: o requestId é o job.
+  it.each([CONTATO, null])("o ator do contexto é o AGENTE, no atendimento e no teste (contato %s)", async (contato) => {
+    const ctx = (await montar(contato)).ctx as { requestId: string; actor: Record<string, unknown> };
+    expect(ctx.requestId).toBe("job-1");
+    expect(ctx.actor).toMatchObject({ type: "ai_agent", id: "agente-1", agent_id: "agente-1" });
+  });
+
   // `toEqual`, não `toMatchObject`: um `noAtendimento: true` a mais é a opção
   // desligada de fábrica ligando sozinha em todo agente (#2147).
   it.each([undefined, false])(
