@@ -104,6 +104,7 @@ export const crmListKnowledgeSources: McpToolDefinition<typeof listarMateriaisIn
   category: "read",
   requiresRole: "agent",
   requiresScope: "mcp:read",
+  escopoDeConfiguracao: "config:read",
   handler: async (input, ctx) => {
     let q = ctx.supabase
       .from("ai_knowledge_sources")
@@ -141,6 +142,7 @@ export const crmListImprovementProposals: McpToolDefinition<typeof propostasInpu
   category: "read",
   requiresRole: "agent",
   requiresScope: "mcp:read",
+  escopoDeConfiguracao: "config:read",
   handler: async (input, ctx) => {
     const { data, error } = await ctx.supabase
       .from("flywheel_distiller_proposals")
@@ -173,6 +175,7 @@ export const crmGetOrgMemory: McpToolDefinition<typeof lerMemoriaInputShape> = {
   category: "read",
   requiresRole: "agent",
   requiresScope: "mcp:read",
+  escopoDeConfiguracao: "config:read",
   handler: async (input, ctx) => {
     // #2369 — o prazo é decidido no fuso da ORGANIZAÇÃO (`dataIsoNoFuso`, a régua
     // de D8), e não em `new Date().toISOString()`: às 23h de domingo em São
@@ -218,6 +221,8 @@ export const crmSaveOrgMemory: McpToolDefinition<typeof gravarMemoriaInputShape>
   // pode dispensar a aprovação (`definirAprovacaoDasAnotacoes`, só administrador).
   requiresRole: "ai_operator",
   requiresScope: "mcp:write",
+  escopoDeConfiguracao: "config:write",
+  foraDaConexao: true,
   handler: async (input, ctx) => {
     const pendente = await anotacaoEsperaAprovacao(ctx.supabase, ctx.organizationId);
     const { data, error } = await ctx.supabase

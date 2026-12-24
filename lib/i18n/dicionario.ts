@@ -62,6 +62,14 @@ import { TEXTOS_RECADOS } from "./recados";
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  // A caixa de publicar mostra o que muda (PublishConfirmDialog).
+  "Chave da instalação": { es: "Clave de la instalación" },
+  "alterado": { es: "modificado" },
+  "As instruções não mudaram.": { es: "Las instrucciones no cambiaron." },
+  "item que não existe mais": { es: "elemento que ya no existe" },
+  "Este rascunho é igual à versão publicada: publicar não muda o atendimento.": { es: "Este borrador es igual a la versión publicada: publicar no cambia la atención." },
+  "O rascunho mudou depois que você abriu esta caixa, e nada foi publicado. O que aparece abaixo já é o conteúdo novo: confira e publique de novo.": { es: "El borrador cambió después de que abriste este cuadro, y no se publicó nada. Lo que aparece abajo ya es el contenido nuevo: revísalo y publica de nuevo." },
+  "Materiais que ele consulta": { es: "Materiales que consulta" },
   "Consultar indicadores com assistente": { es: "Consultar indicadores con el asistente", en: "Consult indicators with the assistant" },
   "Explica oportunidades e números consultados na organização, sem alterar registros.": { es: "Explica oportunidades y cifras de la organización sin modificar registros.", en: "Explains opportunities and figures from the company’s records." },
   "O assistente avisa que não conseguiu consultar os indicadores da empresa.": { es: "El asistente avisa que no pudo consultar los indicadores de la empresa.", en: "The assistant reports that it could not consult company indicators." },
@@ -9699,6 +9707,7 @@ export const DICIONARIO: Traducoes = {
   "Saia do acompanhamento para desativar módulos.": { es: "Sal del modo de seguimiento para desactivar módulos." },
   "O escopo actor:module é reservado aos módulos conectados.": { es: "El alcance actor:module está reservado a los módulos conectados." },
   "O escopo integration é reservado às chaves de integração.": { es: "El alcance integration está reservado a las claves de integración." },
+  "O escopo aud:mcp é reservado às conexões por autorização.": { es: "El alcance aud:mcp está reservado a las conexiones por autorización." },
   Revogar: { es: "Revocar" },
   "Criar novo token": { es: "Crear nuevo token" },
   "O plaintext será mostrado apenas uma vez.": {
@@ -9730,8 +9739,8 @@ export const DICIONARIO: Traducoes = {
   "Tratar o token como gerente (necessário p/ criar e atribuir)": {
     es: "Tratar el token como gerente (necesario para crear y asignar)",
   },
-  "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, cria agentes de IA e rascunhos e configura, busca e pausa a prospecção)": {
-    es: "Tratar el token como administrador: los permisos marcados actúan con poder de administrador (junto con ACTUAR en el CRM, crea agentes de IA y borradores y configura, busca y pausa la prospección)",
+  "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, configura, busca e pausa a prospecção)": {
+    es: "Tratar el token como administrador: los permisos marcados actúan con poder de administrador (junto con ACTUAR en el CRM, configura, busca y pausa la prospección)",
   },
   "Ler a configuração do agente de IA e dos roteadores de IA (exige papel de administrador)": {
     es: "Leer la configuración del agente de IA y de los enrutadores de IA (requiere rol de administrador)",

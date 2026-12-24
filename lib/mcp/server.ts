@@ -31,6 +31,7 @@ import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { recusaDeConfiguracao } from "./alcance-de-configuracao";
 import { auditMcpToolCall } from "./audit";
 import { McpAuthError, ensureRole, ensureScope, type McpAuthResult } from "./auth";
 import { recusaDaChamada, rotuloDaRecusa } from "./desfecho-da-chamada";
@@ -370,6 +371,12 @@ export function createMcpServer(
           );
         }
         ensureScope(auth.scopes, tool.requiresScope);
+        // Ferramenta de configuração do assistente: quem decide é a regra de
+        // `./alcance-de-configuracao`, a mesma que `crm_get_guide` anuncia em
+        // `seu_token.configura`. Vem antes do papel da ferramenta para a
+        // primeira recusa do token comum ser a da API (`lib/api/auth-dual.ts`).
+        const semAlcance = recusaDeConfiguracao(tool, auth.scopes, auth.role);
+        if (semAlcance !== null) throw new McpAuthError(-32002, 403, semAlcance);
         ensureRole(auth.role, tool.requiresRole);
         // O teto próprio vem DEPOIS do papel: a chamada recusada não lê nada,
         // e não pode gastar a cota de quem tem o papel.

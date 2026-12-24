@@ -210,6 +210,15 @@ describe("avisos da Central", () => {
     expect(quemVe("tipo_novo", id(109), ANA)).toEqual([1, 0, 0]);
   });
 
+  // `app/api/v1/ai/evolution` conta pelo servidor, com este recorte, o que a gestora vê.
+  it("a gestora alcança todo aviso da organização, menos o destinado a outra pessoa", () => {
+    const daOrg = `select count(*) from public.agent_inbox_items where organization_id = '${ORG}'`;
+    const pelaSessao = countAs(GESTORA, `${daOrg};`);
+    expect(pelaSessao).toBeGreaterThan(5);
+    expect(Number(sql(`${daOrg} and (para_user_id is null or para_user_id = '${GESTORA}');`))).toBe(pelaSessao);
+    expect(Number(sql(`${daOrg};`))).toBeGreaterThan(pelaSessao);
+  });
+
   it("todo tipo com destino na Central está classificado aqui", () => {
     const classificados = [...DA_EMPRESA, ...DA_GESTAO, ...Object.keys(FICHAS), "conversation", "agent_case", "proposal"];
     expect(Object.keys(REFERENCIAS_DE_AVISO).filter((t) => !classificados.includes(t))).toEqual([]);

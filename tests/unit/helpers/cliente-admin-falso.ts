@@ -368,6 +368,7 @@ class Cadeia {
 
 class ChamadaRpc {
   private resultado: Promise<Resultado> | null = null;
+  private intervalo: [number, number] | null = null;
   constructor(
     private readonly ctx: Contexto,
     private readonly nome: string,
@@ -384,6 +385,11 @@ class ChamadaRpc {
     return this;
   }
   limit(): this {
+    return this;
+  }
+  /** Aplicado ao `data` declarado em lista: sem o corte, quem lê em páginas receberia a mesma linha várias vezes. */
+  range(de: number, ate: number): this {
+    this.intervalo = [de, ate];
     return this;
   }
   returns(): this {
@@ -411,11 +417,13 @@ class ChamadaRpc {
   ): Promise<A | B> {
     this.resultado ??= Promise.resolve().then(() => {
       const valor = this.ctx.rpc[this.nome];
+      const corte = this.intervalo;
+      const pagina = (data: unknown) => (corte && Array.isArray(data) ? data.slice(corte[0], corte[1] + 1) : data);
       if (typeof valor === "function") {
         const r = (valor as (args: Record<string, unknown>) => { data?: unknown; error?: unknown })(this.args);
-        return { data: r?.data ?? null, error: r?.error ?? null, count: null, status: r?.error ? 400 : 200 };
+        return { data: pagina(r?.data ?? null), error: r?.error ?? null, count: null, status: r?.error ? 400 : 200 };
       }
-      return { data: valor ?? null, error: null, count: null, status: 200 };
+      return { data: pagina(valor ?? null), error: null, count: null, status: 200 };
     });
     return this.resultado.then(aoCumprir, aoFalhar);
   }

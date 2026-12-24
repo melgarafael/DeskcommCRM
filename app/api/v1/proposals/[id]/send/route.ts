@@ -40,6 +40,7 @@ function motivoDaRecusa(codigo: string): string {
   if (codigo === "negocio_nao_encontrado") return "o negócio não foi encontrado";
   if (codigo === "negocio_sem_contato") return "o negócio está sem contato vinculado";
   if (codigo === "cliente_nao_encontrado") return "o contato não foi encontrado";
+  if (codigo === "contato_bloqueado") return "o contato bloqueou o atendimento";
   return codigo;
 }
 

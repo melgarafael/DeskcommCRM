@@ -16,6 +16,7 @@ import {
   NOME_DA_CONEXAO_DO_CHAT,
   novaChaveDoChat,
 } from "@/lib/channels/webchat/conexao";
+import { erroDoCssDaJanela } from "@/lib/channels/webchat/css-da-janela";
 import { chatNoSiteLigado } from "@/lib/channels/webchat/modulo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -170,6 +171,10 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
 
   const parsed = atualizacaoSchema(instalacaoEmLoopback()).safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return fail("invalid_request", MENSAGEM_DE_CORPO_INVALIDO, 422, { requestId });
+
+  // A frase do validador vai à tela: "Confira a configuração" não diria qual regra trocar.
+  const erroDoCss = parsed.data.config?.css ? await erroDoCssDaJanela(parsed.data.config.css) : null;
+  if (erroDoCss) return fail("invalid_request", erroDoCss, 422, { requestId });
 
   let conexao;
   try {

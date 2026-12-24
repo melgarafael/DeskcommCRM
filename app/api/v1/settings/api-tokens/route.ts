@@ -13,7 +13,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
-import { PREFIXO_DE_INTEGRACAO } from "@/lib/mcp/auth";
+import { ESCOPO_SO_MCP, PREFIXO_DE_INTEGRACAO } from "@/lib/mcp/auth";
 import { createApiTokenSchema, validateRequest } from "@/lib/schemas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -92,6 +92,16 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail(
       "validation_failed",
       t("O escopo integration é reservado às chaves de integração."),
+      422,
+      { requestId },
+    );
+  }
+
+  // `aud:mcp` é a marca da conexão por autorização: só o banco a emite, na troca do código do OAuth do MCP.
+  if (input.scopes.includes(ESCOPO_SO_MCP)) {
+    return fail(
+      "validation_failed",
+      t("O escopo aud:mcp é reservado às conexões por autorização."),
       422,
       { requestId },
     );
