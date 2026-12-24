@@ -99683,6 +99683,110 @@ create trigger trg_messages_contato_e_canal_ao_criar
 
 notify pgrst, 'reload schema';
 
+-- ---- o uso das capacidades conta o atendimento real (migration 9801, #484) ----
+-- Espelho de supabase/migrations/20261224101500_9801_uso_das_capacidades_conta_o_atendimento_real.sql.
+-- O turno do WhatsApp registra a chamada com o id do job e não cria linha em
+-- `ai_agent_runs`: ligada só por ali, a conta via apenas os testes. O elo é
+-- `metadata.actor_id`; o antigo segue valendo para registro que só tem ele.
+create or replace function public.fn_agent_tool_usage(
+  p_organization_id uuid,
+  p_agent_id        uuid,
+  p_since           timestamptz
+)
+returns table (
+  tool_name  text,
+  total      bigint,
+  falhas     bigint,
+  em_teste   bigint,
+  ultima_vez timestamptz
+)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select
+    a.metadata->>'tool_name'                                         as tool_name,
+    count(*)::bigint                                                 as total,
+    count(*) filter (where a.metadata->>'success' = 'false')::bigint as falhas,
+    count(*) filter (where r.is_dry_run)::bigint                     as em_teste,
+    max(a.created_at)                                                as ultima_vez
+  from public.api_audit_log a
+  left join public.ai_agent_runs r
+    on  a.request_id      = r.id::text
+    and r.organization_id = p_organization_id
+    and r.agent_id        = p_agent_id
+    and r.started_at     >= p_since - interval '1 hour'
+  where a.organization_id = p_organization_id
+    and a.action          = 'mcp.tool_called'
+    and a.created_at     >= p_since
+    and a.metadata->>'tool_name' is not null
+    and (
+      r.id is not null
+      or (a.metadata->>'actor_type' = 'ai_agent' and a.metadata->>'actor_id' = p_agent_id::text)
+    )
+  group by 1
+$$;
+
+revoke execute on function public.fn_agent_tool_usage(uuid, uuid, timestamptz)
+  from public, anon;
+grant execute on function public.fn_agent_tool_usage(uuid, uuid, timestamptz)
+  to authenticated, service_role;
+
+comment on function public.fn_agent_tool_usage(uuid, uuid, timestamptz) is
+  'Uso das capacidades (tools MCP) de um agente: total, falhas, quantos vieram de execução de teste e a última vez. A chamada é do agente por metadata.actor_id (atendimento, teste e ligação) ou por request_id = ai_agent_runs.id (registros antigos); em_teste vem de ai_agent_runs.is_dry_run.';
+
+create or replace function public.fn_agent_tool_usage_por_termo(
+  p_organization_id uuid,
+  p_agent_id        uuid,
+  p_since           timestamptz
+)
+returns table (
+  tool_name  text,
+  termo      text,
+  total      bigint,
+  falhas     bigint,
+  ultima_vez timestamptz
+)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select
+    a.metadata->>'tool_name'                                         as tool_name,
+    a.metadata->>'termo'                                             as termo,
+    count(*)::bigint                                                 as total,
+    count(*) filter (where a.metadata->>'success' = 'false')::bigint as falhas,
+    max(a.created_at)                                                as ultima_vez
+  from public.api_audit_log a
+  left join public.ai_agent_runs r
+    on  a.request_id      = r.id::text
+    and r.organization_id = p_organization_id
+    and r.agent_id        = p_agent_id
+    and r.started_at     >= p_since - interval '1 hour'
+  where a.organization_id = p_organization_id
+    and a.action          = 'mcp.tool_called'
+    and a.created_at     >= p_since
+    and a.metadata->>'tool_name' is not null
+    and a.metadata->>'termo'     is not null
+    and (
+      r.id is not null
+      or (a.metadata->>'actor_type' = 'ai_agent' and a.metadata->>'actor_id' = p_agent_id::text)
+    )
+  group by 1, 2
+$$;
+
+revoke execute on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz)
+  from public, anon;
+grant execute on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz)
+  to authenticated, service_role;
+
+comment on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz) is
+  'Uso das capacidades (tools MCP) de um agente agrupado POR TERMO declarado pela tool (metadata.termo): total, falhas e a última vez. Mesmo elo com o agente de fn_agent_tool_usage.';
+
+notify pgrst, 'reload schema';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -108007,109 +108111,5 @@ $segredo_no_servidor$;
 
 -- As travas do suporte acompanham o privilégio: tabela sem escrita da sessão não as leva.
 do $travas$ begin perform public.fn_aplicar_travas_de_suporte(); end $travas$;
-
-notify pgrst, 'reload schema';
-
--- ---- o uso das capacidades conta o atendimento real (migration 9801, #484) ----
--- Espelho de supabase/migrations/20261224101500_9801_uso_das_capacidades_conta_o_atendimento_real.sql.
--- O turno do WhatsApp registra a chamada com o id do job e não cria linha em
--- `ai_agent_runs`: ligada só por ali, a conta via apenas os testes. O elo é
--- `metadata.actor_id`; o antigo segue valendo para registro que só tem ele.
-create or replace function public.fn_agent_tool_usage(
-  p_organization_id uuid,
-  p_agent_id        uuid,
-  p_since           timestamptz
-)
-returns table (
-  tool_name  text,
-  total      bigint,
-  falhas     bigint,
-  em_teste   bigint,
-  ultima_vez timestamptz
-)
-language sql
-stable
-security invoker
-set search_path = public
-as $$
-  select
-    a.metadata->>'tool_name'                                         as tool_name,
-    count(*)::bigint                                                 as total,
-    count(*) filter (where a.metadata->>'success' = 'false')::bigint as falhas,
-    count(*) filter (where r.is_dry_run)::bigint                     as em_teste,
-    max(a.created_at)                                                as ultima_vez
-  from public.api_audit_log a
-  left join public.ai_agent_runs r
-    on  a.request_id      = r.id::text
-    and r.organization_id = p_organization_id
-    and r.agent_id        = p_agent_id
-    and r.started_at     >= p_since - interval '1 hour'
-  where a.organization_id = p_organization_id
-    and a.action          = 'mcp.tool_called'
-    and a.created_at     >= p_since
-    and a.metadata->>'tool_name' is not null
-    and (
-      r.id is not null
-      or (a.metadata->>'actor_type' = 'ai_agent' and a.metadata->>'actor_id' = p_agent_id::text)
-    )
-  group by 1
-$$;
-
-revoke execute on function public.fn_agent_tool_usage(uuid, uuid, timestamptz)
-  from public, anon;
-grant execute on function public.fn_agent_tool_usage(uuid, uuid, timestamptz)
-  to authenticated, service_role;
-
-comment on function public.fn_agent_tool_usage(uuid, uuid, timestamptz) is
-  'Uso das capacidades (tools MCP) de um agente: total, falhas, quantos vieram de execução de teste e a última vez. A chamada é do agente por metadata.actor_id (atendimento, teste e ligação) ou por request_id = ai_agent_runs.id (registros antigos); em_teste vem de ai_agent_runs.is_dry_run.';
-
-create or replace function public.fn_agent_tool_usage_por_termo(
-  p_organization_id uuid,
-  p_agent_id        uuid,
-  p_since           timestamptz
-)
-returns table (
-  tool_name  text,
-  termo      text,
-  total      bigint,
-  falhas     bigint,
-  ultima_vez timestamptz
-)
-language sql
-stable
-security invoker
-set search_path = public
-as $$
-  select
-    a.metadata->>'tool_name'                                         as tool_name,
-    a.metadata->>'termo'                                             as termo,
-    count(*)::bigint                                                 as total,
-    count(*) filter (where a.metadata->>'success' = 'false')::bigint as falhas,
-    max(a.created_at)                                                as ultima_vez
-  from public.api_audit_log a
-  left join public.ai_agent_runs r
-    on  a.request_id      = r.id::text
-    and r.organization_id = p_organization_id
-    and r.agent_id        = p_agent_id
-    and r.started_at     >= p_since - interval '1 hour'
-  where a.organization_id = p_organization_id
-    and a.action          = 'mcp.tool_called'
-    and a.created_at     >= p_since
-    and a.metadata->>'tool_name' is not null
-    and a.metadata->>'termo'     is not null
-    and (
-      r.id is not null
-      or (a.metadata->>'actor_type' = 'ai_agent' and a.metadata->>'actor_id' = p_agent_id::text)
-    )
-  group by 1, 2
-$$;
-
-revoke execute on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz)
-  from public, anon;
-grant execute on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz)
-  to authenticated, service_role;
-
-comment on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz) is
-  'Uso das capacidades (tools MCP) de um agente agrupado POR TERMO declarado pela tool (metadata.termo): total, falhas e a última vez. Mesmo elo com o agente de fn_agent_tool_usage.';
 
 notify pgrst, 'reload schema';
