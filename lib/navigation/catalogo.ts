@@ -1068,7 +1068,7 @@ export const NAV_CATALOG = [
     // medido de 15 itens (`tests/unit/interface-por-empresa.test.ts`).
     href: "/app/vendas",
     label: "Vendas",
-    description: "Quanto você vendeu, o ticket médio e a conversão, com o gráfico do período.",
+    description: "Quanto você vendeu, o ticket médio e a taxa de fechamento, com o gráfico do período.",
     icon: "CurrencyDollar",
     group: "analise",
     section: "Os números do período",

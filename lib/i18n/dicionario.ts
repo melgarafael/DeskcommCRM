@@ -25458,11 +25458,11 @@ export const DICIONARIO: Traducoes = {
   "Período com muitos negócios: a leitura parou no limite e os números podem estar incompletos.": {
     es: "Período con muchos negocios: la lectura se detuvo en el límite y los números pueden estar incompletos.",
   },
-  "Quanto você vendeu, quantas vendas, o ticket médio e a conversão — os negócios ganhos no funil.": {
-    es: "Cuánto vendió, cuántas ventas, el ticket promedio y la conversión — los negocios ganados en el embudo.",
+  "Quanto você vendeu, quantas vendas, o ticket médio e a taxa de fechamento — os negócios ganhos no funil.": {
+    es: "Cuánto vendió, cuántas ventas, el ticket promedio y la tasa de cierre — los negocios ganados en el embudo.",
   },
-  "Quanto você vendeu, o ticket médio e a conversão, com o gráfico do período.": {
-    es: "Cuánto vendió, el ticket promedio y la conversión, con el gráfico del período.",
+  "Quanto você vendeu, o ticket médio e a taxa de fechamento, com o gráfico do período.": {
+    es: "Cuánto vendió, el ticket promedio y la tasa de cierre, con el gráfico del período.",
   },
   "As vendas do período, por tag, cliente e funil, com o mesmo recorte dos cartões.": {
     es: "Las ventas del período, por etiqueta, cliente y embudo, con el mismo recorte de las tarjetas.",
