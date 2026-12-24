@@ -6295,9 +6295,11 @@ export const DICIONARIO: Traducoes = {
   "Quantas vezes o agente registrou que um cliente mudou de passo no atendimento — o sinal de que a conversa andou, e não só aconteceu. Inclui as mudanças para fechado e para perdido, então não leia como só progresso. Cartão movido à mão no quadro não entra aqui.": {
     es: "Cuántas veces el agente registró que un cliente cambió de paso en la atención. Es la señal de que la conversación avanzó y no solo ocurrió. Incluye los cambios a cerrado y a perdido, así que no lo interpretes solo como progreso. Las tarjetas movidas a mano en el tablero no se cuentan aquí.",
   },
-  "Conversas que o agente passou para um atendente humano, a cada 100 mensagens recebidas. Leia como estimativa: no geral o mesmo caso conta uma vez só, mesmo que o cliente peça ajuda várias vezes, mas em parte dos atendimentos ele pode contar mais de uma.": {
-    es: "Conversaciones que el agente pasó a una persona, por cada 100 mensajes recibidos. Tómalo como una estimación: en general un mismo caso cuenta una sola vez, aunque el cliente pida ayuda varias veces, pero en algunas atenciones puede contar más de una vez.",
+  "Conversas que o agente passou para um atendente humano, a cada 100 mensagens recebidas. Cada passagem conta uma vez: se a conversa voltar para o agente e ele chamar alguém de novo, conta outra.": {
+    es: "Conversaciones que el agente pasó a una persona, por cada 100 mensajes recibidos. Cada traspaso cuenta una vez: si la conversación vuelve al agente y él llama a alguien de nuevo, cuenta otro.",
   },
+  "Contado desde {data}. Antes disso, este registro não existia.": { es: "Contado desde el {data}. Antes de esa fecha, este registro no existía." },
+  "Neste período este registro ainda não existia.": { es: "En este período este registro aún no existía." },
   "Não houve atendimento neste período, então os zeros abaixo querem dizer \"nada aconteceu\", e não \"foi mal\". Mude as datas acima para um período com movimento.": {
     es: "No hubo atención en este período, así que los ceros de abajo significan \"no pasó nada\", no que algo haya salido mal. Elige un período con movimiento en las fechas de arriba.",
   },
@@ -14274,6 +14276,7 @@ export const DICIONARIO: Traducoes = {
   // `{par.titulo}` é uma expressão, e o guarda só enxerga literal.
   "Atrito máximo: a pessoa pediu para sair.": { es: "Fricción máxima: la persona pidió darse de baja." },
   "Confiança perdida na automação.": { es: "Confianza perdida en la automatización." },
+  "O atendente vê só as passagens das conversas que ele pode ver.": { es: "El agente de atención ve solo los traspasos de las conversaciones que puede ver." },
   "Contenção": { es: "Contención" },
   "Conversão": { es: "Conversión" },
   "Custo humano": { es: "Costo humano" },

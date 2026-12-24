@@ -58,6 +58,7 @@ const RAW: AtritoRaw = {
     espera_resposta_p90_s: 1800,
     repeticao_pos_passagem: 4,
     passagens_medidas: 10,
+    passagens_registro_desde: null,
   },
   empresa: {
     intervencoes_por_demanda: 1.4,
@@ -477,5 +478,34 @@ describe("o número próprio da automação (#652)", () => {
     // pessoa: a automação (150) não entra em nenhuma das duas pontas, senão o
     // número do agente subiria por mensagem que ele não escreveu.
     expect(taxaDeAutomacao(RAW.empresa)).toBeCloseTo(0.6, 6);
+  });
+});
+
+describe("passagens para humano: de quem é o número e desde quando vale", () => {
+  const nota = (desde: string | null | undefined) =>
+    montarPares(
+      { ...RAW, cliente: { ...RAW.cliente, passagens_registro_desde: desde as string | null } },
+      undefined,
+      (iso) => `<${iso}>`,
+    )
+      .find((p) => p.chave === "automacao")!
+      .danos.find((d) => d.chave === "pedidos_de_humano")!.nota;
+  const BASE =
+    "Confiança perdida na automação. O atendente vê só as passagens das conversas que ele pode ver.";
+
+  it("diz que o atendente vê só as passagens que pode ver; sem data, não avisa", () => {
+    expect(nota(null)).toBe(BASE);
+    // Banco ainda não atualizado: a chave nem vem.
+    expect(nota(undefined)).toBe(BASE);
+  });
+
+  it("registro que começou no meio do período: a nota termina com a data", () => {
+    expect(nota("2026-07-10T12:00:00+00:00")).toBe(
+      `${BASE} Contado desde <2026-07-10T12:00:00+00:00>. Antes disso, este registro não existia.`,
+    );
+  });
+
+  it("período inteiro anterior ao registro: o fim é o `ate` do escopo", () => {
+    expect(nota("2026-08-01T00:00:00+00:00")).toBe(`${BASE} Neste período este registro ainda não existia.`);
   });
 });

@@ -44,3 +44,22 @@ it.each([
   expect(rpc).toHaveBeenCalledWith("fn_atrito_metrics", expect.objectContaining({ p_abandono_horas: hours }));
   expect((await response.json()).data.regua.abandono_horas).toBe(hours);
 });
+
+it("a data do aviso de passagens sai no fuso da organização", async () => {
+  readSettings.mockResolvedValueOnce({ data: { settings: {}, timezone: "America/Sao_Paulo" }, error: null });
+  // 1h UTC do dia 2 ainda é dia 1 em São Paulo.
+  rpc.mockResolvedValueOnce({
+    data: {
+      escopo: { ate: "2026-09-01T03:00:00+00:00" },
+      cliente: { pedidos_de_humano: 2, passagens_registro_desde: "2026-08-02T01:00:00+00:00" },
+      empresa: {},
+      eficiencia: {},
+    },
+    error: null,
+  });
+  const { data } = await (await request()).json();
+  const medida = data.pares
+    .flatMap((p: { danos: Array<{ chave: string; nota?: string }> }) => p.danos)
+    .find((d: { chave: string }) => d.chave === "pedidos_de_humano");
+  expect(medida.nota).toContain("Contado desde 01/08/2026.");
+});

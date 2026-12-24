@@ -63,6 +63,8 @@ export interface EvolutionInput {
   fontesIncompletas?: FonteIncompleta[];
   inboundCount: number;
   handoffCount: number;
+  /** Desde quando a conta de passagens vale no período; nulo = nada a avisar. */
+  passagensRegistroDesde: string | null;
   pipelines: Array<{ name: string; hints: Array<string | null> }>;
 }
 
@@ -97,6 +99,8 @@ export interface EvolutionPayload {
     won: number;
     lost: number;
     handoff_rate: number;
+    /** Desde quando a conta de passagens (o numerador acima) vale; nulo = sem aviso. */
+    passagens_registro_desde: string | null;
     cost_cents: number;
     /**
      * Mensagens recebidas de clientes na janela — o denominador de `handoff_rate`,
@@ -260,6 +264,7 @@ export function aggregateEvolution(input: EvolutionInput): EvolutionPayload {
       won: input.stageTransitions.filter((t) => t.to_stage === 'won').length,
       lost: input.stageTransitions.filter((t) => t.to_stage === 'lost').length,
       handoff_rate: input.inboundCount > 0 ? input.handoffCount / input.inboundCount : 0,
+      passagens_registro_desde: input.passagensRegistroDesde,
       cost_cents: input.costCents,
       messages_received: input.inboundCount,
     },

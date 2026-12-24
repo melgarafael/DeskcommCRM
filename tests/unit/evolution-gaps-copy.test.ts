@@ -123,6 +123,7 @@ describe("descricaoResultado — 'houve atendimento' é mensagem recebida, não 
     won: 0,
     lost: 0,
     handoff_rate: 0,
+    passagens_registro_desde: null,
     cost_cents: 0,
     messages_received: 0,
   };
@@ -156,6 +157,7 @@ describe("aggregateEvolution expõe o fato exato no payload", () => {
     costCents: 0,
     inboundCount: 0,
     handoffCount: 0,
+    passagensRegistroDesde: null,
     pipelines: [],
   };
 

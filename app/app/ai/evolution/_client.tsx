@@ -22,6 +22,7 @@ import { EvolutionTimeline } from "@/components/ai/EvolutionTimeline";
 import { useEvolution } from "@/hooks/ai/useEvolution";
 import type { EvolutionPayload } from "@/lib/ai/evolution/aggregate";
 import { useT } from "@/hooks/i18n/useT";
+import { avisoDoRegistroDePassagens } from "@/lib/metrics/aviso-do-registro-de-passagens";
 
 /**
  * O painel responde UMA pergunta do dono do negócio: "o que meu agente aprendeu
@@ -72,15 +73,9 @@ const SIGNIFICA_PERDIDOS =
 const SIGNIFICA_MUDANCAS =
   "Quantas vezes o agente registrou que um cliente mudou de passo no atendimento — o sinal de que a conversa andou, e não só aconteceu. Inclui as mudanças para fechado e para perdido, então não leia como só progresso. Cartão movido à mão no quadro não entra aqui.";
 
-/**
- * O numerador soma DUAS fontes com garantias diferentes: o runtime atual
- * deduplica por episódio aberto; o antigo só ignora repetição dentro de 5s com a
- * mesma razão. "Conta uma vez só" seria verdade para metade do número, e "modo
- * antigo do sistema" seria jargão que o dono da clínica não sabe se o afeta — a
- * frase entrega a CONSEQUÊNCIA (leia como estimativa) e para por aí.
- */
+/** Uma linha de `passagens_de_atendimento` por passagem (`fn_passagens_para_pessoa`). */
 const SIGNIFICA_AJUDA =
-  "Conversas que o agente passou para um atendente humano, a cada 100 mensagens recebidas. Leia como estimativa: no geral o mesmo caso conta uma vez só, mesmo que o cliente peça ajuda várias vezes, mas em parte dos atendimentos ele pode contar mais de uma.";
+  "Conversas que o agente passou para um atendente humano, a cada 100 mensagens recebidas. Cada passagem conta uma vez: se a conversa voltar para o agente e ele chamar alguém de novo, conta outra.";
 
 /**
  * Uma ajuda em 5.000 mensagens é 0,02 a cada 100 — com uma casa decimal isso
@@ -169,10 +164,13 @@ function Bloco({
 function StatCard({
   rotulo,
   valor,
+  aviso,
   significa,
 }: {
   rotulo: string;
   valor: string;
+  /** Ressalva do próprio número, logo abaixo dele. */
+  aviso?: string | null;
   /** O que o número quer dizer. Nunca opcional: número sozinho não informa. */
   significa: string;
 }) {
@@ -180,6 +178,7 @@ function StatCard({
     <Card className="flex flex-col p-4">
       <p className="text-xs text-text-muted">{rotulo}</p>
       <p className="mt-1 text-2xl font-semibold tracking-tight">{valor}</p>
+      {aviso && <p className="mt-1 text-xs">{aviso}</p>}
       <p className="mt-2 text-xs leading-relaxed text-text-muted">{significa}</p>
     </Card>
   );
@@ -397,16 +396,15 @@ const BLOCOS_DA_FONTE: Record<string, Bloco[]> = {
   lead_state_transitions: ["fechados", "perdidos", "mudancas"],
   llm_calls: ["custo"],
   messages: ["ajuda", "resultado"],
-  agent_inbox_items: ["ajuda"],
-  event_log: ["ajuda"],
+  passagens_de_atendimento: ["ajuda"],
   crm_stages: ["travando"],
 };
 
 /** Fontes sem janela de data: encurtar o período não as completa. */
 const FONTES_SEM_DATA = new Set(["crm_stages"]);
 
-/** As três contagens da taxa de ajuda. */
-const FONTES_DA_AJUDA = new Set(["messages", "agent_inbox_items", "event_log"]);
+/** As duas contagens da taxa de ajuda. */
+const FONTES_DA_AJUDA = new Set(["messages", "passagens_de_atendimento"]);
 
 /** As fontes de onde "O que está travando" tira as lacunas e a boa notícia. */
 const FONTES_DAS_LACUNAS = new Set(["ai_router_decisions", "knowledge_searches", "crm_stages"]);
@@ -520,7 +518,7 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
   const { learned, activity, outcome, gaps } = payload;
   const incompletas = payload.fontes_incompletas ?? [];
   const recebidasIncompletas = incompletas.some((f) => f.fonte === "messages");
-  // A taxa de ajuda é razão de três contagens: qualquer uma que falhou faz o
+  // A taxa de ajuda é razão de duas contagens: qualquer uma que falhou faz o
   // número não querer dizer nada — um 0 ali seria "ninguém precisou de pessoa".
   const ajudaIncompleta = incompletas.some(
     (f) => f.motivo === "falhou" && FONTES_DA_AJUDA.has(f.fonte),
@@ -718,6 +716,17 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
           <StatCard
             rotulo={t("Casos que precisaram de uma pessoa")}
             valor={ajudaIncompleta ? t("Indisponível agora") : taxaDeAjuda(outcome.handoff_rate, t, tagDoIdioma)}
+            aviso={
+              ajudaIncompleta
+                ? null
+                : avisoDoRegistroDePassagens(
+                    outcome.passagens_registro_desde,
+                    `${payload.range.to}T23:59:59.999Z`,
+                    // Dia UTC, como o período e os gráficos desta tela.
+                    (iso) => new Date(iso).toLocaleDateString(tagDoIdioma, { timeZone: "UTC" }),
+                    t,
+                  )
+            }
             significa={t(SIGNIFICA_AJUDA)}
           />
           <StatCard

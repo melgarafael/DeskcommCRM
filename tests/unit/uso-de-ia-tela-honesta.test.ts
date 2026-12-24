@@ -213,6 +213,14 @@ describe("montarPayloadDeUso", () => {
     expect(p.series.handoff_rate.map((d) => d.value)).toEqual([0, 0, 0.1]);
   });
 
+  it("a data desde quando a conta de passagens vale chega à tela; chave ausente vira null", () => {
+    const desde = "2026-09-02T12:00:00+00:00";
+    const com = usoDeIaSchema.parse({ ...uso, passagens_registro_desde: desde });
+    expect(montarPayloadDeUso(com, range).totals.passagens_registro_desde).toBe(desde);
+    // Banco ainda não atualizado: a tela abre, sem aviso.
+    expect(montarPayloadDeUso(usoDeIaSchema.parse(uso), range).totals.passagens_registro_desde).toBeNull();
+  });
+
   it("sem turno, o custo por turno é null — nunca um zero inventado", () => {
     const p = montarPayloadDeUso({ ...uso, totais: { ...uso.totais, turnos: 0 } }, range);
     expect(p.totals.avg_cost_per_turn_cents).toBeNull();

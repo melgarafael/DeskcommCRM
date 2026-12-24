@@ -3,18 +3,18 @@
 Medido no código em setembro de 2026 (v1.17.0). Nomes de tabela e coluna são os reais do
 `supabase/baseline.sql`.
 
-## "Handoffs": a conta de cada tela
+## "Handoffs": uma conta só, em todas as telas
 
-| onde | conta o quê |
-|---|---|
-| Uso e orçamento | `passagens_de_atendimento`, uma por episódio (`fn_passagens_para_pessoa`) |
-| Evolução da IA | `agent_inbox_items.kind = 'handoff'` (motor atual) **mais** `event_log.event_type = 'ai.handoff_triggered'` (runtime legado) |
-| Desempenho › Atrito | a mesma conta de Uso (`fn_passagens_para_pessoa`) |
+Uso e orçamento, Evolução da IA e Desempenho › Atrito contam pela mesma função,
+**`fn_passagens_para_pessoa(p_org, p_desde, p_ate)`**, que é também a régua deste guia: um por episódio, a
+partir do registro `passagens_de_atendimento`, em `[p_desde, p_ate)` — nunca a soma de aviso
+(`agent_inbox_items`) e evento (`event_log`), que conta a mesma passagem mais de uma vez. Ainda podem
+diferir entre telas o período (dia UTC em Uso e Evolução, fuso da organização em Desempenho) e quem olha:
+no Atrito, o atendente vê só as passagens das conversas que ele pode ver.
 
-Régua deste guia: **`fn_passagens_para_pessoa(p_org, p_desde, p_ate)`**, um por episódio, a partir do
-registro `passagens_de_atendimento` — nunca a soma de aviso e evento, que conta a mesma passagem mais de
-uma vez. Se ela devolver `registro_desde`, declare: antes dessa data a conta não existe. Handoff **não tem `agent_id`**: a atribuição por agente é um proxy pelo
-agente atual da conversa (`conversations.active_ai_agent_id`), que pode ter mudado depois.
+Se a função devolver `registro_desde`, declare: antes dessa data a conta não existe. Handoff **não tem
+`agent_id`**: a atribuição por agente é um proxy pelo agente atual da conversa
+(`conversations.active_ai_agent_id`), que pode ter mudado depois.
 
 ## "Ganhou" e "perdeu"
 

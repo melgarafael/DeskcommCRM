@@ -17,6 +17,7 @@ function base(): EvolutionInput {
     costCents: 0,
     inboundCount: 0,
     handoffCount: 0,
+    passagensRegistroDesde: null,
     pipelines: [],
   };
 }

@@ -9,11 +9,10 @@ metadata:
 # Analisar as métricas de uma instalação
 
 O produto mostra números em várias telas — Desempenho, Radar de risco, Uso e orçamento, Evolução
-da IA, Execuções, Atividades — e cada uma usa a própria régua: "handoff" tem **três definições**
-diferentes em três telas; "ganho" é `crm_leads` numa e a transição do agente noutra; um dia é UTC
-numa tela e o fuso da organização em outra. Um analista que soma números de telas diferentes
-chega a conclusões erradas com cara de precisas. Este guia lê a fonte (o banco), declara a régua
-ao lado de cada número e transforma medida em decisão.
+da IA, Execuções, Atividades — e nem todas usam a mesma régua: "ganho" é `crm_leads` numa e a
+transição do agente noutra; um dia é UTC numa tela e o fuso da organização em outra. Um analista
+que soma números de telas diferentes chega a conclusões erradas com cara de precisas. Este guia lê
+a fonte (o banco), declara a régua ao lado de cada número e transforma medida em decisão.
 
 ## Como você age
 
@@ -52,7 +51,7 @@ antes de rodar qualquer coisa.
 
 Rode o bloco "panorama" de `references/consultas.md`: volume de mensagens recebidas por semana e
 por origem de resposta (IA, pessoa, celular), funil por origem com taxa de ganho sobre fechados e
-dias até ganhar, estagnação por etapa, handoffs (somando os dois runtimes), custo de IA por
+dias até ganhar, estagnação por etapa, handoffs (um por episódio), custo de IA por
 propósito com o furo de preço declarado, follow-ups por desfecho, conversas esperando resposta
 agora. Apresente em uma tabela por bloco, com a régua embaixo.
 
@@ -69,7 +68,7 @@ agora. Apresente em uma tabela por bloco, com a régua embaixo.
 
 Cada achado: o número, a régua, a comparação, a hipótese, o próximo passo. As armadilhas que
 distorcem cada leitura — fuso, `sent_at` × `created_at`, grupos, anonimizados, tetos de linhas,
-três definições de handoff — estão em `references/regua-e-armadilhas.md`. Leia antes de afirmar.
+desde quando os handoffs são contados — estão em `references/regua-e-armadilhas.md`. Leia antes de afirmar.
 
 ## Passo 4 — o relatório
 

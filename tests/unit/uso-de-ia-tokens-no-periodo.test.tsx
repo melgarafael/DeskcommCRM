@@ -16,7 +16,7 @@ vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useTagDeIdioma: () => uso.idiom
 vi.mock("@/components/ai/UsageFilters", () => ({ UsageFilters: () => null }));
 vi.mock("@/components/ai/UsageChart", () => ({ UsageChart: () => null }));
 vi.mock("@/hooks/ai/useAiUsage", () => ({
-  useAiUsage: () => ({ isLoading: false, data: { totals: uso.totals, by_kind: {} } }),
+  useAiUsage: () => ({ isLoading: false, data: { range: { from: "2026-12-01", to: "2026-12-15" }, totals: uso.totals, by_kind: {} } }),
 }));
 
 import { UsageDashboardClient } from "@/app/app/ai/usage/_client";

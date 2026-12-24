@@ -45,6 +45,7 @@ function payload(fontes: FonteIncompleta[], extra: { inbound?: number } = {}): E
     costCents: 0,
     inboundCount: extra.inbound ?? 10,
     handoffCount: 0,
+    passagensRegistroDesde: null,
     pipelines: [{ name: "Vendas", hints: ["new", "contacted", "qualifying", "qualified", "negotiating", "won", "lost"] }],
     fontesIncompletas: fontes,
   } as Parameters<typeof aggregateEvolution>[0]);
@@ -90,10 +91,10 @@ describe("Painel de Evolução — aviso de fontes incompletas (#5016)", () => {
     expect(falharam.textContent).not.toContain("Conversas encaminhadas");
   });
 
-  it("três tabelas do mesmo número aparecem como um bloco só", () => {
+  it("duas fontes do mesmo número aparecem como um bloco só", () => {
     pinta([
-      { fonte: "agent_inbox_items", motivo: "falhou" },
-      { fonte: "event_log", motivo: "falhou" },
+      { fonte: "messages", motivo: "falhou" },
+      { fonte: "passagens_de_atendimento", motivo: "falhou" },
     ]);
 
     const texto = screen.getByTestId("evolution-fontes-falharam").textContent ?? "";
@@ -123,7 +124,7 @@ describe("Painel de Evolução — aviso de fontes incompletas (#5016)", () => {
   });
 
   it("uma contagem da taxa de ajuda que falhou: o card não mostra número", () => {
-    pinta([{ fonte: "agent_inbox_items", motivo: "falhou" }]);
+    pinta([{ fonte: "passagens_de_atendimento", motivo: "falhou" }]);
 
     const resultado = screen.getByTestId("bloco-resultado").textContent ?? "";
     expect(resultado).toContain("Indisponível agora");
@@ -165,5 +166,40 @@ describe("Painel de Evolução — aviso de fontes incompletas (#5016)", () => {
     const resultado = screen.getByTestId("bloco-resultado").textContent ?? "";
     expect(resultado).toContain("1,234");
     expect(resultado).toContain("5.9");
+  });
+});
+
+describe("Painel de Evolução — desde quando a conta de passagens vale", () => {
+  function pintaDesde(desde: string | null | undefined, locale = "pt-BR", fontes: FonteIncompleta[] = []) {
+    const dados = payload(fontes);
+    dados.outcome.passagens_registro_desde = desde as string | null;
+    resposta.atual = dados;
+    render(
+      <IdiomaProvider locale={locale}>
+        <EvolutionClient defaultRange={RANGE} />
+      </IdiomaProvider>,
+    );
+    return screen.getByTestId("bloco-resultado").textContent ?? "";
+  }
+
+  it("registro que começou no meio do período: a data sai no dia UTC, como o resto da tela", () => {
+    // 22h30 do dia 1 em São Paulo já é dia 2 em UTC.
+    expect(pintaDesde("2026-07-01T22:30:00-03:00")).toContain(
+      "Contado desde 02/07/2026. Antes disso, este registro não existia.",
+    );
+  });
+
+  it("período inteiro anterior ao registro", () => {
+    expect(pintaDesde("2026-07-04T00:00:00+00:00")).toContain("Neste período este registro ainda não existia.");
+  });
+
+  it.each([null, undefined])("%s: nenhum aviso, e a tela não quebra", (desde) => {
+    const texto = pintaDesde(desde);
+    expect(texto).toContain("Casos que precisaram de uma pessoa");
+    expect(texto).not.toContain("este registro");
+  });
+
+  it("em inglês, frase e data saem em inglês", () => {
+    expect(pintaDesde("2026-07-02T09:00:00Z", "en")).toContain("Counted since 7/2/2026.");
   });
 });

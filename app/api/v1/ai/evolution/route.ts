@@ -46,6 +46,12 @@ const MAX_RANGE_DAYS = 90;
  */
 const ROW_CAP = 1_000;
 
+/**
+ * O que a rota usa de `fn_passagens_para_pessoa`. `z.number()` sem coerção: `null`
+ * viraria 0. `registro_desde` ausente não derruba o número.
+ */
+const passagensSchema = z.object({ total: z.number(), registro_desde: z.string().nullish() });
+
 const querySchema = z.object({
   from: z.string().regex(DAY_RE).optional(),
   to: z.string().regex(DAY_RE).optional(),
@@ -280,6 +286,27 @@ export async function GET(req: NextRequest): Promise<Response> {
     return uso.data.totais.custo_cents;
   }
 
+  /**
+   * A conta ÚNICA de passagens para pessoa (migration 9799), a mesma de Uso e Atrito.
+   * O intervalo da função é [desde, ate): o fim daqui é inclusivo, daí o milissegundo.
+   */
+  async function passagensDoPeriodo(): Promise<{ total: number; registroDesde: string | null }> {
+    const { data, error } = await supabase.rpc("fn_passagens_para_pessoa", {
+      p_org: orgId,
+      p_desde: fromIso,
+      p_ate: new Date(Date.parse(toIso) + 1).toISOString(),
+    });
+    const conta = passagensSchema.safeParse(data);
+    if (error || !conta.success) {
+      fonteFalhou(
+        "passagens_de_atendimento",
+        error ?? { message: "fn_passagens_para_pessoa devolveu formato inesperado" },
+      );
+      return { total: 0, registroDesde: null };
+    }
+    return { total: conta.data.total, registroDesde: conta.data.registro_desde ?? null };
+  }
+
   const [
     memoryEntries,
     proposalsApplied,
@@ -290,8 +317,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     stageTransitions,
     costCents,
     inboundCount,
-    handoffInbox,
-    handoffEvents,
+    passagens,
     stages,
   ] = await Promise.all([
     // Só conta o que foi aprendido: a anotação do agente entra quando passa a valer.
@@ -331,19 +357,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     ler<{ created_at: string; to_stage: string }>("lead_state_transitions", "created_at, to_stage", "created_at"),
     custoDoPeriodo(),
     contar("messages", "created_at", ["direction", "inbound"]),
-    // ⚠️ DUAS FONTES DE HANDOFF, DE PROPÓSITO — não "simplifique" para uma.
-    // Há dois runtimes no repo e cada um registra o handoff no seu lugar:
-    //   • agent-engine (canônico desde a Fase 0, o mesmo que produz as outras
-    //     fontes deste painel) grava `agent_inbox_items(kind='handoff')` e NÃO
-    //     escreve em `event_log` — ver `lib/agent-engine/agent/human-handoff.ts`;
-    //   • runtime nativo antigo emite `event_log('ai.handoff_triggered')` — ver
-    //     `lib/ai/handoff/orchestrator.ts` e `lib/mcp/tools/handoff.ts`.
-    // Contar só o `event_log` daria 0% de handoff para todo tenant no agent-engine
-    // — "sua IA nunca precisa de ajuda", a mentira mais lisonjeira que este painel
-    // poderia contar. Somar não duplica: um turno passa por um runtime OU pelo
-    // outro, nunca pelos dois.
-    contar("agent_inbox_items", "created_at", ["kind", "handoff"]),
-    contar("event_log", "created_at", ["event_type", "ai.handoff_triggered"]),
+    passagensDoPeriodo(),
     // Mapeamento declarado do funil: quais passos do agente cada pipeline recebe.
     // Sem janela de data — é o estado ATUAL do funil, não um evento do período.
     authz.via === "token"
@@ -389,7 +403,8 @@ export async function GET(req: NextRequest): Promise<Response> {
     // Já é número: `usoDeIaSchema` coage o `numeric` (ver `custoDoPeriodo`).
     costCents,
     inboundCount,
-    handoffCount: handoffInbox + handoffEvents,
+    handoffCount: passagens.total,
+    passagensRegistroDesde: passagens.registroDesde,
     pipelines: [...porPipeline.entries()].map(([name, hints]) => ({ name, hints })),
     fontesIncompletas,
   };

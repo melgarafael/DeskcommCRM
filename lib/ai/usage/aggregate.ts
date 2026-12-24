@@ -41,6 +41,8 @@ export const usoDeIaSchema = z.object({
   purposes: z.array(agregadoSchema.extend({ purpose: z.string() })),
   inbounds: z.record(z.string(), numero),
   handoffs: z.record(z.string(), numero),
+  // Ausente no banco que ainda não recebeu a 9799: a tela abre, sem aviso.
+  passagens_registro_desde: z.string().nullish(),
 });
 
 export type UsoDeIaDoBanco = z.infer<typeof usoDeIaSchema>;
@@ -73,6 +75,8 @@ export interface UsagePayload {
     p50_latency_ms: number;
     p95_latency_ms: number;
     handoff_rate: number;
+    /** Desde quando a conta de passagens vale no período; nulo = sem aviso. */
+    passagens_registro_desde: string | null;
   };
   series: {
     cost_cents: Array<{ day: string; value: number }>;
@@ -142,6 +146,7 @@ export function montarPayloadDeUso(
       p50_latency_ms: t.p50_latency_ms,
       p95_latency_ms: t.p95_latency_ms,
       handoff_rate: razao(totalHandoffs, totalInbounds),
+      passagens_registro_desde: uso.passagens_registro_desde ?? null,
     },
     series: {
       cost_cents: serie((day) => porDia.get(day)?.custo_cents ?? 0),
