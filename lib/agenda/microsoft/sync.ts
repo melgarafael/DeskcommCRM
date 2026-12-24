@@ -176,12 +176,21 @@ export function frase(erro: unknown): string {
   return "Não foi possível atualizar a agenda do Outlook. Tentaremos de novo.";
 }
 
-/** A ocupação já lida CONTINUA bloqueando: na dúvida, não ofereça o horário. */
-export function marcarParaReconectar(db: SupabaseClient, conexao: ConexaoDaMicrosoft) {
-  return marcarConexao(db, conexao, {
-    status: "token_expired",
-    last_sync_error: "A autorização do Outlook venceu. Conecte a conta de novo.",
-  });
+/** Keep the previous occupancy. A failed diagnostic write must not prevent
+ * callers from backing off the appointment or processing the other calendars. */
+export async function marcarParaReconectar(db: SupabaseClient, conexao: ConexaoDaMicrosoft) {
+  try {
+    await marcarConexao(db, conexao, {
+      status: "token_expired",
+      last_sync_error: "A autorização do Outlook venceu. Conecte a conta de novo.",
+    });
+  } catch (erro) {
+    const code = (erro as { code?: unknown } | null)?.code;
+    logger.warn("[agenda.microsoft.sync] não foi possível registrar a necessidade de reconexão", {
+      connection_id: conexao.id,
+      code: typeof code === "string" ? code : null,
+    });
+  }
 }
 
 export type ResultadoDaSincronia = { lidas: number; falhas: number; reconectar: boolean };

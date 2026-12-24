@@ -5020,3 +5020,19 @@ sobre um Supabase local novo do `supabase/baseline.sql`, sem chave de IA e com 2
 | J80.3 | Período sem uso | P2 | O cartão mostra 0 | o mesmo teste |
 
 **Não provado pela tela:** o build de produção e uma chamada real de IA.
+
+## J81 — Memória da IA: aprovar ou descartar a anotação do agente `[P1]` (2026-12-23)
+
+Tela: IA › Memória, como gerente. A anotação nasce pendente (`crm_save_org_memory`) e nenhum agente a lê antes da aprovação; um administrador da empresa pode desligar essa espera.
+
+| Caso | O quê | Prioridade | Esperado | Cobertura |
+|---|---|---|---|---|
+| J81.1 | O agente anota uma regra | P1 | Fica em "Aguardando aprovação" e a Central ganha um aviso com o botão "Revisar anotações" | `tests/unit/memoria-anotacao-pendente.test.ts` |
+| J81.2 | Aprovar | P1 | A anotação vai para Aprendizados e passa a ser lida pelos agentes | o mesmo teste; `tests/unit/memoria-anotacao-pendente-na-tela.test.tsx` |
+| J81.3 | Descartar | P1 | Vai para os arquivados e nenhum agente a lê | os mesmos testes |
+| J81.4 | Decidir a última pendente | P2 | O aviso da Central se resolve sozinho | `tests/unit/memoria-anotacao-pendente.test.ts` |
+| J81.5 | O administrador desliga "Aprovar as anotações do agente antes de valerem" | P1 | A anotação nova vale na hora, sem aviso na Central; a pendente continua pendente e a ativa continua ativa | `tests/unit/memoria-anotacao-pendente.test.ts`; `app/actions/settings/definirAprovacaoDasAnotacoes.test.ts` |
+| J81.6 | O gerente abre a tela | P2 | Vê se a opção está ligada ou desligada, sem o interruptor | `tests/unit/memoria-limite-da-pagina.test.tsx` |
+| J81.7 | Arquivar uma anotação ativa do agente | P1 | A linha tem o selo "anotado pelo agente" e o botão Arquivar | `tests/unit/memoria-anotacao-pendente-na-tela.test.tsx` |
+
+**Não provado pela tela:** a jornada inteira no navegador, com um agente real anotando.

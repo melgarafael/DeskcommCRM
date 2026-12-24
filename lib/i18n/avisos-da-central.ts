@@ -229,4 +229,6 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "Reconecte uma vez em Conexões. Se voltar a ficar mudo depois disso, o aparelho provavelmente foi desvinculado: reconecte pelo QR.": { es: "Reconecta una vez en Conexiones. Si vuelve a quedarse mudo después de eso, probablemente el dispositivo se desvinculó: reconecta con el QR." },
   "Verificado em {hora}.": { es: "Verificado a las {hora}." },
   "A correção automática terminou sem enviar resposta e sem declarar uma decisão válida de não responder.": { es: "La corrección automática terminó sin enviar una respuesta y sin declarar una decisión válida de no responder." },
+  "Uma anotação do agente espera a sua aprovação": { es: "Una anotación del agente espera tu aprobación" },
+  "Um agente de IA anotou uma regra durante o atendimento. Leia em IA › Memória e escolha Aprovar ou Descartar: nenhum agente segue a anotação antes disso. Este aviso se resolve sozinho quando não houver mais anotação esperando.": { es: "Un agente de IA anotó una regla durante la atención. Léela en IA › Memoria y elige Aprobar o Descartar: ningún agente sigue la anotación antes de eso. Este aviso se resuelve solo cuando no quede ninguna anotación en espera." },
 } as const;
