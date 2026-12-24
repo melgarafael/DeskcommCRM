@@ -226,20 +226,27 @@ describe("aplicaAvisoDeProposta", () => {
     };
 
     /** Um banco em memória que aplica os filtros `eq`/`in` e a ordem que a leitura pedir. */
-    function banco(donoDoNegocio: string | null, proposta: Record<string, unknown> = {}, pessoal = false) {
+    function banco(
+      donoDoNegocio: string | null,
+      proposta: Record<string, unknown> = {},
+      pessoal = false,
+      { tipoDoDono = "human", saiu = false, falha = "" } = {},
+    ) {
       const tabelas: Record<string, Array<Record<string, unknown>>> = {
         conversations: [{ id: "conv-1", organization_id: "org-1", assigned_to_user_id: DA_CONVERSA, assignee_kind: "human" }],
         contacts: [{ id: "c-1", organization_id: "org-1", carteira_user_id: DA_CONVERSA, is_personal: pessoal }],
         crm_proposals: [
+          { id: "prop-1", organization_id: "org-2", titulo: "de outra", status: "rascunho", contact_id: null, conversation_id: null, lead_id: null },
           { id: "prop-1", organization_id: "org-1", titulo: "x", status: "rascunho", contact_id: "c-1", conversation_id: "conv-1", ...proposta },
         ],
         crm_leads: [
+          { id: "lead-1", organization_id: "org-2", contact_id: "c-1", status: "open", owner_user_id: DE_OUTRO_NEGOCIO, owner_kind: "human" },
           { id: "lead-2", organization_id: "org-1", contact_id: "c-1", status: "open", owner_user_id: DE_OUTRO_NEGOCIO, owner_kind: "human" },
-          { id: "lead-1", organization_id: "org-1", contact_id: "c-1", status: "open", owner_user_id: donoDoNegocio, owner_kind: "human" },
+          { id: "lead-1", organization_id: "org-1", contact_id: "c-1", status: "open", owner_user_id: donoDoNegocio, owner_kind: tipoDoDono },
         ],
         user_organizations: [
           { organization_id: "org-1", user_id: DA_CONVERSA, whatsapp_e164: "+5531911111111", revoked_at: null },
-          { organization_id: "org-1", user_id: DO_NEGOCIO, whatsapp_e164: "+5531922222222", revoked_at: null },
+          { organization_id: "org-1", user_id: DO_NEGOCIO, whatsapp_e164: "+5531922222222", revoked_at: saiu ? "2026-09-01T00:00:00Z" : null },
           { organization_id: "org-1", user_id: DE_OUTRO_NEGOCIO, whatsapp_e164: "+5531933333333", revoked_at: null },
         ],
       };
@@ -253,7 +260,8 @@ describe("aplicaAvisoDeProposta", () => {
             eq: (c: string, v: unknown) => ((linhas = linhas.filter((l) => l[c] === v)), q),
             is: (c: string, v: unknown) => ((linhas = linhas.filter((l) => l[c] === v)), q),
             in: (c: string, v: unknown[]) => ((linhas = linhas.filter((l) => v.includes(l[c]))), q),
-            maybeSingle: async () => ({ data: linhas[0] ?? null, error: null }),
+            maybeSingle: async () =>
+              tabela === falha ? { data: null, error: { message: "fora do ar" } } : { data: linhas[0] ?? null, error: null },
             then: (ok: (r: unknown) => unknown) => Promise.resolve({ data: linhas, error: null }).then(ok),
           };
           return q;
@@ -262,9 +270,14 @@ describe("aplicaAvisoDeProposta", () => {
     }
 
     /** Lê a proposta e o mundo pelas funções de produção. */
-    async function destino(proposta: Record<string, unknown>, donoDoNegocio: string | null = DO_NEGOCIO, pessoal = false) {
+    async function destino(
+      proposta: Record<string, unknown>,
+      donoDoNegocio: string | null = DO_NEGOCIO,
+      pessoal = false,
+      extras: { tipoDoDono?: string; saiu?: boolean; falha?: string } = {},
+    ) {
       const m = deps({ config });
-      const db = banco(donoDoNegocio, proposta, pessoal);
+      const db = banco(donoDoNegocio, proposta, pessoal, extras);
       m.d.db.carregaProposta = (org, id) => carregaPropostaDoAviso(db, org, id);
       m.d.db.carregaMundoDoAviso = (entrada) => carregaMundoDoAviso(db, entrada);
       const r = await aplicaAvisoDeProposta(m.d, evento());
@@ -277,6 +290,22 @@ describe("aplicaAvisoDeProposta", () => {
 
     it("negócio sem responsável: vai ao número da empresa, e não a quem está com a conversa", async () => {
       expect((await destino({ lead_id: "lead-1" }, null)).telefone).toBe("+5511999990000");
+    });
+
+    it.each([
+      ["é um agente de IA", DO_NEGOCIO, { tipoDoDono: "agent" }],
+      ["saiu da equipe", DO_NEGOCIO, { saiu: true }],
+      ["não cadastrou o WhatsApp", "44444444-4444-4444-8444-444444444444", {}],
+    ])("o responsável pelo negócio %s: vai ao número da empresa", async (_caso, dono, extras) => {
+      expect((await destino({ lead_id: "lead-1" }, dono, false, extras)).telefone).toBe("+5511999990000");
+    });
+
+    it.each(["crm_proposals", "contacts"])("falha ao ler %s: lança antes de enviar, e o dreno tenta de novo", async (falha) => {
+      const m = deps({ config });
+      const db = banco(DO_NEGOCIO, { lead_id: "lead-1" }, false, { falha });
+      m.d.db.carregaProposta = (org, id) => carregaPropostaDoAviso(db, org, id);
+      await expect(aplicaAvisoDeProposta(m.d, evento())).rejects.toThrow("fora do ar");
+      expect(m.envia).not.toHaveBeenCalled();
     });
 
     it("sem negócio, vai a quem está com a conversa", async () => {

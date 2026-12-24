@@ -9,8 +9,7 @@
  * Uma queda exatamente entre o envio e a baixa pode repetir o aviso — para a
  * equipe, nunca para o cliente.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
-
+import { lerPessoalDoContato } from "@/lib/contacts/contato-pessoal";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import {
   ADIAMENTO_DO_CANAL_MS,
@@ -29,6 +28,7 @@ import { primeiroNome } from "@/lib/escalacao/texto-do-aviso";
 import { urlPublicaUsavel } from "@/lib/escalacao/url-publica";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
+import type { createAdminClient } from "@/lib/supabase/admin";
 
 export const EVENTO_PROPOSTA_PRONTA = "proposal.ready_for_review";
 
@@ -66,19 +66,23 @@ export interface AvisoDePropostaDb {
   marcaDaOrganizacao(orgId: string): Promise<{ nome: string; idioma: Idioma }>;
 }
 
-/** A proposta do aviso, com o negócio dela e a marca de pessoal do contato. */
+/**
+ * A proposta do aviso, com o negócio dela e a marca de pessoal do contato. Falha
+ * de leitura LANÇA: nada foi enviado ainda, e o dreno tenta de novo.
+ */
 export async function carregaPropostaDoAviso(
-  admin: SupabaseClient,
+  admin: ReturnType<typeof createAdminClient>,
   orgId: string,
   propostaId: string,
 ): ReturnType<AvisoDePropostaDb["carregaProposta"]> {
   // ⚠️ Organização junto do id: o client é service-role e ignora RLS.
-  const { data } = await admin
+  const { data, error } = await admin
     .from("crm_proposals")
     .select("titulo, status, contact_id, conversation_id, lead_id")
     .eq("organization_id", orgId)
     .eq("id", propostaId)
     .maybeSingle();
+  if (error) throw new Error(`Não foi possível ler a proposta do aviso: ${error.message}`);
   const proposta = data as {
     titulo: string | null;
     status: string;
@@ -87,15 +91,9 @@ export async function carregaPropostaDoAviso(
     lead_id: string | null;
   } | null;
   if (!proposta?.contact_id) return proposta;
-  const { data: ficha, error } = await admin
-    .from("contacts")
-    .select("is_personal")
-    .eq("organization_id", orgId)
-    .eq("id", proposta.contact_id)
-    .maybeSingle();
-  // Nada foi enviado ainda: sem saber se o contato é pessoal, o dreno tenta de novo.
-  if (error) throw new Error(`Não foi possível ler o contato da proposta: ${error.message}`);
-  return { ...proposta, contato_pessoal: (ficha as { is_personal: boolean | null } | null)?.is_personal === true };
+  const { pessoal, erro } = await lerPessoalDoContato(admin, { organizationId: orgId, contactId: proposta.contact_id });
+  if (erro) throw new Error(`Não foi possível ler o contato da proposta: ${erro}`);
+  return { ...proposta, contato_pessoal: pessoal };
 }
 
 export interface AvisoDePropostaDeps {

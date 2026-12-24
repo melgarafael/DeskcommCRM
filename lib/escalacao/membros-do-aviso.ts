@@ -22,7 +22,8 @@
  * do contato e os telefones dos três responsáveis — quatro leituras, nenhuma
  * por candidato. A regra de QUEM recebe fica em `destino-do-aviso` (pura); aqui
  * só se entrega o mundo que ela precisa, com o `organization_id` filtrado à mão
- * (o client é o de service role, que BYPASSA a RLS).
+ * (o client é o de service role, que BYPASSA a RLS). O aviso de proposta com
+ * negócio passa o `leadId`: aí só o responsável por ele é lido.
  *
  * ─── E.164, com `+`, do jeito que o transporte recebe ─────────────────────
  *
@@ -109,7 +110,7 @@ export async function carregaWhatsappsDosMembros(
 
 /**
  * Lê o mundo do aviso: conversa, negócio ABERTO do contato, carteira dele e o
- * WhatsApp dos três elos.
+ * WhatsApp dos três elos. Com `leadId`, só o responsável por aquele negócio.
  *
  * `status = 'open'` é o vocabulário de `crm_leads` para o card que ainda está
  * esperando alguém — ganho e perdido não são "o negócio aberto" de ninguém. A
@@ -263,7 +264,7 @@ export function destinoDoAvisoComMundo(
     contato: mundo.contato,
     whatsapps: mundo.whatsapps,
     // Só o aviso de CASO respeita a marca (#4989): a issue não fala do aviso
-    // de proposta, e ele continua na cadeia de sempre.
+    // de proposta, que segue o responsável pelo negócio dela.
     ...(opcoes.respeitaNaoAvisar && mundo.naoAvisar ? { naoAvisar: mundo.naoAvisar } : {}),
   });
 }
