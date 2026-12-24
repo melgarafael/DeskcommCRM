@@ -40,6 +40,8 @@ vi.mock("next/link", () => ({
 // Relógio e data FIXOS: nada na suíte deve depender do dia em que ela roda.
 const AGORA = new Date("2026-12-20T15:00:00Z");
 const hoje = "2026-12-20";
+/** Organização que já existia bem antes das releases: o aviso vale para ela. */
+const ANTIGA = "2024-03-01T12:00:00Z";
 const CHAVE = chaveDasNovidadesVistas("user-1");
 
 const ARQUIVO: ArquivoDeNovidades = {
@@ -67,6 +69,7 @@ function montar(props: Partial<React.ComponentProps<typeof NovidadesModal>> = {}
       arquivo={ARQUIVO}
       versaoInstalada="1.5.0"
       cadastroDeMfaPendente={false}
+      empresaConfiguradaEm={ANTIGA}
       {...props}
     />,
   );
@@ -201,7 +204,7 @@ describe("modal de novidades — o que aparece na tela", () => {
     fireEvent.click(screen.getByText("Entendi"));
     expect(screen.queryByRole("dialog")).toBeNull();
     rerender(
-      <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} />,
+      <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} empresaConfiguradaEm={ANTIGA} />,
     );
     expect(screen.queryByRole("dialog")).toBeNull();
     unmount();
@@ -215,7 +218,7 @@ describe("modal de novidades — o que aparece na tela", () => {
     const { rerender } = montar();
     estado.idioma = "es";
     rerender(
-      <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} />,
+      <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} empresaConfiguradaEm={ANTIGA} />,
     );
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
@@ -225,7 +228,7 @@ describe("modal de novidades — a trava de MFA", () => {
   it("montada em true e re-renderizada em false: segue sem abrir, mesmo depois de esperar", async () => {
     const { rerender } = montar({ cadastroDeMfaPendente: true });
     rerender(
-      <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} />,
+      <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} empresaConfiguradaEm={ANTIGA} />,
     );
     await act(async () => {
       await Promise.resolve();
@@ -237,7 +240,7 @@ describe("modal de novidades — a trava de MFA", () => {
   it("montada em false e re-renderizada em true: o modal já aberto não some por isso", () => {
     const { rerender } = montar({ cadastroDeMfaPendente: false });
     rerender(
-      <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={true} />,
+      <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={true} empresaConfiguradaEm={ANTIGA} />,
     );
     expect(screen.getByRole("dialog")).toBeTruthy();
   });

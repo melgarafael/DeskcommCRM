@@ -16,7 +16,11 @@ import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { destinosDaInterface } from "@/lib/navigation/interface";
-import { type NovidadesParaMostrar, selecionarNovidades } from "@/lib/novidades/selecionar";
+import {
+  linhaDeBaseAGravar,
+  type NovidadesParaMostrar,
+  selecionarNovidades,
+} from "@/lib/novidades/selecionar";
 import type { ArquivoDeNovidades } from "@/lib/novidades/tipos";
 
 /** A chave do "já vi": uma por pessoa, porque o navegador pode ser de mais de uma. */
@@ -245,9 +249,14 @@ const cliqueSemModificador = (e: React.MouseEvent): boolean =>
  *    cadastrado" no meio do fluxo — sem a trava o modal abriria por cima da
  *    tela de códigos de recuperação.
  *
+ * Sem registro e sem nada a mostrar (instalação nova, versão sem novidades), a
+ * versão instalada é gravada EM SILÊNCIO, sem esperar tela livre: é a linha de
+ * base que faz a próxima atualização aparecer. Suporte, MFA pendente,
+ * armazenamento indisponível e versão que não é `X.Y.Z` não gravam nada.
+ *
  * Sem `setState` em efeito: o "já vi" vem de um store externo
  * memoizado por carga, a seleção é um `useMemo`, a espera é outro store, e o
- * único efeito só grava o "já vi". `fechou` muda só por ação da pessoa e fica
+ * único efeito só grava o "já vi" (ou a linha de base). `fechou` muda só por ação da pessoa e fica
  * guardado no store da carga, para um remonte não reabrir o aviso.
  *
  * Quem monta decide o resto: em impersonação e em sessão de suporte ele nem é
@@ -258,19 +267,20 @@ export function NovidadesModal({
   arquivo,
   versaoInstalada,
   cadastroDeMfaPendente,
+  empresaConfiguradaEm,
 }: {
   arquivo: ArquivoDeNovidades;
   versaoInstalada: string | null | undefined;
   cadastroDeMfaPendente: boolean;
+  /** `organizations.onboarded_at` (ISO) da organização ativa, ou `null`. */
+  empresaConfiguradaEm: string | null;
 }) {
   const t = useT();
   const idioma = useIdioma();
   const { user, activeOrg } = useAuth();
   const [mfaPendente] = useState(() => cadastroDeMfaPendente);
-  const carga = cargaDaPagina(
-    user.id,
-    !cadastroDeMfaPendente && !user.support && arquivo.releases.length > 0,
-  );
+  // Arquivo vazio também lê o armazenamento: é aí que a linha de base é gravada.
+  const carga = cargaDaPagina(user.id, !cadastroDeMfaPendente && !user.support);
   // O fechamento vale pela carga inteira (fica no store do módulo): remontar o
   // componente sem recarregar o documento não devolve o aviso.
   const [fechou, setFechou] = useState(carga.foiFechada);
@@ -305,10 +315,20 @@ export function NovidadesModal({
       arquivo,
       versaoInstalada,
       vistaAte: leitura.vista,
+      empresaConfiguradaEm,
       idioma,
       destinos,
     });
-  }, [leitura, mfaPendente, semSuporte, arquivo, versaoInstalada, idioma, destinos]);
+  }, [
+    leitura,
+    mfaPendente,
+    semSuporte,
+    arquivo,
+    versaoInstalada,
+    empresaConfiguradaEm,
+    idioma,
+    destinos,
+  ]);
 
   // Só há o que esperar (e o observador só existe) quando há o que mostrar.
   const ocupacao = useSyncExternalStore(
@@ -319,16 +339,21 @@ export function NovidadesModal({
   );
   const aberto = selecao !== null && ocupacao === "liberada" && !fechou;
 
-  // Gravar ao ABRIR (e não ao fechar): ver o item 1 acima.
-  const versaoAGravar = selecao?.versao ?? null;
+  // Gravar ao ABRIR (e não ao fechar): ver o item 1 acima. Sem o que mostrar, grava
+  // a linha de base, se for o caso.
+  const linhaDeBase =
+    leitura.estado === "pronta" && !mfaPendente && semSuporte
+      ? linhaDeBaseAGravar({ versaoInstalada, vistaAte: leitura.vista, selecao })
+      : null;
+  const versaoAGravar = aberto ? (selecao?.versao ?? null) : linhaDeBase;
   useEffect(() => {
-    if (!aberto || versaoAGravar === null) return;
+    if (versaoAGravar === null) return;
     try {
       window.localStorage.setItem(chaveDasNovidadesVistas(user.id), versaoAGravar);
     } catch {
       // A carga já provou que dá para gravar; se falhar agora, só se perde o "já vi".
     }
-  }, [aberto, versaoAGravar, user.id]);
+  }, [versaoAGravar, user.id]);
 
   if (!selecao) return null;
 

@@ -211,9 +211,12 @@ do CHANGELOG, e o `release.yml` o inclui no `git add`. O app lê a versão em ex
 `APP_VERSION` e mostra, uma vez a cada pessoa, o modal "Novidades" com as releases entre a última
 que ela viu e a instalada (`lib/novidades/selecionar.ts`). Quem nunca viu o modal (primeiro acesso,
 navegador novo) recebe só a release cuja versão é igual à instalada, se ela existir no arquivo,
-sem limite de dias: instalações próprias atualizam com semanas de atraso. Se a versão instalada
-não tem novidades, nada aparece. Cada item aparece só se a tela estiver no menu da
-pessoa, o mesmo filtro da Ajuda.
+sem limite de dias: instalações próprias atualizam com semanas de atraso. Isso vale apenas quando a
+organização terminou o onboarding (`organizations.onboarded_at`) antes do dia UTC da release; no
+mesmo dia, depois ou sem a data, é instalação nova e o modal não abre. Sem registro e sem nada a
+mostrar, a versão instalada é gravada em silêncio, para a atualização seguinte aparecer mesmo a quem
+pular versões. Se a versão instalada não tem novidades, nada aparece. Cada item aparece só se a tela
+estiver no menu da pessoa, o mesmo filtro da Ajuda.
 
 **Custo novo no PR de release:** como `lib/novidades/novidades.json` entra na imagem, o PR de
 release que o altera passa a acionar o build das imagens e as partes do e2e

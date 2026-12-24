@@ -29,6 +29,8 @@ function sel(
   return selecionarNovidades({
     versaoInstalada: "1.157.0",
     vistaAte: null,
+    // Organização que já existia bem antes de qualquer release destes casos.
+    empresaConfiguradaEm: "2023-05-10T12:00:00Z",
     idioma: "pt-BR",
     destinos: DESTINOS,
     ...over,
@@ -41,7 +43,9 @@ describe("novidades — quem nunca viu recebe só a versão instalada", () => {
     expect(sel({ arquivo: velha })?.itens).toHaveLength(1);
   });
 
-  it("release com data no futuro ou impossível não importa: vale a versão", () => {
+  // Data impossível o schema já recusa; se furar, a seleção não lança e, para quem
+  // já existia muito antes, continua valendo a versão.
+  it("release com data no futuro ou impossível não derruba: vale a versão", () => {
     const futura = arq({ versao: "1.157.0", data: "2027-01-10", itens: [item("/app/inbox")] });
     const torta = arq({ versao: "1.157.0", data: "2026-13-45", itens: [item("/app/inbox")] });
     expect(sel({ arquivo: futura })).not.toBeNull();

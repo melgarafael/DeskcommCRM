@@ -11,6 +11,7 @@
  *   Server Action muda o `enrolled` no meio do fluxo.
  */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ArquivoDeNovidades } from "@/lib/novidades/tipos";
@@ -49,6 +50,8 @@ vi.mock("next/link", () => ({
 // Relógio e data FIXOS: nada na suíte deve depender do dia em que ela roda.
 const AGORA = new Date("2026-12-20T15:00:00Z");
 const hoje = "2026-12-20";
+/** Organização que já existia bem antes das releases: o aviso vale para ela. */
+const ANTIGA = "2024-03-01T12:00:00Z";
 
 /** `/app/inbox` o viewer alcança; `/app/agenda/avisos` pede admin. */
 const ARQUIVO: ArquivoDeNovidades = {
@@ -71,6 +74,7 @@ function montar(props: Partial<React.ComponentProps<typeof NovidadesModal>> = {}
       arquivo={ARQUIVO}
       versaoInstalada="1.5.0"
       cadastroDeMfaPendente={false}
+      empresaConfiguradaEm={ANTIGA}
       {...props}
     />,
   );
@@ -183,6 +187,100 @@ describe("o modal de novidades", () => {
     montar();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(window.localStorage.getItem(CHAVE)).toBeNull();
+  });
+});
+
+/** O arquivo de uma atualização: uma release por versão, cada uma com o seu texto. */
+function arquivoCom(...versoes: string[]): ArquivoDeNovidades {
+  return {
+    formato: 1,
+    releases: versoes.map((versao) => ({
+      versao,
+      data: hoje,
+      itens: [{ texto: `Novidade da ${versao} para quem usa`, tela: "/app/inbox" }],
+    })),
+  };
+}
+
+/** Recarregar o documento: desmonta e esquece o que a carga tinha decidido. */
+function recarregar() {
+  cleanup();
+  __zerarRegistroDasNovidadesParaTeste();
+}
+
+describe("o modal em instalação nova", () => {
+  /** Terminou o onboarding no mesmo dia da release: para ela nada "mudou". */
+  const NOVA = "2026-12-20T10:00:00Z";
+
+  it.each([
+    ["no dia da release", NOVA],
+    ["sem onboarding", null],
+  ])("%s: não abre, grava a versão instalada, e a atualização seguinte aparece", (_c, em) => {
+    montar({ empresaConfiguradaEm: em });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.localStorage.getItem(CHAVE)).toBe("1.5.0");
+
+    recarregar();
+    montar({ empresaConfiguradaEm: em, versaoInstalada: "1.6.0", arquivo: arquivoCom("1.6.0") });
+    expect(screen.getByText("Novidade da 1.6.0 para quem usa")).toBeTruthy();
+    expect(window.localStorage.getItem(CHAVE)).toBe("1.6.0");
+  });
+
+  it("com registro de versão anterior, abre mesmo em organização nova", () => {
+    window.localStorage.setItem(CHAVE, "1.4.0");
+    montar({ empresaConfiguradaEm: NOVA });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(window.localStorage.getItem(CHAVE)).toBe("1.5.0");
+  });
+
+  it("a gravação silenciosa não espera a tela ficar livre", () => {
+    dialogoPostico("dialog");
+    montar({ empresaConfiguradaEm: NOVA });
+    expect(window.localStorage.getItem(CHAVE)).toBe("1.5.0");
+  });
+
+  it("arquivo vazio grava a linha de base, e pular a versão com novidades ainda avisa", () => {
+    montar({ arquivo: arquivoCom() });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.localStorage.getItem(CHAVE)).toBe("1.5.0");
+
+    recarregar();
+    // Da 1.5.0 direto para a 1.7.0: as novidades são da 1.6.0.
+    montar({ versaoInstalada: "1.7.0", arquivo: arquivoCom("1.6.0") });
+    expect(screen.getByText("Novidade da 1.6.0 para quem usa")).toBeTruthy();
+    expect(window.localStorage.getItem(CHAVE)).toBe("1.7.0");
+  });
+
+  it.each([
+    ["sessão de suporte", {}, true],
+    ["cadastro de MFA pendente", { cadastroDeMfaPendente: true }, false],
+    ["versão que não é número", { versaoInstalada: "dev" }, false],
+  ])("%s: não grava nem a linha de base", (_c, props, suporte) => {
+    if (suporte) sessao.user = { ...sessao.user, support: { organization_id: "org-1" } };
+    montar({ empresaConfiguradaEm: NOVA, ...props });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.localStorage.getItem(CHAVE)).toBeNull();
+  });
+
+  it("o MFA concluído no meio do fluxo não libera a gravação na mesma carga", () => {
+    const tela = (pendente: boolean) => (
+      <NovidadesModal
+        arquivo={ARQUIVO}
+        versaoInstalada="1.5.0"
+        cadastroDeMfaPendente={pendente}
+        empresaConfiguradaEm={NOVA}
+      />
+    );
+    const { rerender } = render(tela(true));
+    rerender(tela(false));
+    expect(window.localStorage.getItem(CHAVE)).toBeNull();
+  });
+
+  it("downgrade não regrava o registro", () => {
+    window.localStorage.setItem(CHAVE, "1.9.0");
+    montar({ empresaConfiguradaEm: NOVA });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.localStorage.getItem(CHAVE)).toBe("1.9.0");
   });
 });
 
@@ -382,7 +480,7 @@ describe("o modal e o cadastro obrigatório de MFA", () => {
   it("a decisão é travada: o servidor passar a dizer 'cadastrado' no meio do fluxo não abre o modal", () => {
     const { rerender } = montar({ cadastroDeMfaPendente: true });
     rerender(
-      <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} />,
+      <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} empresaConfiguradaEm={ANTIGA} />,
     );
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(window.localStorage.getItem(CHAVE)).toBeNull();
@@ -391,5 +489,62 @@ describe("o modal e o cadastro obrigatório de MFA", () => {
   it("quem já tinha o MFA cadastrado vê o modal normalmente", () => {
     montar({ cadastroDeMfaPendente: false });
     expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+});
+
+describe("o modal com MFA pendente e remonte sem recarregar", () => {
+  const tela = (pendente: boolean, versaoInstalada = "1.5.0") => (
+    <NovidadesModal
+      arquivo={ARQUIVO}
+      versaoInstalada={versaoInstalada}
+      cadastroDeMfaPendente={pendente}
+      empresaConfiguradaEm={ANTIGA}
+    />
+  );
+
+  it("carga que começou com o MFA pendente não abre nem grava num remonte, já cadastrado", () => {
+    // O remonte relê a prop (agora `false`): quem segura é a carga desabilitada.
+    render(tela(true)).unmount();
+    render(tela(false));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.localStorage.getItem(CHAVE)).toBeNull();
+  });
+
+  it("remonte já com o MFA pendente não grava a linha de base por cima da novidade não vista", () => {
+    // Tela ocupada: há o que mostrar, o modal não abriu e nada foi gravado.
+    dialogoPostico("dialog");
+    render(tela(false)).unmount();
+    expect(window.localStorage.getItem(CHAVE)).toBeNull();
+
+    // A carga já está habilitada; só a trava do componente impede a gravação.
+    render(tela(true));
+    expect(window.localStorage.getItem(CHAVE)).toBeNull();
+  });
+});
+
+describe("o modal em StrictMode (efeitos e estados montados duas vezes)", () => {
+  const tela = (empresaConfiguradaEm: string | null) => (
+    <StrictMode>
+      <NovidadesModal
+        arquivo={ARQUIVO}
+        versaoInstalada="1.5.0"
+        cadastroDeMfaPendente={false}
+        empresaConfiguradaEm={empresaConfiguradaEm}
+      />
+    </StrictMode>
+  );
+
+  it("organização antiga sem registro: abre um só diálogo, que continua aberto", async () => {
+    render(tela(ANTIGA));
+    await passarUmQuadro();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(window.localStorage.getItem(CHAVE)).toBe("1.5.0");
+  });
+
+  it("instalação nova: não abre, e grava a linha de base", async () => {
+    render(tela(null));
+    await passarUmQuadro();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.localStorage.getItem(CHAVE)).toBe("1.5.0");
   });
 });

@@ -120,6 +120,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   let conexoesCaidas: ConexaoCaida[] = [];
   let faixa: Faixa = null;
   let orgFuso: string | null = null;
+  // Quando a organização terminou o onboarding: o modal de novidades não abre em instalação nova.
+  let empresaConfiguradaEm: string | null = null;
   let enrolled = false;
   let needsMfaGate = false;
   // Os atalhos externos da INSTALAÇÃO (até 3, `/admin/marca`): lidos uma vez por
@@ -224,6 +226,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     if (orgRes.error) {
       throw new Error(`organizacao_ilegivel: ${orgRes.error.message}`);
     }
+    empresaConfiguradaEm = (orgRow?.onboarded_at as string | null | undefined) ?? null;
     conexoesCaidas = conexoes;
     enrolled = isEnrolled;
     needsMfaGate = mfaRequired;
@@ -537,6 +540,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             arquivo={releasesAteAVersao(ARQUIVO_DE_NOVIDADES, process.env.APP_VERSION)}
             versaoInstalada={process.env.APP_VERSION}
             cadastroDeMfaPendente={needsMfaGate && !enrolled}
+            empresaConfiguradaEm={empresaConfiguradaEm}
           />
         )}
       </div>

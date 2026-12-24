@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { MAXIMO_DE_ITENS, selecionarNovidades, versaoNormalizada } from "./selecionar";
+import {
+  linhaDeBaseAGravar,
+  MAXIMO_DE_ITENS,
+  selecionarNovidades,
+  versaoNormalizada,
+} from "./selecionar";
 import type { ArquivoDeNovidades } from "./tipos";
 
 const DESTINOS = [
@@ -26,6 +31,8 @@ function selecionar(
   return selecionarNovidades({
     versaoInstalada: "1.5.0",
     vistaAte: "1.0.0",
+    // Organização que já existia bem antes de qualquer release destes casos.
+    empresaConfiguradaEm: "2023-05-10T12:00:00Z",
     idioma: "pt-BR",
     destinos: DESTINOS,
     ...over,
@@ -134,7 +141,7 @@ describe("novidades — quem nunca abriu o modal", () => {
     expect(versoes(r)).toEqual(["Novidade da 1.5.0 em /app/inbox"]);
   });
 
-  it("de qualquer idade: a data da release não entra na conta", () => {
+  it("de qualquer idade: para quem já existia antes, não há janela de dias", () => {
     for (const data of ["2026-12-19", "2026-06-01", "2024-01-01"]) {
       const r = selecionar({ vistaAte: null, arquivo: arquivo(release("1.5.0", data)) });
       expect(versoes(r)).toEqual(["Novidade da 1.5.0 em /app/inbox"]);
@@ -160,6 +167,67 @@ describe("novidades — quem nunca abriu o modal", () => {
     expect(
       selecionar({ vistaAte: null, versaoInstalada: "1.0.0", arquivo: arquivo(release("1.5.0")) }),
     ).toBeNull();
+  });
+});
+
+describe("novidades — instalação nova, sem registro", () => {
+  const daRelease = (empresaConfiguradaEm: string | null, vistaAte: string | null = null) =>
+    selecionar({ vistaAte, empresaConfiguradaEm, arquivo: arquivo(release("1.5.0", "2026-12-19")) });
+
+  it.each([
+    ["véspera, no último segundo em UTC", "2026-12-18T23:59:59Z"],
+    ["dia 19 no fuso local, mas 18 em UTC", "2026-12-19T01:00:00+03:00"],
+    ["como o banco devolve", "2026-12-01T10:00:00.123456+00:00"],
+  ])("configurada antes do dia da release (%s): mostra", (_caso, em) => {
+    expect(daRelease(em)).not.toBeNull();
+  });
+
+  it.each([
+    ["mesmo dia, no primeiro segundo", "2026-12-19T00:00:00Z"],
+    ["mesmo dia, no fim", "2026-12-19T23:59:59Z"],
+    ["dia 18 no fuso local, mas 19 em UTC", "2026-12-18T23:30:00-03:00"],
+    ["dia seguinte", "2026-12-20T00:00:00Z"],
+    ["sem onboarding", null],
+    ["texto ilegível", "ontem"],
+    ["vazio", ""],
+  ])("organização nova (%s): nada", (_caso, em) => {
+    expect(daRelease(em)).toBeNull();
+  });
+
+  it("data de release ilegível: nada", () => {
+    expect(
+      selecionar({ vistaAte: null, arquivo: arquivo(release("1.5.0", "ontem")) }),
+    ).toBeNull();
+  });
+
+  it("com registro de versão anterior, a data da organização não pesa", () => {
+    for (const em of ["2026-12-25T00:00:00Z", null, "ontem"]) {
+      expect(daRelease(em, "1.4.0")).not.toBeNull();
+    }
+  });
+});
+
+describe("novidades — a linha de base gravada em silêncio", () => {
+  const base = { versaoInstalada: "v1.5.0", vistaAte: null, selecao: null };
+
+  it("sem registro e sem nada a mostrar: a versão instalada, normalizada", () => {
+    expect(linhaDeBaseAGravar(base)).toBe("1.5.0");
+    expect(linhaDeBaseAGravar({ ...base, vistaAte: "lixo" })).toBe("1.5.0");
+  });
+
+  it("registro legível não é regravado, nem no downgrade", () => {
+    expect(linhaDeBaseAGravar({ ...base, vistaAte: "1.4.0" })).toBeNull();
+    expect(linhaDeBaseAGravar({ ...base, vistaAte: "1.9.0" })).toBeNull();
+  });
+
+  it("havendo o que mostrar, quem grava é a abertura do modal", () => {
+    expect(linhaDeBaseAGravar({ ...base, selecao: { versao: "1.5.0", itens: [] } })).toBeNull();
+  });
+
+  it("versão que não é X.Y.Z: nada", () => {
+    for (const versaoInstalada of ["dev", "desconhecido", "", null, undefined]) {
+      expect(linhaDeBaseAGravar({ ...base, versaoInstalada })).toBeNull();
+    }
   });
 });
 

@@ -55,7 +55,10 @@ export type ItemDeNovidade = z.infer<typeof ItemDeNovidade>;
 
 export const ReleaseDeNovidades = z.object({
   versao: z.string().regex(/^\d+\.\d+\.\d+$/, "a versão é X.Y.Z"),
-  /** Data do corte, `AAAA-MM-DD`. Informativa: a seleção usa a versão, não a data. */
+  /**
+   * Data do corte, `AAAA-MM-DD`. Quem ordena e filtra é a versão; a data só diz, para
+   * quem não tem registro de "já vi", se a organização é mais nova que a release.
+   */
   data: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "a data é AAAA-MM-DD")
