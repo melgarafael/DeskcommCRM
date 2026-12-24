@@ -271,11 +271,10 @@ canônico, o `propriedade_id` do hotel e `Idempotency-Key`.
 
 ## Para quem mantém — pontos conhecidos
 
-- **Ready-made journey and hotel name.** The "Criar automações prontas (desligadas)" button recognizes
-  existing rules by their generated name (`<hotel> · <step>`) and property filter, so different hotels
-  with the same name can have separate journeys. Renaming a hotel and clicking again creates a new,
-  disabled journey. Two simultaneous clicks can also produce duplicates because there is no unique key.
-  The rules start disabled, so these copies can be reviewed and removed before activation.
+- **Jornada pronta e o nome do hotel.** O botão "Criar automações prontas (desligadas)", na aba Funil e jornada, reconhece as regras que já criou pelo
+  nome (`<hotel> · <etapa>`) e pelo filtro do hotel gravado nas condições, então hotéis diferentes com o mesmo nome têm jornadas separadas.
+  Se alguém renomeia o hotel e clica de novo, nasce uma segunda jornada inteira, **desligada**. Dois cliques simultâneos também podem duplicar,
+  porque não há chave única. Nada sai para o hóspede (as regras nascem desligadas), mas a lista de regras fica com cópias para apagar.
 - **Quem vê o nome do hotel.** `GET /api/v1/hotelaria/reservas` devolve `propriedade_nome` a partir do papel
   `viewer`, porque o bloco "Hospedagem" da conversa precisa dele. A lista completa de hotéis
   (`/propriedades`, com conexão e recibos) continua só para gerente. São só id e nome, da própria empresa.

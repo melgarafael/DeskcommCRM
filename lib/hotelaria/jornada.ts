@@ -18,11 +18,13 @@
  * Ligar é mandar mensagem a hóspede real. O texto é um ponto de partida; quem
  * decide o que sai em nome do hotel é quem configura, regra por regra.
  *
- * ─── Journey idempotency ────────────────────────────────────────────────────
- * The rule name and its property filter identify an existing journey step.
- * Different properties can share a display name or a truncated rule name.
- * A renamed rule is still treated as a custom rule, and the next click creates
- * only the missing generated step.
+ * ─── Por que o nome E o filtro do hotel são a chave da idempotência ─────────
+ * Clicar duas vezes não pode criar a jornada em dobro (o hóspede receberia a
+ * confirmação duas vezes quando alguém ligasse as duas cópias). O nome sozinho
+ * não basta: nome de hotel não é único e `nomeDaRegra` trunca nomes longos, então
+ * a etapa só conta como existente quando a regra também filtra o `propriedade_id`
+ * deste hotel. Quem renomeia uma regra assume que ela é dele: o próximo clique
+ * cria de novo só a que sumiu.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -189,8 +191,8 @@ export interface ContextoDaJornada {
 }
 
 /**
- * Creates a disabled journey for one property. Idempotency uses both the rule
- * name and property filter. Database errors propagate to the route.
+ * Cria a jornada de UM hotel desta organização, desligada. Idempotente pelo
+ * nome e pelo filtro do hotel. Erro de banco LANÇA (a rota responde 500 e nada foi prometido).
  */
 export async function criarJornada(
   admin: SupabaseClient,
