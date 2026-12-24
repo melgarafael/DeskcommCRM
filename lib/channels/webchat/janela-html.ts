@@ -157,11 +157,12 @@ html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--tex
  * regras vencem. O `<strong>` (controlador) e o `<a>` (política) herdam daqui: a folha do cliente
  * só mira classes, e eles não têm classe.
  *
- * Fixar o próprio aviso não basta: um VIZINHO com letra enorme e `line-height: 0` derrama as letras
- * para fora da caixa dele e as pinta por cima do aviso. Por isso o aviso tem camada própria
+ * Tamanho de letra, altura de linha e espaçamento não aparecem aqui porque a folha do cliente não
+ * os alcança em elemento nenhum (`PROPRIEDADES_DA_JANELA`). O aviso tem ainda camada própria
  * (`position: relative` + `z-index`), pintada acima de todo elemento não posicionado, com o fundo
- * opaco cobrindo o que transbordar. A folha do cliente não alcança `position` nem `z-index`
- * (`PROPRIEDADES_DA_JANELA`), então nenhum vizinho sobe para essa camada.
+ * opaco cobrindo a letra de um vizinho que transborde a linha dele (uma fonte do sistema de glifos
+ * altos). A folha do cliente não alcança `position` nem `z-index`, então nenhum vizinho sobe para
+ * essa camada.
  *
  * Os cantos e a borda também são fixados: um `border-radius` no aviso transforma o fundo opaco numa
  * elipse e deixa as letras dos cantos sobre o fundo do vizinho. Todo valor aqui é o que a janela já
@@ -169,8 +170,7 @@ html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--tex
  */
 export const ESTILO_DO_AVISO = `
 .aviso { color: var(--suave) !important; background-color: var(--fundo) !important;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif !important; font-size: .75rem !important;
-  line-height: normal !important; letter-spacing: normal !important; text-transform: none !important;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif !important;
   font-weight: 400 !important; font-style: normal !important;
   border-style: none !important; border-radius: 0 !important;
   position: relative !important; z-index: 1 !important; }

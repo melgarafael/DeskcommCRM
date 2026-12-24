@@ -16412,7 +16412,7 @@
   "Escolher cor de fundo": "Choose background color",
   "A cor da letra se ajusta sozinha ao fundo, para o texto continuar legível. Em branco, o fundo volta a ser branco.": "The text color adjusts to the background so it stays readable. Leave empty to go back to white.",
   "CSS personalizado da janela": "Custom window CSS",
-  "Classes da janela: {classes}. Aceita cores, bordas e letra; não aceita sombra, contorno, URL, @regras, !important nem posição. Se trocar uma cor aqui, confira a leitura pelo link direto. Em branco, remove.": "Window classes: {classes}. Colors, borders and fonts are accepted; shadows, outlines, URLs, @rules, !important and positioning are not. If you change a color here, check readability with the direct link. Leave empty to remove.",
+  "Classes da janela: {classes}. Aceita só estas propriedades: {propriedades}. Tamanho de letra, espaçamento, posição, sombra, contorno, URL, @regras e !important ficam de fora. Se trocar uma cor aqui, confira a leitura pelo link direto. Em branco, remove.": "Window classes: {classes}. Only these properties are accepted: {propriedades}. Font size, spacing, positioning, shadows, outlines, URLs, @rules and !important are not. If you change a color here, check readability with the direct link. Leave empty to remove.",
   "Salvar fundo e CSS": "Save background and CSS",
   "Olá! Como posso ajudar?": "Hi! How can I help?",
   "Quero saber o preço": "I'd like to know the price"

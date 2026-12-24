@@ -14,8 +14,8 @@ export const TEXTOS_JANELA_DO_CHAT = {
     es: "El color de la letra se ajusta solo al fondo, para que el texto siga legible. Vacío, el fondo vuelve a ser blanco.",
   },
   "CSS personalizado da janela": { es: "CSS personalizado de la ventana" },
-  "Classes da janela: {classes}. Aceita cores, bordas e letra; não aceita sombra, contorno, URL, @regras, !important nem posição. Se trocar uma cor aqui, confira a leitura pelo link direto. Em branco, remove.": {
-    es: "Clases de la ventana: {classes}. Acepta colores, bordes y letra; no acepta sombra, contorno, URL, @reglas, !important ni posición. Si cambias un color aquí, revisa la lectura con el enlace directo. Vacío, lo quita.",
+  "Classes da janela: {classes}. Aceita só estas propriedades: {propriedades}. Tamanho de letra, espaçamento, posição, sombra, contorno, URL, @regras e !important ficam de fora. Se trocar uma cor aqui, confira a leitura pelo link direto. Em branco, remove.": {
+    es: "Clases de la ventana: {classes}. Acepta solo estas propiedades: {propriedades}. Tamaño de letra, espaciado, posición, sombra, contorno, URL, @reglas e !important quedan fuera. Si cambias un color aquí, revisa la lectura con el enlace directo. Vacío, lo quita.",
   },
   "Salvar fundo e CSS": { es: "Guardar fondo y CSS" },
   "Olá! Como posso ajudar?": { es: "¡Hola! ¿Cómo puedo ayudar?" },

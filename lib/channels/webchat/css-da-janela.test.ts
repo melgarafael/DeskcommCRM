@@ -1,43 +1,41 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/env", () => ({ env: { NEXT_PUBLIC_APP_URL: "https://crm.example.com" } }));
 
 import { PROPRIEDADES_VISUAIS, validarCssPersonalizado } from "@/lib/branding/css-personalizado";
 
-import { folhaDaJanela, PROPRIEDADES_DA_JANELA } from "./css-da-janela";
+import { erroDoCssDaJanela, folhaDaJanela, PROPRIEDADES_DA_JANELA } from "./css-da-janela";
 import { ESTILO_DO_AVISO, montarJanela, type EntradaDaJanela } from "./janela-html";
 
 /**
- * Fixadas no `.aviso` por `ESTILO_DO_AVISO`: a folha do cliente pode usá-las, mas não no aviso.
- * Fixar no aviso não cobre o VIZINHO: uma propriedade aplicada ao lado (letra enorme com
- * `line-height: 0`) derrama letras por cima dele. Quem garante o aviso contra o vizinho é a camada
- * própria (`position` + `z-index`), testada abaixo.
+ * A lista FECHADA, item a item. Só entra propriedade que não muda tamanho nem posição de nada:
+ * com letra ou espaçamento livres, um botão ou o campo ficava maior que a janela e o foco do aceite
+ * rolava o aviso para fora da tela. Acrescentar aqui exige decidir isso de novo, e medir.
  */
-const FIXADAS_NO_AVISO = [
-  "background-color",
-  "border-bottom-left-radius",
-  "border-bottom-right-radius",
-  "border-radius",
-  "border-style",
-  "border-top-left-radius",
-  "border-top-right-radius",
+const LISTA_DA_JANELA = [
   "color",
+  "background-color",
+  "border-color",
+  "border-style",
+  "border-radius",
   "font-family",
-  "font-size",
-  "font-style",
   "font-weight",
-  "letter-spacing",
-  "line-height",
-  "text-transform",
+  "font-style",
 ];
 
-/** Fixadas pelo atalho: `border-radius: 0 !important` vale para os quatro cantos. */
-const PELO_ATALHO: Record<string, string> = {
-  "border-top-left-radius": "border-radius",
-  "border-top-right-radius": "border-radius",
-  "border-bottom-left-radius": "border-radius",
-  "border-bottom-right-radius": "border-radius",
-};
+/** Fixadas no `.aviso` por `ESTILO_DO_AVISO`: a folha do cliente pode usá-las, mas não no aviso. */
+const FIXADAS_NO_AVISO = [
+  "background-color",
+  "border-radius",
+  "border-style",
+  "color",
+  "font-family",
+  "font-style",
+  "font-weight",
+];
 
 /**
  * O valor fixado é o que a janela já tem sem CSS do cliente (o `.aviso` e o `body` do `ESTILO`
@@ -47,25 +45,14 @@ const VALOR_SEM_FOLHA: Record<string, string> = {
   color: "var(--suave)",
   "background-color": "var(--fundo)",
   "font-family": 'system-ui, -apple-system, "Segoe UI", sans-serif',
-  "font-size": ".75rem",
-  "line-height": "normal",
-  "letter-spacing": "normal",
-  "text-transform": "none",
   "font-weight": "400",
   "font-style": "normal",
   "border-style": "none",
   "border-radius": "0",
 };
 
-/** Não mudam a leitura do aviso, nem nele nem num vizinho: nem a cor, nem o tamanho, nem a área pintada. */
-const INOFENSIVAS_AO_AVISO = [
-  "border-bottom-color",
-  "border-color",
-  "border-left-color",
-  "border-right-color",
-  "border-top-color",
-  "text-align",
-];
+/** Não mudam a leitura do aviso: a cor da borda de um vizinho não cobre nem desloca nada. */
+const INOFENSIVAS_AO_AVISO = ["border-color"];
 
 const ENTRADA: EntradaDaJanela = {
   chave: "wck_teste",
@@ -82,7 +69,16 @@ const ENTRADA: EntradaDaJanela = {
 };
 
 describe("CSS da janela: o aviso de privacidade continua legível", () => {
-  it("a lista da janela é exatamente fixadas + inofensivas (propriedade nova reprova até ser classificada)", () => {
+  it("a lista da janela é fechada: item a item, nenhuma adição", () => {
+    expect([...PROPRIEDADES_DA_JANELA]).toEqual(LISTA_DA_JANELA);
+  });
+
+  it("a ajuda da tela de Conexões lista as mesmas propriedades", () => {
+    const tela = readFileSync(join(process.cwd(), "components/connections/CanalChatClient.tsx"), "utf-8");
+    expect(tela).toContain(`const PROPRIEDADES_DA_JANELA_NA_AJUDA = "${LISTA_DA_JANELA.join(", ")}";`);
+  });
+
+  it("toda propriedade da lista é fixada no aviso ou inofensiva a ele", () => {
     expect([...PROPRIEDADES_DA_JANELA].sort()).toEqual(
       [...FIXADAS_NO_AVISO, ...INOFENSIVAS_AO_AVISO].sort(),
     );
@@ -96,8 +92,7 @@ describe("CSS da janela: o aviso de privacidade continua legível", () => {
 
   it("toda propriedade fixada está no estilo do aviso, com !important", () => {
     for (const propriedade of FIXADAS_NO_AVISO) {
-      const declarada = PELO_ATALHO[propriedade] ?? propriedade;
-      expect(ESTILO_DO_AVISO, propriedade).toMatch(new RegExp(`(^|[\\s;{])${declarada}:[^;]*!important`));
+      expect(ESTILO_DO_AVISO, propriedade).toMatch(new RegExp(`(^|[\\s;{])${propriedade}:[^;]*!important`));
     }
   });
 
@@ -130,17 +125,14 @@ describe("CSS da janela: o aviso de privacidade continua legível", () => {
     expect(await folhaDaJanela(".botao { z-index: 2 }")).toBeNull();
   });
 
-  it("com o CSS hostil num vizinho, a janela leva a camada do aviso depois dele", async () => {
-    // A folha é aceita: letra enorme e line-height 0 são propriedades da lista. Quem protege o
-    // aviso não é o validador, é a camada.
-    const hostil =
-      ".botao { font-size: 30rem; line-height: 0; color: #ffffff; font-weight: 900 } " +
-      ".entrada { font-size: 30rem; line-height: 0; font-weight: 900 }";
-    const folha = await folhaDaJanela(hostil);
-    expect(folha).not.toBeNull();
-    const html = montarJanela({ ...ENTRADA, folha }).html;
-    const posicaoDaCamada = html.indexOf(`<style>${ESTILO_DO_AVISO}</style>`);
-    expect(posicaoDaCamada).toBeGreaterThan(html.indexOf("30rem"));
+  it.each([
+    ".botao { font-size: 30rem }",
+    ".botao { line-height: 40rem }",
+    ".entrada { font-size: 30rem }",
+    ".entrada { line-height: 40rem }",
+  ])("regressão: a janela recusa tamanho de letra e altura de linha (%s)", async (css) => {
+    expect(await erroDoCssDaJanela(css)).not.toBeNull();
+    expect(await folhaDaJanela(css)).toBeNull();
   });
 
   it.each([
@@ -152,6 +144,12 @@ describe("CSS da janela: o aviso de privacidade continua legível", () => {
     ".mensagens { outline-style: solid }",
     ".mensagens { outline-color: #ffffff }",
     ".cabecalho { border-width: 40rem }",
+    ".botao { letter-spacing: 10rem }",
+    ".botao { word-spacing: 10rem }",
+    ".rodape { text-align: right }",
+    ".msg-atendente { text-transform: uppercase }",
+    ".botao { border-top-color: #ffffff }",
+    ".botao { border-top-left-radius: 50% }",
   ])("a janela recusa %s", async (css) => {
     expect(await folhaDaJanela(css)).toBeNull();
   });

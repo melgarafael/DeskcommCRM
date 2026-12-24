@@ -6,10 +6,12 @@
  * folha de uma organização de carregar recurso de fora ou de sair da tag `<style>`.
  *
  * A lista de propriedades é MENOR que a de `/admin/marca` (`PROPRIEDADES_DA_JANELA`): a janela
- * mostra o aviso de privacidade que o visitante aceita, e ele tem de continuar legível. O estilo
- * do próprio aviso é fixado depois da folha do cliente (`ESTILO_DO_AVISO`, em `janela-html.ts`),
- * com camada própria contra o vizinho que derrama letras por cima dele; por isso `position` e
- * `z-index` nunca entram nesta lista.
+ * mostra o aviso de privacidade que o visitante aceita, e ele tem de continuar visível e legível.
+ * Por isso a lista só tem propriedade que não muda tamanho nem posição de nada: com letra ou
+ * espaçamento livres, um botão ou o campo de texto podia ficar maior que a janela, e o foco que o
+ * script dá a ele no aceite rolaria o aviso para fora da tela. O estilo do próprio aviso é fixado
+ * depois da folha do cliente (`ESTILO_DO_AVISO`, em `janela-html.ts`), com camada própria; por
+ * isso `position` e `z-index` também nunca entram nesta lista.
  *
  * O validador entra por import dinâmico porque traz o PostCSS, externo ao bundle: se ele faltar na
  * imagem, a janela perde o CSS personalizado, e não a conversa.
@@ -17,33 +19,22 @@
 import { logger } from "@/lib/logger";
 
 /**
- * O que o CSS da janela aceita: cor, fundo, borda (cor, estilo, cantos) e letra. Sombra, contorno,
- * espessura de borda e decoração de texto ficam de fora. Ampliar esta lista reprova
- * `css-da-janela.test.ts` até alguém decidir se a propriedade nova é fixada pelo estilo do aviso
- * ou é inofensiva para ele, também quando aplicada a um vizinho.
+ * O que o CSS da janela aceita: cores, bordas (cor, estilo e cantos) e fonte (família, peso e
+ * estilo). Nenhuma delas faz um elemento crescer mais que alguns pixels: `border-style` não mexe
+ * na espessura (os botões têm `border: 0`, os campos 1px, e o resto ganha no máximo os 3px da
+ * espessura padrão); peso e família só alargam a letra, e sem `@font-face` a família é só fonte
+ * do sistema. Tamanho de letra, altura de linha e espaçamento ficam de fora. A lista é FECHADA: `css-da-janela.test.ts` a compara item a item e
+ * reprova qualquer adição.
  */
 export const PROPRIEDADES_DA_JANELA: ReadonlySet<string> = new Set([
   "color",
   "background-color",
   "border-color",
-  "border-top-color",
-  "border-right-color",
-  "border-bottom-color",
-  "border-left-color",
-  "border-radius",
-  "border-top-left-radius",
-  "border-top-right-radius",
-  "border-bottom-left-radius",
-  "border-bottom-right-radius",
   "border-style",
+  "border-radius",
   "font-family",
-  "font-size",
-  "font-style",
   "font-weight",
-  "line-height",
-  "letter-spacing",
-  "text-align",
-  "text-transform",
+  "font-style",
 ]);
 
 /** A frase do que está errado, para quem salva; `null` = folha aceita (ou vazia, que remove). */
