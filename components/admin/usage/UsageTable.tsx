@@ -163,6 +163,11 @@ export function UsageTable({ tenants, range }: UsageTableProps) {
                       {row.ai_unpriced_count} {t("chamadas sem preço")}
                     </span>
                   )}
+                  {!!row.ai_reserva_da_assinatura_count && (
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      {row.ai_reserva_da_assinatura_count} {t("chamadas na reserva da assinatura")}
+                    </span>
+                  )}
                 </TableCell>
               </TableRow>
             ))}

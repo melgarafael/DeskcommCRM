@@ -22,7 +22,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * mais cota emite mais token. O teto por token, sozinho, é contornável por
  * quem já está dentro — o da organização é o que fecha isso.
  */
-import { verificarTetoMcp } from "@/lib/mcp/rate-limit";
+import { verificarTetoDaFerramenta, verificarTetoMcp } from "@/lib/mcp/rate-limit";
 import type { McpAuthResult } from "@/lib/mcp/auth";
 
 const chamadas: { bucket: string; limit: number; windowSec: number }[] = [];
@@ -120,5 +120,40 @@ describe("teto de chamadas do MCP", () => {
   it("handoff conta como leitura — não consome a cota de escrita", async () => {
     jaConsumiu("mcp:w:tok-1", 30);
     await expect(verificarTetoMcp(auth(), "handoff")).resolves.toBeUndefined();
+  });
+
+  // ─── Teto próprio de uma ferramenta (`McpToolDefinition.tetoPorMinuto`) ─────
+  // Para a leitura que custa caro ao banco a cada chamada: 60 por minuto de um
+  // relatório paginado pesam numa VPS pequena.
+  it("S8 — ferramenta com teto próprio é recusada ao passar dele, e a recusa diz qual teto", async () => {
+    jaConsumiu("mcp:tool:crm_relatorio_caro:org-A", 10);
+    await expect(verificarTetoDaFerramenta(auth(), "crm_relatorio_caro", 10)).rejects.toMatchObject({
+      mcpCode: -32004,
+      httpStatus: 429,
+    });
+    // Para o modelo não culpar o teto do token.
+    await expect(verificarTetoDaFerramenta(auth(), "crm_relatorio_caro", 10)).rejects.toThrow(
+      /crm_relatorio_caro: 10 por minuto/,
+    );
+  });
+
+  it("S9 — o teto próprio é da organização: outra chave da mesma empresa não o contorna, outra empresa não paga", async () => {
+    jaConsumiu("mcp:tool:crm_relatorio_caro:org-A", 10);
+    await expect(
+      verificarTetoDaFerramenta(auth({ apiTokenId: "tok-2" }), "crm_relatorio_caro", 10),
+    ).rejects.toMatchObject({ mcpCode: -32004 });
+    await expect(
+      verificarTetoDaFerramenta(auth({ organizationId: "org-B", apiTokenId: "tok-9" }), "crm_relatorio_caro", 10),
+    ).resolves.toBeUndefined();
+  });
+
+  it("S10 — conta num balde só dela, com o número declarado, e os tetos gerais não a contam", async () => {
+    await verificarTetoDaFerramenta(auth(), "crm_relatorio_caro", 10);
+    expect(chamadas).toEqual([
+      { bucket: "mcp:tool:crm_relatorio_caro:org-A", limit: 10, windowSec: 60 },
+    ]);
+    chamadas.length = 0;
+    await verificarTetoMcp(auth(), "read");
+    expect(chamadas.some((c) => c.bucket.startsWith("mcp:tool:"))).toBe(false);
   });
 });

@@ -35,11 +35,15 @@ import {
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useT } from "@/hooks/i18n/useT";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
+import { ArquivoDaCampanha } from "@/components/campaigns/ArquivoDaCampanha";
 import { PreviaComValores } from "@/components/variaveis/PreviaComValores";
 import { SeletorDeVariavel } from "@/components/variaveis/SeletorDeVariavel";
 import { temAlgumCriterio, type FiltroDeAudiencia } from "@/lib/campanhas/audiencia";
+import { lerMidiaDaCampanha } from "@/lib/campanhas/midia";
+import type { MidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 
 import { ConteudoDoEmail } from "../../_components/ConteudoDoEmail";
+import { AvisoDeEtiquetasDesconhecidas } from "../../_components/AvisoDeEtiquetasDesconhecidas";
 import { EtiquetasDoPublico, acrescentarPendente } from "../../_components/EtiquetasDoPublico";
 import {
   ModeloDaCampanha,
@@ -62,6 +66,7 @@ type ValoresOriginais = {
   etapa: string;
   agente: string;
   modelo: EscolhaDoModelo | null;
+  midia: MidiaDaAbordagem | undefined;
 };
 
 /**
@@ -136,6 +141,8 @@ export function EditarCampanha({ id }: { id: string }) {
   const [agente, setAgente] = useState("");
   const [carregado, setCarregado] = useState(false);
   const [modelo, setModelo] = useState<EscolhaDoModelo | null>(null);
+  const [midia, setMidia] = useState<MidiaDaAbordagem | undefined>(undefined);
+  const [midiaUrlInicial, setMidiaUrlInicial] = useState<string | null>(null);
 
   const funis = useFunis();
   const etapas = useEtapas(funil || null);
@@ -172,6 +179,9 @@ export function EditarCampanha({ id }: { id: string }) {
     setFunil(c.pipeline_id ?? "");
     setEtapa(c.stage_id ?? "");
     setAgente(c.agent_id ?? "");
+    const midiaSalva = lerMidiaDaCampanha(c) ?? undefined;
+    setMidia(midiaSalva);
+    setMidiaUrlInicial(c.midia_url ?? null);
     setOriginal({
       nome: c.name,
       canal: c.channel_session_id ?? "",
@@ -187,6 +197,7 @@ export function EditarCampanha({ id }: { id: string }) {
       etapa: c.stage_id ?? "",
       agente: c.agent_id ?? "",
       modelo: modeloOriginal,
+      midia: midiaSalva,
     });
     setCarregado(true);
   }, [campanha.data, carregado]);
@@ -281,7 +292,7 @@ export function EditarCampanha({ id }: { id: string }) {
     nome.trim() !== "" &&
     (ehEmail
       ? assunto.trim() !== "" && texto.trim() !== ""
-      : canal !== "" && (ehOficial ? modeloPronto : texto.trim() !== "")) &&
+      : canal !== "" && (ehOficial ? modeloPronto : texto.trim() !== "" || midia !== undefined)) &&
     temCriterio &&
     (baseLegal !== "legitimate_interest" || liaRef.trim() !== "");
 
@@ -308,8 +319,11 @@ export function EditarCampanha({ id }: { id: string }) {
         corpo.provider_template_name = modelo.name;
         corpo.provider_template_language = modelo.language;
         corpo.provider_template_variables = modelo.variables;
-      } else if (texto.trim() !== original.texto) {
-        corpo.message_body = texto.trim();
+      } else if (!ehOficial) {
+        if (texto.trim() !== original.texto) corpo.message_body = texto.trim();
+        if ((midia?.storage_path ?? null) !== (original.midia?.storage_path ?? null)) {
+          corpo.midia = midia ?? null;
+        }
       }
     }
 
@@ -444,6 +458,12 @@ export function EditarCampanha({ id }: { id: string }) {
             />
           </div>
         </div>
+        <AvisoDeEtiquetasDesconhecidas
+          comAlgumaTag={comAlgumaTag}
+          semTags={semTags}
+          comAlgumaTagPendente={pendenteComAlgumaTag}
+          semTagsPendente={pendenteSemTags}
+        />
         <div className="flex flex-wrap items-center gap-3">
           <Button
             type="button"
@@ -588,6 +608,11 @@ export function EditarCampanha({ id }: { id: string }) {
               onInserir={(token) => setTexto((atual) => `${atual}${token}`)}
             />
             <p className="text-sm text-muted-foreground">{t('Para não depender do dado, ponha um texto de reserva: {{primeiro_nome|"aluno"}}.')}</p>
+            <ArquivoDaCampanha
+              valor={midia}
+              onChange={setMidia}
+              urlInicial={midiaUrlInicial}
+            />
           </>
         )}
       </Card>

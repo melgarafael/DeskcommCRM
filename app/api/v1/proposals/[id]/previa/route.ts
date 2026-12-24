@@ -40,7 +40,8 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   // `organization_id` vem do cookie (fonte confiável), nunca do path: proposta
   // de outra organização é a MESMA resposta de "não encontrada" que não existe.
-  const { data } = await admin
+  // Lida com o cliente de quem pede: a proposta segue a visibilidade do negócio e da conversa.
+  const { data } = await authz.supabase
     .from("crm_proposals")
     .select("*")
     .eq("organization_id", authz.organizationId)

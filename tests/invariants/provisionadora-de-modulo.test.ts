@@ -256,19 +256,22 @@ describe("as rotinas de proteção da D5 existem e protegem (migration 0325)", (
         select c.relrowsecurity::text || '|' || has_table_privilege('anon', c.oid, 'select')::text
                || '|' || exists(select 1 from pg_policy p where p.polrelid = c.oid
                                  and p.polname = 'tenant_isolation_sonda_protecao_0325_all')::text
+               || '|' || has_table_privilege('authenticated', c.oid, 'select')::text
+               || '|' || has_table_privilege('authenticated', c.oid, 'insert, update, delete, truncate')::text
+               || '|' || has_table_privilege('service_role', c.oid, 'insert')::text
                || '|' || (select count(*) from pg_policy p where p.polrelid = c.oid
                            and p.polname like 'support\\_write\\_%')::text
           from pg_class c join pg_namespace n on n.oid = c.relnamespace
          where n.nspname = 'public' and c.relname = 'sonda_protecao_0325';`);
 
     sql(`select public.fn_proteger_modulo_provisionado();`);
-    expect(medir(), "RLS ligada, anon fora, isolamento e as 3 travas do suporte").toBe(
-      "true|false|true|3",
+    expect(medir(), "RLS ligada, anon fora, isolamento, a sessão só lê e o servidor escreve (sem escrita, sem trava do suporte)").toBe(
+      "true|false|true|true|false|true|0",
     );
 
     sql(`select public.fn_proteger_modulo_provisionado();`);
     expect(medir(), "a segunda chamada mudou algo — a rotina tem que convergir").toBe(
-      "true|false|true|3",
+      "true|false|true|true|false|true|0",
     );
   });
 

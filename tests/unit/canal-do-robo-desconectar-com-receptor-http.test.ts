@@ -54,7 +54,21 @@ vi.mock("@/lib/supabase/admin", () => ({
         eq: () => q,
         update: () => ((op = "update"), q),
         delete: () => ((op = "delete"), q),
-        maybeSingle: async () => ({ data: { telegram_token_encrypted: `enc:${TOKEN}` }, error: null }),
+        // A conexão a excluir é lida pelo cliente de serviço: a credencial não sai para a sessão.
+        maybeSingle: async () => ({
+          data: {
+            id: CANAL,
+            provider: "telegram",
+            waha_session_name: null,
+            display_name: "Acme",
+            phone_number: null,
+            meta_phone_number_id: null,
+            meta_token_encrypted: null,
+            telegram_token_encrypted: `enc:${TOKEN}`,
+            zernio_credencial_da_instalacao: false,
+          },
+          error: null,
+        }),
         then: (ok: (r: unknown) => unknown) => {
           if (op !== "select") h.escritas.push(`admin:${op}`);
           return Promise.resolve({ count: 0, data: null, error: null }).then(ok);
@@ -73,19 +87,6 @@ vi.mock("@/lib/supabase/server", () => ({
         eq: () => q,
         update: () => ((op = "update"), q),
         delete: () => ((op = "delete"), q),
-        maybeSingle: async () => ({
-          data: {
-            id: CANAL,
-            provider: "telegram",
-            waha_session_name: null,
-            display_name: "Acme",
-            phone_number: null,
-            meta_phone_number_id: null,
-            meta_token_encrypted: null,
-            zernio_credencial_da_instalacao: false,
-          },
-          error: null,
-        }),
         then: (ok: (r: unknown) => unknown) => {
           h.escritas.push(op);
           return Promise.resolve({ data: null, error: null }).then(ok);

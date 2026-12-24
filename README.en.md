@@ -27,6 +27,8 @@
 
 <img src="docs/assets/demo-deskcomm.gif" alt="DeskcommCRM demo: AI agents, sales pipeline and prospecting" width="800">
 
+⭐ **If DeskcommCRM helps you, leave a star:** it's the **Star** button at the top of this page (signed in to GitHub). It's free, takes a second, and it's what makes the project show up for more people.
+
 </div>
 
 ---
@@ -38,7 +40,7 @@
 > [production runbook](docs/runbooks/waha-hostgator.md) assumes that environment.
 >
 > **[👉 Get the HostGator VPS with the partnership discount](https://www.hostgator.com.br/52708-141-3-52.html)** —
-> São Paulo datacenter, ideal for WhatsApp running 24/7. *(partner link — subscribing through it supports the project and costs you less)*
+> São Paulo datacenter, ideal for WhatsApp running 24/7. *(affiliate link — the project earns a commission when you subscribe through it, and it costs you less)*
 >
 > **No server yet?** Run this **on your own computer** (macOS, Linux or WSL). It tells you which
 > plan to buy — with the runbook's real numbers, not a "it depends" — and hands you the exact
@@ -90,7 +92,7 @@ prebuilt. If Docker is missing, the installer asks and installs it for you.
 
 | Item | Where to get it |
 |---|---|
-| **VPS with Docker** | [HostGator](https://www.hostgator.com.br/52708-141-3-52.html) (partnership) — or any VPS with Docker. 4 GB RAM recommended |
+| **VPS with Docker** | [HostGator](https://www.hostgator.com.br/52708-141-3-52.html) (partnership; affiliate link) — or any VPS with Docker. 4 GB RAM recommended |
 | **Domain** | An **A** record pointing to your VPS IP (e.g. `crm.yourcompany.com`) |
 | **Database** | Free account at [supabase.com](https://supabase.com) — 3 keys + the **Session pooler** connection string. If the project sits down for hours (`522` or `PGRST002`), the free plan's Nano compute may not be enough: [see the runbook](docs/runbooks/custo-e-cota-do-supabase.md#6-quando-o-compute-nano-do-plano-grátis-não-basta). The other path is [Supabase on the same VPS](.agents/skills/deskcomm-instalar/references/supabase-local.md), with `hostgator-setup-kit/install-single-server.sh`: 4 GB of RAM minimum, 8 recommended and about 40 GB of disk — new installs only |
 | **AI** | An **OpenRouter**, **Anthropic** or **OpenAI** key — the installer asks which one you want |
@@ -240,6 +242,13 @@ backup back over the database in use: it only restores into an empty database (s
 > ⚠️ **On an older install that doesn't have the screen agent yet**, run `update.sh` **twice**:
 > the first run is still the old script (which downloads the new one); the second installs the
 > agent and turns the button on.
+
+> ⚠️ **Deploying images directly with Docker Swarm, Portainer, or Kubernetes?** If you skip
+> `update.sh` and only replace the image, the database stays on the old schema. Some screens
+> can return HTTP 500 even when `/api/v1/health` returns 200. Before starting the new image,
+> back up the database, stop the CRM services, and reapply `supabase/baseline.sql` from
+> **the same release as the image**. Follow the
+> [manual update steps and verification commands (in Portuguese)](docs/ATUALIZANDO.md#se-você-troca-a-imagem-por-conta-própria).
 
 ### Other kit commands
 
@@ -470,6 +479,8 @@ Among the invariants is the **RLS isolation test**: it creates 2 organizations, 
 ## 🤝 Contributing
 
 This project is open source for the community. Every contribution is welcome — from doc typo fixes to new features.
+
+**The quickest way to help isn't code:** star the [repository](https://github.com/melgarafael/DeskcommCRM). It helps more people find the project and shows it has already been useful to someone.
 
 1. Read [`CLAUDE.md`](CLAUDE.md) (~5 min) — non-negotiable conventions (multi-tenancy, RLS, audit, privacy).
 2. Read [`CONTRIBUTING.en.md`](CONTRIBUTING.en.md) — branch flow, commits.
@@ -980,10 +991,12 @@ For **security vulnerabilities**, **do NOT open a public issue** — use [privat
 
 ## 💬 Community
 
+- **Free community (in Portuguese):** [deskcomm.automatiklabs.com.br](https://deskcomm.automatiklabs.com.br) — day-to-day questions, what other people have built, and people who install it for others.
 - **Discussions:** [GitHub Discussions](https://github.com/melgarafael/DeskcommCRM/discussions)
 - **Issues:** [GitHub Issues](https://github.com/melgarafael/DeskcommCRM/issues)
 - **Instagram:** [@melgarafael](https://www.instagram.com/melgarafael)
 - **YouTube:** [youtube.com/@melgarafael](https://www.youtube.com/@melgarafael)
+- **Making videos or writing about DeskcommCRM?** See the [script, ready-made description and rules](docs/criadores.md) (page in Portuguese).
 
 ---
 
@@ -1013,6 +1026,34 @@ This is a **self-hosted** project: each person runs the CRM on their **own infra
   own Sentry with performance tracing and session replay, set
   `SENTRY_DSN=<your-dsn>`. See [data redaction](lib/sentry/scrub.ts) and
   [DSN resolution](lib/sentry/dsn.ts).
+- **Notice channel** — the project team publishes a file of notices: notices
+  about the system (fixes, security issues, new versions) and, separately,
+  partner opportunities, which are commercial content. Only the person who
+  administers the server sees them; agents do not. On a white-label
+  installation (name or logo replaced), opportunities are not shown. To
+  download the file, your system connects to GitHub, where the file lives.
+  GitHub sees your server's address and the time of the request, which is the
+  time you opened the system. The team that publishes the notices does not
+  receive even that. The request carries no name, conversation, customer or
+  the version of your system. A fetch only happens when the administrator
+  opens the system: normally at most once every 6 hours, and sooner 1 hour
+  after a failed fetch, when the system restarts, and when you turn notices
+  off and on again. It only starts one day after the system shows the
+  channel's first-run notice at the top of the screen, or sooner if you ask to
+  see the notices. The file is digitally signed, and the system only shows
+  notices whose signature matches the keys shipped inside it. Links in a
+  notice only lead to addresses written in the system's code; a new address
+  requires a new version, visible in the history. To turn it off:
+  **Settings › Notices** (everything, or just one of the two kinds). With
+  everything off, the system fetches nothing. The server administrator can
+  also turn it off in `.env` (`RECADOS_GERAL=desligado`), and then the screen
+  cannot turn it back on. **In this version the channel ships without a key,
+  so it fetches and shows nothing**: no banner, no icon, no Notices screen. It
+  wakes up in a future version that brings the key. To check, the list of
+  built-in keys is empty: `grep -n "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`.
+  A key set in `RECADOS_CHAVE_PUBLICA` in `.env` replaces the built-in ones
+  (it exists for testing and for a fork with its own channel, together with
+  `RECADOS_ORIGEM`).
 
 ---
 

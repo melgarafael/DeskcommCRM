@@ -4969,3 +4969,88 @@ A coluna "Prova" inclui o que o agente enxerga, lido do mesmo banco por `listarM
 
 **Sem spec de tela no CI.** **Não provado pela tela:** o agente mandando o arquivo pelo WhatsApp depois da edição (a
 rodada não subiu WAHA nem chave de IA).
+
+## J79 — Canal de recados: estreia, ver, desligar e quem não vê `[P1]` (2026-12-22)
+
+Canal de recados (desenho em [`docs/design/canal-de-recados/`](../design/canal-de-recados/arquitetura-tecnica.md); mapa vivo em
+[`docs/architecture/canal-de-recados.architecture.json`](../architecture/canal-de-recados.architecture.json)). **Nesta versão o
+canal é dormente**: a lista de chaves embutidas está vazia, e numa instalação fresca nada aparece. A prova pela tela precisa
+de `RECADOS_CHAVE_PUBLICA` e `RECADOS_ORIGEM` de teste e de um receptor HTTP local que **conte acessos**.
+
+**No CI, só o J79.1 tem spec de tela:** `tests/e2e/recados-canal-dormente.spec.ts` (sem chave, o estado em
+que esta versão sai). Os outros casos foram **provados pela tela em 2026-12-22**, na bancada (`vps-deskvoice`,
+candidato = `main` + head `bcc6006cbd` do PR #6850), com o servidor nascido com uma chave de teste descartável e um receptor
+HTTP local que registra cada pedido e seus cabeçalhos. A coluna "Hoje" diz o resultado visto nessa data e, depois do ponto, o
+teste de unidade que cobre a regra — que não substitui a prova da jornada. **Um caso saiu com defeito, corrigido no mesmo PR (J79.5), um
+tem uma ressalva de 1 px (J79.11) e um ficou incompleto (J79.10, sessão de suporte).** A spec do canal ativo rodou e passou lá (7 de 7, três vezes seguidas) e
+está em `tests/e2e/recados-canal-ativo.spec.ts`; ela fica **fora do CI**, porque exige o servidor nascido com a chave de teste
+e a origem local (a receita está no cabeçalho dela, e ela se pula sozinha sem as variáveis) — e tem de rodar de novo antes do
+PR que embute a chave, que é o que torna estas telas visíveis. Fotos, medidas e roteiros (não versionados):
+`.superpowers/evidence/canal-de-recados/prova-pela-tela/`.
+
+| Caso | O quê | Prioridade | Esperado | Hoje |
+|---|---|---|---|---|
+| J79.1 | Instalação fresca, sem chave no `.env` | P0 | Nenhuma faixa, nenhum ícone, `/app/settings/recados` mostra a página de não encontrada e o receptor não recebe nada | **provado pela tela** (2026-12-22): sem ícone, faixa nem cartão em 4 telas; página de não encontrada; as cinco rotas 403; 0 pedidos do navegador à API; 0 linhas `RECADOS_*` no banco; a spec dormente passou na bancada (3 de 3) · `lib/recados/busca.test.ts` ("canal dormente"), `app/api/v1/system/recados/route.test.ts` |
+| J79.2 | Dono abre o sistema com o canal ativo: a faixa de estreia aparece | P1 | Faixa no topo; o receptor continua em 0 acessos | **provado pela tela** (2026-12-22): a faixa empurra o conteúdo (77 px em 1440, 169 px em 390), em 3 telas, claro e escuro; receptor em 0 acessos · `components/recados/FaixaDeRecado.test.tsx` |
+| J79.3 | Estreia com outra faixa do produto no topo (conexão caída) | P1 | A de estreia empilha abaixo dela e o relógio das 24 h começa | **provado pela tela** (2026-12-22): a estreia fica abaixo da faixa de conexão caída (47 + 77 = 124 px em 1440; 113 + 169 = 282 px em 390), o cabeçalho começa depois das duas e `RECADOS_AVISO_EXIBIDO_EM` é gravado; a de segurança também empilha; aviso, oportunidade e contagem esperam e aparecem quando a outra sai · `components/recados/FaixaDeRecado.test.tsx` |
+| J79.4 | "Ver como funciona" e o X da estreia | P1 | Abre a apresentação / fecha; nenhum dos dois faz o receptor contar | **provado pela tela** (2026-12-22): apresentação, "Desligar"/"Desfazer" e o X; receptor em 0 acessos em todos · `components/recados/FaixaDeRecado.test.tsx` |
+| J79.5 | "Ver os recados" | P1 | 1 acesso no receptor; o recado chega com a sua faixa, uma vez | **provado com defeito** (2026-12-22): 1 acesso no receptor, sem cookie, identificador nem cabeçalho de telemetria (medido também com Sentry ligado). **Defeito achado e corrigido no mesmo PR:** pelo caminho da apresentação, em 4 de 6 rodadas a marca de "visto" foi sobrescrita por "anunciado" — quem acabou de ler a lista voltava a ver "2 recados novos" no ícone e a faixa de contagem (`medidas-B1x-corrida.json`). As duas gravações das marcas agora só valem se ninguém gravou desde a leitura, e relêem quando alguém gravou. **O conserto foi medido por teste de unidade, não de novo pela tela** · `lib/recados/acoes.test.ts` ("abrir a lista e a faixa desenhada atrás dela…"), `lib/recados/busca.test.ts` |
+| J79.6 | Recarregar depois de fechar a faixa do recado | P1 | A faixa não volta; o ícone continua com o ponto até a gaveta ser aberta | **provado pela tela** (2026-12-22): a faixa fechada não volta ao recarregar e o ponto fica até a lista ser aberta · `lib/recados/faixa.test.ts` |
+| J79.7 | Abrir um aviso e clicar na ação | P1 | Destino escrito ao lado do botão; link externo em outra aba, sem Referer | **provado pela tela** (2026-12-22): "Abre github.com em outra aba." ao lado do botão; `target=_blank`, `rel="noopener noreferrer"`, pedido sem Referer e sem `window.opener` · `components/recados/GavetaDeRecados.test.tsx` |
+| J79.8 | "Desligar" e recarregar | P0 | 0 acessos novos no receptor e a frase "não busca mais nada" (ou "não chegou a buscar nada") | **provado pela tela** (2026-12-22): "Desligar" na estreia e "Desligar tudo" em Configurações persistem ao recarregar, o ícone some, 0 acessos novos navegando por 4 telas; frase vista: "Desligada. Seu sistema não busca mais nada." (a variante "não chegou a buscar nada" não foi vista) · `lib/recados/busca.test.ts` |
+| J79.9 | `RECADOS_GERAL=desligado` no `.env` | P1 | Chaves travadas em Configurações › Recados, com o motivo; ligar pela tela é recusado | **provado pela tela** (2026-12-22): com `RECADOS_GERAL=desligado` as duas chaves travadas com o motivo, sem ícone, 0 acessos, e ligar pela API responde 409 `recados_travado_pelo_servidor`; com `RECADOS_OPORTUNIDADES=desligado` só essa chave trava ("Desligado na configuração do servidor.") e os avisos continuam · `lib/recados/preferencias.test.ts` |
+| J79.10 | Quem atende, admin de organização e sessão de suporte | P0 | Sem faixa, sem ícone, sem cartão no hub, página de não encontrada, rotas 403 e 0 acessos | **provado em parte** (2026-12-22): atendente e admin da organização sem faixa, ícone nem cartão, página de não encontrada, cinco rotas 403 e 0 acessos. **Sessão de suporte: não provada** · `app/api/v1/system/recados/route.test.ts`, `components/recados/CartaoDeRecados.test.tsx` |
+| J79.11 | Cabeçalho no celular com o ícone (412, 411, 360 e 359 px) | P1 | Sem transbordar; o tema cede até 411 px e o ícone sai abaixo de 360 px | **provado pela tela, com uma ressalva de 1 px** (2026-12-22): em 320, 359, 360, 375, 390, 411 e 412 px o cabeçalho tem 56 px, nada sobrepõe nem transborda. **Ressalva:** os cortes caem 1 px antes do que a coluna ao lado diz — em 359 px o ícone ainda aparece e em 411 px o botão de tema também (`max-[359px]` do Tailwind 4 vira `width < 359px`). Não foi mexido: é a mesma convenção dos cortes que o cabeçalho já tinha (`TopBar.tsx`, `UserMenu.tsx`), e trocar só os do ícone deixaria o cabeçalho com duas réguas · `components/shell/TopBar.celular.test.tsx` (classes, não medida) |
+| J79.12 | Marca própria | P1 | Nenhuma oportunidade; os avisos continuam | **provado pela tela** (2026-12-22): com o nome trocado em `/admin/marca`, só o aviso chega, sem o link do repositório; estreia, apresentação, Configurações e o cartão não falam de oportunidade · `lib/recados/busca.test.ts` |
+
+**Divergências conhecidas da tela em relação ao desenho** (registradas na seção 13 de
+[`arquitetura-visual.md`](../design/canal-de-recados/arquitetura-visual.md)): a linha "Última busca" sai sem a hora quando a busca
+falhou, foi recusada ou pediu atualização; o texto "Já tem um primeiro recado." não nomeia parceiro; só espanhol e inglês têm
+tradução, os outros idiomas caem no português; com tudo desligado o ícone sai na hora, sem esperar o servidor.
+
+## J80 — Uso de IA: conferir o total de tokens do período `[P2]` (2026-12-22)
+
+Issue #6866, saída 1. Tela: Agente de IA › Ver tudo em IA › Uso e orçamento. Percorrida como gerente, com `next dev`
+sobre um Supabase local novo do `supabase/baseline.sql`, sem chave de IA e com 25 chamadas semeadas em `llm_calls`.
+
+| Caso | O quê | Prioridade | Prova | Onde |
+|---|---|---|---|---|
+| J80.1 | Ler o total de tokens do período | P2 | O cartão mostra 1.095.600 (1.069.525 de entrada, 26.075 de saída), igual à soma feita no banco | `evidence/6866-tokens-no-periodo/01-desktop.png`; `tests/unit/uso-de-ia-tokens-no-periodo.test.tsx` |
+| J80.2 | Ler no celular (390 px) | P2 | A página não transborda na horizontal | `evidence/6866-tokens-no-periodo/02-celular.png` |
+| J80.3 | Período sem uso | P2 | O cartão mostra 0 | o mesmo teste |
+
+**Não provado pela tela:** o build de produção e uma chamada real de IA.
+
+## J81 — Memória da IA: aprovar ou descartar a anotação do agente `[P1]` (2026-12-23)
+
+Tela: IA › Memória, como gerente. A anotação nasce pendente (`crm_save_org_memory`) e nenhum agente a lê antes da aprovação; um administrador da empresa pode desligar essa espera.
+
+| Caso | O quê | Prioridade | Esperado | Cobertura |
+|---|---|---|---|---|
+| J81.1 | O agente anota uma regra | P1 | Fica em "Aguardando aprovação" e a Central ganha um aviso com o botão "Revisar anotações" | `tests/unit/memoria-anotacao-pendente.test.ts` |
+| J81.2 | Aprovar | P1 | A anotação vai para Aprendizados e passa a ser lida pelos agentes | o mesmo teste; `tests/unit/memoria-anotacao-pendente-na-tela.test.tsx` |
+| J81.3 | Descartar | P1 | Vai para os arquivados e nenhum agente a lê | os mesmos testes |
+| J81.4 | Decidir a última pendente | P2 | O aviso da Central se resolve sozinho | `tests/unit/memoria-anotacao-pendente.test.ts` |
+| J81.5 | O administrador desliga "Aprovar as anotações do agente antes de valerem" | P1 | A anotação nova vale na hora, sem aviso na Central; a pendente continua pendente e a ativa continua ativa | `tests/unit/memoria-anotacao-pendente.test.ts`; `app/actions/settings/definirAprovacaoDasAnotacoes.test.ts` |
+| J81.6 | O gerente abre a tela | P2 | Vê se a opção está ligada ou desligada, sem o interruptor | `tests/unit/memoria-limite-da-pagina.test.tsx` |
+| J81.7 | Arquivar uma anotação ativa do agente | P1 | A linha tem o selo "anotado pelo agente" e o botão Arquivar | `tests/unit/memoria-anotacao-pendente-na-tela.test.tsx` |
+
+**Não provado pela tela:** a jornada inteira no navegador, com um agente real anotando.
+
+## J82 — Publicar o agente vendo o que muda, e ser avisado do rascunho que um aplicativo salvou `[P1]` (2026-12-23)
+
+Tela: Agente de IA › o agente › **Publicar vN**. A caixa de confirmação mostrava só quantos caracteres o texto ganhou ou
+perdeu; passa a mostrar o que muda entre a versão publicada e o rascunho (o texto linha a linha, e cada ajuste com o rótulo
+do formulário). E a publicação confere, no servidor, que o rascunho ainda é o que a caixa mostrou.
+
+| Caso | O quê | Prioridade | Prova | Onde |
+|---|---|---|---|---|
+| J82.1 | Publicar um rascunho que mudou o texto e um ajuste | P1 | A caixa mostra a linha que entrou (`+ …`) e "Ver as fotos que o cliente envia: Ligado → Desligado"; nenhuma contagem de caracteres, nenhum nome de coluna; a caixa cabe na janela (medido) | spec `tests/e2e/publicar-mostra-o-que-mudou.spec.ts` · componente: `tests/unit/caixa-de-publicar-mostra-o-que-mudou.test.tsx` |
+| J82.2 | Primeira publicação | P1 | O texto inteiro aparece como entrando | a mesma spec; o mesmo teste |
+| J82.3 | Rascunho igual à versão publicada | P2 | "Este rascunho é igual à versão publicada: publicar não muda o atendimento." | só no componente |
+| J82.4 | O rascunho é regravado com a caixa aberta (outra aba, outra pessoa, um aplicativo conectado) | P0 | Confirmar não publica; a caixa fica aberta, avisa "O rascunho mudou…", passa a mostrar o conteúdo novo, e o formulário atrás dela também; o segundo confirmar publica o conteúdo novo | a mesma spec · `tests/unit/publica-se-o-que-foi-visto-na-caixa.test.tsx`, `tests/unit/publicar-pela-tela-confere-o-que-foi-visto.test.ts`, `lib/ai/agents/edicao.test.ts` |
+| J82.5 | Um aplicativo conectado (por token ou pelo servidor MCP) salva um rascunho | P1 | Aviso na Central com o nome do agente e o botão "Revisar agente", que abre a tela dele; salvar de novo o mesmo rascunho não abre outro aviso; salvar pela tela não avisa | `tests/unit/aviso-de-rascunho-por-aplicativo.test.ts` |
+
+**Provado pela tela** no build de produção, sobre um banco aplicado do `baseline.sql` (prova no PR #6968): J82.1, J82.2, J82.3 e J82.4,
+a caixa em 1280 px e em 375 px, item arquivado ou apagado que saiu do rascunho aparecendo pelo nome, e a J82.5 com um token de aplicativo
+real (um aviso só para vários salvamentos). A spec passa no head e falha na `main`. **Não provado:** lista longa de mudanças.

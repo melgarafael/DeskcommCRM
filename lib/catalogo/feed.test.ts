@@ -53,6 +53,50 @@ const existente = (over: Partial<ProdutoDoCatalogo> = {}): ProdutoDoCatalogo => 
 const feedDe = (itens: unknown[]): string => JSON.stringify(itens);
 
 describe("planejarFeed: o plano da rodada", () => {
+  it.each(["preco_cents", "preco em centavos"])("preserves minor units supplied in %s", (chave) => {
+    const conteudo = feedDe([
+      { id: "SKU-1", nome: "Fone Bluetooth", [chave]: 8990 },
+      { id: "SKU-2", nome: "Carregador turbo", [chave]: "2500" },
+      { id: "SKU-3", nome: "Cabo", preco: "25,00" },
+      { id: "SKU-4", nome: "Amostra", [chave]: 0 },
+    ]);
+    const opcoes = { conteudo, formato: "json" as const };
+    const resultado = planejarFeed({ ...opcoes, existentes: [existente({ preco_cents: 899_000 })] });
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.plano.atualizar[0]?.campos.preco_cents).toBe(8990);
+    expect(resultado.plano.criar.map((produto) => produto.preco_cents)).toEqual([2500, 2500, 0]);
+
+    const repetida = planejarFeed({ ...opcoes, existentes: [existente({ preco_cents: 8990 })] });
+    expect(repetida.ok && repetida.plano.atualizar).toEqual([]);
+  });
+
+  it("preserves explicit cent units when mapping the CSV price column", () => {
+    const resultado = planejarFeed({
+      conteudo: "id;nome;preco_cents;preco\nSKU-1;Fone Bluetooth;8990;999,00",
+      formato: "csv",
+      mapeamento: { preco: "preco_cents" },
+      existentes: [],
+    });
+
+    expect(resultado.ok && resultado.plano.criar[0]?.preco_cents).toBe(8990);
+  });
+
+  it.each(["89,90", -1, "9007199254740992"])("rejects an invalid cent amount (%s) without deactivating the item", (valor) => {
+    const resultado = planejarFeed({
+      conteudo: feedDe([{ id: "SKU-1", nome: "Fone Bluetooth", preco_cents: valor }]),
+      formato: "json",
+      existentes: [existente()],
+    });
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.plano.errosPorItem[0]?.motivo).toContain("centavos");
+    expect(resultado.plano.atualizar).toEqual([]);
+    expect(resultado.plano.desativar).toEqual([]);
+  });
+
   it("cria o novo, atualiza o que mudou e desativa o que saiu do feed", () => {
     const feed = feedDe([
       // Já existe, com preço novo.

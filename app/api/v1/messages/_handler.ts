@@ -29,7 +29,7 @@ import { logger } from "@/lib/logger";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { ApiError } from "@/lib/api/types";
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { decidirPreGoLiveDoCanalViaSupabase } from "@/lib/ai/elegibilidade/consulta-pre-go-live";
 import { lerModoIaComDono } from "@/lib/ai/elegibilidade/ia-com-dono";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
@@ -173,7 +173,7 @@ type SB = SupabaseClient;
  * do próprio CRM.
  */
 async function removerEcoDoProprioEnvio(
-  supabase: SB,
+  cliente: () => SB,
   organizationId: string,
   conversationId: string,
   minhaLinhaId: string,
@@ -188,6 +188,7 @@ async function removerEcoDoProprioEnvio(
   // trocar uma duplicata visível por um status mentiroso. O pior caso aceitável
   // é não conseguir remover, que é exatamente o mundo de antes desta função.
   try {
+    const supabase = cliente();
     const { error } = await supabase
       .from("messages")
       .delete()
@@ -939,7 +940,7 @@ export async function sendMessageHandler(
     if (numero.leitura === "indisponivel") {
       // Falha FECHADA: um erro transitório não pode reabrir o vazamento em
       // silêncio, e nada foi enviado.
-      throw new ApiError(
+      throw new FalhaExplicada(
         503,
         "numero_do_atendente_indisponivel",
         undefined,
@@ -1548,7 +1549,8 @@ export async function sendMessageHandler(
     // (a mensagem recebida já estava aqui antes).
     abre_conversa: abreConversa,
     body: input.body ?? null,
-    media_url: input.media_url ?? null,
+    // Com arquivo próprio, o endereço é o dele: a linha guarda um só.
+    media_url: input.media_storage_path ? null : (input.media_url ?? null),
     media_mime: input.media_mime ?? null,
     media_storage_path: input.media_storage_path ?? null,
     media_size_bytes: input.media_size_bytes ?? null,
@@ -1611,10 +1613,18 @@ export async function sendMessageHandler(
     },
   };
 
+  // O endereço da mídia é gravado pelo SERVIDOR (migration 9788): a sessão cria a
+  // linha de texto, e a de mídia nasce aqui, depois de a posse do arquivo e a URL
+  // terem sido conferidas acima. A organização é a da autenticação — a mesma que
+  // filtrou a leitura da conversa —, porque este cliente não passa pela RLS.
+  const gravador =
+    ctx.actor.type === "user" && (insertRow.media_url || insertRow.media_storage_path)
+      ? createAdminClient()
+      : supabase;
   await guardServiceEffect();
-  let { data: created, error: insErr } = await supabase
+  let { data: created, error: insErr } = await gravador
     .from("messages")
-    .insert(insertRow)
+    .insert({ ...insertRow, organization_id: ctx.organization_id })
     .select(MSG_COLS)
     .single();
 
@@ -2114,8 +2124,13 @@ export async function sendMessageHandler(
       const candidatosDoEco = externalId
         ? (adapter.echoExternalIds?.({ externalId, recipient: chatId }) ?? [externalId])
         : [];
+      // Mensagem é apagada só pelo servidor (migration 9792). O escopo é o da função: a
+      // organização da autenticação e a conversa que a leitura acima já autorizou.
       const limparEco = () =>
-        removerEcoDoProprioEnvio(supabase, ctx.organization_id, c.id, message.id, externalId, candidatosDoEco);
+        removerEcoDoProprioEnvio(
+          () => (ctx.actor.type === "user" ? createAdminClient() : supabase),
+          ctx.organization_id, c.id, message.id, externalId, candidatosDoEco,
+        );
       // A FORMA GRAVADA É A CANÔNICA DO CANAL (`adapter.canonicalExternalId`),
       // não o id cru que o adapter devolveu: é a string que o eco do webhook
       // grava (a cauda na conversa individual, desde o #1855; o id intacto em

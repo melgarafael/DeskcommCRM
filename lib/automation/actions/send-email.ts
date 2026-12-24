@@ -120,10 +120,11 @@ type Destinatario = "contato" | "dono_do_lead" | "membro_da_equipe" | "fixo";
  * Endereço com cara de endereço. NÃO é validação de entregabilidade — é o
  * piso: `to: "sem arroba"` não é um endereço a tentar, é configuração torta
  * que o provedor devolveria como erro genérico três segundos depois.
+ * No domínio, o ponto lido é o primeiro depois do caractere inicial.
  */
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/;
 
-function emailValido(valor: unknown): string | null {
+export function emailValido(valor: unknown): string | null {
   if (typeof valor !== "string") return null;
   const limpo = valor.trim();
   return EMAIL.test(limpo) ? limpo : null;

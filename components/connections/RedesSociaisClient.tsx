@@ -26,6 +26,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { ChannelAiAccess } from "./ChannelAiAccess";
 import { FunilDeEntradaDoNumero } from "./FunilDeEntradaDoNumero";
 import { RenomearConexao } from "./RenomearConexao";
+import { PausaAntesDaPrimeiraRespostaDaConta } from "./PausaAntesDaPrimeiraRespostaDaConta";
 import { ConfirmarPausaDoCanal } from "./ConfirmarPausaDoCanal";
 
 type Webhook = {
@@ -615,6 +616,9 @@ export function RedesSociaisClient() {
                         </p>
                       )}
                       <ChannelAiAccess channelId={account.channel.id} phoneTesting={false} socialTesting={account.inbox_supported} />
+                      {!account.channel.canal_de_comentarios && (
+                        <PausaAntesDaPrimeiraRespostaDaConta channelId={account.channel.id} />
+                      )}
                       {account.inbox_supported && <FunilDeEntradaDoNumero channelId={account.channel.id} />}
                     </>
                   )

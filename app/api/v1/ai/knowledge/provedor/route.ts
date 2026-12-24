@@ -33,6 +33,7 @@ import { type NextRequest } from "next/server";
 import { z } from "zod";
 
 import {
+  BindingDeEmbeddingIlegivelError,
   FamiliaDaBaseIlegivelError,
   familiaDaBase,
   provedorDaBase,
@@ -89,17 +90,31 @@ export async function PUT(req: NextRequest): Promise<Response> {
       { requestId },
     );
   }
-  const semFamilia = familia
-    ? null
-    : await resolverChaveDeEmbedding(org.orgId, "embedding_indexar", { familia: null });
+  // Sem a escolha do painel legível, a troca também não decide nada.
+  const indisponivel = () =>
+    fail(
+      "upstream_unavailable",
+      t("Não consegui confirmar agora qual chave o painel de Provedores escolheu para o material. Tente de novo em instantes."),
+      503,
+      { requestId },
+    );
+  const chaveDa = async (f: "openai" | "google" | null) => {
+    try {
+      return await resolverChaveDeEmbedding(org.orgId, "embedding_indexar", { familia: f });
+    } catch (err) {
+      if (!(err instanceof BindingDeEmbeddingIlegivelError)) throw err;
+      return undefined;
+    }
+  };
+  const semFamilia = familia ? null : await chaveDa(null);
+  if (semFamilia === undefined) return indisponivel();
   const provedorAnterior = familia?.familia ?? (semFamilia ? provedorDaBase(semFamilia) : null);
   if (provedorAnterior === provedor) {
     return ok({ provedor, mudou: false, fila: null }, { requestId });
   }
 
-  const destino = await resolverChaveDeEmbedding(org.orgId, "embedding_indexar", {
-    familia: provedor,
-  });
+  const destino = await chaveDa(provedor);
+  if (destino === undefined) return indisponivel();
   if (!destino) {
     return fail(
       "sem_chave_do_provedor",

@@ -431,6 +431,17 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
   const algumPontoDeImagemHerdaOPadrao = dados.pontos.some(
     (p) => p.exige.imagem === true && p.efetivo.origem === "padrao_da_organizacao",
   );
+  // #6324: o aviso de áudio sai da decisão da ESCADA (os `avisos` do ponto
+  // `transcricao_de_audio`, que o servidor já resolveu), não de uma régua de
+  // provedor: quem usa Anthropic no padrão mas tem chave OpenAI (ou o serviço
+  // de transcrição da instalação) transcreve e não pode ver aviso. A escada
+  // reflete o que está GRAVADO; por isso o aviso do cartão só aparece enquanto
+  // a escolha na tela é a mesma que foi salva — mudar o seletor esconde a
+  // prévia até salvar, quando a escada é recalculada.
+  const pontoDeTranscricao = dados.pontos.find((p) => p.id === "transcricao_de_audio");
+  const escolhaGravada =
+    provider === dados.padrao.provider && modelId === (dados.padrao.defaultModel ?? "");
+  const avisosDeAudio = escolhaGravada ? (pontoDeTranscricao?.avisos ?? []) : [];
 
   async function salvar() {
     setSalvando(true);
@@ -572,6 +583,17 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
       )}
 
       {provedorEscolhido && <OndeOTextoEProcessado provedor={provedorEscolhido} className="mt-3" />}
+
+      {avisosDeAudio.map((a) => (
+        <p
+          key={a}
+          role="status"
+          className="mt-3 rounded-md bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-500"
+          data-testid="padrao-aviso-sem-audio"
+        >
+          {t(a)}
+        </p>
+      ))}
 
       {especialistas.length > 0 && (
         <p className="mt-3 text-xs text-muted-foreground" data-testid="padrao-especialistas">
@@ -936,6 +958,9 @@ function CartaoDoPonto({
   // A escolha incompleta não sai daqui: a porta de escrita recusa (422) e a
   // escada cairia para o degrau seguinte — o cartão evita os dois.
   const faltouEndereco = modeloLivre && baseUrl.trim() === "";
+  // O serviço compatível de par fechado (os pontos de embedding) lê o endereço
+  // da credencial `custom`: sem chave escolhida, nada a cumpre.
+  const faltouChave = opcaoNaTela?.provider === "custom" && !modeloLivre && credentialId === "";
 
   async function salvar() {
     setSalvando(true);
@@ -1173,7 +1198,7 @@ function CartaoDoPonto({
           <div className="sm:col-span-2">
             <Button
               size="sm"
-              disabled={salvando || !modelId || faltouEndereco}
+              disabled={salvando || !modelId || faltouEndereco || faltouChave}
               onClick={() => void salvar()}
               data-testid={`salvar-${ponto.id}`}
             >
@@ -1182,6 +1207,11 @@ function CartaoDoPonto({
             {faltouEndereco && (
               <p className="mt-1 text-xs text-amber-700 dark:text-amber-500">
                 {t("Informe o endereço do serviço para salvar esta escolha.")}
+              </p>
+            )}
+            {faltouChave && (
+              <p className="mt-1 text-xs text-amber-700 dark:text-amber-500">
+                {t("Escolha a chave do serviço para salvar esta escolha. Ela é cadastrada em Credenciais, como provedor personalizado.")}
               </p>
             )}
           </div>

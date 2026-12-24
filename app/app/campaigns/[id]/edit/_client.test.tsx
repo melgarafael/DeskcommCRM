@@ -105,11 +105,22 @@ vi.mock("@/hooks/campanhas/useDestinoDaCampanha", () => ({
 
 const vocabulario = vi.hoisted(() => ({
   data: ["vip", "cliente ouro", "são paulo"] as string[],
+  // Só a busca completa (`?busca=`) enxerga esta: a leitura sem busca corta em 200.
+  completa: ["antiga"] as string[],
   isError: false,
 }));
 
 vi.mock("@/hooks/contacts/useContactTagVocabulary", () => ({
-  useContactTagVocabulary: (_orgId: string | null, _busca?: string) => vocabulario,
+  useContactTagVocabulary: (_orgId: string | null, busca = "") => {
+    const procurada = busca.trim().toLowerCase();
+    if (procurada === "") return { data: vocabulario.data, isError: false };
+    return {
+      data: [...vocabulario.data, ...vocabulario.completa].filter((tag) =>
+        tag.toLowerCase().includes(procurada),
+      ),
+      isError: false,
+    };
+  },
 }));
 
 function informarEtiqueta(rotulo: string, valor: string) {
@@ -457,5 +468,48 @@ describe("edição do público por etiquetas: seletor de chips (#6404)", () => {
       com_alguma_tag: ["vip"],
       sem_tags: ["cliente novo"],
     });
+  });
+
+  it("exibe a mídia salva na edição, envia midia: null ao remover e exige texto se ficar sem mídia (#6888)", async () => {
+    estado.campanha = {
+      ...CAMPANHA_WHATSAPP,
+      channel_session_id: NUMERO,
+      message_body: "Boas festas!",
+      midia_storage_path: "org/campaigns/22222222-2222-4222-8222-222222222222.png",
+      midia_media_mime: "image/png",
+      midia_media_size_bytes: 2_153_190,
+      midia_url: "https://storage.local/signed/natal.png",
+    };
+    await abrir();
+
+    const img = screen.getByRole("img", { name: "Mídia anexada" });
+    expect(img).toHaveAttribute("src", "https://storage.local/signed/natal.png");
+
+    fireEvent.click(screen.getByRole("button", { name: "Remover a mídia" }));
+    expect(screen.getByRole("button", { name: "Escolher arquivo" })).toBeTruthy();
+
+    // Com texto vazio e sem mídia, não pode salvar.
+    fireEvent.change(screen.getByLabelText("Texto da mensagem"), { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "Salvar alterações" })).toBeDisabled();
+
+    // Voltando o texto, envia midia: null no PATCH.
+    fireEvent.change(screen.getByLabelText("Texto da mensagem"), { target: { value: "Boas festas!" } });
+    await salvar();
+    expect(corpoSalvo()).toMatchObject({ midia: null });
+  });
+
+  it("nome que não existe aparece no aviso e etiqueta fora das 200 não", async () => {
+    estado.campanha = { ...CAMPANHA_EMAIL, audience_filter: { limite: 100 } };
+    await abrir();
+
+    // "antiga" só a busca completa (`?busca=`) devolve; a lista sem busca não a tem.
+    informarEtiqueta("Com alguma destas etiquetas", "antiga");
+    expect(screen.getByRole("button", { name: "Remover etiqueta antiga" })).toBeInTheDocument();
+    expect(screen.queryByTestId("aviso-etiquetas-desconhecidas")).toBeNull();
+
+    informarEtiqueta("Com alguma destas etiquetas", "fantasma");
+    const aviso = await screen.findByTestId("aviso-etiquetas-desconhecidas");
+    expect(aviso).toHaveTextContent("Estas etiquetas não existem na organização:");
+    expect(aviso).toHaveTextContent("fantasma");
   });
 });

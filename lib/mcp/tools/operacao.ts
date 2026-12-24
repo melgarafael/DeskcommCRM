@@ -26,7 +26,7 @@ import { z } from "zod";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encryptWebhookSecret } from "@/lib/webhooks/secrets";
-import { ApiError } from "@/lib/api/types";
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { mensagensDoAparelhoIgnoradasUpdateSchema } from "@/lib/channels/mensagens-do-aparelho-ignoradas";
 import { gravarListaDoCanal, lerListaDoCanal } from "@/lib/channels/mensagens-do-aparelho-ignoradas-do-canal";
@@ -61,6 +61,7 @@ import {
   execucoesDasRegras,
   listarRegrasAutomaticas,
 } from "@/lib/operacao/regras-automaticas";
+import { falhaInterna } from "../falha-interna";
 import type { McpContext, McpToolDefinition } from "../types";
 
 /** O contexto MCP traduzido para o que as operações pedem. */
@@ -519,6 +520,7 @@ export const crmListAutomationRuns: McpToolDefinition<typeof listRunsShape> = {
   category: "read",
   requiresRole: "agent",
   requiresScope: "mcp:read",
+  camposDeFiltro: ["rule_id"],
   handler: async (input, ctx) => {
     return {
       execucoes: await execucoesDasRegras(deps(ctx), {
@@ -622,7 +624,9 @@ export const crmGetChannelStatus: McpToolDefinition<typeof channelStatusShape> =
       () => base().is(ARCHIVED_AT, null).order("created_at", { ascending: true }),
       () => base().order("created_at", { ascending: true }),
     );
-    if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível ler o estado dos canais.");
+    if (error) {
+      throw new FalhaExplicada(500, "internal_error", undefined, ctx.requestId, falhaInterna(ctx, "crm_get_channel_status", error));
+    }
 
     return {
       canais: (data ?? []).map((c: Record<string, unknown>) => ({
@@ -689,7 +693,7 @@ export const crmSetIgnoredDeviceMessages: McpToolDefinition<typeof setIgnoredDev
       throw new ApiError(422, "validation_failed", undefined, ctx.requestId, corpo.error.issues[0]?.message ?? "Lista inválida.");
     }
     const gravada = await gravarListaDoCanal(ctx.supabase, ctx.organizationId, input.channel_session_id, corpo.data.ignorar);
-    if (gravada === "erro") throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível salvar a lista. Verifique se o banco está atualizado.");
+    if (gravada === "erro") throw new FalhaExplicada(500, "internal_error", undefined, ctx.requestId, "Não foi possível salvar a lista. Verifique se o banco está atualizado.");
     if (gravada === "inexistente") throw new ApiError(404, "not_found", undefined, ctx.requestId, "Canal não encontrado nesta organização.");
     await audit({
       action: "channel.device_messages_ignored_updated",

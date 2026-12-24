@@ -27,6 +27,8 @@
 
 <img src="docs/assets/demo-deskcomm.gif" alt="Demostración de DeskcommCRM: agentes de IA, embudo de ventas y prospección" width="800">
 
+⭐ **Si DeskcommCRM te sirve, déjale una estrella:** es el botón **Star**, arriba de esta página (con tu cuenta de GitHub abierta). Es gratis, toma un segundo y es lo que hace que el proyecto aparezca para más gente.
+
 </div>
 
 ---
@@ -38,7 +40,7 @@
 > [runbook de producción](docs/runbooks/waha-hostgator.md) ya asume ese entorno.
 >
 > **[👉 Contratar el VPS de HostGator con el descuento de la alianza](https://www.hostgator.com.br/52708-141-3-52.html)** —
-> datacenter en São Paulo, ideal para WhatsApp funcionando 24/7. *(enlace de partner — contratar por él apoya el proyecto y te sale más barato)*
+> datacenter en São Paulo, ideal para WhatsApp funcionando 24/7. *(enlace de afiliado — el proyecto recibe una comisión cuando contratas por él, y te sale más barato)*
 >
 > **¿Todavía no tienes servidor?** Ejecuta esto **en tu propia computadora** (macOS, Linux o WSL).
 > Te dice qué plan contratar — con los números reales del runbook, no un "depende" — y te
@@ -91,7 +93,7 @@ lista. Si falta Docker, el instalador pregunta y lo instala solo.
 
 | Ítem | Dónde conseguirlo |
 |---|---|
-| **VPS con Docker** | [HostGator](https://www.hostgator.com.br/52708-141-3-52.html) (alianza) — o cualquier VPS con Docker. 4 GB de RAM recomendados |
+| **VPS con Docker** | [HostGator](https://www.hostgator.com.br/52708-141-3-52.html) (alianza; enlace de afiliado) — o cualquier VPS con Docker. 4 GB de RAM recomendados |
 | **Dominio** | Un registro **A** apuntando a la IP del VPS (ej.: `crm.tuempresa.com`) |
 | **Base de datos** | Cuenta gratis en [supabase.com](https://supabase.com) — 3 claves + la cadena de conexión del **Session pooler**. Si el proyecto se queda caído (`522` o `PGRST002` durante horas), el compute Nano del plan gratis puede no alcanzar: [mira el runbook](docs/runbooks/custo-e-cota-do-supabase.md#6-quando-o-compute-nano-do-plano-grátis-não-basta). Otro camino es el [Supabase en el mismo servidor](.agents/skills/deskcomm-instalar/references/supabase-local.md), con `hostgator-setup-kit/install-single-server.sh`: 4 GB de RAM como mínimo, 8 recomendados y unos 40 GB de disco — solo para una instalación nueva |
 | **IA** | Una clave de **OpenRouter**, **Anthropic** u **OpenAI** — el instalador pregunta cuál quieres |
@@ -384,6 +386,8 @@ Entre los invariantes está el **test de aislamiento RLS**: crea 2 organizacione
 ## 🤝 Contribuir
 
 Este proyecto es open source para la comunidad. Toda contribución es bienvenida — desde arreglar un typo en la documentación hasta una función nueva.
+
+**La forma más rápida de ayudar no es código:** dale una estrella al [repositorio](https://github.com/melgarafael/DeskcommCRM). Hace que más gente encuentre el proyecto y muestra que ya le fue útil a alguien.
 
 1. Lee [`CLAUDE.md`](CLAUDE.md) (~5 min) — convenciones no negociables (multi-tenancy, RLS, audit, privacidad).
 2. Lee [`CONTRIBUTING.md`](CONTRIBUTING.md) — flujo de branches, commits.
@@ -894,10 +898,12 @@ Para **vulnerabilidades de seguridad**, **NO abras un issue público** — usa e
 
 ## 💬 Comunidad
 
+- **Comunidad gratuita (en portugués):** [deskcomm.automatiklabs.com.br](https://deskcomm.automatiklabs.com.br) — dudas del día a día, lo que otras personas montaron y quién lo instala para otros.
 - **Discusiones:** [GitHub Discussions](https://github.com/melgarafael/DeskcommCRM/discussions)
 - **Issues:** [GitHub Issues](https://github.com/melgarafael/DeskcommCRM/issues)
 - **Instagram:** [@melgarafael](https://www.instagram.com/melgarafael)
 - **YouTube:** [youtube.com/@melgarafael](https://www.youtube.com/@melgarafael)
+- **¿Grabas o escribes sobre DeskcommCRM?** Mira el [guion, la descripción lista y las reglas](docs/criadores.md) (página en portugués).
 
 ---
 
@@ -929,6 +935,35 @@ Este es un proyecto **self-host**: cada persona corre el CRM en su **propia infr
   en `.env`. Para usar tu propio Sentry con rastreo de rendimiento y grabación
   de sesiones, define `SENTRY_DSN=<tu-dsn>`. Consulta [cómo se ocultan los datos](lib/sentry/scrub.ts)
   y [cómo se determina el DSN](lib/sentry/dsn.ts).
+- **Canal de recados** — el equipo del proyecto publica un archivo de recados:
+  avisos sobre el sistema (correcciones, fallos de seguridad, versiones nuevas)
+  y, por separado, oportunidades de socios, que son contenido comercial. Solo
+  quien administra el servidor los ve; quien atiende no los ve. En una
+  instalación con marca propia (nombre o logo cambiados), las oportunidades no
+  aparecen. Para descargar el archivo, tu sistema se conecta a GitHub, donde
+  está el archivo. GitHub ve la dirección de tu servidor y la hora de la
+  petición, que es la hora en que abriste el sistema. El equipo que publica los
+  recados no recibe ni eso. La petición no lleva nombre, conversación, cliente
+  ni la versión de tu sistema. La búsqueda solo ocurre cuando quien administra
+  abre el sistema: lo normal es como máximo una cada 6 horas, y antes de eso
+  1 hora después de una búsqueda fallida, cuando el sistema se reinicia y
+  cuando apagas y vuelves a encender los recados. Solo empieza un día después
+  de que el sistema muestre, en la parte superior de la pantalla, el aviso de
+  estreno del canal, o antes, si pides verlos. El archivo está firmado
+  digitalmente, y el sistema solo muestra recados cuya firma coincide con las
+  claves que vienen dentro de él. Los enlaces de un recado solo llevan a
+  direcciones escritas en el código del sistema; una dirección nueva exige una
+  versión nueva, visible en el historial. Para apagarlo: **Configuración ›
+  Recados** (todo, o solo uno de los dos tipos). Con todo apagado, el sistema
+  no busca nada más. Quien administra el servidor también puede apagarlo en el
+  `.env` (`RECADOS_GERAL=desligado`), y entonces la pantalla no puede volver a
+  encenderlo. **En esta versión el canal viene sin clave, y por eso no busca ni
+  muestra nada**: ni franja, ni icono, ni la pantalla de Recados. Despierta en
+  una versión futura que traiga la clave. Para comprobarlo, la lista de claves
+  incluidas está vacía: `grep -n "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`.
+  Una clave puesta en `RECADOS_CHAVE_PUBLICA` en el `.env` sustituye a las
+  incluidas (existe para pruebas y para un fork con canal propio, junto con
+  `RECADOS_ORIGEM`).
 
 ---
 

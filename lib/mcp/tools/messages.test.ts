@@ -114,6 +114,12 @@ describe("crm_send_whatsapp_message — arquivo já enviado ao CRM, sem link pú
     expect(entrada).toMatchObject({ media_storage_path: PATH, media_filename: "contrato.pdf" });
   });
 
+  it("media_mime segue a forma tipo/subtipo na entrada da ferramenta", () => {
+    const { media_mime } = crmSendWhatsappMessage.inputSchema;
+    for (const mime of ["application/pdf", "audio/ogg; codecs=opus", ""]) expect(media_mime.safeParse(mime).success, mime).toBe(true);
+    for (const mime of ["audio/ogg,image/png", "pdf"]) expect(media_mime.safeParse(mime).success, mime).toBe(false);
+  });
+
   it("o nome do arquivo não vai para a auditoria (pode ter nome de paciente)", () => {
     const redigido = crmSendWhatsappMessage.redigirParaAuditoria?.({
       conversation_id: CONVERSATION_ID, type: "document", media_storage_path: PATH, media_filename: "laudo-Maria-da-Silva.pdf",

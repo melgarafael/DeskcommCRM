@@ -23,10 +23,16 @@
 #
 #   bash hostgator-setup-kit/restore.sh backups/db-20260702-030000.sql.gz
 source "$(dirname "$0")/_common.sh"
+source "$(dirname "$0")/manutencao.sh"
 enter_project
 
 DUMP="${1:-}"
 [ -n "$DUMP" ] && [ -f "$DUMP" ] || die "Uso: restore.sh <arquivo-db-*.sql.gz>"
+
+# O cadeado da atualização, até este script sair: nem o painel nem o update.sh
+# mexem no mesmo banco enquanto isto roda.
+tomar_trava_de_atualizacao \
+  || die "Já há uma atualização ou outra restauração em andamento nesta instalação: nada foi alterado. Espere terminar e rode este comando de novo."
 
 # Confira os arquivos ANTES de escrever no banco ou limpar um volume. Descobrir
 # um .tgz cortado só no `tar xzf` já teria apagado as sessões/anexos anteriores;
@@ -92,8 +98,80 @@ else
   die "Não consegui conferir se o banco em $NEXT_PUBLIC_SUPABASE_URL está vazio: nada foi alterado."
 fi
 
+# Supabase na nuvem: a API do banco não é um contêiner daqui, e o script não tem
+# como pará-la. O aviso vem ANTES da confirmação, com tempo de ir ao painel.
+NUVEM=""
+pecas_da_api="$(supabase_local_containers)"
+[ -n "$pecas_da_api" ] || pecas_da_api="$(pecas_do_acesso_pendente)"
+if [ "${SINGLE_SERVER:-0}" != "1" ] && [ -z "$pecas_da_api" ]; then
+  NUVEM=1
+  c_ylw "⚠ ANTES de continuar: a API do seu banco não roda neste servidor, e eu não consigo desligá-la daqui."
+  c_ylw "   1. Abra o painel do Supabase deste projeto, procure por \"Data API\" nas configurações e desligue-a."
+  c_ylw "   2. Só então volte aqui e confirme. A restauração funciona com ela desligada."
+  c_ylw "   3. Deixe desligada até eu avisar, no fim, que pode ligar de novo."
+fi
+
 read -r -p "Digite 'RESTAURAR' para confirmar: " a
 [ "$a" = "RESTAURAR" ] || die "Cancelado."
+
+# ── NINGUÉM FALA COM O BANCO ATÉ AS REGRAS DE ACESSO CONFERIREM ─────────────
+#
+# App, worker, scheduler e a API do banco param antes da carga e só voltam depois
+# do baseline e da conferência. O Postgres segue no ar: é nele que se escreve. A
+# marca em disco (`acesso_pendente`, _common.sh) é o que mantém tudo parado se o
+# script sair no meio, e o que diz ao update.sh --force o que religar. Ela é
+# escrita por último, encostada na carga.
+#
+# Um gatilho só, para toda saída: limpa os temporários e decide os serviços. Antes
+# da carga, e sem marca de outra execução, desfaz a pausa. Depois que ela começa
+# (`marca_da_carga`), só a conferência fechada NESTA execução religa (ela esvazia a
+# variável): o arquivo pode sumir, e aí ele é escrito de novo.
+conf_dir=""; psql_log=""; pausou=""; dados_ok=""; CRM_NO_AR=""; marca_da_carga=""
+
+religar_tudo() {
+  manutencao_desce
+  religar_o_supabase
+  # shellcheck disable=SC2086
+  if [ -n "$CRM_NO_AR" ] && ! dc up -d $CRM_NO_AR </dev/null >/dev/null 2>&1; then
+    c_red "⛔ O app não voltou sozinho. Para subir à mão:  docker compose $(dc_files) up -d $CRM_NO_AR"
+  fi
+  pausou=""
+}
+
+ao_sair() {
+  local rc=$?
+  set +e
+  trap '' INT TERM HUP PIPE
+  # Os blocos de auth guardados em conf_dir têm hash de senha e segredo de MFA.
+  rm -rf ${conf_dir:+"$conf_dir"} ${psql_log:+"$psql_log"}
+  if [ -n "$pausou" ]; then
+    if [ -n "$marca_da_carga" ] && ! acesso_pendente; then
+      printf '%s\n' "$marca_da_carga" > "$(arquivo_do_acesso_pendente)"
+    fi
+    if [ -n "$marca_da_carga" ] || acesso_pendente; then
+      if [ -n "$dados_ok" ]; then avisar_sistema_desligado dados; else avisar_sistema_desligado meio; fi
+      avisar_api_de_outro_banco
+    else
+      religar_tudo
+    fi
+  fi
+  exit "$rc"
+}
+trap ao_sair EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+CRM_NO_AR="$(crm_no_ar | tr '\n' ' ')"
+if acesso_pendente; then
+  CRM_NO_AR="$CRM_NO_AR$(sed -n 3p "$(arquivo_do_acesso_pendente)")"
+fi
+pausou=1
+pausar_o_que_fala_com_o_banco
+# Desligado de propósito não é queda: o agente do host não pode "voltar" por isso.
+vigia_encerrar
+no_ar="$(crm_no_ar; supabase_local_containers)"
+[ -z "$no_ar" ] || die "Não consegui parar o que fala com o banco ($(printf '%s' "$no_ar" | tr '\n' ' ')): nada foi restaurado."
 
 step "Restaurando $DUMP"
 # Sem `-v ON_ERROR_STOP=1 --single-transaction` (medição do mantenedor em
@@ -114,6 +192,9 @@ step "Restaurando $DUMP"
 # INTEIRA do psql — capturada num log que segue aparecendo na tela (tee).
 psql_log="$(mktemp "${TMPDIR:-/tmp}/restore-psql.XXXXXX")" \
   || die "Não consegui criar o arquivo temporário do log em ${TMPDIR:-/tmp} (disco cheio?): nada foi restaurado."
+marcar_acesso_pendente "$CRM_NO_AR" \
+  || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
+marca_da_carga="$(cat "$(arquivo_do_acesso_pendente)")"
 rc_restore=0
 gunzip -c "$DUMP" | pg_container -i postgres:17-alpine psql "$(url_do_restore)" 2>&1 \
   | tee "$psql_log" || rc_restore=$?
@@ -137,7 +218,7 @@ fi
 # FUNCIONOU terminava em die (falso negativo).
 #
 # Quem decide agora é o RESULTADO: o que o dump DECLARA carregar (as contagens
-# dos blocos COPY de public e de auth.users) contra o que o banco realmente
+# dos blocos COPY de public e de auth) contra o que o banco realmente
 # tem ao fim do psql. O veredito só sai quando a conferência fecha, e o que não
 # fechar aparece NOMEADO — (tabela, esperado, obtido) — no relatório abaixo.
 #
@@ -151,23 +232,53 @@ fi
 conf_dir="$(mktemp -d "${TMPDIR:-/tmp}/restore-conf.XXXXXX")" \
   || die "Não consegui criar o diretório temporário da conferência em ${TMPDIR:-/tmp} (disco cheio?): o dump pode ter entrado, mas NADA foi conferido."
 
-# 1. O ESPERADO: as contagens que os blocos COPY do dump declaram. Só public e
-#    auth.users entram: os outros schemas do dump (auth, storage, realtime,
-#    vault) são internos do Supabase e já vêm prontos num banco novo — contar
-#    linha deles mediria o Supabase, não o produto. O nome da tabela vem
+# 1. O ESPERADO: as contagens que os blocos COPY do dump declaram, de public e
+#    de auth. Os outros schemas do dump (storage, realtime, vault) são
+#    internos do Supabase e já vêm prontos num banco novo — contar linha deles
+#    mediria o Supabase, não o produto. De auth entra toda tabela que o dump
+#    traz COM linhas (#6835): auth.identities e auth.mfa_factors são a conta de
+#    quem entra, tanto quanto auth.users. Ficam fora `auth.schema_migrations`,
+#    que é a versão do GoTrue de cada lado e nunca bate entre versões, e a
+#    tabela de auth vazia no dump — ela pode nem existir no Supabase de destino
+#    (versão diferente), e não há linha para perder. O nome da tabela vem
 #    entre aspas quando o identificador exige, e é desaspeado aqui.
-if ! gunzip -c "$DUMP" 2>/dev/null | awk '
+#
+#    O bloco COPY de cada tabela de auth é guardado à parte (o 3º campo é o
+#    número do arquivo, não o nome: nome de tabela não vira caminho), para a
+#    RECARGA do passo 3. Todo bloco COPY, de qualquer schema, é lido até o
+#    seu `\.`: linha de dado nunca é tomada por cabeçalho. E o cabeçalho de
+#    auth só é guardado quando é EXATAMENTE `COPY auth.<nome> (<colunas>) FROM
+#    stdin;` com nomes simples; fora disso a tabela não é recarregada, e a
+#    conferência decide.
+# For a paired local archive, the two Storage metadata tables are checked
+# separately. Their result cannot override the public/auth verification.
+esperado_storage=""
+if [ "${SINGLE_SERVER:-0}" = "1" ] && [ -f "$STORAGE_TAR" ]; then
+  esperado_storage="$conf_dir/esperado-storage"
+fi
+if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" -v storage_arq="$esperado_storage" '
       !dentro && /^COPY / {
         resto = substr($0, 6)
         fim = index(resto, " (")
         nome = fim ? substr(resto, 1, fim - 1) : resto
         gsub(/"/, "", nome)
-        dentro = 0
-        if (nome ~ /^public\./ || nome == "auth.users") { alvo = nome; n = 0; dentro = 1 }
+        dentro = 1; alvo = ""; bloco = ""; n = 0
+        if (nome ~ /^public\./ || (nome ~ /^auth\./ && nome != "auth.schema_migrations")) alvo = nome
+        else if (storage_arq != "" && (nome == "storage.objects" || nome == "storage.buckets")) alvo = nome
+        id = "(\"[a-z_][a-z0-9_]*\"|[a-z_][a-z0-9_]*)"
+        if (alvo ~ /^auth\./ && $0 ~ ("^COPY auth\\.[a-z_][a-z0-9_]* \\(" id "(, " id ")*\\) FROM stdin;$")) {
+          bloco = dir "/copy." (++k); print > bloco
+        }
         next
       }
-      dentro && /^\\\.$/ { printf "%s|%d\n", alvo, n; dentro = 0; next }
-      dentro { n++ }
+      dentro && /^\\\.$/ {
+        if (bloco != "") { print > bloco; close(bloco) }
+        if (alvo ~ /^public\./) printf "%s|%d\n", alvo, n
+        else if (alvo ~ /^storage\./) printf "%s|%d\n", alvo, n > storage_arq
+        else if (alvo != "" && n > 0) printf "%s|%d%s\n", alvo, n, (bloco != "" ? "|" k : "")
+        dentro = 0; next
+      }
+      dentro { n++; if (bloco != "") print > bloco }
     ' > "$conf_dir/esperado"; then
   rm -rf "$conf_dir" "$psql_log"
   die "Não consegui ler o dump ($DUMP) para conferir o resultado: arquivo cortado ou corrompido. NADA foi considerado restaurado."
@@ -198,6 +309,24 @@ fi
 #    não há "relation does not exist" no meio, que abortaria a contagem
 #    inteira). Identificadores vão entre aspas, para nome com maiúscula,
 #    espaço ou hífen não virar outra tabela.
+#
+#    E a RECARGA de auth (#6835). O pg_dump grava as tabelas em ordem
+#    alfabética: auth.identities e auth.mfa_factors vêm ANTES de auth.users.
+#    Num Supabase novo as tabelas de auth já existem, com a FK para auth.users
+#    — o CREATE TABLE do dump cai em "already exists" e a FK fica —, então o
+#    COPY delas falha inteiro em `violates foreign key constraint` e a tabela
+#    fica VAZIA (medido em 22/12: 2 identidades no dump, 0 no banco, e o
+#    restore dizia ✓). A saída é repetir, depois do psql principal, o COPY de
+#    toda tabela de auth que o dump traz com linhas e que ficou vazia, até não
+#    haver mais progresso: cada passada carrega quem já tem o pai no banco
+#    (mfa_challenges depois de mfa_factors, refresh_tokens depois de sessions),
+#    sem lista fixa de tabelas nem de dependências.
+#    Só tabela VAZIA é recarregada — COPY é tudo ou nada, então vazia é a que
+#    falhou —, e por isso repetir não duplica linha.
+#    `session_replication_role = replica` também resolveria a ordem, mas
+#    desliga na carga INTEIRA os gatilhos e as FKs de todos os schemas
+#    (inclusive os do Storage), e aceitaria linha órfã: esta recarga não muda
+#    nada no que já entrou.
 query_linhas="$(awk -F'|' -v aspa="$(printf '\047')" -v existentes_arq="$conf_dir/existentes" '
   FILENAME == existentes_arq { existe[$1] = 1; next }
   ($1 in existe) {
@@ -211,29 +340,64 @@ query_linhas="$(awk -F'|' -v aspa="$(printf '\047')" -v existentes_arq="$conf_di
   }
 ' "$conf_dir/existentes" "$conf_dir/esperado")"
 
-: > "$conf_dir/obtido"
-if [ -n "$query_linhas" ]; then
-  if ! pg_container postgres:17-alpine psql "$(url_do_restore)" -tA -F'|' \
-        -c "/*conf-linhas*/ $query_linhas" </dev/null > "$conf_dir/obtido" 2>"$conf_dir/linhas.err"; then
-    cat "$conf_dir/linhas.err" >&2 2>/dev/null || true
-    rm -rf "$conf_dir" "$psql_log"
-    die "Não consegui conferir o resultado: a contagem de linhas por tabela falhou. NADA foi considerado restaurado."
+vazias_antes=""
+while :; do
+  : > "$conf_dir/obtido"
+  if [ -n "$query_linhas" ]; then
+    if ! pg_container postgres:17-alpine psql "$(url_do_restore)" -tA -F'|' \
+          -c "/*conf-linhas*/ $query_linhas" </dev/null > "$conf_dir/obtido" 2>"$conf_dir/linhas.err"; then
+      cat "$conf_dir/linhas.err" >&2 2>/dev/null || true
+      rm -rf "$conf_dir" "$psql_log"
+      die "Não consegui conferir o resultado: a contagem de linhas por tabela falhou. NADA foi considerado restaurado."
+    fi
   fi
-fi
+  # "nome|arquivo" de cada tabela de auth do dump que está vazia no banco.
+  vazias="$(awk -F'|' -v obtido_arq="$conf_dir/obtido" '
+    FILENAME == obtido_arq { obtido[$1] = $2; next }
+    $3 != "" && ($1 in obtido) && obtido[$1] == 0 { print $1 "|" $3 }
+  ' "$conf_dir/obtido" "$conf_dir/esperado")"
+  # Sem vazias, ou a passada anterior não carregou nenhuma: a conferência decide.
+  [ -n "$vazias" ] && [ "$vazias" != "$vazias_antes" ] || break
+  vazias_antes="$vazias"
+  c_dim "  (recarregando o que a ordem do dump deixou vazio em auth: $(printf '%s\n' "$vazias" | cut -d'|' -f1 | tr '\n' ' '))"
+  # Cada tabela é recarregada isolada, com parada no primeiro erro: o COPY (a
+  # 1ª linha do bloco) vai por -c e pelo stdin só seguem as LINHAS DE DADOS.
+  # Se o COPY for recusado (coluna que não existe no destino, permissão), o
+  # psql sai ali, e nenhuma linha de dado é lida como comando. O rc ≠ 0 de uma
+  # tabela não derruba a recarga das outras: quem decide é a conferência.
+  printf '%s\n' "$vazias" | while IFS='|' read -r _ arq; do
+    tail -n +2 "$conf_dir/copy.$arq" \
+      | pg_container -i -e PGCLIENTENCODING=UTF8 postgres:17-alpine psql "$(url_do_restore)" \
+          -v ON_ERROR_STOP=1 -c "$(head -n 1 "$conf_dir/copy.$arq")" 2>&1 \
+      | tee -a "$psql_log" || true
+  done
+done
 
 # 4. A CONFERÊNCIA: tabela a tabela, esperado (COPY do dump) × obtido (banco).
 #    FALTA = o dump declara a tabela e ela não está no banco; DIFERENTE =
 #    está, com outra contagem. Os dois saem nomeados, com esperado e obtido.
-relatorio="$(awk -F'|' -v esperado_arq="$conf_dir/esperado" '
+#    Reprova (F) toda tabela de public e, de auth, as que levam o login e a
+#    verificação em duas etapas: users, identities e mfa_factors. As outras de
+#    auth (sessões, tokens, histórico) viram AVISO (A): perdê-las faz quem
+#    estava conectado entrar de novo, e um GoTrue mais novo na origem não pode
+#    derrubar um restore que já escreveu o banco por causa delas.
+relatorio_todo="$(awk -F'|' -v esperado_arq="$conf_dir/esperado" '
   FILENAME == esperado_arq {
+    grau = ($1 !~ /^auth\./ || $1 ~ /^auth\.(users|identities|mfa_factors)$/) ? "F" : "A"
     if (!($1 in obtido))
-      printf "    | FALTA %s (esperado %s linha(s), obtido: tabela ausente no banco)\n", $1, $2
+      printf "%s    | FALTA %s (esperado %s linha(s), obtido: tabela ausente no banco)\n", grau, $1, $2
     else if (obtido[$1] != $2)
-      printf "    | DIFERENTE %s (esperado %s linha(s), obtido %s)\n", $1, $2, obtido[$1]
+      printf "%s    | DIFERENTE %s (esperado %s linha(s), obtido %s)\n", grau, $1, $2, obtido[$1]
     next
   }
   { obtido[$1] = $2 }
 ' "$conf_dir/obtido" "$conf_dir/esperado")"
+relatorio="$(printf '%s\n' "$relatorio_todo" | sed -n 's/^F//p')"
+avisos="$(printf '%s\n' "$relatorio_todo" | sed -n 's/^A//p')"
+if [ -n "$avisos" ]; then
+  printf '%s\n' "$avisos"
+  c_ylw "    ⚠ Estas tabelas de auth não voltaram inteiras. Elas não levam login nem a verificação em duas etapas: quem estava conectado só precisa entrar de novo."
+fi
 
 if [ -n "$relatorio" ]; then
   printf '%s\n' "$relatorio"
@@ -252,21 +416,77 @@ if [ -n "$relatorio" ]; then
   fi
   qtd_fora="$(printf '%s\n' "$relatorio" | grep -c . || true)"
   rm -rf "$conf_dir"; rm -f "$psql_log"
-  die "O dump NÃO restaurou: a conferência do resultado acusou $qtd_fora tabela(s) fora do que os COPY do dump declaram (acima). NADA foi considerado restaurado: o banco está incompleto, e repetir não conserta sozinho."
+  die "O dump NÃO restaurou: a conferência do resultado acusou $qtd_fora tabela(s) fora do que os COPY do dump declaram (acima). NADA foi considerado restaurado: o banco está incompleto, e repetir não conserta sozinho. Não ligue o sistema neste banco."
 fi
 
-# Passou: o psql pode ter IMPRESSO o que quiser (o dump sem --clean grita em
-# banco novo, e o supabase_admin grita "multiple primary keys"), mas o que o
-# dump declara está no banco, linha a linha. O número de erros vira aviso, não
-# veredito.
+# Check the metadata before the baseline can seed buckets. Query these two
+# allowlisted tables separately so a missing table or failed count only warns.
+storage_incompleto=""
+if [ -s "$esperado_storage" ]; then
+  while IFS='|' read -r tabela_storage linhas_storage; do
+    if ! obtido_storage="$(pg_container postgres:17-alpine psql "$(url_do_restore)" -tAc \
+        "/*conf-storage*/ select count(*) from $tabela_storage" </dev/null 2>/dev/null)" \
+        || [[ ! "$obtido_storage" =~ ^[0-9]+$ ]]; then
+      c_ylw "    ⚠ $tabela_storage (esperado $linhas_storage linha(s), obtido: contagem indisponível)."
+    elif [ "$obtido_storage" != "$linhas_storage" ]; then
+      c_ylw "    ⚠ $tabela_storage (esperado $linhas_storage linha(s), obtido $obtido_storage)."
+    else
+      continue
+    fi
+    storage_incompleto=1
+  done < "$esperado_storage"
+fi
+
+# The public/auth verification passed. Keep the psql error summary consistent
+# with any separate Storage metadata warning.
 erros_impressos="$(grep -cE '^(ERROR|FATAL|PANIC):' "$psql_log" 2>/dev/null || true)"
 tabelas_conferidas="$(grep -c . "$conf_dir/esperado" || true)"
 linhas_conferidas="$(awk -F'|' '{ t += $2 } END { printf "%d", t + 0 }' "$conf_dir/esperado")"
 rm -rf "$conf_dir"; rm -f "$psql_log"
 if [ "${erros_impressos:-0}" -gt 0 ]; then
-  c_dim "  (o psql imprimiu $erros_impressos erro(s) acima — nenhum deles custou uma linha: quem decide o veredito é a conferência do resultado)"
+  if [ -n "$storage_incompleto" ]; then
+    c_dim "  (o psql imprimiu $erros_impressos erro(s) acima — confira o aviso sobre os metadados dos anexos)"
+  else
+    c_dim "  (o psql imprimiu $erros_impressos erro(s) acima — nenhum deles custou uma linha: quem decide o veredito é a conferência do resultado)"
+  fi
 fi
-c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth.users conferidas contra os COPY do dump ($linhas_conferidas linha(s))"
+
+# ── AS REGRAS DE ACESSO VOLTAM PELO BASELINE ────────────────────────────────
+#
+# Quem declara as regras de acesso do banco é o baseline.sql: ele é reaplicado
+# depois dos dados, pela mesma rotina e pela mesma conta da atualização. O ✓ só
+# sai com a conferência delas (`conferir_regras_de_acesso`, _common.sh).
+#
+# Falha aqui NÃO para o script na hora: o banco já tem os dados e este script
+# não roda de novo por cima dele, então parar deixaria as sessões e os anexos
+# sem caminho de volta. O erro fica guardado e o script sai com ele no fim.
+step "Reaplicando as regras de acesso do banco (leva alguns minutos)"
+dados_ok=1
+motivo=""
+# As mesmas extensões do install.sh e do update.sh: o baseline desta versão pode
+# pedir uma que a versão do dump ainda não usava.
+pg_container postgres:17-alpine psql "$(url_do_restore)" -c \
+  "create extension if not exists vector with schema public; create extension if not exists citext with schema public; create extension if not exists pg_trgm with schema public;" \
+  </dev/null >/dev/null 2>&1 || true
+if [ ! -f "$PROJECT_DIR/supabase/baseline.sql" ]; then
+  motivo="não achei supabase/baseline.sql nesta pasta"
+elif ! reaplicar_baseline "$PROJECT_DIR/supabase/baseline.sql" "$PROJECT_DIR/.deskcomm-banco.log" </dev/null; then
+  listar_erros_do_banco "$BASELINE_INESPERADO" 20 "    "
+  relatar_modulos_suspensos </dev/null || true
+  motivo="o baseline não foi aplicado por inteiro (log: .deskcomm-banco.log)"
+elif ! conferir_regras_de_acesso; then
+  listar_erros_do_banco "$BASELINE_INESPERADO" 20 "    "
+  motivo="elas não conferem com o que o baseline declara, ou a conferência não rodou (veja acima)"
+fi
+
+if [ -n "$motivo" ]; then
+  c_red "✗ Os dados voltaram, mas a etapa das regras de acesso do banco não fechou: $motivo."
+else
+  acesso_concluido
+  marca_da_carga=""
+  religar_tudo
+  c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth conferidas contra os COPY do dump ($linhas_conferidas linha(s)); regras de acesso reaplicadas"
+fi
 
 # Restaura o estado das sessões do WhatsApp (WAHA) se o snapshot emparelhado existir
 if [ -f "$WAHA_TAR" ]; then
@@ -287,11 +507,27 @@ if [ "${SINGLE_SERVER:-0}" = "1" ]; then
     docker run --rm -v "$(dir_do_supabase)/volumes/storage:/data" \
       -v "$(cd "$(dirname "$STORAGE_TAR")" && pwd):/in:ro" alpine:3.20 \
       sh -c "find /data -mindepth 1 -delete && tar xzf /in/$(basename "$STORAGE_TAR") -C /data" \
-      && c_grn "✓ anexos restaurados" \
       || die "Falha ao restaurar os anexos. O banco JÁ foi restaurado; os anexos podem estar incompletos. Confira o Storage antes de reiniciar o app — repetir este script não restaura por cima do banco."
+    if [ -n "$storage_incompleto" ]; then
+      c_ylw "⚠ Os arquivos dos anexos foram extraídos, mas os metadados do Storage não conferem. Veja as contagens acima e confira se consegue acessar os anexos."
+    else
+      c_grn "✓ anexos restaurados"
+    fi
   else
     c_ylw "⚠ Não achei $(basename "$STORAGE_TAR") ao lado do dump: o banco voltou, os ANEXOS não."
   fi
 fi
 
-c_ylw "Reinicie o app: docker compose $(dc_files) restart app"
+# O dump pode ser de uma versão sem a função que o serviço de login consulta.
+sincronizar_limite_de_tentativas_do_gotrue
+
+[ -z "$motivo" ] || die "Restauração INCOMPLETA: $motivo."
+
+if [ -n "$NUVEM" ]; then
+  c_ylw "⚠ Supabase na nuvem: se você desligou a Data API, ligue de novo no painel (com o schema public exposto)."
+fi
+if [ -n "$CRM_NO_AR" ]; then
+  c_ylw "O sistema foi religado. Para conferir: bash hostgator-setup-kit/healthcheck.sh"
+else
+  c_ylw "O sistema já estava desligado antes da restauração. Para ligar: docker compose $(dc_files) up -d"
+fi

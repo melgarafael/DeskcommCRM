@@ -27,6 +27,8 @@
 
 <img src="docs/assets/demo-deskcomm.gif" alt="Demonstração do DeskcommCRM: agentes de IA, funil de vendas e prospecção" width="800">
 
+⭐ **Se o DeskcommCRM te ajuda, deixe uma estrela:** é o botão **Star**, no topo desta página (com a sua conta do GitHub logada). É grátis, leva um segundo e é o que faz o projeto aparecer para mais gente.
+
 </div>
 
 ---
@@ -38,7 +40,7 @@
 > [runbook de produção](docs/runbooks/waha-hostgator.md) já assume esse ambiente.
 >
 > **[👉 Assinar a VPS HostGator com desconto da parceria](https://www.hostgator.com.br/52708-141-3-52.html)** —
-> datacenter em São Paulo, ideal pro WhatsApp rodando 24/7. *(link de parceiro — assinar por ele apoia o projeto e sai mais barato)*
+> datacenter em São Paulo, ideal pro WhatsApp rodando 24/7. *(link de afiliado — o projeto recebe uma comissão quando você assina por ele, e sai mais barato)*
 >
 > **Ainda não tem servidor?** Rode isto **no seu computador** (macOS, Linux ou WSL). Ele diz
 > qual plano contratar — com os números do runbook, não um "depende" — e te devolve o
@@ -90,7 +92,7 @@ Se faltar Docker, o instalador pergunta e instala sozinho.
 
 | Item | Onde conseguir |
 |---|---|
-| **VPS com Docker** | [HostGator](https://www.hostgator.com.br/52708-141-3-52.html) (parceria) — ou qualquer VPS com Docker. 4 GB de RAM recomendados |
+| **VPS com Docker** | [HostGator](https://www.hostgator.com.br/52708-141-3-52.html) (parceria; link de afiliado) — ou qualquer VPS com Docker. 4 GB de RAM recomendados |
 | **Domínio** | Um registro **A** apontando pro IP da VPS (ex.: `crm.suaempresa.com.br`) |
 | **Banco** | Conta grátis no [supabase.com](https://supabase.com) — 3 chaves + connection string do **Session pooler**. Se o projeto ficar fora do ar parado (`522` ou `PGRST002` por horas), o compute Nano do plano grátis pode não bastar: [veja o runbook](docs/runbooks/custo-e-cota-do-supabase.md#6-quando-o-compute-nano-do-plano-grátis-não-basta). Outro caminho é o [Supabase na mesma VPS](.agents/skills/deskcomm-instalar/references/supabase-local.md), com o `hostgator-setup-kit/install-single-server.sh`: 4 GB de RAM no mínimo, 8 recomendados e uns 40 GB de disco — só para instalação nova |
 | **IA** | Uma chave de **OpenRouter**, **Anthropic** ou **OpenAI** — o instalador pergunta qual você quer |
@@ -257,6 +259,13 @@ declara saudável (status geral `healthy`) — por isso serve de alarme para cro
 > ⚠️ **Numa instalação antiga que ainda não tem o agente da tela**, rode `update.sh` **duas
 > vezes**: a primeira execução ainda é a do script velho (que baixa o novo); a segunda instala
 > o agente e liga o botão.
+
+> ⚠️ **Você troca a imagem por conta própria (Docker Swarm, Portainer, Kubernetes), sem o `update.sh`?**
+> Trocar só a imagem **pula a atualização do banco**. O app sobe, o `/api/v1/health` responde 200 e
+> algumas telas dão **erro 500**, porque falta no banco o que a versão nova usa. A cada versão, antes
+> de subir a imagem nova: faça backup e re-aplique o `supabase/baseline.sql` **da mesma versão da
+> imagem**. Os comandos estão em
+> [Se você troca a imagem por conta própria](docs/ATUALIZANDO.md#se-você-troca-a-imagem-por-conta-própria).
 
 Passo a passo em linguagem simples: [`docs/ATUALIZANDO.md`](docs/ATUALIZANDO.md).
 
@@ -491,6 +500,8 @@ Entre os invariantes está o **teste de isolamento RLS**: cria 2 organizações,
 ## 🤝 Contribuindo
 
 Esse projeto é open source pra comunidade. Toda contribuição é bem-vinda — desde fix de typo em doc até feature nova.
+
+**A forma mais rápida de ajudar não é código:** dê uma estrela no [repositório](https://github.com/melgarafael/DeskcommCRM). Ela faz o projeto aparecer para mais gente na busca do GitHub e mostra que ele já foi útil para alguém.
 
 **Antes de abrir PR:**
 
@@ -1007,10 +1018,12 @@ Pra **vulnerabilidades de segurança**, **NÃO abra issue pública** — use o [
 
 ## 💬 Comunidade
 
+- **Comunidade gratuita:** [deskcomm.automatiklabs.com.br](https://deskcomm.automatiklabs.com.br) — dúvidas do dia a dia, o que outras pessoas montaram ("Mostra o teu") e quem implanta para os outros ("Parceria").
 - **Discussões:** [GitHub Discussions](https://github.com/melgarafael/DeskcommCRM/discussions) — pra perguntas, ideias, showcase.
 - **Issues:** [GitHub Issues](https://github.com/melgarafael/DeskcommCRM/issues) — bugs e tasks.
 - **Instagram:** [@melgarafael](https://www.instagram.com/melgarafael)
 - **YouTube:** [youtube.com/@melgarafael](https://www.youtube.com/@melgarafael)
+- **Grava ou escreve sobre o DeskcommCRM?** Veja o [roteiro, a descrição pronta e as regras](docs/criadores.md).
 
 ---
 
@@ -1037,7 +1050,9 @@ Este é um projeto **self-host**: cada pessoa roda o CRM na **própria infraestr
   ali tratados (clientes, conversas, pedidos), com as obrigações legais decorrentes. Os
   mantenedores do projeto **não são** controladores nem operadores da sua instância, e não
   têm acesso ao seu banco, ao seu WhatsApp nem ao seu storage. A única coisa que pode sair
-  da sua máquina para nós é o relatório de erro descrito abaixo — e só se você deixar.
+  da sua máquina para nós é o relatório de erro descrito abaixo — e só se você deixar. O
+  canal de recados, também descrito abaixo, faz o caminho contrário: o seu sistema baixa um
+  arquivo do GitHub, e esse pedido não chega à equipe.
 - **Telemetria (Sentry):** o `install.sh` **pergunta** durante a instalação e respeita a
   sua resposta; em modo não-interativo, sem `SENTRY_DSN` definido, a telemetria fica
   **desligada**. Se você aceitar o Sentry da comunidade, o que é enviado são **relatórios
@@ -1051,6 +1066,30 @@ Este é um projeto **self-host**: cada pessoa roda o CRM na **própria infraestr
   performance e replay): `SENTRY_DSN=<seu-dsn>`. O que é redigido, e por quê, está em
   [`lib/sentry/scrub.ts`](lib/sentry/scrub.ts); a resolução do DSN em
   [`lib/sentry/dsn.ts`](lib/sentry/dsn.ts).
+- **Canal de recados:** a equipe do projeto publica um arquivo de recados: avisos sobre o
+  sistema (correções, falhas de segurança, versões novas) e, separadamente, oportunidades de
+  parceiros, que são conteúdo comercial. Só quem administra o servidor vê; quem atende não
+  vê. Numa instalação com marca própria (nome ou logo trocados), as oportunidades não
+  aparecem. Para baixar o arquivo, seu sistema se conecta ao GitHub, onde o arquivo fica. O
+  GitHub vê o endereço do seu servidor e a hora do pedido — que é a hora em que você abriu o
+  sistema. A equipe que publica os recados não recebe nem isso. O pedido não leva nome,
+  conversa, cliente nem a versão do seu sistema. A busca só acontece quando quem administra
+  abre o sistema. O normal é no máximo uma busca a cada 6 horas; ela sai antes disso 1 hora
+  depois de uma busca que falhou, quando o sistema reinicia e quando você desliga e religa
+  os recados. Ela só começa um dia depois de o sistema mostrar, no
+  topo da tela, o aviso de estreia do canal, ou antes, se você pedir para ver. O arquivo é
+  assinado digitalmente, e o sistema só mostra recados cuja assinatura confere com as chaves
+  que vêm dentro dele. Os links de um recado só levam a endereços escritos no código do
+  sistema; um endereço novo exige uma versão nova, visível no histórico. Para desligar:
+  **Configurações › Recados** (tudo, ou só um dos tipos). Com tudo desligado, o sistema não
+  busca mais nada. Quem administra o servidor também pode desligar pelo `.env`
+  (`RECADOS_GERAL=desligado`), e aí a tela não consegue religar.
+  **Nesta versão o canal vem sem chave, e por isso não busca nem mostra nada** — nem faixa,
+  nem ícone, nem a tela de Recados. Ele acorda numa versão futura que traga a chave. Para
+  conferir, a lista de chaves embutidas está vazia:
+  `grep -n "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`. Uma chave posta em
+  `RECADOS_CHAVE_PUBLICA` no `.env` substitui as embutidas (existe para teste e para um fork
+  com canal próprio, junto de `RECADOS_ORIGEM`).
 
 ---
 

@@ -56,7 +56,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         conversations: mocks.conversas,
       };
       c.then = (r: (v: unknown) => unknown) =>
-        Promise.resolve(ehCarimbo ? { data: null, error: null } : { data: lista[tabela] ?? null, error: null }).then(r);
+        Promise.resolve(ehCarimbo ? { data: [{ id: compromisso.id }], error: null } : { data: lista[tabela] ?? null, error: null }).then(r);
       return c;
     },
   }),

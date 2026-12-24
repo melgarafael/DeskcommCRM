@@ -40,3 +40,15 @@ it("se o período novo encolhe a lista, cai na última página que existe em vez
   expect(screen.getByText("Empresa 5")).toBeInTheDocument();
   expect(screen.getByTestId("paginacao-resumo")).toHaveTextContent("Mostrando 1–5 de 5");
 });
+
+it("mostra as chamadas na reserva da assinatura só quando há alguma", () => {
+  const { rerender } = render(
+    <UsageTable tenants={[{ ...tenant(1), ai_reserva_da_assinatura_count: 2 }]} range="30d" />,
+  );
+  expect(screen.getByText("2 chamadas na reserva da assinatura")).toBeInTheDocument();
+
+  rerender(
+    <UsageTable tenants={[{ ...tenant(1), ai_reserva_da_assinatura_count: 0 }]} range="30d" />,
+  );
+  expect(screen.queryByText(/chamadas na reserva da assinatura/)).not.toBeInTheDocument();
+});

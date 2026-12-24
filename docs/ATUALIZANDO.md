@@ -85,6 +85,64 @@ recente**, é porque não havia nada novo pra baixar; está tudo certo.
 5. Baixa a versão nova do aplicativo e reinicia.
 6. Confere se o CRM voltou no ar.
 
+## Se você troca a imagem por conta própria
+
+Vale para quem publica a imagem do CRM com Docker Swarm, Portainer, Kubernetes ou parecido, **sem
+rodar o `update.sh`**. Se você atualiza pela tela ou pelo `update.sh`, pule esta parte: o banco já
+é atualizado junto.
+
+**Trocar só a imagem não atualiza o banco.** O sintoma: o app sobe, o `/api/v1/health` responde 200,
+mas algumas telas dão **erro 500**, porque falta no banco uma coluna, tabela ou função que a versão
+nova usa. Se você já está assim, os passos abaixo, com a versão que está no ar, são o conserto.
+
+A cada versão, **antes de subir a imagem nova**:
+
+1. **Baixe o `baseline.sql` da mesma versão da imagem.** A imagem `1.2.3` usa a tag `v1.2.3`. Troque
+   `vX.Y.Z` pela sua:
+
+   ```bash
+   git clone --depth 1 --branch vX.Y.Z https://github.com/melgarafael/DeskcommCRM.git deskcomm-vX.Y.Z
+   cd deskcomm-vX.Y.Z
+   ```
+
+2. **Informe a conexão do dono do banco:** a `SUPABASE_DB_ADMIN_URL`, se você a declarou; senão, a
+   `SUPABASE_DB_URL`. Se o banco só é alcançável por uma rede do Docker, acrescente
+   `--network <nome-da-rede>` logo depois de `docker run --rm` nos comandos seguintes.
+
+   ```bash
+   export DB_URL='postgresql://...'
+   ```
+
+3. **Faça o backup** e só siga se aparecer `backup ok`. O arquivo tem os dados dos seus clientes:
+   guarde-o em lugar seguro.
+
+   ```bash
+   (umask 077; docker run --rm postgres:17-alpine pg_dump "$DB_URL" --no-owner --no-privileges > backup-antes.sql) && echo "backup ok"
+   ```
+
+4. **Pare o CRM** (`app`, `worker` e `scheduler`). Com ele no ar, o banco pode travar no meio e
+   deixar uma regra de acesso de fora. Num Supabase próprio, pare também o `rest`, o `realtime` e o
+   `studio`, e religue-os depois do passo 5.
+
+5. **Re-aplique o banco:**
+
+   ```bash
+   docker run --rm postgres:17-alpine psql "$DB_URL" -c "create extension if not exists vector with schema public; create extension if not exists citext with schema public; create extension if not exists pg_trgm with schema public;"
+
+   docker run --rm -v "$PWD/supabase/baseline.sql:/b.sql:ro" postgres:17-alpine psql "$DB_URL" -q -f /b.sql > baseline.log 2>&1 && echo "chegou ao fim"
+
+   grep -iE 'ERROR|FATAL' baseline.log | grep -viE 'already exists|multiple primary keys|multiple default values|is already a member|already a partition'
+   ```
+
+   Deu certo quando aparece `chegou ao fim` **e** o último comando não mostra nada. Não acrescente
+   `ON_ERROR_STOP`: num banco que já existe, os erros de "já existe" são esperados, e a opção pararia
+   o arquivo antes das novidades. Se aparecer `deadlock detected` ou queda de conexão, rode o segundo
+   comando de novo: re-aplicar é seguro. `must be owner` ou `permission denied` quer dizer que a
+   conexão do passo 2 não é a do dono do banco. Outro erro: não suba a imagem nova, guarde o
+   `baseline.log` e peça ajuda.
+
+6. **Suba a imagem nova**, com todas as imagens do CRM que você usa na mesma versão.
+
 ## Coisas normais que você pode ver (não se assuste)
 
 - **Um monte de linhas com "already exists" / "multiple primary keys"** durante a parte
@@ -115,9 +173,90 @@ recente**, é porque não havia nada novo pra baixar; está tudo certo.
   escolheu outra imagem do WAHA (WAHA Plus, ou uma versão fixada à mão), a atualização não mexe
   nela: confira com `grep '^WAHA_IMAGE=' .env` e, se for da 2026.10.1, troque pela 2026.11.1.
 
+## Atualizar com cliente no ar
+
+Com clientes usando o CRM, atualizar no dia em que a versão sai é o risco que mais vale reduzir: já
+houve versão com defeito que deixou o sistema com erro na tela até a correção sair. O que segue
+**reduz** o risco. Não o elimina.
+
+### 1. Não atualize no dia em que a versão sai
+
+**Recomendação: espere a versão completar 3 dias de publicada.** Não é garantia. O projeto publica
+versão com muita frequência (veja a [página de versões](https://github.com/melgarafael/DeskcommCRM/releases)).
+Num caso real, em novembro de 2026, a [v1.118.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.118.0)
+saiu com defeito: o primeiro relato ([#4967](https://github.com/melgarafael/DeskcommCRM/issues/4967))
+apareceu cerca de 5 horas depois da publicação, e a versão indicada na issue como correção, a
+[v1.120.1](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.120.1), saiu cerca de 33 horas depois dela. Três dias cobre isso com
+folga, mas é um caso só. O agendamento semanal por `crontab`, nas Dicas, instala a versão mais nova
+sem esperar: com cliente no ar, prefira o passo abaixo.
+
+### 2. Escolha a versão e atualize para ela
+
+1. Na página de versões, pegue a mais nova que já tenha 3 dias. Leia as notas dela e das seguintes:
+   procure **⚠️ Requer atenção** (algo a fazer antes) e se uma posterior corrige a que você escolheu.
+2. Anote a versão que você tem hoje, para o caso de voltar: rode
+   `bash hostgator-setup-kit/healthcheck.sh` e procure `"version"` no texto.
+3. Atualize dizendo o destino. Troque `vX.Y.Z` pelo número escolhido, com o `v` na frente:
+
+   ```bash
+   bash hostgator-setup-kit/update.sh --to vX.Y.Z
+   ```
+
+No fim você vê `✓ Atualização concluída — app no ar e saudável`. Sem `--to`, o script instala a
+última versão publicada, na hora. Número que não existe: ele diz `Não conheço a versão` e não mexe
+em nada. Número mais antigo que o instalado: ele recusa e mostra o comando com `--force`.
+
+### 3. Antes de atualizar
+
+O kit já faz sozinho: confere espaço em disco e se as imagens da versão existem (se não, recusa e
+nada é parado); faz **backup** do banco e das sessões do WhatsApp em `backups/`, antes de mexer em
+qualquer coisa (se falhar, a atualização pela tela para e o terminal pergunta se você segue sem
+backup); e baixa a versão nova com o CRM no ar, parando-o só para o banco — nesse intervalo, quem
+abre o sistema vê um aviso de manutenção.
+
+À mão, vale: **escolher um horário sem atendimento** (pelo terminal o `update.sh` não espera ninguém
+sair; a espera por janela e por ociosidade, descrita no começo deste guia, é só da tela) e copiar o
+backup mais recente para fora da VPS — o kit não faz essa cópia.
+
+### 4. Depois: cinco minutos de conferência
+
+1. **O app responde.** Entre no CRM e rode `bash hostgator-setup-kit/healthcheck.sh`: procure
+   `✓ app saudável (status geral: healthy)`. `degraded` é algum serviço fora, como o WhatsApp.
+2. **O WhatsApp segue conectado.** Veja a tela **Canais**; se um número pedir o QR Code, leia-o.
+3. **Uma conversa de teste é atendida.** Mande uma mensagem do seu celular ao número conectado e
+   veja o agente responder, dentro do horário de resposta do canal (fora dele, o atendimento adia
+   a resposta de propósito).
+
+### 5. Se quebrar
+
+**Sozinho, só se o app cair.** Se ele não sobe no fim da atualização, o script devolve a versão
+anterior. E, por 2 horas depois, o servidor confere o app a cada 5 minutos: fora do ar em duas
+conferências seguidas, ele volta sozinho (o `healthcheck.sh` diz se esse agente está ligado). App
+que abre mas atende errado — conversa sem resposta, tela com erro — não aciona nada: para isso
+existem os cinco minutos acima.
+
+**À mão**, trocando `vX.Y.Z` pela versão que você anotou no passo 2:
+
+```bash
+bash hostgator-setup-kit/update.sh --to vX.Y.Z --force
+```
+
+O `--force` autoriza voltar no tempo; ele faz backup antes, como numa atualização. A volta troca a
+versão do aplicativo, mas **não desfaz o que a atualização mudou no banco**, e o `restore.sh` não
+serve para isso: só restaura num banco **vazio**, nunca por cima do que está em uso. Se precisar do
+banco como estava, peça ajuda antes de tentar.
+
+### 6. Pela tela ou pelo terminal
+
+- **Pela tela** instala a versão mais nova publicada, no clique ou no horário agendado; não deixa
+  escolher outra, e **Voltar para a versão anterior** só volta para a versão de onde você veio.
+- **Pelo terminal** é o único jeito de escolher a versão (`--to`) e de voltar para outra que não seja
+  a anterior imediata. Backup e volta automática valem nos dois: a tela executa o mesmo `update.sh`.
+
 ## Dicas
 
-- **Quando rodar?** Sempre que avisarem que saiu versão nova. Rodar sem ter novidade não
+- **Quando rodar?** Sempre que avisarem que saiu versão nova (com cliente usando o
+  sistema, leia antes "Atualizar com cliente no ar"). Rodar sem ter novidade não
   faz mal — o comando só diz "já está na última" e sai.
 - **Automático (opcional):** dá pra agendar pra toda semana. Rode `crontab -e` e adicione
   (troque o caminho pela pasta do seu projeto):

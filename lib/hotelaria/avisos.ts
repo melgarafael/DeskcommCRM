@@ -16,7 +16,8 @@
  * O texto do aviso é lido pela sessão e não é apagado na anonimização: o de
  * falha leva o motivo do tradutor, que nunca traz valor do payload (contrato.ts);
  * o de reserva sem contato leva o nome que o hotel deu ao hóspede, que é o que
- * a pessoa da operação precisa para achar a reserva no PMS.
+ * a pessoa da operação precisa para achar a reserva no PMS. Por isso ele é de
+ * manager ou acima (`fn_aviso_ao_alcance`, migration 9793).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 

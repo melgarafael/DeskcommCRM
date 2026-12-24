@@ -111,6 +111,26 @@ describe("embedText", () => {
     expect(r.promptTokens).toBe(7);
   });
 
+  it("serviço compatível recebe o modelo sem prefixo, e o resultado guarda o id da base", async () => {
+    chaveMock = () => ({
+      apiKey: "chave-ficticia-gateway",
+      baseUrl: "https://gateway.exemplo/openai/v1",
+      enderecoDaOrganizacao: true,
+      provedor: "custom",
+      viaGateway: false,
+      origem: "binding_do_ponto",
+      rotulo: "Gateway da empresa",
+      avisos: [],
+    });
+
+    const r = await embedText("oi", { organizationId: "org-1" });
+
+    const arg = embedSpy.mock.calls[0]?.[0] as { model: { modelId: string } };
+    expect(arg.model.modelId).toBe("text-embedding-3-small");
+    // A busca filtra por este id: tem de ser o mesmo que a base já tem gravado.
+    expect(r.model).toBe("openai/text-embedding-3-small");
+  });
+
   it("OpenRouter recebe o id completo do modelo fixo de embedding", async () => {
     const fetchSpy = vi.fn(async () => new Response(JSON.stringify({
       data: [{ object: "embedding", index: 0, embedding: Array(1536).fill(0) }],
