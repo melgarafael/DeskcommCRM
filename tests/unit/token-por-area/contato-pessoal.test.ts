@@ -590,8 +590,8 @@ describe("importação", () => {
     expect(dados(await ler("", true))["5"]).toEqual([{ nome: "Linha 5" }, { phone: "5" }]);
   });
 
-  it("sem ficha ligada, a linha com telefone ou e-mail sai sem os dados; a só de empresa sai com eles", async () => {
-    const soEmpresa = { phone: "", email: "", company_name: "Empresa" };
+  it("sem ficha ligada, a linha da planilha não sai, e os dados saem só na linha só de empresa", async () => {
+    const soEmpresa = { person_name: "", phone: "", email: "", company_name: "Empresa" };
     semear({
       import_batches: [{ id: LOTE, total_rows: 5 }],
       import_rows: [
@@ -600,6 +600,7 @@ describe("importação", () => {
         linha(4, "success", { normalized_data: null }),
         linha(5, "success", { normalized_data: soEmpresa }),
         linha(6, "success", { contact_id: COMUM }),
+        linha(7, "success", { person_id: id(399), normalized_data: { ...soEmpresa, person_name: "Fulana" } }),
       ],
     });
     const { data } = await ler();
@@ -607,10 +608,13 @@ describe("importação", () => {
       [2, null, null],
       [3, null, null],
       [4, null, null],
-      [5, { nome: "Linha 5" }, soEmpresa],
+      [5, null, soEmpresa],
       [6, { nome: "Linha 6" }, { phone: "6" }],
+      [7, null, null],
     ]);
-    expect((await ler("", true)).data.rows[0]!.raw_data).toEqual({ nome: "Linha 2" });
+    const daPessoa = (await ler("", true)).data.rows;
+    expect(daPessoa.map((l) => l.raw_data)).toEqual([2, 3, 4, 5, 6, 7].map((n) => ({ nome: `Linha ${n}` })));
+    expect(daPessoa[5]!.normalized_data).toMatchObject({ person_name: "Fulana" });
   });
 
   const formulario = (campos: Record<string, string>, csv: string) => {
