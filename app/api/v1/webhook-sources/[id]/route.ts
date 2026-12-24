@@ -66,8 +66,10 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     });
   }
 
-  const supabase = await createClient();
-  const { data: existing, error: fetchErr } = await supabase
+  // Os segredos da fonte são lidos só pelo servidor (migration 9794), e só para dizer se
+  // existem. O papel foi conferido acima; a organização vai em todo filtro.
+  const admin = createAdminClient();
+  const { data: existing, error: fetchErr } = await admin
     .from("webhook_sources")
     .select(
       "id, authorize_ai_on_capture, update_existing_lead_on_capture, reuse_open_lead_on_capture, secret_encrypted, meta_page_id, meta_page_token_encrypted, meta_lead_retrieval",
@@ -236,12 +238,10 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     }
   }
 
-  // A página, o token e a busca só mudam pelo cliente do SERVIDOR: o gatilho
-  // `trg_fonte_do_lead_ads_so_pelo_servidor` (migration 9320) recusa essas três
-  // colunas pela sessão, para que a conferência acima não se contorne pelo
-  // PostgREST. O filtro de organização abaixo é o da sessão já resolvida.
-  const escritor = tocaCredencialDaPagina ? createAdminClient() : supabase;
-  const { data: updated, error: updErr } = await escritor
+  // Pelo cliente do SERVIDOR: a página, o token e a busca só mudam por ele (gatilho
+  // `trg_fonte_do_lead_ads_so_pelo_servidor`, migration 9320), e a linha volta com os
+  // segredos, que viram `has_*` abaixo. O filtro de organização é o da sessão já resolvida.
+  const { data: updated, error: updErr } = await admin
     .from("webhook_sources")
     .update(patch)
     .eq("id", id)

@@ -83,6 +83,7 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 import { POST as decidirProximaAcao } from "@/app/api/v1/leads/[id]/next-action/route";
 import { POST as decidirRetomada } from "@/app/api/v1/leads/[id]/reactivation/route";
 import { GET as lerRecebimentos } from "@/app/api/v1/webhook-sources/[id]/events/route";
+import { GET as listarFontes } from "@/app/api/v1/webhook-sources/route";
 
 const post = (corpo: unknown) =>
   new NextRequest("http://local/x", {
@@ -134,5 +135,13 @@ describe("a parte do servidor vai pelo cliente de serviço", () => {
       quem: "sessao",
       filtros: { id: FONTE, organization_id: ORG },
     });
+  });
+  it("a lista das fontes de captação é lida com a organização no filtro", async () => {
+    // Os segredos da fonte são lidos só pelo servidor (9794); a resposta diz se existem.
+    const res = await listarFontes();
+    expect(res.status).toBe(200);
+    expect(chamadas().filter((c) => c.tabela === "webhook_sources")).toEqual([
+      expect.objectContaining({ quem: "servico", op: "select", filtros: { organization_id: ORG } }),
+    ]);
   });
 });
