@@ -21,4 +21,4 @@ Como ler o número:
 - "Ganho" é o negócio fechado como ganho, com o nome que o seu funil dá a isso ("Pago", por exemplo).
 - Quando o período pedido tem mais de 5.000 negócios criados, a taxa não sai pela metade: a IA recebe o aviso para pedir um período menor.
 
-A tela Análise e a rota `GET /api/v1/metrics/funil` não mudaram.
+A tela Análise não mudou.
