@@ -22,6 +22,7 @@ IA › Memória, quadro "Aprendizados": elas têm o selo "anotado pelo agente", 
 Arquivar tira uma delas do atendimento.
 
 Se você tem uma integração: `GET /api/v1/ai/memory` pode trazer `status: "proposed"`
-em `entries`, e a ferramenta `crm_save_org_memory` responde com o campo
+em `entries`. Pela sessão, a rota pede gerente ou administrador; por token, o papel
+de administrador. A ferramenta `crm_save_org_memory` responde com o campo
 `pendente_de_aprovacao`: `true` com `status: "proposed"`, ou `false` com
 `status: "active"` na empresa que desligou a opção.
