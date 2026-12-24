@@ -1,4 +1,4 @@
-const NAO_EXISTIA = "Neste período este registro ainda não existia.";
+const NAO_EXISTIA = "Neste período, as passagens para uma pessoa ainda não eram registradas.";
 
 /**
  * A frase que diz desde quando a conta de passagens para pessoa vale, para a tela que mostra o TOTAL.
@@ -15,7 +15,7 @@ export function avisoDoRegistroDePassagens(
 ): string | null {
   if (!registroDesde) return null;
   if (Date.parse(registroDesde) >= Date.parse(fim)) return t(NAO_EXISTIA);
-  return t("Contado desde {data}. Antes disso, este registro não existia.").replace(
+  return t("Contado desde {data}. Antes disso, as passagens para uma pessoa não eram registradas.").replace(
     "{data}",
     formatarData(registroDesde),
   );
@@ -48,6 +48,6 @@ export function avisoDaTaxaDePassagens(
     return avisoDoRegistroDePassagens(registroDesde, fim, formatarData, t);
   }
   return t(
-    "Este registro começou em {data}. Para ver a taxa, escolha um período a partir dessa data.",
+    "A contagem de passagens para uma pessoa começou em {data}. Para ver a taxa, escolha um período a partir dessa data.",
   ).replace("{data}", formatarData(registroDesde));
 }

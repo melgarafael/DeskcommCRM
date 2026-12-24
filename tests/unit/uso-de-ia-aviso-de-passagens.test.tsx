@@ -48,32 +48,32 @@ function cartao(taxa: number | null, desde: string | null | undefined, locale = 
       <UsageDashboardClient agents={[]} initial={{}} />
     </IdiomaProvider>,
   );
-  return screen.getByText(/para uma pessoa|a una persona/).parentElement?.textContent ?? "";
+  return screen.getByText(/^(Passaram para uma pessoa|Pasaron a una persona)$/).parentElement?.textContent ?? "";
 }
 
 it("registro que começou no meio do período: traço e o aviso, com a data no dia UTC", () => {
   // 22h30 do dia 1 em São Paulo já é dia 2 em UTC.
   expect(cartao(null, "2026-07-01T22:30:00-03:00")).toContain(
-    "—Este registro começou em 02/07/2026. Para ver a taxa, escolha um período a partir dessa data.",
+    "—A contagem de passagens para uma pessoa começou em 02/07/2026. Para ver a taxa, escolha um período a partir dessa data.",
   );
 });
 
 it("período inteiro anterior ao registro: traço, nunca 0,00%", () => {
-  expect(cartao(null, "2026-07-04T00:00:00+00:00")).toContain("—Neste período este registro ainda não existia.");
+  expect(cartao(null, "2026-07-04T00:00:00+00:00")).toContain("—Neste período, as passagens para uma pessoa ainda não eram registradas.");
 });
 
 it("registro que começou no primeiro dia do período: a taxa e desde quando ela conta", () => {
   expect(cartao(0.12, "2026-07-01T15:00:00+00:00")).toContain(
-    "12.00%Contado desde 01/07/2026. Antes disso, este registro não existia.",
+    "12.00%Contado desde 01/07/2026. Antes disso, as passagens para uma pessoa não eram registradas.",
   );
 });
 
 it.each([null, undefined, "2026-07-01T00:00:00+00:00"])("%s: a taxa, sem aviso", (desde) => {
   const texto = cartao(0.12, desde);
   expect(texto).toContain("12.00%das mensagens recebidas");
-  expect(texto).not.toContain("registro");
+  expect(texto).not.toMatch(/começou em|Contado desde|registradas/);
 });
 
 it("em espanhol, o aviso sai em espanhol", () => {
-  expect(cartao(null, "2026-07-02T09:00:00Z", "es")).toContain("Este registro comenzó el 2/7/2026.");
+  expect(cartao(null, "2026-07-02T09:00:00Z", "es")).toContain("El conteo de traspasos a una persona comenzó el 2/7/2026.");
 });

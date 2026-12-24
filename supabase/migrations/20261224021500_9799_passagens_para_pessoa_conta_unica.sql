@@ -17,8 +17,13 @@ create index if not exists passagens_por_data
 -- é `fn_can_view_conversation` escrita em conjunto, e NÃO pode sair: a policy de
 -- `conversations` admite também participante e colega de setor, que não leem o briefing.
 -- Gate: tests/invariants/passagens-policy-segue-a-conversa.test.ts.
-alter policy tenant_isolation_passagens_de_atendimento_select
+--
+-- Apagar e criar, e não `alter`: quando uma policy falta, o `update.sh` a refaz a partir do
+-- último `create` deste arquivo, e com `alter` ele traria de volta a versão linha a linha.
+drop policy if exists tenant_isolation_passagens_de_atendimento_select on public.passagens_de_atendimento;
+create policy tenant_isolation_passagens_de_atendimento_select
   on public.passagens_de_atendimento
+  for select to authenticated
   using (
     organization_id in (
       select m.org from public.fn_user_org_ids() as m(org)

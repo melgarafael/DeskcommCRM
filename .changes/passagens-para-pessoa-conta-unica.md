@@ -14,4 +14,6 @@ Uso de IA e Evolução mostram uma taxa sobre as mensagens recebidas; o Atrito m
 
 A conta vale desde que a sua instalação passou a registrar cada passagem. Se o período escolhido começa antes disso, Uso de IA e Evolução mostram um traço no lugar da taxa e dizem a partir de que dia escolher; o Atrito mostra o total contado desde aquele dia. Se o período inteiro é anterior, as três mostram um traço.
 
-No Atrito, o texto agora explica que o atendente vê só as passagens das conversas que ele pode ver.
+No Atrito, o atendente que não vê todas as conversas da empresa lê, ao lado do número, que ele conta só as passagens das conversas que pode ver.
+
+No celular, o campo "Até" da tela Evolução não sai mais da tela.

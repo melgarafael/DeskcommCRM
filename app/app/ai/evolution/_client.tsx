@@ -467,7 +467,7 @@ export function EvolutionClient({ defaultRange }: { defaultRange: { from: string
             )}
           </p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <div className="space-y-1">
             <Label htmlFor="evolution-de" className="text-xs text-text-muted">
               {t("De")}

@@ -3,13 +3,14 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { GET } from "./route";
 
-const { readSettings, rpc } = vi.hoisted(() => ({
+const { readSettings, rpc, quem } = vi.hoisted(() => ({
+  quem: { via: "session", papelDaSessao: "manager" } as { via: string; papelDaSessao?: string },
   readSettings: vi.fn(),
   rpc: vi.fn().mockResolvedValue({ data: null, error: null }),
 }));
 
 vi.mock("@/lib/api/auth-dual", () => ({
-  resolveAuthDual: async () => ({ ok: true, organizationId: "org-a", supabase: { rpc } }),
+  resolveAuthDual: async () => ({ ok: true, organizationId: "org-a", supabase: { rpc }, ...quem }),
   tetoDeEscritaDoToken: async () => null,
 }));
 vi.mock("@/lib/supabase/admin", () => ({
@@ -62,4 +63,19 @@ it("a data do aviso de passagens sai no fuso da organização", async () => {
     .flatMap((p: { danos: Array<{ chave: string; nota?: string }> }) => p.danos)
     .find((d: { chave: string }) => d.chave === "pedidos_de_humano");
   expect(medida.nota).toContain("Contado desde 01/08/2026.");
+});
+
+it.each([
+  { via: "session", papelDaSessao: "agent", modo: undefined, restrita: true },
+  { via: "session", papelDaSessao: "agent", modo: "own", restrita: true },
+  { via: "session", papelDaSessao: "agent", modo: "all", restrita: false },
+  { via: "session", papelDaSessao: "manager", modo: "own", restrita: false },
+  { via: "token", papelDaSessao: undefined, modo: "own", restrita: false },
+])("$via $papelDaSessao, visibilidade $modo: nota de número parcial = $restrita", async (caso) => {
+  Object.assign(quem, { via: caso.via, papelDaSessao: caso.papelDaSessao });
+  readSettings.mockResolvedValueOnce({ data: { settings: { visibility_mode: caso.modo } }, error: null });
+  const { data } = await (await request()).json();
+  const notas = JSON.stringify(data.pares);
+  expect(notas).toContain("Confiança perdida na automação.");
+  expect(notas.includes("O atendente vê só as passagens")).toBe(caso.restrita);
 });

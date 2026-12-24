@@ -185,20 +185,20 @@ describe("Painel de Evolução — desde quando a conta de passagens vale", () =
     // 22h30 do dia 1 em São Paulo já é dia 2 em UTC.
     const texto = pintaDesde("2026-07-01T22:30:00-03:00");
     expect(texto).toContain(
-      "Casos que precisaram de uma pessoa—Este registro começou em 02/07/2026. Para ver a taxa, escolha um período a partir dessa data.",
+      "Casos que precisaram de uma pessoa—A contagem de passagens para uma pessoa começou em 02/07/2026. Para ver a taxa, escolha um período a partir dessa data.",
     );
   });
 
   it("período inteiro anterior ao registro: traço, nunca 0", () => {
     expect(pintaDesde("2026-07-04T00:00:00+00:00")).toContain(
-      "Casos que precisaram de uma pessoa—Neste período este registro ainda não existia.",
+      "Casos que precisaram de uma pessoa—Neste período, as passagens para uma pessoa ainda não eram registradas.",
     );
   });
 
   it("registro que começou no primeiro dia do período: a taxa e desde quando ela conta", () => {
     const texto = pintaDesde("2026-07-01T15:00:00+00:00");
     expect(texto).toContain("20 a cada 100");
-    expect(texto).toContain("Contado desde 01/07/2026. Antes disso, este registro não existia.");
+    expect(texto).toContain("Contado desde 01/07/2026. Antes disso, as passagens para uma pessoa não eram registradas.");
   });
 
   it("o cartão não promete que a conversa conta uma vez só", () => {
@@ -210,10 +210,10 @@ describe("Painel de Evolução — desde quando a conta de passagens vale", () =
   it.each([null, undefined, "2026-07-01T00:00:00+00:00"])("%s: a taxa, sem aviso", (desde) => {
     const texto = pintaDesde(desde);
     expect(texto).toContain("20 a cada 100");
-    expect(texto).not.toMatch(/este registro/i);
+    expect(texto).not.toMatch(/começou em|Contado desde|não eram registradas/);
   });
 
   it("em inglês, frase e data saem em inglês", () => {
-    expect(pintaDesde("2026-07-02T09:00:00Z", "en")).toContain("This record began on 7/2/2026.");
+    expect(pintaDesde("2026-07-02T09:00:00Z", "en")).toContain("The count of handoffs to a person started on 7/2/2026.");
   });
 });

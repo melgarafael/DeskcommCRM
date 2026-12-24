@@ -30599,21 +30599,9 @@ grant  all    on public.passagens_de_atendimento to service_role;
 --     predicado de `ai_reply_drafts`, e é a razão de `conversation_id` viver
 --     dentro desta tabela.
 drop policy if exists tenant_isolation_passagens_de_atendimento_all on public.passagens_de_atendimento;
-drop policy if exists tenant_isolation_passagens_de_atendimento_select on public.passagens_de_atendimento;
-create policy tenant_isolation_passagens_de_atendimento_select
-  on public.passagens_de_atendimento
-  for select to authenticated
-  using (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'agent')
-    and exists (
-      select 1
-        from public.conversations c
-       where c.organization_id = passagens_de_atendimento.organization_id
-         and c.id = passagens_de_atendimento.conversation_id
-         and public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id)
-    )
-  );
+-- A policy de leitura (`tenant_isolation_passagens_de_atendimento_select`) nasce no bloco da
+-- migration 9799, com estas mesmas três condições resolvidas uma vez por consulta. Até lá, com
+-- a RLS ligada e sem policy, ninguém lê.
 
 -- ── Retenção: a tabela nasce com dono de piso ─────────────────────────────
 create or replace function public.fn_expurgar_passagens_vencidas(
@@ -99706,8 +99694,13 @@ create index if not exists passagens_por_data
 -- é `fn_can_view_conversation` escrita em conjunto, e NÃO pode sair: a policy de
 -- `conversations` admite também participante e colega de setor, que não leem o briefing.
 -- Gate: tests/invariants/passagens-policy-segue-a-conversa.test.ts.
-alter policy tenant_isolation_passagens_de_atendimento_select
+--
+-- Apagar e criar, e não `alter`: quando uma policy falta, o `update.sh` a refaz a partir do
+-- último `create` deste arquivo, e com `alter` ele traria de volta a versão linha a linha.
+drop policy if exists tenant_isolation_passagens_de_atendimento_select on public.passagens_de_atendimento;
+create policy tenant_isolation_passagens_de_atendimento_select
   on public.passagens_de_atendimento
+  for select to authenticated
   using (
     organization_id in (
       select m.org from public.fn_user_org_ids() as m(org)

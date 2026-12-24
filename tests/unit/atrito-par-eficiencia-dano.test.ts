@@ -482,19 +482,26 @@ describe("o número próprio da automação (#652)", () => {
 });
 
 describe("passagens para humano: de quem é o número e desde quando vale", () => {
-  const medida = (desde: string | null | undefined) =>
+  const medida = (desde: string | null | undefined, visaoRestrita = false) =>
     montarPares(
       { ...RAW, cliente: { ...RAW.cliente, passagens_registro_desde: desde as string | null } },
       undefined,
       (iso) => `<${iso}>`,
+      visaoRestrita,
     )
       .find((p) => p.chave === "automacao")!
       .danos.find((d) => d.chave === "pedidos_de_humano")!;
   const nota = (desde: string | null | undefined) => medida(desde).nota;
-  const BASE =
-    "Confiança perdida na automação. O atendente vê só as passagens das conversas que ele pode ver.";
+  const BASE = "Confiança perdida na automação.";
 
-  it("diz que o atendente vê só as passagens que pode ver; sem data, não avisa", () => {
+  it("só quem tem visão restrita lê que o número é parcial", () => {
+    expect(medida(null, true).nota).toBe(
+      `${BASE} O atendente vê só as passagens das conversas que ele pode ver.`,
+    );
+    expect(medida(null, false).nota).toBe(BASE);
+  });
+
+  it("sem data, não avisa", () => {
     expect(nota(null)).toBe(BASE);
     // Banco ainda não atualizado: a chave nem vem.
     expect(nota(undefined)).toBe(BASE);
@@ -502,7 +509,7 @@ describe("passagens para humano: de quem é o número e desde quando vale", () =
 
   it("registro que começou no meio do período: a nota termina com a data", () => {
     expect(nota("2026-07-10T12:00:00+00:00")).toBe(
-      `${BASE} Contado desde <2026-07-10T12:00:00+00:00>. Antes disso, este registro não existia.`,
+      `${BASE} Contado desde <2026-07-10T12:00:00+00:00>. Antes disso, as passagens para uma pessoa não eram registradas.`,
     );
   });
 
@@ -510,6 +517,6 @@ describe("passagens para humano: de quem é o número e desde quando vale", () =
     expect(formatarMedida(medida("2026-08-01T00:00:00+00:00"))).toBe("—");
     // O total parcial continua sendo um total.
     expect(formatarMedida(medida("2026-07-10T12:00:00+00:00"))).toBe("11");
-    expect(nota("2026-08-01T00:00:00+00:00")).toBe(`${BASE} Neste período este registro ainda não existia.`);
+    expect(nota("2026-08-01T00:00:00+00:00")).toBe(`${BASE} Neste período, as passagens para uma pessoa ainda não eram registradas.`);
   });
 });

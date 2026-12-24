@@ -189,12 +189,14 @@ const ESCOPO_PARCIAL = "Sobre as demandas encerradas no período.";
  * PRIMEIRA vez que este sistema de tradução atravessa a fronteira da API: até
  * aqui só telas liam `traduzir()`. O rótulo interpola números (regra `${...}`),
  * então cada `t()` cobre só a parte fixa da frase — o número nunca passa por
- * tradução. `formatarData` vem da rota, que sabe o idioma e o fuso da organização.
+ * tradução. `formatarData` vem da rota, que sabe o idioma e o fuso da organização;
+ * `visaoRestrita` também: diz se quem olha só recebe parte das passagens.
  */
 export function montarPares(
   raw: AtritoRaw,
   t: (texto: string) => string = (texto) => texto,
   formatarData: (iso: string) => string = (iso) => iso.slice(0, 10),
+  visaoRestrita = false,
 ): Par[] {
   const { cliente, empresa, eficiencia, escopo } = raw;
   const registroNaoExistia =
@@ -282,7 +284,7 @@ export function montarPares(
           unidade: "contagem",
           nota: [
             t("Confiança perdida na automação."),
-            t("O atendente vê só as passagens das conversas que ele pode ver."),
+            visaoRestrita && t("O atendente vê só as passagens das conversas que ele pode ver."),
             avisoDePassagens,
           ]
             .filter(Boolean)

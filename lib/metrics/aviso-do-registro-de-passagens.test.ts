@@ -5,7 +5,7 @@ import { avisoDaTaxaDePassagens, avisoDoRegistroDePassagens, taxaDePassagensVale
 const FIM = "2026-08-31T23:59:59.999Z";
 const t = (texto: string) => texto;
 const fmt = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "UTC" });
-const NAO_EXISTIA = "Neste período este registro ainda não existia.";
+const NAO_EXISTIA = "Neste período, as passagens para uma pessoa ainda não eram registradas.";
 
 describe("avisoDoRegistroDePassagens", () => {
   it("sem data, ou com a chave ausente (banco ainda não atualizado), não avisa", () => {
@@ -15,7 +15,7 @@ describe("avisoDoRegistroDePassagens", () => {
 
   it("registro que começou no meio do período: diz desde quando", () => {
     expect(avisoDoRegistroDePassagens("2026-08-01T00:00:00Z", FIM, fmt, t)).toBe(
-      "Contado desde 01/08/2026. Antes disso, este registro não existia.",
+      "Contado desde 01/08/2026. Antes disso, as passagens para uma pessoa não eram registradas.",
     );
   });
 
@@ -27,7 +27,7 @@ describe("avisoDoRegistroDePassagens", () => {
     expect(avisoDoRegistroDePassagens("2026-08-31T21:00:00-03:00", FIM, fmt, t)).toBe(NAO_EXISTIA);
     // E o contrário: como texto viria DEPOIS, mas é uma hora antes do fim.
     expect(avisoDoRegistroDePassagens("2026-09-01T01:59:59.999+03:00", FIM, fmt, t)).toBe(
-      "Contado desde 31/08/2026. Antes disso, este registro não existia.",
+      "Contado desde 31/08/2026. Antes disso, as passagens para uma pessoa não eram registradas.",
     );
   });
 });
@@ -40,7 +40,7 @@ describe("a taxa só vale com o período todo coberto pelo registro", () => {
   it("registro no meio do período: a taxa não vale, e o aviso diz a partir de quando escolher", () => {
     expect(taxaDePassagensVale(DESDE, "2026-08-09")).toBe(false);
     expect(aviso("2026-08-09", "2026-08-31")).toBe(
-      "Este registro começou em 10/08/2026. Para ver a taxa, escolha um período a partir dessa data.",
+      "A contagem de passagens para uma pessoa começou em 10/08/2026. Para ver a taxa, escolha um período a partir dessa data.",
     );
   });
 
@@ -52,7 +52,7 @@ describe("a taxa só vale com o período todo coberto pelo registro", () => {
   });
 
   it("registro começou depois da meia-noite do primeiro dia: a taxa vale, e o aviso diz desde quando conta", () => {
-    const contado = "Contado desde 10/08/2026. Antes disso, este registro não existia.";
+    const contado = "Contado desde 10/08/2026. Antes disso, as passagens para uma pessoa não eram registradas.";
     expect(aviso("2026-08-10", "2026-08-31")).toBe(contado);
     expect(aviso("2026-08-10", "2026-08-10", "2026-08-10T22:00:00+00:00")).toBe(contado);
     expect(aviso("2026-08-10", "2026-08-31", "2026-08-10T00:00:00+00:00")).toBeNull();
