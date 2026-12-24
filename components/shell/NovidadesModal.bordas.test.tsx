@@ -29,6 +29,11 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
 }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("@/lib/i18n/IdiomaProvider", () => ({ useIdioma: () => estado.idioma }));
+/** O aviso de atualização agendada. Padrão: respondido, sem aviso. */
+const consulta = vi.hoisted(() => ({ isPending: false, fetchStatus: "idle", isError: false }));
+vi.mock("@/hooks/system/useAtualizacaoAgendada", () => ({
+  useAtualizacaoAgendada: () => ({ ...consulta }),
+}));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...p}>
@@ -63,8 +68,15 @@ const ARQUIVO: ArquivoDeNovidades = {
   ],
 };
 
+/** A tela é olhada num quadro de animação: sem avançar um, nada abriria. */
+function quadro() {
+  act(() => {
+    vi.advanceTimersByTime(16);
+  });
+}
+
 function montar(props: Partial<React.ComponentProps<typeof NovidadesModal>> = {}) {
-  return render(
+  const tela = render(
     <NovidadesModal
       arquivo={ARQUIVO}
       versaoInstalada="1.5.0"
@@ -73,6 +85,8 @@ function montar(props: Partial<React.ComponentProps<typeof NovidadesModal>> = {}
       {...props}
     />,
   );
+  quadro();
+  return tela;
 }
 
 beforeEach(() => {
@@ -82,6 +96,7 @@ beforeEach(() => {
   });
   window.localStorage.clear();
   __zerarRegistroDasNovidadesParaTeste();
+  Object.assign(consulta, { isPending: false, fetchStatus: "idle", isError: false });
   estado.user = { id: "user-1", is_platform_admin: false, support: null };
   estado.activeOrg = { orgId: "org-1", name: "Loja", role: "viewer" };
   estado.idioma = "pt-BR";
@@ -206,6 +221,7 @@ describe("modal de novidades — o que aparece na tela", () => {
     rerender(
       <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} empresaConfiguradaEm={ANTIGA} />,
     );
+    quadro();
     expect(screen.queryByRole("dialog")).toBeNull();
     unmount();
     // Recarregar o documento zera o módulo; o registro é zerado como ele.
@@ -220,6 +236,7 @@ describe("modal de novidades — o que aparece na tela", () => {
     rerender(
       <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} empresaConfiguradaEm={ANTIGA} />,
     );
+    quadro();
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 });
@@ -230,6 +247,7 @@ describe("modal de novidades — a trava de MFA", () => {
     rerender(
       <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} empresaConfiguradaEm={ANTIGA} />,
     );
+    quadro();
     await act(async () => {
       await Promise.resolve();
     });
@@ -242,6 +260,7 @@ describe("modal de novidades — a trava de MFA", () => {
     rerender(
       <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={true} empresaConfiguradaEm={ANTIGA} />,
     );
+    quadro();
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 });

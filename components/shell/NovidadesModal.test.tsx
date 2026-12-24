@@ -39,6 +39,11 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
 }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("@/lib/i18n/IdiomaProvider", () => ({ useIdioma: () => "pt-BR" }));
+/** O aviso de atualização agendada. Padrão: respondido, sem aviso. */
+const consulta = vi.hoisted(() => ({ isPending: false, fetchStatus: "idle", isError: false }));
+vi.mock("@/hooks/system/useAtualizacaoAgendada", () => ({
+  useAtualizacaoAgendada: () => ({ ...consulta }),
+}));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...p}>
@@ -68,8 +73,15 @@ const ARQUIVO: ArquivoDeNovidades = {
   ],
 };
 
+/** A tela é olhada num quadro de animação: sem avançar um, nada abriria. */
+function quadro() {
+  act(() => {
+    vi.advanceTimersByTime(16);
+  });
+}
+
 function montar(props: Partial<React.ComponentProps<typeof NovidadesModal>> = {}) {
-  return render(
+  const tela = render(
     <NovidadesModal
       arquivo={ARQUIVO}
       versaoInstalada="1.5.0"
@@ -78,6 +90,8 @@ function montar(props: Partial<React.ComponentProps<typeof NovidadesModal>> = {}
       {...props}
     />,
   );
+  quadro();
+  return tela;
 }
 
 const CHAVE = chaveDasNovidadesVistas("user-1");
@@ -89,6 +103,7 @@ beforeEach(() => {
   });
   window.localStorage.clear();
   __zerarRegistroDasNovidadesParaTeste();
+  Object.assign(consulta, { isPending: false, fetchStatus: "idle", isError: false });
   sessao.user = { id: "user-1", is_platform_admin: false, support: null };
   sessao.activeOrg = { orgId: "org-1", name: "Loja", role: "viewer" };
 });
@@ -273,6 +288,7 @@ describe("o modal em instalação nova", () => {
     );
     const { rerender } = render(tela(true));
     rerender(tela(false));
+    quadro();
     expect(window.localStorage.getItem(CHAVE)).toBeNull();
   });
 
@@ -281,6 +297,57 @@ describe("o modal em instalação nova", () => {
     montar({ empresaConfiguradaEm: NOVA });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(window.localStorage.getItem(CHAVE)).toBe("1.9.0");
+  });
+});
+
+describe("o modal e o aviso da atualização agendada", () => {
+  const redesenhar = (rerender: (ui: React.ReactElement) => void) => {
+    rerender(
+      <NovidadesModal
+        arquivo={ARQUIVO}
+        versaoInstalada="1.5.0"
+        cadastroDeMfaPendente={false}
+        empresaConfiguradaEm={ANTIGA}
+      />,
+    );
+    quadro();
+  };
+
+  it("com o aviso pendente não abre nem grava; chegando sem aviso, abre", async () => {
+    Object.assign(consulta, { isPending: true, fetchStatus: "fetching" });
+    const { rerender } = montar();
+    // Passado o teto da espera: ela nem começou, então não há prazo correndo.
+    await passarUmQuadro(TETO_DA_ESPERA_MS + 1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.localStorage.getItem(CHAVE)).toBeNull();
+
+    Object.assign(consulta, { isPending: false, fetchStatus: "idle" });
+    redesenhar(rerender);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(window.localStorage.getItem(CHAVE)).toBe("1.5.0");
+  });
+
+  it.each([
+    ["erro na consulta", { isPending: false, fetchStatus: "idle", isError: true }],
+    ["rede parada", { isPending: true, fetchStatus: "paused" }],
+  ])("%s: não segura o modal", (_caso, estadoDaConsulta) => {
+    Object.assign(consulta, estadoDaConsulta);
+    montar();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("já aberto, uma nova consulta pendente não tira o modal da frente", () => {
+    Object.assign(consulta, { isError: true });
+    const { rerender } = montar();
+    Object.assign(consulta, { isPending: true, fetchStatus: "fetching", isError: false });
+    redesenhar(rerender);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("instalação nova grava a linha de base sem esperar o aviso", () => {
+    Object.assign(consulta, { isPending: true, fetchStatus: "fetching" });
+    montar({ empresaConfiguradaEm: null });
+    expect(window.localStorage.getItem(CHAVE)).toBe("1.5.0");
   });
 });
 
@@ -482,6 +549,7 @@ describe("o modal e o cadastro obrigatório de MFA", () => {
     rerender(
       <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} empresaConfiguradaEm={ANTIGA} />,
     );
+    quadro();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(window.localStorage.getItem(CHAVE)).toBeNull();
   });
@@ -506,6 +574,7 @@ describe("o modal com MFA pendente e remonte sem recarregar", () => {
     // O remonte relê a prop (agora `false`): quem segura é a carga desabilitada.
     render(tela(true)).unmount();
     render(tela(false));
+    quadro();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(window.localStorage.getItem(CHAVE)).toBeNull();
   });
@@ -518,6 +587,7 @@ describe("o modal com MFA pendente e remonte sem recarregar", () => {
 
     // A carga já está habilitada; só a trava do componente impede a gravação.
     render(tela(true));
+    quadro();
     expect(window.localStorage.getItem(CHAVE)).toBeNull();
   });
 });

@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
+import { useAtualizacaoAgendada } from "@/hooks/system/useAtualizacaoAgendada";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { destinosDaInterface } from "@/lib/navigation/interface";
 import {
@@ -146,8 +147,15 @@ type Ocupacao = "ocupada" | "liberada" | "desistiu";
  * A espera por uma tela livre. Outro diálogo modal aberto (o do agendador, uma
  * confirmação) ganha a vez: dois modais empilhados roubariam o foco um do outro.
  *
- * O `subscribe` cria o `MutationObserver` só enquanto há o que esperar, e o
- * desliga ao liberar, ao desmontar e ao estourar o teto de 30 s. As checagens
+ * A tela só é olhada num quadro de animação pedido pelo `subscribe`, nunca durante
+ * a renderização: a resposta do aviso de atualização faz o modal do agendador
+ * renderizar no mesmo lote que este, e o portal do Radix só monta no re-render
+ * seguinte ao layout effect. Quem olhasse o DOM renderizando veria a tela livre e
+ * empilharia os dois.
+ *
+ * Tela livre nesse quadro libera sem criar observador; ocupada, o
+ * `MutationObserver` existe só enquanto há o que esperar, e se desliga ao liberar,
+ * ao desmontar e ao estourar o teto de 30 s. As checagens
  * são agrupadas por quadro de animação: um diálogo que anima dispara dezenas de
  * mutações. `childList` só no `body` (os portais do Radix são filhos diretos
  * dele); só `data-state` é observado nos atributos.
@@ -171,50 +179,59 @@ class EsperaPorTelaLivre {
     if (!this.liberada && !this.desistiu && !haDialogoModalAberto()) this.liberada = true;
   }
 
-  getSnapshot = (): Ocupacao => {
-    this.avaliar();
-    return this.liberada ? "liberada" : this.desistiu ? "desistiu" : "ocupada";
-  };
+  getSnapshot = (): Ocupacao =>
+    this.liberada ? "liberada" : this.desistiu ? "desistiu" : "ocupada";
 
   getServerSnapshot = (): Ocupacao => "ocupada";
 
   subscribe = (avisar: () => void): (() => void) => {
-    this.avaliar();
     if (this.liberada || this.desistiu) return () => {};
 
-    // O prazo é contado da primeira espera, e não de cada nova assinatura.
-    this.limite ??= Date.now() + TETO_DA_ESPERA_MS;
     let quadro: number | null = null;
+    let teto: number | null = null;
+    let observador: MutationObserver | null = null;
 
     const encerrar = () => {
-      observador.disconnect();
-      window.clearTimeout(teto);
+      observador?.disconnect();
+      if (teto !== null) window.clearTimeout(teto);
       if (quadro !== null) window.cancelAnimationFrame(quadro);
       quadro = null;
     };
-    const observador = new MutationObserver(() => {
-      if (quadro !== null) return;
-      quadro = window.requestAnimationFrame(() => {
-        quadro = null;
-        this.avaliar();
-        if (this.liberada) encerrar();
-        avisar();
-      });
-    });
-    const teto = window.setTimeout(
-      () => {
-        this.desistiu = true;
-        encerrar();
-        avisar();
-      },
-      Math.max(0, this.limite - Date.now()),
-    );
 
-    observador.observe(document.body, { childList: true });
-    observador.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["data-state"],
-      subtree: true,
+    const observar = () => {
+      // O prazo é contado da primeira espera, e não de cada nova assinatura.
+      this.limite ??= Date.now() + TETO_DA_ESPERA_MS;
+      observador = new MutationObserver(() => {
+        if (quadro !== null) return;
+        quadro = window.requestAnimationFrame(() => {
+          quadro = null;
+          this.avaliar();
+          if (this.liberada) encerrar();
+          avisar();
+        });
+      });
+      teto = window.setTimeout(
+        () => {
+          this.desistiu = true;
+          encerrar();
+          avisar();
+        },
+        Math.max(0, this.limite - Date.now()),
+      );
+
+      observador.observe(document.body, { childList: true });
+      observador.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-state"],
+        subtree: true,
+      });
+    };
+
+    quadro = window.requestAnimationFrame(() => {
+      quadro = null;
+      this.avaliar();
+      if (this.liberada) avisar();
+      else observar();
     });
     return encerrar;
   };
@@ -242,7 +259,10 @@ const cliqueSemModificador = (e: React.MouseEvent): boolean =>
  *    voltar a cada recarga de quem navegou direto pelo link, sem clicar em
  *    "Entendi", e é exatamente quem mais vê a tela de novo.
  * 2. Só abre com a tela livre. Outro diálogo modal aberto ganha a vez; o
- *    `useSyncExternalStore` da espera reavalia quando ele fecha.
+ *    `useSyncExternalStore` da espera reavalia quando ele fecha. A espera só
+ *    começa depois que o aviso de atualização agendada respondeu (ou falhou, ou a
+ *    rede parou): o modal dele chega com essa resposta e tem a precedência. A
+ *    consulta é a mesma da faixa (`useAtualizacaoAgendada`), sem requisição nova.
  * 3. Não abre diante do cadastro obrigatório de MFA: a pessoa ainda não entrou.
  *    O `cadastroDeMfaPendente` é TRAVADO na primeira renderização, porque a Server
  *    Action do cadastro revalida a rota e o servidor passa a dizer "já
@@ -278,6 +298,9 @@ export function NovidadesModal({
   const t = useT();
   const idioma = useIdioma();
   const { user, activeOrg } = useAuth();
+  const { isPending, fetchStatus } = useAtualizacaoAgendada();
+  // Erro conta como resposta; rede parada não segura o modal para sempre.
+  const avisoRespondido = !isPending || fetchStatus === "paused";
   const [mfaPendente] = useState(() => cadastroDeMfaPendente);
   // Arquivo vazio também lê o armazenamento: é aí que a linha de base é gravada.
   const carga = cargaDaPagina(user.id, !cadastroDeMfaPendente && !user.support);
@@ -331,8 +354,10 @@ export function NovidadesModal({
   ]);
 
   // Só há o que esperar (e o observador só existe) quando há o que mostrar.
+  // O aviso só segura o COMEÇO da espera (a assinatura): uma nova consulta depois de
+  // um erro volta a ficar pendente, e não pode tirar o modal da frente de quem lê.
   const ocupacao = useSyncExternalStore(
-    selecao ? espera.subscribe : nuncaMuda,
+    selecao && avisoRespondido ? espera.subscribe : nuncaMuda,
     // Sem o que mostrar, nem se consulta a tela: a trava não pode soltar à toa.
     selecao ? espera.getSnapshot : espera.getServerSnapshot,
     espera.getServerSnapshot,
