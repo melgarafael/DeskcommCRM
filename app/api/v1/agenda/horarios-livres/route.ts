@@ -43,10 +43,10 @@ import {
   type CodigoDeRecusaDaConsulta,
 } from "@/lib/agenda/consulta";
 import { DURACAO_MAXIMA_MIN, DURACAO_MINIMA_MIN } from "@/lib/agenda/duracao-escolhida";
+import { lerJornadaDoBanco } from "@/lib/agenda/jornada";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { availabilityScheduleSchema } from "@/lib/schemas/routing";
 
 const querySchema = z.object({
   event_type_id: z.string().uuid(),
@@ -126,14 +126,15 @@ export async function GET(req: NextRequest): Promise<Response> {
   // Quem ainda não tem linha de disponibilidade recebe a mesma resposta de quem
   // tem a jornada vazia: nada falhou, só não há horário publicado. Com 422, uma
   // pessoa nessa situação fazia o Quadro inteiro dizer que não carregou.
-  if (!consulta.ok && consulta.semCadastro) {
-    const vazia = availabilityScheduleSchema.parse({});
+  // A leitura sai de `lerJornadaDoBanco({})`, a mesma que a jornada vazia faz.
+  const vazia = !consulta.ok && consulta.semCadastro ? lerJornadaDoBanco({}) : null;
+  if (vazia?.ok) {
     return ok(
       {
         slots: [],
-        fuso_da_regra: vazia.timezone,
-        publicou_horarios: false,
-        fuso_suposto: true,
+        fuso_da_regra: vazia.jornada.timezone,
+        publicou_horarios: vazia.publicouHorarios,
+        fuso_suposto: vazia.fusoSuposto,
         fontes_defasadas: [],
         google_cobertura_parcial: false,
         agenda_externa_nunca_lida: false,
