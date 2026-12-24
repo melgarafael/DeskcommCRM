@@ -503,9 +503,15 @@ describe("salvarRascunhoDaVersao — a gravação não concluiu", () => {
     const RESERVA = { reserve_provider: "openai", reserve_model: "gpt-5-mini" };
     const SEM_RESERVA = { reserve_provider: null, reserve_model: null };
     const NUMERO = semErro({ version_number: 4 });
+    const LISTA = [{ id: VERSAO, version_number: 4, status: "published" }];
+    const ANTIGA = "d4d4d4d4-0000-4000-8000-000000000004";
+    const SEM_PUBLICADA = [
+      { id: VERSAO, version_number: 2, status: "superseded" },
+      { id: ANTIGA, version_number: 4, status: "superseded" },
+    ];
 
     it("a publicada tem reserva: o rascunho novo grava as duas colunas", async () => {
-      const db = banco({ agente: COM_PUBLICADA, leituraDaVersao: [semErro(RESERVA), NUMERO] });
+      const db = banco({ agente: COM_PUBLICADA, versoes: LISTA, leituraDaVersao: [semErro(RESERVA), NUMERO] });
       const r = await salvarRascunhoDaVersao(db as never, salvar);
 
       expect(r).toMatchObject({ ok: true, data: { criada: true } });
@@ -513,7 +519,7 @@ describe("salvarRascunhoDaVersao — a gravação não concluiu", () => {
     });
 
     it("lê a reserva da versão publicada, presa à organização e ao assistente", async () => {
-      const db = banco({ agente: COM_PUBLICADA, leituraDaVersao: [semErro(RESERVA), NUMERO] });
+      const db = banco({ agente: COM_PUBLICADA, versoes: LISTA, leituraDaVersao: [semErro(RESERVA), NUMERO] });
       await salvarRascunhoDaVersao(db as never, salvar);
 
       expect(db.consultas).toContainEqual({
@@ -523,13 +529,33 @@ describe("salvarRascunhoDaVersao — a gravação não concluiu", () => {
     });
 
     it("a publicada não tem reserva: as duas colunas ficam nulas", async () => {
-      const db = banco({ agente: COM_PUBLICADA, leituraDaVersao: [semErro(SEM_RESERVA), NUMERO] });
+      const db = banco({ agente: COM_PUBLICADA, versoes: LISTA, leituraDaVersao: [semErro(SEM_RESERVA), NUMERO] });
       await salvarRascunhoDaVersao(db as never, salvar);
 
       expect(db.criadas).toEqual([expect.objectContaining(SEM_RESERVA)]);
     });
 
-    it("sem versão publicada: as duas colunas ficam nulas", async () => {
+    it("sem versão publicada: o rascunho novo herda a reserva da última versão", async () => {
+      const db = banco({ versoes: SEM_PUBLICADA, leituraDaVersao: [semErro(RESERVA), NUMERO] });
+      await salvarRascunhoDaVersao(db as never, salvar);
+
+      expect(db.criadas).toEqual([expect.objectContaining(RESERVA)]);
+      expect(db.consultas).toContainEqual({
+        colunas: "reserve_provider, reserve_model",
+        filtros: { id: ANTIGA, organization_id: ORG, agent_id: AGENTE },
+      });
+    });
+
+    it("sem versão publicada e a leitura da última não respondeu: nada é gravado", async () => {
+      const db = banco({ versoes: SEM_PUBLICADA, leituraDaVersao: [FALHOU, NUMERO] });
+      const r = await salvarRascunhoDaVersao(db as never, salvar);
+
+      expect(r).toEqual({ ok: false, error: "internal_error" });
+      expect(db.criadas).toEqual([]);
+      esperaACausaNoLog("salvar_rascunho.ler_reserva");
+    });
+
+    it("sem versão nenhuma: as duas colunas ficam nulas", async () => {
       const db = banco({ leituraDaVersao: [NUMERO] });
       await salvarRascunhoDaVersao(db as never, salvar);
 
@@ -537,7 +563,7 @@ describe("salvarRascunhoDaVersao — a gravação não concluiu", () => {
     });
 
     it("a leitura da reserva não respondeu: sai `internal_error`, e nada é gravado", async () => {
-      const db = banco({ agente: COM_PUBLICADA, leituraDaVersao: [FALHOU, NUMERO] });
+      const db = banco({ agente: COM_PUBLICADA, versoes: LISTA, leituraDaVersao: [FALHOU, NUMERO] });
       const r = await salvarRascunhoDaVersao(db as never, salvar);
 
       expect(r).toEqual({ ok: false, error: "internal_error" });

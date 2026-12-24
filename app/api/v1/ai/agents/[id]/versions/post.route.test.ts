@@ -33,7 +33,14 @@ const PUBLICADA = "44444444-4444-4444-8444-444444444444";
 
 type Resposta = { data: unknown; error: unknown };
 
-function banco(publicada: string | null, reserva: Resposta) {
+const ANTIGA = "55555555-5555-4555-8555-555555555555";
+const LISTA = [{ id: PUBLICADA, version_number: 4, status: "published" }];
+const SEM_PUBLICADA = [
+  { id: PUBLICADA, version_number: 2, status: "superseded" },
+  { id: ANTIGA, version_number: 4, status: "superseded" },
+];
+
+function banco(publicada: string | null, reserva: Resposta, versoes: Resposta = { data: LISTA, error: null }) {
   const criadas: Array<Record<string, unknown>> = [];
   const consultas: Array<{ colunas: string; filtros: Record<string, unknown> }> = [];
   vi.mocked(createAdminClient).mockReturnValue({
@@ -61,6 +68,7 @@ function banco(publicada: string | null, reserva: Resposta) {
         return consulta.colunas === "version_number" ? { data: { version_number: 4 }, error: null } : reserva;
       };
       c.single = async () => ({ data: { id: "nova" }, error: null });
+      c.then = (ok: (v: Resposta) => unknown) => Promise.resolve(versoes).then(ok);
       return c;
     },
   } as never);
@@ -107,8 +115,39 @@ describe("POST /api/v1/ai/agents/:id/versions — a reserva de modelo", () => {
     expect(db.criadas).toEqual([expect.objectContaining(SEM_RESERVA)]);
   });
 
-  it("sem versão publicada: as duas colunas ficam nulas", async () => {
-    const db = banco(null, { data: null, error: null });
+  it("com um rascunho aberto mais novo, a reserva continua vindo da publicada", async () => {
+    const db = banco(PUBLICADA, { data: RESERVA, error: null }, {
+      data: [...LISTA, { id: ANTIGA, version_number: 5, status: "draft" }],
+      error: null,
+    });
+
+    expect((await criar()).status).toBe(201);
+    expect(db.consultas).toContainEqual({
+      colunas: "reserve_provider, reserve_model",
+      filtros: { id: PUBLICADA, organization_id: ORG, agent_id: AGENTE },
+    });
+  });
+
+  it("sem versão publicada: herda a reserva da última versão", async () => {
+    const db = banco(null, { data: RESERVA, error: null }, { data: SEM_PUBLICADA, error: null });
+
+    expect((await criar()).status).toBe(201);
+    expect(db.criadas).toEqual([expect.objectContaining(RESERVA)]);
+    expect(db.consultas).toContainEqual({
+      colunas: "reserve_provider, reserve_model",
+      filtros: { id: ANTIGA, organization_id: ORG, agent_id: AGENTE },
+    });
+  });
+
+  it("a lista de versões não respondeu: responde 500 e nada é gravado", async () => {
+    const db = banco(null, { data: null, error: null }, { data: null, error: { code: "57014", message: "timeout" } });
+
+    expect((await criar()).status).toBe(500);
+    expect(db.criadas).toEqual([]);
+  });
+
+  it("sem versão nenhuma: as duas colunas ficam nulas", async () => {
+    const db = banco(null, { data: null, error: null }, { data: [], error: null });
 
     expect((await criar()).status).toBe(201);
     expect(db.criadas).toEqual([expect.objectContaining(SEM_RESERVA)]);

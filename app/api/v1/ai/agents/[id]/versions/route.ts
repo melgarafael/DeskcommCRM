@@ -23,6 +23,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { avisaRascunhoPorAplicativo } from "@/lib/ai/agents/aviso-de-rascunho-por-aplicativo";
 import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
 import { versionCreateSchema } from "@/lib/ai/agents/validation";
+import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -128,11 +129,20 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     reserve_provider: null,
     reserve_model: null,
   };
-  if (agentCheck.publishedVersionId) {
+  const { data: versoes, error: erroDasVersoes } = await admin
+    .from("ai_agent_versions")
+    .select("id, version_number, status")
+    .eq("organization_id", organizationId)
+    .eq("agent_id", id)
+    .order("version_number", { ascending: false });
+  if (erroDasVersoes) return fail("internal_error", "Erro ao criar version.", 500, { requestId });
+  const { published, base } = escolherVersoesDaTela(versoes ?? [], agentCheck.publishedVersionId);
+  const origemDaReserva = published ?? base;
+  if (origemDaReserva) {
     const { data, error } = await admin
       .from("ai_agent_versions")
       .select("reserve_provider, reserve_model")
-      .eq("id", agentCheck.publishedVersionId)
+      .eq("id", origemDaReserva.id)
       .eq("organization_id", organizationId)
       .eq("agent_id", id)
       .maybeSingle();
