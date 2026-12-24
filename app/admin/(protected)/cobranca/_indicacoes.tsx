@@ -266,9 +266,15 @@ export function IndicacoesDaCobranca({
             <p className="text-sm text-muted-foreground">{t("Não foi possível carregar os repasses agora.")}</p>
           ) : null}
           {grupos.map((grupo) => {
-            const aPagar = grupo.aPagar.map((r) => formatCents(r.comissaoCents, r.moeda)).join(" · ");
-            const pagoNesteMes = grupo.repasses
-              .filter((r) => r.estornadoEm === null && r.competencia === competenciaAtual)
+            const pagosNesteMes = grupo.repasses.filter(
+              (r) => r.estornadoEm === null && r.competencia === competenciaAtual,
+            );
+            // Um repasse vigente fecha o mês naquela moeda, como o botão "Mês já pago".
+            const aPagar = grupo.aPagar
+              .filter((r) => !pagosNesteMes.some((pago) => pago.moeda === r.moeda))
+              .map((r) => formatCents(r.comissaoCents, r.moeda))
+              .join(" · ");
+            const pagoNesteMes = pagosNesteMes
               .map((r) => formatCents(r.valorCents, r.moeda))
               .join(" · ");
             const totalPago = grupo.totalPago.map((r) => formatCents(r.valorCents, r.moeda)).join(" · ");

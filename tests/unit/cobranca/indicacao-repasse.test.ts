@@ -154,6 +154,11 @@ describe("agruparPorIndicadora — 'a pagar neste mês' separado do 'já pago'",
     expect(orfao!.repasses.map((r) => r.id)).toEqual(["r-5"]);
   });
 
+  it("⭐ a indicação de uma indicadora excluída não abre grupo a pagar", () => {
+    const grupos = agruparPorIndicadora([{ ...indicacoes[0]!, indicadoraExcluida: true }], []);
+    expect(grupos).toEqual([]);
+  });
+
   it("totalPagoPorMoeda não soma moedas diferentes e ignora estorno", () => {
     expect(
       totalPagoPorMoeda([

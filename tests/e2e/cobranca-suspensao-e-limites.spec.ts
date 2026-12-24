@@ -340,6 +340,7 @@ test("#6464 — o dono marca o repasse da indicação, estorna, marca de novo, e
     await cartao.getByLabel("Valor pago").fill("20,00");
     await cartao.getByRole("button", { name: "Marcar como pago" }).click();
     await expect(numero("Já pago neste mês")).toContainText("20,00");
+    await expect(numero("A pagar neste mês")).toHaveText("—");
     await expect(cartao.getByRole("button", { name: "Mês já pago" })).toBeDisabled();
     expect(await repasses()).toMatchObject([
       { organization_id: indicadora, valor_cents: 2_000, moeda: "BRL", marcado_por: dono.id, estornado_em: null },
@@ -350,6 +351,7 @@ test("#6464 — o dono marca o repasse da indicação, estorna, marca de novo, e
     await cartao.getByRole("button", { name: "Estornar" }).click();
     await expect(cartao.getByText("Estornado", { exact: true })).toBeVisible();
     await expect(numero("Já pago neste mês")).toHaveText("—");
+    await expect(numero("A pagar neste mês")).toContainText("R$");
     await expect(cartao.getByRole("button", { name: "Marcar como pago" })).toBeEnabled();
     await cartao.getByLabel("Valor pago").fill("18,50");
     await cartao.getByRole("button", { name: "Marcar como pago" }).click();
@@ -371,6 +373,7 @@ test("#6464 — o dono marca o repasse da indicação, estorna, marca de novo, e
     await page.goto("/admin/cobranca?aba=indicacoes");
     await expect(cartao).toContainText("Indicadora excluída — o histórico continua visível.");
     await expect(cartao).toContainText("18,50");
+    await expect(page.getByRole("article").filter({ hasText: indicadora })).toHaveCount(0);
     expect((await repasses()).map((r) => r.organization_id)).toEqual([null, null]);
     await page.screenshot({ path: `${pasta}/04-indicadora-excluida-1280.png`, fullPage: true });
   } catch (erro) {

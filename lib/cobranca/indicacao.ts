@@ -494,6 +494,8 @@ export interface IndicacaoDaLista {
   indicada: IndicadaDoRelatorio;
   /** A assinatura da indicada, paga ou não, com a comissão. `null` = sem assinatura. */
   comissao: LinhaDaComissao | null;
+  /** `true` quando a empresa indicadora já foi excluída: não há a quem pagar. */
+  indicadoraExcluida?: boolean;
 }
 
 /**
@@ -552,6 +554,7 @@ export async function relatorioDasIndicacoes(
         cruaIndicadora?.display_name,
         cruaIndicadora?.created_by,
       ),
+      indicadoraExcluida: cruaIndicadora === undefined,
       indicada: doNome(linha.id, linha.display_name, linha.created_by),
       comissao: linhasDaComissao(
         [assinaturaDaCrua(linha)].filter((a): a is AssinaturaIndicada => a !== null),
@@ -829,7 +832,8 @@ export interface RepassesDaIndicadora {
  * O histórico não depende da empresa existir: repasse de uma indicadora que
  * saiu da lista de indicações (empresa excluída, `organization_id` null) ganha
  * um grupo próprio com o nome guardado na linha (`indicadora_nome`), sem
- * "a pagar" e sem formulário.
+ * "a pagar" e sem formulário. A indicação que ela deixou continua na tabela,
+ * mas não abre grupo: não há mais a quem pagar.
  */
 export function agruparPorIndicadora(
   indicacoes: readonly IndicacaoDaLista[],
@@ -837,6 +841,7 @@ export function agruparPorIndicadora(
 ): RepassesDaIndicadora[] {
   const grupos = new Map<string, IndicacaoDaLista[]>();
   for (const linha of indicacoes) {
+    if (linha.indicadoraExcluida) continue;
     const atuais = grupos.get(linha.indicadora.id) ?? [];
     atuais.push(linha);
     grupos.set(linha.indicadora.id, atuais);

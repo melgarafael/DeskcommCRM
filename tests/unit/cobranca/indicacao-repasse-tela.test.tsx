@@ -86,6 +86,19 @@ describe("aba Indicações — marcar repasse e ver histórico", () => {
     expect(screen.getByRole("button", { name: "Marcar como pago" })).toBeEnabled();
   });
 
+  it("⭐ o mês marcado como pago sai do 'a pagar', e o estorno o traz de volta", () => {
+    const valorDe = (rotulo: string) => screen.getByText(rotulo).nextElementSibling;
+    const dezembro = { ...repasseNovembro[0]!, competencia: "2026-12" };
+    montar([dezembro]);
+    expect(valorDe("A pagar neste mês")).toHaveTextContent(/^—$/);
+    expect(valorDe("Já pago neste mês")).toHaveTextContent("9,98");
+    cleanup();
+
+    montar([{ ...dezembro, estornadoEm: "2026-12-06T10:00:00Z", estornadoPor: ATOR }]);
+    expect(valorDe("A pagar neste mês")).toHaveTextContent("9,98");
+    expect(valorDe("Já pago neste mês")).toHaveTextContent(/^—$/);
+  });
+
   it("⭐ marca o mês com valor e data e envia o corpo certo para a rota", async () => {
     const u = userEvent.setup();
     montar(repasseNovembro);
