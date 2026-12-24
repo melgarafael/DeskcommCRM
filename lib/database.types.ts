@@ -7601,6 +7601,11 @@ export type Database = {
       crm_leads: {
         Row: {
           assigned_at: string | null;
+          billing_address: string | null;
+          billing_address_same_as_delivery: boolean;
+          billing_company_name: string | null;
+          billing_tax_id: string | null;
+          billing_to: string | null;
           closed_at: string | null;
           contact_id: string | null;
           created_at: string;
@@ -7677,6 +7682,11 @@ export type Database = {
           value_cents?: number | null;
           webhook_source_id?: string | null;
           won_reason?: string | null;
+          billing_address?: string | null;
+          billing_address_same_as_delivery?: boolean;
+          billing_company_name?: string | null;
+          billing_tax_id?: string | null;
+          billing_to?: string | null;
         };
         Update: {
           assigned_at?: string | null;
@@ -7716,6 +7726,11 @@ export type Database = {
           value_cents?: number | null;
           webhook_source_id?: string | null;
           won_reason?: string | null;
+          billing_address?: string | null;
+          billing_address_same_as_delivery?: boolean;
+          billing_company_name?: string | null;
+          billing_tax_id?: string | null;
+          billing_to?: string | null;
         };
         Relationships: [
           {
