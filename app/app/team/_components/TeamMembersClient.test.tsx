@@ -147,6 +147,18 @@ describe("TeamMembersClient — seletor de papel (G2-02)", () => {
   });
 });
 
+describe("TeamMembersClient — revogar acesso", () => {
+  it("o diálogo diz o que acontece com os contatos pessoais de quem sai", async () => {
+    const user = userEvent.setup();
+    renderClient();
+    await user.click(await screen.findByRole("button", { name: "Ações" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Revogar acesso" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "Os contatos pessoais dessa pessoa ficam sem dono, e gerente e administrador poderão desmarcá-los.",
+    );
+  });
+});
+
 /**
  * No celular a tabela vira cartão só por classes `max-md:` (ADR-0006, F4). O
  * jsdom não aplica media query: o que se mede aqui é o contrato das classes, e
