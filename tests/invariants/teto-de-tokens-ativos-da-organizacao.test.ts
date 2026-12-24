@@ -16,8 +16,8 @@
  *
  * O caso final cobre a conta que o unitário não alcança: a função nasce com
  * `revoke execute ... from public, anon, authenticated` (item 9 da doutrina) e,
- * ainda assim, TEM de disparar para o papel `authenticated` — que é quem insere
- * quando a tela emite um token. Se houvesse checagem de EXECUTE no disparo, o
+ * ainda assim, TEM de disparar para quem insere: o papel `service_role`, que grava
+ * o token emitido pela tela (migration 9794). Se houvesse checagem de EXECUTE no disparo, o
  * teto derrubaria a emissão inteira com permission denied em vez de recusar com
  * a mensagem.
  */
@@ -193,7 +193,7 @@ describe("teto de tokens ativos por organização (0415)", () => {
     expect(Number(visiveis[0]!.n)).toBeGreaterThanOrEqual(teto);
   });
 
-  it("authenticated sem EXECUTE ainda dispara o gatilho — e a recusa é o teto, não permission denied", async () => {
+  it("quem insere, sem EXECUTE, ainda dispara o gatilho — e a recusa é o teto, não permission denied", async () => {
     /**
      * Uma tentativa de INSERT como outro papel, numa transação PRÓPRIA: um erro
      * aborta a transação inteira (25P02), então os dois probes não podem
@@ -203,7 +203,8 @@ describe("teto de tokens ativos por organização (0415)", () => {
       const cliente = await pool.connect();
       try {
         await cliente.query("begin");
-        await cliente.query("set local role authenticated");
+        await cliente.query("revoke execute on function public.fn_teto_de_tokens_ativos() from service_role");
+        await cliente.query("set local role service_role");
         try {
           await cliente.query(
             `insert into public.api_tokens (organization_id, created_by, name, prefix, token_hash, scopes)
@@ -225,11 +226,9 @@ describe("teto de tokens ativos por organização (0415)", () => {
     const noTeto = await probe(ORG, "dsk_tpapel");
     expect(noTeto?.code, `esperava PT409 e veio ${noTeto?.code}: ${noTeto?.message}`).toBe("PT409");
 
-    // Controle: organização COM espaço, o mesmo papel passa pelo gatilho e só
-    // então cai na policy da RLS — prova que a recusa acima veio do teto.
+    // Controle: organização COM espaço, o mesmo papel passa — prova que a recusa
+    // acima veio do teto.
     const controle = await probe(ORG_OUTRA, "dsk_cpal");
-    expect(controle, "o controle não deveria passar: a RLS do papel sem JWT nega a linha").not.toBeNull();
-    expect(controle!.code).not.toBe("PT409");
-    expect(controle!.code, `esperava recusa de RLS, veio ${controle!.code}: ${controle!.message}`).toBe("42501");
+    expect(controle, `com espaço a emissão passa, e veio ${controle?.code}: ${controle?.message}`).toBeNull();
   });
 });
