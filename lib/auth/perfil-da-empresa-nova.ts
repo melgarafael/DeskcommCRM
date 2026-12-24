@@ -74,6 +74,7 @@ const PAIS_DO_FUSO: Record<string, string> = {
   "Europe/Lisbon": "PT",
   "Europe/Madrid": "ES",
   "Europe/Rome": "IT",
+  "Europe/Kyiv": "UA",
   "America/New_York": "US",
   "America/Los_Angeles": "US",
 };
@@ -93,6 +94,7 @@ const FUSO_DO_PAIS: Record<string, string> = {
   PT: "Europe/Lisbon",
   ES: "Europe/Madrid",
   IT: "Europe/Rome",
+  UA: "Europe/Kyiv",
 };
 
 /**
@@ -109,6 +111,7 @@ const MOEDA_DO_PAIS: Record<string, MoedaServida> = {
   ES: "EUR",
   IT: "EUR",
   PE: "PEN",
+  UA: "UAH",
 };
 
 /** `es-MX` → `MX`. Só a PRIMEIRA etiqueta com região, na ordem do navegador. */

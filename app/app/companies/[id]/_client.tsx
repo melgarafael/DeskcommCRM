@@ -21,6 +21,13 @@ import { AdicionarPessoaComContato } from "@/components/crm-b2b/AdicionarPessoaC
 import { EditarVinculo, type VinculoEmEdicao } from "@/components/crm-b2b/EditarVinculo";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
+import { CampoTipoDeEmpresa } from "@/components/crm-b2b/CampoTipoDeEmpresa";
+import {
+  perfilDoPais,
+  rotuloDoTipoGravado,
+  tipoDeEmpresa,
+  type TipoDeEmpresa,
+} from "@/lib/legal/perfil-do-pais";
 import { ROLE_RANK } from "@/lib/auth/types";
 
 interface Props {
@@ -79,6 +86,10 @@ export function CompanyDetailClient({ id }: Props) {
   const t = useT();
   const router = useRouter();
   const { user, activeOrg } = useAuth();
+  // Presente só onde o número da empresa não é CNPJ (Ucrânia).
+  const empresaDoPais = perfilDoPais(activeOrg?.country).empresa;
+  const registro = empresaDoPais.registro;
+  const [tipo, setTipo] = useState<TipoDeEmpresa>("legal_entity");
   const [data, setData] = useState<{
     company: Record<string, unknown>;
     people: Array<Record<string, unknown>>;
@@ -119,6 +130,7 @@ export function CompanyDetailClient({ id }: Props) {
   function abrirEdicao() {
     if (!data) return;
     setForm(formularioDaEmpresa(data.company));
+    setTipo(tipoDeEmpresa(data.company.legal_nature) ?? "legal_entity");
     setEditError(null);
     setEditOpen(true);
   }
@@ -130,6 +142,7 @@ export function CompanyDetailClient({ id }: Props) {
     // handler grava como coluna nula.
     const body: Record<string, unknown> = {};
     for (const campo of CAMPOS) body[campo] = form[campo] === "" ? null : form[campo];
+    if (registro) body.legal_nature = tipo;
     const res = await fetch(`/api/v1/companies/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -248,9 +261,11 @@ export function CompanyDetailClient({ id }: Props) {
           <p className="font-mono text-sm text-muted-foreground">{(c.cnpj as string) || "—"}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" onClick={() => void enrich()} disabled={enriching}>
-            {enriching ? t("Enriquecendo…") : t("Enriquecer CNPJ")}
-          </Button>
+          {registro ? null : (
+            <Button variant="outline" onClick={() => void enrich()} disabled={enriching}>
+              {enriching ? t("Enriquecendo…") : t("Enriquecer CNPJ")}
+            </Button>
+          )}
           {podeEditar ? (
             <Button variant="outline" onClick={abrirEdicao}>
               {t("Editar empresa")}
@@ -276,25 +291,38 @@ export function CompanyDetailClient({ id }: Props) {
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
             <dt className="text-muted-foreground">{t("Razão social")}</dt>
             <dd>{(c.legal_name as string) || "—"}</dd>
-            <dt className="text-muted-foreground">{t("Situação")}</dt>
-            <dd>{(c.registration_status as string) || "—"}</dd>
-            <dt className="text-muted-foreground">{t("Porte")}</dt>
-            <dd>{(c.company_size as string) || "—"}</dd>
-            <dt className="text-muted-foreground">CNAE</dt>
-            <dd>
-              {[c.main_cnae_code, c.main_cnae_description].filter(Boolean).join(" — ") || "—"}
-            </dd>
+            {registro ? (
+              <>
+                <dt className="text-muted-foreground">{t("Tipo de empresa")}</dt>
+                <dd>{t(rotuloDoTipoGravado(c.legal_nature))}</dd>
+              </>
+            ) : (
+              <>
+                <dt className="text-muted-foreground">{t("Situação")}</dt>
+                <dd>{(c.registration_status as string) || "—"}</dd>
+                <dt className="text-muted-foreground">{t("Porte")}</dt>
+                <dd>{(c.company_size as string) || "—"}</dd>
+                <dt className="text-muted-foreground">CNAE</dt>
+                <dd>
+                  {[c.main_cnae_code, c.main_cnae_description].filter(Boolean).join(" — ") || "—"}
+                </dd>
+              </>
+            )}
             <dt className="text-muted-foreground">{t("Endereço")}</dt>
             <dd>
               {[c.street, c.number, c.district, c.city, c.state, c.zip_code]
                 .filter(Boolean)
                 .join(", ") || "—"}
             </dd>
-            <dt className="text-muted-foreground">{t("Enriquecimento")}</dt>
-            <dd>
-              {(c.enrichment_status as string) || "—"}
-              {c.enrichment_error ? ` — ${c.enrichment_error}` : ""}
-            </dd>
+            {registro ? null : (
+              <>
+                <dt className="text-muted-foreground">{t("Enriquecimento")}</dt>
+                <dd>
+                  {(c.enrichment_status as string) || "—"}
+                  {c.enrichment_error ? ` — ${c.enrichment_error}` : ""}
+                </dd>
+              </>
+            )}
           </dl>
         </Card>
 
@@ -528,6 +556,7 @@ export function CompanyDetailClient({ id }: Props) {
             <DialogTitle>{t("Editar empresa")}</DialogTitle>
           </DialogHeader>
           <div className="grid max-h-[60vh] gap-3 overflow-y-auto py-2 pr-1">
+            {registro ? <CampoTipoDeEmpresa valor={tipo} onChange={setTipo} /> : null}
             <div className="grid gap-1.5">
               <Label>{t("Razão social")}</Label>
               <Input
@@ -545,10 +574,10 @@ export function CompanyDetailClient({ id }: Props) {
               />
             </div>
             <div className="grid gap-1.5">
-              <Label>CNPJ</Label>
+              <Label>{registro ? empresaDoPais.rotuloNumero : "CNPJ"}</Label>
               <Input
                 value={form.cnpj}
-                placeholder="00.000.000/0000-00"
+                placeholder={registro ? registro.exemplo(tipo) : "00.000.000/0000-00"}
                 maxLength={32}
                 onChange={(e) => setForm({ ...form, cnpj: e.target.value })}
               />
@@ -617,16 +646,18 @@ export function CompanyDetailClient({ id }: Props) {
                   onChange={(e) => setForm({ ...form, city: e.target.value })}
                 />
               </div>
+              {registro ? null : (
+                <div className="grid gap-1.5">
+                  <Label>UF</Label>
+                  <Input
+                    value={form.state}
+                    maxLength={2}
+                    onChange={(e) => setForm({ ...form, state: e.target.value })}
+                  />
+                </div>
+              )}
               <div className="grid gap-1.5">
-                <Label>UF</Label>
-                <Input
-                  value={form.state}
-                  maxLength={2}
-                  onChange={(e) => setForm({ ...form, state: e.target.value })}
-                />
-              </div>
-              <div className="grid gap-1.5">
-                <Label>CEP</Label>
+                <Label>{registro ? t(registro.rotuloCodigoPostal) : "CEP"}</Label>
                 <Input
                   value={form.zip_code}
                   maxLength={16}

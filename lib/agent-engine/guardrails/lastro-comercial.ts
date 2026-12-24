@@ -111,7 +111,7 @@ function valores(cru: string, daEmpresa = false, moedaDaOrg?: string): Set<strin
   // `extractPromises` recebe o cru: ela procura o numeral especial antes de normalizar.
   const texto = normalizarParaLeitura(cru);
   const lePen = moedaDaOrg === 'PEN';
-  const moedaDecimalPorPonto = lePen || moedaDaOrg === 'USD' || moedaDaOrg === 'MXN' ? moedaDaOrg : undefined;
+  const moedaDecimalPorPonto = lePen || moedaDaOrg === 'USD' || moedaDaOrg === 'MXN' || moedaDaOrg === 'UAH' ? moedaDaOrg : undefined;
   for (const p of extractPromises(cru, moedaDaOrg)) {
     switch (p.kind) {
       case 'price':
@@ -145,13 +145,13 @@ function valores(cru: string, daEmpresa = false, moedaDaOrg?: string): Set<strin
     for (const m of texto.matchAll(DECIMAL_SEM_MOEDA)) {
       const cents = parseReaisToCents(m[0], 'BRL');
       if (cents !== null)
-        for (const moeda of moedaDaOrg === 'AOA' ? ['BRL', 'EUR', 'AOA'] : ['BRL', 'EUR'])
+        for (const moeda of moedaDaOrg === 'AOA' || moedaDaOrg === 'UAH' ? ['BRL', 'EUR', moedaDaOrg] : ['BRL', 'EUR'])
           out.add(`price:${moeda}:${cents}`);
     }
-    if (moedaDaOrg === 'AOA')
+    if (moedaDaOrg === 'AOA' || moedaDaOrg === 'UAH')
       for (const m of texto.matchAll(DECIMAL_SEM_MOEDA_MILHAR_POR_ESPACO)) {
-        const cents = parseReaisToCents(m[0], 'AOA');
-        if (cents !== null) out.add(`price:AOA:${cents}`);
+        const cents = parseReaisToCents(m[0], moedaDaOrg);
+        if (cents !== null) out.add(`price:${moedaDaOrg}:${cents}`);
       }
     if (moedaDecimalPorPonto)
       for (const m of texto.matchAll(DECIMAL_POR_PONTO_SEM_MOEDA)) {

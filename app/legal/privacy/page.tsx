@@ -40,6 +40,7 @@ export default async function PrivacyPage() {
   // coluna `organizations.country`. Cada ramo é um literal em `t()`: chave de
   // dicionário nas duas direções, nunca frase montada em runtime.
   const ePortugal = (op.pais ?? "").trim().toUpperCase() === "PT";
+  const eUcrania = (op.pais ?? "").trim().toUpperCase() === "UA";
 
   return (
     <>
@@ -59,7 +60,7 @@ export default async function PrivacyPage() {
             ? t("O responsável pelo tratamento dos dados tratados aqui é")
             : t("O controlador dos dados tratados aqui é")}{" "}
           <strong>{operador}</strong>
-          {op.cnpj ? ` (${ePortugal ? "NIPC" : "CNPJ"} ${op.cnpj})` : ""} —{" "}
+          {op.cnpj ? ` (${ePortugal ? "NIPC" : eUcrania ? "ЄДРПОУ/РНОКПП" : "CNPJ"} ${op.cnpj})` : ""} —{" "}
           {ePortugal
             ? t(
                 "quem instalou e opera este sistema. Os autores do software não têm acesso a este servidor nem aos dados guardados nele, e não são responsáveis pelo tratamento nem operadores desses dados.",

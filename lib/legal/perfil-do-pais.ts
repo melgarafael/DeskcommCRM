@@ -68,6 +68,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { isValidEdrpou, isValidRnokpp, normalizaNumeroUa } from "@/lib/legal/documentos-ua";
 import { HOLIDAYS_BR_ISO } from "@/lib/lgpd/holidays-br";
 import { HOLIDAYS_PT_ISO } from "@/lib/lgpd/holidays-pt";
 
@@ -154,6 +155,46 @@ export interface EmpresaDoPais {
   rotuloNomeLegal: string;
   /** O rótulo da tela do número da empresa: "CNPJ", "NIPC". */
   rotuloNumero: string;
+  /**
+   * Presente quando o número da empresa do CLIENTE (tela Empresas) não é CNPJ:
+   * o cadastro passa a pedir o tipo de empresa, confere o documento do tipo e
+   * não consulta a BrasilAPI. Ausente = o caminho de sempre.
+   */
+  registro?: RegistroDeEmpresaDoPais;
+}
+
+export const TIPOS_DE_EMPRESA = ["legal_entity", "individual", "sole_proprietor"] as const;
+export type TipoDeEmpresa = (typeof TIPOS_DE_EMPRESA)[number];
+
+/**
+ * O tipo gravado em `companies.legal_nature`. A coluna é texto livre (no Brasil,
+ * a natureza jurídica que a BrasilAPI devolve): o que não é um dos tipos é `null`.
+ */
+export function tipoDeEmpresa(valor: unknown): TipoDeEmpresa | null {
+  return TIPOS_DE_EMPRESA.find((tipo) => tipo === valor) ?? null;
+}
+
+/** O nome de cada tipo na tela (chave de tradução). */
+export const ROTULO_DO_TIPO_DE_EMPRESA: Record<TipoDeEmpresa, string> = {
+  legal_entity: "Pessoa jurídica",
+  individual: "Pessoa física",
+  sole_proprietor: "Empresário individual (ФОП)",
+};
+
+/** O rótulo do tipo gravado, ou o travessão quando não há tipo. */
+export function rotuloDoTipoGravado(valor: unknown): string {
+  const tipo = tipoDeEmpresa(valor);
+  return tipo ? ROTULO_DO_TIPO_DE_EMPRESA[tipo] : "—";
+}
+
+export interface RegistroDeEmpresaDoPais {
+  /** `tipo` nulo (importação, API antiga): vale qualquer documento do país. */
+  valida(valor: string, tipo: TipoDeEmpresa | null): boolean;
+  normaliza(valor: string): string;
+  mensagemInvalido(tipo: TipoDeEmpresa | null): string;
+  /** Exemplo do campo, conforme o tipo escolhido. */
+  exemplo(tipo: TipoDeEmpresa): string;
+  rotuloCodigoPostal: string;
 }
 
 /**
@@ -523,6 +564,107 @@ const PERFIL_PT: PerfilDoPais = {
   ],
 };
 
+const DOCUMENTO_UA: DocumentoDoTitular = {
+  rotulo: "РНОКПП",
+  exemplo: "1234567890",
+  regra: "dígito de controle do РНОКПП",
+  mensagemInvalido: "РНОКПП inválido",
+  mensagemRepetido: "Já existe um contato com este РНОКПП.",
+  confereDigito: true,
+  // Na forma que `normalizaHeader` entrega: o NFD tira o breve de «й» e o trema de «ї».
+  apelidosDoCabecalho: ["рнокпп", "іпн", "інн"],
+  valida: isValidRnokpp,
+  normaliza: normalizaNumeroUa,
+};
+
+const REGISTRO_UA: RegistroDeEmpresaDoPais = {
+  valida(valor, tipo) {
+    if (tipo === "legal_entity") return isValidEdrpou(valor);
+    if (tipo === null) return isValidEdrpou(valor) || isValidRnokpp(valor);
+    return isValidRnokpp(valor);
+  },
+  normaliza: normalizaNumeroUa,
+  mensagemInvalido(tipo) {
+    if (tipo === "legal_entity") return "ЄДРПОУ inválido: confira os 8 dígitos.";
+    if (tipo === null) return "Número inválido: informe o ЄДРПОУ (8 dígitos) ou o РНОКПП (10 dígitos).";
+    return "РНОКПП inválido: confira os 10 dígitos.";
+  },
+  exemplo: (tipo) => (tipo === "legal_entity" ? "00000000" : "0000000000"),
+  rotuloCodigoPostal: "Código postal",
+};
+
+/**
+ * UCRÂNIA.
+ *
+ * ─── A citação ─────────────────────────────────────────────────────────────
+ *
+ * Lei da Ucrânia «Про захист персональних даних» № 2297-VI de 01.06.2010,
+ * art. 8, parte 2, item 3 (direito de acesso). Levantada por IA em 2026-12-23
+ * (material do Уповноважений з прав людини) e conferida em 2026-12-24, por quem
+ * contribuiu com este perfil, com o texto oficial em zakon.rada.gov.ua. Não é
+ * parecer jurídico: `revisadaPorIa` segue ligada para manter o aviso na tela.
+ * Prazo de resposta da lei: até 30 dias corridos, mais curto ou longo do que o
+ * interno conforme o calendário — confirmar com quem responde pelo documento.
+ */
+const PERFIL_UA: PerfilDoPais = {
+  codigo: "UA",
+  nome: "Ucrânia",
+  documento: DOCUMENTO_UA,
+  empresa: {
+    rotuloNomeLegal: "Razão social",
+    rotuloNumero: "Код ЄДРПОУ",
+    registro: REGISTRO_UA,
+  },
+  formulario: { usaCep: false, usaUf: false },
+  telefoneExemplo: "+380671234567",
+  idioma: "uk",
+  fusoDoSugerido: "Europe/Kyiv",
+  lei: {
+    nome: "Закон про захист персональних даних",
+    numero: "Lei da Ucrânia nº 2297-VI, de 01.06.2010",
+    artigo: "art. 8, parte 2, item 3",
+    revisada: true,
+    revisadaPorIa: true,
+    rotuloNoDocumento: "Direito exercido",
+  },
+  papel: {
+    // Os termos da própria lei: quem decide o tratamento e o responsável pela proteção.
+    controlador: "Володілець персональних даних",
+    encarregado: "Відповідальна особа із захисту персональних даних",
+  },
+  autoridadeDeSupervisao: {
+    nome: "Уповноважений Верховної Ради України з прав людини",
+    site: "https://www.ombudsman.gov.ua",
+  },
+  // Lista vazia de propósito: sob lei marcial os feriados não são dias de folga.
+  // Revisar quando a lei marcial terminar.
+  calendario: { feriados: [], rotulo: "dias úteis, sem feriados (lei marcial)" },
+  padroesDePii: [
+    {
+      // ANTES do РНОКПП: o telefone nacional também tem 10 dígitos.
+      tipo: "telefoneUA",
+      marcador: "[TELEFONE]",
+      fonte:
+        "(?:(?:\\+|\\b)38[\\s.-]?\\(?0\\d{2}|\\(0\\d{2}|\\b0\\d{2})\\)?[\\s.-]?\\d{3}[\\s.-]?\\d{2}[\\s.-]?\\d{2}\\b",
+      naoCobre:
+        "telefone sem o 0 inicial; um РНОКПП começado em 0 é redigido como telefone",
+    },
+    {
+      tipo: "iban",
+      marcador: "[IBAN]",
+      fonte: "\\bUA\\d{2}(?:\\s?\\d){25}\\b",
+      naoCobre: "IBAN de outro país",
+    },
+    {
+      tipo: "rnokpp",
+      marcador: "[РНОКПП]",
+      fonte: "\\b\\d{10}\\b",
+      naoCobre:
+        "passaporte e cartão de identidade; redige também qualquer outro número de 10 dígitos",
+    },
+  ],
+};
+
 /**
  * O PERFIL GENÉRICO — para quem atende um país que ainda não tem perfil
  * próprio (issue #5285, saída 2).
@@ -589,6 +731,7 @@ const PERFIL_GENERICO: PerfilDoPais = {
 export const PERFIS_DO_PAIS: Record<CodigoDePais, PerfilDoPais> = {
   BR: PERFIL_BR,
   PT: PERFIL_PT,
+  UA: PERFIL_UA,
   [PAIS_GENERICO]: PERFIL_GENERICO,
 };
 

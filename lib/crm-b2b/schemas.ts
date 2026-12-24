@@ -1,11 +1,15 @@
 import { z } from "zod";
 
+import { TIPOS_DE_EMPRESA } from "@/lib/legal/perfil-do-pais";
+
 export const enrichmentStatusSchema = z.enum(["pending", "processing", "completed", "failed"]);
 
 export const companyCreateSchema = z.object({
   legal_name: z.string().trim().min(1).max(500).optional().nullable(),
   trade_name: z.string().trim().min(1).max(500).optional().nullable(),
   cnpj: z.string().trim().max(32).optional().nullable(),
+  /** Só vale onde o país tem tipo de empresa (Ucrânia); nos outros o handler ignora. */
+  legal_nature: z.enum(TIPOS_DE_EMPRESA).optional().nullable(),
   email: z.string().trim().email().optional().nullable().or(z.literal("")),
   phone: z.string().trim().max(40).optional().nullable(),
   street: z.string().max(300).optional().nullable(),

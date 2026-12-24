@@ -1,3 +1,4 @@
+import { afirmaQueMarcouUk, anunciaVerificacaoDeAgendaUk } from './ucraniano';
 import { comercialExigeHumano, contemAssuntoComercialNaSaida, restricaoComercialBarra, trechoComercialNaSaida } from '@/lib/escalacao/assunto-comercial';
 import { assertAgentOperationPg, type AgentOperationContext } from '@/lib/ai/agents/operation';
 import { assertApprovedReplyPg, type ApprovedReplyContext } from '@/lib/ai/replies/delivery';
@@ -1141,7 +1142,7 @@ function semAcento(texto: string): string {
  */
 export function anunciaVerificacaoDeAgenda(body: string): boolean {
   const b = semAcento(body);
-  return AGENDA_STALL_PATTERN.test(b) || AGENDA_STALL_VER_PATTERN.test(b);
+  return AGENDA_STALL_PATTERN.test(b) || AGENDA_STALL_VER_PATTERN.test(b) || anunciaVerificacaoDeAgendaUk(body);
 }
 
 /**
@@ -1183,7 +1184,8 @@ export const agendaStallGate: Gate = {
     const stall = anunciaVerificacaoDeAgenda(ctx.body);
     const confirmedSemChecar =
       AGENDA_CONFIRMED_PATTERN.test(bodySemAcento) ||
-      AGENDA_CONFIRMADO_INVERTIDO_PATTERN.test(bodySemAcento);
+      AGENDA_CONFIRMADO_INVERTIDO_PATTERN.test(bodySemAcento) ||
+      afirmaQueMarcouUk(ctx.body);
     if (!stall && !confirmedSemChecar) return { pass: true };
     return {
       pass: false,

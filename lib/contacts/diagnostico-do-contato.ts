@@ -42,7 +42,9 @@
 import { z } from "zod";
 
 import { ROLE_RANK, type Role } from "@/lib/auth/types";
-import { formatCnpj, normalizeCnpj } from "@/lib/crm-b2b/normalize";
+import { normalizeCnpj } from "@/lib/crm-b2b/normalize";
+import { formataNumero, normalizaNumero } from "@/lib/crm-b2b/numero-da-empresa";
+import type { RegistroDeEmpresaDoPais } from "@/lib/legal/perfil-do-pais";
 import { aplicarLinksAlterados, type LinksDoContato } from "@/lib/leads/links-de-contato";
 
 export const CHAVES_DO_DIAGNOSTICO = {
@@ -113,6 +115,25 @@ export const cnpjSchema = z
   });
 
 /**
+ * O mesmo campo onde o país não usa CNPJ (Ucrânia). Sem `registro`, é o CNPJ de
+ * sempre: todo `registro?` deste arquivo é opcional por isso.
+ */
+function numeroSchema(registro?: RegistroDeEmpresaDoPais): typeof cnpjSchema {
+  if (!registro) return cnpjSchema;
+  return z
+    .string()
+    .max(TETO_DO_DIAGNOSTICO.cnpj)
+    .transform((v, ctx) => {
+      const normalizado = normalizaNumero(v.trim(), registro);
+      if (!normalizado) {
+        ctx.addIssue({ code: "custom", message: registro.mensagemInvalido(null) });
+        return z.NEVER;
+      }
+      return normalizado;
+    });
+}
+
+/**
  * O formato de cada chave. É o que a leitura aceita e o que uma escrita por
  * outro caminho (a ferramenta do agente) precisa validar antes de gravar.
  */
@@ -137,9 +158,10 @@ export type TextosDoDiagnostico = Record<CampoDeTexto, string>;
  */
 export function lerDiagnostico(
   customFields: Record<string, unknown> | null | undefined,
+  registro?: RegistroDeEmpresaDoPais,
 ): Diagnostico {
   const saida: Diagnostico = {};
-  const forma = diagnosticoSchema.shape;
+  const forma = { ...diagnosticoSchema.shape, cnpj: numeroSchema(registro).optional() };
   for (const campo of Object.keys(CHAVES_DO_DIAGNOSTICO) as (keyof typeof CHAVES_DO_DIAGNOSTICO)[]) {
     const bruto = customFields?.[CHAVES_DO_DIAGNOSTICO[campo]];
     if (bruto === undefined || bruto === null) continue;
@@ -152,10 +174,13 @@ export function lerDiagnostico(
 }
 
 /** Os textos que o formulário começa mostrando. O CNPJ vem com máscara. */
-export function textosDoDiagnostico(diagnostico: Diagnostico): TextosDoDiagnostico {
+export function textosDoDiagnostico(
+  diagnostico: Diagnostico,
+  registro?: RegistroDeEmpresaDoPais,
+): TextosDoDiagnostico {
   return {
     segmento: diagnostico.segmento ?? "",
-    cnpj: diagnostico.cnpj ? formatCnpj(diagnostico.cnpj) : "",
+    cnpj: diagnostico.cnpj ? formataNumero(diagnostico.cnpj, registro) : "",
     resumo: diagnostico.resumo ?? "",
     oferta: diagnostico.oferta ?? "",
     observacoes: diagnostico.observacoes ?? "",
@@ -163,9 +188,9 @@ export function textosDoDiagnostico(diagnostico: Diagnostico): TextosDoDiagnosti
 }
 
 /** O CNPJ digitado é recusado? Vazio não é erro: é "sem CNPJ". */
-export function cnpjInvalido(valor: string): boolean {
+export function cnpjInvalido(valor: string, registro?: RegistroDeEmpresaDoPais): boolean {
   const limpo = valor.trim();
-  return limpo !== "" && normalizeCnpj(limpo) === null;
+  return limpo !== "" && normalizaNumero(limpo, registro) === null;
 }
 
 /** O diagnóstico tem algum conteúdo para mostrar? */
@@ -197,10 +222,14 @@ export function autoriaDoUsuario(userId: string): string {
   return `usuario:${userId}`;
 }
 
-function valorParaGravar(campo: CampoDeTexto, textoDigitado: string): string | null {
+function valorParaGravar(
+  campo: CampoDeTexto,
+  textoDigitado: string,
+  registro?: RegistroDeEmpresaDoPais,
+): string | null {
   const limpo = textoDigitado.trim();
   if (!limpo) return null;
-  if (campo === "cnpj") return normalizeCnpj(limpo);
+  if (campo === "cnpj") return normalizaNumero(limpo, registro);
   return limpo.slice(0, TETO_DO_DIAGNOSTICO[campo]);
 }
 
@@ -221,6 +250,7 @@ export function aplicarDiagnostico(
   editado: TextosDoDiagnostico,
   autor: string,
   agora: Date = new Date(),
+  registro?: RegistroDeEmpresaDoPais,
 ): Record<string, unknown> {
   const saida: Record<string, unknown> = { ...(customFields ?? {}) };
   let mudouAutoria = false;
@@ -228,8 +258,8 @@ export function aplicarDiagnostico(
   for (const campo of CAMPOS_DE_TEXTO) {
     if (editado[campo].trim() === inicial[campo].trim()) continue;
     const chave = CHAVES_DO_DIAGNOSTICO[campo];
-    if (campo === "cnpj" && cnpjInvalido(editado.cnpj)) continue;
-    const valor = valorParaGravar(campo, editado[campo]);
+    if (campo === "cnpj" && cnpjInvalido(editado.cnpj, registro)) continue;
+    const valor = valorParaGravar(campo, editado[campo], registro);
     if (valor === null) delete saida[chave];
     else saida[chave] = valor;
     if (CAMPOS_QUE_DEFINEM_A_AUTORIA.includes(campo)) mudouAutoria = true;
@@ -484,6 +514,8 @@ export interface EdicaoDaAba {
   linksEditados: LinksDoContato;
   autor: string;
   agora?: Date;
+  /** A régua do número onde o país não usa CNPJ. */
+  registro?: RegistroDeEmpresaDoPais;
 }
 
 /**
@@ -508,5 +540,5 @@ export function gravacaoDaAba(
   edicao: EdicaoDaAba,
 ): Record<string, unknown> {
   const comLinks = aplicarLinksAlterados(relido, edicao.linksIniciais, edicao.linksEditados);
-  return aplicarDiagnostico(comLinks, edicao.inicial, edicao.editado, edicao.autor, edicao.agora);
+  return aplicarDiagnostico(comLinks, edicao.inicial, edicao.editado, edicao.autor, edicao.agora, edicao.registro);
 }

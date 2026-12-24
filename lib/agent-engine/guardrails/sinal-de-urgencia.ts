@@ -22,6 +22,7 @@
  * mensagem. O custo de falso positivo é um alerta a mais na Central, tolerável.
  */
 
+import { temUrgenciaUk } from "./ucraniano";
 const URGENCY_PATTERN = new RegExp(
   '\\b(urgente|urgencia|emergencia|socorro|risco de vida|perigo|perigoso)\\b|' +
     '\\bpeg(ou|ando)\\s+fogo\\b|\\bincendio\\b|\\bfuma[cç]a\\b|\\bcheiro de queimado\\b|' +
@@ -47,5 +48,5 @@ function normalize(body: string): string {
  */
 export function detectUrgencySignal(body: string): boolean {
   if (body.trim() === '') return false;
-  return URGENCY_PATTERN.test(normalize(body));
+  return URGENCY_PATTERN.test(normalize(body)) || temUrgenciaUk(body);
 }

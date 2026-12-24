@@ -41960,7 +41960,7 @@ create table if not exists public.companies (
     -- #3495: 12 posições de dígito ou LETRA maiúscula + 2 dígitos verificadores.
     -- O CNPJ alfanumérico da Receita (`12.ABC.345/01DE-35`) cabe aqui; o dígito
     -- em si quem confere é `isValidCnpj`, no código.
-    check (normalized_cnpj is null or normalized_cnpj ~ '^[0-9A-Z]{14}$')
+    check (normalized_cnpj is null or normalized_cnpj ~ '^([0-9A-Z]{14}|[0-9]{8}|[0-9]{10})$')
 );
 
 create index if not exists idx_companies_org_updated
@@ -106007,9 +106007,10 @@ create unique index if not exists agent_inbox_cliente_sem_resposta_na_queda_aber
 alter table public.companies
   drop constraint if exists companies_normalized_cnpj_digits;
 
+-- (migration 9800) e o número da empresa ucraniana: ЄДРПОУ (8) ou РНОКПП (10).
 alter table public.companies
   add constraint companies_normalized_cnpj_digits
-  check (normalized_cnpj is null or normalized_cnpj ~ '^[0-9A-Z]{14}$');
+  check (normalized_cnpj is null or normalized_cnpj ~ '^([0-9A-Z]{14}|[0-9]{8}|[0-9]{10})$');
 
 notify pgrst, 'reload schema';
 

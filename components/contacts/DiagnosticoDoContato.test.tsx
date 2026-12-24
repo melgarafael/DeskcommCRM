@@ -17,6 +17,8 @@ import type { Contact } from "@/lib/types/contacts";
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useLocaleDeData: () => undefined }));
 vi.mock("@/hooks/contacts/useUpdateContact", () => ({ useUpdateContact: () => useUpdate }));
+const pais = vi.hoisted(() => ({ atual: null as string | null }));
+vi.mock("@/hooks/auth/AuthProvider", () => ({ usePaisDaOrgAtiva: () => pais.atual }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
 // Salvar RELÊ a ficha antes do PATCH. Por padrão a releitura devolve o mesmo
@@ -53,6 +55,7 @@ function corpo(): Record<string, unknown> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  pais.atual = null;
   useUpdate.mutateAsync = mutateAsync;
   mutateAsync.mockResolvedValue({});
 });
@@ -113,6 +116,18 @@ describe("salvar o diagnóstico manda o custom_fields completo", () => {
     await user.click(screen.getByRole("button", { name: "Salvar diagnóstico" }));
 
     expect(corpo()).toEqual({ documento_cnpj: "11222333000181" });
+  });
+
+  it("na Ucrânia o campo é o Код ЄДРПОУ e grava os 8 dígitos", async () => {
+    pais.atual = "UA";
+    const user = userEvent.setup();
+    pintar(contato({}));
+
+    expect(screen.queryByLabelText("CNPJ")).toBeNull();
+    await user.type(screen.getByLabelText("Код ЄДРПОУ"), "32855961");
+    await user.click(screen.getByRole("button", { name: "Salvar diagnóstico" }));
+
+    expect(corpo()).toEqual({ documento_cnpj: "32855961" });
   });
 });
 

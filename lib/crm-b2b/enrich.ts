@@ -9,6 +9,7 @@ import {
   mapBrasilApiToCompanyFields,
 } from "@/lib/brasil-api/client";
 import { formatCnpj, normalizeCnpj } from "@/lib/crm-b2b/normalize";
+import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import { logger } from "@/lib/logger";
 
 type SB = SupabaseClient;
@@ -30,6 +31,11 @@ export async function enrichCompanyFromBrasilApi(
   opts: { organizationId: string; companyId: string; cnpj?: string | null },
 ): Promise<EnrichmentResult> {
   const { organizationId, companyId } = opts;
+
+  // Fora do Brasil o número não é CNPJ e NÃO pode sair daqui: o РНОКПП é dado
+  // pessoal. Nada é consultado nem gravado.
+  const perfil = await perfilDaOrganizacao(supabase, organizationId);
+  if (perfil.empresa.registro) return { status: "skipped" };
 
   const { data: row, error: loadErr } = await supabase
     .from("companies")
