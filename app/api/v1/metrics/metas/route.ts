@@ -242,6 +242,16 @@ export async function GET(req: NextRequest): Promise<Response> {
 
     let realizado: number;
     if (indicador === "valor_vendido") {
+      // The target is denominated in the organization's currency. A missing
+      // currency read cannot establish which deals contribute to that target.
+      if (moeda === null) {
+        return fail(
+          "internal_error",
+          t("Não consegui carregar a meta do mês — isto é uma falha de leitura, não a ausência de meta."),
+          500,
+          { requestId, details: { motivo: "moeda_da_organizacao_indisponivel" } },
+        );
+      }
       // A MESMA régua de janela da contagem, aplicada de novo sobre as linhas:
       // `won` + `closed_at` em `[from, to)`. O recorte por vendedor e por funil
       // é o da meta — nada de janela própria.
