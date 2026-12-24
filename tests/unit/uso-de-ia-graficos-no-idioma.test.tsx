@@ -83,7 +83,7 @@ function dicaDeTempo(): Array<[string, unknown]> {
 }
 
 /** O eixo do gráfico de tempo (largura 40 no componente). */
-function eixoDeTempo(): number[] {
+function eixoDeTempo(): string[] {
   const props = captura.eixos.find((p) => p.width === 40) as {
     tickFormatter: (value: number) => string;
   };
@@ -101,14 +101,14 @@ describe("gráficos de Uso e orçamento no idioma do painel (#7033)", () => {
     captura.idioma = "en-US";
     render(<UsageChart payload={payload()} />);
     expect(dicaDeTokens()).toEqual([["1,234,567", "Tokens"]]);
-    expect(dicaDeTempo()[0][0]).toBe("17.6 s");
+    expect(dicaDeTempo()[0]?.[0]).toBe("17.6 s");
     expect(eixoDeTempo()).toEqual(["1,235"]);
   });
 
   it("em português, continua tudo com ponto", () => {
     render(<UsageChart payload={payload()} />);
     expect(dicaDeTokens()).toEqual([["1.234.567", "Tokens"]]);
-    expect(dicaDeTempo()[0][0]).toBe("17,6 s");
+    expect(dicaDeTempo()[0]?.[0]).toBe("17,6 s");
     expect(eixoDeTempo()).toEqual(["1.235"]);
   });
 });
