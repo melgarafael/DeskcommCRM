@@ -48,6 +48,7 @@
  * A decisão continua pura; o desempate é da porta (`tomaPosse` em
  * `portasDoMenu`).
  */
+import { MOTIVO_PAUSA_HUMANA, MOTIVO_PAUSA_INTEGRACAO } from "@/lib/conversations/motivos-de-pausa";
 import { opcaoPeloNumero, type MenuSemIa, type OpcaoDoMenu } from "./modelo";
 
 /** A chave do estado dentro de `conversations.metadata`. */
@@ -261,9 +262,21 @@ export interface RetornoDoCliente {
  * por cima muda um dos três (a pausa pela tela ou por token troca
  * `last_handoff_reason`; a do atendimento manual, `last_handoff_at`; o teto de
  * respostas, o valor), e a marca deixa de bater: o menu para de ignorar o
- * silêncio e a conversa fica calada. Limite conhecido: uma pausa que repete o
- * MESMO motivo da passagem anterior, com o mesmo valor, não muda nada que a
- * linha guarde; distingui-la pediria o instante do silêncio, que a tabela não tem.
+ * silêncio e a conversa fica calada.
+ *
+ * Uma pausa explícita que encontra a linha já com o motivo de pausa não muda
+ * nada que a linha guarde; ela não chega a este ponto porque
+ * `lerRetornoDoCliente` nunca trata pausa explícita como silêncio do anterior.
+ *
+ * Limites conhecidos — os dois pedem o instante do silêncio, que a tabela não
+ * tem (#7004: carimbo "silenciado em" na conversa):
+ *   - a resposta de quem NÃO é o dono numa conversa já em `infinity` não
+ *     escreve nenhum dos três campos, e a marca continua batendo. Pior caso: o
+ *     menu se repete uma vez ou manda a conversa para a fila — a IA fica calada
+ *     o tempo todo;
+ *   - a corrida de milissegundos entre a leitura que o menu faz e o
+ *     `triggerHandoff`: uma pausa que caia nesse intervalo não é vista, e a
+ *     conversa vai para a fila ainda calada.
  */
 export function marcaDoSilencioHerdado(conversa: CarimbosDoAtendimento): string | null {
   const silencio = conversa.bot_silenced_until ?? null;
@@ -303,7 +316,14 @@ export function lerRetornoDoCliente(conversa: CarimbosDoAtendimento): RetornoDoC
     atendimento: conversa.service_started_at as string,
     primeiraMensagem: !estadoEDesteAtendimento && (saida === null || saida < inicio),
     estadoEDesteAtendimento,
-    silencioDoAnterior: passagem !== null && passagem < inicio,
+    // A pausa explícita (tela ou token) troca o motivo e conserva o
+    // `last_handoff_at` antigo: o carimbo da passagem sozinho a confundiria com
+    // a passagem do atendimento anterior, e o menu falaria por cima dela.
+    silencioDoAnterior:
+      passagem !== null &&
+      passagem < inicio &&
+      conversa.last_handoff_reason !== MOTIVO_PAUSA_HUMANA &&
+      conversa.last_handoff_reason !== MOTIVO_PAUSA_INTEGRACAO,
   };
 }
 

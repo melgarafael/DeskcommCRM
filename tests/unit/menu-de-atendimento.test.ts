@@ -92,6 +92,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { aplicarEfeitosPosEntrada, type EntradaDeMensagem } from "@/lib/channels/pos-entrada";
 import { logger } from "@/lib/logger";
+import { MOTIVO_PAUSA_HUMANA, MOTIVO_PAUSA_INTEGRACAO } from "@/lib/conversations/motivos-de-pausa";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import {
   CHAVE_NO_METADATA,
@@ -806,6 +807,28 @@ describe("o cliente que volta depois do atendimento fechado", () => {
     await passar(registro, { texto: "oi" });
     expect(enviados).toHaveLength(0);
     expect(linhaDaConversa(registro).bot_silenced_until).toBe("infinity");
+  });
+
+  it("⭐ PAUSA EXPLÍCITA no atendimento anterior, depois da passagem: na volta o menu não sai", async () => {
+    // A pausa (tela ou token) troca só o motivo e o valor; o `last_handoff_at`
+    // continua o da passagem antiga, anterior ao início deste atendimento. O
+    // carimbo sozinho a leria como silêncio da passagem, e o menu falaria por cima.
+    for (const motivo of [MOTIVO_PAUSA_HUMANA, MOTIVO_PAUSA_INTEGRACAO]) {
+      enviados.length = 0;
+      triggerHandoff.mockClear();
+      const registro = db({
+        menu: MENU_QUE_VOLTA,
+        escrita: { ...REABERTA, last_handoff_reason: motivo },
+        metadata: ESTADO_DO_ANTERIOR,
+      });
+      await passar(registro, { messageId: "msg-20", texto: "oi, voltei" });
+
+      expect(enviados, motivo).toHaveLength(0);
+      expect(estadoGravado(registro)?.estado, motivo).toBe("concluido");
+      expect(triggerHandoff, motivo).not.toHaveBeenCalled();
+      expect(linhaDaConversa(registro).bot_silenced_until, motivo).toBe("infinity");
+      expect(silencioFoiTirado(registro), motivo).toBe(false);
+    }
   });
 
   it("conversa reaberta que ficou com quem atendeu não recebe menu", async () => {
