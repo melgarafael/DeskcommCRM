@@ -16,4 +16,6 @@ A conta vale desde que a sua instalação passou a registrar cada passagem. Se o
 
 No Atrito, o atendente que não vê todas as conversas da empresa lê, ao lado do número, que ele conta só as passagens das conversas que pode ver.
 
+Nas três telas, a passagem de um contato marcado como pessoal conta só para quem o marcou. Por isso, duas pessoas podem ver números diferentes no mesmo período. Se quem marcou saiu da equipe, ela não conta para ninguém na tela, até que a gestão assuma ou desmarque o contato. A leitura por token de API conta todas.
+
 No celular, o campo "Até" da tela Evolução não sai mais da tela.

@@ -11,7 +11,9 @@ linha do registro `passagens_de_atendimento`, em `[p_desde, p_ate)`, sem dedupli
 pode ter mais de um) — nunca a soma de aviso
 (`agent_inbox_items`) e evento (`event_log`), que conta a mesma passagem mais de uma vez. Ainda podem
 diferir entre telas o período (dia UTC em Uso e Evolução, fuso da organização em Desempenho) e quem olha:
-no Atrito, o atendente vê só as passagens das conversas que ele pode ver.
+a passagem de contato pessoal conta só para quem o marcou, nas três telas e em qualquer papel (sem dono,
+porque a pessoa saiu da equipe ou a marca veio por token, não conta para ninguém na tela); a leitura por
+token conta todas; e no Atrito o atendente vê só as passagens das conversas que ele pode ver.
 
 Uso e Evolução mostram taxa sobre as mensagens recebidas; o Atrito mostra o total. Se a função devolver
 `registro_desde`, declare: antes dessa data a conta não existe, e taxa de período que começa antes dela
