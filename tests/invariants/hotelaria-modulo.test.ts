@@ -14,7 +14,10 @@ import { describe, expect, it } from "vitest";
 const container = process.env.TEST_DB_CONTAINER;
 if (!container) throw new Error("TEST_DB_CONTAINER required");
 const migrationPath = `supabase/migrations/${readdirSync("supabase/migrations").find((f) => f.endsWith("_9636_modulo_hotelaria.sql"))}`;
-const migration = readFileSync(migrationPath, "utf8");
+// A lista de colunas que a sessão lê é a da 9794, que redefine a provisionadora sem o endereço de recebimento.
+const migration = readFileSync(migrationPath, "utf8").replace("adaptador, path_token, mapeamento", "adaptador, mapeamento");
+const provisionadora = (sql: string) =>
+  /create or replace function public\.fn_hotelaria_provisionar\(\)[\s\S]*?\n\$f\$;/.exec(sql)?.[0];
 const a = "ab000000-0000-4000-8000-000000000001", b = "ab000000-0000-4000-8000-000000000002";
 const userA = "ab000000-0000-4000-8000-000000000011";
 const propA = "ab000000-0000-4000-8000-000000000021", propB = "ab000000-0000-4000-8000-000000000022";
@@ -59,6 +62,8 @@ const eventosDeA = `(select count(*) from public.event_log where organization_id
 describe("Hotelaria — SQL opcional e fronteira entre organizações", () => {
   it("a migration não cria tabela nenhuma sem instalar o módulo, reaplica sem erro e está no baseline", () => {
     expect(readFileSync("supabase/baseline.sql", "utf8")).toContain(migration.split("\n").slice(1).join("\n"));
+    const m9794 = readdirSync("supabase/migrations").find((f) => /_9794_/.test(f));
+    expect(provisionadora(readFileSync(`supabase/migrations/${m9794}`, "utf8"))).toBe(provisionadora(migration));
     expect(sql(`${migration}\nselect to_regclass('public.hotelaria_propriedades') is null and to_regclass('public.hotelaria_reservas') is null and to_regclass('public.hotelaria_recebimentos') is null;`, false)).toBe("t");
   });
 
@@ -80,8 +85,8 @@ describe("Hotelaria — SQL opcional e fronteira entre organizações", () => {
     expect(sql(`${recibos} ${asUser(userA, `select count(*) from public.hotelaria_recebimentos where organization_id='${b}';`)}`)).toBe("0");
   });
 
-  it("a sessão não lê segredo_cifrado, credenciais_cifradas nem amostra", () => {
-    for (const coluna of ["segredo_cifrado", "credenciais_cifradas", "amostra"]) {
+  it("a sessão não lê segredo_cifrado, credenciais_cifradas, path_token nem amostra", () => {
+    for (const coluna of ["segredo_cifrado", "credenciais_cifradas", "path_token", "amostra"]) {
       expect(sql(asUser(userA, denied(`perform ${coluna} from public.hotelaria_propriedades`)))).toBe("ok");
     }
     // Controle positivo: a coluna liberada a mesma sessão lê.

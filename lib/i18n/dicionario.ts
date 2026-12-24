@@ -12356,6 +12356,9 @@ export const DICIONARIO: Traducoes = {
     es: "La sincronización llegó al tope de una pasada. Haz clic en Continuar donde ibas para seguir desde el próximo contacto: lo que ya entró no se duplica.",
   },
   "Continuar de onde parou": { es: "Continuar donde ibas" },
+  "Reconecte o número usado na sincronização para continuar de onde parou.": {
+    es: "Vuelve a conectar el número usado en la sincronización para continuar donde ibas.",
+  },
   "Isto traz todos os contatos salvos no celular, inclusive os pessoais. Só mande campanha a quem autorizou receber.": {
     es: "Esto trae todos los contactos guardados en el celular, incluidos los personales. Solo envía campañas a quien autorizó recibirlas.",
   },

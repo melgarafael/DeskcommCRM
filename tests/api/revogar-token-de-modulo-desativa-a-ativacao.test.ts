@@ -14,24 +14,30 @@ const deps = vi.hoisted(() => ({
   desativar: vi.fn(),
   linha: vi.fn(),
   update: vi.fn(),
+  filtros: vi.fn(),
 }));
 
-vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: deps.support }));
+vi.mock("@/lib/impersonate/support", () => ({
+  requireSupportWrite: deps.support,
+  PERMANENT_ACCESS_MESSAGE: "só administrador direto",
+}));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: deps.role }));
 vi.mock("@/lib/audit", () => ({ audit: deps.audit }));
 vi.mock("@/lib/extensions/desativar-do-token", () => ({ desativarAtivacaoDoModulo: deps.desativar }));
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
     from: () => ({
       select: () => {
         const c: Record<string, unknown> = {};
-        c.eq = () => c;
+        c.eq = (coluna: string, valor: unknown) => (deps.filtros("select", coluna, valor), c);
         c.maybeSingle = deps.linha;
         return c;
       },
       update: (valores: unknown) => {
         deps.update(valores);
-        return { eq: async () => ({ error: null }) };
+        const c: Record<string, unknown> = { error: null };
+        c.eq = (coluna: string, valor: unknown) => (deps.filtros("update", coluna, valor), c);
+        return c;
       },
     }),
   }),
@@ -117,7 +123,24 @@ describe("POST /settings/api-tokens/[id]/revoke", () => {
     const res = await chamar();
     expect(res.status).toBe(200);
     expect(deps.desativar).not.toHaveBeenCalled();
-    expect(deps.update).toHaveBeenCalledTimes(1);
+    expect(deps.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ revoked_by: USER }));
+    // Pelo cliente de serviço, a organização da sessão vai no filtro da leitura e da escrita.
+    for (const op of ["select", "update"]) {
+      expect(deps.filtros).toHaveBeenCalledWith(op, "id", TOKEN);
+      expect(deps.filtros).toHaveBeenCalledWith(op, "organization_id", ORG);
+    }
+  });
+
+  it("acesso delegado de agência não revoga token", async () => {
+    deps.role.mockResolvedValue({
+      ok: true,
+      user: { id: USER, idioma: "pt-BR", support: { agency_id: "agencia", access_mode: "full" } },
+      org: { orgId: ORG },
+    });
+    const res = await chamar();
+    expect(res.status).toBe(403);
+    expect(deps.linha).not.toHaveBeenCalled();
+    expect(deps.update).not.toHaveBeenCalled();
   });
 
   it("acompanhamento de suporte não desativa módulo", async () => {

@@ -78,7 +78,10 @@ export function SyncPhoneContactsDialog({ open, onOpenChange }: Props) {
       capabilitiesOf((c.provider ?? DEFAULT_CHANNEL_PROVIDER) as ChannelProvider).phonebook &&
       c.status === "WORKING",
   );
-  const numero = escolhido ?? conectados[0]?.id ?? null;
+  const numero = resumo
+    ? escolhido
+    : (conectados.find((c) => c.id === escolhido)?.id ?? conectados[0]?.id ?? null);
+  const numeroDisponivel = conectados.some((c) => c.id === numero);
 
   function reset() {
     setEscolhido(null);
@@ -87,16 +90,25 @@ export function SyncPhoneContactsDialog({ open, onOpenChange }: Props) {
     setFalha(null);
   }
 
+  function mudarAbertura(v: boolean) {
+    if (!v) {
+      if (sincronizar.isPending) return;
+      reset();
+    }
+    onOpenChange(v);
+  }
+
   /**
    * Um clique = UMA passada da agenda, a partir de `retomada`. O
    * `proximo_offset` que a rota devolve vira o offset do clique seguinte — a
    * tela não guarda nada além dele, e nunca recomeça do zero escondido.
    */
   async function sincronizarAgora() {
-    if (!numero || sincronizar.isPending) return;
+    if (!numero || !numeroDisponivel || sincronizar.isPending) return;
     try {
       const r = await sincronizar.mutateAsync({ channelSessionId: numero, offset: retomada });
       setFalha(null);
+      setEscolhido(numero);
       setResumo(r);
       setRetomada(r.proximo_offset ?? 0);
       if (r.importados > 0) toast.success(`${r.importados} ${t("contato(s) sincronizado(s)")}`);
@@ -125,13 +137,7 @@ export function SyncPhoneContactsDialog({ open, onOpenChange }: Props) {
   const continuar = resumo?.truncado === true && resumo.proximo_offset !== null;
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(v) => {
-        if (!v) reset();
-        onOpenChange(v);
-      }}
-    >
+    <Dialog open={open} onOpenChange={mudarAbertura}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("Sincronizar agenda do celular")}</DialogTitle>
@@ -216,10 +222,10 @@ export function SyncPhoneContactsDialog({ open, onOpenChange }: Props) {
               </p>
             </div>
             <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={sincronizar.isPending}>
+              <Button type="button" variant="ghost" onClick={() => mudarAbertura(false)} disabled={sincronizar.isPending}>
                 {t("Cancelar")}
               </Button>
-              <Button type="submit" disabled={!numero || sincronizar.isPending || canais.isLoading}>
+              <Button type="submit" disabled={!numeroDisponivel || sincronizar.isPending || canais.isLoading}>
                 <ArrowsClockwise size={16} weight="bold" aria-hidden />
                 <span>{sincronizar.isPending ? t("Sincronizando…") : t("Sincronizar")}</span>
               </Button>
@@ -257,13 +263,23 @@ export function SyncPhoneContactsDialog({ open, onOpenChange }: Props) {
                 )}
               </p>
             )}
+            {continuar && !numeroDisponivel && (
+              <p role="alert" className="text-sm text-error-fg">
+                {t("Reconecte o número usado na sincronização para continuar de onde parou.")}
+              </p>
+            )}
             <DialogFooter>
               {continuar ? (
                 <>
-                  <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => mudarAbertura(false)}
+                    disabled={sincronizar.isPending}
+                  >
                     {t("Concluir")}
                   </Button>
-                  <Button type="button" onClick={sincronizarAgora} disabled={sincronizar.isPending}>
+                  <Button type="button" onClick={sincronizarAgora} disabled={!numeroDisponivel || sincronizar.isPending}>
                     <ArrowsClockwise size={16} weight="bold" aria-hidden />
                     <span>
                       {sincronizar.isPending ? t("Sincronizando…") : t("Continuar de onde parou")}
@@ -275,7 +291,7 @@ export function SyncPhoneContactsDialog({ open, onOpenChange }: Props) {
                   <Button type="button" variant="ghost" onClick={reset}>
                     {t("Sincronizar de novo")}
                   </Button>
-                  <Button type="button" onClick={() => onOpenChange(false)}>
+                  <Button type="button" onClick={() => mudarAbertura(false)}>
                     {t("Concluir")}
                   </Button>
                 </>
