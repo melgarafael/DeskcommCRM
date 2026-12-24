@@ -46,6 +46,7 @@ import { DURACAO_MAXIMA_MIN, DURACAO_MINIMA_MIN } from "@/lib/agenda/duracao-esc
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { availabilityScheduleSchema } from "@/lib/schemas/routing";
 
 const querySchema = z.object({
   event_type_id: z.string().uuid(),
@@ -121,6 +122,25 @@ export async function GET(req: NextRequest): Promise<Response> {
     // para exigir o tamanho certo livre em cada slot (issue #3709).
     duracaoMin: parsed.data.duracao_minutos ?? null,
   });
+
+  // Quem ainda não tem linha de disponibilidade recebe a mesma resposta de quem
+  // tem a jornada vazia: nada falhou, só não há horário publicado. Com 422, uma
+  // pessoa nessa situação fazia o Quadro inteiro dizer que não carregou.
+  if (!consulta.ok && consulta.semCadastro) {
+    const vazia = availabilityScheduleSchema.parse({});
+    return ok(
+      {
+        slots: [],
+        fuso_da_regra: vazia.timezone,
+        publicou_horarios: false,
+        fuso_suposto: true,
+        fontes_defasadas: [],
+        google_cobertura_parcial: false,
+        agenda_externa_nunca_lida: false,
+      },
+      { requestId },
+    );
+  }
 
   if (!consulta.ok) {
     // O consumidor desta rota é a TELA DO OPERADOR, então vai o motivo com o
