@@ -34,6 +34,7 @@ import { extFromMime, MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
 import { tipoCanonico } from "@/lib/messaging/media/tipo-canonico";
 import { validateOutboundMedia } from "@/lib/messaging/media/upload-validation";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
@@ -70,14 +71,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // o filtro explícito de organization_id, que vale nos dois ramos.
   const supabase = authz.supabase;
 
-  const { data: conv, error: convErr } = await supabase
-    .from("conversations")
-    .select("id")
-    .eq("id", conversationId)
-    .eq("organization_id", activeOrg.orgId)
-    .maybeSingle();
-  if (convErr) return fail("internal_error", t("Erro ao validar conversa."), 500, { requestId });
-  if (!conv) return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId: activeOrg.orgId, actor: authz.actor },
+    conversationId,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
 
   // Guard de DoS: o corpo nunca passa do teto, nem sem Content-Length.
   const corpo = await lerCorpoComTeto(req, MAX_MEDIA_BYTES + 1_048_576, {

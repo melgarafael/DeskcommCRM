@@ -21,6 +21,7 @@ let sessionError: { message: string; code: string } | null;
 let sessionStatus: string | null;
 let updates: Array<Record<string, unknown>>;
 let sessionFilters: Array<[string, unknown]>;
+let afterCandidateSelection: (() => void | Promise<void>) | null;
 
 function admin() {
   return {
@@ -73,6 +74,7 @@ function admin() {
       if (table !== "mensagens_agendadas") throw new Error(`Unexpected table: ${table}`);
       let patch: Record<string, unknown> | null = null;
       const filters: Record<string, unknown> = {};
+      const upperBounds: Array<[string, string]> = [];
       const query = {
         select: () => query,
         update: (values: Record<string, unknown>) => {
@@ -83,12 +85,18 @@ function admin() {
           filters[column] = value;
           return query;
         },
-        lte: () => query,
+        lte: (column: string, value: string) => {
+          upperBounds.push([column, value]);
+          return query;
+        },
         order: () => query,
         limit: () => query,
         or: () => query,
         then(resolve: (value: unknown) => unknown) {
-          if (appointment.status !== "agendada")
+          if (
+            appointment.status !== "agendada" ||
+            upperBounds.some(([column, value]) => Date.parse(String(appointment[column])) > Date.parse(value))
+          )
             return Promise.resolve({ data: [], error: null }).then(resolve);
           if (patch) {
             const claiming = typeof patch.claimed_until === "string";
@@ -103,7 +111,13 @@ function admin() {
             updates.push(patch);
             Object.assign(appointment, patch);
           }
-          return Promise.resolve({ data: [{ ...appointment }], error: null }).then(resolve);
+          const result = { data: [{ ...appointment }], error: null };
+          if (!patch && afterCandidateSelection) {
+            const after = afterCandidateSelection;
+            afterCandidateSelection = null;
+            return Promise.resolve(after()).then(() => result).then(resolve);
+          }
+          return Promise.resolve(result).then(resolve);
         },
       };
       return query;
@@ -137,12 +151,58 @@ beforeEach(() => {
   sessionStatus = "WORKING";
   updates = [];
   sessionFilters = [];
+  afterCandidateSelection = null;
   vi.mocked(autorizaCron).mockReturnValue(true);
   vi.mocked(createAdminClient).mockReturnValue(admin() as never);
   vi.mocked(sendMessageHandler).mockResolvedValue({ id: "message-1", status: "sent" } as never);
 });
 
 afterEach(() => vi.useRealTimers());
+
+describe("claiming a previously selected schedule", () => {
+  it("leaves a message pending if it was rescheduled for tomorrow before the claim", async () => {
+    const tomorrow = "2026-11-17T11:59:00.000Z";
+    afterCandidateSelection = () => {
+      appointment.scheduled_at = tomorrow;
+    };
+
+    const response = await tick();
+
+    expect(await response.json()).toMatchObject({ data: { processadas: 0, encaminhadas: 0 } });
+    expect(appointment).toMatchObject({ status: "agendada", claimed_until: null, scheduled_at: tomorrow });
+    expect(sendMessageHandler).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+
+    vi.setSystemTime(new Date(tomorrow));
+    expect((await tick()).status).toBe(200);
+    expect(sendMessageHandler).toHaveBeenCalledOnce();
+  });
+
+  it("does not send tomorrow's occurrence after another worker advances the same series", async () => {
+    Object.assign(appointment, {
+      recorrencia: "diaria",
+      inicio_local: "2026-11-16T11:59",
+      tz: "UTC",
+    });
+    const tomorrow = "2026-11-17T11:59:00.000Z";
+    afterCandidateSelection = async () => {
+      const response = await tick();
+      expect(await response.json()).toMatchObject({ data: { processadas: 1, encaminhadas: 1 } });
+    };
+
+    const response = await tick();
+
+    expect(await response.json()).toMatchObject({ data: { processadas: 0, encaminhadas: 0 } });
+    expect(appointment).toMatchObject({ status: "agendada", claimed_until: null, scheduled_at: tomorrow });
+    expect(sendMessageHandler).toHaveBeenCalledOnce();
+    expect(audit).toHaveBeenCalledOnce();
+
+    vi.setSystemTime(new Date(tomorrow));
+    expect((await tick()).status).toBe(200);
+    expect(sendMessageHandler).toHaveBeenCalledTimes(2);
+    expect(appointment.scheduled_at).toBe("2026-11-18T11:59:00.000Z");
+  });
+});
 
 describe("daily messages when Santiago skips midnight", () => {
   it.each([

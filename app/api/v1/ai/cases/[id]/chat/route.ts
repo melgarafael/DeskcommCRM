@@ -191,7 +191,12 @@ async function contexto(ctx: Ctx, requestId: string): Promise<{ response: Respon
   const db = await createClient();
   let visiveis: string[];
   try {
-    visiveis = await conversasVisiveisDosCasos(db, authz.org.orgId, { caseId });
+    visiveis = await conversasVisiveisDosCasos(
+      db,
+      authz.org.orgId,
+      { type: "user", id: authz.user.id },
+      { caseId },
+    );
   } catch (erro) {
     // Falha de leitura do recorte é falha FECHADA na ação: sem saber o que a
     // pessoa pode ver, a resposta não é "mostre tudo".

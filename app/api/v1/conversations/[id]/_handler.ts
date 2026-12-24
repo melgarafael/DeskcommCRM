@@ -41,6 +41,7 @@ import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { pedirSatisfacaoAoEncerrar } from "@/lib/atendimento/satisfacao";
 import { logger } from "@/lib/logger";
 import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
+import { COLUNAS_DA_MARCA, marcaPermite } from "@/lib/inbox/pessoal";
 import { conversaSemMensagemDireta } from "@/lib/inbox/travas-do-composer";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { roleAtLeast } from "@/lib/auth/types";
@@ -90,7 +91,7 @@ async function lerConversa(
   const { data, error } = await supabase
     .from("conversations")
     .select(
-      "id, organization_id, contact_id, channel_session_id, status, assigned_to_user_id, assignee_kind, service_revision, bot_silenced_until, metadata",
+      `id, organization_id, contact_id, channel_session_id, status, assigned_to_user_id, assignee_kind, service_revision, bot_silenced_until, metadata, ${COLUNAS_DA_MARCA}`,
     )
     .eq("id", conversationId)
     // ⚠️ O FILTRO DE ORGANIZAÇÃO É A ÚNICA BARREIRA no caminho do token: com
@@ -99,7 +100,10 @@ async function lerConversa(
     .eq("organization_id", ctx.organization_id)
     .maybeSingle();
   if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
-  if (!data) throw new ApiError(404, "not_found", undefined, ctx.requestId, "Conversa não encontrada.");
+  // Contato pessoal: só o dono da marca comanda a conversa, e o token nunca.
+  if (!data || !marcaPermite(ctx.actor, data)) {
+    throw new ApiError(404, "not_found", undefined, ctx.requestId, "Conversa não encontrada.");
+  }
   return data as unknown as LinhaDaConversa;
 }
 
