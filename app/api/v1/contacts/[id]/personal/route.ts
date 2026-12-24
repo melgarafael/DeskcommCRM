@@ -200,8 +200,8 @@ export async function POST(req: NextRequest, ctx: Context): Promise<Response> {
   }
   if (!contato) return fail("not_found", t("Contato não encontrado."), 404, { requestId });
 
-  // Idempotente na PROVA, não nos efeitos: quem já era pessoal não gera nova
-  // auditoria nem nova linha de timeline (recontar a história a cada clique
+  // Idempotente na PROVA, não nos efeitos: quem já era pessoal, e com dono,
+  // não gera nova auditoria nem nova linha de timeline (recontar a história a cada clique
   // duplicaria a prova sem fato novo) — mas os efeitos SEMPRE rodam, porque
   // são condicionais e viram no-op quando já aplicados. Sem isso, uma falha no
   // meio dos efeitos deixaria a prova pela metade para sempre: a retentativa
@@ -232,14 +232,15 @@ export async function POST(req: NextRequest, ctx: Context): Promise<Response> {
       .from("contacts")
       .update({ is_personal: true, personal_owner_user_id: donoNovo })
       .eq("organization_id", authz.organizationId)
-      .eq("id", id);
-    // Adotar vale só enquanto a ficha está sem dono: de duas pessoas ao mesmo tempo, uma fica com ela.
+      .eq("id", id)
+      .eq("is_personal", eraPessoal);
+    // A escrita vale só sobre o estado lido: de duas pessoas ao mesmo tempo, uma fica com a ficha.
     const { data, error: updateErro } = await (
       precisaAdotar ? escrita.is("personal_owner_user_id", null) : escrita
     )
       .select("id, display_name, is_personal, personal_owner_user_id")
       .maybeSingle();
-    if (precisaAdotar && !updateErro && !data) {
+    if (!updateErro && !data) {
       return fail("state_conflict", t("Não foi possível marcar o contato como pessoal."), 409, {
         requestId,
       });
@@ -585,7 +586,7 @@ export async function DELETE(req: NextRequest, ctx: Context): Promise<Response> 
     });
   }
 
-  const { data: desmarcado, error: updateErro } = await admin
+  const escrita = admin
     .from("contacts")
     // #4434: desmarcar ZERA a posse. Sem isso, o contato voltaria a ser
     // operacional carregando um dono de uma marca que não existe mais — e a
@@ -593,8 +594,18 @@ export async function DELETE(req: NextRequest, ctx: Context): Promise<Response> 
     .update({ is_personal: false, personal_owner_user_id: null })
     .eq("organization_id", authz.organizationId)
     .eq("id", id)
+    .eq("is_personal", true);
+  // O dono conferido acima tem de ser o dono na hora da escrita.
+  const { data: desmarcado, error: updateErro } = await (
+    dono === null ? escrita.is("personal_owner_user_id", null) : escrita.eq("personal_owner_user_id", dono)
+  )
     .select("id, display_name, is_personal, personal_owner_user_id")
     .maybeSingle();
+  if (!updateErro && !desmarcado) {
+    return fail("state_conflict", t("Não foi possível desmarcar o contato como pessoal."), 409, {
+      requestId,
+    });
+  }
   if (updateErro || !desmarcado) {
     return fail("internal_error", t("Não foi possível desmarcar o contato como pessoal."), 500, {
       requestId,

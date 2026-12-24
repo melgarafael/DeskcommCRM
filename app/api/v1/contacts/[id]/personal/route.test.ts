@@ -49,8 +49,8 @@ let leadsAbertos: Array<Record<string, unknown>>;
 let funilPadrao: { id: string } | null;
 let atividades: Array<Record<string, unknown>>;
 let falharUpdate = false;
-/** O que acontece no banco entre a leitura da rota e a escrita da adoção. */
-let aoFiltrarSemDono: () => void = () => {};
+/** O que outra pessoa faz na ficha entre a leitura da rota e a escrita. */
+let antesDaEscrita: () => void = () => {};
 
 const contexto = (id = CONTATO) => ({ params: Promise.resolve({ id }) });
 const req = () => new NextRequest(`http://localhost/api/v1/contacts/${CONTATO}/personal`, { method: "POST" });
@@ -68,7 +68,14 @@ function fakeQuery(tabela: string) {
         (c) => c.id === estado.filtros["id"] && c.organization_id === estado.filtros["organization_id"],
       );
       if (falharUpdate) return { data: null, error: { message: "boom" } };
-      if (!linha || (estado.semDono && linha.personal_owner_user_id)) return { data: null, error: null };
+      // Como no banco: a escrita só pega a linha que ainda casa com TODOS os filtros.
+      const casa =
+        linha &&
+        (!estado.semDono || !linha.personal_owner_user_id) &&
+        ["is_personal", "personal_owner_user_id"].every(
+          (k) => !(k in estado.filtros) || linha[k as keyof LinhaContato] === estado.filtros[k],
+        );
+      if (!casa) return { data: null, error: null };
       Object.assign(linha, estado.patch);
       return { data: { ...linha }, error: null };
     }
@@ -86,6 +93,7 @@ function fakeQuery(tabela: string) {
   const q = {
     select: () => q,
     update: (p: Record<string, unknown>) => {
+      if (tabela === "contacts") antesDaEscrita();
       estado.op = "update";
       estado.patch = p;
       return q;
@@ -101,10 +109,7 @@ function fakeQuery(tabela: string) {
     },
     in: () => q,
     is: (k: string, v: unknown) => {
-      if (k === "personal_owner_user_id" && v === null) {
-        estado.semDono = true;
-        aoFiltrarSemDono();
-      }
+      if (k === "personal_owner_user_id" && v === null) estado.semDono = true;
       return q;
     },
     order: () => q,
@@ -125,7 +130,7 @@ beforeEach(() => {
   funilPadrao = null;
   atividades = [];
   falharUpdate = false;
-  aoFiltrarSemDono = () => {};
+  antesDaEscrita = () => {};
   vi.mocked(loadAuthUser).mockResolvedValue(null);
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
@@ -229,12 +234,33 @@ describe("marcar contato como pessoal (spec 21, etapa 3)", () => {
 
   it("duas pessoas adotando ao mesmo tempo: a segunda recebe 409 e a posse fica com a primeira", async () => {
     Object.assign(contatos[CONTATO]!, { is_personal: true, personal_owner_user_id: null });
-    aoFiltrarSemDono = () => {
+    antesDaEscrita = () => {
       contatos[CONTATO]!.personal_owner_user_id = OUTRO;
     };
     const resposta = await POST(req(), contexto());
     expect(resposta.status).toBe(409);
     expect(contatos[CONTATO]!.personal_owner_user_id).toBe(OUTRO);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("duas pessoas marcando ao mesmo tempo: a segunda recebe 409 e a posse fica com a primeira", async () => {
+    antesDaEscrita = () => {
+      Object.assign(contatos[CONTATO]!, { is_personal: true, personal_owner_user_id: OUTRO });
+    };
+    const resposta = await POST(req(), contexto());
+    expect(resposta.status).toBe(409);
+    expect(contatos[CONTATO]!.personal_owner_user_id).toBe(OUTRO);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("a ficha sem dono desmarcada nesse meio-tempo não volta a ser pessoal", async () => {
+    Object.assign(contatos[CONTATO]!, { is_personal: true, personal_owner_user_id: null });
+    antesDaEscrita = () => {
+      contatos[CONTATO]!.is_personal = false;
+    };
+    const resposta = await POST(req(), contexto());
+    expect(resposta.status).toBe(409);
+    expect(contatos[CONTATO]!.is_personal).toBe(false);
     expect(audit).not.toHaveBeenCalled();
   });
 
@@ -290,6 +316,17 @@ describe("desmarcar segue o dono (#4434, doc 362 = A)", () => {
     expect(res.status).toBe(200);
     expect(contatos[CONTATO]!.is_personal).toBe(false);
     expect(contatos[CONTATO]!.personal_owner_user_id).toBeNull();
+  });
+
+  it("a ficha sem dono que ganhou dono nesse meio-tempo segue pessoal: 409", async () => {
+    pessoalDe(null);
+    antesDaEscrita = () => {
+      contatos[CONTATO]!.personal_owner_user_id = OUTRO;
+    };
+    const res = await DELETE(del(), contexto());
+    expect(res.status).toBe(409);
+    expect(contatos[CONTATO]).toMatchObject({ is_personal: true, personal_owner_user_id: OUTRO });
+    expect(audit).not.toHaveBeenCalled();
   });
 
   it("legado sem dono: o gerente desmarca, como antes da 9360", async () => {
