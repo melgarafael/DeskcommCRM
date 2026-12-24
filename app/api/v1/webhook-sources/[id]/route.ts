@@ -6,10 +6,12 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
+import { respostaDeRecusa } from "@/lib/api/recusa";
 import { ok, fail, noContent } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { autoriaDaMudanca } from "@/lib/operacao/autoria";
+import { destinoValido } from "@/lib/operacao/entradas-automaticas";
 import { updateWebhookSourceSchema } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -72,7 +74,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   const { data: existing, error: fetchErr } = await admin
     .from("webhook_sources")
     .select(
-      "id, authorize_ai_on_capture, update_existing_lead_on_capture, reuse_open_lead_on_capture, secret_encrypted, meta_page_id, meta_page_token_encrypted, meta_lead_retrieval",
+      "id, default_pipeline_id, default_stage_id, authorize_ai_on_capture, update_existing_lead_on_capture, reuse_open_lead_on_capture, secret_encrypted, meta_page_id, meta_page_token_encrypted, meta_lead_retrieval",
     )
     .eq("id", id)
     .eq("organization_id", activeOrg.orgId)
@@ -109,6 +111,26 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
       422,
       { requestId },
     );
+  }
+
+  // O destino que FICA gravado passa pela mesma régua do POST: funil da organização, etapa
+  // em uso desse funil. Trocar só um dos dois confere contra o outro, que já está na linha.
+  const { default_pipeline_id: funil, default_stage_id: etapa } = parsed.data;
+  if (funil !== undefined || etapa !== undefined) {
+    try {
+      await destinoValido(
+        {
+          supabase: admin,
+          organizationId: activeOrg.orgId,
+          actor: { type: "user", id: user.id, role: activeOrg.role },
+          requestId,
+        },
+        funil ?? (existing.default_pipeline_id as string),
+        etapa ?? (existing.default_stage_id as string),
+      );
+    } catch (err) {
+      return respostaDeRecusa(err, requestId);
+    }
   }
 
   // secret plaintext do input vira secret_encrypted (migration 0041); a coluna
@@ -319,7 +341,11 @@ export async function DELETE(_req: NextRequest, ctx: RouteCtx): Promise<Response
   if (fetchErr) return fail("internal_error", fetchErr.message, 500, { requestId });
   if (!existing) return fail("not_found", t("Fonte não encontrada."), 404, { requestId });
 
-  const { error: delErr } = await supabase.from("webhook_sources").delete().eq("id", id);
+  const { error: delErr } = await supabase
+    .from("webhook_sources")
+    .delete()
+    .eq("id", id)
+    .eq("organization_id", activeOrg.orgId);
   if (delErr) return fail("internal_error", delErr.message, 500, { requestId });
 
   void audit({

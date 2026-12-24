@@ -25,7 +25,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 
   try {
-    const r = await lerOperacaoDaSessao(authz.org.orgId, req.nextUrl.searchParams.get("dia"));
+    const r = await lerOperacaoDaSessao(authz.org.orgId, authz.user.id, req.nextUrl.searchParams.get("dia"));
     if (!r.ok) {
       return fail(
         "validation_failed",
