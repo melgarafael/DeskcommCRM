@@ -212,7 +212,7 @@ do CHANGELOG, e o `release.yml` o inclui no `git add`. O app lê a versão em ex
 que ela viu e a instalada (`lib/novidades/selecionar.ts`). Quem nunca viu o modal (primeiro acesso,
 navegador novo) recebe só a release cuja versão é igual à instalada, se ela existir no arquivo,
 sem limite de dias: instalações próprias atualizam com semanas de atraso. Isso vale apenas quando a
-organização terminou o onboarding (`organizations.onboarded_at`) antes do dia UTC da release; no
+organização terminou o onboarding (`organizations.onboarded_at`, em UTC) antes do dia da release; no
 mesmo dia, depois ou sem a data, é instalação nova e o modal não abre. Sem registro e sem nada a
 mostrar, a versão instalada é gravada em silêncio, para a atualização seguinte aparecer mesmo a quem
 pular versões. Se a versão instalada não tem novidades, nada aparece. Cada item aparece só se a tela

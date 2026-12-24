@@ -88,6 +88,8 @@ const SEM_ARMAZENAMENTO: Carga = { estado: "sem-armazenamento" };
  */
 class CargaDaPagina {
   private memo: Carga | null = null;
+  /** De cada pessoa: quem entra depois na mesma aba espera a tela livre desde o começo. */
+  readonly espera = new EsperaPorTelaLivre();
   /** A pessoa fechou o aviso nesta carga: um componente remontado não o reabre. */
   private fechadaNestaCarga = false;
   foiFechada = (): boolean => this.fechadaNestaCarga;
@@ -169,12 +171,6 @@ class EsperaPorTelaLivre {
   private desistiu = false;
   private limite: number | null = null;
 
-  reiniciar(): void {
-    this.liberada = false;
-    this.desistiu = false;
-    this.limite = null;
-  }
-
   private avaliar(): void {
     if (!this.liberada && !this.desistiu && !haDialogoModalAberto()) this.liberada = true;
   }
@@ -237,12 +233,9 @@ class EsperaPorTelaLivre {
   };
 }
 
-const espera = new EsperaPorTelaLivre();
-
 /** Só para teste: esquece o que a carga de página decidiu, como um recarregamento faria. */
 export function __zerarRegistroDasNovidadesParaTeste(): void {
   cargasPorPessoa.clear();
-  espera.reiniciar();
 }
 
 /** Clique simples: sem ctrl, meta, shift ou alt, e só o botão principal. */
@@ -357,10 +350,10 @@ export function NovidadesModal({
   // O aviso só segura o COMEÇO da espera (a assinatura): uma nova consulta depois de
   // um erro volta a ficar pendente, e não pode tirar o modal da frente de quem lê.
   const ocupacao = useSyncExternalStore(
-    selecao && avisoRespondido ? espera.subscribe : nuncaMuda,
+    selecao && avisoRespondido ? carga.espera.subscribe : nuncaMuda,
     // Sem o que mostrar, nem se consulta a tela: a trava não pode soltar à toa.
-    selecao ? espera.getSnapshot : espera.getServerSnapshot,
-    espera.getServerSnapshot,
+    selecao ? carga.espera.getSnapshot : carga.espera.getServerSnapshot,
+    carga.espera.getServerSnapshot,
   );
   const aberto = selecao !== null && ocupacao === "liberada" && !fechou;
 

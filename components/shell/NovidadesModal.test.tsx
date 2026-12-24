@@ -344,6 +344,21 @@ describe("o modal e o aviso da atualização agendada", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
+  it("outra pessoa na mesma aba, sem recarregar, espera o aviso desde o começo", () => {
+    const primeira = montar();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    // Sai e entra outra conta: o documento é o mesmo, então o módulo não é zerado.
+    primeira.unmount();
+    sessao.user = { ...sessao.user, id: "user-2" };
+    Object.assign(consulta, { isPending: true, fetchStatus: "fetching" });
+
+    const { rerender } = montar();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    Object.assign(consulta, { isPending: false, fetchStatus: "idle" });
+    redesenhar(rerender);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
   it("instalação nova grava a linha de base sem esperar o aviso", () => {
     Object.assign(consulta, { isPending: true, fetchStatus: "fetching" });
     montar({ empresaConfiguradaEm: null });
