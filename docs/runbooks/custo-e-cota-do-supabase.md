@@ -201,6 +201,47 @@ No painel do Supabase o número oficial está em **Settings → Usage**. É ele 
 vale para cobrança; `/proc/net/dev` mede o contêiner e serve para atribuir a
 origem.
 
+**Quem chama a API do Supabase, por rota e por origem.** Os comandos acima olham o
+Postgres e o worker; nenhum mostra quem chama o PostgREST, o Auth e o Realtime, que é
+o que enche o log (§5.3). Isso se lê no painel do Supabase, não no `psql`: abra o
+[Explorer](https://supabase.com/dashboard/project/_/explorer), escolha **Run SQL**,
+troque a fonte da consulta para **Logs**, escolha o intervalo de tempo e rode:
+
+```sql
+select
+  log_attributes['request.path'] as rota,
+  case
+    when log_attributes['request.headers.x_client_info'] ilike 'deskcomm-crm/%'
+      then 'servidor: chave de serviço'
+    when log_attributes['request.headers.x_client_info'] ilike '%createServerClient%'
+      then 'servidor: sessão de usuário'
+    when log_attributes['request.headers.x_client_info'] ilike '%createBrowserClient%'
+      or log_attributes['request.headers.user_agent'] ilike 'Mozilla%'
+      then 'navegador'
+    else 'outra'
+  end as origem,
+  count() as chamadas
+from logs
+where source = 'edge_logs'
+group by rota, origem
+order by chamadas desc
+limit 50;
+```
+
+| origem | quem costuma ser |
+|---|---|
+| `servidor: chave de serviço` | crons HTTP, webhooks, rotas do app e o worker (o motor do agente de IA incluído) que usam a `service_role` pelo `createAdminClient` |
+| `servidor: sessão de usuário` | o app atendendo alguém logado. **Tela aberta aparece aqui**, porque ela chama o app e é o app que chama o Supabase |
+| `navegador` | o que a aba chama direto no Supabase, como o Realtime |
+| `outra` | cliente que não se identifica com nenhum dos nomes acima. Inclui as ferramentas de CRM do agente de IA, cujo cliente (`lib/agent-engine/edge/crm/mcp-client.ts`) não leva nome próprio, e os scripts de `scripts/` |
+
+A consulta conta chamadas, não bytes: use para achar a origem, e o painel de uso para o
+tamanho. **Ela ainda não foi rodada contra um projeto real**: os campos foram conferidos
+na documentação ([campos do `edge_logs`](https://supabase.com/docs/guides/observability/log-field-reference),
+[consulta de logs com SQL](https://supabase.com/docs/guides/observability/advanced-log-filtering),
+lidas em 23/12/2026). Zero linhas não prova que não houve chamada: confira a fonte e o
+intervalo.
+
 ## 2. Os três intervalos que governam o custo do worker
 
 Todos vivem no `.env`, são opcionais, e o worker imprime os valores em vigor na
@@ -453,11 +494,8 @@ Duas medições do projeto, em instalações diferentes:
   entre ~100 e ~164 MB por dia, numa instalação do kit com pouco volume de
   atendimento.
 
-O que produz essas chamadas, na ordem em que costuma aparecer:
+O que produz essas chamadas:
 
-- **A fila ociosa.** Com `QUEUE_IDLE_MAX_INTERVAL_MS` desligado — o default da
-  §2 —, a instalação parada consulta o banco a cada piso: 3.880 consultas em 2h19
-  (~28/min), medido na **#3688**. Com `60000`, cai para ~1/min.
 - **Cron duplicado.** O `event-log-drain` era chamado pelo contêiner `scheduler`
   (de minuto em minuto) **e** pelo crontab do host que o kit provisiona; na
   **#2235**, ~62% das chamadas `service_role` ao PostgREST eram da `event_log`.
@@ -481,18 +519,34 @@ O que produz essas chamadas, na ordem em que costuma aparecer:
   **#2235**, ~264 req/min com abas abertas contra ~85–91/min com todas fechadas.
   Aba esquecida é chamada que continua com ninguém usando o sistema.
 
+**A fila ociosa não está nessa lista.** A consulta dela vai direto ao Postgres pelo pool
+`pg` (`faltaParaOProximoJob`, em `lib/agent-engine/queue/queue.ts`), sem passar pelo
+PostgREST. Ligar o recuo da §2 alivia o banco e o Shared Pooler; no log ingerido e no
+egress do PostgREST o efeito esperado é pequeno. É o que mediu **uma** instalação no
+plano grátis, com um dia completo depois de ligar `60000`
+([#3878](https://github.com/melgarafael/DeskcommCRM/issues/3878#issuecomment-7995067412)):
+
+| por dia | antes | depois |
+|---|---|---|
+| consulta da fila | ~40,2 mil | ~1,4 mil (−96%) |
+| egress do Shared Pooler | 19,5 a 20,1 MB | 18,4 MB |
+| egress do PostgREST | 124 a 139 MB | 147 MB |
+| log ingerido | ~170 a 190 MB | ~190 MB |
+
 ### 5.4. O que fazer — e o que não resolve
 
-Meça antes (§1) e ataque a origem que a medição apontar:
+Meça antes, com a consulta por rota e origem da §1, e ataque a origem que ela apontar:
 
-- Ligue o recuo da fila: `QUEUE_IDLE_MAX_INTERVAL_MS=60000` no `.env` e
-  `up -d worker` (§2).
 - Confira o `event-log-drain` no contêiner e no crontab do host (§5.3).
 - Feche as abas do painel que ficam abertas o dia inteiro — o intervalo de refetch
   é do produto, não do `.env`.
 - Espere **um ou dois dias** e olhe a tendência no painel de uso e no Logs
   Explorer antes de concluir: o volume varia de dia para dia, e uma leitura
   isolada engana (é o mesmo conselho da doc oficial).
+
+**O que ajuda pouco nesta cota:** o recuo da fila (`QUEUE_IDLE_MAX_INTERVAL_MS=60000`
+no `.env` e `up -d worker`, §2). Vale ligar pelo banco e pelo Shared Pooler, mas não
+espere que ele sozinho tire a instalação do estouro de log (§5.3).
 
 **O que não resolve:** ajustar a retenção ou rodar `VACUUM` (§4) não muda uma
 linha de log ingerido — é outra cota, e nenhuma tabela encolhe por causa dela.
@@ -532,7 +586,7 @@ no Micro, ≈ **US$ 35/mês**. Preço e crédito mudam; confira os valores e o q
 
 ## 7. Se ainda não fechar
 
-Abra uma issue com: a saída dos três comandos da seção 1, a janela de tempo que
+Abra uma issue com: a saída dos comandos e da consulta da seção 1, a janela de tempo que
 elas cobrem, e o painel **Usage** do Supabase no mesmo período. Medição sem a
 janela declarada não compara — foi a única lacuna que a issue #258 deixou em
 aberto.

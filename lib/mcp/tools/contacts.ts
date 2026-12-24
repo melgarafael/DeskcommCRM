@@ -17,7 +17,7 @@ import {
   createContactHandler,
 } from "@/app/api/v1/contacts/_handler";
 import type { ContactCreate } from "@/lib/schemas";
-import type { McpToolDefinition } from "../types";
+import type { McpContext, McpToolDefinition } from "../types";
 import { falhaInterna } from "../falha-interna";
 import { CAMPOS_PROPONIVEIS, proporDadoDoContato } from "@/lib/contacts/proposta-de-dado";
 import { ESCOPO_CONTATOS_ESCRITA, tokenTemEscopo } from "@/lib/api/escopos-do-token";
@@ -486,6 +486,18 @@ function autorDoAudit(ctx: { actor: { type: string; id: string }; apiTokenId?: s
   };
 }
 
+/**
+ * O fim da `mensagem` para o `ApiError` que o handler da rota lançou. De status
+ * 500 ou maior, a mensagem do erro vai ao log por `falhaInterna`, com o nome da
+ * ferramenta em `onde`, e a resposta termina com o `request_id`. Abaixo de 500,
+ * nada é registrado e nada é acrescentado.
+ */
+function caudaDoErro(ctx: Pick<McpContext, "organizationId" | "requestId">, ferramenta: string, e: ApiError): string {
+  if (e.status < 500) return "";
+  falhaInterna(ctx, ferramenta, e);
+  return ` Se repetir, informe o request_id ${ctx.requestId} a quem administra a instalação (o detalhe fica no log do servidor).`;
+}
+
 /** O que a recusa por escopo ensina — em texto, para o modelo decidir o próximo passo. */
 const ENSINO_SEM_ESCRITA =
   "o token desta integração não tem a permissão de editar cadastro; a mudança foi registrada como " +
@@ -571,7 +583,7 @@ export const crmUpdateContact: McpToolDefinition<typeof atualizacaoShape> = {
               ? "não encontrei esse contato nesta conta — o id sozinho não atravessa organização."
               : e.status === 403
                 ? "esse contato foi anonimizado; a edição é bloqueada por decisão do titular."
-                : "não consegui gravar agora; o cadastro ficou como estava.",
+                : "não consegui gravar agora; o cadastro ficou como estava." + caudaDoErro(ctx, "crm_update_contact", e),
         };
       }
     }
@@ -828,7 +840,7 @@ export const crmCreateContact: McpToolDefinition<typeof criacaoShape> = {
       return {
         criado: false,
         motivo: e.code,
-        mensagem: "não consegui cadastrar agora; o cadastro ficou como estava.",
+        mensagem: "não consegui cadastrar agora; o cadastro ficou como estava." + caudaDoErro(ctx, "crm_create_contact", e),
       };
     }
   },

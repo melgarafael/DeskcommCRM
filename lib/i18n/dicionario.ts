@@ -379,6 +379,10 @@ export const DICIONARIO: Traducoes = {
   "quem agendou não tem mais acesso": { es: "quien lo programó ya no tiene acceso" },
   "contato anonimizado": { es: "contacto anonimizado" },
   "o anexo não estava disponível no armazenamento": { es: "el adjunto no estaba disponible en el almacenamiento" },
+  "o envio foi recusado; veja o motivo na mensagem, dentro da conversa": { es: "el envío fue rechazado; vea el motivo en el mensaje, dentro de la conversación" },
+  "Este número está em modo de teste e este contato não está na lista de teste: a mensagem agendada não vai sair. Para liberar, um administrador abre Conexões › esse número › “Configurar acesso da IA”.": {
+    es: "Este número está en modo de prueba y este contacto no está en la lista de prueba: el mensaje programado no va a salir. Para liberarlo, un administrador abre Conexiones › ese número › «Configurar acceso de la IA».",
+  },
   "cancela se o número estiver desconectado": { es: "se cancela si el número está desconectado" },
   "Título (opcional)": { es: "Título (opcional)" },
   "Insira aqui o título": { es: "Escriba aquí el título" },
@@ -1178,6 +1182,7 @@ export const DICIONARIO: Traducoes = {
   "Nenhum contato vinculado.": { es: "Ningún contacto vinculado." },
   "Telefone inválido: use DDD e número.": { es: "Teléfono inválido: use código de área y número." },
   "da ficha da pessoa": { es: "de la ficha de la persona" },
+  "Ligado direto à empresa": { es: "Vinculado directo a la empresa" },
   "E-mail inválido.": { es: "Correo inválido." },
   "Juntar ao contato": { es: "Unir al contacto" },
   "Juntar o e-mail a qual contato?": { es: "¿A qué contacto unir el correo?" },
@@ -5804,6 +5809,27 @@ export const DICIONARIO: Traducoes = {
   "Aprendizado adicionado.": { es: "Aprendizaje agregado." },
   "Aprendizado arquivado.": { es: "Aprendizaje archivado." },
   "Aprendizado reativado.": { es: "Aprendizaje reactivado." },
+  // ─── app/app/ai/memory/_client.tsx (anotação do agente à espera de aprovação) ───
+  "Aguardando aprovação": { es: "Esperando aprobación" },
+  "Um agente de IA escreveu o que está abaixo durante os atendimentos. Confira o texto: ele só passa a valer, para todos os agentes, depois que você aprovar.": {
+    es: "Un agente de IA escribió lo que está abajo durante las atenciones. Revisa el texto: solo empieza a valer, para todos los agentes, después de que lo apruebes.",
+  },
+  "Anotação aprovada — já vale para todos os agentes.": { es: "Anotación aprobada: ya vale para todos los agentes." },
+  "Anotação descartada.": { es: "Anotación descartada." },
+  "Revisar anotações": { es: "Revisar anotaciones" },
+  // ─── app/app/ai/memory/_aprovacao.tsx ───
+  "Aprovar as anotações do agente antes de valerem": {
+    es: "Aprobar las anotaciones del agente antes de que valgan",
+  },
+  "Ligada: a anotação nova de um agente espera em Aguardando aprovação até um gerente ou administrador decidir. Desligada: ela vale na hora, para todos os agentes, sem ninguém conferir.": {
+    es: "Activada: la anotación nueva de un agente espera en Esperando aprobación hasta que un gerente o administrador decida. Desactivada: vale al instante, para todos los agentes, sin que nadie la revise.",
+  },
+  "A troca vale para as próximas anotações. A que está pendente continua pendente até alguém decidir, e a que já vale continua valendo.": {
+    es: "El cambio vale para las próximas anotaciones. La que está pendiente sigue pendiente hasta que alguien decida, y la que ya vale sigue valiendo.",
+  },
+  "Só um administrador pode mudar esta opção.": {
+    es: "Solo un administrador puede cambiar esta opción.",
+  },
   // ─── app/app/ai/memory/_client.tsx (prazo do aprendizado, #2369) ───
   "Vale até (opcional)": { es: "Válido hasta (opcional)" },
   "Sem data, o aprendizado vale para sempre. Com data, ele sai sozinho da conversa dos agentes depois desse dia — é assim que a programação da semana ou o cardápio do dia deixam de valer.": {
@@ -16181,6 +16207,9 @@ export const DICIONARIO: Traducoes = {
   'preço não reconhecido ("{valor}") — escreva assim: 5.499,00': {
     es: 'precio no reconocido ("{valor}") — escríbelo así: 5.499,00',
   },
+  'preço em centavos inválido ("{valor}") — use um número inteiro não negativo': {
+    es: 'precio en centavos no válido ("{valor}") — usa un número entero no negativo',
+  },
   'quantidade inválida ("{valor}") — use um número inteiro': {
     es: 'cantidad no válida ("{valor}") — usa un número entero',
   },
@@ -17256,8 +17285,8 @@ export const DICIONARIO: Traducoes = {
     es: "Cierra un caso dejando registrado cómo terminó, para que deje de ocupar la fila de quien atiende. No se puede reabrir por aquí.",
   },
   "Funil de vendas": { es: "Embudo de ventas" },
-  "Guarda um aprendizado que vale para todos os atendimentos, marcado como escrito pelo assistente para você distinguir do que anotou.": {
-    es: "Guarda un aprendizaje que aplica a todas las atenciones, marcado como escrito por el asistente para que puedas distinguirlo de lo que anotaste tú.",
+  "Propõe um aprendizado que vale para todos os atendimentos, marcado como escrito pelo assistente. Ele só passa a valer depois que uma pessoa aprova, na tela Memória, a não ser que a empresa tenha desligado essa aprovação. Pode ter prazo: a anotação com data de validade deixa de ser lida sozinha depois dela.": {
+    es: "Propone un aprendizaje que vale para todas las atenciones, marcado como escrito por el asistente. Solo empieza a valer después de que una persona lo aprueba, en la pantalla Memoria, salvo que la empresa haya desactivado esa aprobación. Puede tener plazo: la anotación con fecha de validez deja de leerse sola después de esa fecha.",
   },
   "Interrompe o atendimento automático e chama uma pessoa, entregando um resumo do que já aconteceu na conversa.": {
     es: "Interrumpe la atención automática y llama a una persona, con un resumen de lo que ya pasó en la conversación.",

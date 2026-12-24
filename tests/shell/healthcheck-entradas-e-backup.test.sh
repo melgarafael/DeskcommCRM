@@ -87,6 +87,34 @@ s="$(saida)"
 check "acha o dump fresco na pasta do BACKUP_DIR" contem "$s" "último dump do banco: menos de 1h atrás"
 check "não acusa backup parado" nao_contem "$s" "parou de rodar"
 
+echo "── 6c. single-server: the latest database dump must have its own Storage companion"
+# A previous Storage snapshot does not complete the newest DB-only backup.
+# Both are in the custom backup directory and the latest dump has a numeric
+# suffix (the diagnostic must preserve the complete identifier).
+printf 'SINGLE_SERVER=1\n' >> "$PROJ/.env"
+printf 'older archive' > "$WORK/fora/storage-20260101-020000.tgz"
+printf 'new dump' > "$WORK/fora/db-20260101-020000-1.sql.gz"
+touch -d '2 minutes ago' "$WORK/fora/db-20260101-020000.sql.gz"
+s="$(saida)"
+check "warns the newest Storage companion is missing" contem "$s" "storage-20260101-020000-1.tgz"
+check "warns that attachments are missing from this backup" contem "$s" "os anexos deste backup não estão disponíveis"
+check "suggests running backup again" contem "$s" "bash hostgator-setup-kit/backup.sh"
+
+# An empty file is incomplete, while a genuine tar.gz of an empty directory
+# still contains tar and gzip metadata and must not trigger this check.
+: > "$WORK/fora/storage-20260101-020000-1.tgz"
+s="$(saida)"
+check "also warns about a zero-byte Storage snapshot" contem "$s" "os anexos deste backup não estão disponíveis"
+mkdir "$WORK/vazio"
+tar czf "$WORK/fora/storage-20260101-020000-1.tgz" -C "$WORK/vazio" .
+s="$(saida)"
+check "matching snapshot of empty Storage is accepted" nao_contem "$s" "os anexos deste backup não estão disponíveis"
+
+printf 'SINGLE_SERVER=0\n' >> "$PROJ/.env"
+: > "$WORK/fora/storage-20260101-020000-1.tgz"
+s="$(saida)"
+check "cloud deployments do not expect local Storage snapshots" nao_contem "$s" "os anexos deste backup não estão disponíveis"
+
 echo "── 7. as seções novas não mexem no código de saída (quem manda é a saúde do app)"
 ( cd "$PROJ" && env -i PATH="$WORK/bin:$PATH" HOME="$WORK" bash "$KIT_REAL/healthcheck.sh" ) >/dev/null 2>&1
 rc=$?

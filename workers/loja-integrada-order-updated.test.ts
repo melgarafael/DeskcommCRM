@@ -22,6 +22,7 @@ import { resolve } from "node:path";
 
 const h = vi.hoisted(() => ({
   linhas: [] as Array<Record<string, unknown>>,
+  avisos: [] as Array<Record<string, unknown>>,
   upserts: [] as Array<{ linha: Record<string, unknown>; opcoes: Record<string, unknown> }>,
   contato: null as { id: string; phone_number: string | null; is_anonymized: boolean | null } | null,
 }));
@@ -29,7 +30,8 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from(tabela: string) {
-      if (tabela !== "orders") throw new Error(`tabela inesperada: ${tabela}`);
+      if (tabela !== "orders" && tabela !== "webhook_events_log") throw new Error(`tabela inesperada: ${tabela}`);
+      const linhas = tabela === "orders" ? h.linhas : h.avisos;
       const filtros: Array<[string, unknown]> = [];
       const consulta = {
         select: () => consulta,
@@ -38,7 +40,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           return consulta;
         },
         maybeSingle: async () => ({
-          data: h.linhas.find((l) => filtros.every(([c, v]) => l[c] === v)) ?? null,
+          data: linhas.find((l) => filtros.every(([c, v]) => l[c] === v)) ?? null,
           error: null,
         }),
         upsert: async (linha: Record<string, unknown>, opcoes: Record<string, unknown> = {}) => {
@@ -105,6 +107,12 @@ function evento(
   };
 }
 
+function eventoArquivado(payload: Record<string, unknown>, eventType = "loja_integrada.order_updated"): EventRow {
+  const id = `aviso-${h.avisos.length + 1}`;
+  h.avisos.push({ id, organization_id: "org-1", payload_parsed: payload });
+  return evento({ webhook_event_log_id: id, pedido_id: "9001" }, eventType);
+}
+
 function linhaExistente(over: Record<string, unknown> = {}) {
   return {
     id: "pedido-1",
@@ -123,6 +131,7 @@ const CANCELADO = { id: 8, codigo: "pedido_cancelado", nome: "Pedido cancelado",
 
 beforeEach(() => {
   h.linhas = [];
+  h.avisos = [];
   h.upserts = [];
   h.contato = null;
 });
@@ -173,6 +182,70 @@ describe("loja_integrada.order_updated atualiza a linha do pedido", () => {
     );
 
     expect(h.linhas[0]?.status).toBe("paid");
+  });
+
+  it.each([
+    ["earlier paid status", PAGO],
+    ["the same shipped status", ENVIADO],
+  ])("preserves the latest archived order snapshot when a delayed event has %s", async (_label, oldStatus) => {
+    const latest = {
+      ...pedidoEm(ENVIADO),
+      valor_total: 259.9,
+      data_modificacao: "2026-11-28T14:10:00-03:00",
+    };
+    const stale = {
+      ...pedidoEm(oldStatus),
+      valor_total: 180,
+      pagamentos: [{ forma_pagamento: { nome: "Cartão" } }],
+      data_modificacao: "2026-11-28T14:05:00-03:00",
+    };
+    expect((await processLojaIntegradaOrderCreated(eventoArquivado(latest))).status).toBe("ok");
+    const saved = h.linhas[0];
+    expect(saved).toMatchObject({
+      status: "shipped",
+      fulfillment_status: "shipped",
+      total_cents: 25990,
+      payment_method: "Pix",
+      updated_at_remote: "2026-11-28T17:10:00.000Z",
+    });
+
+    expect(await processLojaIntegradaOrderCreated(eventoArquivado(stale))).toMatchObject({
+      status: "skipped", detail: "pedido_desatualizado",
+    });
+
+    expect(h.linhas).toEqual([saved]);
+    expect(h.upserts).toHaveLength(1);
+
+    const newer = { ...latest, valor_total: 275, data_modificacao: "2026-11-28T17:15:00Z" };
+    expect((await processLojaIntegradaOrderCreated(eventoArquivado(newer))).status).toBe("ok");
+    expect(h.linhas[0]).toMatchObject({ total_cents: 27500, updated_at_remote: "2026-11-28T17:15:00.000Z" });
+    expect(h.upserts).toHaveLength(2);
+  });
+
+  it.each([
+    ["no modification time", undefined],
+    ["an invalid modification time", "not a date"],
+  ])("keeps the last known modification time if a later notice has %s", async (_label, time) => {
+    const initial = { ...pedidoEm(PAGO), data_modificacao: "2026-11-28T14:10:00-03:00" };
+    const undated = { ...pedidoEm(ENVIADO), data_modificacao: time };
+    await processLojaIntegradaOrderCreated(eventoArquivado(initial));
+    expect((await processLojaIntegradaOrderCreated(eventoArquivado(undated))).status).toBe("ok");
+    expect(h.linhas[0]).toMatchObject({
+      status: "shipped",
+      updated_at_remote: "2026-11-28T17:10:00.000Z",
+    });
+  });
+
+  it("does not use a legacy fallback timestamp to discard a dated notice", async () => {
+    h.linhas.push(linhaExistente({
+      status: "paid",
+      updated_at_remote: "2026-11-29T18:00:00.000Z",
+      payload: { data_modificacao: "not a date", platform: "loja_integrada" },
+    }));
+    const dated = { ...pedidoEm(ENVIADO), data_modificacao: "2026-11-28T14:10:00-03:00" };
+
+    expect((await processLojaIntegradaOrderCreated(eventoArquivado(dated))).status).toBe("ok");
+    expect(h.linhas[0]).toMatchObject({ status: "shipped", updated_at_remote: "2026-11-28T17:10:00.000Z" });
   });
 
   it("os DOIS eventos entram no consumidor; outro evento continua skipped", async () => {
