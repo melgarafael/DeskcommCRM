@@ -100081,6 +100081,25 @@ grant  execute on function public.contato_pessoal(public.crm_lead_activities) to
 
 notify pgrst, 'reload schema';
 
+-- ---- a pessoa do cadastro B2B segue a marca do contato ligado (migration 9804) ----
+-- Espelho de supabase/migrations/20261224160000_9804_contato_pessoal_da_pessoa_do_cadastro.sql.
+-- A pessoa é pessoal por qualquer contato ligado a ela.
+create or replace function public.contato_pessoal(p public.people)
+  returns boolean
+  language sql
+  stable
+  security invoker
+  set search_path = public
+as $$
+  select exists (select 1 from public.contacts k
+                  where k.person_id = p.id and k.organization_id = p.organization_id and k.is_personal)
+$$;
+
+revoke execute on function public.contato_pessoal(public.people) from public, anon, authenticated;
+grant  execute on function public.contato_pessoal(public.people) to service_role;
+
+notify pgrst, 'reload schema';
+
 -- ---- os vínculos são da organização da linha (migration 9796) ----
 -- Espelho de supabase/migrations/20261223140000_9796_vinculos_da_organizacao_da_linha.sql.
 -- As funções entram aqui, antes da VARREDURA anon; os gatilhos, no fim do arquivo, depois
