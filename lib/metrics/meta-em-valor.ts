@@ -88,7 +88,7 @@ export interface ValorRealizado {
 export function somarValorRealizado(params: {
   negocios: readonly NegocioDaMeta[];
   janela: JanelaDaMeta;
-  moeda: string | null;
+  moeda: string;
   pipelineId?: string | null;
   vendedorId?: string | null;
 }): ValorRealizado {
@@ -111,7 +111,7 @@ export function somarValorRealizado(params: {
     if (vendedorId && negocio.owner_user_id !== vendedorId) continue;
 
     const moedaDoNegocio = negocio.currency ?? null;
-    if (moedaDoNegocio && moeda && moedaDoNegocio !== moeda) {
+    if (moedaDoNegocio && moedaDoNegocio !== moeda) {
       outraMoeda += 1;
       continue;
     }
