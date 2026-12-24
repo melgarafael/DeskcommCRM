@@ -1109,6 +1109,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "endpoint da API da Stripe (`lib/cobranca/provedores/stripe.ts`): é por onde o DONO da instalação cobra as empresas dele, com a chave da conta Stripe DELE. É o destino do request; trocar pelo domínio do revendedor faria a cobrança não chegar a lugar nenhum.",
   },
+  "api.monobank.ua": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endpoint da API de adquirência do monobank (`lib/pagamentos/monobank.ts`): é por onde a empresa ucraniana cria o link de pagamento do cliente dela, com o token da conta DELA. Destino do request, não marca.",
+  },
   "api.asaas.com": {
     categoria: "FORNECEDOR",
     motivo:

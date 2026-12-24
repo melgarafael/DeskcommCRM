@@ -208,6 +208,8 @@ describe("hubSections", () => {
       // #5315: a conexão da Loja Integrada. Também só com o módulo ligado, e
       // também sem linha própria no sidebar — a porta é o hub e o ⌘K.
       "/app/integrations/loja-integrada",
+      // Conta monobank do link de pagamento (Ucrânia). Só com o módulo ligado.
+      "/app/integrations/monobank",
       "/app/cadencias",
       // Hotelaria T7: o painel do dia; T6: os hotéis da rede. Só com o módulo instalado e ligado na empresa.
       "/app/hotelaria",

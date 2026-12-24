@@ -329,6 +329,7 @@
       "GET /api/v1/conversations/[id]/messages",
       "GET /api/v1/conversations/[id]/notes",
       "GET /api/v1/conversations/[id]/notes/[id]/media",
+      "GET /api/v1/conversations/[id]/pagamentos",
       "GET /api/v1/conversations/[id]/participants",
       "GET /api/v1/conversations/[id]/passagens",
       "GET /api/v1/conversations/[id]/reply-address",
@@ -1248,7 +1249,7 @@
         {
           "nome": "corpoSchema",
           "origem": "local",
-          "hash": "93671da7b5102b7f"
+          "hash": "b3eb1ec0c4e1e56e"
         }
       ],
       "resposta": []

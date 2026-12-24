@@ -14,6 +14,9 @@ const h = vi.hoisted(() => ({
   /** O que a SESSÃO de quem pede lê em `conversations` (a policy já aplicada). */
   leituraDaSessao: {} as Resposta,
   sessao: undefined as unknown as BancoFalso,
+  pais: null as string | null,
+  credencial: null as unknown,
+  link: { ok: true, link: "https://pay.mbnk.biz/abc" } as unknown,
 }));
 
 vi.mock("@/lib/auth/require-role", () => ({
@@ -35,7 +38,13 @@ vi.mock("@/lib/env", () => ({
     },
   },
 }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => bancoFalso(() => ({ data: { country: h.pais } })).cliente,
+}));
+vi.mock("@/lib/pagamentos/monobank-cobranca", () => ({
+  lerCredencialDaMono: async () => h.credencial,
+  criarLinkDaMono: async () => h.link,
+}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => h.sessao.cliente }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock("@/lib/audit", () => ({
@@ -50,7 +59,7 @@ vi.mock("@/lib/pagamentos/registrar", () => ({
   },
 }));
 
-import { POST } from "./route";
+import { GET, POST } from "./route";
 
 const ORG = "cccccccc-0000-4000-8000-000000000001";
 const CONV = "cccccccc-0000-4000-8000-000000000002";
@@ -91,6 +100,9 @@ beforeEach(() => {
   h.base = "https://crm.exemplo.com.br";
   h.chamadas = [];
   h.auditorias = [];
+  h.pais = null;
+  h.credencial = { token: "t" };
+  h.link = { ok: true, link: "https://pay.mbnk.biz/abc" };
   h.resultado = sucesso;
   h.leituraDaSessao = { data: { id: CONV } };
   h.sessao = bancoFalso(() => h.leituraDaSessao);
@@ -208,5 +220,65 @@ describe("POST /api/v1/conversations/[id]/pagamentos", () => {
     h.resultado = { ok: false, code: "not_found", message: "Conversa não encontrada.", status: 404 };
     expect((await pedir()).status).toBe(404);
     expect(h.auditorias).toEqual([]);
+  });
+});
+
+describe("empresa ucraniana", () => {
+  beforeEach(() => {
+    h.pais = "UA";
+    h.resultado = { ...sucesso, recebimento: { ...sucesso.recebimento, provedor: "monobank", moeda: "UAH" } };
+  });
+
+  it("cria o link no monobank, em UAH, sem expor a URL do aviso", async () => {
+    const r = await pedir({ valor_cents: 15000 });
+
+    expect(r.status).toBe(201);
+    const { data } = (await r.json()) as { data: Record<string, unknown> };
+    expect(data.link_de_pagamento).toBe("https://pay.mbnk.biz/abc");
+    expect(data).not.toHaveProperty("url_do_aviso");
+    expect(h.chamadas).toEqual([
+      { organizationId: ORG, conversationId: CONV, provedor: "monobank", valorCents: 15000, moeda: "UAH" },
+    ]);
+  });
+
+  it("recusa a InfinitePay", async () => {
+    expect((await pedir({ provedor: "infinitepay", valor_cents: 100 })).status).toBe(400);
+    expect(h.chamadas).toEqual([]);
+  });
+
+  it("sem monobank conectado não registra nada", async () => {
+    h.credencial = null;
+
+    expect((await pedir({ valor_cents: 100 })).status).toBe(422);
+    expect(h.chamadas).toEqual([]);
+  });
+
+  it("banco indisponível: 503 e nenhum link", async () => {
+    h.link = { ok: false, motivo: "indisponivel" };
+
+    expect((await pedir({ valor_cents: 100 })).status).toBe(503);
+    expect(h.auditorias).toEqual([]);
+  });
+});
+
+it("empresa brasileira não cobra pelo monobank", async () => {
+  expect((await pedir({ provedor: "monobank", valor_cents: 100 })).status).toBe(400);
+  expect(h.chamadas).toEqual([]);
+});
+
+describe("GET: há como gerar o link?", () => {
+  const perguntar = () =>
+    GET(new NextRequest(`http://localhost/api/v1/conversations/${CONV}/pagamentos`), {
+      params: Promise.resolve({ id: CONV }),
+    });
+  const disponivel = async () => ((await (await perguntar()).json()) as { data: { disponivel: boolean } }).data.disponivel;
+
+  it("sim com módulo ligado e conta conectada; não sem um dos dois", async () => {
+    await expect(disponivel()).resolves.toBe(true);
+    h.credencial = null;
+    await expect(disponivel()).resolves.toBe(false);
+    h.credencial = { token: "t" };
+    h.ligado = false;
+    await expect(disponivel()).resolves.toBe(false);
   });
 });
