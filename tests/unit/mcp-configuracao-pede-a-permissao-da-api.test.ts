@@ -827,8 +827,10 @@ describe("turno do assistente que atende — segue lendo e anotando os aprendiza
     });
 
     expect(handler).toHaveBeenCalledOnce();
-    expect(banco.inseridos).toHaveLength(1);
-    expect(banco.inseridos[0]).toMatchObject({
+    // A anotação é uma linha; o aviso na Central de quando ela nasce pendente é outra tabela.
+    const anotacoes = banco.inseridos.filter((i) => i.tabela === "org_memory_entries");
+    expect(anotacoes).toHaveLength(1);
+    expect(anotacoes[0]).toMatchObject({
       tabela: "org_memory_entries",
       linha: {
         organization_id: ORG,
