@@ -619,7 +619,7 @@ async function erroDeConflitoUnico(
       "contact_exists",
       idNaVista ? { contact_id: idNaVista } : undefined,
       ctx.requestId,
-      traduzir(mensagem, idioma),
+      mensagem,
     );
 
   // 1) CPF e e-mail — só quando o erro NOMEIA o índice (#3084). Vem ANTES do
@@ -642,7 +642,7 @@ async function erroDeConflitoUnico(
           .maybeSingle();
         return conflito(
           naVista ? existente.id : undefined,
-          documento.mensagemRepetido ?? "Já existe um contato com este documento.",
+          traduzir(documento.mensagemRepetido ?? "Já existe um contato com este documento.", idioma),
         );
       }
     }
@@ -652,7 +652,7 @@ async function erroDeConflitoUnico(
     if (email) {
       const naVista = await encontrarContatoPorEmail(supabase, ctx.organization_id, email);
       if (naVista ?? (await encontrarContatoPorEmail(createAdminClient(), ctx.organization_id, email))) {
-        return conflito(naVista?.id, "Já existe um contato com este e-mail.");
+        return conflito(naVista?.id, traduzir("Já existe um contato com este e-mail.", idioma));
       }
     }
   }
@@ -670,7 +670,7 @@ async function erroDeConflitoUnico(
     const existente =
       naVista ?? (await encontrarContatoPorTelefone(createAdminClient(), ctx.organization_id, telefone));
     if (existente && existente.id !== excluirId) {
-      return conflito(naVista?.id, "Já existe um contato com este telefone.");
+      return conflito(naVista?.id, traduzir("Já existe um contato com este telefone.", idioma));
     }
   }
 
