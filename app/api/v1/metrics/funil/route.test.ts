@@ -1018,7 +1018,7 @@ describe("GET /api/v1/metrics/funil — o corpo inteiro (caracterização)", () 
           },
         },
         "vazio": {
-          "motivo": "Nenhum negócio contado na janela: sem passagem de etapa, sem ganho, perda ou aberto no período. Isto é 'sem dado', não 'conversão zero' — a taxa fica nula até chegar amostra.",
+          "motivo": "Nenhum ganho, perda ou aberto a contar na janela, e nenhuma passagem de etapa. Isto é 'sem dado', não 'conversão zero' — a taxa fica nula até chegar amostra.",
         },
       }
     `);
@@ -1088,7 +1088,8 @@ describe("GET /api/v1/metrics/funil: origem e troca de funil", () => {
   });
 
   it("criada antes da janela e levada dentro dela: sai de origem", async () => {
-    const antiga = saida({ created_at: "2026-07-01T12:00:00.000Z" });
+    // Motivo comum com vínculo: só a leitura das cópias sobre a união (criados + encerrados) a reconhece.
+    const antiga = saida({ created_at: "2026-07-01T12:00:00.000Z", lost_reason: "price", levado_para: "d1" });
     expect(await origemDe([antiga, copia()])).toEqual(["won:1"]);
   });
 

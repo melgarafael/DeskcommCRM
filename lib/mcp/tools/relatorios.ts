@@ -338,7 +338,7 @@ export const crmGetFunnelReport: McpToolDefinition<typeof funnelReportShape> = {
             "Dois períodos não tiveram o mesmo tempo para fechar: não compare as taxas deles como se fossem a mesma medida. " +
             "O negócio levado para outro funil fica fora de criados no funil de saída; o negócio criado no funil de destino conta ali, com a data da troca como data de criação. " +
             "Por isso um negócio criado num mês e trocado de funil em outro aparece como criado no mês da troca. " +
-            "Se a troca foi registrada com um motivo de perda comercial (preço, por exemplo), o relatório de Perdas e o painel de vendas contam essa perda, e taxa_do_funil não. " +
+            "Se a troca foi registrada com um motivo de perda comercial (preço, por exemplo), o relatório de Perdas e o painel de vendas contam essa perda, e taxa_do_funil e origem não. " +
             "A nova tentativa em outro funil de um negócio já encerrado não é troca: o encerrado continua em criados no funil e no período de origem (a perda, como no relatório de Perdas), e a nova tentativa conta como negócio novo no destino. " +
             "Se o card de saída for reaberto no funil de saída, ele volta a contar ali, e a cópia continua contando no destino.",
           "A passagem de etapa de um negócio não comercial criado antes da janela, e não encerrado nela, ainda conta na conversão.",

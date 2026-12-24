@@ -102,7 +102,7 @@ interface LeadCru {
   recurring_period: string | null;
   /** #4191 — classificação não comercial; `null` é o estado comercial. */
   nao_comercial_em: string | null;
-  /** Os dois só para reconhecer a troca de funil na contagem de criados; não vão para o relatório. */
+  /** Os dois só para reconhecer o card de saída de uma troca de funil (fora de `origem` e de criados); não vão para o relatório. */
   lost_reason: string | null;
   /** O id do card de destino. Só a chave: `source_metadata` inteiro pesa e não é lido aqui. */
   levado_para: string | null;
@@ -319,7 +319,8 @@ export async function carregarFunilDaOrganizacao(
   //
   // O card de saída de uma troca de funil sai de `origem` e de criados: a troca o
   // encerra como perdido e cria a cópia no destino, e contar os dois cards é
-  // contar um negócio duas vezes. Quem conta é a cópia, quando cai no período. Quem diz qual é o card de saída é `saiuPorTrocaDeFunil`.
+  // contar um negócio duas vezes. Quem conta é a cópia, quando cai no período.
+  // Quem diz qual é o card de saída é `saiuPorTrocaDeFunil`.
   // A decisão vale para a UNIÃO de criados e encerrados (o negócio criado antes
   // da janela e levado dentro dela também sai) e alimenta `origem` e a taxa.
   //
@@ -357,8 +358,8 @@ export async function carregarFunilDaOrganizacao(
   const retomadaDe = new Map(leituraDasCopias.data.map((c) => [c.id, c.retomado_de_lead_id]));
   const destinoETroca = (l: LeadCru): boolean => {
     const copia = l.levado_para?.trim();
-    // Vínculo para uma cópia que não está nesta organização (apagada): a origem fica, senão o negócio não
-    // contaria em lugar nenhum. A origem com o motivo próprio sai de qualquer jeito (`saiuPorTrocaDeFunil`).
+    // Vínculo para uma cópia que a leitura não vê (apagada, ou fora do que quem está na sessão enxerga): a
+    // origem fica, senão o negócio não contaria em lugar nenhum. A origem com o motivo próprio sai de qualquer jeito (`saiuPorTrocaDeFunil`).
     if (!copia || !retomadaDe.has(copia)) return false;
     return retomadaDe.get(copia) !== l.id;
   };

@@ -534,7 +534,7 @@ export function montarRelatorioDeFunil(entrada: {
     vazio: semDado
       ? {
           motivo:
-            "Nenhum negócio contado na janela: sem passagem de etapa, sem ganho, perda ou aberto no período. Isto é 'sem dado', não 'conversão zero' — a taxa fica nula até chegar amostra.",
+            "Nenhum ganho, perda ou aberto a contar na janela, e nenhuma passagem de etapa. Isto é 'sem dado', não 'conversão zero' — a taxa fica nula até chegar amostra.",
         }
       : null,
   };
