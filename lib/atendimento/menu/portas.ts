@@ -13,6 +13,8 @@
  *     "A fila" é exatamente isso no vocabulário do Inbox
  *     (`lib/inbox/comando-da-conversa.ts`: "o automático saiu e nenhuma pessoa
  *     assumiu");
+ *   • setor → `definirSetorDaConversa` (`lib/atendimento/setor-da-conversa.ts`),
+ *     a porta única de `sector_id`, seguida da passagem para a fila acima;
  *   • pessoa → `fn_conversation_assign` com `reason='transfer'`, a MESMA RPC da
  *     rota `/conversations/[id]/transfer`. Ela já confere que o destino é
  *     membro ativo da organização e já silencia o bot (`bot_silenced_until =
@@ -28,8 +30,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { triggerHandoff } from "@/lib/ai/handoff/orchestrator";
+import { definirSetorDaConversa } from "@/lib/atendimento/setor-da-conversa";
 import { classificarMidiaComLegenda } from "@/lib/messaging/media/midia-com-legenda";
 import type { MensagemDoMenu, PortasDoMenu } from "./atender";
+import type { EstadoDescartado } from "./decisao";
 
 /** A autoria do que o menu escreve: uma regra do produto, não a IA nem gente. */
 const ATOR_DO_MENU = { type: "webhook_source", id: "menu-de-atendimento" } as const;
@@ -95,7 +99,7 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
       }
     },
 
-    async tomaPosse({ metadata, estadoDescartado, limite }) {
+    async tomaPosse({ metadata, estadoDescartado, limite, carimboDescartado }) {
       // ── A TRAVA DA CORRIDA (#5137), e por que ela mora AQUI ──────────────
       //
       // Um UPDATE com o filtro no próprio jsonb: o PostgREST traduz o
@@ -126,7 +130,10 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
       // `conversations.metadata`, e as três condições são o que o filtro do
       // PostgREST sabe fazer. Uma função SQL a mais seria um segundo caminho
       // para a mesma linha — e um caminho que o dublê da ingestão não executa.
-      type CondicaoDaPosse = "ausente" | "sem_carimbo" | "vencido";
+      // `de_outro_atendimento` é o estado VIVO do atendimento que já foi fechado:
+      // casa pelo carimbo exato que a leitura viu, então quem grava primeiro
+      // muda o carimbo e o segundo não casa.
+      type CondicaoDaPosse = "ausente" | EstadoDescartado;
 
       const condicoes: CondicaoDaPosse[] = ["ausente", ...(estadoDescartado ? [estadoDescartado] : [])];
 
@@ -141,7 +148,9 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
             ? base.is("metadata->menu_de_atendimento", null)
             : condicao === "sem_carimbo"
               ? base.is("metadata->menu_de_atendimento->>atualizado_em", null)
-              : base.lt("metadata->menu_de_atendimento->>atualizado_em", limite)
+              : condicao === "vencido"
+                ? base.lt("metadata->menu_de_atendimento->>atualizado_em", limite)
+                : base.eq("metadata->menu_de_atendimento->>atualizado_em", carimboDescartado ?? "")
         ).select("id");
       };
 
@@ -180,7 +189,7 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
       return (mensagem as unknown as { status?: string | null } | null)?.status !== "failed";
     },
 
-    async passaParaFila({ chave }) {
+    async passaParaFila({ chave, silencioHerdado }) {
       const resultado = await triggerHandoff({
         organizationId: entrada.organizationId,
         conversationId: entrada.conversationId,
@@ -190,8 +199,27 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
         // diria "motor B" e nada mais.
         origem: "runtime_nativo",
         metadata: { menu_de_atendimento: true, chave },
+        // O silêncio herdado NÃO sai do banco: a checagem da passagem o ignora
+        // se ele ainda for o mesmo, e a passagem o regrava `infinity`.
+        ...(silencioHerdado !== undefined ? { silencioHerdadoDoMenu: silencioHerdado } : {}),
       });
       return { ok: resultado.triggered, motivo: resultado.reason };
+    },
+
+    async defineSetor({ sectorId, chave }) {
+      const resultado = await definirSetorDaConversa({
+        db: admin,
+        organizationId: entrada.organizationId,
+        conversationId: entrada.conversationId,
+        sectorId,
+        origem: "automacao",
+        // Quem escolheu foi o CLIENTE, agora: o setor que uma pessoa marcou num
+        // atendimento anterior não pode vencer a escolha que ele acabou de fazer.
+        sobrescreverSetorManual: true,
+        ator: { tipo: "automacao", id: ATOR_DO_MENU.id },
+        requestId: chave,
+      });
+      return resultado.ok ? { ok: true } : { ok: false, motivo: resultado.motivo };
     },
 
     async passaParaPessoa({ userId, chave }) {
