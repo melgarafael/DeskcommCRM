@@ -267,6 +267,24 @@ describe("publishAgentVersion — a leitura da versão", () => {
   });
 });
 
+describe("reverterParaVersao — a reserva de modelo vai junto", () => {
+  it("a origem tem reserva: a cópia grava as duas colunas", async () => {
+    const reserva = { reserve_provider: "openai", reserve_model: "gpt-5-mini" };
+    const db = banco({ leituraDaVersao: [semErro({ ...LINHA_DA_VERSAO, ...reserva }), semErro({ version_number: 4 })] });
+    await reverterParaVersao(db as never, pedido);
+
+    expect(db.criadas).toEqual([expect.objectContaining(reserva)]);
+  });
+
+  it("a origem não tem reserva: as duas colunas ficam nulas", async () => {
+    const semReserva = { reserve_provider: null, reserve_model: null };
+    const db = banco({ leituraDaVersao: [semErro({ ...LINHA_DA_VERSAO, ...semReserva }), semErro({ version_number: 4 })] });
+    await reverterParaVersao(db as never, pedido);
+
+    expect(db.criadas).toEqual([expect.objectContaining(semReserva)]);
+  });
+});
+
 describe("reverterParaVersao — a reversão não concluiu", () => {
   it("a leitura da versão não respondeu: sai `internal_error`, não `version_not_found`", async () => {
     const r = await reverterParaVersao(banco({ leituraDaVersao: [FALHOU] }) as never, pedido);

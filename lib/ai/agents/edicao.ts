@@ -457,7 +457,10 @@ export async function reverterParaVersao(
   // Leitura que não respondeu não é "versão não encontrada".
   if (erroDaLeitura) return edicaoQueNaoConcluiu(args, "reverter.ler_versao", erroDaLeitura);
   if (!origem) return { ok: false, error: "version_not_found" };
-  const src = origem as unknown as LinhaDaVersao;
+  const src = origem as unknown as LinhaDaVersao & {
+    reserve_provider?: string | null;
+    reserve_model?: string | null;
+  };
 
   const invalidas = ferramentasInvalidas(src.tool_ids);
   if (invalidas.length > 0) {
@@ -482,6 +485,8 @@ export async function reverterParaVersao(
         agent_id: agentId,
         version_number: numero,
         ...linhaDoRascunhoClonado(src),
+        reserve_provider: src.reserve_provider ?? null,
+        reserve_model: src.reserve_model ?? null,
         status: "draft",
         created_by: ator.userId,
       })
