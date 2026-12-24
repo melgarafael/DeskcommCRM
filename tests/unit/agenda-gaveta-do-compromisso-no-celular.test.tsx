@@ -99,6 +99,11 @@ describe("a ordem da gaveta do compromisso", () => {
     expect(corpo).not.toContainElement(screen.getByRole("button", { name: "Fechar" }));
   });
 
+  it("ao abrir, o foco vai para o título, não para o X", async () => {
+    await abrir();
+    expect(screen.getByRole("heading", { name: "Conversa de implantação" })).toHaveFocus();
+  });
+
   it("conversa e contato vêm antes do Meet, e a sincronização em dia fica por último", async () => {
     await abrir();
     const conversa = screen.getByRole("link", { name: "Abrir conversa" });

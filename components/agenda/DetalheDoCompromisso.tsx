@@ -3,7 +3,7 @@ import { MeetDoCompromisso, type MeetingDetail } from "./MeetDoCompromisso";
 import { SincronizacaoDoCompromisso, type SyncDetail } from "./SincronizacaoDoCompromisso";
 import { SincronizacaoDoOutlook } from "./SincronizacaoDoOutlook";
 import type { SincronizacaoNoOutlook } from "@/lib/agenda/microsoft/cartao";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { apiClient } from "@/lib/api/client";
@@ -91,6 +91,7 @@ export function DetalheDoCompromisso({
   const t = useT();
   const tagDoIdioma = useTagDeIdioma();
   const qc = useQueryClient();
+  const titulo = useRef<HTMLHeadingElement>(null);
   const [evidence, setEvidence] = useState("");
   const [reason, setReason] = useState("");
   const [draftRevision, setDraftRevision] = useState<number | null>(null);
@@ -323,9 +324,21 @@ export function DetalheDoCompromisso({
       {/* Quem rola é o corpo, não a gaveta: assim o título e o X ficam parados.
           No celular a gaveta cobre a tela, e um X que rolasse para fora
           deixaria a pessoa sem saída à vista. */}
-      <SheetContent className="flex flex-col gap-0 overflow-hidden p-0">
+      <SheetContent
+        className="flex flex-col gap-0 overflow-hidden p-0"
+        onOpenAutoFocus={(evento) => {
+          // O padrão focaria o X, o primeiro botão: quem chega por um link
+          // veria o anel de foco em volta de "fechar".
+          evento.preventDefault();
+          titulo.current?.focus();
+        }}
+      >
         <SheetHeader className="shrink-0 border-b px-4 pt-4 pr-14 pb-3 sm:px-6 sm:pr-14">
-          <SheetTitle className="leading-tight [overflow-wrap:anywhere]">
+          <SheetTitle
+            ref={titulo}
+            tabIndex={-1}
+            className="leading-tight [overflow-wrap:anywhere] outline-hidden"
+          >
             {a?.title ?? t("Compromisso")}
           </SheetTitle>
           {a && formatoDeData ? (
