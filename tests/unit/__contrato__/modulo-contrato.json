@@ -736,6 +736,11 @@
     "/api/v1/ai/evolution": {
       "corpo": [
         {
+          "nome": "passagensSchema",
+          "origem": "local",
+          "hash": "0e310757d9f95f71"
+        },
+        {
           "nome": "querySchema",
           "origem": "local",
           "hash": "9dc67378df615886"
@@ -743,7 +748,7 @@
         {
           "nome": "usoDeIaSchema",
           "origem": "@/lib/ai/usage/aggregate",
-          "hash": "2e65f363eeff4213"
+          "hash": "4b058f76fc9a3bec"
         }
       ],
       "resposta": []
@@ -1138,7 +1143,7 @@
         {
           "nome": "usoDeIaSchema",
           "origem": "@/lib/ai/usage/aggregate",
-          "hash": "2e65f363eeff4213"
+          "hash": "4b058f76fc9a3bec"
         }
       ],
       "resposta": []

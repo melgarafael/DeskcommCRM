@@ -17,6 +17,8 @@
  * envio — a frase tranquilizadora que a falta de medição não autoriza.
  */
 
+import { avisoDoRegistroDePassagens } from "./aviso-do-registro-de-passagens";
+
 /** Shape cru devolvido por `fn_atrito_metrics` (migrations 0133 + 0134). */
 export interface AtritoRaw {
   escopo: {
@@ -46,6 +48,8 @@ export interface AtritoRaw {
      */
     repeticao_pos_passagem: number;
     passagens_medidas: number;
+    /** Desde quando `pedidos_de_humano` vale no período; nulo = sem aviso. */
+    passagens_registro_desde: string | null;
   };
   empresa: {
     intervencoes_por_demanda: number | null;
@@ -185,13 +189,25 @@ const ESCOPO_PARCIAL = "Sobre as demandas encerradas no período.";
  * PRIMEIRA vez que este sistema de tradução atravessa a fronteira da API: até
  * aqui só telas liam `traduzir()`. O rótulo interpola números (regra `${...}`),
  * então cada `t()` cobre só a parte fixa da frase — o número nunca passa por
- * tradução.
+ * tradução. `formatarData` vem da rota, que sabe o idioma e o fuso da organização;
+ * `visaoRestrita` também: diz se quem olha só recebe parte das passagens.
  */
 export function montarPares(
   raw: AtritoRaw,
   t: (texto: string) => string = (texto) => texto,
+  formatarData: (iso: string) => string = (iso) => iso.slice(0, 10),
+  visaoRestrita = false,
 ): Par[] {
   const { cliente, empresa, eficiencia, escopo } = raw;
+  const registroNaoExistia =
+    !!cliente.passagens_registro_desde &&
+    Date.parse(cliente.passagens_registro_desde) >= Date.parse(escopo.ate);
+  const avisoDePassagens = avisoDoRegistroDePassagens(
+    cliente.passagens_registro_desde,
+    escopo.ate,
+    formatarData,
+    t,
+  );
 
   return [
     {
@@ -263,9 +279,16 @@ export function montarPares(
         {
           chave: "pedidos_de_humano",
           rotulo: t("Passagens para humano"),
-          valor: cliente.pedidos_de_humano,
+          // Período todo anterior ao registro: não se sabe, e zero diria que não houve.
+          valor: registroNaoExistia ? null : cliente.pedidos_de_humano,
           unidade: "contagem",
-          nota: t("Confiança perdida na automação."),
+          nota: [
+            t("Confiança perdida na automação."),
+            visaoRestrita && t("O atendente vê só as passagens das conversas que ele pode ver."),
+            avisoDePassagens,
+          ]
+            .filter(Boolean)
+            .join(" "),
         },
         {
           chave: "taxa_de_contorno",

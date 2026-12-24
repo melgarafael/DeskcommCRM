@@ -112,8 +112,10 @@ beforeAll(() => {
     select '${ORG_A}', '${conversa}', '${sessao}', '${contato}', 'text', 'inbound',
            '${DESDE}'::timestamptz + make_interval(secs => g * 230)
       from generate_series(1, ${INBOUNDS_A}) g;
-    insert into event_log (organization_id, event_type, entity_kind, created_at)
-    select '${ORG_A}', 'ai.handoff_triggered', 'conversation', '${DESDE}'::timestamptz + make_interval(secs => g * 250)
+    insert into passagens_de_atendimento
+      (organization_id, contact_id, conversation_id, motor, origem, motivo_codigo, body, criado_em)
+    select '${ORG_A}', '${contato}', '${conversa}', 'engine', 'pedido_explicito', 'requested_human', 'resumo',
+           '${DESDE}'::timestamptz + make_interval(secs => g * 250)
       from generate_series(1, ${HANDOFFS_A}) g;
   `);
 });

@@ -18,8 +18,9 @@ import { montarPayloadDeUso, usoDeIaSchema, type UsoDeIaDoBanco } from "@/lib/ai
 
 const ROTA = readFileSync("app/api/v1/ai/usage/route.ts", "utf8");
 // A migration que define a função VIVA: a 0586 criou, a 9097 (#3897) redefiniu
-// contando o follow-up, e a 9366 (#4362) acrescentou o recorte cacheável.
-const MIGRATION = readFileSync("supabase/migrations/20261113183000_9366_uso_de_ia_cache_so_cacheaveis.sql", "utf8");
+// contando o follow-up, a 9366 (#4362) acrescentou o recorte cacheável, e a 9799
+// trocou a fonte das passagens para pessoa.
+const MIGRATION = readFileSync("supabase/migrations/20261224021500_9799_passagens_para_pessoa_conta_unica.sql", "utf8");
 // A régua do que é cacheável, para a migration e o TypeScript não divergirem.
 const REGUA = readFileSync("lib/ai/cache-de-prompt.ts", "utf8");
 const BASELINE = readFileSync("supabase/baseline.sql", "utf8");
@@ -210,6 +211,28 @@ describe("montarPayloadDeUso", () => {
     const p = montarPayloadDeUso(uso, range);
     expect(p.totals.handoff_rate).toBe(0.075);
     expect(p.series.handoff_rate.map((d) => d.value)).toEqual([0, 0, 0.1]);
+  });
+
+  it("a data desde quando a conta de passagens vale chega à tela; chave ausente vira null", () => {
+    const desde = "2026-09-02T12:00:00+00:00";
+    const com = usoDeIaSchema.parse({ ...uso, passagens_registro_desde: desde });
+    expect(montarPayloadDeUso(com, range).totals.passagens_registro_desde).toBe(desde);
+    // Banco ainda não atualizado: a tela abre, sem aviso.
+    expect(montarPayloadDeUso(usoDeIaSchema.parse(uso), range).totals.passagens_registro_desde).toBeNull();
+  });
+
+  it("registro que não cobre o período: taxa null, e nenhum 0% nos dias anteriores a ele", () => {
+    const p = (desde: string) => montarPayloadDeUso({ ...uso, passagens_registro_desde: desde }, range);
+    const meio = p("2026-09-02T12:00:00+00:00");
+    expect(meio.totals.handoff_rate).toBeNull();
+    expect(meio.series.handoff_rate.map((d) => d.value)).toEqual([null, 0, 0.1]);
+    const antes = p("2026-09-04T00:00:00+00:00");
+    expect(antes.totals.handoff_rate).toBeNull();
+    expect(antes.series.handoff_rate.map((d) => d.value)).toEqual([null, null, null]);
+    // A partir do dia em que o registro começou, a taxa aparece.
+    const coberto = p("2026-09-01T18:00:00+00:00");
+    expect(coberto.totals.handoff_rate).toBe(0.075);
+    expect(coberto.series.handoff_rate.map((d) => d.value)).toEqual([0, 0, 0.1]);
   });
 
   it("sem turno, o custo por turno é null — nunca um zero inventado", () => {

@@ -2,8 +2,9 @@
  * GET /api/v1/ai/usage — observability dashboard for AI invocations.
  *
  * Aggregates `llm_calls` (cost, tokens, cache, latency p50/p95, calls, agent
- * turns) per day, plus a per-day handoff rate (handoffs from `event_log` /
- * inbound messages) — all summed in Postgres by `fn_uso_de_ia` (migration 0586).
+ * turns) per day, plus a per-day handoff rate (`passagens_de_atendimento`, via
+ * `fn_passagens_para_pessoa`, / inbound messages) — all summed in Postgres by
+ * `fn_uso_de_ia`.
  *
  * Auth: cookie session, role manager+. organization_id resolved from JWT.
  */

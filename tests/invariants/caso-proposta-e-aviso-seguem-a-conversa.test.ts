@@ -210,7 +210,9 @@ describe("avisos da Central", () => {
     expect(quemVe("tipo_novo", id(109), ANA)).toEqual([1, 0, 0]);
   });
 
-  // `app/api/v1/ai/evolution` conta pelo servidor, com este recorte, o que a gestora vê.
+  // O recorte que `lerAvisosEmJanelas` aplica no servidor (`avisoVisivelPara`) é, para a gestora,
+  // o que a sessão dela vê. Aviso de contato pessoal de outra pessoa fica fora (9795) e não está
+  // neste cenário.
   it("a gestora alcança todo aviso da organização, menos o destinado a outra pessoa", () => {
     const daOrg = `select count(*) from public.agent_inbox_items where organization_id = '${ORG}'`;
     const pelaSessao = countAs(GESTORA, `${daOrg};`);

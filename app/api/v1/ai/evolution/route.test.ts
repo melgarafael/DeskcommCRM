@@ -37,6 +37,16 @@ function usoDoBanco(custo: number | string = 0) {
   };
 }
 
+type RespostaDaRpc = { data: unknown; error: { message: string } | null };
+
+/** Uma resposta por função: a rota chama a soma de uso e a conta de passagens. */
+function responderRpc({
+  uso = { data: usoDoBanco(), error: null },
+  passagens = { data: { total: 0, por_dia: {}, registro_desde: null }, error: null },
+}: { uso?: RespostaDaRpc; passagens?: RespostaDaRpc } = {}) {
+  rpc.mockImplementation(async (nome: string) => (nome === 'fn_passagens_para_pessoa' ? passagens : uso));
+}
+
 import { GET } from './route';
 import { NextRequest } from 'next/server';
 
@@ -47,7 +57,6 @@ function req(qs = ''): NextRequest {
 /** O que o fake registra de CADA consulta, para as asserções de filtro. */
 interface Espiao {
   eq: Array<[string, unknown]>;
-  or: Array<[string, string]>;
   gte: Array<[string, unknown]>;
   lte: Array<[string, unknown]>;
   order: Array<[string, string]>;
@@ -67,7 +76,7 @@ function fakeDb(
   /** `count` que o servidor devolve, quando não é o tamanho da página (corte, ou ausente). */
   totais: Record<string, number | null> = {},
 ): Espiao {
-  const espiao: Espiao = { eq: [], or: [], gte: [], lte: [], order: [], tabelas: [] };
+  const espiao: Espiao = { eq: [], gte: [], lte: [], order: [], tabelas: [] };
   from.mockImplementation((tabela: string) => {
     espiao.tabelas.push(tabela);
     const rows = porTabela[tabela] ?? [];
@@ -87,10 +96,6 @@ function fakeDb(
     };
     b.eq = (col: string, val: unknown) => {
       espiao.eq.push([col, val]);
-      return b;
-    };
-    b.or = (expressao: string) => {
-      espiao.or.push([tabela, expressao]);
       return b;
     };
     b.gte = (col: string, val: unknown) => {
@@ -121,7 +126,7 @@ beforeEach(() => {
   from.mockReset();
   fromDoServidor.mockClear();
   rpc.mockReset();
-  rpc.mockResolvedValue({ data: usoDoBanco(), error: null });
+  responderRpc();
   requireRole.mockResolvedValue({ ok: true, org: { orgId: 'org-1', role: 'manager' }, user: { id: 'ana', idioma: 'pt-BR' } });
   fakeDb();
 });
@@ -189,30 +194,72 @@ describe('GET /api/v1/ai/evolution', () => {
     expect(espiao.lte.length).toBe(espiao.tabelas.length - 1);
   });
 
-  it('soma as DUAS fontes de handoff — os dois runtimes registram em lugares diferentes', async () => {
-    // O agent-engine (canônico) grava agent_inbox_items(kind=handoff) e não toca
-    // no event_log; o runtime nativo antigo só emite event_log. Ler um só devolve
-    // "0% de handoff" para o tenant inteiro do outro.
+  it('conta passagens pela função única, com a org do JWT e o fim EXCLUSIVO do período', async () => {
     fakeDb({
       messages: [{}, {}, {}, {}, {}, {}, {}, {}],
+      // As fontes antigas têm linha, e nenhuma pode entrar na conta.
       agent_inbox_items: [{}, {}],
       event_log: [{}],
+    });
+    responderRpc({
+      passagens: { data: { total: 3, por_dia: {}, registro_desde: null }, error: null },
     });
     const r = await GET(req('?from=2026-07-01&to=2026-07-03'));
     const body = await r.json();
     expect(body.data.outcome.handoff_rate).toBe(3 / 8);
+    // A função vai até [desde, ate): sem o milissegundo, perderia o último do dia.
+    expect(rpc).toHaveBeenCalledWith('fn_passagens_para_pessoa', {
+      p_org: 'org-1',
+      p_desde: '2026-07-01T00:00:00.000Z',
+      p_ate: '2026-07-04T00:00:00.000Z',
+    });
+    expect(body.data.range).toEqual({ from: '2026-07-01', to: '2026-07-03' });
   });
 
-  it('só a contagem de passagens vai pelo servidor, depois do papel e sem o aviso destinado a outra pessoa', async () => {
+  it.each([
+    ['função fora do ar', { data: null, error: { message: 'function does not exist' } }],
+    ['resposta vazia', { data: null, error: null }],
+    ['total nulo', { data: { total: null, por_dia: {}, registro_desde: null }, error: null }],
+  ])('%s: passagens vira fonte incompleta, nunca zero calado', async (_caso, passagens) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    responderRpc({ passagens });
+    const r = await GET(req('?from=2026-07-01&to=2026-07-03'));
+    expect(r.status).toBe(200);
+    const body = await r.json();
+    expect(body.data.fontes_incompletas).toEqual([{ fonte: 'passagens_de_atendimento', motivo: 'falhou' }]);
+    expect(body.data.outcome.passagens_registro_desde).toBeNull();
+  });
+
+  it('registro que começou no meio do período: a taxa vai null, com a data', async () => {
+    fakeDb({ messages: [{}, {}] });
+    const registro_desde = '2026-07-02T09:00:00+00:00';
+    responderRpc({ passagens: { data: { total: 1, por_dia: {}, registro_desde }, error: null } });
+    const body = await (await GET(req('?from=2026-07-01&to=2026-07-03'))).json();
+    expect(body.data.outcome.handoff_rate).toBeNull();
+    expect(body.data.outcome.passagens_registro_desde).toBe(registro_desde);
+    expect(body.data.fontes_incompletas).toEqual([]);
+  });
+
+  it('sem a chave registro_desde, o número vale e não há data', async () => {
+    fakeDb({ messages: [{}, {}] });
+    responderRpc({ passagens: { data: { total: 1, por_dia: {} }, error: null } });
+    const body = await (await GET(req('?from=2026-07-01&to=2026-07-03'))).json();
+    expect(body.data.outcome.handoff_rate).toBe(0.5);
+    expect(body.data.outcome.passagens_registro_desde).toBeNull();
+    expect(body.data.fontes_incompletas).toEqual([]);
+  });
+
+  it('nada vai pelo servidor nem pelos avisos da Central: passagens sai da conta única, pela sessão', async () => {
     const espiao = fakeDb();
     await GET(req('?from=2026-07-01&to=2026-07-03'));
-    expect(fromDoServidor.mock.calls).toEqual([['agent_inbox_items']]);
-    expect(espiao.or).toEqual([['agent_inbox_items', 'para_user_id.is.null,para_user_id.eq.ana']]);
+    expect(fromDoServidor).not.toHaveBeenCalled();
+    expect(espiao.tabelas).not.toContain('agent_inbox_items');
+    expect(espiao.tabelas).not.toContain('event_log');
 
-    fromDoServidor.mockClear();
+    rpc.mockClear();
     requireRole.mockResolvedValue({ ok: false, response: new Response('nao', { status: 403 }) });
     await GET(req());
-    expect(fromDoServidor).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it('assere os filtros que definem numerador e denominador', async () => {
@@ -222,8 +269,6 @@ describe('GET /api/v1/ai/evolution', () => {
     await GET(req('?from=2026-07-01&to=2026-07-03'));
     const pares = espiao.eq.map(([c, v]) => `${c}=${String(v)}`);
     expect(pares).toContain('direction=inbound');
-    expect(pares).toContain('kind=handoff');
-    expect(pares).toContain('event_type=ai.handoff_triggered');
     expect(pares).toContain('is_archived=false');
     // O embed também filtra a org: o cabeçalho do arquivo promete defesa em
     // profundidade, e a RLS não é a promessa — é a rede embaixo dela.
@@ -265,7 +310,7 @@ describe('GET /api/v1/ai/evolution', () => {
     // linhas, e a soma no app parava nelas. A soma de `fn_uso_de_ia` é a mesma
     // da tela Uso de IA.
     const espiao = fakeDb({ llm_calls: Array.from({ length: 1_000 }, () => ({ cost_cents: 1 })) });
-    rpc.mockResolvedValue({ data: usoDoBanco(4908), error: null });
+    responderRpc({ uso: { data: usoDoBanco(4908), error: null } });
 
     const r = await GET(req('?from=2026-07-01&to=2026-07-03'));
     const body = await r.json();
@@ -281,7 +326,7 @@ describe('GET /api/v1/ai/evolution', () => {
 
   it('soma o custo como número mesmo quando o banco entrega numeric como string', async () => {
     // `custo_cents` é `numeric`; um `+` sobre strings concatena em silêncio.
-    rpc.mockResolvedValue({ data: usoDoBanco('42.75'), error: null });
+    responderRpc({ uso: { data: usoDoBanco('42.75'), error: null } });
     const r = await GET(req('?from=2026-07-01&to=2026-07-03'));
     const body = await r.json();
     expect(body.data.outcome.cost_cents).toBe(42.75);
@@ -289,7 +334,7 @@ describe('GET /api/v1/ai/evolution', () => {
 
   it('a soma do custo que falha zera o card e entra em fontes_incompletas', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    rpc.mockResolvedValue({ data: null, error: { message: 'function down' } });
+    responderRpc({ uso: { data: null, error: { message: 'function down' } } });
 
     const r = await GET(req('?from=2026-07-01&to=2026-07-03'));
     expect(r.status).toBe(200);
@@ -355,7 +400,7 @@ describe('GET /api/v1/ai/evolution', () => {
 
   it('custo nulo na soma do banco é falha, não um zero calado', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    rpc.mockResolvedValue({ data: usoDoBanco(null as unknown as number), error: null });
+    responderRpc({ uso: { data: usoDoBanco(null as unknown as number), error: null } });
 
     const body = await (await GET(req('?from=2026-07-01&to=2026-07-03'))).json();
 
@@ -367,16 +412,6 @@ describe('GET /api/v1/ai/evolution', () => {
     const r = await GET(req('?from=2026-07-01&to=2026-07-03'));
     const body = await r.json();
     expect(body.data.fontes_incompletas).toEqual([]);
-  });
-
-  it('deriva a taxa de handoff da contagem, não do tamanho da página lida', async () => {
-    fakeDb({
-      messages: [{}, {}, {}, {}],
-      event_log: [{}],
-    });
-    const r = await GET(req('?from=2026-07-01&to=2026-07-03'));
-    const body = await r.json();
-    expect(body.data.outcome.handoff_rate).toBe(0.25);
   });
 
   it('conta a anotação do agente só depois de aprovada; pendente e descartada ficam de fora', async () => {
