@@ -6,7 +6,9 @@
  * `oauth_access_token_encrypted` ficava guardado para sempre, e os webhooks
  * registrados na loja ficavam sem ninguém para removê-los depois do wipe.
  * Este arquivo prova a metade que não pode regredir:
- *   1. os webhooks são derrubados ANTES do update que apaga o token;
+ *   1. o token é lido pelo inventário ANTES do update que o apaga, e o
+ *      desligamento recebe a loja inventariada (a ordem entre desligar e
+ *      gravar fica livre: as duas atendem à #7070);
  *   2. o update grava o bytea vazio (`"\x"`, a coluna é NOT NULL) e
  *      `oauth_refresh_token_encrypted: null`, como o `store/redact` grava;
  *   3. a desconexão de uma loja sem conexão devolve `not_connected` e não
@@ -20,6 +22,7 @@ const h = vi.hoisted(() => ({
   linha: { id: "int-1" } as unknown,
   updates: [] as Array<Record<string, unknown>>,
   erroDoUpdate: null as { code: string; message: string } | null,
+  desfecho: "ok" as "ok" | "falhou" | "nao_se_aplica",
   auditado: [] as Array<Record<string, unknown>>,
   revalidado: [] as string[],
 }));
@@ -61,7 +64,7 @@ vi.mock("@/lib/nuvemshop/webhooks-da-loja", () => ({
   }),
   desligarNuvemshop: vi.fn(async () => {
     h.passos.push("nuvemshop.desligar");
-    return "ok";
+    return h.desfecho;
   }),
 }));
 
@@ -74,6 +77,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       b.eq = () => b;
       b.maybeSingle = async () => ({ data: h.linha, error: null });
       b.update = (valores: Record<string, unknown>) => {
+        h.passos.push("tenant_integrations.update");
         h.updates.push(valores);
         return b;
       };
@@ -84,6 +88,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
+import { desligarNuvemshop } from "@/lib/nuvemshop/webhooks-da-loja";
 import { disconnectNuvemshop } from "./disconnectNuvemshop";
 
 describe("disconnectNuvemshop", () => {
@@ -93,15 +98,22 @@ describe("disconnectNuvemshop", () => {
     h.linha = { id: "int-1" };
     h.updates.length = 0;
     h.erroDoUpdate = null;
+    h.desfecho = "ok";
+    vi.mocked(desligarNuvemshop).mockClear();
     h.auditado.length = 0;
     h.revalidado.length = 0;
   });
 
-  it("derruba os webhooks antes do update que apaga o token", async () => {
+  it("lê o token no inventário antes do update que o apaga, e desliga a loja inventariada", async () => {
+    const loja = h.loja;
     const resultado = await disconnectNuvemshop();
 
     expect(resultado).toEqual({ ok: true });
-    expect(h.passos).toEqual(["nuvemshop.inventario", "nuvemshop.desligar"]);
+    const inventario = h.passos.indexOf("nuvemshop.inventario");
+    const update = h.passos.indexOf("tenant_integrations.update");
+    expect(inventario).toBeGreaterThanOrEqual(0);
+    expect(update).toBeGreaterThan(inventario);
+    expect(desligarNuvemshop).toHaveBeenCalledWith("org-1", loja);
     expect(h.updates).toHaveLength(1);
     expect(h.updates[0]).toEqual({
       status: "disconnected",
@@ -119,14 +131,29 @@ describe("disconnectNuvemshop", () => {
     expect(h.revalidado).toEqual(["/app/integrations/nuvemshop"]);
   });
 
-  it("a falha do desligamento dos webhooks não recusa a desconexão", async () => {
+  it("sem loja para derrubar, a desconexão segue", async () => {
     h.loja = null;
 
     const resultado = await disconnectNuvemshop();
 
     expect(resultado).toEqual({ ok: true });
-    expect(h.passos).toEqual(["nuvemshop.inventario"]);
     expect(h.updates[0]).toMatchObject({ status: "disconnected" });
+  });
+
+  it("a falha do desligamento dos webhooks não recusa a desconexão", async () => {
+    h.desfecho = "falhou";
+
+    const resultado = await disconnectNuvemshop();
+
+    expect(resultado).toEqual({ ok: true });
+    expect(desligarNuvemshop).toHaveBeenCalledTimes(1);
+    expect(h.updates).toHaveLength(1);
+    expect(h.updates[0]).toMatchObject({
+      status: "disconnected",
+      oauth_access_token_encrypted: "\\x",
+      oauth_refresh_token_encrypted: null,
+    });
+    expect(h.auditado).toHaveLength(1);
   });
 
   it("sem conexão devolve not_connected e não grava nada", async () => {
