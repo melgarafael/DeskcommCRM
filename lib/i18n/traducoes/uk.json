@@ -2468,6 +2468,8 @@
   "Legenda (opcional)": "Підпис (необов'язково)",
   "Leitura": "Читання",
   "Leitura direta": "Пряме читання",
+  "O padrão recomendado para conversar com o cliente: é o que melhor segue instruções longas e usa as ferramentas do CRM. No Conhecimento, esta chave basta no modo Leitura direta, que se liga em cada agente. Para a Busca por assunto e para ouvir os áudios do cliente, é preciso outra chave: a da OpenAI serve para as duas.": "Рекомендований варіант для спілкування з клієнтом: найкраще виконує довгі інструкції та користується інструментами CRM. Для бази знань цього ключа достатньо в режимі «Пряме читання», який вмикається в кожному агенті. Для режиму «Пошук за темою» та прослуховування аудіо клієнта потрібен інший ключ: ключ OpenAI підходить для обох.",
+  "Se você só tem a chave da conversa, o agente ainda pode ler perguntas e respostas, textos colados e arquivos, sem esse preparo. Abra o agente, marque o material e, em “Como ele consulta esse material”, escolha “Leitura direta”.": "Якщо у вас є лише ключ для розмови, агент усе одно може читати запитання й відповіді, вставлені тексти та файли без цієї підготовки. Відкрийте агента, позначте матеріал і в полі «Як він переглядає ці матеріали» виберіть «Пряме читання».",
   "Leitura parcial: as parcelas somam o que foi lido no período.": "Часткові дані: платежі — це сума прочитаного за період.",
   "Leitura parcial: o realizado em valor soma o que foi lido no período.": "Часткові дані: факт у грошах — це сума прочитаного за період.",
   "Leitura só vale quando o servidor também declara a ferramenta como leitura. Escrita não roda durante a conversa com o cliente.": "«Читання» діє, лише коли сервер теж оголошує інструмент читанням. «Зміна даних» не виконується під час розмови з клієнтом.",
