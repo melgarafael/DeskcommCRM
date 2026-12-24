@@ -16,7 +16,11 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Pequenas mudanças de cor na janela padrão, mesmo sem mexer em nada: o texto de exemplo do campo (placeholder) e a hora da mensagem de quem atende ficam um pouco mais escuros (`#4b5563`); o texto digitado no campo e o rótulo dos dados pedidos ao visitante passam a usar a cor do texto da janela (`#1f2937`); e a hora e o estado dentro do balão do visitante passam a usar a cor do texto do balão, porque o cinza fixo sumia em cores escuras. A mensagem que falhou deixou de ser vermelha: aparece na cor do texto do balão, sublinhada e em negrito.
 
+  Contribuição de @seax-trophy (#7014).
+
 - **O menu de atendimento sem IA pode voltar depois do atendimento fechado e levar o cliente à fila de um setor** O menu de atendimento sem IA ganha duas escolhas, e quem já o usa não percebe mudança até fazê-las. Com `voltar_apos_fechamento: true` no bloco `menu_de_atendimento` das configurações da empresa, o cliente que escreve depois de o atendimento anterior ter sido fechado recebe o menu de novo, em vez de cair direto na conversa. E a opção do tipo `setor`, com o `sector_id` de um setor de atendimento, coloca a conversa na fila daquele setor: a equipe do setor a vê e quem estiver livre assume. Se o setor tiver sido apagado, ou o módulo Setores estiver desligado, o cliente segue para a fila de atendimento sem a troca de setor.
+
+  Contribuição de @amexgestao (#6963).
 
 - **Agentes de IA: a caixa de publicar mostra o que muda, e um aviso quando um aplicativo salva um rascunho** Ao publicar um agente pela tela, a caixa de confirmação mostra o que muda entre a versão publicada e o rascunho: o texto das instruções, linha a linha, e cada ajuste que mudou (materiais, funis, capacidades, modelo e os demais), com o mesmo nome que tem no formulário. Antes ela dizia só quantos caracteres o texto ganhou ou perdeu.
 
@@ -49,7 +53,9 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   `pendente_de_aprovacao`: `true` com `status: "proposed"`, ou `false` com
   `status: "active"` na empresa que desligou a opção.
 
-- **Botões de editar e remover em Dados externos mostram dica ao passar o mouse** Os botões de lápis e lixeira na lista de conexões de Dados externos agora trazem o atributo `title` com o mesmo texto de `aria-label` ("Editar" e "Remover"), exibindo a dica ao passar o mouse. Crédito: @Gauravchaudhary76.
+- **Botões de editar e remover em Dados externos mostram dica ao passar o mouse** Os botões de lápis e lixeira na lista de conexões de Dados externos agora trazem o atributo `title` com o mesmo texto de `aria-label` ("Editar" e "Remover"), exibindo a dica ao passar o mouse.
+
+  Contribuição de @Gauravchaudhary76 (#6961, a partir da #6957).
 
 - **Retorno e inscrição em fluxo respondem com o motivo quando o contato bloqueou o atendimento** Marcar um retorno ou inscrever num fluxo um contato que bloqueou o atendimento
   responde na hora com o motivo, e nada fica marcado nem inscrito.
@@ -68,7 +74,11 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Refs #6630.
 
-- **A tela de integração com a Yampi aparece em inglês para quem usa o sistema nesse idioma** Com o idioma em inglês, a tela Integrações › Yampi mostrava em português a apresentação do conector, a configuração do webhook, os campos do formulário, os botões e os avisos de salvar, copiar e desconectar. Agora esses textos aparecem em inglês. Crédito: @felipetmasiero.
+  Contribuição de @yashnimde-ship-it (#6953, a partir da #6630).
+
+- **A tela de integração com a Yampi aparece em inglês para quem usa o sistema nesse idioma** Com o idioma em inglês, a tela Integrações › Yampi mostrava em português a apresentação do conector, a configuração do webhook, os campos do formulário, os botões e os avisos de salvar, copiar e desconectar. Agora esses textos aparecem em inglês.
+
+  Contribuição de @felipetmasiero (#6947, a partir da #6630).
 
 - **Ao agendar uma mensagem, a tela avisa se o número está em modo de teste** Quem opera a instalação não precisa fazer nada.
 
@@ -78,15 +88,25 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   O que o modo de teste bloqueia continua igual.
 
-- **Com a tela em inglês, o seletor de ordem da tabela de campanhas da Meta aparece em inglês** Em Anúncios da Meta, na tabela de campanhas, os grupos «Data de criação» e «Métricas» e as opções de ordem por início, gasto, resultados e custo por resultado agora aparecem em inglês para quem usa a tela em EN. Crédito: @Abdullah-5603.
+  A partir do pedido de @guilhermeaa91-projects na #6926 (#6956).
 
-- **A sincronização da agenda continua no mesmo número** Ao importar uma agenda grande em várias passadas, o botão de continuação mantém o número original mesmo quando a lista de conexões muda. Se o número cair, aguarda a reconexão. Ao concluir e abrir outra sincronização, a importação começa do início. Crédito: @samirhvbr.
+- **Com a tela em inglês, o seletor de ordem da tabela de campanhas da Meta aparece em inglês** Em Anúncios da Meta, na tabela de campanhas, os grupos «Data de criação» e «Métricas» e as opções de ordem por início, gasto, resultados e custo por resultado agora aparecem em inglês para quem usa a tela em EN.
+
+  Contribuição de @Abdullah-5603 (#6960, a partir da #6931).
+
+- **A sincronização da agenda continua no mesmo número** Ao importar uma agenda grande em várias passadas, o botão de continuação mantém o número original mesmo quando a lista de conexões muda. Se o número cair, aguarda a reconexão. Ao concluir e abrir outra sincronização, a importação começa do início.
+
+  Contribuição de @samirhvbr (#6987).
 
 - **Backups com o mesmo horário preservam os arquivos de cada execução** Se duas execuções do backup usavam o mesmo horário no nome do arquivo, a segunda podia sobrescrever o dump anterior e deixar as sessões antigas associadas ao dump novo. Agora o kit acrescenta um sufixo quando já existe um arquivo com aquele horário, mantendo cada conjunto de arquivos separado.
+
+  Contribuição de @samirhvbr (#6971).
 
 - **A rodada de cadências que enviou e-mails e falhou ao gravar o progresso continua aparecendo na auditoria** Quando uma rodada do envio de cadências já tinha mandado e-mails e depois o banco recusava a gravação do progresso de uma inscrição, a rodada terminava com erro e o resumo dela não entrava no registro de auditoria. Agora esse resumo é gravado no mesmo formato da rodada normal, marcado com o erro e com o código devolvido pelo banco. A rodada continua sinalizando a falha como antes.
 
 - **Uma falha ao registrar tentativa de cadência não interrompe os demais contatos da rodada** Quando a leitura de uma inscrição falhava e o banco também recusava o registro dessa falha, as outras inscrições já reservadas ficavam esperando até a expiração da trava. Agora a rodada continua processando as demais inscrições e mantém a falha sinalizada ao final, sem antecipar a recuperação da inscrição cujo resultado não pôde ser gravado.
+
+  Contribuição de @samirhvbr (#6983).
 
 - **Caso, proposta e aviso da Central seguem a visibilidade da conversa** O que está ligado a uma conversa segue a visibilidade dela: notas, rascunhos, mídia, exportação,
   casos, propostas e avisos da Central aparecem para quem enxerga a conversa. A proposta também
@@ -110,33 +130,59 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **O erro da importação de produtos aponta a linha certa quando a planilha tem linha em branco** Quando a planilha de produtos tinha uma linha em branco no começo ou no meio, os erros da importação vinham com o número de uma linha anterior à que precisava de correção. Agora o número é o mesmo que aparece no arquivo. O que entra no catálogo não muda.
 
-- **O acervo da loja é preservado se uma página do catálogo vier inválida** Se a Nuvemshop devolver uma página de produtos em formato inesperado, a indexação registra a falha e mantém o acervo anterior disponível para o agente durante as novas tentativas. A busca não perde os produtos das páginas restantes. Crédito: @samirhvbr.
+  Contribuição de @xfurqan0 (#7001).
+
+- **O acervo da loja é preservado se uma página do catálogo vier inválida** Se a Nuvemshop devolver uma página de produtos em formato inesperado, a indexação registra a falha e mantém o acervo anterior disponível para o agente durante as novas tentativas. A busca não perde os produtos das páginas restantes.
+
+  Contribuição de @samirhvbr (#6988).
 
 - **O chat do site aceita o telefone como o brasileiro digita, com DDD e sem +55** No chat do site, quem digitava `(11) 99999-0001` recebia um erro pedindo o código do país e, com o telefone obrigatório, não conseguia começar a conversa. Agora, nas empresas com país Brasil em Configurações › Empresa (o padrão, e a mesma regra dos telefones do CRM), o campo mostra o `+55`, formata o número enquanto a pessoa digita e completa o código sozinho. Quem é de outro país começa com `+`. Número sem DDD ou com dígito faltando é recusado com um exemplo do formato. Em empresa de outro país, o campo segue como era.
 
-- **Corrigir o CNPJ de uma empresa durante o enriquecimento mantém o novo cadastro** Ao alterar ou remover o CNPJ de uma empresa enquanto uma consulta à BrasilAPI está em andamento, o resultado antigo não desfaz a edição. O cadastro mantém o documento escolhido e fica disponível para um novo enriquecimento quando houver CNPJ. Crédito: @samirhvbr.
+  Contribuição de @seax-trophy (#7007).
 
-- **Editar um negócio preserva as alterações feitas por outras pessoas** No dossiê e no diálogo de edição do funil, salvar um negócio grava somente os campos alterados por quem está editando. Os campos que não foram alterados acompanham as atualizações do negócio, e uma mudança simultânea na mensalidade e duração é tratada como uma só edição do contrato. Crédito: @samirhvbr.
+- **Corrigir o CNPJ de uma empresa durante o enriquecimento mantém o novo cadastro** Ao alterar ou remover o CNPJ de uma empresa enquanto uma consulta à BrasilAPI está em andamento, o resultado antigo não desfaz a edição. O cadastro mantém o documento escolhido e fica disponível para um novo enriquecimento quando houver CNPJ.
+
+  Contribuição de @samirhvbr (#6999).
+
+- **Editar um negócio preserva as alterações feitas por outras pessoas** No dossiê e no diálogo de edição do funil, salvar um negócio grava somente os campos alterados por quem está editando. Os campos que não foram alterados acompanham as atualizações do negócio, e uma mudança simultânea na mensalidade e duração é tratada como uma só edição do contrato.
+
+  Contribuição de @samirhvbr (#6976, a partir da #6940).
 
 - **Diagnóstico do servidor único avisa quando faltam anexos no backup mais recente** Um dump recente do banco podia aparecer como saudável no diagnóstico mesmo quando o arquivo de anexos correspondente estava ausente ou vazio. O healthcheck agora mostra essa pendência e orienta a conferir o Storage e executar um novo backup.
 
+  Contribuição de @samirhvbr (#6973).
+
 - **A página da empresa mostra os contatos ligados direto a ela** Contatos ligados direto a uma empresa (vindos da prospecção ou de "Transformar em empresa") apareciam no card do funil, mas não na página da própria empresa. Agora aparecem em "Telefones e e-mails", com a marca "Ligado direto à empresa". Não há nada a fazer.
 
-  Crédito: @xofrd.
+  Contribuição de @xofrd (#6945).
 
-- **A tela Evolução da IA mostra os números no formato do idioma do painel** Com o painel em inglês, as contagens e a taxa de ajuda aparecem como `1,234` e `5.9`, e não mais como `1.234` e `5,9`. Em português nada muda. Crédito: @jeevanparajuli856.
+- **A tela Evolução da IA mostra os números no formato do idioma do painel** Com o painel em inglês, as contagens e a taxa de ajuda aparecem como `1,234` e `5.9`, e não mais como `1.234` e `5,9`. Em português nada muda.
+
+  Contribuição de @jeevanparajuli856 (#6965, a partir da #6958).
 
 - **O lançamento manual fica preenchido quando a gravação falha** Na tela de Faturamento, os dados do lançamento manual continuam visíveis enquanto o sistema grava e podem ser corrigidos ou reenviados se a gravação falhar. A descrição e o valor só são limpos após a confirmação do servidor, e o botão fica bloqueado durante o envio.
 
+  Contribuição de @samirhvbr (#6972).
+
 - **O catálogo respeita o preço em centavos recebido pelo feed** Os campos `preco_cents` e `preco em centavos` do feed são lidos como centavos inteiros, evitando que o preço seja multiplicado por 100 na sincronização. Valores inválidos são sinalizados sem alterar o produto.
+
+  Contribuição de @samirhvbr (#6998).
 
 - **A ficha do contato mantém o motivo de uma decisão sobre sugestão que foi recusada** Se uma sugestão de dado já foi decidida por outra pessoa ou venceu pelo prazo, o recarregamento da fila deixa a lista atualizada e mantém visível o motivo da recusa. Assim, a retirada da última sugestão da lista não parece uma confirmação bem-sucedida de quem acabou de clicar.
 
-- **Grupos continuam recebendo mensagens quando a contagem falha** Ao desligar um grupo ou a chave de grupos novos, uma falha momentânea ao consultar quantos grupos continuam ligados podia fechar o recebimento para todos os grupos do número. Agora o filtro só fecha após confirmar que não há grupos ligados. Crédito: @samirhvbr.
+  Contribuição de @samirhvbr (#6985).
 
-- **Cada hotel pode criar a sua própria jornada mesmo com nomes iguais** O botão de criar automações prontas da hotelaria reconhece as regras de cada propriedade. Hotéis com o mesmo nome ou nomes longos semelhantes recebem suas próprias automações desligadas para revisar e ativar. Crédito: @samirhvbr.
+- **Grupos continuam recebendo mensagens quando a contagem falha** Ao desligar um grupo ou a chave de grupos novos, uma falha momentânea ao consultar quantos grupos continuam ligados podia fechar o recebimento para todos os grupos do número. Agora o filtro só fecha após confirmar que não há grupos ligados.
 
-- **Avisos antigos não substituem dados mais recentes dos pedidos da Loja Integrada** Quando chegam avisos do mesmo pedido fora de ordem, a integração confere as datas de alteração informadas pela loja antes de gravar. Assim, um aviso comprovadamente antigo não restaura valores, formas de pagamento ou dados de entrega anteriores no CRM. Crédito: @samirhvbr.
+  Contribuição de @samirhvbr (#6989).
+
+- **Cada hotel pode criar a sua própria jornada mesmo com nomes iguais** O botão de criar automações prontas da hotelaria reconhece as regras de cada propriedade. Hotéis com o mesmo nome ou nomes longos semelhantes recebem suas próprias automações desligadas para revisar e ativar.
+
+  Contribuição de @samirhvbr (#6990).
+
+- **Avisos antigos não substituem dados mais recentes dos pedidos da Loja Integrada** Quando chegam avisos do mesmo pedido fora de ordem, a integração confere as datas de alteração informadas pela loja antes de gravar. Assim, um aviso comprovadamente antigo não restaura valores, formas de pagamento ou dados de entrega anteriores no CRM.
+
+  Contribuição de @samirhvbr (#6994).
 
 - **Escritas de agenda, de contato e exclusão de tarefa: o que a ferramenta responde quando a operação termina em erro de status 500 ou maior** Quem opera a instalação não precisa fazer nada.
 
@@ -154,21 +200,39 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Mensagens agendadas respeitam o horário mesmo quando duas rodadas se cruzam** Se você alterar o horário de uma mensagem para o futuro enquanto o agendador roda, ela espera a nova data. A próxima ocorrência de uma mensagem recorrente também aguarda seu próprio horário, mesmo quando duas rodadas do agendador encontram a mesma série.
 
+  Contribuição de @samirhvbr (#6992).
+
 - **Meta em valor não soma moedas diferentes quando a leitura da moeda da empresa falha** Se a moeda da empresa não pudesse ser lida, a meta de valor vendido somava negócios em moedas diferentes e podia marcar a meta como atingida indevidamente. Agora a tela indica a falha de leitura e volta a calcular a meta na moeda correta quando a consulta responde. A meta por quantidade e os valores separados por moeda continuam disponíveis quando não há meta em valor.
 
-- **A fila de pedidos da Nuvemshop avança quando a API não responde** As consultas de pedidos e catálogo da Nuvemshop passam a ter prazo de 15 segundos para responder por completo. A fila de pedidos da mesma loja pode continuar, e o pedido cuja leitura falhou volta ao fluxo de novas tentativas. Crédito: @samirhvbr.
+  Contribuição de @samirhvbr (#6991).
+
+- **A fila de pedidos da Nuvemshop avança quando a API não responde** As consultas de pedidos e catálogo da Nuvemshop passam a ter prazo de 15 segundos para responder por completo. A fila de pedidos da mesma loja pode continuar, e o pedido cuja leitura falhou volta ao fluxo de novas tentativas.
+
+  Contribuição de @samirhvbr (#6984).
 
 - **Operação do dia conta conversas além das primeiras mil** A tela de Operação do dia e o relatório diário passam a ler os contadores de conversas em páginas, respeitando o limite de até 5.000 conversas. Quando a leitura atingir o limite disponível, o aviso de dados incompletos aparece em vez de apresentar uma contagem parcial como se fosse completa.
 
-- **Uma falha ao registrar a reconexão do Outlook não interrompe as outras agendas** Se a autorização de uma conta Outlook vencer e o sistema não conseguir registrar o aviso de reconexão, os compromissos dessa conta continuam seguindo a espera de nova tentativa, sem interromper a sincronização das demais agendas. Crédito: @samirhvbr.
+  Contribuição de @samirhvbr (#6997).
 
-- **A tela da ouvidoria volta a permitir salvar após uma falha de conexão** Se a conexão cair ao mudar o status de uma manifestação, o formulário volta a permitir a tentativa e mantém o motivo digitado. Quando a alteração é confirmada, a tela exibe a mensagem de sucesso. Crédito: @samirhvbr.
+- **Uma falha ao registrar a reconexão do Outlook não interrompe as outras agendas** Se a autorização de uma conta Outlook vencer e o sistema não conseguir registrar o aviso de reconexão, os compromissos dessa conta continuam seguindo a espera de nova tentativa, sem interromper a sincronização das demais agendas.
+
+  Contribuição de @samirhvbr (#6978).
+
+- **A tela da ouvidoria volta a permitir salvar após uma falha de conexão** Se a conexão cair ao mudar o status de uma manifestação, o formulário volta a permitir a tentativa e mantém o motivo digitado. Quando a alteração é confirmada, a tela exibe a mensagem de sucesso.
+
+  Contribuição de @samirhvbr (#6993).
 
 - **Propostas realmente presas são recuperadas mesmo quando outras ainda aguardam envio** A recuperação de propostas presas percorre também as próximas páginas quando encontra propostas ainda na fila de envio ou empresas com o módulo desligado. Assim, essas propostas não ocupam todo o limite da rodada, e propostas realmente presas podem voltar a rascunho com o aviso correspondente na Central. As consultas e gravações são feitas em lotes menores.
 
-- **Respostas rápidas mantêm o formulário durante todo o salvamento** Ao criar ou editar uma resposta rápida com arquivos, o formulário aguarda a conclusão da gravação e dos uploads. Isso impede alterações perdidas e o fechamento prematuro durante o envio de arquivos. Se a edição falhar, os campos voltam a ficar disponíveis para tentar novamente. Crédito: @samirhvbr.
+  Contribuição de @samirhvbr (#6977).
 
-- **Conversa nova não espera mais atrás de centenas de conversas devolvidas à IA** Em empresas com distribuição automática e centenas de conversas devolvidas à IA, essas conversas ocupavam todas as vagas de cada rodada da distribuição, e uma conversa nova podia ficar sem atendente. Quando a fila é maior que a rodada, a distribuição passa a dividir as vagas entre pedidos antigos e recentes. Cada rodada também tem um limite de tempo, para terminar antes da seguinte. Com pouca fila, a ordem de chegada continua a mesma. Crédito: @rrfj10.
+- **Respostas rápidas mantêm o formulário durante todo o salvamento** Ao criar ou editar uma resposta rápida com arquivos, o formulário aguarda a conclusão da gravação e dos uploads. Isso impede alterações perdidas e o fechamento prematuro durante o envio de arquivos. Se a edição falhar, os campos voltam a ficar disponíveis para tentar novamente.
+
+  Contribuição de @samirhvbr (#6996).
+
+- **Conversa nova não espera mais atrás de centenas de conversas devolvidas à IA** Em empresas com distribuição automática e centenas de conversas devolvidas à IA, essas conversas ocupavam todas as vagas de cada rodada da distribuição, e uma conversa nova podia ficar sem atendente. Quando a fila é maior que a rodada, a distribuição passa a dividir as vagas entre pedidos antigos e recentes. Cada rodada também tem um limite de tempo, para terminar antes da seguinte. Com pouca fila, a ordem de chegada continua a mesma.
+
+  Contribuição de @rrfj10 (#6943).
 
 - **O token de API é gravado pelo servidor, e os segredos das conexões ficam nele** O token de API é criado por um administrador direto da empresa, na tela de Tokens de
   API, e quem grava é o servidor. Quem está em acompanhamento de suporte não cria token,
@@ -178,23 +242,36 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   a tela mostra só se existem. O endereço de recebimento do hotel aparece para quem
   administra a integração.
 
-  Você não precisa fazer nada: a atualização aplica a regra sozinha.
+  Você não precisa fazer nada: a atualização aplica a regra sozinha. Atualize o banco e a imagem juntos, como o `update.sh` faz.
 
-- **Em inglês, o cartão "Tag para contato novo" aparece traduzido** Quem usa o painel em inglês via em português o cartão "Tag para contato novo", em Configurações › Tags. Agora o título, a explicação, a dica do campo e os avisos ao salvar aparecem em inglês. Nos outros idiomas nada muda. Crédito: @PatrikPavlin.
+- **Em inglês, o cartão "Tag para contato novo" aparece traduzido** Quem usa o painel em inglês via em português o cartão "Tag para contato novo", em Configurações › Tags. Agora o título, a explicação, a dica do campo e os avisos ao salvar aparecem em inglês. Nos outros idiomas nada muda.
+
+  Contribuição de @PatrikPavlin (#6952, a partir da #6932).
 
 - **Os números da tela Uso de IA seguem o idioma escolhido** Com o sistema em inglês, os cartões da tela Uso de IA mostravam os números no formato brasileiro (1.234.567). Agora tokens, chamadas, turnos, taxa de cache e tempo de resposta aparecem no formato do idioma escolhido (1,234,567 em inglês). Em português nada muda, e os valores em dinheiro continuam como estavam.
 
-  Você não precisa fazer nada. Crédito: @MhDTam.
+  Você não precisa fazer nada.
+
+  Contribuição de @MhDTam (#6955, a partir da #6919).
 
 - **Conversas e vendas não soma mais a mesma venda duas vezes quando o contato chega por duas origens** Em Análise › Conversas e vendas, um contato que escreveu sem anúncio para um número e, no mesmo período, clicou num anúncio que abre outro número contava duas vezes: uma em cada origem. A venda dele também entrava duas vezes no total de vendas, no valor vendido e no CSV, e a conversão de contatos saía errada.
 
   Agora cada contato conta uma vez, na origem da primeira conversa dele no período. Se a sua organização usa mais de um número ou canal, esses totais podem diminuir ao abrir a tela, também em meses passados. O número de conversas novas e o de cada origem não mudam. Com o filtro de origem ligado, a tela continua mostrando quem teve conversa daquela origem, então esse contato aparece nos dois filtros.
 
+  Contribuição de @davidcelekli (#6951).
+
 - **O histórico de vendas alcança registros além das primeiras 200 vendas** Negócios ou contatos com muitas vendas registradas podiam ter registros antigos omitidos e um total menor do que o valor real do negócio. A leitura agora percorre as páginas do histórico. Se não conseguir conferir toda a lista dentro do limite de leitura, o sistema exibe a falha em vez de apresentar um total incompleto.
+
+  Contribuição de @samirhvbr (#6995).
 
 - **Backups descartam arquivos de sessões e anexos corrompidos antes da retenção** O kit agora confere o arquivo compactado inteiro e a estrutura do tar antes de publicar os snapshots de sessões do WhatsApp e anexos do servidor único. Assim, uma cópia corrompida não ocupa a vaga de uma cópia válida na retenção. A falha nos anexos continua interrompendo o backup; uma falha nas sessões ainda permite salvar o banco e aparece como aviso.
 
-- **O agente de voz volta a receber ligações após o Asterisk reiniciar** Quando a conexão de eventos da telefonia cai, ou quando o Asterisk ainda não está disponível na partida, o agente de voz volta a se conectar automaticamente, sem exigir reinício manual do agente. Crédito: @samirhvbr.
+  Contribuição de @samirhvbr (#6979).
+
+- **O agente de voz volta a receber ligações após o Asterisk reiniciar** Quando a conexão de eventos da telefonia cai, ou quando o Asterisk ainda não está disponível na partida, o agente de voz volta a se conectar automaticamente, sem exigir reinício manual do agente.
+
+  Contribuição de @samirhvbr (#6974, a partir da #6857).
+
 
 ## [1.175.0] — 2026-12-23
 
