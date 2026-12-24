@@ -51,7 +51,8 @@ export interface ResultadoPeloTelefone {
  *     formato (o telefone nacional da #3301 e o nono dígito do
  *     `canonicalPhoneBR`) e a duplicidade. Número de contato que já existe volta
  *     409 `contact_exists` com o `contact_id` RELIDO pelo servidor (#3084) — é
- *     esse o "acha". Reimplementar a busca aqui seria uma segunda régua de
+ *     esse o "acha" (sem o id, a ficha está fora da vista de quem pede e o aviso do
+ *     cadastro aparece). Reimplementar a busca aqui seria uma segunda régua de
  *     telefone para divergir da primeira.
  *  2. `POST …/contatos-relacionados`: o mesmo vínculo do "Adicionar
  *     participante", com o papel como rótulo ("Comprador", "Loja").

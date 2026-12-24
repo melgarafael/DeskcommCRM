@@ -13,11 +13,12 @@ import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { Paginacao } from "@/components/ui/paginacao";
 import { Button } from "@/components/ui/button";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import { useMoedaDaOrgAtiva } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
-import { formatCents } from "@/lib/money";
+import { MOEDA_PADRAO, formatCents, parseReaisToCents } from "@/lib/money";
 
 import { Parcelas } from "./_parcelas";
 
@@ -170,7 +171,8 @@ function FormularioDeContrato({
 
   const precisaFixo = modelo === "fixo" || modelo === "misto";
   const precisaExito = modelo === "exito" || modelo === "misto";
-  const valorFixoCents = valorFixo ? Math.round(Number(valorFixo.replace(",", ".")) * 100) : null;
+  const moeda = useMoedaDaOrgAtiva() ?? MOEDA_PADRAO;
+  const valorFixoCents = parseReaisToCents(valorFixo, moeda);
   const percentualExito = percentual ? Number(percentual.replace(",", ".")) : null;
 
   const pode =

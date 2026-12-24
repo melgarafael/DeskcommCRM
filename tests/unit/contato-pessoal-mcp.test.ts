@@ -575,7 +575,7 @@ describe("envio e chamadas: herança e cercas no código", () => {
 
   it("POST /api/v1/calls recusa pessoal (contato ou lead)", () => {
     const src = semComentarios(fonte("app", "api", "v1", "calls", "route.ts"));
-    expect(src).toMatch(/is_personal/);
+    expect(src).toMatch(/contatoEhPessoal\(/);
     expect(src).toMatch(/forbidden/);
   });
 

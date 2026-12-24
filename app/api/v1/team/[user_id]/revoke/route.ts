@@ -6,6 +6,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  *  - Caller must be admin of the active org.
  *  - Cannot revoke self.
  *  - Cannot revoke the last admin.
+ *  - The member's personal contacts in this org are left without an owner (database trigger).
  *  - The member's push subscriptions in this org are removed with the membership.
  */
 import { randomUUID } from "node:crypto";
@@ -82,6 +83,20 @@ export async function POST(
     .eq("assigned_to_user_id", targetUserId)
     .in("status", ["open", "pending", "claimed", "ai_handling"]);
 
+  // Os contatos pessoais de quem sai: o gatilho do banco os deixa sem dono, e depois disso não há
+  // como contá-los. A sessão não lê o pessoal de outra pessoa, então a contagem (só o número) vai
+  // pelo service role, presa à organização. Falhar aqui não impede a retirada.
+  const admin = createAdminClient();
+  const { count: pessoaisSemDono, error: pessoaisErr } = await admin
+    .from("contacts")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", activeOrg.orgId)
+    .eq("is_personal", true)
+    .eq("personal_owner_user_id", targetUserId);
+  if (pessoaisErr) {
+    logger.warn("member_revoke_personal_contacts_count_failed", { detail: pessoaisErr.message });
+  }
+
   // #3696: derrubar o snapshot ANTES da escrita fecha a janela em que uma tela
   // que atualiza "ao vivo" (evento → `router.refresh`) pede o valor velho no
   // meio do UPDATE e o guarda de novo. A invalidação de baixo, depois do
@@ -103,7 +118,7 @@ export async function POST(
   // A inscrição é do membro, e a RLS de `push_subscriptions` só deixa cada um
   // tocar a própria: a remoção vai pelo service role, presa à organização.
   // Falhar aqui não desfaz a revogação — o envio já exige vínculo ativo.
-  const { count: pushRemovidos, error: pushErr } = await createAdminClient()
+  const { count: pushRemovidos, error: pushErr } = await admin
     .from("push_subscriptions")
     .delete({ count: "exact" })
     .eq("organization_id", activeOrg.orgId)
@@ -148,6 +163,7 @@ export async function POST(
       revoked_role: target.role,
       released_conversations_count: openConvs?.length ?? 0,
       removed_push_subscriptions_count: pushErr ? null : (pushRemovidos ?? 0),
+      unowned_personal_contacts_count: pessoaisErr ? null : (pessoaisSemDono ?? 0),
     },
   });
 

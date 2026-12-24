@@ -13,10 +13,12 @@ export const AVISOS_POR_JANELA = 300;
 
 interface Recorte {
   orgId: string;
-  userId: string;
+  /** `null` = leitura sem pessoa: só os avisos sem destinatário. */
+  userId: string | null;
   /** `null` = qualquer estado. */
   status: string | null;
   severity?: string;
+  kinds?: readonly string[];
 }
 
 /**
@@ -30,7 +32,7 @@ interface Recorte {
  */
 export async function lerAvisosEmJanelas<T>(
   clientes: { sessao: SupabaseClient; admin: SupabaseClient },
-  { orgId, userId, status, severity }: Recorte,
+  { orgId, userId, status, severity, kinds }: Recorte,
   { colunas, janelas, parar }: { colunas: string; janelas: number; parar?: number },
 ): Promise<{ linhas: T[]; completo: boolean; erro: string | null }> {
   const linhas: T[] = [];
@@ -45,6 +47,7 @@ export async function lerAvisosEmJanelas<T>(
       .order("created_at", { ascending: false });
     if (status) q = q.eq("status", status);
     if (severity) q = q.eq("severity", severity);
+    if (kinds) q = q.in("kind", [...kinds]);
     if (antesDe) q = q.lt("created_at", antesDe);
     return q;
   };

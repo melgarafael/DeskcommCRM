@@ -1,23 +1,23 @@
 # O assistente de IA não responde ou o teste falha: o que ler
 
-Roteiro de leitura. Ele não publica, não reverte e não altera instruções: para isso há o roteiro `ajustar-o-assistente`. O único passo que grava é o teste do passo 7, e só a pedido.
+Roteiro de leitura. Ele não publica, não reverte e não altera instruções: isso é do roteiro `ajustar-o-assistente`. O único passo que grava é o teste do passo 7, e só a pedido.
 
 Estas leituras não mostram o registro do servidor, a credencial do provedor de IA nem a mensagem de erro de cada execução.
 
 ## Antes de começar
 
-`crm_get_guide` sem argumentos devolve `seu_token.papel` e `seu_token.escreve`. Os passos 2, 3, 5 e 7 pedem papel `admin`; os passos 1, 4 e 6 aceitam `agent`. O passo 7 pede ainda `escreve: true`. Com papel menor, faça o que der e diga que o resto pede um token de administrador.
+`crm_get_guide` sem argumentos devolve `seu_token`: `papel` e `configura`. Os passos 1 e 4 e a busca do 6 aceitam `agent`. O resto pede `admin`; 3, 5 e 6 pedem `configura.le: true`, e o 7, `configura.altera: true`. Sem isso, faça o que der e diga o que falta: token de administrador com `config:read` (`config:write` no 7) ou a conexão por autorização.
 
-Se a pessoa não disse, pergunte qual assistente e qual cliente.
+Sem assistente ou cliente, pergunte.
 
 ## Leituras, nesta ordem
 
 1. **O número está conectado?** `crm_get_channel_status`, sem argumentos. Devolve `canais[]` com `display_name`, `status`, `status_reason` e `last_status_change_at`. É o último estado registrado, não um teste feito na hora. Fora de `WORKING`, relate `status` e `status_reason` como estão e pare: reconectar é da pessoa, na tela Conexões.
 2. **O assistente está no ar?** `crm_list_ai_agents`, sem argumentos. Devolve `assistentes[]` com `id`, `nome`, `pausado`, `canal`, `publicada` e `rascunho`. Arquivados só vêm com `{"incluir_arquivados": true}`.
-   - `pausado: true`: pausado, não atende.
-   - `publicada: null`: só a versão publicada atende clientes; rascunho não atende.
+   - `pausado: true`: não atende.
+   - `publicada: null`: só versão publicada atende clientes.
    - `canal`: o número principal da versão em vigor. Um assistente pode atender outro número por vínculo ou por roteador, que nenhuma leitura daqui mostra: com `canal` diferente do passo 1 ou vazio, relate sem concluir.
-3. **O que aconteceu naquela conversa?** Ache a conversa com `crm_list_conversations` e `{"contact_id": "<contacts[].id de crm_search_contacts>"}`. Depois `crm_get_ai_agent_turn` com `{"conversation_id": "<conversations[].id>", "limite": 5}`. Devolve `turnos[]`, do mais recente para o mais antigo, só os reais, com `quando`, `assistente`, `versao_das_instrucoes`, `estado`, `motivo_de_interrupcao`, `codigo_de_erro`, `mensagens_enviadas` e `ferramentas`; e `mensagens_recentes[]`, em ordem de tempo, com `quando`, `de` e `texto`. Compare os horários para achar o turno da mensagem sem resposta:
+3. **O que aconteceu naquela conversa?** Ache a conversa com `crm_list_conversations` e `{"contact_id": "<contacts[].id de crm_search_contacts>"}`. Depois `crm_get_ai_agent_turn` com `{"conversation_id": "<conversations[].id>", "limite": 5}`. Devolve `turnos[]`, do mais recente para o mais antigo, só os reais, com `quando`, `assistente`, `versao_das_instrucoes`, `estado`, `motivo_de_interrupcao`, `codigo_de_erro`, `mensagens_enviadas` e `ferramentas`; e `mensagens_recentes[]`, em ordem de tempo, com `quando`, `de` e `texto`. Ache pelo horário o turno da mensagem sem resposta:
    - `completed` com `mensagens_enviadas` maior que zero: o assistente respondeu. Queixa de qualidade: passos 5 e 6.
    - `completed` com `mensagens_enviadas: 0`: o turno rodou sem resposta do modelo. Veja `ferramentas` (nome e se terminou bem, falhou ou foi bloqueada) e o grupo B abaixo.
    - `aborted`: a resposta foi adiada. `motivo_de_interrupcao` pode vir vazio. Veja o grupo C.
