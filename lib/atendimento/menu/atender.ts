@@ -100,6 +100,8 @@ export interface MensagemDoMenu {
   organizationId: string;
   conversationId: string;
   contactId: string;
+  /** `channel_sessions.id` do número por onde a mensagem entrou. */
+  channelSessionId: string;
   messageId: string | null;
   texto: string | null;
 }
@@ -337,6 +339,19 @@ export async function atenderMenuSemIa(
     return { tratado: false, motivo: "erro_de_leitura" };
   }
   if (!menu || menu.ativa !== true) return { tratado: false, motivo: "menu_desligado" };
+
+  // ── 1a · O NÚMERO que a empresa deixou fora do menu ──────────────────────
+  // Vale para toda mensagem do número, inclusive a resposta a um menu enviado
+  // antes de ele entrar na lista: nesse número, o menu não tem mais a palavra.
+  if (menu.canais_sem_menu.includes(entrada.channelSessionId.toLowerCase())) {
+    log.info("[menu-de-atendimento] número fora do menu", {
+      organization_id: entrada.organizationId,
+      conversation_id: entrada.conversationId,
+      channel_session_id: entrada.channelSessionId,
+      motivo: "canal_sem_menu",
+    });
+    return { tratado: false, motivo: "canal_sem_menu" };
+  }
 
   // ── 1b · A porta da INSTALAÇÃO ───────────────────────────────────────────
   // Duas chaves, como na Ouvidoria: quem administra o servidor decide se o
