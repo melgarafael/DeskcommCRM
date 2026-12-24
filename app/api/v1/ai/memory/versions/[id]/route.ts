@@ -2,7 +2,7 @@
  * Épico Operação Visível (F1) — GET: conteúdo de uma versão específica da
  * memória da org, para o Dialog de histórico da UI (Task 6).
  *
- * Aceita sessão de navegador OU Bearer `dsk_…` com escopo `config:read`
+ * Aceita sessão de navegador (`manager`, o papel da tela) OU Bearer `dsk_…` com escopo `config:read`
  * e papel admin (`tokenRole`). A organização vem da linha do token, nunca do corpo.
  */
 import { randomUUID } from "node:crypto";
@@ -30,7 +30,7 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   const authz = await resolveAuthDual(req, {
     requestId,
     resource: "org_memory_version_get",
-    role: "agent",
+    role: "manager",
     scope: "config:read",
     tokenRole: "admin",
   });
