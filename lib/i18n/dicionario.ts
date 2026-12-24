@@ -379,6 +379,10 @@ export const DICIONARIO: Traducoes = {
   "quem agendou não tem mais acesso": { es: "quien lo programó ya no tiene acceso" },
   "contato anonimizado": { es: "contacto anonimizado" },
   "o anexo não estava disponível no armazenamento": { es: "el adjunto no estaba disponible en el almacenamiento" },
+  "o envio foi recusado; veja o motivo na mensagem, dentro da conversa": { es: "el envío fue rechazado; vea el motivo en el mensaje, dentro de la conversación" },
+  "Este número está em modo de teste e este contato não está na lista de teste: a mensagem agendada não vai sair. Para liberar, um administrador abre Conexões › esse número › “Configurar acesso da IA”.": {
+    es: "Este número está en modo de prueba y este contacto no está en la lista de prueba: el mensaje programado no va a salir. Para liberarlo, un administrador abre Conexiones › ese número › «Configurar acceso de la IA».",
+  },
   "cancela se o número estiver desconectado": { es: "se cancela si el número está desconectado" },
   "Título (opcional)": { es: "Título (opcional)" },
   "Insira aqui o título": { es: "Escriba aquí el título" },
@@ -1178,6 +1182,7 @@ export const DICIONARIO: Traducoes = {
   "Nenhum contato vinculado.": { es: "Ningún contacto vinculado." },
   "Telefone inválido: use DDD e número.": { es: "Teléfono inválido: use código de área y número." },
   "da ficha da pessoa": { es: "de la ficha de la persona" },
+  "Ligado direto à empresa": { es: "Vinculado directo a la empresa" },
   "E-mail inválido.": { es: "Correo inválido." },
   "Juntar ao contato": { es: "Unir al contacto" },
   "Juntar o e-mail a qual contato?": { es: "¿A qué contacto unir el correo?" },
@@ -5998,6 +6003,9 @@ export const DICIONARIO: Traducoes = {
   "Nenhum aprendizado arquivado.": { es: "No hay aprendizajes archivados." },
   "Nenhum aviso em aberto": { es: "No hay avisos abiertos" },
   "Nenhum aviso resolvido": { es: "No hay avisos resueltos" },
+  "Nenhum aviso para você entre os mais recentes": { es: "No hay avisos para ti entre los más recientes" },
+  "Pode haver avisos mais antigos.": { es: "Puede haber avisos más antiguos." },
+  "Buscar avisos mais antigos": { es: "Buscar avisos más antiguos" },
   "Nenhuma conversa foi classificada por assunto. Os assuntos são os que você cadastra no roteador do seu número.": {
     es: "No se clasificó ninguna conversación por asunto. Los asuntos son los que registras en el enrutador de tu número.",
   },
@@ -14839,6 +14847,9 @@ export const DICIONARIO: Traducoes = {
   "Canal não encontrado.": { es: "Canal no encontrado." },
   "O WhatsApp respondeu, mas não conseguimos salvar o estado da conexão. Tente de novo; se repetir, veja o log do app com o código abaixo.": {
     es: "El WhatsApp respondió, pero no pudimos guardar el estado de la conexión. Vuelve a intentarlo; si se repite, revisa el registro de la app con el código de abajo.",
+  },
+  "Este contato já tem uma conversa em atendimento na equipe. Peça a um gerente para passá-la a você.": {
+    es: "Este contacto ya tiene una conversación en atención en el equipo. Pide a un gerente que te la pase.",
   },
   "Caso não encontrado.": { es: "Caso no encontrado." },
   "chave não encontrada nesta organização": { es: "clave no encontrada en esta organización" },

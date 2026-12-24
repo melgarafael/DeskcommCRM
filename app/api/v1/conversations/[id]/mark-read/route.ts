@@ -12,6 +12,8 @@ import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 
 import { markConversationReadHandler } from "../../_handler";
 
@@ -31,6 +33,13 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
 
   const authz = await requireRole("agent", { requestId, resource: "conversations" });
   if (!authz.ok) return authz.response;
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId: authz.org.orgId, actor: { type: "user", id: authz.user.id } },
+    id,
+    { requestId, t: (texto) => traduzir(texto, authz.user.idioma) },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
 
   try {
     const conv = await markConversationReadHandler(
