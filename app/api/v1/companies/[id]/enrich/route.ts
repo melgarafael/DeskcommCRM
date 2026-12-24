@@ -36,6 +36,7 @@ async function enriquecerPeloToken(
     resource: "companies",
     role: "manager",
     scope: "mcp:write",
+    leituraSemPessoal: true, // A resposta é a ficha da empresa, com os contatos dela.
   });
   if (!authz.ok) return authz.response;
   const teto = await tetoDeEscritaDoToken(authz, "companies_enrich", requestId);
