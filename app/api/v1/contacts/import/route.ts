@@ -378,13 +378,16 @@ export async function POST(req: NextRequest): Promise<Response> {
     if (ids.length > 0) {
       const { data, error } = await buscaEmLotes(
         ids,
-        (lote) =>
-          supabase
+        (lote) => {
+          const consulta = supabase
             .from("contacts")
             .select("id, tags, updated_at")
             .eq("organization_id", orgId)
             .is("is_merged_into", null)
-            .in("id", lote),
+            .in("id", lote);
+          // O token reconhece a ficha pessoal e não a altera: sem as etiquetas dela, a linha é pulada.
+          return authz.via === "token" ? consulta.eq("is_personal", false) : consulta;
+        },
         { bytesPorLote: BYTES_DE_VALORES_POR_LOTE },
       );
       if (error) return lookupFailure();

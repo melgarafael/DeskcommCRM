@@ -9,6 +9,7 @@ import {
   requestIdOf,
   seModuloB2bDesligado,
 } from "@/lib/crm-b2b/route-helpers";
+import { linhasDeContatoPessoal, loteSemAsLinhas } from "@/lib/crm-b2b/linhas-de-contato-pessoal";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,9 @@ type Ctx = { params: Promise<{ id: string }> };
  * Sessão OU token de servidor `dsk_…` (`mcp:read`, piso viewer). O lote e as
  * linhas são filtrados pela organização da sessão ou da LINHA do token, nunca
  * pelo id do path sozinho.
+ *
+ * O token não lê linha de contato pessoal: ela sai da lista e das contagens. A linha
+ * que ficou de fora por já existir uma ficha não diz qual é, então sai sem os dados.
  */
 export async function GET(req: NextRequest, { params }: Ctx): Promise<Response> {
   const requestId = requestIdOf(req);
@@ -38,14 +42,18 @@ export async function GET(req: NextRequest, { params }: Ctx): Promise<Response> 
 
   try {
     const supabase = authz.supabase;
-    const { data: batch, error } = await supabase
+    const { data: lote, error } = await supabase
       .from("import_batches")
       .select("*")
       .eq("organization_id", authz.organizationId)
       .eq("id", id)
       .maybeSingle();
     if (error) return fail("internal_error", error.message, 500, { requestId });
-    if (!batch) return fail("not_found", "Importação não encontrada.", 404, { requestId });
+    if (!lote) return fail("not_found", "Importação não encontrada.", 404, { requestId });
+    const porToken = authz.via === "token";
+    const fora = porToken ? await linhasDeContatoPessoal(authz.organizationId, [id]) : [];
+    const numerosFora = `(${fora.map((linha) => linha.row_number).join(",")})`;
+    const batch = loteSemAsLinhas(lote, fora);
 
     const statusFilter = req.nextUrl.searchParams.get("status");
     const pagina = parametrosDaPagina(
@@ -72,6 +80,8 @@ export async function GET(req: NextRequest, { params }: Ctx): Promise<Response> 
     }
 
     if (statusFilter) rowsQ = rowsQ.eq("status", statusFilter);
+    // Pelo número da linha, único no lote e curto: a lista viaja no endereço da consulta.
+    if (fora.length) rowsQ = rowsQ.not("row_number", "in", numerosFora);
 
     const { data: rows, error: erroRows, count } = await rowsQ;
     if (pagina && erroRows?.code === "PGRST103") {
@@ -81,6 +91,7 @@ export async function GET(req: NextRequest, { params }: Ctx): Promise<Response> 
         .eq("organization_id", authz.organizationId)
         .eq("batch_id", id);
       if (statusFilter) contagem = contagem.eq("status", statusFilter);
+      if (fora.length) contagem = contagem.not("row_number", "in", numerosFora);
       const { count: total, error: falha } = await contagem;
       if (falha || total === null)
         return fail("internal_error", falha?.message ?? "Falha ao contar linhas.", 500, {
@@ -92,8 +103,13 @@ export async function GET(req: NextRequest, { params }: Ctx): Promise<Response> 
       );
     }
     if (erroRows) return fail("internal_error", erroRows.message, 500, { requestId });
+    const linhas = (rows ?? []).map((linha) =>
+      porToken && !linha.contact_id && linha.status === "conflict"
+        ? { ...linha, raw_data: null, normalized_data: null }
+        : linha,
+    );
     return ok(
-      { batch, rows: rows ?? [] },
+      { batch, rows: linhas },
       {
         requestId,
         ...(pagina
