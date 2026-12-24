@@ -95,6 +95,12 @@ export interface EfeitoDasEscrituras {
    */
   recibosDeAgendamento(): ReciboDeAgendamento[];
   geracaoDeAgendamento(): number;
+  /**
+   * `true` quando NENHUMA escrita da agenda deste turno ficou sem comprovante: nada em
+   * voo, nada recusado, nada incerto. Só aí o banco já mostra o resultado de todas elas e
+   * pode ser lido como prova. Turno que não escreveu também é `true`.
+   */
+  todaEscritaDaAgendaComprovada(): boolean;
 }
 
 /** Coletor vazio — o turno cria um; quem não tem nada a registrar pode usar este. */
@@ -102,6 +108,9 @@ export function criarEfeitoDasEscrituras(): EfeitoDasEscrituras {
   const desfechos = new Map<string, DesfechoDaEscrita>();
   let geracaoDaAgenda = 0;
   let recibos: ReciboDeAgendamento[] = [];
+  // Gerações que começaram e ainda não devolveram comprovante. Quem falha fica aqui até o
+  // fim do turno: escrita sem desfecho pode aparecer no banco depois da leitura.
+  const semComprovante = new Set<number>();
   return {
     registrar(ferramenta: string, desfecho: DesfechoDaEscrita): void {
       // Efeito é MONOTÔNICO (ver cabeçalho): o registro que já existe não é desfeito por
@@ -118,10 +127,12 @@ export function criarEfeitoDasEscrituras(): EfeitoDasEscrituras {
     iniciarAgendamento(): number {
       // Limpa só os confirmados; cancelados acumulam no turno.
       recibos = recibos.filter((r) => r.status === "cancelled");
-      return ++geracaoDaAgenda;
+      semComprovante.add(++geracaoDaAgenda);
+      return geracaoDaAgenda;
     },
     registrarRecibosDeAgendamento(geracao: number, resultado: unknown): void {
       const extraidos = extrairRecibosDeAgendamento(resultado);
+      if (extraidos.length > 0) semComprovante.delete(geracao);
       const cancelados = extraidos.filter((r) => r.status === "cancelled");
       const confirmados = extraidos.filter((r) => r.status === "confirmed");
       if (geracao === geracaoDaAgenda) {
@@ -145,6 +156,9 @@ export function criarEfeitoDasEscrituras(): EfeitoDasEscrituras {
     },
     geracaoDeAgendamento(): number {
       return geracaoDaAgenda;
+    },
+    todaEscritaDaAgendaComprovada(): boolean {
+      return semComprovante.size === 0;
     },
   };
 }

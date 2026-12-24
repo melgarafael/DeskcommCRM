@@ -23,13 +23,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { avisaRascunhoPorAplicativo } from "@/lib/ai/agents/aviso-de-rascunho-por-aplicativo";
 import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
 import { versionCreateSchema } from "@/lib/ai/agents/validation";
+import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
 
 const VERSION_COLUMNS =
-  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,skill_names,image_vision_enabled,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms";
+  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,skill_names,image_vision_enabled,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms,reserve_provider,reserve_model";
 
 const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -38,16 +39,17 @@ type Ctx = { params: Promise<{ id: string }> };
 async function assertAgentInOrg(
   agentId: string,
   orgId: string,
-): Promise<{ ok: true; kind: string } | { ok: false }> {
+): Promise<{ ok: true; kind: string; publishedVersionId: string | null } | { ok: false }> {
   const admin = createAdminClient();
   const { data } = await admin
     .from("ai_agents")
-    .select("id, kind, archived_at")
+    .select("id, kind, archived_at, published_version_id")
     .eq("id", agentId)
     .eq("organization_id", orgId)
     .maybeSingle();
   if (!data || data.archived_at) return { ok: false };
-  return { ok: true, kind: (data as { kind: string }).kind };
+  const agent = data as { kind: string; published_version_id?: string | null };
+  return { ok: true, kind: agent.kind, publishedVersionId: agent.published_version_id ?? null };
 }
 
 export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
@@ -122,6 +124,31 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   }
 
   const admin = createAdminClient();
+
+  let reserva: { reserve_provider: string | null; reserve_model: string | null } = {
+    reserve_provider: null,
+    reserve_model: null,
+  };
+  const { data: versoes, error: erroDasVersoes } = await admin
+    .from("ai_agent_versions")
+    .select("id, version_number, status")
+    .eq("organization_id", organizationId)
+    .eq("agent_id", id)
+    .order("version_number", { ascending: false });
+  if (erroDasVersoes) return fail("internal_error", "Erro ao criar version.", 500, { requestId });
+  const { published, base } = escolherVersoesDaTela(versoes ?? [], agentCheck.publishedVersionId);
+  const origemDaReserva = published ?? base;
+  if (origemDaReserva) {
+    const { data, error } = await admin
+      .from("ai_agent_versions")
+      .select("reserve_provider, reserve_model")
+      .eq("id", origemDaReserva.id)
+      .eq("organization_id", organizationId)
+      .eq("agent_id", id)
+      .maybeSingle();
+    if (error || !data) return fail("internal_error", "Erro ao criar version.", 500, { requestId });
+    reserva = data;
+  }
 
   // Ordering: insert with retry on 23505 (race com unique(agent_id,version_number)).
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -206,6 +233,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
         pipeline_ids: v.pipeline_ids,
         knowledge_source_ids: v.knowledge_source_ids,
         skill_names: v.skill_names,
+        reserve_provider: reserva.reserve_provider,
+        reserve_model: reserva.reserve_model,
         status: "draft",
         created_by: authUserId,
       })
