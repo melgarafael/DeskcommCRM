@@ -2461,6 +2461,7 @@
   "Conversa não encontrada ou fora do seu acesso.": "Konuşma bulunamadı veya erişiminiz dışında.",
   "Conversa não encontrada.": "Konuşma bulunamadı.",
   "Conversa para criar agente": "AI asistanı oluşturmak için konuşma",
+  "O link só será criado depois que a sincronização com o Google for resolvida.": "Bağlantı ancak Google eşitlemesi çözüldükten sonra oluşturulacak.",
   "Conversa que receberá o link": "Bağlantıyı alacak konuşma",
   "Conversa que receberá os dados": "Verileri alacak konuşma",
   "Conversa salva no CRM": "Konuşma CRM'de kayıtlı",
