@@ -99740,8 +99740,9 @@ alter policy tenant_isolation_passagens_de_atendimento_select
 -- A data em que o registro começou é fato da EMPRESA, não de quem olha. Com a RLS, o
 -- atendente que não vê a primeira passagem (de um colega) compararia os sinais antigos que
 -- alcança com a primeira linha que ELE alcança, e a tela avisaria uma falta que não existe.
--- Por isso os dois lados da comparação moram aqui, sobre o mesmo conjunto. Sai só a data:
--- nenhuma contagem, nenhuma linha, nada de quem é o contato ou a conversa.
+-- Por isso os dois lados da comparação moram aqui, sobre o mesmo conjunto. Devolve só uma
+-- data: nada de quem é o contato ou a conversa. Mas quem é da empresa e varia o período
+-- consegue deduzir quando houve sinais antigos de passagem, mesmo de conversa que não vê.
 create or replace function public.fn_passagens_registro_desde(
   p_org uuid,
   p_desde timestamptz,

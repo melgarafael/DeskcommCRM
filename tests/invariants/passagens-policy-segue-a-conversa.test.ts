@@ -39,6 +39,7 @@ const PESSOAS = {
   "platform admin que é agent": randomUUID(),
   "suporte com acesso total": randomUUID(),
   "suporte só leitura": randomUUID(),
+  "manager numa empresa, agent noutra": randomUUID(),
 };
 type Pessoa = keyof typeof PESSOAS;
 const NOMES_DAS_PESSOAS = Object.keys(PESSOAS) as Pessoa[];
@@ -139,6 +140,9 @@ beforeAll(() => {
     `);
   }
   sql(`
+    insert into public.user_organizations (user_id, organization_id, role, accepted_at) values
+      ('${u["manager numa empresa, agent noutra"]}', '${ORG.own}', 'manager', now()),
+      ('${u["manager numa empresa, agent noutra"]}', '${ORG.padrao}', 'agent', now());
     insert into auth.sessions (id, user_id, aal, not_after) values
       ${Object.entries(SESSAO_DE_SUPORTE)
         .map(([p, s]) => `('${s}', '${u[p as Pessoa]}', 'aal2', now() + interval '2 hours')`)
@@ -181,7 +185,18 @@ describe("a policy mostra as mesmas linhas que fn_can_view_conversation", () => 
       "platform admin que é agent": 36,
       "suporte com acesso total": 6,
       "suporte só leitura": 0,
+      // As 6 da empresa em que é manager + as 2 sem responsável da outra.
+      "manager numa empresa, agent noutra": 6 + 2,
     });
+  });
+
+  it("o papel de uma empresa não vale na outra", () => {
+    const vistas = pelaPolicy("manager numa empresa, agent noutra");
+    expect(vistas.filter((l) => l.startsWith("own/"))).toHaveLength(6);
+    expect(vistas.filter((l) => l.startsWith("padrao/"))).toEqual([
+      "padrao/do setor sem responsável",
+      "padrao/sem responsável",
+    ]);
   });
 
   it("participante e colega de setor veem a conversa e NÃO veem a passagem", () => {
