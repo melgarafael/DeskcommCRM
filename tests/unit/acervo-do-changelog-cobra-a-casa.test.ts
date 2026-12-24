@@ -62,6 +62,7 @@ function sintetico(bytesDeCorpo: number, atencao: string | null = null): Fragmen
     titulo: "fragmento sintético",
     corpo: "x".repeat(Math.max(1, bytesDeCorpo)),
     atencao,
+    novidade: null,
   };
 }
 

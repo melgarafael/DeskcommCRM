@@ -57,6 +57,26 @@ import { listarConexoesCaidas, type ConexaoCaida } from "@/lib/channels/health";
 import { VoiceCallProvider } from "@/components/voice/VoiceCallContext";
 import { ProvedorDaOcupacaoDoRodape } from "@/lib/ui/rodape-ocupado";
 import { acessoFoiRevogado } from "@/lib/auth/vinculo-revogado";
+import { NovidadesModal } from "@/components/shell/NovidadesModal";
+import { releasesAteAVersao } from "@/lib/novidades/selecionar";
+import { ARQUIVO_VAZIO, lerArquivoDeNovidades } from "@/lib/novidades/tipos";
+import novidadesDaVersao from "@/lib/novidades/novidades.json";
+
+/**
+ * O arquivo de novidades é lido e validado UMA vez, quando o módulo carrega, e
+ * não a cada renderização do layout. Arquivo torto vira "sem novidades" (a casca
+ * nunca cai por causa dele) e deixa o aviso no log, para quem opera ver.
+ */
+const ARQUIVO_DE_NOVIDADES = (() => {
+  try {
+    return lerArquivoDeNovidades(novidadesDaVersao);
+  } catch (erro) {
+    logger.warn("app: novidades.json ilegível — sem modal de novidades", {
+      erro: erro instanceof Error ? erro.message : String(erro),
+    });
+    return ARQUIVO_VAZIO;
+  }
+})();
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await loadAuthUser();
@@ -100,6 +120,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   let conexoesCaidas: ConexaoCaida[] = [];
   let faixa: Faixa = null;
   let orgFuso: string | null = null;
+  // Quando a organização terminou o onboarding: o modal de novidades não abre em instalação nova.
+  let empresaConfiguradaEm: string | null = null;
   let enrolled = false;
   let needsMfaGate = false;
   // Os atalhos externos da INSTALAÇÃO (até 3, `/admin/marca`): lidos uma vez por
@@ -204,6 +226,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     if (orgRes.error) {
       throw new Error(`organizacao_ilegivel: ${orgRes.error.message}`);
     }
+    empresaConfiguradaEm = (orgRow?.onboarded_at as string | null | undefined) ?? null;
     conexoesCaidas = conexoes;
     enrolled = isEnrolled;
     needsMfaGate = mfaRequired;
@@ -509,6 +532,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <MfaEnrollGate enrolled={enrolled}>{shell}</MfaEnrollGate>
         ) : (
           shell
+        )}
+        {/* Fora do gate: o "cadastro de MFA pendente" é travado na primeira renderização.
+            Impersonação e sessão de suporte não montam (ver o componente). */}
+        {!user.support && (
+          <NovidadesModal
+            arquivo={releasesAteAVersao(ARQUIVO_DE_NOVIDADES, process.env.APP_VERSION)}
+            versaoInstalada={process.env.APP_VERSION}
+            cadastroDeMfaPendente={needsMfaGate && !enrolled}
+            empresaConfiguradaEm={empresaConfiguradaEm}
+          />
         )}
       </div>
       </ProvedorDeCoresDasEtiquetas>

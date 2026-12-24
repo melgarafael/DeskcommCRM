@@ -26466,6 +26466,10 @@ export const DICIONARIO: Traducoes = {
   "há {n} min": { es: "hace {n} min" },
   "há {n} h": { es: "hace {n} h" },
   "há {n} d": { es: "hace {n} d" },
+  // Novidades da versão: o modal que aparece uma vez depois da atualização.
+  "Novidades": { es: "Novedades" },
+  "O que mudou na versão instalada.": { es: "Lo que cambió en la versión instalada." },
+  "Abrir {tela}": { es: "Abrir {tela}" },
 };
 
 /**

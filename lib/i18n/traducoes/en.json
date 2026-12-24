@@ -16471,5 +16471,8 @@
   "O prazo informado termina em": "The reported period ends on",
   "O que faz a restrição passar é esperar: ela se desfaz sozinha no prazo.": "Waiting is what clears the restriction: it lifts automatically when the period ends.",
   "Reconectar mesmo assim": "Reconnect anyway",
-  "Esperar": "Wait"
+  "Esperar": "Wait",
+  "Novidades": "What's new",
+  "O que mudou na versão instalada.": "What changed in the installed version.",
+  "Abrir {tela}": "Open {tela}"
 }

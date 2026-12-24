@@ -17989,5 +17989,8 @@
   "Classes da janela: {classes}. Aceita só estas propriedades: {propriedades}. Tamanho de letra, espaçamento, posição, sombra, contorno, URL, @regras e !important ficam de fora. Se trocar uma cor aqui, confira a leitura pelo link direto. Em branco, remove.": "Classes de la fenêtre : {classes}. Seules ces propriétés sont acceptées : {propriedades}. Taille de police, espacement, positionnement, ombres, contours, URL, @règles et !important ne le sont pas. Si vous changez une couleur ici, vérifiez la lisibilité avec le lien direct. Vide, le CSS est retiré.",
   "Salvar fundo e CSS": "Enregistrer le fond et le CSS",
   "Olá! Como posso ajudar?": "Bonjour ! Comment puis-je aider ?",
-  "Quero saber o preço": "Je voudrais connaître le prix"
+  "Quero saber o preço": "Je voudrais connaître le prix",
+  "Novidades": "Nouveautés",
+  "O que mudou na versão instalada.": "Ce qui a changé dans la version installée.",
+  "Abrir {tela}": "Ouvrir {tela}"
 }
