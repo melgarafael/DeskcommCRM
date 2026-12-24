@@ -688,7 +688,8 @@ async function encerrarChamadoComAutor(
       STATUS_DO_DESFECHO[input.desfecho],
       EVENTO_DO_DESFECHO[input.desfecho],
       input.nota,
-      OPEN_STATUSES,
+      // A pessoa encerra o caso que espera por ela; o que espera o cliente segue com o agente.
+      ['awaiting_human'],
       input.autor.userId,
     ],
   );

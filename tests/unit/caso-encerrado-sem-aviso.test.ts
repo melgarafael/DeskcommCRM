@@ -189,6 +189,8 @@ describe("POST /api/v1/ai/cases/:id/close — encerrar sem avisar o cliente", ()
     expect(encerramento!.sql).toContain("actor_kind");
     expect(encerramento!.sql).toContain("'human'");
     expect(encerramento!.params).toContain(USER_ID);
+    // O estado é conferido na própria gravação, e não só na leitura que a antecede.
+    expect(encerramento!.params).toContainEqual(["awaiting_human"]);
     expect(encerramento!.params).toContain("cancelled");
 
     // O sino do caso fecha no MESMO commit.

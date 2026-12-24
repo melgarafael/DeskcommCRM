@@ -52,7 +52,7 @@ const DA_EMPRESA = [
 const DA_GESTAO = ["hotelaria_reserva", "org_memory_entry"];
 const AVISO = {
   daConversa: id(91), doCaso: id(92), daProposta: id(93), daOrg: id(94),
-  daAna: id(95), doBruno: id(96), conversaApagada: id(97), pessoalDaConversa: id(98),
+  daPropostaDaAna: id(99), daAna: id(95), doBruno: id(96), conversaApagada: id(97), pessoalDaConversa: id(98),
 };
 
 const ve = (quem: string, tabela: string, linha: string, coluna = "id") =>
@@ -112,6 +112,7 @@ beforeAll(() => {
       ('${AVISO.daConversa}', '${ORG}', 'other', 'conversation', '${CONVERSA}', null, 'a conversa'),
       ('${AVISO.doCaso}', '${ORG}', 'other', 'agent_case', '${CASO}', null, 'o caso'),
       ('${AVISO.daProposta}', '${ORG}', 'other', 'proposal', '${PROPOSTA.doNegocio}', null, 'a proposta'),
+      ('${AVISO.daPropostaDaAna}', '${ORG}', 'other', 'proposal', '${PROPOSTA.negocioDaAna}', null, 'a proposta da Ana'),
       ('${AVISO.daOrg}', '${ORG}', 'other', null, null, null, 'a organização'),
       ('${AVISO.daAna}', '${ORG}', 'other', 'task', '${id(101)}', '${ANA}', 'a tarefa da Ana'),
       ('${AVISO.doBruno}', '${ORG}', 'other', 'task', '${id(102)}', '${BRUNO}', 'a tarefa do Bruno'),
@@ -136,21 +137,27 @@ describe("casos", () => {
 
 describe("propostas", () => {
   it.each([["crm_proposals", "id"], ["crm_proposal_items", "proposal_id"]])(
-    "%s segue o negócio ou a conversa, e a sem vínculo é da organização",
+    "%s segue o negócio; sem ele, a conversa; sem nenhum dos dois, é da organização",
     (tabela, coluna) => {
       const quem = (p: string) => [ANA, BRUNO, GESTORA, PLATAFORMA].map((q) => ve(q, tabela, p, coluna));
       expect(quem(PROPOSTA.doNegocio)).toEqual([0, 1, 1, 1]);
       expect(quem(PROPOSTA.daConversa)).toEqual([0, 1, 1, 1]);
       expect(quem(PROPOSTA.semVinculo)).toEqual([1, 1, 1, 1]);
-      expect(quem(PROPOSTA.negocioDaAna)).toEqual([1, 1, 1, 1]);
+      // A conversa é do Bruno e o negócio é da Ana: vale o negócio.
+      expect(quem(PROPOSTA.negocioDaAna)).toEqual([1, 0, 1, 1]);
     },
   );
+
+  it("o aviso da proposta também: a conversa do Bruno não abre o do negócio da Ana", () => {
+    expect([ANA, BRUNO, GESTORA].map((q) => ve(q, "agent_inbox_items", AVISO.daPropostaDaAna))).toEqual([1, 0, 1]);
+  });
 
   it("a escrita segue a mesma régua", () => {
     const edita = (quem: string, p: string) =>
       writeCountAs(quem, `update public.crm_proposals set titulo = 'Editada' where id = '${p}'`);
     expect(edita(ANA, PROPOSTA.doNegocio)).toBe(0);
     expect(edita(BRUNO, PROPOSTA.doNegocio)).toBe(1);
+    expect(edita(BRUNO, PROPOSTA.negocioDaAna)).toBe(0);
     expect(writeCountAs(ANA, `delete from public.crm_proposal_items where proposal_id = '${PROPOSTA.doNegocio}'`)).toBe(0);
     const cria = (quem: string, negocio: string) =>
       writeCountAs(quem, `insert into public.crm_proposals (organization_id, lead_id, contact_id, titulo, status)
