@@ -21,6 +21,7 @@ import { idiomaVisivelPorCodigo } from "@/lib/i18n/registro";
 import { PAIS_PADRAO, type CodigoDePais } from "@/lib/legal/perfil-do-pais";
 
 import { TEXTO_DO_AVISO_VERSAO, type ConfiguracaoDoChat } from "./config";
+import { paletaDaJanela, variaveisDaPaleta } from "./paleta-da-janela";
 import { textosDoScriptDaJanela } from "./textos-da-janela";
 
 export interface EntradaDaJanela {
@@ -33,6 +34,8 @@ export interface EntradaDaJanela {
   idioma?: Idioma;
   /** O país da organização (`perfilDaOrganizacao(...).codigo`). Ausente: Brasil, como a coluna vazia. */
   pais?: CodigoDePais;
+  /** A folha personalizada JÁ validada (`folhaDaJanela`). Nunca o texto cru da configuração. */
+  folha?: string | null;
 }
 
 export interface JanelaMontada {
@@ -102,7 +105,7 @@ function montarCsp(origens: string[]): string {
 }
 
 const ESTILO = `
-html, body { margin: 0; height: 100%; background: #fff; color: #1f2937;
+html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--texto);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 #webchat-app { display: flex; flex-direction: column; height: 100%; }
 .cabecalho { display: flex; align-items: center; gap: .6rem; padding: 1rem;
@@ -114,24 +117,35 @@ html, body { margin: 0; height: 100%; background: #fff; color: #1f2937;
   clip: rect(0 0 0 0); white-space: nowrap; }
 .cabecalho .marca .so-leitor + span { font-size: 1rem; font-weight: 600; opacity: 1; }
 .mensagens { flex: 1; overflow-y: auto; padding: .8rem; display: flex; flex-direction: column; gap: .5rem; }
-.rodape { border-top: 1px solid #e5e7eb; padding: .8rem 1rem 1rem; }
-.aviso { margin: 0 0 .5rem; font-size: .75rem; color: #4b5563; }
+.msg-visitante, .msg-atendente { border-radius: 10px; }
+.msg-visitante { background: var(--cor); color: var(--cor-texto); }
+.msg-atendente { background: var(--balao); color: var(--balao-texto); }
+.msg-hora, .msg-estado { font-size: .7rem; }
+.msg-atendente .msg-hora { color: var(--balao-suave); }
+.msg-falhou { text-decoration: underline; font-weight: 600; }
+.passo { border-top: 1px solid var(--borda); }
+.estado { color: var(--suave); }
+.botao { border: 0; border-radius: 8px; background: var(--cor); color: var(--cor-texto); font: inherit; }
+.rodape { border-top: 1px solid var(--borda); padding: .8rem 1rem 1rem; }
+.aviso { margin: 0 0 .5rem; font-size: .75rem; color: var(--suave); }
 .aviso a { color: inherit; }
 .entrada { display: flex; gap: .5rem; }
-.entrada textarea { flex: 1; min-width: 0; padding: .55rem .7rem; border: 1px solid #d1d5db;
-  border-radius: 8px; font: inherit; resize: none; }
+.entrada textarea { flex: 1; min-width: 0; padding: .55rem .7rem; border: 1px solid var(--borda-campo);
+  border-radius: 8px; font: inherit; color: inherit; background: var(--fundo); resize: none; }
+.entrada textarea::placeholder, .coleta input::placeholder { color: var(--suave); opacity: 1; }
 .entrada button { padding: .55rem .9rem; border: 0; border-radius: 8px; background: var(--cor);
   color: var(--cor-texto); font: inherit; cursor: pointer; }
-.entrada textarea:focus, .coleta input:focus { outline: 2px solid var(--cor); outline-offset: 1px;
-  border-color: var(--cor); }
+.entrada textarea:focus, .coleta input:focus { outline: 2px solid var(--foco, var(--cor)); outline-offset: 1px;
+  border-color: var(--foco, var(--cor)); }
 .coleta > div { display: flex; flex-direction: column; gap: .25rem; }
-.coleta label { font-size: .8rem; font-weight: 500; color: #374151; }
-.coleta input { box-sizing: border-box; width: 100%; padding: .55rem .7rem; border: 1px solid #d1d5db;
-  border-radius: 8px; font: inherit; color: inherit; background: #fff; }
-.coleta input[aria-invalid="true"] { border-color: #b91c1c; }
-.coleta .dica { color: #4b5563; font-size: .75rem; }
+.coleta label { font-size: .8rem; font-weight: 500; }
+.coleta input { box-sizing: border-box; width: 100%; padding: .55rem .7rem; border: 1px solid var(--borda-campo);
+  border-radius: 8px; font: inherit; color: inherit; background: var(--fundo); }
+.coleta input[aria-invalid="true"] { border-color: var(--erro); }
+.coleta .erro { color: var(--erro); font-size: .75rem; }
+.coleta .dica { color: var(--suave); font-size: .75rem; }
 .coleta .telefone { display: flex; align-items: center; gap: .4rem; }
-.coleta .ddi { font-size: .9rem; color: #4b5563; }
+.coleta .ddi { font-size: .9rem; color: var(--suave); }
 .coleta .ddi[hidden] { display: none; }
 .coleta span[role="alert"]:empty { display: none; }
 `;
@@ -156,6 +170,7 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
       : HEX.test(marca.accentFg)
         ? marca.accentFg
         : "#ffffff";
+  const paleta = paletaDaJanela(config.cor_de_fundo, cor);
   const politica = politicaProvedora(controlador.politicaUrl);
   const nomeDoControlador = controlador.razaoSocial ?? marca.nome;
 
@@ -210,13 +225,13 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
   };
 
   const html = `<!doctype html>
-<html lang="${escaparHtml(tag)}" style="--cor: ${cor}; --cor-texto: ${corTexto}">
+<html lang="${escaparHtml(tag)}" style="--cor: ${cor}; --cor-texto: ${corTexto}; ${variaveisDaPaleta(paleta)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${escaparHtml(titulo)}</title>
-<style>${ESTILO}</style>
+<style>${ESTILO}</style>${entrada.folha ? `\n<style>${entrada.folha}</style>` : ""}
 </head>
 <body>
 <div id="webchat-app">

@@ -202,7 +202,7 @@ describe("montarJanela: HTML", () => {
   it("os campos da coleta (nome, telefone, e-mail) têm estilo, e não o padrão cru do navegador", () => {
     const { html } = janela();
     // O formulário da coleta nasce no JS com a classe `coleta`; o estilo vem desta folha.
-    expect(html).toMatch(/\.coleta input \{[^}]*border: 1px solid #d1d5db[^}]*border-radius: 8px/);
+    expect(html).toMatch(/\.coleta input \{[^}]*border: 1px solid var\(--borda-campo\)[^}]*border-radius: 8px/);
     expect(html).toMatch(/\.coleta input \{[^}]*width: 100%/);
     expect(html).toMatch(/\.coleta label \{/);
     expect(html).toMatch(/\.coleta input:focus \{[^}]*var\(--cor\)/);

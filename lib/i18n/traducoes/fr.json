@@ -17963,5 +17963,14 @@
   "de entrada (com o cache)": "en entrée (cache compris)",
   "de saída": "en sortie",
   "Com DDD. De outro país? Comece com + e o código do país.": "Avec l'indicatif régional. D'un autre pays ? Commencez par + et l'indicatif du pays.",
-  "Confira o telefone: DDD e número, por exemplo (11) 99999-9999.": "Vérifiez le téléphone : indicatif régional et numéro, par exemple (11) 99999-9999."
+  "Confira o telefone: DDD e número, por exemplo (11) 99999-9999.": "Vérifiez le téléphone : indicatif régional et numéro, par exemple (11) 99999-9999.",
+  "Fundo e CSS da janela": "Fond et CSS de la fenêtre",
+  "Cor de fundo": "Couleur de fond",
+  "Escolher cor de fundo": "Choisir la couleur de fond",
+  "A cor da letra se ajusta sozinha ao fundo, para o texto continuar legível. Em branco, o fundo volta a ser branco.": "La couleur du texte s'adapte au fond pour rester lisible. Vide, le fond redevient blanc.",
+  "CSS personalizado da janela": "CSS personnalisé de la fenêtre",
+  "Classes da janela: {classes}. Aceita cores, bordas, sombras e letra; não aceita URL, @regras, !important nem posição. Se trocar uma cor aqui, confira a leitura pelo link direto. Em branco, remove.": "Classes de la fenêtre : {classes}. Couleurs, bordures, ombres et police sont acceptées ; URL, @règles, !important et positionnement ne le sont pas. Si vous changez une couleur ici, vérifiez la lisibilité avec le lien direct. Vide, le CSS est retiré.",
+  "Salvar fundo e CSS": "Enregistrer le fond et le CSS",
+  "Olá! Como posso ajudar?": "Bonjour ! Comment puis-je aider ?",
+  "Quero saber o preço": "Je voudrais connaître le prix"
 }

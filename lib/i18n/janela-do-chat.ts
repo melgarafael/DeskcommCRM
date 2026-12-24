@@ -6,6 +6,20 @@
  * estavam. O português europeu vem do catálogo `traducoes/pt-PT.json`, que só leva as diferenças.
  */
 export const TEXTOS_JANELA_DO_CHAT = {
+  // A tela que configura a janela (Conexões › Chat no site).
+  "Fundo e CSS da janela": { es: "Fondo y CSS de la ventana" },
+  "Cor de fundo": { es: "Color de fondo" },
+  "Escolher cor de fundo": { es: "Elegir color de fondo" },
+  "A cor da letra se ajusta sozinha ao fundo, para o texto continuar legível. Em branco, o fundo volta a ser branco.": {
+    es: "El color de la letra se ajusta solo al fondo, para que el texto siga legible. Vacío, el fondo vuelve a ser blanco.",
+  },
+  "CSS personalizado da janela": { es: "CSS personalizado de la ventana" },
+  "Classes da janela: {classes}. Aceita cores, bordas, sombras e letra; não aceita URL, @regras, !important nem posição. Se trocar uma cor aqui, confira a leitura pelo link direto. Em branco, remove.": {
+    es: "Clases de la ventana: {classes}. Acepta colores, bordes, sombras y letra; no acepta URL, @reglas, !important ni posición. Si cambias un color aquí, revisa la lectura con el enlace directo. Vacío, lo quita.",
+  },
+  "Salvar fundo e CSS": { es: "Guardar fondo y CSS" },
+  "Olá! Como posso ajudar?": { es: "¡Hola! ¿Cómo puedo ayudar?" },
+  "Quero saber o preço": { es: "Quiero saber el precio" },
   "(obrigatório)": { es: "(obligatorio)", en: "(required)" },
   "A mensagem passou de {limite} caracteres. Encurte o texto para enviar.": {
     es: "El mensaje superó los {limite} caracteres. Acorta el texto para enviarlo.",
