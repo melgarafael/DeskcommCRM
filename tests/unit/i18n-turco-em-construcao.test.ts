@@ -26,7 +26,8 @@ describe("o turco está registrado, mas em construção", () => {
     // só de diferenças, e o turco continua fora — em construção não pesa na
     // carga de ninguém.
     // `fr` entrou visível (#6273), com o catálogo inteiro.
-    expect(IDIOMAS_COM_CATALOGO).toEqual(["en", "fr", "pt-PT"]);
+    // `uk` entrou visível, com o catálogo inteiro.
+    expect(IDIOMAS_COM_CATALOGO).toEqual(["en", "fr", "pt-PT", "uk"]);
   });
   it("o espanhol continua vindo do dicionário", () => {
     expect(traduzir("Plano atual", "es")).toBe("Plan actual");
