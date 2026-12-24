@@ -85,6 +85,9 @@ export const REFERENCIAS_DE_AVISO = {
   // o run mostra o que rodou e o que ficou parado. `manager`: a mesma régua da
   // tela de Webhooks e da rota que dispara.
   automation_rule_run: { tabela: "automation_rule_runs", papel: "manager", rotulo: "Ver na atividade das automações", href: () => "/app/webhooks?aba=atividade" },
+  // A anotação do agente que espera aprovação (`lib/ai/aviso-de-anotacao-pendente.ts`).
+  // `manager`: a régua da tela Memória da IA e do PATCH que aprova.
+  org_memory_entry: { tabela: "org_memory_entries", papel: "manager", rotulo: "Revisar anotações", href: () => "/app/ai/memory" },
 } satisfies Record<string, Alvo>;
 
 export type InboxRefKind = keyof typeof REFERENCIAS_DE_AVISO | "organization" | "ai_budget" | "plano" | "job_queue" | "cron_jobs";
@@ -265,7 +268,7 @@ export const POLITICAS_DE_AVISO = {
   // `message_send_stuck` cala o aviso de automação aberto na mesma janela. A porta
   // passa pela MESMA conferência dos outros kinds: RLS de `conversations` no
   // client da request, papel `agent` da entrada `conversation`.
-  other: { refs: ["agenda_reminder_sender", "lead", "conversation", "channel_session", "number_health", "appointment", "ai_agent", "ai_provider_credential", "agent_case", "automation_rule_run"], orientacao: "Confira a situação descrita neste aviso com a pessoa responsável." },
+  other: { refs: ["agenda_reminder_sender", "lead", "conversation", "channel_session", "number_health", "appointment", "ai_agent", "ai_provider_credential", "agent_case", "automation_rule_run", "org_memory_entry"], orientacao: "Confira a situação descrita neste aviso com a pessoa responsável." },
 } satisfies Record<InboxKind, Politica>;
 
 /**
