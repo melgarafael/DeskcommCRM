@@ -10717,6 +10717,8 @@
   "quem agendou não tem mais acesso": "the person who scheduled it no longer has access",
   "contato anonimizado": "contact anonymized",
   "o anexo não estava disponível no armazenamento": "the attachment was not available in storage",
+  "o envio foi recusado; veja o motivo na mensagem, dentro da conversa": "the send was refused; see the reason on the message, inside the conversation",
+  "Este número está em modo de teste e este contato não está na lista de teste: a mensagem agendada não vai sair. Para liberar, um administrador abre Conexões › esse número › “Configurar acesso da IA”.": "This number is in test mode and this contact is not on the test list: the scheduled message will not go out. To release it, an administrator opens Connections › that number › “Configure AI access”.",
   "Arquivo anexado": "Attached file",
   "Prévia do arquivo anexado": "Attached file preview",
   "com anexo": "with attachment",
