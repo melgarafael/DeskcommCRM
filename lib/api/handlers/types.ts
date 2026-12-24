@@ -139,7 +139,7 @@ export interface HandlerCtx {
    * dela (#6450): no replay do 23505, a linha já existente é a resposta, seja
    * qual for o status. Sem isto, uma linha ainda `queued` no provedor faz a
    * rodada seguinte chamar o provedor de novo — o cliente recebe duas vezes.
-   * Só o cron de mensagens agendadas liga. O reenvio manual NÃO pode ligar:
+   * Ligam o cron de mensagens agendadas e a mensagem de encerramento (#7087). O reenvio manual NÃO pode ligar:
    * ele grava `queued` e depende de o replay mandar.
    */
   envioAgendadoIdempotente?: boolean;

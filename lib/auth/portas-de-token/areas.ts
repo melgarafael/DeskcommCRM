@@ -85,6 +85,7 @@ const SEM_AREA: readonly EntradaSemArea[] = [
   e("messages/[id]/forward"),
   e("messages/[id]/retry"),
   e("campaigns"), // inicia disparo em lote
+  e("settings/mensagem-de-encerramento"), // liga uma mensagem automática ao cliente (#7087)
   e("automation-rules/runs/[id]/resend"),
   e("ai/replies"),
   e("ai/cases/[id]/reply"),
