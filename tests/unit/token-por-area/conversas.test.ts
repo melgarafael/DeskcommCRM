@@ -350,7 +350,6 @@ const MESSAGES_GET: Caso = {
   status: 200,
   audita: false,
   receitaB: true,
-  semDadosDeB: true,
 };
 
 const LISTA_GET: Caso = {

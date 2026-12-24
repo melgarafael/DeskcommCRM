@@ -81,6 +81,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
 
   const supabase = createAdminClient();
+  // O cliente do token não traz negócio de contato pessoal: a conta e o total saem sem eles.
+  const leitorDosNegocios = authz.via === "token" ? authz.supabase : supabase;
 
   const [funis, etapas] = await Promise.all([
     supabase
@@ -102,7 +104,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   let acabou = false;
   for (let pagina = 0; pagina < PAGINAS_MAXIMAS && !acabou; pagina++) {
     const inicio = linhas.length;
-    const { data, error, count } = await supabase
+    const { data, error, count } = await leitorDosNegocios
       .from("crm_leads")
       .select(
         "lost_reason, lost_from_stage_id, value_cents, currency, pipeline_id",

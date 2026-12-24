@@ -103,6 +103,8 @@ export async function preverAudiencia(
      * recorte: o filtro de público é exatamente o mesmo.
      */
     canal?: CanalDaAudiencia;
+    /** Quem pede não é pessoa: a amostra não nomeia contato pessoal. As contagens não mudam. */
+    amostraSemPessoal?: boolean;
   },
 ): Promise<
   ResumoDoSnapshot & {
@@ -121,7 +123,10 @@ export async function preverAudiencia(
     truncado,
     // Amostra curta: a tela mostra "quem" para o operador reconhecer a lista,
     // não para ele conferir 500 nomes numa página.
-    amostra: linhas.slice(0, 20).map((l) => ({ nome: l.candidato.nome, motivo: l.motivo })),
+    amostra: linhas
+      .filter((l) => !(entrada.amostraSemPessoal && l.candidato.pessoal))
+      .slice(0, 20)
+      .map((l) => ({ nome: l.candidato.nome, motivo: l.motivo })),
   };
 }
 

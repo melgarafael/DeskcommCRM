@@ -90,6 +90,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       corpo: parsed.data.message_body,
       agora: new Date(),
       campanhaId: parsed.data.campaign_id,
+      amostraSemPessoal: authz.via === "token",
       ...(modelo ? { modelo } : {}),
       ...(parsed.data.canal === "email" ? { canal: "email" as const } : {}),
     });

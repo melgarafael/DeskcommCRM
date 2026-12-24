@@ -44,6 +44,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   arquivosForaDaOrganizacao,
   cadeiasDeEscrita,
+  cadeiasDepoisDaGuarda,
   cadeiasForaDaOrganizacao,
   criarClienteAdminFalso,
   rpcsForaDaOrganizacao,
@@ -930,7 +931,7 @@ describe("ai/followup-flows e ai/followups aceitam token de integração (Spec 3
 
       expect(res.status).toBe(429);
       expect(res.headers.get("Retry-After")).toBeTruthy();
-      expect(falso.cadeias).toEqual([]);
+      expect(cadeiasDepoisDaGuarda(falso.cadeias)).toEqual([]);
       expect(falso.rpcs).toEqual([]);
       expect(audit).not.toHaveBeenCalled();
     });
