@@ -154,6 +154,8 @@ async function handle(req: NextRequest): Promise<Response> {
       .update({ claimed_until: trava })
       .eq("id", candidata.id)
       .eq("status", "agendada")
+      // A concurrent edit or worker may have moved this schedule into the future.
+      .lte("scheduled_at", agora.toISOString())
       .or(`claimed_until.is.null,claimed_until.lt.${momentoDoClaim.toISOString()}`)
       .select(COLUNAS);
     // As colunas vêm do CLAIM, não da leitura da fila: uma edição feita entre as
