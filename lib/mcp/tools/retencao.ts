@@ -78,6 +78,8 @@ const ENSINO_DE_ALVO: Record<string, string> = {
     "esta oportunidade não tem cliente vinculado, então não há para quem voltar a falar. Vincule um cliente antes de marcar um retorno.",
   cliente_nao_encontrado:
     "informe o identificador da oportunidade (lead_id) ou do cliente (contact_id) — um dos dois é obrigatório e precisa existir nesta organização.",
+  contato_bloqueado:
+    "este cliente bloqueou o atendimento: nenhuma mensagem chega a ele, então não há retorno a marcar. Não tente de novo.",
 };
 
 // ---------------------------------------------------------------------------

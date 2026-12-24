@@ -88,6 +88,24 @@ describe("triggerHandoff · gate de elegibilidade", () => {
     expect(avisarLeadDoCrm).not.toHaveBeenCalled();
   });
 
+  it("o silêncio herdado que o menu conduz chega à checagem, e só quando o menu o passa", async () => {
+    decidir.mockResolvedValue({ permite: true, motivo: "autorizado", bloqueioPorAllowlist: false });
+    await triggerHandoff({
+      conversationId: CONV,
+      organizationId: ORG,
+      reason: "requested_human",
+      origem: "runtime_nativo",
+      silencioHerdadoDoMenu: "infinity",
+    });
+    expect(decidir.mock.calls[0]?.[1]).toMatchObject({ silencioIgnorado: "infinity" });
+    // O passo que regrava o silêncio continua rodando: a linha sai `infinity`.
+    expect(updates.some((u) => u.bot_silenced_until === "infinity")).toBe(true);
+
+    decidir.mockClear();
+    await triggerHandoff({ conversationId: CONV, organizationId: ORG, reason: "requested_human", origem: "legado_pedido" });
+    expect(decidir.mock.calls[0]?.[1]).not.toHaveProperty("silencioIgnorado");
+  });
+
   it("conversa elegível (permite) → segue: avisa o lead", async () => {
     decidir.mockResolvedValue({ permite: true, motivo: "autorizado", bloqueioPorAllowlist: false });
     const r = await triggerHandoff({ conversationId: CONV, organizationId: ORG, reason: "requested_human", origem: "legado_pedido" });

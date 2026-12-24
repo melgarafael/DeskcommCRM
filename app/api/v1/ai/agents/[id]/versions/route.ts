@@ -17,6 +17,7 @@ import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { avisaRascunhoPorAplicativo } from "@/lib/ai/agents/aviso-de-rascunho-por-aplicativo";
 import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
 import { versionCreateSchema } from "@/lib/ai/agents/validation";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
@@ -217,6 +218,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
         requestId,
         metadata: { agent_id: id, version_number: nextNumber },
       });
+      // Rascunho criado por token avisa na Central; por sessão, não (a régua é dele).
+      void avisaRascunhoPorAplicativo(admin, { organizationId, agentId: id, userId: authUserId });
       return ok(data, { status: 201, requestId });
     }
     if (error?.code !== "23505") {
