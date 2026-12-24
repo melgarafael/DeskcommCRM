@@ -208,7 +208,7 @@ function SemConexao({ aoAtivar }: { aoAtivar: () => Promise<unknown> }) {
 
 /** Nomes que o CSS mira na janela do chat. São código: não se traduzem. */
 const CLASSES_DA_JANELA =
-  ".cabecalho, .mensagens, .msg-atendente, .msg-visitante, .msg-hora, .rodape, .aviso, .entrada, .coleta, .botao";
+  ".cabecalho, .mensagens, .msg-atendente, .msg-visitante, .msg-hora, .rodape, .entrada, .coleta, .botao";
 
 const EXEMPLO_DE_CSS = `.msg-atendente {
   background-color: #e0f2fe;
@@ -557,7 +557,7 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
           />
           <p id="canal-chat-css-ajuda" className="text-xs text-muted-foreground">
             {t(
-              "Classes da janela: {classes}. Aceita cores, bordas, sombras e letra; não aceita URL, @regras, !important nem posição. Se trocar uma cor aqui, confira a leitura pelo link direto. Em branco, remove.",
+              "Classes da janela: {classes}. Aceita cores, bordas e letra; não aceita sombra, contorno, URL, @regras, !important nem posição. Se trocar uma cor aqui, confira a leitura pelo link direto. Em branco, remove.",
             ).replace("{classes}", CLASSES_DA_JANELA)}
           </p>
         </div>

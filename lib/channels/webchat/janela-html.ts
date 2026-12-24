@@ -150,6 +150,19 @@ html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--tex
 .coleta span[role="alert"]:empty { display: none; }
 `;
 
+/**
+ * O estilo do aviso de privacidade, DEPOIS da folha do cliente e sempre presente. O aviso é o texto
+ * que o visitante aceita (o aceite é gravado com a versão dele), então tem de continuar legível com
+ * qualquer fundo e qualquer CSS. O validador recusa `!important` na folha do cliente, então estas
+ * regras vencem. O `<strong>` (controlador) e o `<a>` (política) herdam daqui: a folha do cliente
+ * só mira classes, e eles não têm classe.
+ */
+export const ESTILO_DO_AVISO = `
+.aviso { color: var(--suave) !important; background-color: var(--fundo) !important;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif !important; font-size: .75rem !important;
+  line-height: 1.4 !important; letter-spacing: normal !important; text-transform: none !important; }
+`;
+
 /** Monta a janela. `csp` vai no cabeçalho da resposta; `html` é o corpo. */
 export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
   const { chave, marca, config, controlador } = entrada;
@@ -232,6 +245,7 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
 <meta name="robots" content="noindex">
 <title>${escaparHtml(titulo)}</title>
 <style>${ESTILO}</style>${entrada.folha ? `\n<style>${entrada.folha}</style>` : ""}
+<style>${ESTILO_DO_AVISO}</style>
 </head>
 <body>
 <div id="webchat-app">
