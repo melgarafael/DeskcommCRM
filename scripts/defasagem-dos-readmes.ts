@@ -82,9 +82,12 @@ function main(argv: readonly string[]): number {
   }
 
   const relatorio = compararReadmes(original, traducao);
-  process.stderr.write(`${formatarRelatorio(relatorio)}\n`);
+  const falhar = argv.includes("--falhar");
+  process.stderr.write(`${formatarRelatorio(relatorio, falhar)}\n`);
 
-  return codigoDeSaida(relatorio, argv.includes("--falhar"));
+  return codigoDeSaida(relatorio, falhar);
 }
 
-process.exit(main(process.argv.slice(2)));
+// pnpm 9 forwards the leading separator in the documented commands.
+const args = process.argv.slice(2);
+process.exit(main(args[0] === "--" ? args.slice(1) : args));
