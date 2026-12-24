@@ -45,6 +45,11 @@ type Context = { params: Promise<{ id: string }> };
  * toda cadeia carrega a organização ativa e o número do path.
  */
 const TABELA = "importacoes_de_historico";
+/** O que o GET devolve. `cursor` fica fora: é o estado interno da rodada e aponta a conversa em curso. */
+const COLUNAS_DO_ANDAMENTO =
+  "id, organization_id, channel_session_id, status, origem, escopo, dias, desde, ate, previa, conversas_feitas, " +
+  "mensagens_gravadas, mensagens_existentes, mensagens_ignoradas, midias_baixadas, midias_indisponiveis, erro, " +
+  "numero_esperado, evento_de_saida_id, criada_por, created_at, updated_at";
 const ACERVO_DESLIGADO = "Ligue 'Guardar o histórico' e conecte o número de novo";
 
 /** A sessão da org, ou a resposta de erro (404 sem sessão, 500 se o banco falhou). */
@@ -162,7 +167,7 @@ export async function GET(req: NextRequest, { params }: Context): Promise<Respon
     if (!authz.ok) return authz.response;
     const teto = await tetoDeEscritaDoToken(authz, "channel_sessions", requestId);
     if (teto) return teto;
-    return lerHistorico(authz.supabase, authz.organizationId, (await params).id, requestId);
+    return lerHistorico(authz.supabase, authz.organizationId, (await params).id, requestId, true);
   }
 
   const auth = await requireRole("admin", { requestId, resource: "channel_sessions", allowPlatformAdmin: "leitura" });
@@ -175,6 +180,7 @@ async function lerHistorico(
   organizationId: string,
   id: string,
   requestId: string,
+  porToken = false,
 ): Promise<Response> {
   if (!z.uuid().safeParse(id).success) return fail("validation_failed", "Canal inválido.", 422, { requestId });
   const lida = await sessaoOuFalha(db, organizationId, id, requestId);
@@ -182,7 +188,7 @@ async function lerHistorico(
   const { sessao } = lida;
   const { data, error } = await db
     .from(TABELA)
-    .select("*")
+    .select(COLUNAS_DO_ANDAMENTO)
     .eq("organization_id", organizationId)
     .eq("channel_session_id", id)
     .eq("origem", "manual")
@@ -192,7 +198,7 @@ async function lerHistorico(
   if (error) return fail("internal_error", "Não foi possível ler a importação.", 500, { requestId });
   const { data: daQueda, error: erroDaQueda } = await db
     .from(TABELA)
-    .select("*")
+    .select(COLUNAS_DO_ANDAMENTO)
     .eq("organization_id", organizationId)
     .eq("channel_session_id", id)
     .eq("origem", "queda")
@@ -204,7 +210,7 @@ async function lerHistorico(
   let analise: Record<string, number> | null = null;
   let previaAnalise: PreviaDaAnaliseDoHistorico | null = null;
   if (data && (data as { status?: string }).status === "concluida") {
-    const importacaoId = (data as { id: string }).id;
+    const importacaoId = (data as unknown as { id: string }).id;
     const { data: resumo, error: erroDoResumo } = await db.rpc("fn_resumo_historico_analise", {
       p_org: organizationId,
       p_importacao: importacaoId,
@@ -221,11 +227,16 @@ async function lerHistorico(
       previaAnalise = lida.previa;
     }
   }
+  // O texto depois do código do erro pode citar o endereço do chat: o token recebe só o código.
+  const andamento = (linha: unknown) => {
+    const lida = linha as { erro?: string | null } | null;
+    return porToken && lida?.erro ? { ...lida, erro: lida.erro.split(":")[0] } : lida;
+  };
   return ok(
     {
       guardar_historico: sessao.guardarHistorico,
-      importacao: data ?? null,
-      recuperacao_da_queda: daQueda ?? null,
+      importacao: andamento(data),
+      recuperacao_da_queda: andamento(daQueda),
       analise,
       previa_analise: previaAnalise,
     },
