@@ -1,33 +1,19 @@
 /**
- * A PODA DO ARQUIVO DE WEBHOOKS ORDENA O LOTE E NÃO ENGOLE A FALHA — issue #1769.
+ * A PODA DO ARQUIVO DE WEBHOOKS LIMITA A EXCLUSÃO REAL E NÃO ENGOLE A FALHA.
  *
  * ─── O defeito que este arquivo existe para impedir ─────────────────────────
  *
- * O MESMO cron (`app/api/v1/cron/webhook-log-retention`) tem duas podas, e a
- * segunda ficou no molde antigo que a casa já desmontou duas vezes: a décima
- * poda do `data-retention` (#1719) e a poda irmã de `webhook_lead_captures`
- * (#1721,mergeada em #1768). Esta era a última, e a mais cara de errar:
- *
- *   1. `.limit(lote)` SEM `order` no DELETE. O PostgREST 12.2 recusa isso com
- *      400 PGRST109 (medido no v12.2.12 pelo mantenedor; com `order=id` volta
- *      200) — de modo que, em vez de apagar, a poda recebia o erro e devolvia
- *      ZERO. E aqui ozero é o banco INTEIRO: `webhook_events_log` foi medido em
- *      468 MB de 545 MB, crescendo ~23 MB/dia sem teto contra os 500 MB do
- *      plano gratuito do Supabase, onde a maioria dos clones vive. Onde o
- *      banco aceitasse: sem ordem cada lote apaga um subconjunto ARBITRÁRIO, e
- *      duas rodadas com o mesmo backlog não apagam as mesmas linhas.
- *   2. O erro do DELETE era ENGOLIDO: `logger.warn` e `{ apagadas: 0 }`. Na
- *      resposta do cron, "o banco recusou o DELETE" e "não havia nada vencido"
- *      eram a MESMA linha, e o único sinal vivia num log de contêiner atrás de
- *      um `curl -fsS` que joga tudo para /dev/null.
+ * O cron (`app/api/v1/cron/webhook-log-retention`) aplica `.limit(lote)` na
+ * representação retornada pelo DELETE, mas isso não limitava as linhas que o
+ * SQL apagava. O SQL visto em produção continuava removendo todas as linhas
+ * vencidas numa transação ampla. O teste garante que o cron seleciona um lote
+ * de IDs e os apaga em chamadas de até 100 IDs.
  *
  * ─── Por que estes casos são do RITUAL, não do detalhe ──────────────────────
  *
- * A régua aqui não é a forma da chamada — é que a poda não possa voltar a ser
- * morda. Por isso o dublê de banco recusa `limit` sem `order` ANTES de devolver
- * qualquer coisa, como o PostgREST 12.2 recusa (o mesmo truque do #1719 e do
- * #1721): tirar o `.order()` do código faz ESTE arquivo reprovar, e não um
- * teste de presença que passaria por vacuidade.
+ * A régua é que o limite se aplique às linhas apagadas, não só à resposta. O
+ * dublê registra os IDs de cada DELETE para impedir que a chamada real volte a
+ * apagar mais que o lote escolhido.
  *
  * E o canal da falha é medido no HANDLER do cron, que é quem responde. Há
  * aqui uma assimetria que é doutrina, e não conveniência: a falha do arquivo
@@ -42,7 +28,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ErroAoApagarLinhasVelhas, podarArquivoDeWebhooks } from "@/lib/channels/retencao-do-arquivo";
+import {
+  ErroAoApagarLinhasVelhas,
+  podarArquivoDeWebhooks,
+} from "@/lib/channels/retencao-do-arquivo";
 
 vi.mock("@/lib/env", () => ({
   env: {
@@ -68,9 +57,13 @@ let linhasDoArquivo: { id: string; received_at: string }[] = [];
 /** O que o DELETE da captação devolve — a poda IRMÃ, que roda no mesmo tique. */
 let respostaDeleteCaptacao: { data: { id: string }[]; error: { message: string } | null };
 /** A poda das marcas dos efeitos (#6301): apaga nada e não falha, salvo quando o caso pede. */
-let respostaDeleteMarcas: { data: { message_id: string }[]; error: { message: string } | null } = { data: [], error: null };
+let respostaDeleteMarcas: { data: { message_id: string }[]; error: { message: string } | null } = {
+  data: [],
+  error: null,
+};
 /** A ordem que cada poda mandou ao banco, e com que lote. `apagando` diz de que cadeia veio. */
 let ordensPedidas: { tabela: string; coluna: string; lote: number; apagando: boolean }[] = [];
+let idsApagadosPorChamada: { tabela: string; ids: string[] }[] = [];
 
 /**
  * O dublê de banco das DUAS tabelas, e o coração do arquivo: `limit` sem
@@ -99,7 +92,18 @@ vi.mock("@/lib/supabase/admin", () => ({
       const marcas = tabela === "efeitos_da_entrada";
       const respostaDelete = () =>
         marcas ? respostaDeleteMarcas : arquivo ? respostaDeleteArquivo : respostaDeleteCaptacao;
-      const respostaBusca = () => ({ data: linhasDoArquivo, error: null });
+      let idsDaChamada: string[] = [];
+      let camposSelecionados = "";
+      let atualizando = false;
+      const respostaBusca = () =>
+        arquivo && camposSelecionados === "id"
+          ? {
+              data: respostaDeleteArquivo.error
+                ? [{ id: "id-de-teste-com-erro" }]
+                : respostaDeleteArquivo.data,
+              error: null,
+            }
+          : { data: linhasDoArquivo, error: null };
 
       // A superfície do DELETE: `.delete().lt().select().order().limit()`.
       let ordenado = false;
@@ -119,9 +123,19 @@ vi.mock("@/lib/supabase/admin", () => ({
         lt: () => cadeia,
         lte: () => cadeia,
         is: () => cadeia,
-        in: () => cadeia,
-        update: () => cadeia,
-        select: () => cadeia,
+        in: (_coluna: string, ids: string[]) => {
+          idsDaChamada = ids;
+          if (apagando) idsApagadosPorChamada.push({ tabela, ids });
+          return cadeia;
+        },
+        update: () => {
+          atualizando = true;
+          return cadeia;
+        },
+        select: (campos: string) => {
+          camposSelecionados = campos;
+          return cadeia;
+        },
         order: (coluna: string) => {
           ordenado = true;
           // A coluna e a direção: `id` ascendente, a mesma da poda irmã e da
@@ -151,7 +165,16 @@ vi.mock("@/lib/supabase/admin", () => ({
           return cadeia;
         },
         then: (r: (v: unknown) => unknown) => {
-          const resposta = apagando ? respostaDelete() : respostaBusca();
+          const resposta = apagando
+            ? arquivo && idsDaChamada.length > 0
+              ? {
+                  data: respostaDeleteArquivo.data.filter((row) => idsDaChamada.includes(row.id)),
+                  error: respostaDeleteArquivo.error,
+                }
+              : respostaDelete()
+            : atualizando
+              ? { data: linhasDoArquivo, error: null }
+              : respostaBusca();
           return Promise.resolve(resposta).then(r);
         },
       };
@@ -174,56 +197,41 @@ async function banco(sobrescreve?: {
   respostaDeleteMarcas = { data: [], error: null };
   linhasDoArquivo = [];
   ordensPedidas = [];
+  idsApagadosPorChamada = [];
   const { createAdminClient } = await import("@/lib/supabase/admin");
   return createAdminClient() as never;
 }
 
-describe("o DELETE do arquivo de webhooks ordena o lote antes de limitá-lo", () => {
-  it("manda `order` pela chave primária, e na ordem crescente", async () => {
-    // A coluna e a direção são as da PODA IRMÃ (`webhook_lead_captures`, #1721)
-    // e as da décima poda do `data-retention`, pela mesma razão: `id` é a chave
-    // primária, logo a ordem é estável, o recorte é repetível e o planner não
-    // precisa trocar de caminho para casar com o índice de `received_at`.
-    //
-    // O filtro `apagando` não é um detalhe: a busca do passo 1 também ordena,
-    // por `received_at`, e essa ordem é CORRETA e não é o defeito. A issue é
-    // sobre o `order` que falta no DELETE, e este caso mede só ele.
-    const admin = await banco({ arquivo: { data: [{ id: "e1" }] } });
-    await podarArquivoDeWebhooks(admin, { diasComCorpo: 7, diasParaApagar: 90 });
-    expect(ordensPedidas.filter((o) => o.apagando)).toEqual([
-      { tabela: "webhook_events_log", coluna: "id", lote: 500, apagando: true },
-    ]);
+describe("o DELETE do arquivo de webhooks respeita o tamanho real do lote", () => {
+  it("seleciona no máximo o lote e divide os UUIDs em chamadas menores", async () => {
+    const ids = Array.from({ length: 250 }, (_, i) => ({ id: `evento-${i}` }));
+    const admin = await banco({ arquivo: { data: ids } });
+    const r = await podarArquivoDeWebhooks(admin, {
+      diasComCorpo: 7,
+      diasParaApagar: 90,
+      lote: 250,
+    });
+
+    expect(r.apagadas).toBe(250);
+    expect(r.temMais).toBe(true);
+    expect(ordensPedidas.find((o) => o.coluna === "id" && !o.apagando)).toEqual({
+      tabela: "webhook_events_log",
+      coluna: "id",
+      lote: 250,
+      apagando: false,
+    });
+    expect(idsApagadosPorChamada.map((chamada) => chamada.ids.length)).toEqual([100, 100, 50]);
+    expect(idsApagadosPorChamada.flatMap((chamada) => chamada.ids)).toEqual(
+      ids.map((row) => row.id),
+    );
   });
 
-  it("ordena ANTES de limitar — o dublê recusa `limit` sem `order` (PGRST109)", async () => {
-    // A direção que este teste NÃO mede é a do banco real: aqui o dublê LANÇA
-    // no `limit` sem `order`, como o PostgREST 12.2. Tirar o `.order()` do
-    // código faz este caso reprovar — e, sem o `.order()`, a poda que segura o
-    // ESPAÇO não apagaria NADA em nenhum clone novo, que é o defeito inteiro.
-    const admin = await banco({ arquivo: { data: [{ id: "e1" }, { id: "e2" }] } });
-    const r = await podarArquivoDeWebhooks(admin, { diasComCorpo: 7, diasParaApagar: 90, lote: 7 });
-    expect(r.apagadas).toBe(2);
-    const doArquivo = ordensPedidas.find((o) => o.apagando);
-    expect(doArquivo?.lote).toBe(7);
-  });
-
-  it("a ordem deixa a drenagem REPRODUZÍVEL: dois lotes do mesmo recorte, mesma ordem", async () => {
-    // O motivo de a ordem existir, separado do PGRST109. Sem `order`, o banco
-    // devolve um subconjunto qualquer dentro de `lt(received_at, limite)`, e
-    // duas rodadas com o mesmo backlog apagam linhas DIFERENTES: a sequência
-    // de lotes não é reproduzível, e ninguém consegue dizer, depois, o que a
-    // poda pegou. O que a poda pede é sempre "as N primeiras linhas por `id`".
-    const admin = await banco({ arquivo: { data: [{ id: "e1" }] } });
-    await podarArquivoDeWebhooks(admin, { diasComCorpo: 7, diasParaApagar: 90, lote: 500 });
-    const primeira = ordensPedidas.filter((o) => o.apagando);
-    // A comparação das duas rodadas, sozinha, passaria por VACUIDADE sem
-    // `.order()`: dos dois lados a lista seria `[]` e `[]` são iguais. É esta
-    // linha que impede o caso de bancar o verde com o defeito de pé — a ordem
-    // precisa EXISTIR para poder ser estável.
-    expect(primeira.length).toBeGreaterThan(0);
-    ordensPedidas = [];
-    await podarArquivoDeWebhooks(admin, { diasComCorpo: 7, diasParaApagar: 90, lote: 500 });
-    expect(ordensPedidas.filter((o) => o.apagando)).toEqual(primeira);
+  it("não envia DELETE sem IDs e a busca vazia encerra a poda", async () => {
+    const admin = await banco();
+    const r = await podarArquivoDeWebhooks(admin, { diasComCorpo: 7, diasParaApagar: 90 });
+    expect(r.apagadas).toBe(0);
+    expect(r.temMais).toBe(false);
+    expect(idsApagadosPorChamada).toEqual([]);
   });
 });
 
@@ -342,7 +350,9 @@ describe("o handler do cron — a falha do arquivo sai pelo mesmo canal das irm�
     // parou de funcionar num clone é indistinguível, na trilha, de um dia sem
     // nada vencido. E a linha tem de dizer QUAL poda falhou — `metadata.poda` é
     // o que separa esta falha da falha da captação na mesma rodada.
-    await banco({ arquivo: { error: { message: "permission denied for table webhook_events_log" } } });
+    await banco({
+      arquivo: { error: { message: "permission denied for table webhook_events_log" } },
+    });
     await chamarCron();
     expect(auditou).toHaveBeenCalledTimes(1);
     expect(auditou.mock.calls[0]?.[0]).toMatchObject({
@@ -427,11 +437,16 @@ describe("o handler do cron — a falha do arquivo sai pelo mesmo canal das irm�
     expect(auditou).not.toHaveBeenCalled();
 
     await banco();
-    respostaDeleteMarcas = { data: [], error: { message: "permission denied for table efeitos_da_entrada" } };
+    respostaDeleteMarcas = {
+      data: [],
+      error: { message: "permission denied for table efeitos_da_entrada" },
+    };
     const resposta = await chamarCron();
     expect(resposta.status).toBe(200);
     expect(auditou).toHaveBeenCalledTimes(1);
-    expect((auditou.mock.calls[0]![0] as { metadata: { poda: string } }).metadata.poda).toBe("efeitos_da_entrada");
+    expect((auditou.mock.calls[0]![0] as { metadata: { poda: string } }).metadata.poda).toBe(
+      "efeitos_da_entrada",
+    );
   });
 
   it("as DUAS falhas na mesma rodada: DUAS linhas na trilha, cada uma dizendo qual poda", async () => {
@@ -446,7 +461,9 @@ describe("o handler do cron — a falha do arquivo sai pelo mesmo canal das irm�
     const resposta = await chamarCron();
     expect(resposta.status).toBe(500);
     expect(auditou).toHaveBeenCalledTimes(2);
-    const podas = auditou.mock.calls.map((c) => (c[0] as { metadata: { poda: string } }).metadata.poda);
+    const podas = auditou.mock.calls.map(
+      (c) => (c[0] as { metadata: { poda: string } }).metadata.poda,
+    );
     expect(podas.sort()).toEqual(["webhook_events_log", "webhook_lead_captures"]);
   });
 });
