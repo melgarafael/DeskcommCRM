@@ -79707,31 +79707,33 @@ begin
        where k.id = agent_case_events.case_id
          and k.organization_id = agent_case_events.organization_id));
 
-  -- Proposta: basta enxergar o negócio OU a conversa. A que não tem nenhum dos dois
-  -- (o negócio e a conversa foram apagados; o documento fica) é da organização.
+  -- Proposta: segue o negócio; sem negócio, a conversa. A que não tem nenhum dos dois
+  -- (o negócio e a conversa foram apagados; o documento fica) é da organização (9805).
   drop policy if exists crm_proposals_segue_o_negocio_ou_a_conversa on public.crm_proposals;
   create policy crm_proposals_segue_o_negocio_ou_a_conversa on public.crm_proposals
     as restrictive for all to authenticated
-    using (
-      (lead_id is null and conversation_id is null)
-      or exists (
+    using (case
+      when lead_id is not null then exists (
         select 1 from public.crm_leads l
          where l.id = crm_proposals.lead_id
            and l.organization_id = crm_proposals.organization_id)
-      or exists (
+      when conversation_id is not null then exists (
         select 1 from public.conversations c
          where c.id = crm_proposals.conversation_id
-           and c.organization_id = crm_proposals.organization_id))
-    with check (
-      (lead_id is null and conversation_id is null)
-      or exists (
+           and c.organization_id = crm_proposals.organization_id)
+      else true
+    end)
+    with check (case
+      when lead_id is not null then exists (
         select 1 from public.crm_leads l
          where l.id = crm_proposals.lead_id
            and l.organization_id = crm_proposals.organization_id)
-      or exists (
+      when conversation_id is not null then exists (
         select 1 from public.conversations c
          where c.id = crm_proposals.conversation_id
-           and c.organization_id = crm_proposals.organization_id));
+           and c.organization_id = crm_proposals.organization_id)
+      else true
+    end);
 
   drop policy if exists crm_proposal_items_segue_a_proposta on public.crm_proposal_items;
   create policy crm_proposal_items_segue_a_proposta on public.crm_proposal_items
@@ -99430,7 +99432,7 @@ end
 $cura_9774$;
 
 -- ---- o repasse da comissão de indicação (migration 9802, #6464) ----
--- Espelho de supabase/migrations/20261224140000_9802_indicacao_repasses.sql.
+-- Espelho de supabase/migrations/20261224180000_9802_indicacao_repasses.sql.
 -- Não cria função; fica antes da VARREDURA anon pela ordem do apêndice.
 -- manifest: **O repasse da comissão de indicação fica registrado por indicador, mês e moeda (#6464, saída 2), sobrevive à exclusão da empresa indicadora e aceita estorno auditado.** Tabela nova `indicacao_repasses`: uma linha por indicadora (`organization_id`), competência (`YYYY-MM`) e moeda, com valor em centavos, dia do pagamento, nome da indicadora no momento da marcação (`indicadora_nome`) e quem marcou. A chave única parcial `(organization_id, competencia, moeda)` com `where estornado_em is null` torna a marcação idempotente no mesmo par e libera o mês para um novo lançamento depois de um estorno; o estorno grava `estornado_em`/`estornado_por` e mantém a linha original para auditoria. `organization_id`, `marcado_por` e `estornado_por` são `on delete set null`: excluir a empresa ou o usuário não apaga o histórico (o nome da indicadora fica na linha e o campo de quem marcou vira null). O painel da aba Indicações separa o que já foi pago do que está a pagar no mês, mostra o histórico (inclusive estornados e empresas excluídas) e o total já repassado por indicadora. As saídas 1 (só texto na tela) e 3 (confirmação do indicador em Plano e cobrança) ficam fora desta entrega. Só `service_role`: RLS ligada SEM policy e `revoke` de `public`/`anon`/`authenticated` (o molde de `cobranca_planos` e `efeitos_da_entrada`). Nenhum dado existente muda. Baseline INSTALL/UPDATE idempotente.
 -- 9802 — o repasse da comissão de indicação (#6464, saída 2).
@@ -100122,6 +100124,25 @@ revoke execute on function public.contato_pessoal(public.cron_jobs) from public,
 grant  execute on function public.contato_pessoal(public.cron_jobs) to service_role;
 revoke execute on function public.contato_pessoal(public.crm_lead_activities) from public, anon, authenticated;
 grant  execute on function public.contato_pessoal(public.crm_lead_activities) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- a pessoa do cadastro B2B segue a marca do contato ligado (migration 9804) ----
+-- Espelho de supabase/migrations/20261224160000_9804_contato_pessoal_da_pessoa_do_cadastro.sql.
+-- A pessoa é pessoal por qualquer contato ligado a ela.
+create or replace function public.contato_pessoal(p public.people)
+  returns boolean
+  language sql
+  stable
+  security invoker
+  set search_path = public
+as $$
+  select exists (select 1 from public.contacts k
+                  where k.person_id = p.id and k.organization_id = p.organization_id and k.is_personal)
+$$;
+
+revoke execute on function public.contato_pessoal(public.people) from public, anon, authenticated;
+grant  execute on function public.contato_pessoal(public.people) to service_role;
 
 notify pgrst, 'reload schema';
 
@@ -108558,5 +108579,73 @@ begin
   end loop;
 end
 $vinculos$;
+
+notify pgrst, 'reload schema';
+
+-- ---- a memória da IA é lida pela gestão (migration 9803) ----
+-- Espelho de supabase/migrations/20261224150000_9803_memoria_lida_pela_gestao.sql.
+-- As telas da memória e das sugestões de melhoria do agente pedem `manager`; a leitura pela
+-- sessão pede o mesmo, ou quem administra a plataforma. O motor e as rotas de escrita usam o
+-- cliente de serviço. Restritiva: a policy `tenant_isolation_*_all` continua decidindo a
+-- organização. A sugestão guarda o texto que vira anotação, por isso entra na lista.
+do $memoria_da_gestao$
+declare
+  v_tabela text;
+begin
+  foreach v_tabela in array array[
+    'org_memory_entries', 'org_memory_pointers', 'org_memory_versions', 'flywheel_distiller_proposals'
+  ] loop
+    execute format('drop policy if exists papel_da_rota_select on public.%I', v_tabela);
+    execute format('create policy papel_da_rota_select on public.%I as restrictive for select to authenticated using (public.fn_role_at_least(organization_id, ''manager'') or (select public.fn_is_platform_admin()))', v_tabela);
+  end loop;
+end
+$memoria_da_gestao$;
+
+notify pgrst, 'reload schema';
+
+-- ---- as contagens do Inbox não pagam compilação JIT (migration 9806) ----
+-- O custo estimado do corpo cresce com o número de conversas e passava dos
+-- limiares do JIT: cada chamada gastava mais tempo compilando do que contando.
+-- Fica DEPOIS da última definição da função, porque `create or replace` descarta
+-- o ajuste. Não cria função: pode ficar depois da VARREDURA anon.
+alter function public.fn_inbox_contagens(
+  uuid, uuid, uuid, uuid, boolean, uuid, uuid[], text[], boolean, text[], text[],
+  uuid[], uuid[], integer
+) set jit = off;
+
+-- ---- a proposta com negócio segue o negócio (migration 9805) ----
+-- Espelho de supabase/migrations/20261224170000_9805_proposta_segue_o_negocio.sql.
+-- A proposta com negócio é de quem enxerga o negócio. A que não tem negócio segue a conversa,
+-- e a que não tem nenhum dos dois é da organização. Os itens e o aviso da Central seguem a
+-- proposta. Restritiva: a policy de organização e a de papel continuam valendo.
+do $proposta_do_negocio$
+begin
+  drop policy if exists crm_proposals_segue_o_negocio_ou_a_conversa on public.crm_proposals;
+  create policy crm_proposals_segue_o_negocio_ou_a_conversa on public.crm_proposals
+    as restrictive for all to authenticated
+    using (case
+      when lead_id is not null then exists (
+        select 1 from public.crm_leads l
+         where l.id = crm_proposals.lead_id
+           and l.organization_id = crm_proposals.organization_id)
+      when conversation_id is not null then exists (
+        select 1 from public.conversations c
+         where c.id = crm_proposals.conversation_id
+           and c.organization_id = crm_proposals.organization_id)
+      else true
+    end)
+    with check (case
+      when lead_id is not null then exists (
+        select 1 from public.crm_leads l
+         where l.id = crm_proposals.lead_id
+           and l.organization_id = crm_proposals.organization_id)
+      when conversation_id is not null then exists (
+        select 1 from public.conversations c
+         where c.id = crm_proposals.conversation_id
+           and c.organization_id = crm_proposals.organization_id)
+      else true
+    end);
+end
+$proposta_do_negocio$;
 
 notify pgrst, 'reload schema';

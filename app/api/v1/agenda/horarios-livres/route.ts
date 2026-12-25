@@ -43,6 +43,7 @@ import {
   type CodigoDeRecusaDaConsulta,
 } from "@/lib/agenda/consulta";
 import { DURACAO_MAXIMA_MIN, DURACAO_MINIMA_MIN } from "@/lib/agenda/duracao-escolhida";
+import { lerJornadaDoBanco } from "@/lib/agenda/jornada";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -121,6 +122,26 @@ export async function GET(req: NextRequest): Promise<Response> {
     // para exigir o tamanho certo livre em cada slot (issue #3709).
     duracaoMin: parsed.data.duracao_minutos ?? null,
   });
+
+  // Quem ainda não tem linha de disponibilidade recebe a mesma resposta de quem
+  // tem a jornada vazia: nada falhou, só não há horário publicado. Com 422, uma
+  // pessoa nessa situação fazia o Quadro inteiro dizer que não carregou.
+  // A leitura sai de `lerJornadaDoBanco({})`, a mesma que a jornada vazia faz.
+  const vazia = !consulta.ok && consulta.semCadastro ? lerJornadaDoBanco({}) : null;
+  if (vazia?.ok) {
+    return ok(
+      {
+        slots: [],
+        fuso_da_regra: vazia.jornada.timezone,
+        publicou_horarios: vazia.publicouHorarios,
+        fuso_suposto: vazia.fusoSuposto,
+        fontes_defasadas: [],
+        google_cobertura_parcial: false,
+        agenda_externa_nunca_lida: false,
+      },
+      { requestId },
+    );
+  }
 
   if (!consulta.ok) {
     // O consumidor desta rota é a TELA DO OPERADOR, então vai o motivo com o

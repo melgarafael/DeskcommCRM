@@ -44,7 +44,7 @@ describe("ResetPasswordForm", () => {
     expect(meter).toHaveAttribute("aria-valuenow", "0");
     expect(screen.getByTestId("password-strength-label")).toHaveTextContent("Muito fraca");
 
-    fireEvent.change(password, { target: { value: "Senha123!" } });
+    fireEvent.change(password, { target: { value: "Senha1234567!" } });
 
     expect(meter).toHaveAttribute("aria-valuenow", "4");
     expect(meter).toHaveAttribute("aria-valuetext", "Forte");

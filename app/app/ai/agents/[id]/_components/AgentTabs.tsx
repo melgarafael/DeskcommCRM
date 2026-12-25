@@ -65,6 +65,8 @@ interface Props {
   organizationTimezone?: string;
   /** Módulo opcional `mcp_por_agente` ligado — ver `AgentForm`. */
   mcpPorAgente?: boolean;
+  /** O gatilho da compaction do motor — ver `AgentForm`. */
+  gatilhoDaCompaction?: number;
 }
 
 export function AgentTabs(props: Props) {
@@ -117,6 +119,7 @@ export function AgentTabs(props: Props) {
           readOnly={props.readOnly}
           organizationTimezone={props.organizationTimezone}
           mcpPorAgente={props.mcpPorAgente}
+          gatilhoDaCompaction={props.gatilhoDaCompaction}
         />
       </TabsContent>
 

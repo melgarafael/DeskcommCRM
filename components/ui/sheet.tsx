@@ -66,7 +66,7 @@ const sheetVariants = cva("ds-gaveta fixed z-50 gap-4 bg-background p-6 shadow-l
       // `overflow-y-auto` do conteúdo transforma o eixo X em `auto` e o dedo
       // arrasta a Ficha do contato para os lados (#6269).
       left: "inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm overflow-x-hidden overscroll-x-none [touch-action:pan-y_pinch-zoom] [&>*]:min-w-0",
-      right: "inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm overflow-x-hidden overscroll-x-none [touch-action:pan-y_pinch-zoom] [&>*]:min-w-0",
+      right: "inset-y-0 right-0 h-full w-full border-l sm:max-w-sm overflow-x-hidden overscroll-x-none [touch-action:pan-y_pinch-zoom] [&>*]:min-w-0",
     },
   },
   defaultVariants: {
@@ -124,7 +124,7 @@ const SheetContent = React.forwardRef<
           cima dele e engolia o toque. Acima das faixas, abaixo do próprio
           Sheet (z-50).
         */}
-        <SheetPrimitive.Close className="absolute top-4 right-4 z-20 -m-3.5 rounded-sm p-3.5 opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary lg:m-0 lg:p-0">
+        <SheetPrimitive.Close className="absolute top-4 right-4 z-20 -m-3.5 rounded-sm p-3.5 opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-secondary lg:m-0 lg:p-0">
           <X className="h-4 w-4" />
           <span className="sr-only">{t("Fechar")}</span>
         </SheetPrimitive.Close>
@@ -135,8 +135,13 @@ const SheetContent = React.forwardRef<
 });
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 
+/**
+ * `pr-8` reserva a faixa do X, que é `absolute` e não empurra ninguém: sem a
+ * folga, título comprido passa por baixo dele. À esquerda em toda largura,
+ * porque centralizar com folga de um lado só deixa o título torto.
+ */
 const SheetHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex flex-col space-y-2 text-center sm:text-left", className)} {...props} />
+  <div className={cn("flex flex-col space-y-2 pr-8 text-left", className)} {...props} />
 );
 SheetHeader.displayName = "SheetHeader";
 

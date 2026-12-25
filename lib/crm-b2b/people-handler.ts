@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { existeNaOrganizacao } from "@/lib/api/token-operacao";
 import { ApiError } from "@/lib/api/types";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
@@ -324,6 +325,18 @@ export async function patchCompanyPersonHandler(
   raw: unknown,
 ) {
   const body = companyPersonPatchSchema.parse(raw);
+  if (ctx.actor.type !== "user") {
+    // O cliente do token não traz a pessoa de contato pessoal: o vínculo dela responde como inexistente.
+    const { data: vinculo, error: falha } = await supabase
+      .from("company_people")
+      .select("person_id")
+      .eq("organization_id", ctx.organization_id)
+      .eq("id", id)
+      .maybeSingle();
+    if (falha) err(ctx, 500, "internal_error", falha.message);
+    if (!vinculo || !(await existeNaOrganizacao(supabase, "people", ctx.organization_id, vinculo.person_id)))
+      err(ctx, 404, "not_found", "Vínculo não encontrado.");
+  }
   const { data, error } = await supabase
     .from("company_people")
     .update(body)

@@ -58,6 +58,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx): Promise<Response
     resource: "contacts",
     role: "agent",
     scope: "mcp:write",
+    leituraSemPessoal: true, // A pessoa vem no corpo.
   });
   if (!authz.ok) return authz.response;
   const teto = await tetoDeEscritaDoToken(authz, "contacts", requestId);

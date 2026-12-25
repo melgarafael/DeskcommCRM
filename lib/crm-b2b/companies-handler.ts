@@ -11,6 +11,7 @@ import {
 import { enrichCompanyFromBrasilApi } from "@/lib/crm-b2b/enrich";
 import { formatCnpj, MENSAGEM_DE_CNPJ_INVALIDO, normalizeCnpj } from "@/lib/crm-b2b/normalize";
 import { companyCreateSchema, companyPatchSchema, type CompanyCreate } from "@/lib/crm-b2b/schemas";
+import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 
 type SB = SupabaseClient;
 
@@ -100,7 +101,8 @@ export async function listCompaniesHandler(
  * Vínculos da empresa com a pessoa de cada um. SESSÃO: o embed `people:person_id`
  * de sempre. TOKEN: sem embed (a service role não passa pela RLS e a chave
  * estrangeira não confere organização); a pessoa vem de consulta própria,
- * filtrada pela organização do token.
+ * filtrada pela organização do token. O cliente do token não traz a pessoa de
+ * contato pessoal (`lib/supabase/sem-pessoal.ts`), e o vínculo dela não sai.
  */
 async function vinculosDaEmpresa(
   supabase: SB,
@@ -124,16 +126,18 @@ async function vinculosDaEmpresa(
     .eq("company_id", id);
   const linhas = vinculos ?? [];
   const ids = linhas.map((l) => l.person_id as string).filter(Boolean);
-  const pessoas = new Map<string, unknown>();
-  if (ids.length > 0) {
-    const { data: gente } = await supabase
+  const { data: gente, error } = await buscaEmLotes(ids, (lote) =>
+    supabase
       .from("people")
       .select("id, full_name, email, normalized_name")
       .eq("organization_id", ctx.organization_id)
-      .in("id", ids);
-    for (const p of gente ?? []) pessoas.set(p.id as string, p);
-  }
-  return linhas.map((l) => ({ ...l, people: pessoas.get(l.person_id as string) ?? null }));
+      .in("id", lote),
+  );
+  if (error) err(ctx, 500, "internal_error", error.message);
+  const pessoas = new Map<string, unknown>(gente.map((p) => [p.id as string, p]));
+  return linhas
+    .filter((l) => pessoas.has(l.person_id as string))
+    .map((l) => ({ ...l, people: pessoas.get(l.person_id as string) }));
 }
 
 export async function getCompanyHandler(supabase: SB, ctx: HandlerCtx, id: string) {
