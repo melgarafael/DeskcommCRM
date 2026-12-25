@@ -3763,6 +3763,7 @@ export const DICIONARIO: Traducoes = {
   "Volume de texto por atendimento": { es: "Volumen de texto por atención" },
   "Custo máximo por atendimento (centavos)": { es: "Costo máximo por atención (centavos)" },
   "Mensagens anteriores que ele lê": { es: "Mensajes anteriores que lee" },
+  "A partir de {n} mensagens, o resumo automático da conversa pode rodar a cada resposta: são duas chamadas a mais ao modelo antes de responder, e a resposta demora mais. Só chegam a esse ponto as conversas com mensagens suficientes, porque o tamanho máximo do histórico também corta as mais antigas. Para evitar, use um número menor.": { es: "A partir de {n} mensajes, el resumen automático de la conversación puede ejecutarse en cada respuesta: son dos llamadas más al modelo antes de responder, y la respuesta tarda más. Solo llegan a ese punto las conversaciones con suficientes mensajes, porque el tamaño máximo del historial también corta las más antiguas. Para evitarlo, usa un número menor." },
   "Esperar antes de responder (segundos)": { es: "Esperar antes de responder (segundos)" },
   "Pausa entre uma resposta e a próxima (segundos)": { es: "Pausa entre una respuesta y la siguiente (segundos)" },
   "Vazio = sem pausa": { es: "Vacío = sin pausa" },
