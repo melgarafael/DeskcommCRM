@@ -64,6 +64,25 @@ export const TEXTOS_JANELA_DO_CHAT = {
   "Informe seu e-mail.": { es: "Indica tu correo electrónico.", en: "Enter your email." },
   "Informe seu nome.": { es: "Indica tu nombre.", en: "Enter your name." },
   "Informe seu telefone.": { es: "Indica tu teléfono.", en: "Enter your phone number." },
+  "Teto de mensagens por dia": { es: "Límite de mensajes por día" },
+  "Soma todos os visitantes. Protege o seu crédito de IA contra robôs: depois desse número, o chat avisa e só volta a receber no dia seguinte.": {
+    es: "Suma a todos los visitantes. Protege tu crédito de IA contra robots: después de ese número, el chat avisa y vuelve a recibir mensajes al día siguiente.",
+  },
+  "Quantas mensagens por dia": { es: "Cuántos mensajes por día" },
+  "Use um número inteiro de 1 a 10000.": { es: "Usa un número entero de 1 a 10000." },
+  "Salvar teto diário": { es: "Guardar límite diario" },
+  "Este chat atingiu o limite de mensagens de hoje. Volte amanhã.": {
+    es: "Este chat alcanzó el límite de mensajes de hoy. Vuelve mañana.",
+    en: "This chat has reached today's message limit. Come back tomorrow.",
+  },
+  "Confirme que você não é um robô para enviar. A verificação é feita pela Cloudflare.": {
+    es: "Confirma que no eres un robot para enviar. La verificación la hace Cloudflare.",
+    en: "Confirm you are not a robot to send. The check is done by Cloudflare.",
+  },
+  "Não consegui confirmar a verificação. Tente de novo.": {
+    es: "No se pudo confirmar la verificación. Inténtalo de nuevo.",
+    en: "Could not confirm the check. Try again.",
+  },
   "Muitas mensagens em pouco tempo. Vou tentar de novo em instantes.": {
     es: "Demasiados mensajes en poco tiempo. Lo intentaré de nuevo en unos instantes.",
     en: "Too many messages in a short time. I will try again in a moment.",

@@ -14,7 +14,18 @@ import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { conexaoPeloId, tokenDoBearer } from "@/lib/channels/webchat/conexao-pela-chave";
 import { descreverErro, lerCorpoJson } from "@/lib/channels/webchat/entrada-publica";
 import { ingerirMensagemDoChat } from "@/lib/channels/webchat/ingest";
+import {
+  dentroDosLimitesDiarios,
+  limitesDiariosLigados,
+  segundosAteOFimDoDia,
+} from "@/lib/channels/webchat/limites-diarios";
 import { assinarTokenDeVisitante, lerTokenDeVisitante } from "@/lib/channels/webchat/token";
+import {
+  chaveDaVerificacaoHumana,
+  VALIDADE_DA_VERIFICACAO_MS,
+  verificarHumano,
+} from "@/lib/channels/webchat/verificacao-humana";
+import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -82,10 +93,16 @@ const corpoSchema = z
     aceite: z.object({ versao: z.string().trim().min(1).max(40) }).optional(),
     contato: contatoSchema.optional(),
     contexto: contextoSchema.optional(),
+    // Resposta do desafio da verificação humana, quando a janela foi chamada a resolvê-lo.
+    verificacao: z.string().min(1).max(2048).optional(),
   })
   .strict();
 
-/** Por visitante: 20 mensagens por minuto. Por conexão: 600 por minuto. */
+/**
+ * Por minuto: 20 por visitante e 600 por conexão, sempre. Os 60 por IP e os tetos do dia
+ * (`limites-diarios`) só com `WEBCHAT_LIMITES_DIARIOS=true`.
+ */
+const LIMITE_POR_IP = 60;
 const LIMITE_POR_VISITANTE = 20;
 const LIMITE_POR_CONEXAO = 600;
 const JANELA_SEGUNDOS = 60;
@@ -98,6 +115,18 @@ function recusaPorLimite() {
 
 export async function POST(req: Request) {
   try {
+    // Antes de tudo: trocar de visitante (sessão nova) não troca de IP.
+    const comTetos = limitesDiariosLigados();
+    const ip = ipDoCliente(req.headers);
+    if (comTetos) {
+      const tetoIp = await checkRateLimit(
+        `webchat:mensagens:ip:${ip ?? "sem-ip"}`,
+        LIMITE_POR_IP,
+        JANELA_SEGUNDOS,
+      );
+      if (!tetoIp.allowed) return recusaPorLimite();
+    }
+
     const token = tokenDoBearer(req.headers);
     if (!token) return fail("unauthenticated", "Missing token.", 401);
 
@@ -145,6 +174,35 @@ export async function POST(req: Request) {
     // Conexão arquivada, organização suspensa ou módulo desligado: o mesmo 404 da chave.
     if (!conexao) return fail("not_found", "Not found.", 404);
 
+    // Verificação humana, quando a instalação a ligou. Vem antes dos tetos do dia: um robô sem
+    // desafio resolvido não pode gastar a cota dos visitantes de verdade.
+    let humanoAte = visitante.humanoAte;
+    let verificouAgora = false;
+    if (chaveDaVerificacaoHumana() !== null && (humanoAte === null || humanoAte <= agora.getTime())) {
+      if (!corpo.verificacao || !(await verificarHumano(corpo.verificacao))) {
+        return fail("human_verification_required", "Human verification required.", 403);
+      }
+      humanoAte = agora.getTime() + VALIDADE_DA_VERIFICACAO_MS;
+      verificouAgora = true;
+    }
+
+    // Antes da ingestão: mensagem recusada aqui não gera nenhuma chamada de IA.
+    const dentroDoDia =
+      !comTetos ||
+      (await dentroDosLimitesDiarios({
+        organizationId: conexao.organizationId,
+        channelSessionId: conexao.id,
+        visitanteId: visitante.visitanteId,
+        ip,
+        tetoDaConexao: conexao.config.teto_diario,
+      }));
+    if (!dentroDoDia) {
+      // Código próprio: a janela repete sozinha o `rate_limited`, e este só passa amanhã.
+      return fail("daily_limit_reached", "Daily limit reached.", 429, {
+        headers: { "Retry-After": String(segundosAteOFimDoDia(agora)) },
+      });
+    }
+
     const resultado = await ingerirMensagemDoChat(admin, {
       organizationId: conexao.organizationId,
       channelSessionId: conexao.id,
@@ -165,12 +223,14 @@ export async function POST(req: Request) {
       {
         mensagem_id: corpo.mensagem_id,
         status: resultado.status,
-        // Token perto do vencimento: o navegador troca pelo novo, com o mesmo visitante.
-        ...(visitante.renovar
+        // Token perto do vencimento, ou visitante que acabou de se verificar: o navegador troca
+        // pelo novo, com o mesmo visitante.
+        ...(visitante.renovar || verificouAgora
           ? {
               token_novo: assinarTokenDeVisitante({
                 channelSessionId: visitante.channelSessionId,
                 visitanteId: visitante.visitanteId,
+                humanoAte,
                 agora,
               }),
             }

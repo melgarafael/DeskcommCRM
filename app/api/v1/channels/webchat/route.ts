@@ -17,6 +17,7 @@ import {
   novaChaveDoChat,
 } from "@/lib/channels/webchat/conexao";
 import { erroDoCssDaJanela } from "@/lib/channels/webchat/css-da-janela";
+import { limitesDiariosLigados } from "@/lib/channels/webchat/limites-diarios";
 import { chatNoSiteLigado } from "@/lib/channels/webchat/modulo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -86,6 +87,8 @@ export async function GET(_req: NextRequest): Promise<NextResponse> {
       public_key: conexao.publicKey,
       allowed_origins: conexao.allowedOrigins,
       config: conexao.config,
+      // A tela só oferece o teto diário quando a instalação o aplica.
+      limites_diarios: limitesDiariosLigados(),
     },
     { requestId },
   );

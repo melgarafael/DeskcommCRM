@@ -37,7 +37,9 @@
     { "id": "atendimento", "lane": "servidor", "col": 2, "type": "service", "label": "decidirAtendimento (pura) e carregarAtendimento: estado sem_agente, aberto ou fechado, com abre_em e aviso; erro de leitura vira aberto" },
     { "id": "origem_pagina", "lane": "servidor", "col": 2, "type": "service", "label": "estamparOrigemDaPagina, a mesma da landing com wa.me: só na primeira mensagem, com UTM normalizada por normalizarUtm; o primeiro toque é guardado pelo banco; falha vira aviso e a mensagem entra" },
     { "id": "gate", "lane": "servidor", "col": 2, "type": "service", "label": "Gate de elegibilidade: teto de respostas da IA para visitante anônimo (motivo teto_do_visitante_anonimo); nega quando respostasDaIa >= limite; lê contagem em messages e configuração da aba" },
-    { "id": "teto_cfg", "lane": "banco", "col": 3, "type": "database", "label": "Configuração do teto: metadata.webchat.teto_anonimo (inteiro 1 a 200, padrão 20), vem da aba Chat no site" }
+    { "id": "teto_cfg", "lane": "banco", "col": 3, "type": "database", "label": "Configuração do teto: metadata.webchat.teto_anonimo (inteiro 1 a 200, padrão 20), vem da aba Chat no site" },
+    { "id": "verificacao_humana", "lane": "servidor", "col": 2, "type": "service", "label": "verificarHumano (Cloudflare Turnstile): só com TURNSTILE_SITE_KEY e TURNSTILE_SECRET_KEY; falha fechada (403 human_verification_required); vale 24 h, assinada no token do visitante" },
+    { "id": "limites_diarios", "lane": "servidor", "col": 2, "type": "service", "label": "dentroDosLimitesDiarios: só com WEBCHAT_LIMITES_DIARIOS=true; 100 por visitante, 300 por IP e metadata.webchat.teto_diario por conexão (padrão 1.000); acima, 429 daily_limit_reached e um aviso no log" }
   ],
   "edges": [
     { "id": "e1", "from": "admin", "to": "conexao_rota", "label": "cria, muda domínios, gira a chave" },
@@ -78,6 +80,10 @@
     { "id": "e36", "from": "ingest", "to": "origem_pagina", "label": "chama só na primeira mensagem, depois de gravar a mensagem" },
     { "id": "e37", "from": "aba", "to": "gate", "label": "configuração do teto: metadata.webchat.teto_anonimo" },
     { "id": "e38", "from": "gate", "to": "contato_banco", "label": "conta respostas da IA: direction=outbound, sent_via=ai, status<>failed" },
-    { "id": "e39", "from": "teto_cfg", "to": "gate", "label": "limite do teto (1 a 200, padrão 20)" }
+    { "id": "e39", "from": "teto_cfg", "to": "gate", "label": "limite do teto (1 a 200, padrão 20)" },
+    { "id": "e40", "from": "janela", "to": "verificacao_humana", "label": "resolve o desafio depois do aceite e reenvia a mesma mensagem com o token do desafio" },
+    { "id": "e41", "from": "mensagens_rota", "to": "verificacao_humana", "label": "antes dos tetos do dia, quando o token não traz verificação válida" },
+    { "id": "e42", "from": "mensagens_rota", "to": "limites_diarios", "label": "antes da ingestão: a mensagem recusada não gera chamada de IA" },
+    { "id": "e43", "from": "aba", "to": "limites_diarios", "label": "metadata.webchat.teto_diario; o campo só aparece com os tetos ligados" }
   ]
 }

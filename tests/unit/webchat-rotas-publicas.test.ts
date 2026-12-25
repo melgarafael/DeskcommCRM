@@ -6,7 +6,7 @@
  * O banco é um dublê que filtra as colunas que a rota pede, como o cliente real.
  */
 import { randomUUID } from "node:crypto";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST as mensagens } from "@/app/api/v1/webchat/mensagens/route";
 import { POST as sessao } from "@/app/api/v1/webchat/sessao/route";
@@ -26,6 +26,15 @@ const h = vi.hoisted(() => ({
     }),
   ),
   logErro: vi.fn(),
+  chaveDaVerificacao: null as string | null,
+  limitesDiarios: false,
+  verificarHumano: vi.fn(async (_token: string) => false),
+}));
+
+vi.mock("@/lib/channels/webchat/verificacao-humana", () => ({
+  chaveDaVerificacaoHumana: () => h.chaveDaVerificacao,
+  VALIDADE_DA_VERIFICACAO_MS: 24 * 60 * 60 * 1000,
+  verificarHumano: (token: string) => h.verificarHumano(token),
 }));
 
 vi.mock("@/lib/logger", () => ({
@@ -36,7 +45,14 @@ vi.mock("@/lib/logger", () => ({
     debug: vi.fn(),
   },
 }));
-vi.mock("@/lib/env", () => ({ env: { NEXT_PUBLIC_APP_URL: "https://crm.example.com" } }));
+vi.mock("@/lib/env", () => ({
+  env: {
+    NEXT_PUBLIC_APP_URL: "https://crm.example.com",
+    get WEBCHAT_LIMITES_DIARIOS() {
+      return h.limitesDiarios;
+    },
+  },
+}));
 vi.mock("@/lib/webhooks/url-publica", () => ({ enderecoDaPropriaMaquina: () => false }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.banco }));
 vi.mock("@/lib/http/ip-do-cliente", () => ({ ipDoCliente: () => "203.0.113.7" }));
@@ -274,6 +290,116 @@ describe("POST /api/v1/webchat/sessao", () => {
       await sessao(pedido("sessao", { chave: CHAVE, organization_id: randomUUID() })),
     );
     expect(r.status).toBe(422);
+  });
+});
+
+describe("mensagens: proteção contra robô", () => {
+  afterEach(() => {
+    h.limitesDiarios = false;
+  });
+  beforeEach(() => {
+    h.contador.clear();
+    h.limitesDiarios = true;
+    h.chaveDaVerificacao = null;
+    h.verificarHumano.mockReset();
+    h.verificarHumano.mockResolvedValue(false);
+    cenario("ok");
+    h.ingerir.mockReset();
+    h.ingerir.mockResolvedValue({ status: "ingested", conversationId: "c", messageId: "m" });
+  });
+
+  const enviar = (token: string, extra: Record<string, unknown> = {}) =>
+    mensagens(pedido("mensagens", { mensagem_id: randomUUID(), texto: "oi", ...extra }, token));
+  const codigo = async (r: Response) =>
+    ((await r.json()) as { error: { code: string } }).error.code;
+
+  it("um visitante novo a cada mensagem não escapa do limite por IP", async () => {
+    for (let i = 0; i < 60; i++) {
+      expect((await enviar(tokenDeVisitante(new Date(), CS, randomUUID()))).status).toBe(201);
+    }
+    expect((await enviar(tokenDeVisitante(new Date(), CS, randomUUID()))).status).toBe(429);
+    expect(h.ingerir).toHaveBeenCalledTimes(60);
+  });
+
+  it("sem WEBCHAT_LIMITES_DIARIOS, nenhum teto por IP nem do dia vale: o chat fica como era", async () => {
+    h.limitesDiarios = false;
+    cenario("ok", { webchat: { teto_diario: 1 } });
+    for (let i = 0; i < 61; i++) {
+      expect((await enviar(tokenDeVisitante(new Date(), CS, randomUUID()))).status).toBe(201);
+    }
+    expect([...h.contador.keys()].some((k) => k.includes(":ip:") || k.startsWith("webchat:dia:"))).toBe(false);
+  });
+
+  it("o teto diário da conexão vale para todos os visitantes somados, com código próprio", async () => {
+    cenario("ok", { webchat: { teto_diario: 3 } });
+    for (let i = 0; i < 3; i++) await enviar(tokenDeVisitante(new Date(), CS, randomUUID()));
+    const r = await enviar(tokenDeVisitante(new Date(), CS, randomUUID()));
+    expect(r.status).toBe(429);
+    expect(Number(r.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect(await codigo(r)).toBe("daily_limit_reached");
+    expect(h.ingerir).toHaveBeenCalledTimes(3);
+  });
+
+  it("e-mail inventado no contato não tira ninguém do teto diário", async () => {
+    cenario("ok", { webchat: { teto_diario: 1 } });
+    const extra = { aceite: { versao: "v1" }, contato: { email: "robo@example.com" } };
+    expect((await enviar(tokenDeVisitante(new Date(), CS, randomUUID()), extra)).status).toBe(201);
+    expect((await enviar(tokenDeVisitante(new Date(), CS, randomUUID()), extra)).status).toBe(429);
+  });
+
+  it("o visitante que passa de 100 no dia para, sem gastar a cota da conexão", async () => {
+    h.contador.clear();
+    for (let i = 0; i < 101; i++) {
+      // Zera só os baldes por minuto, como se a hora andasse.
+      for (const k of [...h.contador.keys()]) if (!k.startsWith("webchat:dia:")) h.contador.delete(k);
+      const r = await enviar(tokenDeVisitante());
+      expect(r.status).toBe(i < 100 ? 201 : 429);
+    }
+    expect(h.contador.get(`webchat:dia:${CS}:conexao`)).toBe(100);
+  });
+
+  it("verificação ligada: sem desafio dá 403, nada é ingerido e a cota do dia não anda", async () => {
+    h.chaveDaVerificacao = "0xchave";
+    const r = await enviar(tokenDeVisitante());
+    expect(r.status).toBe(403);
+    expect(await codigo(r)).toBe("human_verification_required");
+    expect((await enviar(tokenDeVisitante(), { verificacao: "forjado" })).status).toBe(403);
+    expect(h.ingerir).not.toHaveBeenCalled();
+    expect(h.contador.has(`webchat:dia:${CS}:conexao`)).toBe(false);
+  });
+
+  it("verificação ligada: desafio válido passa, e o token novo dispensa o próximo por 24 h", async () => {
+    h.chaveDaVerificacao = "0xchave";
+    h.verificarHumano.mockResolvedValue(true);
+    const r = await enviar(tokenDeVisitante(), { verificacao: "bom" });
+    expect(r.status).toBe(201);
+    const novo = ((await r.json()) as { data: { token_novo: string } }).data.token_novo;
+    expect((await enviar(novo)).status).toBe(201);
+    expect(h.verificarHumano).toHaveBeenCalledTimes(1);
+
+    const vencida = assinarTokenDeVisitante({
+      channelSessionId: CS,
+      visitanteId: VISITANTE,
+      humanoAte: Date.now() - 1,
+      agora: new Date(),
+    });
+    expect((await enviar(vencida)).status).toBe(403);
+  });
+
+  it("sessao preserva a verificação do token válido e nunca a concede", async () => {
+    const humanoAte = Date.now() + 1000;
+    const ler = async (token?: string) => {
+      const r = await sessao(pedido("sessao", { chave: CHAVE }, token));
+      const lido = lerTokenDeVisitante(((await r.json()) as { data: { token: string } }).data.token, new Date());
+      return lido.ok ? lido.humanoAte : "invalido";
+    };
+    expect(await ler()).toBeNull();
+    expect(await ler(tokenDeVisitante())).toBeNull();
+    const assinar = (cs: string) =>
+      assinarTokenDeVisitante({ channelSessionId: cs, visitanteId: VISITANTE, humanoAte, agora: new Date() });
+    expect(await ler(assinar(CS))).toBe(humanoAte);
+    // De outra conexão: visitante novo, sem herdar a verificação.
+    expect(await ler(assinar(OUTRA_CS))).toBeNull();
   });
 });
 

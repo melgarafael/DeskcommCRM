@@ -1,6 +1,7 @@
 /**
  * Token de visitante do chat no site: base64url(JSON {v:1, cs, vis, iat, exp}) + "." +
- * HMAC-SHA256 em base64url. A chave sai de `INTERNAL_SECRET` com o prefixo de domínio
+ * HMAC-SHA256 em base64url. `hum` (opcional) é até quando vale a verificação humana.
+ * A chave sai de `INTERNAL_SECRET` com o prefixo de domínio
  * `webchat-visitante:v1:`, no mesmo molde de `lib/cadencias/token.ts`.
  * Trocar o segredo invalida todos os tokens. Ler nunca lança: devolve `{ ok: false, motivo }`.
  * `agora` é sempre injetado; nada aqui lê o relógio.
@@ -17,6 +18,8 @@ const TAMANHO_MAXIMO = 4096;
 export interface AssinarTokenDeVisitanteParams {
   channelSessionId: string;
   visitanteId: string;
+  /** Até quando vale a verificação humana (epoch ms). Só quem a conferiu, ou a leu de um token válido, a passa. */
+  humanoAte?: number | null;
   agora: Date;
 }
 
@@ -28,6 +31,8 @@ export type LeituraDoTokenDeVisitante =
       channelSessionId: string;
       visitanteId: string;
       expiraEm: Date;
+      /** Fim da verificação humana (epoch ms), ou `null` se nunca houve. Quem lê compara com o relógio. */
+      humanoAte: number | null;
       renovar: boolean;
     }
   | { ok: false; motivo: MotivoDeFalhaDoToken };
@@ -39,6 +44,7 @@ const corpoSchema = z
     vis: z.string().uuid(),
     iat: z.number().int(),
     exp: z.number().int(),
+    hum: z.number().int().optional(),
   })
   .strict();
 
@@ -57,6 +63,7 @@ export function assinarTokenDeVisitante(p: AssinarTokenDeVisitanteParams): strin
       vis: p.visitanteId,
       iat: emitidoEm,
       exp: emitidoEm + VALIDADE_EM_MS,
+      ...(p.humanoAte ? { hum: p.humanoAte } : {}),
     }),
   ).toString("base64url");
   const sig = assinatura(corpo);
@@ -86,7 +93,7 @@ export function lerTokenDeVisitante(token: string, agora: Date): LeituraDoTokenD
     const parsed = corpoSchema.safeParse(conteudo);
     if (!parsed.success) return { ok: false, motivo: "formato" };
 
-    const { cs, vis, exp } = parsed.data;
+    const { cs, vis, exp, hum } = parsed.data;
     const faltam = exp - agora.getTime();
     if (faltam <= 0) return { ok: false, motivo: "vencido" };
 
@@ -95,6 +102,7 @@ export function lerTokenDeVisitante(token: string, agora: Date): LeituraDoTokenD
       channelSessionId: cs,
       visitanteId: vis,
       expiraEm: new Date(exp),
+      humanoAte: hum ?? null,
       renovar: faltam < RENOVAR_QUANDO_FALTAR_MS,
     };
   } catch {
