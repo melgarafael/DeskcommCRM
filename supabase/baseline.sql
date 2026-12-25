@@ -101088,6 +101088,27 @@ begin
 end $$;
 revoke execute on function public.fn_organizacao_da_linha_so_pelo_servidor() from public, anon, authenticated, service_role;
 
+-- ---- a sonda de saúde pergunta à fn_health_ping (migration 9810) ----
+-- Espelho da 9810 (o porquê — a sonda do /api/v1/health e o 42501 a cada consulta
+-- do anon — está no cabeçalho dela). Cria função: por isso fica ANTES da VARREDURA
+-- anon. SECURITY INVOKER, então a varredura nem a alcança; o par de revokes e o
+-- grant ao anon são os mesmos da migration, para o install e a cadeia chegarem ao
+-- mesmo schema.
+
+create or replace function public.fn_health_ping() returns boolean
+    language "sql" stable security invoker
+    set "search_path" to ''
+    as $$
+  select true;
+$$;
+
+-- Duas origens de EXECUTE a fechar (a 0108 documenta as duas): o grant a
+-- PUBLIC que o Postgres dá ao criar a função, e o grant DIRETO do ALTER
+-- DEFAULT PRIVILEGES do baseline. O que a sonda precisa é só do anon.
+revoke execute on function public.fn_health_ping() from public;
+revoke execute on function public.fn_health_ping() from authenticated;
+grant execute on function public.fn_health_ping() to anon;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
