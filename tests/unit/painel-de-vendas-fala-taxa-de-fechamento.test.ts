@@ -38,4 +38,27 @@ describe("Painel de vendas — uma palavra por conta", () => {
   it.each(["es", "en", "fr"] as const)("em %s, 'Taxa de fechamento' e 'Taxa de ganho' não têm a mesma tradução", (idioma) => {
     expect(traduzir("Taxa de fechamento", idioma)).not.toBe(traduzir("Taxa de ganho", idioma));
   });
+
+  // Os catálogos de uk, tr e zh-CN são arquivos: frase que não está lá aparece em português.
+  const catalogo = (codigo: string): Record<string, string> =>
+    JSON.parse(fs.readFileSync(path.join(process.cwd(), `lib/i18n/traducoes/${codigo}.json`), "utf8"));
+  const SUBTITULO =
+    "Quanto você vendeu, quantas vendas, o ticket médio e a taxa de fechamento — os negócios ganhos no funil.";
+  const DESCRICAO = "Quanto você vendeu, o ticket médio e a taxa de fechamento, com o gráfico do período.";
+
+  it("em uk, as três frases existem, o nome não repete o de outra taxa e as antigas saíram", () => {
+    const uk = catalogo("uk");
+    for (const chave of ["Taxa de fechamento", SUBTITULO, DESCRICAO]) expect(uk[chave], chave).toBeTruthy();
+    expect(uk["Taxa de fechamento"]).not.toBe(uk["Taxa de ganho"]);
+    expect(uk["Taxa de fechamento"]).not.toBe(uk["Taxa de conversão"]);
+    expect(Object.keys(uk).filter((k) => /ticket médio e a conversão/.test(k))).toEqual([]);
+  });
+
+  it.each(["tr", "zh-CN"])("em %s, 'Taxa de fechamento' existe e não repete o nome de outra taxa", (codigo) => {
+    const c = catalogo(codigo);
+    expect(c["Taxa de fechamento"]).toBeTruthy();
+    for (const outra of ["Taxa de ganho", "Taxa de conversão"]) {
+      if (c[outra]) expect(c["Taxa de fechamento"]).not.toBe(c[outra]);
+    }
+  });
 });
