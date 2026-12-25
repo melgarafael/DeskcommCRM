@@ -104,6 +104,13 @@ export interface LembreteAoDonoDb {
     degrau: number;
     inicio: string;
   }): Promise<{ criada: boolean; entrega: EntregaDeAgendamento | null }>;
+  /** Claims a retry only while the pending delivery still has the observed timestamp. */
+  retomaLembrete(entrada: {
+    organizationId: string;
+    entregaId: string;
+    atualizadoEm: string;
+    agora: Date;
+  }): Promise<boolean>;
   /**
    * Cancela os lembretes PENDENTES que perderam o objeto: compromisso que não
    * está mais `confirmed`, ou remarcado (início diferente do lembrado).
@@ -229,7 +236,15 @@ async function lembraUmDestino(
     if (entrega.status !== "pendente") return skipped(`ja_resolvido:${entrega.status}`);
     if (entrega.tentativas >= TETO_ABSOLUTO_DE_TENTATIVAS) return await condena(deps, orgId, entrega, "indeterminado", agora);
     const desdeOToque = agora.getTime() - Date.parse(entrega.updated_at);
-    if (desdeOToque >= 0 && desdeOToque < JANELA_DE_REIVINDICACAO_MS) return skipped("outra rodada está enviando este lembrete");
+    // A fresh insert can be stamped by the database after this round captured its clock.
+    if (desdeOToque < JANELA_DE_REIVINDICACAO_MS) return skipped("outra rodada está enviando este lembrete");
+    const retomada = await db.retomaLembrete({
+      organizationId: orgId,
+      entregaId: entrega.id,
+      atualizadoEm: entrega.updated_at,
+      agora,
+    });
+    if (!retomada) return skipped("outra rodada está enviando este lembrete");
   }
 
   // O titular pediu para ser esquecido: nem o primeiro nome sai.
@@ -358,6 +373,20 @@ export function createSupabaseLembreteAoDonoDb(admin: SupabaseClient): LembreteA
         .maybeSingle();
       if (relida.error) throw new Error(relida.error.message);
       return { criada: false, entrega: (relida.data as EntregaDeAgendamento | null) ?? null };
+    },
+
+    async retomaLembrete({ organizationId, entregaId, atualizadoEm, agora }) {
+      // The existing updated_at trigger stamps the successful claim with database time.
+      const { data, error } = await admin
+        .from("entregas_de_aviso_de_agendamento")
+        .update({ updated_at: agora.toISOString() })
+        .eq("organization_id", organizationId)
+        .eq("id", entregaId)
+        .eq("status", "pendente")
+        .eq("updated_at", atualizadoEm)
+        .select("id");
+      if (error) throw new Error(error.message);
+      return (data ?? []).length > 0;
     },
 
     async cancelaLembretesOrfaos(orgId) {

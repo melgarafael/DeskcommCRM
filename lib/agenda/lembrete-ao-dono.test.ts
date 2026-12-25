@@ -1,16 +1,16 @@
 /**
  * O lembrete ao dono: a régua de envio, sem banco e sem rede.
  *
- * O mundo é um fake que guarda as entregas com a MESMA chave única do banco
- * (compromisso, destino, degrau, início) — é ela que garante "sem aviso em
- * dobro", e o teste a exercita com duas rodadas seguidas.
+ * The fake stores deliveries with the same unique key as the database.
+ * Sequential and overlapping runs exercise initial claims and retries.
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { createClient } from "@supabase/supabase-js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CanalDoAviso, DecisaoDePacing } from "@/lib/escalacao/aviso-ao-suporte";
 
 import type { AvisoDeAgendamentoDb, AvisoDeAgendamentoDeps, ConfigDoAvisoDeAgendamento, EntregaDeAgendamento } from "./aviso-de-agendamento";
-import { aplicaLembretesAoDono, type CompromissoDoLembrete, type LembreteAoDonoDb } from "./lembrete-ao-dono";
+import { aplicaLembretesAoDono, createSupabaseLembreteAoDonoDb, type CompromissoDoLembrete, type LembreteAoDonoDb } from "./lembrete-ao-dono";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const CANAL = "22222222-2222-4222-8222-222222222222";
@@ -31,6 +31,7 @@ interface Mundo {
   anonimizado: boolean;
   canal: CanalDoAviso;
   pacing: DecisaoDePacing;
+  falhaNaRetomada: boolean;
 }
 
 let mundo: Mundo;
@@ -66,6 +67,7 @@ function novoMundo(): Mundo {
     anonimizado: false,
     canal: { id: CANAL, status: "WORKING", archived_at: null, aceitaMensagemLivre: true },
     pacing: { liberado: true },
+    falhaNaRetomada: false,
   };
 }
 
@@ -114,7 +116,7 @@ function dbDoLembrete(agora: Date): LembreteAoDonoDb {
       const ja = mundo.entregas.find(
         (x) => x.appointment_id === e.appointmentId && x.alvo === e.alvo && x.degrau === e.degrau && x.inicio === e.inicio,
       );
-      if (ja) return { criada: false, entrega: ja };
+      if (ja) return { criada: false, entrega: { ...ja } };
       seq += 1;
       const nova: Entrega = {
         id: `e${seq}`,
@@ -126,13 +128,23 @@ function dbDoLembrete(agora: Date): LembreteAoDonoDb {
         status: "pendente",
         tentativas: 0,
         created_at: agora.toISOString(),
-        updated_at: "2000-01-01T00:00:00.000Z",
+        updated_at: new Date(agora.getTime() + 1).toISOString(),
         degrau: e.degrau,
         inicio: e.inicio,
         enviado_em: null,
       };
       mundo.entregas.push(nova);
       return { criada: true, entrega: nova };
+    },
+    retomaLembrete: async ({ organizationId, entregaId, atualizadoEm }) => {
+      if (mundo.falhaNaRetomada) throw new Error("retry claim write failed");
+      const e = mundo.entregas.find(
+        (x) => x.organization_id === organizationId && x.id === entregaId &&
+          x.status === "pendente" && x.updated_at === atualizadoEm,
+      );
+      if (!e) return false;
+      e.updated_at = new Date(agora.getTime() + 1).toISOString();
+      return true;
     },
     cancelaLembretesOrfaos: async () => {
       let n = 0;
@@ -198,6 +210,48 @@ describe("lembrete ao dono — 24 h e 1 h antes, com o link", () => {
     await rodada(new Date(agora.getTime() + 10 * 60_000));
     expect(mundo.enviadas).toHaveLength(1);
     expect(mundo.entregas.filter((e) => e.status === "enviado")).toHaveLength(1);
+  });
+
+  it("a fresh claim prevents an overlapping cron from dispatching, even if the database time leads the round clock", async () => {
+    const agora = new Date(INICIO.getTime() - 55 * 60_000);
+    const resultados = await Promise.all([rodada(agora), rodada(agora)]);
+
+    expect(mundo.entregas).toHaveLength(1);
+    expect(mundo.enviadas).toHaveLength(1);
+    expect(resultados.map((r) => r.enviados).sort()).toEqual([0, 1]);
+  });
+
+  it("only one overlapping cron retries the same pending owner reminder after pacing defers it", async () => {
+    const primeira = new Date(INICIO.getTime() - 55 * 60_000);
+    const proxima = new Date(primeira.getTime() + 10 * 60_000);
+    mundo.pacing = { liberado: false, motivo: "espacamento", liberaEm: proxima };
+    expect((await rodada(primeira)).enviados).toBe(0);
+    expect(mundo.entregas[0]?.status).toBe("pendente");
+
+    mundo.pacing = { liberado: true };
+    const resultados = await Promise.all([rodada(proxima), rodada(proxima)]);
+
+    expect(mundo.entregas).toHaveLength(1);
+    expect(mundo.enviadas).toHaveLength(1);
+    expect(resultados.map((r) => r.enviados).sort()).toEqual([0, 1]);
+  });
+
+  it("keeps a deferred reminder pending if the retry claim fails", async () => {
+    const primeira = new Date(INICIO.getTime() - 55 * 60_000);
+    const proxima = new Date(primeira.getTime() + 10 * 60_000);
+    mundo.pacing = { liberado: false, motivo: "espacamento", liberaEm: proxima };
+    await rodada(primeira);
+
+    mundo.pacing = { liberado: true };
+    mundo.falhaNaRetomada = true;
+    const rejeitada = await rodada(proxima);
+    expect(rejeitada.enviados).toBe(0);
+    expect(rejeitada.desfechos["skipped:erro_no_destino"]).toBe(1);
+    expect(mundo.entregas[0]?.status).toBe("pendente");
+    expect(mundo.enviadas).toHaveLength(0);
+
+    mundo.falhaNaRetomada = false;
+    expect((await rodada(new Date(proxima.getTime() + 10 * 60_000))).enviados).toBe(1);
   });
 
   it("os dois degraus vencidos juntos saem como UM lembrete (o de 1 h)", async () => {
@@ -305,5 +359,46 @@ describe("lembrete ao dono — LGPD", () => {
     await rodada(new Date(INICIO.getTime() - 55 * 60_000));
     expect(mundo.enviadas).toEqual([]);
     expect(mundo.entregas[0]?.status).toBe("cancelado");
+  });
+});
+
+
+describe("owner reminder retry database claim", () => {
+  it("requires a pending delivery for the organization with the previously observed timestamp", async () => {
+    const entregaId = "44444444-4444-4444-8444-444444444444";
+    const atualizadoEm = "2026-11-10T16:05:00.000Z";
+    const agora = new Date("2026-11-10T16:15:00.000Z");
+    let carimboNoBanco = atualizadoEm;
+    const fetch = vi.fn(async (entrada: RequestInfo | URL, _opcoes?: RequestInit) => {
+      const filtro = new URL(String(entrada)).searchParams.get("updated_at");
+      const ganhou = filtro === null || filtro === `eq.${carimboNoBanco}`;
+      if (ganhou) carimboNoBanco = new Date(agora.getTime() + 1).toISOString();
+      return Response.json(ganhou ? [{ id: entregaId }] : []);
+    });
+    const admin = createClient("https://supabase.example.invalid", "test-api-key", {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { fetch },
+    });
+    const db = createSupabaseLembreteAoDonoDb(admin);
+    const entrada = { organizationId: ORG, entregaId, atualizadoEm, agora };
+
+    const resultado = await Promise.all([db.retomaLembrete(entrada), db.retomaLembrete(entrada)]);
+    expect(resultado.sort()).toEqual([false, true]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    for (const [url, opcoes] of fetch.mock.calls) {
+      const requisicao = new URL(String(url));
+      expect(requisicao.pathname).toBe("/rest/v1/entregas_de_aviso_de_agendamento");
+      expect(Object.fromEntries(requisicao.searchParams)).toEqual({
+        organization_id: `eq.${ORG}`,
+        id: `eq.${entregaId}`,
+        status: "eq.pendente",
+        updated_at: `eq.${atualizadoEm}`,
+        select: "id",
+      });
+      expect(opcoes?.method).toBe("PATCH");
+      expect(opcoes?.body).toBe(JSON.stringify({ updated_at: agora.toISOString() }));
+      expect(new Headers(opcoes?.headers).get("prefer")).toContain("return=representation");
+    }
   });
 });
