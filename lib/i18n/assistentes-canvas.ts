@@ -124,12 +124,6 @@ export const TEXTOS_ASSISTENTES_CANVAS = {
     es: "Organizar ideas y revisar borradores con IA.",
   },
   "Consultar o negócio": { es: "Consultar el negocio" },
-  "A organização mudou. Reabra a tela.": {
-    es: "La organización cambió. Vuelve a abrir la pantalla.",
-  },
-  "O assistente está desligado nesta empresa.": {
-    es: "El asistente está desactivado en esta empresa.",
-  },
   "Indicador CRM": { es: "Indicador CRM" },
   "Plano de ação": { es: "Plan de acción" },
   "Contagem real de oportunidades": { es: "Conteo real de oportunidades" },
@@ -139,7 +133,6 @@ export const TEXTOS_ASSISTENTES_CANVAS = {
   "Plano salvo com o espaço, sem criar tarefas no CRM": {
     es: "Plan guardado con el espacio, sin crear tareas en el CRM",
   },
-  "Assistente do CRM": { es: "Asistente del CRM" },
   "Não foi possível consultar os dados.": { es: "No se pudieron consultar los datos." },
   "Oportunidades criadas nos últimos {dias} dias.": {
     es: "Oportunidades creadas en los últimos {dias} días.",

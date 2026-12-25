@@ -40,7 +40,9 @@ begin
   revoke all on public.studio_spaces from public, anon, authenticated;
   grant all on public.studio_spaces to service_role;
   drop policy if exists espaco_pela_rota on public.studio_spaces;
-  create policy espaco_pela_rota on public.studio_spaces as restrictive for all to authenticated
+  -- O atualizador até a v1.63.0 lê cada linha como uma regra obrigatória (ver #1906).
+  create policy espaco_pela_rota
+    on public.studio_spaces as restrictive for all to authenticated
     using (false) with check (false);
 
   alter table public.canvas_ai_histories drop constraint if exists canvas_ai_histories_surface_check;

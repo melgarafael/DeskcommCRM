@@ -45,7 +45,7 @@ const iconesBloco = {
 const tons = {
   neutro: "border-border bg-surface text-text",
   destaque: "border-accent bg-accent-soft text-text",
-  suave: "border-border-strong bg-surface-elevated text-text",
+  suave: "border-border-control bg-surface-elevated text-text",
   informacao: "border-info bg-info-bg text-text",
 } as const;
 const formas = {

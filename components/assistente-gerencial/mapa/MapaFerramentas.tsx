@@ -38,9 +38,9 @@ import {
 import { BotaoEstiloConexao } from "@/components/visual/BotaoEstiloConexao";
 
 const cores: { id: TomTopico; nome: string; estilo: string }[] = [
-  { id: "neutro", nome: "Neutro", estilo: "bg-surface border-border-strong" },
+  { id: "neutro", nome: "Neutro", estilo: "bg-surface border-border-control" },
   { id: "destaque", nome: "Destaque", estilo: "bg-accent-soft border-accent" },
-  { id: "suave", nome: "Suave", estilo: "bg-surface-elevated border-border-strong" },
+  { id: "suave", nome: "Suave", estilo: "bg-surface-elevated border-border-control" },
   { id: "informacao", nome: "Informação", estilo: "bg-info-bg border-info" },
 ];
 const formas: { id: FormaTopico; nome: string }[] = [
