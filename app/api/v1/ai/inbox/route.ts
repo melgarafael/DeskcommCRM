@@ -101,9 +101,10 @@ export async function GET(req: NextRequest): Promise<Response> {
         }),
   ]);
   const daLista = historico ? [historico] : abertos;
-  // Leitura que falhou não é zero aviso.
-  if ([...abertos, ...daLista].some((l) => l.erro)) {
-    return fail("internal_error", t("Falha ao carregar os avisos."), 500, { requestId });
+  // Leitura que falhou não é zero aviso. O erro do banco vai para o log (#6861).
+  const erro = [...abertos, ...daLista].find((l) => l.erro)?.erro;
+  if (erro) {
+    return fail("internal_error", t("Falha ao carregar os avisos."), 500, { requestId, causa: erro });
   }
   const data = daLista.flatMap((l) => l.linhas).slice(0, limit);
   const contagem = {
