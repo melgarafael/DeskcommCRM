@@ -122,6 +122,7 @@ import { nomeDoAgenteDeIA } from "@/lib/messaging/nome-do-agente-de-ia";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { pausarCadenciasPelaFalaHumana } from "@/lib/followup/reactivity";
 import { enderecoDaUltimaRecebida, telefoneDoDestino } from "@/lib/channels/endereco-da-ultima-recebida";
 import { anotarDefeitoDoEnvio, defeitoDoNumero } from "@/lib/channels/health";
 import type { Message } from "@/lib/types/messaging";
@@ -2518,6 +2519,34 @@ export async function sendMessageHandler(
       logger.warn("messages: janela de silêncio de quem não é o dono não gravada", {
         conversation_id: c.id,
         error: erroDoSilencio.message,
+      });
+    }
+  }
+
+  // ── A FALA DO HUMANO PAUSA A CADÊNCIA DAQUELE CONTATO (#6430, decisão A) ──
+  //
+  // Em vez de travar o Atendente enquanto a IA conduz a retomada, quem escreve
+  // ao cliente pelo CRM pausa a cadência viva deste contato — a MESMA regra da
+  // passagem formal da IA (`ai.handoff_triggered` → `paused_handoff`, em
+  // `lib/followup/reactivity.ts`). Vale para gente da equipe: a resposta pela
+  // tela e o envio em nome de uma pessoa (`onBehalfOf`, #3421). A IA, a
+  // automação e o sistema não pausam nada: a cadência é deles.
+  //
+  // A pausa é efeito colateral DEPOIS da mensagem gravada: falha aqui vira
+  // aviso no log, nunca um envio que já aconteceu respondendo erro.
+  if (ctx.actor.type === "user" || ctx.onBehalfOf) {
+    try {
+      await pausarCadenciasPelaFalaHumana(createAdminClient(), {
+        organizationId: ctx.organization_id,
+        contactId: c.contact_id,
+        messageId: message.id,
+      });
+    } catch (erroDaPausa) {
+      logger.warn("messages: cadência do contato não pausada pela fala humana", {
+        organization_id: ctx.organization_id,
+        conversation_id: c.id,
+        message_id: message.id,
+        error: erroDaPausa instanceof Error ? erroDaPausa.message : String(erroDaPausa),
       });
     }
   }
