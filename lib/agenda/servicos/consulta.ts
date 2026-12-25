@@ -2,7 +2,12 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { googleRpc } from "../google/sync-store";
 import { syncCalendar } from "../google/calendar-executor";
-import { candidatosDoServico, horarioDoServicoSchema, MODOS_DE_RESERVA, type CandidatoDoServico } from "./regras";
+import { diaLocalISO, instanteDe } from "../fuso";
+import { fusoValido } from "@/lib/tempo/fusos";
+import {
+  candidatosDoServico, horarioDoServicoSchema, MODOS_DE_RESERVA,
+  type CandidatoDoServico, type HorarioDoServico, type RegraDoServico,
+} from "./regras";
 
 const dadosDoServicoSchema = z.object({
   event_type_id: z.uuid(), name: z.string(), slug: z.string(), is_active: z.boolean(), service_enabled: z.boolean(),
@@ -69,6 +74,54 @@ export function lugaresDoServico(service: DadosDoServico): Array<{ id: string; n
     .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 }
 
+/** O teto do RPC de prévia: `fn_calendar_service_preview` recusa `p_starts`
+ * acima de 500 horários (`service_preview_invalid`, errcode 22023). */
+const TETO_DA_PREVIA = 500;
+
+/** O mês inteiro de uma vez passa do teto de 500 horários (#7048): com grade
+ * cheia, uma visão de Mês gera 648 horários e `candidatosDoServico` recusa
+ * acima de 500 — a Agenda respondia 500 na visão de Mês com Dia e Semana
+ * funcionando. Calcular um dia por vez mantém cada consulta dentro do teto: o
+ * banco avalia cada horário separadamente, então o resultado não muda, e até
+ * 500 horários a chamada continua a mesma. O teto de 62 dias do período
+ * inteiro fica de pé: é avaliado aqui, antes de qualquer consulta. */
+function candidatosDiaADia(
+  servico: RegraDoServico, rows: readonly HorarioDoServico[], de: Date, ate: Date,
+): CandidatoDoServico[] {
+  if (!fusoValido(servico.service_timezone) || !(ate > de) || ate.getTime() - de.getTime() > 62 * 86_400_000)
+    throw new Error("Período ou fuso inválido.");
+  const result = new Map<string, CandidatoDoServico>();
+  const primeiraData = diaLocalISO(de, servico.service_timezone);
+  const ultimaData = diaLocalISO(new Date(ate.getTime() - 1), servico.service_timezone);
+  for (let civil = new Date(`${primeiraData}T12:00:00Z`); civil.toISOString().slice(0, 10) <= ultimaData; civil = new Date(civil.getTime() + 86_400_000)) {
+    const dia = civil.toISOString().slice(0, 10);
+    const [year = Number.NaN, month = Number.NaN, day = Number.NaN] = dia.split("-").map(Number);
+    const inicio = instanteDe({ ano: year, mes: month, dia: day, hora: 0, minuto: 0 }, servico.service_timezone);
+    const proximo = new Date(civil.getTime() + 86_400_000).toISOString().slice(0, 10);
+    const [proximoAno = Number.NaN, proximoMes = Number.NaN, proximoDia = Number.NaN] = proximo.split("-").map(Number);
+    const fim = instanteDe({ ano: proximoAno, mes: proximoMes, dia: proximoDia, hora: 0, minuto: 0 }, servico.service_timezone);
+    const deDoDia = inicio < de ? de : inicio;
+    const ateDoDia = fim < ate ? fim : ate;
+    if (!(ateDoDia > deDoDia)) continue;
+    // O teto de 500 por consulta segue valendo dentro do dia: uma jornada de
+    // 24 h com passo de 1 minuto continua uma resposta que não cabe — o erro
+    // de `candidatosDoServico` chega com a mesma mensagem de sempre.
+    for (const candidato of candidatosDoServico(servico, rows, deDoDia, ateDoDia)) {
+      if (!result.has(candidato.starts_at)) result.set(candidato.starts_at, candidato);
+    }
+  }
+  return [...result.values()].sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+}
+
+/** Parte `p_starts` em blocos de até 500 (#7048): o RPC recusa acima disso,
+ * e o banco avalia cada horário separadamente, então a resposta reunida é
+ * a mesma. Até 500 horários, a chamada continua a mesma. */
+function emBlocosDaPrevia(candidates: readonly CandidatoDoServico[]): CandidatoDoServico[][] {
+  const blocos: CandidatoDoServico[][] = [];
+  for (let i = 0; i < candidates.length; i += TETO_DA_PREVIA) blocos.push(candidates.slice(i, i + TETO_DA_PREVIA));
+  return blocos.length > 0 ? blocos : [[]];
+}
+
 /** Uma chamada de prévia POR lugar. Quando o serviço tem lugar e nenhum foi pedido,
  * consulta cada um e junta as respostas; quando já foi pedido, uma chamada só com p_space.
  */
@@ -76,7 +129,7 @@ export async function consultarServico(
   db: SupabaseClient, organizationId: string, service: DadosDoServico,
   params: { de: Date; ate: Date; agora: Date; ownerUserId?: string | null; spaceId?: string | null; partySize?: number | null },
 ): Promise<{ candidates: CandidatoDoServico[]; availability: DisponibilidadeDoServico[] }> {
-  const candidates = candidatosDoServico(service, service.schedule, params.de, params.ate);
+  const candidates = candidatosDiaADia(service, service.schedule, params.de, params.ate);
   // O teto de vagas por dia do serviço mora no banco, dentro de
   // `fn_calendar_service_check` (#5369): a prévia e a gravação leem a mesma
   // cota, e a linha já volta com `reason = "teto_de_vagas_por_dia"`.
@@ -84,47 +137,45 @@ export async function consultarServico(
   return { candidates, availability: linhas };
 }
 
-/** As prévias cruas do serviço, na ordem de `candidates` (uma linha por horário). */
+/** As prévias cruas do serviço, na ordem de `candidates` (uma linha por horário).
+ * Cada chamada leva no máximo `TETO_DA_PREVIA` horários: os blocos voltam na
+ * ordem de `candidates`, e a resposta reunida é a mesma de uma chamada só. */
 async function previasDoServico(
   db: SupabaseClient, organizationId: string, service: DadosDoServico,
   candidates: CandidatoDoServico[],
   params: { agora: Date; ownerUserId?: string | null; spaceId?: string | null; partySize?: number | null },
 ): Promise<DisponibilidadeDoServico[]> {
   const lugares = lugaresDoServico(service);
+  const blocos = emBlocosDaPrevia(candidates);
+
+  const previaDoBloco = async (bloco: CandidatoDoServico[], pSpace: string | null): Promise<unknown[]> =>
+    z.array(z.unknown()).parse(await googleRpc(db, "fn_calendar_service_preview", {
+      p_org: organizationId, p_type: service.event_type_id, p_starts: bloco.map((c) => c.starts_at),
+      p_owner: params.ownerUserId ?? null, p_now: params.agora.toISOString(),
+      ...(pSpace ? { p_space: pSpace } : {}),
+      ...(params.partySize ? { p_party: params.partySize } : {}),
+    }));
 
   if (params.spaceId) {
-    // Com lugar pedido, uma chamada só com p_space (o comportamento de hoje).
-    const raw = await googleRpc(db, "fn_calendar_service_preview", {
-      p_org: organizationId, p_type: service.event_type_id, p_starts: candidates.map((c) => c.starts_at),
-      p_owner: params.ownerUserId ?? null, p_now: params.agora.toISOString(),
-      p_space: params.spaceId,
-      ...(params.partySize ? { p_party: params.partySize } : {}),
-    });
-    return z.array(disponibilidadeDoServicoSchema).parse(raw);
+    // Com lugar pedido, chamadas só com p_space (o comportamento de hoje, em blocos).
+    const porBloco = await Promise.all(blocos.map((bloco) => previaDoBloco(bloco, params.spaceId ?? null)));
+    return z.array(disponibilidadeDoServicoSchema).parse(porBloco.flat());
   }
 
   // Sem lugar pedido e o serviço tem lugar: uma chamada por lugar, em paralelo.
   // As prévias voltam na mesma ordem de `p_starts` (isto é, a ordem de candidates).
   if (lugares.length > 0) {
-    const porLugar: unknown[][] = await Promise.all(lugares.map(async (lugar) =>
-      z.array(z.unknown()).parse(await googleRpc(db, "fn_calendar_service_preview", {
-        p_org: organizationId, p_type: service.event_type_id, p_starts: candidates.map((c) => c.starts_at),
-        p_owner: params.ownerUserId ?? null, p_now: params.agora.toISOString(),
-        p_space: lugar.id,
-        ...(params.partySize ? { p_party: params.partySize } : {}),
-      })),
-    ));
+    const porLugar: unknown[][] = await Promise.all(lugares.map(async (lugar) => {
+      const porBloco = await Promise.all(blocos.map((bloco) => previaDoBloco(bloco, lugar.id)));
+      return porBloco.flat();
+    }));
     const availability = juncaoPreviasPorLugar(candidates, porLugar, lugares);
     return z.array(disponibilidadeDoServicoSchema).parse(availability);
   }
 
-  // Sem lugar: uma chamada só, sem p_space (igual a hoje).
-  const raw = await googleRpc(db, "fn_calendar_service_preview", {
-    p_org: organizationId, p_type: service.event_type_id, p_starts: candidates.map((c) => c.starts_at),
-    p_owner: params.ownerUserId ?? null, p_now: params.agora.toISOString(),
-    ...(params.partySize ? { p_party: params.partySize } : {}),
-  });
-  return z.array(disponibilidadeDoServicoSchema).parse(raw);
+  // Sem lugar: blocos sem p_space (igual a hoje).
+  const porBloco = await Promise.all(blocos.map((bloco) => previaDoBloco(bloco, null)));
+  return z.array(disponibilidadeDoServicoSchema).parse(porBloco.flat());
 }
 
 /** Junta as prévias de vários lugares numa linha por horário (índice por posição).

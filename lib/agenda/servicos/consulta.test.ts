@@ -199,3 +199,93 @@ describe("consulta por lugar", () => {
     ]);
   });
 });
+
+describe("consulta acima do teto de 500 horários (#7048)", () => {
+  // Seg–sex 8h–18h e sábado 8h–12h, passo de 30 min: 20 por dia de semana e 8
+  // no sábado. Um mês (42 dias, 6 semanas fechadas) gera 648 horários — acima
+  // do teto de 500 que derrubava a visão de Mês da Agenda (#7048).
+  const gradeCheia: DadosDoServico = {
+    event_type_id: "10000000-0000-4000-8000-000000000009" as DadosDoServico["event_type_id"],
+    name: "Grade cheia", slug: "grade-cheia", is_active: true, service_enabled: true,
+    booking_mode: "individual", service_capacity: null, service_timezone: "America/Sao_Paulo",
+    duration_minutes: 30, slot_interval_minutes: 30, service_revision: 1, requires_confirmation: false,
+    destination_calendar_id: null, service_publication_mode: "none", google_event_uses_slot: false,
+    schedule: [
+      ...[1, 2, 3, 4, 5].map((weekday) => ({
+        weekday, timing_kind: "window" as const, start_minute: 480, end_minute: 1080, capacity_rule: "inherit" as const,
+      })),
+      { weekday: 6, timing_kind: "window", start_minute: 480, end_minute: 720, capacity_rule: "inherit" },
+    ],
+    professionals: [], resources: [], calendar_sources: [],
+  };
+  // De segunda 02/11/2026 a segunda 14/12/2026 (meia-noite em São Paulo): 42 dias.
+  const mesDe = new Date("2026-11-02T03:00:00.000Z");
+  const mesAte = new Date("2026-12-14T03:00:00.000Z");
+  const linhasDaPrevia = async (_db: unknown, _nome: string, params: Record<string, unknown>) =>
+    (params.p_starts as string[]).map((s) => ({ available: true, starts_at: s, reason: null }));
+
+  it("visão de Mês com 648 horários passa, dividida em blocos de até 500", async () => {
+    vi.mocked(googleRpc).mockImplementation(linhasDaPrevia);
+
+    const resultado = await consultarServico({} as SupabaseClient, ORG, gradeCheia, { de: mesDe, ate: mesAte, agora });
+
+    expect(resultado.candidates).toHaveLength(648);
+    // 648 horários → dois blocos (500 + 148), sem p_space.
+    expect(googleRpc).toHaveBeenCalledTimes(2);
+    const enviados = vi.mocked(googleRpc).mock.calls.flatMap((chamada) => chamada[2].p_starts as string[]);
+    expect(enviados).toHaveLength(648);
+    expect(new Set(enviados).size).toBe(648);
+    for (const chamada of vi.mocked(googleRpc).mock.calls) {
+      expect((chamada[2].p_starts as string[]).length).toBeLessThanOrEqual(500);
+    }
+    expect(resultado.availability).toHaveLength(648);
+  });
+
+  it("até 500 horários a chamada continua a mesma: um bloco só", async () => {
+    vi.mocked(googleRpc).mockImplementation(linhasDaPrevia);
+
+    // Uma semana fechada: 5 × 20 + 8 = 108 horários.
+    const resultado = await consultarServico({} as SupabaseClient, ORG, gradeCheia,
+      { de: new Date("2026-11-02T03:00:00.000Z"), ate: new Date("2026-11-09T03:00:00.000Z"), agora });
+
+    expect(resultado.candidates).toHaveLength(108);
+    expect(googleRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("os recortes de de/ate do pedido valem dia a dia como antes", async () => {
+    vi.mocked(googleRpc).mockImplementation(linhasDaPrevia);
+
+    // Pedindo de 10h de segunda a 12h de quarta (São Paulo): 16 + 20 + 8 horários.
+    const resultado = await consultarServico({} as SupabaseClient, ORG, gradeCheia,
+      { de: new Date("2026-11-02T13:00:00.000Z"), ate: new Date("2026-11-04T15:00:00.000Z"), agora });
+
+    expect(resultado.candidates).toHaveLength(44);
+    expect(resultado.candidates[0]?.starts_at).toBe("2026-11-02T13:00:00.000Z");
+    expect(resultado.candidates.at(-1)?.starts_at).toBe("2026-11-04T14:30:00.000Z");
+  });
+
+  it("com salas e mês cheio, cada sala consulta em blocos e a junção segue alinhada", async () => {
+    const comSalas: DadosDoServico = {
+      ...gradeCheia,
+      resources: [
+        { resource_id: SALA_B, units: 1, kind: "space", name: "Sala A", sector: null },
+        { resource_id: SALA_A, units: 1, kind: "space", name: "Sala B", sector: null },
+      ],
+    };
+    vi.mocked(googleRpc).mockImplementation(async (_db: unknown, _nome: string, params: Record<string, unknown>) =>
+      (params.p_starts as string[]).map((s) => (params.p_space === SALA_A
+        ? { available: true, starts_at: s, space_id: SALA_A, reason: null }
+        : { available: false, starts_at: s, reason: "space_capacity_reached" })));
+
+    const resultado = await consultarServico({} as SupabaseClient, ORG, comSalas, { de: mesDe, ate: mesAte, agora });
+
+    // 2 salas × 2 blocos (500 + 148) = 4 chamadas, todas dentro do teto.
+    expect(googleRpc).toHaveBeenCalledTimes(4);
+    for (const chamada of vi.mocked(googleRpc).mock.calls) {
+      expect((chamada[2].p_starts as string[]).length).toBeLessThanOrEqual(500);
+    }
+    const linha = resultado.availability[0]!;
+    expect(linha.available).toBe(true);
+    expect(linha.free_spaces).toEqual([{ id: SALA_A, name: "Sala B", sector: null }]);
+  });
+});
