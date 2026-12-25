@@ -33,6 +33,9 @@ import {
 } from "@/lib/leads/faturacao";
 import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { montaPayloadDoClone, type OrigemParaClonar } from "@/lib/leads/clonar-para-funil";
+import { CAMPOS_DE_FATURACAO } from "@/lib/leads/faturacao";
+import { COLUNAS_DA_ORIGEM } from "@/lib/leads/transfere-para-o-funil";
 
 type Linha = Record<string, unknown>;
 
@@ -509,5 +512,71 @@ describe("vocabulário da faturação: chaves pt-BR, formas de Portugal no catá
       "Morada de faturação igual à de entrega",
     );
     expect(traduzir("CNPJ", "pt-PT")).toBe("NIF/NIPC");
+  });
+});
+
+// Levar para outro funil cria um negócio novo e encerra o antigo (P-01). Sem a
+// faturação no clone, o card aberto dizia «o próprio contato» e a fatura sairia
+// para a pessoa.
+describe("levar para outro funil — a faturação acompanha o negócio", () => {
+  const etapa = {
+    id: ETAPA_PT,
+    pipeline_id: PIPELINE_PT,
+    position: 1000,
+    is_won: false,
+    is_lost: false,
+    is_archived: false,
+  };
+  const origem = (extra: Partial<OrigemParaClonar> = {}): OrigemParaClonar => ({
+    id: "77777777-7777-4777-8777-777777777777",
+    pipeline_id: "88888888-8888-4888-8888-888888888888",
+    status: "open",
+    title: "Negócio da empresa",
+    ...extra,
+  });
+  const clona = (extra?: Partial<OrigemParaClonar>) =>
+    createLeadHandler(banco as never, ctxPt, montaPayloadDoClone(origem(extra), etapa));
+
+  it("com o módulo ligado, o card novo leva os cinco campos", async () => {
+    await clona(faturamentoValido);
+    expect(leadGravado().valores).toMatchObject(faturamentoValido);
+  });
+
+  it("com o módulo desligado, a troca funciona e o dado guardado não se perde", async () => {
+    tabelas.platform_config = [];
+    await clona(faturamentoValido);
+    expect(leadGravado().valores).toMatchObject(faturamentoValido);
+  });
+
+  it("com o módulo desligado e sem faturação, o card novo nasce como o próprio contato", async () => {
+    tabelas.platform_config = [];
+    await clona();
+    expect(leadGravado().valores).toMatchObject({
+      billing_to: null,
+      billing_company_name: null,
+      billing_tax_id: null,
+      billing_address: null,
+      billing_address_same_as_delivery: true,
+    });
+  });
+
+  it("o número antigo que a régua do país recusaria não barra a troca de funil", async () => {
+    await clona({ ...faturamentoValido, billing_tax_id: NIF_INVALIDO });
+    expect(leadGravado().valores).toMatchObject({ billing_tax_id: NIF_INVALIDO });
+  });
+
+  it("a automação lê da origem as cinco colunas que o clone copia", () => {
+    const lidas = COLUNAS_DA_ORIGEM.split(",").map((coluna) => coluna.trim());
+    expect(lidas).toEqual(expect.arrayContaining([...CAMPOS_DE_FATURACAO]));
+  });
+
+  it("o corpo da requisição não alcança o caminho herdado", () => {
+    const r = createLeadSchema.safeParse({
+      pipeline_id: PIPELINE_PT,
+      stage_id: ETAPA_PT,
+      title: "Negócio",
+      faturacao_da_origem: faturamentoValido,
+    });
+    expect(r.success && "faturacao_da_origem" in r.data).toBe(false);
   });
 });
