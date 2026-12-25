@@ -42,6 +42,7 @@ const CHAMADORES: Record<string, string> = {
   "lib/mcp/tools/messages.ts": "ferramenta MCP: o erro sobe ao cliente; o token da org parada já é recusado antes",
   "lib/mcp/tools/start-conversation.ts": "ferramenta MCP: o erro sobe ao cliente; o token da org parada já é recusado antes",
   "lib/atendimento/satisfacao.ts": TRATA, // tests/unit/pesquisa-de-satisfacao-no-encerramento.test.ts (OrgNaoOperanteError => pedida:false, pedido fechado sem nota, encerramento intacto)
+  "lib/atendimento/mensagem-de-encerramento.ts": TRATA, // tests/unit/mensagem-de-encerramento.test.ts (org_parada: nada gravado, encerramento intacto)
   "lib/inbox/encaminhar-mensagem.ts":
     "propaga o 403 org_suspended ao chamador da rota `forward`; nada é gravado — a linha do destino só nasce se o envio aceitar",
   "lib/atendimento/menu/portas.ts":

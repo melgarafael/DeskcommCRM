@@ -15000,6 +15000,13 @@ export const DICIONARIO: Traducoes = {
   "De 1 a 5, como você avalia este atendimento? Responda só com o número.": {
     es: "Del 1 al 5, ¿cómo calificas esta atención? Responde solo con el número.",
   },
+  // ─── Mensagem de encerramento (#7087) ───
+  "Avisar o cliente ao encerrar": { es: "Avisar al cliente al cerrar" },
+  "Ligada, o cliente recebe esta mensagem quando o atendimento é encerrado, antes da pesquisa de satisfação. Só sai se ele escreveu nas últimas 24 horas. Não sai em grupos, para contato bloqueado ou pessoal, nem fora do horário de envio do número.": { es: "Activada, el cliente recibe este mensaje cuando se cierra la atención, antes de la encuesta de satisfacción. Solo se envía si escribió en las últimas 24 horas. No se envía en grupos, a contactos bloqueados o personales, ni fuera del horario de envío del número." },
+  "Mensagem ao encerrar": { es: "Mensaje al cerrar" },
+  "Seu atendimento foi finalizado.": { es: "Tu atención ha finalizado." },
+  "Salvar mensagem de encerramento": { es: "Guardar mensaje de cierre" },
+  "Envia ao cliente uma mensagem da empresa quando o atendimento é encerrado.": { es: "Envía al cliente un mensaje de la empresa cuando se cierra la atención." },
   "Pesquisa de satisfação ao encerrar": {
     es: "Encuesta de satisfacción al cerrar",
   },

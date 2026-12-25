@@ -39,6 +39,7 @@ import { lerConfigDoJev } from "@/lib/ai/decisao/config";
 import { capacidadesLigadas, type CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { assumirPreencheCarteira, conversaFicaComQuemAtendeu } from "@/lib/schemas/routing";
 import { configAssinatura } from "@/lib/messaging/assinatura";
+import { mensagemDeEncerramento } from "@/lib/atendimento/mensagem-de-encerramento";
 import { regraDaOrganizacao } from "@/lib/agenda/colegas-na-agenda";
 
 /** Quem decide: o servidor inteiro, a empresa, cada agente, ou o arquivo do servidor. */
@@ -587,6 +588,16 @@ const DA_EMPRESA: RecursoOpcional[] = [
     quemDecide: "manager",
     href: "/app/settings/atendimento",
     ler: peloSettings((s) => typeof objeto(s.routing)?.handoff_return_after_minutes === "number"),
+  },
+  {
+    id: "mensagem_de_encerramento",
+    nome: "Avisar o cliente ao encerrar",
+    oQueFaz: "Envia ao cliente uma mensagem da empresa quando o atendimento é encerrado.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "admin",
+    href: "/app/settings/atendimento",
+    ler: peloSettings((s) => mensagemDeEncerramento(s)?.ativo === true),
   },
   {
     id: "atendente_so_ve_os_seus",

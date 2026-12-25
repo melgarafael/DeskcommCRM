@@ -38,6 +38,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { audit } from "@/lib/audit";
 import { ApiError, FalhaExplicada } from "@/lib/api/types";
+import { avisarEncerramento } from "@/lib/atendimento/mensagem-de-encerramento";
 import { pedirSatisfacaoAoEncerrar } from "@/lib/atendimento/satisfacao";
 import { logger } from "@/lib/logger";
 import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
@@ -63,6 +64,9 @@ import { MOTIVO_PAUSA_HUMANA, MOTIVO_PAUSA_INTEGRACAO } from "@/lib/conversation
 
 /** O mesmo literal do handoff: `bot_silenced_until > now()` é sempre verdadeiro. */
 export const SILENCIO_DURAVEL = "infinity";
+
+/** Os status em que o atendimento já tinha acabado antes deste pedido. */
+const STATUS_ENCERRADOS: readonly string[] = ["closed", "resolved", "archived"];
 
 /** O ctx do handler, e nada além: é ele que as rotas e as tools montam. */
 export type CtxDoComando = Pick<
@@ -534,6 +538,15 @@ export async function fecharConversaHandler(
       },
     });
 
+    // #7087: ANTES da pesquisa, e esperada: mensagem enviada depois da pergunta
+    // fecha o pedido sem nota. Não lança.
+    await avisarEncerramento(createAdminClient(), {
+      organizationId: conv.organization_id,
+      conversationId,
+      channelSessionId: conv.channel_session_id,
+      revisao: conv.service_revision,
+      requestId: ctx.requestId,
+    });
     const pesquisa = await pedirSatisfacaoAoEncerrar(createAdminClient(), {
       organizationId: conv.organization_id,
       conversationId,
@@ -653,6 +666,19 @@ export async function fecharConversaHandler(
     resourceId: conversationId,
     requestId: ctx.requestId,
   });
+
+  // #7087: ANTES da pesquisa, e esperada: mensagem enviada depois da pergunta
+  // fecha o pedido sem nota. Não lança.
+  // Fechar de novo o que já estava fechado não é um encerramento.
+  if (!STATUS_ENCERRADOS.includes(conv.status)) {
+    await avisarEncerramento(createAdminClient(), {
+      organizationId: conv.organization_id,
+      conversationId,
+      channelSessionId: conv.channel_session_id,
+      revisao: conv.service_revision,
+      requestId: ctx.requestId,
+    });
+  }
 
   // ── #4023 no caminho do token: o MESMO efeito da tela ─────────────────────
   //
