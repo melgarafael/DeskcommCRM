@@ -26427,7 +26427,7 @@ export const DICIONARIO: Traducoes = {
   "Criar tag": { es: "Crear etiqueta" },
   "Tag criada:": { es: "Etiqueta creada:" },
   "Essa etiqueta já existe. Para mudar a cor dela, use o botão Cor na lista.": {
-    es: "Esa etiqueta ya existe. Para cambiar su color, use el botón Color de la lista.",
+    es: "Esa etiqueta ya existe. Para cambiar su color, usa el botón Color de la lista.",
   },
   // #6630 — textos de tela escritos direto passam a ter chave de catálogo (en/es/fr).
   "Informe um número de 1 a 20.": { es: "Indica un número del 1 al 20." },
