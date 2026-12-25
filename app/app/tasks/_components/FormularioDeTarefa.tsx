@@ -39,6 +39,7 @@ type Props = {
   aoMudarAbertura: (aberto: boolean) => void;
   /** `YYYY-MM-DD` vindo do clique numa célula do calendário. */
   prazoSugerido?: string;
+  sugestao?: { title: string; description: string; hora: string | null };
   aoSalvar: (entrada: NovaTarefa) => Promise<unknown>;
   leadId?: string | null;
   contactId?: string | null;
@@ -124,6 +125,7 @@ export function FormularioDeTarefa({
   aoMudarAbertura,
   tarefa,
   prazoSugerido,
+  sugestao,
   aoSalvar,
   aoEditar,
   leadId,
@@ -145,10 +147,10 @@ export function FormularioDeTarefa({
   // inicializador roda de novo. Efeito para sincronizar props com estado é
   // render em cascata e uma janela em que a tela mostra a tarefa anterior.
   const prazoInicial = separaPrazo(tarefa?.due_date);
-  const [titulo, setTitulo] = useState(tarefa?.title ?? "");
-  const [descricao, setDescricao] = useState(tarefa?.description ?? "");
+  const [titulo, setTitulo] = useState(tarefa?.title ?? sugestao?.title ?? "");
+  const [descricao, setDescricao] = useState(tarefa?.description ?? sugestao?.description ?? "");
   const [dia, setDia] = useState(tarefa?.due_date ? prazoInicial.dia : (prazoSugerido ?? ""));
-  const [hora, setHora] = useState(prazoInicial.hora);
+  const [hora, setHora] = useState((!editando && sugestao?.hora) || prazoInicial.hora);
   const [prioridade, setPrioridade] = useState<PrioridadeDaTarefa>(tarefa?.priority ?? "medium");
   const [situacao, setSituacao] = useState<SituacaoDaTarefa>(tarefa?.status ?? "pending");
   const responsavelInicial = (editando ? tarefa?.assigned_to : responsavelPadrao) ?? NINGUEM;

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
@@ -13,12 +13,19 @@ import { AssistenteMensagem } from "./AssistenteMensagem";
 import { useJanelaAssistenteCanvas } from "./useJanelaAssistenteCanvas";
 import { useVagaDoAssistente } from "./VagaDoAssistente";
 
+import { RevisaoDaTarefa } from "./RevisaoDaTarefa";
+import { diaLocalDoPrazo } from "@/lib/tarefas/tipos";
+import type { RascunhoDeTarefa } from "@/lib/assistente-gerencial/rascunho-de-tarefa";
+
 type Mensagem = {
+  proposta?: { tarefa: RascunhoDeTarefa; chave: string };
+  recibo?: boolean;
   role: "user" | "assistant";
   content: string;
   caminho: string;
   conversa: string | null;
   fontes?: string[];
+  sugestoes?: string[];
   tela?: string;
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -47,11 +54,22 @@ export function AssistenteFlutuante({
 }) {
   const t = useT();
   const pathname = usePathname();
+  const parametros = useSearchParams();
+  const idDaInbox = pathname === "/app/inbox" ? parametros?.get("id") : null;
+  const conversaAtual = idDaInbox && uuid.test(idDaInbox) ? idDaInbox : null;
   const { aberta, alternar, painelRef, posicao, iniciarArraste } = useJanelaAssistenteCanvas();
   const [ampliada, ampliar] = useState(false);
   const [texto, escrever] = useState("");
   const [historico, conversar] = useState<Mensagem[]>([]);
   const [expiraEm, expirar] = useState<number | null>(null);
+  const [preparar, permitirPreparo] = useState(false);
+  const [contextoAnterior, guardarContexto] = useState([pathname, conversaAtual].join(":"));
+  const contexto = [pathname, conversaAtual].join(":");
+  if (contexto !== contextoAnterior) {
+    guardarContexto(contexto);
+    permitirPreparo(false);
+    conversar((itens) => itens.map((item) => ({ ...item, proposta: undefined })));
+  }
   const [aviso, avisar] = useState("");
   const [ocupado, aguardar] = useState(false);
   const pedido = useRef<AbortController | null>(null);
@@ -99,9 +117,7 @@ export function AssistenteFlutuante({
     const pergunta = texto.trim();
     if (!pergunta || pedido.current) return;
     const caminho = pathname ?? "/app";
-    const selecionada =
-      caminho === "/app/inbox" ? new URLSearchParams(window.location.search).get("id") : null;
-    const conversa = selecionada && uuid.test(selecionada) ? selecionada : null;
+    const conversa = conversaAtual;
     const nova: Mensagem = { role: "user", content: pergunta, caminho, conversa };
     const mensagens = [
       ...historico.filter(
@@ -114,17 +130,31 @@ export function AssistenteFlutuante({
       nova,
     ]
       .slice(-12)
-      .map(({ role, content }) => ({ role, content: content.slice(0, 2000) }));
+      .map(({ role, content, sugestoes }) => ({
+        role,
+        content: (role === "assistant" && sugestoes?.length
+          ? [content, ...sugestoes.map((opcao, indice) => `${indice + 1}. ${opcao}`)].join("\n")
+          : content
+        ).slice(0, 2000),
+      }));
     const controller = new AbortController();
     pedido.current = controller;
     avisar("");
     aguardar(true);
     try {
       const { data } = await apiClient.post<{
-        data: { resposta: string; fontes: string[]; tela: string };
+        data: {
+          resposta: string;
+          fontes: string[];
+          tela: string;
+          sugestoes?: string[];
+          tarefa?: RascunhoDeTarefa;
+        };
       }>(
         "/api/v1/assistente-gerencial/conversa",
         {
+          modo: preparar ? "preparar" : "orientar",
+          dia_local: diaLocalDoPrazo(new Date().toISOString()),
           organizacao_da_aba: organizacao,
           usuario_da_aba: usuario,
           caminho,
@@ -139,7 +169,10 @@ export function AssistenteFlutuante({
         role: "assistant",
         content: data.resposta,
         fontes: data.fontes,
+        sugestoes: data.sugestoes,
         tela: data.tela,
+        proposta:
+          preparar && data.tarefa ? { tarefa: data.tarefa, chave: crypto.randomUUID() } : undefined,
       };
       const agora = Date.now();
       const vigente = expiraEm !== null && expiraEm > agora;
@@ -163,7 +196,7 @@ export function AssistenteFlutuante({
           role="dialog"
           aria-label={t("Assistente do CRM")}
           onKeyDown={(e) => {
-            if (e.key === "Escape") fechar();
+            if (e.key === "Escape" && e.currentTarget.contains(e.target as Node)) fechar();
           }}
           style={
             ampliada
@@ -230,20 +263,79 @@ export function AssistenteFlutuante({
                   emJanela
                   rodape={
                     m.role === "assistant" && (
-                      <small className="mt-1 block break-all text-text-muted">
-                        {t(m.tela ?? "CRM")}
-                        {m.conversa && (
-                          <Link href={`/app/inbox?id=${m.conversa}`} className="ml-1 underline">
-                            {t("Conversa")} · {m.conversa.slice(0, 8)}
+                      <div>
+                        {i === historico.length - 1 &&
+                        m.caminho === pathname &&
+                        m.conversa === conversaAtual &&
+                        !ocupado &&
+                        !texto &&
+                        m.sugestoes?.length ? (
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {m.sugestoes.map((sugestao) => (
+                              <Button
+                                key={sugestao}
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                className="h-auto min-h-11 max-w-full py-2 break-words whitespace-normal"
+                                onClick={() => {
+                                  escrever(sugestao);
+                                  campo.current?.focus();
+                                }}
+                              >
+                                {sugestao}
+                              </Button>
+                            ))}
+                          </div>
+                        ) : null}
+                        {preparar &&
+                          !ocupado &&
+                          i === historico.length - 1 &&
+                          m.proposta &&
+                          m.caminho === pathname &&
+                          m.conversa === conversaAtual && (
+                            <RevisaoDaTarefa
+                              key={m.proposta.chave}
+                              proposta={m.proposta.tarefa}
+                              chave={m.proposta.chave}
+                              organizacao={organizacao}
+                              usuario={usuario}
+                              concluir={(recibo, gravada) => {
+                                conversar((itens) =>
+                                  itens.map((item) =>
+                                    item === m
+                                      ? {
+                                          ...item,
+                                          proposta: undefined,
+                                          content: recibo,
+                                          recibo: gravada,
+                                        }
+                                      : item,
+                                  ),
+                                );
+                              }}
+                            />
+                          )}
+                        {m.recibo && (
+                          <Link className="underline" href="/app/tasks">
+                            {t("Tarefas")}
                           </Link>
                         )}
-                        {m.fontes?.includes("atendimento_na_inbox") && (
-                          <> · {t("Registros da Inbox")}</>
-                        )}
-                        {m.fontes?.includes("manual_do_produto") && (
-                          <> · {t("Manual do produto")}</>
-                        )}
-                      </small>
+                        <small className="mt-1 block break-all text-text-muted">
+                          {t(m.tela ?? "CRM")}
+                          {m.conversa && (
+                            <Link href={`/app/inbox?id=${m.conversa}`} className="ml-1 underline">
+                              {t("Conversa")} · {m.conversa.slice(0, 8)}
+                            </Link>
+                          )}
+                          {m.fontes?.includes("atendimento_na_inbox") && (
+                            <> · {t("Registros da Inbox")}</>
+                          )}
+                          {m.fontes?.includes("manual_do_produto") && (
+                            <> · {t("Manual do produto")}</>
+                          )}
+                        </small>
+                      </div>
                     )
                   }
                 />
@@ -281,7 +373,32 @@ export function AssistenteFlutuante({
                   }}
                   className="block min-h-[46px] w-full resize-none bg-transparent text-base text-text outline-hidden placeholder:text-text-muted md:text-sm"
                 />
-                <div className="mt-1 flex justify-end">
+                <div className="mt-1 flex items-center justify-between">
+                  <div className="mr-1 flex min-w-0 gap-1">
+                    {[false, true].map((modo) => (
+                      <Button
+                        type="button"
+                        key={String(modo)}
+                        size="sm"
+                        variant={preparar === modo ? "secondary" : "ghost"}
+                        className="h-auto min-h-11 min-w-0 shrink px-2 text-xs whitespace-normal aria-pressed:ring-1 aria-pressed:ring-current"
+                        aria-pressed={preparar === modo}
+                        disabled={ocupado}
+                        onClick={() => {
+                          if (modo === preparar) return;
+                          permitirPreparo(modo);
+                          conversar((itens) =>
+                            itens.map((item) => ({
+                              ...item,
+                              proposta: undefined,
+                            })),
+                          );
+                        }}
+                      >
+                        {modo ? t("Faça comigo") : t("Me oriente")}
+                      </Button>
+                    ))}
+                  </div>
                   <Button
                     type="submit"
                     size="icon"

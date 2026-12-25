@@ -18,3 +18,25 @@ Os chats de follow-up e automação continuam responsáveis pelas propostas de e
 Na prova em navegador, a pergunta “Por que esta mensagem não chegou?” foi repetida com três estados controlados da mesma saída. A rota usou a ferramenta de diagnóstico e o teste comparou o resultado com a consulta direta. O modelo foi substituído por uma resposta determinística para que cada cenário medisse os registros, sem depender de uma credencial de IA. Os três resultados na imagem correspondem, na ordem, a falha em modo de teste, entrega com recibo e envio sem recibo.
 
 ![Janela do operador mostrando os três resultados em uma conversa fictícia](../../evidence/conversa-do-operador/diagnostico.png)
+
+## Perguntar, orientar e preparar uma tarefa
+
+O assistente começa em **Me oriente**. A conversa recebe o caminho da tela e até 12 mensagens recentes do mesmo contexto. Ao trocar de tela ou de conversa na Inbox, o modo de preparação é desligado e a proposta anterior sai de circulação. O modelo pode pedir um detalhe e oferecer até três sugestões editáveis. A pessoa também pode digitar livremente. Se o modelo solicitar um esclarecimento e sugerir uma tarefa no mesmo turno, a pergunta tem prioridade.
+
+Em **Faça comigo**, o modelo pode propor uma tarefa avulsa. A rota verifica a permissão de tarefas e entrega título, detalhes, data, horário e atribuição à própria pessoa quando solicitada. O formulário nativo permite corrigir a proposta ou cancelar. O botão **Salvar** usa a criação nativa, com chave de idempotência, auditoria e nova conferência de usuário, empresa, módulo e permissão. A janela relê a tarefa pelo ID e confere a empresa. Se a criação tiver sucesso mas a releitura falhar, orienta conferir a lista, sem sugerir salvar novamente.
+
+Este recorte não resolve contatos, negócios ou outros responsáveis pelo nome. Pedir algo sempre que um negócio mudar de etapa descreve uma automação. A janela pode explicar como montar a regra. A criação dessa regra fica fora desta contribuição.
+
+### Prova no aplicativo com IA e Supabase de teste
+
+Em 25/12/2026, o Edge abriu o aplicativo local com um administrador fictício. O modelo foi selecionado no ponto de conversa da própria empresa. O assistente desligado recusou a chamada e ficou oculto. A pessoa ativou e desativou a conversa pela configuração da empresa.
+
+| Percurso | Evidência e conferência |
+| --- | --- |
+| Orientar | A resposta sobre como criar uma tarefa usou o manual. Nenhuma tarefa foi gravada. |
+| Perguntar | Na falta da atividade, a IA pediu o detalhe. A pessoa respondeu em texto livre. [Desktop](../../evidence/conversa-do-operador/pergunta-1280.png) e [celular](../../evidence/conversa-do-operador/pergunta-375.png). |
+| Cancelar em 375 px | A pessoa editou os detalhes no [formulário](../../evidence/conversa-do-operador/formulario-375.png) e cancelou. O banco continuou sem tarefa desse usuário. |
+| Confirmar em 1280 px | Antes de salvar havia zero tarefas do usuário. Após a confirmação, a API retornou 201 e a leitura pelo ID encontrou uma tarefa. Conferimos título, detalhes editados, responsável, prazo e horário no banco. [Recibo](../../evidence/conversa-do-operador/recibo-1280.png). |
+| Distinguir uma regra | Ao pedir uma ligação no dia seguinte sempre que um negócio chegasse a Orçamento, a IA orientou configurar uma automação. A contagem de tarefas permaneceu em uma. |
+
+O teste terminou com remoção do usuário e da tarefa temporários e restauração das preferências. Os testes de componente cobrem também a edição das sugestões antes do envio. As capturas são da janela e do formulário, com dados fictícios.

@@ -75,6 +75,7 @@ const COLUNAS_NO_FUNIL = COLUNAS.replace("lead:crm_leads(", "lead:crm_leads!inne
 const ENDPOINT_IDEMPOTENCIA_TAREFAS = "/api/v1/tasks";
 
 export interface FiltrosDaLista {
+  id?: string;
   status?: SituacaoDaTarefa;
   priority?: PrioridadeDaTarefa;
   lead_id?: string;
@@ -204,6 +205,7 @@ export async function listarTarefasHandler(
     .limit(filtros.limite ?? LIMITE_MAXIMO_DA_LISTA);
 
   if (filtros.status) query = query.eq("status", filtros.status);
+  if (filtros.id) query = query.eq("id", filtros.id);
   if (filtros.priority) query = query.eq("priority", filtros.priority);
   if (filtros.lead_id) query = query.eq("lead_id", filtros.lead_id);
   if (filtros.contact_id) query = query.eq("contact_id", filtros.contact_id);
