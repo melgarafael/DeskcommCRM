@@ -16,6 +16,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { googleEstaConfigurado } from "@/lib/agenda/google/config";
 import { canalGraphParceiroLigado } from "@/lib/channels/graph-parceiro/credentials";
+import { canalQrHospedadoLigado } from "@/lib/channels/canal-qr-hospedado";
 import { appDaMeta } from "@/lib/channels/meta/app";
 import { emailConfigurado } from "@/lib/email/roteador";
 import { env } from "@/lib/env";
@@ -53,6 +54,7 @@ export async function detectarServidor(): Promise<Record<string, boolean | null>
       return Boolean(app.appSecret && app.verifyToken);
     }),
     detectar("graph_parceiro", () => canalGraphParceiroLigado()),
+    detectar("whatsapp_qr_hospedado", () => canalQrHospedadoLigado()),
     detectar("voz_whatsapp", () => getWacallsClient() !== null),
     // Mesma régua do botão: liga quando o self-hoster apontou a origem da
     // sala. Com a validação do Zod, uma URL fora de http(s) volta `""`, então

@@ -30,6 +30,7 @@ import {
   CHANNEL_PROVIDER_DATAFY,
   CHANNEL_PROVIDER_TELEGRAM,
   CHANNEL_PROVIDER_TWILIO,
+  CHANNEL_PROVIDER_UAZAPI,
   CHANNEL_PROVIDER_ZERNIO,
 } from "./capabilities";
 import { canalGraphParceiroLigado } from "./graph-parceiro/credentials";
@@ -82,6 +83,9 @@ import {
   type ZernioInboundMessage,
 } from "./zernio/webhook";
 import type { ChannelProvider } from "./types";
+import { canalUazapiLigado } from "./uazapi/credentials";
+import { ingerirMensagemUazapi } from "./uazapi/ingest";
+import { lerEventoUazapi, verifyUazapiOrigin } from "./uazapi/webhook";
 
 /** Curto demais para ser segredo — placeholder ou lixo de decrypt. */
 const MIN_SECRET_LEN = 16;
@@ -151,6 +155,9 @@ export function acceptsInboundWebhook(provider: string): boolean {
   // O canal Datafy é opcional da instalação: desligado, a entrada dele não
   // existe — nem para quem tem o token de uma sessão gravada antes.
   if (provider === CHANNEL_PROVIDER_DATAFY) return canalGraphParceiroLigado();
+  // O provedor hospedado de QR (#4917) também é módulo opcional: desligado, a
+  // entrada dele não existe, mesmo para uma sessão gravada antes.
+  if (provider === CHANNEL_PROVIDER_UAZAPI) return canalUazapiLigado();
   return (
     provider === CHANNEL_PROVIDER_ZERNIO ||
     provider === CHANNEL_PROVIDER_SOCIAL ||
@@ -186,6 +193,11 @@ export function verifyInboundWebhookSignature(
   // exceção de protocolo deste fornecedor, sem equivalência com um HMAC.
   if (provider === CHANNEL_PROVIDER_TELEGRAM) {
     return verifyTelegramSecretToken(headers.get(TELEGRAM_SECRET_HEADER), secret);
+  }
+  // Provedor hospedado de QR (#4917): não há cabeçalho de assinatura publicado;
+  // a prova é o token da instância que o provedor repete no corpo do envelope.
+  if (provider === CHANNEL_PROVIDER_UAZAPI) {
+    return verifyUazapiOrigin(raw, secret);
   }
   return verifyZernioSignature(raw, headers.get("x-zernio-signature"), secret);
 }
@@ -223,6 +235,13 @@ export function verifyInboundWebhookSignature(
 export async function inboundPayloadBelongsToSession(admin: SupabaseClient, input: InboundWebhookInput): Promise<boolean> {
   if (input.session.provider === CHANNEL_PROVIDER_SOCIAL) {
     return socialPayloadBelongsToSession(admin, input.session.organization_id, input.session.id, input.rawBody);
+  }
+  if (input.session.provider === CHANNEL_PROVIDER_UAZAPI) {
+    // O envelope publicado não traz o id da instância: quem o identifica é o
+    // `token` da raiz, que é o próprio token da instância e já foi comparado
+    // em tempo constante com o segredo cifrado desta sessão. Repetimos a
+    // comparação aqui para blindar quem chama o handler sem passar pela rota.
+    return verifyUazapiOrigin(input.rawBody, input.secret ?? null);
   }
   if (input.session.provider === CHANNEL_PROVIDER_ZERNIO) {
     const { evento, conta: contaDoEvento } = cabecalhoDoEventoZernio(input.rawBody);
@@ -296,6 +315,8 @@ export async function handleInboundWebhook(
       return telegramInbound(admin, input);
     case CHANNEL_PROVIDER_TWILIO:
       return smsInbound(admin, input);
+    case CHANNEL_PROVIDER_UAZAPI:
+      return uazapiInbound(admin, input);
     default:
       // Token de um canal que não entra por aqui. É configuração trocada, não
       // ataque — mas processar seria ler o payload com o parser errado.
@@ -897,6 +918,48 @@ async function smsStatusInbound(
     organizationId: input.session.organization_id,
     channelSessionId: input.session.id,
     aviso,
+  });
+  return { ok: true, body: { ...r } };
+}
+
+/**
+ * Provedor hospedado de QR (#4917). Confere a prova de origem de novo (o
+ * handler também serve a quem não passou pela rota HTTP), lê o evento e
+ * entrega à ingestão por telefone. A prova já é o token da instância, que o
+ * envelope repete na raiz; não há id de instância separado no formato publicado.
+ */
+async function uazapiInbound(
+  admin: SupabaseClient,
+  input: InboundWebhookInput,
+): Promise<InboundWebhookOutcome> {
+  if (!verifyInboundWebhookSignature(input.session.provider, input.rawBody, input.headers, input.secret)) {
+    return { ok: false, code: "unauthorized", message: "bad_signature" };
+  }
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(input.rawBody);
+  } catch {
+    return { ok: false, code: "invalid_json", message: "invalid_json" };
+  }
+
+  const leitura = lerEventoUazapi(payload);
+  if (!leitura.ok) {
+    if (leitura.motivo === "evento_sem_interesse") {
+      return { ok: true, body: { status: "ignored", reason: "evento_sem_interesse" } };
+    }
+    return {
+      ok: false,
+      code: "contrato_violado",
+      message: `payload fora do contrato do canal: ${(leitura.campos ?? []).join(", ")}`,
+    };
+  }
+  const { mensagem } = leitura;
+
+  const r = await ingerirMensagemUazapi(admin, {
+    organizationId: input.session.organization_id,
+    channelSessionId: input.session.id,
+    mensagem,
   });
   return { ok: true, body: { ...r } };
 }

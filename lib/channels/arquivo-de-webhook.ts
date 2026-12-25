@@ -38,6 +38,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "@/lib/logger";
 
 import { TELEGRAM_SECRET_HEADER } from "./bot/webhook";
+import { CHANNEL_PROVIDER_UAZAPI } from "./capabilities";
+import { sanitizarCorpoUazapi } from "./uazapi/webhook";
 
 /** Cabeçalhos que NUNCA entram no arquivo, por menor que seja a chance. */
 // `asaas-access-token` (spec da cobrança do revendedor §2.4): o Asaas autentica
@@ -85,9 +87,15 @@ export async function abrirArquivoDoWebhook(
     headers: Headers;
   },
 ): Promise<string | null> {
+  // O provedor hospedado de QR (#4917) repete o token da instância no corpo do
+  // envelope; ele não pode ficar guardado em `raw_body`/`payload_parsed`.
+  const corpoDoArquivo =
+    entrada.provider === CHANNEL_PROVIDER_UAZAPI
+      ? sanitizarCorpoUazapi(entrada.rawBody)
+      : entrada.rawBody;
   let parsed: Record<string, unknown> | null = null;
   try {
-    const v = JSON.parse(entrada.rawBody) as unknown;
+    const v = JSON.parse(corpoDoArquivo) as unknown;
     // Só objeto vai para a coluna `jsonb`: um payload que seja lista ou escalar
     // é legítimo em JSON e não cabe no formato desta coluna.
     parsed = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -108,7 +116,7 @@ export async function abrirArquivoDoWebhook(
         provider: entrada.provider,
         http_method: "POST",
         headers: cabecalhosSeguros(entrada.headers),
-        raw_body: entrada.rawBody,
+        raw_body: corpoDoArquivo,
         payload_parsed: parsed,
         status: "received",
         attempts: 0,

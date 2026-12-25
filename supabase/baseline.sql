@@ -9546,6 +9546,11 @@ alter table public.channel_sessions
   add column if not exists twilio_phone_number_sid text,
   add column if not exists twilio_account_sid text;
 
+-- uazapi (migration 9783, canal por QR em provedor hospedado — issue #4917) —
+-- coluna do provider novo nasce ANTES das constraints abaixo, que a referenciam.
+alter table public.channel_sessions
+  add column if not exists uazapi_instance_id text;
+
 -- webchat (migration 9471, chat no site — Spec 36 F1): a chave pública e as origens
 -- nascem ANTES das constraints abaixo. A função das origens também, porque o CHECK
 -- de `webchat_allowed_origins` a referencia.
@@ -9582,8 +9587,8 @@ alter table public.channel_sessions
 alter table public.channel_sessions
   add constraint channel_sessions_provider_check
   -- 'wacalls' (0233), 'zernio_social' (0368), 'datafy' (0387), 'telegram'
-  -- (9342), 'webchat' (9471) e 'twilio' (9732) somados AQUI — UM bloco só.
-  check (provider = any (array['waha'::text, 'meta_cloud'::text, 'zernio'::text, 'wacalls'::text, 'zernio_social'::text, 'datafy'::text, 'telegram'::text, 'twilio'::text, 'webchat'::text]));
+  -- (9342), 'webchat' (9471), 'twilio' (9732) e 'uazapi' (9783) somados AQUI — UM bloco só.
+  check (provider = any (array['waha'::text, 'meta_cloud'::text, 'zernio'::text, 'wacalls'::text, 'zernio_social'::text, 'datafy'::text, 'telegram'::text, 'twilio'::text, 'webchat'::text, 'uazapi'::text]));
 end
 $x$;
 
@@ -9606,7 +9611,9 @@ alter table public.channel_sessions
     -- SMS (migration 9732): endereça pelo id do número no fornecedor.
     (provider = 'twilio'     and twilio_phone_number_sid is not null) or
     -- Chat no site (9471): endereça pela chave pública do widget.
-    (provider = 'webchat'    and webchat_public_key   is not null)
+    (provider = 'webchat'    and webchat_public_key   is not null) or
+    -- Provedor hospedado de QR (9783, #4917): endereça pelo id da instância.
+    (provider = 'uazapi'     and uazapi_instance_id   is not null)
   );
 end
 $x$;
@@ -14875,7 +14882,10 @@ alter table public.webhook_events_log
     'loja_integrada',
     -- (migration 9760, #5853) o conector nativo da Yampi: o receptor grava a
     -- trilha do aviso com provider = 'yampi'.
-    'yampi'
+    'yampi',
+    -- (provedor hospedado de QR, migration 9783, #4917) o corpo cru do webhook
+    -- também é arquivado com o provider da sessão antes de conferir a assinatura.
+    'uazapi'
   ));
 
 -- ---- a marca da instalação sai do .env e vai para o banco (migration 0155) ----
