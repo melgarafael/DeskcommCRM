@@ -494,6 +494,7 @@ describe("relatorioDasIndicacoes — a aba de quem revende", () => {
       ["Sem assinatura", null, null],
     ]);
     expect(lista?.[0]?.indicadora.dono.email).toBe("dono-indicadora@exemplo.test");
+    expect(lista?.[0]?.indicadoraExcluida).toBe(false);
     expect(lista?.[0]?.indicada.dono.email).toBe("dono-teste@exemplo.test");
   });
 });

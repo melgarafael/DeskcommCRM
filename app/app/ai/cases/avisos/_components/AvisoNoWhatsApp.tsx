@@ -607,6 +607,13 @@ function FormularioDoAviso({ estado }: { estado: EstadoDoAviso }) {
               )
             : t("Todo aviso vai para o número acima, como sempre foi.")}
         </p>
+        {rascunho.destinoModo === "responsavel" ? (
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "O aviso de proposta vai para o responsável pelo negócio dela. Sem responsável, ou sem WhatsApp cadastrado, vai para o número acima.",
+            )}
+          </p>
+        ) : null}
       </div>
 
       {rascunho.destinoModo === "responsavel" ? (

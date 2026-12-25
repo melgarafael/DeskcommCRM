@@ -4918,6 +4918,17 @@ contato, inclusive os que chegaram sem rastreio. A jornada automatizada
 (`tests/e2e/paineis-de-origem-e-vendas.spec.ts`) confere o valor de um ganho, a conversão,
 o filtro de origem e a continuidade até a ficha do contato.
 
+### Painel de vendas: o cartão "Taxa de fechamento" (PR 7006)
+
+Capturas de dezembro de 2026, de uma rodada de prova pela tela feita em outra sessão (não refeita nesta), com dados fictícios: período de 01/12/2026 a 24/12/2026 no filtro, cinco vendas de "Cliente da Ana" entre 3 e 17 de dezembro (nas capturas em português) e três negócios perdidos (o "3 perdidos" do cartão).
+
+- Em português, /app/vendas mostra o cartão "Taxa de fechamento 62,5%" com "5 ganhos · 3 perdidos" e o subtítulo "...o ticket médio e a taxa de fechamento — os negócios ganhos no funil" (`evidence/painel-taxa-de-fechamento/01-vendas-pt.png`).
+- Em português, a busca (⌘K) por "taxa de fechamento" acha Vendas, com a descrição "Quanto você vendeu, o ticket médio e a taxa de fechamento, com o gráfico do período." (`evidence/painel-taxa-de-fechamento/02-busca-pt.png`).
+- Em espanhol, o cartão é "Tasa de cierre 62,5 %" com "5 ganados · 3 perdidos" e o subtítulo diz "la tasa de cierre" (`evidence/painel-taxa-de-fechamento/03-vendas-es.png`).
+- Em espanhol, a busca (⌘K) por "tasa de cierre" acha Ventas, com a descrição equivalente (`evidence/painel-taxa-de-fechamento/04-busca-es.png`).
+
+Não mostram a tela do Google Ads, que tem a sua própria "Taxa de ganho": é outra conta (ganhos ÷ negócios atribuídos, abertos inclusive), diferente da do painel de Vendas (ganhos ÷ (ganhos + perdidos)). Por serem contas diferentes, em espanhol a do Google Ads passa a se chamar "Tasa de éxito", e não "Tasa de cierre" (coberto por `tests/unit/painel-de-vendas-fala-taxa-de-fechamento.test.ts`).
+
 ### Nova proposta: negócio antigo, rascunho existente e descarte
 
 Prova de 11 de dezembro de 2026, com a versão compilada do app e Supabase local (cenário de 486 negócios).

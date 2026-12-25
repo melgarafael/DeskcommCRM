@@ -31,11 +31,14 @@ export function MeetDoCompromisso({
   id,
   revision,
   meeting,
+  sincronizacaoParada = false,
   onSaved,
 }: {
   id: string;
   revision: string;
   meeting: MeetingDetail;
+  /** A publicação no Google falhou: o link não vai nascer enquanto isso não se resolver. */
+  sincronizacaoParada?: boolean;
   onSaved: () => void;
 }) {
   const t = useT();
@@ -104,7 +107,7 @@ export function MeetDoCompromisso({
       };
   return (
     <section
-      className="mt-3 space-y-3 rounded-md border p-3"
+      className="space-y-3 rounded-md border p-3"
       aria-label={t(ehMeet ? "Google Meet" : "Mandar ao cliente")}
     >
       <h3 className="text-sm font-medium">{t(ehMeet ? "Google Meet" : "Mandar ao cliente")}</h3>
@@ -112,19 +115,20 @@ export function MeetDoCompromisso({
           presencial esta linha diria "Link ainda não solicitado" para sempre. */}
       {ehMeet ? (
         <p role="status" className="text-sm">
-          {t(stateLabel[meeting.state] ?? "Link ainda não solicitado")}
+          {t(
+            sincronizacaoParada && meeting.state === "pending"
+              ? "O link só será criado depois que a sincronização com o Google for resolvida."
+              : (stateLabel[meeting.state] ?? "Link ainda não solicitado"),
+          )}
         </p>
       ) : null}
       {meeting.state === "ready" && meeting.url && (
         <div className="flex flex-wrap gap-2">
-          <a
-            className="text-sm underline"
-            href={meeting.url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {t("Abrir reunião")}
-          </a>
+          <Button asChild size="sm">
+            <a href={meeting.url} target="_blank" rel="noopener noreferrer">
+              {t("Abrir reunião")}
+            </a>
+          </Button>
           <Button
             size="sm"
             variant="outline"
@@ -180,7 +184,7 @@ export function MeetDoCompromisso({
           </label>
           <select
             id={`meet-destination-${id}`}
-            className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+            className="h-11 w-full rounded-md border bg-background px-2 text-base lg:h-9 lg:text-sm"
             value={sendTo}
             onChange={(e) => setDestination(e.target.value)}
             disabled={!meeting.destinations.length || action.isPending}

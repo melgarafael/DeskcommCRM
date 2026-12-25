@@ -11,6 +11,7 @@ import type { CredentialRow } from "@/hooks/ai/useCredentials";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import { skillsDisponiveis } from "@/lib/ai/skills/skills-do-agente";
+import { gatilhoDaCompaction } from "@/lib/ai/agents/gatilho-da-compaction";
 
 import { AgentForm } from "../[id]/_components/AgentForm";
 
@@ -71,6 +72,7 @@ export default async function NewAgentPage() {
         channelSessions={channelSessions}
         skills={await skillsDisponiveis(createAdminClient(), activeOrg.orgId)}
         organizationTimezone={fusoUtilizavel(activeOrg.timezone)}
+        gatilhoDaCompaction={gatilhoDaCompaction()}
       />
     </div>
   );

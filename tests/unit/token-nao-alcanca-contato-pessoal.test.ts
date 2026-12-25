@@ -187,16 +187,15 @@ const ENDERECO_FORA_DO_MAPA: Record<string, readonly string[]> = {
   "Reúne vários contatos: a lista sai pelo cliente do token ou por filtro da rota.": [
     "campaigns",
     "companies",
-    "company-people",
     "imports",
     "modulos",
-    "people",
     "prospecting",
   ],
   "A rota confere o alcance da linha.": [
     "ai/cases",
     "ai/routing-results",
     "campaign-suppressions",
+    "company-people",
     "conversations",
     "financeiro/comandas",
     "honorarios/contratos",
@@ -208,11 +207,11 @@ const APLICA_A_REGRA =
   /\b(pessoaisEntre|semLinhasPessoais|contatoEhPessoal|conversaForaDoAlcance|mensagemForaDoAlcance|marcaPermite|podeVerPessoal)\(|\b(amostraSemPessoal|leituraSemPessoal|semPessoal):|\b(contato_pessoal|is_personal)\b/;
 const CLIENTE_DE_SERVICO = /\bcreateAdminClient\(\)|\bget\w*Pool\(\)|\.rpc\(/;
 
-/** Tabelas ligadas a contato, negócio ou conversa que o recorte não cobre, lidas dos tipos do banco. */
+/** Tabelas ligadas a contato, pessoa do cadastro, negócio ou conversa que o recorte não cobre, lidas dos tipos do banco. */
 const TABELAS_COM_VINCULO = [
   ...readFileSync("lib/database.types.ts", "utf8").matchAll(/\n {6}(\w+): \{\n {8}Row: \{([\s\S]*?)\n {8}\}/g),
 ]
-  .filter(([, tabela, colunas]) => /\b(contact_id|lead_id|conversation_id):/.test(colunas!) && !COLUNA_DA_MARCA_POR_TABELA.has(tabela!))
+  .filter(([, tabela, colunas]) => /\b(contact_id|person_id|lead_id|conversation_id):/.test(colunas!) && !COLUNA_DA_MARCA_POR_TABELA.has(tabela!))
   .map(([, tabela]) => tabela!);
 
 /** O recurso do endereço: o que vem antes do primeiro segmento dinâmico. */
@@ -247,7 +246,7 @@ describe("rota que aceita token e consulta por fora do cliente dele", () => {
   it("a varredura acha as rotas e as tabelas (controle de vacuidade)", () => {
     expect(rotas.length).toBeGreaterThanOrEqual(200);
     expect(TABELAS_COM_VINCULO).toEqual(
-      expect.arrayContaining(["messages", "calendar_appointments", "crm_lead_reactivations", "jev_router_decisions"]),
+      expect.arrayContaining(["messages", "calendar_appointments", "company_people", "crm_lead_reactivations", "jev_router_decisions"]),
     );
   });
 

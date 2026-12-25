@@ -23,6 +23,7 @@ export const RECURSOS_COM_MARCA_PESSOAL: ReadonlyMap<string, { tabela: string; n
     ["demandas", { tabela: "demandas", naoEncontrado: "Demanda não encontrada." }],
     ["ai/followups/enrollments", { tabela: "followup_enrollments", naoEncontrado: "Enrollment não encontrado." }],
     ["ai/followups/promises", { tabela: "cron_jobs", naoEncontrado: "Retorno não encontrado." }],
+    ["people", { tabela: "people", naoEncontrado: "Pessoa não encontrada." }],
   ]);
 
 /**

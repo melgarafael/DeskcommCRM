@@ -31,13 +31,19 @@ import { PAPEL_MINIMO_DA_CENTRAL } from "@/lib/ai/inbox-destino";
 const ORG = "11111111-1111-4111-8111-111111111111";
 
 const filtros: Array<[string, string, unknown]> = [];
+const chamadas: Array<[string, Record<string, unknown>]> = [];
 
 function banco(
   linhas: Record<string, Record<string, unknown> | null>,
   erros: Record<string, { message: string; code: string }> = {},
   listas: Record<string, Array<Record<string, unknown>>> = {},
+  veem: { data: Array<{ user_id: string }> | null; error: { message: string } | null } = { data: [], error: null },
 ) {
   return {
+    rpc: async (funcao: string, args: Record<string, unknown>) => {
+      chamadas.push([funcao, args]);
+      return veem;
+    },
     from(tabela: string) {
       const q = {
         select: () => q,
@@ -64,6 +70,7 @@ beforeEach(() => {
   vi.mocked(enviarPushDaOrg).mockClear();
   vi.mocked(enviarPushDaEtapaAQuemVeONegocio).mockClear();
   filtros.length = 0;
+  chamadas.length = 0;
 });
 
 describe("aviso da Central → celular", () => {
@@ -197,6 +204,72 @@ describe("aviso da Central → celular", () => {
     expect(payload.body).toBe("La IA preparó una propuesta. Revísala antes de enviar.");
     // A prova: nenhum resto do texto de passagem para pessoa.
     expect(JSON.stringify(payload)).not.toMatch(/conversación|equipo|responder al cliente/i);
+  });
+
+  describe("o aviso de proposta vai a quem vê a proposta", () => {
+    const AVISO = { id: "i30", kind: "proposta_pronta_para_revisao", ref_kind: "proposal", ref_id: "prop-1", title: "Proposta", body: null, para_user_id: null };
+    const proposta = (campos: Record<string, unknown>) => ({ lead_id: null, contact_id: "k1", conversation_id: null, ...campos });
+    const entregar = (
+      linhas: Record<string, Record<string, unknown> | null>,
+      veem?: Parameters<typeof banco>[3],
+      erros?: Parameters<typeof banco>[1],
+    ) => {
+      vi.mocked(createAdminClient).mockReturnValue(
+        banco({ agent_inbox_items: AVISO, organizations: { locale: "pt-BR" }, ...linhas }, erros, {}, veem) as never,
+      );
+      return webPushInboundHandler.handle(evento("central.aviso_criado", { item_id: "i30" }));
+    };
+    const destinos = () => vi.mocked(enviarPushDaOrg).mock.calls.map((c) => c[2]);
+    const so = (...soUsuarios: string[]) => [{ papelMinimo: PAPEL_MINIMO_DA_CENTRAL, soUsuarios }];
+    const DOIS_APARELHOS = { data: [{ user_id: "u-dono" }, { user_id: "u-dono" }, { user_id: "u-gestora" }], error: null };
+
+    it("com negócio, só quem vê o negócio, mesmo havendo conversa", async () => {
+      await entregar({ crm_proposals: proposta({ lead_id: "l1", conversation_id: "c1" }) }, DOIS_APARELHOS);
+      expect(chamadas).toEqual([["fn_push_inscricoes_que_veem_o_negocio", { p_org: ORG, p_lead: "l1" }]]);
+      expect(destinos()).toEqual(so("u-dono", "u-gestora"));
+      expect(filtros).toEqual(expect.arrayContaining([["crm_proposals", "organization_id", ORG], ["contacts", "organization_id", ORG]]));
+    });
+
+    it("sem negócio, só quem vê a conversa", async () => {
+      await entregar({ crm_proposals: proposta({ conversation_id: "c1" }) }, DOIS_APARELHOS);
+      expect(chamadas).toEqual([["fn_push_inscricoes_que_veem_a_conversa", { p_org: ORG, p_conversation: "c1" }]]);
+      expect(destinos()).toEqual(so("u-dono", "u-gestora"));
+    });
+
+    it("sem negócio nem conversa, o time", async () => {
+      await entregar({ crm_proposals: proposta({}) });
+      expect(destinos()).toEqual([{ papelMinimo: PAPEL_MINIMO_DA_CENTRAL }]);
+    });
+
+    it("contato pessoal: só quem o marcou, e se vê o negócio; sem dono, ninguém", async () => {
+      const comDono = (personal_owner_user_id: string | null) =>
+        entregar({ crm_proposals: proposta({ lead_id: "l1" }), contacts: { is_personal: true, personal_owner_user_id } }, DOIS_APARELHOS);
+      await comDono("u-dono");
+      await comDono("u-fora-do-negocio");
+      await comDono(null);
+      expect(destinos()).toEqual([...so("u-dono"), ...so(), ...so()]);
+    });
+
+    it("contato pessoal sem negócio nem conversa: só quem o marcou", async () => {
+      await entregar({ crm_proposals: proposta({}), contacts: { is_personal: true, personal_owner_user_id: "u-dono" } });
+      expect(destinos()).toEqual(so("u-dono"));
+    });
+
+    it("proposta apagada não vai a ninguém", async () => {
+      await entregar({ crm_proposals: null }, DOIS_APARELHOS);
+      expect(destinos()).toEqual(so());
+    });
+
+    it.each(["crm_proposals", "contacts"])("falha ao ler %s não envia: a retentativa do dreno decide", async (tabela) => {
+      const erros = { [tabela]: { message: "fora do ar", code: "XX000" } };
+      await expect(entregar({ crm_proposals: proposta({ lead_id: "l1" }) }, DOIS_APARELHOS, erros)).rejects.toThrow("fora do ar");
+      expect(destinos()).toEqual([]);
+    });
+
+    it("falha ao perguntar quem vê não envia", async () => {
+      await expect(entregar({ crm_proposals: proposta({ lead_id: "l1" }) }, { data: null, error: { message: "fora do ar" } })).rejects.toThrow("fora do ar");
+      expect(destinos()).toEqual([]);
+    });
   });
 
   it("aviso que não pede gente fica só na tela", async () => {
