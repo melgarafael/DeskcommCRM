@@ -28,11 +28,12 @@ import { logger } from "@/lib/logger";
 import { FalhaTransitoriaDeIngestao, PREFIXO_TRANSITORIA } from "@/lib/waha/falha-transitoria";
 import type { WahaEnvelope } from "@/lib/waha/envelope";
 import { dispatchWahaEvent } from "@/lib/waha/ingest";
+import { contencaoDeReplicaUnica, ehEventoDeMensagem, tentarIniciarMensagem, recuarIngestao } from "@/lib/waha/controle-de-ingestao";
 
 type Admin = Parameters<typeof dispatchWahaEvent>[0];
 type Sessao = Parameters<typeof dispatchWahaEvent>[1];
 
-export type DesfechoDoEvento = "processado" | "tentar_de_novo" | "desistiu";
+export type DesfechoDoEvento = "processado" | "tentar_de_novo" | "desistiu" | "adiado";
 
 /** Segundos sugeridos ao WAHA no `Retry-After` do 503. */
 export const REENTREGA_EM_SEGUNDOS = 5;
@@ -66,8 +67,31 @@ export async function processarEventoWaha(
   requestId: string,
   logId: string | null,
 ): Promise<DesfechoDoEvento> {
+  if (!contencaoDeReplicaUnica() || !ehEventoDeMensagem(envelope.event)) {
+    return executarEventoWaha(admin, session, envelope, requestId, logId);
+  }
+  const liberar = tentarIniciarMensagem();
+  // A linha nova ja nasceu recuperavel; a linha de replay ja e transitoria.
+  // Nao empilhar promises nem gastar tentativas enquanto outra mensagem roda.
+  if (!liberar) return logId ? "adiado" : "tentar_de_novo";
   try {
-    await dispatchWahaEvent(admin, session, envelope, requestId);
+    const resultado = await executarEventoWaha(admin, session, envelope, requestId, logId);
+    if (resultado === "tentar_de_novo") recuarIngestao();
+    return resultado;
+  } finally {
+    liberar();
+  }
+}
+
+async function executarEventoWaha(
+  admin: Admin,
+  session: Sessao,
+  envelope: WahaEnvelope,
+  requestId: string,
+  logId: string | null,
+): Promise<Exclude<DesfechoDoEvento, "adiado">> {
+  try {
+    await dispatchWahaEvent(admin, session, envelope, requestId, contencaoDeReplicaUnica() ? logId : undefined);
   } catch (err) {
     if (err instanceof FalhaTransitoriaDeIngestao) {
       logger.warn("[waha.webhook] banco indisponível na ingestão — pedindo nova tentativa", {

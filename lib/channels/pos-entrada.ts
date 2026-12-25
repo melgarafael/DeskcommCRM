@@ -133,6 +133,9 @@ export interface EntradaDeMensagem {
   nomeDoContato: string | null;
   /** Correlaciona a linha de auditoria com a request que a originou. */
   requestId?: string;
+  /** O ingestor com arquivo durável pode preservar uma falha de despacho para replay.
+   * Ausente: mantém o contrato best-effort dos outros canais. */
+  aoFalharDespacho?: (erro: { code?: string | null; message?: string | null }) => never;
   /**
    * Rótulo da origem, só para `metadata` e log.
    *
@@ -1329,6 +1332,7 @@ async function pedirDespachoDoAgente(admin: Admin, entrada: EntradaDeMensagem): 
       origem: entrada.origem,
       detail: error.message.slice(0, 160),
     });
+    entrada.aoFalharDespacho?.(error);
   }
 }
 
