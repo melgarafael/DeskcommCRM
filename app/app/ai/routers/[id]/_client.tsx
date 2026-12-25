@@ -945,12 +945,15 @@ function IntentRow({
   onRemove: () => void;
 }) {
   const t = useT();
+  const idDoNome = React.useId();
+  const idDaDescricao = React.useId();
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
         <div className="flex-1 space-y-1">
-          <Label>{t("Nome da intenção")}</Label>
+          <Label htmlFor={idDoNome}>{t("Nome da intenção")}</Label>
           <Input
+            id={idDoNome}
             value={member.intent_name}
             onChange={(e) => onChange({ intent_name: e.target.value })}
             placeholder={t("Ex.: quer comprar")}
@@ -991,8 +994,9 @@ function IntentRow({
         )}
       </div>
       <div className="space-y-1">
-        <Label>{t("Quando escolher esta intenção")}</Label>
+        <Label htmlFor={idDaDescricao}>{t("Quando escolher esta intenção")}</Label>
         <Textarea
+          id={idDaDescricao}
           value={member.intent_description}
           onChange={(e) => onChange({ intent_description: e.target.value })}
           placeholder={t(
