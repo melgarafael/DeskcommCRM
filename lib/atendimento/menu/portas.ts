@@ -31,9 +31,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { triggerHandoff } from "@/lib/ai/handoff/orchestrator";
 import { definirSetorDaConversa } from "@/lib/atendimento/setor-da-conversa";
+import { patchDaConversa } from "@/lib/conversations/patch-da-conversa";
+import { logger } from "@/lib/logger";
 import { classificarMidiaComLegenda } from "@/lib/messaging/media/midia-com-legenda";
 import type { MensagemDoMenu, PortasDoMenu } from "./atender";
-import type { EstadoDescartado } from "./decisao";
+import { CHAVE_NO_METADATA, type EstadoDescartado } from "./decisao";
 
 /** A autoria do que o menu escreve: uma regra do produto, não a IA nem gente. */
 const ATOR_DO_MENU = { type: "webhook_source", id: "menu-de-atendimento" } as const;
@@ -83,20 +85,31 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
       return (mensagem as unknown as { status?: string | null } | null)?.status !== "failed";
     },
 
-    async liberaPosse({ metadata }) {
-      // Só o dono da posse chega aqui (o perdedor nunca envia, logo nunca
-      // libera), então a escrita não precisa de condição: ela devolve a
-      // conversa ao `metadata` de antes, sem a chave do menu.
+    async liberaPosse() {
+      // O envio pode demorar. Retire só a chave do menu, sem desfazer o que
+      // outros gravaram nesse intervalo. A remoção continua sem condição.
+      let motivo: string;
+      let detail: string | undefined;
       try {
-        const { error } = await admin
-          .from("conversations")
-          .update({ metadata })
-          .eq("organization_id", entrada.organizationId)
-          .eq("id", entrada.conversationId);
-        return !error;
-      } catch {
-        return false;
+        const resultado = await patchDaConversa(admin, {
+          organizationId: entrada.organizationId,
+          conversationId: entrada.conversationId,
+          remover: [CHAVE_NO_METADATA],
+        });
+        if (resultado.ok) return true;
+        motivo = resultado.motivo;
+        if (resultado.motivo === "falha") detail = resultado.mensagem.slice(0, 160);
+      } catch (erro) {
+        motivo = "excecao";
+        detail = (erro instanceof Error ? erro.message : String(erro)).slice(0, 160);
       }
+      logger.warn("[menu-de-atendimento] posse não liberada após falha no envio", {
+        organization_id: entrada.organizationId,
+        conversation_id: entrada.conversationId,
+        motivo,
+        ...(detail !== undefined && { detail }),
+      });
+      return false;
     },
 
     async tomaPosse({ metadata, estadoDescartado, limite, carimboDescartado }) {
