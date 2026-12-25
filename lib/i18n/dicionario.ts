@@ -9055,6 +9055,9 @@ export const DICIONARIO: Traducoes = {
   "Redirecionando…": { es: "Redirigiendo…" },
   "Conectar com Nuvemshop": { es: "Conectar con Nuvemshop" },
   "Nuvemshop desconectada.": { es: "Nuvemshop desconectada." },
+  "A loja foi reconectada enquanto era desconectada. Confira a conexão e, se quiser, desconecte de novo.": {
+    es: "La tienda se volvió a conectar mientras se desconectaba. Revisa la conexión y, si quieres, desconéctala de nuevo.",
+  },
   "Desconectando…": { es: "Desconectando…" },
   "Nuvemshop conectada com sucesso.": { es: "Nuvemshop conectada con éxito." },
   "Sincroniza pedidos, produtos e clientes via OAuth + webhooks.": {

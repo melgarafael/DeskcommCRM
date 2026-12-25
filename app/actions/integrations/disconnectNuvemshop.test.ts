@@ -12,14 +12,19 @@
  *   2. o update grava o bytea vazio (`"\x"`, a coluna é NOT NULL) e
  *      `oauth_refresh_token_encrypted: null`, como o `store/redact` grava;
  *   3. a desconexão de uma loja sem conexão devolve `not_connected` e não
- *      grava nada.
+ *      grava nada;
+ *   4. quem reconecta enquanto os webhooks são removidos não perde o token novo:
+ *      a gravação é condicionada ao `last_sync_at` lido antes do inventário.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   passos: [] as string[],
   loja: null as { storeId: string; accessToken: string; webhookIds: number[] } | null,
-  linha: { id: "int-1" } as unknown,
+  /** A linha no "banco": o update só a alcança se todos os filtros casarem. */
+  linha: null as Record<string, unknown> | null,
+  /** O que acontece no banco enquanto os webhooks são removidos. */
+  duranteODesligamento: null as (() => void) | null,
   updates: [] as Array<Record<string, unknown>>,
   erroDoUpdate: null as { code: string; message: string } | null,
   desfecho: "ok" as "ok" | "falhou" | "nao_se_aplica",
@@ -64,6 +69,7 @@ vi.mock("@/lib/nuvemshop/webhooks-da-loja", () => ({
   }),
   desligarNuvemshop: vi.fn(async () => {
     h.passos.push("nuvemshop.desligar");
+    h.duranteODesligamento?.();
     return h.desfecho;
   }),
 }));
@@ -73,16 +79,32 @@ vi.mock("@/lib/supabase/admin", () => ({
     from(tabela: string) {
       if (tabela !== "tenant_integrations") throw new Error(`tabela inesperada: ${tabela}`);
       const b: Record<string, unknown> = {};
+      const filtros: Array<[string, unknown]> = [];
+      let gravar: Record<string, unknown> | null = null;
       b.select = () => b;
-      b.eq = () => b;
-      b.maybeSingle = async () => ({ data: h.linha, error: null });
+      b.eq = (coluna: string, valor: unknown) => {
+        // `= null` não casa com nada no Postgres; para isso existe o `is`.
+        filtros.push([coluna, valor === null ? Symbol("eq null") : valor]);
+        return b;
+      };
+      b.is = (coluna: string, valor: unknown) => {
+        filtros.push([coluna, valor]);
+        return b;
+      };
+      b.maybeSingle = async () => ({ data: h.linha ? { ...h.linha } : null, error: null });
       b.update = (valores: Record<string, unknown>) => {
         h.passos.push("tenant_integrations.update");
         h.updates.push(valores);
+        gravar = valores;
         return b;
       };
-      b.then = (r: (v: unknown) => unknown) =>
-        Promise.resolve({ data: null, error: h.erroDoUpdate }).then(r);
+      b.then = (r: (v: unknown) => unknown) => {
+        if (h.erroDoUpdate) return Promise.resolve({ data: null, error: h.erroDoUpdate }).then(r);
+        const linha = h.linha;
+        const casa = linha !== null && filtros.every(([c, v]) => linha[c] === v);
+        if (casa && gravar) h.linha = { ...linha, ...gravar };
+        return Promise.resolve({ data: casa ? [{ id: linha.id }] : [], error: null }).then(r);
+      };
       return b;
     },
   }),
@@ -91,11 +113,24 @@ vi.mock("@/lib/supabase/admin", () => ({
 import { desligarNuvemshop } from "@/lib/nuvemshop/webhooks-da-loja";
 import { disconnectNuvemshop } from "./disconnectNuvemshop";
 
+const ANTES = "2026-12-01T10:00:00+00:00";
+const DEPOIS = "2026-12-24T10:00:00+00:00";
+
+const linhaConectada = (lastSyncAt: string | null) => ({
+  id: "int-1",
+  organization_id: "org-1",
+  provider: "nuvemshop",
+  status: "healthy",
+  last_sync_at: lastSyncAt,
+  oauth_access_token_encrypted: "token-antigo",
+});
+
 describe("disconnectNuvemshop", () => {
   beforeEach(() => {
     h.passos.length = 0;
     h.loja = { storeId: "9", accessToken: "tok", webhookIds: [77] };
-    h.linha = { id: "int-1" };
+    h.linha = linhaConectada(ANTES);
+    h.duranteODesligamento = null;
     h.updates.length = 0;
     h.erroDoUpdate = null;
     h.desfecho = "ok";
@@ -174,5 +209,36 @@ describe("disconnectNuvemshop", () => {
 
     expect(resultado).toEqual({ ok: false, error: "db_error" });
     expect(h.auditado).toHaveLength(0);
+  });
+
+  it.each([
+    ["com data de conexão", ANTES],
+    ["sem data de conexão (null)", null],
+  ])("reconexão durante a remoção preserva o token novo: linha %s", async (_nome, lastSyncAt) => {
+    h.linha = linhaConectada(lastSyncAt);
+    // O que o callback do OAuth grava, entre a primeira leitura e a gravação final.
+    const reconectada = {
+      ...linhaConectada(DEPOIS),
+      oauth_access_token_encrypted: "token-novo",
+    };
+    h.duranteODesligamento = () => {
+      h.linha = reconectada;
+    };
+
+    const resultado = await disconnectNuvemshop();
+
+    expect(h.linha).toEqual(reconectada);
+    expect(resultado).toEqual({ ok: false, error: "reconnected" });
+    expect(h.auditado).toHaveLength(0);
+    // A tela é relida: ela ainda mostra a conexão de antes.
+    expect(h.revalidado).toEqual(["/app/integrations/nuvemshop"]);
+  });
+
+  it("linha sem data de conexão (null) é desconectada normalmente", async () => {
+    h.linha = linhaConectada(null);
+
+    expect(await disconnectNuvemshop()).toEqual({ ok: true });
+    expect(h.linha).toMatchObject({ status: "disconnected", oauth_access_token_encrypted: "\\x" });
+    expect(h.auditado).toHaveLength(1);
   });
 });
