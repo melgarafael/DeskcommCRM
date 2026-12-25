@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 
@@ -24,9 +24,17 @@ import type { Sugestao } from "@/lib/onboarding/sugerir-funil";
 export function QuadroClient({
   atual,
   sugestao,
+  organizacaoDaAba,
+  usuarioDaAba,
+  ocupado = false,
+  renderAssistente,
 }: {
   atual: QuadroAtual | null;
   sugestao: Sugestao;
+  organizacaoDaAba?: string;
+  usuarioDaAba?: string;
+  ocupado?: boolean;
+  renderAssistente?: (quadro: PropostaDeFunil, aoPropor: (novo: PropostaDeFunil) => void) => ReactNode;
 }) {
   const t = useT();
   const inicial: PropostaDeFunil =
@@ -35,6 +43,7 @@ export function QuadroClient({
   const [quadro, setQuadro] = useState<PropostaDeFunil>(inicial);
   const [origem, setOrigem] = useState<"ia" | "pacote">(sugestao.origem);
   const [trocando, setTrocando] = useState(false);
+  const [propostaInterna, setPropostaInterna] = useState(false);
   const [pending, startTransition] = useTransition();
 
   // Coluna sem nome é DESCARTADA por `normalizarProposta` — e descartar em
@@ -73,6 +82,7 @@ export function QuadroClient({
     const p = PACOTES.find((x) => x.id === id);
     if (!p) return;
     setQuadro(p.proposta);
+    setPropostaInterna(false);
     // A origem acompanha: o resumo do onboarding registra de onde o quadro veio,
     // e manter "ia" depois de a pessoa escolher outro seria registrar mentira.
     setOrigem("pacote");
@@ -80,14 +90,24 @@ export function QuadroClient({
   }
 
   return (
-    <div className="space-y-6">
+    <fieldset disabled={ocupado || pending} className="min-w-0 space-y-6">
+      {renderAssistente?.(quadro, (novo) => {
+        setQuadro(novo);
+        setOrigem("ia");
+        setTrocando(false);
+        setPropostaInterna(true);
+      })}
       {/*
         De onde veio o quadro. Quando a IA não respondeu, a pessoa PRECISA saber:
         ela acabou de configurar uma chave, e o silêncio aqui é a primeira pista
         de que ela não está funcionando — descoberta que, calada, só chegaria com
         o primeiro cliente real.
       */}
-      {sugestao.origem === "ia" ? (
+      {propostaInterna ? (
+        <p role="status" className="text-sm">
+          {t("Revise as colunas propostas pelo assistente e confirme em Usar este quadro.")}
+        </p>
+      ) : sugestao.origem === "ia" ? (
         <p className="rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm">
           {t(
             "Seu funcionário montou este quadro olhando o que você me contou sobre o negócio. Ajuste o que quiser.",
@@ -254,15 +274,18 @@ export function QuadroClient({
               const fd = new FormData();
               fd.set("quadro", JSON.stringify(quadro));
               fd.set("origem", origem);
+              if (organizacaoDaAba) fd.set("organizacao_da_aba", organizacaoDaAba);
+              if (usuarioDaAba) fd.set("usuario_da_aba", usuarioDaAba);
+              if (renderAssistente) fd.set("quadro_da_aba", JSON.stringify(atual));
               const res = await aplicarQuadro(fd);
               // Sucesso redireciona no servidor; só o desfecho ruim volta.
-              if (res && !res.ok) toast.error(res.erro);
+              if (res && !res.ok) toast.error(t(res.erro));
             })
           }
         >
           {pending ? t("Salvando...") : t("Usar este quadro")}
         </Button>
       </OnboardingActions>
-    </div>
+    </fieldset>
   );
 }
