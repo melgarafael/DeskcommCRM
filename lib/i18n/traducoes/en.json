@@ -1473,6 +1473,7 @@
   "Volume de texto por atendimento": "Text volume per conversation",
   "Custo máximo por atendimento (centavos)": "Maximum cost per conversation (cents)",
   "Mensagens anteriores que ele lê": "Previous messages it reads",
+  "A partir de {n} mensagens, o resumo automático da conversa pode rodar a cada resposta: são duas chamadas a mais ao modelo antes de responder, e a resposta demora mais. Só chegam a esse ponto as conversas com mensagens suficientes, porque o tamanho máximo do histórico também corta as mais antigas. Para evitar, use um número menor.": "From {n} messages on, the automatic conversation summary may run on every reply: that is two extra model calls before replying, and the reply takes longer. Only conversations with enough messages get there, because the maximum history size also cuts the oldest ones. To avoid it, use a lower number.",
   "Esperar antes de responder (segundos)": "Wait before replying (seconds)",
   "Pausa entre uma resposta e a próxima (segundos)": "Pause between one reply and the next (seconds)",
   "Vazio = sem pausa": "Empty = no pause",
