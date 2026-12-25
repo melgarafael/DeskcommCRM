@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { JanelaSelo } from "@/components/inbox/JanelaSelo";
 import { ChannelLogo } from "@/components/inbox/ChannelLogo";
-import { Phone, MagnifyingGlass, DotsThree, Pause, Archive, EyeSlash, UserCircle, UsersThree, Robot, Check, DownloadSimple, CalendarCheck, IdentificationCard } from "@/lib/ui/icons";
+import { Phone, MagnifyingGlass, DotsThree, Pause, Archive, EyeSlash, UserCircle, UsersThree, Robot, Check, DownloadSimple, CalendarCheck, IdentificationCard, CurrencyDollar } from "@/lib/ui/icons";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { NovaTarefaDaConversa } from "@/components/inbox/NovaTarefaDaConversa";
 import { useClaimConversation } from "@/hooks/inbox/useClaimConversation";
@@ -53,6 +53,7 @@ import { DialogoMoverParaFila, ItemMoverParaFila, podeMoverParaFila } from "@/co
 import { DialButton } from "@/components/voice/DialButton";
 import { VideoCallButton } from "@/components/inbox/VideoCallButton";
 import { ItemReservarServico, ReservarServicoNaConversa } from "@/components/agenda/ReservarServicoNaConversa";
+import { DialogoLinkDaMono } from "@/components/inbox/LinkDaMono";
 import { motivoDoContato } from "@/lib/inbox/motivo-do-envio-bloqueado";
 import type { ConversationWithContact } from "@/hooks/inbox/useConversationsRealtime";
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
@@ -222,6 +223,7 @@ export function ConversationHeader({
   // A folha de reserva segue o MESMO desenho do convite: o item do ⋯ só levanta
   // a bandeira, a folha mora fora do menu e o menu fecha como qualquer outro.
   const [reservaAberta, setReservaAberta] = useState(false);
+  const [linkDaMonoAberto, setLinkDaMonoAberto] = useState(false);
   // A FILA (#3876): o item do ⋯ só levanta a bandeira — o diálogo mora fora do
   // menu, pelo mesmo motivo do convite acima.
   const [filaAberta, setFilaAberta] = useState(false);
@@ -322,6 +324,9 @@ export function ConversationHeader({
   const podeExportar =
     (user.is_platform_admin && !user.support) ||
     (activeOrg != null && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent);
+  // Cobrança pelo monobank: só empresa ucraniana, papel de atendente, e não em grupo.
+  const podeCobrarPelaMono =
+    !conversation.is_group && activeOrg?.country === "UA" && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent;
   const marcarPessoal = useMarkPersonalContact(c?.id ?? "");
   const desmarcarPessoal = useUnmarkPersonalContact(c?.id ?? "");
 
@@ -898,6 +903,12 @@ export function ConversationHeader({
               </DropdownMenuItem>
             )}
             {podeReservar && <ItemReservarServico onSelect={() => setReservaAberta(true)} />}
+            {podeCobrarPelaMono && (
+              <DropdownMenuItem data-testid="link-da-mono" onSelect={() => setLinkDaMonoAberto(true)}>
+                <CurrencyDollar size={16} aria-hidden className="mr-2" />
+                {t("Link de pagamento monobank")}
+              </DropdownMenuItem>
+            )}
             {/* Vídeo: sem JITSI_SERVER_URL o componente devolve `null` e o item
                 não existe — o menu não promete o que a instalação não tem. */}
             <VideoCallButton
@@ -1156,6 +1167,14 @@ export function ConversationHeader({
           filaAtual={conversation.sector_id ?? null}
           aberto
           onAbertoChange={setFilaAberta}
+        />
+      )}
+      {podeCobrarPelaMono && (
+        <DialogoLinkDaMono
+          key={conversation.id}
+          conversationId={conversation.id}
+          aberto={linkDaMonoAberto}
+          onAbertoChange={setLinkDaMonoAberto}
         />
       )}
       {podeReservar && c?.id && activeOrg && (

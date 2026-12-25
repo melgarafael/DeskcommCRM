@@ -15,7 +15,12 @@
  * 5. Só então o corpo é interpretado, e o único efeito é `confirmarPagamento`,
  *    que confere o VALOR e é compare-and-set.
  *
- * ─── O que o aviso NÃO faz ──────────────────────────────────────────────────
+ * ─── monobank ────────────────────────────────────────────────────────────────
+ *
+ * Depois do segredo da URL, o caminho é outro (`processarAvisoDaMono`): confere
+ * o `X-Sign` sobre os bytes do corpo e RELÊ a fatura no banco antes de marcar.
+ *
+ * ─── O que o aviso da InfinitePay NÃO faz ──────────────────────────────────────────────────
  *
  * Não relê o pagamento na API do provedor (`payment_check`): isso exige
  * credencial, que este degrau não tem. Doc 232 (A): o "pago" sem releitura vale
@@ -55,7 +60,8 @@ import {
   PARAMETRO_DO_TOKEN_NA_URL,
   verificarOrigem,
 } from "@/lib/pagamentos/assinatura";
-import { confirmarPagamento, lerRecebimentoDoAviso } from "@/lib/pagamentos/confirmar";
+import { confirmarPagamento, lerRecebimentoDoAviso, type ResultadoDaConfirmacao } from "@/lib/pagamentos/confirmar";
+import { processarAvisoDaMono } from "@/lib/pagamentos/monobank-cobranca";
 import {
   EVENTOS_QUE_ENCERRAM,
   EVENTOS_QUE_PAGAM,
@@ -125,7 +131,8 @@ export async function POST(req: NextRequest, ctx: Contexto) {
 
   const recebido = await lerCorpoComTeto(req, LIMITE_DO_CORPO, { requestId, acimaDoTeto: "Aviso grande demais." });
   if (!recebido.ok) return recebido.response;
-  const corpo = await recebido.corpo.text();
+  const bytes = Buffer.from(await recebido.corpo.arrayBuffer());
+  const corpo = bytes.toString("utf8");
 
   // Lidos por NOME: o provedor devolve os parâmetros em ordem que muda.
   const recebimentoId = req.nextUrl.searchParams.get(PARAMETRO_DO_RECEBIMENTO_NA_URL);
@@ -159,6 +166,21 @@ export async function POST(req: NextRequest, ctx: Contexto) {
     return fail("unauthorized", "Aviso não reconhecido.", 401, { requestId });
   }
   const recebimento = lido.recebimento;
+
+  if (provedor === "monobank") {
+    const aviso = await processarAvisoDaMono(admin, recebimento, bytes, req.headers.get("x-sign"));
+    if (aviso.efeito === "assinatura_invalida") {
+      logger.warn("[pagamentos.webhook] aviso recusado", { provedor, motivo: aviso.efeito });
+      return fail("unauthorized", "Aviso não reconhecido.", 401, { requestId });
+    }
+    if (aviso.efeito === "indisponivel") {
+      // 500 e o banco reentrega.
+      return fail("internal_error", "Não foi possível conferir o pagamento.", 500, { requestId });
+    }
+    if (aviso.efeito === "ignorado") return ok({ ignorado: true }, { requestId });
+    if (aviso.efeito === "encerrado") return ok({ encerrado: true, status: aviso.status }, { requestId });
+    return responderConfirmacao(aviso.resultado, provedor, requestId);
+  }
 
   let json: unknown;
   try {
@@ -220,6 +242,10 @@ export async function POST(req: NextRequest, ctx: Contexto) {
     valorAvisadoCents: typeof valorAvisado === "number" && Number.isInteger(valorAvisado) ? valorAvisado : null,
     quando: new Date(),
   });
+  return responderConfirmacao(r, provedor, requestId);
+}
+
+async function responderConfirmacao(r: ResultadoDaConfirmacao, provedor: string, requestId: string) {
   if (!r.ok) {
     // 500 e o provedor reentrega. Nada foi marcado (ou foi marcado e a
     // reentrega é inofensiva, pelo compare-and-set).

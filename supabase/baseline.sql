@@ -91498,7 +91498,9 @@ begin
     add constraint tenant_integrations_provider_check check (provider in (
       'nuvemshop', 'vtex', 'shopify', 'loja_integrada',
       -- (migration 9760, #5853) o conector nativo da Yampi.
-      'yampi'
+      'yampi',
+      -- (migration 9801) a conta monobank da empresa ucraniana.
+      'monobank'
     ));
 end
 $baseline_9714$;
