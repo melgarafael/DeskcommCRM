@@ -1097,11 +1097,18 @@ describe("a opção que leva à fila de um setor", () => {
   });
 });
 
-describe.each(["falha", "nao_casou"] as const)("escrita do menu: %s", (motivo) => {
-  const recusar: DbOpts["rpcResult"] = (nome) =>
-    nome === FUNCAO_DO_PATCH
-      ? { data: null, error: motivo === "falha" ? { message: "escrita recusada" } : null }
-      : null;
+describe.each(["falha", "nao_casou", "excecao"] as const)("escrita do menu: %s", (motivo) => {
+  const mensagem = "escrita recusada pelo banco".padEnd(160, "!") + "fora do limite";
+  const recusar: DbOpts["rpcResult"] = (nome) => {
+    if (nome !== FUNCAO_DO_PATCH) return null;
+    if (motivo === "excecao") throw new Error(mensagem);
+    return { data: null, error: motivo === "falha" ? { message: mensagem } : null };
+  };
+
+  function conferirDetalhe(contexto: unknown) {
+    if (motivo === "nao_casou") expect(contexto).not.toHaveProperty("detail");
+    else expect(contexto).toHaveProperty("detail", mensagem.slice(0, 160));
+  }
 
   it("repetição sem gravação cai para humano uma vez, mesmo se falhar ao concluir", async () => {
     const registro = db({ metadata: ESPERANDO, rpcResult: recusar });
@@ -1118,6 +1125,7 @@ describe.each(["falha", "nao_casou"] as const)("escrita do menu: %s", (motivo) =
       expect.stringContaining("NÃO gravado"),
       expect.objectContaining({ motivo }),
     );
+    for (const [, contexto] of vi.mocked(logger.error).mock.calls) conferirDetalhe(contexto);
     expect(despachouIA(registro)).toBe(false);
   });
 
@@ -1133,6 +1141,7 @@ describe.each(["falha", "nao_casou"] as const)("escrita do menu: %s", (motivo) =
       expect.stringContaining("posse não liberada"),
       expect.objectContaining({ motivo }),
     );
+    for (const [, contexto] of vi.mocked(logger.warn).mock.calls) conferirDetalhe(contexto);
     expect(triggerHandoff).not.toHaveBeenCalled();
     expect(despachouIA(registro)).toBe(true);
   });

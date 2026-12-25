@@ -102,6 +102,7 @@ async function gravarNoMeio(gravar: Record<string, unknown>) {
 }
 
 async function ligarModo() {
+  // Simulamos só a escrita da chave. Na tela, o atendente precisa assumir a conversa antes.
   const r = await patchDaConversa(banco, {
     organizationId: org,
     conversationId: conversa,
