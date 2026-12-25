@@ -31,6 +31,12 @@ export type ChannelProvider =
    */
   | "telegram"
   /**
+   * Chat do vendedor da OLX (#2927). Também entra com o TIPO: a OLX endereça por
+   * thread/conta de vendedor (`olx_seller_id`), não por telefone nem por
+   * `chat_id`. Canal opcional da instalação — nasce desligado.
+   */
+  | "olx"
+  /**
    * SMS (#4415). O provider é o FORNECEDOR (como `waha` e `datafy`), não o
    * canal: a conversa que ele abre é do canal sms (sem aspas aqui: o teste
    * de vocabulário lê as aspas deste bloco como provider), e um segundo

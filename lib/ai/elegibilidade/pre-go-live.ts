@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { CANAIS_DE_CONVERSA } from "@/lib/channels/canais-de-conversa";
 import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-variants";
+import { CANAIS_DE_CONVERSA } from "@/lib/channels/canais-de-conversa";
 import { parseDialablePhone } from "@/lib/messaging/contact-card";
 
 /**
