@@ -24,6 +24,8 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/hooks/i18n/useT";
+import { usePaisDaOrgAtiva } from "@/hooks/auth/AuthProvider";
+import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { CamposDoVinculo, VINCULO_VAZIO, type Vinculo } from "@/components/crm-b2b/CamposDoVinculo";
 
 interface EmpresaEscolhida {
@@ -44,6 +46,7 @@ function CampoEmpresa({
   onChange: (v: EmpresaEscolhida | null) => void;
 }) {
   const t = useT();
+  const registro = perfilDoPais(usePaisDaOrgAtiva()).empresa.registro;
   const [busca, setBusca] = useState("");
   const [opcoes, setOpcoes] = useState<EmpresaEscolhida[]>([]);
 
@@ -91,7 +94,9 @@ function CampoEmpresa({
       <Input
         value={busca}
         onChange={(e) => setBusca(e.target.value)}
-        placeholder={t("Buscar empresa por nome ou CNPJ")}
+        placeholder={
+          registro ? t("Buscar empresa por nome ou ЄДРПОУ") : t("Buscar empresa por nome ou CNPJ")
+        }
         autoComplete="new-password"
       />
       {opcoes.length > 0 ? (

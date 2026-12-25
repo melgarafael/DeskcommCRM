@@ -12,6 +12,7 @@ import { NovoContato, type ContatoInicial } from "@/components/crm-b2b/NovoConta
 import { JuntarEmailAoContato } from "@/components/crm-b2b/JuntarEmailAoContato";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
+import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { telefoneOuEmail } from "@/components/crm-b2b/telefone-ou-email";
@@ -40,6 +41,7 @@ function opcaoDeContato(linha: Record<string, unknown>): Opcao {
 export function PersonDetailClient({ id }: { id: string }) {
   const t = useT();
   const { user, activeOrg } = useAuth();
+  const registro = perfilDoPais(activeOrg?.country).empresa.registro;
   const [data, setData] = useState<{
     person: Record<string, unknown>;
     companies: Array<Record<string, unknown>>;
@@ -345,7 +347,9 @@ export function PersonDetailClient({ id }: { id: string }) {
         endpoint="/api/v1/companies"
         mapear={opcaoDeEmpresa}
         ocultar={empresasLigadas}
-        placeholder={t("Buscar empresa por nome ou CNPJ")}
+        placeholder={
+          registro ? t("Buscar empresa por nome ou ЄДРПОУ") : t("Buscar empresa por nome ou CNPJ")
+        }
         rotuloConfirmar={t("Adicionar")}
         onConfirmar={ligarEmpresa}
       >

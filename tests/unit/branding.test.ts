@@ -480,7 +480,7 @@ const HOST_EM_URL = /https?:\/\/([a-z0-9][a-z0-9.-]*\.[a-z]{2,})/gi;
  *    esconde host nenhum.
  */
 const HOST_NU_EM_STRING =
-  /["'`](?:https?:\/\/)?((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com\.br|com|net|org|io|app|dev|ai|co|cloud|br|me|tv|edu|gov|info|xyz|site|online|shop|store))(?![a-z0-9_-])/gi;
+  /["'`](?:https?:\/\/)?((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com\.br|gov\.ua|com\.ua|com|net|org|io|app|dev|ai|co|cloud|br|me|tv|edu|gov|info|xyz|site|online|shop|store))(?![a-z0-9_-])/gi;
 
 /**
  * Host que não é terceiro porque não resolve para ninguém: TLD reservado para
@@ -1270,6 +1270,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "site oficial da Comissão Nacional de Proteção de Dados, a autoridade de controlo portuguesa (`autoridadeDeSupervisao` do perfil PT em lib/legal/perfil-do-pais.ts). Sai impresso no relatório de acesso do titular, alínea f) do art. 15.º, n.º 1 (#2354). O código nunca chama o host — quem o visita é o titular que vai reclamar —, e trocá-lo pelo domínio do revendedor mandaria a reclamação para quem é reclamado.",
   },
+  "www.ombudsman.gov.ua": {
+    categoria: "AUTORIDADE",
+    motivo:
+      "site oficial do Уповноважений з прав людини, a autoridade ucraniana de proteção de dados (`autoridadeDeSupervisao` do perfil UA em lib/legal/perfil-do-pais.ts). Sai impresso no relatório de acesso do titular; o código nunca chama o host.",
+  },
   "deskcomm.app": {
     categoria: "PROTOCOLO",
     motivo:
@@ -1670,6 +1675,8 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // AUTORIDADE, porque não é painel, amostra nem plataforma: é o endereço
       // a que a lei manda o titular ir. País novo com lei revisada traz a sua.
       "www.cnpd.pt",
+      // A autoridade ucraniana, pelo mesmo motivo (perfil UA).
+      "www.ombudsman.gov.ua",
       // Decisão escrita (#5756): o leitor de comentários do YouTube aceita o
       // link do vídeo como a pessoa o copia, e estas são formas reais desse
       // link. O código só compara o host para extrair o id do vídeo; quem fala

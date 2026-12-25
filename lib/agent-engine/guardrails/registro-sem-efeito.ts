@@ -39,6 +39,7 @@
  * coberto, e só isso mais as paráfrases diretas do mesmo tempo verbal.
  */
 
+import { afirmaRegistroUk } from "./ucraniano";
 /**
  * As escritas que REGISTRAM o interesse do cliente — a família que o gate consulta no
  * predicado único. Lista curta e explícita DE PROPÓSITO: cada nome aqui é uma ferramenta cujo
@@ -171,5 +172,5 @@ function algumaAfirmacao(text: string, padrao: Padrao): boolean {
 export function detectarAfirmacaoDeRegistro(body: string): boolean {
   if (body.trim() === "") return false;
   const text = normalize(body);
-  return PATTERNS_GLOBAIS.some((padrao) => algumaAfirmacao(text, padrao));
+  return PATTERNS_GLOBAIS.some((padrao) => algumaAfirmacao(text, padrao)) || afirmaRegistroUk(body);
 }

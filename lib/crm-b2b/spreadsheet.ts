@@ -18,7 +18,7 @@ const ALIASES: Record<string, string[]> = {
   company_name: ["empresa", "company", "company_name", "nome da empresa", "razao", "razão social"],
   legal_name: ["razao social", "razão social", "legal_name", "razao_social"],
   trade_name: ["nome fantasia", "fantasia", "trade_name", "nome_fantasia"],
-  cnpj: ["cnpj"],
+  cnpj: ["cnpj", "єдрпоу", "код єдрпоу", "рнокпп", "іпн"],
   person_name: ["pessoa", "decisor", "contato", "nome", "person", "person_name", "nome do contato"],
   job_title: ["cargo", "job_title", "função", "funcao", "titulo"],
   phone: ["telefone", "phone", "celular", "whatsapp", "fone"],
