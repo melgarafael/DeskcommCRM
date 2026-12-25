@@ -264,6 +264,28 @@ describe("consulta acima do teto de 500 horários (#7048)", () => {
     expect(resultado.candidates.at(-1)?.starts_at).toBe("2026-11-04T14:30:00.000Z");
   });
 
+  it("a recusa do período acima de 62 dias fica de pé antes de qualquer consulta (#7048)", async () => {
+    vi.mocked(googleRpc).mockImplementation(linhasDaPrevia);
+
+    // 63 dias: acima do teto do período inteiro, avaliado em candidatosDiaADia.
+    await expect(consultarServico({} as SupabaseClient, ORG, gradeCheia,
+      { de: new Date("2026-11-02T03:00:00.000Z"), ate: new Date("2027-01-04T03:00:00.000Z"), agora }))
+      .rejects.toThrow("Período ou fuso inválido.");
+    // A recusa acontece antes de qualquer chamada ao banco.
+    expect(googleRpc).not.toHaveBeenCalled();
+  });
+
+  it("na borda do teto, 62 dias fechados passam (#7048)", async () => {
+    vi.mocked(googleRpc).mockImplementation(linhasDaPrevia);
+
+    // De 02/11 a 03/01 são 62 dias exatos: a trava é `>` e não recusa.
+    const resultado = await consultarServico({} as SupabaseClient, ORG, gradeCheia,
+      { de: new Date("2026-11-02T03:00:00.000Z"), ate: new Date("2027-01-03T03:00:00.000Z"), agora });
+
+    expect(resultado.candidates.length).toBeGreaterThan(0);
+    expect(googleRpc).toHaveBeenCalled();
+  });
+
   it("com salas e mês cheio, cada sala consulta em blocos e a junção segue alinhada", async () => {
     const comSalas: DadosDoServico = {
       ...gradeCheia,

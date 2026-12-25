@@ -139,7 +139,9 @@ export async function consultarServico(
 
 /** As prévias cruas do serviço, na ordem de `candidates` (uma linha por horário).
  * Cada chamada leva no máximo `TETO_DA_PREVIA` horários: os blocos voltam na
- * ordem de `candidates`, e a resposta reunida é a mesma de uma chamada só. */
+ * ordem de `candidates`, e a resposta reunida é a mesma de uma chamada só.
+ * Os blocos de um mesmo caminho vão EM SEQUÊNCIA (#7048): no máximo uma
+ * chamada pesada por lugar por vez — lugares seguem em paralelo. */
 async function previasDoServico(
   db: SupabaseClient, organizationId: string, service: DadosDoServico,
   candidates: CandidatoDoServico[],
@@ -157,8 +159,10 @@ async function previasDoServico(
     }));
 
   if (params.spaceId) {
-    // Com lugar pedido, chamadas só com p_space (o comportamento de hoje, em blocos).
-    const porBloco = await Promise.all(blocos.map((bloco) => previaDoBloco(bloco, params.spaceId ?? null)));
+    // Com lugar pedido, chamadas só com p_space (o comportamento de hoje, em
+    // blocos — um depois do outro, para não empilhar chamadas pesadas).
+    const porBloco: unknown[][] = [];
+    for (const bloco of blocos) porBloco.push(await previaDoBloco(bloco, params.spaceId ?? null));
     return z.array(disponibilidadeDoServicoSchema).parse(porBloco.flat());
   }
 
@@ -166,15 +170,20 @@ async function previasDoServico(
   // As prévias voltam na mesma ordem de `p_starts` (isto é, a ordem de candidates).
   if (lugares.length > 0) {
     const porLugar: unknown[][] = await Promise.all(lugares.map(async (lugar) => {
-      const porBloco = await Promise.all(blocos.map((bloco) => previaDoBloco(bloco, lugar.id)));
+      // Os blocos de um lugar vão EM SEQUÊNCIA (#7048): lugares em paralelo,
+      // mas no máximo uma chamada pesada por lugar por vez — seis lugares e
+      // dois blocos não podem virar doze chamadas ao mesmo tempo.
+      const porBloco: unknown[][] = [];
+      for (const bloco of blocos) porBloco.push(await previaDoBloco(bloco, lugar.id));
       return porBloco.flat();
     }));
     const availability = juncaoPreviasPorLugar(candidates, porLugar, lugares);
     return z.array(disponibilidadeDoServicoSchema).parse(availability);
   }
 
-  // Sem lugar: blocos sem p_space (igual a hoje).
-  const porBloco = await Promise.all(blocos.map((bloco) => previaDoBloco(bloco, null)));
+  // Sem lugar: blocos sem p_space (igual a hoje), um depois do outro.
+  const porBloco: unknown[][] = [];
+  for (const bloco of blocos) porBloco.push(await previaDoBloco(bloco, null));
   return z.array(disponibilidadeDoServicoSchema).parse(porBloco.flat());
 }
 
