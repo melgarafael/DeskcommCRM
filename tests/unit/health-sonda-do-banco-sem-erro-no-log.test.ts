@@ -14,7 +14,7 @@ import { NextRequest } from "next/server";
  *
  * ─── O que este arquivo prova ───────────────────────────────────────────────
  *
- * A pergunta vai à `fn_health_ping()` (migration 7040) e a leitura antiga de
+ * A pergunta vai à `fn_health_ping()` (migration 9810) e a leitura antiga de
  * `organizations` NÃO acontece numa instalação em dia — é ela que deixava o
  * erro no log. E o socorro é PRECISO: só o 404 PGRST202 (função que ainda não
  * chegou) reabre a pergunta antiga; outro 404 — um proxy respondendo no lugar

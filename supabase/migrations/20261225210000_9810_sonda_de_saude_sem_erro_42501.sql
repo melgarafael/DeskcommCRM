@@ -1,6 +1,6 @@
 -- manifest: **A sonda de saúde pergunta à `fn_health_ping()` e não deixa mais erro 42501 no log do Postgres.** Função mínima SECURITY INVOKER (`select true`), EXECUTE só a `anon`, para a rota `/api/v1/health` pingar o banco sem atravessar a política que chama `fn_user_org_ids()` — que o `anon` não pode executar de propósito.
 --
--- 7040: sonda de saúde (/api/v1/health) sem deixar erro no log do Postgres
+-- 9810: sonda de saúde (/api/v1/health) sem deixar erro no log do Postgres
 --
 -- Issue #7040. A sonda do `/api/v1/health` perguntava a `organizations`: a
 -- política `orgs_select` chama `fn_user_org_ids()`, e a 0108 tira de `anon`

@@ -177,7 +177,7 @@ async function checkSupabase(): Promise<Check> {
     // Ping leve via REST com anon key — não precisa de service_role pra health check.
     // Se chegar 200 (JSON) ou 401/403, conexão e API key estão OK.
     const key = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    // A PERGUNTA VAI À `fn_health_ping()` (migration 7040), e não a uma tabela.
+    // A PERGUNTA VAI À `fn_health_ping()` (migration 9810), e não a uma tabela.
     //
     // A leitura antiga de `organizations` passava pela política `orgs_select`,
     // que chama `fn_user_org_ids()` — e o baseline tira de `anon` o EXECUTE
@@ -234,7 +234,7 @@ async function checkSupabase(): Promise<Check> {
         redirect: "manual",
       }),
     );
-    // INSTALAÇÃO QUE AINDA NÃO RODOU A MIGRATION 7040: a função não existe e o
+    // INSTALAÇÃO QUE AINDA NÃO RODOU A MIGRATION 9810: a função não existe e o
     // PostgREST responde 404 PGRST202. A sonda não pode trocar "banco no ar"
     // por "down" por causa de SQL que não chegou — quem supre o Supabase na
     // nuvem roda a migration na mão, e a mesma atualização que trouxe esta

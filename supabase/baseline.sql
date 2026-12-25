@@ -322,17 +322,6 @@ end$$;
 ALTER FUNCTION "public"."fn_encrypt_oauth"("plaintext" "text") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."fn_health_ping"() RETURNS boolean
-    LANGUAGE "sql" STABLE SECURITY INVOKER
-    SET "search_path" TO ''
-    AS $$
-  select true;
-$$;
-
-
-ALTER FUNCTION "public"."fn_health_ping"() OWNER TO "postgres";
-
-
 CREATE OR REPLACE FUNCTION "public"."fn_is_platform_admin"() RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -4425,13 +4414,6 @@ GRANT ALL ON FUNCTION "public"."fn_emit_message_event"() TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."fn_encrypt_oauth"("plaintext" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."fn_encrypt_oauth"("plaintext" "text") TO "service_role";
-
-
-
-REVOKE ALL ON FUNCTION "public"."fn_health_ping"() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION "public"."fn_health_ping"() TO "postgres";
-GRANT EXECUTE ON FUNCTION "public"."fn_health_ping"() TO "anon";
-GRANT EXECUTE ON FUNCTION "public"."fn_health_ping"() TO "service_role";
 
 
 
@@ -101106,8 +101088,8 @@ begin
 end $$;
 revoke execute on function public.fn_organizacao_da_linha_so_pelo_servidor() from public, anon, authenticated, service_role;
 
--- ---- a sonda de saúde pergunta à fn_health_ping (migration 7040) ----
--- Espelho da 7040 (o porquê — a sonda do /api/v1/health e o 42501 a cada consulta
+-- ---- a sonda de saúde pergunta à fn_health_ping (migration 9810) ----
+-- Espelho da 9810 (o porquê — a sonda do /api/v1/health e o 42501 a cada consulta
 -- do anon — está no cabeçalho dela). Cria função: por isso fica ANTES da VARREDURA
 -- anon. SECURITY INVOKER, então a varredura nem a alcança; o par de revokes e o
 -- grant ao anon são os mesmos da migration, para o install e a cadeia chegarem ao
