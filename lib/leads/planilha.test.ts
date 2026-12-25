@@ -192,3 +192,23 @@ describe("lerPlanilhaDeLeads — planilha em espanhol", () => {
     });
   });
 });
+
+describe("lerPlanilhaDeLeads — o número da linha é o do arquivo", () => {
+  it("linha em branco no meio não desloca o número do erro nem o do negócio", () => {
+    const resultado = lerPlanilhaDeLeads(
+      ["titulo;valor", "Negócio A;12,00", "", ";;", "Negócio B;abc", "Negócio C;5,00"].join("\n"),
+    );
+    if ("erro" in resultado) throw new Error(`planilha recusada: ${resultado.erro}`);
+    expect(resultado.erros.map((e) => e.linha)).toEqual([5]);
+    expect(resultado.leads.map((l) => [l.linha, l.title])).toEqual([
+      [2, "Negócio A"],
+      [6, "Negócio C"],
+    ]);
+  });
+
+  it("linhas em branco antes do cabeçalho também contam", () => {
+    const resultado = lerPlanilhaDeLeads("\n;;\ntitulo;valor\nNegócio A;abc\n");
+    if ("erro" in resultado) throw new Error(`planilha recusada: ${resultado.erro}`);
+    expect(resultado.erros.map((e) => e.linha)).toEqual([4]);
+  });
+});

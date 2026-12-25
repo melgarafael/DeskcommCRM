@@ -118,10 +118,11 @@ export function lerPlanilhaDeLeads(
   const _t = t || ((x) => x);
   const csv = lerCsvDeImportacao(conteudo);
   if (csv.erro !== undefined) return { erro: _t(csv.erro) };
-  const linhas = csv.linhas.map(({ cells }) => cells).filter((l) => l.some((c) => c.trim() !== ""));
+  // `rowNumber` nasce antes de a linha em branco sair: é o número que a pessoa vê no arquivo.
+  const linhas = csv.linhas.filter(({ cells }) => cells.some((c) => c.trim() !== ""));
   if (linhas.length === 0) return { erro: _t("A planilha está vazia.") };
 
-  const cabecalho = linhas[0]!;
+  const cabecalho = linhas[0]!.cells;
   const mapa = new Map<number, string>();
   const colunasIgnoradas: string[] = [];
   cabecalho.forEach((titulo, i) => {
@@ -146,8 +147,7 @@ export function lerPlanilhaDeLeads(
   const erros: ErroDaLinha[] = [];
 
   for (let i = 1; i < linhas.length; i += 1) {
-    const bruto = linhas[i]!;
-    const numeroNaPlanilha = i + 1;
+    const { cells: bruto, rowNumber: numeroNaPlanilha } = linhas[i]!;
     const valor = (campo: string): string => {
       for (const [idx, c] of mapa) if (c === campo) return (bruto[idx] ?? "").trim();
       return "";
