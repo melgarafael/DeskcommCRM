@@ -89,6 +89,7 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
       // O envio pode demorar. Retire só a chave do menu, sem desfazer o que
       // outros gravaram nesse intervalo. A remoção continua sem condição.
       let motivo: string;
+      let detail: string | undefined;
       try {
         const resultado = await patchDaConversa(admin, {
           organizationId: entrada.organizationId,
@@ -97,13 +98,16 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
         });
         if (resultado.ok) return true;
         motivo = resultado.motivo;
-      } catch {
+        if (resultado.motivo === "falha") detail = resultado.mensagem.slice(0, 160);
+      } catch (erro) {
         motivo = "excecao";
+        detail = (erro instanceof Error ? erro.message : String(erro)).slice(0, 160);
       }
       logger.warn("[menu-de-atendimento] posse não liberada após falha no envio", {
         organization_id: entrada.organizationId,
         conversation_id: entrada.conversationId,
         motivo,
+        ...(detail !== undefined && { detail }),
       });
       return false;
     },

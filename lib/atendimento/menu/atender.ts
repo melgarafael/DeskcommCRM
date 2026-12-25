@@ -497,6 +497,7 @@ export async function atenderMenuSemIa(
    */
   const gravarEstado = async (novo: EstadoDoMenu): Promise<boolean> => {
     let motivo: string;
+    let detail: string | undefined;
     try {
       const resultado = await patchDaConversa(admin, {
         organizationId: entrada.organizationId,
@@ -505,13 +506,16 @@ export async function atenderMenuSemIa(
       });
       if (resultado.ok) return true;
       motivo = resultado.motivo;
-    } catch {
+      if (resultado.motivo === "falha") detail = erroCurto(resultado.mensagem);
+    } catch (erro) {
       motivo = "excecao";
+      detail = erroCurto(erro);
     }
     log.error("[menu-de-atendimento] estado do menu NÃO gravado", {
       organization_id: entrada.organizationId,
       conversation_id: entrada.conversationId,
       motivo,
+      ...(detail !== undefined && { detail }),
     });
     return false;
   };
