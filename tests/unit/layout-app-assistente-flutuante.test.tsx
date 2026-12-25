@@ -1,5 +1,7 @@
 import { isValidElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+// Carrega a árvore junto com o arquivo. Cada caso mede a execução com seu próprio acesso.
+import AppLayout from "@/app/app/layout";
 
 // A promessa do #6111 é "empresa sem o módulo não vê nada": a janela flutuante
 // só monta com a capacidade ligada, papel manager+ e sessão que não é só
@@ -64,7 +66,6 @@ function montaAssistente(no: ReactNode): boolean {
 }
 
 async function layout() {
-  const { default: AppLayout } = await import("@/app/app/layout");
   return montaAssistente(await AppLayout({ children: null }));
 }
 

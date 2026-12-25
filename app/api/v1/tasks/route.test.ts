@@ -14,6 +14,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
+import { GET as listarTarefas } from "./route";
 import { fail } from "@/lib/api/wrappers";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { requireRole } from "@/lib/auth/require-role";
@@ -104,12 +105,28 @@ beforeEach(() => {
   vi.mocked(checkRateLimit).mockResolvedValue({ allowed: true } as never);
 });
 
+it("relê somente a tarefa pedida na organização da sessão e rejeita ID inválido", async () => {
+  sessaoOk();
+  const resultado = await listarTarefas(req("GET", "/api/v1/tasks?id=" + CHAVE));
+  expect(resultado.status).toBe(200);
+  expect(listarTarefasHandler).toHaveBeenCalledWith(
+    FAKE_SESSION_CLIENT,
+    expect.objectContaining({ organization_id: ORG_ID }),
+    expect.objectContaining({ id: CHAVE }),
+  );
+  const invalido = await listarTarefas(req("GET", "/api/v1/tasks?id=invalido"));
+  expect(invalido.status).toBe(422);
+  expect(listarTarefasHandler).toHaveBeenCalledTimes(1);
+});
+
 describe("#4516 — GET /api/v1/tasks aceita Bearer com `mcp:read`", () => {
   it("token sem `mcp:read` → 403, handler não roda", async () => {
     tokenOk(["mcp:write"]);
     const { GET } = await import("./route");
 
-    const res = await GET(req("GET", "/api/v1/tasks", undefined, { authorization: "Bearer dsk_a_b" }));
+    const res = await GET(
+      req("GET", "/api/v1/tasks", undefined, { authorization: "Bearer dsk_a_b" }),
+    );
 
     expect(res.status).toBe(403);
     expect(listarTarefasHandler).not.toHaveBeenCalled();
@@ -119,7 +136,9 @@ describe("#4516 — GET /api/v1/tasks aceita Bearer com `mcp:read`", () => {
     tokenOk(["tasks:read"]);
     const { GET } = await import("./route");
 
-    const res = await GET(req("GET", "/api/v1/tasks", undefined, { authorization: "Bearer dsk_a_b" }));
+    const res = await GET(
+      req("GET", "/api/v1/tasks", undefined, { authorization: "Bearer dsk_a_b" }),
+    );
 
     expect(res.status).toBe(403);
     expect(listarTarefasHandler).not.toHaveBeenCalled();
@@ -204,7 +223,9 @@ describe("#4516 — POST /api/v1/tasks aceita Bearer com `mcp:write`", () => {
     tokenOk(["mcp:read"]);
     const { POST } = await import("./route");
 
-    const res = await POST(req("POST", "/api/v1/tasks", CORPO, { authorization: "Bearer dsk_a_b" }));
+    const res = await POST(
+      req("POST", "/api/v1/tasks", CORPO, { authorization: "Bearer dsk_a_b" }),
+    );
 
     expect(res.status).toBe(403);
     expect(criarTarefaHandler).not.toHaveBeenCalled();
@@ -214,7 +235,9 @@ describe("#4516 — POST /api/v1/tasks aceita Bearer com `mcp:write`", () => {
     tokenOk(["tasks:write"]);
     const { POST } = await import("./route");
 
-    const res = await POST(req("POST", "/api/v1/tasks", CORPO, { authorization: "Bearer dsk_a_b" }));
+    const res = await POST(
+      req("POST", "/api/v1/tasks", CORPO, { authorization: "Bearer dsk_a_b" }),
+    );
 
     expect(res.status).toBe(403);
     expect(criarTarefaHandler).not.toHaveBeenCalled();
@@ -264,7 +287,9 @@ describe("#4516 — POST /api/v1/tasks aceita Bearer com `mcp:write`", () => {
     } as never);
     const { POST } = await import("./route");
 
-    const res = await POST(req("POST", "/api/v1/tasks", CORPO, { authorization: "Bearer dsk_a_b" }));
+    const res = await POST(
+      req("POST", "/api/v1/tasks", CORPO, { authorization: "Bearer dsk_a_b" }),
+    );
 
     expect(res.status).toBe(403);
     expect(requireRole).not.toHaveBeenCalled();
@@ -276,7 +301,9 @@ describe("#4516 — POST /api/v1/tasks aceita Bearer com `mcp:write`", () => {
     );
     const { POST } = await import("./route");
 
-    const res = await POST(req("POST", "/api/v1/tasks", CORPO, { authorization: "Bearer dsk_x_y" }));
+    const res = await POST(
+      req("POST", "/api/v1/tasks", CORPO, { authorization: "Bearer dsk_x_y" }),
+    );
 
     expect(res.status).toBe(401);
     expect(criarTarefaHandler).not.toHaveBeenCalled();

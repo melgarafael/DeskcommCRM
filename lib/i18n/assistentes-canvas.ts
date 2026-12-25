@@ -1,4 +1,13 @@
 export const TEXTOS_ASSISTENTES_CANVAS = {
+  "Revisão cancelada.": { es: "Revisión cancelada.", en: "Review canceled." },
+  "Revisar tarefa": { es: "Revisar tarea", en: "Review task" },
+  "Revise a tarefa antes de salvar.": { es: "Revisa la tarea antes de guardarla.", en: "Review the task before saving." },
+  "Tarefa conferida após salvar.": { es: "Tarea verificada después de guardarla.", en: "Task verified after saving." },
+  "Tarefa gravada. Confira os dados na lista de tarefas.": {
+    es: "Tarea guardada. Comprueba los datos en la lista de tareas.",
+    en: "Task saved. Check the details in the task list.",
+  },
+  "Atribuída a mim": { es: "Asignada a mí", en: "Assigned to me" },
   "Reiniciar conversa do assistente": { es: "Reiniciar la conversación del asistente" },
   "Abrir Assistente do CRM": { es: "Abrir asistente del CRM" },
   "Fechar Assistente do CRM": { es: "Cerrar asistente del CRM" },
