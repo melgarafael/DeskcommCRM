@@ -16485,5 +16485,9 @@
   "A tag passou do tamanho máximo.": "The tag is over the maximum size.",
   "Só um gerente ou administrador pode mudar esta opção.": "Only a manager or administrator can change this option.",
   "Confira a lista: alguma etiqueta passou do tamanho ou do limite.": "Check the list: a tag is over the size or the limit.",
-  "Só um gerente ou administrador pode mudar esta lista.": "Only a manager or administrator can change this list."
+  "Só um gerente ou administrador pode mudar esta lista.": "Only a manager or administrator can change this list.",
+  "Mensagem apagada · ver": "Message deleted · view",
+  "Trazendo o arquivo do WhatsApp…": "Fetching file from WhatsApp…",
+  "Veja no WhatsApp do celular.": "Check WhatsApp on your phone.",
+  "O arquivo não está no CRM. Veja no WhatsApp do celular.": "The file isn't in the CRM. Check WhatsApp on your phone."
 }
