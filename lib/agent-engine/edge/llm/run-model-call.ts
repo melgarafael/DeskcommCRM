@@ -18,10 +18,11 @@ import { guardServiceTools } from "@/lib/atendimento/fronteira-server";
  */
 import { createHash } from 'node:crypto';
 
-import { generateText, stepCountIs, streamText, type ModelMessage, type StopCondition, type ToolSet } from 'ai';
+import { generateText, stepCountIs, type ModelMessage, type StopCondition, type ToolSet } from 'ai';
 import type pg from 'pg';
 import { z } from 'zod';
 
+import { iniciarAssinaturaEmStream } from '@/lib/agent-engine/edge/llm/assinatura-em-stream';
 import { PROVEDOR_POR_ASSINATURA } from '@/lib/ai/pontos/provedores';
 import { chamarComRetryUnicoEm401 } from '@/lib/ai/pontos/renovacao-da-assinatura';
 import { avisarIaFora, fecharAvisoDaIaForaPelaChamada, sincronizarAvisoDaAssinatura } from '@/lib/ai/credenciais/aviso-da-assinatura';
@@ -1355,20 +1356,11 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     if (cfgUsada.provider === PROVEDOR_POR_ASSINATURA) {
       // SIWC exige Responses API em streaming e store:false. A assinatura
       // também não aceita opções de amostragem/teto de saída que generateText
-      // adiciona ao payload. Consumimos o stream completo aqui para preservar
-      // o contrato síncrono do motor e capturar responseMessages dos tool calls.
-      // O AI SDK devolve um `NoOutputGeneratedError` genérico quando o stream
-      // só contém um erro. Guardamos o evento original para preservar status e
-      // mensagem do provedor — a classificação e a reserva precisam reconhecer
-      // 401/429, e a tela de Execuções precisa explicar a falha real.
-      let erroOriginalDoStream: unknown = null;
-      const streamed = streamText({
-        ...opcoesBase,
-        providerOptions: { openai: { store: false } },
-        onError: ({ error }) => {
-          erroOriginalDoStream = error;
-        },
-      });
+      // adiciona ao payload. O contrato de abertura do stream mora em
+      // `iniciarAssinaturaEmStream` — o MESMO caminho que a visão do worker usa
+      // (#6296). Consumimos o stream completo aqui para preservar o contrato
+      // síncrono do motor e capturar responseMessages dos tool calls.
+      const { streamed, erroOriginalDoStream } = iniciarAssinaturaEmStream(opcoesBase);
       let text: string;
       let usage: Awaited<typeof streamed.usage>;
       let response: Awaited<typeof streamed.response>;
@@ -1392,7 +1384,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
           streamed.finishReason,
         ]);
       } catch (erroDoSdk) {
-        throw erroOriginalDoStream ?? erroDoSdk;
+        throw erroOriginalDoStream() ?? erroDoSdk;
       }
       // `responseMessages` NO NÍVEL DE CIMA, e não só dentro de `response`
       // (#2657): o motor lê o campo em inbound-turn.ts
