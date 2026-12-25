@@ -107,10 +107,11 @@ export function ClassificacaoComercial({ lead, podeEditar }: { lead: Estado; pod
         setConfirmando(false);
         setMotivo("");
       }
-      // Tudo o que lê a classificação: quadro, linha do tempo, Radar, métricas
-      // de funil, previsão e as taxas por etapa. Sem isto a tela mente até o
+      // Tudo o que lê a classificação: quadro, proposta de retomar, linha do tempo,
+      // Radar, métricas de funil, previsão e as taxas por etapa. Sem isto a tela mente até o
       // próximo carregamento — o defeito clássico de "salvei e nada mudou".
       void qc.invalidateQueries({ queryKey: ["board"] });
+      void qc.invalidateQueries({ queryKey: ["reactivations"] });
       void qc.invalidateQueries({ queryKey: ["timeline", lead.id] });
       void qc.invalidateQueries({ queryKey: ["leads-at-risk"] });
       void qc.invalidateQueries({ queryKey: ["metrics"] });

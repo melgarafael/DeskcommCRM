@@ -64,7 +64,11 @@ interface PropostaBanco {
  * pending` no WHERE) não acha linha — a proposta já saiu de `pending` — e a
  * releitura devolve a linha existente com o motivo.
  */
-function bancoComExiste(proposta: PropostaBanco, statusDoNegocio: string) {
+function bancoComExiste(
+  proposta: PropostaBanco,
+  statusDoNegocio: string,
+  naoComercialEm: string | null = null,
+) {
   return {
     from(tabela: string) {
       if (tabela === "crm_leads") {
@@ -74,7 +78,9 @@ function bancoComExiste(proposta: PropostaBanco, statusDoNegocio: string) {
             mocks.filtrosDoNegocio.push([coluna, valor]);
             return b;
           },
-          maybeSingle: async () => ({ data: { status: statusDoNegocio }, error: null }),
+          maybeSingle: async () => ({ data: { status: statusDoNegocio, nao_comercial_em: naoComercialEm },
+            error: null,
+          }),
         };
         return b;
       }
@@ -106,8 +112,9 @@ function bancoComExiste(proposta: PropostaBanco, statusDoNegocio: string) {
 async function clicaRetomar(
   proposta: PropostaBanco,
   statusDoNegocio = "won",
+  naoComercialEm: string | null = null,
 ): Promise<{ status: number; body: unknown }> {
-  mocks.banco = bancoComExiste(proposta, statusDoNegocio);
+  mocks.banco = bancoComExiste(proposta, statusDoNegocio, naoComercialEm);
   const req = new NextRequest(`http://localhost/api/v1/leads/${LEAD}/reactivation`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -177,6 +184,31 @@ describe("409 da reativação — o texto distingue fecho do negócio de prazo (
       },
       statusDoNegocio,
     );
+    expect((body as { error: { message: string } }).error.message).toBe(esperado);
+  });
+
+  it.each([
+    [
+      "pt-BR",
+      "Esta sugestão já foi encerrada porque o negócio foi classificado como não comercial.",
+    ],
+    ["en", "This suggestion has already been closed because the deal was marked as non-commercial."],
+    [
+      "fr",
+      "Cette suggestion a déjà été clôturée car l'affaire a été classée comme non commerciale.",
+    ],
+  ])("idioma %s, negócio não comercial (#4191): não diz que voltou a andar", async (idioma, esperado) => {
+    mocks.idioma = idioma;
+    const { status, body } = await clicaRetomar(
+      {
+        status: "expired",
+        expires_at: "2026-12-01T00:00:00.000Z",
+        decided_at: "2026-11-30T12:00:00.000Z",
+      },
+      "open",
+      "2026-11-30T12:00:00.000Z",
+    );
+    expect(status).toBe(409);
     expect((body as { error: { message: string } }).error.message).toBe(esperado);
   });
 

@@ -29,6 +29,7 @@ interface PropostaMock {
     contact_id: string | null;
     status: string | null;
     lost_reason?: string | null;
+    nao_comercial_em?: string | null;
   } | null;
 }
 
@@ -300,7 +301,7 @@ describe("venceReativacoes", () => {
     const res = await venceReativacoes(client, ORG, new Date("2026-01-02T00:00:00Z"));
     expect(res).toEqual({ vencidas: 1, itensDeCaixa: 1, falhasDeAtividade: 0 });
     // O select traz o `status` do negócio: é dele que sai a cerca de "só aberto".
-    expect(selectsPropostas[0]).toContain("crm_leads(contact_id, status)");
+    expect(selectsPropostas[0]).toContain("crm_leads(contact_id, status, nao_comercial_em)");
     expect(updatesPropostas).toEqual([
       {
         id: PROP_1,
@@ -397,6 +398,22 @@ describe("venceReativacoes", () => {
       expect.objectContaining({ leadId: LEAD_1, type: "reactivation_expired" }),
       expect.objectContaining({ leadId: LEAD_2, type: "reactivation_expired" }),
     ]);
+  });
+
+  it("negócio aberto mas não comercial (#4191): vence sem entrar no aviso, com a linha na timeline", async () => {
+    const golpe = proposta(PROP_2, LEAD_2, "Empresa Beta", "open");
+    golpe.crm_leads!.nao_comercial_em = "2025-12-20T10:00:00.000Z";
+    const { client, insertsInbox } = criarAdminMock(
+      [proposta(PROP_1, LEAD_1, "Empresa Alpha", "open"), golpe],
+      null,
+      LOJAS,
+    );
+
+    const res = await venceReativacoes(client, ORG, new Date("2026-01-02T00:00:00Z"));
+    expect(res).toEqual({ vencidas: 2, itensDeCaixa: 1, falhasDeAtividade: 0 });
+    expect(insertsInbox).toHaveLength(1);
+    expect(insertsInbox[0]).toMatchObject({ ref_id: LEAD_1, negocios: [{ id: LEAD_1 }] });
+    expect(vi.mocked(emitLeadActivity)).toHaveBeenCalledTimes(2);
   });
 });
 

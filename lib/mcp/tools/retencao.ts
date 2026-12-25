@@ -51,6 +51,7 @@ import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { encerraDemanda } from "@/lib/leads/encerramento";
 import { carregaRadarDeRisco } from "@/lib/leads/radar-de-risco";
 import { contatoDoNegocio } from "@/lib/operacao/modelos-de-mensagem";
+import { ehNaoComercial } from "@/lib/leads/elegibilidade-comercial";
 import { propoeReativacao } from "@/lib/leads/reactivation";
 import { resolveStageWindow } from "@/lib/leads/risk-radar";
 import type { McpContext, McpToolDefinition } from "../types";
@@ -529,7 +530,7 @@ export const crmProposeReactivation: McpToolDefinition<typeof reativacaoShape> =
   handler: async (input, ctx) => {
     const { data: lead, error } = await ctx.supabase
       .from("crm_leads")
-      .select("id, contact_id, stage_id, status")
+      .select("id, contact_id, stage_id, status, nao_comercial_em")
       .eq("organization_id", ctx.organizationId)
       .eq("id", input.lead_id)
       .maybeSingle();
@@ -547,6 +548,13 @@ export const crmProposeReactivation: McpToolDefinition<typeof reativacaoShape> =
         proposta_criada: false,
         motivo: "negocio_encerrado",
         mensagem: "este negócio já foi encerrado — não há contato a retomar.",
+      };
+    }
+    if (ehNaoComercial(lead)) {
+      return {
+        proposta_criada: false,
+        motivo: "negocio_nao_comercial",
+        mensagem: "a equipe classificou este negócio como não comercial — não há contato a retomar.",
       };
     }
     if (!alvo.contact_id) {

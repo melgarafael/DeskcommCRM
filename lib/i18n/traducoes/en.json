@@ -7623,6 +7623,7 @@
   "encerrada pelo prazo": "closed due to deadline",
   "encerrada porque o negócio fechou": "closed because the deal was closed",
   "encerrada porque o negócio voltou a andar": "closed because the deal moved forward again",
+  "encerrada porque o negócio foi classificado como não comercial": "closed because the deal was marked as non-commercial",
   "está de pé quando a parada começar a valer, 72 horas depois de você armá-la.": "is in place once the stop takes effect, 72 hours after you set it up.",
   "falha ao ler": "failed to read",
   "filtros inválidos": "invalid filters",
