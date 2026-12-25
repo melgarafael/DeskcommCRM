@@ -21,8 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ROLES, type Role } from "@/lib/schemas/team";
-import { rotuloDoPapel } from "@/lib/auth/types";
+import { PAPEIS_ATRIBUIVEIS, rotuloDoPapel, type PapelAtribuivel } from "@/lib/auth/types";
 import { copyToClipboard } from "@/lib/clipboard";
 
 /**
@@ -37,7 +36,7 @@ export function CriarUsuarioForm() {
   const t = useT();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Role>("agent");
+  const [role, setRole] = useState<PapelAtribuivel>("agent");
   const [settings, setSettings] = useState(INTERFACE_COMPLETA);
   const [criado, setCriado] = useState<{ email: string; senha: string } | null>(null);
   const criar = useCreateTeamUser();
@@ -96,12 +95,12 @@ export function CriarUsuarioForm() {
         </div>
         <div className="space-y-2">
           <Label htmlFor="role">{t("Papel")}</Label>
-          <Select value={role} onValueChange={(v) => setRole(v as Role)}>
+          <Select value={role} onValueChange={(v) => setRole(v as PapelAtribuivel)}>
             <SelectTrigger id="role">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {ROLES.map((r) => (
+              {PAPEIS_ATRIBUIVEIS.map((r) => (
                 <SelectItem key={r} value={r}>
                   {t(rotuloDoPapel(r))}
                 </SelectItem>
