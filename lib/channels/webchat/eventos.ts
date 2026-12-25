@@ -5,6 +5,10 @@
  * a conversa é a de `channel = 'webchat'`, da conexão, com `provider_conversation_id` igual ao
  * visitante. Nada disso vem de parâmetro do pedido.
  *
+ * O visitante pode ter o site aberto em várias abas, uma por stream. A primeira que lê marca
+ * `delivered`; as outras ainda a recebem porque a leitura também traz o que foi entregue há pouco
+ * (`SOBREPOSICAO_MS` antes de o stream abrir). A janela descarta o id que já mostrou.
+ *
  * A entrega é pelo ESTADO da mensagem, sem cursor: a cada leitura saem as mensagens de saída de
  * texto com `status = 'sent'` (ainda não entregues), em ordem de `created_at` e `id`. Depois de
  * escrever cada uma no stream, ela vira `delivered`, e só onde ainda está `sent`. Assim uma
@@ -44,6 +48,12 @@ const INTERVALO_DE_SEGURANCA_MS = 30_000;
 /** Menor distância entre duas leituras acordadas por sinal: uma rajada vira uma leitura só. */
 const INTERVALO_MINIMO_ENTRE_LEITURAS_MS = 250;
 const LIMITE_POR_LEITURA = 50;
+/**
+ * Quanto antes da abertura do stream uma entrega ainda é repetida. Cobre o que saiu por outra aba
+ * enquanto esta reconectava, e o que foi escrito num stream que já tinha caído. A janela conta com
+ * este número: acima dele, ela relê o histórico (`SILENCIO_QUE_PEDE_HISTORICO_MS`).
+ */
+export const SOBREPOSICAO_MS = 120_000;
 
 export interface ConversaDoVisitanteParams {
   organizationId: string;
@@ -79,37 +89,58 @@ export interface SaidaParaEntregar {
   id: string;
   texto: string;
   em: string;
+  /** Já entregue por outra aba (ou por um stream anterior): sai de novo, mas não se marca. */
+  jaEntregue: boolean;
 }
 
 export interface LerSaidasNovasParams {
   organizationId: string;
   conversationId: string;
   limite: number;
+  /** Traz também o que foi entregue a partir desta hora. Ausente: só o que está `sent`. */
+  entreguesDesde?: Date;
 }
 
 /**
  * As saídas de texto ainda não entregues (`status = 'sent'`), em ordem de `created_at` e `id`.
- * Sending e queued ficam de fora: ainda estão com o worker de envio. Delivered também: já saíram.
+ * Sending e queued ficam de fora: ainda estão com o worker de envio. Delivered também, a não ser
+ * que `entreguesDesde` peça as recentes.
  */
 export async function lerSaidasNovas(
   admin: SupabaseClient,
   p: LerSaidasNovasParams,
 ): Promise<SaidaParaEntregar[]> {
-  const { data, error } = await admin
+  const saidas = admin
     .from("messages")
-    .select("id, body, created_at")
+    .select("id, body, created_at, status")
     .eq("organization_id", p.organizationId)
     .eq("conversation_id", p.conversationId)
     .eq("direction", "outbound")
-    .eq("type", "text")
-    .eq("status", "sent")
+    .eq("type", "text");
+  const { data, error } = await (
+    p.entreguesDesde
+      ? saidas.or(
+          `status.eq.sent,and(status.in.(delivered,read),delivered_at.gte.${p.entreguesDesde.toISOString()})`,
+        )
+      : saidas.eq("status", "sent")
+  )
     .order("created_at", { ascending: true })
     .order("id", { ascending: true })
     .limit(p.limite);
   if (error) throw new Error("webchat_leitura_de_saidas_falhou");
 
-  const linhas = (data ?? []) as Array<{ id: string; body: string | null; created_at: string }>;
-  return linhas.map((l) => ({ id: l.id, texto: l.body ?? "", em: l.created_at }));
+  const linhas = (data ?? []) as Array<{
+    id: string;
+    body: string | null;
+    created_at: string;
+    status?: string;
+  }>;
+  return linhas.map((l) => ({
+    id: l.id,
+    texto: l.body ?? "",
+    em: l.created_at,
+    jaEntregue: l.status === "delivered" || l.status === "read",
+  }));
 }
 
 export interface MarcarEntregueParams {
@@ -255,6 +286,7 @@ export function abrirFluxoDeEventos(p: AbrirFluxoParams): ReadableStream<Uint8Ar
           organizationId: p.organizationId,
           conversationId: conversaId,
           limite: LIMITE_POR_LEITURA,
+          entreguesDesde: new Date(inicio - SOBREPOSICAO_MS),
         });
         for (const m of novas) {
           if (entregues.has(m.id)) continue;
@@ -262,6 +294,7 @@ export function abrirFluxoDeEventos(p: AbrirFluxoParams): ReadableStream<Uint8Ar
           if (!emitir(`event: mensagem\ndata: ${JSON.stringify({ id: m.id, texto: m.texto, em: m.em })}\n\n`)) {
             break;
           }
+          if (m.jaEntregue) continue;
           await marcarEntregue(p.admin, {
             organizationId: p.organizationId,
             conversationId: conversaId,
@@ -289,6 +322,10 @@ export function abrirFluxoDeEventos(p: AbrirFluxoParams): ReadableStream<Uint8Ar
                   const liberar = acordar;
                   acordar = null;
                   liberar?.();
+                },
+                // Só enfeite: não passa pelo banco nem acorda leitura.
+                aoDigitar: () => {
+                  emitir("event: digitando\ndata: {}\n\n");
                 },
               })
               .catch(() => null)

@@ -16,7 +16,12 @@
 import { describe, expect, it } from "vitest";
 
 import { abrirFluxoDeEventos } from "@/lib/channels/webchat/eventos";
-import { canalAoVivo, publicarSaida, topicoDoVisitante } from "@/lib/channels/webchat/saidas-ao-vivo";
+import {
+  canalAoVivo,
+  publicarDigitando,
+  publicarSaida,
+  topicoDoVisitante,
+} from "@/lib/channels/webchat/saidas-ao-vivo";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const CS = "11111111-1111-4111-8111-111111111111";
@@ -40,6 +45,7 @@ function adminDeTeste(d: Duble) {
       update: () => consulta(tabela, true),
       eq: () => c,
       in: () => c,
+      or: () => c,
       is: () => c,
       order: () => c,
       limit: () => c,
@@ -234,6 +240,45 @@ describe("stream de eventos do chat no site: push com fallback medido", () => {
   });
 });
 
+/**
+ * O realtime como a biblioteca faz: `channel` devolve o canal que já existe para o tópico, e
+ * inscrever um canal já inscrito não chama o callback.
+ */
+function realtimeDeTeste() {
+  const conta = { inscricoes: 0, removidos: 0, enviados: [] as string[] };
+  const canais = new Map<string, unknown>();
+  const cliente = {
+    channel: (topico: string) => {
+      const existente = canais.get(topico);
+      if (existente) return existente;
+      let inscrito = false;
+      const canal = {
+        topico,
+        on: () => canal,
+        subscribe: (cb: (estado: string) => void) => {
+          if (inscrito) return canal;
+          inscrito = true;
+          conta.inscricoes += 1;
+          setTimeout(() => cb("SUBSCRIBED"), 0);
+          return canal;
+        },
+        send: async (m: { event: string }) => {
+          conta.enviados.push(m.event);
+          return "ok";
+        },
+      };
+      canais.set(topico, canal);
+      return canal;
+    },
+    removeChannel: async (canal: { topico: string }) => {
+      conta.removidos += 1;
+      canais.delete(canal.topico);
+      return "ok";
+    },
+  };
+  return { cliente: cliente as never, conta };
+}
+
 describe("publicar a saída para o visitante", () => {
   it("publica um sinal VAZIO no tópico do VISITANTE (não da conversa) e fecha o canal", async () => {
     const enviados: Array<{ topico?: string; payload?: unknown }> = [];
@@ -272,6 +317,51 @@ describe("publicar a saída para o visitante", () => {
     expect(enviados[0]!.topico).toContain(VIS);
     expect(enviados[0]!.topico).not.toContain(CONV);
     expect(removido).toBe(true);
+  });
+
+  it("duas abas dividem o canal: fechar uma não derruba a outra, e o canal só sai com a última", async () => {
+    const { cliente, conta } = realtimeDeTeste();
+    const p = { organizationId: ORG, channelSessionId: CS, visitanteId: VIS };
+    const sinais = { a: 0, b: 0 };
+    const a = await canalAoVivo(cliente).assinar({ ...p, aoSinal: () => (sinais.a += 1) });
+    const b = await canalAoVivo(cliente).assinar({ ...p, aoSinal: () => (sinais.b += 1) });
+    expect(a).not.toBeNull();
+    expect(b).not.toBeNull();
+    expect(conta.inscricoes).toBe(1);
+
+    // Quem publica no mesmo processo usa o canal aberto e não o remove.
+    await publicarSaida(cliente, p);
+    expect(sinais).toEqual({ a: 1, b: 1 });
+    expect(conta.enviados).toEqual(["mensagem"]);
+    expect(conta.removidos).toBe(0);
+
+    a!.cancelar();
+    await publicarSaida(cliente, p);
+    expect(sinais).toEqual({ a: 1, b: 2 });
+    expect(conta.removidos).toBe(0);
+
+    b!.cancelar();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(conta.removidos).toBe(1);
+  });
+
+  it("digitando e resposta publicados juntos saem os dois", async () => {
+    const { cliente, conta } = realtimeDeTeste();
+    const p = { organizationId: ORG, channelSessionId: CS, visitanteId: VIS };
+    await Promise.all([publicarDigitando(cliente, p), publicarSaida(cliente, p)]);
+    expect([...conta.enviados].sort()).toEqual(["digitando", "mensagem"]);
+    expect(conta.removidos).toBe(1);
+  });
+
+  it("digitando vira evento próprio no stream, sem ler o banco", async () => {
+    const { cliente } = realtimeDeTeste();
+    const duble: Duble = { leituras: 0, entregues: [], vaziasAntesDaSaida: Number.POSITIVE_INFINITY };
+    const fluxo = abrir(duble, canalAoVivo(cliente), 120);
+    await new Promise((r) => setTimeout(r, 30));
+    await publicarDigitando(cliente, { organizationId: ORG, channelSessionId: CS, visitanteId: VIS });
+    const texto = await new Response(fluxo).text();
+    expect(texto).toContain("event: digitando\ndata: {}\n\n");
+    expect(duble.leituras).toBe(1);
   });
 
   it("cliente sem realtime não lança: o envio nunca depende do push", async () => {

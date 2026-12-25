@@ -26,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { TEXTO_DO_AVISO_VERSAO } from "@/lib/channels/webchat/config";
 import { conexaoPelaChave } from "@/lib/channels/webchat/conexao-pela-chave";
 import { conversaDoVisitante, lerSaidasNovas } from "@/lib/channels/webchat/eventos";
+import { lerHistorico } from "@/lib/channels/webchat/historico";
 import { ingerirMensagemDoChat, type IngerirMensagemDoChatInput } from "@/lib/channels/webchat/ingest";
 
 import { routingPgSupabase } from "../support/routing-pg-supabase";
@@ -266,6 +267,30 @@ describe("chat no site · a leitura das respostas não atravessa organização",
   it("ler a conversa de A com a organização de B devolve vazio, e o contrário também", async () => {
     expect(await lerSaidasNovas(admin, { organizationId: ORG_B, conversationId: conversaA1, limite: 50 })).toEqual([]);
     expect(await lerSaidasNovas(admin, { organizationId: ORG_A, conversationId: conversaB1, limite: 50 })).toEqual([]);
+  });
+
+  it("com a janela de repetição, segue sem atravessar: entregue há pouco volta só na própria conversa", async () => {
+    await consulta(
+      "update messages set status = 'delivered', delivered_at = now() where body in ('resposta para A1', 'resposta para B1')",
+    );
+    const ler = (organizationId: string, conversationId: string, desde: number) =>
+      lerSaidasNovas(admin, { organizationId, conversationId, limite: 50, entreguesDesde: new Date(desde) });
+    const haPouco = Date.now() - 120_000;
+    expect((await ler(ORG_A, conversaA1, haPouco)).map((s) => s.texto)).toEqual(["resposta para A1"]);
+    expect(await ler(ORG_B, conversaA1, haPouco)).toEqual([]);
+    expect(await ler(ORG_A, conversaA1, Date.now() + 60_000)).toEqual([]);
+  });
+
+  it("o histórico é o da conversa do token: nem outra organização, nem outra conexão", async () => {
+    const doVisitante = (organizationId: string, channelSessionId: string, visitanteId: string) =>
+      lerHistorico(admin, { organizationId, channelSessionId, visitanteId });
+    expect((await doVisitante(ORG_A, SESSAO_A, VISITANTE_A1)).map((m) => [m.id, m.autor, m.texto])).toEqual([
+      ["m-a1", "visitante", "oi, sou de A"],
+      [expect.any(String), "atendente", "resposta para A1"],
+    ]);
+    expect(await doVisitante(ORG_B, SESSAO_A, VISITANTE_A1)).toEqual([]);
+    expect(await doVisitante(ORG_A, SESSAO_B, VISITANTE_A1)).toEqual([]);
+    expect((await doVisitante(ORG_B, SESSAO_B, VISITANTE_B1)).map((m) => m.texto)).not.toContain("oi, sou de A");
   });
 
   it("dois visitantes da mesma organização não leem a conversa um do outro", async () => {

@@ -19,14 +19,19 @@
  * envelope ter um `to` não nulo.
  */
 import { randomId } from "@/lib/random-id";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 import type { ChannelAdapter, ChannelHealth, OutboundEnvelope } from "../types";
+import { publicarDigitando } from "../webchat/saidas-ao-vivo";
 
 /**
  * O marcador de destinatário deste canal. Não é o `visitante_id` de propósito:
  * `resolveRecipient` recebe o CONTATO, e o endereço vive na conversa.
  */
 const DESTINO_PELA_THREAD = "provider-chat";
+
+/** `wc:<sessão>:<visitante>:<mensagem>`, o id que a ingestão dá à mensagem do visitante. */
+const ID_DA_ENTRADA = /^wc:([0-9a-f-]{36}):([0-9a-f-]{36}):/i;
 
 export const webchatAdapter: ChannelAdapter = {
   provider: "webchat",
@@ -56,6 +61,22 @@ export const webchatAdapter: ChannelAdapter = {
       throw new Error("webchat_empty_body: mensagem de texto sem corpo.");
     }
     return { externalId: `wc:out:${randomId()}` };
+  },
+
+  /**
+   * "digitando…" na janela do visitante, pelo mesmo canal de push das respostas.
+   *
+   * O endereço sai da última mensagem dele: o `external_id` já traz a sessão e o visitante, então
+   * não há segunda leitura da conversa. Sem mensagem dele, não há a quem sinalizar.
+   */
+  async signalTyping({ organizationId, inboundExternalId }): Promise<void> {
+    const partes = ID_DA_ENTRADA.exec(inboundExternalId ?? "");
+    if (!partes) return;
+    await publicarDigitando(createAdminClient(), {
+      organizationId,
+      channelSessionId: partes[1]!,
+      visitanteId: partes[2]!,
+    });
   },
 
   /**
