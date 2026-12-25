@@ -10606,6 +10606,7 @@
   "O aviso de caso ainda não tem número. Escolha abaixo um número só para a agenda.": "Для сповіщення про кейси ще немає номера. Виберіть нижче номер лише для розкладу.",
   "O aviso de caso ainda não tem número. Escolha um número só para a agenda.": "Для сповіщення про кейси ще немає номера. Виберіть номер лише для розкладу.",
   "O aviso de pagamento no Efi": "Сповіщення про оплату в Efi",
+  "O aviso de proposta vai para o responsável pelo negócio dela. Sem responsável, ou sem WhatsApp cadastrado, vai para o número acima.": "Сповіщення про пропозицію отримує відповідальний за її угоду. Якщо відповідального немає або він не має WhatsApp у профілі, воно йде на номер вище.",
   "O aviso de risco mudou. Recarregue a tela para ler a versão atual e aceitar de novo.": "Попередження про ризик змінилося. Перезавантажте екран, щоб прочитати поточну версію та прийняти знову.",
   "O aviso de teste não saiu.": "Тестове сповіщення не пішло.",
   "O aviso de transferência exige uma conexão que aceite texto livre. Cada aviso vai para o mesmo número e conta no limite diário dele. Desligue para receber só os avisos de casos.": "Сповіщення про передачу потребує підключення з вільним текстом. Кожне надсилається на той самий номер і враховується в його денному ліміті. Вимкніть, щоб отримувати лише сповіщення про кейси.",
