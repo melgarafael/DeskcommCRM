@@ -618,6 +618,7 @@ async function rodarEfeitosDaEntrada(admin: Admin, c: ContextoDosEfeitos): Promi
     messageId: messageId || null,
     channelSessionId: c.sessaoId,
     texto: e.text ?? null,
+    buttonPayload: e.buttonPayload ?? null,
     nomeDoContato: e.profileName ?? null,
     origem: "meta_webhook",
   });

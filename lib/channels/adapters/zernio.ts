@@ -309,6 +309,8 @@ export const zernioAdapter: ChannelAdapter = {
     language: string;
     values: Record<string, string>;
     contrato?: TemplateContract | null;
+    /** `payload` dinâmico dos botões QUICK_REPLY do modelo (#5147); ignorado por este transporte. */
+    buttonPayloads?: string[];
   }): Promise<{ externalId: string | null }> {
     const admin = createAdminClient();
     const creds = await resolveZernioCreds(admin, {

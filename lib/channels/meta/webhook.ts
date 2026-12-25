@@ -17,6 +17,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { lerPayloadDaPresenca } from "@/lib/agenda/confirmacao-de-presenca";
 import { parseMetaInboundContact } from "@/lib/channels/meta/contact-card";
 import type { SharedContact } from "@/lib/messaging/contact-card";
 import type { MetaWebhookEnvelope } from "./envelope";
@@ -119,6 +120,13 @@ export interface InboundMessageEvent {
    */
   rawType?: string;
   text: string | null;
+  /**
+   * Payload do botão tocado, SÓ quando ele tem o formato do lembrete de
+   * agendamento (`agenda:presenca:<id>:sim|nao`, #5147). O rótulo continua em
+   * `text`; este campo é o que a ingestão usa para gravar a presença no
+   * compromisso certo sem interferir em botão de outro fluxo.
+   */
+  buttonPayload?: string;
   /** Preenchido quando `type === "contact"` (cartão compartilhado). */
   sharedContact?: SharedContact | null;
   media: {
@@ -290,6 +298,17 @@ function objetoSimples(v: unknown): Record<string, unknown> | null {
   return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
+/** Payload cru do clique: `button.payload` (modelo) ou `interactive.button_reply|list_reply.id`. */
+function payloadDoClique(raw: Record<string, unknown>, tipo: string): string | null {
+  if (tipo === "button") {
+    const b = raw.button as Record<string, unknown> | undefined;
+    return str(b?.payload);
+  }
+  const i = raw.interactive as Record<string, unknown> | undefined;
+  const r = (i?.button_reply ?? i?.list_reply) as Record<string, unknown> | undefined;
+  return str(r?.id);
+}
+
 /** Rótulo do botão tocado: `button.text` (modelo) ou `interactive.button_reply|list_reply.title`. */
 function textoDoClique(raw: Record<string, unknown>, tipo: string): string | null {
   if (tipo === "button") {
@@ -421,6 +440,8 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
           // fazia o insert falhar — a resposta do contato sumia do CRM. Entram como texto,
           // com o rótulo que a pessoa tocou.
           const cliqueDeBotao = tipo === "button" || tipo === "interactive";
+          const payloadBrutoDoClique = cliqueDeBotao ? payloadDoClique(raw, tipo) : null;
+          const buttonPayload = lerPayloadDaPresenca(payloadBrutoDoClique) ? payloadBrutoDoClique : null;
           const corpoMidia =
             tipo !== "contacts" && !cliqueDeBotao ? (raw[tipo] as Record<string, unknown> | undefined) : undefined;
           const sharedContact = tipo === "contacts" ? parseMetaInboundContact(raw) : null;
@@ -442,6 +463,7 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
               : tipoCrm === "text"
                 ? str((raw.text as Record<string, unknown>)?.body)
                 : sharedContact?.name ?? null,
+            ...(buttonPayload ? { buttonPayload } : {}),
             ...(sharedContact ? { sharedContact } : {}),
             media:
               corpoMidia && str(corpoMidia.id)

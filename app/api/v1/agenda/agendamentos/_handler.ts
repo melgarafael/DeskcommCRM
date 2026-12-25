@@ -1140,7 +1140,16 @@ async function executarAlteracaoDeAgendamento(
       // também, senão o compromisso nasce possível e fica preso.
       if (atual.service_occurrence_id) {
         await atualizarFontesDoServico(ctx.actor.type === "user" ? createAdminClient() : supabase, ctx.organization_id, tipo.id, atual.owner_user_id as string | null);
-        if (input.starts_at) mudanca.starts_at = novoInicio.toISOString();
+        if (input.starts_at) {
+          mudanca.starts_at = novoInicio.toISOString();
+          if (!mesmoHorario) {
+            // #5147: a resposta de presença era do horário antigo. O lembrete do
+            // horário novo pergunta de novo — resposta velha faria o toque novo
+            // virar `resposta_repetida`, sem gravar e sem efeito.
+            mudanca.presence_confirmation = "sem_resposta";
+            mudanca.presence_confirmation_at = null;
+          }
+        }
       } else {
       const consulta = await exigeHorarioLivre(supabase, ctx, {
         eventTypeId: tipo.id,
@@ -1160,6 +1169,12 @@ async function executarAlteracaoDeAgendamento(
       if (input.starts_at) {
         mudanca.starts_at = novoInicio.toISOString();
         mudanca.time_zone = consulta.fusoDaRegra;
+        if (!mesmoHorario) {
+          // #5147: remarcou para outro horário → a resposta de presença do
+          // horário antigo não vale para o novo lembrete.
+          mudanca.presence_confirmation = "sem_resposta";
+          mudanca.presence_confirmation_at = null;
+        }
       }
       mudanca.ends_at = novoFim.toISOString();
       }

@@ -147,6 +147,12 @@ import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AUTORIDADE_LOCAL } from "@/lib/agenda/autoridade";
 import { aplicarMolde } from "@/lib/agenda/molde";
+import {
+  botoesDeRespostaRapidaDoModelo,
+  botoesDoLembrete,
+  estadoAposEnviarLembreteComBotoes,
+  normalizarEstadoDePresenca,
+} from "@/lib/agenda/confirmacao-de-presenca";
 import { resolverRemetenteDoLembrete, type CanalDoLembrete } from "@/lib/agenda/remetente-do-lembrete";
 import {
   lerModeloDoLembrete,
@@ -197,6 +203,8 @@ interface TipoDoCompromisso {
   reminder_bodies: Record<string, string> | null;
   /** #5154: degraus (minutos) cujo lembrete sai SEM a linha do link. Vazio = todos levam. */
   reminder_sem_link_offsets_minutes: number[] | null;
+  /** #5147: pergunta presença com os botões "Confirmo" / "Não vou poder ir". */
+  reminder_confirm_presence?: boolean | null;
   location_details: string | null;
 }
 
@@ -235,6 +243,8 @@ interface CompromissoAVencer {
    * guarda "quais" sem "quando", não tem. `null` = a limpeza fica de fora.
    */
   reminder_sent_at: string | null;
+  /** #5147: estado da confirmação de presença, preservado ao carimbar novo lembrete. */
+  presence_confirmation?: string | null;
   calendar_event_types: TipoDoCompromisso | TipoDoCompromisso[] | null;
   /** Status da org embutido — quem decide é `ehOperante`, não uma lista de ids. */
   organizations?: { status?: string | null } | Array<{ status?: string | null }> | null;
@@ -643,8 +653,8 @@ async function handle(req: NextRequest): Promise<Response> {
     admin
     .from("calendar_appointments")
     .select(
-      "id, organization_id, contact_id, conversation_id, title, starts_at, created_at, starts_at_marked_at, location_details, location_kind, service_space_id, meeting_state, meeting_url, reminder_sent_offsets_minutes, reminder_sent_at, authority, external_connection_id, " +
-        "calendar_event_types!inner(name, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_template_name, reminder_body, reminder_bodies, reminder_sem_link_offsets_minutes, location_details), calendar_resources!calendar_appointments_service_space_fk(name), organizations:organization_id!inner(status)",
+      "id, organization_id, contact_id, conversation_id, title, starts_at, created_at, starts_at_marked_at, location_details, location_kind, service_space_id, meeting_state, meeting_url, reminder_sent_offsets_minutes, reminder_sent_at, presence_confirmation, authority, external_connection_id, " +
+        "calendar_event_types!inner(name, reminder_channel_session_id, reminder_meta_template_id, reminder_confirm_presence, reminder_enabled, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_template_name, reminder_body, reminder_bodies, reminder_sem_link_offsets_minutes, location_details), calendar_resources!calendar_appointments_service_space_fk(name), organizations:organization_id!inner(status)",
     )
     .eq("status", "confirmed"),
     // Compromisso de um sistema externo (9392) só recebe lembrete quando o
@@ -910,6 +920,23 @@ async function handle(req: NextRequest): Promise<Response> {
       incluirLink: incluirLink || moldeUsaOLink,
     });
 
+    // ─── #5147: OS DOIS BOTÕES DE PRESENÇA ─────────────────────────────────
+    //
+    // Só saem com o interruptor do tipo ligado. Pelo modelo (fora da janela),
+    // o payload vai nos botões QUICK_REPLY aprovados (precisa de dois); dentro
+    // da janela, o texto vira interativo com os dois botões. O estado vira
+    // `aguardando` no MESMO update do carimbo, e a resposta do cliente grava
+    // `confirmada`/`recusada` no compromisso pelo ID que vai no payload.
+    const estadoDePresencaAtual = normalizarEstadoDePresenca(linha.presence_confirmation);
+    const pedeConfirmacao = tipo.reminder_confirm_presence === true;
+    const confirmacaoPeloModelo =
+      pedeConfirmacao &&
+      Boolean(modelo && porModelo) &&
+      botoesDeRespostaRapidaDoModelo(modelo?.components) >= 2;
+    const confirmacaoNoTexto = pedeConfirmacao && !(modelo && porModelo);
+    const botoesDaPresenca =
+      confirmacaoPeloModelo || confirmacaoNoTexto ? botoesDoLembrete(linha.id) : null;
+
     // ─── O CARIMBO ANTES DO ENVIO (issue #2223) ────────────────────────────
     //
     // Carimba TODOS os degraus vencidos, não só o que motivou este texto: os
@@ -939,6 +966,9 @@ async function handle(req: NextRequest): Promise<Response> {
         reminder_sent_offsets_minutes: [
           ...new Set([...(linha.reminder_sent_offsets_minutes ?? []), ...pendentes]),
         ],
+        ...(botoesDaPresenca
+          ? { presence_confirmation: estadoAposEnviarLembreteComBotoes(estadoDePresencaAtual) }
+          : {}),
       })
       .eq("id", linha.id)
       .eq("organization_id", org)
@@ -983,8 +1013,14 @@ async function handle(req: NextRequest): Promise<Response> {
               template_language: modelo.language,
               template_values: porModelo.valores,
               body: porModelo.texto,
+              ...(botoesDaPresenca ? { buttons: botoesDaPresenca } : {}),
             }
-          : { conversation_id: conversaId, type: "text", body: corpo }) as Parameters<
+          : {
+              conversation_id: conversaId,
+              type: "text",
+              body: corpo,
+              ...(botoesDaPresenca ? { buttons: botoesDaPresenca } : {}),
+            }) as Parameters<
           typeof sendMessageHandler
         >[2],
       );

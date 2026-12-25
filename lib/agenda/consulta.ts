@@ -1350,6 +1350,8 @@ export interface TipoDeAtendimento {
   lembreteCanalId?: string | null;
   /** Modelo aprovado para quando a janela de 24 h do cliente fechou (`lib/agenda/lembrete-por-modelo.ts`). */
   lembreteModeloId?: string | null;
+  /** #5147: o lembrete pergunta presença com os dois botões e grava a resposta no compromisso. */
+  lembreteConfirmaPresenca?: boolean;
   lembreteAntecedenciaMin: number;
   /** Degraus ADICIONAIS, somados ao principal. Vazio = um lembrete só. */
   lembreteDegrausExtras: number[];
@@ -1396,7 +1398,7 @@ export type ResultadoDosTipos =
  * formulário reabrir sem o valor gravado e, ao salvar, apagá-lo.
  */
 export const COLUNAS_DO_TIPO_DE_AGENDAMENTO =
-  "id, name, slug, description, category, duration_minutes, location_kind, location_details, requires_confirmation, is_active, default_owner_user_id, buffer_before_minutes, buffer_after_minutes, minimum_notice_minutes, booking_window_days, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, levar_dados_do_negocio, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_body, reminder_bodies, meeting_delivery_body, meeting_rescheduled_body, reminder_sem_link_offsets_minutes, default_price_cents, service_enabled, booking_mode, service_capacity, service_revision, service_publication_mode, external_provider, external_id, external_connection_id";
+  "id, name, slug, description, category, duration_minutes, location_kind, location_details, requires_confirmation, is_active, default_owner_user_id, buffer_before_minutes, buffer_after_minutes, minimum_notice_minutes, booking_window_days, reminder_channel_session_id, reminder_meta_template_id, reminder_confirm_presence, reminder_enabled, levar_dados_do_negocio, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_body, reminder_bodies, meeting_delivery_body, meeting_rescheduled_body, reminder_sem_link_offsets_minutes, default_price_cents, service_enabled, booking_mode, service_capacity, service_revision, service_publication_mode, external_provider, external_id, external_connection_id";
 
 /**
  * Os tipos de atendimento da organização.
@@ -1506,6 +1508,7 @@ export async function listaTiposDeAtendimento(
       levarDadosDoNegocio: t.levar_dados_do_negocio === true,
       lembreteCanalId: t.reminder_channel_session_id ?? null,
       lembreteModeloId: t.reminder_meta_template_id ?? null,
+      lembreteConfirmaPresenca: t.reminder_confirm_presence === true,
       lembreteAntecedenciaMin: Number(t.reminder_minutes_before),
       lembreteDegrausExtras: Array.isArray(t.reminder_extra_offsets_minutes)
         ? t.reminder_extra_offsets_minutes.map(Number)

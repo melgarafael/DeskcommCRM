@@ -300,6 +300,11 @@ export interface ChannelTenantScope {
   organizationId: string;
 }
 
+export interface BotaoDeResposta {
+  id: string;
+  title: string;
+}
+
 export interface OutboundEnvelope extends ChannelTenantScope {
   /** Callback interno: revalida a origem depois do preparo assíncrono e antes do transporte. */
   beforeSend?: () => Promise<void>;
@@ -309,6 +314,8 @@ export interface OutboundEnvelope extends ChannelTenantScope {
   to: string;
   kind: OutboundKind;
   body?: string;
+  /** Botões de resposta rápida (#5147). Canal que não sabe enviar ignora e manda o texto. */
+  buttons?: BotaoDeResposta[];
   media?: OutboundMedia;
   /** Cartão de contato — preenchido quando `kind === "contact"`. */
   contact?: OutboundContact;
@@ -883,6 +890,8 @@ export interface ChannelAdapter {
      * `null`/ausente: modelo fora do espelho, e vale a ordem numérica das chaves.
      */
     contrato?: TemplateContract | null;
+    /** `payload` dinâmico dos botões QUICK_REPLY do modelo, na ordem (#5147). */
+    buttonPayloads?: string[];
   }): Promise<{ externalId: string | null }>;
 }
 

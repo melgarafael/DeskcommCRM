@@ -27,7 +27,8 @@ export type MetaSendParameter =
   | { type: "image"; image: { link: string } }
   | { type: "video"; video: { link: string } }
   | { type: "document"; document: { link: string } }
-  | { type: "coupon_code"; coupon_code: string };
+  | { type: "coupon_code"; coupon_code: string }
+  | { type: "payload"; payload: string };
 
 export type MetaSendComponent =
   | { type: "header" | "body"; parameters: MetaSendParameter[] }

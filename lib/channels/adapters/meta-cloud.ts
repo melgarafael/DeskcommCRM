@@ -81,6 +81,29 @@ export function textPayload(env: OutboundEnvelope): Record<string, unknown> {
   return { type: "text", text: temLink ? { body, preview_url: true } : { body } };
 }
 
+/**
+ * Botões de resposta rápida do lembrete (#5147): mensagem `interactive` do tipo
+ * `button`. O `id` do envelope é o `reply.id` — é de volta por ele que a
+ * resposta é gravada no compromisso certo. Sem `buttons`, volta `null` e o
+ * envio segue como texto.
+ */
+export function buttonsPayload(env: OutboundEnvelope): Record<string, unknown> | null {
+  if (!env.buttons?.length) return null;
+  return {
+    type: "interactive",
+    interactive: {
+      type: "button",
+      body: { text: env.body ?? "" },
+      action: {
+        buttons: env.buttons.map((b) => ({
+          type: "reply",
+          reply: { id: b.id, title: b.title },
+        })),
+      },
+    },
+  };
+}
+
 /** `kind` do envelope → objeto de mídia da Cloud API. */
 export function mediaPayload(env: OutboundEnvelope): Record<string, unknown> | null {
   if (!env.media) return null;
@@ -404,6 +427,7 @@ export const metaCloudAdapter: ChannelAdapter = {
     const corpo =
       contactPayload(envelope) ??
       mediaPayload(envelope) ??
+      buttonsPayload(envelope) ??
       textPayload(envelope);
 
     // Depois do `beforeSend` e antes do fetch: `beforeSend` é o último ponto que
