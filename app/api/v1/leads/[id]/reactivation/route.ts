@@ -24,6 +24,8 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
+import { ehComercial, ehNaoComercial } from "@/lib/leads/elegibilidade-comercial";
+import { encerraPropostaDeReativacao } from "@/lib/leads/reactivation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
@@ -67,6 +69,21 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   }
   const { decision, proposal_id } = parsed.data;
 
+  // Negócio marcado como não comercial (#4191) não é retomado. Marcar já encerra
+  // a proposta; isto alcança a que estava pendente de antes. Encerrada aqui, o
+  // UPDATE abaixo não a acha e a pessoa recebe o 409 com o motivo.
+  if (decision === "accept") {
+    const { data: alvo } = await supabase
+      .from("crm_leads")
+      .select("nao_comercial_em")
+      .eq("id", leadId)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    if (ehNaoComercial(alvo)) {
+      await encerraPropostaDeReativacao(supabase, { organizationId: orgId, leadId });
+    }
+  }
+
   // O UPDATE condicional É a trava: `status = 'pending'` no WHERE. Ler-e-depois-
   // escrever deixaria a janela em que o watcher vence a proposta no meio.
   const { data: decidida, error } = await supabase
@@ -101,15 +118,16 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
         decided_at: string | null;
         expires_at: string | null;
       };
-      // ⚠️ `expired` TEM TRÊS MOTIVOS (#6721). O vencimento (`venceReativacoes`)
+      // ⚠️ `expired` TEM QUATRO MOTIVOS (#6721, #4191). O vencimento (`venceReativacoes`)
       // só alcança proposta com `expires_at` no passado e grava `decided_at =
-      // now`. Os outros dois gravam `decided_at` ANTES do prazo: o fecho do
+      // now`. Os outros três gravam `decided_at` ANTES do prazo: o fecho do
       // negócio (o gatilho do #6718 e o `encerraPropostaDeReativacao` chamado
       // pelo encerramento) e o RETORNO do cliente (o mesmo
       // `encerraPropostaDeReativacao`, chamado pelo risk-worker no ramo
-      // `lead_reactivated`, com o negócio ainda aberto). Por isso
-      // `decided_at < expires_at` separa o prazo dos outros dois, e o status do
-      // negócio separa o fecho do retorno. A regra vale enquanto todo escritor
+      // `lead_reactivated`, com o negócio ainda aberto), além da marcação como
+      // não comercial, que também deixa o negócio aberto. Por isso
+      // `decided_at < expires_at` separa o prazo dos outros três, e a linha do
+      // negócio separa os três entre si. A regra vale enquanto todo escritor
       // de `expired` seguir esse padrão — coluna de motivo pediria migration,
       // fora desta fatia.
       const encerradaPeloPrazo =
@@ -123,14 +141,18 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
         } else {
           const { data: negocio } = await supabase
             .from("crm_leads")
-            .select("status")
+            .select("status, nao_comercial_em")
             .eq("id", leadId)
             .eq("organization_id", orgId)
             .maybeSingle();
-          motivo =
-            (negocio as { status: string } | null)?.status === "open"
-              ? t("encerrada porque o negócio voltou a andar")
-              : t("encerrada porque o negócio fechou");
+          if (ehNaoComercial(negocio)) {
+            motivo = t("encerrada porque o negócio foi classificado como não comercial");
+          } else {
+            motivo =
+              (negocio as { status: string } | null)?.status === "open"
+                ? t("encerrada porque o negócio voltou a andar")
+                : t("encerrada porque o negócio fechou");
+          }
         }
       }
       return fail(
@@ -145,7 +167,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
 
   const { data: lead } = await supabase
     .from("crm_leads")
-    .select("contact_id")
+    .select("contact_id, nao_comercial_em")
     .eq("id", leadId)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -165,7 +187,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // follow-up agendado está `em_voo`, não `em_risco`, e não recebe proposta),
   // mas o raro acontece quando o agente agenda ENTRE a proposta e o clique.
   let envioAgendado = false;
-  if (decision === "accept" && contactId) {
+  // Relido DEPOIS da decisão: negócio marcado no mesmo instante não recebe envio.
+  if (decision === "accept" && contactId && ehComercial(lead)) {
     const { data: pendente } = await supabase
       .from("cron_jobs")
       .select("id")

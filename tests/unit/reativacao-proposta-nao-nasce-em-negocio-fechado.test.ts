@@ -148,7 +148,7 @@ describe("propoeReativacao — proposta não nasce em negócio fechado (#6721)",
     expect(porta.queryOne).not.toHaveBeenCalled();
     expect(estado.insertsNoPostgrest).toEqual([]);
     // A leitura já pergunta o status, para o caso comum sair sem tocar o banco.
-    expect(estado.colunasDoNegocio).toEqual(["contact_id, status"]);
+    expect(estado.colunasDoNegocio).toEqual(["contact_id, status, nao_comercial_em"]);
   });
 
   it("negócio aberto e sem proposta viva: a proposta nasce e devolve o id", async () => {

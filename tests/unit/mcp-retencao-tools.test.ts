@@ -772,6 +772,27 @@ describe("crm_propose_reactivation", () => {
     expect(cap.inserts.filter((i) => i.table === "crm_lead_reactivations")).toHaveLength(0);
   });
 
+  it("recusa negócio não comercial (#4191) com o motivo certo, não «já existe proposta»", async () => {
+    const cap = novasCapturas();
+    const golpe: Resolver = (c) =>
+      c.table === "crm_leads" && c.terminal === "maybeSingle"
+        ? {
+            data: {
+              id: LEAD,
+              contact_id: CONTATO,
+              stage_id: STAGE,
+              status: "open",
+              nao_comercial_em: "2026-12-01T10:00:00.000Z",
+            },
+            error: null,
+          }
+        : { data: null, error: null };
+
+    const res = await crmProposeReactivation.handler({ lead_id: LEAD }, ctxDe(golpe, cap));
+
+    expect(res).toMatchObject({ proposta_criada: false, motivo: "negocio_nao_comercial" });
+  });
+
   it("cria a proposta e devolve quando ela vence", async () => {
     const cap = novasCapturas();
     // A proposta nasce pelo INSERT condicionado da porta SQL (#6721).

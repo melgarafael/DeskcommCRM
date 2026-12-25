@@ -129,6 +129,9 @@ async function coletaEClassifica(
         )
         .eq("organization_id", organizationId)
         .eq("status", "open")
+        // #4191: o Radar já exclui o negócio não comercial; aqui é o mesmo corte.
+        // Sem ele, o golpe "esfria", ganha linha na timeline e proposta de retomar.
+        .is("nao_comercial_em", null)
         .order("id", { ascending: true })
         .range(inicio, fim),
     LIMITE_DE_PAGINAS_DO_RADAR,
