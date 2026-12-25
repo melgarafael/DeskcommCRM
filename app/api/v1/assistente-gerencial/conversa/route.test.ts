@@ -161,3 +161,33 @@ it("se o modelo pergunta e propõe no mesmo turno, aguarda a resposta sem oferec
   expect(data.sugestoes).toEqual(["Amanhã"]);
   expect(data).not.toHaveProperty("tarefa");
 });
+
+it("aceita uma resposta livre à oferta da IA e só devolve o rascunho", async () => {
+  const mensagens = [
+    { role: "user", content: "Queria lembrar de conferir o estoque." },
+    {
+      role: "assistant",
+      content: "Quer que eu explique ou prepare a tarefa de conferir o estoque?",
+    },
+    { role: "user", content: "Deixa ela montada pra mim" },
+  ];
+  const tarefa = {
+    title: "Conferir o estoque",
+    description: "",
+    prazo: null,
+    hora: null,
+    para_mim: true,
+  };
+  vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async (params) => {
+    expect(params.messages).toEqual(mensagens);
+    expect(params.system).not.toMatch(/Faça comigo|Me oriente/);
+    expect(params.system).toContain("dúvida entre ensinar e fazer");
+    const preparar = params.tools?.preparar_tarefa?.execute;
+    if (!preparar) throw new Error("Esperava a preparação do formulário");
+    await preparar(tarefa, { toolCallId: "tarefa", messages: [], context: {} });
+    return { result: { text: "" } } as never;
+  });
+  const res = await pedir({ modo: "conversar", mensagens });
+  expect(res.status).toBe(200);
+  expect((await res.json()).data.tarefa).toMatchObject(tarefa);
+});

@@ -31,7 +31,7 @@ const esclarecimentoSchema = z.strictObject({
 });
 
 const entrada = z.strictObject({
-  modo: z.enum(["orientar", "preparar"]).default("orientar"),
+  modo: z.enum(["orientar", "preparar", "conversar"]).default("orientar"),
   dia_local: z.iso.date().optional(),
   organizacao_da_aba: z.uuid(),
   usuario_da_aba: z.uuid(),
@@ -60,6 +60,7 @@ export async function POST(req: Request) {
   if (!parsed.success || parsed.data.mensagens.at(-1)?.role !== "user")
     return fail("validation_failed", "Dados inválidos.", 422, { requestId });
   const { organizacao_da_aba, usuario_da_aba, caminho, conversa_id, mensagens } = parsed.data;
+  const podePropor = parsed.data.modo !== "orientar";
   if (organizacao_da_aba !== org || usuario_da_aba !== auth.user.id)
     return fail("conflict", "A organização mudou. Reabra a tela.", 409, { requestId });
   if (!(await limiteDeMensagens(org, auth.user.id, "conversa")).allowed)
@@ -85,9 +86,18 @@ export async function POST(req: Request) {
       conversa: "conversa",
       system: [
         instrucaoDeIdioma(idioma),
-        parsed.data.modo === "preparar"
+        podePropor
+          ? "Interprete a intenção a cada turno, sem pedir que a pessoa escolha um modo. Se quer aprender, ensine em passos simples, sem preparar alterações. Se relata um problema, investigue o que puder e explique o que verificou. Não deduza autorização de um relato."
+          : "",
+        podePropor
+          ? "Quando o objetivo estiver claro mas houver dúvida entre ensinar e fazer, e você tiver a ferramenta para preparar a ação, use perguntar_ao_operador. Pergunte se quer que você mostre como fazer ou prepare a mudança para revisão. Adapte a pergunta e duas sugestões curtas ao caso. Aceite texto livre. Se a ação não estiver disponível, explique o limite e ensine o caminho possível."
+          : "",
+        podePropor
+          ? "Só prepare se a pessoa pediu a ação ou aceitou de forma inequívoca uma oferta específica nesta conversa. Nesse caso, não repita a pergunta. Um sim ambíguo exige esclarecimento. Nunca trate uma mensagem como confirmação de gravação. A confirmação acontece na revisão."
+          : "",
+        podePropor
           ? "Se a pessoa pedir para criar uma tarefa comercial avulsa, prepare o formulário com preparar_tarefa. Um pedido para fazer algo sempre que ocorrer um evento é uma automação. Nesse caso, oriente sobre a regra e não prepare uma tarefa avulsa. Se ela quer aprender, apenas oriente. Pergunte se faltar o título ou houver ambiguidade. Conserve os detalhes pedidos. Não invente prazo ou responsável. Esta ferramenta não vincula contatos, negócios nem responsáveis por nome: explique esse limite se o pedido exigir vínculo. O operador revisa os dados e confirma no formulário. Somente um recibo da aplicação comprova que algo foi salvo."
-          : "Modo de orientação. Se pedirem criação de tarefa, ensine ou indique o modo Faça comigo para preparar a revisão.",
+          : "Apenas oriente. Não ofereça preparar alterações nesta consulta.",
         parsed.data.dia_local
           ? "Data local da aba para interpretar prazos: " + parsed.data.dia_local
           : "",
@@ -106,7 +116,7 @@ export async function POST(req: Request) {
       maxOutputTokens: 1100,
       pararQuando: () => esclarecimento !== undefined || tarefa !== undefined,
       tools: {
-        ...(parsed.data.modo === "preparar"
+        ...(podePropor
           ? {
               preparar_tarefa: tool({
                 description:

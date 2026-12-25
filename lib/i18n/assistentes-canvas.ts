@@ -1,7 +1,5 @@
 export const TEXTOS_ASSISTENTES_CANVAS = {
   "Revisão cancelada.": { es: "Revisión cancelada.", en: "Review canceled." },
-  "Me oriente": { es: "Oriéntame", en: "Guide me" },
-  "Faça comigo": { es: "Hazlo conmigo", en: "Do it with me" },
   "Revisar tarefa": { es: "Revisar tarea", en: "Review task" },
   "Revise a tarefa antes de salvar.": { es: "Revisa la tarea antes de guardarla.", en: "Review the task before saving." },
   "Tarefa conferida após salvar.": { es: "Tarea verificada después de guardarla.", en: "Task verified after saving." },

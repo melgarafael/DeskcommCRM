@@ -62,12 +62,10 @@ export function AssistenteFlutuante({
   const [texto, escrever] = useState("");
   const [historico, conversar] = useState<Mensagem[]>([]);
   const [expiraEm, expirar] = useState<number | null>(null);
-  const [preparar, permitirPreparo] = useState(false);
   const [contextoAnterior, guardarContexto] = useState([pathname, conversaAtual].join(":"));
   const contexto = [pathname, conversaAtual].join(":");
   if (contexto !== contextoAnterior) {
     guardarContexto(contexto);
-    permitirPreparo(false);
     conversar((itens) => itens.map((item) => ({ ...item, proposta: undefined })));
   }
   const [aviso, avisar] = useState("");
@@ -153,7 +151,7 @@ export function AssistenteFlutuante({
       }>(
         "/api/v1/assistente-gerencial/conversa",
         {
-          modo: preparar ? "preparar" : "orientar",
+          modo: "conversar",
           dia_local: diaLocalDoPrazo(new Date().toISOString()),
           organizacao_da_aba: organizacao,
           usuario_da_aba: usuario,
@@ -171,8 +169,7 @@ export function AssistenteFlutuante({
         fontes: data.fontes,
         sugestoes: data.sugestoes,
         tela: data.tela,
-        proposta:
-          preparar && data.tarefa ? { tarefa: data.tarefa, chave: crypto.randomUUID() } : undefined,
+        proposta: data.tarefa ? { tarefa: data.tarefa, chave: crypto.randomUUID() } : undefined,
       };
       const agora = Date.now();
       const vigente = expiraEm !== null && expiraEm > agora;
@@ -288,8 +285,7 @@ export function AssistenteFlutuante({
                             ))}
                           </div>
                         ) : null}
-                        {preparar &&
-                          !ocupado &&
+                        {!ocupado &&
                           i === historico.length - 1 &&
                           m.proposta &&
                           m.caminho === pathname &&
@@ -373,32 +369,7 @@ export function AssistenteFlutuante({
                   }}
                   className="block min-h-[46px] w-full resize-none bg-transparent text-base text-text outline-hidden placeholder:text-text-muted md:text-sm"
                 />
-                <div className="mt-1 flex items-center justify-between">
-                  <div className="mr-1 flex min-w-0 gap-1">
-                    {[false, true].map((modo) => (
-                      <Button
-                        type="button"
-                        key={String(modo)}
-                        size="sm"
-                        variant={preparar === modo ? "secondary" : "ghost"}
-                        className="h-auto min-h-11 min-w-0 shrink px-2 text-xs whitespace-normal aria-pressed:ring-1 aria-pressed:ring-current"
-                        aria-pressed={preparar === modo}
-                        disabled={ocupado}
-                        onClick={() => {
-                          if (modo === preparar) return;
-                          permitirPreparo(modo);
-                          conversar((itens) =>
-                            itens.map((item) => ({
-                              ...item,
-                              proposta: undefined,
-                            })),
-                          );
-                        }}
-                      >
-                        {modo ? t("Faça comigo") : t("Me oriente")}
-                      </Button>
-                    ))}
-                  </div>
+                <div className="mt-1 flex items-center justify-end">
                   <Button
                     type="submit"
                     size="icon"

@@ -149,16 +149,18 @@ it("o Inbox põe a vaga na barra do celular, que existe com a conversa escolhida
   expect(fonte).toContain("max-md:fixed max-md:inset-x-0 max-md:z-[45]");
 });
 
-it("começa em orientação e descarta a revisão ao sair de Faça comigo", async () => {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+it("conversa sem seletor e descarta a revisão ao trocar de tela", async () => {
+  window.history.replaceState(null, "", "/app/tasks");
+  const client = new QueryClient();
+  const janela = () => (
+    <QueryClientProvider client={client}>
       <AssistenteFlutuante organizacao="empresa" usuario="gestor" />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const tela = render(janela());
   const botao = (name: string) => screen.getByRole("button", { name });
   fireEvent.click(botao("Abrir Assistente do CRM"));
-  expect(botao("Me oriente")).toHaveAttribute("aria-pressed", "true");
-  fireEvent.click(botao("Faça comigo"));
+  expect(screen.queryByRole("button", { name: /Me oriente|Faça comigo/ })).toBeNull();
   vi.mocked(apiClient.post).mockResolvedValueOnce({
     data: {
       resposta: "Confira o formulário.",
@@ -169,9 +171,11 @@ it("começa em orientação e descarta a revisão ao sair de Faça comigo", asyn
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Crie a tarefa Ligar" } });
   fireEvent.click(botao("Enviar"));
   await screen.findByRole("button", { name: "Revisar tarefa" });
-  expect(vi.mocked(apiClient.post).mock.calls[0]?.[1]).toMatchObject({ modo: "preparar" });
-  fireEvent.click(botao("Me oriente"));
-  fireEvent.click(botao("Faça comigo"));
+  expect(vi.mocked(apiClient.post).mock.calls[0]?.[1]).toMatchObject({ modo: "conversar" });
+  window.history.replaceState(null, "", "/app/agenda");
+  tela.rerender(janela());
+  window.history.replaceState(null, "", "/app/tasks");
+  tela.rerender(janela());
   expect(screen.queryByRole("button", { name: "Revisar tarefa" })).toBeNull();
   expect(apiClient.post).toHaveBeenCalledTimes(1);
 });
