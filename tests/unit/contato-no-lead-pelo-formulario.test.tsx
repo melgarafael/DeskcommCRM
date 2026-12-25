@@ -28,6 +28,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useActiveOrg: () => ({ orgId: "org-1", currency: "BRL" }),
   useAuth: () => ({ activeOrg: { orgId: "org-1", role: "agent" } }),
 }));

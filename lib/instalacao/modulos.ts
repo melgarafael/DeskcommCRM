@@ -97,6 +97,10 @@ export const MODULOS_OPCIONAIS = [
   "canal_webchat",
   "campanha_por_email",
   "revisao_por_km",
+  // #6420 (fatia 1, PR #6561): a faturação do negócio à empresa. Entra
+  // desligada de fábrica — a maioria das instalações não precisa dos campos
+  // fiscais no negócio, e a seção só existe com a chave ligada.
+  "faturacao_do_negocio",
   // #4594 (fatia 1): o menu de boas-vindas com opções numeradas. Assume a
   // ENTRADA da conversa sem chamar modelo nenhum — é o atendimento de quem
   // não quer gastar token para receber "bom dia". Entra desligado porque muda
@@ -155,6 +159,7 @@ export const MODULOS_OPCIONAIS_POR_FLAG = [
   "canal_webchat",
   "campanha_por_email",
   "revisao_por_km",
+  "faturacao_do_negocio",
   "menu_de_atendimento",
   "agencias",
   "catalogo_por_feed",
@@ -295,6 +300,9 @@ export const CHAVE_DO_MODULO: Record<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]
   // Desligado, o km gravado não projeta nada e o roteiro não faz consulta a mais
   // (`lib/revisao-por-km/modulo.ts`).
   revisao_por_km: "MODULO_REVISAO_POR_KM",
+  // #6420 (fatia 1, PR #6561): a faturação do negócio à empresa. Desligada,
+  // a seção some da tela e a API recusa corpo com `billing_*` sem gravar.
+  faturacao_do_negocio: "MODULO_FATURACAO_DO_NEGOCIO",
   // #4594 (fatia 1): o menu de atendimento sem IA. A chave da INSTALAÇÃO é a
   // porta de fora; a da empresa é `settings.menu_de_atendimento.ativa`. As duas
   // são necessárias — o administrador do servidor decide se oferece, a empresa
