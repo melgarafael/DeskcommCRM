@@ -199,6 +199,15 @@ describe("as frases que mudam com a marca", () => {
     ).toBeInTheDocument();
   });
 
+  it("a proposta tem regra própria, dita à parte", () => {
+    montar(estado());
+    expect(
+      screen.getByText(
+        "O aviso de proposta vai para o responsável pelo negócio dela. Sem responsável, ou sem WhatsApp cadastrado, vai para o número acima.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("a frase do bloco da equipe não promete mais que o aviso sempre tem destinatário", () => {
     montar(estado());
     expect(screen.queryByText(/o aviso não fica sem destinatário/)).toBeNull();

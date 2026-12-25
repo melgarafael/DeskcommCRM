@@ -94,6 +94,28 @@ ou throttle com base em suposição compraria latência pagando com o canal do c
 Reabrir quando a tabela da seção 3 estiver preenchida com carga real de WhatsApp.
 Até lá, manter o comportamento atual.
 
+## 6. Flush e compaction a cada turno (#6845)
+
+Antes do modelo principal, o turno pode fazer duas chamadas ao modelo auxiliar: o flush
+das notas e a compaction do histórico (`maybeCompact`, em `lib/agent-engine/agent/compaction.ts`).
+O gatilho só compara o tamanho do histórico lido com `COMPACTION_TRIGGER_MESSAGES` (padrão 40,
+`lib/agent-engine/env.ts`), e o resumo compactado vale só para o prompt daquele turno: nada
+impede o turno seguinte de refazer o mesmo trabalho.
+
+Com a janela de histórico do agente ("Mensagens anteriores que ele lê", `history_message_window`,
+padrão 20) igual ou maior que o gatilho, as duas chamadas podem rodar a cada turno. "Podem"
+porque o campo vizinho, "Tamanho máximo desse histórico" (`history_token_window`), também corta
+as mensagens mais antigas antes da contagem (`lib/agent-engine/edge/crm/get-lead-context.ts`):
+só chega ao gatilho a conversa com mensagens suficientes. Na medição da #1099, com janela 40,
+flush e compaction rodaram nas 7 respostas e custaram em média 15,8 s de 71 s por resposta.
+
+O editor do agente avisa quando a janela chega ao gatilho, com o número que o motor usa (app e
+worker leem o mesmo `.env`). Para evitar o custo: janela abaixo do gatilho, ou gatilho maior.
+
+Compactar só a cada N mensagens novas exige guardar o resumo e o ponto até onde ele vai, e
+levar o flush para depois do envio muda o índice de notas, que é montado depois do flush para
+as notas novas entrarem no mesmo turno. As duas mudanças são decisão do mantenedor.
+
 ## NÃO MEDIDO
 
 - Nenhuma latência foi medida: a tabela está vazia.

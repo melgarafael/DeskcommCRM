@@ -1,6 +1,7 @@
 {
   "Dono da carteira dos contatos criados": "Oluşturulan kişilerin portföy sahibi",
   "Eu (quem importa)": "Ben (içe aktaran)",
+  "Taxa de fechamento": "Kapanış oranı",
   "contatos ficaram sem dono na carteira.": "kişi portföyde sahipsiz kaldı.",
   "Não foi possível conferir a carteira: confira o dono dos contatos do lote.": "Portföy kontrol edilemedi: partideki kişilerin sahibini kontrol edin.",
   "Já cadastrado como": "Zaten şu olarak kayıtlı",
@@ -2461,6 +2462,7 @@
   "Conversa não encontrada ou fora do seu acesso.": "Konuşma bulunamadı veya erişiminiz dışında.",
   "Conversa não encontrada.": "Konuşma bulunamadı.",
   "Conversa para criar agente": "AI asistanı oluşturmak için konuşma",
+  "O link só será criado depois que a sincronização com o Google for resolvida.": "Bağlantı ancak Google eşitlemesi çözüldükten sonra oluşturulacak.",
   "Conversa que receberá o link": "Bağlantıyı alacak konuşma",
   "Conversa que receberá os dados": "Verileri alacak konuşma",
   "Conversa salva no CRM": "Konuşma CRM'de kayıtlı",

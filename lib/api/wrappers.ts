@@ -11,6 +11,7 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 
+import { causaParaOLog } from "@/lib/api/causa-do-erro";
 import { requestIdJaLogado } from "@/lib/log/request-id-logado";
 import { logger } from "@/lib/logger";
 import type { ApiErrorCode } from "@/lib/api/errors";
@@ -64,6 +65,12 @@ type FailOptions = {
   details?: unknown;
   requestId?: string;
   headers?: HeadersInit;
+  /**
+   * O que causou um 5xx, em geral o erro do banco (o `error` ou só o
+   * `error.message`). Vai só para a linha de log do `fail()`, nunca para a
+   * resposta (#6861). Ver lib/api/causa-do-erro.ts.
+   */
+  causa?: unknown;
 };
 
 export function fail(
@@ -98,7 +105,12 @@ export function fail(
   // esta não sai: ela carrega a causa e a organização, que esta não tem. O
   // registro do `logger` é quem sabe disso — ver lib/log/request-id-logado.ts.
   if (status >= 500 && !requestIdJaLogado(requestId)) {
-    logger.error("api: resposta de erro sem log da rota", { requestId, code, status });
+    logger.error("api: resposta de erro sem log da rota", {
+      requestId,
+      code,
+      status,
+      ...causaParaOLog(opts.causa, message),
+    });
   }
 
   return res;

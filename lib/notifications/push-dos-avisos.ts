@@ -159,6 +159,10 @@ export async function pushDoAvisoDaCentral(
     };
   }
   const doTime: DestinoDoPush = { papelMinimo: PAPEL_MINIMO_DA_CENTRAL };
+  const veemAProposta = await quemVeAProposta(admin, orgId, item);
+  if (veemAProposta) {
+    return { ...montagem, para: { papelMinimo: PAPEL_MINIMO_DA_CENTRAL, soUsuarios: veemAProposta } };
+  }
   const responsaveis = await responsaveisDaPassagem(admin, orgId, item);
   if (responsaveis.length > 0) {
     return {
@@ -211,6 +215,47 @@ async function responsaveisDaPassagem(admin: SupabaseClient, orgId: string, item
   });
 }
 
+/**
+ * Quem recebe o aviso de proposta, como nas policies de `crm_proposals`: com
+ * negócio, quem vê o negócio; sem ele, quem vê a conversa; e, se o contato é
+ * pessoal, dentre esses só quem o marcou. `null` = o time: outro aviso, ou
+ * proposta sem negócio nem conversa. Falha aqui LANÇA: nada foi enviado ainda, e a retentativa do dreno decide.
+ */
+async function quemVeAProposta(admin: SupabaseClient, orgId: string, item: Aviso): Promise<string[] | null> {
+  if (item.ref_kind !== "proposal" || !item.ref_id) return null;
+  // ⚠️ Organização junto do id: o client é service-role e ignora RLS.
+  const { data, error } = await admin
+    .from("crm_proposals")
+    .select("lead_id, contact_id, conversation_id")
+    .eq("organization_id", orgId)
+    .eq("id", item.ref_id)
+    .maybeSingle();
+  if (error) throw new Error(`Não foi possível ler a proposta do aviso: ${error.message}`);
+  const proposta = data as { lead_id: string | null; contact_id: string | null; conversation_id: string | null } | null;
+  // Proposta apagada: o aviso não tem mais o que abrir no celular.
+  if (!proposta) return [];
+  let soDoDono: string[] | null = null;
+  if (proposta.contact_id) {
+    const { data: ficha, error: erroDaFicha } = await admin
+      .from("contacts")
+      .select("is_personal, personal_owner_user_id")
+      .eq("organization_id", orgId)
+      .eq("id", proposta.contact_id)
+      .maybeSingle();
+    if (erroDaFicha) throw new Error(`Não foi possível ler o contato da proposta: ${erroDaFicha.message}`);
+    const contato = ficha as { is_personal: boolean | null; personal_owner_user_id: string | null } | null;
+    if (contato?.is_personal) soDoDono = contato.personal_owner_user_id ? [contato.personal_owner_user_id] : [];
+  }
+  if (!proposta.lead_id && !proposta.conversation_id) return soDoDono;
+  const { data: inscricoes, error: erroDeQuemVe } = proposta.lead_id
+    ? await admin.rpc("fn_push_inscricoes_que_veem_o_negocio", { p_org: orgId, p_lead: proposta.lead_id })
+    : await admin.rpc("fn_push_inscricoes_que_veem_a_conversa", { p_org: orgId, p_conversation: proposta.conversation_id });
+  if (erroDeQuemVe) throw new Error(`Não foi possível ler quem vê a proposta: ${erroDeQuemVe.message}`);
+  const veem = [...new Set(((inscricoes ?? []) as Array<{ user_id: string }>).map((i) => i.user_id))];
+  const dono = soDoDono;
+  return dono ? veem.filter((id) => dono.includes(id)) : veem;
+}
+
 async function montarPush(admin: SupabaseClient, orgId: string, item: Aviso): Promise<Montagem | null> {
   const som = somDoAviso(item);
   if (som === null) return null;
@@ -236,8 +281,8 @@ async function montarPush(admin: SupabaseClient, orgId: string, item: Aviso): Pr
   // é a contraparte, e isso é decisão do dono do produto, não esquecimento: o
   // título aqui é o `title` do aviso da Central — o mesmo que o cartão da tela
   // mostra — e o corpo é a MESMA frase do cartão. Quem recebe o push precisa
-  // saber de quem é o orçamento antes de abrir, e o aviso é lido por quem já tem
-  // papel de gestor. Os outros ramos continuam sem nome de cliente (ver o
+  // saber de quem é o orçamento antes de abrir, e o aviso só vai a quem vê a
+  // proposta (`quemVeAProposta`). Os outros ramos continuam sem nome de cliente (ver o
   // cabeçalho).
   //
   // Antes disto não existia: o aviso caía no `pessoa` abaixo e saía ao celular

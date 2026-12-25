@@ -28,6 +28,7 @@ const RECORTADAS: ReadonlyArray<[tabela: string, filtro: string]> = [
   ["followup_enrollments", "contato_pessoal"],
   ["cron_jobs", "contato_pessoal"],
   ["crm_lead_activities", "contato_pessoal"],
+  ["people", "contato_pessoal"],
 ];
 
 let pedidos: Array<{ url: URL; metodo: string }>;
