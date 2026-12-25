@@ -7,14 +7,24 @@
  */
 import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type * as ModuloDeAuth from "@/hooks/auth/AuthProvider";
 
 import { AvisoDeModoDeTeste } from "./AvisoDeModoDeTeste";
 
 vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a>,
 }));
+const papel = vi.hoisted(() => ({ atual: "admin" }));
+vi.mock("@/hooks/auth/AuthProvider", async (original) => ({
+  ...(await original<typeof ModuloDeAuth>()),
+  useAuth: () => ({ user: { is_platform_admin: false }, activeOrg: { role: papel.atual } }),
+}));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
+
+beforeEach(() => {
+  papel.atual = "admin";
+});
 
 describe("aviso do modo de teste na tela da campanha", () => {
   it("diz o número, a contagem que vai falhar e onde liberar", () => {
@@ -25,6 +35,16 @@ describe("aviso do modo de teste na tela da campanha", () => {
     expect(aviso).toHaveTextContent("37 destinatários desta campanha vão falhar");
     expect(aviso).toHaveTextContent("Configurar acesso da IA");
     expect(screen.getByRole("link", { name: "Abrir Conexões" })).toHaveAttribute("href", "/app/connections");
+  });
+
+  it("o gerente lê o aviso com o pedido a quem administra, sem o link", () => {
+    papel.atual = "manager";
+    render(<AvisoDeModoDeTeste numero="Vendas SP" vaoFalhar={37} />);
+
+    const aviso = screen.getByTestId("aviso-modo-de-teste");
+    expect(aviso).toHaveTextContent("37 destinatários desta campanha vão falhar");
+    expect(aviso).toHaveTextContent("Peça a quem administra");
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("um só destinatário fala no singular (a tela já cuida de plural no resto)", () => {

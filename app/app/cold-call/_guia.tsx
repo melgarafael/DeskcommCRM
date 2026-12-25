@@ -1,5 +1,6 @@
 "use client";
 
+import { LinkPorPapel } from "@/components/auth/LinkPorPapel";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useT } from "@/hooks/i18n/useT";
@@ -24,11 +25,15 @@ function marcarGuiaComoVisto(): void {
   }
 }
 
-const PASSOS: readonly { titulo: string; texto: string; link?: { href: string; rotulo: string } }[] = [
+const PASSOS: readonly { titulo: string; texto: string; link?: { href: string; rotulo: string; semAcesso: string } }[] = [
   {
     titulo: "Conecte o canal de voz",
     texto: "Em Conexões, na aba de voz, leia o QR Code com o WhatsApp do número que vai ligar. Sem isso, o botão Ligar abre o discador do seu aparelho.",
-    link: { href: "/app/connections", rotulo: "Abrir Conexões" },
+    link: {
+      href: "/app/connections",
+      rotulo: "Abrir Conexões",
+      semAcesso: "Peça a quem administra para conectar o canal de voz.",
+    },
   },
   {
     titulo: "Libere o microfone",
@@ -68,12 +73,13 @@ export function GuiaDoColdCall({ aoFechar }: { aoFechar: () => void }) {
                 <h3 className="text-sm font-semibold text-text">{t(passo.titulo)}</h3>
                 <p className="mt-0.5 text-sm leading-relaxed text-text-muted">{t(passo.texto)}</p>
                 {passo.link && (
-                  <a
+                  <LinkPorPapel
                     href={passo.link.href}
-                                        className="mt-1 inline-block text-sm font-medium text-accent hover:underline"
+                    className="mt-1 inline-block text-sm font-medium text-accent hover:underline"
+                    semAcesso={<p className="mt-1 text-sm text-text-muted">{t(passo.link.semAcesso)}</p>}
                   >
                     {t(passo.link.rotulo)}
-                  </a>
+                  </LinkPorPapel>
                 )}
               </div>
             </li>

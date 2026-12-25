@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type * as ModuloDeAuth from "@/hooks/auth/AuthProvider";
 
 import { apiClient } from "@/lib/api/client";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -10,6 +11,11 @@ import { MensagensAgendadasBotao } from "./MensagensAgendadas";
  * O MODO DE TESTE NA TELA DE AGENDAR (#6926): o aviso aparece antes de criar, e a
  * falha deixa de mostrar o código cru `envio_recusado`.
  */
+const papel = vi.hoisted(() => ({ atual: "admin" }));
+vi.mock("@/hooks/auth/AuthProvider", async (original) => ({
+  ...(await original<typeof ModuloDeAuth>()),
+  useAuth: () => ({ user: { is_platform_admin: false }, activeOrg: { role: papel.atual } }),
+}));
 vi.mock("@/lib/api/client", () => ({
   apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
@@ -20,7 +26,10 @@ const linha = {
   mensagem: null, motivo: null, se_desconectado: "esperar", recorrencia: "nenhuma",
 };
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  papel.atual = "admin";
+  vi.clearAllMocks();
+});
 
 function abrir(o: { barrada?: boolean | "erro"; lista?: object[]; ocorrencias?: object[] }) {
   vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
@@ -50,6 +59,15 @@ describe("aviso ao agendar", () => {
     expect(aviso).toHaveTextContent("a mensagem agendada não vai sair");
     expect(screen.getByRole("link", { name: "Abrir Conexões" })).toHaveAttribute("href", "/app/connections");
     expect(screen.getByRole("button", { name: "Criar" })).toBeEnabled();
+  });
+
+  it.each(["agent", "manager"])("%s lê que é o administrador quem libera, sem o link", async (quem) => {
+    papel.atual = quem;
+    abrir({ barrada: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Adicionar" }));
+    const aviso = await screen.findByTestId("agendada-modo-de-teste");
+    expect(aviso).toHaveTextContent("um administrador abre Conexões");
+    expect(screen.queryByRole("link", { name: "Abrir Conexões" })).toBeNull();
   });
 
   it("vale também ao editar uma agendada que já existe", async () => {

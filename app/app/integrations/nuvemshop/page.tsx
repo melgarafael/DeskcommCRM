@@ -83,9 +83,11 @@ export default async function NuvemshopIntegrationPage() {
               'Sincroniza pedidos e clientes via OAuth + webhooks. O catálogo de produtos vai para Agente de IA › Conhecimento, na fonte "Catálogo de produtos" — não para CRM › Produtos.',
               idioma,
             )}{" "}
-            <Link className="underline" href="/app/ai/knowledge/sources">
-              {traduzir("Abrir a fonte no Conhecimento", idioma)}
-            </Link>
+            {podePreparar ? (
+              <Link className="underline" href="/app/ai/knowledge/sources">
+                {traduzir("Abrir a fonte no Conhecimento", idioma)}
+              </Link>
+            ) : null}
           </p>
         </div>
       </header>

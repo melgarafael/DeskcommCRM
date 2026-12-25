@@ -1,12 +1,18 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as ModuloDeAuth from "@/hooks/auth/AuthProvider";
 import type { ComponentProps } from "react";
 
 import { AgendaInterativa } from "@/components/agenda/AgendaInterativa";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { FEEGOW_AGENDA_PATH } from "@/lib/agenda/agenda-externa";
 
+const papel = vi.hoisted(() => ({ atual: "agent", plataforma: false }));
+vi.mock("@/hooks/auth/AuthProvider", async (original) => ({
+  ...(await original<typeof ModuloDeAuth>()),
+  useAuth: () => ({ user: { is_platform_admin: papel.plataforma }, activeOrg: { role: papel.atual } }),
+}));
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
 
 const DIA = "2026-11-18";
@@ -66,6 +72,8 @@ function conferirFaixa(faixa: HTMLElement, texto: string) {
 }
 
 beforeEach(() => {
+  papel.atual = "agent";
+  papel.plataforma = false;
   vi.clearAllMocks();
   vi.stubGlobal("fetch", fetchFicticio);
   fetchFicticio.mockImplementation(async () => responderComVagas());
@@ -106,6 +114,19 @@ describe("grade com agenda externa", () => {
     ).toHaveAttribute("href", "/app/integrations/amigo?aba=agenda");
     expect(fetchFicticio).not.toHaveBeenCalled();
   });
+
+  it.each([false, true])(
+    "orienta o visualizador a procurar a equipe, sem o link do Amigo (plataforma: %s)",
+    async (plataforma) => {
+      papel.atual = "viewer";
+      papel.plataforma = plataforma;
+      await montar({ agendaExterna: "amigo" });
+      const faixa = screen.getByTestId("motivo-da-grade");
+      conferirFaixa(faixa, TEXTO_AMIGO);
+      expect(faixa).toHaveTextContent("Consulte a equipe responsável pela agenda da clínica.");
+      expect(within(faixa).queryByRole("link")).not.toBeInTheDocument();
+    },
+  );
 
   it("não consulta horários por profissional no Quadro com Feegow ativo", async () => {
     await montar({ agendaExterna: "feegow", visao: "quadro" });
