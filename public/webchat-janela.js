@@ -827,7 +827,10 @@
               adicionarLinha(criarLinhaDoVisitante(minha), ancora);
               return;
             }
-            if (m.autor !== "atendente" || recebidos[m.id] === true) return;
+            if (m.autor !== "atendente") return;
+            // Já houve resposta: "recebemos sua mensagem" no meio da conversa seria ruído.
+            estado.avisoSemAgenteMostrado = true;
+            if (recebidos[m.id] === true) return;
             recebidos[m.id] = true;
             if (avisar) mostrarResposta(m);
             else adicionarLinha(criarLinha(doc, "atendente", m.texto, horaLocal(m.em)), ancora);
@@ -1219,6 +1222,7 @@
     }
 
     function mostrarResposta(dados) {
+      estado.avisoSemAgenteMostrado = true;
       esconderDigitando();
       adicionarLinha(criarLinha(doc, "atendente", dados.texto, horaLocal(dados.em)));
       if (pai && typeof pai.postMessage === "function") pai.postMessage({ tipo: "resposta" }, "*");

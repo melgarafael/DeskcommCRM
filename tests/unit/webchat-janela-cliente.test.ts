@@ -1305,6 +1305,23 @@ describe("histórico, várias abas e digitando", () => {
     expect(linhas()).toEqual(["Olá!", "Quero uma cozinha", "Claro! Qual o tamanho?", "Voltei"]);
   });
 
+  it("sem agente: quem já foi respondido não relê 'recebemos sua mensagem' a cada página", async () => {
+    const AVISO = "Recebemos sua mensagem. Nossa equipe responde por aqui.";
+    const sessao = () =>
+      Promise.resolve(
+        json(200, { data: { token: "T1", atendimento: { estado: "sem_agente", abre_em: null, aviso: null } } }),
+      );
+    for (const [lista, mostra] of [[LISTA(), false], [LISTA().slice(0, 1), true]] as const) {
+      document.body.textContent = "";
+      const r = roteador({ sessao, historico: historico([...lista]) });
+      await abrirJanela(r.fn, SOMENTE_CONVERSA, { armazenamento: quemVolta() });
+      await esperarTudo();
+      digitarEEnviar("mais uma");
+      await esperarTudo();
+      expect(linhas().includes(AVISO)).toBe(mostra);
+    }
+  });
+
   it("histórico que falha não impede a conversa: o stream abre assim mesmo", async () => {
     const r = roteador({ historico: () => json(500, null) }, [evento("r2", "Oi de novo")]);
     await abrirJanela(r.fn, SOMENTE_CONVERSA, { armazenamento: quemVolta() });

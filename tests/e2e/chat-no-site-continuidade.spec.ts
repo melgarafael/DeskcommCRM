@@ -53,6 +53,10 @@ async function captura(page: Page, nome: string) {
 
 /** O site do cliente: duas páginas com o código de instalação. */
 async function publicarSite(contexto: BrowserContext, crm: string) {
+  // O CRM do teste está em localhost, e o Chrome barra isso a partir de um site público. Em
+  // produção o CRM tem endereço público e a permissão nem é pedida.
+  await contexto.grantPermissions(["local-network-access"], { origin: SITE });
+  await contexto.grantPermissions(["local-network-access"], { origin: crm });
   await contexto.route(`${SITE}/**`, (rota) => {
     const pagina = new URL(rota.request().url()).pathname;
     return rota.fulfill({
