@@ -8532,19 +8532,46 @@ async function executarTurnoDoAgente(
       });
       let aberturaDoCasoLancou = false;
       if (agentConfig?.casesEnabled === true && !soAvisoNaCentral && !estadoDoTurno.openedCaseThisTurn && !haCasoAberto) {
-        try {
-          const caso = await openCase(
-            pool,
-            { tenantId, conversationId: input.conversationId, agentId: agentConfig?.agentId ?? null },
-            {
-              title: textosDaFalha('pt-BR').titulo,
-              summary: textosDaFalha('pt-BR').resumo,
-              blocker: textosDaFalha('pt-BR').motivo,
-              kind: 'problema',
-              source: 'guardrail_autofallback',
-              contextSnapshot: buildCaseContextSnapshot(),
-            },
-          );
+        let caso: Awaited<ReturnType<typeof openCase>> | null = null;
+        // #6470: a primeira tentativa de openCase pode ser recusada pela
+        // fronteira de serviço (StaleServiceBoundaryError) no meio do turno.
+        // Repete a chamada UMA vez antes de cair no aviso da Central — o
+        // cliente já ficou sem resposta e a equipe não pode ficar sem aviso.
+        for (let tentativa = 0; tentativa < 2 && caso === null; tentativa += 1) {
+          try {
+            caso = await openCase(
+              pool,
+              { tenantId, conversationId: input.conversationId, agentId: agentConfig?.agentId ?? null },
+              {
+                title: textosDaFalha('pt-BR').titulo,
+                summary: textosDaFalha('pt-BR').resumo,
+                blocker: textosDaFalha('pt-BR').motivo,
+                kind: 'problema',
+                source: 'guardrail_autofallback',
+                contextSnapshot: buildCaseContextSnapshot(),
+              },
+            );
+          } catch (err) {
+            const fronteiraObsoleta =
+              err instanceof StaleServiceBoundaryError ||
+              (err instanceof Error && err.message === 'service_boundary_stale');
+            if (fronteiraObsoleta && tentativa === 0) {
+              runLog.warn(`${desfechoTerminal} — openCase recusou a fronteira; repetindo uma vez`, {
+                job_id: job?.id ?? null,
+                error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
+              });
+              continue;
+            }
+            // Best-effort: erro do banco não pode mascarar a causa original.
+            runLog.error(`${desfechoTerminal} — openCase lançou`, {
+              job_id: job?.id ?? null,
+              error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
+            });
+            aberturaDoCasoLancou = true;
+            break;
+          }
+        }
+        if (caso !== null) {
           if (caso.ok) {
             estadoDoTurno.openedCaseThisTurn = true;
             moverParaHandoffBestEffort(desfechoTerminal);
@@ -8556,13 +8583,6 @@ async function executarTurnoDoAgente(
               code: caso.error.code,
             });
           }
-        } catch (err) {
-          // Best-effort: erro do banco não pode mascarar a causa original.
-          runLog.error(`${desfechoTerminal} — openCase lançou`, {
-            job_id: job?.id ?? null,
-            error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
-          });
-          aberturaDoCasoLancou = true;
         }
       }
       // #6470: o caso que LANÇOU (fronteira do atendimento obsoleta, erro de banco)
