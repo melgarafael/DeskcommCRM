@@ -154,6 +154,7 @@ export function AssistenteFlutuante({
       if (!controller.signal.aborted) aguardar(false);
     }
   }
+  if (pathname?.startsWith("/app/assistente/")) return null;
   return (
     <>
       {aberta && (

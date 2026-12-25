@@ -92,6 +92,12 @@ Hub: "Ver tudo em IA" → `/app/ai`
 
 Hub: "Ver tudo em Análise" → `/app/analise`
 
+### Consultar o negócio
+
+| Tela | Caminho | Serve para | Quem vê | Observação |
+|---|---|---|---|---|
+| Studio visual | Análise → Hub "Ver tudo em Análise" → Studio visual `/app/assistente` | Criar mapas compartilhados e revisar sugestões da IA antes de salvar. | gerente ou acima | Exige o Assistente do CRM instalado e ligado na empresa. A conversa é privada. |
+
 ### Dinheiro
 
 | Tela | Caminho | Serve para | Quem vê | Observação |

@@ -8,7 +8,7 @@ export function respostaDoEditor(ctx: {
   orgId: string;
   userId: string;
   requestId: string;
-  superficie: "followup" | "automation";
+  superficie: "followup" | "automation" | "studio";
   id: string | null;
   pergunta: string;
 }) {
