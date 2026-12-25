@@ -253,12 +253,15 @@ describe("o quadro move pelo dossiê com a regra do Mover para…", () => {
     const janela = await screen.findByRole("dialog", { name: "Marcar como perdido" });
     expect(movesEnviados()).toHaveLength(0);
 
-    const motivo = janela.querySelector<HTMLInputElement>('input[type="radio"]')!;
+    const motivo = janela.querySelector<HTMLButtonElement>("button[data-motivo]")!;
     await user.click(motivo);
     await user.click(screen.getByRole("button", { name: "Confirmar" }));
 
     await waitFor(() => expect(movesEnviados()).toHaveLength(1));
-    expect(movesEnviados()[0]?.corpo).toMatchObject({ stage_id: "s-3", lost_reason: motivo.value });
+    expect(movesEnviados()[0]?.corpo).toMatchObject({
+      stage_id: "s-3",
+      lost_reason: motivo.dataset.motivo,
+    });
   });
 
   it("a recusa de campos obrigatórios abre a janela de campos do quadro", async () => {

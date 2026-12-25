@@ -78,10 +78,10 @@ async function captura(page: Page, nome: string): Promise<void> {
   await page.screenshot({ path: path.join(EVIDENCIA, `${nome}.png`), fullPage: true });
 }
 
-/** As VALUES dos rádios — o valor é o contrato com o servidor, o rótulo não. */
+/** As VALUES dos botões — o valor é o contrato com o servidor, o rótulo não. */
 async function valoresOferecidos(page: Page): Promise<string[]> {
-  return page.locator('input[name="lost-reason"]').evaluateAll((els) =>
-    els.map((el) => (el as HTMLInputElement).value),
+  return page.locator("button[data-motivo]").evaluateAll((els) =>
+    els.map((el) => el.getAttribute("data-motivo") ?? ""),
   );
 }
 
@@ -185,7 +185,7 @@ test.describe("Janela de perder — os motivos são os do funil", () => {
     await captura(page, "01-motivos-do-funil");
 
     // ── 2. "OUTRO" RECUSA ANTES DO CLIQUE, E DIZ ONDE CADASTRAR ────────────
-    await page.locator('input[name="lost-reason"][value="other"]').check();
+    await page.locator('button[data-motivo="other"]').click();
     await expect(
       page.getByText(/cadastre em CRM › Ver tudo em CRM › Etapas do funil/),
       "sem esta frase, 'Outro' é beco sem saída: recusa todo texto novo e não diz onde se cadastra um",
@@ -205,7 +205,7 @@ test.describe("Janela de perder — os motivos são os do funil", () => {
     await captura(page, "02-outro-recusado");
 
     // ── 3. O MOTIVO ESCOLHIDO CHEGA AO BANCO ───────────────────────────────
-    await page.locator(`input[name="lost-reason"][value="${MOTIVOS[1]}"]`).check();
+    await page.locator(`button[data-motivo="${MOTIVOS[1]}"]`).click();
     const resposta = page.waitForResponse(
       (r) => r.url().includes(`/leads/${leadId}/lose`) && r.request().method() === "POST",
     );
