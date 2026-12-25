@@ -3605,6 +3605,7 @@
   "Automação atualizada.": "Automation updated.",
   "Automação criada — ligue quando estiver pronta.": "Automation created — turn it on when you're ready.",
   "Editar automação": "Edit automation",
+  "Duplicar automação": "Duplicate automation",
   "Nova automação": "New automation",
   "Monte a regra em três passos: quando algo acontece, opcionalmente confira uma condição, e então dispare uma ou mais ações.": "Build the rule in three steps: when something happens, optionally check a condition, then trigger one or more actions.",
   "Nome da automação": "Automation name",
