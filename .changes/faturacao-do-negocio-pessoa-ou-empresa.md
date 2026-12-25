@@ -30,5 +30,8 @@ do negócio faturado a uma empresa, nos mesmos negócios alcançados pelo passo 
 (os do `contact_id` e os ligados por `crm_lead_links`), como o passo 6 já faz
 com o endereço de cobrança dos pedidos.
 
+Levar o negócio para outro funil, pela tela ou por automação, leva junto os dados
+de faturação (migration 9809), também com o módulo desligado.
+
 Esta é a fatia 1 da issue #6420: o perfil do país no módulo Empresas e a ficha
 cruzada pessoa ↔ empresa ficam para a fatia seguinte.

@@ -724,6 +724,14 @@ export async function createLeadHandler(
      * Não vem do corpo da requisição.
      */
     custom_fields_da_origem?: Record<string, unknown> | null;
+    /**
+     * Interno (clone e transferência entre funis): a faturação do negócio de
+     * ORIGEM (#6420). Vai para a linha sem passar pelo portão do módulo nem pela
+     * régua do país, porque já estava gravada: com o módulo desligado, a troca
+     * de funil continua funcionando e o dado guardado não se perde. Não vem do
+     * corpo da requisição.
+     */
+    faturacao_da_origem?: FaturacaoDoNegocio | null;
   },
   opcoes: {
     /**
@@ -1023,11 +1031,16 @@ export async function createLeadHandler(
     expected_close_date: input.expected_close_date ?? null,
     // A FATURAÇÃO (issue #6420, fatia 1): destino e dados fiscais da empresa.
     // `billing_to` nulo = o próprio contato, o comportamento de sempre.
-    billing_to: input.billing_to ?? null,
-    billing_company_name: input.billing_company_name ?? null,
-    billing_tax_id: input.billing_tax_id ?? null,
-    billing_address: input.billing_address ?? null,
-    billing_address_same_as_delivery: input.billing_address_same_as_delivery ?? true,
+    // No clone, o que não veio no corpo é o que a origem já tinha gravado.
+    billing_to: input.billing_to ?? input.faturacao_da_origem?.billing_to ?? null,
+    billing_company_name:
+      input.billing_company_name ?? input.faturacao_da_origem?.billing_company_name ?? null,
+    billing_tax_id: input.billing_tax_id ?? input.faturacao_da_origem?.billing_tax_id ?? null,
+    billing_address: input.billing_address ?? input.faturacao_da_origem?.billing_address ?? null,
+    billing_address_same_as_delivery:
+      input.billing_address_same_as_delivery ??
+      input.faturacao_da_origem?.billing_address_same_as_delivery ??
+      true,
     tags: input.tags ?? [],
     source: input.source,
     source_metadata: removerProvaMetaLeadSubmitted(input.source_metadata),
