@@ -68,6 +68,15 @@ export const MODELOS_DA_LEITURA: readonly ModeloDePorta[] = [
   "/api/v1/channel-sessions/[id]/disabled",
   "/api/v1/channel-sessions/[id]/pausa-antes-da-primeira-resposta",
   "/api/v1/channel-sessions/[id]/groups",
+  // #6346 — controle de entrada em grupo: aprovação de entrada, pedidos
+  // pendentes, decidir (aprovar/recusar) e remover participante. Mesma régua:
+  // GET `mcp:read`, POST/PUT `mcp:write`, papel manager; a escrita paga
+  // `requireSupportWrite` e todas aplicam `tetoDeEscritaDoToken`.
+  "/api/v1/channel-sessions/[id]/groups/membership-approval",
+  "/api/v1/channel-sessions/[id]/groups/join-requests",
+  "/api/v1/channel-sessions/[id]/groups/join-requests/approve",
+  "/api/v1/channel-sessions/[id]/groups/join-requests/reject",
+  "/api/v1/channel-sessions/[id]/groups/participants/remove",
   "/api/v1/channel-sessions/[id]/historico",
   "/api/v1/voice/calls/history",
   "/api/v1/voice/opt-in",

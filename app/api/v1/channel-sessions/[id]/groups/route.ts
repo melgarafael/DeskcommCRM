@@ -10,7 +10,7 @@ import { z } from "zod";
 import { fail, ok } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { requireRole } from "@/lib/auth/require-role";
-import { alternarGrupo, criarDepsDeGrupos, definirIaDoGrupo, definirLigarGruposNovos, GrupoError, liberarLeituraDeGrupos, listarGruposComCausa } from "@/lib/grupos/servico";
+import { alternarGrupo, criarDepsDeGrupos, definirControleDeEntradaPorApi, definirIaDoGrupo, definirLigarGruposNovos, GrupoError, liberarLeituraDeGrupos, listarGruposComCausa } from "@/lib/grupos/servico";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -55,6 +55,16 @@ const corpoLiberarLeituraSchema = z.object({ liberar_leitura: z.literal(true) })
  * entraram como estão.
  */
 const corpoLigarGruposNovosSchema = z.object({ ligar_grupos_novos: z.boolean() }).strict();
+
+/**
+ * #6346 (decisão B) — "Permitir controle de entrada por API" também é decisão
+ * da CONEXÃO, e não de um grupo: corpo próprio, sem `group_chat_id`. `true`
+ * liga as rotas de entrada em grupo por token `dsk_…` deste número; `false`
+ * desliga. A chave nasce ausente (desligada) e uma chave de API não a liga.
+ */
+const corpoControleDeEntradaPorApiSchema = z
+  .object({ controle_de_entrada_por_api: z.boolean() })
+  .strict();
 
 
 const STATUS: Record<GrupoError["code"], number> = {
@@ -118,7 +128,7 @@ async function listarGrupos(
   const id = idSchema.safeParse(channelSessionId);
   if (!id.success) return fail("validation_error", "id inválido", 400, { requestId });
   try {
-    const { grupos, causa, ligarGruposNovos } = await listarGruposComCausa(criarDepsDeGrupos(db), {
+    const { grupos, causa, ligarGruposNovos, controleDeEntradaPorApi } = await listarGruposComCausa(criarDepsDeGrupos(db), {
       organizationId,
       channelSessionId: id.data,
     });
@@ -128,9 +138,15 @@ async function listarGrupos(
     // afirma além do que o canal devolveu.
     // #5849 — a chave por NÚMERO vem em `meta`, junto da causa: as duas são
     // estado da CONEXÃO, e a tela desenha a chave sem uma segunda leitura.
+    // #6346 — o interruptor de controle de entrada por API é a terceira chave
+    // de CONEXÃO, e vai no mesmo `meta` pelo mesmo motivo.
     return ok(grupos, {
       requestId,
-      meta: { ligar_grupos_novos: ligarGruposNovos, ...(causa ? { causa } : {}) },
+      meta: {
+        ligar_grupos_novos: ligarGruposNovos,
+        controle_de_entrada_por_api: controleDeEntradaPorApi === true,
+        ...(causa ? { causa } : {}),
+      },
     });
   } catch (err) {
     return falhaDeGrupo(err, requestId);
@@ -154,6 +170,26 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
       const r = await liberarLeituraDeGrupos(criarDepsDeGrupos(createAdminClient()), {
         organizationId: authz.org.orgId,
         channelSessionId: id.data,
+        actorUserId: authz.user.id,
+        requestId,
+      });
+      return ok(r, { requestId });
+    } catch (err) {
+      return falhaDeGrupo(err, requestId);
+    }
+  }
+  // #6346 (decisão B) — o interruptor por NÚMERO "Permitir controle de entrada
+  // por API": decisão da CONEXÃO, corpo próprio e sem `group_chat_id`. Fica
+  // ANTES das chaves de grupo pelo mesmo motivo da liberação da leitura: não
+  // toca em grupo nenhum, só habilita (ou desabilita) as rotas por token.
+  if (corpo && typeof corpo === "object" && "controle_de_entrada_por_api" in corpo) {
+    const chave = corpoControleDeEntradaPorApiSchema.safeParse(corpo);
+    if (!chave.success) return fail("validation_error", "dados inválidos", 400, { requestId });
+    try {
+      const r = await definirControleDeEntradaPorApi(criarDepsDeGrupos(createAdminClient()), {
+        organizationId: authz.org.orgId,
+        channelSessionId: id.data,
+        ligado: chave.data.controle_de_entrada_por_api,
         actorUserId: authz.user.id,
         requestId,
       });

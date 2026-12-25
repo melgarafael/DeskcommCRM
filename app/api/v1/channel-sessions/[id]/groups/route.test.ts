@@ -9,6 +9,7 @@ vi.mock("@/lib/grupos/servico", async (orig) => ({
   criarDepsDeGrupos: vi.fn(() => ({})),
   listarGruposComCausa: vi.fn(),
   alternarGrupo: vi.fn(),
+  definirControleDeEntradaPorApi: vi.fn(),
   definirLigarGruposNovos: vi.fn(),
   definirIaDoGrupo: vi.fn(),
   liberarLeituraDeGrupos: vi.fn(),
@@ -17,6 +18,7 @@ vi.mock("@/lib/grupos/servico", async (orig) => ({
 import { requireRole } from "@/lib/auth/require-role";
 import {
   alternarGrupo,
+  definirControleDeEntradaPorApi,
   definirIaDoGrupo,
   definirLigarGruposNovos,
   GrupoError,
@@ -47,13 +49,21 @@ describe("grupos do número", () => {
       grupos: [{ chatId: "1@g.us", subject: "A", enabled: false, enabledAt: null, presente: true, iaResponde: false }],
       causa: null,
       ligarGruposNovos: false,
+      controleDeEntradaPorApi: false,
     });
     const res = await GET(new NextRequest("http://x"), ctx);
     expect(res.status).toBe(200);
     // #5849 — `meta` passou a existir sempre, com a chave por número; a CAUSA
     // é que continua ausente quando não há causa medida.
-    const corpo = (await res.json()) as { meta: { ligar_grupos_novos: boolean; causa?: unknown } };
-    expect(corpo.meta).toEqual({ ligar_grupos_novos: false });
+    // #6346 — o interruptor por número do controle de entrada por API entra no
+    // mesmo `meta`, desligado por padrão.
+    const corpo = (await res.json()) as {
+      meta: { ligar_grupos_novos: boolean; controle_de_entrada_por_api: boolean; causa?: unknown };
+    };
+    expect(corpo.meta).toEqual({
+      ligar_grupos_novos: false,
+      controle_de_entrada_por_api: false,
+    });
     expect(listarGruposComCausa).toHaveBeenCalledWith(expect.anything(), { organizationId: ORG, channelSessionId: SESS });
   });
   it("#5365: lista vazia com ignore.groups ligado devolve a CAUSA em meta, sem culpar o número", async () => {
@@ -67,6 +77,7 @@ describe("grupos do número", () => {
         doc: "docs/grupos-vazio-ignore-groups.md",
       },
       ligarGruposNovos: false,
+      controleDeEntradaPorApi: false,
     });
     const res = await GET(new NextRequest("http://x"), ctx);
     expect(res.status).toBe(200);
@@ -175,11 +186,57 @@ describe("grupos do número", () => {
 describe("#5849 — a chave por número 'Ligar grupos novos automaticamente'", () => {
   it("GET devolve a chave em meta, junto da organização da sessão", async () => {
     autorizado();
-    vi.mocked(listarGruposComCausa).mockResolvedValue({ grupos: [], causa: null, ligarGruposNovos: true });
+    vi.mocked(listarGruposComCausa).mockResolvedValue({ grupos: [], causa: null, ligarGruposNovos: true, controleDeEntradaPorApi: false });
     const res = await GET(new NextRequest("http://x"), ctx);
     expect(res.status).toBe(200);
     const corpo = (await res.json()) as { meta: { ligar_grupos_novos: boolean } };
     expect(corpo.meta.ligar_grupos_novos).toBe(true);
+  });
+
+  it("#6346: GET devolve o interruptor de controle de entrada por API em meta (desligado por padrão)", async () => {
+    autorizado();
+    vi.mocked(listarGruposComCausa).mockResolvedValue({ grupos: [], causa: null, ligarGruposNovos: false, controleDeEntradaPorApi: true });
+    const res = await GET(new NextRequest("http://x"), ctx);
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as { meta: { controle_de_entrada_por_api: boolean } };
+    expect(corpo.meta.controle_de_entrada_por_api).toBe(true);
+  });
+
+  it("#6346: PUT com `controle_de_entrada_por_api` chama o serviço com o ator logado e NÃO alterna grupo", async () => {
+    autorizado();
+    vi.mocked(definirControleDeEntradaPorApi).mockResolvedValue({ controle_de_entrada_por_api: true, registrado: true });
+    const res = await PUT(
+      new NextRequest("http://x", {
+        method: "PUT",
+        body: JSON.stringify({ controle_de_entrada_por_api: true }),
+      }),
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ data: { controle_de_entrada_por_api: true, registrado: true } });
+    expect(definirControleDeEntradaPorApi).toHaveBeenCalledWith(expect.anything(), {
+      organizationId: ORG,
+      channelSessionId: SESS,
+      ligado: true,
+      actorUserId: "u1",
+      requestId: expect.any(String),
+    });
+    expect(alternarGrupo).not.toHaveBeenCalled();
+    expect(definirLigarGruposNovos).not.toHaveBeenCalled();
+  });
+
+  it("#6346: `controle_de_entrada_por_api` junto de `group_chat_id` é 400 — um corpo, um gesto", async () => {
+    autorizado();
+    const res = await PUT(
+      new NextRequest("http://x", {
+        method: "PUT",
+        body: JSON.stringify({ controle_de_entrada_por_api: true, group_chat_id: "1@g.us", enabled: true }),
+      }),
+      ctx,
+    );
+    expect(res.status).toBe(400);
+    expect(definirControleDeEntradaPorApi).not.toHaveBeenCalled();
+    expect(alternarGrupo).not.toHaveBeenCalled();
   });
 
   it("PUT com `ligar_grupos_novos` chama o serviço com o ator logado, e NÃO alterna grupo", async () => {

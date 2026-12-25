@@ -9423,6 +9423,13 @@ export const DICIONARIO: Traducoes = {
   "A chave não ficou gravada no CRM: os grupos novos voltam a entrar desligados na próxima leitura. Tente de novo.": {
     es: "El interruptor no quedó guardado en el CRM: los grupos nuevos vuelven a entrar desactivados en la próxima lectura. Inténtalo de nuevo.",
   },
+  "Permitir controle de entrada por API": { es: "Permitir el control de entrada por API" },
+  "Ligada, as rotas de API com chave podem ler pedidos pendentes, aprovar, recusar, remover participante e ligar a aprovação de entrada deste número. A chave de API não liga esta opção: só um gerente a liga aqui. Desligada, essas rotas respondem que o controle de entrada por API está desligado.": {
+    es: "Activada, las rutas de API con clave pueden leer solicitudes pendientes, aprobar, rechazar, quitar participantes y activar la aprobación de entrada de este número. La clave de API no activa esta opción: solo un gerente la activa aquí. Desactivada, esas rutas responden que el control de entrada por API está desactivado.",
+  },
+  "A chave não ficou gravada no CRM: o controle de entrada por API segue como estava. Tente de novo.": {
+    es: "El interruptor no quedó guardado en el CRM: el control de entrada por API sigue como estaba. Inténtalo de nuevo.",
+  },
   ligados: { es: "activados" },
   "Desligar todos": { es: "Desactivar todos" },
   Desligando: { es: "Desactivando" },

@@ -383,6 +383,57 @@ export function lerParticipantesDoGrupo(
   return lista;
 }
 
+/**
+ * Um pedido de entrada pendente num grupo com aprovação ligada (#6346).
+ *
+ * Forma do WAHA 2026.11.1 (documentação de Groups › Join requests):
+ * `{ requesterId, requesterPn, addedById, parentGroupId, requestMethod, timestamp }`.
+ * O `requesterId` chega em `@lid` na maioria dos grupos, e o telefone — quando
+ * o WAHA consegue resolver — vem à parte em `requesterPn` (`@c.us`). Guardar os
+ * dois separados é o que permite conferir o número SEM confundir os dígitos do
+ * `@lid` com telefone: `lid` é identidade opaca e `phone` só existe quando há
+ * prova de telefone (`requesterPn` ou um `requesterId` que já é telefone).
+ */
+export interface PedidoDeEntradaDoGrupo {
+  requesterId: string;
+  requesterPn: string | null;
+  lid: string | null;
+  phone: string | null;
+  requestMethod: string | null;
+  timestamp: number | null;
+}
+
+/**
+ * Leitor puro da lista de pedidos de entrada. Devolve `null` quando o corpo não
+ * é lista — resposta 200 com formato inesperado NÃO pode virar "não há pedido
+ * nenhum", senão a automação acharia que a fila esvaziou.
+ */
+export function lerPedidosDeEntrada(bruto: unknown): PedidoDeEntradaDoGrupo[] | null {
+  if (!Array.isArray(bruto)) return null;
+  const lista: PedidoDeEntradaDoGrupo[] = [];
+  for (const item of bruto) {
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    const requesterId = typeof o.requesterId === "string" ? o.requesterId : null;
+    if (!requesterId) continue;
+    const doId = /^(\d{5,40})@(lid|c\.us|s\.whatsapp\.net)$/.exec(requesterId);
+    const lid = doId?.[2] === "lid" ? (doId[1] ?? null) : null;
+    const pnBruto = typeof o.requesterPn === "string" ? o.requesterPn : null;
+    const pnDigitos = pnBruto ? /^(\d{8,15})@(?:c\.us|s\.whatsapp\.net)$/.exec(pnBruto)?.[1] ?? null : null;
+    const doIdTelefone = doId && doId[2] !== "lid" && (doId[1] ?? "").length >= 8 && (doId[1] ?? "").length <= 15 ? doId[1] : null;
+    const telefone = pnDigitos ?? doIdTelefone;
+    lista.push({
+      requesterId,
+      requesterPn: pnBruto,
+      lid,
+      phone: telefone ? `+${telefone}` : null,
+      requestMethod: typeof o.requestMethod === "string" ? o.requestMethod : null,
+      timestamp: typeof o.timestamp === "number" ? o.timestamp : null,
+    });
+  }
+  return lista;
+}
+
 /** Envelopes exatos observados/upstream; não há allowlist genérica de 409. */
 function knownSessionConflict(body: unknown, status: number, operation: SessionOperation, name: string): boolean {
   const parsed = errorEnvelope.safeParse(body);
@@ -789,6 +840,119 @@ export class WahaClient {
     if (!res.ok) throw new Error(`waha_group_participants_${res.status}`);
     const bruto: unknown = await res.json().catch(() => null);
     return lerParticipantesDoGrupo(bruto);
+  }
+
+  /**
+   * A exigência de aprovação de entrada do grupo (#6346).
+   * `GET /api/{session}/groups/{id}/settings/security/membership-approval`.
+   */
+  async lerAprovacaoDeEntrada(session: string, groupChatId: string): Promise<boolean> {
+    const res = await this.fetchComTeto(
+      `${this.baseUrl}/api/${encodeURIComponent(session)}/groups/${encodeURIComponent(groupChatId)}/settings/security/membership-approval`,
+      { headers: { "X-Api-Key": this.apiKey, Accept: "application/json" } },
+    );
+    if (!res.ok) throw new Error(`waha_group_membership_approval_${res.status}`);
+    const bruto = (await res.json().catch(() => null)) as unknown;
+    if (!bruto || typeof bruto !== "object" || typeof (bruto as Record<string, unknown>).newMembersApprovalRequired !== "boolean") {
+      throw new Error("waha_group_membership_approval_invalido");
+    }
+    return (bruto as { newMembersApprovalRequired: boolean }).newMembersApprovalRequired;
+  }
+
+  /**
+   * Liga/desliga a exigência de aprovação de entrada e CONFIRMA relendo: `true`
+   * só quando o GET seguinte devolve o valor pedido.
+   */
+  async definirAprovacaoDeEntrada(session: string, groupChatId: string, exigir: boolean): Promise<boolean> {
+    const res = await this.fetchComTeto(
+      `${this.baseUrl}/api/${encodeURIComponent(session)}/groups/${encodeURIComponent(groupChatId)}/settings/security/membership-approval`,
+      {
+        method: "PUT",
+        headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ newMembersApprovalRequired: exigir }),
+      },
+    );
+    if (!res.ok) throw new Error(`waha_group_membership_approval_set_${res.status}`);
+    const depois = await this.lerAprovacaoDeEntrada(session, groupChatId);
+    return depois === exigir;
+  }
+
+  /**
+   * Pedidos de entrada pendentes no grupo (#6346).
+   * `GET /api/{session}/groups/{id}/participants/join-requests`.
+   * Lança `waha_group_join_requests_invalido` se o corpo 200 não for lista.
+   */
+  async pedidosDeEntrada(session: string, groupChatId: string): Promise<PedidoDeEntradaDoGrupo[]> {
+    const res = await this.fetchComTeto(
+      `${this.baseUrl}/api/${encodeURIComponent(session)}/groups/${encodeURIComponent(groupChatId)}/participants/join-requests`,
+      { headers: { "X-Api-Key": this.apiKey, Accept: "application/json" } },
+    );
+    if (!res.ok) throw new Error(`waha_group_join_requests_${res.status}`);
+    const bruto: unknown = await res.json().catch(() => null);
+    const pedidos = lerPedidosDeEntrada(bruto);
+    if (pedidos === null) throw new Error("waha_group_join_requests_invalido");
+    return pedidos;
+  }
+
+  private async decidirPedidosDeEntrada(
+    session: string,
+    groupChatId: string,
+    requesterIds: string[],
+    acao: "approve" | "reject",
+  ): Promise<Array<{ requesterId: string; success: boolean }>> {
+    const res = await this.fetchComTeto(
+      `${this.baseUrl}/api/${encodeURIComponent(session)}/groups/${encodeURIComponent(groupChatId)}/participants/join-requests/${acao}`,
+      {
+        method: "POST",
+        headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ participants: requesterIds.map((id) => ({ id })) }),
+      },
+    );
+    if (!res.ok) throw new Error(`waha_group_join_requests_${acao}_${res.status}`);
+    const bruto: unknown = await res.json().catch(() => null);
+    if (!Array.isArray(bruto)) throw new Error("waha_group_join_requests_decisao_invalida");
+    const resultado: Array<{ requesterId: string; success: boolean }> = [];
+    for (const item of bruto) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      if (typeof o.requesterId !== "string") continue;
+      resultado.push({ requesterId: o.requesterId, success: o.success === true });
+    }
+    return resultado;
+  }
+
+  /** Aprova pedidos de entrada pelo `requesterId` (o `@lid` que o WAHA lista). */
+  async aprovarPedidosDeEntrada(
+    session: string,
+    groupChatId: string,
+    requesterIds: string[],
+  ): Promise<Array<{ requesterId: string; success: boolean }>> {
+    return this.decidirPedidosDeEntrada(session, groupChatId, requesterIds, "approve");
+  }
+
+  /** Recusa pedidos de entrada pelo `requesterId`. Só chamado com decisão explícita. */
+  async recusarPedidosDeEntrada(
+    session: string,
+    groupChatId: string,
+    requesterIds: string[],
+  ): Promise<Array<{ requesterId: string; success: boolean }>> {
+    return this.decidirPedidosDeEntrada(session, groupChatId, requesterIds, "reject");
+  }
+
+  /**
+   * Remove participantes do grupo (#6346).
+   * `POST /api/{session}/groups/{id}/participants/remove`.
+   */
+  async removerParticipantesDoGrupo(session: string, groupChatId: string, participantIds: string[]): Promise<void> {
+    const res = await this.fetchComTeto(
+      `${this.baseUrl}/api/${encodeURIComponent(session)}/groups/${encodeURIComponent(groupChatId)}/participants/remove`,
+      {
+        method: "POST",
+        headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ participants: participantIds.map((id) => ({ id })) }),
+      },
+    );
+    if (!res.ok) throw new Error(`waha_group_participants_remove_${res.status}`);
   }
 
   /**

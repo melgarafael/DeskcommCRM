@@ -256,6 +256,38 @@ export const wahaAdapter: ChannelAdapter = {
     return client.participantesDoGrupo(input.sessionRef, input.groupChatId);
   },
 
+  /** Controle de entrada em grupo (#6346) — delega ao cliente do WAHA. */
+  async lerAprovacaoDeEntrada(input: { sessionRef: string; groupChatId: string }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("canal_nao_configurado");
+    return client.lerAprovacaoDeEntrada(input.sessionRef, input.groupChatId);
+  },
+  async definirAprovacaoDeEntrada(input: { sessionRef: string; groupChatId: string; exigir: boolean }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("canal_nao_configurado");
+    return client.definirAprovacaoDeEntrada(input.sessionRef, input.groupChatId, input.exigir);
+  },
+  async pedidosDeEntrada(input: { sessionRef: string; groupChatId: string }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("canal_nao_configurado");
+    return client.pedidosDeEntrada(input.sessionRef, input.groupChatId);
+  },
+  async aprovarPedidosDeEntrada(input: { sessionRef: string; groupChatId: string; requesterIds: string[] }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("canal_nao_configurado");
+    return client.aprovarPedidosDeEntrada(input.sessionRef, input.groupChatId, input.requesterIds);
+  },
+  async recusarPedidosDeEntrada(input: { sessionRef: string; groupChatId: string; requesterIds: string[] }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("canal_nao_configurado");
+    return client.recusarPedidosDeEntrada(input.sessionRef, input.groupChatId, input.requesterIds);
+  },
+  async removerParticipantesDoGrupo(input: { sessionRef: string; groupChatId: string; participantIds: string[] }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("canal_nao_configurado");
+    return client.removerParticipantesDoGrupo(input.sessionRef, input.groupChatId, input.participantIds);
+  },
+
   /**
    * Agenda do aparelho primeiro (`name`), apelido do perfil se a agenda não
    * tiver. Transporte ausente é `null` — a varredura carimba sem tratar como
