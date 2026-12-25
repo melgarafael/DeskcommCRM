@@ -16478,5 +16478,8 @@
   "O prazo informado termina em": "The reported period ends on",
   "O que faz a restrição passar é esperar: ela se desfaz sozinha no prazo.": "Waiting is what clears the restriction: it lifts automatically when the period ends.",
   "Reconectar mesmo assim": "Reconnect anyway",
-  "Esperar": "Wait"
+  "Esperar": "Wait",
+  "Outro funil…": "Another pipeline…",
+  "Excluir 1 {item}?": "Delete 1 {item}?",
+  "Excluir {n} selecionados?": "Delete {n} selected?"
 }
