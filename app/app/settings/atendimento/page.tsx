@@ -25,10 +25,12 @@ import { routingConfigSchema } from "@/lib/schemas";
 import { destinoDoHandoffDaOrg } from "@/lib/schemas/routing";
 import { createClient } from "@/lib/supabase/server";
 import { loadChannelRoutingSettings } from "@/lib/routing/channel-policies";
+import { avisoDeQuemAtende } from "@/lib/atendimento/aviso-de-quem-atende";
 import { configAssinatura } from "@/lib/messaging/assinatura";
 import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
 import { regrasDeCliente, telefoneDeFichaVaziaLigado, nomeInformadoLigado, duplicadosPorNomeLigado, esconderContatosDeOutrosVendedoresLigado } from "@/lib/schemas/settings";
 import { AssinaturaForm } from "./_assinatura-form";
+import { AvisoDeQuemAtende } from "./_avisoDeQuemAtende";
 import { ClientePelaVenda } from "./_clientePelaVenda";
 import { ChannelRoutingForm } from "./_channels-form";
 import { AtendimentoForm } from "./_form";
@@ -81,6 +83,7 @@ export default async function AtendimentoSettingsPage() {
     nome_ia: assinatura.nomeIa,
     por_agente: assinatura.porAgente,
   };
+  const aviso = avisoDeQuemAtende(settings);
   // #2593 — a opção lida pela MESMA régua que o servidor aplica
   // (`telefoneDeFichaVaziaLigado`): a tela não pode mostrar ligado o que o
   // `proporDadoDoContato` lê como desligado.
@@ -146,6 +149,7 @@ export default async function AtendimentoSettingsPage() {
       />
       <ChannelRoutingForm initial={channels} setores={setores?.data ?? undefined} />
       <AssinaturaForm initial={assinaturaInicial} />
+      <AvisoDeQuemAtende ativo={aviso?.ativo ?? false} texto={aviso?.texto ?? null} />
       <NomeInformado ligada={nomeInformadoLigado({ crm: settings.crm })} idioma={idioma} podeMudar={podeAdministrarEmpresa(user, activeOrg)} />
       <TelefoneDeFichaVazia
         ligada={telefoneDeFichaVazia}

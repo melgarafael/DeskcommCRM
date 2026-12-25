@@ -38,6 +38,7 @@ import { bloqueioDeChamadasLigado } from "@/lib/organizacao/bloqueio-de-chamadas
 import { lerConfigDoJev } from "@/lib/ai/decisao/config";
 import { capacidadesLigadas, type CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { assumirPreencheCarteira, conversaFicaComQuemAtendeu } from "@/lib/schemas/routing";
+import { avisoDeQuemAtende } from "@/lib/atendimento/aviso-de-quem-atende";
 import { configAssinatura } from "@/lib/messaging/assinatura";
 import { regraDaOrganizacao } from "@/lib/agenda/colegas-na-agenda";
 
@@ -610,6 +611,16 @@ const DA_EMPRESA: RecursoOpcional[] = [
       const c = configAssinatura(s);
       return c.humanos || c.ia;
     }),
+  },
+  {
+    id: "aviso_de_quem_atende",
+    nome: "Avisar o cliente quem vai atender",
+    oQueFaz: "Envia ao cliente uma frase com o nome de quem assumiu ou recebeu a conversa.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "manager",
+    href: "/app/settings/atendimento",
+    ler: peloSettings((s) => avisoDeQuemAtende(s)?.ativo === true),
   },
   {
     id: "etapa_move_o_card",
