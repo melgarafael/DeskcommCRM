@@ -17,9 +17,16 @@ export interface FieldMap {
   name?: string[];
   phone?: string[];
   email?: string[];
+  /**
+   * O(s) campo(s) do formulário que trazem a resposta de consentimento (#6607).
+   * Diferente de nome/telefone/e-mail, não há default: um envio genérico não
+   * pergunta autorização a ninguém, e adivinhar por nome de campo seria
+   * inventar uma pergunta que o formulário talvez não faça.
+   */
+  consent?: string[];
 }
 
-const DEFAULT_FIELD_MAP: Required<FieldMap> = {
+const DEFAULT_FIELD_MAP: Required<Omit<FieldMap, "consent">> = {
   name: ["name", "nome", "full_name", "fullname"],
   phone: ["phone", "telefone", "whatsapp", "celular", "phone_number", "tel"],
   email: ["email", "e-mail", "mail"],
@@ -164,11 +171,49 @@ function firstMatch(payload: Record<string, unknown>, aliases: string[]): { key:
   return null;
 }
 
+/**
+ * Resposta afirmativa de consentimento (#6607).
+ *
+ * Só o que a pessoa disse SIM por escrito vira concessão; silêncio, campo
+ * ausente ou texto não reconhecido continuam "nada afirmado". `1` e `on` são
+ * o que um checkbox HTML manda quando não há valor próprio — o mesmo sinal
+ * que `yes`/`true`/`sim`.
+ */
+const RESPOSTA_DE_CONSENTIMENTO = /^(1|on|yes|true|sim|aceito|autorizo|concordo)\b/i;
+
+/**
+ * O formulário deste envio afirma consentimento? (#6607)
+ *
+ * Lê os campos indicados em `field_map.consent` (lista de nomes de campo, na
+ * mesma convenção de `name`/`phone`/`email`) e devolve `true` somente quando
+ * um deles traz uma resposta afirmativa. Sem `field_map.consent` — ou com o
+ * campo ausente/negado — devolve `false`: este envio não afirma nada.
+ *
+ * Puro, sem I/O: a rota transforma o `true` no objeto completo de
+ * `contacts.consent` (com `granted_at` e a origem), como o Respondi já faz.
+ */
+export function consentimentoAfirmadoNoEnvio(
+  payload: Record<string, unknown>,
+  fieldMap: FieldMap = {},
+): boolean {
+  const aliases = fieldMap.consent ?? [];
+  if (aliases.length === 0) return false;
+  const lowered = new Map(Object.keys(payload).map((k) => [k.toLowerCase(), k]));
+  for (const alias of aliases) {
+    const key = lowered.get(alias.toLowerCase());
+    if (key === undefined) continue;
+    const valor = payload[key];
+    if (valor === true) return true;
+    if (typeof valor === "string" && RESPOSTA_DE_CONSENTIMENTO.test(valor.trim())) return true;
+  }
+  return false;
+}
+
 export function mapInboundPayload(
   payload: Record<string, unknown>,
   fieldMap: FieldMap = {},
 ): MappedLead {
-  const map: Required<FieldMap> = {
+  const map: Required<Omit<FieldMap, "consent">> = {
     name: [...(fieldMap.name ?? []), ...DEFAULT_FIELD_MAP.name],
     phone: [...(fieldMap.phone ?? []), ...DEFAULT_FIELD_MAP.phone],
     email: [...(fieldMap.email ?? []), ...DEFAULT_FIELD_MAP.email],

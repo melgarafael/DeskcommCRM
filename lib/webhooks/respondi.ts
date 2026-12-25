@@ -294,13 +294,16 @@ export function respondiLeadTitle(mapped: RespondiMapped): string {
  * Para a RECUSA existe `buildContactConsentDenial`, e a diferença entre as
  * duas não é estética — ver o cabeçalho dela.
  */
-export function buildContactConsentGrant(formId: string | null): {
+export function buildContactConsentGrant(
+  formId: string | null,
+  source = "webhook:respondi",
+): {
   marketing: { granted_at: string; source: string; version: string | null };
   transactional: { granted_at: null; source: null; version: null };
   profiling: { granted_at: null; source: null; version: null };
 } {
   return {
-    marketing: { granted_at: new Date().toISOString(), source: "webhook:respondi", version: formId },
+    marketing: { granted_at: new Date().toISOString(), source, version: formId },
     transactional: { granted_at: null, source: null, version: null },
     profiling: { granted_at: null, source: null, version: null },
   };
