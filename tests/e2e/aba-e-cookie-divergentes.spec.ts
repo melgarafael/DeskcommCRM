@@ -176,33 +176,29 @@ test("duas abas no mesmo cookie: a que ficou em A recebe o aviso no foco e a esc
   const urlAntes = page.url();
 
   // ── ABA 2 — MESMO context (mesmo cookie), e é ELA que troca ───────────────
+  // Headless Chromium can report both tabs as visible. Model the first
+  // tab in the background so a realtime invalidation or timer cannot
+  // deliver the warning before the focus event we are testing.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+  });
   const abaQueTroca = await context.newPage();
   await abaQueTroca.goto("/app");
   await trocarPara(abaQueTroca, d.org_b_id, d.org_b_nome);
   // A troca é `window.location.assign` na aba 2: recarrega SÓ ela. A aba 1
   // segue com as props de A enquanto o cookie da SESSÃO já é B.
 
-  // ── (a) LEITURA — o aviso vem DEPOIS DO FOCO ──────────────────────────────
-  // O `InterfaceRefresh` só age no foco, no `visibilitychange` ou no polling de
-  // 30 s — e SAI CEDO com a aba oculta (`isDocumentHidden()`), então esperar o
-  // polling nunca chegaria a lugar nenhum. Trazer a aba para o frente é o gesto
-  // de quem está usando, e é ele que o teste faz.
-  //
-  // ⚠️ E O FOCO ENTREGUE, NÃO O ESPERADO. Medido nesta própria suíte: no
-  // Chromium headless as duas abas do MESMO contexto respondem
-  // `document.visibilityState === "visible"` o tempo todo (ler antes e depois
-  // do `bringToFront` devolve `visible` nas duas), então a virada de aba NÃO
-  // emite `focus` nem `visibilitychange` — e a spec reprovava esperando um
-  // evento que o navegador de teste não manda. A primeira versão passou 20 s em
-  // `toBeVisible` sem achar o aviso; despachando o MESMO evento que o
-  // navegador entregaria ao usuário, o aviso aparece em menos de 2 s. O gesto
-  // real continua sendo feito (`bringToFront`); o evento é o que falta nele.
+  // Keep the tab hidden through bringToFront, which may itself emit focus.
+  // Restore native visibility and dispatch focus in the same browser task.
   await page.bringToFront();
   await expect(
     avisoDivergente(page, d.org_b_nome),
     "o aviso apareceu SEM o foco — a metade 1 é sobre o aviso no foco, não sobre um aviso que chega sozinho",
   ).toHaveCount(0);
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, "visibilityState");
+    window.dispatchEvent(new Event("focus"));
+  });
 
   const aviso = avisoDivergente(page, d.org_b_nome);
   await expect(
