@@ -7,6 +7,8 @@ const h = vi.hoisted(() => ({
   autorizado: true,
   idioma: "pt-BR" as string,
   ligado: true,
+  ligadoPorEmpresa: {} as Record<string, boolean>,
+  chamadasModulo: [] as Array<{ modulo: string; organizacaoId?: string | null }>,
   base: "https://crm.exemplo.com.br",
   chamadas: [] as unknown[],
   resultado: {} as unknown,
@@ -27,7 +29,13 @@ vi.mock("@/lib/auth/require-role", () => ({
       : { ok: false, response: new Response("{}", { status: 403 }) },
 }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
-vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: async () => h.ligado }));
+vi.mock("@/lib/instalacao/modulos", () => ({
+  moduloLigado: async (_db: unknown, modulo: string, organizacaoId?: string | null) => {
+    h.chamadasModulo.push({ modulo, organizacaoId });
+    if (organizacaoId) return h.ligadoPorEmpresa[organizacaoId] ?? h.ligado;
+    return h.ligado;
+  },
+}));
 vi.mock("@/lib/env", () => ({
   env: {
     get NEXT_PUBLIC_APP_URL() {
@@ -88,6 +96,8 @@ beforeEach(() => {
   h.autorizado = true;
   h.idioma = "pt-BR";
   h.ligado = true;
+  h.ligadoPorEmpresa = {};
+  h.chamadasModulo = [];
   h.base = "https://crm.exemplo.com.br";
   h.chamadas = [];
   h.auditorias = [];
@@ -107,6 +117,8 @@ describe("POST /api/v1/conversations/[id]/pagamentos", () => {
     expect(url.searchParams.get("r")).toBe(REC);
     expect(url.searchParams.get("t")).toBe(TOKEN);
     expect(h.chamadas).toEqual([{ organizationId: ORG, conversationId: CONV, provedor: "infinitepay", valorCents: 15000 }]);
+    // O portão do módulo é consultado com a organização da conversa (§8.1).
+    expect(h.chamadasModulo).toEqual([{ modulo: "link_de_pagamento", organizacaoId: ORG }]);
   });
 
   it("⭐ auditoria do registro sem o segredo", async () => {
@@ -120,6 +132,15 @@ describe("POST /api/v1/conversations/[id]/pagamentos", () => {
     h.ligado = false;
     expect((await pedir()).status).toBe(404);
     expect(h.chamadas).toEqual([]);
+    expect(h.chamadasModulo).toEqual([{ modulo: "link_de_pagamento", organizacaoId: ORG }]);
+  });
+
+  it("⭐ módulo desligado só para a empresa da conversa: 404 e nada registrado", async () => {
+    h.ligado = true;
+    h.ligadoPorEmpresa[ORG] = false;
+    expect((await pedir()).status).toBe(404);
+    expect(h.chamadas).toEqual([]);
+    expect(h.chamadasModulo).toEqual([{ modulo: "link_de_pagamento", organizacaoId: ORG }]);
   });
 
   it("⭐ instalação sem endereço https público: 503 ANTES de gravar (o aviso nunca chegaria)", async () => {

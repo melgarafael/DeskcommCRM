@@ -186,6 +186,12 @@ export const MODULOS_OPCIONAIS_POR_FLAG = [
  * por empresa ali é a mesma conversa de `honorarios`/`financeiro` (F3) — o que a
  * empresa desliga hoje é a capacidade dela (`settings.cadencias.enabled`), já
  * lida por `cadenciasLigadas`.
+ *
+ * `link_de_pagamento` entrou na camada no #4093/#4241 (1ª fatia da Entrega 1 do
+ * desenho de pagamentos na conversa, §8.1): o desenho manda que o módulo aceite
+ * exceção por empresa, para uma empresa não ver link de pagamento numa instalação
+ * que o oferece às outras. A instalação continua sendo o TETO; esta linha só
+ * permite o desligamento por empresa.
  */
 export const MODULOS_POR_EMPRESA = [
   "banco_externo",
@@ -203,6 +209,9 @@ export const MODULOS_POR_EMPRESA = [
   // várias empresas, a que não usa SMS não vê a aba nem a rota de conexão.
   "canal_sms",
   "yampi",
+  // #4093/#4241 — portão da Entrega 1 de pagamentos na conversa (§8.1): o
+  // módulo passa a aceitar exceção por empresa, sempre com a instalação de teto.
+  "link_de_pagamento",
 ] as const satisfies readonly (typeof MODULOS_OPCIONAIS_POR_FLAG)[number][];
 export type ModuloPorEmpresa = (typeof MODULOS_POR_EMPRESA)[number];
 

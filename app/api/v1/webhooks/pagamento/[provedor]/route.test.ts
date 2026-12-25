@@ -1,13 +1,15 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { argumentos, bancoFalso, operacao, type BancoFalso, type Cadeia, type Resposta } from "@/tests/helpers/banco-falso-da-cobranca";
+import { argumentos, bancoFalso, operacao, valorDoFiltro, type BancoFalso, type Cadeia, type Resposta } from "@/tests/helpers/banco-falso-da-cobranca";
 
 import { novoTokenDoAviso } from "@/lib/pagamentos/assinatura";
 import type { Recebimento } from "@/lib/pagamentos/registrar";
 
 const h = vi.hoisted(() => ({
   ligado: true,
+  ligadoPorEmpresa: {} as Record<string, boolean>,
+  chamadasModulo: [] as Array<{ modulo: string; organizacaoId?: string | null }>,
   permitido: true,
   baldes: [] as string[],
   aviso: vi.fn(),
@@ -20,7 +22,13 @@ vi.mock("@/lib/audit", () => ({
     h.auditorias.push(entrada);
   },
 }));
-vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: async () => h.ligado }));
+vi.mock("@/lib/instalacao/modulos", () => ({
+  moduloLigado: async (_db: unknown, modulo: string, organizacaoId?: string | null) => {
+    h.chamadasModulo.push({ modulo, organizacaoId });
+    if (organizacaoId) return h.ligadoPorEmpresa[organizacaoId] ?? h.ligado;
+    return h.ligado;
+  },
+}));
 vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({
   checkRateLimit: async (balde: string) => {
     h.baldes.push(balde);
@@ -39,6 +47,7 @@ const REC = "cccccccc-0000-4000-8000-000000000005";
 const ETAPA_GANHO = "cccccccc-0000-4000-8000-000000000007";
 const ETAPA_ATUAL = "cccccccc-0000-4000-8000-000000000008";
 const PIPELINE = "cccccccc-0000-4000-8000-000000000009";
+const LOCATOR = "loc-conta-webhook-teste";
 
 /** O segredo DESTE recebimento, como o registro o entregou. */
 const { token: TOKEN, hash: HASH } = novoTokenDoAviso();
@@ -73,6 +82,11 @@ let m: Mundo;
 function responder(c: Cadeia): Resposta {
   const op = operacao(c);
   if (c.tabela === "pagamento_recebimentos") return op === "update" ? m.cas : { data: m.linha };
+  if (c.tabela === "organization_payment_gateways") {
+    return valorDoFiltro(c, "eq", "webhook_locator") === LOCATOR
+      ? { data: { organization_id: ORG } }
+      : { data: null };
+  }
   if (c.tabela === "crm_stages") return { data: { id: ETAPA_GANHO, name: "Pago" } };
   if (c.tabela === "crm_leads") return op === "update" ? m.moveu : { data: m.lead };
   if (c.tabela === "crm_lead_activities") return { data: null };
@@ -131,6 +145,8 @@ const escritas = () => h.banco.cadeias.filter((c) => operacao(c) !== "select");
 beforeEach(() => {
   vi.clearAllMocks();
   h.ligado = true;
+  h.ligadoPorEmpresa = {};
+  h.chamadasModulo = [];
   h.permitido = true;
   h.baldes = [];
   h.auditorias = [];
@@ -155,6 +171,32 @@ describe("webhook do pagamento do cliente final", () => {
     const r = await entregar();
     expect(r.status).toBe(404);
     expect(h.banco.cadeias).toEqual([]);
+    // O caminho manual (sem localizador) continua perguntando só a instalação (§8.1).
+    expect(h.chamadasModulo).toEqual([{ modulo: "link_de_pagamento", organizacaoId: undefined }]);
+  });
+
+  it("⭐ aviso com o localizador da conta e módulo desligado para a empresa: 200 e nada muda", async () => {
+    h.ligado = true;
+    h.ligadoPorEmpresa[ORG] = false;
+    const r = await entregar({ query: `?l=${LOCATOR}` });
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { data: unknown }).data).toMatchObject({ ignorado: true });
+    expect(escritas()).toEqual([]);
+    // O portão recebe a empresa resolvida pelo localizador, não só a instalação.
+    expect(h.chamadasModulo).toEqual([{ modulo: "link_de_pagamento", organizacaoId: ORG }]);
+    const leituraDaConta = h.banco.cadeias.find((c) => c.tabela === "organization_payment_gateways");
+    expect(leituraDaConta).toBeDefined();
+    expect(valorDoFiltro(leituraDaConta!, "eq", "webhook_locator")).toBe(LOCATOR);
+    // Módulo desligado com localizador responde 200 sem ler recebimento nem escrever.
+    expect(h.banco.cadeias.filter((c) => c.tabela === "pagamento_recebimentos")).toEqual([]);
+  });
+
+  it("localizador sem conta: 401 sem tocar o recebimento", async () => {
+    const r = await entregar({ query: "?l=loc-que-nao-existe" });
+    expect(r.status).toBe(401);
+    expect(escritas()).toEqual([]);
+    expect(h.chamadasModulo).toEqual([]);
+    expect(h.banco.cadeias.filter((c) => c.tabela === "pagamento_recebimentos")).toEqual([]);
   });
 
   it("⭐ aviso do PAINEL (paid SEM event_type), parâmetros fora de ordem: confirma UMA vez e grava o `invoice_slug`", async () => {

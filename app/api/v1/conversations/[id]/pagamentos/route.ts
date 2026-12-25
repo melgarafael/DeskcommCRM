@@ -78,8 +78,9 @@ export async function POST(req: NextRequest, ctx: Contexto) {
     return fail("validation_failed", t("Conversa inválida."), 400, { requestId });
   }
 
+  const organizationId = authz.org.orgId;
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "link_de_pagamento"))) {
+  if (!(await moduloLigado(admin, "link_de_pagamento", organizationId))) {
     return fail("not_found", "Not found", 404, { requestId });
   }
 
