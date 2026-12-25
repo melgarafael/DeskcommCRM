@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger } from "@/lib/logger";
-import { NuvemshopApiClient } from "@/lib/nuvemshop/api-client";
+import { NuvemshopApiClient, NuvemshopApiError } from "@/lib/nuvemshop/api-client";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 
 /**
@@ -11,6 +11,9 @@ import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
  * lugares o token só serve enquanto existe — quem o apaga tenta antes remover
  * os webhooks que ficariam órfãos na Nuvemshop.
  */
+
+/** O máximo que a remoção de TODOS os webhooks pode levar, somada. */
+const TETO_DA_REMOCAO_MS = 10_000;
 
 export interface LojaInventariada {
   storeId: string;
@@ -61,7 +64,10 @@ export async function inventariarNuvemshop(
   return { storeId: String(linha.store_metadata.store_id), accessToken, webhookIds };
 }
 
-/** Remove os webhooks inventariados na loja; best-effort, um a um. */
+/**
+ * Remove os webhooks inventariados na loja; best-effort, um a um, com UM prazo
+ * para o conjunto. Prazo esgotado com webhook restante é `falhou`.
+ */
 export async function desligarNuvemshop(
   orgId: string,
   loja: LojaInventariada | null,
@@ -69,11 +75,21 @@ export async function desligarNuvemshop(
   if (!loja) return "nao_se_aplica";
   if (!loja.accessToken) return "falhou";
   const client = new NuvemshopApiClient({ storeId: loja.storeId, accessToken: loja.accessToken });
+  const prazo = AbortSignal.timeout(TETO_DA_REMOCAO_MS);
   let falhou = false;
   for (const id of loja.webhookIds) {
+    if (prazo.aborted) {
+      falhou = true;
+      logger.warn("[nuvemshop] prazo esgotado antes de remover todos os webhooks da loja", {
+        organization_id: orgId,
+      });
+      break;
+    }
     try {
-      await client.deleteWebhook(id);
+      await client.deleteWebhook(id, prazo);
     } catch (err) {
+      // 404: a loja já não tem este webhook, que é o que se queria.
+      if (err instanceof NuvemshopApiError && err.status === 404) continue;
       falhou = true;
       logger.warn("[nuvemshop] falha ao remover um webhook da loja", {
         organization_id: orgId,

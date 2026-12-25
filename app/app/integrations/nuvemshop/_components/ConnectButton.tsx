@@ -20,6 +20,8 @@ const DISCONNECT_ERRORS: Record<string, string> = {
   no_active_org: "Nenhuma organização ativa.",
   forbidden: "Apenas admins podem desconectar.",
   not_connected: "Integração não está conectada.",
+  reconnected:
+    "A loja foi reconectada enquanto era desconectada. Confira a conexão e, se quiser, desconecte de novo.",
   db_error: "Falha de banco ao desconectar.",
 };
 

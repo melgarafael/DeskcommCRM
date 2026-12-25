@@ -3809,6 +3809,7 @@
   "Redirecionando…": "Redirecting…",
   "Conectar com Nuvemshop": "Connect with Nuvemshop",
   "Nuvemshop desconectada.": "Nuvemshop disconnected.",
+  "A loja foi reconectada enquanto era desconectada. Confira a conexão e, se quiser, desconecte de novo.": "The store was reconnected while it was being disconnected. Check the connection and, if you want, disconnect again.",
   "Desconectando…": "Disconnecting…",
   "Nuvemshop conectada com sucesso.": "Nuvemshop connected successfully.",
   "Sincroniza pedidos, produtos e clientes via OAuth + webhooks.": "Syncs orders, products, and customers via OAuth + webhooks.",
