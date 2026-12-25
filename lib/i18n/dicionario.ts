@@ -1316,6 +1316,15 @@ export const DICIONARIO: Traducoes = {
   "Recusa sozinha a ligação de voz que chega no WhatsApp dos números da empresa.": {
     es: "Rechaza sola la llamada de voz que llega al WhatsApp de los números de la empresa.",
   },
+  "Agente de voz atende ligações do WhatsApp": {
+    es: "El agente de voz atiende llamadas del WhatsApp",
+  },
+  "Quando alguém liga por voz para o WhatsApp dos seus números, o agente de voz ativo atende a ligação sem passar por um atendente. Vem desligado: a chamada toca no painel como antes. Vale só para ligações recebidas; o agente não disca.": {
+    es: "Cuando alguien llama por voz al WhatsApp de tus números, el agente de voz activo atiende la llamada sin pasar por un operador. Viene desactivado: la llamada suena en el panel como antes. Solo vale para llamadas recibidas; el agente no marca.",
+  },
+  "O agente de voz ativo atende as ligações recebidas pelo WhatsApp, sem um atendente. Só vale para ligações recebidas.": {
+    es: "El agente de voz activo atiende las llamadas recibidas por WhatsApp, sin un operador. Solo vale para llamadas recibidas.",
+  },
   "Sem conexão direta com a Meta, a venda de quem veio de anúncio pode ir pelo canal intermediado do WhatsApp, quando ele já liga o seu conjunto de dados da Meta ao número. Saem para o provedor do canal o valor, a moeda, o telefone do cliente e a conversa. Vem desligado: ligue só se a sua política de privacidade cobre esse uso.":
     {
       es: "Sin conexión directa con Meta, la venta de quien vino de un anuncio puede ir por el canal intermediado de WhatsApp, cuando este ya vincula tu conjunto de datos de Meta al número. Al proveedor del canal salen el valor, la moneda, el teléfono del cliente y la conversación. Viene desactivado: actívalo solo si tu política de privacidad cubre ese uso.",
