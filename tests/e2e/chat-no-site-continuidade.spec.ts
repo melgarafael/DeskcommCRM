@@ -164,6 +164,7 @@ test.describe("Chat no site: a conversa continua", () => {
     await page.getByRole("button", { name: "Entrar", exact: true }).click();
     await page.waitForURL(/\/app\//, { timeout: 60_000 });
 
+    // dispensa-da-espera: só abre o site do cliente e a janela do chat, HTML pronto sem streaming do React.
     const visitante = await browser.newContext({ viewport: { width: 390, height: 844 } });
     try {
       await publicarSite(visitante, crm);
