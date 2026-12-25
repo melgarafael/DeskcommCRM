@@ -16477,5 +16477,9 @@
   "O prazo informado termina em": "The reported period ends on",
   "O que faz a restrição passar é esperar: ela se desfaz sozinha no prazo.": "Waiting is what clears the restriction: it lifts automatically when the period ends.",
   "Reconectar mesmo assim": "Reconnect anyway",
-  "Esperar": "Wait"
+  "Esperar": "Wait",
+  "A tag passou do tamanho máximo.": "The tag is over the maximum size.",
+  "Só um gerente ou administrador pode mudar esta opção.": "Only a manager or administrator can change this option.",
+  "Confira a lista: alguma etiqueta passou do tamanho ou do limite.": "Check the list: a tag is over the size or the limit.",
+  "Só um gerente ou administrador pode mudar esta lista.": "Only a manager or administrator can change this list."
 }
