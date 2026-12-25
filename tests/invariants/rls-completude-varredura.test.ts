@@ -522,6 +522,16 @@ const PROVA_PROPRIA: readonly Excecao[] = [
       "SELECT para authenticated (a escrita é das funções security definer) e a policy é de " +
       "leitura por organização.",
   },
+  {
+    tabela: "bling_credentials",
+    razao:
+      "tests/invariants/bling-credenciais-server-side.test.ts (migration 9742, #5217) — credencial " +
+      "exclusiva do servidor: RLS ligada, ZERO policies, anon/authenticated/public sem privilégio " +
+      "nenhum e `permission denied` medido sob `set role` ao ler e apagar, inclusive a própria " +
+      "organização; service_role conserva SELECT/INSERT/UPDATE/DELETE e lê (controle positivo). " +
+      "Guarda o client_secret e os tokens OAuth cifrados do Bling; deny-all em vez de policy de " +
+      "tenant porque a correção natural de TABLES exporia a credencial pelo PostgREST.",
+  },
 ];
 
 /**

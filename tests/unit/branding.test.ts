@@ -905,6 +905,17 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "API oficial do Feegow, origem fixa em `lib/feegow/cliente.ts`. O CRM usa o token da clínica e recusa redirecionamentos.",
   },
+  // ── Conector do Bling (#5217): API v3 e tela de autorização OAuth ──
+  "api.bling.com.br": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "API v3 do Bling, origem fixa do conector (`lib/integracoes/bling/config.ts`): é o destino das chamadas de OAuth e de produtos, só com as credenciais da própria organização; trocar pelo domínio do revendedor faria a sincronização não chegar a lugar nenhum.",
+  },
+  "www.bling.com.br": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "tela oficial de autorização OAuth do aplicativo Bling (`lib/integracoes/bling/oauth.ts`): o operador abre para autorizar a conta da revenda; o host fixo impede que o `client_id` e o `code` sejam enviados a outro destino.",
+  },
   // ── Web Push: o serviço de push do navegador, destino do envio ──
   "fcm.googleapis.com": {
     categoria: "FORNECEDOR",
