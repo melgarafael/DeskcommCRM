@@ -94,28 +94,51 @@ export function AuditClient() {
       <Card className="p-4">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
           <div className="space-y-1">
-            <label className="block text-xs text-muted-foreground">{t("Ação contém")}</label>
+            <label htmlFor="auditoria-filtro-acao" className="block text-xs text-muted-foreground">
+              {t("Ação contém")}
+            </label>
             <Input
+              id="auditoria-filtro-acao"
               value={actionInput}
               onChange={(e) => setActionInput(e.target.value)}
               placeholder="ex: lead.created"
             />
           </div>
           <div className="space-y-1">
-            <label className="block text-xs text-muted-foreground">{t("Tipo de recurso")}</label>
+            <label
+              htmlFor="auditoria-filtro-tipo-de-recurso"
+              className="block text-xs text-muted-foreground"
+            >
+              {t("Tipo de recurso")}
+            </label>
             <Input
+              id="auditoria-filtro-tipo-de-recurso"
               value={resourceType}
               onChange={(e) => setResourceType(e.target.value)}
               placeholder="ex: contact"
             />
           </div>
           <div className="space-y-1">
-            <label className="block text-xs text-muted-foreground">{t("De")}</label>
-            <Input type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <label htmlFor="auditoria-filtro-de" className="block text-xs text-muted-foreground">
+              {t("De")}
+            </label>
+            <Input
+              id="auditoria-filtro-de"
+              type="datetime-local"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+            />
           </div>
           <div className="space-y-1">
-            <label className="block text-xs text-muted-foreground">{t("Até")}</label>
-            <Input type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} />
+            <label htmlFor="auditoria-filtro-ate" className="block text-xs text-muted-foreground">
+              {t("Até")}
+            </label>
+            <Input
+              id="auditoria-filtro-ate"
+              type="datetime-local"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+            />
           </div>
           <div className="flex items-end">
             <Button variant="outline" className="w-full" onClick={handleExport}>

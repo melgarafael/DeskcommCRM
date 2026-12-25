@@ -304,6 +304,13 @@ describe("enviarPushAQuemVeAConversa", () => {
     expect(deletados).toEqual([[["id", "morta"], ["organization_id", "org-1"]]]);
   });
 
+  it("enviarPushDaOrg com lista decidida vazia não envia a ninguém", async () => {
+    const { admin, tabelasLidas } = adminFalso({ inscricoes: [{ id: "s1", user_id: "u-ana", endpoint: "https://fcm.googleapis.com/fcm/send/1" }] });
+    expect(await enviarPushDaOrg("org-1", payload, { soUsuarios: [] }, admin as never)).toEqual({ sent: 0, gone: 0 });
+    expect(tabelasLidas).toEqual([]);
+    expect(sendNotification).not.toHaveBeenCalled();
+  });
+
   it("lista decidida vazia não consulta nem envia nada", async () => {
     const { admin, chamadas } = adminFalso({ visiveis: [{ id: "s1", user_id: "u-ana", endpoint: "https://fcm.googleapis.com/fcm/send/1" }] });
     const r = await enviarPushAQuemVeAConversa("org-1", "conv-1", payload, [], admin as never);

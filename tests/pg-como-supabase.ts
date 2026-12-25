@@ -103,7 +103,7 @@ function colunaSql(coluna: string): string {
 }
 
 /**
- * Colunas calculadas do PostgREST — funções `f(tabela)` (migration 9765) que
+ * Colunas calculadas do PostgREST — funções `f(tabela)` (migrations 9765, 9798 e 9804) que
  * não existem como coluna física. O PostgREST as expõe como coluna e aceita
  * `.eq("contato_pessoal", false)`; aqui é preciso emitir a chamada da função
  * sobre a linha, senão o Postgres responde "column ... does not exist".
@@ -113,6 +113,13 @@ const COLUNAS_CALCULADAS: Readonly<Record<string, ReadonlySet<string>>> = {
   conversations: new Set(["contato_pessoal", "contato_dono_pessoal"]),
   crm_leads: new Set(["contato_pessoal"]),
   voice_calls: new Set(["contato_pessoal"]),
+  crm_proposals: new Set(["contato_pessoal"]),
+  crm_tasks: new Set(["contato_pessoal"]),
+  demandas: new Set(["contato_pessoal"]),
+  followup_enrollments: new Set(["contato_pessoal"]),
+  cron_jobs: new Set(["contato_pessoal"]),
+  crm_lead_activities: new Set(["contato_pessoal"]),
+  people: new Set(["contato_pessoal"]),
 };
 
 function nomeBaseDaColuna(coluna: string): string {

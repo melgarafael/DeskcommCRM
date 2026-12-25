@@ -195,6 +195,10 @@ export async function POST(req: NextRequest): Promise<Response> {
       return fail("validation_error", t("Telefone inválido."), 422, { requestId });
     }
     if (msg === "contact_personal") {
+      // Por token, o id de contato pessoal responde como o que não existe.
+      if (authz.via === "token" && input.contact_id) {
+        return fail("not_found", t("Contato não encontrado."), 404, { requestId });
+      }
       return fail("forbidden", t("Contato marcado como pessoal."), 403, { requestId });
     }
     return fail("internal_error", msg, 500, { requestId });

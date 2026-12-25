@@ -33,6 +33,10 @@
  * hidratação vira carga de documento, com a mesma caixa `S:N` — e nenhum método
  * embrulhado foi chamado (run 50608182233). Depois desse tipo de chegada, escope
  * o test id de tela em `page.getByRole("main")`: a caixa mora fora do `<main>`.
+ *
+ * A recarga que o PRÓPRIO APP dispara (a troca de idioma) também não passa: quem
+ * a espera com `page.waitForEvent("load")` chama `esperarARevelacao(page)` logo
+ * depois (run 51643256757 da `main`).
  */
 import { test as base, type Page } from "@playwright/test";
 

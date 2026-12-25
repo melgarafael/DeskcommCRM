@@ -8,13 +8,10 @@
  * do TOKEN o cliente é a service role, que contorna a RLS por desenho, e o
  * embed devolveria o título de QUALQUER negócio apontado por `lead_id`.
  *
- * `crm_tasks.lead_id` é uma chave estrangeira simples (migration 0210): a
- * conferência de chave estrangeira do Postgres não passa pela RLS, então uma
- * tarefa de uma organização pode apontar para o negócio de outra. Com o embed
- * e a service role, o título desse negócio sairia na resposta — vazamento
- * entre organizações por uma consulta que nenhum `.eq("organization_id")` da
- * rota alcança, porque o filtro está na tabela de fora e a junção é do
- * PostgREST.
+ * O banco garante que o negócio de `crm_tasks.lead_id` é da organização da
+ * tarefa (gatilho da migration 9796). A leitura filtra a organização mesmo
+ * assim: a junção do embed é do PostgREST, e nenhum `.eq("organization_id")` da
+ * rota a alcança.
  *
  * ─── O remédio ──────────────────────────────────────────────────────────────
  *
