@@ -11140,6 +11140,7 @@
   "O plano não foi aplicado: o plano escolhido nesta regra não existe mais na lista da organização. Abra a automação e escolha outro plano.": "План не застосовано: вибраного в правилі плану вже немає в списку організації. Відкрийте автоматизацію та виберіть інший.",
   "O plano pode ter no máximo {n} passos.": "Максимум кроків у плані: {n}.",
   "O plano precisa de pelo menos um passo.": "У плані має бути щонайменше один крок.",
+  "Este plano foi excluído enquanto você editava. Nada foi salvo.": "Цей план видалено, поки ви його редагували. Нічого не збережено.",
   "O ponto \"{ponto}\" está configurado em Agente de IA › Provedores para {destino}, mas esta empresa não tem chave de {provedor} cadastrada e validada. A chave de IA da instalação — a que paga a conta de todas as empresas deste servidor — não é enviada a um endereço escolhido por uma empresa.": "Точку \"{ponto}\" налаштовано в «ШІ-агент › Провайдери» на {destino}, але ця компанія не має доданого й перевіреного ключа {provedor}. Ключ ШІ інсталяції — той, що оплачує рахунки всіх компаній на цьому сервері, — не надсилається на адресу, вибрану компанією.",
   "O prazo conta de": "Термін відраховується від",
   "O prazo da agenda vai de 1 a 365 dias.": "Горизонт розкладу — від 1 до 365 днів.",
