@@ -100,6 +100,24 @@ export const TEXTOS_DO_MOTOR_GRAVADO = {
   "limitado a {n}": { es: "limitado a {n}" },
   "sem parcelas relevantes além da base": { es: "sin factores relevantes además de la base" },
 
+  // lib/leads/leitura-comercial.ts — motivos e faltas da leitura explicável.
+  "janela do estágio": { es: "ventana de la etapa" },
+  "Compromisso futuro na agenda protege o negócio": {
+    es: "Una cita futura en la agenda protege el negocio",
+  },
+  "Falta conteúdo da conversa para calcular a nota (compromisso, objeção ou qualificação).": {
+    es: "Falta contenido de la conversación para calcular la nota (compromiso, objeción o calificación).",
+  },
+  "Falta um checkpoint que sustente a nota.": {
+    es: "Falta un checkpoint que sustente la nota.",
+  },
+  "Negócio encerrado não tem probabilidade de fechar.": {
+    es: "Un negocio cerrado no tiene probabilidad de cerrar.",
+  },
+  "Não foi possível ler a agenda para classificar o risco.": {
+    es: "No fue posible leer la agenda para clasificar el riesgo.",
+  },
+
   // lib/wacalls/events-bridge.ts — a atividade da ligação na linha do tempo.
   "Chamada de voz atendida": { es: "Llamada de voz atendida" },
   "Chamada de voz perdida — {motivo}": { es: "Llamada de voz perdida — {motivo}" },

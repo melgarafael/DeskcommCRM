@@ -45,6 +45,18 @@ export interface SinaisDoLead {
 }
 
 /**
+ * DE ONDE VEIO A PARCELA. Não é âncora: âncora é para onde o clique leva
+ * (`api_audit_log`/checkpoint/mensagem); origem é o campo do banco que a
+ * fórmula leu para produzir o número. Sem isso, quem lê a nota sabe o quanto
+ * cada fator mexeu, mas não consegue conferir o dado que o gerou.
+ */
+export interface OrigemDoFator {
+  tabela: "lead_checkpoints" | "lead_state" | "crm_leads";
+  campo: string;
+  registro_id?: string;
+}
+
+/**
  * Uma parcela do cálculo, ESTRUTURADA — não só dentro da frase.
  *
  * O card precisa renderizar as evidências separadas, e extraí-las do `reason`
@@ -59,6 +71,7 @@ export interface FatorDoScore {
   frase: string;
   /** Para onde o clique leva, quando existe um ponto no tempo. */
   ancora?: { kind: "checkpoint" | "message"; id: string };
+  origem: OrigemDoFator;
 }
 
 /** Versão da fórmula. Sem ela, score de v1 e de v2 são maçã com pera. */
@@ -185,6 +198,7 @@ function calculaScoreNoIdioma(sinais: SinaisDoLead): ScoreCalculado {
       pontos: nComp * POR_COMPROMISSO,
       frase: plural(nComp, "compromisso do cliente", "compromissos do cliente"),
       ancora,
+      origem: { tabela: "lead_checkpoints", campo: "commitments", registro_id: sinais.checkpointId },
     });
   }
   const nObj = Math.min(objecoes.length, TETO_OBJECOES);
@@ -193,6 +207,7 @@ function calculaScoreNoIdioma(sinais: SinaisDoLead): ScoreCalculado {
       pontos: nObj * POR_OBJECAO,
       frase: plural(nObj, "objeção em aberto", "objeções em aberto"),
       ancora,
+      origem: { tabela: "lead_checkpoints", campo: "objections", registro_id: sinais.checkpointId },
     });
   }
   const nBant = Math.min(camposBant, TETO_BANT);
@@ -218,11 +233,16 @@ function calculaScoreNoIdioma(sinais: SinaisDoLead): ScoreCalculado {
     fatores.push({
       pontos: nBant * POR_CAMPO_BANT,
       frase: plural(nBant, "item de qualificação", "itens de qualificação"),
+      origem: { tabela: "lead_state", campo: "qualification" },
     });
   }
   // Recência não ganha âncora: ela não é um ponto no tempo da conversa, é a
   // AUSÊNCIA de pontos. Dar-lhe âncora seria apontar para o que não aconteceu.
-  fatores.push({ pontos: PESO_RISCO[sinais.risco], frase: tr(FRASE_RISCO[sinais.risco]) });
+  fatores.push({
+    pontos: PESO_RISCO[sinais.risco],
+    frase: tr(FRASE_RISCO[sinais.risco]),
+    origem: { tabela: "crm_leads", campo: "last_activity_at" },
+  });
 
   const bruto = fatores.reduce((soma, f) => soma + f.pontos, BASE);
   const score = Math.max(0, Math.min(100, bruto));
