@@ -1,0 +1,244 @@
+{
+  "schema_version": 1,
+  "diagram_type": "fluxo",
+  "meta": {
+    "titulo": "Studio visual do Assistente do CRM",
+    "pergunta": "Como organizar um mapa em equipe e revisar propostas da IA sem executar o desenho?",
+    "resumo": "Com o módulo instalado e habilitado na empresa, gestores podem abrir espaços compartilhados. O servidor confere a sessão, a empresa e a versão do mapa ao salvar. O chat usa o provedor de conversa da empresa. Cada pessoa vê somente suas mensagens."
+  },
+  "lanes": [
+    {
+      "id": "pessoa",
+      "label": "Pessoa e IA"
+    },
+    {
+      "id": "canvas",
+      "label": "Canvas temporário"
+    },
+    {
+      "id": "api",
+      "label": "APIs autenticadas"
+    },
+    {
+      "id": "dados",
+      "label": "Dados existentes"
+    }
+  ],
+  "mainPath": [
+    "modulo",
+    "navegacao",
+    "biblioteca",
+    "sessao",
+    "bloco",
+    "studio",
+    "crm"
+  ],
+  "nodes": [
+    {
+      "id": "modulo",
+      "lane": "api",
+      "col": 0,
+      "type": "regra",
+      "label": "Assistente do CRM",
+      "sublabel": "Módulo studio instalado e capacidade assistente_do_crm ativa"
+    },
+    {
+      "id": "navegacao",
+      "lane": "pessoa",
+      "col": 0,
+      "type": "frontend",
+      "label": "/app/assistente",
+      "sublabel": "Studio visual no catálogo; manager+"
+    },
+    {
+      "id": "biblioteca",
+      "lane": "canvas",
+      "col": 1,
+      "type": "frontend",
+      "label": "Biblioteca e painel compacto",
+      "sublabel": "tipos e configurações do catálogo Studio"
+    },
+    {
+      "id": "sessao",
+      "lane": "canvas",
+      "col": 2,
+      "type": "frontend",
+      "label": "MapaSessaoProvider",
+      "sublabel": "grafo em memória; revisão síncrona e desfazer/refazer"
+    },
+    {
+      "id": "bloco",
+      "lane": "canvas",
+      "col": 3,
+      "type": "frontend",
+      "label": "BlocosStudio",
+      "sublabel": "estado de leitura, erro e ligação visual"
+    },
+    {
+      "id": "ia",
+      "lane": "pessoa",
+      "col": 1,
+      "type": "frontend",
+      "label": "ChatDoEditor",
+      "sublabel": "Conversa no canvas ou em janela flutuante"
+    },
+    {
+      "id": "edicao",
+      "lane": "api",
+      "col": 2,
+      "type": "api",
+      "label": "POST mapa · editar_mapa",
+      "sublabel": "Lote validado, revisão e aplicação local"
+    },
+    {
+      "id": "studio",
+      "lane": "api",
+      "col": 4,
+      "type": "api",
+      "label": "GET assistente-gerencial/studio",
+      "sublabel": "manager+ · organização da sessão · leitura limitada"
+    },
+    {
+      "id": "crm",
+      "lane": "dados",
+      "col": 5,
+      "type": "tabela",
+      "label": "crm_leads",
+      "sublabel": "RLS + organization_id; 4 contagens ou até 8 linhas"
+    },
+    {
+      "id": "meta",
+      "lane": "api",
+      "col": 4,
+      "type": "api",
+      "label": "ads/meta/accounts + campaigns",
+      "sublabel": "rotas originais de leitura; consulta sob demanda"
+    },
+    {
+      "id": "google",
+      "lane": "dados",
+      "col": 5,
+      "type": "regra",
+      "label": "Google Ads",
+      "sublabel": "conversões existem, análise de campanhas indisponível"
+    },
+    {
+      "id": "espacos",
+      "lane": "dados",
+      "col": 5,
+      "type": "tabela",
+      "label": "studio_spaces",
+      "sublabel": "Acesso pela rota de gestão com organização da sessão e versão esperada"
+    },
+    {
+      "id": "historico",
+      "lane": "dados",
+      "col": 5,
+      "type": "tabela",
+      "label": "canvas_ai_histories",
+      "sublabel": "Até 12 mensagens por pessoa e mapa salvo, com prazo fixo de 24 horas"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "from": "modulo",
+      "to": "navegacao",
+      "label": "Acesso de gestor com módulo ativo"
+    },
+    {
+      "id": "e1",
+      "from": "navegacao",
+      "to": "biblioteca",
+      "label": "entrada da pessoa"
+    },
+    {
+      "id": "e2",
+      "from": "biblioteca",
+      "to": "sessao",
+      "label": "cria ou configura bloco sem persistir"
+    },
+    {
+      "id": "e3",
+      "from": "sessao",
+      "to": "bloco",
+      "label": "grafo renderiza bloco no React Flow"
+    },
+    {
+      "id": "e4",
+      "from": "bloco",
+      "to": "studio",
+      "label": "consulta manual de CRM"
+    },
+    {
+      "id": "e5",
+      "from": "studio",
+      "to": "crm",
+      "label": "leitura tenant-scoped sob RLS"
+    },
+    {
+      "id": "e6",
+      "from": "crm",
+      "to": "bloco",
+      "label": "resultado ou falha explícita"
+    },
+    {
+      "id": "e7",
+      "from": "bloco",
+      "to": "meta",
+      "label": "consulta manual da integração já existente"
+    },
+    {
+      "id": "e8",
+      "from": "meta",
+      "to": "bloco",
+      "label": "campanhas reais ou erro de conexão/cota"
+    },
+    {
+      "id": "e9",
+      "from": "ia",
+      "to": "edicao",
+      "label": "propõe operações tipadas"
+    },
+    {
+      "id": "e10",
+      "from": "edicao",
+      "to": "sessao",
+      "label": "aplica somente se a revisão do canvas não mudou"
+    },
+    {
+      "id": "e11",
+      "from": "google",
+      "to": "bloco",
+      "label": "limitação mostrada, sem números simulados"
+    },
+    {
+      "id": "e12",
+      "from": "sessao",
+      "to": "espacos",
+      "label": "salvamento explícito pela API autenticada e auditada"
+    },
+    {
+      "id": "e13",
+      "from": "ia",
+      "to": "historico",
+      "label": "histórico do recurso pela API autenticada"
+    },
+    {
+      "id": "e14",
+      "from": "espacos",
+      "to": "sessao",
+      "label": "reabrir espaço validado"
+    }
+  ],
+  "cards": [
+    {
+      "titulo": "Sem automação implícita",
+      "texto": "As conexões são visuais. Salvar o espaço não publica fluxo, não ativa automação e não envia mensagens."
+    },
+    {
+      "titulo": "Laço de retorno",
+      "texto": "Erros de consulta aparecem no bloco. Se outra aba salvar, o editor preserva as alterações locais para comparação. Remover o espaço apaga suas conversas."
+    }
+  ]
+}
