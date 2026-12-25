@@ -4,6 +4,10 @@ Com o módulo instalado e ligado na empresa, gestores e administradores acessam 
 
 Uma ligação representa uma relação no mapa. Ela não ativa uma automação, envia mensagens ou cria tarefas.
 
+## Dados do mapa
+
+O título identifica o mapa da equipe. Os blocos de oportunidades salvam os filtros e consultam os resultados ao abrir. O mapa não tem vínculo com a ficha de um contato. Anonimizar um contato não apaga o mapa nem procura dados inseridos manualmente em títulos, notas ou planos. Evite copiar dados pessoais para esses campos de texto compartilhados.
+
 ## Como reproduzir a revisão de um mapa
 
 1. Crie um espaço, dê um nome, salve e reabra. Abra o assistente e peça “No mapa, crie dois tópicos simples chamados Captação e Proposta. Ligue Captação a Proposta. Não crie outros tópicos.”
