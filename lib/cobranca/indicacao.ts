@@ -886,7 +886,9 @@ export function agruparPorIndicadora(
       aPagar: [],
       repasses: ordenados,
       totalPago: totalPagoPorMoeda(ordenados),
-      indicadoraCadastrada: false,
+      // Sem linha de indicação não quer dizer excluída: a lista pode ter falhado, ou as indicadas
+      // é que saíram. Quem diz que a indicadora saiu é o id nulo (on delete set null).
+      indicadoraCadastrada: doIndicador[0]!.indicadorOrganizationId !== null,
     });
   }
   return resultado;
