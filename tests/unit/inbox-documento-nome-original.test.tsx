@@ -8,6 +8,7 @@ import {
   mediaFileLabel,
   nomeOriginalDoDocumento,
 } from "@/components/inbox/media/media-utils";
+import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 
 /**
  * #2613 — o Inbox mostrava só a extensão (`XLSX`) do documento recebido.
@@ -246,5 +247,23 @@ describe("DocumentCard — download com nome original", () => {
     );
     const abrir = screen.getByRole("link", { name: /^Orcamento\.pdf \(2,0 KB\)$/i });
     expect(abrir).toHaveAttribute("href", "/api/v1/messages/m10/media");
+  });
+});
+
+describe("DocumentCard — tamanho segue o idioma do painel", () => {
+  it("em inglês, o tamanho sai com ponto decimal (40.6 KB), não 40,6 KB", () => {
+    render(
+      <IdiomaProvider locale="en">
+        <DocumentCard
+          messageId="m11"
+          mime="application/pdf"
+          sizeBytes={41598}
+          storagePath="org/conv/m11.pdf"
+          isOutbound={false}
+          fileName="Report.pdf"
+        />
+      </IdiomaProvider>,
+    );
+    expect(screen.getByRole("link", { name: /\(40\.6 KB\)/ })).toBeInTheDocument();
   });
 });
