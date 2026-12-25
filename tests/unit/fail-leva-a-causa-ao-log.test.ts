@@ -92,6 +92,21 @@ describe("fail(): a causa do 5xx vai para o log", () => {
     expect((linhaDoFail().causa as string).length).toBe(500);
   });
 
+  it("details e hint do erro do banco ficam fora do log", () => {
+    fail("internal_error", "Falha.", 500, {
+      causa: {
+        message: 'duplicate key value violates unique constraint "contacts_email_key"',
+        code: "23505",
+        details: "Key (email)=(ana@x.com) already exists.",
+        hint: "dica-que-nao-pode-sair",
+      },
+    });
+    const linha = JSON.stringify(linhaDoFail());
+    expect(linha).toContain("23505");
+    expect(linha).not.toContain("ana@x.com");
+    expect(linha).not.toContain("dica-que-nao-pode-sair");
+  });
+
   it("4xx com causa segue sem linha de log", () => {
     fail("conflict", "Já existe.", 409, { causa: COLUNA_AUSENTE });
     expect(logger.error).not.toHaveBeenCalled();

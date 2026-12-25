@@ -15,7 +15,9 @@
  *    Fora desse caso a mensagem é texto para a tela, e não acrescenta nada ao log.
  *
  * Só o texto e o código do erro entram, nunca `details` nem `hint`, que podem
- * trazer valores das linhas.
+ * trazer valores das linhas. O texto também pode trazer o valor recebido
+ * (`invalid input syntax for type uuid: "…"`, 22P02), e uma causa em texto vai
+ * inteira: passe a causa de consultas cujas entradas já foram validadas.
  */
 
 /** Coluna, tabela ou função que o app pede e o banco não tem. */
