@@ -19,6 +19,16 @@
  * envio devolve a linha que já existe sem falar com o canal
  * (`envioAgendadoIdempotente`).
  *
+ * ─── Só para quem está esperando, e só no horário do número ────────────────
+ *
+ * Duas guardas que valem em TODO canal, as mesmas da mensagem de encerramento e
+ * do aviso de escalação (`lib/ai/handoff/aviso-ao-lead.ts`):
+ *   • o cliente escreveu nas últimas 24 h. Sem isto, no WhatsApp por QR (que
+ *     não tem janela regulatória) a frase iria a quem escreveu há semanas;
+ *   • o horário de envio do número (`adiarAteAJanelaAbrir`). Fora dele o aviso
+ *     é DESCARTADO, não adiado: "fulano vai te atender" na manhã seguinte já
+ *     não diz nada.
+ *
  * ─── Nunca lança ────────────────────────────────────────────────────────────
  *
  * Roda depois de a conversa já ter mudado de dono. Janela de 24 h fechada,
@@ -28,6 +38,7 @@
 import { after } from "next/server";
 
 import { uuidV5 } from "@/lib/automation/actions/call-webhook";
+import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { canalAceitaTextoLivreAgora } from "@/lib/channels/janela";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -41,6 +52,9 @@ const NAMESPACE_DO_AVISO = "5b0c7a0e-6a53-4c5e-9a53-7065a7e4d1c2";
 /** Os status em que não há atendimento em curso para anunciar. */
 const STATUS_ENCERRADOS: readonly string[] = ["closed", "resolved", "archived"];
 
+/** Depois disto sem mensagem do cliente, ninguém está esperando o aviso. */
+const HORAS_DESDE_O_CLIENTE = 24;
+
 export interface PedidoDeAviso {
   /** Sempre da sessão validada pela rota, nunca do corpo do pedido. */
   organizationId: string;
@@ -48,6 +62,8 @@ export interface PedidoDeAviso {
   /** Quem passou a atender. */
   atendenteId: string;
   requestId: string;
+  /** Só para teste determinístico; a produção usa o relógio. */
+  agora?: Date;
 }
 
 interface ConversaDoAviso {
@@ -56,6 +72,7 @@ interface ConversaDoAviso {
   assigned_to_user_id: string | null;
   last_inbound_at: string | null;
   service_started_at: string | null;
+  channel_session_id: string | null;
   channel_sessions: { provider: string | null } | null;
 }
 
@@ -86,7 +103,7 @@ export async function avisarQuemAtende(p: PedidoDeAviso): Promise<{ enviado: boo
 
     const { data, error } = await admin
       .from("conversations")
-      .select("status, is_group, assigned_to_user_id, last_inbound_at, service_started_at, channel_sessions:channel_session_id(provider)")
+      .select("status, is_group, assigned_to_user_id, last_inbound_at, service_started_at, channel_session_id, channel_sessions:channel_session_id(provider)")
       .eq("organization_id", p.organizationId)
       .eq("id", p.conversationId)
       .maybeSingle();
@@ -96,6 +113,7 @@ export async function avisarQuemAtende(p: PedidoDeAviso): Promise<{ enviado: boo
     if (conversa.is_group) return desfecho(false, "grupo");
     if (STATUS_ENCERRADOS.includes(conversa.status)) return desfecho(false, "conversa_encerrada");
     if (!conversa.last_inbound_at) return desfecho(false, "cliente_nunca_escreveu");
+    const agora = p.agora ?? new Date();
     // O envio só recusa a janela fechada para token e agente de IA. Sem esta
     // conferência, o texto iria à plataforma, voltaria `failed` e a espera do
     // cliente na Fila seria encerrada sem ele ter recebido nada.
@@ -103,13 +121,24 @@ export async function avisarQuemAtende(p: PedidoDeAviso): Promise<{ enviado: boo
       !canalAceitaTextoLivreAgora(
         conversa.channel_sessions?.provider,
         conversa.last_inbound_at,
-        new Date(),
+        agora,
       )
     ) {
       return desfecho(false, "janela_fechada");
     }
+    // `NaN` (data ilegível) também cai aqui: a comparação é falsa.
+    const desdeOCliente = agora.getTime() - Date.parse(conversa.last_inbound_at);
+    if (!(desdeOCliente <= HORAS_DESDE_O_CLIENTE * 60 * 60 * 1000)) {
+      return desfecho(false, "cliente_sem_mensagem_recente");
+    }
     // Outra troca de dono pode ter vencido entre o clique e esta leitura.
     if (conversa.assigned_to_user_id !== p.atendenteId) return desfecho(false, "outro_dono");
+    if (
+      conversa.channel_session_id &&
+      (await adiarAteAJanelaAbrir(admin, p.organizationId, conversa.channel_session_id, agora)) !== null
+    ) {
+      return desfecho(false, "fora_do_horario_de_envio");
+    }
 
     const nome = (await nomesDosAtendentes(p.organizationId, [p.atendenteId])).get(p.atendenteId)?.trim();
     if (!nome) return desfecho(false, "atendente_sem_nome");

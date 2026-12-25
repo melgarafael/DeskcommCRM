@@ -44,7 +44,7 @@ export function AvisoDeQuemAtende({ ativo, texto }: { ativo: boolean; texto: str
           <h2 className="text-sm font-semibold">{t("O cliente é avisado de quem vai atender?")}</h2>
           <p className="text-xs text-muted-foreground">
             {t(
-              "Ligado, o cliente recebe esta frase quando alguém clica em Assumir ou recebe a conversa por transferência. Sai uma vez por atendente em cada atendimento, e não sai em grupos.",
+              "Ligado, o cliente recebe esta frase quando alguém clica em Assumir ou recebe a conversa por transferência. Sai uma vez por atendente em cada atendimento. Não sai em grupos, nem quando o cliente não escreve há mais de 24 horas, nem fora do horário de envio do número.",
             )}
           </p>
         </div>

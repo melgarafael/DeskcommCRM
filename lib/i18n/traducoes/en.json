@@ -848,7 +848,7 @@
   "Você será atendido por {{atendente}}.": "You will be helped by {{atendente}}.",
   "Texto do aviso": "Message text",
   "Avisar o cliente quem vai atender": "Tell the customer who will help them",
-  "Ligado, o cliente recebe esta frase quando alguém clica em Assumir ou recebe a conversa por transferência. Sai uma vez por atendente em cada atendimento, e não sai em grupos.": "When on, the customer gets this message when someone clicks Take over or receives the conversation by transfer. It is sent once per agent in each service session, and never in groups.",
+  "Ligado, o cliente recebe esta frase quando alguém clica em Assumir ou recebe a conversa por transferência. Sai uma vez por atendente em cada atendimento. Não sai em grupos, nem quando o cliente não escreve há mais de 24 horas, nem fora do horário de envio do número.": "When on, the customer gets this message when someone clicks Take over or receives the conversation by transfer. It is sent once per agent in each service session. It isn't sent in groups, nor when the customer hasn't written in more than 24 hours, nor outside the number's sending hours.",
   "O cliente é avisado de quem vai atender?": "Is the customer told who will help them?",
   "Ligado, a mensagem que vai ao cliente ganha o nome de quem fala em negrito, na linha de cima. O histórico do CRM guarda o texto como foi escrito. Campanhas, lembretes e integrações por token não assinam.": "When on, the message sent to the client gets the speaker's name in bold on the line above. The CRM history keeps the text as it was written. Campaigns, reminders and token integrations are not signed.",
   "Assinar as mensagens dos atendentes": "Sign agents' messages",

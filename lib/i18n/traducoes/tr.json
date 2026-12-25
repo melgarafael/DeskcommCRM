@@ -8281,7 +8281,7 @@
   "Você será atendido por {{atendente}}.": "Sizinle {{atendente}} ilgilenecek.",
   "Texto do aviso": "Bildirim metni",
   "Avisar o cliente quem vai atender": "Müşteriye kiminle görüşeceğini bildir",
-  "Ligado, o cliente recebe esta frase quando alguém clica em Assumir ou recebe a conversa por transferência. Sai uma vez por atendente em cada atendimento, e não sai em grupos.": "Açıkken, biri konuşmayı üstlendiğinde veya konuşma ona aktarıldığında müşteri bu cümleyi alır. Her görüşmede temsilci başına bir kez gönderilir, gruplarda gönderilmez.",
+  "Ligado, o cliente recebe esta frase quando alguém clica em Assumir ou recebe a conversa por transferência. Sai uma vez por atendente em cada atendimento. Não sai em grupos, nem quando o cliente não escreve há mais de 24 horas, nem fora do horário de envio do número.": "Açıkken, biri konuşmayı üstlendiğinde veya konuşma ona aktarıldığında müşteri bu cümleyi alır. Her görüşmede temsilci başına bir kez gönderilir. Gruplarda, müşteri 24 saatten uzun süredir yazmadıysa veya numaranın gönderim saatleri dışında gönderilmez.",
   "O cliente é avisado de quem vai atender?": "Müşteriye kiminle görüşeceği bildirilsin mi?",
   "Quem fez": "Kim yaptı",
   "Quem fez o quê, quando — o histórico que não se apaga.": "Kim ne yaptı, ne zaman — silinmeyen geçmiş.",

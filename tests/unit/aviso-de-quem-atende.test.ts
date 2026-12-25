@@ -8,10 +8,11 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import type * as NextServer from "next/server";
 
 const agendadas: Array<() => Promise<unknown>> = [];
 vi.mock("next/server", async (original) => ({
-  ...(await original<typeof import("next/server")>()),
+  ...(await original<typeof NextServer>()),
   after: (tarefa: () => Promise<unknown>) => void agendadas.push(tarefa),
 }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
@@ -24,10 +25,12 @@ vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/inbox/conversa-ao-alcance", () => ({ conversaForaDoAlcance: vi.fn(async () => null) }));
 vi.mock("@/lib/inbox/atividade-de-comando", () => ({ registrarTrocaDeComando: vi.fn(async () => undefined) }));
 vi.mock("@/lib/carteira/preenche-ao-assumir", () => ({ preencherCarteiraVaziaAoAssumir: vi.fn(async () => undefined) }));
-const { sendMessageHandler, nomesDosAtendentes } = vi.hoisted(() => ({
+const { sendMessageHandler, nomesDosAtendentes, adiarAteAJanelaAbrir } = vi.hoisted(() => ({
   sendMessageHandler: vi.fn(),
   nomesDosAtendentes: vi.fn(),
+  adiarAteAJanelaAbrir: vi.fn(),
 }));
+vi.mock("@/lib/automation/janela-do-canal", () => ({ adiarAteAJanelaAbrir }));
 vi.mock("@/app/api/v1/messages/_handler", () => ({ sendMessageHandler }));
 vi.mock("@/lib/users/nome-do-atendente", () => ({ nomesDosAtendentes }));
 
@@ -112,8 +115,10 @@ function sessao(role: Role) {
   );
 }
 
-const avisar = (atendenteId = ANA) =>
-  avisarQuemAtende({ organizationId: ORG, conversationId: CONVERSA, atendenteId, requestId: "r1" });
+const avisar = (atendenteId = ANA, agora?: Date) =>
+  avisarQuemAtende({ organizationId: ORG, conversationId: CONVERSA, atendenteId, requestId: "r1", agora });
+
+const haHoras = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
 
 const pedido = (corpo: unknown, metodo = "POST") =>
   new NextRequest("http://localhost/api", {
@@ -136,8 +141,9 @@ beforeEach(() => {
       status: "claimed",
       is_group: false,
       assigned_to_user_id: ANA,
-      last_inbound_at: "2026-12-24T12:00:00Z",
+      last_inbound_at: haHoras(1),
       service_started_at: "2026-12-24T12:00:00Z",
+      channel_session_id: "sessao-1",
     },
     erroDaOrg: false,
     filtros: [],
@@ -145,6 +151,7 @@ beforeEach(() => {
   });
   linhasDaTroca = [{ id: CONVERSA, organization_id: ORG, contact_id: null, status: "claimed" }];
   sendMessageHandler.mockResolvedValue({ id: "m1", status: "sent" });
+  adiarAteAJanelaAbrir.mockResolvedValue(null);
   nomesDosAtendentes.mockImplementation(async (_org: string, ids: string[]) =>
     new Map(ids.map((id) => [id, id === ANA ? "Ana" : "Bia"])),
   );
@@ -212,22 +219,48 @@ describe("o envio", () => {
   });
 
   it("⭐ número oficial com a janela de 24 h fechada: o envio nem é chamado", async () => {
-    const haHoras = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
     const oficial = { channel_sessions: { provider: CHANNEL_PROVIDER_META } };
 
     banco.conversa = { ...banco.conversa, ...oficial, last_inbound_at: haHoras(25) };
     expect(await avisar()).toEqual({ enviado: false, motivo: "janela_fechada" });
     expect(sendMessageHandler).not.toHaveBeenCalled();
 
-    // Aberta no oficial, e canal sem janela: sai.
+    // Aberta no oficial, e canal sem janela com o cliente recente: sai.
     banco.conversa = { ...banco.conversa, last_inbound_at: haHoras(23) };
     expect((await avisar()).enviado).toBe(true);
     banco.conversa = {
       ...banco.conversa,
       channel_sessions: { provider: DEFAULT_CHANNEL_PROVIDER },
-      last_inbound_at: haHoras(25),
+      last_inbound_at: haHoras(23),
     };
     expect((await avisar()).enviado).toBe(true);
+  });
+
+  it.each([
+    ["há 25 horas", "2026-12-24T11:00:00Z"],
+    ["há 54 dias", "2026-11-01T12:00:00Z"],
+  ])("⭐ canal sem janela regulatória, cliente calado %s: o envio nem é chamado", async (_quando, ultima) => {
+    banco.conversa = {
+      ...banco.conversa,
+      channel_sessions: { provider: DEFAULT_CHANNEL_PROVIDER },
+      last_inbound_at: ultima,
+    };
+    expect(await avisar(ANA, new Date("2026-12-25T12:00:00Z"))).toEqual({
+      enviado: false,
+      motivo: "cliente_sem_mensagem_recente",
+    });
+    expect(sendMessageHandler).not.toHaveBeenCalled();
+  });
+
+  it("⭐ fora do horário de envio do número: descarta, não adia", async () => {
+    const agora = new Date();
+    adiarAteAJanelaAbrir.mockResolvedValueOnce("2026-12-26T11:00:00.000Z");
+    expect(await avisar(ANA, agora)).toEqual({ enviado: false, motivo: "fora_do_horario_de_envio" });
+    expect(adiarAteAJanelaAbrir).toHaveBeenCalledWith(expect.anything(), ORG, "sessao-1", agora);
+    expect(sendMessageHandler).not.toHaveBeenCalled();
+
+    // Dentro do horário, o mesmo pedido sai.
+    expect((await avisar(ANA, agora)).enviado).toBe(true);
   });
 
   it("atendente sem nome no cadastro: não manda frase com buraco", async () => {

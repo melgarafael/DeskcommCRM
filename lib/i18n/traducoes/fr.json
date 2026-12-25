@@ -12743,7 +12743,7 @@
   "Você será atendido por {{atendente}}.": "{{atendente}} va s'occuper de vous.",
   "Texto do aviso": "Texte du message",
   "Avisar o cliente quem vai atender": "Informer le client de qui va s'occuper de lui",
-  "Ligado, o cliente recebe esta frase quando alguém clica em Assumir ou recebe a conversa por transferência. Sai uma vez por atendente em cada atendimento, e não sai em grupos.": "Activé, le client reçoit cette phrase quand quelqu'un prend la conversation en charge ou la reçoit par transfert. Elle est envoyée une fois par conseiller à chaque prise en charge, et jamais dans les groupes.",
+  "Ligado, o cliente recebe esta frase quando alguém clica em Assumir ou recebe a conversa por transferência. Sai uma vez por atendente em cada atendimento. Não sai em grupos, nem quando o cliente não escreve há mais de 24 horas, nem fora do horário de envio do número.": "Activé, le client reçoit cette phrase quand quelqu'un prend la conversation en charge ou la reçoit par transfert. Elle est envoyée une fois par conseiller à chaque prise en charge. Rien n'est envoyé dans les groupes, ni quand le client n'a pas écrit depuis plus de 24 heures, ni en dehors de l'horaire d'envoi du numéro.",
   "O cliente é avisado de quem vai atender?": "Le client est-il informé de qui va s'occuper de lui ?",
   "Quem fez": "Qui l'a fait",
   "Quem fez o quê, quando — o histórico que não se apaga.": "Qui a fait quoi, quand : l'historique qui ne s'efface pas.",

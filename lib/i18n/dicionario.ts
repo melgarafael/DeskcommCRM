@@ -2561,7 +2561,7 @@ export const DICIONARIO: Traducoes = {
   "Põe o nome do atendente ou da IA em negrito na linha de cima da mensagem ao cliente.": { es: "Pone el nombre del asesor o de la IA en negrita en la primera línea del mensaje al cliente." },
   // ─── Aviso de quem vai atender (#7065) ───
   "O cliente é avisado de quem vai atender?": { es: "¿Se avisa al cliente quién lo va a atender?" },
-  "Ligado, o cliente recebe esta frase quando alguém clica em Assumir ou recebe a conversa por transferência. Sai uma vez por atendente em cada atendimento, e não sai em grupos.": { es: "Activado, el cliente recibe esta frase cuando alguien hace clic en Asumir o recibe la conversación por transferencia. Se envía una vez por asesor en cada atención, y no se envía en grupos." },
+  "Ligado, o cliente recebe esta frase quando alguém clica em Assumir ou recebe a conversa por transferência. Sai uma vez por atendente em cada atendimento. Não sai em grupos, nem quando o cliente não escreve há mais de 24 horas, nem fora do horário de envio do número.": { es: "Activado, el cliente recibe esta frase cuando alguien hace clic en Asumir o recibe la conversación por transferencia. Se envía una vez por asesor en cada atención. No se envía en grupos, ni cuando el cliente no escribe hace más de 24 horas, ni fuera del horario de envío del número." },
   "Avisar o cliente quem vai atender": { es: "Avisar al cliente quién lo va a atender" },
   "Texto do aviso": { es: "Texto del aviso" },
   "Você será atendido por {{atendente}}.": { es: "Te atenderá {{atendente}}." },
