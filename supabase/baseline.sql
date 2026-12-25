@@ -99683,12 +99683,14 @@ begin
       and media_url is null
       and media_storage_path is null
       -- 9792: conversa da organização da linha, e que a pessoa vê (a subconsulta roda com
-      -- a `conversations_select` de quem escreve). O contato e o canal são conferidos por
-      -- `fn_contato_e_canal_da_organizacao_da_linha`.
+      -- a `conversations_select` de quem escreve). 9796: o contato e o canal são os da
+      -- conversa; a organização deles, `fn_contato_e_canal_da_organizacao_da_linha`.
       and exists (
         select 1 from public.conversations c
          where c.id = messages.conversation_id
            and c.organization_id = messages.organization_id
+           and c.contact_id = messages.contact_id
+           and c.channel_session_id = messages.channel_session_id
       )
     );
   drop policy if exists papel_minimo_update on public.messages;
@@ -99972,6 +99974,183 @@ create trigger trg_messages_contato_e_canal_ao_criar
   execute function public.fn_contato_e_canal_da_organizacao_da_linha();
 
 notify pgrst, 'reload schema';
+
+-- ---- contato pessoal fora da leitura por token (migration 9798) ----
+-- Espelho de supabase/migrations/20261223130000_9798_contato_pessoal_fora_da_leitura_por_token.sql.
+-- Campos calculados do PostgREST, no molde da 9765: linha sem contato é false, para continuar
+-- aparecendo. Quem lê é só o servidor, pelo cliente do token (lib/supabase/sem-pessoal.ts) e pela
+-- guarda por endereço (lib/api/recurso-pessoal.ts). `security invoker`: o servidor já enxerga as
+-- tabelas, e a sessão não executa.
+create or replace function public.contato_pessoal(p public.crm_proposals)
+  returns boolean
+  language sql
+  stable
+  security invoker
+  set search_path = public
+as $$
+  select exists (
+    select 1 from public.contacts k
+     where k.organization_id = p.organization_id and k.is_personal
+       and k.id in (
+         p.contact_id,
+         (select l.contact_id from public.crm_leads l
+           where l.id = p.lead_id and l.organization_id = p.organization_id)))
+$$;
+
+-- A tarefa é pessoal pelo contato dela, pelo do negócio ou pelo da demanda.
+create or replace function public.contato_pessoal(t public.crm_tasks)
+  returns boolean
+  language sql
+  stable
+  security invoker
+  set search_path = public
+as $$
+  select exists (
+    select 1 from public.contacts k
+     where k.organization_id = t.organization_id and k.is_personal
+       and k.id in (
+         t.contact_id,
+         (select l.contact_id from public.crm_leads l
+           where l.id = t.lead_id and l.organization_id = t.organization_id),
+         (select d.contact_id from public.demandas d
+           where d.id = t.demanda_id and d.organization_id = t.organization_id)))
+$$;
+
+create or replace function public.contato_pessoal(d public.demandas)
+  returns boolean
+  language sql
+  stable
+  security invoker
+  set search_path = public
+as $$
+  select exists (select 1 from public.contacts k
+                  where k.id = d.contact_id and k.organization_id = d.organization_id and k.is_personal)
+$$;
+
+create or replace function public.contato_pessoal(e public.followup_enrollments)
+  returns boolean
+  language sql
+  stable
+  security invoker
+  set search_path = public
+as $$
+  select exists (select 1 from public.contacts k
+                  where k.id = e.contact_id and k.organization_id = e.organization_id and k.is_personal)
+$$;
+
+create or replace function public.contato_pessoal(j public.cron_jobs)
+  returns boolean
+  language sql
+  stable
+  security invoker
+  set search_path = public
+as $$
+  select exists (select 1 from public.contacts k
+                  where k.id = j.contact_id and k.organization_id = j.organization_id and k.is_personal)
+$$;
+
+-- A atividade é pessoal pelo contato dela ou pelo do negócio.
+create or replace function public.contato_pessoal(a public.crm_lead_activities)
+  returns boolean
+  language sql
+  stable
+  security invoker
+  set search_path = public
+as $$
+  select exists (
+    select 1 from public.contacts k
+     where k.organization_id = a.organization_id and k.is_personal
+       and k.id in (
+         a.contact_id,
+         (select l.contact_id from public.crm_leads l
+           where l.id = a.lead_id and l.organization_id = a.organization_id)))
+$$;
+
+revoke execute on function public.contato_pessoal(public.crm_proposals) from public, anon, authenticated;
+grant  execute on function public.contato_pessoal(public.crm_proposals) to service_role;
+revoke execute on function public.contato_pessoal(public.crm_tasks) from public, anon, authenticated;
+grant  execute on function public.contato_pessoal(public.crm_tasks) to service_role;
+revoke execute on function public.contato_pessoal(public.demandas) from public, anon, authenticated;
+grant  execute on function public.contato_pessoal(public.demandas) to service_role;
+revoke execute on function public.contato_pessoal(public.followup_enrollments) from public, anon, authenticated;
+grant  execute on function public.contato_pessoal(public.followup_enrollments) to service_role;
+revoke execute on function public.contato_pessoal(public.cron_jobs) from public, anon, authenticated;
+grant  execute on function public.contato_pessoal(public.cron_jobs) to service_role;
+revoke execute on function public.contato_pessoal(public.crm_lead_activities) from public, anon, authenticated;
+grant  execute on function public.contato_pessoal(public.crm_lead_activities) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- a pessoa do cadastro B2B segue a marca do contato ligado (migration 9804) ----
+-- Espelho de supabase/migrations/20261224160000_9804_contato_pessoal_da_pessoa_do_cadastro.sql.
+-- A pessoa é pessoal por qualquer contato ligado a ela.
+create or replace function public.contato_pessoal(p public.people)
+  returns boolean
+  language sql
+  stable
+  security invoker
+  set search_path = public
+as $$
+  select exists (select 1 from public.contacts k
+                  where k.person_id = p.id and k.organization_id = p.organization_id and k.is_personal)
+$$;
+
+revoke execute on function public.contato_pessoal(public.people) from public, anon, authenticated;
+grant  execute on function public.contato_pessoal(public.people) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- os vínculos são da organização da linha (migration 9796) ----
+-- Espelho de supabase/migrations/20261223140000_9796_vinculos_da_organizacao_da_linha.sql.
+-- As funções entram aqui, antes da VARREDURA anon; os gatilhos, no fim do arquivo, depois
+-- da última coluna que eles leem; a policy de `messages`, no bloco da 9788.
+-- ─── 1. Os vínculos da linha são da organização dela ───────────────────────
+--
+-- Uma função para todas as tabelas, pelo nome da coluna. Só o vínculo que muda é
+-- conferido: apagar o negócio ou o contato (`on delete set null`) e editar o resto da
+-- linha seguem livres. `security definer`: a ficha ou o negócio pode estar fora do
+-- recorte de quem grava, e a pergunta aqui é só de quem ele é. Id que não existe e id de
+-- outra organização têm a MESMA recusa, 23503, que as rotas já traduzem.
+create or replace function public.fn_vinculos_da_organizacao_da_linha()
+returns trigger language plpgsql security definer
+set search_path = '' as $$
+declare
+  v_linha jsonb := to_jsonb(new);
+  v_antes jsonb := case when tg_op = 'UPDATE' then to_jsonb(old) end;
+  v_coluna text;
+  v_tabela text;
+  v_achou boolean;
+begin
+  for v_coluna, v_tabela in values
+    ('lead_id', 'crm_leads'), ('crm_lead_id', 'crm_leads'), ('contact_id', 'contacts'),
+    ('conversation_id', 'conversations'), ('demanda_id', 'demandas'),
+    ('message_id', 'messages'), ('recurrence_source_id', 'crm_tasks')
+  loop
+    continue when v_linha ->> v_coluna is null
+      or (v_antes ->> v_coluna = v_linha ->> v_coluna
+          and v_antes ->> 'organization_id' = v_linha ->> 'organization_id');
+    execute format('select exists (select 1 from public.%I where id = $1 and organization_id = $2)', v_tabela)
+      into v_achou
+      using (v_linha ->> v_coluna)::uuid, (v_linha ->> 'organization_id')::uuid;
+    if not v_achou then
+      raise exception 'vinculos_da_organizacao_da_linha' using errcode = '23503';
+    end if;
+  end loop;
+  return null;
+end $$;
+revoke execute on function public.fn_vinculos_da_organizacao_da_linha() from public, anon, authenticated, service_role;
+
+-- ─── 2. A organização da ficha, da conversa, do negócio e da demanda é fixa ─
+--
+-- São as linhas para as quais os vínculos apontam. O alvo é o papel da sessão, como em
+-- `fn_contacts_foto_so_pelo_servidor`.
+create or replace function public.fn_organizacao_da_linha_so_pelo_servidor()
+returns trigger language plpgsql
+set search_path = '' as $$
+begin
+  raise exception 'organizacao_da_linha_so_pelo_servidor' using errcode = '42501';
+end $$;
+revoke execute on function public.fn_organizacao_da_linha_so_pelo_servidor() from public, anon, authenticated, service_role;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
@@ -108301,4 +108480,89 @@ $segredo_no_servidor$;
 -- As travas do suporte acompanham o privilégio: tabela sem escrita da sessão não as leva.
 do $travas$ begin perform public.fn_aplicar_travas_de_suporte(); end $travas$;
 
+-- ---- os vínculos são da organização da linha: gatilhos (migration 9796) ----
+-- Espelho de supabase/migrations/20261223140000_9796_vinculos_da_organizacao_da_linha.sql.
+-- As funções estão antes da VARREDURA anon.
+-- `after`: a RLS decide a linha primeiro. O nome começa por `0` porque os gatilhos de
+-- mesma hora rodam em ordem alfabética, e este vem antes do da chave estrangeira
+-- (`RI_ConstraintTrigger_…`): é o que deixa a recusa igual nos dois casos.
+-- Em `crm_tasks` vale para todo escritor; nas demais, para o que a sessão grava (a
+-- `when` é avaliada com o papel de quem grava, e o caminho do servidor segue sem custo).
+do $gatilhos$
+declare
+  v_tabela text;
+begin
+  foreach v_tabela in array array[
+    'crm_tasks', 'ai_invocations', 'calendar_appointments', 'contact_field_proposals',
+    'contact_identities', 'contact_phones', 'crm_lead_activities', 'crm_lead_links',
+    'crm_lead_reactivations', 'crm_lead_risk_states', 'crm_lead_scores', 'demanda_conversas',
+    'demandas', 'followup_enrollments', 'import_rows', 'lead_field_proposals', 'orders',
+    'recurring_entries', 'voice_calls'
+  ] loop
+    execute format('drop trigger if exists "0_vinculos_da_organizacao_da_linha" on public.%I', v_tabela);
+    execute format(
+      'create trigger "0_vinculos_da_organizacao_da_linha" after insert or update on public.%I for each row %s execute function public.fn_vinculos_da_organizacao_da_linha()',
+      v_tabela,
+      case when v_tabela <> 'crm_tasks' then 'when (current_user in (''authenticated'', ''anon''))' end);
+  end loop;
+
+  foreach v_tabela in array array['contacts', 'conversations', 'crm_leads', 'demandas'] loop
+    execute format('drop trigger if exists trg_organizacao_da_linha_so_pelo_servidor on public.%I', v_tabela);
+    execute format(
+      'create trigger trg_organizacao_da_linha_so_pelo_servidor before update on public.%I for each row when (current_user in (''authenticated'', ''anon'') and old.organization_id is distinct from new.organization_id) execute function public.fn_organizacao_da_linha_so_pelo_servidor()',
+      v_tabela);
+  end loop;
+end
+$gatilhos$;
+
+-- Tarefa com vínculo que não é da organização dela fica sem o vínculo, como no
+-- `on delete set null`; a tarefa continua na lista. Depois do gatilho, para nenhuma
+-- gravação entrar no meio.
+do $vinculos$
+declare
+  v_coluna text;
+  v_tabela text;
+begin
+  for v_coluna, v_tabela in values
+    ('lead_id', 'crm_leads'), ('contact_id', 'contacts'), ('demanda_id', 'demandas'),
+    ('recurrence_source_id', 'crm_tasks')
+  loop
+    execute format(
+      'update public.crm_tasks t set %1$I = null where t.%1$I is not null and not exists (select 1 from public.%2$I r where r.id = t.%1$I and r.organization_id = t.organization_id)',
+      v_coluna, v_tabela);
+  end loop;
+end
+$vinculos$;
+
 notify pgrst, 'reload schema';
+
+-- ---- a memória da IA é lida pela gestão (migration 9803) ----
+-- Espelho de supabase/migrations/20261224150000_9803_memoria_lida_pela_gestao.sql.
+-- As telas da memória e das sugestões de melhoria do agente pedem `manager`; a leitura pela
+-- sessão pede o mesmo, ou quem administra a plataforma. O motor e as rotas de escrita usam o
+-- cliente de serviço. Restritiva: a policy `tenant_isolation_*_all` continua decidindo a
+-- organização. A sugestão guarda o texto que vira anotação, por isso entra na lista.
+do $memoria_da_gestao$
+declare
+  v_tabela text;
+begin
+  foreach v_tabela in array array[
+    'org_memory_entries', 'org_memory_pointers', 'org_memory_versions', 'flywheel_distiller_proposals'
+  ] loop
+    execute format('drop policy if exists papel_da_rota_select on public.%I', v_tabela);
+    execute format('create policy papel_da_rota_select on public.%I as restrictive for select to authenticated using (public.fn_role_at_least(organization_id, ''manager'') or (select public.fn_is_platform_admin()))', v_tabela);
+  end loop;
+end
+$memoria_da_gestao$;
+
+notify pgrst, 'reload schema';
+
+-- ---- as contagens do Inbox não pagam compilação JIT (migration 9806) ----
+-- O custo estimado do corpo cresce com o número de conversas e passava dos
+-- limiares do JIT: cada chamada gastava mais tempo compilando do que contando.
+-- Fica DEPOIS da última definição da função, porque `create or replace` descarta
+-- o ajuste. Não cria função: pode ficar depois da VARREDURA anon.
+alter function public.fn_inbox_contagens(
+  uuid, uuid, uuid, uuid, boolean, uuid, uuid[], text[], boolean, text[], text[],
+  uuid[], uuid[], integer
+) set jit = off;

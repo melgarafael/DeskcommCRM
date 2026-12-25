@@ -33,6 +33,7 @@ import { hotelariaLigada } from "@/lib/hotelaria/modulo";
 import { propriedadeDaOrganizacao } from "@/lib/hotelaria/propriedade";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { pessoaisEntre, semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -214,6 +215,11 @@ export async function GET(req: NextRequest): Promise<Response> {
   const cursor = f.cursor ? decodificarCursor(f.cursor) : null;
   if (f.cursor && !cursor) return fail("invalid_cursor", t("Cursor inválido."), 400, { requestId });
 
+  // Pedir pelo contato pessoal responde ao token como contato sem reserva, sem cursor.
+  if (authz.via === "token" && (await pessoaisEntre(organizationId, "contacts", [f.contato_id])).size > 0) {
+    return ok([], { requestId, meta: { cursor: null, has_more: false } });
+  }
+
   // Service role: a organização é a PRIMEIRA cláusula, sempre.
   const crescente = f.ordem === "chegada";
   let consulta = admin
@@ -240,7 +246,12 @@ export async function GET(req: NextRequest): Promise<Response> {
     logger.error("[hotelaria.reservas] listagem falhou", { requestId, organization_id: organizationId, erro: error.message });
     return fail("internal_error", t("Falha ao listar as reservas."), 500, { requestId });
   }
-  const linhas = (data ?? []) as unknown as Array<{ id: string; chegada: string; propriedade_id: string }>;
+  const linhas = (data ?? []) as unknown as Array<{
+    id: string;
+    chegada: string;
+    propriedade_id: string;
+    contact_id: string | null;
+  }>;
   const temMais = linhas.length > f.limit;
   const pagina = temMais ? linhas.slice(0, f.limit) : linhas;
   const ultima = pagina[pagina.length - 1];
@@ -266,7 +277,17 @@ export async function GET(req: NextRequest): Promise<Response> {
     }
     for (const p of (dadosDasPropriedades ?? []) as Array<{ id: string; nome: string }>) nomes.set(p.id, p.nome);
   }
-  const comNome = pagina.map((r) => ({ ...r, propriedade_nome: nomes.get(r.propriedade_id) ?? null }));
+  // Token não lê reserva de contato pessoal. O cursor sai da página lida, para a próxima não pular linha.
+  const visiveis =
+    authz.via === "token"
+      ? await semLinhasPessoais(organizationId, pagina, { contact_id: "contacts", lead_id: "crm_leads" })
+      : pagina;
+  const comNome = visiveis.map((r) => ({
+    ...r,
+    // Texto livre sobre o hóspede: sem contato ligado, não dá para saber de quem é.
+    ...(authz.via === "token" && !r.contact_id ? { observacoes: null } : {}),
+    propriedade_nome: nomes.get(r.propriedade_id) ?? null,
+  }));
   return ok(comNome, {
     requestId,
     meta: { cursor: temMais && ultima ? codificarCursor({ c: ultima.chegada, i: ultima.id }) : null, has_more: temMais },
