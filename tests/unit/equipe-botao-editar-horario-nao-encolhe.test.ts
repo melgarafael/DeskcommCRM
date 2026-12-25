@@ -17,7 +17,7 @@ describe("Equipe › Atendimento: botão Editar horário não encolhe", () => {
     const bloco = src.slice(src.lastIndexOf("<Button", idx), idx);
     expect(bloco).toMatch(/\sclassName="[^"]*\bshrink-0\b[^"]*"/);
     // Nenhuma classe pode anular o shrink-0 (ex.: `shrink`, `shrink-[1]`, `!shrink`).
-    const classes = bloco.match(/className="([^"]*)"/)?.[1].split(/\s+/) ?? [];
+    const classes = bloco.match(/className="([^"]*)"/)?.[1]?.split(/\s+/) ?? [];
     expect(classes.filter((c) => /^!?shrink(-\[.*\])?$/.test(c) && c !== "shrink-0")).toEqual([]);
   });
 });
