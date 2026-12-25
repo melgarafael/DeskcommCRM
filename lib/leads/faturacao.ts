@@ -15,7 +15,7 @@
  * A faturação do negócio entra como MÓDULO OPCIONAL da instalação
  * (`faturacao_do_negocio`, ligado em Admin › Sistema), desligado de fábrica: a
  * maioria das instalações não precisa dos campos fiscais no negócio. O código
- * dos campos vive nas colunas `crm_leads.billing_*` (migration 9803) e ganha
+ * dos campos vive nas colunas `crm_leads.billing_*` (migration 9807) e ganha
  * um portão na tela (`useModulosLigados`) e na API (`moduloLigado` em
  * `lib/faturacao-do-negocio/modulo.ts`), sem depender do módulo Empresas
  * (`lib/crm-b2b`, que é desenhado para o Brasil).

@@ -22,10 +22,10 @@ contato): um número inválido é recusado com mensagem clara, e o rótulo sai d
 perfil (`NIPC` em Portugal, `CNPJ` no Brasil) — o catálogo pt-PT traz as formas
 de Portugal (Firma, Morada fiscal, Morada de faturação igual à de entrega,
 NIF/NIPC). Os dados fiscais da empresa ficam nas colunas `billing_*` de
-`crm_leads` (migration 9803).
+`crm_leads` (migration 9807).
 
 A anonimização LGPD do contato (`fn_lgpd_cascade_redact_contact`, migration
-9804) passa a apagar também a razão social, o número fiscal e o endereço fiscal
+9808) passa a apagar também a razão social, o número fiscal e o endereço fiscal
 do negócio faturado a uma empresa, nos mesmos negócios alcançados pelo passo 5
 (os do `contact_id` e os ligados por `crm_lead_links`), como o passo 6 já faz
 com o endereço de cobrança dos pedidos.

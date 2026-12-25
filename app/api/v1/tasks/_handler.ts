@@ -26,6 +26,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { audit } from "@/lib/audit";
 import { comIdempotencia, hashDoCorpo } from "@/lib/api/idempotency";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
+import { existeNaOrganizacao } from "@/lib/api/token-operacao";
 import { ApiError } from "@/lib/api/types";
 import { seSetoresDesligado } from "@/lib/atendimento/setores-modulo";
 import { fusoDaOrganizacao } from "@/lib/automation/cron-de-data";
@@ -294,9 +295,10 @@ export async function listarTarefasHandler(
 }
 
 /**
- * O responsável, a demanda, o negócio e o contato têm FK que a RLS não cobre:
- * sem conferir, um id de fora da organização GRAVARIA sem erro. A conferência
- * vale igual para a tela e para o token — é a mesma regra, no mesmo lugar.
+ * O responsável, a demanda, o negócio e o contato são conferidos na organização
+ * da tarefa, com a recusa que a tela mostra. Para a demanda, o negócio e o
+ * contato o banco confere o mesmo na gravação (9796). A conferência vale igual
+ * para a tela e para o token — é a mesma regra, no mesmo lugar.
  *
  * O negócio e o contato vão pelo client da chamada (`negocio-da-tarefa.ts`): ali
  * a consulta filtra a organização, então a resposta vem certa nos DOIS caminhos,
@@ -345,7 +347,12 @@ async function confereVinculos(
     if (veredito === "falha_na_consulta") {
       throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Erro ao salvar a tarefa.");
     }
-    if (veredito === "fora_da_organizacao") {
+    // O SQL direto não passa pelo recorte de leitura do token: a demanda de contato pessoal é
+    // conferida pelo cliente da chamada, e responde como inexistente.
+    const semAlcance =
+      ctx.via === "token" &&
+      !(await existeNaOrganizacao(supabase, "demandas", ctx.organization_id, input.demanda_id));
+    if (veredito === "fora_da_organizacao" || semAlcance) {
       throw new ApiError(
         422,
         "validation_failed",

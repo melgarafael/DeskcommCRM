@@ -21,6 +21,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { extractBearer } from "@/lib/mcp/auth";
 import { env } from "@/lib/env";
+import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 import {
@@ -72,7 +73,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     if (!authz.ok) return authz.response;
     const teto = await tetoDeEscritaDoToken(authz, "ai_turn_traces", requestId);
     if (teto) return teto;
-    return responder(req, requestId, authz.idioma ?? IDIOMA_PADRAO, authz.organizationId, async () => authz.supabase);
+    return responder(req, requestId, authz.idioma ?? IDIOMA_PADRAO, authz.organizationId, async () => authz.supabase, true);
   }
 
   const authz = await requireRole("manager", { requestId, resource: "ai_turn_traces" });
@@ -91,6 +92,8 @@ async function responder(
   idioma: Idioma,
   organizationId: string,
   obterDb: () => Promise<SupabaseClient>,
+  /** Token: o traço de contato ou conversa pessoal não sai, e o vazio é o mesmo de quem não tem traço. */
+  porToken = false,
 ): Promise<Response> {
   const t = (texto: string) => traduzir(texto, idioma);
 
@@ -156,7 +159,10 @@ async function responder(
 
     const { data, error } = await consulta;
     if (error) return falhaNaConsulta();
-    const tracos = (data ?? []).map(reciboDoTraco);
+    const linhas = porToken
+      ? await semLinhasPessoais(organizationId, data ?? [], { contact_id: "contacts", conversation_id: "conversations" })
+      : (data ?? []);
+    const tracos = linhas.map(reciboDoTraco);
 
     // O contrário do silêncio: lista vazia sempre vem com o porquê. A tela (fatia
     // seguinte) escreve a frase; a rota não inventa prosa traduzível.

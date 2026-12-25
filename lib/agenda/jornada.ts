@@ -118,6 +118,12 @@ export type LeituraDaJornada =
        * contrato dele em vez de inventar uma terceira lista.)
        */
       motivoParaCliente: string;
+      /**
+       * Ninguém cadastrou a disponibilidade desta pessoa ainda. Existe para a
+       * tela separar "falta cadastrar" de "cadastrou errado" sem ler a frase;
+       * só o segundo caso é um erro que alguém precisa corrigir.
+       */
+      semCadastro?: true;
     };
 
 /**
@@ -148,6 +154,7 @@ export function lerJornadaDoBanco(scheduleDoBanco: unknown): LeituraDaJornada {
       ok: false,
       motivoParaOperador: "ainda não foi configurada. Configure em Equipe → Atendimento.",
       motivoParaCliente: RECUSA_PARA_O_CLIENTE,
+      semCadastro: true,
     };
   }
 
