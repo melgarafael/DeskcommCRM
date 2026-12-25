@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useWatch } from "react-hook-form";
-import { useActiveOrg } from "@/hooks/auth/AuthProvider";
+import { useActiveOrg, useModulosLigados } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import {
   Dialog,
@@ -22,6 +22,8 @@ import { ContactTagsEditor } from "@/components/inbox/ContactTagsEditor";
 import { useContact } from "@/hooks/contacts/useContact";
 import { useContactList } from "@/hooks/contacts/useContactList";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { MODULO_FATURACAO_DO_NEGOCIO } from "@/lib/leads/faturacao";
+import { CamposDeFaturacao } from "./CamposDeFaturacao";
 import { useDealFieldsForm, type DealFormValues } from "./useDealFieldsForm";
 import { EcoDoValor } from "./EcoDoValor";
 
@@ -42,6 +44,9 @@ interface Props {
 export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) {
   const t = useT();
   const org = useActiveOrg();
+  // O portão da instalação (#6420, fatia 1): sem o módulo ligado, a seção de
+  // faturação não existe na tela — e a API também recusa os campos.
+  const faturacaoLigada = useModulosLigados().includes(MODULO_FATURACAO_DO_NEGOCIO);
   // A moeda do negócio JÁ GRAVADO vence: trocar a moeda da empresa não
   // reescreve o que nasceu antes, e o cartão e o dossiê mostram a persistida.
   const moedaDoValor = lead.currency ?? org?.currency ?? MOEDA_PADRAO;
@@ -65,7 +70,7 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
         )
       : (lead.value_cents ?? 0);
 
-  const { form, save, isPending } = useDealFieldsForm(lead, pipelineId, moedaDoValor, valorPelasVendas, open);
+  const { form, save, isPending, faturacao, setFaturacao } = useDealFieldsForm(lead, pipelineId, moedaDoValor, valorPelasVendas, open);
   const contactId = useWatch({ control: form.control, name: "contactId" });
 
   async function onSubmit(values: DealFormValues) {
@@ -188,6 +193,8 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
               )}
             </div>
           </div>
+
+          {faturacaoLigada && <CamposDeFaturacao valores={faturacao} onChange={setFaturacao} />}
 
           <div className="space-y-2">
             {/* A etiqueta do NEGÓCIO (#2979): o MESMO editor do Inbox, gravando

@@ -102,6 +102,7 @@ const h = vi.hoisted(() => ({
 // testes próprios (tarefa-da-demanda-no-inbox, tarefas-da-demanda-no-painel).
 vi.mock("@/components/inbox/TarefasDaDemanda", () => ({ TarefasDaDemanda: () => null }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useAuth: () => ({
     user: { id: "u-eu", role: "manager", support: null, is_platform_admin: false },
     activeOrg: { orgId: ORG, name: "Org", role: "manager", capacidades_ligadas: h.capacidades },
