@@ -96,6 +96,12 @@ correspondentes localizados no repo):
   customer 360, contatos, tags, Nuvemshop.
 - **IA nativa** — agentes com RAG por tenant (pgvector), sentiment, handoff IA→humano,
   budget por org, MCP server interno.
+- **MCP para aplicativos de fora (registrado em 25/12/2026)** — o mesmo `/api/mcp` atende o
+  assistente de IA de quem usa o CRM, com o token `dsk_` criado em Configurações → API Tokens ou,
+  desde novembro de 2026 (#4720, migration 9390), por OAuth 2.1 (`app/api/mcp/oauth/`). Medido:
+  token criado pela tela chamando ferramentas de leitura e de escrita numa VPS (sessão de
+  29–30/07/2026 em `docs/testing/user-journey-map.md`). **Não medido:** um aplicativo comercial
+  conectado seguindo o guia (#6829). Guia: `.agents/skills/deskcomm-operacao/references/conectar-uma-ia.md`.
 - **Servidores MCP por agente (migration 9095)** — módulo opcional `mcp_por_agente`, desligado
   de fábrica (doc 252; liga em `/admin/sistema`). Até 5 por agente, modos `nenhuma`,
   `chave_estatica` e `oauth_por_contato` (cada cliente autoriza a própria conta pelo link que o
@@ -158,7 +164,7 @@ o contrato de governança para agentes de IA externos.
 
 ### Próximo no roadmap (não iniciado — CONFIRMADO no README)
 
-MCP público · flywheel de auto-aprimoramento · templates por nicho (clínica,
+Flywheel de auto-aprimoramento · templates por nicho (clínica,
 imobiliária, infoproduto, serviços) · VTEX e Shopify via adapter · identity probabilística.
 
 ### Dois achados de produto registrados e não endereçados
