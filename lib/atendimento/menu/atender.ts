@@ -70,10 +70,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ehContatoDaEquipe } from "@/lib/contacts/tags-da-equipe";
 import { ehContatoInterno } from "@/lib/contacts/tags-internas";
+import { patchDaConversa } from "@/lib/conversations/patch-da-conversa";
 import { moduloLigadoComMemo } from "@/lib/instalacao/modulos";
 import { logger as loggerPadrao } from "@/lib/logger";
 import { tagsDaEquipeDaOrg, tagsInternasDaOrg } from "@/lib/schemas/settings";
 import {
+  CHAVE_NO_METADATA,
   comEstadoDoMenu,
   decidirPassoDoMenu,
   estadoAguardando,
@@ -152,7 +154,7 @@ export interface PortasDoMenu {
    * o cliente recebeu uma lista. Removê-lo devolve a conversa ao estado de
    * antes, e a próxima mensagem pode tentar de novo.
    */
-  liberaPosse: (p: { metadata: Record<string, unknown> }) => Promise<boolean>;
+  liberaPosse: () => Promise<boolean>;
   /** Arquivo que já existe, por URL. */
   enviaArquivo: (p: {
     mediaUrl: string;
@@ -494,22 +496,28 @@ export async function atenderMenuSemIa(
    * aqui: o estado dele nasce na posse atômica (#5137).
    */
   const gravarEstado = async (novo: EstadoDoMenu): Promise<boolean> => {
+    let motivo: string;
+    let detail: string | undefined;
     try {
-      const { error } = await admin
-        .from("conversations")
-        .update({ metadata: comEstadoDoMenu(conversa?.metadata, comAtendimento(novo)) })
-        .eq("organization_id", entrada.organizationId)
-        .eq("id", entrada.conversationId);
-      if (error) throw new Error(error.message);
-      return true;
-    } catch (erro) {
-      log.error("[menu-de-atendimento] estado do menu NÃO gravado", {
-        organization_id: entrada.organizationId,
-        conversation_id: entrada.conversationId,
-        detail: erroCurto(erro),
+      const resultado = await patchDaConversa(admin, {
+        organizationId: entrada.organizationId,
+        conversationId: entrada.conversationId,
+        gravar: { [CHAVE_NO_METADATA]: comAtendimento(novo) },
       });
-      return false;
+      if (resultado.ok) return true;
+      motivo = resultado.motivo;
+      if (resultado.motivo === "falha") detail = erroCurto(resultado.mensagem);
+    } catch (erro) {
+      motivo = "excecao";
+      detail = erroCurto(erro);
     }
+    log.error("[menu-de-atendimento] estado do menu NÃO gravado", {
+      organization_id: entrada.organizationId,
+      conversation_id: entrada.conversationId,
+      motivo,
+      ...(detail !== undefined && { detail }),
+    });
+    return false;
   };
 
   const responder = async (texto: string, sufixo: string): Promise<boolean> => {
@@ -565,25 +573,6 @@ export async function atenderMenuSemIa(
         conversation_id: entrada.conversationId,
         posicao,
         motivo: resultado.motivo ?? "desconhecido",
-      });
-    }
-    // A régua do setor gravou a origem dele no MESMO `metadata`. O estado do
-    // menu é gravado por cima da cópia lida lá no início: sem reler, a marca
-    // sumiria e o setor passaria a valer como escolhido à mão.
-    try {
-      const { data, error } = await admin
-        .from("conversations")
-        .select("metadata")
-        .eq("organization_id", entrada.organizationId)
-        .eq("id", entrada.conversationId)
-        .maybeSingle();
-      if (error) throw new Error(error.message);
-      if (data && conversa) conversa.metadata = (data as { metadata?: unknown }).metadata;
-    } catch (erro) {
-      log.warn("[menu-de-atendimento] releitura do metadata falhou depois do setor", {
-        organization_id: entrada.organizationId,
-        conversation_id: entrada.conversationId,
-        detail: erroCurto(erro),
       });
     }
     return resultado.ok;
@@ -661,7 +650,7 @@ export async function atenderMenuSemIa(
 
         const enviou = await responder(renderizarMenu(menu), "menu");
         if (!enviou) {
-          await portas.liberaPosse({ metadata: comEstadoDoMenu(conversa.metadata, null) });
+          await portas.liberaPosse();
           return { tratado: false, motivo: "envio_falhou" };
         }
         log.info("[menu-de-atendimento] menu enviado", {
