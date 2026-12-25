@@ -17,13 +17,14 @@ import { pgComoSupabase } from "../pg-como-supabase";
 import { routingPgSupabase } from "../support/routing-pg-supabase";
 import { GOV_AGENT_A as ana, GOV_ORG as org, GOV_SESSION as canal, seedGov } from "./gov-helpers";
 
-const pool = new Pool({
+const conexao = {
   host: "127.0.0.1",
   port: Number(process.env.TEST_DB_PORT),
   user: "postgres",
   password: "postgres",
   database: "postgres",
-});
+};
+const pool = new Pool(conexao);
 const banco = pgComoSupabase(pool);
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => banco }));
 
@@ -148,15 +149,19 @@ function antesDaEscrita(
   };
 }
 
-async function atender(texto: string, antes?: () => Promise<void>) {
-  const { client, errors } = routingPgSupabase(pool);
-  const entrada = {
+function mensagem(texto: string) {
+  return {
     organizationId: org,
     conversationId: conversa,
     contactId: contato,
     messageId: randomUUID(),
     texto,
   };
+}
+
+async function atender(texto: string, antes?: () => Promise<void>) {
+  const { client, errors } = routingPgSupabase(pool);
+  const entrada = mensagem(texto);
   const gancho = vi.fn<() => Promise<void>>(antes);
   if (antes) antesDaEscrita(client, gancho);
   const resultado = await atenderMenuSemIa(client, entrada, portasDoMenu(client, entrada));
@@ -286,5 +291,58 @@ describe("o menu escreve só a sua chave em conversations.metadata", () => {
     expect(metadata).toEqual({
       [CHAVE_NO_METADATA]: expect.objectContaining({ estado: "repetiu" }),
     });
+  });
+});
+
+describe("falha de gravação depois de repetir o menu", () => {
+  it("o banco recusa a repetição e a conversa vai para a fila humana", async () => {
+    // Uma conexão só para o menu. O handoff usa a dele e pode gravar normalmente.
+    const sessao = new Pool({ ...conexao, max: 1 });
+    try {
+      const { client, errors } = routingPgSupabase(sessao);
+      const entrada = mensagem("?");
+      enviar
+        .mockImplementationOnce(async () => {
+          await sessao.query("set default_transaction_read_only = on");
+          return { status: "sent" };
+        })
+        .mockImplementationOnce(async () => {
+          // O aviso de encaminhamento vem antes de gravar o estado terminal.
+          await sessao.query("set default_transaction_read_only = off");
+          return { status: "sent" };
+        });
+      const r = await atenderMenuSemIa(client, entrada, portasDoMenu(client, entrada));
+      expect(errors).toEqual([expect.objectContaining({ code: "25006" })]);
+      expect(r).toEqual({ tratado: true, motivo: "estado_nao_gravado" });
+      expect(enviar).toHaveBeenCalledTimes(2);
+      expect(await ler()).toMatchObject({
+        status: "pending",
+        metadata: {
+          ...anteriores,
+          menu_de_atendimento: { estado: "concluido", desfecho: "estado_nao_gravado" },
+        },
+      });
+    } finally {
+      await sessao.end();
+    }
+  });
+
+  it("a conversa desaparece durante o envio e zero linhas não confirma a repetição", async () => {
+    enviar.mockImplementationOnce(async () => {
+      const apagada = await pool.query(
+        "delete from conversations where organization_id=$1 and id=$2",
+        [org, conversa],
+      );
+      expect(apagada.rowCount).toBe(1);
+      return { status: "sent" };
+    });
+    const { client, errors } = routingPgSupabase(pool);
+    const entrada = mensagem("?");
+    const r = await atenderMenuSemIa(client, entrada, portasDoMenu(client, entrada));
+    await enviar.mock.results[0]!.value;
+    expect(await ler()).toBeUndefined();
+    expect(errors).toEqual([]);
+    expect(r).toEqual({ tratado: true, motivo: "estado_nao_gravado" });
+    expect(enviar).toHaveBeenCalledTimes(2);
   });
 });
