@@ -322,6 +322,17 @@ end$$;
 ALTER FUNCTION "public"."fn_encrypt_oauth"("plaintext" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."fn_health_ping"() RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY INVOKER
+    SET "search_path" TO ''
+    AS $$
+  select true;
+$$;
+
+
+ALTER FUNCTION "public"."fn_health_ping"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."fn_is_platform_admin"() RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -4414,6 +4425,13 @@ GRANT ALL ON FUNCTION "public"."fn_emit_message_event"() TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."fn_encrypt_oauth"("plaintext" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."fn_encrypt_oauth"("plaintext" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."fn_health_ping"() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "public"."fn_health_ping"() TO "postgres";
+GRANT EXECUTE ON FUNCTION "public"."fn_health_ping"() TO "anon";
+GRANT EXECUTE ON FUNCTION "public"."fn_health_ping"() TO "service_role";
 
 
 
