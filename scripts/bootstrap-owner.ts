@@ -21,6 +21,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { escolherModeloNoCatalogo } from "@/lib/ai/agents/escolher-modelo";
+import { normalizarIdioma } from "@/lib/i18n/idiomas";
 
 /** Lê env do processo; completa com .env / .env.local se rodando localmente. */
 function loadEnv(): Record<string, string> {
@@ -53,15 +54,14 @@ const ORG_NAME = env.OWNER_ORG_NAME || "Minha Empresa";
  * faria uma instalação inteira em espanhol entregar o sistema em português para
  * todo mundo que o dono convidasse.
  *
- * Fecha para o padrão diante de qualquer valor desconhecido: um `.env` com
- * `APP_LOCALE=en` não pode derrubar a instalação nem escrever lixo no banco.
+ * Os idiomas aceitos são os do REGISTRO (`lib/i18n/registro.ts`), via
+ * `normalizarIdioma` — a mesma lista que o seletor oferece. Uma lista à mão
+ * envelhece calada: `en` e `fr` viraram idiomas de telas principais e o
+ * bootstrap seguia gravando a organização em português com `APP_LOCALE=en`
+ * (issue #7103). Valor desconhecido continua fechando no padrão: um `.env`
+ * com `APP_LOCALE=tlh` não derruba a instalação nem escreve lixo no banco.
  */
-const IDIOMAS_SERVIDOS = ["pt-BR", "es", "uk"] as const;
-const APP_LOCALE = (IDIOMAS_SERVIDOS as readonly string[]).includes(
-  (env.APP_LOCALE ?? "").trim(),
-)
-  ? (env.APP_LOCALE as string).trim()
-  : "pt-BR";
+const APP_LOCALE = normalizarIdioma((env.APP_LOCALE ?? "").trim());
 
 if (!SUPABASE_URL || !SERVICE_ROLE) {
   throw new Error("Faltam NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY.");
