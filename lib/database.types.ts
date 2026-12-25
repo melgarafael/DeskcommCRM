@@ -16227,7 +16227,8 @@ export type Database = {
         | { Args: { d: Database["public"]["Tables"]["demandas"]["Row"] }; Returns: boolean }
         | { Args: { e: Database["public"]["Tables"]["followup_enrollments"]["Row"] }; Returns: boolean }
         | { Args: { j: Database["public"]["Tables"]["cron_jobs"]["Row"] }; Returns: boolean }
-        | { Args: { a: Database["public"]["Tables"]["crm_lead_activities"]["Row"] }; Returns: boolean };
+        | { Args: { a: Database["public"]["Tables"]["crm_lead_activities"]["Row"] }; Returns: boolean }
+        | { Args: { p: Database["public"]["Tables"]["people"]["Row"] }; Returns: boolean };
       emit_event: {
         Args: {
           p_entity_id: string;

@@ -209,6 +209,14 @@ describe("encerrar pela pessoa: cancelled, nota, sino limpo e NENHUM job", () =>
     expect(eventos).toEqual([]);
   });
 
+  it("caso que espera o CLIENTE não é encerrado pela pessoa", async () => {
+    const caseId = await abrirChamadoLimpo("Espera o cliente");
+    await pool.query(`update agent_cases set status = 'awaiting_lead' where id = $1`, [caseId]);
+    expect(await encerrarChamadoPelaPessoa(pool, GOV_ORG, caseId, GOV_AGENT_A, "cedo demais")).toBe(false);
+    const { rows } = await pool.query<{ status: string }>(`select status from agent_cases where id = $1`, [caseId]);
+    expect(rows[0]?.status).toBe("awaiting_lead");
+  });
+
   it("caso de OUTRA organização não mexe em nada", async () => {
     const caseId = await abrirChamadoLimpo("Cross-org");
     const OUTRA_ORG = "cccccccc-0000-4000-8000-0000000000f2";

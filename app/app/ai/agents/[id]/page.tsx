@@ -23,8 +23,10 @@ import type { CoberturaPorFunil } from "./_components/FunisDoAgente";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { impressaoDaVersao } from "@/lib/ai/agents/impressao-da-versao";
+import { gatilhoDaCompaction } from "@/lib/ai/agents/gatilho-da-compaction";
 import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
+import { materiaisParaATela, type LinhaDoAcervo } from "@/lib/ai/knowledge/leitura-sem-preparo";
 import { skillsDisponiveis } from "@/lib/ai/skills/skills-do-agente";
 
 export const dynamic = "force-dynamic";
@@ -142,10 +144,15 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
       // no primeiro render diria isso por engano.
       supabase
         .from("ai_knowledge_sources")
-        .select("id, name, source_type, chunks_count, last_index_status, is_active")
+        .select(
+          "id, name, source_type, chunks_count, last_index_status, is_active, source_metadata, pares:ai_faq_items(id)",
+        )
         .eq("organization_id", activeOrg.orgId)
         .eq("is_active", true)
-        .order("created_at", { ascending: true }),
+        .order("created_at", { ascending: true })
+        // Um par basta: a tela só precisa saber se o FAQ tem o que ler (#7022).
+        .eq("pares.organization_id", activeOrg.orgId)
+        .limit(1, { referencedTable: "pares" }),
       // O par provedor/modelo da organização: agente que usa outro abre o
       // editor no modo avançado (doc 434).
       supabase.from("organizations").select("settings").eq("id", activeOrg.orgId).maybeSingle(),
@@ -156,7 +163,10 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
 
   const versions = (versionsRes.data ?? []) as unknown as AgentVersionRow[];
   const funis = (funisRes.data ?? []) as unknown as FunilDaResposta[];
-  const materiaisVivos = (acervoRes.data ?? []) as unknown as MaterialDoAcervo[];
+  const materiaisVivos: MaterialDoAcervo[] = materiaisParaATela(
+    (acervoRes.data ?? []) as unknown as LinhaDoAcervo[],
+    activeOrg.orgId,
+  );
 
   // Quanto de cada funil o assistente sabe percorrer (spec 17 passo 4). Vem
   // junto com a página porque a lacuna precisa aparecer no MESMO lugar em que o
@@ -271,6 +281,7 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         readOnly={readOnly}
         organizationTimezone={fusoUtilizavel(activeOrg.timezone)}
         mcpPorAgente={await moduloLigado(createAdminClient(), "mcp_por_agente")}
+        gatilhoDaCompaction={gatilhoDaCompaction()}
       />
     </div>
   );

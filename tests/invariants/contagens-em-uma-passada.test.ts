@@ -16,6 +16,8 @@
  * Porque o alvo é justamente "o número não muda". Uma régua que chamasse a
  * função para conferir consigo mesma não provaria nada.
  */
+import { spawnSync } from "node:child_process";
+
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { lastLine, sql } from "./gov-helpers";
@@ -149,15 +151,27 @@ function semear(): void {
     insert into public.conversation_participants (organization_id, conversation_id, user_id)
       values ('${ORG}', '${CONV_PARTICIPADA}', '${AGENTE}')
       on conflict do nothing;
+
+    -- O autoanalyze faz isto sozinho, em hora imprevisível, e muda o plano no
+    -- meio do arquivo. Feito aqui, toda rodada mede o mesmo estado.
+    analyze public.contacts;
+    analyze public.conversations;
   `);
 }
 
-/** Roda uma consulta como `authenticated` com as claims do usuário. */
+/**
+ * Roda uma consulta como `authenticated` com as claims do usuário.
+ *
+ * `jit = off` porque a régua antiga são nove contagens num comando só: com a
+ * estatística em dia, o custo estimado encosta em 500 mil, o Postgres passa a
+ * compilar e otimizar ~1.800 funções, e uma comparação de 0,3 s vira 20 s. Aqui
+ * se compara NÚMERO. O JIT da função do produto é medido à parte, no fim.
+ */
 function como(usuario: string | null, consulta: string): string {
   const papel = usuario
     ? `set role authenticated;\nselect set_config('request.jwt.claims', '{"sub":"${usuario}"}', false);`
     : "";
-  return lastLine(sql(`${papel}\n${consulta}`));
+  return lastLine(sql(`set jit = off;\n${papel}\n${consulta}`));
 }
 
 interface Filtros {
@@ -546,5 +560,64 @@ describe("Automático respeita o atendente escolhido (9765)", () => {
     });
     expect(velho.automatico).toBe(0);
     expect(novo.automatico, "n_automatico ignorou o atendente escolhido").toBe(0);
+  });
+});
+
+/**
+ * A função não paga compilação JIT (9806). O corpo dela chama os campos
+ * calculados por linha, e o custo estimado cresce com o número de conversas:
+ * passa dos limiares do JIT com algumas centenas delas, e cada chamada gastava
+ * mais tempo compilando do que contando (3 mil conversas: ~1.200 ms com JIT,
+ * ~70 ms sem). O Inbox chama esta função a cada 30 s, por pessoa logada.
+ */
+describe("a função das contagens não compila com JIT (9806)", () => {
+  const ASSINATURA =
+    "public.fn_inbox_contagens(uuid,uuid,uuid,uuid,boolean,uuid,uuid[],text[],boolean,text[],text[],uuid[],uuid[],integer)";
+
+  /**
+   * Os planos de DENTRO da função, pelo auto_explain. `jit_above_cost = 0` faz o
+   * papel do volume: qualquer consulta que aceite JIT compila.
+   */
+  function planosDaFuncao(antes = ""): string {
+    const roteiro = `
+      begin;
+      ${antes}
+      load 'auto_explain';
+      set auto_explain.log_min_duration = 0;
+      set auto_explain.log_nested_statements = on;
+      set auto_explain.log_analyze = on;
+      set auto_explain.log_timing = off;
+      set client_min_messages = log;
+      set jit = on;
+      set jit_above_cost = 0;
+      set local role authenticated;
+      select set_config('request.jwt.claims', '{"sub":"${GERENTE}"}', false);
+      ${contagensNovas({ nome: "jit", usuario: GERENTE, comandos: COMANDOS_COM_AUTOMATICO })};
+      rollback;
+    `;
+    const r = spawnSync(
+      "docker",
+      ["exec", "-i", process.env.TEST_DB_CONTAINER ?? "", "psql", "-U", "postgres", "-d", "postgres",
+        "-v", "ON_ERROR_STOP=1", "-tA", "-f", "-"],
+      { input: roteiro, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    );
+    expect(r.status, r.stderr.slice(-2000)).toBe(0);
+    return r.stderr;
+  }
+
+  /** O plano do corpo da função: o que varre `conversations` na CTE `base`. */
+  function planoDoCorpo(planos: string): string {
+    const corpo = planos.split(/(?=^.*LOG: {2}duration:)/m).filter((p) => p.includes("CTE base"));
+    expect(corpo, "o auto_explain não mostrou o corpo da função").toHaveLength(1);
+    return corpo[0] ?? "";
+  }
+
+  it("o corpo roda sem JIT mesmo com o custo acima do limiar", () => {
+    expect(planoDoCorpo(planosDaFuncao())).not.toMatch(/^\s*JIT:/m);
+  });
+
+  it("controle: sem o `jit = off` da função, o mesmo corpo compila", () => {
+    const planos = planosDaFuncao(`alter function ${ASSINATURA} reset jit;`);
+    expect(planoDoCorpo(planos)).toMatch(/^\s*JIT:/m);
   });
 });
