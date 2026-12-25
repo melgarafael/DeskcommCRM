@@ -82,12 +82,16 @@ function job(purpose = "send_message"): JobRow {
     last_error: null,
     locked_by: "w1",
     locked_at: new Date(),
+    // #6130 — o adiamento do portão do começo usa `carimboExigido(claimOfJob(job))`
+    // no `rescheduleJob`; o claim real do worker sempre traz o carimbo.
+    claim_acquired_at: new Date().toISOString(),
     created_at: new Date(),
   } as JobRow;
 }
 
 let inserts: string[] = [];
 let crons: Array<{ next_run_at: unknown }> = [];
+let voltasParaAFila: unknown[][] = [];
 function fakePool() {
   const query = vi.fn(async (sql: string, params?: unknown[]): Promise<{ rows: Array<Record<string, unknown>> }> => {
     if (/insert into followup_enrollment_events/.test(sql)) {
@@ -98,6 +102,12 @@ function fakePool() {
       const linha = { next_run_at: params?.[8] };
       crons.push(linha);
       return { rows: [linha] };
+    }
+    // #6130 — o adiamento do portão do começo devolve o MESMO job à fila
+    // (`rescheduleJob`), em vez de criar um cron que enfileiraria um id novo.
+    if (/update job_queue/.test(sql)) {
+      voltasParaAFila.push(params ?? []);
+      return { rows: [{ id: "job-1", status: "pending" }] };
     }
     if (sql.includes("d.fechada_em::text")) return { rows: [{ ...boundary, status: "open", demanda_fechada_em: null }] };
     if (/from conversations/.test(sql)) return { rows: [{ id: CONVERSA, channel_session_id: "canal-1", archived_at: null }] };
@@ -131,6 +141,7 @@ beforeEach(() => {
   estado = "active";
   inserts = [];
   crons = [];
+  voltasParaAFila = [];
   runBeforeSend.mockClear();
   aplicarPessoaNoComandoAoTurno.mockReset();
   aplicarPessoaNoComandoAoTurno.mockImplementation(async () => null);
@@ -155,19 +166,27 @@ describe("o turno de fluxo diante de uma pessoa no comando da conversa", () => {
     const { d } = deps();
     const semTexto = job();
     delete (semTexto.payload as Record<string, unknown>).fixed_body;
-    await criarHandler(d)(semTexto, fakePool(), { workerId: "w1" });
+    await criarHandler(d)(semTexto, fakePool(), { workerId: "w1" }).catch(() => undefined);
     expect(aplicarPessoaNoComandoAoTurno).toHaveBeenCalledTimes(1);
     expect(aplicarPessoaNoComandoAoTurno.mock.calls[0]![1]).toMatchObject({ passoDeTexto: false });
   });
 
-  it("⭐ adiada (alguém assumiu, política pause): nada sai, o job volta agendado e o enrollment sabe do adiamento", async () => {
+  it("⭐ adiada (alguém assumiu, política pause): nada sai, o MESMO job volta agendado e o enrollment sabe do adiamento", async () => {
     const ate = new Date("2026-10-08T21:00:00.000Z");
     aplicarPessoaNoComandoAoTurno.mockImplementation(async () => ({ kind: "adiada", ate }));
     const { d, send, completeFollowupTurn } = deps();
-    await criarHandler(d)(job(), fakePool(), { workerId: "w1" });
+    // #6130 — o adiamento mantém o job (identidade `(job_id, seq)` do ledger)
+    // e fecha pelo `JobSettledError`, o mesmo contrato do meio do passo.
+    const erro = await criarHandler(d)(job(), fakePool(), { workerId: "w1" }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(erro).toMatchObject({ name: "job_settled" });
     expect(runBeforeSend, "o passo do fluxo falou por cima de quem assumiu a conversa").not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
-    expect(crons).toHaveLength(1);
+    expect(crons, "job novo reenviaria a bolha 1 na retomada").toHaveLength(0);
+    expect(voltasParaAFila).toHaveLength(1);
+    expect(voltasParaAFila[0]![0]).toBe("job-1");
     expect(completeFollowupTurn).toHaveBeenCalledTimes(1);
     expect(completeFollowupTurn.mock.calls[0]![1]).toMatchObject({
       enrollmentId: INSCRICAO,
