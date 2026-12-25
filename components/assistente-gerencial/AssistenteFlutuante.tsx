@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
+import { randomId } from "@/lib/random-id";
 import { apiClient } from "@/lib/api/client";
 import { ArrowSquareOut, ArrowsClockwise, PaperPlaneTilt, Robot, X } from "@/lib/ui/icons";
 import { usePecaDoRodape, type PecaDoRodape } from "@/lib/ui/rodape-ocupado";
@@ -169,7 +170,7 @@ export function AssistenteFlutuante({
         fontes: data.fontes,
         sugestoes: data.sugestoes,
         tela: data.tela,
-        proposta: data.tarefa ? { tarefa: data.tarefa, chave: crypto.randomUUID() } : undefined,
+        proposta: data.tarefa ? { tarefa: data.tarefa, chave: randomId() } : undefined,
       };
       const agora = Date.now();
       const vigente = expiraEm !== null && expiraEm > agora;
