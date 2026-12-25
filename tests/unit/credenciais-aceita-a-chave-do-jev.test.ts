@@ -74,3 +74,14 @@ describe("POST /api/v1/ai/credentials", () => {
     expect(guardarCredencial).not.toHaveBeenCalled();
   });
 });
+
+it.each(["organizacao_da_aba", "usuario_da_aba"])("recusa chave com %s de outra sessão do funil", async (campo) => {
+  const res = await postar({
+    provider: "openai",
+    label: "Loja",
+    api_key: "apikey_de_teste_123456",
+    [campo]: "22222222-2222-4222-8222-222222222222",
+  });
+  expect(res.status).toBe(409);
+  expect(guardarCredencial).not.toHaveBeenCalled();
+});

@@ -44,6 +44,7 @@ export function PainelDeLoginCodex({
   conectado,
   validada,
   siwcAutorizado,
+  aoConectar,
 }: {
   url: string;
   codeVerifier: string;
@@ -53,6 +54,7 @@ export function PainelDeLoginCodex({
   validada: boolean;
   /** A credencial salva autoriza os scopes SIWC para usar a assinatura. */
   siwcAutorizado: boolean;
+  aoConectar?: () => void;
 }) {
   const t = useT();
   const [codigo, setCodigo] = useState("");
@@ -99,6 +101,7 @@ export function PainelDeLoginCodex({
       if (r.ok) {
         setConectouAgora(true);
         setCodigo("");
+        aoConectar?.();
         return;
       }
       if (r.error === "mfa_required") return irAoDesafioDeMfa();
@@ -150,6 +153,11 @@ export function PainelDeLoginCodex({
           <Label htmlFor="codex-link" className="text-base">
             {t("Link de acesso")}
           </Label>
+          {aoConectar && (
+            <a href={url} target="_blank" rel="noreferrer" className="block text-sm underline">
+              {t("Abrir o ChatGPT em outra aba")}
+            </a>
+          )}
           <Input id="codex-link" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
           {nomeSugerido && (
             <p className="text-sm text-muted-foreground" data-testid="aviso-nome-sugerido-codex">
