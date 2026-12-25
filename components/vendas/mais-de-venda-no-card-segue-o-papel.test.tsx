@@ -18,6 +18,7 @@ vi.mock("@/lib/api/client", () => ({ apiClient: { post: vi.fn(), get: vi.fn(), p
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   usePermission: (chave: string) => estado.permissoes.has(chave),
 }));
 vi.mock("@/hooks/kanban/useUpdateLead", () => ({

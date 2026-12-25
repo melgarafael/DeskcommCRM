@@ -158,7 +158,7 @@ vi.mock("@/hooks/contacts/useUpdateContact", () => ({ useUpdateContact: () => ({
 // A seção de tarefas do painel (#4630) aparece em toda conversa com contato e tem
 // testes próprios (tarefa-da-demanda-no-inbox, tarefas-da-demanda-no-painel).
 vi.mock("@/components/inbox/TarefasDaDemanda", () => ({ TarefasDaDemanda: () => null }));
-vi.mock("@/hooks/auth/AuthProvider", () => ({ useAuth: () => ({ user: { support: null } }) }));
+vi.mock("@/hooks/auth/AuthProvider", () => ({ useModulosLigados: () => [], useAuth: () => ({ user: { support: null } }) }));
 vi.mock("@/components/contacts/RoteirosDoContato", () => ({ RoteirosDoContato: () => null }));
 
 const conversation = {

@@ -24,8 +24,17 @@ import { corDeEtiquetaValida, normalizarCorDeEtiqueta } from "@/lib/tags/cor-da-
  */
 export const TAG_MAX = 60;
 
-/** Ações do vocabulário. Cada uma é uma operação atômica do banco. */
-export const ACOES_DE_VOCABULARIO = ["renomear", "juntar", "excluir", "definir_cor"] as const;
+/**
+ * Ações do vocabulário. Cada uma é uma operação atômica do banco.
+ *
+ * `criar` (#5012) dá nome e cor a uma etiqueta ANTES do primeiro uso: entra em
+ * `organizations.settings.tags` com `no_vocabulario = true`, sem contato, negócio
+ * ou conversa que a carregue. Sem migration nesta fatia, a rota a executa pela
+ * MESMA função (`fn_vocabulario_de_tags_operar`, com `definir_cor`, que já
+ * acrescenta ao vocabulário curado o nome ausente com a cor pedida) e recusa
+ * antes o nome que já existe — o schema cobra o par nome + cor, sem destino.
+ */
+export const ACOES_DE_VOCABULARIO = ["renomear", "juntar", "excluir", "definir_cor", "criar"] as const;
 export type AcaoDeVocabulario = (typeof ACOES_DE_VOCABULARIO)[number];
 
 export const tagSchema = z
@@ -80,6 +89,29 @@ export const vocabularioDeTagsSchema = z
       if (valor.destino != null) {
         // `definir_cor` não renomeia: aceitar um destino aqui faria a tela
         // prometer duas coisas e a função fazer uma.
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["destino"],
+          message: "destino_invalido_para_acao",
+        });
+      }
+      return;
+    }
+    if (valor.acao === "criar") {
+      // Criar é nome + cor, sem destino. A cor é obrigatória: é ela que faz o
+      // banco acrescentar a etiqueta ao vocabulário curado (`definir_cor` só
+      // acrescenta o nome ausente quando há cor). Sem ela, "criar" diria que
+      // criou sem ter criado nada.
+      if (valor.cor == null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["cor"],
+          message: "cor_obrigatoria",
+        });
+      }
+      if (valor.destino != null) {
+        // `criar` não renomeia: aceitar um destino aqui faria a tela prometer
+        // duas coisas e a função fazer uma.
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["destino"],

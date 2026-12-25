@@ -21,7 +21,8 @@ import { motivoDaPerdaDaOrigem } from "@/lib/leads/motivo-da-perda";
 /** As colunas que o clone precisa copiar da origem. */
 export const COLUNAS_DA_ORIGEM =
   "id, pipeline_id, status, title, description, contact_id, value_cents, currency, " +
-  "owner_user_id, owner_agent_id, expected_close_date, tags, source, custom_fields, source_metadata";
+  "owner_user_id, owner_agent_id, expected_close_date, tags, source, custom_fields, source_metadata, " +
+  "billing_to, billing_company_name, billing_tax_id, billing_address, billing_address_same_as_delivery";
 
 /** A linha COMPLETA do negócio de origem, como a automação a lê. */
 export type OrigemDaTransferencia = OrigemParaClonar;

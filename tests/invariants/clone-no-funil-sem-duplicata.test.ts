@@ -147,6 +147,38 @@ it("corrida: dois backends de Postgres recebem o mesmo id e deixam um único car
   }
 });
 
+it("o clone leva a faturação da empresa; sem ela na linha, nasce como o próprio contato (#6420)", async () => {
+  const colunas = `billing_to, billing_company_name, billing_tax_id, billing_address,
+                   billing_address_same_as_delivery`;
+  const gravada = async (id: string) =>
+    (await banco.query(`select ${colunas} from public.crm_leads where id = $1`, [id])).rows[0];
+  const faturacao = {
+    billing_to: "company",
+    billing_company_name: "Empresa Fictícia Ltda.",
+    billing_tax_id: "00.000.000/0000-00",
+    billing_address: "Rua de Teste, 1",
+    billing_address_same_as_delivery: false,
+  };
+
+  const comEmpresa = await cenario();
+  const { clone } = await gravar(banco, comEmpresa, {
+    linha: {
+      stage_id: comEmpresa.etapaDoDestino, title: "Negócio clonado", source: "manual", tags: [],
+      custom_fields: {}, source_metadata: {}, position_in_stage: 1000, ...faturacao,
+    },
+  });
+  expect(await gravada(clone.id)).toEqual(faturacao);
+
+  const semEmpresa = await clonar(banco, await cenario());
+  expect(await gravada(semEmpresa)).toEqual({
+    billing_to: null,
+    billing_company_name: null,
+    billing_tax_id: null,
+    billing_address: null,
+    billing_address_same_as_delivery: true,
+  });
+});
+
 it("a recusa do vínculo desfaz também o clone e o fechamento", async () => {
   const c = await cenario();
   await banco.query(`
