@@ -27,7 +27,9 @@
     { "id": "contato_banco", "lane": "banco", "col": 3, "type": "database", "label": "contacts.social_identity webchat:<sessão>:<visitante>; conversations channel webchat; messages wc:<sessão>:<visitante>:<mensagem>" },
     { "id": "posentrada", "lane": "servidor", "col": 2, "type": "service", "label": "Pós-entrada comum (opt-out, lead, agente), o mesmo caminho dos outros canais" },
     { "id": "resposta", "lane": "servidor", "col": 2, "type": "service", "label": "Handler de envio com o adaptador webchat: só texto, externalId wc:out:<uuid>, sem falar com terceiro" },
-    { "id": "eventos_rota", "lane": "servidor", "col": 2, "type": "route", "label": "GET /api/v1/webchat/eventos: stream text/event-stream, lê o estado sent a cada 2 s, marca delivered; sem cursor, abre 6 vezes por minuto por visitante" },
+    { "id": "eventos_rota", "lane": "servidor", "col": 2, "type": "route", "label": "GET /api/v1/webchat/eventos: stream text/event-stream, lê o estado sent quando o push acorda (ou a cada 2 s sem push), marca delivered e repete o entregue há até 2 min para as outras abas; abre 30 vezes por minuto por visitante" },
+    { "id": "historico_rota", "lane": "servidor", "col": 2, "type": "route", "label": "GET /api/v1/webchat/mensagens: as últimas 50 mensagens de texto da conversa do token, dos dois lados (lerHistorico); não marca entrega" },
+    { "id": "digitando", "lane": "servidor", "col": 2, "type": "service", "label": "webchatAdapter.signalTyping: o turno do agente acende digitando… pelo canal de push do visitante; a janela apaga com a resposta ou em 15 s" },
     { "id": "anonimizar", "lane": "operador", "col": 1, "type": "frontend", "label": "Anonimizar o contato (pedido LGPD ou botão da ficha)" },
     { "id": "redact", "lane": "banco", "col": 3, "type": "database", "label": "trg_redigir_conversas_ao_anonimizar: ao virar is_anonymized, zera contacts.social_identity e redige as mensagens" },
     { "id": "janela", "lane": "servidor", "col": 2, "type": "route", "label": "GET /chat/<chave>: HTML da janela com CSP frame-ancestors da lista de domínios; referencia /webchat-janela.js; sem React" },
@@ -78,6 +80,10 @@
     { "id": "e36", "from": "ingest", "to": "origem_pagina", "label": "chama só na primeira mensagem, depois de gravar a mensagem" },
     { "id": "e37", "from": "aba", "to": "gate", "label": "configuração do teto: metadata.webchat.teto_anonimo" },
     { "id": "e38", "from": "gate", "to": "contato_banco", "label": "conta respostas da IA: direction=outbound, sent_via=ai, status<>failed" },
-    { "id": "e39", "from": "teto_cfg", "to": "gate", "label": "limite do teto (1 a 200, padrão 20)" }
+    { "id": "e39", "from": "teto_cfg", "to": "gate", "label": "limite do teto (1 a 200, padrão 20)" },
+    { "id": "e40", "from": "janela", "to": "historico_rota", "label": "ao abrir para quem já conversou, ao voltar de uma pausa longa e quando outra aba envia" },
+    { "id": "e41", "from": "historico_rota", "to": "contato_banco", "label": "lê messages com organization_id e a conversa do token" },
+    { "id": "e42", "from": "posentrada", "to": "digitando", "label": "o turno do agente sinaliza e renova a cada 10 s" },
+    { "id": "e43", "from": "digitando", "to": "eventos_rota", "label": "broadcast digitando, sem texto; o stream emite event: digitando" }
   ]
 }
