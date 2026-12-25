@@ -519,6 +519,22 @@ describe("abreAvisoDeBuscaVazia: o aviso na Central", () => {
     expect(inseridos[0]!.title).toContain("iphone 15 pro");
   });
 
+  it("atendimento do WhatsApp: o requestId é o job, sem run, e o aviso ainda aponta o agente do turno", async () => {
+    const { cliente, inseridos } = banco({ ...duasVezes(), agente: null });
+
+    await abreAvisoDeBuscaVazia(cliente as never, { ...ENTRADA, agentId: AGENTE });
+
+    expect(inseridos[0]).toMatchObject({ ref_kind: "ai_agent", ref_id: AGENTE });
+  });
+
+  it("agente que não é uuid não vira referência", async () => {
+    const { cliente, inseridos } = banco({ ...duasVezes(), agente: null });
+
+    await abreAvisoDeBuscaVazia(cliente as never, { ...ENTRADA, agentId: "agent-engine" });
+
+    expect(inseridos[0]!.ref_id ?? null).toBeNull();
+  });
+
   it("o aviso nasce no idioma da organização (a Central mostra o texto como foi gravado)", async () => {
     const { cliente, inseridos } = banco({ ...duasVezes(), locale: "es" });
 
