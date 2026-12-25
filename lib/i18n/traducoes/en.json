@@ -16489,5 +16489,20 @@
   "Mensagem apagada · ver": "Message deleted · view",
   "Trazendo o arquivo do WhatsApp…": "Fetching file from WhatsApp…",
   "Veja no WhatsApp do celular.": "Check WhatsApp on your phone.",
-  "O arquivo não está no CRM. Veja no WhatsApp do celular.": "The file isn't in the CRM. Check WhatsApp on your phone."
+  "O arquivo não está no CRM. Veja no WhatsApp do celular.": "The file isn't in the CRM. Check WhatsApp on your phone.",
+  "Rastreamento completo": "Full tracking",
+  "Parcial / Atenção": "Partial / Needs attention",
+  "Sem rastreamento": "No tracking",
+  "Anúncio sem sufixo de URL: clique chegou sem utm_campaign nem campaignid": "Ad without a URL suffix: the click arrived with neither utm_campaign nor campaignid",
+  "Falta google_customer_id para identificar a conta Google Ads": "google_customer_id is missing, so the Google Ads account can't be identified",
+  "Chegou UTM sem identificador de clique (gclid ou fbclid/fbc)": "UTMs arrived without a click identifier (gclid or fbclid/fbc)",
+  "Origem deduzida pelo horário; sem identificador real de clique": "Source inferred from the time; no actual click identifier",
+  "Sem clique nem UTMs (tráfego direto/orgânico ou rastreamento ausente)": "No click and no UTMs (direct/organic traffic or missing tracking)",
+  "Raio-X de UTMs e cliques": "UTM and click X-ray",
+  "Últimos 20 leads entrantes (WhatsApp e Webhook). Mostra exatamente quais identificadores e UTMs chegaram para evitar descobrir campanhas sem rastreamento dias depois.": "Latest 20 incoming leads (WhatsApp and Webhook). Shows exactly which identifiers and UTMs arrived, so you don't find out days later that a campaign has no tracking.",
+  "Alerta: anúncio rodando sem sufixo de URL": "Alert: ad running without a URL suffix",
+  "Um ou mais leads recentes chegaram com clique de anúncio, mas sem utm_campaign nem campaignid. Confira o modelo de rastreamento ou sufixo de URL no Google Ads / Meta Ads.": "One or more recent leads came from an ad click but with neither utm_campaign nor campaignid. Check the tracking template or URL suffix in Google Ads / Meta Ads.",
+  "Nenhum lead recente de WhatsApp ou Webhook encontrado.": "No recent WhatsApp or Webhook leads found.",
+  "Semáforo": "Status",
+  "Sem sufixo de URL": "No URL suffix"
 }
