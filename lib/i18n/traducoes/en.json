@@ -7925,6 +7925,7 @@
   "O Teams não criou o link desta reunião. A agenda do Outlook escolhida precisa ter Teams na conta.": "Teams didn't create the link for this meeting. The chosen Outlook calendar needs Teams on the account.",
   "Só o link do Google Meet pode ser criado de novo.": "Only the Google Meet link can be created again.",
   "Abrir reunião": "Open meeting",
+  "O link só será criado depois que a sincronização com o Google for resolvida.": "The link will only be created once the Google sync is resolved.",
   "Conversa que receberá o link": "Conversation that will receive the link",
   "Nenhum atendimento aberto para este contato": "No open conversation for this contact",
   "Link ainda não solicitado": "Link not requested yet",
