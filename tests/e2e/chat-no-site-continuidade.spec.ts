@@ -1,6 +1,8 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { promisify } from "node:util";
 
 import { createClient } from "@supabase/supabase-js";
 import type { BrowserContext, FrameLocator, Page } from "@playwright/test";
@@ -21,7 +23,7 @@ import { expect, test } from "./helpers/test";
  *  · "digitando…" acende pelo sinal do motor e some com a resposta.
  *
  * A resposta sai pela Inbox (rota de envio real, sessão de atendente). O sinal de digitando sai
- * por `sinalizarDigitando`, a função que o motor chama; o turno do modelo não roda aqui.
+ * por `scripts/e2e-digitando.ts`, que chama a mesma função do motor; o turno do modelo não roda aqui.
  */
 
 const SITE = "https://loja.example";
@@ -211,8 +213,13 @@ test.describe("Chat no site: a conversa continua", () => {
       await expect(textos(chat1).last()).toHaveText("Uns 12 metros");
 
       // 3. Digitando, nas duas abas, pelo caminho do motor.
-      const { sinalizarDigitando } = await import("../../lib/messaging/presenca");
-      await sinalizarDigitando(db, { organizationId: orgId, conversationId: conversaId });
+      await promisify(execFile)(process.execPath, [
+        "--import",
+        "tsx",
+        "scripts/e2e-digitando.ts",
+        orgId,
+        conversaId,
+      ]);
       await expect(chat1.locator(".msg-digitando")).toBeVisible();
       await expect(chat2.locator(".msg-digitando")).toBeVisible();
       await captura(aba2, "2-digitando");

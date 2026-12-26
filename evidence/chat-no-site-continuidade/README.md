@@ -26,4 +26,4 @@ de envio, 4 s entre elas.
 A mesma spec, com o script da `main`, falha na troca de página.
 
 **Não medido aqui:** o turno de um modelo de IA real. O digitando foi disparado por
-`sinalizarDigitando`, a função que o motor chama.
+`sinalizarDigitando`, a função que o motor chama, num processo à parte (`scripts/e2e-digitando.ts`).
