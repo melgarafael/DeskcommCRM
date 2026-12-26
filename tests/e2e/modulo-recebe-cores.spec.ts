@@ -42,6 +42,7 @@ const creds = lerCreds() as ReturnType<typeof lerCreds> & {
 };
 
 let servidor: http.Server;
+let desativar: () => Promise<void>;
 
 /** Serve a página do guia em `/embed`. */
 async function subirModulo(origemDoCrm: string): Promise<string> {
@@ -59,7 +60,8 @@ async function subirModulo(origemDoCrm: string): Promise<string> {
   return `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`;
 }
 
-async function instalar(origemDoServico: string): Promise<void> {
+/** Instala e ativa o módulo; devolve como desativá-lo, para o menu das outras specs não mudar. */
+async function instalar(origemDoServico: string): Promise<() => Promise<void>> {
   const { url, serviceRole } = credenciaisSupabaseDeTeste();
   const db = createClient(url, serviceRole, { auth: { persistSession: false } });
   const dono = (creds.users.dono ?? creds.users.admin)!.id!;
@@ -70,18 +72,16 @@ async function instalar(origemDoServico: string): Promise<void> {
     return r.data as Record<string, unknown>;
   };
 
-  await db
-    .from("platform_admins")
-    .upsert(
-      {
-        user_id: dono,
-        granted_by: dono,
-        scope: "full",
-        mfa_required: false,
-        reason: "Fixture E2E",
-      },
-      { onConflict: "user_id" },
-    );
+  await db.from("platform_admins").upsert(
+    {
+      user_id: dono,
+      granted_by: dono,
+      scope: "full",
+      mfa_required: false,
+      reason: "Fixture E2E",
+    },
+    { onConflict: "user_id" },
+  );
 
   const manifesto = {
     format_version: 1,
@@ -154,16 +154,20 @@ async function instalar(origemDoServico: string): Promise<void> {
     .eq("catalog_id", admissao.catalog_id as string)
     .single();
   if (instalacao.error) throw new Error(`ler instalação: ${instalacao.error.message}`);
-  await rpc("fn_extensions_configure", {
-    p_actor: admin,
-    p_organization: creds.org_id,
-    p_installation: instalacao.data.id,
-    p_operation: randomUUID(),
-    p_expected_revision: 0,
-    p_enabled: true,
-    p_configuration: { density: "comfortable", show_description: true },
-    p_accepted_permissions: null,
-  });
+  const ativar = async (ligado: boolean, revisaoVista: number) => {
+    await rpc("fn_extensions_configure", {
+      p_actor: admin,
+      p_organization: creds.org_id,
+      p_installation: instalacao.data.id,
+      p_operation: randomUUID(),
+      p_expected_revision: revisaoVista,
+      p_enabled: ligado,
+      p_configuration: { density: "comfortable", show_description: true },
+      p_accepted_permissions: null,
+    });
+  };
+  await ativar(true, 0);
+  return () => ativar(false, 1);
 }
 
 const quadro = (page: Page) => page.frameLocator('iframe[title="Módulo de exemplo"]');
@@ -210,15 +214,21 @@ test.describe("o módulo conectado acompanha as cores do CRM", () => {
   test.describe.configure({ mode: "serial", timeout: 120_000 });
 
   test.beforeAll(async ({ baseURL }) => {
-    await instalar(await subirModulo(new URL(baseURL!).origin));
+    desativar = await instalar(await subirModulo(new URL(baseURL!).origin));
   });
 
   test.afterAll(async () => {
+    await desativar();
     await new Promise((ok) => servidor.close(ok));
   });
 
   test.beforeEach(async ({ page }) => {
     await loginComoAdmin(page, creds);
+    await voltarAoPadrao(page);
+  });
+
+  test.afterEach(async ({ page }) => {
+    await voltarAoPadrao(page);
   });
 
   test("aparência aplicada, no claro e no escuro, sem recarregar o módulo", async ({ page }) => {
@@ -254,7 +264,6 @@ test.describe("o módulo conectado acompanha as cores do CRM", () => {
       }
     }
     await trocarTema(page, "light");
-    await voltarAoPadrao(page);
   });
 
   test("a prévia da Aparência pinta o módulo aberto ao lado, sem salvar", async ({ page }) => {
