@@ -9,4 +9,5 @@ anexos e as vendas do negócio diziam «contato», «Registrar venda», «Fecham
 previsto», «Carregando…» e «arquivos». Agora dizem «contacto», «Registar venda»,
 «Data prevista de fecho», «A carregar…» e «ficheiros», com 38 entradas novas em
 `pt-PT.json`. O resto destas telas já se lia igual nos dois portugueses.
+Os avisos de carregar e guardar mudam em todas as telas.
 Crédito: @YuranStephan.
