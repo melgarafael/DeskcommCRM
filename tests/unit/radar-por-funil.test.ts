@@ -99,6 +99,20 @@ it("keeps the organization radar's first 50 items and auxiliary reads", async ()
   expect(requests.some((url) => url.pathname.endsWith("/demandas"))).toBe(true);
 });
 
+it("keeps the existing limit and idle-time query parameters on the full report", async () => {
+  const report = await request("?limit=2&min_hours=90");
+  expect(report.status).toBe(200);
+  const { data } = await report.json();
+  expect(data.items.map((row: { id: string }) => row.id)).toEqual(["critical-0", "critical-1"]);
+  expect(data.total).toBe(500);
+
+  const noMatches = await request("?limit=2&min_hours=100");
+  expect(noMatches.status).toBe(200);
+  expect((await noMatches.json()).data).toMatchObject({ items: [], total: 0 });
+
+  expect((await request("?limit=201")).status).toBe(422);
+});
+
 it("scopes candidates before the 500-row scan and gives the board only cooling IDs", async () => {
   const response = await request(`?pipeline_id=${b}`);
   expect(response.status).toBe(200);
