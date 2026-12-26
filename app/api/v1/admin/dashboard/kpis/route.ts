@@ -105,7 +105,7 @@ export async function GET(_req: NextRequest) {
     wahaAlertsRes,
     lgpdAlertsRes,
     monthlyBudgets,
-    overflowAlertsRes,
+    pendingQueues,
   ] = await Promise.all([
     // WAHA ban alerts with org name
     admin
@@ -141,14 +141,7 @@ export async function GET(_req: NextRequest) {
       .limit(20),
 
     readMonthlyBudgets(),
-
-    // Tenant pending overflow: conversations pending count per org > 50
-    // Use a raw query via rpc or aggregate in JS
-    admin
-      .from("conversations")
-      .select("organization_id, organizations!inner(display_name)")
-      .eq("status", "pending")
-      .limit(2000),
+    readPendingQueues(),
   ]);
 
   const alerts: AlertItem[] = [];
@@ -229,29 +222,19 @@ export async function GET(_req: NextRequest) {
     });
   }
 
-  // Tenant pending overflow: count per org
-  const orgPendingCount: Record<string, { count: number; name: string }> = {};
-  for (const row of overflowAlertsRes.data ?? []) {
-    const org = (row as { organizations?: { display_name?: string } }).organizations;
-    const name = (org as { display_name?: string })?.display_name ?? row.organization_id;
-    if (!orgPendingCount[row.organization_id]) {
-      orgPendingCount[row.organization_id] = { count: 0, name };
-    }
-    orgPendingCount[row.organization_id]!.count++;
-  }
-  for (const [orgId, { count, name }] of Object.entries(orgPendingCount)) {
-    if (count > 50) {
-      alerts.push({
-        id: `overflow-${orgId}`,
-        severity: "warning",
-        kind: "tenant_pending_overflow",
-        tenant_id: orgId,
-        tenant_name: name,
-        message: `${count} conversas pendentes sem atendimento`,
-        link: `/admin/tenants/${orgId}/health`,
-        created_at: new Date().toISOString(),
-      });
-    }
+  // Use one timestamp so the final sort keeps the busiest queues first.
+  const queueReadAt = new Date().toISOString();
+  for (const row of pendingQueues) {
+    alerts.push({
+      id: `overflow-${row.organization_id}`,
+      severity: "warning",
+      kind: "tenant_pending_overflow",
+      tenant_id: row.organization_id,
+      tenant_name: row.display_name ?? row.organization_id,
+      message: `${row.pending_count} conversas pendentes sem atendimento`,
+      link: `/admin/tenants/${row.organization_id}/health`,
+      created_at: queueReadAt,
+    });
   }
 
   // Sort: critical first, then by created_at desc
@@ -296,5 +279,32 @@ async function readMonthlyBudgets() {
     // A failed read cannot establish that all tenants are below the threshold.
     logger.warn("admin-dashboard: monthly AI spending unavailable", { erro: e instanceof Error ? e.message : "desconhecido" });
     return null;
+  }
+}
+
+// A page of conversations can end halfway through a queue or miss it entirely.
+// Only the grouped alerts are bounded by the dashboard's 20-item limit.
+async function readPendingQueues() {
+  try {
+    const { rows } = await getRequestPool().query<{
+      organization_id: string;
+      display_name: string | null;
+      pending_count: string;
+    }>(`
+      select c.organization_id, o.display_name, count(*) as pending_count
+        from public.conversations c
+        join public.organizations o on o.id = c.organization_id
+       where c.status = 'pending'
+       group by c.organization_id, o.display_name
+      having count(*) > 50
+       order by pending_count desc, c.organization_id
+       limit 20
+    `);
+    return rows;
+  } catch (e) {
+    logger.warn("admin-dashboard: pending queues unavailable", {
+      erro: e instanceof Error ? e.message : "desconhecido",
+    });
+    return [];
   }
 }

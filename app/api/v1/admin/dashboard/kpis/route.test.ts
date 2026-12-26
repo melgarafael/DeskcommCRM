@@ -2,9 +2,13 @@ import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 import { GET } from "./route";
 
-const { pool, query } = vi.hoisted(() => {
+const { pool, query, pending } = vi.hoisted(() => {
   const query = vi.fn();
-  return { pool: vi.fn(() => ({ query })), query };
+  const pending = vi.fn().mockResolvedValue({ rows: [] });
+  const pool = vi.fn(() => ({
+    query: (sql: string) => (sql.includes("public.conversations") ? pending(sql) : query(sql)),
+  }));
+  return { pool, query, pending };
 });
 
 vi.mock("@/lib/auth/requirePlatformAdmin", () => ({ requirePlatformAdmin: async () => ({}) }));
@@ -52,6 +56,40 @@ async function dashboard() {
   expect(response.status).toBe(200);
   return (await response.json()).data;
 }
+
+describe("platform dashboard pending queues", () => {
+  it("counts each entire queue before limiting alerts, independently of the ten-minute KPI", async () => {
+    query.mockResolvedValueOnce({ rows: [] });
+    pending.mockClear().mockResolvedValueOnce({
+      rows: [
+        { organization_id: "a", display_name: "Store", pending_count: "2051" },
+        { organization_id: "b", display_name: null, pending_count: "51" },
+      ],
+    });
+
+    const data = await dashboard();
+    expect(data.conv_pending_10min).toBe(0);
+    expect(data.alerts).toMatchObject([
+      {
+        kind: "tenant_pending_overflow",
+        tenant_id: "a",
+        tenant_name: "Store",
+        message: "2051 conversas pendentes sem atendimento",
+        link: "/admin/tenants/a/health",
+      },
+      { tenant_id: "b", tenant_name: "b", message: "51 conversas pendentes sem atendimento" },
+    ]);
+    expect(pending).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the other alerts when the queue count is unavailable", async () => {
+    query.mockResolvedValueOnce({ rows: [budget("a", "avisar", "810")] });
+    pending.mockRejectedValueOnce(new Error("pending count unavailable"));
+    const data = await dashboard();
+    expect(data.ai_budget_warnings).toBe(1);
+    expect(data.alerts).toMatchObject([{ kind: "ai_budget", tenant_id: "a" }]);
+  });
+});
 
 describe("platform dashboard AI budgets", () => {
   it("ignores 90% lifetime spend when only 10% was spent this month (#5021)", async () => {
