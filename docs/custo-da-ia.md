@@ -21,6 +21,10 @@ instalação).
 A tela mostra:
 
 - o **custo no período** e o **custo médio por turno**;
+- o card **Tokens no período**, com o total de tokens do período e, logo
+  abaixo, quanto foi **de entrada** e quanto foi **de saída**. A entrada já
+  inclui o que veio do cache. O número soma a empresa inteira, não cada cliente
+  atendido;
 - o card **Orçamento mensal de IA**, com o limite de gasto do mês. O mês do
   gasto vira à meia-noite do dia 1º no **fuso da empresa**, não no seu (#6149);
 - os filtros **Agente** e **Tipo de uso**, que separam o custo por agente e por
@@ -72,6 +76,7 @@ ali é SQL, rodado na VPS.
 | Pergunta | Onde clicar |
 |---|---|
 | Quanto gastei no mês? | **Uso e orçamento** |
+| Quantos tokens a IA usou no período? | **Uso e orçamento**, card **Tokens no período** |
 | Qual ponto da IA mais consome? | **Uso e orçamento**, filtro **Tipo de uso** |
 | Por que o custo subiu hoje? | **Execuções** (selo da reserva + motivo) |
 | Quanto custa testar um prompt? | Aba **Teste** do agente |
