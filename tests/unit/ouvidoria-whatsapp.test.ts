@@ -77,11 +77,12 @@ vi.mock("@/app/api/v1/messages/_handler", () => ({
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { aplicarEfeitosPosEntrada, type EntradaDeMensagem } from "@/lib/channels/pos-entrada";
+import { FUNCAO_DO_PATCH } from "@/lib/conversations/patch-da-conversa";
+import { logger } from "@/lib/logger";
 import {
   CHAVE_NO_METADATA,
   TETO_DO_RESUMO,
   atenderOuvidoriaNoWhatsApp,
-  comRascunho,
   ehCancelamento,
   ehConfirmacao,
   ehFimDoRelato,
@@ -96,7 +97,7 @@ import {
 import { garantirLeadDaConversa } from "@/lib/leads/nascimento-do-lead";
 import { DESVIOS_DA_ENTRADA } from "@/lib/modulos/desvios-da-entrada";
 import { TEXTO_MAXIMO } from "@/lib/ouvidoria/registro";
-import { ORG_ID, makeDb } from "@/tests/helpers/stages-db-double";
+import { ORG_ID, makeDb, type DbOpts } from "@/tests/helpers/stages-db-double";
 
 const CONVERSA = "66666666-6666-4666-8666-666666666666";
 const CONTATO = "55555555-5555-4555-8555-555555555555";
@@ -116,11 +117,31 @@ function conversa(over: Record<string, unknown> = {}) {
   };
 }
 
-function db(over: { ligado?: boolean; metadata?: Record<string, unknown>; channel?: string } = {}) {
-  const registro = makeDb({
+function db(over: {
+  ligado?: boolean;
+  metadata?: Record<string, unknown>;
+  channel?: string;
+  writeError?: DbOpts["writeError"];
+} = {}) {
+  const registro: Db = makeDb({
     organizationSettings: over.ligado === false ? null : LIGADO,
     contacts: [{ id: CONTATO, organization_id: ORG_ID }],
     conversas: [conversa({ channel: over.channel ?? "whatsapp", metadata: over.metadata ?? {} })],
+    writeError: over.writeError,
+    rpcResult(nome, args) {
+      if (nome !== FUNCAO_DO_PATCH) return { data: null, error: null };
+      const { p_organization_id, p_conversation_id, p_metadata_set } = args as {
+        p_organization_id: string;
+        p_conversation_id: string;
+        p_metadata_set: Record<string, unknown>;
+      };
+      const linha = registro.tabelas.conversations.find(
+        (c) => c.organization_id === p_organization_id && c.id === p_conversation_id,
+      );
+      if (!linha) return { data: null, error: null };
+      linha.metadata = { ...(linha.metadata as Record<string, unknown>), ...p_metadata_set };
+      return { data: linha, error: null };
+    },
   });
   return registro;
 }
@@ -235,20 +256,6 @@ describe("rascunho da manifestação", () => {
     expect(lerRascunho({ [CHAVE_NO_METADATA]: velho }, new Date("2026-10-26T13:00:00.000Z"))).not.toBeNull();
   });
 
-  it("gravar o rascunho preserva as outras chaves do metadata", () => {
-    const metadata = { outra_tela: { a: 1 } };
-    const novo = comRascunho(metadata, {
-      estado: "coletando",
-      partes: ["x"],
-      resumo: null,
-      atualizadoEm: "2026-10-28T12:00:00.000Z",
-      ultimaMensagemId: "m",
-    });
-    expect(novo.outra_tela).toEqual({ a: 1 });
-    expect((novo[CHAVE_NO_METADATA] as RascunhoDaOuvidoria).partes).toEqual(["x"]);
-    expect(comRascunho(metadata, null)[CHAVE_NO_METADATA]).toBeNull();
-  });
-
   it("o resumo junta os pedaços, colapsa espaços e corta no teto", () => {
     expect(resumirRelato(["  o pedido   não chegou ", "e ninguém respondeu"])).toBe(
       "o pedido não chegou e ninguém respondeu",
@@ -282,6 +289,29 @@ describe("conversa da Ouvidoria no WhatsApp", () => {
     expect(rascunhoGravado(registro)?.partes).toEqual([relato]);
     // E nada é gravado na tabela da fatia 1 antes da confirmação.
     expect(registro.tabelas.ouvidoria_manifestacoes).toHaveLength(0);
+  });
+
+  it("logs a failed draft write and keeps the reply in the Ouvidoria flow", async () => {
+    const registro = db();
+    const replies: Array<{ texto: string; chave: string }> = [];
+    vi.spyOn(registro.client, "rpc").mockResolvedValueOnce({
+      data: null,
+      error: { message: "draft write failed" },
+    });
+
+    const result = await atenderOuvidoriaNoWhatsApp(
+      registro.client as unknown as SupabaseClient,
+      entrada({ texto: "ouvidoria: quero reclamar" }),
+      portas(registro, replies),
+    );
+
+    expect(result).toEqual({ tratado: true, motivo: "iniciar" });
+    expect(replies).toHaveLength(1);
+    expect(rascunhoGravado(registro)).toBeNull();
+    expect(logger.error).toHaveBeenCalledWith(
+      "[ouvidoria] rascunho da manifestação NÃO gravado",
+      expect.objectContaining({ error: "draft write failed" }),
+    );
   });
 
   it("acumula as mensagens seguintes em SILÊNCIO (não gasta o número a cada pedaço)", async () => {
@@ -379,11 +409,8 @@ describe("conversa da Ouvidoria no WhatsApp", () => {
 
   it("⭐⭐ gravação que FALHA não confirma: nenhum protocolo chega ao cliente", async () => {
     let falhar = true;
-    const registro = makeDb({
-      organizationSettings: LIGADO,
-      contacts: [{ id: CONTATO, organization_id: ORG_ID }],
-      conversas: [conversa()],
-      // O INSERT da manifestação falha — e é o caso que a issue cobre.
+    const registro = db({
+      // Only inserting the report fails. The draft remains available for retry.
       writeError: (_n, table) => (table === "ouvidoria_manifestacoes" && falhar ? { code: "XX000", message: "boom" } : null),
     });
     const registroPortas: Array<{ texto: string; chave: string }> = [];
