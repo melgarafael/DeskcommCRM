@@ -30,6 +30,11 @@ export interface SendTemplateInput {
   token: string;
   graphVersion: string;
   /**
+   * Conta de mensagens da sessão (WABA gravada) para o envio direto Meta
+   * (#7110). Ausente no transporte por parceiro e em sessões legadas.
+   */
+  messagingAccountId?: string;
+  /**
    * Base da API, quando o canal NÃO é a Meta direta. Um parceiro
    * Graph-compatível usa a MESMA Cloud API com outro host/token; sem este campo
    * o envio de modelo sairia pelo host da Meta com o token errado.
@@ -126,6 +131,9 @@ export async function sendTemplate(input: SendTemplateInput): Promise<SendTempla
       messaging_product: "whatsapp",
       to: input.to,
       type: "template",
+      ...(input.messagingAccountId
+        ? { messaging_account_id: input.messagingAccountId }
+        : {}),
       template: {
         name: input.binding.name,
         language: { code: input.binding.language },

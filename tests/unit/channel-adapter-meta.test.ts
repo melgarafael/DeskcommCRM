@@ -34,7 +34,9 @@ const sessaoNoBanco: {
   porOrg: Record<string, { cifrado: string; token: string }> | null;
   erro: { code?: string; message?: string } | null;
   decifravel: boolean;
-} = { token: null, porOrg: null, erro: null, decifravel: true };
+  waba: string | null;
+  colunas: string[];
+} = { token: null, porOrg: null, erro: null, decifravel: true, waba: null, colunas: [] };
 
 /**
  * Cadeia ENCADEÁVEL, não de um nível só.
@@ -58,13 +60,20 @@ function cadeia(filtros: Record<string, unknown>): Record<string, unknown> {
           : null;
       return {
         data: cifrado
-          ? { meta_phone_number_id: "sessao-pn", meta_token_encrypted: cifrado }
+          ? {
+              meta_phone_number_id: "sessao-pn",
+              meta_token_encrypted: cifrado,
+              meta_waba_id: sessaoNoBanco.waba,
+            }
           : null,
         error: null,
       };
     },
   };
-  alvo.select = () => alvo;
+  alvo.select = (colunas?: string) => {
+    sessaoNoBanco.colunas.push(String(colunas ?? ""));
+    return alvo;
+  };
   alvo.eq = (col: string, val: unknown) => {
     filtros[col] = val;
     return alvo;
@@ -127,6 +136,8 @@ afterEach(() => {
   sessaoNoBanco.porOrg = null;
   sessaoNoBanco.erro = null;
   sessaoNoBanco.decifravel = true;
+  sessaoNoBanco.waba = null;
+  sessaoNoBanco.colunas = [];
 });
 
 describe("adapter meta_cloud — endereçamento", () => {
@@ -680,5 +691,61 @@ describe("adapter meta_cloud — digitando", () => {
     const [url, init] = spy.mock.calls[0]!;
     expect(url).toContain("/sessao-pn/messages");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer tok-da-sessao");
+  });
+});
+
+describe("messaging_account_id da conta de mensagens (#7110)", () => {
+  function corpoDaMensagem(spy: ReturnType<typeof stubFetch>, chamada = 0) {
+    return JSON.parse(spy.mock.calls[chamada]![1].body as string) as Record<string, unknown>;
+  }
+
+  it("a busca da credencial inclui meta_waba_id — sem a coluna, o campo nunca sai", async () => {
+    configurar();
+    sessaoNoBanco.token = "token-da-sessao";
+    sessaoNoBanco.waba = "123456789012345";
+    const spy = stubFetch({ messages: [{ id: "wamid.T" }] });
+
+    await a().send({ organizationId: ORG, sessionRef: "sessao-pn", to: "5531", kind: "text", body: "oi" });
+
+    expect(sessaoNoBanco.colunas.join(" ")).toContain("meta_waba_id");
+    expect(corpoDaMensagem(spy).messaging_account_id).toBe("123456789012345");
+  });
+
+  it("texto e mídia levam a conta da sessão; reação também", async () => {
+    configurar();
+    sessaoNoBanco.token = "token-da-sessao";
+    sessaoNoBanco.waba = "123456789012345";
+    const spy = stubFetch({ messages: [{ id: "wamid.T" }] });
+
+    await a().send({ organizationId: ORG, sessionRef: "sessao-pn", to: "5531", kind: "text", body: "oi" });
+    expect(corpoDaMensagem(spy).messaging_account_id).toBe("123456789012345");
+
+    await a().sendReaction!({
+      organizationId: ORG, sessionRef: "sessao-pn", recipient: "5531",
+      externalId: "wamid.X", emoji: "👍",
+    });
+    expect(corpoDaMensagem(spy, 1).messaging_account_id).toBe("123456789012345");
+  });
+
+  it("credencial do ambiente não tem conta: o campo NÃO é enviado (compatibilidade legada)", async () => {
+    configurar();
+    sessaoNoBanco.token = null;
+    const spy = stubFetch({ messages: [{ id: "wamid.E" }] });
+
+    await a().send({ organizationId: ORG, sessionRef: NUMERO_DO_ENV, to: "5531", kind: "text", body: "oi" });
+
+    expect(corpoDaMensagem(spy)).not.toHaveProperty("messaging_account_id");
+  });
+
+  it("meta_waba_id ausente ou não numérico não vira messaging_account_id", async () => {
+    configurar();
+    sessaoNoBanco.token = "token-da-sessao";
+
+    for (const waba of [null, "", "conta-antiga", "123abc"]) {
+      sessaoNoBanco.waba = waba;
+      const spy = stubFetch({ messages: [{ id: "wamid.T" }] });
+      await a().send({ organizationId: ORG, sessionRef: "sessao-pn", to: "5531", kind: "text", body: "oi" });
+      expect(corpoDaMensagem(spy)).not.toHaveProperty("messaging_account_id");
+    }
   });
 });

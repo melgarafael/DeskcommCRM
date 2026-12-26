@@ -376,7 +376,15 @@ export const metaCloudAdapter: ChannelAdapter = {
     const res = await fetch(`${graphBaseUrl()}/${creds.phoneNumberId}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${creds.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: input.recipient, type: "reaction", reaction: { message_id: input.externalId, emoji: input.emoji } }),
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: input.recipient,
+        type: "reaction",
+        reaction: { message_id: input.externalId, emoji: input.emoji },
+        // Conta de mensagens da sessão quando gravada (#7110); ausente preserva o envio legado.
+        ...(creds.messagingAccountId ? { messaging_account_id: creds.messagingAccountId } : {}),
+      }),
     });
     const body = (await res.json().catch(() => ({}))) as { messages?: { id?: string }[]; error?: { code?: number; message?: string } };
     if (!res.ok || body.error) throw new Error(`meta_${body.error?.code ?? res.status}: ${body.error?.message ?? `http_${res.status}`}`);
@@ -424,6 +432,9 @@ export const metaCloudAdapter: ChannelAdapter = {
           recipient_type: "individual",
           to: envelope.to,
           ...corpo,
+          // Conta de mensagens da sessão quando gravada (#7110): sem o campo, token
+          // que alcança várias contas pode ser recusado (meta_10) ou cobrado na errada.
+          ...(creds.messagingAccountId ? { messaging_account_id: creds.messagingAccountId } : {}),
           // Citação (#4880): `context` mora no nível de `messaging_product`/`to`,
           // irmão de `type` — dentro de `text`/`image` a Meta ignora e o cliente
           // recebe a mensagem solta, que é o defeito que a issue relata. Sem

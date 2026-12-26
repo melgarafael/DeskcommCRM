@@ -55,6 +55,24 @@ export interface MetaCredentials {
   graphVersion: string;
   /** De onde veio — aparece no log de diagnóstico, nunca no payload. */
   source: "session" | "env";
+  /**
+   * `messaging_account_id` da conta de mensagens (o `meta_waba_id` da linha).
+   * Ausente quando a sessão não gravou um WABA numérico — o envio legado sem
+   * o campo é preservado (#7110).
+   */
+  messagingAccountId?: string;
+}
+
+/**
+ * A Graph usa `messaging_account_id` para desambiguar a conta quando o token
+ * alcança mais de uma conta de mensagens no mesmo número (#7110). A coluna
+ * `meta_waba_id` é texto livre na origem; só um id numérico é enviado —
+ * vazio ou valor estranho deixa o campo fora do payload.
+ */
+function messagingAccountIdFromWaba(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const id = raw.trim();
+  return /^\d+$/.test(id) ? id : undefined;
 }
 
 /**
@@ -120,7 +138,7 @@ export async function metaCredsForPhoneNumberId(
   const base = () =>
     admin
       .from("channel_sessions")
-      .select("meta_phone_number_id, meta_token_encrypted")
+      .select("meta_phone_number_id, meta_token_encrypted, meta_waba_id")
       .eq("organization_id", organizationId)
       .eq("meta_phone_number_id", phoneNumberId);
   const { data, error } = await queryTolerantToMissingArchived(
@@ -142,11 +160,14 @@ export async function metaCredsForPhoneNumberId(
   // desfecho é "sem credencial" (ver `resolveMetaCreds`).
   if (!token) return null;
 
+  const messagingAccountId = messagingAccountIdFromWaba(data.meta_waba_id);
+
   return {
     phoneNumberId: data.meta_phone_number_id as string,
     token,
     graphVersion: graphVersion(),
     source: "session",
+    ...(messagingAccountId ? { messagingAccountId } : {}),
   };
 }
 
