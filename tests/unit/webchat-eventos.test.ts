@@ -11,6 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "@/app/api/v1/webchat/eventos/route";
+import { abrirFluxoDeEventos } from "@/lib/channels/webchat/eventos";
 import { assinarTokenDeVisitante } from "@/lib/channels/webchat/token";
 
 type Linha = Record<string, unknown>;
@@ -356,11 +357,60 @@ describe("GET /api/v1/webchat/eventos", () => {
     expect(linha(1).delivered_at).toBe("2026-11-20T12:00:06.000Z");
   });
 
+  it("o sinal só chega a uma aba: a outra recebe pela varredura, mesmo com a resposta já `delivered`", async () => {
+    const sinais: Array<() => void> = [];
+    const aba = () =>
+      new Response(
+        abrirFluxoDeEventos({
+          admin: h.banco as never,
+          organizationId: ORG,
+          channelSessionId: CS,
+          visitanteId: VIS,
+          canal: {
+            async assinar(p) {
+              sinais.push(p.aoSinal);
+              return { cancelar: () => undefined };
+            },
+          },
+        }),
+      ).text();
+    const textos = Promise.all([aba(), aba()]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    linha(1).status = "sent";
+    sinais[0]!();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(estado(1)).toBe("delivered");
+
+    await vi.advanceTimersByTimeAsync(55_000);
+    for (const texto of await textos) {
+      expect(texto).toContain(": modo=push");
+      expect(eventos(texto).map((e) => e.dados.id)).toEqual([id(2), id(1)]);
+    }
+  });
+
   it("entregue há mais de 2 minutos não volta; entregue há pouco volta, sem remarcar", async () => {
     Object.assign(linha(1), { status: "delivered", delivered_at: "2026-11-20T11:57:59.000Z" });
     Object.assign(linha(2), { status: "delivered", delivered_at: "2026-11-20T11:58:30.000Z" });
     expect(await entregasDe(tokenDeVisitante())).toEqual([id(2)]);
     expect(linha(2).delivered_at).toBe("2026-11-20T11:58:30.000Z");
+  });
+
+  it("conversa movimentada: o que já saiu há pouco não toma o lugar da resposta nova", async () => {
+    // 50 respostas entregues há pouco, todas mais antigas que a nova: enchem uma leitura inteira.
+    const saida = linha(2);
+    const recentes: Linha[] = Array.from({ length: 50 }, (_, i) => ({
+      ...saida,
+      id: id(100 + i),
+      status: "delivered",
+      delivered_at: "2026-11-20T11:59:30.000Z",
+      created_at: `2026-11-20T11:59:00.${String(i).padStart(3, "0")}+00:00`,
+    }));
+    h.tabelas.messages = [...recentes, { ...saida, id: id(200) }];
+
+    const ids = await entregasDe(tokenDeVisitante());
+    expect(ids).toHaveLength(51);
+    expect(ids.at(-1)).toBe(id(200));
+    expect(estado(200)).toBe("delivered");
   });
 
   it("com duas conversas do mesmo visitante, usa a MAIS RECENTE e não quebra", async () => {

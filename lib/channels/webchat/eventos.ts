@@ -282,28 +282,36 @@ export function abrirFluxoDeEventos(p: AbrirFluxoParams): ReadableStream<Uint8Ar
           });
         }
         if (conversaId === null) return;
-        const novas = await lerSaidasNovas(p.admin, {
-          organizationId: p.organizationId,
-          conversationId: conversaId,
-          limite: LIMITE_POR_LEITURA,
-          entreguesDesde: new Date(inicio - SOBREPOSICAO_MS),
-        });
-        for (const m of novas) {
-          if (entregues.has(m.id)) continue;
-          entregues.add(m.id);
-          if (!emitir(`event: mensagem\ndata: ${JSON.stringify({ id: m.id, texto: m.texto, em: m.em })}\n\n`)) {
-            break;
-          }
-          if (m.jaEntregue) continue;
-          await marcarEntregue(p.admin, {
+        // O limite é do que falta sair: a leitura traz também o que este stream já emitiu, e numa
+        // conversa movimentada isso encheria a leitura e prenderia a resposta nova.
+        let limite: number;
+        let lidas: number;
+        do {
+          limite = LIMITE_POR_LEITURA + entregues.size;
+          const novas = await lerSaidasNovas(p.admin, {
             organizationId: p.organizationId,
             conversationId: conversaId,
-            id: m.id,
-            agora: new Date(relogio()),
-          }).catch(() => {
-            logger.error("webchat: não consegui marcar a resposta como entregue", { rota: "eventos" });
+            limite,
+            entreguesDesde: new Date(inicio - SOBREPOSICAO_MS),
           });
-        }
+          lidas = novas.length;
+          for (const m of novas) {
+            if (entregues.has(m.id)) continue;
+            entregues.add(m.id);
+            if (!emitir(`event: mensagem\ndata: ${JSON.stringify({ id: m.id, texto: m.texto, em: m.em })}\n\n`)) {
+              return;
+            }
+            if (m.jaEntregue) continue;
+            await marcarEntregue(p.admin, {
+              organizationId: p.organizationId,
+              conversationId: conversaId,
+              id: m.id,
+              agora: new Date(relogio()),
+            }).catch(() => {
+              logger.error("webchat: não consegui marcar a resposta como entregue", { rota: "eventos" });
+            });
+          }
+        } while (lidas >= limite);
       };
 
       // Comentário SSE: o cabeçalho sai já, sem esperar a primeira mensagem.
