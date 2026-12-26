@@ -120,6 +120,18 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "fn_role_at_least(p_org, 'manager'), mesmo papel da RLS de honorarios_parcelas.",
   },
   {
+    fn: "fn_apagar_contato_com_historico(uuid,uuid)",
+    razao:
+      "DELETE app/api/v1/contacts/[id]/route.ts → deleteContactHandler " +
+      "(app/api/v1/contacts/_handler.ts) usa createClient da sessão. Definer porque " +
+      "mensagem e conversa são apagadas só pelo servidor (9792) e o histórico sai com a " +
+      "ficha numa transação só. Para uma pessoa, a função exige " +
+      "`fn_role_at_least(p_organization_id, 'agent')` ou plataforma full, " +
+      "`fn_support_write_allowed`, `fn_session_mfa_proven`, a ficha visível para ela e só " +
+      "as conversas de `fn_can_view_conversation`; todo comando é fechado por " +
+      "organization_id. tests/invariants/mensagem-na-propria-conversa.test.ts prova cada recusa.",
+  },
+  {
     fn: "fn_finalizar_comanda(uuid,uuid,uuid,integer)",
     razao:
       "POST app/api/v1/financeiro/comandas/[id]/finalizar/route.ts e " +

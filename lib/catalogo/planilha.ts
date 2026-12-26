@@ -1,16 +1,15 @@
 import { MAXIMO_DE_FOTOS } from "@/lib/catalogo/fotos";
-import { parseCsv } from "@/lib/contacts/csv";
+import { lerCsvDeImportacao } from "@/lib/csv/texto";
 import { precoParaCentavos } from "@/lib/schemas/produtos";
 
 /**
  * A PLANILHA DA LOJA — do arquivo que ela já tem para o catálogo.
  *
- * ─── Por que reusa o parser de contatos ─────────────────────────────────────
+ * ─── Shared CSV parser ───────────────────────────────────────────────────────
  *
- * `parseCsv` é RFC 4180, sem dependência, já testado, e detecta o delimitador
- * (o Excel em português exporta com `;`). Copiá-lo para cá criaria a segunda
- * verdade sobre o que é um CSV — e a segunda envelhece sozinha. O que é DESTE
- * domínio é só o mapeamento: quais colunas, e o que fazer com cada valor.
+ * `lerCsvDeImportacao` detects the delimiter, supports quoted multiline values,
+ * and rejects unclosed quotes before the import can modify any products.
+ * This module maps the columns and validates their values.
  *
  * ─── A planilha vem suja, e recusar é a função ──────────────────────────────
  *
@@ -253,10 +252,13 @@ export function lerPlanilha(
   opcoes: { capacidade?: boolean } = {},
 ): ResultadoDaLeitura | { erro: string } {
   const _t = t || ((x) => x);
-  const linhas = parseCsv(conteudo).filter((l) => l.some((c) => c.trim() !== ""));
+  const csv = lerCsvDeImportacao(conteudo);
+  if (csv.erro !== undefined) return { erro: _t(csv.erro) };
+  // `rowNumber` nasce antes de a linha em branco sair: é o número que a pessoa vê no arquivo.
+  const linhas = csv.linhas.filter(({ cells }) => cells.some((c) => c.trim() !== ""));
   if (linhas.length === 0) return { erro: _t("A planilha está vazia.") };
 
-  const cabecalho = linhas[0]!;
+  const cabecalho = linhas[0]!.cells;
   const mapa = new Map<number, string>();
   const colunasIgnoradas: string[] = [];
   cabecalho.forEach((titulo, i) => {
@@ -321,8 +323,7 @@ export function lerPlanilha(
   const codigosVistos = new Map<string, { linha: number; codigo: string }>();
 
   for (let i = 1; i < linhas.length; i += 1) {
-    const bruto = linhas[i]!;
-    const numeroNaPlanilha = i + 1;
+    const { cells: bruto, rowNumber: numeroNaPlanilha } = linhas[i]!;
     const valor = (campo: string): string => {
       for (const [idx, c] of mapa) if (c === campo) return (bruto[idx] ?? "").trim();
       return "";

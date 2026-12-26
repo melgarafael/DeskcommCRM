@@ -143,7 +143,8 @@ export async function enviarPushDaOrg(
   quem: DestinoDoPush = {},
   admin: Admin = createAdminClient(),
 ): Promise<{ sent: number; gone: number }> {
-  if (!vapidPronto()) return NADA;
+  // Lista decidida vazia é ninguém, e não a organização.
+  if (!vapidPronto() || quem.soUsuarios?.length === 0) return NADA;
 
   let query = admin
     .from("push_subscriptions")

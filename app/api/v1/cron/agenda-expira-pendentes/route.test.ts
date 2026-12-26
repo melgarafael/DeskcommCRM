@@ -23,6 +23,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 const ORG_RAPIDA = "11111111-1111-4111-8111-111111111111";
 const ORG_LENTA = "22222222-2222-4222-8222-222222222222";
+const ORG_PRAZO_MINIMO = "33333333-3333-4333-8333-333333333333";
 
 const hAtras = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 
@@ -36,6 +37,7 @@ function admin(pendentes: Array<Record<string, unknown>>, capturado: Record<stri
             in: async () => ({
               data: [
                 { id: ORG_RAPIDA, settings: { agenda: { confirmation_delay_minutes: 10, unknown_protection_minutes: 1440, pending_expires_after_minutes: 60 } } },
+                { id: ORG_PRAZO_MINIMO, settings: { agenda: { confirmation_delay_minutes: 10, unknown_protection_minutes: 1440, pending_expires_after_minutes: 15 } } },
                 // Sem o campo: cai no default de 1440 (24h).
                 { id: ORG_LENTA, settings: { agenda: { confirmation_delay_minutes: 10, unknown_protection_minutes: 1440 } } },
               ],
@@ -46,12 +48,29 @@ function admin(pendentes: Array<Record<string, unknown>>, capturado: Record<stri
       // calendar_appointments
       return {
         select: () => {
+          let cursor: string | undefined;
+          let cutoff: string | undefined;
           const leitura = {
             eq: (col: string, val: string) => {
               ((capturado.selectEq ??= []) as unknown[]).push({ col, val });
               return leitura;
             },
-            order: () => ({ limit: async () => ({ data: pendentes, error: null }) }),
+            order: () => leitura,
+            lte: (coluna: string, valor: string) => {
+              if (coluna === "created_at") cutoff = valor;
+              return leitura;
+            },
+            or: (filtro: string) => {
+              ((capturado.cursores ??= []) as string[]).push(filtro);
+              cursor = filtro.split("id.gt.")[1]?.slice(0, -1);
+              return leitura;
+            },
+            limit: async (limite: number) => {
+              const corte = cutoff;
+              const candidatos = corte === undefined ? pendentes : pendentes.filter((p) => String(p.created_at) <= corte);
+              const inicio = cursor ? candidatos.findIndex((p) => p.id === cursor) + 1 : 0;
+              return { data: candidatos.slice(inicio, inicio + limite), error: null };
+            },
           };
           return leitura;
         },
@@ -59,13 +78,16 @@ function admin(pendentes: Array<Record<string, unknown>>, capturado: Record<stri
           capturado.patch = patch;
           return {
             in: (_c: string, ids: string[]) => {
-              capturado.ids = ids;
+              capturado.ids = [...((capturado.ids as string[] | undefined) ?? []), ...ids];
+              ((capturado.lotes ??= []) as string[][]).push(ids);
               const escrita = {
                 eq: (col: string, val: string) => {
                   ((capturado.updateEq ??= []) as unknown[]).push({ col, val });
                   return escrita;
                 },
-                select: async () => ({ data: ids.map((id) => ({ id })), error: null }),
+                select: async () => (capturado.falharNoLote === (capturado.lotes as string[][]).length
+                  ? { data: null, error: { message: "database unavailable" } }
+                  : { data: ids.map((id) => ({ id })), error: null }),
               };
               return escrita;
             },
@@ -108,6 +130,79 @@ describe("agenda-expira-pendentes", () => {
     expect(capturado.ids).toEqual(["a", "c"]);
   });
 
+  it("expires a due request after a full page of requests that are still within their deadline", async () => {
+    const capturado: Record<string, unknown> = {};
+    const old = hAtras(3);
+    const pendentes = Array.from({ length: 500 }, (_, index) => ({
+      id: `older-${String(index).padStart(3, "0")}`,
+      organization_id: ORG_LENTA,
+      created_at: old,
+      starts_at: hAtras(-48),
+    }));
+    pendentes.push({ id: "short-deadline", organization_id: ORG_RAPIDA, created_at: old, starts_at: hAtras(-48) });
+    vi.mocked(createAdminClient).mockReturnValue(admin(pendentes, capturado) as never);
+
+    const { POST } = await import("./route");
+    const body = (await (await POST(req())).json()) as { data: Record<string, number> };
+
+    expect(body.data).toMatchObject({ examinados: 501, expirados: 1, mantidos: 500 });
+    expect(capturado.ids).toEqual(["short-deadline"]);
+    expect((capturado.cursores as string[])[0]).toBe(`created_at.gt.${old},and(created_at.eq.${old},id.gt.older-499)`);
+  });
+
+  it("excludes requests younger than the shortest possible deadline and includes the exact boundary", async () => {
+    const capturado: Record<string, unknown> = {};
+    const pendentes = [
+      { id: "boundary", organization_id: ORG_PRAZO_MINIMO, created_at: hAtras(15 / 60), starts_at: hAtras(-48) },
+      { id: "recent", organization_id: ORG_PRAZO_MINIMO, created_at: hAtras(14 / 60), starts_at: hAtras(-48) },
+    ];
+    vi.mocked(createAdminClient).mockReturnValue(admin(pendentes, capturado) as never);
+
+    const { POST } = await import("./route");
+    const body = (await (await POST(req())).json()) as { data: Record<string, number> };
+
+    expect(body.data).toMatchObject({ examinados: 1, expirados: 1, mantidos: 0 });
+    expect(capturado.ids).toEqual(["boundary"]);
+  });
+
+  it("limits each expiration round and writes IDs in bounded batches", async () => {
+    const capturado: Record<string, unknown> = {};
+    const pendentes = Array.from({ length: 501 }, (_, index) => ({
+      id: `due-${String(index).padStart(3, "0")}`,
+      organization_id: ORG_RAPIDA,
+      created_at: hAtras(3),
+      starts_at: hAtras(-48),
+    }));
+    vi.mocked(createAdminClient).mockReturnValue(admin(pendentes, capturado) as never);
+
+    const { POST } = await import("./route");
+    const body = (await (await POST(req())).json()) as { data: Record<string, number> };
+
+    expect(body.data).toMatchObject({ examinados: 500, expirados: 500, mantidos: 0 });
+    expect(capturado.ids).toEqual(pendentes.slice(0, 500).map((p) => p.id));
+    expect((capturado.lotes as string[][]).map((lote) => lote.length)).toEqual([100, 100, 100, 100, 100]);
+  });
+
+  it("reports a failed write and audits earlier successful batches", async () => {
+    const capturado: Record<string, unknown> = { falharNoLote: 2 };
+    const pendentes = Array.from({ length: 101 }, (_, index) => ({
+      id: `due-${String(index).padStart(3, "0")}`,
+      organization_id: ORG_RAPIDA,
+      created_at: hAtras(3),
+      starts_at: hAtras(-48),
+    }));
+    vi.mocked(createAdminClient).mockReturnValue(admin(pendentes, capturado) as never);
+
+    const { POST } = await import("./route");
+    const result = await POST(req());
+
+    expect(result.status).toBe(500);
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({
+      action: "agenda.pendente_expirado",
+      metadata: { expirados: 100, examinados: 101 },
+    }));
+  });
+
   it("a leitura pede só pendentes, e o UPDATE repete a guarda", async () => {
     const capturado: Record<string, unknown> = {};
     vi.mocked(createAdminClient).mockReturnValue(
@@ -128,7 +223,7 @@ describe("agenda-expira-pendentes", () => {
       { col: "status", val: "pending" },
       { col: "authority", val: "local" },
     ];
-    expect(capturado.selectEq).toEqual(guarda);
+    expect(capturado.selectEq).toEqual([...guarda, ...guarda]);
     expect(capturado.updateEq).toEqual(guarda);
     expect((capturado.patch as Record<string, string>).status).toBe("cancelled");
     // A constraint real exige cancelled_at com status cancelled (o 500 de produção).

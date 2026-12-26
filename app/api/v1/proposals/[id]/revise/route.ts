@@ -43,7 +43,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   const motivo = parsedBody.success ? (parsedBody.data.motivo ?? null) : null;
   const admin = createAdminClient();
 
-  const { data: proposta, error: proposalError } = await admin
+  // Lida com o cliente de quem pede: a proposta segue a visibilidade do negócio e da conversa.
+  const { data: proposta, error: proposalError } = await authz.supabase
     .from("crm_proposals")
     .select("*")
     .eq("organization_id", authz.organizationId)

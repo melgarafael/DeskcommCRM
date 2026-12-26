@@ -144,6 +144,22 @@ export const REGISTRO_DE_IDIOMAS = [
     mantenedor: null,
   },
   {
+    codigo: "uk",
+    nomeNativo: "Українська",
+    rotuloCurto: "UK",
+    // `uk` e não `uk-UA`, pela mesma razão do `es` e do `fr`: o público é a
+    // língua inteira, e com a tag pura o navegador resolve pela região de quem lê.
+    tagBcp47: "uk",
+    subtagsDoNavegador: ["uk"],
+    // Catálogo em `lib/i18n/traducoes/uk.json`; glossário em
+    // `docs/i18n/uk-glossaire.md`. Aparece com a régua de telas principais
+    // medida; o que falta cai no português.
+    nivel: "telas_principais",
+    // `null` até alguém assumir a manutenção do vocabulário; o nome não entra
+    // numa promessa sem o consentimento de quem vai cumpri-la.
+    mantenedor: null,
+  },
+  {
     codigo: "fr",
     nomeNativo: "Français",
     rotuloCurto: "FR",

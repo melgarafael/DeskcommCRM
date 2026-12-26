@@ -2877,6 +2877,31 @@ export type Database = {
           },
         ];
       };
+      auth_tentativas: {
+        Row: {
+          bloqueado_ate: string | null;
+          dia: string;
+          falhas: number;
+          tipo: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          bloqueado_ate?: string | null;
+          dia: string;
+          falhas?: number;
+          tipo: string;
+          user_id: string;
+        };
+        Update: {
+          bloqueado_ate?: string | null;
+          dia?: string;
+          falhas?: number;
+          tipo?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       automation_rule_runs: {
         Row: {
           actions_result: NonNullable<Json>;
@@ -6115,6 +6140,57 @@ export type Database = {
         };
         Relationships: [];
       };
+      indicacao_repasses: {
+        Row: {
+          competencia: string;
+          created_at: string;
+          estornado_em: string | null;
+          estornado_por: string | null;
+          id: string;
+          indicadora_nome: string;
+          marcado_por: string | null;
+          moeda: string;
+          organization_id: string | null;
+          pago_em: string;
+          valor_cents: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          competencia: string;
+          created_at?: string;
+          estornado_em?: string | null;
+          estornado_por?: string | null;
+          id?: string;
+          indicadora_nome: string;
+          marcado_por?: string | null;
+          moeda?: string;
+          organization_id?: string | null;
+          pago_em: string;
+          valor_cents: number;
+        };
+        Update: {
+          competencia?: string;
+          created_at?: string;
+          estornado_em?: string | null;
+          estornado_por?: string | null;
+          id?: string;
+          indicadora_nome?: string;
+          marcado_por?: string | null;
+          moeda?: string;
+          organization_id?: string | null;
+          pago_em?: string;
+          valor_cents?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "indicacao_repasses_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       companies: {
         Row: {
           brasilapi_raw: Json | null;
@@ -7576,6 +7652,11 @@ export type Database = {
       crm_leads: {
         Row: {
           assigned_at: string | null;
+          billing_address: string | null;
+          billing_address_same_as_delivery: boolean;
+          billing_company_name: string | null;
+          billing_tax_id: string | null;
+          billing_to: string | null;
           closed_at: string | null;
           contact_id: string | null;
           created_at: string;
@@ -7652,6 +7733,11 @@ export type Database = {
           value_cents?: number | null;
           webhook_source_id?: string | null;
           won_reason?: string | null;
+          billing_address?: string | null;
+          billing_address_same_as_delivery?: boolean;
+          billing_company_name?: string | null;
+          billing_tax_id?: string | null;
+          billing_to?: string | null;
         };
         Update: {
           assigned_at?: string | null;
@@ -7691,6 +7777,11 @@ export type Database = {
           value_cents?: number | null;
           webhook_source_id?: string | null;
           won_reason?: string | null;
+          billing_address?: string | null;
+          billing_address_same_as_delivery?: boolean;
+          billing_company_name?: string | null;
+          billing_tax_id?: string | null;
+          billing_to?: string | null;
         };
         Relationships: [
           {
@@ -16145,6 +16236,14 @@ export type Database = {
       // `decrypt_cpf(uuid, text)` com o propósito da leitura. O argumento é opcional
       // no cliente porque a chamada de um argumento continua válida — é o export.
       decrypt_cpf: { Args: { p_contact_id: string; p_purpose?: string | null }; Returns: string };
+      contato_pessoal:
+        | { Args: { p: Database["public"]["Tables"]["crm_proposals"]["Row"] }; Returns: boolean }
+        | { Args: { t: Database["public"]["Tables"]["crm_tasks"]["Row"] }; Returns: boolean }
+        | { Args: { d: Database["public"]["Tables"]["demandas"]["Row"] }; Returns: boolean }
+        | { Args: { e: Database["public"]["Tables"]["followup_enrollments"]["Row"] }; Returns: boolean }
+        | { Args: { j: Database["public"]["Tables"]["cron_jobs"]["Row"] }; Returns: boolean }
+        | { Args: { a: Database["public"]["Tables"]["crm_lead_activities"]["Row"] }; Returns: boolean }
+        | { Args: { p: Database["public"]["Tables"]["people"]["Row"] }; Returns: boolean };
       emit_event: {
         Args: {
           p_entity_id: string;
@@ -16354,6 +16453,18 @@ export type Database = {
         Returns: Json;
       };
       fn_autonomous_turn_revoked: { Args: { p_job: string; p_org: string }; Returns: boolean };
+      fn_aviso_ao_alcance: {
+        Args: { p_org: string; p_para: string; p_ref_id: string; p_ref_kind: string };
+        Returns: boolean;
+      };
+      fn_aviso_aponta_para_algo_que_existe: {
+        Args: { p_org: string; p_ref_id: string; p_ref_kind: string };
+        Returns: boolean;
+      };
+      fn_aviso_de_contato_pessoal: {
+        Args: { p_org: string; p_ref_id: string; p_ref_kind: string };
+        Returns: boolean;
+      };
       fn_buscar_trechos_das_fontes: {
         Args: {
           p_embedding: string;
@@ -16603,10 +16714,12 @@ export type Database = {
         Args: { p_contact: string; p_org: string };
         Returns: number;
       };
+      fn_contatos_pessoais_de_outras_pessoas: { Args: Record<PropertyKey, never>; Returns: string[] };
       fn_conversa_remove_trechos_do_rag: {
         Args: { p_conversation: string; p_org: string };
         Returns: number;
       };
+      fn_conversas_pessoais_de_outras_pessoas: { Args: Record<PropertyKey, never>; Returns: string[] };
       fn_conversation_assign: {
         Args: {
           p_conversation_id: string;
@@ -17195,6 +17308,7 @@ export type Database = {
       };
       fn_lgpd_redigir_tool_calls: { Args: { p_tool_calls: Json }; Returns: Json };
       fn_lgpd_rotulo_anonimizado: { Args: { p_contact_id: string }; Returns: string };
+      fn_limite_de_tentativas_do_auth: { Args: { event: Json }; Returns: Json };
       fn_limite_do_plano: { Args: { p_org: string; p_recurso: string }; Returns: number };
       fn_log_event: {
         Args: { p_event_type: string; p_organization_id: string; p_payload?: Json };

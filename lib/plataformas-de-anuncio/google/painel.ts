@@ -1,4 +1,5 @@
 import { diaLocalISO } from "@/lib/agenda/fuso";
+import { MOTIVO_DA_TRANSFERENCIA } from "@/lib/leads/motivo-da-perda";
 import { normalizarMetadadosGoogle, type MetadadosDaCampanhaGoogle } from "./metadados-da-campanha";
 
 /** Uma linha representa um conjunto de negócios com as mesmas dimensões no dia local. */
@@ -22,6 +23,8 @@ export interface LinhaPainelGoogle {
 interface NegocioDoPainel extends Partial<Record<keyof MetadadosDaCampanhaGoogle, unknown>> {
   created_at: string;
   status: string;
+  /** Opcional no tipo, mas a consulta precisa pedir: sem ele a troca de funil conta em dobro. */
+  lost_reason?: string | null;
   currency: string | null;
   value_cents: number | null;
 }
@@ -34,6 +37,10 @@ export function acumularNegociosGoogle(
   moedaDaOrg?: string | null,
 ): void {
   for (const negocio of negocios) {
+    // Levar o negócio para outro funil encerra a origem como perdida e abre uma
+    // cópia que herda a origem do anúncio. A linha inteira sai, não só a perda:
+    // "Em aberto" é o que sobra de `negocios`, e o negócio já conta pela cópia.
+    if (negocio.status === "lost" && negocio.lost_reason?.trim() === MOTIVO_DA_TRANSFERENCIA) continue;
     const meta = normalizarMetadadosGoogle(negocio);
     const dimensoes = {
       dia: diaLocalISO(new Date(negocio.created_at), fusoHorario),

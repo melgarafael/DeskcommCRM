@@ -220,7 +220,7 @@ import {
   trimTranscriptToBudget,
   type CompactionKnobs,
 } from './compaction';
-import { pruneToolResults, toolPartsAsText, type PruneToolResultsKnobs } from './prune-tool-results';
+import { pruneToolResults, semRaciocinio, toolPartsAsText, type PruneToolResultsKnobs } from './prune-tool-results';
 import {
   classifyStage,
   renderStageHint,
@@ -4779,6 +4779,7 @@ async function executarTurnoDoAgente(
         }, {
           recibos,
           geracaoDaAgenda,
+          todaEscritaComprovada: efeitosDoTurno.todaEscritaDaAgendaComprovada(),
           temEvidenciaComercial: evidenciasComerciais.ler(candidate).length > 0,
           agora: deps.clock?.() ?? new Date(),
         },
@@ -8382,7 +8383,8 @@ async function executarTurnoDoAgente(
           }),
           purpose: preview ? 'agent_preview' : 'agent_turn',
           system,
-          messages: [...openingMessages, ...turn.result.responseMessages, pedidoDeCorrecao],
+          // O raciocínio sai: a lista de tools abaixo difere da do turno, e o bloco assinado seria recusado (HTTP 400).
+          messages: [...openingMessages, ...semRaciocinio(turn.result.responseMessages), pedidoDeCorrecao],
           tools: ferramentasDaCorrecao,
           // Teto em `PASSOS_DA_CORRECAO` (turno-mudo.ts) — o MESMO número mede
           // `tetoNaCorrecao` logo abaixo; dois literais já divergiram (6 aqui, 3 lá).

@@ -99,7 +99,8 @@ describe("a página da fonte do Lead Ads", () => {
     h.papel = "manager";
     const res = await patch({ name: "Landing" });
     expect(res.status).toBe(200);
-    expect(h.update.mock.calls[0]![1]).toBe("sessao");
+    // Os segredos da fonte são lidos só pelo servidor (9794): a rota inteira vai por ele.
+    expect(h.update.mock.calls[0]![1]).toBe("servidor");
   });
 
   it("página que o token NÃO lê é recusada, e nada é gravado", async () => {

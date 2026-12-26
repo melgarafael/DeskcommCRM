@@ -25,7 +25,8 @@ export interface OrgMemoryEntryRow {
   title: string;
   body: string;
   source: OrigemDaMemoria;
-  status: "active" | "archived";
+  /** `proposed` = anotada pelo agente, à espera de uma pessoa; nenhum agente a lê. */
+  status: "proposed" | "active" | "archived";
   created_at: string;
   /**
    * Último dia em que o aprendizado vale (`YYYY-MM-DD`, no fuso da

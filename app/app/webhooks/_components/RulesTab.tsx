@@ -179,6 +179,7 @@ export function RulesTab() {
                   <Link
                     href={`/app/webhooks/automacoes/${r.id}`}
                     aria-label={t("Abrir no designer")}
+                    title={t("Abrir no designer")}
                   >
                     <FlowArrow />
                   </Link>
@@ -189,6 +190,7 @@ export function RulesTab() {
                   size="icon"
                   onClick={() => openEdit(r)}
                   aria-label={t("Editar automação")}
+                  title={t("Editar automação")}
                 >
                   <PencilSimple />
                 </Button>
@@ -199,6 +201,7 @@ export function RulesTab() {
                   onClick={() => void duplicateRule(r)}
                   disabled={duplicandoId === r.id}
                   aria-label={t("Duplicar automação")}
+                  title={t("Duplicar automação")}
                 >
                   <Copy />
                 </Button>
@@ -208,6 +211,7 @@ export function RulesTab() {
                   size="icon"
                   onClick={() => setDeleting(r)}
                   aria-label={t("Excluir automação")}
+                  title={t("Excluir automação")}
                 >
                   <Trash />
                 </Button>

@@ -37,6 +37,7 @@ import { z } from "zod";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
+import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import type { PipelineVocabulary } from "@/lib/kanban/types";
 import {
   fusoValido,
@@ -125,6 +126,11 @@ export async function GET(req: NextRequest): Promise<Response> {
     items: [],
     items_truncated: false,
   }) as unknown as RelatorioBruto;
+
+  // A lista do token não traz atividade de contato pessoal. Os totais são da organização inteira.
+  if (authz.via === "token") {
+    bruto.items = await semLinhasPessoais(authz.organizationId, bruto.items, { id: "crm_lead_activities" });
+  }
 
   const nomes = await resolveNomes(supabase, authz.organizationId, bruto);
 

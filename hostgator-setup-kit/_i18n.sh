@@ -88,6 +88,7 @@ y vuelve a ejecutar. En Public Hostnames, apunta tu dominio a http://app:3000."
   ["⛔ PEÇAS DO BANCO NÃO VOLTARAM depois da atualização:"]="⛔ PARTES DE LA BASE DE DATOS NO VOLVIERON después de la actualización:"
   ["   Enquanto elas estiverem paradas, o CRM não consegue ler nem gravar."]="   Mientras estén detenidas, el CRM no puede leer ni escribir."
   ["   Para subir à mão:  docker start {1}"]="   Para levantarlas a mano:  docker start {1}"
+  ["⚠ Não consegui reiniciar o auth do Supabase com o limite de tentativas de login."]="⚠ No pude reiniciar el auth de Supabase con el límite de intentos de inicio de sesión."
   ["   O CRM segue PARADO de propósito. Resolva as regras antes de subir."]="   El CRM sigue DETENIDO a propósito. Resuelve las reglas antes de levantarlo."
   ["Modo single-server sem {1}/.env — rode install-single-server.sh."]="Modo single-server sin {1}/.env — ejecuta install-single-server.sh."
   ["Atualizando o Supabase desta VPS ({1} → {2})"]="Actualizando el Supabase de esta VPS ({1} → {2})"
@@ -156,7 +157,7 @@ y vuelve a ejecutar. En Public Hostnames, apunta tu dominio a http://app:3000."
   ["Isso não parece um domínio (falta o ponto) — ex.: crm.suaempresa.com.br"]="Esto no parece un dominio (falta el punto) — ej.: crm.tuempresa.com.mx"
   ["E-mail inválido — precisa ter @ e um domínio, ex.: voce@suaempresa.com.br"]="Correo inválido — necesita @ y un dominio, ej.: tu@tuempresa.com.mx"
   ["Use um código de cor como #7a5cd6 — cerquilha e 6 dígitos —, ou Enter para a cor do sistema"]="Usa un código de color como #7a5cd6 — numeral y 6 dígitos —, o Enter para el color del sistema"
-  ["Escolha 1 (Português), 2 (Español), 3 (English) ou 4 (Français) — ou Enter para Português"]="Elige 1 (Português), 2 (Español), 3 (English) o 4 (Français) — o Enter para Português"
+  ["Escolha 1 (Português), 2 (Español), 3 (English), 4 (Français) ou 5 (Українська) — ou Enter para Português"]="Elige 1 (Português), 2 (Español), 3 (English), 4 (Français) o 5 (Українська) — o Enter para Português"
   ["Cole a URL completa, começando com https:// — ex.: https://abcdefgh.supabase.co"]="Pega la URL completa, empezando con https:// — ej.: https://abcdefgh.supabase.co"
   ["A URL precisa começar com https://. Na nuvem ela fica em Settings > API > Project URL (termina em .supabase.co); num Supabase próprio, é o endereço do seu servidor."]="La URL debe empezar con https://. En la nube está en Settings > API > Project URL (termina en .supabase.co); en un Supabase propio, es la dirección de tu servidor."
   ["O modo single-server exige SUPABASE_INTERNAL_URL com http:// ou https:// para validar o Supabase local."]="El modo single-server requiere SUPABASE_INTERNAL_URL con http:// o https:// para validar el Supabase local."
@@ -321,7 +322,7 @@ y, si de verdad es un Traefik, pon REVERSE_PROXY=traefik en el .env y vuelve a e
   ["E-mail do primeiro admin (dono)"]="Correo del primer admin (dueño)"
   ["Senha do primeiro admin (mínimo 8 caracteres)"]="Contraseña del primer admin (mínimo 8 caracteres)"
   ["Nome que aparece na interface (Enter para o padrão)"]="Nombre que aparece en la interfaz (Enter para el predeterminado)"
-  ["Idioma do sistema — 1) Português  2) Español  3) English  4) Français (Enter = Português)"]="Idioma del sistema — 1) Português  2) Español  3) English  4) Français (Enter = Português)"
+  ["Idioma do sistema — 1) Português  2) Español  3) English  4) Français  5) Українська (Enter = Português)"]="Idioma del sistema — 1) Português  2) Español  3) English  4) Français  5) Українська (Enter = Português)"
   ["Cor da sua marca em hex, ex.: #7a5cd6 (Enter usa a cor do sistema)"]="Color de tu marca en hex, ej.: #7a5cd6 (Enter usa el color del sistema)"
   ["E-mail de suporte que SEUS clientes veem (Enter pula)"]="Correo de soporte que ven TUS clientes (Enter lo salta)"
   ["Chave da Resend — envia convite e e-mail de LGPD (resend.com/api-keys; Enter pula: dá para configurar depois, em Admin → E-mail)"]="Clave de Resend — envía invitación y correo de LGPD (resend.com/api-keys; Enter la salta: puedes configurarlo después, en Admin → E-mail)"
@@ -578,10 +579,515 @@ identifica su red y pon TRAEFIK_NETWORK=<nombre> en el .env antes de volver a in
   ["⚠ Não consegui baixar a imagem do APP na versão {1} (nem na segunda tentativa)."]="⚠ No pude descargar la imagen de la APP en la versión {1} (ni en el segundo intento)."
   ["  Causas comuns: a versão ainda está publicando, ou o pacote está privado no GHCR."]="  Causas comunes: la versión todavía se está publicando, o el paquete es privado en GHCR."
 )
+
+# Tabela pt-BR → uk. Mesmas chaves e mesmas regras da `_ES`: frase nova entra
+# nas DUAS (`tests/unit/instalador-idioma-da-cli.test.ts` cobra).
+declare -A _UK=(
+  ["Este servidor usa arquitetura '{1}', mas o DeskcommCRM não publica imagens para ela (linux/amd64 e linux/arm64 estão disponíveis)."]="Цей сервер має архітектуру '{1}', а DeskcommCRM не публікує для неї образів (доступні linux/amd64 і linux/arm64)."
+  ["  Use uma VPS x86_64/amd64 ou ARM64/aarch64. Repetir o download não resolve."]="  Потрібен VPS x86_64/amd64 або ARM64/aarch64. Повторне завантаження не допоможе."
+  ["Este servidor usa arquitetura '{1}', e as imagens publicadas do DeskcommCRM são linux/amd64 e linux/arm64."]="Цей сервер має архітектуру '{1}', а опубліковані образи DeskcommCRM — linux/amd64 і linux/arm64."
+  ["  (WAHA trocado para a variante oficial ARM64: {1})"]="  (WAHA замінено на офіційний варіант для ARM64: {1})"
+  ["  (WAHA atualizado para {1}: a versão anterior tem defeito conhecido no WhatsApp)"]="  (WAHA оновлено до {1}: у попередній версії є відома помилка з WhatsApp)"
+  ["  ⚠ Só uma das duas chaves dos avisos com o app fechado (VAPID_PUBLIC_KEY e VAPID_PRIVATE_KEY) está no .env. Não gerei a outra, para não quebrar o par."]="  ⚠ У .env є лише один із двох ключів сповіщень при закритому застосунку (VAPID_PUBLIC_KEY і VAPID_PRIVATE_KEY). Другий не створено, щоб не зіпсувати пару."
+  ["  ⚠ Não criei as chaves dos avisos com o app fechado: não consigo escrever no .env. Confira a permissão do arquivo e rode a atualização de novo."]="  ⚠ Ключі сповіщень при закритому застосунку не створено: немає доступу на запис до .env. Перевірте права на файл і запустіть оновлення ще раз."
+  ["    Para o kit gerar um par novo, apague as duas linhas e rode: bash hostgator-setup-kit/update.sh"]="    Щоб створити нову пару, видаліть обидва рядки й виконайте: bash hostgator-setup-kit/update.sh"
+  ["  ⚠ Não consegui gerar as chaves dos avisos com o app fechado; o resto segue normal. Para tentar de novo: bash hostgator-setup-kit/update.sh"]="  ⚠ Не вдалося створити ключі сповіщень при закритому застосунку; решта працює як звичайно. Щоб спробувати ще раз: bash hostgator-setup-kit/update.sh"
+  ["✓ app e worker reiniciados para ligar os avisos com o app fechado"]="✓ app і worker перезапущено, щоб увімкнути сповіщення при закритому застосунку"
+  ["⚠ Criei as chaves dos avisos com o app fechado, mas não consegui reiniciar o app e o worker. Os avisos ligam quando eles reiniciarem, o que acontece sozinho na próxima atualização."]="⚠ Ключі сповіщень при закритому застосунку створено, але перезапустити app і worker не вдалося. Сповіщення увімкнуться після їх перезапуску — це станеться саме під час наступного оновлення."
+  ["✓ chaves dos avisos com o app fechado criadas (uma vez só: não troque, trocar desliga os avisos de todo aparelho já inscrito)"]="✓ ключі сповіщень при закритому застосунку створено (один раз: не змінюйте їх, бо сповіщення вимкнуться на всіх уже підписаних пристроях)"
+  ["Como esta instalação JÁ EXISTE, sigo em frente: as imagens da versão alvo serão construídas nesta própria VPS."]="Оскільки ця інсталяція ВЖЕ ІСНУЄ, продовжую: образи потрібної версії буде зібрано просто на цьому VPS."
+  ["Leva de 15 a 25 minutos. Uma instalação NOVA exige x86_64/amd64 ou ARM64/aarch64 com imagens publicadas."]="Це триває 15–25 хвилин. Для НОВОЇ інсталяції потрібен x86_64/amd64 або ARM64/aarch64 з опублікованими образами."
+  ["  (rede '{1}' criada — é por ela que o Traefik alcança o CRM)"]="  (створено мережу '{1}' — через неї Traefik дістається CRM)"
+  ["A rede Docker '{1}' (a do Nginx Proxy Manager) não existe.
+Rode 'docker network ls', identifique a rede do seu NPM (Settings > a que o
+contêiner dele já está conectado) e ponha PROXY_NETWORK_NAME=<nome> no .env
+antes de tentar de novo."]="Мережі Docker '{1}' (мережі Nginx Proxy Manager) не існує.
+Виконайте 'docker network ls', знайдіть мережу свого NPM (Settings > та, до якої
+вже під'єднано його контейнер) і додайте PROXY_NETWORK_NAME=<назва> в .env,
+а тоді спробуйте ще раз."
+  ["Não consegui criar a rede Docker '{1}'. O Docker respondeu:
+  {2}"]="Не вдалося створити мережу Docker '{1}'. Відповідь Docker:
+  {2}"
+  ["A rede Docker '{1}' não existe.
+Rode 'docker network ls', identifique a rede do seu Traefik e ponha
+TRAEFIK_NETWORK=<nome> no .env antes de tentar de novo."]="Мережі Docker '{1}' не існує.
+Виконайте 'docker network ls', знайдіть мережу свого Traefik і додайте
+TRAEFIK_NETWORK=<назва> в .env, а тоді спробуйте ще раз."
+  ["A rede '{1}' tem driver '{2}', e o app precisa
+de uma bridge para o Traefik alcançar o contêiner. Se o seu Traefik roda em modo
+host (é o caso quando 'docker ps' não mostra porta publicada nele), APAGUE a linha
+TRAEFIK_NETWORK do .env: o kit cria e usa a rede '{3}'.
+Senão, rode 'docker network ls' e ponha a bridge certa em TRAEFIK_NETWORK no .env.
+Se for uma overlay do Swarm, ela precisa ter sido criada com --attachable —
+sem isso um contêiner de compose comum não consegue entrar nela."]="Мережа '{1}' має драйвер '{2}', а застосунку потрібна
+мережа bridge, щоб Traefik міг дістатися контейнера. Якщо ваш Traefik працює в режимі
+host (тоді 'docker ps' не показує в нього опублікованих портів), ВИДАЛІТЬ рядок
+TRAEFIK_NETWORK з .env: скрипт створить і використає мережу '{3}'.
+Інакше виконайте 'docker network ls' і вкажіть правильну bridge у TRAEFIK_NETWORK в .env.
+Якщо це overlay зі Swarm, її треба було створити з --attachable —
+без цього звичайний контейнер compose не зможе до неї під'єднатися."
+  ["REVERSE_PROXY=cloudflared não é suportado no modo single-server, porque o Supabase self-hosted depende do Caddy para publicar as APIs (Auth, REST, Storage...). Use o proxy padrão (Caddy) ou o Cloudflare Tunnel apenas com o Supabase na nuvem."]="REVERSE_PROXY=cloudflared не підтримується в режимі single-server, бо self-hosted Supabase публікує свої API (Auth, REST, Storage...) через Caddy. Використовуйте стандартний проксі (Caddy) або Cloudflare Tunnel лише з хмарним Supabase."
+  ["REVERSE_PROXY=cloudflared exige CLOUDFLARE_TUNNEL_TOKEN no .env.
+Crie o túnel em Zero Trust > Networks > Tunnels, copie o token para essa linha
+e rode de novo. Em Public Hostnames, aponte o seu domínio para http://app:3000."]="Для REVERSE_PROXY=cloudflared потрібен CLOUDFLARE_TUNNEL_TOKEN в .env.
+Створіть тунель у Zero Trust > Networks > Tunnels, скопіюйте токен у цей рядок
+і запустіть ще раз. У Public Hostnames спрямуйте свій домен на http://app:3000."
+  ["✓ Cloudflare Tunnel: o Caddy fica desligado e o cloudflared publica por app:3000"]="✓ Cloudflare Tunnel: Caddy вимкнено, cloudflared публікує через app:3000"
+  ["  (lembre de bloquear /api/v1/webhooks/waha no WAF da Cloudflare — ver docker-compose.cloudflared.yml)"]="  (не забудьте заблокувати /api/v1/webhooks/waha у WAF Cloudflare — див. docker-compose.cloudflared.yml)"
+  ["Pausando o sistema para mexer no banco com segurança."]="Призупиняю систему, щоб безпечно змінити базу даних."
+  ["⛔ PEÇAS DO BANCO NÃO VOLTARAM depois da atualização:"]="⛔ ЧАСТИНИ БАЗИ ДАНИХ НЕ ЗАПУСТИЛИСЯ після оновлення:"
+  ["   Enquanto elas estiverem paradas, o CRM não consegue ler nem gravar."]="   Поки вони зупинені, CRM не може ні читати, ні записувати дані."
+  ["   Para subir à mão:  docker start {1}"]="   Щоб запустити вручну:  docker start {1}"
+  ["⚠ Não consegui reiniciar o auth do Supabase com o limite de tentativas de login."]="⚠ Не вдалося перезапустити auth Supabase з обмеженням кількості спроб входу."
+  ["   O CRM segue PARADO de propósito. Resolva as regras antes de subir."]="   CRM навмисно лишається ЗУПИНЕНОЮ. Виправте правила, перш ніж запускати."
+  ["Modo single-server sem {1}/.env — rode install-single-server.sh."]="Режим single-server без {1}/.env — запустіть install-single-server.sh."
+  ["Atualizando o Supabase desta VPS ({1} → {2})"]="Оновлюю Supabase на цьому VPS ({1} → {2})"
+  ["⚠ O Supabase não foi atualizado; segue na versão {1}. A próxima atualização tenta de novo."]="⚠ Supabase не оновлено; залишається версія {1}. Наступне оновлення спробує ще раз."
+  ["✖ A atualização não terminou: as imagens desta versão chegaram, mas um serviço não subiu."]="✖ Оновлення не завершено: образи цієї версії завантажено, але один із сервісів не запустився."
+  ["  Não é problema de imagem nem de arquitetura — construir aqui não resolveria."]="  Справа не в образі й не в архітектурі — збирання на цьому сервері не допоможе."
+  ["  A porta {1} já está ocupada por outro programa deste servidor:"]="  Порт {1} уже зайнято іншою програмою цього сервера:"
+  ["  Libere a porta {1} (ou mude o outro programa para outra porta) e rode a atualização de novo."]="  Звільніть порт {1} (або переведіть іншу програму на інший порт) і запустіть оновлення ще раз."
+  ["  O motivo está logo acima, na saída do Docker."]="  Причина — трохи вище, у виводі Docker."
+  ["  A versão anterior volta sozinha no fim desta saída."]="  Попередня версія повернеться сама наприкінці цього виводу."
+  ["⚠ As imagens prontas desta versão não servem para esta VPS."]="⚠ Готові образи цієї версії не підходять для цього VPS."
+  ["  O motivo mais comum é a arquitetura dela ser diferente da das imagens"]="  Найчастіша причина — архітектура сервера відрізняється від архітектури"
+  ["  publicadas: o registro responde que não tem manifest para a arquitetura"]="  опублікованих образів: реєстр відповідає, що не має manifest для"
+  ["  daqui. Não é problema da sua VPS nem do seu acesso."]="  цієї архітектури. Ваш VPS і ваш доступ тут ні до чого."
+  ["  Vou construir as três imagens aqui, do código desta versão."]="  Зберу три образи тут, із коду цієї версії."
+  ["  Leva de 15 a 25 minutos e a tela fica sem novidade nesse tempo —"]="  Це триває 15–25 хвилин, і весь цей час на екрані нічого не змінюється —"
+  ["  não é travamento, pode deixar rodando."]="  це не зависання, просто зачекайте."
+  ["✖ A construção das imagens aqui falhou (o erro está logo acima)."]="✖ Зібрати образи тут не вдалося (помилка — трохи вище)."
+  ["✖ As imagens foram construídas, mas os serviços não subiram."]="✖ Образи зібрано, але сервіси не запустилися."
+  ["Não achei {1}. Rode a partir da pasta do projeto."]="Не знайдено {1}. Запускайте з теки проєкту."
+  ["Falta o .env (rode install.sh primeiro)."]="Немає .env (спершу запустіть install.sh)."
+  ["• parte do banco não aplicou (disputa com o app no ar ou conexão instável) — aplicando de novo, é seguro (passada {1} de {2}). O que não aplicou:"]="• частину змін бази не застосовано (конфлікт із запущеним застосунком або нестабільне з'єднання) — застосовую ще раз, це безпечно (спроба {1} з {2}). Не застосовано:"
+  ["Usuário não encontrado."]="Користувача не знайдено."
+  ["⚠ 'crontab' não encontrado — instale o pacote 'cron' e rode de novo pra ativar as automações."]="⚠ 'crontab' не знайдено — встановіть пакет 'cron' і запустіть ще раз, щоб увімкнути автоматизації."
+  ["⚠ falta INTERNAL_SECRET/INTERNAL_CRON_SECRET — não ativei o cron das automações."]="⚠ немає INTERNAL_SECRET/INTERNAL_CRON_SECRET — cron автоматизацій не увімкнено."
+  ["⚠ falta NEXT_PUBLIC_APP_URL — não ativei o cron das automações."]="⚠ немає NEXT_PUBLIC_APP_URL — cron автоматизацій не увімкнено."
+  ["⚠ não consegui gravar {1} — não ativei o cron das automações."]="⚠ не вдалося записати {1} — cron автоматизацій не увімкнено."
+  ["✓ automações ativas (vigia do event-log-drain; quem drena é o contêiner scheduler)"]="✓ автоматизації увімкнено (нагляд за event-log-drain; саму чергу обробляє контейнер scheduler)"
+  ["Higienizando eventos pendentes antigos (1ª ativação do cron)"]="Прибираю старі необроблені події (перше ввімкнення cron)"
+  ["✓ eventos pendentes com mais de 7 dias marcados como concluídos"]="✓ необроблені події, старші за 7 днів, позначено як завершені"
+  ["⚠ não consegui higienizar eventos antigos — confira manualmente a tabela event_log se necessário."]="⚠ не вдалося прибрати старі події — за потреби перевірте таблицю event_log вручну."
+  ["⚠ não consegui gerar a senha nova das rotinas — tento de novo na próxima atualização."]="⚠ не вдалося створити новий пароль службових завдань — спробую під час наступного оновлення."
+  ["Trocando a senha interna das rotinas (a antiga ficou no log do sistema)"]="Змінюю внутрішній пароль службових завдань (старий залишився в системному журналі)"
+  ["⚠ não consegui reiniciar o app com a senha nova — mantive a antiga e tento de novo na próxima atualização."]="⚠ не вдалося перезапустити app з новим паролем — залишено старий, спробую під час наступного оновлення."
+  ["⚠ o app ainda não respondeu depois da troca — a senha nova já está no .env e segue valendo."]="⚠ після зміни app ще не відповів — новий пароль уже в .env і діє."
+  ["✓ senha interna das rotinas trocada — a que ficou gravada no log do sistema não abre mais nada"]="✓ внутрішній пароль службових завдань змінено — той, що залишився в системному журналі, більше нічого не відкриває"
+  ["  Recomendado (não obrigatório): apagar os logs antigos, onde a senha velha aparece."]="  Рекомендовано (не обов'язково): видалити старі журнали, де видно попередній пароль."
+  ["  Numa VPS Ubuntu/Debian, como root:"]="  На VPS з Ubuntu/Debian, від імені root:"
+  ["⚠ 'crontab' não encontrado — o botão de atualizar pela tela não vai funcionar."]="⚠ 'crontab' не знайдено — кнопка оновлення на екрані не працюватиме."
+  ["⚠ falta INTERNAL_SECRET — não ativei o agente de atualização."]="⚠ немає INTERNAL_SECRET — агент оновлення не увімкнено."
+  ["⚠ falta NEXT_PUBLIC_APP_URL — não ativei o agente de atualização."]="⚠ немає NEXT_PUBLIC_APP_URL — агент оновлення не увімкнено."
+  ["✓ atualização pela tela ativa (agente a cada 5 minutos)"]="✓ оновлення з екрана увімкнено (агент запускається кожні 5 хвилин)"
+  ["✓ chave de cifra dos segredos gerada e gravada no .env"]="✓ ключ шифрування секретів створено й записано в .env"
+  ["✓ chave de cifra ativa no banco (segredos de webhook são guardados cifrados)"]="✓ ключ шифрування діє в базі даних (секрети вебхуків зберігаються зашифрованими)"
+  ["⚠ não consegui semear a chave de cifra no banco — segredos de webhook não poderão ser salvos até rodar update.sh de novo."]="⚠ не вдалося записати ключ шифрування в базу — секрети вебхуків не зберігатимуться, доки ви знову не запустите update.sh."
+  ["✓ chave de cifra do CPF gerada e gravada no .env"]="✓ ключ шифрування CPF створено й записано в .env"
+  ["✓ chave de cifra do CPF ativa no banco (contato com CPF é salvo cifrado)"]="✓ ключ шифрування CPF діє в базі даних (контакт із CPF зберігається зашифрованим)"
+  ["⚠ não consegui semear a chave de cifra do CPF no banco — o contato será salvo sem CPF até rodar update.sh de novo."]="⚠ не вдалося записати ключ шифрування CPF у базу — контакт зберігатиметься без CPF, доки ви знову не запустите update.sh."
+  ["  Agentes de IA que atendem no WhatsApp, dentro do seu CRM."]="  ШІ-агенти, які відповідають у WhatsApp просто у вашій CRM."
+  ["  Open-source · roda no seu servidor · os dados são seus."]="  Відкритий код · працює на вашому сервері · дані належать вам."
+  ["A instalação parou. Nada ficou pela metade sem conserto."]="Встановлення зупинено. Усе, що вже зроблено, можна виправити."
+  ["Como voltar atrás e recomeçar do zero:"]="Як відкотити все й почати з нуля:"
+  ["apaga a configuração digitada"]="видаляє введені налаштування"
+  ["derruba o que subiu"]="зупиняє все, що запущено"
+  ["começa de novo"]="починає спочатку"
+  ["apaga o marcador desta instalação"]="видаляє позначку цієї інсталяції"
+  ["⚠ Não consegui gravar o marcador desta instalação (arquivo .deskcomm-instalado). O CRM está no ar; numa arquitetura sem imagens publicadas, a atualização pode pedir uma VPS suportada até o marcador existir."]="⚠ Не вдалося записати позначку цієї інсталяції (файл .deskcomm-instalado). CRM працює; якщо для архітектури немає опублікованих образів, оновлення може вимагати підтримуваний VPS, доки позначки немає."
+  ["Se o schema chegou a ser aplicado e você quer o banco limpo de novo,"]="Якщо схему вже було застосовано і ви хочете знову чисту базу,"
+  ["abra o Supabase > SQL Editor e rode (ATENÇÃO: apaga todos os dados):"]="відкрийте Supabase > SQL Editor і виконайте (УВАГА: видаляє всі дані):"
+  ["Digite só o domínio, sem https:// — ex.: crm.suaempresa.com.br"]="Введіть лише домен, без https:// — напр.: crm.vashakompaniia.com.ua"
+  ["Digite só o domínio, sem barra nem caminho — ex.: crm.suaempresa.com.br"]="Введіть лише домен, без скісної риски та шляху — напр.: crm.vashakompaniia.com.ua"
+  ["Isso não parece um domínio (falta o ponto) — ex.: crm.suaempresa.com.br"]="Це не схоже на домен (бракує крапки) — напр.: crm.vashakompaniia.com.ua"
+  ["E-mail inválido — precisa ter @ e um domínio, ex.: voce@suaempresa.com.br"]="Некоректний e-mail — потрібні @ і домен, напр.: vy@vashakompaniia.com.ua"
+  ["Use um código de cor como #7a5cd6 — cerquilha e 6 dígitos —, ou Enter para a cor do sistema"]="Вкажіть код кольору на зразок #7a5cd6 — решітка і 6 знаків — або натисніть Enter, щоб узяти колір системи"
+  ["Escolha 1 (Português), 2 (Español), 3 (English), 4 (Français) ou 5 (Українська) — ou Enter para Português"]="Оберіть 1 (Português), 2 (Español), 3 (English), 4 (Français) або 5 (Українська) — чи натисніть Enter для португальської"
+  ["Cole a URL completa, começando com https:// — ex.: https://abcdefgh.supabase.co"]="Вставте повну URL-адресу, що починається з https:// — напр.: https://abcdefgh.supabase.co"
+  ["A URL precisa começar com https://. Na nuvem ela fica em Settings > API > Project URL (termina em .supabase.co); num Supabase próprio, é o endereço do seu servidor."]="URL має починатися з https://. У хмарі вона є в Settings > API > Project URL (закінчується на .supabase.co); для власного Supabase це адреса вашого сервера."
+  ["O modo single-server exige SUPABASE_INTERNAL_URL com http:// ou https:// para validar o Supabase local."]="Для режиму single-server потрібен SUPABASE_INTERNAL_URL з http:// або https://, щоб перевірити локальний Supabase."
+  ["Não consegui alcançar {1} — confira se o projeto existe, está ativo (projeto pausado não responde) e se o VPS tem internet."]="Не вдалося з'єднатися з {1} — перевірте, що проєкт існує й активний (призупинений проєкт не відповідає) і що на VPS є інтернет."
+  ["{1} respondeu (HTTP {2}), mas não é o Supabase: o serviço de login dele não atendeu em /auth/v1/verify. Confira o endereço (e a porta, se houver outro painel no servidor)."]="{1} відповів (HTTP {2}), але це не Supabase: його сервіс входу не відповів на /auth/v1/verify. Перевірте адресу (і порт, якщо на сервері є інша панель)."
+  ["Essa é a chave '{1}', e aqui eu preciso da '{2}'. Em Settings > API elas ficam uma embaixo da outra — confira qual copiou."]="Це ключ '{1}', а тут потрібен '{2}'. У Settings > API вони розташовані один під одним — перевірте, який ви скопіювали."
+  ["Essa chave é de OUTRO projeto Supabase ({1}), e a URL que você deu é do projeto {2}. Copie as duas do mesmo projeto."]="Цей ключ від ІНШОГО проєкту Supabase ({1}), а вказана URL — від проєкту {2}. Скопіюйте обидва з одного проєкту."
+  ["Isso não parece uma chave do Supabase (elas começam com 'eyJ' ou 'sb_'). Pegue em Settings > API."]="Це не схоже на ключ Supabase (вони починаються з 'eyJ' або 'sb_'). Візьміть його в Settings > API."
+  ["  ⚠ não consegui checar a chave online (sem resposta do Supabase); sigo com ela."]="  ⚠ не вдалося перевірити ключ онлайн (Supabase не відповів); продовжую з ним."
+  ["O Supabase recusou essa chave (resposta {1}). Confira se copiou a '{2}' inteira, sem espaço no fim."]="Supabase відхилив цей ключ (відповідь {1}). Перевірте, чи '{2}' скопійовано повністю, без пробілу в кінці."
+  ["Resposta inesperada do Supabase ao testar a chave ({1}). Confira a chave e o projeto."]="Неочікувана відповідь Supabase під час перевірки ключа ({1}). Перевірте ключ і проєкт."
+  ["A connection string começa com postgresql:// — copie em Settings > Database > Connection string, modo URI."]="Рядок підключення починається з postgresql:// — скопіюйте його в Settings > Database > Connection string, режим URI."
+  ["Você colou a string com o [YOUR-PASSWORD] no meio — troque isso pela senha do banco (a que você definiu ao criar o projeto)."]="Ви вставили рядок, у якому залишилося [YOUR-PASSWORD] — замініть це на пароль бази (той, що задали під час створення проєкту)."
+  ["Essa é a 'Direct connection' do Supabase — ela só existe em IPv6 e o VPS é IPv4, então nunca conecta."]="Це 'Direct connection' Supabase — вона працює лише через IPv6, а VPS має IPv4, тож з'єднання ніколи не буде."
+  ["Volte em Settings > Database e copie a do Session pooler (o host termina em .pooler.supabase.com)."]="Поверніться в Settings > Database і скопіюйте рядок Session pooler (хост закінчується на .pooler.supabase.com)."
+  ["Essa connection string é do projeto '{1}', mas a URL que você deu é do projeto '{2}'. Precisam ser o mesmo projeto."]="Цей рядок підключення від проєкту '{1}', а вказана URL — від проєкту '{2}'. Це має бути один і той самий проєкт."
+  ["Não consegui conectar no banco. O Postgres respondeu:"]="Не вдалося під'єднатися до бази. Відповідь Postgres:"
+  ["O Postgres recusou o certificado TLS: a cadeia dele não está na trust store desta máquina (SELF_SIGNED_CERT_IN_CHAIN)."]="Postgres відхилив TLS-сертифікат: його ланцюжка немає серед довірених на цій машині (SELF_SIGNED_CERT_IN_CHAIN)."
+  ["SUPABASE_SSL_ROOT_CERT já está declarada — confira se o arquivo é o prod-ca-2021.crt oficial do Supabase e se o hostname da connection string bate com o certificado."]="SUPABASE_SSL_ROOT_CERT уже вказано — перевірте, що файл — це офіційний prod-ca-2021.crt від Supabase і що ім'я хоста в рядку підключення збігається із сертифікатом."
+  ["Declare SUPABASE_SSL_ROOT_CERT no .env, apontando para a CA oficial do Supabase:"]="Вкажіть SUPABASE_SSL_ROOT_CERT в .env — шлях до офіційного CA Supabase:"
+  ["Quase sempre é a senha com caractere especial: na URL ela precisa ser codificada."]="Майже завжди причина — спеціальний символ у паролі: в URL його треба закодувати."
+  ["Troque  @ por %40   :  por %3A   /  por %2F   ?  por %3F   #  por %23"]="Замініть  @ на %40   :  на %3A   /  на %2F   ?  на %3F   #  на %23"
+  ["Senha do banco errada. É a senha do PROJETO (definida ao criá-lo), não a da sua conta Supabase."]="Неправильний пароль бази. Потрібен пароль ПРОЄКТУ (заданий під час створення), а не вашого облікового запису Supabase."
+  ["Dá pra redefinir em Settings > Database > Reset database password."]="Його можна змінити в Settings > Database > Reset database password."
+  ["Isso é o problema de IPv6: use a connection string do Session pooler, não a Direct connection."]="Це проблема з IPv6: використовуйте рядок підключення Session pooler, а не Direct connection."
+  ["A chave da Anthropic começa com 'sk-ant-'. Pegue em console.anthropic.com > API Keys."]="Ключ Anthropic починається з 'sk-ant-'. Візьміть його на console.anthropic.com > API Keys."
+  ["  ⚠ não consegui checar a chave online; sigo com ela."]="  ⚠ не вдалося перевірити ключ онлайн; продовжую з ним."
+  ["A Anthropic recusou essa chave (401). Confira se está ativa e se copiou inteira."]="Anthropic відхилив цей ключ (401). Перевірте, чи він активний і чи скопійований повністю."
+  ["  ⚠ a Anthropic respondeu {1} ao testar a chave; sigo com ela."]="  ⚠ під час перевірки ключа Anthropic відповів {1}; продовжую з ним."
+  ["A chave da OpenRouter começa com 'sk-or-'. Pegue em openrouter.ai/keys."]="Ключ OpenRouter починається з 'sk-or-'. Візьміть його на openrouter.ai/keys."
+  ["A OpenRouter recusou essa chave (401). Confira se está ativa e se copiou inteira."]="OpenRouter відхилив цей ключ (401). Перевірте, чи він активний і чи скопійований повністю."
+  ["  ⚠ a OpenRouter respondeu {1} ao testar a chave; sigo com ela."]="  ⚠ під час перевірки ключа OpenRouter відповів {1}; продовжую з ним."
+  ["A chave da OpenAI começa com 'sk-'. Pegue em platform.openai.com > API keys (ou deixe em branco)."]="Ключ OpenAI починається з 'sk-'. Візьміть його на platform.openai.com > API keys (або залиште поле порожнім)."
+  ["A OpenAI recusou essa chave (401). Confira se está ativa e se copiou inteira."]="OpenAI відхилив цей ключ (401). Перевірте, чи він активний і чи скопійований повністю."
+  ["  ⚠ a OpenAI respondeu {1} ao testar a chave; sigo com ela."]="  ⚠ під час перевірки ключа OpenAI відповів {1}; продовжую з ним."
+  ["Senha muito curta ({1} caracteres). Use pelo menos 8 — é a senha de admin do seu CRM."]="Надто короткий пароль (символів: {1}). Потрібно щонайменше 8 — це пароль адміністратора вашої CRM."
+  ["Falta {1} (modo --yes exige .env preenchido)."]="Немає {1} (для режиму --yes потрібен заповнений .env)."
+  ["A entrada terminou antes de eu receber {1}. Rode o instalador num terminal interativo."]="Введення завершилося, перш ніж надійшло значення {1}. Запустіть інсталятор в інтерактивному терміналі."
+  ["  Esse campo é obrigatório. (digite 'voltar' para refazer a pergunta anterior)"]="  Це поле обов'язкове. (введіть 'назад', щоб повернутися до попереднього запитання)"
+  ["  Esse valor parece ter sido colado 2x seguidas (o campo é secreto e não mostra o que você cola). Cole uma vez só."]="  Схоже, значення вставлено двічі поспіль (поле секретне й не показує вставлене). Вставте лише раз."
+  ["  (digite 'voltar' para refazer a pergunta anterior)"]="  (введіть 'назад', щоб повернутися до попереднього запитання)"
+  ["  ✓ recebido ({1} caracteres)"]="  ✓ отримано (символів: {1})"
+  ["⚠ Docker não está instalado — é o motor que roda o CRM."]="⚠ Docker не встановлено — саме на ньому працює CRM."
+  ["  Posso instalar agora? (S/n) "]="  Встановити зараз? (Т/н) "
+  ["  Instalando (get.docker.com — o instalador oficial). Leva 1-2 minutos…"]="  Встановлюю (get.docker.com — офіційний інсталятор). Це 1–2 хвилини…"
+  ["  Últimas linhas do instalador do Docker:"]="  Останні рядки інсталятора Docker:"
+  ["Não consegui instalar o Docker (log em {1}). Rode 'curl -fsSL https://get.docker.com | sh' e tente de novo."]="Не вдалося встановити Docker (журнал: {1}). Виконайте 'curl -fsSL https://get.docker.com | sh' і спробуйте ще раз."
+  ["Docker instalou mas não ficou no PATH. Reabra o terminal e rode de novo."]="Docker встановлено, але його немає в PATH. Відкрийте термінал заново й запустіть ще раз."
+  ["✓ Docker instalado"]="✓ Docker встановлено"
+  ["Sem Docker não dá para seguir. Instale com: curl -fsSL https://get.docker.com | sh"]="Без Docker продовжити неможливо. Встановіть його: curl -fsSL https://get.docker.com | sh"
+  ["'{1}' não encontrado. Instale antes de continuar."]="'{1}' не знайдено. Встановіть його, перш ніж продовжувати."
+  ["'docker compose' (v2) não encontrado."]="'docker compose' (v2) не знайдено."
+  ["O daemon do Docker não está rodando (ou seu usuário não tem permissão)."]="Служба Docker не працює (або ваш користувач не має прав)."
+  ["✓ docker, git, openssl, curl ok"]="✓ docker, git, openssl, curl — усе є"
+  ["⚠ Este servidor tem ~{1}MB de RAM. O CRM sobe, mas fica no limite:"]="⚠ На цьому сервері ~{1} МБ оперативної пам'яті. CRM запуститься, але на межі:"
+  ["  são 7 contêineres e o WhatsApp usa ~150MB por número conectado."]="  це 7 контейнерів, а WhatsApp бере ~150 МБ на кожен під'єднаний номер."
+  ["  Adicione swap antes de operar — ver docs/runbooks/waha-hostgator.md."]="  Додайте swap перед початком роботи — див. docs/runbooks/waha-hostgator.md."
+  ["✓ rodando dentro do repositório"]="✓ запущено всередині репозиторію"
+  ["✓ repositório em ./{1}"]="✓ репозиторій у ./{1}"
+  ["Clonando {1} ..."]="Клоную {1} ..."
+  ["Instalação interrompida para não derrubar o CRM que já está no ar nesta VPS."]="Встановлення перервано, щоб не зупинити CRM, яка вже працює на цьому VPS."
+  ["✓ .env existente carregado"]="✓ наявний .env завантажено"
+  ["✓ retomando: {1} resposta(s) guardadas da tentativa anterior"]="✓ продовжую: збережених відповідей з попередньої спроби — {1}"
+  ["  (para responder tudo de novo do zero: rm {1})"]="  (щоб відповісти на все заново: rm {1})"
+  ["  (o token do Supabase é de conta e nunca entra no rascunho: ele é perguntado de novo. Enter pula)"]="  (токен Supabase належить обліковому запису й ніколи не потрапляє в чернетку: його буде запитано знову. Enter — пропустити)"
+  ["  (as portas 80/443 já estão com esta instalação — seguindo)"]="  (порти 80/443 уже використовує ця інсталяція — продовжую)"
+  ["imagem"]="образ"
+  ["⚠ As portas {1} estão ocupadas, mas NENHUM contêiner as publica."]="⚠ Порти {1} зайняті, але ЖОДЕН контейнер їх не публікує."
+  ["  O único Traefik em modo host aqui é '{1}'{2}."]="  Єдиний Traefik у режимі host тут — '{1}'{2}."
+  ["  O único Traefik em modo host aqui é '{1}'{2},"]="  Єдиний Traefik у режимі host тут — '{1}'{2},"
+  ["  Em modo host o Docker não mostra as portas, então não consigo PROVAR que é ele"]="  У режимі host Docker не показує портів, тож ДОВЕСТИ, що ваш домен"
+  ["  quem atende o seu domínio — poderia ser um nginx/apache instalado no servidor."]="  обслуговує саме він, неможливо — це може бути nginx/apache на самому сервері."
+  ["  Se for ele, o CRM sai publicado por ele e tudo funciona."]="  Якщо це він, CRM буде опубліковано через нього і все працюватиме."
+  ["  Se não for, o site vai subir e não responder — sem erro nenhum na tela."]="  Якщо ні, сайт запуститься, але не відповідатиме — без жодної помилки на екрані."
+  ["  É o '{1}' que atende o seu site? (s/N) "]="  Ваш сайт обслуговує '{1}'? (т/Н) "
+  ["Ok, não vou arriscar. Descubra quem está com as portas 80/443 (ex.: 'ss -ltnp | grep :80')
+e, se for mesmo um Traefik, ponha REVERSE_PROXY=traefik no .env e rode de novo."]="Гаразд, ризикувати не буду. З'ясуйте, хто займає порти 80/443 (напр.: 'ss -ltnp | grep :80'),
+і якщо це справді Traefik, додайте REVERSE_PROXY=traefik в .env та запустіть ще раз."
+  ["✖ As portas {1} estão ocupadas, mas NENHUM contêiner as publica."]="✖ Порти {1} зайняті, але ЖОДЕН контейнер їх не публікує."
+  ["  e em modo host o Docker não mostra porta — não dá para provar que é ele quem atende."]="  а в режимі host Docker не показує портів — довести, що обслуговує саме він, неможливо."
+  ["  Publicar o CRM atrás do proxy errado instala 'com sucesso' um site que não responde,"]="  Якщо опублікувати CRM за чужим проксі, встановлення пройде 'успішно', а сайт не відповідатиме,"
+  ["  então em modo --yes eu paro aqui em vez de chutar."]="  тому в режимі --yes я зупиняюся тут, а не вгадую."
+  ["  É esse Traefik mesmo? Ponha no .env e rode de novo:"]="  Це саме той Traefik? Додайте в .env і запустіть ще раз:"
+  ["  Não é? Confira quem está com as portas: ss -ltnp | grep -E ':80|:443'"]="  Ні? Перевірте, хто займає порти: ss -ltnp | grep -E ':80|:443'"
+  ["Não consigo identificar com certeza o dono das portas {1} em modo --yes."]="У режимі --yes неможливо точно визначити, хто займає порти {1}."
+  ["⚠ Detectei um Traefik já rodando neste VPS (contêiner '{1}', ocupando 80/443)."]="⚠ На цьому VPS уже працює Traefik (контейнер '{1}', займає 80/443)."
+  ["  Vou publicar o CRM através dele em vez de subir um proxy próprio —"]="  CRM буде опубліковано через нього, без власного проксі —"
+  ["  desligar o Traefik quebraria o que a sua hospedagem instalou."]="  якщо вимкнути Traefik, зламається те, що встановив ваш хостинг."
+  ["✖ Já existe um DeskcommCRM NO AR nesta VPS, instalado em {1}."]="✖ На цьому VPS уже ПРАЦЮЄ DeskcommCRM, встановлений у {1}."
+  ["  Esta pasta ({1}) é outra cópia do repo. As duas se chamam"]="  Ця тека ({1}) — інша копія репозиторію. Обидві мають назву"
+  ["  DeskcommCRM, então o Docker dá às duas o MESMO nome de projeto"]="  DeskcommCRM, тому Docker дає їм ОДНАКОВУ назву проєкту"
+  ["  ('{1}') — e instalar aqui recriaria os contêineres daquela."]="  ('{1}') — і встановлення тут перестворило б контейнери тієї копії."
+  ["  Na prática: o CRM que está no ar passaria a rodar com o .env DESTA pasta"]="  На практиці: CRM, що зараз працює, запустилася б із .env ЦІЄЇ теки"
+  ["  (outro banco, outras chaves), e as conexões de WhatsApp cairiam."]="  (інша база, інші ключі), і підключення WhatsApp обірвалися б."
+  ["  Quer atualizar o que já existe? Use aquela pasta:"]="  Хочете оновити те, що вже є? Скористайтеся тією текою:"
+  ["  Quer mesmo uma SEGUNDA instalação nesta VPS? Ela precisa de nome de"]="  Справді потрібна ДРУГА інсталяція на цьому VPS? Їй потрібні власні"
+  ["  projeto e domínio próprios — ponha no .env desta pasta, antes de rodar:"]="  назва проєкту й домен — додайте їх у .env цієї теки перед запуском:"
+  ["Instalação interrompida para não derrubar o DeskcommCRM que está no ar em {1}."]="Встановлення перервано, щоб не зупинити DeskcommCRM, який працює в {1}."
+  ["✖ As portas {1} já estão ocupadas {2}."]="✖ Порти {1} уже зайняті {2}."
+  ["✖ A porta {1} já está ocupada {2}."]="✖ Порт {1} уже зайнятий {2}."
+  ["  O CRM precisa dessas duas portas para publicar o site com HTTPS. Subir um"]="  CRM потрібні ці два порти, щоб опублікувати сайт через HTTPS. Запустити"
+  ["  segundo proxy nelas não funciona: o Docker recusa e a instalação para."]="  на них другий проксі не вийде: Docker відмовить, і встановлення зупиниться."
+  ["  Como resolver, na ordem do mais provável:"]="  Як вирішити, від найімовірнішого:"
+  ["  1. Já é outro DeskcommCRM neste servidor? Então use aquele — entre na"]="  1. На цьому сервері вже є інший DeskcommCRM? Користуйтеся ним — зайдіть"
+  ["     pasta dele e rode: bash hostgator-setup-kit/update.sh"]="     у його теку й виконайте: bash hostgator-setup-kit/update.sh"
+  ["  2. Não usa mais o que está ocupando? Desligue e rode este instalador de novo:"]="  2. Те, що займає порти, вже не потрібне? Вимкніть його й запустіть інсталятор ще раз:"
+  ["       docker stop {1}"]="       docker stop {1}"
+  ["  3. Quer manter os dois no ar? Aí o CRM tem de sair por um proxy só, e isso"]="  3. Хочете залишити обидва? Тоді CRM має виходити через один спільний проксі,"
+  ["     é configuração manual — o kit automatiza esse caminho apenas para"]="     а це ручне налаштування — скрипт автоматизує його лише для"
+  ["     Traefik (ponha REVERSE_PROXY=traefik no .env)."]="     Traefik (додайте REVERSE_PROXY=traefik в .env)."
+  ["Libere as portas {1} (ou use a instalação que já existe) e rode de novo."]="Звільніть порти {1} (або скористайтеся наявною інсталяцією) і запустіть ще раз."
+  ["Libere a porta {1} (ou use a instalação que já existe) e rode de novo."]="Звільніть порт {1} (або скористайтеся наявною інсталяцією) і запустіть ще раз."
+  ["Criando o projeto Supabase automaticamente"]="Автоматично створюю проєкт Supabase"
+  ["Não consegui criar o projeto Supabase. Crie no painel e rode de novo sem SUPABASE_ACCESS_TOKEN."]="Не вдалося створити проєкт Supabase. Створіть його в панелі й запустіть ще раз без SUPABASE_ACCESS_TOKEN."
+  ["O provisionamento não devolveu as 4 credenciais. Crie o projeto no painel e rode de novo sem SUPABASE_ACCESS_TOKEN."]="Під час створення проєкту не отримано всіх 4 значень доступу. Створіть проєкт у панелі й запустіть ще раз без SUPABASE_ACCESS_TOKEN."
+  ["✓ Supabase pronto — as 4 credenciais entraram sozinhas"]="✓ Supabase готовий — усі 4 значення доступу підставлено автоматично"
+  ["Qual inteligência artificial vai atender seus clientes?"]="Який штучний інтелект відповідатиме вашим клієнтам?"
+  ["[1] OpenRouter  — uma chave, centenas de modelos de vários fabricantes."]="[1] OpenRouter  — один ключ, сотні моделей від різних виробників."
+  ["O caminho mais simples para experimentar. (openrouter.ai/keys)"]="Найпростіший спосіб спробувати. (openrouter.ai/keys)"
+  ["[2] Anthropic   — o Claude. É o que melhor segue instruções longas e usa"]="[2] Anthropic   — це Claude. Найкраще виконує довгі інструкції та користується"
+  ["as ferramentas do CRM. (console.anthropic.com)"]="інструментами CRM. (console.anthropic.com)"
+  ["[3] OpenAI      — o GPT. (platform.openai.com/api-keys)"]="[3] OpenAI      — це GPT. (platform.openai.com/api-keys)"
+  ["Dá para trocar depois, e por parte do sistema, em Agente de IA → Provedores."]="Згодом це можна змінити, зокрема для окремих частин системи: ШІ-агент → Провайдери."
+  ["Escolha (Enter = {1}): "]="Оберіть (Enter = {1}): "
+  ["Digite 1, 2 ou 3."]="Введіть 1, 2 або 3."
+  ["pelo contêiner '{1}'{2}"]="контейнером '{1}'{2}"
+  ["por um programa do próprio servidor"]="програмою самого сервера"
+  ["⚠ A versão {1} ainda não tem as três imagens publicadas."]="⚠ Для версії {1} ще не опубліковано всіх трьох образів."
+  ["mais recente"]="найновіша"
+  ["  Instalando pelo canal 'stable' (a última versão completa)."]="  Встановлюю з каналу 'stable' (остання повна версія)."
+  ["⚠ As imagens do worker e do agendador ainda não estão publicadas."]="⚠ Образи worker і планувальника ще не опубліковано."
+  ["  Elas serão construídas neste servidor — leva alguns minutos a mais."]="  Їх буде зібрано на цьому сервері — це на кілька хвилин довше."
+  ["  Rode 'bash hostgator-setup-kit/update.sh' quando a próxima versão sair."]="  Коли вийде наступна версія, виконайте 'bash hostgator-setup-kit/update.sh'."
+  ["⚠ Não consegui descobrir a última versão publicada (rede?)."]="⚠ Не вдалося дізнатися останню опубліковану версію (мережа?)."
+  ["  Instalando pelo canal 'latest'. Depois rode: bash hostgator-setup-kit/update.sh"]="  Встановлюю з каналу 'latest'. Потім виконайте: bash hostgator-setup-kit/update.sh"
+  ["✖ Não há release numérica completa para ARM64, ou a WAHA escolhida não oferece ARM64."]="✖ Немає повного нумерованого випуску для ARM64, або обраний WAHA не підтримує ARM64."
+  ["  Confira registry, visibilidade das quatro imagens e WAHA_IMAGE; depois repita."]="  Перевірте реєстр, видимість чотирьох образів і WAHA_IMAGE; потім повторіть."
+  ["Domínio do CRM (ex: crm.suaempresa.com.br)"]="Домен CRM (напр.: crm.vashakompaniia.com.ua)"
+  ["Seu e-mail (avisos de SSL)"]="Ваш e-mail (сповіщення про SSL)"
+  ["Imagem Docker do app"]="Docker-образ застосунку"
+  ["Supabase Project URL (Settings > API)"]="Supabase Project URL (Settings > API)"
+  ["Supabase anon key (Settings > API)"]="Supabase anon key (Settings > API)"
+  ["Supabase service_role key (Settings > API)"]="Supabase service_role key (Settings > API)"
+  ["Supabase connection string — Session pooler, modo URI (Settings > Database)"]="Рядок підключення Supabase — Session pooler, режим URI (Settings > Database)"
+  ["Token de acesso do Supabase — configura os links de e-mail (supabase.com/dashboard/account/tokens). NÃO fica salvo. Enter pula"]="Токен доступу Supabase — налаштовує посилання в листах (supabase.com/dashboard/account/tokens). НЕ зберігається. Enter — пропустити"
+  ["Chave da OpenRouter — a IA que atende (openrouter.ai/keys; Enter pula: dá para cadastrar depois pela tela, em IA › Credenciais)"]="Ключ OpenRouter — для ШІ, що відповідає клієнтам (openrouter.ai/keys; Enter — пропустити: можна додати згодом на екрані, ШІ › Облікові дані)"
+  ["Chave da OpenAI — a IA que atende (platform.openai.com/api-keys; Enter pula: dá para cadastrar depois pela tela, em IA › Credenciais)"]="Ключ OpenAI — для ШІ, що відповідає клієнтам (platform.openai.com/api-keys; Enter — пропустити: можна додати згодом на екрані, ШІ › Облікові дані)"
+  ["Chave da Anthropic — a IA que atende (console.anthropic.com; Enter pula: dá para cadastrar depois pela tela, em IA › Credenciais)"]="Ключ Anthropic — для ШІ, що відповідає клієнтам (console.anthropic.com; Enter — пропустити: можна додати згодом на екрані, ШІ › Облікові дані)"
+  ["Chave da OpenAI — para ouvir áudios; a base de conhecimento aceita OpenRouter (Enter pula: dá para cadastrar depois pela tela, em IA › Credenciais)"]="Ключ OpenAI — щоб розпізнавати аудіо; база знань працює і з OpenRouter (Enter — пропустити: можна додати згодом на екрані, ШІ › Облікові дані)"
+  ["E-mail do primeiro admin (dono)"]="E-mail першого адміністратора (власника)"
+  ["Senha do primeiro admin (mínimo 8 caracteres)"]="Пароль першого адміністратора (щонайменше 8 символів)"
+  ["Nome que aparece na interface (Enter para o padrão)"]="Назва, яку видно в інтерфейсі (Enter — стандартна)"
+  ["Idioma do sistema — 1) Português  2) Español  3) English  4) Français  5) Українська (Enter = Português)"]="Мова системи — 1) Português  2) Español  3) English  4) Français  5) Українська (Enter = Português)"
+  ["Cor da sua marca em hex, ex.: #7a5cd6 (Enter usa a cor do sistema)"]="Колір вашого бренду в hex, напр.: #7a5cd6 (Enter — колір системи)"
+  ["E-mail de suporte que SEUS clientes veem (Enter pula)"]="E-mail підтримки, який бачать ВАШІ клієнти (Enter — пропустити)"
+  ["Chave da Resend — envia convite e e-mail de LGPD (resend.com/api-keys; Enter pula: dá para configurar depois, em Admin → E-mail)"]="Ключ Resend — надсилає запрошення та листи LGPD (resend.com/api-keys; Enter — пропустити: можна налаштувати згодом, Admin → Ел. пошта)"
+  ["Remetente dos e-mails, de um domínio verificado na Resend (Enter pula)"]="Адреса відправника листів, з домену, підтвердженого в Resend (Enter — пропустити)"
+  ["Dica: em qualquer pergunta, digite 'voltar' para refazer a anterior."]="Порада: на будь-якому запитанні введіть 'назад', щоб повернутися до попереднього."
+  ["A chave da OpenAI é opcional, mas sem ela a IA não ouve áudio nem consulta a base de conhecimento."]="Ключ OpenAI необов'язковий, але без нього ШІ не розпізнає аудіо й не користується базою знань."
+  ["  Essa já é a primeira pergunta."]="  Це вже перше запитання."
+  ["Confira antes de eu escrever a configuração:"]="Перевірте, перш ніж я запишу налаштування:"
+  ["(vazio)"]="(порожньо)"
+  ["Está tudo certo? (Enter = continuar / número = corrigir): "]="Усе правильно? (Enter = далі / номер = виправити): "
+  ["Digite o número do item que quer corrigir, ou Enter para continuar."]="Введіть номер пункту, який треба виправити, або Enter, щоб продовжити."
+  ["Número fora da lista."]="Такого номера немає в списку."
+  ["✖ {1} inválido:"]="✖ {1} — некоректне значення:"
+  ["Corrija o .env e rode de novo."]="Виправте .env і запустіть ще раз."
+  ["✓ segredos prontos"]="✓ секрети готові"
+  ["  (o Traefik roda em modo host, então o CRM publica numa rede própria: {1})"]="  (Traefik працює в режимі host, тому CRM публікується у власній мережі: {1})"
+  ["O seu Traefik está em mais de uma rede Docker ({1}) e não sei por qual ele alcança os sites.
+Ponha TRAEFIK_NETWORK=<nome> no .env com a rede certa antes de tentar de novo."]="Ваш Traefik під'єднано до кількох мереж Docker ({1}), і невідомо, через яку він дістається сайтів.
+Додайте TRAEFIK_NETWORK=<назва> в .env із правильною мережею, а тоді спробуйте ще раз."
+  ["Não consegui descobrir a rede Docker do seu Traefik. Rode 'docker network ls',
+identifique a rede dele e ponha TRAEFIK_NETWORK=<nome> no .env antes de tentar de novo."]="Не вдалося визначити мережу Docker вашого Traefik. Виконайте 'docker network ls',
+знайдіть його мережу й додайте TRAEFIK_NETWORK=<назва> в .env, а тоді спробуйте ще раз."
+  ["  (entrypoints do seu Traefik: {1} para HTTP, {2} para HTTPS)"]="  (entrypoints вашого Traefik: {1} для HTTP, {2} для HTTPS)"
+  ["Telemetria de erros (opcional)"]="Телеметрія помилок (необов'язково)"
+  ["Podemos receber os relatórios de ERRO desta instalação (stack trace) para"]="Ми можемо отримувати звіти про ПОМИЛКИ цієї інсталяції (stack trace), щоб"
+  ["corrigir bugs que afetam todo mundo. CPF, telefone e e-mail são substituídos,"]="виправляти помилки, які заважають усім. CPF, телефон і e-mail замінюються,"
+  ["cabeçalhos sensíveis removidos e tokens de webhook/convite redigidos da URL."]="чутливі заголовки видаляються, а токени вебхуків і запрошень приховуються в URL."
+  ["Não há rastreamento de desempenho nem gravação contínua da sessão."]="Швидкодія не відстежується, і сеанс не записується постійно."
+  ["O relatório pode incluir uma gravação dos instantes antes do erro,"]="Звіт може містити запис кількох миттєвостей перед помилкою,"
+  ["com texto e mídia mascarados."]="де текст і медіа приховано."
+  ["Você pode mudar depois no .env, a qualquer momento."]="Це можна будь-коли змінити в .env."
+  ["  Enviar relatórios de erro anonimizados? (s/N) "]="  Надсилати знеособлені звіти про помилки? (т/Н) "
+  ["✓ Telemetria de erros ligada — obrigado, isso ajuda o projeto."]="✓ Телеметрію помилок увімкнено — дякуємо, це допомагає проєкту."
+  ["✓ Telemetria desligada — nada será enviado."]="✓ Телеметрію вимкнено — нічого не надсилатиметься."
+  ["Canal de recados (só para informar)"]="Канал записок (лише до відома)"
+  ["Este sistema tem um canal de recados de quem o mantém: avisos sobre o sistema"]="У цій системі є канал записок від її розробників: повідомлення про систему"
+  ["e oportunidades de parceiros (conteúdo comercial). Só quem administra vê."]="та пропозиції партнерів (комерційний вміст). Їх бачить лише адміністратор."
+  ["Quando ativo, ele baixa um arquivo de recados do GitHub (o pedido não leva"]="Коли канал активний, він завантажує файл записок із GitHub (запит не містить"
+  ["nome, conversa, cliente nem a versão) e só começa depois do aviso de estreia"]="ні імен, ні розмов, ні клієнтів, ні версії) і починає роботу лише після"
+  ["no topo da tela. Para desligar: Configurações › Recados, ou"]="першого сповіщення вгорі екрана. Щоб вимкнути: Налаштування › Записки або"
+  ["RECADOS_GERAL=desligado no .env."]="RECADOS_GERAL=desligado в .env."
+  ["Nesta versão o canal ainda não está ativo: não baixa nem mostra nada."]="У цій версії канал ще не активний: нічого не завантажує й не показує."
+  ["Escrevendo .env"]="Записую .env"
+  ["→ preservando {1} variável(is) que você acrescentou à mão"]="→ зберігаю змінні, які ви додали вручну: {1}"
+  ["⚠ APP_IMAGE está pinado por digest."]="⚠ APP_IMAGE закріплено за digest."
+  ["  O worker e o scheduler ficam em 'stable' — ajuste WORKER_IMAGE/SCHEDULER_IMAGE"]="  worker і scheduler залишаються на 'stable' — змініть WORKER_IMAGE/SCHEDULER_IMAGE"
+  ["  no .env se você precisa deles num digest específico também."]="  в .env, якщо їм теж потрібен певний digest."
+  ["✓ .env escrito (permissão 600)"]="✓ .env записано (права 600)"
+  ["Conferindo DNS de {1}"]="Перевіряю DNS для {1}"
+  ["✓ {1} → {2} (aponta pra este VPS)"]="✓ {1} → {2} (вказує на цей VPS)"
+  ["⚠ {1} resolve para '{2}' e o IP deste VPS é '{3}'."]="⚠ {1} вказує на '{2}', а IP цього VPS — '{3}'."
+  ["nada"]="нічого"
+  ["desconhecido"]="невідомо"
+  ["  O SSL (Let's Encrypt) só será emitido quando o A-record apontar pra cá."]="  SSL (Let's Encrypt) буде видано, лише коли A-запис вказуватиме сюди."
+  ["  No painel do seu domínio, crie um registro A apontando {1}"]="  У панелі свого домену створіть A-запис, щоб {1} вказував"
+  ["  para {1}. Costuma valer em poucos minutos."]="  на {1}. Зазвичай це починає діяти за кілька хвилин."
+  ["o IP deste servidor"]="IP цього сервера"
+  ["  Enter = conferir de novo"]="  Enter = перевірити ще раз"
+  ["  c     = continuar assim mesmo (o site sobe sem cadeado até o DNS valer)"]="  c     = продовжити все одно (сайт працюватиме без замка, доки DNS не запрацює)"
+  ["  s     = sair e voltar depois (o que você já respondeu fica guardado)"]="  s     = вийти й повернутися згодом (ваші відповіді збережено)"
+  ["  Seguindo sem o DNS pronto — lembre de apontar o A-record."]="  Продовжую без готового DNS — не забудьте налаштувати A-запис."
+  ["Ajuste o A-record de {1} para {2} e rode o instalador de novo."]="Спрямуйте A-запис {1} на {2} і запустіть інсталятор ще раз."
+  ["✓ {1} → {2} (agora aponta pra este VPS)"]="✓ {1} → {2} (тепер вказує на цей VPS)"
+  ["  Ainda não propagou. Dá pra esperar e tentar de novo."]="  Ще не оновилося. Можна зачекати й спробувати знову."
+  ["Aplicando o schema no Supabase (baseline.sql)"]="Застосовую схему в Supabase (baseline.sql)"
+  ["✓ extensões (vector, citext, pg_trgm) habilitadas no public"]="✓ розширення (vector, citext, pg_trgm) увімкнено в public"
+  ["⚠ não consegui habilitar as extensões — o schema pode falhar abaixo."]="⚠ не вдалося увімкнути розширення — далі схема може не застосуватися."
+  ["  Supabase próprio? Criar extensão exige o dono do banco: rode de novo com"]="  Власний Supabase? Створювати розширення може лише власник бази: запустіть ще раз із"
+  ["• schema já existe — re-aplicando em modo update (erros 'já existe' são esperados e ficam no log)"]="• схема вже існує — застосовую повторно в режимі оновлення (помилки 'вже існує' очікувані й залишаються в журналі)"
+  ["✓ schema re-aplicado (apêndice de migrations incluído)"]="✓ схему застосовано повторно (разом із додатком міграцій)"
+  ["⚠ Erros no banco que NÃO são os esperados (log completo: {1}):"]="⚠ НЕОЧІКУВАНІ помилки в базі (повний журнал: {1}):"
+  ["✓ schema aplicado (log: {1})"]="✓ схему застосовано (журнал: {1})"
+  ["baseline falhou num banco NOVO — o schema ficaria incompleto (sem RLS). Log completo: {1}
+     Se o erro fala em permissão: o baseline exige o DONO do banco. Num Supabase próprio,
+     rode de novo com SUPABASE_DB_ADMIN_URL='postgresql://<dono>:<senha>@<host>:5432/postgres'
+     — ela roda só o schema e NÃO é gravada no .env dos contêineres."]="baseline не застосувався на НОВІЙ базі — схема була б неповною (без RLS). Повний журнал: {1}
+     Якщо помилка про права доступу: baseline потребує ВЛАСНИКА бази. З власним Supabase
+     запустіть ще раз із SUPABASE_DB_ADMIN_URL='postgresql://<власник>:<пароль>@<хост>:5432/postgres'
+     — він застосовує лише схему й НЕ записується в .env контейнерів."
+  ["✓ verificação: {1} tabelas no schema public"]="✓ перевірка: таблиць у схемі public — {1}"
+  ["⚠ verificação: só {1} tabelas no schema public — confira {2}"]="⚠ перевірка: таблиць у схемі public лише {1} — перегляньте {2}"
+  ["⚠ supabase/baseline.sql não encontrado — pulei (aplique o schema manualmente)."]="⚠ supabase/baseline.sql не знайдено — пропущено (застосуйте схему вручну)."
+  ["FALTA UM PASSO, e ele é no painel do Supabase"]="ЗАЛИШИВСЯ ОДИН КРОК, і він у панелі Supabase"
+  ["Os e-mails de acesso (esqueci minha senha, confirmação de cadastro e"]="Листи доступу (забутий пароль, підтвердження реєстрації та"
+  ["aceite de convite) ainda não levam para este app. Sem este passo,"]="прийняття запрошення) ще не ведуть до цього застосунку. Без цього кроку"
+  ["ninguém consegue redefinir a própria senha."]="ніхто не зможе змінити власний пароль."
+  ["O que o passo automático encontrou:"]="Що виявив автоматичний крок:"
+  ["Em https://supabase.com/dashboard → seu projeto → Authentication →"]="На https://supabase.com/dashboard → ваш проєкт → Authentication →"
+  ["URL Configuration, preencha:"]="URL Configuration заповніть:"
+  ["Depois é só salvar — não precisa reiniciar nada aqui."]="Потім просто збережіть — тут нічого перезапускати не треба."
+  ["Para o instalador fazer isso sozinho da próxima vez, rode"]="Щоб наступного разу інсталятор зробив це сам, знову запустіть"
+  ["\`bash hostgator-setup-kit/install.sh\` de novo e informe o token de"]="\`bash hostgator-setup-kit/install.sh\` і вкажіть токен"
+  ["acesso quando ele perguntar (supabase.com/dashboard/account/tokens)."]="доступу, коли він запитає (supabase.com/dashboard/account/tokens)."
+  ["FALTA UM PASSO, no SEU Supabase"]="ЗАЛИШИВСЯ ОДИН КРОК, у ВАШОМУ Supabase"
+  ["Os e-mails de acesso (confirmar cadastro e redefinir senha) ainda saem no"]="Листи доступу (підтвердження реєстрації та зміна пароля) ще надсилаються за"
+  ["modelo padrão do GoTrue. O link desse modelo NÃO fecha a sessão quando o"]="стандартним шаблоном GoTrue. Посилання в ньому НЕ завершує вхід, коли"
+  ["clique vem do webmail — a conta é confirmada e a pessoa entra sem"]="його відкривають із вебпошти: обліковий запис підтверджено, але людина"
+  ["organização e sem menu."]="потрапляє в систему без організації та без меню."
+  ["Como o seu Supabase é próprio, não há painel na nuvem nem API para isto:"]="Оскільки Supabase ваш власний, для цього немає ні хмарної панелі, ні API:"
+  ["a configuração é por variável de ambiente do serviço \`auth\` (GoTrue)."]="налаштування робиться змінними середовища сервісу \`auth\` (GoTrue)."
+  ["Acrescente ao compose DELE — não a este:"]="Додайте до ЙОГО compose — не до цього:"
+  ["Tem de ser URL http(s)."]="Це має бути URL http(s)."
+  ["O GoTrue cola no fim do SITE_URL tudo o que não"]="GoTrue дописує в кінець SITE_URL усе, що не"
+  ["começa com \`http\` e busca por HTTP — um caminho de arquivo faz o cliente"]="починається з \`http\`, і запитує це через HTTP — через шлях до файлу клієнт"
+  ["receber a tela de login dentro do e-mail."]="отримає в листі сторінку входу."
+  ["Depois reinicie só o auth do seu Supabase e confira aqui com:"]="Потім перезапустіть лише auth свого Supabase і перевірте тут:"
+  ["A IA ainda não atende — falta cadastrar a chave"]="ШІ ще не відповідає — треба додати ключ"
+  ["Você deixou a chave de IA para depois, e o CRM está no ar sem ela. O que"]="Ви відклали ключ ШІ, і CRM працює без нього. Поки що не працює"
+  ["ainda não funciona é o agente: ele responde quando uma credencial existir."]="лише агент: він почне відповідати, коли з'являться облікові дані."
+  ["Quando tiver a chave da {1}, cadastre em:"]="Коли матимете ключ {1}, додайте його тут:"
+  ["A chave fica CIFRADA no banco — não precisa mexer no .env nem reiniciar nada."]="Ключ ЗАШИФРОВАНО в базі — не треба ні змінювати .env, ні щось перезапускати."
+  ["O envio de e-mail ainda não funciona"]="Надсилання листів ще не працює"
+  ["Você deixou a chave da Resend para depois e não preencheu um SMTP. O CRM"]="Ви відклали ключ Resend і не вказали SMTP. CRM працює;"
+  ["está no ar; o que não sai é o convite para a equipe e o e-mail com o PDF"]="не надсилаються лише запрошення для команди та лист із PDF"
+  ["de LGPD."]="за LGPD."
+  ["Para ligar, cadastre em Admin → E-mail o servidor SMTP próprio ou o"]="Щоб увімкнути, в Admin → Ел. пошта вкажіть власний SMTP-сервер або"
+  ["serviço externo (Resend). O que a tela salva fica CIFRADO no banco e"]="зовнішній сервіс (Resend). Збережене на екрані ЗАШИФРОВАНО в базі"
+  ["prevalece sobre o .env."]="й має перевагу над .env."
+  ["No SEU Supabase, os e-mails de acesso (senha, cadastro) também saem pelo"]="У ВАШОМУ Supabase листи доступу (пароль, реєстрація) теж надсилаються через"
+  ["SMTP do CRM. Depois de salvar na tela, rode:"]="SMTP цієї CRM. Збережіть налаштування на екрані й виконайте:"
+  ["✓ dono criado e promovido a super-admin"]="✓ власника створено й призначено адміністратором усієї системи"
+  ["Não consegui promover o admin. Confira a service_role key, a URL e a connection string do Supabase.
+     Este passo lê auth.users e escreve em public: num Supabase próprio ele precisa do dono do
+     banco — declare SUPABASE_DB_ADMIN_URL e rode de novo."]="Не вдалося призначити адміністратора. Перевірте service_role key, URL і рядок підключення Supabase.
+     Цей крок читає auth.users і пише в public: з власним Supabase потрібен власник
+     бази — вкажіть SUPABASE_DB_ADMIN_URL і запустіть ще раз."
+  ["Colocando o CRM no ar"]="Запускаю CRM"
+  ["Puxando a imagem e subindo os serviços"]="Завантажую образ і запускаю сервіси"
+  ["⚠ Não consegui puxar todas as imagens do registro."]="⚠ Не вдалося завантажити всі образи з реєстру."
+  ["  Sigo assim mesmo: o que faltar é construído aqui (mais lento, mesmo resultado)."]="  Продовжую: чого бракує, буде зібрано тут (повільніше, результат той самий)."
+  ["Não coloquei o CRM no ar: {1} A construção local segue fechada por padrão, e numa instalação não há versão anterior para onde voltar. Para construir as imagens aqui DE PROPÓSITO (mais lento, exige memória): {2}"]="CRM не запущено: {1} Локальне збирання типово вимкнено, а під час встановлення немає попередньої версії, до якої можна повернутися. Щоб НАВМИСНО зібрати образи тут (повільніше, потребує пам'яті): {2}"
+  ["a construção local foi desligada por você mesmo nesta execução (DESKCOMM_BUILD_LOCAL={1}), e o portão obedece — tire a variável ou troque o valor por 1 para construir de propósito."]="локальне збирання вимкнули ви самі в цьому запуску (DESKCOMM_BUILD_LOCAL={1}), і скрипт це виконує — приберіть змінну або задайте 1, щоб збирати навмисно."
+  ["o plugin buildx do Docker não está instalado nesta VPS, e é com ele que confiro se a versão {1} está publicada — sem ele a sonda falha nas quatro imagens e o veredito sai como 'registro fora', o diagnóstico errado para uma VPS cuja rede está boa. Instale o pacote {2} e rode este install.sh de novo."]="на цьому VPS не встановлено плагін Docker buildx, а саме ним перевіряється, чи опубліковано версію {1} — без нього перевірка всіх чотирьох образів зазнає невдачі й результат виглядає як 'реєстр недоступний', хоча з мережею VPS усе гаразд. Встановіть пакет {2} і запустіть цей install.sh ще раз."
+  ["o registro de imagens não respondeu para a versão {1} (DNS/rede, ou a tag ainda sem nenhuma imagem publicada — de fora os dois se parecem, e o kit não adivinha pelo texto do erro). Sem resposta do registro a construção aqui gastaria a memória desta VPS à toa, que é o defeito da #1955. Rode este install.sh de novo em alguns minutos."]="реєстр образів не відповів щодо версії {1} (DNS/мережа, або для цього тегу ще немає жодного опублікованого образу — ззовні це виглядає однаково, і скрипт не вгадує за текстом помилки). Без відповіді реєстру збирання тут даремно забрало б пам'ять цього VPS — саме цю ваду описано в #1955. Запустіть цей install.sh ще раз за кілька хвилин."
+  ["Não coloquei o CRM no ar: nem as imagens prontas desta versão nem a construção aqui funcionaram. O erro está logo acima; para reproduzir só a construção: {1}"]="CRM не запущено: не спрацювали ні готові образи цієї версії, ні збирання тут. Помилка — трохи вище; щоб повторити лише збирання: {1}"
+  ["✓ containers no ar"]="✓ контейнери запущено"
+  ["  (as três imagens desta versão foram construídas aqui nesta VPS: as prontas"]="  (три образи цієї версії зібрано тут, на цьому VPS: готові не підходять"
+  ["   não servem para a arquitetura dela. É mais lento e não precisa de nada manual.)"]="   для його архітектури. Це повільніше, але вручну нічого робити не треба.)"
+  ["Aguardando o app ficar saudável"]="Чекаю, доки застосунок буде готовий"
+  ["✓ app no ar e saudável"]="✓ застосунок працює справно"
+  ["⚠ os contêineres subiram, mas o app não respondeu que está saudável."]="⚠ контейнери запустилися, але застосунок не підтвердив, що працює справно."
+  ["  última resposta: {1}"]="  остання відповідь: {1}"
+  ["Semeando o catálogo de modelos de IA"]="Заповнюю каталог моделей ШІ"
+  ["✓ catálogo de modelos semeado"]="✓ каталог моделей заповнено"
+  ["⚠ não consegui semear o catálogo de modelos agora; o agendador tenta de novo às 04:15 UTC."]="⚠ зараз не вдалося заповнити каталог моделей; планувальник спробує ще раз о 04:15 UTC."
+  ["  detalhe: {1}"]="  подробиці: {1}"
+  ["Ativando as automações"]="Вмикаю автоматизації"
+  ["Quase lá — falta o app responder"]="Майже готово — застосунок ще не відповів"
+  ["A configuração está salva e os contêineres estão no ar. Você NÃO precisa"]="Налаштування збережено, контейнери працюють. Переробляти нічого НЕ"
+  ["refazer nada — falta o app dizer que está saudável."]="треба — лишилося, щоб застосунок підтвердив, що працює справно."
+  ["O motivo mais comum é uma chave faltando ou errada no .env. O log diz qual:"]="Найчастіша причина — відсутній або неправильний ключ у .env. Який саме, видно в журналі:"
+  ["procure por: [env] Falha de validação"]="шукайте: [env] Falha de validação"
+  ["Diagnóstico completo dos serviços:"]="Повна діагностика сервісів:"
+  ["Depois de corrigir o .env, é só subir de novo (nada é perdido):"]="Коли виправите .env, просто запустіть знову (нічого не втратиться):"
+  ["Travou? Leve o log para a comunidade — tem gente que já passou por isso:"]="Не виходить? Покажіть журнал у спільноті — дехто з цим уже стикався:"
+  ["Quase lá — falta o cadeado (HTTPS) do seu domínio"]="Майже готово — бракує замка (HTTPS) для вашого домену"
+  ["refazer nada — o certificado de {1} ainda não saiu."]="треба — сертифікат для {1} ще не видано."
+  ["Isso leva alguns minutos depois que o domínio aponta para esta VPS."]="Це триває кілька хвилин після того, як домен почне вказувати на цей VPS."
+  ["Espere alguns minutos e confira (o certo é responder 307):"]="Зачекайте кілька хвилин і перевірте (правильна відповідь — 307):"
+  ["Quando der 307, rode de novo o mesmo comando de instalação: ele confere"]="Коли буде 307, запустіть ту саму команду встановлення ще раз: вона перевірить,"
+  ["o que falta e termina, sem apagar nada."]="чого бракує, і завершить роботу, нічого не видаляючи."
+  ["  Telemetria: DESLIGADA — nenhum relatório de erro sai desta instalação."]="  Телеметрія: ВИМКНЕНО — жоден звіт про помилку не залишає цю інсталяцію."
+  ["  Para ligar, ponha SENTRY_DSN=comunidade (ou o seu DSN) no .env e rode: {1}"]="  Щоб увімкнути, додайте SENTRY_DSN=comunidade (або свій DSN) в .env і виконайте: {1}"
+  ["  Telemetria: LIGADA — só relatórios de erro anonimizados vão ao Sentry do"]="  Телеметрія: УВІМКНЕНО — у Sentry проєкту надходять лише знеособлені звіти"
+  ["  projeto. Para desligar, ponha SENTRY_DSN='off' no .env e rode: {1}"]="  про помилки. Щоб вимкнути, додайте SENTRY_DSN='off' в .env і виконайте: {1}"
+  ["Instalação concluída!"]="Встановлення завершено!"
+  ["Acesse:"]="Відкрийте:"
+  ["(o SSL leva ~1min pra emitir no primeiro acesso)"]="(під час першого відкриття SSL видається ~1 хв)"
+  ["Faça login com:"]="Увійдіть із такими даними:"
+  ["e-mail:"]="e-mail:"
+  ["senha:"]="пароль:"
+  ["(a que você definiu)"]="(той, який ви задали)"
+  ["(a que você definiu ou a de OWNER_PASSWORD no .env da pasta do CRM)"]="(той, який ви задали, або з OWNER_PASSWORD в .env у теці CRM)"
+  ["Conecte o WhatsApp (2º passo do onboarding):"]="Підключіть WhatsApp (2-й крок початкового налаштування):"
+  ["Deixe o WhatsApp JÁ ABERTO em Configurações → Aparelhos conectados"]="ЗАЗДАЛЕГІДЬ відкрийте WhatsApp у розділі Налаштування → Пов'язані пристрої,"
+  ["antes de abrir a tela — o QR code vale só uns minutos. Se expirar,"]="перш ніж відкривати екран: QR-код діє лише кілька хвилин. Якщо він застаріє,"
+  ["o próprio CRM tem o botão \"Gerar novo QR Code\"."]="у самій CRM є кнопка \"Створити новий QR-код\"."
+  ["A verificação em duas etapas é OPCIONAL: quem quiser liga em"]="Двоетапна перевірка НЕОБОВ'ЯЗКОВА: за бажанням її вмикають у"
+  ["Configurações → Segurança (guarde os códigos de recuperação)."]="Налаштування → Безпека (збережіть коди відновлення)."
+  ["Perdeu o celular?"]="Втратили телефон?"
+  ["A comunidade"]="Спільнота"
+  ["É gratuita: dúvidas, o que outras pessoas montaram e quem roda este CRM:"]="Безкоштовно: запитання, приклади інших людей і ті, хто користується цією CRM:"
+  ["Comunidade paga do criador do projeto: {1}"]="Платна спільнота автора проєкту: {1}"
+  ["Comandos úteis:"]="Корисні команди:"
+  ["ver logs:"]="журнали:"
+  ["reiniciar:"]="перезапустити:"
+  ["atualizar:"]="оновити:"
+  ["backup:"]="резервна копія:"
+  ["trocar config:"]="змінити налаштування:"
+  ["(mostra tudo o que você respondeu e deixa corrigir por número)"]="(показує всі ваші відповіді й дає виправити їх за номером)"
+  ["recomeçar:"]="почати заново:"
+  ["(derruba tudo; depois rode o install.sh de novo)"]="(зупиняє все; потім знову запустіть install.sh)"
+  ["Uma ajuda de 10 segundos"]="Допомога на 10 секунд"
+  ["O DeskcommCRM é gratuito e aberto. Quando o CRM abrir aí, deixe uma"]="DeskcommCRM безкоштовний і відкритий. Коли CRM відкриється, поставте"
+  ["estrela no GitHub: abra o link abaixo, entre na sua conta (criar é"]="зірку на GitHub: відкрийте посилання нижче, увійдіть у свій обліковий запис"
+  ["grátis) e clique em ☆ Star, no topo da página."]="(створити його можна безкоштовно) і натисніть ☆ Star угорі сторінки."
+  ["A estrela faz o projeto aparecer para mais gente. Não muda nada na"]="Завдяки зірці про проєкт дізнається більше людей. Вона нічого не змінює"
+  ["sua instalação e não custa nada."]="у вашій інсталяції й нічого не коштує."
+  ["Verificando dependências"]="Перевіряю залежності"
+  ["Localizando o projeto"]="Шукаю проєкт"
+  ["Configuração"]="Налаштування"
+  ["Gerando segredos"]="Створюю секрети"
+  ["Criando o primeiro admin ({1})"]="Створюю першого адміністратора ({1})"
+  ["Fase"]="Етап"
+  ["Preparando o servidor"]="Готую сервер"
+  ["Suas informações"]="Ваші дані"
+  ["Banco de dados e domínio"]="База даних і домен"
+  ["conferindo"]="перевіряю"
+  ["desconhecida"]="невідома"
+  ["anterior"]="попередня"
+  ["Conferindo a rota pública do Supabase no Traefik"]="Перевіряю публічний маршрут Supabase у Traefik"
+  ["✓ a rota pública /auth/v1/* chega ao GoTrue do Supabase (o Traefik está publicando as APIs)"]="✓ публічний маршрут /auth/v1/* веде до GoTrue Supabase (Traefik публікує API)"
+  ["Não sei sondar a rota pública do Supabase sem a URL do domínio e a anon key. Confira NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY no .env."]="Неможливо перевірити публічний маршрут Supabase без URL домену та anon key. Перевірте NEXT_PUBLIC_SUPABASE_URL і NEXT_PUBLIC_SUPABASE_ANON_KEY в .env."
+  ["A rota pública do Supabase não pegou no Traefik: {1} devolveu {2}, e quem respondeu foi o CRM, não o GoTrue do Supabase. As etiquetas de /auth/v1/* não chegaram ao Envoy (issue #2099) — sem elas a instalação termina verde e o login só falha no primeiro acesso. Confira REVERSE_PROXY=traefik no .env e as etiquetas de hostgator-setup-kit/supabase-single-server.override.yml, e rode a instalação de novo."]="Публічний маршрут Supabase не запрацював у Traefik: {1} повернув {2}, і відповіла CRM, а не GoTrue Supabase. Мітки /auth/v1/* не дійшли до Envoy (issue #2099) — без них встановлення завершується успішно, а вхід не працює вже з першої спроби. Перевірте REVERSE_PROXY=traefik в .env і мітки в hostgator-setup-kit/supabase-single-server.override.yml, а тоді запустіть встановлення ще раз."
+  ["Não consegui provar a rota pública do Supabase: {1} devolveu {2}, e o esperado era 200 do GoTrue. A instalação segue, porque isso costuma ser o domínio ainda sem certificado/DNS. Se o login falhar, pode ser a rota do Supabase no Traefik que não pegou (issue #2099): confira REVERSE_PROXY=traefik no .env, o cadeado de {3} e as etiquetas de hostgator-setup-kit/supabase-single-server.override.yml."]="Не вдалося підтвердити публічний маршрут Supabase: {1} повернув {2}, а очікувалося 200 від GoTrue. Встановлення триває, бо зазвичай це означає, що домен ще не має сертифіката або DNS. Якщо вхід не працюватиме, можливо, не запрацював маршрут Supabase у Traefik (issue #2099): перевірте REVERSE_PROXY=traefik в .env, замок {3} і мітки в hostgator-setup-kit/supabase-single-server.override.yml."
+  ["  ⚠ Não converti o consentimento de telemetria: não consigo escrever no .env. Confira a permissão do arquivo e rode a atualização de novo."]="  ⚠ Згоду на телеметрію не перенесено: немає доступу на запис до .env. Перевірте права на файл і запустіть оновлення ще раз."
+  ["  ⚠ Não converti o consentimento de telemetria no .env; a telemetria segue como estava. Para converter à mão: SENTRY_DSN=comunidade."]="  ⚠ Згоду на телеметрію в .env не перенесено; телеметрія залишається, як була. Щоб перенести вручну: SENTRY_DSN=comunidade."
+  ["✓ consentimento de telemetria preservado: o .env passou de SENTRY_DSN vazio para SENTRY_DSN=comunidade (vazio agora significa desligado; vale no próximo reinício do app)"]="✓ згоду на телеметрію збережено: в .env порожній SENTRY_DSN замінено на SENTRY_DSN=comunidade (порожнє значення тепер означає «вимкнено»; діє після наступного перезапуску застосунку)"
+  ["⚠ O download das imagens da versão {1} falhou na primeira tentativa."]="⚠ Перша спроба завантажити образи версії {1} не вдалася."
+  ["  Queda passageira de rede é comum: vou tentar UMA vez mais (o CRM segue no ar)."]="  Короткі збої мережі трапляються: спробую ЩЕ раз (CRM далі працює)."
+  ["✓ O download passou na segunda tentativa — nada será construído aqui por causa dele."]="✓ З другої спроби завантажено — через це тут нічого не збиратиметься."
+  ["⚠ Não consegui baixar todas as imagens da versão {1} (nem na segunda tentativa)."]="⚠ Не вдалося завантажити всі образи версії {1} (навіть з другої спроби)."
+  ["  A do app veio; o que faltar é construído aqui (mais lento, mesmo resultado)."]="  Образ app отримано; чого бракує, буде зібрано тут (повільніше, результат той самий)."
+  ["  A construção leva a versão e a revisão junto (#5196): não é imagem anônima."]="  Під час збирання вказуються версія та ревізія (#5196): образ не буде анонімним."
+  ["⚠ Não consegui baixar a imagem do APP na versão {1} (nem na segunda tentativa)."]="⚠ Не вдалося завантажити образ APP версії {1} (навіть з другої спроби)."
+  ["  Causas comuns: a versão ainda está publicando, ou o pacote está privado no GHCR."]="  Можливі причини: версія ще публікується або пакет у GHCR закритий."
+)
 fi
 
 # t <texto-modelo-em-pt-BR> [valor-de-{1}] [valor-de-{2}]…
-# Devolve o texto pronto: em es quando IDIOMA_CLI=es E existe tradução na
+# Devolve o texto pronto: em es ou uk quando IDIOMA_CLI pede E existe tradução na
 # tabela; em pt-BR em qualquer outro caso — padrão do kit, e também a rede de
 # segurança de uma mensagem nova ainda sem entrada na tabela (nunca uma tela
 # em branco por falta de tradução).
@@ -600,6 +1106,8 @@ t() {
   local texto="$chave"
   if [ -n "$chave" ] && [ "$IDIOMA_CLI" = "es" ] && [ "$_I18N_TABELA" = "1" ] && [ "${_ES[$chave]+isset}" = "isset" ]; then
     texto="${_ES[$chave]}"
+  elif [ -n "$chave" ] && [ "$IDIOMA_CLI" = "uk" ] && [ "$_I18N_TABELA" = "1" ] && [ "${_UK[$chave]+isset}" = "isset" ]; then
+    texto="${_UK[$chave]}"
   fi
   local i arg n=$#
   for ((i = 1; i <= n; i++)); do
@@ -614,7 +1122,7 @@ t() {
 }
 
 # Lê DESKCOMM_IDIOMA_CLI de um .env SEM executá-lo (nunca `source`): só a linha
-# exata da chave e só os dois valores válidos. Devolve 1 se não achar.
+# exata da chave e só os três valores válidos. Devolve 1 se não achar.
 _i18n_idioma_do_env() {
   local arq="$1" linha val
   [ -f "$arq" ] || return 1
@@ -625,20 +1133,25 @@ _i18n_idioma_do_env() {
   val="${linha#DESKCOMM_IDIOMA_CLI=}"; val="${val%$'\r'}"
   val="${val#\"}"; val="${val%\"}"; val="${val#\'}"; val="${val%\'}"
   case "$val" in
-    pt-BR | es) printf '%s' "$val" ;;
+    pt-BR | es | uk) printf '%s' "$val" ;;
     *) return 1 ;;
   esac
 }
 
-# Em bash sem a tabela (< 4.4) o espanhol não existe. Avisa, em português e em
-# espanhol e no stderr, só a quem o pediu (variável ou .env) ou a quem seria
+# Em bash sem a tabela (< 4.4) só existe o português. Avisa, em português, em
+# espanhol (e em ucraniano, a quem o pediu) e no stderr, só a quem o pediu (variável ou .env) ou a quem seria
 # perguntado; quem não pediu nada segue em português sem ruído novo.
 _i18n_avisar_bash_antigo() {
-  local pediu=0
-  [ "${DESKCOMM_IDIOMA_CLI:-}" = "es" ] && pediu=1
-  [ "$(_i18n_idioma_do_env ./.env || _i18n_idioma_do_env "${REPO_DIR:-deskcommcrm}/.env" || true)" = "es" ] && pediu=1
+  local pediu=0 escolhido
+  escolhido="${DESKCOMM_IDIOMA_CLI:-}"
+  [ -n "$escolhido" ] || escolhido="$(_i18n_idioma_do_env ./.env || _i18n_idioma_do_env "${REPO_DIR:-deskcommcrm}/.env" || true)"
+  case "$escolhido" in es | uk) pediu=1 ;; esac
   if [ "${NONINTERACTIVE:-0}" != "1" ] && [ -t 0 ]; then pediu=1; fi
   [ "$pediu" = "1" ] || return 0
+  if [ "$escolhido" = "uk" ]; then
+    printf '%s\n' "Увага: для української потрібен bash 4.4 або новіший; встановлення триватиме португальською." >&2
+    return 0
+  fi
   printf '%s\n' "Aviso: bash ${BASH_VERSION%%[( ]*} — o espanhol exige bash 4.4 ou superior; a instalação segue em português." >&2
   printf '%s\n' "Aviso: el español requiere bash 4.4 o superior; la instalación seguirá en portugués." >&2
 }
@@ -646,7 +1159,7 @@ _i18n_avisar_bash_antigo() {
 # Decide o idioma da CLI — o primeiro passo do install.sh, antes de qualquer
 # outra saída, para o resto da instalação já nascer no idioma escolhido.
 # Ordem, e a primeira que responder vence:
-#   1. DESKCOMM_IDIOMA_CLI (pt-BR ou es) no ambiente — escolha explícita, também
+#   1. DESKCOMM_IDIOMA_CLI (pt-BR, es ou uk) no ambiente — escolha explícita, também
 #      para quem roda com --yes ou fora de terminal;
 #   2. a linha guardada no .env de uma execução anterior (o da pasta atual ou o
 #      de $REPO_DIR): a instalação NÃO pergunta de novo, e uma reexecução com
@@ -660,7 +1173,7 @@ perguntar_idioma_cli() {
     return 0
   fi
   case "${DESKCOMM_IDIOMA_CLI:-}" in
-    pt-BR | es) IDIOMA_CLI="$DESKCOMM_IDIOMA_CLI"; return 0 ;;
+    pt-BR | es | uk) IDIOMA_CLI="$DESKCOMM_IDIOMA_CLI"; return 0 ;;
   esac
   salvo="$(_i18n_idioma_do_env ./.env || _i18n_idioma_do_env "${REPO_DIR:-deskcommcrm}/.env" || true)"
   if [ -n "$salvo" ]; then
@@ -669,13 +1182,15 @@ perguntar_idioma_cli() {
   [ "${NONINTERACTIVE:-0}" = "1" ] && return 0
   [ -t 0 ] || return 0
   local resp
-  printf '%s\n' "Idioma da instalação / Idioma de la instalación:"
+  printf '%s\n' "Idioma da instalação / Idioma de la instalación / Мова встановлення:"
   printf '%s\n' "  1) Português"
   printf '%s\n' "  2) Español"
-  printf '%s' "Escolha 1 ou 2 (Enter = 1) / Elige 1 o 2 (Enter = 1): "
+  printf '%s\n' "  3) Українська"
+  printf '%s' "Escolha / Elige / Оберіть 1, 2, 3 (Enter = 1): "
   read -r resp || resp=""
   case "$resp" in
     2 | es | Es | ES | español | Español) IDIOMA_CLI=es ;;
+    3 | uk | Uk | UK | українська | Українська) IDIOMA_CLI=uk ;;
     *) IDIOMA_CLI=pt-BR ;;
   esac
   export DESKCOMM_IDIOMA_CLI="$IDIOMA_CLI"

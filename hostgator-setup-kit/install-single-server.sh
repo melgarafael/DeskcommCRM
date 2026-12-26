@@ -67,13 +67,14 @@ validar_dominio() {
 
 # A escolha do idioma → o código que o produto reconhece. A tabela é a MESMA do
 # `install.sh` (`codigo_do_idioma` de lá): os códigos são os do registro
-# (`pt-BR`, `es`, `en`, `fr`), e quem acrescentar idioma acrescenta nas duas pontas.
-codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|4|pt-BR|es|en|fr> → pt-BR|es|en|fr
+# (`pt-BR`, `es`, `en`, `fr`, `uk`), e quem acrescentar idioma acrescenta nas duas pontas.
+codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|4|5|pt-BR|es|en|fr|uk> → pt-BR|es|en|fr|uk
   case "$1" in
     ''|1|pt-BR) printf 'pt-BR' ;;
     2|es)       printf 'es' ;;
     3|en)       printf 'en' ;;
     4|fr)       printf 'fr' ;;
+    5|uk)       printf 'uk' ;;
     *) return 1 ;;
   esac
 }
@@ -180,7 +181,7 @@ if [[ -z "$idioma_do_ambiente" && -f "$ROOT_DIR/.env" ]]; then
   idioma_do_ambiente="$(ler_env "$ROOT_DIR/.env" APP_LOCALE)"
 fi
 if [[ -z "$idioma_do_ambiente" ]]; then
-  printf 'Idioma do sistema — 1) Português  2) Español  3) English  4) Français (Enter = Português): ' >&2
+  printf 'Idioma do sistema — 1) Português  2) Español  3) English  4) Français  5) Українська (Enter = Português): ' >&2
   read -r idioma_do_ambiente || true
 fi
 APP_LOCALE="$(codigo_do_idioma "${idioma_do_ambiente:-}")" || APP_LOCALE="pt-BR"
@@ -437,6 +438,7 @@ fi
 # vivem separados (este arquivo é shell, com saída em ASCII), e é o teste de
 # shell que cobra o porquê nos dois.
 load_env "$app_env"
+sincronizar_limite_de_tentativas_do_gotrue
 if sincronizar_smtp_do_gotrue; then
   dc_supabase up -d --no-deps auth
   aviso_email="O e-mail de acesso (senha, cadastro) sai pelo SMTP configurado no CRM."

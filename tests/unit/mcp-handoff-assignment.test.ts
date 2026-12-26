@@ -20,6 +20,7 @@ import { assertServiceBoundarySupabase, beginServiceAtOrigin } from "@/lib/atend
 import { logger } from "@/lib/logger";
 import { crmRequestHumanHandoff } from "@/lib/mcp/tools/handoff";
 import type { McpContext } from "@/lib/mcp/types";
+import { getQueuePosition } from "@/lib/routing/queue";
 
 vi.mock("@/lib/ai/handoff/orchestrator", () => ({ triggerHandoff: vi.fn() }));
 // O atendimento de verdade, com as duas funções observáveis: só o caso que as
@@ -52,6 +53,8 @@ interface StubState {
   /** atendentes em attendant_availability (is_available=true). */
   attendants: Array<{ user_id: string; capacity: number; schedule: unknown }>;
   queuePositionCount: number;
+  /** A leitura da posição na fila (a contagem em `conversations`) responde com erro. */
+  erroDaPosicao?: { message: string; code?: string };
   allowed?: string[];
   claimResult?: string;
   /** O que `fn_request_channel_routing` devolve como erro (a entrada na fila não conclui). */
@@ -115,12 +118,13 @@ function makeSupabaseStub(state: StubState) {
         return Promise.resolve({ data: null, error: null }); // crm_leads lookup
       },
       then: (resolve: (v: unknown) => unknown) => {
-        let result: { data?: unknown; count?: number; error: { message: string } | null } = { data: [], error: null };
+        let result: { data?: unknown; count?: number | null; error: { message: string } | null } = { data: [], error: null };
         if (table === "user_organizations") result = { data: state.attendants.map(a => ({ user_id: a.user_id })), error: null };
         else if (table === "channel_routing_responsibles") result = { data: (state.allowed ?? []).map(user_id => ({ user_id })), error: null };
         else if (table === "conversations" && state.updates.length) result = { data: [{ id: CONV_ID }], error: null };
         if (table === "attendant_availability") result = { data: state.attendants, error: null };
         else if (table === "conversations" && q.count) result = { count: state.queuePositionCount, error: null };
+        if (table === "conversations" && q.count && state.erroDaPosicao) result = { data: null, count: null, error: state.erroDaPosicao };
         if (table === "attendant_availability" && state.erroDosElegiveis) result = { data: null, error: state.erroDosElegiveis };
         if (table === "conversations" && state.updates.length && !q.count) {
           if (state.erroDoKind) result = { data: null, error: state.erroDoKind };
@@ -688,5 +692,91 @@ describe("crm_request_human_handoff · o contexto para quem assume", () => {
       next_action: string;
     };
     expect(r.next_action).toContain("Não foi possível avisar o cliente");
+  });
+});
+
+/**
+ * A POSIÇÃO NA FILA É LIDA COM A CONVERSA JÁ NA FILA.
+ *
+ * Dois caminhos chegam a essa leitura: o motor da passagem mandou a conversa
+ * para a distribuição do canal, ou esta ferramenta a pôs na fila depois da
+ * escolha de quem recebe. Nos dois, a leitura que responde com erro vai ao log,
+ * com o `request_id`, e a resposta segue a de fila, com `position: null`; a
+ * leitura que responde com a contagem devolve o número.
+ */
+describe("crm_request_human_handoff · a leitura da posição na fila", () => {
+  const DETALHE = "detalhe-sentinela do teste 9a3f, linha 5";
+
+  type RespostaDeFila = {
+    handoff_recorded: boolean;
+    assigned_to: string | null;
+    queued: boolean;
+    position: number | null;
+  };
+
+  /** Cada caminho: o nome, o preparo (devolve o estado do banco) e as funções do banco que a ferramenta chama. */
+  const CAMINHOS: Array<[string, () => Partial<StubState>, string[]]> = [
+    [
+      "o motor da passagem mandou a conversa para a distribuição do canal",
+      () => {
+        vi.mocked(triggerHandoff).mockResolvedValueOnce({
+          triggered: true,
+          reason: "requested_human",
+          entrega: { entregue: true, user_id: null, motivo: "fallback_rodizio", descartes: [] },
+        });
+        return {};
+      },
+      [],
+    ],
+    [
+      "a ferramenta pôs a conversa na fila depois da escolha de quem recebe",
+      () => ({ attendants: [] }),
+      ["fn_request_channel_routing"],
+    ],
+  ];
+
+  describe.each(CAMINHOS)("%s", (_caminho, preparar, funcoesChamadas) => {
+    it("leitura da posição com erro: a resposta é a de fila, com position null, e a causa fica no log", async () => {
+      const state = stubState({ ...preparar(), erroDaPosicao: { message: DETALHE, code: "57014" } });
+
+      const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(state))) as RespostaDeFila;
+
+      expect(r).toMatchObject({ handoff_recorded: true, assigned_to: null, queued: true, position: null });
+      expect(JSON.stringify(r)).not.toContain(DETALHE);
+      expect(state.rpcCalls.map((c) => c.fn)).toEqual(funcoesChamadas);
+      expect(vi.mocked(logger.error)).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(logger.error)).toHaveBeenCalledWith("[mcp] a ferramenta não concluiu", {
+        onde: "crm_request_human_handoff.posicao",
+        organization_id: ORG_ID,
+        request_id: "req",
+        error: DETALHE,
+        code: "57014",
+      });
+    });
+
+    it.each([1, 4])("CONTROLE: leitura que responde %i devolve esse número em position, sem linha de falha", async (posicao) => {
+      const state = stubState({ ...preparar(), queuePositionCount: posicao });
+
+      const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(state))) as RespostaDeFila;
+
+      expect(r).toMatchObject({ handoff_recorded: true, assigned_to: null, queued: true, position: posicao });
+      expect(state.rpcCalls.map((c) => c.fn)).toEqual(funcoesChamadas);
+      expect(vi.mocked(logger.error)).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("getQueuePosition · a leitura da posição", () => {
+  const ler = (estado: Partial<StubState>) =>
+    getQueuePosition(makeSupabaseStub(stubState(estado)) as never, ORG_ID, null, new Date());
+
+  it("leitura com erro: lança o erro da leitura", async () => {
+    const erro = { message: "detalhe-sentinela do teste 9a3f, linha 9", code: "57014" };
+
+    await expect(ler({ erroDaPosicao: erro })).rejects.toBe(erro);
+  });
+
+  it.each([1, 4])("CONTROLE: leitura que responde %i devolve esse número", async (posicao) => {
+    await expect(ler({ queuePositionCount: posicao })).resolves.toBe(posicao);
   });
 });

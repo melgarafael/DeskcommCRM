@@ -48,7 +48,13 @@ const ORG_ID = "22222222-4516-4222-8222-222222222222";
 const USER_ID = "11111111-4516-4111-8111-111111111111";
 const CHAVE = "33333333-4516-4333-8333-333333333333";
 
-const FAKE_ADMIN_CLIENT = { admin: true } as never;
+/** A guarda por endereço (`lib/api/recurso-pessoal.ts`) lê a linha antes da rota: ela existe e não é pessoal. */
+const LINHA_COMUM = {
+  select: () => LINHA_COMUM,
+  eq: () => LINHA_COMUM,
+  maybeSingle: async () => ({ data: { id: "linha" }, error: null }),
+};
+const FAKE_ADMIN_CLIENT = { admin: true, from: () => LINHA_COMUM } as never;
 const FAKE_SESSION_CLIENT = { session: true } as never;
 
 function tokenOk(scopes: string[]): void {

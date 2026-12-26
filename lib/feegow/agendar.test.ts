@@ -287,11 +287,12 @@ describe("Feegow 4783 com receptor fictício", () => {
     const turno = {
       recibos: efeitos.recibosDeAgendamento(),
       geracaoDaAgenda: efeitos.geracaoDeAgendamento(),
+      todaEscritaComprovada: efeitos.todaEscritaDaAgendaComprovada(),
       temEvidenciaComercial: false,
       agora: new Date(),
     };
     const escopo = { organizationId: id.org, contactId: id.contato };
-    const pool = { query: vi.fn() } as never;
+    const pool = { query: vi.fn(async () => ({ rows: [] })) } as never;
     await expect(lerAgendaDaRevisao(ctx.supabase, pool, escopo, turno)).resolves.toMatchObject({
       evidencias: [{ fonte: "feegow", data: dia, horario, protocolo_feegow: 173 }],
     });

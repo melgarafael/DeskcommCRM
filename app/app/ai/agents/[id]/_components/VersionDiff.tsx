@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { useT } from "@/hooks/i18n/useT";
 import type { AgentVersionRow } from "@/hooks/ai/useAgentVersions";
 import { callbacksHabilitados } from "@/lib/followup/callback-policy";
+import { gatilhoComparavel, textoEstavel } from "@/lib/ai/agents/mesmo-rascunho";
 
 interface Props {
   versionA: AgentVersionRow; // mais antiga / base
@@ -23,6 +24,8 @@ interface Props {
 type DiffLine = { kind: "ctx" | "add" | "del"; text: string };
 
 function diffLines(a: string, b: string): DiffLine[] {
+  // Texto vazio não tem linha nenhuma (a primeira publicação): tudo entra.
+  if (a === "") return b.split("\n").map((text): DiffLine => ({ kind: "add", text }));
   const A = a.split("\n");
   const B = b.split("\n");
   const m = A.length;
@@ -123,7 +126,12 @@ export function VersionDiff({ versionA, versionB }: Props) {
   const callbackEnabledB = callbacksHabilitados(versionB.followup);
   const callbackEnabledChanged = callbackEnabledA !== callbackEnabledB;
   const fields = buildFieldChanges(versionA, versionB);
-  const lines = diffLines(versionA.system_prompt ?? "", versionB.system_prompt ?? "");
+  // O gatilho é um conjunto de ajustes: aqui só se diz que mudou, pela MESMA régua
+  // da caixa de publicar (`gatilhoComparavel`) — lista do público vazia e ausente
+  // são iguais, e as duas telas não discordam sobre as mesmas versões.
+  const gatilhoMudou =
+    textoEstavel(gatilhoComparavel(versionA.trigger_config)) !==
+    textoEstavel(gatilhoComparavel(versionB.trigger_config));
 
   return (
     <div className="flex flex-col gap-4">
@@ -134,9 +142,9 @@ export function VersionDiff({ versionA, versionB }: Props) {
       </div>
 
       <Section title={t("Configuração")}>
-        {fields.length === 0 ? (
+        {fields.length === 0 && !gatilhoMudou ? (
           <p className="text-xs text-muted-foreground">{t("Sem mudanças.")}</p>
-        ) : (
+        ) : fields.length === 0 ? null : (
           // `overflow-x-auto` isolado: campos como `channel_session_id`
           // (uuid, monoespaçado) em 3 colunas passavam da largura de um
           // celular pequeno sem isso.
@@ -161,6 +169,11 @@ export function VersionDiff({ versionA, versionB }: Props) {
             </table>
           </div>
         )}
+        {gatilhoMudou ? (
+          <p className="text-xs" data-testid="diff-gatilho">
+            {t("Quando ele entra em ação")}: {t("alterado")}
+          </p>
+        ) : null}
       </Section>
 
       <Section title={t("Tools")}>
@@ -230,25 +243,37 @@ export function VersionDiff({ versionA, versionB }: Props) {
       </Section>
 
       <Section title={t("System prompt")}>
-        <pre className="max-h-96 overflow-auto rounded-md border border-border/60 bg-muted/30 p-2 font-mono text-xs leading-relaxed">
-          {lines.map((l, idx) => {
-            const cls =
-              l.kind === "add"
-                ? "block bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                : l.kind === "del"
-                  ? "block bg-destructive/10 text-destructive"
-                  : "block";
-            const prefix = l.kind === "add" ? "+ " : l.kind === "del" ? "- " : "  ";
-            return (
-              <span key={idx} className={cls}>
-                {prefix}
-                {l.text || " "}
-              </span>
-            );
-          })}
-        </pre>
+        <DiffDoTexto antes={versionA.system_prompt ?? ""} depois={versionB.system_prompt ?? ""} />
       </Section>
     </div>
+  );
+}
+
+/**
+ * As instruções comparadas linha a linha. Exportado porque a caixa de publicar
+ * mostra a MESMA comparação do Histórico — duas implementações divergiriam no
+ * primeiro ajuste.
+ */
+export function DiffDoTexto({ antes, depois }: { antes: string; depois: string }) {
+  const lines = diffLines(antes, depois);
+  return (
+    <pre className="max-h-96 overflow-auto rounded-md border border-border/60 bg-muted/30 p-2 font-mono text-xs leading-relaxed">
+      {lines.map((l, idx) => {
+        const cls =
+          l.kind === "add"
+            ? "block bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+            : l.kind === "del"
+              ? "block bg-destructive/10 text-destructive"
+              : "block";
+        const prefix = l.kind === "add" ? "+ " : l.kind === "del" ? "- " : "  ";
+        return (
+          <span key={idx} className={cls}>
+            {prefix}
+            {l.text || " "}
+          </span>
+        );
+      })}
+    </pre>
   );
 }
 
@@ -263,19 +288,20 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Pills({
+/** Exportado para a caixa de publicar; lá o rótulo do campo já diz do que se trata. */
+export function Pills({
   label,
   tone,
   items,
 }: {
-  label: string;
+  label?: string;
   tone: "add" | "del";
   items: string[];
 }) {
   if (items.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="text-xs text-muted-foreground">{label}:</span>
+      {label ? <span className="text-xs text-muted-foreground">{label}:</span> : null}
       {items.map((id) => (
         <Badge
           key={id}

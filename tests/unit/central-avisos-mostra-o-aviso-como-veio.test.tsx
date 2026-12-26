@@ -114,6 +114,31 @@ describe("Central de avisos: o dado sai como veio", () => {
   });
 });
 
+describe("Central de avisos: os mais antigos", () => {
+  const botao = () => screen.queryByRole("button", { name: "ES:Buscar avisos mais antigos" });
+
+  it("há mais por examinar: a tela não afirma que não há aviso, e o botão amplia a busca", () => {
+    lista([], { data: { items: [], open_count: 0, open_count_parcial: true, mais_antigos: true } });
+    render(<AgentInboxList canResolve />);
+
+    expect(screen.queryByText("ES:Nenhum aviso em aberto")).toBeNull();
+    expect(screen.getByRole("tab", { name: /\(0\+\)/ })).toBeVisible();
+    fireEvent.click(botao()!);
+    expect(useAgentInbox).toHaveBeenLastCalledWith("open", 2);
+    fireEvent.click(botao()!);
+    fireEvent.click(botao()!);
+    expect(useAgentInbox).toHaveBeenLastCalledWith("open", 8);
+    expect(botao(), "a rota recusa alcance maior que 8").toBeNull();
+  });
+
+  it("tudo examinado: não há botão", () => {
+    lista([]);
+    render(<AgentInboxList canResolve />);
+    expect(screen.getByText("ES:Nenhum aviso em aberto")).toBeVisible();
+    expect(botao()).toBeNull();
+  });
+});
+
 describe("Central de avisos: resolver todos de uma vez", () => {
   it("o botão aparece na aba Abertos para quem pode resolver e dispara uma chamada só", () => {
     render(<AgentInboxList canResolve />);

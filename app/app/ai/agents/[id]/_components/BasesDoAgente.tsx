@@ -20,7 +20,8 @@
  *     escrito.
  *  3. **Mostra o material que ainda não foi preparado.** Marcar um material que
  *     não virou trecho nenhum é uma promessa que não se cumpre — ele aparece na
- *     lista e o agente não acha nada nele.
+ *     lista e o agente não acha nada nele. Na Leitura direta isso só vale para o
+ *     que ela não abre sozinha: FAQ com pares e arquivo guardado ela lê (#7022).
  *  4. **Devolve à tela o material ARQUIVADO que ficou marcado (issue #774).**
  *     O vínculo material-agente não pode travar o ARQUIVAMENTO: quem arquiva está
  *     certo, e é a tela do agente que precisa se adaptar. Antes, o acervo chegava
@@ -60,6 +61,11 @@ export interface MaterialDoAcervo {
    * o contrário esconderia material de quem não manda a coluna.
    */
   is_active?: boolean;
+  /**
+   * A Leitura direta abre este material sem preparo (`leitura-sem-preparo.ts`).
+   * AUSENTE quer dizer "não sei", e aí o aviso de falta de preparo continua.
+   */
+  lido_sem_preparo?: boolean;
 }
 
 interface Props {
@@ -174,7 +180,12 @@ export function BasesDoAgente({
   // pedir que o dono consertasse uma decisão dele mesmo.
   const ativos = materiais.filter((m) => m.is_active !== false);
   const arquivadosMarcados = visiveis.filter((m) => m.is_active === false);
-  const semPreparo = ativos.filter((m) => marcados.has(m.id) && (m.chunks_count ?? 0) === 0);
+  const semPreparo = ativos.filter(
+    (m) =>
+      marcados.has(m.id) &&
+      (m.chunks_count ?? 0) === 0 &&
+      !(modo === "leitura_direta" && m.lido_sem_preparo === true),
+  );
   const acervoTodoDeFora = ativos.length > 0 && value.length === 0;
 
   function desmarcarArquivados(): void {

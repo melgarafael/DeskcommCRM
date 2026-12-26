@@ -4918,6 +4918,17 @@ contato, inclusive os que chegaram sem rastreio. A jornada automatizada
 (`tests/e2e/paineis-de-origem-e-vendas.spec.ts`) confere o valor de um ganho, a conversão,
 o filtro de origem e a continuidade até a ficha do contato.
 
+### Painel de vendas: o cartão "Taxa de fechamento" (PR 7006)
+
+Capturas de dezembro de 2026, de uma rodada de prova pela tela feita em outra sessão (não refeita nesta), com dados fictícios: período de 01/12/2026 a 24/12/2026 no filtro, cinco vendas de "Cliente da Ana" entre 3 e 17 de dezembro (nas capturas em português) e três negócios perdidos (o "3 perdidos" do cartão).
+
+- Em português, /app/vendas mostra o cartão "Taxa de fechamento 62,5%" com "5 ganhos · 3 perdidos" e o subtítulo "...o ticket médio e a taxa de fechamento — os negócios ganhos no funil" (`evidence/painel-taxa-de-fechamento/01-vendas-pt.png`).
+- Em português, a busca (⌘K) por "taxa de fechamento" acha Vendas, com a descrição "Quanto você vendeu, o ticket médio e a taxa de fechamento, com o gráfico do período." (`evidence/painel-taxa-de-fechamento/02-busca-pt.png`).
+- Em espanhol, o cartão é "Tasa de cierre 62,5 %" com "5 ganados · 3 perdidos" e o subtítulo diz "la tasa de cierre" (`evidence/painel-taxa-de-fechamento/03-vendas-es.png`).
+- Em espanhol, a busca (⌘K) por "tasa de cierre" acha Ventas, com a descrição equivalente (`evidence/painel-taxa-de-fechamento/04-busca-es.png`).
+
+Não mostram a tela do Google Ads, que tem a sua própria "Taxa de ganho": é outra conta (ganhos ÷ negócios atribuídos, abertos inclusive), diferente da do painel de Vendas (ganhos ÷ (ganhos + perdidos)). Por serem contas diferentes, em espanhol a do Google Ads passa a se chamar "Tasa de éxito", e não "Tasa de cierre" (coberto por `tests/unit/painel-de-vendas-fala-taxa-de-fechamento.test.ts`).
+
 ### Nova proposta: negócio antigo, rascunho existente e descarte
 
 Prova de 11 de dezembro de 2026, com a versão compilada do app e Supabase local (cenário de 486 negócios).
@@ -5020,3 +5031,37 @@ sobre um Supabase local novo do `supabase/baseline.sql`, sem chave de IA e com 2
 | J80.3 | Período sem uso | P2 | O cartão mostra 0 | o mesmo teste |
 
 **Não provado pela tela:** o build de produção e uma chamada real de IA.
+
+## J81 — Memória da IA: aprovar ou descartar a anotação do agente `[P1]` (2026-12-23)
+
+Tela: IA › Memória, como gerente. A anotação nasce pendente (`crm_save_org_memory`) e nenhum agente a lê antes da aprovação; um administrador da empresa pode desligar essa espera.
+
+| Caso | O quê | Prioridade | Esperado | Cobertura |
+|---|---|---|---|---|
+| J81.1 | O agente anota uma regra | P1 | Fica em "Aguardando aprovação" e a Central ganha um aviso com o botão "Revisar anotações" | `tests/unit/memoria-anotacao-pendente.test.ts` |
+| J81.2 | Aprovar | P1 | A anotação vai para Aprendizados e passa a ser lida pelos agentes | o mesmo teste; `tests/unit/memoria-anotacao-pendente-na-tela.test.tsx` |
+| J81.3 | Descartar | P1 | Vai para os arquivados e nenhum agente a lê | os mesmos testes |
+| J81.4 | Decidir a última pendente | P2 | O aviso da Central se resolve sozinho | `tests/unit/memoria-anotacao-pendente.test.ts` |
+| J81.5 | O administrador desliga "Aprovar as anotações do agente antes de valerem" | P1 | A anotação nova vale na hora, sem aviso na Central; a pendente continua pendente e a ativa continua ativa | `tests/unit/memoria-anotacao-pendente.test.ts`; `app/actions/settings/definirAprovacaoDasAnotacoes.test.ts` |
+| J81.6 | O gerente abre a tela | P2 | Vê se a opção está ligada ou desligada, sem o interruptor | `tests/unit/memoria-limite-da-pagina.test.tsx` |
+| J81.7 | Arquivar uma anotação ativa do agente | P1 | A linha tem o selo "anotado pelo agente" e o botão Arquivar | `tests/unit/memoria-anotacao-pendente-na-tela.test.tsx` |
+
+**Não provado pela tela:** a jornada inteira no navegador, com um agente real anotando.
+
+## J82 — Publicar o agente vendo o que muda, e ser avisado do rascunho que um aplicativo salvou `[P1]` (2026-12-23)
+
+Tela: Agente de IA › o agente › **Publicar vN**. A caixa de confirmação mostrava só quantos caracteres o texto ganhou ou
+perdeu; passa a mostrar o que muda entre a versão publicada e o rascunho (o texto linha a linha, e cada ajuste com o rótulo
+do formulário). E a publicação confere, no servidor, que o rascunho ainda é o que a caixa mostrou.
+
+| Caso | O quê | Prioridade | Prova | Onde |
+|---|---|---|---|---|
+| J82.1 | Publicar um rascunho que mudou o texto e um ajuste | P1 | A caixa mostra a linha que entrou (`+ …`) e "Ver as fotos que o cliente envia: Ligado → Desligado"; nenhuma contagem de caracteres, nenhum nome de coluna; a caixa cabe na janela (medido) | spec `tests/e2e/publicar-mostra-o-que-mudou.spec.ts` · componente: `tests/unit/caixa-de-publicar-mostra-o-que-mudou.test.tsx` |
+| J82.2 | Primeira publicação | P1 | O texto inteiro aparece como entrando | a mesma spec; o mesmo teste |
+| J82.3 | Rascunho igual à versão publicada | P2 | "Este rascunho é igual à versão publicada: publicar não muda o atendimento." | só no componente |
+| J82.4 | O rascunho é regravado com a caixa aberta (outra aba, outra pessoa, um aplicativo conectado) | P0 | Confirmar não publica; a caixa fica aberta, avisa "O rascunho mudou…", passa a mostrar o conteúdo novo, e o formulário atrás dela também; o segundo confirmar publica o conteúdo novo | a mesma spec · `tests/unit/publica-se-o-que-foi-visto-na-caixa.test.tsx`, `tests/unit/publicar-pela-tela-confere-o-que-foi-visto.test.ts`, `lib/ai/agents/edicao.test.ts` |
+| J82.5 | Um aplicativo conectado (por token ou pelo servidor MCP) salva um rascunho | P1 | Aviso na Central com o nome do agente e o botão "Revisar agente", que abre a tela dele; salvar de novo o mesmo rascunho não abre outro aviso; salvar pela tela não avisa | `tests/unit/aviso-de-rascunho-por-aplicativo.test.ts` |
+
+**Provado pela tela** no build de produção, sobre um banco aplicado do `baseline.sql` (prova no PR #6968): J82.1, J82.2, J82.3 e J82.4,
+a caixa em 1280 px e em 375 px, item arquivado ou apagado que saiu do rascunho aparecendo pelo nome, e a J82.5 com um token de aplicativo
+real (um aviso só para vários salvamentos). A spec passa no head e falha na `main`. **Não provado:** lista longa de mudanças.

@@ -8,7 +8,14 @@ import { randomInt, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
-import { esperarARevelacaoNasCargas, test, expect, type Page, type TestInfo } from "./helpers/test";
+import {
+  esperarARevelacao,
+  esperarARevelacaoNasCargas,
+  test,
+  expect,
+  type Page,
+  type TestInfo,
+} from "./helpers/test";
 import { credenciaisSupabaseDeTeste } from "../../scripts/lib/env-de-teste";
 import { escolherDiaDesenhado, irParaASemanaSeguinte } from "./helpers/agenda-semana-integra";
 import { enviarTextoFixoPendente } from "../../lib/followup/enviar-texto-fixo";
@@ -484,6 +491,7 @@ test.describe("datas do compromisso seguem idioma e fuso próprios", () => {
         const reload = page.waitForEvent("load");
         await page.getByTestId("idioma-es").click();
         await reload;
+        await esperarARevelacao(page);
         await expect(page.getByTestId("seletor-de-idioma")).toHaveText("ES");
         await detail(page, id, "Consulta atravessa meia-noite");
         await expect(page.getByTestId("compromisso-horario")).toHaveText(

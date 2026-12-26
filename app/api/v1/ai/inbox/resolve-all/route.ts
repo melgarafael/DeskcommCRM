@@ -32,12 +32,18 @@ import { randomUUID } from "node:crypto";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { lerAvisosEmJanelas } from "@/lib/ai/avisos-em-janelas";
 import { avisoVisivelPara, PAPEL_MINIMO_DA_CENTRAL } from "@/lib/ai/inbox-destino";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { buscaEmLotes } from "@/lib/supabase/em-lotes";
+import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
+
+/** Até 5.100 avisos examinados por clique, do mais recente para o mais antigo. */
+const JANELAS_DO_LOTE = 17;
 
 export async function POST(): Promise<Response> {
   const supportDenied = await requireSupportWrite();
@@ -55,23 +61,39 @@ export async function POST(): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { user: authUser, org } = authz;
 
+  // Só o que ESTA pessoa vê: a sessão lê os abertos (a policy segue o destinatário e o
+  // que o aviso aponta), e o servidor grava exatamente esses.
+  const sessao = await createClient();
+  const admin = createAdminClient();
+  const abertos = await lerAvisosEmJanelas<{ id: string }>(
+    { sessao, admin },
+    { orgId: org.orgId, userId: authUser.id, status: "open" },
+    { colunas: "id", janelas: JANELAS_DO_LOTE },
+  );
+  if (abertos.erro) {
+    return fail("internal_error", t("Falha ao resolver os avisos."), 500, { requestId });
+  }
+
   // Service role bypassa RLS: o filtro por organização é EXPLÍCITO e vem da org
   // ativa resolvida do cookie, nunca do corpo. Sem ele o update alcançaria os
   // avisos de todos os tenants da instalação.
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("agent_inbox_items")
-    .update({ status: "resolved" })
-    .eq("organization_id", org.orgId)
-    // Só o que ESTA pessoa vê: o aviso pessoal do colega (0689) não é dela para resolver.
-    .or(avisoVisivelPara(authUser.id))
-    .eq("status", "open")
-    .select("id");
+  const { data, error } = await buscaEmLotes<{ id: string }>(
+    abertos.linhas.map((l) => l.id),
+    (lote) =>
+      admin
+        .from("agent_inbox_items")
+        .update({ status: "resolved" })
+        .eq("organization_id", org.orgId)
+        .or(avisoVisivelPara(authUser.id))
+        .eq("status", "open")
+        .in("id", lote)
+        .select("id"),
+  );
   if (error) {
     return fail("internal_error", t("Falha ao resolver os avisos."), 500, { requestId });
   }
 
-  const count = data?.length ?? 0;
+  const count = data.length;
   if (count > 0) {
     await audit({
       action: "ai.inbox_item_status_changed",

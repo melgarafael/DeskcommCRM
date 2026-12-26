@@ -65,6 +65,7 @@ export const AUDIT_ACTIONS = [
   "auth.mfa_device_trusted",
   "auth.mfa_trusted_devices_forgotten",
   "auth.recovery_code_used",
+  "auth.recovery_code_failed",
   "nuvemshop.connected",
   "nuvemshop.disconnected",
   "nuvemshop.oauth_failed",
@@ -1781,6 +1782,9 @@ export const AUDIT_ACTIONS = [
   // O admin mudou o limite em tokens acima do qual a tela Memória da IA avisa
   // que a memória pesa (`settings.memoria_da_ia`); metadata com o anterior e o novo.
   "ai.org_memory_weight_limit_updated",
+  // O admin escolheu se a anotação do agente espera aprovação antes de valer
+  // (`settings.memoria_da_ia`); metadata com o anterior e o novo.
+  "ai.org_memory_note_approval_updated",
   // Telefones extras da ficha (Spec 31, B2). Código próprio, e não
   // `contact.phone_added`, que é o evento de "a ficha vazia ganhou o principal"
   // e tem consumidores próprios. O metadata leva ids, tipo e WhatsApp, nunca o
@@ -1993,6 +1997,18 @@ export const AUDIT_ACTIONS = [
   // organização que perdeu a loja, só com ids (`resource_id` é a integração;
   // metadata `store_id`). A trava do `store/redact` lê esta linha.
   "nuvemshop.store_released_to_other_org",
+  // #6464, saída 2 — o revendedor marcou a comissão de uma indicadora num mês
+  // e moeda como paga. Metadata: indicadora, competência (AAAA-MM), valor em
+  // centavos, moeda e dia do pagamento; o `resource_id` é o id da linha em
+  // `indicacao_repasses`. Só o caminho que CRIA a linha audita — repetir o
+  // mesmo mês devolve a existente sem duplicar.
+  "cobranca.indicacao_paga",
+  // #6464, saída 2 — o revendedor estornou um repasse lançado errado. A linha
+  // original NÃO é apagada: ganha `estornado_em`/`estornado_por`. Metadata: a
+  // indicadora, competência, valor, moeda e dia do pagamento originais; o
+  // `resource_id` é o id da linha estornada. Repetir o estorno não audita de
+  // novo.
+  "cobranca.indicacao_estornada",
   // Uma pessoa (admin) recusou um pedido LGPD que nada tinha executado (#6680).
   // `resource_id` é o pedido; metadata `refused_reason` (texto de quem recusou),
   // `request_type` e `status_anterior`.

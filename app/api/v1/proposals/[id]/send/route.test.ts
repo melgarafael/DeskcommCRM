@@ -25,6 +25,12 @@ vi.mock("node:dns/promises", () => {
   return { lookup, default: { lookup } };
 });
 
+/** O download da imagem: só a conexão é dublada, a guarda é a real. */
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const PNG_EMBUTIDO = `data:image/png;base64,${Buffer.from(PNG).toString("base64")}`;
+const saida = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/automation/outbound-fetch", () => ({ fetchNoEnderecoConferido: saida }));
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mocks: Record<string, any> = vi.hoisted(() => ({
   requireRole: vi.fn(),
@@ -53,6 +59,8 @@ vi.mock("@/lib/propostas/porta", () => ({ sePropostasDesligadas: vi.fn(async () 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: mocks.requireRole }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: mocks.requireSupportWrite }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.createAdminClient }));
+// A sessão lê a mesma proposta: a visibilidade dela é da policy, medida no invariante.
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => mocks.createAdminClient() }));
 vi.mock("@/lib/automation/janela-do-canal", () => ({ adiarAteAJanelaAbrir: mocks.adiarAteAJanelaAbrir }));
 vi.mock("@/lib/automation/throttle", () => ({ checkDailyLimit: mocks.checkDailyLimit, espacarEnvio: mocks.espacarEnvio }));
 vi.mock("@/lib/propostas/numeracao", () => ({ alocarNumero: mocks.alocarNumero }));
@@ -119,6 +127,8 @@ interface MundoOpts {
   leadIdNulo?: boolean;
   /** O negócio já tem venda registrada (`valor_pelas_vendas = true`, #5254). */
   leadComVenda?: boolean;
+  /** `crm_leads.currency` do negócio; `null` = coluna vazia. Default: BRL. */
+  moedaDoNegocio?: string | null;
 }
 
 interface Proposta {
@@ -198,7 +208,11 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
     };
   }
 
-  const lead = { id: LEAD_ID, contact_id: CONTACT_ID, value_cents: 100000 };
+  const lead = {
+    id: LEAD_ID, contact_id: CONTACT_ID, value_cents: 100000,
+    currency: opts.moedaDoNegocio === undefined ? "BRL" : opts.moedaDoNegocio,
+    valor_pelas_vendas: opts.leadComVenda ?? false,
+  };
   const contato = { id: CONTACT_ID, name: "Cliente", display_name: "Cliente", email: "cli@test.com", phone_number: "5511" };
   const conversa = {
     id: CONVERSA_ID,
@@ -392,10 +406,14 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
       }
       if (tabela === "crm_leads") {
         return {
-          select: () => ({
+          // Só devolve as colunas pedidas: esquecer `currency` no select reprova.
+          select: (colunas: string) => ({
             eq: () => ({
               eq: () => ({
-                maybeSingle: async () => ({ data: lead, error: null }),
+                maybeSingle: async () => ({
+                  data: Object.fromEntries(Object.entries(lead).filter(([c]) => colunas.split(", ").includes(c))),
+                  error: null,
+                }),
               }),
             }),
           }),
@@ -562,6 +580,7 @@ beforeEach(() => {
   dns.porHost.clear();
   dns.porHost.set("cdn", ["8.8.8.8"]);
   dns.porHost.set("cdn.exemplo.com", ["8.8.8.8"]);
+  saida.mockImplementation(async () => new Response(PNG));
 });
 
 describe("POST /api/v1/proposals/[id]/send", () => {
@@ -642,6 +661,59 @@ describe("POST /api/v1/proposals/[id]/send", () => {
     const tipos = chamadas.map(([, atividade]) => atividade.type);
     expect(tipos).toContain("proposal_sent");
     expect(tipos).not.toContain("proposal_value_changed");
+  });
+
+  // As atividades gravadas pelo envio, na forma [tipo, frase].
+  const atividades = () =>
+    (mocks.emitLeadActivity.mock.calls as Array<[unknown, { type: string; reason: string }]>)
+      .map(([, a]) => [a.type, a.reason]);
+
+  it.each([
+    // [negócio, proposta]
+    ["USD", "BRL"],
+    ["USD", "EUR"],
+  ])("negócio em %s, proposta em %s: envia, mantém o valor e diz por quê na linha do tempo", async (negocio, moeda) => {
+    const mundo = montarMundoDeEnvio({ moedaDoNegocio: negocio, propostaOriginal: { moeda, total_cents: 550000 } });
+    const res = await mundo.POST();
+    expect(res.status).toBe(200);
+    expect(mundo.propostaEnviada?.status).toBe("enviada");
+    expect(mundo.atualizacoesDeValor).toBe(0);
+    expect(mundo.leadValueCentsDepois).toBeNull();
+    expect(atividades()).toEqual([[
+      "proposal_sent",
+      `Proposta 42/2026 enviada ao cliente. O valor do negócio não mudou: ele está em ${negocio} e a proposta em ${moeda}`,
+    ]]);
+  });
+
+  it.each([
+    ["USD", "USD"],
+    // Real é o default da coluna: não conta como moeda declarada (#2475).
+    ["BRL", "EUR"],
+    [null, "EUR"],
+  ])("negócio em %s, proposta em %s: grava o total e as frases seguem as de sempre", async (negocio, moeda) => {
+    const mundo = montarMundoDeEnvio({ moedaDoNegocio: negocio, propostaOriginal: { moeda, total_cents: 550000 } });
+    await mundo.POST();
+    expect(mundo.leadValueCentsDepois).toBe(550000);
+    expect(atividades()).toEqual([
+      ["proposal_sent", "Proposta 42/2026 enviada ao cliente"],
+      ["proposal_value_changed", "Valor do negócio atualizado de 100000 para 550000 centavos (proposta enviada)"],
+    ]);
+  });
+
+  it("com venda e em outra moeda: nada muda, e a frase não culpa a moeda", async () => {
+    const mundo = montarMundoDeEnvio({ leadComVenda: true, moedaDoNegocio: "USD" });
+    await mundo.POST();
+    expect(mundo.leadValueCentsDepois).toBeNull();
+    expect(atividades()).toEqual([["proposal_sent", "Proposta 42/2026 enviada ao cliente"]]);
+  });
+
+  it("sem itens e em outra moeda: a frase não fala do valor", async () => {
+    const mundo = montarMundoDeEnvio({
+      semItens: true, ocultarItens: true, moedaDoNegocio: "USD",
+      propostaOriginal: { pricing_status: "missing", total_cents: 0 },
+    });
+    await mundo.POST();
+    expect(atividades()).toEqual([["proposal_sent", "Proposta 42/2026 enviada ao cliente"]]);
   });
 
   it("ao enviar com sucesso, resolve o aviso de revisão com forcar: true", async () => {
@@ -833,7 +905,7 @@ describe("POST /api/v1/proposals/[id]/send", () => {
     const res = await mundo.POST();
     expect(res.status).toBe(200);
     expect(mocks.renderDocumentoPdf).toHaveBeenCalledWith(
-      expect.objectContaining({ itens: expect.arrayContaining([expect.objectContaining({ imagemUrl: "https://cdn/produto.png" })]) }),
+      expect.objectContaining({ itens: expect.arrayContaining([expect.objectContaining({ imagemUrl: PNG_EMBUTIDO })]) }),
     );
   });
 
@@ -864,12 +936,12 @@ describe("POST /api/v1/proposals/[id]/send", () => {
     },
   );
 
-  it("imagem_url do catálogo é https pública normal: PDF recebe a URL normalmente", async () => {
+  it("imagem_url do catálogo é https pública normal: PDF recebe a imagem embutida", async () => {
     const mundo = montarMundoDeEnvio({ papel: "manager", itemDeCatalogo: true, imagemUrlDoCatalogo: "https://cdn.exemplo.com/produto.png" });
     const res = await mundo.POST();
     expect(res.status).toBe(200);
     expect(mocks.renderDocumentoPdf).toHaveBeenCalledWith(
-      expect.objectContaining({ itens: expect.arrayContaining([expect.objectContaining({ imagemUrl: "https://cdn.exemplo.com/produto.png" })]) }),
+      expect.objectContaining({ itens: expect.arrayContaining([expect.objectContaining({ imagemUrl: PNG_EMBUTIDO })]) }),
     );
   });
 

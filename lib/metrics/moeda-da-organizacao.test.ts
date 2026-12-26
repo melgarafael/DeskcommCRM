@@ -58,6 +58,19 @@ describe("moedaDaOrganizacao", () => {
     expect(estado.abertos).toBe(1);
   });
 
+  it("returns null when the organization's currency query fails", async () => {
+    const cliente = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({ data: null, error: { message: "synthetic timeout" } }),
+          }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    expect(await moedaDaOrganizacao(ORG, cliente)).toBeNull();
+  });
+
   it("organização sem linha ou com moeda em branco é null, não um código inventado", async () => {
     const { cliente } = clienteCom({ [ORG]: "  " });
     expect(await moedaDaOrganizacao(ORG, cliente)).toBeNull();

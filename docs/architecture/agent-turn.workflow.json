@@ -384,7 +384,7 @@
       "col": 4,
       "type": "backend",
       "label": "Comprovantes da agenda",
-      "sublabel": "recibo do turno ou reserva confirmada atual, por org/contato; sem bypass",
+      "sublabel": "recibo do turno e reserva confirmada atual, por org/contato; escrita sem comprovante: só o recibo; sem bypass",
       "tag": "conferirRecibosDeAgendamento"
     },
     {
@@ -917,7 +917,7 @@
       "id": "turn-recibos-agenda",
       "from": "turn",
       "to": "recibosAgenda",
-      "label": "ponte publica resultado real; nova mutação invalida comprovantes"
+      "label": "ponte publica resultado real; nova mutação invalida os confirmados até terminar com comprovante"
     },
     {
       "id": "recibos-agenda-gates",

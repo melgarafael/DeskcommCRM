@@ -33,7 +33,8 @@
  *   • rótulo repetido — duas opções com o mesmo nome tornam a escolha do
  *     cliente ambígua para quem atende depois;
  *   • `pessoa` sem `user_id` válido e `arquivo` sem URL — a ação existiria e
- *     falharia no primeiro cliente que a escolhesse;
+ *     falharia no primeiro cliente que a escolhesse (o mesmo vale para `setor`
+ *     sem `sector_id`);
  *   • arquivo que a régua de mídia não identifica (`classificarMidiaComLegenda`,
  *     a MESMA do passo de mídia do follow-up e da ação de automação): sem MIME
  *     e sem extensão conhecida, o envio teria de adivinhar o tipo — e mandar um
@@ -58,12 +59,16 @@ export const TAMANHO_DAS_BOAS_VINDAS = 1000;
 export const TAMANHO_DA_LEGENDA = 1000;
 export const TAMANHO_DA_URL = 2000;
 
+/** Teto da lista de números sem menu: folga para uma empresa, não um jsonb sem fim. */
+export const MAXIMO_DE_CANAIS_SEM_MENU = 50;
+
 const rotuloSchema = z.string().trim().min(1).max(TAMANHO_DO_ROTULO);
 
 /**
  * A ação de uma opção. `fila` passa a conversa para o atendimento humano (a
  * fila, sem dono); `pessoa` já atribui a alguém; `arquivo` manda um arquivo que
- * já existe, por URL.
+ * já existe, por URL; `setor` grava a fila do setor na conversa e a passa para o
+ * atendimento humano: todos do setor a veem e quem estiver livre assume.
  */
 export const acaoDaOpcaoSchema = z.discriminatedUnion("tipo", [
   z.strictObject({ tipo: z.literal("fila"), rotulo: rotuloSchema }),
@@ -79,6 +84,12 @@ export const acaoDaOpcaoSchema = z.discriminatedUnion("tipo", [
     /** O texto que acompanha o arquivo. Ausente = o arquivo vai sozinho. */
     legenda: z.string().trim().max(TAMANHO_DA_LEGENDA).optional(),
   }),
+  z.strictObject({
+    tipo: z.literal("setor"),
+    rotulo: rotuloSchema,
+    /** `attendant_sectors.id`. A existência é conferida na hora da escolha. */
+    sector_id: z.string().uuid(),
+  }),
 ]);
 
 export type OpcaoDoMenu = z.infer<typeof acaoDaOpcaoSchema>;
@@ -90,6 +101,25 @@ export const menuSemIaSchema = z.strictObject({
    * continuar LEGÍVEL — o que ele não pode é ficar LIGADO sem dizer `true`.
    */
   ativa: z.boolean().optional(),
+  /**
+   * O menu volta quando o cliente escreve DEPOIS de o atendimento anterior ter
+   * sido fechado. Ausente = desligado: o menu sai só na primeira mensagem da
+   * conversa, que é o comportamento de quem já o usa.
+   */
+  voltar_apos_fechamento: z.boolean().optional(),
+  /**
+   * Os números em que o menu NÃO sai (`channel_sessions.id`). Neles a mensagem
+   * segue o caminho de sempre, como se o menu estivesse desligado. Ausente ou
+   * vazia = o menu vale em todos os números.
+   *
+   * Em minúsculas porque a comparação é de texto com o id que o banco devolve,
+   * e o jsonb é escrito por fora. Id que não é de canal nenhum é inofensivo:
+   * não casa com mensagem alguma.
+   */
+  canais_sem_menu: z
+    .array(z.string().uuid().toLowerCase())
+    .max(MAXIMO_DE_CANAIS_SEM_MENU)
+    .optional(),
   boas_vindas: z.string().trim().min(1).max(TAMANHO_DAS_BOAS_VINDAS),
   opcoes: z.array(acaoDaOpcaoSchema).min(1).max(MAXIMO_DE_OPCOES),
 });
@@ -97,6 +127,8 @@ export const menuSemIaSchema = z.strictObject({
 /** O menu como o runtime o consome — `ativa` já normalizado para booleano. */
 export interface MenuSemIa {
   ativa: boolean;
+  voltar_apos_fechamento: boolean;
+  canais_sem_menu: string[];
   boas_vindas: string;
   opcoes: OpcaoDoMenu[];
 }
@@ -157,6 +189,8 @@ export function validarMenu(dados: unknown): ResultadoDaValidacao {
 
   const menu: MenuSemIa = {
     ativa: lido.data.ativa === true,
+    voltar_apos_fechamento: lido.data.voltar_apos_fechamento === true,
+    canais_sem_menu: lido.data.canais_sem_menu ?? [],
     boas_vindas: lido.data.boas_vindas,
     opcoes: lido.data.opcoes,
   };

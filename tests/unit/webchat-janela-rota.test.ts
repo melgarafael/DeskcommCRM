@@ -82,7 +82,11 @@ function bancoFalso(tabelas: Record<string, Array<Record<string, unknown>>>) {
   };
 }
 
-function cenario(opcao: Cenario, metadata: Record<string, unknown> = {}): void {
+function cenario(
+  opcao: Cenario,
+  metadata: Record<string, unknown> = {},
+  country: string | null = null,
+): void {
   const conexao = {
     id: CS,
     organization_id: ORG,
@@ -98,7 +102,9 @@ function cenario(opcao: Cenario, metadata: Record<string, unknown> = {}): void {
       : [opcao === "arquivada" ? { ...conexao, archived_at: "2026-11-01T00:00:00Z" } : conexao];
   h.banco = bancoFalso({
     channel_sessions: linhas,
-    organizations: [{ id: ORG, status: opcao === "org_suspensa" ? "suspended" : "active" }],
+    organizations: [
+      { id: ORG, status: opcao === "org_suspensa" ? "suspended" : "active", country },
+    ],
   });
   h.moduloLigado = opcao !== "modulo_desligado";
 }
@@ -155,6 +161,28 @@ describe("GET /chat/<chave>", () => {
     expect(res.headers.get("X-Frame-Options")).toBeNull();
     const html = await res.text();
     expect(html).toContain('<script src="/webchat-janela.js" defer></script>');
+  });
+
+  it("o país do telefone vem de organizations.country: vazio vale Brasil, Portugal fica sem o +55", async () => {
+    const paisDoTelefone = async () =>
+      /"paisDoTelefone":(null|"[A-Z]+")/.exec(String((await resposta(CHAVE)).body))?.[1];
+    expect(await paisDoTelefone()).toBe('"BR"');
+    h.contador.clear();
+    cenario("ok", {}, "PT");
+    expect(await paisDoTelefone()).toBe("null");
+  });
+
+  it("CSS gravado direto no banco passa pelo validador ao montar a janela", async () => {
+    cenario("ok", {
+      webchat: { css: '</style><meta http-equiv="refresh" content="0;url=https://x.test">' },
+    });
+    const recusado = String((await resposta(CHAVE)).body);
+    expect(recusado).not.toContain("x.test");
+    expect(recusado).not.toContain("</style><meta");
+
+    h.contador.clear();
+    cenario("ok", { webchat: { css: ".msg-atendente { color: #123123 }" } });
+    expect(String((await resposta(CHAVE)).body)).toContain("#123123");
   });
 
   it("o CSP da resposta traz as origens da conexão em frame-ancestors", async () => {

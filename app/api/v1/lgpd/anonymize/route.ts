@@ -72,11 +72,18 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   // Fetch contact (RLS scoped).
-  const { data: existing, error: selErr } = await supabase
-    .from("contacts")
-    .select("id, organization_id, is_anonymized, anonymized_at")
-    .eq("id", input.contact_id)
-    .maybeSingle();
+  const ler = (db: Pick<typeof supabase, "from">) =>
+    db
+      .from("contacts")
+      .select("id, organization_id, is_anonymized, anonymized_at, is_personal")
+      .eq("id", input.contact_id)
+      .maybeSingle();
+  const daSessao = await ler(supabase);
+  // O direito do titular alcança também a ficha pessoal de outra pessoa, que a sessão não lê.
+  // Só o papel abaixo a anonimiza; para os demais ela responde como inexistente.
+  const foraDaVista = !daSessao.error && !daSessao.data;
+  const { data, error: selErr } = foraDaVista ? await ler(createAdminClient()) : daSessao;
+  const existing = foraDaVista && !data?.is_personal ? null : data;
   if (selErr) {
     return fail("internal_error", selErr.message, 500, { requestId });
   }
@@ -98,7 +105,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     organizationId: existing.organization_id,
     permiteOrgSuspensa: true,
   });
-  if (!authz.ok) return authz.response;
+  if (!authz.ok) {
+    return foraDaVista ? fail("not_found", "Contato não encontrado.", 404, { requestId }) : authz.response;
+  }
 
   // ─── RETOMADA, NÃO PORTA FECHADA ───────────────────────────────────────
   //

@@ -1,6 +1,12 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 
-import { expect as expectBase, test, type Page, type TestInfo } from "./helpers/test";
+import {
+  esperarARevelacao,
+  expect as expectBase,
+  test,
+  type Page,
+  type TestInfo,
+} from "./helpers/test";
 
 import {
   criarAtoresDasExtensoes,
@@ -161,6 +167,7 @@ test("recupera preparação em HTTP real e mantém tema, idioma e fallback legí
     const reloadEs = page.waitForEvent("load");
     await page.getByTestId("idioma-es").click();
     await reloadEs;
+    await esperarARevelacao(page);
     await expect(page.getByTestId("seletor-de-idioma")).toHaveText("ES");
     await expect(page.getByRole("heading", { name: "Extensiones", exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "Catálogo", exact: true }).click();
@@ -174,6 +181,7 @@ test("recupera preparação em HTTP real e mantém tema, idioma e fallback legí
     const reloadPt = page.waitForEvent("load");
     await page.getByTestId("idioma-pt-BR").click();
     await reloadPt;
+    await esperarARevelacao(page);
     await expect(page.getByTestId("seletor-de-idioma")).toHaveText("PT");
     await expect(page.getByRole("heading", { name: "Extensões", exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "Catálogo", exact: true }).click();
