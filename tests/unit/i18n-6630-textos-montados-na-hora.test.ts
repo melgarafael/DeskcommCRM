@@ -9,7 +9,7 @@ import { DICIONARIO } from "@/lib/i18n/dicionario";
 /**
  * LOTE DA #6630 — OS TEXTOS MONTADOS NA HORA PASSAM POR `t("chave fixa")`.
  *
- * A sobra do #6720: 14 montagens em 10 arquivos onde a frase era um template
+ * Após o #6720, 14 textos e 6 rótulos acessíveis em 10 arquivos usavam um template
  * literal com `${...}` e nunca virava chave de catálogo. Quem escolhia inglês,
  * francês ou espanhol continuava vendo a frase em português — a auditoria só
  * olhava quem já chamava `t()`.
@@ -19,8 +19,7 @@ import { DICIONARIO } from "@/lib/i18n/dicionario";
  *
  * Este arquivo tem dentes nos dois lados:
  *
- *   - os templates antigos não podem sobrar nos 10 arquivos do lote (no head
- *     anterior ao conserto, os 14 estavam lá — por isso o teste reprova a base);
+ *   - os templates antigos não podem sobrar nos 10 arquivos do lote;
  *   - cada chave do lote precisa existir em `en.json`, em `fr.json` e no
  *     dicionário, e uma única vez em cada catálogo.
  *
@@ -46,17 +45,23 @@ const ARQUIVOS_DO_LOTE = [
 
 /**
  * As chaves do lote. As três do tema já existiam (os três ramos fixos do
- * aria-label); as demais nasceram neste conserto. São 16 chaves para 14
+ * aria-label); as demais nasceram neste conserto. São 22 chaves para 20
  * montagens porque o tema tem três valores estáticos.
  */
 const CHAVES_DO_LOTE = [
   "cobrança: leitura falhou ({codigo})",
   "Última alteração em {data}.",
   "O rascunho foi salvo, mas o cadastro do agente não: {erro}",
+  "Texto da regra {n}",
+  "Remover regra {n}",
   "Rótulo da regra {n}",
   "relatório do dia não lido: {erro}",
   "Não consegui ler o catálogo: {erro}",
   "Não consegui ler a fonte do catálogo: {erro}",
+  "Capacidade de {nome}",
+  "Sem limite de conversas de {nome}",
+  "Recebe conversa a qualquer hora: {nome}",
+  "Disponibilidade de {nome}",
   "Editar horário de {nome}",
   "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.",
   "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.",
@@ -68,8 +73,32 @@ const CHAVES_DO_LOTE = [
   "Tema: system. Cmd+Shift+L para alternar.",
 ];
 
-/** Os 14 templates antigos, um por montagem — nenhum pode sobrar no arquivo. */
+/** Os 20 templates antigos, um por montagem — nenhum pode sobrar no arquivo. */
 const MONTAGENS_ANTIGAS: { arquivo: string; trecho: string }[] = [
+  {
+    arquivo: "app/app/ai/followups/[id]/_components/forms/MatchReplyForm.tsx",
+    trecho: "Texto da regra ${index + 1}",
+  },
+  {
+    arquivo: "app/app/ai/followups/[id]/_components/forms/MatchReplyForm.tsx",
+    trecho: "Remover regra ${index + 1}",
+  },
+  {
+    arquivo: "app/app/team/_components/AttendantsClient.tsx",
+    trecho: "Capacidade de ${a.name}",
+  },
+  {
+    arquivo: "app/app/team/_components/AttendantsClient.tsx",
+    trecho: "Sem limite de conversas de ${a.name}",
+  },
+  {
+    arquivo: "app/app/team/_components/AttendantsClient.tsx",
+    trecho: "Recebe conversa a qualquer hora: ${a.name}",
+  },
+  {
+    arquivo: "app/app/team/_components/AttendantsClient.tsx",
+    trecho: "Disponibilidade de ${a.name}",
+  },
   {
     arquivo: "app/admin/(protected)/cobranca/page.tsx",
     trecho: "cobrança: leitura falhou (${planos.error?.code ?? clientes.error?.code})",
@@ -181,14 +210,14 @@ function linhasComChave(bruto: string, chave: string): number {
 describe("#6630: textos montados na hora passam por t() com chave fixa", () => {
   it("o lote não é vazio e os arquivos existem (controle de não-vacuidade)", () => {
     expect(ARQUIVOS_DO_LOTE.length).toBe(10);
-    expect(CHAVES_DO_LOTE.length).toBe(16);
-    expect(MONTAGENS_ANTIGAS.length).toBe(14);
+    expect(CHAVES_DO_LOTE.length).toBe(22);
+    expect(MONTAGENS_ANTIGAS.length).toBe(20);
     for (const arquivo of ARQUIVOS_DO_LOTE) {
       expect(existsSync(join(RAIZ, arquivo)), arquivo).toBe(true);
     }
   });
 
-  it("nenhuma das 14 montagens antigas sobrou como template com interpolação", () => {
+  it("nenhuma das 20 montagens antigas sobrou como template com interpolação", () => {
     const sobrando: string[] = [];
     for (const { arquivo, trecho } of MONTAGENS_ANTIGAS) {
       for (const template of templatesComInterpolacao(arquivo)) {
