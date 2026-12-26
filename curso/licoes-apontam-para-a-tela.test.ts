@@ -117,13 +117,26 @@ function arquivosDeFonte(raiz: string): string[] {
 /** Índice de literais do produto: `app/`, `components/`, `lib/`.
  *  `curso/` fica FORA de propósito — procurar o texto da lição dentro da
  *  própria lição provaria só que o JSON é igual a si mesmo. */
-type Indice = { literais: Set<string>; prefixos: Set<string>; texto: string };
+type Indice = {
+  literais: Set<string>;
+  prefixos: Set<string>;
+  rotulosComNome: Set<string>;
+  texto: string;
+};
+
+// Mesma regra de prefixo dos templates, só para aria-label com o nome no fim.
+// Uma chave no catálogo, sem o controle que substitui {nome}, não prova o alvo.
+function prefixosDeRotulos(fonte: string): string[] {
+  const padrao = /aria-label=\{t\("([^"{}\n]{4,})\{nome\}"\)\.replace\("\{nome\}",\s*\(\) => /g;
+  return Array.from(fonte.matchAll(padrao), (m) => m[1]!);
+}
 
 let cacheIndice: Indice | undefined;
 function indice(): Indice {
   if (cacheIndice) return cacheIndice;
   const literais = new Set<string>();
   const prefixos = new Set<string>();
+  const rotulosComNome = new Set<string>();
   const pedacos: string[] = [];
   // Uma cadeia de fonte: aspa simples, dupla ou crase, com escape.
   const CADEIA = /(["'`])((?:\\.|(?!\1)[^\\\n])*)\1/g;
@@ -131,6 +144,7 @@ function indice(): Indice {
     for (const arquivo of arquivosDeFonte(path.join(RAIZ, raiz))) {
       const fonte = readFileSync(arquivo, "utf8");
       pedacos.push(fonte);
+      for (const prefixo of prefixosDeRotulos(fonte)) rotulosComNome.add(prefixo);
       CADEIA.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = CADEIA.exec(fonte)) !== null) {
@@ -147,7 +161,7 @@ function indice(): Indice {
   for (const linha of readFileSync(DICIONARIO, "utf8").split("\n")) {
     for (const m of linha.matchAll(/(["'])((?:\\.|(?!\1)[^\\\n])*)\1/g)) literais.add(m[2]!);
   }
-  cacheIndice = { literais, prefixos, texto: pedacos.join("\n") };
+  cacheIndice = { literais, prefixos, rotulosComNome, texto: pedacos.join("\n") };
   return cacheIndice;
 }
 
@@ -362,10 +376,26 @@ const CHAVES_EM_DIVIDA = new Set(CHAVES_DA_DIVIDA);
 function semProvaNoFonte(alvo: Alvo): AlvoClassificado | undefined {
   const classificado = classificar(alvo);
   if (!classificado || alvo.regex) return undefined;
+  if (classificado.tipo === "role-nome") {
+    for (const prefixo of indice().rotulosComNome) {
+      if (classificado.valor.startsWith(prefixo) && classificado.valor.length > prefixo.length) {
+        return undefined;
+      }
+    }
+  }
   return existeNoFonte(classificado.valor) ? undefined : classificado;
 }
 
 describe("toda lição do curso aponta para uma tela que existe", () => {
+  it("reconhece o nome no fim do rótulo traduzido, não a chave isolada", () => {
+    const chave = 't("Capacidade de {nome}")';
+    expect(prefixosDeRotulos(chave)).toEqual([]);
+    expect(prefixosDeRotulos('aria-label={' + chave + '.replace("{nome}", () => a.name)}')).toEqual([
+      "Capacidade de ",
+    ]);
+    expect(prefixosDeRotulos('aria-label={' + chave + '.replace("{id}", () => a.id)}')).toEqual([]);
+  });
+
   it("leu o curso inteiro — o piso que impede o verde vazio", () => {
     const comRota = passos.filter((p) => p.rota !== undefined);
     const destaques = passos.reduce((n, p) => n + (p.destaques?.length ?? 0), 0);
