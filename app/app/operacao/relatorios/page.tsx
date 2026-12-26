@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { horaCurtaNoFuso } from "@/lib/operacao/regras";
+import { diaValido, horaCurtaNoFuso } from "@/lib/operacao/regras";
 import { contextoDaOrganizacao, TABELA_DOS_RELATORIOS } from "@/lib/operacao/relatorio-diario";
 import type { ContagemPorCanal } from "@/lib/operacao/tipos";
 import { createClient } from "@/lib/supabase/server";
@@ -14,13 +14,18 @@ import { ConfiguracaoDaOperacao } from "./_components/ConfiguracaoDaOperacao";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Relatórios do dia" };
+const RELATORIOS_POR_PAGINA = 120;
 
 /**
  * Os relatórios diários salvos (manager+, a mesma régua da RLS da tabela: o
  * relatório reúne as conversas da equipe inteira). Um por dia, o mais novo em
  * cima; o administrador ajusta aqui as etiquetas e a hora do relatório.
  */
-export default async function RelatoriosPage() {
+export default async function RelatoriosPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ antes?: string | string[] }>;
+}) {
   const user = await requireAuth();
   const activeOrg = await resolveActiveOrg(user);
   if (!activeOrg) redirect("/app");
@@ -29,13 +34,17 @@ export default async function RelatoriosPage() {
 
   const db = await createClient();
   const ctx = await contextoDaOrganizacao(db, activeOrg.orgId);
-  const { data, error } = await db
+  const { antes } = await searchParams;
+  const cursor = typeof antes === "string" && diaValido(antes) ? antes : null;
+  const consulta = db
     .from(TABELA_DOS_RELATORIOS)
     .select("id, dia, gerado_em, gerado_por, novas:conteudo->contadores->novas, com_entrada:conteudo->contadores->com_entrada")
-    .eq("organization_id", activeOrg.orgId)
+    .eq("organization_id", activeOrg.orgId);
+  if (cursor) consulta.lt("dia", cursor);
+  const { data, error } = await consulta
     .order("dia", { ascending: false })
-    .limit(120);
-  const linhas = (data ?? []) as unknown as Array<{
+    .limit(RELATORIOS_POR_PAGINA + 1);
+  const linhas = (data ?? []).slice(0, RELATORIOS_POR_PAGINA) as unknown as Array<{
     id: string;
     dia: string;
     gerado_em: string;
@@ -43,6 +52,7 @@ export default async function RelatoriosPage() {
     novas: ContagemPorCanal | null;
     com_entrada: ContagemPorCanal | null;
   }>;
+  const proximoCursor = data && data.length > RELATORIOS_POR_PAGINA ? linhas.at(-1)?.dia : null;
 
   return (
     <div className="flex h-full flex-col gap-4 overflow-y-auto p-4 md:p-6">
@@ -96,6 +106,21 @@ export default async function RelatoriosPage() {
           </div>
         )}
       </section>
+
+      {(cursor || proximoCursor) && (
+        <nav aria-label={t("Paginação")} className="flex flex-wrap items-center justify-end gap-2">
+          {cursor && (
+            <Link href="/app/operacao/relatorios" className="rounded-md border border-border px-3 py-2 text-sm">
+              {t("Mais recentes")}
+            </Link>
+          )}
+          {proximoCursor && (
+            <Link href={`/app/operacao/relatorios?antes=${proximoCursor}`} className="rounded-md border border-border px-3 py-2 text-sm">
+              {t("Próxima página")}
+            </Link>
+          )}
+        </nav>
+      )}
 
       {ROLE_RANK[activeOrg.role] >= ROLE_RANK.admin && <ConfiguracaoDaOperacao inicial={ctx.config} />}
     </div>
