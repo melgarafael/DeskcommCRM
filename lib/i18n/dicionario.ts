@@ -4533,6 +4533,18 @@ export const DICIONARIO: Traducoes = {
   "A IA escolhe a hora": { es: "La IA elige el momento" },
   "Como calcular a espera": { es: "Cómo calcular la espera" },
   "Duração (minutos)": { es: "Duración (minutos)" },
+  "Intervalo entre horários disponíveis (minutos)": {
+    es: "Intervalo entre horarios disponibles (minutos)",
+    en: "Interval between available start times (minutes)",
+  },
+  "Deixe em branco para usar a duração do atendimento.": {
+    es: "Déjalo en blanco para usar la duración de la cita.",
+    en: "Leave blank to use the appointment duration.",
+  },
+  "Informe um intervalo entre 5 e 1440 minutos inteiros.": {
+    es: "Indica un intervalo de entre 5 y 1440 minutos enteros.",
+    en: "Enter a whole number of minutes between 5 and 1440.",
+  },
   // Duração escolhida na marcação (#3709) e na remarcação (#4450) — o campo do
   // painel, com o molde do serviço como padrão na marcação e o comprimento que o
   // bloco já tem como padrão ao remarcar.

@@ -74,6 +74,7 @@ const CATEGORIAS = [
 ] as const;
 
 const LOCAIS = ["in_person", "phone", "whatsapp", "video_link", "google_meet", "microsoft_teams"] as const;
+const INTERVALO_INVALIDO = "Informe um intervalo entre 5 e 1440 minutos inteiros.";
 
 /**
  * Os limites são os MESMOS do CHECK do banco, e isso é deliberado.
@@ -87,6 +88,12 @@ export const camposDoTipo = {
   name: z.string().trim().min(2).max(80),
   category: z.enum(CATEGORIAS),
   duration_minutes: z.number().int().min(5).max(1440),
+  slot_interval_minutes: z
+    .number({ error: INTERVALO_INVALIDO })
+    .int({ error: INTERVALO_INVALIDO })
+    .min(5, { error: INTERVALO_INVALIDO })
+    .max(1440, { error: INTERVALO_INVALIDO })
+    .nullish(),
   location_kind: z.enum(LOCAIS),
   description: z.string().trim().max(500).nullish(),
   location_details: z.string().trim().max(300).nullish(),

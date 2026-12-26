@@ -43,6 +43,7 @@ export interface TipoRow {
   description: string | null;
   category: string;
   duration_minutes: number;
+  slot_interval_minutes?: number | null;
   location_kind: string;
   location_details: string | null;
   default_owner_user_id: string | null;
@@ -111,6 +112,40 @@ const VAZIO: Rascunho = {
   location_kind: "in_person",
   default_owner_user_id: "",
 };
+
+function CampoDeIntervalo({ testId, valorInicial }: { testId: string; valorInicial?: number | null }) {
+  const t = useT();
+  const id = React.useId();
+  const ajudaId = `${id}-ajuda`;
+  // Keep the original interval when a server refresh updates the open form.
+  const [intervaloInicial] = React.useState(valorInicial ?? "");
+  return (
+    <div className="flex min-w-0 flex-col gap-1 text-xs text-text-muted">
+      <label htmlFor={id}>{t("Intervalo entre horários disponíveis (minutos)")}</label>
+      <input
+        id={id}
+        name="slot_interval_minutes"
+        type="number"
+        min={5}
+        max={1440}
+        defaultValue={intervaloInicial}
+        aria-describedby={ajudaId}
+        data-testid={testId}
+        className="rounded-md border border-border-control bg-surface-elevated p-2 text-sm text-text"
+      />
+      <span id={ajudaId}>{t("Deixe em branco para usar a duração do atendimento.")}</span>
+    </div>
+  );
+}
+
+function lerIntervaloAlterado(formulario: HTMLFormElement): number | null | undefined {
+  const campo = formulario.elements.namedItem("slot_interval_minutes");
+  if (!(campo instanceof HTMLInputElement)) return undefined;
+
+  const intervalo = campo.value === "" ? null : campo.valueAsNumber;
+  const inicial = campo.defaultValue === "" ? null : Number(campo.defaultValue);
+  return intervalo === inicial ? undefined : intervalo;
+}
 
 /**
  * O LEMBRETE DO COMPROMISSO — a lista que faltava.
@@ -593,12 +628,14 @@ export function TiposDeAgendamentoClient({
               className="grid gap-3 rounded-lg border border-border bg-surface p-4 sm:grid-cols-2"
               onSubmit={async (e) => {
                 e.preventDefault();
+                const intervalo = new FormData(e.currentTarget).get("slot_interval_minutes");
                 const feito = await comErro(
                   () =>
                     apiClient.post("/api/v1/agenda/tipos", {
                       name: rascunho.name.trim(),
                       category: rascunho.category,
                       duration_minutes: Number(rascunho.duration_minutes),
+                      ...(intervalo ? { slot_interval_minutes: Number(intervalo) } : {}),
                       location_kind: rascunho.location_kind,
                       ...(serviceDraft ? { service_draft: true } : {}),
                       ...(rascunho.default_owner_user_id
@@ -655,6 +692,7 @@ export function TiposDeAgendamentoClient({
                   className="rounded-md border border-border-control bg-surface-elevated p-2 text-sm text-text"
                 />
               </label>
+              <CampoDeIntervalo testId="novo-tipo-intervalo" />
               <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
                 {t("Onde acontece")}
                 <select
@@ -872,6 +910,7 @@ export function TiposDeAgendamentoClient({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   const dados = new FormData(e.currentTarget);
+                  const intervalo = lerIntervaloAlterado(e.currentTarget);
                   const feito = await comErro(
                     () =>
                       apiClient.patch("/api/v1/agenda/tipos", {
@@ -881,6 +920,7 @@ export function TiposDeAgendamentoClient({
                         duration_minutes: Number(
                           dados.get("duration_minutes") ?? tipo.duration_minutes,
                         ),
+                        ...(intervalo === undefined ? {} : { slot_interval_minutes: intervalo }),
                         // `|| null`, e NÃO omitir quando vazio.
                         //
                         // A tela oferece `<option value="">{t("Sem responsável")}</option>`
@@ -1014,6 +1054,9 @@ export function TiposDeAgendamentoClient({
                       {t("Opcional. Vira o valor sugerido na comanda, e pode ser mudado lá.")}
                     </span>
                   </label>
+                </div>
+                <div className="sm:max-w-xs">
+                  <CampoDeIntervalo testId={`editar-intervalo-${tipo.id}`} valorInicial={tipo.slot_interval_minutes} />
                 </div>
                 {/* Doc 272 = B: desligado de fábrica. No Google todo convidado lê
                     a descrição — inclusive o cliente com e-mail na ficha. */}

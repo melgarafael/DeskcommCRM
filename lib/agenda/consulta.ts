@@ -1316,6 +1316,8 @@ export interface TipoDeAtendimento {
   descricao: string | null;
   categoria: string;
   duracaoMin: number;
+  /** Null uses the appointment duration to space available starts. */
+  intervaloMin: number | null;
   localKind: string;
   localDetalhes: string | null;
   /** true = o compromisso nasce aguardando o cliente confirmar (`pending`). */
@@ -1396,7 +1398,7 @@ export type ResultadoDosTipos =
  * formulário reabrir sem o valor gravado e, ao salvar, apagá-lo.
  */
 export const COLUNAS_DO_TIPO_DE_AGENDAMENTO =
-  "id, name, slug, description, category, duration_minutes, location_kind, location_details, requires_confirmation, is_active, default_owner_user_id, buffer_before_minutes, buffer_after_minutes, minimum_notice_minutes, booking_window_days, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, levar_dados_do_negocio, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_body, reminder_bodies, meeting_delivery_body, meeting_rescheduled_body, reminder_sem_link_offsets_minutes, default_price_cents, service_enabled, booking_mode, service_capacity, service_revision, service_publication_mode, external_provider, external_id, external_connection_id";
+  "id, name, slug, description, category, duration_minutes, slot_interval_minutes, location_kind, location_details, requires_confirmation, is_active, default_owner_user_id, buffer_before_minutes, buffer_after_minutes, minimum_notice_minutes, booking_window_days, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, levar_dados_do_negocio, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_body, reminder_bodies, meeting_delivery_body, meeting_rescheduled_body, reminder_sem_link_offsets_minutes, default_price_cents, service_enabled, booking_mode, service_capacity, service_revision, service_publication_mode, external_provider, external_id, external_connection_id";
 
 /**
  * Os tipos de atendimento da organização.
@@ -1493,6 +1495,7 @@ export async function listaTiposDeAtendimento(
       descricao: t.description === null ? null : String(t.description),
       categoria: String(t.category),
       duracaoMin: Number(t.duration_minutes),
+      intervaloMin: t.slot_interval_minutes == null ? null : Number(t.slot_interval_minutes),
       localKind: String(t.location_kind),
       localDetalhes: t.location_details === null ? null : String(t.location_details),
       precisaConfirmacao: Boolean(t.requires_confirmation),

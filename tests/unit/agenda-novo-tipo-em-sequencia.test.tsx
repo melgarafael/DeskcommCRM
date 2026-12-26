@@ -31,6 +31,7 @@ it.each([false, true])("starts fresh after saving a type (service draft: %s)", a
 
   await user.click(screen.getByTestId("abrir-novo-tipo"));
   await user.type(screen.getByTestId("novo-tipo-nome"), "First");
+  await user.type(screen.getByTestId("novo-tipo-intervalo"), "30");
   if (draft) {
     await user.click(screen.getByRole("checkbox", { name: "Criar como serviço em rascunho" }));
   } else {
@@ -38,13 +39,16 @@ it.each([false, true])("starts fresh after saving a type (service draft: %s)", a
   }
   await user.click(screen.getByTestId("salvar-novo-tipo"));
   const first = vi.mocked(apiClient.post).mock.calls[0]![1];
+  expect(first).toHaveProperty("slot_interval_minutes", 30);
   if (draft) expect(first).toMatchObject({ service_draft: true });
   else expect(first).not.toHaveProperty("default_owner_user_id");
 
   await user.click(await screen.findByTestId("abrir-novo-tipo"));
+  expect(screen.getByTestId("novo-tipo-intervalo")).toHaveValue(null);
   await user.type(screen.getByTestId("novo-tipo-nome"), "Second");
   await user.click(screen.getByTestId("salvar-novo-tipo"));
   const second = vi.mocked(apiClient.post).mock.calls[1]![1];
   expect(second).not.toHaveProperty("service_draft");
+  expect(second).not.toHaveProperty("slot_interval_minutes");
   expect(second).toMatchObject({ name: "Second", default_owner_user_id: "creator" });
 });
