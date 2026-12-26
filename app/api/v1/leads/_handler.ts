@@ -1172,7 +1172,7 @@ export async function updateLeadHandler(
   ctx: HandlerCtx,
   leadId: string,
   input: UpdateLeadInput,
-  opcoes: { manterForaDaLista?: boolean } = {},
+  opcoes: { manterForaDaLista?: boolean; revisaoSemDono?: { versao: string; contato: string; etapa: string; funil: string } } = {},
 ): Promise<Record<string, unknown>> {
   // `*` e nao lista explicita DE PROPOSITO: `camposAlterados` compara o patch
   // contra isto, e uma lista fixa faria todo campo NOVO do patch cair contra
@@ -1415,13 +1415,20 @@ export async function updateLeadHandler(
   await guardServiceEffect();
   // Doc 301 = B: a troca de responsável vira `lead.assigned` pelo GATILHO, e o
   // gatilho só vê a marca do assistido pelo cabeçalho (`escritaComMarca`).
+  const edicao = supabase
+    .from("crm_leads")
+    .update(patch)
+    .eq("organization_id", ctx.organization_id)
+    .eq("id", leadId);
+  // A confirmação da janela vale apenas para o negócio sem dono apresentado.
+  const revisao = opcoes.revisaoSemDono;
+  if (revisao) {
+    edicao.eq("updated_at", revisao.versao).eq("contact_id", revisao.contato)
+      .eq("pipeline_id", revisao.funil).eq("stage_id", revisao.etapa).eq("status", "open")
+      .is("owner_user_id", null).is("owner_agent_id", null);
+  }
   const { data: updated, error: updErr } = await escritaComMarca(
-    supabase
-      .from("crm_leads")
-      .update(patch)
-      .eq("organization_id", ctx.organization_id)
-      .eq("id", leadId)
-      .select(LEAD_COLS),
+    edicao.select(LEAD_COLS),
     ctx.actor,
   ).maybeSingle();
 

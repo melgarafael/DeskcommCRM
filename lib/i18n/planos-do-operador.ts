@@ -1,4 +1,48 @@
 export const TEXTOS_PLANOS_DO_OPERADOR = {
+  "Faltou um responsável para a tarefa": {
+    es: "Faltó un responsable para la tarea",
+    en: "The task had no assignee",
+  },
+  "O título da tarefa ficou vazio": {
+    es: "El título de la tarea quedó vacío",
+    en: "The task title was empty",
+  },
+  "Faltaram dados para executar a ação": {
+    es: "Faltaron datos para ejecutar la acción",
+    en: "Required action details were missing",
+  },
+  "A ação ficou sem destino": { es: "La acción no tenía destino", en: "The action had no target" },
+  "Atribuir negócio sem vendedor": {
+    es: "Asignar negocio sin vendedor",
+    en: "Assign an unowned deal",
+  },
+  "Regra e execução conferidas": {
+    es: "Regla y ejecución verificadas",
+    en: "Rule and run verified",
+  },
+  "Muda o vendedor deste negócio. A tarefa anterior continua pendente de revisão.": {
+    es: "Cambia el vendedor de este negocio. La tarea anterior sigue pendiente de revisión.",
+    en: "Changes this deal’s owner. The missed task still needs separate review.",
+  },
+  "Repor apenas a tarefa perdida": {
+    es: "Recuperar solo la tarea omitida",
+    en: "Create only the missed task",
+  },
+  "Confirmar vendedor": { es: "Confirmar vendedor", en: "Confirm owner" },
+  "Confirmar reposição": { es: "Confirmar recuperación", en: "Confirm replacement" },
+  "Confira a regra após uma nova entrada na etapa. A troca de vendedor não repete o evento anterior.":
+    {
+      es: "Comprueba la regla tras una nueva entrada en la etapa. Cambiar de vendedor no repite el evento anterior.",
+      en: "Check the rule after the next stage entry. Changing the owner does not replay the previous event.",
+    },
+  "Não encontrei uma falha que permita essa correção. Confira a execução e o negócio.": {
+    es: "No encontré un fallo que permita esta corrección. Comprueba la ejecución y el negocio.",
+    en: "I couldn’t verify a failure eligible for this correction. Check the run and the deal.",
+  },
+  "Confira o nome no cadastro.": {
+    es: "Comprueba el nombre del registro.",
+    en: "Check the name on file.",
+  },
   "Confirmar ativação": { es: "Confirmar activación", en: "Confirm activation" },
   "Há mudanças de etapa na fila. Aguarde o processamento antes de ativar a regra.": {
     es: "Hay cambios de etapa en cola. Espera a que se procesen antes de activar la regla.",

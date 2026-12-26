@@ -20,6 +20,22 @@ export type Revisao = {
 function Resumo({ p, fuso }: { p: Passo; fuso: string }) {
   const t = useT();
   const tagIdioma = useTagDeIdioma();
+  if (p.tipo === "corrigir_vendedor")
+    return (
+      <>
+        <strong>
+          {t("Atribuir negócio sem vendedor")} · {p.prova.titulo}
+        </strong>
+        <p>
+          {p.contato.nome} → {p.responsavel.nome}
+        </p>
+        <p>
+          {t("Regra e execução conferidas")} · {p.prova.nomeRegra} ·{" "}
+          {new Date(p.prova.em).toLocaleString(tagIdioma, { timeZone: fuso })}
+        </p>
+        <p>{t("Muda o vendedor deste negócio. A tarefa anterior continua pendente de revisão.")}</p>
+      </>
+    );
   if (p.tipo === "implantacao") return <ResumoImplantacao p={p} />;
   if (p.tipo === "nota_interna")
     return (
@@ -131,6 +147,12 @@ function Resumo({ p, fuso }: { p: Passo; fuso: string }) {
         · {p.contato.nome}
       </strong>
       <p>
+        {p.reposicao && (
+          <span className="block">
+            {t("Repor apenas a tarefa perdida")} · {p.reposicao.titulo} · {p.reposicao.nomeRegra} ·{" "}
+            {new Date(p.reposicao.em).toLocaleString(tagIdioma, { timeZone: fuso })}
+          </span>
+        )}
         {p.titulo} ·{" "}
         {new Date(p.prazo).toLocaleString(tagIdioma, { timeZone: fuso, timeZoneName: "short" })}
         {p.negocio !== null && (
@@ -298,36 +320,40 @@ export function RevisaoDoPlano({
                 className="underline"
                 prefetch={false}
                 href={
-                  p.tipo === "reservar"
-                    ? "/app/agenda"
-                    : p.tipo === "nota_interna" || p.tipo === "setor_da_conversa"
-                      ? "/app/inbox?id=" + p.id
-                      : p.tipo === "tarefa" && p.responsavel
-                        ? "/app/tasks?assigned_to=" + p.responsavel.id
-                        : p.tipo === "implantacao"
-                          ? caminhoRecurso(p)
-                          : p.tipo === "regra"
-                            ? "/app/webhooks/automacoes/" + p.id
-                            : p.tipo === "negocio"
-                              ? "/app/pipelines/" + p.funil.id
-                              : "/app/tasks?assigned_to=me"
+                  p.tipo === "corrigir_vendedor"
+                    ? "/app/pipelines/" + p.prova.funil
+                    : p.tipo === "reservar"
+                      ? "/app/agenda"
+                      : p.tipo === "nota_interna" || p.tipo === "setor_da_conversa"
+                        ? "/app/inbox?id=" + p.id
+                        : p.tipo === "tarefa" && p.responsavel
+                          ? "/app/tasks?assigned_to=" + p.responsavel.id
+                          : p.tipo === "implantacao"
+                            ? caminhoRecurso(p)
+                            : p.tipo === "regra"
+                              ? "/app/webhooks/automacoes/" + p.id
+                              : p.tipo === "negocio"
+                                ? "/app/pipelines/" + p.funil.id
+                                : "/app/tasks?assigned_to=me"
                 }
               >
-                {p.tipo === "reservar"
-                  ? t("Abrir Agenda")
-                  : p.tipo === "nota_interna" || p.tipo === "setor_da_conversa"
-                    ? t("Abrir conversa")
-                    : p.tipo === "tarefa" && p.responsavel
-                      ? t("Abrir tarefas")
-                      : p.tipo === "implantacao"
-                        ? t("Abrir configuração")
-                        : p.tipo === "regra"
-                          ? p.ativa
-                            ? t("Regra ativa")
-                            : t("Regra pausada")
-                          : p.tipo === "negocio"
-                            ? t("Abrir funil")
-                            : t("Ver minhas tarefas")}{" "}
+                {p.tipo === "corrigir_vendedor"
+                  ? t("Abrir funil")
+                  : p.tipo === "reservar"
+                    ? t("Abrir Agenda")
+                    : p.tipo === "nota_interna" || p.tipo === "setor_da_conversa"
+                      ? t("Abrir conversa")
+                      : p.tipo === "tarefa" && p.responsavel
+                        ? t("Abrir tarefas")
+                        : p.tipo === "implantacao"
+                          ? t("Abrir configuração")
+                          : p.tipo === "regra"
+                            ? p.ativa
+                              ? t("Regra ativa")
+                              : t("Regra pausada")
+                            : p.tipo === "negocio"
+                              ? t("Abrir funil")
+                              : t("Ver minhas tarefas")}{" "}
                 · {conferidos[i].id.slice(0, 8)}
               </Link>
             )}
@@ -336,7 +362,13 @@ export function RevisaoDoPlano({
       </ol>
       {erro && <p role="alert">{erro}</p>}
       {!proximo ? (
-        passos[0]?.tipo === "regra" && passos[0].ativa ? (
+        passos[0]?.tipo === "corrigir_vendedor" ? (
+          <p>
+            {t(
+              "Confira a regra após uma nova entrada na etapa. A troca de vendedor não repete o evento anterior.",
+            )}
+          </p>
+        ) : passos[0]?.tipo === "regra" && passos[0].ativa ? (
           <p>{t("Confira o resultado do próximo evento no histórico da regra.")}</p>
         ) : null
       ) : encerrado ? (
@@ -364,15 +396,19 @@ export function RevisaoDoPlano({
               <Button size="sm" className={classe} onClick={() => void confirmar(!incerto)}>
                 {incerto
                   ? t("Conferir sem repetir")
-                  : proximo.tipo === "regra"
-                    ? proximo.ativa
-                      ? proximo.tarefa_da_etapa
-                        ? t("Confirmar ativação")
-                        : t("Confirmar reativação")
-                      : t("Confirmar pausa")
-                    : conferidos.length
-                      ? t("Confirmar restantes")
-                      : t("Confirmar plano")}
+                  : proximo.tipo === "corrigir_vendedor"
+                    ? t("Confirmar vendedor")
+                    : proximo.tipo === "tarefa" && proximo.reposicao
+                      ? t("Confirmar reposição")
+                      : proximo.tipo === "regra"
+                        ? proximo.ativa
+                          ? proximo.tarefa_da_etapa
+                            ? t("Confirmar ativação")
+                            : t("Confirmar reativação")
+                          : t("Confirmar pausa")
+                        : conferidos.length
+                          ? t("Confirmar restantes")
+                          : t("Confirmar plano")}
               </Button>
               {!incerto && passos.length - conferidos.length > 1 && (
                 <Button

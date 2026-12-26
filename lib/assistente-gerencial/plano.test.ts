@@ -8,6 +8,7 @@ import { POST as abrir } from "@/app/api/v1/leads/route";
 import { POST as criar } from "@/app/api/v1/tasks/route";
 import { assinarPlano, chaveDoPasso, planoValido } from "./assinatura-do-plano";
 import { queryOne } from "@/lib/db";
+import { chaveDeCriacao, corpoDaTarefa, geracoesDoPlano } from "./chaves-de-criacao";
 import { avancar } from "./executar-plano";
 import { avancarPersistido, retomarPlano } from "./progresso-do-plano";
 import { proporPlano, regraInterna, type ContextoPlano } from "./preparar-plano";
@@ -519,4 +520,35 @@ it("seleção por etiqueta usa o nome do perfil e recusa apelido privado ou iden
   expect((await propor(pedido)).plano).toBeUndefined();
   expect((await propor(pedido)).plano).toBeUndefined();
   expect(contacts.select).toHaveBeenCalledWith("id,name,display_name,updated_at");
+});
+
+it("distingue responsáveis e preserva a execução de uma reposição na retomada", async () => {
+  const { c, tabelas } = ambiente();
+  const p = (await revisao(comercial)).dados.passos[1];
+  if (p?.tipo !== "tarefa") throw Error("Faltou a tarefa");
+  const responsavel = { id: randomUUID(), nome: "Vendedora" };
+  const delegada = { ...p, responsavel };
+  expect(corpoDaTarefa(c.usuario, delegada, aberto.id).assigned_to).toBe(responsavel.id);
+  expect(chaveDeCriacao(c, delegada, aberto.id)).not.toBe(chaveDeCriacao(c, p, aberto.id));
+  const reposicao = {
+    regra: regra.id,
+    nomeRegra: regra.name,
+    versaoRegra: original,
+    execucao: randomUUID(),
+    evento: randomUUID(),
+    em: original,
+    negocio: aberto.id,
+    titulo: aberto.title,
+    versao: original,
+    funil: funil.id,
+    etapa: etapa.id,
+    busca: { regra: regra.name, contato: pessoa.name },
+  };
+  const recuperar = { ...delegada, reposicao };
+  tabelas.idempotency_keys.throwOnError.mockClear();
+  expect(await geracoesDoPlano(c, [recuperar])).toBeUndefined();
+  expect(tabelas.idempotency_keys.throwOnError).not.toHaveBeenCalled();
+  expect(chaveDeCriacao(c, recuperar, aberto.id, randomUUID())).toBe(
+    chaveDoPasso(org, "reposicao", reposicao.execucao),
+  );
 });

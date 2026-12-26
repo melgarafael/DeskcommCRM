@@ -7,6 +7,8 @@ import { prepararImplantacao } from "@/lib/assistente-gerencial/preparar-implant
 import { consultarRevisoesDaConversa } from "@/lib/assistente-gerencial/revisoes-da-conversa";
 import { pedidoDePlano, type Plano } from "@/lib/assistente-gerencial/plano";
 import { consultaOperacional, consultarOperacao } from "@/lib/assistente-gerencial/operacao-entre-areas";
+import { alvoDaTarefa, rastrearTarefa } from "@/lib/assistente-gerencial/diagnostico-da-tarefa";
+import { pedidoDeCorrecao, prepararCorrecao } from "@/lib/assistente-gerencial/correcao-da-tarefa";
 import { Impedimento, proporPlano } from "@/lib/assistente-gerencial/preparar-plano";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -167,6 +169,8 @@ export async function POST(req: Request) {
         (tela?.label ?? "CRM") +
         ".",
       "O objetivo pode envolver outras telas. Diante de um problema, investigue primeiro com as consultas disponíveis. Pode reunir mais de uma consulta no mesmo passo. Não exija nomes de menus. Para rotinas, regras ou conexões, use investigar_operacao com o nome dito pela pessoa ou null para o registro em tela. Peça detalhes se houver vários candidatos. O manual ensina, nunca comprova que algo aconteceu.",
+      "Se uma tarefa de automação faltou ou pedem confirmar a correção, use diagnosticar_tarefa_da_regra com o contato exato e a regra. Peça o dado ausente. Diferencie execução, tarefa conferida, evento ainda não comprovado e configuração atual. O motivo sem_dono sozinho não identifica de quem faltou o responsável. Nunca trate a falta de recibo como defeito. Se não houver correção segura, explique e dê um relato reproduzível com horários, esperado, observado e próximo teste, sem nomes, IDs, conteúdo privado ou segredos.",
+      podePropor ? "Só se pedirem a correção, use preparar_correcao_da_tarefa. Para o negócio sem vendedor peça o nome da pessoa da equipe e use atribuir com dia e hora nulos. Isso não recria a tarefa. Repor é outro pedido, com responsável atual e novo prazo explícito. Não use tarefa avulsa, não repita o evento. Confira o resultado futuro em nova consulta, sem confundir com a reposição." : "",
       "Se achou o último registro de uma regra, explique-o de imediato em linguagem simples. Se ele pode ser de outra pessoa, ressalve isso e pergunte no final, sem chamar perguntar_ao_operador. Não consulte o manual só para relatar uma ocorrência. Diga o que foi observado, o que falta para explicar o defeito, o menor ajuste seguro e como conferir depois. Se suspeitar de bug, separe o esperado do observado, proponha reprodução segura e indique o que levar ao suporte sem dados pessoais. Não invente causa nem afirme ter corrigido. Canais e reenvios exigem a tela. Para regras, existe a revisão restrita abaixo. Não prepare tarefa para resolver defeito salvo pedido explícito.",
       podePropor
         ? "Parta do resultado desejado. Quando faltar informação sobre o público, o objetivo ou o momento, pergunte em linguagem comum. Use propor_plano para combinar operações entre áreas em um pedido pontual ou corrigir o estado de uma regra interna. Se pediram resolver uma regra parada, investigue primeiro. Se a pausa impedir o objetivo, proponha revisão da ativação. Nunca presuma que pausa causou falha anterior. Você pode ativar ou pausar regras de negócio novo que conferem e adicionam etiqueta, ou de mudança de etapa em um funil que criam uma tarefa para o vendedor do negócio. Ativação ou pausa é plano separado. Sem autorização na revisão nada é executado."
@@ -262,6 +266,26 @@ export async function POST(req: Request) {
         }),
         ...(podePropor
           ? {
+              preparar_correcao_da_tarefa: tool({
+                description: "Prepara uma revisão isolada da falha registrada. Atribuir muda só o vendedor de um negócio sem dono. Repor cria só a tarefa perdida, para o vendedor já atribuído, com dia e hora locais. Não executa.",
+                inputSchema: pedidoDeCorrecao,
+                execute: async (pedido) => {
+                  pedidosDePlano++;
+                  try {
+                    if (pedido.acao === "repor" && !parsed.data.fuso_local)
+                      throw new Impedimento("Informe os contatos e confira o fuso da aba.");
+                    plano = await prepararCorrecao(
+                      { org, usuario: auth.user.id, requestId, db: await createClient() },
+                      pedido, parsed.data.fuso_local ?? "UTC",
+                    );
+                    return { estado: "aguardando_confirmacao" };
+                  } catch (e) {
+                    if (!(e instanceof Impedimento)) throw e;
+                    esclarecimento = { pergunta: textoDoAssistente(e.message, idioma), sugestoes: [] };
+                    return { estado: "revisao_indisponivel" };
+                  }
+                },
+              }),
               preparar_implantacao: tool({
                 description:
                   "Prepara uma única revisão para criar ou reaproveitar os recursos da empresa. Aceita referências por nome entre os itens em qualquer ordem. Inclua todos os itens solicitados. Não executa.",
@@ -355,6 +379,23 @@ export async function POST(req: Request) {
               }),
             }
           : {}),
+        diagnosticar_tarefa_da_regra: tool({
+          description: "Confere a última execução de uma regra de tarefa por mudança de etapa para um contato pelo nome exato, o evento, o negócio e a tarefa resultante. Somente leitura.",
+          inputSchema: alvoDaTarefa,
+          execute: async (pedido) => {
+            try {
+              const { leitura } = await rastrearTarefa(
+                { org, usuario: auth.user.id, requestId, db: await createClient() },
+                pedido, parsed.data.fuso_local ?? "UTC", referencia,
+              );
+              investigou = true;
+              leituras.push(leitura);
+              return leitura;
+            } catch (e) {
+              return { estado: "consulta_indisponivel", orientacao: e instanceof Impedimento ? e.message : null };
+            }
+          },
+        }),
         investigar_operacao: tool({
           description:
             "Confere automação (ativa ou pausada, último registro de execução e conexão explícita) ou conexão (estado registrado). Use nome parcial ou null para a regra aberta ou o canal da Inbox. Na Inbox o histórico se restringe ao contato selecionado.",

@@ -44,7 +44,7 @@ const motivo = z.string().refine(erroTecnicoConhecido).nullable().catch(null);
 // O recibo antigo pode conter texto livre, URLs e dados do cliente.
 // Só saem daqui estados e motivos reconhecidos, nunca o objeto bruto.
 const acao = z.object({
-  type: z.union([envio,z.literal("add_tag")]).nullable().catch(null),
+  type: z.union([envio,z.literal("add_tag"),z.literal("create_task")]).nullable().catch(null),
   status: z.enum(["success", "skipped", "failed", "postponed"]).nullable().catch(null),
   error: motivo,
   detail: z.object({ reason: motivo, error_code: motivo, code: motivo }).nullable().catch(null),

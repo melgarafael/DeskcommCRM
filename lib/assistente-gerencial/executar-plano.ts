@@ -32,6 +32,7 @@ function mesmo(a: unknown, b: unknown) {
   exigir(hashDoCorpo(a) === hashDoCorpo(b));
 }
 function vinculo(p: Extract<Passo, { tipo: "tarefa" }>, d: DadosDoPlano) {
+  if (p.reposicao) return p.reposicao.negocio;
   if (p.negocio === null) return null;
   const alvo = d.passos[p.negocio],
     recibo = d.conferidos[p.negocio];
@@ -44,6 +45,10 @@ async function verificar(
   p: Passo,
   id: string,
 ): Promise<ReciboDoPasso> {
+  if (p.tipo === "corrigir_vendedor") {
+    const { conferirVendedor } = await import("./correcao-da-tarefa");
+    return conferirVendedor(c, p);
+  }
   if (p.tipo === "implantacao") {
     const { conferirRecurso } = await import("./reler-implantacao");
     return conferirRecurso(c, p);
@@ -78,6 +83,10 @@ async function verificar(
   if (p.tipo !== "tarefa") {
     const { conferirDaEquipe } = await import("./operacao-entre-areas");
     return conferirDaEquipe(c, p, id);
+  }
+  if (p.reposicao) {
+    await acesso(c, "contacts");
+    await acesso(c, "crm_leads");
   }
   await acesso(c, "crm_tasks");
   const { data } = await c.db
@@ -116,6 +125,13 @@ async function executar(
   confirmado: boolean,
   origem: string,
 ) {
+  if (p.tipo === "corrigir_vendedor") {
+    if (confirmado) {
+      const { atribuirVendedor } = await import("./correcao-da-tarefa");
+      await atribuirVendedor(c, p, () => antesDoEfeito(c, d));
+    }
+    return p.prova.negocio;
+  }
   if (p.tipo === "implantacao") {
     if (confirmado) {
       const { salvarRecurso } = await import("./salvar-implantacao");
@@ -201,6 +217,10 @@ async function executar(
     );
     if (p.existente) return p.existente.id;
   } else {
+    if (p.reposicao && confirmado) {
+      const { revalidarCorrecao } = await import("./correcao-da-tarefa");
+      await revalidarCorrecao(c, p);
+    }
     exigir(Date.parse(p.prazo) > Date.now());
     const q = c.db
       .from("crm_tasks")
@@ -261,6 +281,8 @@ export async function revisarPendentes(
       await revisarRecurso(c, p, incerto && i === 0);
       continue;
     }
+    if (p.tipo === "corrigir_vendedor" || (p.tipo === "tarefa" && p.reposicao))
+      throw new Impedimento(mudou); // Correções são individuais e não se renovam.
     if (p.tipo === "negocio") {
       await acesso(c, "crm_leads");
       await acesso(c, "pipelines");

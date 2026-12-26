@@ -28,6 +28,8 @@ export function chaveDeCriacao(
   lead: string | null,
   geracao?: string | null,
 ) {
+  if (p.tipo === "tarefa" && p.reposicao)
+    return chaveDoPasso(c.org, "reposicao", p.reposicao.execucao);
   const alvo =
     p.tipo === "negocio" ? [p.contato.id, p.funil.id] : corpoDaTarefa(c.usuario, p, lead);
   const base = chaveDoPasso(c.org, p.tipo, alvo);
@@ -43,6 +45,8 @@ export async function geracoesDoPlano(c: ContextoPlano, passos: Passo[]) {
   const pendentes = new Map<string, { indice: number; base: string }>();
   for (const [i, p] of passos.entries()) {
     if (p.tipo !== "tarefa" && (p.tipo !== "negocio" || p.existente)) continue;
+    // Repor uma tarefa omitida pertence à execução original, mesmo em outra sessão.
+    if (p.tipo === "tarefa" && p.reposicao) continue;
     const anterior = p.tipo === "tarefa" && p.negocio !== null ? passos[p.negocio] : null;
     // Um negócio ainda por criar terá um ID novo, sem tarefas anteriores.
     if (anterior && (anterior.tipo !== "negocio" || !anterior.existente)) continue;

@@ -66,8 +66,29 @@ const alvoDaInbox = {
   operacao: id,
 };
 const destinoDaRegra = z.strictObject({ id, name: z.string() });
+const provaDaFalha = z.strictObject({
+  regra: id,
+  nomeRegra: z.string(),
+  versaoRegra: instante,
+  execucao: id,
+  evento: id,
+  em: instante,
+  negocio: id,
+  titulo: z.string(),
+  versao: instante,
+  funil: id,
+  etapa: id,
+  busca: z.strictObject({ regra: nome, contato: nome }),
+});
 const passo = z.discriminatedUnion("tipo", [
   passoDeImplantacao,
+  z.strictObject({
+    tipo: z.literal("corrigir_vendedor"),
+    operacao: id,
+    contato: pessoa,
+    prova: provaDaFalha,
+    responsavel: z.strictObject({ id, nome: z.string() }),
+  }),
   z.strictObject({
     tipo: z.literal("nota_interna"),
     ...alvoDaInbox,
@@ -124,6 +145,7 @@ const passo = z.discriminatedUnion("tipo", [
     contato: pessoa,
     titulo: nome,
     prazo: instante,
+    reposicao: provaDaFalha.optional(),
     responsavel: z.strictObject({ id, nome: z.string() }).optional(),
     negocio: z.number().int().nonnegative().nullable(),
   }),

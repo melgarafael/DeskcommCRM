@@ -320,7 +320,7 @@ export async function proporPlano(
             ? [p.tipo, p.contato.id, p.negocio, p.titulo, p.prazo, p.responsavel?.id ?? usuario]
             : p.tipo === "reservar"
               ? [p.tipo, p.dono, p.inicio]
-              : [p.tipo, p.id],
+              : [p.tipo, p.tipo === "corrigir_vendedor" ? p.prova.negocio : p.id],
       ),
     );
     if (new Set(chaves).size !== passos.length)

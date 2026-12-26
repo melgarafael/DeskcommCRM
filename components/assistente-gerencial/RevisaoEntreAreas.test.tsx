@@ -94,3 +94,41 @@ it("não apresenta a ativação da tarefa recorrente como execução imediata ne
   expect(screen.getByRole("button", { name: "Confirmar ativação" })).toBeTruthy();
   expect(screen.queryByText(/Adicionar etiqueta/)).toBeNull();
 });
+
+it("mostra a correção e a reposição como decisões independentes", () => {
+  const prova = {
+    regra: id,
+    nomeRegra: "Avisar vendedor",
+    versaoRegra: versao,
+    execucao: id,
+    evento: id,
+    em: versao,
+    negocio: id,
+    titulo: "Instalação",
+    versao,
+    funil: id,
+    etapa: id,
+    busca: { regra: "Avisar vendedor", contato: "Rita" },
+  };
+  const responsavel = { id, nome: "Lia" };
+  abrir([{ tipo: "corrigir_vendedor", contato, operacao: id, prova, responsavel }]);
+  expect(screen.getByText(/Rita.*Lia/)).toBeTruthy();
+  expect(screen.getByText(/A tarefa anterior/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Confirmar vendedor" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Confirmar reposição" })).toBeNull();
+  cleanup();
+  abrir([
+    {
+      tipo: "tarefa",
+      contato,
+      responsavel,
+      negocio: null,
+      reposicao: prova,
+      titulo: "Ligar",
+      prazo: versao,
+    },
+  ]);
+  expect(screen.getByText(/Repor apenas a tarefa perdida.*Instalação/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Confirmar reposição" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Confirmar vendedor" })).toBeNull();
+});

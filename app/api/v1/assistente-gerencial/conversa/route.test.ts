@@ -229,6 +229,7 @@ it.each(["O robô ficou quieto depois da Júlia", "Tava atendendo e de repente p
         "consultar_manual",
         "consultar_operacao",
         "consultar_revisoes_salvas",
+        "diagnosticar_tarefa_da_regra",
         "investigar_operacao",
         "perguntar_ao_operador",
         "rastrear_atendimento",

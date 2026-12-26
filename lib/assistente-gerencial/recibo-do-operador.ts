@@ -6,7 +6,7 @@ import { Impedimento, type ContextoPlano } from "./preparar-plano";
 export async function reciboDaOperacao(
   c: ContextoPlano,
   operacao: string,
-  recurso: "calendar_appointment" | "conversation",
+  recurso: "calendar_appointment" | "conversation" | "crm_lead",
   acao: string,
   id?: string,
 ) {

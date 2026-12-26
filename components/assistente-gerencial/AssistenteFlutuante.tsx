@@ -56,6 +56,10 @@ function acrescentar(anteriores: Mensagem[], nova: Mensagem | null, resposta: Me
 }
 const FONTE_TAREFAS = "minhas_tarefas";
 const rotulosDosMotivos = new Map([
+  ["sem_dono", "Faltou um responsável para a tarefa"],
+  ["titulo_vazio", "O título da tarefa ficou vazio"],
+  ["missing_input", "Faltaram dados para executar a ação"],
+  ["no_target", "A ação ficou sem destino"],
   ["no_phone", "Faltou telefone"],
   ["no_contact", "Sem contato vinculado"],
   ["missing_config", "Configuração incompleta"],
