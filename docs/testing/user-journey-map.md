@@ -4679,7 +4679,7 @@ para provar o isolamento.
 de longa duração na F2. Revogar na tela de tokens desativa a ativação daquela organização: para voltar,
 quem administra a organização ativa o módulo de novo, de propósito.
 
-**Não provado.** Nenhum caso acima foi executado num navegador; que o módulo real (fora do laboratório) consiga
+**Não provado.** Fora J72.15, nenhum caso acima foi executado num navegador; que o módulo real (fora do laboratório) consiga
 assinar e buscar; a concorrência entre buscas só é provada pelos invariantes de banco, nunca por uma
 jornada em tela; e que a autoridade do token seja limitada por área (isso é da F3, e o token da F2 só
 tem `mcp:read`).
@@ -4740,6 +4740,8 @@ Cobertura hoje, só por escrita (não executada): `lib/extensions/modulos-na-tel
 `app/actions/modulo/moduloParaOPainel.test.ts`, `tests/unit/navegacao-modulos.test.ts`,
 `components/shell/CommandPalette.modulo.test.tsx` (`pnpm test:unit`, CI `verify`) e a cerca
 `tests/unit/modulo-quadro-so-pela-ponte.test.ts`. Nenhuma delas abre a tela do CRM num navegador.
+A exceção é J72.15, executada com um serviço de exemplo em outra origem
+(`tests/e2e/modulo-recebe-cores.spec.ts`, evidência em `evidence/modulo-recebe-cores/`).
 
 Estado: **não executada.** Esta entrega escreve a jornada; nada foi rodado nesta máquina, e o veredito é o CI do PR interno.
 
@@ -4762,9 +4764,10 @@ sirva `/embed`, uma pessoa `viewer`, uma `admin`, e duas organizações.
 | J72.12 | Painel lateral | P1 | O botão no topo abre o painel com o mesmo quadro; um módulo por vez; `Esc` fecha; com um só módulo o botão abre direto; com vários abre a escolha; sem módulo o botão não existe | **CI** (unit) escrito; **NÃO EXECUTADO** |
 | J72.13 | Painel em tela estreita | P2 | Abaixo de 768 px abrir leva à página `/app/m/<slug>`, sem painel | **CI** (unit, consulta de largura simulada) escrito; **NÃO EXECUTADO** |
 | J72.14 | Módulo que o painel não conhece | P1 | A ação `moduloParaOPainel` com slug de outra organização ou inexistente devolve nada; o painel mostra o aviso | **CI** (unit) escrito; **NÃO EXECUTADO** |
+| J72.15 | O módulo acompanha as cores do CRM | P1 | Um módulo que pediu as cores mostra as da aparência aplicada, no claro e no escuro, e muda na hora quando a pessoa troca o tema ou a empresa troca a aparência. Um módulo que não pediu recebe só as mensagens de antes | **CI** (e2e `modulo-recebe-cores.spec.ts` e unit) |
 
 **Comportamento declarado.** O CRM é dono da moldura; o módulo é dono do conteúdo, numa origem diferente
-da do CRM. Só passam seis mensagens combinadas, e só da origem e da janela certas. O painel lateral não
+da do CRM. Só passam oito mensagens combinadas, e só da origem e da janela certas. O painel lateral não
 abre o CRM dentro do CRM: pede o módulo pelo slug a uma Server Action (`moduloParaOPainel`), que confere
 sessão, organização e papel e devolve só aquele módulo, e desenha o mesmo quadro da página. Nenhum header
 de segurança do CRM foi alterado.

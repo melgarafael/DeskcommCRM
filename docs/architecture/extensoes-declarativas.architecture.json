@@ -342,7 +342,14 @@
       "lane": "app",
       "col": 24,
       "type": "service",
-      "label": "Ponte postMessage · 6 mensagens fechadas, origem e janela conferidas nos dois lados"
+      "label": "Ponte postMessage · 8 mensagens fechadas, origem e janela conferidas nos dois lados"
+    },
+    {
+      "id": "module_theme",
+      "lane": "human",
+      "col": 23,
+      "type": "service",
+      "label": "Cores da tela para o módulo · lib/modulo/tema-da-tela.ts lê os tokens aplicados e devolve 11 cores e 1 raio"
     },
     {
       "id": "module_nav_group",
@@ -765,6 +772,16 @@
       "from": "module_frame",
       "to": "module_bridge",
       "label": "o quadro só fala com o módulo pela ponte"
+    },
+    {
+      "from": "module_frame",
+      "to": "module_theme",
+      "label": "relê as cores quando tema, aparência ou marca muda na tela"
+    },
+    {
+      "from": "module_theme",
+      "to": "module_bridge",
+      "label": "host:theme leva as cores a quem mandou module:request-theme; host:context leva a cor de ação"
     },
     {
       "from": "module_bridge",

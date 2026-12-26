@@ -49,3 +49,11 @@ Folha que deixou de passar na validação (por exemplo, depois de uma atualizaç
 que apertou o validador) não é aplicada: a tela Marca mostra o motivo, e o log do
 app registra `custom_css_invalid`. Se o log mostra `custom_css_unavailable`, o
 validador não carregou nesta imagem; as telas seguem sem o CSS personalizado.
+
+## O que chega aos módulos conectados
+
+O módulo conectado roda em outra origem e não recebe a folha. Ele recebe doze valores já resolvidos
+(cores e raio). Se a folha redefine um token do CRM, como `--color-accent`, e essa redefinição vale na
+tela do módulo, a cor nova chega a ele. Regra sobre elementos não chega. A aparência e a cor escolhidas
+pela organização são declaradas mais perto da tela e vencem um token redefinido em `:root`. Lista e
+exemplo: `.agents/skills/deskcomm-extensao/references/cores-no-modulo.md`.

@@ -23,9 +23,9 @@ function ler(data: unknown, over: { origin?: string; source?: unknown } = {}) {
 }
 
 describe("lista fechada", () => {
-  it("tem 3 mensagens de cada lado", () => {
-    expect(MENSAGENS_DO_MODULO).toHaveLength(3);
-    expect(MENSAGENS_PARA_O_MODULO).toHaveLength(3);
+  it("tem 4 mensagens de cada lado", () => {
+    expect(MENSAGENS_DO_MODULO).toHaveLength(4);
+    expect(MENSAGENS_PARA_O_MODULO).toHaveLength(4);
   });
 });
 
@@ -35,6 +35,10 @@ describe("lerMensagemDoModulo — aceita", () => {
   });
   it("module:request-jwt", () => {
     expect(ler({ type: "module:request-jwt" })).toEqual({ type: "module:request-jwt" });
+  });
+  it("module:request-theme, e só sem campo extra", () => {
+    expect(ler({ type: "module:request-theme" })).toEqual({ type: "module:request-theme" });
+    expect(ler({ type: "module:request-theme", tokens: ["--color-bg"] })).toBeNull();
   });
   it("module:navigate com id válido", () => {
     expect(ler({ type: "module:navigate", destination: "crm_leads-2" })).toEqual({
@@ -186,8 +190,14 @@ describe("mensagemParaOModulo — lança", () => {
   it("marca com nome acima de 80", () => {
     expect(lanca({ ...base, brand: { name: "m".repeat(81) } })).toThrow();
   });
-  it("cor primária acima de 32", () => {
-    expect(lanca({ ...base, brand: { name: "M", primary_color: "c".repeat(33) } })).toThrow();
+  it.each(["c".repeat(33), "red", "#FFF", "var(--x)", "url(https://x/y.png)", "#112233;x:1"])(
+    "cor primária que não é #rrggbb: %j",
+    (cor) => {
+      expect(lanca({ ...base, brand: { name: "M", primary_color: cor } })).toThrow();
+    },
+  );
+  it("host:context não ganha campo novo: módulo antigo pode validar campos exatos", () => {
+    expect(lanca({ ...base, tokens: {} })).toThrow();
   });
   it("código de erro fora da lista", () => {
     expect(lanca({ type: "host:error", code: "boom" })).toThrow();
@@ -200,5 +210,43 @@ describe("mensagemParaOModulo — lança", () => {
   });
   it("mensagem de módulo não sai pelo host", () => {
     expect(lanca({ type: "module:ready" })).toThrow();
+  });
+});
+
+describe("host:theme", () => {
+  const tokens = {
+    background: "#eef5fb",
+    surface: "#ffffff",
+    surface_elevated: "#e9f1f8",
+    text: "#0b2238",
+    text_muted: "#4f6579",
+    border: "#dbe7f1",
+    accent: "#187db3",
+    accent_text: "#ffffff",
+    success: "#41673f",
+    warning: "#875a1a",
+    error: "#8a3a2e",
+    radius: "10px",
+  };
+  const tema = (t: object) =>
+    mensagemParaOModulo({ type: "host:theme", theme: "dark", tokens: t } as MensagemParaOModulo);
+
+  it("leva o tema e os doze tokens", () => {
+    expect(JSON.parse(tema(tokens))).toEqual({ type: "host:theme", theme: "dark", tokens });
+  });
+  it.each(Object.keys(tokens))("sem o token %s a mensagem não sai", (nome) => {
+    expect(() => tema({ ...tokens, [nome]: undefined })).toThrow();
+  });
+  it("token fora da lista não sai", () => {
+    expect(() => tema({ ...tokens, font: "Arial" })).toThrow();
+  });
+  it.each(["red", "rgb(0, 0, 0)", "oklch(0.5 0.1 200)", "var(--color-bg)", "#fff", "url(x)", ""])(
+    "cor inválida %j não sai",
+    (cor) => {
+      expect(() => tema({ ...tokens, accent: cor })).toThrow();
+    },
+  );
+  it.each(["50%", "1rem", "calc(1px)", "10px 4px", "-1px"])("raio inválido %j não sai", (raio) => {
+    expect(() => tema({ ...tokens, radius: raio })).toThrow();
   });
 });

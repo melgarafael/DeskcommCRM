@@ -3,7 +3,7 @@
  *
  * O Quadro (`components/modulo/QuadroDoModulo.tsx`) é o ÚNICO lugar que desenha o iframe de um módulo
  * (sandbox, `referrerPolicy`, `allow` vazio, endereço só com identificadores) e o único que fala
- * a ponte de 6 mensagens (`lib/modulo/ponte.ts`). Esta varredura quebra quando:
+ * a ponte de 8 mensagens (`lib/modulo/ponte.ts`). Esta varredura quebra quando:
  *
  *  - outro arquivo escreve `<iframe` apontando para a origem de um módulo;
  *  - algum `postMessage(` de `components/modulo/` usa "*" como segundo argumento;

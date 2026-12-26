@@ -57,6 +57,10 @@ Esta lista vale para o perfil `declarative`. O host admite também `data` e `con
 conectado, F1): o `connected` não publica cards e não leva endereço no pacote, porque o endereço do
 serviço fica na entrada do catálogo. Lista atual dos perfis: `grep -n 'profile: z.enum' lib/extensions/manifest.ts`.
 
+Escrevendo a tela de um módulo conectado? O CRM manda a ela as cores que estão na tela (aparência,
+marca, claro ou escuro): [`references/cores-no-modulo.md`](references/cores-no-modulo.md), com uma página
+pronta para copiar. Isso não vale para o pacote declarativo, que não tem tela.
+
 **O que ela faz:** publica até 4 **cards de orientação** no hub do CRM. Cada card tem título,
 descrição, blocos de texto e **um botão**, e esse botão abre uma tela que o CRM já tem. Quem
 administra a instalação admite o catálogo e instala; quem administra a organização ativa e
