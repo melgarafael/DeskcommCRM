@@ -1,8 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const cena = vi.hoisted(() => ({
   usuario: null as { id: string } | null,
+  modo: "aberto" as "aberto" | "com_aprovacao" | "so_convite",
+  planos: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -16,7 +18,14 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/i18n/idiomaAnonimo", () => ({ idiomaDoVisitante: async () => "pt-BR" }));
-vi.mock("@/lib/branding/saida", () => ({ marcaDaSaida: async () => ({ nome: "Marca da Revenda" }) }));
+vi.mock("@/lib/auth/politica-de-cadastro", () => ({ modoDeCadastro: async () => cena.modo }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/cobranca/cadastro", () => ({
+  lerCadastroNaTela: async () => ({ oferecidos: cena.planos, padraoId: null, exigeEscolha: false }),
+}));
+vi.mock("@/lib/branding/saida", () => ({
+  marcaDaSaida: async () => ({ nome: "Marca da Revenda", logoUrl: null }),
+}));
 
 import HomePage from "./page";
 
@@ -26,7 +35,18 @@ async function montar() {
 
 beforeEach(() => {
   cena.usuario = null;
+  cena.modo = "aberto";
+  cena.planos = [];
 });
+
+const PLANO = {
+  id: "22222222-2222-4222-8222-222222222222",
+  nome: "Essencial",
+  preco_cents: 4900,
+  moeda: "USD",
+  intervalo: "mes",
+  trial_dias: 14,
+};
 
 describe("/ — a página inicial pública", () => {
   // A verificação de um app que pede dados de conta Google abre o endereço
@@ -35,8 +55,10 @@ describe("/ — a página inicial pública", () => {
   it("sem sessão: mostra o nome da marca, o que o produto faz e os links legais", async () => {
     await montar();
 
-    expect(screen.getByRole("heading", { level: 1, name: "Marca da Revenda" })).toBeInTheDocument();
-    expect(screen.getByText(/Atendimento e vendas pelo WhatsApp/)).toBeInTheDocument();
+    // O nome escrito no topo, e não só dentro de uma imagem de logo.
+    expect(within(screen.getByRole("banner")).getByText("Marca da Revenda")).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByText(/^O Marca da Revenda reúne em um só lugar/)).toBeInTheDocument();
 
     const politica = screen
       .getAllByRole("link", { name: "Política de Privacidade" })
@@ -52,6 +74,56 @@ describe("/ — a página inicial pública", () => {
   it("o nome vem da marca resolvida, não de texto fixo", async () => {
     await montar();
     expect(document.body.textContent).toContain("Marca da Revenda");
+  });
+
+  it("oferece criar conta quando a instalação aceita cadastro", async () => {
+    await montar();
+    const criar = screen.getAllByRole("link", { name: "Criar conta" });
+    expect(criar.length).toBeGreaterThan(0);
+    for (const link of criar) expect(link).toHaveAttribute("href", "/signup");
+  });
+
+  it("cadastro só por convite: não oferece criar conta, e a entrada continua lá", async () => {
+    cena.modo = "so_convite";
+    await montar();
+    expect(screen.queryByRole("link", { name: "Criar conta" })).toBeNull();
+    for (const entrar of screen.getAllByRole("link", { name: "Entrar" })) {
+      expect(entrar).toHaveAttribute("href", "/login");
+    }
+  });
+
+  // `lerCadastroNaTela` devolve lista vazia com a cobrança desligada.
+  it("sem plano oferecido: não há seção de planos nem link para ela", async () => {
+    await montar();
+    expect(screen.queryByRole("heading", { name: "Planos" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Planos" })).toBeNull();
+  });
+
+  it("com plano oferecido: mostra o preço e leva ao cadastro com o plano escolhido", async () => {
+    cena.planos = [PLANO];
+    await montar();
+    expect(screen.getByRole("heading", { name: "Planos" })).toBeInTheDocument();
+    expect(screen.getByText(/49/)).toBeInTheDocument();
+    expect(screen.getByText("14 dias de teste")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Escolher este plano: Essencial" })).toHaveAttribute(
+      "href",
+      `/signup?plano=${PLANO.id}`,
+    );
+  });
+
+  it("cadastro só por convite: não anuncia plano que ninguém consegue contratar", async () => {
+    cena.modo = "so_convite";
+    cena.planos = [PLANO];
+    await montar();
+    expect(screen.queryByRole("heading", { name: "Planos" })).toBeNull();
+  });
+
+  it("explica o uso dos dados do Google e aponta a seção da política", async () => {
+    await montar();
+    const links = screen
+      .getAllByRole("link", { name: "Política de Privacidade" })
+      .map((a) => a.getAttribute("href"));
+    expect(links).toContain("/legal/privacy#dados-do-google");
   });
 
   it("com sessão: segue direto para o painel, como sempre foi", async () => {
