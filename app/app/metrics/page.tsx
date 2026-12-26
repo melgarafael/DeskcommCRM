@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -125,7 +126,17 @@ export default async function MetricsPage({
               : t("Atrito, seu funil e seu desempenho.")}
           </p>
         </div>
-        {canRead && <AbrirModoTv />}
+        {canRead && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href="/app/metrics/consultoria"
+              className="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm font-medium transition-colors hover:bg-muted"
+            >
+              {t("Painel de consultoria")}
+            </Link>
+            <AbrirModoTv />
+          </div>
+        )}
       </header>
 
       {canRead ? (
