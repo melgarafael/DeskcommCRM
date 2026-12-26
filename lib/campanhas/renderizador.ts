@@ -46,8 +46,10 @@
  * jsonb do banco — `{{lead.__proto__}}` não atravessa protótipo.
  */
 
+import { aplicarVariacoes } from "@/lib/campanhas/variacoes-no-texto";
 import { variavelDoCatalogo, variaveisDe } from "@/lib/variaveis/catalogo";
 import {
+  desblindar,
   MARCACAO_DE_VARIAVEL,
   resolverVariaveis,
   saudacaoDaHora,
@@ -101,6 +103,8 @@ export function renderizar(
   template: string,
   valores: ValoresDoDestinatario,
   quando?: { agora: Date; fuso: string },
+  /** O id do destinatário: fixa qual opção de cada `{a|b}` sai (re-tentar não troca a frase). */
+  semente?: string,
 ): TextoRenderizado {
   const resolvido = resolverVariaveis(
     template,
@@ -116,15 +120,36 @@ export function renderizar(
       // O corpo é renderizado DUAS vezes (preparação e envio): o valor entra
       // blindado para a segunda passada não reler o dado como token.
       blindarValores: true,
-      desblindarValores: quando !== undefined,
     },
   );
 
+  // A26: a variação `{a|b}` é sorteada só NO ENVIO (`quando`), DEPOIS de trocar as variáveis —
+  // senão `{{saudacao}}`, que só resolve agora, impede o grupo de casar. Os valores ainda estão
+  // blindados no sorteio e só voltam ao normal no fim.
+
   return {
-    texto: resolvido.texto,
+    texto: quando ? desblindar(aplicarVariacoes(resolvido.texto, semente)) : resolvido.texto,
     faltando: resolvido.vazias,
     desconhecidas: resolvido.desconhecidas,
   };
+}
+
+/**
+ * As MESMAS duas passadas do envio real, numa chamada só: a preparação troca as variáveis (e
+ * congela o corpo); o envio sorteia as opções `{a|b}` e resolve a saudação. É o que o envio de
+ * TESTE usa, para chegar ao contato de teste o que o envio real mandaria. `faltando` vem da
+ * primeira passada, que é a que olha o cadastro.
+ */
+export function renderizarComoNoEnvio(
+  template: string,
+  valores: ValoresDoDestinatario,
+  quando: { agora: Date; fuso: string },
+  semente?: string,
+): TextoRenderizado {
+  const preparado = renderizar(template, valores);
+  if (preparado.faltando.length > 0) return preparado;
+  const enviado = renderizar(preparado.texto, { nome: valores.nome }, quando, semente);
+  return { ...enviado, desconhecidas: preparado.desconhecidas };
 }
 
 /** `lead.gancho` → `lead`; `{{lead}}` (sem campo) → `null`, que é token desconhecido. */

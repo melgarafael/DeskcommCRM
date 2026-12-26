@@ -16489,5 +16489,6 @@
   "Mensagem apagada · ver": "Message deleted · view",
   "Trazendo o arquivo do WhatsApp…": "Fetching file from WhatsApp…",
   "Veja no WhatsApp do celular.": "Check WhatsApp on your phone.",
-  "O arquivo não está no CRM. Veja no WhatsApp do celular.": "The file isn't in the CRM. Check WhatsApp on your phone."
+  "O arquivo não está no CRM. Veja no WhatsApp do celular.": "The file isn't in the CRM. Check WhatsApp on your phone.",
+  "Para variar a frase, escreva as opções entre chaves, separadas por barra: {olá|oi|e aí}. Cada pessoa recebe uma delas.": "To vary the sentence, write the options between braces, separated by a bar: {hi|hello|hey}. Each person gets one of them."
 }

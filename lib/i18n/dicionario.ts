@@ -20078,6 +20078,7 @@ export const DICIONARIO: Traducoes = {
   "ainda tem pessoa ligada": { es: "todavía tiene una persona vinculada" },
   "ganhou um vínculo novo depois": { es: "ganó un vínculo nuevo después" },
   "foi fundido com outra ficha": { es: "se fusionó con otra ficha" },
+  "Para variar a frase, escreva as opções entre chaves, separadas por barra: {olá|oi|e aí}. Cada pessoa recebe uma delas.": { es: "Para variar la frase, escribe las opciones entre llaves, separadas por barra: {hola|buenas|qué tal}. Cada persona recibe una de ellas." },
   "Vincular contato": { es: "Vincular contacto" },
   // O vínculo do NEGÓCIO feito e desfeito pelo dossiê (#852). Separado do
   // bloco da empresa acima: lá se liga um contato a um cadastro de empresa.
