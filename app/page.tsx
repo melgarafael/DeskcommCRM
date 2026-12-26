@@ -58,17 +58,15 @@ export default async function HomePage() {
         </div>
 
         <p className="leading-relaxed">
-          {t("O")} {marca.nome}{" "}
           {t(
-            "reúne em um só lugar as conversas com os clientes, o funil de vendas, a agenda de atendimentos e agentes de inteligência artificial que respondem, qualificam o interesse e passam a conversa para uma pessoa quando é preciso.",
-          )}
+            "O {nome} reúne em um só lugar as conversas com os clientes, o funil de vendas, a agenda de atendimentos e agentes de inteligência artificial que respondem, qualificam o interesse e passam a conversa para uma pessoa quando é preciso.",
+          ).replace("{nome}", () => marca.nome)}
         </p>
 
         <p className="leading-relaxed">
-          {t("Quando a empresa conecta o Google Agenda, o")} {marca.nome}{" "}
           {t(
-            "mostra a ocupação da agenda e cria, altera e cancela os agendamentos pedidos pela própria pessoa. Quando conecta o Google Ads, devolve ao anúncio as vendas que ele trouxe. O uso dos dados do Google está descrito na",
-          )}{" "}
+            "Quando a empresa conecta o Google Agenda, o {nome} mostra a ocupação da agenda e cria, altera e cancela os agendamentos pedidos pela própria pessoa. Quando conecta o Google Ads, devolve ao anúncio as vendas que ele trouxe. O uso dos dados do Google está descrito na",
+          ).replace("{nome}", () => marca.nome)}{" "}
           <Link href="/legal/privacy#dados-do-google" className="underline underline-offset-2">
             {t("Política de Privacidade")}
           </Link>
