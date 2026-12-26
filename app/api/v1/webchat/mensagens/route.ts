@@ -6,6 +6,9 @@
  * corpo só traz o id da mensagem (idempotente) e o texto.
  *
  * Grava e enfileira, e responde 201 sem esperar a IA: a ingestão cuida do resto.
+ *
+ * GET, com o mesmo token — a conversa deste visitante, para a janela redesenhá-la ao mudar de
+ * página (F6). Sem parâmetro nenhum que escolha dado.
  */
 import { z } from "zod";
 
@@ -13,6 +16,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { conexaoPeloId, tokenDoBearer } from "@/lib/channels/webchat/conexao-pela-chave";
 import { descreverErro, lerCorpoJson } from "@/lib/channels/webchat/entrada-publica";
+import { lerHistorico } from "@/lib/channels/webchat/historico";
 import { ingerirMensagemDoChat } from "@/lib/channels/webchat/ingest";
 import { assinarTokenDeVisitante, lerTokenDeVisitante } from "@/lib/channels/webchat/token";
 import { logger } from "@/lib/logger";
@@ -88,6 +92,8 @@ const corpoSchema = z
 /** Por visitante: 20 mensagens por minuto. Por conexão: 600 por minuto. */
 const LIMITE_POR_VISITANTE = 20;
 const LIMITE_POR_CONEXAO = 600;
+/** Leituras do histórico por visitante: uma por página aberta, mais uma por mensagem noutra aba. */
+const LIMITE_DE_LEITURAS = 30;
 const JANELA_SEGUNDOS = 60;
 
 function recusaPorLimite() {
@@ -181,6 +187,49 @@ export async function POST(req: Request) {
   } catch (erro) {
     logger.error("webchat: erro na rota pública de mensagens", {
       rota: "mensagens",
+      ...descreverErro(erro),
+    });
+    return fail("internal_error", "Internal error.", 500);
+  }
+}
+
+export async function GET(req: Request) {
+  try {
+    const token = tokenDoBearer(req.headers);
+    if (!token) return fail("unauthenticated", "Missing token.", 401);
+
+    const visitante = lerTokenDeVisitante(token, new Date());
+    if (!visitante.ok) {
+      if (visitante.motivo === "segredo_ausente") {
+        logger.error("webchat: INTERNAL_SECRET ausente; token de visitante não pode ser conferido", {
+          rota: "historico",
+          motivo: visitante.motivo,
+        });
+        return fail("internal_error", "Internal error.", 500);
+      }
+      return fail("unauthenticated", "Invalid token.", 401);
+    }
+
+    const teto = await checkRateLimit(
+      `webchat:historico:visitante:${visitante.visitanteId}`,
+      LIMITE_DE_LEITURAS,
+      JANELA_SEGUNDOS,
+    );
+    if (!teto.allowed) return recusaPorLimite();
+
+    const admin = createAdminClient();
+    const conexao = await conexaoPeloId(admin, visitante.channelSessionId);
+    if (!conexao) return fail("not_found", "Not found.", 404);
+
+    const mensagens = await lerHistorico(admin, {
+      organizationId: conexao.organizationId,
+      channelSessionId: conexao.id,
+      visitanteId: visitante.visitanteId,
+    });
+    return ok({ mensagens }, { headers: { "Cache-Control": "no-store" } });
+  } catch (erro) {
+    logger.error("webchat: erro ao ler o histórico do visitante", {
+      rota: "historico",
       ...descreverErro(erro),
     });
     return fail("internal_error", "Internal error.", 500);

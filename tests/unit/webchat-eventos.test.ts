@@ -11,6 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "@/app/api/v1/webchat/eventos/route";
+import { abrirFluxoDeEventos } from "@/lib/channels/webchat/eventos";
 import { assinarTokenDeVisitante } from "@/lib/channels/webchat/token";
 
 type Linha = Record<string, unknown>;
@@ -78,6 +79,20 @@ class Consulta {
   eq(coluna: string, valor: unknown): Consulta {
     h.filtros.push({ tabela: this.tabela, coluna, valor });
     this.filtrosDaConsulta.push((l) => l[coluna] === valor);
+    return this;
+  }
+  /** Só a expressão que `lerSaidasNovas` escreve: `sent`, ou entregue a partir de uma hora. */
+  or(expressao: string): Consulta {
+    const desde =
+      /^status\.eq\.sent,and\(status\.in\.\(delivered,read\),delivered_at\.gte\.(.+)\)$/.exec(expressao)?.[1];
+    if (!desde) throw new Error(`or inesperado: ${expressao}`);
+    this.filtrosDaConsulta.push(
+      (l) =>
+        l.status === "sent" ||
+        ((l.status === "delivered" || l.status === "read") &&
+          typeof l.delivered_at === "string" &&
+          l.delivered_at >= desde),
+    );
     return this;
   }
   in(coluna: string, valores: unknown[]): Consulta {
@@ -308,7 +323,8 @@ describe("GET /api/v1/webchat/eventos", () => {
     // A mensagem 1 é mais antiga que a 2, e só vira `sent` agora, depois do envio da 2.
     linha(1).status = "sent";
 
-    expect(await entregasDe(token)).toEqual([id(1)]);
+    // A 2 saiu há pouco e volta junto: a janela a descarta pelo id.
+    expect(await entregasDe(token)).toEqual([id(1), id(2)]);
     expect(estado(1)).toBe("delivered");
   });
 
@@ -321,10 +337,80 @@ describe("GET /api/v1/webchat/eventos", () => {
     expect(estado(6)).toBe("queued");
   });
 
-  it("(c) `delivered` não é entregue de novo", async () => {
+  it("(c) `delivered` só se repete dentro da sobreposição, para as outras abas", async () => {
     const token = tokenDeVisitante();
     expect(await entregasDe(token)).toEqual([id(2)]);
+    await vi.advanceTimersByTimeAsync(120_000);
     expect(await entregasDe(token)).toEqual([]);
+  });
+
+  it("duas abas do mesmo visitante recebem a mesma resposta, e ela é marcada uma vez", async () => {
+    const token = tokenDeVisitante();
+    const [a, b] = [await GET(abrir(token)), await GET(abrir(token))];
+    const textos = Promise.all([a.text(), b.text()]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    Object.assign(linha(1), { status: "sent" });
+    await vi.advanceTimersByTimeAsync(56_000);
+    for (const texto of await textos) {
+      expect(eventos(texto).map((e) => e.dados.id)).toEqual([id(2), id(1)]);
+    }
+    expect(linha(1).delivered_at).toBe("2026-11-20T12:00:06.000Z");
+  });
+
+  it("o sinal só chega a uma aba: a outra recebe pela varredura, mesmo com a resposta já `delivered`", async () => {
+    const sinais: Array<() => void> = [];
+    const aba = () =>
+      new Response(
+        abrirFluxoDeEventos({
+          admin: h.banco as never,
+          organizationId: ORG,
+          channelSessionId: CS,
+          visitanteId: VIS,
+          canal: {
+            async assinar(p) {
+              sinais.push(p.aoSinal);
+              return { cancelar: () => undefined };
+            },
+          },
+        }),
+      ).text();
+    const textos = Promise.all([aba(), aba()]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    linha(1).status = "sent";
+    sinais[0]!();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(estado(1)).toBe("delivered");
+
+    await vi.advanceTimersByTimeAsync(55_000);
+    for (const texto of await textos) {
+      expect(texto).toContain(": modo=push");
+      expect(eventos(texto).map((e) => e.dados.id)).toEqual([id(2), id(1)]);
+    }
+  });
+
+  it("entregue há mais de 2 minutos não volta; entregue há pouco volta, sem remarcar", async () => {
+    Object.assign(linha(1), { status: "delivered", delivered_at: "2026-11-20T11:57:59.000Z" });
+    Object.assign(linha(2), { status: "delivered", delivered_at: "2026-11-20T11:58:30.000Z" });
+    expect(await entregasDe(tokenDeVisitante())).toEqual([id(2)]);
+    expect(linha(2).delivered_at).toBe("2026-11-20T11:58:30.000Z");
+  });
+
+  it("conversa movimentada: o que já saiu há pouco não toma o lugar da resposta nova", async () => {
+    // 50 respostas entregues há pouco, todas mais antigas que a nova: enchem uma leitura inteira.
+    const saida = linha(2);
+    const recentes: Linha[] = Array.from({ length: 50 }, (_, i) => ({
+      ...saida,
+      id: id(100 + i),
+      status: "delivered",
+      delivered_at: "2026-11-20T11:59:30.000Z",
+      created_at: `2026-11-20T11:59:00.${String(i).padStart(3, "0")}+00:00`,
+    }));
+    h.tabelas.messages = [...recentes, { ...saida, id: id(200) }];
+
+    const ids = await entregasDe(tokenDeVisitante());
+    expect(ids).toHaveLength(51);
+    expect(ids.at(-1)).toBe(id(200));
+    expect(estado(200)).toBe("delivered");
   });
 
   it("com duas conversas do mesmo visitante, usa a MAIS RECENTE e não quebra", async () => {
@@ -390,9 +476,9 @@ describe("GET /api/v1/webchat/eventos", () => {
     expect(h.logErro).not.toHaveBeenCalled();
   });
 
-  it("a 7ª abertura em um minuto, do mesmo visitante, dá 429 com Retry-After", async () => {
+  it("a 31ª abertura em um minuto, do mesmo visitante, dá 429 com Retry-After", async () => {
     const token = tokenDeVisitante();
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 30; i++) {
       const r = await GET(abrir(token));
       expect(r.status).toBe(200);
       await r.body?.cancel();

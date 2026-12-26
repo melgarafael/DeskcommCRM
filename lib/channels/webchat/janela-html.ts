@@ -122,6 +122,14 @@ html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--tex
 .msg-atendente { background: var(--balao); color: var(--balao-texto); }
 .msg-hora, .msg-estado { font-size: .7rem; }
 .msg-atendente .msg-hora { color: var(--balao-suave); }
+.msg-link { color: inherit; text-decoration: underline; overflow-wrap: anywhere; }
+.msg-digitando { display: flex; gap: .3rem; align-items: center; min-height: 1.2em; }
+.msg-digitando .ponto { width: .4rem; height: .4rem; border-radius: 50%; background: currentColor;
+  opacity: .3; animation: webchat-digitando 1.2s infinite; }
+.msg-digitando .ponto:nth-child(2) { animation-delay: .2s; }
+.msg-digitando .ponto:nth-child(3) { animation-delay: .4s; }
+@keyframes webchat-digitando { 30% { opacity: 1; } 60% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .msg-digitando .ponto { animation: none; opacity: .6; } }
 .msg-falhou { text-decoration: underline; font-weight: 600; }
 .passo { border-top: 1px solid var(--borda); }
 .estado { color: var(--suave); }

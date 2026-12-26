@@ -25,6 +25,15 @@
   var ESPERA_TETO_MS = 30000;
   var ESPERA_ENTRE_FLUXOS_MS = 1000;
   var ESPERA_PADRAO_MS = 60000;
+  /** O motor renova o "digitando…" a cada 10 s; sem renovação nesta espera, ele apaga. */
+  var DIGITANDO_EXPIRA_MS = 15000;
+  /**
+   * Fluxo reaberto depois disto pede o histórico: até aqui o servidor repete sozinho o que foi
+   * entregue (`SOBREPOSICAO_MS`, 2 min, em lib/channels/webchat/eventos.ts). Celular que dormiu
+   * passa daqui.
+   */
+  var SILENCIO_QUE_PEDE_HISTORICO_MS = 110000;
+  var URL_NO_TEXTO = /https?:\/\/[^\s<>"'`]+/gi;
   var PREFIXO_TOKEN = "webchat:";
   var ROTA_SESSAO = "/api/v1/webchat/sessao";
   var ROTA_MENSAGENS = "/api/v1/webchat/mensagens";
@@ -453,9 +462,16 @@
     return botao;
   }
 
+  /** A hora da mensagem; de outro dia, com a data na frente. */
   function horaLocal(em) {
     var data = em ? new Date(em) : new Date();
     if (isNaN(data.getTime())) return "";
+    var hora = soAHora(data);
+    if (data.toDateString() === new Date().toDateString()) return hora;
+    return doisDigitos(data.getDate()) + "/" + doisDigitos(data.getMonth() + 1) + " " + hora;
+  }
+
+  function soAHora(data) {
     try {
       return data.toLocaleTimeString(IDIOMA, { hour: "2-digit", minute: "2-digit" });
     } catch (erro) {
@@ -463,11 +479,47 @@
     }
   }
 
+  /** Tira do fim da URL a pontuação da frase; o parêntese só sai se não foi aberto dentro dela. */
+  function fimDaUrl(url) {
+    var limpa = url;
+    for (;;) {
+      var ultimo = limpa.charAt(limpa.length - 1);
+      var sobra =
+        ".,;:!?*_~]}".indexOf(ultimo) !== -1 ||
+        (ultimo === ")" && limpa.split(")").length > limpa.split("(").length);
+      if (!sobra) return limpa;
+      limpa = limpa.slice(0, -1);
+    }
+  }
+
+  /**
+   * Põe o texto no elemento, com cada URL http(s) como link. Tudo entra como nó de texto: o que
+   * parece HTML continua sendo texto. O link mostra o endereço inteiro, para onde ele leva.
+   */
+  function escreverComLinks(doc, elemento, texto) {
+    var valor = String(texto);
+    var inicio = 0;
+    valor.replace(URL_NO_TEXTO, function (achada, posicao) {
+      var url = fimDaUrl(achada);
+      if (!/^https?:\/\/[^/]/i.test(url)) return achada;
+      if (posicao > inicio) elemento.appendChild(doc.createTextNode(valor.slice(inicio, posicao)));
+      var link = criar(doc, "a", "msg-link", url);
+      link.setAttribute("href", url);
+      link.setAttribute("target", "_blank");
+      link.setAttribute("rel", "noopener noreferrer nofollow");
+      elemento.appendChild(link);
+      inicio = posicao + url.length;
+      return achada;
+    });
+    if (inicio < valor.length) elemento.appendChild(doc.createTextNode(valor.slice(inicio)));
+  }
+
   function criarLinha(doc, tipo, texto, hora) {
     var linha = criar(doc, "div", "msg msg-" + tipo, null);
     estilo(linha, tipo === "visitante" ? ESTILO_VISITANTE : ESTILO_ATENDENTE);
     linha.style.whiteSpace = "pre-wrap";
-    var p = criar(doc, "p", "msg-texto", texto);
+    var p = criar(doc, "p", "msg-texto", null);
+    escreverComLinks(doc, p, texto);
     estilo(p, { margin: "0", whiteSpace: "pre-wrap", wordBreak: "break-word" });
     linha.appendChild(p);
     if (hora) {
@@ -558,6 +610,11 @@
       function (funcao, ms) {
         window.setTimeout(funcao, ms);
       };
+    var agora =
+      o.agora ||
+      function () {
+        return Date.now();
+      };
     var armazenamento = "armazenamento" in o ? o.armazenamento : armazenamentoDoNavegador();
     var caminho = o.caminho !== undefined ? o.caminho : janela.location.pathname;
 
@@ -588,6 +645,12 @@
     definirIdioma(config);
     var chave = chaveDoCaminho(caminho);
     var recebidos = {};
+    /** As mensagens do visitante já na tela, por `mensagem_id`. */
+    var minhas = {};
+    var linhaDigitando = null;
+    var sinaisDeDigitando = 0;
+    var ultimoFluxoEm = null;
+    var outrasAbas = null;
     var respostasRapidasMostradas = false;
     var containerRespostasRapidas = null;
 
@@ -707,9 +770,109 @@
       estilo(ui.rodape, { display: "none" });
     }
 
-    function adicionarLinha(linha) {
-      ui.main.appendChild(linha);
+    /** No fim da conversa, ou antes de `ancora`. O "digitando…" fica sempre por último. */
+    function adicionarLinha(linha, ancora) {
+      ui.main.insertBefore(linha, ancora || linhaDigitando);
       ui.main.scrollTop = ui.main.scrollHeight;
+    }
+
+    function mostrarDigitando() {
+      sinaisDeDigitando += 1;
+      var sinal = sinaisDeDigitando;
+      if (!linhaDigitando) {
+        var linha = criar(doc, "div", "msg msg-atendente msg-digitando", null);
+        estilo(linha, ESTILO_ATENDENTE);
+        linha.setAttribute("role", "img");
+        linha.setAttribute("aria-label", t("digitando…"));
+        for (var i = 0; i < 3; i++) linha.appendChild(criar(doc, "span", "ponto", null));
+        adicionarLinha(linha);
+        linhaDigitando = linha;
+      }
+      agendar(function () {
+        if (sinal === sinaisDeDigitando) esconderDigitando();
+      }, DIGITANDO_EXPIRA_MS);
+    }
+
+    function esconderDigitando() {
+      if (!linhaDigitando) return;
+      linhaDigitando.remove();
+      linhaDigitando = null;
+    }
+
+    /**
+     * Relê a conversa e põe na tela só o que falta nela. `ancora` diz onde (a carga da página
+     * entra antes do que já chegou); sem ela, no fim. Falha não aparece: a conversa segue sem o
+     * passado, como era. Resolve sempre.
+     */
+    function carregarHistorico(ancora, avisar) {
+      return pedirJson(ROTA_MENSAGENS, "GET", null, estado.token).then(
+        function (r) {
+          var lista = r.ok && r.corpo && r.corpo.data && r.corpo.data.mensagens;
+          if (!Array.isArray(lista)) return;
+          lista.forEach(function (m) {
+            if (!m || typeof m.id !== "string" || typeof m.texto !== "string") return;
+            if (m.autor === "visitante") {
+              var minha = minhas[m.id];
+              if (minha) {
+                // Dada como não enviada (a resposta do envio se perdeu), mas chegou.
+                if (minha.estado === "falhou") {
+                  minha.estado = "enviada";
+                  atualizarEstado(minha);
+                  if (estado.ultimaFalha === minha) estado.ultimaFalha = null;
+                }
+                return;
+              }
+              minha = { id: m.id, texto: m.texto, em: m.em, estado: "enviada" };
+              minhas[m.id] = minha;
+              adicionarLinha(criarLinhaDoVisitante(minha), ancora);
+              return;
+            }
+            if (m.autor !== "atendente") return;
+            // Já houve resposta: "recebemos sua mensagem" no meio da conversa seria ruído.
+            estado.avisoSemAgenteMostrado = true;
+            if (recebidos[m.id] === true) return;
+            recebidos[m.id] = true;
+            if (avisar) mostrarResposta(m);
+            else adicionarLinha(criarLinha(doc, "atendente", m.texto, horaLocal(m.em)), ancora);
+          });
+        },
+        function () {},
+      );
+    }
+
+    /**
+     * As outras abas do mesmo site: quando o visitante escreve numa, as demais releem a conversa.
+     * O recado não leva texto. Navegador sem BroadcastChannel: cada aba só vê as respostas.
+     */
+    function ligarOutrasAbas() {
+      if (typeof janela.BroadcastChannel !== "function") return;
+      try {
+        outrasAbas = new janela.BroadcastChannel(PREFIXO_TOKEN + chave);
+      } catch (erro) {
+        return;
+      }
+      outrasAbas.onmessage = function () {
+        if (estado.encerrado || !estado.token) return;
+        if (estado.conversa) {
+          carregarHistorico(null, true);
+          return;
+        }
+        // Esta aba ainda pedia o aceite, que já foi dado na outra: segue a conversa de lá.
+        var guardado = lerTokenGuardado(armazenamento, chave);
+        if (!guardado || !lerFlagIniciada(armazenamento, chave)) return;
+        estado.token = guardado;
+        estado.primeiraEnviada = true;
+        telaConversa();
+      };
+    }
+
+    function avisarOutrasAbas() {
+      if (!outrasAbas) return;
+      try {
+        outrasAbas.postMessage("mensagem");
+      } catch (erro) {
+        // Só as outras abas ficam sem esta mensagem até a próxima carga.
+      }
     }
 
     function montarAviso() {
@@ -879,7 +1042,19 @@
       // Voltar à coleta (422 na primeira mensagem) passa de novo por aqui: o fluxo abre uma vez só.
       if (!estado.fluxoIniciado) {
         estado.fluxoIniciado = true;
-        assinarRespostas();
+        if (estado.primeiraEnviada) {
+          // Quem volta: primeiro a conversa que já houve, depois o fluxo. O que for escrito
+          // enquanto isso fica abaixo da marca.
+          var marca = doc.createComment("");
+          ui.main.appendChild(marca);
+          carregarHistorico(marca, false).then(function () {
+            marca.remove();
+            ui.main.scrollTop = ui.main.scrollHeight;
+            assinarRespostas();
+          });
+        } else {
+          assinarRespostas();
+        }
       }
       mostrarAvisoDeForaDoHorario();
     }
@@ -910,7 +1085,7 @@
     }
 
     function criarLinhaDoVisitante(m) {
-      var linha = criarLinha(doc, "visitante", m.texto, horaLocal(null));
+      var linha = criarLinha(doc, "visitante", m.texto, horaLocal(m.em));
       var estadoEl = criar(doc, "span", "msg-estado", null);
       estilo(estadoEl, { display: "block", textAlign: "right", marginTop: ".2rem" });
       estadoEl.addEventListener("click", function () {
@@ -972,6 +1147,7 @@
             gravarFlagIniciada(armazenamento, chave);
             var novo = r.corpo && r.corpo.data && r.corpo.data.token_novo;
             if (typeof novo === "string" && novo !== "") trocarToken(novo);
+            avisarOutrasAbas();
             if (estado.ultimaFalha === m) estado.ultimaFalha = null;
             return;
           }
@@ -1036,6 +1212,7 @@
       var m = estado.ultimaFalha && estado.ultimaFalha.id === resultado.id ? estado.ultimaFalha : null;
       if (!m) {
         m = { id: resultado.id, texto: resultado.texto, estado: "enviando" };
+        minhas[m.id] = m;
         m.linha = criarLinhaDoVisitante(m);
         adicionarLinha(m.linha);
       }
@@ -1045,12 +1222,18 @@
     }
 
     function mostrarResposta(dados) {
+      estado.avisoSemAgenteMostrado = true;
+      esconderDigitando();
       adicionarLinha(criarLinha(doc, "atendente", dados.texto, horaLocal(dados.em)));
       if (pai && typeof pai.postMessage === "function") pai.postMessage({ tipo: "resposta" }, "*");
     }
 
     function tratarEvento(ev) {
       estado.tentativas = 0;
+      if (ev.evento === "digitando") {
+        mostrarDigitando();
+        return;
+      }
       if (ev.evento !== "mensagem") return;
       var dados = null;
       try {
@@ -1086,6 +1269,10 @@
             throw new Error("eventos");
           }
           setReconectando(false);
+          var agoraMs = agora();
+          var silencio = ultimoFluxoEm === null ? 0 : agoraMs - ultimoFluxoEm;
+          ultimoFluxoEm = agoraMs;
+          if (silencio > SILENCIO_QUE_PEDE_HISTORICO_MS) carregarHistorico(null, true);
           return lerEventos(resp.body.getReader(), tratarEvento).then(function () {
             estado.tentativas = 0;
             agendar(assinarRespostas, ESPERA_ENTRE_FLUXOS_MS);
@@ -1206,6 +1393,7 @@
     if (typeof autoAbrir !== "number" || autoAbrir % 1 !== 0 || autoAbrir < 0 || autoAbrir > 120) autoAbrir = 0;
     var som = typeof config.som === "boolean" ? config.som : false;
     if (pai && typeof pai.postMessage === "function") pai.postMessage({ tipo: "ajustes", autoAbrirSegundos: autoAbrir, som: som }, "*");
+    ligarOutrasAbas();
     abrirSessao();
 
     return { contexto: function () { return estado.contexto; } };
@@ -1219,6 +1407,7 @@
       montarMensagem: montarMensagem,
       lerEventos: lerEventos,
       validarColeta: validarColeta,
+      escreverComLinks: escreverComLinks,
       mascararTelefoneBR: mascararTelefoneBR,
       normalizarContexto: normalizarContexto,
       iniciar: iniciar,

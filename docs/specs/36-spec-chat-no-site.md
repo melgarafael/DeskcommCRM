@@ -403,6 +403,27 @@ Status: **F5 entregue** (código das tarefas 1 e 2 da fatia; sem migration e sem
   - Relatório por página de origem. O relatório agrupa por canal; por página fica para quando um pedido for medido.
   - Não medido: o filtro de canal da Inbox pela conexão do chat, e o rótulo de origem do chat na ficha do contato pela tela.
 
+### F6 — A conversa continua
+
+Status: **F6 entregue** (sem migration e sem variável de ambiente nova).
+
+- **Histórico.** `GET /api/v1/webchat/mensagens`, com o token de visitante, devolve as últimas 50
+  mensagens de texto da conversa, dos dois lados. A janela pede ao abrir para quem já conversou.
+  Antes, mudar de página no meio do atendimento mostrava o chat vazio. A leitura não marca entrega.
+- **Várias abas.** A primeira aba que lê a resposta a marca `delivered`; as outras a recebem porque
+  o stream repete o que foi entregue até 2 minutos antes de ele abrir (`SOBREPOSICAO_MS`), e a
+  janela descarta o id repetido. O que o visitante escreve numa aba aparece nas outras: um
+  `BroadcastChannel` avisa, sem levar texto, e elas releem o histórico. O canal do Realtime passou a
+  ser partilhado por tópico: a segunda aba derrubava o push da primeira.
+- **Aparelho que dormiu.** Fluxo reaberto quase 2 minutos ou mais depois do anterior relê o histórico.
+- **Links.** `http(s)` vira link em aba nova, mostrando o endereço inteiro. O resto segue texto puro.
+- **"digitando…".** O adaptador implementa `signalTyping`, o mesmo contrato dos outros canais: acende
+  enquanto o agente de IA prepara a resposta e apaga com ela, ou em 15 s sem renovação. Só existe no
+  push. Não cobre a pessoa da equipe digitando na Inbox.
+- **Quem lê o histórico:** quem usa o mesmo navegador, até o token vencer (30 dias). Num computador
+  compartilhado, a conversa fica visível para o próximo; antes ela seguia a mesma, mas sem mostrar o
+  que já tinha sido dito.
+
 ## Fora desta spec (de propósito)
 
 - **Anti-robô de serviço externo** (Turnstile e parecidos): ele manda dado do visitante para fora.
