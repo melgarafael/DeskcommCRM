@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import { TEMPLATES } from "@/lib/aparencia/catalogo";
 import { razaoDeContraste } from "@/lib/branding/contraste";
+import { compor } from "@/lib/branding/rampa";
 import { ORIGEM_DOS_TOKENS } from "@/lib/modulo/tema-da-tela";
 
 const ler = (caminho: string) => readFileSync(join(process.cwd(), caminho), "utf8");
@@ -55,10 +56,13 @@ describe("os nomes prometidos", () => {
     expect(Object.keys(ORIGEM_DOS_TOKENS).sort()).toEqual(PROMETIDOS);
   });
 
-  it.each(Object.entries(ORIGEM_DOS_TOKENS))("%s vem de %s, que existe no globals.css", (nome, token) => {
-    expect(claro[token], `${token} no claro`).toBeTruthy();
-    if (nome !== "radius") expect(escuro[token], `${token} no escuro`).toBeTruthy();
-  });
+  it.each(Object.entries(ORIGEM_DOS_TOKENS))(
+    "%s vem de %s, que existe no globals.css",
+    (nome, token) => {
+      expect(claro[token], `${token} no claro`).toBeTruthy();
+      if (nome !== "radius") expect(escuro[token], `${token} no escuro`).toBeTruthy();
+    },
+  );
 });
 
 describe("contraste das combinações documentadas", () => {
@@ -68,7 +72,13 @@ describe("contraste das combinações documentadas", () => {
         const tokens = modo === "claro" ? claro : escuro;
         for (const nome of ["success", "warning", "error"] as const) {
           const tinta = tokens[ORIGEM_DOS_TOKENS[nome]]!;
-          expect(razaoDeContraste(tinta, t.cores[modo].superficie), nome).toBeGreaterThanOrEqual(4.5);
+          const superficie = t.cores[modo].superficie;
+          expect(razaoDeContraste(tinta, superficie), nome).toBeGreaterThanOrEqual(4.5);
+          // O fundo suave que o guia ensina: 8% da própria cor sobre a superfície.
+          const suave = compor(tinta, 0.08, superficie);
+          expect(razaoDeContraste(tinta, suave), `${nome} no fundo suave`).toBeGreaterThanOrEqual(
+            4.5,
+          );
         }
       });
     }
@@ -81,7 +91,7 @@ describe("a ajuda para quem constrói", () => {
   const variavel = (nome: string) => `--crm-${nome.replaceAll("_", "-")}`;
 
   it.each(PROMETIDOS)("%s está na tabela, na mensagem de exemplo e na página pronta", (nome) => {
-    expect(guia).toContain(`| \`${nome}\` |`);
+    expect(guia).toMatch(new RegExp(`\\| \`${nome}\` +\\|`));
     expect(guia).toContain(`"${nome}": "`);
     expect(pagina).toContain(`"${nome}"`);
     expect(pagina).toContain(`var(${variavel(nome)})`);
@@ -93,7 +103,8 @@ describe("a ajuda para quem constrói", () => {
     const reservaEscura = bloco(recuada, ':root[data-theme="dark"]');
     for (const [nome, token] of Object.entries(ORIGEM_DOS_TOKENS)) {
       expect(reservaClara[variavel(nome)], `${nome} claro`).toBe(claro[token]);
-      if (nome !== "radius") expect(reservaEscura[variavel(nome)], `${nome} escuro`).toBe(escuro[token]);
+      if (nome !== "radius")
+        expect(reservaEscura[variavel(nome)], `${nome} escuro`).toBe(escuro[token]);
     }
   });
 });

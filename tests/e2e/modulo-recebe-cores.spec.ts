@@ -70,10 +70,18 @@ async function instalar(origemDoServico: string): Promise<void> {
     return r.data as Record<string, unknown>;
   };
 
-  await db.from("platform_admins").upsert(
-    { user_id: dono, granted_by: dono, scope: "full", mfa_required: false, reason: "Fixture E2E" },
-    { onConflict: "user_id" },
-  );
+  await db
+    .from("platform_admins")
+    .upsert(
+      {
+        user_id: dono,
+        granted_by: dono,
+        scope: "full",
+        mfa_required: false,
+        reason: "Fixture E2E",
+      },
+      { onConflict: "user_id" },
+    );
 
   const manifesto = {
     format_version: 1,
@@ -223,7 +231,10 @@ test.describe("o módulo conectado acompanha as cores do CRM", () => {
       await page.goto(TELA);
       const frame = quadro(page);
 
-      for (const [tema, modo] of [["light", "claro"], ["dark", "escuro"]] as const) {
+      for (const [tema, modo] of [
+        ["light", "claro"],
+        ["dark", "escuro"],
+      ] as const) {
         await trocarTema(page, tema);
         const cores = template.cores[modo];
         await expect.poll(() => corDe(frame, "body", "background-color")).toBe(emRgb(cores.fundo));
@@ -231,8 +242,12 @@ test.describe("o módulo conectado acompanha as cores do CRM", () => {
         expect(await corDe(frame, ".cartao", "border-top-color")).toBe(emRgb(cores.borda));
         expect(await corDe(frame, "h1", "color")).toBe(emRgb(cores.texto));
         expect(await corDe(frame, ".suave", "color")).toBe(emRgb(cores.textoSuave));
-        expect(await corDe(frame, "button", "border-top-left-radius")).toBe(template.forma.raios[1]);
-        expect(await corDe(frame, "button", "background-color")).toBe(await noCrm(page, "--color-accent"));
+        expect(await corDe(frame, "button", "border-top-left-radius")).toBe(
+          template.forma.raios[1],
+        );
+        expect(await corDe(frame, "button", "background-color")).toBe(
+          await noCrm(page, "--color-accent"),
+        );
         expect(await corDe(frame, "button", "color")).toBe(await noCrm(page, "--color-accent-fg"));
         expect(await corDe(frame, ".erro", "color")).toBe(await noCrm(page, "--color-error-fg"));
         await page.screenshot({ path: path.join(EVIDENCIA, `${id}-${modo}.png`) });
@@ -249,7 +264,9 @@ test.describe("o módulo conectado acompanha as cores do CRM", () => {
     await trocarTema(page, "light");
     await page.getByRole("button", { name: "Abrir ao lado: Módulo de exemplo" }).click();
     const frame = quadro(page);
-    await expect.poll(() => corDe(frame, "body", "background-color")).toBe(await noCrm(page, "--color-bg"));
+    await expect
+      .poll(() => corDe(frame, "body", "background-color"))
+      .toBe(await noCrm(page, "--color-bg"));
 
     const safira = TEMPLATES.find((t) => t.id === "safira")!;
     await page.getByRole("button", { name: "Visualizar Safira", exact: true }).click();
@@ -259,7 +276,9 @@ test.describe("o módulo conectado acompanha as cores do CRM", () => {
     await page.screenshot({ path: path.join(EVIDENCIA, "previa-no-painel.png") });
   });
 
-  test("módulo que não pede cores recebe só o contexto, com os campos de antes", async ({ page }) => {
+  test("módulo que não pede cores recebe só o contexto, com os campos de antes", async ({
+    page,
+  }) => {
     // A página do módulo, trocada por uma que guarda o que chega e só diz que está pronta.
     await page.route("**/embed?*", (rota) =>
       rota.fulfill({

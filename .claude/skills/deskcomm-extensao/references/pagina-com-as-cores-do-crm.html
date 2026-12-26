@@ -41,7 +41,9 @@
         padding: 24px;
         background: var(--crm-background);
         color: var(--crm-text);
-        font: 16px/1.5 system-ui, sans-serif;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
       }
       .cartao {
         max-width: 480px;
@@ -103,8 +105,18 @@
       const ORIGEM_DO_CRM = "https://crm.exemplo.com.br";
 
       const NOMES = [
-        "background", "surface", "surface_elevated", "text", "text_muted", "border",
-        "accent", "accent_text", "success", "warning", "error", "radius",
+        "background",
+        "surface",
+        "surface_elevated",
+        "text",
+        "text_muted",
+        "border",
+        "accent",
+        "accent_text",
+        "success",
+        "warning",
+        "error",
+        "radius",
       ];
       const VALOR = /^(#[0-9a-f]{6}|\d{1,4}(\.\d+)?px)$/;
       const raiz = document.documentElement;
@@ -113,7 +125,8 @@
       function usarTema(tema) {
         if (tema !== "light" && tema !== "dark") return;
         // Tema novo sem as cores dele: volta à reserva até elas chegarem.
-        if (raiz.dataset.theme !== tema) NOMES.forEach((n) => raiz.style.removeProperty(variavel(n)));
+        if (raiz.dataset.theme !== tema)
+          NOMES.forEach((n) => raiz.style.removeProperty(variavel(n)));
         raiz.dataset.theme = tema;
       }
 
@@ -135,7 +148,8 @@
           usarTema(m.theme);
           for (const nome of NOMES) {
             const valor = m.tokens?.[nome];
-            if (typeof valor === "string" && VALOR.test(valor)) raiz.style.setProperty(variavel(nome), valor);
+            if (typeof valor === "string" && VALOR.test(valor))
+              raiz.style.setProperty(variavel(nome), valor);
           }
         }
       });

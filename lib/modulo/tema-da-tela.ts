@@ -72,7 +72,11 @@ export function lerTemaDaTela(lugar: HTMLElement): TemaParaOModulo | null {
       // A mistura da cor com ela mesma faz o navegador entregar qualquer formato (oklch, var,
       // color-mix) em sRGB. `background-color` e não `color`: token inválido vira transparente em
       // vez de herdar a cor do texto.
-      else amostra.style.setProperty("background-color", `color-mix(in srgb, var(${token}), var(${token}))`);
+      else
+        amostra.style.setProperty(
+          "background-color",
+          `color-mix(in srgb, var(${token}), var(${token}))`,
+        );
       amostras.append(amostra);
       estilos[nome] = getComputedStyle(amostra);
     }

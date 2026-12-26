@@ -43,20 +43,20 @@ o módulo envia **objetos**.
 
 Cor é sempre `#rrggbb`, opaca. O raio é sempre em `px`. Os doze vêm juntos ou a mensagem não vem.
 
-| Token | Onde usar |
-|---|---|
-| `background` | fundo da página |
-| `surface` | cartões, campos, janelas |
-| `surface_elevated` | faixa ou linha em destaque sobre a superfície |
-| `text` | texto principal |
-| `text_muted` | texto secundário, sobre `background` ou `surface` |
-| `border` | divisória e contorno decorativo |
-| `accent` | botão principal, link, seleção |
-| `accent_text` | texto e ícone **em cima** de `accent` |
-| `success` | texto e ícone de estado bom |
-| `warning` | texto e ícone de atenção |
-| `error` | texto e ícone de erro |
-| `radius` | cantos de botões, campos e cartões |
+| Token              | Onde usar                                         |
+| ------------------ | ------------------------------------------------- |
+| `background`       | fundo da página                                   |
+| `surface`          | cartões, campos, janelas                          |
+| `surface_elevated` | faixa ou linha em destaque sobre a superfície     |
+| `text`             | texto principal                                   |
+| `text_muted`       | texto secundário, sobre `background` ou `surface` |
+| `border`           | divisória e contorno decorativo                   |
+| `accent`           | botão principal, link, seleção                    |
+| `accent_text`      | texto e ícone **em cima** de `accent`             |
+| `success`          | texto e ícone de estado bom                       |
+| `warning`          | texto e ícone de atenção                          |
+| `error`            | texto e ícone de erro                             |
+| `radius`           | cantos de botões, campos e cartões                |
 
 Fundo suave de estado se deriva: `color-mix(in srgb, var(--crm-error) 8%, var(--crm-surface))`.
 
