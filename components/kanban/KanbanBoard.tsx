@@ -11,7 +11,7 @@ import { useRenameStage } from "@/hooks/kanban/useRenameStage";
 import { CamposObrigatoriosDialog } from "./CamposObrigatoriosDialog";
 import { LoseLeadDialog } from "./LoseLeadDialog";
 import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
-import { useAtRiskLeads } from "@/hooks/leads/useAtRiskLeads";
+import { useCoolingLeadIds } from "@/hooks/leads/useAtRiskLeads";
 import { useReactivations } from "@/hooks/leads/useReactivations";
 import { midpoint } from "@/lib/kanban/fractional-indexing";
 import { ordenarEtapasDoFunil } from "@/lib/kanban/ordem-das-etapas";
@@ -148,10 +148,9 @@ export function KanbanBoard({
     () => new Map((members ?? []).map((m) => [m.user_id, m.full_name])),
     [members],
   );
-  // Esfriando vem do MESMO radar que alimenta /app/radar — o board não
-  // reclassifica nada (contrato §3.3). `em_voo` fica de fora: a IA já prometeu
-  // voltar, então não há decisão pendente para o humano.
-  const { data: atRisk } = useAtRiskLeads();
+  // The same radar classifies badges using the current pipeline's candidates.
+  const { data: coolingLeads } = useCoolingLeadIds(pipelineId);
+  const coolingIds = useMemo(() => new Set(coolingLeads), [coolingLeads]);
   // As propostas vivas vêm da MESMA forma que o risco: uma lista por org, que o
   // card consome sem saber de onde veio. Ver o cabeçalho da rota.
   const { data: propostasVivas } = useReactivations();
@@ -162,14 +161,6 @@ export function KanbanBoard({
     }
     return m;
   }, [propostasVivas]);
-  const coolingIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const item of atRisk?.items ?? []) {
-      if (item.pipeline_id !== pipelineId) continue;
-      if (item.risk === "em_risco" || item.risk === "critico") ids.add(item.id);
-    }
-    return ids;
-  }, [atRisk, pipelineId]);
   // A tag canônica do pipeline é a ÚNICA que fica no card (como ponto de 6px);
   // as outras saem para o hover. Já existe em settings — não inventa campo.
   const canonicalTags = useMemo(() => {
