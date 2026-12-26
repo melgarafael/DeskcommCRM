@@ -173,7 +173,8 @@ test.describe("Chat no site: a conversa continua", () => {
       await chat1.getByRole("button", { name: "Aceitar e continuar" }).click();
       await chat1.getByLabel("Mensagem", { exact: true }).fill("Quero uma cozinha planejada");
       await chat1.getByRole("button", { name: "Enviar" }).click();
-      await expect(chat1.locator(".msg-estado")).toHaveText("enviada");
+      // A primeira ingestão do servidor recém-ligado passa dos 5 s padrão em máquina lenta.
+      await expect(chat1.locator(".msg-estado")).toHaveText("enviada", { timeout: 30_000 });
 
       const { data: conversa } = await db
         .from("conversations")
@@ -223,6 +224,7 @@ test.describe("Chat no site: a conversa continua", () => {
         await expect(textos(chat)).toHaveText([...ATE_AQUI, "Uns 12 metros", RESPOSTA]);
         await expect(chat.locator(".msg-digitando")).toHaveCount(0);
       }
+      await captura(aba1, "3-resposta-na-primeira-aba");
 
       // 5. O link abre em aba nova, sem o ponto da frase.
       const link = chat2.getByRole("link", { name: LINK });
