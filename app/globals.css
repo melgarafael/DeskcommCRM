@@ -1723,3 +1723,108 @@
 @media (prefers-reduced-motion: reduce) {
   .cc-ondas-ativa .cc-onda { animation: none; }
 }
+
+/* ── Página inicial pública (`inicio-`) ───────────────────────────────────────
+   Cada cena mostra UM acontecimento da história da Ana, e o movimento é esse
+   acontecimento: a mensagem chega, o horário ocupa a grade, a conversa troca de
+   mãos, o cartão muda de etapa, a curva do mês se desenha.
+
+   O estado final é o que está nas classes do HTML. Sem JavaScript, sem suporte a
+   animação ou com movimento reduzido, a página já nasce pronta. Quem põe
+   `data-cena` é `components/inicio/Palco.tsx`. */
+@media (prefers-reduced-motion: no-preference) {
+  /* O topo já está na tela ao abrir: só o fim da conversa chega aos poucos. */
+  .inicio-fala {
+    animation: inicio-entra var(--duration-slow) var(--ease-out-slow) both;
+    animation-delay: calc(var(--ordem, 0) * 700ms + 500ms);
+  }
+
+  [data-cena] :is(.inicio-entra, .inicio-chega, .inicio-desenrola, .inicio-arrasta, .inicio-revela, .inicio-sai) {
+    animation: var(--movimento) both paused;
+    animation-delay: calc(var(--ordem, 0) * 160ms + 250ms);
+  }
+  [data-cena="toca"] :is(.inicio-entra, .inicio-chega, .inicio-desenrola, .inicio-arrasta, .inicio-revela, .inicio-sai) {
+    animation-play-state: running;
+  }
+  .inicio-entra {
+    --movimento: inicio-entra 420ms var(--ease-out-slow);
+  }
+  .inicio-chega {
+    --movimento: inicio-chega var(--duration-spring) var(--ease-spring);
+  }
+  .inicio-desenrola {
+    --movimento: inicio-desenrola 700ms var(--ease-out-slow);
+  }
+  .inicio-arrasta {
+    --movimento: inicio-arrasta 1100ms var(--ease-out-slow);
+  }
+  .inicio-revela {
+    --movimento: inicio-revela 1400ms var(--ease-out-slow);
+  }
+  .inicio-sai {
+    --movimento: inicio-sai var(--duration-slow) var(--ease-out);
+  }
+
+  /* O fio se desenha com a rolagem, onde o navegador sabe fazer isso. */
+  @supports (animation-timeline: view()) {
+    .inicio-fio {
+      transform-origin: top;
+      animation: inicio-fio linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 45%;
+    }
+  }
+}
+
+@keyframes inicio-entra {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-3));
+  }
+}
+@keyframes inicio-chega {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+@keyframes inicio-desenrola {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+/* Uma coluna à esquerda: a largura do cartão, mais os recuos e o vão entre elas. */
+@keyframes inicio-arrasta {
+  0% {
+    transform: translateX(calc(-100% - 30px));
+  }
+  20% {
+    transform: translateX(calc(-100% - 30px)) translateY(-4px) rotate(2deg);
+    box-shadow: var(--shadow-lg);
+  }
+  80% {
+    transform: translateY(-4px) rotate(1deg);
+    box-shadow: var(--shadow-lg);
+  }
+}
+@keyframes inicio-revela {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes inicio-sai {
+  from {
+    opacity: 1;
+  }
+}
+@keyframes inicio-fio {
+  from {
+    transform: scaleY(0);
+  }
+}

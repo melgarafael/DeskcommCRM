@@ -4,11 +4,12 @@ import { redirect } from "next/navigation";
 import { LogotipoDoProduto } from "@/components/branding/MarcaDoProduto";
 import {
   CenaDaAgenda,
-  CenaDaCaixa,
-  CenaDaConversa,
+  CenaDaEquipe,
+  CenaDoAtendimento,
   CenaDoConteudo,
   CenaDoFunil,
   CenaDoResultado,
+  FaixaDeCanais,
 } from "@/components/inicio/cenas";
 import { Button } from "@/components/ui/button";
 import { modoDeCadastro } from "@/lib/auth/politica-de-cadastro";
@@ -51,6 +52,13 @@ import { cn } from "@/lib/utils";
  */
 export const dynamic = "force-dynamic";
 
+// Sobre o degrau 900 da marca, `bg-accent` pode sumir (marca escura) e os textos
+// do tema não valem: aqui botão e link usam as pontas claras da própria rampa.
+const BOTAO_NO_FUNDO_DA_MARCA =
+  "bg-accent-50 text-accent-950 hover:bg-accent-200 focus-visible:ring-accent-200 focus-visible:ring-offset-accent-900";
+const LINK_NO_FUNDO_DA_MARCA =
+  "text-accent-50 hover:bg-accent-50 hover:text-accent-950 focus-visible:ring-accent-200 focus-visible:ring-offset-accent-900";
+
 export default async function HomePage() {
   const supabase = await createClient();
   const {
@@ -71,31 +79,38 @@ export default async function HomePage() {
     ? { href: "/signup", rotulo: t("Criar conta") }
     : { href: "/login", rotulo: t("Entrar") };
 
+  // Um fio só: a conversa da Ana. A hora é a ordem da história, e por isso está
+  // escrita em cada parada (as mesmas horas da conversa do topo).
   const recursos = [
     {
+      quando: "14:02",
       titulo: t("Agentes de IA com o seu conteúdo"),
       texto: t("Respondem com base nos materiais da empresa e chamam uma pessoa quando é preciso."),
-      cena: <CenaDoConteudo t={t} />,
+      Cena: CenaDoConteudo,
     },
     {
-      titulo: t("Uma caixa de entrada para a equipe"),
-      texto: t("Todos atendem no mesmo lugar, e cada conversa mostra quem está com ela."),
-      cena: <CenaDaCaixa t={t} />,
-    },
-    {
-      titulo: t("Funil ligado à conversa"),
-      texto: t("Cada negócio guarda a etapa, o valor e o histórico do cliente."),
-      cena: <CenaDoFunil t={t} />,
-    },
-    {
+      quando: "14:03",
       titulo: t("Agenda no atendimento"),
       texto: t("O cliente marca, remarca e cancela o horário sem sair da conversa."),
-      cena: <CenaDaAgenda t={t} />,
+      Cena: CenaDaAgenda,
     },
     {
+      quando: "14:05",
+      titulo: t("Uma caixa de entrada para a equipe"),
+      texto: t("Todos atendem no mesmo lugar, e cada conversa mostra quem está com ela."),
+      Cena: CenaDaEquipe,
+    },
+    {
+      quando: "14:20",
+      titulo: t("Funil ligado à conversa"),
+      texto: t("Cada negócio guarda a etapa, o valor e o histórico do cliente."),
+      Cena: CenaDoFunil,
+    },
+    {
+      quando: t("Fim do mês"),
       titulo: t("Resultado à vista"),
       texto: t("Conversão por etapa, motivos de perda e desempenho da equipe."),
-      cena: <CenaDoResultado t={t} />,
+      Cena: CenaDoResultado,
     },
   ];
 
@@ -121,7 +136,7 @@ export default async function HomePage() {
           <MarcaDoTopo marca={marca} />
           <nav aria-label={t("Navegação principal")} className="flex items-center gap-1 sm:gap-2">
             <Button asChild variant="ghost" className="hidden sm:inline-flex">
-              <a href="#recursos">{t("Recursos")}</a>
+              <a href="#recursos">{t("Funcionalidades")}</a>
             </Button>
             {planos.length > 0 ? (
               <Button asChild variant="ghost" className="hidden sm:inline-flex">
@@ -136,57 +151,90 @@ export default async function HomePage() {
       </header>
 
       <main>
-        <section className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] items-center gap-10 px-4 py-12 sm:px-6 lg:grid-cols-2 lg:gap-16 lg:py-20">
-          <div>
-            <h1 className="text-3xl leading-tight font-bold tracking-tight text-balance sm:text-4xl lg:text-5xl">
+        {/* O fundo é o degrau 900 da rampa da marca: `lib/branding/rampa.ts` prende as
+            pontas da escada, então o texto 50 lê sobre QUALQUER cor que o
+            administrador escolher, no tema claro e no escuro. Vigiado em
+            `app/page.test.tsx`. */}
+        <section className="bg-accent-900 text-accent-50">
+          <div className="mx-auto grid w-full max-w-6xl gap-6 px-4 pt-12 pb-32 sm:px-6 sm:pb-40 lg:grid-cols-12 lg:gap-x-12 lg:pt-20">
+            <h1 className="text-4xl leading-[1.08] font-bold tracking-tight text-balance sm:text-5xl lg:col-span-7 lg:text-6xl">
               {t("Responda a todos os clientes no WhatsApp, mesmo com a equipe ocupada")}
             </h1>
-            <p className="mt-5 max-w-[60ch] text-lg leading-relaxed text-pretty text-text-muted">
-              {t(
-                "O {nome} reúne em um só lugar as conversas com os clientes, o funil de vendas, a agenda de atendimentos e agentes de inteligência artificial que respondem, qualificam o interesse e passam a conversa para uma pessoa quando é preciso.",
-              ).replace("{nome}", () => marca.nome)}
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Button asChild size="lg">
-                <Link href={destino.href}>{destino.rotulo}</Link>
-              </Button>
-              <Button asChild size="lg" variant="outline">
-                <a href="#recursos">{t("Ver o que ele faz")}</a>
-              </Button>
+            <div className="lg:col-span-5 lg:self-end">
+              <p className="max-w-[60ch] text-lg leading-relaxed text-pretty">
+                {t(
+                  "O {nome} reúne em um só lugar as conversas com os clientes, o funil de vendas, a agenda de atendimentos e agentes de inteligência artificial que respondem, qualificam o interesse e passam a conversa para uma pessoa quando é preciso.",
+                ).replace("{nome}", () => marca.nome)}
+              </p>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <Button asChild size="lg" className={BOTAO_NO_FUNDO_DA_MARCA}>
+                  <Link href={destino.href}>{destino.rotulo}</Link>
+                </Button>
+                <Button asChild size="lg" variant="ghost" className={LINK_NO_FUNDO_DA_MARCA}>
+                  <a href="#recursos">{t("Ver o que ele faz")}</a>
+                </Button>
+              </div>
             </div>
           </div>
-          <CenaDaConversa t={t} />
+        </section>
+
+        <div className="mx-auto -mt-24 w-full max-w-6xl px-4 sm:-mt-28 sm:px-6">
+          <CenaDoAtendimento t={t} marca={<MarcaDoTopo marca={marca} />} />
+        </div>
+
+        <section
+          aria-labelledby="titulo-canais"
+          className="mx-auto w-full max-w-6xl px-4 pt-10 sm:px-6"
+        >
+          <h2 id="titulo-canais" className="mb-4 text-text-muted">
+            {t("Os canais que os seus clientes já usam, na mesma caixa de entrada")}
+          </h2>
+          <FaixaDeCanais t={t} />
         </section>
 
         <section
           id="recursos"
           aria-labelledby="titulo-recursos"
-          className="mx-auto w-full max-w-6xl scroll-mt-4 px-4 py-12 sm:px-6 lg:py-20"
+          className="mx-auto w-full max-w-6xl scroll-mt-4 px-4 pt-20 pb-12 sm:px-6 lg:pt-32 lg:pb-20"
         >
           <h2
             id="titulo-recursos"
-            className="max-w-[28ch] text-2xl font-bold tracking-tight text-balance sm:text-3xl"
+            className="max-w-[20ch] text-3xl leading-tight font-bold tracking-tight text-balance sm:text-4xl lg:text-5xl"
           >
             {t("Do primeiro oi à venda fechada, sem trocar de sistema")}
           </h2>
-          <div className="mt-10 space-y-14 lg:mt-16 lg:space-y-24">
-            {recursos.map(({ titulo, texto, cena }, i) => (
-              <div
+          <p className="mt-4 max-w-[60ch] text-lg leading-relaxed text-text-muted">
+            {t("Ana, uma cliente de exemplo, escreve às 14:02. Siga a conversa até a venda.")}
+          </p>
+          <ol className="mt-4 lg:mt-10">
+            {recursos.map(({ quando, titulo, texto, Cena }, i) => (
+              <li
                 key={titulo}
-                className="grid grid-cols-[minmax(0,1fr)] items-center gap-6 lg:grid-cols-2 lg:gap-16"
+                className="lg:grid lg:grid-cols-[minmax(0,1fr)_8rem_minmax(0,1fr)] lg:items-center lg:gap-x-6 lg:py-12"
               >
-                <div className={cn(i % 2 === 0 && "lg:order-2")}>
-                  <h3 className="max-w-[22ch] text-xl font-bold tracking-tight text-balance sm:text-2xl">
+                <div className="relative lg:order-2 lg:flex lg:items-center lg:justify-center lg:self-stretch">
+                  <span
+                    aria-hidden
+                    className="inicio-fio ml-8 block h-14 w-px bg-accent-300 lg:absolute lg:-inset-y-12 lg:left-1/2 lg:ml-0 lg:h-auto dark:bg-accent-700"
+                  />
+                  <p className="relative inline-block rounded-full border border-accent-300 bg-background px-4 py-1.5 text-sm font-semibold tabular-nums dark:border-accent-700">
+                    {quando}
+                  </p>
+                </div>
+                <div className={cn("mt-5 lg:mt-0", i % 2 === 0 ? "lg:order-1" : "lg:order-3")}>
+                  <h3 className="max-w-[22ch] text-2xl leading-tight font-bold tracking-tight text-balance sm:text-3xl">
                     {titulo}
                   </h3>
-                  <p className="mt-3 max-w-[48ch] text-lg leading-relaxed text-pretty text-text-muted">
+                  <p className="mt-3 max-w-[42ch] text-lg leading-relaxed text-pretty text-text-muted">
                     {texto}
                   </p>
                 </div>
-                {cena}
-              </div>
+                <div className={cn("mt-6 lg:mt-0", i % 2 === 0 ? "lg:order-3" : "lg:order-1")}>
+                  <Cena t={t} idioma={idioma} rotulo={titulo} />
+                </div>
+              </li>
             ))}
-          </div>
+          </ol>
         </section>
 
         <section
@@ -199,10 +247,10 @@ export default async function HomePage() {
           <ol className="mt-8 grid gap-8 md:grid-cols-3">
             {passos.map(({ titulo, texto }, i) => (
               <li key={titulo}>
-                <h3 className="font-semibold">
-                  <span className="text-accent">{i + 1}.</span> {titulo}
+                <h3 className="text-xl font-bold tracking-tight">
+                  {i + 1}. {titulo}
                 </h3>
-                <p className="mt-1 leading-relaxed text-text-muted">{texto}</p>
+                <p className="mt-2 max-w-[40ch] leading-relaxed text-text-muted">{texto}</p>
               </li>
             ))}
           </ol>
@@ -238,7 +286,12 @@ export default async function HomePage() {
                         ? `${plano.trial_dias} ${t("dias de teste")}`
                         : t("sem período de teste")}
                     </p>
-                    <Button asChild variant="outline" className="mt-auto">
+                    <Button
+                      asChild
+                      size="lg"
+                      variant={plano.id === cadastro.padraoId ? "primary" : "outline"}
+                      className="mt-auto"
+                    >
                       <Link
                         href={`/signup?plano=${plano.id}`}
                         aria-label={`${t("Escolher este plano")}: ${plano.nome}`}
@@ -253,20 +306,9 @@ export default async function HomePage() {
           </section>
         ) : null}
 
-        <section className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 lg:py-20">
-          <div className="rounded-xl bg-accent px-6 py-12 text-center text-accent-foreground sm:py-16">
-            <h2 className="mx-auto max-w-[26ch] text-2xl font-bold tracking-tight text-balance sm:text-3xl">
-              {t("A próxima mensagem já pode ter resposta")}
-            </h2>
-            <Button asChild size="lg" variant="secondary" className="mt-6">
-              <Link href={destino.href}>{destino.rotulo}</Link>
-            </Button>
-          </div>
-        </section>
-
         <section
           aria-labelledby="titulo-google"
-          className="mx-auto w-full max-w-6xl px-4 pb-12 sm:px-6 lg:pb-20"
+          className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 lg:py-16"
         >
           <h2 id="titulo-google" className="font-semibold">
             {t("Dados do Google")}
@@ -284,9 +326,23 @@ export default async function HomePage() {
             .
           </p>
         </section>
+
+        <section className="bg-accent-900 text-accent-50">
+          <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-24">
+            <p className="inline-block max-w-full rounded-lg rounded-bl-none bg-accent-50 px-4 py-3 text-lg text-accent-950">
+              {t("Oi! Vocês ainda estão atendendo?")}
+            </p>
+            <h2 className="mt-8 max-w-[22ch] text-3xl leading-tight font-bold tracking-tight text-balance sm:text-4xl lg:text-5xl">
+              {t("A próxima mensagem já pode ter resposta")}
+            </h2>
+            <Button asChild size="lg" className={cn("mt-8", BOTAO_NO_FUNDO_DA_MARCA)}>
+              <Link href={destino.href}>{destino.rotulo}</Link>
+            </Button>
+          </div>
+        </section>
       </main>
 
-      <footer className="border-t border-border">
+      <footer>
         <nav
           aria-label={t("Documentos legais")}
           className="mx-auto flex w-full max-w-6xl flex-wrap gap-x-6 px-4 py-2 text-sm text-text-muted sm:px-6"

@@ -27,6 +27,9 @@ vi.mock("@/lib/branding/saida", () => ({
   marcaDaSaida: async () => ({ nome: "Marca da Revenda", logoUrl: null }),
 }));
 
+import { razaoDeContraste, PISOS } from "@/lib/branding/contraste";
+import { oklchParaHex, rampaDeSemente } from "@/lib/branding/rampa";
+
 import HomePage from "./page";
 
 async function montar() {
@@ -129,5 +132,21 @@ describe("/ — a página inicial pública", () => {
   it("com sessão: segue direto para o painel, como sempre foi", async () => {
     cena.usuario = { id: "11111111-1111-4111-8111-111111111111" };
     await expect(montar()).rejects.toThrow("NEXT_REDIRECT:/app");
+  });
+});
+
+// O topo e o fechamento pintam `bg-accent-900 text-accent-50`: quem escolhe a cor é
+// o administrador, então a leitura tem de valer para qualquer uma, não só a de fábrica.
+describe("fundo da marca na página inicial", () => {
+  it("o texto lê sobre o degrau 900 com qualquer cor de marca", () => {
+    for (let L = 0; L <= 1; L += 0.1) {
+      for (const C of [0, 0.1, 0.2, 0.3]) {
+        for (let h = 0; h < 360; h += 30) {
+          const semente = oklchParaHex({ L, C, h });
+          const rampa = rampaDeSemente(semente);
+          expect(razaoDeContraste(rampa[0], rampa[9]), semente).toBeGreaterThanOrEqual(PISOS.texto);
+        }
+      }
+    }
   });
 });
