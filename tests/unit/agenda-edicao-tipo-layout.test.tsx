@@ -8,6 +8,7 @@
  */
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { apiClient } from "@/lib/api/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -15,6 +16,7 @@ import {
   type TipoRow,
 } from "@/app/app/settings/tenant/agenda/_client";
 
+vi.mock("@/lib/api/client", () => ({ apiClient: { patch: vi.fn(async () => ({})) } }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
@@ -32,6 +34,7 @@ const TIPO: TipoRow = {
   description: null,
   category: "consulta",
   duration_minutes: 60,
+  slot_interval_minutes: 720,
   location_kind: "in_person",
   location_details: null,
   default_owner_user_id: "user-1",
@@ -104,4 +107,37 @@ describe("edição do tipo — lembretes dinâmicos", () => {
     expect(screen.getByTestId(`editar-lembrete-texto-${ID}-2`)).toBeInTheDocument();
     expect(screen.getByTestId(`editar-lembrete-texto-${ID}-2`)).toHaveValue("");
   });
+});
+
+
+it.each([30, null])("shows the saved slot interval and submits %s", async (intervalo) => {
+  vi.mocked(apiClient.patch).mockClear();
+  const user = userEvent.setup();
+  render(
+    <TiposDeAgendamentoClient
+      tiposIniciais={[TIPO]}
+      pessoas={[{ id: "user-1", papel: "admin", nome: "Secretária" }]}
+      podeEditar
+      usuarioAtualId="user-1"
+      podeConfigurarGoogle={false}
+      clientePelaAgendaLigado={false}
+      colegasPodemMexerNaAgendaLigado={true}
+      podeMudarAgendaDosColegas={false}
+      podeLigarClientePelaAgenda={false}
+      meetAbertoLigado={false}
+      podeMudarMeetAberto={false}
+    />,
+  );
+
+  await user.click(screen.getByTestId(`editar-${ID}`));
+  const campo = screen.getByTestId(`editar-intervalo-${ID}`);
+  expect(campo).toHaveValue(720);
+  await user.clear(campo);
+  if (intervalo !== null) await user.type(campo, String(intervalo));
+  await user.click(screen.getByTestId(`salvar-${ID}`));
+
+  expect(apiClient.patch).toHaveBeenCalledWith("/api/v1/agenda/tipos", expect.objectContaining({
+    id: ID,
+    slot_interval_minutes: intervalo,
+  }));
 });

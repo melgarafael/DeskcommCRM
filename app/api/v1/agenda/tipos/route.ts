@@ -130,6 +130,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       description: t.descricao,
       category: t.categoria,
       duration_minutes: t.duracaoMin,
+      slot_interval_minutes: t.intervaloMin,
       location_kind: t.localKind,
       location_details: t.localDetalhes,
       default_owner_user_id: t.donoPadraoId,
