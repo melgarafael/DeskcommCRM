@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 import { useEditLead } from "@/hooks/kanban/useUpdateLead";
@@ -9,8 +9,15 @@ import { updateLeadSchema, type UpdateLeadInput } from "@/lib/schemas/leads";
 import type { Lead } from "@/lib/types/leads";
 import { parseReaisToCents } from "@/lib/money";
 import { lerRecorrenciaDoFormulario } from "@/lib/leads/valor-recorrente";
+import {
+  CAMPOS_DE_FATURACAO,
+  faturacaoParaOFormulario,
+  faturacaoParaOPatch,
+  type FaturacaoDoNegocio,
+  type ValoresDeFaturacaoNoFormulario,
+} from "@/lib/leads/faturacao";
 
-export interface DealFormValues {
+export interface DealFormValues extends ValoresDeFaturacaoNoFormulario {
   title: string;
   description: string;
   valueReais: string;
@@ -31,7 +38,15 @@ const groups: readonly (readonly Field[])[] = [
   ["valorRecorrenteReais", "recorrenciaMeses"],
   ["expected_close_date"],
   ["contactId"],
+  // Faturar a (#6420): destino, firma, número e morada valem juntos. Misturar a
+  // firma digitada aqui com o número gravado por outra pessoa daria uma fatura errada.
+  CAMPOS_DE_FATURACAO,
 ];
+
+/** Sem o que a tela esconde: firma de quem fatura ao contato, morada igual à de entrega. */
+function faturacaoNormalizada(dados: FaturacaoDoNegocio): ValoresDeFaturacaoNoFormulario {
+  return faturacaoParaOFormulario(faturacaoParaOPatch(faturacaoParaOFormulario(dados)));
+}
 
 function centsToReais(cents: number | null | undefined): string {
   return cents == null ? "" : (cents / 100).toFixed(2).replace(".", ",");
@@ -50,6 +65,7 @@ function fromLead(lead: Lead): DealFormValues {
     recorrenciaMeses: monthsToString(lead.recurring_months),
     expected_close_date: lead.expected_close_date ?? "",
     contactId: lead.contact_id ?? null,
+    ...faturacaoNormalizada(lead),
   };
 }
 
@@ -84,6 +100,14 @@ export function useDealFieldsForm(
   const initial = fromLead(lead);
   const form = useForm<DealFormValues>({ defaultValues: initial });
   const { getValues, reset, setValue, setError } = form;
+  const [billing_to, billing_company_name, billing_tax_id, billing_address, billing_address_same_as_delivery] =
+    useWatch({ control: form.control, name: CAMPOS_DE_FATURACAO });
+  const faturacao: ValoresDeFaturacaoNoFormulario = {
+    billing_to, billing_company_name, billing_tax_id, billing_address, billing_address_same_as_delivery,
+  };
+  function setFaturacao(valores: ValoresDeFaturacaoNoFormulario) {
+    for (const campo of CAMPOS_DE_FATURACAO) setValue(campo, valores[campo]);
+  }
   const session = useRef<FormSession>({
     leadId: lead.id, open, baseline: { ...initial }, server: initial,
     serverUpdatedAt: lead.updated_at, deferred: new Set(), pending: null,
@@ -119,9 +143,14 @@ export function useDealFieldsForm(
     current.serverUpdatedAt = lead.updated_at;
   }, [lead, open, getValues, reset, setValue]);
 
-  async function save(values: DealFormValues, additionalPatch: UpdateLeadInput = {}) {
+  async function save(formValues: DealFormValues, additionalPatch: UpdateLeadInput = {}) {
     const current = session.current;
     if (current.pending) return null;
+    // Escolher «Uma empresa», digitar e voltar ao contato não é edição: o que
+    // ficou escondido sai antes da comparação, e o Salvar não vira linha na timeline.
+    const daFaturacao = faturacaoNormalizada(formValues);
+    const values: DealFormValues = { ...formValues, ...daFaturacao };
+    setFaturacao(daFaturacao);
     const baseline = current.baseline;
     const edited = new Set<Field>();
     for (const group of groups) {
@@ -134,6 +163,7 @@ export function useDealFieldsForm(
     if (edited.has("description")) patch.description = values.description.trim() || null;
     if (edited.has("expected_close_date")) patch.expected_close_date = values.expected_close_date || null;
     if (edited.has("contactId")) patch.contact_id = values.contactId;
+    if (edited.has("billing_to")) Object.assign(patch, faturacaoParaOPatch(values));
     if (edited.has("valueReais")) {
       const reais = values.valueReais.trim();
       const cents = reais ? parseReaisToCents(reais, moeda) : null;
@@ -188,6 +218,7 @@ export function useDealFieldsForm(
         recorrenciaMeses: written.recurring_months === undefined ? submitted.recorrenciaMeses : monthsToString(written.recurring_months),
         expected_close_date: written.expected_close_date === undefined ? submitted.expected_close_date : written.expected_close_date ?? "",
         contactId: written.contact_id === undefined ? submitted.contactId : written.contact_id,
+        ...faturacaoNormalizada(submitted),
       };
       const latest = getValues();
       for (const group of groups) {
@@ -226,5 +257,5 @@ export function useDealFieldsForm(
     }
   }
 
-  return { form, save, isPending: edit.isPending || form.formState.isSubmitting };
+  return { form, save, faturacao, setFaturacao, isPending: edit.isPending || form.formState.isSubmitting };
 }

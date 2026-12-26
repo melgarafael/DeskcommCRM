@@ -112,6 +112,32 @@ export async function esperarARevelacao(page: Page): Promise<void> {
   }
 }
 
+/** O formulário do `/login` que o React ainda não assumiu. */
+export const LOGIN_SEM_HIDRATAR = "form[data-formulario-de-login]:not([data-hidratado])";
+
+/**
+ * O `/login` visível não é o `/login` pronto. Se a spec clica em "Entrar" antes
+ * de o React assumir o formulário, o navegador faz o envio NATIVO: a página
+ * recarrega vazia, nenhum login acontece e o `waitForURL` gasta 60 s esperando.
+ * Medido no trace do run 51798079520 da `main` (parte 6): clique ~100 ms depois
+ * do `goto`, com um chunk ainda baixando, e `POST /login` como
+ * `x-www-form-urlencoded`. Nas outras telas não há o que esperar, e passa direto.
+ */
+async function esperarOLoginHidratar(page: Page): Promise<void> {
+  try {
+    await page.waitForFunction((seletor) => document.querySelector(seletor) === null, LOGIN_SEM_HIDRATAR, {
+      polling: 50,
+      timeout: TETO_DA_REVELACAO_MS,
+    });
+  } catch (erro) {
+    throw new Error(
+      `o formulário de login (${LOGIN_SEM_HIDRATAR}) não hidratou em ${TETO_DA_REVELACAO_MS} ms ` +
+        `depois da carga de ${page.url()}`,
+      { cause: erro },
+    );
+  }
+}
+
 const comEspera = new WeakSet<Page>();
 
 /**
@@ -128,7 +154,10 @@ const comEspera = new WeakSet<Page>();
 export function esperarARevelacaoNasCargas(page: Page): void {
   if (comEspera.has(page)) return;
   comEspera.add(page);
-  embrulharANavegacao(page, () => esperarARevelacao(page));
+  embrulharANavegacao(page, async () => {
+    await esperarARevelacao(page);
+    await esperarOLoginHidratar(page);
+  });
 }
 
 export const test = base.extend({
