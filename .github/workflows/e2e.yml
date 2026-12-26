@@ -1705,6 +1705,7 @@ jobs:
         capacidades-do-agente.spec.ts
         codigo-pix-sem-assinatura.spec.ts
         recados-canal-dormente.spec.ts
+        modulo-recebe-cores.spec.ts
 
       # ─── FORA_DO_CI — as que ficaram fora, e o motivo de cada uma ───
       #

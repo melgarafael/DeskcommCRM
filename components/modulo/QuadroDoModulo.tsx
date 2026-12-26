@@ -4,7 +4,7 @@
  * O QUADRO DO MÓDULO CONECTADO: a tela dele, num iframe de OUTRA origem (Spec 33, F4, tarefa 3).
  *
  * O CRM é dono da moldura e o módulo é dono do conteúdo. O módulo nunca recebe cookie, token ou
- * endereço livre do CRM. Tudo o que ele pede passa pela lista fechada de 6 mensagens de
+ * endereço livre do CRM. Tudo o que ele pede passa pela lista fechada de 8 mensagens de
  * `lib/modulo/ponte.ts`, e só vale mensagem que vem da ORIGEM do serviço E da JANELA deste iframe.
  *
  * Regras que este arquivo cumpre (cada uma tem teste em `QuadroDoModulo.test.tsx`):
@@ -13,6 +13,7 @@
  *    filtrado como o menu); qualquer outra coisa é ignorada em silêncio;
  *  - no máximo 1 pedido de JWT a cada 30 s (o seguinte recebe `host:error rate_limited`);
  *  - sem `module:ready` em 10 s aparece um aviso em português simples e o resto da página segue;
+ *  - as cores (`host:theme`) só vão a quem mandou `module:request-theme`, e de novo quando a tela muda;
  *  - a URL do iframe leva só identificadores (`organization`, `installation`): nenhum JWT, token ou
  *    segredo. O JWT de contexto só viaja por `postMessage`, para a origem conferida.
  *
@@ -30,7 +31,9 @@ import {
   lerMensagemDoModulo,
   mensagemParaOModulo,
   type MensagemParaOModulo,
+  type TemaParaOModulo,
 } from "@/lib/modulo/ponte";
+import { lerTemaDaTela } from "@/lib/modulo/tema-da-tela";
 import { permitidos } from "@/lib/navigation/interface";
 import type { FerramentaExterna } from "@/lib/navigation/ferramentas-externas";
 import { HEADER_ORG_DA_ABA } from "@/lib/auth/org-da-aba";
@@ -169,7 +172,10 @@ function QuadroDoModuloConectado({
   const { user, activeOrg } = useAuth();
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const molduraRef = useRef<HTMLDivElement | null>(null);
   const prontoRef = useRef(false);
+  const pediuTemaRef = useRef(false);
+  const temaDaTelaRef = useRef<TemaParaOModulo | null>(null);
   const ultimoPedidoDeJwtRef = useRef<number | null>(null);
   const vivoRef = useRef(true);
   const [semResposta, setSemResposta] = useState(false);
@@ -201,7 +207,7 @@ function QuadroDoModuloConectado({
     return mapa;
   }, [platform, role, modulosLigados, capacidadesLigadas]);
 
-  const contexto = useMemo<MensagemParaOModulo>(
+  const contexto = useMemo<Extract<MensagemParaOModulo, { type: "host:context" }>>(
     () => ({
       type: "host:context",
       path: pathname || "/",
@@ -225,6 +231,15 @@ function QuadroDoModuloConectado({
     },
     [modulo.serviceOrigin],
   );
+
+  const enviarContexto = useCallback(() => {
+    const cor = temaDaTelaRef.current?.tokens.accent;
+    enviar(cor ? { ...contexto, brand: { ...contexto.brand, primary_color: cor } } : contexto);
+  }, [contexto, enviar]);
+
+  const enviarTema = useCallback(() => {
+    if (temaDaTelaRef.current) enviar({ type: "host:theme", ...temaDaTelaRef.current });
+  }, [enviar]);
 
   const pedirJwt = useCallback(async () => {
     const agora = Date.now();
@@ -266,9 +281,12 @@ function QuadroDoModuloConectado({
       if (mensagem.type === "module:ready") {
         prontoRef.current = true;
         setSemResposta(false);
-        enviar(contexto);
+        enviarContexto();
       } else if (mensagem.type === "module:request-jwt") {
         void pedirJwt();
+      } else if (mensagem.type === "module:request-theme") {
+        pediuTemaRef.current = true;
+        enviarTema();
       } else if (mensagem.type === "module:navigate") {
         const href = destinos.get(mensagem.destination);
         if (href) router.push(href as never);
@@ -276,16 +294,41 @@ function QuadroDoModuloConectado({
     }
     window.addEventListener("message", aoReceber);
     return () => window.removeEventListener("message", aoReceber);
-  }, [modulo.serviceOrigin, enviar, pedirJwt, destinos, router, contexto]);
+  }, [modulo.serviceOrigin, enviarContexto, enviarTema, pedirJwt, destinos, router]);
 
-  // Caminho, idioma ou tema mudaram: o módulo (já pronto) recebe o contexto novo.
+  // As cores da tela. `activeOrg` é a dependência que cobre marca e aparência salvas: o layout que
+  // reescreve os `<style>` entrega um `activeOrg` novo no mesmo commit. O observador cobre o que muda
+  // sem passar pelo servidor: claro/escuro no `<html>` e a prévia da tela Aparência no marcador.
   useEffect(() => {
-    if (prontoRef.current) enviar(contexto);
-  }, [contexto, enviar]);
+    function reler() {
+      if (!molduraRef.current) return;
+      const novo = lerTemaDaTela(molduraRef.current);
+      if (JSON.stringify(novo) === JSON.stringify(temaDaTelaRef.current)) return;
+      temaDaTelaRef.current = novo;
+      if (prontoRef.current) enviarContexto();
+      if (pediuTemaRef.current) enviarTema();
+    }
+    reler();
+    const observador = new MutationObserver(reler);
+    observador.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+    const marcador = document.querySelector("[data-marca-org]");
+    if (marcador) observador.observe(marcador, { attributes: true });
+    return () => observador.disconnect();
+  }, [activeOrg, enviarContexto, enviarTema]);
+
+  // Caminho, idioma ou tema mudaram: o módulo (já pronto) recebe o contexto novo. Na troca de tema
+  // este efeito roda ANTES de o `ThemeProvider` pintar o `<html>`; quem envia então é o observador
+  // acima, já com a cor certa.
+  useEffect(() => {
+    const naTela = temaDaTelaRef.current?.theme;
+    if (naTela && naTela !== contexto.theme) return;
+    if (prontoRef.current) enviarContexto();
+  }, [contexto, enviarContexto]);
 
   // Sem `module:ready` no prazo, o aviso aparece; o resto da página segue.
   useEffect(() => {
     prontoRef.current = false;
+    pediuTemaRef.current = false;
     ultimoPedidoDeJwtRef.current = null;
     setSemResposta(false);
     const timer = setTimeout(() => {
@@ -305,6 +348,7 @@ function QuadroDoModuloConectado({
 
   return (
     <div
+      ref={molduraRef}
       className={`${MOLDURA} ${emPaginaInteira ? MOLDURA_EM_PAGINA_INTEIRA : MOLDURA_NO_PAINEL}`}
       data-pagina-inteira={emPaginaInteira ? "" : undefined}
     >
