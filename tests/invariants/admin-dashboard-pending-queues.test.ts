@@ -3,9 +3,14 @@ import { Pool } from "pg";
 import { afterAll, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/v1/admin/dashboard/kpis/route";
 
-if (!process.env.TEST_DB_PORT) throw new Error("Run with pnpm test:db");
+const port = Number(process.env.TEST_DB_PORT);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Run with pnpm test:db");
 const pool = new Pool({
-  connectionString: `postgresql://postgres:postgres@127.0.0.1:${process.env.TEST_DB_PORT}/postgres`,
+  host: "127.0.0.1",
+  port,
+  user: "postgres",
+  password: "postgres",
+  database: "postgres",
 });
 afterAll(() => pool.end());
 
