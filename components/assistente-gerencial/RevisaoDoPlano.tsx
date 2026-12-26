@@ -21,16 +21,89 @@ function Resumo({ p, fuso }: { p: Passo; fuso: string }) {
   const t = useT();
   const tagIdioma = useTagDeIdioma();
   if (p.tipo === "implantacao") return <ResumoImplantacao p={p} />;
+  if (p.tipo === "nota_interna")
+    return (
+      <>
+        <strong>
+          {t("Nota interna na conversa")} · {p.contato.nome}
+        </strong>
+        <p className="break-words whitespace-pre-wrap">{p.texto}</p>
+      </>
+    );
+  if (p.tipo === "setor_da_conversa")
+    return (
+      <>
+        <strong>
+          {t("Encaminhar ao setor")} · {p.contato.nome}
+        </strong>
+        <p>
+          {p.setorAnterior ?? t("Sem setor")} → {p.nomeSetor}
+        </p>
+        <p>{t("O setor pode redistribuir o atendimento.")}</p>
+      </>
+    );
+  if (p.tipo === "reservar")
+    return (
+      <>
+        <strong>
+          {t("Reservar horário")} · {p.contato.nome}
+        </strong>
+        <p>
+          {p.titulo} · {p.responsavel}
+        </p>
+        <p>
+          {new Date(p.inicio).toLocaleString(tagIdioma, {
+            timeZone: p.fuso,
+            timeZoneName: "short",
+          })}{" "}
+          →{" "}
+          {new Date(p.fim).toLocaleTimeString(tagIdioma, {
+            timeZone: p.fuso,
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
+        </p>
+        <p>
+          {p.situacao === "pending"
+            ? t("Aguardará confirmação")
+            : t("Reserva confirmada ao salvar")}
+        </p>
+      </>
+    );
   if (p.tipo === "regra")
     return (
       <>
         <strong>
-          {p.ativa ? t("Reativar regra") : t("Pausar regra")} · {p.nome}
+          {p.ativa
+            ? p.tarefa_da_etapa
+              ? t("Ativar regra")
+              : t("Reativar regra")
+            : t("Pausar regra")}{" "}
+          · {p.nome}
         </strong>
-        <p>
-          {t("Negócio novo")} → {t("Etiqueta exigida no contato")} · {p.entrada} →{" "}
-          {t("Adicionar etiqueta")} · {p.saida}
-        </p>
+        {p.tarefa_da_etapa ? (
+          <>
+            <p>
+              {t("Mudança de etapa")} · {p.tarefa_da_etapa.funil.name} →{" "}
+              {p.tarefa_da_etapa.etapa.name}
+            </p>
+            {p.entrada && (
+              <p>
+                {t("Etiqueta exigida no contato")} · {p.entrada}
+              </p>
+            )}
+            <p>
+              {t("Tarefa para o responsável do negócio")} · {p.tarefa_da_etapa.titulo} ·{" "}
+              {t("Prazo em dias")} {p.tarefa_da_etapa.vence_em_dias}
+            </p>
+            <p>{t("Sem vendedor responsável, a regra não cria a tarefa.")}</p>
+          </>
+        ) : (
+          <p>
+            {t("Negócio novo")} → {t("Etiqueta exigida no contato")} · {p.entrada} →{" "}
+            {t("Adicionar etiqueta")} · {p.saida}
+          </p>
+        )}
         <p>
           {p.ativa
             ? t("A regra volta a valer para a empresa. Confira eventos pendentes antes de ativar.")
@@ -52,7 +125,10 @@ function Resumo({ p, fuso }: { p: Passo; fuso: string }) {
   return (
     <>
       <strong>
-        {t("Criar ou conferir tarefa para mim")} · {p.contato.nome}
+        {p.responsavel
+          ? t("Tarefa para a equipe") + " · " + p.responsavel.nome
+          : t("Criar ou conferir tarefa para mim")}{" "}
+        · {p.contato.nome}
       </strong>
       <p>
         {p.titulo} ·{" "}
@@ -222,24 +298,36 @@ export function RevisaoDoPlano({
                 className="underline"
                 prefetch={false}
                 href={
-                  p.tipo === "implantacao"
-                    ? caminhoRecurso(p)
-                    : p.tipo === "regra"
-                      ? "/app/webhooks/automacoes/" + p.id
-                      : p.tipo === "negocio"
-                        ? "/app/pipelines/" + p.funil.id
-                        : "/app/tasks?assigned_to=me"
+                  p.tipo === "reservar"
+                    ? "/app/agenda"
+                    : p.tipo === "nota_interna" || p.tipo === "setor_da_conversa"
+                      ? "/app/inbox?id=" + p.id
+                      : p.tipo === "tarefa" && p.responsavel
+                        ? "/app/tasks?assigned_to=" + p.responsavel.id
+                        : p.tipo === "implantacao"
+                          ? caminhoRecurso(p)
+                          : p.tipo === "regra"
+                            ? "/app/webhooks/automacoes/" + p.id
+                            : p.tipo === "negocio"
+                              ? "/app/pipelines/" + p.funil.id
+                              : "/app/tasks?assigned_to=me"
                 }
               >
-                {p.tipo === "implantacao"
-                  ? t("Abrir configuração")
-                  : p.tipo === "regra"
-                    ? p.ativa
-                      ? t("Regra ativa")
-                      : t("Regra pausada")
-                    : p.tipo === "negocio"
-                      ? t("Abrir funil")
-                      : t("Ver minhas tarefas")}{" "}
+                {p.tipo === "reservar"
+                  ? t("Abrir Agenda")
+                  : p.tipo === "nota_interna" || p.tipo === "setor_da_conversa"
+                    ? t("Abrir conversa")
+                    : p.tipo === "tarefa" && p.responsavel
+                      ? t("Abrir tarefas")
+                      : p.tipo === "implantacao"
+                        ? t("Abrir configuração")
+                        : p.tipo === "regra"
+                          ? p.ativa
+                            ? t("Regra ativa")
+                            : t("Regra pausada")
+                          : p.tipo === "negocio"
+                            ? t("Abrir funil")
+                            : t("Ver minhas tarefas")}{" "}
                 · {conferidos[i].id.slice(0, 8)}
               </Link>
             )}
@@ -278,7 +366,9 @@ export function RevisaoDoPlano({
                   ? t("Conferir sem repetir")
                   : proximo.tipo === "regra"
                     ? proximo.ativa
-                      ? t("Confirmar reativação")
+                      ? proximo.tarefa_da_etapa
+                        ? t("Confirmar ativação")
+                        : t("Confirmar reativação")
                       : t("Confirmar pausa")
                     : conferidos.length
                       ? t("Confirmar restantes")

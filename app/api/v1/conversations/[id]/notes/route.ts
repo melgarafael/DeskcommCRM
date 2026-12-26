@@ -73,7 +73,9 @@ export async function GET(req: NextRequest, { params }: RouteParams): Promise<Re
   return ok(data ?? [], { requestId });
 }
 
-export async function POST(req: NextRequest, { params }: RouteParams): Promise<Response> {
+export async function POST(req: NextRequest, { params, revisao }: RouteParams & {
+  revisao?: { org: string; usuario: string; operacao: string };
+}): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
@@ -114,6 +116,9 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
   // rodou com o arquivo na mão) — só a forma, pelo schema. `isMediaPathOwnedBy`
   // é o corte de posse: um path fora de {org}/{conversa}/ não pode virar anexo
   // de uma conversa que não é dele, nem que o cliente tenha agent.
+  if (revisao && (organizationId !== revisao.org || authz.actor.type !== "user" || authz.actor.id !== revisao.usuario || parsed.data.anexo)) {
+    return fail("state_conflict", t("Os dados mudaram. Peça uma nova revisão."), 409, { requestId });
+  }
   const anexo = parsed.data.anexo;
   if (anexo && !isMediaPathOwnedBy(anexo.storage_path, organizationId, id)) {
     return fail("validation_failed", t("Dados inválidos."), 422, {
@@ -129,6 +134,7 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
   const { data, error } = await supabase
     .from("conversation_notes")
     .insert({
+      ...(revisao ? { id: revisao.operacao } : {}),
       organization_id: organizationId,
       conversation_id: id,
       body: parsed.data.body,

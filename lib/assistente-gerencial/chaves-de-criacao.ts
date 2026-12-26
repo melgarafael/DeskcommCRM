@@ -12,7 +12,7 @@ export function corpoDaTarefa(
 ) {
   return {
     title: p.titulo,
-    assigned_to: usuario,
+    assigned_to: p.responsavel?.id ?? usuario,
     due_date: p.prazo,
     contact_id: p.contato.id,
     lead_id: lead,
@@ -39,6 +39,7 @@ export function chaveDeCriacao(
 // exclusão do registro muda a chave que já foi assinada para aquele plano.
 export async function geracoesDoPlano(c: ContextoPlano, passos: Passo[]) {
   const geracoes: (string | null)[] = passos.map(() => null);
+  const responsaveis = new Set<string>();
   const pendentes = new Map<string, { indice: number; base: string }>();
   for (const [i, p] of passos.entries()) {
     if (p.tipo !== "tarefa" && (p.tipo !== "negocio" || p.existente)) continue;
@@ -46,6 +47,7 @@ export async function geracoesDoPlano(c: ContextoPlano, passos: Passo[]) {
     // Um negócio ainda por criar terá um ID novo, sem tarefas anteriores.
     if (anterior && (anterior.tipo !== "negocio" || !anterior.existente)) continue;
     const lead = anterior?.tipo === "negocio" ? (anterior.existente?.id ?? null) : null;
+    if (p.tipo === "tarefa") responsaveis.add(p.responsavel?.id ?? c.usuario);
     const base = chaveDeCriacao(c, p, lead);
     pendentes.set(base, { indice: i, base });
   }
@@ -70,7 +72,7 @@ export async function geracoesDoPlano(c: ContextoPlano, passos: Passo[]) {
             .from("crm_tasks")
             .select("id")
             .eq("organization_id", c.org)
-            .eq("assigned_to", c.usuario)
+            .in("assigned_to", [...responsaveis])
             .eq("created_by", c.usuario)
             .in("id", tarefas)
             .throwOnError()

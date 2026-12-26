@@ -25,16 +25,17 @@ export async function acesso(c: ContextoPlano, resource: string) {
   const auth = await requireRole("manager", { requestId: c.requestId, resource });
   if (!auth.ok || auth.org.orgId !== c.org || auth.user.id !== c.usuario)
     throw new Impedimento("Sem permissão para esta operação.");
+  return auth;
 }
 export function termo(v: string) {
   if (v.includes("*")) throw new Impedimento("Informe o nome sem asteriscos.");
   return v.replace(/[\\%_]/g, (m) => "\\" + m);
 }
-function unico<T>(dados: T[], erro: string) {
+export function unico<T>(dados: T[], erro: string) {
   if (dados.length !== 1) throw new Impedimento(erro);
   return dados[0]!;
 }
-function parede(dia: string, hora: string, fuso: string) {
+export function parede(dia: string, hora: string, fuso: string) {
   const p = {
     ano: Number(dia.slice(0, 4)),
     mes: Number(dia.slice(5, 7)),
@@ -99,7 +100,7 @@ export async function selecionar(
   return alvos;
 }
 
-async function semDisparo(c: ContextoPlano, eventos: string[], novoNegocio = false) {
+export async function semDisparo(c: ContextoPlano, eventos: string[], novoNegocio = false) {
   await acesso(c, "automation_rules");
   const { data } = await c.db
     .from("automation_rules")
@@ -226,10 +227,13 @@ export async function conferirRegra(
     .throwOnError();
   const r = unico(data, "Qual é o nome da regra que devo revisar?");
   const conteudo = regraInterna.safeParse(r);
-  if (!conteudo.success)
-    throw new Impedimento(
-      "Esta regra exige revisão no editor. Aqui só posso ligar ou pausar uma regra de negócio novo que confere e adiciona uma etiqueta no contato.",
-    );
+  if (!conteudo.success) {
+    const { revisarRegraDeTarefa } = await import("./ativacao-com-tarefa");
+    const passo = await revisarRegraDeTarefa(c, r, ativa);
+    if (!passo)
+      throw new Impedimento("Confira as ações e condições desta regra no editor de automações.");
+    return { passo, atual: r.is_active };
+  }
   if (ativa) await semDisparo(c, ["contact.tag_added", "contact.updated"]);
   const passo: Troca = {
     tipo: "regra",
@@ -275,9 +279,12 @@ export async function proporPlano(
       const alvos = await selecionar(c, pedido.publico, fuso);
       if (alvos.length * pedido.passos.length > 12)
         throw new Impedimento("Reduza o plano para até doze passos.");
+      const { ordenarOperacoes, prepararDaEquipe, resolverResponsavel } =
+        await import("./operacao-entre-areas");
+      const operacoes = ordenarOperacoes(pedido.passos, alvos.length);
       for (const contato of alvos) {
         let anterior: number | null = null;
-        for (const op of pedido.passos) {
+        for (const op of operacoes) {
           if (op.tipo === "negocio") {
             anterior = passos.length;
             passos.push(await negocio(c, contato, op));
@@ -286,7 +293,19 @@ export async function proporPlano(
             const prazo = parede(op.dia, op.hora, fuso);
             if (Date.parse(prazo) <= Date.now())
               throw new Impedimento("Escolha outro prazo no futuro.");
-            passos.push({ tipo: "tarefa", contato, titulo: op.titulo, prazo, negocio: anterior });
+            const responsavel = op.responsavel
+              ? await resolverResponsavel(c, op.responsavel)
+              : undefined;
+            passos.push({
+              tipo: "tarefa",
+              contato,
+              titulo: op.titulo,
+              prazo,
+              negocio: anterior,
+              ...(responsavel && { responsavel }),
+            });
+          } else if (op.tipo !== "regra") {
+            passos.push(await prepararDaEquipe(c, contato, op, fuso));
           }
         }
       }
@@ -298,8 +317,10 @@ export async function proporPlano(
         p.tipo === "negocio"
           ? [p.tipo, p.contato.id, p.funil.id]
           : p.tipo === "tarefa"
-            ? [p.tipo, p.contato.id, p.negocio, p.titulo, p.prazo]
-            : [p.tipo, p.id],
+            ? [p.tipo, p.contato.id, p.negocio, p.titulo, p.prazo, p.responsavel?.id ?? usuario]
+            : p.tipo === "reservar"
+              ? [p.tipo, p.dono, p.inicio]
+              : [p.tipo, p.id],
       ),
     );
     if (new Set(chaves).size !== passos.length)

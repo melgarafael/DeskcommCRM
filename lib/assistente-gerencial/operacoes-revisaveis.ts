@@ -1,0 +1,48 @@
+// Recorte do catálogo para os passos que podem compartilhar uma seleção de contatos.
+export const operacoes = [
+  {
+    id: "negocio",
+    nome: "Abrir ou reaproveitar negócio",
+    tela: "/app/kanban",
+    papel: "manager",
+    mcp: "crm_create_lead",
+    rota: "POST /api/v1/leads",
+    recursos: ["crm_leads", "pipelines"],
+  },
+  {
+    id: "tarefa",
+    nome: "Criar tarefa para mim ou para alguém da equipe",
+    tela: "/app/tasks",
+    papel: "manager",
+    mcp: "crm_create_task",
+    rota: "POST /api/v1/tasks",
+    recursos: ["crm_tasks"],
+  },
+  {
+    id: "reservar",
+    nome: "Reservar horário para um contato",
+    tela: "/app/agenda",
+    papel: "manager",
+    mcp: "crm_book_appointment",
+    rota: "POST /api/v1/agenda/agendamentos",
+    recursos: ["agenda", "calendar_event_types"],
+  },
+  {
+    id: "nota_interna",
+    nome: "Registrar nota interna na conversa",
+    tela: "/app/inbox",
+    papel: "manager",
+    mcp: null,
+    rota: "POST /api/v1/conversations/[id]/notes",
+    recursos: ["conversations", "conversation_notes"],
+  },
+  {
+    id: "setor_da_conversa",
+    nome: "Encaminhar conversa ao setor",
+    tela: "/app/inbox",
+    papel: "manager",
+    mcp: "crm_set_conversation_sector",
+    rota: "PUT /api/v1/conversations/[id]/sector",
+    recursos: ["conversations"],
+  },
+] as const;

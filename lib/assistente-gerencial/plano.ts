@@ -4,6 +4,7 @@ import { z } from "zod";
 const nome = z.string().trim().min(2).max(200);
 const id = z.uuid();
 const instante = z.iso.datetime({ offset: true });
+const horario = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const grupo = z.discriminatedUnion("por", [
   z.strictObject({ por: z.literal("nomes"), nomes: z.array(nome).min(1).max(4) }),
   z.strictObject({
@@ -28,7 +29,25 @@ export const pedidoDePlano = z.strictObject({
           tipo: z.literal("tarefa"),
           titulo: nome,
           dia: z.iso.date(),
-          hora: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+          hora: horario,
+          responsavel: nome.nullable().optional(),
+        }),
+        z.strictObject({
+          tipo: z.literal("nota_interna"),
+          texto: z
+            .string()
+            .trim()
+            .min(1)
+            .max(2000)
+            .regex(/^[^@]+$/),
+        }),
+        z.strictObject({ tipo: z.literal("setor_da_conversa"), setor: nome }),
+        z.strictObject({
+          tipo: z.literal("reservar"),
+          agendamento: nome,
+          dia: z.iso.date(),
+          hora: horario,
+          responsavel: nome.nullable(),
         }),
       ]),
     )
@@ -38,16 +57,59 @@ export const pedidoDePlano = z.strictObject({
 export type PedidoDePlano = z.infer<typeof pedidoDePlano>;
 
 const pessoa = z.strictObject({ id, nome: z.string(), versao: instante });
+const alvoDaInbox = {
+  contato: pessoa,
+  id,
+  setor: id.nullable(),
+  dono: id.nullable(),
+  versao: instante,
+  operacao: id,
+};
+const destinoDaRegra = z.strictObject({ id, name: z.string() });
 const passo = z.discriminatedUnion("tipo", [
   passoDeImplantacao,
+  z.strictObject({
+    tipo: z.literal("nota_interna"),
+    ...alvoDaInbox,
+    texto: z.string().min(1).max(2000),
+  }),
+  z.strictObject({
+    tipo: z.literal("setor_da_conversa"),
+    ...alvoDaInbox,
+    destino: id,
+    nomeSetor: z.string(),
+    setorAnterior: z.string().nullable(),
+  }),
+  z.strictObject({
+    tipo: z.literal("reservar"),
+    contato: pessoa,
+    operacao: id,
+    evento: id,
+    versaoTipo: z.string(),
+    titulo: z.string(),
+    dono: id,
+    responsavel: z.string(),
+    inicio: instante,
+    fim: instante,
+    fuso: z.string(),
+    situacao: z.enum(["pending", "confirmed"]),
+  }),
   z.strictObject({
     tipo: z.literal("regra"),
     id,
     nome: z.string(),
     versao: instante,
     ativa: z.boolean(),
-    entrada: nome,
-    saida: nome,
+    entrada: nome.nullable(),
+    saida: nome.nullable(),
+    tarefa_da_etapa: z
+      .strictObject({
+        funil: destinoDaRegra,
+        etapa: destinoDaRegra,
+        titulo: nome,
+        vence_em_dias: z.number().int().min(0).max(365),
+      })
+      .optional(),
   }),
   z.strictObject({
     tipo: z.literal("negocio"),
@@ -62,6 +124,7 @@ const passo = z.discriminatedUnion("tipo", [
     contato: pessoa,
     titulo: nome,
     prazo: instante,
+    responsavel: z.strictObject({ id, nome: z.string() }).optional(),
     negocio: z.number().int().nonnegative().nullable(),
   }),
 ]);

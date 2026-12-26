@@ -1,4 +1,108 @@
 export const TEXTOS_PLANOS_DO_OPERADOR = {
+  "Confirmar ativação": { es: "Confirmar activación", en: "Confirm activation" },
+  "Há mudanças de etapa na fila. Aguarde o processamento antes de ativar a regra.": {
+    es: "Hay cambios de etapa en cola. Espera a que se procesen antes de activar la regla.",
+    en: "Stage changes are queued. Wait for processing before activating the rule.",
+  },
+  "Confira as ações e condições desta regra no editor de automações.": {
+    es: "Revisa las acciones y condiciones de esta regla en el editor de automatizaciones.",
+    en: "Check the actions and conditions of this rule in the automation editor.",
+  },
+  "Confira se há uma única conversa individual aberta para este contato.": {
+    es: "Comprueba que este contacto tenga una sola conversación individual abierta.",
+    en: "Check that this contact has just one open individual conversation.",
+  },
+  "Escolha um contato por reserva de horário.": {
+    es: "Elige un contacto por reserva.",
+    en: "Choose one contact per booking.",
+  },
+  "Escolha um único funil para vincular as tarefas de cada contato.": {
+    es: "Elige un único embudo para vincular las tareas de cada contacto.",
+    en: "Choose a single pipeline for each contact’s tasks.",
+  },
+  "Identifique um único responsável ativo na equipe.": {
+    es: "Elige a una sola persona activa del equipo.",
+    en: "Choose a single active team member.",
+  },
+  "Confira o nome do setor disponível nesta empresa.": {
+    es: "Comprueba el nombre del sector disponible en esta empresa.",
+    en: "Check the department name in this company.",
+  },
+  "A conversa já está com o destino solicitado.": {
+    es: "La conversación ya está en el destino solicitado.",
+    en: "The conversation is already at the requested destination.",
+  },
+  "Não foi possível consultar os atendentes.": {
+    es: "No se pudo consultar al equipo de atención.",
+    en: "Could not look up the support team.",
+  },
+  "Não encontrei o comprovante desta operação. Confira o histórico antes de repetir.": {
+    es: "No encontré el comprobante de esta operación. Revisa el historial antes de repetirla.",
+    en: "I couldn't find the receipt for this operation. Check the history before repeating it.",
+  },
+  "Consulte um período de até sete dias.": {
+    es: "Consulta un período de hasta siete días.",
+    en: "Check a period of up to seven days.",
+  },
+  "Confira os horários publicados e a sincronização da agenda do responsável.": {
+    es: "Revisa los horarios publicados y la sincronización del calendario de la persona responsable.",
+    en: "Check the published hours and calendar sync for the assigned person.",
+  },
+  "O horário não está mais livre. Consulte a agenda do mesmo profissional e escolha outro horário.":
+    {
+      es: "El horario ya no está libre. Consulta la agenda del mismo profesional y elige otro horario.",
+      en: "This slot is no longer available. Check the same professional's calendar and select another time.",
+    },
+  "Não foi possível conferir o responsável.": {
+    es: "No se pudo comprobar el responsable.",
+    en: "Unable to verify the assigned person.",
+  },
+  "Identifique um único tipo de agendamento ativo.": {
+    es: "Elige un único tipo de cita activo.",
+    en: "Choose one active appointment type.",
+  },
+  "Identifique um único responsável ativo pelo nome que aparece na Agenda.": {
+    es: "Identifica a un único responsable activo por el nombre que aparece en la Agenda.",
+    en: "Identify one active person by the name listed in Calendar.",
+  },
+  "Confira os horários na agenda do serviço ou da integração.": {
+    es: "Revisa los horarios en la agenda del servicio o de la integración.",
+    en: "Check availability on the service or integration calendar.",
+  },
+  "Quem deve atender neste horário?": {
+    es: "¿Quién debe atender en este horario?",
+    en: "Who should take this appointment?",
+  },
+  "Confira este tipo na Agenda do serviço responsável.": {
+    es: "Revisa este tipo en la agenda del servicio responsable.",
+    en: "Check this type in the service calendar.",
+  },
+  "Confira os lembretes, a integração e o local deste tipo na Agenda antes de reservar.": {
+    es: "Revisa los recordatorios, la integración y el lugar de este tipo en la Agenda antes de reservar.",
+    en: "Review reminders, integration and location for this type in Calendar before booking.",
+  },
+  "Nota interna na conversa": {
+    es: "Nota interna en la conversación",
+    en: "Internal conversation note",
+  },
+  "Encaminhar ao setor": { es: "Enviar al sector", en: "Route to department" },
+  "O setor pode redistribuir o atendimento.": {
+    es: "El sector puede reasignar la conversación.",
+    en: "The department may reassign the conversation.",
+  },
+  "Reservar horário": { es: "Reservar horario", en: "Book a time" },
+  "Aguardará confirmação": { es: "Esperará confirmación", en: "Will await confirmation" },
+  "Reserva confirmada ao salvar": {
+    es: "Reserva confirmada al guardar",
+    en: "Booking confirmed upon saving",
+  },
+  "Ativar regra": { es: "Activar regla", en: "Activate rule" },
+  "Sem vendedor responsável, a regra não cria a tarefa.": {
+    es: "Sin vendedor responsable, la regla no crea la tarea.",
+    en: "Without an assigned salesperson, the rule does not create the task.",
+  },
+  "Tarefa para a equipe": { es: "Tarea para el equipo", en: "Task for team member" },
+  "Abrir tarefas": { es: "Abrir tareas", en: "Open tasks" },
   "Agentes e acompanhamentos novos ficam em rascunho. Automações novas ficam pausadas. Não haverá envio.":
     {
       es: "Los agentes y seguimientos nuevos quedan en borrador. Las automatizaciones nuevas quedan en pausa. No se enviará nada.",
