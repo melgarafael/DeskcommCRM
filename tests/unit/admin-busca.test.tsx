@@ -58,7 +58,7 @@ describe("busca do painel do administrador", () => {
     // admin entra em ADMIN_DESTINATIONS (a completude cobra) e não pode
     // reprovar este caso. Cobrança é condicional e fica de fora sem módulo.
     expect(screen.getAllByRole("option").length).toBe(destinosDoAdmin([]).length);
-    expect(screen.getByRole("option", { name: /Dashboard/ })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /Painel/ })).toBeTruthy();
     expect(screen.getByRole("option", { name: /Módulos/ })).toBeTruthy();
   });
 
@@ -87,7 +87,7 @@ describe("busca do painel do administrador", () => {
     const user = userEvent.setup();
     abrir();
     await user.type(screen.getByRole("combobox"), "tenant");
-    expect(screen.getByRole("option", { name: /Tenants/ })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /Empresas/ })).toBeTruthy();
   });
 
   it("não mostra Cobrança com o módulo desligado", async () => {

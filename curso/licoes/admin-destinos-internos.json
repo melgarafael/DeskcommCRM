@@ -219,7 +219,7 @@
         {
           "id": "p3",
           "titulo": "A mudança fica registrada",
-          "texto": "Cada \"Salvar\" que dá certo vira uma linha no registro do servidor, a tela \"Audit\" do menu do Admin. A linha aparece como \"platform.internal_destinations_updated\" e mostra quando a mudança foi feita. O botão \"Ver\", no fim da linha, abre os detalhes. Em \"Metadata\", \"de\" é a lista de antes e \"para\" é a de depois. \"vinha_do_env\" verdadeiro quer dizer que, até ali, valia o que estava no arquivo de configuração. No quadro \"Actor\" aparece o e-mail de quem mudou, com parte escondida. Assim, se um dia alguém perguntar desde quando o servidor fala com a rede interna, a resposta está aqui.",
+          "texto": "Cada \"Salvar\" que dá certo vira uma linha no registro do servidor, a tela \"Auditoria\" do menu do Admin. A linha aparece como \"platform.internal_destinations_updated\" e mostra quando a mudança foi feita. O botão \"Ver\", no fim da linha, abre os detalhes. Em \"Metadata\", \"de\" é a lista de antes e \"para\" é a de depois. \"vinha_do_env\" verdadeiro quer dizer que, até ali, valia o que estava no arquivo de configuração. No quadro \"Actor\" aparece o e-mail de quem mudou, com parte escondida. Assim, se um dia alguém perguntar desde quando o servidor fala com a rede interna, a resposta está aqui.",
           "rota": "/admin/audit",
           "antes": [
             {

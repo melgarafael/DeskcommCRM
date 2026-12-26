@@ -1,13 +1,13 @@
 {
   "id": "admin-dashboard",
-  "titulo": "Dashboard (Admin)",
+  "titulo": "Painel (Admin)",
   "tela": "/admin/dashboard",
   "resumo": "O painel de quem cuida do servidor: em uma tela, os números e os alertas de todas as empresas da instalação.",
   "licoes": [
     {
       "id": "conhecendo-o-dashboard",
-      "titulo": "Conhecendo o Dashboard do Admin",
-      "objetivo": "Entender para que serve o Dashboard do Admin e o que cada cartão de número conta.",
+      "titulo": "Conhecendo o Painel do Admin",
+      "objetivo": "Entender para que serve o Painel do Admin e o que cada cartão de número conta.",
       "papel": "admin",
       "busca": [
         "dashboard admin",
@@ -24,7 +24,7 @@
         {
           "id": "p1",
           "titulo": "A primeira tela do Admin",
-          "texto": "O Admin é a área de quem cuida da instalação inteira, e não de uma empresa só. O \"Dashboard\" é a primeira tela do menu: ele junta, num lugar, os números de todas as empresas do servidor. No Admin, cada empresa cadastrada se chama \"tenant\". A tela se atualiza sozinha a cada 30 segundos, sem você recarregar.",
+          "texto": "O Admin é a área de quem cuida da instalação inteira, e não de uma empresa só. O \"Painel\" é a primeira tela do menu: ele junta, num lugar, os números de todas as empresas do servidor. No Admin, cada empresa cadastrada se chama \"tenant\". A tela se atualiza sozinha a cada 30 segundos, sem você recarregar.",
           "dica": "Só quem é administrador da plataforma entra no Admin. Para atendentes, gerentes e até para o administrador de uma empresa, esta área não abre, a menos que a pessoa também seja administradora da plataforma. A faixa amarela \"Sem SMTP configurado\", no alto, é um aviso geral do Admin: o envio de e-mails ainda não está configurado. O item \"E-mail\" do menu leva ao ajuste.",
           "rota": "/admin/dashboard",
           "antes": [],
@@ -32,10 +32,10 @@
             {
               "alvo": {
                 "role": "link",
-                "nome": "Dashboard",
+                "nome": "Painel",
                 "exato": true
               },
-              "rotulo": "Dashboard no menu do Admin",
+              "rotulo": "Painel no menu do Admin",
               "tipo": "caixa"
             },
             {
@@ -251,7 +251,7 @@
         {
           "id": "p6",
           "titulo": "Abrindo a empresa do alerta",
-          "texto": "Clicar numa linha leva você à tela com os detalhes do problema. Os alertas de fila e de IA abrem a página de saúde daquela empresa; os de LGPD abrem a tela \"LGPD\" do Admin. Aqui, o cartão \"Orçamento IA\" mostra o gasto do mês, que é o que decide se a IA para. A NutriVida usou 87% do teto, o mesmo percentual do alerta. Os outros cartões em amarelo (\"WAHA\", \"Nuvemshop\" e \"Atraso da auditoria\") só dizem que essa empresa de exemplo ainda não ligou esses canais nem tem atividade registrada; não é defeito. Para voltar ao painel, clique em \"Dashboard\" no menu.",
+          "texto": "Clicar numa linha leva você à tela com os detalhes do problema. Os alertas de fila e de IA abrem a página de saúde daquela empresa; os de LGPD abrem a tela \"LGPD\" do Admin. Aqui, o cartão \"Orçamento IA\" mostra o gasto do mês, que é o que decide se a IA para. A NutriVida usou 87% do teto, o mesmo percentual do alerta. Os outros cartões em amarelo (\"WAHA\", \"Nuvemshop\" e \"Atraso da auditoria\") só dizem que essa empresa de exemplo ainda não ligou esses canais nem tem atividade registrada; não é defeito. Para voltar ao painel, clique em \"Painel\" no menu.",
           "antes": [
             {
               "acao": "click",
@@ -286,7 +286,7 @@
               "tipo": "caixa"
             }
           ],
-          "dica": "Esta página fica dentro de \"Tenants\", por isso o menu marca \"Tenants\" e não \"Dashboard\"."
+          "dica": "Esta página fica dentro de \"Empresas\", por isso o menu marca \"Empresas\" e não \"Painel\"."
         }
       ]
     }

@@ -83,7 +83,7 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
   // ── Operação ──────────────────────────────────────────────────────────────
   {
     href: "/admin/dashboard",
-    label: "Dashboard",
+    label: "Painel",
     description: "Visão geral da instalação: números do dia e saúde dos serviços",
     group: "operacao",
     icon: Gauge,
@@ -97,14 +97,14 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
   },
   {
     href: "/admin/incidents",
-    label: "Incidents",
+    label: "Incidentes",
     description: "Incidentes da plataforma e o que foi feito em cada um",
     group: "operacao",
     icon: Warning,
   },
   {
     href: "/admin/audit",
-    label: "Audit",
+    label: "Auditoria",
     description: "Trilha de auditoria: quem fez o quê e quando",
     group: "operacao",
     icon: ClipboardText,
@@ -120,28 +120,28 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
   // ── Clientes ──────────────────────────────────────────────────────────────
   {
     href: "/admin/tenants",
-    label: "Tenants",
-    description: "Empresas da instalação: criar, listar e abrir cada uma",
+    label: "Empresas",
+    description: "Empresas da instalação (tenants): criar, listar e abrir cada uma",
     group: "clientes",
     icon: Buildings,
   },
   {
     href: "/admin/users",
-    label: "Users",
+    label: "Usuários",
     description: "Usuários da instalação e os papéis de cada um",
     group: "clientes",
     icon: Users,
   },
   {
     href: "/admin/platform-admins",
-    label: "Platform Admins",
+    label: "Administradores da plataforma",
     description: "Quem tem poder de plataforma nesta instalação",
     group: "clientes",
     icon: ShieldCheck,
   },
   {
     href: "/admin/usage",
-    label: "Usage",
+    label: "Consumo",
     description: "Consumo de IA e de mensagens por empresa",
     group: "clientes",
     icon: ChartBar,

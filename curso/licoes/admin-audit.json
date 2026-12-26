@@ -1,6 +1,6 @@
 {
   "id": "admin-audit",
-  "titulo": "Audit (Admin)",
+  "titulo": "Auditoria (Admin)",
   "tela": "/admin/audit",
   "resumo": "O caderno de registro do servidor: cada coisa que muda em qualquer empresa fica anotada aqui, com o quê, quem fez e quando, para você conferir depois.",
   "licoes": [
@@ -21,7 +21,7 @@
         {
           "id": "p1",
           "titulo": "O caderno de registro do servidor",
-          "texto": "\"Audit\" é o registro de auditoria: um caderno onde o sistema anota sozinho cada coisa importante que acontece no servidor, em todas as empresas. Uma conversa transferida, um convite feito, um agente publicado, uma empresa suspensa: tudo vira uma linha aqui. Pelo sistema, ninguém consegue editar nem apagar uma linha. Só a limpeza automática tira as muito antigas, por padrão depois de 5 anos. Abaixo do título aparece quantos eventos a lista está mostrando.",
+          "texto": "\"Auditoria\" é o registro do servidor: um caderno onde o sistema anota sozinho cada coisa importante que acontece no servidor, em todas as empresas. Uma conversa transferida, um convite feito, um agente publicado, uma empresa suspensa: tudo vira uma linha aqui. Pelo sistema, ninguém consegue editar nem apagar uma linha. Só a limpeza automática tira as muito antigas, por padrão depois de 5 anos. Abaixo do título aparece quantos eventos a lista está mostrando.",
           "dica": "A lista traz 50 eventos por vez, dos mais novos para os mais antigos. Quando há mais, o número ganha um \"+\".",
           "rota": "/admin/audit",
           "antes": [],
@@ -29,13 +29,13 @@
             {
               "alvo": {
                 "role": "link",
-                "nome": "Audit",
+                "nome": "Auditoria",
                 "exato": true,
                 "dentro": {
                   "role": "navigation"
                 }
               },
-              "rotulo": "Audit no menu do Admin",
+              "rotulo": "Auditoria no menu do Admin",
               "tipo": "seta"
             },
             {

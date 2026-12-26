@@ -13,10 +13,10 @@ import { AdminSidebar } from "@/components/admin/AdminSidebar";
 afterEach(cleanup);
 
 describe("menu do admin — Cobrança", () => {
-  it("chave desligada: sem a entrada (controle: Tenants segue lá)", () => {
+  it("chave desligada: sem a entrada (controle: Empresas segue lá)", () => {
     render(<AdminSidebar userEmail="dono@x.test" modulosLigados={[]} />);
     expect(screen.queryByRole("link", { name: "Cobrança" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Tenants" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Empresas" })).toBeTruthy();
   });
 
   it("chave ligada: a entrada leva a /admin/cobranca", () => {

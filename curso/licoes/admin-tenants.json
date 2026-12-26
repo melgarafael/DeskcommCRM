@@ -1,6 +1,6 @@
 {
   "id": "admin-tenants",
-  "titulo": "Tenants (Admin)",
+  "titulo": "Empresas (Admin)",
   "tela": "/admin/tenants",
   "resumo": "A lista de todas as empresas instaladas no seu servidor: onde você cria uma empresa nova, abre a ficha de cada uma, confere a saúde e o agente dela e, quando precisa, suspende o acesso.",
   "licoes": [
@@ -21,7 +21,7 @@
         {
           "id": "p1",
           "titulo": "Todas as empresas do servidor",
-          "texto": "No Admin, \"Tenants\" é o nome dado às empresas instaladas no seu servidor. Cada clínica que usa o sistema aqui é um tenant. Esta tela lista todas elas, das mais novas para as mais antigas. Logo abaixo do título aparece quantas empresas a lista mostra.",
+          "texto": "No Admin, \"Empresas\" reúne as empresas instaladas no seu servidor. Cada clínica que usa o sistema aqui é uma empresa (em inglês, \"tenant\"). Esta tela lista todas elas, das mais novas para as mais antigas. Logo abaixo do título aparece quantas empresas a lista mostra.",
           "dica": "A lista carrega 30 empresas por vez. Quando há mais, o número ganha um \"+\" e aparece o botão \"Carregar mais\" no fim da tabela.",
           "rota": "/admin/tenants",
           "antes": [],
@@ -29,13 +29,13 @@
             {
               "alvo": {
                 "role": "link",
-                "nome": "Tenants",
+                "nome": "Empresas",
                 "exato": true,
                 "dentro": {
                   "role": "navigation"
                 }
               },
-              "rotulo": "Tenants no menu do Admin",
+              "rotulo": "Empresas no menu do Admin",
               "tipo": "seta"
             },
             {
@@ -457,7 +457,7 @@
         {
           "id": "p2",
           "titulo": "O topo da ficha",
-          "texto": "No topo ficam o nome da empresa, o slug e a situação. Logo abaixo, as abas: \"Visão Geral\" (esta), \"Saúde\" e \"Agente\". As abas \"Equipe\" e \"Uso\" ainda não funcionam e mostram \"em breve\". O link \"Tenants\", acima do nome, volta para a lista.",
+          "texto": "No topo ficam o nome da empresa, o slug e a situação. Logo abaixo, as abas: \"Visão Geral\" (esta), \"Saúde\" e \"Agente\". As abas \"Equipe\" e \"Uso\" ainda não funcionam e mostram \"em breve\". O link \"Empresas\", acima do nome, volta para a lista.",
           "antes": [
             {
               "acao": "click",
@@ -1006,7 +1006,7 @@
             "nome": "Reativar tenant",
             "exato": true
           },
-          "dica": "A faixa sempre diz \"Sem razão registrada\", mesmo quando você escreveu um motivo. O motivo fica guardado no histórico do Admin, na tela \"Audit\"."
+          "dica": "A faixa sempre diz \"Sem razão registrada\", mesmo quando você escreveu um motivo. O motivo fica guardado no histórico do Admin, na tela \"Auditoria\"."
         },
         {
           "id": "p4",

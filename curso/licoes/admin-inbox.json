@@ -22,7 +22,7 @@
           "id": "p1",
           "titulo": "Todas as conversas, de todas as empresas",
           "texto": "A \"Inbox\" do Admin junta numa lista só as conversas de todas as empresas do servidor. No Admin, cada empresa se chama \"tenant\". Ela serve para suporte: você lê o que aconteceu num atendimento sem precisar entrar na empresa. Aqui não dá para responder; é só leitura.",
-          "dica": "Só quem é administrador da plataforma vê esta tela. Cada vez que você abre a lista ou uma conversa, isso fica registrado no histórico do Admin, em \"Audit\". O aviso que fala em \"Impersonate\" se refere ao botão \"Acompanhar organização\", que fica na página da empresa (você chega lá na lição \"Lendo a conversa de uma empresa\").\\ A faixa amarela \"Sem SMTP configurado\", no alto, é um aviso geral do Admin: o envio de e-mails ainda não está configurado. O item \"E-mail\" do menu leva ao ajuste.",
+          "dica": "Só quem é administrador da plataforma vê esta tela. Cada vez que você abre a lista ou uma conversa, isso fica registrado no histórico do Admin, em \"Auditoria\". O aviso que fala em \"Impersonate\" se refere ao botão \"Acompanhar organização\", que fica na página da empresa (você chega lá na lição \"Lendo a conversa de uma empresa\").\\ A faixa amarela \"Sem SMTP configurado\", no alto, é um aviso geral do Admin: o envio de e-mails ainda não está configurado. O item \"E-mail\" do menu leva ao ajuste.",
           "rota": "/admin/inbox",
           "antes": [],
           "destaques": [
@@ -293,7 +293,7 @@
         {
           "id": "p5",
           "titulo": "Agir dentro da empresa",
-          "texto": "Na página da empresa fica o botão \"Acompanhar organização\". Ele abre a confirmação \"Iniciar acompanhamento?\". Marque \"Somente leitura\" se quiser só olhar, sem poder mudar nada; deixe desmarcado para poder agir como alguém da equipe. Ao clicar em \"Confirmar e entrar\", você cai na Inbox da empresa com a sua identidade de administrador, por até uma hora, e tudo o que fizer fica registrado no seu nome. Os detalhes estão no módulo \"Tenants\".",
+          "texto": "Na página da empresa fica o botão \"Acompanhar organização\". Ele abre a confirmação \"Iniciar acompanhamento?\". Marque \"Somente leitura\" se quiser só olhar, sem poder mudar nada; deixe desmarcado para poder agir como alguém da equipe. Ao clicar em \"Confirmar e entrar\", você cai na Inbox da empresa com a sua identidade de administrador, por até uma hora, e tudo o que fizer fica registrado no seu nome. Os detalhes estão no módulo \"Empresas\".",
           "antes": [
             {
               "acao": "click",

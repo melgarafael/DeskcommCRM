@@ -1,6 +1,6 @@
 {
   "id": "admin-platform-admins",
-  "titulo": "Platform Admins (Admin)",
+  "titulo": "Administradores da plataforma (Admin)",
   "tela": "/admin/platform-admins",
   "resumo": "A lista de quem tem a chave do Admin do seu servidor: quem pode mexer em tudo, quem só olha, quem precisa do código do celular e quem já perdeu o acesso.",
   "licoes": [
@@ -22,7 +22,7 @@
         {
           "id": "p1",
           "titulo": "A lista de quem tem a chave do Admin",
-          "texto": "No Admin, \"Platform Admins\" quer dizer administradores da plataforma: as pessoas que entram nesta área do Admin e enxergam todas as empresas do seu servidor, não só a clínica delas. Para chegar aqui, clique em \"Platform Admins\" no menu do Admin. A tela mostra quem tem essa chave hoje e quem já teve.",
+          "texto": "No Admin, \"Administradores da plataforma\" são as pessoas que entram nesta área do Admin e enxergam todas as empresas do seu servidor, não só a clínica delas. Para chegar aqui, clique em \"Administradores da plataforma\" no menu do Admin. A tela mostra quem tem essa chave hoje e quem já teve.",
           "dica": "Quem não está nesta lista, ou teve o acesso revogado, é mandado para uma tela de acesso negado ao tentar abrir o Admin. A faixa amarela \"Sem SMTP configurado\", no alto, é um aviso geral do Admin: o envio de e-mails ainda não está configurado. O item \"E-mail\" do menu leva ao ajuste.",
           "rota": "/admin/dashboard",
           "antes": [
@@ -30,7 +30,7 @@
               "acao": "click",
               "alvo": {
                 "role": "link",
-                "nome": "Platform Admins",
+                "nome": "Administradores da plataforma",
                 "exato": true,
                 "dentro": {
                   "role": "navigation"
@@ -53,7 +53,7 @@
               "acao": "click",
               "alvo": {
                 "role": "link",
-                "nome": "Platform Admins",
+                "nome": "Administradores da plataforma",
                 "exato": true,
                 "dentro": {
                   "role": "navigation"
@@ -64,7 +64,7 @@
               "acao": "aguardar",
               "alvo": {
                 "role": "heading",
-                "nome": "Platform Admins",
+                "nome": "Administradores da plataforma",
                 "exato": true
               }
             },
@@ -85,19 +85,19 @@
             {
               "alvo": {
                 "role": "link",
-                "nome": "Platform Admins",
+                "nome": "Administradores da plataforma",
                 "exato": true,
                 "dentro": {
                   "role": "navigation"
                 }
               },
-              "rotulo": "Platform Admins no menu do Admin",
+              "rotulo": "Administradores da plataforma no menu do Admin",
               "tipo": "seta"
             },
             {
               "alvo": {
                 "role": "heading",
-                "nome": "Platform Admins",
+                "nome": "Administradores da plataforma",
                 "exato": true
               },
               "rotulo": "Administradores da plataforma",
@@ -204,14 +204,14 @@
         {
           "id": "p1",
           "titulo": "Acesso total ou só de leitura",
-          "texto": "Abra \"Platform Admins\" no menu do Admin. A coluna \"Scope\" diz o tamanho da chave. \"full\" é acesso total: a pessoa vê e muda tudo no Admin, como criar ou suspender empresas. \"support_readonly\" é só de leitura: a pessoa abre o painel e vê tudo, mas qualquer tentativa de mudar algo é recusada. Aqui, o Carlos acompanha o painel sem poder alterar nada.",
+          "texto": "Abra \"Administradores da plataforma\" no menu do Admin. A coluna \"Scope\" diz o tamanho da chave. \"full\" é acesso total: a pessoa vê e muda tudo no Admin, como criar ou suspender empresas. \"support_readonly\" é só de leitura: a pessoa abre o painel e vê tudo, mas qualquer tentativa de mudar algo é recusada. Aqui, o Carlos acompanha o painel sem poder alterar nada.",
           "rota": "/admin/dashboard",
           "antes": [
             {
               "acao": "click",
               "alvo": {
                 "role": "link",
-                "nome": "Platform Admins",
+                "nome": "Administradores da plataforma",
                 "exato": true,
                 "dentro": {
                   "role": "navigation"
@@ -234,7 +234,7 @@
               "acao": "click",
               "alvo": {
                 "role": "link",
-                "nome": "Platform Admins",
+                "nome": "Administradores da plataforma",
                 "exato": true,
                 "dentro": {
                   "role": "navigation"
@@ -245,7 +245,7 @@
               "acao": "aguardar",
               "alvo": {
                 "role": "heading",
-                "nome": "Platform Admins",
+                "nome": "Administradores da plataforma",
                 "exato": true
               }
             },

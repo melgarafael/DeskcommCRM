@@ -194,7 +194,7 @@
         {
           "id": "p2",
           "titulo": "Ligou, salvou",
-          "texto": "Não há botão de salvar: o módulo fica ligado assim que você clica, e a chave fica colorida. A linha de baixo passa a dizer \"Aparece no menu em:\", com o caminho no menu das empresas. Cada troca fica registrada no item \"Audit\" do menu, com quem ligou e quando.",
+          "texto": "Não há botão de salvar: o módulo fica ligado assim que você clica, e a chave fica colorida. A linha de baixo passa a dizer \"Aparece no menu em:\", com o caminho no menu das empresas. Cada troca fica registrada no item \"Auditoria\" do menu, com quem ligou e quando.",
           "antes": [
             {
               "acao": "click",
@@ -356,7 +356,7 @@
         {
           "id": "p1",
           "titulo": "O quadro de comportamento",
-          "texto": "O quadro \"O que esta instalação faz\" tem quatro escolhas. Elas valem para todas as empresas daqui, com uma exceção que a lição mostra adiante. Como nos módulos, cada escolha salva na hora, sem botão de salvar, e fica registrada no item \"Audit\" do menu, com o valor de antes e o de depois.",
+          "texto": "O quadro \"O que esta instalação faz\" tem quatro escolhas. Elas valem para todas as empresas daqui, com uma exceção que a lição mostra adiante. Como nos módulos, cada escolha salva na hora, sem botão de salvar, e fica registrada no item \"Auditoria\" do menu, com o valor de antes e o de depois.",
           "rota": "/admin/sistema",
           "antes": [
             {

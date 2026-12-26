@@ -1,6 +1,6 @@
 {
   "id": "admin-incidents",
-  "titulo": "Incidents (Admin)",
+  "titulo": "Incidentes (Admin)",
   "tela": "/admin/incidents",
   "resumo": "A lista de problemas do servidor que pedem atenção: o que aconteceu, em qual empresa, quão grave é, e o lugar onde você anota como resolveu.",
   "licoes": [
@@ -21,7 +21,7 @@
         {
           "id": "p1",
           "titulo": "A lista de problemas do servidor",
-          "texto": "\"Incidents\" é a lista de incidentes: o lugar feito para registrar problemas do servidor que pedem a atenção de quem administra, como um número de WhatsApp que caiu. Nesta versão, porém, nada no sistema abre um incidente sozinho, então numa instalação nova a lista vem vazia. A tela abre mostrando só os incidentes abertos, ou seja, os que ainda ninguém resolveu. Abaixo do título aparece quantos estão na lista.",
+          "texto": "\"Incidentes\" é a lista de incidentes: o lugar feito para registrar problemas do servidor que pedem a atenção de quem administra, como um número de WhatsApp que caiu. Nesta versão, porém, nada no sistema abre um incidente sozinho, então numa instalação nova a lista vem vazia. A tela abre mostrando só os incidentes abertos, ou seja, os que ainda ninguém resolveu. Abaixo do título aparece quantos estão na lista.",
           "dica": "Nesta versão, nenhuma parte do sistema abre incidentes sozinha: numa instalação nova esta lista aparece vazia, com o aviso \"Nenhum incidente encontrado\". Os incidentes deste curso são exemplos, colocados para mostrar como a tela funciona.",
           "rota": "/admin/incidents",
           "antes": [],
@@ -29,13 +29,13 @@
             {
               "alvo": {
                 "role": "link",
-                "nome": "Incidents",
+                "nome": "Incidentes",
                 "exato": true,
                 "dentro": {
                   "role": "navigation"
                 }
               },
-              "rotulo": "Incidents no menu do Admin",
+              "rotulo": "Incidentes no menu do Admin",
               "tipo": "seta"
             },
             {
@@ -373,7 +373,7 @@
           "id": "p3",
           "titulo": "Anotar como foi resolvido",
           "texto": "Depois de resolver o problema de verdade (aqui, reconectar o número na tela Conexões da própria empresa, não no Admin), clique em \"Resolver incidente\". Abre uma janela para você escrever o que causou o problema e o que foi feito. O botão \"Confirmar resolução\" só libera com pelo menos 10 caracteres escritos, e a anotação pode ter no máximo 1000.",
-          "dica": "Resolver não pode ser desfeito, e fica anotado no registro de auditoria (\"Audit\" no menu), com quem resolveu e a anotação.",
+          "dica": "Resolver não pode ser desfeito, e fica anotado no registro de auditoria (\"Auditoria\" no menu), com quem resolveu e a anotação.",
           "antes": [
             {
               "acao": "click",

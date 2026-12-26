@@ -1,6 +1,6 @@
 {
   "id": "admin-users",
-  "titulo": "Users (Admin)",
+  "titulo": "Usuários (Admin)",
   "tela": "/admin/users",
   "resumo": "A lista de todas as pessoas que fazem parte de alguma empresa do seu servidor, em todas as empresas: quem é, em qual empresa trabalha, com que papel, quando entrou pela última vez e se ainda tem acesso.",
   "licoes": [
@@ -21,7 +21,7 @@
         {
           "id": "p1",
           "titulo": "Todas as pessoas do servidor",
-          "texto": "No Admin, \"Users\" é a lista de todas as pessoas que fazem parte de alguma empresa do seu servidor, de todas as empresas juntas. Aqui você só consulta: nada se muda nesta tela. Logo abaixo do título aparece quantas linhas a lista mostra. Quem entrou no sistema mais recentemente aparece primeiro; quem nunca entrou fica no fim.",
+          "texto": "No Admin, \"Usuários\" é a lista de todas as pessoas que fazem parte de alguma empresa do seu servidor, de todas as empresas juntas. Aqui você só consulta: nada se muda nesta tela. Logo abaixo do título aparece quantas linhas a lista mostra. Quem entrou no sistema mais recentemente aparece primeiro; quem nunca entrou fica no fim.",
           "dica": "A lista carrega 30 linhas por vez. Quando há mais, o número ganha um \"+\" e aparece o botão \"Carregar mais\" no fim da tabela.",
           "rota": "/admin/users",
           "antes": [],
@@ -29,13 +29,13 @@
             {
               "alvo": {
                 "role": "link",
-                "nome": "Users",
+                "nome": "Usuários",
                 "exato": true,
                 "dentro": {
                   "role": "navigation"
                 }
               },
-              "rotulo": "Users no menu do Admin",
+              "rotulo": "Usuários no menu do Admin",
               "tipo": "seta"
             },
             {
@@ -434,7 +434,7 @@
         {
           "id": "p2",
           "titulo": "Em quais empresas ela está",
-          "texto": "O quadro \"Memberships\" lista as empresas em que a pessoa está, com o papel em cada uma, o dia em que ela aceitou o convite e se o acesso está \"Ativo\" ou \"Revogado\". O nome da empresa é um link: ele abre a ficha da empresa, em \"Tenants\".",
+          "texto": "O quadro \"Memberships\" lista as empresas em que a pessoa está, com o papel em cada uma, o dia em que ela aceitou o convite e se o acesso está \"Ativo\" ou \"Revogado\". O nome da empresa é um link: ele abre a ficha da empresa, em \"Empresas\".",
           "antes": [],
           "destaques": [
             {
@@ -459,7 +459,7 @@
           "id": "p3",
           "titulo": "O que a pessoa fez por último",
           "texto": "O último quadro, \"Audit recente\", lista as últimas ações dessa pessoa que ficaram registradas no sistema, até 50, da mais nova para a mais antiga. Cada linha traz o código da ação (por exemplo, \"platform_admin.users_listed\" é abrir ou filtrar esta lista de pessoas) e o dia e a hora. Na foto, a ficha da Helena, que usa o sistema todo dia, rolada até o fim. Quem ainda não fez nada que fique registrado, como a Marina, aparece com \"Nenhuma entrada de auditoria encontrada para este usuário.\"",
-          "dica": "Para ver o registro completo de todas as ações do servidor, use \"Audit\" no menu do Admin. Lá, cole o código da conta (o que aparece no alto desta ficha) no filtro \"Ator (ID do usuário)\" para ver só o que esta pessoa fez.",
+          "dica": "Para ver o registro completo de todas as ações do servidor, use \"Auditoria\" no menu do Admin. Lá, cole o código da conta (o que aparece no alto desta ficha) no filtro \"Ator (ID do usuário)\" para ver só o que esta pessoa fez.",
           "rota": "/admin/users",
           "antes": [
             {

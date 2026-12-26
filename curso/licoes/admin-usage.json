@@ -1,13 +1,13 @@
 {
   "id": "admin-usage",
-  "titulo": "Usage (Admin)",
+  "titulo": "Consumo (Admin)",
   "tela": "/admin/usage",
   "resumo": "Quanto cada empresa do servidor conversou e gastou com IA, dia a dia e somado, para você saber quem usa mais e quanto custa.",
   "licoes": [
     {
       "id": "conhecendo-a-tela",
       "titulo": "Conhecendo a tela de uso",
-      "objetivo": "Abrir a tela \"Usage\" do Admin e ler os três gráficos de consumo da instalação.",
+      "objetivo": "Abrir a tela \"Consumo\" do Admin e ler os três gráficos de consumo da instalação.",
       "papel": "admin",
       "busca": [
         "consumo de ia",
@@ -22,7 +22,7 @@
         {
           "id": "p1",
           "titulo": "Onde fica o consumo",
-          "texto": "No Admin, o item \"Usage\" do menu (a palavra inglesa para \"uso\") abre a tela \"Uso & Custo\". Ela mostra quanto as empresas da instalação conversaram e quanto gastaram com IA. A tela junta todas as empresas do servidor, e não só a sua. No Admin, cada empresa se chama \"tenant\".",
+          "texto": "No Admin, o item \"Consumo\" do menu abre a tela \"Uso & Custo\". Ela mostra quanto as empresas da instalação conversaram e quanto gastaram com IA. A tela junta todas as empresas do servidor, e não só a sua. No Admin, cada empresa se chama \"tenant\".",
           "dica": "Só quem é administrador da plataforma entra no Admin. Para um atendente ou gerente de uma empresa, esta área não abre. A faixa amarela \"Sem SMTP configurado\", no alto, é um aviso geral do Admin: o envio de e-mails ainda não está configurado. O item \"E-mail\" do menu leva ao ajuste.",
           "rota": "/admin/usage",
           "antes": [],
@@ -30,10 +30,10 @@
             {
               "alvo": {
                 "role": "link",
-                "nome": "Usage",
+                "nome": "Consumo",
                 "exato": true
               },
-              "rotulo": "Usage no menu do Admin",
+              "rotulo": "Consumo no menu do Admin",
               "tipo": "caixa"
             },
             {

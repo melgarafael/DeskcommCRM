@@ -71,7 +71,7 @@
         {
           "id": "p3",
           "titulo": "Salva na hora, e fica registrado",
-          "texto": "Não há botão de salvar: a escolha vale assim que você clica na chave, e dá para voltar atrás com outro clique. Cada troca fica registrada no item \"Audit\" do menu, com data e hora e o e-mail (parcialmente escondido) de quem trocou. A tela de Audit é técnica e está em inglês: a troca aparece como \"platform.signup_mode_updated\", e, abrindo o registro, o quadro \"Metadata\" mostra o modo de antes em \"de\" e o de depois em \"para\". É ali que se descobre por que, de repente, ninguém mais consegue criar conta.",
+          "texto": "Não há botão de salvar: a escolha vale assim que você clica na chave, e dá para voltar atrás com outro clique. Cada troca fica registrada no item \"Auditoria\" do menu, com data e hora e o e-mail (parcialmente escondido) de quem trocou. A tela de Audit é técnica e está em inglês: a troca aparece como \"platform.signup_mode_updated\", e, abrindo o registro, o quadro \"Metadata\" mostra o modo de antes em \"de\" e o de depois em \"para\". É ali que se descobre por que, de repente, ninguém mais consegue criar conta.",
           "antes": [],
           "destaques": [
             {
@@ -86,7 +86,7 @@
             {
               "alvo": {
                 "role": "link",
-                "nome": "Audit",
+                "nome": "Auditoria",
                 "exato": true
               },
               "rotulo": "Histórico das trocas",
@@ -352,7 +352,7 @@
         {
           "id": "p4",
           "titulo": "Depois de decidir",
-          "texto": "Assim que você decide, o pedido sai da fila. Aqui o pedido da \"OdontoVita Sorrisos\" foi recusado e sumiu da lista; ficaram os outros dois. Cada aprovação e cada recusa fica registrada no item \"Audit\" do menu.",
+          "texto": "Assim que você decide, o pedido sai da fila. Aqui o pedido da \"OdontoVita Sorrisos\" foi recusado e sumiu da lista; ficaram os outros dois. Cada aprovação e cada recusa fica registrada no item \"Auditoria\" do menu.",
           "antes": [
             {
               "acao": "click",

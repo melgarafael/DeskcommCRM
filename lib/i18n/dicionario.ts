@@ -3533,6 +3533,9 @@ export const DICIONARIO: Traducoes = {
   "Empresas da instalação: criar, listar e abrir cada uma": {
     es: "Empresas de la instalación: crear, listar y abrir cada una",
   },
+  "Empresas da instalação (tenants): criar, listar e abrir cada uma": {
+    es: "Empresas de la instalación (tenants): crear, listar y abrir cada una",
+  },
   "Usuários da instalação e os papéis de cada um": {
     es: "Usuarios de la instalación y los roles de cada uno",
   },
@@ -7541,6 +7544,8 @@ export const DICIONARIO: Traducoes = {
   Usage: { es: "Uso" },
   Users: { es: "Usuarios" },
   "Platform Admins": { es: "Administradores de la plataforma" },
+  "Administradores da plataforma": { es: "Administradores de la plataforma" },
+  Consumo: { es: "Consumo" },
   Marca: { es: "Marca" },
   LGPD: { es: "LGPD" },
   "Não foi possível iniciar impersonate": { es: "No se pudo iniciar el impersonate" },
