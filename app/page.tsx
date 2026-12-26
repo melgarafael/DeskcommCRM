@@ -14,7 +14,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { modoDeCadastro } from "@/lib/auth/politica-de-cadastro";
 import { marcaEhADoProduto } from "@/lib/branding";
-import { marcaDaSaida, type MarcaDeSaida } from "@/lib/branding/saida";
+import { marcaDaSaida } from "@/lib/branding/saida";
+import type { MarcaDeSaida } from "@/lib/branding/saida";
 import { lerCadastroNaTela } from "@/lib/cobranca/cadastro";
 import { idiomaDoVisitante } from "@/lib/i18n/idiomaAnonimo";
 import { traduzir } from "@/lib/i18n/dicionario";

@@ -685,7 +685,7 @@ export function CenaDoFunil({ t, idioma, rotulo }: PropsDaCena) {
               {saiu ? (
                 <li
                   aria-hidden
-                  className="h-[6.625rem] rounded-md border border-dashed border-border-strong"
+                  className="h-[6.625rem] rounded-md border border-dashed border-border"
                 />
               ) : null}
               {cartoes.map(({ nome, centavos, chance, dono, ia }) => (
@@ -805,7 +805,7 @@ export function FaixaDeCanais({ t }: { t: T }) {
         return (
           <li key={canal} className="flex items-center gap-2 font-medium">
             {Icone ? <Icone aria-hidden size={24} weight="fill" style={{ color: cor }} /> : null}
-            {t(rotulo)}
+            {canal === "webchat" ? t("Chat no site") : rotulo}
           </li>
         );
       })}
