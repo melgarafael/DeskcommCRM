@@ -119,6 +119,7 @@ vi.mock("@/components/contacts/RoteirosDoContato", () => ({ RoteirosDoContato: (
 
 let papel: string | null = "agent";
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useAuth: () => ({ user: { support: null, is_platform_admin: false }, activeOrg: papel ? { role: papel } : null }),
 }));
 
