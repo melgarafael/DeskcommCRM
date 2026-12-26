@@ -44,6 +44,7 @@ it.each([false, true])("starts fresh after saving a type (service draft: %s)", a
   else expect(first).not.toHaveProperty("default_owner_user_id");
 
   await user.click(await screen.findByTestId("abrir-novo-tipo"));
+  expect(screen.getByTestId("novo-tipo-intervalo")).toHaveValue(null);
   await user.type(screen.getByTestId("novo-tipo-nome"), "Second");
   await user.click(screen.getByTestId("salvar-novo-tipo"));
   const second = vi.mocked(apiClient.post).mock.calls[1]![1];

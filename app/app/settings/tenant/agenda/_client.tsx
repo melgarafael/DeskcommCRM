@@ -117,6 +117,8 @@ function CampoDeIntervalo({ testId, valorInicial }: { testId: string; valorInici
   const t = useT();
   const id = React.useId();
   const ajudaId = `${id}-ajuda`;
+  // Keep the original interval when a server refresh updates the open form.
+  const [intervaloInicial] = React.useState(valorInicial ?? "");
   return (
     <div className="flex min-w-0 flex-col gap-1 text-xs text-text-muted">
       <label htmlFor={id}>{t("Intervalo entre horários disponíveis (minutos)")}</label>
@@ -126,7 +128,7 @@ function CampoDeIntervalo({ testId, valorInicial }: { testId: string; valorInici
         type="number"
         min={5}
         max={1440}
-        defaultValue={valorInicial ?? ""}
+        defaultValue={intervaloInicial}
         aria-describedby={ajudaId}
         data-testid={testId}
         className="rounded-md border border-border-control bg-surface-elevated p-2 text-sm text-text"
@@ -134,6 +136,15 @@ function CampoDeIntervalo({ testId, valorInicial }: { testId: string; valorInici
       <span id={ajudaId}>{t("Deixe em branco para usar a duração do atendimento.")}</span>
     </div>
   );
+}
+
+function lerIntervaloAlterado(formulario: HTMLFormElement): number | null | undefined {
+  const campo = formulario.elements.namedItem("slot_interval_minutes");
+  if (!(campo instanceof HTMLInputElement)) return undefined;
+
+  const intervalo = campo.value === "" ? null : campo.valueAsNumber;
+  const inicial = campo.defaultValue === "" ? null : Number(campo.defaultValue);
+  return intervalo === inicial ? undefined : intervalo;
 }
 
 /**
@@ -899,7 +910,7 @@ export function TiposDeAgendamentoClient({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   const dados = new FormData(e.currentTarget);
-                  const intervalo = dados.get("slot_interval_minutes");
+                  const intervalo = lerIntervaloAlterado(e.currentTarget);
                   const feito = await comErro(
                     () =>
                       apiClient.patch("/api/v1/agenda/tipos", {
@@ -909,7 +920,7 @@ export function TiposDeAgendamentoClient({
                         duration_minutes: Number(
                           dados.get("duration_minutes") ?? tipo.duration_minutes,
                         ),
-                        slot_interval_minutes: intervalo ? Number(intervalo) : null,
+                        ...(intervalo === undefined ? {} : { slot_interval_minutes: intervalo }),
                         // `|| null`, e NÃO omitir quando vazio.
                         //
                         // A tela oferece `<option value="">{t("Sem responsável")}</option>`
