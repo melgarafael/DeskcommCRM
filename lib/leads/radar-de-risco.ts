@@ -142,6 +142,8 @@ export interface OpcoesDoRadar {
    * do `SCAN_CAP`.
    */
   contactId?: string;
+  /** Kanban badge lookup: one pipeline, without the organization-wide reports. */
+  pipelineId?: string;
 }
 
 export async function carregaRadarDeRisco(
@@ -149,7 +151,7 @@ export async function carregaRadarDeRisco(
   opts: OpcoesDoRadar,
 ): Promise<RadarDeRisco> {
   const organizationId = opts.organizationId;
-  const limit = opts.limit ?? 50;
+  const limit = opts.limit ?? (opts.pipelineId ? SCAN_CAP : 50);
   const now = opts.now ?? new Date();
   const nowIso = now.toISOString();
 
@@ -165,11 +167,13 @@ export async function carregaRadarDeRisco(
   // forma a investigar é o join embutido — `crm_pipelines!inner(is_archived)` com
   // `.eq("crm_pipelines.is_archived", false)` —, que não carrega ids na URL. Não
   // medida: com ~50 funis arquivados são ~2 KB, dentro de qualquer limite.
-  const { data: arquivados, error: arquivadosErr } = await admin
+  let consultaDeArquivados = admin
     .from("crm_pipelines")
     .select("id")
     .eq("organization_id", organizationId)
     .eq("is_archived", true);
+  if (opts.pipelineId) consultaDeArquivados = consultaDeArquivados.eq("id", opts.pipelineId);
+  const { data: arquivados, error: arquivadosErr } = await consultaDeArquivados;
   if (arquivadosErr) throw new Error(`radar_pipelines_failed: ${arquivadosErr.message}`);
   const funisArquivados = (arquivados ?? []).map((p) => p.id as string);
 
@@ -191,6 +195,7 @@ export async function carregaRadarDeRisco(
     consultaDeLeads = consultaDeLeads.not("pipeline_id", "in", `(${funisArquivados.join(",")})`);
   }
   if (opts.contactId) consultaDeLeads = consultaDeLeads.eq("contact_id", opts.contactId);
+  if (opts.pipelineId) consultaDeLeads = consultaDeLeads.eq("pipeline_id", opts.pipelineId);
   const { data: leads, error: leadsErr } = await consultaDeLeads
     .order("last_activity_at", { ascending: true, nullsFirst: true })
     .limit(SCAN_CAP);
@@ -207,7 +212,7 @@ export async function carregaRadarDeRisco(
     ...new Set(rows.map((l) => l.owner_agent_id).filter((a): a is string => a !== null)),
   ];
   const agentNameById = new Map<string, string>();
-  if (agentIds.length > 0) {
+  if (!opts.pipelineId && agentIds.length > 0) {
     const { data: agents } = await admin
       .from("ai_agents")
       .select("id, name")
@@ -247,6 +252,7 @@ export async function carregaRadarDeRisco(
   const nameByContact = new Map<string, string | null>();
 
   if (contactIds.length > 0) {
+    const contactsForLabels = opts.pipelineId ? [] : contactIds;
     // `.in()` em lotes: a lista cresce com a base (o quadro quebrou com 415
     // leads, e aqui são os contatos de todos os negócios abertos). Um `.in()`
     // único com 430 uuids já passa do teto de header do Node.
@@ -273,14 +279,14 @@ export async function carregaRadarDeRisco(
           .gt("next_eval_at", nowIso)
           .in("contact_id", lote),
       ),
-      buscaEmLotes(contactIds, (lote) =>
+      buscaEmLotes(contactsForLabels, (lote) =>
         admin
           .from("conversations")
           .select("id, contact_id, assignee_kind")
           .eq("organization_id", organizationId)
           .in("contact_id", lote),
       ),
-      buscaEmLotes(contactIds, (lote) =>
+      buscaEmLotes(contactsForLabels, (lote) =>
         admin
           .from("contacts")
           .select("id, name, display_name")
@@ -334,6 +340,7 @@ export async function carregaRadarDeRisco(
     });
     const protection = l.contact_id ? agenda.get(l.contact_id) : undefined;
     if (!onRadar || (hoursSinceActivity < minHours && (!protection || protection.motivo === "sem_compromisso"))) continue;
+    if (opts.pipelineId && bucket !== "em_risco" && bucket !== "critico") continue;
     const conv = l.contact_id ? (convByContact.get(l.contact_id) ?? null) : null;
     counts[bucket] += 1;
     radar.push({
@@ -363,6 +370,21 @@ export async function carregaRadarDeRisco(
       { bucket: b.risk, hoursSinceActivity: b.hours_since_activity },
     ),
   );
+
+  const riskItems = {
+    items: radar.slice(0, limit),
+    counts: { critico: counts.critico, em_risco: counts.em_risco, em_voo: counts.em_voo },
+    total: radar.length,
+  };
+  if (opts.pipelineId) {
+    return {
+      ...riskItems,
+      sem_proximo_passo: [],
+      total_sem_proximo_passo: 0,
+      propostas_vencidas_sem_retomada: [],
+      propostas_esperando_revisao: [],
+    };
+  }
 
   // PASSO 4 do cap. 5 — o Radar passa a conhecer `demandas`. Incremental de
   // propósito: a lógica de leads acima é COMPARTILHADA com a capacidade que a
@@ -611,9 +633,7 @@ export async function carregaRadarDeRisco(
   }));
 
   return {
-    items: radar.slice(0, limit),
-    counts: { critico: counts.critico, em_risco: counts.em_risco, em_voo: counts.em_voo },
-    total: radar.length,
+    ...riskItems,
     sem_proximo_passo: semProximoPasso.slice(0, limit),
     total_sem_proximo_passo: semProximoPasso.length,
     propostas_vencidas_sem_retomada,

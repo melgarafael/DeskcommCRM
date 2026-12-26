@@ -57,7 +57,7 @@ vi.mock("@/hooks/kanban/useRenameStage", () => ({ useRenameStage: () => ({ mutat
 const VAZIO = vi.hoisted(() => ({ data: [] as never[] }));
 const SEM_RISCO = vi.hoisted(() => ({ data: null }));
 vi.mock("@/hooks/inbox/useAssignableMembers", () => ({ useAssignableMembers: () => VAZIO }));
-vi.mock("@/hooks/leads/useAtRiskLeads", () => ({ useAtRiskLeads: () => SEM_RISCO }));
+vi.mock("@/hooks/leads/useAtRiskLeads", () => ({ useCoolingLeadIds: () => SEM_RISCO }));
 vi.mock("@/hooks/leads/useReactivations", () => ({ useReactivations: () => VAZIO }));
 vi.mock("@/components/kanban/LeadDossier", () => ({ LeadDossier: () => null }));
 vi.mock("@/components/kanban/LoseLeadDialog", () => ({ LoseLeadDialog: () => null }));
