@@ -2421,12 +2421,12 @@ export async function sendMessageHandler(
 
   if (!ctx.approvedReply && !ehInstitucional) {
   const conversationUpdate: {
-    last_outbound_at: string;
+    last_outbound_at?: string;
     last_message_at: string;
     last_message_preview: string;
-    unread_count_for_assignee: number;
+    unread_count_for_assignee?: number;
     bot_silenced_until?: string;
-    awaiting_since: string | null;
+    awaiting_since?: string | null;
   } = {
     last_outbound_at: now,
     last_message_at: now,
@@ -2451,6 +2451,15 @@ export async function sendMessageHandler(
     // a conversa contando a espera que a própria resposta acabou de encerrar.
     awaiting_since: c.last_inbound_at,
   };
+  // #7166: envio que o canal recusou (`failed`) não chegou ao cliente, então não
+  // é resposta. Sem isto, o menu de atendimento achava que o atendimento já tinha
+  // começado e a Fila parava de contar a espera. A prévia continua mostrando a
+  // tentativa.
+  if (message.status === "failed") {
+    delete conversationUpdate.last_outbound_at;
+    delete conversationUpdate.unread_count_for_assignee;
+    delete conversationUpdate.awaiting_since;
+  }
   // #5925 (a) — a janela de 5 min de quem NÃO é o dono é gravada à parte, com
   // condição (ver abaixo do UPDATE principal).
   let silencioDeQuemNaoEDono: string | undefined;
