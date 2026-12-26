@@ -554,5 +554,12 @@
   "A troca vale para as próximas anotações. A que está pendente continua pendente até alguém decidir, e a que já vale continua valendo.": "A troca vale para as próximas anotações. A que está pendente continua pendente até alguém decidir, e a que já vale continua a valer.",
   "Aguardando aprovação": "A aguardar aprovação",
   "Propõe um aprendizado que vale para todos os atendimentos, marcado como escrito pelo assistente. Ele só passa a valer depois que uma pessoa aprova, na tela Memória, a não ser que a empresa tenha desligado essa aprovação. Pode ter prazo: a anotação com data de validade deixa de ser lida sozinha depois dela.": "Propõe um aprendizado que vale para todos os atendimentos, marcado como escrito pelo assistente. Ele só passa a valer depois que uma pessoa aprova, no ecrã Memória, a não ser que a empresa tenha desligado essa aprovação. Pode ter prazo: a anotação com data de validade deixa de ser lida sozinha depois dela.",
-  "Um agente de IA anotou uma regra durante o atendimento. Leia em IA › Memória e escolha Aprovar ou Descartar: nenhum agente segue a anotação antes disso. Este aviso se resolve sozinho quando não houver mais anotação esperando.": "Um agente de IA anotou uma regra durante o atendimento. Leia em IA › Memória e escolha Aprovar ou Descartar: nenhum agente segue a anotação antes disso. Este aviso resolve-se sozinho quando não houver mais anotações à espera."
+  "Um agente de IA anotou uma regra durante o atendimento. Leia em IA › Memória e escolha Aprovar ou Descartar: nenhum agente segue a anotação antes disso. Este aviso se resolve sozinho quando não houver mais anotação esperando.": "Um agente de IA anotou uma regra durante o atendimento. Leia em IA › Memória e escolha Aprovar ou Descartar: nenhum agente segue a anotação antes disso. Este aviso resolve-se sozinho quando não houver mais anotações à espera.",
+  "Prazo estourado": "Prazo ultrapassado",
+  "Tarefa atrasada": "Tarefa em atraso",
+  "O funil de hoje, os prazos de cada etapa e o que agir primeiro.": "O funil de hoje, os prazos de cada etapa e onde agir primeiro.",
+  "Há mais negócios do que o painel lê de uma vez: os números são um recorte.": "Há mais negócios do que o painel lê de uma vez: os números são parciais.",
+  "Fora do valor esperado, por falta de chance na etapa:": "Fora do valor esperado, por falta de probabilidade na etapa:",
+  "Sem negócios com data prevista e chance na etapa.": "Sem negócios com data prevista e probabilidade na etapa.",
+  "Estourado": "Ultrapassado"
 }

@@ -1102,6 +1102,14 @@ export const NAV_CATALOG = [
     sidebar: true,
   },
   {
+    href: "/app/metrics/consultoria",
+    label: "Painel de consultoria",
+    description: "O funil de hoje, os prazos de cada etapa e o que agir primeiro.",
+    icon: "ChartBar",
+    group: "analise",
+    section: "Os números do período",
+  },
+  {
     // ── A porta do ALVO (#3025, fatia 1) ────────────────────────────────────
     //
     // Mora aqui, ao lado de Desempenho, porque é a metade que faltava da MESMA
