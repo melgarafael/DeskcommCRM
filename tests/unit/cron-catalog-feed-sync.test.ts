@@ -1,3 +1,4 @@
+import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -50,12 +51,17 @@ function cadeia(tabela: string) {
     passo[verbo] = registrar(verbo);
   }
   passo.eq = () => passo;
+  passo.match = () => passo;
+  passo.lte = () => passo;
   passo.gt = (_coluna: string, valor: string) => {
     depois = valor;
     return passo;
   };
   passo.single = async () => ({ data: null, error: null });
-  passo.maybeSingle = async () => ({ data: null, error: null });
+  passo.maybeSingle = async () => ({
+    data: tabela === "catalog_feed_sources" ? estado.fontes[0] : null,
+    error: null,
+  });
   passo.then = (resolve: (v: unknown) => unknown) => {
     if (tabela === "catalog_feed_sources") return Promise.resolve({ data: estado.fontes, error: null }).then(resolve);
     // A régua da organização operante lê `organizations` numa rodada com fonte:
@@ -575,3 +581,119 @@ describe("catalog-feed-sync — a empresa que desligou o módulo (#4871)", () =>
   });
 });
 
+
+describe("scheduled catalog sync and concurrent source edits", () => {
+  const savedAt = "2026-12-26T12:02:00.000Z";
+  const stamp = "2026-12-26T12:00:00.123456+00:00";
+  const original = {
+    organization_id: ORG_ID, id: "source-1", ativo: true, updated_at: stamp,
+    url: "https://old.example/feed.json", formato: "json", mapeamento: {},
+  };
+  const feed = { ok: true as const, texto: JSON.stringify([{ id: "sku", nome: "Fone", preco: 10 }]) };
+
+  // Exercise the Supabase builder against a single mutable source. Only matching
+  // writes reach the row, and an update that lost the race returns no rows.
+  function database(falhas_seguidas: number, editDuringInsert = false) {
+    const source = { ...original, falhas_seguidas };
+    const writes: string[] = [];
+    const filters: URLSearchParams[] = [];
+    const resolutions: URLSearchParams[] = [];
+    const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const table = url.pathname.split("/").at(-1);
+      const query = url.searchParams;
+      const method = init?.method ?? "GET";
+      if (table === "catalog_feed_sources") {
+        if (query.has("limit")) {
+          const columns = query.get("select")?.split(",") ?? [];
+          return Response.json([Object.fromEntries(Object.entries(source).filter(([key]) => columns.includes(key)))]);
+        }
+        filters.push(query);
+        if (Object.entries(source).some(([key, value]) => query.has(key) && query.get(key) !== `eq.${value}`)) {
+          return Response.json([]);
+        }
+        if (method === "PATCH") writes.push("result");
+        return Response.json([{ id: source.id, updated_at: savedAt }]);
+      }
+      if (table === "catalog_products" && method === "GET" && !query.has("id")) return Response.json(estado.produtos);
+      if (table === "catalog_products" && method === "POST") {
+        writes.push("product");
+        if (editDuringInsert) source.updated_at = "2026-12-26T12:01:00Z";
+      }
+      if (table === "agent_inbox_items") {
+        writes.push(method === "POST" ? "warning" : "resolution");
+        if (method === "PATCH") resolutions.push(query);
+      }
+      return Response.json([]);
+    };
+    const admin = createClient("https://supabase.example.invalid", "test-api-key", {
+      auth: { persistSession: false, autoRefreshToken: false }, global: { fetch },
+    });
+    return { admin, source, writes, filters, resolutions };
+  }
+
+  it.each([
+    ["replaced", { id: "source-2" }],
+    ["disabled", { ativo: false }],
+    ["edited", { updated_at: "2026-12-26T12:01:00Z" }],
+  ] as const)("skips a source %s while the old feed was downloading", async (_, change) => {
+    const db = database(3);
+    vi.mocked(buscarFeedDaUrl).mockImplementationOnce(async () => {
+      Object.assign(db.source, change);
+      return feed;
+    });
+    const { sincronizarFontes } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+    const results = await sincronizarFontes(db.admin);
+
+    expect(db.writes).toEqual([]);
+    expect(results?.[0]).toMatchObject({ falhou: "fonte_alterada", criados: 0 });
+  });
+
+  it("does not count a late failure or open a warning against the new source", async () => {
+    const db = database(2);
+    vi.mocked(buscarFeedDaUrl).mockImplementationOnce(async () => {
+      db.source.updated_at = "2026-12-26T12:01:00Z";
+      return { ok: false, motivo: "old feed offline" };
+    });
+    const { sincronizarFontes } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+    await sincronizarFontes(db.admin);
+    expect(db.writes).toEqual([]);
+  });
+
+  it("keeps the new status and warning when the source changes during a product insert", async () => {
+    const db = database(3, true);
+    vi.mocked(buscarFeedDaUrl).mockResolvedValueOnce(feed);
+    const { sincronizarFontes } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+    await sincronizarFontes(db.admin);
+    expect(db.writes).toEqual(["product"]);
+  });
+
+  it("checks the organization and exact source revision on reads and writes", async () => {
+    const db = database(3);
+    vi.mocked(buscarFeedDaUrl).mockResolvedValueOnce(feed);
+    const { sincronizarFontes } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+    await sincronizarFontes(db.admin);
+    expect(db.writes).toEqual(["product", "result", "resolution"]);
+    expect(db.resolutions[0]?.get("created_at")).toBe(`lte.${savedAt}`);
+    expect(db.filters).toHaveLength(2);
+    for (const filter of db.filters) {
+      expect(Object.fromEntries(filter)).toMatchObject({
+        organization_id: `eq.${ORG_ID}`, id: "eq.source-1", ativo: "eq.true", updated_at: `eq.${stamp}`,
+      });
+    }
+  });
+
+  it("does not add a source lookup when the plan has no product changes", async () => {
+    const db = database(0);
+    estado.produtos = [{
+      id: "p-1", id_externo: "sku", nome: "Fone", descricao: null, preco_cents: 1000,
+      fotos: null, quantidade: 1, ativo: true,
+    }];
+    vi.mocked(buscarFeedDaUrl).mockResolvedValueOnce(feed);
+    const { sincronizarFontes } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+    const results = await sincronizarFontes(db.admin);
+    expect(results?.[0]?.inalterados).toBe(1);
+    expect(db.writes).toEqual(["result"]);
+    expect(db.filters).toHaveLength(1);
+  });
+});

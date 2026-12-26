@@ -105,6 +105,7 @@ interface FonteDoFeed {
   id: string;
   organization_id: string;
   falhas_seguidas: number;
+  updated_at: string;
   url: string;
   formato: FormatoDoFeed;
   mapeamento: Record<string, string>;
@@ -138,7 +139,7 @@ export async function sincronizarFontes(
 
   const { data: fontes, error } = await admin
     .from("catalog_feed_sources")
-    .select("id,organization_id,url,formato,mapeamento,falhas_seguidas")
+    .select("id,organization_id,url,formato,mapeamento,falhas_seguidas,updated_at")
     .eq("ativo", true)
     .limit(MAXIMO_DE_FONTES);
   if (error) throw new Error(`fonte_do_catalogo_leitura_falhou: ${error.message}`);
@@ -191,6 +192,8 @@ export async function sincronizarFontes(
       erros: 0,
     };
 
+    // A manual save or a newer run advances updated_at on the same source ID.
+    const revisao = { organization_id: fonte.organization_id, id: fonte.id, updated_at: fonte.updated_at, ativo: true };
     try {
       const remoto = await buscarFeedDaUrl(fonte.url);
       if (!remoto.ok) throw new Error(remoto.motivo);
@@ -216,6 +219,21 @@ export async function sincronizarFontes(
       // de linha): nada é aplicado e a rodada é FALHA — conta para o aviso.
       if (plano.recusa) throw new Error(plano.recusa);
       const contagem = resumoDoPlano(plano);
+
+      // A no-op plan only needs the conditional result write below.
+      if (plano.criar.length || plano.atualizar.length || plano.desativar.length) {
+        // The download and planning can outlive the configuration they read.
+        const { data: atual, error: erroDaFonte } = await admin
+          .from("catalog_feed_sources")
+          .select("id")
+          .match(revisao)
+          .maybeSingle();
+        if (erroDaFonte) throw new Error(erroDaFonte.message);
+        if (!atual) {
+          resultados.push({ ...resumo, falhou: "fonte_alterada" });
+          continue;
+        }
+      }
 
       const banco: BancoDoFeed = {
         criar: async (linha: LinhaDoProduto) => {
@@ -260,12 +278,20 @@ export async function sincronizarFontes(
         erros: contagem.erros + aplicado.falhas.length,
       });
 
-      // O resumo é o que o operador olha quando o catálogo parece parado.
-      await admin
+      // Check again in the write itself, since product writes can also take time.
+      const { data: salva, error: erroDoResumo } = await admin
         .from("catalog_feed_sources")
         .update({ ultima_leitura_em: new Date().toISOString(), ultimo_resumo: resumo, falhas_seguidas: 0, ultimo_erro: null })
-        .eq("organization_id", fonte.organization_id);
-      if ((fonte.falhas_seguidas ?? 0) >= LIMITE_DE_FALHAS) await resolverAviso(admin, fonte);
+        .match(revisao)
+        .select("updated_at")
+        .maybeSingle();
+      if (erroDoResumo) {
+        logger.error("[catalog-feed-sync] could not save sync result", {
+          organization_id: fonte.organization_id,
+          erro: erroDoResumo.message,
+        });
+      }
+      if (salva && fonte.falhas_seguidas >= LIMITE_DE_FALHAS) await resolverAviso(admin, fonte, salva.updated_at);
       resultados.push(resumo);
     } catch (erro) {
       // Fonte com defeito não desfaz as outras: registra e segue.
@@ -276,7 +302,7 @@ export async function sincronizarFontes(
       });
       const falhou = { ...resumo, falhou: detalhe.slice(0, 300) };
       const falhas = (fonte.falhas_seguidas ?? 0) + 1;
-      const { error: erroDoRastro } = await admin
+      const { data: registrada, error: erroDoRastro } = await admin
         .from("catalog_feed_sources")
         .update({
           ultima_leitura_em: new Date().toISOString(),
@@ -284,7 +310,9 @@ export async function sincronizarFontes(
           falhas_seguidas: falhas,
           ultimo_erro: falhou.falhou,
         })
-        .eq("organization_id", fonte.organization_id);
+        .match(revisao)
+        .select("id")
+        .maybeSingle();
       if (erroDoRastro) {
         logger.error("[catalog-feed-sync] não gravou a falha na fonte", {
           organization_id: fonte.organization_id,
@@ -292,7 +320,7 @@ export async function sincronizarFontes(
         });
       }
       // Na travessia exata do limite: um aviso por sequência de falhas, não um por batida.
-      if (falhas === LIMITE_DE_FALHAS) await abrirAviso(admin, fonte, falhou.falhou);
+      if (registrada && falhas === LIMITE_DE_FALHAS) await abrirAviso(admin, fonte, falhou.falhou);
       resultados.push(falhou);
     }
   }
@@ -326,14 +354,15 @@ async function abrirAviso(
   }
 }
 
-async function resolverAviso(admin: ReturnType<typeof createAdminClient>, fonte: FonteDoFeed): Promise<void> {
+async function resolverAviso(admin: ReturnType<typeof createAdminClient>, fonte: FonteDoFeed, ate: string): Promise<void> {
   const { error } = await admin
     .from("agent_inbox_items")
     .update({ status: "resolved", resolved_at: new Date().toISOString() })
     .eq("organization_id", fonte.organization_id)
     .eq("ref_kind", REF_DO_AVISO)
     .eq("ref_id", fonte.id)
-    .eq("status", "open");
+    .eq("status", "open")
+    .lte("created_at", ate);
   if (error) {
     logger.warn("[catalog-feed-sync] aviso de falha repetida não foi resolvido", {
       organization_id: fonte.organization_id,
