@@ -3,7 +3,7 @@ import { chaveDoPasso } from "./assinatura-do-plano";
 import type { ContextoPlano } from "./preparar-plano";
 import type { Passo } from "./plano";
 
-type Criacao = Exclude<Passo, { tipo: "regra" }>;
+type Criacao = Extract<Passo, { tipo: "negocio" | "tarefa" }>;
 
 export function corpoDaTarefa(
   usuario: string,
@@ -41,7 +41,7 @@ export async function geracoesDoPlano(c: ContextoPlano, passos: Passo[]) {
   const geracoes: (string | null)[] = passos.map(() => null);
   const pendentes = new Map<string, { indice: number; base: string }>();
   for (const [i, p] of passos.entries()) {
-    if (p.tipo === "regra" || (p.tipo === "negocio" && p.existente)) continue;
+    if (p.tipo !== "tarefa" && (p.tipo !== "negocio" || p.existente)) continue;
     const anterior = p.tipo === "tarefa" && p.negocio !== null ? passos[p.negocio] : null;
     // Um negócio ainda por criar terá um ID novo, sem tarefas anteriores.
     if (anterior && (anterior.tipo !== "negocio" || !anterior.existente)) continue;

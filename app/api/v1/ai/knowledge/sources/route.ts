@@ -1,3 +1,4 @@
+import type { ContextoDeCriacao } from "@/lib/api/criacao-revisada";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * GET  /api/v1/ai/knowledge/sources — os materiais da organização
@@ -134,11 +135,11 @@ export async function GET(req: NextRequest): Promise<Response> {
 // POST
 // ---------------------------------------------------------------------------
 
-export async function POST(req: NextRequest): Promise<Response> {
+export async function POST(req: NextRequest, ctx: ContextoDeCriacao<{ operacao: string }> = { params: Promise.resolve({}) }): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
-  const requestId = randomUUID();
+  const requestId = ctx.revisao?.operacao ?? randomUUID();
 
   const authz = await resolveAuthDual(req, {
     requestId,
@@ -148,6 +149,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     tokenRole: "admin",
   });
   if (!authz.ok) return authz.response;
+  const rev = ctx.revisao;
+  if (rev && (authz.via !== "session" || rev.empresa !== authz.organizationId || authz.actor.type !== "user" || rev.usuario !== authz.actor.id))
+    return fail("conflict", traduzir("A organização mudou. Reabra a tela.", authz.idioma ?? IDIOMA_PADRAO), 409, { requestId });
   const teto = await tetoDeEscritaDoToken(authz, "ai_knowledge", requestId);
   if (teto) return teto;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
@@ -290,6 +294,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const { data: ks, error: ksErr } = await admin
     .from("ai_knowledge_sources")
     .insert({
+      ...(rev && { id: rev.id }),
       organization_id: authz.organizationId,
       agent_id: input.agent_id ?? null,
       source_type: tipo,
@@ -362,7 +367,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   // Quem pôs este material no acervo? A trilha responde — com tipo e contagem,
   // nunca com o texto (a tabela é append-only e a cascata da LGPD não a alcança).
-  void audit({
+  const registro = audit({
     action: "ai.knowledge_source_created",
     actorUserId: authz.actor.type === "user" ? authz.actor.id : null,
     actorApiTokenId: authz.apiTokenId ?? null,
@@ -372,6 +377,8 @@ export async function POST(req: NextRequest): Promise<Response> {
     requestId,
     metadata: { source_type: tipo, items_count: itemsCount },
   });
+
+  if (rev) await registro;
 
   // A resposta DIZ se a indexação vai acontecer. Sem isto a tela prometia
   // "começa em instantes" para uma organização sem chave de embedding, e o

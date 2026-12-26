@@ -4,6 +4,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * POST /api/v1/automation-rules — cria uma regra. is_active NUNCA aceito no
  *   create (schema não tem o campo) — regra nasce pausada (default FALSE do banco).
  */
+import type { ContextoDeCriacao } from "@/lib/api/criacao-revisada";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
@@ -56,7 +57,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   return ok(data ?? [], { requestId });
 }
 
-export async function POST(req: NextRequest): Promise<Response> {
+export async function POST(req: NextRequest, ctx: ContextoDeCriacao<object> = { params: Promise.resolve({}) }): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
@@ -65,6 +66,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { user, org: activeOrg } = authz;
+  const rev = ctx.revisao;
+  if (rev && (rev.empresa !== activeOrg.orgId || rev.usuario !== user.id))
+    return fail("conflict", t("A organização mudou. Reabra a tela."), 409, { requestId });
 
   let raw: unknown = {};
   try {
@@ -149,6 +153,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     .insert({
       organization_id: activeOrg.orgId,
       created_by_user_id: user.id,
+      ...(rev ? { id: rev.id, is_active: false } : {}),
       name: parsed.data.name,
       trigger_event: parsed.data.trigger_event,
       conditions: parsed.data.conditions,

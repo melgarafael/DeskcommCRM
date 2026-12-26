@@ -11,7 +11,7 @@ A rota `POST /api/v1/assistente-gerencial/conversa` confere módulo, sessão da 
 
 O botão é peça do rodapé (`lib/ui/rodape-ocupado.tsx`): as telas descontam a faixa dele, e o Inbox, os editores e o aviso de proposta ficam acima. No celular, a conversa aberta em tela cheia cobre o botão, como cobre a barra de abas; ali a entrada é o ícone do Assistente na barra da conversa, ao lado de «Ficha», e a pergunta sai com a conversa aberta como contexto. A janela acompanha a navegação. Uma resposta conserva a tela e a conversa que originaram a pergunta. Para uma nova solicitação o contexto enviado usa apenas as mensagens daquela tela e daquele registro. A memória da janela tem até 12 mensagens, expira em 24 horas e se encerra ao recarregar o documento ou trocar de sessão. O operador pode iniciar uma nova conversa pelo cabeçalho.
 
-Os chats de follow-up e automação continuam responsáveis pelas propostas de edição nos respectivos rascunhos. Na conversa global, o modelo pode investigar uma regra, preparar uma tarefa avulsa ou propor um plano de negócios e tarefas para revisão. O Studio de mapas e o funil inicial têm entregas próprias.
+Os chats de follow-up e automação continuam responsáveis pelas propostas de edição nos respectivos rascunhos. Na conversa global, o modelo pode investigar uma regra, preparar uma tarefa avulsa ou propor um plano de negócios e tarefas ou de implantação para revisão. O Studio de mapas e o funil inicial têm entregas próprias.
 
 ## Prova da consulta na Inbox
 
@@ -27,7 +27,7 @@ A conversa recebe o caminho da tela e até 12 mensagens recentes do mesmo contex
 
 A pedido, o modelo pode propor uma tarefa avulsa. A rota verifica a permissão de tarefas e entrega título, detalhes, data, horário e atribuição à própria pessoa quando solicitada. O formulário nativo permite corrigir a proposta ou cancelar. O botão **Salvar** usa a criação nativa, com chave de idempotência, auditoria e nova conferência de usuário, empresa, módulo e permissão. A janela relê a tarefa pelo ID e confere a empresa. Se a criação tiver sucesso mas a releitura falhar, orienta conferir a lista, sem sugerir salvar novamente.
 
-Ao vincular uma tarefa, a pessoa escolhe o contato ou negócio entre os registros acessíveis. Se houver contatos com o mesmo nome, o assistente pede detalhes antes de montar um plano. Pedir algo sempre que um negócio mudar de etapa descreve uma automação. A janela pode explicar como montar a regra. A criação dessa regra fica fora desta contribuição.
+Ao vincular uma tarefa, a pessoa escolhe o contato ou negócio entre os registros acessíveis. Se houver contatos com o mesmo nome, o assistente pede detalhes antes de montar um plano. Pedir algo sempre que um negócio mudar de etapa descreve uma automação. A janela pode ensinar como montar a regra ou propor a criação de uma automação pausada pelo plano de implantação.
 
 ### Prova no aplicativo com IA e Supabase de teste
 
@@ -92,3 +92,25 @@ Na prova em Edge com o modelo da empresa de teste e o Supabase do laboratório, 
 Duas abas abriram o mesmo plano pela [lista de revisões](../../evidence/conversa-do-operador/revisoes-1280.png). A primeira chegou a [4/4](../../evidence/conversa-do-operador/retomada-fim-375.png) e a confirmação da outra recebeu 409. A consulta ao banco verificou dois negócios e duas tarefas, contatos, vínculos, etapa, responsável e prazos. Revogar o papel de gestor bloqueou a reabertura com 403. Encerrar outro plano e simular o vencimento do registro de teste também bloquearam a retomada.
 
 Após cada ensaio, o módulo e a preferência do modelo voltaram ao estado anterior. Removemos o usuário e os cadastros fictícios. Os registros de auditoria e consumo seguem a retenção normal do sistema.
+
+## Implantação da empresa pela conversa
+
+Um administrador pode pedir a estrutura de atendimento em linguagem comum. Por exemplo, “Use o funil da oficina, crie um agente para receber e outro para orçar. Quando um negócio entrar em Orçamento, lembre o vendedor uma hora depois”. O assistente pode levantar o que já existe, esclarecer o destino, sugerir a configuração e apresentar as mudanças para conferência. A tela permite aceitar um passo ou os restantes, abrir os cadastros e retomar planos pelo mesmo mecanismo de revisões salvas.
+
+| Parte | Comportamento |
+| --- | --- |
+| Consulta | `consultar_implantacao` reúne uma amostra de até 31 registros por tipo, etapas de funis e, a pedido, capacidades compatíveis com o papel do agente e os módulos da empresa. A consulta distingue indisponibilidade de acesso e ausência de configuração. Não passa chaves, prompts existentes ou respostas da base de conhecimento ao modelo. |
+| Proposta | `preparar_implantacao` aceita até 12 passos incluindo referências. O servidor resolve nomes completos na empresa da sessão, exige um resultado único e ordena os vínculos. Mencionar um material ausente não autoriza inventar o conteúdo ou criar um cadastro vazio. |
+| Funis e materiais | Pode aproveitar funis e fontes existentes, criar etapas abertas com Ganho e Perdido ao final e cadastrar uma base de perguntas e respostas. A indexação tem ciclo próprio. |
+| Agentes | Pode criar vários agentes pausados com instruções, funil, materiais, capacidades e acompanhamento desabilitado. Em agentes existentes só acrescenta vínculos ao rascunho compatível. Preserva a versão publicada, as instruções e os vínculos anteriores. |
+| Acompanhamentos | Monta sequências de esperas, lembretes internos ou mensagens em rascunho. O desenho passa pela validação nativa. |
+| Automações | Uma regra pausada pode usar criação, ganho, perda, mudança de etapa ou etiqueta adicionada. Aplica os filtros e uma ação de tarefa ao responsável, etiqueta ou início de acompanhamento. Uma regra de mudança de etapa exige o funil e a etapa. |
+| Entrega | Revise provedor, indexação, atendimento e canal antes de publicar. Conexão, publicação, ativação e envio ficam separados da implantação. As indicações de dependências refletem a consulta no preparo e não atestam entrega. |
+
+A revisão assinada leva as referências e a configuração que será gravada. O modelo recebe apenas o estado da proposta. Os cadastros usam as rotas do produto com um contexto interno vinculado à empresa e à pessoa, ignorando IDs propostos por HTTP. Ao acrescentar vínculos, a escrita compara a versão do rascunho no próprio banco, restringe os campos alterados e registra auditoria. Cada passo é relido. Perda de acesso, ambiguidade e edição concorrente interrompem o plano. Uma retomada conserva os passos já gravados. Um novo pedido com o mesmo nome e conteúdo pode reaproveitá-los. Divergências de configuração exigem revisão.
+
+### Verificação da implantação
+
+- **Empresa recém-criada no Supabase de teste.** Havia um funil padrão, nenhum agente, nenhuma credencial e nenhum canal. Com entrada estruturada e as rotas reais, o ensaio gravou um funil personalizado, uma base de perguntas e respostas, um acompanhamento, dois agentes e uma regra. Repetir a proposta recuperou os seis recursos. Uma segunda revisão ampliou apenas o rascunho escolhido. Não houve chamada ao modelo dessa empresa.
+- **Empresa parcialmente configurada.** A IA da empresa de teste recebeu o mesmo pedido pela rota e pela janela. As duas propostas usaram o funil existente e prepararam quatro criações. A [revisão em 1280 px](../../evidence/conversa-do-operador/implantacao-revisao-1280.png) começou sem gravar recursos. Confirmar o funil preservou os cadastros. Uma nova conversa em [375 px](../../evidence/conversa-do-operador/implantacao-vinculos-375.png) retomou o progresso e chegou a [cinco passos conferidos](../../evidence/conversa-do-operador/implantacao-fim-375.png). O banco confirmou os dois agentes pausados, o acompanhamento só no segundo, a regra inativa e seus filtros. A repetição da confirmação inicial recebeu 409 sem duplicar cadastros.
+- O ensaio usou apenas registros fictícios. O módulo desligado recusou a conversa, a revisão e a execução. Os cadastros temporários foram removidos e as preferências restauradas. Não houve entrega por canal externo.

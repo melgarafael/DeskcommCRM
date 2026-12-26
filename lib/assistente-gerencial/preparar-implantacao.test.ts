@@ -1,0 +1,192 @@
+// @vitest-environment node
+import { randomUUID } from "node:crypto";
+import { beforeEach, it, vi, expect } from "vitest";
+import { evaluateConditions } from "@/lib/automation/conditions";
+import { assinarPlano, planoValido } from "./assinatura-do-plano";
+import { montarRegra, desenharFluxo } from "./desenho-da-implantacao";
+import { validarFerramentasDoRascunho } from "./implantacao";
+import { pedidoDeImplantacao, type Recurso } from "./implantacao-schema";
+import { prepararImplantacao, etapasNovas, ordenarRecursos } from "./preparar-implantacao";
+import type { ContextoPlano } from "./preparar-plano";
+import { localizar, estadoDoRecurso } from "./reler-implantacao";
+
+vi.mock("@/lib/env", () => ({ env: { AI_CRED_AES_KEY: Buffer.alloc(32, 7).toString("base64") } }));
+vi.mock("./implantacao", () => ({
+  dependencias: async () => ({ canal: false, credencial: false }),
+  validarFerramentasDoRascunho: vi.fn(),
+}));
+vi.mock("./reler-implantacao", () => ({ localizar: vi.fn(), estadoDoRecurso: vi.fn() }));
+
+const c = {
+  org: randomUUID(),
+  usuario: randomUUID(),
+  db: {},
+  requestId: randomUUID(),
+} as ContextoPlano;
+const agente = (nome: string): Extract<Recurso, { recurso: "agente" }> => ({
+  recurso: "agente",
+  nome,
+  instrucoes: "Entenda a necessidade do cliente antes de sugerir o próximo passo.",
+  funil: "Projetos",
+  fluxo: "Retorno",
+  materiais: ["Montagem"],
+});
+const funil: Recurso = {
+  recurso: "funil",
+  nome: "Projetos",
+  etapas_abertas: ["Entrada", "Orçamento"],
+};
+const fluxo: Recurso = {
+  recurso: "fluxo",
+  nome: "Retorno",
+  etapas: [{ acao: "lembrete", texto: "Ver orçamento", espera_minutos: 60, vence_em_dias: 1 }],
+};
+const material: Recurso = {
+  recurso: "material",
+  nome: "Montagem",
+  itens: [{ pergunta: "Montam?", resposta: "Sim." }],
+};
+const regra: Extract<Recurso, { recurso: "automacao" }> = {
+  recurso: "automacao",
+  nome: "Ligar",
+  evento: "lead.stage_changed",
+  etiqueta: "Loja",
+  recorte: { funil: "Projetos", etapa: "Orçamento" },
+  efeito: { acao: "tarefa", titulo: "Ligar amanhã", vence_em_dias: 1 },
+};
+const pedido = { recursos: [regra, agente("Triagem"), agente("Projeto"), material, funil, fluxo] };
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(localizar).mockResolvedValue(null);
+});
+
+it("ordena e vincula um pedido completo sem criar, publicar ou enviar", async () => {
+  const plano = await prepararImplantacao(c, pedido);
+  const ps = plano.dados.passos.filter((p) => p.tipo === "implantacao");
+  expect(ps.map((p) => p.conteudo.recurso)).toEqual([
+    "funil",
+    "material",
+    "fluxo",
+    "agente",
+    "agente",
+    "automacao",
+  ]);
+  expect(ps[0]!.etapas.map((e) => e.name)).toEqual(["Entrada", "Orçamento", "Ganho", "Perdido"]);
+  for (const p of ps.slice(3, 5)) {
+    expect(p.destino?.funil.id).toBe(ps[0]!.id);
+    expect(p.materiais).toEqual([ps[1]!.id]);
+    expect(p.fluxo_id).toBe(ps[2]!.id);
+  }
+  expect(ps[5]?.destino?.etapa?.id).toBe(ps[0]?.etapas[1]?.id);
+  expect(plano.dados.dependencias).toEqual({ canal: false, credencial: false });
+  expect(plano.dados.conferidos).toEqual([]);
+  expect(planoValido(plano, c.org, c.usuario)).toBe(true);
+  expect(planoValido(plano, randomUUID(), c.usuario)).toBe(false);
+  expect(planoValido(plano, c.org, randomUUID())).toBe(false);
+  expect(assinarPlano({ ...plano.dados, passos: ps.slice(1) }).assinatura).not.toEqual(
+    plano.assinatura,
+  );
+  const repetido = await prepararImplantacao(c, pedido);
+  expect(repetido.dados.passos.map((p) => p.tipo === "implantacao" && p.id)).toEqual(
+    ps.map((p) => p.id),
+  );
+});
+
+it("reaproveita o funil e as etapas reais e só acrescenta vínculos solicitados", async () => {
+  const ids = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  const etapas = etapasNovas(c.org, ids[0]!, ["Entrada", "Orçamento"]);
+  for (const [i, id] of ids.entries()) {
+    vi.mocked(localizar).mockResolvedValueOnce(id);
+    vi.mocked(estadoDoRecurso).mockResolvedValueOnce({
+      estado: "revisão",
+      versao: new Date().toISOString(),
+      etapas: i === 0 ? etapas : undefined,
+      vincular: i === 3,
+    });
+  }
+  const plano = await prepararImplantacao(c, {
+    recursos: [{ ...agente("Projeto"), instrucoes: null }],
+  });
+  const ps = plano.dados.passos.filter((p) => p.tipo === "implantacao");
+  expect(ps.map((p) => p.id)).toEqual(ids);
+  expect(ps.map((p) => p.modo)).toEqual(["usar", "usar", "usar", "vincular"]);
+  expect(ps[3]!.fluxo_id).toBe(ids[2]);
+  expect(ps[3]!.materiais).toEqual([ids[1]]);
+});
+
+it("uma referência ausente não autoriza criar nem escolher um funil por aproximação", async () => {
+  await expect(prepararImplantacao(c, { recursos: [agente("Projeto")] })).rejects.toThrow(/funil/);
+  await expect(
+    prepararImplantacao(c, {
+      recursos: [funil, { ...regra, recorte: { funil: "Projetos", etapa: "Outra" } }],
+    }),
+  ).rejects.toThrow(/etapa/);
+  expect(() => ordenarRecursos([funil, { ...funil, nome: "projetos" }])).toThrow(/repetidos/);
+  expect(() => etapasNovas(c.org, "funil", ["Ganho"])).toThrow(/distintas/);
+});
+it("o servidor recusa escolher autonomia, destino, IDs e ações fora do catálogo", async () => {
+  for (const extra of [
+    { id: randomUUID() },
+    { ativo: true },
+    { channel_session_id: randomUUID() },
+    { organization_id: randomUUID() },
+  ])
+    expect(
+      pedidoDeImplantacao.safeParse({ recursos: [{ ...agente("Loja"), ...extra }] }).success,
+    ).toBe(false);
+  vi.mocked(validarFerramentasDoRascunho).mockRejectedValueOnce(Error("indisponível"));
+  await expect(
+    prepararImplantacao(c, {
+      recursos: [
+        { ...agente("Loja"), funil: null, fluxo: null, materiais: [], ferramentas: ["fora"] },
+      ],
+    }),
+  ).rejects.toThrow(/indisponível/);
+});
+
+it("o motor aplica os três filtros e o responsável é o vendedor do negócio", () => {
+  const destino = {
+    funil: { nome: "Projetos", id: randomUUID() },
+    etapa: { nome: "Orçamento", id: randomUUID() },
+  };
+  const config = montarRegra(regra, null, destino);
+  const fatos = {
+    contact: { tags: ["Loja"] },
+    lead: { pipeline_id: destino.funil.id },
+    event: { to_stage_id: destino.etapa.id },
+  };
+  expect(evaluateConditions(config.conditions, fatos)).toBe(true);
+  for (const fora of [
+    { contact: { tags: [] } },
+    { lead: { pipeline_id: randomUUID() } },
+    { event: { to_stage_id: randomUUID() } },
+  ])
+    expect(evaluateConditions(config.conditions, { ...fatos, ...fora })).toBe(false);
+  expect(config.actions).toMatchObject([
+    { type: "create_task", config: { atribuir_a: "dono_do_lead", vence_em_dias: 1 } },
+  ]);
+  expect(() => montarRegra(regra, null, null)).toThrow();
+  expect(() =>
+    montarRegra({ ...regra, efeito: { acao: "iniciar", fluxo: "Retorno" } }, null, destino),
+  ).toThrow();
+});
+it("respeita a ordem das esperas, ações internas e mensagens", () => {
+  const g = desenharFluxo({
+    recurso: "fluxo",
+    nome: "Teste",
+    etapas: [
+      { acao: "lembrete", espera_minutos: 60, vence_em_dias: 1, texto: "Ligar" },
+      { acao: "mensagem", espera_minutos: 1440, texto: "Tem alguma dúvida?" },
+    ],
+  });
+  expect(g.nodes.map((n) => n.type)).toEqual([
+    "trigger",
+    "wait",
+    "internal_task",
+    "wait",
+    "action",
+    "end",
+  ]);
+  expect(g.edges).toHaveLength(5);
+  expect(g.nodes[3]!.config).toMatchObject({ duration_ms: 86400000 });
+});

@@ -29,6 +29,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * `config:write` e papel admin: criar grava as instruções da primeira versão.
  * A sessão segue com o papel de cada método e recebe o item inteiro.
  */
+import type { ContextoDeCriacao } from "@/lib/api/criacao-revisada";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
@@ -175,7 +176,7 @@ function falhaAoCriarAgente(erro: unknown, t: (texto: string) => string, request
   return fail("internal_error", "Erro ao criar agent.", 500, { requestId });
 }
 
-export async function POST(req: NextRequest): Promise<Response> {
+export async function POST(req: NextRequest, ctx: ContextoDeCriacao<{ fluxo: string | null; ferramentas?: string[]; funil?: string; materiais: string[] }> = { params: Promise.resolve({}) }): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
@@ -196,6 +197,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (teto) return teto;
 
   const authUserId = actor.type === "user" ? actor.id : null;
+  const rev = ctx.revisao;
+  if (rev && (rev.empresa !== organizationId || rev.usuario !== authUserId))
+    return fail("conflict", t("A organização mudou. Reabra a tela."), 409, { requestId });
 
   let rawBody: unknown;
   try {
@@ -335,13 +339,34 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
   const input = parsed.data;
 
+  if (rev?.ferramentas?.length) {
+    const { validarFerramentasDoRascunho } = await import("@/lib/assistente-gerencial/implantacao");
+    const { Impedimento } = await import("@/lib/assistente-gerencial/preparar-plano");
+    try {
+      await validarFerramentasDoRascunho(organizationId, rev.ferramentas);
+    } catch (erro) {
+      if (!(erro instanceof Impedimento)) throw erro;
+      return fail("conflict", t("Os dados mudaram. Peça uma nova revisão."), 409, { requestId });
+    }
+    input.version.tool_ids = rev.ferramentas;
+  }
+  if (rev) input.version.knowledge_source_ids = rev.materiais;
+  if (rev?.funil) input.version.pipeline_ids = [rev.funil];
+  if (rev?.fluxo) {
+    const { data: fluxo, error } = await admin.from("followup_flow_pointers").select("id")
+      .eq("organization_id", organizationId).eq("id", rev.fluxo)
+      .eq("surface", "followup").eq("status", "draft").is("active_version_id", null).maybeSingle();
+    if (error || !fluxo) return fail("conflict", t("Os dados mudaram. Peça uma nova revisão."), 409, { requestId });
+    input.version.followup = { enabled: false, flow_pointer_ids: [rev.fluxo], send_window: null };
+  }
+
   // Validate scope before the first write; a rejected form leaves no orphan.
   const escopo = await validarEscopoDaVersao(admin, organizationId, input.version);
   if (!escopo.ok) return fail(codigoDoEscopo(escopo), mensagemDoEscopo(escopo), 422, { requestId });
-  const records = mcpAgentDraftRecords({ orgId: organizationId, userId: authUserId ?? "" }, input);
+  const records = mcpAgentDraftRecords({ orgId: organizationId, userId: authUserId ?? "" }, input, { agentId: rev?.id });
   const { data: agentRow, error: agentError } = await admin
     .from("ai_agents")
-    .insert({ ...records.agent, created_by: authUserId })
+    .insert({ ...records.agent, created_by: authUserId, ...(rev ? { paused_at: new Date().toISOString() } : {}) })
     .select(AGENT_COLUMNS)
     .single();
   if (agentError || !agentRow) return falhaAoCriarAgente(agentError, t, requestId);

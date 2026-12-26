@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
+import { ResumoImplantacao, DependenciasDaEmpresa, caminhoRecurso } from "./ResumoImplantacao";
 import { ApiError } from "@/lib/api/types";
 import { apiClient } from "@/lib/api/client";
 import type { Plano, Passo } from "@/lib/assistente-gerencial/plano";
@@ -19,6 +20,7 @@ export type Revisao = {
 function Resumo({ p, fuso }: { p: Passo; fuso: string }) {
   const t = useT();
   const tagIdioma = useTagDeIdioma();
+  if (p.tipo === "implantacao") return <ResumoImplantacao p={p} />;
   if (p.tipo === "regra")
     return (
       <>
@@ -210,6 +212,7 @@ export function RevisaoDoPlano({
       {proximo?.tipo === "regra" && proximo.ativa && (
         <p>{t("A pausa impede novos disparos. Ela, por si só, não explica falhas anteriores.")}</p>
       )}
+      {plano.dados.dependencias && <DependenciasDaEmpresa estado={plano.dados.dependencias} />}
       <ol className="divide-y divide-border">
         {passos.map((p, i) => (
           <li className="py-2" key={i}>
@@ -219,20 +222,24 @@ export function RevisaoDoPlano({
                 className="underline"
                 prefetch={false}
                 href={
-                  p.tipo === "regra"
-                    ? "/app/webhooks/automacoes/" + p.id
-                    : p.tipo === "negocio"
-                      ? "/app/pipelines/" + p.funil.id
-                      : "/app/tasks?assigned_to=me"
+                  p.tipo === "implantacao"
+                    ? caminhoRecurso(p)
+                    : p.tipo === "regra"
+                      ? "/app/webhooks/automacoes/" + p.id
+                      : p.tipo === "negocio"
+                        ? "/app/pipelines/" + p.funil.id
+                        : "/app/tasks?assigned_to=me"
                 }
               >
-                {p.tipo === "regra"
-                  ? p.ativa
-                    ? t("Regra ativa")
-                    : t("Regra pausada")
-                  : p.tipo === "negocio"
-                    ? t("Abrir funil")
-                    : t("Ver minhas tarefas")}{" "}
+                {p.tipo === "implantacao"
+                  ? t("Abrir configuração")
+                  : p.tipo === "regra"
+                    ? p.ativa
+                      ? t("Regra ativa")
+                      : t("Regra pausada")
+                    : p.tipo === "negocio"
+                      ? t("Abrir funil")
+                      : t("Ver minhas tarefas")}{" "}
                 · {conferidos[i].id.slice(0, 8)}
               </Link>
             )}

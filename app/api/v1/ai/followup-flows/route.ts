@@ -10,6 +10,8 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * — nunca do body — e a org é escrita pelo client admin. Sem a entrada em
  * `lib/auth/public-paths.ts`, o proxy devolve 401 antes do handler.
  */
+import type { FlowGraph } from "@/lib/followup/graph-schema";
+import type { ContextoDeCriacao } from "@/lib/api/criacao-revisada";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 
@@ -59,7 +61,7 @@ export async function GET(req?: NextRequest): Promise<Response> {
   return ok(data ?? [], { requestId });
 }
 
-export async function POST(req: NextRequest): Promise<Response> {
+export async function POST(req: NextRequest, ctx: ContextoDeCriacao<{ grafo: FlowGraph }> = { params: Promise.resolve({}) }): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
@@ -73,6 +75,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? "pt-BR");
   const { organizationId, actor, apiTokenId, supabase } = authz;
+  const rev = ctx.revisao;
+  if (rev && (rev.empresa !== organizationId || rev.usuario !== (actor.type === "user" ? actor.id : null)))
+    return fail("conflict", t("A organização mudou. Reabra a tela."), 409, { requestId });
 
   const teto = await tetoDeEscritaDoToken(authz, "followup_flows", requestId);
   if (teto) return teto;
@@ -106,6 +111,11 @@ export async function POST(req: NextRequest): Promise<Response> {
     .insert({
       organization_id: organizationId,
       name: parsed.data.name,
+      ...(rev ? {
+        id: rev.id, status: "draft", draft_graph: rev.grafo,
+        trigger_config: { kind: "manual", cancel_on_reply: true },
+        handoff_policy: "pause", send_when_assigned: false,
+      } : {}),
       ...(parsed.data.surface !== undefined ? { surface: parsed.data.surface } : {}),
     })
     .select("*")

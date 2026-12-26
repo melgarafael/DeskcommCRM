@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { prepararImplantacao } from "@/lib/assistente-gerencial/preparar-implantacao";
 import { beforeEach, expect, it, vi } from "vitest";
 import { consultarRevisoesDaConversa } from "@/lib/assistente-gerencial/revisoes-da-conversa";
 import { POST } from "./route";
@@ -11,6 +12,7 @@ import { rastrearAtendimento } from "@/lib/assistente-gerencial/atendimento";
 import { requireRole } from "@/lib/auth/require-role";
 import { responderComIaDaEmpresa } from "@/lib/assistente-gerencial/modelo";
 
+vi.mock("@/lib/assistente-gerencial/preparar-implantacao", () => ({ prepararImplantacao: vi.fn() }));
 vi.mock("@/lib/assistente-gerencial/revisoes-da-conversa",()=>({consultarRevisoesDaConversa:vi.fn()}));
 vi.mock("@/lib/assistente-gerencial/investigar", async (original) => ({
   ...(await original<typeof Investigacao>()),
@@ -223,6 +225,7 @@ it.each(["O robô ficou quieto depois da Júlia", "Tava atendendo e de repente p
       expect(params.messages).toEqual([{ role: "user", content: relato }]);
       expect(Object.keys(params.tools ?? {}).sort()).toEqual([
         "conferir_lembrete",
+        "consultar_implantacao",
         "consultar_manual",
         "consultar_revisoes_salvas",
         "investigar_operacao",
@@ -343,3 +346,33 @@ expect(consultarRevisoesDaConversa).toHaveBeenCalledWith(expect.objectContaining
 expect(data.plano).toEqual(abrir?plano:undefined)
 expect(data.revisao_recuperada).toEqual(abrir?{incerto:true,alterados:[2]}:undefined)
 })
+
+it("propõe a implantação inteira pela conversa e não devolve o plano ao modelo", async () => {
+  const plano = { dados: { id, org, usuario }, assinatura: "privado" };
+  vi.mocked(prepararImplantacao).mockResolvedValueOnce(plano as never);
+  const pedido = {
+    recursos: [
+      { recurso: "funil" as const, nome: "Peças", etapas_abertas: ["Pedido", "Orçamento"] },
+    ],
+  };
+  vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async (params) => {
+    const propor = params.tools?.preparar_implantacao?.execute;
+    if (!propor) throw Error("Esperava implantação");
+    expect(await propor(pedido, { toolCallId: "configurar", messages: [], context: {} })).toEqual({
+      estado: "aguardando_confirmacao",
+    });
+    return { result: { text: "" } } as never;
+  });
+  const { data } = await (
+    await pedir({
+      modo: "conversar",
+      mensagens: [{ role: "user", content: "Monte o funil de peças." }],
+    })
+  ).json();
+  expect(prepararImplantacao).toHaveBeenCalledWith(
+    expect.objectContaining({ org, usuario }),
+    pedido,
+  );
+  expect(data.plano).toEqual(plano);
+  expect(data.tarefa).toBeUndefined();
+});

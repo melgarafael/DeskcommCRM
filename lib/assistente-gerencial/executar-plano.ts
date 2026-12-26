@@ -44,6 +44,10 @@ async function verificar(
   p: Passo,
   id: string,
 ): Promise<ReciboDoPasso> {
+  if (p.tipo === "implantacao") {
+    const { conferirRecurso } = await import("./reler-implantacao");
+    return conferirRecurso(c, p);
+  }
   if (p.tipo === "regra") {
     const { atual, passo } = await conferirRegra(c, false, { id });
     exigir(atual === p.ativa);
@@ -108,6 +112,13 @@ async function executar(
   confirmado: boolean,
   origem: string,
 ) {
+  if (p.tipo === "implantacao") {
+    if (confirmado) {
+      const { salvarRecurso } = await import("./salvar-implantacao");
+      await salvarRecurso(c, p, origem, () => antesDoEfeito(c, d));
+    }
+    return p.id;
+  }
   if (p.tipo === "regra") {
     const { atual, passo } = await conferirRegra(c, p.ativa, { id: p.id });
     if (!confirmado) {
@@ -209,7 +220,9 @@ async function executar(
 async function conferirProgresso(c: ContextoPlano, d: DadosDoPlano) {
   if (d.publico) {
     const contatos = new Map(
-      d.passos.flatMap((p) => (p.tipo === "regra" ? [] : [[p.contato.id, p.contato] as const])),
+      d.passos.flatMap((p) =>
+        p.tipo === "regra" || p.tipo === "implantacao" ? [] : [[p.contato.id, p.contato] as const],
+      ),
     );
     mesmo(await selecionar(c, d.publico, d.fuso), [...contatos.values()]);
   }
@@ -231,6 +244,11 @@ export async function revisarPendentes(
   await conferirProgresso(c, d);
   for (const [i, p] of d.passos.slice(d.conferidos.length).entries()) {
     const indice = d.conferidos.length + i;
+    if (p.tipo === "implantacao") {
+      const { revisarRecurso } = await import("./reler-implantacao");
+      await revisarRecurso(c, p, incerto && i === 0);
+      continue;
+    }
     if (p.tipo === "negocio") {
       await acesso(c, "crm_leads");
       await acesso(c, "pipelines");

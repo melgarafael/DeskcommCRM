@@ -1,3 +1,4 @@
+import { passoDeImplantacao } from "./implantacao-schema";
 import { z } from "zod";
 
 const nome = z.string().trim().min(2).max(200);
@@ -38,6 +39,7 @@ export type PedidoDePlano = z.infer<typeof pedidoDePlano>;
 
 const pessoa = z.strictObject({ id, nome: z.string(), versao: instante });
 const passo = z.discriminatedUnion("tipo", [
+  passoDeImplantacao,
   z.strictObject({
     tipo: z.literal("regra"),
     id,
@@ -63,7 +65,7 @@ const passo = z.discriminatedUnion("tipo", [
     negocio: z.number().int().nonnegative().nullable(),
   }),
 ]);
-const recibo = z.strictObject({ id, versao: instante });
+const recibo = z.strictObject({ id, versao: instante, estado: z.string().optional() });
 export const dadosDoPlano = z.strictObject({
   id,
   org: id,
@@ -71,6 +73,9 @@ export const dadosDoPlano = z.strictObject({
   vence: instante,
   fuso: z.string().max(80),
   publico: grupo.nullable(),
+  dependencias: z
+    .strictObject({ canal: z.boolean().nullable(), credencial: z.boolean().nullable() })
+    .optional(),
   passos: z.array(passo).min(1).max(12),
   // Um marcador por passo com criação anterior, protegido pela assinatura.
   geracoes: z.array(id.nullable()).max(12).optional(),

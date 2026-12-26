@@ -26,7 +26,7 @@ export async function acesso(c: ContextoPlano, resource: string) {
   if (!auth.ok || auth.org.orgId !== c.org || auth.user.id !== c.usuario)
     throw new Impedimento("Sem permissão para esta operação.");
 }
-function termo(v: string) {
+export function termo(v: string) {
   if (v.includes("*")) throw new Impedimento("Informe o nome sem asteriscos.");
   return v.replace(/[\\%_]/g, (m) => "\\" + m);
 }

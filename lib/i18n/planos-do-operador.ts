@@ -1,4 +1,97 @@
 export const TEXTOS_PLANOS_DO_OPERADOR = {
+  "Agentes e acompanhamentos novos ficam em rascunho. Automações novas ficam pausadas. Não haverá envio.":
+    {
+      es: "Los agentes y seguimientos nuevos quedan en borrador. Las automatizaciones nuevas quedan en pausa. No se enviará nada.",
+      en: "New agents and follow-ups stay in draft. New automations stay paused. Nothing will be sent.",
+    },
+  "Antes de publicar, confira o provedor, o canal e a indexação dos materiais.": {
+    es: "Antes de publicar, verifica el proveedor, el canal y la indexación de los materiales.",
+    en: "Before publishing, check the provider, channel and indexing of materials.",
+  },
+  "Nenhuma credencial validada encontrada. Abra IA › Provedores.": {
+    es: "No se encontró ninguna credencial validada. Abre IA › Proveedores.",
+    en: "No validated credentials found. Open AI › Providers.",
+  },
+  "Nenhum canal de mensagens conectado. Abra Conexões.": {
+    es: "No hay ningún canal de mensajes conectado. Abre Conexiones.",
+    en: "No messaging channel connected. Open Connections.",
+  },
+  "Não foi possível conferir todas as dependências com seu acesso.": {
+    es: "Tu acceso no permite verificar todas las dependencias.",
+    en: "Your access does not allow all dependencies to be verified.",
+  },
+  Agente: { es: "Agente", en: "Agent" },
+  Material: { es: "Material", en: "Material" },
+  Reaproveitar: { es: "Reutilizar", en: "Reuse" },
+  "Acrescentar vínculos ao rascunho": {
+    es: "Añadir vínculos al borrador",
+    en: "Add links to draft",
+  },
+  Materiais: { es: "Materiales", en: "Materials" },
+  Capacidades: { es: "Capacidades", en: "Capabilities" },
+  "Mudança de etapa": { es: "Cambio de etapa", en: "Stage change" },
+  "Negócio ganho": { es: "Negocio ganado", en: "Deal won" },
+  "Negócio perdido": { es: "Negocio perdido", en: "Deal lost" },
+  "Etiqueta adicionada": { es: "Etiqueta añadida", en: "Tag added" },
+  "Tarefa para o responsável do negócio": {
+    es: "Tarea para el responsable del negocio",
+    en: "Task for deal owner",
+  },
+  "Iniciar acompanhamento": { es: "Iniciar seguimiento", en: "Start follow-up" },
+  "Já existe um recurso com esse nome e outra configuração. Revise o existente ou escolha outro nome.":
+    {
+      es: "Ya existe un recurso con ese nombre y otra configuración. Revisa el existente o elige otro nombre.",
+      en: "A resource with that name has different settings. Review it or choose another name.",
+    },
+  "Há registros com o mesmo nome. Identifique um único destino.": {
+    es: "Hay registros con el mismo nombre. Identifica un solo destino.",
+    en: "Multiple records share that name. Specify one destination.",
+  },
+  "Divida a implantação em planos de até doze passos.": {
+    es: "Divide la implementación en planes de hasta doce pasos.",
+    en: "Split this setup into plans of up to twelve steps.",
+  },
+  "Use etapas abertas distintas. Ganho e Perdido já entram no final.": {
+    es: "Usa etapas abiertas distintas. Ganado y Perdido se incluyen al final.",
+    en: "Use distinct open stages. Won and Lost are added at the end.",
+  },
+  "Confira os nomes dos recursos que deseja vincular.": {
+    es: "Comprueba los nombres de los recursos que deseas vincular.",
+    en: "Check the names of the resources you want to link.",
+  },
+  "Qual funil devo usar? Para criar um, informe as etapas abertas.": {
+    es: "¿Qué embudo debo usar? Para crear uno, indica las etapas abiertas.",
+    en: "Which pipeline should I use? To create one, specify the open stages.",
+  },
+  "Escolha um material existente ou informe as perguntas e respostas.": {
+    es: "Elige un material existente o indica las preguntas y respuestas.",
+    en: "Choose an existing material or provide questions and answers.",
+  },
+  "Escolha um acompanhamento existente ou informe as esperas e ações.": {
+    es: "Elige un seguimiento existente o indica las esperas y acciones.",
+    en: "Choose an existing follow-up or provide the delays and actions.",
+  },
+  "Qual é a função do novo agente e como ele deve atender?": {
+    es: "¿Cuál es la función del nuevo agente y cómo debe atender?",
+    en: "What is the new agent’s role and how should it respond?",
+  },
+  "Reduza o tamanho do plano ou divida a implantação.": {
+    es: "Reduce el tamaño del plan o divide la implementación.",
+    en: "Shorten the plan or split the setup.",
+  },
+  "Não consegui validar a rotina. Revise o pedido antes de salvar.": {
+    es: "No pude validar la rutina. Revisa la solicitud antes de guardar.",
+    en: "I could not validate the routine. Review the request before saving.",
+  },
+  "Uma capacidade está indisponível para este agente. Consulte o catálogo da empresa e revise o pedido.":
+    {
+      es: "Una capacidad no está disponible para este agente. Consulta el catálogo de la empresa y revisa la solicitud.",
+      en: "A capability is unavailable to this agent. Check the company catalog and review your request.",
+    },
+  "O CRM recusou o rascunho. Confira as instruções e a configuração em IA › Provedores.": {
+    es: "El CRM rechazó el borrador. Verifica las instrucciones y la configuración en IA › Proveedores.",
+    en: "The CRM rejected the draft. Check instructions and settings in AI › Providers.",
+  },
   "Revisão encerrada": { es: "Revisión cerrada", en: "Review closed" },
   "Revisões salvas": { es: "Revisiones guardadas", en: "Saved reviews" },
   "Ver resultado": { es: "Ver resultado", en: "View result" },
@@ -224,8 +317,9 @@ export const TEXTOS_PLANOS_DO_OPERADOR = {
   "Canal desativado": { es: "Canal desactivado" },
   "Consulta sem alterações.": { es: "Consulta sin cambios." },
   "Você revisa e confirma antes de salvar.": { es: "Revisas y confirmas antes de guardar." },
-  "Uma tarefa pode ter sido criada com os dados anteriores. Confira a lista de tarefas antes de fazer outro pedido.": {
-    es: "Es posible que ya se haya creado una tarea con los datos anteriores. Revisa la lista de tareas antes de hacer otra solicitud.",
-    en: "A task may have been created with the previous details. Check the task list before making another request.",
-  },
+  "Uma tarefa pode ter sido criada com os dados anteriores. Confira a lista de tarefas antes de fazer outro pedido.":
+    {
+      es: "Es posible que ya se haya creado una tarea con los datos anteriores. Revisa la lista de tareas antes de hacer otra solicitud.",
+      en: "A task may have been created with the previous details. Check the task list before making another request.",
+    },
 };
