@@ -154,6 +154,14 @@ describe("agruparPorIndicadora — 'a pagar neste mês' separado do 'já pago'",
     expect(orfao!.repasses.map((r) => r.id)).toEqual(["r-5"]);
   });
 
+  it("⭐ indicadora que ainda existe, com repasse e sem nenhuma indicação, não vira 'excluída'", () => {
+    const grupos = agruparPorIndicadora([], repasses);
+    expect(grupos.map((g) => [g.indicadora.id, g.indicadoraCadastrada])).toEqual([
+      [EMPRESA, true],
+      [OUTRA, true],
+    ]);
+  });
+
   it("⭐ a indicação de uma indicadora excluída não abre grupo a pagar", () => {
     const grupos = agruparPorIndicadora([{ ...indicacoes[0]!, indicadoraExcluida: true }], []);
     expect(grupos).toEqual([]);

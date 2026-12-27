@@ -1963,7 +1963,7 @@
         {
           "nome": "vocabularioDeTagsSchema",
           "origem": "@/lib/schemas/tags",
-          "hash": "ae8fa751d8a15906"
+          "hash": "6b070a0dfc968d9d"
         }
       ],
       "resposta": [

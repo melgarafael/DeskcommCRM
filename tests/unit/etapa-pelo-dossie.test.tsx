@@ -39,6 +39,7 @@ vi.mock("@hello-pangea/dnd", () => ({
 }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   usePermission: (chave: string) => chave === "pipeline.move_card" && papel.podeMover,
   useMoedaDaOrgAtiva: () => null,
 }));

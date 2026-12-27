@@ -46,6 +46,7 @@ vi.mock("@/hooks/contacts/useContactList", () => ({
 }));
 
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useActiveOrg: () => ({ currency: "BRL", country: null }),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
