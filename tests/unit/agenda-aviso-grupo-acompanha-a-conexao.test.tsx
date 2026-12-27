@@ -60,8 +60,8 @@ function estado(): EstadoDaTelaDoAvisoDeAgendamento {
   } as EstadoDaTelaDoAvisoDeAgendamento;
 }
 
-function montar() {
-  consulta.mockReturnValue({ data: estado(), isLoading: false, error: null });
+function montar(dados = estado()) {
+  consulta.mockReturnValue({ data: dados, isLoading: false, error: null });
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <AvisoDeAgendamento />
@@ -113,5 +113,25 @@ describe("o grupo do aviso acompanha a conexão que envia", () => {
     montar();
     fireEvent.click(screen.getByRole("switch", { name: "Usar o mesmo número do aviso de caso" }));
     expect(screen.queryByText("Grupo salvo")).toBeNull();
+  });
+
+  it("número que só manda modelo: o seletor de grupo some, a lista não é pedida e o PUT sai sem grupo", async () => {
+    const dados = estado();
+    dados.conexoes = [
+      {
+        id: CONEXAO_PROPRIA,
+        nome: "Oficial",
+        status: "WORKING",
+        aceitaMensagemLivre: false,
+        modelos: [{ id: "33333333-3333-4333-8333-333333333333", nome: "aviso_agenda", idioma: "pt_BR", corpo: "Agenda: {{1}}" }],
+      },
+    ] as unknown as typeof dados.conexoes;
+    montar(dados);
+    expect(screen.getByTestId("bloco-do-modelo")).toBeTruthy();
+    expect(screen.queryByTestId("grupo-do-aviso")).toBeNull();
+    expect(grupos).toHaveBeenLastCalledWith(null);
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(salvar).toHaveBeenCalledTimes(1));
+    expect(salvar.mock.calls[0]?.[0]).toMatchObject({ channel_session_id: CONEXAO_PROPRIA, grupo: null });
   });
 });

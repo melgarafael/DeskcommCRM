@@ -9,6 +9,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type { CanalDoAviso, DecisaoDePacing } from "@/lib/escalacao/aviso-ao-suporte";
+import type { AvaliacaoDoModelo } from "@/lib/escalacao/modelo-do-aviso";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 
 import {
@@ -40,7 +41,7 @@ interface Mundo {
   pacing: DecisaoDePacing;
   destinoProprio: boolean;
   anonimizado: boolean;
-  entregas: Map<string, EntregaDeAgendamento & { event_id?: string; dia?: string; alvo?: string }>;
+  entregas: Map<string, EntregaDeAgendamento & { event_id?: string; dia?: string; alvo?: string; erro_codigo?: string | null }>;
   enviadas: string[];
   /** O endereço de cada envio, na mesma ordem de `enviadas`. */
   para: string[];
@@ -52,6 +53,10 @@ interface Mundo {
   envioFalha: boolean;
   /** O relógio da rodada, visível ao fake da reivindicação. */
   relogio: Date;
+  /** Como o banco avalia cada modelo pedido (migration 9812). Ausente = inexistente. */
+  modelos: Map<string, AvaliacaoDoModelo>;
+  /** O modelo de cada envio (`null` = texto livre), na ordem de `enviadas`. */
+  modeloDoEnvio: Array<string | null>;
 }
 
 function novoMundo(): Mundo {
@@ -85,6 +90,8 @@ function novoMundo(): Mundo {
     auditMeta: [],
     envioFalha: false,
     relogio: TARDE,
+    modelos: new Map(),
+    modeloDoEnvio: [],
   };
 }
 
@@ -117,6 +124,8 @@ function db(): AvisoDeAgendamentoDb {
     contatoAnonimizado: async () => mundo.anonimizado,
     nomeDoContato: async () => "Maria Souza",
     marcaDaOrganizacao: async () => ({ nome: "Clínica Sol", idioma: "pt-BR" }),
+    carregaModeloDoAviso: async (_o, _c, modeloId) =>
+      mundo.modelos.get(modeloId) ?? { ok: false, motivo: "inexistente" },
     carregaConfig: async () => mundo.config,
     fusoDaOrganizacao: async () => FUSO,
     carregaAgendamento: async () => mundo.agendamento,
@@ -188,10 +197,11 @@ function deps(agora: Date, origem: "worker" | "request" = "worker"): AvisoDeAgen
     transporte: {
       configurado: async () => true,
       resolveDestino: async (_o, _c, tel) => (tel.endsWith("@g.us") ? tel : `${tel.replace("+", "")}@c.us`),
-      envia: async (_o, _c, to, body) => {
+      envia: async (_o, _c, to, body, opcoes) => {
         if (mundo.envioFalha || (mundo.grupoFalha && to.endsWith("@g.us"))) throw new Error("recusado");
         mundo.enviadas.push(body);
         mundo.para.push(to);
+        mundo.modeloDoEnvio.push(opcoes?.modelo?.id ?? null);
         return { externalId: `x${mundo.enviadas.length}` };
       },
     },
@@ -637,5 +647,79 @@ describe("aviso também no grupo do WhatsApp", () => {
     const r = await aplicaAvisoDeAgendamento(d, evento("appointment.created", "ev1", TARDE));
     expect(r.status).toBe("retry");
     expect(mundo.para).toEqual([NUMERO]);
+  });
+});
+
+describe("número que só manda modelo aprovado (migration 9812)", () => {
+  const MODELO = "44444444-4444-4444-8444-444444444444";
+  const aprovado: AvaliacaoDoModelo = {
+    ok: true,
+    modelo: {
+      id: MODELO,
+      name: "aviso_agenda",
+      language: "es",
+      chave: "1",
+      corpo: "📅 Agenda\n\n{{1}}\n\nAbrí el CRM para ver el detalle.",
+    },
+  };
+
+  beforeEach(() => {
+    mundo.canal = { id: CANAL, status: "WORKING", archived_at: null, aceitaMensagemLivre: false };
+  });
+
+  it("sem modelo escolhido continua condenado como antes: não há como avisar por esse número", async () => {
+    const r = await aplicaAvisoDeAgendamento(deps(TARDE), evento("appointment.rescheduled", "ev1", TARDE));
+    expect(r.status).toBe("skipped");
+    expect(mundo.enviadas).toHaveLength(0);
+    expect([...mundo.entregas.values()][0]?.erro_codigo).toBe("canal_nao_aceita_aviso_livre");
+    expect(mundo.auditadas).toEqual(["agenda.aviso_whatsapp_falhou"]);
+  });
+
+  it("com modelo aprovado, o aviso de remarcação sai DENTRO do modelo", async () => {
+    mundo.config = { ...mundo.config!, modelo_id: MODELO };
+    mundo.modelos.set(MODELO, aprovado);
+    const r = await aplicaAvisoDeAgendamento(deps(TARDE), evento("appointment.rescheduled", "ev1", TARDE));
+    expect(r.status).toBe("ok");
+    expect(mundo.modeloDoEnvio).toEqual([MODELO]);
+    expect(mundo.enviadas[0]).toContain("Cliente: Maria");
+    expect(mundo.auditadas).toEqual(["agenda.aviso_whatsapp_enviado"]);
+  });
+
+  it("modelo que deixou de valer (pausado, apagado, de outra conexão) condena sem mandar texto livre", async () => {
+    mundo.config = { ...mundo.config!, modelo_id: MODELO };
+    mundo.modelos.set(MODELO, { ok: false, motivo: "nao_aprovado" });
+    const r = await aplicaAvisoDeAgendamento(deps(TARDE), evento("appointment.created", "ev1", TARDE));
+    expect(r.status).toBe("skipped");
+    expect(mundo.enviadas).toHaveLength(0);
+    expect([...mundo.entregas.values()][0]?.erro_codigo).toBe("canal_nao_aceita_aviso_livre");
+  });
+
+  it("leitura do modelo que falhou adia (retry), não condena", async () => {
+    mundo.config = { ...mundo.config!, modelo_id: MODELO };
+    mundo.modelos.set(MODELO, { ok: false, motivo: "indeterminado" });
+    const r = await aplicaAvisoDeAgendamento(deps(TARDE), evento("appointment.cancelled", "ev1", TARDE));
+    expect(r.status).toBe("retry");
+    expect(mundo.enviadas).toHaveLength(0);
+    const e = [...mundo.entregas.values()][0]!;
+    expect(e.status).toBe("pendente");
+    expect(e.erro_codigo).toBe("indeterminado");
+  });
+
+  it("o resumo das 7h também sai dentro do modelo", async () => {
+    mundo.config = { ...mundo.config!, modelo_id: MODELO };
+    mundo.modelos.set(MODELO, aprovado);
+    const r = await aplicaResumoDoDia(deps(SETE_E_DEZ), ORG);
+    expect(r.status).toBe("ok");
+    expect(mundo.modeloDoEnvio).toEqual([MODELO]);
+    expect(mundo.enviadas[0]).toContain("agenda de hoje");
+  });
+
+  it("na conexão que aceita texto livre o modelo escolhido é ignorado: sai texto, como sempre", async () => {
+    mundo.canal = { id: CANAL, status: "WORKING", archived_at: null, aceitaMensagemLivre: true };
+    mundo.config = { ...mundo.config!, modelo_id: MODELO };
+    mundo.modelos.set(MODELO, aprovado);
+    const r = await aplicaAvisoDeAgendamento(deps(TARDE), evento("appointment.created", "ev1", TARDE));
+    expect(r.status).toBe("ok");
+    expect(mundo.modeloDoEnvio).toEqual([null]);
   });
 });

@@ -4421,8 +4421,22 @@ linha só. Regra única em `lib/escalacao/modelo-do-aviso.ts`. Spec:
 
 Não provado: a entrega real no celular por um número oficial de verdade (precisa de um modelo
 aprovado pela plataforma); o comando RESPONDER/PERGUNTAR por esse número, que segue fora do
-escopo; e os avisos de proposta, de agendamento e de passagem para humano, que dividem a conexão
-do aviso de caso e continuam exigindo texto livre.
+escopo; e os avisos de proposta e de passagem para humano, que dividem a conexão do aviso de caso
+e continuam exigindo texto livre.
+
+**O mesmo para o aviso de agendamento ao dono (2026-12-27).** Desde a 9812, Agenda › Avisos aceita
+o número que só manda modelo aprovado: o aviso de horário marcado, remarcado ou cancelado, o resumo
+das 7h, o lembrete antes do horário e o teste saem dentro de um modelo de UMA variável
+(`config_aviso_de_agendamento.modelo_id`); com "usar o número do aviso de caso" e sem escolha própria,
+vale o modelo do aviso de caso. Spec: `tests/e2e/aviso-de-agendamento-pelo-numero-oficial.spec.ts`
+(sem rede: o teste passa da barreira do canal e para no endereço público da bancada). As recusas por
+organização e papel estão em `tests/invariants/aviso-de-agendamento-por-modelo-escrita.test.ts`.
+
+**Evidência** (PNG em `evidence/aviso-de-agendamento-pelo-numero-oficial/`):
+- `evidence/aviso-de-agendamento-pelo-numero-oficial/10-oficial-com-modelo.png`
+- `evidence/aviso-de-agendamento-pelo-numero-oficial/20-salvo.png`
+- `evidence/aviso-de-agendamento-pelo-numero-oficial/30-teste-passa-do-canal.png`
+- `evidence/aviso-de-agendamento-pelo-numero-oficial/40-telefone.png`
 
 ## Cold Call: ligar para uma lista de leads, um por vez (2026-11-03)
 

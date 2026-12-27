@@ -6381,6 +6381,7 @@ export type Database = {
           criado_por: string | null;
           ligado: boolean;
           lembrar_antes: boolean;
+          modelo_id: string | null;
           organization_id: string;
           resumo_so_com_agendamento: boolean;
           telefone_destino: string | null;
@@ -6395,6 +6396,7 @@ export type Database = {
           criado_por?: string | null;
           ligado?: boolean;
           lembrar_antes?: boolean;
+          modelo_id?: string | null;
           organization_id: string;
           resumo_so_com_agendamento?: boolean;
           telefone_destino?: string | null;
@@ -6408,6 +6410,7 @@ export type Database = {
           criado_por?: string | null;
           ligado?: boolean;
           lembrar_antes?: boolean;
+          modelo_id?: string | null;
           organization_id?: string;
           resumo_so_com_agendamento?: boolean;
           telefone_destino?: string | null;
@@ -16854,6 +16857,13 @@ export type Database = {
           p_org: string;
         };
         Returns: boolean;
+      };
+      fn_definir_modelo_do_aviso_de_agendamento: {
+        Args: {
+          p_modelo: string | null;
+          p_org: string;
+        };
+        Returns: string | null;
       };
       fn_definir_resumo_do_aviso_de_agendamento: {
         Args: {
