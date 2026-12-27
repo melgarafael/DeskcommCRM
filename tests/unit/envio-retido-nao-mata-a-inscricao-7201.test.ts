@@ -12,11 +12,12 @@
  * a liberação e o gatilho que encerra o turno que sobra estão em
  * `tests/invariants/followup-envio-retido-7201.test.ts` (`pnpm test:db`).
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
 import { espacarRetidos } from "@/lib/agent-engine/edge/crm/session-watchdog";
 import { PACING_DEFAULTS } from "@/lib/agent-engine/pacing/defaults";
-import { runFollowupTick, type AdminClient } from "@/lib/followup/engine";
+import { createSupabaseAdminClient, runFollowupTick, type AdminClient } from "@/lib/followup/engine";
 import type { FlowGraph } from "@/lib/followup/graph-schema";
 import { rechecksOciososDaAcao, type EnrollmentEventRef, type EnrollmentRow } from "@/lib/followup/node-handlers";
 import { completeTurnForEnrollment, type TurnBridgeAdminClient } from "@/lib/followup/turn-bridge";
@@ -268,4 +269,64 @@ it("a rechecagem comum continua contando; só a que achou o envio em espera zera
   });
   expect(rechecksOciososDaAcao([ev(null), ev({}), ev({ envio_em_espera: false })], "a1")).toBe(3);
   expect(rechecksOciososDaAcao([ev({}), ev({ envio_em_espera: true }), ev({})], "a1")).toBe(1);
+});
+
+describe("#7201 — a leitura da fila que o cron de produção usa (PostgREST)", () => {
+  type Linha = Record<string, unknown> | null;
+  /** Devolve a linha de cada tabela e guarda os filtros pedidos. */
+  function banco(tabelas: Record<string, Linha>) {
+    const filtros: string[] = [];
+    const from = (tabela: string) => {
+      const consulta = {
+        select: () => consulta,
+        order: () => consulta,
+        limit: () => consulta,
+        eq: (coluna: string, valor: unknown) => {
+          filtros.push(`${tabela}.${coluna}=${String(valor)}`);
+          return consulta;
+        },
+        maybeSingle: async () => ({ data: tabelas[tabela] ?? null, error: null }),
+      };
+      return consulta;
+    };
+    return { filtros, admin: { from } as unknown as SupabaseClient };
+  }
+  const inscricao = mundo().inscricoes.get("enr-0")!;
+  const ler = (tabelas: Record<string, Linha>) =>
+    createSupabaseAdminClient(banco(tabelas).admin).turnoDeEnvioPendente!(inscricao);
+
+  const RETIDO = {
+    run_after: "infinity",
+    payload: { held_run_after: "2026-12-24T20:47:00Z", held_channel_session_id: "canal-1" },
+  };
+  const canal = (status: string, archived_at: string | null = null) => ({ status, archived_at });
+
+  it.each<[string, Record<string, Linha>, boolean]>([
+    ["canal fora do ar", { channel_sessions: canal("STOPPED") }, true],
+    ["número em hold de saúde", { channel_sessions: canal("WORKING"), channel_session_health: { health_hold_active: true } }, true],
+    ["canal de volta", { channel_sessions: canal("WORKING"), channel_session_health: { health_hold_active: false } }, false],
+    ["canal arquivado não volta", { channel_sessions: canal("STOPPED", "2026-12-25T00:00:00Z") }, false],
+    ["canal apagado não volta", {}, false],
+  ])("retido, %s", async (_nome, tabelas, segura) => {
+    expect(await ler({ job_queue: RETIDO, ...tabelas })).toEqual({ retido: true, canal_segura: segura, run_after: null });
+  });
+
+  it("sem a marca, devolve o horário; sem turno pendente, null", async () => {
+    const run_after = "2026-12-27T15:00:00Z";
+    expect(await ler({ job_queue: { run_after, payload: {} } })).toEqual({ retido: false, canal_segura: false, run_after });
+    expect(await ler({})).toBeNull();
+  });
+
+  it("só olha o turno pendente desta organização, desta inscrição e deste nó", async () => {
+    const b = banco({});
+    await createSupabaseAdminClient(b.admin).turnoDeEnvioPendente!(inscricao);
+    expect(b.filtros).toEqual([
+      "job_queue.organization_id=org-1",
+      "job_queue.contact_id=contato-0",
+      "job_queue.kind=followup_turn",
+      "job_queue.status=pending",
+      "job_queue.payload->>followup_enrollment_id=enr-0",
+      "job_queue.payload->>node_id=a1",
+    ]);
+  });
 });
