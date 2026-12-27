@@ -25,6 +25,7 @@ import {
   DEEPSEEK_ENDPOINT,
   OPENROUTER_ENDPOINT,
   REQUESTY_ENDPOINT,
+  TRUSTEDROUTER_ENDPOINT,
 } from "@/lib/agent-engine/edge/llm/providers";
 
 export type ResultadoDaProva =
@@ -133,6 +134,15 @@ export function montarRequisicaoDeProva(
       // `redirect: "error"`: a chave não segue redirect para outro host.
       return {
         url: `${AIMLAPI_ENDPOINT}/chat/completions`,
+        headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+        body: { model: modelo, max_tokens: 16, messages: msg },
+        redirect: "error",
+      };
+    case "trustedrouter":
+      // Agregador de endpoint fixo: o mesmo corpo e a mesma recusa de redirect
+      // da AI/ML API.
+      return {
+        url: `${TRUSTEDROUTER_ENDPOINT}/chat/completions`,
         headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
         body: { model: modelo, max_tokens: 16, messages: msg },
         redirect: "error",

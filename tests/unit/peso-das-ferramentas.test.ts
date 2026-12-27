@@ -111,7 +111,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_ai_agents": { tokens: 115, motivo: EDITAR_ASSISTENTES },
   "crm_get_ai_agent_version": { tokens: 294, motivo: EDITAR_ASSISTENTES },
   "crm_get_ai_agent_turn": { tokens: 265, motivo: EDITAR_ASSISTENTES },
-  "crm_save_ai_agent_draft": { tokens: 1042, motivo: "editar assistentes: +478 com `configuracoes` (modelo, voz, ferramentas, passar para pessoa, dividir, imagens), +4 com o provedor aimlapi no enum, +23 com `agente_decide` no enum de `voz_quando` e a frase que diz ao modelo o que ele faz (#4228); nunca montada no turno do agente" },
+  "crm_save_ai_agent_draft": { tokens: 1045, motivo: "editar assistentes: +478 com `configuracoes` (modelo, voz, ferramentas, passar para pessoa, dividir, imagens), +4 com o provedor aimlapi no enum, +3 com o provedor trustedrouter no enum, +23 com `agente_decide` no enum de `voz_quando` e a frase que diz ao modelo o que ele faz (#4228); nunca montada no turno do agente" },
   "crm_test_ai_agent_version": { tokens: 406, motivo: EDITAR_ASSISTENTES },
   "crm_publish_ai_agent_version": { tokens: 264, motivo: EDITAR_ASSISTENTES },
   "crm_rollback_ai_agent": { tokens: 235, motivo: EDITAR_ASSISTENTES },
@@ -389,7 +389,9 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +0 na mesma ferramenta (a taxa do funil inteiro passou a existir; a descrição foi reescrita no
 // mesmo peso). MEDIDO pelo próprio teste: 56458.
 // +11 da descrição de `crm_save_org_memory` (a anotação nasce pendente). MEDIDO: 56469 (2026-12-23).
-const TETO_TOTAL = 56469;
+// +3 do provedor `trustedrouter` no enum de `crm_save_ai_agent_draft`. MEDIDO pelo próprio teste
+// nesta árvore: 56470 (2026-12-26).
+const TETO_TOTAL = 56470;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

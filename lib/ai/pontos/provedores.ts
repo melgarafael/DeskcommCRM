@@ -377,6 +377,27 @@ export const PROVEDORES = [
     prefixoDaChave: "a1b2c3…",
   },
   {
+    id: "trustedrouter",
+    rotulo: "TrustedRouter",
+    // NÃO DECLARADO, como a Requesty e a AI/ML API: o provedor de origem muda
+    // com o MODELO, então não há um país de processamento único a citar com data
+    // (#4588). O documento manda consultar a política do provedor.
+    pais: "desconhecido",
+    sede: null,
+    paisDeclarado: null,
+    fonteDoPais: null,
+    motivoDaRegiaoNaoDeclarada:
+      "escolhe o provedor de origem por modelo, então a região de processamento varia com o modelo escolhido",
+    // Endpoint fixo em `api.trustedrouter.com`: não há base URL própria a apontar.
+    ondeExecutaComEndpointProprio: null,
+    quandoUsar:
+      "Uma chave só para centenas de modelos de chat de vários fabricantes, com o tráfego por gateways atestados em computação confidencial. Bom para comparar modelos sem abrir conta em cada provedor.",
+    aceitaEndpointProprio: false,
+    catalogoSincronizavel: true,
+    ondePegarAChave: "https://trustedrouter.com/console/api-keys",
+    prefixoDaChave: "sk-tr-…",
+  },
+  {
     id: "custom",
     rotulo: "Provedor personalizado (compatível com OpenAI)",
     // O endpoint é do próprio operador (gateway, LiteLLM, proxy corporativo):

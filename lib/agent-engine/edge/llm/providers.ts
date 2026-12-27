@@ -95,6 +95,14 @@ export const REQUESTY_ENDPOINT = 'https://router.requesty.ai/v1';
 export const AIMLAPI_ENDPOINT = 'https://api.aimlapi.com/v1';
 
 /**
+ * A TrustedRouter é um agregador OpenAI-compatível como a AI/ML API: uma chave
+ * dá acesso a modelos de vários fabricantes, com ids `fabricante/modelo`, em
+ * Chat Completions. Mesma fábrica, sem SDK novo, e o mesmo endpoint FIXO: a
+ * chave só viaja para `api.trustedrouter.com`.
+ */
+export const TRUSTEDROUTER_ENDPOINT = 'https://api.trustedrouter.com/v1';
+
+/**
  * O endpoint do CODEX — o mesmo login do ChatGPT, falando a API de resposta.
  *
  * A assinatura (`openai-assinatura`) não tem chave: o `access_token` SIWC
@@ -487,6 +495,13 @@ export function createDefaultRegistry(opts?: {
       createOpenAI({ apiKey, baseURL: AIMLAPI_ENDPOINT, fetch: contain(AIMLAPI_ENDPOINT) }).chat(
         modelId,
       ),
+    /** TrustedRouter: agregador de endpoint fixo, pelo mesmo caminho da AI/ML API. */
+    trustedrouter: (apiKey, modelId) =>
+      createOpenAI({
+        apiKey,
+        baseURL: TRUSTEDROUTER_ENDPOINT,
+        fetch: contain(TRUSTEDROUTER_ENDPOINT),
+      }).chat(modelId),
     /**
      * Provedor personalizado (#1642): o endpoint É DO OPERADOR e vem na
      * credencial (`ai_provider_credentials.base_url`), através de

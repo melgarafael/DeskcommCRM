@@ -1040,6 +1040,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "endpoint da AI/ML API (agregador OpenAI-compatível) no registry de produção, no runtime de ensaio, no validador de chave e na prova de crédito. É o destino do request, não texto de interface.",
   },
+  "api.trustedrouter.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endpoint da TrustedRouter (agregador OpenAI-compatível) no registry de produção, no runtime de ensaio, no validador de chave e na prova de crédito. É o destino do request, não texto de interface.",
+  },
   "generativelanguage.googleapis.com": {
     categoria: "FORNECEDOR",
     motivo:
@@ -1183,6 +1188,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     categoria: "CONSOLE",
     motivo:
       "painel onde o usuário gera a PRÓPRIA chave da AI/ML API (`ondePegarAChave` em lib/ai/pontos/provedores.ts, `/app/keys`). Endereço do fornecedor, não nosso.",
+  },
+  "trustedrouter.com": {
+    categoria: "CONSOLE",
+    motivo:
+      "painel onde o usuário gera a PRÓPRIA chave da TrustedRouter (`ondePegarAChave` em lib/ai/pontos/provedores.ts, `/console/api-keys`). Endereço do fornecedor, não nosso.",
   },
   "app.requesty.ai": {
     categoria: "CONSOLE",
@@ -1653,6 +1663,9 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // Ver a decisão escrita em `fb.com`: mesma classe, mesmo módulo, o rótulo
       // da rede na 1ª mensagem.
       "tiktok.com",
+      // Decisão escrita: painel de chaves da TrustedRouter, o mesmo caso da
+      // AI/ML API (o link "Onde pegar a chave" da tela de Credenciais).
+      "trustedrouter.com",
       "tusitio.com",
       // Exemplo de link do WhatsApp gerado pela tela de Conversões (#924). Está
       // aqui, e não em FORNECEDOR, porque o produto NÃO fala com esse host: quem

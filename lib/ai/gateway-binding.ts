@@ -32,6 +32,7 @@ import {
   fetchDoEnderecoDoProvedor,
   fetchDoProvedor,
   REQUESTY_ENDPOINT,
+  TRUSTEDROUTER_ENDPOINT,
 } from "@/lib/agent-engine/edge/llm/providers";
 import { decryptKey, byteaToBuffer } from "@/lib/crypto/aes_gcm";
 import { logger } from "@/lib/logger";
@@ -402,7 +403,7 @@ async function lerBinding(
  * de modelo: quem já está dentro do provedor recebe só o nome, e é o que
  * `resolveLanguageModel` faz ao rotear pelo prefixo. A OpenRouter é a exceção
  * porque é agregadora — lá o prefixo é parte do endereço e vai inteiro.
- * A Requesty e a AI/ML API também são agregadoras, e seguem a mesma regra.
+ * A Requesty, a AI/ML API e a TrustedRouter também são agregadoras, e seguem a mesma regra.
  *
  * O `null` é o freio do PR #151: id de outro provedor não vira chamada com a
  * chave da organização, vira queda para `resolveLanguageModel`, que sabe achar
@@ -415,6 +416,7 @@ function idParaOProvider(provider: string, id: string): string | null {
     provider === "openrouter" ||
     provider === "requesty" ||
     provider === "aimlapi" ||
+    provider === "trustedrouter" ||
     provider === "custom"
   )
     return id;
@@ -602,6 +604,7 @@ async function padraoDaOrganizacao(
     llm.provider === "openrouter" ||
     llm.provider === "requesty" ||
     llm.provider === "aimlapi" ||
+    llm.provider === "trustedrouter" ||
     llm.provider === "custom" ||
     defaultModel.startsWith(`${llm.provider}/`)
       ? defaultModel
@@ -897,6 +900,13 @@ function instanciar(
         apiKey,
         baseURL: AIMLAPI_ENDPOINT,
         fetch: fetchDoProvedor(AIMLAPI_ENDPOINT),
+      }).chat(modelId);
+    // TrustedRouter: endpoint fixo, como a AI/ML API. Ver providers.ts.
+    case "trustedrouter":
+      return createOpenAI({
+        apiKey,
+        baseURL: TRUSTEDROUTER_ENDPOINT,
+        fetch: fetchDoProvedor(TRUSTEDROUTER_ENDPOINT),
       }).chat(modelId);
     // Provedor personalizado (#1642): endpoint do operador. Sem `baseUrl` não
     // há onde ir — `null` deixa o chamador cair no padrão COM AVISO, que é o

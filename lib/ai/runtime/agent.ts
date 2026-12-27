@@ -37,6 +37,7 @@ import {
   OPENAI_CODEX_ENDPOINT,
   OPENROUTER_ENDPOINT,
   REQUESTY_ENDPOINT,
+  TRUSTEDROUTER_ENDPOINT,
 } from "@/lib/agent-engine/edge/llm/providers";
 import { CredentialUnavailableError, loadCredential } from "@/lib/ai/credentials";
 import { lerLoginCodexRenovandoSeProxima } from "@/lib/ai/credenciais/login-codex";
@@ -239,6 +240,13 @@ export function buildModel(
         apiKey,
         baseURL: AIMLAPI_ENDPOINT,
         fetch: fetchDoProvedor(AIMLAPI_ENDPOINT),
+      }).chat(modelId);
+    // TrustedRouter: o mesmo transporte contido (chave só para `api.trustedrouter.com`).
+    case "trustedrouter":
+      return createOpenAI({
+        apiKey,
+        baseURL: TRUSTEDROUTER_ENDPOINT,
+        fetch: fetchDoProvedor(TRUSTEDROUTER_ENDPOINT),
       }).chat(modelId);
     // Provedor personalizado (#1642): o endereço vem da credencial, junto da
     // chave. SEM endereço a chamada é RECUSADA — ensaio que fosse para a

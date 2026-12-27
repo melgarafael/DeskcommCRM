@@ -102524,6 +102524,88 @@ values
   ('anthropic/claude-sonnet-4.5', 317, 1587, 'catálogo 9475 (AI/ML API)')
 on conflict (model) do nothing;
 
+-- ---- Catálogo da TrustedRouter (migration 9820) ----
+--
+-- Espelho de supabase/migrations/20261226120000_9820_catalogo_trustedrouter.sql.
+-- Agregador OpenAI-compatível, como a AI/ML API logo acima: ids
+-- `fabricante/modelo` conferidos em `GET https://api.trustedrouter.com/v1/models`,
+-- preço convertido para CENTAVOS por milhão. Não cria função nem grant.
+-- Racional inteiro na migration 9820.
+insert into public.ai_models
+  (provider, model_id, display_name, description, context_window,
+   input_price_per_million_cents, output_price_per_million_cents,
+   supports_tools, supports_vision)
+values
+  ('trustedrouter', 'deepseek/deepseek-v4-flash', 'DeepSeek V4 Flash (TrustedRouter)',
+   'O mais barato da lista, para atendimento de volume.',
+   1048576, 9, 19, true, false),
+  ('trustedrouter', 'anthropic/claude-haiku-5.5', 'Claude Haiku 5.5 (TrustedRouter)',
+   'Rápido, para atendimentos curtos e classificação. Enxerga imagem.',
+   1000000, 11, 53, true, true),
+  ('trustedrouter', 'z-ai/glm-5.3', 'GLM 5.3 (TrustedRouter)',
+   'Custo baixo com contexto longo. Enxerga imagem.',
+   1048576, 19, 148, true, true),
+  ('trustedrouter', 'moonshotai/kimi-k3.1-pro', 'Kimi K3.1 Pro (TrustedRouter)',
+   'Entrada barata, para conversas com muito histórico. Enxerga imagem.',
+   1048576, 25, 416, true, true),
+  ('trustedrouter', 'mistralai/mistral-large-4', 'Mistral Large 4 (TrustedRouter)',
+   'Modelo europeu de uso geral. Enxerga imagem.',
+   1048576, 74, 222, true, true),
+  ('trustedrouter', 'google/gemini-3.8-flash', 'Gemini 3.8 Flash (TrustedRouter)',
+   'Rápido, com contexto muito longo. Enxerga imagem.',
+   1048576, 79, 396, true, true),
+  ('trustedrouter', 'minimax/minimax-m4', 'MiniMax M4 (TrustedRouter)',
+   'Uso geral com contexto longo. Enxerga imagem.',
+   1048576, 84, 327, true, true),
+  ('trustedrouter', 'openai/gpt-6.1-terra', 'GPT-6.1 Terra (TrustedRouter)',
+   'Equilíbrio entre custo e qualidade. Enxerga imagem.',
+   1050000, 106, 528, true, true),
+  ('trustedrouter', 'meta/muse-spark-1.3', 'Muse Spark 1.3 (TrustedRouter)',
+   'Uso geral com contexto longo. Enxerga imagem.',
+   1048576, 132, 448, true, true),
+  ('trustedrouter', 'qwen/qwen4-max', 'Qwen4 Max (TrustedRouter)',
+   'O modelo maior da família Qwen4. Enxerga imagem.',
+   1000000, 149, 447, true, true),
+  ('trustedrouter', 'x-ai/grok-4.7', 'Grok 4.7 (TrustedRouter)',
+   'Uso geral, para respostas mais elaboradas. Enxerga imagem.',
+   500000, 211, 633, true, true),
+  ('trustedrouter', 'openai/gpt-6.1-sol', 'GPT-6.1 Sol (TrustedRouter)',
+   'Para atendimentos que pedem mais raciocínio. Enxerga imagem.',
+   1050000, 211, 1055, true, true),
+  ('trustedrouter', 'anthropic/claude-sonnet-5.5', 'Claude Sonnet 5.5 (TrustedRouter)',
+   'Segue bem instruções longas e usa as ferramentas do CRM. Enxerga imagem.',
+   1000000, 211, 1055, true, true),
+  ('trustedrouter', 'anthropic/claude-opus-5.6', 'Claude Opus 5.6 (TrustedRouter)',
+   'O mais caro da lista, para os casos mais difíceis. Enxerga imagem.',
+   1000000, 422, 2110, true, true)
+on conflict (provider, model_id) do update set
+  display_name = excluded.display_name,
+  description = excluded.description,
+  context_window = excluded.context_window,
+  input_price_per_million_cents = excluded.input_price_per_million_cents,
+  output_price_per_million_cents = excluded.output_price_per_million_cents,
+  supports_tools = excluded.supports_tools,
+  supports_vision = excluded.supports_vision;
+
+insert into public.ai_pricing
+  (model, prompt_cents_per_million_tokens, completion_cents_per_million_tokens, notes)
+values
+  ('deepseek/deepseek-v4-flash', 9, 19, 'catálogo 9820 (TrustedRouter)'),
+  ('anthropic/claude-haiku-5.5', 11, 53, 'catálogo 9820 (TrustedRouter)'),
+  ('z-ai/glm-5.3', 19, 148, 'catálogo 9820 (TrustedRouter)'),
+  ('moonshotai/kimi-k3.1-pro', 25, 416, 'catálogo 9820 (TrustedRouter)'),
+  ('mistralai/mistral-large-4', 74, 222, 'catálogo 9820 (TrustedRouter)'),
+  ('google/gemini-3.8-flash', 79, 396, 'catálogo 9820 (TrustedRouter)'),
+  ('minimax/minimax-m4', 84, 327, 'catálogo 9820 (TrustedRouter)'),
+  ('openai/gpt-6.1-terra', 106, 528, 'catálogo 9820 (TrustedRouter)'),
+  ('meta/muse-spark-1.3', 132, 448, 'catálogo 9820 (TrustedRouter)'),
+  ('qwen/qwen4-max', 149, 447, 'catálogo 9820 (TrustedRouter)'),
+  ('x-ai/grok-4.7', 211, 633, 'catálogo 9820 (TrustedRouter)'),
+  ('openai/gpt-6.1-sol', 211, 1055, 'catálogo 9820 (TrustedRouter)'),
+  ('anthropic/claude-sonnet-5.5', 211, 1055, 'catálogo 9820 (TrustedRouter)'),
+  ('anthropic/claude-opus-5.6', 422, 2110, 'catálogo 9820 (TrustedRouter)')
+on conflict (model) do nothing;
+
 -- ---- menu lateral por EMPRESA (migration 0367, issue #1341) ----
 --
 -- `organizations.interface_settings` é a escolha da EMPRESA: o universo de portas

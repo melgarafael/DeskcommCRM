@@ -5334,6 +5334,9 @@ export const DICIONARIO: Traducoes = {
   "só o provedor personalizado declara se o modelo enxerga imagens — nos demais provedores a capacidade vem do catálogo sincronizado": {
     es: "solo el proveedor personalizado declara si el modelo ve imágenes: en los demás proveedores la capacidad viene del catálogo sincronizado",
   },
+  "Uma chave só para centenas de modelos de chat de vários fabricantes, com o tráfego por gateways atestados em computação confidencial. Bom para comparar modelos sem abrir conta em cada provedor.": {
+    es: "Una sola clave para cientos de modelos de chat de varios fabricantes, con el tráfico a través de gateways atestados en computación confidencial. Útil para comparar modelos sin abrir una cuenta con cada proveedor.",
+  },
   "Uma chave só para centenas de modelos de chat de vários fabricantes (OpenAI, Anthropic, Google, DeepSeek e outros), com cobrança por uso numa conta só. Bom para comparar modelos sem abrir conta em cada provedor.": {
     es: "Una sola clave para cientos de modelos de chat de varios fabricantes (OpenAI, Anthropic, Google, DeepSeek y otros), con cobro por uso en una sola cuenta. Útil para comparar modelos sin abrir una cuenta con cada proveedor.",
   },
