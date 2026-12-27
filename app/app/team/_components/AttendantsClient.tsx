@@ -916,7 +916,7 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="md:h-7 md:w-7 lg:w-auto lg:px-2"
+                            className="shrink-0 md:h-7 md:w-7 lg:w-auto lg:px-2"
                             aria-label={t("Editar horário de {nome}").replace("{nome}", () => a.name)}
                             onClick={() => setScheduleFor(a)}
                           >
