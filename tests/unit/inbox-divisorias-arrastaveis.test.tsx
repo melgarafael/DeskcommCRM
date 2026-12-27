@@ -56,6 +56,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useAuth: () => ({ user: { id: "u-1", role: "admin" }, activeOrg: { orgId: ORG } }),
   usePermission: () => true,
 }));

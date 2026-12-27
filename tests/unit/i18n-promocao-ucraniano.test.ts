@@ -31,6 +31,15 @@ describe("ucraniano promovido às telas principais", () => {
       expect(valor.trim(), `valor vazio para "${chave}"`).not.toBe("");
     }
   });
+  // `lib/escalacao/resposta-whatsapp-ao-caso.ts` só reconhece os dois comandos
+  // em português: traduzido, o texto ensina uma palavra que não faz nada.
+  it("mantém os comandos RESPONDER e PERGUNTAR como o sistema os lê", () => {
+    for (const [chave, valor] of Object.entries(uk)) {
+      for (const comando of ["RESPONDER", "PERGUNTAR"]) {
+        if (new RegExp(`\\b${comando}\\b`).test(chave)) expect(valor, chave).toContain(comando);
+      }
+    }
+  });
 });
 
 describe("o motor fala ucraniano por inteiro", () => {

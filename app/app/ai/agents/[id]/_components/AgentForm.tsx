@@ -166,6 +166,12 @@ interface BaseProps {
    * Ausente = desligado (falha fechada): a seção Servidores MCP não aparece.
    */
   mcpPorAgente?: boolean;
+  /**
+   * `COMPACTION_TRIGGER_MESSAGES` do motor (#6845). Com a janela de histórico
+   * nesse número ou acima, o flush e a compaction podem rodar a cada turno, e o
+   * campo avisa. Ausente = sem o aviso.
+   */
+  gatilhoDaCompaction?: number;
 }
 
 interface EditProps extends BaseProps {
@@ -1876,6 +1882,14 @@ export function AgentForm(props: Props) {
                     disabled={disabled}
                   />
                 </div>
+                {props.gatilhoDaCompaction !== undefined &&
+                  form.history_message_window >= props.gatilhoDaCompaction && (
+                    <p className="col-span-2 text-xs text-amber-700 dark:text-amber-400">
+                      {t(
+                        "A partir de {n} mensagens, o resumo automático da conversa pode rodar a cada resposta: são duas chamadas a mais ao modelo antes de responder, e a resposta demora mais. Só chegam a esse ponto as conversas com mensagens suficientes, porque o tamanho máximo do histórico também corta as mais antigas. Para evitar, use um número menor.",
+                      ).replace("{n}", String(props.gatilhoDaCompaction))}
+                    </p>
+                  )}
                 <div className="col-span-2 space-y-1">
                   <Label htmlFor="inbound_debounce_ms">
                     {t("Esperar antes de responder (segundos)")}

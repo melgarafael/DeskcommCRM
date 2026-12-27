@@ -22,11 +22,12 @@
  * `app/api/v1/leads/[id]/clone/route.ts`.
  */
 import type { CreateLeadInput } from "@/lib/schemas";
+import type { FaturacaoDoNegocio } from "@/lib/leads/faturacao";
 import { removerProvaMetaLeadSubmitted } from "@/lib/leads/prova-meta-lead-submitted";
 import { type ModoReabertura } from "@/lib/leads/reabertura";
 
 /** O negócio de origem, como a rota o lê do banco. */
-export interface OrigemParaClonar {
+export interface OrigemParaClonar extends FaturacaoDoNegocio {
   id: string;
   pipeline_id: string;
   status: string;
@@ -183,7 +184,7 @@ export function escolheEtapaDeDestino(
  * O que o clone herda da origem — e o que ele NÃO herda.
  *
  * Herda o conteúdo do negócio (título, descrição, contato, valor, moeda, dono,
- * previsão, tags, campos personalizados) e registra de onde veio em
+ * previsão, tags, campos personalizados, faturação) e registra de onde veio em
  * `source_metadata.clonado_de`. Não herda:
  *
  * - `external_id` — é a chave do pedido na origem; repetir o valor colide com
@@ -211,6 +212,7 @@ export function montaPayloadDoClone(
 ): CreateLeadInput & {
   custom_fields: Record<string, unknown>;
   custom_fields_da_origem: Record<string, unknown>;
+  faturacao_da_origem: FaturacaoDoNegocio;
   source_metadata: Record<string, unknown>;
   dono_herdado: true;
   /** `null` para origem aberta; o id da origem quando a clonagem É a retomada. */
@@ -246,6 +248,18 @@ export function montaPayloadDoClone(
     custom_fields: origem.custom_fields ?? {},
     // O que já estava gravado não é julgado de novo pelo padrão do destino (#2730).
     custom_fields_da_origem: origem.custom_fields ?? {},
+    // A FATURAÇÃO vai junto (#6420): sem ela, o negócio de uma empresa chegava ao
+    // outro funil como «o próprio contato», e a fatura sairia para a pessoa.
+    // Viaja como dado HERDADO, e não como `billing_*` no corpo: esse caminho é
+    // recusado com o módulo desligado, e a troca de funil quebraria em toda
+    // instalação que não o ligou.
+    faturacao_da_origem: {
+      billing_to: origem.billing_to ?? null,
+      billing_company_name: origem.billing_company_name ?? null,
+      billing_tax_id: origem.billing_tax_id ?? null,
+      billing_address: origem.billing_address ?? null,
+      billing_address_same_as_delivery: origem.billing_address_same_as_delivery ?? true,
+    },
     source_metadata: {
       ...removerProvaMetaLeadSubmitted(origem.source_metadata),
       clonado_de: {

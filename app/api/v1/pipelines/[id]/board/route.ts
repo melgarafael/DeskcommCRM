@@ -71,6 +71,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { BoardData, Pipeline, Stage } from "@/lib/kanban/types";
 import type { Lead } from "@/lib/types/leads";
+import { CAMPOS_DE_FATURACAO } from "@/lib/leads/faturacao";
 import { ocultarProvaMetaNaResposta } from "@/lib/leads/prova-meta-lead-submitted";
 
 export const dynamic = "force-dynamic";
@@ -741,6 +742,9 @@ const COLUNAS_DO_QUADRO = [
   "recurring_value_cents",
   "recurring_period",
   "recurring_months",
+  // #6420: «Editar negócio» e a ficha abrem com o card que o quadro entregou. Sem
+  // estas, o negócio faturado a uma empresa reabre como «O próprio contato».
+  ...CAMPOS_DE_FATURACAO,
   "currency",
   "owner_user_id",
   "owner_kind",

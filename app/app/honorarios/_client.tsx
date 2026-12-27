@@ -101,7 +101,7 @@ export function Honorarios({ podeGerenciar }: { podeGerenciar: boolean }) {
       {podeGerenciar ? (
         <FormularioDeContrato
           criando={criar.isPending}
-          onCriar={(corpo) => criar.mutate(corpo)}
+          onCriar={(corpo, onSuccess) => criar.mutate(corpo, { onSuccess })}
         />
       ) : null}
 
@@ -160,7 +160,7 @@ function FormularioDeContrato({
   onCriar,
 }: {
   criando: boolean;
-  onCriar: (corpo: Record<string, unknown>) => void;
+  onCriar: (corpo: Record<string, unknown>, onSuccess: () => void) => void;
 }) {
   const t = useT();
   const [leadId, setLeadId] = useState("");
@@ -186,17 +186,21 @@ function FormularioDeContrato({
       onSubmit={(e) => {
         e.preventDefault();
         if (!pode) return;
-        onCriar({
-          lead_id: leadId.trim() || null,
-          modelo,
-          valor_fixo_cents: precisaFixo ? valorFixoCents : null,
-          percentual_exito: precisaExito ? percentualExito : null,
-          repasse_advogado_pct: repasse ? Number(repasse.replace(",", ".")) : null,
-        });
-        setLeadId("");
-        setValorFixo("");
-        setPercentual("");
-        setRepasse("");
+        onCriar(
+          {
+            lead_id: leadId.trim() || null,
+            modelo,
+            valor_fixo_cents: precisaFixo ? valorFixoCents : null,
+            percentual_exito: precisaExito ? percentualExito : null,
+            repasse_advogado_pct: repasse ? Number(repasse.replace(",", ".")) : null,
+          },
+          () => {
+            setLeadId("");
+            setValorFixo("");
+            setPercentual("");
+            setRepasse("");
+          },
+        );
       }}
     >
       <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -204,6 +208,7 @@ function FormularioDeContrato({
         <select
           value={modelo}
           data-testid="contrato-modelo"
+          disabled={criando}
           onChange={(e) => setModelo(e.target.value as Modelo)}
           className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
         >
@@ -221,6 +226,7 @@ function FormularioDeContrato({
             inputMode="decimal"
             placeholder="0,00"
             data-testid="contrato-valor-fixo"
+            disabled={criando}
             onChange={(e) => setValorFixo(e.target.value)}
             className="w-28 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
           />
@@ -235,6 +241,7 @@ function FormularioDeContrato({
             inputMode="decimal"
             placeholder="10"
             data-testid="contrato-percentual-exito"
+            disabled={criando}
             onChange={(e) => setPercentual(e.target.value)}
             className="w-20 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
           />
@@ -248,6 +255,7 @@ function FormularioDeContrato({
           inputMode="decimal"
           placeholder={t("opcional")}
           data-testid="contrato-repasse"
+          disabled={criando}
           onChange={(e) => setRepasse(e.target.value)}
           className="w-24 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
         />
@@ -259,6 +267,7 @@ function FormularioDeContrato({
           value={leadId}
           placeholder={t("cole o ID do lead")}
           data-testid="contrato-lead-id"
+          disabled={criando}
           onChange={(e) => setLeadId(e.target.value)}
           className="w-48 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
         />

@@ -22,6 +22,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CustomFieldsEditor, type CustomFieldDef } from "./CustomFieldsEditor";
 
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useActiveOrg: () => ({ country: "BR" }),
 }));
 vi.mock("@/hooks/i18n/useT", () => ({
