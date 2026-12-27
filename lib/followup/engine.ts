@@ -33,6 +33,7 @@ import { MARCADOR_DE_RETENCAO, MARCADOR_DO_CANAL_RETIDO } from "@/lib/agent-engi
 import { portaDaAplicacao } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { instanteDoBanco } from "@/lib/tempo/agora";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { IDIOMA_PADRAO, normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 
@@ -1609,8 +1610,11 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       const payload = (job.payload ?? {}) as Record<string, unknown>;
       // `in`, e não o valor: é a leitura de `jobRetidoSql` (`payload ? marca`).
       if (!(MARCADOR_DE_RETENCAO in payload)) {
-        const marcado = Date.parse(job.run_after) > Date.parse(job.created_at);
-        return { retido: false, canal_segura: false, run_after: marcado ? job.run_after : null };
+        // Os dois saem em ISO UTC, que se compara como texto; ilegível vira `null`.
+        const sai = instanteDoBanco(job.run_after);
+        const nasceu = instanteDoBanco(job.created_at);
+        const marcado = sai !== null && nasceu !== null && sai > nasceu;
+        return { retido: false, canal_segura: false, run_after: marcado ? sai : null };
       }
       const canal = payload[MARCADOR_DO_CANAL_RETIDO];
       if (typeof canal !== "string") return { retido: true, canal_segura: false, run_after: null };

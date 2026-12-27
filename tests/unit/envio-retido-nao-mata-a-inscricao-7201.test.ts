@@ -311,10 +311,19 @@ describe("#7201 — a leitura da fila que o cron de produção usa (PostgREST)",
     expect(await ler({ job_queue: RETIDO, ...tabelas })).toEqual({ retido: true, canal_segura: segura, run_after: null });
   });
 
-  it("sem a marca, devolve o horário; sem turno pendente, null", async () => {
-    const run_after = "2026-12-27T15:00:00Z";
-    const created_at = "2026-12-27T14:00:00Z";
-    expect(await ler({ job_queue: { run_after, created_at, payload: {} } })).toEqual({ retido: false, canal_segura: false, run_after });
+  // O PostgREST entrega texto; o driver `pg`, `Date`. A leitura vale para as duas.
+  it.each<[string, (iso: string) => unknown]>([
+    ["texto", (iso) => iso],
+    ["`Date`", (iso) => new Date(iso)],
+  ])("sem a marca, devolve o horário (data como %s)", async (_nome, forma) => {
+    const run_after = "2026-12-27T15:00:00.400Z";
+    const created_at = "2026-12-27T15:00:00.100Z";
+    const linha = (marcado: string) => ({ run_after: forma(marcado), created_at: forma(created_at), payload: {} });
+    expect(await ler({ job_queue: linha(run_after) })).toEqual({ retido: false, canal_segura: false, run_after });
+    expect(await ler({ job_queue: linha(created_at) })).toEqual({ retido: false, canal_segura: false, run_after: null });
+  });
+
+  it("sem turno pendente, null", async () => {
     expect(await ler({})).toBeNull();
   });
 
