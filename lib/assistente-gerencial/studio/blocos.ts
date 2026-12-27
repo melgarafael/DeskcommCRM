@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const periodo = z.union([z.literal(7), z.literal(30), z.literal(90)]);
-export const blocoStudioSchema = z.discriminatedUnion("tipo", [
+export const blocoDisponivelSchema = z.discriminatedUnion("tipo", [
   z.strictObject({
     tipo: z.literal("indicadores"),
     metrica: z.enum(["total", "abertos", "ganhos", "perdidos"]),
@@ -24,7 +24,6 @@ export const blocoStudioSchema = z.discriminatedUnion("tipo", [
       .optional(),
     campanhaId: z.string().max(100).optional(),
   }),
-  z.strictObject({ tipo: z.literal("google_ads"), periodo }),
   z.strictObject({
     tipo: z.literal("plano"),
     objetivo: z.string().max(140),
@@ -39,8 +38,14 @@ export const blocoStudioSchema = z.discriminatedUnion("tipo", [
     observacoes: z.string().max(500).optional(),
   }),
 ]);
+
+// Os espaços salvos preservam blocos antigos, mesmo fora dos menus e das propostas da IA.
+export const blocoStudioSchema = z.discriminatedUnion("tipo", [
+  ...blocoDisponivelSchema.options,
+  z.strictObject({ tipo: z.literal("google_ads"), periodo }),
+]);
 export type BlocoStudio = z.infer<typeof blocoStudioSchema>;
-export type TipoBlocoStudio = BlocoStudio["tipo"];
+export type TipoBlocoStudio = z.infer<typeof blocoDisponivelSchema>["tipo"];
 
 export const bibliotecaStudio: ReadonlyArray<{
   tipo: TipoBlocoStudio;
@@ -67,12 +72,6 @@ export const bibliotecaStudio: ReadonlyArray<{
     descricao: "Leitura de campanhas, se conectado",
   },
   {
-    tipo: "google_ads",
-    categoria: "Marketing",
-    nome: "Google Ads",
-    descricao: "Análise de campanhas ainda indisponível",
-  },
-  {
     tipo: "plano",
     categoria: "Planejamento",
     nome: "Plano de ação",
@@ -90,8 +89,6 @@ export function blocoInicial(
     case "oportunidades":
       return { tipo, status: "open", periodo: 30 };
     case "meta_ads":
-      return { tipo, periodo: 30 };
-    case "google_ads":
       return { tipo, periodo: 30 };
     case "plano":
       return {

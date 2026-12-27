@@ -3810,6 +3810,7 @@
   "Redirecionando…": "Redirecting…",
   "Conectar com Nuvemshop": "Connect with Nuvemshop",
   "Nuvemshop desconectada.": "Nuvemshop disconnected.",
+  "A loja foi reconectada enquanto era desconectada. Confira a conexão e, se quiser, desconecte de novo.": "The store was reconnected while it was being disconnected. Check the connection and, if you want, disconnect again.",
   "Desconectando…": "Disconnecting…",
   "Nuvemshop conectada com sucesso.": "Nuvemshop connected successfully.",
   "Sincroniza pedidos, produtos e clientes via OAuth + webhooks.": "Syncs orders, products, and customers via OAuth + webhooks.",
@@ -16489,5 +16490,10 @@
   "Mensagem apagada · ver": "Message deleted · view",
   "Trazendo o arquivo do WhatsApp…": "Fetching file from WhatsApp…",
   "Veja no WhatsApp do celular.": "Check WhatsApp on your phone.",
-  "O arquivo não está no CRM. Veja no WhatsApp do celular.": "The file isn't in the CRM. Check WhatsApp on your phone."
+  "O arquivo não está no CRM. Veja no WhatsApp do celular.": "The file isn't in the CRM. Check WhatsApp on your phone.",
+  "O pareamento da chamada de voz não subiu.": "Voice call pairing didn't go through.",
+  "O WhatsApp recusou a versão do cliente que o serviço de voz usa (client outdated). Parear de novo pelo mesmo serviço não resolve: atualize o serviço de voz desta instalação e tente outra vez.": "WhatsApp rejected the client version the voice service uses (client outdated). Pairing again through the same service won't fix it: update this installation's voice service and try again.",
+  "O serviço de voz reportou um erro durante o pareamento. O detalhe está no log do serviço de voz.": "The voice service reported an error during pairing. The details are in the voice service log.",
+  "O código de pareamento venceu antes de ser lido. Gere outro.": "The pairing code expired before it was read. Generate another one.",
+  "O serviço de voz encerrou o pareamento antes de gerar o código, e não informou o motivo. Se a causa for a versão do cliente do WhatsApp, o log do serviço de voz mostra «Client outdated (405)».": "The voice service ended pairing before generating the code and didn't say why. If the cause is the WhatsApp client version, the voice service log shows «Client outdated (405)»."
 }

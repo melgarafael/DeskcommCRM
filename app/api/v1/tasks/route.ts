@@ -86,6 +86,7 @@ const criacaoSchema = z.object({
 });
 
 const listaSchema = z.object({
+  id: z.uuid().optional(),
   status: z.enum(SITUACOES_DA_TAREFA).optional(),
   priority: z.enum(PRIORIDADES_DA_TAREFA).optional(),
   lead_id: z.string().uuid().optional(),

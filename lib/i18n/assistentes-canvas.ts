@@ -1,5 +1,13 @@
 export const TEXTOS_ASSISTENTES_CANVAS = {
-  subtópico: { es: "subtema" },
+  "Revisão cancelada.": { es: "Revisión cancelada.", en: "Review canceled." },
+  "Revisar tarefa": { es: "Revisar tarea", en: "Review task" },
+  "Revise a tarefa antes de salvar.": { es: "Revisa la tarea antes de guardarla.", en: "Review the task before saving." },
+  "Tarefa conferida após salvar.": { es: "Tarea verificada después de guardarla.", en: "Task verified after saving." },
+  "Tarefa gravada. Confira os dados na lista de tarefas.": {
+    es: "Tarea guardada. Comprueba los datos en la lista de tareas.",
+    en: "Task saved. Check the details in the task list.",
+  },
+  "Atribuída a mim": { es: "Asignada a mí", en: "Assigned to me" },
   "Reiniciar conversa do assistente": { es: "Reiniciar la conversación del asistente" },
   "Abrir Assistente do CRM": { es: "Abrir asistente del CRM" },
   "Fechar Assistente do CRM": { es: "Cerrar asistente del CRM" },
@@ -111,15 +119,7 @@ export const TEXTOS_ASSISTENTES_CANVAS = {
   "A proposta não confirmou o filtro de etiqueta solicitado. Revise o pedido e tente novamente.": {
     es: "La propuesta no confirmó el filtro de etiqueta solicitado. Revisa la solicitud e inténtalo de nuevo.",
   },
-  "usar o nome “{nome}”": { es: "usar el nombre «{nome}»" },
-  "exigir a etiqueta “{tag}” no contato": { es: "exigir la etiqueta «{tag}» en el contacto" },
-  "exigir a etiqueta “{tag}” no negócio": { es: "exigir la etiqueta «{tag}» en el negocio" },
-  "usar o gatilho {evento}": { es: "usar el disparador {evento}" },
-  "adicionar as etiquetas {tags}": { es: "añadir las etiquetas {tags}" },
-  "adicionar a ação {tipo}": { es: "añadir la acción {tipo}" },
-  "editar a ação {id}": { es: "editar la acción {id}" },
-  "remover a ação {id}": { es: "quitar la acción {id}" },
-  "adicionar uma mensagem ao canal conectado": { es: "añadir un mensaje al canal conectado" },
+  subtópico: { es: "subtema" },
   "Organizar ideias e revisar rascunhos com IA.": {
     es: "Organizar ideas y revisar borradores con IA.",
   },
@@ -307,4 +307,13 @@ export const TEXTOS_ASSISTENTES_CANVAS = {
   "Adicione etapas no painel de configuração.": {
     es: "Añade etapas en el panel de configuración.",
   },
+  "usar o nome “{nome}”": { es: "usar el nombre «{nome}»" },
+  "exigir a etiqueta “{tag}” no contato": { es: "exigir la etiqueta «{tag}» en el contacto" },
+  "exigir a etiqueta “{tag}” no negócio": { es: "exigir la etiqueta «{tag}» en el negocio" },
+  "usar o gatilho {evento}": { es: "usar el disparador {evento}" },
+  "adicionar as etiquetas {tags}": { es: "añadir las etiquetas {tags}" },
+  "adicionar a ação {tipo}": { es: "añadir la acción {tipo}" },
+  "editar a ação {id}": { es: "editar la acción {id}" },
+  "remover a ação {id}": { es: "quitar la acción {id}" },
+  "adicionar uma mensagem ao canal conectado": { es: "añadir un mensaje al canal conectado" },
 };

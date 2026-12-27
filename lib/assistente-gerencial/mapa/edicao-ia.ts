@@ -10,7 +10,7 @@ import {
   organizarMapa,
   removerTopico,
 } from "./operacoes";
-import { blocoStudioSchema } from "../studio/blocos";
+import { blocoDisponivelSchema } from "../studio/blocos";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const texto = z.string().trim().min(1).max(140);
@@ -28,7 +28,7 @@ const criar = z.strictObject({
   tom: tom.optional(),
   forma: forma.optional(),
   tamanho: tamanho.optional(),
-  bloco: blocoStudioSchema.optional(),
+  bloco: blocoDisponivelSchema.optional(),
 });
 const editar = z.strictObject({
   tipo: z.literal("editar"),
@@ -38,7 +38,7 @@ const editar = z.strictObject({
   tom: tom.optional(),
   forma: forma.optional(),
   tamanho: tamanho.optional(),
-  bloco: blocoStudioSchema.optional(),
+  bloco: blocoDisponivelSchema.optional(),
 });
 const conectar = z.strictObject({ tipo: z.literal("conectar"), origem: id, destino: id });
 const mover = z.strictObject({ tipo: z.literal("mover"), id, x: posicao, y: posicao });

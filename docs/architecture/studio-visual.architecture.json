@@ -120,7 +120,7 @@
       "col": 5,
       "type": "regra",
       "label": "Google Ads",
-      "sublabel": "conversões existem, análise de campanhas indisponível"
+      "sublabel": "somente mapas antigos, sem consulta de campanhas"
     },
     {
       "id": "espacos",
@@ -210,7 +210,7 @@
       "id": "e11",
       "from": "google",
       "to": "bloco",
-      "label": "limitação mostrada, sem números simulados"
+      "label": "preserva a leitura do mapa, fora dos menus e das propostas da IA"
     },
     {
       "id": "e12",
