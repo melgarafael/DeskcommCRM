@@ -814,14 +814,31 @@
    em muitos casos navega para outro lugar.
 
    Em CSS e não em prop: o sonner desenha esse botão por dentro e não expõe
-   classe para ele; o que ele expõe é o atributo. A faixa visível continua a
-   mesma — cresce a área que recebe o toque, como no X das gavetas.
+   classe para ele; o que ele expõe é o atributo. A folha da biblioteca vem com
+   três atributos no seletor (`[data-sonner-toast][data-styled=true]
+   [data-close-button]`), então uma regra nossa com dois atributos nunca vence
+   a largura/altura — por isso o X continua 20×20. A faixa visível segue a
+   mesma; cresce só a área que recebe o toque, com `::after`, como no
+   `.ds-alvo-44`.
 
-   Até `lg`, o mesmo corte de `components/ui/button.tsx`. */
+   O `inset` do X é −13 px porque a caixa de conteúdo mede 18 px (20 menos a
+   borda de 1 px de cada lado): 18 + 26 = 44. O botão de ação não tem borda,
+   então −10 px bastam para 24 + 20 = 44. Até `lg`, o mesmo corte de
+   `components/ui/button.tsx`. */
 @media (width < 64rem) {
-  [data-sonner-toast] [data-close-button] {
-    width: 2.75rem;
-    height: 2.75rem;
+  [data-sonner-toast] [data-button] {
+    position: relative;
+  }
+
+  [data-sonner-toast] [data-button]::after,
+  [data-sonner-toast] [data-close-button]::after {
+    content: "";
+    position: absolute;
+    inset: -10px;
+  }
+
+  [data-sonner-toast] [data-close-button]::after {
+    inset: -13px;
   }
 }
 
