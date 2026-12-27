@@ -26,6 +26,7 @@ const CHAVE = ["crm_tasks"] as const;
 export interface FiltrosDeTarefa {
   status?: string;
   priority?: string;
+  task_type?: string;
   lead_id?: string;
   contact_id?: string;
   /** As tarefas de UMA demanda — a seção "Tarefas desta demanda" do inbox (#2818). */
@@ -85,6 +86,7 @@ export function useTasks(filtros: FiltrosDeTarefa = {}, opcoes: OpcoesDeTarefas 
   const params = new URLSearchParams();
   if (filtros.status) params.set("status", filtros.status);
   if (filtros.priority) params.set("priority", filtros.priority);
+  if (filtros.task_type) params.set("task_type", filtros.task_type);
   if (filtros.lead_id) params.set("lead_id", filtros.lead_id);
   if (filtros.contact_id) params.set("contact_id", filtros.contact_id);
   if (filtros.demanda_id) params.set("demanda_id", filtros.demanda_id);

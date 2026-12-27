@@ -62,7 +62,7 @@ import { logger } from "@/lib/logger";
 import { criarTarefaInterna } from "@/lib/tarefas/criar-tarefa";
 import {
   PERIODICIDADES_DA_SERIE,
-  type PrioridadeDaTarefa,
+  type PrioridadeDaTarefa, type TipoDaTarefa,
   type RegraDeRecorrencia,
 } from "@/lib/tarefas/tipos";
 
@@ -266,6 +266,7 @@ interface SerieDaProxima {
   title: string;
   description: string | null;
   priority: PrioridadeDaTarefa;
+  task_type: TipoDaTarefa | null;
   lead_id: string | null;
   contact_id: string | null;
   demanda_id: string | null;
@@ -331,7 +332,7 @@ export async function criarProximaDaSerie(
   let serie: SerieDaProxima | null;
   try {
     serie = await db.queryOne<SerieDaProxima>(
-      `select t.id, t.organization_id, o.timezone, t.title, t.description, t.priority,
+      `select t.id, t.organization_id, o.timezone, t.title, t.description, t.priority, t.task_type,
               t.lead_id, t.contact_id, t.demanda_id, t.assigned_to, t.created_by, t.recurrence
          from public.crm_tasks t
          join public.organizations o on o.id = t.organization_id
@@ -373,6 +374,7 @@ export async function criarProximaDaSerie(
     // existe para isso: a próxima não ganha um responsável que ninguém escolheu.
     atribuirA: { exato: serie.assigned_to },
     prioridade: serie.priority,
+    tipo: serie.task_type,
     leadId: serie.lead_id,
     contactId: serie.contact_id,
     demandaId: serie.demanda_id,

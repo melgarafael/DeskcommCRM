@@ -3660,6 +3660,7 @@ export const DICIONARIO: Traducoes = {
     es: "Modelo del registro; todavía no hay versión publicada.",
   },
   Tipo: { es: "Tipo" },
+  "Sem tipo": { es: "Sin tipo" },
   Lugar: { es: "Lugar" },
   lugar: { es: "lugar" },
   "Pessoas ao mesmo tempo": { es: "Personas al mismo tiempo" },

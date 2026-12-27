@@ -302,6 +302,13 @@ const PARES: Array<{
     arquivo: "lib/tarefas/tipos.ts",
     simbolo: "SITUACOES_DA_TAREFA",
   },
+  {
+    tabela: "crm_tasks",
+    coluna: "task_type",
+    // lib/tarefas/tipos.ts → TIPOS_DA_TAREFA.
+    arquivo: "lib/tarefas/tipos.ts",
+    simbolo: "TIPOS_DA_TAREFA",
+  },
   // Módulo VoIP (0347/0348) — status fica de fora: é vocabulário de terceiro
   // (binário WaCalls, compartilhado), mapeado na API — não é 1:1 com TS aqui.
   {

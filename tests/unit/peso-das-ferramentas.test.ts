@@ -206,9 +206,9 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_set_webhook_source_active": { tokens: 199, motivo: BASE },
   "crm_set_automation_rule_active": { tokens: 232, motivo: BASE },
   "crm_schedule_followup": { tokens: 539, motivo: BASE },
-  "crm_create_task": { tokens: 736, motivo: "capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
-  "crm_list_tasks": { tokens: 901, motivo: "capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
-  "crm_update_task": { tokens: 919, motivo: "capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
+  "crm_create_task": { tokens: 761, motivo: "`task_type` (tipo da tarefa) entrou no esquema em 2026-12-27; capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
+  "crm_list_tasks": { tokens: 926, motivo: "`task_type` (tipo da tarefa) entrou no esquema em 2026-12-27; capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
+  "crm_update_task": { tokens: 954, motivo: "`task_type` (tipo da tarefa) entrou no esquema em 2026-12-27; capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
   "crm_enroll_followup_flow": { tokens: 365, motivo: BASE },
   "crm_cancel_followup": { tokens: 254, motivo: BASE },
   "crm_close_demand": { tokens: 244, motivo: BASE },
@@ -389,7 +389,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +0 na mesma ferramenta (a taxa do funil inteiro passou a existir; a descrição foi reescrita no
 // mesmo peso). MEDIDO pelo próprio teste: 56458.
 // +11 da descrição de `crm_save_org_memory` (a anotação nasce pendente). MEDIDO: 56469 (2026-12-23).
-const TETO_TOTAL = 56469;
+// +85 do `task_type` nas três ferramentas de tarefa (criar, listar, atualizar). MEDIDO: 56554 (2026-12-27).
+const TETO_TOTAL = 56554;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

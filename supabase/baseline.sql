@@ -109539,3 +109539,12 @@ end
 $proposta_do_negocio$;
 
 notify pgrst, 'reload schema';
+
+-- ── 9822: tipo opcional na tarefa ─────────────────────────────────────────────
+alter table public.crm_tasks add column if not exists task_type text;
+
+alter table public.crm_tasks drop constraint if exists crm_tasks_task_type_check;
+alter table public.crm_tasks add constraint crm_tasks_task_type_check
+  check (task_type in ('call', 'meeting', 'visit', 'email', 'whatsapp', 'proposal', 'other'));
+
+notify pgrst, 'reload schema';

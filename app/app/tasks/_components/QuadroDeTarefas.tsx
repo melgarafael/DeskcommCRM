@@ -29,6 +29,7 @@ import { Kanban, UserCircle } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 
 import { COR_DA_PRIORIDADE, COR_DA_SITUACAO, ESTILO_DA_URGENCIA } from "./estilo-da-prioridade";
+import { rotulosDoTipo } from "./rotulos-do-tipo";
 import { SeloDeSetor } from "./SeloDeSetor";
 
 const SEM_SETOR: ReadonlyMap<string, Sector> = new Map();
@@ -298,6 +299,11 @@ export function QuadroDeTarefas({
                               >
                                 {rotuloDaPrioridade[tarefa.priority]}
                               </span>
+                              {tarefa.task_type ? (
+                                <span className="rounded-full border border-border px-2 py-0.5 text-muted-foreground">
+                                  {rotulosDoTipo(t)[tarefa.task_type]}
+                                </span>
+                              ) : null}
                               <span
                                 className={cn(
                                   "flex items-center gap-1",
