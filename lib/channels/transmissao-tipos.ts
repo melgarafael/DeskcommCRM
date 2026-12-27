@@ -83,6 +83,16 @@ export class ErroDaTransmissao extends Error {
   get ehLimiteDeVelocidade(): boolean {
     return this.status === 429;
   }
+
+  /**
+   * A transmissão já não está no estado que a operação pede: mandar o que outra
+   * rodada já mandou, cancelar o que acabou. Não é falha — quem chama relê o
+   * estado. A v1 do provedor dizia isso com 400; a v2 com 409
+   * `invalid_resource_state`.
+   */
+  get ehEstadoQueNaoPermite(): boolean {
+    return this.status === 400 || this.codigo === "invalid_resource_state";
+  }
 }
 
 /** Só os dígitos: `+55 11 98765-4321` e `5511987654321` são o mesmo destinatário. */

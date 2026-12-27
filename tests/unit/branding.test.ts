@@ -1139,6 +1139,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "endpoint padrão do adapter do canal de mensagens, com override por ZERNIO_API_BASE_URL. Fixo de propósito: instalação que não configura nada tem de funcionar.",
   },
+  "api.zernio.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "host da API v2 do mesmo fornecedor (`lib/channels/zernio/api-v2.ts`): a v1 mora em zernio.com/api, a v2 em host próprio. Com ZERNIO_API_BASE_URL definido, a v2 segue o override em /v2.",
+  },
   "cloud.datafyapi.com.br": {
     categoria: "FORNECEDOR",
     motivo:

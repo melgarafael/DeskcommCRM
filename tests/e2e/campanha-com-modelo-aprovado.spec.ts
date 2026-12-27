@@ -75,57 +75,67 @@ let servidor: http.Server | null = null;
 const transmissao = { id: TRANSMISSAO, criadas: 0, telefones: [] as string[], estado: "draft", recusarOEnvio: false };
 
 /**
- * As respostas de broadcast seguem a especificação publicada do provedor e a
- * prova real de 16/10/2026 (`profileId` é objeto; o relatório traz
- * `platformIdentifier` só com dígitos).
+ * As respostas seguem a especificação da v2 do provedor (openapi-v2, lida em
+ * 11/12/2026) e a prova real de 16/10/2026 (o relatório traz
+ * `platformIdentifier` só com dígitos). Cada uma devolve o status HTTP junto: a
+ * v2 distingue criar (201) e mandar (202, uma tarefa) do resto.
  */
-function respostaDeBroadcast(metodo: string, caminho: string, corpo: Record<string, unknown> | null): unknown {
-  if (metodo === "GET" && caminho === "/v1/accounts") {
-    return { accounts: [{ _id: CONTA, profileId: { _id: "PERFIL-E2E", name: "Perfil E2E" } }] };
+function respostaDeBroadcast(
+  metodo: string,
+  caminho: string,
+  corpo: Record<string, unknown> | null,
+): { status: number; corpo: unknown } | null {
+  if (metodo === "GET" && caminho === `/v2/accounts/${CONTA}`) {
+    return { status: 200, corpo: { id: CONTA, platform: "whatsapp", profileId: "PERFIL-E2E" } };
   }
-  if (metodo === "POST" && caminho === "/v1/broadcasts") {
+  if (metodo === "POST" && caminho === "/v2/broadcasts") {
     transmissao.criadas += 1;
     transmissao.id = transmissao.criadas === 1 ? TRANSMISSAO : `${TRANSMISSAO}-${transmissao.criadas}`;
     transmissao.telefones = [];
     transmissao.estado = "draft";
-    return { success: true, broadcast: { id: transmissao.id, status: "draft" } };
+    return { status: 201, corpo: { broadcast: { id: transmissao.id, status: "draft" }, recipients: null, job: null } };
   }
-  const base = `/v1/broadcasts/${transmissao.id}`;
+  const base = `/v2/broadcasts/${transmissao.id}`;
   if (metodo === "POST" && caminho === `${base}/recipients`) {
     const novos = ((corpo?.phones as string[]) ?? []).filter((t) => !transmissao.telefones.includes(t));
     transmissao.telefones.push(...novos);
-    return { success: true, added: novos.length, skipped: 0 };
+    return { status: 200, corpo: { added: novos.length, skipped: 0 } };
   }
   if (metodo === "DELETE" && caminho === base) {
     transmissao.telefones = [];
-    return { success: true };
+    return { status: 200, corpo: { id: transmissao.id, deleted: true } };
   }
   if (metodo === "POST" && caminho === `${base}/send`) {
     if (transmissao.recusarOEnvio) {
       transmissao.recusarOEnvio = false;
-      return { success: false, code: "http_503", error: "fora do ar" };
+      // Sem o corpo de erro da v2 (o proxy na frente caiu): o código vira o status.
+      return { status: 503, corpo: "fora do ar" };
     }
     transmissao.estado = "completed";
-    return { success: true, status: "completed", sent: transmissao.telefones.length, failed: 0 };
+    // A tarefa fica na fila; o estado da transmissão é lido na rodada seguinte.
+    return { status: 202, corpo: { id: `job_${transmissao.id}`, type: "broadcast_send", status: "queued" } };
   }
   if (metodo === "GET" && caminho === base) {
-    return { success: true, broadcast: { id: transmissao.id, status: transmissao.estado } };
+    return { status: 200, corpo: { id: transmissao.id, status: transmissao.estado } };
   }
   if (metodo === "GET" && caminho === `${base}/recipients`) {
     const agora = new Date().toISOString();
     return {
-      success: true,
-      recipients: transmissao.telefones.map((t, i) => ({
-        id: `r${i}`,
-        platformIdentifier: t.replace(/\D/g, ""),
-        contactName: t,
-        status: transmissao.estado === "draft" ? "pending" : "delivered",
-        messageId: `wamid.BC${SUFIXO}-${transmissao.criadas}-${i}`,
-        sentAt: agora,
-        deliveredAt: agora,
-        readAt: null,
-      })),
-      pagination: { total: transmissao.telefones.length, limit: 100, skip: 0, hasMore: false },
+      status: 200,
+      corpo: {
+        data: transmissao.telefones.map((t, i) => ({
+          id: `r${i}`,
+          platformIdentifier: t.replace(/\D/g, ""),
+          contactName: t,
+          status: transmissao.estado === "draft" ? "pending" : "delivered",
+          messageId: `wamid.BC${SUFIXO}-${transmissao.criadas}-${i}`,
+          sentAt: agora,
+          deliveredAt: agora,
+          readAt: null,
+        })),
+        pagination: { nextCursor: null, hasMore: false },
+        summary: { total: transmissao.telefones.length },
+      },
     };
   }
   return null;
@@ -141,18 +151,15 @@ function dubleDoProvedor(): http.Server {
       recebidos.push({ metodo: req.method ?? "", caminho: url.pathname, corpo });
       const broadcast = respostaDeBroadcast(req.method ?? "", url.pathname, corpo);
       if (broadcast !== null) {
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify(broadcast));
+        res.writeHead(broadcast.status, { "Content-Type": "application/json" });
+        res.end(typeof broadcast.corpo === "string" ? broadcast.corpo : JSON.stringify(broadcast.corpo));
         return;
       }
-      res.writeHead(201, { "Content-Type": "application/json" });
-      // wamid único por envio: `(organization_id, external_id)` é único em messages.
-      res.end(
-        JSON.stringify({
-          success: true,
-          data: { messageId: `wamid.E2E${SUFIXO}-${recebidos.length}`, conversationId: "6a3580f68fcd5b3a5b946bf8" },
-        }),
-      );
+      // `POST /v2/messages` — o envio de um em um. wamid único por envio:
+      // `(organization_id, external_id)` é único em messages.
+      const messageId = `wamid.E2E${SUFIXO}-${recebidos.length}`;
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ conversationId: "6a3580f68fcd5b3a5b946bf8", messageId, messageIds: [messageId] }));
     });
   });
 }
@@ -412,14 +419,24 @@ test.describe("Campanhas — número oficial manda modelo aprovado", () => {
     await page.getByLabel("Contato do teste").fill(`Maria José E2E ${SUFIXO}`);
     await page.getByRole("button", { name: "Enviar para este" }).first().click();
 
-    await expect.poll(() => recebidos.filter((r) => r.caminho === "/v1/inbox/conversations").length, { timeout: 30_000 }).toBe(1);
-    const pedido = recebidos.find((r) => r.caminho === "/v1/inbox/conversations")!.corpo!;
+    await expect.poll(() => recebidos.filter((r) => r.caminho === "/v2/messages").length, { timeout: 30_000 }).toBe(1);
+    const pedido = recebidos.find((r) => r.caminho === "/v2/messages")!.corpo!;
     expect(pedido).toMatchObject({
       accountId: CONTA,
-      templateName: MODELO,
-      templateLanguage: "pt_BR",
-      templateParams: ["Maria", "Cafeteira Elétrica"],
-      headerMedia: { type: "image", link: IMAGEM_SALVA },
+      template: {
+        name: MODELO,
+        language: "pt_BR",
+        components: [
+          { type: "header", parameters: [{ type: "image", image: { link: IMAGEM_SALVA } }] },
+          {
+            type: "body",
+            parameters: [
+              { type: "text", text: "Maria" },
+              { type: "text", text: "Cafeteira Elétrica" },
+            ],
+          },
+        ],
+      },
     });
 
     // Na conversa fica o texto preenchido, como modelo.
@@ -499,9 +516,15 @@ test.describe("Campanhas — número oficial manda modelo aprovado", () => {
     });
     expect(tick.ok(), `rodada: ${tick.status()} ${await tick.text()}`).toBe(true);
 
-    const enviados = recebidos.slice(antes).filter((r) => r.caminho === "/v1/inbox/conversations");
+    const enviados = recebidos.slice(antes).filter((r) => r.caminho === "/v2/messages");
     expect(enviados).toHaveLength(NOMES_DA_RAPIDA.length);
-    const primeiros = enviados.map((r) => (r.corpo!.templateParams as string[])[0]).sort();
+    const primeiros = enviados
+      .map((r) => {
+        const componentes = (r.corpo!.template as { components: Array<{ type: string; parameters: Array<{ text?: string }> }> })
+          .components;
+        return componentes.find((c) => c.type === "body")!.parameters[0]!.text;
+      })
+      .sort();
     expect(primeiros).toEqual([...NOMES_DA_RAPIDA].sort());
 
     const { data: destinatarios } = await admin
@@ -606,8 +629,8 @@ test.describe("Campanhas — número oficial manda modelo aprovado", () => {
     const tick = await rodada();
     expect(tick.ok(), `rodada: ${tick.status()} ${await tick.text()}`).toBe(true);
     const desta = recebidos.slice(antes);
-    expect(desta.filter((r) => r.caminho === "/v1/inbox/conversations")).toHaveLength(0);
-    const criar = desta.find((r) => r.metodo === "POST" && r.caminho === "/v1/broadcasts")!;
+    expect(desta.filter((r) => r.caminho === "/v2/messages")).toHaveLength(0);
+    const criar = desta.find((r) => r.metodo === "POST" && r.caminho === "/v2/broadcasts")!;
     expect(criar.corpo).toMatchObject({
       profileId: "PERFIL-E2E",
       accountId: CONTA,
@@ -623,7 +646,7 @@ test.describe("Campanhas — número oficial manda modelo aprovado", () => {
       },
     });
     expect(transmissao.telefones.sort()).toEqual(NOMES_DO_BROADCAST.map((_, i) => `+55117${SUFIXO}${i}`).sort());
-    expect(desta.some((r) => r.metodo === "POST" && r.caminho === `/v1/broadcasts/${TRANSMISSAO}/send`)).toBe(true);
+    expect(desta.some((r) => r.metodo === "POST" && r.caminho === `/v2/broadcasts/${TRANSMISSAO}/send`)).toBe(true);
 
     const { data: entregue } = await admin
       .from("campaigns")
@@ -706,7 +729,7 @@ test.describe("Campanhas — número oficial manda modelo aprovado", () => {
     await tetoDoNumero(2);
     const antesDoTeto = recebidos.length;
     await rodada();
-    expect(recebidos.slice(antesDoTeto).filter((r) => r.metodo === "POST" && r.caminho === "/v1/broadcasts")).toHaveLength(0);
+    expect(recebidos.slice(antesDoTeto).filter((r) => r.metodo === "POST" && r.caminho === "/v2/broadcasts")).toHaveLength(0);
     expect(await daCampanha()).toMatchObject({ status: "paused", failure_code: "transmissao_acima_do_teto" });
     await page.reload();
     await expect(page.getByText(/Último problema: A lista inteira não cabe no teto diário deste número/)).toBeVisible({ timeout: 30_000 });
@@ -736,13 +759,13 @@ test.describe("Campanhas — número oficial manda modelo aprovado", () => {
     // 1ª rodada: apaga o rascunho, que é a única forma de tirar a pessoa dele.
     await rodada();
     const daRetomada = recebidos.slice(antesDaRetomada);
-    expect(daRetomada.some((r) => r.metodo === "DELETE" && r.caminho === `/v1/broadcasts/${rascunho}`)).toBe(true);
+    expect(daRetomada.some((r) => r.metodo === "DELETE" && r.caminho === `/v2/broadcasts/${rascunho}`)).toBe(true);
     expect(daRetomada.some((r) => r.caminho.endsWith("/send"))).toBe(false);
     // 2ª rodada: rascunho novo, só com quem ficou, e o envio.
     await rodada();
     expect(transmissao.id).not.toBe(rascunho);
     expect([...transmissao.telefones].sort()).toEqual(telefones.slice(1).sort());
-    expect(recebidos.filter((r) => r.caminho === `/v1/broadcasts/${transmissao.id}/send`)).toHaveLength(1);
+    expect(recebidos.filter((r) => r.caminho === `/v2/broadcasts/${transmissao.id}/send`)).toHaveLength(1);
     expect((await daCampanha()).provider_broadcast_id).toBe(transmissao.id);
 
     // Com a lista entregue, a tela trava a velocidade.
