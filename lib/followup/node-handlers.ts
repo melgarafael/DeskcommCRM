@@ -297,7 +297,12 @@ export interface TurnoDeEnvioPendente {
   retido: boolean;
   /** O canal que a reteve AINDA segura envio (fora do ar ou em hold de saúde). */
   canal_segura: boolean;
-  /** Horário marcado; `null` quando não há um (retido vale `infinity`). */
+  /**
+   * Horário marcado; `null` quando não há um: retido vale `infinity`, e turno que
+   * ninguém remarcou nasce com `run_after` igual a `created_at`. Comparar os dois, e
+   * não só com o relógio do motor, evita ler o turno novo como espera quando esse
+   * relógio está atrás do banco.
+   */
   run_after: string | null;
 }
 

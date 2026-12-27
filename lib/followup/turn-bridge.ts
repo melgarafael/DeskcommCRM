@@ -382,7 +382,7 @@ export function createPgAdminClient(pool: pg.Pool): TurnBridgeAdminClient {
                     and s.archived_at is null
                     and (s.status <> $5 or coalesce(h.health_hold_active, false))
                 ) as canal_segura,
-                case when isfinite(j.run_after) then j.run_after end as run_after
+                case when isfinite(j.run_after) and j.run_after > j.created_at then j.run_after end as run_after
            from job_queue j
           where j.organization_id = $1 and j.contact_id = $2
             and j.kind = 'followup_turn' and j.status = 'pending'

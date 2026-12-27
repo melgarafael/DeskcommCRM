@@ -1594,7 +1594,7 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
     async turnoDeEnvioPendente(enrollment) {
       const { data: job, error } = await admin
         .from("job_queue")
-        .select("run_after, payload")
+        .select("run_after, created_at, payload")
         .eq("organization_id", enrollment.organization_id)
         .eq("contact_id", enrollment.contact_id)
         .eq("kind", "followup_turn")
@@ -1609,7 +1609,8 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       const payload = (job.payload ?? {}) as Record<string, unknown>;
       // `in`, e não o valor: é a leitura de `jobRetidoSql` (`payload ? marca`).
       if (!(MARCADOR_DE_RETENCAO in payload)) {
-        return { retido: false, canal_segura: false, run_after: job.run_after };
+        const marcado = Date.parse(job.run_after) > Date.parse(job.created_at);
+        return { retido: false, canal_segura: false, run_after: marcado ? job.run_after : null };
       }
       const canal = payload[MARCADOR_DO_CANAL_RETIDO];
       if (typeof canal !== "string") return { retido: true, canal_segura: false, run_after: null };

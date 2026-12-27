@@ -19,7 +19,7 @@ import { espacarRetidos } from "@/lib/agent-engine/edge/crm/session-watchdog";
 import { PACING_DEFAULTS } from "@/lib/agent-engine/pacing/defaults";
 import { createSupabaseAdminClient, runFollowupTick, type AdminClient } from "@/lib/followup/engine";
 import type { FlowGraph } from "@/lib/followup/graph-schema";
-import { rechecksOciososDaAcao, type EnrollmentEventRef, type EnrollmentRow } from "@/lib/followup/node-handlers";
+import { esperaDoEnvioNaFila, rechecksOciososDaAcao, type EnrollmentEventRef, type EnrollmentRow } from "@/lib/followup/node-handlers";
 import { completeTurnForEnrollment, type TurnBridgeAdminClient } from "@/lib/followup/turn-bridge";
 
 const MINUTO = 60_000;
@@ -313,8 +313,17 @@ describe("#7201 — a leitura da fila que o cron de produção usa (PostgREST)",
 
   it("sem a marca, devolve o horário; sem turno pendente, null", async () => {
     const run_after = "2026-12-27T15:00:00Z";
-    expect(await ler({ job_queue: { run_after, payload: {} } })).toEqual({ retido: false, canal_segura: false, run_after });
+    const created_at = "2026-12-27T14:00:00Z";
+    expect(await ler({ job_queue: { run_after, created_at, payload: {} } })).toEqual({ retido: false, canal_segura: false, run_after });
     expect(await ler({})).toBeNull();
+  });
+
+  it("turno recém-enfileirado não tem hora marcada, mesmo com o relógio do motor atrás do banco", async () => {
+    // `run_after` e `created_at` nascem do mesmo `now()` do Postgres.
+    const now = "2026-12-27T15:00:00.123456+00:00";
+    const turno = await ler({ job_queue: { run_after: now, created_at: now, payload: {} } });
+    expect(turno).toEqual({ retido: false, canal_segura: false, run_after: null });
+    expect(esperaDoEnvioNaFila(turno, new Date("2026-12-27T14:59:59.873Z"))).toBeNull();
   });
 
   it("só olha o turno pendente desta organização, desta inscrição e deste nó", async () => {
