@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { z } from "zod";
 
 import { EntradaDaAgenda } from "@/components/agenda/EntradaDaAgenda";
 import { EnderecoDaMarcacao } from "@/components/agenda/EnderecoDaMarcacao";
@@ -1032,6 +1033,13 @@ export function AgendaClient({
         open={marcando}
         onOpenChange={(aberto) => {
           setMarcando(aberto);
+          // Quem veio de uma conversa (`?conversa=`, o "Marcar compromisso" do
+          // Inbox) volta para ela ao fechar, tendo marcado ou não. `replace`: com
+          // `push`, o "voltar" do navegador reabriria este painel.
+          const origem = busca.get("conversa");
+          if (!aberto && origem && z.string().uuid().safeParse(origem).success) {
+            router.replace(`/app/inbox/${origem}`);
+          }
           // Fechar sem confirmar volta ao modo normal — senão o próximo "Novo
           // agendamento" remarcaria o compromisso anterior em silêncio. O
           // horário vindo da grade some pela mesma razão: abrir o painel pelo
