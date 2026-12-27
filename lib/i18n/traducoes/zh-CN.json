@@ -2370,6 +2370,7 @@
   "Redirecionando…": "正在重定向…",
   "Conectar com Nuvemshop": "连接 Nuvemshop",
   "Nuvemshop desconectada.": "Nuvemshop 已断开连接。",
+  "A loja foi reconectada enquanto era desconectada. Confira a conexão e, se quiser, desconecte de novo.": "店铺在断开连接的过程中被重新连接。请检查连接，如有需要，请再次断开。",
   "Desconectando…": "正在断开连接…",
   "Nuvemshop conectada com sucesso.": "Nuvemshop 连接成功。",
   "Sincroniza pedidos, produtos e clientes via OAuth + webhooks.": "通过 OAuth + webhooks 同步订单、产品和客户。",
