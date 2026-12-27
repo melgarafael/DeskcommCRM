@@ -94,6 +94,9 @@ export async function sendTemplateForSession(
         phoneNumberId: input.transport.phoneNumberId,
         token: input.transport.token,
         graphVersion: input.transport.graphVersion ?? graphVersion(),
+        // Transporte por parceiro não carrega a conta Meta (#7110): sempre
+        // undefined aqui, e o payload não ganha `messaging_account_id`.
+        messagingAccountId: undefined as string | undefined,
       }
     : await resolveMetaCreds(createAdminClient(), {
         organizationId: input.organizationId,
@@ -131,6 +134,9 @@ export async function sendTemplateForSession(
     phoneNumberId: creds.phoneNumberId,
     token: creds.token,
     graphVersion: creds.graphVersion,
+    ...(creds.messagingAccountId
+      ? { messagingAccountId: creds.messagingAccountId }
+      : {}),
     ...(input.transport?.graphBase ? { graphBase: input.transport.graphBase } : {}),
     to: input.to,
     binding: {
