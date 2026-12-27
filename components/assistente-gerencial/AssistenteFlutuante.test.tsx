@@ -55,6 +55,77 @@ it("mantém a janela nas telas e identifica a conversa de origem da resposta atr
   await screen.findByText("Agenda");
 });
 
+it("retoma só o pedido editável na nova tela e não leva autorizações ou respostas", async () => {
+  window.history.replaceState(null, "", "/app/tasks");
+  const janela = () => <AssistenteFlutuante organizacao="empresa" usuario="gestor" />;
+  const tela = render(janela());
+  const botao = (name: string) => screen.getByRole("button", { name });
+  fireEvent.click(botao("Abrir Assistente do CRM"));
+  const relato = "O boas-vindas Jade QA não chamou a pessoa. Deu bug?";
+  vi.mocked(apiClient.post).mockResolvedValue({
+    data: {
+      resposta: "Confira o número",
+      fontes: [],
+      referencias: [
+        {
+          nome: "Boas-vindas Jade QA",
+          estado: "Regra pausada",
+          href: "/app/webhooks/automacoes/teste",
+        },
+      ],
+    },
+  });
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: relato } });
+  fireEvent.click(botao("Enviar"));
+  await screen.findByText("Confira o número");
+  expect(screen.getByRole("link", { name: "Boas-vindas Jade QA" })).toHaveAttribute(
+    "href",
+    "/app/webhooks/automacoes/teste",
+  );
+  window.history.replaceState(null, "", "/app/connections");
+  tela.rerender(janela());
+  fireEvent.click(botao("Usar pedido na tela atual"));
+  expect(screen.queryByRole("button", { name: /Me oriente|Faça comigo/ })).toBeNull();
+  expect(screen.getByRole("textbox")).toHaveValue(relato);
+  expect(apiClient.post).toHaveBeenCalledTimes(1);
+  fireEvent.click(botao("Enviar"));
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(apiClient.post).mock.calls[1]?.[1]).toMatchObject({
+    modo: "conversar",
+    caminho: "/app/connections",
+    mensagens: [{ role: "user", content: relato }],
+  });
+});
+
+it("abre as fontes consultadas para o prazo da tarefa", async () => {
+  window.history.replaceState(null, "", "/app/tasks");
+  vi.mocked(apiClient.post).mockResolvedValueOnce({
+    data: {
+      resposta: "Aviso registrado na Central",
+      fontes: ["lembretes_de_tarefa", "minhas_tarefas", "alertas"],
+    },
+  });
+  render(<AssistenteFlutuante organizacao="empresa" usuario="gestor" />);
+  fireEvent.click(screen.getByRole("button", { name: "Abrir Assistente do CRM" }));
+  fireEvent.change(screen.getByRole("textbox"), {
+    target: { value: "Cadê o aviso da tarefa Orçamento?" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+  await screen.findByText("Aviso registrado na Central");
+  expect(screen.getByRole("link", { name: "Lembretes de tarefa" })).toHaveAttribute(
+    "href",
+    "/app/settings/notifications",
+  );
+  expect(screen.getByRole("link", { name: "Tarefas" })).toHaveAttribute(
+    "href",
+    "/app/tasks?assigned_to=me",
+  );
+  expect(screen.getByRole("link", { name: "Alertas" })).toHaveAttribute("href", "/app/ai/inbox");
+  expect(vi.mocked(apiClient.post).mock.calls[0]?.[1]).toMatchObject({
+    fuso_local: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+});
+
 it("cancela o pedido em curso ao trocar a sessão e descarta as mensagens da empresa anterior", async () => {
   window.history.replaceState(null, "", "/app/contacts");
   vi.mocked(apiClient.post).mockImplementationOnce(() => new Promise(() => {}));

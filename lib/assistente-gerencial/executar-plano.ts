@@ -1,0 +1,236 @@
+import "server-only";
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { POST as criarTarefa } from "@/app/api/v1/tasks/route";
+import { POST as criarNegocio } from "@/app/api/v1/leads/route";
+import { PATCH as editarRegra } from "@/app/api/v1/automation-rules/[id]/route";
+import { hashDoCorpo } from "@/lib/api/idempotency";
+import {
+  acesso,
+  conferirRegra,
+  Impedimento,
+  mudou,
+  negocio,
+  selecionar,
+  type ContextoPlano,
+} from "./preparar-plano";
+import { chaveDoPasso, assinarPlano } from "./assinatura-do-plano";
+import type { DadosDoPlano, Passo, ReciboDoPasso } from "./plano";
+import { assistenteHabilitado } from "./habilitado";
+
+export const incerto = "Não consegui confirmar o resultado. Confira os registros antes de repetir.";
+function exigir(condicao: unknown, erro = mudou): asserts condicao {
+  if (!condicao) throw new Impedimento(erro);
+}
+// Sem recibo conclusivo, a janela só pode consultar. Conflitos encerram a revisão.
+function exigirResultado(condicao: unknown) {
+  if (!condicao) throw new Error(incerto);
+}
+function mesmo(a: unknown, b: unknown) {
+  exigir(hashDoCorpo(a) === hashDoCorpo(b));
+}
+function vinculo(p: Extract<Passo, { tipo: "tarefa" }>, d: DadosDoPlano) {
+  if (p.negocio === null) return null;
+  const alvo = d.passos[p.negocio],
+    recibo = d.conferidos[p.negocio];
+  exigir(alvo?.tipo === "negocio" && alvo.contato.id === p.contato.id && recibo);
+  return recibo.id;
+}
+async function verificar(
+  c: ContextoPlano,
+  d: DadosDoPlano,
+  p: Passo,
+  id: string,
+): Promise<ReciboDoPasso> {
+  if (p.tipo === "regra") {
+    const { atual, passo } = await conferirRegra(c, false, { id });
+    exigir(atual === p.ativa);
+    mesmo({ ...passo, ativa: atual, versao: p.versao }, p);
+    return { id, versao: passo.versao };
+  }
+  if (p.tipo === "negocio") {
+    await acesso(c, "crm_leads");
+    const { data } = await c.db
+      .from("crm_leads")
+      .select("updated_at,title,status,owner_user_id")
+      .eq("id", id)
+      .eq("organization_id", c.org)
+      .eq("contact_id", p.contato.id)
+      .eq("pipeline_id", p.funil.id)
+      .eq("stage_id", p.etapa.id)
+      .maybeSingle()
+      .throwOnError();
+    exigir(data && data.title === p.titulo && data.status === "open");
+    exigir(
+      p.existente
+        ? id === p.existente.id && data.updated_at === p.existente.versao
+        : data.owner_user_id === c.usuario,
+    );
+    return { id, versao: data.updated_at };
+  }
+  await acesso(c, "crm_tasks");
+  const { data } = await c.db
+    .from("crm_tasks")
+    .select("updated_at,lead_id,title,due_date,status")
+    .eq("id", id)
+    .eq("organization_id", c.org)
+    .eq("contact_id", p.contato.id)
+    .eq("assigned_to", c.usuario)
+    .eq("created_by", c.usuario)
+    .maybeSingle()
+    .throwOnError();
+  exigir(
+    data &&
+      data.title === p.titulo &&
+      data.status === "pending" &&
+      data.lead_id === vinculo(p, d) &&
+      data.due_date &&
+      Date.parse(data.due_date) === Date.parse(p.prazo),
+  );
+  return { id, versao: data.updated_at };
+}
+
+async function antesDoEfeito(c: ContextoPlano, d: DadosDoPlano) {
+  exigir(await assistenteHabilitado(c.org), "O assistente está desligado nesta empresa.");
+  exigir(Date.parse(d.vence) > Date.now());
+}
+const entidade = z.object({ id: z.uuid() });
+const resultadoTarefa = z.object({ task: entidade });
+const resultadoNegocio = z.object({ lead: entidade });
+
+async function executar(
+  c: ContextoPlano,
+  d: DadosDoPlano,
+  p: Passo,
+  confirmado: boolean,
+  origem: string,
+) {
+  if (p.tipo === "regra") {
+    const { atual, passo } = await conferirRegra(c, p.ativa, { id: p.id });
+    if (!confirmado) {
+      exigirResultado(atual === p.ativa);
+      return p.id;
+    }
+    mesmo(passo, p);
+    exigir(atual !== p.ativa);
+    await antesDoEfeito(c, d);
+    const req = new NextRequest(new URL("/api/v1/automation-rules/" + p.id, origem), {
+      method: "PATCH",
+      body: JSON.stringify({ is_active: p.ativa }),
+    });
+    const resposta = await editarRegra(req, {
+      params: Promise.resolve({ id: p.id }),
+      revisao: {
+        empresa: c.org,
+        usuario: c.usuario,
+        versao: p.versao,
+        ativa: atual,
+      },
+    });
+    exigir(resposta.status !== 409);
+    exigirResultado(resposta.ok);
+    return p.id;
+  }
+  const criar = p.tipo === "negocio";
+  await acesso(c, criar ? "crm_leads" : "crm_tasks");
+  const endpoint = criar ? "/api/v1/leads" : "/api/v1/tasks";
+  const corpo = criar
+    ? {
+        title: p.titulo,
+        contact_id: p.contato.id,
+        pipeline_id: p.funil.id,
+        stage_id: p.etapa.id,
+        owner_user_id: c.usuario,
+      }
+    : {
+        title: p.titulo,
+        assigned_to: c.usuario,
+        due_date: p.prazo,
+        contact_id: p.contato.id,
+        lead_id: vinculo(p, d),
+      };
+  const chave = chaveDoPasso(c.org, p.tipo, criar ? [p.contato.id, p.funil.id] : corpo);
+  if (!criar || !p.existente) {
+    const { data } = await c.db
+      .from("idempotency_keys")
+      .select("status_code,response_body")
+      .eq("organization_id", c.org)
+      .eq("endpoint", endpoint)
+      .eq("key", chave)
+      .gt("expires_at", new Date().toISOString())
+      .maybeSingle()
+      .throwOnError();
+    if (data) {
+      exigirResultado(data.status_code === 201);
+      // Recibo não autoriza nada. O ID volta à leitura com RLS e comparação de campos.
+      return criar
+        ? resultadoNegocio.parse(data.response_body).lead.id
+        : resultadoTarefa.parse(data.response_body).task.id;
+    }
+  }
+  if (criar) {
+    mesmo(
+      p,
+      await negocio(c, p.contato, {
+        tipo: "negocio",
+        funil: p.funil.nome,
+        etapa: p.etapa.nome,
+        titulo: p.titulo,
+      }),
+    );
+    if (p.existente) return p.existente.id;
+  } else {
+    exigir(Date.parse(p.prazo) > Date.now());
+    const q = c.db
+      .from("crm_tasks")
+      .select("id")
+      .eq("organization_id", c.org)
+      .eq("assigned_to", c.usuario)
+      .eq("contact_id", p.contato.id)
+      .eq("title", p.titulo)
+      .eq("due_date", p.prazo);
+    const lead = vinculo(p, d);
+    const { data } = await (lead ? q.eq("lead_id", lead) : q.is("lead_id", null))
+      .limit(1)
+      .throwOnError();
+    exigir(!data.length, "Já existe uma tarefa com esse título e prazo. Confira em Tarefas.");
+  }
+  exigirResultado(confirmado);
+  await antesDoEfeito(c, d);
+  const req = new NextRequest(new URL(endpoint, origem), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": chave },
+    body: JSON.stringify(corpo),
+  });
+  const resposta = await (criar ? criarNegocio(req) : criarTarefa(req));
+  exigirResultado(resposta.status < 500);
+  exigir(resposta.ok, "O CRM recusou este passo. Revise os campos e as permissões pela tela.");
+  const { data } = await resposta.json();
+  return criar ? entidade.parse(data).id : resultadoTarefa.parse(data).task.id;
+}
+
+/** A assinatura vincula a revisão, a ordem, os IDs e as versões já conferidas.
+ * Não recebe o índice nem os IDs dos efeitos do modelo. */
+export async function avancar(
+  c: ContextoPlano,
+  d: DadosDoPlano,
+  confirmado: boolean,
+  origem: string,
+) {
+  if (d.publico) {
+    const contatos = new Map(
+      d.passos.flatMap((p) => (p.tipo === "regra" ? [] : [[p.contato.id, p.contato] as const])),
+    );
+    mesmo(await selecionar(c, d.publico, d.fuso), [...contatos.values()]);
+  }
+  const indice = d.conferidos.length;
+  for (let i = 0; i < indice; i++) {
+    const anterior = d.conferidos[i]!;
+    mesmo(await verificar(c, d, d.passos[i]!, anterior.id), anterior);
+  }
+  const p = d.passos[indice];
+  exigir(p);
+  const id = await executar(c, d, p, confirmado, origem);
+  const recibo = await verificar(c, d, p, id);
+  return assinarPlano({ ...d, conferidos: [...d.conferidos, recibo] });
+}

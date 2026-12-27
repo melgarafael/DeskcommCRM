@@ -1,0 +1,124 @@
+import { useState } from "react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { it, vi, expect, afterEach } from "vitest";
+import { ApiError } from "@/lib/api/types";
+import { apiClient } from "@/lib/api/client";
+import type { Plano } from "@/lib/assistente-gerencial/plano";
+import { RevisaoDoPlano, type Revisao } from "./RevisaoDoPlano";
+
+vi.mock("@/lib/api/client", () => ({ apiClient: { post: vi.fn() } }));
+vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
+const versao = "2099-01-01T00:00:00Z";
+const ids = [crypto.randomUUID(), crypto.randomUUID()];
+const dados: Plano["dados"] = {
+  org: crypto.randomUUID(),
+  usuario: crypto.randomUUID(),
+  id: crypto.randomUUID(),
+  vence: versao,
+  publico: { por: "nomes", nomes: ["Ana", "Bia"] },
+  fuso: "UTC",
+  conferidos: [],
+  passos: ["Ana", "Bia"].map((nome) => ({
+    tipo: "tarefa",
+    contato: { id: crypto.randomUUID(), nome, versao },
+    titulo: "Revisar",
+    prazo: versao,
+    negocio: null,
+  })),
+};
+function plano(n = 0): Plano {
+  return {
+    dados: { ...dados, conferidos: ids.slice(0, n).map((id) => ({ id, versao })) },
+    assinatura: String(n).repeat(64),
+  };
+}
+function Janela({ ativa = true, contexto = "a" }: { ativa?: boolean; contexto?: string }) {
+  const [revisao, atualizar] = useState<Revisao>({ plano: plano() });
+  return (
+    <RevisaoDoPlano revisao={revisao} atualizar={atualizar} ativa={ativa} contexto={contexto} />
+  );
+}
+const post = vi.mocked(apiClient.post);
+const clicar = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+afterEach(() => {
+  cleanup();
+  post.mockReset();
+});
+it("confirma só o passo escolhido e envia o progresso assinado no seguinte", async () => {
+  render(<Janela />);
+  post.mockResolvedValueOnce({ data: plano(1) }).mockResolvedValueOnce({ data: plano(2) });
+  clicar("Confirmar só este passo");
+  await screen.findByRole("button", { name: "Confirmar restantes" });
+  expect(post).toHaveBeenCalledTimes(1);
+  clicar("Confirmar restantes");
+  await screen.findByText(/2\/2/);
+  expect(post.mock.calls[1]?.[1]).toEqual({ plano: plano(1), acao: "confirmar" });
+  expect(screen.getAllByRole("link")).toHaveLength(2);
+});
+it("depois de perder a resposta só consulta, sem retomar a fila automaticamente", async () => {
+  render(<Janela />);
+  post.mockRejectedValueOnce(Error("sem rede")).mockResolvedValueOnce({ data: plano(1) });
+  clicar("Confirmar plano");
+  await screen.findByRole("alert");
+  expect(screen.queryByText("Confirmar plano")).toBeNull();
+  clicar("Conferir sem repetir");
+  await screen.findByText("Confirmar restantes");
+  expect(post.mock.calls.map((c) => c[1])).toEqual([
+    { plano: plano(), acao: "confirmar" },
+    { plano: plano(), acao: "conferir" },
+  ]);
+  clicar("Encerrar revisão");
+  expect(screen.queryByText("Confirmar restantes")).toBeNull();
+  expect(screen.getByRole("link")).toBeTruthy();
+});
+it.each(["modo", "tela", "janela", "parada"])(
+  "interrompe após o passo em curso ao mudar %s",
+  async (motivo) => {
+    const tela = render(<Janela />);
+    let concluir!: () => void;
+    post.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          concluir = () => resolve({ data: plano(1) });
+        }),
+    );
+    const botao = screen.getByRole("button", { name: "Confirmar plano" });
+    act(() => {
+      fireEvent.click(botao);
+      fireEvent.click(botao);
+    });
+    if (motivo === "modo") tela.rerender(<Janela ativa={false} />);
+    if (motivo === "tela") tela.rerender(<Janela contexto="b" />);
+    if (motivo === "janela") tela.unmount();
+    if (motivo === "parada") clicar("Parar após este passo");
+    await act(async () => concluir());
+    expect(post).toHaveBeenCalledTimes(1);
+    if (motivo === "modo") expect(screen.queryByRole("button")).toBeNull();
+  },
+);
+
+it.each([403, 409])(
+  "encerra a sequência em caso de recusa %i e mantém o passo conferido",
+  async (status) => {
+    render(<Janela />);
+    post
+      .mockResolvedValueOnce({ data: plano(1) })
+      .mockRejectedValueOnce(
+        new ApiError(status, "conflict", undefined, "req", "Peça outra revisão."),
+      );
+    clicar("Confirmar plano");
+    expect((await screen.findByRole("alert")).textContent).toBe("Peça outra revisão.");
+    expect(screen.getByRole("link")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByText(/Resultado pendente/)).toBeNull();
+    expect(post).toHaveBeenCalledTimes(2);
+  },
+);
+it("em falha do servidor oferece somente a consulta ou o encerramento", async () => {
+  render(<Janela />);
+  post.mockRejectedValueOnce(new ApiError(500, "internal_error", undefined, "req"));
+  clicar("Confirmar plano");
+  await screen.findByText("Conferir sem repetir");
+  expect(screen.queryByText("Confirmar plano")).toBeNull();
+  expect(screen.queryByText("Confirmar só este passo")).toBeNull();
+});

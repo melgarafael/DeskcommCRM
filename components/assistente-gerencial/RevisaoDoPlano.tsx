@@ -1,0 +1,251 @@
+"use client";
+import { useLayoutEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
+import { useT } from "@/hooks/i18n/useT";
+import { ApiError } from "@/lib/api/types";
+import { apiClient } from "@/lib/api/client";
+import type { Plano, Passo } from "@/lib/assistente-gerencial/plano";
+
+export type Revisao = { plano: Plano; incerto?: boolean; encerrado?: boolean; erro?: string };
+
+function Resumo({ p, fuso }: { p: Passo; fuso: string }) {
+  const t = useT();
+  const tagIdioma = useTagDeIdioma();
+  if (p.tipo === "regra")
+    return (
+      <>
+        <strong>
+          {p.ativa ? t("Reativar regra") : t("Pausar regra")} · {p.nome}
+        </strong>
+        <p>
+          {t("Negócio novo")} → {t("Etiqueta exigida no contato")} · {p.entrada} →{" "}
+          {t("Adicionar etiqueta")} · {p.saida}
+        </p>
+        <p>
+          {p.ativa
+            ? t("A regra volta a valer para a empresa. Confira eventos pendentes antes de ativar.")
+            : t("A pausa impede novos disparos para toda a empresa.")}
+        </p>
+      </>
+    );
+  if (p.tipo === "negocio")
+    return (
+      <>
+        <strong>
+          {p.existente ? t("Usar negócio aberto") : t("Criar negócio para mim")} · {p.contato.nome}
+        </strong>
+        <p>
+          {p.titulo} · {p.funil.nome} → {p.etapa.nome}
+        </p>
+      </>
+    );
+  return (
+    <>
+      <strong>
+        {t("Criar ou conferir tarefa para mim")} · {p.contato.nome}
+      </strong>
+      <p>
+        {p.titulo} ·{" "}
+        {new Date(p.prazo).toLocaleString(tagIdioma, { timeZone: fuso, timeZoneName: "short" })}
+        {p.negocio !== null && (
+          <>
+            {" "}
+            · {t("Negócio do passo")} {p.negocio + 1}
+          </>
+        )}
+      </p>
+    </>
+  );
+}
+
+export function RevisaoDoPlano({
+  revisao,
+  ativa,
+  contexto,
+  atualizar,
+}: {
+  revisao: Revisao;
+  ativa: boolean;
+  contexto: string;
+  atualizar: (r: Revisao) => void;
+}) {
+  const t = useT();
+  const tagIdioma = useTagDeIdioma();
+  const { plano, incerto, encerrado, erro } = revisao;
+  const { passos, conferidos, publico, vence, fuso } = plano.dados;
+  const [ocupado, ocupar] = useState(false);
+  const [parando, pausar] = useState(false);
+  const continuidade = useRef(false);
+  const envio = useRef(false);
+  // Fechar a janela, navegar ou trocar de modo retira a confirmação dos passos seguintes.
+  useLayoutEffect(
+    () => () => {
+      continuidade.current = false;
+    },
+    [ativa, contexto, encerrado],
+  );
+  const proximo = passos[conferidos.length];
+  async function confirmar(todos: boolean) {
+    if (!ativa || encerrado || envio.current || !proximo) return;
+    envio.current = true;
+    continuidade.current = todos;
+    ocupar(true);
+    pausar(false);
+    let atual = plano;
+    try {
+      do {
+        atualizar({ plano: atual, incerto: true });
+        const { data } = await apiClient.post<{ data: Plano }>(
+          "/api/v1/assistente-gerencial/plano",
+          {
+            plano: atual,
+            acao: incerto ? "conferir" : "confirmar",
+          },
+          { timeoutMs: 60000 },
+        );
+        if (
+          data.dados.id !== atual.dados.id ||
+          data.dados.conferidos.length !== atual.dados.conferidos.length + 1
+        )
+          throw Error(
+            t("Não consegui confirmar o resultado. Confira os registros antes de repetir."),
+          );
+        atual = data;
+        atualizar({ plano: atual });
+      } while (continuidade.current && atual.dados.conferidos.length < passos.length);
+    } catch (e) {
+      const resposta = e instanceof ApiError && !e.semEnvelope ? e : null;
+      const encerrado = !!resposta && [401, 403, 404, 409, 422].includes(resposta.status);
+      atualizar({
+        plano: atual,
+        encerrado,
+        incerto: !encerrado,
+        erro:
+          resposta?.message ??
+          t("Não consegui confirmar o resultado. Confira os registros antes de repetir."),
+      });
+    } finally {
+      envio.current = false;
+      continuidade.current = false;
+      ocupar(false);
+    }
+  }
+  const classe = "h-auto min-h-11 max-w-full py-2 whitespace-normal";
+  return (
+    <section
+      aria-label={t("Plano do assistente")}
+      className="mt-2 min-w-0 rounded-xl border border-border p-2 text-sm break-words"
+    >
+      <p className="font-medium">
+        {t("Passos conferidos")} · {conferidos.length}/{passos.length}
+      </p>
+      {publico?.por === "etiqueta" && (
+        <p>
+          {t("Etiqueta do contato")} · {publico.etiqueta}
+          {publico.dia_do_cadastro && (
+            <>
+              {" "}
+              · {t("Dia do cadastro")} · {publico.dia_do_cadastro} ({fuso})
+            </>
+          )}
+        </p>
+      )}
+      {proximo?.tipo === "regra" && proximo.ativa && (
+        <p>{t("A pausa impede novos disparos. Ela, por si só, não explica falhas anteriores.")}</p>
+      )}
+      <ol className="divide-y divide-border">
+        {passos.map((p, i) => (
+          <li className="py-2" key={i}>
+            {i + 1}. <Resumo p={p} fuso={fuso} />
+            {conferidos[i] && (
+              <Link
+                className="underline"
+                prefetch={false}
+                href={
+                  p.tipo === "regra"
+                    ? "/app/webhooks/automacoes/" + p.id
+                    : p.tipo === "negocio"
+                      ? "/app/pipelines/" + p.funil.id
+                      : "/app/tasks?assigned_to=me"
+                }
+              >
+                {p.tipo === "regra"
+                  ? p.ativa
+                    ? t("Regra ativa")
+                    : t("Regra pausada")
+                  : p.tipo === "negocio"
+                    ? t("Abrir funil")
+                    : t("Ver minhas tarefas")}{" "}
+                · {conferidos[i].id.slice(0, 8)}
+              </Link>
+            )}
+          </li>
+        ))}
+      </ol>
+      {erro && <p role="alert">{erro}</p>}
+      {!proximo ? (
+        passos[0]?.tipo === "regra" && passos[0].ativa ? (
+          <p>{t("Confira o resultado do próximo evento no histórico da regra.")}</p>
+        ) : null
+      ) : encerrado ? (
+        <p>{t("Revisão encerrada. Os efeitos anteriores permanecem.")}</p>
+      ) : ocupado ? (
+        <Button
+          size="sm"
+          className={classe}
+          disabled={parando}
+          onClick={() => {
+            continuidade.current = false;
+            pausar(true);
+          }}
+        >
+          {parando ? t("Aguardando o passo atual") : t("Parar após este passo")}
+        </Button>
+      ) : (
+        <>
+          <p>
+            {t("Revisão válida até")} {new Date(vence).toLocaleTimeString(tagIdioma)}.
+          </p>
+          {incerto && <p>{t("Resultado pendente. A consulta não repete a operação.")}</p>}
+          {ativa ? (
+            <div className="mt-1 flex flex-wrap gap-1">
+              <Button size="sm" className={classe} onClick={() => void confirmar(!incerto)}>
+                {incerto
+                  ? t("Conferir sem repetir")
+                  : proximo.tipo === "regra"
+                    ? proximo.ativa
+                      ? t("Confirmar reativação")
+                      : t("Confirmar pausa")
+                    : conferidos.length
+                      ? t("Confirmar restantes")
+                      : t("Confirmar plano")}
+              </Button>
+              {!incerto && passos.length - conferidos.length > 1 && (
+                <Button
+                  className={classe}
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void confirmar(false)}
+                >
+                  {t("Confirmar só este passo")}
+                </Button>
+              )}
+              <Button
+                size="sm"
+                className={classe}
+                variant="ghost"
+                onClick={() => atualizar({ ...revisao, encerrado: true })}
+              >
+                {t("Encerrar revisão")}
+              </Button>
+            </div>
+          ) : (
+            <p>{t("A revisão está temporariamente indisponível.")}</p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
