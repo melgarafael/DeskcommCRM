@@ -38,6 +38,8 @@ export type EnrollFollowupInput = {
   organizationId: string;
   resolveServiceBoundary?: () => Promise<ServiceBoundary>;
   pointerId: string;
+  /** Revisões assinadas só autorizam a versão publicada que a pessoa conferiu. */
+  expectedVersionId?: string;
   contactId: string;
   agentId?: string;
   actorUserId: string | null;
@@ -136,6 +138,9 @@ export async function enrollFollowupFlow(
     };
   }
 
+  if (input.expectedVersionId && input.expectedVersionId !== pointer.active_version_id) {
+    return { ok: false, code: "conflict", message: "A versão publicada mudou. Revise o acompanhamento.", status: 409 };
+  }
   const { data: contact, error: contactErr } = await supabase
     .from("contacts")
     .select("id, is_blocked")
@@ -276,7 +281,7 @@ export async function enrollFollowupFlow(
   invalidarRetrato();
 
   if (input.actorUserId) {
-    void audit({
+    const recibo = audit({
       action: "followup_enrollment.created",
       actorUserId: input.actorUserId,
       organizationId,
@@ -290,6 +295,7 @@ export async function enrollFollowupFlow(
         agent_id: agentId,
       },
     });
+    if (input.expectedVersionId) await recibo;
   }
 
   return { ok: true, enrollment: created as Record<string, unknown> };

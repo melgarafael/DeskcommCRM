@@ -1,7 +1,6 @@
 import "server-only";
 import { NextRequest } from "next/server";
 import { GET as listarPessoas } from "@/app/api/v1/agenda/pessoas/route";
-import { agendaAuthority } from "@/lib/amigo/agenda";
 import { chaveDoPasso } from "./assinatura-do-plano";
 import { marcarAgendamentoHandler } from "@/app/api/v1/agenda/agendamentos/_handler";
 import { ApiError } from "@/lib/api/types";
@@ -96,8 +95,6 @@ async function montar(
   q: { agendamento: string; responsavel: string | null; inicio: string },
 ) {
   const auth = await acesso(c, "agenda");
-  if ((await agendaAuthority(c.db, c.org)).provider !== "local")
-    throw new Impedimento("Confira este tipo na Agenda do serviço responsável.");
   await semDisparo(c, ["appointment.created", "appointment.confirmed", "appointment.pending"]);
   const evento = await tipoDaAgenda(c, { nome: q.agendamento });
   if (
@@ -117,6 +114,7 @@ async function montar(
   const de = new Date(q.inicio),
     ate = new Date(+de + evento.duration_minutes * 60000);
   if (+de <= Date.now()) throw new Impedimento(indisponivel);
+  // A consulta nativa recusa agendas externas. Na gravação, revisaoLocal exige nova conferência.
   const grade = await gradeConferida(c, {
     eventTypeId: evento.id,
     ownerUserId: profissional.user_id,

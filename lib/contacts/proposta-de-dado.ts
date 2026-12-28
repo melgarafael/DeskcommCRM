@@ -93,6 +93,8 @@ export interface DadosDaProposta {
   agentId?: string | null;
   /** Dias até vencer. Proposta sem prazo vira badge permanente. */
   diasDePrazo?: number;
+  /** A revisão do operador autoriza só a sugestão, mesmo na ficha vazia. */
+  somenteProposta?: boolean;
 }
 
 /** Prazo padrão. Uma semana é tempo de alguém abrir o CRM sem ser incômodo. */
@@ -163,7 +165,7 @@ export function telefoneE164(valor: string): string | null {
 }
 
 /** Normaliza para comparar com o que já está gravado. */
-function normalizar(campo: CampoProponivel, valor: string): string {
+export function normalizarDadoProposto(campo: CampoProponivel, valor: string): string {
   const v = valor.trim();
   if (campo === "email") return v.toLowerCase();
   if (campo === "phone_number") return `+${v.replace(/\D/g, "")}`;
@@ -182,7 +184,7 @@ export async function proporDadoDoContato(
   if (!valorAceitavel(campo, dados.valor)) {
     return { criada: false, motivo: "valor_invalido" };
   }
-  const valor = normalizar(campo, dados.valor);
+  const valor = normalizarDadoProposto(campo, dados.valor);
 
   const { data: contato, error: erroContato } = await db
     .from("contacts")
@@ -206,7 +208,7 @@ export async function proporDadoDoContato(
   }
 
   const atual = ((contato as Record<string, unknown>)[campo] as string | null) ?? null;
-  if (atual !== null && normalizar(campo, atual) === valor) {
+  if (atual !== null && normalizarDadoProposto(campo, atual) === valor) {
     // Não há decisão a tomar. Sem esta recusa, o cliente repetir o próprio
     // e-mail encheria a fila de propostas que confirmam o que já é verdade.
     return { criada: false, motivo: "valor_igual_ao_atual" };
@@ -224,7 +226,7 @@ export async function proporDadoDoContato(
   // `organizations` em toda proposta de e-mail do produto) e ANTES do UPDATE.
   // Desligado — que é o padrão de toda instalação —, o fluxo cai direto na
   // proposta de sempre; nada mais neste arquivo muda de comportamento.
-  if (campo === "phone_number" && !atual?.trim()) {
+  if (!dados.somenteProposta && campo === "phone_number" && !atual?.trim()) {
     const e164 = telefoneE164(dados.valor);
     if (e164 && (await lerTelefoneDeFichaVazia(db, organizationId))) {
       const gravado = await gravarTelefoneDeFichaVazia(db, {

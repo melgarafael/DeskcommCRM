@@ -693,6 +693,8 @@ export interface CreateContactResult {
 }
 
 export interface CreateContactOptions {
+  /** ID reservado pelo servidor na revisão assinada. Nunca vem do corpo da rota pública. */
+  idRevisado?: string;
   /**
    * Quem está criando, para a regra de "criar contato abre conversa"
    * (`lib/contacts/conversa-ao-criar.ts`). Padrão `manual`: a rota e o cartão
@@ -731,6 +733,7 @@ export async function createContactHandler(
 
   const a = actorAuditPayload(ctx.actor);
   const insertRow: Record<string, unknown> = {
+    ...(opcoes.idRevisado ? { id: opcoes.idRevisado } : {}),
     organization_id: ctx.organization_id,
     created_by_user_id: ctx.actor.type === "user" ? ctx.actor.id : null,
     name: input.name ?? null,
@@ -915,6 +918,7 @@ export async function patchContactHandler(
   // `null` em `phone_number` é o pedido de apagar o principal (Spec 31, B2);
   // o schema da rota é o único que o deixa passar (`contactPatchSchemaDoPais`).
   input: Omit<ContactPatch, "phone_number"> & { phone_number?: string | null },
+  revisao?: { versao: string; antes: string | null },
 ): Promise<Contact> {
   const { data: existing, error: selErr } = await supabase
     .from("contacts")
@@ -1127,13 +1131,25 @@ export async function patchContactHandler(
     : null;
   patch.updated_at = new Date().toISOString();
 
-  const { data: updated, error: updErr } = await supabase
+  let escrita = supabase
     .from("contacts")
     .update(patch)
     .eq("organization_id", ctx.organization_id)
-    .eq("id", contactId)
-    .select(SELECT_COLS)
-    .maybeSingle();
+    .eq("id", contactId);
+  if (revisao) {
+    escrita = escrita
+      .eq("updated_at", revisao.versao)
+      .eq("is_personal", false)
+      .eq("is_anonymized", false)
+      .is("is_merged_into", null);
+    escrita = revisao.antes === null
+      ? escrita.is("display_name", null)
+      : escrita.eq("display_name", revisao.antes);
+  }
+  const { data: updated, error: updErr } = await escrita.select(SELECT_COLS).maybeSingle();
+  if (!updErr && !updated && revisao) {
+    throw new ApiError(409, "state_conflict", undefined, ctx.requestId);
+  }
 
   if (updErr) {
     // #3084: o PATCH grava pela MESMA tabela e cai nas MESMAS travas únicas —

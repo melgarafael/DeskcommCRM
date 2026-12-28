@@ -33,13 +33,14 @@ export const dynamic = "force-dynamic";
 
 interface RouteCtx {
   params: Promise<{ id: string }>;
+  revisao?: { org: string; usuario: string; operacao: string; dono: string | null; destino: string };
 }
 
 export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
-  const requestId = randomUUID();
+  const requestId = ctx.revisao?.operacao ?? randomUUID();
   const { id } = await ctx.params;
   const supabase = await createClient();
 
@@ -70,18 +71,23 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     throw err;
   }
 
+  if (ctx.revisao && (ctx.revisao.org !== orgId || ctx.revisao.usuario !== user.id || ctx.revisao.destino !== input.to_user_id)) {
+    return fail("state_conflict", t("Os dados mudaram. Peça uma nova revisão."), 409, { requestId });
+  }
+
   // Destino tem que ser membro ativo agent+ da MESMA org (a RLS de
   // user_organizations só mostra o próprio membership a um agent — por isso o
   // admin client, filtrado pela org resolvida acima).
   if (isServiceRoleConfigured()) {
     const admin = createAdminClient();
-    const { data: member, error: memberErr } = await admin
+    let membros = admin
       .from("user_organizations")
       .select("role")
       .eq("organization_id", orgId)
       .eq("user_id", input.to_user_id)
-      .is("revoked_at", null)
-      .maybeSingle();
+      .is("revoked_at", null);
+    if (ctx.revisao) membros = membros.not("accepted_at", "is", null);
+    const { data: member, error: memberErr } = await membros.maybeSingle();
     if (memberErr) {
       return fail("internal_error", memberErr.message, 500, { requestId });
     }
@@ -109,8 +115,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     p_conversation_id: id,
     p_to_user_id: input.to_user_id,
     p_reason: "transfer",
-    // Imediata (G1-06d): sem optimistic lock — reatribui qualquer que seja o dono atual.
-    p_enforce_expected: false,
+    // A transferência manual é imediata. Na revisão assinada, o dono precisa continuar o mesmo.
+    p_enforce_expected: Boolean(ctx.revisao),
+    ...(ctx.revisao?.dono ? { p_expected_assignee: ctx.revisao.dono } : {}),
   });
 
   if (error) {
@@ -118,6 +125,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   }
   const row = data?.[0];
   if (!row) {
+    if (ctx.revisao) return fail("state_conflict", t("Os dados mudaram. Peça uma nova revisão."), 409, { requestId });
     return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
   }
 

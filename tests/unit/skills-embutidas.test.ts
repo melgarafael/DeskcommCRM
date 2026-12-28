@@ -189,7 +189,7 @@ describe("skills embutidas — cabeçalho no padrão que os cinco CLIs aceitam",
     if (!existsSync(join(raiz, "references"))) return;
     const arquivos = readdirSync(join(raiz, "references"), { recursive: true, withFileTypes: true })
       .filter((d) => d.isFile())
-      .map((d) => relative(raiz, join(d.parentPath, d.name)));
+      .map((d) => relative(raiz, join(d.parentPath, d.name)).replaceAll("\\", "/"));
     expect(arquivos.length, `${nome}: references/ vazia`).toBeGreaterThan(0);
     const orfas = referenciasNaoCitadas(arquivos, readFileSync(join(raiz, "SKILL.md"), "utf8"));
     expect(orfas, `${nome}: referência que o SKILL.md não cita`).toEqual([]);

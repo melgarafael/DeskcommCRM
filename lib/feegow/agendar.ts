@@ -50,11 +50,15 @@ const comprovante = (id: string, protocolo: number, data: string, horario: strin
 
 export async function telefoneDoContato(ctx: McpContext, db: ReturnType<typeof bancoFeegow>) {
   if (!ctx.contatoDoTurno) return null;
+  return telefoneDaFicha(ctx.organizationId, ctx.contatoDoTurno, db);
+}
+
+async function telefoneDaFicha(org: string, contato: string, db: ReturnType<typeof bancoFeegow>) {
   const { data, error } = await db
     .from("contacts")
     .select("phone_number")
-    .eq("organization_id", ctx.organizationId)
-    .eq("id", ctx.contatoDoTurno)
+    .eq("organization_id", org)
+    .eq("id", contato)
     .eq("is_anonymized", false)
     .eq("kind", "person")
     .maybeSingle();
@@ -63,7 +67,8 @@ export async function telefoneDoContato(ctx: McpContext, db: ReturnType<typeof b
   return !error && /^55\d{10,11}$/.test(telefone) ? telefone.slice(2) : null;
 }
 
-async function encaminhar(ctx: McpContext) {
+async function encaminhar(ctx: McpContext | Recepcao) {
+  if ("revisao" in ctx) return revisar;
   if (!ctx.conversaDoTurno || !ctx.contatoDoTurno) return revisar;
   try {
     await guardServiceEffect();
@@ -89,7 +94,7 @@ type Pedido = z.infer<typeof pedidoFeegow>;
 async function localizarOuCadastrar(
   db: ReturnType<typeof bancoFeegow>,
   api: Awaited<ReturnType<typeof apiDaConexao>>,
-  ctx: McpContext,
+  ctx: McpContext | Recepcao,
   pedido: Pedido,
   telefone: string,
 ) {
@@ -129,16 +134,57 @@ async function localizarOuCadastrar(
   return paciente;
 }
 
+// A recepção confirma na janela autenticada. Não há turno, cadastro novo ou handoff.
+type Recepcao = {
+  organizationId: string;
+  requestId: string;
+  revisao: {
+    usuario: string;
+    contato: string;
+    recibo: string;
+    paciente: number;
+    valor: number;
+    unidade: number;
+    fuso: string;
+    permissoes: readonly string[];
+  };
+};
+
+export async function agendarPelaRecepcao(raw: unknown, ctx: Recepcao) {
+  const entrada = pedidoFeegow.safeParse(raw);
+  if (
+    !entrada.success ||
+    !entrada.data.selecao ||
+    entrada.data.novo_paciente ||
+    entrada.data.contact_id !== ctx.revisao.contato
+  )
+    return revisar;
+  return agendar(entrada.data, ctx);
+}
+
 export async function agendarNoFeegow(raw: unknown, ctx: McpContext) {
   const entrada = pedidoFeegow.safeParse(raw);
   if (!entrada.success || entrada.data.contact_id !== ctx.contatoDoTurno) return revisar;
-  const { contact_id, connection_id, data, horario, selecao } = entrada.data;
+  return agendar(entrada.data, ctx);
+}
+
+async function agendar(pedido: Pedido, ctx: McpContext | Recepcao) {
+  const revisao = "revisao" in ctx ? ctx.revisao : undefined;
+  const autorizada = (atual: Awaited<ReturnType<typeof carregarConexao>>) =>
+    !revisao ||
+    (atual?.agenda.agente_pode_consultar &&
+      atual.agenda.unidade_id === revisao.unidade &&
+      atual.agenda.fuso === revisao.fuso &&
+      atual.agenda.agente_profissional_id === pedido.selecao?.profissional_id &&
+      revisao.permissoes.every((p) => atual.agenda.operacoes_catalogo.some((o) => p === o)));
+  const { contact_id, connection_id, data, horario, selecao } = pedido;
   const org = ctx.organizationId;
   const db = bancoFeegow();
   try {
     if (!(await feegowLigado())) return revisar;
     const conexao = await carregarConexao(org, db);
-    if (!conexao?.podeAgendar || conexao.id !== connection_id) return revisar;
+    if (!conexao?.podeAgendar || conexao.id !== connection_id || !autorizada(conexao))
+      return revisar;
     const agenda = z.object(agendaDeLeitura.shape).safeParse({ ...conexao.agenda, ...selecao });
     if (!agenda.success || conexao.agenda.agente_profissional_id !== agenda.data.profissional_id) {
       return {
@@ -165,6 +211,7 @@ export async function agendarNoFeegow(raw: unknown, ctx: McpContext) {
       .maybeSingle();
     if (anterior.error) return encaminhar(ctx);
     if (anterior.data) {
+      if (revisao && anterior.data.id !== revisao.recibo) return outraVaga;
       if (anterior.data.contact_id !== contact_id || anterior.data.connection_id !== connection_id)
         return outraVaga;
       const selecaoAnterior = selecaoAgenda.safeParse(anterior.data.selecao);
@@ -181,32 +228,41 @@ export async function agendarNoFeegow(raw: unknown, ctx: McpContext) {
     }
     const agora = agoraNaClinica(conexao.agenda.fuso);
     if (`${data} ${horario}` <= agora) return outraVaga;
-    if (entrada.data.nascimento > agora.slice(0, 10)) {
+    if (pedido.nascimento > agora.slice(0, 10)) {
       return {
         error: "feegow_nascimento",
         mensagem: "Confira a data de nascimento com o paciente.",
       };
     }
-    const telefone = await telefoneDoContato(ctx, db);
+    const telefone = await telefoneDaFicha(org, contact_id, db);
     if (!telefone) return encaminhar(ctx);
     const api = await apiDaConexao(db, conexao.segredo);
     const valor = selecao
       ? (await conferirSelecaoFeegow(api, agenda.data))?.valor_centavos
       : conexao.agenda.valor_centavos;
     const consulta = agendaSchema.safeParse({ ...agenda.data, valor_centavos: valor });
-    if (!consulta.success) return encaminhar(ctx);
+    if (!consulta.success || (revisao && revisao.valor !== valor)) return encaminhar(ctx);
     const vagas = await api.vagas(agenda.data, data, data);
-    if (!vagas.some((vaga) => vaga.horario === horario)) return outraVaga;
+    if (!vagas.some((vaga) => vaga.horario === horario && (!revisao || vaga.data === data)))
+      return outraVaga;
 
     const atual = await carregarConexao(org, db);
-    if (atual?.id !== connection_id || !atual.podeAgendar) return encaminhar(ctx);
-    const paciente = await localizarOuCadastrar(db, api, ctx, entrada.data, telefone);
-    if (!paciente) return encaminhar(ctx);
+    if (atual?.id !== connection_id || !atual.podeAgendar || !autorizada(atual))
+      return encaminhar(ctx);
+    const paciente = await localizarOuCadastrar(db, api, ctx, pedido, telefone);
+    if (!paciente || (revisao && paciente !== revisao.paciente)) return encaminhar(ctx);
 
     await guardServiceEffect();
     const reserva = await db
       .from("feegow_recibos")
-      .insert({ ...chave, contact_id, connection_id, selecao: selecionada, fuso: agenda.data.fuso })
+      .insert({
+        ...(revisao && { id: revisao.recibo }),
+        ...chave,
+        contact_id,
+        connection_id,
+        selecao: selecionada,
+        fuso: agenda.data.fuso,
+      })
       .select("id")
       .single();
     if (reserva.error || !reserva.data) return encaminhar(ctx);
@@ -246,6 +302,7 @@ export async function agendarNoFeegow(raw: unknown, ctx: McpContext) {
     if (salvo.error || !salvo.data) return encaminhar(ctx);
     await audit({
       action: "feegow.appointment_created",
+      ...(revisao && { actorUserId: revisao.usuario }),
       organizationId: org,
       resourceType: "feegow_receipt",
       resourceId: reciboId,

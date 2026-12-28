@@ -1,5 +1,7 @@
 "use client";
 import { useLayoutEffect, useRef, useState } from "react";
+import { ResumoDoCatalogo, destinoDoCatalogo } from "./ResumoDoCatalogo";
+import { validarArquivo } from "@/lib/assistente-gerencial/catalogo/arquivo-da-inbox";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
@@ -17,9 +19,11 @@ export type Revisao = {
   erro?: string;
 };
 
-function Resumo({ p, fuso }: { p: Passo; fuso: string }) {
+function Resumo({ p, fuso, conferido }: { p: Passo; conferido: boolean; fuso: string }) {
   const t = useT();
   const tagIdioma = useTagDeIdioma();
+  if (p.tipo === "catalogo")
+    return <ResumoDoCatalogo p={p.acao} fuso={fuso} conferido={conferido} />;
   if (p.tipo === "corrigir_vendedor")
     return (
       <>
@@ -193,9 +197,34 @@ export function RevisaoDoPlano({
     [ativa, contexto, encerrado],
   );
   const proximo = passos[conferidos.length];
+  const seletor = useRef<HTMLInputElement>(null);
+  const anexando =
+    !incerto &&
+    proximo?.tipo === "catalogo" &&
+    proximo.acao.tipo === "apoio_inbox" &&
+    proximo.acao.efeito.acao === "arquivo_inbox";
+  async function anexar(plano: Plano, arquivo: File) {
+    const corpo = new FormData();
+    corpo.append("pedido", JSON.stringify({ plano, acao: "confirmar" }));
+    corpo.append("arquivo", arquivo);
+    const res = await fetch("/api/v1/assistente-gerencial/plano", {
+      method: "POST",
+      body: corpo,
+      signal: AbortSignal.timeout(60000),
+    });
+    if (!res.ok)
+      throw Error(t("Não consegui confirmar o resultado. Confira os registros antes de repetir."));
+    return (await res.json()) as { data: Plano };
+  }
   async function confirmar(todos: boolean) {
     if (!ativa || encerrado || envio.current || !proximo) return;
     envio.current = true;
+    const arquivo = anexando ? seletor.current?.files?.[0] : undefined;
+    if (anexando && (!arquivo || !(await validarArquivo(arquivo).catch(() => false)))) {
+      envio.current = false;
+      atualizar({ plano, erro: t("Escolha um PDF, PNG ou JPEG de até 10 MB.") });
+      return;
+    }
     continuidade.current = todos;
     ocupar(true);
     pausar(false);
@@ -206,14 +235,16 @@ export function RevisaoDoPlano({
     try {
       do {
         atualizar({ plano: atual, incerto: true });
-        const { data } = await apiClient.post<{ data: Plano }>(
-          "/api/v1/assistente-gerencial/plano",
-          {
-            plano: atual,
-            acao: incerto ? "conferir" : "confirmar",
-          },
-          { timeoutMs: 60000 },
-        );
+        const { data } = arquivo
+          ? await anexar(atual, arquivo)
+          : await apiClient.post<{ data: Plano }>(
+              "/api/v1/assistente-gerencial/plano",
+              {
+                plano: atual,
+                acao: incerto ? "conferir" : "confirmar",
+              },
+              { timeoutMs: 60000 },
+            );
         if (
           data.dados.id !== atual.dados.id ||
           data.dados.conferidos.length !== atual.dados.conferidos.length + 1
@@ -242,7 +273,7 @@ export function RevisaoDoPlano({
   }
   async function encerrar() {
     if (!ativa || envio.current || encerrado) return;
-    if (passos.length === 1) {
+    if (passos.length === 1 && !plano.dados.catalogo) {
       atualizar({ ...revisao, encerrado: true });
       return;
     }
@@ -314,46 +345,82 @@ export function RevisaoDoPlano({
       <ol className="divide-y divide-border">
         {passos.map((p, i) => (
           <li className="py-2" key={i}>
-            {i + 1}. <Resumo p={p} fuso={fuso} />
+            {i + 1}. <Resumo p={p} fuso={fuso} conferido={!!conferidos[i]} />
+            {conferidos[i]?.avisos?.map((aviso, j) => (
+              <p key={j}>{aviso}</p>
+            ))}
+            {conferidos[i]?.retomada && (
+              <p>
+                {conferidos[i].retomada.avancou ? (
+                  t("Retomada conferida. O acompanhamento já mudou. Consulte o histórico.")
+                ) : (
+                  <>
+                    {t("Retomada conferida. Próxima avaliação")} ·{" "}
+                    {new Date(conferidos[i].retomada.proxima).toLocaleString(tagIdioma)}
+                  </>
+                )}
+              </p>
+            )}
+            {conferidos[i]?.previa && (
+              <div>
+                <strong>
+                  {conferidos[i].previa.bloqueada
+                    ? t("Prévia bloqueada")
+                    : t("Resposta do agente no teste")}
+                </strong>
+                <p className="whitespace-pre-wrap">
+                  {conferidos[i].previa.texto ?? t("O agente não produziu texto.")}
+                </p>
+              </div>
+            )}
+            {conferidos[i]?.arquivo && (
+              <p className="break-all">
+                {t("Referência privada")} · {conferidos[i].arquivo}
+              </p>
+            )}
             {conferidos[i] && (
               <Link
                 className="underline"
                 prefetch={false}
                 href={
-                  p.tipo === "corrigir_vendedor"
-                    ? "/app/pipelines/" + p.prova.funil
-                    : p.tipo === "reservar"
-                      ? "/app/agenda"
-                      : p.tipo === "nota_interna" || p.tipo === "setor_da_conversa"
-                        ? "/app/inbox?id=" + p.id
-                        : p.tipo === "tarefa" && p.responsavel
-                          ? "/app/tasks?assigned_to=" + p.responsavel.id
-                          : p.tipo === "implantacao"
-                            ? caminhoRecurso(p)
-                            : p.tipo === "regra"
-                              ? "/app/webhooks/automacoes/" + p.id
-                              : p.tipo === "negocio"
-                                ? "/app/pipelines/" + p.funil.id
-                                : "/app/tasks?assigned_to=me"
+                  p.tipo === "catalogo"
+                    ? destinoDoCatalogo(p.acao, conferidos[i].id)
+                    : p.tipo === "corrigir_vendedor"
+                      ? "/app/pipelines/" + p.prova.funil
+                      : p.tipo === "reservar"
+                        ? "/app/agenda"
+                        : p.tipo === "nota_interna" || p.tipo === "setor_da_conversa"
+                          ? "/app/inbox?id=" + p.id
+                          : p.tipo === "tarefa" && p.responsavel
+                            ? "/app/tasks?assigned_to=" + p.responsavel.id
+                            : p.tipo === "implantacao"
+                              ? caminhoRecurso(p)
+                              : p.tipo === "regra"
+                                ? "/app/webhooks/automacoes/" + p.id
+                                : p.tipo === "negocio"
+                                  ? "/app/pipelines/" + p.funil.id
+                                  : "/app/tasks?assigned_to=me"
                 }
               >
-                {p.tipo === "corrigir_vendedor"
-                  ? t("Abrir funil")
-                  : p.tipo === "reservar"
-                    ? t("Abrir Agenda")
-                    : p.tipo === "nota_interna" || p.tipo === "setor_da_conversa"
-                      ? t("Abrir conversa")
-                      : p.tipo === "tarefa" && p.responsavel
-                        ? t("Abrir tarefas")
-                        : p.tipo === "implantacao"
-                          ? t("Abrir configuração")
-                          : p.tipo === "regra"
-                            ? p.ativa
-                              ? t("Regra ativa")
-                              : t("Regra pausada")
-                            : p.tipo === "negocio"
-                              ? t("Abrir funil")
-                              : t("Ver minhas tarefas")}{" "}
+                {p.tipo === "catalogo"
+                  ? t("Abrir registro")
+                  : p.tipo === "corrigir_vendedor"
+                    ? t("Abrir funil")
+                    : p.tipo === "reservar"
+                      ? t("Abrir Agenda")
+                      : p.tipo === "nota_interna" || p.tipo === "setor_da_conversa"
+                        ? t("Abrir conversa")
+                        : p.tipo === "tarefa" && p.responsavel
+                          ? t("Abrir tarefas")
+                          : p.tipo === "implantacao"
+                            ? t("Abrir configuração")
+                            : p.tipo === "regra"
+                              ? p.ativa
+                                ? t("Regra ativa")
+                                : t("Regra pausada")
+                              : p.tipo === "negocio"
+                                ? t("Abrir funil")
+                                : t("Ver minhas tarefas")}{" "}
                 · {conferidos[i].id.slice(0, 8)}
               </Link>
             )}
@@ -390,27 +457,60 @@ export function RevisaoDoPlano({
           <p>
             {t("Revisão válida até")} {new Date(vence).toLocaleTimeString(tagIdioma)}.
           </p>
+          {anexando && ativa && (
+            <label>
+              {t("Escolha um PDF, PNG ou JPEG de até 10 MB.")}
+              <input
+                className="block max-w-full"
+                ref={seletor}
+                type="file"
+                accept="application/pdf,image/png,image/jpeg"
+              />
+            </label>
+          )}
           {incerto && <p>{t("Resultado pendente. A consulta não repete a operação.")}</p>}
           {ativa ? (
             <div className="mt-1 flex flex-wrap gap-1">
-              <Button size="sm" className={classe} onClick={() => void confirmar(!incerto)}>
+              <Button
+                size="sm"
+                className={classe}
+                onClick={() => void confirmar(!incerto && !plano.dados.catalogo)}
+              >
                 {incerto
                   ? t("Conferir sem repetir")
-                  : proximo.tipo === "corrigir_vendedor"
-                    ? t("Confirmar vendedor")
-                    : proximo.tipo === "tarefa" && proximo.reposicao
-                      ? t("Confirmar reposição")
-                      : proximo.tipo === "regra"
-                        ? proximo.ativa
-                          ? proximo.tarefa_da_etapa
-                            ? t("Confirmar ativação")
-                            : t("Confirmar reativação")
-                          : t("Confirmar pausa")
-                        : conferidos.length
-                          ? t("Confirmar restantes")
-                          : t("Confirmar plano")}
+                  : proximo.tipo === "catalogo"
+                    ? anexando
+                      ? t("Guardar arquivo sem enviar")
+                      : proximo.acao.tipo === "publicacao"
+                        ? t("Confirmar publicação")
+                        : proximo.acao.tipo === "vinculo_da_regra"
+                          ? t("Confirmar vínculo")
+                          : proximo.acao.tipo === "etiqueta_da_regra"
+                            ? t("Confirmar troca de etiqueta")
+                            : proximo.acao.tipo === "retomada"
+                              ? t("Confirmar retomada")
+                              : proximo.acao.tipo === "agente"
+                                ? proximo.acao.operacao.tipo === "teste"
+                                  ? t("Testar rascunho")
+                                  : t("Salvar instrução no rascunho")
+                                : proximo.acao.tipo === "regra"
+                                  ? t("Confirmar ativação")
+                                  : t("Confirmar este passo")
+                    : proximo.tipo === "corrigir_vendedor"
+                      ? t("Confirmar vendedor")
+                      : proximo.tipo === "tarefa" && proximo.reposicao
+                        ? t("Confirmar reposição")
+                        : proximo.tipo === "regra"
+                          ? proximo.ativa
+                            ? proximo.tarefa_da_etapa
+                              ? t("Confirmar ativação")
+                              : t("Confirmar reativação")
+                            : t("Confirmar pausa")
+                          : conferidos.length
+                            ? t("Confirmar restantes")
+                            : t("Confirmar plano")}
               </Button>
-              {!incerto && passos.length - conferidos.length > 1 && (
+              {!incerto && !plano.dados.catalogo && passos.length - conferidos.length > 1 && (
                 <Button
                   className={classe}
                   variant="secondary"

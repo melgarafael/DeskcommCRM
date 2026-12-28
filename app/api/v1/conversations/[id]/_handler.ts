@@ -483,7 +483,7 @@ export async function fecharConversaHandler(
   supabase: SupabaseClient,
   ctx: CtxDoComando,
   conversationId: string,
-  opcoes: OpcoesEncerramentoSeguro & { devolverAoAutomatico?: boolean } = {},
+  opcoes: OpcoesEncerramentoSeguro & { devolverAoAutomatico?: boolean; semPesquisa?: boolean } = {},
 ): Promise<ResultadoDoFechamento> {
   const conv = await lerConversa(supabase, ctx, conversationId);
 
@@ -530,10 +530,14 @@ export async function fecharConversaHandler(
       requestId: ctx.requestId,
       metadata: {
         safe_close: true,
+        ...(opcoes.semPesquisa ? { sem_pesquisa: true } : {}),
         ...(opcoes.idempotencyKey ? { idempotency_key: opcoes.idempotencyKey } : {}),
       },
     });
 
+    // A revisão interna não autoriza contato com o cliente. Não expor esta opção no corpo HTTP.
+    if (opcoes.semPesquisa)
+      return { conversation: resultado.conversation, devolucao: null, already_closed: false, idempotent_replay: false };
     const pesquisa = await pedirSatisfacaoAoEncerrar(createAdminClient(), {
       organizationId: conv.organization_id,
       conversationId,

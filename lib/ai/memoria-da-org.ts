@@ -22,6 +22,7 @@ export async function publicarMemoriaDaOrg(
   orgId: string,
   userId: string | null,
   content: string,
+  opcoes?: { somentePrimeiraVersao: boolean },
 ): Promise<ResultadoDaPublicacao> {
   const { data: maxRow } = await admin
     .from("org_memory_versions")
@@ -33,7 +34,16 @@ export async function publicarMemoriaDaOrg(
 
   // ponytail: select-max + insert não é atômico sob publicação concorrente;
   // publicação é admin-only pela tela. Se virar concorrente, advisory lock por org.
-  const nextVersion = ((maxRow?.version_number as number | null) ?? 0) + 1;
+  if (opcoes?.somentePrimeiraVersao && maxRow) {
+    return {
+      ok: false,
+      erro: "versao",
+      mensagem: "A empresa já tem regras. Revise a memória da organização.",
+    };
+  }
+  const nextVersion = opcoes?.somentePrimeiraVersao
+    ? 1
+    : ((maxRow?.version_number as number | null) ?? 0) + 1;
 
   const { data: ver, error: verErr } = await admin
     .from("org_memory_versions")
@@ -49,10 +59,15 @@ export async function publicarMemoriaDaOrg(
     return { ok: false, erro: "versao", mensagem: verErr?.message ?? "insert_sem_id" };
   }
 
-  const { error: ptrErr } = await admin.from("org_memory_pointers").upsert(
-    { organization_id: orgId, version_id: ver.id, updated_at: new Date().toISOString() },
-    { onConflict: "organization_id" },
-  );
+  const ponteiro = {
+    organization_id: orgId,
+    version_id: ver.id,
+    updated_at: new Date().toISOString(),
+  };
+  const ponteiros = admin.from("org_memory_pointers");
+  const { error: ptrErr } = opcoes?.somentePrimeiraVersao
+    ? await ponteiros.insert(ponteiro)
+    : await ponteiros.upsert(ponteiro, { onConflict: "organization_id" });
   if (ptrErr) {
     // A versão ficou gravada e o ponteiro não moveu: o conteúdo existe, mas o
     // agente segue lendo o anterior. Quem chama precisa saber a diferença —

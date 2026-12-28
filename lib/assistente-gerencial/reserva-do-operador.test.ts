@@ -1,20 +1,18 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import { vi, expect, it, beforeEach } from "vitest";
-import { agendaAuthority } from "@/lib/amigo/agenda";
+import { horariosLivresDaOrg } from "@/lib/agenda/consulta";
 import { marcarAgendamentoHandler } from "@/app/api/v1/agenda/agendamentos/_handler";
 import { GET } from "@/app/api/v1/agenda/pessoas/route";
 import { requireRole } from "@/lib/auth/require-role";
-import { gradeConferida } from "./grade-do-operador";
 import { prepararReserva, gravarReserva, revisarReserva } from "./reserva-do-operador";
 import type { ContextoPlano } from "./preparar-plano";
 vi.mock("@/lib/env", () => ({ env: { AI_CRED_AES_KEY: Buffer.alloc(32, 3).toString("base64") } }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
-vi.mock("@/lib/amigo/agenda", () => ({ agendaAuthority: vi.fn() }));
+vi.mock("@/lib/agenda/consulta", () => ({ horariosLivresDaOrg: vi.fn() }));
 vi.mock("@/app/api/v1/agenda/agendamentos/_handler", () => ({ marcarAgendamentoHandler: vi.fn() }));
 vi.mock("@/app/api/v1/agenda/pessoas/route", () => ({ GET: vi.fn() }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
-vi.mock("./grade-do-operador", () => ({ gradeConferida: vi.fn() }));
 vi.mock("./recibo-do-operador", () => ({ reciboDaOperacao: vi.fn() }));
 const org = randomUUID(),
   usuario = randomUUID(),
@@ -51,6 +49,16 @@ const c = {
       t === "calendar_event_types" ? q : { ...q, throwOnError: async () => ({ data: [] }) },
   },
 } as unknown as ContextoPlano;
+const livre = {
+  ok: true as const,
+  slots: [{ inicio: new Date(inicio), fim: new Date(fim) }],
+  fusoDaRegra: "America/Sao_Paulo",
+  publicouHorarios: true,
+  fusoSuposto: false,
+  agendaExternaNuncaLida: false,
+  googleCoberturaParcial: false,
+  fontesDefasadas: [],
+};
 const preparar = () => prepararReserva(c, contato, "Visita", null, inicio);
 beforeEach(() => {
   vi.clearAllMocks();
@@ -60,14 +68,10 @@ beforeEach(() => {
     user: { id: usuario },
     org: { orgId: org, role: "manager" },
   } as never);
-  vi.mocked(agendaAuthority).mockResolvedValue({ provider: "local" } as never);
   vi.mocked(GET).mockImplementation(
     async () => Response.json({ data: [{ display_label: "Maria", user_id: dono }] }) as never,
   );
-  vi.mocked(gradeConferida).mockResolvedValue({
-    slots: [{ inicio: new Date(inicio), fim: new Date(fim) }],
-    fusoDaRegra: "America/Sao_Paulo",
-  } as never);
+  vi.mocked(horariosLivresDaOrg).mockResolvedValue(livre);
 });
 it("reserva só a vaga conferida, respeitando a necessidade de confirmação e o responsável", async () => {
   const p = await preparar(),
@@ -95,7 +99,7 @@ it("reserva só a vaga conferida, respeitando a necessidade de confirmação e o
 it("bloqueia vaga perdida ou tipo alterado antes de gravar", async () => {
   const p = await preparar(),
     antes = vi.fn();
-  vi.mocked(gradeConferida).mockResolvedValueOnce({ slots: [] } as never);
+  vi.mocked(horariosLivresDaOrg).mockResolvedValueOnce({ ...livre, slots: [] });
   await expect(gravarReserva(c, p, antes)).rejects.toThrow(/livre/);
   q.throwOnError.mockResolvedValueOnce({ data: [{ ...tipo, updated_at: "2098-12-01T12:00:00Z" }] });
   await expect(revisarReserva(c, p)).rejects.toThrow(/mudaram/);
@@ -103,8 +107,25 @@ it("bloqueia vaga perdida ou tipo alterado antes de gravar", async () => {
   expect(marcarAgendamentoHandler).not.toHaveBeenCalled();
 });
 it("não usa integrações externas, compromissos com lembrete ou agendamentos de serviço", async () => {
-  vi.mocked(agendaAuthority).mockResolvedValueOnce({ provider: "externo" } as never);
-  await expect(preparar()).rejects.toThrow(/Agenda/);
+  const p = await preparar();
+  const antes = vi.fn();
+  for (const codigo of [
+    "amigo_context_required",
+    "feegow_context_required",
+    "erro_interno",
+  ] as const) {
+    const recusa = {
+      ok: false as const,
+      codigo,
+      motivoParaOperador: "Confira a Agenda responsável.",
+      motivoParaCliente: "Não ofereça horários.",
+    };
+    vi.mocked(horariosLivresDaOrg).mockResolvedValueOnce(recusa);
+    await expect(preparar()).rejects.toThrow(/Agenda/);
+    vi.mocked(horariosLivresDaOrg).mockResolvedValueOnce(recusa);
+    await expect(gravarReserva(c, p, antes)).rejects.toThrow(/Agenda/);
+  }
+  expect(antes).not.toHaveBeenCalled();
   for (const k of [
     { reminder_enabled: true },
     { service_enabled: true },

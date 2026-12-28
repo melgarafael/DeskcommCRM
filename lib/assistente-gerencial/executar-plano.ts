@@ -45,6 +45,7 @@ async function verificar(
   p: Passo,
   id: string,
 ): Promise<ReciboDoPasso> {
+  if (p.tipo === "catalogo") throw new Impedimento(mudou);
   if (p.tipo === "corrigir_vendedor") {
     const { conferirVendedor } = await import("./correcao-da-tarefa");
     return conferirVendedor(c, p);
@@ -125,6 +126,7 @@ async function executar(
   confirmado: boolean,
   origem: string,
 ) {
+  if (p.tipo === "catalogo") throw new Impedimento(mudou);
   if (p.tipo === "corrigir_vendedor") {
     if (confirmado) {
       const { atribuirVendedor } = await import("./correcao-da-tarefa");
@@ -252,9 +254,7 @@ async function executar(
 async function conferirProgresso(c: ContextoPlano, d: DadosDoPlano) {
   if (d.publico) {
     const contatos = new Map(
-      d.passos.flatMap((p) =>
-        p.tipo === "regra" || p.tipo === "implantacao" ? [] : [[p.contato.id, p.contato] as const],
-      ),
+      d.passos.flatMap((p) => (!("contato" in p) ? [] : [[p.contato.id, p.contato] as const])),
     );
     mesmo(await selecionar(c, d.publico, d.fuso), [...contatos.values()]);
   }
@@ -272,9 +272,14 @@ export async function revisarPendentes(
   incerto: boolean,
   renovar = false,
 ) {
+  if (d.catalogo) {
+    const { revisarCatalogo } = await import("./catalogo/integrar");
+    return revisarCatalogo(c, d, incerto, renovar);
+  }
   const passos = [...d.passos];
   await conferirProgresso(c, d);
   for (const [i, p] of d.passos.slice(d.conferidos.length).entries()) {
+    if (p.tipo === "catalogo") throw new Impedimento(mudou);
     const indice = d.conferidos.length + i;
     if (p.tipo === "implantacao") {
       const { revisarRecurso } = await import("./reler-implantacao");
@@ -323,6 +328,10 @@ export async function avancar(
   confirmado: boolean,
   origem: string,
 ) {
+  if (d.catalogo) {
+    const { executarCatalogo } = await import("./catalogo/integrar");
+    return executarCatalogo(c, d, confirmado, origem);
+  }
   let podeTerGravado = !confirmado;
   try {
     await conferirProgresso(c, d);

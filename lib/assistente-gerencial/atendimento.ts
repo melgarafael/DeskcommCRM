@@ -8,14 +8,16 @@ export async function rastrearAtendimento(
   orgId: string,
   conversaId: string,
   podeLerExecucoes: boolean,
+  consultarRotina?: (mensagem: string, contato: string) => Promise<unknown>,
 ) {
   try {
     const cabecalho = await db
       .from("conversations")
-      .select("channel,contacts:contact_id!inner(is_personal)")
+      .select("channel,contact_id,contacts:contact_id!inner(is_personal,organization_id)")
       .eq("id", conversaId)
       .eq("organization_id", orgId)
       .eq("contacts.is_personal", false)
+      .eq("contacts.organization_id", orgId)
       .maybeSingle();
     if (cabecalho.error) return { estado: "consulta_indisponivel" };
     const conversa = cabecalho.data;
@@ -37,7 +39,13 @@ export async function rastrearAtendimento(
     const base = { canal: conversa.channel };
     if (entrada.error) return { ...base, estado: "leitura_da_entrada_indisponivel" };
     if (!entrada.data) return { ...base, estado: "sem_entrada_registrada" };
-    const recebido = { ...base, entrada_em: entrada.data.sent_at };
+    const rotina =
+      consultarRotina && conversa.contact_id
+        ? await consultarRotina(entrada.data.id, conversa.contact_id).catch(() => ({
+            estado: "consulta_indisponivel",
+          }))
+        : undefined;
+    const recebido = { ...base, entrada_em: entrada.data.sent_at, ...(rotina ? { rotina } : {}) };
     if (!podeLerExecucoes) return { ...recebido, estado: "execucao_com_acesso_restrito" };
     const run = await db
       .from("ai_agent_runs")

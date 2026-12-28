@@ -1,3 +1,7 @@
+import {
+  limiteArquivo,
+  validarArquivo,
+} from "@/lib/assistente-gerencial/catalogo/arquivo-da-inbox";
 import { randomUUID } from "node:crypto";
 import { ok } from "@/lib/api/wrappers";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
@@ -24,9 +28,30 @@ export async function POST(req: Request) {
   const fail = falhaDoAssistente(idioma);
   if (req.headers.has("authorization") || !(await assistenteHabilitado(org)))
     return fail("not_found", "O assistente está desligado nesta empresa.", 404, { requestId });
-  const corpo = await lerCorpoComTeto(req, 60000, { requestId, idioma });
+  const multipart = /^multipart\/form-data;/i.test(req.headers.get("content-type") ?? "");
+  const corpo = await lerCorpoComTeto(req, multipart ? limiteArquivo + 65536 : 60000, {
+    requestId,
+    idioma,
+  });
   if (!corpo.ok) return corpo.response;
-  const entrada = confirmacaoDePasso.safeParse(await corpo.corpo.json().catch(() => null));
+  const partes = multipart ? await corpo.corpo.formData().catch(() => null) : null;
+  const pedido = partes?.get("pedido");
+  const arquivo = partes?.get("arquivo");
+  if (
+    multipart &&
+    (!partes ||
+      [...partes.keys()].length !== 2 ||
+      typeof pedido !== "string" ||
+      Buffer.byteLength(pedido) > 60000 ||
+      !arquivo ||
+      typeof arquivo === "string")
+  )
+    return fail("validation_failed", "Dados inválidos.", 422, { requestId });
+  const entrada = confirmacaoDePasso.safeParse(
+    await (typeof pedido === "string" ? new Response(pedido) : corpo.corpo)
+      .json()
+      .catch(() => null),
+  );
   if (!entrada.success) return fail("validation_failed", "Dados inválidos.", 422, { requestId });
   const { plano, acao } = entrada.data;
   try {
@@ -40,8 +65,26 @@ export async function POST(req: Request) {
         { requestId },
       );
     // A rota nativa audita cada efeito com a sessão e o recurso próprios.
-    const c = { org, usuario, requestId, db: await createClient() };
-    const persistir = plano.dados.passos.length > 1;
+    const passo = plano.dados.passos[plano.dados.conferidos.length];
+    const atual = passo?.tipo === "catalogo" ? passo.acao : null;
+    const anexando =
+      acao === "confirmar" &&
+      atual?.tipo === "apoio_inbox" &&
+      atual.efeito.acao === "arquivo_inbox";
+    const documento = arquivo && typeof arquivo !== "string" ? arquivo : undefined;
+    if (anexando !== multipart || (documento && !(await validarArquivo(documento))))
+      return fail("validation_failed", "Escolha um PDF, PNG ou JPEG de até 10 MB.", 422, {
+        requestId,
+      });
+    const c = {
+      org,
+      usuario,
+      requestId,
+      db: await createClient(),
+      ...(documento && { arquivo: documento }),
+    };
+
+    const persistir = !!plano.dados.catalogo || plano.dados.passos.length > 1;
     if (acao === "encerrar") {
       if (persistir) await cancelarPlano(c, plano.dados.id, plano);
       return ok({ encerrado: true }, { requestId });

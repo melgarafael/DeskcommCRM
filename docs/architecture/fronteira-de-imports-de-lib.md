@@ -54,6 +54,8 @@ mover/reexportar fica para a limpeza do passivo, fora desta fatia.
 |---|---|---|
 | `lib/agent-engine/agent/feriado-nacional.ts` | `propostas` | utilitário de data no fuso (`data-no-fuso`) |
 | `lib/agent-engine/agent/org-memory.ts` | `propostas` | utilitário de data no fuso (`data-no-fuso`) |
+| `lib/assistente-gerencial/catalogo/cadastro-comercial.ts` | `crm-b2b` | normalizador puro de CNPJ usado para confrontar o cadastro comercial |
+| `lib/assistente-gerencial/catalogo/configuracao-de-ia.ts` | `propostas` | data no fuso da organização para validar a vigência das memórias |
 | `lib/automation/resumo-para-a-equipe.ts` | `propostas` | utilitário de moeda (`formatarMoeda`, `propostas/moeda`) |
 | `lib/contacts/diagnostico-do-contato.ts` | `crm-b2b` | normalizador puro de CNPJ (`crm-b2b/normalize`) |
 | `lib/conversoes/historico.ts` | `propostas` | utilitário de data no fuso (`data-no-fuso`) |
@@ -68,6 +70,16 @@ O núcleo conhece o contrato/porta do módulo para chamá-lo quando o módulo es
 
 | arquivo | pasta | motivo |
 |---|---|---|
+| `lib/assistente-gerencial/catalogo/agenda-clinica.ts` | `amigo` | valida permissões da conexão e horários pelo contrato nativo da agenda |
+| `lib/assistente-gerencial/catalogo/agenda-clinica.ts` | `feegow` | consulta horários pela conexão habilitada da organização |
+| `lib/assistente-gerencial/catalogo/alteracao-amigo.ts` | `amigo` | usa o serviço e o diário de operações do módulo para evitar repetição |
+| `lib/assistente-gerencial/catalogo/leituras-da-clinica.ts` | `amigo` | reutiliza os esquemas de resposta e o serviço da clínica conectada |
+| `lib/assistente-gerencial/catalogo/leituras-da-clinica.ts` | `feegow` | valida a seleção e o horário local da clínica conectada |
+| `lib/assistente-gerencial/catalogo/modelo-da-proposta.ts` | `propostas` | resolve o modelo ativo da empresa e as variáveis do documento antes de preparar o rascunho |
+| `lib/assistente-gerencial/catalogo/modulos-do-operador.ts` | `hotelaria` | verifica a ativação e valida a oferta de quarto com o esquema de Hotelaria |
+| `lib/assistente-gerencial/catalogo/paciente-da-clinica.ts` | `amigo` | consulta o vínculo do paciente pelo serviço da clínica conectada |
+| `lib/assistente-gerencial/catalogo/reserva-clinica.ts` | `amigo` | revalida o horário e registra a reserva no serviço da conexão |
+| `lib/assistente-gerencial/catalogo/reserva-clinica.ts` | `feegow` | revalida o horário e registra a reserva no serviço da conexão |
 | `lib/agenda/consulta.ts` | `amigo` | a consulta reconhece o provedor externo (`amigo/agenda`) ao escolher o caminho da agenda |
 | `lib/agent-engine/agent/estadia-do-contato.ts` | `hotelaria` | o turno lê a estadia vigente (`hotelaria/contexto-do-motor`) como contexto do contato |
 | `lib/auth/provision.ts` | `cobranca` | o provisionamento atribui indicação e lê a intenção do cadastro (`cobranca/indicacao`, `cobranca/contratacao`) |

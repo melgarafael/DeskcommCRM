@@ -157,3 +157,45 @@ Em outra empresa temporária, o consumidor de automações processou três mudan
 No navegador, a [atribuição em 1280 px](../../evidence/conversa-do-operador/diagnostico-vendedor-1280.png) chegou ao [negócio conferido](../../evidence/conversa-do-operador/diagnostico-vendedor-conferido-1280.png). A [reposição em 375 px](../../evidence/conversa-do-operador/diagnostico-reposicao-375.png) chegou à [tarefa conferida](../../evidence/conversa-do-operador/diagnostico-reposicao-conferida-375.png). Os cliques passaram pelos handlers reais em um processo de teste com sessão de uma empresa descartável. A resposta do modelo foi simulada para selecionar as ferramentas. A prova mede a revisão, as permissões e a gravação no banco de teste. A interpretação pelo provedor ainda precisa de validação.
 
 Em outro ensaio com empresa temporária, o serviço nativo de movimentação do funil emitiu os eventos. A fila consumiu as mudanças para três negócios. O caso fora da etapa ficou de fora. O caso sem vendedor teve atribuição e reposição em revisões distintas. Ao sair e voltar à etapa, o mesmo negócio recebeu uma única tarefa automática além da reposição. O diagnóstico confirmou a tarefa pelo recibo da nova execução. A troca de contexto de empresa ou de usuário, a proposta adulterada e a revisão desatualizada foram recusadas.
+
+## Operações por área
+
+O [catálogo do operador](catalogo-do-operador.md) descreve consultas, revisões, comprovantes e testes por área.
+
+## Contexto da conversa geral
+
+[Recursos da conversa](../../lib/assistente-gerencial/recursos-da-conversa.ts) usa a
+descoberta de ferramentas do SDK. O servidor monta o conjunto autorizado em cada pedido.
+A IA recebe de início os esquemas das operações frequentes e uma lista dos nomes restantes.
+Pode abrir vários nomes em conjunto ou ampliar a seleção depois de uma consulta.
+Cada ferramenta nova entra nessa lista automaticamente. Reserve a lista imediata para
+operações frequentes e pequenas. Ponha instruções específicas na descrição da ferramenta.
+
+A escolha cabe ao modelo. A busca recebe nomes exatos e o SDK restringe os resultados ao
+conjunto daquela geração. O chat não analisa palavras-chave da mensagem para conceder
+acesso. A descoberta não lê registros, não comprova uma ação e não abre permissões.
+Os esquemas, verificações de acesso e confirmações da revisão continuam no caminho original.
+A lista aberta expira a cada geração. O histórico da conversa e o progresso salvo seguem
+seus prazos próprios. Painéis dos editores, Studio e atendimento automático usam seus
+conjuntos originais.
+
+O turno tem no máximo seis passos, incluindo a descoberta. Para decidir se uma consulta
+já teve oportunidade de produzir uma revisão, desconte apenas passos exclusivos de busca.
+Consultas em paralelo com a busca contam. Se precisar de uma síntese final sem ferramentas,
+a rota conserva a chamada independente com as leituras saneadas.
+
+Para medir, repita os mesmos pedidos com a mesma conta de laboratório, modelo e estado
+inicial. Compare os totais de entrada e saída de todas as chamadas de conversa, incluindo
+sínteses, e confira se as propostas e os resultados persistidos são equivalentes.
+Uma busca pode acrescentar um passo ao diálogo com o provedor. Tokens de entrada, de
+saída, latência e valor cobrado são medidas distintas.
+
+### Simulação de mudança de etapa
+
+O [ensaio da regra](../../lib/assistente-gerencial/catalogo/ensaio-da-regra.ts) reconhece a
+mudança de etapa que inicia diretamente um acompanhamento. A leitura de funil e etapa usa o
+mesmo recorte validado da regra de tarefa e confere as permissões de cada recurso. Compara
+o destino indicado com outra etapa e outro funil. Quando há etiqueta exigida, compara também
+o caso sem ela. A prévia distingue rascunho e versão ativa, mostra se há pausa e calcula a
+primeira espera fixa quando possível. Filtros desconhecidos continuam sem previsão. O ensaio
+não ativa a regra, não cria inscrição e não envia mensagens.

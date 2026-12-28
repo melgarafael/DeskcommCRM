@@ -60,16 +60,19 @@ function ehAcao(valor: string): valor is Acao {
 
 export async function POST(
   req: NextRequest,
-  ctx: { params: Promise<{ id: string; acao: string }> },
+  ctx: { params: Promise<{ id: string; acao: string }>; revisao?: { empresa: string; usuario: string; operacao: string; versao: string } },
 ): Promise<Response> {
   const negado = await requireSupportWrite();
   if (negado) return negado;
 
-  const requestId = randomUUID();
+  const requestId = ctx.revisao?.operacao ?? randomUUID();
   const authz = await requireRole("manager", { requestId, resource: "campaigns" });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { id, acao } = await ctx.params;
+
+  if (ctx.revisao && (ctx.revisao.empresa !== authz.org.orgId || ctx.revisao.usuario !== authz.user.id || !["preparar","iniciar"].includes(acao)))
+    return fail("conflict", t("Os dados mudaram. Peça uma nova revisão."), 409, { requestId });
 
   if (!ehAcao(acao)) {
     return fail("not_found", t("Ação de campanha desconhecida."), 404, { requestId });
@@ -92,13 +95,13 @@ export async function POST(
 
   switch (acao) {
     case "preparar": {
-      desfecho = await prepararAcao(admin, campanha, agora);
+      desfecho = await prepararAcao(admin, campanha, agora, ...(ctx.revisao ? [ctx.revisao.versao] : []));
       acaoAuditada = "campaign.prepared";
       break;
     }
     case "iniciar":
     case "retomar": {
-      const r = await iniciarAcao(admin, campanha, agora);
+      const r = await iniciarAcao(admin, campanha, agora, ...(ctx.revisao ? [ctx.revisao.versao] : []));
       desfecho = r;
       acaoAuditada = r.ok && r.retomada ? "campaign.resumed" : "campaign.started";
       break;
@@ -168,7 +171,7 @@ export async function POST(
   }
 
   if (acaoAuditada) {
-    void audit({
+    const registro = audit({
       action: acaoAuditada,
       actorUserId: authz.user.id,
       organizationId: authz.org.orgId,
@@ -179,6 +182,8 @@ export async function POST(
       // mandou isso, e quando?".
       metadata: { ...extra, ...semOk(desfecho) },
     });
+    // A revisão assinada relê este recibo antes de informar o resultado.
+    if (ctx.revisao) await registro;
   }
 
   return ok(semOk(desfecho), { requestId });

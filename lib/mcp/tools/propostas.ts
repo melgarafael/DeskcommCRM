@@ -443,45 +443,53 @@ export const crmPrepararProposta: McpToolDefinition<typeof prepararPropostaInput
     "perguntar ao cliente (as 7 categorias do briefing) e — com um modelo — quais campos ele " +
     "pede. Chame antes de rascunhar; nunca cria nada.",
   inputSchema: prepararPropostaInputShape,
-  handler: async (input, ctx: McpContext) => {
-    if (!(await capacidadesDaOrganizacao(ctx.supabase, ctx.organizationId)).includes("propostas")) {
-      return { error: "Propostas estão desligadas nesta organização." };
-    }
-    const ativos = await listarModelosAtivos(ctx.supabase, ctx.organizationId);
-    const resposta = {
-      modelos: ativos.map((m) => ({ slug: m.slug, nome: m.nome, origem: m.origem })),
-      categorias: CATEGORIAS_DO_BRIEFING.map((c) => ({ chave: c.chave, rotulo: c.rotulo, orientacao: c.orientacao })),
-      instrucao:
-        "Pergunte ao cliente, com as suas palavras e no contexto do pedido, o que faltar destas " +
-        "categorias; 'cliente não sabe' e 'não se aplica' são respostas válidas. Antes de rascunhar, " +
-        "mostre um resumo e peça confirmação; 'certo' com informação nova NÃO é confirmação — " +
-        "ajuste o resumo e peça de novo.",
+  handler: (input, ctx) => consultarModeloDeProposta(input, ctx),
+};
+
+export async function consultarModeloDeProposta(
+  input: { template_slug?: string },
+  ctx: Pick<McpContext, "organizationId" | "supabase">,
+  // A sessão não lê platform_config. O cliente da instalação serve apenas
+  // para verificar a disponibilidade. Os modelos continuam sob a sessão.
+  dbDaInstalacao = ctx.supabase,
+) {
+  if (!(await capacidadesDaOrganizacao(dbDaInstalacao, ctx.organizationId)).includes("propostas")) {
+    return { error: "Propostas estão desligadas nesta organização." };
+  }
+  const ativos = await listarModelosAtivos(ctx.supabase, ctx.organizationId);
+  const resposta = {
+    modelos: ativos.map((m) => ({ slug: m.slug, nome: m.nome, origem: m.origem })),
+    categorias: CATEGORIAS_DO_BRIEFING.map((c) => ({ chave: c.chave, rotulo: c.rotulo, orientacao: c.orientacao })),
+    instrucao:
+      "Pergunte ao cliente, com as suas palavras e no contexto do pedido, o que faltar destas " +
+      "categorias; 'cliente não sabe' e 'não se aplica' são respostas válidas. Antes de rascunhar, " +
+      "mostre um resumo e peça confirmação; 'certo' com informação nova NÃO é confirmação — " +
+      "ajuste o resumo e peça de novo.",
+  };
+  if (input.template_slug === undefined) return resposta;
+  if (!ativos.some((m) => m.slug === input.template_slug)) {
+    return {
+      error: `Modelo "${input.template_slug}" não existe nesta organização. Escolha um de modelos_validos.`,
+      modelos_validos: ativos.map((m) => ({ slug: m.slug, nome: m.nome })),
     };
-    if (input.template_slug === undefined) return resposta;
-    if (!ativos.some((m) => m.slug === input.template_slug)) {
-      return {
-        error: `Modelo "${input.template_slug}" não existe nesta organização. Escolha um de modelos_validos.`,
-        modelos_validos: ativos.map((m) => ({ slug: m.slug, nome: m.nome })),
-      };
-    }
-    const modelo = await resolverModelo(ctx.supabase, ctx.organizationId, input.template_slug);
-    if (!modelo) {
-      return {
-        error: `Modelo "${input.template_slug}" não existe nesta organização. Escolha um de modelos_validos.`,
-        modelos_validos: ativos.map((m) => ({ slug: m.slug, nome: m.nome })),
-      };
-    }
-    const vistos = new Set<string>();
-    const caminhos: string[] = [];
-    for (const secao of modelo.sections) {
-      for (const texto of [secao.title, secao.body]) {
-        for (const caminho of extrairVariaveis(texto ?? "")) {
-          if (vistos.has(caminho) || variavelCalculadaPeloSistema(caminho)) continue;
-          vistos.add(caminho);
-          caminhos.push(caminho);
-        }
+  }
+  const modelo = await resolverModelo(ctx.supabase, ctx.organizationId, input.template_slug);
+  if (!modelo) {
+    return {
+      error: `Modelo "${input.template_slug}" não existe nesta organização. Escolha um de modelos_validos.`,
+      modelos_validos: ativos.map((m) => ({ slug: m.slug, nome: m.nome })),
+    };
+  }
+  const vistos = new Set<string>();
+  const caminhos: string[] = [];
+  for (const secao of modelo.sections) {
+    for (const texto of [secao.title, secao.body]) {
+      for (const caminho of extrairVariaveis(texto ?? "")) {
+        if (vistos.has(caminho) || variavelCalculadaPeloSistema(caminho)) continue;
+        vistos.add(caminho);
+        caminhos.push(caminho);
       }
     }
-    return { ...resposta, campos_do_modelo: caminhos.map((caminho) => rotuloDaVariavel(caminho)) };
-  },
-};
+  }
+  return { ...resposta, campos_do_modelo: caminhos.map((caminho) => rotuloDaVariavel(caminho)) };
+}

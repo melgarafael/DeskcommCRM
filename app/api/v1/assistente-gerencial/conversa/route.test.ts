@@ -12,8 +12,12 @@ import { rastrearAtendimento } from "@/lib/assistente-gerencial/atendimento";
 import { requireRole } from "@/lib/auth/require-role";
 import { responderComIaDaEmpresa } from "@/lib/assistente-gerencial/modelo";
 
-vi.mock("@/lib/assistente-gerencial/preparar-implantacao", () => ({ prepararImplantacao: vi.fn() }));
-vi.mock("@/lib/assistente-gerencial/revisoes-da-conversa",()=>({consultarRevisoesDaConversa:vi.fn()}));
+vi.mock("@/lib/assistente-gerencial/preparar-implantacao", () => ({
+  prepararImplantacao: vi.fn(),
+}));
+vi.mock("@/lib/assistente-gerencial/revisoes-da-conversa", () => ({
+  consultarRevisoesDaConversa: vi.fn(),
+}));
 vi.mock("@/lib/assistente-gerencial/investigar", async (original) => ({
   ...(await original<typeof Investigacao>()),
   investigar: vi.fn(),
@@ -225,11 +229,30 @@ it.each(["O robô ficou quieto depois da Júlia", "Tava atendendo e de repente p
       expect(params.messages).toEqual([{ role: "user", content: relato }]);
       expect(Object.keys(params.tools ?? {}).sort()).toEqual([
         "conferir_lembrete",
+        "conferir_rotina",
+        "consultar_agenda_e_canais",
+        "consultar_atendimento",
+        "consultar_clinica",
+        "consultar_comercial",
+        "consultar_configuracao_de_ia",
+        "consultar_fila",
+        "consultar_gestao_da_empresa",
         "consultar_implantacao",
         "consultar_manual",
+        "consultar_modulo",
+        "consultar_nome_de_preferencia",
         "consultar_operacao",
+        "consultar_operacao_ia",
+        "consultar_oportunidade",
+        "consultar_registro_comercial",
         "consultar_revisoes_salvas",
+        "consultar_rotina_do_negocio",
+        "consultar_tarefas_da_equipe",
+        "consultar_venda",
+        "descobrir_operacoes",
         "diagnosticar_tarefa_da_regra",
+        "ensaiar_followup",
+        "ensaiar_rotina",
         "investigar_operacao",
         "perguntar_ao_operador",
         "rastrear_atendimento",
@@ -332,22 +355,38 @@ it("não apresenta só a última de duas tarefas pedidas em paralelo", async () 
   expect(data).not.toHaveProperty("tarefa");
   expect(data).not.toHaveProperty("plano");
 });
-it.each(["conversar","orientar"])("retoma sem executar e só devolve contagens ao modelo em %s", async modo=>{
-const abrir=modo==="conversar"
-const resumo={revisoes_abertas:1,revisoes_concluidas:0}
-const plano={dados:{id,org,usuario},assinatura:"privado"}
-vi.mocked(consultarRevisoesDaConversa).mockResolvedValueOnce({resumo,...(abrir && {recuperada:{plano,incerto:true,alterados:[2]}})} as never)
-vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async(params)=>{
- const executar=params.tools?.consultar_revisoes_salvas?.execute
- if(!executar)throw Error("Faltou consultar revisões")
- expect(await executar({acao:"abrir_unica"},{toolCallId:"retomar",messages:[],context:{}})).toEqual(resumo)
- return {result:{text:"Uma revisão pendente."}} as never
-})
-const {data}=await (await pedir({modo,mensagens:[{role:"user",content:"Quero continuar de onde parei"}]})).json()
-expect(consultarRevisoesDaConversa).toHaveBeenCalledWith(expect.objectContaining({org,usuario}),abrir)
-expect(data.plano).toEqual(abrir?plano:undefined)
-expect(data.revisao_recuperada).toEqual(abrir?{incerto:true,alterados:[2]}:undefined)
-})
+it.each(["conversar", "orientar"])(
+  "retoma sem executar e só devolve contagens ao modelo em %s",
+  async (modo) => {
+    const abrir = modo === "conversar";
+    const resumo = { revisoes_abertas: 1, revisoes_concluidas: 0 };
+    const plano = { dados: { id, org, usuario }, assinatura: "privado" };
+    vi.mocked(consultarRevisoesDaConversa).mockResolvedValueOnce({
+      resumo,
+      ...(abrir && { recuperada: { plano, incerto: true, alterados: [2] } }),
+    } as never);
+    vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async (params) => {
+      const executar = params.tools?.consultar_revisoes_salvas?.execute;
+      if (!executar) throw Error("Faltou consultar revisões");
+      expect(
+        await executar(
+          { acao: "abrir_unica" },
+          { toolCallId: "retomar", messages: [], context: {} },
+        ),
+      ).toEqual(resumo);
+      return { result: { text: "Uma revisão pendente." } } as never;
+    });
+    const { data } = await (
+      await pedir({ modo, mensagens: [{ role: "user", content: "Quero continuar de onde parei" }] })
+    ).json();
+    expect(consultarRevisoesDaConversa).toHaveBeenCalledWith(
+      expect.objectContaining({ org, usuario }),
+      abrir,
+    );
+    expect(data.plano).toEqual(abrir ? plano : undefined);
+    expect(data.revisao_recuperada).toEqual(abrir ? { incerto: true, alterados: [2] } : undefined);
+  },
+);
 
 it("propõe a implantação inteira pela conversa e não devolve o plano ao modelo", async () => {
   const plano = { dados: { id, org, usuario }, assinatura: "privado" };
@@ -377,4 +416,39 @@ it("propõe a implantação inteira pela conversa e não devolve o plano ao mode
   );
   expect(data.plano).toEqual(plano);
   expect(data.tarefa).toBeUndefined();
+});
+
+it("oferece ao modelo uma ferramenta de preparação para cada operação recuperada, sem gravar", async () => {
+  const { operacoes, preparacao } =
+    await import("@/lib/assistente-gerencial/catalogo/operacoes-revisaveis");
+  expect(new Set(operacoes.map((o) => o.id)).size).toBe(62);
+  expect(operacoes.map((o) => o.id).sort()).toEqual(Object.keys(preparacao).sort());
+  const ferramentas = new Set<string>([
+    ...Object.values(preparacao),
+    "propor_rotina",
+    "preparar_agente",
+    "preparar_vinculo_da_regra",
+    "preparar_etiqueta_da_regra",
+    "preparar_retomada",
+    "propor_publicacao",
+    "propor_espera",
+  ]);
+  const leituras = ["ensaiar_rotina", "ensaiar_followup", "conferir_rotina"];
+  vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async ({ tools }) => {
+    for (const nome of [...ferramentas, ...leituras])
+      expect(tools?.[nome]?.execute, nome).toBeTypeOf("function");
+    for (const o of operacoes)
+      expect(tools?.[preparacao[o.id]]?.execute, o.id).toBeTypeOf("function");
+    return { result: { text: "Aguardo o pedido." } } as never;
+  });
+  const res = await pedir({ modo: "preparar" });
+  expect(res.status).toBe(200);
+  expect((await res.json()).data.plano).toBeUndefined();
+  vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async ({ tools }) => {
+    for (const nome of leituras) expect(tools?.[nome]?.execute, nome).toBeTypeOf("function");
+    for (const t of ferramentas) expect(tools?.[t], t).toBeUndefined();
+    expect(tools?.descobrir_operacoes?.execute).toBeTypeOf("function");
+    return { result: { text: "Posso orientar." } } as never;
+  });
+  expect((await pedir({ modo: "orientar" })).status).toBe(200);
 });

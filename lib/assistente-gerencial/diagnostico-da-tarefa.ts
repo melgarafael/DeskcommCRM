@@ -48,7 +48,7 @@ export async function rastrearTarefa(
   const tarefa = passo.tarefa_da_etapa;
   if (!tarefa)
     throw new Impedimento("Confira as ações e condições desta regra no editor de automações.");
-  await acesso(c, "crm_leads");
+  const auth = await acesso(c, "crm_leads");
   const href = "/app/webhooks/automacoes/" + passo.id;
   const base = {
     regra: passo.nome,
@@ -100,7 +100,7 @@ export async function rastrearTarefa(
     .maybeSingle()
     .throwOnError();
   if (!lead) return { leitura: { ...base, estado: "negocio_indisponivel_ou_divergente" } };
-  const hora = relogio(fuso);
+  const hora = relogio(fuso, auth.user.idioma);
   const fatos = {
     ...base,
     negocio: lead.title,

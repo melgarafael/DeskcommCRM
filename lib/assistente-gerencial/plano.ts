@@ -1,3 +1,8 @@
+import {
+  passo as passoCatalogo,
+  dadosDoPlano as dadosCatalogo,
+  recibo as reciboCatalogo,
+} from "./catalogo/plano";
 import { passoDeImplantacao } from "./implantacao-schema";
 import { z } from "zod";
 
@@ -82,6 +87,7 @@ const provaDaFalha = z.strictObject({
 });
 const passo = z.discriminatedUnion("tipo", [
   passoDeImplantacao,
+  z.strictObject({ tipo: z.literal("catalogo"), acao: passoCatalogo }),
   z.strictObject({
     tipo: z.literal("corrigir_vendedor"),
     operacao: id,
@@ -150,7 +156,7 @@ const passo = z.discriminatedUnion("tipo", [
     negocio: z.number().int().nonnegative().nullable(),
   }),
 ]);
-const recibo = z.strictObject({ id, versao: instante, estado: z.string().optional() });
+const recibo = reciboCatalogo.extend({ estado: z.string().optional() });
 export const dadosDoPlano = z.strictObject({
   id,
   org: id,
@@ -158,6 +164,7 @@ export const dadosDoPlano = z.strictObject({
   vence: instante,
   fuso: z.string().max(80),
   publico: grupo.nullable(),
+  catalogo: dadosCatalogo.pick({ objetivo: true, publico: true }).optional(),
   dependencias: z
     .strictObject({ canal: z.boolean().nullable(), credencial: z.boolean().nullable() })
     .optional(),

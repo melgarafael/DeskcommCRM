@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import type { ContextoDeCriacao } from "@/lib/api/criacao-revisada";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
@@ -208,10 +209,13 @@ export async function GET(req: NextRequest) {
     return failure(error, requestId);
   }
 }
-export async function POST(req: NextRequest) {
+export async function POST(
+  req: NextRequest,
+  ctx: ContextoDeCriacao<{ versao: string; lista: string }> = { params: Promise.resolve({}) },
+) {
   const support = await requireSupportWrite();
   if (support) return support;
-  const requestId = randomUUID();
+  const requestId = ctx.revisao?.id ?? randomUUID();
   const auth = await resolveAuthDual(req, {
     requestId,
     resource: "prospecting",
@@ -231,6 +235,15 @@ export async function POST(req: NextRequest) {
       { requestId, headers },
     );
   const body = parsed.data;
+  if (
+    ctx.revisao &&
+    (body.action !== "select" ||
+      body.candidate_ids.length !== 1 ||
+      auth.via !== "session" ||
+      auth.actor.type !== "user" ||
+      auth.actor.id !== ctx.revisao.usuario ||
+      auth.organizationId !== ctx.revisao.empresa)
+  ) return fail("conflict", "Os dados mudaram. Peça uma nova revisão.", 409, { requestId, headers });
   // Lista de PERMISSÃO, não de negação: iniciar e retomar campanha ENVIAM
   // mensagem a quem nunca falou com a empresa, e a #1875 pede o envio sob
   // controle humano. Ação nova da prospecção nasce fechada ao token até alguém
@@ -319,6 +332,22 @@ export async function POST(req: NextRequest) {
         ).rows[0];
         if (!campaign)
           throw new ProspectingError("A campanha não está em preparação para selecionar empresas.", 409);
+        if (ctx.revisao) {
+          const { rows } = await db.query<{ id: string }>(
+            `update prospecting_candidates p
+             set selected = $3, updated_at = now()
+             from prospecting_campaigns c
+             where p.organization_id = $1 and p.campaign_id = $2 and p.id = $4
+               and p.status = 'new' and p.updated_at = $5::timestamptz and p.selected <> $3
+               and c.organization_id = p.organization_id and c.id = p.campaign_id
+               and c.status = 'draft' and c.name = $6
+             returning p.id`,
+            [org, body.id, body.selected, body.candidate_ids[0], ctx.revisao.versao, ctx.revisao.lista],
+          );
+          if (rows.length !== 1)
+            throw new ProspectingError("Os dados mudaram. Peça uma nova revisão.", 409);
+          return { selected: body.selected, candidates_id: rows.map((row) => row.id) };
+        }
         const { rows } = await db.query<{ id: string }>(
           "update prospecting_candidates set selected=$3,updated_at=now() where organization_id=$1 and campaign_id=$2 and status='new' and id=any($4::uuid[]) returning id",
           [org, body.id, body.selected, body.candidate_ids],

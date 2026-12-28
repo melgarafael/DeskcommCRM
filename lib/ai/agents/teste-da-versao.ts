@@ -140,6 +140,8 @@ export async function testarVersaoDoAgente(
     agentId: string;
     versionId: string;
     pedido: PedidoDeTeste;
+    /** Chave atribuída no servidor a uma revisão confirmada no assistente. */
+    idDaPreviaRevisada?: string;
     ator: { userId: string | null; apiTokenId: string | null; requestId: string };
   },
 ): Promise<ResultadoDoTeste> {
@@ -184,6 +186,7 @@ export async function testarVersaoDoAgente(
   const { data: runRow, error: runErr } = await admin
     .from("ai_agent_runs")
     .insert({
+      ...(args.idDaPreviaRevisada ? { id: args.idDaPreviaRevisada } : {}),
       organization_id: organizationId,
       agent_id: id,
       agent_version_id: vid,
@@ -206,6 +209,9 @@ export async function testarVersaoDoAgente(
     .select("id")
     .single();
 
+  if (args.idDaPreviaRevisada && runErr?.code === "23505") {
+    return { ok: false, codigo: "conflict", mensagem: "Confira o teste já solicitado.", traduzivel: true, status: 409 };
+  }
   if (runErr || !runRow) {
     return { ok: false, codigo: "internal_error", mensagem: "Erro ao iniciar test run.", traduzivel: false, status: 500 };
   }
@@ -213,7 +219,10 @@ export async function testarVersaoDoAgente(
   let resultPayload: Record<string, unknown>;
 
   try {
-    const result = await testAgentVersion(getRequestPool(), requestTurnDeps(), {
+    const deps = args.idDaPreviaRevisada
+      ? requestTurnDeps({ apenasCredencialDaEmpresa: true })
+      : requestTurnDeps();
+    const result = await testAgentVersion(getRequestPool(), deps, {
       organizationId: organizationId,
       agentId: id,
       versionId: vid,
@@ -268,6 +277,7 @@ export async function testarVersaoDoAgente(
       // Antes ela só existia no corpo da resposta HTTP: quem abrisse a linha
       // depois via tokens, custo e "Sem trace disponível." — o histórico
       // guardava o preço do teste e não o que ele respondeu.
+      ...(args.idDaPreviaRevisada && resultPayload.status === "blocked" ? { error_code: "preview_blocked" } : {}),
       output_text: respostaDoTeste(finalText),
       // `steps_count` segue em zero de propósito: o turno de prévia não devolve
       // a contagem de passos à rota, e gravar `candidates.length` no lugar seria

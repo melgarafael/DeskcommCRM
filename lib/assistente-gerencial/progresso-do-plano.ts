@@ -33,7 +33,7 @@ async function ler(c: ContextoPlano, id: string) {
   return r;
 }
 async function iniciar(c: ContextoPlano, p: Plano) {
-  if (!planoValido(p, c.org, c.usuario) || p.dados.passos.length < 2)
+  if (!planoValido(p, c.org, c.usuario) || (!p.dados.catalogo && p.dados.passos.length < 2))
     throw new Impedimento(indisponivel);
   if (p.dados.conferidos.length) return;
   await query(
@@ -106,7 +106,7 @@ export async function cancelarPlano(c: ContextoPlano, id: string, primeira?: Pla
     if (
       primeira.dados.id !== id ||
       !planoValido(primeira, c.org, c.usuario) ||
-      primeira.dados.passos.length < 2
+      (!primeira.dados.catalogo && primeira.dados.passos.length < 2)
     )
       throw new Impedimento(indisponivel);
     // Antes do primeiro aceite, basta invalidar o ID para as outras abas.
@@ -145,7 +145,7 @@ export async function avancarPersistido(
   confirmar: boolean,
   origem: string,
 ) {
-  if (!planoValido(p, c.org, c.usuario) || p.dados.passos.length < 2)
+  if (!planoValido(p, c.org, c.usuario) || (!p.dados.catalogo && p.dados.passos.length < 2))
     throw new Impedimento(indisponivel);
   // Uma primeira confirmação recusada não pode deixar uma revisão fantasma na lista.
   const primeira = confirmar && p.dados.conferidos.length === 0;

@@ -24,13 +24,15 @@ const etiqueta = z.strictObject({
   op: z.literal("contains"),
   value: z.string().min(2).max(80),
 });
-const perfil = z.object({
+const recorteDeEtapa = z.object({
   trigger_event: z.literal("lead.stage_changed"),
   trigger_config: z.strictObject({
     webhook_source_id: z.null().optional(),
     uma_vez_por_contato: z.literal(false).optional(),
   }),
   conditions: z.union([z.tuple([funil, etapa]), z.tuple([etiqueta, funil, etapa])]),
+});
+const perfil = recorteDeEtapa.extend({
   actions: z.tuple([
     z.strictObject({
       type: z.literal("create_task"),
@@ -51,9 +53,24 @@ export async function lerTarefaDaEtapa(
   const perfilLido = perfil.safeParse(regra);
   if (!perfilLido.success) return null;
   await acesso(c, "crm_tasks");
+
+  const { entrada, filtros, funil, etapa } = await lerDestino(c, perfilLido.data.conditions);
+  const { titulo, vence_em_dias } = perfilLido.data.actions[0].config;
+  return { entrada, filtros, tarefa: { funil, etapa, titulo, vence_em_dias } };
+}
+
+/** Apenas a leitura do filtro. A autorização de ativação continua exigindo a ação de tarefa. */
+export async function lerRecorteDeEtapa(
+  c: ContextoPlano,
+  regra: Pick<Regra, "conditions" | "trigger_config" | "trigger_event">,
+) {
+  const lido = recorteDeEtapa.safeParse(regra);
+  return lido.success ? lerDestino(c, lido.data.conditions) : null;
+}
+
+async function lerDestino(c: ContextoPlano, filtros: z.infer<typeof recorteDeEtapa>["conditions"]) {
   await acesso(c, "pipelines");
   await acesso(c, "pipeline_stages");
-  const filtros = perfilLido.data.conditions;
   const [idFunil, idEtapa] =
     filtros.length === 3
       ? [filtros[1].value, filtros[2].value]
@@ -78,19 +95,14 @@ export async function lerTarefaDaEtapa(
       .throwOnError(),
   ]);
   if (!f.data || !e.data) throw new Impedimento("Confira o funil e a etapa desta regra no editor.");
-  const { titulo, vence_em_dias } = perfilLido.data.actions[0].config;
+
   return {
     entrada: filtros.length === 3 ? filtros[0].value : null,
     filtros,
-    tarefa: {
-      funil: { id: f.data.id, name: f.data.name },
-      etapa: { id: e.data.id, name: e.data.name },
-      titulo,
-      vence_em_dias,
-    },
+    funil: { id: f.data.id, name: f.data.name },
+    etapa: { id: e.data.id, name: e.data.name },
   };
 }
-
 export async function revisarRegraDeTarefa(
   c: ContextoPlano,
   regra: Regra,

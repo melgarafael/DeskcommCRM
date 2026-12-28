@@ -1628,6 +1628,8 @@ export async function sendMessageHandler(
       .eq("conversation_id", input.conversation_id)
       .single();
     if (existing.error) throw new Error("inline_message_identity_mismatch");
+    // No primeiro contato, a execução que inseriu a linha já assumiu o envio, inclusive se ele estiver em fila.
+    if (ctx.firstContactDelivery) return existing.data as unknown as Message;
     created = existing.data;
     insErr = null;
     // Status terminal já devolve sem mandar. O envio de mensagem agendada

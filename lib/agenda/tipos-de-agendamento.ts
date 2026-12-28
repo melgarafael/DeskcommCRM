@@ -426,6 +426,7 @@ export async function alterarTipoDeAgendamento(
   admin: SupabaseClient,
   ator: AtorDoTipoDeAgendamento,
   entrada: z.infer<typeof alterarSchema>,
+  revisao?: { versao: string; operacao: string },
 ): Promise<{ ok: true; data: { id: string } } | RecusaDoTipoDeAgendamento> {
   const t = ator.t ?? ((texto: string) => texto);
   const { organizationId, actor, apiTokenId } = ator;
@@ -447,12 +448,13 @@ export async function alterarTipoDeAgendamento(
   const recusaDoModelo = await recusaDoModeloDoLembrete(admin, organizationId, entrada, t);
   if (recusaDoModelo) return recusaDoModelo;
 
-  const { data, error } = await admin
+  let atualizacao = admin
     .from("calendar_event_types")
     .update(campos)
     .eq("id", id)
-    .eq("organization_id", organizationId)
-    .select("id")
+    .eq("organization_id", organizationId);
+  if (revisao) atualizacao = atualizacao.eq("updated_at", revisao.versao);
+  const { data, error } = await atualizacao.select("id")
     .maybeSingle();
 
   // Sem `t()`: é a mensagem crua do banco, como hoje.
@@ -472,6 +474,7 @@ export async function alterarTipoDeAgendamento(
     actorUserId: actor.type === "user" ? actor.id : null,
     actorApiTokenId: apiTokenId ?? null,
     action: "agenda.tipo_alterado",
+    ...(revisao && { requestId: revisao.operacao }),
     organizationId,
     resourceType: "calendar_event_types",
     resourceId: id,

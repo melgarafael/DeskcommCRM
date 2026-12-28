@@ -183,7 +183,10 @@ export async function GET(
 
 export async function PATCH(
   req: NextRequest,
-  ctx: { params: Promise<{ id: string }> },
+  ctx: {
+    params: Promise<{ id: string }>;
+    revisao?: { empresa: string; usuario: string; versao: string; antes: string | null };
+  },
 ): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
@@ -223,6 +226,21 @@ export async function PATCH(
   }
 
   try {
+    if (
+      ctx.revisao &&
+      (organizationId !== ctx.revisao.empresa ||
+        authz.actor.type !== "user" ||
+        authz.actor.id !== ctx.revisao.usuario ||
+        !input.display_name ||
+        Object.keys(input).length !== 1)
+    ) {
+      return fail(
+        "state_conflict",
+        traduzir("Os dados mudaram. Peça uma nova revisão.", authz.idioma ?? "pt-BR"),
+        409,
+        { requestId },
+      );
+    }
     const contact = await patchContactHandler(
       supabase,
       {
@@ -233,6 +251,7 @@ export async function PATCH(
       },
       id,
       input,
+      ...(ctx.revisao ? [ctx.revisao] as const : []),
     );
     return ok(contact, { requestId });
   } catch (err) {

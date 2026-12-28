@@ -166,7 +166,7 @@ export function AssistenteFlutuante({
     const caminho = pathname ?? "/app";
     const conversa = conversaAtual;
     const nova: Mensagem = { role: "user", content: pergunta, caminho, conversa };
-    const mensagens = [
+    const recentes = [
       ...historico.filter(
         (m) =>
           expiraEm !== null &&
@@ -176,14 +176,27 @@ export function AssistenteFlutuante({
       ),
       nova,
     ]
-      .slice(-12)
-      .map(({ role, content, sugestoes }) => ({
+      .slice(-12);
+const mensagens=recentes.map(({ role, content, sugestoes }) => ({
         role,
         content: (role === "assistant" && sugestoes?.length
           ? [content, ...sugestoes.map((opcao, indice) => `${indice + 1}. ${opcao}`)].join("\n")
           : content
         ).slice(0, 2000),
       }));
+    const diagnostico = [...recentes].reverse().find((m) => m.fontes?.includes("rotina_na_inbox"));
+    const regras = new Set(
+      diagnostico?.referencias?.flatMap((r) => {
+        const id = /^\/app\/webhooks\/automacoes\/([\w-]+)$/.exec(r.href)?.[1];
+        return id && uuid.test(id) ? [id] : [];
+      }),
+    );
+    const alvos = new Set(
+      diagnostico?.referencias
+        ?.filter((r) => r.estado === "Pausado por uma pessoa")
+        .map((r) => /^\/app\/ai\/followups\/enrollments\/([\w-]+)$/.exec(r.href)?.[1])
+        .filter((id) => id && uuid.test(id)),
+    );
     const controller = new AbortController();
     pedido.current = controller;
     avisar("");
@@ -199,6 +212,7 @@ export function AssistenteFlutuante({
           prazo?: PropostaDePrazo;
           tarefa?: RascunhoDeTarefa;
           plano?: Plano;
+          demais_revisoes?: Plano[];
           revisao_recuperada?: Pick<Revisao, "incerto" | "alterados">;
         };
       }>(
@@ -211,6 +225,9 @@ export function AssistenteFlutuante({
           usuario_da_aba: usuario,
           caminho,
           conversa_id: conversa,
+          regras_do_diagnostico: [...regras].slice(0, 16),
+          acompanhamento_da_aba: alvos.size === 1 ? [...alvos][0] : null,
+
           mensagens,
         },
         { signal: controller.signal, timeoutMs: 120_000 },
@@ -237,7 +254,18 @@ export function AssistenteFlutuante({
               : undefined,
       };
       const vigente = expiraEm !== null && expiraEm > recebidoEm;
-      conversar((anteriores) => acrescentar(vigente ? anteriores : [], nova, resposta));
+      conversar((anteriores) => {
+        const itens = acrescentar(vigente ? anteriores : [], nova, resposta);
+        const complementares: Mensagem[] = data.plano
+          ? (data.demais_revisoes ?? []).map((plano, i) => ({
+              ...nova,
+              role: "assistant",
+              content: t("Revisão") + " " + (i + 2),
+              revisao: { plano },
+            }))
+          : [];
+        return [...itens, ...complementares].slice(-12);
+      });
       if (!vigente) expirar(recebidoEm + 86_400_000);
       escrever("");
     } catch (erro) {
@@ -428,7 +456,14 @@ export function AssistenteFlutuante({
                         {m.referencias?.map((fonte, indice) => (
                           <div key={indice} className="mt-1 text-xs break-words">
                             {!fonte.em && (
-                              <Link href={fonte.href} prefetch={false} className="underline">
+                              <Link
+                                href={fonte.href}
+                                {...(fonte.abrirEmOutraAba
+                                  ? { target: "_blank", rel: "noopener noreferrer" }
+                                  : {})}
+                                prefetch={false}
+                                className="underline"
+                              >
                                 {fonte.estado ? fonte.nome : t(fonte.nome)}
                               </Link>
                             )}

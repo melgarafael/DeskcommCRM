@@ -28,21 +28,23 @@ interface LinhaAtiva {
 }
 
 /**
- * O que esta organização pode usar como modelo — uma leitura, um dono. O
- * seletor do editor, a tela de Modelos e a recusa de `crm_draft_proposal`
+ * O que esta organização pode usar como modelo — uma leitura, um dono.
+ * A revisão de um rascunho usa exigirLeitura para distinguir erro de lista vazia.
+ * O seletor do editor, a tela de Modelos e a recusa de `crm_draft_proposal`
  * leem daqui (antes, os três usavam só os 8 do código).
  */
-export async function listarModelosDaOrganizacao(db: SupabaseClient, organizationId: string): Promise<ModeloListado[]> {
-  const { data } = await db
+export async function listarModelosDaOrganizacao(db: SupabaseClient, organizationId: string, exigirLeitura = false): Promise<ModeloListado[]> {
+  const { data, error } = await db
     .from("proposal_templates")
     .select("slug, nome, version, sections")
     .eq("organization_id", organizationId)
     .eq("is_active", true);
+  if (exigirLeitura && error) throw error;
   const linhas = (data ?? []) as LinhaAtiva[];
   const porSlug = new Map(linhas.map((l) => [l.slug, l]));
   const contar = (s: unknown) => (Array.isArray(s) ? s.length : 0);
 
-  const ocultos = await lerSlugsOcultos(db, organizationId);
+  const ocultos = await lerSlugsOcultos(db, organizationId, exigirLeitura);
 
   const daPlataforma: ModeloListado[] = Object.keys(ROTULO_DO_MODELO).map((slug) => {
     const copia = porSlug.get(slug);
@@ -68,8 +70,8 @@ export async function listarModelosDaOrganizacao(db: SupabaseClient, organizatio
  * sugerir. `resolverModelo` NÃO passa por aqui de propósito: proposta antiga
  * com modelo desligado continua abrindo.
  */
-export async function listarModelosAtivos(db: SupabaseClient, organizationId: string): Promise<ModeloListado[]> {
-  return (await listarModelosDaOrganizacao(db, organizationId)).filter((m) => !m.oculto);
+export async function listarModelosAtivos(db: SupabaseClient, organizationId: string, exigirLeitura = false): Promise<ModeloListado[]> {
+  return (await listarModelosDaOrganizacao(db, organizationId, exigirLeitura)).filter((m) => !m.oculto);
 }
 
 function objeto(v: unknown): Record<string, unknown> | null {
@@ -78,11 +80,12 @@ function objeto(v: unknown): Record<string, unknown> | null {
 
 /**
  * `organizations.settings.proposals.modelos_ocultos` — lista de slugs. Valor
- * ausente ou malformado = lista vazia, nunca lança (roda na listagem e no
- * turno do agente; um throw ali derruba a tela ou o atendimento).
+ * ausente ou malformado = lista vazia. Só o modo estrito da revisão recusa
+ * uma falha na leitura. Tela e atendimento mantêm a leitura tolerante.
  */
-async function lerSlugsOcultos(db: SupabaseClient, organizationId: string): Promise<Set<string>> {
-  const { data } = await db.from("organizations").select("settings").eq("id", organizationId).maybeSingle();
+async function lerSlugsOcultos(db: SupabaseClient, organizationId: string, exigirLeitura: boolean): Promise<Set<string>> {
+  const { data, error } = await db.from("organizations").select("settings").eq("id", organizationId).maybeSingle();
+  if (exigirLeitura && (error || !data)) throw new Error("Não foi possível conferir os modelos ocultos.");
   const propostas = objeto(objeto((data as { settings?: unknown } | null)?.settings)?.proposals);
   const lista = propostas?.modelos_ocultos;
   if (!Array.isArray(lista)) return new Set();

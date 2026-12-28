@@ -12,6 +12,7 @@ import { assinarPlano } from "./assinatura-do-plano";
 import type { PedidoDePlano, Passo } from "./plano";
 
 export type ContextoPlano = {
+  arquivo?: File;
   org: string;
   usuario: string;
   requestId: string;
@@ -257,7 +258,7 @@ export async function proporPlano(
 ) {
   try {
     const c: ContextoPlano = { org, usuario, requestId, db: await createClient() };
-    const passos: Passo[] = [];
+    const passos: Exclude<Passo,{tipo:"catalogo"}>[] = [];
     const troca = pedido.passos.find((p) => p.tipo === "regra");
     if (troca) {
       if (pedido.passos.length !== 1 || pedido.publico)

@@ -115,6 +115,7 @@ export interface ContextoDaEscrita {
   /** Quem responde pela escrita — usuário da sessão/token, nunca o agente. */
   actorUserId: string | null;
   actorApiTokenId: string | null;
+  revisado?: { id: string; papel: string | null } | null;
 }
 
 interface LinhaDeContato {
@@ -321,6 +322,7 @@ export async function ligarContatoAoNegocio(
     leadId,
     contactId,
     papel,
+    revisado,
     requestId,
     actorUserId,
     actorApiTokenId,
@@ -358,8 +360,7 @@ export async function ligarContatoAoNegocio(
     return { ok: false, codigo: "contato_nao_encontrado", mensagem: "Contato não encontrado." };
   }
 
-  const { error: upsertErr } = await supabase.from("crm_lead_links").upsert(
-    {
+  const registro = {
       organization_id: organizationId,
       lead_id: leadId,
       target_kind: ALVO_DE_CONTATO,
@@ -370,9 +371,20 @@ export async function ligarContatoAoNegocio(
       metadata: papel ? { papel } : {},
       // Quem deu o papel — o último a escrever, que é quem responde por ele.
       created_by_user_id: actorUserId,
-    },
-    { onConflict: "lead_id,target_kind,target_id,link_kind" },
-  );
+    };
+  const links = supabase.from("crm_lead_links");
+  const gravar = async () => {
+    if (revisado === undefined) return links.upsert(registro, { onConflict: "lead_id,target_kind,target_id,link_kind" });
+    if (!revisado) return links.insert(registro);
+    const alterar = links.update({metadata: registro.metadata, created_by_user_id: actorUserId})
+      .eq("organization_id",organizationId).eq("id",revisado.id).eq("lead_id",leadId)
+      .eq("target_kind",ALVO_DE_CONTATO).eq("link_kind",VINCULO_DE_CONTATO).eq("target_id",contactId);
+    if(revisado.papel === null) alterar.is("metadata->>papel",null);
+    else alterar.eq("metadata->>papel",revisado.papel);
+    const {data,error} = await alterar.select("id");
+    return {error: error ?? (data?.length ? null : {code:"23505",message:"Vínculo alterado."})};
+  };
+  const { error: upsertErr } = await gravar();
   if (upsertErr) {
     // 23505 = unique_violation: a corrida que o upsert não conseguiu resolver.
     // Conflito é resposta honesta; 500 faria o chamador achar que a ferramenta
@@ -412,7 +424,7 @@ export async function ligarContatoAoNegocio(
  */
 export async function desligarContatoDoNegocio(
   supabase: SupabaseClient,
-  { organizationId, leadId, contactId, requestId, actorUserId, actorApiTokenId }: ContextoDaEscrita,
+  { organizationId, leadId, contactId, requestId, actorUserId, actorApiTokenId, revisado }: ContextoDaEscrita,
 ): Promise<ResultadoDoVinculo> {
   const busca = await negocioDoCaller(supabase, leadId, organizationId);
   if (!busca.ok) return { ok: false, codigo: "banco", mensagem: busca.message };
@@ -420,15 +432,20 @@ export async function desligarContatoDoNegocio(
     return { ok: false, codigo: "negocio_nao_encontrado", mensagem: "Negócio não encontrado." };
   }
 
-  const { data: apagadas, error: delErr } = await supabase
+  const remover = supabase
     .from("crm_lead_links")
     .delete()
     .eq("lead_id", leadId)
     .eq("organization_id", organizationId)
     .eq("target_kind", ALVO_DE_CONTATO)
     .eq("link_kind", VINCULO_DE_CONTATO)
-    .eq("target_id", contactId)
-    .select("target_id");
+    .eq("target_id", contactId);
+  if(revisado) {
+    remover.eq("id",revisado.id);
+    if(revisado.papel === null) remover.is("metadata->>papel",null);
+    else remover.eq("metadata->>papel",revisado.papel);
+  }
+  const { data: apagadas, error: delErr } = await remover.select("target_id");
   if (delErr) return { ok: false, codigo: "banco", mensagem: delErr.message };
 
   const removido = (apagadas ?? []).length > 0;

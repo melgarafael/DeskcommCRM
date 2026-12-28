@@ -29,6 +29,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { avisaRascunhoPorAplicativo } from "@/lib/ai/agents/aviso-de-rascunho-por-aplicativo";
@@ -51,6 +52,44 @@ export interface AtorDaEdicao {
   userId: string | null;
   apiTokenId: string | null;
   requestId: string;
+}
+
+/** Edição pontual de um rascunho já identificado e revisado pelo operador. */
+export async function salvarInstrucaoRevisada(args: {
+  org: string;
+  agente: string;
+  versao: string;
+  revisao: string;
+  texto: string;
+  ator: AtorDaEdicao;
+}) {
+  if (!versionPatchSchema.safeParse({ system_prompt: args.texto }).success) return false;
+  // A comparação e a gravação são um único comando. O texto trafega como parâmetro.
+  const r = await getRequestPool().query(
+    `update ai_agent_versions v set system_prompt = $1
+      where v.organization_id = $2 and v.agent_id = $3 and v.id = $4 and v.status = 'draft'
+        and v.xmin::text = $5
+        and exists (select 1 from ai_agents a where a.organization_id=v.organization_id and a.id=v.agent_id
+          and a.archived_at is null and a.published_version_id is distinct from v.id)
+        and not exists (select 1 from ai_agent_versions nova where nova.organization_id=v.organization_id
+          and nova.agent_id=v.agent_id and nova.version_number > v.version_number
+          and (nova.status = 'draft' or exists (
+            select 1 from ai_agents a where a.organization_id = nova.organization_id
+              and a.id = nova.agent_id and a.published_version_id = nova.id)))`,
+    [args.texto, args.org, args.agente, args.versao, args.revisao],
+  );
+  if (r.rowCount !== 1) return false;
+  void audit({
+    action: "ai_agent.version_updated",
+    actorUserId: args.ator.userId,
+    actorApiTokenId: args.ator.apiTokenId,
+    organizationId: args.org,
+    resourceType: "ai_agent_version",
+    resourceId: args.versao,
+    requestId: args.ator.requestId,
+    metadata: { agent_id: args.agente, fields: ["system_prompt"] },
+  });
+  return true;
 }
 
 export type ResultadoDaEdicao<T> =

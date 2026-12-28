@@ -160,3 +160,44 @@ it("mantém o aviso de possível gravação se a pessoa perder acesso antes de c
   expect(screen.queryByRole("button")).toBeNull();
   expect(post).toHaveBeenCalledTimes(2);
 });
+
+it("mostra o destinatário e exige um novo clique antes da próxima operação do catálogo", async () => {
+  const p: Plano = {
+    ...plano(),
+    dados: {
+      ...dados,
+      catalogo: { publico: null },
+      publico: null,
+      passos: ["Ana", "Bia"].map((nome) => ({
+        tipo: "catalogo",
+        acao: {
+          tipo: "ficha",
+          id: crypto.randomUUID(),
+          nome,
+          email: null,
+          telefone: null,
+          versao: null,
+        },
+      })),
+    },
+  };
+  const atualizar = vi.fn();
+  const enviar = vi
+    .mocked(apiClient.post)
+    .mockResolvedValueOnce({
+      data: { ...p, dados: { ...p.dados, conferidos: [{ id: ids[0], versao }] } },
+    });
+  render(<RevisaoDoPlano revisao={{ plano: p }} ativa contexto="teste" atualizar={atualizar} />);
+  expect(screen.getByText(/Cadastrar contato.*Ana/)).toBeTruthy();
+  expect(screen.getByText(/Cadastrar contato.*Bia/)).toBeTruthy();
+  expect(enviar).not.toHaveBeenCalled();
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar este passo" })),
+  );
+  expect(enviar).toHaveBeenCalledTimes(1);
+  expect(enviar).toHaveBeenCalledWith(
+    "/api/v1/assistente-gerencial/plano",
+    { plano: p, acao: "confirmar" },
+    expect.any(Object),
+  );
+});

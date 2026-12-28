@@ -1,3 +1,4 @@
+import type { ContextoDeCriacao } from "@/lib/api/criacao-revisada";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * Épico Operação Visível (F1) — POST: cria entrada manual de memória da org
@@ -31,11 +32,11 @@ const postSchema = z.object({
   valid_until: z.string().date().nullable().optional(),
 });
 
-export async function POST(req: NextRequest): Promise<Response> {
+export async function POST(req: NextRequest, ctx: ContextoDeCriacao<{ operacao: string }> = { params: Promise.resolve({}) }): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
-  const requestId = randomUUID();
+  const requestId = ctx.revisao?.operacao ?? randomUUID();
   const authz = await resolveAuthDual(req, {
     requestId,
     resource: "org_memory_entry_create",
@@ -44,6 +45,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     tokenRole: "admin",
   });
   if (!authz.ok) return authz.response;
+  const rev = ctx.revisao;
+  if (rev && (authz.via !== "session" || rev.empresa !== authz.organizationId || authz.actor.type !== "user" || rev.usuario !== authz.actor.id))
+    return fail("conflict", traduzir("A organização mudou. Reabra a tela.", authz.idioma ?? IDIOMA_PADRAO), 409, { requestId });
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
   const actorUserId = authz.actor.type === "user" ? authz.actor.id : null;
   const teto = await tetoDeEscritaDoToken(authz, "org_memory_entries", requestId);
@@ -62,6 +66,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const { data, error } = await supabase
     .from("org_memory_entries")
     .insert({
+      ...(rev && { id: rev.id }),
       organization_id: authz.organizationId,
       title: parsed.data.title,
       body: parsed.data.body,

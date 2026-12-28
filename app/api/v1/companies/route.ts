@@ -6,6 +6,8 @@ import { autorDe, ctxDeToken } from "@/lib/api/token-operacao";
 import { extractBearer } from "@/lib/mcp/auth";
 
 import { requireRole } from "@/lib/auth/require-role";
+import type { ContextoDeCriacao } from "@/lib/api/criacao-revisada";
+import { fail } from "@/lib/api/wrappers";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createCompanyHandler, listCompaniesHandler } from "@/lib/crm-b2b/companies-handler";
 import {
@@ -122,7 +124,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
 }
 
-export async function POST(req: NextRequest): Promise<Response> {
+export async function POST(req: NextRequest, criacao: ContextoDeCriacao<unknown> = { params: Promise.resolve({}) }): Promise<Response> {
   const requestId = requestIdOf(req);
   const desligado = await seModuloB2bDesligado(requestId);
   if (desligado) return desligado;
@@ -136,7 +138,10 @@ export async function POST(req: NextRequest): Promise<Response> {
     const body = await req.json();
     const supabase = await createClient();
     const ctx = ctxFromAuthz(authz, requestId);
-    const data = await createCompanyHandler(supabase, ctx, authz.user.id, body);
+    const revisao = criacao.revisao;
+    if (revisao && (revisao.empresa !== ctx.organization_id || revisao.usuario !== authz.user.id))
+      return fail("conflict", "A organização mudou. Reabra a tela.", 409, { requestId });
+    const data = await createCompanyHandler(supabase, ctx, authz.user.id, body, revisao?.id);
     return ok(data, { requestId, status: 201 });
   } catch (e) {
     return handleRouteError(e, requestId);
