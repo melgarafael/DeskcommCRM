@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { NextRequest } from "next/server";
@@ -65,6 +66,8 @@ const h = vi.hoisted(() => ({
   atualizarLead: vi.fn(async (..._args: unknown[]) => ({ id: "lead-whatsapp" })),
   moverLead: vi.fn(async (..._args: unknown[]) => ({ id: "lead-whatsapp" })),
   banco: undefined as unknown as BancoFalso,
+  /** Só a fonte COM segredo cifrado chama; as demais seguem sem assinatura. */
+  decrypt: vi.fn(async (..._args: unknown[]): Promise<string | null> => "segredo-da-fonte-6607"),
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.banco.cliente }));
@@ -72,6 +75,7 @@ vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({
   checkRateLimit: async () => ({ allowed: true }),
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock("@/lib/webhooks/secrets", () => ({ decryptWebhookSecret: h.decrypt }));
 vi.mock("@/lib/webhooks/captacao", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   registrarCaptacao: h.registrar,
@@ -181,6 +185,8 @@ function responder(c: Cadeia): Resposta {
     // anonimizado do reenvio (uma linha).
     const colunas = String(argumentos(c, "select")?.[0] ?? "");
     if (colunas.includes("is_anonymized")) return { data: { is_anonymized: false } };
+    // A leitura do consentimento atual antes de regravá-lo (#6607).
+    if (colunas === "consent") return { data: { consent: m.contato?.consent ?? null } };
     return { data: m.contato ? [m.contato] : [] };
   }
   if (c.tabela === "crm_stages") return { data: ETAPAS };
@@ -196,11 +202,14 @@ function responder(c: Cadeia): Resposta {
   return { data: null };
 }
 
-async function enviar(corpo: Record<string, unknown>): Promise<Response> {
+async function enviar(corpo: Record<string, unknown>, segredo?: string): Promise<Response> {
+  const body = JSON.stringify(corpo);
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (segredo) headers["x-deskcomm-signature"] = createHmac("sha256", segredo).update(body).digest("hex");
   const req = new NextRequest(`http://localhost/api/v1/webhooks/in/${TOKEN}`, {
     method: "POST",
-    body: JSON.stringify(corpo),
-    headers: { "content-type": "application/json" },
+    body,
+    headers,
   });
   return (await POST(req, { params: Promise.resolve({ token: TOKEN }) })) as Response;
 }
@@ -840,18 +849,25 @@ describe("captação carimba atribuição de anúncio no negócio criado", () =>
 
 /**
  * #6607 — o formulário do site, entrando pela rota genérica
- * (`/api/v1/webhooks/in/[token]`), não tinha como registrar que a pessoa
- * autorizou o contato: diferente do Respondi, o webhook genérico não pergunta
- * nada e só gravava o que o formulário mandava em `custom_fields`.
+ * (`/api/v1/webhooks/in/[token]`), não tinha como registrar a resposta da
+ * pessoa sobre ser contatada: diferente do Respondi, o webhook genérico não
+ * pergunta nada e só gravava o que o formulário mandava em `custom_fields`.
  *
  * A fonte passa a declarar QUAL campo do formulário traz a resposta
- * (`field_map.consent`, lista de nomes de campo como `name`/`phone`/`email`)
- * e, quando ele vem afirmativo, o contato recebe o consentimento com carimbo
- * (`granted_at` + origem do envio). Resposta negada, campo ausente ou
- * `field_map.consent` não declarado continuam sem afirmar NADA — a coluna
- * `contacts.consent` fica como está.
+ * (`field_map.consent`, lista de nomes de campo como `name`/`phone`/`email`).
+ * As duas respostas não pesam igual:
+ *
+ * - o "não" grava a recusa (`declined_at`) de qualquer fonte;
+ * - o "sim" grava a concessão (`granted_at`) só de fonte com assinatura
+ *   conferida, a régua da autorização de IA; de fonte sem assinatura, nada;
+ * - no contato que já existia, só `marketing` muda, e um "sim" não desfaz uma
+ *   recusa de marketing já registrada.
+ *
+ * Campo ausente ou `field_map.consent` não declarado continuam sem afirmar
+ * NADA — a coluna `contacts.consent` fica como está.
  */
 describe("consentimento do formulário na entrada genérica (#6607)", () => {
+  const SEGREDO = "segredo-da-fonte-6607";
   const ENVIO_COM_RESPOSTA = {
     nome: "Joana",
     telefone: "11998765432",
@@ -862,28 +878,36 @@ describe("consentimento do formulário na entrada genérica (#6607)", () => {
     field_map: { consent: ["autorizacao"] },
     reuse_open_lead_on_capture: false,
   };
+  /** A mesma fonte, com segredo: o envio chega assinado. */
+  const FONTE_ASSINADA = { ...FONTE_COM_CONSENTIMENTO, secret_encrypted: "cifrado" };
 
   /** As escritas em `contacts` do caso (o INSERT do contato novo ou o UPDATE). */
   const escritasDoContato = () =>
     h.banco.cadeias.filter((c) => c.tabela === "contacts" && operacao(c) !== "select");
   const payloadDaEscrita = (c: Cadeia) =>
     argumentos(c, operacao(c))?.[0] as Record<string, unknown> | undefined;
+  /** Os UPDATE de `contacts` que regravam o consentimento. */
+  const regravacoes = () =>
+    escritasDoContato().filter(
+      (c) => operacao(c) === "update" && !!payloadDaEscrita(c) && "consent" in payloadDaEscrita(c)!,
+    );
 
   /** Mundo de contato inédito: o caminho em que o contato NASCE neste envio. */
-  function contatoInedito() {
-    m.fonte = { ...FONTE_COM_CONSENTIMENTO };
+  function contatoInedito(fonte: Record<string, unknown> = FONTE_ASSINADA) {
+    m.fonte = { ...fonte };
     m.contato = null;
     m.cardAberto = null;
   }
 
   interface ConsentGravado {
     marketing?: { granted_at?: unknown; declined_at?: unknown; source?: unknown; version?: unknown };
+    [finalidade: string]: unknown;
   }
 
-  it("⭐ campo indicado verdadeiro grava consentimento com granted_at no contato novo", async () => {
+  it("⭐ campo indicado verdadeiro, de fonte assinada, grava a concessão no contato novo", async () => {
     contatoInedito();
 
-    const res = await enviar(ENVIO_COM_RESPOSTA);
+    const res = await enviar(ENVIO_COM_RESPOSTA, SEGREDO);
 
     expect(res.status).toBe(200);
     const escritas = escritasDoContato();
@@ -897,10 +921,10 @@ describe("consentimento do formulário na entrada genérica (#6607)", () => {
     expect(consent?.marketing?.declined_at).toBeUndefined();
   });
 
-  it("⭐ campo indicado falso não afirma nada", async () => {
-    contatoInedito();
+  it("⭐ campo indicado verdadeiro, de fonte SEM assinatura, não grava a concessão", async () => {
+    contatoInedito(FONTE_COM_CONSENTIMENTO);
 
-    const res = await enviar({ ...ENVIO_COM_RESPOSTA, autorizacao: false });
+    const res = await enviar(ENVIO_COM_RESPOSTA);
 
     expect(res.status).toBe(200);
     const escritas = escritasDoContato();
@@ -908,11 +932,30 @@ describe("consentimento do formulário na entrada genérica (#6607)", () => {
     expect(payloadDaEscrita(escritas[0]!)).not.toHaveProperty("consent");
   });
 
+  it.each([
+    ["false booleano", false],
+    ['"não"', "Não"],
+    ['"nao aceito"', "nao aceito"],
+    ['"0"', "0"],
+  ])("⭐ campo indicado negativo (%s) grava a recusa, mesmo de fonte sem assinatura", async (_rotulo, valor) => {
+    contatoInedito(FONTE_COM_CONSENTIMENTO);
+
+    const res = await enviar({ ...ENVIO_COM_RESPOSTA, autorizacao: valor });
+
+    expect(res.status).toBe(200);
+    const escritas = escritasDoContato();
+    expect(escritas).toHaveLength(1);
+    const consent = payloadDaEscrita(escritas[0]!)?.consent as ConsentGravado | undefined;
+    expect(consent?.marketing?.granted_at).toBeNull();
+    expect(typeof consent?.marketing?.declined_at).toBe("string");
+    expect(consent?.marketing?.source).toBe("webhook:inbound");
+  });
+
   it("⭐ campo indicado ausente não afirma nada", async () => {
     contatoInedito();
     const { autorizacao: _semResposta, ...semCampo } = ENVIO_COM_RESPOSTA;
 
-    const res = await enviar(semCampo);
+    const res = await enviar(semCampo, SEGREDO);
 
     expect(res.status).toBe(200);
     const escritas = escritasDoContato();
@@ -921,11 +964,9 @@ describe("consentimento do formulário na entrada genérica (#6607)", () => {
   });
 
   it("⭐ sem field_map.consent o comportamento de hoje não muda", async () => {
-    m.fonte = { ...FONTE, reuse_open_lead_on_capture: false };
-    m.contato = null;
-    m.cardAberto = null;
+    contatoInedito({ ...FONTE_ASSINADA, field_map: {} });
 
-    const res = await enviar(ENVIO_COM_RESPOSTA);
+    const res = await enviar(ENVIO_COM_RESPOSTA, SEGREDO);
 
     expect(res.status).toBe(200);
     const escritas = escritasDoContato();
@@ -933,23 +974,55 @@ describe("consentimento do formulário na entrada genérica (#6607)", () => {
     expect(payloadDaEscrita(escritas[0]!)).not.toHaveProperty("consent");
   });
 
-  it("⭐ contato que já existia também recebe o consentimento", async () => {
-    m.fonte = { ...FONTE_COM_CONSENTIMENTO };
+  it("⭐ contato que já existia recebe a concessão, e só `marketing` muda", async () => {
+    m.fonte = { ...FONTE_ASSINADA };
+    m.contato = {
+      ...CONTATO,
+      consent: {
+        marketing: { granted_at: null, source: null, version: null },
+        profiling: { granted: false },
+        legitimate_interest: { ref: "lia-1" },
+      },
+    };
 
-    const res = await enviar(ENVIO_COM_RESPOSTA);
+    const res = await enviar(ENVIO_COM_RESPOSTA, SEGREDO);
 
     expect(res.status).toBe(200);
-    const atualizacoes = escritasDoContato().filter(
-      (c) =>
-        operacao(c) === "update" &&
-        !!argumentos(c, "update")?.[0] &&
-        "consent" in (argumentos(c, "update")![0] as Record<string, unknown>),
-    );
-    expect(atualizacoes).toHaveLength(1);
-    const consent = argumentos(atualizacoes[0]!, "update")?.[0] as
-      | { consent?: ConsentGravado }
-      | undefined;
-    expect(consent?.consent?.marketing?.source).toBe("webhook:inbound");
-    expect(typeof consent?.consent?.marketing?.granted_at).toBe("string");
+    expect(regravacoes()).toHaveLength(1);
+    const consent = payloadDaEscrita(regravacoes()[0]!)?.consent as ConsentGravado | undefined;
+    expect(consent?.marketing?.source).toBe("webhook:inbound");
+    expect(typeof consent?.marketing?.granted_at).toBe("string");
+    expect(consent?.profiling).toEqual({ granted: false });
+    expect(consent?.legitimate_interest).toEqual({ ref: "lia-1" });
+    expect(consent).not.toHaveProperty("transactional");
+  });
+
+  it.each([
+    ["declined_at", { granted_at: null, declined_at: "2026-12-01T12:00:00Z", source: "webhook:inbound" }],
+    ["granted: false (a ficha)", { granted: false }],
+  ])("⭐ um \"sim\" assinado não desfaz a recusa de marketing já registrada (%s)", async (_rotulo, recusa) => {
+    m.fonte = { ...FONTE_ASSINADA };
+    m.contato = { ...CONTATO, consent: { marketing: recusa } };
+
+    const res = await enviar(ENVIO_COM_RESPOSTA, SEGREDO);
+
+    expect(res.status).toBe(200);
+    expect(regravacoes()).toHaveLength(0);
+  });
+
+  it("⭐ um \"não\" depois de um \"sim\" passa o contato que já existia a recusado", async () => {
+    m.fonte = { ...FONTE_COM_CONSENTIMENTO };
+    m.contato = {
+      ...CONTATO,
+      consent: { marketing: { granted_at: "2026-12-01T12:00:00Z", source: "webhook:inbound", version: null } },
+    };
+
+    const res = await enviar({ ...ENVIO_COM_RESPOSTA, autorizacao: "não" });
+
+    expect(res.status).toBe(200);
+    expect(regravacoes()).toHaveLength(1);
+    const consent = payloadDaEscrita(regravacoes()[0]!)?.consent as ConsentGravado | undefined;
+    expect(consent?.marketing?.granted_at).toBeNull();
+    expect(typeof consent?.marketing?.declined_at).toBe("string");
   });
 });

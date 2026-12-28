@@ -27,8 +27,8 @@ import {
 import { classificarLeadInicial, type ResultadoClassificacaoInicial } from "@/lib/leads/classificacao-inicial";
 import type { CreateLeadInput } from "@/lib/schemas";
 import {
-  consentimentoAfirmadoNoEnvio,
   mapInboundPayload,
+  respostaDeConsentimentoNoEnvio,
   extrairAtribuicaoDoInbound,
   verifyInboundSignature,
   type FieldMap,
@@ -62,7 +62,7 @@ import { cardAbertoQueACaptacaoReusa } from "@/lib/automation/captacao-reusa-car
 import { ApiError } from "@/lib/api/types";
 import { autorizarCaptacaoParaIA, camposDaCaptacao } from "@/lib/ai/elegibilidade/formulario";
 import { autorizarContatoParaIA } from "@/lib/ai/elegibilidade/autorizacao";
-import { preservarRecusaDoAtendimentoAutomatizado } from "@/lib/lgpd/recusa-registrada";
+import { recusaRegistrada } from "@/lib/lgpd/recusa-registrada";
 import { kickLocalPipeline } from "@/lib/dev/kick-local-pipeline";
 import {
   normalizarCamposNumericos,
@@ -934,18 +934,29 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
         ? buildContactConsentGrant(formId)
         : buildContactConsentDenial(formId);
     }
-    // #6607 — entrada genérica: quando a fonte declara QUAL campo do formulário
-    // traz a resposta (`field_map.consent`) e esse campo veio afirmativo, o
-    // contato recebe a concessão com o mesmo carimbo do Respondi. Sem a
-    // declaração, ou com a resposta negada/ausente, nada é afirmado — a coluna
-    // fica como está, que é o comportamento de antes desta mudança. O envelope
-    // do RD Station passa pelo mesmo mapeador e entrega as respostas planas em
-    // `camposDoFormulario`; o Elementor não lê `field_map`, então fica fora.
+    // #6607 — entrada genérica: a fonte declara QUAL campo do formulário traz
+    // a resposta (`field_map.consent`). Sem a declaração, ou com o campo
+    // ausente, nada é afirmado — a coluna fica como está, que é o
+    // comportamento de antes desta mudança.
+    //
+    // As duas respostas não pesam igual. O "não" grava a recusa venha de onde
+    // vier: é o lado seguro. O "sim" libera a abordagem ativa do contato, e um
+    // envio prova quem o montou, não quem é o titular; por isso a concessão só
+    // vale de fonte com assinatura conferida (`sourceSecret`), a mesma régua da
+    // autorização de IA mais abaixo. De fonte sem assinatura, o "sim" fica só
+    // nos campos do negócio, como antes.
+    //
+    // O envelope do RD Station passa pelo mesmo mapeador e entrega as respostas
+    // planas em `camposDoFormulario`; o Elementor não lê `field_map`, então fica
+    // fora.
     if (elementorMapped) return null;
     const camposDoFormulario = rdStationMapped?.camposDoFormulario ?? payload;
-    return consentimentoAfirmadoNoEnvio(camposDoFormulario, fieldMap)
-      ? buildContactConsentGrant(null, "webhook:inbound")
-      : null;
+    const resposta = respostaDeConsentimentoNoEnvio(camposDoFormulario, fieldMap);
+    if (resposta === "recusado") return buildContactConsentDenial(null, "webhook:inbound");
+    if (resposta === "concedido" && sourceSecret !== null) {
+      return buildContactConsentGrant(null, "webhook:inbound");
+    }
+    return null;
   })();
 
   let contactId: string | undefined;
@@ -997,8 +1008,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
 
   // Consentimento explícito só quando o envio confirmou concessão — no Respondi,
   // pela pergunta de autorização; na entrada genérica, pelo campo declarado em
-  // `field_map.consent` e respondido afirmativamente (#6607). Recusa NUNCA vira
-  // concessão por omissão. E a recusa do Respondi é GRAVADA, não omitida: o
+  // `field_map.consent`, respondido afirmativamente, de fonte com assinatura
+  // (#6607). Recusa NUNCA vira concessão por omissão. E a recusa é GRAVADA,
+  // não omitida: o
   // DEFAULT da coluna já é `granted_at: null`, então omitir deixava "nunca
   // perguntamos" e "disse não" com a mesma forma no banco, e quem lê para
   // decidir envio não tinha como separar os dois (ver
@@ -1241,40 +1253,53 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
    * o pior é o segundo: quem CONCEDEU num envio e RECUSOU no seguinte
    * continuaria marcado como tendo concedido.
    *
-   * Escreve o objeto inteiro (as 3 finalidades), como o INSERT: a coluna é um
-   * mapa de finalidades e este webhook só capta `marketing`; `transactional` e
-   * `profiling` seguem null como o default. Vale para o Respondi e, desde o
-   * #6607, para a entrada genérica que declara `field_map.consent`; sem essa
-   * declaração o webhook genérico não pergunta consentimento e não tem o que
-   * afirmar.
+   * Escreve SÓ `marketing`: a coluna é um mapa de finalidades e este webhook só
+   * capta essa. As outras finalidades e chaves que o contato já tinha — a
+   * recusa de `transactional`/`profiling` gravada pela ficha, a base de
+   * interesse legítimo, a resposta sobre o atendimento automatizado — saem como
+   * estavam. Vale para o Respondi e, desde o #6607, para a entrada genérica que
+   * declara `field_map.consent`; sem essa declaração o webhook genérico não
+   * pergunta consentimento e não tem o que afirmar.
+   *
+   * Na entrada genérica, um "sim" não desfaz uma recusa de marketing já
+   * registrada (régua `recusaRegistrada`, os dois formatos): o "não" fica.
    *
    * Falha aqui não derruba a captação: o contato já está resolvido e o lead
    * ainda vai entrar. Perder o carimbo é ruim; perder a captação é pior. Fica
    * no log, como as demais bordas desta rota.
    */
   if (consentDoEnvio && contactId && !contatoNasceuAqui) {
-    // A RECUSA DO ATENDIMENTO AUTOMATIZADO é registrada pelo titular e não é
-    // assunto deste envio, que só afirma `marketing`: ela sai da regravação como
-    // estava (`preservarRecusaDoAtendimentoAutomatizado`). Por isso o
-    // consentimento atual é lido antes — e, se a leitura falhar, nada é gravado.
+    // O consentimento atual é lido antes, porque é sobre ele que `marketing` é
+    // regravado — e, se a leitura falhar, nada é gravado.
     const { data: contatoAtual, error: eLeitura } = await admin
       .from("contacts")
       .select("consent")
       .eq("id", contactId)
       .eq("organization_id", source.organization_id)
       .maybeSingle();
-    const { error: eConsent } = eLeitura
-      ? { error: eLeitura }
-      : await admin
-          .from("contacts")
-          .update({
-            consent: preservarRecusaDoAtendimentoAutomatizado(
-              (contatoAtual as { consent?: unknown } | null)?.consent,
-              consentDoEnvio,
-            ),
-          })
-          .eq("id", contactId)
-          .eq("organization_id", source.organization_id);
+    const anterior = (contatoAtual as { consent?: unknown } | null)?.consent;
+    const consentAtual =
+      anterior && typeof anterior === "object" && !Array.isArray(anterior)
+        ? (anterior as Record<string, unknown>)
+        : {};
+    const mantemARecusa =
+      !respondiMapped &&
+      consentDoEnvio.marketing.granted_at !== null &&
+      recusaRegistrada(consentAtual, "marketing");
+    let eConsent = eLeitura;
+    if (!eLeitura && mantemARecusa) {
+      logger.info("[webhooks.inbound] envio com concessão não desfaz a recusa registrada", {
+        webhookSourceId: source.id,
+        organizationId: source.organization_id,
+        contactId,
+      });
+    } else if (!eLeitura) {
+      ({ error: eConsent } = await admin
+        .from("contacts")
+        .update({ consent: { ...consentAtual, marketing: consentDoEnvio.marketing } })
+        .eq("id", contactId)
+        .eq("organization_id", source.organization_id));
+    }
     if (eConsent) {
       logger.error("[webhooks.inbound] consent write failed", {
         webhookSourceId: source.id,

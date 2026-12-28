@@ -336,7 +336,10 @@ export function buildContactConsentGrant(
  * antigo (o `deriveLgpdFromContact` do agent-engine, o relatório de
  * conformidade) continua lendo "não concedido", que também é verdade.
  */
-export function buildContactConsentDenial(formId: string | null): {
+export function buildContactConsentDenial(
+  formId: string | null,
+  source = "webhook:respondi",
+): {
   marketing: { granted_at: null; declined_at: string; source: string; version: string | null };
   transactional: { granted_at: null; source: null; version: null };
   profiling: { granted_at: null; source: null; version: null };
@@ -345,7 +348,7 @@ export function buildContactConsentDenial(formId: string | null): {
     marketing: {
       granted_at: null,
       declined_at: new Date().toISOString(),
-      source: "webhook:respondi",
+      source,
       version: formId,
     },
     transactional: { granted_at: null, source: null, version: null },
