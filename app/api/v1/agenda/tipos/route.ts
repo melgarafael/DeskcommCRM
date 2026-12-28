@@ -146,6 +146,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       levar_dados_do_negocio: t.levarDadosDoNegocio,
       reminder_channel_session_id: t.lembreteCanalId ?? null,
       reminder_meta_template_id: t.lembreteModeloId ?? null,
+      reminder_confirm_presence: t.lembreteConfirmaPresenca,
       reminder_minutes_before: t.lembreteAntecedenciaMin,
       reminder_extra_offsets_minutes: t.lembreteDegrausExtras,
       reminder_body: t.lembreteMensagem,

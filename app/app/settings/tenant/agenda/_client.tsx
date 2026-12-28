@@ -49,6 +49,8 @@ export interface TipoRow {
   requires_confirmation: boolean;
   is_active: boolean;
   reminder_enabled: boolean;
+  /** #5147: o lembrete pergunta presença com os botões "Confirmo" / "Não vou poder ir". */
+  reminder_confirm_presence?: boolean;
   /** Bloco do negócio na descrição do evento do Google (migration 9209). Desligado de fábrica. */
   levar_dados_do_negocio?: boolean;
   reminder_channel_session_id?: string | null;
@@ -168,6 +170,9 @@ function LembreteDoCompromisso({
 }) {
   const t = useT();
   const [ligado, setLigado] = React.useState(tipo.reminder_enabled);
+  const [perguntaPresenca, setPerguntaPresenca] = React.useState(
+    tipo.reminder_confirm_presence === true,
+  );
   const [cartoes, setCartoes] = React.useState<CartaoDeLembrete[]>(() =>
     desempacotarLembretes({
       reminder_minutes_before: tipo.reminder_minutes_before,
@@ -243,6 +248,25 @@ function LembreteDoCompromisso({
           className="size-4 shrink-0 rounded-sm border-border accent-accent"
         />
         {t("Avisar o cliente antes do compromisso, pelo WhatsApp")}
+      </label>
+      <label className="flex items-start gap-2 text-xs text-text-muted">
+        <input
+          type="checkbox"
+          name="reminder_confirm_presence"
+          checked={perguntaPresenca}
+          disabled={!ligado}
+          data-testid={`editar-lembrete-confirmar-presenca-${tipo.id}`}
+          onChange={(e) => setPerguntaPresenca(e.target.checked)}
+          className="mt-0.5 size-4 shrink-0 rounded-sm border-border accent-accent disabled:opacity-50"
+        />
+        <span className="grid gap-0.5">
+          <span>{t("Perguntar ao cliente se vai comparecer")}</span>
+          <span className="text-[11px]">
+            {t(
+              'O lembrete leva os botões "Confirmo" e "Não vou poder ir". No "Confirmo", a conversa e a demanda abertas pelo toque voltam a encerrar, sem acordar a IA; no "Não vou poder ir", a demanda fica aberta com a equipe e o atendimento segue.',
+            )}
+          </span>
+        </span>
       </label>
       <label className="grid gap-1 text-xs text-text-muted">
         {t("Canal para enviar os lembretes")}
@@ -911,6 +935,9 @@ export function TiposDeAgendamentoClient({
                           return cents === null ? null : cents;
                         })(),
                         reminder_enabled: dados.get("reminder_enabled") === "on",
+                        reminder_confirm_presence:
+                          dados.get("reminder_enabled") === "on" &&
+                          dados.get("reminder_confirm_presence") === "on",
                         // Vazio vira `null` para o tipo VOLTAR à frase de
                         // fábrica — o mesmo contrato de `reminder_body`. Se o
                         // campo sumisse do corpo, apagar o texto não teria

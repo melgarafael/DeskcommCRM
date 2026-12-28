@@ -127,6 +127,7 @@ export const datafyAdapter: ChannelAdapter = {
       name: input.name,
       language: input.language,
       values: input.values,
+      ...(input.buttonPayloads?.length ? { buttonPayloads: input.buttonPayloads } : {}),
       // O espelho guarda a definição POR CONEXÃO. Sem o escopo, o mesmo nome e
       // idioma espelhados também pelo canal oficial dão duas linhas, e a
       // consulta do envio falha em vez de achar a desta conexão.

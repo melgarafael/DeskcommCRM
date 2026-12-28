@@ -57,6 +57,8 @@ export interface SendTemplateForSessionInput {
   };
   /** Conexão dona da definição — restringe o `meta_templates` a ela. */
   channelSessionId?: string | null;
+  /** `payload` dinâmico dos botões QUICK_REPLY do modelo, na ordem (#5147). */
+  buttonPayloads?: string[];
 }
 
 /**
@@ -138,6 +140,7 @@ export async function sendTemplateForSession(
       ? { messagingAccountId: creds.messagingAccountId }
       : {}),
     ...(input.transport?.graphBase ? { graphBase: input.transport.graphBase } : {}),
+    ...(input.buttonPayloads?.length ? { buttonPayloads: input.buttonPayloads } : {}),
     to: input.to,
     binding: {
       name: input.name,

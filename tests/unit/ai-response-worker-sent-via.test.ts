@@ -104,7 +104,7 @@ interface LinhaInserida {
  * modelo, APLICA a constraint de `sent_via` em `messages` — devolvendo o mesmo
  * formato de erro do PostgREST (código 23514) que o worker recebe do banco.
  */
-function makeAdminStub() {
+function makeAdminStub(corpo: string = INBOUND_BODY) {
   const inserted: LinhaInserida[] = [];
 
   const from = (table: string) => {
@@ -129,7 +129,7 @@ function makeAdminStub() {
             },
           }
         : table === "messages"
-          ? { ...SERVICE, id: MSG_ID, body: INBOUND_BODY, direction: "inbound", organization_id: ORG_ID }
+          ? { ...SERVICE, id: MSG_ID, body: corpo, direction: "inbound", organization_id: ORG_ID }
           : table === "ai_agents"
             ? {
                 id: AGENT_ID,
@@ -199,7 +199,7 @@ function makeAdminStub() {
               ? [
                   {
                     id: MSG_ID,
-                    body: INBOUND_BODY,
+                    body: corpo,
                     direction: "inbound",
                     created_at: new Date().toISOString(),
                   },
@@ -241,8 +241,8 @@ const eventRow = {
 let fetchOriginal: typeof globalThis.fetch;
 
 /** Instala o stub e devolve o registro de inserts para asserção. */
-function prepararWorker(): LinhaInserida[] {
-  const { stub, inserted } = makeAdminStub();
+function prepararWorker(corpo: string = INBOUND_BODY): LinhaInserida[] {
+  const { stub, inserted } = makeAdminStub(corpo);
   vi.mocked(createAdminClient).mockReturnValue(
     stub as unknown as ReturnType<typeof createAdminClient>,
   );
@@ -285,6 +285,20 @@ describe("ai-response-worker — a linha outbound cabe na constraint de sent_via
     const inserted = prepararWorker();
     const result = await processMessageReceived(eventRow);
     expect(result).toMatchObject({ status: "skipped", reason: "agent_inactive_or_missing" });
+    expect(inserted.filter((i) => i.table === "messages" && i.row.direction === "outbound")).toEqual([]);
+    expect(
+      inserted.filter((i) => i.table === "event_log" && i.row.event_type === "message.send_requested"),
+    ).toEqual([]);
+  });
+
+  it("#5147 — 'Confirmo' em organização sem versão publicada do agente não acorda a IA", async () => {
+    const inserted = prepararWorker("Confirmo");
+    const result = await processMessageReceived(eventRow);
+    expect(result).toMatchObject({
+      status: "skipped",
+      reason: "agent_inactive_or_missing",
+      detail: "legacy_recovery_required",
+    });
     expect(inserted.filter((i) => i.table === "messages" && i.row.direction === "outbound")).toEqual([]);
     expect(
       inserted.filter((i) => i.table === "event_log" && i.row.event_type === "message.send_requested"),
