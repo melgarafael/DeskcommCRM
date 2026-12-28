@@ -72,6 +72,7 @@ export function CompaniesListClient() {
   const [criada, setCriada] = useState<{ id: string; nome: string } | null>(null);
   const [salvandoPessoa, setSalvandoPessoa] = useState(false);
   const [consulting, setConsulting] = useState(false);
+  const consultaAtual = useRef<AbortController | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Aviso que NÃO é erro: consulta ok, mas algo o usuário precisa ver. */
   const [aviso, setAviso] = useState<string | null>(null);
@@ -129,46 +130,73 @@ export function CompaniesListClient() {
     return () => { sequencia.current += 1; };
   }, [load]);
 
+  useEffect(() => () => consultaAtual.current?.abort(), []);
+
+  function cancelarConsulta() {
+    if (!consultaAtual.current) return;
+    consultaAtual.current.abort();
+    consultaAtual.current = null;
+    setConsulting(false);
+  }
+
   /**
    * Consulta ANTES de criar (#1937): o CNPJ vai pra BrasilAPI, os dados públicos
    * preenchem o formulário e quem cria revisa. Nada é gravado aqui — a rota de
    * lookup só lê.
    */
   async function consultar() {
+    if (consultaAtual.current) return;
+    const consulta = new AbortController();
+    consultaAtual.current = consulta;
     setConsulting(true);
     setError(null);
     setAviso(null);
-    const res = await fetch(`/api/v1/companies/lookup?cnpj=${encodeURIComponent(cnpj)}`);
-    const json = await res.json().catch(() => null);
-    setConsulting(false);
-    if (!res.ok) {
-      const dica = json?.error?.details?.dica;
-      setError(
-        [json?.error?.message ?? t("Não foi possível consultar o CNPJ."), dica]
-          .filter(Boolean)
-          .join(" "),
+    try {
+      const res = await fetch(`/api/v1/companies/lookup?cnpj=${encodeURIComponent(cnpj)}`, {
+        signal: consulta.signal,
+      });
+      const json = await res.json();
+      if (consulta.signal.aborted) return;
+      if (!res.ok) {
+        const dica = json?.error?.details?.dica;
+        setError(
+          [json?.error?.message ?? t("Não foi possível consultar o CNPJ."), dica]
+            .filter(Boolean)
+            .join(" "),
+        );
+        return;
+      }
+      const dados = json?.data;
+      const f = dados?.fields;
+      if (typeof dados?.cnpj !== "string" || !f || typeof f !== "object" || Array.isArray(f)) {
+        setError(t("Não foi possível consultar o CNPJ."));
+        return;
+      }
+      setLegalName((atual) => (f.legal_name as string) || atual);
+      setTradeName((atual) => (f.trade_name as string) || atual);
+      setStreet((f.street as string) || "");
+      setNumber((f.number as string) || "");
+      setComplement((f.complement as string) || "");
+      setDistrict((f.district as string) || "");
+      setCity((f.city as string) || "");
+      setState((f.state as string) || "");
+      setZipCode((f.zip_code as string) || "");
+      setEmail((f.email as string) || "");
+      setPhone((f.phone as string) || "");
+      setCnpj(dados.cnpj);
+      setAviso(
+        dados.already_registered
+          ? t("Já existe uma empresa com este CNPJ nesta organização. Revise antes de criar.")
+          : t("Dados públicos preenchidos. Revise antes de criar."),
       );
-      return;
+    } catch {
+      if (!consulta.signal.aborted) setError(t("Não foi possível consultar o CNPJ."));
+    } finally {
+      if (consultaAtual.current === consulta) {
+        consultaAtual.current = null;
+        if (!consulta.signal.aborted) setConsulting(false);
+      }
     }
-    const dados = json?.data ?? {};
-    const f = dados.fields ?? {};
-    setLegalName((f.legal_name as string) || legalName);
-    setTradeName((f.trade_name as string) || tradeName);
-    setStreet((f.street as string) || "");
-    setNumber((f.number as string) || "");
-    setComplement((f.complement as string) || "");
-    setDistrict((f.district as string) || "");
-    setCity((f.city as string) || "");
-    setState((f.state as string) || "");
-    setZipCode((f.zip_code as string) || "");
-    setEmail((f.email as string) || "");
-    setPhone((f.phone as string) || "");
-    if (dados.cnpj) setCnpj(dados.cnpj);
-    setAviso(
-      dados.already_registered
-        ? t("Já existe uma empresa com este CNPJ nesta organização. Revise antes de criar.")
-        : t("Dados públicos preenchidos. Revise antes de criar."),
-    );
   }
 
   async function create() {
@@ -235,6 +263,19 @@ export function CompaniesListClient() {
     else void load();
   }
 
+  function mudarAbertura(aberto: boolean) {
+    if (!aberto && criada) {
+      if (!salvandoPessoa) irParaEmpresa();
+      return;
+    }
+    if (!aberto) cancelarConsulta();
+    setCreateOpen(aberto);
+    if (aberto) {
+      setError(null);
+      setAviso(null);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-4 p-4 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -244,7 +285,7 @@ export function CompaniesListClient() {
             {t("Cadastro B2B com CNPJ e enriquecimento via BrasilAPI.")}
           </p>
         </div>
-        <Button onClick={() => setCreateOpen(true)}>
+        <Button onClick={() => mudarAbertura(true)}>
           <Plus className="mr-2 size-4" />
           {t("Nova empresa")}
         </Button>
@@ -351,20 +392,7 @@ export function CompaniesListClient() {
         />
       )}
 
-      <Dialog
-        open={createOpen}
-        onOpenChange={(aberto) => {
-          if (!aberto && criada) {
-            if (!salvandoPessoa) irParaEmpresa();
-            return;
-          }
-          setCreateOpen(aberto);
-          if (aberto) {
-            setError(null);
-            setAviso(null);
-          }
-        }}
-      >
+      <Dialog open={createOpen} onOpenChange={mudarAbertura}>
         <DialogContent
           onInteractOutside={(e) => criada && e.preventDefault()}
           onEscapeKeyDown={(e) => salvandoPessoa && e.preventDefault()}
@@ -409,7 +437,12 @@ export function CompaniesListClient() {
               <div className="flex gap-2">
                 <Input
                   value={cnpj}
-                  onChange={(e) => setCnpj(e.target.value)}
+                  onChange={(e) => {
+                    cancelarConsulta();
+                    setCnpj(e.target.value);
+                    setError(null);
+                    setAviso(null);
+                  }}
                   placeholder="00.000.000/0000-00"
                   maxLength={32}
                 />
@@ -417,7 +450,7 @@ export function CompaniesListClient() {
                   type="button"
                   variant="outline"
                   onClick={() => void consultar()}
-                  disabled={consulting || !cnpj.trim()}
+                  disabled={saving || consulting || !cnpj.trim()}
                 >
                   {consulting ? t("Consultando…") : t("Consultar CNPJ")}
                 </Button>
@@ -507,10 +540,10 @@ export function CompaniesListClient() {
             ) : null}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+            <Button variant="outline" onClick={() => mudarAbertura(false)}>
               {t("Cancelar")}
             </Button>
-            <Button onClick={() => void create()} disabled={saving || (!legalName && !tradeName && !cnpj)}>
+            <Button onClick={() => void create()} disabled={saving || consulting || (!legalName && !tradeName && !cnpj)}>
               {saving ? t("Salvando…") : t("Criar")}
             </Button>
           </DialogFooter>

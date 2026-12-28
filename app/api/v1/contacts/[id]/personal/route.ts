@@ -584,7 +584,13 @@ export async function DELETE(req: NextRequest, ctx: Context): Promise<Response> 
 
   // #4434 (doc 362 = A): desmarcar devolve a conversa à equipe, então é ACESSO.
   // Contato com dono só o dono desmarca; papel nenhum abre esta porta, nem
-  // `admin`. Sem dono (legado ou marcado por token) segue a régua de antes.
+  // `admin`. Sem dono (legado, marcado por token ou de quem saiu da equipe), só
+  // gerente ou administrador, em pessoa: token marca e não desmarca.
+  if (authz.via === "token") {
+    return fail("forbidden", "Um contato pessoal só pode ser desmarcado por uma pessoa, pela tela do CRM.", 403, {
+      requestId,
+    });
+  }
   const dono = (contato as { personal_owner_user_id?: string | null }).personal_owner_user_id ?? null;
   if (dono !== null && !(authz.actor.type === "user" && authz.actor.id === dono)) {
     return fail("forbidden", t("Só quem marcou o contato como pessoal pode desmarcá-lo."), 403, {
