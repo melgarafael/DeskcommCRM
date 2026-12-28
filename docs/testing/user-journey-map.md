@@ -3621,6 +3621,17 @@ removida pelo fluxo de exclusão, após conferir zero histórico/vínculos; cana
 original permaneceu WORKING. Código gerado pelo transporte é coberto por teste
 de contrato; pareamento real por código ainda requer confirmação no celular.
 
+**O código que vence (2026-12-27).** Ele vale menos de 3 minutos, e ao vencer as duas telas culpavam
+a pessoa ou o servidor: "este número foi desvinculado" em Conexões (nenhum número tinha sido
+conectado) e "o serviço de WhatsApp não respondeu" no primeiro acesso. A expiração arquiva o intento
+(#3416), então o botão de gerar outro ainda batia num 409. Agora as duas dizem que o código venceu e
+oferecem outro ali mesmo, com o telefone já escrito. Prova pela tela em
+`tests/e2e/whatsapp-pareamento-por-codigo.spec.ts`; por componente em
+`tests/unit/codigo-vencido-oferece-outro.test.tsx`. Digitar o código num celular de verdade depois do
+vencimento: **não medido**.
+
+**Evidência:** `evidence/pareamento-por-codigo/codigo-vencido-oferece-outro.png`
+
 ## Redes sociais nativas — 2026-09-15
 
 - [P0] Conexões → Redes sociais: credencial/perfil, contas e conexão sem expor chave.

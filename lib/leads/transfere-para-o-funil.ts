@@ -18,11 +18,41 @@ import { criarCloneNoFunil, reporAnexosNaCopiaExistente } from "@/lib/leads/clon
 import { encerraDemanda } from "@/lib/leads/encerramento";
 import { motivoDaPerdaDaOrigem } from "@/lib/leads/motivo-da-perda";
 
-/** As colunas que o clone precisa copiar da origem. */
-export const COLUNAS_DA_ORIGEM =
-  "id, pipeline_id, status, title, description, contact_id, value_cents, currency, " +
-  "owner_user_id, owner_agent_id, expected_close_date, tags, source, custom_fields, source_metadata, " +
-  "billing_to, billing_company_name, billing_tax_id, billing_address, billing_address_same_as_delivery";
+/**
+ * As colunas que o clone precisa copiar da origem.
+ *
+ * O `Record` sobre `keyof OrigemParaClonar` é a trava: campo novo no tipo que a
+ * cópia lê, sem a coluna aqui, não compila. A cópia usa `?? null`, então coluna
+ * esquecida chegava ao negócio novo como `null`, sem erro (foi assim que a
+ * mensalidade se perdeu).
+ */
+const COLUNAS_DO_CLONE: Record<keyof OrigemParaClonar, true> = {
+  id: true,
+  pipeline_id: true,
+  status: true,
+  title: true,
+  description: true,
+  contact_id: true,
+  value_cents: true,
+  recurring_value_cents: true,
+  recurring_period: true,
+  recurring_months: true,
+  currency: true,
+  owner_user_id: true,
+  owner_agent_id: true,
+  expected_close_date: true,
+  tags: true,
+  source: true,
+  custom_fields: true,
+  source_metadata: true,
+  billing_to: true,
+  billing_company_name: true,
+  billing_tax_id: true,
+  billing_address: true,
+  billing_address_same_as_delivery: true,
+};
+
+export const COLUNAS_DA_ORIGEM = Object.keys(COLUNAS_DO_CLONE).join(", ");
 
 /** A linha COMPLETA do negócio de origem, como a automação a lê. */
 export type OrigemDaTransferencia = OrigemParaClonar;
