@@ -4,7 +4,7 @@
  *
  * O que se mede: a linha gravada (tipo, entidade, payload sem telefone), a
  * segunda linha do mesmo `call_id` lida como "já publicado" (o índice único da
- * migration 9750 responde `23505`) e a falha de banco que NÃO lança.
+ * migration 9824 responde `23505`) e a falha de banco que NÃO lança.
  *
  * Que o índice de fato recuse a segunda linha é do Postgres; aqui o dublê
  * responde o que o banco responde, e o que se vigia é a leitura da resposta.

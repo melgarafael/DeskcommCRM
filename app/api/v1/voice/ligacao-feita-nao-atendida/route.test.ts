@@ -15,7 +15,8 @@
  *  - tirar o `if (authz.via !== "token")` deixa vermelho o caso da sessão;
  *  - tirar o `if (!contato)` deixa vermelho o caso do número sem ficha (a rota
  *    passaria a ler `contato.id` de nulo);
- *  - tirar o `|| contato.is_personal` deixa vermelho o caso do contato pessoal.
+ *  - tirar o `|| contato.is_personal` deixa vermelho o caso do contato pessoal
+ *    (ele passaria a publicar em vez de responder o 404 de número sem ficha).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -199,18 +200,31 @@ describe("quando publica", () => {
     expect(mPublicar).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["bloqueado", { ...FICHA, is_blocked: true }, "contato_bloqueado"],
-    ["pessoal", { ...FICHA, is_personal: true }, "contato_pessoal"],
-  ])("contato %s: 200 sem publicar, com o motivo", async (_caso, ficha, motivo) => {
-    mContato.mockResolvedValue(ficha);
+  it("contato pessoal: o mesmo 404 do número sem ficha, sem publicar e sem o id", async () => {
+    mContato.mockResolvedValue({ ...FICHA, is_personal: true });
+    const pessoal = await POST(requisicao(CORPO));
+    mContato.mockResolvedValue(null);
+    const semFicha = await POST(requisicao(CORPO));
+
+    expect(pessoal.status).toBe(404);
+    expect(mPublicar).not.toHaveBeenCalled();
+    const corpoPessoal = (await pessoal.json()) as Record<string, unknown>;
+    const corpoSemFicha = (await semFicha.json()) as Record<string, unknown>;
+    // O corpo é só `{ error }`; o id do pedido vai no header. Igual ao do
+    // número sem ficha, a resposta não diz que a ficha existe.
+    expect(corpoPessoal).toEqual(corpoSemFicha);
+    expect(JSON.stringify(corpoPessoal)).not.toContain(CONTATO);
+  });
+
+  it("contato bloqueado: 200 sem publicar, com o motivo", async () => {
+    mContato.mockResolvedValue({ ...FICHA, is_blocked: true });
 
     const res = await POST(requisicao(CORPO));
 
     expect(res.status).toBe(200);
     expect(mPublicar).not.toHaveBeenCalled();
     const corpo = (await res.json()) as { data: Record<string, unknown> };
-    expect(corpo.data).toEqual({ publicado: false, motivo, contact_id: CONTATO });
+    expect(corpo.data).toEqual({ publicado: false, motivo: "contato_bloqueado", contact_id: CONTATO });
   });
 
   it("falha do banco ao publicar: 500, para o sistema de voz tentar de novo", async () => {

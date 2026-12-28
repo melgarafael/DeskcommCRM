@@ -25,7 +25,7 @@
  *
  * UMA VEZ POR LIGAÇÃO. O sistema de voz pode repetir o aviso (timeout, fila que
  * reentrega). O índice único parcial `event_log_ligacao_feita_nao_atendida_unica`
- * (migration 9750) recusa a segunda linha do mesmo `call_id` na organização, e
+ * (migration 9824) recusa a segunda linha do mesmo `call_id` na organização, e
  * a recusa (`23505`) volta aqui como `ja_publicado` — o resultado que quem
  * repete precisa ouvir, não um erro.
  */

@@ -27,14 +27,16 @@
  *
  * - Não cria contato. Número sem ficha na organização responde 404 e nada é
  *   publicado: uma automação para quem o CRM não conhece não teria para quem
- *   mandar.
- * - Não publica para contato bloqueado nem pessoal (as mesmas recusas da
- *   ligação recebida em `lib/voip/resolve-caller.ts`). Responde 200 com
- *   `publicado: false` e o motivo, para o sistema de voz não tentar de novo.
+ *   mandar. Contato pessoal responde o mesmo 404, com o mesmo texto: token não
+ *   é pessoa, e a diferença diria qual ficha é pessoal
+ *   (`lib/api/recurso-pessoal.ts`).
+ * - Não publica para contato bloqueado (a mesma recusa da ligação recebida em
+ *   `lib/voip/resolve-caller.ts`). Responde 200 com `publicado: false` e o
+ *   motivo, para o sistema de voz não tentar de novo.
  * - Não leva o telefone para o evento: o payload tem o contato e o `call_id`.
  *
  * O mesmo `call_id` avisado duas vezes publica uma vez só (índice único da
- * migration 9750) e responde igual nas duas, com `ja_publicado: true` na
+ * migration 9824) e responde igual nas duas, com `ja_publicado: true` na
  * segunda.
  */
 import { randomUUID } from "node:crypto";
@@ -98,18 +100,14 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const admin = createAdminClient();
   const contato = await encontrarContatoPorTelefoneComBloqueio(admin, authz.organizationId, input.phone_e164);
-  if (!contato) {
+  // Contato pessoal responde o MESMO 404 de número sem ficha: token não é
+  // pessoa, e uma resposta diferente diria qual ficha é pessoal
+  // (`lib/api/recurso-pessoal.ts`).
+  if (!contato || contato.is_personal) {
     return fail("not_found", t("Contato não encontrado."), 404, { requestId });
   }
-  if (contato.is_blocked || contato.is_personal) {
-    return ok(
-      {
-        publicado: false,
-        motivo: contato.is_blocked ? "contato_bloqueado" : "contato_pessoal",
-        contact_id: contato.id,
-      },
-      { requestId },
-    );
+  if (contato.is_blocked) {
+    return ok({ publicado: false, motivo: "contato_bloqueado", contact_id: contato.id }, { requestId });
   }
 
   const resultado = await publicarLigacaoFeitaNaoAtendida(admin, {

@@ -109386,7 +109386,7 @@ begin
 end
 $canal_de_sms$;
 
--- ---- A ligação feita que ninguém atendeu, uma vez por ligação (migration 9750) ----
+-- ---- A ligação feita que ninguém atendeu, uma vez por ligação (migration 9824) ----
 -- Racional no cabeçalho da migration. Só índice e comentário: não cria função,
 -- então pode ficar depois da VARREDURA anon.
 create unique index if not exists event_log_ligacao_feita_nao_atendida_unica
