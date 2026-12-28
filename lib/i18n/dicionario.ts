@@ -4533,6 +4533,18 @@ export const DICIONARIO: Traducoes = {
   "A IA escolhe a hora": { es: "La IA elige el momento" },
   "Como calcular a espera": { es: "Cómo calcular la espera" },
   "Duração (minutos)": { es: "Duración (minutos)" },
+  "Intervalo entre horários disponíveis (minutos)": {
+    es: "Intervalo entre horarios disponibles (minutos)",
+    en: "Interval between available start times (minutes)",
+  },
+  "Deixe em branco para usar a duração do atendimento.": {
+    es: "Déjalo en blanco para usar la duración de la cita.",
+    en: "Leave blank to use the appointment duration.",
+  },
+  "Informe um intervalo entre 5 e 1440 minutos inteiros.": {
+    es: "Indica un intervalo de entre 5 y 1440 minutos enteros.",
+    en: "Enter a whole number of minutes between 5 and 1440.",
+  },
   // Duração escolhida na marcação (#3709) e na remarcação (#4450) — o campo do
   // painel, com o molde do serviço como padrão na marcação e o comprimento que o
   // bloco já tem como padrão ao remarcar.
@@ -16977,6 +16989,7 @@ export const DICIONARIO: Traducoes = {
   "encerrada pelo prazo": { es: "cerrada por vencimiento del plazo" },
   "encerrada porque o negócio fechou": { es: "cerrada porque el negocio se cerró" },
   "encerrada porque o negócio voltou a andar": { es: "cerrada porque el negocio volvió a avanzar" },
+  "encerrada porque o negócio foi classificado como não comercial": { es: "cerrada porque el negocio fue clasificado como no comercial" },
   "está de pé quando a parada começar a valer, 72 horas depois de você armá-la.": { es: "está activo cuando la parada entre en vigor, 72 horas después de que la actives." },
   "falha ao ler": { es: "error al leer" },
   "filtros inválidos": { es: "filtros inválidos" },
@@ -20958,6 +20971,8 @@ export const DICIONARIO: Traducoes = {
   "Nenhum serviço cadastrado ainda": { es: "Aún no hay servicios registrados" },
   "Enquanto não houver serviço aqui, o agente não tem preço, prazo nem sinal para responder.": { es: "Mientras no haya servicios aquí, el agente no tiene precio, plazo ni anticipo para responder." },
   "Não consegui carregar os serviços.": { es: "No pude cargar los servicios." },
+  "Não consegui carregar mais serviços.": { es: "No pude cargar más servicios.", en: "Could not load more services." },
+  "Não consegui atualizar a lista de serviços.": { es: "No pude actualizar la lista de servicios.", en: "Could not refresh the service list." },
   "Ver mais serviços": { es: "Ver más servicios" },
   "Hora marcada": { es: "Cita con hora" },
   "Projeto": { es: "Proyecto" },
