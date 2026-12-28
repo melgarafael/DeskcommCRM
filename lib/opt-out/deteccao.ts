@@ -505,6 +505,18 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // a extensão de `contacte|contacten|contactes` acima já cobre na forma
   // "no me contacten mas".
   /\bno\s+quiero\s+que\s+me\s+contact(?:e|en|es)\b/u,
+  // "no quiero que escribas", "no me escriban", "não quero que me mandem mensagem":
+  // o pedido mais direto que existe, e nenhum padrão o via (medido: a
+  // pessoa pediu com essas palavras e continuou na fila do follow-up). Vale só quando
+  // a frase ACABA ali. "No quiero que me escriba un robot" pede uma pessoa, e "no quiero
+  // que escriban a mis clientes" fala do produto: as duas seguem sem bloquear. `mandar`
+  // e `enviar` exigem a mensagem como objeto; sozinhos, podem ser o pedido ou a fatura.
+  new RegExp(
+    "\\b(?:(?:no\\s+(?:quiero|deseo)|nao\\s+quero)\\s+que\\s+(?:(?:voces?|vcs?|ustedes)\\s+)?(?:me\\s+)?|(?<!\\bpara\\s+que\\s+)(?:no|nao)\\s+me\\s+)" +
+      "(?:(?:escriba[sn]?|escrevam?)(?:\\s+(?:mas|mais))?|(?:mand|envi)(?:e[sn]?|em)\\s+(?:mas\\s+|mais\\s+)?(?:mensajes?|mensagens|mensagem))" +
+      "(?:[\\s,.!]+(?:por\\s+favor|gracias|obrigad[oa]))*[\\s,.!]*$",
+    "u",
+  ),
   // Remoção de "contactos" ou "base de datos" — mesma família da regra de
   // `lista`, abaixo, mas objeto diferente: quem pede isto não está trocando
   // de assunto, está pedindo para ser esquecido.
