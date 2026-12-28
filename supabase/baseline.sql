@@ -101578,7 +101578,7 @@ grant execute on function public.fn_accept_team_invite(uuid, uuid, text, uuid, t
 
 -- ---- módulo opcional Trabalhadores (migration 9827) ----
 -- Espelho de supabase/migrations/20261228210001_9827_trabalhadores_base.sql.
--- manifest: **Nasce a base do módulo opcional `trabalhadores`: as nove tabelas do trabalhador de IA que lê conversas e entrega relatório** (equipe, rotinas, tarefas, execuções, leituras, relatórios, achados, provas e correções). Só existem depois de `fn_trabalhadores_provisionar()` (ADR-0002); quem não instala não ganha tabela nenhuma. A sessão não lê nem grava em nenhuma delas: o acesso é do servidor. O módulo ainda não está no catálogo.
+-- manifest: **Nasce a base do módulo opcional `trabalhadores`: as nove tabelas do trabalhador de IA que lê conversas e entrega relatório** (equipe, rotinas, tarefas, execuções, leituras, relatórios, achados, provas e correções). Só existem depois de `fn_trabalhadores_provisionar()` (ADR-0002); quem não instala não ganha tabela nenhuma. A sessão não lê nem grava em nenhuma delas: o acesso é do servidor. O texto de achados e correções é redigido quando a pessoa é anonimizada, excluída ou marcada como contato pessoal; as contagens ficam. O módulo ainda não está no catálogo.
 create or replace function public.fn_trabalhadores_provisionar()
 returns void language plpgsql security definer set search_path = public, pg_temp as $f$
 begin
@@ -101746,6 +101746,11 @@ begin
   create trigger trg_trabalhadores_conferir_conversa
     before insert or update of organization_id, conversation_id on public.trabalhadores_provas
     for each row execute function public.fn_trabalhadores_conferir_conversa();
+  drop trigger if exists trg_trabalhadores_prova_sem_conversa on public.trabalhadores_provas;
+  create trigger trg_trabalhadores_prova_sem_conversa
+    after update of conversation_id on public.trabalhadores_provas
+    for each row when (old.conversation_id is not null and new.conversation_id is null)
+    execute function public.fn_trabalhadores_prova_sem_conversa();
 
   -- Relatório sobre conversas é da gestão: a leitura passa pela aplicação, que confere o papel.
   alter table public.trabalhadores_equipe enable row level security;
@@ -101804,6 +101809,7 @@ begin
     on public.trabalhadores_correcoes as restrictive for all to authenticated using (false) with check (false);
 
   perform public.fn_proteger_modulo_provisionado();
+  perform public.fn_trabalhadores_declarar_secoes_lgpd();
 end;
 $f$;
 revoke execute on function public.fn_trabalhadores_provisionar() from public, anon, authenticated;
@@ -101826,6 +101832,90 @@ begin
 end;
 $f$;
 revoke execute on function public.fn_trabalhadores_conferir_conversa() from public, anon, authenticated, service_role;
+
+-- O texto obedece à pessoa. Anonimizar: estas duas seções, lidas por
+-- `trg_lgpd_secoes_de_modulo`. O achado chega à pessoa pela conversa da prova.
+create or replace function public.fn_trabalhadores_declarar_secoes_lgpd()
+returns void language plpgsql security definer set search_path = public, pg_temp as $f$
+declare
+  v_achados_da_pessoa constant text := '(
+    select p.achado_id from public.trabalhadores_provas p
+      join public.conversations c on c.id = p.conversation_id and c.organization_id = $1
+     where p.organization_id = $1 and c.contact_id = $2)';
+begin
+  if to_regclass('public.trabalhadores_achados') is null
+     or to_regclass('public.trabalhadores_provas') is null
+     or to_regclass('public.trabalhadores_correcoes') is null then
+    return;
+  end if;
+  -- `is null`: a data que fica é a da primeira redação.
+  insert into public.modulo_secoes_lgpd (modulo, tabela, ligacao, colunas_redigidas, colunas_agora) values
+    ('trabalhadores', 'trabalhadores_achados',
+     'organization_id = $1 and redigido_em is null and id in ' || v_achados_da_pessoa,
+     array['titulo', 'explicacao'], array['redigido_em']),
+    ('trabalhadores', 'trabalhadores_correcoes',
+     'organization_id = $1 and redigida_em is null and achado_id in ' || v_achados_da_pessoa,
+     array['texto'], array['redigida_em'])
+  on conflict (modulo, tabela) do update
+    set ligacao = excluded.ligacao,
+        colunas = excluded.colunas,
+        colunas_rotulo = excluded.colunas_rotulo,
+        colunas_redigidas = excluded.colunas_redigidas,
+        colunas_agora = excluded.colunas_agora;
+end;
+$f$;
+revoke execute on function public.fn_trabalhadores_declarar_secoes_lgpd() from public, anon, authenticated;
+grant execute on function public.fn_trabalhadores_declarar_secoes_lgpd() to service_role;
+
+-- O mesmo efeito das seções, para os caminhos que não anonimizam. Devolve
+-- quantos achados redigiu agora.
+create or replace function public.fn_trabalhadores_redigir_achados(p_org uuid, p_achados uuid[])
+returns integer language plpgsql security definer set search_path = public, pg_temp as $f$
+declare
+  v_redigidos integer;
+begin
+  update public.trabalhadores_achados
+     set titulo = '[redigido]', explicacao = '[redigido]', redigido_em = now()
+   where organization_id = p_org and id = any(p_achados) and redigido_em is null;
+  get diagnostics v_redigidos = row_count;
+  update public.trabalhadores_correcoes
+     set texto = case when texto is null then null else '[redigido]' end, redigida_em = now()
+   where organization_id = p_org and achado_id = any(p_achados) and redigida_em is null;
+  return v_redigidos;
+end;
+$f$;
+revoke execute on function public.fn_trabalhadores_redigir_achados(uuid, uuid[]) from public, anon, authenticated;
+grant execute on function public.fn_trabalhadores_redigir_achados(uuid, uuid[]) to service_role;
+
+-- Excluir o contato ou a conversa: a chave estrangeira solta a prova, e o texto sai.
+create or replace function public.fn_trabalhadores_prova_sem_conversa()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
+begin
+  perform public.fn_trabalhadores_redigir_achados(new.organization_id, array[new.achado_id]);
+  return null;
+end;
+$f$;
+revoke execute on function public.fn_trabalhadores_prova_sem_conversa() from public, anon, authenticated, service_role;
+
+-- Marcar como pessoal. As leituras ficam: são o registro que a cópia do titular promete.
+create or replace function public.fn_trabalhadores_contato_pessoal()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
+begin
+  -- O gatilho existe também em quem não instalou o módulo.
+  if to_regclass('public.trabalhadores_provas') is null then return null; end if;
+  perform public.fn_trabalhadores_redigir_achados(new.organization_id, array(
+    select p.achado_id from public.trabalhadores_provas p
+      join public.conversations c on c.id = p.conversation_id and c.organization_id = p.organization_id
+     where p.organization_id = new.organization_id and c.contact_id = new.id));
+  return null;
+end;
+$f$;
+revoke execute on function public.fn_trabalhadores_contato_pessoal() from public, anon, authenticated, service_role;
+drop trigger if exists trg_trabalhadores_contato_pessoal on public.contacts;
+create trigger trg_trabalhadores_contato_pessoal
+  after update of is_personal on public.contacts
+  for each row when (new.is_personal and not old.is_personal)
+  execute function public.fn_trabalhadores_contato_pessoal();
 
 do $reaplicar$ begin
   if exists (select 1 from public.modulos_instalados where modulo = 'trabalhadores') then
