@@ -328,6 +328,47 @@ describe("mensagem agendada em grupo (#7226)", () => {
   });
 });
 
+describe("ficha de grupo que absorveu a de uma pessoa (#7226)", () => {
+  /** O que `fn_mesclar_contatos` deixa: telefone herdado, `mesclado_de` e a conversa da pessoa na ficha do grupo. */
+  function juntarComPessoa(daPessoa: Linha) {
+    Object.assign(b.t.contacts![0]!, {
+      phone_number: "+5511988887777",
+      source_metadata: { group_chat_id: CHAT, mesclado_de: ["99999999-9999-4999-8999-999999999999"] },
+    });
+    b.t.conversations = [
+      conversa({ last_inbound_at: "2026-12-27T10:00:00.000Z" }),
+      conversa({ id: "da-pessoa", is_group: false, group_chat_id: null, ...daPessoa }),
+    ];
+  }
+
+  it("agendada para a pessoa, que já escreveu: sai para o telefone dela, nunca no grupo", async () => {
+    juntarComPessoa({});
+    agendar({ conversation_id: "da-pessoa" });
+    expect(await tick()).toMatchObject({ encaminhadas: 1, falhas: 0 });
+    expect(enviados).toHaveLength(1);
+    expect(String(enviados[0]!.chatId)).toMatch(/@c\.us$/);
+    expect(ag()).toMatchObject({ status: "encaminhada", conversation_id: "da-pessoa" });
+  });
+
+  it.each([
+    ["esperar", { esperando: 1 }, { status: "agendada" }],
+    ["cancelar", { canceladas: 1 }, { status: "cancelada", motivo: "numero_desconectado" }],
+  ])("conversa individual sem mensagem recebida: nada sai, vale a opção de %s", async (opcao, resumo, linha) => {
+    juntarComPessoa({ last_inbound_at: null });
+    agendar({ conversation_id: "da-pessoa", se_desconectado: opcao });
+    expect(await tick()).toMatchObject({ encaminhadas: 0, falhas: 0, ...resumo });
+    expect(enviados).toEqual([]);
+    expect(ag()).toMatchObject({ conversation_id: "da-pessoa", ...linha });
+  });
+
+  it("agendada no grupo: continua saindo no grupo", async () => {
+    juntarComPessoa({ last_inbound_at: "2026-12-28T10:00:00.000Z" });
+    agendar();
+    await tick();
+    expect(enviados.map((e) => e.chatId)).toEqual([CHAT]);
+  });
+});
+
 describe("conversa individual segue igual (#7226)", () => {
   it("abre o atendimento e sai para o telefone, mesmo com um grupo mais recente no contato", async () => {
     Object.assign(b.t.contacts![0]!, { kind: "person", source_metadata: {}, phone_number: "+5511988887777" });
