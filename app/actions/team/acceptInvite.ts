@@ -28,6 +28,7 @@ export type AcceptInviteResult =
         | "not_authenticated"
         | "internal_error"
         | "limite_do_plano"
+        | "empresa_suspensa"
         | "rate_limited";
       message?: string;
       expectedEmail?: string;

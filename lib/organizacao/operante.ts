@@ -4,9 +4,14 @@
  *
  * operante ⇔ organizations.status = 'active'. Espelho SQL:
  * `public.fn_org_operante(uuid)` (migration 0501). Mesma régua dos porteiros SQL
- * que já existiam (fn_accept_team_invite, fn_reply_delivery_policy,
- * fn_meet_delivery_current). `suspended`, `redacted`, `archived` e qualquer
- * status futuro ficam NÃO operantes: falha fechada.
+ * que já existiam (fn_reply_delivery_policy, fn_meet_delivery_current).
+ * `suspended`, `redacted`, `archived` e qualquer status futuro ficam NÃO
+ * operantes: falha fechada.
+ *
+ * `fn_accept_team_invite` tem UMA exceção a esta régua (#7208, migration 9823):
+ * o convite de `admin` é aceito na empresa suspensa por cobrança que ainda
+ * espera o primeiro pagamento (`primeiroPagamentoPendente`), porque é o dono
+ * quem paga. A empresa continua não operante depois do aceite.
  *
  * ── Leitura de `suspended_kind` ──────────────────────────────────────────────
  * Só significa algo com status='suspended'. O lgpd-redact-worker troca o status
