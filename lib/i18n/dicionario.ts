@@ -3661,6 +3661,7 @@ export const DICIONARIO: Traducoes = {
   },
   Tipo: { es: "Tipo" },
   "Sem tipo": { es: "Sin tipo" },
+  "Ligação telefônica": { es: "Llamada telefónica" },
   Lugar: { es: "Lugar" },
   lugar: { es: "lugar" },
   "Pessoas ao mesmo tempo": { es: "Personas al mismo tiempo" },

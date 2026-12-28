@@ -196,9 +196,19 @@ it("skips the request when the task has no edits", async () => {
   expect(save).not.toHaveBeenCalled();
 });
 
-it("sends the chosen type when creating, and nothing when none is chosen", async () => {
+it("sends no type when creating without choosing one", async () => {
   const semTipo = await saveFromPanel(null);
   expect(semTipo).not.toHaveProperty("task_type");
+});
+
+it("sends the chosen type when creating", async () => {
+  const save = vi.fn().mockResolvedValue(undefined);
+  render(<FormularioDeTarefa aberto aoSalvar={save} aoMudarAbertura={vi.fn()} />);
+  await userEvent.click(screen.getByLabelText("Tipo"));
+  await userEvent.click(screen.getByRole("option", { name: "Ligação telefônica" }));
+  fireEvent.change(screen.getByLabelText("O que precisa ser feito"), { target: { value: "Return call" } });
+  await submit();
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ task_type: "call" }));
 });
 
 it("changes and clears the type of an existing task, only when touched", async () => {
