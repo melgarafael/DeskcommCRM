@@ -2023,6 +2023,10 @@ export const AUDIT_ACTIONS = [
   // destino recebe o id do pedido de origem, nem a origem vê os ids dos
   // derivados.
   "lgpd.derived_requests_created",
+  // O admin da plataforma reenviou o convite do dono pela página da empresa em
+  // `/admin` (#7208). `metadata`: `invite_id`, `email`, `email_dispatched`,
+  // `email_changed` e `revoked_invites`. A emissão segue em `member.invited`.
+  "tenant.owner_invite_resent",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
