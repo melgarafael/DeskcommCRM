@@ -4,7 +4,8 @@ import { lastLine, sql } from "./gov-helpers";
 
 /**
  * MÓDULO OPCIONAL `trabalhadores`: o texto que a IA escreveu sobre uma conversa
- * some com a pessoa (anonimizada, excluída ou marcada como pessoal). O achado,
+ * some com a pessoa (anonimizada, excluída, marcada como pessoal ou fundida numa
+ * ficha pessoal). O achado,
  * as provas, as correções e as contagens ficam.
  *
  * Tudo é gravado de verdade, um comando por transação, como no servidor. Cada
@@ -14,11 +15,11 @@ import { lastLine, sql } from "./gov-helpers";
 const VIZINHA = 9;
 const ADMIN = "7ab20000-0000-4000-8000-000000000001";
 const id = (empresa: number, peca: number) =>
-  `7ab2000${empresa}-0000-4000-8000-${String(peca).padStart(12, "0")}`;
+  `7ab2${String(empresa).padStart(4, "0")}-0000-4000-8000-${String(peca).padStart(12, "0")}`;
 const ORG = 1, CANAL = 2, ATENDENTE = 3, TRABALHADOR = 4, TAREFA = 5, EXECUCAO = 6, RELATORIO = 7;
 const contato = (empresa: number, n: number) => id(empresa, 100 + n);
 const naSerie = (empresa: number, base: number) =>
-  `('7ab2000${empresa}-0000-4000-8000-' || lpad((${base} + n)::text, 12, '0'))::uuid`;
+  `('7ab2${String(empresa).padStart(4, "0")}-0000-4000-8000-' || lpad((${base} + n)::text, 12, '0'))::uuid`;
 
 /** Dez pessoas, cada uma com uma conversa. */
 const semearPessoas = (e: number) => sql(`
@@ -127,8 +128,23 @@ const marcarPessoal = (e: number, n: number, pessoal = true) =>
     select is_personal from public.contacts where id = '${contato(e, n)}';
   `);
 
+/** Uma ficha sem conversa: numa fusão, a conversa da absorvida passa para ela. */
+const fichaVazia = (e: number, n: number, pessoal: boolean) => {
+  sql(`insert into public.contacts (id, organization_id, display_name) values ('${contato(e, n)}', '${id(e, ORG)}', 'Ficha fictícia ${n}');`);
+  if (pessoal) marcarPessoal(e, n);
+};
+const fundir = (e: number, principal: number, absorvida: number) =>
+  comoServidor(`select public.fn_mesclar_contatos('${id(e, ORG)}', '${contato(e, principal)}',
+    array['${contato(e, absorvida)}']::uuid[]) -> 'nao_repontado' ->> 'conversations.contact_id';`);
+/** Só o ponteiro, sem a função que achata a cadeia. */
+const apontar = (e: number, absorvida: number, principal: number) =>
+  comoServidor(`update public.contacts set is_merged_into = '${contato(e, principal)}', merged_at = now()
+    where id = '${contato(e, absorvida)}';`);
+const donoDaConversa = (e: number, n: number) =>
+  sql(`select contact_id from public.conversations where id = '${id(e, 200 + n)}';`);
+
 describe("Trabalhadores: sem o módulo instalado, nada muda", () => {
-  it("anonimizar, excluir e marcar como pessoal funcionam", () => {
+  it("anonimizar, excluir, marcar como pessoal e fundir funcionam", () => {
     semearPessoas(1);
     // Controle: não há tabela do módulo, nem seção declarada.
     expect(
@@ -138,6 +154,8 @@ describe("Trabalhadores: sem o módulo instalado, nada muda", () => {
     expect(anonimizar(1, 1)).toBe("false");
     expect(excluir(1, 2)).toBe("t");
     expect(marcarPessoal(1, 3)).toBe("t");
+    fundir(1, 3, 4);
+    expect(sql(`select is_merged_into from public.contacts where id = '${contato(1, 4)}';`)).toBe(contato(1, 3));
   });
 });
 
@@ -208,6 +226,60 @@ describe("Trabalhadores: o texto some com a pessoa", () => {
     expect(achados(5)).toEqual(primeira);
     expect(excluir(5, 4)).toBe("t");
     expect(achados(5)).toEqual([{ ...primeira[0], provas_sem_conversa: 1 }, primeira[1]]);
+  });
+
+  it("fundir numa ficha pessoal", () => {
+    const antes = semear(10);
+    fichaVazia(10, 50, true);
+    fundir(10, 50, 1);
+    expect(donoDaConversa(10, 1)).toBe(contato(10, 50));
+    expect(achados(10)).toEqual([redigido(antes[0]), antes[1]]);
+  });
+
+  it("fundir fichas comuns não redige; marcar a principal depois alcança a conversa que ficou na absorvida", () => {
+    const antes = semear(11);
+    fichaVazia(11, 50, false);
+    fundir(11, 50, 2);
+    expect(donoDaConversa(11, 2)).toBe(contato(11, 50));
+    // As pessoas 1 e 10 têm conversa no mesmo canal: a da absorvida não muda de ficha.
+    expect(fundir(11, 10, 1)).toBe("1");
+    expect(donoDaConversa(11, 1)).toBe(contato(11, 1));
+    expect(achados(11)).toEqual(antes);
+    marcarPessoal(11, 10);
+    expect(achados(11)).toEqual([redigido(antes[0]), redigido(antes[1])]);
+  });
+
+  it("fundir numa ficha pessoal quem já tinha absorvido outra", () => {
+    const antes = semear(12);
+    expect(fundir(12, 10, 1)).toBe("1");
+    fichaVazia(12, 50, true);
+    fundir(12, 50, 10);
+    expect(donoDaConversa(12, 1)).toBe(contato(12, 1));
+    expect(achados(12)).toEqual([redigido(antes[0]), redigido(antes[1])]);
+  });
+
+  it.each([
+    ["a ponta entra por último", 13, (e: number) => {
+      marcarPessoal(e, 50);
+      apontar(e, 51, 50);
+      apontar(e, 1, 51);
+    }],
+    ["o meio entra por último", 14, (e: number) => {
+      marcarPessoal(e, 50);
+      apontar(e, 1, 51);
+      apontar(e, 51, 50);
+    }],
+    ["a marca vem por último", 15, (e: number) => {
+      apontar(e, 1, 51);
+      apontar(e, 51, 50);
+      marcarPessoal(e, 50);
+    }],
+  ])("cadeia de fusões não achatada: %s", (_nome, e, montar) => {
+    const antes = semear(e);
+    fichaVazia(e, 50, false);
+    fichaVazia(e, 51, false);
+    montar(e);
+    expect(achados(e)).toEqual([redigido(antes[0]), antes[1]]);
   });
 
   it("a função diz quantos achados redigiu agora, e só da empresa pedida", () => {

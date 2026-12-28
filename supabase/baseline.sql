@@ -101578,7 +101578,7 @@ grant execute on function public.fn_accept_team_invite(uuid, uuid, text, uuid, t
 
 -- ---- módulo opcional Trabalhadores (migration 9827) ----
 -- Espelho de supabase/migrations/20261228210001_9827_trabalhadores_base.sql.
--- manifest: **Nasce a base do módulo opcional `trabalhadores`: as nove tabelas do trabalhador de IA que lê conversas e entrega relatório** (equipe, rotinas, tarefas, execuções, leituras, relatórios, achados, provas e correções). Só existem depois de `fn_trabalhadores_provisionar()` (ADR-0002); quem não instala não ganha tabela nenhuma. A sessão não lê nem grava em nenhuma delas: o acesso é do servidor. O texto de achados e correções é redigido quando a pessoa é anonimizada, excluída ou marcada como contato pessoal; as contagens ficam. O módulo ainda não está no catálogo.
+-- manifest: **Nasce a base do módulo opcional `trabalhadores`: as nove tabelas do trabalhador de IA que lê conversas e entrega relatório** (equipe, rotinas, tarefas, execuções, leituras, relatórios, achados, provas e correções). Só existem depois de `fn_trabalhadores_provisionar()` (ADR-0002); quem não instala não ganha tabela nenhuma. A sessão não lê nem grava em nenhuma delas: o acesso é do servidor. O texto de achados e correções é redigido quando a pessoa é anonimizada, excluída, marcada como contato pessoal ou fundida numa ficha pessoal; as contagens ficam. O módulo ainda não está no catálogo.
 create or replace function public.fn_trabalhadores_provisionar()
 returns void language plpgsql security definer set search_path = public, pg_temp as $f$
 begin
@@ -101897,24 +101897,42 @@ end;
 $f$;
 revoke execute on function public.fn_trabalhadores_prova_sem_conversa() from public, anon, authenticated, service_role;
 
--- Marcar como pessoal. As leituras ficam: são o registro que a cópia do titular promete.
+-- Marcar como pessoal, ou fundir numa ficha pessoal: vale para a ficha pessoal e para
+-- todas as absorvidas por ela. `fn_mesclar_contatos` grava `is_merged_into` antes de mover
+-- as conversas. As leituras ficam: são o registro que a cópia do titular promete.
 create or replace function public.fn_trabalhadores_contato_pessoal()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
 begin
   -- O gatilho existe também em quem não instalou o módulo.
   if to_regclass('public.trabalhadores_provas') is null then return null; end if;
   perform public.fn_trabalhadores_redigir_achados(new.organization_id, array(
+    -- `union`, sem `all`: encerra ponteiro em círculo.
+    with recursive acima(id) as (
+      select new.id
+      union
+      select k.is_merged_into from public.contacts k join acima a on k.id = a.id
+       where k.organization_id = new.organization_id and k.is_merged_into is not null
+    ), fichas(id) as (
+      select k.id from public.contacts k join acima a on k.id = a.id
+       where k.organization_id = new.organization_id and k.is_personal
+      union
+      select k.id from public.contacts k join fichas f on k.is_merged_into = f.id
+       where k.organization_id = new.organization_id
+    )
     select p.achado_id from public.trabalhadores_provas p
       join public.conversations c on c.id = p.conversation_id and c.organization_id = p.organization_id
-     where p.organization_id = new.organization_id and c.contact_id = new.id));
+      join fichas f on f.id = c.contact_id
+     where p.organization_id = new.organization_id));
   return null;
 end;
 $f$;
 revoke execute on function public.fn_trabalhadores_contato_pessoal() from public, anon, authenticated, service_role;
 drop trigger if exists trg_trabalhadores_contato_pessoal on public.contacts;
 create trigger trg_trabalhadores_contato_pessoal
-  after update of is_personal on public.contacts
-  for each row when (new.is_personal and not old.is_personal)
+  after update of is_personal, is_merged_into on public.contacts
+  for each row when (
+    (new.is_personal and not old.is_personal)
+    or (new.is_merged_into is not null and new.is_merged_into is distinct from old.is_merged_into))
   execute function public.fn_trabalhadores_contato_pessoal();
 
 do $reaplicar$ begin
