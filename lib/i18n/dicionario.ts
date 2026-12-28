@@ -20958,6 +20958,8 @@ export const DICIONARIO: Traducoes = {
   "Nenhum serviço cadastrado ainda": { es: "Aún no hay servicios registrados" },
   "Enquanto não houver serviço aqui, o agente não tem preço, prazo nem sinal para responder.": { es: "Mientras no haya servicios aquí, el agente no tiene precio, plazo ni anticipo para responder." },
   "Não consegui carregar os serviços.": { es: "No pude cargar los servicios." },
+  "Não consegui carregar mais serviços.": { es: "No pude cargar más servicios.", en: "Could not load more services." },
+  "Não consegui atualizar a lista de serviços.": { es: "No pude actualizar la lista de servicios.", en: "Could not refresh the service list." },
   "Ver mais serviços": { es: "Ver más servicios" },
   "Hora marcada": { es: "Cita con hora" },
   "Projeto": { es: "Proyecto" },
