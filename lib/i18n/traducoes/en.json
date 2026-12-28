@@ -16541,5 +16541,17 @@
   "O WhatsApp recusou a versão do cliente que o serviço de voz usa (client outdated). Parear de novo pelo mesmo serviço não resolve: atualize o serviço de voz desta instalação e tente outra vez.": "WhatsApp rejected the client version the voice service uses (client outdated). Pairing again through the same service won't fix it: update this installation's voice service and try again.",
   "O serviço de voz reportou um erro durante o pareamento. O detalhe está no log do serviço de voz.": "The voice service reported an error during pairing. The details are in the voice service log.",
   "O código de pareamento venceu antes de ser lido. Gere outro.": "The pairing code expired before it was read. Generate another one.",
-  "O serviço de voz encerrou o pareamento antes de gerar o código, e não informou o motivo. Se a causa for a versão do cliente do WhatsApp, o log do serviço de voz mostra «Client outdated (405)».": "The voice service ended pairing before generating the code and didn't say why. If the cause is the WhatsApp client version, the voice service log shows «Client outdated (405)»."
+  "O serviço de voz encerrou o pareamento antes de gerar o código, e não informou o motivo. Se a causa for a versão do cliente do WhatsApp, o log do serviço de voz mostra «Client outdated (405)».": "The voice service ended pairing before generating the code and didn't say why. If the cause is the WhatsApp client version, the voice service log shows «Client outdated (405)».",
+  "Não foi possível remover o acesso de leitura. Tente novamente.": "Could not remove the read access. Try again.",
+  "Conectar conta de leitura": "Connect a read-only account",
+  "Reconectar para leitura": "Reconnect for reading",
+  "Autorizar leitura desta conta": "Authorize reading for this account",
+  "Remover acesso de leitura": "Remove read access",
+  "Autorização de relatórios": "Report authorization",
+  "Use um login Google com acesso a esta conta de anúncios. Esta conexão serve apenas para consultar relatórios.": "Use a Google login with access to this ad account. This connection is only for viewing reports.",
+  "Nome para identificar a conta": "Name to identify the account",
+  "ID da conta de anúncios": "Ad account ID",
+  "ID da conta gerente (MCC, opcional)": "Manager account ID (MCC, optional)",
+  "Continuar no Google": "Continue on Google",
+  "Remover a autorização de leitura de {conta}? O envio de conversões será preservado.": "Remove the read authorization for {conta}? Conversion uploads will be kept."
 }
