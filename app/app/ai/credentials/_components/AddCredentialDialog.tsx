@@ -33,6 +33,7 @@ import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { credentialsListQueryKey, type CredentialRow, type ServiceProvider } from "@/hooks/ai/useCredentials";
 import {
   IDS_COM_CHAVE,
+  PROVEDORES,
   PROVEDORES_COM_CHAVE,
   PROVEDOR_POR_ASSINATURA,
   type ProvedorComChave,
@@ -84,9 +85,16 @@ interface Props {
   providerInicial?: ProvedorComChave;
   /** Chamado depois de gravar, para quem abriu o diálogo fora de Credenciais reler o que mostra. */
   aoSalvar?: () => void;
+  abaDoFunil?: { organizacao_da_aba: string; usuario_da_aba: string };
 }
 
-export function AddCredentialDialog({ open, onOpenChange, providerInicial = "anthropic", aoSalvar }: Props) {
+export function AddCredentialDialog({
+  open,
+  onOpenChange,
+  providerInicial = "anthropic",
+  aoSalvar,
+  abaDoFunil,
+}: Props) {
   const t = useT();
   const router = useRouter();
   const qc = useQueryClient();
@@ -101,6 +109,9 @@ export function AddCredentialDialog({ open, onOpenChange, providerInicial = "ant
   );
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<keyof FormValues, string>>>({});
+  const opcoes = abaDoFunil
+    ? PROVEDORES.filter((p) => p.id !== "custom" && p.id !== PROVEDOR_POR_ASSINATURA)
+    : PROVEDORES_COM_CHAVE;
   const provedor =
     PROVEDORES_COM_CHAVE.find((p) => p.id === provider) ??
     PROVEDORES_DE_SERVICO.find((p) => p.id === provider) ??
@@ -205,6 +216,7 @@ export function AddCredentialDialog({ open, onOpenChange, providerInicial = "ant
       const { base_url, ...semEndereco } = parsed.data;
       const res = await apiClient.post<CreateResponse>("/api/v1/ai/credentials", {
         ...semEndereco,
+        ...abaDoFunil,
         label: parsed.data.label || provedor.rotulo,
         // Só quando é do provedor personalizado: os nativos continuam mandando
         // exatamente o corpo de antes.
@@ -215,6 +227,7 @@ export function AddCredentialDialog({ open, onOpenChange, providerInicial = "ant
       reset();
       onOpenChange(false);
       aoSalvar?.();
+      if (abaDoFunil) return; // O funil relê a validação sem recarregar o quadro.
 
       // Poll uma vez após ~3s para refletir validated_at no card.
       setTimeout(async () => {
@@ -274,21 +287,25 @@ export function AddCredentialDialog({ open, onOpenChange, providerInicial = "ant
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  {PROVEDORES_COM_CHAVE.map((p) => (
+                  {opcoes.map((p) => (
                     <SelectItem key={p.id} value={p.id}>
                       {p.rotulo}
                     </SelectItem>
                   ))}
                 </SelectGroup>
-                <SelectSeparator />
-                <SelectGroup>
-                  <SelectLabel>{t("Serviços de voz")}</SelectLabel>
-                  {PROVEDORES_DE_SERVICO.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.rotulo}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
+                {!abaDoFunil && (
+                  <>
+                    <SelectSeparator />
+                    <SelectGroup>
+                      <SelectLabel>{t("Serviços de voz")}</SelectLabel>
+                      {PROVEDORES_DE_SERVICO.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.rotulo}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </>
+                )}
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">{t(provedor.quandoUsar)}</p>
