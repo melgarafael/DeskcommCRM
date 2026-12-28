@@ -14,10 +14,12 @@ const messageRow = {
   // Os casos de sempre não dizem o tipo: a trava da foto (abaixo) só alcança
   // quem diz `image`, e eles continuam exercitando o caminho de antes.
   type: undefined as string | undefined,
-  media_url: "http://localhost:3030/api/files/abc.jpg" as string | null,
+  media_url: "http://localhost:3030/api/files/default/abc.jpg" as string | null,
   media_mime: "image/jpeg",
   media_storage_path: null as string | null,
   metadata: { raw_type: "image" } as Record<string, unknown>,
+  direction: "inbound",
+  sent_via: "external_device",
 };
 
 // A trava "foto só com leitor": o knob, a pergunta por organização e o pool
@@ -154,7 +156,7 @@ describe("persistMessageMedia", () => {
     updateEqMock.mockReset();
     rpcMock.mockReset().mockResolvedValue({ error: null });
     messageRow.media_storage_path = null;
-    messageRow.media_url = "http://localhost:3030/api/files/abc.jpg";
+    messageRow.media_url = "http://localhost:3030/api/files/default/abc.jpg";
     messageRow.metadata = { raw_type: "image" };
     messageRow.type = undefined;
     leitor.knob = "always";
@@ -169,6 +171,19 @@ describe("persistMessageMedia", () => {
       buffer: Buffer.from([1, 2, 3]),
       mime: "image/jpeg",
     });
+  });
+
+  it.each([
+    ["AUDIO/OGG; codecs=opus", "audio/ogg; codecs=opus", "ogg"],
+    ["audio/ogg,image/png", "application/octet-stream", "bin"],
+    ["text/plain;charset=utf-8", "text/plain", "txt"],
+  ])("guarda no arquivo e na linha o tipo canônico de %j: %j", async (doCanal, tipo, extensao) => {
+    vi.mocked(fetchWahaMedia).mockResolvedValue({ buffer: Buffer.from([1]), mime: doCanal });
+    expect((await persistMessageMedia(eventRow())).status).toBe("ok");
+    expect(uploadMock).toHaveBeenCalledWith(
+      `org1/conv1/msg1.${extensao}`, expect.any(Buffer), expect.objectContaining({ contentType: tipo }),
+    );
+    expect(updateEqMock).toHaveBeenCalledWith(expect.objectContaining({ media_mime: tipo }));
   });
 
   it("baixa, sobe pro bucket e atualiza a mensagem", async () => {
@@ -267,6 +282,24 @@ describe("persistMessageMedia", () => {
     expect(result).toMatchObject({ status: "skipped", detail: "expired by retention" });
     expect(fetchWahaMedia).not.toHaveBeenCalled();
     expect(uploadMock).not.toHaveBeenCalled();
+  });
+
+  it("mídia que saiu daqui por endereço não é pedida ao canal; a do celular é", async () => {
+    try {
+      Object.assign(messageRow, { direction: "outbound", sent_via: "user" });
+      expect(await persistMessageMedia(eventRow() as never)).toMatchObject({
+        status: "skipped",
+        detail: "midia_nao_veio_do_canal",
+      });
+      expect(fetchWahaMedia).not.toHaveBeenCalled();
+      expect(updateEqMock).not.toHaveBeenCalled();
+
+      messageRow.sent_via = "external_device";
+      expect(await persistMessageMedia(eventRow() as never)).toMatchObject({ status: "ok" });
+      expect(fetchWahaMedia).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.assign(messageRow, { direction: "inbound", sent_via: "external_device" });
+    }
   });
 
   it("pula mensagem já persistida (idempotência)", async () => {
@@ -382,7 +415,7 @@ describe("foto só com leitor (MEDIA_VISION_WITHOUT_READER)", () => {
     rpcMock.mockReset().mockResolvedValue({ error: null });
     loggerWarnMock.mockReset();
     messageRow.media_storage_path = null;
-    messageRow.media_url = "http://localhost:3030/api/files/abc.jpg";
+    messageRow.media_url = "http://localhost:3030/api/files/default/abc.jpg";
     messageRow.metadata = { raw_type: "image" };
     messageRow.type = "image";
     conversationRow.is_group = false;

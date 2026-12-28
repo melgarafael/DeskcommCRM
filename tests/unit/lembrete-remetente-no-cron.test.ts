@@ -119,6 +119,7 @@ beforeEach(() => {
         status: "confirmed",
         starts_at: new Date(Date.now() + 30 * 60_000).toISOString(),
         reminder_sent_offsets_minutes: [],
+        reminder_sent_at: null,
         calendar_event_types: {
           name: "Design",
           reminder_enabled: true,

@@ -297,6 +297,32 @@ describe("PATCH muda domínios e configuração", () => {
   });
 });
 
+describe("PATCH guarda o fundo e o CSS da janela", () => {
+  const salvo = () => (conexao()?.metadata as Record<string, unknown>).webchat;
+
+  it("fundo e CSS válidos são guardados; vazios voltam ao padrão", async () => {
+    await criar();
+    const css = ".msg-atendente { color: #111111 }";
+    expect((await atualizar({ config: { cor_de_fundo: "#0f172a", css } })).status).toBe(200);
+    expect(salvo()).toEqual({ cor_de_fundo: "#0f172a", css });
+    expect((await atualizar({ config: { cor_de_fundo: "", css: "" } })).status).toBe(200);
+    expect(salvo()).toEqual({ cor_de_fundo: "", css: "" });
+  });
+
+  it.each([".aviso { display: none }", ".a { background-image: url(https://x.test/a.png) }", ".a { color: red"])(
+    "CSS recusado (%s) dá 422 com a frase do validador e nada é gravado",
+    async (css) => {
+      await criar();
+      const antes = structuredClone(conexao()?.metadata);
+      const res = await atualizar({ config: { css } });
+      expect(res.status).toBe(422);
+      const { error } = (await res.json()) as { error: { message: string } };
+      expect(error.message).toMatch(/CSS|propriedade|url|regra/i);
+      expect(conexao()?.metadata).toEqual(antes);
+    },
+  );
+});
+
 describe("PATCH pausa e retoma o chat", () => {
   const pausadoNaConexao = () => (conexao()?.metadata as Record<string, unknown>).webchat as Record<string, unknown>;
 

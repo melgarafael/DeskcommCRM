@@ -199,6 +199,27 @@ describe("leitura paginada sob claim original", () => {
       next_sync_token: null,
     });
   });
+  it("nextSyncToken adiantado não conclui a leitura: nextPageToken mantém o ciclo parcial", async () => {
+    // `nextSyncToken` só vale na última página. Se o Google mandar os dois
+    // juntos, quem decide o fim da leitura é o `nextPageToken`; guardar o token
+    // cedo marcaria como lido o que ainda não veio.
+    transport.mockResolvedValue(
+      new Response(JSON.stringify({ items: [], nextPageToken: "next", nextSyncToken: "CEDO" })),
+    );
+    expect(await syncCalendar(db(), org, id, transport)).toBe("partial");
+    expect(batches[0]).toMatchObject({ next_page_token: "next", cursor });
+    expect(actions.map((a) => a.action)).toEqual(["claim", "release"]);
+  });
+  it("rede caída e corpo ilegível não lançam: o ciclo fecha em failed com diagnóstico", async () => {
+    transport.mockRejectedValueOnce(new Error("fetch failed"));
+    expect(await syncCalendar(db(), org, id, transport)).toBe("failed");
+    expect(actions.map((a) => a.action)).toEqual(["claim", "error", "release"]);
+
+    actions = [];
+    transport.mockResolvedValueOnce(new Response("não é json", { status: 502 }));
+    expect(await syncCalendar(db(), org, id, transport)).toBe("failed");
+    expect(actions.map((a) => a.action)).toEqual(["claim", "error", "release"]);
+  });
   it("incremental não vira full por página vazia", async () => {
     snapshot.sync_cursor = { ...cursor, mode: "incremental", base_sync_token: "original" };
     transport.mockResolvedValue(new Response(JSON.stringify({ items: [], nextSyncToken: "next" })));

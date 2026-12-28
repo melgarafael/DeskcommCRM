@@ -226,6 +226,8 @@ export async function POST(req: NextRequest): Promise<Response> {
             .from("contacts")
             .select("id")
             .eq("organization_id", orgId)
+            // A merged row retains this number. Its live owner may list it as an extra.
+            .is("is_merged_into", null)
             .in("phone_number", phoneLookupVariants(linha.telefone))
             .limit(1)
             .maybeSingle();

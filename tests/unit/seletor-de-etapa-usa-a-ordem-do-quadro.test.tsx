@@ -38,12 +38,13 @@ vi.mock("@hello-pangea/dnd", () => ({
 }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   usePermission: () => true,
   useMoedaDaOrgAtiva: () => null,
 }));
 vi.mock("@/hooks/inbox/useAssignableMembers", () => ({ useAssignableMembers: () => ({ data: [] }) }));
 vi.mock("@/hooks/kanban/useAssignableAgents", () => ({ useAssignableAgents: () => ({ data: [] }) }));
-vi.mock("@/hooks/leads/useAtRiskLeads", () => ({ useAtRiskLeads: () => ({ data: null }) }));
+vi.mock("@/hooks/leads/useAtRiskLeads", () => ({ useCoolingLeadIds: () => ({ data: undefined }) }));
 vi.mock("@/hooks/leads/useReactivations", () => ({ useReactivations: () => ({ data: [] }) }));
 vi.mock("@/components/kanban/LeadDossier", () => ({ LeadDossier: () => null }));
 vi.mock("@/components/kanban/EditLeadDialog", () => ({ EditLeadDialog: () => null }));

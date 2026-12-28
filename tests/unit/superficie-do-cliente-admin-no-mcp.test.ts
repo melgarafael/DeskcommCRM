@@ -65,8 +65,12 @@ type Declarada = { funcao: string; origem: string; classe: ClasseDaSuperficie };
 const INVENTARIO: readonly Declarada[] = [
   { funcao: "abrirAcesso", origem: "lib/external-db/acesso.ts", classe: "dual" },
   { funcao: "alterarAgendamentoHandler", origem: "app/api/v1/agenda/agendamentos/_handler.ts", classe: "dual" },
+  // `crm_save_org_memory`: lê a opção da empresa e abre o aviso da Central, as duas
+  // filtrando pelo `organizationId` do contexto da ferramenta.
+  { funcao: "anotacaoEsperaAprovacao", origem: "lib/ai/aviso-de-anotacao-pendente.ts", classe: "dual" },
   { funcao: "apresentacaoOferecidaNoTurno", origem: "lib/catalogo/apresentacao-ligada.ts", classe: "dual" },
   { funcao: "assertServiceBoundarySupabase", origem: "lib/atendimento/origem.ts", classe: "dual" },
+  { funcao: "avisarAnotacaoPendente", origem: "lib/ai/aviso-de-anotacao-pendente.ts", classe: "dual" },
   { funcao: "avisarQuePropostaPrecisaDeRevisao", origem: "lib/propostas/aviso-de-revisao.ts", classe: "dual" },
   { funcao: "beginServiceAtOrigin", origem: "lib/atendimento/origem.ts", classe: "dual" },
   { funcao: "buscarConhecimento", origem: "lib/ai/knowledge/busca.ts", classe: "dual" },
@@ -80,6 +84,7 @@ const INVENTARIO: readonly Declarada[] = [
   // pelo `organizationId` que recebe de quem chama.
   { funcao: "carregaFluxosPorEtapa", origem: "lib/followup/fluxos-da-etapa.ts", classe: "dual" },
   { funcao: "carregaRadarDeRisco", origem: "lib/leads/radar-de-risco.ts", classe: "dual" },
+  { funcao: "carregarFunilDaOrganizacao", origem: "lib/metrics/funil-da-organizacao.ts", classe: "dual" },
   { funcao: "carregarPrevisao", origem: "lib/leads/previsao.ts", classe: "dual" },
   { funcao: "carregarRosterDeAtendimento", origem: "lib/escalacao/atendentes.ts", classe: "dual" },
   { funcao: "carregarServidoresDoAgenteNoTurno", origem: "lib/mcp/servidor-externo/do-agente/carregar.ts", classe: "admin" },
@@ -87,6 +92,7 @@ const INVENTARIO: readonly Declarada[] = [
   { funcao: "completarDestinoDoNegocio", origem: "lib/external-db/receitas/destino-pela-referencia.ts", classe: "dual" },
   { funcao: "conferirCamposDoNegocio", origem: "lib/ai/decisao/campo-do-negocio.ts", classe: "admin" },
   { funcao: "contextoDoAdaptador", origem: "lib/hotelaria/propriedade.ts", classe: "dual" },
+  { funcao: "conversasVisiveisDosCasos", origem: "lib/escalacao/chamados.ts", classe: "dual" },
   { funcao: "countConversationsHandler", origem: "app/api/v1/conversations/_handler.ts", classe: "dual" },
   { funcao: "countLeadsHandler", origem: "app/api/v1/leads/_handler.ts", classe: "dual" },
   { funcao: "createContactHandler", origem: "app/api/v1/contacts/_handler.ts", classe: "dual" },
@@ -101,6 +107,7 @@ const INVENTARIO: readonly Declarada[] = [
   { funcao: "emitLeadActivity", origem: "lib/leads/activity-emitter.ts", classe: "dual" },
   { funcao: "encerraDemanda", origem: "lib/leads/encerramento.ts", classe: "dual" },
   { funcao: "encontrarContatoPorTelefone", origem: "lib/channels/contato-por-telefone.ts", classe: "dual" },
+  { funcao: "escritaAlcancaAConversa", origem: "lib/ai/runtime/escopo-das-escritas.ts", classe: "dual" },
   { funcao: "excluirTarefaHandler", origem: "app/api/v1/tasks/_handler.ts", classe: "dual" },
   { funcao: "fecharConversaHandler", origem: "app/api/v1/conversations/[id]/_handler.ts", classe: "dual" },
   { funcao: "funisDeProdutoDoRoteador", origem: "lib/agent-engine/agent/destino-da-intencao.ts", classe: "dual" },

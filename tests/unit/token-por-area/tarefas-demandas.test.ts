@@ -48,6 +48,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   arquivosForaDaOrganizacao,
   cadeiasDeEscrita,
+  cadeiasDepoisDaGuarda,
   cadeiasForaDaOrganizacao,
   criarClienteAdminFalso,
   rpcsForaDaOrganizacao,
@@ -615,7 +616,7 @@ describe("tarefas, demandas e chamadas aceitam token", () => {
 
       expect(res.status, texto).toBe(429);
       expect(res.headers.get("Retry-After")).toBeTruthy();
-      expect(falso.cadeias).toEqual([]);
+      expect(cadeiasDepoisDaGuarda(falso.cadeias)).toEqual([]);
       expect(falso.rpcs).toEqual([]);
       expect(vi.mocked(checkRateLimit).mock.calls[0]?.[0]).toBe(`${c.recurso}:tok:${TOKEN_A}`);
     });
@@ -738,6 +739,36 @@ describe("o ramo do token em tarefas, demandas e chamadas", () => {
     expect(falso.linhas.crm_tasks).toHaveLength(2);
     expect(audit).not.toHaveBeenCalled();
     expect(cadeiasForaDaOrganizacao(falso.cadeias, ORG_A, { tabelasSemOrganizacao: SEM_ORGANIZACAO })).toEqual([]);
+  });
+
+  /** O cliente recortado do token (`createAdminClient({ semPessoal: true })`) não traz a linha pessoal. */
+  const VINCULOS_PESSOAIS: Array<[string, string, Record<string, string>]> = [
+    ["lead_id", "crm_leads", { lead_id: NEGOCIO_A }],
+    ["contact_id", "contacts", { contact_id: CONTATO_A }],
+    ["demanda_id", "demandas", { demanda_id: DEMANDA_A }],
+  ];
+
+  it.each(
+    VINCULOS_PESSOAIS.flatMap(([campo, tabela, extra]) =>
+      [CRIAR_TAREFA, EDITAR_TAREFA].map((caso) => [caso.metodo, campo, tabela, extra, caso] as const),
+    ),
+  )("%s de tarefa: %s de contato pessoal → 422 e nada gravado", async (_metodo, _campo, tabela, extra, caso) => {
+    const completo = criarClienteAdminFalso({ orgDona: ORG_A, linhas: LINHAS_DE_TAREFAS_COM_VINCULOS });
+    const recortado = criarClienteAdminFalso({
+      orgDona: ORG_A,
+      linhas: { ...LINHAS_DE_TAREFAS_COM_VINCULOS, [tabela]: [] },
+    });
+    vi.mocked(createAdminClient).mockImplementation(
+      (opcoes) => (opcoes?.semPessoal ? recortado : completo).cliente as never,
+    );
+    vi.mocked(portaDaAplicacao).mockReturnValue(portaFalsa(LINHAS_DE_TAREFAS_COM_VINCULOS).porta);
+    tokenValido({ org: ORG_A, id: TOKEN_A, papel: "admin", escopos: ["mcp:write"] });
+    const c: Caso = { ...caso, corpo: { ...(caso.corpo as object), ...extra } };
+    const res = await chamar(c, requisicao(c, AUTORIZACAO));
+
+    expect(res.status, await res.text()).toBe(422);
+    expect(cadeiasDeEscrita([...completo.cadeias, ...recortado.cadeias])).toEqual([]);
+    expect(audit).not.toHaveBeenCalled();
   });
 
   it("POST /api/v1/tasks: negócio, contato, demanda e responsável da própria organização passam, e o token não assina", async () => {

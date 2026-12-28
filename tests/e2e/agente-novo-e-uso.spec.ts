@@ -187,6 +187,7 @@ test.describe("Olhar o consumo de IA", () => {
     // rótulos antigos não podem voltar (migration 0586 e a tela honesta).
     for (const rotulo of [
       /custo no período/i,
+      /tokens no período/i,
       /chamadas de ia/i,
       /turnos do agente/i,
       /taxa de cache/i,

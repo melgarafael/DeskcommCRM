@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { MOTIVO_DA_TRANSFERENCIA } from "@/lib/leads/motivo-da-perda";
+
 import { janelaDoRelatorio } from "./janela";
 import {
   DIAS_DA_SERIE_DIARIA,
@@ -48,6 +50,32 @@ describe("montarPainelDeVendas — os cartões", () => {
     expect(painel.vendas).toBe(0);
     expect(painel.conversao).toBeNull();
     expect(painel.ticket_medio_centavos).toBeNull();
+  });
+
+  /**
+   * A troca de funil fecha a ORIGEM como `lost` e abre uma cópia no destino. O
+   * mesmo cliente, levado da Qualificação para Vendas e ganho lá, são duas
+   * linhas fechadas: uma "perdida" que ninguém perdeu e uma ganha.
+   */
+  it("levado para outro funil não é perda: nem no total, nem no recorte do funil de origem", () => {
+    const negocios: NegocioDoPainel[] = [
+      { ...perdido("2026-11-04T15:00:00Z"), pipeline_id: "qualificacao", lost_reason: MOTIVO_DA_TRANSFERENCIA },
+      { ...ganho("2026-11-10T15:00:00Z", 30_000), pipeline_id: "vendas" },
+      { ...perdido("2026-11-11T15:00:00Z"), pipeline_id: "vendas", lost_reason: "preco" },
+      // Perda sem motivo gravado continua sendo perda.
+      { ...perdido("2026-11-12T15:00:00Z"), pipeline_id: "vendas", lost_reason: null },
+    ];
+    // 1 ganho e 2 perdas de verdade: 1/3, e não 1/4.
+    expect(montar(negocios)).toMatchObject({ negocios_ganhos: 1, perdidos: 2, conversao: 1 / 3 });
+
+    // Na origem nada foi ganho nem perdido: sem base, `null`, e não 0%.
+    const origem = montarPainelDeVendas({
+      negocios,
+      janela: NOVEMBRO,
+      moedaDaOrganizacao: "BRL",
+      filtro: { pipeline_id: "qualificacao", tag: null },
+    });
+    expect(origem).toMatchObject({ negocios_ganhos: 0, perdidos: 0, conversao: null });
   });
 
   it("venda em outra moeda conta como venda, mas fica fora da soma — e é declarada", () => {

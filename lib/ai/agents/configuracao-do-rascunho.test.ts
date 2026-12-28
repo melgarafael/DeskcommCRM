@@ -58,6 +58,14 @@ describe("aplicarConfiguracoes", () => {
     expect(r).toMatchObject({ ok: false, motivo: "ferramenta_so_do_administrador" });
   });
 
+  it("a recusa de um relatório de gestão não diz que ele é só do administrador", () => {
+    // `crm_get_funnel_report` pede `manager`: quem gerencia também o usa.
+    const r = aplicarConfiguracoes(BASE, { ferramentas_adicionar: ["crm_get_funnel_report"] });
+    expect(r).toMatchObject({ ok: false, motivo: "ferramenta_so_do_administrador" });
+    expect(r.ok ? "" : r.mensagem).not.toMatch(/administrator only/i);
+    expect(r.ok ? "" : r.mensagem).toContain("crm_get_funnel_report");
+  });
+
   it("recusa ferramenta que não existe", () => {
     expect(aplicarConfiguracoes(BASE, { ferramentas_adicionar: ["crm_inventada"] })).toMatchObject({
       ok: false,

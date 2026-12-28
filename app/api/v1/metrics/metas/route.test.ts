@@ -21,14 +21,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { requireRole } from "@/lib/auth/require-role";
+import { moedaDaOrganizacao } from "@/lib/metrics/moeda-da-organizacao";
 import type { AuthUser } from "@/lib/auth/types";
 import { createClient } from "@/lib/supabase/server";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-// A moeda da organização vem do cliente de serviço (Spec 33, R3); aqui, sem moeda.
+// The organization currency comes from a separate service-role read (Spec 33, R3).
 vi.mock("@/lib/metrics/moeda-da-organizacao", () => ({
-  moedaDaOrganizacao: vi.fn(async () => null),
+  moedaDaOrganizacao: vi.fn(),
 }));
 
 const ORG_ID = "22222222-2222-4222-8222-222222222222";
@@ -239,6 +240,7 @@ function permitido(): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(moedaDaOrganizacao).mockResolvedValue("BRL");
 });
 
 describe("GET /api/v1/metrics/metas", () => {
@@ -537,9 +539,7 @@ describe("GET /api/v1/metrics/metas", () => {
     expect(m.percentual).toBe(2);
     expect(m.falta).toBe(48_900_000);
     expect(m.atingida).toBe(false);
-    // A moeda da organização não está declarada nesta fixture (o helper está
-    // mockado em `null`): a resposta diz `null` em vez de inventar "BRL".
-    expect(m.moeda).toBeNull();
+    expect(m.moeda).toBe("BRL");
 
     // A soma em valor usa a MESMA janela da contagem: `won` + `closed_at`.
     const leitura = consultas.find(
@@ -548,6 +548,60 @@ describe("GET /api/v1/metrics/metas", () => {
     expect(leitura.filtros).toContainEqual(["status", "won"]);
     expect(leitura.filtros).toContainEqual(["closed_at >=", DE]);
     expect(leitura.filtros).toContainEqual(["closed_at <", ATE]);
+  });
+
+  it("refuses to calculate a monetary goal when the organization currency read is unavailable", async () => {
+    permitido();
+    const dados = setembro();
+    dados.crm_metas = [meta("mv", { indicador: "valor_vendido", alvo: 300_000 })];
+    dados.crm_leads = [
+      lead("g1", { currency: "BRL", value_cents: 200_000 }),
+      lead("g2", { currency: "USD", value_cents: 200_000 }),
+    ];
+    const { client } = fakeSupabase(dados);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+    vi.mocked(moedaDaOrganizacao).mockResolvedValueOnce(null);
+
+    const { GET } = await import("./route");
+    const res = await GET(new NextRequest(URL));
+    const corpo = await res.json();
+    expect(corpo).toMatchObject({
+      error: { code: "internal_error", details: { motivo: "moeda_da_organizacao_indisponivel" } },
+    });
+    expect(res.status).toBe(500);
+    expect(corpo.data).toBeUndefined();
+
+    // Recovering the currency restores the correct result, below the goal.
+    const retry = await chamar();
+    const m = (retry.data.metas as MetaNaResposta[])[0]!;
+    expect(retry.status).toBe(200);
+    expect(m.realizado).toBe(200_000);
+    expect(m.atingida).toBe(false);
+  });
+
+  it("still counts won deals and keeps currency buckets separate for a quantity-only goal", async () => {
+    permitido();
+    const dados = setembro();
+    dados.crm_leads = [
+      lead("g1", { currency: "BRL", value_cents: 200_000 }),
+      lead("g2", { currency: "USD", value_cents: 200_000 }),
+    ];
+    const { client } = fakeSupabase(dados);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+    vi.mocked(moedaDaOrganizacao).mockResolvedValueOnce(null);
+
+    const { status, data } = await chamar();
+    expect(status).toBe(200);
+    expect((data.metas as MetaNaResposta[])[0]!.realizado).toBe(2);
+    expect(data.valores_do_periodo).toMatchObject({
+      moeda: null,
+      moeda_mista: true,
+      unico: { centavos: null, negocios: 2 },
+      por_moeda: [
+        { moeda: "BRL", unico_centavos: 200_000 },
+        { moeda: "USD", unico_centavos: 200_000 },
+      ],
+    });
   });
 
   it("meta antiga, SEM indicador, continua valendo por QUANTIDADE", async () => {
@@ -635,5 +689,71 @@ describe("GET /api/v1/metrics/metas", () => {
     const res = await GET(new NextRequest(url));
     expect(res.status).toBe(422);
     expect(consultas).toHaveLength(0);
+  });
+
+  it("lojas: agrupa meta de vendedor por setor, sem contar em dobro quem está em dois setores, com a projeção do painel", async () => {
+    permitido();
+    const V1 = "aaaaaaaa-1111-4111-8111-111111111111";
+    const V2 = "bbbbbbbb-2222-4222-8222-222222222222";
+    const agora = new Date();
+    const inicioDoMes = new Date(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), 1));
+    const fimDoMes = new Date(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth() + 1, 1));
+    const periodoAtual = `${inicioDoMes.toISOString().slice(0, 7)}-01`;
+
+    const dados = setembro();
+    dados.crm_metas = [
+      meta("mv1", { indicador: "valor_vendido", alvo: 100_000, vendedor_id: V1, periodo: periodoAtual }),
+      meta("mv2", { indicador: "valor_vendido", alvo: 50_000, vendedor_id: V2, periodo: periodoAtual }),
+    ];
+    dados.crm_leads = [
+      lead("g1", { owner_user_id: V1, value_cents: 60_000, closed_at: inicioDoMes.toISOString() }),
+      lead("g2", { owner_user_id: V2, value_cents: 90_000, closed_at: inicioDoMes.toISOString() }),
+    ];
+    // V1 está nas DUAS lojas; a regra do modo TV manda ele contar só na
+    // primeira por nome (Loja A). V2 só está na B.
+    dados.attendant_sectors = [
+      { organization_id: ORG_ID, id: "setor-a", name: "Loja A" },
+      { organization_id: ORG_ID, id: "setor-b", name: "Loja B" },
+    ];
+    dados.attendant_sector_members = [
+      { organization_id: ORG_ID, sector_id: "setor-a", user_id: V1 },
+      { organization_id: ORG_ID, sector_id: "setor-b", user_id: V1 },
+      { organization_id: ORG_ID, sector_id: "setor-b", user_id: V2 },
+    ];
+    const { client } = fakeSupabase(dados);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const { status, data } = await chamar(
+      `http://localhost/api/v1/metrics/metas?from=${inicioDoMes.toISOString()}&to=${fimDoMes.toISOString()}`,
+    );
+    expect(status).toBe(200);
+
+    const metas = data.metas as Array<
+      MetaNaResposta & { vendedor_id: string | null; projecao: number | null; indicador: string }
+    >;
+    const lojas = data.lojas as Array<{
+      loja_id: string | null;
+      loja_nome: string | null;
+      indicador: string;
+      alvo: number;
+      realizado: number;
+      projecao: number | null;
+    }>;
+    expect(Array.isArray(lojas)).toBe(true);
+    // Só duas linhas de loja (A e B): V1 não aparece uma segunda vez na B.
+    expect(lojas).toHaveLength(2);
+    const a = lojas.find((l) => l.loja_id === "setor-a")!;
+    const b = lojas.find((l) => l.loja_id === "setor-b")!;
+    expect(a).toMatchObject({ loja_nome: "Loja A", alvo: 100_000, realizado: 60_000, percentual: 60 });
+    expect(b).toMatchObject({ loja_nome: "Loja B", alvo: 50_000, realizado: 90_000, percentual: 180 });
+    // A meta de V1 (100.000) não foi somada duas vezes.
+    expect(lojas.reduce((soma, l) => soma + l.alvo, 0)).toBe(150_000);
+
+    // A projeção de cada loja é a MESMA que o painel «Meta do mês» calcula para
+    // o vendedor daquela loja (`projetarFimDaJanela`), e não a régua antiga.
+    const metaDeV1 = metas.find((m) => m.vendedor_id === V1)!;
+    const metaDeV2 = metas.find((m) => m.vendedor_id === V2)!;
+    expect(a.projecao).toBe(metaDeV1.projecao);
+    expect(b.projecao).toBe(metaDeV2.projecao);
   });
 });

@@ -1,0 +1,106 @@
+{
+  "antes-390-sem-destino": {
+    "largura": 293,
+    "x": "44x44",
+    "xCobreTitulo": true,
+    "anelNoX": true,
+    "horarioY": 588,
+    "xVisivelAposRolar": false,
+    "estouroLateral": 0
+  },
+  "antes-390-em-dia": {
+    "largura": 293,
+    "x": "44x44",
+    "xCobreTitulo": true,
+    "anelNoX": true,
+    "horarioY": 528,
+    "xVisivelAposRolar": false,
+    "estouroLateral": 0
+  },
+  "antes-390-dialogo": {
+    "largura": 390,
+    "x": "44x44",
+    "xCobreTitulo": true,
+    "anelNoX": true,
+    "xVisivelAposRolar": true,
+    "estouroLateral": 0
+  },
+  "antes-1280-sem-destino": {
+    "largura": 384,
+    "x": "16x16",
+    "xCobreTitulo": false,
+    "anelNoX": true,
+    "horarioY": 500,
+    "xVisivelAposRolar": false,
+    "estouroLateral": 0
+  },
+  "antes-1280-em-dia": {
+    "largura": 384,
+    "x": "16x16",
+    "xCobreTitulo": false,
+    "anelNoX": true,
+    "horarioY": 476,
+    "xVisivelAposRolar": false,
+    "estouroLateral": 0
+  },
+  "antes-1280-dialogo": {
+    "largura": 512,
+    "x": "16x16",
+    "xCobreTitulo": false,
+    "anelNoX": true,
+    "xVisivelAposRolar": true,
+    "estouroLateral": 0
+  },
+  "depois-390-sem-destino": {
+    "largura": 390,
+    "x": "44x44",
+    "xCobreTitulo": false,
+    "anelNoX": false,
+    "horarioY": 50,
+    "xVisivelAposRolar": true,
+    "estouroLateral": 0
+  },
+  "depois-390-em-dia": {
+    "largura": 390,
+    "x": "44x44",
+    "xCobreTitulo": false,
+    "anelNoX": false,
+    "horarioY": 50,
+    "xVisivelAposRolar": true,
+    "estouroLateral": 0
+  },
+  "depois-390-dialogo": {
+    "largura": 390,
+    "x": "44x44",
+    "xCobreTitulo": false,
+    "anelNoX": false,
+    "xVisivelAposRolar": true,
+    "estouroLateral": 0
+  },
+  "depois-1280-sem-destino": {
+    "largura": 384,
+    "x": "16x16",
+    "xCobreTitulo": false,
+    "anelNoX": false,
+    "horarioY": 72,
+    "xVisivelAposRolar": true,
+    "estouroLateral": 0
+  },
+  "depois-1280-em-dia": {
+    "largura": 384,
+    "x": "16x16",
+    "xCobreTitulo": false,
+    "anelNoX": false,
+    "horarioY": 72,
+    "xVisivelAposRolar": true,
+    "estouroLateral": 0
+  },
+  "depois-1280-dialogo": {
+    "largura": 512,
+    "x": "16x16",
+    "xCobreTitulo": false,
+    "anelNoX": false,
+    "xVisivelAposRolar": true,
+    "estouroLateral": 0
+  }
+}

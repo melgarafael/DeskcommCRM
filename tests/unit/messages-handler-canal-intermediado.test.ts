@@ -56,6 +56,7 @@ import {
   colunasDoEmbed,
   colunasDoSelect,
   criarDubleDoHandler,
+  ultimoDubleDoHandler,
   projetar,
 } from "@/tests/helpers/duble-do-handler";
 
@@ -102,7 +103,8 @@ vi.mock("@/lib/supabase/admin", () => ({
     // identificador do provider E `archived_at is null` (issue #236 /
     // migration 0165). Um stub em que `eq()` já entrega `maybeSingle` deixa de
     // casar com o código real — e mock que não casa testa o mock.
-    from: () => {
+    from: (tabela: string) => {
+      if (tabela === "messages") return ultimoDubleDoHandler().from(tabela);
       const filtros: Record<string, unknown> = {};
       const alvo: Record<string, unknown> = {
         maybeSingle: async () => {

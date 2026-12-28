@@ -7,6 +7,7 @@
  */
 import { chaveDePlataforma } from "@/lib/ai/runtime/agent";
 import { audit } from "@/lib/audit";
+import { logger } from "@/lib/logger";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PUBLISH_ERROR_CODES, type PublishErrorCode } from "./validation";
 
@@ -57,8 +58,20 @@ export async function publishAgentVersion(
     .eq("agent_id", params.agentId)
     .eq("id", params.versionId)
     .maybeSingle();
-  if (readError || !version)
-    return { ok: false, code: "version_not_found", message: "version_not_found" };
+  // Leitura que não respondeu não é "versão não encontrada": sai como falha
+  // interna, e a causa fica no log com o `request_id` de quem publica.
+  if (readError) {
+    logger.error("[ai_agents/publish] a leitura da versão não concluiu", {
+      organization_id: params.orgId,
+      agent_id: params.agentId,
+      version_id: params.versionId,
+      request_id: params.quemPublicou?.requestId ?? null,
+      error: (readError.message ?? "sem detalhe").slice(0, 500),
+      ...(readError.code ? { code: readError.code } : {}),
+    });
+    return { ok: false, code: "internal_error", message: "version_read_failed" };
+  }
+  if (!version) return { ok: false, code: "version_not_found", message: "version_not_found" };
   const platform = version.credential_id === null;
   if (platform && !chaveDePlataforma(version.provider))
     return { ok: false, code: "credential_missing", message: "credential_missing" };

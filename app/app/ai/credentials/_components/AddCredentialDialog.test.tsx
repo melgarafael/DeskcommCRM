@@ -196,3 +196,24 @@ describe("AddCredentialDialog — a chave no provedor da assinatura (#2952)", ()
     expect(screen.queryByTestId("aviso-assinatura")).not.toBeInTheDocument();
   });
 });
+
+it("no funil envia a identidade da aba e pede a releitura sem sair do rascunho", async () => {
+  const abaDoFunil = {
+    organizacao_da_aba: "11111111-1111-4111-8111-111111111111",
+    usuario_da_aba: "22222222-2222-4222-8222-222222222222",
+  };
+  const aoSalvar = vi.fn();
+  api.post.mockReset().mockResolvedValue({ data: { id: "teste" } });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AddCredentialDialog open onOpenChange={vi.fn()} aoSalvar={aoSalvar} abaDoFunil={abaDoFunil} />
+    </QueryClientProvider>,
+  );
+  fireEvent.change(screen.getByLabelText("Chave"), { target: { value: "chave-ficticia" } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar e validar" }));
+  await waitFor(() => expect(aoSalvar).toHaveBeenCalledOnce());
+  expect(api.post).toHaveBeenCalledWith(
+    "/api/v1/ai/credentials",
+    expect.objectContaining({ ...abaDoFunil, provider: "anthropic" }),
+  );
+});

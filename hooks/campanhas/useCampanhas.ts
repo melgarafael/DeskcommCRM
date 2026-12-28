@@ -69,6 +69,12 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
   provider_broadcast_id?: string | null;
   /** Migration 0765: texto sai em balões, um por parágrafo. */
   split_messages?: boolean;
+  /** #5310: mídia anexada em campanhas por QR (imagem, vídeo ou PDF). */
+  midia_storage_path?: string | null;
+  midia_media_mime?: string | null;
+  midia_media_size_bytes?: number | null;
+  /** #6888: URL assinada para prévia da mídia salva (null se ausente ou indisponível). */
+  midia_url?: string | null;
   /**
    * O modo de teste do número, ANTES de iniciar (#5386, saída 2): quantos
    * destinatários ainda na fila a trava vai recusar. `null` = nada a avisar

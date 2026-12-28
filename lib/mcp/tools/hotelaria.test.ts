@@ -248,9 +248,15 @@ describe("crm_hotelaria_reservas_do_hospede", () => {
     const cliente = {
       from: (t: string) => (t === "hotelaria_reservas" ? falha : banco.cliente.from(t)),
     };
-    await expect(
-      crmHotelariaReservasDoHospede.handler({ contact_id: CONTATO }, ctx({ supabase: cliente as never })),
-    ).rejects.toThrow(/statement timeout/);
+    const erro = await crmHotelariaReservasDoHospede
+      .handler({ contact_id: CONTATO }, ctx({ supabase: cliente as never }))
+      .then(
+        () => null,
+        (e: Error) => e,
+      );
+    // O código da ferramenta segue; o texto que o banco devolveu não vem junto.
+    expect(erro?.message).toMatch(/^hotelaria_reservas_falhou: /);
+    expect(erro?.message).not.toContain("statement timeout");
   });
 });
 

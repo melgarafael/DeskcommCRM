@@ -551,7 +551,7 @@ create index idx_webhook_events_external_id
   on public.webhook_events_log (organization_id, external_id)
   where external_id is not null;
 
--- RLS: super-admin lê tudo; tenant lê apenas o seu (via app, com filtro manual)
+-- RLS: segunda camada; o app lê pelo servidor, com filtro manual de organização
 alter table public.webhook_events_log enable row level security;
 create policy "webhook_events_log_tenant_read"
   on public.webhook_events_log for select
@@ -559,8 +559,9 @@ create policy "webhook_events_log_tenant_read"
     organization_id is not null
     and organization_id in (select organization_id from public.fn_user_org_ids())
   );
--- INSERT/UPDATE: apenas service role (handler de webhook)
-revoke insert, update, delete on public.webhook_events_log from anon, authenticated;
+-- Leitura e escrita: apenas service role. A linha guarda endereço de recebimento, cabeçalhos
+-- e corpo; a tela dos recebimentos lê pela rota, que pede `manager`.
+revoke all on public.webhook_events_log from anon, authenticated;
 ```
 
 ### 3.5 RLS — recap & policies extras

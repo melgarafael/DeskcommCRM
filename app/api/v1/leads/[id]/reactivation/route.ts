@@ -24,6 +24,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 
@@ -176,7 +177,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       .gt("next_run_at", new Date().toISOString())
       .maybeSingle();
     if (!pendente) {
-      const { error: cronErr } = await supabase.from("cron_jobs").insert({
+      // `cron_jobs` é escrita só pelo servidor; negócio e contato vieram da RLS do caller.
+      const { error: cronErr } = await createAdminClient().from("cron_jobs").insert({
         organization_id: orgId,
         contact_id: contactId,
         kind: "at",

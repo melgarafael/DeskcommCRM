@@ -37,6 +37,7 @@
  * não é mandado para lá, nem digitando a URL.
  */
 import { randomUUID } from "node:crypto";
+import * as path from "node:path";
 
 import { test, expect, type Page } from "./helpers/test";
 import { createClient } from "@supabase/supabase-js";
@@ -203,5 +204,169 @@ test.describe("CONTROLE — quem já tem organização não é mandado para a sa
     await entrar(page, emailComOrg);
     await page.goto("/onboarding");
     await expect(page).not.toHaveURL(/\/get-started/, { timeout: 20_000 });
+  });
+});
+
+/**
+ * O ADMINISTRADOR DA INSTALAÇÃO SEM ORGANIZAÇÃO (#6513, #6682).
+ *
+ * O mesmo aviso, para quem não deve passar por `/get-started`: a porta dele é
+ * `/admin/tenants`. As capturas são a prova pela tela (1280 e 390 px, pt e en),
+ * em `evidence/aviso-sem-organizacao-6682/`.
+ *
+ * O último caso percorre a porta até o fim: de `/admin/tenants` até DENTRO de
+ * uma organização que já existe. Link que abre uma tela sem saída seria só
+ * outro beco.
+ */
+test.describe("administrador da instalação sem organização", () => {
+  const PASTA = path.join(process.cwd(), "evidence/aviso-sem-organizacao-6682");
+  const TELAS = [
+    { nome: "1280", width: 1280, height: 800 },
+    { nome: "390", width: 390, height: 844 },
+  ] as const;
+  const IDIOMAS = [
+    {
+      codigo: "pt-BR",
+      sufixo: "pt",
+      frase:
+        "Você não pertence a nenhuma organização. Abra “Gerenciar organizações” para escolher ou criar uma.",
+      link: "Gerenciar organizações",
+      linkAntigo: "Configurar minha organização",
+      configuracoes: "Configurações",
+    },
+    {
+      codigo: "en",
+      sufixo: "en",
+      frase: "You don't belong to any organization. Open “Manage organizations” to choose or create one.",
+      link: "Manage organizations",
+      linkAntigo: /set up my organization|configurar minha organização/i,
+      configuracoes: "Settings",
+    },
+  ] as const;
+
+  const sufixo = randomUUID().slice(0, 8);
+  const nomeDaOrg = `Empresa Existente ${sufixo}`;
+  const slugDaOrg = `existente-${sufixo}`;
+  const admins: Record<string, { id: string; email: string }> = {};
+  let orgExistente = "";
+
+  test.beforeAll(async () => {
+    for (const { codigo, sufixo: lingua } of IDIOMAS) {
+      const email = `instalador-${lingua}-${sufixo}@qa.local`;
+      // O idioma nasce com a pessoa: gravado depois, com a sessão aberta, ele
+      // esperaria o cache curto da autorização (ver `helpers/idioma.ts`).
+      const { data, error } = await svc.auth.admin.createUser({
+        email,
+        password: SENHA,
+        email_confirm: true,
+        user_metadata: { locale: codigo },
+      });
+      if (error || !data.user) throw error ?? new Error(`sem administrador ${codigo}`);
+      admins[codigo] = { id: data.user.id, email };
+      const { error: erroDaPromocao } = await svc.from("platform_admins").insert({
+        user_id: data.user.id,
+        granted_by: data.user.id,
+        scope: "full",
+        mfa_required: false,
+        reason: "e2e — administrador da instalação sem organização (#6682)",
+      });
+      if (erroDaPromocao) throw erroDaPromocao;
+    }
+    const { data: org, error } = await svc
+      .from("organizations")
+      .insert({
+        slug: slugDaOrg,
+        display_name: nomeDaOrg,
+        legal_name: nomeDaOrg,
+        status: "active",
+        onboarded_at: new Date().toISOString(),
+      })
+      .select("id")
+      .single();
+    if (error || !org) throw error ?? new Error("sem organização existente");
+    orgExistente = org.id as string;
+  });
+
+  test.afterAll(async () => {
+    const erros: string[] = [];
+    if (orgExistente) {
+      const { error } = await svc.from("organizations").delete().eq("id", orgExistente);
+      if (error) erros.push(`organizations: ${error.message}`);
+    }
+    for (const { id } of Object.values(admins)) {
+      // `granted_by` é RESTRICT: a linha sai antes do usuário.
+      const { error } = await svc.from("platform_admins").delete().eq("user_id", id);
+      if (error) erros.push(`platform_admins: ${error.message}`);
+      const { error: erroDoUsuario } = await svc.auth.admin.deleteUser(id);
+      if (erroDoUsuario) erros.push(`auth.users: ${erroDoUsuario.message}`);
+    }
+    expect(erros, "limpeza dos administradores sem organização").toEqual([]);
+  });
+
+  for (const idioma of IDIOMAS) {
+    test(`⭐ o aviso leva a /admin/tenants, em ${idioma.codigo}, no computador e no celular`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await entrar(page, admins[idioma.codigo]!.email);
+      const conteudo = page.getByRole("main");
+      const frase = conteudo.getByText(idioma.frase, { exact: true });
+      const link = conteudo.getByRole("link", { name: idioma.link, exact: true });
+
+      for (const tela of TELAS) {
+        await page.setViewportSize({ width: tela.width, height: tela.height });
+        for (const [lugar, rota] of [
+          ["inbox", "/app/inbox"],
+          ["configuracoes", "/app/settings"],
+        ] as const) {
+          await page.goto(rota);
+          if (lugar === "configuracoes") {
+            await expect(conteudo.getByRole("heading", { level: 1, name: idioma.configuracoes })).toBeVisible();
+          }
+          await expect(frase).toBeVisible({ timeout: 20_000 });
+          await expect(link).toHaveAttribute("href", "/admin/tenants");
+          await expect(conteudo.getByRole("link", { name: idioma.linkAntigo })).toHaveCount(0);
+          await expect(conteudo.locator('a[href="/get-started"]')).toHaveCount(0);
+          // Inteiros dentro da largura: no celular, frase cortada não orienta ninguém.
+          for (const alvo of [frase, link]) {
+            const caixa = (await alvo.boundingBox())!;
+            expect(caixa.x).toBeGreaterThanOrEqual(0);
+            expect(caixa.x + caixa.width).toBeLessThanOrEqual(tela.width);
+          }
+          await page.screenshot({ path: path.join(PASTA, `${lugar}-${tela.nome}-${idioma.sufixo}.png`) });
+        }
+        await page.goto("/app/inbox");
+        await link.click();
+        await expect(page).toHaveURL(/\/admin\/tenants$/, { timeout: 20_000 });
+      }
+    });
+  }
+
+  test("⭐ de /admin/tenants se entra numa organização que já existe", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await entrar(page, admins["pt-BR"]!.email);
+    await page.goto("/app/inbox");
+    await page.getByRole("main").getByRole("link", { name: "Gerenciar organizações", exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/tenants$/, { timeout: 20_000 });
+
+    // O banco é o da suíte inteira: a busca acha a organização, não a primeira linha.
+    await page.getByRole("textbox", { name: "Buscar tenants" }).fill(slugDaOrg);
+    const editar = page.getByRole("link", { name: `Editar os dados de ${nomeDaOrg}`, exact: true });
+    await expect(editar).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("link", { name: "Novo tenant" })).toBeVisible();
+    await page.screenshot({ path: path.join(PASTA, "tenants-1280-pt.png") });
+
+    await editar.click();
+    await page.getByRole("button", { name: `Acompanhar ${nomeDaOrg}`, exact: true }).click();
+    await page.getByLabel("Somente leitura", { exact: true }).check();
+    await page.screenshot({ path: path.join(PASTA, "acompanhar-1280-pt.png") });
+    await page.getByRole("button", { name: "Confirmar e entrar" }).click();
+
+    await page.waitForURL("**/app/inbox", { timeout: 30_000 });
+    await expect(page.getByTestId("tenant-switcher")).toContainText(nomeDaOrg, { timeout: 20_000 });
+    await expect(page.getByText(IDIOMAS[0].frase, { exact: true })).toHaveCount(0);
+    await page.screenshot({ path: path.join(PASTA, "dentro-da-organizacao-1280-pt.png") });
+
+    await page.getByRole("button", { name: "Sair do acompanhamento" }).click();
+    await expect(page.getByRole("main").getByText(IDIOMAS[0].frase, { exact: true })).toBeVisible({ timeout: 30_000 });
   });
 });

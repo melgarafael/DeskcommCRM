@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   enroll: vi.fn(),
   sessoes: [] as Array<{ id: string; display_name: string | null; phone_number: string | null }>,
   filtrosDaSessao: [] as Array<[string, unknown]>,
+  /** A leitura do nome dos números responde este erro. */
+  erroDasSessoes: null as { message: string; code?: string } | null,
 }));
 
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
@@ -31,6 +33,7 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { wallClock } from "@/lib/agent-engine/pacing/relogio-de-parede";
+import { logger } from "@/lib/logger";
 
 import { POST } from "./route";
 
@@ -88,10 +91,10 @@ function sessoesDaOrg() {
       mocks.filtrosDaSessao.push([campo, valor]);
       return chain;
     },
-    in: async (_campo: string, ids: string[]) => ({
-      data: mocks.sessoes.filter((s) => ids.includes(s.id)),
-      error: null,
-    }),
+    in: async (_campo: string, ids: string[]) =>
+      mocks.erroDasSessoes
+        ? { data: null, error: mocks.erroDasSessoes }
+        : { data: mocks.sessoes.filter((s) => ids.includes(s.id)), error: null },
   };
   return chain;
 }
@@ -120,6 +123,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.sessoes = [{ id: NUMERO, display_name: "Vendas", phone_number: "5511900000001" }];
   mocks.filtrosDaSessao = [];
+  mocks.erroDasSessoes = null;
   mocks.adminFrom.mockImplementation((tabela: string) =>
     tabela === "organizations" ? orgComFuso("America/Manaus") : conversaDoContato(),
   );
@@ -348,5 +352,162 @@ describe("POST .../enrollments/bulk — lead_ids resolvidos na organização (#5
       { lead_id: LEAD_SEM_CONTATO, contact_id: null, ok: false, motivo: "sem_contato" },
     ]);
     expect(mocks.enroll).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Uma leitura do lote que não responde sai no envelope de erro da API, com o
+ * `request_id`, e a causa fica no log. Quando parte do lote já entrou, a
+ * resposta diz isso em vez de mandar repetir — e, com parte do lote dentro, o
+ * mesmo vale para qualquer exceção.
+ */
+describe("POST .../enrollments/bulk — uma leitura do lote não responde", () => {
+  const DETALHE = "detalhe-sentinela do teste 9c4e, linha 7";
+  const ERRO = { message: DETALHE, code: "57014" };
+  const ROTULO = "[followups/bulk] o lote não concluiu";
+
+  /** Leitura de uma linha que responde bem até a chamada `falhaNa` (1 = a primeira) e, dali em diante, o erro. */
+  function leituraQueFalha(falhaNa = 1) {
+    let chamadas = 0;
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      order: () => chain,
+      limit: () => chain,
+      maybeSingle: async () => {
+        chamadas += 1;
+        return chamadas >= falhaNa ? { data: null, error: ERRO } : { data: { channel_session_id: NUMERO }, error: null };
+      },
+    };
+    return chain;
+  }
+
+  function comTabela(tabela: string, leitura: unknown) {
+    mocks.adminFrom.mockImplementation((t: string) =>
+      t === tabela ? leitura : t === "organizations" ? orgComFuso("America/Manaus") : conversaDoContato(),
+    );
+  }
+
+  /** Chama a rota e devolve o que importa de uma resposta de erro, com o log espiado. */
+  async function chamar(corpo: Record<string, unknown>) {
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const res = await POST(pedido(corpo));
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    const linhas = noLog.mock.calls.map(([rotulo, campos]) => ({ rotulo, ...(campos as Record<string, unknown>) }));
+    noLog.mockRestore();
+    return { status: res.status, erro: body.error, corpo: JSON.stringify(body), requestId: res.headers.get("X-Request-Id"), linhas };
+  }
+
+  it("antes de qualquer inscrição: 500 no envelope, manda tentar de novo e leva o request_id", async () => {
+    comTabela("conversations", leituraQueFalha());
+
+    const r = await chamar({ ritmo: { fuso: "America/Sao_Paulo" } });
+
+    expect(r.status).toBe(500);
+    expect(r.erro.code).toBe("internal_error");
+    expect(r.erro.message).toContain("Tente de novo");
+    expect(r.erro.message).toContain(`request_id ${r.requestId} `);
+    expect(r.corpo).not.toContain(DETALHE);
+    expect(mocks.enroll).not.toHaveBeenCalled();
+    expect(r.linhas).toContainEqual(
+      expect.objectContaining({
+        rotulo: ROTULO,
+        onde: "conversations",
+        organization_id: ORG,
+        requestId: r.requestId,
+        inscritos: 0,
+        error: DETALHE,
+        code: "57014",
+      }),
+    );
+  });
+
+  it("depois de parte do lote entrar: a resposta diz quantos já entraram e não manda tentar de novo", async () => {
+    comTabela("conversations", leituraQueFalha(2));
+
+    const r = await chamar({ ritmo: { fuso: "America/Sao_Paulo" } });
+
+    expect(mocks.enroll).toHaveBeenCalledTimes(1);
+    expect(r.status).toBe(500);
+    expect(r.erro.code).toBe("internal_error");
+    expect(r.erro.message).toContain("JÁ foi inscrita");
+    expect(r.erro.message).toContain("(1 contato(s))");
+    expect(r.erro.message).not.toMatch(/tente de novo/i);
+    expect(r.erro.message).toContain(`request_id ${r.requestId} `);
+    expect(r.corpo).not.toContain(DETALHE);
+    expect(r.linhas).toContainEqual(expect.objectContaining({ rotulo: ROTULO, onde: "conversations", inscritos: 1, error: DETALHE }));
+  });
+
+  it("o nome do número não foi lido depois das inscrições: a resposta conta o lote inteiro", async () => {
+    mocks.erroDasSessoes = ERRO;
+
+    const r = await chamar({ ritmo: { fuso: "America/Sao_Paulo" } });
+
+    expect(mocks.enroll).toHaveBeenCalledTimes(2);
+    expect(r.status).toBe(500);
+    expect(r.erro.message).toContain("(2 contato(s))");
+    expect(r.erro.message).not.toMatch(/tente de novo/i);
+    expect(r.corpo).not.toContain(DETALHE);
+    expect(r.linhas).toContainEqual(
+      expect.objectContaining({ rotulo: ROTULO, onde: "channel_sessions", requestId: r.requestId, inscritos: 2, error: DETALHE }),
+    );
+  });
+
+  it("na simulação nada foi inscrito: a mesma leitura manda tentar de novo", async () => {
+    mocks.erroDasSessoes = ERRO;
+
+    const r = await chamar({ simular: true });
+
+    expect(mocks.enroll).not.toHaveBeenCalled();
+    expect(r.status).toBe(500);
+    expect(r.erro.message).toContain("Tente de novo");
+    expect(r.corpo).not.toContain(DETALHE);
+  });
+
+  it("o negócio do lote não foi lido: 500 no envelope, e a causa fica no log", async () => {
+    comTabela("crm_leads", leituraQueFalha());
+
+    const r = await chamar({ contact_ids: undefined, lead_ids: LEADS, simular: true });
+
+    expect(r.status).toBe(500);
+    expect(r.erro.code).toBe("internal_error");
+    expect(r.corpo).not.toContain(DETALHE);
+    expect(r.linhas).toContainEqual(expect.objectContaining({ rotulo: ROTULO, onde: "crm_leads", requestId: r.requestId, error: DETALHE }));
+  });
+
+  it("a inscrição lança com parte do lote já dentro: a resposta sai no envelope e diz quantos já entraram", async () => {
+    mocks.enroll.mockResolvedValueOnce({ ok: true, enrollment: { id: "e-1" } }).mockRejectedValueOnce(new Error(DETALHE));
+
+    const r = await chamar({ ritmo: { fuso: "America/Sao_Paulo" } });
+
+    expect(mocks.enroll).toHaveBeenCalledTimes(2);
+    expect(r.status).toBe(500);
+    expect(r.erro.code).toBe("internal_error");
+    expect(r.erro.message).toContain("JÁ foi inscrita");
+    expect(r.erro.message).toContain("(1 contato(s))");
+    expect(r.erro.message).not.toMatch(/tente de novo/i);
+    expect(r.erro.message).toContain(`request_id ${r.requestId} `);
+    expect(r.corpo).not.toContain(DETALHE);
+    expect(r.linhas).toContainEqual(
+      expect.objectContaining({ rotulo: ROTULO, onde: "excecao", requestId: r.requestId, inscritos: 1, error: DETALHE }),
+    );
+  });
+
+  it("CONTROLE: a inscrição lança antes de qualquer contato entrar: a exceção segue subindo", async () => {
+    mocks.enroll.mockRejectedValueOnce(new Error("service_boundary_stale"));
+
+    await expect(POST(pedido({ ritmo: { fuso: "America/Sao_Paulo" } }))).rejects.toThrow("service_boundary_stale");
+  });
+
+  it("o fuso da organização não foi lido: a frase de sempre, e a causa fica no log", async () => {
+    comTabela("organizations", leituraQueFalha());
+
+    const r = await chamar({ simular: true });
+
+    expect(r.status).toBe(500);
+    expect(r.erro.message).toBe("Não foi possível ler o fuso da organização.");
+    expect(r.linhas).toContainEqual(
+      expect.objectContaining({ rotulo: ROTULO, onde: "organizations", organization_id: ORG, requestId: r.requestId, error: DETALHE }),
+    );
   });
 });

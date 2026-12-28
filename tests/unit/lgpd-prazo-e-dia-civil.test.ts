@@ -435,7 +435,7 @@ describe("o rótulo da lista da organização mede até o FIM do dia do prazo", 
     expect(emSaoPaulo(vesperaNoite)).toBe("2026-10-04");
     expect(rotuloAntigo(vesperaNoite)).toBe("atrasado hoje"); // o defeito
     expect(diasDeAtraso(prazo, vesperaNoite)).toBe(0);
-    expect(distanciaDoPrazo(prazo, t, vesperaNoite).label).toBe("em 23h");
+    expect(distanciaDoPrazo(prazo, "received", t, vesperaNoite).label).toBe("em 23h");
   });
 
   it("mede 23 horas de defeito, uma por vez", () => {
@@ -457,41 +457,41 @@ describe("o rótulo da lista da organização mede até o FIM do dia do prazo", 
     // No instante exato do fim: `diasDeAtraso` já é 1 (o dia civil virou), e o
     // rótulo tem de acompanhar — é o mesmo milissegundo que a contagem da
     // plataforma documenta.
-    expect(distanciaDoPrazo(prazo, t, fim).label).toBe("atrasado hoje");
+    expect(distanciaDoPrazo(prazo, "received", t, fim).label).toBe("atrasado hoje");
     expect(diasDeAtraso(prazo, fim)).toBe(1);
     expect(computeRiskLevel(prazo, recebido, fim)).toBe("expired");
     expect(computeSlaBucket(prazo, recebido, fim)).toBe("overdue");
     // um minuto antes ainda não:
-    expect(distanciaDoPrazo(prazo, t, new Date(fim.getTime() - 60_000)).label).toBe("em 0h");
+    expect(distanciaDoPrazo(prazo, "received", t, new Date(fim.getTime() - 60_000)).label).toBe("em 0h");
   });
 
   it("os rótulos continuam os quatro de antes, e o 'em Nd' conta até o fim", () => {
     const formas = new Set<string>();
     for (let h = -240; h <= 240; h += 1) {
       const agora = new Date(new Date(prazo).getTime() + h * 3_600_000);
-      formas.add(distanciaDoPrazo(prazo, t, agora).label.replace(/\d+/, "N"));
+      formas.add(distanciaDoPrazo(prazo, "received", t, agora).label.replace(/\d+/, "N"));
     }
     expect([...formas].sort()).toEqual(["Nd atrasado", "atrasado hoje", "em Nd", "em Nh"].sort());
 
     // "em 2d" às 09h de 03/10 (o antigo dizia "em 1d")
     const doisDiasAntes = new Date("2026-10-03T12:00:00.000Z");
     expect(rotuloAntigo(doisDiasAntes)).toBe("em 1d"); // o defeito
-    expect(distanciaDoPrazo(prazo, t, doisDiasAntes).label).toBe("em 2d");
+    expect(distanciaDoPrazo(prazo, "received", t, doisDiasAntes).label).toBe("em 2d");
   });
 
   it("o urgente passou a ser 48h até o fim, e não 48h até o início", () => {
     const doisDiasAntes = new Date("2026-10-03T12:00:00.000Z"); // 09:00 de 03/10
-    expect(distanciaDoPrazo(prazo, t, doisDiasAntes).urgent).toBe(false);
+    expect(distanciaDoPrazo(prazo, "received", t, doisDiasAntes).urgent).toBe(false);
     const vespera = new Date("2026-10-04T12:00:00.000Z"); // 09:00 de 04/10
-    expect(distanciaDoPrazo(prazo, t, vespera).urgent).toBe(true);
+    expect(distanciaDoPrazo(prazo, "received", t, vespera).urgent).toBe(true);
     const atrasado = new Date("2026-10-20T12:00:00.000Z");
-    expect(distanciaDoPrazo(prazo, t, atrasado).urgent).toBe(true);
+    expect(distanciaDoPrazo(prazo, "received", t, atrasado).urgent).toBe(true);
   });
 
   it("prazo ausente ou ilegível não vira atraso nem some", () => {
     const agora = new Date("2026-10-20T12:00:00.000Z");
-    expect(distanciaDoPrazo(null, t, agora)).toEqual({ label: "—", urgent: false });
-    expect(distanciaDoPrazo("não-é-data", t, agora)).toEqual({
+    expect(distanciaDoPrazo(null, "received", t, agora)).toEqual({ label: "—", urgent: false });
+    expect(distanciaDoPrazo("não-é-data", "received", t, agora)).toEqual({
       label: "não-é-data",
       urgent: false,
     });
@@ -697,7 +697,7 @@ describe("o alerta 'vencida' do painel vira junto com o selo", () => {
     expect(diasDeAtraso(prazoIso, fim)).toBe(1);
     expect(computeRiskLevel(prazoIso, recebido, fim)).toBe("expired");
     expect(computeSlaBucket(prazoIso, recebido, fim)).toBe("overdue");
-    expect(distanciaDoPrazo(prazoIso, t, fim).label).toBe("atrasado hoje");
+    expect(distanciaDoPrazo(prazoIso, "received", t, fim).label).toBe("atrasado hoje");
   });
 
   it("a rota filtra `due_at` só pelo corte da janela, e não lê o instante dele", () => {

@@ -268,6 +268,66 @@ describe("(c) o Atendente lê a lista de pessoas da agenda", () => {
  *   grep -rn "vêm de \`/api/v1/team\`" app/                             → 0
  *   grep -rn "leitura de \`/api/v1/team\`" app/                         → 0
  */
+describe("(e) o aviso de agenda parada diz QUAL agenda e DESDE QUANDO", () => {
+  it("UMA conexão: frase singular com nome e data formatada, nunca o ISO cru", () => {
+    // Instantes explícitos: o painel formata no fuso da agenda (São Paulo,
+    // UTC−3), e o resultado não pode depender do fuso da máquina do teste.
+    montar({
+      agora: new Date("2026-09-15T23:00:00.000Z"),
+      fontesDefasadas: [{ nome: "Google", desde: "2026-09-15T21:30:00.000Z" }],
+    });
+
+    const texto = screen.getByTestId("fontes-defasadas").textContent ?? "";
+    expect(texto).toContain(
+      "A agenda conectada Google não atualiza desde hoje às 18:30.",
+    );
+    expect(texto).not.toContain("algum tempo");
+    expect(texto).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it("DUAS conexões: o plural conta 2 CONEXÕES, não situações", () => {
+    montar({
+      fontesDefasadas: [
+        {
+          nome: "Google",
+          desde: new Date(2026, 8, 14, 18, 30).toISOString(),
+        },
+        {
+          nome: "Microsoft",
+          desde: new Date(2026, 8, 5, 14, 5).toISOString(),
+        },
+      ],
+    });
+
+    const texto = screen.getByTestId("fontes-defasadas").textContent ?? "";
+    expect(texto).toContain("2 agendas conectadas não estão atualizando.");
+    expect(texto).not.toContain("A agenda conectada");
+  });
+
+  it("o `desde` sai no fuso da AGENDA, não no do navegador", () => {
+    // 14:30Z é 23:30 do dia 15 em Tóquio, e o agora (15:00Z) já é o dia 16 lá.
+    // Lido pelo relógio do navegador, em UTC ou em São Paulo, sairia "hoje às
+    // 14:30" / "hoje às 11:30" — outra hora e outro dia que a grade ao lado.
+    montar({
+      fuso: "Asia/Tokyo",
+      agora: new Date("2026-09-15T15:00:00.000Z"),
+      fontesDefasadas: [{ nome: "Microsoft", desde: "2026-09-15T14:30:00.000Z" }],
+    });
+
+    const texto = screen.getByTestId("fontes-defasadas").textContent ?? "";
+    expect(texto).toContain("A agenda conectada Microsoft não atualiza desde ontem às 23:30.");
+  });
+
+  it("sem última sincronização, usa a chave traduzida `algum tempo`", () => {
+    montar({ fontesDefasadas: [{ nome: "Google", desde: null }] });
+
+    const texto = screen.getByTestId("fontes-defasadas").textContent ?? "";
+    expect(texto).toContain(
+      "A agenda conectada Google não atualiza desde algum tempo.",
+    );
+  });
+});
+
 describe("(d) a agenda não atribui a lista de pessoas à rota da equipe", () => {
   it("a tela e a página não chamam `/api/v1/team`", () => {
     for (const arquivo of ["app/app/agenda/_client.tsx", "app/app/agenda/page.tsx"]) {

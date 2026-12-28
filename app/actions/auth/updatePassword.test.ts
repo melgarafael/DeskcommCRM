@@ -31,6 +31,7 @@ const m = vi.hoisted(() => ({
   adminEq: vi.fn(),
   adminErro: null as null | { code: string },
   invalidar: vi.fn(),
+  zerar: vi.fn(async () => undefined),
   logErro: vi.fn(),
 }));
 
@@ -54,8 +55,8 @@ vi.mock("next/headers", () => ({
 vi.mock("next/navigation", () => ({ redirect: m.redirect }));
 vi.mock("@/lib/audit", () => ({ audit: m.audit }));
 vi.mock("@/lib/auth/rate-limit", () => ({
-  mfaBloqueadoPorFalhas: async () => false,
-  registrarFalhaDeMfa: async () => undefined,
+  reservarTentativaDeMfa: async () => 1,
+  devolverTentativaDeMfa: async () => undefined,
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
@@ -81,6 +82,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       }),
   }),
 }));
+vi.mock("@/lib/auth/tentativas-no-servico", () => ({ zerarTentativasNoServico: m.zerar }));
 vi.mock("@/lib/auth/cache-curto", () => ({ invalidarUsuario: m.invalidar }));
 // Recuperação comum, sem acompanhamento: a regra `permanentAccessError` deixa passar.
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: async () => ({ support: null }) }));
@@ -120,6 +122,11 @@ describe("updatePassword — recuperação desliga a senha provisória (#3876)",
     expect(m.adminEq).toHaveBeenCalledWith("user_id", "u-ana");
     expect(m.invalidar).toHaveBeenCalledWith("u-ana");
     expect(m.redirect).toHaveBeenCalledWith("/login?reset=success");
+  });
+
+  it("senha trocada zera as falhas de senha que o serviço de login contou", async () => {
+    await updatePassword({ password: SENHA, password_confirm: SENHA });
+    expect(m.zerar).toHaveBeenCalledWith("u-ana", "senha");
   });
 
   it("sem marca, nada é escrito", async () => {

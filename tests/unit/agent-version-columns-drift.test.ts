@@ -73,6 +73,14 @@ describe("VERSION_COLUMNS de ai_agent_versions", () => {
       expect(columns).toContain("split_max_chars");
     }
   });
+
+  it("inclui o par do modelo reserva", () => {
+    for (const file of FILES_WITH_VERSION_COLUMNS) {
+      const columns = versionColumnsOf(file);
+      expect(columns).toContain("reserve_provider");
+      expect(columns).toContain("reserve_model");
+    }
+  });
 });
 
 /**

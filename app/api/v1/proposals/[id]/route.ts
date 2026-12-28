@@ -15,6 +15,7 @@ import { resolverItensDaProposta } from "@/lib/propostas/itens";
 import { propostaItemSchema } from "@/lib/schemas/propostas";
 import { resolverAvisoDeRevisaoSeProntaOuEncerrada } from "@/lib/propostas/aviso-de-revisao";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -199,7 +200,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   const revision = Number(novaRevision);
 
-  void resolverAvisoDeRevisaoSeProntaOuEncerrada(supabase, authz.organizationId, id);
+  // A Central é escrita só pelo servidor.
+  void resolverAvisoDeRevisaoSeProntaOuEncerrada(createAdminClient(), authz.organizationId, id);
 
   void audit({
     action: "proposal.edited",
@@ -260,7 +262,8 @@ export async function DELETE(req: NextRequest, ctx: Ctx): Promise<Response> {
     );
   }
 
-  void resolverAvisoDeRevisaoSeProntaOuEncerrada(supabase, authz.organizationId, id, { forcar: true });
+  // A Central é escrita só pelo servidor.
+  void resolverAvisoDeRevisaoSeProntaOuEncerrada(createAdminClient(), authz.organizationId, id, { forcar: true });
 
   void audit({
     action: "proposal.discarded",

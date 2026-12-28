@@ -33,8 +33,8 @@ vi.mock("@/lib/auth/rate-limit", () => ({
   authRateLimited: vi.fn(async () => false),
   bloqueioProgressivoDeConta: vi.fn(async () => ({ bloqueado: false, degrau: 0 })),
   liberarBloqueioProgressivo: vi.fn(async () => undefined),
-  mfaBloqueadoPorFalhas: vi.fn(async () => false),
-  registrarFalhaDeMfa: vi.fn(async () => undefined),
+  reservarTentativaDeMfa: vi.fn(async () => 1),
+  devolverTentativaDeMfa: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: vi.fn(async () => false) }));
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: h.loadAuthUser }));

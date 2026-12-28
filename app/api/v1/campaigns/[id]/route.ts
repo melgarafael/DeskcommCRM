@@ -23,7 +23,7 @@ import {
   fraseDaRecusa,
   lerModoDoCanal,
 } from "@/lib/campanhas/conteudo-do-canal";
-import { colunasDaMidia, lerMidiaDaCampanha } from "@/lib/campanhas/midia";
+import { colunasDaMidia, lerMidiaDaCampanha, prepararMidiaDaCampanha } from "@/lib/campanhas/midia";
 import { variaveisDaCampanhaSchema } from "@/lib/campanhas/modelo";
 import { avisoDoModoDeTesteDoCanal } from "@/lib/campanhas/modo-de-teste-do-canal";
 import { editarCampanhaSchema, MENSAGEM_DA_JANELA_INVALIDA } from "@/lib/campanhas/schemas";
@@ -71,9 +71,21 @@ export async function GET(
     .maybeSingle();
   if (!data) return fail("campanha_nao_encontrada", t("Campanha não encontrada."), 404, { requestId });
 
+  const admin = createAdminClient();
   // O pool vem junto: a tela precisa dele para mostrar por quantos números a
   // campanha fala, e uma segunda chamada para isso seria round-trip à toa.
-  const extras = await lerPoolExtra(createAdminClient(), org.orgId, id);
+  const extras = await lerPoolExtra(admin, org.orgId, id);
+  // A prévia da mídia salva (#6888): assina a URL se houver arquivo configurado.
+  // Se o arquivo faltar no Storage, devolve `null` sem derrubar o GET da campanha.
+  const midia = lerMidiaDaCampanha(
+    data as {
+      midia_storage_path?: string | null;
+      midia_media_mime?: string | null;
+      midia_media_size_bytes?: number | null;
+    },
+  );
+  const midiaPreparada = midia ? await prepararMidiaDaCampanha(admin, org.orgId, midia) : null;
+  const midiaUrl = midiaPreparada?.ok ? midiaPreparada.url : null;
   // O aviso ANTES de "Iniciar envio" (#5386, saída 2): com o número em modo de
   // teste, a lista quase inteira falha. Só é calculado onde as ações existem
   // ("ready" tem Iniciar e Enviar teste) — a contagem lê a fila, e não vale
@@ -81,13 +93,16 @@ export async function GET(
   const status = (data as { status?: string }).status;
   const modoDeTeste =
     status === "ready"
-      ? await avisoDoModoDeTesteDoCanal(createAdminClient(), {
+      ? await avisoDoModoDeTesteDoCanal(admin, {
           organizationId: org.orgId,
           channelSessionId: (data as { channel_session_id?: string | null }).channel_session_id ?? null,
           campaignId: id,
         })
       : null;
-  return ok({ ...(data as object), channel_session_ids: extras, modo_de_teste: modoDeTeste }, { requestId });
+  return ok(
+    { ...(data as object), channel_session_ids: extras, modo_de_teste: modoDeTeste, midia_url: midiaUrl },
+    { requestId },
+  );
 }
 
 export async function PATCH(

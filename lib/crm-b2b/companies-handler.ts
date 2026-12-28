@@ -11,6 +11,7 @@ import {
 import { enrichCompanyFromBrasilApi } from "@/lib/crm-b2b/enrich";
 import { formatCnpj, MENSAGEM_DE_CNPJ_INVALIDO, normalizeCnpj } from "@/lib/crm-b2b/normalize";
 import { companyCreateSchema, companyPatchSchema, type CompanyCreate } from "@/lib/crm-b2b/schemas";
+import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 
 type SB = SupabaseClient;
 
@@ -100,7 +101,8 @@ export async function listCompaniesHandler(
  * Vínculos da empresa com a pessoa de cada um. SESSÃO: o embed `people:person_id`
  * de sempre. TOKEN: sem embed (a service role não passa pela RLS e a chave
  * estrangeira não confere organização); a pessoa vem de consulta própria,
- * filtrada pela organização do token.
+ * filtrada pela organização do token. O cliente do token não traz a pessoa de
+ * contato pessoal (`lib/supabase/sem-pessoal.ts`), e o vínculo dela não sai.
  */
 async function vinculosDaEmpresa(
   supabase: SB,
@@ -124,16 +126,18 @@ async function vinculosDaEmpresa(
     .eq("company_id", id);
   const linhas = vinculos ?? [];
   const ids = linhas.map((l) => l.person_id as string).filter(Boolean);
-  const pessoas = new Map<string, unknown>();
-  if (ids.length > 0) {
-    const { data: gente } = await supabase
+  const { data: gente, error } = await buscaEmLotes(ids, (lote) =>
+    supabase
       .from("people")
       .select("id, full_name, email, normalized_name")
       .eq("organization_id", ctx.organization_id)
-      .in("id", ids);
-    for (const p of gente ?? []) pessoas.set(p.id as string, p);
-  }
-  return linhas.map((l) => ({ ...l, people: pessoas.get(l.person_id as string) ?? null }));
+      .in("id", lote),
+  );
+  if (error) err(ctx, 500, "internal_error", error.message);
+  const pessoas = new Map<string, unknown>(gente.map((p) => [p.id as string, p]));
+  return linhas
+    .filter((l) => pessoas.has(l.person_id as string))
+    .map((l) => ({ ...l, people: pessoas.get(l.person_id as string) }));
 }
 
 export async function getCompanyHandler(supabase: SB, ctx: HandlerCtx, id: string) {
@@ -160,7 +164,22 @@ export async function getCompanyHandler(supabase: SB, ctx: HandlerCtx, id: strin
     contacts = cts ?? [];
   }
 
-  return { company: data, people: links, contacts };
+  // Contatos ligados DIRETO à empresa (`contacts.company_id`: prospecção e
+  // "Transformar em empresa"). Quem já aparece sob uma pessoa daqui não se repete.
+  // Anonimizado e pessoal ficam de fora, como no card do funil e na lista.
+  const { data: diretos } = await supabase
+    .from("contacts")
+    .select("id, person_id, phone_number, display_name, name, email, is_blocked")
+    .eq("organization_id", ctx.organization_id)
+    .eq("company_id", id)
+    .eq("is_anonymized", false)
+    .eq("is_personal", false)
+    .is("is_merged_into", null);
+  const direct_contacts = (diretos ?? []).filter(
+    (c) => !c.person_id || !personIds.includes(c.person_id as string),
+  );
+
+  return { company: data, people: links, contacts, direct_contacts };
 }
 
 export async function createCompanyHandler(
@@ -242,21 +261,46 @@ export async function patchCompanyHandler(
     if (k === "enrich" || k === "cnpj") continue;
     if (v !== undefined) patch[k] = v === "" ? null : v;
   }
+  let anterior: { cnpj: string | null; normalized_cnpj: string | null } | undefined;
   if (body.cnpj !== undefined) {
     const normalized = body.cnpj ? normalizeCnpj(body.cnpj) : null;
     if (body.cnpj && !normalized) err(ctx, 422, "validation_failed", MENSAGEM_DE_CNPJ_INVALIDO);
+    const { data, error } = await supabase
+      .from("companies")
+      .select("cnpj, normalized_cnpj")
+      .eq("organization_id", ctx.organization_id)
+      .eq("id", id)
+      .maybeSingle();
+    if (error) err(ctx, 500, "internal_error", error.message);
+    if (!data) err(ctx, 404, "not_found", "Empresa não encontrada.");
+    anterior = data;
     patch.cnpj = normalized ? formatCnpj(normalized) : null;
     patch.normalized_cnpj = normalized;
+    if (data.normalized_cnpj !== normalized || (normalized === null && data.cnpj !== null)) {
+      patch.enrichment_status = "pending";
+      patch.enrichment_error = null;
+      patch.enriched_at = null;
+      patch.brasilapi_raw = null;
+    }
   }
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("companies")
     .update(patch)
     .eq("organization_id", ctx.organization_id)
-    .eq("id", id)
-    .select(SELECT)
-    .maybeSingle();
+    .eq("id", id);
+  if (anterior) {
+    // A competing document edit must not invalidate the enrichment reset decision.
+    if (anterior.normalized_cnpj == null) {
+      query = query.is("normalized_cnpj", null);
+      query = anterior.cnpj == null ? query.is("cnpj", null) : query.eq("cnpj", anterior.cnpj);
+    } else {
+      query = query.eq("normalized_cnpj", anterior.normalized_cnpj);
+    }
+  }
+  const { data, error } = await query.select(SELECT).maybeSingle();
   if (error) err(ctx, 500, "internal_error", error.message);
+  if (!data && anterior) err(ctx, 409, "conflict", "A configuração mudou. Recarregue a página e tente novamente.");
   if (!data) err(ctx, 404, "not_found", "Empresa não encontrada.");
 
   await audit({

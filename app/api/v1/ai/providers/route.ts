@@ -23,6 +23,12 @@ import {
  */
 import { enxergaImagem } from "@/lib/ai/pontos/capacidade-em-vigor";
 import {
+  AVISO_SERVICO_COMPATIVEL_SEM_CHAVE,
+  BindingDeEmbeddingIlegivelError,
+  FamiliaDaBaseIlegivelError,
+  resolverChaveDeEmbedding,
+} from "@/lib/ai/embeddings/chave";
+import {
   gravarMarcaDeVisao,
   marcaDeVisaoDe,
   marcasDeVisaoDe,
@@ -297,6 +303,22 @@ export async function GET(): Promise<Response> {
 
   const assistenteLigado = empresaHabilitouAssistente(orgRes.data?.settings)
     && await moduloLigado(createAdminClient(), "studio", org.orgId);
+  // O serviço compatível escolhido para o material que o motor não pode
+  // cumprir (chave apagada, desativada ou não validada): a MESMA pergunta que o
+  // indexador faz, para a tela não anunciar uma escolha que está parada.
+  const servicoCompativelParado = new Set<string>();
+  for (const ponto of ["embedding_indexar", "embedding_consultar"] as const) {
+    if (bindings.get(ponto)?.provider !== "custom") continue;
+    try {
+      if ((await resolverChaveDeEmbedding(org.orgId, ponto)) === null) servicoCompativelParado.add(ponto);
+    } catch (err) {
+      // Leitura falhou agora: a tela não afirma nada; o worker tenta de novo.
+      if (!(err instanceof FamiliaDaBaseIlegivelError || err instanceof BindingDeEmbeddingIlegivelError)) {
+        throw err;
+      }
+    }
+  }
+
   const pontos = PONTOS_DE_IA.filter((ponto) => assistenteLigado || !ehPontoDoAssistente(ponto.id)).map((ponto) => {
     const decisao = decidirBinding({
       pontoId: ponto.id,
@@ -393,6 +415,7 @@ export async function GET(): Promise<Response> {
         // só no log do worker: quem gravou a linha sem endereço precisa ler na
         // tela por que o áudio continua caindo no serviço da instalação.
         ...(ponto.id === PONTO_TRANSCRICAO_DE_AUDIO ? transcricao.recusas : []),
+        ...(servicoCompativelParado.has(ponto.id) ? [t(AVISO_SERVICO_COMPATIVEL_SEM_CHAVE)] : []),
         // O aviso de capacidade é recalculado aqui porque só o servidor tem o
         // catálogo; o resolvedor puro não consulta banco.
         ...(capacidade && ponto.exige.tools === true && !capacidade.supports_tools
@@ -576,6 +599,19 @@ export async function PUT(req: NextRequest): Promise<Response> {
       "escolha_incompleta",
       t(
         "o serviço compatível com OpenAI precisa do endereço (base URL) para onde o áudio vai — sem ele a escolha não pode ser cumprida e o áudio continua no serviço desta instalação",
+      ),
+      422,
+    );
+  }
+  // O serviço compatível dos pontos de embedding (par fechado, sem modelo
+  // livre) tem o endereço na própria credencial `custom`. Sem chave escolhida,
+  // a tela passaria a anunciar o serviço e o motor seguiria na escada — a
+  // chave automática que a pessoa quis justamente deixar de usar.
+  if (opcaoEscolhida?.provider === "custom" && opcaoEscolhida.modeloLivre !== true && !corpo.credential_id) {
+    return fail(
+      "escolha_incompleta",
+      t(
+        "o serviço compatível com OpenAI precisa de uma chave personalizada cadastrada em Credenciais — sem ela o material continua sendo lido pela chave automática",
       ),
       422,
     );

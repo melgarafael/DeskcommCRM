@@ -11,6 +11,7 @@ import {
   type AtividadeDaEtapa,
   type Janela,
 } from "@/lib/metrics/taxa-da-etapa";
+import { CHAVE_DO_ATENDIMENTO, TIPOS_DE_PASSAGEM } from "@/lib/metrics/passagem-de-etapa";
 import {
   agregarPorEtapa,
   type EtapaMedida,
@@ -43,7 +44,7 @@ import {
  * ─── O segundo bloco: a etapa ATUAL (#2032) ────────────────────────────────
  *
  * `taxas` mede quem PASSOU pela etapa na janela (passagens reconstruídas das
- * atividades `stage_changed`). `tempo_na_etapa` mede quem está NA etapa AGORA,
+ * atividades de `TIPOS_DE_PASSAGEM`). `tempo_na_etapa` mede quem está NA etapa AGORA,
  * por `crm_leads.stage_changed_at` com `created_at` de reserva — nunca por
  * `last_activity_at`, que é tempo sem resposta (a mesma escolha do card no
  * #1908). São populações diferentes e o payload diz qual é qual (`medida`,
@@ -201,7 +202,8 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       .from("crm_lead_activities")
       .select("lead_id, payload, performed_at", pagina === 0 ? { count: "exact" } : undefined)
       .eq("organization_id", authz.organizationId)
-      .eq("type", "stage_changed")
+      .in("type", TIPOS_DE_PASSAGEM)
+      .is(CHAVE_DO_ATENDIMENTO, null)
       .gte("performed_at", janela.inicio)
       .lte("performed_at", janela.fim)
       .order("performed_at", { ascending: false })

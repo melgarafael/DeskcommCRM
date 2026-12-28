@@ -39,6 +39,7 @@ vi.mock("sonner", () => ({
 }));
 
 import { AgentForm } from "@/app/app/ai/agents/[id]/_components/AgentForm";
+import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 
 const CREDENCIAIS = [
   {
@@ -52,15 +53,18 @@ const SESSOES = [
   { id: "22222222-2222-4222-8222-222222222222", label: "WhatsApp da clínica", status: "WORKING" },
 ];
 
-function montar() {
+function montar(locale?: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const form = (
+    <AgentForm
+      mode="create"
+      credentials={CREDENCIAIS as never}
+      channelSessions={SESSOES as never}
+    />
+  );
   render(
     <QueryClientProvider client={qc}>
-      <AgentForm
-        mode="create"
-        credentials={CREDENCIAIS as never}
-        channelSessions={SESSOES as never}
-      />
+      {locale ? <IdiomaProvider locale={locale}>{form}</IdiomaProvider> : form}
     </QueryClientProvider>,
   );
   // O campo de instruções é o único textarea em fonte monoespaçada da tela.
@@ -118,5 +122,14 @@ describe("editor de instruções do agente", () => {
     expect(screen.getByTestId("contador-do-prompt")).toHaveTextContent("20.000/20.000");
     fireEvent.click(screen.getByRole("button", { name: /salvar|criar/i }));
     expect(screen.queryByText(/conseguir salvar/i)).not.toBeInTheDocument();
+  });
+
+  it("em inglês, conta com vírgula no contador e no aviso", () => {
+    // O contador e o aviso usavam "pt-BR" fixo: em inglês saía "20.500/20.000".
+    const prompt = montar("en");
+    fireEvent.change(prompt, { target: { value: "a".repeat(20_500) } });
+    expect(screen.getByTestId("contador-do-prompt")).toHaveTextContent("20,500/20,000");
+    fireEvent.click(screen.getByRole("button", { name: /save|create/i }));
+    expect(screen.getByText(/20,500 characters, and the maximum is 20,000/i)).toBeInTheDocument();
   });
 });

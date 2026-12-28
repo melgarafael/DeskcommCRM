@@ -57,6 +57,7 @@ import {
   type ChannelSessionRef,
 } from "@/lib/channels";
 import { logger } from "@/lib/logger";
+import { baixarMidiaExterna } from "@/lib/messaging/media/nota-de-voz-por-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
 import { autorizaCron } from "@/lib/auth/cron-auth";
@@ -247,18 +248,9 @@ async function handle(req: NextRequest): Promise<Response> {
         continue;
       }
 
-      const img = await fetch(profilePictureURL);
-      if (!img.ok) {
-        await carimbar(null);
-        falhas++;
-        continue;
-      }
-      const buf = Buffer.from(await img.arrayBuffer());
-      if (buf.byteLength === 0 || buf.byteLength > MAX_BYTES) {
-        await carimbar(null);
-        falhas++;
-        continue;
-      }
+      // Destino recusado, status de erro, arquivo vazio ou acima do teto lançam,
+      // e o `catch` abaixo carimba e conta a falha.
+      const buf = await baixarMidiaExterna(profilePictureURL, MAX_BYTES);
 
       // Caminho estável por contato: `upsert` sobrescreve a foto antiga em vez
       // de acumular um arquivo órfão por refresh (7 dias × N contatos viraria

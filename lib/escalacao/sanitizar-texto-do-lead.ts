@@ -61,8 +61,12 @@ const URL_COM_WWW = /\bwww\.\S+/gi;
  * Domínio nu (`banco.example.com/paga`). O último rótulo tem de ser
  * ALFABÉTICO com 2+ letras: sem isso, `1.500` e `529.982` casariam e a regra
  * comeria dinheiro e quantidade — over-removal que muda o significado do texto.
+ *
+ * O domínio é o grupo 1. A segunda alternativa lê inteira a sequência que não é
+ * domínio, e cada caractere é lido uma vez: o custo cresce junto com o texto.
  */
-const DOMINIO_NU = /\b[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?/gi;
+const DOMINIO_NU =
+  /\b([a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?)|\b[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*/gi;
 /**
  * Corrida de dígitos com pontuação de telefone/CPF. O filtro final é a CONTAGEM
  * de dígitos (≥ 8), feita no `replace` — um regex que tentasse contar sozinho
@@ -96,7 +100,10 @@ function contaDigitos(trecho: string): number {
  * As três classes: `http(s)://…`, `www.…` e domínio nu (`banco.example/paga`).
  */
 export function semUrls(texto: string): string {
-  return texto.replace(URL_COM_ESQUEMA, " ").replace(URL_COM_WWW, " ").replace(DOMINIO_NU, " ");
+  return texto
+    .replace(URL_COM_ESQUEMA, " ")
+    .replace(URL_COM_WWW, " ")
+    .replace(DOMINIO_NU, (trecho, dominio?: string) => (dominio ? " " : trecho));
 }
 
 /**

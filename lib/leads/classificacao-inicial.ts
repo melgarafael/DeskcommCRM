@@ -133,6 +133,9 @@ function textoLivrePareceSpam(texto: unknown): boolean {
   return AFIRMACOES_URL.test(texto) || SEQUENCIA_DE_DIGITOS_LONGA.test(texto);
 }
 
+/** Faixa de investimento é resposta curta; o que passa daqui não é lido como faixa. */
+const TETO_DO_TEXTO_DE_FAIXA = 2_000;
+
 /**
  * Extrai o MAIOR valor em reais mencionado num texto de faixa do Respondi
  * ("De R$ 4 mil a R$ 7 mil por mês" → 7000; "Até R$ 2 mil" → 2000).
@@ -141,7 +144,7 @@ function textoLivrePareceSpam(texto: unknown): boolean {
  */
 function extraiValorMaximoBRL(texto: unknown): number | null {
   if (typeof texto !== "string") return null;
-  const matches = [...texto.matchAll(/(\d+(?:[.,]\d+)?)\s*mil/gi)];
+  const matches = [...texto.slice(0, TETO_DO_TEXTO_DE_FAIXA).matchAll(/(\d+(?:[.,]\d+)?)\s*mil/gi)];
   if (!matches.length) return null;
   const valores = matches.map((m) => Number(m[1]!.replace(",", ".")) * 1000);
   return Math.max(...valores);

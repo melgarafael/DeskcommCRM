@@ -22,6 +22,7 @@
  */
 import { z } from "zod";
 
+import { COLUNAS_DA_MARCA, marcaPermite } from "@/lib/inbox/pessoal";
 import type { AtorDaEdicao } from "@/lib/ai/agents/edicao";
 import { linhaDoRascunhoClonado, VERSION_COLUMNS, type LinhaDaVersao } from "@/lib/ai/agents/linha-da-versao";
 import { aplicarConfiguracoes, QUANDO_VOZ } from "@/lib/ai/agents/configuracao-do-rascunho";
@@ -30,6 +31,7 @@ import { PROVIDERS, testeHistoryMessageSchema, testRunSchema } from "@/lib/ai/ag
 import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
 
 import type { McpContext, McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
 
 /**
  * `edicao.ts` e `teste-da-versao.ts` são carregados SOB DEMANDA: eles puxam o
@@ -69,6 +71,21 @@ function ator(ctx: McpContext): AtorDaEdicao {
   return { userId: null, apiTokenId: ctx.apiTokenId, requestId: ctx.requestId };
 }
 
+/**
+ * A mensagem de uma edição que não entrou. A recusa de regra já vem escrita
+ * para quem chamou; `internal_error` não é recusa, e quem chamou recebe o que
+ * fazer (`falhaInterna`). Com `jaGravouParte`, a frase não manda repetir.
+ */
+function mensagemDaEdicao(
+  ctx: McpContext,
+  onde: string,
+  r: { error: string; message?: string },
+  padrao: string,
+  jaGravouParte = false,
+): string {
+  return r.error === "internal_error" ? falhaInterna(ctx, onde, r.message, "en", jaGravouParte) : (r.message ?? padrao);
+}
+
 async function lerAgentes(ctx: McpContext, ids?: readonly string[]): Promise<LinhaDoAgente[]> {
   let q = ctx.supabase
     .from("ai_agents")
@@ -77,7 +94,7 @@ async function lerAgentes(ctx: McpContext, ids?: readonly string[]): Promise<Lin
     .order("name", { ascending: true });
   if (ids) q = q.in("id", ids as string[]);
   const { data, error } = await q;
-  if (error) throw new Error(`ai_agents: ${error.message}`);
+  if (error) throw new Error(`ai_agents: ${falhaInterna(ctx, "ai_agents", error, "en")}`);
   return (data ?? []) as LinhaDoAgente[];
 }
 
@@ -93,7 +110,7 @@ async function versoesDe(
     .eq("organization_id", ctx.organizationId)
     .in("agent_id", agentIds as string[])
     .order("version_number", { ascending: false });
-  if (error) throw new Error(`ai_agent_versions: ${error.message}`);
+  if (error) throw new Error(`ai_agent_versions: ${falhaInterna(ctx, "ai_agent_versions", error, "en")}`);
   for (const v of (data ?? []) as Array<LinhaDaVersaoResumo & { agent_id: string }>) {
     const lista = mapa.get(v.agent_id) ?? [];
     lista.push(v);
@@ -217,6 +234,7 @@ export const crmGetAiAgentVersion: McpToolDefinition<typeof getVersionShape> = {
   category: "read",
   requiresRole: "admin",
   requiresScope: "mcp:read",
+  escopoDeConfiguracao: "config:read",
   handler: async (input, ctx) => {
     const [agente] = await lerAgentes(ctx, [input.agent_id]);
     if (!agente) return { erro: "assistente_nao_encontrado", mensagem: "No assistant with this id in this organization." };
@@ -280,14 +298,15 @@ export const crmGetAiAgentTurn: McpToolDefinition<typeof turnShape> = {
   category: "read",
   requiresRole: "admin",
   requiresScope: "mcp:read",
+  escopoDeConfiguracao: "config:read",
   handler: async (input, ctx) => {
     const { data: conversa } = await ctx.supabase
       .from("conversations")
-      .select("id")
+      .select(`id, ${COLUNAS_DA_MARCA}`)
       .eq("organization_id", ctx.organizationId)
       .eq("id", input.conversation_id)
       .maybeSingle();
-    if (!conversa) return { erro: "conversa_nao_encontrada", mensagem: "No conversation with this id in this organization." };
+    if (!conversa || !marcaPermite(ctx.actor, conversa)) return { erro: "conversa_nao_encontrada", mensagem: "No conversation with this id in this organization." };
 
     const { data: tracos, error } = await ctx.supabase
       .from("agent_turn_traces")
@@ -299,7 +318,7 @@ export const crmGetAiAgentTurn: McpToolDefinition<typeof turnShape> = {
       .eq("is_dry_run", false)
       .order("created_at", { ascending: false })
       .limit(input.limite);
-    if (error) return { erro: "falha_na_leitura", mensagem: error.message };
+    if (error) return { erro: "falha_na_leitura", mensagem: falhaInterna(ctx, "crm_get_ai_agent_turn", error, "en") };
 
     const linhas = (tracos ?? []) as Array<{
       id: string;
@@ -429,6 +448,7 @@ export const crmSaveAiAgentDraft: McpToolDefinition<typeof saveDraftShape> = {
   category: "write",
   requiresRole: "admin",
   requiresScope: "mcp:write",
+  escopoDeConfiguracao: "config:write",
   handler: async (input, ctx) => {
     const temEdicaoDeTexto =
       input.novo_prompt !== undefined || (input.substituicoes?.length ?? 0) > 0 || input.anexar_ao_final !== undefined;
@@ -440,6 +460,8 @@ export const crmSaveAiAgentDraft: McpToolDefinition<typeof saveDraftShape> = {
     const versoes = await versoesDe(ctx, ids);
 
     const resultados = [];
+    const naoSalvos: Array<{ entrada: { mensagem: string }; salvo: { error: string; message?: string } }> = [];
+    const naoLidos: Array<{ entrada: { mensagem: string }; causa: unknown }> = [];
     for (const id of ids) {
       const agente = agentes.get(id);
       if (!agente) {
@@ -451,12 +473,20 @@ export const crmSaveAiAgentDraft: McpToolDefinition<typeof saveDraftShape> = {
         resultados.push({ agent_id: id, nome: agente.name, ok: false, erro: "sem_versao", mensagem: "This assistant has no version to start from." });
         continue;
       }
-      const { data: linha } = await ctx.supabase
+      const { data: linha, error: erroDaLeitura } = await ctx.supabase
         .from("ai_agent_versions")
         .select(VERSION_COLUMNS)
         .eq("organization_id", ctx.organizationId)
         .eq("id", base.id)
         .maybeSingle();
+      if (erroDaLeitura) {
+        // Leitura que não respondeu não é "versão não encontrada". A mensagem é
+        // escrita depois da volta inteira, como a do rascunho que não foi salvo.
+        const entrada = { agent_id: id, nome: agente.name, ok: false, erro: "internal_error", mensagem: "" };
+        resultados.push(entrada);
+        naoLidos.push({ entrada, causa: erroDaLeitura });
+        continue;
+      }
       if (!linha) {
         resultados.push({ agent_id: id, nome: agente.name, ok: false, erro: "versao_nao_encontrada" });
         continue;
@@ -495,14 +525,18 @@ export const crmSaveAiAgentDraft: McpToolDefinition<typeof saveDraftShape> = {
         ator: ator(ctx),
       });
       if (!salvo.ok) {
-        resultados.push({
+        // A mensagem é escrita depois da volta inteira: ela depende de outro
+        // assistente desta mesma chamada ter sido salvo, antes ou depois deste.
+        const entrada = {
           agent_id: id,
           nome: agente.name,
           ok: false,
           erro: salvo.error,
-          mensagem: salvo.message ?? "The draft could not be saved.",
+          mensagem: "",
           ...(salvo.details ? { detalhes: salvo.details } : {}),
-        });
+        };
+        resultados.push(entrada);
+        naoSalvos.push({ entrada, salvo });
         continue;
       }
       resultados.push({
@@ -518,6 +552,12 @@ export const crmSaveAiAgentDraft: McpToolDefinition<typeof saveDraftShape> = {
     }
 
     const algumOk = resultados.some((r) => r.ok);
+    for (const { entrada, salvo } of naoSalvos) {
+      entrada.mensagem = mensagemDaEdicao(ctx, "crm_save_ai_agent_draft", salvo, "The draft could not be saved.", algumOk);
+    }
+    for (const { entrada, causa } of naoLidos) {
+      entrada.mensagem = falhaInterna(ctx, "crm_save_ai_agent_draft.ler_versao", causa, "en", algumOk);
+    }
     if (!algumOk) {
       const primeiro = resultados[0] as { erro?: string; mensagem?: string } | undefined;
       return {
@@ -558,6 +598,7 @@ export const crmTestAiAgentVersion: McpToolDefinition<typeof testShape> = {
   category: "write",
   requiresRole: "admin",
   requiresScope: "mcp:write",
+  escopoDeConfiguracao: "config:write",
   handler: async (input, ctx) => {
     const [agente] = await lerAgentes(ctx, [input.agent_id]);
     if (!agente) return { erro: "assistente_nao_encontrado", mensagem: "No assistant with this id in this organization." };
@@ -626,6 +667,8 @@ export const crmPublishAiAgentVersion: McpToolDefinition<typeof publishShape> = 
   category: "write",
   requiresRole: "admin",
   requiresScope: "mcp:write",
+  escopoDeConfiguracao: "config:write",
+  foraDaConexao: true,
   handler: async (input, ctx) => {
     const [agente] = await lerAgentes(ctx, [input.agent_id]);
     if (!agente) return { erro: "assistente_nao_encontrado", mensagem: "No assistant with this id in this organization." };
@@ -640,7 +683,7 @@ export const crmPublishAiAgentVersion: McpToolDefinition<typeof publishShape> = 
       versionId: alvo.id,
       ator: ator(ctx),
     });
-    if (!r.ok) return { erro: r.error, mensagem: r.message ?? `Publishing was refused (${r.error}).`, ...(r.details ? { detalhes: r.details } : {}) };
+    if (!r.ok) return { erro: r.error, mensagem: mensagemDaEdicao(ctx, "crm_publish_ai_agent_version", r, `Publishing was refused (${r.error}).`), ...(r.details ? { detalhes: r.details } : {}) };
     return {
       assistente: { id: agente.id, nome: agente.name },
       publicada: input.versao,
@@ -670,6 +713,8 @@ export const crmRollbackAiAgent: McpToolDefinition<typeof rollbackShape> = {
   category: "write",
   requiresRole: "admin",
   requiresScope: "mcp:write",
+  escopoDeConfiguracao: "config:write",
+  foraDaConexao: true,
   handler: async (input, ctx) => {
     const [agente] = await lerAgentes(ctx, [input.agent_id]);
     if (!agente) return { erro: "assistente_nao_encontrado", mensagem: "No assistant with this id in this organization." };
@@ -681,7 +726,7 @@ export const crmRollbackAiAgent: McpToolDefinition<typeof rollbackShape> = {
       versionId: origem.id,
       ator: ator(ctx),
     });
-    if (!r.ok) return { erro: r.error, mensagem: r.message ?? `Rollback was refused (${r.error}).`, ...(r.details ? { detalhes: r.details } : {}) };
+    if (!r.ok) return { erro: r.error, mensagem: mensagemDaEdicao(ctx, "crm_rollback_ai_agent", r, `Rollback was refused (${r.error}).`), ...(r.details ? { detalhes: r.details } : {}) };
     return {
       assistente: { id: agente.id, nome: agente.name },
       copiada_de: input.para_versao,

@@ -61,10 +61,10 @@ import { motivoDoErro } from "./psql-transporte";
  * ─── Por que cada papel tem o seu caso ─────────────────────────────────────
  *
  * O helper `sql()` roda como superusuário e esconde privilégio faltando. A
- * exclusão é o caso que dói: `fn_apagar_contato_com_historico` é `security
- * invoker` e roda como `authenticated`, que não tem privilégio nenhum na tabela
- * de cliques. Se a função do gatilho deixasse de ser `security definer`, TODA
- * exclusão de contato pela tela passaria a falhar com 42501 e o teste de
+ * exclusão é o caso que dói: a ficha também sai por um DELETE da sessão, que roda
+ * como `authenticated` e não tem privilégio nenhum na tabela de cliques. Se a
+ * função do gatilho deixasse de ser `security definer`, essa exclusão passaria a
+ * falhar com 42501 e o teste de
  * superusuário continuaria verde. Por isso a virada da flag e a exclusão rodam
  * também sob `set local role service_role` e `set local role authenticated`, e
  * cada caso diz POR QUAL PORTA entrou e prova que mexeu em 1 linha: um UPDATE

@@ -270,6 +270,28 @@ describe("crm_find_free_slots", () => {
     expect(r.horarios).toHaveLength(1);
     expect(r.horarios[0]!.inicio).toBe("2026-09-01T14:00:00.000Z");
   });
+
+  it("fontes_defasadas sai por CONEXÃO, com nome e desde ISO", async () => {
+    const defasadas = [
+      {
+        conexaoId: "c-ana",
+        situacao: "error" as const,
+        nome: "Google",
+        desde: "2026-09-01T10:00:00.000Z",
+      },
+      {
+        conexaoId: "c-bia",
+        situacao: "error" as const,
+        nome: "Microsoft",
+        desde: null,
+      },
+    ];
+    respondeCom({ ...SUCESSO, fontesDefasadas: defasadas });
+    const r = (await crmFindFreeSlots.handler({ event_type_slug: "c" }, ctx)) as {
+      fontes_defasadas: unknown;
+    };
+    expect(r.fontes_defasadas).toEqual(defasadas);
+  });
 });
 
 

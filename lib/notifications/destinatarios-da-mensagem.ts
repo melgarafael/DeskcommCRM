@@ -67,6 +67,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   corpoTemTexto,
   lerFiltroDePalavraChave,
+  turnoDisparaNaPalavraChave,
 } from "@/lib/agent-engine/agent/palavra-chave-do-gatilho";
 import { agenteAtende, type FatosDoAgente } from "@/lib/ai/agents/no-ar";
 import { decidirElegibilidadeDaConversaViaSupabase } from "@/lib/ai/elegibilidade/consulta-supabase";
@@ -337,7 +338,7 @@ async function iaAtendeNoNumero(
     const filtro = filtroDaVersao.get(versao) ?? null;
     // Sem filtro preenchido (regex torta ou campo vazio vira `null`), o
     // agente entra em tudo, como antes. Com texto que casa, o filtro aceita.
-    if (filtro === null || (typeof corpo === "string" && corpoTemTexto(corpo) && filtro.test(corpo))) {
+    if (filtro === null || (typeof corpo === "string" && corpoTemTexto(corpo) && turnoDisparaNaPalavraChave(filtro, corpo))) {
       executam.push(a);
       continue;
     }

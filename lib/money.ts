@@ -505,10 +505,10 @@ export function formatSomaPorMoeda(
  * ⚠️ Servir uma moeda põe o preço dela na fala do agente de IA, e a trava de
  * promessa (`guardrails/promise/engine.ts`) só veta o preço que sabe ler.
  * `tests/unit/trava-de-preco-em-sol.test.ts` reprova moeda servida que a trava
- * não lê. As que JÁ eram servidas sem a trava ler o preço — `AOA` (`1,00 Kz`),
- * `MXN` e `USD` (`$1.00`) — estão numa lista exata ali: ela só encolhe, e
- * acrescentar moeda a ela reprova. O `PEN` é lido só na organização cuja moeda
- * é `PEN`, porque `S/`, `sol` e `PEN` colidem com texto comum em português.
+ * não lê, com uma lista exata de exceções que hoje está VAZIA. `PEN`, `USD`,
+ * `MXN` e `AOA` são lidos só na organização daquela moeda, porque `S/`, `sol`,
+ * `$` e `Kz` colidem com texto comum (endereço, template `${x}`, senha, URL, o
+ * `R$` do real) e `$` sozinho é dólar numa org e peso na outra.
  */
 export const MOEDAS_SERVIDAS = ["AOA", "BRL", "EUR", "MXN", "PEN", "USD"] as const;
 export type MoedaServida = (typeof MOEDAS_SERVIDAS)[number];

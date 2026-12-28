@@ -21,11 +21,13 @@
 
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/melgarafael)
 <!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
-[![All Contributors](https://img.shields.io/badge/all_contributors-343-orange.svg?style=flat-square)](#contributors-)
+[![All Contributors](https://img.shields.io/badge/all_contributors-367-orange.svg?style=flat-square)](#contributors-)
 <!-- ALL-CONTRIBUTORS-BADGE:END -->
 [**⚡ Instalar**](#-instalar-en-tu-vps-el-camino-principal) · [**🔄 Actualizar**](#-actualizar) · [**🧭 Visión**](VISION.md) · [**🏗️ Arquitectura**](ARCHITECTURE.md) · [**🤝 Contribuir**](CONTRIBUTING.md) · [**🗺️ Roadmap**](#%EF%B8%8F-roadmap)
 
 <img src="docs/assets/demo-deskcomm.gif" alt="Demostración de DeskcommCRM: agentes de IA, embudo de ventas y prospección" width="800">
+
+⭐ **Si DeskcommCRM te sirve, déjale una estrella:** es el botón **Star**, arriba de esta página (con tu cuenta de GitHub abierta). Es gratis, toma un segundo y es lo que hace que el proyecto aparezca para más gente.
 
 </div>
 
@@ -38,7 +40,7 @@
 > [runbook de producción](docs/runbooks/waha-hostgator.md) ya asume ese entorno.
 >
 > **[👉 Contratar el VPS de HostGator con el descuento de la alianza](https://www.hostgator.com.br/52708-141-3-52.html)** —
-> datacenter en São Paulo, ideal para WhatsApp funcionando 24/7. *(enlace de partner — contratar por él apoya el proyecto y te sale más barato)*
+> datacenter en São Paulo, ideal para WhatsApp funcionando 24/7. *(enlace de afiliado — el proyecto recibe una comisión cuando contratas por él, y te sale más barato)*
 >
 > **¿Todavía no tienes servidor?** Ejecuta esto **en tu propia computadora** (macOS, Linux o WSL).
 > Te dice qué plan contratar — con los números reales del runbook, no un "depende" — y te
@@ -91,7 +93,7 @@ lista. Si falta Docker, el instalador pregunta y lo instala solo.
 
 | Ítem | Dónde conseguirlo |
 |---|---|
-| **VPS con Docker** | [HostGator](https://www.hostgator.com.br/52708-141-3-52.html) (alianza) — o cualquier VPS con Docker. 4 GB de RAM recomendados |
+| **VPS con Docker** | [HostGator](https://www.hostgator.com.br/52708-141-3-52.html) (alianza; enlace de afiliado) — o cualquier VPS con Docker. 4 GB de RAM recomendados |
 | **Dominio** | Un registro **A** apuntando a la IP del VPS (ej.: `crm.tuempresa.com`) |
 | **Base de datos** | Cuenta gratis en [supabase.com](https://supabase.com) — 3 claves + la cadena de conexión del **Session pooler**. Si el proyecto se queda caído (`522` o `PGRST002` durante horas), el compute Nano del plan gratis puede no alcanzar: [mira el runbook](docs/runbooks/custo-e-cota-do-supabase.md#6-quando-o-compute-nano-do-plano-grátis-não-basta). Otro camino es el [Supabase en el mismo servidor](.agents/skills/deskcomm-instalar/references/supabase-local.md), con `hostgator-setup-kit/install-single-server.sh`: 4 GB de RAM como mínimo, 8 recomendados y unos 40 GB de disco — solo para una instalación nueva |
 | **IA** | Una clave de **OpenRouter**, **Anthropic** u **OpenAI** — el instalador pregunta cuál quieres |
@@ -385,6 +387,8 @@ Entre los invariantes está el **test de aislamiento RLS**: crea 2 organizacione
 
 Este proyecto es open source para la comunidad. Toda contribución es bienvenida — desde arreglar un typo en la documentación hasta una función nueva.
 
+**La forma más rápida de ayudar no es código:** dale una estrella al [repositorio](https://github.com/melgarafael/DeskcommCRM). Hace que más gente encuentre el proyecto y muestra que ya le fue útil a alguien.
+
 1. Lee [`CLAUDE.md`](CLAUDE.md) (~5 min) — convenciones no negociables (multi-tenancy, RLS, audit, privacidad).
 2. Lee [`CONTRIBUTING.md`](CONTRIBUTING.md) — flujo de branches, commits.
 3. Sigue el [Código de Conducta](CODE_OF_CONDUCT.md).
@@ -492,7 +496,7 @@ Gracias a cada persona que ya contribuyó con código, un bug bien reportado, un
     </tr>
     <tr>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/matheuspedro360"><img src="https://avatars.githubusercontent.com/u/247238489?v=4?s=64" width="64px;" alt="matheuspedro360"/><br /><sub><b>matheuspedro360</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=matheuspedro360" title="Code">💻</a></td>
-      <td align="center" valign="top" width="12.5%"><a href="https://github.com/lzandonadi"><img src="https://avatars.githubusercontent.com/u/132299432?v=4?s=64" width="64px;" alt="Lucas Falqueto Zandonadi"/><br /><sub><b>Lucas Falqueto Zandonadi</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=lzandonadi" title="Code">💻</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/lzandonadi"><img src="https://avatars.githubusercontent.com/u/132299432?v=4?s=64" width="64px;" alt="Lucas Falqueto Zandonadi"/><br /><sub><b>Lucas Falqueto Zandonadi</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=lzandonadi" title="Code">💻</a> <a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3Alzandonadi" title="Bug reports">🐛</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/LeonardoMarcelo"><img src="https://avatars.githubusercontent.com/u/94540229?v=4?s=64" width="64px;" alt="leonardo marcelo santana da paz"/><br /><sub><b>leonardo marcelo santana da paz</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=LeonardoMarcelo" title="Code">💻</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/cabindaferreira"><img src="https://avatars.githubusercontent.com/u/64534090?v=4?s=64" width="64px;" alt="João Ferreira"/><br /><sub><b>João Ferreira</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=cabindaferreira" title="Code">💻</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/claudioghirellifh"><img src="https://avatars.githubusercontent.com/u/42969756?v=4?s=64" width="64px;" alt="Claudio Ghirelli Filho"/><br /><sub><b>Claudio Ghirelli Filho</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=claudioghirellifh" title="Code">💻</a></td>
@@ -657,7 +661,7 @@ Gracias a cada persona que ya contribuyó con código, un bug bien reportado, un
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/rglucchini-ai"><img src="https://avatars.githubusercontent.com/u/294623315?v=4?s=64" width="64px;" alt="rglucchini-ai"/><br /><sub><b>rglucchini-ai</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=rglucchini-ai" title="Code">💻</a> <a href="#ideas-rglucchini-ai" title="Ideas, Planning, & Feedback">🤔</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://asishkumar.com/"><img src="https://avatars.githubusercontent.com/u/87874775?v=4?s=64" width="64px;" alt="Asish Kumar"/><br /><sub><b>Asish Kumar</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=officialasishkumar" title="Code">💻</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/mindflowai1"><img src="https://avatars.githubusercontent.com/u/212163253?v=4?s=64" width="64px;" alt="mindflowai1"/><br /><sub><b>mindflowai1</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=mindflowai1" title="Code">💻</a> <a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3Amindflowai1" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="12.5%"><a href="https://github.com/jay23606"><img src="https://avatars.githubusercontent.com/u/4602056?v=4?s=64" width="64px;" alt="Jay"/><br /><sub><b>Jay</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=jay23606" title="Code">💻</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/jay23606"><img src="https://avatars.githubusercontent.com/u/4602056?v=4?s=64" width="64px;" alt="Jay"/><br /><sub><b>Jay</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=jay23606" title="Code">💻</a> <a href="#translation-jay23606" title="Translation">🌍</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://hanbintan.com/"><img src="https://avatars.githubusercontent.com/u/48960067?v=4?s=64" width="64px;" alt="Hanbin Tan"/><br /><sub><b>Hanbin Tan</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=hskl18" title="Code">💻</a></td>
     </tr>
     <tr>
@@ -675,7 +679,7 @@ Gracias a cada persona que ya contribuyó con código, un bug bien reportado, un
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/WaldineyGodoy"><img src="https://avatars.githubusercontent.com/u/163134445?v=4?s=64" width="64px;" alt="WaldineyGodoy"/><br /><sub><b>WaldineyGodoy</b></sub></a><br /><a href="#ideas-WaldineyGodoy" title="Ideas, Planning, & Feedback">🤔</a> <a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3AWaldineyGodoy" title="Bug reports">🐛</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/brunno-soaress"><img src="https://avatars.githubusercontent.com/u/318511864?v=4?s=64" width="64px;" alt="brunno-soaress"/><br /><sub><b>brunno-soaress</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3Abrunno-soaress" title="Bug reports">🐛</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/gleisaum"><img src="https://avatars.githubusercontent.com/u/4007202?v=4?s=64" width="64px;" alt="Gleison Neves"/><br /><sub><b>Gleison Neves</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3Agleisaum" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="12.5%"><a href="https://github.com/amexgestao"><img src="https://avatars.githubusercontent.com/u/211154203?v=4?s=64" width="64px;" alt="amexgestao"/><br /><sub><b>amexgestao</b></sub></a><br /><a href="#ideas-amexgestao" title="Ideas, Planning, & Feedback">🤔</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/amexgestao"><img src="https://avatars.githubusercontent.com/u/211154203?v=4?s=64" width="64px;" alt="amexgestao"/><br /><sub><b>amexgestao</b></sub></a><br /><a href="#ideas-amexgestao" title="Ideas, Planning, & Feedback">🤔</a> <a href="https://github.com/melgarafael/DeskcommCRM/commits?author=amexgestao" title="Code">💻</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/InvestidorDiversificado"><img src="https://avatars.githubusercontent.com/u/336340817?v=4?s=64" width="64px;" alt="InvestidorDiversificado"/><br /><sub><b>InvestidorDiversificado</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3AInvestidorDiversificado" title="Bug reports">🐛</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/tabaterral"><img src="https://avatars.githubusercontent.com/u/247881379?v=4?s=64" width="64px;" alt="Taba Terral"/><br /><sub><b>Taba Terral</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=tabaterral" title="Code">💻</a> <a href="#ideas-tabaterral" title="Ideas, Planning, & Feedback">🤔</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/lebaneseforas-byte"><img src="https://avatars.githubusercontent.com/u/298440667?v=4?s=64" width="64px;" alt="lebaneseforas-byte"/><br /><sub><b>lebaneseforas-byte</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=lebaneseforas-byte" title="Code">💻</a></td>
@@ -688,7 +692,7 @@ Gracias a cada persona que ya contribuyó con código, un bug bien reportado, un
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/minhatribodigital"><img src="https://avatars.githubusercontent.com/u/278234096?v=4?s=64" width="64px;" alt="MINHA TRIBO DIGITAL"/><br /><sub><b>MINHA TRIBO DIGITAL</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=minhatribodigital" title="Code">💻</a> <a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3Aminhatribodigital" title="Bug reports">🐛</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/mindtech111"><img src="https://avatars.githubusercontent.com/u/158780696?v=4?s=64" width="64px;" alt="mindtech111"/><br /><sub><b>mindtech111</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=mindtech111" title="Code">💻</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/VinhoAbencoado"><img src="https://avatars.githubusercontent.com/u/255434880?v=4?s=64" width="64px;" alt="VinhoAbencoado"/><br /><sub><b>VinhoAbencoado</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=VinhoAbencoado" title="Code">💻</a></td>
-      <td align="center" valign="top" width="12.5%"><a href="https://p-r-e-m-i-u-m.github.io/portfolio/"><img src="https://avatars.githubusercontent.com/u/233445760?v=4?s=64" width="64px;" alt="🄂ʏᴇᴅ 🄰ʙᴅᴜʟ 🄰ᴍᴀ🄝 ✧"/><br /><sub><b>🄂ʏᴇᴅ 🄰ʙᴅᴜʟ 🄰ᴍᴀ🄝 ✧</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=P-r-e-m-i-u-m" title="Code">💻</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://p-r-e-m-i-u-m.github.io/portfolio/"><img src="https://avatars.githubusercontent.com/u/233445760?v=4?s=64" width="64px;" alt="🄂ʏᴇᴅ 🄰ʙᴅᴜʟ 🄰ᴍᴀ🄝 ✧"/><br /><sub><b>🄂ʏᴇᴅ 🄰ʙᴅᴜʟ 🄰ᴍᴀ🄝 ✧</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=P-r-e-m-i-u-m" title="Code">💻</a> <a href="#translation-P-r-e-m-i-u-m" title="Translation">🌍</a></td>
     </tr>
     <tr>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/fernandoobarbosa"><img src="https://avatars.githubusercontent.com/u/71533009?v=4?s=64" width="64px;" alt="Fernando Barbosa"/><br /><sub><b>Fernando Barbosa</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=fernandoobarbosa" title="Code">💻</a></td>
@@ -761,7 +765,7 @@ Gracias a cada persona que ya contribuyó con código, un bug bien reportado, un
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/abedinm"><img src="https://avatars.githubusercontent.com/u/97920417?v=4?s=64" width="64px;" alt="Minhazul Abedin"/><br /><sub><b>Minhazul Abedin</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=abedinm" title="Code">💻</a></td>
     </tr>
     <tr>
-      <td align="center" valign="top" width="12.5%"><a href="https://github.com/angelusbr"><img src="https://avatars.githubusercontent.com/u/11271294?v=4?s=64" width="64px;" alt="Capivariano"/><br /><sub><b>Capivariano</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=angelusbr" title="Code">💻</a> <a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3Aangelusbr" title="Bug reports">🐛</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/angelusbr"><img src="https://avatars.githubusercontent.com/u/11271294?v=4?s=64" width="64px;" alt="Capivariano"/><br /><sub><b>Capivariano</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=angelusbr" title="Code">💻</a> <a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3Aangelusbr" title="Bug reports">🐛</a> <a href="#ideas-angelusbr" title="Ideas, Planning, & Feedback">🤔</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/DevZcastle"><img src="https://avatars.githubusercontent.com/u/118310461?v=4?s=64" width="64px;" alt="Menardi Meira"/><br /><sub><b>Menardi Meira</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=DevZcastle" title="Code">💻</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/diogoamorim2"><img src="https://avatars.githubusercontent.com/u/22149013?v=4?s=64" width="64px;" alt="diogoamorim2"/><br /><sub><b>diogoamorim2</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=diogoamorim2" title="Code">💻</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/guilhermeaa91-projects"><img src="https://avatars.githubusercontent.com/u/261254827?v=4?s=64" width="64px;" alt="guilhermeaa91-projects"/><br /><sub><b>guilhermeaa91-projects</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=guilhermeaa91-projects" title="Code">💻</a> <a href="#ideas-guilhermeaa91-projects" title="Ideas, Planning, & Feedback">🤔</a></td>
@@ -808,7 +812,7 @@ Gracias a cada persona que ya contribuyó con código, un bug bien reportado, un
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/rafaelneves-code"><img src="https://avatars.githubusercontent.com/u/270448541?v=4?s=64" width="64px;" alt="rafaelneves-code"/><br /><sub><b>rafaelneves-code</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3Arafaelneves-code" title="Bug reports">🐛</a> <a href="#ideas-rafaelneves-code" title="Ideas, Planning, & Feedback">🤔</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/biopaul"><img src="https://avatars.githubusercontent.com/u/8545348?v=4?s=64" width="64px;" alt="biopaul"/><br /><sub><b>biopaul</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3Abiopaul" title="Bug reports">🐛</a> <a href="#ideas-biopaul" title="Ideas, Planning, & Feedback">🤔</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/liderit"><img src="https://avatars.githubusercontent.com/u/10820545?v=4?s=64" width="64px;" alt="LIDERIT"/><br /><sub><b>LIDERIT</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3Aliderit" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="12.5%"><a href="https://github.com/Todoroski22"><img src="https://avatars.githubusercontent.com/u/241880150?v=4?s=64" width="64px;" alt="Todoroski22"/><br /><sub><b>Todoroski22</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3ATodoroski22" title="Bug reports">🐛</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/Todoroski22"><img src="https://avatars.githubusercontent.com/u/241880150?v=4?s=64" width="64px;" alt="Todoroski22"/><br /><sub><b>Todoroski22</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3ATodoroski22" title="Bug reports">🐛</a> <a href="#ideas-Todoroski22" title="Ideas, Planning, & Feedback">🤔</a></td>
     </tr>
     <tr>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/JamaicaStoAndre"><img src="https://avatars.githubusercontent.com/u/89603949?v=4?s=64" width="64px;" alt="João Maykon"/><br /><sub><b>João Maykon</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3AJamaicaStoAndre" title="Bug reports">🐛</a></td>
@@ -838,16 +842,46 @@ Gracias a cada persona que ya contribuyó con código, un bug bien reportado, un
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/rapyogo"><img src="https://avatars.githubusercontent.com/u/189032155?v=4?s=64" width="64px;" alt="Rapyogo Sarl"/><br /><sub><b>Rapyogo Sarl</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=rapyogo" title="Code">💻</a> <a href="#translation-rapyogo" title="Translation">🌍</a> <a href="#ideas-rapyogo" title="Ideas, Planning, & Feedback">🤔</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/sapeyasapeya-create"><img src="https://avatars.githubusercontent.com/u/369740036?v=4?s=64" width="64px;" alt="sapeyasapeya-create"/><br /><sub><b>sapeyasapeya-create</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=sapeyasapeya-create" title="Code">💻</a> <a href="#translation-sapeyasapeya-create" title="Translation">🌍</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://soubhagya-dev.vercel.app/"><img src="https://avatars.githubusercontent.com/u/228096594?v=4?s=64" width="64px;" alt="Soubhagya Kumar Behera"/><br /><sub><b>Soubhagya Kumar Behera</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=soubhagya-behera" title="Code">💻</a> <a href="#translation-soubhagya-behera" title="Translation">🌍</a></td>
-      <td align="center" valign="top" width="12.5%"><a href="https://www.fonsecadev.com/"><img src="https://avatars.githubusercontent.com/u/120432907?v=4?s=64" width="64px;" alt="Leonardo Fonseca"/><br /><sub><b>Leonardo Fonseca</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=strnchn" title="Code">💻</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://www.fonsecadev.com/"><img src="https://avatars.githubusercontent.com/u/120432907?v=4?s=64" width="64px;" alt="Leonardo Fonseca"/><br /><sub><b>Leonardo Fonseca</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=strnchn" title="Code">💻</a> <a href="#ideas-strnchn" title="Ideas, Planning, & Feedback">🤔</a></td>
     </tr>
     <tr>
-      <td align="center" valign="top" width="12.5%"><a href="https://github.com/tadatrolai"><img src="https://avatars.githubusercontent.com/u/49409904?v=4?s=64" width="64px;" alt="tadatrolai"/><br /><sub><b>tadatrolai</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=tadatrolai" title="Code">💻</a> <a href="#translation-tadatrolai" title="Translation">🌍</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/tadatrolai"><img src="https://avatars.githubusercontent.com/u/49409904?v=4?s=64" width="64px;" alt="tadatrolai"/><br /><sub><b>tadatrolai</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=tadatrolai" title="Code">💻</a> <a href="#translation-tadatrolai" title="Translation">🌍</a> <a href="https://github.com/melgarafael/DeskcommCRM/commits?author=tadatrolai" title="Documentation">📖</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/wervelin"><img src="https://avatars.githubusercontent.com/u/115909015?v=4?s=64" width="64px;" alt="Wervelin Silva"/><br /><sub><b>Wervelin Silva</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=wervelin" title="Code">💻</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://wajdan.is-a.dev/"><img src="https://avatars.githubusercontent.com/u/351727144?v=4?s=64" width="64px;" alt="Wajdan Ali"/><br /><sub><b>Wajdan Ali</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/pulls?q=is%3Apr+reviewed-by%3Athtsleepyguy" title="Reviewed Pull Requests">👀</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/altmidias"><img src="https://avatars.githubusercontent.com/u/269007770?v=4?s=64" width="64px;" alt="ALT Mídias e Inteligência Digital"/><br /><sub><b>ALT Mídias e Inteligência Digital</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3Aaltmidias" title="Bug reports">🐛</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/isidoropetro-ui"><img src="https://avatars.githubusercontent.com/u/269469814?v=4?s=64" width="64px;" alt="isidoropetro-ui"/><br /><sub><b>isidoropetro-ui</b></sub></a><br /><a href="#ideas-isidoropetro-ui" title="Ideas, Planning, & Feedback">🤔</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/jsimon-ai"><img src="https://avatars.githubusercontent.com/u/245094637?v=4?s=64" width="64px;" alt="jsimon-ai"/><br /><sub><b>jsimon-ai</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3Ajsimon-ai" title="Bug reports">🐛</a></td>
       <td align="center" valign="top" width="12.5%"><a href="https://github.com/mikaelnegreiros"><img src="https://avatars.githubusercontent.com/u/207460979?v=4?s=64" width="64px;" alt="mikaelnegreiros"/><br /><sub><b>mikaelnegreiros</b></sub></a><br /><a href="#ideas-mikaelnegreiros" title="Ideas, Planning, & Feedback">🤔</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://www.linkedin.com/in/abd-alrahman-qaroot/"><img src="https://avatars.githubusercontent.com/u/80766136?v=4?s=64" width="64px;" alt="Abd Alrahman Qaroot"/><br /><sub><b>Abd Alrahman Qaroot</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=AbdAlrahmanAlQaroot" title="Code">💻</a></td>
+    </tr>
+    <tr>
+      <td align="center" valign="top" width="12.5%"><a href="https://abuabdullah5603.vercel.app/"><img src="https://avatars.githubusercontent.com/u/102359047?v=4?s=64" width="64px;" alt="MD Abu Abdullah"/><br /><sub><b>MD Abu Abdullah</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=Abdullah-5603" title="Code">💻</a> <a href="#translation-Abdullah-5603" title="Translation">🌍</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/alikkis"><img src="https://avatars.githubusercontent.com/u/45245692?v=4?s=64" width="64px;" alt="Oleksii Kislukhin"/><br /><sub><b>Oleksii Kislukhin</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=alikkis" title="Code">💻</a> <a href="#translation-alikkis" title="Translation">🌍</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/ararquitetura"><img src="https://avatars.githubusercontent.com/u/347499018?v=4?s=64" width="64px;" alt="ararquitetura"/><br /><sub><b>ararquitetura</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=ararquitetura" title="Code">💻</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/dannielpedro"><img src="https://avatars.githubusercontent.com/u/326080718?v=4?s=64" width="64px;" alt="cobr4"/><br /><sub><b>cobr4</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=dannielpedro" title="Code">💻</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://agenciacolla.com.br/"><img src="https://avatars.githubusercontent.com/u/1245809?v=4?s=64" width="64px;" alt="Fábio Henrique de Souza"/><br /><sub><b>Fábio Henrique de Souza</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=fabiohsouza" title="Code">💻</a> <a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3Afabiohsouza" title="Bug reports">🐛</a> <a href="#ideas-fabiohsouza" title="Ideas, Planning, & Feedback">🤔</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/fazal-bhinder"><img src="https://avatars.githubusercontent.com/u/163873947?v=4?s=64" width="64px;" alt="Fazal Singh Bhinder"/><br /><sub><b>Fazal Singh Bhinder</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=fazal-bhinder" title="Code">💻</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/felipetmasiero"><img src="https://avatars.githubusercontent.com/u/261522839?v=4?s=64" width="64px;" alt="Felipe Masiero"/><br /><sub><b>Felipe Masiero</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=felipetmasiero" title="Code">💻</a> <a href="#translation-felipetmasiero" title="Translation">🌍</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/Gauravchaudhary76"><img src="https://avatars.githubusercontent.com/u/183569012?v=4?s=64" width="64px;" alt="Gaurav Kumar Chaudhary"/><br /><sub><b>Gaurav Kumar Chaudhary</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=Gauravchaudhary76" title="Code">💻</a></td>
+    </tr>
+    <tr>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/jeevanparajuli856"><img src="https://avatars.githubusercontent.com/u/92175739?v=4?s=64" width="64px;" alt="Jeevan Parajuli"/><br /><sub><b>Jeevan Parajuli</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=jeevanparajuli856" title="Code">💻</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/kaz004"><img src="https://avatars.githubusercontent.com/u/153106623?v=4?s=64" width="64px;" alt="Kavyansh Singh"/><br /><sub><b>Kavyansh Singh</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=kaz004" title="Code">💻</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/Lprincpe"><img src="https://avatars.githubusercontent.com/u/181576115?v=4?s=64" width="64px;" alt="Lprincpe"/><br /><sub><b>Lprincpe</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=Lprincpe" title="Code">💻</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/lucaszevan"><img src="https://avatars.githubusercontent.com/u/225019668?v=4?s=64" width="64px;" alt="Lucas"/><br /><sub><b>Lucas</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=lucaszevan" title="Code">💻</a> <a href="#translation-lucaszevan" title="Translation">🌍</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/MhDTam"><img src="https://avatars.githubusercontent.com/u/331847314?v=4?s=64" width="64px;" alt="Mohammed Abdulsalam"/><br /><sub><b>Mohammed Abdulsalam</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=MhDTam" title="Code">💻</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/openagents-bot"><img src="https://avatars.githubusercontent.com/u/362862393?v=4?s=64" width="64px;" alt="openagents-bot"/><br /><sub><b>openagents-bot</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=openagents-bot" title="Code">💻</a> <a href="#translation-openagents-bot" title="Translation">🌍</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/PatrikPavlin"><img src="https://avatars.githubusercontent.com/u/63707057?v=4?s=64" width="64px;" alt="Patrik Pavlin"/><br /><sub><b>Patrik Pavlin</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=PatrikPavlin" title="Code">💻</a> <a href="#translation-PatrikPavlin" title="Translation">🌍</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/rajumuke-dev"><img src="https://avatars.githubusercontent.com/u/51832944?v=4?s=64" width="64px;" alt="Raju Muke"/><br /><sub><b>Raju Muke</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=rajumuke-dev" title="Code">💻</a> <a href="#translation-rajumuke-dev" title="Translation">🌍</a></td>
+    </tr>
+    <tr>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/Sultanast01"><img src="https://avatars.githubusercontent.com/u/173893361?v=4?s=64" width="64px;" alt="st_xoxx"/><br /><sub><b>st_xoxx</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=Sultanast01" title="Code">💻</a> <a href="#translation-Sultanast01" title="Translation">🌍</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/thenthenthen12"><img src="https://avatars.githubusercontent.com/u/136543113?v=4?s=64" width="64px;" alt="이주한"/><br /><sub><b>이주한</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=thenthenthen12" title="Code">💻</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/volkan-creator"><img src="https://avatars.githubusercontent.com/u/79569887?v=4?s=64" width="64px;" alt="Volkan Tuncay"/><br /><sub><b>Volkan Tuncay</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=volkan-creator" title="Code">💻</a> <a href="#translation-volkan-creator" title="Translation">🌍</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://www.linkedin.com/in/furkan-yildiz0s"><img src="https://avatars.githubusercontent.com/u/177330917?v=4?s=64" width="64px;" alt="Furkan Yıldız"/><br /><sub><b>Furkan Yıldız</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=xfurqan0" title="Code">💻</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://yash-nimde.vercel.app/"><img src="https://avatars.githubusercontent.com/u/236161965?v=4?s=64" width="64px;" alt="Yash Nimde"/><br /><sub><b>Yash Nimde</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/commits?author=yashnimde-ship-it" title="Code">💻</a> <a href="#translation-yashnimde-ship-it" title="Translation">🌍</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/Leonardo-Guandeline"><img src="https://avatars.githubusercontent.com/u/196872893?v=4?s=64" width="64px;" alt="Leonardo Guandeline"/><br /><sub><b>Leonardo Guandeline</b></sub></a><br /><a href="#ideas-Leonardo-Guandeline" title="Ideas, Planning, & Feedback">🤔</a></td>
+      <td align="center" valign="top" width="12.5%"><a href="https://github.com/viniciussiqueira2123"><img src="https://avatars.githubusercontent.com/u/186523382?v=4?s=64" width="64px;" alt="viniciussiqueira2123"/><br /><sub><b>viniciussiqueira2123</b></sub></a><br /><a href="https://github.com/melgarafael/DeskcommCRM/issues?q=author%3Aviniciussiqueira2123" title="Bug reports">🐛</a></td>
     </tr>
   </tbody>
 </table>
@@ -874,7 +908,8 @@ Para **vulnerabilidades de seguridad**, **NO abras un issue público** — usa e
 - **Fundación y plataforma** — auth (MFA para admin), multi-tenancy con RLS + test de aislamiento, RBAC de 4 roles, audit log append-only, onboarding de tenant.
 - **Atención WhatsApp** — inbox de 3 paneles en tiempo real, conexiones multinúmero por **QR (WAHA)** o **canal oficial de Meta** (plantillas aprobadas y sincronizadas), medios vía Storage, anti-baneo (throttle + jitter + ventana horaria), detección de STOP.
 - **CRM y pedidos** — kanban con vocabulario configurable por nicho (fractional indexing), gestión de embudos desde la pantalla, customer 360, contactos, etiquetas, integración Nuvemshop.
-- **IA nativa** — agentes con RAG por tenant (pgvector), **skills** que el agente ejecuta solo, **memoria de la organización**, enrutador de intención por número, análisis de sentimiento, handoff IA→humano, tope de gasto por org, servidor MCP interno.
+- **IA nativa** — agentes con RAG por tenant (pgvector), **skills** que el agente ejecuta solo, **memoria de la organización**, enrutador de intención por número, análisis de sentimiento, handoff IA→humano, tope de gasto por org.
+- **Servidor MCP** — conecta al CRM el asistente de IA que ya usas: Claude Code, Codex y Gemini CLI con un token; ChatGPT y Claude por autorización (OAuth 2.1). Tú eliges qué puede leer y modificar, y lo desconectas cuando quieras. Paso a paso en [Conectar una IA al CRM](.agents/skills/deskcomm-operacao/references/conectar-uma-ia.md) (página en portugués).
 - **Elección de proveedor de IA** — OpenRouter, Anthropic u OpenAI, decidido en la instalación y cambiable por parte del sistema desde la pantalla.
 - **Follow-up vivo** — retomar conversaciones enfriadas con tiempo adaptativo, disparadores por etapa y por caso, cola con rotación, y el Radar de lo que corre riesgo de morir sin respuesta.
 - **LGPD** — export y redact vía workers, anonimización en cascada, consentimiento auditado.
@@ -885,7 +920,6 @@ Para **vulnerabilidades de seguridad**, **NO abras un issue público** — usa e
 
 ### 🔮 Próximo
 
-- **MCP público** — capacidades del CRM expuestas al ecosistema de agentes: enchufa el agente que quieras y opera el Deskcomm.
 - **Plantillas por nicho** — embudos y vocabularios listos para clínicas, inmobiliarias, infoproductos y servicios (e-commerce ya entregado).
 - **Integraciones** — VTEX y Shopify vía adapter pattern (Nuvemshop ya entregado).
 - **Identidad probabilística** — unificación de contactos entre canales.
@@ -894,10 +928,12 @@ Para **vulnerabilidades de seguridad**, **NO abras un issue público** — usa e
 
 ## 💬 Comunidad
 
+- **Comunidad gratuita (en portugués):** [deskcomm.automatiklabs.com.br](https://deskcomm.automatiklabs.com.br) — dudas del día a día, lo que otras personas montaron y quién lo instala para otros.
 - **Discusiones:** [GitHub Discussions](https://github.com/melgarafael/DeskcommCRM/discussions)
 - **Issues:** [GitHub Issues](https://github.com/melgarafael/DeskcommCRM/issues)
 - **Instagram:** [@melgarafael](https://www.instagram.com/melgarafael)
 - **YouTube:** [youtube.com/@melgarafael](https://www.youtube.com/@melgarafael)
+- **¿Grabas o escribes sobre DeskcommCRM?** Mira el [guion, la descripción lista y las reglas](docs/criadores.md) (página en portugués).
 
 ---
 
@@ -929,6 +965,35 @@ Este es un proyecto **self-host**: cada persona corre el CRM en su **propia infr
   en `.env`. Para usar tu propio Sentry con rastreo de rendimiento y grabación
   de sesiones, define `SENTRY_DSN=<tu-dsn>`. Consulta [cómo se ocultan los datos](lib/sentry/scrub.ts)
   y [cómo se determina el DSN](lib/sentry/dsn.ts).
+- **Canal de recados** — el equipo del proyecto publica un archivo de recados:
+  avisos sobre el sistema (correcciones, fallos de seguridad, versiones nuevas)
+  y, por separado, oportunidades de socios, que son contenido comercial. Solo
+  quien administra el servidor los ve; quien atiende no los ve. En una
+  instalación con marca propia (nombre o logo cambiados), las oportunidades no
+  aparecen. Para descargar el archivo, tu sistema se conecta a GitHub, donde
+  está el archivo. GitHub ve la dirección de tu servidor y la hora de la
+  petición, que es la hora en que abriste el sistema. El equipo que publica los
+  recados no recibe ni eso. La petición no lleva nombre, conversación, cliente
+  ni la versión de tu sistema. La búsqueda solo ocurre cuando quien administra
+  abre el sistema: lo normal es como máximo una cada 6 horas, y antes de eso
+  1 hora después de una búsqueda fallida, cuando el sistema se reinicia y
+  cuando apagas y vuelves a encender los recados. Solo empieza un día después
+  de que el sistema muestre, en la parte superior de la pantalla, el aviso de
+  estreno del canal, o antes, si pides verlos. El archivo está firmado
+  digitalmente, y el sistema solo muestra recados cuya firma coincide con las
+  claves que vienen dentro de él. Los enlaces de un recado solo llevan a
+  direcciones escritas en el código del sistema; una dirección nueva exige una
+  versión nueva, visible en el historial. Para apagarlo: **Configuración ›
+  Recados** (todo, o solo uno de los dos tipos). Con todo apagado, el sistema
+  no busca nada más. Quien administra el servidor también puede apagarlo en el
+  `.env` (`RECADOS_GERAL=desligado`), y entonces la pantalla no puede volver a
+  encenderlo. **En esta versión el canal viene sin clave, y por eso no busca ni
+  muestra nada**: ni franja, ni icono, ni la pantalla de Recados. Despierta en
+  una versión futura que traiga la clave. Para comprobarlo, la lista de claves
+  incluidas está vacía: `grep -n "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`.
+  Una clave puesta en `RECADOS_CHAVE_PUBLICA` en el `.env` sustituye a las
+  incluidas (existe para pruebas y para un fork con canal propio, junto con
+  `RECADOS_ORIGEM`).
 
 ---
 

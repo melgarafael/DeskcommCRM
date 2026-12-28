@@ -219,7 +219,7 @@ export function NewTenantForm({
                 {t("Copiar convite")}
               </Button>
               <p className="text-sm text-muted-foreground">
-                {t("Se o convite vencer, abra Equipe na organização para gerar outro.")}
+                {t("Se o convite vencer, abra a página desta organização no painel e use Reenviar convite.")}
               </p>
             </div>
           )}

@@ -213,6 +213,22 @@ describe("contact lookup failures before import", () => {
 });
 
 describe("POST /api/v1/contacts/import — desfecho por linha", () => {
+  it("rejects an unclosed field before inserting any contacts", async () => {
+    const db = banco();
+    const form = new FormData();
+    const csv = 'nome,telefone,obs\nAna,11999990001,ok\nBia,11999990002,"texto\nLeo,11999990003,ok';
+    form.set("file", new File([csv], "contacts.csv", { type: "text/csv" }));
+    const response = await POST(await pedidoComTamanho("http://localhost/api/v1/contacts/import", {
+      method: "POST",
+      body: form,
+    }));
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: { code: "validation_failed" } });
+    expect(db.tentativas).toHaveLength(0);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
   it.each([
     { caso: "telefone", linhas: [`Ana,${PHONE},`, `Ana,${PHONE},`, `Ana,${PHONE},`] },
     { caso: "e-mail sem telefone e sem distinguir maiúsculas", linhas: [

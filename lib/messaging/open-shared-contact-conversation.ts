@@ -110,6 +110,11 @@ export async function openSharedContactConversation(
   admin: Admin,
   organizationId: string,
   input: OpenSharedContactInput,
+  /**
+   * Quem abre pela sessão diz se alcança a conversa que já existe, ANTES de ela ser
+   * tocada: `ensureConversation` reabre a fechada. `false` = nada muda.
+   */
+  podeAbrir?: (conversationId: string) => Promise<boolean>,
 ): Promise<OpenSharedContactResult> {
   /**
    * QUEM ESCOLHEU O CANAL RESPONDE POR ELE (#3483).
@@ -186,6 +191,24 @@ export async function openSharedContactConversation(
   if (alvoErr) throw new Error(alvoErr.message);
   if ((alvo as { is_personal?: boolean } | null)?.is_personal === true) {
     throw new Error("contact_personal");
+  }
+  if (podeAbrir) {
+    // A mesma escolha de `fn_service_begin`: a conversa que ele vai reaproveitar.
+    const { data: existente, error } = await admin
+      .from("conversations")
+      .select("id")
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .eq("channel_session_id", sessionId)
+      .eq("is_group", false)
+      .order("last_message_at", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (existente && !(await podeAbrir((existente as { id: string }).id))) {
+      throw new Error("conversation_out_of_reach");
+    }
   }
   const telefone = (alvo as { phone_number?: string | null } | null)?.phone_number;
   if (telefone && provedoresQueConferemNumero().some((p) => p === sessao.provider)) {

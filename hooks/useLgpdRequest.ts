@@ -19,6 +19,8 @@ export interface LgpdRequestDetailResponse {
     request: LgpdRequest & {
       request_payload: Record<string, unknown>;
       result: Record<string, unknown> | null;
+      /** Coluna da marca de execução (#6741): `null` quando nenhuma passada executou. */
+      execucao_iniciada_em: string | null;
       created_at: string;
       updated_at: string;
     };

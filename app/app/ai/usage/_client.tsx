@@ -6,6 +6,7 @@ import { useAiUsage, type AiUsageFilters } from "@/hooks/ai/useAiUsage";
 import { UsageFilters, type UsageFiltersAgent } from "@/components/ai/UsageFilters";
 import { UsageChart } from "@/components/ai/UsageChart";
 import { formatCentsUSD } from "@/lib/money";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 
 interface Props {
@@ -48,7 +49,7 @@ function StatCard({
 function StatSkeletons() {
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {Array.from({ length: 6 }).map((_, i) => (
+      {Array.from({ length: 7 }).map((_, i) => (
         <Card key={i} className="p-4">
           <Skeleton className="h-3 w-24" />
           <Skeleton className="mt-2 h-8 w-32" />
@@ -73,6 +74,7 @@ function ChartSkeletons() {
 
 export function UsageDashboardClient({ agents, initial }: Props) {
   const t = useT();
+  const tag = useTagDeIdioma();
   const searchParams = useSearchParams();
 
   const filters: AiUsageFilters = {
@@ -108,6 +110,19 @@ export function UsageDashboardClient({ agents, initial }: Props) {
               value={formatCentsUSD(q.data.totals.cost_cents)}
             />
             {/*
+              O total de tokens do período (#6866): quem compra a IA dentro de um
+              plano compra em tokens, e o número só existia ponto a ponto no
+              gráfico. Entrada e saída vão no hint porque têm preços diferentes.
+              A entrada já inclui a parte lida do cache.
+            */}
+            <StatCard
+              label={t("Tokens no período")}
+              value={q.data.totals.total_tokens.toLocaleString(tag)}
+              hint={`${q.data.totals.input_tokens.toLocaleString(tag)} ${t("de entrada (com o cache)")} · ${(
+                q.data.totals.total_tokens - q.data.totals.input_tokens
+              ).toLocaleString(tag)} ${t("de saída")}`}
+            />
+            {/*
               Este card se chamava "Atendimentos com IA" e contava linhas de
               `llm_calls` — CHAMADAS ao modelo. Um turno do agente faz várias
               (ferramentas, classificadores), então o número inflava o volume de
@@ -115,7 +130,7 @@ export function UsageDashboardClient({ agents, initial }: Props) {
             */}
             <StatCard
               label={t("Chamadas de IA")}
-              value={q.data.totals.invocations.toLocaleString("pt-BR")}
+              value={q.data.totals.invocations.toLocaleString(tag)}
               hint={t("cada resposta do agente pode fazer várias")}
             />
             {/*
@@ -127,7 +142,7 @@ export function UsageDashboardClient({ agents, initial }: Props) {
             */}
             <StatCard
               label={t("Turnos do agente")}
-              value={q.data.totals.agent_turns.toLocaleString("pt-BR")}
+              value={q.data.totals.agent_turns.toLocaleString(tag)}
               hint={
                 q.data.totals.avg_cost_per_turn_cents === null
                   ? t("sem turnos no período")
@@ -141,7 +156,7 @@ export function UsageDashboardClient({ agents, initial }: Props) {
               value={
                 q.data.totals.cacheable_invocations === 0
                   ? "—"
-                  : `${(q.data.totals.cache_hit_rate * 100).toLocaleString("pt-BR", {
+                  : `${(q.data.totals.cache_hit_rate * 100).toLocaleString(tag, {
                       maximumFractionDigits: 1,
                     })}%`
               }
@@ -168,12 +183,12 @@ export function UsageDashboardClient({ agents, initial }: Props) {
             */}
             <StatCard
               label={t("Tempo de uma chamada à IA")}
-              value={`${(q.data.totals.p95_latency_ms / 1000).toLocaleString("pt-BR", {
+              value={`${(q.data.totals.p95_latency_ms / 1000).toLocaleString(tag, {
                 maximumFractionDigits: 1,
               })} s`}
               hint={`${t("a maioria responde em")} ${(
                 q.data.totals.p50_latency_ms / 1000
-              ).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s; ${t("este é o pior caso comum")}`}
+              ).toLocaleString(tag, { maximumFractionDigits: 1 })} s; ${t("este é o pior caso comum")}`}
             />
           </div>
 

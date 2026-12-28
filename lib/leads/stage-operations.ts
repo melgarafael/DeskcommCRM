@@ -21,7 +21,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { ApiError } from "@/lib/api/types";
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { normalizarCorDaEtapa } from "@/lib/leads/cor-da-etapa";
 import type { Actor } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
@@ -738,7 +738,7 @@ export async function arquivarEtapa(
       }
       // O texto do Postgres vai em `details`, não colado na frase: a mensagem é
       // o que a tela mostra ao dono da clínica.
-      throw new ApiError(
+      throw new FalhaExplicada(
         500,
         "internal_error",
         { erro: error.message },
