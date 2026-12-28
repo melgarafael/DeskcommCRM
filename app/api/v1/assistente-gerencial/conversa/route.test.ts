@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
+import { consultarRevisoesDaConversa } from "@/lib/assistente-gerencial/revisoes-da-conversa";
 import { POST } from "./route";
 import { investigar } from "@/lib/assistente-gerencial/investigar";
 import type * as Investigacao from "@/lib/assistente-gerencial/investigar";
@@ -10,6 +11,7 @@ import { rastrearAtendimento } from "@/lib/assistente-gerencial/atendimento";
 import { requireRole } from "@/lib/auth/require-role";
 import { responderComIaDaEmpresa } from "@/lib/assistente-gerencial/modelo";
 
+vi.mock("@/lib/assistente-gerencial/revisoes-da-conversa",()=>({consultarRevisoesDaConversa:vi.fn()}));
 vi.mock("@/lib/assistente-gerencial/investigar", async (original) => ({
   ...(await original<typeof Investigacao>()),
   investigar: vi.fn(),
@@ -222,6 +224,7 @@ it.each(["O robô ficou quieto depois da Júlia", "Tava atendendo e de repente p
       expect(Object.keys(params.tools ?? {}).sort()).toEqual([
         "conferir_lembrete",
         "consultar_manual",
+        "consultar_revisoes_salvas",
         "investigar_operacao",
         "perguntar_ao_operador",
         "rastrear_atendimento",
@@ -324,3 +327,19 @@ it("não apresenta só a última de duas tarefas pedidas em paralelo", async () 
   expect(data).not.toHaveProperty("tarefa");
   expect(data).not.toHaveProperty("plano");
 });
+it.each(["conversar","orientar"])("retoma sem executar e só devolve contagens ao modelo em %s", async modo=>{
+const abrir=modo==="conversar"
+const resumo={revisoes_abertas:1,revisoes_concluidas:0}
+const plano={dados:{id,org,usuario},assinatura:"privado"}
+vi.mocked(consultarRevisoesDaConversa).mockResolvedValueOnce({resumo,...(abrir && {recuperada:{plano,incerto:true,alterados:[2]}})} as never)
+vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async(params)=>{
+ const executar=params.tools?.consultar_revisoes_salvas?.execute
+ if(!executar)throw Error("Faltou consultar revisões")
+ expect(await executar({acao:"abrir_unica"},{toolCallId:"retomar",messages:[],context:{}})).toEqual(resumo)
+ return {result:{text:"Uma revisão pendente."}} as never
+})
+const {data}=await (await pedir({modo,mensagens:[{role:"user",content:"Quero continuar de onde parei"}]})).json()
+expect(consultarRevisoesDaConversa).toHaveBeenCalledWith(expect.objectContaining({org,usuario}),abrir)
+expect(data.plano).toEqual(abrir?plano:undefined)
+expect(data.revisao_recuperada).toEqual(abrir?{incerto:true,alterados:[2]}:undefined)
+})

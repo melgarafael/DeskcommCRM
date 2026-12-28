@@ -1,5 +1,6 @@
+import { consultarRevisoesDaConversa } from "@/lib/assistente-gerencial/revisoes-da-conversa";
 import { pedidoDePlano, type Plano } from "@/lib/assistente-gerencial/plano";
-import { proporPlano } from "@/lib/assistente-gerencial/preparar-plano";
+import { Impedimento, proporPlano } from "@/lib/assistente-gerencial/preparar-plano";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ok } from "@/lib/api/wrappers";
@@ -101,6 +102,7 @@ export async function POST(req: Request) {
   let prazo: PropostaDePrazo | undefined;
   let pedidosDePrazo = 0;
   let plano: Plano | undefined;
+  let revisaoRecuperada: { incerto: boolean; alterados?: number[] } | undefined;
   let pedidosDePlano = 0;
   let pedidosDeTarefa = 0;
   const fontes = new Set<string>();
@@ -130,6 +132,7 @@ export async function POST(req: Request) {
   try {
     const system = [
       instrucaoDeIdioma(idioma),
+      "Se a pessoa perguntar onde parou, use consultar_revisoes_salvas para consultar o progresso de planos iniciados nos últimos sete dias. Só use abrir_unica se ela pediu para continuar. Se houver várias, peça que escolha em Revisões salvas. Retomar não confirma nada. Resultado pendente exige conferência.",
       podePropor
         ? "Interprete a intenção a cada turno, sem pedir que a pessoa escolha um modo. Se quer aprender, ensine em passos simples, sem preparar alterações. Se relata um problema, investigue o que puder e explique o que verificou. Não deduza autorização de um relato."
         : "",
@@ -179,6 +182,36 @@ export async function POST(req: Request) {
         plano !== undefined ||
         (steps.length >= 2 && investigou),
       tools: {
+        consultar_revisoes_salvas: tool({
+          description:
+            "Consulta o progresso das revisões desta pessoa na empresa. A pedido, abrir_unica pode recuperar uma única revisão aberta. A retomada não executa os passos.",
+          inputSchema: z.strictObject({ acao: z.enum(["consultar", "abrir_unica"]) }),
+          execute: async ({ acao }) => {
+            const abrir = acao === "abrir_unica" && podePropor;
+            if (abrir) pedidosDePlano++;
+            try {
+              const { resumo, recuperada } = await consultarRevisoesDaConversa(
+                { org, usuario: auth.user.id, requestId, db: await createClient() },
+                abrir,
+              );
+              fontes.add("revisoes_salvas");
+              investigou = true;
+              leituras.push(resumo);
+              if (recuperada) {
+                plano = recuperada.plano;
+                revisaoRecuperada = {
+                  incerto: recuperada.incerto,
+                  alterados: recuperada.alterados,
+                };
+              }
+              return resumo;
+            } catch (erro) {
+              if (!(erro instanceof Impedimento)) throw erro;
+              esclarecimento = { pergunta: textoDoAssistente(erro.message, idioma), sugestoes: [] };
+              return { estado: "revisao_indisponivel" };
+            }
+          },
+        }),
         ...(podePropor
           ? {
               propor_plano: tool({
@@ -373,7 +406,12 @@ export async function POST(req: Request) {
     }
     if (esclarecimento) tarefa = undefined;
     let texto = plano
-      ? textoDoAssistente("Confira quem será afetado e o que vai mudar antes de confirmar.", idioma)
+      ? revisaoRecuperada
+        ? textoDoAssistente("Revisão recuperada. Confira os passos.", idioma)
+        : textoDoAssistente(
+            "Confira quem será afetado e o que vai mudar antes de confirmar.",
+            idioma,
+          )
       : prazo
         ? textoDoAssistente("Confira a tarefa e os dois horários antes de confirmar.", idioma)
         : tarefa
@@ -411,7 +449,9 @@ export async function POST(req: Request) {
         ...(esclarecimento ? { sugestoes: esclarecimento.sugestoes } : {}),
         ...(tarefa ? { tarefa } : {}),
         ...(prazo ? { prazo } : {}),
-        ...(plano ? { plano } : {}),
+        ...(plano
+          ? { plano, ...(revisaoRecuperada && { revisao_recuperada: revisaoRecuperada }) }
+          : {}),
         tela: tela?.label ?? "CRM",
         fontes: [...fontes],
         ...(referencias.size ? { referencias: [...referencias.values()] } : {}),

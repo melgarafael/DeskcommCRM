@@ -136,6 +136,7 @@ export const TAMANHO_DO_LOTE_DO_CONTEUDO_DE_EVENTOS = 10000;
 
 export interface ResultadoDaRetencao {
   historicos_canvas_apagados?: number;
+  revisoes_assistente_apagadas?: number;
   jobs_apagados: number;
   auditoria_apagada: number;
   lotes_fila: number;
@@ -1001,6 +1002,7 @@ export async function podarHistorico(
  */
 export function houveEfeito(resultado: ResultadoDaRetencao): boolean {
   return (
+    (resultado.revisoes_assistente_apagadas ?? 0) > 0 ||
     (resultado.historicos_canvas_apagados ?? 0) > 0 ||
     resultado.jobs_apagados > 0 ||
     resultado.auditoria_apagada > 0 ||
@@ -1360,6 +1362,18 @@ async function handle(req: NextRequest): Promise<Response> {
     resultado.falhas.push(`canvas_ai_histories: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300));
   }
 
+  try {
+    const poda = await admin
+      .from("assistant_plan_progress" as never)
+      .delete({ count: "exact" })
+      .lt("expires_at", new Date().toISOString());
+    if (poda.error && !["PGRST205", "42P01"].includes(poda.error.code)) {
+      resultado.falhas.push("assistant_plan_progress: " + poda.error.code);
+    }
+    resultado.revisoes_assistente_apagadas = poda.count ?? 0;
+  } catch {
+    resultado.falhas.push("assistant_plan_progress: falha na retenção");
+  }
   // ── A cascata de anonimização que ficou pela metade ──────────────────
   //
   // Mora AQUI, e não numa rota de cron própria, por uma razão de packaging: o

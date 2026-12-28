@@ -7,12 +7,16 @@ import { PATCH } from "@/app/api/v1/automation-rules/[id]/route";
 import { POST as abrir } from "@/app/api/v1/leads/route";
 import { POST as criar } from "@/app/api/v1/tasks/route";
 import { assinarPlano, chaveDoPasso, planoValido } from "./assinatura-do-plano";
+import { queryOne } from "@/lib/db";
 import { avancar } from "./executar-plano";
+import { avancarPersistido, retomarPlano } from "./progresso-do-plano";
 import { proporPlano, regraInterna, type ContextoPlano } from "./preparar-plano";
 import { confirmacaoDePasso, type PedidoDePlano } from "./plano";
 import { assistenteHabilitado } from "./habilitado";
 
 vi.mock("@/lib/env", () => ({ env: { AI_CRED_AES_KEY: Buffer.alloc(32, 1).toString("base64") } }));
+vi.mock("@/lib/db", () => ({ query: vi.fn(), queryOne: vi.fn() }));
+vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("./habilitado", () => ({ assistenteHabilitado: vi.fn() }));
@@ -390,6 +394,77 @@ it.each(["negocio", "tarefa"] as const)(
     expect(post).toHaveBeenCalledTimes(3);
   },
 );
+
+it("uma nova sessão confere a geração assinada da tarefa sem repetir a criação", async () => {
+  const { c, tabelas: t } = ambiente();
+  const anterior = randomUUID();
+  t.idempotency_keys.throwOnError
+    .mockImplementationOnce(async () => ({
+      data: [
+        { key: t.idempotency_keys.in.mock.calls.at(-1)![1][0], id: anterior, tarefa: randomUUID() },
+      ],
+    }))
+    .mockResolvedValue({ data: [] });
+  const p = await revisao(comercial);
+  expect(p.dados.geracoes).toEqual([null, chaveDoPasso(org, "recibo", anterior)]);
+  t.crm_leads.throwOnError.mockResolvedValue({ data: aberto });
+  const parcial = assinarPlano({
+    ...p.dados,
+    conferidos: [{ id: aberto.id, versao: aberto.updated_at }],
+  });
+  const id = randomUUID();
+  vi.mocked(queryOne)
+    .mockResolvedValueOnce({ plan: parcial, state: "ready" })
+    .mockResolvedValueOnce({ plan_id: p.dados.id });
+  t.idempotency_keys.throwOnError.mockResolvedValue({ data: null });
+  vi.mocked(criar).mockRejectedValueOnce(Error("resposta perdida"));
+  await expect(avancarPersistido(c, parcial, true, url)).rejects.toThrow("perdida");
+  const chave = vi.mocked(criar).mock.calls[0]![0].headers.get("Idempotency-Key");
+  const salvo = assinarPlano({ ...parcial.dados, vence: new Date(0).toISOString() });
+  const teto = new Date(Date.now() + 7200000);
+  vi.mocked(queryOne)
+    .mockResolvedValueOnce({ plan: salvo, state: "checking", expires_at: teto })
+    .mockResolvedValueOnce({ plan_id: p.dados.id });
+  const volta = await retomarPlano(c, p.dados.id);
+  expect(volta.incerto).toBe(true);
+  expect(volta.plano.dados.geracoes).toEqual(p.dados.geracoes);
+  t.idempotency_keys.throwOnError.mockResolvedValue({
+    data: { status_code: 201, response_body: { task: { id } } },
+  });
+  t.crm_tasks.throwOnError.mockResolvedValue({
+    data: {
+      title: "Retornar",
+      due_date: "2099-05-05T18:00:00Z",
+      lead_id: aberto.id,
+      status: "pending",
+      updated_at: nova,
+    },
+  });
+  vi.mocked(queryOne)
+    .mockResolvedValueOnce({ plan: volta.plano, state: "checking" })
+    .mockResolvedValueOnce({ state: "done" });
+  const final = await avancarPersistido(c, volta.plano, false, url);
+  expect(final.dados.conferidos.map((r) => r.id)).toEqual([aberto.id, id]);
+  expect(t.idempotency_keys.eq.mock.calls.filter(([col]) => col === "key")).toEqual([
+    ["key", chave],
+    ["key", chave],
+  ]);
+  expect(criar).toHaveBeenCalledTimes(1);
+  expect(abrir).not.toHaveBeenCalled();
+});
+
+it("ao reabrir um passo sem resposta, uma mudança no contato mantém o aviso de possível gravação", async () => {
+  const { c, tabelas: t } = ambiente();
+  const plan = await revisao(comercial);
+  vi.mocked(queryOne).mockResolvedValueOnce({ plan, state: "checking" });
+  t.contacts.throwOnError.mockResolvedValue({ data: [{ ...pessoa, updated_at: nova }] });
+  await expect(retomarPlano(c, plan.dados.id)).rejects.toThrow(
+    /pode ter sido gravado.*Confira os registros/,
+  );
+  expect(queryOne).toHaveBeenCalledTimes(1);
+  expect(abrir).not.toHaveBeenCalled();
+  expect(criar).not.toHaveBeenCalled();
+});
 
 it("avisa sobre possível gravação se o contato mudou após perder a resposta", async () => {
   const { c, tabelas: t } = ambiente();

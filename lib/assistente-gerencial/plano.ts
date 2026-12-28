@@ -82,7 +82,7 @@ export const planoAssinado = z.strictObject({
 });
 export const confirmacaoDePasso = z.strictObject({
   plano: planoAssinado,
-  acao: z.enum(["confirmar", "conferir"]),
+  acao: z.enum(["confirmar", "conferir", "encerrar"]),
 });
 export type Passo = z.infer<typeof passo>;
 export type ReciboDoPasso = z.infer<typeof recibo>;

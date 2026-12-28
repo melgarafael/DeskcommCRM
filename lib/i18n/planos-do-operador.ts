@@ -1,4 +1,45 @@
 export const TEXTOS_PLANOS_DO_OPERADOR = {
+  "Revisão encerrada": { es: "Revisión cerrada", en: "Review closed" },
+  "Revisões salvas": { es: "Revisiones guardadas", en: "Saved reviews" },
+  "Ver resultado": { es: "Ver resultado", en: "View result" },
+  "Retomar revisão": { es: "Retomar revisión", en: "Resume review" },
+  "Nenhuma revisão salva nos últimos sete dias.": {
+    es: "No hay revisiones guardadas en los últimos siete días.",
+    en: "No saved reviews in the last seven days.",
+  },
+  "Não foi possível consultar as revisões salvas.": {
+    es: "No se pudieron consultar las revisiones guardadas.",
+    en: "Could not load saved reviews.",
+  },
+  "Esta revisão não está disponível. Consulte as revisões salvas.": {
+    es: "Esta revisión no está disponible. Consulta las revisiones guardadas.",
+    en: "This review is unavailable. Check saved reviews.",
+  },
+  "Há um passo pendente de conferência. Confira o resultado antes de continuar.": {
+    es: "Hay un paso pendiente de verificación. Comprueba su resultado antes de continuar.",
+    en: "A step is awaiting verification. Check its result before continuing.",
+  },
+  "Revisão recuperada. Confira os passos.": {
+    es: "Revisión recuperada. Comprueba los pasos.",
+    en: "Review restored. Check the steps.",
+  },
+  "Não há uma revisão pendente para retomar.": {
+    es: "No hay una revisión pendiente para retomar.",
+    en: "There is no pending review to resume.",
+  },
+  "Há mais de uma revisão pendente. Abra Revisões salvas e escolha a que deseja retomar.": {
+    es: "Hay varias revisiones pendientes. Abre Revisiones guardadas y elige cuál retomar.",
+    en: "There are multiple pending reviews. Open Saved reviews and choose one to resume.",
+  },
+  "Resultado pendente": { es: "Resultado pendiente", en: "Result pending" },
+  "Ao confirmar o primeiro passo, você pode continuar em Revisões salvas por sete dias.": {
+    es: "Al confirmar el primer paso, puedes continuar en Revisiones guardadas durante siete días.",
+    en: "After confirming the first step, you can continue in Saved reviews for seven days.",
+  },
+  "Confira os passos atualizados antes de continuar.": {
+    es: "Comprueba los pasos actualizados antes de continuar.",
+    en: "Review the updated steps before continuing.",
+  },
   "O horário da tarefa é o prazo. Os avisos seguem as preferências do responsável.": {
     es: "La hora de la tarea indica el vencimiento. Los avisos siguen las preferencias de la persona responsable.",
   },

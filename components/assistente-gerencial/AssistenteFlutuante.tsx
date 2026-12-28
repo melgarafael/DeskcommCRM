@@ -23,6 +23,7 @@ import type { RascunhoDeTarefa } from "@/lib/assistente-gerencial/rascunho-de-ta
 
 import type { Referencia } from "@/lib/assistente-gerencial/investigar";
 
+import { RevisoesSalvas } from "./RevisoesSalvas";
 import { RevisaoDoPlano, type Revisao } from "./RevisaoDoPlano";
 import type { Plano } from "@/lib/assistente-gerencial/plano";
 
@@ -41,14 +42,17 @@ type Mensagem = {
   tela?: string;
 };
 // Identificador enviado pela rota. O rótulo traduzível do link é "Tarefas".
-function acrescentar(anteriores: Mensagem[], nova: Mensagem, resposta: Mensagem) {
+function acrescentar(anteriores: Mensagem[], nova: Mensagem | null, resposta: Mensagem) {
   const mensagens =
     resposta.revisao || resposta.proposta
-      ? anteriores.map((m) =>
-          m.revisao ? { ...m, revisao: { ...m.revisao, encerrado: true } } : m,
-        )
+      ? anteriores
+          .filter(
+            (m) =>
+              !resposta.revisao || m.revisao?.plano.dados.id !== resposta.revisao.plano.dados.id,
+          )
+          .map((m) => (m.revisao ? { ...m, revisao: { ...m.revisao, encerrado: true } } : m))
       : anteriores;
-  return [...mensagens, nova, resposta].slice(-12);
+  return [...mensagens, ...(nova ? [nova] : []), resposta].slice(-12);
 }
 const FONTE_TAREFAS = "minhas_tarefas";
 const rotulosDosMotivos = new Map([
@@ -92,6 +96,7 @@ export function AssistenteFlutuante({
   const [ampliada, ampliar] = useState(false);
   const [texto, escrever] = useState("");
   const [historico, conversar] = useState<Mensagem[]>([]);
+  const [reinicio, reiniciar] = useState(0);
   const [expiraEm, expirar] = useState<number | null>(null);
   const [contextoAnterior, guardarContexto] = useState([pathname, conversaAtual].join(":"));
   const contexto = [pathname, conversaAtual].join(":");
@@ -190,6 +195,7 @@ export function AssistenteFlutuante({
           prazo?: PropostaDePrazo;
           tarefa?: RascunhoDeTarefa;
           plano?: Plano;
+          revisao_recuperada?: Pick<Revisao, "incerto" | "alterados">;
         };
       }>(
         "/api/v1/assistente-gerencial/conversa",
@@ -218,7 +224,7 @@ export function AssistenteFlutuante({
         referencias: data.referencias,
         sugestoes: data.sugestoes,
         tela: data.tela,
-        revisao: data.plano ? { plano: data.plano } : undefined,
+        revisao: data.plano ? { plano: data.plano, ...data.revisao_recuperada } : undefined,
         proposta:
           data.prazo
             ? { prazo: data.prazo, chave: randomId() }
@@ -282,6 +288,7 @@ export function AssistenteFlutuante({
                 disabled={ocupado}
                 onClick={() => {
                   conversar([]);
+                  reiniciar((n) => n + 1);
                   expirar(null);
                   escrever("");
                   avisar("");
@@ -519,6 +526,28 @@ export function AssistenteFlutuante({
                 <p role="alert" className="px-2 pb-2 text-sm">
                   {aviso}
                 </p>
+              )}
+              {!ocupado && (
+                <RevisoesSalvas
+                  key={JSON.stringify([contexto, organizacao, usuario, reinicio])}
+                  organizacao={organizacao}
+                  usuario={usuario}
+                  abrir={(revisao) => {
+                    const agora = Date.now();
+                    const vigente = expiraEm !== null && expiraEm > agora;
+                    conversar((itens) => {
+                      const mensagem: Mensagem = {
+                        role: "assistant",
+                        content: t("Revisão recuperada. Confira os passos."),
+                        revisao,
+                        caminho: pathname ?? "/app",
+                        conversa: conversaAtual,
+                      };
+                      return acrescentar(vigente ? itens : [], null, mensagem);
+                    });
+                    if (!vigente) expirar(agora + 86_400_000);
+                  }}
+                />
               )}
               <form
                 onSubmit={enviar}

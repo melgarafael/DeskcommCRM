@@ -91,7 +91,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       from: (t: string) =>
         // A poda do histórico dos editores (`canvas_ai_histories`) é outra
         // poda irmã: mesma superfície vazia, pela mesma razão.
-        t === "conversation_drafts" || t === "canvas_ai_histories"
+        t === "conversation_drafts" || t === "canvas_ai_histories" || t === "assistant_plan_progress"
           ? rascunhosVazios()
           : t === "organizations" || t === "prospecting_campaigns"
             ? listaVazia()
@@ -108,7 +108,6 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const OUTRA_ORG = "44444444-4444-4444-8444-444444444444";
-const CONTATO = "33333333-3333-4333-8333-333333333333";
 
 interface Linha {
   id: string;

@@ -8,7 +8,13 @@ import { ApiError } from "@/lib/api/types";
 import { apiClient } from "@/lib/api/client";
 import type { Plano, Passo } from "@/lib/assistente-gerencial/plano";
 
-export type Revisao = { plano: Plano; incerto?: boolean; encerrado?: boolean; erro?: string };
+export type Revisao = {
+  plano: Plano;
+  incerto?: boolean;
+  alterados?: number[];
+  encerrado?: boolean;
+  erro?: string;
+};
 
 function Resumo({ p, fuso }: { p: Passo; fuso: string }) {
   const t = useT();
@@ -134,6 +140,41 @@ export function RevisaoDoPlano({
       ocupar(false);
     }
   }
+  async function encerrar() {
+    if (!ativa || envio.current || encerrado) return;
+    if (passos.length === 1) {
+      atualizar({ ...revisao, encerrado: true });
+      return;
+    }
+    envio.current = true;
+    ocupar(true);
+    continuidade.current = false;
+    try {
+      if (conferidos.length || incerto) {
+        await apiClient.post(
+          "/api/v1/assistente-gerencial/revisoes",
+          { id: plano.dados.id, acao: "encerrar" },
+          {
+            headers: {
+              "X-Assistente-Empresa": plano.dados.org,
+              "X-Assistente-Pessoa": plano.dados.usuario,
+            },
+          },
+        );
+      } else {
+        await apiClient.post("/api/v1/assistente-gerencial/plano", { plano, acao: "encerrar" });
+      }
+      atualizar({ ...revisao, encerrado: true, erro: undefined });
+    } catch (e) {
+      atualizar({
+        ...revisao,
+        erro: e instanceof Error ? e.message : t("Não foi possível consultar as revisões salvas."),
+      });
+    } finally {
+      envio.current = false;
+      ocupar(false);
+    }
+  }
   const classe = "h-auto min-h-11 max-w-full py-2 whitespace-normal";
   return (
     <section
@@ -143,6 +184,18 @@ export function RevisaoDoPlano({
       <p className="font-medium">
         {t("Passos conferidos")} · {conferidos.length}/{passos.length}
       </p>
+      {passos.length > 1 && !encerrado && proximo && (
+        <p className="mt-1 text-xs text-text-muted">
+          {t(
+            "Ao confirmar o primeiro passo, você pode continuar em Revisões salvas por sete dias.",
+          )}
+        </p>
+      )}
+      {!!revisao.alterados?.length && (
+        <p role="status">
+          {t("Confira os passos atualizados antes de continuar.")} {revisao.alterados.join(", ")}
+        </p>
+      )}
       {publico?.por === "etiqueta" && (
         <p>
           {t("Etiqueta do contato")} · {publico.etiqueta}
@@ -234,12 +287,7 @@ export function RevisaoDoPlano({
                   {t("Confirmar só este passo")}
                 </Button>
               )}
-              <Button
-                size="sm"
-                className={classe}
-                variant="ghost"
-                onClick={() => atualizar({ ...revisao, encerrado: true })}
-              >
+              <Button size="sm" className={classe} variant="ghost" onClick={() => void encerrar()}>
                 {t("Encerrar revisão")}
               </Button>
             </div>

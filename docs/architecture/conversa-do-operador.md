@@ -47,9 +47,9 @@ O teste terminou com remoção do usuário e da tarefa temporários e restauraç
 
 A janela consulta vínculos da tarefa, horários de aviso, regras e conexões conforme o acesso da pessoa. O diagnóstico não reenvia mensagens. A mudança de prazo usa a versão da tarefa consultada. Uma tarefa avulsa continua pelo formulário nativo.
 
-Para incluir contatos em um funil e agendar tarefas vinculadas, a conversa apresenta uma revisão ordenada. O operador pode confirmar um passo ou a sequência. A pausa ou retomada de uma regra simples de etiquetas exige revisão própria. A assinatura do plano protege o conteúdo revisado. O servidor reconfere o acesso e o estado relevante antes de executar. Ao mudar de tela, a revisão anterior fica inativa. A retomada persistente em outra sessão é uma entrega posterior.
+Para incluir contatos em um funil e agendar tarefas vinculadas, a conversa apresenta uma revisão ordenada. O operador pode confirmar um passo ou a sequência. A pausa ou retomada de uma regra simples de etiquetas exige revisão própria. A assinatura do plano protege o conteúdo revisado. O servidor reconfere o acesso e o estado relevante antes de executar. Ao mudar de tela, a revisão anterior fica inativa.
 
-O plano vale por 15 minutos e comporta até quatro contatos, seis passos por contato e doze operações no total. O operador pode interromper a sequência após o passo em andamento. Se a IA pedir mais de uma revisão independente na mesma resposta, a janela pergunta por onde começar. Um plano com várias ações vinculadas segue em uma só revisão.
+A assinatura de cada revisão vale por até 15 minutos e comporta até quatro contatos, seis passos por contato e doze operações no total. O operador pode interromper a sequência após o passo em andamento. Se a IA pedir mais de uma revisão independente na mesma resposta, a janela pergunta por onde começar. Um plano com várias ações vinculadas segue em uma só revisão.
 
 Ao preparar o plano, o servidor consulta em conjunto os recibos de criação ainda válidos. Cada recibo concluído identifica a próxima tentativa para aquele alvo. O plano assinado fixa essa escolha. Duas abas que revisam antes da mesma gravação usam a mesma chave. Um plano novo pode recriar um negócio encerrado ou uma tarefa excluída sem aguardar 24 horas. A confirmação ainda confere negócios abertos e tarefas existentes.
 
@@ -68,5 +68,27 @@ Usamos a janela do aplicativo local, um gestor temporário, a IA configurada par
 | Interromper a resposta do último passo e editar um contato | Depois da gravação, interrompemos a resposta no navegador e mudamos o nome do contato. “Conferir sem repetir” devolveu 409. O [aviso em 375 px](../../evidence/conversa-do-operador/aviso-conferencia-375.png) orientou conferir os registros antes de fazer outro pedido. O banco continuou com dois negócios e duas tarefas do ensaio. |
 | Adiar apenas a tarefa de ajustar os freios | O prazo original continuou até a [confirmação](../../evidence/conversa-do-operador/prazo-1280.png). A [releitura](../../evidence/conversa-do-operador/prazo-conferido-1280.png) e o banco indicaram 17 de fevereiro de 2027 às 10h15 em São Paulo. A outra tarefa manteve o prazo anterior. |
 | Mudar o estado de uma regra de etiquetas | Confirmamos a [reativação](../../evidence/conversa-do-operador/regra-1280.png) e depois a [pausa](../../evidence/conversa-do-operador/pausa-375.png). A leitura da regra conferiu o estado antes e depois de cada aceite. Nenhum contato tinha a etiqueta de entrada. O disparo do motor fica fora desta prova. |
+
+### Continuidade entre sessões
+
+Para planos com vários passos de negócios e tarefas, a primeira confirmação inicia um prazo fixo de sete dias. A pessoa pode fechar a janela, entrar de novo e pedir “quero continuar de onde parei” ou abrir **Revisões salvas**. A janela permite conferir o resultado de um plano concluído. Reiniciar a conversa limpa as mensagens da janela e preserva o progresso. Tarefas avulsas e mudanças de uma única regra mantêm os fluxos próprios.
+
+- A ferramenta `consultar_revisoes_salvas` devolve ao modelo contagens e indicação de conferência pendente. A pergunta “onde parei?” permite consultar. Se a pessoa pedir para continuar e existir uma única revisão aberta, o servidor pode devolver o plano à janela. Com várias, a pessoa escolhe. Recuperar um plano nunca confirma operações.
+- A rota de revisões reconfere sessão, empresa, pessoa e módulo. Antes de exibir o conteúdo, o servidor verifica assinatura, acesso aos recursos, seleção de contatos e resultados anteriores. Se precisar renovar o prazo curto ou atualizar uma proposta compatível, a janela apresenta a nova revisão. Mudanças incompatíveis impedem prosseguir. Não há renovação do prazo de sete dias.
+- Antes de chamar a operação nativa, o servidor reserva o passo no banco usando a assinatura e o estado atuais. Uma aba antiga não pode reservar o mesmo passo. Se a resposta se perder, a conferência lê o progresso salvo ou procura o recibo nativo e relê o recurso. Se não encontrar prova suficiente, não repete a operação.
+- **Encerrar revisão** bloqueia os passos seguintes nas outras abas. Não desfaz o que já foi gravado nem interrompe uma operação já enviada. Uma proposta recusada antes do primeiro passo deixa apenas o bloqueio do identificador, sem o conteúdo.
+- A tabela privada `assistant_plan_progress` pertence ao módulo opcional. Guarda plano assinado, identificadores, versões, estado e vencimento, sem o histórico livre da conversa. O acesso é limitado por empresa e pessoa. A leitura exclui registros vencidos e a rotina de retenção os apaga. As operações nativas mantêm suas auditorias. As de progresso registram a revisão, o encerramento e os passos conferidos.
+
+#### Instalação e atualização
+
+A própria migração de retomada inclui o provisionamento dos mapas, do histórico por pessoa e do progresso. O instalador pode habilitar o módulo pela primeira vez depois de atualizar. Uma instalação que já tem o módulo conserva os mapas, as conversas vigentes e os prazos. O teste [Studio e planos](../../tests/invariants/assistente-studio-e-planos.test.ts) verifica a definição que ficou no banco e os registros após novo provisionamento.
+
+Renovar a revisão de quinze minutos conserva as chaves assinadas para cada criação. Se a resposta se perder e os dados mudarem antes da reabertura, a pessoa recebe o aviso de possível gravação. A janela não autoriza uma nova criação durante a conferência.
+
+#### Evidências do percurso inicial
+
+Na prova em Edge com o modelo da empresa de teste e o Supabase do laboratório, a mesma solicitação pela rota e pela janela produziu quatro passos sem gravar. Um primeiro aceite criou um negócio. Depois de fechar o contexto do navegador e autenticar novamente, a rota e o [pedido pelo chat em 375 px](../../evidence/conversa-do-operador/retomada-chat-375.png) retornaram a mesma revisão em 1/4. Interrompemos a resposta depois de o servidor confirmar a tarefa. [Conferir sem repetir](../../evidence/conversa-do-operador/retomada-interrupcao-1280.png) recuperou 2/4 com apenas um negócio e uma tarefa no banco.
+
+Duas abas abriram o mesmo plano pela [lista de revisões](../../evidence/conversa-do-operador/revisoes-1280.png). A primeira chegou a [4/4](../../evidence/conversa-do-operador/retomada-fim-375.png) e a confirmação da outra recebeu 409. A consulta ao banco verificou dois negócios e duas tarefas, contatos, vínculos, etapa, responsável e prazos. Revogar o papel de gestor bloqueou a reabertura com 403. Encerrar outro plano e simular o vencimento do registro de teste também bloquearam a retomada.
 
 Após cada ensaio, o módulo e a preferência do modelo voltaram ao estado anterior. Removemos o usuário e os cadastros fictícios. Os registros de auditoria e consumo seguem a retenção normal do sistema.

@@ -51,6 +51,7 @@ async function verificar(
     return { id, versao: passo.versao };
   }
   if (p.tipo === "negocio") {
+    await acesso(c, "pipelines");
     await acesso(c, "crm_leads");
     const { data } = await c.db
       .from("crm_leads")
@@ -205,6 +206,56 @@ async function executar(
   return criar ? entidade.parse(data).id : resultadoTarefa.parse(data).task.id;
 }
 
+async function conferirProgresso(c: ContextoPlano, d: DadosDoPlano) {
+  if (d.publico) {
+    const contatos = new Map(
+      d.passos.flatMap((p) => (p.tipo === "regra" ? [] : [[p.contato.id, p.contato] as const])),
+    );
+    mesmo(await selecionar(c, d.publico, d.fuso), [...contatos.values()]);
+  }
+  const indice = d.conferidos.length;
+  for (let i = 0; i < indice; i++) {
+    const anterior = d.conferidos[i]!;
+    mesmo(await verificar(c, d, d.passos[i]!, anterior.id), anterior);
+  }
+}
+
+/** Nenhuma releitura permite executar um passo. O próximo clique passa por avancar. */
+export async function revisarPendentes(
+  c: ContextoPlano,
+  d: DadosDoPlano,
+  incerto: boolean,
+  renovar = false,
+) {
+  const passos = [...d.passos];
+  await conferirProgresso(c, d);
+  for (const [i, p] of d.passos.slice(d.conferidos.length).entries()) {
+    const indice = d.conferidos.length + i;
+    if (p.tipo === "negocio") {
+      await acesso(c, "crm_leads");
+      await acesso(c, "pipelines");
+      if (incerto && i === 0) continue;
+      const atual = await negocio(c, p.contato, {
+        tipo: "negocio",
+        funil: p.funil.nome,
+        etapa: p.etapa.nome,
+        titulo: p.titulo,
+      });
+      exigir(
+        atual.funil.id === p.funil.id &&
+          atual.etapa.id === p.etapa.id &&
+          (!p.existente || atual.existente?.id === p.existente.id),
+      );
+      if (!renovar) mesmo(p, atual);
+      passos[indice] = atual;
+    } else if (p.tipo === "tarefa") {
+      await acesso(c, "crm_tasks");
+      exigir((incerto && i === 0) || Date.parse(p.prazo) > Date.now());
+    } else throw new Impedimento(mudou);
+  }
+  return passos;
+}
+
 /** A assinatura vincula a revisão, a ordem, os IDs e as versões já conferidas.
  * Não recebe o índice nem os IDs dos efeitos do modelo. */
 export async function avancar(
@@ -215,17 +266,8 @@ export async function avancar(
 ) {
   let podeTerGravado = !confirmado;
   try {
-    if (d.publico) {
-      const contatos = new Map(
-        d.passos.flatMap((p) => (p.tipo === "regra" ? [] : [[p.contato.id, p.contato] as const])),
-      );
-      mesmo(await selecionar(c, d.publico, d.fuso), [...contatos.values()]);
-    }
+    await conferirProgresso(c, d);
     const indice = d.conferidos.length;
-    for (let i = 0; i < indice; i++) {
-      const anterior = d.conferidos[i]!;
-      mesmo(await verificar(c, d, d.passos[i]!, anterior.id), anterior);
-    }
     const p = d.passos[indice];
     exigir(p);
     const id = await executar(c, d, p, confirmado, origem);

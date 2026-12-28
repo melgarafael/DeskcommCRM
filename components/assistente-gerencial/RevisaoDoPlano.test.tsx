@@ -67,7 +67,14 @@ it("depois de perder a resposta só consulta, sem retomar a fila automaticamente
     { plano: plano(), acao: "confirmar" },
     { plano: plano(), acao: "conferir" },
   ]);
+  post.mockResolvedValueOnce({ data: { encerrado: true } });
   clicar("Encerrar revisão");
+  await screen.findByText(/Revisão encerrada/);
+  expect(post).toHaveBeenLastCalledWith(
+    "/api/v1/assistente-gerencial/revisoes",
+    { id: dados.id, acao: "encerrar" },
+    expect.any(Object),
+  );
   expect(screen.queryByText("Confirmar restantes")).toBeNull();
   expect(screen.getByRole("link")).toBeTruthy();
 });

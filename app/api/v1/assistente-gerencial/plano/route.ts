@@ -8,6 +8,7 @@ import { assistenteHabilitado } from "@/lib/assistente-gerencial/habilitado";
 import { falhaDoAssistente } from "@/lib/assistente-gerencial/falha";
 import { planoValido } from "@/lib/assistente-gerencial/assinatura-do-plano";
 import { confirmacaoDePasso } from "@/lib/assistente-gerencial/plano";
+import { avancarPersistido, cancelarPlano } from "@/lib/assistente-gerencial/progresso-do-plano";
 import { avancar, incerto } from "@/lib/assistente-gerencial/executar-plano";
 import { Impedimento } from "@/lib/assistente-gerencial/preparar-plano";
 
@@ -39,12 +40,15 @@ export async function POST(req: Request) {
         { requestId },
       );
     // A rota nativa audita cada efeito com a sessão e o recurso próprios.
-    const resultado = await avancar(
-      { org, usuario, requestId, db: await createClient() },
-      plano.dados,
-      acao === "confirmar",
-      req.url,
-    );
+    const c = { org, usuario, requestId, db: await createClient() };
+    const persistir = plano.dados.passos.length > 1;
+    if (acao === "encerrar") {
+      if (persistir) await cancelarPlano(c, plano.dados.id, plano);
+      return ok({ encerrado: true }, { requestId });
+    }
+    const resultado = persistir
+      ? await avancarPersistido(c, plano, acao === "confirmar", req.url)
+      : await avancar(c, plano.dados, acao === "confirmar", req.url);
     return ok(resultado, { requestId });
   } catch (e) {
     if (e instanceof Impedimento) return fail("conflict", e.message, 409, { requestId });
