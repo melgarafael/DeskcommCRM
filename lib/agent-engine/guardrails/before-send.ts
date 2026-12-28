@@ -265,6 +265,8 @@ export interface GateContext {
   promise: {
     table: PromiseTable | null;
     versionId?: string;
+    /** `organizations.currency`: liga a leitura das moedas cujo sinal colide com texto comum (PEN). */
+    moeda?: string;
   };
   /**
    * Resultado da camada SEMÂNTICA de promessa (F4-02), classificado ASSÍNCRONO na carga do
@@ -648,7 +650,11 @@ export const promiseGate: Gate = {
   name: 'promise',
   evaluate: (ctx) => {
     if (ctx.promise.table === null) return { pass: true };
-    const decision = decidePromise({ candidate: ctx.body, table: ctx.promise.table });
+    const decision = decidePromise({
+      candidate: ctx.body,
+      table: ctx.promise.table,
+      ...(ctx.promise.moeda !== undefined ? { moedaDaOrg: ctx.promise.moeda } : {}),
+    });
     return decision.allow
       ? { pass: true }
       : {
@@ -2181,6 +2187,7 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       promise: {
         table: promise?.table ?? null,
         ...(promise?.versionId !== undefined ? { versionId: promise.versionId } : {}),
+        ...(promise?.moeda !== undefined ? { moeda: promise.moeda } : {}),
       },
       semanticPromise,
       factualClaim,

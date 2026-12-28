@@ -409,10 +409,12 @@ async function logoDaBarra(page: Page): Promise<LogoNaTela | null> {
 
   const img = casca.locator("img").first();
   // `count()` é a ÚNICA leitura sem auto-espera do helper, e por isso era ela
-  // que media durante a troca de documento: `goto("/app")` cai num
-  // `redirect("/app/inbox")` (app/app/page.tsx tem 3 linhas), o Next serve /app
-  // com 200 e HTML completo, e emite a redireção depois — o `count()` corria no
-  // documento novo ainda vazio e devolvia 0 com a barra CERTA a caminho.
+  // que media durante a troca de documento: até 2026-12-20, `goto("/app")`
+  // caía num `redirect()` de dentro do Suspense de `loading.tsx`, o Next servia
+  // /app com 200 e HTML completo e emitia a redireção depois — o `count()` corria
+  // no documento novo ainda vazio e devolvia 0 com a barra CERTA a caminho. Hoje
+  // /app responde 307 na carga de documento (o layout redireciona) e há um só; a espera fica,
+  // porque a casca ainda monta depois do `goto` e é ela que torna a leitura segura.
   // Medido no run 32403198687: `queryCount` levou 541ms e voltou 0; 44ms depois
   // o bitmap do logo baixou, e o `test-failed-1.png` mostra a barra com o logo.
   // `toBeAttached` com teto preserva a ausência como resposta legítima — só que

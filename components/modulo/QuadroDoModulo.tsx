@@ -77,8 +77,19 @@ function codigoDoErroDaRota(status: number): CodigoDeErro {
 }
 
 export type PropsDoQuadroDoModulo =
-  | { modulo: ModuloNaTela; ferramenta?: never }
-  | { ferramenta: FerramentaExterna; modulo?: never };
+  | { modulo: ModuloNaTela; ferramenta?: never; emPaginaInteira?: boolean }
+  | { ferramenta: FerramentaExterna; modulo?: never; emPaginaInteira?: boolean };
+
+/**
+ * Em página inteira (`/app/m/[modulo]`, #6509) o quadro não tem piso de
+ * `70vh`: herda a altura da viewport pelo pai de altura definida e estica em
+ * `flex-1 min-h-0` até o rodapé. No painel lateral o piso continua o mesmo.
+ */
+const MOLDURA = "flex w-full flex-col gap-3";
+const MOLDURA_EM_PAGINA_INTEIRA = "min-h-0 flex-1";
+const MOLDURA_NO_PAINEL = "h-full min-h-[70vh]";
+const IFRAME_NO_PAINEL = "min-h-[70vh] w-full flex-1";
+const IFRAME_EM_PAGINA_INTEIRA = "min-h-0 w-full flex-1";
 
 /**
  * A moldura de módulo conectado e a de ferramenta externa (#6197) — mesma origem
@@ -88,15 +99,31 @@ export type PropsDoQuadroDoModulo =
  * validada como https, sem credencial nem fragmento em `ferramentas-externas`).
  */
 export function QuadroDoModulo(props: PropsDoQuadroDoModulo) {
-  if (props.ferramenta) return <QuadroDaFerramentaExterna ferramenta={props.ferramenta} />;
+  if (props.ferramenta) {
+    return (
+      <QuadroDaFerramentaExterna
+        ferramenta={props.ferramenta}
+        emPaginaInteira={props.emPaginaInteira}
+      />
+    );
+  }
   if (!props.modulo) return null;
-  return <QuadroDoModuloConectado modulo={props.modulo} />;
+  return <QuadroDoModuloConectado modulo={props.modulo} emPaginaInteira={props.emPaginaInteira} />;
 }
 
-function QuadroDaFerramentaExterna({ ferramenta }: { ferramenta: FerramentaExterna }) {
+function QuadroDaFerramentaExterna({
+  ferramenta,
+  emPaginaInteira = false,
+}: {
+  ferramenta: FerramentaExterna;
+  emPaginaInteira?: boolean;
+}) {
   const t = useT();
   return (
-    <div className="flex h-full min-h-[70vh] w-full flex-col gap-3" data-ferramenta-externa="">
+    <div
+      className={`${MOLDURA} ${emPaginaInteira ? MOLDURA_EM_PAGINA_INTEIRA : MOLDURA_NO_PAINEL}`}
+      data-ferramenta-externa=""
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{ferramenta.nome}</span>
         <a
@@ -119,13 +146,21 @@ function QuadroDaFerramentaExterna({ ferramenta }: { ferramenta: FerramentaExter
         sandbox={SANDBOX}
         referrerPolicy="no-referrer"
         allow=""
-        className="min-h-[70vh] w-full flex-1 rounded-md border border-border bg-background"
+        className={`rounded-md border border-border bg-background ${
+          emPaginaInteira ? IFRAME_EM_PAGINA_INTEIRA : IFRAME_NO_PAINEL
+        }`}
       />
     </div>
   );
 }
 
-function QuadroDoModuloConectado({ modulo }: { modulo: ModuloNaTela }) {
+function QuadroDoModuloConectado({
+  modulo,
+  emPaginaInteira = false,
+}: {
+  modulo: ModuloNaTela;
+  emPaginaInteira?: boolean;
+}) {
   const t = useT();
   const router = useRouter();
   const pathname = usePathname();
@@ -269,7 +304,10 @@ function QuadroDoModuloConectado({ modulo }: { modulo: ModuloNaTela }) {
   if (!src) return null;
 
   return (
-    <div className="flex h-full min-h-[70vh] w-full flex-col gap-3">
+    <div
+      className={`${MOLDURA} ${emPaginaInteira ? MOLDURA_EM_PAGINA_INTEIRA : MOLDURA_NO_PAINEL}`}
+      data-pagina-inteira={emPaginaInteira ? "" : undefined}
+    >
       {semResposta && (
         <div
           role="status"
@@ -288,7 +326,9 @@ function QuadroDoModuloConectado({ modulo }: { modulo: ModuloNaTela }) {
         sandbox={SANDBOX}
         referrerPolicy="no-referrer"
         allow=""
-        className="min-h-[70vh] w-full flex-1 rounded-md border border-border bg-background"
+        className={`rounded-md border border-border bg-background ${
+          emPaginaInteira ? IFRAME_EM_PAGINA_INTEIRA : IFRAME_NO_PAINEL
+        }`}
       />
     </div>
   );

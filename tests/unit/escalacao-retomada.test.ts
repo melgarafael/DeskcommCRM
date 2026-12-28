@@ -25,7 +25,9 @@ const limparSetor = vi.fn();
 vi.mock("@/lib/atendimento/setor-da-conversa", () => ({
   limparSetorDaIaNaDevolucao: (...a: unknown[]) => limparSetor(...a),
 }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ cliente: "servico" }) }));
+// O cliente de serviço enxerga o MESMO cenário do dublê da sessão (`fazerSupabase` liga os dois).
+const servico = vi.hoisted(() => ({ cliente: "servico", from: (_tabela: string): unknown => undefined }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => servico }));
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const CONV = "44444444-4444-4444-8444-444444444444";
@@ -168,8 +170,13 @@ function fazerSupabase(cenario: CenarioBanco, cap: Captura) {
     return chain;
   };
 
+  servico.from = from;
   return {
-    from,
+    // A memória durável do lead é escrita só pelo servidor: a sessão não passa por ela.
+    from: (tabela: string) => {
+      if (tabela === "lead_checkpoints") throw new Error("lead_checkpoints pelo cliente da sessão");
+      return from(tabela);
+    },
     rpc: (fn: string, args: Record<string, unknown>) => {
       if (fn === "fn_conversation_patch") {
         // O dublê faz o que a função faz (#6122): grava e remove SÓ as chaves
@@ -902,7 +909,7 @@ describe("a marca da retomada e a classificação da IA", () => {
     expect(limparSetor.mock.calls[0]![0]).toMatchObject({
       organizationId: ORG,
       conversationId: CONV,
-      admin: { cliente: "servico" },
+      admin: servico,
       ator: { tipo: "user", userId: ATENDENTE },
     });
   });

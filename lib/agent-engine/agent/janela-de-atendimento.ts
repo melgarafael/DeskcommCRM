@@ -32,6 +32,14 @@
  * config quebrada não pode virar mordaça.
  */
 
+/** Horário próprio de um dia da semana (dentro de `horario_por_dia`). */
+export interface HorarioDoDiaDaSemana {
+  /** `HH:MM` local. */
+  start: string;
+  /** `HH:MM` local. `end <= start` = termina no dia seguinte (`00:00–00:00` = dia inteiro). */
+  end: string;
+}
+
 export interface JanelaDeAtendimento {
   /** IANA (`America/Sao_Paulo`). Inválido ⇒ a janela inteira é descartada. */
   timezone: string;
@@ -41,6 +49,16 @@ export interface JanelaDeAtendimento {
   end: string;
   /** 0=domingo … 6=sábado, sem repetição, ao menos um. */
   weekdays: number[];
+  /**
+   * Horário próprio por dia da semana (#6313), opcional. Chave = dia (0=domingo
+   * … 6=sábado); dia ausente usa o par `start`/`end` de sempre. `end <= start`
+   * termina no dia seguinte e pertence ao dia em que começa. Formato inválido
+   * descarta a janela inteira (falha aberta, como o resto do arquivo).
+   *
+   * Só presente quando o campo veio declarado e legível: sem ele, o objeto é
+   * exatamente o de antes.
+   */
+  horarioPorDia?: Partial<Record<number, HorarioDoDiaDaSemana>>;
 }
 
 const HORA_RX = /^([01][0-9]|2[0-3]):([0-5][0-9])$/;
@@ -62,11 +80,12 @@ export function lerJanelaDeAtendimento(triggerConfig: unknown): JanelaDeAtendime
   const bh = (filters as { business_hours?: unknown }).business_hours;
   if (typeof bh !== 'object' || bh === null) return null;
 
-  const { timezone, start, end, weekdays } = bh as {
+  const { timezone, start, end, weekdays, horario_por_dia: porDiaCru } = bh as {
     timezone?: unknown;
     start?: unknown;
     end?: unknown;
     weekdays?: unknown;
+    horario_por_dia?: unknown;
   };
   if (typeof timezone !== 'string' || timezone.trim() === '') return null;
   if (typeof start !== 'string' || typeof end !== 'string') return null;
@@ -77,6 +96,10 @@ export function lerJanelaDeAtendimento(triggerConfig: unknown): JanelaDeAtendime
   // Janela que vira a meia-noite (22:00–02:00) não é suportada, e recusá-la é
   // melhor que interpretá-la ao contrário: `fim <= inicio` viraria "fechado
   // sempre", que é justamente a mordaça que este arquivo não pode criar.
+  //
+  // O PAR DE SEMPRE continua recusado (#6313, ponto 2): a virada da meia-noite
+  // vale SÓ dentro de `horario_por_dia`. Uma versão gravada com 22:00–02:00
+  // atende 24h desde antes, e não pode virar silêncio das 2h às 22h depois.
   if (fim <= inicio) return null;
 
   if (!Array.isArray(weekdays) || weekdays.length === 0) return null;
@@ -87,6 +110,27 @@ export function lerJanelaDeAtendimento(triggerConfig: unknown): JanelaDeAtendime
   ];
   if (dias.length === 0) return null;
 
+  // `horario_por_dia` é OPCIONAL. Ausente (ou `null`) ⇒ o objeto é exatamente o
+  // de antes, sem chave nova. Presente com shape torto, chave fora de 0–6 ou
+  // HH:MM inválido ⇒ janela inteira descartada (falha aberta).
+  let horarioPorDia: Partial<Record<number, HorarioDoDiaDaSemana>> | undefined;
+  if (porDiaCru !== undefined && porDiaCru !== null) {
+    if (typeof porDiaCru !== 'object' || Array.isArray(porDiaCru)) return null;
+    const entradas = Object.entries(porDiaCru as Record<string, unknown>);
+    if (entradas.length > 0) {
+      const lidos: Partial<Record<number, HorarioDoDiaDaSemana>> = {};
+      for (const [chave, valor] of entradas) {
+        if (!/^[0-6]$/.test(chave)) return null;
+        if (typeof valor !== 'object' || valor === null || Array.isArray(valor)) return null;
+        const { start: s, end: e } = valor as { start?: unknown; end?: unknown };
+        if (typeof s !== 'string' || typeof e !== 'string') return null;
+        if (minutosDe(s) === null || minutosDe(e) === null) return null;
+        lidos[Number(chave)] = { start: s, end: e };
+      }
+      horarioPorDia = lidos;
+    }
+  }
+
   // Fuso que o ambiente não conhece ⇒ sem janela (falha aberta).
   try {
     relogioLocal(timezone, new Date());
@@ -94,7 +138,9 @@ export function lerJanelaDeAtendimento(triggerConfig: unknown): JanelaDeAtendime
     return null;
   }
 
-  return { timezone, start, end, weekdays: dias };
+  return horarioPorDia === undefined
+    ? { timezone, start, end, weekdays: dias }
+    : { timezone, start, end, weekdays: dias, horarioPorDia };
 }
 
 /** Dia da semana (0–6) e minutos desde a meia-noite NO FUSO da janela. */
@@ -117,6 +163,72 @@ function relogioLocal(timezone: string, agora: Date): { dia: number; minutos: nu
   return { dia, minutos: hora * 60 + Number(valor('minute')) };
 }
 
+/** Janela efetiva de um dia da semana (customizada ou o par de sempre). */
+interface HorarioEfetivo {
+  /** Minuto local da abertura. */
+  inicio: number;
+  /** Duração em minutos (>0; `00:00–00:00` = 1440). */
+  duracao: number;
+  /** Minuto local do fechamento relativo à meia-noite do dia em que a janela começa (pode passar de 1440). */
+  fechar: number;
+}
+
+/**
+ * Horário que VALE para um dia (0–6): `horario_por_dia[dia]` quando existe,
+ * senão o par de sempre se o dia está em `weekdays`, senão nenhum. Um dia
+ * presente em `horario_por_dia` está ativo mesmo fora de `weekdays` — o campo
+ * é a fonte do horário daquele dia.
+ */
+function horarioDoDia(janela: JanelaDeAtendimento, dia: number): HorarioEfetivo | null {
+  const custom = janela.horarioPorDia?.[dia];
+  const par = custom ?? (janela.weekdays.includes(dia) ? { start: janela.start, end: janela.end } : null);
+  if (!par) return null;
+  const inicio = minutosDe(par.start);
+  const fim = minutosDe(par.end);
+  if (inicio === null || fim === null) return null;
+  // `end <= start` dentro de horario_por_dia termina no dia seguinte; `00:00–00:00`
+  // é dia inteiro (1440). O par de sempre já foi validado com fim > inicio.
+  const duracao = fim > inicio ? fim - inicio : fim - inicio + 1440;
+  return { inicio, duracao, fechar: inicio + duracao };
+}
+
+interface OcorrenciaAtiva {
+  horario: HorarioEfetivo;
+  /** Minuto local em que a janela COMEÇOU, relativo à meia-noite de HOJE (negativo se começou ontem). */
+  inicioRelativoHoje: number;
+  /** Minuto local em que a janela FECHA, relativo à meia-noite de HOJE. */
+  fechamentoRelativoHoje: number;
+}
+
+/**
+ * A ocorrência de janela aberta AGORA (se houver). A verificação de hoje vem
+ * antes da de ontem: uma janela que começou hoje é a dona do instante; a de
+ * ontem só cobre a madrugada (virada da meia-noite pertence ao dia em que
+ * começa).
+ */
+function ocorrenciaAtiva(
+  janela: JanelaDeAtendimento,
+  local: { dia: number; minutos: number },
+): OcorrenciaAtiva | null {
+  const hoje = horarioDoDia(janela, local.dia);
+  if (hoje && local.minutos >= hoje.inicio && local.minutos < hoje.fechar) {
+    return {
+      horario: hoje,
+      inicioRelativoHoje: hoje.inicio,
+      fechamentoRelativoHoje: hoje.fechar,
+    };
+  }
+  const ontem = horarioDoDia(janela, (local.dia + 6) % 7);
+  if (ontem && local.minutos + 1440 >= ontem.inicio && local.minutos + 1440 < ontem.fechar) {
+    return {
+      horario: ontem,
+      inicioRelativoHoje: ontem.inicio - 1440,
+      fechamentoRelativoHoje: ontem.fechar - 1440,
+    };
+  }
+  return null;
+}
+
 /**
  * `null` = a janela está ABERTA agora (o turno segue). Caso contrário, quantos
  * milissegundos faltam para a próxima abertura — sempre > 0.
@@ -135,23 +247,17 @@ export function msAteAJanelaAbrir(janela: JanelaDeAtendimento, agora: Date): num
     return null; // falha aberta
   }
 
-  const inicio = minutosDe(janela.start);
-  const fim = minutosDe(janela.end);
-  if (inicio === null || fim === null) return null;
-
-  const aberta =
-    janela.weekdays.includes(local.dia) && local.minutos >= inicio && local.minutos < fim;
-  if (aberta) return null;
+  if (ocorrenciaAtiva(janela, local) !== null) return null;
 
   for (let offset = 0; offset <= 7; offset += 1) {
     const dia = (local.dia + offset) % 7;
-    if (!janela.weekdays.includes(dia)) continue;
-    if (offset === 0 && local.minutos >= inicio) continue; // hoje a janela já passou
-    const minutosAteAbrir = offset * 24 * 60 + inicio - local.minutos;
+    const horario = horarioDoDia(janela, dia);
+    if (horario === null) continue;
+    const minutosAteAbrir = offset * 24 * 60 + horario.inicio - local.minutos;
     if (minutosAteAbrir > 0) return minutosAteAbrir * 60_000;
   }
 
-  return null; // inalcançável com weekdays não-vazio; falha aberta por precaução
+  return null; // inalcançável com janela válida; falha aberta por precaução
 }
 
 /**
@@ -178,25 +284,28 @@ export function inicioDoPeriodoFechado(janela: JanelaDeAtendimento, agora: Date)
     return null; // falha aberta: sem relógio local não há período
   }
 
-  const fim = minutosDe(janela.end);
-  if (fim === null) return null;
-
-  // Volta até 8 dias (um ciclo inteiro + 1) procurando o último dia da janela
-  // cujo FECHAMENTO (end) já passou. `minutosDesdeOFechamento < 0` no primeiro
-  // candidato = a janela fecha HOJE mais tarde (ou ainda não abriu hoje).
+  // Volta até 8 dias (um ciclo inteiro + 1) procurando o FECHAMENTO mais
+  // recente que já passou. Com horário por dia os fechamentos podem cair em
+  // qualquer minuto do dia (ou do dia seguinte, na virada da meia-noite), então
+  // o candidato é o de MENOR distância não-negativa, e não o primeiro dia.
+  let maisRecente: number | null = null;
   for (let voltas = 0; voltas <= 7; voltas += 1) {
     const dia = (local.dia - voltas + 14) % 7;
-    if (!janela.weekdays.includes(dia)) continue;
-    const minutosDesdeOFechamento = local.minutos - fim + voltas * 24 * 60;
+    const horario = horarioDoDia(janela, dia);
+    if (horario === null) continue;
+    const minutosDesdeOFechamento = local.minutos - horario.fechar + voltas * 24 * 60;
     if (minutosDesdeOFechamento < 0) continue;
-    // Base no MINUTO cheio: `relogioLocal` conta minutos inteiros, e somar isso
-    // a um `agora` com segundos fazia o início herdar os segundos — a chave do
-    // aviso mudava a cada mensagem e o "uma vez por período" nunca casava.
-    const agoraNoMinuto = Math.floor(agora.getTime() / 60_000) * 60_000;
-    return new Date(agoraNoMinuto - minutosDesdeOFechamento * 60_000);
+    if (maisRecente === null || minutosDesdeOFechamento < maisRecente) {
+      maisRecente = minutosDesdeOFechamento;
+    }
   }
+  if (maisRecente === null) return null;
 
-  return null;
+  // Base no MINUTO cheio: `relogioLocal` conta minutos inteiros, e somar isso
+  // a um `agora` com segundos fazia o início herdar os segundos — a chave do
+  // aviso mudava a cada mensagem e o "uma vez por período" nunca casava.
+  const agoraNoMinuto = Math.floor(agora.getTime() / 60_000) * 60_000;
+  return new Date(agoraNoMinuto - maisRecente * 60_000);
 }
 
 /**
@@ -239,26 +348,51 @@ export function msAteAJanelaAbrirPulandoFeriado(
   ehFeriado: (instante: Date) => boolean,
 ): number | null {
   const semFeriado = msAteAJanelaAbrir(janela, agora);
-  const fim = minutosDe(janela.end);
-  if (fim === null) return semFeriado;
 
   let referencia = agora;
   for (let tentativas = 0; tentativas < 31; tentativas += 1) {
+    let localRef: { dia: number; minutos: number };
+    try {
+      localRef = relogioLocal(janela.timezone, referencia);
+    } catch {
+      return semFeriado; // falha aberta
+    }
     const espera = msAteAJanelaAbrir(janela, referencia);
-    const abertura = espera === null ? referencia : new Date(referencia.getTime() + espera);
+    if (espera === null) {
+      // Aberta em `referencia`: o feriado que manda é o do dia em que a janela
+      // COMEÇOU (#6313, ponto 4) — uma janela 18h–8h que começou na véspera de
+      // um feriado atende; a que começou no feriado não.
+      const ativa = ocorrenciaAtiva(janela, localRef);
+      if (ativa === null) return semFeriado;
+      const inicioDaOcorrencia = new Date(
+        referencia.getTime() - (localRef.minutos - ativa.inicioRelativoHoje) * 60_000,
+      );
+      if (!ehFeriado(inicioDaOcorrencia)) {
+        const ms = referencia.getTime() - agora.getTime();
+        return ms > 0 ? ms : null;
+      }
+      const msAteFechar = (ativa.fechamentoRelativoHoje - localRef.minutos) * 60_000;
+      if (msAteFechar <= 0) return semFeriado;
+      referencia = new Date(referencia.getTime() + msAteFechar);
+      continue;
+    }
+
+    const abertura = new Date(referencia.getTime() + espera);
     if (!ehFeriado(abertura)) {
       const ms = abertura.getTime() - agora.getTime();
       return ms > 0 ? ms : null;
     }
     // A abertura é num feriado: o próximo candidato vem depois do FECHAMENTO
-    // da janela daquele dia (o `end` no relógio local da janela).
-    let local: { dia: number; minutos: number };
+    // da janela daquele dia.
+    let localAbertura: { dia: number; minutos: number };
     try {
-      local = relogioLocal(janela.timezone, abertura);
+      localAbertura = relogioLocal(janela.timezone, abertura);
     } catch {
       return semFeriado; // falha aberta
     }
-    referencia = new Date(abertura.getTime() + (fim - local.minutos) * 60_000);
+    const horario = horarioDoDia(janela, localAbertura.dia);
+    if (horario === null) return semFeriado;
+    referencia = new Date(abertura.getTime() + horario.duracao * 60_000);
   }
   return semFeriado;
 }

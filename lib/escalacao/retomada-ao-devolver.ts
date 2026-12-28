@@ -421,6 +421,20 @@ export function opcaoDoAgenteDaConversa(
   agentes: readonly AgenteComVersao[],
   conversa: { channelSessionId: string; activeAgentId: string | null },
 ): boolean | null {
+  return opcaoDoAgenteDaConversaCom(agentes, conversa, lerRetomarAoDevolver);
+}
+
+/**
+ * A mesma pergunta de "quem atende?", com o LEITOR da opção injetado — para
+ * opções irmãs no `trigger_config` (ex.: `reacao_abre_turno`, #6519) reusarem a
+ * régua sem escrever uma quarta resolução de agente. `null` = ninguém atende
+ * (ou quem atende está em modo assistido, que não retoma nem abre turno).
+ */
+export function opcaoDoAgenteDaConversaCom(
+  agentes: readonly AgenteComVersao[],
+  conversa: { channelSessionId: string; activeAgentId: string | null },
+  lerOpcao: (triggerConfig: unknown) => boolean,
+): boolean | null {
   const versaoDe = (a: AgenteComVersao): VersaoDoAgente | null =>
     (Array.isArray(a.versao) ? a.versao[0] : a.versao) ?? null;
   const versoesPublicadasNaSessao = agentes
@@ -437,5 +451,5 @@ export function opcaoDoAgenteDaConversa(
   if (agente === null || agente.operation_mode === "assisted") return null;
   const versao = versaoDe(agente);
   if (versao === null || versao.status !== "published") return null;
-  return lerRetomarAoDevolver(versao.trigger_config);
+  return lerOpcao(versao.trigger_config);
 }

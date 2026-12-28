@@ -26,6 +26,14 @@ import { POST } from "./route";
 
 const ORG = "14141414-0000-4000-8000-000000000001";
 const PAGA = { provedor: "stripe", provedor_assinatura_id: "sub_1", proximo_vencimento: "2026-11-01T00:00:00.000Z", cancela_no_fim: false };
+const NO_TESTE = {
+  provedor: "asaas",
+  provedor_assinatura_id: "sub_1",
+  proximo_vencimento: null,
+  cancela_no_fim: false,
+  estado: "trial",
+  trial_ate: "2026-10-20T00:00:00.000Z",
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -48,6 +56,18 @@ describe("cancelar a assinatura", () => {
   it("já está cancelando: 200 sem chamar o provedor de novo", async () => {
     h.linha = { ...PAGA, cancela_no_fim: true };
     expect((await (await POST()).json()).data).toEqual({ changed: false, acesso_ate: "2026-11-01T00:00:00.000Z" });
+    expect(h.cancelar).not.toHaveBeenCalled();
+  });
+
+  it("⭐ cancelou no teste grátis: o acesso vai até o fim do teste, não o próximo vencimento", async () => {
+    h.linha = { ...NO_TESTE };
+    expect((await (await POST()).json()).data).toEqual({ changed: true, acesso_ate: "2026-10-20T00:00:00.000Z" });
+    expect(h.cancelar).toHaveBeenCalledWith("sub_1");
+  });
+
+  it("⭐ já está cancelando no teste grátis: o atalho também devolve o fim do teste", async () => {
+    h.linha = { ...NO_TESTE, cancela_no_fim: true };
+    expect((await (await POST()).json()).data).toEqual({ changed: false, acesso_ate: "2026-10-20T00:00:00.000Z" });
     expect(h.cancelar).not.toHaveBeenCalled();
   });
 

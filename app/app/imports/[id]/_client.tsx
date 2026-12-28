@@ -13,10 +13,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { DesfazerImportacao } from "@/components/crm-b2b/DesfazerImportacao";
+import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
+import { ROLE_RANK } from "@/lib/auth/types";
 
 export function ImportDetailClient({ id }: { id: string }) {
   const t = useT();
+  const { user, activeOrg } = useAuth();
+  const souAdmin =
+    Boolean(user.is_platform_admin && !user.support) ||
+    Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.admin);
   const [batch, setBatch] = useState<Record<string, unknown> | null>(null);
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [onlyConflicts, setOnlyConflicts] = useState(false);
@@ -94,6 +101,16 @@ export function ImportDetailClient({ id }: { id: string }) {
           {batch.conflict_rows as number} {t("conflitos")} · {batch.failed_rows as number}{" "}
           {t("falhas")}
         </p>
+        {batch.undone_at ? (
+          <p className="text-sm font-medium text-destructive">{t("Importação desfeita")}</p>
+        ) : (
+          souAdmin &&
+          batch.status === "completed" && (
+            <div className="mt-2">
+              <DesfazerImportacao batchId={id} onDesfeita={() => setTentativa((n) => n + 1)} />
+            </div>
+          )
+        )}
       </div>
 
       <label className="flex items-center gap-2 text-sm">

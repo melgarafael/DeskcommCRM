@@ -170,6 +170,18 @@ export function projetar(linha: LinhaDoDuble, select: string): LinhaDoDuble {
  * espelho do canal, aviso ao lead, guarda de agenda) — toca hoje. Uma tabela
  * nova deve ser adicionada aqui uma vez, não em cinco fakes diferentes.
  */
+let ultimo: SupabaseClient | null = null;
+
+/**
+ * O cliente do último dublê criado. O handler grava a linha de MÍDIA pelo cliente do
+ * servidor; o `createAdminClient` dublado de um teste aponta `from` para cá e as duas
+ * escritas caem nas mesmas capturas.
+ */
+export function ultimoDubleDoHandler(): SupabaseClient {
+  if (!ultimo) throw new Error("duble-do-handler: nenhum dublê criado ainda");
+  return ultimo;
+}
+
 export function criarDubleDoHandler(
   opcoes: OpcoesDoDubleDoHandler,
 ): RetornoDoDubleDoHandler {
@@ -735,8 +747,9 @@ export function criarDubleDoHandler(
     },
   };
 
+  ultimo = client as unknown as SupabaseClient;
   return {
-    supabase: client as unknown as SupabaseClient,
+    supabase: ultimo,
     capturas,
     mensagens,
   };

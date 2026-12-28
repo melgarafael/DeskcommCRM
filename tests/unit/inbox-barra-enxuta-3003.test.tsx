@@ -259,6 +259,40 @@ const COM_DONO_AUTO_DE_PE: Cenario = {
   ],
 };
 
+/**
+ * A conversa de outra pessoa, como o banco a guarda: `claimed`, com o
+ * automático calado pela própria posse. "Assumir" precisa estar à vista — é o
+ * único caminho para quem clica pegá-la para si ("Transferir para…" não lista
+ * quem clica).
+ */
+const ASSUMIDA_POR_OUTRA_PESSOA: Cenario = {
+  nome: "assumida por outra pessoa (status claimed) — Assumir continua à vista",
+  conversa: {
+    status: "claimed",
+    assigned_to_user_id: "u2",
+    assignee_kind: "user",
+    bot_silenced_until: "infinity",
+  },
+  visiveis: [
+    "buscar-na-conversa",
+    "acao-assumir",
+    "devolver-ao-automatico",
+    "acao-transferir",
+    "acao-fechar",
+  ],
+  noMenu: [
+    "acao-ver-contato",
+    "acao-chamar",
+    "acao-reservar-servico",
+    "btn-videochamada",
+    "convidar-participante",
+    "ia-com-o-dono",
+    "acao-lembrar",
+    "acao-arquivar",
+    "marcar-pessoal",
+  ],
+};
+
 const PESSOAL: Cenario = {
   nome: "contato marcado como pessoal — o par do menu inverte",
   contato: { is_personal: true },
@@ -275,7 +309,7 @@ const PESSOAL: Cenario = {
   ],
 };
 
-const CENARIOS = [FILA, MINHA_TRAVADA, COM_DONO_AUTO_DE_PE, ENCERRADA, PESSOAL];
+const CENARIOS = [FILA, MINHA_TRAVADA, COM_DONO_AUTO_DE_PE, ASSUMIDA_POR_OUTRA_PESSOA, ENCERRADA, PESSOAL];
 
 function montar(cenario: Cenario, abrirMenu = true) {
   // `activeOrg` existe porque `ReservarServicoNaConversa` exige papel de

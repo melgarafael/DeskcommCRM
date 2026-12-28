@@ -50,8 +50,13 @@ import type { HandlerCtx } from "@/lib/api/handlers/types";
 import type { SendMessageInput } from "@/lib/schemas";
 import { criarDubleDoHandler } from "@/tests/helpers/duble-do-handler";
 
+// O servidor escreve no MESMO banco do dublê: é ele que apaga o eco.
+let banco: { from: (tabela: string) => unknown };
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({ storage: { from: () => ({ createSignedUrl: vi.fn() }) } }),
+  createAdminClient: () => ({
+    storage: { from: () => ({ createSignedUrl: vi.fn() }) },
+    from: (tabela: string) => banco.from(tabela),
+  }),
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
 
@@ -90,6 +95,7 @@ function dubleCom(preexistentes: Row[] = []) {
     // que outra linha já tem passaria batido e o teste mentiria.
     indiceUnicoMensagem: true,
   });
+  banco = supabase as unknown as typeof banco;
   return { supabase, messages: mensagens };
 }
 
@@ -250,6 +256,7 @@ describe("WEBJS em GRUPO: o envio grava o id intacto, como o eco de grupo", () =
       conversation: { ...conversationRow(), is_group: true, group_chat_id: GRUPO },
       indiceUnicoMensagem: true,
     });
+    banco = supabase as unknown as typeof banco;
     return { supabase, messages: mensagens };
   }
 

@@ -420,16 +420,16 @@ testSemGravacao.describe("#3267 — uma vez por contato e o mesmo recibo nos doi
     const org = base.org_id, outroOrg = randomUUID(), pipeline = randomUUID(), stage = randomUUID();
     const contatos = [randomUUID(), randomUUID()];
     const nome = `Uma vez ${randomUUID().slice(0, 8)}`, titulo = `Lembrete ${nome}`;
-    let regra: string | undefined;
+    let regra: string | undefined, pessoaB: string | undefined;
     const tokens: string[] = [];
     const leads: string[] = [];
     const conferir = (r: { error: { message: string } | null }) => { if (r.error) throw new Error(r.error.message); };
     // Mesmo formato/hash/scopes do seed canônico; token só em memória, nunca em artefato.
-    const emitirToken = async (organizationId: string) => {
+    const emitirToken = async (organizationId: string, criador = base.users.manager!.id) => {
       const prefix = `dsk_e2eag_${randomBytes(3).toString("hex")}`;
       const bearer = `${prefix}_${randomBytes(32).toString("base64url")}`;
       const r = await admin.from("api_tokens").insert({ organization_id: organizationId,
-        created_by: base.users.manager!.id, name: nome, prefix,
+        created_by: criador, name: nome, prefix,
         token_hash: `\\x${createHash("sha256").update(bearer).digest("hex")}`,
         scopes: ["mcp:read", "actor:ai_agent", "role:manager"],
         expires_at: new Date(Date.now() + 3_600_000).toISOString() }).select("id").single();
@@ -450,6 +450,11 @@ testSemGravacao.describe("#3267 — uma vez por contato e o mesmo recibo nos doi
     };
     try {
       conferir(await admin.from("organizations").insert({ id: outroOrg, slug: `uma-vez-${outroOrg}`, legal_name: "Empresa sintética B", display_name: "Empresa sintética B" }));
+      // O token acompanha o vínculo de quem o criou: a empresa B tem a sua própria pessoa,
+      // para a gestora que entra pela tela continuar em uma empresa só.
+      const nova = await admin.auth.admin.createUser({ email: `uma-vez-${outroOrg}@example.test`, password: randomUUID(), email_confirm: true });
+      conferir(nova); pessoaB = nova.data.user!.id;
+      conferir(await admin.from("user_organizations").insert({ user_id: pessoaB, organization_id: outroOrg, role: "manager" }));
       conferir(await admin.from("crm_pipelines").insert({ id: pipeline, organization_id: org, name: nome, slug: slugDeFunil(nome) }));
       conferir(await admin.from("crm_stages").insert({ id: stage, organization_id: org, pipeline_id: pipeline, name: "Entrada", slug: "entrada", position: 1 }));
       conferir(await admin.from("contacts").insert(contatos.map((id, i) => ({ id, organization_id: org, name: `Contato sintético ${i}` }))));
@@ -516,7 +521,7 @@ testSemGravacao.describe("#3267 — uma vez por contato e o mesmo recibo nos doi
         detail: { error_code: "ECONNRESET", error_type: "TypeError", error: pessoal } });
       const fixture = await admin.from("automation_rule_runs").insert({ organization_id: org, rule_id: regra!, status: "failed", actions_result: [recibo] }).select("id").single();
       conferir(fixture);
-      const tokenA = await emitirToken(org), tokenB = await emitirToken(outroOrg);
+      const tokenA = await emitirToken(org), tokenB = await emitirToken(outroOrg, pessoaB);
       const leitura = await lerMcp(tokenA, regra);
       expect(leitura.isError).not.toBe(true);
       const execucoes = JSON.parse(leitura.content[0]!.text).execucoes as Array<{ id: string; falhas: unknown }>;
@@ -542,6 +547,7 @@ testSemGravacao.describe("#3267 — uma vez por contato e o mesmo recibo nos doi
       await admin.from("crm_pipelines").delete().eq("organization_id", org).eq("id", pipeline);
       if (tokens.length) await admin.from("api_tokens").delete().in("id", tokens);
       await admin.from("organizations").delete().eq("id", outroOrg);
+      if (pessoaB) await admin.auth.admin.deleteUser(pessoaB);
     }
   });
 });

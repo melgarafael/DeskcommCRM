@@ -2,6 +2,7 @@
 
 import { Handle, Position } from "@xyflow/react";
 
+import { HANDLE_DE_ENTRADA } from "@/lib/followup/graph-mappers";
 import type { FlowBranch } from "@/lib/followup/graph-schema";
 import { rotuloDoRamo } from "@/lib/followup/rotulo-do-ramo";
 import type { NomesDeValor } from "@/lib/followup/vocabulario";
@@ -89,7 +90,7 @@ export function NodeCard({
       data-testid={`node-card-${id}`}
       title={hasError ? errors!.join("; ") : undefined}
     >
-      {showTarget && <Handle type="target" position={Position.Top} />}
+      {showTarget && <Handle type="target" id={HANDLE_DE_ENTRADA} position={Position.Top} />}
       <div className="flex items-center gap-2 px-3 py-2">
         <span
           className={cn(

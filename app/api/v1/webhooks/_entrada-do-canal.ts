@@ -30,6 +30,9 @@ import {
 } from "@/lib/channels/inbound";
 import { logger } from "@/lib/logger";
 
+/** Prefixo que o `webhook-replay` procura (`transitoria:%`) na linha transitória. */
+const PREFIXO_TRANSITORIA = "transitoria:";
+
 /** Segundos sugeridos ao provedor no `Retry-After` do 503. */
 const REENTREGA_EM_SEGUNDOS = 5;
 
@@ -192,16 +195,20 @@ export async function processarEntradaDoCanal(
       // deu certo (#6119).
       //
       //   - transitória → 503 com `Retry-After`, e a linha desta entrega fecha
-      //     `error` (a reentrega abre outra): repetir conserta;
+      //     `error` com o prefixo `transitoria:` (a reentrega abre outra):
+      //     repetir conserta, e o `webhook-replay` recolhe a linha se as
+      //     reentregas do parceiro não bastarem — como faz com a do canal por QR;
       //   - permanente → 200 com o motivo no arquivo, como na rota direta da
       //     Meta: repetir não muda nada, e o corpo cru fica para quem investiga.
+      //     O motivo leva `ingestao:` e NÃO leva `transitoria:`, que é o que
+      //     impede o replay de recolher um erro que não vai se resolver.
       if (r.falhas) {
         const motivo = `ingestao: ${r.falhas.motivos.join("; ")}`.slice(0, 500);
         if (r.falhas.transitoria) {
           await fecharArquivoDoWebhook(admin, arquivo, {
             status: "error",
             validSignature: true,
-            erro: motivo,
+            erro: `${PREFIXO_TRANSITORIA} ${motivo}`.slice(0, 500),
           });
           logger.warn("[webhook-canal] gravação falhou — pedindo a reentrega", {
             organization_id: sessao.organization_id,

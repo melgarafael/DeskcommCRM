@@ -407,7 +407,8 @@ describe("o cron NÃO pode filtrar por reminder_sent_at", () => {
     // Os comentários saem antes: o texto que EXPLICA o filtro é o mais parecido
     // com o filtro, e é ele que faria a asserção passar com o código removido.
     const fonte = readFileSync(join(__dirname, "route.ts"), "utf8").replace(/--[^\n]*|\/\/[^\n]*/g, "");
-    expect(fonte).not.toMatch(/\.is\(\s*["']reminder_sent_at["']/);
+    // The null predicate is only valid on the UPDATE's compare-and-set.
+    expect(fonte.slice(0, fonte.indexOf("const linhas ="))).not.toMatch(/\.is\(\s*["']reminder_sent_at["']/);
     expect(fonte).toMatch(/reminder_sent_offsets_minutes/);
   });
 
@@ -456,7 +457,8 @@ describe("a rota repassa o instante do último carimbo (#2243)", () => {
     // E o filtro de recebimento continua sendo a LISTA — `reminder_sent_at`
     // não volta a ser critério de quem recebe (a 0254 proíbe, prende o teste
     // "o cron NÃO pode filtrar por reminder_sent_at").
-    expect(fonte).not.toMatch(/\.is\(\s*["']reminder_sent_at["']/);
+    // The null predicate is only valid on the UPDATE's compare-and-set.
+    expect(fonte.slice(0, fonte.indexOf("const linhas ="))).not.toMatch(/\.is\(\s*["']reminder_sent_at["']/);
   });
 });
 

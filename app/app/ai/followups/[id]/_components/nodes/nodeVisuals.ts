@@ -22,7 +22,7 @@ export interface NodeVisual {
   /** Left accent border on the node card. */
   borderClassName: string;
   defaultLabel: string;
-  defaultConfig: () => FlowNode["config"];
+  defaultConfig: (t?: (texto: string) => string) => FlowNode["config"];
 }
 
 type RegraDeCondicao = Extract<FlowNode, { type: "condition" }>["config"]["checks"][number];
@@ -49,11 +49,14 @@ export function regraEmBranco(): RegraDeCondicao {
  * fixo, porque a saudação de quem voltou não pede o LLM (e duas vozes
  * nasceriam se o default fosse `ai_message` + o turno inbound).
  */
-export function configPadraoDaAcao(triggerKind?: string): FlowNode["config"] {
+export function configPadraoDaAcao(
+  triggerKind?: string,
+  t: (texto: string) => string = (texto) => texto,
+): FlowNode["config"] {
   if (triggerKind === "inbound_after_silence") {
-    return { mode: "text", body: "Configure esta mensagem." };
+    return { mode: "text", body: t("Configure esta mensagem.") };
   }
-  return { mode: "ai_message", prompt_hint: "Configure esta etapa." };
+  return { mode: "ai_message", prompt_hint: t("Configure esta etapa.") };
 }
 
 export const NODE_VISUALS: Record<NodeType, NodeVisual> = {
@@ -149,7 +152,7 @@ export const NODE_VISUALS: Record<NodeType, NodeVisual> = {
     chipClassName: "bg-success-bg text-success-fg",
     borderClassName: "border-l-success",
     defaultLabel: "Enviar mensagem",
-    defaultConfig: () => configPadraoDaAcao(),
+    defaultConfig: (t) => configPadraoDaAcao(undefined, t),
   },
   internal_task: {
     type: "internal_task",
@@ -158,8 +161,8 @@ export const NODE_VISUALS: Record<NodeType, NodeVisual> = {
     chipClassName: "bg-warning-bg text-warning-fg",
     borderClassName: "border-l-warning",
     defaultLabel: "Criar tarefa (só interno)",
-    defaultConfig: () => ({
-      titulo: "Ligar para {{contact.name}}",
+    defaultConfig: (t = (texto) => texto) => ({
+      titulo: t("Ligar para {{contact.name}}"),
       vence_em_dias: 1,
       atribuir_a: "dono_do_lead",
       prioridade: "medium",

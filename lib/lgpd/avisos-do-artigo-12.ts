@@ -217,7 +217,9 @@ function mensagem(
       bloco: [
         `  <p>O seu pedido de dados pessoais, recebido em ${recebidoFmt}, <strong>não foi atendido</strong> por <strong>${orgName}</strong>.</p>`,
         `  <p><strong>Motivo:</strong> ${escapeHtml(motivo ?? "")}</p>`,
-        `  <p>Este aviso segue o prazo de um mês a contar do recebimento (até ${prazoFmt}), como a lei exige para a recusa.</p>`,
+        dentro
+          ? `  <p>Este aviso segue o prazo de um mês a contar do recebimento (até ${prazoFmt}), como a lei exige para a recusa.</p>`
+          : `  <p>O prazo de um mês a contar do recebimento terminou em ${prazoFmt}; este aviso sai depois da recusa.</p>`,
       ],
     },
     prorrogacao: {
@@ -225,7 +227,11 @@ function mensagem(
       bloco: [
         `  <p>O seu pedido de dados pessoais, recebido em ${recebidoFmt}, continua em tratamento por <strong>${orgName}</strong> e foi prorrogado.</p>`,
         `  <p><strong>Motivo da prorrogação:</strong> ${escapeHtml(motivo ?? "")}</p>`,
-        `  <p>A resposta deve sair até ${dataComFuso(aviso.novaData ?? aviso.prazoDeUmMes, aviso.fuso)}. A prorrogação é comunicada dentro do prazo de um mês a contar do recebimento (até ${prazoFmt}).</p>`,
+        `  <p>A resposta deve sair até ${dataComFuso(aviso.novaData ?? aviso.prazoDeUmMes, aviso.fuso)}. ${
+          dentro
+            ? `A prorrogação é comunicada dentro do prazo de um mês a contar do recebimento (até ${prazoFmt}).`
+            : `O prazo de um mês a contar do recebimento terminou em ${prazoFmt}; a prorrogação é comunicada depois disso.`
+        }</p>`,
       ],
     },
   };
@@ -271,11 +277,15 @@ function textoPuro(
     ],
     recusa: [
       `O seu pedido NÃO foi atendido. Motivo: ${motivo ?? ""}`,
-      `Aviso enviado dentro do prazo de um mês a contar do recebimento (até ${prazoFmt}).`,
+      dentro
+        ? `Aviso enviado dentro do prazo de um mês a contar do recebimento (até ${prazoFmt}).`
+        : `O prazo de um mês a contar do recebimento terminou em ${prazoFmt}; este aviso sai depois da recusa.`,
     ],
     prorrogacao: [
       `O seu pedido continua em tratamento e foi prorrogado. Motivo: ${motivo ?? ""}`,
-      `Resposta prevista até ${dataComFuso(aviso.novaData ?? aviso.prazoDeUmMes, aviso.fuso)}; prorrogação comunicada dentro do prazo de um mês (até ${prazoFmt}).`,
+      dentro
+        ? `Resposta prevista até ${dataComFuso(aviso.novaData ?? aviso.prazoDeUmMes, aviso.fuso)}; prorrogação comunicada dentro do prazo de um mês (até ${prazoFmt}).`
+        : `Resposta prevista até ${dataComFuso(aviso.novaData ?? aviso.prazoDeUmMes, aviso.fuso)}; o prazo de um mês a contar do recebimento terminou em ${prazoFmt} e a prorrogação é comunicada depois disso.`,
     ],
   };
   const cit = linhaDaBaseLegal(aviso.perfil);

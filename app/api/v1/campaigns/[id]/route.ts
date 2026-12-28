@@ -16,16 +16,17 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { carregarCampanha } from "@/lib/campanhas/acoes";
 import { ehEditavel, ehTerminal } from "@/lib/campanhas/maquina-de-estados";
 import { gravarPool, lerPoolExtra } from "@/lib/campanhas/pool-de-numeros";
+import { conferirIntervalo } from "@/lib/campanhas/ritmo";
 import {
   decidirConteudo,
   decidirVelocidade,
   fraseDaRecusa,
   lerModoDoCanal,
 } from "@/lib/campanhas/conteudo-do-canal";
-import { colunasDaMidia, lerMidiaDaCampanha } from "@/lib/campanhas/midia";
+import { colunasDaMidia, lerMidiaDaCampanha, prepararMidiaDaCampanha } from "@/lib/campanhas/midia";
 import { variaveisDaCampanhaSchema } from "@/lib/campanhas/modelo";
 import { avisoDoModoDeTesteDoCanal } from "@/lib/campanhas/modo-de-teste-do-canal";
-import { editarCampanhaSchema } from "@/lib/campanhas/schemas";
+import { editarCampanhaSchema, MENSAGEM_DA_JANELA_INVALIDA } from "@/lib/campanhas/schemas";
 import { ehVelocidadeDaCampanha } from "@/lib/campanhas/tipos";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -38,7 +39,7 @@ const COLUNAS =
   "id, name, description, status, channel_session_id, message_body, email_subject, base_legal, lia_ref, " +
   "audience_filter, audience_version, content_version, snapshot_total, snapshot_eligible, " +
   "snapshot_excluded, scheduled_at, prepared_at, started_at, paused_at, completed_at, " +
-  "cancelled_at, failure_code, failure_detail, intervalo_segundos, janela_inicio_hora, janela_fim_hora, " +
+  "cancelled_at, failure_code, failure_detail, intervalo_segundos, intervalo_max_segundos, janela_inicio_hora, janela_fim_hora, " +
   "teto_diario, teto_horario, pipeline_id, stage_id, agent_id, created_at, created_by, " +
   "message_mode, provider_template_name, provider_template_language, provider_template_variables, velocidade, " +
   "provider_broadcast_id, split_messages, midia_storage_path, midia_media_mime, midia_media_size_bytes";
@@ -70,9 +71,21 @@ export async function GET(
     .maybeSingle();
   if (!data) return fail("campanha_nao_encontrada", t("Campanha não encontrada."), 404, { requestId });
 
+  const admin = createAdminClient();
   // O pool vem junto: a tela precisa dele para mostrar por quantos números a
   // campanha fala, e uma segunda chamada para isso seria round-trip à toa.
-  const extras = await lerPoolExtra(createAdminClient(), org.orgId, id);
+  const extras = await lerPoolExtra(admin, org.orgId, id);
+  // A prévia da mídia salva (#6888): assina a URL se houver arquivo configurado.
+  // Se o arquivo faltar no Storage, devolve `null` sem derrubar o GET da campanha.
+  const midia = lerMidiaDaCampanha(
+    data as {
+      midia_storage_path?: string | null;
+      midia_media_mime?: string | null;
+      midia_media_size_bytes?: number | null;
+    },
+  );
+  const midiaPreparada = midia ? await prepararMidiaDaCampanha(admin, org.orgId, midia) : null;
+  const midiaUrl = midiaPreparada?.ok ? midiaPreparada.url : null;
   // O aviso ANTES de "Iniciar envio" (#5386, saída 2): com o número em modo de
   // teste, a lista quase inteira falha. Só é calculado onde as ações existem
   // ("ready" tem Iniciar e Enviar teste) — a contagem lê a fila, e não vale
@@ -80,13 +93,16 @@ export async function GET(
   const status = (data as { status?: string }).status;
   const modoDeTeste =
     status === "ready"
-      ? await avisoDoModoDeTesteDoCanal(createAdminClient(), {
+      ? await avisoDoModoDeTesteDoCanal(admin, {
           organizationId: org.orgId,
           channelSessionId: (data as { channel_session_id?: string | null }).channel_session_id ?? null,
           campaignId: id,
         })
       : null;
-  return ok({ ...(data as object), channel_session_ids: extras, modo_de_teste: modoDeTeste }, { requestId });
+  return ok(
+    { ...(data as object), channel_session_ids: extras, modo_de_teste: modoDeTeste, midia_url: midiaUrl },
+    { requestId },
+  );
 }
 
 export async function PATCH(
@@ -114,10 +130,21 @@ export async function PATCH(
 
   const parsed = editarCampanhaSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return fail("validation_failed", t("Dados inválidos."), 422, {
-      requestId,
-      details: parsed.error.flatten().fieldErrors as Record<string, unknown>,
-    });
+    // A regra da janela já traz a frase que a tela mostra; os demais erros de
+    // forma seguem no texto genérico (as mensagens do Zod são em inglês).
+    const janelaInvalida = parsed.error.issues.some(
+      (issue) =>
+        issue.path[0] === "janela_fim_hora" && issue.message === MENSAGEM_DA_JANELA_INVALIDA,
+    );
+    return fail(
+      "validation_failed",
+      t(janelaInvalida ? MENSAGEM_DA_JANELA_INVALIDA : "Dados inválidos."),
+      422,
+      {
+        requestId,
+        details: parsed.error.flatten().fieldErrors as Record<string, unknown>,
+      },
+    );
   }
   const entrada = parsed.data;
 
@@ -144,6 +171,7 @@ export async function PATCH(
   const CAMPOS_DE_RITMO = [
     "channel_session_ids",
     "intervalo_segundos",
+    "intervalo_max_segundos",
     "janela_inicio_hora",
     "janela_fim_hora",
     "teto_diario",
@@ -203,6 +231,27 @@ export async function PATCH(
     );
   }
 
+  // A27: o intervalo máximo só existe com o mínimo, e nunca abaixo dele. Quem esvazia o mínimo sem
+  // dizer o máximo leva o máximo junto (a tela manda os dois, mas um cliente de API pode não mandar).
+  const minimoAlvo = entrada.intervalo_segundos !== undefined ? entrada.intervalo_segundos : campanha.intervalo_segundos;
+  const limparMaximo = entrada.intervalo_segundos === null && entrada.intervalo_max_segundos === undefined;
+  const maximoAlvo = limparMaximo
+    ? null
+    : entrada.intervalo_max_segundos !== undefined
+      ? entrada.intervalo_max_segundos
+      : campanha.intervalo_max_segundos;
+  const erroDoIntervalo = conferirIntervalo(minimoAlvo, maximoAlvo);
+  if (erroDoIntervalo) {
+    return fail(
+      "campanha_estado_invalido",
+      erroDoIntervalo === "sem_minimo"
+        ? t("Para usar o intervalo máximo, preencha também o mínimo.")
+        : t("O intervalo máximo não pode ser menor que o mínimo."),
+      422,
+      { requestId },
+    );
+  }
+
   // Funil e etapa são um par: uma etapa do funil antigo não pode ser gravada num
   // funil novo (o card de resposta nasceria com um destino impossível).
   if (entrada.pipeline_id !== undefined || entrada.stage_id !== undefined) {
@@ -237,6 +286,7 @@ export async function PATCH(
     "message_body",
     "audience_filter",
     "intervalo_segundos",
+    "intervalo_max_segundos",
     "janela_inicio_hora",
     "janela_fim_hora",
     "teto_diario",
@@ -249,6 +299,7 @@ export async function PATCH(
   ] as const) {
     if (entrada[campo] !== undefined) mudanca[campo] = entrada[campo];
   }
+  if (limparMaximo) mudanca.intervalo_max_segundos = null;
   if (entrada.base_legal !== undefined) mudanca.base_legal = entrada.base_legal;
   if (entrada.lia_ref !== undefined) mudanca.lia_ref = entrada.lia_ref;
   // Mexer no TEXTO sobe a versão do conteúdo: é ela que o destinatário carrega,
@@ -420,7 +471,22 @@ export async function PATCH(
     .eq("status", campanha.status)
     .select(COLUNAS)
     .maybeSingle();
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error) {
+    const codigo = (error as { code?: string }).code;
+    // Um PATCH parcial (só uma ponta da janela) pode encostar no CHECK da
+    // 0375; o texto cru da restrição (`campaigns_janela_check`) nunca vai para
+    // a resposta.
+    if (codigo === "23514") {
+      const violouJanela = error.message.includes("campaigns_janela_check");
+      return fail(
+        "validation_failed",
+        t(violouJanela ? MENSAGEM_DA_JANELA_INVALIDA : "Dados inválidos."),
+        422,
+        { requestId },
+      );
+    }
+    return fail("internal_error", error.message, 500, { requestId });
+  }
   if (!data) {
     return fail(
       "campanha_nao_editavel",

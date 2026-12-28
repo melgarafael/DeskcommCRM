@@ -1,4 +1,4 @@
-import { enUS, es, pt, ptBR } from "date-fns/locale";
+import { enUS, es, fr, pt, ptBR, uk } from "date-fns/locale";
 import type { Locale } from "date-fns";
 
 import { IDIOMA_PADRAO, type Idioma } from "./idiomas";
@@ -40,6 +40,8 @@ const LOCALE_DE_DATA: Record<Idioma, Locale> = {
   "pt-PT": pt,
   es,
   en: enUS,
+  fr,
+  uk,
 };
 
 /** O `Locale` do date-fns para quem está lendo. */

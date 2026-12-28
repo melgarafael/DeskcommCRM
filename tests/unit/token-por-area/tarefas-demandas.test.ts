@@ -48,6 +48,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   arquivosForaDaOrganizacao,
   cadeiasDeEscrita,
+  cadeiasDepoisDaGuarda,
   cadeiasForaDaOrganizacao,
   criarClienteAdminFalso,
   rpcsForaDaOrganizacao,
@@ -615,7 +616,7 @@ describe("tarefas, demandas e chamadas aceitam token", () => {
 
       expect(res.status, texto).toBe(429);
       expect(res.headers.get("Retry-After")).toBeTruthy();
-      expect(falso.cadeias).toEqual([]);
+      expect(cadeiasDepoisDaGuarda(falso.cadeias)).toEqual([]);
       expect(falso.rpcs).toEqual([]);
       expect(vi.mocked(checkRateLimit).mock.calls[0]?.[0]).toBe(`${c.recurso}:tok:${TOKEN_A}`);
     });
@@ -740,6 +741,36 @@ describe("o ramo do token em tarefas, demandas e chamadas", () => {
     expect(cadeiasForaDaOrganizacao(falso.cadeias, ORG_A, { tabelasSemOrganizacao: SEM_ORGANIZACAO })).toEqual([]);
   });
 
+  /** O cliente recortado do token (`createAdminClient({ semPessoal: true })`) não traz a linha pessoal. */
+  const VINCULOS_PESSOAIS: Array<[string, string, Record<string, string>]> = [
+    ["lead_id", "crm_leads", { lead_id: NEGOCIO_A }],
+    ["contact_id", "contacts", { contact_id: CONTATO_A }],
+    ["demanda_id", "demandas", { demanda_id: DEMANDA_A }],
+  ];
+
+  it.each(
+    VINCULOS_PESSOAIS.flatMap(([campo, tabela, extra]) =>
+      [CRIAR_TAREFA, EDITAR_TAREFA].map((caso) => [caso.metodo, campo, tabela, extra, caso] as const),
+    ),
+  )("%s de tarefa: %s de contato pessoal → 422 e nada gravado", async (_metodo, _campo, tabela, extra, caso) => {
+    const completo = criarClienteAdminFalso({ orgDona: ORG_A, linhas: LINHAS_DE_TAREFAS_COM_VINCULOS });
+    const recortado = criarClienteAdminFalso({
+      orgDona: ORG_A,
+      linhas: { ...LINHAS_DE_TAREFAS_COM_VINCULOS, [tabela]: [] },
+    });
+    vi.mocked(createAdminClient).mockImplementation(
+      (opcoes) => (opcoes?.semPessoal ? recortado : completo).cliente as never,
+    );
+    vi.mocked(portaDaAplicacao).mockReturnValue(portaFalsa(LINHAS_DE_TAREFAS_COM_VINCULOS).porta);
+    tokenValido({ org: ORG_A, id: TOKEN_A, papel: "admin", escopos: ["mcp:write"] });
+    const c: Caso = { ...caso, corpo: { ...(caso.corpo as object), ...extra } };
+    const res = await chamar(c, requisicao(c, AUTORIZACAO));
+
+    expect(res.status, await res.text()).toBe(422);
+    expect(cadeiasDeEscrita([...completo.cadeias, ...recortado.cadeias])).toEqual([]);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
   it("POST /api/v1/tasks: negócio, contato, demanda e responsável da própria organização passam, e o token não assina", async () => {
     const c: Caso = {
       ...CRIAR_TAREFA,
@@ -802,14 +833,18 @@ describe("o ramo do token em tarefas, demandas e chamadas", () => {
     expect(chamada?.args).toMatchObject({ p_org: ORG_A, p_actor: PESSOA_DA_SESSAO });
   });
 
-  it("GET /api/v1/calls: as duas consultas (chamadas e contatos pessoais) filtram a organização do token", async () => {
+  it("GET /api/v1/calls: a consulta de chamadas filtra a organização do token e o corte pessoal no campo calculado", async () => {
     const { res, texto, falso } = await comoToken(LISTA_DE_CHAMADAS);
 
     expect(res.status, texto).toBe(200);
+    // #6473: acabou a consulta prévia de ids de pessoais em `contacts`; o corte
+    // é o eq `contato_pessoal = false` direto em `voice_calls` (migration 9765),
+    // sem lista de ids nem limite. Só a tabela de chamadas é tocada.
     const tabelasTocadas = falso.cadeias.map((c) => c.tabela).sort();
-    expect(tabelasTocadas).toEqual(["contacts", "voice_calls"]);
+    expect(tabelasTocadas).toEqual(["voice_calls"]);
     for (const cadeia of falso.cadeias) {
       expect(cadeia.filtros).toContainEqual(["organization_id", ORG_A]);
+      expect(cadeia.filtros).toContainEqual(["contato_pessoal", false]);
     }
   });
 });

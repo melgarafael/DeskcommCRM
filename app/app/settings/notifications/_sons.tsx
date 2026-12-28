@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
+import { useConsultaDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { apiClient } from "@/lib/api/client";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { playSound } from "@/lib/notifications/sounds";
@@ -41,11 +42,14 @@ export function SonsDosAvisos() {
     (user.is_platform_admin && !user.support) ||
     (activeOrg !== null && ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager);
   const [enviando, setEnviando] = React.useState<TipoDeSom | null>(null);
-  const { data: urls } = useQuery({
+  // O sino da casca (`useSonsDaCentral`) busca a mesma chave antes desta tela
+  // hidratar; sem a marca, "Som personalizado" nascia no render da hidratação
+  // contra um HTML que dizia "Som do sistema" (React #418).
+  const { data: urls } = useConsultaDepoisDeMontar(useQuery({
     queryKey: ["settings-sons"],
     queryFn: () =>
       apiClient.get<{ data: Record<TipoDeSom, string | null> }>("/api/v1/settings/sons").then((r) => r.data),
-  });
+  }), true);
 
   function ouvir(tipo: TipoDeSom) {
     const url = urls?.[tipo];

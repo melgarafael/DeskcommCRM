@@ -42,23 +42,38 @@ const LEAD_EM_DOLAR = "77777777-7777-4777-8777-777777777777";
 
 type Linha = Record<string, unknown>;
 
-/** PostgREST em memória: aplica `eq`, guarda inserts, devolve o que casa. */
-function banco(tabelas: Record<string, Linha[]>) {
+/** In-memory PostgREST: applies filters, ordering, page limits, and the response cap. */
+function banco(tabelas: Record<string, Linha[]>, maxRows = 1000) {
   const inserts: Array<{ tabela: string; linha: Linha }> = [];
   const filtrosVistos: Array<{ tabela: string; filtros: Array<[string, unknown]> }> = [];
   function from(tabela: string) {
     const filtros: Array<[string, unknown]> = [];
     filtrosVistos.push({ tabela, filtros });
     let inserida: Linha | null = null;
+    let limite = maxRows;
+    let inicio = 0;
+    let contar = false;
+    const ordens: Array<[string, boolean]> = [];
     const casa = () => (tabelas[tabela] ?? []).filter((l) => filtros.every(([c, v]) => l[c] === v));
     const q: Record<string, unknown> = {
-      select: () => q,
+      select(_colunas: string, opcoes?: { count?: string }) {
+        contar = opcoes?.count === "exact";
+        return q;
+      },
       eq(c: string, v: unknown) {
         filtros.push([c, v]);
         return q;
       },
-      order: () => q,
-      limit: () => q,
+      order(coluna: string, opcoes?: { ascending?: boolean }) {
+        ordens.push([coluna, opcoes?.ascending !== false]);
+        return q;
+      },
+      limit(n: number) { limite = Math.min(maxRows, n); return q; },
+      range(de: number, ate: number) {
+        inicio = de;
+        limite = Math.min(maxRows, ate - de + 1);
+        return q;
+      },
       insert(linha: Linha) {
         inserida = { id: "venda-nova", created_at: "2026-11-21T00:00:00Z", ...linha };
         inserts.push({ tabela, linha });
@@ -67,7 +82,18 @@ function banco(tabelas: Record<string, Linha[]>) {
       maybeSingle: async () => ({ data: casa()[0] ?? null, error: null }),
       single: async () => ({ data: inserida, error: null }),
       then(ok: (v: unknown) => unknown) {
-        return Promise.resolve({ data: casa(), error: null }).then(ok);
+        const linhas = casa().sort((a, b) => {
+          for (const [coluna, asc] of ordens) {
+            const comparacao = String(a[coluna]).localeCompare(String(b[coluna]));
+            if (comparacao) return asc ? comparacao : -comparacao;
+          }
+          return 0;
+        });
+        return Promise.resolve({
+          data: linhas.slice(inicio, inicio + limite),
+          count: contar ? linhas.length : null,
+          error: null,
+        }).then(ok);
       },
     };
     return q;
@@ -93,8 +119,8 @@ const CONTATOS = [
   { id: OUTRO_CONTATO, organization_id: OUTRA_ORG },
 ];
 
-function montar(vendas: Linha[] = []) {
-  const sessao = banco({ crm_leads: LEADS, vendas_registradas: vendas });
+function montar(vendas: Linha[] = [], maxRows = 1000) {
+  const sessao = banco({ crm_leads: LEADS, vendas_registradas: vendas }, maxRows);
   const admin = banco({ contacts: CONTATOS, vendas_registradas: vendas });
   vi.mocked(createClient).mockResolvedValue(sessao.cliente as never);
   vi.mocked(createAdminClient).mockReturnValue(admin.cliente as never);
@@ -225,6 +251,46 @@ describe("GET /api/v1/vendas", () => {
     const filtros = sessao.filtrosVistos.find((f) => f.tabela === "vendas_registradas")!.filtros;
     expect(filtros).toContainEqual(["organization_id", ORG]);
     expect(filtros).toContainEqual(["lead_id", LEAD]);
+  });
+
+  it.each(["lead_id", "contact_id"] as const)("returns every registered sale for %s even with a smaller server page cap", async (campo) => {
+    auth("viewer");
+    const vendas = Array.from({ length: 1001 }, (_, i) => ({
+      id: String(i + 1).padStart(4, "0"),
+      organization_id: ORG,
+      lead_id: LEAD,
+      contact_id: CONTATO,
+      currency: "BRL",
+      valor_cents: 100,
+      data: "2026-11-20",
+      created_at: "2026-11-20T12:00:00Z",
+    }));
+    montar(vendas, 300);
+
+    const chave = campo === "lead_id" ? LEAD : CONTATO;
+    const res = await GET(new NextRequest(`http://localhost/api/v1/vendas?${campo}=${chave}`));
+    const corpo = (await res.json()) as { data: Array<{ id: string; valor_cents: number }> };
+
+    expect(res.status).toBe(200);
+    expect(corpo.data).toHaveLength(1001);
+    expect(new Set(corpo.data.map((venda) => venda.id)).size).toBe(1001);
+    expect(corpo.data.reduce((total, venda) => total + venda.valor_cents, 0)).toBe(100_100);
+    expect(corpo.data.map((venda) => venda.id)).toEqual(vendas.map((venda) => venda.id).reverse());
+  });
+
+  it("returns an error instead of a partial sales total when the bounded reader cannot finish", async () => {
+    auth("viewer");
+    const vendas = Array.from({ length: 1501 }, (_, i) => ({
+      id: String(i + 1).padStart(4, "0"), organization_id: ORG, lead_id: LEAD, valor_cents: 100,
+      data: "2026-11-20", created_at: "2026-11-20T12:00:00Z",
+    }));
+    montar(vendas, 300);
+
+    const res = await GET(new NextRequest(`http://localhost/api/v1/vendas?lead_id=${LEAD}`));
+    const corpo = await res.json();
+    expect(res.status).toBe(500);
+    expect(corpo.error.code).toBe("internal_error");
+    expect(corpo.data).toBeUndefined();
   });
 
   it("sem negócio nem contato: 422", async () => {

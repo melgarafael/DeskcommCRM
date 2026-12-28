@@ -1,5 +1,5 @@
 /**
- * O que a tela "App no celular" mostra, decidido de fatos do aparelho.
+ * O que a tela "Instalar o aplicativo" mostra, decidido de fatos do aparelho.
  *
  * Função pura de propósito: quem lê o navegador é o componente, depois de
  * montar (o servidor não sabe nada disto), e a regra fica testável sem DOM.

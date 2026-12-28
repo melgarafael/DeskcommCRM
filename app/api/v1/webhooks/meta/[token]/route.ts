@@ -29,6 +29,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { lerCorpoComTeto, TETO_DO_AVISO_DE_CANAL } from "@/lib/api/corpo-com-teto";
 import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
 import { appDaMeta } from "@/lib/channels/meta/app";
 import { avisarStatusDoModelo, desfechoDoAviso } from "@/lib/channels/meta/aviso-do-modelo";
@@ -102,7 +103,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   const session = await metaSessionByWebhookToken(token);
   if (!session) return fail("not_found", "unknown webhook token", 404, { requestId });
 
-  const rawBody = await req.text();
+  const lido = await lerCorpoComTeto(req, TETO_DO_AVISO_DE_CANAL, { requestId });
+  if (!lido.ok) return lido.response;
+  const rawBody = await lido.corpo.text();
   // Do mesmo lugar que o handshake: BANCO primeiro, `.env` como piso (0257). Sem
   // segredo nenhum configurado a verificação devolve `false` e a entrega morre em
   // 401 — que é o desfecho de hoje, e não um 500.

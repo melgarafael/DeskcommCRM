@@ -198,3 +198,46 @@ it("ressincroniza o webhook do canal social pela origem atual, sem desconectar",
     }),
   );
 });
+
+it("canal de comentários lê um vídeo do YouTube e pede a gravação na Inbox", async () => {
+  const conta = "a".repeat(24);
+  h.get.mockResolvedValue({
+    data: {
+      configured: true,
+      label: "Partner",
+      networks: [{ id: "youtube", label: "YouTube", inbox: false }],
+      accounts: [
+        {
+          id: conta,
+          platform: "youtube",
+          username: "@canal",
+          active: true,
+          inbox_supported: false,
+          comentarios_supported: true,
+          channel: {
+            id: "ch-youtube",
+            status: "WORKING",
+            display_name: "youtube · @canal",
+            canal_de_comentarios: true,
+            metadata: {},
+          },
+        },
+      ],
+      orphaned_channels: [],
+    },
+  });
+  h.post.mockResolvedValue({ data: { status: "lido", total: 2, novas: 1, duplicadas: 1 } });
+  mount();
+
+  const campo = await screen.findByLabelText("Link ou id do vídeo do YouTube");
+  fireEvent.change(campo, { target: { value: "https://youtu.be/dQw4w9WgXcQ" } });
+  fireEvent.click(screen.getByRole("button", { name: "Ler comentários do vídeo" }));
+
+  await vi.waitFor(() =>
+    expect(h.post).toHaveBeenCalledWith("/api/v1/channels/social", {
+      action: "comments",
+      account_id: conta,
+      video_id: "https://youtu.be/dQw4w9WgXcQ",
+    }),
+  );
+});

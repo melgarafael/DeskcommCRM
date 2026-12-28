@@ -30,6 +30,8 @@ function pedido(corpo: unknown): NextRequest {
 
 interface MundoOpts {
   failure?: "read-proposal" | "read-items" | "update" | "delete" | "insert";
+  /** Força a falha da troca atômica só na primeira chamada (para provar o retry). */
+  falhaSoNaPrimeira?: boolean;
   revisionAtual?: number;
   suporteReadOnly?: boolean;
   /** D10: proposta órfã — o negócio foi apagado (lead_id virou null). */
@@ -53,6 +55,10 @@ function montarMundoDeAplicar(opts: MundoOpts = {}) {
   const failed = { data: null, error: { message: "Database unavailable" } };
   const writes: string[] = [];
   const revisionAtual = opts.revisionAtual ?? 1;
+  const falhasDaTroca = new Set(["update", "delete", "insert"]);
+  let falhasRestantes = opts.failure && falhasDaTroca.has(opts.failure)
+    ? (opts.falhaSoNaPrimeira ? 1 : Number.POSITIVE_INFINITY)
+    : 0;
   let itemAtualizado: Record<string, unknown> | null = null;
   let propostaAtualizada: Record<string, unknown> | null = null;
 
@@ -81,6 +87,7 @@ function montarMundoDeAplicar(opts: MundoOpts = {}) {
 
   const proposta = {
     id: PROPOSAL_ID,
+    organization_id: ORG_ID,
     lead_id: opts.leadIdNulo ? null : LEAD_ID,
     contact_id: CONTACT_ID,
     titulo: "Proposta Teste",
@@ -89,10 +96,12 @@ function montarMundoDeAplicar(opts: MundoOpts = {}) {
     briefing_json: opts.briefingJson ?? null,
     status: "rascunho",
     revision: revisionAtual,
+    total_cents: 800000,
+    pricing_status: opts.pricingStatusInicial ?? "missing",
     moeda: opts.moedaDaProposta ?? "BRL",
   };
 
-  const itens = opts.itemDeCatalogo
+  let itens: Array<Record<string, unknown>> = opts.itemDeCatalogo
     ? [
         {
           id: "item-1",
@@ -117,6 +126,47 @@ function montarMundoDeAplicar(opts: MundoOpts = {}) {
       ];
 
   const supabase = {
+    rpc: async (nome: string, args: Record<string, unknown>) => {
+      if (nome !== "fn_proposta_substitui_itens") {
+        return { data: null, error: { message: `RPC inesperada: ${nome}` } };
+      }
+      writes.push("rpc");
+      if (falhasRestantes > 0) {
+        falhasRestantes -= 1;
+        return failed;
+      }
+      const pOrg = String(args.p_org);
+      const pProposal = String(args.p_proposal);
+      const pRevision = Number(args.p_revision);
+      if (
+        proposta.organization_id !== pOrg ||
+        proposta.id !== pProposal ||
+        Number(proposta.revision) !== pRevision ||
+        proposta.status !== "rascunho"
+      ) {
+        return { data: null, error: null };
+      }
+      const campos = (args.p_campos ?? {}) as Record<string, unknown>;
+      Object.assign(proposta, campos, {
+        total_cents: args.p_total_cents,
+        pricing_status: args.p_pricing_status,
+        revision: pRevision + 1,
+      });
+      propostaAtualizada = {
+        ...campos,
+        total_cents: args.p_total_cents,
+        pricing_status: args.p_pricing_status,
+        revision: proposta.revision,
+      };
+      const novos = ((args.p_itens ?? []) as Record<string, unknown>[]).map((linha) => ({
+        ...linha,
+        organization_id: pOrg,
+        proposal_id: pProposal,
+      }));
+      itens = novos;
+      itemAtualizado = novos[0] ?? null;
+      return { data: proposta.revision, error: null };
+    },
     from: (tabela: string) => {
       if (tabela === "crm_proposals") {
         return {
@@ -135,6 +185,7 @@ function montarMundoDeAplicar(opts: MundoOpts = {}) {
                     maybeSingle: async () => {
                       writes.push("update");
                       if (opts.failure === "update") return failed;
+                      Object.assign(proposta, patch);
                       propostaAtualizada = patch;
                       return {
                         data: { id: PROPOSAL_ID, revision: revisionAtual + 1 },
@@ -161,13 +212,16 @@ function montarMundoDeAplicar(opts: MundoOpts = {}) {
             eq: () => ({
               eq: async () => {
                 writes.push("delete");
-                return opts.failure === "delete" ? failed : { error: null };
+                if (opts.failure === "delete") return failed;
+                itens = [];
+                return { error: null };
               },
             }),
           }),
           insert: async (linhas: Record<string, unknown>[]) => {
             writes.push("insert");
             if (opts.failure === "insert") return failed;
+            itens = linhas;
             itemAtualizado = linhas.length > 0 ? (linhas[0] as Record<string, unknown>) : null;
             return { error: null };
           },
@@ -200,6 +254,12 @@ function montarMundoDeAplicar(opts: MundoOpts = {}) {
   return {
     writes,
     itemId: "item-1",
+    get proposta() {
+      return proposta;
+    },
+    get itens() {
+      return itens;
+    },
     get itemAtualizado() {
       return itemAtualizado;
     },
@@ -225,9 +285,9 @@ describe("POST /api/v1/proposals/[id]/assistant/apply", () => {
   it.each([
     { failure: "read-proposal", expectedWrites: [] },
     { failure: "read-items", expectedWrites: [] },
-    { failure: "update", expectedWrites: ["update"] },
-    { failure: "delete", expectedWrites: ["update", "delete"] },
-    { failure: "insert", expectedWrites: ["update", "delete", "insert"] },
+    { failure: "update", expectedWrites: ["rpc"] },
+    { failure: "delete", expectedWrites: ["rpc"] },
+    { failure: "insert", expectedWrites: ["rpc"] },
   ] as const)("stops on a $failure error without reporting a successful edit", async ({ failure, expectedWrites }) => {
     const world = montarMundoDeAplicar({ failure });
     vi.mocked(emitLeadActivity).mockClear();
@@ -254,6 +314,37 @@ describe("POST /api/v1/proposals/[id]/assistant/apply", () => {
     });
     expect(res.status).toBe(200);
     expect(mundo.gerarMudancasChamadoDeNovo).toBe(false);
+  });
+
+  it("falha forçada no INSERT dos itens preserva a proposta inteira e permite repetir a aplicação com a mesma revision", async () => {
+    const mundo = montarMundoDeAplicar({ failure: "insert", falhaSoNaPrimeira: true });
+    const itensAntes = mundo.itens.map((linha) => ({ ...linha }));
+    vi.mocked(emitLeadActivity).mockClear();
+    vi.mocked(audit).mockClear();
+
+    const primeira = await mundo.POST({
+      revision: 1,
+      mudancas: [
+        { tipo: "editar_item", item_id: mundo.itemId, campo: "preco_unitario_cents", de: 800000, para: 720000 },
+      ],
+    });
+    expect(primeira.status).toBe(500);
+    expect(mundo.proposta).toMatchObject({ revision: 1, total_cents: 800000, pricing_status: "missing" });
+    expect(mundo.propostaAtualizada).toBeNull();
+    expect(mundo.itens).toEqual(itensAntes);
+    expect(mundo.itemAtualizado).toBeNull();
+    expect(emitLeadActivity).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+
+    const segunda = await mundo.POST({
+      revision: 1,
+      mudancas: [
+        { tipo: "editar_item", item_id: mundo.itemId, campo: "preco_unitario_cents", de: 800000, para: 720000 },
+      ],
+    });
+    expect(segunda.status).toBe(200);
+    expect(mundo.proposta).toMatchObject({ revision: 2, total_cents: 720000, pricing_status: "manual" });
+    expect(mundo.itemAtualizado?.preco_unitario_cents).toBe(720000);
   });
 
   it("revision desatualizada: 409, nada aplicado", async () => {

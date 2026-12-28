@@ -1,7 +1,8 @@
 import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * Épico Operação Visível (F1) — PATCH: arquiva/reativa uma entrada de memória
- * da org (migration 0067). Filtro `organization_id` sempre (admin client
+ * da org (migration 0067) e decide a anotação pendente do agente (`proposed`):
+ * `active` aprova, `archived` descarta. Filtro `organization_id` sempre (admin client
  * bypassa RLS).
  *
  * Aceita sessão de navegador OU Bearer `dsk_…` com escopo `config:write`
@@ -17,6 +18,7 @@ import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { resolverAvisoSemPendentes } from "@/lib/ai/aviso-de-anotacao-pendente";
 
 export const dynamic = "force-dynamic";
 
@@ -85,7 +87,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   // escrita ficaria no rastro como se a entrada tivesse sido alvo.
   const { data: existente, error: erroLeitura } = await supabase
     .from("org_memory_entries")
-    .select("id")
+    .select("id, status")
     .eq("id", id)
     .eq("organization_id", authz.organizationId)
     .maybeSingle();
@@ -119,8 +121,16 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     resourceType: "org_memory_entries",
     resourceId: id,
     requestId,
-    metadata: { status: parsed.data.status ?? null, valid_until: parsed.data.valid_until ?? null },
+    metadata: {
+      status_anterior: existente.status ?? null,
+      status: parsed.data.status ?? null,
+      valid_until: parsed.data.valid_until ?? null,
+    },
   });
+
+  if (existente.status === "proposed" && parsed.data.status !== undefined) {
+    await resolverAvisoSemPendentes(supabase, authz.organizationId);
+  }
 
   return ok({ id: data.id, status: data.status, valid_until: data.valid_until }, { requestId });
 }

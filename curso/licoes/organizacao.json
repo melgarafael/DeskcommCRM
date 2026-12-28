@@ -436,7 +436,7 @@
         {
           "id": "p2",
           "titulo": "Completa ou Simplificada",
-          "texto": "Em \"Perfil de interface\", \"Completa\" mostra todas as áreas que o papel de cada pessoa permite. \"Simplificada\" deixa no menu só o dia a dia: Inbox, Agenda, Funis, Contatos e Tarefas, e Conexões para quem administra. Perfil, Segurança, Notificações e App no celular ficam sempre lá, e, para quem administra, também Equipe e Organização. Trocar de perfil desfaz a escolha feita área por área.",
+          "texto": "Em \"Perfil de interface\", \"Completa\" mostra todas as áreas que o papel de cada pessoa permite. \"Simplificada\" deixa no menu só o dia a dia: Inbox, Agenda, Funis, Contatos e Tarefas, e Conexões para quem administra. Perfil, Segurança, Notificações e Instalar o aplicativo ficam sempre lá, e, para quem administra, também Equipe e Organização. Trocar de perfil desfaz a escolha feita área por área.",
           "antes": [
             {
               "acao": "selecionar",

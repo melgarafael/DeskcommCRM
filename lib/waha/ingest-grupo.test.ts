@@ -198,7 +198,7 @@ describe("grupo LIGADO — a mensagem entra com o remetente e sem os efeitos da 
       body: "",
       type: "document",
       hasMedia: true,
-      media: { url: "https://waha.local/files/x.pdf", mimetype: "application/pdf", filename: "Tabela de exemplo.pdf" },
+      media: { url: "https://waha.local/api/files/default/x.pdf", mimetype: "application/pdf", filename: "Tabela de exemplo.pdf" },
     } as WahaPayload;
     await dispatchWahaEvent(b.admin as never, SESSION as never, envelope(documento), "req-1");
     const msg = b.inserts.find((i) => i.tabela === "messages")!.linha;

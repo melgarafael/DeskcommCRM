@@ -64,14 +64,14 @@ export function PersonDetailClient({ id }: { id: string }) {
 
   // Mesmos pisos das rotas (issue #3198): ligar telefone é `agent`
   // (PATCH contacts/:id/person); ligar empresa é `agent` (POST company-people, migration 9370);
-  // desligar segue `manager` (DELETE company-people e a RLS de company_people).
+  // desligar também é `agent` desde a migration 9740 (DELETE company-people e a RLS de company_people).
   const souAdminDaPlataforma = Boolean(user.is_platform_admin && !user.support);
   const podeLigarContato =
     souAdminDaPlataforma || Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent);
   const podeLigarEmpresa =
     souAdminDaPlataforma || Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent);
   const podeDesligarEmpresa =
-    souAdminDaPlataforma || Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager);
+    souAdminDaPlataforma || Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent);
 
   async function ligarEmpresa(empresa: Opcao) {
     const res = await fetch("/api/v1/company-people", {

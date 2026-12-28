@@ -59,6 +59,7 @@ ser fonte sem ninguém decidir isso.
 | `entrada-que-responde-antes.architecture.json` | a entrada do número oficial pelo provedor parceiro responde antes de processar — 11 peças, 14 arestas; o arquivo como caixa durável (sem a marca de aceita, 503), a ingestão no `after()` e no cron `webhook-replay` pela mesma função, e por que só mensagem nova entra por aqui |
 | `molde-de-ia.architecture.json` | molde de IA das empresas novas (migration 9096) — 17 peças, 23 arestas; a escolha em Recursos opcionais, a cópia por gatilho de `organizations` (o único ponto comum aos quatro caminhos de criação), o padrão decidido num lugar só (`fn_seed_org_llm_defaults`) e o laço de retorno: a auditoria da empresa nova aparece na página dela |
 | `mensagens-institucionais.architecture.json` | mensagens institucionais com `dispatch_mode = "institutional"` — escopo `messages:institutional`, bloqueio de `ai_agent`/`on_behalf`/`phone_number`, corte de conversa encerrada, preservação de fila/IA/relógios/unread no envio e nos ecos WAHA/Zernio, watchdog e selo visual na Inbox |
+| `canal-de-recados.architecture.json` | canal de recados — 19 peças, 29 arestas, 4 faixas; o arquivo assinado que a instalação busca (nunca empurrado), a régua única de quem vê, a busca só depois da estreia e com algum tipo ligado, e as **não-ligações declaradas** (nada volta para a equipe, sem cron, nenhum agente lê). Nasce dormente: sem chave embutida, nada é buscado |
 
 > **Esta tabela já apodreceu uma vez:** ela listava 8 mapas quando o disco tinha 9 — faltava
 > `indice-de-atrito`. Nenhum teste lê este README (o gate lê os `.json`), então mapa novo que
@@ -134,3 +135,10 @@ implementação, com a peça já meio pronta.
 ### Módulo opcional Hotelaria
 
 `hotelaria.architecture.json` liga o sistema do hotel (PMS, n8n) e a API ao webhook, aos adaptadores e ao tradutor, à `processarEntrega` (contato, reserva, negócio, recibo, avisos), ao `event_log` e ao motor de automações que fala com o hóspede pelo WhatsApp; e as leituras: painel do dia, bloco Hospedagem, ferramentas da IA e estadia no turno. Tudo atrás do módulo `hotelaria` (ADR-0002) e da chave da empresa. Guia em [Hotelaria — adaptadores](../integracao/hotelaria-adaptadores.md).
+
+## Regra de fronteira de imports de `lib/`
+
+[fronteira-de-imports-de-lib.md](fronteira-de-imports-de-lib.md) escreve a direção de dependência
+entre as pastas de primeiro nível de `lib/`: o núcleo não importa de pasta de módulo opcional
+(`MODULOS_OPCIONAIS`), salvo as exceções declaradas com motivo. A regra é vigiada por
+`tests/unit/fronteira-de-imports-de-lib.test.ts`, cujo baseline só encolhe.

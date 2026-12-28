@@ -26,12 +26,15 @@ import { containerDoWorker } from "../db/container-do-worker";
 
 const SQL = "select system_identifier::text from pg_control_system()";
 
+// Pelo `pg_controldata`, sem abrir sessão em banco nenhum. Com N workers, o
+// `postgres` dos OUTROS containers é recriado pelo setupFile deles a cada
+// arquivo, e um `psql -d postgres` ali cai no intervalo entre o drop e o create:
+// medido no ubuntu-latest com N=4 (#6613, run 50353062869), `database "postgres"
+// does not exist`. Conectar no template1 trocaria o erro de lado: segurar o
+// template1 faz falhar o `create database` sem template dos testes do vizinho.
 function peloContainer(container: string): string {
-  return execFileSync(
-    "docker",
-    ["exec", "-i", container, "psql", "-U", "postgres", "-d", "postgres", "-qtA", "-v", "ON_ERROR_STOP=1", "-c", SQL],
-    { encoding: "utf8" },
-  ).trim();
+  const saida = execFileSync("docker", ["exec", container, "pg_controldata"], { encoding: "utf8" });
+  return /^Database system identifier:\s*(\d+)$/m.exec(saida)?.[1] ?? "";
 }
 
 async function pelaPorta(porta: string): Promise<string> {
@@ -73,6 +76,7 @@ describe("harness — a porta do worker leva ao container do worker (#6010)", ()
       .filter((p) => p !== null && p.container !== container)
       .map((p) => peloContainer((p as { container: string }).container));
     expect(outros).toHaveLength(pares.length - 1);
+    expect(outros.every((o) => /^\d+$/.test(o))).toBe(true);
     expect(outros).not.toContain(meu);
   });
 });

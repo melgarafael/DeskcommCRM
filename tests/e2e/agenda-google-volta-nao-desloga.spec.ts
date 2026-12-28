@@ -136,7 +136,9 @@ test("voltar do consentimento não manda a pessoa para o /login", async ({ page,
     // E continua logada de verdade, não só na URL: a Agenda é rota protegida, e
     // renderizá-la já prova a sessão — mas asserto um elemento dela para o caso
     // de a página virar um shell vazio no futuro.
-    await expect(page.getByTestId("tela-agenda")).toBeVisible({ timeout: 20_000 });
+    // No `<main>`: a chegada aqui é redirecionamento, não `goto`, e escapa da
+    // espera da revelação — a cópia escondida do streaming (`S:N`) mora fora dele.
+    await expect(page.getByRole("main").getByTestId("tela-agenda")).toBeVisible({ timeout: 20_000 });
   } finally {
     await new Promise<void>((r) => servidor.close(() => r()));
   }

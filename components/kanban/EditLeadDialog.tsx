@@ -1,8 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
-import { toast } from "sonner";
-import { useActiveOrg } from "@/hooks/auth/AuthProvider";
+import { useState } from "react";
+import { useWatch } from "react-hook-form";
+import { useActiveOrg, useModulosLigados } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import {
   Dialog,
@@ -16,16 +15,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useEditLead } from "@/hooks/kanban/useUpdateLead";
 import type { Lead } from "@/lib/types/leads";
-import { updateLeadSchema, type UpdateLeadInput } from "@/lib/schemas/leads";
-import { MOEDA_PADRAO, formatCents, parseReaisToCents, simboloDaMoeda } from "@/lib/money";
+import { MOEDA_PADRAO, formatCents, simboloDaMoeda } from "@/lib/money";
 import { useVendasDoNegocio } from "@/hooks/vendas/useVendasRegistradas";
 import { ContactTagsEditor } from "@/components/inbox/ContactTagsEditor";
 import { useContact } from "@/hooks/contacts/useContact";
 import { useContactList } from "@/hooks/contacts/useContactList";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
-import { lerRecorrenciaDoFormulario } from "@/lib/leads/valor-recorrente";
+import { MODULO_FATURACAO_DO_NEGOCIO } from "@/lib/leads/faturacao";
+import { CamposDeFaturacao } from "./CamposDeFaturacao";
+import { useDealFieldsForm, type DealFormValues } from "./useDealFieldsForm";
 import { EcoDoValor } from "./EcoDoValor";
 
 /**
@@ -35,16 +34,6 @@ import { EcoDoValor } from "./EcoDoValor";
  * carregada na abertura do diálogo e DESFARIA em silêncio a etiqueta que a
  * pessoa acabou de criar no editor.
  */
-interface FormShape {
-  title: string;
-  description: string;
-  valueReais: string;
-  /** Mensalidade e duração do contrato (fatia 1 da #3602), em texto. */
-  valorRecorrenteReais: string;
-  recorrenciaMeses: string;
-  expected_close_date: string;
-}
-
 interface Props {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -52,23 +41,15 @@ interface Props {
   pipelineId: string;
 }
 
-function centsToReais(cents: number | null | undefined): string {
-  if (cents === null || cents === undefined) return "";
-  return (cents / 100).toFixed(2).replace(".", ",");
-}
-
-/** Duração em meses como texto (`null` = sem prazo, que é o campo vazio). */
-function mesesComoTexto(meses: number | null | undefined): string {
-  return meses === null || meses === undefined ? "" : String(meses);
-}
-
 export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) {
   const t = useT();
   const org = useActiveOrg();
+  // O portão da instalação (#6420, fatia 1): sem o módulo ligado, a seção de
+  // faturação não existe na tela — e a API também recusa os campos.
+  const faturacaoLigada = useModulosLigados().includes(MODULO_FATURACAO_DO_NEGOCIO);
   // A moeda do negócio JÁ GRAVADO vence: trocar a moeda da empresa não
   // reescreve o que nasceu antes, e o cartão e o dossiê mostram a persistida.
   const moedaDoValor = lead.currency ?? org?.currency ?? MOEDA_PADRAO;
-  const edit = useEditLead(pipelineId);
   /**
    * O CONTATO DO NEGÓCIO JÁ CRIADO (fatia S3 da #852). O `contact_id` sempre
    * esteve no `updateLeadSchema`, mas nenhuma tela mandava: negócio que nasceu
@@ -76,7 +57,6 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
    * entre os contatos que JÁ EXISTEM (a busca de `GET /api/v1/contacts`); este
    * fluxo não cria contato, para não duplicar a régua de telefone do cadastro.
    */
-  const [contactId, setContactId] = useState<string | null>(lead.contact_id ?? null);
   // Com venda registrada, o Valor é derivado da soma das vendas pelo banco
   // (migration 9450); o diálogo mostra a soma em leitura e não reenvia `value_cents`.
   const { data: vendas } = useVendasDoNegocio(lead.id);
@@ -90,104 +70,12 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
         )
       : (lead.value_cents ?? 0);
 
-  const form = useForm<FormShape>({
-    defaultValues: {
-      title: lead.title,
-      description: lead.description ?? "",
-      valueReais: centsToReais(lead.value_cents),
-      valorRecorrenteReais: centsToReais(lead.recurring_value_cents),
-      recorrenciaMeses: mesesComoTexto(lead.recurring_months),
-      expected_close_date: lead.expected_close_date ?? "",
-    },
-  });
+  const { form, save, isPending, faturacao, setFaturacao } = useDealFieldsForm(lead, pipelineId, moedaDoValor, valorPelasVendas, open);
+  const contactId = useWatch({ control: form.control, name: "contactId" });
 
-  useEffect(() => {
-    if (open) {
-      form.reset({
-        title: lead.title,
-        description: lead.description ?? "",
-        valueReais: centsToReais(lead.value_cents),
-        valorRecorrenteReais: centsToReais(lead.recurring_value_cents),
-        recorrenciaMeses: mesesComoTexto(lead.recurring_months),
-        expected_close_date: lead.expected_close_date ?? "",
-      });
-      // A escolha também volta ao que está GRAVADO: abrir outro negócio no
-      // mesmo diálogo não pode herdar o contato do anterior.
-      setContactId(lead.contact_id ?? null);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, lead.id]);
-
-  async function onSubmit(values: FormShape) {
-    let valueCents: number | null = null;
-    if (!valorPelasVendas) {
-      const reais = values.valueReais.trim();
-      if (reais.length > 0) {
-        // A MESMA moeda que o rótulo do campo mostra ao lado («Valor ($)»): é ela
-        // que decide se a vírgula é decimal ou separador de milhar (#3331).
-        valueCents = parseReaisToCents(reais, moedaDoValor);
-        if (valueCents === null) {
-          form.setError("valueReais", { message: t("Valor inválido") });
-          return;
-        }
-      }
-    }
-
-    // O RECORRENTE vai SEMPRE neste formulário, como o valor único: o diálogo
-    // manda o formulário inteiro, e é isso que faz apagar o campo LIMPAR a
-    // mensalidade (o `null` explícito é o "não tem mais"). A leitura é a régua
-    // compartilhada com a criação e com o dossiê.
-    // Apagar a mensalidade de um negócio que a TINHA leva a duração junto: é a
-    // regra 1 do trio, a mesma do servidor (`recorrenciaParaGravar`). Duração
-    // digitada num negócio que nunca teve mensalidade segue sendo recusa.
-    const apagouAMensalidade =
-      lead.recurring_value_cents != null && values.valorRecorrenteReais.trim() === "";
-    const leitura = lerRecorrenciaDoFormulario(
-      values.valorRecorrenteReais,
-      apagouAMensalidade ? "" : values.recorrenciaMeses,
-      moedaDoValor,
-    );
-    if (!leitura.ok) {
-      form.setError(leitura.campo === "valor" ? "valorRecorrenteReais" : "recorrenciaMeses", {
-        message:
-          leitura.motivo === "valor_invalido"
-            ? t("Valor inválido")
-            : leitura.motivo === "duracao_invalida"
-              ? t("Duração inválida")
-              : t("Informe a mensalidade para usar a duração"),
-      });
-      return;
-    }
-
-    const patch: Record<string, unknown> = {
-      title: values.title.trim(),
-      description: values.description.trim() ? values.description.trim() : null,
-      // Com venda registrada, o valor é do banco (a soma): o diálogo não o reescreve.
-      ...(valorPelasVendas ? {} : { value_cents: valueCents }),
-      ...leitura.trio,
-      expected_close_date: values.expected_close_date || null,
-    };
-    // Só quando MUDOU: reenviar o contato de sempre faria o PATCH parecer uma
-    // troca a cada salvamento.
-    if (contactId !== (lead.contact_id ?? null)) patch.contact_id = contactId;
-
-    const parsed = updateLeadSchema.safeParse(patch);
-    if (!parsed.success) {
-      const first = parsed.error.issues[0];
-      toast.error(first?.message ?? t("Dados inválidos"));
-      return;
-    }
-
-    try {
-      await edit.mutateAsync({
-        leadId: lead.id,
-        patch: parsed.data as UpdateLeadInput,
-      });
-      toast.success(t("Negócio atualizado"));
-      onOpenChange(false);
-    } catch {
-      // toast already shown
-    }
+  async function onSubmit(values: DealFormValues) {
+    const result = await save(values);
+    if (result && !result.hasDraft) onOpenChange(false);
   }
 
   return (
@@ -210,7 +98,7 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
 
           {/* O CONTATO acima dos outros campos: é ele que decide se a IA e o
               WhatsApp têm para quem falar; o resto é o valor do negócio. */}
-          <ContatoDoNegocioEscolhido contactId={contactId} onEscolher={setContactId} />
+          <ContatoDoNegocioEscolhido contactId={contactId} onEscolher={(id) => form.setValue("contactId", id)} />
 
           <div className="space-y-2">
             <Label htmlFor="description">{t("Descrição")}</Label>
@@ -306,6 +194,8 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
             </div>
           </div>
 
+          {faturacaoLigada && <CamposDeFaturacao valores={faturacao} onChange={setFaturacao} />}
+
           <div className="space-y-2">
             {/* A etiqueta do NEGÓCIO (#2979): o MESMO editor do Inbox, gravando
                 na OUTRA caixa — `crm_leads.tags` por `PATCH /api/v1/leads/{id}`,
@@ -327,12 +217,12 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
               type="button"
               variant="ghost"
               onClick={() => onOpenChange(false)}
-              disabled={edit.isPending}
+              disabled={isPending}
             >
               {t("Cancelar")}
             </Button>
-            <Button type="submit" disabled={edit.isPending}>
-              {edit.isPending ? t("Salvando…") : t("Salvar")}
+            <Button type="submit" disabled={isPending}>
+              {isPending ? t("Salvando…") : t("Salvar")}
             </Button>
           </DialogFooter>
         </form>

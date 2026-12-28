@@ -15,8 +15,14 @@ import {
   type ChannelProvider,
   type ChannelSessionRef,
 } from "@/lib/channels";
+import { mensagemForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { aplicarAssinatura, configAssinatura, linhaDeAssinatura } from "@/lib/messaging/assinatura";
+import {
+  aplicarAssinatura,
+  configAssinatura,
+  enviadaSemAssinatura,
+  linhaDeAssinatura,
+} from "@/lib/messaging/assinatura";
 import { lerMencoesDeGrupo, textoComMencoesResolvidas } from "@/lib/messaging/mencoes-de-grupo";
 import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
 import { createClient } from "@/lib/supabase/server";
@@ -44,6 +50,13 @@ async function alterar(req: NextRequest, ctx: Ctx, acao: "edit" | "revoke"): Pro
   }
 
   const supabase = await createClient();
+  const foraDoAlcance = await mensagemForaDoAlcance(
+    supabase,
+    { organizationId: authz.org.orgId, actor: { type: "user", id: authz.user.id } },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
   const { data: message, error: messageError } = await supabase.from("messages")
     .select("id, organization_id, conversation_id, channel_session_id, external_id, direction, type, status, body, metadata, sent_via, sent_by_user_id, sent_at, revoked_at")
     .eq("id", id).eq("organization_id", authz.org.orgId).maybeSingle();
@@ -121,9 +134,11 @@ async function alterar(req: NextRequest, ctx: Ctx, acao: "edit" | "revoke"): Pro
   // INTEIRO no WhatsApp: mandar só o novo apagava o nome de quem escreveu —
   // em grupo, a única pista de quem da equipe falou. Só a mensagem digitada
   // por um humano no CRM (`sent_via='user'`) foi assinada como humano; a
-  // configuração lida é a de agora, como no envio.
+  // configuração lida é a de agora, como no envio. A exceção é a mensagem que
+  // o atendente mandou SEM assinatura (#6541, marca no `metadata`): corrigida,
+  // ela continua sem — o cupom editado não ganha o nome na frente.
   const textoDoCanal = async (texto: string): Promise<string> => {
-    if (message.sent_via !== "user") return texto;
+    if (message.sent_via !== "user" || enviadaSemAssinatura(message.metadata)) return texto;
     const { data: org } = await supabase.from("organizations").select("settings")
       .eq("id", authz.org.orgId).maybeSingle();
     const config = configAssinatura(org?.settings);

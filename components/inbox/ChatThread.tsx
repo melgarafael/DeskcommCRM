@@ -37,6 +37,8 @@ interface Props {
   onFalhaDaLeitura?: (err: unknown) => void;
   searchTerm?: string;
   provider?: string | null;
+  /** O instante da tela (#6512), do layout; ausente = relógio local. */
+  agora?: Date;
   /** Escolher uma mensagem para responder. Sobe até o composer. */
   onResponder?: (m: Message) => void;
   /** Escolher uma mensagem para encaminhar a outra conversa (#2835). */
@@ -122,6 +124,7 @@ export function ChatThread({
   contatoRecusaEnvio = false,
   searchTerm = "",
   soNaCaixa = false,
+  agora,
 }: Props) {
   const localeDaData = useLocaleDeData();
   const t = useT();
@@ -421,7 +424,7 @@ export function ChatThread({
         {groups.map((g) => (
           <div key={g.key} className="space-y-1">
             <div className="sticky top-0 z-10 flex justify-center py-1">
-              <span className="rounded-full bg-background/80 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground backdrop-blur">
+              <span className="rounded-full bg-background/80 px-2.5 py-0.5 text-xs font-medium text-muted-foreground backdrop-blur">
                 {dayLabel(g.date, t, localeDaData)}
               </span>
             </div>
@@ -459,6 +462,7 @@ export function ChatThread({
                 <MessageBubble
                   key={`msg-${item.data.id}`}
                   message={item.data}
+                  agora={agora}
                   searchMatch={resultados.has(item.data.id)}
                   debugCitations={debugCitations}
                   destacada={citadaDestacada === item.data.id}

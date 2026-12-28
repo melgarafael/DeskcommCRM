@@ -25,9 +25,11 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { roleAtLeast } from "@/lib/auth/types";
 import { estadoDaJanela } from "@/lib/channels/janela";
+import { mensagemForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { mencoesDoReenvio } from "@/lib/grupos/mencao-no-envio";
+import { enviadaSemAssinatura } from "@/lib/messaging/assinatura";
 import { nomeOriginalDaMensagem } from "@/lib/messaging/media/nome-de-arquivo";
 import { reenvioDaMensagem } from "@/lib/messaging/reenvio";
 import type { SendMessageInput } from "@/lib/schemas";
@@ -74,6 +76,13 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   }
 
   const supabase = await createClient();
+  const foraDoAlcance = await mensagemForaDoAlcance(
+    supabase,
+    { organizationId: orgId, actor: { type: "user", id: authz.user.id } },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
   const { data: lida, error: erroDaLeitura } = await supabase.from("messages").select(COLUNAS)
     .eq("id", id).eq("organization_id", orgId).maybeSingle();
   if (erroDaLeitura) return fail("internal_error", t("Erro ao buscar mensagem."), 500, { requestId });
@@ -138,6 +147,9 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     // As pessoas marcadas no grupo (#5879), lidas da própria linha: sem isto o
     // reenvio sairia com `@<número>` solto no texto e ninguém seria notificado.
     ...mencoesDoReenvio(lida.metadata),
+    // A mensagem que o atendente mandou sem assinatura (#6541) sai de novo sem
+    // ela: o handler assinaria o reenvio pela configuração da organização.
+    ...(enviadaSemAssinatura(lida.metadata) ? { sem_assinatura: true } : {}),
   };
 
   let message;
@@ -148,6 +160,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       requestId,
       idioma: authz.user.idioma,
       internalMessageId: id,
+      linhaJaTravada: true,
     }, input);
   } catch (err) {
     // Recusa ANTES de tocar na linha (contato bloqueado, pessoal, citação de

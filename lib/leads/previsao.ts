@@ -46,6 +46,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ApiError } from "@/lib/api/types";
+import { apenasComerciais } from "@/lib/leads/elegibilidade-comercial";
 import { PERIODICIDADE_PADRAO } from "@/lib/leads/valor-recorrente";
 import { dataIsoNoFuso, fusoDaOrganizacao } from "@/lib/propostas/data-no-fuso";
 import { lerPaginado } from "@/lib/supabase/pagina";
@@ -81,6 +82,8 @@ export interface LeadDaPrevisao {
   recurring_months?: number | null;
   /** De `crm_lead_scores`, quando a fonte é `ia_quando_houver`. 0–100. */
   ai_probability?: number | null;
+  /** #4191: quando a equipe marcou o negócio como NÃO comercial. `null` ou ausente é comercial. */
+  nao_comercial_em?: string | null;
 }
 
 /**
@@ -300,7 +303,9 @@ export function previsao(
   const semProbabilidade = new Map<string, Balde>();
   const recorrenciaNaoMensal = new Map<string, RecorrenciaForaDoMes>();
 
-  for (const lead of leadsAbertos) {
+  // #4191: marcar como não comercial não muda `status`, então o negócio chega aqui
+  // aberto. O corte vem antes de todos os baldes, com a mesma regra do funil.
+  for (const lead of apenasComerciais(leadsAbertos)) {
     if (lead.status !== "open") continue;
 
     const moeda = moedaDe(lead);
@@ -466,7 +471,7 @@ export async function carregarPrevisao(
         .from("crm_leads")
         .select<string, LeadDaPrevisao>(
           "id, stage_id, status, value_cents, currency, expected_close_date, " +
-            "recurring_value_cents, recurring_period, recurring_months",
+            "recurring_value_cents, recurring_period, recurring_months, nao_comercial_em",
           contar ? { count: "exact" } : undefined,
         )
         .eq("organization_id", organizationId)

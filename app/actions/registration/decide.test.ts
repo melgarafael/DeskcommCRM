@@ -82,6 +82,7 @@ describe("decideRegistrationRequest", () => {
     expect(usuario.id).toBe(PEDIDO.user_id);
     expect(usuario.user_metadata?.org_name).toBe("Clínica Boa Vista");
     expect(opcoes?.source).toBe("signup");
+    expect(opcoes?.aprovadoPelaInstalacao).toBe(true);
     expect(atualizacao).toHaveBeenCalledWith(expect.objectContaining({ status: "approved" }));
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({

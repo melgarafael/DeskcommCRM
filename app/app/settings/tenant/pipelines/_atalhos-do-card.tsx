@@ -70,6 +70,8 @@ function fraseDaRecusa(recusa: RecusaDoModelo, t: Tradutor): string {
       return t("Depois do esquema, escreva // e o endereço.");
     case "marcador_no_dominio":
       return t("O domínio tem de ser fixo: use marcadores só depois da primeira /.");
+    case "dominio_sem_ponto":
+      return t("Informe um domínio completo, com ponto (ex.: pedidos.empresa.com).");
   }
   // Inalcançável: o switch cobre a união inteira. Existe para o dia em que um
   // código novo entrar em `RecusaDoModelo` sem frase — aí o TypeScript acusa

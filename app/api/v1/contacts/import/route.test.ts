@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pedidoComTamanho } from "@/tests/helpers/pedido-com-tamanho";
 
@@ -212,6 +213,22 @@ describe("contact lookup failures before import", () => {
 });
 
 describe("POST /api/v1/contacts/import — desfecho por linha", () => {
+  it("rejects an unclosed field before inserting any contacts", async () => {
+    const db = banco();
+    const form = new FormData();
+    const csv = 'nome,telefone,obs\nAna,11999990001,ok\nBia,11999990002,"texto\nLeo,11999990003,ok';
+    form.set("file", new File([csv], "contacts.csv", { type: "text/csv" }));
+    const response = await POST(await pedidoComTamanho("http://localhost/api/v1/contacts/import", {
+      method: "POST",
+      body: form,
+    }));
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: { code: "validation_failed" } });
+    expect(db.tentativas).toHaveLength(0);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
   it.each([
     { caso: "telefone", linhas: [`Ana,${PHONE},`, `Ana,${PHONE},`, `Ana,${PHONE},`] },
     { caso: "e-mail sem telefone e sem distinguir maiúsculas", linhas: [
@@ -424,9 +441,14 @@ describe("POST /api/v1/contacts/import — a planilha segue o PAÍS da organiza�
     expect(status).toBe(200);
     expect(corpo.data).toEqual({ total_linhas: 1, imported: 1, skipped_duplicates: 0, errors: [] });
     // O documento não é gravado em claro: o que prova o valor (e a normalização
-    // do país) é o hash — `hashCpf("123456789XI000")`, com o valor já em
-    // maiúsculas e sem o que não é dígito nem letra.
-    expect(db.tentativas[0]).toMatchObject({ cpf_hash: hashCpf("123456789XI000") });
+    // do país) é o texto que vai à cifra e o hash dele, com o valor já em
+    // maiúsculas e sem o que não é dígito nem letra. Este teste afirmava
+    // `hashCpf("123456789XI000")`, que é o hash de `123456789000`: as letras
+    // sumiam e o teste não via (#5285).
+    expect(db.rpc).toHaveBeenCalledWith("encrypt_cpf", { p_plaintext: "123456789XI000" });
+    expect(db.tentativas[0]).toMatchObject({
+      cpf_hash: createHash("sha256").update("123456789XI000").digest("hex"),
+    });
     expect(db.rpc).toHaveBeenCalledWith("emit_event", expect.objectContaining({
       p_payload: expect.objectContaining({ has_cpf: true }),
     }));

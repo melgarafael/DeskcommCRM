@@ -14,11 +14,16 @@
  */
 
 import type { NextRequest, NextResponse } from "next/server";
+import { lerCorpoComTeto, TETO_DO_AVISO } from "@/lib/api/corpo-com-teto";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { slugToEvent } from "@/lib/nuvemshop/config";
 import { verifyHmac } from "@/lib/nuvemshop/oauth";
+import {
+  lojaEmMaisDeUmaEmpresa,
+  recusarLojaEmMaisDeUmaEmpresa,
+} from "@/lib/nuvemshop/loja-em-varias-empresas";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -49,7 +54,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return fail("not_found", `unknown nuvemshop event slug: ${slug}`, 404);
   }
 
-  const rawBody = await req.text();
+  const lido = await lerCorpoComTeto(req, TETO_DO_AVISO, {});
+  if (!lido.ok) return lido.response;
+  const rawBody = await lido.corpo.text();
   let body: NuvemshopPayload;
   try {
     body = JSON.parse(rawBody) as NuvemshopPayload;
@@ -72,6 +79,14 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     .eq("store_metadata->>store_id", storeId)
     .maybeSingle();
 
+  if (lojaEmMaisDeUmaEmpresa(lookupErr)) {
+    return recusarLojaEmMaisDeUmaEmpresa(
+      rawBody,
+      req.headers.get("x-linkedstore-hmac-sha256"),
+      storeId,
+      event,
+    );
+  }
   if (lookupErr || !integration) {
     // No tenant matches — could be a stale subscription or test ping. We
     // intentionally return 200 so Nuvemshop stops retrying, but log silently.
@@ -107,8 +122,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
 
   const externalId = externalIdFor(event, body);
 
-  // Idempotent log insert. webhook_events_log doesn't have a unique constraint
-  // on (provider, external_id) yet, so we manually check for an existing row.
+  // Idempotent log insert. The manual pre-check avoids relying on the insert
+  // failing; the partial unique index `uniq_webhook_events_log_nuvemshop`
+  // (migration 9763) is what guards the race between simultaneous deliveries.
   const { data: existing } = await admin
     .from("webhook_events_log")
     .select("id")
@@ -145,6 +161,12 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   });
 
   if (insertErr) {
+    // 23505 = corrida entre duas entregas simultâneas: o índice parcial cravou
+    // a primeira e esta é a duplicata — ack, não 500 (o Nuvemshop reentregaria
+    // por mais 48h).
+    if ((insertErr as { code?: string }).code === "23505") {
+      return ok({ accepted: true, idempotent: true });
+    }
     // Don't block on log insert failures — still emit the event.
     console.error("[nuvemshop.webhook] webhook_events_log insert failed", insertErr.message);
   }

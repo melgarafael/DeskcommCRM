@@ -27,6 +27,7 @@
  *    contra o `status: "open"` que o handler grava).
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import { criarClienteAdminFalso } from "@/tests/unit/helpers/cliente-admin-falso";
 import { pedidoComTamanho } from "@/tests/helpers/pedido-com-tamanho";
 
 import { ApiError } from "@/lib/api/types";
@@ -69,7 +70,7 @@ function fazerSupabase(existente: { id: string } | null) {
   const inseridos: Record<string, unknown>[] = [];
   const from = (tabela: string) => {
     const elo: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "in", "limit", "order"]) elo[m] = () => elo;
+    for (const m of ["select", "eq", "in", "is", "limit", "order"]) elo[m] = () => elo;
     elo.insert = (linha: Record<string, unknown>) => {
       if (tabela === "contacts") inseridos.push(linha);
       return elo;
@@ -131,7 +132,7 @@ function fazerSupabaseComEtapas(etapas: EtapaDoFunil[]) {
     let ordenadaPor: string | null = null;
     let teto = Number.POSITIVE_INFINITY;
     const elo: Record<string, unknown> = {};
-    for (const m of ["select", "in"]) elo[m] = () => elo;
+    for (const m of ["select", "in", "is"]) elo[m] = () => elo;
     elo.eq = (coluna: string, valor: unknown) => {
       filtros.push([coluna, valor]);
       return elo;
@@ -282,6 +283,27 @@ describe("POST /api/v1/leads/import", () => {
     );
 
     expect(espiao.inseridos).toHaveLength(1);
+  });
+
+  it("links a merged number to the live owner of the extra phone", async () => {
+    const phone = "+5511988887777";
+    const db = criarClienteAdminFalso({
+      orgDona: ORG,
+      linhas: {
+        contacts: [
+          { id: "merged", organization_id: ORG, phone_number: phone, is_merged_into: "owner" },
+          { id: "owner", organization_id: ORG, phone_number: "+5511977776666", is_merged_into: null },
+        ],
+        contact_phones: [{ organization_id: ORG, phone_number: phone, contact_id: "owner" }],
+      },
+    });
+    vi.mocked(createClient).mockResolvedValue(db.cliente as never);
+    const { POST } = await import("@/app/api/v1/leads/import/route");
+
+    const res = await POST(await pedido("nome,telefone\nVenda,11988887777"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ data: { criados: 1, contatos_criados: 0, erros: [] } });
+    expect(vi.mocked(createLeadHandler).mock.calls[0]![2]).toMatchObject({ contact_id: "owner" });
   });
 
   it("contato que já existe é REUSADO, não duplicado", async () => {

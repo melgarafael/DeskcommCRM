@@ -327,7 +327,10 @@ ${rodapeTexto}`;
           },
         })
         .eq("id", request.id)
-        .eq("organization_id", request.organization_id); // programmatic filter — never from body
+        .eq("organization_id", request.organization_id) // programmatic filter — never from body
+        // O payload acima é o lido: se o worker fechou o pedido nesse meio-tempo
+        // (e tirou dele o contato do titular), nenhuma linha casa e nada é regravado.
+        .eq("status", request.status);
     }
   } catch (err) {
     console.warn("[lgpd-sla-alarm] failed to update last_alarm_at", err);

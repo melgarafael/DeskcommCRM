@@ -27,6 +27,10 @@ describe("isPublicPath", () => {
     expect(isPublicPath("/api/v1/system/update")).toBe(false);
   });
 
+  it("não libera a rota da versão do código (aviso de versão nova exige sessão)", () => {
+    expect(isPublicPath("/api/v1/system/versao-em-execucao")).toBe(false);
+  });
+
   it("não libera a rota de estado da versão (exige sessão)", () => {
     expect(isPublicPath("/api/v1/system/version")).toBe(false);
   });

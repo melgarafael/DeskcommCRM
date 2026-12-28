@@ -25,7 +25,7 @@ export default async function OperacaoPage({ searchParams }: { searchParams: Pro
   const { dia } = await searchParams;
   const t = (texto: string) => traduzir(texto, user.idioma);
 
-  const r = await lerOperacaoDaSessao(activeOrg.orgId, dia ?? null);
+  const r = await lerOperacaoDaSessao(activeOrg.orgId, user.id, dia ?? null);
   if (!r.ok) redirect("/app/operacao");
 
   const podeGerar = ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager;

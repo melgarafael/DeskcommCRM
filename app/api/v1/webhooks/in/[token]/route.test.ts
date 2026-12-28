@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -561,6 +563,254 @@ describe("captação passa `manterForaDaLista` nas três escritas (#3508)", () =
 
     expect(h.atualizarLead).toHaveBeenCalledTimes(1);
     expect(h.atualizarLead.mock.calls[0]?.[4]).toEqual({ manterForaDaLista: true });
+  });
+});
+
+/**
+ * #4901 — a COMPRA APROVADA do Hotmart move o card aberto do comprador.
+ *
+ * O aviso 2.0.0 traz o comprador em `data.buyer`, dois níveis abaixo da raiz, e
+ * o mapeador genérico só olha chave de topo: até aqui a rota devolvia 400
+ * `sem_campo_mapeavel` e a compra não alcançava contato nenhum. O leitor
+ * dedicado (`lib/webhooks/hotmart.ts`, com teste próprio) resolve a identidade;
+ * este bloco guarda o CAMINHO COMPLETO na rota — a compra casa o contato pelo
+ * telefone composto (DDD do `checkout_phone_code`), adota o card aberto do
+ * contato no funil (#3101) e o leva para a etapa da fonte, que é a de ganho.
+ *
+ * O corpo é o MESMO fixture do teste do leitor: se um dos dois mudar sozinho, o
+ * outro reprova.
+ */
+const COMPRA_DO_HOTMART = JSON.parse(
+  readFileSync("tests/fixtures/webhooks/hotmart-compra-aprovada.json", "utf8"),
+) as Record<string, unknown>;
+
+describe("compra aprovada do Hotmart (#4901)", () => {
+  it("⭐ casa o contato pelo telefone do bloco e move o card aberto para a etapa da fonte", async () => {
+    // A fonte da loja aponta para a etapa de GANHO do funil: é para ela que a
+    // compra aprovada leva o card que a conversa abriu.
+    m.fonte = { ...FONTE, default_stage_id: "stage-2" };
+
+    const res = await enviar(COMPRA_DO_HOTMART);
+
+    expect(
+      h.criarLead,
+      "a compra abriu um SEGUNDO card: o comprador já tinha o card da conversa aberto no funil",
+    ).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { lead_id: CARD_DA_CONVERSA } });
+
+    // O contato foi procurado pelo telefone COMPOSTO (`checkout_phone_code` +
+    // `checkout_phone`) — sem isso a compra de um comprador brasileiro não casa
+    // com o contato que a conversa criou.
+    const buscaPorTelefone = h.banco.cadeias.find(
+      (c) =>
+        c.tabela === "contacts" &&
+        operacao(c) === "select" &&
+        (valorDoFiltro(c, "in", "phone_number") as unknown[] | undefined)?.includes(
+          "+5531999999999",
+        ),
+    );
+    expect(
+      buscaPorTelefone,
+      "o telefone do bloco `data.buyer` não chegou à busca de contato",
+    ).toBeDefined();
+
+    // O dado da compra entra no card que já existe — e o TÍTULO que a equipe
+    // deu ao card da conversa fica: o nome do comprador não o substitui.
+    expect(h.atualizarLead.mock.calls[0]?.[2]).toBe(CARD_DA_CONVERSA);
+    expect(
+      (h.atualizarLead.mock.calls[0]?.[3] as Record<string, unknown>).title,
+      "a compra aprovada trocou o título do card reaproveitado pelo nome do comprador",
+    ).toBeUndefined();
+    expect(h.atualizarLead.mock.calls[0]?.[3]).toEqual({
+      custom_fields: {
+        hotmart_event: "PURCHASE_APPROVED",
+        hotmart_transaction: "HP00000000000001",
+        hotmart_status: "APPROVED",
+        hotmart_produto: "Curso de Exemplo",
+        hotmart_oferta: "n82b9jqz",
+        hotmart_preco: "150.6",
+        hotmart_moeda: "BRL",
+      },
+    });
+
+    // E o card vai para a etapa de ganho da fonte.
+    expect(h.moverLead.mock.calls[0]?.[2]).toBe(CARD_DA_CONVERSA);
+    expect(h.moverLead.mock.calls[0]?.[3]).toEqual({ to_stage_id: "stage-2" });
+    expect(desfecho()).toBe("atualizado");
+  });
+
+  it("⭐ carga sem o bloco `buyer`: recusa limpa (`sem_campo_mapeavel`), sem card e sem erro", async () => {
+    const semComprador = JSON.parse(JSON.stringify(COMPRA_DO_HOTMART)) as Record<string, unknown>;
+    delete (semComprador.data as Record<string, unknown>).buyer;
+
+    const res = await enviar(semComprador);
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: { message: "Nenhum campo mapeável (nome/telefone/email)." },
+    });
+    expect(h.criarLead).not.toHaveBeenCalled();
+    expect(h.atualizarLead).not.toHaveBeenCalled();
+    const chamadas = h.registrar.mock.calls as unknown as Array<[unknown, { rejectReason?: string }]>;
+    expect(chamadas.at(-1)?.[1]?.rejectReason).toBe("sem_campo_mapeavel");
+  });
+
+  /** O mesmo aviso, com outro evento e o status que o Hotmart manda junto. */
+  const eventoDoHotmart = (evento: string, status: string): Record<string, unknown> => {
+    const corpo = JSON.parse(JSON.stringify(COMPRA_DO_HOTMART)) as Record<string, unknown>;
+    corpo.event = evento;
+    ((corpo.data as Record<string, unknown>).purchase as Record<string, unknown>).status = status;
+    return corpo;
+  };
+
+  /** Algum INSERT em `contacts` ou `crm_leads` — o que um evento que não é venda não pode fazer. */
+  const inserts = () =>
+    h.banco.cadeias.filter(
+      (c) => (c.tabela === "contacts" || c.tabela === "crm_leads") && operacao(c) === "insert",
+    );
+
+  it("⭐ PURCHASE_REFUNDED no card aberto: atualiza só os campos hotmart_*, a etapa não muda", async () => {
+    // A fonte aponta para a etapa de ganho: se o reembolso movesse o card, ele
+    // iria para `stage-2`.
+    m.fonte = { ...FONTE, default_stage_id: "stage-2" };
+
+    const res = await enviar(eventoDoHotmart("PURCHASE_REFUNDED", "REFUNDED"));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { lead_id: CARD_DA_CONVERSA } });
+    expect(h.moverLead, "o reembolso moveu o card para a etapa da fonte").not.toHaveBeenCalled();
+    expect(h.criarLead).not.toHaveBeenCalled();
+    expect(inserts()).toHaveLength(0);
+    // Nem o `external_id` da transação é carimbado: senão a compra aprovada da
+    // mesma transação cairia no reenvio, que não move etapa.
+    expect(carimbos()).toHaveLength(0);
+    expect(h.atualizarLead).toHaveBeenCalledTimes(1);
+    expect(h.atualizarLead.mock.calls[0]?.[2]).toBe(CARD_DA_CONVERSA);
+    // Sem título: só os campos da compra.
+    expect(h.atualizarLead.mock.calls[0]?.[3]).toEqual({
+      custom_fields: {
+        hotmart_event: "PURCHASE_REFUNDED",
+        hotmart_transaction: "HP00000000000001",
+        hotmart_status: "REFUNDED",
+        hotmart_produto: "Curso de Exemplo",
+        hotmart_oferta: "n82b9jqz",
+        hotmart_preco: "150.6",
+        hotmart_moeda: "BRL",
+      },
+    });
+    expect(desfecho()).toBe("atualizado");
+  });
+
+  it("⭐ PURCHASE_REFUNDED da transação já carimbada (reenvio): só o status muda, a etapa não", async () => {
+    m.fonte = { ...FONTE, update_existing_lead_on_capture: true, default_stage_id: "stage-1" };
+    m.porExternalId = {
+      id: "lead-da-compra",
+      contact_id: "contato-1",
+      title: "Nome Antigo",
+      custom_fields: { hotmart_event: "PURCHASE_APPROVED", hotmart_status: "APPROVED" },
+      pipeline_id: "pipe-1",
+      stage_id: "stage-2",
+      source: "webhook",
+      webhook_source_id: "fonte-1",
+      external_id: "hotmart:HP00000000000001",
+    };
+
+    const res = await enviar(eventoDoHotmart("PURCHASE_REFUNDED", "REFUNDED"));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { lead_id: "lead-da-compra" } });
+    expect(h.moverLead).not.toHaveBeenCalled();
+    expect(h.criarLead).not.toHaveBeenCalled();
+    const patch = h.atualizarLead.mock.calls[0]?.[3] as Record<string, unknown>;
+    expect(patch.title, "o reembolso reescreveu o título do card").toBeUndefined();
+    expect(patch.custom_fields).toMatchObject({
+      hotmart_event: "PURCHASE_REFUNDED",
+      hotmart_status: "REFUNDED",
+    });
+  });
+
+  it("⭐ PURCHASE_OUT_OF_SHOPPING_CART sem card aberto: nenhum card, nenhum contato, recusa legível com 200", async () => {
+    m.cardAberto = null;
+    m.contato = null;
+
+    const res = await enviar(eventoDoHotmart("PURCHASE_OUT_OF_SHOPPING_CART", "OUT_OF_SHOPPING_CART"));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { lead_id: null } });
+    expect(h.criarLead, "carrinho abandonado criou card").not.toHaveBeenCalled();
+    expect(h.atualizarLead).not.toHaveBeenCalled();
+    expect(h.moverLead).not.toHaveBeenCalled();
+    expect(inserts(), "carrinho abandonado criou contato").toHaveLength(0);
+    const chamadas = h.registrar.mock.calls as unknown as Array<
+      [unknown, { outcome?: string; rejectReason?: string }]
+    >;
+    expect(chamadas.at(-1)?.[1]).toMatchObject({
+      outcome: "recusado",
+      rejectReason: "hotmart_evento_sem_card",
+    });
+  });
+
+  it("⭐ PURCHASE_COMPLETE da transação já carimbada no card reaproveitado: o título que a equipe deu fica", async () => {
+    m.fonte = { ...FONTE, update_existing_lead_on_capture: true, default_stage_id: "stage-1" };
+    m.porExternalId = {
+      id: "lead-da-compra",
+      contact_id: "contato-1",
+      title: "Curso da Joana",
+      custom_fields: { hotmart_event: "PURCHASE_APPROVED", hotmart_status: "APPROVED" },
+      pipeline_id: "pipe-1",
+      stage_id: "stage-2",
+      source: "webhook",
+      webhook_source_id: "fonte-1",
+      external_id: "hotmart:HP00000000000001",
+    };
+
+    const res = await enviar(eventoDoHotmart("PURCHASE_COMPLETE", "COMPLETE"));
+
+    expect(res.status).toBe(200);
+    const patch = h.atualizarLead.mock.calls[0]?.[3] as Record<string, unknown>;
+    expect(patch.title, "o reenvio da compra trocou o título do card pelo nome do comprador").toBeUndefined();
+    expect(patch.custom_fields).toMatchObject({ hotmart_event: "PURCHASE_COMPLETE" });
+  });
+
+  it("PURCHASE_COMPLETE continua movendo o card, como a compra aprovada", async () => {
+    m.fonte = { ...FONTE, default_stage_id: "stage-2" };
+
+    await enviar(eventoDoHotmart("PURCHASE_COMPLETE", "COMPLETE"));
+
+    expect(h.moverLead.mock.calls[0]?.[3]).toEqual({ to_stage_id: "stage-2" });
+  });
+
+  it("⭐ compra aprovada SEM card aberto (Hotmart ligado direto): o card novo nasce com o nome do comprador", async () => {
+    // Ligado direto, o Hotmart não assina o envio, e a fonte não reaproveita
+    // card: a compra abre um card novo na etapa da fonte. O nome mora em
+    // `data.buyer.name`, dois níveis abaixo da raiz — sem o leitor dedicado, o
+    // card nasceria com o telefone no lugar do nome.
+    m.fonte = { ...FONTE, reuse_open_lead_on_capture: false };
+    m.cardAberto = null;
+
+    const res = await enviar(COMPRA_DO_HOTMART);
+
+    expect(res.status).toBe(200);
+    expect(h.atualizarLead).not.toHaveBeenCalled();
+    const leadInput = h.criarLead.mock.calls[0]?.[2] as Record<string, unknown>;
+    expect(leadInput.title, "o card novo da compra não recebeu o nome do comprador").toBe(
+      "Comprador De Teste",
+    );
+    expect(leadInput.external_id).toBe("hotmart:HP00000000000001");
+    expect(leadInput.custom_fields).toMatchObject({ hotmart_event: "PURCHASE_APPROVED" });
+  });
+
+  it("o leitor do Hotmart não rouba a carga plana do caminho genérico", async () => {
+    m.fonte = { ...FONTE, reuse_open_lead_on_capture: false };
+    m.cardAberto = null;
+
+    await enviar({ nome: "Joana", telefone: "+553****3302", evento: "trial_iniciado" });
+
+    const leadInput = h.criarLead.mock.calls[0]?.[2] as Record<string, unknown>;
+    expect(leadInput.title).toBe("Joana");
+    expect(leadInput.external_id).toBeUndefined();
+    expect(leadInput.custom_fields).toEqual({ evento: "trial_iniciado" });
   });
 });
 

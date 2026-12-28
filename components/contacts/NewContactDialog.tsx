@@ -395,6 +395,7 @@ export function NewContactDialog({
                 setEndereco((atual) => ({ ...atual, [campo]: valor }))
               }
               consultarCep={perfil.codigo === PAIS_PADRAO}
+              perfil={perfil}
               disabled={create.isPending}
             />
           </div>

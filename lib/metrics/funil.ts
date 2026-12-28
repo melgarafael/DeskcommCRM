@@ -8,8 +8,8 @@
  * atendente; `lib/metrics/perdas.ts` agrupa os motivos de quem perdeu.
  *
  * Dependência declarada (corpo da issue): "o relógio de etapa que já existe" —
- * as passagens são reconstruídas das atividades `stage_changed` já gravadas
- * (`crm_lead_activities.payload.from_stage_id/to_stage_id`), sem tabela nova e
+ * as passagens são reconstruídas das atividades já gravadas (`TIPOS_DE_PASSAGEM`,
+ * `crm_lead_activities.payload.from_stage_id/to_stage_id`), sem tabela nova e
  * sem SQL em banco de produção. Este arquivo é só a conta; quem lê e quem
  * exibe estão na rota e no painel.
  *
@@ -43,12 +43,17 @@ export interface Janela {
   to: string;
 }
 
-/** Uma linha de `crm_lead_activities` com `type = 'stage_changed'`. */
+/** Uma linha de `crm_lead_activities` de um dos `TIPOS_DE_PASSAGEM`. */
 export interface AtividadeDeEtapa {
   lead_id: string;
   de: string | null;
   para: string;
   quando: string;
+  /**
+   * O fecho veio de levar o negócio para outro funil. Diz de que etapa ele saiu
+   * (`de`), mas não conta como entrada na etapa de perda: ele não foi perdido.
+   */
+  idaParaOutroFunil?: boolean;
 }
 
 /** Negócio lido na janela (criado nela OU encerrado nela). */
@@ -68,6 +73,13 @@ export interface LeadDaJanela {
    * coluna, e `montarRelatorioDeFunil` corta os classificados da conta.
    */
   nao_comercial_em?: string | null;
+  /**
+   * O card de SAÍDA de uma troca de funil, decidido por quem lê o banco
+   * (`saiuPorTrocaDeFunil`): ele fica fora de `origem` e de `criados`; quem
+   * conta é a cópia no destino, quando ela cai no período. As passagens de
+   * etapa dele não mudam. Ausente é `false`.
+   */
+  saiu_por_troca?: boolean;
 }
 
 export interface EtapaReferencia {
@@ -204,7 +216,7 @@ function percentil(ordenados: readonly number[], p: number): number | null {
 }
 
 /**
- * Conversão etapa a etapa, reconstruída das atividades `stage_changed`.
+ * Conversão etapa a etapa, reconstruída das passagens (`TIPOS_DE_PASSAGEM`).
  *
  * Para CADA negócio se monta a sequência de etapas que ele ocupou DENTRO da
  * janela: a etapa de criação (só se ele nasceu na janela) e depois a etapa de
@@ -259,11 +271,12 @@ export function calcularConversao(
 
     if (nasceuNaJanela && lead) {
       // Etapa de nascimento = `de` da primeira passagem (nada mudou antes
-      // dela), ou a etapa atual quando ele não se moveu.
-      const nascimento = transicoes[0]?.de ?? lead.stage_id;
+      // dela), ou a etapa atual quando ele não se moveu. Se a primeira não diz de
+      // onde ele saiu (a reabertura automática), a etapa atual não é o nascimento.
+      const nascimento = transicoes[0] ? transicoes[0].de : lead.stage_id;
       if (nascimento) sequencia.push(nascimento);
     }
-    for (const t of transicoes) sequencia.push(t.para);
+    for (const t of transicoes) if (!t.idaParaOutroFunil) sequencia.push(t.para);
 
     for (const etapa of new Set(sequencia)) conta(entradas, etapa, id);
     for (let i = 0; i + 1 < sequencia.length; i += 1) {
@@ -423,7 +436,7 @@ export function calcularOrigem(
   janela: Janela,
 ): LinhaDeOrigem[] {
   const naJanela = leads.filter(
-    (l) => dentro(l.created_at, janela) || dentro(l.closed_at, janela),
+    (l) => !l.saiu_por_troca && (dentro(l.created_at, janela) || dentro(l.closed_at, janela)),
   );
 
   const quantidade = new Map<string, Map<LeadDaJanela["status"], number>>();
@@ -508,7 +521,8 @@ export function montarRelatorioDeFunil(entrada: {
   const nomes = new Map(funis.map((f) => [f.id, f.nome]));
   for (const linha of conversao.etapas) linha.funil = nomes.get(linha.pipeline_id) ?? linha.pipeline_id;
 
-  const semDado = leads.length === 0 && atividades.length === 0;
+  // O card de saída de uma troca não é negócio desta conta: sozinho, a janela é "sem dado".
+  const semDado = leads.every((l) => l.saiu_por_troca) && atividades.length === 0;
 
   return {
     janela,
@@ -520,7 +534,7 @@ export function montarRelatorioDeFunil(entrada: {
     vazio: semDado
       ? {
           motivo:
-            "Nenhum negócio lido na janela: sem passagem de etapa, sem ganho, perda ou aberto no período. Isto é 'sem dado', não 'conversão zero' — a taxa fica nula até chegar amostra.",
+            "Nenhum ganho, perda ou aberto a contar na janela, e nenhuma passagem de etapa. Isto é 'sem dado', não 'conversão zero' — a taxa fica nula até chegar amostra.",
         }
       : null,
   };

@@ -48,9 +48,9 @@ Instala na mesma VPS:
 
 Sem --domain, pergunta o dominio. O idioma da instalacao sai de APP_LOCALE no
 ambiente ou no .env; se nao houver, pergunta 1) Portugues 2) Espanol
-3) English (Enter = Portugues). Administrador, senha e todos os segredos sao
-gerados automaticamente. A IA nasce desativada e pode ser configurada depois
-pela interface.
+3) English 4) Francais (Enter = Portugues). Administrador, senha e todos os
+segredos sao gerados automaticamente. A IA nasce desativada e pode ser
+configurada depois pela interface.
 
 Se o .env desta pasta ja aponta para um Supabase da nuvem (*.supabase.co), o
 instalador para: seguir ligaria o CRM a um banco novo e vazio nesta VPS. Para
@@ -66,13 +66,15 @@ validar_dominio() {
 }
 
 # A escolha do idioma → o código que o produto reconhece. A tabela é a MESMA do
-# `install.sh` (`codigo_do_idioma` de lá): os três códigos são os do registro
-# (`pt-BR`, `es`, `en`), e quem acrescentar idioma acrescenta nas duas pontas.
-codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|pt-BR|es|en> → pt-BR|es|en
+# `install.sh` (`codigo_do_idioma` de lá): os códigos são os do registro
+# (`pt-BR`, `es`, `en`, `fr`, `uk`), e quem acrescentar idioma acrescenta nas duas pontas.
+codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|4|5|pt-BR|es|en|fr|uk> → pt-BR|es|en|fr|uk
   case "$1" in
     ''|1|pt-BR) printf 'pt-BR' ;;
     2|es)       printf 'es' ;;
     3|en)       printf 'en' ;;
+    4|fr)       printf 'fr' ;;
+    5|uk)       printf 'uk' ;;
     *) return 1 ;;
   esac
 }
@@ -140,6 +142,16 @@ while (($#)); do
   shift
 done
 
+# Este instalador sobe o app e a API do Supabase desta VPS. Com uma restauração sem
+# as regras de acesso conferidas, ele para antes de perguntar ou mudar qualquer coisa.
+recusar_instalacao_com_acesso_pendente
+if api_parada; then
+  die "A API do Supabase desta VPS está desligada de propósito: a restauração feita nele não terminou, e este instalador a ligaria.
+Para concluir, aponte o .env para esse banco, termine a restauração e rode bash hostgator-setup-kit/update.sh --to <a versão instalada> --force.
+Ele confere as regras de acesso e a liga. O passo a passo para recomeçar está em docs/runbooks/migrar-para-supabase-local.md.
+Nada foi alterado."
+fi
+
 # #5531 — ANTES de perguntar o domínio e de criar qualquer coisa (.runtime,
 # Supabase local, credenciais): numa pasta cujo .env usa o Supabase da nuvem, o
 # fim deste script troca NEXT_PUBLIC_SUPABASE_URL pelo Supabase local, que nasce
@@ -169,7 +181,7 @@ if [[ -z "$idioma_do_ambiente" && -f "$ROOT_DIR/.env" ]]; then
   idioma_do_ambiente="$(ler_env "$ROOT_DIR/.env" APP_LOCALE)"
 fi
 if [[ -z "$idioma_do_ambiente" ]]; then
-  printf 'Idioma do sistema — 1) Português  2) Español  3) English (Enter = Português): ' >&2
+  printf 'Idioma do sistema — 1) Português  2) Español  3) English  4) Français  5) Українська (Enter = Português): ' >&2
   read -r idioma_do_ambiente || true
 fi
 APP_LOCALE="$(codigo_do_idioma "${idioma_do_ambiente:-}")" || APP_LOCALE="pt-BR"
@@ -426,6 +438,7 @@ fi
 # vivem separados (este arquivo é shell, com saída em ASCII), e é o teste de
 # shell que cobra o porquê nos dois.
 load_env "$app_env"
+sincronizar_limite_de_tentativas_do_gotrue
 if sincronizar_smtp_do_gotrue; then
   dc_supabase up -d --no-deps auth
   aviso_email="O e-mail de acesso (senha, cadastro) sai pelo SMTP configurado no CRM."

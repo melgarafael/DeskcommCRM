@@ -2,6 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useConsultaDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
+
 import {
   proximoEstadoAoAlternar,
   type EdicaoDaTarefa,
@@ -94,7 +96,9 @@ export function useTasks(filtros: FiltrosDeTarefa = {}, opcoes: OpcoesDeTarefas 
   if (filtros.limite) params.set("limite", String(filtros.limite));
   const qs = params.toString();
 
-  const query = useQuery({
+  const habilitada = opcoes.enabled ?? true;
+  // O contador do menu busca as tarefas antes de a página hidratar (ver `useConsultaDepoisDeMontar`).
+  const query = useConsultaDepoisDeMontar(useQuery({
     queryKey: [...CHAVE, qs],
     queryFn: async () => {
       const res = await fetch(qs ? `${BASE}?${qs}` : BASE);
@@ -103,8 +107,8 @@ export function useTasks(filtros: FiltrosDeTarefa = {}, opcoes: OpcoesDeTarefas 
     staleTime: 10_000,
     refetchOnWindowFocus: true,
     refetchInterval: opcoes.refetchInterval,
-    enabled: opcoes.enabled ?? true,
-  });
+    enabled: habilitada,
+  }), habilitada);
 
   // O QUADRO também: o card mostra o selo das tarefas do negócio, e quem cria
   // ou conclui uma tarefa pelo dossiê precisa ver o selo mudar ao fechar o

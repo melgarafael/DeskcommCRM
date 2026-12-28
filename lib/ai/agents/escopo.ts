@@ -141,7 +141,7 @@ export async function validarEscopoDaVersao(
 export function mensagemDoEscopo(r: Extract<ResultadoDoEscopo, { ok: false }>): string {
   switch (r.campo) {
     case "pipeline_ids":
-      return `Um dos funis marcados não existe mais nesta organização (${r.ausentes.length}). Recarregue a página e marque de novo.`;
+      return `Um dos funis marcados não existe mais nesta organização (${r.ausentes.length}). Recarregue a página do agente: em "Organiza o sistema", o funil excluído aparece com o desmarcar.`;
     case "knowledge_source_ids":
       return `Um dos materiais marcados não existe mais, ou foi arquivado (${r.ausentes.length}). Recarregue a página e marque de novo.`;
     case "skill_names":

@@ -81,11 +81,12 @@ import { lerJornadaDoBanco } from "./jornada";
 import {
   agendaExternaNuncaLida,
   ocupadosDoDono,
+  type FonteDefasada,
   type LinhaDeAgendamento,
   type LinhaDeEventoExterno,
   type OQueOcupa,
 } from "./ocupados";
-import type { SituacaoDaConexao, SituacaoDoAgendamento } from "./tipos";
+import type { SituacaoDoAgendamento } from "./tipos";
 
 /** Teto de dias por consulta: uma varredura de ano inteiro é erro de chamada, não pedido. */
 export const MAXIMO_DE_DIAS = 62;
@@ -156,7 +157,7 @@ export type ResultadoDaConsulta =
       publicouHorarios: boolean;
       /** DECISÃO 20.2: o fuso veio do default, ninguém escolheu — e a IA oferece horário com ele. */
       fusoSuposto: boolean;
-      fontesDefasadas: SituacaoDaConexao[];
+      fontesDefasadas: FonteDefasada[];
       /**
        * NENHUMA conexão viva jamais sincronizou.
        *
@@ -180,6 +181,13 @@ export type ResultadoDaConsulta =
       motivoParaOperador: string;
       /** Sem nome de campo, e diz o que fazer. Plateia: o modelo, e por tabela o cliente. */
       motivoParaCliente: string;
+      /**
+       * Acompanha `jornada_mal_configurada` quando a pessoa não tem linha de
+       * disponibilidade. Continua sendo recusa porque a IA lê esta função e
+       * precisa do "não diga que está lotado"; quem decide tratar como agenda
+       * não publicada é a rota da tela.
+       */
+      semCadastro?: true;
       /** Módulo `amigo`: a agenda da organização é o Amigo, e a vaga vem de lá. */
       provider?: "amigo" | "feegow";
       provider_context?: ReturnType<typeof providerContext>["provider_context"];
@@ -365,6 +373,7 @@ export async function horariosLivresDaOrg(
       // só "ainda não configurada".
       motivoParaOperador: `A disponibilidade deste responsável ${leitura.motivoParaOperador}`,
       motivoParaCliente: `${leitura.motivoParaCliente} ${NAO_OFERECA}`,
+      ...(leitura.semCadastro ? { semCadastro: true as const } : {}),
     };
   }
 
@@ -521,13 +530,16 @@ export async function horariosLivresDaOrg(
 }
 
 
-/** Uma linha de `fn_agenda_ocupacao_google_do_dono` — as cinco colunas que a função declara, e só elas. */
+/** Uma linha de `fn_agenda_ocupacao_google_do_dono` — as oito colunas que a função declara, e só elas. */
 interface LinhaDaOcupacaoDoGoogle {
   starts_at: string;
   ends_at: string;
   transparency: string;
   status: string;
   connection_status: string | null;
+  connection_id: string | null;
+  connection_provider: string | null;
+  connection_last_sync_at: string | null;
 }
 
 export interface ParametrosDaOcupacao {
@@ -632,6 +644,9 @@ export async function coletaOQueOcupa(
             transparency: linha.transparency,
             status: linha.status,
             situacaoDaConexao: linha.connection_status ?? "error",
+            conexaoId: linha.connection_id ?? null,
+            provedor: linha.connection_provider ?? null,
+            ultimaSincronizacao: linha.connection_last_sync_at ?? null,
           }) satisfies LinhaDeEventoExterno,
       ),
     ),
@@ -1301,6 +1316,8 @@ export interface TipoDeAtendimento {
   descricao: string | null;
   categoria: string;
   duracaoMin: number;
+  /** Null uses the appointment duration to space available starts. */
+  intervaloMin: number | null;
   localKind: string;
   localDetalhes: string | null;
   /** true = o compromisso nasce aguardando o cliente confirmar (`pending`). */
@@ -1381,7 +1398,7 @@ export type ResultadoDosTipos =
  * formulário reabrir sem o valor gravado e, ao salvar, apagá-lo.
  */
 export const COLUNAS_DO_TIPO_DE_AGENDAMENTO =
-  "id, name, slug, description, category, duration_minutes, location_kind, location_details, requires_confirmation, is_active, default_owner_user_id, buffer_before_minutes, buffer_after_minutes, minimum_notice_minutes, booking_window_days, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, levar_dados_do_negocio, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_body, reminder_bodies, meeting_delivery_body, meeting_rescheduled_body, reminder_sem_link_offsets_minutes, default_price_cents, service_enabled, booking_mode, service_capacity, service_revision, service_publication_mode, external_provider, external_id, external_connection_id";
+  "id, name, slug, description, category, duration_minutes, slot_interval_minutes, location_kind, location_details, requires_confirmation, is_active, default_owner_user_id, buffer_before_minutes, buffer_after_minutes, minimum_notice_minutes, booking_window_days, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, levar_dados_do_negocio, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_body, reminder_bodies, meeting_delivery_body, meeting_rescheduled_body, reminder_sem_link_offsets_minutes, default_price_cents, service_enabled, booking_mode, service_capacity, service_revision, service_publication_mode, external_provider, external_id, external_connection_id";
 
 /**
  * Os tipos de atendimento da organização.
@@ -1478,6 +1495,7 @@ export async function listaTiposDeAtendimento(
       descricao: t.description === null ? null : String(t.description),
       categoria: String(t.category),
       duracaoMin: Number(t.duration_minutes),
+      intervaloMin: t.slot_interval_minutes == null ? null : Number(t.slot_interval_minutes),
       localKind: String(t.location_kind),
       localDetalhes: t.location_details === null ? null : String(t.location_details),
       precisaConfirmacao: Boolean(t.requires_confirmation),

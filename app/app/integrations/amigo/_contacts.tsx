@@ -4,7 +4,8 @@ import { useCallback, useRef, useState } from "react";
 import { apiClient } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Field, Notice, Pick } from "./_ui";
+import { InputAction } from "@/components/ui/field";
+import { Notice, Pick } from "./_ui";
 import { useLoad } from "./_hooks";
 export type ContactChoice = { id: string; name: string | null; phone_number?: string | null };
 export function ContactPicker({
@@ -66,25 +67,26 @@ export function ContactPicker({
         </div>
       ) : (
         <form
-          className="flex flex-wrap items-end gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             void search();
           }}
         >
-          <div className="min-w-0 grow">
-            <Field label={t("Contato destinatário no CRM")}>
-              <Input
-                value={query}
-                required
-                placeholder={t("Nome ou telefone do contato")}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </Field>
-          </div>
-          <Button variant="outline" disabled={pending || !query.trim()}>
-            {t("Buscar contato")}
-          </Button>
+          <InputAction
+            label={t("Contato destinatário no CRM")}
+            action={
+              <Button variant="outline" disabled={pending || !query.trim()}>
+                {t("Buscar contato")}
+              </Button>
+            }
+          >
+            <Input
+              value={query}
+              required
+              placeholder={t("Nome ou telefone do contato")}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </InputAction>
         </form>
       )}
       {!selected && results && (

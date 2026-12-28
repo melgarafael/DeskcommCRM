@@ -5,11 +5,16 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import {
+  CAPACIDADES_DE_EFEITO,
+  CAPACIDADES_DE_PORTA,
   DESTINOS_PERMITIDOS,
+  EFEITO_DA_CAPACIDADE,
   EXTENSION_CAPABILITIES,
   PORTA_DA_CAPACIDADE,
   destinoDaCapacidade,
 } from "@/lib/extensions/capacidades";
+import { ExtensionError } from "@/lib/extensions/errors";
+import { checkCompatibility, parseManifest } from "@/lib/extensions/manifest";
 import { NAV_CATALOG } from "@/lib/navigation/catalogo";
 
 /**
@@ -157,15 +162,37 @@ describe("a capacidade não vem do pacote — o mapa", () => {
     expect(mortas, "porta de extensão apontando para tela inexistente").toEqual([]);
   });
 
-  it("toda capacidade declarada tem porta, e nenhuma sobra no mapa", () => {
-    expect(Object.keys(PORTA_DA_CAPACIDADE).sort()).toEqual([...EXTENSION_CAPABILITIES].sort());
+  it("toda capacidade de PORTA tem destino, e nenhuma sobra no mapa", () => {
+    // O vocabulário tem duas naturezas desde o #3076: o mapa de PORTAS cobre exatamente as
+    // capacidades que navegam. As de EFEITO não entram nele de propósito — a linha seguinte
+    // afirma a ausência, para que "dar uma porta vazia" não passe como solução.
+    expect(Object.keys(PORTA_DA_CAPACIDADE).sort()).toEqual([...CAPACIDADES_DE_PORTA].sort());
+    for (const capacidade of CAPACIDADES_DE_EFEITO) {
+      expect(capacidade in PORTA_DA_CAPACIDADE, `${capacidade} ganhou porta`).toBe(false);
+    }
+  });
+
+  it("toda capacidade de EFEITO tem efeito nomeado, e o mapa é exaustivo", () => {
+    expect(Object.keys(EFEITO_DA_CAPACIDADE).sort()).toEqual([...CAPACIDADES_DE_EFEITO].sort());
+    // As duas naturezas, juntas, são o vocabulário inteiro: nenhuma capacidade fica sem mapa.
+    expect([...CAPACIDADES_DE_PORTA, ...CAPACIDADES_DE_EFEITO].sort()).toEqual(
+      [...EXTENSION_CAPABILITIES].sort(),
+    );
   });
 });
 
 describe("a capacidade não vem do pacote — comportamento do resolvedor", () => {
-  it("resolve toda capacidade da lista", () => {
-    for (const capacidade of EXTENSION_CAPABILITIES) {
+  it("resolve toda capacidade de PORTA da lista", () => {
+    for (const capacidade of CAPACIDADES_DE_PORTA) {
       expect(destinoDaCapacidade(capacidade)).toBe(PORTA_DA_CAPACIDADE[capacidade].destino);
+    }
+  });
+
+  it("uma capacidade de EFEITO não resolve destino, mesmo com o nome certo", () => {
+    // A capacidade é do vocabulário, mas não navega: o resolvedor devolve `null`, e nenhum
+    // caminho de clique chega a montar um href para ela.
+    for (const capacidade of CAPACIDADES_DE_EFEITO) {
+      expect(destinoDaCapacidade(capacidade)).toBeNull();
     }
   });
 
@@ -181,4 +208,60 @@ describe("a capacidade não vem do pacote — comportamento do resolvedor", () =
   it.each(recusas)("recusa (%s) sem destino de reserva — %s", (entrada) => {
     expect(destinoDaCapacidade(entrada)).toBeNull();
   });
+});
+
+/**
+ * A AÇÃO DE UM CARD É NAVEGAÇÃO. O vocabulário dela é o das PORTAS, nunca a união com as de efeito.
+ *
+ * O resolvedor já devolve `null` para `turn.*`, mas isso só fecha o link, não fecha a admissão:
+ * com o schema aceitando a união, um pacote com `crm_card` de `turn.respond` e `turn.send`
+ * declarada passava em `checkCompatibility` (a cobertura fecha por `permissaoDaCapacidade`) e
+ * entrava na vitrine prometendo um botão sem destino. A regra tem de valer no SCHEMA, que é a
+ * porta pela qual todo pacote entra, e no check que reconfere o gravado.
+ */
+describe("a capacidade não vem do pacote — o card só navega", () => {
+  const laudos = JSON.parse(
+    readFileSync(
+      join(RAIZ, "extensoes", "pacotes", "deskcomm", "consulta-de-laudos-1.0.0.json"),
+      "utf8",
+    ),
+  ) as { permissions: string[]; contributions: Record<string, unknown> };
+
+  const comCard = (capability: string) => ({
+    ...laudos,
+    contributions: {
+      ...laudos.contributions,
+      crm_cards: [
+        {
+          id: "um-cartao",
+          title: { "pt-BR": "Um cartão" },
+          description: { "pt-BR": "Um cartão" },
+          icon: "BookOpen",
+          blocks: [],
+          action: { label: { "pt-BR": "Abrir" }, capability },
+        },
+      ],
+    },
+  });
+  const bytes = (valor: unknown) => new TextEncoder().encode(JSON.stringify(valor));
+
+  it("controle: o mesmo pacote sem card é admitido", () => {
+    expect(() => parseManifest(bytes(laudos))).not.toThrow();
+  });
+
+  it.each([...CAPACIDADES_DE_EFEITO])(
+    "o schema do pacote recusa um crm_card com %s, mesmo com a permissão dela declarada",
+    (capacidade) => {
+      expect(laudos.permissions).toContain(EFEITO_DA_CAPACIDADE[capacidade].permissao);
+      expect(() => parseManifest(bytes(comCard(capacidade)))).toThrow(ExtensionError);
+    },
+  );
+
+  it.each([...CAPACIDADES_DE_EFEITO])(
+    "checkCompatibility devolve capability_unsupported para um card com %s",
+    (capacidade) => {
+      const compat = checkCompatibility(comCard(capacidade) as never);
+      expect(compat.reason).toBe("capability_unsupported");
+    },
+  );
 });

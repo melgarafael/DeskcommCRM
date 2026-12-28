@@ -83,6 +83,7 @@ export function CompanyDetailClient({ id }: Props) {
     company: Record<string, unknown>;
     people: Array<Record<string, unknown>>;
     contacts: Array<Record<string, unknown>>;
+    direct_contacts?: Array<Record<string, unknown>>;
   } | null>(null);
   const [enriching, setEnriching] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -169,6 +170,12 @@ export function CompanyDetailClient({ id }: Props) {
   const podeExcluir =
     Boolean(user.is_platform_admin && !user.support) ||
     Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager);
+
+  // Desfazer o vínculo é o DELETE company-people/:id, piso `agent` desde a
+  // migration 9740. Excluir a EMPRESA segue `manager` (podeExcluir).
+  const podeDesligarPessoa =
+    Boolean(user.is_platform_admin && !user.support) ||
+    Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent);
 
   // Corrigir cargo/decisor é o PATCH company-people/:id, piso `agent`.
   const podeEditarVinculo =
@@ -353,7 +360,7 @@ export function CompanyDetailClient({ id }: Props) {
                           {t("Editar")}
                         </Button>
                       ) : null}
-                      {podeExcluir ? (
+                      {podeDesligarPessoa ? (
                         <Button
                           size="sm"
                           variant="ghost"
@@ -374,7 +381,7 @@ export function CompanyDetailClient({ id }: Props) {
             e não dava para saber de quem era cada número (issue #3198). */}
         <Card className="space-y-2 p-4 md:col-span-2">
           <h2 className="font-medium">{t("Telefones e e-mails")}</h2>
-          {data.people.length === 0 ? (
+          {data.people.length === 0 && !data.direct_contacts?.length ? (
             <p className="text-sm text-muted-foreground">
               {t("Nenhum telefone ligado às pessoas desta empresa.")}
             </p>
@@ -441,6 +448,32 @@ export function CompanyDetailClient({ id }: Props) {
                         ) : null}
                       </ul>
                     )}
+                  </li>
+                );
+              })}
+              {data.direct_contacts?.map((ct) => {
+                const nome =
+                  (ct.display_name as string) ||
+                  (ct.name as string) ||
+                  (ct.phone_number as string) ||
+                  (ct.email as string) ||
+                  "—";
+                return (
+                  <li
+                    key={ct.id as string}
+                    className="space-y-1 rounded-md border px-3 py-2"
+                    aria-label={`${t("Telefones e e-mails")}: ${nome}`}
+                  >
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <Link href={`/app/contacts/${ct.id}`} className="font-medium hover:underline">
+                        {nome}
+                      </Link>
+                      <span className="text-xs text-muted-foreground">
+                        {t("Ligado direto à empresa")}
+                      </span>
+                    </div>
+                    {ct.phone_number ? <p className="font-mono">{ct.phone_number as string}</p> : null}
+                    {ct.email ? <p className="text-muted-foreground">{ct.email as string}</p> : null}
                   </li>
                 );
               })}

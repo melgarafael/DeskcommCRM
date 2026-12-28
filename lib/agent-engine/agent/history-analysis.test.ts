@@ -136,7 +136,9 @@ describe("handler da análise do histórico", () => {
       expect.objectContaining({ tenantId: ORG, leadId: CONTATO }),
       { qualification: { need: "500 cadeiras" }, next_action: "Preparar proposta de 500 cadeiras" },
     );
-    expect(mocks.recalculaScoreDoLead).toHaveBeenCalledWith(client, ORG, NEGOCIO);
+    expect(mocks.recalculaScoreDoLead).toHaveBeenCalledWith(client, ORG, NEGOCIO, undefined, {
+      emitirMudancaDeFaixa: false,
+    });
     expect(client.query.mock.calls.map(([sql]) => sql)).toEqual([
       "begin",
       expect.stringContaining("fn_historico_analise_motivo_para_pular"),

@@ -32,6 +32,14 @@ describe("recusaDeFormatoDaRede (TikTok, A21)", () => {
     expect(motivo).toMatch(/não aceita imagem e texto na mesma mensagem/);
   });
 
+  it("YouTube: todo envio é recusado — o comentário não se responde por mensagem direta (#5756)", () => {
+    for (const kind of ["text", "image", "video", "audio"]) {
+      expect(recusaDeFormatoDaRede("youtube", { kind, texto: "oi" }), kind).toMatch(
+        /não é respondido por mensagem direta/,
+      );
+    }
+  });
+
   it("outras redes e rede ausente: nada é recusado por esta régua", () => {
     for (const rede of ["instagram", "facebook", "telegram", "", null, undefined, "constructor"]) {
       expect(recusaDeFormatoDaRede(rede, { kind: "video", mime: "video/mp4", legenda: "x" }), String(rede)).toBeNull();

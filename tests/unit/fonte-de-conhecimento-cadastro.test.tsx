@@ -94,6 +94,7 @@ const CHAVE_OK: EstadoDaChave = {
   avisos: [],
   provedor: "openai",
   familia_sem_chave: null,
+  servico_compativel_sem_chave: false,
   pode_trocar_para: null,
   credenciais_embedding: [],
 };
@@ -315,6 +316,27 @@ describe("ChaveDeConhecimento — o beco vira saída", () => {
     expect(screen.getByTestId("conhecimento-chave-input")).toBeInTheDocument();
   });
 
+  it("sem chave, aponta a Leitura direta, que dispensa esta chave (#7022)", () => {
+    render(
+      <ChaveDeConhecimento
+        estado={{ ...CHAVE_OK, pode_indexar: false, chave_em_uso: null }}
+        onChaveCadastrada={() => {}}
+      />,
+    );
+    const saida = screen.getByTestId("conhecimento-leitura-direta");
+    expect(saida).toHaveTextContent("Leitura direta");
+    expect(saida).toHaveTextContent("Como ele consulta esse material");
+    expect(screen.getByRole("link", { name: "IA › Agentes" })).toHaveAttribute(
+      "href",
+      "/app/ai/agents",
+    );
+  });
+
+  it("com chave, a saída da Leitura direta não aparece (#7022)", () => {
+    render(<ChaveDeConhecimento estado={CHAVE_OK} onChaveCadastrada={() => {}} />);
+    expect(screen.queryByTestId("conhecimento-leitura-direta")).toBeNull();
+  });
+
   it("com chave, diz QUAL está valendo", () => {
     render(<ChaveDeConhecimento estado={CHAVE_OK} onChaveCadastrada={() => {}} />);
     expect(screen.getByTestId("conhecimento-chave-ok")).toBeInTheDocument();
@@ -438,5 +460,30 @@ describe("ChaveDeConhecimento — quem prepara a base", () => {
     expect(screen.getByTestId("conhecimento-provedor")).toHaveTextContent(
       "Para usar o Google, cadastre a chave dele em",
     );
+  });
+});
+
+describe("ChaveDeConhecimento — serviço compatível escolhido sem chave (#6883)", () => {
+  const MOTIVO = "A chave do serviço compatível com OpenAI escolhida para o material não está disponível.";
+  const estado: EstadoDaChave = {
+    ...CHAVE_OK,
+    pode_indexar: false,
+    origem: null,
+    explicacao: null,
+    chave_em_uso: null,
+    avisos: [MOTIVO],
+    servico_compativel_sem_chave: true,
+    // Mesmo que o servidor mandasse uma troca, a tela não a oferece aqui.
+    pode_trocar_para: "google",
+  };
+
+  it("mostra o motivo do serviço compatível e não oferece outro provedor", () => {
+    render(<ChaveDeConhecimento estado={estado} onChaveCadastrada={vi.fn()} />);
+    expect(screen.getByTestId("conhecimento-servico-compativel-sem-chave")).toHaveTextContent(MOTIVO);
+    expect(screen.queryByTestId("conhecimento-sem-chave")).toBeNull();
+    expect(screen.queryByTestId("conhecimento-trocar-provedor")).toBeNull();
+    expect(screen.queryByText(/Cadastrar a chave aqui/)).toBeNull();
+    expect(screen.queryByText(/chave da OpenAI/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Abrir IA › Provedores" })).toHaveAttribute("href", "/app/ai/providers");
   });
 });

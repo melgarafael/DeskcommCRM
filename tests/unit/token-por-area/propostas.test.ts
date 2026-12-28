@@ -4,8 +4,8 @@
  *
  * As 9 rotas que ganham porta têm 13 métodos convertidos. Por método, a mesma
  * bateria: token de A alcança o recurso de A (2xx exato, e nada de B lido ou
- * escrito); token de B não alcança o recurso de A (404, e 409 nos métodos que
- * respondem "não está mais em rascunho" para recurso de outra organização);
+ * escrito); token de B não alcança o recurso de A (404 em todos: a guarda por
+ * endereço responde antes da rota);
  * sem o escopo → 403; abaixo do papel → 403; acima do teto da organização →
  * 429; sessão continua com o mesmo portão (`requireRole` com o papel da tabela).
  *
@@ -37,6 +37,7 @@ import { resolverAvisoDeRevisaoSeProntaOuEncerrada } from "@/lib/propostas/aviso
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
+  cadeiasDepoisDaGuarda,
   cadeiasForaDaOrganizacao,
   criarClienteAdminFalso,
   linhasDaTabela,
@@ -219,8 +220,44 @@ const ITEM_MANUAL = {
   position: 1,
 };
 
+function trocarItensAtomicamente(args: Record<string, unknown>) {
+  const propostas = falso.linhas.crm_proposals ?? [];
+  const alvo = propostas.find(
+    (linha) =>
+      linha.organization_id === args.p_org &&
+      linha.id === args.p_proposal &&
+      linha.status === "rascunho" &&
+      Number(linha.revision) === Number(args.p_revision),
+  );
+  if (!alvo) return { data: null, error: null };
+
+  const campos = (args.p_campos ?? {}) as Record<string, unknown>;
+  Object.assign(alvo, campos, {
+    total_cents: args.p_total_cents,
+    pricing_status: args.p_pricing_status,
+    revision: Number(args.p_revision) + 1,
+  });
+
+  const itens = falso.linhas.crm_proposal_items ?? [];
+  falso.linhas.crm_proposal_items = itens.filter(
+    (linha) => !(linha.organization_id === args.p_org && linha.proposal_id === args.p_proposal),
+  );
+  const novos = ((args.p_itens ?? []) as Array<Record<string, unknown>>).map((item) => ({
+    ...item,
+    organization_id: args.p_org,
+    proposal_id: args.p_proposal,
+  }));
+  falso.linhas.crm_proposal_items.push(...novos);
+  return { data: alvo.revision, error: null };
+}
+
 function novoFalso() {
-  return criarClienteAdminFalso({ orgDona: ORG_A, linhas: LINHAS, tabelasSemOrganizacao: SEM_ORGANIZACAO });
+  return criarClienteAdminFalso({
+    orgDona: ORG_A,
+    linhas: LINHAS,
+    tabelasSemOrganizacao: SEM_ORGANIZACAO,
+    rpc: { fn_proposta_substitui_itens: trocarItensAtomicamente },
+  });
 }
 
 let falso: ReturnType<typeof novoFalso>;
@@ -271,7 +308,7 @@ type Caso = {
   escrita: boolean;
   status: 200 | 201;
   /** 404 ou 409: o que a rota devolve para recurso de A vista pelo token de B. */
-  recusaB: 404 | 409;
+  recusaB: 404;
   /** Só na coleção: as ids de A que a lista de A deve trazer, e nenhuma de B. */
   colecao?: { idsDeA: string[] };
   chamar: (token: string | undefined) => Promise<Response>;
@@ -304,7 +341,7 @@ function bateriaDoMetodo(caso: Caso): void {
       caso.depoisDoSucesso?.();
     });
 
-    it("token de B não alcança o recurso de A (404, 409 ou lista só de B), sem escrita", async () => {
+    it("token de B não alcança o recurso de A (404 ou lista só de B), sem escrita", async () => {
       const antes = structuredClone(falso.linhas);
       tokenDe(ORG_B, TOKEN_B, "admin");
       const res = await caso.chamar(TOKEN_B);
@@ -349,7 +386,7 @@ function bateriaDoMetodo(caso: Caso): void {
       const res = await caso.chamar(TOKEN_A);
       expect(res.status).toBe(429);
       expect(res.headers.get("Retry-After")).toBeTruthy();
-      expect(falso.cadeias).toEqual([]);
+      expect(cadeiasDepoisDaGuarda(falso.cadeias)).toEqual([]);
       expect(falso.rpcs).toEqual([]);
       expect(audit).not.toHaveBeenCalled();
     });
@@ -417,7 +454,7 @@ const CASOS: Caso[] = [
     escopo: "mcp:write",
     escrita: true,
     status: 200,
-    recusaB: 409,
+    recusaB: 404,
     chamar: (t) =>
       rotaDetalhe.PATCH(
         req(`/api/v1/proposals/${PROP_A_RASCUNHO}`, "PATCH", t, {
@@ -437,7 +474,7 @@ const CASOS: Caso[] = [
     escopo: "mcp:write",
     escrita: true,
     status: 200,
-    recusaB: 409,
+    recusaB: 404,
     chamar: (t) =>
       rotaDetalhe.DELETE(req(`/api/v1/proposals/${PROP_A_RASCUNHO}`, "DELETE", t), paramsDe(PROP_A_RASCUNHO)),
     depoisDoSucesso: () => {
@@ -482,7 +519,7 @@ const CASOS: Caso[] = [
     escopo: "mcp:write",
     escrita: true,
     status: 200,
-    recusaB: 409,
+    recusaB: 404,
     chamar: (t) =>
       rotaDecidir.POST(
         req(`/api/v1/proposals/${PROP_A_ENVIADA}/decide`, "POST", t, { decisao: "aceita" }),

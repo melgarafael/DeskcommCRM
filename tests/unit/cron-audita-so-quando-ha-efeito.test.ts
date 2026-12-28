@@ -175,6 +175,12 @@ vi.mock("@/lib/audit", () => ({ audit: (...args: unknown[]) => auditou(...args) 
 const rodarRouting = vi.fn();
 vi.mock("@/lib/routing/worker", () => ({ runRoutingWorker: () => rodarRouting() }));
 
+const rodarCadencia = vi.fn();
+vi.mock(import("@/lib/cadencias/worker"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  processarCadencias: () => rodarCadencia(),
+}));
+
 // Dublê genérico do admin client: o que sobrou nesta suíte é o `routing-worker`,
 // que não lê linhas daqui. A fixture nomeada (`varridos`) existia para o
 // `attendant-heartbeat`, que saiu junto com o cron.
@@ -237,3 +243,26 @@ describe("routing-worker — audita quando drenou, cala quando não drenou", () 
   });
 });
 
+
+describe("cadencia-worker — a rodada que enviou e falhou no fim também audita", () => {
+  beforeEach(() => {
+    auditou.mockClear();
+    rodarCadencia.mockReset();
+  });
+
+  it("falha de gravação depois de enviar: 500, e o resumo vai à trilha marcado com o erro", async () => {
+    // Cada envio fica em `email_cadence_events`, mas sem isto o resumo da rodada
+    // sumia do audit log justamente na rodada que mandou e-mail e quebrou.
+    const { RodadaComErro } = await import("@/lib/cadencias/worker");
+    const resumo = { processadas: 3, emailsEnviados: 2, concluidas: 0, paradas: 0, falhas: 1 };
+    rodarCadencia.mockRejectedValue(new RodadaComErro("cadencia_progress_write_failed", resumo, "57014"));
+    const { GET } = await import("@/app/api/v1/cron/cadencia-worker/route");
+    const resposta = await GET(requisicaoAutorizada());
+    expect(resposta.status).toBe(500);
+    expect(auditou).toHaveBeenCalledTimes(1);
+    expect(auditou.mock.calls[0]?.[0]).toMatchObject({
+      action: "cron.cadencia_worker",
+      metadata: { ...resumo, erro: "cadencia_progress_write_failed", db_code: "57014" },
+    });
+  });
+});

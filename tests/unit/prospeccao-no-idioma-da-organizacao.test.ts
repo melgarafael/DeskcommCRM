@@ -49,7 +49,8 @@ describe("idiomaDaOrganizacao", () => {
     ["pt-BR", "pt-BR"],
     [null, "pt-BR"],
     [undefined, "pt-BR"],
-    ["fr-FR", "pt-BR"],
+    ["fr-FR", "fr"],
+    ["de-DE", "pt-BR"],
   ])("locale %s → %s", async (locale, esperado) => {
     expect(await idiomaDaOrganizacao(db(locale as string | null | undefined) as never, ORG)).toBe(esperado);
   });

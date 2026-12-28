@@ -41,6 +41,7 @@ import {
   type ConversaParaPdf,
   type MensagemParaPdf,
 } from "@/lib/conversas/exporta-pdf";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createClient } from "@/lib/supabase/server";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
@@ -96,6 +97,13 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   }
 
   const supabase = await createClient();
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId: authz.org.orgId, actor: { type: "user", id: authz.user.id } },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
 
   const { data: conversa, error: erroDaConversa } = await supabase
     .from("conversations")

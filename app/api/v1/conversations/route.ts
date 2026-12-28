@@ -147,6 +147,8 @@ async function responderLista(
     // cobra a chave.
     is_group: url.searchParams.get("is_group") ?? undefined,
     search: url.searchParams.get("search") ?? undefined,
+    // Onde a busca casa (#6569). A cerca `rota-le-todo-filtro-do-schema` cobra.
+    busca_em: url.searchParams.get("busca_em") ?? undefined,
     // A cerca `rota-le-todo-filtro-do-schema` cobra a chave: schema aceita,
     // rota lê, handler filtra. Esquecer aqui é invisível para todo gate de tipo.
     contact_id: url.searchParams.get("contact_id") ?? undefined,

@@ -744,6 +744,78 @@ describe("POST /api/v1/webhooks/in/[token] — Respondi (payload aninhado, achad
     expect(depois.marketing.granted_at).toBeNull();
   });
 
+  it("caso 3d — a recusa do atendimento automatizado registrada pelo titular permanece quando um envio posterior regrava o consentimento", async () => {
+    // A regra: regravar o consentimento de marketing não remove a recusa de
+    // `automated_service`. O envio seguinte só afirma `marketing`, e é só
+    // `marketing` que muda. A recusa entra no formato que
+    // `fn_authorize_ai_form_capture` grava (declined_at + source).
+    const telefone = "55 15988880041";
+    const email = "maria.exemplo+0041@example.com";
+
+    const primeiro = respondiPayload("resp-int-auto-0041-a", telefone, email);
+    const r1 = await POST(jsonReq(TOKEN_RESPONDI, primeiro), reqCtx(TOKEN_RESPONDI));
+    expect(r1.status).toBe(200);
+    const lead1 = ((await r1.json()) as { data: { lead_id: string } }).data.lead_id;
+    const contactId = rows(`select contact_id from public.crm_leads where id = '${lead1}'`)[0]!
+      .contact_id as string;
+
+    sql(
+      `update public.contacts set force_human = true, consent = jsonb_set(consent, '{automated_service}', '{"declined_at":"2026-12-17T12:00:00Z","source":"formulario:teste"}'::jsonb) where id = '${contactId}'`,
+    );
+
+    // Segundo envio do MESMO contato, agora recusando o marketing: a regravação acontece de verdade.
+    const segundo = respondiPayload("resp-int-auto-0041-b", telefone, email, (p) => {
+      const respondent = p.respondent as Record<string, unknown>;
+      const rawAnswers = respondent.raw_answers as Array<Record<string, unknown>>;
+      const legaltext = rawAnswers.find(
+        (r) => (r.question as Record<string, unknown>).question_type === "legaltext",
+      )!;
+      legaltext.answer = "no";
+      (respondent.answers as Record<string, unknown>)["Autorização de contato"] = "Não aceito";
+    });
+    const r2 = await POST(jsonReq(TOKEN_RESPONDI, segundo), reqCtx(TOKEN_RESPONDI));
+    expect(r2.status).toBe(200);
+
+    const depois = rows(`select consent, force_human from public.contacts where id = '${contactId}'`)[0]!;
+    const consent = depois.consent as {
+      marketing: { declined_at?: string | null };
+      automated_service?: { declined_at?: string; source?: string };
+    };
+    // Controle: o envio regravou o que ele afirma.
+    expect(consent.marketing.declined_at).toBeTruthy();
+    // A regra: a recusa do titular saiu como entrou.
+    expect(consent.automated_service).toEqual({
+      declined_at: "2026-12-17T12:00:00Z",
+      source: "formulario:teste",
+    });
+    expect(depois.force_human).toBe(true);
+  });
+
+  it("caso 3e — CONTROLE: sem recusa do atendimento automatizado, a regravação grava só as 3 finalidades do envio", async () => {
+    const telefone = "55 15988880042";
+    const email = "maria.exemplo+0042@example.com";
+
+    const r1 = await POST(
+      jsonReq(TOKEN_RESPONDI, respondiPayload("resp-int-auto-0042-a", telefone, email)),
+      reqCtx(TOKEN_RESPONDI),
+    );
+    expect(r1.status).toBe(200);
+    const lead1 = ((await r1.json()) as { data: { lead_id: string } }).data.lead_id;
+    const contactId = rows(`select contact_id from public.crm_leads where id = '${lead1}'`)[0]!
+      .contact_id as string;
+
+    const r2 = await POST(
+      jsonReq(TOKEN_RESPONDI, respondiPayload("resp-int-auto-0042-b", telefone, email)),
+      reqCtx(TOKEN_RESPONDI),
+    );
+    expect(r2.status).toBe(200);
+
+    const consent = rows(`select consent from public.contacts where id = '${contactId}'`)[0]!
+      .consent as Record<string, unknown>;
+    expect(Object.keys(consent).sort()).toEqual(["marketing", "profiling", "transactional"]);
+    expect((consent.marketing as { granted_at: string | null }).granted_at).not.toBeNull();
+  });
+
   it("caso 3c — formulário SEM a pergunta de autorização: nada é carimbado (ninguém perguntou ≠ disse não)", async () => {
     // O mapeador devolve `granted: false` quando não acha a pergunta —
     // leitura defensiva correta, silêncio nunca vira concessão. Mas isso NÃO

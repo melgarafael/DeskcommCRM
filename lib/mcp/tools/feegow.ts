@@ -58,15 +58,18 @@ const ferramentasCatalogo: McpToolDefinition[] = permissoesCatalogoFeegow.map(
         const escopo = itens.filter(
           (item) => operacao !== "locais" || item.unidade_id === conexao.agenda.unidade_id,
         );
+        const escopoDoAgente = escopo.filter(
+          (item) => operacao !== "profissionais" || profissionalPermitido(conexao, Number(item.id)),
+        );
         return {
-          itens: escopo
+          itens: escopoDoAgente
             .slice(0, 100)
             .map(({ id, nome, valor_centavos, planos }) =>
               operacao === "planos"
                 ? { convenio_id: id, nome, planos }
                 : { id, nome, valor_centavos },
             ),
-          truncado: escopo.length > 100,
+          truncado: escopoDoAgente.length > 100,
         };
       } catch {
         return revisar;
@@ -93,6 +96,10 @@ const semPermissao = {
   error: "feegow_permissao",
   mensagem: "A clínica não habilitou esta operação para o agente.",
 };
+const foraDoProfissional = {
+  error: "feegow_profissional",
+  mensagem: "Consulte vagas do profissional autorizado pela clínica.",
+};
 const cadastroNaoIdentificado = {
   error: "feegow_paciente_nao_identificado",
   mensagem: "O cadastro do contato não pôde ser confirmado. Encaminhe para a recepção.",
@@ -101,6 +108,15 @@ const periodoInvalido = {
   error: "feegow_periodo_invalido",
   mensagem: "Confira a ordem e o intervalo entre as datas.",
 };
+
+/** Com profissional autorizado, a IA só lê a agenda dele. Sem autorizado, não restringe. */
+export function profissionalPermitido(
+  conexao: { agenda: { agente_profissional_id?: number } },
+  profissionalId: number | undefined,
+): boolean {
+  const autorizado = conexao.agenda.agente_profissional_id;
+  return autorizado === undefined || profissionalId === autorizado;
+}
 
 function periodoValido(inicio: string, fim: string, maximoDias: number) {
   return fim >= inicio && Date.parse(fim) - Date.parse(inicio) < maximoDias * 86400000;
@@ -246,6 +262,7 @@ const ferramentasDeAtendimento = [
       return {
         itens: profissionais
           .filter((item) => disponiveis.has(Number(item.id)))
+          .filter((item) => profissionalPermitido(conexao, Number(item.id)))
           .map(({ id, nome }) => ({ id, nome })),
       };
     },
@@ -262,6 +279,7 @@ const ferramentasDeAtendimento = [
         fuso: conexao.agenda.fuso,
         ...selecao,
       };
+      if (!profissionalPermitido(conexao, agenda.profissional_id)) return foraDoProfissional;
       if (!(await conferirSelecaoFeegow(api, agenda))) return outraVaga;
       const vagas = await api.vagas(agenda, inicio, fim);
       return {
@@ -309,14 +327,7 @@ export const feegowTools: readonly McpToolDefinition[] = [
             error: "feegow_selecao",
             mensagem: "Selecione local, especialidade, profissional e consulta nos catálogos.",
           };
-        if (
-          conexao.podeAgendar &&
-          agenda.data.profissional_id !== conexao.agenda.agente_profissional_id
-        )
-          return {
-            error: "feegow_profissional",
-            mensagem: "Consulte vagas do profissional autorizado pela clínica.",
-          };
+        if (!profissionalPermitido(conexao, agenda.data.profissional_id)) return foraDoProfissional;
         const agora = agoraNaClinica(conexao.agenda.fuso);
         if (inicio < agora.slice(0, 10))
           return { error: "feegow_periodo_invalido", mensagem: "Consulte a partir de hoje." };

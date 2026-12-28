@@ -35,11 +35,16 @@ import {
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useT } from "@/hooks/i18n/useT";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
+import { ArquivoDaCampanha } from "@/components/campaigns/ArquivoDaCampanha";
 import { PreviaComValores } from "@/components/variaveis/PreviaComValores";
 import { SeletorDeVariavel } from "@/components/variaveis/SeletorDeVariavel";
 import { temAlgumCriterio, type FiltroDeAudiencia } from "@/lib/campanhas/audiencia";
+import { lerMidiaDaCampanha } from "@/lib/campanhas/midia";
+import type { MidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 
 import { ConteudoDoEmail } from "../../_components/ConteudoDoEmail";
+import { AvisoDeEtiquetasDesconhecidas } from "../../_components/AvisoDeEtiquetasDesconhecidas";
+import { EtiquetasDoPublico, acrescentarPendente } from "../../_components/EtiquetasDoPublico";
 import {
   ModeloDaCampanha,
   variaveisIncompletas,
@@ -61,6 +66,7 @@ type ValoresOriginais = {
   etapa: string;
   agente: string;
   modelo: EscolhaDoModelo | null;
+  midia: MidiaDaAbordagem | undefined;
 };
 
 /**
@@ -76,19 +82,26 @@ function montarFiltroComBase(
     semTags: string;
     semInteracao: string;
     limite: string;
+    /** O texto ainda digitado nos campos de etiquetas, sem Enter. */
+    comAlgumaTagPendente: string | null;
+    semTagsPendente: string | null;
   },
 ): Record<string, unknown> {
   const original = atual.original;
   return {
     ...base,
-    com_alguma_tag:
+    com_alguma_tag: acrescentarPendente(
       original === null || atual.comAlgumaTag === original.comAlgumaTag
         ? ((base.com_alguma_tag as string[] | undefined) ?? [])
         : listar(atual.comAlgumaTag),
-    sem_tags:
+      atual.comAlgumaTagPendente,
+    ),
+    sem_tags: acrescentarPendente(
       original === null || atual.semTags === original.semTags
         ? ((base.sem_tags as string[] | undefined) ?? [])
         : listar(atual.semTags),
+      atual.semTagsPendente,
+    ),
     sem_interacao_ha_dias:
       original === null || atual.semInteracao === original.semInteracao
         ? ((base.sem_interacao_ha_dias as number | null | undefined) ?? null)
@@ -113,6 +126,10 @@ export function EditarCampanha({ id }: { id: string }) {
   const [liaRef, setLiaRef] = useState("");
   const [comAlgumaTag, setComAlgumaTag] = useState("");
   const [semTags, setSemTags] = useState("");
+  // O texto AINDA digitado nos campos de etiquetas, sem Enter: conta na prévia e
+  // no salvar, como o `<Input>` antigo em que o valor do campo era o filtro.
+  const [pendenteComAlgumaTag, setPendenteComAlgumaTag] = useState<string | null>(null);
+  const [pendenteSemTags, setPendenteSemTags] = useState<string | null>(null);
   const [semInteracao, setSemInteracao] = useState("");
   const [limite, setLimite] = useState("100");
   const [texto, setTexto] = useState("");
@@ -124,6 +141,8 @@ export function EditarCampanha({ id }: { id: string }) {
   const [agente, setAgente] = useState("");
   const [carregado, setCarregado] = useState(false);
   const [modelo, setModelo] = useState<EscolhaDoModelo | null>(null);
+  const [midia, setMidia] = useState<MidiaDaAbordagem | undefined>(undefined);
+  const [midiaUrlInicial, setMidiaUrlInicial] = useState<string | null>(null);
 
   const funis = useFunis();
   const etapas = useEtapas(funil || null);
@@ -160,6 +179,9 @@ export function EditarCampanha({ id }: { id: string }) {
     setFunil(c.pipeline_id ?? "");
     setEtapa(c.stage_id ?? "");
     setAgente(c.agent_id ?? "");
+    const midiaSalva = lerMidiaDaCampanha(c) ?? undefined;
+    setMidia(midiaSalva);
+    setMidiaUrlInicial(c.midia_url ?? null);
     setOriginal({
       nome: c.name,
       canal: c.channel_session_id ?? "",
@@ -175,6 +197,7 @@ export function EditarCampanha({ id }: { id: string }) {
       etapa: c.stage_id ?? "",
       agente: c.agent_id ?? "",
       modelo: modeloOriginal,
+      midia: midiaSalva,
     });
     setCarregado(true);
   }, [campanha.data, carregado]);
@@ -189,8 +212,19 @@ export function EditarCampanha({ id }: { id: string }) {
         semTags,
         semInteracao,
         limite,
+        comAlgumaTagPendente: pendenteComAlgumaTag,
+        semTagsPendente: pendenteSemTags,
       }),
-    [filtroBase, original, comAlgumaTag, semTags, semInteracao, limite],
+    [
+      filtroBase,
+      original,
+      comAlgumaTag,
+      semTags,
+      semInteracao,
+      limite,
+      pendenteComAlgumaTag,
+      pendenteSemTags,
+    ],
   );
 
   const temCriterio = temAlgumCriterio(filtro);
@@ -258,7 +292,7 @@ export function EditarCampanha({ id }: { id: string }) {
     nome.trim() !== "" &&
     (ehEmail
       ? assunto.trim() !== "" && texto.trim() !== ""
-      : canal !== "" && (ehOficial ? modeloPronto : texto.trim() !== "")) &&
+      : canal !== "" && (ehOficial ? modeloPronto : texto.trim() !== "" || midia !== undefined)) &&
     temCriterio &&
     (baseLegal !== "legitimate_interest" || liaRef.trim() !== "");
 
@@ -285,8 +319,11 @@ export function EditarCampanha({ id }: { id: string }) {
         corpo.provider_template_name = modelo.name;
         corpo.provider_template_language = modelo.language;
         corpo.provider_template_variables = modelo.variables;
-      } else if (texto.trim() !== original.texto) {
-        corpo.message_body = texto.trim();
+      } else if (!ehOficial) {
+        if (texto.trim() !== original.texto) corpo.message_body = texto.trim();
+        if ((midia?.storage_path ?? null) !== (original.midia?.storage_path ?? null)) {
+          corpo.midia = midia ?? null;
+        }
       }
     }
 
@@ -294,7 +331,10 @@ export function EditarCampanha({ id }: { id: string }) {
       comAlgumaTag !== original.comAlgumaTag ||
       semTags !== original.semTags ||
       semInteracao !== original.semInteracao ||
-      limite !== original.limite
+      limite !== original.limite ||
+      // Só o rascunho digitado (sem Enter) já muda o filtro e precisa viajar.
+      pendenteComAlgumaTag !== null ||
+      pendenteSemTags !== null
     ) {
       corpo.audience_filter = filtroAtual;
     }
@@ -379,20 +419,22 @@ export function EditarCampanha({ id }: { id: string }) {
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="e-com-tags">{t("Com alguma destas etiquetas")}</Label>
-            <Input
+            <EtiquetasDoPublico
               id="e-com-tags"
               value={comAlgumaTag}
-              onChange={(e) => setComAlgumaTag(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setComAlgumaTag}
+              onPendente={setPendenteComAlgumaTag}
+              rotulo={t("Com alguma destas etiquetas")}
             />
           </div>
           <div className="space-y-2">
             <Label htmlFor="e-sem-tags">{t("Sem nenhuma destas etiquetas")}</Label>
-            <Input
+            <EtiquetasDoPublico
               id="e-sem-tags"
               value={semTags}
-              onChange={(e) => setSemTags(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setSemTags}
+              onPendente={setPendenteSemTags}
+              rotulo={t("Sem nenhuma destas etiquetas")}
             />
           </div>
           <div className="space-y-2">
@@ -416,6 +458,12 @@ export function EditarCampanha({ id }: { id: string }) {
             />
           </div>
         </div>
+        <AvisoDeEtiquetasDesconhecidas
+          comAlgumaTag={comAlgumaTag}
+          semTags={semTags}
+          comAlgumaTagPendente={pendenteComAlgumaTag}
+          semTagsPendente={pendenteSemTags}
+        />
         <div className="flex flex-wrap items-center gap-3">
           <Button
             type="button"
@@ -425,7 +473,7 @@ export function EditarCampanha({ id }: { id: string }) {
               const fresca = await campanha.refetch();
               const filtroAtual = montarFiltroComBase(
                 (fresca.data?.audience_filter ?? filtroBase) as Partial<FiltroDeAudiencia>,
-                { original, comAlgumaTag, semTags, semInteracao, limite },
+                { original, comAlgumaTag, semTags, semInteracao, limite, comAlgumaTagPendente: pendenteComAlgumaTag, semTagsPendente: pendenteSemTags },
               );
               previa.mutate({
                 audience_filter: filtroAtual,
@@ -560,6 +608,11 @@ export function EditarCampanha({ id }: { id: string }) {
               onInserir={(token) => setTexto((atual) => `${atual}${token}`)}
             />
             <p className="text-sm text-muted-foreground">{t('Para não depender do dado, ponha um texto de reserva: {{primeiro_nome|"aluno"}}.')}</p>
+            <ArquivoDaCampanha
+              valor={midia}
+              onChange={setMidia}
+              urlInicial={midiaUrlInicial}
+            />
           </>
         )}
       </Card>
@@ -574,7 +627,7 @@ export function EditarCampanha({ id }: { id: string }) {
             const fresca = await campanha.refetch();
             const filtroAtual = montarFiltroComBase(
               (fresca.data?.audience_filter ?? filtroBase) as Partial<FiltroDeAudiencia>,
-              { original, comAlgumaTag, semTags, semInteracao, limite },
+              { original, comAlgumaTag, semTags, semInteracao, limite, comAlgumaTagPendente: pendenteComAlgumaTag, semTagsPendente: pendenteSemTags },
             );
             try {
               await salvar.mutateAsync(corpoDaEdicao(filtroAtual));

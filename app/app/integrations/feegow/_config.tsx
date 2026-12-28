@@ -202,11 +202,11 @@ export function ConfiguracaoFeegow({
             ...(agenda?.fuso && !FUSOS_OFERECIDOS.some((item) => item.codigo === agenda.fuso)
               ? [{ value: agenda.fuso, label: agenda.fuso }]
               : []),
-            ...FUSOS_OFERECIDOS.map(({ codigo, rotulo }) => ({ value: codigo, label: rotulo })),
+            ...FUSOS_OFERECIDOS.map((fuso) => ({ value: fuso.codigo, label: t(fuso.rotulo) })),
           ]}
         />
         <Pick
-          label={t("Profissional autorizado para marcações automáticas")}
+          label={t("Profissional que o agente pode consultar e marcar")}
           value={profissional}
           onChange={(event) => setProfissional(event.target.value)}
           placeholder={t("Selecione a unidade e teste a conexão")}
@@ -223,6 +223,9 @@ export function ConfiguracaoFeegow({
             ...profissionais.map(({ id, nome }) => ({ value: String(id), label: nome })),
           ]}
         />
+        <p className="text-sm text-muted-foreground lg:col-span-2">
+          {t("Com um profissional escolhido, os horários livres, os dias com vaga e as listas de profissionais que a IA consulta ficam restritos a ele. Sem escolha, ela consulta todos. A equipe continua vendo todos.")}
+        </p>
       </div>
       <label className="flex items-start gap-3 rounded-md border p-4 text-sm">
         <input

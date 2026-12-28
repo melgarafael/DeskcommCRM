@@ -34,7 +34,7 @@ import type { HandlerCtx } from "@/lib/api/handlers/types";
 import type { SendMessageInput } from "@/lib/schemas";
 import { WahaClient } from "@/lib/waha/client";
 import { limparMemoCheckExists } from "@/lib/waha/resolve-contact-whatsapp-id";
-import { criarDubleDoHandler, type LinhaDoDuble } from "@/tests/helpers/duble-do-handler";
+import { criarDubleDoHandler, ultimoDubleDoHandler, type LinhaDoDuble } from "@/tests/helpers/duble-do-handler";
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -43,6 +43,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         createSignedUrl: async () => ({ data: { signedUrl: "http://storage/assinada.pdf" }, error: null }),
       }),
     },
+    from: (tabela: string) => ultimoDubleDoHandler().from(tabela),
   }),
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));

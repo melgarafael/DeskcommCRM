@@ -172,15 +172,20 @@ describe("MessageBubble — ações sobre mensagem própria", () => {
     expect(screen.queryByRole("menuitem", { name: "Baixar" })).not.toBeInTheDocument();
   });
 
-  it("apagada pelo ATENDENTE: cinza, diz quem apagou e mantém o texto visível só no CRM", () => {
+  it("apagada pelo ATENDENTE: cinza, recolhida por padrão e 'ver' revela o texto só no CRM", async () => {
+    const user = userEvent.setup();
     render(<MessageBubble message={msg({ revoked_at: "2026-09-24T11:00:00Z", body: "valor combinado" })} />);
-    expect(screen.getByText("Esta mensagem foi apagada pelo atendente")).toBeInTheDocument();
-    expect(screen.getByText("valor combinado")).toBeInTheDocument();
-    expect(screen.getByText("Visível só aqui no CRM")).toBeInTheDocument();
     const classes = screen.getByTestId("message-bubble").className;
     // Cinza: a apagada sai das cores da direção — `bg-primary` é o envio vivo.
     expect(classes).toContain("bg-muted/60");
     expect(classes).not.toContain("bg-primary");
+    // Recolhida por padrão: o conteúdo não fica em destaque na conversa.
+    expect(screen.queryByText("valor combinado")).not.toBeInTheDocument();
+    expect(screen.queryByText("Visível só aqui no CRM")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Mensagem apagada · ver" }));
+    expect(screen.getByText("Esta mensagem foi apagada pelo atendente")).toBeInTheDocument();
+    expect(screen.getByText("valor combinado")).toBeInTheDocument();
+    expect(screen.getByText("Visível só aqui no CRM")).toBeInTheDocument();
   });
 
   it("apagada pelo CONTATO: cinza, diz quem apagou e NÃO mostra o texto", () => {

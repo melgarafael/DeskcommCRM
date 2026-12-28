@@ -80,6 +80,16 @@ export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   // funil) ficam embaixo, na configuração da regra.
   "lead.silent_for": "Quando ficar N dias sem mensagem",
   "lead.stage_stale": "Quando um lead ficar N dias na mesma etapa",
+  // #5354 — a frase diz o FATO (a faixa mudou), e não "a nota foi recalculada":
+  // o recálculo acontece a cada turno e não é acontecimento; a mudança de faixa
+  // é. O filtro da faixa de DESTINO (item 4 da #5354) ainda não existe nas
+  // regras de automação; a nota como condição vale para os fluxos de follow-up
+  // (#5355, PR #5410), não aqui.
+  // O rótulo é curto de propósito: medido em 375 px, a lista do seletor tem a
+  // largura do rótulo mais largo, e a frase inteira ("… da nota de chance de
+  // compra …") empurrava a lista para fora da tela. "Nota de compra" é o nome
+  // que a condição dos fluxos de follow-up já usa ("Faixa da nota de compra").
+  "lead.score_band_changed": "Quando a faixa da nota de compra mudar",
   // #1749 — "negócio alterado". A frase diz o FATO (a edição do negócio) e não
   // "negócio atualizado", que sugeriria qualquer escrita do sistema: o evento
   // nasce só do PATCH de edição do negócio, e o detalhe do que mudou vai na
@@ -113,6 +123,11 @@ export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   // a frase diz o canal e o ato, e o post/palavra ficam na configuração logo
   // abaixo. "Palavra-chave" é o termo que quem compra o produto usa.
   "instagram.comment": "Quando alguém comentar uma palavra-chave num post do Instagram",
+  "order.created": "Quando um pedido for criado no checkout",
+  "order.paid": "Quando um pedido for pago no checkout",
+  "order.payment_refused": "Quando um pagamento for recusado no checkout",
+  "order.tracking_updated": "Quando o rastreio do pedido for atualizado",
+  "cart.abandoned": "Quando um carrinho for abandonado no checkout",
 };
 
 export const ACTION_LABELS: Record<ActionType, string> = {
@@ -203,11 +218,27 @@ export const CAPACIDADE_DO_GATILHO: Partial<Record<TriggerEvent, CapacidadeDaOrg
   "hotelaria.data_da_estadia": "hotelaria",
 };
 
+export const MODULO_DO_GATILHO: Partial<Record<TriggerEvent, ModuloOpcional>> = {
+  "order.created": "yampi",
+  "order.paid": "yampi",
+  "order.payment_refused": "yampi",
+  "order.tracking_updated": "yampi",
+  "cart.abandoned": "yampi",
+};
+
 export function gatilhoOferecido(
   ev: TriggerEvent,
   capacidadesLigadas: readonly string[] | undefined,
   atual?: string,
+  modulosLigados?: readonly string[] | undefined,
 ): boolean {
   const capacidade = CAPACIDADE_DO_GATILHO[ev];
-  return !capacidade || ev === atual || (capacidadesLigadas ?? []).includes(capacidade);
+  if (capacidade && ev !== atual && !(capacidadesLigadas ?? []).includes(capacidade)) {
+    return false;
+  }
+  const modulo = MODULO_DO_GATILHO[ev];
+  if (modulo && ev !== atual && !(modulosLigados ?? []).includes(modulo)) {
+    return false;
+  }
+  return true;
 }

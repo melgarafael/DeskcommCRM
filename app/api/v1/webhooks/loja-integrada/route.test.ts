@@ -56,9 +56,10 @@ vi.mock("@/lib/supabase/admin", () => ({
       }
       if (tabela === "webhook_events_log") {
         return {
-          insert: async () => {
+          insert: () => {
             h.inserts += 1;
-            return { data: null, error: null };
+            const fim = { select: () => fim, single: async () => ({ data: { id: "aviso-1" }, error: null }) };
+            return fim;
           },
         };
       }

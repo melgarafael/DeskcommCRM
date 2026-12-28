@@ -76,6 +76,8 @@ const DONO_NO_SQL: Record<string, string> = {
   CHECKPOINTS: "fn_expurgar_checkpoints_superados",
   // #5391 (fatia 4b) — identidade do clique Meta (IP, navegador e fbc/fbp de query_raw).
   IDENTIDADE_DO_CLIQUE: "fn_expurgar_identidade_do_clique_vencida",
+  // migration 9761 — o conteúdo de evento processado em `event_log` (a linha fica).
+  CONTEUDO_DE_EVENTOS: "fn_esvaziar_conteudo_de_eventos_processados",
 };
 
 /**

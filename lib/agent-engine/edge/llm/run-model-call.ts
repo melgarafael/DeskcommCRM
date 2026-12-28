@@ -297,7 +297,7 @@ export function tetoDeSaidaDaOrganizacao(params: Record<string, unknown>): numbe
 }
 
 /** Provedores em que `reasoning: 'none'` foi conferido contra a API real (#2904). */
-const PROVEDORES_COM_RACIOCINIO_NENHUM_MEDIDO: ReadonlySet<string> = new Set(['anthropic', 'openai']);
+export const PROVEDORES_COM_RACIOCINIO_NENHUM_MEDIDO: ReadonlySet<string> = new Set(['anthropic', 'openai']);
 
 export interface RunModelCallInput {
   tenantId: string;
@@ -2297,7 +2297,15 @@ export function normalizarErro(err: unknown): {
  * do `lib/sentry/scrub.ts` porque lá o alvo é PII de titular; os dois se somam.
  */
 export function redigirMensagemDoProvedor(bruto: string): string {
-  return limitarMensagemDoProvedor(scrubMessage(redigirSegredoDoProvedor(bruto)));
+  return limitarMensagemDoProvedor(redigirTextoDoProvedor(bruto));
+}
+
+/**
+ * A redação sem o teto, para quem LÊ uma linha gravada: a falha dupla da
+ * assinatura (`rotuloDaFalha`) ocupa mais que o teto, e a tela mostra as duas.
+ */
+export function redigirTextoDoProvedor(bruto: string): string {
+  return scrubMessage(redigirSegredoDoProvedor(bruto));
 }
 
 /**

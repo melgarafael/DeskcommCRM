@@ -197,6 +197,15 @@ export const CATALOGO_DA_INSTALACAO: readonly ChaveDaInstalacao[] = [
     telaDona: "cobranca",
   },
   {
+    chave: "COBRANCA_COMISSAO_INDICACAO_PERCENTUAL",
+    rotulo: "Comissão de indicação (%)",
+    explicacao: "Percentual inteiro de 0 a 100 sobre o preço do plano pago. O padrão é 20%.",
+    grupo: "integracao",
+    natureza: "numero",
+    controle: "edita",
+    telaDona: "cobranca",
+  },
+  {
     chave: "STRIPE_SECRET_KEY",
     rotulo: "Chave secreta da Stripe",
     explicacao:

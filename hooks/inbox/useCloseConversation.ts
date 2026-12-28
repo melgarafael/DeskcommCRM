@@ -84,6 +84,14 @@ export function useCloseConversation() {
         );
         return;
       }
+      if (devolucao.motivo === "conversa_sem_mensagem_direta") {
+        toast.info(
+          t(
+            "Conversa encerrada. A IA não voltou: comentário público do YouTube não recebe mensagem direta, e a conversa continua com a equipe.",
+          ),
+        );
+        return;
+      }
       // Regra de dono do botão "Devolver ao automático" (#3436): a conversa é
       // de outro atendente e quem fechou não é gerente — tentar de novo pelo
       // botão recusaria igual, então a frase aponta quem pode.

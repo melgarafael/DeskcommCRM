@@ -222,6 +222,13 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
   live_enrollment_paused:
     "O contato está em outro fluxo pausado por uma pessoa da equipe, e a automação não passa por cima dessa decisão.",
   consent_declined: "O contato não autorizou o recebimento de mensagens de marketing.",
+  /* As duas recusas próprias da mensagem ESCRITA PELA IA
+     (`checarGuardasDeContatoParaIA`, em lib/automation/guarda-do-contato.ts). A
+     primeira chave é o valor de `RECUSA_DO_ATENDIMENTO_AUTOMATIZADO`. */
+  titular_recusou_atendimento_automatizado:
+    "Este contato recusou o atendimento por IA, então a mensagem escrita pela IA não foi enviada. A conversa continua com a equipe.",
+  contato_sempre_humano:
+    "Este contato está marcado como sempre atendimento humano, então a mensagem escrita pela IA não foi enviada.",
   fora_do_pre_go_live:
     "O número deste canal ainda não entrou no pré-go-live, então a mensagem escrita pela IA não sai por ele.",
   numero_de_teste: "Este número está marcado como número de teste do canal.",
@@ -338,6 +345,8 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
    * bloco abaixo.
    */
   sem_numero_de_aviso_cadastrado: "O aviso à equipe não tem número cadastrado. Cadastre-o em Configurações › Avisos.",
+  sem_negocio_no_evento: "O evento não trouxe um negócio, então não havia o que resumir para a equipe.",
+  sem_resumo_para_enviar: "O negócio não tinha nada para resumir, então a equipe não foi avisada.",
   canal_da_equipe_nao_encontrado: "O número cadastrado para avisar a equipe não está mais entre as conexões desta organização.",
   canal_sem_chave: "A conexão do número da equipe está sem credencial. Reconecte o número em Conexões.",
   telefone_da_equipe_invalido: "O telefone cadastrado para avisar a equipe não é válido para este canal. Corrija-o em Configurações › Avisos.",

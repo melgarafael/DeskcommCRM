@@ -52,18 +52,21 @@ describe("criarConexaoSchema", () => {
     expect(() => criarConexaoSchema.parse({ ...VALIDO, ssl_mode: "allow" })).toThrow();
   });
 
-  it("db_type ausente vira postgres; mysql passa; outro motor é recusado", () => {
+  it("db_type ausente vira postgres; mysql e oracle passam; motor desconhecido é recusado", () => {
     expect(criarConexaoSchema.parse(VALIDO).db_type).toBe("postgres");
     expect(criarConexaoSchema.parse({ ...VALIDO, db_type: "postgres" }).db_type).toBe("postgres");
     expect(criarConexaoSchema.parse({ ...VALIDO, db_type: "mysql" }).db_type).toBe("mysql");
-    expect(() => criarConexaoSchema.parse({ ...VALIDO, db_type: "oracle" })).toThrow();
+    expect(criarConexaoSchema.parse({ ...VALIDO, db_type: "oracle" }).db_type).toBe("oracle");
+    expect(() => criarConexaoSchema.parse({ ...VALIDO, db_type: "sqlite" })).toThrow();
   });
 
   it("porta padrão segue o motor", () => {
     expect(portaPadraoDoMotor("postgres")).toBe(5432);
     expect(portaPadraoDoMotor("mysql")).toBe(3306);
+    expect(portaPadraoDoMotor("oracle")).toBe(1521);
     expect(criarConexaoSchema.parse({ ...VALIDO, port: 15432 }).port).toBe(15432);
     expect(criarConexaoSchema.parse({ ...VALIDO, db_type: "mysql" }).port).toBe(3306);
+    expect(criarConexaoSchema.parse({ ...VALIDO, db_type: "oracle" }).port).toBe(1521);
     expect(criarConexaoSchema.parse(VALIDO).port).toBe(5432);
   });
 });
@@ -168,5 +171,28 @@ describe("atualizarFontesSchema", () => {
     expect(
       atualizarFontesSchema.safeParse({ source_mode: "list", sources: [], outra: 1 }).success,
     ).toBe(false);
+  });
+});
+
+describe("criarConexaoSchema — service name do Oracle", () => {
+  const ORACLE = { ...VALIDO, db_type: "oracle" as const, database_name: "ORCLPDB1" };
+
+  it("aceita service names reais", () => {
+    for (const database_name of ["ORCLPDB1", "orcl.exemplo.com", "svc_1$#-a"]) {
+      expect(criarConexaoSchema.safeParse({ ...ORACLE, database_name }).success).toBe(true);
+    }
+  });
+
+  it.each(["ORCL?x", 'OR"CL', "ORCL)", "ORCL(", "ORCL/x", "OR CL"])(
+    "recusa %j com o erro no campo database_name",
+    (database_name) => {
+      const r = criarConexaoSchema.safeParse({ ...ORACLE, database_name });
+      expect(r.success).toBe(false);
+      expect(!r.success && r.error.flatten().fieldErrors.database_name?.[0]).toContain("service name");
+    },
+  );
+
+  it("a regra é só do Oracle: o nome do banco no PostgreSQL segue livre", () => {
+    expect(criarConexaoSchema.safeParse({ ...VALIDO, database_name: "meu banco?" }).success).toBe(true);
   });
 });

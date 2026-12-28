@@ -31,6 +31,9 @@ const SEVERITY_VARIANT: Record<AgentInboxSeverity, "info" | "warning" | "error">
   critical: "error",
 };
 
+/** O teto de `alcance` da rota. */
+const ALCANCE_MAXIMO = 8;
+
 /**
  * `podeDisparar`: quem pode disparar o que a automação segurou no modo assistido
  * (doc 301 = B) — `manager`, a régua da rota `runs/[runId]/disparar`.
@@ -38,7 +41,8 @@ const SEVERITY_VARIANT: Record<AgentInboxSeverity, "info" | "warning" | "error">
 export function AgentInboxList({ canResolve, podeDisparar = false }: { canResolve: boolean; podeDisparar?: boolean }) {
   const t = useT();
   const [tab, setTab] = useState<"open" | "resolved">("open");
-  const { data: cachedData, error, isLoading, isError, refetch, isFetching, podeConsultar } = useAgentInbox(tab);
+  const [alcance, setAlcance] = useState(1);
+  const { data: cachedData, error, isLoading, isError, refetch, isFetching, podeConsultar } = useAgentInbox(tab, alcance);
   const acessoNegado = error instanceof ApiError && (error.status === 401 || error.status === 403);
   const data = acessoNegado ? undefined : cachedData;
   const update = useUpdateInboxItem();
@@ -85,10 +89,10 @@ export function AgentInboxList({ canResolve, podeDisparar = false }: { canResolv
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs value={tab} onValueChange={(v) => setTab(v as "open" | "resolved")}>
+        <Tabs value={tab} onValueChange={(v) => { setTab(v as "open" | "resolved"); setAlcance(1); }}>
           <TabsList>
             <TabsTrigger value="open">
-              {t("Abertos")}{data ? ` (${data.open_count})` : ""}
+              {t("Abertos")}{data ? ` (${data.open_count}${data.open_count_parcial ? "+" : ""})` : ""}
             </TabsTrigger>
             <TabsTrigger value="resolved">{t("Resolvidos")}</TabsTrigger>
           </TabsList>
@@ -113,7 +117,15 @@ export function AgentInboxList({ canResolve, podeDisparar = false }: { canResolv
         </div>
       ) : null}
       {update.isError ? <p role="alert" className="text-sm text-destructive">{t("Não foi possível atualizar este aviso. Tente novamente.")}</p> : null}
-      {disparar.isError ? <p role="alert" className="text-sm text-destructive">{t("Não foi possível disparar. O aviso continua aberto se nada saiu; leia o motivo na atividade das automações.")}</p> : null}
+      {disparar.isError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {/* Recusa (409) traz a frase do servidor, que diz POR QUE nada saiu;
+              o genérico fica para o que não veio no envelope da casa. */}
+          {disparar.error instanceof ApiError && disparar.error.status === 409 && !disparar.error.semEnvelope
+            ? disparar.error.message
+            : t("Não foi possível disparar. O aviso continua aberto se nada saiu; leia o motivo na atividade das automações.")}
+        </p>
+      ) : null}
       {/* O lote pode falhar depois de resolver PARTE dos avisos: a mensagem manda
           conferir a lista em vez de afirmar que nada mudou. Sem isto o clique em
           "Marcar todos resolvidos" não deixaria rastro nenhum quando errasse. */}
@@ -128,10 +140,14 @@ export function AgentInboxList({ canResolve, podeDisparar = false }: { canResolv
         <div className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center">
           <Bell size={28} className="text-muted-foreground" aria-hidden />
           <p className="text-sm font-medium">
-            {tab === "open" ? t("Nenhum aviso em aberto") : t("Nenhum aviso resolvido")}
+            {data?.mais_antigos
+              ? t("Nenhum aviso para você entre os mais recentes")
+              : tab === "open" ? t("Nenhum aviso em aberto") : t("Nenhum aviso resolvido")}
           </p>
           <p className="text-xs text-muted-foreground">
-            {tab === "open"
+            {data?.mais_antigos
+              ? t("Pode haver avisos mais antigos.")
+              : tab === "open"
               ? t("Quando o assistente precisar de você, o aviso aparece aqui.")
               : t("Avisos que você marcar como resolvidos ficam aqui.")}
           </p>
@@ -173,6 +189,12 @@ export function AgentInboxList({ canResolve, podeDisparar = false }: { canResolv
         </ul>
         </>
       )}
+
+      {data?.mais_antigos && alcance < ALCANCE_MAXIMO ? (
+        <Button variant="outline" size="sm" className="self-center" disabled={isFetching} onClick={() => setAlcance(alcance * 2)}>
+          {t("Buscar avisos mais antigos")}
+        </Button>
+      ) : null}
     </div>
   );
 }

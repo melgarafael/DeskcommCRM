@@ -2,7 +2,6 @@
 
 import { useT } from "@/hooks/i18n/useT";
 import { useTasks } from "@/hooks/tasks/useTasks";
-import { useDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { resumoDasTarefas } from "@/lib/tarefas/tipos";
 import { Warning } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
@@ -50,12 +49,11 @@ import { cn } from "@/lib/utils";
  */
 export function ContadorDeTarefas({ compacto }: { compacto: boolean }) {
   const t = useT();
-  // #5996 — mesma razão do `ContadorDaFila`: nada de `<span>` de contagem no
-  // primeiro render da hidratação. O número só entra depois de montar.
-  const depoisDeMontar = useDepoisDeMontar();
+  // #5996 — nada de `<span>` de contagem no render da hidratação: `useTasks` só
+  // entrega dado depois de montar (`useConsultaDepoisDeMontar`).
   const { tarefas } = useTasks({ aberto: true, assigned_to: "me" }, { refetchInterval: 60_000 });
   const { abertas, atrasadas } = resumoDasTarefas(tarefas);
-  if (!depoisDeMontar || abertas === 0) return null;
+  if (abertas === 0) return null;
 
   const contagem = abertas === 1 ? t("1 tarefa em aberto") : `${abertas} ${t("tarefas em aberto")}`;
   const rotulo =

@@ -113,7 +113,7 @@
     { "id": "pdf", "lane": "saida", "col": 7, "type": "service", "label": "lib/lgpd/pdf-renderer.tsx", "sublabel": "DESLIGADO da marca de propósito — ver o card vermelho" },
     {"id": "iconeapp", "lane": "saida", "col": 9, "type": "service", "label": "/app-icon/{180,192,512,maskable}", "sublabel": "arquivo platform/favicon_path limitado; 180 (iPhone) e maskable com o desenho na zona segura; falha retorna desenho e log"},
     {"id": "manifestapp", "lane": "saida", "col": 10, "type": "frontend", "label": "manifest → aplicativo instalado", "sublabel": "marca pública da instalação; id /app, cores da régua, 192/512 + maskable; apple-touch-icon 180 no layout; leitura em runtime"},
-    {"id": "telaapp", "lane": "humano", "col": 10, "type": "frontend", "label": "/app/settings/aplicativo (App no celular)", "sublabel": "passo a passo por aparelho, lido no cliente; sem https diz que não há app, sem botão (ADR-0006, decisão c)"},
+    {"id": "telaapp", "lane": "humano", "col": 10, "type": "frontend", "label": "/app/settings/aplicativo (Instalar o aplicativo)", "sublabel": "passo a passo por aparelho, lido no cliente; sem https diz que não há app, sem botão (ADR-0006, decisão c)"},
     {"id": "swapp", "lane": "saida", "col": 11, "type": "frontend", "label": "public/notify-sw.js", "sublabel": "todo push vira notificação; navegação sem rede → página neutra SEM marca nem dado (D4); nenhum cache"},
     {"id": "telaaparencia", "lane": "humano", "col": 1, "type": "frontend", "label": "/app/settings/aparencia", "sublabel": "template visual da ORGANIZAÇÃO (10, claro e escuro) + ajustes · admin do tenant · Visualizar só no navegador de quem olha (#4635)"},
     {"id": "defaparencia", "lane": "escrita", "col": 2, "type": "api", "label": "definirAparenciaDaOrganizacao (server action)", "sublabel": "Zod estrito · client da SESSÃO, não o admin · audita só quando mudou"},
@@ -123,9 +123,12 @@
     {"id": "atalhosform", "lane": "humano", "col": 2, "type": "frontend", "label": "Atalhos no menu (/admin/marca)", "sublabel": "somente platform admin · até 3 links · prévia do host em punycode · aviso quando há query"},
     {"id": "updateatalhos", "lane": "escrita", "col": 3, "type": "api", "label": "updateAtalhosDoMenu", "sublabel": "portão de escrita + recusa em suporte · 2 esquemas Zod · grava a URL normalizada · audita nomes e hosts, nunca a query"},
     {"id": "atalhosleitura", "lane": "resolver", "col": 6, "type": "service", "label": "lib/branding/atalhos-do-menu-leitura.ts", "sublabel": "APP_ATALHOS_DO_MENU · só o banco vale · memória de 30 s + geração · item inválido sai do menu e vai ao log · nunca lança"},
-    {"id": "menuatalhos", "lane": "saida", "col": 8, "type": "frontend", "label": "Atalhos no fim da <nav> do menu", "sublabel": "<a target=_blank rel=noopener noreferrer> · host no title · recolhido: inicial num círculo · fora do NAV_CATALOG e do ⌘K"}
+    {"id": "menuatalhos", "lane": "saida", "col": 8, "type": "frontend", "label": "Atalhos no fim da <nav> do menu", "sublabel": "<a target=_blank rel=noopener noreferrer> · host no title · recolhido: inicial num círculo · fora do NAV_CATALOG e do ⌘K"},
+    {"id": "pedidoestrela", "lane": "saida", "col": 8, "type": "frontend", "label": "Pedido de estrela no GitHub", "sublabel": "components/branding/PedidoDeEstrela.tsx · só o dono da instalação · instalação E organização na marca do produto · uma vez por navegador (localStorage)"}
   ],
   "edges": [
+    { "id": "estrela1", "from": "saida", "to": "pedidoestrela", "label": "enderecoDaEstrelaPara: marcaDaSaida(null) e marcaDaSaida(org) passam por marcaEhADoProduto; o endereço só sai de lib/branding.ts" },
+    { "id": "estrela2", "from": "pedidoestrela", "to": "interface", "label": "fim do onboarding (Tudo pronto!) e Atualização do sistema (É a mais recente); dispensado ou clicado, não volta" },
     { "id": "emailorg1", "from": "orgmarca", "to": "orgresendconfig", "label": "conecta/desconecta a conta da empresa sem mudar o envio de sistema" },
     { "id": "emailorg2", "from": "orgresendconfig", "to": "orgresendconta", "label": "upsert/delete com organization_id resolvido da sessão; cifra/IV/tag antes da escrita" },
     { "id": "emailorg3", "from": "orgresendconta", "to": "orgemailauto", "label": "leitura e decifragem no envio da própria organização" },

@@ -40,3 +40,19 @@ body:
       label: Logs / screenshot
       description: Stack trace, print ou output relevante (remova dados pessoais!).
       render: shell
+  - type: dropdown
+    id: origem
+    attributes:
+      label: Como você conheceu o DeskcommCRM? (opcional)
+      description: Só para entendermos como o projeto chega às pessoas. Pode deixar em branco.
+      options:
+        - Vídeo do Rafael Melgaço
+        - Vídeo de outra pessoa
+        - Indicação de alguém que usa
+        - Indicação de quem instala para empresas
+        - Busca no Google
+        - ChatGPT ou outra IA
+        - GitHub
+        - Outro
+    validations:
+      required: false

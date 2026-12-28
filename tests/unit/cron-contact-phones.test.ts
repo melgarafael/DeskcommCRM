@@ -26,6 +26,7 @@ let contatos: Record<string, unknown>[] = [];
 let sessao: Record<string, unknown> | null = null;
 let phoneResolvido: string | null = null;
 let lookupLanca = false;
+const errosDeUpdate: { code: string; message: string }[] = [];
 /** Os `emit_event` que a rota mandou (#3315) — o dublê do `rpc` os registra. */
 const emissoes: Record<string, unknown>[] = [];
 
@@ -38,12 +39,13 @@ function chain(tabela: string, op: string, payload?: unknown): Record<string, un
     {
       get(_t, prop) {
         if (prop === "then") {
-          return (okFn: (v: unknown) => unknown) =>
-            okFn(
-              tabela === "contacts" && op === "select"
-                ? { data: contatos, error: null }
-                : { data: [{ id: "x" }], error: null },
-            );
+          return (okFn: (v: unknown) => unknown) => {
+            if (tabela === "contacts" && op === "select") {
+              return okFn({ data: contatos, error: null });
+            }
+            const error = tabela === "contacts" && op === "update" && errosDeUpdate.shift();
+            return okFn(error ? { data: null, error } : { data: [{ id: "x" }], error: null });
+          };
         }
         if (prop === "maybeSingle") {
           // A sessão chega EMBUTIDA na conversa do contato — é assim que o
@@ -115,6 +117,8 @@ const filtrosDo = (op: string) =>
 
 beforeEach(() => {
   ops.length = 0;
+  emissoes.length = 0;
+  errosDeUpdate.length = 0;
   contatos = [{ id: "c1", organization_id: "org", wa_identity: "lid:123" }];
   sessao = { provider: "waha", waha_session_name: "sess", status: "WORKING", archived_at: null };
   phoneResolvido = "+595991733685";
@@ -178,6 +182,63 @@ describe("a fila gira", () => {
     // gravação (webhook do canal oficial, edição na tela).
     await chamar();
     expect(filtrosDo("update")).toContain("is:phone_number");
+  });
+});
+
+describe("telefone de outra ficha (#6606)", () => {
+  const conflito = {
+    code: "23505",
+    message: 'duplicate key value violates unique constraint "uniq_contacts_org_phone"',
+  };
+  const gravacoes = () => ops.filter((o) => o.tabela === "contacts" && o.op === "update");
+
+  it("repete só o carimbo com as mesmas proteções de organização, anonimização e telefone vazio", async () => {
+    errosDeUpdate.push(conflito);
+    await chamar();
+    const updates = gravacoes();
+    expect(updates).toHaveLength(2);
+    expect(updates[0]?.payload).toMatchObject({ phone_number: phoneResolvido });
+    expect(updates[1]?.payload).toEqual({ phone_lookup_at: expect.any(String) });
+    expect(updates[1]?.filtros).toEqual(
+      expect.arrayContaining([
+        ["eq:id", "c1"],
+        ["eq:organization_id", "org"],
+        ["eq:is_anonymized", false],
+        ["is:phone_number", null],
+      ]),
+    );
+  });
+
+  it("conta o conflito à parte e não emite ganho de telefone pelo carimbo", async () => {
+    errosDeUpdate.push(conflito);
+    const r = await chamar();
+    expect(await r.json()).toMatchObject({
+      data: { telefone_de_outra_ficha: 1, sem_resposta: 0, resolvidos: 0 },
+    });
+    expect(emissoes).toHaveLength(0);
+  });
+
+  it("não insiste se até o carimbo falhar", async () => {
+    errosDeUpdate.push(conflito, conflito);
+    await chamar();
+    expect(gravacoes()).toHaveLength(2);
+    expect(emissoes).toHaveLength(0);
+  });
+
+  it.each([
+    {
+      code: "23505",
+      message: 'duplicate key value violates unique constraint "uniq_contacts_org_email"',
+    },
+    { code: "XX000", message: 'could not read index "uniq_contacts_org_phone"' },
+  ])("não trata $code ($message) como telefone de outra ficha", async (erro) => {
+    errosDeUpdate.push(erro);
+    const r = await chamar();
+    expect(await r.json()).toMatchObject({
+      data: { telefone_de_outra_ficha: 0, sem_resposta: 1, resolvidos: 0 },
+    });
+    expect(gravacoes()).toHaveLength(1);
+    expect(emissoes).toHaveLength(0);
   });
 });
 

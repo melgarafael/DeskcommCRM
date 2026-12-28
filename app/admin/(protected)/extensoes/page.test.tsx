@@ -31,7 +31,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-import { HOST_API_VERSION } from "@/lib/extensions/manifest";
+import { HOST_API_VERSION, SUPPORTED_HOST_API_VERSIONS } from "@/lib/extensions/manifest";
 
 import Page from "./page";
 
@@ -157,7 +157,7 @@ describe("/admin/extensoes: atraso do módulo conectado", () => {
 
   it("módulo fora da faixa host_api: mostra o motivo em português simples", async () => {
     mocks.instalacoes = [
-      instalacao("i1", "servico", "connected", { min: 1, max: HOST_API_VERSION - 1 }),
+      instalacao("i1", "servico", "connected", { min: 1, max: Math.min(...SUPPORTED_HOST_API_VERSIONS) - 1 }),
     ];
     mocks.rpc.mockResolvedValue({ data: [], error: null });
     await abrir();

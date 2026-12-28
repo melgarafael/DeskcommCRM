@@ -5,7 +5,7 @@
  * return without waiting for the audit insert; failures bubble to logger only.
  */
 
-import { normalizarErro } from "@/lib/agent-engine/edge/llm/run-model-call";
+import { normalizarErro, redigirMensagemDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import type { OrigemDaEscolha } from "@/lib/ai/pontos/resolver";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -129,7 +129,7 @@ export function logInvocation(row: LogInvocationInput): void {
           // texto como `limite_ou_saldo`, que é a linha que resolve.
           error_code: row.error_payload ? (row.error_code ?? codigoDoErro(row.error_payload)) : null,
           error_message: row.error_payload
-            ? String(JSON.stringify(row.error_payload)).slice(0, 500)
+            ? redigirMensagemDoProvedor(JSON.stringify(row.error_payload))
             : null,
         });
         if (error) {

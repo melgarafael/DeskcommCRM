@@ -88,4 +88,7 @@ export const TEXTOS_APARENCIA = {
   "Estúdio": { es: "Estudio" },
   "Neutro e leve": { es: "Neutro y ligero" },
   "Papel off-white limpo, cantos generosos, sombras suaves e azul cobalto nas ações. Visual leve e arejado com Plus Jakarta Sans.": { es: "Papel off-white limpio, esquinas generosas, sombras suaves y azul cobalto en las acciones. Aspecto ligero y aireado con Plus Jakarta Sans." },
+  "Jade": { es: "Jade" },
+  "Vidro líquido": { es: "Vidrio líquido" },
+  "Menu preto de vidro líquido, conteúdo branco e verde vivo nas ações; no escuro, verde profundo com luz verde e ciano. Cantos bem arredondados e Inter.": { es: "Menú negro de vidrio líquido, contenido blanco y verde vivo en las acciones; en el modo oscuro, verde profundo con luz verde y cian. Esquinas bien redondeadas e Inter." },
 };

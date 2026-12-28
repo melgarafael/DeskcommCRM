@@ -145,7 +145,7 @@ function bloco(seletor: string, decls: readonly Declaracao[]): string | null {
 }
 
 /**
- * O LOGO NUM MENU ESCURO DE TEMPLATE CLARO (Obsidiana, Safira, Néon, Vinho).
+ * O LOGO NUM MENU ESCURO DE TEMPLATE CLARO (Obsidiana, Safira, Néon, Vinho, Jade).
  *
  * O `Sidebar` escolhe entre o logo claro e o do escuro pelo modo da PÁGINA
  * (`dark:hidden`/`dark:block`). Num template cujo menu é escuro no modo claro,

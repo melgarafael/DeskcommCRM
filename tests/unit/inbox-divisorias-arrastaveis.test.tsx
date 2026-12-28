@@ -39,6 +39,8 @@ vi.mock("@/hooks/inbox/useConversationsRealtime", () => ({
     realtimeStatus: "ok",
     seguranca: { divergencias: 0 },
   }),
+  // O bloco CONTATOS da busca (#6569): sem busca na tela, não há bloco.
+  useContatosDaBusca: () => ({ data: undefined, isPending: false, hasNextPage: false }),
 }));
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
 vi.mock("@/lib/supabase/browser", () => ({
@@ -54,6 +56,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useAuth: () => ({ user: { id: "u-1", role: "admin" }, activeOrg: { orgId: ORG } }),
   usePermission: () => true,
 }));

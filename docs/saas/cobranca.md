@@ -138,6 +138,20 @@ Aba **Planos**:
 - Plano negociado com um só cliente: **Esconder das empresas**. Ele ganha o selo "Só você
   atribui", e a empresa não o vê nem o escolhe.
 
+### Página de vendas e link de cadastro
+
+O caminho que já funciona: a página de vendas fica no domínio principal
+(`https://SEUDOMINIO.com`) e o CRM num subdomínio (`https://crm.SEUDOMINIO.com`). Em cada
+plano, o botão da página de vendas aponta para o cadastro já com o plano escolhido, pelo
+endereço absoluto do CRM: `/signup?plano=ID_DO_PLANO`.
+
+Para pegar esse link sem abrir o banco, use **Copiar link de cadastro**, ao lado de cada plano
+em **Cobrança › Planos**. O botão copia o endereço absoluto do cadastro com o id daquele plano
+(o mesmo que o botão do site usa). O botão só aparece em plano oferecido às empresas e não
+arquivado, que são os únicos que o cadastro aceita. Quem abre o link cai em `/signup` com o plano já marcado no
+seletor; o próprio `?plano=` escolhe a moeda do plano, então não é preciso juntar `?moeda=` —
+`/signup?moeda=USD` continua servindo para filtrar pela moeda sem escolher plano.
+
 ## Testar e publicar
 
 1. Crie uma empresa de teste com outro e-mail seu e, em **Plano de cobrança**, escolha um plano.
@@ -278,7 +292,7 @@ comissão por isso. O link é de cada empresa-cliente, não da instalação: cad
 endereço, e quem se cadastra por ele nasce ligado a quem indicou.
 
 - **O link.** É `SEU-ENDERECO/signup?indica=CODIGO`, onde o código é `IND` mais 10 caracteres
-  derivados da empresa que indica. Não há nada a cadastrar nem tabela nova: o link sai do
+  derivados da empresa que indica. Não há nada a cadastrar nem tabela de links: o link sai do
   próprio cadastro da empresa (`lib/cobranca/indicacao.ts`, `linkDeIndicacao`) e aparece para
   ela em Configurações › Plano e cobrança, com a cobrança ligada. Quem indica repassa o link;
   quem chega por ele cria a conta no caminho de cadastro de sempre.
@@ -298,6 +312,21 @@ endereço, e quem se cadastra por ele nasce ligado a quem indicou.
   assinatura está paga e a comissão) fica na aba **Indicações** da área de cobrança, só para
   quem revende. Pagar é do revendedor, que confere ali antes de pagar. Cada indicação gravada
   também entra no registro de auditoria do cadastro (`tenant.created_by_signup`).
+- **O repasse feito fica registrado (#6464, saída 2).** Quando o revendedor paga, ele marca na
+  aba **Indicações** a indicadora, o mês e a moeda como pagos, com valor e data
+  (`indicacao_repasses`, chave única por indicadora, competência e moeda). Repetir o mesmo
+  mês na mesma moeda não duplica nem reescreve o valor: a primeira gravação manda. Um
+  lançamento errado recebe **estorno auditado** (`cobranca.indicacao_estornada`): a linha
+  original fica no histórico com `estornado_em`/`estornado_por`, e o mês e a moeda voltam a
+  aceitar um lançamento corrigido. O histórico **não some** quando a empresa indicadora é
+  excluída: a linha guarda o nome dela (`indicadora_nome`) e o `organization_id` vira `null`
+  (`on delete set null`). O campo de quem marcou (`marcado_por`) e o de quem estornou
+  (`estornado_por`) também são `on delete set null`: se o usuário for apagado, a coluna vira
+  `null` e o repasse permanece. O painel separa o que está **a pagar neste mês** do que já foi
+  **pago neste mês** e mostra o histórico e o total já repassado por indicadora; cada marcação
+  nova entra na auditoria como `cobranca.indicacao_paga`. O sistema continua sem mover
+  dinheiro — a confirmação do indicador e o aviso na tela dele ficam para as saídas seguintes
+  da issue.
 
 Quem chega pelo link **criando a conta com o Google** não leva a indicação: o código não
 atravessa a ida e volta do provedor de login. Para valer, o cadastro tem de ser o de e-mail.

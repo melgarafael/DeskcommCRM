@@ -84,10 +84,10 @@ export function ProspectingAgentBuilder(props: Props) {
     void onCreated.current(props.campaign.id, session.completed, session.attempt).catch((cause) => {
       completed.current = null;
       setError(
-        cause instanceof Error ? cause.message : "Não foi possível selecionar o agente salvo.",
+        cause instanceof Error ? cause.message : t("Não foi possível selecionar o agente salvo."),
       );
     });
-  }, [props.campaign.id, session]);
+  }, [props.campaign.id, session, t]);
 
   const draft = session?.draft ?? {};
   const channel = props.channels.find(

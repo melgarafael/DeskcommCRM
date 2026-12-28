@@ -62,6 +62,7 @@ case " $* " in
 esac
 case " $* " in *" run "*) ;; *) exit 0 ;; esac
 case " $* " in *" tar czf - "*) ;; *) exit 0 ;; esac   # não é o snapshot (ex.: o pg_dump do banco)
+if [ -n "${CORRUPTED_WAHA:-}" ]; then cat "$CORRUPTED_WAHA"; exit 0; fi
 origem=""
 anterior=""
 for arg in "$@"; do
@@ -109,6 +110,24 @@ tar czf "$WORK/cheio.tgz" -C "$WORK/cheio" . 2>/dev/null
 check "reprova o .tgz de um volume vazio (é o tar que sai com código 0)" reprova "$WORK/vazio.tgz"
 check "aprova o .tgz que traz arquivo de sessão" tem_sessao "$WORK/cheio.tgz"
 
+# Removing part of the gzip footer leaves the session filename visible while
+# tar returns an error. Counting individual entries is not an integrity check.
+size="$(wc -c < "$WORK/cheio.tgz")"
+dd if="$WORK/cheio.tgz" of="$WORK/corrompido.tgz" bs=1 count="$((size - 4))" 2>/dev/null
+check 'damaged fixture still lists a session filename' bash -c 'tar tzf "$1" 2>/dev/null | grep -qx "./noweb/waha.sqlite3"' _ "$WORK/corrompido.tgz"
+check 'damaged fixture fails gzip verification' bash -c '! gzip -t "$1" 2>/dev/null' _ "$WORK/corrompido.tgz"
+check 'a corrupt archive with session names is not a valid snapshot' reprova "$WORK/corrompido.tgz"
+printf 'not a tar archive\n' | gzip > "$WORK/nao-tar.tgz"
+check 'valid gzip containing an invalid tar is refused' reprova "$WORK/nao-tar.tgz"
+# Tar can stop at the end marker while the gzip reader still has data to
+# consume. Draining that padding keeps a valid archive from getting SIGPIPE.
+{
+  tar cf - -C "$WORK/cheio" .
+  dd if=/dev/zero bs=1024 count=1024 2>/dev/null
+} | gzip > "$WORK/com-padding.tgz"
+check 'valid tar with trailing padding remains readable' tem_sessao "$WORK/com-padding.tgz"
+
+
 echo "backup.sh ponta a ponta (dublê de docker):"
 PROJ="$WORK/projeto"
 mkdir -p "$PROJ/backups"
@@ -151,6 +170,19 @@ check "volume fantasma: o .parcial não fica para trás" \
   bash -c '! ls "$1"/backups/.waha-*.parcial >/dev/null 2>&1' _ "$PROJ"
 check "volume fantasma: o backup do banco segue e o passo termina bem" \
   contem "$WORK/saida-vazio.txt" "✓ banco:"
+
+# The real backup entrypoint must discard the corrupt snapshot even if the
+# transport returned zero. Retention must leave the previous valid one alone.
+old_snapshot="$PROJ/backups/waha-20260101-000000.tgz"
+cp "$WORK/cheio.tgz" "$old_snapshot"
+touch -d '5 days ago' "$old_snapshot"
+( cd "$PROJ" && CORRUPTED_WAHA="$WORK/corrompido.tgz" BACKUP_KEEP=1 bash "$KIT_DIR/backup.sh" ) > "$WORK/saida-corrompido.txt" 2>&1; rc=$?
+check 'corrupt optional WAHA snapshot: database backup still succeeds' test "$rc" -eq 0
+check 'corrupt optional WAHA snapshot: no new archive gets published' igual "$(snapshot)" "$old_snapshot"
+check 'corrupt optional WAHA snapshot: previous valid archive survives retention' gzip -t "$old_snapshot"
+check 'corrupt optional WAHA snapshot: explains the damaged archive' contem "$WORK/saida-corrompido.txt" 'corrompido'
+check 'corrupt optional WAHA snapshot: does not announce sessions saved' nao_contem "$WORK/saida-corrompido.txt" '✓ sessões WhatsApp salvas'
+check 'corrupt optional WAHA snapshot: no temporary archive remains' bash -c '! ls "$1"/backups/.waha-*.parcial >/dev/null 2>&1' _ "$PROJ"
 
 echo "backup.sh e restore.sh:"
 for f in backup.sh restore.sh; do

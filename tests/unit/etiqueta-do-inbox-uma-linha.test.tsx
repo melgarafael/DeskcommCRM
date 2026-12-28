@@ -30,7 +30,7 @@ import { describe, expect, it } from "vitest";
 import { ConversationListItem } from "@/components/inbox/ConversationListItem";
 import { conversaDeExemplo } from "@/components/inbox/__fixtures__/conversa";
 
-/** Nome bem acima do que cabe em 9rem com `text-[10px]` — o caso da issue. */
+/** Nome bem acima do que cabe em 9rem com `text-xs` — o caso da issue. */
 const COMPRIDA = "Aguardando retorno do financeiro";
 const OUTRA_COMPRIDA = "Cliente pediu boleto por WhatsApp";
 

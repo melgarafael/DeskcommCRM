@@ -52,6 +52,7 @@ vi.mock("@/lib/leads/reactivation", () => ({
     throw new Error("travessia silenciosa não propõe reativação");
   },
   venceReativacoes: async () => ({ vencidas: 0, itensDeCaixa: 0, falhasDeAtividade: 0 }),
+  encerraPropostaDeReativacao: async () => false,
 }));
 
 let recusarLead: string | null = null;

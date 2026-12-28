@@ -1,5 +1,7 @@
 import type { Lead } from "@/lib/types/leads";
+import type { CustomFieldDef } from "@/lib/schemas/settings";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
+import { escopoDoCampo } from "@/lib/leads/campos-do-funil";
 import { SEM_CATEGORIA } from "@/lib/leads/motivos-de-perda-do-funil";
 import { termoSemAcento } from "@/lib/inbox/termo-de-busca";
 import { cardTemMarcador, cardTemTodasNaMesmaCaixa } from "@/lib/kanban/marcadores-do-card";
@@ -154,6 +156,62 @@ export function filtersToParams(f: LeadFilters): string {
  */
 export interface ContextoDosFiltros {
   categoriaDo?: (motivo: string) => string | undefined;
+  /**
+   * As definições de campo do funil (`settings.fields`), para a busca incluir
+   * os campos de texto do negócio (#6412, fatia 1). Opcional: quem não passa
+   * continua com a busca de antes — sem configuração não há tipo nem rótulo
+   * para consultar.
+   */
+  camposDoFunil?: readonly CustomFieldDef[];
+}
+
+/**
+ * Os textos dos campos do funil que entram na busca (#6412, fatia 1), um por
+ * valor: separados, para a comparação por dígitos olhar campo a campo.
+ *
+ * Só os campos do NEGÓCIO, e só os tipos de texto: `text`/`textarea` pelo valor
+ * gravado, `select`/`multiselect` pelo RÓTULO das opções cujo `value` casa com
+ * o guardado (o card mostra o rótulo, não a chave interna). Número, data,
+ * arquivo e qualquer outro tipo continuam fora.
+ */
+function textoDosCamposDoFunil(
+  customFields: Record<string, unknown> | null | undefined,
+  campos: readonly CustomFieldDef[] | undefined,
+): string[] {
+  if (!customFields || !campos || campos.length === 0) return [];
+  const partes: string[] = [];
+  for (const campo of campos) {
+    if (escopoDoCampo(campo) !== "negocio") continue;
+    const valor = customFields[campo.key];
+    if (valor == null) continue;
+
+    if (campo.type === "text" || campo.type === "textarea") {
+      if (typeof valor === "string") partes.push(valor);
+      continue;
+    }
+    if (campo.type !== "select" && campo.type !== "multiselect") continue;
+
+    const guardados: unknown[] =
+      campo.type === "multiselect" && Array.isArray(valor) ? valor : [valor];
+    for (const guardado of guardados) {
+      if (typeof guardado !== "string") continue;
+      const rotulo = campo.options?.find((opcao) => opcao.value === guardado)?.label;
+      if (rotulo) partes.push(rotulo);
+    }
+  }
+  return partes;
+}
+
+/**
+ * Os dígitos de UM valor de campo, só quando ele tem forma de telefone: tirando
+ * espaço, parênteses, hífen, ponto e `+`, sobram só dígitos, 8 ou mais. Fora
+ * isso, "". A comparação por dígitos é a do telefone; em texto livre, ou com os
+ * campos juntos numa string, números soltos casariam ("Pedido 1, item 2" acharia
+ * `12`; "TD-17" e "05 unidades" achariam `1705`).
+ */
+function digitosDeTelefone(valor: string): string {
+  const semPontuacao = valor.replace(/[\s()+.-]/g, "");
+  return /^\d{8,}$/.test(semPontuacao) ? semPontuacao : "";
 }
 
 export function applyFilters(
@@ -188,6 +246,9 @@ export function applyFilters(
   // cada linha pagaria uma normalização por card — a lista do funil é pequena
   // hoje e não precisa de um laço que cresce com ela.
   const marcadores = marcadoresDoFiltro(f.tag);
+  // A configuração do funil é o que transforma o valor guardado em texto
+  // pesquisável (tipo do campo e rótulo da opção). Sem ela, nada muda.
+  const camposDaBusca = contexto?.camposDoFunil ?? [];
   // ⚠️ E/OU (#1274). O funil filtra no CLIENTE, então não há `cs`/`ov` para
   // delegar: a semântica é reimplementada aqui, e ela tem de ser a MESMA que a do
   // servidor (`lib/inbox/marcador-da-conversa.ts`).
@@ -250,14 +311,20 @@ export function applyFilters(
     // no contato ou na conversa sem casar card nenhum. O E/OU mora em
     // `passaMarcador`, lá em cima.
     if (!passaMarcador(l)) return false;
-    if (
-      search &&
-      !termoSemAcento(
-        `${l.title} ${l.description ?? ""} ${l.contact_phone ?? ""} ${l.contact_label ?? ""} ${l.contact_company_name ?? ""}`,
-      ).includes(search) &&
-      !(buscaDeTelefone && (l.contact_phone ?? "").replace(/\D/g, "").includes(buscaDeTelefone))
-    )
-      return false;
+    if (search) {
+      const valoresDosCampos = textoDosCamposDoFunil(l.custom_fields, camposDaBusca);
+      if (
+        !termoSemAcento(
+          `${l.title} ${l.description ?? ""} ${l.contact_phone ?? ""} ${l.contact_label ?? ""} ${l.contact_company_name ?? ""} ${valoresDosCampos.join(" ")}`,
+        ).includes(search) &&
+        !(buscaDeTelefone && (l.contact_phone ?? "").replace(/\D/g, "").includes(buscaDeTelefone)) &&
+        !(
+          buscaDeTelefone &&
+          valoresDosCampos.some((valor) => digitosDeTelefone(valor).includes(buscaDeTelefone))
+        )
+      )
+        return false;
+    }
     // O LIMITE DE VALOR SÓ SE COMPARA COM A MOEDA EM QUE FOI ESCRITO (#1531).
     // Um negócio de 5.000,00 € não "passa" nem "reprova" um mínimo de
     // 1.000,00 R$: responder exigiria converter, e converter é o que a issue

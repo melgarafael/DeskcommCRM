@@ -14,6 +14,8 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { DocumentoDoTitular } from "@/lib/legal/perfil-do-pais";
+
 export function normalizeCpf(raw: string): string {
   return raw.replace(/\D/g, "");
 }
@@ -66,13 +68,30 @@ export async function encryptCpfSql(
 export async function camposCpfParaGravar(
   supabase: SupabaseClient,
   raw: string,
+  documento: Pick<DocumentoDoTitular, "normaliza">,
 ): Promise<{ cpf_hash?: string; cpf_encrypted?: Uint8Array }> {
-  // A cifra guarda SÓ OS DÍGITOS — a mesma forma que o hash já usava. Antes ela
-  // guardava o texto como chegou: o cadastro pela tela gravava `000.000.000-00`
-  // e a importação, os 11 dígitos. A busca não sentia (o hash normaliza), mas o
-  // export saía com formatos misturados e a ficha herdaria a mistura. A máscara
-  // é coisa de EXIBIÇÃO (`lib/contacts/formatar-cpf.ts`), não de armazenamento.
-  const enc = await encryptCpfSql(supabase, normalizeCpf(raw));
+  // A cifra guarda o documento como o PERFIL DO PAÍS o normaliza (#5285). No
+  // Brasil e em Portugal são só os dígitos: a máscara é coisa de EXIBIÇÃO
+  // (`lib/contacts/formatar-cpf.ts`), e antes o cadastro pela tela gravava
+  // `000.000.000-00` enquanto a importação gravava os 11 dígitos. No perfil
+  // genérico ("Outro país") o documento é texto livre, e o `\D` fixo gravava
+  // `BI 003525392LA042` como `003525392042`, um documento que ninguém digitou.
+  const valor = documento.normaliza(raw);
+  const enc = await encryptCpfSql(supabase, valor);
   if (!enc) return {};
-  return { cpf_hash: hashCpf(raw), cpf_encrypted: enc };
+  return { cpf_hash: hashDoDocumento(valor), cpf_encrypted: enc };
+}
+
+/**
+ * O hash de dedup de um documento JÁ normalizado pelo perfil do país.
+ *
+ * A chave é só letras e dígitos, em maiúsculas: o mesmo documento redigitado
+ * com outro espaçamento, hífen ou caixa (`bi 003525392-la042`) bate no
+ * `uniq_contacts_org_cpf`, e dois que diferem só nas letras não colidem. Para
+ * documento só de dígitos (Brasil, Portugal) a chave é a de `hashCpf`, então
+ * nenhum hash já gravado muda e a busca por CPF continua achando.
+ */
+function hashDoDocumento(valor: string): string {
+  const chave = valor.toUpperCase().replace(/[^\p{L}\p{N}]/gu, "");
+  return createHash("sha256").update(chave).digest("hex");
 }

@@ -364,7 +364,9 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
       // ganhava um negócio novo a cada vez que a regra rodava (#958). O negócio
       // procurado é o ABERTO no funil de destino — negócio de outro funil segue
       // fora, pela mesma regra que recusa mover entre funis.
-      const existente = await negocioAbertoDoContato(ctx.admin, ctx.organizationId, contact.id, pipelineId);
+      const existente = await negocioAbertoDoContato(ctx.admin, ctx.organizationId, contact.id, pipelineId, {
+        propagarErro: true,
+      });
       if (existente) {
         if (deCaso && existente.stage_id === stageId) {
           publicaNoContexto(ctx, { ...existente }, contact.id);
@@ -458,20 +460,19 @@ function codigoDaRecusa(err: unknown): string {
 }
 
 /**
- * O negócio ABERTO do contato em qualquer OUTRO funil, se houver um.
+ * Find the most recent open deal in another pipeline. As in #992, if the
+ * contact already has a deal in A and the rule targets B, transfer the deal
+ * instead of opening a second one in B. Use the same tie-breaker as
+ * `negocioAbertoDoContato`.
  *
- * É o caso que a #992 mediu: o contato tem negócio aberto no funil A, a regra
- * aponta para o funil B, e sem esta leitura a ação criava um segundo negócio em
- * B em vez de levar o de A. O mais recente primeiro — o mesmo desempate de
- * `negocioAbertoDoContato`, e o mesmo comportamento quando a leitura falha
- * (`null`: a ação cria, como criava antes).
+ * Both lookups must succeed before we can safely create a new deal.
  */
 async function negocioAbertoEmOutroFunil(
   ctx: ActionCtx,
   contactId: string,
   pipelineId: string,
 ): Promise<OrigemParaClonar | null> {
-  const { data } = await ctx.admin
+  const { data, error } = await ctx.admin
     .from("crm_leads")
     .select(COLUNAS_DA_ORIGEM)
     .eq("organization_id", ctx.organizationId)
@@ -481,6 +482,7 @@ async function negocioAbertoEmOutroFunil(
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+  if (error) throw error;
   return (data as OrigemParaClonar | null) ?? null;
 }
 

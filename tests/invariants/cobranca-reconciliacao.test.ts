@@ -26,6 +26,8 @@ const AVISO_FINAL = uuid(P, 7);
 const SO_VENCEU = uuid(P, 8);
 const LIDA_HA_7H = uuid(P, 9);
 const CANCELADA_ADMINISTRATIVA = uuid(P, 10);
+const CANCELADA_AVISO_FINAL = uuid(P, 11);
+const CANCELADA_AVISO_VENCEU = uuid(P, 12);
 
 function comProvedor(
   org: string,
@@ -69,6 +71,7 @@ beforeAll(() => {
   const orgs = [
     NUNCA_LIDA, CANCELADA_SUSPENSA, CANCELADA_CHECKOUT_RECENTE, CANCELADA_ANTIGA, SEM_PROVEDOR,
     LIDA_AGORA, AVISO_FINAL, SO_VENCEU, LIDA_HA_7H, CANCELADA_ADMINISTRATIVA,
+    CANCELADA_AVISO_FINAL, CANCELADA_AVISO_VENCEU,
   ];
   orgs.forEach((org, i) => criarOrg(org, `cob-rec-${i + 1}`));
   comProvedor(NUNCA_LIDA, 1, "ativa");
@@ -81,6 +84,8 @@ beforeAll(() => {
   comProvedor(SO_VENCEU, 8, "em_atraso", { relidaHa: "2 hours", aviso: "venceu" });
   comProvedor(LIDA_HA_7H, 9, "ativa", { relidaHa: "7 hours" });
   comProvedor(CANCELADA_ADMINISTRATIVA, 10, "cancelada", { relidaHa: "1 day" });
+  comProvedor(CANCELADA_AVISO_FINAL, 11, "cancelada", { relidaHa: "2 hours", aviso: "suspende_em_breve", checkoutHa: "40 days" });
+  comProvedor(CANCELADA_AVISO_VENCEU, 12, "cancelada", { relidaHa: "2 hours", aviso: "venceu", checkoutHa: "40 days" });
   suspender(CANCELADA_SUSPENSA, "cobranca");
   suspender(CANCELADA_ADMINISTRATIVA, "administrativa");
 });
@@ -96,6 +101,14 @@ describe("inv. 10 — a reconciliação alcança quem pode ter pago sem o webhoo
     const s = selecionadas();
     expect(s.has(CANCELADA_ANTIGA)).toBe(false);
     expect(s.has(CANCELADA_ADMINISTRATIVA)).toBe(false);
+  });
+
+  it("⭐ a cancelada de org ativa que já recebeu o aviso final entra e precisa reler; com 'venceu' ou sem aviso fica fora", () => {
+    const s = selecionadas();
+    expect(s.has(CANCELADA_AVISO_FINAL)).toBe(true);
+    expect(s.get(CANCELADA_AVISO_FINAL)).toBe(true);
+    expect(s.has(CANCELADA_AVISO_VENCEU)).toBe(false);
+    expect(s.has(CANCELADA_ANTIGA)).toBe(false);
   });
 
   it("sem provedor (teste grátis sem checkout) fica fora: a régua cuida dela só com o banco", () => {

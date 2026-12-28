@@ -127,6 +127,8 @@ describe("GET /api/v1/contacts — Bearer (integrações externas)", () => {
     expect(res.status).toBe(200);
     expect(requireRole).not.toHaveBeenCalled();
     expect(vi.mocked(listContactsHandler).mock.calls[0]?.[0]).toBe(FAKE_ADMIN_CLIENT);
+    // Token não é pessoa: a lista dele sai do cliente que não traz contato pessoal.
+    expect(createAdminClient).toHaveBeenCalledWith({ semPessoal: true });
     expect(vi.mocked(listContactsHandler).mock.calls[0]?.[1]).toMatchObject({
       organization_id: ORG_ID,
       actor: { type: "ai_agent", api_token_id: "tok-1" },

@@ -144,6 +144,9 @@ function semConfiguracaoInterna<T extends { metadata?: unknown; provider?: unkno
   const m = canal.metadata as Record<string, unknown> | null | undefined;
   const limpo = { ...canal, metadata: { disabled: m?.disabled === true } };
   if (canal.provider !== CHANNEL_PROVIDER_SOCIAL) return limpo;
+  // Canal de comentário (YouTube, #5756) não assina webhook: marcá-lo
+  // desatualizado mandaria ressincronizar uma assinatura que não existe.
+  if (m?.canal_de_comentarios === true) return limpo;
   return { ...limpo, webhook_social_desatualizado: !assinaturaTemOsEventos(m) };
 }
 

@@ -208,6 +208,10 @@ export const FRASE_DO_PORQUE_DO_AVISO: Readonly<Record<string, string>> = {
   // sairia sem furar o teto. Código do gate (`teto_de_respostas`), sem valor
   // novo em `MOTIVOS_DO_AVISO` — o CHECK do banco não muda nesta fatia.
   teto_de_respostas: "A conversa já recebeu o máximo de respostas automáticas da janela",
+  // #6498 — silêncio PEDIDO pela organização: a opção "parar sem responder
+  // quando o cliente mandar áudio" do agente (`pausa-por-audio.ts`). Sem a frase,
+  // a Central diria "motivo desconhecido" para uma escolha que alguém fez na tela.
+  opcao_audio_sem_aviso: "O agente está configurado para não responder quando chega áudio",
 };
 
 /**

@@ -168,7 +168,14 @@ export async function listSelectableChannels(
   );
   if (error) throw new Error(`channel_sessions_list_failed: ${error.message ?? "unknown"}`);
 
-  return ((data ?? []) as LinhaCanal[]).map((c) => ({
+  // Canal de COMENTÁRIO (YouTube, `metadata.canal_de_comentarios`) não é
+  // destino de mensagem: oferecê-lo no seletor "Número conectado" faria o
+  // agente publicar resposta onde só existe leitura, e o primeiro agente
+  // publicado ficaria preso a um canal mudo (`first-publication`).
+  const canaisSelecionaveis = ((data ?? []) as LinhaCanal[]).filter(
+    (c) => c.metadata?.canal_de_comentarios !== true,
+  );
+  return canaisSelecionaveis.map((c) => ({
     id: c.id,
     // ⚠️ `waha_session_name` SAIU DESTA CADEIA. Ele era o segundo degrau, e o
     // resultado aparecia na tela: um canal sem apelido virava a opção

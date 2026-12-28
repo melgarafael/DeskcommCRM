@@ -1,4 +1,5 @@
-import { normalizaTelefone, parseCsv } from "@/lib/contacts/csv";
+import { normalizaTelefone } from "@/lib/contacts/csv";
+import { lerCsvDeImportacao } from "@/lib/csv/texto";
 import { precoParaCentavos } from "@/lib/schemas/produtos";
 
 /**
@@ -115,7 +116,9 @@ export function lerPlanilhaDeLeads(
   t?: (text: string) => string,
 ): ResultadoDaLeitura | { erro: string } {
   const _t = t || ((x) => x);
-  const linhas = parseCsv(conteudo).filter((l) => l.some((c) => c.trim() !== ""));
+  const csv = lerCsvDeImportacao(conteudo);
+  if (csv.erro !== undefined) return { erro: _t(csv.erro) };
+  const linhas = csv.linhas.map(({ cells }) => cells).filter((l) => l.some((c) => c.trim() !== ""));
   if (linhas.length === 0) return { erro: _t("A planilha está vazia.") };
 
   const cabecalho = linhas[0]!;

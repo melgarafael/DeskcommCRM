@@ -79,9 +79,33 @@ export function camposPorEscopoDosFunis(
  * que uma delas mudasse.
  */
 export function campoLiberadoParaIa(
-  campo: Pick<CustomFieldDef, "ia_pode_ler">,
+  campo: Pick<CustomFieldDef, "ia_pode_ler" | "ia_preenche">,
 ): boolean {
-  return campo.ia_pode_ler === true;
+  // #5317: "A IA preenche este campo" implica "A IA pode ler este campo" — o
+  // modelo precisa ver o valor atual para não sobrescrever o que uma pessoa
+  // escreveu. Sem esta linha a tela deixaria marcar as duas caixas e esquecer a
+  // primeira, e o campo alvo chegaria ao modelo sem o valor que ele já tem.
+  return campo.ia_pode_ler === true || campo.ia_preenche === true;
+}
+
+/**
+ * O campo está liberado para a IA GRAVAR a partir da conversa? (issue #5317)
+ *
+ * Só o `true` explícito de `ia_preenche`, e só no escopo do NEGÓCIO (o cartão é
+ * `crm_leads.custom_fields`; campo do contato tem outro caminho e fica fora
+ * desta entrega). A régua mora aqui, ao lado da de leitura, porque a tela, o
+ * conjunto de ferramentas do turno e o bloco de instrução precisam da MESMA
+ * resposta — três cópias divergiriam no dia em que uma mudasse.
+ */
+export function campoPreenchivelPelaIa(
+  campo: Pick<CustomFieldDef, "ia_preenche" | "escopo">,
+): boolean {
+  return campo.ia_preenche === true && escopoDoCampo(campo) === "negocio";
+}
+
+/** Os campos do funil que a IA PREENCHE — só eles, na ordem do funil. */
+export function camposPreenchiveisPelaIa(campos: CustomFieldDef[]): CustomFieldDef[] {
+  return campos.filter(campoPreenchivelPelaIa);
 }
 
 /** Os campos de um escopo que a IA pode ler — a lista que o prompt recebe. */

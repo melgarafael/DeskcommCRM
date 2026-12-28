@@ -60,6 +60,7 @@ const NOTAS: Array<[string, string]> = [
 /** [seção, campo] que não pode sair de nenhuma linha, em país nenhum. */
 const CAMPOS_PROIBIDOS: Array<[string, string]> = [
   ["activities", "source_module"],
+  ["leads", "description"],
   ["appointments", "google_base_projection"],
   ["appointments", "google_conflict"],
   ["appointments", "google_pending_write"],
@@ -105,7 +106,17 @@ function payloadCheio(): ExportPayload {
     messages_recent: [
       { id: "SEGREDO-msg-id", conversation_id: "SEGREDO-conv-id", body: "FICA-mensagem" },
     ],
-    leads: [{ id: "SEGREDO-l", pipeline_id: "SEGREDO-p", stage_id: "SEGREDO-s", title: "FICA-lead" }],
+    leads: [
+      {
+        id: "SEGREDO-l",
+        pipeline_id: "SEGREDO-p",
+        stage_id: "SEGREDO-s",
+        title: "FICA-lead",
+        // #6578: texto livre do negócio, sem registro de quem escreveu (equipe ou IA por token).
+        description: "IA-DIGITOU-descricao-do-negocio",
+        custom_fields: { nif: "FICA-campo-do-negocio" },
+      },
+    ],
     orders: [{ id: "SEGREDO-o", external_id: "FICA-pedido-da-loja", status: "paid" }],
     activities: [{ id: "SEGREDO-a", lead_id: "SEGREDO-al", type: "FICA-tipo", source_module: "SEGREDO-modulo" }],
     appointments: [

@@ -14,6 +14,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger } from "@/lib/logger";
+import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO, recusouAtendimentoAutomatizado } from "@/lib/lgpd/recusa-registrada";
 
 export type MotivoDeAutorizacao =
   | `respondi:${string}`
@@ -30,6 +31,10 @@ export type MotivoDeAutorizacao =
  * `apenasSeNaoAutorizado`: quando `true`, não re-carimba um contato que já tem
  * `ai_authorized_at` (evita que match de campanha em toda mensagem fique
  * reescrevendo a origem de um lead que veio do Respondi).
+ *
+ * Quem recusou o atendimento automatizado (`consent.automated_service`) não é
+ * autorizado por origem nenhuma: a função consulta a régua da devolução ao
+ * agente (`recusouAtendimentoAutomatizado`) e devolve `autorizou: false`.
  */
 export async function autorizarContatoParaIA(
   supabase: SupabaseClient,
@@ -41,6 +46,33 @@ export async function autorizarContatoParaIA(
   },
 ): Promise<{ ok: boolean; autorizou: boolean }> {
   try {
+    // A recusa do atendimento automatizado: lida antes, pela régua única. Leitura
+    // que falha não autoriza — o mesmo lado seguro do erro de gravação abaixo.
+    const { data: atual, error: erroDeLeitura } = await supabase
+      .from("contacts")
+      .select("consent")
+      .eq("organization_id", input.organizationId)
+      .eq("id", input.contactId)
+      .maybeSingle();
+    if (erroDeLeitura) {
+      logger.warn("[elegibilidade] autorização de IA não gravada", {
+        organization_id: input.organizationId,
+        contact_id: input.contactId,
+        reason: input.reason,
+        detail: erroDeLeitura.message.slice(0, 160),
+      });
+      return { ok: false, autorizou: false };
+    }
+    if (recusouAtendimentoAutomatizado((atual as { consent?: unknown } | null)?.consent)) {
+      logger.info("[elegibilidade] autorização de IA não concedida", {
+        organization_id: input.organizationId,
+        contact_id: input.contactId,
+        reason: input.reason,
+        motivo: RECUSA_DO_ATENDIMENTO_AUTOMATIZADO,
+      });
+      return { ok: true, autorizou: false };
+    }
+
     // A marca PERMANENTE "sempre atendimento humano" (issue 2379) vale AQUI
     // também: re-autorizar é meio do caminho de assumir a conversa, e nenhuma
     // origem (respondi, campanha, automação, retomada) pode reabrir o que um

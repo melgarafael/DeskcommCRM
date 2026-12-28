@@ -45,7 +45,7 @@ const resposta: { atual: RespostaGetUser } = {
 
 const erros: { msg: string; ctx: unknown }[] = [];
 
-vi.mock("next/headers", () => ({ cookies: async () => ({ getAll: () => [], set: () => {} }) }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ getAll: () => [], set: () => {} }) }));
 vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("redirect"); } }));
 vi.mock("@/lib/logger", () => ({
   logger: {

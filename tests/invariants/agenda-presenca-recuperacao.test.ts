@@ -243,6 +243,52 @@ describe("presença e recuperação transacionais", () => {
       ]),
     ).rejects.toMatchObject({ code: "P0001", message: "followup_stale" });
   });
+  it("#6683: a reação carimbada pela ingestão conta como resposta e cancela a recuperação; sem carimbo, não", async () => {
+    await stopFlows();
+    await flow();
+    const a = await fixture();
+    const alvo = await inbound(a, new Date(Date.now() - 120000).toISOString(), pool, "outbound");
+    const outcome = await change(a.id);
+    const r = await recover(a.id);
+    expect(r.result).toBe("started");
+    const situacao = async () =>
+      (
+        await pool.query("select status, cancel_reason from followup_enrollments where id=$1", [
+          r.enrollment_id,
+        ])
+      ).rows[0];
+    // A linha como `gravarReacaoDeMensagem` a grava: o gatilho de INSERT não a carimba.
+    const reacao = randomUUID();
+    await pool.query(
+      `insert into messages(id,organization_id,conversation_id,channel_session_id,contact_id,external_id,type,direction,status,body,sent_at,reply_to_message_id,metadata)
+       values($1::uuid,$2,$3,$4,$5,$1::text,'reaction','inbound','delivered',null,$6,$7,$8::jsonb)`,
+      [
+        reacao,
+        GOV_ORG,
+        a.conversation,
+        GOV_SESSION,
+        a.contact,
+        outcome.outcome_recorded_at,
+        alvo,
+        JSON.stringify({ reaction: { emoji: "👍", author: "5511900000000" } }),
+      ],
+    );
+    expect((await situacao()).status, "o gesto sem carimbo (opção desligada) não pode cancelar").not.toBe(
+      "cancelled",
+    );
+    // O carimbo de `lib/channels/meta/ingest.ts`: o atendimento em curso da conversa.
+    await pool.query(
+      `update messages m set service_revision=c.service_revision, demanda_id=c.current_demanda_id, demanda_revision=d.revision
+         from conversations c left join demandas d on d.id=c.current_demanda_id and d.organization_id=c.organization_id
+        where m.id=$1 and m.organization_id=$2 and c.id=m.conversation_id and c.organization_id=m.organization_id
+          and m.service_revision is null`,
+      [reacao, GOV_ORG],
+    );
+    expect(await situacao()).toEqual({
+      status: "cancelled",
+      cancel_reason: "O cliente respondeu. Revise o próximo passo.",
+    });
+  });
   it("histórico e saída não cancelam; entrada certificada antes do consumer impede início", async () => {
     await stopFlows();
     await flow();

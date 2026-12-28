@@ -91,7 +91,7 @@ describe('a ferramenta crm_list_stages (caminho do MCP / do Operador)', () => {
 
   it('devolve o hint de cada etapa na resposta da ferramenta', async () => {
     const saida = (await crmListStages.handler(
-      { pipeline_id: '33000000-0000-4000-8000-000000000001' },
+      { pipeline_id: '33000000-0000-4000-8000-000000000001', incluir_fluxos: false },
       {
         supabase: supabase([
           etapa({ id: 'a', name: '3. Entendendo o projeto', agent_stage_hint: 'qualifying' }),
@@ -112,7 +112,7 @@ describe('a ferramenta crm_list_stages (caminho do MCP / do Operador)', () => {
 
   it('a consulta de crm_stages PEDE a coluna description (senão o critério chega sempre null)', async () => {
     await crmListStages.handler(
-      { pipeline_id: '33000000-0000-4000-8000-000000000001' },
+      { pipeline_id: '33000000-0000-4000-8000-000000000001', incluir_fluxos: false },
       {
         supabase: supabase([etapa({ id: 'a', description: 'Entra quando pede orçamento' })]),
         organizationId: '33000000-0000-4000-8000-000000000002',

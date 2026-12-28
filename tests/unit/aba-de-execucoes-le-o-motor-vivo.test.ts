@@ -66,6 +66,14 @@ describe("aba de Execuções — llm_calls traduzido para a tela", () => {
     expect(linha["error_message"]).toBe("429 do provedor");
   });
 
+  it("a mensagem do provedor chega à tela com a redação do motor, e a ausência continua ausência", () => {
+    const linha = paraLinhaDeExecucao(
+      chamada({ status: "erro", error_message: `recusada: sk-${"a1".repeat(12)}` }),
+    );
+    expect(linha["error_message"]).toBe("recusada: [CHAVE]");
+    expect(paraLinhaDeExecucao(chamada())["error_message"]).toBeNull();
+  });
+
   it("os números do turno chegam à tela com os nomes que ela usa", () => {
     const linha = paraLinhaDeExecucao(chamada());
     expect(linha["tokens_in"]).toBe(22270);

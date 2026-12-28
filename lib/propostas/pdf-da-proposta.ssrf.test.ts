@@ -1,9 +1,8 @@
 // lib/propostas/pdf-da-proposta.ssrf.test.ts
 //
-// A imagem de catálogo é buscada pelo SERVIDOR, no react-pdf. O guard textual
-// (`assertSafeOutboundUrl`) lê o nome do host e não o IP, então um domínio
-// público apontando para a rede interna passava por ele. Este arquivo mede o
-// julgamento do endereço RESOLVIDO, que é o que fecha aquele caminho.
+// A imagem de catálogo é baixada pelo SERVIDOR, neste módulo, pelo download
+// guardado do repositório. Este arquivo mede o julgamento do endereço RESOLVIDO
+// e que o renderizador recebe os bytes conferidos, nunca uma URL.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const dns = vi.hoisted(() => ({
@@ -19,6 +18,10 @@ vi.mock("node:dns/promises", () => {
   // `default` é obrigatório: sem ele a coleta do arquivo inteiro quebra.
   return { lookup, default: { lookup } };
 });
+
+/** A conexão no endereço conferido: só a rede é dublada. */
+const saida = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/automation/outbound-fetch", () => ({ fetchNoEnderecoConferido: saida }));
 
 const mocks = vi.hoisted(() => ({
   montarDocumentoDaProposta: vi.fn(),
@@ -39,6 +42,8 @@ import { montarPdfDaProposta, type PropostaParaPdf } from "./pdf-da-proposta";
 
 const ORG_ID = "22222222-2222-4222-8222-222222222222";
 const IMAGEM = "https://midia.exemplo.com/foto.png";
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const PNG_EMBUTIDO = `data:image/png;base64,${Buffer.from(PNG).toString("base64")}`;
 
 function proposta(): PropostaParaPdf {
   return {
@@ -129,6 +134,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   dns.resposta = [];
   dns.erro = null;
+  saida.mockImplementation(async () => new Response(PNG));
   mocks.montarDocumentoDaProposta.mockResolvedValue({
     modelo: { slug: "site" },
     secoes: [{ id: "resumo", body: "Projeto: X", faltantes: [] }],
@@ -157,7 +163,44 @@ describe("imagem do catálogo no PDF — SSRF pelo endereço resolvido", () => {
     // Sem este caso, um `return null` fixo passaria nos dois testes acima.
     dns.resposta = [{ address: "8.8.8.8", family: 4 }];
     await gerar();
-    expect(imagemDoPdf()).toBe(IMAGEM);
+    expect(imagemDoPdf()).toBe(PNG_EMBUTIDO);
+    // A conexão usa os endereços que a guarda julgou.
+    expect(saida.mock.calls[0]![2]).toEqual(dns.resposta);
+  });
+
+  it("redirecionamento para a rede interna para no salto: item sem imagem", async () => {
+    dns.resposta = [{ address: "8.8.8.8", family: 4 }];
+    saida.mockImplementation(async () => new Response(null, { status: 302, headers: { location: "https://10.0.0.5/x.png" } }));
+    await gerar();
+    expect(imagemDoPdf()).toBeNull();
+    expect(saida).toHaveBeenCalledTimes(1);
+  });
+
+  it("arquivo acima do teto da foto não entra, e a leitura para no teto", async () => {
+    dns.resposta = [{ address: "8.8.8.8", family: 4 }];
+    let lidos = 0;
+    saida.mockImplementation(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(c) {
+              lidos += 1;
+              if (lidos > 30) c.close();
+              else c.enqueue(new Uint8Array(1024 * 1024));
+            },
+          }),
+        ),
+    );
+    await gerar();
+    expect(imagemDoPdf()).toBeNull();
+    expect(lidos).toBeLessThan(10);
+  });
+
+  it("resposta que não é JPEG nem PNG não entra no PDF", async () => {
+    dns.resposta = [{ address: "8.8.8.8", family: 4 }];
+    saida.mockImplementation(async () => new Response("<html></html>"));
+    await gerar();
+    expect(imagemDoPdf()).toBeNull();
   });
 
   it("nome que não resolve é fail-closed: item sem imagem, proposta segue", async () => {

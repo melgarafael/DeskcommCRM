@@ -90,7 +90,7 @@ export const O_QUE_FICA = {
   conversations: "as conversas dele: canal, estado e datas",
   messages_count_total: "quantas mensagens ele trocou",
   messages_recent: "as 100 mensagens mais recentes dele",
-  leads: "as oportunidades abertas para ele: título, estado e valor",
+  leads: "as oportunidades abertas para ele: título, campos personalizados, estado e valor",
   honorarios_contratos: "o contrato de honorários dele (sem a divisão interna do escritório)",
   honorarios_parcelas: "as parcelas que ele paga",
   cadencias_inscricoes: "as sequências de e-mail nas quais foi inscrito, autorização de abertura e descadastro",
@@ -173,6 +173,10 @@ export const CAMPOS_DA_EQUIPE: Readonly<Record<string, Readonly<Record<string, s
   },
   meeting_deliveries: { run_after: "quando a fila interna vai tentar de novo" },
   activities: { source_module: "telemetria: qual módulo do sistema registrou a atividade" },
+  leads: {
+    description:
+      "texto livre do negócio, escrito pela equipe ou pela IA (`crm_create_lead`/`crm_update_lead` por token, `lib/mcp/tools/leads.ts`) sem registro de quem: autoria desconhecida, sai em todo país, como a passagem `mcp_externo` (doc 110, 1A; #6578)",
+  },
   appointments: {
     google_base_projection: "estado da sincronização com o Google Agenda",
     google_conflict: "estado da sincronização com o Google Agenda",

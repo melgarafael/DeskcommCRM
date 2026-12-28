@@ -104,4 +104,5 @@ export const TEXTOS_DO_MOTOR_GRAVADO = {
   "Chamada de voz atendida": { es: "Llamada de voz atendida" },
   "Chamada de voz perdida — {motivo}": { es: "Llamada de voz perdida — {motivo}" },
   "Chamada de voz sem resposta — {motivo}": { es: "Llamada de voz sin respuesta — {motivo}" },
+  "O cliente mandou um áudio. A IA parou sem responder.": { es: "El cliente envió un audio. La IA se detuvo sin responder." },
 } as const;

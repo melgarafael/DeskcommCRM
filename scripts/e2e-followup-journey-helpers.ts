@@ -37,6 +37,12 @@ import * as path from "node:path";
 import pg from "pg";
 
 import {
+  CANAL_DO_JOB_SQL,
+  MARCADOR_DE_RETENCAO,
+  MARCADOR_DO_CANAL_RETIDO,
+  RUN_AFTER_DO_RETIDO,
+} from "@/lib/agent-engine/queue/queue";
+import {
   createPgAdminClient,
   completeTurnForEnrollment,
   type TurnResult,
@@ -247,6 +253,57 @@ async function main(): Promise<void> {
           [contactId, purpose],
         );
         out(rows[0] ?? null);
+        break;
+      }
+
+      // ---- status-do-canal <channelSessionId> <status> — derruba e devolve o
+      // ---- número sem WAHA real (em produção quem escreve é o webhook dele).
+      case "status-do-canal": {
+        const [channelSessionId, status] = args;
+        if (!channelSessionId || !status) throw new Error("channelSessionId, status obrigatórios");
+        const { rowCount } = await pool.query(`update channel_sessions set status = $2 where id = $1`, [
+          channelSessionId,
+          status,
+        ]);
+        if (rowCount !== 1) throw new Error(`canal ${channelSessionId} não encontrado`);
+        out({ ok: true });
+        break;
+      }
+
+      // ---- reter-job <jobId> — a escrita de `enforceHolds` (session-watchdog.ts),
+      // ---- com as MESMAS constantes, num job só: a função de produção varre a
+      // ---- fila inteira e mexeria nos jobs das outras specs.
+      case "reter-job": {
+        const jobId = args[0];
+        if (!jobId) throw new Error("jobId obrigatório");
+        const { rows } = await pool.query<{ canal: string | null }>(
+          `update job_queue j
+              set payload = jsonb_set(j.payload, '{${MARCADOR_DE_RETENCAO}}', to_jsonb(j.run_after))
+                            || jsonb_build_object('${MARCADOR_DO_CANAL_RETIDO}', ${CANAL_DO_JOB_SQL}),
+                  run_after = ${RUN_AFTER_DO_RETIDO}
+            where j.id = $1 and j.status = 'pending'
+            returning j.payload->>'${MARCADOR_DO_CANAL_RETIDO}' as canal`,
+          [jobId],
+        );
+        if (!rows[0]) throw new Error(`job ${jobId} não está pending`);
+        out(rows[0]);
+        break;
+      }
+
+      // ---- liberar-job <jobId> <runAfterIso> — o outro lado: sem as marcas e
+      // ---- com hora marcada, como a volta espaçada do canal deixa o turno.
+      case "liberar-job": {
+        const [jobId, runAfter] = args;
+        if (!jobId || !runAfter) throw new Error("jobId, runAfter obrigatórios");
+        const { rowCount } = await pool.query(
+          `update job_queue
+              set payload = payload - '${MARCADOR_DE_RETENCAO}' - '${MARCADOR_DO_CANAL_RETIDO}',
+                  run_after = $2
+            where id = $1 and status = 'pending'`,
+          [jobId, runAfter],
+        );
+        if (rowCount !== 1) throw new Error(`job ${jobId} não está pending`);
+        out({ ok: true });
         break;
       }
 

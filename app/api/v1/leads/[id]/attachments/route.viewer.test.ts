@@ -52,6 +52,8 @@ const h = vi.hoisted(() => {
   const upload = vi.fn();
   const remove = vi.fn();
   const assinar = vi.fn();
+  // O objeto guardado é o PDF que a linha descreve.
+  const info = vi.fn(async () => ({ data: { contentType: "application/pdf" }, error: null }));
   const audit = vi.fn();
 
   /**
@@ -90,7 +92,7 @@ const h = vi.hoisted(() => {
     return b;
   }
 
-  return { db, consulta, upload, remove, assinar, audit };
+  return { db, consulta, upload, remove, assinar, info, audit };
 });
 
 let papelDaSessao: Role = "viewer";
@@ -119,7 +121,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: h.c
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: h.consulta,
-    storage: { from: () => ({ upload: h.upload, remove: h.remove, createSignedUrl: h.assinar }) },
+    storage: { from: () => ({ upload: h.upload, remove: h.remove, createSignedUrl: h.assinar, info: h.info }) },
   }),
 }));
 

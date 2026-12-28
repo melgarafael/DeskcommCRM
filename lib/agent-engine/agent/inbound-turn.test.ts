@@ -26,7 +26,7 @@
  * depois, numa instalação com mais de um agente.
  */
 import { jsonSchema, tool } from 'ai';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { serializeStablePrefix } from '@/lib/agent-engine/edge/llm/stable-prefix';
 import {
@@ -40,12 +40,420 @@ import {
   blocosDoSistemaDoTurno,
   comEvidenciaDoCadastroDaAgenda,
   temFerramentaDeAgenda,
+  runAgentTurn,
   type BlocosDoSistemaDoTurno,
 } from './inbound-turn';
 import { criarEvidenciasComerciaisDoTurno } from '../guardrails/promise/evidencias-comerciais';
 import { diretivaDeIdioma } from './idioma-do-turno';
 import { composeSystemPrompt } from './org-memory';
 import { BLOCO_DA_RESPOSTA_FALADA } from './voz-do-turno';
+
+const modeloFake = vi.hoisted(() => ({
+  chamadas: [] as Array<{ purpose?: string; mensagens: unknown }>,
+  invocouFerramenta: 0,
+  textoDaResposta: "O endereço é Rua X, 10 — você prefere manhã, tarde ou noite?",
+  resultadoFerramenta: null as unknown,
+  aoEntrarNaCadeia: null as null | (() => void),
+}));
+
+vi.mock("@/lib/agent-engine/edge/llm/run-model-call", async (importOriginal) => {
+  const original = await importOriginal<Record<string, unknown>>();
+  return {
+    ...original,
+    runModelCall: vi.fn(
+      async (
+        _db: unknown,
+        _cfg: unknown,
+        input: {
+          purpose?: string;
+          messages: unknown;
+          tools?: Record<string, { execute?: (args: unknown, opts: unknown) => Promise<unknown> }>;
+        },
+      ) => {
+        modeloFake.chamadas.push({ purpose: input.purpose, mensagens: input.messages });
+        const send = input.tools?.send_message;
+        if (
+          input.purpose === "agent_turn" &&
+          send?.execute !== undefined &&
+          modeloFake.invocouFerramenta === 0
+        ) {
+          modeloFake.invocouFerramenta += 1;
+          modeloFake.resultadoFerramenta = await send.execute(
+            { body: modeloFake.textoDaResposta },
+            { toolCallId: "c1", messages: [] },
+          );
+        }
+        return {
+          result: {
+            text: JSON.stringify({ commitments: [], objections: [], next_action: null, rolling_summary: "ok" }),
+            finishReason: "stop",
+            steps: [],
+            responseMessages: [],
+          },
+          callId: "c1",
+          provider: "fake",
+          model: "fake",
+          usage: {
+            inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+            outputTokens: { total: 1, text: 1, reasoning: 0 },
+          },
+          costCents: 0,
+          latencyMs: 0,
+          origem: "fake",
+          avisos: [],
+        };
+      },
+    ),
+  };
+});
+
+vi.mock("@/lib/agent-engine/guardrails/before-send", async (importOriginal) => {
+  const original = await importOriginal<Record<string, unknown>>();
+  return {
+    ...original,
+    runBeforeSend: vi.fn(async (args: { body: string; send: (body: string) => Promise<unknown> }) => {
+      const gancho = modeloFake.aoEntrarNaCadeia;
+      if (gancho !== null) {
+        modeloFake.aoEntrarNaCadeia = null;
+        gancho();
+      }
+      const outcome = await args.send(args.body);
+      return { status: "sent", outcome, trace: [] };
+    }),
+  };
+});
+
+const ORG = "11111111-1111-4111-8111-111111111111";
+const CONTATO = "22222222-2222-4222-8222-222222222222";
+const CONVERSA = "33333333-3333-4333-8333-333333333333";
+const CONVERSA2 = "33333333-3333-4333-8333-333333333334";
+const CANAL = "44444444-4444-4444-8444-444444444444";
+const JOB = "55555555-5555-4555-8555-555555555555";
+const JOB2 = "55555555-5555-4555-8555-555555555556";
+const MENSAGEM = "66666666-6666-4666-8666-666666666666";
+const MENSAGEM2 = "66666666-6666-4666-8666-666666666667";
+
+const AGORA = new Date("2026-12-17T18:00:00Z");
+
+const AGENTE = {
+  agentId: "agente-1",
+  versionId: "v1",
+  operationMode: "automatic",
+  pausedAt: null,
+  systemPrompt: "persona",
+  toolIds: [],
+  casesEnabled: false,
+  historyMessageWindow: 20,
+  historyTokenWindow: 1000,
+  handoffKeywords: [],
+  filtroDePalavraChave: null,
+  janelaDeAtendimento: null,
+  splitMessages: true,
+  splitMaxChars: 30,
+  replyMinIntervalMs: null,
+};
+
+const LINHA_DO_CONTATO = {
+  name: "Cliente",
+  display_name: null,
+  email: null,
+  phone_number: "5511999999999",
+  tags: [],
+  is_blocked: false,
+  is_personal: false,
+  source: "whatsapp",
+  consent: null,
+  is_anonymized: false,
+};
+
+interface LinhaDeMensagem {
+  id: string;
+  conversa: string;
+  direction: "inbound" | "outbound";
+  type: string;
+  body: string;
+  created_at: Date;
+  sent_at: Date;
+}
+
+interface Consulta {
+  sql: string;
+  params: unknown[];
+}
+
+function bancoFingido(linhas: LinhaDeMensagem[], marcas: Map<string, Date>) {
+  const consultas: Consulta[] = [];
+  const pool = {
+    query: vi.fn(async (sql: string, params: unknown[] = []) => {
+      consultas.push({ sql, params });
+      if (sql.includes("as obsoleta")) {
+        const [, conversa, jobId] = params as [string, string, string, number];
+        const vista = marcas.get(jobId) ?? null;
+        const daConversa = linhas.filter((l) => l.conversa === conversa);
+        const outs = daConversa.filter((l) => l.direction === "outbound").map((l) => l.created_at.getTime());
+        const ultimaOut = outs.length > 0 ? Math.max(...outs) : null;
+        const inbounds = daConversa.filter((l) => l.direction === "inbound" && l.type !== "reaction");
+        const semResposta = inbounds
+          .filter((l) => ultimaOut === null || l.created_at.getTime() > ultimaOut)
+          .map((l) => l.created_at.getTime());
+        const pendente = semResposta.length > 0 ? Math.min(...semResposta) : null;
+        const maisNova = [...inbounds].sort(
+          (a, b) =>
+            (b.sent_at.getTime() ?? b.created_at.getTime()) - (a.sent_at.getTime() ?? a.created_at.getTime()) ||
+            b.created_at.getTime() - a.created_at.getTime(),
+        )[0];
+        const teto = Number(params[3]);
+        const obsoleta =
+          vista !== null &&
+          maisNova !== undefined &&
+          maisNova.created_at.getTime() > vista.getTime() &&
+          pendente !== null &&
+          pendente > AGORA.getTime() - teto;
+        return { rows: [{ obsoleta }] };
+      }
+      if (/update job_queue\s+set payload = payload \|\| jsonb_build_object\('motivo_do_descarte'/.test(sql)) {
+        return { rows: [] };
+      }
+      if (/from contacts where organization_id = \$1 and id = \$2/.test(sql)) {
+        return { rows: [LINHA_DO_CONTATO] };
+      }
+      if (sql.includes("from messages") && sql.includes("false as fixado")) {
+        const [, conversa] = params as [string, string, number, number];
+        return {
+          rows: linhas
+            .filter((l) => l.conversa === conversa)
+            .map((l) => ({
+              id: l.id,
+              direction: l.direction,
+              type: l.type,
+              body: l.body,
+              media_url: null,
+              media_storage_path: null,
+              media_mime: null,
+              media_derived_text: null,
+              sent_at: l.sent_at,
+              metadata: {},
+              sent_via: l.direction === "outbound" ? "ai" : "external_device",
+              sent_by_user_id: null,
+              sent_on_behalf_of_user_id: null,
+              reply_to_message_id: null,
+              fixado: false,
+            })),
+        };
+      }
+      if (sql.includes("from messages") && /and id = \$3/.test(sql)) {
+        const [, , id] = params as [string, string, string];
+        const m = linhas.find((l) => l.id === id);
+        return {
+          rows: [
+            {
+              direction: m?.direction ?? "inbound",
+              type: m?.type ?? "text",
+              body: m?.body ?? "Onde fica essa clínica?",
+              media_url: null,
+              media_storage_path: null,
+              media_mime: null,
+              media_derived_text: null,
+              sent_at: m?.sent_at ?? AGORA,
+            },
+          ],
+        };
+      }
+      if (sql.includes("from messages") && sql.includes("media_mime")) {
+        const [, , id] = params as [string, string, string];
+        const m = linhas.find((l) => l.id === id);
+        return {
+          rows: [
+            {
+              direction: "inbound",
+              type: "text",
+              body: m?.body ?? "Onde fica essa clínica?",
+              media_url: null,
+              media_storage_path: null,
+              media_mime: null,
+              media_derived_text: null,
+              sent_at: AGORA,
+            },
+          ],
+        };
+      }
+      if (sql.includes("playbook_pointers")) {
+        return { rows: [{ layer: "platform", version_id: "v1", content: "plataforma" }] };
+      }
+      return { rows: [] };
+    }),
+  };
+  return { pool, consultas, linhas };
+}
+
+const canalFalso = {
+  send: vi.fn(async () => ({ kind: "sent" as const, idempotencyKey: "k", messageId: "m" })),
+  sessionHealth: async () => ({ healthy: true, status: "WORKING" }),
+  capabilities: () => ({ freeform: true, media: true, audio: true }),
+  costPerMessage: () => ({ currency: "BRL", cents: 0 }),
+};
+
+function jobDoTurno(id: string, mensagemId: string, vista: Date) {
+  return {
+    id,
+    organization_id: ORG,
+    contact_id: CONTATO,
+    kind: "inbound_turn",
+    payload: { inbound_message_id: mensagemId, ultima_inbound_vista_em: vista.toISOString() },
+    attempts: 1,
+    claimed_by: "w",
+    claimed_at: AGORA,
+    locked_by: "w",
+    claim_acquired_at: "2026-12-17 17:59:40.123456+00",
+    created_at: new Date(AGORA.getTime() - 60_000),
+  };
+}
+
+async function rodarTurno(
+  banco: ReturnType<typeof bancoFingido>,
+  job: ReturnType<typeof jobDoTurno>,
+  conversa = CONVERSA,
+) {
+  const aberturas: string[] = [];
+  await runAgentTurn(
+    {
+      log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+      llmCfg: {},
+      crmCfg: {},
+      knobs: {
+        maxSteps: 8,
+        historyLimit: 10,
+        maxContextTokens: 1000,
+        notesIndexMaxTokens: 500,
+        queuedRetryDelayMs: 1000,
+        respostaObsoletaTetoMs: 120_000,
+        breaker: {
+          exactFailureWarn: 2,
+          exactFailureBlock: 5,
+          sameToolFailureWarn: 3,
+          sameToolFailureHalt: 8,
+          noProgressWarn: 3,
+          noProgressBlock: 5,
+        },
+      },
+      clock: () => AGORA,
+      channel: () => canalFalso,
+      sleep: async () => {},
+    } as never,
+    job as never,
+    banco.pool as never,
+    { workerId: "w" },
+    {
+      resolvedAgent: {
+        config: { ...AGENTE },
+        routerId: null,
+        intentName: null,
+        confidence: null,
+        outcome: "default",
+      },
+      channelSessionId: CANAL,
+      conversationId: conversa,
+      inboundMessageId: job.payload.inbound_message_id,
+      buildOpening: (args: { context?: { messages?: Array<{ body?: string | null }> } }) => {
+        const texto = (args.context?.messages ?? [])
+          .map((m) => m.body ?? "")
+          .filter((b) => b.length > 0)
+          .join("\n");
+        aberturas.push(texto);
+        return texto;
+      },
+    } as never,
+  );
+  return aberturas;
+}
+
+function mensagem(id: string, body: string, segundosAtras: number, conversa = CONVERSA): LinhaDeMensagem {
+  const quando = new Date(AGORA.getTime() - segundosAtras * 1000);
+  return {
+    id,
+    conversa,
+    direction: "inbound",
+    type: "text",
+    body,
+    created_at: quando,
+    sent_at: quando,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  modeloFake.chamadas.length = 0;
+  modeloFake.invocouFerramenta = 0;
+  modeloFake.resultadoFerramenta = null;
+  modeloFake.aoEntrarNaCadeia = null;
+  canalFalso.send.mockClear();
+});
+
+describe("o turno em voo descarta antes da 1ª bolha quando o cliente escreve de novo (#6477)", () => {
+  it("inbound novo durante a cadeia descarta antes da 1a bolha e o turno novo responde tudo", async () => {
+    const m1 = mensagem(MENSAGEM, "Onde fica essa clínica?", 60);
+    const m2 = mensagem(MENSAGEM2, "Ponto de referência", 5);
+    const marcas = new Map<string, Date>([[JOB, new Date(AGORA.getTime() - 30_000)]]);
+    const banco = bancoFingido([m1], marcas);
+    modeloFake.aoEntrarNaCadeia = () => {
+      banco.linhas.push(m2);
+    };
+    await rodarTurno(banco, jobDoTurno(JOB, MENSAGEM, marcas.get(JOB)!));
+    expect(modeloFake.invocouFerramenta).toBe(1);
+    expect(canalFalso.send).not.toHaveBeenCalled();
+    const upd = banco.consultas.filter((c) => c.sql.includes("motivo_do_descarte"));
+    expect(upd).toHaveLength(1);
+    expect(upd[0]?.params).toEqual([ORG, JOB, "resposta_obsoleta"]);
+    expect(modeloFake.resultadoFerramenta).toMatchObject({ ok: false, error: { code: "resposta_obsoleta" } });
+
+    // Job mais novo: lê a conversa inteira e responde, sem descarte.
+    modeloFake.invocouFerramenta = 0;
+    modeloFake.chamadas.length = 0;
+    canalFalso.send.mockClear();
+    marcas.set(JOB2, new Date(AGORA.getTime() - 1_000));
+    const aberturas = await rodarTurno(banco, jobDoTurno(JOB2, MENSAGEM2, marcas.get(JOB2)!));
+    expect(canalFalso.send.mock.calls.length).toBeGreaterThan(0);
+    expect(aberturas[0]).toContain("Onde fica essa clínica?");
+    expect(aberturas[0]).toContain("Ponto de referência");
+  });
+
+  it("sem inbound novo, envia normalmente", async () => {
+    const m1 = mensagem(MENSAGEM, "Onde fica essa clínica?", 60);
+    const marcas = new Map<string, Date>([[JOB, new Date(AGORA.getTime() - 30_000)]]);
+    const banco = bancoFingido([m1], marcas);
+    await rodarTurno(banco, jobDoTurno(JOB, MENSAGEM, marcas.get(JOB)!));
+    // Com split ligado a resposta curta ainda sai em mais de uma bolha.
+    expect(canalFalso.send.mock.calls.length).toBeGreaterThan(1);
+    expect(banco.consultas.filter((c) => c.sql.includes("motivo_do_descarte"))).toHaveLength(0);
+  });
+
+  it("inbound novo DEPOIS da 1a bolha nao corta a resposta ao meio", async () => {
+    const m1 = mensagem(MENSAGEM, "Onde fica essa clínica?", 60);
+    const m2 = mensagem(MENSAGEM2, "Ponto de referência", 5);
+    const marcas = new Map<string, Date>([[JOB, new Date(AGORA.getTime() - 30_000)]]);
+    const banco = bancoFingido([m1], marcas);
+    // O cliente escreve logo depois de a 1a bolha sair: a resposta já começou.
+    canalFalso.send.mockImplementationOnce(async () => {
+      banco.linhas.push(m2);
+      return { kind: "sent" as const, idempotencyKey: "k", messageId: "m" };
+    });
+    await rodarTurno(banco, jobDoTurno(JOB, MENSAGEM, marcas.get(JOB)!));
+    expect(canalFalso.send.mock.calls.length).toBeGreaterThan(1);
+    expect(banco.consultas.filter((c) => c.sql.includes("motivo_do_descarte"))).toHaveLength(0);
+  });
+
+  it("inbound de outra conversa nao descarta", async () => {
+    const m1 = mensagem(MENSAGEM, "Onde fica essa clínica?", 60);
+    const mOutra = mensagem(MENSAGEM2, "Oi, quero marcar", 5, CONVERSA2);
+    const marcas = new Map<string, Date>([[JOB, new Date(AGORA.getTime() - 30_000)]]);
+    const banco = bancoFingido([m1], marcas);
+    modeloFake.aoEntrarNaCadeia = () => {
+      banco.linhas.push(mOutra);
+    };
+    await rodarTurno(banco, jobDoTurno(JOB, MENSAGEM, marcas.get(JOB)!));
+    expect(canalFalso.send.mock.calls.length).toBeGreaterThan(0);
+  });
+});
 
 /** Ferramentas de agenda: as que ligam os dois blocos residentes condicionais. */
 const FERRAMENTAS = ['crm_find_free_slots', 'crm_list_event_types', 'crm_book_appointment'];

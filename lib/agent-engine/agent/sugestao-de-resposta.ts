@@ -357,6 +357,16 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
         texto:
           "A geração da sugestão foi cortada no limite de tamanho da resposta e parou antes de propor algo. Nada foi enviado ao cliente. Gere de novo; se repetir, reduza o que o agente precisa escrever de uma vez ou aumente o teto de tokens de saída do provedor.",
       };
+    case "correction_no_decision":
+      // #5762 — a correção do turno mudo terminou sem resposta e sem declarar o
+      // silêncio por `finish_without_reply`: é falha da correção, não decisão.
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.geracao,
+        acionavel: true,
+        texto:
+          "A correção automática terminou sem propor resposta e sem declarar uma decisão válida de não responder. Nada foi enviado ao cliente. Gere de novo; se repetir, revise a execução do agente.",
+      };
     case "no_candidate":
       // A prévia terminou sem nenhum send_message aceito e SEM causa de parada
       // (#3093): truncamento, teto de passos e texto solto (este, depois da
@@ -610,6 +620,7 @@ export const CODIGOS_DE_VETO_CONHECIDOS: readonly string[] = [
   // são o truncamento (`finish_reason = 'length'`) e o teto de `max_steps`.
   "output_truncated",
   "max_steps_exhausted",
+  "correction_no_decision",
   "no_candidate",
   // #2975 — os vetos que chegavam ao painel SEM tradução e caíam na frase
   // genérica. O `stopGate` também veta por etiqueta de contato interno; a cadeia
@@ -710,6 +721,7 @@ export const CODIGOS_DE_IMPEDIMENTO_DA_PREVIA: readonly string[] = [
   "capabilities_unavailable",
   "output_truncated",
   "max_steps_exhausted",
+  "correction_no_decision",
   "no_candidate",
   // rascunho
   "generation_failed",

@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { InputAction } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useActiveOrg, useUser } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
@@ -169,16 +170,26 @@ export function ImportsListClient() {
   }, [podeEscolherODono]);
 
   async function enviar(modo: "previa" | "importar") {
-    if (!file) return;
+    if (!file || uploading) return;
     setUploading(true);
     setMessage(null);
     const fd = new FormData();
     fd.set("file", file);
-    if (modo === "previa") fd.set("previa", "true");
-    else fd.set("dono_user_id", donoId);
-    const res = await fetch("/api/v1/imports", { method: "POST", body: fd });
-    const json = await res.json();
+    if (modo === "previa") {
+      setPrevia(null);
+      fd.set("previa", "true");
+    } else {
+      fd.set("dono_user_id", donoId);
+    }
+    const resposta = await fetch("/api/v1/imports", { method: "POST", body: fd })
+      .then(async (res) => ({ res, json: await res.json() }))
+      .catch(() => null);
     setUploading(false);
+    if (!resposta) {
+      setMessage(t("Falha na importação."));
+      return;
+    }
+    const { res, json } = resposta;
     if (!res.ok) {
       setMessage(json.error?.message ?? t("Falha na importação."));
       return;
@@ -227,25 +238,26 @@ export function ImportsListClient() {
         </p>
       </div>
 
-      <Card className="flex flex-wrap items-end gap-3 p-4">
-        <div className="grid gap-1.5">
-          <label className="text-sm font-medium">{t("Arquivo")}</label>
+      <Card className="flex flex-wrap gap-3 p-4">
+        <InputAction
+          className="w-full max-w-xl"
+          label={t("Arquivo")}
+          action={
+            <Button disabled={!file || uploading} onClick={() => void enviar("previa")} data-testid="conferir-importacao">
+              {uploading && !previa ? t("Conferindo…") : t("Conferir arquivo")}
+            </Button>
+          }
+        >
           <Input
             type="file"
+            disabled={uploading}
             accept=".csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
             onChange={(e) => {
               setFile(e.target.files?.[0] ?? null);
               setPrevia(null); // outro arquivo, outra conferência
             }}
           />
-        </div>
-        <Button
-          disabled={!file || uploading}
-          onClick={() => void enviar("previa")}
-          data-testid="conferir-importacao"
-        >
-          {uploading && !previa ? t("Conferindo…") : t("Conferir arquivo")}
-        </Button>
+        </InputAction>
         {message ? <p className="w-full text-sm text-muted-foreground">{message}</p> : null}
       </Card>
 
