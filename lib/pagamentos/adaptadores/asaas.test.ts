@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ErroDoProvedor } from "@/lib/cobranca/provedores/contrato";
+import { ErroDoProvedor } from "@/lib/erro-do-provedor";
 
 import { adaptadorAsaas } from "./asaas";
 import { adaptadorDeRecebimento } from "./index";

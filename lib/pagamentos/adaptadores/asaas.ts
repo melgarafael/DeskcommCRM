@@ -15,7 +15,7 @@ import { z } from "zod";
 
 import { avisoDoAsaasAutentico, criarTransporteAsaas, ler, modoDaChaveAsaas, type ChamarAsaas } from "@/lib/asaas/transporte";
 import { documentoDoPagador } from "@/lib/cobranca/documento";
-import { ErroDoProvedor } from "@/lib/cobranca/provedores/contrato";
+import { ErroDoProvedor } from "@/lib/erro-do-provedor";
 import { logger } from "@/lib/logger";
 import { ehCodigoPix } from "@/lib/messaging/codigo-pix";
 
@@ -113,7 +113,7 @@ function transporte(ctx: ContextoDoRecebimento): ChamarAsaas {
   });
 }
 
-function traduzir(c: CobrancaDoAsaas): CobrancaLida {
+function cobrancaLida(c: CobrancaDoAsaas): CobrancaLida {
   const situacao = c.deleted === true ? "cancelada" : (SITUACAO[c.status] ?? "desconhecida");
   if (situacao === "desconhecida") logger.warn("pagamentos.asaas.situacao_desconhecida", { situacao: c.status.slice(0, 40) });
   const entrou = HOUVE_DINHEIRO.has(situacao);
@@ -236,7 +236,7 @@ const pixCobranca: Instrumento = {
         externalReference: pedido.referencia,
       }),
     );
-    return { ...traduzir(criada), ...(await meios(ctx, chamar, criada)) };
+    return { ...cobrancaLida(criada), ...(await meios(ctx, chamar, criada)) };
   },
 
   async buscarPorReferencia(ctx, referencia) {
@@ -245,12 +245,12 @@ const pixCobranca: Instrumento = {
       .filter((c) => c.externalReference === referencia)
       // `dateCreated` não tem hora: no empate, o id só garante a MESMA escolha em toda rodada.
       .sort((a, b) => (a.dateCreated ?? "").localeCompare(b.dateCreated ?? "") || a.id.localeCompare(b.id))
-      .map(traduzir);
+      .map(cobrancaLida);
   },
 
   async lerCobranca(ctx, provedorRef) {
     const lida = await lerCrua(transporte(ctx), provedorRef);
-    return lida === null ? null : traduzir(lida);
+    return lida === null ? null : cobrancaLida(lida);
   },
 
   async lerMeiosDePagar(ctx, provedorRef) {
@@ -270,7 +270,7 @@ const pixCobranca: Instrumento = {
       if (!(e instanceof ErroDoProvedor) || (e.status !== 400 && e.status !== 404)) throw e;
       const lida = await lerCrua(chamar, provedorRef);
       if (lida === null || lida.deleted === true) return { cancelada: true };
-      return { cancelada: false, lida: traduzir(lida) };
+      return { cancelada: false, lida: cobrancaLida(lida) };
     }
   },
 };

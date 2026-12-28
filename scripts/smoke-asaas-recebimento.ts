@@ -13,7 +13,18 @@ import { ASAAS_API_BASE } from "@/lib/asaas/transporte";
 import { adaptadorAsaas } from "@/lib/pagamentos/adaptadores/asaas";
 import type { ContextoDoRecebimento, PedidoDeCobranca } from "@/lib/pagamentos/adaptadores/porta";
 
-import { gerarCpf, hojeEmSaoPaulo } from "../tests/e2e/fixtures/provedor-de-cobranca-asaas";
+/** O "hoje" do Asaas é o de São Paulo. */
+const hojeEmSaoPaulo = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+
+/** CPF sintético com dígito verificador certo. */
+function gerarCpf(): string {
+  const d = [...randomBytes(9)].map((b) => b % 10);
+  for (const peso of [10, 11]) {
+    const resto = (d.reduce((total, n, i) => total + n * (peso - i), 0) * 10) % 11;
+    d.push(resto % 10);
+  }
+  return d.join("");
+}
 
 const chave = (process.env.ASAAS_SANDBOX_API_KEY ?? "").trim();
 if (adaptadorAsaas.modoDaChave(chave) !== "teste") {

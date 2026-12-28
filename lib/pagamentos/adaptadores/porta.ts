@@ -11,7 +11,8 @@
  * - Erro sobe como `ErroDoProvedor` (status e código), nunca com URL, cabeçalho
  *   ou corpo. O documento do pagador vai ao gateway e não volta em lugar nenhum.
  */
-import { ErroDoProvedor, type Modo } from "@/lib/cobranca/provedores/contrato";
+import type { Modo } from "@/lib/cobranca/provedores/contrato";
+import { ErroDoProvedor } from "@/lib/erro-do-provedor";
 
 export type { Modo };
 

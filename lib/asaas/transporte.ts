@@ -11,7 +11,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 
 import { z } from "zod";
 
-import { ErroDoProvedor, type Modo } from "@/lib/cobranca/provedores/contrato";
+import type { Modo } from "@/lib/cobranca/provedores/contrato";
+import { ErroDoProvedor } from "@/lib/erro-do-provedor";
 import { logger } from "@/lib/logger";
 
 /** A base de cada ambiente. Qual vale sai do prefixo da chave. */
