@@ -389,9 +389,24 @@ export async function agendaRetornoNoCrm(
   deps: DepsDoRetorno,
   ref: { leadId?: string | null; contactId?: string | null },
   input: AgendaRetornoInput,
-): Promise<(ResultadoDoAgendamento & { alvo?: AlvoDoRetorno }) | FalhaDeAlvo> {
+): Promise<
+  (ResultadoDoAgendamento & { alvo?: AlvoDoRetorno }) | FalhaDeAlvo | { ok: false; codigo: "contato_bloqueado" }
+> {
   const alvo = await resolveAlvoDoRetorno(deps.admin, deps.orgId, ref);
   if (!alvo.ok) return { ok: false, codigo: alvo.codigo };
+
+  // Quem bloqueou o atendimento não recebe o retorno (o envio recusa): marcar
+  // só abriria um turno sem destino e ocuparia a vaga única do contato.
+  const { data: contato, error: contatoErr } = await deps.admin
+    .from("contacts")
+    .select("is_blocked")
+    .eq("organization_id", deps.orgId)
+    .eq("id", alvo.alvo.contactId)
+    .maybeSingle();
+  if (contatoErr) throw new Error(`alvo_query_failed: ${contatoErr.message}`);
+  if (contato?.is_blocked) {
+    return { ok: false, codigo: "contato_bloqueado" };
+  }
 
   const agora = deps.agora ?? new Date();
   const resultado = await agendaRetorno(

@@ -28,6 +28,7 @@ import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { dispensarParDeContatos } from "@/lib/contacts/dispensar-par";
+import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
 import { contactsDismissDuplicateSchema, validateRequest } from "@/lib/schemas";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 
@@ -63,6 +64,18 @@ export async function POST(req: NextRequest): Promise<Response> {
     throw err;
   }
 
+  const naoEncontrado = () =>
+    fail(
+      "not_found",
+      "Um dos contatos não está disponível — ele pode ter sido anonimizado ou já mesclado em outro.",
+      404,
+      { requestId },
+    );
+  // Por token, contato pessoal responde como o que não existe, e nada é gravado.
+  if (authz.via === "token" && (await pessoaisEntre(organizationId, "contacts", input.contact_ids)).size > 0) {
+    return naoEncontrado();
+  }
+
   // Sem banco direto (`SUPABASE_DB_URL` ausente) ou com erro na transação, a
   // resposta segue o envelope `{error}` com `requestId` — nunca o 500 cru do Next.
   let resultado: Awaited<ReturnType<typeof dispensarParDeContatos>>;
@@ -78,12 +91,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   if (!resultado.ok) {
     if (resultado.motivo === "nao_encontrado") {
-      return fail(
-        "not_found",
-        "Um dos contatos não está disponível — ele pode ter sido anonimizado ou já mesclado em outro.",
-        404,
-        { requestId },
-      );
+      return naoEncontrado();
     }
     return fail(
       "not_dismissable",

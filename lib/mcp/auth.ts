@@ -13,13 +13,17 @@
  *   `mcp:read`         -> habilita read tools desta wave
  *   `mcp:write`        -> habilita write tools (S-13.04)
  *   `actor:module:<publisher>/<name>` -> token de módulo conectado (spec 33, F2)
+ *   `integration:<nome>` -> chave de integração emitida no provisionamento
+ *
+ * O token de uma PESSOA acompanha o vínculo dela com a empresa: ver
+ * `escoposPeloVinculo`.
  */
 import { createHash } from "node:crypto";
 
 import type { Actor } from "@/lib/api/handlers/types";
 import { registrarFalhaDeToken, tokenFailureLimited } from "@/lib/auth/rate-limit";
 import type { Role } from "@/lib/auth/types";
-import { ROLE_RANK } from "@/lib/auth/types";
+import { rankDoPapel, ROLE_RANK } from "@/lib/auth/types";
 import { logger } from "@/lib/logger";
 import { ehOperante } from "@/lib/organizacao/operante";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -175,6 +179,70 @@ export interface ResolvedApiToken {
   orgSuspensa?: true;
 }
 
+/** Escopo da chave de integração (`lib/tenants/api-key.ts`). A tela de tokens não o aceita. */
+export const PREFIXO_DE_INTEGRACAO = "integration:";
+
+/**
+ * Os escopos do token à luz do acesso ATUAL de quem o criou, ou `null` quando
+ * essa pessoa não tem acesso à empresa.
+ *
+ *   - token de máquina (módulo, sem pessoa; chave de integração do
+ *     provisionamento): vale pelos próprios escopos;
+ *   - token de pessoa com vínculo ativo: vale até o papel atual dela;
+ *   - administrador da plataforma: vale pelos próprios escopos, com ou sem vínculo.
+ *
+ * Uma consulta por pedido, pela chave (pessoa, empresa); a de plataforma só roda
+ * quando a primeira não basta. Sem cache: o vínculo encerrado vale no pedido
+ * seguinte. Consulta que falha não decide nada: é `lookup_failed`, com log.
+ */
+async function escoposPeloVinculo(
+  supabase: ReturnType<typeof createAdminClient>,
+  token: { organizationId: string; createdBy: string | null; scopes: string[] },
+  requestId?: string,
+): Promise<string[] | null> {
+  const { organizationId, createdBy, scopes } = token;
+  if (!createdBy) return scopes;
+  const papelDoToken = scopesRole(scopes);
+  // O teto de `agent` é o papel com que a chave de integração é emitida.
+  if (ROLE_RANK[papelDoToken] <= ROLE_RANK.agent && scopes.some((s) => s.startsWith(PREFIXO_DE_INTEGRACAO))) {
+    return scopes;
+  }
+
+  const falhou = (consulta: string, error: { message: string; code?: string }) => {
+    logger.error("[mcp.auth] a leitura do vínculo de quem criou o token falhou", {
+      ...(requestId ? { request_id: requestId } : {}),
+      organization_id: organizationId,
+      consulta,
+      error: error.message.slice(0, 500),
+      ...(error.code ? { code: error.code } : {}),
+    });
+    return new ApiTokenError("lookup_failed", ACESSO_NAO_VALIDADO_AGORA);
+  };
+
+  const vinculo = await supabase
+    .from("user_organizations")
+    .select("role")
+    .eq("organization_id", organizationId)
+    .eq("user_id", createdBy)
+    .is("revoked_at", null)
+    .maybeSingle();
+  if (vinculo.error) throw falhou("user_organizations", vinculo.error);
+  const papelAtual = vinculo.data?.role as Role | undefined;
+  if (papelAtual && rankDoPapel(papelAtual) >= ROLE_RANK[papelDoToken]) return scopes;
+
+  const plataforma = await supabase
+    .from("platform_admins")
+    .select("scope")
+    .eq("user_id", createdBy)
+    .is("revoked_at", null)
+    .maybeSingle();
+  if (plataforma.error) throw falhou("platform_admins", plataforma.error);
+  if (plataforma.data?.scope === "full") return scopes;
+
+  if (!papelAtual || !VALID_ROLES.has(papelAtual)) return null;
+  return [...scopes.filter((s) => !s.startsWith("role:")), `role:${papelAtual}`];
+}
+
 /**
  * Núcleo de validação de um bearer `dsk_...`: hash SHA256 → lookup em
  * `api_tokens` → checagem de `revoked_at`/`expires_at`. Extraído de
@@ -235,10 +303,21 @@ export async function resolveApiToken(
   if (orgSuspensa && !opcoes.permiteOrgSuspensa) {
     throw new ApiTokenError("org_suspended", "Organization suspended.");
   }
-  const scopes = parseScopes(data.scopes);
+  const gravados = parseScopes(data.scopes);
   // Token de conexão OAuth fora do `/api/mcp`: recusa antes de registrar uso.
-  if (scopes.includes(ESCOPO_SO_MCP) && !opcoes.portaDoMcp) {
+  if (gravados.includes(ESCOPO_SO_MCP) && !opcoes.portaDoMcp) {
     throw new ApiTokenError("wrong_audience", "This token only works on the MCP endpoint (/api/mcp).");
+  }
+  const scopes = await escoposPeloVinculo(
+    supabase,
+    { organizationId: data.organization_id, createdBy: data.created_by ?? null, scopes: gravados },
+    opcoes.requestId,
+  );
+  if (!scopes) {
+    throw new ApiTokenError(
+      "revoked",
+      "The person who created this token no longer has access to this organization. Ask an admin to issue a new token.",
+    );
   }
 
   supabase

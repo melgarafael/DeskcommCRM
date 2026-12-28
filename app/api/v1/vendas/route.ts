@@ -28,6 +28,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { MOEDA_PADRAO } from "@/lib/money";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { lerPaginado } from "@/lib/supabase/pagina";
 import { criarVendaSchema, type VendaRegistrada } from "@/lib/vendas/registradas";
 
 export const dynamic = "force-dynamic";
@@ -59,19 +60,28 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (!parsed.success) return fail("validation_failed", "Informe o negócio ou o contato.", 422, { requestId });
 
   const supabase = await createClient();
-  let consulta = supabase
-    .from("vendas_registradas")
-    .select(COLUNAS)
-    .eq("organization_id", authz.org.orgId)
-    .order("data", { ascending: false })
-    .order("created_at", { ascending: false })
-    .limit(200);
-  if (parsed.data.lead_id) consulta = consulta.eq("lead_id", parsed.data.lead_id);
-  else if (parsed.data.contact_id) consulta = consulta.eq("contact_id", parsed.data.contact_id);
-
-  const { data, error } = await consulta;
-  if (error) return fail("internal_error", "Não foi possível carregar as vendas.", 500, { requestId });
-  return ok((data ?? []) as VendaRegistrada[], { requestId });
+  // The deal editor and sales panel sum this history. Prove that the entire
+  // result was read, including ties in sale date and registration time.
+  const leitura = await lerPaginado<VendaRegistrada>(async (inicio, fim, contar) => {
+    let consulta = supabase
+      .from("vendas_registradas")
+      .select(COLUNAS, contar ? { count: "exact" } : undefined)
+      .eq("organization_id", authz.org.orgId)
+      .order("data", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
+    if (parsed.data.lead_id) consulta = consulta.eq("lead_id", parsed.data.lead_id);
+    else if (parsed.data.contact_id) consulta = consulta.eq("contact_id", parsed.data.contact_id);
+    const { data, error, count } = await consulta.range(inicio, fim);
+    return { data: data as VendaRegistrada[] | null, error, count };
+  });
+  if (leitura.erro || leitura.truncado) {
+    return fail("internal_error", "Não foi possível carregar as vendas.", 500, {
+      requestId,
+      ...(leitura.truncado ? { details: { motivo: "historico_de_vendas_incompleto" } } : {}),
+    });
+  }
+  return ok(leitura.linhas, { requestId });
 }
 
 export async function POST(req: NextRequest): Promise<Response> {

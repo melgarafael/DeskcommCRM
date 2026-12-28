@@ -109,6 +109,8 @@ export async function acrescentarEtiquetasAoContato(
     atualizadoEm?: string;
     etiquetas: readonly string[];
     requestId: string;
+    /** Token: a ficha que virou pessoal depois da leitura não ganha etiqueta. */
+    semPessoal?: boolean;
   },
 ): Promise<ResultadoDeAcrescentar> {
   let tagsAtuais: readonly string[] = args.tagsAtuais;
@@ -126,6 +128,7 @@ export async function acrescentarEtiquetasAoContato(
       .is("is_merged_into", null)
       // A gravação repete a condição da leitura: ficha anonimizada não ganha etiqueta.
       .eq("is_anonymized", false);
+    if (args.semPessoal) escrita = escrita.eq("is_personal", false);
     if (atualizadoEm !== undefined) escrita = escrita.eq("updated_at", atualizadoEm);
     const { data: gravados, error: erroDoUpdate } = await escrita.select("id, updated_at");
     if (erroDoUpdate) return { tipo: "falhou", motivo: erroDoUpdate.message };
@@ -161,16 +164,17 @@ export async function acrescentarEtiquetasAoContato(
     // Nenhuma linha tocada: ou a ficha saiu do estado elegível, ou outra
     // gravação chegou antes e a versão lida já não é a vigente. Relê a linha
     // atual para distinguir os dois casos e, no segundo, refaz a união.
-    const { data: vigente, error: erroDaReleitura } = await supabase
+    let releitura = supabase
       .from("contacts")
       .select("id, tags, updated_at")
       .eq("organization_id", args.organizationId)
       .eq("id", args.contatoId)
       .is("is_merged_into", null)
-      .eq("is_anonymized", false)
-      .maybeSingle();
+      .eq("is_anonymized", false);
+    if (args.semPessoal) releitura = releitura.eq("is_personal", false);
+    const { data: vigente, error: erroDaReleitura } = await releitura.maybeSingle();
     if (erroDaReleitura) return { tipo: "falhou", motivo: erroDaReleitura.message };
-    // Ficha que sumiu (mesclada ou anonimizada entre a leitura e a gravação) não é
+    // Ficha que sumiu (mesclada, anonimizada ou, por token, marcada como pessoal entre a leitura e a gravação) não é
     // gravada: não há etiqueta nova para anunciar.
     if (!vigente) return { tipo: "sem_novidade" };
 

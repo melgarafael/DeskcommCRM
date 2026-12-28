@@ -2,7 +2,8 @@
  * Memória Geral da Org (Fase 1 do épico harness — spec 2026-07-23).
  *
  * Doc-mãe versionado+ponteiro (mesmo padrão do playbook 0004) + entradas de
- * aprendizado (manual | flywheel aprovado | agent, via MCP). Resolvida no início de CADA run —
+ * aprendizado (manual | flywheel aprovado | agent, via MCP). Só `active` entra: a
+ * anotação do agente nasce `proposed` e espera uma pessoa aprovar, salvo na empresa que desligou essa espera. Resolvida no início de CADA run —
  * sem cache de processo, de propósito: publicar ⇒ próximo turno já vê.
  * O bloco renderizado entra no PREFIXO ESTÁVEL: determinístico byte-a-byte
  * para a mesma versão+entradas VIGENTES (ordem estável por created_at, id).
@@ -90,7 +91,7 @@ export async function loadOrgMemory(
 /**
  * Só as entradas que uma PESSOA escreveu ou aprovou. O lastro comercial
  * (`guardrails/lastro-comercial.ts`) não aceita como registro da empresa o que o
- * próprio agente anotou: no prompt elas continuam.
+ * próprio agente anotou: no prompt elas entram quando ativas.
  */
 export function memoriaEscritaPorPessoas(mem: LoadedOrgMemory): LoadedOrgMemory {
   return { ...mem, entries: mem.entries.filter((e) => e.source === 'manual' || e.source === 'flywheel') };

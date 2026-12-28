@@ -184,6 +184,7 @@ export const crmListTasks: McpToolDefinition<typeof listInputShape> = {
   category: "read",
   requiresRole: "viewer",
   requiresScope: "mcp:read",
+  camposDeFiltro: ["assigned_to", "contact_id", "lead_id", "demanda_id"],
   handler: async (input, ctx) => {
     let query = ctx.supabase
       .from("crm_tasks")

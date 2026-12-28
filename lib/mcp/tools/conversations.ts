@@ -79,6 +79,7 @@ export const crmListConversations: McpToolDefinition<typeof listInputShape> = {
   category: "read",
   requiresRole: "agent",
   requiresScope: "mcp:read",
+  camposDeFiltro: ["contact_id"],
   handler: async (input, ctx) => {
     // ── QUEM ESTÁ NA OUTRA PONTA (#2178 → #2184) ──────────────────────────
     //

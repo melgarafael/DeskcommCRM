@@ -88,12 +88,13 @@ const INSTAGRAM: Linha = {
  * `await`. Cobre o que `sessaoProntaParaEnvio` e esta função usam — `select`,
  * `eq`, `in`, `is`, `order`, `limit`, `maybeSingle`.
  */
-function bancoDeMentira(sessoes: Linha[]) {
+function bancoDeMentira(sessoes: Linha[], conversas: Linha[] = []) {
   const rpcs: Array<{ nome: string; args: Record<string, unknown> }> = [];
   const leituras: string[] = [];
 
   function tabela(nome: string): Linha[] {
     if (nome === "channel_sessions") return sessoes;
+    if (nome === "conversations") return conversas;
     if (nome === "contacts") return [{ id: CONTATO, organization_id: ORG, is_personal: false }];
     return [];
   }
@@ -310,5 +311,38 @@ describe("abrir conversa: o canal é o que a tela escolheu, e só se ele serve (
     await openSharedContactConversation(db, ORG, { contact_id: CONTATO });
 
     expect(sessaoDoBegin(rpcs)).toBe(ID_INSTAGRAM);
+  });
+});
+
+describe("abrir conversa: o alcance de quem abre é conferido antes de abrir", () => {
+  const daSessao = { id: CONVERSA, organization_id: ORG, contact_id: CONTATO, channel_session_id: ID_WHATSAPP, is_group: false };
+  const abrir = (conversas: Linha[], resposta: boolean) => {
+    const { db, rpcs } = bancoDeMentira([WHATSAPP], conversas);
+    const perguntas: string[] = [];
+    const abertura = openSharedContactConversation(db, ORG, { contact_id: CONTATO }, async (id) => {
+      perguntas.push(id);
+      return resposta;
+    });
+    return { abertura, rpcs, perguntas };
+  };
+
+  it("fora do alcance: recusa, e a conversa que existe não é tocada", async () => {
+    const { abertura, perguntas, rpcs } = abrir([daSessao], false);
+    await expect(abertura).rejects.toThrow("conversation_out_of_reach");
+    expect(perguntas).toEqual([CONVERSA]);
+    expect(rpcs).toHaveLength(0);
+  });
+
+  it("ao alcance: abre", async () => {
+    const { abertura, rpcs } = abrir([daSessao], true);
+    await expect(abertura).resolves.toMatchObject({ conversation_id: CONVERSA });
+    expect(sessaoDoBegin(rpcs)).toBe(ID_WHATSAPP);
+  });
+
+  it("sem conversa neste canal não há o que perguntar: a nova abre", async () => {
+    const { abertura, perguntas, rpcs } = abrir([{ ...daSessao, channel_session_id: "outro-canal" }], false);
+    await expect(abertura).resolves.toMatchObject({ conversation_id: CONVERSA });
+    expect(perguntas).toEqual([]);
+    expect(sessaoDoBegin(rpcs)).toBe(ID_WHATSAPP);
   });
 });

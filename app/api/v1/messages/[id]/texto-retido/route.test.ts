@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 const state = vi.hoisted(() => ({
   role: "manager" as string,
   settings: {} as Record<string, unknown>,
+  conversa: null as Record<string, unknown> | null,
   message: null as Record<string, unknown> | null,
   /** Filtros aplicados na ÚLTIMA consulta a `messages` — é o que prova o isolamento. */
   filtrosDaMensagem: [] as Array<[string, unknown]>,
@@ -64,6 +65,7 @@ vi.mock("@/lib/supabase/server", () => ({
               filtros.every(([col, val]) => state.message?.[col] === val);
             return { data: casa ? state.message : null, error: null };
           }
+          if (tabela === "conversations") return { data: state.conversa, error: null };
           return { data: null, error: null };
         },
       };
@@ -95,6 +97,7 @@ beforeEach(() => {
   state.role = "manager";
   state.settings = {};
   state.message = mensagemApagada();
+  state.conversa = { id: "conversa-1" };
   state.filtrosDaMensagem = [];
   state.bloqueioDeSuporte = null;
   state.audit.length = 0;
@@ -187,6 +190,19 @@ describe("outra organização", () => {
     expect(bruto).not.toContain(TEXTO_FICTICIO);
     // O filtro por organização é a porta: sem ele a linha da outra empresa vem.
     expect(state.filtrosDaMensagem).toContainEqual(["organization_id", "org-1"]);
+  });
+});
+
+describe("conversa fora do alcance", () => {
+  it("a mensagem de contato pessoal de outra pessoa é indisponível, sem texto, e o clique é auditado", async () => {
+    state.settings = { texto_retido: { perfis: ["manager"] } };
+    state.conversa = { id: "conversa-1", contato_pessoal: true, contato_dono_pessoal: "outra-pessoa" };
+
+    const res = await POST(new NextRequest(url, { method: "POST" }), ctx);
+    expect(res.status).toBe(409);
+    expect(await res.text()).not.toContain(TEXTO_FICTICIO);
+    expect(state.audit).toHaveLength(1);
+    expect(state.audit[0]?.action).toBe("message.retained_text_unavailable");
   });
 });
 

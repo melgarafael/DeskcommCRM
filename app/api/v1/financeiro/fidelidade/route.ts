@@ -21,6 +21,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
@@ -73,6 +74,11 @@ export async function GET(req: NextRequest): Promise<Response> {
   const contactId = new URL(req.url).searchParams.get("contact_id");
   if (!contactId) {
     return fail("validation_failed", "Informe o contato.", 422, { requestId });
+  }
+
+  // Para o token, contato pessoal responde como o que não tem movimento, que é também a do inexistente.
+  if (authz.via === "token" && (await pessoaisEntre(authz.organizationId, "contacts", [contactId])).size > 0) {
+    return ok({ contact_id: contactId, saldo: 0, extrato: [] }, { requestId });
   }
 
   const supabase = authz.supabase;

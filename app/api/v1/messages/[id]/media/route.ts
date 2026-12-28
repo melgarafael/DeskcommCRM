@@ -20,6 +20,8 @@ import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
+import type { Actor } from "@/lib/api/handlers/types";
+import { mensagemForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { extractBearer } from "@/lib/mcp/auth";
 import { loadAuthUser } from "@/lib/auth/server";
@@ -90,6 +92,7 @@ type Linha = {
 type ResponderDeps = {
   db: SupabaseClient;
   organizationId: string;
+  actor: Actor;
   idioma: Idioma;
   messageId: string;
   requestId: string;
@@ -143,7 +146,7 @@ interface RouteCtx {
 
 async function responder(
   req: NextRequest,
-  { db, organizationId, idioma, messageId, requestId, chaveDoUsuario }: ResponderDeps,
+  { db, organizationId, actor, idioma, messageId, requestId, chaveDoUsuario }: ResponderDeps,
 ): Promise<Response> {
   const t = (texto: string) => traduzir(texto, idioma);
 
@@ -185,6 +188,9 @@ async function responder(
       });
     }
   }
+
+  const foraDoAlcance = await mensagemForaDoAlcance(db, { organizationId, actor }, messageId, { requestId, t });
+  if (foraDoAlcance) return foraDoAlcance;
 
   // Client passado pelo chamador: sessão (createClient) ou token (admin do
   // resolveAuthDual). Filtro explícito de organization_id por doutrina.
@@ -407,6 +413,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return responder(req, {
       db: authz.supabase,
       organizationId: authz.organizationId,
+      actor: authz.actor,
       idioma: authz.idioma ?? IDIOMA_PADRAO,
       messageId,
       requestId,
@@ -459,6 +466,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   return responder(req, {
     db: supabase,
     organizationId: activeOrg.orgId,
+    actor: { type: "user", id: user.id },
     idioma: authUser?.idioma ?? "pt-BR",
     messageId,
     requestId,

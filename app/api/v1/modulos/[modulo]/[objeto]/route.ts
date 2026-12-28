@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { tabelaDoObjeto } from "@/lib/modulos/dados/tabela";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -113,9 +114,15 @@ export async function GET(
     return fail("upstream_unavailable", "Não foi possível ler agora.", 503);
   }
 
+  // Token não lê ficha ligada a contato pessoal.
+  const fichas =
+    authz.via === "token" && alvo.refDoContato
+      ? await semLinhasPessoais(authz.organizationId, data ?? [], { [alvo.refDoContato]: "contacts" })
+      : (data ?? []);
+
   return ok({
     rotulo: alvo.rotulo,
     campos: alvo.campos,
-    fichas: data ?? [],
+    fichas,
   });
 }

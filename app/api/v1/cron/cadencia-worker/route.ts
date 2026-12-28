@@ -31,7 +31,7 @@ import type { NextRequest } from "next/server";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { autorizaCron } from "@/lib/auth/cron-auth";
-import { processarCadencias } from "@/lib/cadencias/worker";
+import { processarCadencias, RodadaComErro } from "@/lib/cadencias/worker";
 import { recursoOcioso } from "@/lib/cron/piso-ocioso";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -63,8 +63,19 @@ async function handle(req: NextRequest): Promise<Response> {
   let resultado;
   try {
     resultado = await processarCadencias(createAdminClient(), new Date(), requestId);
-  } catch {
+  } catch (erro) {
     logger.error("[cadencia-worker] rodada falhou", { codigo: "cadencia_tick_failed", requestId });
+    // A rodada que já mexeu em inscrições antes de quebrar audita o resumo, no
+    // mesmo formato da rodada normal e marcada com o erro; o 500 continua.
+    if (erro instanceof RodadaComErro && erro.resultado.processadas > 0) {
+      void audit({
+        action: "cron.cadencia_worker",
+        organizationId: null,
+        bypassedRls: true,
+        metadata: { ...erro.resultado, erro: erro.message, db_code: erro.dbCode },
+        requestId,
+      });
+    }
     return fail("internal_error", "Failed to process cadencia enrollments.", 500, { requestId });
   }
 

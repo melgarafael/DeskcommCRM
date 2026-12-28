@@ -327,3 +327,43 @@ describe("fio: o desfazer e o ChannelDestroyed, nas duas ordens, publicam exatam
     expect(fakes.eventos).toHaveLength(0);
   });
 });
+
+
+describe("wire: the caller hangs up while the database is preparing the call", () => {
+  function disconnect(socket: ReturnType<typeof socketDeBrinquedo>) {
+    socket.destroyed = true;
+    socket.emit("close");
+  }
+
+  it("does not claim the call or open a voice session after disconnecting before the claim", async () => {
+    fakes.espera.locale = 1_000;
+    const socket = socketDeBrinquedo();
+    const atendimento = handleAudioSocketConnection(socket as never, CANAL, Buffer.alloc(0));
+    await vi.advanceTimersByTimeAsync(100);
+    disconnect(socket);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await atendimento;
+
+    expect(fakes.pedidosDeClaim).toBe(0);
+    expect(fakes.wsAbertos).toBe(0);
+    await handleChannelDestroyed({ type: "ChannelDestroyed", channel: { id: CANAL } } as never);
+    expect(fakes.linha).toMatchObject({ status: "ended", end_reason: "timeout" });
+    expect(fakes.eventos).toHaveLength(1);
+  });
+
+  it("undoes a successful claim when the caller disconnected before the database responded", async () => {
+    fakes.espera.claim = 1_000;
+    const socket = socketDeBrinquedo();
+    const atendimento = handleAudioSocketConnection(socket as never, CANAL, Buffer.alloc(0));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fakes.linha.status).toBe("connected");
+    disconnect(socket);
+    await handleChannelDestroyed({ type: "ChannelDestroyed", channel: { id: CANAL } } as never);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await atendimento;
+
+    expect(fakes.wsAbertos).toBe(0);
+    expect(fakes.linha).toMatchObject({ status: "ended", end_reason: "timeout", answered_at: null, handled_by: null });
+    expect(fakes.eventos).toHaveLength(1);
+  });
+});

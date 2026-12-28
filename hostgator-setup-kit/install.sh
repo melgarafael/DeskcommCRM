@@ -10,7 +10,7 @@
 #   bash install.sh --yes      # não-interativo (usa .env já preenchido)
 #
 # Idioma da instalação: o menu pergunta, e o `--yes` lê do `.env` —
-# `APP_LOCALE=pt-BR` (padrão), `es`, `en` ou `fr`.
+# `APP_LOCALE=pt-BR` (padrão), `es`, `en`, `fr` ou `uk`.
 #
 set -euo pipefail
 
@@ -171,7 +171,7 @@ step()  { printf '\n'; paint 1 "▶ $*"; }
 resposta_sim() {
   local r
   r="$(printf '%s' "${1:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
-  case "$r" in s|sim|si|sí|sÍ|y|yes) return 0;; *) return 1;; esac
+  case "$r" in s|sim|si|sí|sÍ|y|yes|т|Т|так|Так|ТАК) return 0;; *) return 1;; esac
 }
 
 # ── Fases da jornada ────────────────────────────────────────────────────────
@@ -327,24 +327,25 @@ v_hex() {
 # herdam (#755).
 v_locale() {
   codigo_do_idioma "$1" >/dev/null && return 0
-  echo "$(t "Escolha 1 (Português), 2 (Español), 3 (English) ou 4 (Français) — ou Enter para Português")"
+  echo "$(t "Escolha 1 (Português), 2 (Español), 3 (English), 4 (Français) ou 5 (Українська) — ou Enter para Português")"
   return 1
 }
 
 # A escolha do idioma → o código que o produto reconhece. Os códigos são os
-# de `lib/i18n/registro.ts` (`pt-BR`, `es`, `en`, `fr`), a mesma lista que a tela de
+# de `lib/i18n/registro.ts` (`pt-BR`, `es`, `en`, `fr`, `uk`), a mesma lista que a tela de
 # idiomas oferece; `en` e não `en-US` pela razão de lá: com a tag pura o navegador
 # resolve data e número pela região de quem lê em vez de impor os EUA.
 #
 # Serve às duas pontas de propósito — a validação da resposta (`v_locale`) e a
 # normalização do que vai para o `.env`/banco. Quem acrescentar idioma acrescenta
 # aqui, e nas duas pontas de uma vez.
-codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|4|pt-BR|es|en|fr> → pt-BR|es|en|fr
+codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|4|5|pt-BR|es|en|fr|uk> → pt-BR|es|en|fr|uk
   case "$1" in
     ''|1|pt-BR) printf 'pt-BR' ;;
     2|es)       printf 'es' ;;
     3|en)       printf 'en' ;;
     4|fr)       printf 'fr' ;;
+    5|uk)       printf 'uk' ;;
     *) return 1 ;;
   esac
 }
@@ -601,7 +602,7 @@ ask_one() {
         die "$(t "A entrada terminou antes de eu receber {1}. Rode o instalador num terminal interativo." "$var")"
       fi
     fi
-    [ "$input" = "voltar" ] && return 2
+    case "$input" in voltar|назад|Назад) return 2;; esac
     input="${input:-$default}"
     if [ -z "$input" ]; then
       [ -n "$optional" ] && { printf -v "$var" '%s' ""; return 0; }
@@ -996,7 +997,7 @@ if ! command -v docker >/dev/null 2>&1; then
   instalar=1
   if [ "$NONINTERACTIVE" = 0 ]; then
     read -r -p "$(t "  Posso instalar agora? (S/n) ")" r
-    case "${r:-S}" in [Nn]*) instalar=0;; esac
+    case "${r:-S}" in [Nn]*|н*|Н*) instalar=0;; esac
   fi
   if [ "$instalar" = 1 ]; then
     c_dim "$(t "  Instalando (get.docker.com — o instalador oficial). Leva 1-2 minutos…")"
@@ -1517,7 +1518,7 @@ FIELDS=(
   # Idioma da instalação. Fica JUNTO do nome do produto de propósito: as duas
   # perguntas são "como o sistema se apresenta", e separá-las faria a segunda
   # parecer configuração técnica.
-  "APP_LOCALE|Idioma do sistema — 1) Português  2) Español  3) English  4) Français (Enter = Português)|1|v_locale||"
+  "APP_LOCALE|Idioma do sistema — 1) Português  2) Español  3) English  4) Français  5) Українська (Enter = Português)|1|v_locale||"
   # Sem default, e `opcional`: em `--yes` o `ask_one` devolve 0 sem associar a
   # variável (campo sem default e sem `opcional` morre em `die`), e o `envq` lá
   # embaixo usa `${APP_ACCENT_HEX:-}`. Enter = a cor do produto, que é o
@@ -2101,8 +2102,8 @@ else
     printf '%s\n'     "$(t "  s     = sair e voltar depois (o que você já respondeu fica guardado)")"
     if ! read -r -p "  > " a; then a="s"; fi
     case "$(printf '%s' "$a" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
-      c|continuar) c_ylw "$(t "  Seguindo sem o DNS pronto — lembre de apontar o A-record.")"; break;;
-      s|sair|salir|n|nao|no) die "$(t "Ajuste o A-record de {1} para {2} e rode o instalador de novo." "$DOMAIN" "${public_ip:-$(t "o IP deste servidor")}")";;
+      c|continuar|с|С|продовжити) c_ylw "$(t "  Seguindo sem o DNS pronto — lembre de apontar o A-record.")"; break;;
+      s|sair|salir|n|nao|no|н|Н|ні|Ні|вийти) die "$(t "Ajuste o A-record de {1} para {2} e rode o instalador de novo." "$DOMAIN" "${public_ip:-$(t "o IP deste servidor")}")";;
       *)
         resolved="$(getent ahosts "$DOMAIN" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' || echo '')"
         if [ -n "$public_ip" ] && case " $resolved " in *" $public_ip "*) true;; *) false;; esac; then

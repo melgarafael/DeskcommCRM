@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { toleranciaDias } from "@/lib/cobranca/configuracao";
-import { relatorioDasIndicacoes } from "@/lib/cobranca/indicacao";
+import { diaNoFuso, listarRepasses, relatorioDasIndicacoes } from "@/lib/cobranca/indicacao";
 import { lerPercentualDeIndicacao } from "@/lib/cobranca/percentual-de-comissao";
 import { lerVisaoGeral, montarChecklist } from "@/lib/cobranca/visao-geral";
 import { env } from "@/lib/env";
@@ -55,7 +55,7 @@ export default async function CobrancaPage({
   // O percentual da instalação vira `bps` nas duas leituras (#6442). A leitura
   // do percentual começa junto com as outras; o relatório espera por ela.
   const leituraDoPercentual = lerPercentualDeIndicacao();
-  const [planos, clientes, visao, tolerancia, indicacoes] = await Promise.all([
+  const [planos, clientes, visao, tolerancia, indicacoes, repasses] = await Promise.all([
     admin.from("cobranca_planos").select(COLUNAS_DO_PLANO).order("nome"),
     lerClientesDaPagina(admin, paginaPedida, tamanho),
     lerVisaoGeral(admin),
@@ -63,6 +63,7 @@ export default async function CobrancaPage({
     leituraDoPercentual.then((percentual) =>
       relatorioDasIndicacoes(admin, { bps: percentual.bps }),
     ),
+    listarRepasses(admin),
   ]);
   const percentualDeComissao = (await leituraDoPercentual).percentual;
   if (planos.error || clientes.error) {
@@ -77,6 +78,7 @@ export default async function CobrancaPage({
   const pagantes = (clientes.data ?? []) as unknown as ClienteDaTela[];
   const totalDeClientes = clientes.count ?? pagantes.length;
   const agora = new Date();
+  const hoje = diaNoFuso(agora);
 
   const clientesDaTela = (
     <ClientesDaCobranca
@@ -110,6 +112,9 @@ export default async function CobrancaPage({
           indicacoes: (
             <IndicacoesDaCobranca
               indicacoes={indicacoes}
+              repasses={repasses}
+              hoje={hoje}
+              competenciaAtual={hoje.slice(0, 7)}
               base={env.NEXT_PUBLIC_APP_URL ?? ""}
               idioma={idioma}
               percentualDeComissao={percentualDeComissao}

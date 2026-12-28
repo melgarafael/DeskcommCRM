@@ -85,7 +85,7 @@ const DialogContent = React.forwardRef<
         */}
         <DialogPrimitive.Close
           disabled={disableCloseButton}
-          className="absolute top-4 right-4 -m-3.5 rounded-sm p-3.5 opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-accent data-[state=open]:text-muted-foreground lg:m-0 lg:p-0"
+          className="absolute top-4 right-4 -m-3.5 rounded-sm p-3.5 opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-accent data-[state=open]:text-muted-foreground lg:m-0 lg:p-0"
         >
           <X className="h-4 w-4" />
           <span className="sr-only">{t("Fechar")}</span>
@@ -96,8 +96,9 @@ const DialogContent = React.forwardRef<
 });
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
+/** `px-6` (e `sm:pr-6`) reserva a faixa do X, que é `absolute` e cobria título comprido. */
 const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex flex-col space-y-1.5 text-center sm:text-left", className)} {...props} />
+  <div className={cn("flex flex-col space-y-1.5 px-6 text-center sm:pr-6 sm:pl-0 sm:text-left", className)} {...props} />
 );
 DialogHeader.displayName = "DialogHeader";
 

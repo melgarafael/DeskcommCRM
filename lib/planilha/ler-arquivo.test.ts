@@ -123,6 +123,32 @@ describe("parseImportFile — CSV com os dois separadores", () => {
     expect(r.sheet.rows).toEqual([["Padaria Um, Ltda", "(11) 99999-0000", "Rua A, 10 - São Paulo"]]);
   });
 
+  it("rejects an unclosed field instead of swallowing later records", async () => {
+    const r = await parseImportFile(
+      csv('empresa;telefone;endereco\nA;1;Street A\nB;2;"Street B\nC;3;Street C\n'),
+      "lista.csv",
+    );
+    expect(r).toEqual({
+      ok: false,
+      error: "O CSV terminou com aspas abertas. Feche as aspas do campo e tente novamente.",
+    });
+  });
+
+  it("preserves valid multiline quoted fields and following records", async () => {
+    const r = await parseImportFile(
+      csv('empresa;telefone;endereco\nA;1;"Street A\nSuite 2"\nB;2;Street B\n'),
+      "lista.csv",
+    );
+    expect(r).toEqual({
+      ok: true,
+      sheet: {
+        headers: ["empresa", "telefone", "endereco"],
+        rows: [["A", "1", "Street A\nSuite 2"], ["B", "2", "Street B"]],
+        rowNumbers: [2, 3],
+      },
+    });
+  });
+
   it("CSV em Latin-1 (o que o Excel grava ao escolher o separador) mantém o acento", async () => {
     const r = await parseImportFile(
       csvLatin1("empresa;telefone\nPadaria São João;(11) 99999-0000\n"),

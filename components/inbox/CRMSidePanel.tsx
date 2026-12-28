@@ -624,7 +624,7 @@ function InboxLeadEditor({
         leadId={ativo.id}
         pipelineId={ativo.pipeline_id}
         fieldDefs={ativo.field_defs ?? []}
-        valores={ativo.custom_fields ?? {}}
+        valores={ativo.custom_fields}
         onSalvo={onSalvo}
       />
       {/* Tudo que é FUNIL fica acima (etapa, abrir, levar, campos); o VALOR do
@@ -1121,15 +1121,23 @@ function CamposDoFunil({
   leadId: string;
   pipelineId: string;
   fieldDefs: CustomFieldDef[];
-  valores: Record<string, unknown>;
+  valores: Record<string, unknown> | null;
   onSalvo: () => void;
 }) {
   const t = useT();
   const edit = useEditLead(pipelineId);
-  const [customFields, setCustomFields] = useState(valores);
-  // A RÉGUA do diff (issue #2132): o valor carregado quando o painel abriu.
-  // Só o que a pessoa mudar daqui vai viajar — o merge é do servidor.
-  const [camposCarregados, setCamposCarregados] = useState(valores);
+  const [customFields, setCustomFields] = useState(valores ?? {});
+  const [camposCarregados, setCamposCarregados] = useState(valores ?? {});
+  const [valoresRecebidos, setValoresRecebidos] = useState(valores);
+
+  // A summary refresh can include edits by another operator or the agent.
+  // Adopt the latest saved values while keeping the fields edited here (#2132).
+  if (valoresRecebidos !== valores) {
+    const draft = soChavesAlteradas(camposCarregados, customFields);
+    setValoresRecebidos(valores);
+    setCamposCarregados(valores ?? {});
+    setCustomFields({ ...valores, ...draft });
+  }
 
   if (fieldDefs.length === 0) {
     return <p className="text-xs text-muted-foreground">{t("Este funil não tem campos extras.")}</p>;
@@ -1139,9 +1147,9 @@ function CamposDoFunil({
     const payload = soChavesAlteradas(camposCarregados, customFields);
     try {
       await edit.mutateAsync({ leadId, patch: { custom_fields: payload } });
-      // O que acabou de gravar vira a nova régua: o próximo salvamento não
-      // reenvia este, e uma limpeza alheia no intervalo não é atropelada.
-      setCamposCarregados({ ...customFields });
+      // Only advance the baseline for the submitted fields. A refresh or
+      // further edits may have arrived while the save was in flight.
+      setCamposCarregados((current) => ({ ...current, ...payload }));
       toast.success(t("Campos atualizados"));
       onSalvo();
     } catch {

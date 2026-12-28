@@ -80,7 +80,7 @@ case " $* " in
       *" tar czf - "*)
         # o snapshot sai pela saída padrão; quem grava o arquivo é o host
         [ "${STORAGE_FALHA:-0}" = "1" ] && case " $* " in *volumes/storage*) printf 'cortado'; exit 1;; esac
-        printf 'tgz' ;;
+        tar czf - -T /dev/null ;;
     esac ;;
 esac
 exit 0

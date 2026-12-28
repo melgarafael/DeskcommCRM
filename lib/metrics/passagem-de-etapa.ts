@@ -7,14 +7,19 @@
  * perda, mas grava `demand_closed`, com `from_stage_id` e `to_stage_id`. Quem lê
  * só o primeiro tipo não vê o fecho: o negócio ganho pelo botão parece aberto.
  *
+ * A reabertura automática (`lib/leads/reabrir-perdido.ts`: o contato voltou a
+ * escrever e o card perdido retorna ao funil) grava `lead_reopened`, com a etapa
+ * de destino em `etapa_de_volta`. Quem não a lê vê o contrário: o negócio que
+ * voltou parece perdido. O payload não diz de que etapa de perda ele saiu.
+ *
  * `demand_closed` tem um segundo escritor, que NÃO é passagem: o encerramento do
  * ATENDIMENTO (função SQL, payload `{demanda_id, desfecho}`), sem etapa nenhuma.
  * Ele é filtrado no banco, e não depois da leitura, porque há um por atendimento
  * encerrado e ele gastaria o teto de linhas da janela.
  */
 
-/** Para o `.in("type", …)`. O índice (organization_id, type, performed_at) serve aos dois. */
-export const TIPOS_DE_PASSAGEM = ["stage_changed", "demand_closed"] as const;
+/** Para o `.in("type", …)`. O índice (organization_id, type, performed_at) serve aos três. */
+export const TIPOS_DE_PASSAGEM = ["stage_changed", "demand_closed", "lead_reopened"] as const;
 
 /** Para o `.is(…, null)`, junto do `.in`: só o encerramento do atendimento tem esta chave. */
 export const CHAVE_DO_ATENDIMENTO = "payload->>demanda_id";

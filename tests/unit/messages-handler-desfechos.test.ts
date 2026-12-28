@@ -37,14 +37,20 @@ const URL_ASSINADA_DO_PROPRIO_STORAGE = `${env.NEXT_PUBLIC_SUPABASE_URL}/storage
 const signedUrl = vi.fn<() => Promise<{ data: { signedUrl: string } | null; error: { message: string } | null }>>(
   async () => ({ data: { signedUrl: 'https://signed.example/a.jpg' }, error: null }),
 );
-/** As tabelas que o handler alcançou pelo cliente do servidor. */
+/** As tabelas em que o handler INSERIU pelo cliente do servidor. */
 const escritasDoServidor = vi.fn<(tabela: string) => void>();
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
     storage: { from: () => ({ createSignedUrl: signedUrl }) },
     from: (tabela: string) => {
-      escritasDoServidor(tabela);
-      return ultimoDubleDoHandler().from(tabela);
+      const consulta = ultimoDubleDoHandler().from(tabela);
+      const inserir = consulta.insert;
+      return Object.assign(consulta, {
+        insert: (...args: Parameters<typeof inserir>) => {
+          escritasDoServidor(tabela);
+          return inserir.apply(consulta, args);
+        },
+      });
     },
   }),
 }));

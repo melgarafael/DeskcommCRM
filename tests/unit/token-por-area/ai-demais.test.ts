@@ -410,6 +410,12 @@ describe("o que o banco falso não mede: cada filtro afirmado com a organizaçã
     const textoB = await (await chamar(evolucao, TOKEN_B)).text();
     expect(textoB).toContain("Funil B");
     expect(textoB).not.toContain("Funil A");
+    // Token não é uma pessoa: conta só os avisos sem destinatário.
+    const avisos = falso.cadeias.filter((c) => c.tabela === "agent_inbox_items");
+    expect(avisos.map((c) => c.filtros.find(([coluna]) => coluna === "or")?.[1])).toEqual(
+      avisos.map(() => "para_user_id.is.null"),
+    );
+    expect(avisos).toHaveLength(2);
   });
 
   it("operator-metrics: agente de A pedido com token de B é 404, sem leitura de turno", async () => {

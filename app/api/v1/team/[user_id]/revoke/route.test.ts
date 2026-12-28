@@ -28,10 +28,28 @@ const ALVO = "33333333-3333-4333-8333-333333333333";
 let ultimoUpdate: Record<string, unknown> | null = null;
 let pushApagado: { tabela: string; filtros: Array<[string, unknown]> } | null = null;
 
-function mockAdmin(inscricoesApagadas = 0) {
+let pessoaisContados: { tabela: string; filtros: Array<[string, unknown]>; antesDaRetirada: boolean } | null = null;
+
+function mockAdmin(
+  inscricoesApagadas = 0,
+  pessoais: { count: number | null; error: { message: string } | null } = { count: 0, error: null },
+) {
   pushApagado = null;
+  pessoaisContados = null;
   vi.mocked(createAdminClient).mockReturnValue({
     from: (tabela: string) => ({
+      select: () => {
+        const filtros: Array<[string, unknown]> = [];
+        pessoaisContados = { tabela, filtros, antesDaRetirada: ultimoUpdate === null };
+        const q = {
+          eq: (c: string, v: unknown) => {
+            filtros.push([c, v]);
+            return q;
+          },
+          then: (resolve: (r: unknown) => void) => resolve(pessoais),
+        };
+        return q;
+      },
       delete: () => {
         const filtros: Array<[string, unknown]> = [];
         pushApagado = { tabela, filtros };
@@ -210,6 +228,46 @@ describe("revogar membro", () => {
       expect.objectContaining({
         action: "member.revoked",
         metadata: expect.objectContaining({ removed_push_subscriptions_count: 2 }),
+      }),
+    );
+  });
+
+  it("o audit leva quantos contatos pessoais ficam sem dono, contados antes da retirada", async () => {
+    mockBanco({ membro: { id: "m1", user_id: ALVO, role: "agent", revoked_at: null } });
+    mockAdmin(0, { count: 3, error: null });
+    const { POST } = await import("./route");
+
+    const res = await POST(pedido(), ctx);
+    expect(res.status).toBe(200);
+    expect(pessoaisContados).toEqual({
+      tabela: "contacts",
+      filtros: [
+        ["organization_id", ORG],
+        ["is_personal", true],
+        ["personal_owner_user_id", ALVO],
+      ],
+      antesDaRetirada: true,
+    });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "member.revoked",
+        metadata: expect.objectContaining({ unowned_personal_contacts_count: 3 }),
+      }),
+    );
+  });
+
+  it("falha ao contar os contatos pessoais não impede a retirada", async () => {
+    mockBanco({ membro: { id: "m1", user_id: ALVO, role: "agent", revoked_at: null } });
+    mockAdmin(0, { count: null, error: { message: "fora do ar" } });
+    const { POST } = await import("./route");
+
+    const res = await POST(pedido(), ctx);
+    expect(res.status).toBe(200);
+    expect(ultimoUpdate).toHaveProperty("revoked_at");
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "member.revoked",
+        metadata: expect.objectContaining({ unowned_personal_contacts_count: null }),
       }),
     );
   });

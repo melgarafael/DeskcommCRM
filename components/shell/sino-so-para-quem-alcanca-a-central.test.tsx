@@ -40,6 +40,7 @@ const ENDERECO_DA_CENTRAL = "/app/ai/inbox";
 const cenario = vi.hoisted(() => ({
   papel: "viewer" as Role,
   abertos: 3,
+  parcial: false,
   consultas: [] as string[],
 }));
 
@@ -55,7 +56,7 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
 vi.mock("@/hooks/ai/useAgentInbox", () => ({
   useAgentInbox: (status: string) => {
     cenario.consultas.push(status);
-    return { data: { items: [], open_count: cenario.abertos } };
+    return { data: { items: [], open_count: cenario.abertos, open_count_parcial: cenario.parcial } };
   },
 }));
 // O som da organização e o áudio são assunto do outro arquivo do sino
@@ -101,6 +102,7 @@ function abrirSino(papel: Role) {
 describe("o sino de avisos só aparece para quem alcança a Central (#3163)", () => {
   beforeEach(() => {
     cenario.abertos = 3;
+    cenario.parcial = false;
     cenario.consultas = [];
   });
 
@@ -142,6 +144,12 @@ describe("o sino de avisos só aparece para quem alcança a Central (#3163)", ()
     expect(cenario.consultas).toEqual(["open"]);
     expect(screen.getByTestId("alerts-bell")).toHaveAttribute("href", ENDERECO_DA_CENTRAL);
     expect(screen.getByTestId("alerts-bell-count")).toHaveTextContent("7");
+  });
+
+  it("contagem que é um piso aparece com +", () => {
+    cenario.parcial = true;
+    abrirSino("agent");
+    expect(screen.getByTestId("alerts-bell-count")).toHaveTextContent("3+");
   });
 
   it("o piso é o PAPEL_MINIMO_DA_CENTRAL — a régua das rotas —, nunca o literal", () => {

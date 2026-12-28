@@ -34,7 +34,12 @@ interface Consulta {
   limite: number | null;
 }
 
-function adminFalso(tabelas: Record<string, Linha[]>, maxRows = 1000) {
+function adminFalso(
+  tabelas: Record<string, Linha[]>,
+  maxRows = 1000,
+  failedLookup?: "annual" | "legacy",
+  failures = 1,
+) {
   const consultas: Consulta[] = [];
   const emitidos: Array<{ entity_id: string; organization_id: string }> = [];
 
@@ -47,7 +52,12 @@ function adminFalso(tabelas: Record<string, Linha[]>, maxRows = 1000) {
     let faixa: [number, number] | null = null;
     let limite: number | null = null;
 
+    let history: "annual" | "legacy" = "annual";
     const executar = () => {
+      if (tabela === "event_log" && failedLookup === history && failures > 0) {
+        failures--;
+        return { data: null, error: { message: "statement timeout" }, count: null };
+      }
       let base = [...(tabelas[tabela] ?? [])].filter((l) => filtros.every((f) => f(l)));
       if (ordens.length > 0) {
         base = [...base].sort((a, b) => {
@@ -84,7 +94,10 @@ function adminFalso(tabelas: Record<string, Linha[]>, maxRows = 1000) {
       return b;
     };
     b.not = () => b;
-    b.gte = () => b;
+    b.gte = () => {
+      history = "legacy";
+      return b;
+    };
     b.order = (coluna: string, opcoes?: { ascending?: boolean }) => {
       registro.ordens.push(coluna);
       ordens.push({ coluna, asc: opcoes?.ascending !== false });
@@ -146,6 +159,61 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
+
+it.each(["annual", "legacy"] as const)(
+  "recovers the %s birthday history without repeating a greeting",
+  async (history) => {
+    const org = orgId(1);
+    const sent = contato(0, org);
+    const due = contato(1, org);
+    const rule = regra(1);
+    const cena = adminFalso(
+      {
+        automation_rules: [rule],
+        organizations: [{ id: org, timezone: "America/Sao_Paulo" }],
+        contacts: [sent, due],
+        event_log: [{
+          entity_id: sent.id,
+          "payload->>rule_id": history === "annual" ? rule.id : null,
+          payload: history === "annual" ? { rule_id: rule.id } : {},
+        }],
+      },
+      1000,
+      history,
+    );
+    h.admin.mockReturnValue(cena.admin);
+
+    const res = await GET({} as never);
+
+    expect(cena.emitidos).toEqual([{ entity_id: due.id, organization_id: org }]);
+    expect((await res.json()).data.pulados).toEqual({ ja_emitido: 1 });
+    expect(cena.consultas.filter((c) => c.tabela === "event_log")).toHaveLength(3);
+  },
+);
+
+it.each(["annual", "legacy"] as const)(
+  "skips only the unverified batch when the %s birthday history lookup fails",
+  async (history) => {
+    const org = orgId(1);
+    const cena = adminFalso(
+      {
+        automation_rules: [regra(1)],
+        organizations: [{ id: org, timezone: "America/Sao_Paulo" }],
+        contacts: Array.from({ length: 101 }, (_, i) => contato(i, org)),
+      },
+      1000,
+      history,
+      2,
+    );
+    h.admin.mockReturnValue(cena.admin);
+
+    const res = await GET({} as never);
+
+    expect(cena.consultas.filter((c) => c.tabela === "event_log")).toHaveLength(history === "annual" ? 4 : 5);
+    expect(cena.emitidos).toEqual([{ entity_id: contato(100, org).id, organization_id: org }]);
+    expect((await res.json()).data.pulados).toEqual({ consulta_falhou: 100 });
+  },
+);
 
 describe("GET /api/v1/cron/contact-birthdays — além dos tetos de 100 e 200 (#6458)", () => {
   it("processa todas as organizações acima do primeiro lote de 100 — hoje a 101ª fica de fora", async () => {

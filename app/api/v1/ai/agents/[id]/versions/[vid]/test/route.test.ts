@@ -336,6 +336,17 @@ describe("POST .../versions/:vid/test — core compartilhado", () => {
     }));
   });
 
+  it("a linha do run guarda o motivo do provedor com a redação do motor", async () => {
+    espiarLog();
+    vi.mocked(testAgentVersion).mockRejectedValueOnce(new Error(`Incorrect API key provided: sk-${"a1".repeat(12)}`));
+
+    await chamarTeste();
+
+    expect(atualizacoes).toContainEqual(
+      expect.objectContaining({ status: "failed", error_message: "Incorrect API key provided: [CHAVE]" }),
+    );
+  });
+
   it("statement timeout (SQLSTATE 57014) cai no mesmo desfecho de banco", async () => {
     vi.mocked(testAgentVersion).mockRejectedValueOnce(
       Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" }),

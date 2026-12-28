@@ -250,7 +250,13 @@ conf_dir="$(mktemp -d "${TMPDIR:-/tmp}/restore-conf.XXXXXX")" \
 #    auth só é guardado quando é EXATAMENTE `COPY auth.<nome> (<colunas>) FROM
 #    stdin;` com nomes simples; fora disso a tabela não é recarregada, e a
 #    conferência decide.
-if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" '
+# For a paired local archive, the two Storage metadata tables are checked
+# separately. Their result cannot override the public/auth verification.
+esperado_storage=""
+if [ "${SINGLE_SERVER:-0}" = "1" ] && [ -f "$STORAGE_TAR" ]; then
+  esperado_storage="$conf_dir/esperado-storage"
+fi
+if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" -v storage_arq="$esperado_storage" '
       !dentro && /^COPY / {
         resto = substr($0, 6)
         fim = index(resto, " (")
@@ -258,6 +264,7 @@ if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" '
         gsub(/"/, "", nome)
         dentro = 1; alvo = ""; bloco = ""; n = 0
         if (nome ~ /^public\./ || (nome ~ /^auth\./ && nome != "auth.schema_migrations")) alvo = nome
+        else if (storage_arq != "" && (nome == "storage.objects" || nome == "storage.buckets")) alvo = nome
         id = "(\"[a-z_][a-z0-9_]*\"|[a-z_][a-z0-9_]*)"
         if (alvo ~ /^auth\./ && $0 ~ ("^COPY auth\\.[a-z_][a-z0-9_]* \\(" id "(, " id ")*\\) FROM stdin;$")) {
           bloco = dir "/copy." (++k); print > bloco
@@ -267,6 +274,7 @@ if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" '
       dentro && /^\\\.$/ {
         if (bloco != "") { print > bloco; close(bloco) }
         if (alvo ~ /^public\./) printf "%s|%d\n", alvo, n
+        else if (alvo ~ /^storage\./) printf "%s|%d\n", alvo, n > storage_arq
         else if (alvo != "" && n > 0) printf "%s|%d%s\n", alvo, n, (bloco != "" ? "|" k : "")
         dentro = 0; next
       }
@@ -411,16 +419,36 @@ if [ -n "$relatorio" ]; then
   die "O dump NÃO restaurou: a conferência do resultado acusou $qtd_fora tabela(s) fora do que os COPY do dump declaram (acima). NADA foi considerado restaurado: o banco está incompleto, e repetir não conserta sozinho. Não ligue o sistema neste banco."
 fi
 
-# Passou: o psql pode ter IMPRESSO o que quiser (o dump sem --clean grita em
-# banco novo, e o supabase_admin grita "multiple primary keys"), mas o que o
-# dump declara está no banco, linha a linha. O número de erros vira aviso, não
-# veredito.
+# Check the metadata before the baseline can seed buckets. Query these two
+# allowlisted tables separately so a missing table or failed count only warns.
+storage_incompleto=""
+if [ -s "$esperado_storage" ]; then
+  while IFS='|' read -r tabela_storage linhas_storage; do
+    if ! obtido_storage="$(pg_container postgres:17-alpine psql "$(url_do_restore)" -tAc \
+        "/*conf-storage*/ select count(*) from $tabela_storage" </dev/null 2>/dev/null)" \
+        || [[ ! "$obtido_storage" =~ ^[0-9]+$ ]]; then
+      c_ylw "    ⚠ $tabela_storage (esperado $linhas_storage linha(s), obtido: contagem indisponível)."
+    elif [ "$obtido_storage" != "$linhas_storage" ]; then
+      c_ylw "    ⚠ $tabela_storage (esperado $linhas_storage linha(s), obtido $obtido_storage)."
+    else
+      continue
+    fi
+    storage_incompleto=1
+  done < "$esperado_storage"
+fi
+
+# The public/auth verification passed. Keep the psql error summary consistent
+# with any separate Storage metadata warning.
 erros_impressos="$(grep -cE '^(ERROR|FATAL|PANIC):' "$psql_log" 2>/dev/null || true)"
 tabelas_conferidas="$(grep -c . "$conf_dir/esperado" || true)"
 linhas_conferidas="$(awk -F'|' '{ t += $2 } END { printf "%d", t + 0 }' "$conf_dir/esperado")"
 rm -rf "$conf_dir"; rm -f "$psql_log"
 if [ "${erros_impressos:-0}" -gt 0 ]; then
-  c_dim "  (o psql imprimiu $erros_impressos erro(s) acima — nenhum deles custou uma linha: quem decide o veredito é a conferência do resultado)"
+  if [ -n "$storage_incompleto" ]; then
+    c_dim "  (o psql imprimiu $erros_impressos erro(s) acima — confira o aviso sobre os metadados dos anexos)"
+  else
+    c_dim "  (o psql imprimiu $erros_impressos erro(s) acima — nenhum deles custou uma linha: quem decide o veredito é a conferência do resultado)"
+  fi
 fi
 
 # ── AS REGRAS DE ACESSO VOLTAM PELO BASELINE ────────────────────────────────
@@ -479,8 +507,12 @@ if [ "${SINGLE_SERVER:-0}" = "1" ]; then
     docker run --rm -v "$(dir_do_supabase)/volumes/storage:/data" \
       -v "$(cd "$(dirname "$STORAGE_TAR")" && pwd):/in:ro" alpine:3.20 \
       sh -c "find /data -mindepth 1 -delete && tar xzf /in/$(basename "$STORAGE_TAR") -C /data" \
-      && c_grn "✓ anexos restaurados" \
       || die "Falha ao restaurar os anexos. O banco JÁ foi restaurado; os anexos podem estar incompletos. Confira o Storage antes de reiniciar o app — repetir este script não restaura por cima do banco."
+    if [ -n "$storage_incompleto" ]; then
+      c_ylw "⚠ Os arquivos dos anexos foram extraídos, mas os metadados do Storage não conferem. Veja as contagens acima e confira se consegue acessar os anexos."
+    else
+      c_grn "✓ anexos restaurados"
+    fi
   else
     c_ylw "⚠ Não achei $(basename "$STORAGE_TAR") ao lado do dump: o banco voltou, os ANEXOS não."
   fi

@@ -73,6 +73,13 @@ export interface LeadDaJanela {
    * coluna, e `montarRelatorioDeFunil` corta os classificados da conta.
    */
   nao_comercial_em?: string | null;
+  /**
+   * O card de SAÍDA de uma troca de funil, decidido por quem lê o banco
+   * (`saiuPorTrocaDeFunil`): ele fica fora de `origem` e de `criados`; quem
+   * conta é a cópia no destino, quando ela cai no período. As passagens de
+   * etapa dele não mudam. Ausente é `false`.
+   */
+  saiu_por_troca?: boolean;
 }
 
 export interface EtapaReferencia {
@@ -264,8 +271,9 @@ export function calcularConversao(
 
     if (nasceuNaJanela && lead) {
       // Etapa de nascimento = `de` da primeira passagem (nada mudou antes
-      // dela), ou a etapa atual quando ele não se moveu.
-      const nascimento = transicoes[0]?.de ?? lead.stage_id;
+      // dela), ou a etapa atual quando ele não se moveu. Se a primeira não diz de
+      // onde ele saiu (a reabertura automática), a etapa atual não é o nascimento.
+      const nascimento = transicoes[0] ? transicoes[0].de : lead.stage_id;
       if (nascimento) sequencia.push(nascimento);
     }
     for (const t of transicoes) if (!t.idaParaOutroFunil) sequencia.push(t.para);
@@ -428,7 +436,7 @@ export function calcularOrigem(
   janela: Janela,
 ): LinhaDeOrigem[] {
   const naJanela = leads.filter(
-    (l) => dentro(l.created_at, janela) || dentro(l.closed_at, janela),
+    (l) => !l.saiu_por_troca && (dentro(l.created_at, janela) || dentro(l.closed_at, janela)),
   );
 
   const quantidade = new Map<string, Map<LeadDaJanela["status"], number>>();
@@ -513,7 +521,8 @@ export function montarRelatorioDeFunil(entrada: {
   const nomes = new Map(funis.map((f) => [f.id, f.nome]));
   for (const linha of conversao.etapas) linha.funil = nomes.get(linha.pipeline_id) ?? linha.pipeline_id;
 
-  const semDado = leads.length === 0 && atividades.length === 0;
+  // O card de saída de uma troca não é negócio desta conta: sozinho, a janela é "sem dado".
+  const semDado = leads.every((l) => l.saiu_por_troca) && atividades.length === 0;
 
   return {
     janela,
@@ -525,7 +534,7 @@ export function montarRelatorioDeFunil(entrada: {
     vazio: semDado
       ? {
           motivo:
-            "Nenhum negócio lido na janela: sem passagem de etapa, sem ganho, perda ou aberto no período. Isto é 'sem dado', não 'conversão zero' — a taxa fica nula até chegar amostra.",
+            "Nenhum ganho, perda ou aberto a contar na janela, e nenhuma passagem de etapa. Isto é 'sem dado', não 'conversão zero' — a taxa fica nula até chegar amostra.",
         }
       : null,
   };

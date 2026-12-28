@@ -27,8 +27,9 @@
  *    de fora — inclusive o que foi ganho e reabriu. É a leitura de «os abertos
  *    ficam de fora» sem depender de nenhuma coluna nova: tudo sai de
  *    `crm_lead_activities`, dos tipos de `TIPOS_DE_PASSAGEM`: `stage_changed`
- *    (arrasto, lote, handler, IA, handoff, agendamento, arquivamento de etapa)
- *    e `demand_closed` (botões Ganhar e Perder, agente de IA, pagamento). O
+ *    (arrasto, lote, handler, IA, handoff, agendamento, arquivamento de etapa),
+ *    `demand_closed` (botões Ganhar e Perder, agente de IA, pagamento),
+ *    e `lead_reopened` (o perdido que voltou pela mensagem do contato). O
  *    negócio levado para outro funil não encerrou aqui: segue de fora, como os
  *    abertos.
  *
@@ -143,7 +144,7 @@ export function calcularTaxas(
     mudancas.push({
       quando,
       de: idDaEtapa(atividade.payload, "from_stage_id", "de"),
-      para: idDaEtapa(atividade.payload, "to_stage_id", "para"),
+      para: idDaEtapa(atividade.payload, "to_stage_id", "para", "etapa_de_volta"),
     });
     porNegocio.set(atividade.lead_id, mudancas);
   }

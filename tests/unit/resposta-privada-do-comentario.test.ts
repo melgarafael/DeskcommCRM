@@ -42,7 +42,7 @@ vi.mock("@/lib/channels/social/client", async (orig) => ({
 }));
 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => admin }));
 
 
 const ORG_A = "11111111-1111-4111-8111-1111111111a1";

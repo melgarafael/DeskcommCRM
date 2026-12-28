@@ -7,6 +7,7 @@ import { audit } from "@/lib/audit";
 import { fail, ok } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { mensagemForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { lerMencoesDeGrupo, textoComMencoesResolvidas } from "@/lib/messaging/mencoes-de-grupo";
@@ -31,6 +32,13 @@ async function alterar(req: NextRequest, ctx: Ctx, ocultar: boolean): Promise<Re
     return fail("validation_failed", t("Dados inválidos."), 422, { requestId });
   }
   const supabase = authz.supabase;
+  const foraDoAlcance = await mensagemForaDoAlcance(
+    supabase,
+    { organizationId: authz.organizationId, actor: authz.actor },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
   const { data: message, error } = await supabase.from("messages")
     .select("id, organization_id, conversation_id, direction, body, type, metadata, revoked_at")
     .eq("id", id).eq("organization_id", authz.organizationId).maybeSingle();

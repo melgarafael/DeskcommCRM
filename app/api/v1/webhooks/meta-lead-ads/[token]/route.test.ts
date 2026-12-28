@@ -185,7 +185,7 @@ function requisicao(corpo: string, opcoes: { assinatura?: string | null; url?: s
     url: opcoes.url ?? `http://localhost:3000/api/v1/webhooks/meta-lead-ads/${PATH_TOKEN}`,
     nextUrl: new URL(opcoes.url ?? `http://localhost:3000/api/v1/webhooks/meta-lead-ads/${PATH_TOKEN}`),
     headers,
-    text: async () => corpo,
+    body: new Response(corpo).body,
   };
 }
 

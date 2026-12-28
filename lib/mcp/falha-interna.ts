@@ -12,7 +12,7 @@
  *
  *   throw new Error(`listar_pedidos_falhou: ${falhaInterna(ctx, "listar_pedidos_falhou", error)}`);
  *   return { erro: "falha_na_leitura", mensagem: falhaInterna(ctx, "crm_get_ai_agent_turn", error, "en") };
- *   throw new ApiError(500, "internal_error", undefined, ctx.requestId, falhaInterna(ctx, "…", error));
+ *   throw new FalhaExplicada(500, "internal_error", undefined, ctx.requestId, falhaInterna(ctx, "…", error));
  *
  * `onde` é a chave de busca no log (o código que a ferramenta já usa, ou o nome
  * dela); não vai na resposta.
@@ -28,10 +28,11 @@
  *
  * Vigiado por `tests/unit/mcp-falha-da-ferramenta-diz-o-que-fazer.test.ts`.
  */
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { logger } from "@/lib/logger";
 
 import { PARECE_CODIGO } from "./desfecho-da-chamada";
-import type { McpContext } from "./types";
+import type { McpContext, McpToolDefinition } from "./types";
 
 export function falhaInterna(
   ctx: Pick<McpContext, "organizationId" | "requestId">,
@@ -69,4 +70,36 @@ export function falhaInterna(
     : `não foi possível concluir agora, e o motivo não está no seu pedido. Tente de novo em instantes; ` +
         `se repetir, informe o request_id ${ctx.requestId} a quem administra a instalação ` +
         `(o detalhe fica no log do servidor).`;
+}
+
+/**
+ * A mensagem da exceção que o `handler` de uma ferramenta lançou. Quem chama:
+ * `lib/mcp/server.ts` e `lib/ai/runtime/tools.ts`.
+ *
+ * `ApiError` de status 500 ou maior: `falhaInterna` registra a mensagem do erro
+ * no log, com o nome da ferramenta em `onde`. Mensagem com forma de nome sai
+ * como está. Para as outras, a resposta é uma das duas frases daqui. Quem
+ * executa conhece o status do erro e a categoria da ferramenta, e as frases não
+ * dizem de quem é a causa. Em ferramenta de leitura, a frase manda tentar de
+ * novo; nas outras categorias não há como saber se o handler gravou algo antes
+ * de falhar, e a frase manda conferir antes de repetir.
+ *
+ * `FalhaExplicada` e todo outro `Error` saem com a própria mensagem.
+ */
+export function mensagemDaExcecao(
+  ctx: Pick<McpContext, "organizationId" | "requestId">,
+  ferramenta: Pick<McpToolDefinition, "name" | "category">,
+  err: Error,
+): string {
+  if (err instanceof ApiError && err.status >= 500 && !(err instanceof FalhaExplicada)) {
+    const registrada = falhaInterna(ctx, ferramenta.name, err);
+    if (PARECE_CODIGO.test(err.message)) return registrada;
+    return ferramenta.category === "read"
+      ? `não foi possível concluir agora. Tente de novo em instantes; se repetir, informe o request_id ` +
+          `${ctx.requestId} a quem administra a instalação (o detalhe fica no log do servidor).`
+      : `não foi possível concluir. Daqui não dá para saber se algo foi gravado: antes de repetir, confira o ` +
+          `que ficou gravado, para não gravar em dobro. Se repetir, informe o request_id ${ctx.requestId} a quem ` +
+          `administra a instalação (o detalhe fica no log do servidor).`;
+  }
+  return err.message;
 }

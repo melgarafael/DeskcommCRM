@@ -138,6 +138,47 @@ describe("applyProposal — guards e fluxo publish-por-ponteiro", () => {
     });
   });
 
+  it.each([
+    ["com reserva", { reserve_provider: "openai", reserve_model: "gpt-5-mini" }],
+    ["sem reserva", { reserve_provider: null, reserve_model: null }],
+  ])("base %s: a versão criada grava as duas colunas como estavam", async (_caso, reserva) => {
+    vi.mocked(publishAgentVersion).mockResolvedValueOnce({
+      ok: true,
+      agent_id: AGENT,
+      version_id: NEW_VERSION,
+      previous_version_id: PUB_VERSION,
+      published_at: "2026-07-20T12:00:00Z",
+    });
+    const stub = stubAdmin({
+      flywheel_distiller_proposals: [
+        { id: PROPOSAL, type: "playbook_bullet", content: "z", applied_at: null },
+        {},
+      ],
+      ai_agents: [{ id: AGENT, published_version_id: PUB_VERSION }],
+      ai_agent_versions: [
+        { ...BASE_VERSION, ...reserva },
+        { version_number: 3 },
+        { id: NEW_VERSION, version_number: 4 },
+      ],
+    });
+    const criadas: unknown[] = [];
+    const admin = {
+      from: (table: string) => {
+        const chain = stub.from(table) as unknown as Record<string, (arg: unknown) => unknown>;
+        const insert = chain.insert!;
+        chain.insert = (linha: unknown) => {
+          if (table === "ai_agent_versions") criadas.push(linha);
+          return insert(linha);
+        };
+        return chain;
+      },
+    } as unknown as SupabaseClient;
+
+    await applyProposal(admin, { orgId: ORG, agentId: AGENT, proposalId: PROPOSAL, userId: USER });
+
+    expect(criadas).toEqual([expect.objectContaining(reserva)]);
+  });
+
   it("publish vetado (ex.: sessão offline) → publish_failed e proposta segue pendente", async () => {
     vi.mocked(publishAgentVersion).mockResolvedValueOnce({
       ok: false,

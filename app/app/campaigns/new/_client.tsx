@@ -45,6 +45,7 @@ import type { MidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 
 import { JanelaDeEnvio, janelaIncompleta } from "../_components/JanelaDeEnvio";
 import { ConteudoDoEmail } from "../_components/ConteudoDoEmail";
+import { AvisoDeEtiquetasDesconhecidas } from "../_components/AvisoDeEtiquetasDesconhecidas";
 import { EtiquetasDoPublico, etiquetasDoFiltro } from "../_components/EtiquetasDoPublico";
 import {
   ModeloDaCampanha,
@@ -578,6 +579,12 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
             />
           </div>
         </div>
+        <AvisoDeEtiquetasDesconhecidas
+          comAlgumaTag={comAlgumaTag}
+          semTags={semTags}
+          comAlgumaTagPendente={pendenteComAlgumaTag}
+          semTagsPendente={pendenteSemTags}
+        />
         <div className="flex flex-wrap items-center gap-3">
           <Button
             type="button"

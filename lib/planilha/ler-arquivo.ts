@@ -4,8 +4,8 @@
  * Mora em `lib/planilha/` e não em `lib/crm-b2b/` porque o módulo B2B pode estar
  * desligado, e a prospecção (núcleo) não importa de dentro de um módulo.
  *
- * CSV reusa o parser do importador de contatos (`lib/contacts/csv.ts`): RFC 4180,
- * detecta `;` do Excel em português, decodifica Latin-1.
+ * CSV uses the shared import parser (`lib/csv/texto.ts`), including delimiter
+ * detection and rejection of unclosed fields, and the existing Latin-1 decoder.
  *
  * XLSX é lido com `fflate`, que JÁ está instalado (o pacote de skills descompacta
  * com ele). O PR original trazia `exceljs` só para isto: MIT, mas 21,8 MB
@@ -19,7 +19,8 @@
  */
 import { strFromU8, unzipSync } from "fflate";
 
-import { decodificarCsv, parseCsvComLinhas } from "@/lib/contacts/csv";
+import { decodificarCsv } from "@/lib/contacts/csv";
+import { lerCsvDeImportacao } from "@/lib/csv/texto";
 
 export type SheetMatrix = {
   headers: string[];
@@ -113,7 +114,9 @@ function matrizParaPlanilha(matrix: LinhaLida[], maxLinhas: number): Leitura {
 function parseCsvBytes(bytes: ArrayBuffer, maxLinhas: number): Leitura {
   const decoded = decodificarCsv(bytes);
   if ("erro" in decoded) return { ok: false, error: decoded.erro };
-  return matrizParaPlanilha(parseCsvComLinhas(decoded.texto), maxLinhas);
+  const csv = lerCsvDeImportacao(decoded.texto);
+  if (csv.erro !== undefined) return { ok: false, error: csv.erro };
+  return matrizParaPlanilha(csv.linhas, maxLinhas);
 }
 
 const ENTIDADES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };

@@ -144,6 +144,7 @@ function bancoDoResolvedor(linhas: {
   contacts?: Linha[];
   contact_phones?: Linha[];
   channel_sessions?: Linha[];
+  conversations?: Linha[];
 } = {}, conversaResolvida?: string) {
   const tabelas: Record<string, Linha[]> = {
     contacts: linhas.contacts ?? [
@@ -176,6 +177,7 @@ function bancoDoResolvedor(linhas: {
       },
     ],
     organizations: [],
+    conversations: linhas.conversations ?? [],
   };
 
   const filtros: Filtro[] = [];
@@ -695,4 +697,27 @@ describe("POST /api/v1/messages — #5028 `conversation_id` + `channel_session_i
     expect(mockedSend).toHaveBeenCalledTimes(1);
     expect(consultasDeSessao()).toHaveLength(0);
   });
+});
+
+it("na sessão, telefone cuja conversa está fora do alcance: 409, sem abrir nem enviar", async () => {
+  autenticado();
+  resolvedor = bancoDoResolvedor({
+    conversations: [
+      { id: CONVERSA, organization_id: ORG, contact_id: CONTATO_DA_CASA, channel_session_id: SESSAO, is_group: false, assigned_to_user_id: "colega" },
+    ],
+  });
+  mockedAuth.mockResolvedValue({
+    ok: true,
+    organizationId: ORG,
+    actor: { type: "user", id: "ana" },
+    // A sessão não enxerga a conversa: a tabela dela responde vazio.
+    supabase: idempotencia.supabase as never,
+    via: "session",
+  } as never);
+
+  const res = await POST(pedido(POR_TELEFONE));
+
+  expect(res.status).toBe(409);
+  expect(resolvedor.rpcs).toHaveLength(0);
+  expect(mockedSend).not.toHaveBeenCalled();
 });
