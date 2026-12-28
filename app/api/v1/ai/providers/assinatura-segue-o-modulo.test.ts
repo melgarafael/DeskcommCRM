@@ -19,6 +19,7 @@ const banco = vi.hoisted(() => ({
   modulo: "desligado" as "ligado" | "desligado" | "erro",
   studio: false,
   optIn: false,
+  politica: null as string | null,
   credenciais: [] as Array<Record<string, unknown>>,
   gravacoes: [] as Array<{ tabela: string; payload: unknown }>,
 }));
@@ -51,7 +52,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (tabela: string) => {
       if (tabela === "platform_config") {
         if (banco.modulo === "erro") throw new Error("banco fora do ar");
-        return cadeia(tabela, [{ chave: "MODULO_LOGIN_CODEX", valor: banco.modulo }], null);
+        return cadeia(tabela, [{ chave: "MODULO_LOGIN_CODEX", valor: banco.modulo }], banco.politica ? { valor: banco.politica } : null);
       }
       if (tabela === "modulos_instalados") return cadeia(tabela, banco.studio ? [{ modulo: "studio" }] : [], null);
       // `organizations` — o PATCH do padrão.
@@ -114,6 +115,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   banco.studio = false;
   banco.optIn = false;
+  banco.politica = null;
   banco.gravacoes = [];
   banco.credenciais = [
     { id: "c1", provider: "anthropic", label: "a", api_key_last4: "c0de", validated_at: "2026-10-01T00:00:00Z", is_active: true },
@@ -180,12 +182,19 @@ describe("módulo login_codex ligado — igual a antes", () => {
   });
 });
 
-describe.each([[true, false], [false, true], [true, true]])(
-  "painel do assistente com módulo=%s e ativação da empresa=%s", (studio, optIn) => {
+describe.each([
+  [true, false, null, false],
+  [false, true, null, false],
+  [true, true, null, true],
+  [true, false, "todas", true],
+  [false, true, "todas", false],
+  [true, true, "desligado", false],
+] as const)(
+  "painel do assistente com módulo=%s, empresa=%s e política=%s", (studio, optIn, politica, ativo) => {
     it("aplica a mesma permissão na leitura de custo, na listagem e na gravação", async () => {
       banco.studio = studio;
       banco.optIn = optIn;
-      const ativo = studio && optIn;
+      banco.politica = politica;
       const res = await GET();
       expect(res.status).toBe(200);
       const { data } = await res.json();

@@ -17,6 +17,10 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 const ORG_ID = "22222222-2222-4222-8222-222222222222";
 
 const rpc = vi.fn();
+const politica = vi.fn();
+vi.mock("@/lib/instalacao/politica-assistente", () => ({
+  lerPoliticaAssistente: () => politica(),
+}));
 
 async function patch(corpo: unknown): Promise<Response> {
   const { PATCH } = await import("./route");
@@ -33,6 +37,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(moduloLigado).mockResolvedValue(true);
   rpc.mockReset();
+  politica.mockResolvedValue({ politica: "individual" });
   vi.mocked(createAdminClient).mockReturnValue({ rpc } as never);
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
@@ -43,6 +48,12 @@ beforeEach(() => {
 
 describe("chave do assistente por empresa", () => {
   const corpo = { enabled: true, organizacao_da_aba: ORG_ID };
+  it.each(["todas", "desligado", null])("recusa uma aba antiga sob a política %s", async (valor) => {
+    politica.mockResolvedValueOnce(valor && { politica: valor });
+    expect((await patch(corpo)).status).toBe(valor ? 409 : 500);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
   it("o suporte em modo de leitura não altera a empresa nem emite auditoria", async () => {
     vi.mocked(requireSupportWrite).mockResolvedValueOnce(fail("forbidden", "Suporte somente leitura.", 403));
     expect((await patch(corpo)).status).toBe(403);
