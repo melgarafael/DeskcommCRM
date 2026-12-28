@@ -549,6 +549,27 @@ describe("criarIngestDeGrupoDb — nome já visto no grupo (#6944)", () => {
     expect(r).toEqual([{ lid: "10000000000001", phone: null, name: "João do CRM" }]);
   });
 
+  it("perfil \".\" na mensagem mais recente: o telefone dela ainda acha o contato do CRM", async () => {
+    const { admin } = adminDeMentira({
+      leitura: {
+        contacts: {
+          data: [{ name: "João do CRM", display_name: null, phone_number: "+5548999990001", wa_lid: null }],
+          error: null,
+        },
+        messages: {
+          data: [{ group_sender: { lid: "10000000000001", name: ".", phone: "+5548999990001" } }],
+          error: null,
+        },
+      },
+    });
+    const r = await criarIngestDeGrupoDb(admin as never).rotulosDasMencoes(
+      ORG,
+      [{ lid: "10000000000001", phone: null, name: null }],
+      "conversa-g",
+    );
+    expect(r).toEqual([{ lid: "10000000000001", phone: null, name: "João do CRM" }]);
+  });
+
   it("a mais recente de CADA mencionado: quem escreve muito não tira o nome do outro", async () => {
     const falante = Array.from({ length: 250 }, () => ({
       group_sender: { lid: "10000000000001", name: "Ana Falante", phone: null },

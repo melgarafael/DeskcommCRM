@@ -178,7 +178,9 @@ export async function completarPeloQueOGrupoJaViu(
   if (lids.length === 0) return [...participantes];
 
   const desde = new Date(Date.now() - JANELA_DO_NOME_VISTO_MS).toISOString();
-  const vistoPorLid = new Map<string, { name: string; phone: string | null }>();
+  // `name` é o nome de perfil LEGÍVEL ou null: um perfil "." ainda traz o
+  // telefone, e é por ele que o contato do CRM é procurado.
+  const vistoPorLid = new Map<string, { name: string | null; phone: string | null }>();
   try {
     const leituras = await Promise.all(
       lids.map((lid) =>
@@ -205,9 +207,10 @@ export async function completarPeloQueOGrupoJaViu(
       }
       const linha = (data ?? [])[0] as { group_sender: unknown } | undefined;
       const r = remetenteDeGrupoSchema.safeParse(linha?.group_sender);
-      if (!r.success || r.data.name === null) return;
-      const nome = r.data.name.trim();
-      if (NOME_LEGIVEL.test(nome)) vistoPorLid.set(lids[i]!, { name: nome, phone: r.data.phone });
+      if (!r.success) return;
+      const nome = r.data.name?.trim() ?? "";
+      const legivel = NOME_LEGIVEL.test(nome) ? nome : null;
+      if (legivel !== null || r.data.phone !== null) vistoPorLid.set(lids[i]!, { name: legivel, phone: r.data.phone });
     });
   } catch (err) {
     logger.warn("[grupos] nome visto no grupo não lido", {

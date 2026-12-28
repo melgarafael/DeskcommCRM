@@ -426,6 +426,20 @@ describe("o handler de envio", () => {
     ]);
   });
 
+  it("#6944: a leitura de verdade do nome visto roda na conversa do envio, com a janela de 90 dias", async () => {
+    wahaRespondendo();
+    const { supabase, capturas } = duble(true);
+
+    await sendMessageHandler(supabase, ctx, envioDeTexto({ body: `@${BRUNO.lid} oi`, mentions: [BRUNO.jid] }));
+
+    // Sem `gte` no dublê a cadeia estoura antes deste registro, e a falha é engolida pelo log.
+    expect(capturas.filtros.messages).toContainEqual({ coluna: "metadata->group_sender->>lid", valor: BRUNO.lid });
+    expect(capturas.filtros.messages).toContainEqual({
+      coluna: "sent_at",
+      valor: expect.stringMatching(/^gte:\d{4}-\d{2}-\d{2}T/),
+    });
+  });
+
   it("a prévia da lista da Inbox mostra o nome, não o número", async () => {
     wahaRespondendo();
     const { supabase, capturas } = duble(true);
