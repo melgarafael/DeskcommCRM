@@ -136,6 +136,7 @@ describe.each([["instalação", INSTALADO], ["atualização", "postgres"]])("cat
     expect(linhas(lidas).sort()).toEqual(colunas);
     expect(pode("authenticated", "insert, update, delete, truncate")).toBe("f");
     expect(psql(db, `select has_any_column_privilege('anon', 'public.${tabela}', 'select, insert, update');`)).toBe("f");
+    expect(pode("anon", "delete, truncate")).toBe("f");
     expect(["select", "insert", "update", "delete"].map((p) => pode("service_role", p))).toEqual(["t", "t", "t", "t"]);
   });
 
