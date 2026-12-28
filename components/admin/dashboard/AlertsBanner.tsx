@@ -25,7 +25,6 @@ export function AlertsBanner({ alerts }: AlertsBannerProps) {
   }
 
   const hasCritical = alerts.some((a) => a.severity === "critical");
-  const visible = alerts.slice(0, 10);
 
   return (
     <Card>
@@ -42,15 +41,10 @@ export function AlertsBanner({ alerts }: AlertsBannerProps) {
       </CardHeader>
       <CardContent className="p-0">
         <div className="max-h-80 overflow-y-auto divide-y divide-border">
-          {visible.map((alert) => (
+          {alerts.map((alert) => (
             <AlertItem key={alert.id} alert={alert} />
           ))}
         </div>
-        {alerts.length > 10 && (
-          <p className="px-3 py-2 text-xs text-muted-foreground border-t">
-            +{alerts.length - 10} {t("alertas adicionais")}
-          </p>
-        )}
       </CardContent>
     </Card>
   );
