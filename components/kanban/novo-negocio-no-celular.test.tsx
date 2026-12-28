@@ -58,9 +58,10 @@ it("os botões do rodapé têm espaço entre si também em coluna", () => {
 
 it("Nova conversa usa a mesma variante de botão do Novo negócio, a primária", () => {
   const fonte = readFileSync("components/inbox/PainelIniciarConversa.tsx", "utf8");
-  const botao = fonte
-    .split("<Button")
-    .find((trecho) => trecho.includes('data-testid="nova-conversa-no-celular"'));
-  expect(botao).toBeDefined();
-  expect(botao).not.toContain("variant=");
+  // Do início da tag até o fim dela, em volta da âncora do botão.
+  const ancora = fonte.indexOf('data-testid="nova-conversa-no-celular"');
+  expect(ancora).toBeGreaterThan(-1);
+  const atributos = fonte.slice(fonte.lastIndexOf("<", ancora), fonte.indexOf("onClick", ancora));
+  expect(atributos).toMatch(/^<Button\b/);
+  expect(atributos).not.toContain("variant=");
 });
