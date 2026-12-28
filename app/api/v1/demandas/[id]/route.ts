@@ -45,6 +45,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
@@ -114,7 +115,12 @@ export async function PATCH(
     .eq("organization_id", organizationId)
     .maybeSingle();
   if (visivel.error && visivel.error.code !== "22P02") {
-    return fail("internal_error", visivel.error.message, 500, { requestId });
+    logger.error("[demandas] leitura falhou", {
+      requestId,
+      organization_id: organizationId,
+      codigo: visivel.error.code ?? null,
+    });
+    return fail("internal_error", t("Não foi possível ler a demanda."), 500, { requestId });
   }
   if (!visivel.data) {
     return fail("not_found", t("Demanda não encontrada, ou já encerrada."), 404, { requestId });

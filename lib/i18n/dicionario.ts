@@ -22379,6 +22379,7 @@ export const DICIONARIO: Traducoes = {
   "O provedor de pagamento recusou o pedido. Confira a chave em Cobrança › Conexão e tente de novo; o motivo aparece no painel do provedor.": { es: "El proveedor de pago rechazó la solicitud. Revisa la clave en Cobro › Conexión e inténtalo de nuevo; el motivo aparece en el panel del proveedor." },
   "Não foi possível ler os administradores da empresa.": { es: "No se pudieron leer los administradores de la empresa." },
   // ─── cobrança: frases do núcleo do checkout (`lib/cobranca/checkout.ts`), comuns ao "Assinar" e ao link do dono ───
+  "Não foi possível ler a demanda.": { es: "No se pudo leer el caso." },
   "Não foi possível ler a assinatura.": { es: "No se pudo leer la suscripción." },
   "Não foi possível reservar o pagamento.": { es: "No se pudo reservar el pago." },
   "Não foi possível gerar o link de pagamento. Tente de novo em instantes.": { es: "No se pudo generar el enlace de pago. Inténtalo de nuevo en unos instantes." },
