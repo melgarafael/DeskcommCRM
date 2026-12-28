@@ -5399,6 +5399,7 @@
   "Contatos juntados. {n} registro(s) continuaram no cadastro antigo — veja a auditoria.": "Contacts merged. {n} record(s) remained on the old record — check the audit log.",
   "Seleção inválida: escolha um contato principal e ao menos um a ser absorvido.": "Invalid selection: choose a primary contact and at least one to merge in.",
   "O mesmo contato aparece duas vezes na seleção.": "The same contact appears twice in the selection.",
+  "Não dá para juntar a ficha de um grupo do WhatsApp com a de uma pessoa: as conversas dos dois ficariam misturadas, e juntar não tem desfazer.": "You can't merge a WhatsApp group's record with a person's: their conversations would get mixed together, and merging can't be undone.",
   "O contato principal não está disponível — ele pode ter sido anonimizado ou já mesclado em outro.": "The primary contact isn't available — it may have been anonymized or already merged into another.",
   "Um dos contatos selecionados não está disponível — ele pode ter sido anonimizado ou já mesclado em outro.": "One of the selected contacts isn't available — it may have been anonymized or already merged into another.",
   "Organização ativa não resolvida.": "Active organization not resolved.",
