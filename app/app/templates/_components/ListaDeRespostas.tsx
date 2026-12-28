@@ -143,6 +143,7 @@ function ItemDeResposta({
             variant="ghost"
             size="icon"
             aria-label={t("Editar resposta rápida")}
+            title={t("Editar resposta rápida")}
             onClick={() => onEditar(template)}
           >
             <PencilSimple />
@@ -154,6 +155,7 @@ function ItemDeResposta({
                 variant="ghost"
                 size="icon"
                 aria-label={t("Excluir resposta rápida")}
+                title={t("Excluir resposta rápida")}
               >
                 <Trash />
               </Button>

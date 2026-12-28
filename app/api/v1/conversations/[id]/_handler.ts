@@ -59,13 +59,10 @@ import {
   usaEncerramentoSeguro,
   type OpcoesEncerramentoSeguro,
 } from "@/lib/conversations/encerramento-seguro";
+import { MOTIVO_PAUSA_HUMANA, MOTIVO_PAUSA_INTEGRACAO } from "@/lib/conversations/motivos-de-pausa";
 
 /** O mesmo literal do handoff: `bot_silenced_until > now()` é sempre verdadeiro. */
 export const SILENCIO_DURAVEL = "infinity";
-
-/** O motivo canônico (português; quem traduz é a LEITURA da timeline). */
-export const MOTIVO_PAUSA_HUMANA = "Automático pausado pelo atendente";
-export const MOTIVO_PAUSA_INTEGRACAO = "Automático pausado pela integração";
 
 /** O ctx do handler, e nada além: é ele que as rotas e as tools montam. */
 export type CtxDoComando = Pick<

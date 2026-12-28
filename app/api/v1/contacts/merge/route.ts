@@ -24,6 +24,7 @@ import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
 import { contactsMergeSchema, validateRequest } from "@/lib/schemas";
 
 export const dynamic = "force-dynamic";
@@ -104,6 +105,18 @@ export async function POST(req: NextRequest): Promise<Response> {
       });
     }
     throw err;
+  }
+
+  // Token não junta ficha pessoal: ela responde como a que não está disponível.
+  if (authz.via === "token") {
+    const { primary_contact_id: principal, secondary_contact_ids: secundarios } = input;
+    const pessoais = await pessoaisEntre(authz.organizationId, "contacts", [principal, ...secundarios]);
+    if (pessoais.size > 0) {
+      const { code, message, status } = pessoais.has(principal)
+        ? DESFECHOS.contato_principal_indisponivel!
+        : DESFECHOS.contato_secundario_indisponivel!;
+      return fail(code, message, status, { requestId });
+    }
   }
 
   const supabase = authz.supabase;

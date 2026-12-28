@@ -4779,6 +4779,7 @@ async function executarTurnoDoAgente(
         }, {
           recibos,
           geracaoDaAgenda,
+          todaEscritaComprovada: efeitosDoTurno.todaEscritaDaAgendaComprovada(),
           temEvidenciaComercial: evidenciasComerciais.ler(candidate).length > 0,
           agora: deps.clock?.() ?? new Date(),
         },

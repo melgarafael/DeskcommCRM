@@ -155,7 +155,7 @@ beforeEach(() => {
 });
 
 describe("todas as ferramentas de editar assistente pedem admin", () => {
-  it("papel admin e o escopo certo (leitura: mcp:read; escrita: mcp:write)", async () => {
+  it("papel admin, o escopo de MCP da categoria e o escopo de configuração de quem lê ou altera a configuração", async () => {
     const m = await import("./agentes");
     const ferramentas = [
       m.crmListAiAgents,
@@ -169,6 +169,10 @@ describe("todas as ferramentas de editar assistente pedem admin", () => {
     for (const f of ferramentas) {
       expect(f.requiresRole, f.name).toBe("admin");
       expect(f.requiresScope, f.name).toBe(f.category === "read" ? "mcp:read" : "mcp:write");
+      // A listagem devolve nome, canal e número das versões; as demais leem ou alteram a configuração.
+      expect(f.escopoDeConfiguracao, f.name).toBe(
+        f.name === "crm_list_ai_agents" ? undefined : f.category === "read" ? "config:read" : "config:write",
+      );
     }
   });
 });

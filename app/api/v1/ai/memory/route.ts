@@ -32,7 +32,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   const authz = await resolveAuthDual(req, {
     requestId,
     resource: "org_memory_get",
-    role: "agent",
+    // O papel da tela e de quem aprova: a resposta traz as anotações pendentes.
+    role: "manager",
     scope: "config:read",
     tokenRole: "admin",
   });

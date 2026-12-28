@@ -35,6 +35,7 @@ const VOCABULARIO = ["obra", "vip"];
 
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useAuth: () => ({ activeOrg: { role: "agent" } }),
 }));
 vi.mock("@/hooks/inbox/useConversationTags", () => ({

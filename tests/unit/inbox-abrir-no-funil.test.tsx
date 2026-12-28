@@ -47,6 +47,7 @@ vi.mock("@/hooks/contacts/useUpdateContact", () => ({
 // testes próprios (tarefa-da-demanda-no-inbox, tarefas-da-demanda-no-painel).
 vi.mock("@/components/inbox/TarefasDaDemanda", () => ({ TarefasDaDemanda: () => null }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useAuth: () => ({
     user: { support: null, is_platform_admin: false },
     activeOrg: { orgId: "org-1", name: "Org", role: "agent" },

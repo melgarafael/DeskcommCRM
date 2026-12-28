@@ -34,10 +34,24 @@ printf '%s\n' "$*" >> "$DUBLE_LOG"
 case " $* " in
   *"/*conf-tabelas*/"*) printf 'public.contacts\n'; exit 0 ;;
   *"/*conf-linhas*/"*) printf 'public.contacts|1\n'; exit 0 ;;
+  *"/*conf-storage*/"*"storage.objects"*)
+    if [ "${DUBLE_STORAGE_OBJECTS:-1}" = error ]; then
+      printf 'ERROR: relation storage.objects does not exist\n' >&2
+      exit 1
+    fi
+    printf '%s\n' "${DUBLE_STORAGE_OBJECTS:-1}"; exit 0 ;;
+  *"/*conf-storage*/"*"storage.buckets"*) printf '%s\n' "${DUBLE_STORAGE_BUCKETS:-2}"; exit 0 ;;
   *"pg_tables"*) printf '0\n'; exit 0 ;;
   *"/*conf-acesso*/"*) printf '%s' "${DUBLE_ACESSO:-}"; exit 0 ;;
   *"create extension"*|*" -f /b.sql "*) exit 0 ;;
-  *" psql "*) cat > /dev/null; touch "$DUBLE_ROOT/banco-escrito"; exit 0 ;;
+  *" psql "*)
+    cat > /dev/null
+    if [ "${DUBLE_STORAGE_OBJECTS:-1}" = 0 ]; then printf 'ERROR: permission denied for table objects\n' >&2; fi
+    touch "$DUBLE_ROOT/banco-escrito"; exit 0 ;;
+  *" stop app worker scheduler "*) touch "$DUBLE_ROOT/crm-paused"; exit 0 ;;
+  *" ps --filter label=com.docker.compose.project="*)
+    if [ "${DUBLE_CRM_NO_AR:-}" = 1 ] && [ ! -f "$DUBLE_ROOT/crm-paused" ]; then printf 'app\n'; fi
+    exit 0 ;;
   *" ps -a -q waha "*) printf 'waha-duble\n'; exit 0 ;;
   *" inspect "*) printf 'bind||%s/sessoes\n' "$DUBLE_ROOT"; exit 0 ;;
 esac
@@ -86,7 +100,7 @@ PATH="$WORK/bin:$PATH"
 
 preparar() {
   rm -rf "$PROJ" "$WORK/sessoes"
-  rm -f "$WORK/banco-escrito"
+  rm -f "$WORK/banco-escrito" "$WORK/crm-paused"
   mkdir -p "$PROJ/backups" "$PROJ/.runtime/supabase/volumes/storage" "$WORK/sessoes"
   : > "$PROJ/docker-compose.prod.yml"
   mkdir -p "$PROJ/supabase"; : > "$PROJ/supabase/baseline.sql"
@@ -100,6 +114,20 @@ preparar() {
   cp "$WORK/valido.tgz" "$WAHA"
   cp "$WORK/valido.tgz" "$STORAGE"
   : > "$DUBLE_LOG"
+}
+
+incluir_metadados_storage() {
+  printf '%s\n' 'COPY storage.buckets (id) FROM stdin;' fotos documentos '\.' \
+    'COPY "storage"."objects" (id, bucket_id, name) FROM stdin;' \
+    $'22222222-2222-2222-2222-222222222222\tfotos\tanexo' '\.' | gzip >> "$DUMP"
+}
+
+conferencia_storage_antes_do_baseline() {
+  awk '
+    /\/\*conf-storage\*\// { if (baseline) exit 1; contagens++ }
+    / -f \/b\.sql([[:space:]]|$)/ { baseline = 1 }
+    END { if (!baseline || contagens != 2) exit 1 }
+  ' "$DUBLE_LOG"
 }
 
 rodar() {
@@ -164,6 +192,42 @@ check 'arquivos íntegros: o anexo é extraído de verdade' contem "$PROJ/.runti
 check 'arquivos íntegros: a sessão anterior é substituída' test ! -f "$WORK/sessoes/anterior"
 check 'arquivos íntegros: o anexo anterior é substituído' test ! -f "$PROJ/.runtime/supabase/volumes/storage/anterior"
 
+echo 'paired Storage archive with declared metadata (#6982):'
+preparar
+incluir_metadados_storage
+DUBLE_STORAGE_OBJECTS=0 DUBLE_STORAGE_BUCKETS=1 DUBLE_CRM_NO_AR=1 rodar
+check 'missing metadata: restores with the existing exit status' igual "$RC" 0
+check 'missing metadata: the psql load error is visible' contem "$WORK/saida" 'permission denied for table objects'
+check 'missing metadata: reports the object count' contem "$WORK/saida" 'storage.objects (esperado 1 linha(s), obtido 0)'
+check 'missing metadata: reports the bucket count' contem "$WORK/saida" 'storage.buckets (esperado 2 linha(s), obtido 1)'
+check 'missing metadata: both tables are counted before the baseline' conferencia_storage_antes_do_baseline
+check 'missing metadata: the attachment archive still reaches disk' contem "$PROJ/.runtime/supabase/volumes/storage/anexo" 'anexo do backup'
+check 'missing metadata: the app is restarted' contem "$DUBLE_LOG" 'up -d app'
+check 'missing metadata: public/auth verification still reports only its tables' contem "$WORK/saida" '1 tabela(s) de public/auth conferidas contra os COPY do dump (1 linha(s))'
+check 'missing metadata: no claim that errors cost no row' nao_contem "$WORK/saida" 'nenhum deles custou uma linha'
+check 'missing metadata: no unqualified attachment success' nao_contem "$WORK/saida" '✓ anexos restaurados'
+check 'missing metadata: the final attachment status explains the distinction' contem "$WORK/saida" 'Os arquivos dos anexos foram extraídos, mas os metadados do Storage não conferem'
+
+preparar
+incluir_metadados_storage
+rodar
+check 'matching metadata: both counts are checked' conferencia_storage_antes_do_baseline
+check 'matching metadata: keeps the attachment success message' contem "$WORK/saida" '✓ anexos restaurados'
+
+preparar
+incluir_metadados_storage
+DUBLE_STORAGE_OBJECTS=error rodar
+check 'unavailable metadata count: still restores with zero exit status' igual "$RC" 0
+check 'unavailable metadata count: warns instead of asserting success' contem "$WORK/saida" 'storage.objects (esperado 1 linha(s), obtido: contagem indisponível)'
+check 'unavailable metadata count: no unqualified attachment success' nao_contem "$WORK/saida" '✓ anexos restaurados'
+
+preparar
+incluir_metadados_storage
+rm -f "$STORAGE"
+rodar
+check 'single-server without paired archive: no metadata check' nao_contem "$DUBLE_LOG" '/*conf-storage*/'
+check 'single-server without paired archive: restores with zero exit status' igual "$RC" 0
+
 # The backup script can allocate a numeric suffix when a timestamp repeats.
 # The restore must still find both companion snapshots by the full identifier.
 preparar
@@ -216,9 +280,11 @@ check 'tar sem entradas com padding longo continua sendo restaurável' igual "$R
 preparar
 printf 'SINGLE_SERVER="0"\n' >> "$PROJ/.env"
 printf 'snapshot local alheio ao modo nuvem\n' > "$STORAGE"
+incluir_metadados_storage
 rodar
 check 'modo nuvem não exige o snapshot Storage local' igual "$RC" 0
 check 'modo nuvem não altera o Storage local' test -f "$PROJ/.runtime/supabase/volumes/storage/anterior"
+check 'cloud mode: no local metadata check' nao_contem "$DUBLE_LOG" '/*conf-storage*/'
 
 echo 'erro de extração depois do pré-voo não termina verde:'
 for tipo in waha storage; do

@@ -140,7 +140,7 @@ describe("censo das rotas", () => {
       .sort();
   /** Rotas cuja régua mora em outro lugar. Rota nova entra aqui só com o motivo escrito. */
   const EM_OUTRO_LUGAR: Record<string, string> = {
-    "messages/route.ts": "listMessagesHandler aplica podeVerPessoal",
+    "messages/route.ts": "listMessagesHandler aplica marcaPermite",
     "reply-address/route.ts": "a rota aplica podeVerPessoal",
     "participants/route.ts": "contato pessoal não tem participante, em nenhum papel",
     "claim/route.ts": "fn_conversation_assign: a conversa nova ainda não está à vista de quem a assume",

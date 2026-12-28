@@ -38,7 +38,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   );
   if (foraDoAlcance) return foraDoAlcance;
   const { data: target, error: targetError } = await db.from("messages")
-    .select("id, organization_id, conversation_id, contact_id, channel_session_id, external_id, type, revoked_at")
+    .select("id, organization_id, conversation_id, channel_session_id, external_id, type, revoked_at")
     .eq("id", id).eq("organization_id", org).maybeSingle();
   if (targetError) return fail("internal_error", t("Erro ao buscar mensagem."), 500, { requestId });
   if (!target || !target.external_id || target.revoked_at || target.type === "reaction") return fail("not_found", t("Mensagem não encontrada."), 404, { requestId });
@@ -74,8 +74,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   });
   // O eco do webhook pode chegar antes desta escrita; a chave externa única impede duplicatas.
   if (!externalId) return ok({ sent: true }, { requestId });
+  // O contato é o da CONVERSA, como no envio: numa ficha juntada a outra, o da mensagem alvo
+  // pode ser o da ficha que ficou, e a linha criada pela sessão usa o contato da conversa (9796).
   const { error } = await db.from("messages").insert({
-    organization_id: org, conversation_id: target.conversation_id, contact_id: target.contact_id,
+    organization_id: org, conversation_id: target.conversation_id, contact_id: conversation.contact_id,
     channel_session_id: target.channel_session_id, external_id: externalId, type: "reaction",
     direction: "outbound", status: "sent", body: null, sent_at: new Date().toISOString(),
     sent_via: "user", sent_by_user_id: auth.user.id, reply_to_message_id: target.id,

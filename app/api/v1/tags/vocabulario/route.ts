@@ -124,6 +124,34 @@ export async function POST(req: NextRequest): Promise<Response> {
   const { acao, tag, destino, cor } = parsed.data;
 
   const db = await createClient();
+  // #5012 — `criar` dá nome e cor a uma etiqueta antes do primeiro uso. A
+  // conferência do nome repetido vem ANTES de qualquer escrita: num nome que já
+  // existe `definir_cor` (a operação que acrescenta ao vocabulário curado) só
+  // trocaria a cor dele, e o operador talvez nem soubesse que a etiqueta
+  // existia. A busca é a MESMA paginada da tela e da junção (#2855).
+  // ponytail: lê só os 200 primeiros nomes que CONTÊM o nome; acima disso um
+  // nome existente pode escapar e `definir_cor` só repinta a cor dele — sem
+  // perda de dado.
+  if (acao === "criar") {
+    const { data: achadas, error: erroDaBusca } = await db.rpc("fn_vocabulario_de_tags_pagina", {
+      p_org: auth.org.orgId,
+      p_busca: tag.trim(),
+      p_offset: 0,
+      p_limit: 200,
+    });
+    const pagina = tagsPageResultSchema.safeParse(achadas);
+    if (erroDaBusca || !pagina.success)
+      return fail("internal_error", "Não foi possível concluir a operação.", 500, { requestId });
+    const chave = tag.trim().toLowerCase();
+    if (pagina.data.items.some((linha) => linha.tag.trim().toLowerCase() === chave))
+      return fail(
+        "tag_ja_existe",
+        "Essa etiqueta já existe. Para mudar a cor dela, use o botão Cor na lista.",
+        422,
+        { requestId },
+      );
+  }
+
   // #2855 — com a tela paginada, o destino da junção é digitado, não escolhido
   // numa lista. A função só recusa destino vazio: um nome que não existe faria
   // "juntar" virar um renomear sem aviso. A conferência é no vocabulário INTEIRO
@@ -151,9 +179,15 @@ export async function POST(req: NextRequest): Promise<Response> {
   // `p_cor` vai sempre (nulo fora do `definir_cor`): a assinatura da função tem
   // o parâmetro com `default null`, e mandar o campo explícito evita depender de
   // como o PostgREST resolve chamadas com argumento faltando.
+  //
+  // #5012 — `criar` não tem migration própria nesta fatia: `definir_cor` é a
+  // operação que JÁ acrescenta ao vocabulário curado (`organizations.settings.tags`)
+  // o nome ausente, com a cor pedida. O nome repetido já foi recusado acima; a
+  // resposta e o audit falam a ação que a tela pediu.
+  const acaoNoBanco = acao === "criar" ? "definir_cor" : acao;
   const { data, error } = await db.rpc("fn_vocabulario_de_tags_operar", {
     p_org: auth.org.orgId,
-    p_acao: acao,
+    p_acao: acaoNoBanco,
     p_tag: tag,
     p_destino: destino ?? null,
     p_cor: cor ?? null,
@@ -166,7 +200,10 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("internal_error", "Não foi possível concluir a operação.", 500, { requestId });
   }
 
-  const resultado = (data ?? {}) as Record<string, unknown>;
+  const resultado = {
+    ...((data ?? {}) as Record<string, unknown>),
+    ...(acao === "criar" ? { acao: "criar" } : {}),
+  };
   void audit({
     action: "tag_vocabulary.changed",
     actorUserId: auth.user.id,

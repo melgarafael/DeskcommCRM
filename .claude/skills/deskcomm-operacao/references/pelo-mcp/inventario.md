@@ -2,7 +2,7 @@
 
 Roteiro só de leitura: nenhum passo altera nada. Serve para o primeiro contato com a instalação e para responder "o que existe aqui e em que estado está?".
 
-Antes de começar, `crm_get_guide` sem argumentos devolve `seu_token.papel`. Os passos 1 a 7 pedem o papel `agent` ou maior, que é o de um token criado sem papel declarado; com `viewer` eles são recusados. O passo 8 exige o papel `admin`.
+Antes de começar, `crm_get_guide` sem argumentos devolve `seu_token.papel` e `seu_token.configura`. Os passos 1 a 7 pedem o papel `agent` ou maior, que é o de um token criado sem papel declarado; com `viewer` eles são recusados. A lista de materiais do passo 7 pede `configura.le: true` (papel `admin` com `config:read`, ou a conexão por autorização feita por um administrador). O passo 8 exige o papel `admin`.
 
 ## Leituras, nesta ordem
 
@@ -13,7 +13,7 @@ Antes de começar, `crm_get_guide` sem argumentos devolve `seu_token.papel`. Os 
 5. **Números de WhatsApp.** `crm_get_channel_status`, sem argumentos. Devolve `canais[]` com `id`, `display_name`, `status` (por exemplo `WORKING`, `STOPPED`, `FAILED`, `SCAN_QR_CODE`), `status_reason`, `last_status_change_at` e `last_health_check_at`. O `status` é o último estado gravado, não um teste feito agora. Com `last_health_check_at` nulo ou antigo, diga "o último estado registrado é X" em vez de "está funcionando". Números arquivados não aparecem.
 6. **Fila e equipe.** `crm_get_queue_status`, sem argumentos: `queue_size` (conversas esperando sem dono), `avg_wait_seconds` (espera média em segundos; 0 com a fila vazia) e `online_eligible_count` (atendentes que podem assumir agora). `crm_list_team_members`, sem argumentos: `time[]` com `user_id`, `nome`, `papel` e `convite_pendente`. Não traz e-mail.
 7. **Conhecimento, regras e agenda.**
-   - `crm_list_knowledge_sources` com `{"apenas_ativos": false}` para ver também os materiais inativos (sem o argumento, só os ativos). Devolve `materiais[]` com `id`, `name`, `source_type`, `status`, `last_index_status`, `last_index_error`, `chunks_count` e `is_active`.
+   - `crm_list_knowledge_sources` com `{"apenas_ativos": false}` para ver também os materiais inativos (sem o argumento, só os ativos). Devolve `materiais[]` com `id`, `name`, `source_type`, `status`, `last_index_status`, `last_index_error`, `chunks_count` e `is_active`. Sem `configura.le: true` a chamada volta como erro de permissão: não é defeito. Registre "este token não lista os materiais" e siga.
    - `crm_list_automation_rules`, sem argumentos (`{"only_active": true}` filtra). Devolve `regras[]`: nome, se está ligada, o evento que a dispara e os tipos de ação. A configuração das ações não é devolvida.
    - `crm_list_event_types`, sem argumentos. Devolve `tipos[]` com `slug`, `nome` e `duracao_minutos`: é o que dá para agendar. Se vier vazio, leia `motivo` e `mensagem` quando existirem; sem eles, ninguém cadastrou tipo de atendimento.
 8. **Assistentes de IA (papel `admin`).** `crm_list_ai_agents`, sem argumentos (`{"incluir_arquivados": true}` inclui os arquivados). Devolve `assistentes[]` com `id`, `nome`, `tipo`, `pausado`, `canal`, `publicada` (versão e modelo no ar) e `rascunho`. `publicada: null` quer dizer que não há versão no ar. Com papel menor que `admin` a chamada volta como erro de papel insuficiente: não é defeito. Registre "este token não lista os assistentes" e siga.

@@ -107,6 +107,22 @@ describe("decidirElegibilidadeDaConversaViaSupabase", () => {
     expect(d).toMatchObject({ permite: false, motivo: "conversa_silenciada", bloqueioPorAllowlist: false });
   });
 
+  it("silêncio herdado que o menu conduz: ignorado só se a coluna ainda tiver ESSE valor", async () => {
+    const entrada = { organizationId: ORG, conversationId: CONV, agora: AGORA, ttlMs: TTL };
+    const igual = await decidirElegibilidadeDaConversaViaSupabase(
+      adminStub({ data: linha({ bot_silenced_until: "infinity" }), error: null }),
+      { ...entrada, silencioIgnorado: "infinity" },
+    );
+    expect(igual).toMatchObject({ permite: true });
+
+    // Um silêncio diferente do que o chamador conhece continua barrando.
+    const outro = await decidirElegibilidadeDaConversaViaSupabase(
+      adminStub({ data: linha({ bot_silenced_until: "infinity" }), error: null }),
+      { ...entrada, silencioIgnorado: "2026-08-28T12:00:00+00:00" },
+    );
+    expect(outro).toMatchObject({ permite: false, motivo: "conversa_silenciada" });
+  });
+
   it("force_human do contato: NÃO permite em qualquer canal", async () => {
     const d = await decidirElegibilidadeDaConversaViaSupabase(
       adminStub({
