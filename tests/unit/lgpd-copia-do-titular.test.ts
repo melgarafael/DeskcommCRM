@@ -644,10 +644,19 @@ describe("módulo Trabalhadores na coleta", () => {
       organization_id: ORG, conversation_id, achado_id: "achado-1",
     }));
     banco.trabalhadores_achados = [{ organization_id: ORG, id: "achado-1" }, { organization_id: ORG, id: "achado-2" }];
+    banco.trabalhadores_correcoes = [{ organization_id: ORG, achado_id: "achado-1", id: "correcao-1" }];
+    // Outra empresa, com os MESMOS ids de conversa e de achado: nada dela entra.
+    const daOutra = { organization_id: OUTRA_ORG, conversation_id: "conv-0", achado_id: "achado-1" };
+    banco.trabalhadores_leituras.push({ ...daOutra, lida_em: "de-outra-empresa", inteira: true });
+    banco.trabalhadores_provas.push({ ...daOutra, achado_id: "achado-2" });
+    banco.trabalhadores_achados.push({ ...daOutra, id: "achado-1", titulo: "de-outra-empresa" });
+    banco.trabalhadores_correcoes.push({ ...daOutra, id: "correcao-de-outra-empresa" });
     const dados = await coletar();
     expect(dados.trabalhadores_leituras).toHaveLength(780);
     expect(dados.trabalhadores_leituras?.some((l) => l.conversation_id === "conv-vizinho")).toBe(false);
     expect(dados.trabalhadores_achados?.map((a) => a.id)).toEqual(["achado-1"]);
+    expect(dados.trabalhadores_correcoes?.map((c) => c.id)).toEqual(["correcao-1"]);
+    expect(JSON.stringify(dados)).not.toContain("de-outra-empresa");
   });
 
   it.each([

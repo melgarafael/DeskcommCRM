@@ -420,7 +420,8 @@ export const RETENCAO_RECEBIMENTOS_DA_HOTELARIA_DIAS_PISO = 7;
  * correções. Knob `TRABALHADORES_RETENCAO_DIAS`.
  *
  * Quem APLICA é `fn_expurgar_trabalhadores_vencidos`, em lotes pelo cron
- * `data-retention`, só onde o módulo está ligado. A função repete o piso.
+ * `data-retention`, também com o módulo suspenso; sem ele a função devolve 0.
+ * Ela repete o piso.
  */
 export const RETENCAO_TRABALHADORES_DIAS_PADRAO = 365;
 /** Piso de 90 dias: o relatório do trimestre ainda está em uso pela gestão. */

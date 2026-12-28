@@ -136,6 +136,9 @@ export const MAX_LOTES = 20;
  */
 export const TAMANHO_DO_LOTE_DO_CONTEUDO_DE_EVENTOS = 10000;
 
+/** Menor que o das irmãs: cada tarefa do Trabalhadores leva muitas linhas em cascata. */
+const TAMANHO_DO_LOTE_DOS_TRABALHADORES = 100;
+
 export interface ResultadoDaRetencao {
   historicos_canvas_apagados?: number;
   jobs_apagados: number;
@@ -261,11 +264,11 @@ export interface ResultadoDaRetencao {
   lotes_recebimentos_da_hotelaria?: number;
   recebimentos_da_hotelaria_tem_resto?: boolean;
   retencao_recebimentos_da_hotelaria_dias?: number;
-  /** As tarefas vencidas do Trabalhadores (módulo opcional, 9827); ausente com ele desligado. */
-  tarefas_dos_trabalhadores_apagadas?: number;
-  lotes_tarefas_dos_trabalhadores?: number;
-  tarefas_dos_trabalhadores_tem_resto?: boolean;
-  retencao_trabalhadores_dias?: number;
+  /** As tarefas vencidas do Trabalhadores (módulo opcional, 9827). */
+  tarefas_dos_trabalhadores_apagadas: number;
+  lotes_tarefas_dos_trabalhadores: number;
+  tarefas_dos_trabalhadores_tem_resto: boolean;
+  retencao_trabalhadores_dias: number;
   retencao_fila_dias: number;
   retencao_auditoria_dias: number;
   retencao_espelho_dias: number;
@@ -374,8 +377,6 @@ export interface PodaDb {
     recebidosAntesDe: string,
     lote: number,
   ): Promise<{ data: number | null; error: { message: string } | null }>;
-  /** Módulo Trabalhadores ligado: sem isto a poda dele nem é chamada. */
-  trabalhadoresLigado?: boolean;
 }
 
 /**
@@ -865,15 +866,14 @@ export async function podarHistorico(
       )
     : null;
 
-  // As tarefas vencidas do Trabalhadores (módulo opcional, 9827).
-  const trabalhadoresDrenados = db.trabalhadoresLigado
-    ? await executarDreno(
-        falhas,
-        "fn_expurgar_trabalhadores_vencidos",
-        () => drenar(db, "fn_expurgar_trabalhadores_vencidos", trabalhadores.dias),
-        zerado,
-      )
-    : null;
+  // As tarefas vencidas do Trabalhadores (módulo opcional, 9827). Chamada sempre: o
+  // prazo corre também com o módulo suspenso, e sem ele a função devolve 0.
+  const trabalhadoresDrenados = await executarDreno(
+    falhas,
+    "fn_expurgar_trabalhadores_vencidos",
+    () => drenar(db, "fn_expurgar_trabalhadores_vencidos", trabalhadores.dias, TAMANHO_DO_LOTE_DOS_TRABALHADORES),
+    zerado,
+  );
 
   // A DÉCIMA SÉTIMA etapa não é poda de banco: é a limpeza do Storage que a
   // #5139 pediu. O arquivo da primeira abordagem sobe para `{org}/prospecting/`
@@ -983,14 +983,10 @@ export async function podarHistorico(
           retencao_recebimentos_da_hotelaria_dias: recebimentosDaHotelaria.dias,
         }
       : {}),
-    ...(trabalhadoresDrenados
-      ? {
-          tarefas_dos_trabalhadores_apagadas: trabalhadoresDrenados.apagadas,
-          lotes_tarefas_dos_trabalhadores: trabalhadoresDrenados.lotes,
-          tarefas_dos_trabalhadores_tem_resto: trabalhadoresDrenados.temResto,
-          retencao_trabalhadores_dias: trabalhadores.dias,
-        }
-      : {}),
+    tarefas_dos_trabalhadores_apagadas: trabalhadoresDrenados.apagadas,
+    lotes_tarefas_dos_trabalhadores: trabalhadoresDrenados.lotes,
+    tarefas_dos_trabalhadores_tem_resto: trabalhadoresDrenados.temResto,
+    retencao_trabalhadores_dias: trabalhadores.dias,
     // #5139 — os órfãos da abordagem removidos do Storage, com a trilha
     // caminho+bytes. Contagem separada do resto: é a única etapa que apaga
     // OBJETO, não linha de banco.
@@ -1025,7 +1021,7 @@ export async function podarHistorico(
       copiasEnviadas.aviso,
       checkpoints.aviso,
       recebimentosDrenados ? recebimentosDaHotelaria.aviso : null,
-      trabalhadoresDrenados ? trabalhadores.aviso : null,
+      trabalhadores.aviso,
     ].filter((a): a is string => a !== null),
     falhas,
   };
@@ -1115,7 +1111,7 @@ export function houveEfeito(resultado: ResultadoDaRetencao): boolean {
     // é encolhimento silencioso.
     (resultado.recebimentos_da_hotelaria_apagados ?? 0) > 0 ||
     // As tarefas do Trabalhadores (9827), pela mesma razão.
-    (resultado.tarefas_dos_trabalhadores_apagadas ?? 0) > 0
+    resultado.tarefas_dos_trabalhadores_apagadas > 0
   );
 }
 
@@ -1333,7 +1329,6 @@ async function handle(req: NextRequest): Promise<Response> {
             },
           }
         : {}),
-      trabalhadoresLigado: await moduloLigado(admin, "trabalhadores"),
       async enfileirarMidia(lote) {
         const { data, error } = await admin.rpc("fn_enfileirar_midia_vencida" as never, {
           p_limite: lote,

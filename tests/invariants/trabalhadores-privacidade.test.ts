@@ -170,6 +170,9 @@ const envelhecer = (dias: Record<number, number>) =>
 const expurgar = (dias: number | null, limite = 1000) =>
   comoServidor(`select public.fn_expurgar_trabalhadores_vencidos(${dias}, ${limite});`);
 
+const passarModuloPara = (estado: "ativo" | "suspenso") =>
+  sql(`update public.modulos_instalados set estado = '${estado}' where modulo = 'trabalhadores';`);
+
 const pool = new pg.Pool({
   connectionString: `postgresql://postgres:postgres@127.0.0.1:${process.env.TEST_DB_PORT}/postgres`,
 });
@@ -414,6 +417,18 @@ describe("Trabalhadores: o texto some com a pessoa", () => {
     expect(expurgar(365)).toBe("2");
   });
 
+  it("prazo de guarda: vale com o módulo suspenso", () => {
+    semear(27);
+    envelhecer({ 27: 366 });
+    passarModuloPara("suspenso");
+    try {
+      expect(expurgar(365)).toBe("1");
+      expect(linhasEm(27)).toBe(VAZIA);
+    } finally {
+      passarModuloPara("ativo");
+    }
+  });
+
   it("prazo de guarda: só o servidor chama a função", () => {
     const pode = (papel: string) =>
       sql(`select has_function_privilege('${papel}', 'public.fn_expurgar_trabalhadores_vencidos(integer, integer)', 'execute');`);
@@ -438,13 +453,11 @@ describe("Trabalhadores: o texto some com a pessoa", () => {
 
   it("cópia do titular: o módulo suspenso também exporta", async () => {
     semear(25);
-    const passarPara = (estado: string) =>
-      sql(`update public.modulos_instalados set estado = '${estado}' where modulo = 'trabalhadores';`);
-    passarPara("suspenso");
+    passarModuloPara("suspenso");
     try {
       expect((await coletar(25, 1)).trabalhadores_leituras).toHaveLength(1);
     } finally {
-      passarPara("ativo");
+      passarModuloPara("ativo");
     }
   });
 

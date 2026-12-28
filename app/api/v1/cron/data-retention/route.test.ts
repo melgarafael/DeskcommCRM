@@ -372,12 +372,11 @@ describe("data-retention × recibo de entrega da hotelaria (módulo opcional, de
 
 describe("data-retention × tarefas do Trabalhadores (módulo opcional)", () => {
   const FN = "fn_expurgar_trabalhadores_vencidos";
-  function dbDosTrabalhadores(lotes: number[], opts: { ligado?: boolean; erro?: boolean } = {}) {
+  function dbDosTrabalhadores(lotes: number[], opts: { erro?: boolean } = {}) {
     const chamadas: Array<{ dias: number; lote: number }> = [];
     const restante = [...lotes];
     const db: PodaDb = {
       ...dbZerado().db,
-      trabalhadoresLigado: opts.ligado ?? true,
       async rpc(nome, args) {
         if (nome !== FN) return { data: 0, error: null };
         chamadas.push({ dias: args.p_retencao_dias, lote: args.p_limite });
@@ -388,24 +387,15 @@ describe("data-retention × tarefas do Trabalhadores (módulo opcional)", () => 
     return { db, chamadas };
   }
 
-  it("com o módulo desligado, a função nem é chamada e o relatório não ganha chave", async () => {
-    const { db, chamadas } = dbDosTrabalhadores([5], { ligado: false });
-    const r = await podarHistorico(db, { TRABALHADORES_RETENCAO_DIAS: "1" });
-    expect(chamadas).toEqual([]);
-    expect(Object.keys(r).filter((k) => k.includes("trabalhadores"))).toEqual([]);
-    expect(r.avisos).toEqual([]);
-    expect(houveEfeito(r)).toBe(false);
-  });
-
-  it("sem valor no .env pede 365 dias, em lotes, e a rodada que apagou conta como mutação", async () => {
-    const { db, chamadas } = dbDosTrabalhadores([TAMANHO_DO_LOTE, 5]);
+  it("sem valor no .env pede 365 dias, em lotes de 100, e a rodada que apagou conta como mutação", async () => {
+    const { db, chamadas } = dbDosTrabalhadores([100, 5]);
     const r = await podarHistorico(db, {});
     expect(chamadas).toEqual([
-      { dias: 365, lote: TAMANHO_DO_LOTE },
-      { dias: 365, lote: TAMANHO_DO_LOTE },
+      { dias: 365, lote: 100 },
+      { dias: 365, lote: 100 },
     ]);
     expect(r).toMatchObject({
-      tarefas_dos_trabalhadores_apagadas: TAMANHO_DO_LOTE + 5,
+      tarefas_dos_trabalhadores_apagadas: 105,
       lotes_tarefas_dos_trabalhadores: 2,
       tarefas_dos_trabalhadores_tem_resto: false,
       retencao_trabalhadores_dias: 365,
@@ -416,7 +406,7 @@ describe("data-retention × tarefas do Trabalhadores (módulo opcional)", () => 
   it("valor abaixo do piso vira 90, com aviso, e a rodada vazia não conta como mutação", async () => {
     const { db, chamadas } = dbDosTrabalhadores([0]);
     const r = await podarHistorico(db, { TRABALHADORES_RETENCAO_DIAS: "10" });
-    expect(chamadas).toEqual([{ dias: 90, lote: TAMANHO_DO_LOTE }]);
+    expect(chamadas).toEqual([{ dias: 90, lote: 100 }]);
     expect(r.avisos).toEqual([expect.stringContaining("TRABALHADORES_RETENCAO_DIAS")]);
     expect(houveEfeito(r)).toBe(false);
   });
