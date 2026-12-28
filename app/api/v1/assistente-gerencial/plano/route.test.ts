@@ -84,10 +84,15 @@ it("nega execução sem confirmação explícita, com alvo trocado, suporte rest
   expect((await enviar(entrada)).status).toBe(409);
   expect(avancar).not.toHaveBeenCalled();
 });
-it("recusa JSON incompleto antes de iniciar a execução e identifica a requisição", async () => {
-  const resposta = await POST(new Request(url, { method: "POST", body: "{" }));
-  expect(resposta.status).toBe(422);
-  expect(resposta.headers.get("X-Request-Id")).toBeTruthy();
+it("recusa JSON incompleto no corpo ou junto ao anexo antes de executar o plano", async () => {
+  const form = new FormData();
+  form.set("pedido", "{");
+  form.set("arquivo", new File(["%PDF-1.4"], "teste.pdf", { type: "application/pdf" }));
+  for (const body of ["{", form]) {
+    const resposta = await POST(new Request(url, { method: "POST", body }));
+    expect(resposta.status).toBe(422);
+    expect(resposta.headers.get("X-Request-Id")).toBeTruthy();
+  }
   expect(createClient).not.toHaveBeenCalled();
   expect(avancar).not.toHaveBeenCalled();
 });

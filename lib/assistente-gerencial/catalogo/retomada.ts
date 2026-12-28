@@ -1,4 +1,5 @@
 import "server-only";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { z } from "zod";
@@ -75,7 +76,7 @@ export async function proporRetomada(
     id: d.id,
     versao: d.updated_at,
     nome: d.fluxo.name,
-    pessoa: d.contato.name || d.contato.display_name || "",
+    pessoa: nomeDoContato(d.contato) ?? "",
     contatoId: d.contact_id,
     conversa: inbox || null,
     operacao: randomUUID(),
@@ -107,7 +108,7 @@ export async function executarRetomada(
     d.updated_at !== p.versao ||
     d.contact_id !== p.contatoId ||
     d.fluxo.name !== p.nome ||
-    (d.contato.name || d.contato.display_name || "") !== p.pessoa
+    (nomeDoContato(d.contato) ?? "") !== p.pessoa
   )
     throw new Impedimento(mudou);
   await antes();

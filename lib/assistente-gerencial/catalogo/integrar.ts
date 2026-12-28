@@ -63,5 +63,12 @@ export async function executarCatalogo(
 ) {
   const dados = await abrir(c, d);
   const { avancar } = await import("./executar-plano");
-  return integrarRevisao(await avancar(c, dados, confirmado, origem));
+  const resultado = integrarRevisao(await avancar(c, dados, confirmado, origem));
+  return d.jornada || d.revisoes_do_pedido
+    ? assinarPlano({
+        ...resultado.dados,
+        jornada: d.jornada,
+        revisoes_do_pedido: d.revisoes_do_pedido,
+      })
+    : resultado;
 }

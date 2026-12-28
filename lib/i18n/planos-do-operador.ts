@@ -1,4 +1,261 @@
 export const TEXTOS_PLANOS_DO_OPERADOR = {
+  "Sem meta": { en: "No goal", es: "Sin meta" },
+  "Ocultar da barra da Inbox": {
+    en: "Hide from the Inbox bar",
+    es: "Ocultar de la barra de la bandeja",
+  },
+  "Mostrar na barra da Inbox": {
+    en: "Show in the Inbox bar",
+    es: "Mostrar en la barra de la bandeja",
+  },
+  Tarefa: { en: "Task", es: "Tarea" },
+  Atalho: { en: "Shortcut", es: "Atajo" },
+  "Só para mim": { en: "Only me", es: "Solo para mí" },
+  "Toda a equipe": { en: "Entire team", es: "Todo el equipo" },
+  "Exceções após a mudança": {
+    en: "Exceptions after the change",
+    es: "Excepciones después del cambio",
+  },
+  "A regra vale até quando uma pessoa digita o trecho no aparelho.": {
+    en: "The rule also applies when a person types the phrase on the device.",
+    es: "La regla también se aplica cuando una persona escribe la frase en el dispositivo.",
+  },
+  "Remover esta exceção de pausa": {
+    en: "Remove this pause exception",
+    es: "Quitar esta excepción de pausa",
+  },
+  "Ignorar este trecho para a pausa da IA": {
+    en: "Skip AI pauses for this phrase",
+    es: "Omitir pausas de IA para esta frase",
+  },
+  "Editar resposta rápida sem enviar": {
+    en: "Edit quick reply without sending",
+    es: "Editar respuesta rápida sin enviar",
+  },
+  "Criar resposta rápida sem enviar": {
+    en: "Create quick reply without sending",
+    es: "Crear respuesta rápida sin enviar",
+  },
+  "Editar título, valor ou previsão de fechamento do negócio": {
+    en: "Edit deal title, value or expected close date",
+    es: "Editar título, valor o cierre previsto del negocio",
+  },
+  "Pausar ou reativar entrada de contatos": {
+    en: "Pause or resume contact intake",
+    es: "Pausar o reactivar entrada de contactos",
+  },
+  "Fechamento previsto": { en: "Expected close date", es: "Cierre previsto" },
+  "Valor do negócio": { en: "Deal value", es: "Valor del negocio" },
+  "Novo título": { en: "New title", es: "Nuevo título" },
+  "Esta entrada autoriza a IA a atender novos contatos.": {
+    en: "AI can respond to new contacts from this source.",
+    es: "Esta entrada autoriza a la IA a atender nuevos contactos.",
+  },
+  "Pausar o recebimento de novos contatos agora": {
+    en: "Pause new contact intake now",
+    es: "Pausar la entrada de nuevos contactos ahora",
+  },
+  "Somente negócios novos da entrada": {
+    en: "Only new deals from this source",
+    es: "Solo negocios nuevos de esta entrada",
+  },
+  "Para o vendedor do negócio. Sem vendedor, a tarefa não é criada.": {
+    en: "For the deal owner. No task is created without an owner.",
+    es: "Para el responsable del negocio. Sin responsable, no se crea la tarea.",
+  },
+  "A entrada está pausada. Ativar a regra não ativa a entrada.": {
+    en: "The source is paused. Enabling the rule leaves it paused.",
+    es: "La entrada está en pausa. Activar la regla no activa la entrada.",
+  },
+  "Criar entrada de contatos pausada": {
+    en: "Create a paused contact source",
+    es: "Crear una entrada de contactos en pausa",
+  },
+  "Trocar destino da entrada pausada": {
+    en: "Change the destination of the paused source",
+    es: "Cambiar el destino de la entrada en pausa",
+  },
+  "Destino anterior": { en: "Previous destination", es: "Destino anterior" },
+  "Destino da captação": { en: "Lead destination", es: "Destino de la captación" },
+  "A ativação exige outra confirmação. Os negócios existentes permanecem onde estão.": {
+    en: "Activation requires separate confirmation. Existing deals stay where they are.",
+    es: "La activación requiere otra confirmación. Los negocios existentes permanecen donde están.",
+  },
+  "Reativar a entrada de contatos agora": {
+    en: "Resume contact intake now",
+    es: "Reactivar la entrada de contactos ahora",
+  },
+  "Ainda não consegui conferir todo o pedido. Nenhuma nova ação foi executada.": {
+    en: "I couldn't verify the entire request yet. No new action was taken.",
+    es: "Aún no pude comprobar todo el pedido. No se ejecutó ninguna acción nueva.",
+  },
+  "Pode detalhar o resultado que espera?": {
+    en: "Could you describe the result you expect?",
+    es: "¿Puedes detallar el resultado que esperas?",
+  },
+  "Ainda há outra revisão deste pedido. Confira o que falta antes de confirmar.": {
+    en: "Another review is pending for this request. Check what remains before confirming.",
+    es: "Queda otra revisión de este pedido. Revisa lo que falta antes de confirmar.",
+  },
+  "Conferi os resultados de todos os passos propostos.": {
+    en: "I verified the results of all proposed steps.",
+    es: "Comprobé los resultados de todos los pasos propuestos.",
+  },
+  "Há um resultado que precisa de atenção. Confira os registros antes de prosseguir. Não repita os passos já gravados.":
+    {
+      en: "One result needs attention. Check the records before continuing. Do not repeat saved steps.",
+      es: "Un resultado requiere atención. Comprueba los registros antes de continuar. No repitas pasos ya guardados.",
+    },
+  "Revisão deste pedido": { en: "Review for this request", es: "Revisión de este pedido" },
+  "Responsável atual do negócio": {
+    en: "Current deal owner",
+    es: "Responsable actual del negocio",
+  },
+  "Indique quem deve receber a tarefa. Não encontrei um vendedor no negócio aberto.": {
+    en: "Who should receive the task? I couldn't find a salesperson on the open deal.",
+    es: "¿Quién debe recibir la tarea? No encontré un vendedor en el negocio abierto.",
+  },
+  "Indique um único responsável ou peça a tarefa para o vendedor do negócio.": {
+    en: "Name one assignee or ask for the task to go to the deal owner.",
+    es: "Indica un único responsable o pide la tarea para el vendedor del negocio.",
+  },
+  "Não encontrei um negócio aberto nesse funil. Confirme o contato e o funil.": {
+    en: "I couldn't find an open deal in that pipeline. Check the contact and pipeline.",
+    es: "No encontré un negocio abierto en ese embudo. Confirma el contacto y el embudo.",
+  },
+  "O mesmo contato aparece em mais de um grupo. Reúna as ações dele em uma revisão.": {
+    en: "The same contact appears in multiple groups. Combine their actions in one review.",
+    es: "El mismo contacto aparece en varios grupos. Reúne sus acciones en una revisión.",
+  },
+  "Separe as ações que dependem de outra revisão antes de continuar.": {
+    en: "Separate actions that depend on another review before continuing.",
+    es: "Separa las acciones que dependen de otra revisión antes de continuar.",
+  },
+  "Criar etapa": { en: "Create stage", es: "Crear etapa" },
+  "Arquivar etapa vazia": { en: "Archive empty stage", es: "Archivar etapa vacía" },
+  "Publicar versão": { en: "Publish version", es: "Publicar versión" },
+  "Restaurar e publicar uma cópia": {
+    en: "Restore and publish a copy",
+    es: "Restaurar y publicar una copia",
+  },
+  "Sem versão publicada": { en: "No published version", es: "Sin versión publicada" },
+  "A mudança pode afetar os próximos atendimentos.": {
+    en: "This change can affect future conversations.",
+    es: "El cambio puede afectar las próximas conversaciones.",
+  },
+  "Conferir instruções e canais antes de publicar": {
+    en: "Check instructions and channels before publishing",
+    es: "Revisar instrucciones y canales antes de publicar",
+  },
+  "Restaurar e publicar": { en: "Restore and publish", es: "Restaurar y publicar" },
+  ferramentas: { en: "tools", es: "herramientas" },
+  "Não informado": { en: "Not specified", es: "Sin especificar" },
+  "Informe na mensagem o telefone completo com + e código do país.": {
+    en: "Include the full phone number with + and country code in your message.",
+    es: "Incluye en tu mensaje el teléfono completo con + y el código del país.",
+  },
+  "Informe o novo e-mail na mensagem.": {
+    en: "Include the new email address in your message.",
+    es: "Incluye el nuevo correo en tu mensaje.",
+  },
+  "Escolha telefone ou e-mail para corrigir a ficha.": {
+    en: "Choose phone or email to correct the contact.",
+    es: "Elige teléfono o correo para corregir la ficha.",
+  },
+  "Confirme o nome do vendedor atual.": {
+    en: "Confirm the current salesperson’s name.",
+    es: "Confirma el nombre del vendedor actual.",
+  },
+  "A pessoa já é responsável por este negócio.": {
+    en: "This person already owns the deal.",
+    es: "Esta persona ya está a cargo del negocio.",
+  },
+  "Escolha primeiro o destino dos negócios desta etapa. Não vou movê-los ao arquivar.": {
+    en: "Choose a destination for these deals first. Archiving will not move them.",
+    es: "Elige primero el destino de los negocios. No se moverán al archivar.",
+  },
+  "Essa etapa já tem esse nome.": {
+    en: "This stage already has that name.",
+    es: "Esta etapa ya tiene ese nombre.",
+  },
+  "Informe o nome exato de uma etapa ativa desse funil.": {
+    en: "Enter the exact name of an active stage in this pipeline.",
+    es: "Indica el nombre exacto de una etapa activa de este embudo.",
+  },
+  "Informe o nome exato de um único agente.": {
+    en: "Enter the exact name of a single agent.",
+    es: "Indica el nombre exacto de un solo agente.",
+  },
+  "Preserve as etapas de desfecho, as vinculadas a agentes e ao menos uma etapa aberta.": {
+    en: "Keep closing stages, stages linked to agents and at least one open stage.",
+    es: "Conserva las etapas de cierre, las vinculadas a agentes y al menos una etapa abierta.",
+  },
+  "Informe a versão exata do rascunho atual ou uma versão anterior já publicada para restaurar.": {
+    en: "Specify the current draft version or a previously published version to restore.",
+    es: "Indica la versión exacta del borrador actual o una versión anterior publicada para restaurar.",
+  },
+  "Não consegui conferir a publicação. Verifique o histórico de versões do agente antes de repetir.":
+    {
+      en: "I could not verify publication. Check the agent’s version history before retrying.",
+      es: "No pude verificar la publicación. Revisa el historial de versiones del agente antes de volver a intentarlo.",
+    },
+  "Para alterar telefone ou e-mail, use um único contato pelo nome exato. Em caso de homônimos, altere o e-mail pela ficha.":
+    {
+      en: "Use one exact contact name to change phone or email. For duplicate names, edit email on the contact record.",
+      es: "Usa un único nombre exacto para cambiar el teléfono o correo. Si hay homónimos, cambia el correo desde la ficha.",
+    },
+  "Informe o contato e confira a permissão de leitura da ficha.": {
+    en: "Specify the contact and check permission to view the record.",
+    es: "Indica el contacto y verifica el permiso de lectura de la ficha.",
+  },
+  "Confira se a credencial da versão está ativa e validada em IA › Provedores.": {
+    en: "Check that the version’s credential is active and validated in AI › Providers.",
+    es: "Comprueba que la credencial de la versión esté activa y validada en IA › Proveedores.",
+  },
+  "Confira a conexão do canal da versão antes de publicar.": {
+    en: "Check the version’s channel connection before publishing.",
+    es: "Comprueba la conexión del canal de la versión antes de publicar.",
+  },
+  "O modelo da versão não está disponível. Confira IA › Provedores.": {
+    en: "The model is unavailable. Check AI › Providers.",
+    es: "El modelo no está disponible. Revisa IA › Proveedores.",
+  },
+  "Confira as ferramentas da versão no editor do agente.": {
+    en: "Check the version’s tools in the agent editor.",
+    es: "Revisa las herramientas de la versión en el editor del agente.",
+  },
+  "Pré-requisito incluído": { en: "Prerequisite added", es: "Requisito previo agregado" },
+  "Confirmar esta parte": { es: "Confirmar esta parte", en: "Confirm this part" },
+  "Parte conferida.": { es: "Parte verificada.", en: "Part verified." },
+  "Passos desta parte": { es: "Pasos de esta parte", en: "Steps in this part" },
+  "Prepare a próxima parte para revisão.": {
+    es: "Prepara la siguiente parte para revisión.",
+    en: "Prepare the next part for review.",
+  },
+  "Preparar próxima parte": {
+    es: "Preparar siguiente parte",
+    en: "Prepare next part",
+  },
+  "Sair deste objetivo": {
+    es: "Salir de este objetivo",
+    en: "Leave this goal",
+  },
+  "Revisão conferida": {
+    es: "Revisión verificada",
+    en: "Review verified",
+  },
+  "Em revisão": {
+    es: "En revisión",
+    en: "Under review",
+  },
+  "Após conferir, pedir à IA a próxima parte. Cada parte exige nova confirmação.": {
+    es: "Tras verificar, pedir a la IA la siguiente parte. Cada parte requiere otra confirmación.",
+    en: "After verification, ask AI to prepare the next part. Each part needs a new confirmation.",
+  },
+  "Não consegui separar as mudanças com segurança. Confira o que falta e ajuste o pedido.": {
+    es: "No pude separar los cambios de manera segura. Revisa lo que falta y ajusta la solicitud.",
+    en: "I couldn't safely separate the changes. Check what is missing and adjust the request.",
+  },
   "Faltou um responsável para a tarefa": {
     es: "Faltó un responsable para la tarea",
     en: "The task had no assignee",
@@ -273,6 +530,15 @@ export const TEXTOS_PLANOS_DO_OPERADOR = {
     en: "There are multiple pending reviews. Open Saved reviews and choose one to resume.",
   },
   "Resultado pendente": { es: "Resultado pendiente", en: "Result pending" },
+  "Ao confirmar, as outras revisões ficam salvas por sete dias. Cada revisão exige sua confirmação.":
+    {
+      es: "Al confirmar, las demás revisiones se guardan durante siete días. Cada revisión requiere tu confirmación.",
+      en: "When you confirm, the other reviews are saved for seven days. Each review needs your confirmation.",
+    },
+  "O pedido é grande. Cada revisão será salva separadamente quando você a iniciar.": {
+    es: "La solicitud es grande. Cada revisión se guardará por separado al iniciarla.",
+    en: "This request is large. Each review will be saved separately when you start it.",
+  },
   "Ao confirmar o primeiro passo, você pode continuar em Revisões salvas por sete dias.": {
     es: "Al confirmar el primer paso, puedes continuar en Revisiones guardadas durante siete días.",
     en: "After confirming the first step, you can continue in Saved reviews for seven days.",

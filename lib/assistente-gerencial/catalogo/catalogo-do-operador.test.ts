@@ -45,6 +45,10 @@ it("revalida acesso à tela de contatos para o passo de ficha da revisão", asyn
 it("oferece apenas as operações das telas visíveis e do papel resolvido no servidor", async () => {
   expect((await catalogoDoOperador(c)).map((o) => o.id)).toEqual([
     "tarefa",
+    "editar_instrucao_agente",
+    "testar_agente",
+    "publicar_agente",
+    "reverter_agente",
     "apagar_tarefa",
     "editar_tarefa",
     "agente",
@@ -116,4 +120,29 @@ it("recusa outra empresa antes de consultar e revalida uma revisão se a permiss
       passos: [{ tipo: "configuracao_ia", pedido: { tipo: "acervo" } }],
     } as DadosDoPlano),
   ).rejects.toThrow("permissão");
+});
+
+it("exige as telas da tarefa e do funil ao preparar e retomar uma rotina de entrada", async () => {
+  auth("manager");
+  const telas = ["/app/webhooks", "/app/kanban", "/app/tasks"];
+  const mostrar = () =>
+    vi.mocked(destinosDaInterface).mockReturnValue(telas.map((href) => ({ href })) as never);
+  mostrar();
+  const disponiveis = await catalogoDoOperador(c);
+  expect(disponiveis.find((o) => o.id === "tarefa_de_entrada")?.preparar_com).toBe("propor_rotina");
+  expect(disponiveis.find((o) => o.id === "estado_regra")?.preparar_com).toBe("propor_plano");
+  const plano = {
+    via_catalogo: true,
+    passos: [
+      {
+        tipo: "rascunho",
+        conteudo: { recurso: "automacao", efeito: { acao: "tarefa_de_entrada" } },
+      },
+    ],
+  } as DadosDoPlano;
+  await conferirCatalogoDoPlano(c, plano);
+  telas.pop();
+  mostrar();
+  await expect(conferirCatalogoDoPlano(c, plano)).rejects.toThrow("permissão");
+  expect((await catalogoDoOperador(c)).map((o) => o.id)).toContain("automacao");
 });

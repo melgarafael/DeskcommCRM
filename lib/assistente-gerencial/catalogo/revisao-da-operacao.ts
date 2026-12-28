@@ -1,4 +1,5 @@
 import "server-only";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { randomUUID } from "node:crypto";
 import { resolveStageWindow } from "@/lib/leads/risk-radar";
 import { recusouAtendimentoAutomatizado } from "@/lib/lgpd/recusa-registrada";
@@ -55,7 +56,7 @@ async function montar(c: ContextoPlano, q: PedidoOperacao, f: FontesOperacao, in
     return {
       id,
       fichaId: v.contact_id,
-      pessoa: contato.name || contato.display_name || v.channel,
+      pessoa: nomeDoContato(contato) ?? v.channel,
       assinatura: chaveDoPasso(c.org, "comando_ia", [v, contato]),
       efeito: {
         acao: q.acao,

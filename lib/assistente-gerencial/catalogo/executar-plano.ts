@@ -1,3 +1,4 @@
+import { conferirMeta, gravarMeta, revisarMeta } from "./meta-mensal";
 import { conferirPublicacao, publicarRevisado } from "./publicacao-do-fluxo";
 import { aplicarVinculo, conferirVinculo } from "./conferencia-da-rotina";
 import { conferirEtiqueta, editarEtiqueta } from "./etiqueta-da-regra";
@@ -8,6 +9,13 @@ import { criarRascunho, revalidarRascunho, verificarRascunho } from "./rotinas";
 import { PATCH as editarRegra } from "@/app/api/v1/automation-rules/[id]/route";
 import { conferirRegra } from "./preparar-plano";
 import "server-only";
+import {
+  revisarAtendimento as reverConfiguracao,
+  gravarAtendimento,
+  conferirAtendimento as conferirAjusteDeAtendimento,
+} from "./atendimento-revisado";
+import { revisarOperacao, gravarOperacao, conferirOperacao } from "./operacao-revisada";
+import { revisarDestino } from "./destino-da-tarefa";
 import { conferirConsulta, gravarConsulta, revisarConsulta } from "./reserva-clinica";
 import {
   conferirSetor as conferirSetorDaEquipe,
@@ -56,6 +64,8 @@ import {
   revisarAtendimento,
 } from "./repasse-do-operador";
 import { conferirSetor, executarSetor, revisarSetor } from "./setor-do-operador";
+import { conferirEtapa, gravarEtapa, revisarEtapa } from "./etapa-do-funil";
+import { conferirVersao, gravarVersao, revisarVersao } from "./versao-do-agente";
 import { conferirTratamento, gravarTratamento } from "./tratamento-do-contato";
 import { NextRequest } from "next/server";
 import { z } from "zod";
@@ -172,6 +182,7 @@ async function verificar(
     exigir(id === p.operacao);
     return conferirConsulta(c, p);
   }
+  if (p.tipo === "meta_mensal") return conferirMeta(c, p, id);
   if (p.tipo === "editar_setor") {
     exigir(id === p.id);
     return conferirSetorDaEquipe(c, p);
@@ -183,6 +194,19 @@ async function verificar(
   if (p.tipo === "compromisso") {
     exigir(id === p.id);
     return conferirAgenda(c, p);
+  }
+  if (p.tipo === "etapa_do_funil" || p.tipo === "versao_do_agente") {
+    const r = p.tipo === "etapa_do_funil" ? await conferirEtapa(c, p) : await conferirVersao(c, p);
+    exigir(id === p.operacao || id === r.id);
+    return r;
+  }
+  if (p.tipo === "configurar_atendimento") {
+    exigir(id === p.id);
+    return conferirAjusteDeAtendimento(c, p);
+  }
+  if (p.tipo === "operacao_revisada") {
+    exigir(id === p.id);
+    return conferirOperacao(c, p);
   }
   if (p.tipo === "responsavel_do_negocio") {
     exigir(id === p.id);
@@ -255,7 +279,7 @@ async function verificar(
     .eq("id", id)
     .eq("organization_id", c.org)
     .eq("contact_id", p.contato.id)
-    .eq("assigned_to", c.usuario)
+    .eq("assigned_to", p.responsavel?.id ?? c.usuario)
     .eq("created_by", c.usuario)
     .maybeSingle()
     .throwOnError();
@@ -382,12 +406,32 @@ async function executar(
     if (confirmado) await gravarConsulta(c, p, () => antesDoEfeito(c, d));
     return p.operacao;
   }
+  if (p.tipo === "meta_mensal") {
+    if (confirmado) await gravarMeta(c, p, () => antesDoEfeito(c, d));
+    return (await conferirMeta(c, p)).id;
+  }
   if (p.tipo === "editar_setor") {
     if (confirmado) await gravarSetorDaEquipe(c, p, () => antesDoEfeito(c, d));
     return p.id;
   }
   if (p.tipo === "responsavel_do_tipo") {
     if (confirmado) await gravarResponsavel(c, p, () => antesDoEfeito(c, d));
+    return p.id;
+  }
+  if (p.tipo === "etapa_do_funil" || p.tipo === "versao_do_agente") {
+    if (confirmado) {
+      const antes = () => antesDoEfeito(c, d);
+      if (p.tipo === "etapa_do_funil") await gravarEtapa(c, p, antes);
+      else await gravarVersao(c, p, antes);
+    }
+    return p.operacao;
+  }
+  if (p.tipo === "configurar_atendimento") {
+    if (confirmado) await gravarAtendimento(c, p, () => antesDoEfeito(c, d));
+    return p.id;
+  }
+  if (p.tipo === "operacao_revisada") {
+    if (confirmado) await gravarOperacao(c, p, () => antesDoEfeito(c, d));
     return p.id;
   }
   if (p.tipo === "responsavel_do_negocio") {
@@ -476,7 +520,7 @@ async function executar(
       }
     : {
         title: p.titulo,
-        assigned_to: c.usuario,
+        assigned_to: p.responsavel?.id ?? c.usuario,
         due_date: p.prazo,
         contact_id: p.contato.id,
         lead_id: vinculo(p, d),
@@ -517,7 +561,7 @@ async function executar(
       .from("crm_tasks")
       .select("id")
       .eq("organization_id", c.org)
-      .eq("assigned_to", c.usuario)
+      .eq("assigned_to", p.responsavel?.id ?? c.usuario)
       .eq("contact_id", p.contato.id)
       .eq("title", p.titulo)
       .eq("due_date", p.prazo);
@@ -528,6 +572,7 @@ async function executar(
     exigir(!data.length, "Já existe uma tarefa com esse título e prazo. Confira em Tarefas.");
   }
   exigir(confirmado, incerto);
+  if (!criar) await revisarDestino(c, p, d.passos);
   await antesDoEfeito(c, d);
   const req = new NextRequest(new URL(endpoint, origem), {
     method: "POST",
@@ -564,7 +609,10 @@ async function conferirProgresso(c: ContextoPlano, d: DadosDoPlano, efeito?: Pas
     if (tocado) {
       const revisado = contatos.get(tocado.id);
       // Uma ficha selecionada por etiqueta pode usar o nome de preferência como rótulo.
-      const rotuloRevisado = efeito?.tipo === "tratamento" && tocado.nome === efeito.depois;
+      const rotuloRevisado =
+        efeito?.tipo === "tratamento" &&
+        (!efeito.campo || efeito.campo === "display_name") &&
+        tocado.nome === efeito.depois;
       exigir(revisado && (revisado.nome === tocado.nome || rotuloRevisado));
       contatos.set(tocado.id, tocado);
       passos = passos.map((p) =>
@@ -662,6 +710,8 @@ export async function revisarPendentes(
       if (!(incerto && i === 0)) await revisarAmigo(c, p);
     } else if (p.tipo === "reserva_clinica") {
       if (!(incerto && i === 0)) await revisarConsulta(c, p);
+    } else if (p.tipo === "meta_mensal") {
+      if (!(incerto && i === 0)) await revisarMeta(c, p);
     } else if (p.tipo === "editar_setor") {
       if (!(incerto && i === 0)) await revisarSetorDaEquipe(c, p);
     } else if (p.tipo === "responsavel_do_tipo") {
@@ -672,6 +722,14 @@ export async function revisarPendentes(
       if (!(incerto && i === 0)) await revisarDiagnostico(c, p);
     } else if (p.tipo === "editar_tarefa") {
       if (!(incerto && i === 0)) await revisarEdicao(c, p);
+    } else if (p.tipo === "configurar_atendimento") {
+      if (!(incerto && i === 0)) await reverConfiguracao(c, p);
+    } else if (p.tipo === "operacao_revisada") {
+      if (!(incerto && i === 0)) await revisarOperacao(c, p);
+    } else if (p.tipo === "etapa_do_funil") {
+      if (!(incerto && i === 0)) await revisarEtapa(c, p);
+    } else if (p.tipo === "versao_do_agente") {
+      if (!(incerto && i === 0)) await revisarVersao(c, p);
     } else if (p.tipo === "responsavel_do_negocio") {
       if (!(incerto && i === 0)) await revisarResponsavelDoNegocio(c, p);
     } else if (p.tipo === "desfecho") {
@@ -707,6 +765,7 @@ export async function revisarPendentes(
     } else if (p.tipo === "tarefa") {
       await acesso(c, "crm_tasks");
       exigir((incerto && i === 0) || Date.parse(p.prazo) > Date.now());
+      if (!(incerto && i === 0)) await revisarDestino(c, p, passos);
     } else throw new Impedimento(mudou);
   }
   return passos;

@@ -124,6 +124,7 @@ export async function historico(
   fonte: Referencia,
   hora: Intl.DateTimeFormat,
   eventoId?: string,
+  eventoDoNegocio?: "lead.created" | "lead.stage_changed",
 ) {
   const execucoes = db
     .from("automation_rule_runs")
@@ -155,7 +156,7 @@ export async function historico(
   let tarefasDaEtapa;
   if (eventoId && primeiros.some(r=>r.tipo==="create_task") && await leitorAutorizado(c,"crm_leads") && await leitorAutorizado(c,"crm_tasks")) {
     const { conferirTarefasDaEtapa }=await import("./catalogo/tarefas-da-etapa");
-    tarefasDaEtapa=await conferirTarefasDaEtapa(db,c.org,eventoId,data.contact_id,resultados.slice(0,12));
+    tarefasDaEtapa=await conferirTarefasDaEtapa(db,c.org,eventoId,data.contact_id,resultados.slice(0,12),eventoDoNegocio);
   }
   c.referencia({ ...fonte, estado, em: data.created_at, motivos });
   return {

@@ -38,6 +38,10 @@ Testes da área — [fichas-do-plano](../../lib/assistente-gerencial/catalogo/fi
 
 | Operação | Efeito explicado e sujeito a confirmação | Preparação |
 |---|---|---|
+| `editar_negocio` | Editar título, valor ou previsão de fechamento do negócio | `revisar_operacao` |
+| `criar_etapa` | Acrescentar etapa a um funil existente | `revisar_etapa_do_funil` |
+| `renomear_etapa` | Renomear etapa de um funil | `revisar_etapa_do_funil` |
+| `arquivar_etapa` | Arquivar etapa vazia de funil | `revisar_etapa_do_funil` |
 | `ficha` | Conferir ou cadastrar contatos sem abrir conversa nem enviar mensagem | `preparar_objetivo` |
 | `negocio` | Abrir ou reaproveitar negócio | `propor_plano` |
 | `mover_negocio` | Mover negócio aberto entre etapas | `preparar_objetivo` |
@@ -49,8 +53,20 @@ Testes da área — [fichas-do-plano](../../lib/assistente-gerencial/catalogo/fi
 | `participante` | Vincular, alterar o papel ou desvincular outro contato | `revisar_registro_comercial` |
 | `encerrar_negocio` | Encerrar o negócio como ganho ou perdido | `revisar_registro_comercial` |
 | `retomar_negocio` | Criar outro negócio a partir de um encerrado | `revisar_registro_comercial` |
-| `tratamento` | Corrigir como o contato prefere ser chamado | `preparar_objetivo` |
-| `responsavel_do_negocio` | Atribuir um responsável a um negócio aberto sem dono | `revisar_responsavel_do_negocio` |
+| `tratamento` | Corrigir telefone, e-mail ou nome de preferência do contato | `preparar_objetivo` |
+| `responsavel_do_negocio` | Atribuir ou trocar o vendedor de um negócio aberto | `revisar_responsavel_do_negocio` |
+
+### Captação e destino dos contatos
+
+Consulta disponível — Entradas, recebimentos e destino no funil. A consulta por nome indica se a etapa ou o funil foram arquivados.
+
+Testes da área — [operacao-revisada](../../lib/assistente-gerencial/catalogo/operacao-revisada.test.ts). A criação e a troca de destino deixam a entrada pausada. Ativar o recebimento exige uma decisão separada.
+
+| Operação | Efeito explicado e sujeito a confirmação | Preparação |
+|---|---|---|
+| `criar_entrada` | Criar entrada de contatos pausada em uma etapa do funil | `revisar_operacao` |
+| `redirecionar_entrada` | Trocar o destino de uma entrada de contatos pausada | `revisar_operacao` |
+| `estado_entrada` | Pausar ou reativar entrada de contatos | `revisar_operacao` |
 
 ### Vendas e campanhas
 
@@ -80,6 +96,10 @@ Testes da área — [apoio-da-inbox](../../lib/assistente-gerencial/catalogo/apo
 |---|---|---|
 | `nota_interna` | Registrar nota interna na conversa | `propor_plano` |
 | `setor_da_conversa` | Encaminhar conversa ao setor | `propor_plano` |
+| `criar_resposta` | Criar resposta rápida sem enviar | `revisar_operacao` |
+| `editar_resposta` | Editar resposta rápida sem enviar | `revisar_operacao` |
+| `incluir_excecao` | Ignorar um aviso do aparelho para a pausa da IA | `revisar_operacao` |
+| `remover_excecao` | Remover uma exceção de pausa da IA | `revisar_operacao` |
 | `pausar_ia` | Pausar a IA e assumir se a conversa estiver sem responsável | `revisar_operacao_ia` |
 | `retirar_pausa` | Retirar pausa da IA em conversa sem atendente | `revisar_operacao_ia` |
 | `devolver_atendimento` | Liberar atendimento humano e devolver a conversa à IA | `revisar_operacao_ia` |
@@ -138,6 +158,9 @@ Testes da área — [configuracao-de-ia](../../lib/assistente-gerencial/catalogo
 
 | Operação | Efeito explicado e sujeito a confirmação | Preparação |
 |---|---|---|
+| `testar_agente` | Simular atendimento com o rascunho do agente sem enviar | `preparar_agente` |
+| `publicar_agente` | Publicar versão do agente | `revisar_versao_do_agente` |
+| `reverter_agente` | Restaurar e publicar versão anterior do agente | `revisar_versao_do_agente` |
 | `agente` | Preparar agente de atendimento em rascunho | `preparar_implantacao` |
 | `fluxo` | Preparar acompanhamento em rascunho | `preparar_implantacao` |
 | `automacao` | Preparar regra de automação pausada | `preparar_implantacao` |
@@ -165,6 +188,8 @@ As três leituras estão disponíveis durante a orientação. As demais preparam
 | `preparar_vinculo_da_regra` | Acrescentar um acompanhamento a uma regra pausada | Manter as ações anteriores, conferir o agente e reler a regra ainda pausada. |
 | `propor_publicacao` | Publicar o desenho salvo após revisar o alcance | Exibir vínculos ativos. A ativação de uma regra exige nova revisão. |
 | `preparar_retomada` | Retomar uma inscrição pausada manualmente | Revalidar contato, pausa e tempo restante. A retomada pode levar ao envio após a avaliação do motor. |
+
+A tarefa por origem usa a operação de automação existente com a ferramenta `propor_rotina`. A revisão da ativação ou pausa vem em `propor_plano`. Confira os [filtros e o percurso](autonomia-do-operador.md) e os [testes de captação](../../lib/assistente-gerencial/catalogo/tarefa-da-entrada.test.ts). As ferramentas existentes ganharam um novo tipo de regra.
 
 ### Como auditar uma alteração
 

@@ -16,7 +16,10 @@ const valores = z
   .max(20);
 export const consultaAtendimento = z.discriminatedUnion("fonte", [
   z.strictObject({ fonte: z.enum(["listar", "contar"]), ...lista }),
-  z.strictObject({ fonte: z.enum(["conversa", "historico", "casos_da_conversa"]), conversa }),
+  z.strictObject({
+    fonte: z.enum(["conversa", "turnos_da_ia", "historico", "casos_da_conversa"]),
+    conversa,
+  }),
   z.strictObject({ fonte: z.literal("caso"), conversa, caso: z.uuid() }),
   z.strictObject({ fonte: z.enum(["fila", "disponiveis", "respostas"]) }),
   z.strictObject({ fonte: z.literal("preencher"), conversa, modelo: z.uuid(), valores }),

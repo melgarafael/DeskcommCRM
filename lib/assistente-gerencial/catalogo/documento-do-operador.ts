@@ -162,9 +162,10 @@ export async function gravarCampo(c: ContextoPlano, p: PassoDocumento, antes: ()
   await revisarCampo(c, p);
   if (await requireSupportWrite()) throw new Impedimento("Sem permissão para esta operação.");
   await antes();
+  const negocioId = p.negocio;
   const r = await proporCamposDoNegocio(c.db, {
     organizationId: c.org,
-    leadId: p.negocio,
+    leadId: negocioId,
     attachmentId: p.anexo,
     revisao: {
       id: p.id,
@@ -182,7 +183,7 @@ export async function gravarCampo(c: ContextoPlano, p: PassoDocumento, antes: ()
     actorUserId: c.usuario,
     organizationId: c.org,
     resourceType: "crm_lead",
-    resourceId: p.negocio,
+    resourceId: negocioId,
     requestId: c.requestId,
     metadata: {
       proposal_ids: [p.id],

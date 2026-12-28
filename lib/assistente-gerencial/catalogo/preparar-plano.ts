@@ -16,6 +16,7 @@ import {
   type ContextoPlano,
 } from "../preparar-plano";
 export { acesso, termo, unico, parede, Impedimento, mudou, type ContextoPlano };
+import { destinoDaTarefa } from "./destino-da-tarefa";
 import { montarRevisao } from "./plano";
 type Comercial = Extract<Passo, { tipo: "negocio" }>;
 
@@ -127,7 +128,10 @@ export async function buscarFunilAtivo(c: ContextoPlano, nome: string) {
 export async function negocio(
   c: ContextoPlano,
   contato: Comercial["contato"],
-  pedido: Extract<PedidoDePlano["passos"][number], { tipo: "negocio" | "mover_negocio" }>,
+  pedido: Extract<
+    PedidoDePlano["passos"][number],
+    { tipo: "negocio" | "mover_negocio" | "usar_negocio" }
+  >,
   moverSeAberto = false,
 ): Promise<Comercial> {
   await acesso(c, "crm_leads");
@@ -144,6 +148,10 @@ export async function negocio(
   if (abertos.data.length > 1)
     throw new Impedimento("Há mais de um negócio aberto. Revise no funil.");
   const anterior = abertos.data[0];
+  if (!anterior && pedido.tipo === "usar_negocio")
+    throw new Impedimento(
+      "Não encontrei um negócio aberto nesse funil. Confirme o contato e o funil.",
+    );
   const titulo = anterior?.title ?? (pedido.tipo === "negocio" ? pedido.titulo : undefined);
   if (titulo === undefined)
     throw new Impedimento("Não encontrei um negócio aberto para mover nesse funil.");
@@ -155,12 +163,13 @@ export async function negocio(
     .eq("is_archived", false)
     .eq("is_lost", false)
     .eq("is_won", false);
-  if (pedido.etapa) etapas = etapas.ilike("name", termo(pedido.etapa));
+  const etapa = pedido.tipo === "usar_negocio" ? null : pedido.etapa;
+  if (etapa) etapas = etapas.ilike("name", termo(etapa));
   else if (anterior) etapas = etapas.eq("id", anterior.stage_id);
   const lista = await etapas
     .order("position")
     .order("id")
-    .limit(pedido.etapa ? 2 : 1)
+    .limit(etapa ? 2 : 1)
     .throwOnError();
   const e = unico(lista.data, "Qual etapa aberta do funil devo usar?");
   const mover =
@@ -240,7 +249,7 @@ export async function proporPlano(
       const contato = { id: alvo.id, nome: alvo.nome, versao: alvo.versao };
       let anterior: number | null = null;
       for (const op of pedido.passos) {
-        if (op.tipo === "negocio" || op.tipo === "mover_negocio") {
+        if (op.tipo === "negocio" || op.tipo === "mover_negocio" || op.tipo === "usar_negocio") {
           anterior = passos.length;
           const mover = op.tipo === "negocio" && op.mover_se_aberto === true;
           if (mover && !op.etapa) throw new Impedimento("Para qual etapa quer levar os negócios?");
@@ -250,14 +259,31 @@ export async function proporPlano(
           if (!contato.versao)
             throw new Impedimento("Cadastre a pessoa antes de alterar o nome de preferência.");
           passos.push(
-            await prepararTratamento(c, { ...contato, versao: contato.versao }, op.depois),
+            await prepararTratamento(
+              c,
+              { ...contato, versao: contato.versao },
+              op.depois,
+              op.campo,
+            ),
           );
         } else if (op.tipo === "tarefa") {
           await acesso(c, "crm_tasks");
           const prazo = parede(op.dia, op.hora, fuso);
           if (Date.parse(prazo) <= Date.now())
             throw new Impedimento("Escolha outro prazo no futuro.");
-          passos.push({ tipo: "tarefa", contato, titulo: op.titulo, prazo, negocio: anterior });
+          const destino = await destinoDaTarefa(
+            c,
+            op,
+            anterior === null ? undefined : passos[anterior],
+          );
+          passos.push({
+            tipo: "tarefa",
+            contato,
+            titulo: op.titulo,
+            prazo,
+            negocio: anterior,
+            ...destino,
+          });
         }
       }
     }
@@ -268,9 +294,9 @@ export async function proporPlano(
         p.tipo === "negocio"
           ? [p.tipo, p.contato.id, p.funil.id]
           : p.tipo === "tarefa"
-            ? [p.tipo, p.contato.id, p.negocio, p.titulo, p.prazo]
+            ? [p.tipo, p.contato.id, p.negocio, p.titulo, p.prazo, p.responsavel?.id ?? usuario]
             : p.tipo === "tratamento"
-              ? [p.tipo, p.contato.id]
+              ? [p.tipo, p.contato.id, p.campo ?? "display_name"]
               : [p.tipo, p.id],
       ),
     );

@@ -42,7 +42,7 @@ function cenario() {
   const from = vi.fn((nome: keyof typeof tabelas) => tabelas[nome]);
   const ler = (resultados: unknown[] = [recibo]) =>
     conferirTarefasDaEtapa({ from } as never, "org", "evento", "contato", resultados);
-  return { ...tabelas, ler };
+  return { ...tabelas, from, ler };
 }
 it("liga evento, negócio e tarefa pelo recibo, sem devolver identificadores pessoais", async () => {
   const c = cenario();
@@ -103,4 +103,23 @@ it("distingue ausência de vínculo, tarefa invisível e erro de consulta", asyn
   expect(await c.ler()).toEqual({ estado: "negocio_do_evento_sem_vinculo_visivel" });
   c.event_log.data = null;
   expect(await c.ler()).toEqual({ estado: "sem_evento_visivel_de_mudanca_de_etapa" });
+});
+
+it("confere uma tarefa de captação pelo evento de criação, sem pressupor mudança de etapa", async () => {
+  const c = cenario();
+  const resultado = await conferirTarefasDaEtapa(
+    { from: c.from } as never,
+    "org",
+    "evento",
+    "contato",
+    [recibo],
+    "lead.created",
+  );
+  expect(resultado).toMatchObject({
+    origem: "criacao_do_negocio",
+    tarefas: [{ estado: "tarefa_conferida", mesmo_responsavel_do_recibo: true }],
+  });
+  expect(c.event_log.eq).toHaveBeenCalledWith("event_type", "lead.created");
+  expect(c.crm_tasks.eq).toHaveBeenCalledWith("lead_id", "negocio");
+  expect(c.crm_tasks.eq).toHaveBeenCalledWith("contact_id", "contato");
 });

@@ -1,4 +1,5 @@
 import "server-only";
+import { resolverTarefaDaEntrada, ensaiarCaptacao } from "./tarefa-da-entrada";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { hashDoCorpo } from "@/lib/api/idempotency";
@@ -98,6 +99,7 @@ function acaoDaRotina(
   r: Extract<Rotina, { recurso: "automacao" }>,
   fluxo: string | null,
   canal?: Rascunho["canal_saida"],
+  captacao?: Rascunho["captacao"],
 ) {
   const efeito = r.efeito;
   switch (efeito.acao) {
@@ -116,6 +118,7 @@ function acaoDaRotina(
       };
     case "etiquetar":
       return { type: "add_tag", config: { destino: "contato", tags: [efeito.etiqueta] } };
+    case "tarefa_de_entrada":
     case "tarefa":
       return {
         type: "create_task",
@@ -123,7 +126,9 @@ function acaoDaRotina(
           titulo: efeito.titulo,
           vence_em_dias: efeito.vence_em_dias,
           prioridade: "medium",
-          atribuir_a: "dono_do_lead",
+          atribuir_a: captacao?.responsavel
+            ? { usuario_id: captacao.responsavel.id }
+            : "dono_do_lead",
         },
       };
     case "iniciar":
@@ -139,7 +144,20 @@ export function montarRegra(
   fluxo: string | null,
   destino?: Rascunho["destino"],
   canal?: Rascunho["canal_saida"],
+  captacao?: Rascunho["captacao"],
 ) {
+  exigir((r.efeito.acao === "tarefa_de_entrada") === Boolean(captacao), invalido);
+  if (r.efeito.acao === "tarefa_de_entrada") {
+    exigir(
+      captacao &&
+        destino &&
+        !destino.etapa &&
+        r.evento === "lead.created" &&
+        nome(r.efeito.entrada) === nome(captacao.entrada.nome),
+      invalido,
+    );
+    exigir(nome(r.efeito.responsavel ?? "") === nome(captacao.responsavel?.nome ?? ""), invalido);
+  }
   exigir(Boolean(r.recorte) === Boolean(destino), invalido);
   exigir(r.etiqueta || destino, invalido);
   exigir((r.evento === "lead.stage_changed") === Boolean(destino?.etapa), invalido);
@@ -162,7 +180,7 @@ export function montarRegra(
   }
   if (r.efeito.acao === "etiquetar" && r.etiqueta)
     exigir(nome(r.etiqueta) !== nome(r.efeito.etiqueta), invalido);
-  const acao = acaoDaRotina(r, fluxo, canal);
+  const acao = acaoDaRotina(r, fluxo, canal, captacao);
   // Uma instalação que ignore a autorização de primeiro contato não pode salvar essa ação.
   if (primeira) {
     const nativa = actionSchema.safeParse(acao);
@@ -180,7 +198,11 @@ export function montarRegra(
   return createAutomationRuleSchema.parse({
     name: r.nome,
     trigger_event: r.evento,
-    trigger_config: primeira ? { uma_vez_por_contato: true } : {},
+    trigger_config: captacao
+      ? { webhook_source_id: captacao.entrada.id }
+      : primeira
+        ? { uma_vez_por_contato: true }
+        : {},
     conditions: [
       ...(primeira
         ? [
@@ -236,6 +258,8 @@ export function ordenarRotina(
 
 async function conferirSaida(c: ContextoPlano, p: Rascunho) {
   const r = p.conteudo;
+  if (p.captacao || (r.recurso === "automacao" && r.efeito.acao === "tarefa_de_entrada"))
+    igual(await resolverTarefaDaEntrada(c, p), p.captacao);
   if (r.recurso === "automacao" && r.efeito.acao === "primeira_mensagem") {
     const canal = await resolverCanalDeSaida(c, r.efeito.canal);
     exigir(p.canal_saida, invalido);
@@ -341,7 +365,18 @@ export async function verificarRascunho(c: ContextoPlano, p: Rascunho): Promise<
     exigir(!is_active);
     if (r.recorte) igual(await resolverRecorte(c, r.recorte), p.destino);
     await conferirSaida(c, p);
-    igual(campos, montarRegra(r, p.fluxo_id, p.destino, p.canal_saida));
+    igual(campos, montarRegra(r, p.fluxo_id, p.destino, p.canal_saida, p.captacao));
+    if (p.captacao) {
+      const casos = ensaiarCaptacao(campos);
+      exigir(
+        casos?.entrada_correta &&
+          !casos.outra_entrada &&
+          !casos.sem_origem &&
+          !casos.outro_funil &&
+          casos.sem_etiqueta === !r.etiqueta,
+        invalido,
+      );
+    }
     const { conditions } = createAutomationRuleSchema.parse(campos);
     // Testa o filtro RELIDO pelo avaliador nativo. Sem emitir evento nem executar ação.
     exigir(
@@ -456,8 +491,17 @@ export async function proporRotina(
       if (recorte) {
         passo.destino = await resolverRecorte(c, recorte);
       }
-      if (passo.conteudo.recurso === "automacao")
-        montarRegra(passo.conteudo, passo.fluxo_id, passo.destino, passo.canal_saida);
+      if (passo.conteudo.recurso === "automacao") {
+        if (passo.conteudo.efeito.acao === "tarefa_de_entrada")
+          passo.captacao = await resolverTarefaDaEntrada(c, passo);
+        montarRegra(
+          passo.conteudo,
+          passo.fluxo_id,
+          passo.destino,
+          passo.canal_saida,
+          passo.captacao,
+        );
+      }
       if (jaExiste) {
         try {
           passo.versao = (await verificarRascunho(c, passo)).versao;
@@ -517,7 +561,7 @@ export async function criarRascunho(
     if (r.recorte) igual(await resolverRecorte(c, r.recorte), p.destino);
     await conferirSaida(c, p);
     res = await POST(
-      req("automation-rules", montarRegra(r, p.fluxo_id, p.destino, p.canal_saida)),
+      req("automation-rules", montarRegra(r, p.fluxo_id, p.destino, p.canal_saida, p.captacao)),
       {
         params,
         revisao,

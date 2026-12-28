@@ -182,11 +182,9 @@ it("mostra o destinatário e exige um novo clique antes da próxima operação d
     },
   };
   const atualizar = vi.fn();
-  const enviar = vi
-    .mocked(apiClient.post)
-    .mockResolvedValueOnce({
-      data: { ...p, dados: { ...p.dados, conferidos: [{ id: ids[0], versao }] } },
-    });
+  const enviar = vi.mocked(apiClient.post).mockResolvedValueOnce({
+    data: { ...p, dados: { ...p.dados, conferidos: [{ id: ids[0], versao }] } },
+  });
   render(<RevisaoDoPlano revisao={{ plano: p }} ativa contexto="teste" atualizar={atualizar} />);
   expect(screen.getByText(/Cadastrar contato.*Ana/)).toBeTruthy();
   expect(screen.getByText(/Cadastrar contato.*Bia/)).toBeTruthy();
@@ -200,4 +198,135 @@ it("mostra o destinatário e exige um novo clique antes da próxima operação d
     { plano: p, acao: "confirmar" },
     expect.any(Object),
   );
+});
+
+it("não mostra avisos de publicação ou canais quando só se cria o funil", () => {
+  const revisao = plano();
+  revisao.dados.dependencias = { canal: false, credencial: false };
+  revisao.dados.passos = [
+    {
+      tipo: "implantacao",
+      modo: "criar",
+      id: crypto.randomUUID(),
+      anterior: null,
+      fluxo_id: null,
+      materiais: [],
+      destino: null,
+      etapas: [],
+      conteudo: { recurso: "funil", nome: "Ateliê", etapas_abertas: ["Medidas"] },
+    },
+  ];
+  render(
+    <RevisaoDoPlano revisao={{ plano: revisao }} atualizar={vi.fn()} ativa contexto="teste" />,
+  );
+  expect(screen.getByText(/Ateliê/)).toBeTruthy();
+  expect(
+    screen.queryByText(/Antes de publicar|Nenhum canal|Nenhuma credencial|Automações novas/),
+  ).toBeNull();
+});
+
+it("mostra o filtro futuro antes de aceitar a primeira parte", () => {
+  const revisao = plano();
+  revisao.dados.jornada = {
+    objetivo: "Organizar inscrições",
+    partes: [
+      { via: "operacao", resultado: "Lembrar da reunião" },
+      {
+        via: "operacao",
+        resultado: "Abrir matrículas",
+        filtro: { etiqueta: "Bolsa-Integral", dia_do_cadastro: "2026-12-20" },
+      },
+    ],
+    anterior: null,
+    indice: 0,
+  };
+  render(
+    <RevisaoDoPlano revisao={{ plano: revisao }} atualizar={vi.fn()} ativa contexto="teste" />,
+  );
+  expect(screen.getByText(/Bolsa-Integral/).textContent).toContain("2026-12-20");
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("interrompe a sequência autorizada se o recibo contém um aviso", async () => {
+  const um = plano(1);
+  um.dados.conferidos[0]!.avisos = ["Confira o resultado"];
+  post.mockResolvedValueOnce({ data: um });
+  render(<Janela />);
+  clicar("Confirmar plano");
+  await screen.findByText("Confira o resultado");
+  expect(post).toHaveBeenCalledTimes(1);
+});
+it.each([
+  ["conferido", "Conferi os resultados"],
+  ["pendente", "Ainda há outra revisão"],
+  ["rever", "Há um resultado"],
+] as const)("mostra o saldo do pedido %s", (saldo, rotulo) => {
+  render(
+    <RevisaoDoPlano revisao={{ plano: plano(2), saldo }} atualizar={vi.fn()} ativa contexto="a" />,
+  );
+  expect(screen.getByText(new RegExp(rotulo))).toBeTruthy();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("anexa as revisões relacionadas à primeira confirmação, nunca à conferência de resultado incerto", async () => {
+  const outrosIds = [dados.id, crypto.randomUUID()];
+  const grupo = (id: string) => ({
+    ...plano(),
+    dados: { ...dados, id, catalogo: { publico: null }, revisoes_do_pedido: outrosIds },
+  });
+  const primeira = grupo(dados.id),
+    segunda = grupo(outrosIds[1]!);
+  function Pedido() {
+    const [revisao, atualizar] = useState<Revisao>({ plano: primeira });
+    return (
+      <RevisaoDoPlano
+        ativa
+        contexto="a"
+        revisao={revisao}
+        relacionadas={[{ plano: segunda }]}
+        atualizar={atualizar}
+      />
+    );
+  }
+  render(<Pedido />);
+  expect(screen.getByText(/as outras revisões ficam salvas/)).toBeTruthy();
+  post.mockRejectedValueOnce(Error("sem rede")).mockResolvedValueOnce({ data: plano(1) });
+  clicar("Confirmar plano");
+  await screen.findByRole("alert");
+  clicar("Conferir sem repetir");
+  await screen.findByText("Passos conferidos · 1/2");
+  expect(post.mock.calls.map((call) => call[1])).toEqual([
+    { plano: primeira, acao: "confirmar", outras: [segunda] },
+    { plano: primeira, acao: "conferir" },
+  ]);
+});
+
+it("avisa quando o conjunto ultrapassa o teto em bytes e envia só o plano escolhido", async () => {
+  const id = crypto.randomUUID(),
+    comum = { ...dados, catalogo: { publico: null }, revisoes_do_pedido: [dados.id, id] };
+  const primeira = { ...plano(), dados: comum };
+  const outra = {
+    ...plano(),
+    dados: {
+      ...comum,
+      id,
+      passos: Array.from({ length: 12 }, () => ({ ...dados.passos[0]!, titulo: "á".repeat(2600) })),
+    },
+  };
+  const atualizar = vi.fn();
+  render(
+    <RevisaoDoPlano
+      ativa
+      contexto="a"
+      revisao={{ plano: primeira }}
+      relacionadas={[{ plano: outra }]}
+      atualizar={atualizar}
+    />,
+  );
+  expect(screen.getByText(/Cada revisão será salva separadamente/)).toBeTruthy();
+  post.mockResolvedValueOnce({ data: plano(1) });
+  await act(async () => {
+    clicar("Confirmar plano");
+  });
+  expect(post.mock.calls[0]?.[1]).toEqual({ plano: primeira, acao: "confirmar" });
 });

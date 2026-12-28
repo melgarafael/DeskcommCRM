@@ -23,21 +23,39 @@ import type {
 } from "./responsavel-do-negocio-schema";
 
 async function preparar(c: ContextoPlano, pedido: z.infer<typeof pedidoResponsavelDoNegocio>) {
-  const { responsavel, ...alvo } = pedido;
+  const { responsavel, substituir, ...alvo } = pedido;
   const { x, diagnostico } = await examinarNegocio(c, alvo);
-  if (x.status !== "open" || x.owner_user_id || x.owner_agent_id)
+  if (
+    x.status !== "open" ||
+    x.owner_agent_id ||
+    (x.owner_user_id && (alvo.regra || !substituir)) ||
+    (!x.owner_user_id && substituir)
+  )
     throw new Impedimento("Escolha um negócio aberto que ainda não tenha responsável.");
   if (alvo.regra && !diagnostico)
     throw new Impedimento(
       "O histórico não confirma essa correção. Confira o evento e a atribuição da regra.",
     );
+  const equipe = await membrosDaEquipe(c);
+  const anterior = substituir
+    ? unico(
+        equipe.filter(
+          (m) =>
+            m.full_name?.trim().localeCompare(substituir, "pt-BR", { sensitivity: "accent" }) === 0,
+        ),
+        "Confirme o nome do vendedor atual.",
+      )
+    : null;
+  if (anterior && anterior.user_id !== x.owner_user_id) throw new Impedimento(mudou);
   const pessoa = unico(
-    (await membrosDaEquipe(c)).filter(
+    equipe.filter(
       (m) =>
         m.full_name?.trim().localeCompare(responsavel, "pt-BR", { sensitivity: "accent" }) === 0,
     ),
     "Escolha uma única pessoa ativa da equipe pelo nome.",
   );
+  if (anterior?.user_id === pessoa.user_id)
+    throw new Impedimento("A pessoa já é responsável por este negócio.");
   await semDisparo(c, ["lead.assigned", "lead.updated"]);
   return {
     alvo,
@@ -48,6 +66,7 @@ async function preparar(c: ContextoPlano, pedido: z.infer<typeof pedidoResponsav
     funil: x.pipeline_id,
     etapa: x.stage_id,
     versao: x.updated_at,
+    ...(anterior ? { anterior: { id: anterior.user_id, nome: anterior.full_name! } } : {}),
     usuario: pessoa.user_id,
     nome: pessoa.full_name!,
     diagnostico,
@@ -77,9 +96,11 @@ export async function proporResponsavelDoNegocio(
   });
 }
 export async function revisarResponsavelDoNegocio(c: ContextoPlano, p: PassoResponsavelDoNegocio) {
-  const atual = await preparar(c, { ...p.alvo, responsavel: p.nome });
+  const atual = await preparar(c, { ...p.alvo, responsavel: p.nome, substituir: p.anterior?.nome });
   if (
     atual.id !== p.id ||
+    atual.anterior?.id !== p.anterior?.id ||
+    atual.anterior?.nome !== p.anterior?.nome ||
     atual.titulo !== p.titulo ||
     atual.pessoa !== p.pessoa ||
     atual.fichaId !== p.fichaId ||
@@ -114,7 +135,15 @@ export async function atribuirResponsavel(
       },
       p.id,
       { owner_user_id: p.usuario },
-      { revisaoSemDono: { versao: p.versao, contato: p.fichaId, etapa: p.etapa, funil: p.funil } },
+      {
+        revisaoSemDono: {
+          versao: p.versao,
+          contato: p.fichaId,
+          etapa: p.etapa,
+          funil: p.funil,
+          ...(p.anterior ? { vendedorAnterior: p.anterior.id } : {}),
+        },
+      },
     );
   } catch (e) {
     if (e instanceof ApiError && [403, 404, 409, 422].includes(e.status))
@@ -125,6 +154,8 @@ export async function atribuirResponsavel(
 export async function conferirResponsavelDoNegocio(c: ContextoPlano, p: PassoResponsavelDoNegocio) {
   const x = await localizarNegocio(c, { id: p.id });
   if (
+    x.stage_id !== p.etapa ||
+    x.status !== "open" ||
     x.contact_id !== p.fichaId ||
     x.pipeline_id !== p.funil ||
     x.owner_user_id !== p.usuario ||

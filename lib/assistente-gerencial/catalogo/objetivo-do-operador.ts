@@ -1,4 +1,6 @@
 import "server-only";
+import { pedidoDeMeta } from "./gestao-da-empresa-schema";
+import { pedidosDeOperacao } from "./operacao-revisada-schema";
 import type { FontesDaOportunidade } from "./oportunidade-do-operador";
 import { montarProposta, propostaDoCatalogo, type ProdutosConsultados } from "./venda-do-operador";
 import type { TarefasConsultadas } from "./tarefas-da-equipe";
@@ -49,6 +51,13 @@ export const pedidoComposto = z.strictObject({
   cadastros: z.array(cadastroComercial).max(8).nullable(),
   atendimentos: z.array(pedidoDeRepasse).max(8).nullable(),
 });
+// O modelo entrega todos os públicos na mesma chamada. Os planos já assinados
+// continuam usando a seleção individual de cada revisão.
+export const objetivoPorGrupos = pedidoComposto.omit({ comercial: true }).extend({
+  metas: z.array(pedidoDeMeta).min(1).max(8).nullable().optional(),
+  operacoes: pedidosDeOperacao.shape.acoes.nullable().optional(),
+  grupos_comerciais: z.array(pedidoComposto.shape.comercial.unwrap()).max(8).nullable(),
+});
 const grande =
   "O pedido ultrapassa o limite de uma revisão. Reduza o público ou separe os objetivos.";
 function blocos<T>(itens: T[], tamanho: number) {
@@ -77,12 +86,28 @@ function alvoDoAjuste(p: Plano["dados"]["passos"][number]) {
         p.vaga.selecao.data,
         p.vaga.hora,
       ].join("/");
+    case "negocio":
+      return p.existente ? "responsavel_do_negocio/" + p.existente.id : undefined;
+    case "configurar_atendimento":
+      return "canal" in p.efeito
+        ? "canal/" + p.id
+        : "resposta/" + p.efeito.escopo + "/" + normal(p.efeito.titulo);
+    case "operacao_revisada":
+      if (p.efeito.acao === "criar_entrada") return "entrada-nova/" + normal(p.efeito.nome);
+      return (
+        (p.efeito.acao === "editar_negocio" ? "responsavel_do_negocio" : "entrada") + "/" + p.id
+      );
     case "desfecho":
       return "conversa/" + p.id;
     case "sugerir_campo":
       return p.tipo + "/" + p.negocio + "/" + p.campo;
+    case "meta_mensal":
+      return [p.tipo, p.mes, p.indicador, p.funil].join("/");
     case "diagnostico_comercial":
     case "editar_tarefa":
+    case "etapa_do_funil":
+    case "versao_do_agente":
+    case "responsavel_do_negocio":
     case "editar_setor":
     case "responsavel_do_tipo":
     case "acao_campanha":
@@ -94,8 +119,15 @@ function alvoDoAjuste(p: Plano["dados"]["passos"][number]) {
 
 export function incluirAjustesRevisados(base: Plano[], ajustes: Plano[], objetivo?: string) {
   const grupos = [...base];
+  const atalhos = new Set<string>();
   const alvos = new Set(base.flatMap((g) => g.dados.passos.map(alvoDoAjuste)).filter(Boolean));
   const independente = (p: Plano["dados"]["passos"][number]) =>
+    p.tipo === "meta_mensal" ||
+    p.tipo === "configurar_atendimento" ||
+    p.tipo === "operacao_revisada" ||
+    p.tipo === "etapa_do_funil" ||
+    p.tipo === "versao_do_agente" ||
+    p.tipo === "responsavel_do_negocio" ||
     p.tipo === "acao_campanha" ||
     p.tipo === "compromisso" ||
     p.tipo === "operacao_ia" ||
@@ -106,6 +138,18 @@ export function incluirAjustesRevisados(base: Plano[], ajustes: Plano[], objetiv
     p.tipo === "desfecho";
   for (const revisao of ajustes) {
     for (const passo of revisao.dados.passos) {
+      if (
+        passo.tipo === "configurar_atendimento" &&
+        passo.efeito.acao === "criar_resposta" &&
+        passo.efeito.atalho
+      ) {
+        const atalho = normal(passo.efeito.atalho);
+        if (atalhos.has(atalho))
+          throw new Impedimento(
+            "Duas respostas usam o mesmo atalho. Escolha um atalho para cada resposta.",
+          );
+        atalhos.add(atalho);
+      }
       const alvo = alvoDoAjuste(passo);
       if (!alvo || alvos.has(alvo)) throw new Impedimento("Há passos repetidos. Revise o pedido.");
       alvos.add(alvo);
@@ -139,7 +183,10 @@ export async function prepararObjetivo(
   c: ContextoPlano,
   caminho: string,
   fuso: string | undefined,
-  pedido: Omit<z.infer<typeof pedidoComposto>, "atendimentos" | "cadastros"> & {
+  pedido: Omit<z.infer<typeof pedidoComposto>, "atendimentos" | "cadastros" | "comercial"> & {
+    comercial:
+      | z.infer<typeof pedidoComposto>["comercial"]
+      | z.infer<typeof objetivoPorGrupos>["grupos_comerciais"];
     cadastros?: z.infer<typeof pedidoComposto>["cadastros"];
     atendimentos?: z.infer<typeof pedidoComposto>["atendimentos"];
   },
@@ -151,6 +198,11 @@ export async function prepararObjetivo(
   const cadastros = [...(pedido.cadastros ?? []), ...propostas.map((p) => p.cadastro)];
   if (cadastros.length > 8) throw new Impedimento("Revise até oito cadastros por vez.");
   const autorizadas = new Set((await catalogoDoOperador(c)).map((o) => o.id));
+  const comerciais = Array.isArray(pedido.comercial)
+    ? pedido.comercial
+    : pedido.comercial
+      ? [pedido.comercial]
+      : [];
   const necessarias: Operacao[] = [
     ...(pedido.configuracoes_ia ?? []).map((q) => q.tipo),
     ...(pedido.ajustes ?? []).map(operacaoDoAjuste),
@@ -158,10 +210,12 @@ export async function prepararObjetivo(
     ...(cadastros.some((q) => q.tipo === "proposta" && q.itens.some((i) => i.codigo_produto))
       ? ["produto" as const]
       : []),
-    ...(pedido.comercial?.passos.map((p) => p.tipo) ?? []),
+    ...comerciais.flatMap((g) =>
+      g.passos.map((p) => (p.tipo === "usar_negocio" ? "negocio" : p.tipo)),
+    ),
   ];
-  if (pedido.comercial?.publico.por === "pessoas") necessarias.push("ficha");
-  if (pedido.comercial?.passos.some((p) => p.tipo === "negocio" && p.mover_se_aberto))
+  if (comerciais.some((g) => g.publico.por === "pessoas")) necessarias.push("ficha");
+  if (comerciais.some((g) => g.passos.some((p) => p.tipo === "negocio" && p.mover_se_aberto)))
     necessarias.push("mover_negocio");
   for (const atendimento of pedido.atendimentos ?? []) {
     if (atendimento.atendente) necessarias.push("repasse");
@@ -171,11 +225,22 @@ export async function prepararObjetivo(
   if (!necessarias.length || necessarias.some((o) => !autorizadas.has(o)))
     throw new Impedimento("Sem permissão para esta operação.");
   let grupos: Plano[] = [];
-  const comercial = pedido.comercial;
-  if (comercial) {
+  const pessoasRevisadas = new Set<string>();
+  const identificadores = new Set<string>();
+  for (const comercial of comerciais) {
     if (!fuso) throw new Impedimento("Informe os contatos e confira o fuso da aba.");
     const publico = comercial.publico;
     const porFicha = publico.por === "pessoas";
+    for (const op of comercial.passos) {
+      if (op.tipo !== "tratamento" || !op.campo || op.campo === "display_name") continue;
+      if (!(
+        (publico.por === "nomes" && publico.nomes.length === 1) ||
+        (publico.por === "cadastro" && op.campo !== "email")
+      ))
+        throw new Impedimento(
+          "Para alterar telefone ou e-mail, use um único contato pelo nome exato. Em caso de homônimos, altere o e-mail pela ficha.",
+        );
+    }
     if (!porFicha && !comercial.passos.length)
       throw new Impedimento("O que deseja fazer com os contatos?");
     const maximo = Math.min(4, Math.floor(12 / (comercial.passos.length + Number(porFicha))));
@@ -192,9 +257,7 @@ export async function prepararObjetivo(
                 (await selecionar(c, publico, fuso, 24)).map((p) => p.id),
                 maximo,
               ).map((selecionados) => ({ ...publico, selecionados }));
-    if (publicos.length > 8) throw new Impedimento(grande);
-    const pessoasRevisadas = new Set<string>();
-    const identificadores = new Set<string>();
+    if (grupos.length + publicos.length > 8) throw new Impedimento(grande);
     for (const publico of publicos) {
       const fichas: Ficha[] = [];
       if (publico.por === "pessoas") {
@@ -216,7 +279,9 @@ export async function prepararObjetivo(
       });
       if (!r.plano) throw new Impedimento(r.erro);
       const pessoasDoGrupo = new Set(
-        r.plano.dados.passos.flatMap((p) => ("contato" in p ? [p.contato.id] : [])),
+        r.plano.dados.passos.flatMap((p) =>
+          "contato" in p ? [p.contato.id] : p.tipo === "ficha" ? [p.id] : [],
+        ),
       );
       for (const id of pessoasDoGrupo) {
         if (pessoasRevisadas.has(id))

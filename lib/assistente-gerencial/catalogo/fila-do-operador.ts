@@ -1,4 +1,5 @@
 import "server-only";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { GET as equipe } from "@/app/api/v1/team/assignable/route";
@@ -111,7 +112,7 @@ export async function consultarFila(c: ContextoPlano, q: z.infer<typeof consulta
       casos: data.slice(0, 20).map((row) => ({
         caso: row.id,
         conversa: row.conversation_id,
-        pessoa: row.conversa.contacts.name || row.conversa.contacts.display_name,
+        pessoa: nomeDoContato(row.conversa.contacts),
         assunto: row.title,
         motivo_registrado: row.blocker,
         aguarda: row.status === "awaiting_human" ? "equipe" : "cliente",
@@ -191,7 +192,7 @@ export async function consultarFila(c: ContextoPlano, q: z.infer<typeof consulta
     selecionada: alvo
       ? {
           conversa: alvo.id,
-          pessoa: alvo.contacts.name || alvo.contacts.display_name,
+          pessoa: nomeDoContato(alvo.contacts),
           situacao: alvo.status,
           canal: alvo.channel,
         }
@@ -199,7 +200,7 @@ export async function consultarFila(c: ContextoPlano, q: z.infer<typeof consulta
     parcial: grupos.some((g) => g.length === 101) || aguardando.length > 20,
     aguardando: aguardando.slice(0, 20).map((row) => ({
       conversa: row.id,
-      pessoa: row.contacts.name || row.contacts.display_name,
+      pessoa: nomeDoContato(row.contacts),
       canal: row.channel,
       responsavel: row.assigned_to_user_name,
       tem_responsavel: !!row.assigned_to_user_id,

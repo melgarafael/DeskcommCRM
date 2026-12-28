@@ -6,7 +6,10 @@ export const alvoDoNegocio = z.strictObject({
   pessoa: nome.nullable(),
   regra: nome.nullable(),
 });
-export const pedidoResponsavelDoNegocio = alvoDoNegocio.extend({ responsavel: nome });
+export const pedidoResponsavelDoNegocio = alvoDoNegocio.extend({
+  responsavel: nome,
+  substituir: nome.nullable().optional(),
+});
 export const passoResponsavelDoNegocio = z.strictObject({
   tipo: z.literal("responsavel_do_negocio"),
   id: z.uuid(),
@@ -17,6 +20,7 @@ export const passoResponsavelDoNegocio = z.strictObject({
   versao: z.string(),
   titulo: nome,
   pessoa: nome,
+  anterior: z.strictObject({ id: z.uuid(), nome }).optional(),
   usuario: z.uuid(),
   nome,
   alvo: alvoDoNegocio,

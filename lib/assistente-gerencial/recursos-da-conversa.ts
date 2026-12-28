@@ -4,6 +4,7 @@ import { toolSearch, type ToolSet } from "ai";
 // com outra aba ou pessoa: cada definição fecha sobre a sessão que a criou.
 const imediatas = new Set([
   "perguntar_ao_operador",
+  "organizar_objetivo",
   "consultar_manual",
   "consultar_implantacao",
   "rastrear_atendimento",

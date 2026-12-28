@@ -61,6 +61,8 @@ export type AtribuicaoDaTarefa =
   | { exato: string | null };
 
 export interface PedidoDeTarefa {
+  /** Identidade estável da criação avulsa na fila, calculada pelo executor. */
+  idDaAcao?: string;
   organizationId: string;
   /** Título com placeholders `{{lead.title}}` e `{{contact.name}}`. */
   titulo: string;
@@ -156,7 +158,7 @@ export type ResultadoDaTarefa =
    * (#5357): o id devolvido é o da PENDENTE nos dois casos, e quem chama (a
    * ação de automação) precisa poder dizer isso no `detail` sem adivinhar.
    */
-  | { ok: true; tarefa_id: string; assigned_to: string | null; anexada?: boolean }
+  | { ok: true; tarefa_id: string; assigned_to: string | null; anexada?: boolean; recuperada?: boolean }
   | {
       ok: false;
       /**
@@ -332,16 +334,19 @@ async function inserirTarefa(
   pedido: PedidoDeTarefa,
   campos: CamposDaTarefaNova,
 ): Promise<{ id: string } | null> {
+  const avulsa = pedido.idDaAcao;
+  const conflito = avulsa
+    ? "(id)"
+    : "(recurrence_source_id, due_date) where recurrence_source_id is not null and due_date is not null";
   const criadas = await db.query<{ id: string }>(
     `insert into crm_tasks
        (organization_id, title, description, due_date, priority, status,
         lead_id, contact_id, demanda_id, assigned_to, created_by,
         plan_id, plan_step, prazo_campo, prazo_dias, prazo_motivo,
-        recurrence_source_id, source_kind, followup_enrollment_id, followup_node_id)
+        recurrence_source_id, source_kind, followup_enrollment_id, followup_node_id${avulsa ? ", id" : ""})
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-             $18, $19, $20)
-     on conflict (recurrence_source_id, due_date)
-       where recurrence_source_id is not null and due_date is not null
+             $18, $19, $20${avulsa ? ", $21" : ""})
+     on conflict ${conflito}
      do nothing
      returning id`,
     [
@@ -365,6 +370,7 @@ async function inserirTarefa(
       pedido.sourceKind ?? null,
       pedido.followupEnrollmentId ?? null,
       pedido.followupNodeId ?? null,
+      ...(avulsa ? [avulsa] : []),
     ],
   );
   return criadas[0] ?? null;
@@ -573,6 +579,19 @@ export async function criarTarefaInterna(
       // `RETURNING id` devolve exatamente a linha inserida; se o driver não
       // devolveu nada, ou o INSERT não aconteceu ou o índice único barrou a
       // duplicata. A segunda leitura é a que decide qual dos dois foi.
+      if (!criada && pedido.idDaAcao) {
+        // Leitura separada para enxergar o vencedor de um INSERT concorrente.
+        // Uma tarefa editada ou transferida não comprova a atribuição original.
+        const anterior = await db.queryOne<{ id: string }>(
+          `select id from crm_tasks
+           where organization_id = $1 and id = $2
+             and lead_id is not distinct from $3 and contact_id is not distinct from $4
+             and assigned_to is not distinct from $5 and title = $6`,
+          [pedido.organizationId, pedido.idDaAcao, lead?.id ?? null, contactId, assignedTo, titulo],
+        );
+        if (!anterior) return { ok: false, codigo: "falha" };
+        return { ok: true, tarefa_id: anterior.id, assigned_to: assignedTo, recuperada: true };
+      }
       if (!criada) {
         return pedido.recurrenceSourceId
           ? { ok: false, codigo: "ja_existe" }

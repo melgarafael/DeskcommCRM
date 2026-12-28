@@ -90,6 +90,14 @@ const entradaSchema = z
     // Preenchido = meta daquele funil (#4796). Nunca junto com vendedor.
     pipeline_id: z.string().uuid().nullish(),
     alvo: z.number().int().min(1),
+    // Revisão opcional para o assistente. O formulário mantém seu fluxo de correção.
+    revisao: z
+      .strictObject({
+        empresa: z.uuid(),
+        usuario: z.uuid(),
+        anterior: z.strictObject({ id: z.uuid(), alvo: z.number(), updated_at: z.string() }).nullable(),
+      })
+      .optional(),
   })
   .superRefine((valor, ctx) => {
     if (valor.vendedor_id && valor.pipeline_id) {
@@ -136,6 +144,9 @@ export async function definirMetaMensal(
 
   const supabase = await createClient();
   const orgId = activeOrg.orgId;
+  const revisao = parsed.data.revisao;
+  if (revisao && (revisao.empresa !== orgId || revisao.usuario !== authUser.id))
+    return { ok: false, error: "forbidden_tenant" };
   const { periodo, indicador, alvo } = parsed.data;
   const vendedorId = parsed.data.vendedor_id ?? null;
   const pipelineId = parsed.data.pipeline_id ?? null;
@@ -198,7 +209,30 @@ export async function definirMetaMensal(
   // criar na corrida do índice) — é ela que o audit conta.
   let corrigida = existente as { id: string; alvo?: number } | null;
 
-  if (existente) {
+  if (revisao && (revisao.anterior?.id !== corrigida?.id || revisao.anterior?.alvo !== corrigida?.alvo))
+    return { ok: false, error: "validation_failed" };
+
+  if (existente && revisao?.anterior) {
+    // A comparação também ocorre na escrita, inclusive se a meta mudou após a leitura.
+    const gravacao = supabase
+      .from("crm_metas")
+      .update({ alvo, updated_at: new Date().toISOString() })
+      .eq("organization_id", orgId)
+      .eq("id", revisao.anterior.id)
+      .eq("updated_at", revisao.anterior.updated_at)
+      .eq("alvo", revisao.anterior.alvo)
+      .eq("periodo", primeiroDia)
+      .eq("indicador", indicador)
+      .is("vendedor_id", null);
+    const { data, error } = await (pipelineId
+      ? gravacao.eq("pipeline_id", pipelineId)
+      : gravacao.is("pipeline_id", null)
+    )
+      .select("id")
+      .maybeSingle();
+    if (error) return { ok: false, error: "erro_ao_gravar" };
+    if (!data) return { ok: false, error: "validation_failed" };
+  } else if (existente) {
     const { error } = await supabase
       .from("crm_metas")
       .update({ alvo, updated_at: new Date().toISOString() })
@@ -219,6 +253,7 @@ export async function definirMetaMensal(
     // duas leram "não existe", e o índice único barra a segunda. Ela não é um
     // erro de quem salvou — é a correção da meta que acabou de nascer.
     if (error && (error as { code?: string }).code === "23505") {
+      if (revisao) return { ok: false, error: "validation_failed" };
       const { data: nascida, error: erroReleitura } = await lerMeta();
       if (erroReleitura || !nascida) {
         return { ok: false, error: "erro_ao_gravar", details: erroReleitura?.message ?? error.message };

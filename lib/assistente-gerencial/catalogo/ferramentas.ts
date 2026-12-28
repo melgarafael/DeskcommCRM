@@ -1,12 +1,23 @@
 import { consultaModulo, consultarModulo, tituloDaConsulta } from "./modulos-do-operador";
 import type { ReferenciasExternas } from "./fonte-do-operador";
 import { Impedimento } from "../preparar-plano";
-import { consultaDeTratamento, consultarTratamento } from "./tratamento-do-contato";
+import { pedidoEtapa, pedidoVersao } from "./mudancas-schema";
+import { proporMudanca } from "./mudancas";
+import {
+  consultaDeTratamento,
+  consultarTratamento,
+  validarCorrecao,
+} from "./tratamento-do-contato";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { tool } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { catalogoDoOperador } from "./catalogo-do-operador";
-import { incluirAjustesRevisados, pedidoComposto, prepararObjetivo } from "./objetivo-do-operador";
+import { reunirGrupos } from "./grupos-do-objetivo";
+import {
+  incluirAjustesRevisados,
+  objetivoPorGrupos,
+  prepararObjetivo,
+} from "./objetivo-do-operador";
 import { proporAcaoCampanha } from "./acao-de-campanha";
 import { proporSetor } from "./setor-da-equipe";
 import { consultarIntegracaoClinica } from "./leituras-da-clinica";
@@ -15,8 +26,11 @@ import { proporAmigo } from "./alteracao-amigo";
 import { consultaClinica, pedidoClinico, leiturasDaClinica, pedidoAmigo } from "./clinica-schema";
 import { consultarClinica, indisponivel, type VagasClinicas } from "./agenda-clinica";
 import { proporConsulta } from "./reserva-clinica";
+import { proporOperacoes } from "./operacao-revisada";
+import { pedidosDeOperacao } from "./operacao-revisada-schema";
 import { consultarGestao, nomesDaGestao } from "./gestao-da-empresa";
-import { leituraDeGestao, pedidoDeSetor } from "./gestao-da-empresa-schema";
+import { proporMeta } from "./meta-mensal";
+import { leituraDeGestao, pedidoDeMeta, pedidoDeSetor } from "./gestao-da-empresa-schema";
 import { proporResponsavel } from "./responsavel-da-agenda";
 import { consultarConfiguracao } from "./configuracao-de-ia";
 import { alvoDoNegocio, pedidoResponsavelDoNegocio } from "./responsavel-do-negocio-schema";
@@ -85,8 +99,8 @@ export function ferramentasDaConta({
   const contextoDoRascunho = async () => ({ org, usuario, requestId, db: await createClient() });
   let visiveis: ReturnType<typeof destinos> | undefined;
   let pedidosDePlano = 0;
-  const ajustesAvulsos = new Map<number, Plano>();
-  const objetivosPreparados: Plano[][] = [];
+  const ajustesAvulsos = new Map<number, Plano | Plano[]>();
+  const objetivosPreparados = new Map<number, Plano[]>();
   function registrarImpedimento(estado: string, motivo: string, fonte = "agenda_e_canais") {
     const resultado = { estado, motivo };
     fontes.add(fonte);
@@ -116,7 +130,7 @@ export function ferramentasDaConta({
   const ferramentas = {
     consultar_clinica: tool({
       description:
-        "Confere configuração, catálogo, convênios, profissionais, calendário, cadastro, médicos do paciente, consultas e horários livres. Não reserva. Use null nos filtros de catálogo desconhecidos.",
+        "Agenda geral e aniversariantes do Amigo são exclusivos de pessoas. Confere configuração, catálogo, convênios, profissionais, calendário, cadastro, médicos do paciente, consultas e horários livres. Não reserva. Use null nos filtros de catálogo desconhecidos.",
       inputSchema: z.strictObject({
         pedido: z.discriminatedUnion("acao", [...consultaClinica.options, ...leiturasDaClinica]),
       }),
@@ -170,7 +184,7 @@ export function ferramentasDaConta({
     }),
     consultar_gestao_da_empresa: tool({
       description:
-        "Consulta contagem de negócios, previsão de vendas, totais do Radar, membros e convites da equipe, pedidos de privacidade em aberto, contatos novos por anúncio de primeiro toque no intervalo de datas inclusivas da empresa, setores da equipe, situação da conexão Nuvemshop ou recursos opcionais pelo nome. Retorna o recorte da tela.",
+        "Para uso e gastos do assistente nos últimos 30 dias use consumo_assistente. Informe chamadas sem preço, nunca trate custo ausente como zero ou parcial como total. Consulta metas (mes YYYY-MM, destino com escopo empresa ou funil com nome), realizado e saldo sem somar escopos, módulos da empresa (modulos, busca null para listar), conversão por funil e período (de e ate inclusivos ou ambos null), versões de agente e diferenças da publicada (numero null para a mais recente), contagem de negócios, previsão de vendas, totais do Radar, membros e convites da equipe, pedidos de privacidade em aberto, contatos novos por anúncio de primeiro toque no intervalo de datas inclusivas da empresa, setores da equipe, situação da conexão Nuvemshop ou recursos opcionais pelo nome. Retorna o recorte da tela.",
       inputSchema: z.strictObject({ pedido: leituraDeGestao }),
       execute: async ({ pedido }) => {
         try {
@@ -199,7 +213,7 @@ export function ferramentasDaConta({
     }),
     consultar_agenda_e_canais: tool({
       description:
-        "Com agenda_contato lista os compromissos da pessoa por até sete dias. Com agenda_profissional consulta as vagas do tipo pelo nome e pelo responsável solicitado. Consulta o compromisso pelo título e início atual opcional, o tipo de agendamento com seu responsável padrão, a grade livre em até sete dias, a conexão de calendário da própria conta, a conexão de canal por nome ou as últimas chamadas SIP. Releia após autorização pessoal.",
+        "Com agenda_contato lista os compromissos da pessoa por até sete dias. Com agenda_profissional consulta as vagas do tipo pelo nome e pelo responsável solicitado. Consulta o compromisso pelo título e início atual opcional, o tipo de agendamento com seu responsável padrão, a grade livre em até sete dias, a conexão de calendário da própria conta, a conexão de canal por nome ou as últimas chamadas SIP. Releia após autorização pessoal. Se a pessoa pediu para mudar a data ou hora de um compromisso existente, use revisar_compromisso com a ação remarcar. Não pare na consulta da vaga.",
       inputSchema: z.strictObject({ pedido: leituraAgenda }),
       execute: async ({ pedido }) => {
         try {
@@ -339,7 +353,7 @@ export function ferramentasDaConta({
     }),
     consultar_operacao_ia: tool({
       description:
-        "Confere canais, formulários, regras e disparos, melhorias, materiais, acervo por agente, acompanhamentos publicados e retornos de uma ficha.",
+        "Consulta respostas_rapidas por título exato (null lista) e escopo, avisos_do_aparelho pelo nome do canal com exemplo ou null, canais, entradas, destino_entrada por nome exato (funil e etapa da captação), formulários, regras e disparos, melhorias, materiais, acervo por agente, acompanhamentos publicados e retornos de uma ficha.",
       inputSchema: z.strictObject({ consulta: consultaOperacao }),
       execute: async ({ consulta }) => {
         try {
@@ -353,15 +367,17 @@ export function ferramentasDaConta({
           );
           referencia({
             nome:
-              tela === "/app/webhooks"
-                ? "Webhooks"
-                : tela === "/app/connections"
-                  ? "Conexões"
-                  : tela === "/app/ai/evolution"
-                    ? "Evolução da IA"
-                    : tela === "/app/ai/followups"
-                      ? "Follow-ups"
-                      : "Conhecimento",
+              tela === "/app/templates"
+                ? "Respostas rápidas"
+                : tela === "/app/webhooks"
+                  ? "Webhooks"
+                  : tela === "/app/connections"
+                    ? "Conexões"
+                    : tela === "/app/ai/evolution"
+                      ? "Evolução da IA"
+                      : tela === "/app/ai/followups"
+                        ? "Follow-ups"
+                        : "Conhecimento",
             href: tela,
           });
           fontes.add("configuracao_de_ia");
@@ -379,7 +395,7 @@ export function ferramentasDaConta({
     }),
     consultar_atendimento: tool({
       description:
-        "Consulta conversas, histórico, casos, fila, equipe disponível e respostas rápidas sem enviar mensagens.",
+        "Para diagnosticar quais ferramentas da IA falharam ou foram bloqueadas use turnos_da_ia com conversa selecionada ou previamente consultada. Consulta conversas, histórico, casos, fila, equipe disponível e respostas rápidas sem enviar mensagens.",
       inputSchema: z.strictObject({ consulta: consultaAtendimento }),
       execute: async ({ consulta }) => {
         try {
@@ -509,7 +525,7 @@ export function ferramentasDaConta({
     }),
     consultar_comercial: tool({
       description:
-        "Consulta registros comerciais visíveis. Nome exato ou null para amostra. Em uma campanha identificada lê os recibos registrados.",
+        "Consulta registros comerciais visíveis. Para achar um negócio aberto pelo nome da pessoa use area negocios_do_contato. negocios busca pelo título do cartão. Nome exato ou null para amostra. Em uma campanha identificada lê os recibos registrados.",
       inputSchema: pedidoConsultaComercial,
       execute: async (pedido) => {
         let resultado;
@@ -744,6 +760,23 @@ export function ferramentasDaConta({
               }
             },
           }),
+          revisar_meta_mensal: tool({
+            description:
+              "Só com pedido explícito de gravar ou corrigir uma meta mensal. Mês YYYY-MM. Destino empresa ou funil pelo nome exato. Nunca converta meta individual em coletiva. vendas_ganhas usa quantidade inteira e moeda null. valor_vendido usa alvo em centavos e moeda ISO da empresa. Pergunte se faltar mês, indicador ou escopo. Uma chamada por meta. Não grava.",
+            inputSchema: pedidoDeMeta,
+            execute: async (pedido) => {
+              const ordem = ++pedidosDePlano;
+              try {
+                const plano = await proporMeta(await contextoDoRascunho(), pedido);
+                ajustesAvulsos.set(ordem, plano);
+                fontes.add("gestao_da_empresa");
+                return { estado: "aguardando_confirmacao" };
+              } catch (e) {
+                if (!(e instanceof Impedimento)) throw e;
+                return registrarImpedimento("revisao_indisponivel", e.message, "gestao_da_empresa");
+              }
+            },
+          }),
           revisar_setor_da_equipe: tool({
             description:
               "Prepara mudança de nome ou descrição de um setor existente da equipe. Valor nulo em descrição significa apagar o texto e deve ter sido pedido.",
@@ -781,14 +814,75 @@ export function ferramentasDaConta({
               }
             },
           }),
+          revisar_operacao: tool({
+            description:
+              "Revisa alterações independentes. Respostas rápidas são textos da Inbox, sem envio. Para editar consulte antes por título exato e escopo, use null nos campos preservados. Pergunte se é pessoal ou da equipe se faltar. Para incluir ou remover uma exceção de pausa consulte avisos_do_aparelho com o trecho literal enviado pelo usuário e o canal. Para criar_entrada ou redirecionar_entrada, informe nome da entrada, funil e etapa existentes. Consulte destino_entrada antes de redirecionar e use a referência entrada. A criação e a troca deixam a captação pausada. Não peça segredos. Para pausar ou reativar captação use nome e entrada de consultar_operacao_ia (fonte entradas). Para editar negócio aberto consulte consultar_rotina_do_negocio com os mesmos negocio, pessoa e regra null. Valor único em centavos na moeda consultada, fechamento previsto AAAA-MM-DD. Preencha com null cada campo a preservar. Agrupe os campos do mesmo negócio em uma ação.",
+            inputSchema: pedidosDeOperacao,
+            execute: async ({ acoes }) => {
+              const ordem = ++pedidosDePlano;
+              try {
+                const planos = await proporOperacoes(
+                  await contextoDoRascunho(),
+                  acoes,
+                  fontesDaOperacao.entradas,
+                  negociosConsultados,
+                  fontesDaOperacao.atendimento,
+                  ultimaMensagem,
+                );
+                ajustesAvulsos.set(ordem, planos);
+                fontes.add("operacoes_da_conta");
+                return { estado: "aguardando_confirmacao", quantidade: planos.length };
+              } catch (e) {
+                if (!(e instanceof Impedimento)) throw e;
+                pedir(e.message);
+                return { estado: "precisa_de_revisao" };
+              }
+            },
+          }),
+          revisar_etapa_do_funil: tool({
+            description:
+              "Acrescente ao final, renomeie ou arquive uma etapa aberta vazia de funil existente. Consulte o funil e use nomes exatos. Não move negócios.",
+            inputSchema: pedidoEtapa,
+            execute: async (pedido) => {
+              const ordem = ++pedidosDePlano;
+              try {
+                const plano = await proporMudanca(await contextoDoRascunho(), pedido);
+                ajustesAvulsos.set(ordem, plano);
+                fontes.add("operacoes_da_conta");
+                return { estado: "aguardando_confirmacao" };
+              } catch (e) {
+                if (!(e instanceof Impedimento)) throw e;
+                pedir(e.message);
+                return { estado: "precisa_de_revisao" };
+              }
+            },
+          }),
+          revisar_versao_do_agente: tool({
+            description:
+              "Apenas a pedido explícito. Requer administrador e confirmação individual. Use o nome e o número da versão indicados pela pessoa. Publica o rascunho vigente ou restaura e publica uma cópia de versão anterior. Para testar, use preparar_agente.",
+            inputSchema: pedidoVersao,
+            execute: async (pedido) => {
+              const ordem = ++pedidosDePlano;
+              try {
+                const plano = await proporMudanca(await contextoDoRascunho(), pedido);
+                ajustesAvulsos.set(ordem, plano);
+                fontes.add("operacoes_da_conta");
+                return { estado: "aguardando_confirmacao" };
+              } catch (e) {
+                if (!(e instanceof Impedimento)) throw e;
+                pedir(e.message);
+                return { estado: "precisa_de_revisao" };
+              }
+            },
+          }),
           revisar_responsavel_do_negocio: tool({
             description:
-              "Prepara a atribuição a uma pessoa da equipe. Use os mesmos dados consultados neste turno, com a regra se for uma correção. Pergunte quem deve assumir se faltar o nome.",
+              "Atribui ou troca o vendedor em negócio aberto. Antes use consultar_rotina_do_negocio com o mesmo negócio, pessoa e regra. Para troca explicitamente solicitada informe em substituir o nome do vendedor atual consultado. Para negócio sem dono use substituir null. Use os mesmos dados consultados neste turno, com a regra se for uma correção. Pergunte quem deve assumir se faltar o nome.",
             inputSchema: pedidoResponsavelDoNegocio,
             execute: async (pedido) => {
               const ordem = ++pedidosDePlano;
               try {
-                const { responsavel, ...alvo } = pedido;
+                const { responsavel, substituir, ...alvo } = pedido;
                 const chave = JSON.stringify(alvoDoNegocio.parse(alvo));
                 const versao = negociosConsultados.get(chave);
                 if (!versao)
@@ -796,6 +890,7 @@ export function ferramentasDaConta({
                 const proposta = await proporResponsavelDoNegocio(await contextoDoRascunho(), {
                   ...alvo,
                   responsavel,
+                  substituir,
                 });
                 const passo = proposta.dados.passos[0];
                 if (
@@ -808,6 +903,7 @@ export function ferramentasDaConta({
                 return { estado: "aguardando_confirmacao" };
               } catch (e) {
                 if (!(e instanceof Impedimento)) throw e;
+                pedir(e.message);
                 return registrarImpedimento(
                   "revisao_indisponivel",
                   e.message,
@@ -847,7 +943,7 @@ export function ferramentasDaConta({
           }),
           revisar_compromisso: tool({
             description:
-              "Para reservar use propor_plano. Prepara confirmação, presença, falta, remarcação ou cancelamento para revisão. Identifique o compromisso pelo título e, em caso de homônimos, pelo início atual. Use instantes com fuso. Um cancelamento exige o motivo informado pela pessoa.",
+              "Para mudar um compromisso existente use esta ferramenta. Com a ação remarcar, preencha novo_inicio com o horário pedido. A ferramenta já verifica disponibilidade e duração. Também prepara confirmação, presença, falta ou cancelamento para revisão. Use propor_plano só para uma reserva nova. Identifique o compromisso pelo título e, em caso de homônimos, pelo início atual. Use instantes com fuso. Um cancelamento exige o motivo informado pela pessoa.",
             inputSchema: z.strictObject({ pedido: pedidoAgenda }),
             execute: async ({ pedido }) => {
               const ordem = ++pedidosDePlano;
@@ -903,26 +999,51 @@ export function ferramentasDaConta({
           }),
           preparar_objetivo: tool({
             description:
-              "Prepara cadastros, alterações comerciais, tarefas, materiais, memória, vínculos de IA, roteadores, repasses e campanhas. Consulte primeiro os registros e produtos. Para homônimos use cadastro com nome e email. Em pessoas, se_ausente=cadastrar só com pedido explícito. Use null para blocos não solicitados. Criação de agente, fluxo ou regra usa preparar_implantacao. Não grava.",
-            inputSchema: pedidoComposto,
+              "Para ações independentes de áreas diferentes inclua também metas (mesmas regras de revisar_meta_mensal) e operacoes (ações de revisar_operacao) na mesma chamada. Prepara cadastros, alterações comerciais, tarefas, materiais, memória, vínculos de IA, roteadores, repasses e campanhas. Inclua TODOS os grupos comerciais em grupos_comerciais numa só chamada. Se os passos, destinos ou prazos diferem entre clientes, use um grupo por público distinto. Conte os grupos antes de propor. Cada contato aparece em um único grupo. Para vincular uma tarefa ao cartão existente sem criá-lo ou movê-lo, use usar_negocio com o funil antes da tarefa. Em tarefa, para_vendedor=true usa o vendedor do cartão anterior de cada contato. Para pessoa indicada use responsavel com nome exato, sem para_vendedor. Para si omita ambos. Consulte primeiro os registros e produtos. Para mover um negócio use um grupo por nomes do contato e passo mover_negocio, com funil e etapa de destino. O servidor confere se há só um negócio aberto da pessoa no funil, sem exigir título. Para corrigir telefone, e-mail ou nome de preferência use o público do grupo por nomes com uma única pessoa e passos com tipo tratamento, campo phone_number, email ou display_name e depois igual ao valor informado na mensagem, com telefone internacional. Para vários campos do mesmo contato inclua um passo por campo no mesmo grupo. Para homônimos use cadastro com nome e email. A troca do e-mail que distingue homônimos exige a ficha. Em pessoas, se_ausente=cadastrar só com pedido explícito. Use null para blocos não solicitados. Criação de agente, fluxo ou regra usa preparar_implantacao. Para tarefa por entrada específica use propor_rotina com tarefa_de_entrada. Não grava.",
+            inputSchema: objetivoPorGrupos,
             execute: async (pedido) => {
-              pedidosDePlano++;
+              const ordem = ++pedidosDePlano;
               try {
+                for (const op of pedido.grupos_comerciais?.flatMap((g) => g.passos) ?? []) {
+                  if (op.tipo === "tratamento")
+                    validarCorrecao(op.campo, op.depois, ultimaMensagem);
+                }
                 if (pedido.atendimentos?.some((p) => !conversasDaConsulta.has(p.conversa))) {
                   throw new Impedimento(
                     "Consulte a conversa que será encaminhada antes de preparar a revisão.",
                   );
                 }
-                const grupos = await prepararObjetivo(
-                  await contextoDoRascunho(),
-                  caminho,
-                  fuso,
-                  pedido,
-                  tarefasConsultadas,
-                  produtosConsultados,
-                  fontesComerciais,
-                );
-                objetivosPreparados.push(grupos);
+                const contexto = await contextoDoRascunho();
+                const { metas, operacoes, grupos_comerciais, objetivo, ...blocos } = pedido;
+                const temBase =
+                  grupos_comerciais?.length || Object.values(blocos).some((b) => b?.length);
+                const base = temBase
+                  ? await prepararObjetivo(
+                      contexto,
+                      caminho,
+                      fuso,
+                      { ...blocos, objetivo, comercial: grupos_comerciais },
+                      tarefasConsultadas,
+                      produtosConsultados,
+                      fontesComerciais,
+                    )
+                  : [];
+                const extras = operacoes?.length
+                  ? await proporOperacoes(
+                      contexto,
+                      operacoes,
+                      fontesDaOperacao.entradas,
+                      negociosConsultados,
+                      fontesDaOperacao.atendimento,
+                      ultimaMensagem,
+                    )
+                  : [];
+                for (const meta of metas ?? []) extras.push(await proporMeta(contexto, meta));
+                if (metas?.length) fontes.add("gestao_da_empresa");
+                const grupos = incluirAjustesRevisados(base, extras, objetivo);
+                if (!grupos.length)
+                  throw new Impedimento("Qual mudança você quer revisar primeiro?");
+                objetivosPreparados.set(ordem, grupos);
 
                 fontes.add("operacoes_da_conta");
                 return { estado: "aguardando_confirmacao", grupos: grupos.length };
@@ -942,13 +1063,10 @@ export function ferramentasDaConta({
     temPedido: () => pedidosDePlano > 0,
     concluir: () => {
       if (!pedidosDePlano) return [];
-      if (
-        objetivosPreparados.length > 1 ||
-        pedidosDePlano !== ajustesAvulsos.size + objetivosPreparados.length
-      )
+      if (pedidosDePlano !== ajustesAvulsos.size + objetivosPreparados.size)
         throw new Impedimento("Qual mudança você quer revisar primeiro?");
-      const base = objetivosPreparados[0] ?? [];
-      const ajustes = [...ajustesAvulsos].sort(([a], [b]) => a - b).map(([, p]) => p);
+      const base = reunirGrupos(objetivosPreparados);
+      const ajustes = [...ajustesAvulsos].sort(([a], [b]) => a - b).flatMap(([, p]) => p);
       const grupos =
         ajustes.length === 1 && !base.length
           ? ajustes

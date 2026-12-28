@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -27,7 +34,11 @@ import { RevisoesSalvas } from "./RevisoesSalvas";
 import { RevisaoDoPlano, type Revisao } from "./RevisaoDoPlano";
 import type { Plano } from "@/lib/assistente-gerencial/plano";
 
+import { temProxima } from "@/lib/assistente-gerencial/jornada";
+
 type Mensagem = {
+  prepararSeguinte?: boolean;
+  continuarDe?: string;
   revisao?: Revisao;
   referencias?: Referencia[];
   proposta?: { chave: string } & ({ tarefa: RascunhoDeTarefa } | { prazo: PropostaDePrazo });
@@ -128,7 +139,28 @@ export function AssistenteFlutuante({
     }
   }, [aberta]);
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+    if (!log.current) return;
+    const lote = historico.at(-1)?.revisao?.plano.dados.revisoes_do_pedido;
+    if (lote) {
+      const pendente = historico.find(
+        (m) =>
+          m.revisao &&
+          lote.includes(m.revisao.plano.dados.id) &&
+          !m.revisao.encerrado &&
+          m.revisao.plano.dados.conferidos.length < m.revisao.plano.dados.passos.length,
+      );
+      if (pendente?.revisao) {
+        const alvo = log.current.querySelector<HTMLElement>(
+          '[data-revisao="' + pendente.revisao.plano.dados.id + '"]',
+        );
+        if (alvo) {
+          log.current.scrollTop +=
+            alvo.getBoundingClientRect().top - log.current.getBoundingClientRect().top;
+          return;
+        }
+      }
+    }
+    log.current.scrollTop = log.current.scrollHeight;
   }, [historico, aberta]);
   function abrir(event: MouseEvent<HTMLElement>) {
     origem.current = event.currentTarget;
@@ -159,9 +191,15 @@ export function AssistenteFlutuante({
       );
     };
   }
+  const ultimaTentativa = useRef<string | null>(null);
+  const ultima = historico.at(-1);
+  const mesmaTela = ultima?.caminho === pathname && ultima.conversa === conversaAtual;
   async function enviar(event: FormEvent) {
     event.preventDefault();
-    const pergunta = texto.trim();
+    const anterior = mesmaTela && expiraEm ? ultima?.continuarDe : undefined;
+    await perguntar(texto.trim(), anterior);
+  }
+  async function perguntar(pergunta: string, anterior?: string, automatica = false) {
     if (!pergunta || pedido.current) return;
     const caminho = pathname ?? "/app";
     const conversa = conversaAtual;
@@ -175,15 +213,22 @@ export function AssistenteFlutuante({
           m.conversa === conversa,
       ),
       nova,
-    ]
-      .slice(-12);
-const mensagens=recentes.map(({ role, content, sugestoes }) => ({
-        role,
-        content: (role === "assistant" && sugestoes?.length
-          ? [content, ...sugestoes.map((opcao, indice) => `${indice + 1}. ${opcao}`)].join("\n")
-          : content
-        ).slice(0, 2000),
-      }));
+    ].slice(-12);
+    // Uma continuação precisa partir da última resposta ainda vigente nesta tela.
+    const origemDaParte = recentes.at(-2);
+    if (
+      anterior &&
+      origemDaParte?.continuarDe !== anterior &&
+      origemDaParte?.revisao?.plano.dados.id !== anterior
+    )
+      return;
+    const mensagens = recentes.map(({ role, content, sugestoes }) => ({
+      role,
+      content: (role === "assistant" && sugestoes?.length
+        ? [content, ...sugestoes.map((opcao, indice) => `${indice + 1}. ${opcao}`)].join("\n")
+        : content
+      ).slice(0, 2000),
+    }));
     const diagnostico = [...recentes].reverse().find((m) => m.fontes?.includes("rotina_na_inbox"));
     const regras = new Set(
       diagnostico?.referencias?.flatMap((r) => {
@@ -212,6 +257,7 @@ const mensagens=recentes.map(({ role, content, sugestoes }) => ({
           prazo?: PropostaDePrazo;
           tarefa?: RascunhoDeTarefa;
           plano?: Plano;
+          continuar_de?: string;
           demais_revisoes?: Plano[];
           revisao_recuperada?: Pick<Revisao, "incerto" | "alterados">;
         };
@@ -219,6 +265,7 @@ const mensagens=recentes.map(({ role, content, sugestoes }) => ({
         "/api/v1/assistente-gerencial/conversa",
         {
           modo: "conversar",
+          ...(anterior ? { continuar_de: anterior } : {}),
           fuso_local: Intl.DateTimeFormat().resolvedOptions().timeZone,
           dia_local: diaLocalDoPrazo(new Date().toISOString()),
           organizacao_da_aba: organizacao,
@@ -241,21 +288,21 @@ const mensagens=recentes.map(({ role, content, sugestoes }) => ({
         ...nova,
         role: "assistant",
         content: data.resposta,
+        continuarDe: data.continuar_de,
         fontes: data.fontes,
         referencias: data.referencias,
         sugestoes: data.sugestoes,
         tela: data.tela,
         revisao: data.plano ? { plano: data.plano, ...data.revisao_recuperada } : undefined,
-        proposta:
-          data.prazo
-            ? { prazo: data.prazo, chave: randomId() }
-            : data.tarefa
-              ? { tarefa: data.tarefa, chave: randomId() }
-              : undefined,
+        proposta: data.prazo
+          ? { prazo: data.prazo, chave: randomId() }
+          : data.tarefa
+            ? { tarefa: data.tarefa, chave: randomId() }
+            : undefined,
       };
       const vigente = expiraEm !== null && expiraEm > recebidoEm;
       conversar((anteriores) => {
-        const itens = acrescentar(vigente ? anteriores : [], nova, resposta);
+        const itens = acrescentar(vigente ? anteriores : [], automatica ? null : nova, resposta);
         const complementares: Mensagem[] = data.plano
           ? (data.demais_revisoes ?? []).map((plano, i) => ({
               ...nova,
@@ -267,7 +314,7 @@ const mensagens=recentes.map(({ role, content, sugestoes }) => ({
         return [...itens, ...complementares].slice(-12);
       });
       if (!vigente) expirar(recebidoEm + 86_400_000);
-      escrever("");
+      if (!automatica) escrever("");
     } catch (erro) {
       if (!controller.signal.aborted)
         avisar(erro instanceof Error ? erro.message : t("Não consegui atender esta solicitação."));
@@ -276,6 +323,19 @@ const mensagens=recentes.map(({ role, content, sugestoes }) => ({
       if (!controller.signal.aborted) aguardar(false);
     }
   }
+  const prepararSeguinte = useEffectEvent((id: string) => {
+    void perguntar(t("Prepare a próxima parte para revisão."), id, true);
+  });
+  useEffect(() => {
+    const id = ultima?.revisao?.plano.dados.id;
+    if (!id || !ultima?.prepararSeguinte || pedido.current || ultimaTentativa.current === id)
+      return;
+    ultimaTentativa.current = id;
+    // Uma única tentativa automática. Um erro, outra tela ou uma pergunta
+    // já digitada deixam a decisão de prosseguir com a pessoa.
+    if (mesmaTela && aberta && !ocupado && !texto && expiraEm) prepararSeguinte(id);
+  }, [ultima, mesmaTela, aberta, ocupado, texto, expiraEm]);
+
   if (pathname?.startsWith("/app/assistente/")) return null;
   return (
     <>
@@ -355,10 +415,31 @@ const mensagens=recentes.map(({ role, content, sugestoes }) => ({
                 <AssistenteMensagem
                   key={i}
                   {...m}
+                  content={
+                    m.revisao?.saldo === "conferido" || m.revisao?.saldo === "rever"
+                      ? t("Revisão")
+                      : m.content
+                  }
                   emJanela
                   rodape={
                     m.role === "assistant" && (
                       <div>
+                        {m.continuarDe && i === historico.length - 1 && mesmaTela && !ocupado && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              conversar((itens) =>
+                                itens.map((item) =>
+                                  item === m ? { ...item, continuarDe: undefined } : item,
+                                ),
+                              )
+                            }
+                          >
+                            {t("Sair deste objetivo")}
+                          </Button>
+                        )}
                         {i === historico.length - 1 &&
                         m.caminho === pathname &&
                         m.conversa === conversaAtual &&
@@ -417,7 +498,18 @@ const mensagens=recentes.map(({ role, content, sugestoes }) => ({
                           <RevisaoDoPlano
                             key={m.revisao.plano.dados.id}
                             revisao={m.revisao}
-                            ativa={!ocupado && m.caminho === pathname && m.conversa === conversaAtual}
+                            relacionadas={historico.flatMap((item) =>
+                              item.revisao &&
+                              item !== m &&
+                              m.revisao?.plano.dados.revisoes_do_pedido?.includes(
+                                item.revisao.plano.dados.id,
+                              )
+                                ? [item.revisao]
+                                : [],
+                            )}
+                            ativa={
+                              !ocupado && m.caminho === pathname && m.conversa === conversaAtual
+                            }
                             contexto={JSON.stringify([pathname, conversaAtual])}
                             atualizar={(revisao) =>
                               conversar((itens) =>
@@ -428,6 +520,16 @@ const mensagens=recentes.map(({ role, content, sugestoes }) => ({
                                       revisao.plano.dados.conferidos.length)
                                     ? {
                                         ...item,
+                                        prepararSeguinte:
+                                          !item.revisao?.encerrado &&
+                                          !revisao.encerrado &&
+                                          !revisao.incerto &&
+                                          !revisao.erro &&
+                                          revisao.saldo !== "rever" &&
+                                          revisao.automatico !== false &&
+                                          temProxima(revisao.plano.dados.jornada) &&
+                                          revisao.plano.dados.conferidos.length ===
+                                            revisao.plano.dados.passos.length,
                                         revisao: {
                                           ...revisao,
                                           encerrado: item.revisao?.encerrado || revisao.encerrado,
@@ -435,15 +537,60 @@ const mensagens=recentes.map(({ role, content, sugestoes }) => ({
                                         content:
                                           revisao.plano.dados.conferidos.length ===
                                           revisao.plano.dados.passos.length
-                                            ? t("Plano conferido.")
+                                            ? revisao.saldo === "rever"
+                                              ? t(
+                                                  "Há um resultado que precisa de atenção. Confira os registros antes de prosseguir. Não repita os passos já gravados.",
+                                                )
+                                              : revisao.saldo === "pendente"
+                                                ? t("Parte conferida.")
+                                                : revisao.saldo === "conferido"
+                                                  ? t(
+                                                      "Conferi os resultados de todos os passos propostos.",
+                                                    )
+                                                  : revisao.plano.dados.jornada
+                                                    ? t("Parte conferida.")
+                                                    : t("Plano conferido.")
                                             : item.content,
                                       }
-                                    : item,
+                                    : revisao.saldo &&
+                                        item.revisao?.saldo === "pendente" &&
+                                        revisao.plano.dados.revisoes_do_pedido?.includes(
+                                          item.revisao.plano.dados.id,
+                                        )
+                                      ? { ...item, revisao: { ...item.revisao, saldo: undefined } }
+                                      : item,
                                 ),
                               )
                             }
                           />
                         )}
+                        {m.revisao &&
+                          !m.revisao.encerrado &&
+                          !m.revisao.incerto &&
+                          m.revisao.saldo !== "rever" &&
+                          temProxima(m.revisao.plano.dados.jornada) &&
+                          m.revisao.plano.dados.conferidos.length ===
+                            m.revisao.plano.dados.passos.length &&
+                          i === historico.length - 1 &&
+                          mesmaTela &&
+                          !ocupado &&
+                          !texto && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              className="mt-2 min-h-11"
+                              onClick={() =>
+                                void perguntar(
+                                  t("Prepare a próxima parte para revisão."),
+                                  m.revisao!.plano.dados.id,
+                                  true,
+                                )
+                              }
+                            >
+                              {t("Preparar próxima parte")}
+                            </Button>
+                          )}
                         {m.vinculo && <p className="text-sm break-words">{m.vinculo}</p>}
                         {m.recibo && (
                           <Link className="underline" href="/app/tasks">

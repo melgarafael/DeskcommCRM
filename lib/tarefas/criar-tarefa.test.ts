@@ -233,3 +233,42 @@ describe("o push de tarefa criada", () => {
     );
   });
 });
+
+it.each([true, false])(
+  "conflito na fila só recupera uma tarefa correspondente, sem nova atividade ou push (%s)",
+  async (visivel) => {
+    const db = dbCom();
+    const original = db.queryOne.bind(db);
+    db.query = async <T>(sql: string, parametros: readonly unknown[] = []) => {
+      db.escritas.push({ sql, parametros });
+      return [] as T[];
+    };
+    db.queryOne = async <T>(sql: string, parametros: readonly unknown[] = []) => {
+      if (!sql.includes("from crm_tasks")) return original<T>(sql, parametros);
+      expect(sql).toContain("organization_id = $1");
+      expect(parametros).toEqual([ORG, TAREFA, LEAD, CONTATO, DONO, "Ligar"]);
+      return visivel ? ({ id: TAREFA } as T) : null;
+    };
+    vi.mocked(enviarPushAoUsuario).mockClear();
+    const r = await criarTarefaInterna(db, {
+      organizationId: ORG,
+      titulo: "Ligar",
+      venceEmDias: 1,
+      atribuirA: "dono_do_lead",
+      prioridade: "medium",
+      leadId: LEAD,
+      origem: "automation:teste",
+      idDaAcao: TAREFA,
+    });
+    const insert = db.escritas.find((x) => x.sql.includes("insert into crm_tasks"));
+    expect(insert?.sql).toContain("on conflict (id)");
+    expect(insert?.parametros.at(-1)).toBe(TAREFA);
+    expect(r).toEqual(
+      visivel
+        ? { ok: true, tarefa_id: TAREFA, assigned_to: DONO, recuperada: true }
+        : { ok: false, codigo: "falha" },
+    );
+    expect(db.atividades()).toHaveLength(0);
+    expect(enviarPushAoUsuario).not.toHaveBeenCalled();
+  },
+);

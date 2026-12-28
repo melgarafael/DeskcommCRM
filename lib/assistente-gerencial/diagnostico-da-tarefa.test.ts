@@ -276,3 +276,50 @@ it("prepara uma reprodução sem dados pessoais quando o motor registra falha t�
     expect(JSON.stringify(leitura.relato)).not.toContain(dado);
   expect(updateLeadHandler).not.toHaveBeenCalled();
 });
+
+it("confere a tarefa de uma entrada mesmo se o evento foi retomado, sem oferecer reposição", async () => {
+  const { ler, t } = ambiente();
+  vi.mocked(conferirRegra).mockResolvedValue({
+    atual: true,
+    passo: {
+      tipo: "regra",
+      id: regra,
+      nome: alvo.regra,
+      ativa: false,
+      versao,
+      entrada: null,
+      saida: null,
+      tarefa_da_entrada: {
+        entrada: { id: randomUUID(), nome: "Loja", ativa: true },
+        funil: { id: funil, name: "Reformas" },
+        titulo: "Telefonar",
+        vence_em_dias: 1,
+        etiqueta: null,
+        responsavel: { id: vendedor, nome: "Vera" },
+      },
+    },
+  });
+  const recibo = {
+    type: "create_task",
+    status: "success",
+    detail: { task_id: randomUUID(), assigned_to: vendedor, recuperada: true },
+  };
+  t.automation_rule_runs.throwOnError.mockResolvedValueOnce({
+    data: [{ ...run, actions_result: [recibo] }],
+  });
+  t.event_log.throwOnError.mockResolvedValue({
+    data: { ...entrada, payload: { lead_id: negocio } },
+  });
+  t.crm_tasks.throwOnError.mockResolvedValueOnce({ data: { status: "pending", due_date: null } });
+  const r = await ler();
+  expect(r.leitura).toMatchObject({
+    estado: "tarefa_conferida_no_negocio",
+    situacao: "pending",
+    atribuida_a_pessoa_configurada_agora: true,
+  });
+  expect(t.event_log.eq).toHaveBeenCalledWith("event_type", "lead.created");
+  expect(t.crm_tasks.eq).toHaveBeenCalledWith("id", recibo.detail.task_id);
+  expect(t.crm_tasks.eq).toHaveBeenCalledWith("contact_id", id);
+  expect(t.crm_tasks.eq).toHaveBeenCalledWith("lead_id", negocio);
+  expect((await ler()).caso).toBeUndefined();
+});

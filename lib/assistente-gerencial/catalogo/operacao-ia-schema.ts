@@ -1,9 +1,12 @@
+import { consultaDeAtendimento } from "./atendimento-revisado-schema";
 import { z } from "zod";
 const nome = z.string().trim().min(1).max(255);
 const referencia = z.uuid();
 const conversa = z.union([referencia, z.literal("selecionada")]);
 const instante = z.iso.datetime({ offset: true });
 export const consultaOperacao = z.discriminatedUnion("fonte", [
+  ...consultaDeAtendimento,
+  z.strictObject({ fonte: z.literal("destino_entrada"), nome: nome.max(120) }),
   z.strictObject({
     fonte: z.enum(["canais", "entradas", "regras", "materiais", "melhorias", "fluxos"]),
   }),

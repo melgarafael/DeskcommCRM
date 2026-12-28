@@ -6,9 +6,12 @@ import { passoOperacao } from "./operacao-ia-schema";
 import { passoInbox } from "./apoio-inbox-schema";
 import { passoRegistro } from "./registro-comercial-schema";
 import { passoAmigo, passoClinico } from "./clinica-schema";
-import { passoDeSetor } from "./gestao-da-empresa-schema";
+import { passoDeSetor, passoDeMeta } from "./gestao-da-empresa-schema";
 import { passoDocumento, passoDiagnostico } from "./oportunidade-schema";
 import { passoEditarTarefa } from "./tarefas-da-equipe-schema";
+import { passoAtendimento } from "./atendimento-revisado-schema";
+import { passoOperacaoRevisada } from "./operacao-revisada-schema";
+import { passoEtapa, passoVersao } from "./mudancas-schema";
 import { passoResponsavelDoNegocio } from "./responsavel-do-negocio-schema";
 import { passoAgenda, passoResponsavel } from "./agenda-do-operador-schema";
 import { passoDesfecho } from "./desfecho-schema";
@@ -48,6 +51,7 @@ export const grupoPorCadastro = z.strictObject({
 const grupo = z.discriminatedUnion("por", [grupoPorNomes, grupoPorEtiqueta, grupoPorCadastro]);
 export const corrigirTratamento = z.strictObject({
   tipo: z.literal("tratamento"),
+  campo: z.enum(["display_name", "phone_number", "email"]).optional(),
   depois: z.string().trim().min(1).max(200),
 });
 export const passosComerciais = [
@@ -59,8 +63,11 @@ export const passosComerciais = [
     mover_se_aberto: z.boolean().nullable().optional(),
   }),
   z.strictObject({ tipo: z.literal("mover_negocio"), funil: nome, etapa: nome }),
+  z.strictObject({ tipo: z.literal("usar_negocio"), funil: nome }),
   z.strictObject({
     tipo: z.literal("tarefa"),
+    responsavel: nome.nullable().optional(),
+    para_vendedor: z.boolean().nullable().optional(),
     titulo: nome,
     dia: z.iso.date(),
     hora: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -125,6 +132,13 @@ export const rotina = z.discriminatedUnion("recurso", [
       z.strictObject({ acao: z.literal("etiquetar"), etiqueta }),
       z.strictObject({
         acao: z.literal("tarefa"),
+        titulo,
+        vence_em_dias: z.number().int().min(0).max(365),
+      }),
+      z.strictObject({
+        acao: z.literal("tarefa_de_entrada"),
+        entrada: nome.max(120),
+        responsavel: nome.nullable(),
         titulo,
         vence_em_dias: z.number().int().min(0).max(365),
       }),
@@ -290,6 +304,12 @@ export const passo = z.discriminatedUnion("tipo", [
     tipo: z.literal("rascunho"),
     id,
     conteudo: rotina,
+    captacao: z
+      .strictObject({
+        entrada: z.strictObject({ id, nome: z.string(), ativa: z.boolean() }),
+        responsavel: z.strictObject({ id, nome: z.string() }).nullable(),
+      })
+      .optional(),
     canal_saida: z
       .strictObject({ id, nome, primeiro_contato: z.literal(true).optional() })
       .optional(),
@@ -329,6 +349,7 @@ export const passo = z.discriminatedUnion("tipo", [
   passoCadastro,
   passoAcaoCampanha,
   passoDeSetor,
+  passoDeMeta,
   passoOperacao,
   passoInbox,
   passoRegistro,
@@ -337,6 +358,10 @@ export const passo = z.discriminatedUnion("tipo", [
   passoResponsavel,
   passoAgenda,
   passoDesfecho,
+  passoAtendimento,
+  passoOperacaoRevisada,
+  passoEtapa,
+  passoVersao,
   passoResponsavelDoNegocio,
   passoDocumento,
   passoDiagnostico,
@@ -383,10 +408,13 @@ export const passo = z.discriminatedUnion("tipo", [
     tipo: z.literal("tratamento"),
     contato: pessoa,
     antes: z.string().nullable(),
+    campo: corrigirTratamento.shape.campo,
     depois: corrigirTratamento.shape.depois,
   }),
   z.strictObject({
     tipo: z.literal("tarefa"),
+    responsavel: z.strictObject({ id, nome }).optional(),
+    para_vendedor: z.literal(true).optional(),
     contato: referenciaComercial,
     titulo: nome,
     prazo: instante,

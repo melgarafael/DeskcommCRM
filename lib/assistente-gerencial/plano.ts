@@ -3,6 +3,7 @@ import {
   dadosDoPlano as dadosCatalogo,
   recibo as reciboCatalogo,
 } from "./catalogo/plano";
+import { jornadaSchema } from "./jornada";
 import { passoDeImplantacao } from "./implantacao-schema";
 import { z } from "zod";
 
@@ -129,6 +130,16 @@ const passo = z.discriminatedUnion("tipo", [
     ativa: z.boolean(),
     entrada: nome.nullable(),
     saida: nome.nullable(),
+    tarefa_da_entrada: z
+      .strictObject({
+        entrada: z.strictObject({ id, nome: z.string(), ativa: z.boolean() }),
+        funil: destinoDaRegra,
+        etiqueta: z.string().nullable(),
+        responsavel: z.strictObject({ id, nome: z.string() }).nullable(),
+        titulo: nome,
+        vence_em_dias: z.number().int().min(0).max(365),
+      })
+      .optional(),
     tarefa_da_etapa: z
       .strictObject({
         funil: destinoDaRegra,
@@ -164,6 +175,8 @@ export const dadosDoPlano = z.strictObject({
   vence: instante,
   fuso: z.string().max(80),
   publico: grupo.nullable(),
+  jornada: jornadaSchema.optional(),
+  revisoes_do_pedido: z.array(id).min(2).max(8).optional(),
   catalogo: dadosCatalogo.pick({ objetivo: true, publico: true }).optional(),
   dependencias: z
     .strictObject({ canal: z.boolean().nullable(), credencial: z.boolean().nullable() })
@@ -179,9 +192,11 @@ export const planoAssinado = z.strictObject({
 });
 export const confirmacaoDePasso = z.strictObject({
   plano: planoAssinado,
+  outras: z.array(planoAssinado).min(1).max(7).optional(),
   acao: z.enum(["confirmar", "conferir", "encerrar"]),
 });
 export type Passo = z.infer<typeof passo>;
 export type ReciboDoPasso = z.infer<typeof recibo>;
 export type DadosDoPlano = z.infer<typeof dadosDoPlano>;
+export type SaldoDoPedido = "proxima" | "pendente" | "conferido" | "rever";
 export type Plano = z.infer<typeof planoAssinado>;

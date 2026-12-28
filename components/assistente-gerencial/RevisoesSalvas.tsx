@@ -10,6 +10,8 @@ type Item = {
   id: string;
   inicio: string;
   salvos: number;
+  parte?: number | null;
+  partes?: number | null;
   total: number;
   incerto: boolean;
   concluido: boolean;
@@ -91,6 +93,11 @@ export function RevisoesSalvas({
           {lista.map((item) => (
             <div key={item.id} className="flex flex-wrap items-center gap-1">
               <span>
+                {item.parte && item.partes && (
+                  <strong className="block">
+                    {t("Revisão deste pedido")} · {item.parte}/{item.partes}
+                  </strong>
+                )}
                 {new Date(item.inicio).toLocaleString(idioma)} · {item.salvos}/{item.total} ·{" "}
                 {item.id.slice(0, 6)}
                 {item.incerto && <> · {t("Resultado pendente")}</>}

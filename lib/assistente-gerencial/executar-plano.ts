@@ -286,6 +286,19 @@ export async function revisarPendentes(
       await revisarRecurso(c, p, incerto && i === 0);
       continue;
     }
+    if (d.jornada && d.passos.length === 1 && !renovar && !incerto) {
+      if (p.tipo === "corrigir_vendedor" || (p.tipo === "tarefa" && p.reposicao)) {
+        const { revalidarCorrecao } = await import("./correcao-da-tarefa");
+        await revalidarCorrecao(c, p);
+        continue;
+      }
+      if (p.tipo === "regra") {
+        const { atual, passo } = await conferirRegra(c, p.ativa, { id: p.id });
+        mesmo(passo, p);
+        exigir(atual !== p.ativa);
+        continue;
+      }
+    }
     if (p.tipo === "corrigir_vendedor" || (p.tipo === "tarefa" && p.reposicao))
       throw new Impedimento(mudou); // Correções são individuais e não se renovam.
     if (p.tipo === "negocio") {

@@ -212,6 +212,29 @@ export async function criarEntradaAutomatica(
   deps: DepsDaOperacao,
   input: NovaEntradaAutomatica,
 ): Promise<FonteVisivel> {
+  return semSegredo(await inserirEntrada(deps, input));
+}
+
+type DestinoDaEntrada = Pick<NovaEntradaAutomatica, "default_pipeline_id" | "default_stage_id">;
+
+/** Criação revisada não abre a captação nem devolve a URL para a conversa. */
+export async function criarEntradaPausada(
+  deps: DepsDaOperacao,
+  id: string,
+  input: DestinoDaEntrada & { name: string },
+) {
+  await inserirEntrada(
+    deps,
+    {
+      name: input.name,
+      default_pipeline_id: input.default_pipeline_id,
+      default_stage_id: input.default_stage_id,
+    },
+    id,
+  );
+}
+
+async function inserirEntrada(deps: DepsDaOperacao, input: NovaEntradaAutomatica, id?: string) {
   await destinoValido(deps, input.default_pipeline_id, input.default_stage_id);
 
   // `path_token` é a identidade PÚBLICA da URL de captação — mesmo papel que o
@@ -229,6 +252,7 @@ export async function criarEntradaAutomatica(
       organization_id: deps.organizationId,
       created_by_user_id: deps.actor.type === "user" ? deps.actor.id : null,
       name: input.name,
+      ...(id ? { id, is_active: false, authorize_ai_on_capture: false } : {}),
       path_token: pathToken,
       secret_encrypted: input.secret_encrypted ?? null,
       default_pipeline_id: input.default_pipeline_id,
@@ -238,8 +262,10 @@ export async function criarEntradaAutomatica(
       redirect_to: input.redirect_to ?? null,
       ...autoriaDaMudanca(deps.actor),
     })
-    .select(COLUNAS)
+    .select(id ? "id" : COLUNAS)
     .single();
+  if (id && error?.code === "23505")
+    throw new ApiError(409, "conflict", undefined, deps.requestId, "Confira a entrada já criada.");
   if (error || !created) {
     throw new ApiError(
       500,
@@ -260,7 +286,41 @@ export async function criarEntradaAutomatica(
     metadata: { name: input.name, actor_type: deps.actor.type },
   });
 
-  return semSegredo(created as unknown as Record<string, unknown>);
+  return created as unknown as Record<string, unknown>;
+}
+
+/** Troca somente o destino da versão pausada que foi conferida pelo operador. */
+export async function redirecionarEntradaPausada(
+  deps: DepsDaOperacao,
+  input: DestinoDaEntrada & { id: string; versao: string },
+) {
+  await destinoValido(deps, input.default_pipeline_id, input.default_stage_id);
+  const { data, error } = await deps.supabase
+    .from("webhook_sources")
+    .update({
+      default_pipeline_id: input.default_pipeline_id,
+      default_stage_id: input.default_stage_id,
+      updated_at: new Date().toISOString(),
+      ...autoriaDaMudanca(deps.actor),
+    })
+    .eq("organization_id", deps.organizationId)
+    .eq("id", input.id)
+    .eq("kind", "lead_capture")
+    .eq("is_active", false)
+    .eq("updated_at", input.versao)
+    .select("id")
+    .maybeSingle();
+  if (error) throw new ApiError(500, "internal_error", undefined, deps.requestId);
+  if (!data) throw new ApiError(409, "conflict", undefined, deps.requestId, "A entrada mudou.");
+  await audit({
+    action: "webhook.source_updated",
+    actorUserId: deps.actor.type === "user" ? deps.actor.id : null,
+    organizationId: deps.organizationId,
+    resourceType: "webhook_source",
+    resourceId: input.id,
+    requestId: deps.requestId,
+    metadata: { fields: ["default_pipeline_id", "default_stage_id"], actor_type: deps.actor.type },
+  });
 }
 
 /**
@@ -274,9 +334,25 @@ export async function definirEntradaAtiva(
   deps: DepsDaOperacao,
   input: { id: string; ativa: boolean },
 ): Promise<FonteVisivel> {
+  return semSegredo(await atualizarEstado(deps, { id: input.id, ativa: input.ativa }));
+}
+
+/** Na revisão só a versão aprovada pode mudar. Não devolve endereço nem credenciais. */
+export async function definirEntradaRevisada(
+  deps: DepsDaOperacao,
+  input: { id: string; ativa: boolean; versao: string },
+): Promise<void> {
+  if (!input.versao) throw new ApiError(409, "conflict", undefined, deps.requestId, "A entrada mudou.");
+  await atualizarEstado(deps, input);
+}
+
+async function atualizarEstado(
+  deps: DepsDaOperacao,
+  input: { id: string; ativa: boolean; versao?: string },
+) {
   const antes = await fonteDaOrg(deps, input.id);
 
-  const { data: updated, error } = await deps.supabase
+  const edicao = deps.supabase
     .from("webhook_sources")
     .update({
       is_active: input.ativa,
@@ -284,9 +360,11 @@ export async function definirEntradaAtiva(
       ...autoriaDaMudanca(deps.actor),
     })
     .eq("id", input.id)
-    .eq("organization_id", deps.organizationId)
-    .select(COLUNAS)
-    .single();
+    .eq("organization_id", deps.organizationId);
+  if (input.versao) edicao.eq("updated_at", input.versao).eq("is_active", !input.ativa);
+  const { data: updated, error } = await edicao.select(input.versao ? "id" : COLUNAS).single();
+  if (input.versao && error?.code === "PGRST116")
+    throw new ApiError(409, "conflict", undefined, deps.requestId, "A entrada mudou.");
   if (error || !updated) {
     throw new ApiError(
       500,
@@ -312,7 +390,7 @@ export async function definirEntradaAtiva(
     },
   });
 
-  return semSegredo(updated as unknown as Record<string, unknown>);
+  return updated as unknown as Record<string, unknown>;
 }
 
 export interface RecebimentoDaEntrada {

@@ -13,6 +13,7 @@ export const areasComerciais = {
   prospeccao: ["/app/prospecting", "prospecting"],
   campanhas: ["/app/campaigns", "campaigns"],
   contatos: ["/app/contacts", "contacts"],
+  negocios_do_contato: ["/app/kanban", "crm_leads"],
   negocios: ["/app/kanban", "crm_leads"],
   funis: ["/app/kanban", "pipelines"],
   tarefas: ["/app/tasks", "crm_tasks"],
@@ -79,6 +80,31 @@ export async function consultarComercial(
             .throwOnError()
         ).data,
       );
+    case "negocios_do_contato": {
+      if (!telas.includes("/app/contacts") || !q.nome)
+        throw new Impedimento("Informe o contato e confira a permissão de leitura da ficha.");
+      await acesso(c, "contacts");
+      const { data } = await c.db
+        .from("crm_leads")
+        .select(
+          "title,status,contacts!crm_leads_contact_id_fkey!inner(name),crm_pipelines!crm_leads_pipeline_id_fkey!inner(name),crm_stages!crm_leads_stage_id_fkey!inner(name)",
+        )
+        .eq("organization_id", c.org)
+        .eq("crm_pipelines.organization_id", c.org)
+        .eq("crm_pipelines.is_archived", false)
+        .eq("crm_stages.organization_id", c.org)
+        .eq("crm_stages.is_archived", false)
+        .eq("contacts.organization_id", c.org)
+        .eq("contacts.is_personal", false)
+        .eq("contacts.is_anonymized", false)
+        .is("contacts.is_merged_into", null)
+        .ilike("contacts.name", nome)
+        .eq("status", "open")
+        .order("id")
+        .limit(21)
+        .throwOnError();
+      return pagina(data);
+    }
     case "negocios":
       return pagina(
         (
@@ -100,9 +126,10 @@ export async function consultarComercial(
         (
           await c.db
             .from("crm_pipelines")
-            .select("name,crm_stages(name,position)")
+            .select("name,crm_stages!crm_stages_pipeline_id_fkey(name,position)")
             .eq("organization_id", c.org)
             .eq("crm_stages.organization_id", c.org)
+            .eq("crm_stages.is_archived", false)
             .eq("is_archived", false)
             .ilike("name", nome)
             .order("id")

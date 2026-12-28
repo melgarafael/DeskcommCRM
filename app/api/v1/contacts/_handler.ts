@@ -918,7 +918,7 @@ export async function patchContactHandler(
   // `null` em `phone_number` é o pedido de apagar o principal (Spec 31, B2);
   // o schema da rota é o único que o deixa passar (`contactPatchSchemaDoPais`).
   input: Omit<ContactPatch, "phone_number"> & { phone_number?: string | null },
-  revisao?: { versao: string; antes: string | null },
+  revisao?: { versao: string; antes: string | null; campo?: "phone_number" | "email" | "display_name" },
 ): Promise<Contact> {
   const { data: existing, error: selErr } = await supabase
     .from("contacts")
@@ -1142,9 +1142,10 @@ export async function patchContactHandler(
       .eq("is_personal", false)
       .eq("is_anonymized", false)
       .is("is_merged_into", null);
+    const campo = revisao.campo ?? "display_name";
     escrita = revisao.antes === null
-      ? escrita.is("display_name", null)
-      : escrita.eq("display_name", revisao.antes);
+      ? escrita.is(campo, null)
+      : escrita.eq(campo, revisao.antes);
   }
   const { data: updated, error: updErr } = await escrita.select(SELECT_COLS).maybeSingle();
   if (!updErr && !updated && revisao) {

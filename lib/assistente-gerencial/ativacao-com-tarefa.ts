@@ -109,7 +109,22 @@ export async function revisarRegraDeTarefa(
   ativa: boolean,
 ): Promise<Extract<Passo, { tipo: "regra" }> | null> {
   const configuracao = await lerTarefaDaEtapa(c, regra);
-  if (!configuracao) return null;
+  if (!configuracao) {
+    if (regra.trigger_event !== "lead.created") return null;
+    const { lerRegraDeCaptacao } = await import("./catalogo/tarefa-da-entrada");
+    const tarefa = await lerRegraDeCaptacao(c, regra, ativa);
+    if (!tarefa) return null;
+    return {
+      tipo: "regra",
+      id: regra.id,
+      nome: regra.name,
+      versao: regra.updated_at,
+      ativa,
+      entrada: tarefa.etiqueta,
+      saida: null,
+      tarefa_da_entrada: tarefa,
+    };
+  }
   if (ativa && (await eventosPendentesDaRegra(c, regra.trigger_event)) > 0)
     throw new Impedimento(
       "Há mudanças de etapa na fila. Aguarde o processamento antes de ativar a regra.",

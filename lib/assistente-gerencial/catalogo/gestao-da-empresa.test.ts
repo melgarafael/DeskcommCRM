@@ -4,6 +4,7 @@ import { fail } from "@/lib/api/wrappers";
 import { NextRequest } from "next/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { PATCH } from "@/app/api/v1/attendants/sectors/[id]/route";
+import { custoDoAssistente } from "../custo";
 import { consultarGestao } from "./gestao-da-empresa";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -18,6 +19,7 @@ vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
 vi.mock("@/lib/atendimento/setores-modulo", () => ({ seSetoresDesligado: vi.fn() }));
 vi.mock("@/lib/nuvemshop/config", () => ({ isConfigured: vi.fn() }));
+vi.mock("../custo", () => ({ custoDoAssistente: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 const c = { org: randomUUID(), usuario: randomUUID(), requestId: randomUUID() } as ContextoPlano;
 const setor = randomUUID(),
@@ -128,4 +130,45 @@ it("não consulta uma tela oculta nem a integração de outra empresa", async ()
   await expect(consultarGestao(c, { area: "loja_nuvemshop" }, [loja])).rejects.toThrow(/permissão/);
   expect(requireRole).toHaveBeenCalledWith("admin", expect.anything());
   expect(q.from).not.toHaveBeenCalled();
+});
+
+const consumo = () => consultarGestao(c, { area: "consumo_assistente" }, ["/app/ai/providers"]);
+it.each([
+  [0, 0, null, null, "sem_chamadas"],
+  [3, 3, null, null, "preco_indisponivel"],
+  [4, 1, 12.5, 0.125, "preco_parcial"],
+  [3, 0, 0, 0, "preco_completo"],
+] as const)(
+  "consulta %i chamadas com %i sem preço na janela do painel",
+  async (chamadas, sem_preco, custo_cents, usd, estado) => {
+    vi.mocked(custoDoAssistente).mockResolvedValue({ chamadas, sem_preco, custo_cents });
+    await expect(consumo()).resolves.toMatchObject({
+      periodo_dias: 30,
+      chamadas,
+      sem_preco,
+      custo_conhecido_usd: usd,
+      estado,
+    });
+    expect(requireRole).toHaveBeenCalledWith("manager", {
+      resource: "ai_providers",
+      requestId: c.requestId,
+    });
+    expect(custoDoAssistente).toHaveBeenCalledWith(c.org);
+  },
+);
+it("preserva o bloqueio de Provedores por tela, papel, empresa e pessoa", async () => {
+  await expect(consultarGestao(c, { area: "consumo_assistente" }, [])).rejects.toThrow("permissão");
+  for (const auth of [
+    { ok: false },
+    { ok: true, org: { orgId: randomUUID() }, user: { id: c.usuario } },
+    { ok: true, org: { orgId: c.org }, user: { id: randomUUID() } },
+  ]) {
+    vi.mocked(requireRole).mockResolvedValueOnce(auth as never);
+    await expect(consumo()).rejects.toThrow("permissão");
+  }
+  expect(custoDoAssistente).not.toHaveBeenCalled();
+});
+it("falha de leitura não significa consumo zero", async () => {
+  vi.mocked(custoDoAssistente).mockResolvedValue(null);
+  await expect(consumo()).rejects.toThrow("Não foi possível consultar o custo.");
 });

@@ -478,14 +478,17 @@ it("diagnostica canal, entrada e falha sem revelar credenciais, valores ou erros
   expect(await ler({ fonte: "canais" })).toMatchObject({ canais: [{ status: "connected" }] });
   const fontesDoSite = await ler({ fonte: "entradas" }, f),
     regras = await ler({ fonte: "regras" }, f);
-  if (!fontesDoSite.entradas || !regras.regras) throw Error();
+  if (!("entradas" in fontesDoSite) || !fontesDoSite.entradas?.[0]?.entrada)
+    throw new Error("A consulta não retornou uma entrada identificada");
+  if (!("regras" in regras) || !regras.regras?.[0]?.regra)
+    throw new Error("A consulta não retornou uma regra identificada");
   expect(JSON.stringify(fontesDoSite)).not.toContain("privado");
   const eventos = await ler(
-    { fonte: "recebimentos", entrada: fontesDoSite.entradas[0]!.entrada },
+    { fonte: "recebimentos", entrada: fontesDoSite.entradas[0].entrada },
     f,
   );
   const execucoes = await ler(
-    { fonte: "execucoes", regra: regras.regras[0]!.regra, so_falhas: true },
+    { fonte: "execucoes", regra: regras.regras[0].regra, so_falhas: true },
     f,
   );
   expect(eventos).toMatchObject({
@@ -580,7 +583,8 @@ it("na janela orienta, prepara, grava e recupera sem repetir, depois cancela o r
   expect(banco.cron_jobs).toHaveLength(1);
   await expect(confirmar(direto)).rejects.toThrow();
   const r = await ler({ fonte: "retornos", contato }, f);
-  if (!r.retornos?.[0]?.retorno) throw Error();
+  if (!("retornos" in r) || !r.retornos?.[0]?.retorno)
+    throw new Error("A consulta não retornou o agendamento");
   const cancelamento = await preparar(
     {
       acao: "cancelar_retorno",
@@ -618,8 +622,9 @@ it("vincula publicação revisada à inscrição e não cria outra se perder a r
   const f = fontes(),
     contato = await ficha(f);
   const lista = await ler({ fonte: "fluxos" }, f);
-  if (!lista.fluxos) throw Error();
-  const p = await preparar({ acao: "iniciar_fluxo", contato, fluxo: lista.fluxos[0]!.fluxo }, f);
+  if (!("fluxos" in lista) || !lista.fluxos?.[0]?.fluxo)
+    throw new Error("A consulta não retornou o fluxo");
+  const p = await preparar({ acao: "iniciar_fluxo", contato, fluxo: lista.fluxos[0].fluxo }, f);
   banco.followup_flow_pointers![0]!.active_version_id = randomUUID();
   await expect(confirmar(p)).rejects.toThrow();
   expect(

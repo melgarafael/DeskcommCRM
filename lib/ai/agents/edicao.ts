@@ -64,6 +64,7 @@ export async function salvarInstrucaoRevisada(args: {
   ator: AtorDaEdicao;
 }) {
   if (!versionPatchSchema.safeParse({ system_prompt: args.texto }).success) return false;
+  const versaoId = args.versao;
   // A comparação e a gravação são um único comando. O texto trafega como parâmetro.
   const r = await getRequestPool().query(
     `update ai_agent_versions v set system_prompt = $1
@@ -76,7 +77,7 @@ export async function salvarInstrucaoRevisada(args: {
           and (nova.status = 'draft' or exists (
             select 1 from ai_agents a where a.organization_id = nova.organization_id
               and a.id = nova.agent_id and a.published_version_id = nova.id)))`,
-    [args.texto, args.org, args.agente, args.versao, args.revisao],
+    [args.texto, args.org, args.agente, versaoId, args.revisao],
   );
   if (r.rowCount !== 1) return false;
   void audit({
@@ -85,7 +86,7 @@ export async function salvarInstrucaoRevisada(args: {
     actorApiTokenId: args.ator.apiTokenId,
     organizationId: args.org,
     resourceType: "ai_agent_version",
-    resourceId: args.versao,
+    resourceId: versaoId,
     requestId: args.ator.requestId,
     metadata: { agent_id: args.agente, fields: ["system_prompt"] },
   });

@@ -1,4 +1,5 @@
 import "server-only";
+import { membrosDaEquipe } from "./fila-do-operador";
 import { relogio } from "../horario";
 import type { z } from "zod";
 import { acesso, Impedimento, termo, unico, type ContextoPlano } from "./preparar-plano";
@@ -18,7 +19,7 @@ export async function localizarNegocio(
   let busca = c.db
     .from("crm_leads")
     .select(
-      "id,title,contact_id,pipeline_id,stage_id,owner_user_id,owner_agent_id,assigned_at,status,updated_at,contacts!crm_leads_contact_id_fkey!inner(name)",
+      "id,title,contact_id,pipeline_id,stage_id,owner_user_id,owner_agent_id,assigned_at,status,updated_at,value_cents,currency,expected_close_date,contacts!crm_leads_contact_id_fkey!inner(name)",
     )
     .eq("organization_id", c.org)
     .eq("contacts.organization_id", c.org)
@@ -48,11 +49,20 @@ export async function examinarNegocio(
     negocio: x.title,
     pessoa: x.pessoa,
     situacao: x.status,
+    valor_centavos: x.value_cents,
+    moeda: x.currency,
+    fechamento: x.expected_close_date,
     responsavel_atual: x.owner_user_id ? "pessoa" : x.owner_agent_id ? "agente" : "sem_responsavel",
   };
   const href = "/app/leads/" + x.id;
   opcoes?.referencia({ nome: x.title, href });
-  if (!alvo.regra) return { x, diagnostico: null, leitura: atual };
+  if (!alvo.regra) {
+    const dono =
+      opcoes && x.owner_user_id
+        ? (await membrosDaEquipe(c)).find((m) => m.user_id === x.owner_user_id)?.full_name
+        : null;
+    return { x, diagnostico: null, leitura: dono ? { ...atual, vendedor_atual: dono } : atual };
+  }
   const leitor = await acesso(c, "automation_rules");
   const { data } = await c.db
     .from("automation_rules")
@@ -119,6 +129,7 @@ export async function examinarNegocio(
       fonte,
       relogio(opcoes?.fuso, leitor.user.idioma),
       e.id,
+      regra.trigger_event === "lead.created" ? "lead.created" : "lead.stage_changed",
     );
     const depois =
       x.assigned_at && x.owner_user_id

@@ -185,10 +185,11 @@ function pastasDeModuloOpcional(): Set<string> {
 function arquivosDeLib(): string[] {
   const saida: string[] = [];
   const andar = (dir: string): void => {
-    for (const nome of readdirSync(dir)) {
+    for (const item of readdirSync(dir, { withFileTypes: true })) {
+      const nome = item.name;
       if (nome === "__tests__" || nome === "__mocks__") continue;
       const caminho = join(dir, nome);
-      if (statSync(caminho).isDirectory()) {
+      if (item.isDirectory() || (item.isSymbolicLink() && statSync(caminho).isDirectory())) {
         andar(caminho);
       } else if (
         /\.(ts|tsx)$/.test(nome) &&
@@ -234,7 +235,7 @@ function especificadoresDeValor(fonte: string, arquivo: string): string[] {
     arquivo,
     fonte,
     ts.ScriptTarget.Latest,
-    true,
+    false, // A visita usa apenas os filhos, sem consultar o nó pai.
     arquivo.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
   const specs: string[] = [];
@@ -278,7 +279,7 @@ function pastaAlvo(arquivo: string, especificador: string): string | null {
 }
 
 /** Todas as relações núcleo → pasta de módulo opcional, no formato do baseline. */
-function violacoesAtuais(): Excecao[] {
+function varrerRelacoes(): Excecao[] {
   const pastas = new Set(pastasDePrimeiroNivel(LIB));
   const modulos = pastasDeModuloOpcional();
   const relacoes = new Set<Excecao>();
@@ -297,6 +298,13 @@ function violacoesAtuais(): Excecao[] {
 }
 
 describe("fronteira de imports de lib/ — núcleo não importa módulo opcional", () => {
+  // Os três testes comparam a mesma árvore, sem escrever nela. A primeira
+  // chamada ainda mede a varredura dentro do tempo normal do teste.
+  let relacoes: readonly Excecao[] | undefined;
+  function violacoesAtuais() {
+    return (relacoes ??= Object.freeze(varrerRelacoes()));
+  }
+
   it("o extrator lê import de valor e ignora import de tipo (controle do instrumento)", () => {
     const fonte = [
       'import type { A } from "@/lib/propostas/moeda";',

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import type * as Progresso from "../progresso-do-plano";
 import { integrarRevisao, dadosDoCatalogo } from "./integrar";
 import { planoAssinado, type Plano as PlanoAssinado } from "../plano";
 import { randomUUID } from "node:crypto";
@@ -43,7 +44,8 @@ vi.mock("@/lib/escalacao/atendentes", () => ({
 vi.mock("@/lib/users/nome-do-atendente", () => ({
   nomesDosAtendentesCom: async () => new Map([[usuario, "Lia"]]),
 }));
-vi.mock("../progresso-do-plano", () => ({
+vi.mock("../progresso-do-plano", async (original) => ({
+  ...(await original<typeof Progresso>()),
   avancarPersistido: async (ctx: ContextoPlano, p: PlanoAssinado, sim: boolean) =>
     (await import("../executar-plano")).avancar(ctx, p.dados, sim, url),
 }));
@@ -383,7 +385,7 @@ it("rejeita destino alterado e suporte de leitura", async () => {
 it("preenche apenas modelo compartilhado e bloqueia lacuna ou alteração entre consulta e clique", async () => {
   const f = fontes();
   const r = await ler({ fonte: "respostas" }, f);
-  if (!r.respostas) throw Error("Faltam as respostas compartilhadas");
+  if (!("respostas" in r) || !r.respostas) throw Error("Faltam as respostas compartilhadas");
   expect(r.respostas).toHaveLength(1);
   const q = { fonte: "preencher", conversa, modelo: r.respostas[0]!.modelo } as const;
   expect(await ler({ ...q, valores: [] }, f)).toMatchObject({ preenchimento: null });
@@ -431,10 +433,63 @@ it("recusa arquivo inválido antes de avançar, relê bytes privados e detecta t
   expect(arquivos.size).toBe(0);
   const r = await enviar("%PDF-1.4\n%%EOF");
   expect(r.status).toBe(200);
-  const path = (await r.json()).data.dados.conferidos[0].arquivo;
+  const resultado = await r.json();
+  expect(resultado.meta.saldo).toBe("conferido");
+  const path = resultado.data.dados.conferidos[0].arquivo;
   expect(path.startsWith(org + "/" + conversa + "/out-")).toBe(true);
   expect(arquivos.size).toBe(1);
   expect(JSON.stringify(banco.api_audit_log)).not.toContain("particular");
   arquivos.set(path, Buffer.from("modificado"));
   await expect(avancar(c, plano.dados, false, url)).rejects.toThrow();
+});
+
+it("limita o diagnóstico aos turnos da conversa e omite conteúdo e erros livres", async () => {
+  const q = { fonte: "turnos_da_ia" as const, conversa: "selecionada" as const };
+  vi.mocked(requireRole).mockImplementation(async (role) =>
+    role === "admin"
+      ? ({ ok: false } as never)
+      : ({
+          ok: true,
+          org: { orgId: org, role: "manager" },
+          user: { id: usuario, idioma: "pt-BR" },
+        } as never),
+  );
+  await expect(ler(q)).rejects.toThrow(/administrador/);
+  vi.mocked(requireRole).mockResolvedValue({
+    ok: true,
+    org: { orgId: org, role: "admin" },
+    user: { id: usuario, idioma: "pt-BR" },
+  } as never);
+  const t = linha({
+    conversation_id: conversa,
+    contact_id: ana,
+    status: "failed",
+    is_dry_run: false,
+    abort_reason: "não expor",
+    error_code: "falha_interna",
+    error_message: "não expor",
+    ferramentas: [
+      { nome: "ver_agenda", estado: "bloqueada", erro: "não expor", codigo: "sem_acesso" },
+    ],
+  });
+  banco.agent_turn_traces = [
+    t,
+    { ...t, is_dry_run: true },
+    { ...t, conversation_id: randomUUID() },
+    { ...t, organization_id: randomUUID() },
+  ];
+  const r = await ler(q);
+  expect(r).toMatchObject({
+    turnos: [
+      {
+        situacao: "failed",
+        erro: "falha_interna",
+        interrupcao: null,
+        ferramentas: [{ nome: "ver_agenda", estado: "bloqueada", codigo: "sem_acesso" }],
+      },
+    ],
+  });
+  expect(JSON.stringify(r)).not.toContain("não expor");
+  banco.conversations![0]!.contacts = { is_personal: true };
+  await expect(ler(q)).rejects.toThrow();
 });

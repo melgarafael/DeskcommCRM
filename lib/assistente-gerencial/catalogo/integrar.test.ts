@@ -6,6 +6,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { destinosDaInterface } from "@/lib/navigation/interface";
 import { query, queryOne } from "@/lib/db";
 import { audit } from "@/lib/audit";
+import { iniciarJornada, vincularJornada } from "../coordenar-jornada";
 import { integrarRevisao } from "./integrar";
 import { avancar, revisarPendentes } from "./executar-plano";
 import type { Plano } from "../plano";
@@ -114,4 +115,27 @@ it("reconfere a permissão quando uma segunda aba tenta recuperar o recibo", asy
   vi.mocked(destinosDaInterface).mockReturnValue([]);
   expect((await enviar(p, "conferir")).status).toBe(409);
   expect(avancar).not.toHaveBeenCalled();
+});
+
+it("preserva a sequência assinada na saída da operação do catálogo", async () => {
+  const p = vincularJornada(
+    preparar(),
+    "catalogo",
+    iniciarJornada({
+      objetivo: "Cadastrar e vender",
+      partes: [
+        { via: "catalogo", resultado: "Cadastrar a Ana" },
+        { via: "operacao", resultado: "Abrir o negócio" },
+      ],
+    }),
+  );
+  vi.mocked(queryOne)
+    .mockResolvedValueOnce({ plan: p, state: "ready" })
+    .mockResolvedValueOnce({ plan_id: p.dados.id })
+    .mockResolvedValueOnce({ state: "done" });
+  const r = await enviar(p);
+  expect(r.status).toBe(200);
+  const { data } = await r.json();
+  expect(data.dados.jornada).toEqual(p.dados.jornada);
+  expect(data.dados.conferidos).toEqual([recibo]);
 });

@@ -1172,7 +1172,7 @@ export async function updateLeadHandler(
   ctx: HandlerCtx,
   leadId: string,
   input: UpdateLeadInput,
-  opcoes: { manterForaDaLista?: boolean; revisaoSemDono?: { versao: string; contato: string; etapa: string; funil: string } } = {},
+  opcoes: { manterForaDaLista?: boolean; revisaoSemDono?: { vendedorAnterior?: string; versao: string; contato: string; etapa: string; funil: string } } = {},
 ): Promise<Record<string, unknown>> {
   // `*` e nao lista explicita DE PROPOSITO: `camposAlterados` compara o patch
   // contra isto, e uma lista fixa faria todo campo NOVO do patch cair contra
@@ -1425,7 +1425,9 @@ export async function updateLeadHandler(
   if (revisao) {
     edicao.eq("updated_at", revisao.versao).eq("contact_id", revisao.contato)
       .eq("pipeline_id", revisao.funil).eq("stage_id", revisao.etapa).eq("status", "open")
-      .is("owner_user_id", null).is("owner_agent_id", null);
+      .is("owner_agent_id", null);
+    if (revisao.vendedorAnterior) edicao.eq("owner_user_id", revisao.vendedorAnterior);
+    else edicao.is("owner_user_id", null);
   }
   const { data: updated, error: updErr } = await escritaComMarca(
     edicao.select(LEAD_COLS),

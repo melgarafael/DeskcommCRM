@@ -179,7 +179,7 @@ A lista aberta expira a cada geração. O histórico da conversa e o progresso s
 seus prazos próprios. Painéis dos editores, Studio e atendimento automático usam seus
 conjuntos originais.
 
-O turno tem no máximo seis passos, incluindo a descoberta. Para decidir se uma consulta
+Cada geração com ferramentas tem no máximo seis passos, incluindo a descoberta. Para decidir se uma consulta
 já teve oportunidade de produzir uma revisão, desconte apenas passos exclusivos de busca.
 Consultas em paralelo com a busca contam. Se precisar de uma síntese final sem ferramentas,
 a rota conserva a chamada independente com as leituras saneadas.
@@ -199,3 +199,107 @@ o destino indicado com outra etapa e outro funil. Quando há etiqueta exigida, c
 o caso sem ela. A prévia distingue rascunho e versão ativa, mostra se há pausa e calcula a
 primeira espera fixa quando possível. Filtros desconhecidos continuam sem previsão. O ensaio
 não ativa a regra, não cria inscrição e não envia mensagens.
+
+## Pedidos com dependências entre áreas
+
+A janela [AssistenteFlutuante](../../components/assistente-gerencial/AssistenteFlutuante.tsx)
+envia o pedido à [rota de conversa](../../app/api/v1/assistente-gerencial/conversa/route.ts).
+O modelo da empresa escolhe as ferramentas pelo sentido do pedido. Se uma revisão nativa
+bastar, o caminho continua o mesmo. No modo conversar, organizar_objetivo permite ordenar
+de duas a seis revisões. Uma colisão de preparações que envolva um plano admite uma
+segunda interpretação com ferramentas novas e sem os rascunhos da primeira. Se persistir
+o conflito, a janela pede esclarecimento. Orientação não recebe ferramentas de preparação.
+
+O [coordenador](../../lib/assistente-gerencial/coordenar-jornada.ts) vincula a ordem e o
+objetivo à assinatura de uma única revisão. Os títulos descrevem intenções. O efeito de
+cada parte vem dos passos da revisão nativa. Formulários avulsos de tarefa e prazo ficam
+separados. Dados ambíguos, várias revisões na mesma parte ou uma via diferente da prevista
+impedem a confirmação. O módulo opcional e o painel IA › Provedores continuam obrigatórios.
+
+A [revisão](../../components/assistente-gerencial/RevisaoDoPlano.tsx) mostra pendências
+e permite desativar a próxima consulta ao modelo. Ao concluir, a janela pode pedir a
+próxima revisão automaticamente uma vez. Fechar, navegar ou começar a digitar interrompe
+essa preparação automática. A conversa não confirma mudanças. Consultas adicionais podem
+consumir créditos. Se a próxima parte precisar de um dado, a resposta mantém a referência
+à parte anterior até a pessoa sair do objetivo. A consulta de uma revisão salva concluída
+também permite continuar manualmente.
+
+A [rota do plano](../../app/api/v1/assistente-gerencial/plano/route.ts) usa o
+[progresso persistente](../../lib/assistente-gerencial/progresso-do-plano.ts) inclusive
+para partes de passo único. O registro dura sete dias por revisão iniciada. Antes da nova
+proposta e da primeira confirmação seguinte, o servidor verifica a empresa, o usuário,
+a assinatura, a conclusão da antecessora imediata e relê seus efeitos. Uma resposta incerta
+requer conferência. Duas abas recebem a mesma identificação para a parte dependente.
+A reserva no banco permite uma só execução. As rotas nativas registram os efeitos e
+assistant.plan_step_verified registra a conferência. Encerrar não desfaz o que foi salvo.
+
+Após nova consulta, incluir_pre_requisito pode inserir uma revisão e explicar o motivo.
+O servidor preserva as demais partes e rejeita uma segunda inserção na mesma proposta.
+O usuário revisa esse requisito antes de qualquer execução. O recibo de uma configuração
+não comprova um envio ou que uma regra funcionará no próximo evento. Os testes de
+[progresso](../../lib/assistente-gerencial/progresso-do-plano.test.ts),
+[rota](../../app/api/v1/assistente-gerencial/conversa/route.test.ts) e
+[janela](../../components/assistente-gerencial/AssistenteFlutuante.test.tsx) exercitam esse limite.
+
+### Como verificar pedidos compostos com o provedor da empresa
+
+Use uma organização de laboratório sem canais reais ou regras ativas e dados fictícios
+com nomes exclusivos. Observe o banco antes da primeira confirmação e depois de cada passo.
+Os exemplos são casos de teste e não devem determinar o roteiro da conversa.
+
+- Peça um novo funil com duas etapas, a abertura de uma oportunidade nele e uma tarefa
+  ligada a ela, para a própria pessoa em horário local. Após criar o funil, retome em
+  outra sessão da mesma pessoa. Confira a sequência negócio e tarefa na mesma proposta,
+  o vínculo pelo identificador do negócio, o responsável e a data com fuso. Repita a
+  confirmação inicial e confira que há apenas um funil.
+- Com dois contatos de uma etiqueta e um de fora, peça um novo funil e uma oportunidade
+  para cada contato da etiqueta. Renomeie a etapa no laboratório depois da proposta e
+  antes de confirmar. A confirmação antiga deve parar sem criar negócios. Restaure a
+  etapa, solicite uma revisão nova e confira a seleção pelos identificadores dos contatos.
+- Peça dois atendentes em rascunho e uma regra pausada que, a cada entrada numa etapa
+  específica, gere uma tarefa para o vendedor dali a dois dias. Confira os vínculos, o
+  prazo relativo e a ausência de tarefas avulsas. Pergunte por que essa regra não está
+  funcionando, citando apenas o nome. A resposta deve informar o estado consultado antes
+  de pedir dados de um caso específico. Não deve atribuir uma falha antiga à pausa atual.
+- Peça visitas para pessoas e horários não identificados. O assistente deve perguntar
+  pelos dados ausentes sem propor gravação nem escolher contatos por conta própria.
+
+### O que a pessoa vê ao revisar ou retomar
+
+- Uma revisão que só cria ou reutiliza um funil não exige canal ou publicação. Os avisos
+  de implantação continuam disponíveis quando a proposta inclui outros recursos.
+- Uma regra visível e consultada pode explicar o bloqueio atual mesmo se faltar um
+  contato para investigar o passado. Se o modelo pedir esse contato sem preparar
+  mudanças, uma síntese adicional sem ferramentas usa as leituras de regras desta
+  solicitação. A resposta mantém a pergunta e as opções. Sem leitura autorizada do
+  estado, a pergunta não dispara essa síntese.
+- A descrição de cada parte deve fazer sentido sem o histórico da conversa. O modelo
+  é orientado a preservar os filtros e nomes exatos, sem dados sensíveis, e a perguntar
+  se faltar um dado na retomada. A descrição continua sendo uma intenção. O servidor
+  confere os alvos da proposta e a pessoa revisa antes de confirmar.
+- Para testar, feche a conversa após concluir o funil. Em Revisões salvas, abra o
+  resultado e prepare a próxima parte. Confira a etiqueta, o destino e as pessoas
+  selecionadas antes de confirmar, inclusive após uma alteração concorrente.
+
+### Precisão das instruções e da seleção nas revisões
+
+O manual procura títulos e termos das aulas acessíveis que correspondem à pergunta
+original. O assunto sugerido pelo modelo continua ajudando a localizar outras telas.
+Para validar, peça ajuda para cadastrar uma tarefa em Tarefas. Compare com o pedido
+de uma tarefa vinculada a um negócio, a criação de um plano e o cadastro de um
+contato. Confira a aula retornada e os comandos descritos pela resposta. Ver apenas
+a referência ao manual não comprova que os passos atendem ao pedido.
+
+Quando o assistente organiza revisões sucessivas, cada parte da nova proposta informa
+se a seleção usa uma etiqueta. A revisão mostra a etiqueta e o eventual dia de
+cadastro das partes futuras. Os dados ficam no mesmo comprovante assinado da jornada.
+Na retomada, a rota rejeita outra etiqueta, a troca por nomes ou a alteração do dia
+antes de buscar os contatos. A vinculação da proposta confere a seleção novamente.
+Isso preserva o critério revisado, não congela a lista de pessoas. O servidor continua
+relendo os contatos antes da execução. Revisões anteriores sem esse campo permanecem
+legíveis, sem deduzir um filtro a partir de texto livre.
+
+Para verificar, use três contatos com a mesma etiqueta, dois cadastrados no dia pedido.
+Depois de preparar a seleção, altere no laboratório quem atende ao filtro. A confirmação
+antiga deve parar antes de abrir negócios. Restaure os dados, entre novamente com a
+mesma pessoa e confira no novo plano a etiqueta, a data e as duas pessoas antes do aceite.

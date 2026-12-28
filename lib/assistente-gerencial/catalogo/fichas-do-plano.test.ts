@@ -1,5 +1,7 @@
-import { integrarRevisao } from "./integrar";
 // @vitest-environment node
+import { reunirGrupos } from "./grupos-do-objetivo";
+import { membrosDaEquipe } from "../fila-do-operador";
+import { integrarRevisao } from "./integrar";
 import { randomUUID } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
 import { fail } from "@/lib/api/wrappers";
@@ -10,7 +12,7 @@ import { POST as abrir } from "@/app/api/v1/leads/route";
 import { POST as mover } from "@/app/api/v1/leads/[id]/move/route";
 import { POST as tarefa } from "@/app/api/v1/tasks/route";
 import { audit } from "@/lib/audit";
-import { pedidoComposto, prepararObjetivo } from "./objetivo-do-operador";
+import { pedidoComposto, prepararObjetivo, objetivoPorGrupos } from "./objetivo-do-operador";
 import { catalogoDoOperador } from "./catalogo-do-operador";
 import { operacoes, preparacao } from "./operacoes-revisaveis";
 import { avancar, revisarPendentes } from "./executar-plano";
@@ -370,4 +372,175 @@ it("recusa suporte em leitura, automação de contato e recibo de outra ficha an
   await expect(avancar(c, salvo.dados, true, url)).rejects.toThrow("mudaram");
   expect(abrir).not.toHaveBeenCalled();
   expect(tarefa).not.toHaveBeenCalled();
+});
+
+vi.mock("../fila-do-operador", () => ({ membrosDaEquipe: vi.fn() }));
+vi.mock("./fila-do-operador", () => ({
+  membrosDaEquipe: (...args: Parameters<typeof membrosDaEquipe>) => membrosDaEquipe(...args),
+}));
+
+const usar = { tipo: "usar_negocio", funil: "Comercial" };
+const vendedor = { user_id: randomUUID(), full_name: "Amanda Nunes" };
+const paraVendedor = { ...ligar, para_vendedor: true };
+
+function prepararEquipe() {
+  vi.mocked(membrosDaEquipe).mockResolvedValue([vendedor]);
+  Object.assign(banco.crm_stages![1]!, { is_archived: false, is_lost: false, is_won: false });
+  banco.crm_leads![0]!.owner_user_id = vendedor.user_id;
+}
+
+it("usa o cartão existente e cria a tarefa para seu vendedor sem mover nem abrir outro", async () => {
+  prepararEquipe();
+  const [inicial] = await propor([joana], [usar, paraVendedor]);
+  expect(inicial!.dados.passos[2]).toMatchObject({
+    tipo: "tarefa",
+    responsavel: { id: vendedor.user_id, nome: vendedor.full_name },
+    negocio: 1,
+  });
+  let plano = inicial!;
+  for (let i = 0; i < 3; i++) plano = await confirmar(plano);
+  expect(banco.crm_tasks).toMatchObject([
+    { assigned_to: vendedor.user_id, lead_id: banco.crm_leads![0]!.id },
+  ]);
+  expect(mover).not.toHaveBeenCalled();
+  expect(abrir).not.toHaveBeenCalled();
+});
+
+it("mantém a escolha explícita do responsável sem depender do vendedor", async () => {
+  prepararEquipe();
+  const [inicial] = await propor([joana], [{ ...ligar, responsavel: vendedor.full_name }]);
+  await confirmar(await confirmar(inicial!));
+  expect(banco.crm_tasks).toMatchObject([{ assigned_to: vendedor.user_id, lead_id: null }]);
+});
+
+it("recusa o primeiro passo se o nome do destinatário passar a ser ambíguo", async () => {
+  prepararEquipe();
+  const [inicial] = await propor([marcos], [{ ...ligar, responsavel: vendedor.full_name }]);
+  vi.mocked(membrosDaEquipe).mockResolvedValue([vendedor, { ...vendedor, user_id: randomUUID() }]);
+  await expect(confirmar(inicial!)).rejects.toThrow();
+  expect(tarefa).not.toHaveBeenCalled();
+  expect(banco.contacts).toHaveLength(1);
+});
+
+it("bloqueia o repasse se o vendedor sair da equipe entre a revisão e a gravação", async () => {
+  prepararEquipe();
+  const [inicial] = await propor([joana], [usar, paraVendedor]);
+  const pronto = await confirmar(await confirmar(inicial!));
+  vi.mocked(membrosDaEquipe).mockResolvedValue([]);
+  await expect(confirmar(pronto)).rejects.toThrow();
+  expect(tarefa).not.toHaveBeenCalled();
+});
+
+it("não troca o destinatário aprovado quando o cartão muda de dono", async () => {
+  prepararEquipe();
+  const [inicial] = await propor([joana], [usar, paraVendedor]);
+  const pronto = await confirmar(await confirmar(inicial!));
+  banco.crm_leads![0]!.owner_user_id = usuario;
+  await expect(confirmar(pronto)).rejects.toThrow();
+  expect(tarefa).not.toHaveBeenCalled();
+});
+
+it("recusa a tarefa sem vendedor, sem vínculo ou com dois destinatários", async () => {
+  prepararEquipe();
+  banco.crm_leads![0]!.owner_user_id = null;
+  await expect(propor([joana], [usar, paraVendedor])).rejects.toThrow(/vendedor/);
+  await expect(propor([joana], [paraVendedor])).rejects.toThrow(/vendedor/);
+  await expect(
+    propor([joana], [usar, { ...paraVendedor, responsavel: vendedor.full_name }]),
+  ).rejects.toThrow(/único/);
+  banco.crm_leads = [];
+  await expect(propor([joana], [usar, ligar])).rejects.toThrow(/negócio aberto/);
+  expect(abrir).not.toHaveBeenCalled();
+});
+
+it("retém ordem, prazos e vínculos de grupos com pedidos paralelos e contatos distintos", async () => {
+  const a = await propor([marcos]);
+  const b = await propor([bia], [negocio, { ...ligar, hora: "11:00" }]);
+  const grupos = reunirGrupos(
+    new Map([
+      [2, b],
+      [1, a],
+    ]),
+  );
+  expect(grupos).toEqual([...a, ...b]);
+  for (const g of grupos) expect(g.dados.passos[2]).toMatchObject({ tipo: "tarefa", negocio: 1 });
+  const outra = await propor([marcos], [ligar]);
+  expect(() =>
+    reunirGrupos(
+      new Map([
+        [1, a],
+        [2, outra],
+      ]),
+    ),
+  ).toThrow(/mesmo contato/);
+  expect(() =>
+    reunirGrupos(
+      new Map([
+        [1, a],
+        [2, [{ dados: { ...b[0]!.dados, org: randomUUID() } }]],
+      ]),
+    ),
+  ).toThrow();
+});
+
+it("prepara grupos diferentes juntos e recusa sobreposição antes de gravar", async () => {
+  prepararEquipe();
+  const grupo = (pessoa: PessoaDoPedido, passos: unknown[]) => ({
+    publico: { por: "pessoas", pessoas: [pessoa] },
+    passos,
+  });
+  const preparar = (grupos: unknown[]) => {
+    const p = objetivoPorGrupos.parse({
+      objetivo: "Separar os retornos",
+      grupos_comerciais: grupos,
+      cadastros: null,
+      atendimentos: null,
+    });
+    return prepararObjetivo(c, "/app/tasks", "UTC", { ...p, comercial: p.grupos_comerciais });
+  };
+  const primeiro = grupo(joana, [usar, paraVendedor]);
+  const segundo = grupo(bia, [negocio, ligar]);
+  const planos = await preparar([primeiro, segundo]);
+  expect(planos).toHaveLength(2);
+  expect(planos[0]!.dados.passos[2]).toMatchObject({
+    tipo: "tarefa",
+    negocio: 1,
+    responsavel: { id: vendedor.user_id },
+  });
+  expect(planos[1]!.dados.passos[2]).not.toHaveProperty("responsavel");
+  await expect(preparar([primeiro, grupo(joana, [ligar])])).rejects.toThrow(/repetidos/);
+  await expect(preparar([primeiro, grupo(bia, [usar, paraVendedor])])).rejects.toThrow();
+  expect(tarefa).not.toHaveBeenCalled();
+  expect(abrir).not.toHaveBeenCalled();
+});
+
+it("combina campos distintos na mesma ficha e rejeita duas correções do mesmo campo", async () => {
+  banco.contacts![0]!.display_name = null;
+  const proporCorrecao = (passos: unknown[]) =>
+    prepararObjetivo(
+      c,
+      "/app/contacts",
+      "UTC",
+      pedidoComposto.parse({
+        objetivo: "Corrigir cadastro na feira",
+        comercial: { publico: { por: "nomes", nomes: ["Joana"] }, passos },
+        cadastros: null,
+        atendimentos: null,
+      }),
+    );
+  const nome = { tipo: "tratamento", depois: "Jô" };
+  const email = { tipo: "tratamento", campo: "email", depois: "jo@example.test" };
+  const [plano] = await proporCorrecao([nome, email]);
+  expect(plano!.dados.passos).toMatchObject([
+    { ...nome, contato: { id: cliente } },
+    { ...email, contato: { id: cliente } },
+  ]);
+  await expect(
+    proporCorrecao([nome, { ...nome, campo: "display_name", depois: "Jojô" }]),
+  ).rejects.toThrow("repetidos");
+  await expect(proporCorrecao([email, { ...email, depois: "outra@example.test" }])).rejects.toThrow(
+    "repetidos",
+  );
+  expect(banco.contacts![0]).toMatchObject({ email: joana.email, display_name: null });
+  expect(rpc).not.toHaveBeenCalled();
 });

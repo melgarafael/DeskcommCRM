@@ -62,3 +62,18 @@ it("encerrar atualiza a lista sem abrir nem executar o plano", async () => {
   expect(abrir).not.toHaveBeenCalled();
   expect(apiClient.post).toHaveBeenCalledOnce();
 });
+
+it("distingue revisões do mesmo pedido sem pedir seus dados antes da escolha", async () => {
+  const segundo = crypto.randomUUID();
+  vi.mocked(apiClient.get).mockResolvedValueOnce({
+    data: [
+      { ...item, parte: 1, partes: 2 },
+      { ...item, id: segundo, parte: 2, partes: 2 },
+    ],
+  });
+  render(<RevisoesSalvas organizacao={org} usuario={usuario} abrir={abrir} />);
+  fireEvent.click(screen.getByRole("button", { name: "Revisões salvas" }));
+  await screen.findByText("Revisão deste pedido · 1/2");
+  expect(screen.getByText("Revisão deste pedido · 2/2")).toBeTruthy();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});

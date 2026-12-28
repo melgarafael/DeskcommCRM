@@ -334,6 +334,10 @@ export async function consultarIntegracaoClinica(
   p: Pedido,
   refs: ConsultasAmigo,
 ) {
+  if (p.acao === "aniversariantes_amigo" || p.acao === "agenda_geral_amigo")
+    throw new Impedimento(
+      "No Amigo, a agenda geral e os aniversariantes exigem consulta humana pela gestão. Posso consultar um paciente vinculado se você indicar o contato e o paciente.",
+    );
   const dados = p.provedor === "amigo" ? await amigo(c, p, refs) : await feegow(c, p);
   return { tela: "/app/integrations/" + p.provedor, acao: p.acao, ...dados };
 }

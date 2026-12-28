@@ -1,8 +1,18 @@
 // @vitest-environment node
+import { conferirPedido } from "@/lib/assistente-gerencial/conferir-pedido";
+vi.mock("@/lib/assistente-gerencial/conferir-pedido", () => ({ conferirPedido: vi.fn() }));
+import { continuarJornada } from "@/lib/assistente-gerencial/progresso-do-plano";
+import { assinarPlano } from "@/lib/assistente-gerencial/assinatura-do-plano";
+import type * as Preparacao from "@/lib/assistente-gerencial/preparar-plano";
+import { proporPlano } from "@/lib/assistente-gerencial/preparar-plano";
 import { prepararImplantacao } from "@/lib/assistente-gerencial/preparar-implantacao";
 import { beforeEach, expect, it, vi } from "vitest";
 import { consultarRevisoesDaConversa } from "@/lib/assistente-gerencial/revisoes-da-conversa";
 import { POST } from "./route";
+// Carregue os módulos reais na coleta. A compilação a frio dentro do primeiro
+// caso de permissão podia atravessar o reset dos mocks do caso seguinte.
+import "@/lib/assistente-gerencial/catalogo/ferramentas";
+import "@/lib/assistente-gerencial/catalogo/ferramentas-de-rotina";
 import { investigar } from "@/lib/assistente-gerencial/investigar";
 import type * as Investigacao from "@/lib/assistente-gerencial/investigar";
 import type * as Prazo from "@/lib/assistente-gerencial/prazo-da-tarefa";
@@ -12,6 +22,12 @@ import { rastrearAtendimento } from "@/lib/assistente-gerencial/atendimento";
 import { requireRole } from "@/lib/auth/require-role";
 import { responderComIaDaEmpresa } from "@/lib/assistente-gerencial/modelo";
 
+vi.mock("@/lib/env", () => ({ env: { AI_CRED_AES_KEY: Buffer.alloc(32, 3).toString("base64") } }));
+vi.mock("@/lib/assistente-gerencial/progresso-do-plano", () => ({ continuarJornada: vi.fn() }));
+vi.mock("@/lib/assistente-gerencial/preparar-plano", async (original) => ({
+  ...(await original<typeof Preparacao>()),
+  proporPlano: vi.fn(),
+}));
 vi.mock("@/lib/assistente-gerencial/preparar-implantacao", () => ({
   prepararImplantacao: vi.fn(),
 }));
@@ -59,6 +75,7 @@ function pedir(campos = {}) {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(conferirPedido).mockResolvedValue({ estado: "coberto", pergunta: null });
   vi.mocked(requireRole).mockResolvedValue(auth as never);
   vi.mocked(responderComIaDaEmpresa).mockImplementation(async (parametros) => {
     const executar = parametros.tools?.rastrear_atendimento?.execute;
@@ -421,7 +438,32 @@ it("propõe a implantação inteira pela conversa e não devolve o plano ao mode
 it("oferece ao modelo uma ferramenta de preparação para cada operação recuperada, sem gravar", async () => {
   const { operacoes, preparacao } =
     await import("@/lib/assistente-gerencial/catalogo/operacoes-revisaveis");
-  expect(new Set(operacoes.map((o) => o.id)).size).toBe(62);
+  expect(new Set(operacoes.map((o) => o.id)).size).toBe(80);
+  expect(preparacao).toMatchObject({
+    tarefa_de_entrada: "propor_rotina",
+    estado_regra: "propor_plano",
+    editar_instrucao_agente: "preparar_agente",
+  });
+  expect(preparacao).toMatchObject({
+    criar_resposta: "revisar_operacao",
+    editar_resposta: "revisar_operacao",
+    incluir_excecao: "revisar_operacao",
+    remover_excecao: "revisar_operacao",
+  });
+  expect(preparacao).toMatchObject({
+    criar_entrada: "revisar_operacao",
+    redirecionar_entrada: "revisar_operacao",
+    estado_entrada: "revisar_operacao",
+    editar_negocio: "revisar_operacao",
+  });
+  expect(preparacao).toMatchObject({
+    criar_etapa: "revisar_etapa_do_funil",
+    renomear_etapa: "revisar_etapa_do_funil",
+    arquivar_etapa: "revisar_etapa_do_funil",
+    testar_agente: "preparar_agente",
+    publicar_agente: "revisar_versao_do_agente",
+    reverter_agente: "revisar_versao_do_agente",
+  });
   expect(operacoes.map((o) => o.id).sort()).toEqual(Object.keys(preparacao).sort());
   const ferramentas = new Set<string>([
     ...Object.values(preparacao),
@@ -451,4 +493,254 @@ it("oferece ao modelo uma ferramenta de preparação para cada operação recupe
     return { result: { text: "Posso orientar." } } as never;
   });
   expect((await pedir({ modo: "orientar" })).status).toBe(200);
+});
+
+const objetivo = {
+  objetivo: "Organizar a oficina",
+  partes: [
+    { resultado: "Montar o funil da oficina", via: "implantacao" },
+    { resultado: "Abrir o negócio de Lia", via: "operacao" },
+  ],
+} as const;
+const pedidoComposto = {
+  modo: "conversar",
+  mensagens: [{ role: "user", content: "Inclua a Lia na oficina, mas crie o funil antes." }],
+};
+const ferramentas = { toolCallId: "teste", messages: [], context: {} };
+const nomeFunil = { recurso: "funil", nome: "Oficina", etapas_abertas: ["Entrada", "Orçamento"] };
+function revisaoDeTeste() {
+  return assinarPlano({
+    id,
+    org,
+    usuario,
+    vence: new Date(Date.now() + 600000).toISOString(),
+    fuso: "UTC",
+    publico: null,
+    conferidos: [],
+    passos: [
+      {
+        tipo: "implantacao",
+        modo: "criar",
+        conteudo: { recurso: "funil", nome: "Oficina", etapas_abertas: ["Entrada", "Orçamento"] },
+        id,
+        anterior: null,
+        fluxo_id: null,
+        materiais: [],
+        destino: null,
+        etapas: [],
+      },
+    ],
+  });
+}
+it("reorganiza uma colisão entre áreas uma única vez e prepara só a primeira revisão", async () => {
+  const p = revisaoDeTeste();
+  vi.mocked(prepararImplantacao).mockResolvedValue(p);
+  vi.mocked(proporPlano).mockResolvedValue({ plano: p } as never);
+  let chamadas = 0;
+  vi.mocked(responderComIaDaEmpresa).mockImplementation(async ({ tools, system, messages }) => {
+    expect(messages).toEqual(pedidoComposto.mensagens);
+    if (++chamadas === 1) {
+      await tools!.propor_plano!.execute!({ publico: null, passos: [] }, ferramentas);
+    } else {
+      expect(system).toContain("Reorganize");
+      await tools!.organizar_objetivo!.execute!(objetivo, ferramentas);
+    }
+    await tools!.preparar_implantacao!.execute!({ recursos: [nomeFunil] }, ferramentas);
+    return { result: { text: "Tudo pronto" } } as never;
+  });
+  const { data } = await (await pedir(pedidoComposto)).json();
+  expect(chamadas).toBe(2);
+  expect(data.plano.dados.jornada).toEqual({ ...objetivo, indice: 0, anterior: null });
+  expect(data.plano.assinatura).not.toBe(p.assinatura);
+  expect(data.demais_revisoes).toBeUndefined();
+  expect(data.resposta).not.toContain("Tudo pronto");
+});
+it("uma dependência inválida impede chamar a IA e orientação não avança", async () => {
+  vi.mocked(continuarJornada).mockRejectedValueOnce(new Error("privado"));
+  const r = await pedir({ ...pedidoComposto, continuar_de: id });
+  expect(r.status).toBe(409);
+  expect(await r.text()).not.toContain("privado");
+  expect((await pedir({ continuar_de: id })).status).toBe(422);
+  expect(responderComIaDaEmpresa).not.toHaveBeenCalled();
+});
+it("preserva o objetivo ao pedir detalhes, sem expor o recibo nem trocar a parte", async () => {
+  vi.mocked(continuarJornada).mockResolvedValue({
+    jornada: { ...objetivo, indice: 1, anterior: id, partes: [...objetivo.partes] },
+    efeitos: [{ tipo: "funil", avisos: 0 }],
+  });
+  vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async ({ tools, messages }) => {
+    expect(tools?.organizar_objetivo).toBeUndefined();
+    expect(JSON.stringify(messages)).not.toContain(id);
+    expect(JSON.stringify(messages)).toContain("Abrir o negócio de Lia");
+    await tools!.perguntar_ao_operador!.execute!(
+      { pergunta: "Qual Lia?", sugestoes: [] },
+      ferramentas,
+    );
+    return { result: { text: "" } } as never;
+  });
+  const r = await pedir({ ...pedidoComposto, continuar_de: id });
+  expect((await r.json()).data).toMatchObject({ resposta: "Qual Lia?", continuar_de: id });
+});
+
+it.each([false, true])(
+  "só insere uma dependência após consultar o CRM, consulta %s",
+  async (consultou) => {
+    const partes = [
+      { resultado: "Configurar o atendimento", via: "rotina" as const },
+      objetivo.partes[1],
+    ];
+    vi.mocked(continuarJornada).mockResolvedValue({
+      jornada: { ...objetivo, indice: 1, anterior: id, partes },
+      efeitos: [{ tipo: "agente", avisos: 0 }],
+    });
+    vi.mocked(investigar).mockResolvedValueOnce({ destino: "Funil ausente" } as never);
+    vi.mocked(prepararImplantacao).mockResolvedValueOnce(revisaoDeTeste());
+    const motivo = "Falta o funil usado pela regra da oficina.";
+    vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async ({ tools }) => {
+      if (consultou)
+        await tools!.investigar_operacao!.execute!({ alvo: "regra", nome: "Oficina" }, ferramentas);
+      await tools!.incluir_pre_requisito!.execute!(
+        { motivo, requisito: objetivo.partes[0] },
+        ferramentas,
+      );
+      await tools!.preparar_implantacao!.execute!({ recursos: [nomeFunil] }, ferramentas);
+      return { result: { text: "Revisar." } } as never;
+    });
+    const { data } = await (await pedir({ ...pedidoComposto, continuar_de: id })).json();
+    if (!consultou) {
+      expect(data.plano).toBeUndefined();
+      expect(data.continuar_de).toBe(id);
+    } else {
+      expect(data.plano.dados.jornada).toMatchObject({
+        anterior: id,
+        indice: 1,
+        ajuste: motivo,
+        partes: [partes[0], objetivo.partes[0], partes[1]],
+      });
+    }
+  },
+);
+
+it.each([false, true])(
+  "preserva a pergunta e só sintetiza se conferiu a regra (%s)",
+  async (visivel) => {
+    const modelo = vi.mocked(responderComIaDaEmpresa);
+    vi.mocked(investigar).mockResolvedValueOnce(
+      visivel ? ({ ativa_agora: false } as never) : ({ estado: "nenhuma_regra_visivel" } as never),
+    );
+    const pergunta = "Qual é o contato?";
+    modelo
+      .mockImplementationOnce(async ({ tools }) => {
+        await tools!.investigar_operacao!.execute!({ alvo: "regra", nome: "Chaves" }, ferramentas);
+        await tools!.perguntar_ao_operador!.execute!(
+          { pergunta, sugestoes: ["Localizar depois"] },
+          ferramentas,
+        );
+        return { result: { text: "" } } as never;
+      })
+      .mockImplementationOnce(async ({ tools, messages }) => {
+        expect(tools).toBeUndefined();
+        expect(messages.at(-1)?.content).toContain('"ativa_agora":false');
+        return { result: { text: "A regra está pausada." } } as never;
+      });
+    const { data } = await (
+      await pedir({ modo: "conversar", caminho: "/app/tasks", conversa_id: null })
+    ).json();
+    expect(data.resposta).toBe(visivel ? "A regra está pausada.\n\n" + pergunta : pergunta);
+    expect(data.sugestoes).toEqual(["Localizar depois"]);
+    expect(data.plano).toBeUndefined();
+    expect(modelo).toHaveBeenCalledTimes(visivel ? 2 : 1);
+  },
+);
+
+it.each([
+  { por: "etiqueta", etiqueta: "Outra", dia_do_cadastro: "2026-12-20" },
+  { por: "etiqueta", etiqueta: "Indicação", dia_do_cadastro: null },
+  { por: "nomes", nomes: ["Lia"] },
+])("recusa trocar a seleção na retomada antes de consultar contatos (%j)", async (publico) => {
+  vi.mocked(continuarJornada).mockResolvedValue({
+    jornada: {
+      ...objetivo,
+      indice: 1,
+      anterior: id,
+      partes: [
+        objetivo.partes[0],
+        {
+          via: "operacao",
+          resultado: "Abrir as matrículas",
+          filtro: { etiqueta: "Indicação", dia_do_cadastro: "2026-12-20" },
+        },
+      ],
+    },
+    efeitos: [{ tipo: "funil", avisos: 0 }],
+  });
+  vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async ({ tools }) => {
+    await tools!.propor_plano!.execute!(
+      { publico, passos: [{ tipo: "negocio", funil: "Oficina", etapa: null, titulo: "Visita" }] },
+      ferramentas,
+    );
+    return { result: { text: "Revisar." } } as never;
+  });
+  const { data } = await (await pedir({ ...pedidoComposto, continuar_de: id })).json();
+  expect(proporPlano).not.toHaveBeenCalled();
+  expect(data.plano).toBeUndefined();
+  expect(data.continuar_de).toBe(id);
+  expect(data.resposta).toContain("Peça uma nova revisão");
+});
+
+it.each(["coberto", "falta"] as const)(
+  "refaz uma proposta incompleta uma vez e só expõe o que foi conferido (%s)",
+  async (estado) => {
+    const p = revisaoDeTeste();
+    vi.mocked(prepararImplantacao).mockResolvedValue(p);
+    vi.mocked(conferirPedido)
+      .mockResolvedValueOnce({ estado: "falta", pergunta: null })
+      .mockResolvedValueOnce({ estado, pergunta: null });
+    vi.mocked(responderComIaDaEmpresa).mockImplementation(async ({ tools, system }) => {
+      if (system.includes("segunda leitura"))
+        await tools!.organizar_objetivo!.execute!(objetivo, ferramentas);
+      await tools!.preparar_implantacao!.execute!({ recursos: [nomeFunil] }, ferramentas);
+      return { result: { text: "Tudo pronto" } } as never;
+    });
+    const { data } = await (await pedir(pedidoComposto)).json();
+    expect(conferirPedido).toHaveBeenCalledTimes(2);
+    expect(responderComIaDaEmpresa).toHaveBeenCalledTimes(2);
+    expect(data.resposta).not.toContain("Tudo pronto");
+    if (estado === "coberto") expect(data.plano.dados.jornada.partes).toHaveLength(2);
+    else {
+      expect(data.resposta).toContain("Nenhuma nova ação");
+      expect(data.plano).toBeUndefined();
+      expect(data.demais_revisoes).toBeUndefined();
+    }
+  },
+);
+it("pergunta sem oferecer a revisão quando o destino é ambíguo", async () => {
+  vi.mocked(prepararImplantacao).mockResolvedValueOnce(revisaoDeTeste());
+  vi.mocked(conferirPedido).mockResolvedValueOnce({
+    estado: "perguntar",
+    pergunta: "Qual oficina?",
+  });
+  vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async ({ tools }) => {
+    await tools!.preparar_implantacao!.execute!({ recursos: [nomeFunil] }, ferramentas);
+    return { result: { text: "" } } as never;
+  });
+  const { data } = await (await pedir(pedidoComposto)).json();
+  expect(data.resposta).toContain("Qual oficina?");
+  expect(data.plano).toBeUndefined();
+  expect(responderComIaDaEmpresa).toHaveBeenCalledTimes(1);
+});
+
+it("não troca a conferência que faltou por uma promessa em texto livre", async () => {
+  vi.mocked(prepararImplantacao).mockResolvedValueOnce(revisaoDeTeste());
+  vi.mocked(conferirPedido).mockResolvedValueOnce({ estado: "divergencia", pergunta: null });
+  vi.mocked(responderComIaDaEmpresa)
+    .mockImplementationOnce(async ({ tools }) => {
+      await tools!.preparar_implantacao!.execute!({ recursos: [nomeFunil] }, ferramentas);
+      return { result: { text: "" } } as never;
+    })
+    .mockResolvedValueOnce({ result: { text: "Resolvi tudo" } } as never);
+  const { data } = await (await pedir(pedidoComposto)).json();
+  expect(data.resposta).not.toContain("Resolvi tudo");
+  expect(data.resposta).toContain("Nenhuma nova ação");
+  expect(data.plano).toBeUndefined();
 });

@@ -41,9 +41,16 @@ export async function catalogoDoOperador(c: Pick<ContextoPlano, "usuario" | "org
         ) ||
           visiveis.has("/app/contacts")) &&
         (!["anotar_caso", "resolver_caso"].includes(o.id) || visiveis.has("/app/inbox")) &&
-        (!["participante", "encerrar_negocio", "retomar_negocio"].includes(o.id) ||
+        (!["editar_negocio", "participante", "encerrar_negocio", "retomar_negocio"].includes(
+          o.id,
+        ) ||
           visiveis.has("/app/contacts")) &&
+        (o.id !== "tarefa_de_entrada" ||
+          (visiveis.has("/app/kanban") && visiveis.has("/app/tasks"))) &&
+        (o.id !== "meta_mensal" || visiveis.has("/app/metrics")) &&
         (o.id !== "editar_setor" || modulos.includes("setores")) &&
+        (!["criar_entrada", "redirecionar_entrada"].includes(o.id) ||
+          visiveis.has("/app/kanban")) &&
         visiveis.has(o.tela) &&
         dependenciasVisiveis(o.id, visiveis) &&
         roleAtLeast(auth.org.role, o.papel) &&
@@ -56,6 +63,9 @@ export async function catalogoDoOperador(c: Pick<ContextoPlano, "usuario" | "org
       preparar_com: preparacao[o.id],
       tela: o.tela,
       mcp: o.mcp,
+      ...(o.id === "meta_mensal" && {
+        destinos: [...visiveis].filter((tela) => tela === "/app/kanban"),
+      }),
       ...(o.id === "rascunho_inbox" && {
         destinos: [...visiveis].filter((tela) => tela === "/app/templates"),
       }),
@@ -64,7 +74,10 @@ export async function catalogoDoOperador(c: Pick<ContextoPlano, "usuario" | "org
           ["/app/inbox", "/app/contacts", "/app/kanban"].includes(tela),
         ),
       }),
-      efeito: o.mcp && o.id !== "memoria" ? catalogEntry(o.mcp)?.oQueToca : o.nome,
+      efeito:
+        o.mcp && !["memoria", "estado_regra", "editar_instrucao_agente"].includes(o.id)
+          ? catalogEntry(o.mcp)?.oQueToca
+          : o.nome,
     }));
 }
 export async function conferirCatalogoDoPlano(c: ContextoPlano, dados: DadosDoPlano) {
@@ -74,6 +87,8 @@ export async function conferirCatalogoDoPlano(c: ContextoPlano, dados: DadosDoPl
   if (
     !dados.passos.every((p) => {
       const id = operacaoDoPasso(p);
+      if (p.tipo === "meta_mensal" && p.funil)
+        return disponiveis.find((o) => o.id === id)?.destinos?.includes("/app/kanban");
       if (
         (p.tipo === "vinculo_da_regra" ||
           p.tipo === "regra" ||
@@ -105,10 +120,17 @@ export async function conferirCatalogoDoPlano(c: ContextoPlano, dados: DadosDoPl
 }
 
 export function operacaoDoPasso(p: Passo): Operacao | undefined {
-  if (p.tipo === "rascunho") return p.conteudo.recurso;
-  if (p.tipo === "agente") return "agente";
-  if (p.tipo === "regra" || p.tipo === "vinculo_da_regra" || p.tipo === "etiqueta_da_regra")
-    return "automacao";
+  if (p.tipo === "configurar_atendimento" || p.tipo === "operacao_revisada") return p.efeito.acao;
+  if (p.tipo === "etapa_do_funil" || p.tipo === "versao_do_agente") return p.pedido.acao;
+  if (p.tipo === "rascunho") {
+    if (p.conteudo.recurso === "automacao" && p.conteudo.efeito.acao === "tarefa_de_entrada")
+      return "tarefa_de_entrada";
+    return p.conteudo.recurso;
+  }
+  if (p.tipo === "agente")
+    return p.operacao.tipo === "teste" ? "testar_agente" : "editar_instrucao_agente";
+  if (p.tipo === "regra") return "estado_regra";
+  if (p.tipo === "vinculo_da_regra" || p.tipo === "etiqueta_da_regra") return "automacao";
   if (
     p.tipo === "espera" ||
     p.tipo === "publicacao" ||
@@ -121,7 +143,7 @@ export function operacaoDoPasso(p: Passo): Operacao | undefined {
   if (p.tipo === "alteracao_amigo") return p.acao;
   if (p.tipo === "reserva_clinica")
     return p.vaga.selecao.provedor === "amigo" ? "reservar_amigo" : "reservar_feegow";
-  if (p.tipo === "ficha" || p.tipo === "editar_setor") return p.tipo;
+  if (p.tipo === "meta_mensal" || p.tipo === "ficha" || p.tipo === "editar_setor") return p.tipo;
   if (p.tipo === "configuracao_ia") return p.pedido.tipo;
   if (p.tipo === "responsavel_do_tipo") return p.tipo;
   if (p.tipo === "desfecho") return p.efeito.acao;

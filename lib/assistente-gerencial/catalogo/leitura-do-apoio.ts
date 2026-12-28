@@ -1,4 +1,6 @@
 import "server-only";
+import { turnosDaConversa } from "./turnos-da-conversa";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { randomUUID } from "node:crypto";
 import { acesso, Impedimento, mudou, termo, type ContextoPlano } from "./preparar-plano";
 import { chaveDoPasso } from "../assinatura-do-plano";
@@ -44,7 +46,7 @@ export async function alvoInbox(c: ContextoPlano, id: string) {
   return {
     id,
     contatoId: v.contact_id,
-    pessoa: v.contacts.name || v.contacts.display_name || v.channel,
+    pessoa: nomeDoContato(v.contacts) ?? v.channel,
     canal: v.channel,
     versao: v.updated_at,
     revisao: v.service_revision,
@@ -209,7 +211,7 @@ export async function consultarApoio(
         f.conversas.add(v.id);
         return {
           conversa: v.id,
-          pessoa: v.contacts.name || v.contacts.display_name,
+          pessoa: nomeDoContato(v.contacts),
           canal: v.channel,
           situacao: v.status,
           atendente: atendenteDaConversa(v),
@@ -226,7 +228,7 @@ export async function consultarApoio(
     return {
       conversa: id,
       canal: v.channel,
-      pessoa: v.contacts.name || v.contacts.display_name,
+      pessoa: nomeDoContato(v.contacts),
       situacao: v.status,
       comando: v.comando_da_conversa,
       atendente: atendenteDaConversa(v),
@@ -235,6 +237,7 @@ export async function consultarApoio(
       ultima_saida: v.last_outbound_at,
     };
   }
+  if (q.fonte === "turnos_da_ia") return turnosDaConversa(c, id, v.contact_id);
   if (q.fonte === "historico") {
     await acesso(c, "messages");
     const { data } = await c.db

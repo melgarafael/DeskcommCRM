@@ -85,3 +85,28 @@ describe("create_task: atribuir_a = dono_da_carteira", () => {
     expect(criar.mock.calls[0]?.[1]).toMatchObject({ atribuirA: "dono_do_lead" });
   });
 });
+
+it("repete a identidade da mesma ação, sem confundir posições, eventos, regras ou empresas", async () => {
+  criar
+    .mockReset()
+    .mockResolvedValue({ ok: true, tarefa_id: "t", assigned_to: "p", recuperada: true });
+  const base = { ...ctx(), actionIndex: 0 };
+  const ids = [];
+  for (const alvo of [
+    base,
+    { ...base, requestId: "outro" },
+    { ...base, actionIndex: 1 },
+    { ...base, event: { ...base.event, id: "outro" } },
+    { ...base, ruleId: "outra" },
+    { ...base, organizationId: "outra" },
+  ]) {
+    const r = await getAction("create_task")!.execute(alvo, CONFIG);
+    expect(r.detail).toMatchObject({ recuperada: true });
+    ids.push(criar.mock.calls.at(-1)?.[1].idDaAcao);
+  }
+  expect(ids[0]).toMatch(/^[a-f0-9-]{36}$/);
+  expect(ids[0]).toBe(ids[1]);
+  expect(new Set(ids).size).toBe(5);
+  await getAction("create_task")!.execute(base, { ...CONFIG, anexar_a_pendente: true });
+  expect(criar.mock.calls.at(-1)?.[1].idDaAcao).toBeUndefined();
+});

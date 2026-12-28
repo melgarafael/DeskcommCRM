@@ -21,6 +21,7 @@ function contexto(dados: unknown[] = []) {
   const q = {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
+    is: vi.fn().mockReturnThis(),
     ilike: vi.fn().mockReturnThis(),
     limit: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(),
@@ -139,4 +140,32 @@ it("recusa compromisso privado, homônimos e revisão desatualizada antes da esc
       ),
     ).rejects.toThrow("único compromisso visível");
   }
+});
+
+it("distingue conexão ausente, ambígua, única e falha de consulta sem revelar as alternativas", async () => {
+  const { q, c } = contexto();
+  const ler = () => consultarAgenda(c, { area: "conexao", nome: "Ateliê" }, ["/app/connections"]);
+  await expect(ler()).resolves.toMatchObject({
+    busca: "Ateliê",
+    conexao: { estado: "nenhuma_conexao_visivel" },
+  });
+  expect(q.eq).toHaveBeenCalledWith("organization_id", org);
+  expect(q.is).toHaveBeenCalledWith("archived_at", null);
+  const primeira = { display_name: "Ateliê Centro", status: "connected" };
+  q.throwOnError.mockResolvedValueOnce({ data: [primeira, { display_name: "Ateliê Sul" }] });
+  const varias = await ler();
+  expect(varias).toMatchObject({ conexao: { estado: "varias_conexoes_refine_o_nome" } });
+  expect(JSON.stringify(varias)).not.toContain("Centro");
+  q.throwOnError.mockResolvedValueOnce({ data: [primeira] });
+  await expect(ler()).resolves.toMatchObject({ conexao: primeira });
+  q.throwOnError.mockRejectedValueOnce(Error("consulta falhou"));
+  await expect(ler()).rejects.toThrow("consulta falhou");
+});
+it("não consulta conexões sem o papel exigido", async () => {
+  const { from, c } = contexto();
+  vi.mocked(requireRole).mockResolvedValueOnce({ ok: false } as never);
+  await expect(
+    consultarAgenda(c, { area: "conexao", nome: "Ateliê" }, ["/app/connections"]),
+  ).rejects.toThrow("permissão");
+  expect(from).not.toHaveBeenCalled();
 });

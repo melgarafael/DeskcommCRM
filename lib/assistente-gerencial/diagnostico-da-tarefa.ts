@@ -32,7 +32,7 @@ const evento = z.object({
   lead_id: z.uuid().optional(),
   pipeline_id: z.uuid().optional(),
   contact_id: z.uuid().nullish(),
-  to_stage_id: z.uuid(),
+  to_stage_id: z.uuid().optional(),
 });
 
 // O recibo pode conter texto de cliente ou erros do provedor. O modelo só recebe a conclusão filtrada.
@@ -45,7 +45,8 @@ export async function rastrearTarefa(
   const [contato] = await selecionar(c, { por: "nomes", nomes: [alvo.contato] }, fuso);
   if (!contato) throw new Impedimento("Confira o nome no cadastro.");
   const { passo, atual } = await conferirRegra(c, false, { nome: alvo.regra });
-  const tarefa = passo.tarefa_da_etapa;
+  const etapa = passo.tarefa_da_etapa?.etapa;
+  const tarefa = passo.tarefa_da_etapa ?? passo.tarefa_da_entrada;
   if (!tarefa)
     throw new Impedimento("Confira as ações e condições desta regra no editor de automações.");
   const auth = await acesso(c, "crm_leads");
@@ -54,7 +55,7 @@ export async function rastrearTarefa(
     regra: passo.nome,
     ativa_agora: atual,
     funil: tarefa.funil.name,
-    etapa_esperada: tarefa.etapa.name,
+    ...(etapa ? { etapa_esperada: etapa.name } : { gatilho: "criacao_do_negocio" }),
     contato: contato.nome,
   };
   fonte?.({ nome: passo.nome, href, estado: atual ? "Regra ativa" : "Regra pausada" });
@@ -76,7 +77,7 @@ export async function rastrearTarefa(
     .select("entity_id,payload,created_at,consumed_by")
     .eq("organization_id", c.org)
     .eq("id", r.event_id)
-    .eq("event_type", "lead.stage_changed")
+    .eq("event_type", etapa ? "lead.stage_changed" : "lead.created")
     .eq("entity_kind", "crm_lead")
     .maybeSingle()
     .throwOnError();
@@ -84,7 +85,7 @@ export async function rastrearTarefa(
   if (
     !e?.entity_id ||
     !payload.success ||
-    payload.data.to_stage_id !== tarefa.etapa.id ||
+    (etapa && payload.data.to_stage_id !== etapa.id) ||
     (payload.data.pipeline_id && payload.data.pipeline_id !== tarefa.funil.id) ||
     (payload.data.lead_id && payload.data.lead_id !== e.entity_id) ||
     (payload.data.contact_id && payload.data.contact_id !== contato.id)
@@ -108,7 +109,7 @@ export async function rastrearTarefa(
     execucao_em: hora.format(new Date(r.created_at)),
     fuso: hora.resolvedOptions().timeZone,
     vendedor_hoje: lead.owner_user_id ? "pessoa" : lead.owner_agent_id ? "agente" : "sem_vendedor",
-    na_etapa_agora: lead.stage_id === tarefa.etapa.id,
+    na_etapa_agora: etapa ? lead.stage_id === etapa.id : undefined,
     negocio_aberto: lead.status === "open",
     regra_alterada_desde_evento: Date.parse(passo.versao) > Date.parse(e.created_at),
   };
@@ -117,10 +118,13 @@ export async function rastrearTarefa(
     evento_em: fatos.evento_em,
     execucao_em: fatos.execucao_em,
     fuso: fatos.fuso,
-    esperado: "Uma tarefa vinculada ao negócio para o vendedor da etapa.",
+    esperado: etapa
+      ? "Uma tarefa vinculada ao negócio para o vendedor da etapa."
+      : "Uma tarefa vinculada ao negócio criado pela entrada.",
     observado,
-    reproducao:
-      "Em ambiente de teste, mover um negócio fictício com vendedor para a etapa da regra e conferir a execução e a tarefa pelo mesmo negócio. Não repetir o evento original.",
+    reproducao: !etapa
+      ? "Em ambiente de teste, criar um negócio pela entrada configurada e conferir a execução e a tarefa pelo mesmo negócio."
+      : "Em ambiente de teste, mover um negócio fictício com vendedor para a etapa da regra e conferir a execução e a tarefa pelo mesmo negócio. Não repetir o evento original.",
     conclusao: "Causa técnica não confirmada. Não houve correção automática.",
   });
   const resultadoLido = z.tuple([resultado]).safeParse(r.actions_result);
@@ -162,7 +166,12 @@ export async function rastrearTarefa(
       leitura: {
         ...fatos,
         estado: acao.detail.anexada ? "anexada_a_tarefa_existente" : "tarefa_conferida_no_negocio",
-        atribuida_ao_vendedor_atual: lead.owner_user_id === acao.detail.assigned_to,
+        ...(etapa || !passo.tarefa_da_entrada?.responsavel
+          ? { atribuida_ao_vendedor_atual: lead.owner_user_id === acao.detail.assigned_to }
+          : {
+              atribuida_a_pessoa_configurada_agora:
+                passo.tarefa_da_entrada.responsavel.id === acao.detail.assigned_to,
+            }),
         prazo: salva.due_date ? hora.format(new Date(salva.due_date)) : null,
         situacao: salva.status,
       },
@@ -177,6 +186,7 @@ export async function rastrearTarefa(
       },
     };
   if (
+    !etapa ||
     motivo !== "sem_dono" ||
     fatos.regra_alterada_desde_evento ||
     !e.consumed_by.includes("automation-rules") ||
@@ -205,7 +215,7 @@ export async function rastrearTarefa(
     titulo: lead.title,
     versao: lead.updated_at,
     funil: tarefa.funil.id,
-    etapa: tarefa.etapa.id,
+    etapa: etapa.id,
     busca: alvo,
   };
   const repor = !!lead.owner_user_id && !posteriores.length && !/[{}]/.test(tarefa.titulo);

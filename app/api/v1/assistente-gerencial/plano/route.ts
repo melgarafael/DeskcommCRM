@@ -12,7 +12,11 @@ import { assistenteHabilitado } from "@/lib/assistente-gerencial/habilitado";
 import { falhaDoAssistente } from "@/lib/assistente-gerencial/falha";
 import { planoValido } from "@/lib/assistente-gerencial/assinatura-do-plano";
 import { confirmacaoDePasso } from "@/lib/assistente-gerencial/plano";
-import { avancarPersistido, cancelarPlano } from "@/lib/assistente-gerencial/progresso-do-plano";
+import {
+  avancarPersistido,
+  cancelarPlano,
+  conferirResultado,
+} from "@/lib/assistente-gerencial/progresso-do-plano";
 import { avancar, incerto } from "@/lib/assistente-gerencial/executar-plano";
 import { Impedimento } from "@/lib/assistente-gerencial/preparar-plano";
 
@@ -47,13 +51,17 @@ export async function POST(req: Request) {
       typeof arquivo === "string")
   )
     return fail("validation_failed", "Dados inválidos.", 422, { requestId });
-  const entrada = confirmacaoDePasso.safeParse(
-    await (typeof pedido === "string" ? new Response(pedido) : corpo.corpo)
-      .json()
-      .catch(() => null),
-  );
+  let dados: unknown;
+  try {
+    dados = typeof pedido === "string" ? JSON.parse(pedido) : await corpo.corpo.json();
+  } catch {
+    return fail("validation_failed", "Dados inválidos.", 422, { requestId });
+  }
+  const entrada = confirmacaoDePasso.safeParse(dados);
   if (!entrada.success) return fail("validation_failed", "Dados inválidos.", 422, { requestId });
-  const { plano, acao } = entrada.data;
+  const { plano, acao, outras } = entrada.data;
+  if (outras && (acao !== "confirmar" || !plano.dados.catalogo))
+    return fail("validation_failed", "Dados inválidos.", 422, { requestId });
   try {
     if (!planoValido(plano, org, usuario))
       return fail(
@@ -84,15 +92,20 @@ export async function POST(req: Request) {
       ...(documento && { arquivo: documento }),
     };
 
-    const persistir = !!plano.dados.catalogo || plano.dados.passos.length > 1;
+    const persistir =
+      !!plano.dados.jornada || !!plano.dados.catalogo || plano.dados.passos.length > 1;
     if (acao === "encerrar") {
       if (persistir) await cancelarPlano(c, plano.dados.id, plano);
       return ok({ encerrado: true }, { requestId });
     }
     const resultado = persistir
-      ? await avancarPersistido(c, plano, acao === "confirmar", req.url)
+      ? await avancarPersistido(c, plano, acao === "confirmar", req.url, outras)
       : await avancar(c, plano.dados, acao === "confirmar", req.url);
-    return ok(resultado, { requestId });
+    const saldo =
+      resultado.dados.conferidos.length === resultado.dados.passos.length
+        ? await conferirResultado(c, resultado)
+        : undefined;
+    return ok(resultado, { requestId, ...(saldo && { meta: { saldo } }) });
   } catch (e) {
     if (e instanceof Impedimento) return fail("conflict", e.message, 409, { requestId });
     return fail("internal_error", incerto, 500, { requestId });

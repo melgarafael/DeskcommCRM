@@ -1,4 +1,5 @@
 import "server-only";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { z } from "zod";
@@ -37,7 +38,7 @@ async function efeitosDoRepasse(id: string, destino: string) {
   const { numero, negocio } = previa.parse((await res.json()).data);
   return {
     numero: numero?.channel_session_id ?? null,
-    nomeNumero: numero?.display_name ?? null,
+    nomeNumero: numero ? numero.display_name : null,
     negocio: negocio ? (negocio.leva ? ("acompanha" as const) : ("fica" as const)) : null,
   };
 }
@@ -55,7 +56,7 @@ export async function prepararRepasse(c: ContextoPlano, q: z.infer<typeof pedido
   const base = {
     id: conv.id,
     ficha: conv.contact_id,
-    pessoa: conv.contacts.name || conv.contacts.display_name || conv.channel,
+    pessoa: nomeDoContato(conv.contacts) ?? conv.channel,
     setor: conv.sector_id,
     dono: conv.assigned_to_user_id,
     versao: conv.updated_at,

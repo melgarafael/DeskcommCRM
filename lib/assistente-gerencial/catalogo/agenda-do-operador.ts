@@ -155,12 +155,19 @@ export async function consultarAgenda(
       .from("channel_sessions")
       .select("display_name,status,last_health_check_at,last_status_change_at")
       .eq("organization_id", c.org)
+      .is("archived_at", null)
       .ilike("display_name", termo(q.nome))
       .limit(2)
       .throwOnError();
     return {
       tela,
-      conexao: unico(data, "Identifique uma única conexão pelo nome."),
+      busca: q.nome,
+      conexao:
+        data.length === 0
+          ? { estado: "nenhuma_conexao_visivel" }
+          : data.length > 1
+            ? { estado: "varias_conexoes_refine_o_nome" }
+            : data[0],
       fonte: "último registro do CRM",
     };
   }

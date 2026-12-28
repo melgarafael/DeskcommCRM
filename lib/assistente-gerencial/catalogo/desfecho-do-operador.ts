@@ -1,4 +1,5 @@
 import "server-only";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import type { z } from "zod";
@@ -36,7 +37,7 @@ async function estado(c: ContextoPlano, q: z.infer<typeof pedidoDesfecho>) {
   const base = {
     id: x.id,
     fichaId: x.contact_id,
-    pessoa: x.contacts.name || x.contacts.display_name || x.channel,
+    pessoa: nomeDoContato(x.contacts) ?? x.channel,
     canal: x.channel,
     versao: x.updated_at,
     revisao: x.service_revision,

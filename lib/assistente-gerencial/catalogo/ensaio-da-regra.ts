@@ -162,6 +162,27 @@ export async function ensaiarRegra(
       },
     };
   }
+  if (r.trigger_event === "lead.created") {
+    const { lerRegraDeCaptacao, ensaiarCaptacao } = await import("./tarefa-da-entrada");
+    const captacao = await lerRegraDeCaptacao(c, r);
+    if (captacao)
+      return {
+        referencias,
+        leitura: {
+          ...base,
+          estado: "ensaio_de_tarefa_por_entrada",
+          entrada: captacao.entrada.nome,
+          entrada_ativa: captacao.entrada.ativa,
+          funil: captacao.funil.name,
+          etiqueta: captacao.etiqueta,
+          tarefa: captacao.titulo,
+          prazo_em_dias: captacao.vence_em_dias,
+          destinatario: captacao.responsavel?.nome ?? "dono_do_negocio",
+          casos: ensaiarCaptacao(r),
+          tarefa_criada_no_ensaio: false,
+        },
+      };
+  }
   const primeira = await ensaiarPrimeiraMensagem(c, r);
   if (primeira) return { referencias, leitura: { ...base, ...primeira } };
 

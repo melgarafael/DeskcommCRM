@@ -373,6 +373,8 @@ export const DEFAULT_CHANNEL_PROVIDER: ChannelProvider = "waha";
  * módulo precise escrever a string — é o que o `scripts/lint-channels.ts` cobra.
  */
 export const CHANNEL_PROVIDER_WAHA: ChannelProvider = "waha";
+/** Origem para a qual a ingestão distingue mensagens automáticas do aparelho. */
+export const PROVEDOR_COM_AVISOS_DO_APARELHO = CHANNEL_PROVIDER_WAHA;
 export const CHANNEL_PROVIDER_META: ChannelProvider = "meta_cloud";
 export const CHANNEL_PROVIDER_SOCIAL: ChannelProvider = "zernio_social";
 export const CHANNEL_PROVIDER_ZERNIO: ChannelProvider = "zernio";

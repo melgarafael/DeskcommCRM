@@ -35,6 +35,7 @@ export async function conferirTarefasDaEtapa(
   eventoId: string | null,
   contato: string | null,
   resultados: unknown[],
+  eventoDoNegocio: "lead.created" | "lead.stage_changed" = "lead.stage_changed",
 ) {
   if (!eventoId || !contato) return { estado: "sem_vinculo_verificavel" };
   const evento = await db
@@ -42,11 +43,17 @@ export async function conferirTarefasDaEtapa(
     .select("entity_id")
     .eq("organization_id", org)
     .eq("id", eventoId)
-    .eq("event_type", "lead.stage_changed")
+    .eq("event_type", eventoDoNegocio)
     .eq("entity_kind", "crm_lead")
     .maybeSingle();
   if (evento.error) return { estado: "consulta_indisponivel" };
-  if (!evento.data?.entity_id) return { estado: "sem_evento_visivel_de_mudanca_de_etapa" };
+  if (!evento.data?.entity_id)
+    return {
+      estado:
+        eventoDoNegocio === "lead.created"
+          ? "sem_evento_visivel_de_criacao"
+          : "sem_evento_visivel_de_mudanca_de_etapa",
+    };
   const negocio = await db
     .from("crm_leads")
     .select("id,owner_user_id")
@@ -60,7 +67,8 @@ export async function conferirTarefasDaEtapa(
     const t = reciboDeTarefa.safeParse(r);
     return t.success ? [{ ordem: i + 1, ...t.data.detail }] : [];
   });
-  const origem = "mudanca_de_etapa_do_negocio";
+  const origem =
+    eventoDoNegocio === "lead.created" ? "criacao_do_negocio" : "mudanca_de_etapa_do_negocio";
   if (!recibos.length)
     return {
       origem,

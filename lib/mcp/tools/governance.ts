@@ -221,7 +221,7 @@ export async function aplicarMarcadores(
   input: z.infer<z.ZodObject<typeof tagsInputShape>>,
   ctx: Pick<McpContext, "organizationId" | "actor" | "requestId" | "supabase"> & { apiTokenId?: string },
   versaoRevisada?: string,
-  eventos = ctx.supabase,
+  eventos?: McpContext["supabase"],
 ) {
     const addTags = (input.add ?? []).map((t) => conversationTagSchema.parse(t));
     const removeTags = new Set((input.remove ?? []).map((t) => conversationTagSchema.parse(t)));
@@ -259,10 +259,14 @@ export async function aplicarMarcadores(
         ? input.target_id
         : (row.contact_id ?? null);
     // Observada ANTES da escrita, como a tela faz: é o atendimento em que a tag entrou.
-    const tagServiceOrigin =
-      eventoDeTag && addedTags.length > 0
+    // No MCP, o próprio contexto registra o evento. Na revisão do assistente,
+    // a sessão edita o alvo e só a origem e a emissão usam o cliente de eventos.
+    let tagServiceOrigin = null;
+    if (eventoDeTag && addedTags.length > 0) {
+      tagServiceOrigin = eventos
         ? await observeServiceOrigin(eventos, ctx.organizationId, contatoDoAlvo)
-        : null;
+        : await observeServiceOrigin(ctx.supabase, ctx.organizationId, contatoDoAlvo);
+    }
 
     const gravar = ctx.supabase
       .from(table)
@@ -291,7 +295,7 @@ export async function aplicarMarcadores(
     if (eventoDeTag && addedTags.length > 0) {
       // Mesmo envelope da tela. A tag já está gravada: falha ao emitir vira log,
       // nunca desfaz a escrita nem derruba a ferramenta.
-      const { error: emitErr } = await eventos.rpc("emit_event", {
+      const { error: emitErr } = await (eventos ?? ctx.supabase).rpc("emit_event", {
         p_event_type: eventoDeTag.eventType,
         p_entity_kind: eventoDeTag.entityKind,
         p_entity_id: input.target_id,

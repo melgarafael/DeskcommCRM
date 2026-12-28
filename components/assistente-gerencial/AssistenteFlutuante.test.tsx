@@ -250,3 +250,75 @@ it("conversa sem seletor e descarta a revisão ao trocar de tela", async () => {
   expect(screen.queryByRole("button", { name: "Revisar tarefa" })).toBeNull();
   expect(apiClient.post).toHaveBeenCalledTimes(1);
 });
+
+it.each([true, false])(
+  "prepara a próxima revisão sem confirmá-la, automático=%s",
+  async (automatico) => {
+    window.history.replaceState(null, "", "/app/tasks");
+    const versao = "2099-01-01T00:00:00Z";
+    const id = crypto.randomUUID();
+    const dados = {
+      id,
+      org: crypto.randomUUID(),
+      usuario: crypto.randomUUID(),
+      vence: versao,
+      fuso: "UTC",
+      publico: null,
+      passos: [
+        {
+          tipo: "tarefa",
+          titulo: "Ligar",
+          prazo: versao,
+          negocio: null,
+          contato: { id: crypto.randomUUID(), nome: "Lia", versao },
+        },
+      ],
+      conferidos: [],
+      jornada: {
+        objetivo: "Atender a equipe",
+        indice: 0,
+        anterior: null,
+        partes: [
+          { resultado: "Ligar para Lia", via: "operacao" },
+          { resultado: "Criar o roteiro", via: "implantacao" },
+        ],
+      },
+    };
+    const post = vi.mocked(apiClient.post);
+    post
+      .mockResolvedValueOnce({
+        data: { resposta: "Confira", fontes: [], plano: { dados, assinatura: "antes" } },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          dados: { ...dados, conferidos: [{ id: crypto.randomUUID(), versao }] },
+          assinatura: "depois",
+        },
+      })
+      .mockResolvedValueOnce({
+        data: { resposta: "Qual roteiro devo usar?", continuar_de: id, fontes: [] },
+      })
+      .mockResolvedValueOnce({ data: { resposta: "Revisão preparada", fontes: [] } });
+    render(<AssistenteFlutuante organizacao={dados.org} usuario={dados.usuario} />);
+    const clicar = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    clicar("Abrir Assistente do CRM");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Organize o atendimento" } });
+    clicar("Enviar");
+    await screen.findByText("Atender a equipe");
+    if (!automatico) fireEvent.click(screen.getByRole("checkbox"));
+    clicar("Confirmar esta parte");
+    if (!automatico) {
+      await screen.findByText("Preparar próxima parte");
+      expect(post).toHaveBeenCalledTimes(2);
+      clicar("Preparar próxima parte");
+    }
+    await screen.findByText("Qual roteiro devo usar?");
+    expect(post).toHaveBeenCalledTimes(3);
+    expect(post.mock.calls[2]?.[1]).toMatchObject({ continuar_de: id });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "O da oficina" } });
+    clicar("Enviar");
+    await screen.findByText("Revisão preparada");
+    expect(post.mock.calls[3]?.[1]).toMatchObject({ continuar_de: id });
+    expect(post.mock.calls.filter(([path]) => path.endsWith("/plano"))).toHaveLength(1);
+  },
+);

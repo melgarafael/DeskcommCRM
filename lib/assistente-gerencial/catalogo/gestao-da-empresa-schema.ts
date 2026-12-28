@@ -21,7 +21,44 @@ export const passoDeSetor = z.strictObject({
   alteracao: pedidoDeSetor.shape.alteracao,
 });
 export type PassoDeSetor = z.infer<typeof passoDeSetor>;
+const mesDeMeta = z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/);
+const escopoDaMeta = z.discriminatedUnion("escopo", [
+  z.strictObject({ escopo: z.literal("empresa") }),
+  z.strictObject({ escopo: z.literal("funil"), nome: z.string().trim().min(1).max(160) }),
+]);
+const dadosDaMeta = z.strictObject({ mes: mesDeMeta, destino: escopoDaMeta });
+export const pedidoDeMeta = dadosDaMeta.extend({
+  indicador: z.enum(["vendas_ganhas", "valor_vendido"]),
+  alvo: z.number().int().positive().max(2000000000),
+  moeda: z
+    .string()
+    .regex(/^[A-Z]{3}$/)
+    .nullable(),
+});
+export const passoDeMeta = pedidoDeMeta.extend({
+  tipo: z.literal("meta_mensal"),
+  funil: z.uuid().nullable(),
+  anterior: z.strictObject({ id: z.uuid(), alvo: z.number(), updated_at: z.string() }).nullable(),
+});
+export type PassoDeMeta = z.infer<typeof passoDeMeta>;
 export const leituraDeGestao = z.discriminatedUnion("area", [
+  dadosDaMeta.extend({ area: z.literal("metas") }),
+  z.strictObject({ area: z.literal("consumo_assistente") }),
+  z.strictObject({
+    area: z.literal("modulos"),
+    busca: z.string().trim().min(1).max(100).nullable(),
+  }),
+  z.strictObject({
+    area: z.literal("conversao"),
+    funil: nome.nullable(),
+    de: z.iso.date().nullable(),
+    ate: z.iso.date().nullable(),
+  }),
+  z.strictObject({
+    area: z.literal("versoes_agente"),
+    agente: z.string().trim().min(1).max(200),
+    numero: z.number().int().positive().nullable(),
+  }),
   z.strictObject({
     area: z.literal("contagem_de_negocios"),
     funil: nome.nullable(),

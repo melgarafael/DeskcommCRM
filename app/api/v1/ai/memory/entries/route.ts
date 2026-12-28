@@ -66,7 +66,6 @@ export async function POST(req: NextRequest, ctx: ContextoDeCriacao<{ operacao: 
   const { data, error } = await supabase
     .from("org_memory_entries")
     .insert({
-      ...(rev && { id: rev.id }),
       organization_id: authz.organizationId,
       title: parsed.data.title,
       body: parsed.data.body,
@@ -74,6 +73,7 @@ export async function POST(req: NextRequest, ctx: ContextoDeCriacao<{ operacao: 
       status: "active",
       created_by: actorUserId,
       valid_until: parsed.data.valid_until ?? null,
+      ...(rev && { id: rev.id }),
     })
     .select("id")
     .single();

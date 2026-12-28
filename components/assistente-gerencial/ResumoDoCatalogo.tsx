@@ -158,6 +158,22 @@ function ResumoDoRascunho({ p }: { p: Rascunho }) {
                   </>
                 )}
               </>
+            ) : r.efeito.acao === "tarefa_de_entrada" ? (
+              <>
+                {t("Somente negócios novos da entrada")} · {p.captacao?.entrada.nome}
+                <br />
+                {t("Tarefa")} · {r.efeito.titulo} · {t("Prazo em dias")} {r.efeito.vence_em_dias}
+                <br />
+                {p.captacao?.responsavel
+                  ? t("Responsável") + " · " + p.captacao.responsavel.nome
+                  : t("Para o vendedor do negócio. Sem vendedor, a tarefa não é criada.")}
+                {!p.captacao?.entrada.ativa && (
+                  <>
+                    <br />
+                    {t("A entrada está pausada. Ativar a regra não ativa a entrada.")}
+                  </>
+                )}
+              </>
             ) : r.efeito.acao === "tarefa" ? (
               <>
                 {t("Tarefa imediata para o dono do negócio que gerou o evento")} · {r.efeito.titulo}{" "}
@@ -589,6 +605,24 @@ export function ResumoDoCatalogo({
       </div>
     );
   }
+  if (p.tipo === "meta_mensal") {
+    const formatar = (n: number) =>
+      p.moeda
+        ? new Intl.NumberFormat(tag, { style: "currency", currency: p.moeda }).format(n / 100)
+        : n.toLocaleString(tag);
+    return (
+      <div>
+        <strong>
+          {t("Meta de vendas")} · {p.mes}
+        </strong>
+        <p>{p.destino.escopo === "funil" ? t("Funil") + " · " + p.destino.nome : t("Empresa")}</p>
+        <p>{p.moeda ? t("Valor vendido") : t("Vendas ganhas")}</p>
+        <p>
+          {p.anterior ? formatar(p.anterior.alvo) : t("Sem meta")} → {formatar(p.alvo)}
+        </p>
+      </div>
+    );
+  }
   if (p.tipo === "editar_setor") {
     const anterior = p.alteracao.campo === "nome" ? p.nome : p.descricao;
     return (
@@ -614,6 +648,158 @@ export function ResumoDoCatalogo({
         </p>
       </div>
     );
+  if (p.tipo === "configurar_atendimento") {
+    const e = p.efeito;
+    if ("canal" in e)
+      return (
+        <div className="wrap-anywhere">
+          <strong>{e.canal}</strong>
+          <p>
+            {e.acao === "incluir_excecao"
+              ? t("Ignorar este trecho para a pausa da IA")
+              : t("Remover esta exceção de pausa")}
+          </p>
+          <blockquote className="whitespace-pre-wrap">{e.trecho}</blockquote>
+          <p>{t("A regra vale até quando uma pessoa digita o trecho no aparelho.")}</p>
+          <p>
+            {t("Exceções após a mudança")} · {e.quantidade}
+          </p>
+        </div>
+      );
+    return (
+      <div className="wrap-anywhere">
+        <strong>{e.titulo}</strong>
+        <p>
+          {e.acao === "criar_resposta"
+            ? t("Criar resposta rápida sem enviar")
+            : t("Editar resposta rápida sem enviar")}{" "}
+          · {e.escopo === "equipe" ? t("Toda a equipe") : t("Só para mim")}
+        </p>
+        {e.acao === "editar_resposta" && e.texto !== null && (
+          <p className="whitespace-pre-wrap line-through">{e.anterior}</p>
+        )}
+        {e.texto !== null && <blockquote className="whitespace-pre-wrap">{e.texto}</blockquote>}
+        {e.atalho && (
+          <p>
+            {t("Atalho")} · {e.atalho}
+          </p>
+        )}
+        {e.barra !== null && (
+          <p>{e.barra ? t("Mostrar na barra da Inbox") : t("Ocultar da barra da Inbox")}</p>
+        )}
+      </div>
+    );
+  }
+  if (p.tipo === "operacao_revisada") {
+    const e = p.efeito;
+    if ("destino" in e)
+      return (
+        <div>
+          <strong>{e.nome}</strong>
+          <p>
+            {e.anterior
+              ? t("Trocar destino da entrada pausada")
+              : t("Criar entrada de contatos pausada")}
+          </p>
+          {e.anterior && (
+            <p>
+              {t("Destino anterior")} · {e.anterior.nome_funil} → {e.anterior.nome_etapa}
+            </p>
+          )}
+          <p>
+            {t("Destino da captação")} · {e.destino.funil.nome} → {e.destino.etapa.nome}
+          </p>
+          <p>
+            {t("A ativação exige outra confirmação. Os negócios existentes permanecem onde estão.")}
+          </p>
+          {e.anterior?.autoriza_ia && (
+            <p>{t("Esta entrada autoriza a IA a atender novos contatos.")}</p>
+          )}
+        </div>
+      );
+    if (e.acao === "estado_entrada")
+      return (
+        <div>
+          <strong>{e.nome}</strong>
+          <p>
+            {e.ativa
+              ? t("Reativar a entrada de contatos agora")
+              : t("Pausar o recebimento de novos contatos agora")}
+          </p>
+          {e.ativa && e.autoriza_ia && (
+            <p>{t("Esta entrada autoriza a IA a atender novos contatos.")}</p>
+          )}
+        </div>
+      );
+    const dinheiro = (valor: number | null) =>
+      valor === null
+        ? "—"
+        : e.moeda +
+          " " +
+          (valor / 100).toLocaleString(tag, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const dia = (d: string | null) =>
+      d ? new Date(d + "T00:00:00Z").toLocaleDateString(tag, { timeZone: "UTC" }) : "—";
+    return (
+      <div>
+        <strong>
+          {e.antes.titulo} · {e.pessoa}
+        </strong>
+        {e.antes.titulo !== e.depois.titulo && (
+          <p>
+            {t("Novo título")} · {e.depois.titulo}
+          </p>
+        )}
+        {e.antes.valor !== e.depois.valor && (
+          <p>
+            {t("Valor do negócio")} · {dinheiro(e.antes.valor)} → {dinheiro(e.depois.valor)}
+          </p>
+        )}
+        {e.antes.fechamento !== e.depois.fechamento && (
+          <p>
+            {t("Fechamento previsto")} · {dia(e.antes.fechamento)} → {dia(e.depois.fechamento)}
+          </p>
+        )}
+      </div>
+    );
+  }
+  if (p.tipo === "etapa_do_funil") {
+    const q = p.pedido;
+    return (
+      <div>
+        <strong>{q.funil}</strong>
+        <p>
+          {q.acao === "criar_etapa"
+            ? t("Criar etapa") + " · " + q.novo
+            : q.acao === "renomear_etapa"
+              ? q.atual + " → " + q.novo
+              : t("Arquivar etapa vazia") + " · " + q.atual}
+        </p>
+      </div>
+    );
+  }
+  if (p.tipo === "versao_do_agente")
+    return (
+      <div className="break-words">
+        <strong>
+          {p.pedido.acao === "publicar_agente"
+            ? t("Publicar versão")
+            : t("Restaurar e publicar uma cópia")}{" "}
+          · {p.pedido.agente}
+        </strong>
+        <p>
+          {p.anterior === null ? t("Sem versão publicada") : "v" + p.anterior} → v{p.pedido.numero}
+        </p>
+        <p>
+          {p.pausado ? t("Agente pausado") : t("A mudança pode afetar os próximos atendimentos.")}
+        </p>
+        <p>
+          {p.modelo} · {p.ferramentas.length} {t("ferramentas")}
+        </p>
+        <a className="underline" href={"/app/ai/agents/" + p.id} target="_blank" rel="noreferrer">
+          {t("Conferir instruções e canais antes de publicar")}
+        </a>
+      </div>
+    );
   if (p.tipo === "responsavel_do_negocio")
     return (
       <div>
@@ -624,7 +810,7 @@ export function ResumoDoCatalogo({
           {p.pessoa} · {p.id.slice(0, 8)}
         </p>
         <p>
-          {t("Sem responsável")} → {p.nome}
+          {p.anterior?.nome ?? t("Sem responsável")} → {p.nome}
         </p>
         {p.diagnostico && (
           <>
@@ -775,12 +961,17 @@ export function ResumoDoCatalogo({
     return (
       <div>
         <strong>
-          {t("Nome de preferência")} · {p.contato.nome}
+          {p.campo === "phone_number"
+            ? t("Telefone")
+            : p.campo === "email"
+              ? t("E-mail")
+              : t("Nome de preferência")}{" "}
+          · {p.contato.nome}
         </strong>
         <p>
           {p.antes === p.depois
             ? t("Já consta na ficha")
-            : `${p.antes || t("Sem nome de preferência")} →`}{" "}
+            : `${p.antes || (p.campo ? t("Não informado") : t("Sem nome de preferência"))} →`}{" "}
           {p.depois}
         </p>
       </div>
@@ -832,7 +1023,11 @@ export function ResumoDoCatalogo({
   return (
     <>
       <strong>
-        {t("Criar ou conferir tarefa para mim")} · {p.contato.nome}
+        {p.responsavel
+          ? t("Tarefa para a equipe") + " · " + p.responsavel.nome
+          : t("Criar ou conferir tarefa para mim")}{" "}
+        · {p.contato.nome}
+        {p.para_vendedor && <> · {t("Responsável atual do negócio")}</>}
       </strong>
       <p>
         {p.titulo} ·{" "}
@@ -849,7 +1044,13 @@ export function ResumoDoCatalogo({
 }
 
 export function destinoDoCatalogo(p: Passo, id: string) {
-  if (p.tipo === "agente") return "/app/ai/agents/" + p.id;
+  if (p.tipo === "meta_mensal") return "/app/settings/metas";
+  if (p.tipo === "configurar_atendimento")
+    return "canal" in p.efeito ? "/app/connections" : "/app/templates";
+  if (p.tipo === "operacao_revisada")
+    return p.efeito.acao !== "editar_negocio" ? "/app/webhooks" : "/app/leads/" + p.id;
+  if (p.tipo === "etapa_do_funil") return "/app/kanban";
+  if (p.tipo === "agente" || p.tipo === "versao_do_agente") return "/app/ai/agents/" + p.id;
   if (p.tipo === "retomada") return "/app/ai/followups/enrollments/" + p.id;
   if (p.tipo === "publicacao" || p.tipo === "espera" || p.tipo === "usar_fluxo")
     return "/app/ai/followups/" + p.id;

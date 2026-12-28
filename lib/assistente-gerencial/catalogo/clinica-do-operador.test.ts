@@ -1000,3 +1000,14 @@ it.each(mudancas)(
     expect(efeitos).toHaveBeenCalledTimes(acao === "vincular_paciente" ? 0 : 1);
   },
 );
+
+it.each(["aniversariantes_amigo", "agenda_geral_amigo"] as const)(
+  "reserva %s à gestão humana mesmo com a conexão disponível",
+  async (acao) => {
+    iniciar();
+    await expect(
+      consultarIntegracaoClinica(c, { acao, provedor: "amigo" }, new Map()),
+    ).rejects.toThrow(/consulta humana/);
+    expect(projetou).not.toHaveBeenCalled();
+  },
+);

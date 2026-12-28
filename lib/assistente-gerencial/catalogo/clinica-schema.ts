@@ -57,6 +57,10 @@ const amigo = z.literal("amigo");
 const feegow = z.literal("feegow");
 export const leiturasDaClinica = [
   z.strictObject({
+    acao: z.enum(["aniversariantes_amigo", "agenda_geral_amigo"]),
+    provedor: amigo,
+  }),
+  z.strictObject({
     acao: z.literal("convenios"),
     provedor,
     local: codigo.nullable(),
