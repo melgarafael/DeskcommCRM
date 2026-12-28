@@ -72,9 +72,15 @@ let tabelasLidas: string[] = [];
  * ele apaga está no fim deste arquivo — é o que prova `houveEfeito` contando.
  */
 let rascunhosApagados: Array<{ id: string }> = [];
+/** As linhas de `modulos_instalados` (estado ativo) e as funções que o handler chamou. */
+let modulosInstalados: Array<{ modulo: string }> = [];
+let funcoesChamadas: string[] = [];
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    rpc: async () => respostaRpc,
+    rpc: async (nome: string) => {
+      funcoesChamadas.push(nome);
+      return respostaRpc;
+    },
     // #5139: o dreno dos arquivos da abordagem lê o Storage depois de listar
     // `organizations`; aqui a lista de organizações é VAZIA (este arquivo mede a
     // poda), então o `list`/`remove` do bucket nunca é chamado.
@@ -100,7 +106,9 @@ vi.mock("@/lib/supabase/admin", () => ({
           Promise.resolve(
             tabela === "organizations" || tabela === "prospecting_campaigns"
               ? { data: [], error: null, count: 0 }
-              : { data: contatosAnonimizados, error: null },
+              : tabela === "modulos_instalados"
+                ? { data: modulosInstalados, error: null }
+                : { data: contatosAnonimizados, error: null },
           ).then(r),
       };
       // A superfície do DELETE da décima poda: `.delete().lt().select().order().limit()`.
@@ -848,6 +856,19 @@ describe("o handler HTTP — a falha entra na trilha, o vazio não", () => {
     contatosAnonimizados = [];
     rascunhosApagados = [];
     tabelasLidas = [];
+    modulosInstalados = [];
+    funcoesChamadas = [];
+  });
+
+  it("a poda do Trabalhadores só é chamada com o módulo ligado, e vazia não audita", async () => {
+    respostaRpc = { data: 0, error: null };
+    await GET(requisicaoAutorizada());
+    expect(funcoesChamadas).not.toContain("fn_expurgar_trabalhadores_vencidos");
+    modulosInstalados = [{ modulo: "trabalhadores" }];
+    const resposta = await GET(requisicaoAutorizada());
+    expect(resposta.status).toBe(200);
+    expect(funcoesChamadas).toContain("fn_expurgar_trabalhadores_vencidos");
+    expect(auditou).not.toHaveBeenCalled();
   });
 
   it("rodada que não apagou nada responde 200 e NÃO audita", async () => {

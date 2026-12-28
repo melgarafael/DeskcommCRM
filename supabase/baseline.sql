@@ -101578,7 +101578,7 @@ grant execute on function public.fn_accept_team_invite(uuid, uuid, text, uuid, t
 
 -- ---- módulo opcional Trabalhadores (migration 9827) ----
 -- Espelho de supabase/migrations/20261228210001_9827_trabalhadores_base.sql.
--- manifest: **Nasce a base do módulo opcional `trabalhadores`: as nove tabelas do trabalhador de IA que lê conversas e entrega relatório** (equipe, rotinas, tarefas, execuções, leituras, relatórios, achados, provas e correções). Só existem depois de `fn_trabalhadores_provisionar()` (ADR-0002); quem não instala não ganha tabela nenhuma. A sessão não lê nem grava em nenhuma delas: o acesso é do servidor. O texto de achados e correções é redigido quando a pessoa é anonimizada, excluída, marcada como contato pessoal ou fundida numa ficha pessoal; as contagens ficam. O módulo ainda não está no catálogo.
+-- manifest: **Nasce a base do módulo opcional `trabalhadores`: as nove tabelas do trabalhador de IA que lê conversas e entrega relatório** (equipe, rotinas, tarefas, execuções, leituras, relatórios, achados, provas e correções). Só existem depois de `fn_trabalhadores_provisionar()` (ADR-0002); quem não instala não ganha tabela nenhuma. A sessão não lê nem grava em nenhuma delas: o acesso é do servidor. O texto de achados e correções é redigido quando a pessoa é anonimizada, excluída, marcada como contato pessoal ou fundida numa ficha pessoal; as contagens ficam. A tarefa vencida (365 dias por padrão, nunca menos de 90) sai com tudo que pende dela. O módulo ainda não está no catálogo.
 create or replace function public.fn_trabalhadores_provisionar()
 returns void language plpgsql security definer set search_path = public, pg_temp as $f$
 begin
@@ -101934,6 +101934,36 @@ create trigger trg_trabalhadores_contato_pessoal
     (new.is_personal and not old.is_personal)
     or (new.is_merged_into is not null and new.is_merged_into is distinct from old.is_merged_into))
   execute function public.fn_trabalhadores_contato_pessoal();
+
+-- Prazo de guarda: a tarefa vencida sai com tudo que pende dela (execuções, leituras,
+-- relatório, achados, provas e correções), pelas chaves em cascata. O piso mora aqui, para
+-- valer contra qualquer chamador; tarefa com trabalho em andamento espera terminar.
+create or replace function public.fn_expurgar_trabalhadores_vencidos(p_retencao_dias integer, p_limite integer)
+returns integer language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_dias integer := greatest(coalesce(p_retencao_dias, 365), 90);
+  v_limite integer := least(greatest(coalesce(p_limite, 1000), 1), 10000);
+  v_apagadas integer;
+begin
+  if to_regclass('public.trabalhadores_tarefas') is null then return 0; end if;
+  with vencidas as (
+    select t.organization_id, t.id from public.trabalhadores_tarefas t
+     where t.created_at < now() - make_interval(days => v_dias)
+       and not exists (
+         select 1 from public.trabalhadores_execucoes e
+          where e.organization_id = t.organization_id and e.tarefa_id = t.id
+            and e.situacao in ('rodando', 'parando'))
+     order by t.created_at
+     limit v_limite
+  )
+  delete from public.trabalhadores_tarefas t using vencidas v
+   where t.organization_id = v.organization_id and t.id = v.id;
+  get diagnostics v_apagadas = row_count;
+  return v_apagadas;
+end;
+$$;
+revoke execute on function public.fn_expurgar_trabalhadores_vencidos(integer, integer) from public, anon, authenticated;
+grant execute on function public.fn_expurgar_trabalhadores_vencidos(integer, integer) to service_role;
 
 do $reaplicar$ begin
   if exists (select 1 from public.modulos_instalados where modulo = 'trabalhadores') then

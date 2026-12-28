@@ -157,6 +157,11 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     nome: "Hotelaria (hotéis, resorts e pousadas)",
     oQueFaz: "Reservas de qualquer sistema de hotel chegam por webhook ou API: o hóspede vira contato, a reserva entra no funil e a jornada anda pelas automações.",
   },
+  // Sem linha na tela enquanto não se instala (`moduloTemLinha`).
+  trabalhadores: {
+    nome: "Trabalhadores de IA",
+    oQueFaz: "Guarda as tarefas e os relatórios dos trabalhadores de IA sobre as conversas da empresa. Ainda não pode ser instalado.",
+  },
   ouvidoria: {
     nome: "Ouvidoria",
     oQueFaz: "Reclamações, denúncias, elogios e sugestões com protocolo próprio, lidas só por administradores e fora do funil.",

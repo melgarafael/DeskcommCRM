@@ -1,12 +1,22 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import pg from "pg";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { copiaDoTitular } from "@/lib/lgpd/copia-do-titular";
+import { collectExportData } from "@/lib/lgpd/export-collector";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { clienteSqlDoColetor } from "@/tests/helpers/coletor-em-sql";
 
 import { lastLine, sql } from "./gov-helpers";
+
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 
 /**
  * MÓDULO OPCIONAL `trabalhadores`: o texto que a IA escreveu sobre uma conversa
  * some com a pessoa (anonimizada, excluída, marcada como pessoal ou fundida numa
  * ficha pessoal). O achado,
- * as provas, as correções e as contagens ficam.
+ * as provas, as correções e as contagens ficam. No fim do arquivo: o prazo de
+ * guarda, que apaga a tarefa inteira, e a cópia que o titular pede.
  *
  * Tudo é gravado de verdade, um comando por transação, como no servidor. Cada
  * caso usa a própria empresa, e a `VIZINHA` não pode mudar em nenhum. Os casos
@@ -143,7 +153,52 @@ const apontar = (e: number, absorvida: number, principal: number) =>
 const donoDaConversa = (e: number, n: number) =>
   sql(`select contact_id from public.conversations where id = '${id(e, 200 + n)}';`);
 
+const TABELAS_DA_TAREFA = ["tarefas", "execucoes", "leituras", "relatorios", "achados", "provas", "correcoes"];
+const linhasEm = (e: number, tabelas = TABELAS_DA_TAREFA) =>
+  sql(`select concat_ws('|', ${tabelas
+    .map((t) => `(select count(*) from public.trabalhadores_${t} where organization_id = '${id(e, ORG)}')`)
+    .join(", ")});`);
+const INTEIRA = "1|1|10|1|2|10|3";
+const VAZIA = "0|0|0|0|0|0|0";
+/** A idade das tarefas destas empresas; as de todas as outras passam a ser de hoje. */
+const envelhecer = (dias: Record<number, number>) =>
+  sql(`update public.trabalhadores_tarefas set created_at = now();
+    ${Object.entries(dias)
+      .map(([e, d]) => `update public.trabalhadores_tarefas set created_at = now() - interval '${d} days'
+        where organization_id = '${id(Number(e), ORG)}';`)
+      .join("\n")}`);
+const expurgar = (dias: number | null, limite = 1000) =>
+  comoServidor(`select public.fn_expurgar_trabalhadores_vencidos(${dias}, ${limite});`);
+
+const pool = new pg.Pool({
+  connectionString: `postgresql://postgres:postgres@127.0.0.1:${process.env.TEST_DB_PORT}/postgres`,
+});
+afterAll(() => pool.end());
+let lidasPelaCopia: string[] = [];
+const coletar = (e: number, n: number) => {
+  lidasPelaCopia = [];
+  vi.mocked(createAdminClient).mockReturnValue(
+    clienteSqlDoColetor(pool, { aoLer: (c) => lidasPelaCopia.push(c.tabela) }) as never,
+  );
+  return collectExportData({
+    organizationId: id(e, ORG),
+    requestId: id(e, 90),
+    contactId: contato(e, n),
+    externalCustomerId: null,
+  });
+};
+const doModulo = (nomes: string[]) => nomes.filter((n) => n.startsWith("trabalhadores_"));
+
 describe("Trabalhadores: sem o módulo instalado, nada muda", () => {
+  it("expurgar e exportar funcionam, sem tocar em tabela do módulo", async () => {
+    semearPessoas(8);
+    expect(expurgar(365)).toBe("0");
+    const dados = await coletar(8, 1);
+    expect(dados.conversations).toHaveLength(1);
+    expect(doModulo(Object.keys(dados))).toEqual([]);
+    expect(doModulo(lidasPelaCopia)).toEqual([]);
+  });
+
   it("anonimizar, excluir, marcar como pessoal e fundir funcionam", () => {
     semearPessoas(1);
     // Controle: não há tabela do módulo, nem seção declarada.
@@ -311,5 +366,95 @@ describe("Trabalhadores: o texto some com a pessoa", () => {
       .map((t) => `(select count(*) from public.trabalhadores_${t} where organization_id = '${id(7, ORG)}')`)
       .join(" + ");
     expect(sql(`select ${sobras} + (select count(*) from public.organizations where id = '${id(7, ORG)}');`)).toBe("0");
+  });
+
+  it("prazo de guarda: com 366 dias a tarefa sai com tudo que pende dela; com 364 fica", () => {
+    semear(17);
+    semear(18);
+    envelhecer({ 17: 366, 18: 364 });
+    expect([linhasEm(17), linhasEm(18)]).toEqual([INTEIRA, INTEIRA]);
+    expect(expurgar(365)).toBe("1");
+    expect([linhasEm(17), linhasEm(18)]).toEqual([VAZIA, INTEIRA]);
+    expect(expurgar(365)).toBe("0");
+    // O trabalhador e as conversas não são da tarefa.
+    expect(linhasEm(17, ["equipe"])).toBe("1");
+    expect(sql(`select count(*) from public.conversations where organization_id = '${id(17, ORG)}';`)).toBe("10");
+  });
+
+  it.each([["rodando", 19], ["parando", 20]])("prazo de guarda: tarefa antiga com execução %s fica até terminar", (situacao, e) => {
+    semear(e);
+    const passarPara = (s: string) =>
+      sql(`update public.trabalhadores_execucoes set situacao = '${s}' where organization_id = '${id(e, ORG)}';`);
+    passarPara(situacao);
+    envelhecer({ [e]: 400 });
+    expect(expurgar(365)).toBe("0");
+    expect(linhasEm(e)).toBe(INTEIRA);
+    passarPara("concluida");
+    expect(expurgar(365)).toBe("1");
+    expect(linhasEm(e)).toBe(VAZIA);
+  });
+
+  it("prazo de guarda: abaixo do piso vale 90 dias, e sem valor vale 365", () => {
+    semear(21);
+    semear(22);
+    envelhecer({ 21: 89, 22: 91 });
+    expect(expurgar(null)).toBe("0");
+    expect(expurgar(1)).toBe("1");
+    expect([linhasEm(21), linhasEm(22)]).toEqual([INTEIRA, VAZIA]);
+  });
+
+  it("prazo de guarda: o lote é respeitado, a mais antiga sai primeiro", () => {
+    semear(23);
+    sql(`insert into public.trabalhadores_tarefas (organization_id, trabalhador_id, pedido, periodo_inicio, periodo_fim)
+      select '${id(23, ORG)}', '${id(23, TRABALHADOR)}', 'Leia o dia', '2030-01-01', '2030-01-02' from generate_series(1, 2);`);
+    envelhecer({ 23: 400 });
+    sql(`update public.trabalhadores_tarefas set created_at = now() - interval '500 days' where id = '${id(23, TAREFA)}';`);
+    expect(expurgar(365, 1)).toBe("1");
+    expect(linhasEm(23)).toBe("2|0|0|0|0|0|0");
+    expect(expurgar(365)).toBe("2");
+  });
+
+  it("prazo de guarda: só o servidor chama a função", () => {
+    const pode = (papel: string) =>
+      sql(`select has_function_privilege('${papel}', 'public.fn_expurgar_trabalhadores_vencidos(integer, integer)', 'execute');`);
+    expect(["anon", "authenticated", "service_role"].map(pode)).toEqual(["f", "f", "t"]);
+  });
+
+  it("cópia do titular: leva a leitura dele, não a de outro, e nunca o texto da equipe", async () => {
+    semear(24);
+    const dados = await coletar(24, 1);
+    expect(dados.trabalhadores_leituras).toEqual([
+      { conversation_id: id(24, 201), lida_em: expect.any(String), inteira: true },
+    ]);
+    expect(dados.trabalhadores_achados?.map((a) => a.id)).toEqual([id(24, 301)]);
+    expect(dados.trabalhadores_correcoes?.map((c) => c.achado_id)).toEqual([id(24, 301), id(24, 301)]);
+    for (const pais of ["BR", "PT"]) {
+      const arquivo = copiaDoTitular(dados, pais);
+      expect(arquivo.trabalhadores_leituras).toEqual([{ lida_em: expect.any(String), inteira: true }]);
+      expect(doModulo(Object.keys(arquivo))).toEqual(["trabalhadores_leituras"]);
+      expect(JSON.stringify(arquivo)).not.toMatch(/(Título|Explicação|Correção) fictíci/);
+    }
+  });
+
+  it("cópia do titular: o módulo suspenso também exporta", async () => {
+    semear(25);
+    const passarPara = (estado: string) =>
+      sql(`update public.modulos_instalados set estado = '${estado}' where modulo = 'trabalhadores';`);
+    passarPara("suspenso");
+    try {
+      expect((await coletar(25, 1)).trabalhadores_leituras).toHaveLength(1);
+    } finally {
+      passarPara("ativo");
+    }
+  });
+
+  it("cópia do titular: a leitura acompanha a conversa que a fusão moveu", async () => {
+    semear(26);
+    fichaVazia(26, 50, false);
+    expect((await coletar(26, 50)).trabalhadores_leituras).toEqual([]);
+    fundir(26, 50, 2);
+    const dados = await coletar(26, 50);
+    expect(dados.trabalhadores_leituras?.map((l) => l.conversation_id)).toEqual([id(26, 202)]);
+    expect(dados.trabalhadores_achados?.map((a) => a.id)).toEqual([id(26, 301)]);
   });
 });
