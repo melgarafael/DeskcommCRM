@@ -74,6 +74,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     conversationId: conv.id,
     atendenteId: user.id,
     requestId,
+    origem: "assumir",
   });
 
   return ok(conv, { requestId });

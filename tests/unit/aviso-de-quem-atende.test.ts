@@ -115,8 +115,8 @@ function sessao(role: Role) {
   );
 }
 
-const avisar = (atendenteId = ANA, agora?: Date) =>
-  avisarQuemAtende({ organizationId: ORG, conversationId: CONVERSA, atendenteId, requestId: "r1", agora });
+const avisar = (atendenteId = ANA, agora?: Date, origem: "assumir" | "transferir" = "assumir") =>
+  avisarQuemAtende({ organizationId: ORG, conversationId: CONVERSA, atendenteId, requestId: "r1", origem, agora });
 
 const haHoras = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
 
@@ -252,15 +252,15 @@ describe("o envio", () => {
     expect(sendMessageHandler).not.toHaveBeenCalled();
   });
 
-  it("⭐ fora do horário de envio do número: descarta, não adia", async () => {
+  it("⭐ transferência fora do horário de envio do número: descarta, não adia", async () => {
     const agora = new Date();
     adiarAteAJanelaAbrir.mockResolvedValueOnce("2026-12-26T11:00:00.000Z");
-    expect(await avisar(ANA, agora)).toEqual({ enviado: false, motivo: "fora_do_horario_de_envio" });
+    expect(await avisar(ANA, agora, "transferir")).toEqual({ enviado: false, motivo: "fora_do_horario_de_envio" });
     expect(adiarAteAJanelaAbrir).toHaveBeenCalledWith(expect.anything(), ORG, "sessao-1", agora);
     expect(sendMessageHandler).not.toHaveBeenCalled();
 
     // Dentro do horário, o mesmo pedido sai.
-    expect((await avisar(ANA, agora)).enviado).toBe(true);
+    expect((await avisar(ANA, agora, "transferir")).enviado).toBe(true);
   });
 
   it("atendente sem nome no cadastro: não manda frase com buraco", async () => {
@@ -293,6 +293,28 @@ describe("as rotas", () => {
     linhasDaTroca = [];
     expect((await assumir(pedido({}), ctx)).status).toBe(409);
     expect(agendadas).toHaveLength(0);
+  });
+
+  it("⭐ Assumir fora do horário do número, com o cliente escrevendo há minutos: o aviso SAI", async () => {
+    // Quem clicou está atendendo agora; a resposta manual dela sai a qualquer hora.
+    adiarAteAJanelaAbrir.mockResolvedValue("2026-12-26T11:00:00.000Z");
+    banco.conversa = { ...banco.conversa, last_inbound_at: haHoras(0.1) };
+    expect((await assumir(pedido({}), ctx)).status).toBe(200);
+
+    expect(agendadas).toHaveLength(1);
+    expect(await agendadas[0]!()).toEqual({ enviado: true, motivo: "enviado" });
+    expect(sendMessageHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it("⭐ Transferir fora do horário do número: o aviso é descartado", async () => {
+    // Quem recebe a conversa pode nem estar presente.
+    adiarAteAJanelaAbrir.mockResolvedValue("2026-12-26T11:00:00.000Z");
+    banco.conversa = { ...banco.conversa, assigned_to_user_id: BIA, last_inbound_at: haHoras(0.1) };
+    expect((await transferir(pedido({ to_user_id: BIA }), ctx)).status).toBe(200);
+
+    expect(agendadas).toHaveLength(1);
+    expect(await agendadas[0]!()).toEqual({ enviado: false, motivo: "fora_do_horario_de_envio" });
+    expect(sendMessageHandler).not.toHaveBeenCalled();
   });
 
   it("⭐ Transferir avisa com o nome de quem RECEBEU a conversa", async () => {

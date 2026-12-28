@@ -19,15 +19,19 @@
  * envio devolve a linha que já existe sem falar com o canal
  * (`envioAgendadoIdempotente`).
  *
- * ─── Só para quem está esperando, e só no horário do número ────────────────
+ * ─── Só para quem está esperando, e o horário só na transferência ──────────
  *
- * Duas guardas que valem em TODO canal, as mesmas da mensagem de encerramento e
- * do aviso de escalação (`lib/ai/handoff/aviso-ao-lead.ts`):
- *   • o cliente escreveu nas últimas 24 h. Sem isto, no WhatsApp por QR (que
- *     não tem janela regulatória) a frase iria a quem escreveu há semanas;
- *   • o horário de envio do número (`adiarAteAJanelaAbrir`). Fora dele o aviso
- *     é DESCARTADO, não adiado: "fulano vai te atender" na manhã seguinte já
- *     não diz nada.
+ * Duas guardas, as mesmas da mensagem de encerramento e do aviso de escalação
+ * (`lib/ai/handoff/aviso-ao-lead.ts`):
+ *   • em TODO canal e nos dois caminhos, o cliente escreveu nas últimas 24 h.
+ *     Sem isto, no WhatsApp por QR (que não tem janela regulatória) a frase
+ *     iria a quem escreveu há semanas;
+ *   • SÓ na transferência, o horário de envio do número (`adiarAteAJanelaAbrir`).
+ *     Quem recebe a conversa pode nem estar presente; fora do horário o aviso é
+ *     DESCARTADO, não adiado: "fulano vai te atender" na manhã seguinte já não
+ *     diz nada. No Assumir não vale: quem clicou está atendendo agora, e a
+ *     resposta manual dela sai a qualquer hora. É a guarda 4 do aviso de
+ *     escalação, que só segura quem está fora de turno.
  *
  * ─── Nunca lança ────────────────────────────────────────────────────────────
  *
@@ -62,6 +66,8 @@ export interface PedidoDeAviso {
   /** Quem passou a atender. */
   atendenteId: string;
   requestId: string;
+  /** Qual rota pediu: o horário do número só vale na transferência. */
+  origem: "assumir" | "transferir";
   /** Só para teste determinístico; a produção usa o relógio. */
   agora?: Date;
 }
@@ -134,6 +140,7 @@ export async function avisarQuemAtende(p: PedidoDeAviso): Promise<{ enviado: boo
     // Outra troca de dono pode ter vencido entre o clique e esta leitura.
     if (conversa.assigned_to_user_id !== p.atendenteId) return desfecho(false, "outro_dono");
     if (
+      p.origem === "transferir" &&
       conversa.channel_session_id &&
       (await adiarAteAJanelaAbrir(admin, p.organizationId, conversa.channel_session_id, agora)) !== null
     ) {
