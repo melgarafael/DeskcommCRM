@@ -16541,5 +16541,11 @@
   "O WhatsApp recusou a versão do cliente que o serviço de voz usa (client outdated). Parear de novo pelo mesmo serviço não resolve: atualize o serviço de voz desta instalação e tente outra vez.": "WhatsApp rejected the client version the voice service uses (client outdated). Pairing again through the same service won't fix it: update this installation's voice service and try again.",
   "O serviço de voz reportou um erro durante o pareamento. O detalhe está no log do serviço de voz.": "The voice service reported an error during pairing. The details are in the voice service log.",
   "O código de pareamento venceu antes de ser lido. Gere outro.": "The pairing code expired before it was read. Generate another one.",
-  "O serviço de voz encerrou o pareamento antes de gerar o código, e não informou o motivo. Se a causa for a versão do cliente do WhatsApp, o log do serviço de voz mostra «Client outdated (405)».": "The voice service ended pairing before generating the code and didn't say why. If the cause is the WhatsApp client version, the voice service log shows «Client outdated (405)»."
+  "O serviço de voz encerrou o pareamento antes de gerar o código, e não informou o motivo. Se a causa for a versão do cliente do WhatsApp, o log do serviço de voz mostra «Client outdated (405)».": "The voice service ended pairing before generating the code and didn't say why. If the cause is the WhatsApp client version, the voice service log shows «Client outdated (405)».",
+  "Esta campanha escreve pelo prompt do agente: a auditoria do site não entra na mensagem.": "This campaign writes from the agent's prompt: the site audit isn't used in the message.",
+  "Esta campanha escreve pela estratégia do site: o ângulo vem da auditoria abaixo.": "This campaign writes using the site strategy: the angle comes from the audit below.",
+  "Prévia aprovada por uma pessoa": "Preview approved by a person",
+  "Não foi possível aprovar a prévia.": "Couldn't approve the preview.",
+  "Aprovar prévia": "Approve preview",
+  "Detalhes da empresa": "Company details"
 }
