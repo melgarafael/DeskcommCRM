@@ -1,4 +1,5 @@
 import { AssistenteDaEmpresaForm } from "./_assistente";
+import { lerPoliticaAssistente } from "@/lib/instalacao/politica-assistente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
@@ -69,7 +70,11 @@ export default async function TenantSettingsPage() {
   const camposDeCompra = camposDoNegocioDosFunis(funis ?? []);
 
   const row = (data ?? null) as OrgRow | null;
-  const ofereceAssistente = row && (await moduloLigado(createAdminClient(), "studio", activeOrg.orgId));
+  const admin = createAdminClient();
+  const [ofereceAssistente, ativacao] = await Promise.all([
+    moduloLigado(admin, "studio", activeOrg.orgId),
+    lerPoliticaAssistente(admin),
+  ]);
   const idioma = user.idioma;
   // O bloco lido pela MESMA função que o relatório lê (`art15DoControlador`):
   // o que a tela mostra é o que o PDF vai imprimir, inclusive o `null` de quem
@@ -124,7 +129,19 @@ export default async function TenantSettingsPage() {
           camposDeCompra={camposDeCompra}
         />
       )}
-      {ofereceAssistente && (
+      {row && ofereceAssistente && ativacao?.politica !== "individual" && (
+        <p className="text-sm text-text-muted">
+          {traduzir(
+            !ativacao
+              ? "Não foi possível verificar a ativação do assistente."
+              : ativacao.politica === "todas"
+                ? "Assistente do CRM ativado pela administração para todas as empresas."
+                : "Assistente do CRM desligado pela administração para todas as empresas.",
+            idioma,
+          )}
+        </p>
+      )}
+      {row && ofereceAssistente && ativacao?.politica === "individual" && (
         <AssistenteDaEmpresaForm
           key={activeOrg.orgId}
           organizacao={activeOrg.orgId}

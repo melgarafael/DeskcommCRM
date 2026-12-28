@@ -4,6 +4,8 @@ import { ModulosManager } from "@/components/modulos/ModulosManager";
 import { loadAuthUser } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
+import { lerPoliticaAssistente } from "@/lib/instalacao/politica-assistente";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { listarModulos } from "@/lib/modulos/service";
 
 export const metadata = { title: "Módulos da instalação" };
@@ -24,7 +26,10 @@ export default async function Page() {
   const idioma = normalizarIdioma(usuario.locale);
   const t = (s: string) => traduzir(s, idioma);
 
-  const modulos = await listarModulos();
+  const [modulos, ativacao] = await Promise.all([
+    listarModulos(),
+    lerPoliticaAssistente(createAdminClient()),
+  ]);
 
   return (
     <div className="space-y-6" data-testid="tela-modulos-da-instalacao">
@@ -36,7 +41,7 @@ export default async function Page() {
           )}
         </p>
       </div>
-      <ModulosManager inicial={modulos} />
+      <ModulosManager inicial={modulos} politica={ativacao?.politica ?? null} />
     </div>
   );
 }
