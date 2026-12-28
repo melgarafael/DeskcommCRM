@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { INTERVALO_DAS_CONTAGENS_MS, type FiltrosDaContagem } from "@/hooks/inbox/useConversationCounts";
+import { useIntervaloDasContagens, type FiltrosDaContagem } from "@/hooks/inbox/useConversationCounts";
 import { useConsultaDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { apiClient } from "@/lib/api/client";
 import { marcadoresEscolhidos } from "@/lib/inbox/marcador-da-conversa";
@@ -33,11 +33,12 @@ export function useMinhasNaoLidas(
   qs.set("somente", "nao_lidas");
 
   const habilitada = !!orgId && ligado;
+  const intervalo = useIntervaloDasContagens();
   // A casca pede antes de a página hidratar (ver `useConsultaDepoisDeMontar`).
   return useConsultaDepoisDeMontar(useQuery({
     queryKey: ["conversation-counts", orgId, sufixo, "nao-lidas"],
     enabled: habilitada,
-    refetchInterval: INTERVALO_DAS_CONTAGENS_MS,
+    refetchInterval: intervalo,
     refetchIntervalInBackground: false,
     queryFn: () =>
       apiClient
