@@ -20461,6 +20461,18 @@ export const DICIONARIO: Traducoes = {
     es: "Antes de enviar, revisa y guarda los horarios en “Ritmo de esta campaña”.",
     en: "Before sending, check and save the hours under “This campaign's pace”.",
   },
+  "Pelos horários permitidos, o envio começa agora.": {
+    es: "Según los horarios permitidos, el envío empieza ahora.",
+  },
+  "A campanha espera o horário permitido: pode sair a partir de {quando} (fuso {fuso}).": {
+    es: "La campaña espera el horario permitido: puede salir a partir de {quando} (zona horaria {fuso}).",
+  },
+  "O horário da campanha e o horário de proteção do número não se encontram: do jeito que está, nenhuma mensagem sai. Ajuste um dos dois.": {
+    es: "El horario de la campaña y el horario de protección del número no coinciden: tal como está, no sale ningún mensaje. Ajusta uno de los dos.",
+  },
+  "Além do horário da campanha, o horário de proteção do número também vale, e não foi possível consultá-lo. Confira antes de confirmar.": {
+    es: "Además del horario de la campaña, también se aplica el horario de protección del número, y no fue posible consultarlo. Revísalo antes de confirmar.",
+  },
   "Enviar só a partir das (hora)": { es: "Enviar solo a partir de las (hora)" },
   "Enviar teste": { es: "Enviar prueba" },
   "Erro ao carregar as campanhas.": { es: "Error al cargar las campañas." },

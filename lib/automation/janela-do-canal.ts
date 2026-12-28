@@ -59,17 +59,30 @@ interface LinhaDeKnobs {
   warmup_daily_caps: unknown;
 }
 
-/**
- * Os knobs em vigor para este número. Sem linha em `channel_knobs` — o caso de
- * quem nunca abriu a tela — devolve os defaults do pacing (7h–22h) no fuso da
- * ORGANIZAÇÃO: a mesma escada de `fusoDaJanela` que o motor usa.
- */
+/** Os knobs em vigor. Falha de leitura cai nos padrões: ver `lerKnobsDoCanal`. */
 export async function knobsDoCanal(
   admin: SupabaseClient,
   organizationId: string,
   channelSessionId: string,
 ): Promise<PacingKnobs> {
-  const [{ data, error }, { data: org }] = await Promise.all([
+  return (await lerKnobsDoCanal(admin, organizationId, channelSessionId)).knobs;
+}
+
+/**
+ * Os knobs em vigor para este número. Sem linha em `channel_knobs` — o caso de
+ * quem nunca abriu a tela — devolve os defaults do pacing (7h–22h) no fuso da
+ * ORGANIZAÇÃO: a mesma escada de `fusoDaJanela` que o motor usa.
+ *
+ * `confirmado: false` = o horário ou o fuso saiu do padrão porque a LEITURA
+ * falhou, e não porque ninguém configurou. Quem envia segue com os padrões; quem
+ * vai AFIRMAR o horário numa tela (#6145) precisa saber a diferença.
+ */
+export async function lerKnobsDoCanal(
+  admin: SupabaseClient,
+  organizationId: string,
+  channelSessionId: string,
+): Promise<{ knobs: PacingKnobs; confirmado: boolean }> {
+  const [{ data, error }, { data: org, error: erroDaOrg }] = await Promise.all([
     admin
       .from("channel_knobs")
       .select(
@@ -92,13 +105,15 @@ export async function knobsDoCanal(
       channelSessionId,
       causa: error.message,
     });
-    return { ...PACING_DEFAULTS, timezone: fusoDaJanela(null, fusoDaOrg) };
+    return { knobs: { ...PACING_DEFAULTS, timezone: fusoDaJanela(null, fusoDaOrg) }, confirmado: false };
   }
   const linha = data as LinhaDeKnobs | null;
-  if (!linha) return { ...PACING_DEFAULTS, timezone: fusoDaJanela(null, fusoDaOrg) };
+  // O fuso da organização só decide quando o número não tem um próprio.
+  const confirmado = !erroDaOrg || Boolean(linha?.timezone);
+  if (!linha) return { knobs: { ...PACING_DEFAULTS, timezone: fusoDaJanela(null, fusoDaOrg) }, confirmado };
 
   const caps = linha.warmup_daily_caps === null ? null : parseWarmupCaps(linha.warmup_daily_caps);
-  return {
+  const knobs: PacingKnobs = {
     throttleMs: linha.throttle_ms ?? PACING_DEFAULTS.throttleMs,
     jitterMaxMs: linha.jitter_max_ms ?? PACING_DEFAULTS.jitterMaxMs,
     // Automação é disparo em massa — o atraso humano (0499) não se aplica, mas
@@ -133,6 +148,7 @@ export async function knobsDoCanal(
     // do follow-up — que é o ramo do `abordagem: false` — nunca é alcançado.
     followupDailyCap: PACING_DEFAULTS.followupDailyCap,
   };
+  return { knobs, confirmado };
 }
 
 /**
