@@ -15,7 +15,7 @@ const USUARIO = { id: "11111111-1111-4111-8111-111111111111", email: "dono@examp
 const ORG = "33333333-3333-4333-8333-333333333333";
 
 vi.mock("@/lib/env", async (original) => {
-  const real = await original<typeof import("@/lib/env")>();
+  const real = await original<{ env: Record<string, unknown> }>();
   return { env: { ...real.env, NEXT_PUBLIC_APP_URL: "http://localhost:3000" } };
 });
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined), isServiceRoleConfigured: () => true }));
