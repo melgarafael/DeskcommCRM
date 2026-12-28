@@ -22,4 +22,14 @@ O POST para `/api/v1/assistente-gerencial/conversa` levou a pergunta, a conversa
 
 Conferi também a entrada na barra da conversa em 390 px, a volta para a busca ao redimensionar, o Inbox sem seleção e com conversa indisponível e o botão flutuante em Configurações. Nenhum erro JavaScript não tratado ou HTTP 5xx nos dois percursos.
 
-[Inbox em 1440 px](inbox-1440.png) · [Responder em 768 px](inbox-768.png)
+## Abrir a conversa e voltar sem recarregar a página
+
+No Chromium, entrei em “Minhas”, abri a conversa de teste e voltei pelo histórico do navegador. Repeti o percurso nas três larguras. A grade manteve 796 px nas nove medições. Após cada volta, cliquei no botão e confirmei que o painel abriu.
+
+O nome acessível e a dica do botão passaram de “Assistente do CRM” para “Perguntar ao Assistente sobre esta conversa” ao abrir e voltaram a “Assistente do CRM” ao sair. A vaga oculta da barra do celular não tomou o botão da busca.
+
+| Largura | Sem seleção | Com conversa aberta |
+| ---: | --- | --- |
+| 768 px | [Ver lista](sem-selecao-768.png) | [Ver conversa](inbox-768.png) |
+| 1280 px | [Ver lista](sem-selecao-1280.png) | [Ver conversa](inbox-1280.png) |
+| 1440 px | [Ver lista](sem-selecao-1440.png) | [Ver conversa](inbox-1440.png) |
