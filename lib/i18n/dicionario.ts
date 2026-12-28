@@ -21904,6 +21904,7 @@ export const DICIONARIO: Traducoes = {
   "A IA não respondeu nem vai responder sozinha às conversas que chegaram durante a suspensão: abra o Inbox e procure-as nas abas Fila e Automático. Os agendamentos e os passos de follow-up que este aviso cita também não voltam sozinhos: confira em IA › Follow-ups.": { es: "La IA no respondió ni responderá sola a las conversaciones que llegaron durante la suspensión: abre el Inbox y búscalas en las pestañas Cola y Automático. Las programaciones y los pasos de seguimiento que cita este aviso tampoco vuelven solos: revísalos en IA › Seguimientos." },
   // ─── Limites do plano de cobrança (spec cobrança do revendedor §5) ───
   "A empresa que te convidou atingiu o limite de pessoas do plano. Avise quem te convidou.": { es: "La empresa que te invitó alcanzó el límite de personas de su plan. Avisa a quien te invitó." },
+  "A empresa que te convidou está com a conta suspensa. Um novo link não resolve: fale com quem te convidou.": { es: "La cuenta de la empresa que te invitó está suspendida. Un enlace nuevo no lo resuelve: habla con quien te invitó." },
   "Abrir plano e cobrança": { es: "Abrir plan y facturación" },
   "O uso de IA do plano acabou": { es: "Se agotó el uso de IA del plan" },
   // ─── Cobrança do revendedor — módulo (PR 2) ───
