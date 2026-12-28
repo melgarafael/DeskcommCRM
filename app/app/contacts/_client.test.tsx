@@ -136,6 +136,8 @@ describe("caixas de seleção da lista de contatos", () => {
     expect(
       screen.queryByRole("button", { name: "Selecionar todos os contatos visíveis" }),
     ).toBeNull();
+    // O filtro por responsável segue a régua da carteira: Atendente para cima.
+    expect(screen.queryByTestId("filtro-responsavel")).toBeNull();
   });
 
   // Abaixo de `md` o cabeçalho da tabela some (lista em cartão), e com ele a

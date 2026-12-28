@@ -16496,5 +16496,6 @@
   "O serviço de voz reportou um erro durante o pareamento. O detalhe está no log do serviço de voz.": "The voice service reported an error during pairing. The details are in the voice service log.",
   "O código de pareamento venceu antes de ser lido. Gere outro.": "The pairing code expired before it was read. Generate another one.",
   "O serviço de voz encerrou o pareamento antes de gerar o código, e não informou o motivo. Se a causa for a versão do cliente do WhatsApp, o log do serviço de voz mostra «Client outdated (405)».": "The voice service ended pairing before generating the code and didn't say why. If the cause is the WhatsApp client version, the voice service log shows «Client outdated (405)».",
-  "Meus": "Mine"
+  "Meus": "Mine",
+  "Seu papel não permite filtrar por responsável.": "Your role does not allow filtering by owner."
 }

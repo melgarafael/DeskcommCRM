@@ -3165,6 +3165,7 @@ export const DICIONARIO: Traducoes = {
   "Apenas atrasados": { es: "Solo atrasados" },
   "Sem responsável": { es: "Sin responsable" },
   "Meus": { es: "Míos" },
+  "Seu papel não permite filtrar por responsável.": { es: "Tu rol no permite filtrar por responsable." },
   "Editar campos": { es: "Editar campos" },
   // Página inteira do negócio (#4151): o painel do quadro ganha o botão. O
   // caminho de volta ("Voltar") já existe no bloco de estados e avisos.

@@ -136,7 +136,7 @@ export function ContactsListClient() {
   // este portão é de tela, a fonte da regra é a API.)
   const podeAgirEmLote = usePermission("contact.update");
   const podeMudarResponsavel = usePermission("contact.carteira");
-  // `/team/assignable` exige agent: quem só lê fica com Todos, Meus e Sem responsável.
+  // O filtro é de Atendente para cima, a mesma régua da carteira.
   const { data: membros } = useAssignableMembers(podeAgirEmLote);
   const colegas = (membros ?? []).filter((m) => m.user_id !== usuario.id);
   const escolhido = colegas.find((m) => m.user_id === responsavel);
@@ -477,10 +477,12 @@ export function ContactsListClient() {
           </DropdownMenuContent>
         </DropdownMenu>
 
+        {podeAgirEmLote && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="sm" ativo={!!responsavel} data-testid="filtro-responsavel">
-              {`${t("Responsável")}: ${rotuloDoResponsavel}`}
+              {/* Sem filtro, o rótulo é curto: no celular o longo abria mais uma linha. */}
+              {responsavel ? `${t("Responsável")}: ${rotuloDoResponsavel}` : t("Responsável")}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
@@ -499,6 +501,7 @@ export function ContactsListClient() {
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
+        )}
 
         {/* Só pessoais: o filtro que acha quem saiu da operação — e a porta do
             desmarcar em lote mental (abre a ficha e desmarca um a um). O
