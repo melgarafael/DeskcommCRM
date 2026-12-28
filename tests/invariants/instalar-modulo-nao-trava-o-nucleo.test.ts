@@ -59,7 +59,11 @@ async function tabelasDeAntes(): Promise<string[]> {
 }
 
 /** Das tabelas de antes, as que a sessão `pid` segura em ACCESS EXCLUSIVE. */
-async function travadasParaLeitura(q: Pool | PoolClient, pid: number, antes: string[]): Promise<string[]> {
+async function travadasParaLeitura(
+  q: Pool | PoolClient,
+  pid: number,
+  antes: string[],
+): Promise<string[]> {
   const r = await q.query(
     `select c.relname from pg_locks l join pg_class c on c.oid = l.relation
       where l.pid = $1 and l.granted and l.mode = 'AccessExclusiveLock' and c.oid = any($2::oid[])
@@ -69,7 +73,8 @@ async function travadasParaLeitura(q: Pool | PoolClient, pid: number, antes: str
   return r.rows.map((l) => l.relname);
 }
 
-const pidDe = async (c: PoolClient): Promise<number> => (await c.query("select pg_backend_pid() as pid")).rows[0].pid;
+const pidDe = async (c: PoolClient): Promise<number> =>
+  (await c.query("select pg_backend_pid() as pid")).rows[0].pid;
 
 const POLICIES = `
   select p.oid::text, c.relname, p.polname, p.polcmd, p.polpermissive, p.polroles::text,
@@ -78,7 +83,10 @@ const POLICIES = `
    where c.oid = any($1::oid[]) order by p.oid`;
 
 beforeAll(async () => {
-  await pool.query("insert into auth.users(id, email) values ($1, $2)", [ATOR, "instala-7251@invariant.test"]);
+  await pool.query("insert into auth.users(id, email) values ($1, $2)", [
+    ATOR,
+    "instala-7251@invariant.test",
+  ]);
   await pool.query(
     `insert into public.platform_admins(user_id, granted_by, scope, mfa_required, reason)
      values ($1, $1, 'full', false, 'Teste da issue 7251')`,
@@ -123,48 +131,57 @@ describe("a instalação não trava o núcleo para leitura", () => {
 });
 
 describe("a leitura de permissões e a instalação ao mesmo tempo", () => {
-  it.each(["catalogo_servicos", "financeiro"])("%s: ninguém espera e ninguém cai com 40P01", async (modulo) => {
-    const antes = await tabelasDeAntes();
-    const leitura = await pool.connect();
-    const instalacao = await pool.connect();
-    const erros: string[] = [];
-    const anotar = (e: { code?: string; message: string }) => void erros.push(e.code ?? e.message);
-    try {
-      await leitura.query("begin");
-      await leitura.query("select 1 from public.user_organizations limit 1");
-      const pidLeitura = await pidDe(leitura);
-      const pidInstalacao = await pidDe(instalacao);
-      await instalacao.query("begin");
+  it.each(["catalogo_servicos", "financeiro"])(
+    "%s: ninguém espera e ninguém cai com 40P01",
+    async (modulo) => {
+      const antes = await tabelasDeAntes();
+      const leitura = await pool.connect();
+      const instalacao = await pool.connect();
+      const erros: string[] = [];
+      const anotar = (e: { code?: string; message: string }) =>
+        void erros.push(e.code ?? e.message);
+      try {
+        await leitura.query("begin");
+        await leitura.query("select 1 from public.user_organizations limit 1");
+        const pidLeitura = await pidDe(leitura);
+        const pidInstalacao = await pidDe(instalacao);
+        await instalacao.query("begin");
 
-      let terminou = false;
-      const instalando = instalar(instalacao, modulo)
-        .then(() => undefined, anotar)
-        .finally(() => (terminou = true));
+        let terminou = false;
+        const instalando = instalar(instalacao, modulo)
+          .then(() => undefined, anotar)
+          .finally(() => (terminou = true));
 
-      // Espera um dos dois desfechos: a instalação termina, ou para atrás da leitura.
-      let esperando = false;
-      const prazo = Date.now() + 20_000;
-      while (!terminou && !esperando && Date.now() < prazo) {
-        const r = await pool.query("select $1::int = any(pg_blocking_pids($2::int)) as preso", [pidLeitura, pidInstalacao]);
-        esperando = r.rows[0].preso;
-        if (!esperando) await new Promise((ok) => setTimeout(ok, 20));
+        // Espera um dos dois desfechos: a instalação termina, ou para atrás da leitura.
+        let esperando = false;
+        const prazo = Date.now() + 20_000;
+        while (!terminou && !esperando && Date.now() < prazo) {
+          const r = await pool.query("select $1::int = any(pg_blocking_pids($2::int)) as preso", [
+            pidLeitura,
+            pidInstalacao,
+          ]);
+          esperando = r.rows[0].preso;
+          if (!esperando) await new Promise((ok) => setTimeout(ok, 20));
+        }
+
+        // A leitura segue para uma tabela que a instalação já segura: é o que fecha o ciclo.
+        const seguras = esperando ? await travadasParaLeitura(pool, pidInstalacao, antes) : [];
+        await leitura
+          .query(`select 1 from public.${seguras[0] ?? "organizations"} limit 1`)
+          .catch(anotar);
+        await leitura.query("rollback");
+        await instalando;
+
+        expect({ esperando, erros, seguras }).toEqual({ esperando: false, erros: [], seguras: [] });
+        expect(terminou).toBe(true);
+      } finally {
+        await leitura.query("rollback").catch(() => undefined);
+        await instalacao.query("rollback").catch(() => undefined);
+        leitura.release();
+        instalacao.release();
       }
-
-      // A leitura segue para uma tabela que a instalação já segura: é o que fecha o ciclo.
-      const seguras = esperando ? await travadasParaLeitura(pool, pidInstalacao, antes) : [];
-      await leitura.query(`select 1 from public.${seguras[0] ?? "organizations"} limit 1`).catch(anotar);
-      await leitura.query("rollback");
-      await instalando;
-
-      expect({ esperando, erros, seguras }).toEqual({ esperando: false, erros: [], seguras: [] });
-      expect(terminou).toBe(true);
-    } finally {
-      await leitura.query("rollback").catch(() => undefined);
-      await instalacao.query("rollback").catch(() => undefined);
-      leitura.release();
-      instalacao.release();
-    }
-  });
+    },
+  );
 });
 
 describe("fn_aplicar_travas_de_suporte continua convergindo", () => {
@@ -241,7 +258,9 @@ describe("inteira ou nada, e o núcleo intocado", () => {
       revoke execute on function public.fn_sonda7251_provisionar() from public, anon, authenticated;`);
     const op = randomUUID();
     try {
-      await expect(pool.query("select public.fn_modulo_instalar($1, $2, 'sonda7251')", [ATOR, op])).rejects.toThrow("falha no meio");
+      await expect(
+        pool.query("select public.fn_modulo_instalar($1, $2, 'sonda7251')", [ATOR, op]),
+      ).rejects.toThrow("falha no meio");
       const r = await pool.query(
         `select to_regclass('public.sonda_7251') as tabela,
                 (select count(*)::int from public.modulos_instalados where modulo = 'sonda7251') as registros,

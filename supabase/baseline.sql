@@ -28818,24 +28818,38 @@ grant execute on function public.fn_extensions_installation_counts(uuid) to serv
 -- Regra de seleção (a mesma da 0220): tabela comum de `public`, RLS ligada, com
 -- `organization_id` (ou `organizations`, pela `id`). Gravável por `authenticated`
 -- → as três restritivas; só do servidor → nenhuma `support_write_*`.
+-- Migration 9825 (#7251): só refaz as policies da tabela em que elas faltam ou diferem. Refazer
+-- todas pegava ACCESS EXCLUSIVE no núcleo inteiro até o fim da instalação de um módulo.
 create or replace function public.fn_aplicar_travas_de_suporte()
 returns void
 language plpgsql
 set search_path = public
 as $f$
-declare r record; v_col text;
+declare r record; v_col text; v_guarda text; v_existentes int; v_certas int;
 begin
  for r in select c.oid,c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
  where n.nspname='public' and c.relkind='r' and c.relrowsecurity
  and (exists(select 1 from pg_attribute a where a.attrelid=c.oid and a.attname='organization_id' and not a.attisdropped) or c.relname='organizations')
  loop
  v_col:=case when r.relname='organizations' then 'id' else 'organization_id' end;
+ -- Como `pg_get_expr` imprime a guarda com o search_path desta função. Texto diferente só faz a
+ -- policy ser refeita: o erro possível é travar uma tabela a mais, nunca deixar trava errada.
+ v_guarda:=format('fn_support_write_allowed(%I)',v_col);
+ select count(*),
+   count(*) filter (where not p.polpermissive and p.polroles=array['authenticated'::regrole::oid] and case p.polname
+     when 'support_write_insert' then p.polcmd='a' and p.polqual is null and pg_get_expr(p.polwithcheck,p.polrelid)=v_guarda
+     when 'support_write_update' then p.polcmd='w' and pg_get_expr(p.polqual,p.polrelid)=v_guarda and pg_get_expr(p.polwithcheck,p.polrelid)=v_guarda
+     else p.polcmd='d' and p.polwithcheck is null and pg_get_expr(p.polqual,p.polrelid)=v_guarda end)
+   into v_existentes,v_certas
+   from pg_policy p where p.polrelid=r.oid and p.polname in ('support_write_insert','support_write_update','support_write_delete');
  if not (has_table_privilege('authenticated',r.oid,'insert') or has_table_privilege('authenticated',r.oid,'update') or has_table_privilege('authenticated',r.oid,'delete')) then
+   if v_existentes=0 then continue; end if;
    execute format('drop policy if exists support_write_insert on public.%I',r.relname);
    execute format('drop policy if exists support_write_update on public.%I',r.relname);
    execute format('drop policy if exists support_write_delete on public.%I',r.relname);
    continue; -- tabela server-only mantém ZERO policies, contrato mais restritivo
  end if;
+ if v_certas=3 then continue; end if;
  execute format('drop policy if exists support_write_insert on public.%I',r.relname);
  execute format('create policy support_write_insert on public.%I as restrictive for insert to authenticated with check (public.fn_support_write_allowed(%I))',r.relname,v_col);
  execute format('drop policy if exists support_write_update on public.%I',r.relname);
