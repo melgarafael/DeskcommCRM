@@ -930,6 +930,134 @@ describe("PainelDeProvedores — o provedor salvo nunca fica em branco (#5910)",
   });
 });
 
+describe("PainelDeProvedores — visão do modelo do ponto (#6296)", () => {
+  const PONTO = {
+    id: "visao_de_imagem",
+    rotulo: "Ver a imagem do cliente",
+    oQueFaz: "Descreve a foto que o cliente enviou.",
+    papel: "entender",
+    exige: { imagem: true },
+    sintomaDeFalha: "O agente age como se a imagem não existisse.",
+    fixo: null,
+    mandadoPeloAgente: false,
+    avisos: [],
+  };
+
+  function dublar(
+    efetivo: { provider: string; modelId: string },
+    opcoes: { origem?: string; padrao?: { provider: string; defaultModel: string } } = {},
+  ) {
+    const data = {
+      ...PROVEDORES,
+      pontos: [
+        {
+          ...PONTO,
+          efetivo: {
+            ...efetivo,
+            credentialId: null,
+            baseUrl: null,
+            origem: opcoes.origem ?? "escolha",
+            porQue: opcoes.origem === "padrao_da_organizacao" ? "padrão da empresa" : "escolha",
+          },
+        },
+      ],
+      provedores: [
+        {
+          id: "deepseek",
+          rotulo: "DeepSeek",
+          quandoUsar: "",
+          ondePegarAChave: "",
+          aceitaEndpointProprio: false,
+          pais: "CN",
+          fonteDoPais: null,
+        },
+        {
+          id: "openai-assinatura",
+          rotulo: "OpenAI pela assinatura (ChatGPT)",
+          quandoUsar: "",
+          ondePegarAChave: "",
+          aceitaEndpointProprio: false,
+          pais: "US",
+          fonteDoPais: null,
+        },
+      ],
+      modelos: [
+        {
+          provider: "deepseek",
+          model_id: "deepseek-chat",
+          display_name: "DeepSeek Chat",
+          supports_tools: true,
+          supports_vision: false,
+          input_price_per_million_cents: 1,
+        },
+        {
+          provider: "openai-assinatura",
+          model_id: "gpt-5.6-sol",
+          display_name: "GPT 5.6 Sol",
+          supports_tools: true,
+          supports_vision: true,
+          input_price_per_million_cents: 1,
+        },
+      ],
+      padrao: opcoes.padrao ?? { provider: efetivo.provider, defaultModel: efetivo.modelId },
+      podeEditar: true,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const corpo =
+          url === "/api/v1/ai/jev"
+            ? jev(false)
+            : url === "/api/v1/ai/voz"
+              ? { voiceId: null, vozesDisponiveis: [], temCredencial: false }
+              : data;
+        return new Response(JSON.stringify({ data: corpo }), { status: 200 });
+      }),
+    );
+  }
+
+  it("ponto de imagem com modelo sem visão mostra o aviso e NÃO bloqueia salvar", async () => {
+    dublar({ provider: "deepseek", modelId: "deepseek-chat" });
+    montar();
+    fireEvent.click(await screen.findByTestId("avancado-entender"));
+    const aviso = await screen.findByTestId("aviso-visao-visao_de_imagem");
+    expect(aviso).toHaveAttribute("role", "alert");
+    expect(aviso).toHaveTextContent("não enxerga imagens");
+    expect(screen.getByTestId("salvar-visao_de_imagem")).toBeEnabled();
+  });
+
+  it("controle: modelo com visão não dispara o aviso", async () => {
+    dublar({ provider: "openai-assinatura", modelId: "gpt-5.6-sol" });
+    montar();
+    fireEvent.click(await screen.findByTestId("avancado-entender"));
+    await screen.findByTestId("ponto-visao_de_imagem");
+    expect(screen.queryByTestId("aviso-visao-visao_de_imagem")).toBeNull();
+  });
+
+  it("o cartão do padrão avisa quando o ponto de imagem HERDA um padrão sem visão", async () => {
+    dublar({ provider: "deepseek", modelId: "deepseek-chat" }, { origem: "padrao_da_organizacao" });
+    montar();
+    const padrao = await screen.findByTestId("cartao-do-padrao");
+    const aviso = await within(padrao).findByTestId("aviso-visao-padrao");
+    expect(aviso).toHaveAttribute("role", "alert");
+    expect(aviso).toHaveTextContent("não enxerga imagens");
+    expect(within(padrao).getByTestId("salvar-padrao")).toBeTruthy();
+  });
+
+  it("o cartão do padrão NÃO avisa quando o ponto de imagem usa outro modelo com visão", async () => {
+    // Padrão sem visão, mas "Ver a imagem do cliente" aponta para um modelo que
+    // vê: avisar aqui seria aviso falso (#6296).
+    dublar(
+      { provider: "openai-assinatura", modelId: "gpt-5.6-sol" },
+      { origem: "escolha", padrao: { provider: "deepseek", defaultModel: "deepseek-chat" } },
+    );
+    montar();
+    const padrao = await screen.findByTestId("cartao-do-padrao");
+    await waitFor(() => expect(within(padrao).getByTestId("padrao-provider")).toHaveTextContent("DeepSeek"));
+    expect(within(padrao).queryByTestId("aviso-visao-padrao")).toBeNull();
+  });
+});
+
 /**
  * #4713 — a terceira opção do menu ("Serviço compatível com OpenAI") tem modelo
  * LIVRE: o `modelId` dela é só o valor inicial. O seletor precisa mostrá-la com

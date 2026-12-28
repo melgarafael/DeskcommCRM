@@ -46,12 +46,27 @@ describe("a capacidade em vigor é a do motor", () => {
     // envelhece — que é exatamente o defeito que ele veio resolver.
     for (const [p, m] of [
       ["openai", "gpt-5.6-sol"],
+      ["openai-assinatura", "gpt-5.6-sol"],
       ["anthropic", "claude-sonnet-5"],
       ["google", "gemini-3-pro"],
     ] as const) {
       expect(enxergaImagem({ provider: p, modelId: m, doCatalogo: CATALOGO_ERRADO }))
         .toBe(modelCapabilities(p, m).image);
     }
+  });
+
+  it("a assinatura do ChatGPT enxerga imagem mesmo com a coluna dizendo que não (#6296)", async () => {
+    expect(
+      enxergaImagem({ provider: "openai-assinatura", modelId: "gpt-5.6-sol", doCatalogo: CATALOGO_ERRADO }),
+    ).toBe(true);
+    const r = await visaoEmVigor({
+      provider: "openai-assinatura",
+      modelId: "gpt-5.6-sol",
+      catalogo: async () => {
+        throw new Error("o provedor direto não pode consultar o catálogo");
+      },
+    });
+    expect(r).toEqual({ enxerga: true, sabemos: true });
   });
 });
 

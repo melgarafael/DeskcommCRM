@@ -10,6 +10,7 @@ import type pg from "pg";
 import { extractPdfText, PdfExtractError } from "@/lib/ai/rag/extractors/pdf";
 import { provedorDaChamada } from "@/lib/ai/log-invocation";
 import { visaoEmVigor } from "@/lib/ai/pontos/capacidade-em-vigor";
+import { PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
 import { PONTO_TRANSCRICAO_DE_AUDIO, PONTO_VISAO_DE_IMAGEM } from "@/lib/ai/pontos/registro";
 import { costCents, type TokenUsage } from "@/lib/agent-engine/edge/llm/pricing";
 import { centsComDegrau } from "@/lib/ai/custo-escalonado";
@@ -30,6 +31,7 @@ import {
   type OrgLlmConfig,
 } from "@/lib/agent-engine/edge/llm/credentials";
 import { createDefaultRegistry } from "@/lib/agent-engine/edge/llm/providers";
+import { chamarAssinaturaEmStream } from "@/lib/agent-engine/edge/llm/assinatura-em-stream";
 import { createPool } from "@/lib/agent-engine/db/pool";
 import { env } from "@/lib/env";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
@@ -1104,28 +1106,42 @@ function buildDeriveDeps(
       return MARCADOR_NAO_LIDA;
     }
     const inicio = Date.now();
-    let res: Awaited<ReturnType<typeof generateText>>;
-    try {
-      res = await generateText({
-        model: factory(llm.apiKey, modelo, baseUrlDaVisao ?? undefined),
-        messages: [
-          {
-            role: "user",
-            content: [
-              // Documento é TRANSCRITO campo a campo, não resumido (#6163) — o
-              // texto do prompt mora em `lib/messaging/media/prompt-de-visao.ts`.
-              { type: "text", text: PROMPT_DA_VISAO },
-              // AI SDK v7: file part com mediaType (o antigo image part é deprecated).
-              { type: "file", data: buffer, mediaType: mime.split(";")[0]! },
-            ],
-          },
+    const mensagensDaVisao = [
+      {
+        role: "user" as const,
+        content: [
+          // Documento é TRANSCRITO campo a campo, não resumido (#6163) — o
+          // texto do prompt mora em `lib/messaging/media/prompt-de-visao.ts`.
+          { type: "text" as const, text: PROMPT_DA_VISAO },
+          // AI SDK v7: file part com mediaType (o antigo image part é deprecated).
+          { type: "file" as const, data: buffer, mediaType: mime.split(";")[0]! },
         ],
-        // Sem teto, a OpenRouter reserva o MÁXIMO do modelo contra o saldo da
-        // chave e recusa com crédito baixo. O mesmo teto das respostas do
-        // agente: o que a organização configurou, ou 4096, muito acima da
-        // saída medida (máx. 182 tokens).
-        maxOutputTokens: tetoDeSaida(tetoDeSaidaDaOrganizacao(llm.params), undefined),
-      });
+      },
+    ];
+    let res: { text: string; usage: Awaited<ReturnType<typeof generateText>>["usage"] };
+    try {
+      if (llm.provider === PROVEDOR_POR_ASSINATURA) {
+        // A ASSINATURA DO CHATGPT (SIWC) recusa o corpo que o `generateText`
+        // monta: exige Responses API em streaming, `store: false` e não aceita
+        // o teto de saída. O MESMO contrato do turno (`run-model-call.ts`) mora
+        // em `chamarAssinaturaEmStream` (#6296) — chamar a assinatura por
+        // `generateText` mandaria a foto no formato recusado e viraria erro
+        // com retentativas, em vez de descrição.
+        res = await chamarAssinaturaEmStream({
+          model: factory(llm.apiKey, modelo),
+          messages: mensagensDaVisao,
+        });
+      } else {
+        res = await generateText({
+          model: factory(llm.apiKey, modelo, baseUrlDaVisao ?? undefined),
+          messages: mensagensDaVisao,
+          // Sem teto, a OpenRouter reserva o MÁXIMO do modelo contra o saldo da
+          // chave e recusa com crédito baixo. O mesmo teto das respostas do
+          // agente: o que a organização configurou, ou 4096, muito acima da
+          // saída medida (máx. 182 tokens).
+          maxOutputTokens: tetoDeSaida(tetoDeSaidaDaOrganizacao(llm.params), undefined),
+        });
+      }
     } catch (err) {
       registrarChamadaDeMidia(admin, orgId, () =>
         linhaDeFalha(err, { purpose: PONTO_VISAO_DE_IMAGEM, provider: llm.provider, model: modelo, inicio }),
