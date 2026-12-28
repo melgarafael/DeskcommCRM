@@ -89,6 +89,7 @@ vi.mock("@/app/api/v1/leads/_handler", () => ({
 vi.mock("@/lib/dev/kick-local-pipeline", () => ({ kickLocalPipeline: async () => undefined }));
 
 import { audit } from "@/lib/audit";
+import { logger } from "@/lib/logger";
 
 import { POST } from "./route";
 
@@ -158,6 +159,8 @@ interface Mundo {
    * `updated_at` mudou) e a próxima leitura já o vê.
    */
   mudancaNoMeio?: unknown;
+  /** O contato casado some antes da leitura do consentimento (#6607). */
+  contatoSumiuNaLeitura?: boolean;
 }
 
 let m: Mundo;
@@ -201,6 +204,7 @@ function responder(c: Cadeia): Resposta {
     const colunas = String(argumentos(c, "select")?.[0] ?? "");
     if (colunas.includes("is_anonymized")) return { data: { is_anonymized: false } };
     // A leitura do consentimento atual antes de regravá-lo (#6607).
+    if (colunas === "consent, updated_at" && m.contatoSumiuNaLeitura) return { data: null };
     if (colunas === "consent, updated_at")
       return {
         data: {
@@ -1104,6 +1108,22 @@ describe("consentimento do formulário na entrada genérica (#6607)", () => {
     expect(typeof consent?.marketing?.granted_at).toBe("string");
     expect(consent?.automated_service).toEqual({ declined_at: "2026-12-28T12:00:01Z", source: "formulario:teste" });
     expect(valorDoFiltro(regravacoes()[1]!, "eq", "updated_at")).toBe("2026-12-28T12:00:01.000001+00:00");
+  });
+
+  it("⭐ contato que some antes da leitura não é regravado, e o aviso diz que ele não foi encontrado", async () => {
+    m.fonte = { ...FONTE_ASSINADA };
+    m.contato = { ...CONTATO, consent: { marketing: { granted_at: null, source: null, version: null } } };
+    m.contatoSumiuNaLeitura = true;
+    const aviso = vi.spyOn(logger, "warn");
+
+    const res = await enviar(ENVIO_COM_RESPOSTA, SEGREDO);
+
+    expect(res.status).toBe(200);
+    expect(regravacoes()).toHaveLength(0);
+    const mensagens = aviso.mock.calls.map(([mensagem]) => String(mensagem));
+    expect(mensagens.some((t) => t.includes("não foi encontrado"))).toBe(true);
+    expect(mensagens.some((t) => t.includes("mudou a cada tentativa"))).toBe(false);
+    aviso.mockRestore();
   });
 
   /** As linhas `lgpd.consent_changed` que a rota mandou para a auditoria. */

@@ -1279,6 +1279,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     // Leitura que falha não grava nada.
     let eConsent: { message: string } | null = null;
     let mantemARecusa = false;
+    let contatoSumiu = false;
     for (
       let tentativa = 1;
       tentativa <= 3 && !consentRegravado && !mantemARecusa && !eConsent;
@@ -1295,6 +1296,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
         break;
       }
       const lido = contatoAtual as { consent?: unknown; updated_at?: string } | null;
+      if (!lido?.updated_at) {
+        contatoSumiu = true;
+        break;
+      }
       const anterior = lido?.consent;
       const consentAtual =
         anterior && typeof anterior === "object" && !Array.isArray(anterior)
@@ -1302,7 +1307,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
           : {};
       mantemARecusa =
         consentDoEnvio.marketing.granted_at !== null && recusaRegistrada(consentAtual, "marketing");
-      if (mantemARecusa || !lido?.updated_at) break;
+      if (mantemARecusa) break;
       const { data: atualizadas, error: eEscrita } = await admin
         .from("contacts")
         .update({ consent: { ...consentAtual, marketing: consentDoEnvio.marketing } })
@@ -1325,6 +1330,12 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
         organizationId: source.organization_id,
         contactId,
         error: eConsent.message,
+      });
+    } else if (contatoSumiu) {
+      logger.warn("[webhooks.inbound] consentimento não regravado: o contato não foi encontrado na leitura", {
+        webhookSourceId: source.id,
+        organizationId: source.organization_id,
+        contactId,
       });
     } else if (!consentRegravado) {
       logger.warn("[webhooks.inbound] consentimento não regravado: o contato mudou a cada tentativa", {
