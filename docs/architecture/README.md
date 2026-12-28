@@ -136,6 +136,10 @@ implementação, com a peça já meio pronta.
 
 `hotelaria.architecture.json` liga o sistema do hotel (PMS, n8n) e a API ao webhook, aos adaptadores e ao tradutor, à `processarEntrega` (contato, reserva, negócio, recibo, avisos), ao `event_log` e ao motor de automações que fala com o hóspede pelo WhatsApp; e as leituras: painel do dia, bloco Hospedagem, ferramentas da IA e estadia no turno. Tudo atrás do módulo `hotelaria` (ADR-0002) e da chave da empresa. Guia em [Hotelaria — adaptadores](../integracao/hotelaria-adaptadores.md).
 
+### Módulo opcional Trabalhadores (em construção)
+
+`trabalhadores.architecture.json` mostra só a base de dados (migration 9827): as nove tabelas, os caminhos que tiram o texto quando o contato é anonimizado, excluído, marcado como pessoal ou fundido numa ficha pessoal, o prazo de guarda pelo cron `data-retention` e a cópia do titular. Ainda sem tela e fora do catálogo. Desenho em [Trabalhadores](../superpowers/specs/2026-12-28-trabalhadores-design.md).
+
 ## Regra de fronteira de imports de `lib/`
 
 [fronteira-de-imports-de-lib.md](fronteira-de-imports-de-lib.md) escreve a direção de dependência
