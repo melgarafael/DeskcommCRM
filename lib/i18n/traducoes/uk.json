@@ -18069,5 +18069,12 @@
   "Total já pago": "Усього виплачено",
   "Tudo o que se liga e desliga nesta instalação, num lugar só. Vale para todas as empresas hospedadas aqui.": "Усе, що вмикається й вимикається в цій системі, в одному місці. Діє для всіх компаній, розміщених тут.",
   "Upload de arquivo — em breve. Cole uma URL pública.": "Завантаження файлу — незабаром. Вставте публічний URL.",
-  "Valor pago": "Виплачена сума"
+  "Valor pago": "Виплачена сума",
+  "Data e hora de início": "Дата й час початку",
+  "O horário escolhido usa o fuso do seu navegador. As janelas diárias de envio — a desta campanha (se configurada) e a do número (padrão 7h às 22h, em Conexões › Proteção de envio) — seguem o fuso da conexão e continuam valendo.": "Вибраний час використовує часовий пояс вашого браузера. Щоденні вікна надсилання — цієї кампанії (якщо налаштовано) та номера (за замовчуванням із 7:00 до 22:00 у розділі Підключення › Захист надсилання) — відповідають часовому поясу підключення та продовжують діяти.",
+  "O horário escolhido usa o fuso do seu navegador. A janela diária de envio desta campanha (se configurada) continua valendo.": "Вибраний час використовує часовий пояс вашого браузера. Щоденне вікно надсилання цієї кампанії (якщо налаштовано) продовжує діяти.",
+  "Escolha uma data e hora no futuro.": "Виберіть дату й час у майбутньому.",
+  "Confirmar agendamento": "Підтвердити планування",
+  "Agendada para": "Заплановано на",
+  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "Щоб змінити дату, натисніть Пауза, а потім Запланувати (Продовжити запускає надсилання одразу)."
 }

@@ -421,6 +421,8 @@ export async function agendarAcao(
 ): Promise<Desfecho> {
   const recusa = recusaDeTransicao(c.status, "scheduled") ?? faltaParaEnviar(c);
   if (recusa) return recusa;
+  const doModelo = await modeloDaCampanha(admin, c);
+  if (!doModelo.ok) return doModelo;
   if (quando.getTime() <= agora.getTime()) {
     return {
       ok: false,
@@ -431,7 +433,13 @@ export async function agendarAcao(
   }
   const { data } = await admin
     .from("campaigns")
-    .update({ status: "scheduled", scheduled_at: quando.toISOString(), paused_at: null })
+    .update({
+      status: "scheduled",
+      scheduled_at: quando.toISOString(),
+      paused_at: null,
+      failure_code: null,
+      failure_detail: null,
+    })
     .eq("id", c.id)
     .eq("status", c.status)
     .select("id");
