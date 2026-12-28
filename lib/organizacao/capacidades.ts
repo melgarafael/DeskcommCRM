@@ -242,12 +242,11 @@ export async function capacidadesDaOrganizacao(
   organizationId: string,
 ): Promise<CapacidadeDaOrganizacao[]> {
   try {
-    const [{ data, error }, modulos, telefonia, redeSocial, ativacao] = await Promise.all([
+    const [{ data, error }, modulos, telefonia, redeSocial] = await Promise.all([
       db.from("organizations").select("settings").eq("id", organizationId).maybeSingle(),
       modulosLigados(db, organizationId),
       telefoniaEmUso(db, organizationId),
       redeSocialEmUso(db, organizationId),
-      lerPoliticaAssistente(db),
     ]);
     if (error) {
       logger.warn("capacidades da organização: leitura recusada — tratando todas como desligadas", {
@@ -256,6 +255,8 @@ export async function capacidadesDaOrganizacao(
       });
       return [];
     }
+    // A política global só tem efeito com o módulo disponível na instalação.
+    const ativacao = modulos.includes("studio") ? await lerPoliticaAssistente(db) : null;
     return capacidadesLigadas(
       (data as { settings?: unknown } | null)?.settings,
       modulos,
