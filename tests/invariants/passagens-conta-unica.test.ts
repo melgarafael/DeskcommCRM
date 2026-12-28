@@ -223,7 +223,7 @@ describe("desde quando a conta vale", () => {
     expect(Date.parse(r.registro_desde!)).toBe(Date.parse(ATE));
   });
 
-  it("a data é da empresa: o atendente que não vê a passagem do colega recebe a mesma resposta", () => {
+  it("a data é da empresa, a mesma para toda a equipe", () => {
     const doAtendente = (desde: string) => como(ATENDENTE, () => passagens(ORG_PADRAO, desde, ATE));
     // A visibilidade segue valendo na conta: ele só conta a dele.
     expect(doAtendente(DESDE).total).toBe(1);
