@@ -28,9 +28,12 @@ import {
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { idsDoContatoEGemeos } from "@/lib/channels/contato-por-telefone";
+import { SESSION_HEALTHY_STATUS } from "@/lib/agent-engine/edge/crm/session-watchdog";
+import { MARCADOR_DE_RETENCAO, MARCADOR_DO_CANAL_RETIDO } from "@/lib/agent-engine/queue/queue";
 import { portaDaAplicacao } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { instanteDoBanco } from "@/lib/tempo/agora";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { IDIOMA_PADRAO, normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 
@@ -44,6 +47,7 @@ import {
   latestRepeatIndex,
   occupancyEventCount,
   pisoDoInboundDaEspera,
+  esperaDoEnvioNaFila,
   rechecksOciososDaAcao,
   turnoDaAcaoDescartado,
   actionTurnCompleted,
@@ -60,6 +64,7 @@ import {
   type EnrollmentStatus,
   type LeadFacts,
   type NodeResult,
+  type TurnoDeEnvioPendente,
 } from "./node-handlers";
 import { coletarEsperasAdaptativas, type EsperaAdaptativa, type TimingPlan } from "./timing-plan";
 import {
@@ -185,6 +190,12 @@ export interface AdminClient {
    * nada a segura. Só fluxo de silêncio — ver `retorno-segura-o-fluxo.ts`.
    */
   retornoQueSeguraOFluxo?(enrollment: EnrollmentRow): Promise<string | null>;
+  /**
+   * O turno de envio desta inscrição, neste nó, que ainda está `pending` na fila;
+   * `null` quando não há (#7201). Opcional como os demais: sem ele o motor conta
+   * toda rechecagem como ociosa, que é o comportamento de antes.
+   */
+  turnoDeEnvioPendente?(enrollment: EnrollmentRow): Promise<TurnoDeEnvioPendente | null>;
   claimDueEnrollments(limit: number, leaseSeconds: number): Promise<EnrollmentRow[]>;
   loadFlowGraph(orgId: string, versionId: string): Promise<FlowGraph | null>;
   /**
@@ -1326,6 +1337,34 @@ async function processEnrollment(
       // `rechecksOciososDaAcao` / `EVENTO_ACAO_ADIADA` em node-handlers.ts.
       actionRecheckCount = rechecksOciososDaAcao(events, node.id);
       actionCompleted = actionTurnCompleted(events, node.id);
+
+      // #7201 — O ENVIO ESPERA NA FILA, E O WORKER ESTÁ VIVO. Retido porque o canal
+      // não envia, ou liberado com a vez marcada para depois: as duas esperas
+      // contavam como turno que nunca fecha e matavam a inscrição.
+      //
+      // Não é um passo: `steps_taken` não sobe (uma queda de dias esgotaria o
+      // `max_steps`) e a chave não é a do passo, então o turno na fila continua
+      // sendo o atual para `fn_followup_job_current`. Uma linha por espera no
+      // histórico, e não uma por hora: a chave repetida é ignorada.
+      if (actionEnqueued && !actionCompleted) {
+        const voltaEm = esperaDoEnvioNaFila((await db.turnoDeEnvioPendente?.(enrollment)) ?? null, clock());
+        if (voltaEm) {
+          await db.insertEnrollmentEvent({
+            organization_id: enrollment.organization_id,
+            enrollment_id: enrollment.id,
+            node_id: node.id,
+            event_type: "action_recheck",
+            payload: { next_eval_at: voltaEm.toISOString(), envio_em_espera: true },
+            idempotency_key: `${node.id}:${enrollment.steps_taken}:em_espera`,
+          });
+          await db.updateEnrollment(enrollment.id, enrollment.organization_id, {
+            next_eval_at: voltaEm.toISOString(),
+            claimed_until: null,
+          });
+          summary.scheduled++;
+          return;
+        }
+      }
     }
   }
   const textoInbound = inboundBodyOverride?.trim() ?? "";
@@ -1552,6 +1591,50 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       // continua dentro de `assertAgendaEffectSupabase`.
       const escolha = await escolhaDoFluxo(admin, enrollment.organization_id, enrollment.id);
       await assertAgendaEffectSupabase(admin,{organizationId:enrollment.organization_id,contactId:enrollment.contact_id,enrollmentId:enrollment.id,nodeId:enrollment.current_node_id,escolhaNoEnvio:escolha});
+    },
+    async turnoDeEnvioPendente(enrollment) {
+      const { data: job, error } = await admin
+        .from("job_queue")
+        .select("run_after, created_at, payload")
+        .eq("organization_id", enrollment.organization_id)
+        .eq("contact_id", enrollment.contact_id)
+        .eq("kind", "followup_turn")
+        .eq("status", "pending")
+        .eq("payload->>followup_enrollment_id", enrollment.id)
+        .eq("payload->>node_id", enrollment.current_node_id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!job) return null;
+      const payload = (job.payload ?? {}) as Record<string, unknown>;
+      // `in`, e não o valor: é a leitura de `jobRetidoSql` (`payload ? marca`).
+      if (!(MARCADOR_DE_RETENCAO in payload)) {
+        // Os dois saem em ISO UTC, que se compara como texto; ilegível vira `null`.
+        const sai = instanteDoBanco(job.run_after);
+        const nasceu = instanteDoBanco(job.created_at);
+        const marcado = sai !== null && nasceu !== null && sai > nasceu;
+        return { retido: false, canal_segura: false, run_after: marcado ? sai : null };
+      }
+      const canal = payload[MARCADOR_DO_CANAL_RETIDO];
+      if (typeof canal !== "string") return { retido: true, canal_segura: false, run_after: null };
+      const [sessao, saude] = await Promise.all([
+        admin.from("channel_sessions").select("status, archived_at")
+          .eq("organization_id", enrollment.organization_id).eq("id", canal).maybeSingle(),
+        admin.from("channel_session_health").select("health_hold_active")
+          .eq("organization_id", enrollment.organization_id).eq("channel_session_id", canal).maybeSingle(),
+      ]);
+      if (sessao.error) throw new Error(sessao.error.message);
+      if (saude.error) throw new Error(saude.error.message);
+      return {
+        retido: true,
+        // Canal apagado ou arquivado não volta: esperar por ele seria para sempre.
+        canal_segura:
+          sessao.data !== null &&
+          sessao.data.archived_at === null &&
+          (sessao.data.status !== SESSION_HEALTHY_STATUS || saude.data?.health_hold_active === true),
+        run_after: null,
+      };
     },
     async claimDueEnrollments(limit, leaseSeconds) {
       const { data, error } = await admin.rpc("fn_claim_due_followup_enrollments", {

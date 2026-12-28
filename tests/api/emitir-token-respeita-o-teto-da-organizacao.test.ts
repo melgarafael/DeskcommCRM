@@ -22,19 +22,31 @@ const deps = vi.hoisted(() => ({
   role: vi.fn(),
   audit: vi.fn(),
   single: vi.fn(),
+  insert: vi.fn(),
 }));
 
-vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: deps.support }));
+// A regra de acesso permanente é a real; só a guarda que lê a sessão é dublê.
+vi.mock("@/lib/impersonate/support", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/impersonate/support")>()),
+  requireSupportWrite: deps.support,
+}));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: deps.role }));
 vi.mock("@/lib/audit", () => ({ audit: deps.audit }));
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({
-    from: () => ({ insert: () => ({ select: () => ({ single: deps.single }) }) }),
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => ({
+      insert: (linha: unknown) => {
+        deps.insert(linha);
+        return { select: () => ({ single: deps.single }) };
+      },
+    }),
   }),
 }));
 
 import { POST } from "@/app/api/v1/settings/api-tokens/route";
 import { ApiErrorCodes } from "@/lib/api/errors";
+import { PERMANENT_ACCESS_MESSAGE } from "@/lib/impersonate/support";
 import { NextRequest } from "next/server";
 
 /** A frase que o gatilho levanta, tal como o Postgres a devolve. */
@@ -43,11 +55,11 @@ const MENSAGEM_DO_BANCO =
   "(Configurações → Tokens de API → Revogar) para liberar espaço — tokens revogados ou expirados não contam " +
   "— e tente criar outro.";
 
-const request = () =>
+const request = (extra: Record<string, unknown> = {}) =>
   new NextRequest("http://localhost/api/v1/settings/api-tokens", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "integracao", scopes: ["mcp:read"] }),
+    body: JSON.stringify({ name: "integracao", scopes: ["mcp:read"], ...extra }),
   });
 
 beforeEach(() => {
@@ -91,6 +103,52 @@ it("erro que não é o teto continua sendo internal_error 500", async () => {
   const corpo = (await res.json()) as { error: { code: string; message: string } };
   expect(corpo.error.code).toBe("internal_error");
   expect(corpo.error.code).not.toBe("api_token_teto_atingido");
+  expect(deps.audit).not.toHaveBeenCalled();
+});
+
+it("organização e autoria da linha vêm da sessão, nunca do corpo", async () => {
+  deps.single.mockResolvedValue({ data: { id: "tok-1" }, error: null });
+
+  const res = await POST(request({ organization_id: "org-do-corpo", created_by: "pessoa-do-corpo", token_hash: "x" }));
+  expect(res.status).toBe(201);
+  expect(deps.insert).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      organization_id: "org-teto",
+      created_by: "human",
+      token_hash: expect.stringMatching(/^\\x[0-9a-f]{64}$/),
+    }),
+  );
+});
+
+it("sem o papel de administrador, nada é gravado", async () => {
+  deps.role.mockResolvedValue({ ok: false, response: new Response(null, { status: 403 }) });
+  expect((await POST(request())).status).toBe(403);
+  expect(deps.role).toHaveBeenCalledWith("admin", expect.anything());
+  expect(deps.insert).not.toHaveBeenCalled();
+});
+
+it("acompanhamento somente leitura não emite token", async () => {
+  deps.support.mockResolvedValue(new Response(null, { status: 403 }));
+  expect((await POST(request())).status).toBe(403);
+  expect(deps.insert).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["da plataforma, com acesso completo", { access_mode: "full" }],
+  ["de agência, com acesso completo", { agency_id: "agencia", access_mode: "full" }],
+])("acompanhamento %s não emite token: quem cria é administrador direto", async (_nome, support) => {
+  deps.single.mockResolvedValue({ data: { id: "tok-1" }, error: null });
+  deps.role.mockResolvedValue({
+    ok: true,
+    user: { id: "human", idioma: "pt-BR", support },
+    org: { orgId: "org-teto" },
+  });
+
+  const res = await POST(request());
+  expect(res.status).toBe(403);
+  const corpo = (await res.json()) as { error: { code: string; message: string } };
+  expect(corpo.error).toMatchObject({ code: "forbidden", message: PERMANENT_ACCESS_MESSAGE });
+  expect(deps.insert).not.toHaveBeenCalled();
   expect(deps.audit).not.toHaveBeenCalled();
 });
 

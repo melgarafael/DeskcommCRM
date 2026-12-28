@@ -219,4 +219,59 @@ describe("#3479 — assumir conversa sem dono no modo \"Só os seus\"", () => {
     expect(assignComo(GESTOR, `'${GESTOR}'::uuid, 'claim', null, true`, livre)).toBe(1);
     expect(donoDe(livre)).toBe(GESTOR);
   });
+
+  describe("a exceção vale para a conversa nova, e a do cliente que já escreveu é da fila", () => {
+    const CONTATO_DA_FILA = "b3479000-3333-4000-8000-000000000005";
+    const CONTATO_PESSOAL = "b3479000-3333-4000-8000-000000000006";
+    let daFila = "";
+    let pessoal = "";
+
+    beforeAll(() => {
+      sql(`insert into public.contacts (id, organization_id, display_name, phone_number) values
+             ('${CONTATO_DA_FILA}', '${ORG}', 'Contato da Fila', '+5511999993475'),
+             ('${CONTATO_PESSOAL}', '${ORG}', 'Contato Pessoal', '+5511999993476') on conflict do nothing;`);
+      daFila = idDe(`select public.fn_service_begin('${ORG}'::uuid, '${CONTATO_DA_FILA}'::uuid, '${SESSAO}'::uuid)`);
+      pessoal = idDe(`select public.fn_service_begin('${ORG}'::uuid, '${CONTATO_PESSOAL}'::uuid, '${SESSAO}'::uuid)`);
+      sql(`update public.contacts set is_personal = true, personal_owner_user_id = '${AGENTE_B}' where id = '${CONTATO_PESSOAL}';`);
+    });
+
+    const escreve = (direction: "inbound" | "outbound") =>
+      sql(`insert into public.messages (organization_id, conversation_id, contact_id, channel_session_id, direction, type, body, status)
+             values ('${ORG}', '${daFila}', '${CONTATO_DA_FILA}', '${SESSAO}', '${direction}', 'text', 'oi',
+                     '${direction === "inbound" ? "received" : "sent"}');`);
+    const solta = () =>
+      sql(`update public.conversations set assigned_to_user_id = null, assignee_kind = null, assigned_at = null, status = 'open'
+            where id = '${daFila}';`);
+
+    it("só com mensagem enviada pela equipe, o Atendente assume", () => {
+      escreve("outbound");
+      expect(assignComo(AGENTE_A, `'${AGENTE_A}'::uuid, 'claim', null, true`, daFila)).toBe(1);
+      solta();
+    });
+
+    it("com mensagem recebida, o Atendente em 'Só os seus' não assume, e o gestor assume", () => {
+      escreve("inbound");
+      expect(assignComo(AGENTE_A, `'${AGENTE_A}'::uuid, 'claim', null, true`, daFila)).toBe(0);
+      expect(donoDe(daFila)).toBe("NULL");
+      expect(assignComo(GESTOR, `'${GESTOR}'::uuid, 'claim', null, true`, daFila)).toBe(1);
+      solta();
+    });
+
+    it("no modo com a fila à vista, o Atendente assume a que já tem mensagem recebida", () => {
+      const modo = (m: string) =>
+        sql(`update public.organizations set settings = jsonb_set(settings, '{visibility_mode}', '"${m}"') where id = '${ORG}';`);
+      modo("own_and_unassigned");
+      try {
+        expect(assignComo(AGENTE_A, `'${AGENTE_A}'::uuid, 'claim', null, true`, daFila)).toBe(1);
+      } finally {
+        modo("own");
+      }
+    });
+
+    it("a conversa de contato pessoal é só de quem o marcou, em qualquer papel", () => {
+      expect(assignComo(AGENTE_A, `'${AGENTE_A}'::uuid, 'claim', null, true`, pessoal)).toBe(0);
+      expect(assignComo(GESTOR, `'${GESTOR}'::uuid, 'claim', null, true`, pessoal)).toBe(0);
+      expect(assignComo(AGENTE_B, `'${AGENTE_B}'::uuid, 'claim', null, true`, pessoal)).toBe(1);
+    });
+  });
 });

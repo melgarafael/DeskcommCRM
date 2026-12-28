@@ -73,6 +73,7 @@ const NOME = "Relatorio_Vendas_Outubro.xlsx";
 type Linha = {
   id: string;
   organization_id: string;
+  conversation_id?: string;
   media_url: string | null;
   media_mime: string | null;
   media_size_bytes: number | null;
@@ -95,6 +96,7 @@ function linha(over: Partial<Linha> = {}): Linha {
   return {
     id: MENSAGEM,
     organization_id: ORG_ID,
+    conversation_id: CONVERSA,
     media_url: null,
     media_mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     media_size_bytes: 2048,
@@ -107,7 +109,10 @@ function linha(over: Partial<Linha> = {}): Linha {
   };
 }
 
-function consultaDeMensagens() {
+/** A conversa da mensagem, ao alcance de quem pede. */
+const CONVERSA = "88888888-8888-4888-8888-888888888888";
+
+function consultaDeMensagens(tabela: string) {
   const filtros: Array<[string, unknown]> = [];
   const q = {
     select: () => q,
@@ -117,7 +122,7 @@ function consultaDeMensagens() {
     },
     maybeSingle: async () => ({
       data:
-        MENSAGENS.find((m) =>
+        [...(tabela === "conversations" ? [{ id: CONVERSA, organization_id: ORG_ID }] : MENSAGENS)].find((m) =>
           filtros.every(
             ([c, v]) => (m as unknown as Record<string, unknown>)[c] === v,
           ),
@@ -168,7 +173,7 @@ beforeEach(() => {
   vi.mocked(createAdminClient).mockReturnValue(adminFake() as never);
   vi.mocked(createClient).mockResolvedValue({
     auth: { getUser: async () => ({ data: { user: { id: USER_ID } }, error: null }) },
-    from: () => consultaDeMensagens(),
+    from: (tabela: string) => consultaDeMensagens(tabela),
   } as never);
   vi.mocked(loadAuthUser).mockResolvedValue({ id: USER_ID, idioma: "pt-BR" } as never);
   vi.mocked(orgAtivaDaApi).mockResolvedValue({

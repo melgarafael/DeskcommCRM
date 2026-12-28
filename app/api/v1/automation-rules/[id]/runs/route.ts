@@ -6,6 +6,7 @@ import type { NextRequest } from "next/server";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
+import { semExecucoesDePessoal } from "@/lib/automation/execucoes-sem-pessoal";
 
 export const dynamic = "force-dynamic";
 
@@ -59,5 +60,9 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     .limit(limit);
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
-  return ok(data ?? [], { requestId });
+  const execucoes = data ?? [];
+  return ok(
+    authz.via === "token" ? await semExecucoesDePessoal(authz.organizationId, execucoes) : execucoes,
+    { requestId },
+  );
 }

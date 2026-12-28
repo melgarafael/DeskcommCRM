@@ -29,6 +29,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { Actor } from "@/lib/api/handlers/types";
+import { COLUNAS_DA_MARCA, marcaPermite } from "@/lib/inbox/pessoal";
 import { logger } from "@/lib/logger";
 
 export type DonoDoCampo =
@@ -198,7 +200,7 @@ export const ESCOPO_DAS_ESCRITAS: Readonly<Record<string, Readonly<Record<string
 
 export type VereditoDaEscrita =
   | { permitido: true }
-  | { permitido: false; motivo: "fora_da_conversa" | "indisponivel" | "escrita_sem_escopo_do_turno"; mensagem: string };
+  | { permitido: false; motivo: "fora_da_conversa" | "conversa_nao_encontrada" | "indisponivel" | "escrita_sem_escopo_do_turno"; mensagem: string };
 
 const FORA_DA_CONVERSA = {
   permitido: false,
@@ -263,7 +265,7 @@ async function campoEhDoContato(
       });
     case "chamado": {
       // Duas consultas sempre, exista o caso ou não: a do recorte de
-      // `casosVisiveisNoTurno` (escalacao.ts) e a do caso dentro dele.
+      // `casosVisiveis` (escalacao.ts) e a do caso dentro dele.
       const conversas = await supabase
         .from("conversations")
         .select("id")
@@ -399,6 +401,67 @@ export async function escritaCabeNoTurno(
       motivo: "indisponivel",
       mensagem: "não consegui conferir o registro desta conversa agora; tente de novo.",
     };
+  }
+  return { permitido: true };
+}
+
+const CONVERSA_NAO_ENCONTRADA = {
+  permitido: false,
+  motivo: "conversa_nao_encontrada",
+  mensagem: "não existe conversa ou caso com este id ao seu alcance; confira o id.",
+} as const;
+
+/** Uma linha por id, na organização. Falha de leitura lança: não é "não existe". */
+async function linhaPorId(supabase: SupabaseClient, tabela: string, colunas: string, organizationId: string, id: string) {
+  const { data, error } = await supabase
+    .from(tabela)
+    .select(colunas)
+    .eq("organization_id", organizationId)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data as Record<string, unknown> | null;
+}
+
+/**
+ * A escrita FORA de um turno: a integração por token (`lib/mcp/server.ts`) e o agente
+ * sem contato de turno (a ponte). O alcance é a organização, e a conversa de contato
+ * pessoal é só de quem o marcou (`marcaPermite`) — a régua das rotas de conversa e de
+ * caso (`lib/inbox/conversa-ao-alcance.ts`).
+ *
+ * Confere os campos que a tabela acima declara `conversa`, `chamado` ou, com
+ * `target_kind` de conversa, `alvo_de_tag`. Inexistente e fora do alcance têm a mesma
+ * recusa. Ferramenta fora da tabela não traz conversa do CRM: segue.
+ */
+export async function escritaAlcancaAConversa(
+  supabase: SupabaseClient,
+  organizationId: string,
+  actor: Actor,
+  ferramenta: string,
+  args: Record<string, unknown>,
+): Promise<VereditoDaEscrita> {
+  const campos = Object.hasOwn(ESCOPO_DAS_ESCRITAS, ferramenta) ? ESCOPO_DAS_ESCRITAS[ferramenta]! : {};
+  try {
+    for (const [campo, dono] of Object.entries(campos)) {
+      const valor = args[campo];
+      const daConversa = dono === "conversa" || (dono === "alvo_de_tag" && args.target_kind === "conversation");
+      if (typeof valor !== "string" || !(daConversa || dono === "chamado")) continue;
+      const conversationId = daConversa
+        ? valor
+        : (await linhaPorId(supabase, "agent_cases", "conversation_id", organizationId, valor))?.conversation_id;
+      const conversa =
+        typeof conversationId === "string"
+          ? await linhaPorId(supabase, "conversations", `id, ${COLUNAS_DA_MARCA}`, organizationId, conversationId)
+          : null;
+      if (!conversa || !marcaPermite(actor, conversa)) return CONVERSA_NAO_ENCONTRADA;
+    }
+  } catch (err) {
+    logger.warn("alcance da conversa na escrita: consulta falhou", {
+      tool: ferramenta,
+      organization_id: organizationId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return { permitido: false, motivo: "indisponivel", mensagem: "não consegui conferir a conversa agora; tente de novo." };
   }
   return { permitido: true };
 }

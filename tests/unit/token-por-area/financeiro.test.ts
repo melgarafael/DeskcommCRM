@@ -217,6 +217,10 @@ const CASOS: readonly Caso[] = [
     linhas: {
       ...MODULOS,
       ...ORGS,
+      contacts: [
+        { id: CONTATO_A, organization_id: ORG_A, is_personal: false },
+        { id: CONTATO_B, organization_id: ORG_B, is_personal: false },
+      ],
       calendar_appointments: [
         {
           id: AGENDA_A,

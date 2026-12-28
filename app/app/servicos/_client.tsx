@@ -539,7 +539,7 @@ export function ServicosClient({ podeEditar, moeda }: { podeEditar: boolean; moe
   };
 
   if (consulta.isPending) return <p className="text-sm text-text-muted">{t("Carregando…")}</p>;
-  if (consulta.isError) {
+  if (consulta.isLoadingError) {
     return (
       <div className="space-y-2 rounded-lg border border-border p-4" role="alert">
         <p className="text-sm">{t("Não consegui carregar os serviços.")}</p>
@@ -560,6 +560,15 @@ export function ServicosClient({ podeEditar, moeda }: { podeEditar: boolean; moe
         </div>
       ) : null}
       {criando ? <FormularioDoServico aoFechar={() => setCriando(false)} /> : null}
+
+      {consulta.isRefetchError ? (
+        <div className="space-y-2 rounded-lg border border-border p-4">
+          <p className="text-sm" role="alert">{t("Não consegui atualizar a lista de serviços.")}</p>
+          <Button size="sm" variant="outline" onClick={() => void consulta.refetch()} disabled={consulta.isFetching}>
+            {t("Tentar de novo")}
+          </Button>
+        </div>
+      ) : null}
 
       {servicos.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-8 text-center" data-testid="servicos-vazio">
@@ -650,9 +659,14 @@ export function ServicosClient({ podeEditar, moeda }: { podeEditar: boolean; moe
       )}
 
       {consulta.hasNextPage ? (
-        <div>
-          <Button variant="outline" onClick={() => void consulta.fetchNextPage()} disabled={consulta.isFetchingNextPage}>
-            {consulta.isFetchingNextPage ? t("Carregando…") : t("Ver mais serviços")}
+        <div className="space-y-2">
+          {consulta.isFetchNextPageError ? (
+            <p className="text-sm" role="alert">{t("Não consegui carregar mais serviços.")}</p>
+          ) : null}
+          <Button variant="outline" onClick={() => void consulta.fetchNextPage()} disabled={consulta.isFetching}>
+            {consulta.isFetchingNextPage
+              ? t("Carregando…")
+              : t(consulta.isFetchNextPageError ? "Tentar de novo" : "Ver mais serviços")}
           </Button>
         </div>
       ) : null}

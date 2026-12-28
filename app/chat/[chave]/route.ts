@@ -15,10 +15,12 @@
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { conexaoPelaChave } from "@/lib/channels/webchat/conexao-pela-chave";
+import { folhaDaJanela } from "@/lib/channels/webchat/css-da-janela";
 import { descreverErro } from "@/lib/channels/webchat/entrada-publica";
 import { montarJanela, PAGINA_INDISPONIVEL } from "@/lib/channels/webchat/janela-html";
 import { idiomaDoAviso } from "@/lib/i18n/idioma-do-aviso";
 import { lerControladorDoChat } from "@/lib/legal/controlador-do-chat";
+import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -68,10 +70,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ chave: s
 
     // O idioma da janela é o da organização: o visitante não tem sessão nem escolha.
     // `idiomaDoAviso` nunca lança; sem leitura, português do Brasil, como antes.
-    const [marca, controlador, idioma] = await Promise.all([
+    // O país (Configurações › Empresa) decide o telefone, como nos contatos do CRM; sem
+    // leitura, Brasil, que é o que a coluna vazia vale.
+    const [marca, controlador, idioma, perfil, folha] = await Promise.all([
       marcaDaSaida(conexao.organizationId),
       lerControladorDoChat(admin, conexao.organizationId),
       idiomaDoAviso(admin, conexao.organizationId),
+      perfilDaOrganizacao(admin, conexao.organizationId),
+      folhaDaJanela(conexao.config.css),
     ]);
 
     const { html, csp } = montarJanela({
@@ -81,6 +87,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ chave: s
       controlador,
       origens: conexao.allowedOrigins,
       idioma,
+      pais: perfil.codigo,
+      folha,
     });
 
     return new Response(html, {

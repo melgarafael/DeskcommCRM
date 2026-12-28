@@ -2,6 +2,8 @@ import type {JobClaim} from "@/lib/agent-engine/queue/claim";
 import { assertAgendaEffectPg } from "@/lib/agenda/efeito";
 import { isFollowupCasRecusado, parseServiceBoundary, StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 import { requireCurrentServiceBoundary } from "@/lib/atendimento/fronteira-server";
+import { SESSION_HEALTHY_STATUS } from "@/lib/agent-engine/edge/crm/session-watchdog";
+import { jobRetidoSql, MARCADOR_DO_CANAL_RETIDO } from "@/lib/agent-engine/queue/queue";
 /**
  * Ponte engine ⇄ job_queue (Task 5.1, onda 5). Traduz o RESULTADO de um turno
  * `followup_turn` do agent-engine (lib/agent-engine/agent/followup-turn.ts) de
@@ -367,6 +369,31 @@ export function createPgAdminClient(pool: pg.Pool): TurnBridgeAdminClient {
     },
     async assertServiceBoundary(enrollment) { if(!revisions.has(enrollment.id)&&enrollment.revision!==undefined) revisions.set(enrollment.id,enrollment.revision); await requireCurrentServiceBoundary(pool, enrollment.service_boundary ?? null); },
     async assertAgenda(enrollment){await assertAgendaEffectPg(pool,{organizationId:enrollment.organization_id,contactId:enrollment.contact_id,enrollmentId:enrollment.id,nodeId:enrollment.current_node_id});},
+    /** O par de `createSupabaseAdminClient` (engine.ts): mesma leitura, em SQL. */
+    async turnoDeEnvioPendente(enrollment) {
+      const { rows } = await pool.query<{ retido: boolean; canal_segura: boolean; run_after: unknown }>(
+        `select ${jobRetidoSql("j")} as retido,
+                exists (
+                  select 1 from channel_sessions s
+                  left join channel_session_health h
+                    on h.organization_id = s.organization_id and h.channel_session_id = s.id
+                  where s.organization_id = j.organization_id
+                    and s.id::text = j.payload->>'${MARCADOR_DO_CANAL_RETIDO}'
+                    and s.archived_at is null
+                    and (s.status <> $5 or coalesce(h.health_hold_active, false))
+                ) as canal_segura,
+                case when isfinite(j.run_after) and j.run_after > j.created_at then j.run_after end as run_after
+           from job_queue j
+          where j.organization_id = $1 and j.contact_id = $2
+            and j.kind = 'followup_turn' and j.status = 'pending'
+            and j.payload->>'followup_enrollment_id' = $3 and j.payload->>'node_id' = $4
+          order by j.created_at desc limit 1`,
+        [enrollment.organization_id, enrollment.contact_id, enrollment.id, enrollment.current_node_id, SESSION_HEALTHY_STATUS],
+      );
+      const turno = rows[0];
+      if (!turno) return null;
+      return { retido: turno.retido, canal_segura: turno.canal_segura, run_after: toIso(turno.run_after) };
+    },
     async claimDueEnrollments(limit, leaseSeconds) {
       const { rows } = await pool.query(`select * from fn_claim_due_followup_enrollments($1, $2)`, [
         limit,

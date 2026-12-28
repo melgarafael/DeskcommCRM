@@ -75,6 +75,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     role: roleDoLote,
     scope: "mcp:write",
     ...(acaoDoLote === "delete" ? { tokenRole: "manager" as const } : {}),
+    leituraSemPessoal: true,
   });
   if (!authz.ok) return authz.response;
   const teto = await tetoDeEscritaDoToken(authz, "leads_bulk", requestId);

@@ -25,26 +25,34 @@ const GRAPH = flowGraphSchema.parse({
 
 type Row = Record<string, unknown>;
 
-function fakeDb(pointer: Row, agendaEsperada?: string) {
+function fakeDb(pointer: Row, agendaEsperada?: string, contato: Row = { id: CONTACT, organization_id: ORG }) {
   const tables: Record<string, Row[]> = {
     followup_flow_pointers: [pointer],
-    contacts: [{ id: CONTACT, organization_id: ORG }],
+    contacts: [contato],
     followup_flow_versions: [{ id: VERSION, organization_id: ORG, graph: GRAPH }],
     followup_enrollments: [],
     ai_agents: [],
     ai_agent_versions: [],
   };
+  const chamadas = { inserts: 0, rpcs: 0 };
   return {
-    rpc: async () => ({ data: { organization_id: ORG, contact_id: CONTACT, conversation_id: "conv-1", service_revision: 1, demanda_id: null, demanda_revision: null, status: "open", demanda_fechada_em: null }, error: null }),
+    chamadas,
+    rpc: async () => {
+      chamadas.rpcs += 1;
+      return { data: { organization_id: ORG, contact_id: CONTACT, conversation_id: "conv-1", service_revision: 1, demanda_id: null, demanda_revision: null, status: "open", demanda_fechada_em: null }, error: null };
+    },
     from(table: string) {
       const filters: Array<[string, unknown]> = [];
       let mode: "select" | "insert" = "select";
       let payload: Row | undefined;
+      let colunas: string[] | null = null;
       const b = {
-        select() {
+        select(cols?: string) {
+          if (mode === "select" && cols) colunas = cols.split(",").map((c) => c.trim());
           return b;
         },
         insert(obj: Row) {
+          chamadas.inserts += 1;
           mode = "insert";
           payload = obj;
           // #5349: sem `nextEvalAt` (inscrição individual) a coluna fica de fora
@@ -59,7 +67,10 @@ function fakeDb(pointer: Row, agendaEsperada?: string) {
         },
         async maybeSingle() {
           const list = tables[table]!.filter((row) => filters.every(([k, v]) => row[k] === v));
-          return { data: list[0] ?? null, error: null };
+          const linha = list[0] ?? null;
+          // Como o PostgREST: só volta a coluna que o select pediu.
+          if (!linha || !colunas) return { data: linha, error: null };
+          return { data: Object.fromEntries(colunas.map((c) => [c, linha[c]])), error: null };
         },
         async single() {
           if (mode === "insert") {
@@ -529,5 +540,39 @@ describe("enrollFollowupFlow", () => {
     });
     expect(comAgenda.ok).toBe(true);
     if (comAgenda.ok) expect(comAgenda.enrollment.next_eval_at).toBe(inicio.toISOString());
+  });
+
+  const FLUXO_ATIVO = { id: POINTER, organization_id: ORG, status: "active", active_version_id: VERSION };
+
+  it("contato que bloqueou o atendimento: recusa com o motivo, sem abrir atendimento nem gravar inscrição", async () => {
+    const db = fakeDb(FLUXO_ATIVO, undefined, { id: CONTACT, organization_id: ORG, is_blocked: true });
+    const result = await enrollFollowupFlow(db as never, {
+      organizationId: ORG,
+      pointerId: POINTER,
+      contactId: CONTACT,
+      actorUserId: null,
+      requestId: "r-bloqueado",
+    });
+    expect(result).toEqual({
+      ok: false,
+      code: "contact_blocked",
+      message: "Contato bloqueou o atendimento.",
+      status: 422,
+    });
+    expect(db.chamadas.inserts).toBe(0);
+    expect(db.chamadas.rpcs).toBe(0);
+  });
+
+  it("contato livre (is_blocked false) inscreve como antes", async () => {
+    const db = fakeDb(FLUXO_ATIVO, undefined, { id: CONTACT, organization_id: ORG, is_blocked: false });
+    const result = await enrollFollowupFlow(db as never, {
+      organizationId: ORG,
+      pointerId: POINTER,
+      contactId: CONTACT,
+      actorUserId: null,
+      requestId: "r-livre",
+    });
+    expect(result.ok).toBe(true);
+    expect(db.chamadas.inserts).toBe(1);
   });
 });

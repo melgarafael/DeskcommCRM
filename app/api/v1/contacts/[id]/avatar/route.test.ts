@@ -64,6 +64,7 @@ interface ContatoFake {
   organization_id: string;
   avatar_storage_path?: string | null;
   is_anonymized?: boolean;
+  is_personal: boolean;
 }
 
 let CONTATOS: ContatoFake[] = [];
@@ -160,6 +161,7 @@ const COM_FOTO: ContatoFake = {
   organization_id: ORG_ID,
   avatar_storage_path: `${ORG_ID}/avatars/foto.jpg`,
   is_anonymized: false,
+  is_personal: false,
 };
 
 beforeEach(() => {
@@ -233,7 +235,12 @@ describe("GET .../avatar — Bearer sem o escopo (#3420, caso B)", () => {
     const res = await GET(reqComBearer(), PARAMS);
 
     expect(res.status).toBe(429);
-    expect(FILTROS).toHaveLength(0);
+    // Só a guarda por endereço, que roda na autenticação: a rota não lê nada.
+    expect(FILTROS).toEqual([
+      ["organization_id", ORG_ID],
+      ["id", CONTATO_ID],
+      ["is_personal", false],
+    ]);
     expect(ASSINATURAS).toHaveLength(0);
   });
 });

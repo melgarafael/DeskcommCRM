@@ -1,13 +1,14 @@
 /**
  * 9792 — A MENSAGEM NASCE NA CONVERSA QUE A PESSOA VÊ, E O HISTÓRICO É APAGADO PELO SERVIDOR.
  *
- * Quatro regras, medidas com a sessão da pessoa (papel `authenticated` + claims):
+ * Cinco regras, medidas com a sessão da pessoa (papel `authenticated` + claims):
  *   1. criar mensagem: conversa, contato e canal da organização da linha, e a conversa
  *      visível para quem escreve — dono, modo da empresa ou participação;
  *   2. mensagem e conversa são apagadas só pelo servidor; a exclusão do contato, com o
  *      papel da tela, continua levando o histórico dele inteiro;
  *   3. o caminho da foto do contato é gravado só pelo servidor;
- *   4. a conversa gravada pela sessão tem contato e canal da organização da linha.
+ *   4. a conversa gravada pela sessão tem contato e canal da organização da linha;
+ *   5. (9796) a mensagem usa o contato e o canal da própria conversa.
  *
  * Cada recusa tem o par que passa. Cada caso roda numa transação desfeita. ANA é
  * `agent` nas DUAS organizações: assim a recusa por organização não se confunde com a
@@ -165,8 +166,8 @@ describe("criar mensagem: conversa, contato e canal são da organização da lin
 
   it.each([
     ["conversa", { conversation_id: CONV_B }, "row-level security"],
-    ["contato", { contact_id: CONTATO_B }, RECUSA_DO_VINCULO],
-    ["canal", { channel_session_id: CANAL_B }, RECUSA_DO_VINCULO],
+    ["contato", { contact_id: CONTATO_B }, "row-level security"],
+    ["canal", { channel_session_id: CANAL_B }, "row-level security"],
   ])("%s de outra organização é recusado", (_caso, campos, recusa) => {
     expect(rodar(pessoa(ANA), nova(ANA, campos))).toContain(recusa);
   });
@@ -180,8 +181,17 @@ describe("criar mensagem: conversa, contato e canal são da organização da lin
     expect(rodar(pessoa(ANA), nova(ANA, campos), conversa)).toContain(RECUSA_DO_VINCULO);
   });
 
-  it("outro contato e outro canal da mesma organização passam", () => {
-    expect(rodar(pessoa(ANA), nova(ANA, { contact_id: CONTATO_BETO, channel_session_id: CANAL_A2 }))).toBe("1");
+  it.each([
+    ["contato", { contact_id: CONTATO_BETO }],
+    ["canal", { channel_session_id: CANAL_A2 }],
+  ])("o %s é o da própria conversa: outro da mesma organização é recusado", (_caso, campos) => {
+    const [coluna, valor] = Object.entries(campos)[0]!;
+    expect(rodar(pessoa(ANA), nova(ANA, campos))).toContain("row-level security");
+    // CONTROLE: a mesma mensagem passa quando a conversa é desse contato ou desse canal.
+    expect(rodar(pessoa(ANA), nova(ANA, campos),
+      `delete from public.messages where conversation_id = '${CONV_BETO}';
+       delete from public.conversations where id = '${CONV_BETO}';
+       update public.conversations set ${coluna} = '${valor}' where id = '${CONV_ANA}';`)).toBe("1");
   });
 });
 
@@ -209,13 +219,13 @@ describe("gravar conversa: contato e canal são da organização da linha", () =
     expect(rodar(pessoa(ANA), mudar(daMesma))).toBe("1");
   });
 
-  it("trocar só a organização da conversa é recusado; com contato e canal dela, passa", () => {
-    expect(rodar(pessoa(ANA), mudar(`organization_id = '${ORG_B}'`))).toContain(RECUSA_DO_VINCULO);
+  it("a organização da conversa não muda pela sessão, nem com contato e canal da outra", () => {
+    expect(rodar(pessoa(ANA), mudar(`organization_id = '${ORG_B}'`))).toContain("organizacao_da_linha_so_pelo_servidor");
     const livre = `delete from public.messages where conversation_id = '${CONV_B}';
       delete from public.conversations where id = '${CONV_B}';`;
     expect(rodar(pessoa(ANA), mudar(
       `organization_id = '${ORG_B}', contact_id = '${CONTATO_B}', channel_session_id = '${CANAL_B}'`,
-    ), livre)).toBe("1");
+    ), livre)).toContain("organizacao_da_linha_so_pelo_servidor");
   });
 
   it("CONTROLE: mudar o resto da conversa não confere contato nem canal", () => {

@@ -8,6 +8,40 @@ const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock("@/lib/api/client", () => ({ apiClient: { get, post } }));
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
 
+it("lets the operator retry an unavailable list of unbilled appointments", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const appointment = {
+    appointment_id: "recoverable",
+    title: "Example appointment",
+    starts_at: "2026-12-27T12:00:00Z",
+    suggested_price_cents: 1200,
+  };
+  let reads = 0;
+  get.mockImplementation(async (path: string) => {
+    if (path.endsWith("/pendentes")) {
+      if (++reads === 1) throw new Error("Unbilled appointments unavailable");
+      return { data: [appointment] };
+    }
+    return { data: [] };
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <Comandas podeLancar podeEstornar={false} moedaDaOrg="BRL" />
+    </QueryClientProvider>,
+  );
+  try {
+    expect(await screen.findByRole("alert")).toHaveTextContent("Não consegui carregar os dados agora.");
+    expect(screen.getByRole("heading", { name: "Atendimentos sem comanda" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+    expect(await screen.findByTestId("pendente-recoverable")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(reads).toBe(2);
+  } finally {
+    view.unmount();
+    client.clear();
+  }
+});
+
 it("refreshes the pending list once and prevents resubmission until it arrives", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   let finishRefresh!: () => void;
