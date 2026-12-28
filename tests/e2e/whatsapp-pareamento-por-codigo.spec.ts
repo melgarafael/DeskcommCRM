@@ -200,6 +200,12 @@ test("o código aparece; expirar o QR sem parear libera a vaga e permite retomar
       .eq("organization_id", org).is("archived_at", null);
     expect(ativos.error).toBeNull();
     expect(ativos.count).toBe(0);
+    // O diálogo ainda aberto diz que VENCEU e oferece outro: antes dizia que o número
+    // tinha sido desvinculado, a quem nunca tinha conectado nenhum.
+    await expect(dialogo.getByTestId("codigo-vencido")).toBeVisible({ timeout: 15_000 });
+    await expect(dialogo.getByRole("button", { name: "Gerar outro código" })).toBeEnabled();
+    await expect(dialogo.getByText(/desvinculado/)).toHaveCount(0);
+    await page.screenshot({ path: `${EVIDENCIA}/codigo-vencido-oferece-outro.png`, fullPage: true });
     const reaberto = await page.request.get("/api/v1/onboarding/whatsapp/session");
     expect(reaberto.status()).toBe(200);
     expect((await reaberto.json()).data.status).toBe("NOT_STARTED");
