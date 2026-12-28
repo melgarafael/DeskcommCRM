@@ -149,6 +149,14 @@ export const PUBLIC_PATHS: RegExp[] = [
   // Ancoradas com `$` de propósito. `/^\/api\/v1\/messages/` sem âncora daria
   // carona a `/api/v1/messages/[id]`, que NÃO tem suporte a Bearer.
   /^\/api\/v1\/messages$/,
+  // LER O STATUS DE UMA MENSAGEM SERVER-TO-SERVER. `GET /api/v1/messages/{id}`
+  // aceita sessão OU Bearer `dsk_…` com `mcp:read` (auth-dual DENTRO da rota),
+  // para o n8n conferir se a mensagem foi entregue.
+  //
+  // O segmento é FORMA DE UUID, nunca `[^/]+`: `/api/v1/messages/` tem irmãos
+  // (`forward`, `hide`, `retry`, …) que seguem só de sessão. Âncora `$`: nenhum
+  // sub-path (`/{id}/forward`) nasce público de carona.
+  /^\/api\/v1\/messages\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   // ATUALIZAR LEAD SERVER-TO-SERVER. Mesma dualidade de `/api/v1/messages`
   // acima: sessão de navegador OU Bearer `dsk_…`, resolvidos por
   // `lib/api/auth-dual.ts` DENTRO da rota (`app/api/v1/leads/[id]/route.ts`).

@@ -98,6 +98,14 @@ describe("isPublicPath", () => {
     expect(isPublicPath("/api/v1/contacts/bulk/avatar")).toBe(false);
   });
 
+  it("libera só GET /api/v1/messages/[id] (bearer, forma de UUID, âncora $)", () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    expect(isPublicPath(`/api/v1/messages/${id}`)).toBe(true);
+    expect(isPublicPath(`/api/v1/messages/${id}/forward`)).toBe(false);
+    expect(isPublicPath(`/api/v1/messages/${id}/hide`)).toBe(false);
+    expect(isPublicPath("/api/v1/messages/qualquer")).toBe(false);
+  });
+
   it("libera somente as portas de routers que autenticam sessão ou Bearer no handler", () => {
     const router = "11111111-1111-4111-8111-111111111111";
     expect(isPublicPath("/api/v1/ai/routers")).toBe(true);

@@ -1,8 +1,12 @@
-/** Edição e revogação de mensagens de texto enviadas pelo próprio atendente. */
+/**
+ * Leitura do status de uma mensagem (GET, sessão OU token `dsk_` com `mcp:read`) e
+ * edição/revogação de mensagens de texto enviadas pelo próprio atendente.
+ */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 
+import { resolveAuthDual } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
@@ -16,6 +20,7 @@ import {
   type ChannelSessionRef,
 } from "@/lib/channels";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
 import { createClient } from "@/lib/supabase/server";
 import { enderecoDaUltimaRecebida } from "@/lib/channels/endereco-da-ultima-recebida";
@@ -169,4 +174,32 @@ export async function DELETE(req: NextRequest, ctx: Ctx): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
   return alterar(req, ctx, "revoke");
+}
+
+/**
+ * STATUS DE UMA MENSAGEM. Só leitura, e só os campos de entrega: nada de corpo,
+ * mídia ou telefone — quem confere "chegou?" não precisa do conteúdo.
+ * `organization_id` vem da sessão ou da linha do token, nunca do cliente; uma
+ * mensagem de outra organização responde 404, igual a uma que não existe.
+ */
+export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
+  const requestId = randomUUID();
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "messages",
+    role: "viewer",
+    scope: "mcp:read",
+  });
+  if (!authz.ok) return authz.response;
+  const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
+  const { id } = await ctx.params;
+  if (!z.string().uuid().safeParse(id).success) {
+    return fail("validation_failed", t("Dados inválidos."), 422, { requestId });
+  }
+  const { data, error } = await authz.supabase.from("messages")
+    .select("id, conversation_id, direction, type, status, ack, error_code, error_message, external_id, sent_at, delivered_at, read_at, created_at, updated_at")
+    .eq("id", id).eq("organization_id", authz.organizationId).maybeSingle();
+  if (error) return fail("internal_error", t("Erro ao buscar mensagem."), 500, { requestId });
+  if (!data) return fail("not_found", t("Mensagem não encontrada."), 404, { requestId });
+  return ok(data, { requestId });
 }
