@@ -346,15 +346,36 @@ function adminDeMentira(cfg: {
   /** Substitui o `rpc` fake — para provar que um `emit_event` recusado não derruba nada. */
   rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
 }) {
-  const comandos: Array<{ tabela: string; op: string; linha?: unknown; filtros: Array<[string, unknown]> }> = [];
+  const comandos: Array<{
+    tabela: string;
+    op: string;
+    linha?: unknown;
+    filtros: Array<[string, unknown]>;
+    limite?: number;
+  }> = [];
   const rpcs: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const from = (tabela: string) => {
-    const cmd = { tabela, op: "select", linha: undefined as unknown, filtros: [] as Array<[string, unknown]> };
+    const cmd = {
+      tabela,
+      op: "select",
+      linha: undefined as unknown,
+      filtros: [] as Array<[string, unknown]>,
+      limite: undefined as number | undefined,
+    };
     comandos.push(cmd);
-    const fim = async () =>
-      cmd.op === "insert"
-        ? (cfg.insercao?.[tabela] ?? { data: { id: `${tabela}-novo` }, error: null })
-        : (cfg.leitura?.[tabela] ?? { data: null, error: null });
+    const fim = async () => {
+      if (cmd.op === "insert") return cfg.insercao?.[tabela] ?? { data: { id: `${tabela}-novo` }, error: null };
+      const r = cfg.leitura?.[tabela] ?? { data: null, error: null };
+      if (tabela !== "messages" || !Array.isArray(r.data)) return r;
+      // Em `messages` o dublê casa o LID e respeita o `limit`, como o PostgREST:
+      // um dublê que ignora o limite deixava passar a cota única de linhas, que
+      // tirava o nome de quem foi marcado junto com alguém que escreve muito.
+      const lid = cmd.filtros.find(([c]) => c === "metadata->group_sender->>lid")?.[1];
+      const linhas = (r.data as Array<{ group_sender?: { lid?: unknown } }>).filter((l) =>
+        lid === undefined ? true : Array.isArray(lid) ? lid.includes(l.group_sender?.lid) : l.group_sender?.lid === lid,
+      );
+      return { ...r, data: cmd.limite === undefined ? linhas : linhas.slice(0, cmd.limite) };
+    };
     const q = {
       select: () => q,
       insert: (linha: unknown) => { cmd.op = "insert"; cmd.linha = linha; return q; },
@@ -362,8 +383,9 @@ function adminDeMentira(cfg: {
       eq: (c: string, v: unknown) => { cmd.filtros.push([c, v]); return q; },
       in: (c: string, v: unknown) => { cmd.filtros.push([c, v]); return q; },
       is: (c: string, v: unknown) => { cmd.filtros.push([c, v]); return q; },
+      gte: (c: string, v: unknown) => { cmd.filtros.push([`gte:${c}`, v]); return q; },
       order: (c: string, o: unknown) => { cmd.filtros.push([`order:${c}`, o]); return q; },
-      limit: () => q,
+      limit: (n: number) => { cmd.limite = n; return q; },
       single: fim,
       maybeSingle: fim,
       then: (ok: (v: unknown) => unknown) => fim().then(ok),
@@ -453,7 +475,7 @@ describe("criarIngestDeGrupoDb — nome já visto no grupo (#6944)", () => {
         },
         messages: {
           data: [
-            // Mais recente primeiro (`order created_at desc`): o nome atual vence o antigo.
+            // Mais recente primeiro (`order sent_at desc`): o nome atual vence o antigo.
             { group_sender: { lid: "10000000000001", name: "Alan Novo", phone: "+5548999990001" } },
             { group_sender: { lid: "10000000000001", name: "Alan Antigo", phone: "+5548999990001" } },
             // Perfil só com pontuação: a menção fica com a palavra do dicionário.
@@ -477,21 +499,81 @@ describe("criarIngestDeGrupoDb — nome já visto no grupo (#6944)", () => {
     );
     expect(r).toEqual([
       { lid: "75235009282237", phone: null, name: "Maria Exemplo" },
-      { lid: "10000000000001", phone: "+5548999990001", name: "Alan Novo" },
+      // O telefone visto serve só para procurar o contato: não fica na menção.
+      { lid: "10000000000001", phone: null, name: "Alan Novo" },
       { lid: "20000000000002", phone: null, name: null },
       { lid: "30000000000003", phone: null, name: null },
     ]);
-    const leitura = comandos.find((c) => c.tabela === "messages");
-    expect(leitura?.filtros).toEqual(
-      expect.arrayContaining([
-        ["organization_id", ORG],
-        ["conversation_id", "conversa-g"],
-        ["direction", "inbound"],
-        // Só quem SAIU sem nome dos contatos é procurado.
-        ["metadata->group_sender->>lid", ["10000000000001", "20000000000002", "30000000000003"]],
-        ["order:created_at", { ascending: false }],
-      ]),
+    const leituras = comandos.filter((c) => c.tabela === "messages");
+    // Uma leitura por quem SAIU sem nome dos contatos, e de uma linha só.
+    expect(leituras.map((c) => c.filtros.find(([k]) => k === "metadata->group_sender->>lid")?.[1])).toEqual([
+      "10000000000001",
+      "20000000000002",
+      "30000000000003",
+    ]);
+    const noventaDias = 90 * 24 * 60 * 60 * 1000;
+    for (const c of leituras) {
+      expect(c.limite).toBe(1);
+      expect(c.filtros).toEqual(
+        expect.arrayContaining([
+          ["organization_id", ORG],
+          ["conversation_id", "conversa-g"],
+          ["direction", "inbound"],
+          // `sent_at` é o que o índice da conversa cobre: `(conversation_id, sent_at DESC)`.
+          ["order:sent_at", { ascending: false }],
+        ]),
+      );
+      const desde = c.filtros.find(([k]) => k === "gte:sent_at")?.[1];
+      expect(Math.abs(Date.now() - noventaDias - Date.parse(String(desde)))).toBeLessThan(60_000);
+    }
+  });
+
+  it("contato do CRM salvo só com o telefone vence o nome de perfil, pelo telefone de quem escreveu", async () => {
+    const { admin } = adminDeMentira({
+      leitura: {
+        contacts: {
+          data: [{ name: "João do CRM", display_name: null, phone_number: "+5548999990001", wa_lid: null }],
+          error: null,
+        },
+        messages: {
+          data: [{ group_sender: { lid: "10000000000001", name: "Jão perfil", phone: "+5548999990001" } }],
+          error: null,
+        },
+      },
+    });
+    const r = await criarIngestDeGrupoDb(admin as never).rotulosDasMencoes(
+      ORG,
+      [{ lid: "10000000000001", phone: null, name: null }],
+      "conversa-g",
     );
+    expect(r).toEqual([{ lid: "10000000000001", phone: null, name: "João do CRM" }]);
+  });
+
+  it("a mais recente de CADA mencionado: quem escreve muito não tira o nome do outro", async () => {
+    const falante = Array.from({ length: 250 }, () => ({
+      group_sender: { lid: "10000000000001", name: "Ana Falante", phone: null },
+    }));
+    const { admin } = adminDeMentira({
+      leitura: {
+        messages: {
+          // As 250 da Ana são mais recentes que a única do Bruno.
+          data: [...falante, { group_sender: { lid: "20000000000002", name: "Bruno Quieto", phone: null } }],
+          error: null,
+        },
+      },
+    });
+    const r = await criarIngestDeGrupoDb(admin as never).rotulosDasMencoes(
+      ORG,
+      [
+        { lid: "10000000000001", phone: null, name: null },
+        { lid: "20000000000002", phone: null, name: null },
+      ],
+      "conversa-g",
+    );
+    expect(r).toEqual([
+      { lid: "10000000000001", phone: null, name: "Ana Falante" },
+      { lid: "20000000000002", phone: null, name: "Bruno Quieto" },
+    ]);
   });
 
   it("sem conversa, ou com todos já rotulados, não lê mensagem nenhuma", async () => {
