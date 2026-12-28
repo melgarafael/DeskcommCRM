@@ -147,7 +147,7 @@ export function verificarTarefas(p: Aplicacao, ids: string[], linhas: Linha[], i
   );
   const prazos = linhas.map((l) => new Date(l.due_date).getTime());
   const base = inicio ?? prazos[0]! - p.tarefas[0]!.vence_em_dias * 86400000;
-  exigir(base >= Date.parse(p.instante));
+  exigir(base >= new Date(p.instante).getTime());
   for (const [i, t] of p.tarefas.entries()) {
     const x = linhas[i]!;
     exigir(

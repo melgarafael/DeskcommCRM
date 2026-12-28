@@ -541,6 +541,7 @@ export function RevisaoDoPlano({
   );
   const proximo = passos[conferidos.length];
   const impactos = passos.map(impactoDaRotina);
+  const temAcompanhamento = impactos.includes("acompanhar");
   const seletor = useRef<HTMLInputElement>(null);
   const anexando =
     !incerto &&
@@ -814,7 +815,7 @@ export function RevisaoDoPlano({
                 "A ativação autoriza as próximas execuções dentro dessas condições. Para interromper novos disparos, pause a regra.",
               )}
             </p>
-          ) : impactos.includes("acompanhar") ? (
+          ) : temAcompanhamento ? (
             <p>
               {t(
                 "Confira canal, destinatários e etapas antes de ativar. Mensagens e IA podem gerar cobranças por execução conforme o provedor.",

@@ -60,7 +60,7 @@ export async function lerCadastro(c: Sessao) {
         actorUserId: c.usuario,
         organizationId: c.org,
         resourceType: "organization",
-        resourceId: c.org,
+        resourceId: gravado.data.id,
         requestId: c.requestId,
         metadata: { fields_changed: alterados },
       });

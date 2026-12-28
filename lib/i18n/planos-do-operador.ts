@@ -1,4 +1,12 @@
 export const TEXTOS_PLANOS_DO_OPERADOR = {
+  "Atualiza o valor do negócio. Não gera cobrança.": {
+    en: "Updates the deal value. No charge is made.",
+    es: "Actualiza el valor del negocio. No genera ningún cobro.",
+  },
+  "Não consegui confirmar o resultado. Confira os registros antes de repetir.": {
+    en: "I couldn't confirm the result. Check the records before trying again.",
+    es: "No pude confirmar el resultado. Revisa los registros antes de volver a intentarlo.",
+  },
   "Unir duas fichas da mesma pessoa sem opção de desfazer": {
     en: "Permanently merge two records for the same person",
     es: "Unir dos fichas de la misma persona sin opción de deshacer",

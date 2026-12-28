@@ -47,6 +47,13 @@ const linhas = p.tarefas.map((t, i) => ({
 }));
 const ids = linhas.map((l) => l.id);
 describe("Aplicação de um modelo ao negócio", () => {
+  it("confere o mesmo instante em Date e ISO e recusa uma aplicação anterior à revisão", () => {
+    const iso = linhas.map((x) => ({ ...x, due_date: x.due_date.toISOString() }));
+    expect(verificarTarefas(p, ids, iso)).toBe(verificarTarefas(p, ids, linhas));
+    const posterior = { ...p, instante: new Date(linhas[0]!.due_date.getTime() + 1).toISOString() };
+    expect(() => verificarTarefas(posterior, ids, linhas)).toThrow();
+    expect(() => verificarTarefas(posterior, ids, iso)).toThrow();
+  });
   it("não aceita ids nem campos extras do modelo de linguagem", () => {
     const a = { modelo: "Visita", negocio: "Reforma", pessoa: null };
     expect(
