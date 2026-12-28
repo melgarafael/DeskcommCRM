@@ -26,7 +26,7 @@ const receiptSchema = z.object({
 export class ChannelConnectionError extends Error {
   constructor(public readonly code: string, public readonly status: number, public readonly technical?: Record<string, unknown>) { super(code); }
 }
-type Transport = Pick<WahaClient, "createSession" | "startExistingSession" | "stopSession">
+type Transport = Pick<WahaClient, "createSession" | "startExistingSession" | "stopSession" | "logoutSession" | "getVerifiedSession">
   & Partial<Pick<WahaClient, "definirRecebimentoDeGrupos">>;
 export interface ConnectChannelInput {
   organizationId: string; idempotencyKey: string; userId: string; requestId: string;
@@ -105,7 +105,10 @@ export async function connectWahaChannel(authDb: SupabaseClient, serviceDb: Supa
     // Resolvido ANTES de parar a sessão: um proxy recusado falha a conexão sem
     // derrubar o que estava no ar.
     const proxy = await resolverProxyDaConexao(serviceDb, input.organizationId, channel.metadata);
-    if (input.restart) await waha.stopSession(channel.waha_session_name);
+    // Quem pede outro código pode ter acabado de conectar com o anterior: parar aqui
+    // derrubaria o número recém-ligado. O start responde WORKING e a tela segue.
+    const jaConectou = input.restart && (await waha.getVerifiedSession(channel.waha_session_name))?.status === "WORKING";
+    if (input.restart && !jaConectou) await waha.stopSession(channel.waha_session_name);
     const guardarHistorico = lerGuardarHistorico(channel.metadata);
     const opcoes = {
       ...(guardarHistorico ? { guardarHistorico: true } : {}),
@@ -120,6 +123,14 @@ export async function connectWahaChannel(authDb: SupabaseClient, serviceDb: Supa
       : await waha.createSession(channel.waha_session_name);
     created = creation.created;
     if (created) await finish("remote_created");
+    // Pedir o código já grava o telefone na sessão do WAHA. Se ele vence antes de a pessoa
+    // digitar, sobra uma credencial pela metade: todo start tenta ENTRAR com ela, o WhatsApp
+    // recusa e «Gerar outro código» falha para sempre. Número que nunca pareou não tem o
+    // que perder, então a tentativa morta é descartada antes de subir.
+    else if (channel.phone_number === null && ["FAILED", "STOPPED"].includes(creation.session.status)) {
+      if (creation.session.status === "FAILED") await waha.stopSession(channel.waha_session_name);
+      await waha.logoutSession(channel.waha_session_name);
+    }
     const remote = await waha.startExistingSession(channel.waha_session_name);
     if (remote.name !== channel.waha_session_name || !["STARTING", "SCAN_QR_CODE", "WORKING"].includes(remote.status)) {
       throw new Error("connection_postcondition_failed");

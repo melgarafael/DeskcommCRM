@@ -48,7 +48,7 @@ function fixture(linha: Partial<typeof channel> & { phone_number?: string | null
       return builder;
     }),
   } as unknown as SupabaseClient;
-  const transport = { getVerifiedSession: vi.fn(async () => null),
+  const transport = { getVerifiedSession: vi.fn(async (): Promise<{ name: string; status: string } | null> => null), logoutSession: vi.fn(async () => {}),
     createSession: vi.fn(async (nome: string) => ({ created: true, session: { name: nome, status: "STOPPED" } })),
     startExistingSession: vi.fn(async (nome: string) => ({ name: nome, status: "SCAN_QR_CODE" })),
     deleteSession: vi.fn(async () => {}), stopSession: vi.fn(async () => {}) };
@@ -120,6 +120,40 @@ describe("conexão recuperável", () => {
       : { data: null, error: { message: "connection_lease_lost", code: "55P03" } })) as unknown as typeof f.db.rpc);
     await expect(connectWahaChannel(f.db, f.db, f.transport, f.input)).rejects.toThrow();
     expect(f.transport.deleteSession).not.toHaveBeenCalled();
+  });
+  /** Os passos que o transporte recebeu, na ordem. */
+  const passos = (f: ReturnType<typeof fixture>) =>
+    (["stopSession", "createSession", "logoutSession", "startExistingSession"] as const)
+      .flatMap((nome) => f.transport[nome].mock.invocationCallOrder.map((ordem) => ({ nome, ordem })))
+      .sort((a, b) => a.ordem - b.ordem).map((p) => p.nome);
+  const jaExiste = (f: ReturnType<typeof fixture>, status: string) =>
+    f.transport.createSession.mockImplementation(async (nome: string) => ({ created: false, session: { name: nome, status } }));
+
+  it.each([{ status: "FAILED", restart: false }, { status: "STOPPED", restart: true }])(
+    "⭐ vinculação que morreu pela metade ($status, restart $restart) é descartada antes de subir de novo", async ({ status, restart }) => {
+      const f = fixture(); jaExiste(f, status);
+      const { channel: conectado } = await connectWahaChannel(f.db, f.db, f.transport, { ...f.input, restart });
+      expect(conectado.status).toBe("SCAN_QR_CODE");
+      expect(passos(f)).toEqual(restart
+        ? ["stopSession", "createSession", "logoutSession", "startExistingSession"]
+        : ["createSession", "stopSession", "logoutSession", "startExistingSession"]);
+    });
+  it("⭐ número que já pareou não perde a credencial, nem no recomeço", async () => {
+    const f = fixture({ phone_number: "+5511999990000" }); jaExiste(f, "STOPPED");
+    await connectWahaChannel(f.db, f.db, f.transport, { ...f.input, restart: true });
+    expect(f.transport.logoutSession).not.toHaveBeenCalled();
+  });
+  it("⭐ voltar à tela com o código valendo não mexe na sessão que o espera", async () => {
+    const f = fixture(); jaExiste(f, "SCAN_QR_CODE");
+    await connectWahaChannel(f.db, f.db, f.transport, f.input);
+    expect(passos(f)).toEqual(["createSession", "startExistingSession"]);
+  });
+  it("pedir outro código logo depois de conectar não derruba o número", async () => {
+    const f = fixture(); jaExiste(f, "WORKING");
+    f.transport.getVerifiedSession.mockResolvedValue({ name: "owned", status: "WORKING" });
+    f.transport.startExistingSession.mockImplementation(async (nome: string) => ({ name: nome, status: "WORKING" }));
+    expect((await connectWahaChannel(f.db, f.db, f.transport, { ...f.input, restart: true })).channel.status).toBe("WORKING");
+    expect(passos(f)).toEqual(["createSession", "startExistingSession"]);
   });
   it("replay confirmado não toca no transporte", async () => {
     const f = fixture();
