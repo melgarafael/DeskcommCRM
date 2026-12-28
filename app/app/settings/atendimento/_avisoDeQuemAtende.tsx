@@ -14,7 +14,16 @@ import { Label } from "@/components/ui/label";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 
-export function AvisoDeQuemAtende({ ativo, texto }: { ativo: boolean; texto: string | null }) {
+export function AvisoDeQuemAtende({
+  ativo,
+  texto,
+  podeMudar,
+}: {
+  ativo: boolean;
+  texto: string | null;
+  /** Espelha o `admin` que a rota cobra. Cortesia, não autorização. */
+  podeMudar: boolean;
+}) {
   const t = useT();
   // Sem texto gravado, a frase de exemplo já vem no idioma de quem configura.
   const inicial = { ativo, texto: texto ?? t("Você será atendido por {{atendente}}.") };
@@ -47,13 +56,18 @@ export function AvisoDeQuemAtende({ ativo, texto }: { ativo: boolean; texto: str
               "Ligado, o cliente recebe esta frase quando alguém clica em Assumir ou recebe a conversa por transferência. Sai uma vez por atendente em cada atendimento. Não sai em grupos, nem quando o cliente não escreve há mais de 24 horas. Na transferência, também não sai fora do horário de envio do número.",
             )}
           </p>
+          {!podeMudar && (
+            <p className="text-xs text-muted-foreground">
+              {t("Só um administrador da organização pode mudar esta opção.")}
+            </p>
+          )}
         </div>
         <label className="flex cursor-pointer items-start gap-3">
           <input
             type="checkbox"
             data-testid="aviso-de-quem-atende-ativo"
             checked={form.ativo}
-            disabled={isPending}
+            disabled={isPending || !podeMudar}
             onChange={(e) => setForm((f) => ({ ...f, ativo: e.target.checked }))}
             className="mt-1 h-4 w-4 shrink-0 accent-primary"
           />
@@ -65,7 +79,7 @@ export function AvisoDeQuemAtende({ ativo, texto }: { ativo: boolean; texto: str
             id="aviso-de-quem-atende-texto"
             value={form.texto}
             maxLength={500}
-            disabled={isPending}
+            disabled={isPending || !podeMudar}
             aria-invalid={semNome}
             aria-describedby="aviso-de-quem-atende-ajuda"
             onChange={(e) => setForm((f) => ({ ...f, texto: e.target.value }))}
@@ -79,7 +93,7 @@ export function AvisoDeQuemAtende({ ativo, texto }: { ativo: boolean; texto: str
         </div>
       </Card>
       <div className="flex items-center gap-3">
-        <Button type="submit" disabled={isPending || !sujo || semNome}>
+        <Button type="submit" disabled={isPending || !podeMudar || !sujo || semNome}>
           {isPending ? t("Salvando…") : t("Salvar aviso")}
         </Button>
         {sujo ? <span className="text-xs text-muted-foreground">{t("Há mudanças não salvas.")}</span> : null}

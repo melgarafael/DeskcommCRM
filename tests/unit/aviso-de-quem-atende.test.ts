@@ -334,8 +334,13 @@ describe("/api/v1/settings/aviso-de-quem-atende", () => {
     expect((await (await GET()).json()).data).toEqual({ ativo: false, texto: null });
   });
 
-  it("PATCH grava sem apagar o resto do settings", async () => {
+  it("GET segue aberto a gerente: quem vê a tela lê a opção", async () => {
     sessao("manager");
+    expect((await GET()).status).toBe(200);
+  });
+
+  it("⭐ PATCH: admin grava sem apagar o resto do settings", async () => {
+    sessao("admin");
     banco.settings = { routing: { mode: "round_robin" } };
     expect((await PATCH(pedido(LIGADO, "PATCH"))).status).toBe(200);
     expect(banco.updates).toEqual([
@@ -343,13 +348,19 @@ describe("/api/v1/settings/aviso-de-quem-atende", () => {
     ]);
   });
 
-  it("PATCH recusa texto sem a variável (422), leitura que falhou (500) e atendente (403), sem gravar", async () => {
+  it("⭐ PATCH: gerente recebe 403 e nada é gravado (ligar é de quem administra a empresa)", async () => {
     sessao("manager");
+    expect((await PATCH(pedido(LIGADO, "PATCH"))).status).toBe(403);
+    sessao("agent");
+    expect((await PATCH(pedido(LIGADO, "PATCH"))).status).toBe(403);
+    expect(banco.updates).toHaveLength(0);
+  });
+
+  it("PATCH recusa texto sem a variável (422) e leitura que falhou (500), sem gravar", async () => {
+    sessao("admin");
     expect((await PATCH(pedido({ ativo: true, texto: "Olá!" }, "PATCH"))).status).toBe(422);
     banco.erroDaOrg = true;
     expect((await PATCH(pedido(LIGADO, "PATCH"))).status).toBe(500);
-    sessao("agent");
-    expect((await PATCH(pedido(LIGADO, "PATCH"))).status).toBe(403);
     expect(banco.updates).toHaveLength(0);
   });
 });

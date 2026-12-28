@@ -618,7 +618,7 @@ const DA_EMPRESA: RecursoOpcional[] = [
     oQueFaz: "Envia ao cliente uma frase com o nome de quem assumiu ou recebeu a conversa.",
     nivel: "organizacao",
     padrao: "desligado",
-    quemDecide: "manager",
+    quemDecide: "admin",
     href: "/app/settings/atendimento",
     ler: peloSettings((s) => avisoDeQuemAtende(s)?.ativo === true),
   },

@@ -1,6 +1,10 @@
 /**
  * GET   /api/v1/settings/aviso-de-quem-atende — o aviso ao cliente (#7065).
- * PATCH /api/v1/settings/aviso-de-quem-atende — grava (manager+).
+ * PATCH /api/v1/settings/aviso-de-quem-atende — grava (admin).
+ *
+ * Ler é `manager`+ (é quem vê Configurações › Atendimento); LIGAR é de quem
+ * administra a empresa, como a pesquisa de satisfação (`settings/atendimento`):
+ * a frase sai em nome da empresa para todo cliente assumido ou transferido.
  *
  * Mesma forma de `settings/assinatura`: merge NÃO destrutivo do jsonb, e leitura
  * que falhou PARA a gravação (tratá-la como `{}` apagaria o resto do settings).
@@ -44,7 +48,7 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   if (negado) return negado;
 
   const requestId = randomUUID();
-  const authz = await requireRole("manager", { requestId, resource: "attendant_notice" });
+  const authz = await requireRole("admin", { requestId, resource: "attendant_notice", allowPlatformAdmin: true });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 

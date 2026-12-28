@@ -149,7 +149,11 @@ export default async function AtendimentoSettingsPage() {
       />
       <ChannelRoutingForm initial={channels} setores={setores?.data ?? undefined} />
       <AssinaturaForm initial={assinaturaInicial} />
-      <AvisoDeQuemAtende ativo={aviso?.ativo ?? false} texto={aviso?.texto ?? null} />
+      <AvisoDeQuemAtende
+        ativo={aviso?.ativo ?? false}
+        texto={aviso?.texto ?? null}
+        podeMudar={podeAdministrarEmpresa(user, activeOrg)}
+      />
       <NomeInformado ligada={nomeInformadoLigado({ crm: settings.crm })} idioma={idioma} podeMudar={podeAdministrarEmpresa(user, activeOrg)} />
       <TelefoneDeFichaVazia
         ligada={telefoneDeFichaVazia}
