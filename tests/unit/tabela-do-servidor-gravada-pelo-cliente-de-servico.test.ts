@@ -117,6 +117,10 @@ describe("a parte do servidor vai pelo cliente de serviço", () => {
       params: Promise.resolve({ id: LEAD }),
     });
     expect(res.status).toBe(200);
+    // A pergunta "já há envio marcado?" também é do servidor: não depende de quem clicou.
+    expect(doServidor("cron_jobs", "select")).toEqual([
+      expect.objectContaining({ quem: "servico", filtros: expect.objectContaining({ organization_id: ORG, contact_id: CONTATO }) }),
+    ]);
     const agendados = doServidor("cron_jobs", "insert");
     expect(agendados.map((c) => c.quem)).toEqual(["servico"]);
     expect(agendados[0]!.valores).toMatchObject({ organization_id: ORG, contact_id: CONTATO, job_kind: "followup_turn" });

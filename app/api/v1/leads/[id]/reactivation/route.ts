@@ -189,7 +189,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   let envioAgendado = false;
   // Relido DEPOIS da decisão: negócio marcado no mesmo instante não recebe envio.
   if (decision === "accept" && contactId && ehComercial(lead)) {
-    const { data: pendente } = await supabase
+    // Pelo servidor: a pergunta é se HÁ envio marcado, e não se quem clicou o enxerga.
+    const { data: pendente } = await createAdminClient()
       .from("cron_jobs")
       .select("id")
       .eq("organization_id", orgId)
