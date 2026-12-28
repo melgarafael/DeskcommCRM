@@ -144,6 +144,28 @@ async function buscarPeloEndereco(orgId: string, msg: Linha) {
   };
 }
 
+/**
+ * O arquivo coletivo desta mensagem, quando quem o apontou foi o servidor:
+ *  · proposta: o caminho do endereço é o mesmo que o envio gravou na linha;
+ *  · campanha, prospecção, follow-up e resposta rápida: a linha não guarda o
+ *    caminho (LGPD e retenção apagariam o arquivo de todos), e vale a origem —
+ *    esses envios nascem `automation` ou `ai` (`origemDaMensagem`).
+ * Fora disso a mensagem abre pelo próprio endereço, como qualquer `media_url`.
+ */
+function objetoCompartilhadoDaMensagem(
+  orgId: string,
+  msg: Linha & { media_storage_path: string | null },
+): ObjetoCompartilhadoDoStorage | null {
+  if (!msg.media_url || midiaVeioDoCanal(msg)) return null;
+  const objeto = extrairObjetoCompartilhadoDoProprioStorage(msg.media_url, orgId);
+  if (!objeto) return null;
+  const apontadoPeloServidor =
+    objeto.bucket === "propostas"
+      ? msg.media_storage_path === objeto.path
+      : msg.sent_via === "automation" || msg.sent_via === "ai";
+  return apontadoPeloServidor ? objeto : null;
+}
+
 interface RouteCtx {
   params: Promise<{ id: string }>;
 }
@@ -211,10 +233,7 @@ async function responder(
     return fail("not_found", t("Mensagem sem mídia."), 404, { requestId });
   }
 
-  const objetoCompartilhado =
-    msg.media_url && !midiaVeioDoCanal(msg)
-      ? extrairObjetoCompartilhadoDoProprioStorage(msg.media_url, organizationId)
-      : null;
+  const objetoCompartilhado = objetoCompartilhadoDaMensagem(organizationId, msg);
 
   // Tipo que a tela não mostra em linha é sempre baixado (`midia-no-navegador`),
   // e com o mesmo nome do botão "baixar".

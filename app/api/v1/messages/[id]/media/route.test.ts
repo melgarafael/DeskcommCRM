@@ -427,17 +427,11 @@ describe("mídia compartilhada do próprio Storage (campanha, prospecção, foll
       `${ORG_ID}/templates/tpl-1/11111111-1111-4111-8111-111111111111.pdf`,
       "application/pdf",
     ],
-    [
-      "proposta",
-      "propostas",
-      `${ORG_ID}/prop-1.pdf`,
-      "application/pdf",
-    ],
   ])("reassina %s expirada direto no Storage e devolve 302", async (_nome, bucket, path, mime) => {
     MENSAGENS = [
       linha({
         direction: "outbound",
-        sent_via: "campaign",
+        sent_via: "automation",
         media_storage_path: null,
         media_url: `${base}/storage/v1/object/sign/${bucket}/${path}?token=expirado`,
         media_mime: mime,
@@ -451,12 +445,82 @@ describe("mídia compartilhada do próprio Storage (campanha, prospecção, foll
     expect(ASSINATURAS[0]).toMatchObject({ bucket, path });
   });
 
+  /** O Storage de verdade não acha em `whatsapp-media` o PDF que mora em `propostas`. */
+  function storageSemOPdfNaMidia() {
+    const admin = adminFake();
+    vi.mocked(createAdminClient).mockReturnValue({
+      ...admin,
+      storage: {
+        from: (bucket: string) =>
+          bucket === "propostas"
+            ? admin.storage.from(bucket)
+            : { createSignedUrl: async () => ({ data: null, error: { message: "Object not found" } }) },
+      },
+    } as never);
+  }
+
+  function linhaDaProposta(media_storage_path: string | null): Linha {
+    return linha({
+      direction: "outbound",
+      sent_via: "user",
+      media_storage_path,
+      media_url: `${base}/storage/v1/object/sign/propostas/${ORG_ID}/prop-1.pdf?token=expirado`,
+      media_mime: "application/pdf",
+    });
+  }
+
+  it("reassina a proposta expirada quando a mensagem guarda o mesmo arquivo", async () => {
+    storageSemOPdfNaMidia();
+    MENSAGENS = [linhaDaProposta(`${ORG_ID}/prop-1.pdf`)];
+
+    const res = await GET(new NextRequest(url()), PARAMS);
+
+    expect(res.status).toBe(302);
+    expect(ASSINATURAS).toHaveLength(1);
+    expect(ASSINATURAS[0]).toMatchObject({ bucket: "propostas", path: `${ORG_ID}/prop-1.pdf` });
+  });
+
+  it.each([
+    ["proposta sem arquivo gravado na mensagem", () => linhaDaProposta(null)],
+    ["proposta com outro arquivo gravado na mensagem", () => linhaDaProposta(`${ORG_ID}/prop-2.pdf`)],
+    ...(["campaigns/a.png", "prospecting/a.png", "followups/a.png", "templates/tpl-1/a.png"] as const).flatMap(
+      (arquivo) =>
+        (["user", "system"] as const).map(
+          (sent_via) =>
+            [
+              `${arquivo} em mensagem de origem ${sent_via}`,
+              () =>
+                linha({
+                  direction: "outbound",
+                  sent_via,
+                  media_storage_path: null,
+                  media_url: `${base}/storage/v1/object/sign/whatsapp-media/${ORG_ID}/${arquivo}?token=expirado`,
+                  media_mime: "image/png",
+                }),
+            ] as [string, () => Linha],
+        ),
+    ),
+  ] as Array<[string, () => Linha]>)("assina só o arquivo gravado na mensagem: %s", async (_nome, montar) => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("sem rede"));
+    try {
+      storageSemOPdfNaMidia();
+      MENSAGENS = [montar()];
+
+      const res = await GET(new NextRequest(url()), PARAMS);
+
+      expect(res.status).toBe(502);
+      expect(ASSINATURAS).toHaveLength(0);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it("reassina campanha com ?baixar=1 preservando a extensão do caminho", async () => {
     const path = `${ORG_ID}/campaigns/11111111-1111-4111-8111-111111111111.png`;
     MENSAGENS = [
       linha({
         direction: "outbound",
-        sent_via: "campaign",
+        sent_via: "automation",
         media_storage_path: null,
         media_url: `${base}/storage/v1/object/sign/whatsapp-media/${path}?token=expirado`,
         media_mime: "image/png",
@@ -484,7 +548,7 @@ describe("mídia compartilhada do próprio Storage (campanha, prospecção, foll
         MENSAGENS = [
           linha({
             direction: "outbound",
-            sent_via: "campaign",
+            sent_via: "automation",
             media_storage_path: null,
             media_url: ruim,
             media_mime: "image/png",
@@ -514,7 +578,7 @@ describe("mídia compartilhada do próprio Storage (campanha, prospecção, foll
       MENSAGENS = [
         linha({
           direction: "outbound",
-          sent_via: "campaign",
+          sent_via: "automation",
           media_storage_path: null,
           media_url: `${base}/storage/v1/object/sign/whatsapp-media/${ORG_ID}/campaigns/sumiu.png?token=expirado`,
           media_mime: "image/png",
