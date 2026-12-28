@@ -218,7 +218,7 @@ export function ClassificacaoComercial({ lead, podeEditar }: { lead: Estado; pod
             {/* A recusa aparece só quando há texto digitado: antes disso não é erro. */}
             {!naoComercial && motivo.trim() !== "" && recusa !== null && (
               <p className="text-xs text-muted-foreground" role="status">
-                {recusa.mensagem}
+                {t(recusa.mensagem)}
               </p>
             )}
           </div>
